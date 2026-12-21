@@ -1,0 +1,48 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Geräte";
+}
+@section Head {
+    <meta http-equiv="refresh" content="15" />
+}
+
+<div class="page-head">
+    <h1>Geräte</h1>
+    <p class="summary">@Model.Devices.Count(d => d.Online) von @Model.Devices.Count online</p>
+</div>
+
+@if (Model.Devices.Count == 0)
+{
+    <p class="empty">Noch keine Geräte registriert. Installiere den Agent mit dem Enrollment-Token, siehe README.</p>
+}
+else
+{
+    <table class="devices">
+        <thead>
+            <tr>
+                <th>Status</th>
+                <th>Hostname</th>
+                <th>Betriebssystem</th>
+                <th>CPU</th>
+                <th>RAM</th>
+                <th>Agent</th>
+                <th>Zuletzt gesehen</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var d in Model.Devices)
+            {
+                <tr>
+                    <td><span class="status @(d.Online ? "online" : "offline")">@(d.Online ? "Online" : "Offline")</span></td>
+                    <td class="host">@d.Hostname</td>
+                    <td>@d.OsDescription <span class="muted">@d.Architecture</span></td>
+                    <td>@d.CpuModel <span class="muted">(@d.CpuCores Kerne)</span></td>
+                    <td>@IndexModel.FormatBytes(d.TotalMemoryBytes)</td>
+                    <td>@d.AgentVersion</td>
+                    <td>@(d.LastSeenUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss") ?? "nie")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
