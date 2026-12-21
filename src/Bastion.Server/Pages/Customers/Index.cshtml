@@ -1,0 +1,59 @@
+@page "/customers"
+@model Bastion.Server.Pages.Customers.IndexModel
+@{
+    ViewData["Title"] = "Kunden";
+}
+
+<div class="page-head">
+    <div>
+        <h1>Kunden</h1>
+        <p class="summary">@Model.Customers.Count Kunden, @Model.Customers.Sum(c => c.Sites) Standorte</p>
+    </div>
+</div>
+
+@if (Model.UnassignedDevices > 0)
+{
+    <div class="notice">
+        <strong>@Model.UnassignedDevices @(Model.UnassignedDevices == 1 ? "Gerät ist" : "Geräte sind") noch keinem Standort zugeordnet.</strong>
+        <a href="/?site=none">Anzeigen und zuordnen</a>
+    </div>
+}
+
+<div class="split">
+    <section class="card">
+        <div class="card-head"><h2>Alle Kunden</h2></div>
+        @if (Model.Customers.Count == 0)
+        {
+            <p class="empty flat">Noch keine Kunden angelegt.</p>
+        }
+        else
+        {
+            <div class="table-scroll">
+            <table class="devices">
+                <thead><tr><th>Name</th><th>Standorte</th><th>Geräte</th><th>Angelegt</th></tr></thead>
+                <tbody>
+                @foreach (var c in Model.Customers)
+                {
+                    <tr class="link-row">
+                        <td class="host"><a href="/customers/@c.Id">@c.Name</a></td>
+                        <td>@c.Sites</td>
+                        <td><a href="/?customer=@c.Id">@c.Devices</a></td>
+                        <td>@c.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy")</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+            </div>
+        }
+    </section>
+
+    <section class="panel">
+        <h2>Neuer Kunde</h2>
+        <form method="post" class="form">
+            @if (Model.Error is not null) { <p class="error">@Model.Error</p> }
+            <label>Name <input asp-for="Name" maxlength="200" required autocomplete="off" /></label>
+            <label>Notizen <textarea asp-for="Notes" rows="3" maxlength="4000"></textarea></label>
+            <button type="submit" class="button">Kunde anlegen</button>
+        </form>
+    </section>
+</div>

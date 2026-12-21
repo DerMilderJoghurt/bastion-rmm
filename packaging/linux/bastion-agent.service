@@ -1,0 +1,16 @@
+[Unit]
+Description=Bastion RMM Agent
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=notify
+ExecStart=/opt/bastion-agent/bastion-agent
+WorkingDirectory=/opt/bastion-agent
+Restart=always
+RestartSec=10
+User=root
+Environment=DOTNET_CLI_TELEMETRY_OPTOUT=1
+
+[Install]
+WantedBy=multi-user.target

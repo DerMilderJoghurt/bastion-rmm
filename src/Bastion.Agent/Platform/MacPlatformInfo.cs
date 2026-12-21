@@ -1,0 +1,51 @@
+using System.Diagnostics;
+using System.Runtime.Versioning;
+
+namespace Bastion.Agent.Platform;
+
+[SupportedOSPlatform("macos")]
+internal sealed class MacPlatformInfo : IPlatformInfo
+{
+    public string OsPlatform => "macos";
+
+    public string GetOsDescription()
+    {
+        var name = Run("sw_vers", "-productName") ?? "macOS";
+        var version = Run("sw_vers", "-productVersion");
+        return version is null ? name : $"{name} {version}";
+    }
+
+    public string GetOsVersion()
+        => Run("sw_vers", "-productVersion") ?? Environment.OSVersion.Version.ToString();
+
+    public string GetCpuModel()
+        => Run("sysctl", "-n", "machdep.cpu.brand_string") ?? "Unbekannt";
+
+    public long GetTotalMemoryBytes()
+        => long.TryParse(Run("sysctl", "-n", "hw.memsize"), out var bytes)
+            ? bytes
+            : PlatformInfoFactory.FallbackTotalMemory();
+
+    private static string? Run(string file, params string[] args)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo(file)
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            };
+            foreach (var a in args) psi.ArgumentList.Add(a);
+            using var p = Process.Start(psi);
+            if (p is null) return null;
+            var output = p.StandardOutput.ReadToEnd().Trim();
+            p.WaitForExit(5000);
+            return p.ExitCode == 0 && output.Length > 0 ? output : null;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+}

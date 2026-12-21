@@ -1,0 +1,42 @@
+namespace Bastion.Shared.Contracts;
+
+/// <summary>
+/// Gemeinsame Konstanten für die Verbindung zwischen Agent und Server.
+/// </summary>
+public static class AgentProtocol
+{
+    /// <summary>Version des Agent-Protokolls. Wird bei inkompatiblen Änderungen erhöht.</summary>
+    public const int Version = 1;
+
+    /// <summary>REST-Endpunkt, an dem sich ein neuer Agent mit einem Enrollment-Token registriert.</summary>
+    public const string RegisterPath = "/api/agent/register";
+
+    /// <summary>SignalR-Hub, zu dem der Agent eine dauerhafte, ausgehende Verbindung aufbaut.</summary>
+    public const string HubPath = "/hubs/agent";
+
+    /// <summary>HTTP-Header mit der Agent-ID beim Verbindungsaufbau.</summary>
+    public const string AgentIdHeader = "X-Bastion-Agent-Id";
+
+    /// <summary>HTTP-Header mit dem Agent-Geheimnis beim Verbindungsaufbau.</summary>
+    public const string AgentSecretHeader = "X-Bastion-Agent-Secret";
+
+    /// <summary>Wie oft der Agent einen Heartbeat sendet.</summary>
+    public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(30);
+
+    /// <summary>Wie oft der Agent sein Inventar erneut meldet.</summary>
+    public static readonly TimeSpan InventoryInterval = TimeSpan.FromMinutes(15);
+}
+
+/// <summary>Methoden, die der Agent auf dem Server aufruft.</summary>
+public interface IAgentHubServer
+{
+    Task Heartbeat(HeartbeatDto heartbeat);
+    Task ReportInventory(InventoryDto inventory);
+}
+
+/// <summary>Methoden, die der Server auf dem Agent aufruft (Rückkanal, später z. B. Skripte).</summary>
+public interface IAgentHubClient
+{
+    /// <summary>Server bittet den Agent, sein Inventar sofort neu zu melden.</summary>
+    Task RequestInventory();
+}

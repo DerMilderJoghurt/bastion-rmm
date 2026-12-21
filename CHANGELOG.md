@@ -1,0 +1,40 @@
+# Changelog
+
+Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
+English version: [CHANGELOG.en.md](CHANGELOG.en.md)
+
+## [0.3.0] - 2026-12-21
+
+### Neu
+- Kunden und Standorte: Neue Seite „Kunden & Standorte“ zum Anlegen, Bearbeiten und Löschen von Kunden und ihren Standorten (mit Adresse und Notizen).
+- Jeder Standort hat ein eigenes Enrollment-Token. Auf „Agent installieren“ lässt sich ein Standort wählen, die Befehle enthalten dann dessen Token und neue Geräte erscheinen direkt an diesem Standort. Das Token lässt sich auf der Standortseite erneuern.
+- Geräteseite mit allen Details und Auswahl des Standorts. Geräte lassen sich jederzeit einem anderen Standort zuordnen.
+- Geräteliste mit Spalte „Kunde / Standort“ und Filter nach Kunde, Standort oder „nicht zugeordnet“.
+
+### Geändert
+- Kunden, Standorte und Geräte sind intern nur über IDs verknüpft. Namen lassen sich ändern, ohne dass Zuordnungen verloren gehen.
+- `BASTION_ENROLLMENT_TOKEN` ist jetzt optional. Ohne Standort registrierte Geräte erscheinen als „nicht zugeordnet“.
+- Kunden mit Standorten und Standorte mit Geräten lassen sich nicht versehentlich löschen.
+
+## [0.2.0] - 2026-12-21
+
+### Neu
+- Neues Design der Weboberfläche: Seitenleiste mit Navigation, Kopfzeile, Kennzahlen (Geräte gesamt, online, offline) und Geräteliste als Karte. Die Gestaltung orientiert sich an OpenRMM, nutzt aber eigene Farben, ein eigenes Logo und eigenen Code.
+- Unten links in der Seitenleiste und auf der Anmeldeseite steht die installierte Server-Version.
+- Umschalter für helles und dunkles Farbschema (Dunkel ist Standard, die Wahl bleibt im Browser gespeichert).
+- Auf schmalen Bildschirmen klappt die Seitenleiste über ein Menü auf.
+
+## [0.1.1] - 2026-12-21
+
+### Behoben
+- Windows: Die Dienstbeschreibung zeigt Umlaute wieder richtig an („Agent für Bastion RMM“ statt „Agent fÃ¼r Bastion RMM“). Ein erneuter Installationslauf korrigiert auch bereits installierte Geräte.
+
+## [0.1.0] - 2026-12-21
+
+### Neu
+- Erste Version: Server (ASP.NET Core, PostgreSQL) als Docker-Image und Agent für Windows, Linux und macOS (x64 und ARM64).
+- Agenten melden sich per Enrollment-Token an und zeigen sich in der Geräteliste mit Betriebssystem, CPU, Arbeitsspeicher und Online-Status.
+- Seite „Agent installieren“ mit Download der Agent-Pakete und fertigem Installationsbefehl für jede Plattform.
+- Betrieb hinter einem Reverse-Proxy wie Caddy ohne eigenes Zertifikat, wahlweise mit eigenem oder selbstsigniertem Zertifikat.
+- Agenten können das Server-Zertifikat per Fingerabdruck festhalten (Pinning).
+- Versionierte Releases mit Agent-Paketen und Prüfsummen, Server-Image mit Versions-Tag.

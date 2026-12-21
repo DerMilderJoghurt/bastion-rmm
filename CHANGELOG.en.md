@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
+Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
+
+## [0.3.0] - 2026-12-21
+
+### Added
+- Customers and sites: new page "Kunden & Standorte" to create, edit and delete customers and their sites (with address and notes).
+- Every site has its own enrollment token. On "Agent installieren" you can pick a site; the commands then carry its token and new devices show up at that site right away. The token can be renewed on the site page.
+- Device page with all details and a site selector. Devices can be moved to another site at any time.
+- Device list with a "customer / site" column and a filter by customer, site or "unassigned".
+
+### Changed
+- Customers, sites and devices are linked internally by ID only. Names can change without breaking any assignment.
+- `BASTION_ENROLLMENT_TOKEN` is now optional. Devices registered without a site show up as "unassigned".
+- Customers that still have sites and sites that still have devices cannot be deleted by accident.
+
+## [0.2.0] - 2026-12-21
+
+### Added
+- New web interface design: sidebar navigation, top bar, key figures (total, online and offline devices) and the device list as a card. The look is inspired by OpenRMM but uses its own colours, its own logo and its own code.
+- The installed server version is shown at the bottom left of the sidebar and on the login page.
+- Toggle between light and dark theme (dark is the default, the choice is stored in the browser).
+- On narrow screens the sidebar opens from a menu button.
+
+## [0.1.1] - 2026-12-21
+
+### Fixed
+- Windows: The service description shows umlauts correctly again ("Agent für Bastion RMM" instead of "Agent fÃ¼r Bastion RMM"). Running the installer again also fixes devices that are already installed.
+
+## [0.1.0] - 2026-12-21
+
+### Added
+- First release: server (ASP.NET Core, PostgreSQL) as a Docker image and agent for Windows, Linux and macOS (x64 and ARM64).
+- Agents enroll with an enrollment token and appear in the device list with operating system, CPU, memory and online status.
+- "Install agent" page with downloads of the agent packages and a ready-made install command for each platform.
+- Runs behind a reverse proxy such as Caddy without its own certificate, or with a custom or self-signed certificate.
+- Agents can pin the server certificate by its fingerprint.
+- Versioned releases with agent packages and checksums, server image with a version tag.

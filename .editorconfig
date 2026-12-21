@@ -1,0 +1,5 @@
+root = true
+
+# Windows PowerShell 5.1 liest Skripte ohne BOM als ANSI und zerlegt dann Umlaute.
+[*.ps1]
+charset = utf-8-bom

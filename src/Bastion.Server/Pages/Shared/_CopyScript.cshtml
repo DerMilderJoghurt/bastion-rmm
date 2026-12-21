@@ -1,0 +1,18 @@
+<script>
+    document.querySelectorAll('.command .copy').forEach(button => {
+        button.addEventListener('click', async () => {
+            const text = button.parentElement.querySelector('code').textContent;
+            try {
+                await navigator.clipboard.writeText(text);
+                button.textContent = 'Kopiert';
+            } catch {
+                const range = document.createRange();
+                range.selectNodeContents(button.parentElement.querySelector('code'));
+                getSelection().removeAllRanges();
+                getSelection().addRange(range);
+                button.textContent = 'Markiert, Strg+C';
+            }
+            setTimeout(() => button.textContent = 'Kopieren', 2000);
+        });
+    });
+</script>

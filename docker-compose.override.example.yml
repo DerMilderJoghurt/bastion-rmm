@@ -1,0 +1,9 @@
+# Nur zum lokalen Testen ohne Zertifikat:
+#   cp docker-compose.override.example.yml docker-compose.override.yml
+# Danach läuft der Server nur per HTTP auf Port 8080.
+services:
+  server:
+    environment:
+      Bastion__Tls__Mode: "Off"
+    ports: !override
+      - "8080:8080"

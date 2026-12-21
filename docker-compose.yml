@@ -1,0 +1,62 @@
+# Bastion RMM: genau zwei Container, PostgreSQL und der Bastion-Server (API, Agent-Hub und Weboberfläche).
+name: bastion
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: bastion
+      POSTGRES_USER: bastion
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD in .env setzen}
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bastion -d bastion"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # Bewusst kein Port nach außen: nur der Server spricht mit der Datenbank.
+
+  server:
+    image: ${BASTION_IMAGE:-ghcr.io/dermilderjoghurt/bastion-rmm:latest}
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Default: Host=db;Port=5432;Database=bastion;Username=bastion
+      # Passwort separat, damit Sonderzeichen den Connection-String nicht zerlegen.
+      Database__Password: ${POSTGRES_PASSWORD}
+      Bastion__Admin__Username: ${BASTION_ADMIN_USER:-admin}
+      Bastion__Admin__Password: ${BASTION_ADMIN_PASSWORD:?BASTION_ADMIN_PASSWORD in .env setzen}
+      Bastion__EnrollmentToken: ${BASTION_ENROLLMENT_TOKEN:-}
+      TZ: ${TZ:-Europe/Berlin}
+      # TLS: Liegen fullchain.pem und privkey.pem in ./certs, werden sie verwendet (und bei Änderung neu geladen).
+      # Sonst erzeugt der Server ein selbstsigniertes Zertifikat und zeigt den Fingerabdruck in der Weboberfläche.
+      # Bastion__Tls__Mode: "Off" schaltet HTTPS ab, z. B. hinter einem Reverse Proxy.
+      Bastion__Tls__Mode: ${BASTION_TLS_MODE:-Auto}
+      Bastion__Tls__SelfSignedNames: ${BASTION_HOSTNAME:-}
+      # IP des Reverse Proxys (z. B. OPNsense mit Caddy), dessen X-Forwarded-Header übernommen werden.
+      Bastion__TrustedProxies: ${BASTION_TRUSTED_PROXIES:-}
+      # Öffentliche Adresse für die Installationsbefehle der Agents, z. B. https://rmm.example.de.
+      # Leer: wird aus der Anfrage abgeleitet.
+      Bastion__PublicUrl: ${BASTION_PUBLIC_URL:-}
+    volumes:
+      - ./certs:/certs:ro
+      - server-data:/data
+    ports:
+      - "${BASTION_HTTPS_PORT:-443}:8443"
+      - "${BASTION_HTTP_PORT:-80}:8080"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q Healthy <&3"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  db-data:
+  server-data:

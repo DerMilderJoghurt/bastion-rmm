@@ -1,0 +1,173 @@
+# Bastion RMM
+
+Eigenes Remote Monitoring & Management: ein .NET-Agent für Windows, Linux und macOS und ein Server mit Weboberfläche, der als genau **zwei Docker-Container** läuft (PostgreSQL + Bastion-Server).
+
+> Stand: Grundgerüst. Agents registrieren sich, halten eine dauerhafte Verbindung, senden Heartbeat und Basis-Inventar, und die Weboberfläche zeigt die Geräteliste mit Online-Status. Fernwartung, Skripte, Signatur und Updates folgen.
+
+## Aufbau
+
+```
+src/
+  Bastion.Shared/   Gemeinsame Verträge (DTOs, Hub-Schnittstellen, Pfade, Protokollversion)
+  Bastion.Server/   ASP.NET Core: REST-API, SignalR-Hub für Agents, Weboberfläche (Razor Pages), EF Core + PostgreSQL
+  Bastion.Agent/    Worker Service: läuft als Windows-Dienst, systemd-Dienst oder launchd-Daemon
+tests/
+  Bastion.Tests/    Unit-Tests
+packaging/          Installationsskripte je Betriebssystem
+```
+
+### Wie der Agent mit dem Server spricht
+
+1. **Registrierung** (einmalig): `POST /api/agent/register` mit dem Enrollment-Token. Der Server legt das Gerät an und gibt eine Agent-ID und ein zufälliges Agent-Geheimnis (256 Bit) zurück. Der Server speichert nur den SHA-256-Hash des Geheimnisses.
+2. **Verbindung**: Der Agent baut eine **ausgehende** WebSocket-Verbindung (SignalR) zu `/hubs/agent` auf und meldet sich mit ID und Geheimnis in HTTP-Headern an. Es muss also nur der Server von außen erreichbar sein (Port 443), beim Kunden ist keine Portfreigabe nötig.
+3. **Betrieb**: Heartbeat alle 30 Sekunden, Inventar beim Verbinden und alle 15 Minuten. Über dieselbe Verbindung kann der Server den Agent später direkt ansprechen (Skripte, Fernwartung).
+4. Bricht die Verbindung ab, verbindet sich der Agent mit wachsendem Abstand und etwas Zufall neu. Kennt der Server den Agent nicht mehr (Gerät gelöscht), verwirft der Agent seine Zugangsdaten und registriert sich mit dem Enrollment-Token neu.
+
+Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzte Heartbeat höchstens 90 Sekunden alt ist.
+
+## Server betreiben (Docker)
+
+Voraussetzungen: Docker mit Compose und ein DNS-Name für den Server. Für HTTPS gibt es drei Wege, siehe [HTTPS](#https).
+
+```bash
+git clone https://github.com/DerMilderJoghurt/bastion-rmm.git
+cd bastion-rmm
+cp .env.example .env        # Passwörter und Enrollment-Token setzen
+mkdir certs                 # optional: fullchain.pem und privkey.pem hier ablegen
+docker compose up -d
+```
+
+Danach ist die Weboberfläche unter `https://<dein-server>/` erreichbar. Anmeldung mit `BASTION_ADMIN_USER` / `BASTION_ADMIN_PASSWORD` aus der `.env`.
+
+Die Datenbank-Migrationen laufen beim Start des Servers automatisch. Die Datenbank ist nicht nach außen freigegeben.
+
+**Image aus der privaten Registry:** Das Image liegt privat unter `ghcr.io/dermilderjoghurt/bastion-rmm`. Auf dem Server einmalig anmelden, mit einem Personal Access Token (classic) mit dem Recht `read:packages`:
+
+```bash
+echo <TOKEN> | docker login ghcr.io -u DerMilderJoghurt --password-stdin
+docker compose pull && docker compose up -d
+```
+
+### HTTPS
+
+Agents sprechen nur per `https://` mit dem Server. Es gibt drei Möglichkeiten:
+
+1. **Reverse Proxy (empfohlen, z. B. Caddy auf der OPNsense).** Der Proxy holt das Let's-Encrypt-Zertifikat und leitet an den Server per HTTP weiter. In der `.env`:
+   ```
+   BASTION_TLS_MODE=Off
+   BASTION_TRUSTED_PROXIES=192.168.1.1   # IP, mit der der Proxy beim Server ankommt
+   ```
+   Der Proxy zeigt auf `http://<docker-host>:80` (bzw. `BASTION_HTTP_PORT`). WebSockets müssen durchgereicht werden, Caddy macht das automatisch. Nur der vertrauten Proxy-IP werden `X-Forwarded-For/-Proto/-Host` geglaubt; der HTTP-Port des Servers sollte nur für den Proxy erreichbar sein.
+2. **Eigenes Zertifikat.** `fullchain.pem` und `privkey.pem` (PEM) nach `./certs` legen. Der Server lädt sie bei Änderung automatisch neu (z. B. nach `certbot renew`).
+3. **Selbstsigniert.** Liegt kein Zertifikat in `./certs`, erzeugt der Server beim ersten Start ein selbstsigniertes Zertifikat (gespeichert im Volume `server-data`, bleibt also gleich). Die Weboberfläche und das Server-Log zeigen den SHA-256-Fingerabdruck. Den gibt man den Agents bei der Installation mit, dann vertrauen sie genau diesem Zertifikat. Mit `BASTION_HOSTNAME` kommen zusätzliche Namen/IPs ins Zertifikat.
+
+#### Caddy auf der OPNsense
+
+Plugin `os-caddy`, Anleitung: [docs.opnsense.org: Caddy](https://docs.opnsense.org/manual/how-tos/caddy.html).
+
+1. **Services → Caddy Web Server → General Settings:** Enabled, ACME-E-Mail eintragen, Auto HTTPS an.
+2. **Reverse Proxy → Domains:** `https://rmm.example.de`, Zertifikat Auto HTTPS. Der DNS-Name muss auf die WAN-IP zeigen.
+3. **Reverse Proxy → Handlers:** Domain `https://rmm.example.de`, Upstream Protocol `http://`, Upstream Domain = IP des Docker-Hosts, Upstream Port = `BASTION_HTTP_PORT` (Standard 80).
+4. Die OPNsense-Weboberfläche darf nicht auf 80/443 liegen, und auf WAN müssen 80 und 443 zur Firewall erlaubt sein (siehe Anleitung oben).
+
+**Nur zum lokalen Testen ohne TLS:** `cp docker-compose.override.example.yml docker-compose.override.yml`, dann läuft der Server nur per HTTP auf Port 8080. Agents brauchen dafür `AllowInsecureHttp=true`.
+
+### Konfiguration
+
+| Variable | Bedeutung |
+|---|---|
+| `POSTGRES_PASSWORD` | Passwort der Datenbank |
+| `BASTION_ADMIN_USER`, `BASTION_ADMIN_PASSWORD` | Anmeldung an der Weboberfläche (vorläufig ein Konto) |
+| `BASTION_ENROLLMENT_TOKEN` | Optional: globales Token für neue Agents ohne Standort. Jeder Standort hat zusätzlich ein eigenes Token (Weboberfläche, Kunden & Standorte) |
+| `BASTION_HTTPS_PORT`, `BASTION_HTTP_PORT` | Ports auf dem Host (Standard 443 und 80) |
+| `BASTION_TLS_MODE` | `Auto` (eigenes oder selbstsigniertes Zertifikat) oder `Off` (nur HTTP, hinter Reverse Proxy) |
+| `BASTION_TRUSTED_PROXIES` | IPs/Netze des Reverse Proxys, z. B. `192.168.1.1` oder `192.168.1.0/24` |
+| `BASTION_PUBLIC_URL` | Öffentliche Adresse für die Installationsbefehle, z. B. `https://rmm.example.de` (leer: aus der Anfrage) |
+| `BASTION_HOSTNAME` | Zusätzliche Namen/IPs für das selbstsignierte Zertifikat |
+| `TZ` | Zeitzone für Anzeige und Logs |
+
+## Agent installieren
+
+**Am einfachsten über die Weboberfläche:** Menüpunkt **Agent installieren**. Dort gibt es für jede Plattform das Paket zum Herunterladen und einen fertigen Einzeiler mit Server-Adresse und Enrollment-Token, der auf dem Gerät Paket laden, entpacken und installieren erledigt:
+
+- Windows: in einer PowerShell als Administrator einfügen.
+- Linux und macOS: im Terminal einfügen, fragt nach dem sudo-Passwort.
+
+Der Download-Link im Befehl ist 24 Stunden gültig und gilt nur für die jeweilige Plattform; danach die Seite neu laden. Ohne gültigen Link oder Anmeldung liefert der Server keine Pakete aus. Die Pakete stecken im Server-Image (Ordner `/app/agents`), sie passen also immer zur Server-Version. Bei selbstsigniertem Zertifikat funktioniert der Einzeiler nicht (die Zertifikatsprüfung beim Download schlägt fehl); dann das Paket im Browser laden und wie unten installieren.
+
+Jedes Paket enthält eine einzelne, eigenständige Programmdatei (keine .NET-Installation nötig) und die Installationsskripte. GitHub Actions legt dieselben Pakete zusätzlich als Artefakte `bastion-agent-<plattform>` ab. Manuelle Installation nach dem Entpacken:
+
+| Plattform | Installation |
+|---|---|
+| Windows (x64, ARM64) | PowerShell als Administrator: `.\install.ps1 -ServerUrl https://rmm.example.de -EnrollmentToken <TOKEN>` |
+| Linux (x64, ARM64) | `sudo ./install.sh https://rmm.example.de <TOKEN>` (systemd) |
+| macOS (Intel, Apple Silicon) | `sudo ./install.sh https://rmm.example.de <TOKEN>` (launchd) |
+
+Bei selbstsigniertem Server-Zertifikat den Fingerabdruck anhängen: unter Windows `-ServerCertificateThumbprint <FINGERABDRUCK>`, unter Linux/macOS als drittes Argument.
+
+Pfade:
+
+| | Programm | Daten (config.json, state.json) |
+|---|---|---|
+| Windows | `C:\Program Files\BastionRMM` | `C:\ProgramData\BastionRMM` (nur SYSTEM/Administratoren) |
+| Linux | `/opt/bastion-agent` | `/var/lib/bastion-agent` (nur root) |
+| macOS | `/usr/local/bastion-agent` | `/Library/Application Support/BastionRMM` (nur root) |
+
+Deinstallation jeweils mit `uninstall.ps1` / `uninstall.sh`.
+
+## Entwicklung
+
+Benötigt das .NET 10 SDK und eine PostgreSQL-Instanz.
+
+```bash
+# Datenbank für die Entwicklung
+docker compose up -d db   # oder lokale PostgreSQL mit Benutzer/DB "bastion"
+
+# Server
+export Bastion__EnrollmentToken=dev-token Bastion__Admin__Password=dev
+dotnet run --project src/Bastion.Server --urls http://localhost:5080
+
+# Agent (zweites Terminal)
+BASTION_DATA_DIR=/tmp/bastion-agent dotnet run --project src/Bastion.Agent -- \
+  --Bastion:ServerUrl=http://localhost:5080 --Bastion:EnrollmentToken=dev-token --Bastion:AllowInsecureHttp=true
+
+# Tests
+dotnet test
+```
+
+Neue Datenbank-Migration:
+
+```bash
+dotnet tool restore
+dotnet ef migrations add <Name> -p src/Bastion.Server -o Data/Migrations
+```
+
+## CI/CD
+
+`.github/workflows/build.yml`:
+
+- **Build und Test** bei jedem Push und Pull Request.
+- **Server-Image** für `linux/amd64` und `linux/arm64` (enthält die sechs Agent-Pakete für den Download in der Weboberfläche), Push nach `ghcr.io/dermilderjoghurt/bastion-rmm` (nicht bei Pull Requests). Tags: `latest` und `main` für den Hauptzweig, `1.2.3` und `1.2` für Git-Tags `v1.2.3`, außerdem der kurze Commit-Hash.
+- **Agent-Pakete** für `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64` als Build-Artefakte.
+
+Das Paket in ghcr.io ist privat, weil das Repository privat ist.
+
+### Releases
+
+Ein **GitHub-Release** enthält alle sechs Agent-Pakete (Windows als ZIP, Linux/macOS als tar.gz) plus `SHA256SUMS`, Versionshinweise aus den gemergten Pull Requests, und das Server-Image bekommt die Tags `X.Y.Z` und `X.Y`. Versionen mit Suffix (z. B. `1.0.0-rc.1`) werden als Vorabversion markiert und bekommen kein `X.Y`-Image-Tag.
+
+Die Versionsnummer steht in allen Assemblies von Server und Agent (`-p:Version`). Builds ohne Release heißen `<Version>-ci.<Laufnummer>`.
+
+#### Release erstellen
+
+Normalerweise über die Versionsnummer: `<Version>` in `Directory.Build.props` auf die neue Version setzen (z. B. `0.2.0`), oben in `CHANGELOG.md` (Deutsch) und `CHANGELOG.en.md` (Englisch) einen Abschnitt `## [0.2.0] - JJJJ-MM-TT` ergänzen und nach `main` bringen. Der Release-Text kommt aus diesen Abschnitten; fehlt der deutsche, erzeugt GitHub ihn aus den gemergten PRs. Gibt es den Tag `v0.2.0` noch nicht, legt der Workflow ihn auf diesem Commit an und baut das Release im selben Lauf. Weitere Pushes auf `main` mit derselben Version erzeugen kein Release mehr.
+
+Alternativ von Hand einen Tag `vX.Y.Z` pushen oder auf GitHub unter **Releases → Draft a new release** anlegen. Der Workflow hängt die Pakete dann an dieses Release an.
+
+## Geplant
+
+- Fernwartung (Desktop, Terminal, Dateien) über den Server als Relay, alles über Port 443, ohne MeshCentral
+- Skripte ausführen, Aufgaben planen, Überwachung und Alarme
+- Signierte Agent-Binaries (Windows: Azure Trusted Signing, macOS: Notarisierung) und signierte Updates/Skripte (Ed25519)
+- Benutzerverwaltung mit gehashten Passwörtern und 2FA, Kunden/Standorte mit eigenen Enrollment-Tokens
+- Automatische Agent-Updates

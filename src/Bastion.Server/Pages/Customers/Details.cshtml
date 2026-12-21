@@ -1,0 +1,70 @@
+@page "/customers/{id:guid}"
+@model Bastion.Server.Pages.Customers.DetailsModel
+@{
+    ViewData["Title"] = Model.CurrentName;
+}
+
+<nav class="breadcrumb"><a href="/customers">Kunden</a> / <span>@Model.CurrentName</span></nav>
+<div class="page-head">
+    <div>
+        <h1>@Model.CurrentName</h1>
+        <p class="summary">@Model.Sites.Count Standorte, @Model.Sites.Sum(s => s.Devices) Geräte · <span class="mono">ID @Model.Id</span></p>
+    </div>
+    <a class="button secondary" href="/?customer=@Model.Id">Geräte anzeigen</a>
+</div>
+
+@if (Model.Message is not null) { <div class="notice info">@Model.Message</div> }
+
+<div class="split">
+    <section class="card">
+        <div class="card-head"><h2>Standorte</h2></div>
+        @if (Model.Sites.Count == 0)
+        {
+            <p class="empty flat">Noch keine Standorte. Lege rechts den ersten an.</p>
+        }
+        else
+        {
+            <div class="table-scroll">
+            <table class="devices">
+                <thead><tr><th>Standort</th><th>Adresse</th><th>Geräte</th></tr></thead>
+                <tbody>
+                @foreach (var s in Model.Sites)
+                {
+                    <tr>
+                        <td class="host"><a href="/sites/@s.Id">@s.Name</a></td>
+                        <td>@s.Address</td>
+                        <td><a href="/?site=@s.Id">@s.Devices</a></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+            </div>
+        }
+    </section>
+
+    <div>
+        <section class="panel">
+            <h2>Neuer Standort</h2>
+            <form method="post" asp-page-handler="AddSite" class="form">
+                @if (Model.SiteError is not null) { <p class="error">@Model.SiteError</p> }
+                <label>Name <input asp-for="SiteName" maxlength="200" required autocomplete="off" placeholder="z. B. Hauptsitz" /></label>
+                <label>Adresse <input asp-for="SiteAddress" maxlength="500" autocomplete="off" /></label>
+                <button type="submit" class="button">Standort anlegen</button>
+            </form>
+        </section>
+
+        <section class="panel">
+            <h2>Kunde bearbeiten</h2>
+            <form method="post" asp-page-handler="Save" class="form">
+                @if (Model.Error is not null) { <p class="error">@Model.Error</p> }
+                <label>Name <input asp-for="Name" maxlength="200" required autocomplete="off" /></label>
+                <label>Notizen <textarea asp-for="Notes" rows="3" maxlength="4000"></textarea></label>
+                <button type="submit" class="button">Speichern</button>
+            </form>
+            <form method="post" asp-page-handler="Delete" class="danger-zone" onsubmit="return confirm('Kunden wirklich löschen?')">
+                <button type="submit" class="button danger" disabled="@(Model.Sites.Count > 0)"
+                        title="@(Model.Sites.Count > 0 ? "Nur ohne Standorte möglich" : "")">Kunde löschen</button>
+            </form>
+        </section>
+    </div>
+</div>

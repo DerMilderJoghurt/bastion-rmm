@@ -1,0 +1,95 @@
+@page "/sites/{id:guid}"
+@model Bastion.Server.Pages.Sites.DetailsModel
+@{
+    ViewData["Title"] = Model.CurrentName;
+}
+
+<nav class="breadcrumb"><a href="/customers">Kunden</a> / <a href="/customers/@Model.CurrentCustomerId">@Model.CustomerName</a> / <span>@Model.CurrentName</span></nav>
+<div class="page-head">
+    <div>
+        <h1>@Model.CurrentName</h1>
+        <p class="summary">Standort von @Model.CustomerName · @Model.Devices.Count Geräte · <span class="mono">ID @Model.Id</span></p>
+    </div>
+    <a class="button" href="/install?site=@Model.Id">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        Agent für diesen Standort
+    </a>
+</div>
+
+@if (Model.Message is not null) { <div class="notice info">@Model.Message</div> }
+
+<div class="split">
+    <div>
+        <section class="card">
+            <div class="card-head"><h2>Geräte</h2></div>
+            @if (Model.Devices.Count == 0)
+            {
+                <p class="empty flat">Noch keine Geräte an diesem Standort. <a href="/install?site=@Model.Id">Agent installieren</a></p>
+            }
+            else
+            {
+                <div class="table-scroll">
+                <table class="devices">
+                    <thead><tr><th>Status</th><th>Hostname</th><th>Betriebssystem</th><th>Zuletzt gesehen</th></tr></thead>
+                    <tbody>
+                    @foreach (var d in Model.Devices)
+                    {
+                        <tr>
+                            <td><span class="status @(d.Online ? "online" : "offline")">@(d.Online ? "Online" : "Offline")</span></td>
+                            <td class="host"><a href="/devices/@d.Id">@d.Hostname</a></td>
+                            <td>@d.OsDescription</td>
+                            <td>@(d.LastSeenUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss") ?? "nie")</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+                </div>
+            }
+        </section>
+
+        <section class="panel top-gap">
+            <h2>Enrollment-Token</h2>
+            <p class="muted">Agents, die sich mit diesem Token registrieren, landen automatisch an diesem Standort.
+                Der Installationsbefehl auf der Seite <a href="/install?site=@Model.Id">Agent installieren</a> enthält es bereits.</p>
+            @if (Model.Token.Length == 0)
+            {
+                <p class="error">Das Token lässt sich nicht mehr entschlüsseln (Schlüssel geändert). Bitte ein neues erzeugen.</p>
+            }
+            else
+            {
+                <div class="command">
+                    <pre><code>@Model.Token</code></pre>
+                    <button type="button" class="copy">Kopieren</button>
+                </div>
+            }
+            <form method="post" asp-page-handler="RenewToken" class="top-gap" onsubmit="return confirm('Neues Token erzeugen? Das alte gilt danach nicht mehr.')">
+                <button type="submit" class="button secondary">Token erneuern</button>
+            </form>
+        </section>
+    </div>
+
+    <section class="panel">
+        <h2>Standort bearbeiten</h2>
+        <form method="post" asp-page-handler="Save" class="form">
+            @if (Model.Error is not null) { <p class="error">@Model.Error</p> }
+            <label>Name <input asp-for="Name" maxlength="200" required autocomplete="off" /></label>
+            <label>Kunde
+                <select asp-for="CustomerId">
+                    @foreach (var c in Model.CustomerOptions)
+                    {
+                        <option value="@c.Id" selected="@(c.Id == Model.CustomerId)">@c.Name</option>
+                    }
+                </select>
+            </label>
+            <label>Adresse <input asp-for="Address" maxlength="500" autocomplete="off" /></label>
+            <label>Notizen <textarea asp-for="Notes" rows="3" maxlength="4000"></textarea></label>
+            <button type="submit" class="button">Speichern</button>
+        </form>
+        <form method="post" asp-page-handler="Delete" class="danger-zone" onsubmit="return confirm('Standort wirklich löschen?')">
+            <button type="submit" class="button danger" disabled="@(Model.Devices.Count > 0)"
+                    title="@(Model.Devices.Count > 0 ? "Nur ohne Geräte möglich" : "")">Standort löschen</button>
+        </form>
+    </section>
+</div>
+
+<partial name="_CopyScript" />

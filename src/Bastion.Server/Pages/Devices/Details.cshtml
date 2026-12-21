@@ -1,0 +1,74 @@
+@page "/devices/{id:guid}"
+@model Bastion.Server.Pages.Devices.DetailsModel
+@{
+    ViewData["Title"] = Model.Device.Hostname;
+    var d = Model.Device;
+}
+
+<nav class="breadcrumb">
+    <a href="/">Geräte</a> /
+    @if (Model.CurrentSite is { } cs)
+    {
+        <a href="/customers/@cs.CustomerId">@cs.CustomerName</a> @:/
+        <a href="/sites/@cs.SiteId">@cs.SiteName</a> @:/
+    }
+    <span>@d.Hostname</span>
+</nav>
+<div class="page-head">
+    <div>
+        <h1>@d.Hostname</h1>
+        <p class="summary">
+            <span class="status @(Model.Online ? "online" : "offline")">@(Model.Online ? "Online" : "Offline")</span>
+            · <span class="mono">ID @d.Id</span>
+        </p>
+    </div>
+</div>
+
+@if (Model.Message is not null) { <div class="notice info">@Model.Message</div> }
+
+<div class="split">
+    <section class="card">
+        <div class="card-head"><h2>Übersicht</h2></div>
+        <dl class="facts">
+            <dt>Kunde</dt><dd>@(Model.CurrentSite?.CustomerName ?? "–")</dd>
+            <dt>Standort</dt><dd>@(Model.CurrentSite?.SiteName ?? "nicht zugeordnet")</dd>
+            <dt>Betriebssystem</dt><dd>@d.OsDescription <span class="muted">@d.OsVersion</span></dd>
+            <dt>Architektur</dt><dd>@d.Architecture</dd>
+            <dt>CPU</dt><dd>@d.CpuModel <span class="muted">(@d.CpuCores Kerne)</span></dd>
+            <dt>RAM</dt><dd>@Bastion.Server.Pages.IndexModel.FormatBytes(d.TotalMemoryBytes)</dd>
+            <dt>Agent</dt><dd class="mono">@d.AgentVersion</dd>
+            <dt>Letzte IP</dt><dd class="mono">@(d.LastRemoteIp ?? "–")</dd>
+            <dt>Registriert</dt><dd>@d.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</dd>
+            <dt>Zuletzt gesehen</dt><dd>@(d.LastSeenUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss") ?? "nie")</dd>
+        </dl>
+    </section>
+
+    <section class="panel">
+        <h2>Standort zuordnen</h2>
+        @if (Model.SiteOptions.Count == 0)
+        {
+            <p class="muted">Noch keine Standorte vorhanden. <a href="/customers">Kunden und Standorte anlegen</a></p>
+        }
+        else
+        {
+            <form method="post" asp-page-handler="Assign" class="form">
+                @if (Model.Error is not null) { <p class="error">@Model.Error</p> }
+                <label>Standort
+                    <select name="SiteId">
+                        <option value="" selected="@(Model.SiteId is null)">– nicht zugeordnet –</option>
+                        @foreach (var group in Model.SiteOptions.GroupBy(s => (s.CustomerId, s.CustomerName)))
+                        {
+                            <optgroup label="@group.Key.CustomerName">
+                                @foreach (var s in group)
+                                {
+                                    <option value="@s.SiteId" selected="@(s.SiteId == Model.SiteId)">@s.SiteName</option>
+                                }
+                            </optgroup>
+                        }
+                    </select>
+                </label>
+                <button type="submit" class="button">Speichern</button>
+            </form>
+        }
+    </section>
+</div>

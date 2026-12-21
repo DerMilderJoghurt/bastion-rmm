@@ -1,0 +1,156 @@
+using System.Threading.RateLimiting;
+using Bastion.Server;
+using Bastion.Server.Agents;
+using Bastion.Server.Auth;
+using Bastion.Server.Data;
+using Bastion.Server.Tls;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Server.Kestrel.Https;
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.Configure<BastionOptions>(builder.Configuration.GetSection(BastionOptions.SectionName));
+
+// ---- Kestrel: HTTP und HTTPS. Ohne eigenes Zertifikat wird ein selbstsigniertes erzeugt. ----
+var tls = builder.Configuration.GetSection(TlsOptions.SectionName).Get<TlsOptions>() ?? new TlsOptions();
+
+// Kompatibilität mit älteren Compose-Dateien: ASPNETCORE_Kestrel__Certificates__Default__* und
+// ASPNETCORE_HTTPS_PORTS/URLS übernehmen wir als Pfade, lassen Kestrel aber nicht selbst danach greifen.
+// Sonst stürzt der Server ab, wenn die Datei fehlt, obwohl ein selbstsigniertes Zertifikat bereitsteht.
+var legacyCertPath = builder.Configuration["Kestrel:Certificates:Default:Path"];
+var legacyKeyPath = builder.Configuration["Kestrel:Certificates:Default:KeyPath"];
+if (!string.IsNullOrEmpty(legacyCertPath) && builder.Configuration["Bastion:Tls:CertificatePath"] is null)
+    tls.CertificatePath = legacyCertPath;
+if (!string.IsNullOrEmpty(legacyKeyPath) && builder.Configuration["Bastion:Tls:KeyPath"] is null)
+    tls.KeyPath = legacyKeyPath;
+builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+{
+    ["Kestrel:Certificates:Default:Path"] = "",
+    ["Kestrel:Certificates:Default:KeyPath"] = "",
+    ["Kestrel:Certificates:Default:Password"] = "",
+    ["HTTPS_PORTS"] = "",
+    ["HTTP_PORTS"] = "",
+    ["URLS"] = "",
+});
+using var startupLoggerFactory = LoggerFactory.Create(l => l.AddConsole());
+var certificates = new CertificateProvider(tls, startupLoggerFactory.CreateLogger("Bastion.Tls"));
+builder.Services.AddSingleton(certificates);
+builder.WebHost.ConfigureKestrel(kestrel =>
+{
+    kestrel.ListenAnyIP(tls.HttpPort);
+    if (tls.Enabled)
+    {
+        certificates.GetCertificate(); // beim Start laden bzw. erzeugen, damit der Fingerabdruck im Log steht
+        // Überladung mit fertigen Optionen: liest keine Zertifikate aus der Konfiguration.
+        kestrel.ListenAnyIP(tls.HttpsPort, listen => listen.UseHttps(new HttpsConnectionAdapterOptions
+        {
+            ServerCertificateSelector = (_, _) => certificates.GetCertificate(),
+        }));
+    }
+});
+
+var connectionString = DatabaseConnection.Build(builder.Configuration);
+builder.Services.AddDbContext<BastionDbContext>(o => o.UseNpgsql(connectionString).UseSnakeCaseNamingConvention());
+
+builder.Services.AddDataProtection()
+    .SetApplicationName("BastionRMM")
+    .PersistKeysToDbContext<BastionDbContext>();
+
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(o =>
+    {
+        o.LoginPath = "/login";
+        o.Cookie.Name = "bastion.auth";
+        o.Cookie.HttpOnly = true;
+        o.Cookie.SameSite = SameSiteMode.Strict;
+        o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        o.ExpireTimeSpan = TimeSpan.FromHours(12);
+        o.SlidingExpiration = true;
+    })
+    .AddScheme<AuthenticationSchemeOptions, AgentAuthenticationHandler>(AgentAuthenticationHandler.SchemeName, null);
+
+builder.Services.AddAuthorizationBuilder()
+    // Standard: alles erfordert einen angemeldeten Admin, Ausnahmen werden explizit freigegeben.
+    .SetFallbackPolicy(new AuthorizationPolicyBuilder(CookieAuthenticationDefaults.AuthenticationScheme)
+        .RequireAuthenticatedUser().Build());
+
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.AddPolicy(RateLimits.Registration, ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
+    o.AddPolicy(RateLimits.Login, ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+    o.AddPolicy(RateLimits.Download, ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
+});
+
+builder.Services.AddSignalR(o =>
+{
+    o.KeepAliveInterval = TimeSpan.FromSeconds(15);
+    o.ClientTimeoutInterval = TimeSpan.FromSeconds(45);
+    o.MaximumReceiveMessageSize = 256 * 1024;
+});
+builder.Services.AddSingleton<AgentConnectionTracker>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<AgentPackageCatalog>();
+builder.Services.AddSingleton<AgentDownloadLinks>();
+builder.Services.AddSingleton<Bastion.Server.Customers.SiteTokens>();
+builder.Services.AddRazorPages();
+builder.Services.AddHealthChecks().AddDbContextCheck<BastionDbContext>();
+
+// Reverse Proxy (z. B. Caddy): X-Forwarded-For/-Proto nur von diesen Adressen übernehmen.
+var trustedProxies = ReverseProxy.ParseTrustedProxies(builder.Configuration["Bastion:TrustedProxies"]);
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
+    o.KnownIPNetworks.Clear();
+    o.KnownProxies.Clear();
+    foreach (var network in trustedProxies)
+        o.KnownIPNetworks.Add(network);
+});
+
+var app = builder.Build();
+
+await DatabaseMigrator.MigrateAsync(app.Services, app.Logger);
+
+if (string.IsNullOrEmpty(app.Configuration["Bastion:Admin:Password"]))
+    app.Logger.LogWarning("Bastion:Admin:Password ist nicht gesetzt. Anmeldung an der Weboberfläche ist nicht möglich.");
+if (string.IsNullOrEmpty(app.Configuration["Bastion:EnrollmentToken"]))
+    app.Logger.LogInformation("Bastion:EnrollmentToken ist nicht gesetzt. Neue Agents registrieren sich nur mit dem Token eines Standorts.");
+
+if (trustedProxies.Count > 0)
+{
+    app.Logger.LogInformation("Reverse Proxy vertraut: {Proxies}", string.Join(", ", trustedProxies));
+    app.UseForwardedHeaders();
+}
+
+if (!app.Environment.IsDevelopment())
+    app.UseExceptionHandler("/error");
+
+app.UseStaticFiles();
+app.UseWebSockets();
+app.UseRouting();
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapHealthChecks("/healthz").AllowAnonymous();
+app.MapAgentEndpoints();
+app.MapRazorPages();
+
+app.MapPost("/logout", async (HttpContext ctx) =>
+{
+    await ctx.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+    return Results.Redirect("/login");
+});
+
+app.Run();
