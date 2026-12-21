@@ -42,7 +42,13 @@ public sealed class WindowsScreenCapture : IScreenCapture
         try
         {
             if (!Native.BitBlt(_memDc, 0, 0, w, h, screen, x, y, Native.SRCCOPY | Native.CAPTUREBLT))
-                throw new Win32Exception();
+            {
+                // Meist hat Windows gerade den Desktop gewechselt (Strg+Alt+Entf, Sperre, UAC):
+                // beim nächsten Durchlauf den Eingabedesktop neu öffnen und GDI neu anlegen.
+                var error = new Win32Exception();
+                _desktop.Invalidate();
+                throw error;
+            }
         }
         finally
         {

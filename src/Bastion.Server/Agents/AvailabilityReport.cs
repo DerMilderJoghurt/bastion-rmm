@@ -12,8 +12,14 @@ public sealed class AvailabilityReport
 
     /// <summary>Ein Tag mit Details für die Tagesansicht (Zeitleiste 0–24 Uhr, Ausfälle an diesem Tag).</summary>
     public sealed record Day(DateOnly Date, double? Percent, TimeSpan OnlineTime,
-        IReadOnlyList<Segment> Segments, IReadOnlyList<Outage> Outages);
-    public sealed record Segment(double From, double To, bool? Online);
+        IReadOnlyList<Segment> Segments, IReadOnlyList<Outage> Outages)
+    {
+        /// <summary>Gemessene Zeit des Tages (ohne Zeit vor der Registrierung und nach jetzt).</summary>
+        public TimeSpan MeasuredTime { get; init; }
+        public TimeSpan OfflineTime => MeasuredTime > OnlineTime ? MeasuredTime - OnlineTime : TimeSpan.Zero;
+    }
+    /// <summary>Abschnitt der Zeitleiste: Lage als Anteil 0..1 und echte Zeitpunkte (für den Hinweis beim Darüberfahren).</summary>
+    public sealed record Segment(double From, double To, bool? Online, DateTimeOffset Start, DateTimeOffset End);
     public sealed record Outage(DateTimeOffset Start, DateTimeOffset? End, TimeSpan Duration);
 
     public IReadOnlyList<Day> DayBars { get; private init; } = [];
@@ -91,7 +97,8 @@ public sealed class AvailabilityReport
                 to > from ? Math.Round(100 * online / (to - from), 1) : null,
                 online,
                 Timeline(merged, createdUtc, dayStart, dayEnd, now),
-                outages.Where(o => o.Start < dayEnd && (o.End ?? now) > dayStart).OrderBy(o => o.Start).ToList()));
+                outages.Where(o => o.Start < dayEnd && (o.End ?? now) > dayStart).OrderBy(o => o.Start).ToList())
+            { MeasuredTime = to > from ? to - from : TimeSpan.Zero });
         }
 
         return new AvailabilityReport
@@ -129,9 +136,9 @@ public sealed class AvailabilityReport
             to = Min(to, t1);
             if (to <= from) return;
             if (segments.Count > 0 && segments[^1].Online == online)
-                segments[^1] = segments[^1] with { To = Pos(to) };
+                segments[^1] = segments[^1] with { To = Pos(to), End = to };
             else
-                segments.Add(new Segment(Pos(from), Pos(to), online));
+                segments.Add(new Segment(Pos(from), Pos(to), online, from, to));
         }
 
         var known = Max(t0, createdUtc);

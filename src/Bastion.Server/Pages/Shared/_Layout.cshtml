@@ -131,6 +131,7 @@ else
     </main>
     <div class="version public-version">Bastion RMM · Version @AppInfo.Version</div>
 }
+    <script src="~/js/tips.js" asp-append-version="true"></script>
     <script>
         document.querySelectorAll('[data-toggle-theme]').forEach(b => b.addEventListener('click', () => {
             const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';

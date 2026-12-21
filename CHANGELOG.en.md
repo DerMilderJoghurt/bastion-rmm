@@ -3,6 +3,22 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.8.0] - 2026-12-21
+
+### Added
+- Remote desktop: settings panel behind the gear icon with transfer size (original, up to 1080p/720p/540p), quality, frame rate, monitor selection, target session, original size 1:1, screen resolution on the device (restored on disconnect) and "declutter desktop" (wallpaper and animations off, also restored). The browser remembers the settings.
+- Remote desktop: two-way clipboard. Ctrl+V pastes the local clipboard on the device, anything copied on the device lands in the local clipboard.
+- Remote desktop: menu with key combinations (Ctrl+Alt+Del, Ctrl+Shift+Esc, Windows key, Win+R/E/D/X, Alt+Tab, Alt+F4, Ctrl+Esc, Print, Win+Shift+S), "send text" (to the device clipboard or typed independent of the keyboard layout) and "lock device".
+- Remote desktop: header shows resolution, codec, frames per second, bandwidth and session duration.
+- Availability: hover tooltips. Day bars show date, percentage, online time and downtime, timeline segments show status, from–to and duration.
+
+### Fixed
+- Remote desktop: after Ctrl+Alt+Del "screen not available: access denied" stayed on screen. The helper now reopens the input desktop after an error and the message disappears once frames arrive again.
+- Remote desktop: in a maximized window the picture was not fitted to the height and got cut off at the bottom.
+
+### Still open
+- Video encoding (H.264), virtual display, file upload via drag and drop, screen capture on Linux and macOS.
+
 ## [0.7.0] - 2026-12-21
 
 ### Added

@@ -46,6 +46,9 @@ internal sealed class WindowsDesktop : IDisposable
 
     public string? Name => _name;
 
+    /// <summary>Nächstes <see cref="Sync"/> wechselt sicher neu (z. B. nach "Zugriff verweigert" beim Aufnehmen).</summary>
+    public void Invalidate() => _name = null;
+
     private static string NameOf(IntPtr desktop)
     {
         var buffer = new char[256];

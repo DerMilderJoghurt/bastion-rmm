@@ -48,6 +48,38 @@ public sealed class WindowsInputInjector : IInputInjector
         });
     }
 
+    public void TypeText(string text)
+    {
+        var inputs = new List<Native.INPUT>(text.Length * 2);
+        foreach (var c in text)
+        {
+            if (c == '\r') continue;
+            if (c is '\n' or '\t')
+            {
+                var vk = c == '\n' ? Native.VK_RETURN : Native.VK_TAB;
+                inputs.Add(KeyInput(vk, 0, 0));
+                inputs.Add(KeyInput(vk, 0, Native.KEYEVENTF_KEYUP));
+                continue;
+            }
+            inputs.Add(KeyInput(0, c, Native.KEYEVENTF_UNICODE));
+            inputs.Add(KeyInput(0, c, Native.KEYEVENTF_UNICODE | Native.KEYEVENTF_KEYUP));
+        }
+        // In Portionen, damit Zielprogramme nicht überlaufen.
+        foreach (var chunk in inputs.Chunk(200))
+        {
+            Native.SendInput((uint)chunk.Length, chunk, InputSize);
+            Thread.Sleep(5);
+        }
+    }
+
+    public bool LockScreen() => Native.LockWorkStation();
+
+    private static Native.INPUT KeyInput(ushort vk, ushort scan, uint flags) => new()
+    {
+        type = Native.INPUT_KEYBOARD,
+        u = new Native.InputUnion { ki = new Native.KEYBDINPUT { wVk = vk, wScan = scan, dwFlags = flags } },
+    };
+
     private static void Mouse(int x, int y, uint extraFlags, uint data)
     {
         var w = Math.Max(2, Native.GetSystemMetrics(Native.SM_CXVIRTUALSCREEN));

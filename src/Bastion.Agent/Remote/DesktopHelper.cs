@@ -2,6 +2,8 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Text;
+using System.Text.Json;
 using Bastion.Agent.Remote.Windows;
 using Bastion.Shared.Contracts;
 
@@ -35,14 +37,15 @@ public static class DesktopHelper
         var (capture, input, unavailable) = CreateBackend();
         using (capture)
         {
-            if (capture is null)
+            if (capture is null || input is null)
             {
                 framed.WriteAsync(FrameEncoder.StatusMessage(unavailable!), CancellationToken.None).GetAwaiter().GetResult();
                 // Offen bleiben, bis der Browser trennt, damit die Meldung sichtbar bleibt.
                 while (framed.ReadAsync(CancellationToken.None).GetAwaiter().GetResult() is not null) { }
                 return 0;
             }
-            new HelperSession(framed, capture, input!).Run();
+            var (display, tweaks, clipboard) = CreateExtras(capture, input);
+            new HelperSession(framed, capture, input, display, tweaks, clipboard).Run();
         }
         return 0;
     }
@@ -59,6 +62,15 @@ public static class DesktopHelper
         return (null, null, "Bildschirm-Fernwartung gibt es vorerst nur für Windows. Linux und macOS folgen.");
     }
 
+    private static (IDisplayControl?, IDesktopTweaks?, IClipboardAccess?) CreateExtras(IScreenCapture capture, IInputInjector input)
+    {
+        if (OperatingSystem.IsWindows())
+            return (new WindowsDisplayControl(), new WindowsDesktopTweaks(), new WindowsClipboard());
+        if (capture is TestPatternCapture pattern)
+            return (pattern, pattern, pattern);
+        return (null, null, null);
+    }
+
     internal static string? ArgValue(string[] args, string name)
     {
         var i = Array.IndexOf(args, name);
@@ -67,7 +79,13 @@ public static class DesktopHelper
 }
 
 /// <summary>Schleife des Helfers: Eingaben abspielen, Bildschirm aufnehmen, geänderte Bereiche senden.</summary>
-internal sealed class HelperSession(FramedStream pipe, IScreenCapture capture, IInputInjector input)
+internal sealed class HelperSession(
+    FramedStream pipe,
+    IScreenCapture capture,
+    IInputInjector input,
+    IDisplayControl? display = null,
+    IDesktopTweaks? tweaks = null,
+    IClipboardAccess? clipboard = null)
 {
     /// <summary>So viele Bilder dürfen unbestätigt unterwegs sein. Verhindert Stau bei langsamer Leitung.</summary>
     private const int MaxInFlight = 2;
@@ -76,9 +94,18 @@ internal sealed class HelperSession(FramedStream pipe, IScreenCapture capture, I
     private readonly AutoResetEvent _wake = new(false);
     private readonly CancellationTokenSource _stop = new();
     private readonly FrameEncoder _encoder = new();
+    private readonly ViewTransform _view = new();
     private int _inFlight;
     private volatile int _maxFps = 20;
+    private volatile int _maxHeight;
     private volatile bool _refresh = true;
+
+    // Nur vom Aufnahme-Thread benutzt.
+    private int _monitor = -1;
+    private IReadOnlyList<RemoteMonitor> _monitors = [];
+    private bool _clipboardSync;
+    private long _clipboardSeq;
+    private bool _displayInfoDirty = true;
 
     public void Run()
     {
@@ -105,6 +132,12 @@ internal sealed class HelperSession(FramedStream pipe, IScreenCapture capture, I
                     case RemoteDesktopProtocol.Settings when msg.Length >= 3:
                         _encoder.Quality = Math.Clamp((int)msg[1], 10, 95);
                         _maxFps = Math.Clamp((int)msg[2], 1, 30);
+                        if (msg.Length >= 5)
+                        {
+                            var maxHeight = BinaryPrimitives.ReadUInt16LittleEndian(msg.AsSpan(3));
+                            _maxHeight = maxHeight is > 0 and < 240 ? 240 : maxHeight;
+                        }
+                        _refresh = true;
                         break;
                     case RemoteDesktopProtocol.RefreshFull:
                         _refresh = true;
@@ -127,59 +160,98 @@ internal sealed class HelperSession(FramedStream pipe, IScreenCapture capture, I
     private void Loop()
     {
         var lastFrame = Stopwatch.StartNew();
+        var lastClipboard = Stopwatch.StartNew();
+        var lastMonitors = Stopwatch.StartNew();
         var lastError = "";
         int width = 0, height = 0;
-        while (!_stop.IsCancellationRequested)
+        try
         {
-            try
+            while (!_stop.IsCancellationRequested)
             {
-                if (capture.SyncDesktop())
-                    _refresh = true;
-
-                while (_inputQueue.TryDequeue(out var msg))
-                    ApplyInput(msg);
-
-                var interval = TimeSpan.FromMilliseconds(1000.0 / _maxFps);
-                if (Volatile.Read(ref _inFlight) < MaxInFlight && lastFrame.Elapsed >= interval)
+                try
                 {
-                    lastFrame.Restart();
-                    var frame = capture.Capture();
-                    if (frame.Width != width || frame.Height != height)
+                    if (capture.SyncDesktop())
                     {
-                        width = frame.Width;
-                        height = frame.Height;
-                        Send(FrameEncoder.ScreenInfoMessage(width, height));
                         _refresh = true;
+                        _displayInfoDirty = true;
                     }
-                    if (_refresh)
-                    {
-                        _encoder.Reset();
-                        _refresh = false;
-                    }
-                    var rects = _encoder.Diff(frame);
-                    if (rects.Count > 0)
-                    {
-                        Interlocked.Increment(ref _inFlight);
-                        Send(_encoder.EncodeMessage(frame, rects));
-                    }
-                    lastError = "";
-                }
 
-                var wait = interval - lastFrame.Elapsed;
-                _wake.WaitOne(wait > TimeSpan.Zero ? wait : TimeSpan.FromMilliseconds(5));
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                if (_stop.IsCancellationRequested) break;
-                // Z. B. Desktop kurz nicht erreichbar beim Wechsel zum Sperrbildschirm: melden und weiter versuchen.
-                if (ex.Message != lastError)
-                {
-                    lastError = ex.Message;
-                    TrySend(FrameEncoder.StatusMessage($"Bildschirm nicht verfügbar: {ex.Message}"));
+                    while (_inputQueue.TryDequeue(out var msg))
+                        ApplyInput(msg);
+
+                    // Monitore ab und zu neu einlesen (Auflösung oder Anordnung kann sich ändern).
+                    if (display is not null && (_displayInfoDirty || lastMonitors.Elapsed > TimeSpan.FromSeconds(5)))
+                    {
+                        lastMonitors.Restart();
+                        var monitors = display.Monitors();
+                        if (_displayInfoDirty || !monitors.SequenceEqual(_monitors))
+                        {
+                            _monitors = monitors;
+                            if (_monitor >= _monitors.Count) _monitor = -1;
+                            SendDisplayInfo();
+                        }
+                    }
+                    else if (display is null && _displayInfoDirty)
+                    {
+                        SendDisplayInfo();
+                    }
+
+                    if (_clipboardSync && clipboard is not null && lastClipboard.Elapsed > TimeSpan.FromMilliseconds(400))
+                    {
+                        lastClipboard.Restart();
+                        PollClipboard();
+                    }
+
+                    var interval = TimeSpan.FromMilliseconds(1000.0 / _maxFps);
+                    if (Volatile.Read(ref _inFlight) < MaxInFlight && lastFrame.Elapsed >= interval)
+                    {
+                        lastFrame.Restart();
+                        var selected = _monitor >= 0 && _monitor < _monitors.Count ? _monitors[_monitor] : null;
+                        var frame = _view.Apply(capture.Capture(), selected, _maxHeight);
+                        // Nach einer Fehlermeldung die Bildgröße erneut schicken: der Browser blendet die Meldung dann aus.
+                        if (frame.Width != width || frame.Height != height || lastError != "")
+                        {
+                            width = frame.Width;
+                            height = frame.Height;
+                            Send(FrameEncoder.ScreenInfoMessage(width, height));
+                            _refresh = true;
+                        }
+                        if (_refresh)
+                        {
+                            _encoder.Reset();
+                            _refresh = false;
+                        }
+                        var rects = _encoder.Diff(frame);
+                        if (rects.Count > 0)
+                        {
+                            Interlocked.Increment(ref _inFlight);
+                            Send(_encoder.EncodeMessage(frame, rects));
+                        }
+                        lastError = "";
+                    }
+
+                    var wait = interval - lastFrame.Elapsed;
+                    _wake.WaitOne(wait > TimeSpan.Zero ? wait : TimeSpan.FromMilliseconds(5));
                 }
-                _refresh = true;
-                _wake.WaitOne(TimeSpan.FromSeconds(1));
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    if (_stop.IsCancellationRequested) break;
+                    // Z. B. Desktop kurz nicht erreichbar beim Wechsel zum Sperrbildschirm: melden und weiter versuchen.
+                    if (ex.Message != lastError)
+                    {
+                        lastError = ex.Message;
+                        TrySend(FrameEncoder.StatusMessage($"Bildschirm nicht verfügbar: {ex.Message}"));
+                    }
+                    _refresh = true;
+                    _wake.WaitOne(TimeSpan.FromSeconds(1));
+                }
             }
+        }
+        finally
+        {
+            // Änderungen am Gerät immer zurücknehmen, auch wenn der Browser einfach weg ist.
+            try { display?.RestoreModes(); } catch (Exception) { }
+            try { tweaks?.Restore(); } catch (Exception) { }
         }
     }
 
@@ -189,18 +261,108 @@ internal sealed class HelperSession(FramedStream pipe, IScreenCapture capture, I
         switch (m[0])
         {
             case RemoteDesktopProtocol.MouseMove when m.Length >= 5:
-                input.MouseMove(BinaryPrimitives.ReadUInt16LittleEndian(s[1..]), BinaryPrimitives.ReadUInt16LittleEndian(s[3..]));
+            {
+                var (x, y) = _view.ToSource(BinaryPrimitives.ReadUInt16LittleEndian(s[1..]), BinaryPrimitives.ReadUInt16LittleEndian(s[3..]));
+                input.MouseMove(x, y);
                 break;
+            }
             case RemoteDesktopProtocol.MouseButton when m.Length >= 7:
-                input.MouseButton(m[1], m[2] != 0, BinaryPrimitives.ReadUInt16LittleEndian(s[3..]), BinaryPrimitives.ReadUInt16LittleEndian(s[5..]));
+            {
+                var (x, y) = _view.ToSource(BinaryPrimitives.ReadUInt16LittleEndian(s[3..]), BinaryPrimitives.ReadUInt16LittleEndian(s[5..]));
+                input.MouseButton(m[1], m[2] != 0, x, y);
                 break;
+            }
             case RemoteDesktopProtocol.MouseWheel when m.Length >= 5:
                 input.MouseWheel(BinaryPrimitives.ReadInt16LittleEndian(s[1..]), BinaryPrimitives.ReadInt16LittleEndian(s[3..]));
                 break;
             case RemoteDesktopProtocol.Key when m.Length >= 3 && m.Length >= 3 + m[2]:
-                input.Key(System.Text.Encoding.ASCII.GetString(m, 3, m[2]), m[1] != 0);
+                input.Key(Encoding.ASCII.GetString(m, 3, m[2]), m[1] != 0);
+                break;
+            case RemoteDesktopProtocol.TypeText:
+                input.TypeText(Text(m));
+                break;
+            case RemoteDesktopProtocol.ClipboardSet when clipboard is not null:
+                clipboard.SetText(Text(m));
+                _clipboardSeq = clipboard.Sequence; // eigene Änderung nicht zurückschicken
+                break;
+            case RemoteDesktopProtocol.ClipboardSync when m.Length >= 2:
+                _clipboardSync = m[1] != 0 && clipboard is not null;
+                if (_clipboardSync) _clipboardSeq = clipboard!.Sequence;
+                break;
+            case RemoteDesktopProtocol.SelectMonitor when m.Length >= 2:
+                _monitor = (sbyte)m[1];
+                _refresh = true;
+                _displayInfoDirty = true;
+                break;
+            case RemoteDesktopProtocol.SetResolution when m.Length >= 7 && display is { CanChangeResolution: true }:
+            {
+                var w = BinaryPrimitives.ReadUInt16LittleEndian(s[1..]);
+                var h = BinaryPrimitives.ReadUInt16LittleEndian(s[3..]);
+                var hz = BinaryPrimitives.ReadUInt16LittleEndian(s[5..]);
+                var ok = w == 0 ? Try(display.RestoreModes) : display.SetMode(_monitor, new RemoteDisplayMode(w, h, hz));
+                if (!ok) TrySend(FrameEncoder.StatusMessage("Die Auflösung ließ sich nicht ändern."));
+                _refresh = true;
+                _displayInfoDirty = true;
+                break;
+            }
+            case RemoteDesktopProtocol.Declutter when m.Length >= 2 && tweaks is not null:
+                if (m[1] != 0 ? !tweaks.Declutter() : !Try(tweaks.Restore))
+                    TrySend(FrameEncoder.StatusMessage("Desktop ließ sich nicht entschlacken."));
+                _refresh = true;
+                _displayInfoDirty = true;
+                break;
+            case RemoteDesktopProtocol.LockScreen:
+                if (!input.LockScreen()) TrySend(FrameEncoder.StatusMessage("Das Gerät ließ sich nicht sperren."));
                 break;
         }
+    }
+
+    private void PollClipboard()
+    {
+        var seq = clipboard!.Sequence;
+        if (seq == _clipboardSeq) return;
+        _clipboardSeq = seq;
+        var text = clipboard.GetText();
+        if (string.IsNullOrEmpty(text)) return;
+        if (text.Length > RemoteDesktopProtocol.MaxClipboardChars) text = text[..RemoteDesktopProtocol.MaxClipboardChars];
+        Send(TextMessage(RemoteDesktopProtocol.Clipboard, text));
+    }
+
+    private void SendDisplayInfo()
+    {
+        _displayInfoDirty = false;
+        var info = new RemoteDisplayInfo(
+            _monitors, _monitor,
+            display?.CanChangeResolution == true ? display.Modes(_monitor) : [],
+            display?.CurrentMode(_monitor),
+            display?.ResolutionChanged == true,
+            display?.CanChangeResolution == true,
+            tweaks is not null, tweaks?.Active == true,
+            clipboard is not null,
+            OperatingSystem.IsWindows());
+        Send(TextMessage(RemoteDesktopProtocol.DisplayInfo, JsonSerializer.Serialize(info, JsonOptions)));
+    }
+
+    internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    private static bool Try(Action action)
+    {
+        try { action(); return true; } catch (Exception) { return false; }
+    }
+
+    private static string Text(byte[] m)
+    {
+        var text = Encoding.UTF8.GetString(m, 1, m.Length - 1);
+        return text.Length > RemoteDesktopProtocol.MaxClipboardChars ? text[..RemoteDesktopProtocol.MaxClipboardChars] : text;
+    }
+
+    internal static byte[] TextMessage(byte type, string text)
+    {
+        var bytes = Encoding.UTF8.GetBytes(text);
+        var msg = new byte[1 + bytes.Length];
+        msg[0] = type;
+        bytes.CopyTo(msg, 1);
+        return msg;
     }
 
     private void Send(byte[] message) => pipe.WriteAsync(message, _stop.Token).GetAwaiter().GetResult();

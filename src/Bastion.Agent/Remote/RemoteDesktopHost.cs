@@ -19,7 +19,8 @@ public interface IHelperProcess : IDisposable
 /// <summary>Startet den Sitzungs-Helfer im richtigen Kontext (Windows: Konsolensitzung).</summary>
 public interface IHelperLauncher
 {
-    IHelperProcess Launch(string pipeName);
+    /// <param name="sessionId">Windows-Sitzung, <c>null</c> = aktive Konsole.</param>
+    IHelperProcess Launch(string pipeName, uint? sessionId = null);
 }
 
 /// <summary>
@@ -36,7 +37,8 @@ public sealed class RemoteDesktopHost(
 {
     public const string PipePrefix = "bastion-rd-";
     private const int MaxSessions = 4;
-    private const int MaxViewerMessage = 64 * 1024;
+    // Zwischenablage und getippter Text dürfen etwas größer sein (UTF-8, bis 256 K Zeichen).
+    private const int MaxViewerMessage = 1024 * 1024 + 16;
 
     private int _active;
 
@@ -74,6 +76,37 @@ public sealed class RemoteDesktopHost(
 
         using var session = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         var ct = session.Token;
+        var link = new HelperLink();
+        // Ein Leser für den Browser über alle Helfer hinweg: Beim Sitzungswechsel startet nur der Helfer neu.
+        var fromViewer = SocketToHelperAsync(ws, link, ct);
+        try
+        {
+            while (!ct.IsCancellationRequested && !fromViewer.IsCompleted)
+            {
+                link.Restart = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                if (!await RunHelperAsync(request, ws, link, fromViewer, ct)) break;
+                if (!link.Restart.Task.IsCompleted) break; // Helfer beendet, nicht wegen Sitzungswechsel
+            }
+            logger.LogInformation("Fernwartung {Session} beendet", request.SessionId);
+        }
+        finally
+        {
+            session.Cancel();
+            await CloseAsync(ws);
+        }
+    }
+
+    /// <summary>Verbindung zum aktuell laufenden Helfer, damit der Browser-Leser weiß, wohin.</summary>
+    private sealed class HelperLink
+    {
+        public volatile FramedStream? Pipe;
+        public uint? TargetSession;
+        public TaskCompletionSource Restart = new();
+    }
+
+    /// <summary>Startet einen Helfer in der Zielsitzung und pumpt dessen Nachrichten zum Browser.</summary>
+    private async Task<bool> RunHelperAsync(RemoteDesktopRequest request, ClientWebSocket ws, HelperLink link, Task fromViewer, CancellationToken ct)
+    {
         var pipeName = PipePrefix + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
         await using var pipe = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1,
             PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
@@ -81,14 +114,16 @@ public sealed class RemoteDesktopHost(
         IHelperProcess helper;
         try
         {
-            helper = launcher.Launch(pipeName);
+            helper = launcher.Launch(pipeName, link.TargetSession);
         }
         catch (Exception ex)
         {
             logger.LogWarning("Sitzungs-Helfer ließ sich nicht starten: {Message}", ex.Message);
             await SendAsync(ws, FrameEncoder.StatusMessage($"Fernwartung konnte nicht gestartet werden: {ex.Message}"), ct);
-            await CloseAsync(ws);
-            return;
+            await SendSessionsAsync(ws, link, ct);
+            // Offen bleiben, damit der Browser eine andere Sitzung wählen kann.
+            await Task.WhenAny(link.Restart.Task, fromViewer);
+            return link.Restart.Task.IsCompleted;
         }
 
         using (helper)
@@ -105,22 +140,34 @@ public sealed class RemoteDesktopHost(
                     throw new InvalidOperationException("Unerwarteter Prozess an der Pipe.");
 
                 var framed = new FramedStream(pipe);
-                var toViewer = PipeToSocketAsync(framed, ws, ct);
-                var toHelper = SocketToPipeAsync(ws, framed, ct);
-                await Task.WhenAny(toViewer, toHelper);
-                logger.LogInformation("Fernwartung {Session} beendet", request.SessionId);
+                link.Pipe = framed;
+                await SendSessionsAsync(ws, link, ct);
+                await Task.WhenAny(PipeToSocketAsync(framed, ws, ct), fromViewer, link.Restart.Task);
+                return true;
             }
-            catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
                 await SendAsync(ws, FrameEncoder.StatusMessage("Der Sitzungs-Helfer hat sich nicht gemeldet."), CancellationToken.None);
+                return false;
             }
             finally
             {
-                session.Cancel();
+                link.Pipe = null;
                 helper.Kill();
-                await CloseAsync(ws);
             }
         }
+    }
+
+    private static async Task SendSessionsAsync(ClientWebSocket ws, HelperLink link, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            var list = new RemoteSessionList(WindowsSessions.List(), link.TargetSession);
+            await SendAsync(ws, HelperSession.TextMessage(RemoteDesktopProtocol.Sessions,
+                System.Text.Json.JsonSerializer.Serialize(list, HelperSession.JsonOptions)), ct);
+        }
+        catch (Exception) { }
     }
 
     private static async Task PipeToSocketAsync(FramedStream pipe, ClientWebSocket ws, CancellationToken ct)
@@ -133,7 +180,7 @@ public sealed class RemoteDesktopHost(
         catch (Exception ex) when (ex is IOException or WebSocketException or OperationCanceledException) { }
     }
 
-    private async Task SocketToPipeAsync(ClientWebSocket ws, FramedStream pipe, CancellationToken ct)
+    private async Task SocketToHelperAsync(ClientWebSocket ws, HelperLink link, CancellationToken ct)
     {
         var buffer = new byte[MaxViewerMessage];
         try
@@ -152,12 +199,25 @@ public sealed class RemoteDesktopHost(
                 } while (!result.EndOfMessage);
 
                 if (count == 0) continue;
-                if (buffer[0] == RemoteDesktopProtocol.CtrlAltDel)
+                switch (buffer[0])
                 {
-                    SendCtrlAltDel();
-                    continue;
+                    case RemoteDesktopProtocol.CtrlAltDel:
+                        SendCtrlAltDel();
+                        continue;
+                    case RemoteDesktopProtocol.SelectSession when count >= 5:
+                    {
+                        var id = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(buffer.AsSpan(1));
+                        link.TargetSession = id == uint.MaxValue ? null : id;
+                        logger.LogInformation("Fernwartung: Wechsel zu Sitzung {Session}", link.TargetSession?.ToString() ?? "Konsole");
+                        link.Restart.TrySetResult();
+                        continue;
+                    }
                 }
-                await pipe.WriteAsync(buffer.AsMemory(0, count), ct);
+                if (link.Pipe is { } pipe)
+                {
+                    try { await pipe.WriteAsync(buffer.AsMemory(0, count), ct); }
+                    catch (IOException) { } // Helfer startet gerade neu
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or WebSocketException or OperationCanceledException or InvalidDataException) { }
@@ -209,7 +269,7 @@ public sealed class RemoteDesktopHost(
 /// <summary>Helfer als normaler Kindprozess (Linux/macOS; dort folgt die Bildaufnahme später).</summary>
 public sealed class ChildProcessLauncher : IHelperLauncher
 {
-    public IHelperProcess Launch(string pipeName)
+    public IHelperProcess Launch(string pipeName, uint? sessionId = null)
     {
         var (file, prefix) = SelfCommand();
         var psi = new ProcessStartInfo(file) { UseShellExecute = false };

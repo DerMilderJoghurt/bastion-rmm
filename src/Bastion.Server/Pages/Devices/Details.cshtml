@@ -178,7 +178,7 @@ else
                     {
                         var day = a.DayBars[i];
                         <button type="button" class="day @AvailabilityReport.DayClass(day.Percent)" data-day="@i"
-                                title="@day.Date.ToString("dd.MM.yyyy"): @(day.Percent is { } p ? Pct(p) + " % online" : "keine Daten") – Klick zeigt den Tagesverlauf"
+                                data-tip="@Bastion.Server.Pages.Devices.DetailsModel.DayTip(day)"
                                 aria-label="Verfügbarkeit am @day.Date.ToString("dd.MM.yyyy")"></button>
                     }
                 </div>
@@ -190,7 +190,7 @@ else
                     {
                         var left = (seg.From * 100).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
                         var width = (Math.Max(seg.To - seg.From, 0.002) * 100).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
-                        <span class="seg @(seg.Online switch { true => "good", false => "bad", null => "none" })" style="left:@left%;width:@width%"></span>
+                        <span class="seg @(seg.Online switch { true => "good", false => "bad", null => "none" })" style="left:@left%;width:@width%" data-tip="@Bastion.Server.Pages.Devices.DetailsModel.SegmentTip(seg, TimeZoneInfo.Local)"></span>
                     }
                 </div>
                 <div class="avail-axis">
@@ -495,6 +495,7 @@ else
                 el.className = `seg ${s.cls}`;
                 el.style.left = `${s.left}%`;
                 el.style.width = `${s.width}%`;
+                el.dataset.tip = s.tip;
                 return el;
             }));
             const list = q('[data-day-outages]');

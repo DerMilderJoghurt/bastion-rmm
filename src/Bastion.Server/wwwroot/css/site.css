@@ -285,11 +285,11 @@ body.public {
 .status.connecting { background: var(--warn-soft); color: var(--warn); }
 .remote-stage {
     position: relative; background: #000; border: 1px solid var(--line); border-radius: 10px; overflow: auto;
-    height: calc(100vh - 210px); min-height: 320px; display: grid; place-items: center;
+    height: calc(100vh - 210px); min-height: 320px; display: flex;
 }
-.remote-stage canvas { display: block; outline: none; cursor: default; image-rendering: auto; }
+/* margin:auto zentriert und lässt bei 1:1 trotzdem bis an den linken/oberen Rand scrollen. */
+.remote-stage canvas { display: block; margin: auto; flex: none; outline: none; cursor: default; image-rendering: auto; }
 .remote-stage.fit { overflow: hidden; }
-.remote-stage.fit canvas { max-width: 100%; max-height: 100%; object-fit: contain; }
 .remote-stage:fullscreen { height: 100vh; border: none; border-radius: 0; }
 .remote-overlay {
     position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center;
@@ -297,6 +297,38 @@ body.public {
 }
 .remote-overlay[hidden] { display: none; }
 .remote-hint { margin: 0; }
+.remote-stats { font-size: 12px; color: var(--muted); }
+.remote-timer { font-size: 12px; color: var(--muted); padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; }
+.remote-timer:empty { display: none; }
+.remote-bar .icon-button[hidden] { display: none; }
+.remote-menu { position: relative; }
+.remote-menu > summary { list-style: none; cursor: pointer; }
+.remote-menu > summary::-webkit-details-marker { display: none; }
+.remote-menu[open] > summary { color: var(--ink); background: var(--elevated); }
+.remote-popover {
+    position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; min-width: 240px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 6px;
+}
+.remote-settings { width: 340px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.remote-settings h3 { margin: 0 0 2px; font-size: 14px; }
+.remote-settings label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.remote-settings label[hidden] { display: none; }
+.remote-settings label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--ink); }
+.remote-settings select {
+    font: inherit; font-size: 13px; color: var(--ink); background: var(--app);
+    border: 1px solid var(--line); border-radius: 8px; height: 32px; padding: 0 8px;
+}
+.remote-settings select:disabled { opacity: .7; }
+.remote-settings small { font-size: 11.5px; }
+.remote-toast {
+    position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 5;
+    padding: 8px 14px; border-radius: 999px; background: rgba(17, 24, 39, .9); color: #f9fafb; font-size: 13px;
+}
+.remote-toast[hidden] { display: none; }
+[data-remote-text-dialog] textarea {
+    width: 100%; box-sizing: border-box; font: 13px/1.45 ui-monospace, monospace; color: var(--ink);
+    background: var(--app); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical;
+}
 .page-head form .button svg { width: 15px; height: 15px; }
 
 /* ---------- Gerät entfernen ---------- */
@@ -573,3 +605,24 @@ body.bare { display: block; }
 .bare-main { padding: 10px; height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; }
 .bare-main .remote { flex: 1; min-height: 0; }
 .bare-main .remote-stage { flex: 1; min-height: 0; height: auto; }
+
+/* Hinweise beim Darüberfahren (data-tip, wwwroot/js/tips.js) */
+.tip {
+    position: fixed; z-index: 1000; pointer-events: none; max-width: 340px;
+    padding: 6px 10px; border-radius: 8px; font-size: 12.5px; line-height: 1.4;
+    background: #eef1f4; color: #111827; box-shadow: 0 4px 16px rgba(0, 0, 0, .35);
+    display: flex; flex-direction: column; white-space: nowrap;
+}
+.tip[hidden] { display: none; }
+.tip strong { font-weight: 500; }
+.tip.multi strong { font-weight: 700; }
+.tip::after {
+    content: ""; position: absolute; left: var(--arrow, 50%); top: 100%; transform: translateX(-50%);
+    border: 6px solid transparent; border-top-color: #eef1f4;
+}
+.tip.below::after { top: auto; bottom: 100%; border-top-color: transparent; border-bottom-color: #eef1f4; }
+[data-theme="light"] .tip { background: #1f2937; color: #f9fafb; }
+[data-theme="light"] .tip::after { border-top-color: #1f2937; }
+[data-theme="light"] .tip.below::after { border-top-color: transparent; border-bottom-color: #1f2937; }
+.timeline .seg[data-tip]:hover { filter: brightness(1.15); }
+.remote-keys { min-width: 260px; z-index: 50; }

@@ -18,6 +18,18 @@ public static class RemoteDesktopProtocol
     /// <summary>Statusmeldung als UTF-8-Text, z. B. "Kein Bildschirm verfügbar".</summary>
     public const byte Status = 0x03;
 
+    /// <summary>Zwischenablage des Geräts hat sich geändert: UTF-8-Text. Nur nach <see cref="ClipboardSync"/>.</summary>
+    public const byte Clipboard = 0x04;
+
+    /// <summary>
+    /// Anzeige-Infos als UTF-8-JSON (<see cref="RemoteDisplayInfo"/>): Monitore, Bildschirmauflösungen,
+    /// gewählte Werte und was das Gerät kann. Kommt vom Helfer zu Beginn und nach Änderungen.
+    /// </summary>
+    public const byte DisplayInfo = 0x05;
+
+    /// <summary>Sitzungen auf dem Gerät als UTF-8-JSON (<see cref="RemoteSessionList"/>). Kommt vom Dienst.</summary>
+    public const byte Sessions = 0x06;
+
     // ---- Browser → Agent ----
 
     /// <summary>Browser hat ein Bild fertig gezeichnet (Flusssteuerung).</summary>
@@ -38,12 +50,70 @@ public static class RemoteDesktopProtocol
     /// <summary>Strg+Alt+Entf auslösen (Windows: Secure Attention Sequence über den Dienst).</summary>
     public const byte CtrlAltDel = 0x15;
 
-    /// <summary>Einstellungen: u8 JPEG-Qualität (10–95), u8 maximale Bilder pro Sekunde (1–30).</summary>
+    /// <summary>
+    /// Einstellungen: u8 JPEG-Qualität (10–95), u8 maximale Bilder pro Sekunde (1–30),
+    /// optional u16 maximale Bildhöhe für die Übertragung (0 = Originalgröße).
+    /// </summary>
     public const byte Settings = 0x16;
 
     /// <summary>Browser bittet um ein komplettes neues Bild.</summary>
     public const byte RefreshFull = 0x17;
 
+    /// <summary>Zwischenablage des Geräts setzen: UTF-8-Text.</summary>
+    public const byte ClipboardSet = 0x18;
+
+    /// <summary>Text auf dem Gerät eintippen (Unicode, unabhängig vom Tastaturlayout): UTF-8-Text.</summary>
+    public const byte TypeText = 0x19;
+
+    /// <summary>Monitor wählen: i8 Index, -1 = alle Monitore.</summary>
+    public const byte SelectMonitor = 0x1A;
+
+    /// <summary>Bildschirmauflösung am Gerät setzen: u16 Breite, u16 Höhe, u16 Hz. 0/0/0 = zurück zum Original.</summary>
+    public const byte SetResolution = 0x1B;
+
+    /// <summary>Desktop entschlacken (Hintergrundbild und Animationen aus): u8 an/aus. Am Ende wird zurückgestellt.</summary>
+    public const byte Declutter = 0x1C;
+
+    /// <summary>Sitzung wählen (Dienst startet den Helfer dort neu): u32 Sitzungs-ID, 0xFFFFFFFF = aktive Konsole.</summary>
+    public const byte SelectSession = 0x1D;
+
+    /// <summary>Zwischenablage vom Gerät an den Browser schicken: u8 an/aus.</summary>
+    public const byte ClipboardSync = 0x1E;
+
+    /// <summary>Gerät sperren (Windows: LockWorkStation, Win+L lässt sich nicht per Eingabe auslösen).</summary>
+    public const byte LockScreen = 0x1F;
+
+    /// <summary>Höchstlänge für Zwischenablage und getippten Text (Zeichen).</summary>
+    public const int MaxClipboardChars = 256 * 1024;
+
+    /// <summary>Nachrichten, die ein Betrachter ohne Steuerrecht schicken darf.</summary>
+    public static bool IsViewOnlyAllowed(byte type)
+        => type is FrameAck or Settings or RefreshFull or SelectMonitor or SelectSession;
+
     /// <summary>Kantenlänge der Kacheln für die Erkennung geänderter Bereiche.</summary>
     public const int TileSize = 64;
 }
+
+/// <summary>Ein Monitor, Koordinaten relativ zur linken oberen Ecke des gesamten (virtuellen) Bildschirms.</summary>
+public sealed record RemoteMonitor(int Index, string Name, int X, int Y, int Width, int Height, bool Primary);
+
+/// <summary>Eine mögliche Bildschirmauflösung am Gerät.</summary>
+public sealed record RemoteDisplayMode(int Width, int Height, int Hz);
+
+/// <summary>Anzeige-Infos vom Helfer an den Browser.</summary>
+public sealed record RemoteDisplayInfo(
+    IReadOnlyList<RemoteMonitor> Monitors,
+    int Monitor,
+    IReadOnlyList<RemoteDisplayMode> Modes,
+    RemoteDisplayMode? CurrentMode,
+    bool ResolutionChanged,
+    bool CanChangeResolution,
+    bool CanDeclutter,
+    bool Decluttered,
+    bool CanClipboard,
+    bool CanLock);
+
+/// <summary>Eine Windows-Sitzung (Konsole oder Remotedesktop).</summary>
+public sealed record RemoteSessionEntry(uint Id, string Name, string User, string State, bool Console);
+
+public sealed record RemoteSessionList(IReadOnlyList<RemoteSessionEntry> Sessions, uint? Current);

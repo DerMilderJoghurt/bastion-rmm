@@ -123,3 +123,24 @@ public class AvailabilityTests
         Assert.Equal("vor 3 Minuten", DetailsModel.Ago(DateTimeOffset.UtcNow.AddMinutes(-3).AddSeconds(-5)));
     }
 }
+
+public class AvailabilityTipTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void DayTipShowsOnlineAndOutage()
+    {
+        var created = Now.AddDays(-5);
+        // 09.12.: offline 00:00–10:40, danach online
+        var r = Bastion.Server.Agents.AvailabilityReport.Build(
+            [(created, new DateTimeOffset(2026, 12, 9, 0, 0, 0, TimeSpan.Zero)), (new DateTimeOffset(2026, 12, 9, 10, 40, 0, TimeSpan.Zero), null)],
+            created, Now, TimeZoneInfo.Utc);
+        var day = r.DayBars.Single(d => d.Date == new DateOnly(2026, 12, 9));
+        Assert.Equal("Mi., 09.12. · 55,6 % · 13 h 20 min online · 10 h 40 min Ausfall", Bastion.Server.Pages.Devices.DetailsModel.DayTip(day));
+        var full = r.DayBars.Single(d => d.Date == new DateOnly(2026, 12, 7));
+        Assert.Equal("Mo., 07.12. · 100 % · 24 h online", Bastion.Server.Pages.Devices.DetailsModel.DayTip(full));
+        Assert.Equal("Offline\n00:00 – 10:40\n10 h 40 min", Bastion.Server.Pages.Devices.DetailsModel.SegmentTip(day.Segments[0], TimeZoneInfo.Utc));
+        Assert.Equal("Online\n10:40 – 00:00\n13 h 20 min", Bastion.Server.Pages.Devices.DetailsModel.SegmentTip(day.Segments[1], TimeZoneInfo.Utc));
+    }
+}

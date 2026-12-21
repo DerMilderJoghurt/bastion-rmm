@@ -101,8 +101,7 @@ public static class RelayEndpoints
     }
 
     /// <summary>Nachrichten, die ein Betrachter ohne Steuerrecht schicken darf.</summary>
-    internal static bool IsAllowedForViewer(byte type)
-        => type is RemoteDesktopProtocol.FrameAck or RemoteDesktopProtocol.Settings or RemoteDesktopProtocol.RefreshFull;
+    internal static bool IsAllowedForViewer(byte type) => RemoteDesktopProtocol.IsViewOnlyAllowed(type);
 
     private static async Task CloseQuietlyAsync(WebSocket socket, WebSocketCloseStatus status, string reason)
     {

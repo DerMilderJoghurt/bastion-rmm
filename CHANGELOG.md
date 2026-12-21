@@ -3,6 +3,22 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.8.0] - 2026-12-21
+
+### Neu
+- Fernwartung: Einstellungs-Panel über das Zahnrad mit Übertragungsgröße (Original, bis 1080p/720p/540p), Qualität, Bildrate, Monitorwahl, Ziel-Sitzung, Originalgröße 1:1, Bildschirmauflösung am Gerät (wird beim Trennen zurückgestellt) und „Desktop entschlacken“ (Hintergrundbild und Animationen aus, ebenfalls mit Rückstellung). Die Einstellungen merkt sich der Browser.
+- Fernwartung: Zwischenablage in beide Richtungen. Strg+V fügt die lokale Zwischenablage auf dem Gerät ein, auf dem Gerät Kopiertes landet lokal.
+- Fernwartung: Menü mit Tastenkombinationen (Strg+Alt+Entf, Strg+Umschalt+Esc, Windows-Taste, Win+R/E/D/X, Alt+Tab, Alt+F4, Strg+Esc, Druck, Win+Umschalt+S), „Text senden“ (in die Zwischenablage des Geräts oder unabhängig vom Tastaturlayout eintippen) und „Gerät sperren“.
+- Fernwartung: Kopfleiste zeigt Auflösung, Codec, Bilder pro Sekunde, Bandbreite und Sitzungsdauer.
+- Verfügbarkeit: Hinweise beim Darüberfahren. Tagesbalken zeigen Datum, Prozent, Online-Zeit und Ausfallzeit, Abschnitte der Zeitleisten Status, Von–Bis und Dauer.
+
+### Behoben
+- Fernwartung: Nach Strg+Alt+Entf blieb „Bildschirm nicht verfügbar: Zugriff verweigert“ stehen. Der Helfer öffnet den Eingabedesktop nach einem Fehler neu und die Meldung verschwindet, sobald wieder Bilder kommen.
+- Fernwartung: Im maximierten Fenster wurde das Bild in der Höhe nicht eingepasst und unten abgeschnitten.
+
+### Noch offen
+- Videokodierung (H.264), virtuelles Display, Datei-Upload per Ziehen und Ablegen, Bildaufnahme unter Linux und macOS.
+
 ## [0.7.0] - 2026-12-21
 
 ### Neu

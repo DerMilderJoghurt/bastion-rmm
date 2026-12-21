@@ -14,11 +14,13 @@ namespace Bastion.Agent.Remote.Windows;
 [SupportedOSPlatform("windows")]
 public sealed class WindowsSessionLauncher : IHelperLauncher
 {
-    public IHelperProcess Launch(string pipeName)
+    public IHelperProcess Launch(string pipeName, uint? targetSession = null)
     {
-        var sessionId = Native.WTSGetActiveConsoleSessionId();
+        var sessionId = targetSession ?? Native.WTSGetActiveConsoleSessionId();
         if (sessionId == Native.NoConsoleSession)
             throw new InvalidOperationException("Keine aktive Konsolensitzung (kein Bildschirm angeschlossen?).");
+        if (targetSession is not null && WindowsSessions.List().All(s => s.Id != sessionId))
+            throw new InvalidOperationException($"Sitzung {sessionId} gibt es nicht (mehr).");
 
         var (file, prefix) = ChildProcessLauncher.SelfCommand();
         var args = prefix.Append(DesktopHelper.Command).Append("--pipe").Append(pipeName);

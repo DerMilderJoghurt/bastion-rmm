@@ -32,6 +32,8 @@ Auf der Geräteseite startet **Fernwartung** eine Sitzung im Browser (Bild, Maus
 3. Der Agent-Dienst startet einen **Sitzungs-Helfer** (dieselbe Programmdatei mit `remote-helper`). Unter Windows läuft er als SYSTEM in der aktiven Konsolensitzung, sieht damit auch Anmelde-, Sperr- und UAC-Bildschirm. Dienst und Helfer sprechen über eine lokale Named Pipe, die nur SYSTEM öffnen darf; der Dienst prüft zusätzlich die Prozess-ID.
 4. Der Helfer nimmt den Bildschirm auf (GDI, alle Monitore, mit Mauszeiger), sendet nur geänderte 64×64-Kacheln als JPEG und wartet auf Bestätigungen des Browsers, damit sich bei langsamer Leitung nichts staut.
 
+Über das **Zahnrad** in der Kopfleiste: Übertragungsgröße (Original, bis 1080p/720p/540p), Qualität, Bildrate, Monitor, Ziel-Sitzung (Konsole oder angemeldete Remotedesktop-Sitzung), Originalgröße 1:1, Bildschirmauflösung am Gerät (wird beim Trennen zurückgestellt), Desktop entschlacken und Zwischenablage synchronisieren. Die Einstellungen merkt sich der Browser. Weitere Knöpfe: Tastenkombinationen (Strg+Alt+Entf, Win+R, Alt+Tab …), Text senden (in die Zwischenablage des Geräts oder layoutunabhängig eintippen), Gerät sperren und Vollbild. Strg+V fügt bei aktiver Synchronisierung die lokale Zwischenablage ein, Kopiertes auf dem Gerät landet in der lokalen Zwischenablage.
+
 Vorerst nur unter **Windows**. Unter Linux und macOS meldet die Sitzung, dass die Bildaufnahme noch fehlt. Zum Entwickeln zeigt `BASTION_REMOTE_TESTPATTERN=1` dort ein bewegtes Testbild.
 
 ### Automatische Agent-Updates
@@ -201,7 +203,7 @@ Alternativ von Hand einen Tag `vX.Y.Z` pushen oder auf GitHub unter **Releases �
 
 ## Geplant
 
-- Fernwartung: Bildaufnahme für Linux und macOS, Terminal, Dateien, Zwischenablage, Monitorauswahl, schnellere Aufnahme (DXGI) und Videokodierung
+- Fernwartung: Bildaufnahme für Linux und macOS, Terminal, Dateien und Datei-Upload, schnellere Aufnahme (DXGI), Videokodierung (H.264), virtuelles Display
 - Skripte ausführen, Aufgaben planen, Überwachung und Alarme
 - Signierte Agent-Binaries (Windows: Azure Trusted Signing, macOS: Notarisierung) und signierte Skripte (Ed25519)
 - Anmeldung über Microsoft Entra ID / OIDC

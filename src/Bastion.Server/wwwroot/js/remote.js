@@ -6,10 +6,13 @@
     if (!root) return;
 
     const T = {
-        ScreenInfo: 0x01, Frame: 0x02, Status: 0x03,
+        ScreenInfo: 0x01, Frame: 0x02, Status: 0x03, Clipboard: 0x04, DisplayInfo: 0x05, Sessions: 0x06,
         FrameAck: 0x10, MouseMove: 0x11, MouseButton: 0x12, MouseWheel: 0x13,
         Key: 0x14, CtrlAltDel: 0x15, Settings: 0x16, RefreshFull: 0x17,
+        ClipboardSet: 0x18, TypeText: 0x19, SelectMonitor: 0x1A, SetResolution: 0x1B,
+        Declutter: 0x1C, SelectSession: 0x1D, ClipboardSync: 0x1E, LockScreen: 0x1F,
     };
+    const MaxText = 256 * 1024;
 
     const $ = sel => root.querySelector(sel);
     const canvas = $('[data-remote-canvas]');
@@ -18,14 +21,31 @@
     const overlay = $('[data-remote-overlay]');
     const stateEl = $('[data-remote-state]');
     const infoEl = $('[data-remote-info]');
-    const quality = $('[data-remote-quality]');
-    const fit = $('[data-remote-fit]');
+    const timerEl = $('[data-remote-timer]');
+    const toastEl = $('[data-remote-toast]');
+    const set = name => root.querySelector(`[data-set="${name}"]`);
+    const row = name => root.querySelector(`[data-row="${name}"]`);
 
     let ws = null;
     let open = false;
     let closedByUser = false;
     let frames = 0, bytes = 0;
+    let connectedAt = 0;
+    let displayInfo = null;
     const pressed = new Set();
+
+    // ---- Einstellungen (im Browser gemerkt) ----
+    const StoreKey = 'bastion-remote-settings';
+    const defaults = { size: '0', quality: '60', fps: '20', oneToOne: false, clipboard: true };
+    let prefs = { ...defaults };
+    try { prefs = { ...defaults, ...JSON.parse(localStorage.getItem(StoreKey) || '{}') }; } catch { }
+    function savePrefs() { try { localStorage.setItem(StoreKey, JSON.stringify(prefs)); } catch { } }
+    for (const name of ['size', 'quality', 'fps']) {
+        const el = set(name);
+        if ([...el.options].some(o => o.value === prefs[name])) el.value = prefs[name];
+    }
+    set('oneToOne').checked = !!prefs.oneToOne;
+    if (set('clipboard')) set('clipboard').checked = !!prefs.clipboard;
 
     function setState(text, kind) {
         stateEl.textContent = text;
@@ -35,27 +55,68 @@
         overlay.textContent = text;
         overlay.hidden = !text;
     }
+    let toastTimer = 0;
+    function toast(text) {
+        toastEl.textContent = text;
+        toastEl.hidden = false;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.hidden = true, 2500);
+    }
 
     // Nur zusehen (Recht „Bildschirm ansehen“): keine Eingaben schicken. Der Server filtert sie ohnehin.
     const viewOnly = root.dataset.viewOnly === '1';
-    const inputTypes = new Set([0x11, 0x12, 0x13, 0x14, 0x15]);
-    function send(bytesArray) {
-        const bytes = bytesArray instanceof ArrayBuffer ? new Uint8Array(bytesArray) : new Uint8Array(bytesArray.buffer ?? bytesArray);
-        if (viewOnly && inputTypes.has(bytes[0])) return;
-        if (open && ws.readyState === WebSocket.OPEN) ws.send(bytesArray);
+    const viewOnlyAllowed = new Set([T.FrameAck, T.Settings, T.RefreshFull, T.SelectMonitor, T.SelectSession]);
+    function send(buf) {
+        const first = new Uint8Array(buf instanceof ArrayBuffer ? buf : buf.buffer, 0, 1)[0];
+        if (viewOnly && !viewOnlyAllowed.has(first)) return;
+        if (open && ws.readyState === WebSocket.OPEN) ws.send(buf);
     }
     function msg(type, size) {
-        const buf = new ArrayBuffer(1 + size);
-        const view = new DataView(buf);
+        const view = new DataView(new ArrayBuffer(1 + size));
         view.setUint8(0, type);
         return view;
     }
+    const simple = type => send(new Uint8Array([type]).buffer);
+    function sendText(type, text) {
+        const data = new TextEncoder().encode(text.slice(0, MaxText));
+        const buf = new Uint8Array(1 + data.length);
+        buf[0] = type;
+        buf.set(data, 1);
+        send(buf.buffer);
+    }
     function sendSettings() {
-        const v = msg(T.Settings, 2);
-        v.setUint8(1, Number(quality.value));
-        v.setUint8(2, 20);
+        const v = msg(T.Settings, 4);
+        v.setUint8(1, Number(set('quality').value));
+        v.setUint8(2, Number(set('fps').value));
+        v.setUint16(3, Number(set('size').value), true);
         send(v.buffer);
     }
+    function sendClipboardSync() {
+        const on = !!set('clipboard')?.checked && displayInfo?.canClipboard;
+        const v = msg(T.ClipboardSync, 1);
+        v.setUint8(1, on ? 1 : 0);
+        send(v.buffer);
+    }
+
+    // ---- Bild einpassen ----
+    function layout() {
+        const cw = canvas.width, ch = canvas.height;
+        if (!cw || !ch) return;
+        if (set('oneToOne').checked) {
+            // Ein Gerätepixel = ein Bildschirmpixel dieses Computers.
+            const dpr = window.devicePixelRatio || 1;
+            canvas.style.width = `${cw / dpr}px`;
+            canvas.style.height = `${ch / dpr}px`;
+            stage.classList.remove('fit');
+        } else {
+            const sw = stage.clientWidth, sh = stage.clientHeight;
+            const scale = Math.min(sw / cw, sh / ch);
+            canvas.style.width = `${Math.floor(cw * scale)}px`;
+            canvas.style.height = `${Math.floor(ch * scale)}px`;
+            stage.classList.add('fit');
+        }
+    }
+    new ResizeObserver(layout).observe(stage);
 
     // ---- Empfang ----
     let drawing = Promise.resolve();
@@ -80,8 +141,11 @@
         }
         frames++;
         bytes += data.byteLength;
-        send(new Uint8Array([T.FrameAck]).buffer);
+        simple(T.FrameAck);
     }
+
+    const decodeText = data => new TextDecoder().decode(new Uint8Array(data, 1));
+    const decodeJson = data => { try { return JSON.parse(decodeText(data)); } catch { return null; } };
 
     function onMessage(ev) {
         const data = ev.data;
@@ -93,21 +157,108 @@
                 if (canvas.width !== w || canvas.height !== h) {
                     canvas.width = w;
                     canvas.height = h;
+                    layout();
                 }
                 showOverlay('');
                 setState('Verbunden', 'online');
+                if (!connectedAt) connectedAt = Date.now();
                 break;
             }
             case T.Frame:
                 // Bilder strikt nacheinander zeichnen, damit spätere Kacheln frühere überdecken.
                 drawing = drawing.then(() => drawFrame(data)).catch(err => console.warn('Bild fehlerhaft', err));
                 break;
-            case T.Status: {
-                const text = new TextDecoder().decode(new Uint8Array(data, 1));
-                showOverlay(text);
+            case T.Status:
+                showOverlay(decodeText(data));
+                break;
+            case T.Clipboard:
+                receiveClipboard(decodeText(data));
+                break;
+            case T.DisplayInfo: {
+                const info = decodeJson(data);
+                if (info) applyDisplayInfo(info);
+                break;
+            }
+            case T.Sessions: {
+                const list = decodeJson(data);
+                if (list) applySessions(list);
                 break;
             }
         }
+    }
+
+    function option(value, text, selected) {
+        const o = document.createElement('option');
+        o.value = String(value);
+        o.textContent = text;
+        o.selected = !!selected;
+        return o;
+    }
+
+    function applyDisplayInfo(info) {
+        const first = !displayInfo;
+        displayInfo = info;
+        // Monitore
+        const monitors = info.monitors || [];
+        const mon = set('monitor');
+        mon.replaceChildren(
+            option(-1, monitors.length > 1 ? `Alle Monitore` : 'Ganzer Bildschirm', info.monitor === -1),
+            ...monitors.map(m => option(m.index, `${m.index + 1}: ${m.name || 'Monitor'} (${m.width}×${m.height}${m.primary ? ', Hauptmonitor' : ''})`, m.index === info.monitor)));
+        row('monitor').hidden = monitors.length < 2;
+        // Auflösung am Gerät
+        const res = set('resolution');
+        if (res) {
+            const cur = info.currentMode;
+            const modes = info.modes || [];
+            res.replaceChildren(
+                option('0', info.resolutionChanged ? 'Zurück zur ursprünglichen' : 'Unverändert', !info.resolutionChanged),
+                ...modes.map(m => option(`${m.width}x${m.height}x${m.hz}`, `${m.width}×${m.height}${m.hz ? ` (${m.hz} Hz)` : ''}`,
+                    info.resolutionChanged && cur && m.width === cur.width && m.height === cur.height && m.hz === cur.hz)));
+            row('resolution').hidden = !info.canChangeResolution || modes.length === 0;
+        }
+        if (set('declutter')) {
+            set('declutter').checked = !!info.decluttered;
+            row('declutter').hidden = !info.canDeclutter;
+        }
+        if (set('clipboard')) row('clipboard').hidden = !info.canClipboard;
+        const lock = $('[data-remote-lock]');
+        if (lock) lock.hidden = !info.canLock;
+        if (first) sendClipboardSync();
+    }
+
+    function applySessions(list) {
+        const sessions = list.sessions || [];
+        const sel = set('session');
+        const current = list.current ?? null;
+        sel.replaceChildren(
+            option('console', 'Aktive Konsole (Standard)', current === null),
+            ...sessions.map(s => option(s.id, `${s.name}${s.user ? ` – ${s.user}` : ''} (${s.state}${s.console ? ', Konsole' : ''})`, current === s.id)));
+        row('session').hidden = sessions.length < 2 && current === null;
+    }
+
+    // ---- Zwischenablage ----
+    let pendingClipboard = null;
+    async function receiveClipboard(text) {
+        if (!set('clipboard')?.checked) return;
+        pendingClipboard = text;
+        await flushClipboard();
+    }
+    async function flushClipboard() {
+        if (pendingClipboard === null || !document.hasFocus()) return;
+        const text = pendingClipboard;
+        try {
+            await navigator.clipboard.writeText(text);
+            pendingClipboard = null;
+            toast('Zwischenablage vom Gerät übernommen');
+        } catch {
+            // Ohne Fokus oder Berechtigung: beim nächsten Fokus erneut versuchen.
+        }
+    }
+    window.addEventListener('focus', flushClipboard);
+    document.addEventListener('visibilitychange', flushClipboard);
+
+    async function localClipboard() {
+        try { return await navigator.clipboard.readText(); } catch { return null; }
     }
 
     // ---- Verbindung ----
@@ -121,16 +272,23 @@
         ws.onmessage = onMessage;
         ws.onclose = ev => {
             open = false;
+            connectedAt = 0;
             setState('Getrennt', '');
             if (!closedByUser)
                 showOverlay(ev.reason ? `Verbindung beendet: ${ev.reason}` : 'Verbindung beendet. Über die Geräteseite neu starten.');
         };
     }
 
+    const two = n => String(n).padStart(2, '0');
     setInterval(() => {
         if (!open) return;
-        infoEl.textContent = `${canvas.width}×${canvas.height} · ${frames} Bilder/s · ${(bytes * 8 / 1e6).toFixed(1)} Mbit/s`;
+        const mbit = (bytes * 8 / 1e6).toFixed(1).replace('.', ',');
+        infoEl.textContent = canvas.width ? `${canvas.width}×${canvas.height} · JPEG · ${frames} FPS · ${mbit} Mbit/s` : '';
         frames = 0; bytes = 0;
+        if (connectedAt) {
+            const s = Math.floor((Date.now() - connectedAt) / 1000);
+            timerEl.textContent = `${two(Math.floor(s / 3600))}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
+        }
     }, 1000);
 
     // ---- Maus ----
@@ -192,28 +350,118 @@
         for (let i = 0; i < code.length; i++) v.setUint8(3 + i, code.charCodeAt(i) & 0x7f);
         send(v.buffer);
     }
+    // Tasten in Reihenfolge senden; Strg+V wartet kurz, bis die lokale Zwischenablage gelesen ist.
+    let keyChain = Promise.resolve();
+    const queue = fn => { keyChain = keyChain.then(fn).catch(() => { }); };
     canvas.addEventListener('keydown', ev => {
         ev.preventDefault();
         pressed.add(ev.code);
-        key(ev.code, true);
+        const paste = ev.code === 'KeyV' && (ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.repeat
+            && set('clipboard')?.checked && displayInfo?.canClipboard;
+        if (paste) {
+            queue(async () => {
+                const text = await localClipboard();
+                if (text) sendText(T.ClipboardSet, text);
+                key(ev.code, true);
+            });
+        } else {
+            queue(() => key(ev.code, true));
+        }
     });
     canvas.addEventListener('keyup', ev => {
         ev.preventDefault();
         pressed.delete(ev.code);
-        key(ev.code, false);
+        queue(() => key(ev.code, false));
     });
     // Fokus weg (z. B. Alt+Tab im eigenen System): gedrückte Tasten lösen, sonst "klemmen" sie auf dem Gerät.
     canvas.addEventListener('blur', () => {
-        for (const code of pressed) key(code, false);
+        const codes = [...pressed];
         pressed.clear();
+        queue(() => codes.forEach(c => key(c, false)));
+    });
+
+    // Tastenkombination aus dem Menü: alle drücken, dann rückwärts loslassen.
+    function combo(spec) {
+        if (spec === 'cad') { simple(T.CtrlAltDel); return; }
+        const codes = spec.split('+');
+        queue(async () => {
+            for (const c of codes) key(c, true);
+            await new Promise(r => setTimeout(r, 40));
+            for (const c of [...codes].reverse()) key(c, false);
+        });
+    }
+    root.querySelectorAll('[data-combo]').forEach(b => b.addEventListener('click', () => {
+        combo(b.dataset.combo);
+        b.closest('details')?.removeAttribute('open');
+        canvas.focus();
+    }));
+
+    // ---- Text senden ----
+    const textDialog = root.querySelector('[data-remote-text-dialog]');
+    if (textDialog) {
+        const input = textDialog.querySelector('[data-remote-text-input]');
+        $('[data-remote-text]').addEventListener('click', async () => {
+            if (!input.value) input.value = (await localClipboard()) ?? '';
+            textDialog.showModal();
+            input.focus();
+            input.select();
+        });
+        textDialog.querySelector('[data-close]').addEventListener('click', () => textDialog.close());
+        textDialog.querySelector('[data-remote-text-clip]').addEventListener('click', () => {
+            if (!input.value) return;
+            sendText(T.ClipboardSet, input.value);
+            textDialog.close();
+            toast('Text liegt in der Zwischenablage des Geräts');
+            canvas.focus();
+        });
+        textDialog.querySelector('[data-remote-text-type]').addEventListener('click', () => {
+            if (!input.value) return;
+            sendText(T.TypeText, input.value);
+            textDialog.close();
+            toast('Text wird eingetippt');
+            canvas.focus();
+        });
+    }
+    $('[data-remote-lock]')?.addEventListener('click', () => { simple(T.LockScreen); toast('Gerät wird gesperrt'); });
+
+    // ---- Einstellungen ----
+    function onSetting(name, fn) { set(name)?.addEventListener('change', fn); }
+    for (const name of ['size', 'quality', 'fps']) {
+        onSetting(name, () => { prefs[name] = set(name).value; savePrefs(); sendSettings(); simple(T.RefreshFull); });
+    }
+    onSetting('oneToOne', () => { prefs.oneToOne = set('oneToOne').checked; savePrefs(); layout(); });
+    onSetting('clipboard', () => { prefs.clipboard = set('clipboard').checked; savePrefs(); sendClipboardSync(); });
+    onSetting('monitor', () => {
+        const v = msg(T.SelectMonitor, 1);
+        v.setInt8(1, Number(set('monitor').value));
+        send(v.buffer);
+    });
+    onSetting('session', () => {
+        const value = set('session').value;
+        const v = msg(T.SelectSession, 4);
+        v.setUint32(1, value === 'console' ? 0xFFFFFFFF : Number(value), true);
+        send(v.buffer);
+        showOverlay('Wechsle die Sitzung …');
+    });
+    onSetting('resolution', () => {
+        const [w, h, hz] = set('resolution').value === '0' ? [0, 0, 0] : set('resolution').value.split('x').map(Number);
+        const v = msg(T.SetResolution, 6);
+        v.setUint16(1, w, true);
+        v.setUint16(3, h, true);
+        v.setUint16(5, hz, true);
+        send(v.buffer);
+    });
+    onSetting('declutter', () => {
+        const v = msg(T.Declutter, 1);
+        v.setUint8(1, set('declutter').checked ? 1 : 0);
+        send(v.buffer);
+    });
+    // Offene Menüs bei Klick daneben schließen.
+    document.addEventListener('click', ev => {
+        root.querySelectorAll('details.remote-menu[open]').forEach(d => { if (!d.contains(ev.target)) d.removeAttribute('open'); });
     });
 
     // ---- Leiste ----
-    quality.addEventListener('change', () => { sendSettings(); send(new Uint8Array([T.RefreshFull]).buffer); });
-    const applyFit = () => stage.classList.toggle('fit', fit.checked);
-    fit.addEventListener('change', applyFit);
-    applyFit();
-    $('[data-remote-cad]').addEventListener('click', () => { send(new Uint8Array([T.CtrlAltDel]).buffer); canvas.focus(); });
     $('[data-remote-fullscreen]').addEventListener('click', async () => {
         if (document.fullscreenElement) { await document.exitFullscreen(); return; }
         await stage.requestFullscreen();
@@ -227,12 +475,15 @@
         leave();
     });
     // Im Popup-Fenster: Fenster schließen. Sonst zurück zur Geräteseite.
+    const inPopup = () => window.opener && !window.opener.closed;
     function leave() {
-        if (window.opener && !window.opener.closed) window.close();
+        if (inPopup()) window.close();
         else location.href = root.dataset.back;
     }
-    $('[data-remote-back]')?.addEventListener('click', ev => {
-        if (window.opener && !window.opener.closed) { ev.preventDefault(); closedByUser = true; ws?.close(1000); window.close(); }
+    const back = $('[data-remote-back]');
+    if (back && inPopup()) back.hidden = true;
+    back?.addEventListener('click', ev => {
+        if (inPopup()) { ev.preventDefault(); closedByUser = true; ws?.close(1000); window.close(); }
     });
     window.addEventListener('beforeunload', () => { closedByUser = true; ws?.close(1000); });
 

@@ -278,7 +278,32 @@ public sealed class DetailsModel(
     /// <summary>"Mi., 09.12."</summary>
     public static string ShortDate(DateOnly d) => $"{WeekDays[(int)d.DayOfWeek][..2]}., {d:dd.MM.}";
 
-    public static string HoursMinutes(TimeSpan t) => t.TotalHours >= 1 ? $"{(int)t.TotalHours} h {t.Minutes} min" : $"{(int)t.TotalMinutes} min";
+    public static string HoursMinutes(TimeSpan t)
+    {
+        t = TimeSpan.FromMinutes(Math.Round(t.TotalMinutes));
+        return t.TotalHours >= 1
+            ? (t.Minutes == 0 ? $"{(int)t.TotalHours} h" : $"{(int)t.TotalHours} h {t.Minutes} min")
+            : $"{(int)t.TotalMinutes} min";
+    }
+
+    private static string Percent(double p) => p.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',') + " %";
+
+    /// <summary>Hinweis beim Darüberfahren über einen Tagesbalken: "Mo., 07.12. · 100 % · 24 h online · 10 min Ausfall".</summary>
+    public static string DayTip(AvailabilityReport.Day day)
+    {
+        if (day.Percent is not { } p) return $"{ShortDate(day.Date)} · keine Daten";
+        var tip = $"{ShortDate(day.Date)} · {Percent(p)} · {HoursMinutes(day.OnlineTime)} online";
+        if (day.OfflineTime >= TimeSpan.FromMinutes(1)) tip += $" · {HoursMinutes(day.OfflineTime)} Ausfall";
+        return tip;
+    }
+
+    /// <summary>Hinweis für einen Abschnitt der Zeitleiste: Status, Von–Bis (Ortszeit) und Dauer, je eine Zeile.</summary>
+    public static string SegmentTip(AvailabilityReport.Segment seg, TimeZoneInfo zone)
+    {
+        var status = seg.Online switch { true => "Online", false => "Offline", null => "Keine Daten" };
+        string T(DateTimeOffset t) => TimeZoneInfo.ConvertTime(t, zone).ToString("HH:mm");
+        return $"{status}\n{T(seg.Start)} – {T(seg.End)}\n{HoursMinutes(seg.End - seg.Start)}";
+    }
 
     /// <summary>Tagesdetails als JSON für den Dialog beim Klick auf einen Tagesbalken.</summary>
     public string DayDetailsJson()
@@ -297,6 +322,7 @@ public sealed class DetailsModel(
                 left = F(seg.From * 100),
                 width = F(Math.Max(seg.To - seg.From, 0.002) * 100),
                 cls = seg.Online switch { true => "good", false => "bad", null => "none" },
+                tip = SegmentTip(seg, TimeZoneInfo.Local),
             }),
             outages = day.Outages.Select(o => new
             {

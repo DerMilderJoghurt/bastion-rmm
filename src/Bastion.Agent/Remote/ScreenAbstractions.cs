@@ -23,6 +23,12 @@ public interface IInputInjector
     void MouseButton(int button, bool down, int x, int y);
     void MouseWheel(int vertical, int horizontal);
     void Key(string code, bool down);
+
+    /// <summary>Tippt Text als Unicode-Zeichen (unabhängig vom Tastaturlayout).</summary>
+    void TypeText(string text) { }
+
+    /// <summary>Sperrt das Gerät. Liefert false, wenn das nicht geht.</summary>
+    bool LockScreen() => false;
 }
 
 public sealed class NoInput : IInputInjector
@@ -31,4 +37,40 @@ public sealed class NoInput : IInputInjector
     public void MouseButton(int button, bool down, int x, int y) { }
     public void MouseWheel(int vertical, int horizontal) { }
     public void Key(string code, bool down) { }
+}
+
+/// <summary>Monitore und Bildschirmauflösung. Optional, nicht jede Plattform kann das.</summary>
+public interface IDisplayControl
+{
+    /// <summary>Monitore relativ zur linken oberen Ecke des Gesamtbilds, das <see cref="IScreenCapture.Capture"/> liefert.</summary>
+    IReadOnlyList<Bastion.Shared.Contracts.RemoteMonitor> Monitors();
+
+    bool CanChangeResolution { get; }
+    IReadOnlyList<Bastion.Shared.Contracts.RemoteDisplayMode> Modes(int monitor);
+    Bastion.Shared.Contracts.RemoteDisplayMode? CurrentMode(int monitor);
+
+    /// <summary>Ändert die Auflösung nur für die laufende Sitzung (nicht dauerhaft).</summary>
+    bool SetMode(int monitor, Bastion.Shared.Contracts.RemoteDisplayMode mode);
+
+    /// <summary>Stellt alle geänderten Auflösungen wieder her.</summary>
+    void RestoreModes();
+
+    bool ResolutionChanged { get; }
+}
+
+/// <summary>Hintergrundbild und Animationen abschalten, am Ende zurückstellen.</summary>
+public interface IDesktopTweaks
+{
+    bool Declutter();
+    void Restore();
+    bool Active { get; }
+}
+
+/// <summary>Text-Zwischenablage des Geräts.</summary>
+public interface IClipboardAccess
+{
+    /// <summary>Zähler, der sich bei jeder Änderung der Zwischenablage ändert.</summary>
+    long Sequence { get; }
+    string? GetText();
+    void SetText(string text);
 }
