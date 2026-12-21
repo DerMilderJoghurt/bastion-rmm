@@ -40,6 +40,10 @@ Vorerst nur unter **Windows**. Unter Linux und macOS meldet die Sitzung, dass di
 
 Alles öffnet sich von der Geräteseite („Shell starten“ bzw. „Dateien“) in einem eigenen Fenster. Shell und Dateibrowser laufen über dasselbe Relay wie die Fernwartung, der Agent-Dienst bedient sie selbst. Die Shell ist ein echtes Terminal: unter Windows eine Pseudo-Konsole (ConPTY, ab Windows 10 1809 / Server 2019), unter Linux/macOS über das Werkzeug `script`, im Browser xterm.js (MIT-Lizenz, liegt unter `wwwroot/lib/xterm`). Unter Windows läuft sie als SYSTEM oder, über das Zahnrad, als angemeldeter Benutzer einer Sitzung. Der Server prüft beim Dateibrowser jede Anfrage: ohne „Dateien bearbeiten“ gehen nur Auflisten und Herunterladen durch, schreibende Aktionen und Downloads landen im Protokoll. Ereignisanzeige und Registrierungs-Editor (nur Windows) holen ihre Daten über `RunAction`; Änderungen an der Registrierung brauchen ein eigenes Recht und werden protokolliert.
 
+### URL im Agentennetz öffnen
+
+Öffnet die Weboberfläche eines Geräts im Netz des Agents (Router, Drucker, NAS) im Browser. Der Server nimmt die Anfragen unter `/tunnel/<token>/…` an und schickt sie über das Relay an den Agent, der sie im lokalen Netz stellt. HTML und CSS werden auf den Tunnel umgeschrieben, die Seiten laufen per `Content-Security-Policy: sandbox` in einem eigenen Ursprung, damit ihr JavaScript nicht an die Bastion-Anmeldung kommt.
+
 ### Aktionen auf der Geräteseite
 
 Das „…“-Menü bündelt Aktionen für ein Gerät: Inventar anfordern, neu starten oder herunterfahren (sofort, verzögert oder geplant), Wake-on-LAN über ein anderes Gerät am Standort, Benachrichtigung an angemeldete Benutzer, Agent aktualisieren, Agent-Log ansehen, Gerätetyp und Zeitzone setzen, Standort wechseln, Wartungsmodus und Entfernen. Jede Aktion hat ein eigenes Recht und landet im Protokoll. Der Server schickt sie über den Hub (`RunAction`) und wartet bis 45 Sekunden auf die Antwort des Agents; der Agent führt nur fest eingebaute Befehle mit geprüften Parametern aus, keine Shell.

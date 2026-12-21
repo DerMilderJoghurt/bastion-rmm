@@ -5,6 +5,7 @@ public static class RemoteChannelKinds
 {
     public const string Shell = "shell";
     public const string Files = "files";
+    public const string Tunnel = "tunnel";
 }
 
 /// <summary>Auftrag an den Agent, einen Kanal (Remote-Shell oder Dateibrowser) über das Relay aufzubauen.</summary>
@@ -93,3 +94,55 @@ public sealed record FileEntry(string Name, bool Dir, long Size, DateTimeOffset?
 /// <param name="Done">Bei Downloads: true im letzten Paket (nach allen Stücken).</param>
 public sealed record FileResponse(uint Id, bool Ok, string? Error = null, string? Path = null, IReadOnlyList<FileEntry>? Entries = null,
     long Size = 0, bool Done = true);
+
+/// <summary>
+/// Tunnel „URL im Agentennetz öffnen“: Der Server schickt HTTP-Anfragen über den Relay-WebSocket, der Agent stellt sie
+/// an das Ziel im lokalen Netz und schickt die Antwort zurück. Mehrere Anfragen gleichzeitig, unterschieden per u32 id.
+/// Erstes Byte = Typ, dann u32 id, dann Nutzdaten.
+/// </summary>
+public static class RemoteTunnelProtocol
+{
+    // Server → Agent
+    /// <summary>Anfragekopf als UTF-8-JSON (<see cref="TunnelRequestHead"/>).</summary>
+    public const byte RequestHead = 0x80;
+    /// <summary>Stück des Anfrage-Inhalts.</summary>
+    public const byte RequestBody = 0x81;
+    /// <summary>Anfrage-Inhalt vollständig.</summary>
+    public const byte RequestEnd = 0x82;
+    /// <summary>Anfrage abbrechen (Browser hat aufgegeben).</summary>
+    public const byte Cancel = 0x83;
+
+    // Agent → Server
+    /// <summary>Antwortkopf als UTF-8-JSON (<see cref="TunnelResponseHead"/>).</summary>
+    public const byte ResponseHead = 0x90;
+    /// <summary>Stück des Antwort-Inhalts.</summary>
+    public const byte ResponseBody = 0x91;
+    /// <summary>Antwort vollständig.</summary>
+    public const byte ResponseEnd = 0x92;
+    /// <summary>Fehler (UTF-8-Text), z. B. Ziel nicht erreichbar.</summary>
+    public const byte Error = 0x93;
+
+    public const int ChunkSize = 64 * 1024;
+    /// <summary>Höchstens so viele Anfragen gleichzeitig pro Tunnel.</summary>
+    public const int MaxConcurrent = 32;
+
+    /// <summary>
+    /// Ziel prüfen und auf Schema, Host und Port kürzen ("http://192.0.2.10:8080"). Nur http und https.
+    /// Ohne Schema wird http angenommen.
+    /// </summary>
+    public static Uri? NormalizeTarget(string? text)
+    {
+        text = text?.Trim();
+        if (string.IsNullOrEmpty(text) || text.Length > 2000) return null;
+        if (!text.Contains("://", StringComparison.Ordinal)) text = "http://" + text;
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri)) return null;
+        if (uri.Scheme is not ("http" or "https") || string.IsNullOrEmpty(uri.Host) || !string.IsNullOrEmpty(uri.UserInfo)) return null;
+        return uri;
+    }
+}
+
+/// <param name="Path">Pfad mit Abfrage, beginnt mit "/".</param>
+/// <param name="Headers">Kopfzeilen (ohne Hop-by-Hop), Namen wie gesendet.</param>
+public sealed record TunnelRequestHead(string Method, string Path, IReadOnlyList<string[]> Headers, bool HasBody);
+
+public sealed record TunnelResponseHead(int Status, IReadOnlyList<string[]> Headers);

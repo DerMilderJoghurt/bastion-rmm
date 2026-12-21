@@ -27,6 +27,7 @@ public static class Permissions
     public const string RemoteShell = "remote.shell";
     public const string FilesView = "files.view";
     public const string FilesEdit = "files.edit";
+    public const string RemoteTunnel = "remote.tunnel";
     public const string EventsView = "events.view";
     public const string RegistryView = "registry.view";
     public const string RegistryEdit = "registry.edit";
@@ -58,6 +59,7 @@ public static class Permissions
         new(RemoteShell, "Fernwartung", "Remote-Shell", "PowerShell, cmd oder bash auf dem Gerät als SYSTEM bzw. root. Gibt volle Kontrolle über das Gerät.", true, [DevicesView]),
         new(FilesView, "Fernwartung", "Dateien ansehen", "Dateibrowser öffnen, Ordner durchsuchen und Dateien herunterladen.", true, [DevicesView]),
         new(FilesEdit, "Fernwartung", "Dateien bearbeiten", "Dateien hochladen, Ordner anlegen, umbenennen und löschen.", true, [FilesView, DevicesView]),
+        new(RemoteTunnel, "Fernwartung", "URL im Agentennetz öffnen", "Webseiten von Geräten im Netz des Agents (Router, Drucker, NAS) über den Agent im Browser öffnen.", true, [DevicesView]),
         new(EventsView, "Fernwartung", "Ereignisanzeige", "Windows-Ereignisprotokolle des Geräts lesen.", true, [DevicesView]),
         new(RegistryView, "Fernwartung", "Registrierung ansehen", "Registrierungs-Editor öffnen, Schlüssel und Werte lesen.", true, [DevicesView]),
         new(RegistryEdit, "Fernwartung", "Registrierung bearbeiten", "Werte und Schlüssel anlegen, ändern und löschen.", true, [RegistryView, DevicesView]),

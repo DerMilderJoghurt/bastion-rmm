@@ -1,0 +1,64 @@
+@page "/devices/{id:guid}/tunnel"
+@model Bastion.Server.Pages.Devices.TunnelModel
+@{
+    ViewData["Title"] = Model.Tunnel is { } tn ? $"{tn.Target.Authority} · {Model.Device.Hostname}" : $"URL im Agentennetz · {Model.Device.Hostname}";
+    ViewData["Bare"] = true;
+    var path = Request.Query["path"].ToString();
+    if (string.IsNullOrEmpty(path) || !path.StartsWith('/')) path = "/";
+}
+
+<div class="tool" data-tunnel data-device="@Model.Device.Id" data-token="@(Model.Tunnel?.Token ?? "")" data-target="@(Model.Tunnel?.Target.GetLeftPart(UriPartial.Authority) ?? "")">
+    @Html.AntiForgeryToken()
+    <div class="remote-bar">
+        <svg class="term-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg>
+        <strong class="remote-host">@Model.Device.Hostname</strong>
+        <span class="badge">URL im Agentennetz</span>
+        @if (Model.Tunnel is not null)
+        {
+            <span class="status online" data-tip="Läuft über den Agent auf @Model.Device.Hostname. Schließt nach 15 Minuten ohne Nutzung.">Tunnel offen</span>
+        }
+        <span class="remote-spacer"></span>
+        @if (Model.Tunnel is not null)
+        {
+            <a class="icon-button" href="@(Model.Tunnel.Prefix)@path" target="_blank" rel="noopener" data-tunnel-newtab data-tip="In eigenem Tab öffnen" aria-label="In eigenem Tab öffnen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
+            </a>
+        }
+        <button type="button" class="button danger" data-tunnel-close>Schließen</button>
+    </div>
+    <form method="post" class="tool-path" data-tunnel-form>
+        @if (Model.Tunnel is not null)
+        {
+            <button type="button" class="icon-button" data-tunnel-back data-tip="Zurück" aria-label="Zurück"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg></button>
+            <button type="button" class="icon-button" data-tunnel-reload data-tip="Neu laden" aria-label="Neu laden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg></button>
+        }
+        <input class="mono" name="url" value="@(Model.Tunnel is not null ? Model.Tunnel.Target.GetLeftPart(UriPartial.Authority) + path : Model.Address)" list="tunnel-recent"
+               placeholder="http://192.0.2.10 oder https://nas.local:5001" spellcheck="false" autocomplete="off" aria-label="Adresse im Netz des Geräts" autofocus="@(Model.Tunnel is null)" />
+        <datalist id="tunnel-recent" data-tunnel-recent></datalist>
+        <button type="submit" class="button" disabled="@(!Model.Online)">Öffnen</button>
+    </form>
+    @if (Model.Error is not null)
+    {
+        <div class="notice error-box">@Model.Error</div>
+    }
+    @if (Model.Tunnel is not null)
+    {
+        <iframe class="tunnel-frame card" src="@(Model.Tunnel.Prefix)@path" data-tunnel-frame
+                sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock"
+                referrerpolicy="strict-origin" title="Seite im Netz des Geräts"></iframe>
+    }
+    else
+    {
+        <div class="card tool-empty">
+            <p><strong>Webseite im Netz von @Model.Device.Hostname öffnen</strong></p>
+            <p class="muted">Der Agent ruft die Adresse in seinem lokalen Netz ab, z. B. die Oberfläche eines Routers, Druckers, NAS oder einer USV.
+                Zertifikatsfehler der Geräte werden dabei nicht beanstandet. WebSockets werden noch nicht durchgereicht.</p>
+            @if (!Model.Online)
+            {
+                <p class="muted">Das Gerät ist gerade offline.</p>
+            }
+        </div>
+    }
+</div>
+
+<script src="~/js/tunnel.js" asp-append-version="true"></script>

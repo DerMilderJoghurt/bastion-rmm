@@ -3,6 +3,18 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.12.0] - 2026-12-21
+
+### Neu
+- „URL im Agentennetz öffnen“ (Menü „Shell starten“): Webseiten von Geräten im Netz des Agents, z. B. Router, Drucker, NAS oder USV, im eigenen Fenster öffnen. Der Agent ruft die Seiten ab und schickt sie über das Relay, am Gerät muss nichts freigegeben werden. Adresszeile mit zuletzt benutzten Zielen, Neu laden, Öffnen in eigenem Tab.
+- Links, Weiterleitungen, Formulare, Stylesheets, fetch/XMLHttpRequest und Cookies der Geräte werden auf den Tunnel umgeschrieben, Anmeldungen am Gerät funktionieren. Zertifikatsfehler der Geräte (selbstsigniert) werden nicht beanstandet.
+- Abschottung: Die Seiten der Geräte laufen in einer Sandbox mit eigenem Ursprung und kommen nicht an die Bastion-Anmeldung. Bastion-Cookies gehen nie an das Gerät. Zugriff nur über ein zufälliges Token in der Adresse; der Tunnel schließt nach 15 Minuten ohne Nutzung, spätestens nach 8 Stunden oder mit „Schließen“.
+- Neues Recht „URL im Agentennetz öffnen“, jeder geöffnete Tunnel landet mit Ziel im Protokoll.
+
+### Bekannte Grenzen
+- WebSockets werden noch nicht durchgereicht (manche Oberflächen zeigen dann keine Live-Daten).
+- Seiten, die Adressen per JavaScript aus festen Hostnamen zusammenbauen, können am Tunnel vorbeizeigen.
+
 ## [0.11.0] - 2026-12-21
 
 ### Neu

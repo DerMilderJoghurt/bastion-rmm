@@ -15,7 +15,7 @@ public sealed class RemoteChannelHost(
     RemoteDesktopHost desktopHost,
     ILoggerFactory loggers)
 {
-    private const int MaxChannels = 8;
+    private const int MaxChannels = 12;
     private int _active;
     private readonly ILogger _logger = loggers.CreateLogger<RemoteChannelHost>();
 
@@ -38,7 +38,7 @@ public sealed class RemoteChannelHost(
     private async Task RunAsync(RemoteChannelRequest request, CancellationToken stoppingToken)
     {
         var state = stateStore.Load() ?? throw new InvalidOperationException("Agent ist nicht registriert.");
-        _logger.LogInformation("{Kind} {Session} angefordert von {User}", request.Kind == RemoteChannelKinds.Shell ? "Remote-Shell" : "Dateibrowser",
+        _logger.LogInformation("{Kind} {Session} angefordert von {User}", request.Kind switch { RemoteChannelKinds.Shell => "Remote-Shell", RemoteChannelKinds.Tunnel => "Tunnel", _ => "Dateibrowser" },
             request.SessionId, request.RequestedBy);
 
         using var ws = new ClientWebSocket();
@@ -62,6 +62,11 @@ public sealed class RemoteChannelHost(
                     break;
                 case RemoteChannelKinds.Files:
                     await new FilesChannel(channel, loggers.CreateLogger<FilesChannel>()).RunAsync(stoppingToken);
+                    break;
+                case RemoteChannelKinds.Tunnel:
+                    var target = RemoteTunnelProtocol.NormalizeTarget(request.Option)
+                                 ?? throw new InvalidOperationException("Ungültiges Tunnel-Ziel.");
+                    await new TunnelChannel(channel, target, loggers.CreateLogger<TunnelChannel>()).RunAsync(stoppingToken);
                     break;
             }
         }

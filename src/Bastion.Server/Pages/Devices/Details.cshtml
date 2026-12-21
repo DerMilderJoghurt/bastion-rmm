@@ -114,11 +114,11 @@
                 </button>
             </form>
         }
-        @if (Model.CanShell || Model.CanEvents || Model.CanRegistry)
+        @if (Model.CanShell || Model.CanEvents || Model.CanRegistry || Model.CanTunnel)
         {
             var win = Model.IsWindows;
             <details class="menu shell-menu">
-                <summary class="button secondary" aria-disabled="@(!Model.Online)" title="@(!Model.Online ? "Gerät ist offline" : "Shell, Ereignisanzeige oder Registrierung öffnen")">
+                <summary class="button secondary" aria-disabled="@(!Model.Online)" title="@(!Model.Online ? "Gerät ist offline" : "Shell, Ereignisanzeige, Registrierung oder Webseiten im Netz des Geräts öffnen")">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M12 15h5" /></svg>
                     Shell starten
                     <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
@@ -154,10 +154,13 @@
                             </a>
                         }
                     }
-                    <div class="menu-head">Remote</div>
-                    <span class="menu-item disabled" title="Folgt in einer der nächsten Versionen">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg>URL im Agentennetz öffnen <small class="muted">folgt</small>
-                    </span>
+                    @if (Model.CanTunnel)
+                    {
+                        <div class="menu-head">Remote</div>
+                        <a class="menu-item@(Model.Online ? "" : " disabled")" asp-page="Tunnel" asp-route-id="@d.Id" target="bastion-tunnel-@d.Id.ToString("N")" data-popup="1400x900">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg>URL im Agentennetz öffnen
+                        </a>
+                    }
                 </div>
             </details>
         }

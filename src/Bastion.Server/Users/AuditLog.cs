@@ -83,6 +83,7 @@ public sealed class AuditLog(BastionDbContext db, IHttpContextAccessor http, Tim
         "files.mkdir" => "Ordner angelegt",
         "files.rename" => "Umbenannt",
         "files.delete" => "Gelöscht",
+        "tunnel.open" => "URL im Agentennetz geöffnet",
         "events.view" => "Ereignisanzeige geöffnet",
         "registry.view" => "Registrierungs-Editor geöffnet",
         "registry.set" => "Registrierungswert gesetzt",

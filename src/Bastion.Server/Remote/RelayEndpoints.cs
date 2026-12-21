@@ -100,6 +100,24 @@ public static class RelayEndpoints
 
         using var socket = await http.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext { KeepAliveInterval = TimeSpan.FromSeconds(15) });
         session.Agent.TrySetResult(socket);
+        if (session.Kind == RemoteChannelKinds.Tunnel)
+        {
+            // Tunnel: Gegenseite ist der Server selbst (TunnelProxy), kein Browser-WebSocket.
+            session.Viewer.TrySetResult(socket);
+            var tunnels = http.RequestServices.GetRequiredService<TunnelStore>();
+            var tunnel = tunnels.FindByRelay(session.Id);
+            try
+            {
+                if (tunnel is not null) await tunnel.RunAsync(socket, logger);
+            }
+            finally
+            {
+                store.Remove(session);
+                if (tunnel is not null) tunnels.Close(tunnel);
+                await CloseQuietlyAsync(socket, WebSocketCloseStatus.NormalClosure, "Tunnel beendet");
+            }
+            return;
+        }
         logger.LogInformation("Fernwartung {Session}: Agent {AgentId} verbunden", session.Id, agentId);
         await RunAsync(session, socket, session.Viewer.Task, "Agent", store, logger);
     }

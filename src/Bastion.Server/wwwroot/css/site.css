@@ -763,3 +763,7 @@ label.button input[hidden] { display: none; }
 .reg-data { max-width: 0; width: 60%; overflow: hidden; text-overflow: ellipsis; }
 .danger-text { color: var(--bad); }
 [data-reg-form] textarea { width: 100%; box-sizing: border-box; font: 13px/1.45 ui-monospace, monospace; color: var(--ink); background: var(--app); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical; }
+/* URL im Agentennetz */
+.tunnel-frame { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--line); border-radius: 10px; background: #fff; padding: 0; }
+.tool .notice { margin: 0; }
+.tool-empty p { margin: 0 0 8px; max-width: 640px; margin-left: auto; margin-right: auto; line-height: 1.55; }

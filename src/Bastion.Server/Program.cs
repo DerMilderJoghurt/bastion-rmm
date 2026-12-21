@@ -126,6 +126,7 @@ builder.Services.AddSingleton<AgentPackageCatalog>();
 builder.Services.AddSingleton<AgentDownloadLinks>();
 builder.Services.AddSingleton<Bastion.Server.Customers.SiteTokens>();
 builder.Services.AddSingleton<RemoteSessionStore>();
+builder.Services.AddSingleton<TunnelStore>();
 builder.Services.AddSingleton<UpdateSigningKey>();
 builder.Services.AddSingleton<AgentUpdateOffers>();
 builder.Services.AddHostedService<RemovalCleanupService>();
@@ -171,6 +172,7 @@ if (trustedProxies.Count > 0)
 if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/error");
 
+app.UseTunnelFallback();
 app.UseStaticFiles();
 app.UseWebSockets();
 app.UseRouting();
@@ -198,6 +200,7 @@ app.Use(async (ctx, next) =>
 app.MapHealthChecks("/healthz").AllowAnonymous();
 app.MapAgentEndpoints();
 app.MapRelayEndpoints();
+app.MapTunnelEndpoints();
 app.MapRazorPages();
 
 app.MapPost("/logout", async (HttpContext ctx, AuditLog audit) =>
