@@ -7,6 +7,7 @@
 
     const T = {
         ScreenInfo: 0x01, Frame: 0x02, Status: 0x03, Clipboard: 0x04, DisplayInfo: 0x05, Sessions: 0x06,
+        VideoFrame: 0x07, Notice: 0x08,
         FrameAck: 0x10, MouseMove: 0x11, MouseButton: 0x12, MouseWheel: 0x13,
         Key: 0x14, CtrlAltDel: 0x15, Settings: 0x16, RefreshFull: 0x17,
         ClipboardSet: 0x18, TypeText: 0x19, SelectMonitor: 0x1A, SetResolution: 0x1B,
@@ -36,11 +37,12 @@
 
     // ---- Einstellungen (im Browser gemerkt) ----
     const StoreKey = 'bastion-remote-settings';
-    const defaults = { size: '0', quality: '60', fps: '20', oneToOne: false, clipboard: true };
+    const defaults = { size: '0', quality: '60', fps: '20', codec: 'auto', bitrate: '0', oneToOne: false, clipboard: true };
     let prefs = { ...defaults };
     try { prefs = { ...defaults, ...JSON.parse(localStorage.getItem(StoreKey) || '{}') }; } catch { }
     function savePrefs() { try { localStorage.setItem(StoreKey, JSON.stringify(prefs)); } catch { } }
-    for (const name of ['size', 'quality', 'fps']) {
+    const settingNames = ['size', 'quality', 'fps', 'codec', 'bitrate'];
+    for (const name of settingNames) {
         const el = set(name);
         if ([...el.options].some(o => o.value === prefs[name])) el.value = prefs[name];
     }
@@ -84,13 +86,57 @@
         buf.set(data, 1);
         send(buf.buffer);
     }
+    // ---- Codecs ----
+    // Was der Browser dekodieren kann (WebCodecs). Die Prüfung ist asynchron, bis dahin gilt JPEG.
+    const CodecIds = { jpeg: 1, h264: 2, vp9: 3, av1: 4 };
+    const CodecNames = { 1: 'JPEG', 2: 'H.264', 3: 'VP9', 4: 'AV1' };
+    const ProbeStrings = { h264: 'avc1.640034', vp9: 'vp09.00.51.08', av1: 'av01.0.12M.08' };
+    const browserCodecs = new Set(['jpeg']);
+    const codecProbe = (async () => {
+        if (typeof VideoDecoder === 'undefined') return;
+        for (const [name, codec] of Object.entries(ProbeStrings)) {
+            try { if ((await VideoDecoder.isConfigSupported({ codec, optimizeForLatency: true })).supported) browserCodecs.add(name); } catch { }
+        }
+    })();
+    const brokenCodecs = new Set();
+    // Gewünschter Codec: „Automatisch“ = H.264, sonst VP9, sonst JPEG (AV1 kostet auf dem Gerät viel Rechenzeit).
+    function wantedCodec() {
+        const agent = new Set(displayInfo?.codecs || ['jpeg']);
+        const usable = c => c === 'jpeg' || (agent.has(c) && browserCodecs.has(c) && !brokenCodecs.has(c));
+        const pref = set('codec').value;
+        if (pref !== 'auto') return usable(pref) ? pref : 'jpeg';
+        return ['h264', 'vp9'].find(usable) || 'jpeg';
+    }
+    let sentCodec = null;
+    function updateCodecOptions() {
+        const agent = new Set(displayInfo?.codecs || ['jpeg']);
+        for (const o of set('codec').options) {
+            if (o.value === 'auto' || o.value === 'jpeg') continue;
+            const why = !agent.has(o.value) ? 'nicht auf dem Gerät' : !browserCodecs.has(o.value) ? 'nicht im Browser' : brokenCodecs.has(o.value) ? 'Fehler' : '';
+            o.disabled = !!why;
+            o.textContent = o.textContent.replace(/ \(.*\)$/, '') + (why ? ` (${why})` : '');
+        }
+        const video = (displayInfo?.codec || 'jpeg') !== 'jpeg' || wantedCodec() !== 'jpeg';
+        row('quality').hidden = video;
+    }
+
     function sendSettings() {
-        const v = msg(T.Settings, 4);
+        const codec = wantedCodec();
+        sentCodec = codec;
+        const v = msg(T.Settings, 7);
         v.setUint8(1, Number(set('quality').value));
         v.setUint8(2, Number(set('fps').value));
         v.setUint16(3, Number(set('size').value), true);
+        v.setUint8(5, CodecIds[codec]);
+        v.setUint16(6, Math.round(Number(set('bitrate').value) / 100), true);
         send(v.buffer);
     }
+    // Nach neuen Infos vom Gerät oder dem Ende der Browser-Prüfung: ggf. anderen Codec anfordern.
+    function maybeResendSettings() {
+        updateCodecOptions();
+        if (open && displayInfo && wantedCodec() !== sentCodec) sendSettings();
+    }
+    codecProbe.then(maybeResendSettings);
     function sendClipboardSync() {
         const on = !!set('clipboard')?.checked && displayInfo?.canClipboard;
         const v = msg(T.ClipboardSync, 1);
@@ -144,6 +190,77 @@
         simple(T.FrameAck);
     }
 
+    // ---- Video (WebCodecs) ----
+    let decoder = null, decoderKey = '', chunkTime = 0, unacked = 0, decodeErrors = 0, ackTimer = 0;
+    let activeCodec = 'JPEG';
+    function h264CodecString(bytes) {
+        // Profil/Level aus dem SPS (NAL-Typ 7) lesen: avc1.PPCCLL
+        for (let i = 0; i + 4 < bytes.length; i++) {
+            if (bytes[i] === 0 && bytes[i + 1] === 0 && bytes[i + 2] === 1 && (bytes[i + 3] & 0x1F) === 7) {
+                const hex = n => n.toString(16).padStart(2, '0');
+                return `avc1.${hex(bytes[i + 4])}${hex(bytes[i + 5])}${hex(bytes[i + 6])}`;
+            }
+        }
+        return 'avc1.640034';
+    }
+    function ackVideo() {
+        clearTimeout(ackTimer);
+        while (unacked > 0) { unacked--; simple(T.FrameAck); }
+    }
+    function closeDecoder() {
+        if (decoder && decoder.state !== 'closed') { try { decoder.close(); } catch { } }
+        decoder = null;
+        decoderKey = '';
+        ackVideo();
+    }
+    function decoderFailed(err) {
+        console.warn('Video-Dekodierung fehlgeschlagen', err);
+        const codec = decoderKey.split(':')[0];
+        closeDecoder();
+        if (++decodeErrors >= 3 && codec) {
+            brokenCodecs.add(codec);
+            toast(`${CodecNames[CodecIds[codec]] || codec} lässt sich im Browser nicht anzeigen, weiter mit JPEG`);
+            maybeResendSettings();
+        }
+        simple(T.RefreshFull);
+    }
+    function onVideo(data) {
+        const view = new DataView(data);
+        const id = view.getUint8(1), key = (view.getUint8(2) & 1) === 1;
+        const w = view.getUint16(3, true), h = view.getUint16(5, true);
+        const payload = new Uint8Array(data, 7);
+        const name = Object.keys(CodecIds).find(k => CodecIds[k] === id);
+        frames++;
+        bytes += data.byteLength;
+        activeCodec = CodecNames[id] || '?';
+        const wantKey = `${name}:${w}x${h}`;
+        if (!decoder || decoder.state === 'closed' || decoderKey !== wantKey) {
+            closeDecoder();
+            if (!key) { simple(T.FrameAck); simple(T.RefreshFull); return; }
+            const codec = name === 'h264' ? h264CodecString(payload) : ProbeStrings[name];
+            try {
+                decoder = new VideoDecoder({
+                    output: frame => {
+                        ctx.drawImage(frame, 0, 0);
+                        frame.close();
+                        if (unacked > 0) { unacked--; simple(T.FrameAck); }
+                        decodeErrors = 0;
+                    },
+                    error: decoderFailed,
+                });
+                decoder.configure({ codec, codedWidth: w, codedHeight: h, optimizeForLatency: true });
+                decoderKey = wantKey;
+            } catch (err) { decoderFailed(err); simple(T.FrameAck); return; }
+        }
+        try {
+            decoder.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: (chunkTime += 33333), data: payload }));
+            unacked++;
+            // Falls der Decoder ein Bild zurückhält: Bestätigung spätestens nach 250 ms, damit nichts hängen bleibt.
+            clearTimeout(ackTimer);
+            ackTimer = setTimeout(ackVideo, 250);
+        } catch (err) { decoderFailed(err); simple(T.FrameAck); }
+    }
+
     const decodeText = data => new TextDecoder().decode(new Uint8Array(data, 1));
     const decodeJson = data => { try { return JSON.parse(decodeText(data)); } catch { return null; } };
 
@@ -165,8 +282,17 @@
                 break;
             }
             case T.Frame:
+                if (decoder) closeDecoder();
+                activeCodec = 'JPEG';
                 // Bilder strikt nacheinander zeichnen, damit spätere Kacheln frühere überdecken.
                 drawing = drawing.then(() => drawFrame(data)).catch(err => console.warn('Bild fehlerhaft', err));
+                break;
+            case T.VideoFrame:
+                // Erst zeichnen, wenn noch ausstehende JPEG-Kacheln fertig sind.
+                drawing = drawing.then(() => onVideo(data)).catch(err => console.warn('Videobild fehlerhaft', err));
+                break;
+            case T.Notice:
+                toast(decodeText(data));
                 break;
             case T.Status:
                 showOverlay(decodeText(data));
@@ -239,6 +365,7 @@
         const lock = $('[data-remote-lock]');
         if (lock) lock.hidden = !info.canLock;
         if (first) sendClipboardSync();
+        maybeResendSettings();
     }
 
     function applySessions(list) {
@@ -298,7 +425,7 @@
     setInterval(() => {
         if (!open) return;
         const mbit = (bytes * 8 / 1e6).toFixed(1).replace('.', ',');
-        infoEl.textContent = canvas.width ? `${canvas.width}×${canvas.height} · JPEG · ${frames} FPS · ${mbit} Mbit/s` : '';
+        infoEl.textContent = canvas.width ? `${canvas.width}×${canvas.height} · ${activeCodec} · ${frames} FPS · ${mbit} Mbit/s` : '';
         frames = 0; bytes = 0;
         if (connectedAt) {
             const s = Math.floor((Date.now() - connectedAt) / 1000);
@@ -463,8 +590,15 @@
 
     // ---- Einstellungen ----
     function onSetting(name, fn) { set(name)?.addEventListener('change', fn); }
-    for (const name of ['size', 'quality', 'fps']) {
-        onSetting(name, () => { prefs[name] = set(name).value; savePrefs(); sendSettings(); simple(T.RefreshFull); });
+    for (const name of settingNames) {
+        onSetting(name, () => {
+            prefs[name] = set(name).value;
+            savePrefs();
+            if (name === 'codec') { brokenCodecs.clear(); decodeErrors = 0; }
+            updateCodecOptions();
+            sendSettings();
+            simple(T.RefreshFull);
+        });
     }
     onSetting('oneToOne', () => { prefs.oneToOne = set('oneToOne').checked; savePrefs(); layout(); });
     onSetting('clipboard', () => { prefs.clipboard = set('clipboard').checked; savePrefs(); sendClipboardSync(); });

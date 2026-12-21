@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
+using Bastion.Agent.Remote.Video;
 using Bastion.Agent.Remote.Windows;
 using Bastion.Shared.Contracts;
 
@@ -99,6 +100,19 @@ internal sealed class HelperSession(
     private volatile int _maxFps = 20;
     private volatile int _maxHeight;
     private volatile bool _refresh = true;
+    private volatile int _requestedCodec = RemoteVideoCodec.Jpeg;
+    private volatile int _bitrateKbps;
+    private int _settingsVersion;
+
+    // Video (nur vom Aufnahme-Thread benutzt).
+    private IVideoEncoder? _video;
+    private int _videoSettings = -1;
+    private byte _activeCodec = RemoteVideoCodec.Jpeg;
+    private readonly HashSet<byte> _failedCodecs = [];
+    private bool _needKey = true;
+    private int _tail;
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private TimeSpan _sendAllowedAt;
 
     // Nur vom Aufnahme-Thread benutzt.
     private int _monitor = -1;
@@ -137,6 +151,11 @@ internal sealed class HelperSession(
                             var maxHeight = BinaryPrimitives.ReadUInt16LittleEndian(msg.AsSpan(3));
                             _maxHeight = maxHeight is > 0 and < 240 ? 240 : maxHeight;
                         }
+                        if (msg.Length >= 6)
+                            _requestedCodec = msg[5] is >= RemoteVideoCodec.Jpeg and <= RemoteVideoCodec.Av1 ? msg[5] : RemoteVideoCodec.Jpeg;
+                        if (msg.Length >= 8)
+                            _bitrateKbps = Math.Min(RemoteVideoCodec.MaxKbps, BinaryPrimitives.ReadUInt16LittleEndian(msg.AsSpan(6)) * 100);
+                        Interlocked.Increment(ref _settingsVersion);
                         _refresh = true;
                         break;
                     case RemoteDesktopProtocol.RefreshFull:
@@ -203,7 +222,8 @@ internal sealed class HelperSession(
                     }
 
                     var interval = TimeSpan.FromMilliseconds(1000.0 / _maxFps);
-                    if (Volatile.Read(ref _inFlight) < MaxInFlight && lastFrame.Elapsed >= interval)
+                    var busy = Volatile.Read(ref _inFlight) + (_video?.Pending ?? 0);
+                    if (busy < MaxInFlight && lastFrame.Elapsed >= interval && _clock.Elapsed >= _sendAllowedAt)
                     {
                         lastFrame.Restart();
                         var selected = _monitor >= 0 && _monitor < _monitors.Count ? _monitors[_monitor] : null;
@@ -220,15 +240,38 @@ internal sealed class HelperSession(
                         {
                             _encoder.Reset();
                             _refresh = false;
+                            _needKey = true;
                         }
                         var rects = _encoder.Diff(frame);
-                        if (rects.Count > 0)
+                        if (EnsureVideo(frame))
+                        {
+                            // Nach der letzten Änderung noch etwa eine Sekunde weiter kodieren:
+                            // der Encoder verfeinert das Bild, bis es scharf ist.
+                            if (rects.Count > 0 || _needKey) _tail = Math.Max(2, _maxFps);
+                            if (_tail > 0)
+                            {
+                                _tail--;
+                                try
+                                {
+                                    _video!.Submit(frame, _needKey);
+                                    _needKey = false;
+                                }
+                                catch (Exception ex) when (ex is not OutOfMemoryException)
+                                {
+                                    VideoFailed(ex);
+                                }
+                            }
+                        }
+                        else if (rects.Count > 0)
                         {
                             Interlocked.Increment(ref _inFlight);
-                            Send(_encoder.EncodeMessage(frame, rects));
+                            var message = _encoder.EncodeMessage(frame, rects);
+                            Send(message);
+                            Pace(message.Length);
                         }
                         lastError = "";
                     }
+                    DrainVideo();
 
                     var wait = interval - lastFrame.Elapsed;
                     _wake.WaitOne(wait > TimeSpan.Zero ? wait : TimeSpan.FromMilliseconds(5));
@@ -249,9 +292,97 @@ internal sealed class HelperSession(
         }
         finally
         {
+            _video?.Dispose();
             // Änderungen am Gerät immer zurücknehmen, auch wenn der Browser einfach weg ist.
             try { display?.RestoreModes(); } catch (Exception) { }
             try { tweaks?.Restore(); } catch (Exception) { }
+        }
+    }
+
+    private int EffectiveBitrateKbps(int width, int height)
+        => _bitrateKbps > 0 ? _bitrateKbps : VideoEncoders.AutoBitrateKbps(width, height, _maxFps);
+
+    /// <summary>Bei fester Bitrate nicht schneller senden, als die Bitrate erlaubt (gilt auch für JPEG).</summary>
+    private void Pace(int bytes)
+    {
+        var kbps = _bitrateKbps;
+        if (kbps <= 0) return;
+        var now = _clock.Elapsed;
+        var start = _sendAllowedAt > now ? _sendAllowedAt : now;
+        _sendAllowedAt = start + TimeSpan.FromSeconds(bytes * 8.0 / (kbps * 1000.0));
+    }
+
+    /// <summary>Video-Encoder passend zu Einstellungen und Bildgröße bereitstellen. false = JPEG senden.</summary>
+    private bool EnsureVideo(ScreenFrame frame)
+    {
+        var want = (byte)_requestedCodec;
+        if (want == RemoteVideoCodec.Jpeg || _failedCodecs.Contains(want) || !VideoEncoders.Available.Contains(want))
+        {
+            if (_video is not null || _activeCodec != RemoteVideoCodec.Jpeg) SwitchToJpeg();
+            return false;
+        }
+        var version = Volatile.Read(ref _settingsVersion);
+        if (_video is { } v && v.Codec == want && v.Options.Width == frame.Width && v.Options.Height == frame.Height && _videoSettings == version)
+            return true;
+
+        _video?.Dispose();
+        _video = null;
+        try
+        {
+            _video = VideoEncoders.Create(want, new VideoEncoderOptions(frame.Width, frame.Height, _maxFps,
+                EffectiveBitrateKbps(frame.Width, frame.Height)), () => _wake.Set());
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            VideoFailed(ex);
+            return false;
+        }
+        _videoSettings = version;
+        _needKey = true;
+        if (_activeCodec != want)
+        {
+            _activeCodec = want;
+            _displayInfoDirty = true;
+        }
+        return true;
+    }
+
+    private void SwitchToJpeg()
+    {
+        _video?.Dispose();
+        _video = null;
+        _activeCodec = RemoteVideoCodec.Jpeg;
+        _displayInfoDirty = true;
+        // Der Browser zeigt noch das letzte Videobild: einmal komplett neu schicken.
+        _encoder.Reset();
+        _refresh = true;
+    }
+
+    private void VideoFailed(Exception ex)
+    {
+        var codec = _video?.Codec ?? (byte)_requestedCodec;
+        _failedCodecs.Add(codec);
+        SwitchToJpeg();
+        TrySend(TextMessage(RemoteDesktopProtocol.Notice,
+            $"{RemoteVideoCodec.Name(codec).ToUpperInvariant()} geht auf diesem Gerät nicht ({ex.Message}). Weiter mit JPEG."));
+    }
+
+    private void DrainVideo()
+    {
+        if (_video is null) return;
+        while (_video.TryTake(out var v))
+        {
+            var o = _video.Options;
+            var msg = new byte[7 + v.Data.Length];
+            msg[0] = RemoteDesktopProtocol.VideoFrame;
+            msg[1] = _video.Codec;
+            msg[2] = (byte)(v.Keyframe ? 1 : 0);
+            BinaryPrimitives.WriteUInt16LittleEndian(msg.AsSpan(3), (ushort)((o.Width + 1) & ~1));
+            BinaryPrimitives.WriteUInt16LittleEndian(msg.AsSpan(5), (ushort)((o.Height + 1) & ~1));
+            v.Data.CopyTo(msg, 7);
+            Interlocked.Increment(ref _inFlight);
+            Send(msg);
+            Pace(msg.Length);
         }
     }
 
@@ -339,7 +470,10 @@ internal sealed class HelperSession(
             display?.CanChangeResolution == true,
             tweaks is not null, tweaks?.Active == true,
             clipboard is not null,
-            OperatingSystem.IsWindows());
+            OperatingSystem.IsWindows(),
+            ["jpeg", .. VideoEncoders.Available.Where(c => !_failedCodecs.Contains(c)).Select(RemoteVideoCodec.Name)],
+            RemoteVideoCodec.Name(_activeCodec),
+            _video is null ? 0 : _video.Options.BitrateKbps);
         Send(TextMessage(RemoteDesktopProtocol.DisplayInfo, JsonSerializer.Serialize(info, JsonOptions)));
     }
 

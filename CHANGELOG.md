@@ -3,6 +3,18 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.14.0] - 2026-12-22
+
+### Neu
+- Fernwartung: Video-Codecs H.264, VP9 und AV1 zusätzlich zu JPEG. Auswahl im Zahnrad-Menü unter „Codec“: „Automatisch“ nimmt H.264, sonst VP9, sonst JPEG. Der Browser dekodiert mit WebCodecs (Chrome, Edge, Firefox ab 130, Safari ab 16.4). Video braucht für bewegte Inhalte nur einen Bruchteil der Bandbreite; nach dem Stillstand wird das Bild noch etwa eine Sekunde nachgeschärft.
+- Bitrate-Stufen: Automatisch (nach Auflösung und Bildrate) oder fest 1, 2, 4, 8, 16, 30 Mbit/s. Eine feste Bitrate gilt als echte Obergrenze, auch für JPEG.
+- Windows-Agent: H.264 über den eingebauten Encoder von Windows (Media Foundation), ohne Zusatzsoftware. VP9 und AV1 (und H.264 unter Linux/macOS) nutzen ffmpeg, falls auf dem Gerät vorhanden (im PATH oder über die Umgebungsvariable BASTION_FFMPEG).
+- Die Statuszeile zeigt den aktiven Codec. Nicht verfügbare Codecs sind im Menü mit Grund gekennzeichnet („nicht auf dem Gerät“ / „nicht im Browser“).
+
+### Hinweise
+- Klappt ein Codec auf dem Gerät oder im Browser nicht, schaltet die Fernwartung mit einem Hinweis selbst auf JPEG zurück.
+- Der H.264-Weg über Media Foundation ist auf echtem Windows noch ungetestet (hier nur Linux mit ffmpeg und Testbild). Fällt er aus, greift der JPEG-Rückfall.
+
 ## [0.13.0] - 2026-12-21
 
 ### Neu

@@ -66,7 +66,7 @@
                         <option value="540">bis 540p</option>
                     </select>
                 </label>
-                <label>Qualität
+                <label data-row="quality">Qualität (JPEG)
                     <select data-set="quality">
                         <option value="35">Niedrig (wenig Bandbreite)</option>
                         <option value="60">Mittel</option>
@@ -84,8 +84,25 @@
                         <option value="90">90 Bilder/s</option>
                     </select>
                 </label>
-                <label>Codec
-                    <select disabled><option>JPEG (Kacheln)</option></select>
+                <label data-tip="Automatisch nimmt H.264, sonst VP9, sonst JPEG. Video braucht viel weniger Bandbreite, JPEG zeigt Text immer gestochen scharf.">Codec
+                    <select data-set="codec">
+                        <option value="auto">Automatisch</option>
+                        <option value="jpeg">JPEG (Kacheln)</option>
+                        <option value="h264">H.264</option>
+                        <option value="vp9">VP9</option>
+                        <option value="av1">AV1</option>
+                    </select>
+                </label>
+                <label data-tip="Höchstens so viele Daten pro Sekunde. Automatisch richtet sich nach Auflösung und Bildrate.">Bitrate
+                    <select data-set="bitrate">
+                        <option value="0">Automatisch</option>
+                        <option value="1000">1 Mbit/s</option>
+                        <option value="2000">2 Mbit/s</option>
+                        <option value="4000">4 Mbit/s</option>
+                        <option value="8000">8 Mbit/s</option>
+                        <option value="16000">16 Mbit/s</option>
+                        <option value="30000">30 Mbit/s</option>
+                    </select>
                 </label>
                 <label data-row="monitor" hidden>Monitor
                     <select data-set="monitor"></select>

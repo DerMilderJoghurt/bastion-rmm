@@ -3,6 +3,18 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.14.0] - 2026-12-22
+
+### Added
+- Remote desktop: video codecs H.264, VP9 and AV1 in addition to JPEG. Pick them in the gear menu under "Codec": "Automatic" uses H.264, then VP9, then JPEG. The browser decodes with WebCodecs (Chrome, Edge, Firefox 130+, Safari 16.4+). Video needs only a fraction of the bandwidth for moving content; after motion stops the picture is refined for about one more second.
+- Bitrate levels: automatic (by resolution and frame rate) or fixed 1, 2, 4, 8, 16, 30 Mbit/s. A fixed bitrate is a real upper limit, JPEG included.
+- Windows agent: H.264 via the built-in Windows encoder (Media Foundation), no extra software. VP9 and AV1 (and H.264 on Linux/macOS) use ffmpeg if present on the device (in PATH or via the BASTION_FFMPEG environment variable).
+- The status line shows the active codec. Unavailable codecs are marked in the menu with the reason ("not on the device" / "not in the browser").
+
+### Notes
+- If a codec fails on the device or in the browser, the session falls back to JPEG on its own and shows a notice.
+- The Media Foundation H.264 path is not yet tested on real Windows (tested here on Linux with ffmpeg and the test pattern). If it fails, the JPEG fallback kicks in.
+
 ## [0.13.0] - 2026-12-21
 
 ### Added

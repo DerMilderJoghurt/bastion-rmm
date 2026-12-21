@@ -30,7 +30,7 @@ Auf der Geräteseite startet **Fernwartung** eine Sitzung im Browser (Bild, Maus
 1. Der Server legt eine Sitzung an und schickt dem Agent über den Hub den Auftrag.
 2. Browser (`/relay/{id}/viewer`, Benutzer mit Recht „Bildschirm ansehen“, ohne „Gerät steuern“ filtert der Server alle Eingaben heraus) und Agent (`/relay/{id}/agent`, Agent-Zugangsdaten) bauen je einen WebSocket auf. Der Server reicht die Nachrichten nur durch.
 3. Der Agent-Dienst startet einen **Sitzungs-Helfer** (dieselbe Programmdatei mit `remote-helper`). Unter Windows läuft er als SYSTEM in der aktiven Konsolensitzung, sieht damit auch Anmelde-, Sperr- und UAC-Bildschirm. Dienst und Helfer sprechen über eine lokale Named Pipe, die nur SYSTEM öffnen darf; der Dienst prüft zusätzlich die Prozess-ID.
-4. Der Helfer nimmt den Bildschirm auf (GDI, alle Monitore, mit Mauszeiger), sendet nur geänderte 64×64-Kacheln als JPEG und wartet auf Bestätigungen des Browsers, damit sich bei langsamer Leitung nichts staut.
+4. Der Helfer nimmt den Bildschirm auf (GDI, alle Monitore, mit Mauszeiger), sendet nur geänderte 64×64-Kacheln als JPEG oder ein Videobild (H.264 über Media Foundation, VP9/AV1/H.264 über ein vorhandenes ffmpeg, Auswahl im Zahnrad-Menü) und wartet auf Bestätigungen des Browsers, damit sich bei langsamer Leitung nichts staut.
 
 Über das **Zahnrad** in der Kopfleiste: Übertragungsgröße (Original, bis 1080p/720p/540p), Qualität, Bildrate, Monitor, Ziel-Sitzung (Konsole oder angemeldete Remotedesktop-Sitzung), Originalgröße 1:1, Bildschirmauflösung am Gerät (wird beim Trennen zurückgestellt), Desktop entschlacken und Zwischenablage synchronisieren. Die Einstellungen merkt sich der Browser. Weitere Knöpfe: Tastenkombinationen (Strg+Alt+Entf, Win+R, Alt+Tab …), Text senden (in die Zwischenablage des Geräts oder layoutunabhängig eintippen), Gerät sperren und Vollbild. Strg+V fügt bei aktiver Synchronisierung die lokale Zwischenablage ein, Kopiertes auf dem Gerät landet in der lokalen Zwischenablage.
 
@@ -215,7 +215,7 @@ Alternativ von Hand einen Tag `vX.Y.Z` pushen oder auf GitHub unter **Releases �
 
 ## Geplant
 
-- Fernwartung: Bildaufnahme für Linux und macOS, Dateiübertragung direkt im Fernwartungsfenster, ein Fenster pro Monitor, schnellere Aufnahme (DXGI), Videokodierung (H.264/VP9/AV1), virtuelles Display, Terminal-Emulation für die Shell
+- Fernwartung: Bildaufnahme für Linux und macOS, schnellere Aufnahme (DXGI), Hardware-Videoencoder, virtuelles Display
 - Skripte ausführen, Aufgaben planen, Überwachung und Alarme
 - Signierte Agent-Binaries (Windows: Azure Trusted Signing, macOS: Notarisierung) und signierte Skripte (Ed25519)
 - Anmeldung über Microsoft Entra ID / OIDC

@@ -30,6 +30,16 @@ public static class RemoteDesktopProtocol
     /// <summary>Sitzungen auf dem Gerät als UTF-8-JSON (<see cref="RemoteSessionList"/>). Kommt vom Dienst.</summary>
     public const byte Sessions = 0x06;
 
+    /// <summary>
+    /// Videobild: u8 Codec (<see cref="RemoteVideoCodec"/>), u8 Flags (Bit 0 = Schlüsselbild), u16 Breite, u16 Höhe,
+    /// danach der Bitstrom eines Bildes (H.264 als Annex B, VP9/AV1 als einzelnes Bild). Wird wie
+    /// <see cref="Frame"/> mit <see cref="FrameAck"/> bestätigt.
+    /// </summary>
+    public const byte VideoFrame = 0x07;
+
+    /// <summary>Kurzer Hinweis als UTF-8-Text (Browser zeigt ihn kurz an, das Bild bleibt sichtbar).</summary>
+    public const byte Notice = 0x08;
+
     // ---- Browser → Agent ----
 
     /// <summary>Browser hat ein Bild fertig gezeichnet (Flusssteuerung).</summary>
@@ -52,7 +62,8 @@ public static class RemoteDesktopProtocol
 
     /// <summary>
     /// Einstellungen: u8 JPEG-Qualität (10–95), u8 maximale Bilder pro Sekunde (1–90),
-    /// optional u16 maximale Bildhöhe für die Übertragung (0 = Originalgröße).
+    /// optional u16 maximale Bildhöhe für die Übertragung (0 = Originalgröße),
+    /// optional u8 Codec (<see cref="RemoteVideoCodec"/>) und u16 Bitrate in 100 kbit/s (0 = automatisch).
     /// </summary>
     public const byte Settings = 0x16;
 
@@ -94,6 +105,34 @@ public static class RemoteDesktopProtocol
     public const int TileSize = 64;
 }
 
+/// <summary>Bildformate der Fernwartung. Die Zahl steht im Protokoll, der Name in <see cref="RemoteDisplayInfo"/>.</summary>
+public static class RemoteVideoCodec
+{
+    public const byte Jpeg = 1;
+    public const byte H264 = 2;
+    public const byte Vp9 = 3;
+    public const byte Av1 = 4;
+
+    public static string Name(byte codec) => codec switch
+    {
+        H264 => "h264",
+        Vp9 => "vp9",
+        Av1 => "av1",
+        _ => "jpeg",
+    };
+
+    public static byte FromName(string? name) => name switch
+    {
+        "h264" => H264,
+        "vp9" => Vp9,
+        "av1" => Av1,
+        _ => Jpeg,
+    };
+
+    /// <summary>Höchste einstellbare Bitrate (kbit/s).</summary>
+    public const int MaxKbps = 50_000;
+}
+
 /// <summary>Ein Monitor, Koordinaten relativ zur linken oberen Ecke des gesamten (virtuellen) Bildschirms.</summary>
 public sealed record RemoteMonitor(int Index, string Name, int X, int Y, int Width, int Height, bool Primary);
 
@@ -111,7 +150,10 @@ public sealed record RemoteDisplayInfo(
     bool CanDeclutter,
     bool Decluttered,
     bool CanClipboard,
-    bool CanLock);
+    bool CanLock,
+    IReadOnlyList<string>? Codecs = null,
+    string Codec = "jpeg",
+    int BitrateKbps = 0);
 
 /// <summary>Eine Windows-Sitzung (Konsole oder Remotedesktop).</summary>
 public sealed record RemoteSessionEntry(uint Id, string Name, string User, string State, bool Console);
