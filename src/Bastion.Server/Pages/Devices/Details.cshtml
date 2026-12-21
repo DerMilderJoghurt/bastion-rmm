@@ -163,12 +163,14 @@ else
                 }
             </div>
             <div class="avail">
-                <div class="avail-label"><span>Letzte 30 Tage</span></div>
+                <div class="avail-label"><span>Letzte 30 Tage</span><span>Klick auf einen Tag zeigt den Tagesverlauf.</span></div>
                 <div class="day-bars">
-                    @foreach (var day in a.DayBars)
+                    @for (var i = 0; i < a.DayBars.Count; i++)
                     {
-                        <span class="day @AvailabilityReport.DayClass(day.Percent)"
-                              title="@day.Date.ToString("dd.MM.yyyy"): @(day.Percent is { } p ? Pct(p) + " % online" : "keine Daten")"></span>
+                        var day = a.DayBars[i];
+                        <button type="button" class="day @AvailabilityReport.DayClass(day.Percent)" data-day="@i"
+                                title="@day.Date.ToString("dd.MM.yyyy"): @(day.Percent is { } p ? Pct(p) + " % online" : "keine Daten") – Klick zeigt den Tagesverlauf"
+                                aria-label="Verfügbarkeit am @day.Date.ToString("dd.MM.yyyy")"></button>
                     }
                 </div>
                 <div class="avail-axis"><span>@a.DayBars[0].Date.ToString("dd.MM.")</span><span>@a.DayBars[^1].Date.ToString("dd.MM.")</span></div>
@@ -365,6 +367,45 @@ else
 </div>
 }
 
+<dialog class="modal wide" id="day-dialog" aria-labelledby="day-title">
+    <div class="modal-body">
+        <div class="modal-head">
+            <svg class="modal-icon day-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4" /></svg>
+            <h2 id="day-title" data-day-title></h2>
+            <button type="button" class="icon-button" data-close-day aria-label="Schließen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+            </button>
+        </div>
+        <div class="day-nav">
+            <button type="button" class="button secondary icon-only" data-day-prev aria-label="Vorheriger Tag">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+            </button>
+            <span class="muted" data-day-short></span>
+            <button type="button" class="button secondary icon-only" data-day-next aria-label="Nächster Tag">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+            </button>
+        </div>
+        <div class="day-stats">
+            <div class="day-stat"><span>Verfügbarkeit</span><strong data-day-percent></strong></div>
+            <div class="day-stat"><span>Online-Zeit</span><strong data-day-online></strong></div>
+        </div>
+        <div>
+            <div class="timeline tall" data-day-timeline></div>
+            <div class="avail-axis"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+            <div class="legend">
+                <span><i class="good"></i> Online</span>
+                <span><i class="bad"></i> Offline</span>
+                <span><i class="none"></i> Keine Daten</span>
+            </div>
+        </div>
+        <div>
+            <div class="section-label">Ausfälle an diesem Tag</div>
+            <ul class="day-outages" data-day-outages></ul>
+        </div>
+    </div>
+</dialog>
+<script type="application/json" id="day-data">@Html.Raw(Model.DayDetailsJson().Replace("</", "<\\/"))</script>
+
 <dialog class="modal" id="remove-dialog" aria-labelledby="remove-title">
     <form method="post" asp-page-handler="Remove" class="modal-body" data-remove-form>
         <div class="modal-head">
@@ -406,6 +447,51 @@ else
         document.querySelectorAll('[data-open-dialog]').forEach(b => b.addEventListener('click', () => { b.closest('details')?.removeAttribute('open'); input.value = ''; submit.disabled = true; dialog.showModal(); input.focus(); }));
         dialog.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => dialog.close()));
         input.addEventListener('input', () => submit.disabled = input.value.trim().toLowerCase() !== '@Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord');
+        // Tagesverlauf der Verfügbarkeit
+        const dayDialog = document.getElementById('day-dialog');
+        const dayData = JSON.parse(document.getElementById('day-data')?.textContent || '[]');
+        let current = 0;
+        const q = sel => dayDialog.querySelector(sel);
+        function showDay(i) {
+            current = Math.max(0, Math.min(dayData.length - 1, i));
+            const d = dayData[current];
+            q('[data-day-title]').textContent = `Verfügbarkeit am ${d.title}`;
+            q('[data-day-short]').textContent = d.shortTitle;
+            q('[data-day-percent]').textContent = d.percent ?? '–';
+            q('[data-day-percent]').className = d.cls;
+            q('[data-day-online]').textContent = d.online ?? 'keine Daten';
+            const tl = q('[data-day-timeline]');
+            tl.replaceChildren(...d.segments.map(s => {
+                const el = document.createElement('span');
+                el.className = `seg ${s.cls}`;
+                el.style.left = `${s.left}%`;
+                el.style.width = `${s.width}%`;
+                return el;
+            }));
+            const list = q('[data-day-outages]');
+            list.replaceChildren(...(d.outages.length ? d.outages.map(o => {
+                const li = document.createElement('li');
+                li.innerHTML = '<i class="dot"></i>';
+                li.append(o.text + ' ');
+                const dur = document.createElement('span');
+                dur.className = 'muted';
+                dur.textContent = `(${o.duration})`;
+                li.append(dur);
+                return li;
+            }) : [Object.assign(document.createElement('li'), { className: 'muted', textContent: d.percent ? 'Keine Ausfälle.' : 'Für diesen Tag gibt es keine Daten.' })]));
+            q('[data-day-prev]').disabled = current === 0;
+            q('[data-day-next]').disabled = current === dayData.length - 1;
+        }
+        document.querySelectorAll('[data-day]').forEach(b => b.addEventListener('click', () => { showDay(Number(b.dataset.day)); dayDialog.showModal(); }));
+        q('[data-day-prev]').addEventListener('click', () => showDay(current - 1));
+        q('[data-day-next]').addEventListener('click', () => showDay(current + 1));
+        q('[data-close-day]').addEventListener('click', () => dayDialog.close());
+        dayDialog.addEventListener('keydown', e => {
+            if (e.key === 'ArrowLeft') showDay(current - 1);
+            if (e.key === 'ArrowRight') showDay(current + 1);
+        });
+        dayDialog.addEventListener('click', e => { if (e.target === dayDialog) dayDialog.close(); });
+
         // Notizen bearbeiten
         const view = document.querySelector('[data-notes-view]');
         const form = document.querySelector('[data-notes-form]');

@@ -74,6 +74,33 @@ public class AvailabilityTests
         Assert.Equal(100, r.Percent);
     }
 
+    [Fact]
+    public void DayDetailsShowTimelineAndOutagesOfThatDay()
+    {
+        var created = Now.AddDays(-10);
+        // Ausfall von gestern 18 Uhr bis heute 6 Uhr.
+        var r = AvailabilityReport.Build([(created, Now.AddHours(-18)), (Now.AddHours(-6), null)], created, Now, Utc);
+        var today = r.DayBars[^1];
+        Assert.Equal(TimeSpan.FromHours(6), today.OnlineTime);
+        Assert.Equal(50, today.Percent);
+        Assert.Single(today.Outages);
+        // 0–6 Uhr offline, 6–12 Uhr online, ab 12 Uhr (jetzt) keine Daten.
+        Assert.Equal([false, true, null], today.Segments.Select(x => x.Online));
+        Assert.Equal(0.25, today.Segments[0].To, 3);
+        Assert.Equal(0.5, today.Segments[1].To, 3);
+        var yesterday = r.DayBars[^2];
+        Assert.Equal(75, yesterday.Percent);
+        Assert.Same(today.Outages[0], yesterday.Outages[0]);
+    }
+
+    [Fact]
+    public void GermanDates()
+    {
+        Assert.Equal("Mittwoch, 9. Dezember 2026", DetailsModel.LongDate(new DateOnly(2026, 12, 9)));
+        Assert.Equal("Mi., 09.12.", DetailsModel.ShortDate(new DateOnly(2026, 12, 9)));
+        Assert.Equal("13 h 20 min", DetailsModel.HoursMinutes(TimeSpan.FromMinutes(800)));
+    }
+
     [Theory]
     [InlineData(100.0, "good")]
     [InlineData(99.5, "good")]

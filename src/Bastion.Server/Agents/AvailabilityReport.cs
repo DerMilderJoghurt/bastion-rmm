@@ -10,7 +10,9 @@ public sealed class AvailabilityReport
     public const int Days = 30;
     public static readonly TimeSpan MinOutage = TimeSpan.FromMinutes(5);
 
-    public sealed record Day(DateOnly Date, double? Percent);
+    /// <summary>Ein Tag mit Details für die Tagesansicht (Zeitleiste 0–24 Uhr, Ausfälle an diesem Tag).</summary>
+    public sealed record Day(DateOnly Date, double? Percent, TimeSpan OnlineTime,
+        IReadOnlyList<Segment> Segments, IReadOnlyList<Outage> Outages);
     public sealed record Segment(double From, double To, bool? Online);
     public sealed record Outage(DateTimeOffset Start, DateTimeOffset? End, TimeSpan Duration);
 
@@ -47,55 +49,20 @@ public sealed class AvailabilityReport
             return sum;
         }
 
-        // ---- 30 Tagesbalken nach Ortszeit ----
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
-        var days = new List<Day>(Days);
         DateTimeOffset LocalMidnight(DateOnly d)
         {
             var local = d.ToDateTime(TimeOnly.MinValue);
             return new DateTimeOffset(local, zone.GetUtcOffset(local));
         }
         var windowStart = LocalMidnight(today.AddDays(-(Days - 1)));
-        for (var i = Days - 1; i >= 0; i--)
-        {
-            var date = today.AddDays(-i);
-            var from = Max(LocalMidnight(date), createdUtc);
-            var to = Min(LocalMidnight(date.AddDays(1)), now);
-            days.Add(new Day(date, to > from ? Math.Round(100 * OnlineIn(from, to) / (to - from), 1) : null));
-        }
 
         // ---- Gesamtwert über das Fenster ----
         var known = Max(windowStart, createdUtc);
         double? percent = now > known ? Math.Round(100 * OnlineIn(known, now) / (now - known), 1) : null;
 
         // ---- Zeitleiste der letzten 24 Stunden ----
-        var t0 = now - TimeSpan.FromHours(24);
-        var total = (now - t0).TotalSeconds;
-        double Pos(DateTimeOffset t) => Math.Clamp((t - t0).TotalSeconds / total, 0, 1);
-        var segments = new List<Segment>();
-        void Add(DateTimeOffset from, DateTimeOffset to, bool? online)
-        {
-            if (to <= from) return;
-            if (segments.Count > 0 && segments[^1].Online == online)
-                segments[^1] = segments[^1] with { To = Pos(to) };
-            else
-                segments.Add(new Segment(Pos(from), Pos(to), online));
-        }
-        var cursor = t0;
-        if (createdUtc > cursor)
-        {
-            Add(cursor, Min(createdUtc, now), null);
-            cursor = Min(createdUtc, now);
-        }
-        foreach (var (s, e) in merged)
-        {
-            if (e <= cursor) continue;
-            var start = Max(s, cursor);
-            Add(cursor, start, false);
-            Add(start, Min(e, now), true);
-            cursor = Min(e, now);
-        }
-        Add(cursor, now, false);
+        var segments = Timeline(merged, createdUtc, now - TimeSpan.FromHours(24), now, now);
 
         // ---- Ausfälle: Lücken zwischen den Zeiträumen ----
         var outages = new List<Outage>();
@@ -109,6 +76,23 @@ public sealed class AvailabilityReport
         }
         if (now > gapStart && now - gapStart >= MinOutage)
             outages.Add(new Outage(gapStart, null, now - gapStart)); // dauert an
+
+        // ---- 30 Tagesbalken nach Ortszeit, je mit Zeitleiste und Ausfällen ----
+        var days = new List<Day>(Days);
+        for (var i = Days - 1; i >= 0; i--)
+        {
+            var date = today.AddDays(-i);
+            var dayStart = LocalMidnight(date);
+            var dayEnd = LocalMidnight(date.AddDays(1));
+            var from = Max(dayStart, createdUtc);
+            var to = Min(dayEnd, now);
+            var online = to > from ? OnlineIn(from, to) : TimeSpan.Zero;
+            days.Add(new Day(date,
+                to > from ? Math.Round(100 * online / (to - from), 1) : null,
+                online,
+                Timeline(merged, createdUtc, dayStart, dayEnd, now),
+                outages.Where(o => o.Start < dayEnd && (o.End ?? now) > dayStart).OrderBy(o => o.Start).ToList()));
+        }
 
         return new AvailabilityReport
         {
@@ -128,6 +112,45 @@ public sealed class AvailabilityReport
         >= 95 => "warn",
         _ => "bad",
     };
+
+    /// <summary>
+    /// Zeitleiste zwischen <paramref name="t0"/> und <paramref name="t1"/> als Anteile 0..1.
+    /// Vor der Registrierung und nach "jetzt" gibt es keine Daten (Online = null).
+    /// </summary>
+    private static List<Segment> Timeline(List<(DateTimeOffset S, DateTimeOffset E)> merged,
+        DateTimeOffset createdUtc, DateTimeOffset t0, DateTimeOffset t1, DateTimeOffset now)
+    {
+        var total = (t1 - t0).TotalSeconds;
+        double Pos(DateTimeOffset t) => Math.Clamp((t - t0).TotalSeconds / total, 0, 1);
+        var segments = new List<Segment>();
+        void Add(DateTimeOffset from, DateTimeOffset to, bool? online)
+        {
+            from = Max(from, t0);
+            to = Min(to, t1);
+            if (to <= from) return;
+            if (segments.Count > 0 && segments[^1].Online == online)
+                segments[^1] = segments[^1] with { To = Pos(to) };
+            else
+                segments.Add(new Segment(Pos(from), Pos(to), online));
+        }
+
+        var known = Max(t0, createdUtc);
+        var end = Min(t1, now);
+        Add(t0, Min(known, t1), null);
+        var cursor = known;
+        foreach (var (s, e) in merged)
+        {
+            if (e <= cursor || cursor >= end) continue;
+            var start = Max(s, cursor);
+            if (start >= end) break;
+            Add(cursor, start, false);
+            Add(start, Min(e, end), true);
+            cursor = Min(e, end);
+        }
+        Add(cursor, end, false);
+        Add(end, t1, null);
+        return segments;
+    }
 
     private static DateTimeOffset Max(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;
     private static DateTimeOffset Min(DateTimeOffset a, DateTimeOffset b) => a < b ? a : b;

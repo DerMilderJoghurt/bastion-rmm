@@ -3,6 +3,11 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.6.1] - 2026-12-21
+
+### Neu
+- Klick auf einen Tagesbalken der Verfügbarkeit öffnet den Tagesverlauf: Verfügbarkeit und Online-Zeit des Tages, Zeitleiste von 00 bis 24 Uhr und die Ausfälle an diesem Tag. Mit den Pfeilen oder den Pfeiltasten blättert man zum Vortag bzw. Folgetag.
+
 ## [0.6.0] - 2026-12-21
 
 ### Neu

@@ -217,6 +217,44 @@ public sealed class DetailsModel(
         return (int)d.TotalDays == 1 ? "vor 1 Tag" : $"vor {(int)d.TotalDays} Tagen";
     }
 
+    private static readonly string[] WeekDays = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
+    private static readonly string[] Months = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+
+    /// <summary>"Mittwoch, 9. Dezember 2026" – ohne Abhängigkeit von installierten Kulturdaten.</summary>
+    public static string LongDate(DateOnly d) => $"{WeekDays[(int)d.DayOfWeek]}, {d.Day}. {Months[d.Month - 1]} {d.Year}";
+
+    /// <summary>"Mi., 09.12."</summary>
+    public static string ShortDate(DateOnly d) => $"{WeekDays[(int)d.DayOfWeek][..2]}., {d:dd.MM.}";
+
+    public static string HoursMinutes(TimeSpan t) => t.TotalHours >= 1 ? $"{(int)t.TotalHours} h {t.Minutes} min" : $"{(int)t.TotalMinutes} min";
+
+    /// <summary>Tagesdetails als JSON für den Dialog beim Klick auf einen Tagesbalken.</summary>
+    public string DayDetailsJson()
+    {
+        static string F(double v) => v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+        string L(DateTimeOffset t) => t.ToLocalTime().ToString("dd.MM., HH:mm");
+        var days = Availability.DayBars.Select(day => new
+        {
+            title = LongDate(day.Date),
+            shortTitle = ShortDate(day.Date),
+            percent = day.Percent is { } p ? p.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',') + " %" : null,
+            online = day.Percent is null ? null : HoursMinutes(day.OnlineTime),
+            cls = AvailabilityReport.DayClass(day.Percent),
+            segments = day.Segments.Select(seg => new
+            {
+                left = F(seg.From * 100),
+                width = F(Math.Max(seg.To - seg.From, 0.002) * 100),
+                cls = seg.Online switch { true => "good", false => "bad", null => "none" },
+            }),
+            outages = day.Outages.Select(o => new
+            {
+                text = $"{L(o.Start)} – {(o.End is { } e ? L(e) : "jetzt")}",
+                duration = Duration(o.Duration) + (o.End is null ? ", dauert an" : ""),
+            }),
+        });
+        return System.Text.Json.JsonSerializer.Serialize(days);
+    }
+
     public static string Duration(TimeSpan d)
         => d.TotalDays >= 1 ? $"{(int)d.TotalDays} d {d.Hours} h"
          : d.TotalHours >= 1 ? $"{(int)d.TotalHours} h {d.Minutes} min"
