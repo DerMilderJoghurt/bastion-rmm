@@ -1,4 +1,4 @@
-#Requires -RunAsAdministrator
+﻿#Requires -RunAsAdministrator
 $ErrorActionPreference = 'Stop'
 $serviceName = 'BastionAgent'
 if (Get-Service $serviceName -ErrorAction SilentlyContinue) {
