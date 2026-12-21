@@ -27,13 +27,13 @@ Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzt
 
 ## Server betreiben (Docker)
 
-Voraussetzungen: Docker mit Compose, ein DNS-Name für den Server und ein TLS-Zertifikat (z. B. Let's Encrypt über certbot).
+Voraussetzungen: Docker mit Compose und ein DNS-Name für den Server. Für HTTPS gibt es drei Wege, siehe [HTTPS](#https).
 
 ```bash
 git clone https://github.com/DerMilderJoghurt/bastion-rmm.git
 cd bastion-rmm
 cp .env.example .env        # Passwörter und Enrollment-Token setzen
-mkdir certs                 # fullchain.pem und privkey.pem hier ablegen
+mkdir certs                 # optional: fullchain.pem und privkey.pem hier ablegen
 docker compose up -d
 ```
 
@@ -48,7 +48,29 @@ echo <TOKEN> | docker login ghcr.io -u DerMilderJoghurt --password-stdin
 docker compose pull && docker compose up -d
 ```
 
-**Ohne Zertifikat testen:** `cp docker-compose.override.example.yml docker-compose.override.yml`, dann läuft der Server nur per HTTP auf Port 8080. Agents müssen dafür mit `AllowInsecureHttp=true` gestartet werden. Nur für Tests.
+### HTTPS
+
+Agents sprechen nur per `https://` mit dem Server. Es gibt drei Möglichkeiten:
+
+1. **Reverse Proxy (empfohlen, z. B. Caddy auf der OPNsense).** Der Proxy holt das Let's-Encrypt-Zertifikat und leitet an den Server per HTTP weiter. In der `.env`:
+   ```
+   BASTION_TLS_MODE=Off
+   BASTION_TRUSTED_PROXIES=192.168.1.1   # IP, mit der der Proxy beim Server ankommt
+   ```
+   Der Proxy zeigt auf `http://<docker-host>:80` (bzw. `BASTION_HTTP_PORT`). WebSockets müssen durchgereicht werden, Caddy macht das automatisch. Nur der vertrauten Proxy-IP werden `X-Forwarded-For/-Proto/-Host` geglaubt; der HTTP-Port des Servers sollte nur für den Proxy erreichbar sein.
+2. **Eigenes Zertifikat.** `fullchain.pem` und `privkey.pem` (PEM) nach `./certs` legen. Der Server lädt sie bei Änderung automatisch neu (z. B. nach `certbot renew`).
+3. **Selbstsigniert.** Liegt kein Zertifikat in `./certs`, erzeugt der Server beim ersten Start ein selbstsigniertes Zertifikat (gespeichert im Volume `server-data`, bleibt also gleich). Die Weboberfläche und das Server-Log zeigen den SHA-256-Fingerabdruck. Den gibt man den Agents bei der Installation mit, dann vertrauen sie genau diesem Zertifikat. Mit `BASTION_HOSTNAME` kommen zusätzliche Namen/IPs ins Zertifikat.
+
+#### Caddy auf der OPNsense
+
+Plugin `os-caddy`, Anleitung: [docs.opnsense.org: Caddy](https://docs.opnsense.org/manual/how-tos/caddy.html).
+
+1. **Services → Caddy Web Server → General Settings:** Enabled, ACME-E-Mail eintragen, Auto HTTPS an.
+2. **Reverse Proxy → Domains:** `https://rmm.example.de`, Zertifikat Auto HTTPS. Der DNS-Name muss auf die WAN-IP zeigen.
+3. **Reverse Proxy → Handlers:** Domain `https://rmm.example.de`, Upstream Protocol `http://`, Upstream Domain = IP des Docker-Hosts, Upstream Port = `BASTION_HTTP_PORT` (Standard 80).
+4. Die OPNsense-Weboberfläche darf nicht auf 80/443 liegen, und auf WAN müssen 80 und 443 zur Firewall erlaubt sein (siehe Anleitung oben).
+
+**Nur zum lokalen Testen ohne TLS:** `cp docker-compose.override.example.yml docker-compose.override.yml`, dann läuft der Server nur per HTTP auf Port 8080. Agents brauchen dafür `AllowInsecureHttp=true`.
 
 ### Konfiguration
 
@@ -58,6 +80,9 @@ docker compose pull && docker compose up -d
 | `BASTION_ADMIN_USER`, `BASTION_ADMIN_PASSWORD` | Anmeldung an der Weboberfläche (vorläufig ein Konto) |
 | `BASTION_ENROLLMENT_TOKEN` | Token, mit dem sich neue Agents registrieren |
 | `BASTION_HTTPS_PORT`, `BASTION_HTTP_PORT` | Ports auf dem Host (Standard 443 und 80) |
+| `BASTION_TLS_MODE` | `Auto` (eigenes oder selbstsigniertes Zertifikat) oder `Off` (nur HTTP, hinter Reverse Proxy) |
+| `BASTION_TRUSTED_PROXIES` | IPs/Netze des Reverse Proxys, z. B. `192.168.1.1` oder `192.168.1.0/24` |
+| `BASTION_HOSTNAME` | Zusätzliche Namen/IPs für das selbstsignierte Zertifikat |
 | `TZ` | Zeitzone für Anzeige und Logs |
 
 ## Agent installieren
@@ -69,6 +94,8 @@ Die Agent-Pakete baut GitHub Actions bei jedem Push (Reiter **Actions**, Artefak
 | Windows (x64, ARM64) | PowerShell als Administrator: `.\install.ps1 -ServerUrl https://rmm.example.de -EnrollmentToken <TOKEN>` |
 | Linux (x64, ARM64) | `sudo ./install.sh https://rmm.example.de <TOKEN>` (systemd) |
 | macOS (Intel, Apple Silicon) | `sudo ./install.sh https://rmm.example.de <TOKEN>` (launchd) |
+
+Bei selbstsigniertem Server-Zertifikat den Fingerabdruck anhängen: unter Windows `-ServerCertificateThumbprint <FINGERABDRUCK>`, unter Linux/macOS als drittes Argument.
 
 Pfade:
 

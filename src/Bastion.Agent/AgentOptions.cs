@@ -10,6 +10,12 @@ public sealed class AgentOptions
     /// <summary>Einmaliges Token für die Erstregistrierung. Wird nach erfolgreicher Registrierung nicht mehr benötigt.</summary>
     public string EnrollmentToken { get; set; } = "";
 
+    /// <summary>
+    /// Optional: SHA-256-Fingerabdruck des Server-Zertifikats. Gesetzt, wird genau diesem Zertifikat vertraut,
+    /// auch wenn es selbstsigniert ist. Leer = normale Zertifikatsprüfung.
+    /// </summary>
+    public string ServerCertificateThumbprint { get; set; } = "";
+
     /// <summary>Nur für Tests: unverschlüsseltes HTTP erlauben.</summary>
     public bool AllowInsecureHttp { get; set; }
 

@@ -15,6 +15,7 @@ public sealed class AgentConnectionService(
     AgentStateStore stateStore,
     RegistrationClient registration,
     InventoryCollector inventory,
+    ServerCertificateValidator certificateValidator,
     ILogger<AgentConnectionService> logger) : BackgroundService
 {
     private static readonly TimeSpan[] RetryDelays =
@@ -94,6 +95,7 @@ public sealed class AgentConnectionService(
                 // Nur WebSockets: eine einzige ausgehende Verbindung, kein Long-Polling.
                 o.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.WebSockets;
                 o.SkipNegotiation = true;
+                o.WebSocketConfiguration = ws => ws.RemoteCertificateValidationCallback = certificateValidator.Callback;
             })
             .WithAutomaticReconnect(new ForeverRetryPolicy())
             .Build();
