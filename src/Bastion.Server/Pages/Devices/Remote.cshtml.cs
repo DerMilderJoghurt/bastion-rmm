@@ -18,10 +18,11 @@ public sealed class RemoteModel(BastionDbContext db, RemoteSessionStore sessions
         var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id, ct);
         if (agent is null) return NotFound();
 
-        // Abgelaufene oder fremde Sitzung (z. B. Seite neu geladen): zurück zur Geräteseite, dort neu starten.
+        // Abgelaufene, schon benutzte oder fremde Sitzung (z. B. F5): im selben Fenster neu verbinden.
         var s = sessions.Find(session);
-        if (s is null || s.AgentId != id || s.UserId is { } owner && owner != access.UserId)
-            return RedirectToPage("Details", new { id });
+        if (s is null || s.ViewerClaimed || s.AgentId != id || s.UserId is { } owner && owner != access.UserId)
+            return Partial("_Reconnect", new Shared.ReconnectView($"Fernwartung · {agent.Hostname}",
+                Url.Page("Details", "Remote", new { id })!, []));
 
         Device = agent;
         SessionId = s.Id;

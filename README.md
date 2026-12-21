@@ -36,9 +36,9 @@ Auf der Geräteseite startet **Fernwartung** eine Sitzung im Browser (Bild, Maus
 
 Vorerst nur unter **Windows**. Unter Linux und macOS meldet die Sitzung, dass die Bildaufnahme noch fehlt. Zum Entwickeln zeigt `BASTION_REMOTE_TESTPATTERN=1` dort ein bewegtes Testbild.
 
-### Remote-Shell und Dateibrowser
+### Remote-Shell, Dateibrowser, Ereignisanzeige und Registrierung
 
-Beide öffnen sich von der Geräteseite in einem eigenen Fenster und laufen über dasselbe Relay wie die Fernwartung. Der Agent-Dienst startet die Shell (PowerShell/cmd als SYSTEM, bash/sh als root) bzw. bedient den Dateibrowser selbst, ohne Helfer in der Benutzersitzung. Der Server prüft beim Dateibrowser jede Anfrage: ohne „Dateien bearbeiten“ gehen nur Auflisten und Herunterladen durch, schreibende Aktionen und Downloads landen im Protokoll.
+Alles öffnet sich von der Geräteseite („Shell starten“ bzw. „Dateien“) in einem eigenen Fenster. Shell und Dateibrowser laufen über dasselbe Relay wie die Fernwartung, der Agent-Dienst bedient sie selbst. Die Shell ist ein echtes Terminal: unter Windows eine Pseudo-Konsole (ConPTY, ab Windows 10 1809 / Server 2019), unter Linux/macOS über das Werkzeug `script`, im Browser xterm.js (MIT-Lizenz, liegt unter `wwwroot/lib/xterm`). Unter Windows läuft sie als SYSTEM oder, über das Zahnrad, als angemeldeter Benutzer einer Sitzung. Der Server prüft beim Dateibrowser jede Anfrage: ohne „Dateien bearbeiten“ gehen nur Auflisten und Herunterladen durch, schreibende Aktionen und Downloads landen im Protokoll. Ereignisanzeige und Registrierungs-Editor (nur Windows) holen ihre Daten über `RunAction`; Änderungen an der Registrierung brauchen ein eigenes Recht und werden protokolliert.
 
 ### Aktionen auf der Geräteseite
 

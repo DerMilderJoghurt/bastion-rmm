@@ -1,0 +1,58 @@
+@page "/devices/{id:guid}/events"
+@model Bastion.Server.Pages.Devices.EventsModel
+@{
+    ViewData["Title"] = $"Ereignisanzeige · {Model.Device.Hostname}";
+    ViewData["Bare"] = true;
+}
+
+<div class="tool" data-events data-base="@Url.Page("Events", new { id = Model.Device.Id })">
+    <div class="remote-bar">
+        <svg class="term-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5" /></svg>
+        <strong class="remote-host">@Model.Device.Hostname</strong>
+        <span class="badge">Ereignisanzeige</span>
+        <span class="status" data-events-state>Lade …</span>
+        <span class="remote-spacer"></span>
+        <button type="button" class="button danger" data-tool-close>Schließen</button>
+    </div>
+    @if (!Model.Windows)
+    {
+        <div class="card tool-empty muted">Die Ereignisanzeige gibt es nur auf Windows-Geräten.</div>
+    }
+    else
+    {
+        <div class="tool-body">
+            <aside class="card tool-side" data-events-logs><div class="muted tool-pad">Lade Protokolle …</div></aside>
+            <section class="card tool-main">
+                <form class="tool-filter" data-events-filter>
+                    <span class="tool-levels">
+                        <label><input type="checkbox" value="1" checked /> Kritisch</label>
+                        <label><input type="checkbox" value="2" checked /> Fehler</label>
+                        <label><input type="checkbox" value="3" checked /> Warnung</label>
+                        <label><input type="checkbox" value="4" checked /> Informationen</label>
+                        <label><input type="checkbox" value="5" /> Ausführlich</label>
+                    </span>
+                    <input type="number" min="0" max="65535" placeholder="Ereignis-ID" data-events-id aria-label="Ereignis-ID" />
+                    <input type="search" placeholder="Text oder Quelle suchen" data-events-search aria-label="Suchen" />
+                    <button type="submit" class="icon-button" data-tip="Neu laden" aria-label="Neu laden">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg>
+                    </button>
+                </form>
+                <div class="tool-split">
+                    <div class="tool-list">
+                        <table class="devices tool-table">
+                            <thead><tr><th>Ebene</th><th>Datum und Uhrzeit</th><th>Quelle</th><th class="num">Ereignis-ID</th><th>Aufgabenkategorie</th></tr></thead>
+                            <tbody data-events-rows></tbody>
+                        </table>
+                        <div class="tool-pad muted" data-events-empty hidden>Keine Ereignisse gefunden.</div>
+                        <div class="tool-more"><button type="button" class="button secondary" data-events-more hidden>Ältere laden</button></div>
+                    </div>
+                    <div class="tool-detail" data-events-detail>
+                        <div class="muted tool-pad">Ereignis auswählen, um Details zu sehen.</div>
+                    </div>
+                </div>
+            </section>
+        </div>
+    }
+</div>
+
+<script src="~/js/events.js" asp-append-version="true"></script>

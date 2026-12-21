@@ -81,4 +81,32 @@ public static class AgentActions
     public const string WakeOnLan = "wol";
     /// <summary>Letzte Zeilen des Agent-Logs: Args lines.</summary>
     public const string Log = "log";
+    /// <summary>Windows-Ereignisprotokolle auflisten. Output: JSON-Liste von <see cref="EventLogInfo"/>.</summary>
+    public const string EventLogs = "events.logs";
+    /// <summary>Ereignisse lesen (neueste zuerst): Args log, levels (z. B. "1,2,3"), before (Datensatznummer), max, search, eventId.
+    /// Output: JSON <see cref="EventPage"/>.</summary>
+    public const string Events = "events.query";
+    /// <summary>Registrierung lesen: Args path ("" = Hauptschlüssel). Output: JSON <see cref="RegistryKeyDto"/>.</summary>
+    public const string RegistryList = "reg.list";
+    /// <summary>Wert setzen: Args path, name, type (REG_SZ …), data.</summary>
+    public const string RegistrySet = "reg.set";
+    /// <summary>Löschen: Args path, name (Wert) oder ohne name den ganzen Schlüssel.</summary>
+    public const string RegistryDelete = "reg.delete";
+    /// <summary>Unterschlüssel anlegen: Args path, name.</summary>
+    public const string RegistryCreateKey = "reg.createkey";
+
+    /// <summary>Höchstens so viel Text in einer Antwort (SignalR-Nachrichten sind auf 256 KB begrenzt).</summary>
+    public const int MaxOutputChars = 200_000;
 }
+
+public sealed record EventLogInfo(string Name, long? Records);
+
+public sealed record EventEntryDto(long RecordId, DateTimeOffset? Time, int Level, string LevelName, string Provider, int EventId,
+    string Task, string User, string Message);
+
+/// <param name="More">Es gibt ältere Einträge; nächste Seite mit before = kleinste RecordId.</param>
+public sealed record EventPage(string Log, IReadOnlyList<EventEntryDto> Entries, bool More);
+
+public sealed record RegistryValueDto(string Name, string Type, string Display, string Data);
+
+public sealed record RegistryKeyDto(string Path, IReadOnlyList<string> SubKeys, IReadOnlyList<RegistryValueDto> Values);

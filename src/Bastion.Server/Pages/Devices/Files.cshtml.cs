@@ -21,8 +21,8 @@ public sealed class FilesModel(BastionDbContext db, RemoteSessionStore sessions,
         var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id, ct);
         if (agent is null) return NotFound();
         var s = sessions.Find(session);
-        if (s is null || s.AgentId != id || s.Kind != RemoteChannelKinds.Files || s.UserId is { } owner && owner != userAccess.UserId)
-            return RedirectToPage("Details", new { id });
+        if (s is null || s.ViewerClaimed || s.AgentId != id || s.Kind != RemoteChannelKinds.Files || s.UserId is { } owner && owner != userAccess.UserId)
+            return Partial("_Reconnect", new Shared.ReconnectView($"Dateien · {agent.Hostname}", Url.Page("Details", "Files", new { id })!, []));
         Device = agent;
         SessionId = s.Id;
         ReadOnly = s.ViewOnly;

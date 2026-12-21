@@ -1,41 +1,65 @@
-using System.Diagnostics;
+using System.Buffers.Binary;
 using System.Text;
+using System.Text.Json;
+using Bastion.Agent.Remote.Windows;
 using Bastion.Shared.Contracts;
 
 namespace Bastion.Agent.Channels;
 
 /// <summary>
-/// Remote-Shell ohne Terminal-Emulation: Befehlszeilen gehen an stdin, stdout und stderr kommen zurück.
-/// Interaktive Vollbildprogramme (z. B. Editoren) funktionieren daher nicht.
+/// Remote-Shell mit echtem Terminal: Die Shell läuft in einer Pseudo-Konsole (Windows: ConPTY), der Browser zeigt sie
+/// mit xterm.js. Tab-Vervollständigung, Verlauf, Farben und Strg+C funktionieren wie lokal.
 /// </summary>
-public sealed class ShellChannel(ChannelSocket socket, string? option, ILogger<ShellChannel> logger)
+public sealed class ShellChannel(ChannelSocket socket, string? rawOption, ILogger<ShellChannel> logger)
 {
-    public static (string File, string[] Args, string Name, string Init) Resolve(string? option)
+    private readonly string? option = RemoteShellProtocol.ParseOption(rawOption).Shell;
+    private readonly uint? userSession = OperatingSystem.IsWindows() ? RemoteShellProtocol.ParseOption(rawOption).Session : null;
+
+    public static (string File, string[] Args, string Name) Resolve(string? option)
     {
         if (OperatingSystem.IsWindows())
         {
             var sys = Environment.SystemDirectory;
-            return option == "cmd"
-                ? (Path.Combine(sys, "cmd.exe"), ["/Q", "/K", "chcp 65001>nul"], "Eingabeaufforderung (cmd)", "")
-                : (Path.Combine(sys, "WindowsPowerShell", "v1.0", "powershell.exe"),
-                   ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "-"], "Windows PowerShell",
-                   // UTF-8 und Fehler als Text; jeder Befehl endet mit Leerzeile, damit mehrzeilige Blöcke laufen.
-                   "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ProgressPreference='SilentlyContinue'\n");
+            if (option == "pwsh" && FindPwsh() is { } pwsh) return (pwsh, ["-NoLogo"], "PowerShell 7");
+            if (option == "cmd") return (Path.Combine(sys, "cmd.exe"), [], "Eingabeaufforderung");
+            return (Path.Combine(sys, "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoLogo"], "Windows PowerShell");
         }
+        if (option == "pwsh" && FindPwsh() is { } upwsh) return (upwsh, ["-NoLogo"], "PowerShell 7");
         var bash = File.Exists("/bin/bash") ? "/bin/bash" : null;
-        return option == "sh" || bash is null
-            ? ("/bin/sh", ["-s"], "sh", "")
-            : (bash, ["--noprofile", "--norc", "-s"], "bash", "");
+        return option == "sh" || bash is null ? ("/bin/sh", ["-i"], "sh") : (bash, ["-i"], "bash");
     }
+
+    /// <summary>PowerShell 7 (pwsh), falls installiert.</summary>
+    public static string? FindPwsh()
+    {
+        var candidates = OperatingSystem.IsWindows()
+            ? new[]
+            {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PowerShell", "7", "pwsh.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PowerShell", "7-preview", "pwsh.exe"),
+            }
+            : ["/usr/bin/pwsh", "/usr/local/bin/pwsh", "/opt/microsoft/powershell/7/pwsh", "/snap/bin/pwsh"];
+        return candidates.FirstOrDefault(File.Exists);
+    }
+
+    private int _columns = 120, _rows = 30;
+    private volatile ITerminalProcess? _current;
 
     public async Task RunAsync(CancellationToken stoppingToken)
     {
         using var session = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         var ct = session.Token;
-        Process? process = null;
+        ITerminalProcess? terminal = null;
         try
         {
-            process = Start();
+            // Erste Nachricht des Browsers ist die Terminalgröße; kurz darauf warten, damit die Shell gleich passend startet.
+            var first = await socket.ReceiveAsync(RemoteShellProtocol.MaxInput + 16, ct);
+            if (first is null) return;
+            ApplySize(first);
+            await SendSessionsAsync(ct);
+            terminal = Start(ct);
+            if (first[0] == RemoteShellProtocol.Input) await WriteAsync(terminal, first, ct);
+
             while (!ct.IsCancellationRequested)
             {
                 var msg = await socket.ReceiveAsync(RemoteShellProtocol.MaxInput + 16, ct);
@@ -43,84 +67,97 @@ public sealed class ShellChannel(ChannelSocket socket, string? option, ILogger<S
                 switch (msg[0])
                 {
                     case RemoteShellProtocol.Input:
-                        if (process.HasExited) process = Restart(process);
-                        var text = Encoding.UTF8.GetString(msg, 1, msg.Length - 1).Replace("\r\n", "\n");
-                        if (OperatingSystem.IsWindows()) text = text.Replace("\n", "\r\n");
-                        await process.StandardInput.WriteAsync(text);
-                        await process.StandardInput.FlushAsync(ct);
+                        await WriteAsync(terminal, msg, ct);
+                        break;
+                    case RemoteShellProtocol.Resize:
+                        if (ApplySize(msg)) terminal.Resize(_columns, _rows);
                         break;
                     case RemoteShellProtocol.Restart:
-                        process = Restart(process);
+                        terminal.Dispose();
+                        await socket.SendAsync(RemoteShellProtocol.Stdout, Encoding.UTF8.GetBytes("\r\n\x1b[36m— Shell neu gestartet —\x1b[0m\r\n"), ct);
+                        terminal = Start(ct);
                         break;
                 }
             }
         }
         catch (Exception ex) when (ex is OperationCanceledException or System.Net.WebSockets.WebSocketException or InvalidDataException) { }
+        catch (Exception ex)
+        {
+            logger.LogWarning("Remote-Shell fehlgeschlagen: {Message}", ex.Message);
+            try { await socket.SendTextAsync(RemoteShellProtocol.Info, $"Fehler: {ex.Message}", CancellationToken.None); } catch (Exception) { }
+        }
         finally
         {
             session.Cancel();
-            if (process is not null) Stop(process);
+            terminal?.Dispose();
         }
+    }
 
-        Process Restart(Process old)
+    private bool ApplySize(byte[] msg)
+    {
+        if (msg[0] != RemoteShellProtocol.Resize || msg.Length < 5) return false;
+        _columns = Math.Clamp((int)BinaryPrimitives.ReadUInt16LittleEndian(msg.AsSpan(1)), 10, 500);
+        _rows = Math.Clamp((int)BinaryPrimitives.ReadUInt16LittleEndian(msg.AsSpan(3)), 5, 300);
+        return true;
+    }
+
+    private static async Task WriteAsync(ITerminalProcess terminal, byte[] msg, CancellationToken ct)
+    {
+        try
         {
-            Stop(old);
-            _ = socket.SendTextAsync(RemoteShellProtocol.Info, "Shell neu gestartet.", ct);
-            return Start();
+            await terminal.Input.WriteAsync(msg.AsMemory(1), ct);
+            await terminal.Input.FlushAsync(ct);
         }
+        catch (IOException) { } // Shell ist gerade beendet
+    }
 
-        Process Start()
+    private List<RemoteSessionEntry> _sessions = [];
+
+    /// <summary>Windows: angemeldete Benutzer an den Browser melden (Auswahl im Zahnrad-Menü).</summary>
+    private async Task SendSessionsAsync(CancellationToken ct)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try { _sessions = WindowsSessions.List().Where(s => s.User.Length > 0).ToList(); }
+        catch (Exception ex) { logger.LogDebug("Sitzungen nicht lesbar: {Message}", ex.Message); }
+        var json = JsonSerializer.SerializeToUtf8Bytes(_sessions, JsonSerializerOptions.Web);
+        await socket.SendAsync(RemoteShellProtocol.Sessions, json, ct);
+    }
+
+    private ITerminalProcess Start(CancellationToken ct)
+    {
+        var (file, args, name) = Resolve(option);
+        var home = OperatingSystem.IsWindows() ? Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\" : "/root";
+        if (!Directory.Exists(home)) home = "/";
+        var terminal = TerminalFactory.Start(file, args, home, _columns, _rows, userSession);
+        _current = terminal;
+        var user = OperatingSystem.IsWindows() ? "SYSTEM" : Environment.UserName;
+        if (userSession is { } sid)
+            user = _sessions.FirstOrDefault(s => s.Id == sid)?.User is { Length: > 0 } u ? $"{u} (Sitzung {sid})" : $"Benutzer in Sitzung {sid}";
+        var note = option == "pwsh" && name != "PowerShell 7" ? " PowerShell 7 ist nicht installiert." : "";
+        _ = socket.SendTextAsync(RemoteShellProtocol.Info, $"{name} als {user} auf {Environment.MachineName}.{note}", ct);
+        _ = PumpAsync(terminal, ct);
+        logger.LogInformation("Remote-Shell {Shell} gestartet (PID {Pid})", name, terminal.ProcessId);
+        return terminal;
+    }
+
+    private async Task PumpAsync(ITerminalProcess terminal, CancellationToken ct)
+    {
+        var buffer = new byte[16 * 1024];
+        try
         {
-            var (file, args, name, init) = Resolve(option);
-            var psi = new ProcessStartInfo(file)
+            // ConPTY-Pipes sind synchron: Lesen auf einem eigenen Thread, damit kein Threadpool-Thread blockiert.
+            await Task.Factory.StartNew(async () =>
             {
-                UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-                StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
-                StandardInputEncoding = new UTF8Encoding(false),
-                WorkingDirectory = OperatingSystem.IsWindows() ? Environment.GetFolderPath(Environment.SpecialFolder.Windows) is { Length: > 0 } w ? Path.GetPathRoot(w)! : "C:\\" : "/",
-            };
-            foreach (var a in args) psi.ArgumentList.Add(a);
-            psi.Environment["TERM"] = "dumb";
-            var p = Process.Start(psi) ?? throw new InvalidOperationException($"{name} ließ sich nicht starten.");
-            if (init.Length > 0) { p.StandardInput.Write(init); p.StandardInput.Flush(); }
-            var user = OperatingSystem.IsWindows() ? "SYSTEM" : Environment.UserName;
-            _ = socket.SendTextAsync(RemoteShellProtocol.Info, $"{name} gestartet als {user} auf {Environment.MachineName}.", ct);
-            _ = PumpAsync(p.StandardOutput, RemoteShellProtocol.Stdout, ct);
-            _ = PumpAsync(p.StandardError, RemoteShellProtocol.Stderr, ct);
-            _ = WatchAsync(p, ct);
-            logger.LogInformation("Remote-Shell {Shell} gestartet (PID {Pid})", name, p.Id);
-            return p;
-        }
-    }
-
-    private async Task PumpAsync(StreamReader reader, byte type, CancellationToken ct)
-    {
-        var buffer = new char[8192];
-        try
-        {
-            int n;
-            while ((n = await reader.ReadAsync(buffer, ct)) > 0)
-                await socket.SendAsync(type, Encoding.UTF8.GetBytes(buffer, 0, n), ct);
+                int n;
+                while ((n = terminal.Output.Read(buffer, 0, buffer.Length)) > 0)
+                    await socket.SendAsync(RemoteShellProtocol.Stdout, buffer.AsMemory(0, n), ct);
+            }, ct, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap();
+            var code = await terminal.WaitForExitAsync(ct);
+            if (!ReferenceEquals(terminal, _current)) return; // absichtlich neu gestartet
+            var bytes = new byte[4];
+            BinaryPrimitives.WriteInt32LittleEndian(bytes, code);
+            await socket.SendAsync(RemoteShellProtocol.Exited, bytes, ct);
         }
         catch (Exception) { }
-    }
-
-    private async Task WatchAsync(Process p, CancellationToken ct)
-    {
-        try
-        {
-            await p.WaitForExitAsync(ct);
-            var code = new byte[4];
-            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(code, p.ExitCode);
-            await socket.SendAsync(RemoteShellProtocol.Exited, code, ct);
-        }
-        catch (Exception) { }
-    }
-
-    private static void Stop(Process p)
-    {
-        try { if (!p.HasExited) p.Kill(entireProcessTree: true); } catch (Exception) { }
-        p.Dispose();
     }
 }

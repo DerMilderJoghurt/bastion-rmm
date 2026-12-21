@@ -1,34 +1,98 @@
-// Bastion RMM – Remote-Shell im Browser. Protokoll: Bastion.Shared/Contracts/RemoteChannelProtocol.cs (RemoteShellProtocol).
+// Bastion RMM – Remote-Shell als echtes Terminal (xterm.js). Protokoll: Bastion.Shared/Contracts/RemoteChannelProtocol.cs (RemoteShellProtocol).
 (() => {
     'use strict';
     const root = document.querySelector('[data-shell]');
-    if (!root) return;
-    const T = { Input: 0x60, Restart: 0x61, Stdout: 0x70, Stderr: 0x71, Exited: 0x72, Info: 0x73 };
+    if (!root || !window.Terminal) return;
+    const T = { Input: 0x60, Restart: 0x61, Resize: 0x62, Stdout: 0x70, Exited: 0x72, Info: 0x73, Sessions: 0x74 };
     const $ = s => root.querySelector(s);
-    const out = $('[data-shell-output]'), input = $('[data-shell-input]'), stateEl = $('[data-shell-state]');
-    const prompt = $('[data-shell-prompt]').textContent;
+    const stateEl = $('[data-shell-state]'), infoEl = $('[data-shell-info]'), screen = $('[data-shell-screen]');
     const enc = new TextEncoder(), dec = new TextDecoder();
-    const history = [];
-    let histPos = 0, ws = null, open = false, closedByUser = false;
-    const MaxChars = 2_000_000;
+    const StoreKey = 'bastion-shell-font';
+    let ws = null, open = false, closedByUser = false, exited = false;
+    let fontSize = Math.min(28, Math.max(9, Number(localStorage.getItem(StoreKey)) || 14));
 
-    function setState(text, kind) { stateEl.textContent = text; stateEl.className = 'status' + (kind ? ' ' + kind : ''); }
-    function append(text, cls) {
-        const atBottom = out.scrollHeight - out.scrollTop - out.clientHeight < 40;
-        const span = document.createElement('span');
-        if (cls) span.className = cls;
-        span.textContent = text;
-        out.append(span);
-        // Sehr lange Ausgaben vorne kürzen, damit der Browser flüssig bleibt.
-        while (out.textContent.length > MaxChars && out.firstChild) out.firstChild.remove();
-        if (atBottom) out.scrollTop = out.scrollHeight;
-    }
-    function send(type, text) {
+    const term = new window.Terminal({
+        fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, "DejaVu Sans Mono", ui-monospace, monospace',
+        fontSize, cursorBlink: true, scrollback: 10000, allowProposedApi: false,
+        theme: {
+            background: '#0c0c0c', foreground: '#cccccc', cursor: '#ffffff', selectionBackground: '#264f78',
+            black: '#0c0c0c', red: '#c50f1f', green: '#13a10e', yellow: '#c19c00', blue: '#0037da', magenta: '#881798',
+            cyan: '#3a96dd', white: '#cccccc', brightBlack: '#767676', brightRed: '#e74856', brightGreen: '#16c60c',
+            brightYellow: '#f9f1a5', brightBlue: '#3b78ff', brightMagenta: '#b4009e', brightCyan: '#61d6d6', brightWhite: '#f2f2f2',
+        },
+    });
+    const fit = new window.FitAddon.FitAddon();
+    term.loadAddon(fit);
+    term.open(screen);
+
+    const setState = (text, kind) => { stateEl.textContent = text; stateEl.className = 'status' + (kind ? ' ' + kind : ''); };
+    function send(type, payload) {
         if (!open) return;
-        const data = text ? enc.encode(text) : new Uint8Array();
-        const buf = new Uint8Array(1 + data.length);
-        buf[0] = type; buf.set(data, 1);
+        const buf = new Uint8Array(1 + (payload?.length ?? 0));
+        buf[0] = type;
+        if (payload) buf.set(payload, 1);
         ws.send(buf);
+    }
+    function sendSize() {
+        const b = new Uint8Array(4), v = new DataView(b.buffer);
+        v.setUint16(0, term.cols, true); v.setUint16(2, term.rows, true);
+        send(T.Resize, b);
+    }
+    function refit() { try { fit.fit(); } catch { /* unsichtbar */ } }
+
+    // Strg+C mit Markierung kopiert, sonst geht es als Abbruch an die Shell. Strg+V fügt ein (Browser-Paste-Ereignis).
+    term.attachCustomKeyEventHandler(ev => {
+        if (ev.type !== 'keydown') return true;
+        const key = ev.key.toLowerCase();
+        if (ev.ctrlKey && !ev.altKey && key === 'c' && term.hasSelection()) {
+            navigator.clipboard?.writeText(term.getSelection()).catch(() => { });
+            term.clearSelection();
+            return false;
+        }
+        if (ev.ctrlKey && !ev.altKey && key === 'v') return false;
+        if (ev.ctrlKey && ev.shiftKey && key === 'c') { navigator.clipboard?.writeText(term.getSelection()).catch(() => { }); return false; }
+        return true;
+    });
+    // Rechtsklick wie in der Windows-Konsole: Markierung kopieren, sonst einfügen.
+    screen.addEventListener('contextmenu', async ev => {
+        ev.preventDefault();
+        if (term.hasSelection()) {
+            await navigator.clipboard?.writeText(term.getSelection()).catch(() => { });
+            term.clearSelection();
+        } else {
+            const text = await navigator.clipboard?.readText().catch(() => '');
+            if (text) term.paste(text);
+        }
+        term.focus();
+    });
+
+    term.onData(data => {
+        if (exited) { exited = false; send(T.Restart); return; }
+        send(T.Input, enc.encode(data));
+    });
+    term.onBinary(data => send(T.Input, Uint8Array.from(data, c => c.charCodeAt(0) & 0xff)));
+    term.onResize(() => sendSize());
+    new ResizeObserver(() => refit()).observe(screen);
+
+    function fillUsers(list) {
+        const box = $('[data-shell-user-list]');
+        if (!box) return;
+        const current = root.dataset.user;
+        if (!list.length) {
+            box.innerHTML = '<span class="menu-item disabled">Kein Benutzer angemeldet</span>';
+            return;
+        }
+        box.replaceChildren(...list.map(s => {
+            const b = document.createElement('button');
+            b.type = 'submit'; b.name = 'user'; b.value = String(s.id);
+            b.className = 'menu-item' + (String(s.id) === current ? ' checked' : '');
+            b.textContent = `${s.user} (Sitzung ${s.id}${s.console ? ', Konsole' : ''}, ${s.state})`;
+            return b;
+        }));
+        if (current) {
+            const me = list.find(s => String(s.id) === current);
+            if (me) $('[data-shell-as]').textContent = me.user;
+        }
     }
 
     function connect() {
@@ -36,55 +100,51 @@
         ws = new WebSocket(`${proto}//${location.host}/relay/${root.dataset.session}/viewer`);
         ws.binaryType = 'arraybuffer';
         setState('Verbinde …', 'connecting');
-        ws.onopen = () => { open = true; };
+        ws.onopen = () => { open = true; refit(); sendSize(); term.focus(); };
         ws.onmessage = ev => {
             const data = new Uint8Array(ev.data);
             if (!data.length) return;
             const body = data.subarray(1);
             switch (data[0]) {
-                case T.Stdout: append(dec.decode(body)); break;
-                case T.Stderr: append(dec.decode(body), 'err'); break;
-                case T.Info: append(`— ${dec.decode(body)}\n`, 'info'); setState('Verbunden', 'online'); input.focus(); break;
-                case T.Exited: append(`— Shell beendet (Code ${new DataView(body.buffer, body.byteOffset, 4).getInt32(0, true)}). Der nächste Befehl startet sie neu.\n`, 'info'); break;
+                case T.Stdout: term.write(body); break;
+                case T.Info: infoEl.textContent = dec.decode(body); setState('Verbunden', 'online'); break;
+                case T.Sessions: try { fillUsers(JSON.parse(dec.decode(body))); } catch { /* ignorieren */ } break;
+                case T.Exited: {
+                    const code = new DataView(body.buffer, body.byteOffset, 4).getInt32(0, true);
+                    term.write(`\r\n\x1b[36m— Shell beendet (Code ${code}). Taste drücken, um sie neu zu starten. —\x1b[0m\r\n`);
+                    exited = true;
+                    break;
+                }
             }
         };
         ws.onclose = ev => {
             open = false;
             setState('Getrennt', '');
-            if (!closedByUser) append(`— Verbindung beendet${ev.reason ? ': ' + ev.reason : ''}. Über die Geräteseite neu öffnen.\n`, 'info');
+            if (!closedByUser)
+                term.write(`\r\n\x1b[33m— Verbindung beendet${ev.reason ? ': ' + ev.reason : ''}. Mit F5 neu verbinden. —\x1b[0m\r\n`);
         };
     }
 
-    function run(cmd) {
-        append(`${prompt} ${cmd}\n`, 'cmd');
-        if (cmd.trim()) { history.push(cmd); if (history.length > 200) history.shift(); }
-        histPos = history.length;
-        // PowerShell mit "-Command -" braucht nach mehrzeiligen Blöcken eine Leerzeile.
-        const tail = root.dataset.windows === '1' && cmd.includes('\n') ? '\n\n' : '\n';
-        send(T.Input, cmd + tail);
+    function applyFont(delta) {
+        fontSize = Math.min(28, Math.max(9, fontSize + delta));
+        localStorage.setItem(StoreKey, String(fontSize));
+        term.options.fontSize = fontSize;
+        $('[data-shell-font-size]').textContent = String(fontSize);
+        refit();
     }
+    root.querySelectorAll('[data-shell-font]').forEach(b => b.addEventListener('click', () => applyFont(Number(b.dataset.shellFont))));
+    $('[data-shell-font-size]').textContent = String(fontSize);
 
-    $('[data-shell-form]').addEventListener('submit', ev => { ev.preventDefault(); run(input.value); input.value = ''; resize(); });
-    function resize() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 200) + 'px'; }
-    input.addEventListener('input', resize);
-    input.addEventListener('keydown', ev => {
-        if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); run(input.value); input.value = ''; resize(); return; }
-        if (ev.key === 'ArrowUp' && !input.value.includes('\n') && histPos > 0) { ev.preventDefault(); input.value = history[--histPos]; }
-        else if (ev.key === 'ArrowDown' && !input.value.includes('\n')) {
-            ev.preventDefault();
-            histPos = Math.min(history.length, histPos + 1);
-            input.value = history[histPos] ?? '';
-        } else if (ev.key === 'c' && ev.ctrlKey && !input.value && !window.getSelection()?.toString()) {
-            ev.preventDefault(); send(T.Restart);
-        } else if (ev.key === 'l' && ev.ctrlKey) { ev.preventDefault(); out.replaceChildren(); }
-    });
-    $('[data-shell-restart]').addEventListener('click', () => { send(T.Restart); input.focus(); });
-    $('[data-shell-clear]').addEventListener('click', () => { out.replaceChildren(); input.focus(); });
+    const menu = $('[data-shell-menu]');
+    document.addEventListener('click', ev => { if (menu.open && !menu.contains(ev.target)) menu.open = false; });
+    menu.addEventListener('toggle', () => { if (!menu.open) term.focus(); });
+
+    $('[data-shell-restart]').addEventListener('click', () => { exited = false; send(T.Restart); term.focus(); });
     $('[data-shell-close]').addEventListener('click', () => {
         closedByUser = true; ws?.close(1000);
         if (window.opener && !window.opener.closed) window.close(); else history.back();
     });
-    out.addEventListener('click', () => { if (!window.getSelection()?.toString()) input.focus(); });
     window.addEventListener('beforeunload', () => { closedByUser = true; ws?.close(1000); });
+    refit();
     connect();
 })();

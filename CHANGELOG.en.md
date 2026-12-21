@@ -3,6 +3,21 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.11.0] - 2026-12-21
+
+### Added
+- Remote shell is now a real terminal like a local PowerShell: prompt, cursor, colours, tab completion, history with arrow keys, Ctrl+C cancels the running command, full-screen programs work. Windows uses the pseudo console (ConPTY, Windows 10 1809 / Server 2019 or later), Linux/macOS the `script` tool; the browser uses xterm.js. Ctrl+C with a selection or right-click copies, Ctrl+V or right-click pastes.
+- Gear menu in the terminal: switch shell, font size and, on Windows, "run as" SYSTEM or as a signed-in user (choice when several users are signed in).
+- Device page: "Start shell" drop-down with cmd, Windows PowerShell and PowerShell 7+ (pwsh), plus Event Viewer and Registry Editor. "Open URL in agent network" is already listed and will follow.
+- Event Viewer (Windows) in its own window: Windows logs and application/service logs, filter by level, event ID and text, load older entries, details with the message text.
+- Registry Editor (Windows) in its own window: tree, type a path directly (HKLM\… works too), create, edit and delete values of all common types, create and delete keys.
+- New permissions: "event viewer", "view registry" and "edit registry". Opening and every change are written to the audit log. The default "Techniker" group gets the event viewer on new installations.
+- File browser: single click selects, double-click opens the folder or downloads the file. Hidden and system files are hidden by default and can be shown with the eye icon at the top right or the hint above the list.
+
+### Changed
+- Pressing F5 in remote desktop, remote shell and file browser starts a new session in the same window instead of jumping back to the device page.
+- Agent log: very long output is cut to the last 200,000 characters so the reply always arrives.
+
 ## [0.10.0] - 2026-12-21
 
 ### Added

@@ -32,6 +32,9 @@ public sealed class RemoteSession(Guid id, Guid agentId, string requestedBy, Dat
     private int _viewerClaimed;
     private int _agentClaimed;
 
+    /// <summary>Ein Browser hat die Sitzung schon übernommen (z. B. vor F5). Dann braucht ein Neuladen eine neue Sitzung.</summary>
+    public bool ViewerClaimed => Volatile.Read(ref _viewerClaimed) == 1;
+
     internal bool TryClaimViewer() => Interlocked.Exchange(ref _viewerClaimed, 1) == 0;
     internal bool TryClaimAgent() => Interlocked.Exchange(ref _agentClaimed, 1) == 0;
 }

@@ -29,6 +29,9 @@ public sealed partial class DetailsModel(
     public bool CanRemove { get; private set; }
     public bool CanUninstall { get; private set; }
     public bool CanRemote { get; private set; }
+    public bool CanEvents { get; private set; }
+    public bool CanRegistry { get; private set; }
+    public bool IsWindows => Device.OsPlatform.Contains("Windows", StringComparison.OrdinalIgnoreCase);
     public bool CanControl { get; private set; }
     public bool CanSeeCustomers { get; private set; }
     public bool CanUnassign { get; private set; }
@@ -244,6 +247,8 @@ public sealed partial class DetailsModel(
         CanUpdateAgent = access.Has(Permissions.AgentsUpdate, customer);
         CanLog = access.Has(Permissions.AgentsLog, customer);
         CanShell = access.Has(Permissions.RemoteShell, customer);
+        CanEvents = access.Has(Permissions.EventsView, customer);
+        CanRegistry = access.Has(Permissions.RegistryView, customer);
         CanFiles = access.Has(Permissions.FilesView, customer);
         CanEditFiles = access.Has(Permissions.FilesEdit, customer);
         try

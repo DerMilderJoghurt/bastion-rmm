@@ -28,6 +28,12 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.TimeZone => await TimeZoneAsync(request.Args),
                 AgentActions.WakeOnLan => await WakeOnLanAsync(request.Args),
                 AgentActions.Log => Log(request.Args),
+                AgentActions.EventLogs => OperatingSystem.IsWindows() ? EventLogActions.ListLogs() : NotWindows,
+                AgentActions.Events => OperatingSystem.IsWindows() ? EventLogActions.Query(request.Args) : NotWindows,
+                AgentActions.RegistryList => OperatingSystem.IsWindows() ? RegistryActions.List(Arg(request.Args, "path")) : NotWindows,
+                AgentActions.RegistrySet => OperatingSystem.IsWindows() ? RegistryActions.Set(request.Args) : NotWindows,
+                AgentActions.RegistryDelete => OperatingSystem.IsWindows() ? RegistryActions.Delete(request.Args) : NotWindows,
+                AgentActions.RegistryCreateKey => OperatingSystem.IsWindows() ? RegistryActions.CreateKey(request.Args) : NotWindows,
                 _ => new AgentActionResult(false, "Diesen Auftrag kennt der Agent nicht. Ist er aktuell?"),
             };
         }
@@ -37,6 +43,8 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
             return new AgentActionResult(false, $"Fehlgeschlagen: {ex.Message}");
         }
     }
+
+    private static readonly AgentActionResult NotWindows = new(false, "Gibt es nur auf Windows-Geräten.");
 
     private static string Arg(IReadOnlyDictionary<string, string> args, string key) => args.TryGetValue(key, out var v) ? v ?? "" : "";
 
@@ -196,7 +204,10 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
     {
         var lines = int.TryParse(Arg(args, "lines"), out var n) ? Math.Clamp(n, 10, LogBuffer.Capacity) : 500;
         var tail = log.Tail(lines);
-        return new AgentActionResult(true, $"{tail.Count} Zeilen seit dem letzten Start des Agents.", string.Join('\n', tail));
+        var text = string.Join('\n', tail);
+        // Antwort muss in eine SignalR-Nachricht passen: notfalls nur das Ende schicken.
+        if (text.Length > AgentActions.MaxOutputChars) text = text[^AgentActions.MaxOutputChars..];
+        return new AgentActionResult(true, $"{tail.Count} Zeilen seit dem letzten Start des Agents.", text);
     }
 
     // ---- Hilfen ----

@@ -112,7 +112,7 @@ public static class UserBootstrap
             (G(AdminGroup, "Vollzugriff auf alles, auch Benutzer und Rechte."), [Permissions.FullAccess]),
             (G("Techniker", "Geräte betreuen, Fernwartung, Agents installieren."),
                 [Permissions.DevicesEdit, Permissions.RemoteControl, Permissions.CustomersView, Permissions.TokensView,
-                 Permissions.DevicesInventory, Permissions.DevicesPower, Permissions.DevicesMessage, Permissions.AgentsLog]),
+                 Permissions.DevicesInventory, Permissions.DevicesPower, Permissions.DevicesMessage, Permissions.AgentsLog, Permissions.EventsView]),
             (G("Nur lesen", "Geräte, Kunden und Standorte ansehen."), [Permissions.DevicesView, Permissions.CustomersView]),
         ];
     }

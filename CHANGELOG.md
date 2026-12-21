@@ -3,6 +3,21 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.11.0] - 2026-12-21
+
+### Neu
+- Remote-Shell als echtes Terminal wie eine lokale PowerShell: Prompt, Cursor, Farben, Tab-Vervollständigung, Verlauf mit Pfeiltasten, Strg+C bricht den laufenden Befehl ab, Vollbildprogramme funktionieren. Windows nutzt die Pseudo-Konsole (ConPTY, ab Windows 10 1809 / Server 2019), Linux/macOS das Werkzeug `script`; im Browser läuft xterm.js. Strg+C mit Markierung bzw. Rechtsklick kopiert, Strg+V oder Rechtsklick fügt ein.
+- Zahnrad im Terminal: Shell wechseln, Schriftgröße, und unter Windows „Ausführen als“ SYSTEM oder als angemeldeter Benutzer (Auswahl, wenn mehrere angemeldet sind).
+- Geräteseite: „Shell starten“ als Aufklappmenü mit cmd, Windows PowerShell und PowerShell 7+ (pwsh), dazu Ereignisanzeige und Registrierungs-Editor. „URL im Agentennetz öffnen“ ist schon zu sehen und folgt.
+- Ereignisanzeige (Windows) im eigenen Fenster: Windows-Protokolle und Anwendungs-/Dienstprotokolle, Filter nach Ebene, Ereignis-ID und Text, ältere Einträge nachladen, Details mit Meldungstext.
+- Registrierungs-Editor (Windows) im eigenen Fenster: Baum, Pfad direkt eingeben (auch HKLM\…), Werte aller gängigen Typen anlegen, bearbeiten und löschen, Schlüssel anlegen und löschen.
+- Neue Rechte: „Ereignisanzeige“, „Registrierung ansehen“ und „Registrierung bearbeiten“. Öffnen und jede Änderung landen im Protokoll. Die Startgruppe „Techniker“ bekommt bei neuen Installationen die Ereignisanzeige.
+- Dateibrowser: Einfacher Klick markiert, Doppelklick öffnet den Ordner bzw. lädt die Datei herunter. Versteckte und Systemdateien sind standardmäßig ausgeblendet und lassen sich über das Auge oben rechts oder den Hinweis über der Liste einblenden.
+
+### Geändert
+- F5 in Fernwartung, Remote-Shell und Dateibrowser baut im selben Fenster eine neue Sitzung auf, statt zur Geräteseite zu springen.
+- Agent-Log: sehr lange Ausgaben werden auf die letzten 200.000 Zeichen gekürzt, damit die Antwort sicher ankommt.
+
 ## [0.10.0] - 2026-12-21
 
 ### Neu

@@ -8,28 +8,43 @@ public static class RemoteChannelKinds
 }
 
 /// <summary>Auftrag an den Agent, einen Kanal (Remote-Shell oder Dateibrowser) über das Relay aufzubauen.</summary>
-/// <param name="Option">Bei der Shell: "powershell", "cmd", "bash" oder "sh".</param>
+/// <param name="Option">Bei der Shell: "powershell", "cmd", "pwsh", "bash" oder "sh", optional mit "@&lt;Sitzungs-ID&gt;"
+/// (Windows: als der in dieser Sitzung angemeldete Benutzer statt als SYSTEM).</param>
 public sealed record RemoteChannelRequest(Guid SessionId, string Kind, string RequestedBy, string? Option = null);
 
 /// <summary>
-/// Remote-Shell: Der Agent startet eine Shell als Dienstkonto (Windows: SYSTEM, sonst root) und reicht Ein- und
-/// Ausgabe durch. Erstes Byte = Typ, danach UTF-8.
+/// Remote-Shell: Der Agent startet eine Shell als Dienstkonto (Windows: SYSTEM, sonst root) in einer Pseudo-Konsole
+/// und reicht den VT-Bytestrom durch (Terminal im Browser: xterm.js). Erstes Byte = Typ.
 /// </summary>
 public static class RemoteShellProtocol
 {
     // Browser → Agent
-    /// <summary>Eingabe (z. B. eine Befehlszeile mit Zeilenumbruch).</summary>
+    /// <summary>Tastatureingaben als UTF-8 (wie vom Terminal erzeugt, inkl. Steuerzeichen und Escape-Folgen).</summary>
     public const byte Input = 0x60;
-    /// <summary>Laufenden Befehl abbrechen: Shell beenden und neu starten.</summary>
+    /// <summary>Shell beenden und neu starten.</summary>
     public const byte Restart = 0x61;
+    /// <summary>Terminalgröße: u16 Spalten, u16 Zeilen. Kommt auch als erste Nachricht vor dem Start.</summary>
+    public const byte Resize = 0x62;
 
     // Agent → Browser
+    /// <summary>Ausgabe des Terminals (VT-Bytestrom).</summary>
     public const byte Stdout = 0x70;
-    public const byte Stderr = 0x71;
     /// <summary>Shell beendet: i32 Exit-Code.</summary>
     public const byte Exited = 0x72;
     /// <summary>Hinweis vom Agent (z. B. "PowerShell 5.1 als SYSTEM gestartet").</summary>
     public const byte Info = 0x73;
+    /// <summary>Angemeldete Benutzersitzungen als UTF-8-JSON (Liste von <see cref="RemoteSessionEntry"/>), nur Windows.</summary>
+    public const byte Sessions = 0x74;
+
+    /// <summary>Zerlegt die Option in Shell und Benutzersitzung ("pwsh@2" → ("pwsh", 2)).</summary>
+    public static (string? Shell, uint? Session) ParseOption(string? option)
+    {
+        if (string.IsNullOrEmpty(option)) return (null, null);
+        var at = option.IndexOf('@');
+        if (at < 0) return (option, null);
+        var shell = at == 0 ? null : option[..at];
+        return (shell, uint.TryParse(option[(at + 1)..], out var id) && id > 0 ? id : null);
+    }
 
     public const int MaxInput = 64 * 1024;
 }
@@ -73,7 +88,7 @@ public static class RemoteFilesProtocol
 /// <param name="Size">Dateigröße beim Hochladen.</param>
 public sealed record FileRequest(uint Id, string Op, string? Path = null, string? Name = null, long Size = 0, bool Overwrite = false);
 
-public sealed record FileEntry(string Name, bool Dir, long Size, DateTimeOffset? Modified);
+public sealed record FileEntry(string Name, bool Dir, long Size, DateTimeOffset? Modified, bool Hidden = false);
 
 /// <param name="Done">Bei Downloads: true im letzten Paket (nach allen Stücken).</param>
 public sealed record FileResponse(uint Id, bool Ok, string? Error = null, string? Path = null, IReadOnlyList<FileEntry>? Entries = null,

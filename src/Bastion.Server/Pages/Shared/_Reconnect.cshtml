@@ -1,0 +1,23 @@
+@model Bastion.Server.Pages.Shared.ReconnectView
+@* Neu laden (F5) im Fernwartungs-, Shell- oder Dateifenster: neue Sitzung per POST starten, statt zur Geräteseite zu springen. *@
+<!DOCTYPE html>
+<html lang="de" data-theme="dark">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@Model.Title</title>
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body class="bare">
+    <form method="post" action="@Model.Action" data-reconnect style="display:flex;align-items:center;justify-content:center;min-height:100vh;gap:12px">
+        @Html.AntiForgeryToken()
+        @foreach (var (name, value) in Model.Fields)
+        {
+            <input type="hidden" name="@name" value="@value" />
+        }
+        <span class="muted">Verbinde neu …</span>
+        <noscript><button type="submit" class="button">Neu verbinden</button></noscript>
+    </form>
+    <script>document.querySelector('[data-reconnect]').submit();</script>
+</body>
+</html>

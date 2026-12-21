@@ -151,7 +151,9 @@ public sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> log
             try
             {
                 var isDir = e is DirectoryInfo;
-                entries.Add(new FileEntry(e.Name, isDir, isDir ? 0 : ((FileInfo)e).Length, e.LastWriteTimeUtc));
+                // Versteckt: Windows-Attribute Hidden/System, unter Linux/macOS führender Punkt.
+                var hidden = (e.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0 || e.Name.StartsWith('.');
+                entries.Add(new FileEntry(e.Name, isDir, isDir ? 0 : ((FileInfo)e).Length, e.LastWriteTimeUtc, hidden));
             }
             catch (Exception) { }
             if (entries.Count >= 10000) break;

@@ -4,37 +4,60 @@
     ViewData["Title"] = $"Remote-Shell · {Model.Device.Hostname}";
     ViewData["Bare"] = true;
     var shells = Model.Windows
-        ? new[] { ("powershell", "PowerShell"), ("cmd", "Eingabeaufforderung (cmd)") }
-        : new[] { ("bash", "bash"), ("sh", "sh") };
+        ? new[] { ("cmd", "cmd"), ("powershell", "Windows PowerShell"), ("pwsh", "PowerShell 7+ (pwsh)") }
+        : new[] { ("bash", "bash"), ("sh", "sh"), ("pwsh", "PowerShell 7+ (pwsh)") };
+    var current = shells.FirstOrDefault(s => s.Item1 == Model.Shell);
+    if (current.Item1 is null) current = Model.Windows ? shells[1] : shells[0];
 }
+<link rel="stylesheet" href="~/lib/xterm/xterm.css" asp-append-version="true" />
 
-<div class="shell" data-shell data-session="@Model.SessionId.ToString("N")" data-windows="@(Model.Windows ? "1" : "0")">
+<div class="term" data-shell data-session="@Model.SessionId.ToString("N")" data-windows="@(Model.Windows ? "1" : "0")"
+     data-user="@(Model.UserSession?.ToString() ?? "")">
     <div class="remote-bar">
+        <svg class="term-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M12 15h5" /></svg>
         <strong class="remote-host">@Model.Device.Hostname</strong>
-        <span class="status" data-shell-state>Verbinde …</span>
-        <span class="muted" data-shell-info></span>
+        <span class="badge">@current.Item2</span>
+        <span class="badge" data-shell-as>@(Model.UserSession is { } us ? $"Benutzer (Sitzung {us})" : Model.Windows ? "SYSTEM" : "root")</span>
         <span class="remote-spacer"></span>
-        <form method="post" asp-page="Shell" asp-route-id="@Model.Device.Id" class="inline-form" data-shell-switch>
-            <label class="remote-select">Shell
-                <select name="shell" onchange="this.form.submit()">
+        <button type="button" class="icon-button" data-shell-restart data-tip="Shell neu starten" aria-label="Shell neu starten">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg>
+        </button>
+        <details class="remote-menu" data-shell-menu>
+            <summary class="icon-button" data-tip="Shell und Benutzer wählen" aria-label="Shell und Benutzer wählen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
+            </summary>
+            <div class="remote-popover term-menu">
+                <form method="post" asp-page="Shell" asp-route-id="@Model.Device.Id">
+                    <input type="hidden" name="user" value="@(Model.UserSession?.ToString() ?? "")" />
+                    <div class="term-menu-head">Shell</div>
                     @foreach (var (value, label) in shells)
                     {
-                        <option value="@value" selected="@(value == Model.Shell)">@label</option>
+                        <button type="submit" name="shell" value="@value" class="menu-item@(value == current.Item1 ? " checked" : "")">@label</button>
                     }
-                </select>
-            </label>
-        </form>
-        <button type="button" class="button secondary" data-shell-restart data-tip="Laufenden Befehl abbrechen und die Shell neu starten">Abbrechen</button>
-        <button type="button" class="button secondary" data-shell-clear>Leeren</button>
+                </form>
+                @if (Model.Windows)
+                {
+                    <form method="post" asp-page="Shell" asp-route-id="@Model.Device.Id" data-shell-users>
+                        <input type="hidden" name="shell" value="@current.Item1" />
+                        <div class="term-menu-head">Ausführen als</div>
+                        <button type="submit" name="user" value="0" class="menu-item@(Model.UserSession is null ? " checked" : "")">SYSTEM</button>
+                        <div data-shell-user-list><span class="menu-item disabled">Angemeldete Benutzer werden gelesen …</span></div>
+                    </form>
+                }
+                <div class="term-menu-head">Schriftgröße</div>
+                <div class="term-font">
+                    <button type="button" class="button secondary" data-shell-font="-1" aria-label="Kleiner">A−</button>
+                    <span data-shell-font-size>14</span>
+                    <button type="button" class="button secondary" data-shell-font="1" aria-label="Größer">A+</button>
+                </div>
+            </div>
+        </details>
         <button type="button" class="button danger" data-shell-close>Trennen</button>
     </div>
-    <pre class="shell-output" data-shell-output tabindex="0" aria-live="polite"></pre>
-    <form class="shell-input" data-shell-form autocomplete="off">
-        <span class="shell-prompt mono" data-shell-prompt>@(Model.Windows ? (Model.Shell == "cmd" ? ">" : "PS>") : "$")</span>
-        <textarea rows="1" spellcheck="false" data-shell-input placeholder="Befehl eingeben, Enter führt aus, Umschalt+Enter für mehrere Zeilen, ↑/↓ für den Verlauf" aria-label="Befehl"></textarea>
-        <button type="submit" class="button">Ausführen</button>
-    </form>
-    <p class="muted remote-hint">Läuft als @(Model.Windows ? "SYSTEM" : "root") ohne Terminal: Befehle mit Rückfragen oder Vollbild (z. B. Editoren) funktionieren nicht. Alles läuft mit vollen Rechten auf dem Gerät.</p>
+    <div class="term-screen" data-shell-screen></div>
+    <div class="term-status"><span class="status" data-shell-state>Verbinde …</span><span class="muted" data-shell-info></span></div>
 </div>
 
+<script src="~/lib/xterm/xterm.js" asp-append-version="true"></script>
+<script src="~/lib/xterm/addon-fit.js" asp-append-version="true"></script>
 <script src="~/js/shell.js" asp-append-version="true"></script>

@@ -114,14 +114,52 @@
                 </button>
             </form>
         }
-        @if (Model.CanShell)
+        @if (Model.CanShell || Model.CanEvents || Model.CanRegistry)
         {
-            <form method="post" asp-page="Shell" asp-route-id="@d.Id" target="bastion-shell-@d.Id.ToString("N")" data-popup="1100x700">
-                <button type="submit" class="button secondary" disabled="@(!Model.Online)" title="@(!Model.Online ? "Gerät ist offline" : "Befehle auf dem Gerät ausführen (als SYSTEM bzw. root)")">
+            var win = Model.IsWindows;
+            <details class="menu shell-menu">
+                <summary class="button secondary" aria-disabled="@(!Model.Online)" title="@(!Model.Online ? "Gerät ist offline" : "Shell, Ereignisanzeige oder Registrierung öffnen")">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M12 15h5" /></svg>
-                    Remote-Shell
-                </button>
-            </form>
+                    Shell starten
+                    <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+                </summary>
+                <div class="menu-list shell-menu-list">
+                    @if (Model.CanShell)
+                    {
+                        <div class="menu-head">Shells</div>
+                        <form method="post" asp-page="Shell" asp-route-id="@d.Id" target="bastion-shell-@d.Id.ToString("N")" data-popup="1100x700">
+                            @foreach (var (value, label) in win
+                                ? new[] { ("cmd", "cmd"), ("powershell", "Windows PowerShell"), ("pwsh", "PowerShell 7+ (pwsh)") }
+                                : new[] { ("bash", "bash"), ("sh", "sh"), ("pwsh", "PowerShell 7+ (pwsh)") })
+                            {
+                                <button type="submit" name="shell" value="@value" class="menu-item" disabled="@(!Model.Online)">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8l4 4-4 4M11 16h8" /></svg>@label
+                                </button>
+                            }
+                        </form>
+                    }
+                    @if (win && (Model.CanEvents || Model.CanRegistry))
+                    {
+                        <div class="menu-head">Viewer</div>
+                        @if (Model.CanEvents)
+                        {
+                            <a class="menu-item@(Model.Online ? "" : " disabled")" asp-page="Events" asp-route-id="@d.Id" target="bastion-events-@d.Id.ToString("N")" data-popup="1300x820">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5" /></svg>Ereignisanzeige
+                            </a>
+                        }
+                        @if (Model.CanRegistry)
+                        {
+                            <a class="menu-item@(Model.Online ? "" : " disabled")" asp-page="Registry" asp-route-id="@d.Id" target="bastion-registry-@d.Id.ToString("N")" data-popup="1300x820">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 16.5h7M16.5 13v7" /></svg>Registrierungs-Editor
+                            </a>
+                        }
+                    }
+                    <div class="menu-head">Remote</div>
+                    <span class="menu-item disabled" title="Folgt in einer der nächsten Versionen">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg>URL im Agentennetz öffnen <small class="muted">folgt</small>
+                    </span>
+                </div>
+            </details>
         }
         @if (Model.CanFiles)
         {
@@ -839,6 +877,17 @@ else
             const left = Math.max(0, (screen.availWidth - w) / 2), top = Math.max(0, (screen.availHeight - h) / 2);
             const win = window.open('', f.target, `popup=yes,width=${w},height=${h},left=${left},top=${top}`);
             win?.focus();
+            f.closest('details.menu')?.removeAttribute('open');
+        }));
+        // Viewer (Ereignisanzeige, Registrierung) ebenso als Popup.
+        document.querySelectorAll('a[data-popup]').forEach(a => a.addEventListener('click', ev => {
+            ev.preventDefault();
+            if (a.classList.contains('disabled')) return;
+            const [pw, ph] = a.dataset.popup.split('x').map(Number);
+            const w = Math.min(screen.availWidth, pw), h = Math.min(screen.availHeight, ph);
+            const left = Math.max(0, (screen.availWidth - w) / 2), top = Math.max(0, (screen.availHeight - h) / 2);
+            window.open(a.href, a.target, `popup=yes,width=${w},height=${h},left=${left},top=${top}`)?.focus();
+            a.closest('details.menu')?.removeAttribute('open');
         }));
         // "…"-Menü schließen, wenn daneben geklickt wird
         document.addEventListener('click', e => document.querySelectorAll('details.menu[open]').forEach(m => { if (!m.contains(e.target)) m.removeAttribute('open'); }));

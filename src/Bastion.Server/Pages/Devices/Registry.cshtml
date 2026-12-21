@@ -1,0 +1,83 @@
+@page "/devices/{id:guid}/registry"
+@model Bastion.Server.Pages.Devices.RegistryModel
+@{
+    ViewData["Title"] = $"Registrierungs-Editor · {Model.Device.Hostname}";
+    ViewData["Bare"] = true;
+}
+
+<div class="tool" data-registry data-base="@Url.Page("Registry", new { id = Model.Device.Id })" data-can-edit="@(Model.CanEdit ? "1" : "0")">
+    @Html.AntiForgeryToken()
+    <div class="remote-bar">
+        <svg class="term-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 16.5h7M16.5 13v7" /></svg>
+        <strong class="remote-host">@Model.Device.Hostname</strong>
+        <span class="badge">Registrierungs-Editor</span>
+        @if (!Model.CanEdit)
+        {
+            <span class="badge" data-tip="Du darfst die Registrierung nur lesen.">Nur lesen</span>
+        }
+        <span class="status" data-reg-state>Lade …</span>
+        <span class="remote-spacer"></span>
+        @if (Model.CanEdit)
+        {
+            <button type="button" class="button secondary" data-reg-newkey>Neuer Schlüssel</button>
+            <button type="button" class="button secondary" data-reg-newvalue>Neuer Wert</button>
+            <button type="button" class="button secondary danger-text" data-reg-delkey>Schlüssel löschen</button>
+        }
+        <button type="button" class="button danger" data-tool-close>Schließen</button>
+    </div>
+    @if (!Model.Windows)
+    {
+        <div class="card tool-empty muted">Die Registrierung gibt es nur auf Windows-Geräten.</div>
+    }
+    else
+    {
+        <form class="tool-path" data-reg-path-form>
+            <span class="muted">Computer\</span>
+            <input class="mono" data-reg-path spellcheck="false" aria-label="Pfad" placeholder="HKEY_LOCAL_MACHINE\SOFTWARE" />
+            <button type="submit" class="icon-button" data-tip="Öffnen oder neu laden" aria-label="Öffnen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg>
+            </button>
+        </form>
+        <div class="tool-body">
+            <aside class="card tool-side tool-tree" data-reg-tree></aside>
+            <section class="card tool-main">
+                <div class="tool-list">
+                    <table class="devices tool-table">
+                        <thead><tr><th>Name</th><th>Typ</th><th>Daten</th><th></th></tr></thead>
+                        <tbody data-reg-rows></tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+    }
+</div>
+
+<dialog class="modal" data-reg-dialog>
+    <form method="dialog" class="modal-body" data-reg-form>
+        <div class="modal-head">
+            <h2 data-reg-dialog-title>Wert bearbeiten</h2>
+            <button type="button" class="icon-button" data-reg-cancel aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </div>
+        <label class="field">Name
+            <input name="name" class="mono" maxlength="16383" placeholder="(Standard)" />
+        </label>
+        <label class="field">Typ
+            <select name="type" class="select">
+                @foreach (var t in Bastion.Server.Pages.Devices.RegistryModel.Types)
+                {
+                    <option value="@t">@t</option>
+                }
+            </select>
+        </label>
+        <label class="field">Daten <small class="muted" data-reg-hint></small>
+            <textarea name="data" class="mono" rows="4" spellcheck="false"></textarea>
+        </label>
+        <p class="muted" data-reg-error hidden></p>
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-reg-cancel>Abbrechen</button>
+            <button type="submit" class="button">Speichern</button>
+        </div>
+    </form>
+</dialog>
+
+<script src="~/js/registry.js" asp-append-version="true"></script>

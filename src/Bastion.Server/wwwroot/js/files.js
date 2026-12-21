@@ -13,6 +13,25 @@
     const stateEl = $('[data-files-state]'), transfers = $('[data-files-transfers]');
     const enc = new TextEncoder(), dec = new TextDecoder();
     let ws = null, open = false, closedByUser = false, nextId = 1, current = null, entries = [];
+    // Versteckte und Systemdateien sind standardmäßig aus; die Wahl merkt sich der Browser.
+    let showHidden = localStorage.getItem('bastion-files-hidden') === '1';
+    const hiddenBtn = $('[data-files-hidden]'), hiddenNote = $('[data-files-hidden-note]');
+    function applyHidden() {
+        hiddenBtn.setAttribute('aria-pressed', showHidden ? 'true' : 'false');
+        hiddenBtn.classList.toggle('active', showHidden);
+        hiddenBtn.querySelector('[data-eye-on]').hidden = !showHidden;
+        hiddenBtn.querySelector('[data-eye-off]').hidden = showHidden;
+        const tip = showHidden ? 'Versteckte und Systemdateien ausblenden' : 'Versteckte und Systemdateien einblenden';
+        hiddenBtn.dataset.tip = tip; hiddenBtn.setAttribute('aria-label', tip);
+    }
+    function setShowHidden(v) {
+        showHidden = v;
+        localStorage.setItem('bastion-files-hidden', v ? '1' : '0');
+        applyHidden(); render();
+    }
+    hiddenBtn.addEventListener('click', () => setShowHidden(!showHidden));
+    hiddenNote.addEventListener('click', () => setShowHidden(true));
+    applyHidden();
     const pending = new Map();
 
     const setState = (text, kind) => { stateEl.textContent = text; stateEl.className = 'status' + (kind ? ' ' + kind : ''); };
@@ -83,9 +102,16 @@
 
     function render() {
         const q = filter.value.trim().toLowerCase();
-        const list = q ? entries.filter(e => e.name.toLowerCase().includes(q)) : entries;
+        const visible = showHidden ? entries : entries.filter(e => !e.hidden);
+        const hiddenCount = entries.length - visible.length;
+        hiddenNote.hidden = hiddenCount === 0;
+        hiddenNote.textContent = hiddenCount === 1
+            ? '1 versteckte oder Systemdatei ausgeblendet – anzeigen'
+            : `${hiddenCount} versteckte oder Systemdateien ausgeblendet – anzeigen`;
+        const list = q ? visible.filter(e => e.name.toLowerCase().includes(q)) : visible;
         rows.replaceChildren(...list.map(e => {
             const tr = document.createElement('tr');
+            if (e.hidden) tr.classList.add('is-hidden');
             const name = document.createElement('td');
             name.className = 'files-name';
             name.innerHTML = e.dir
@@ -103,8 +129,16 @@
                 actions.append(action('Löschen', 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', () => remove(full, e.name, e.dir), 'danger'));
             }
             tr.append(name, size, date, actions);
-            if (e.dir) tr.addEventListener('dblclick', () => navigate(full));
-            name.addEventListener('click', () => { if (e.dir) navigate(full); });
+            // Einfacher Klick markiert, Doppelklick öffnet den Ordner bzw. lädt die Datei herunter.
+            tr.addEventListener('click', () => {
+                rows.querySelectorAll('tr.selected').forEach(r => r.classList.remove('selected'));
+                tr.classList.add('selected');
+            });
+            tr.addEventListener('dblclick', ev => {
+                if (ev.target.closest('button')) return;
+                window.getSelection()?.removeAllRanges();
+                if (e.dir) navigate(full); else download(full, e.name, e.size);
+            });
             return tr;
         }));
         $('[data-files-empty]').hidden = list.length > 0;

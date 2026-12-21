@@ -41,8 +41,56 @@ public class ChannelTests
     [Fact]
     public void ShellResolvesToExistingDefault()
     {
-        var (file, _, name, _) = ShellChannel.Resolve(null);
+        var (file, _, name) = ShellChannel.Resolve(null);
         Assert.False(string.IsNullOrEmpty(file));
         Assert.False(string.IsNullOrEmpty(name));
+    }
+
+    [Theory]
+    [InlineData(null, null, null)]
+    [InlineData("pwsh", "pwsh", null)]
+    [InlineData("cmd@2", "cmd", 2u)]
+    [InlineData("powershell@0", "powershell", null)]
+    [InlineData("bash@x", "bash", null)]
+    [InlineData("@5", null, 5u)]
+    public void ShellOptionCarriesUserSession(string? option, string? shell, uint? session)
+        => Assert.Equal((shell, session), RemoteShellProtocol.ParseOption(option));
+
+    [Fact]
+    public void WindowsCommandLineQuoting()
+    {
+        Assert.Equal("a \"b c\"", TerminalFactory.QuoteWindows(["a", "b c"]));
+        Assert.Equal("\"d\\\"e\"", TerminalFactory.QuoteWindows(["d\"e"]));
+        Assert.Equal("\"C:\\Program Files\\\\\"", TerminalFactory.QuoteWindows(["C:\\Program Files\\"]));
+        Assert.Equal("\"\"", TerminalFactory.QuoteWindows([""]));
+    }
+
+    [Fact]
+    public async Task TerminalRunsShellWithPty()
+    {
+        if (OperatingSystem.IsWindows() || !File.Exists("/usr/bin/script")) return;
+        using var terminal = TerminalFactory.Start("/bin/sh", ["-c", "tty >/dev/null && echo pty-ok; stty size"], "/tmp", 90, 33);
+        using var reader = new StreamReader(terminal.Output);
+        var output = await reader.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Contains("pty-ok", output);
+        Assert.Contains("33 90", output);
+    }
+
+    [Fact]
+    public void ReloadNeedsNewSessionOnceViewerConnected()
+    {
+        var store = new Bastion.Server.Remote.RemoteSessionStore(TimeProvider.System);
+        var session = store.Create(Guid.NewGuid(), "test", kind: RemoteChannelKinds.Shell);
+        Assert.False(session.ViewerClaimed);
+        Assert.True(session.TryClaimViewer());
+        Assert.True(session.ViewerClaimed);
+    }
+
+    [Fact]
+    public void ViewerPermissionsExist()
+    {
+        foreach (var key in new[] { Bastion.Server.Users.Permissions.EventsView, Bastion.Server.Users.Permissions.RegistryView, Bastion.Server.Users.Permissions.RegistryEdit })
+            Assert.True(Bastion.Server.Users.Permissions.IsKnown(key));
+        Assert.Contains(Bastion.Server.Users.Permissions.RegistryView, Bastion.Server.Users.Permissions.Find(Bastion.Server.Users.Permissions.RegistryEdit)!.Implies);
     }
 }
