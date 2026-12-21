@@ -1,0 +1,11 @@
+# Nur zum lokalen Testen ohne Zertifikat:
+#   cp docker-compose.override.example.yml docker-compose.override.yml
+# Danach läuft der Server nur per HTTP auf Port 8080.
+services:
+  server:
+    environment:
+      ASPNETCORE_HTTPS_PORTS: ""
+      ASPNETCORE_Kestrel__Certificates__Default__Path: ""
+      ASPNETCORE_Kestrel__Certificates__Default__KeyPath: ""
+    ports: !override
+      - "8080:8080"

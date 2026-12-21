@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    @await RenderSectionAsync("Head", required: false)
+    <title>@ViewData["Title"] · Bastion RMM</title>
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+    <header class="topbar">
+        <a class="brand" href="/">Bastion RMM</a>
+        @if (User.Identity?.IsAuthenticated == true)
+        {
+            <form method="post" action="/logout" class="logout">
+                <span class="user">@User.Identity.Name</span>
+                <button type="submit">Abmelden</button>
+            </form>
+        }
+    </header>
+    <main>
+        @RenderBody()
+    </main>
+</body>
+</html>
