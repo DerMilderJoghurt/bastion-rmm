@@ -140,12 +140,16 @@ dotnet ef migrations add <Name> -p src/Bastion.Server -o Data/Migrations
 
 - **Build und Test** bei jedem Push und Pull Request.
 - **Server-Image** für `linux/amd64` und `linux/arm64`, Push nach `ghcr.io/dermilderjoghurt/bastion-rmm` (nicht bei Pull Requests). Tags: `latest` und `main` für den Hauptzweig, `1.2.3` und `1.2` für Git-Tags `v1.2.3`, außerdem der kurze Commit-Hash.
-- **Agent-Pakete** für `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64` (Windows als ZIP, Linux/macOS als tar.gz) als Build-Artefakte.
-- **GitHub-Release** bei Git-Tags `vX.Y.Z`: alle sechs Agent-Pakete plus `SHA256SUMS` als Release-Anhänge, Versionshinweise aus den gemergten Pull Requests. Tags mit Suffix (z. B. `v1.0.0-rc.1`) werden als Vorabversion markiert und bekommen kein `X.Y`-Image-Tag.
+- **Agent-Pakete** für `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64` als Build-Artefakte.
+Das Paket in ghcr.io ist privat, weil das Repository privat ist.
+
+### Releases
+
+Ein **GitHub-Release** entsteht bei Git-Tags `vX.Y.Z`: alle sechs Agent-Pakete plus `SHA256SUMS` als Release-Anhänge, Versionshinweise aus den gemergten Pull Requests. Tags mit Suffix (z. B. `v1.0.0-rc.1`) werden als Vorabversion markiert und bekommen kein `X.Y`-Image-Tag.
 
 Die Versionsnummer steht in allen Assemblies von Server und Agent (`-p:Version`). Ohne Tag gilt `<Version>` aus `Directory.Build.props` mit Suffix `-ci.<Laufnummer>`.
 
-### Release erstellen
+#### Release erstellen
 
 ```bash
 git checkout main && git pull
@@ -157,7 +161,6 @@ Alternativ auf GitHub unter **Releases → Draft a new release** einen neuen Tag
 
 Danach `<Version>` in `Directory.Build.props` auf die nächste geplante Version setzen.
 
-Das Paket in ghcr.io ist privat, weil das Repository privat ist.
 
 ## Geplant
 
