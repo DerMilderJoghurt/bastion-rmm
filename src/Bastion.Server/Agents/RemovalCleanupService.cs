@@ -4,7 +4,10 @@ using Microsoft.Extensions.Options;
 
 namespace Bastion.Server.Agents;
 
-/// <summary>Löscht Geräte, die zum Entfernen vorgemerkt sind, sich aber innerhalb der Frist nicht gemeldet haben.</summary>
+/// <summary>
+/// Stündliches Aufräumen: Geräte, die zum Entfernen vorgemerkt sind und sich nicht gemeldet haben,
+/// und Verfügbarkeitsdaten, die älter als 90 Tage sind.
+/// </summary>
 public sealed class RemovalCleanupService(
     IServiceScopeFactory scopes,
     IOptions<BastionOptions> options,
@@ -33,6 +36,7 @@ public sealed class RemovalCleanupService(
         var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
         var limit = time.GetUtcNow() - options.Value.RemovalGracePeriod;
         var deleted = await db.Agents.Where(a => a.RemovalRequestedUtc != null && a.RemovalRequestedUtc < limit).ExecuteDeleteAsync(ct);
+        await AvailabilityLog.PruneAsync(db, time.GetUtcNow());
         if (deleted > 0)
             logger.LogInformation("{Count} vorgemerkte Geräte nach Ablauf der Frist entfernt (Agent hat sich nicht gemeldet)", deleted);
         return deleted;

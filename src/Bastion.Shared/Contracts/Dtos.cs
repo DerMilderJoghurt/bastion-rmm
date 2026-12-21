@@ -21,7 +21,27 @@ public sealed record InventoryDto(
     int CpuCores,
     long TotalMemoryBytes,
     string AgentVersion,
-    string? RuntimeIdentifier = null);
+    string? RuntimeIdentifier = null,
+    SystemDetailsDto? Details = null,
+    IReadOnlyList<DriveDto>? Drives = null);
+
+/// <summary>Weitere Angaben zum Gerät. Alles optional, je nach Plattform und Rechten.</summary>
+/// <param name="DeviceType">"Server", "Workstation" oder "Laptop".</param>
+/// <param name="LastUser">Aktuell angemeldeter Benutzer an der Konsole, leer wenn niemand.</param>
+public sealed record SystemDetailsDto(
+    string? Manufacturer,
+    string? Model,
+    string? SerialNumber,
+    string? Domain,
+    string? DeviceType,
+    string? LastUser,
+    DateTimeOffset? BootTimeUtc,
+    string? OsBuild,
+    string? OsDisplayVersion,
+    string? TimeZone);
+
+/// <summary>Ein festes Laufwerk bzw. Dateisystem.</summary>
+public sealed record DriveDto(string Name, string? Label, string? Format, long TotalBytes, long FreeBytes, bool IsSystem);
 
 /// <summary>Eckdaten des Servers, die der Agent beim Verbinden erhält.</summary>
 /// <param name="UpdatePublicKey">Öffentlicher Ed25519-Schlüssel (Base64), mit dem der Server Updates signiert.</param>

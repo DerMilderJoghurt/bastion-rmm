@@ -1,8 +1,13 @@
 @page "/devices/{id:guid}"
 @model Bastion.Server.Pages.Devices.DetailsModel
+@using Bastion.Server.Agents
 @{
     ViewData["Title"] = Model.Device.Hostname;
     var d = Model.Device;
+    var a = Model.Availability;
+    string Local(DateTimeOffset? t, string format = "dd.MM.yyyy HH:mm") => t?.ToLocalTime().ToString(format) ?? "–";
+    string Pct(double v) => v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',');
+    var typeLabel = d.DeviceType switch { "Server" => "Server", "Laptop" => "Laptop", "Workstation" => "Arbeitsplatz", _ => null };
 }
 
 <nav class="breadcrumb">
@@ -10,25 +15,9 @@
     @if (Model.CurrentSite is { } cs)
     {
         <a href="/customers/@cs.CustomerId">@cs.CustomerName</a> @:/
-        <a href="/sites/@cs.SiteId">@cs.SiteName</a> @:/
     }
     <span>@d.Hostname</span>
 </nav>
-<div class="page-head">
-    <div>
-        <h1>@d.Hostname</h1>
-        <p class="summary">
-            <span class="status @(Model.Online ? "online" : "offline")">@(Model.Online ? "Online" : "Offline")</span>
-            · <span class="mono">ID @d.Id</span>
-        </p>
-    </div>
-    <form method="post" asp-page-handler="Remote">
-        <button type="submit" class="button" disabled="@(!Model.Online)" title="@(Model.Online ? "Bildschirm im Browser sehen und steuern" : "Gerät ist offline")">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4M10 8l4 2-4 2z" /></svg>
-            Fernwartung
-        </button>
-    </form>
-</div>
 
 @if (Model.Message is not null) { <div class="notice info">@Model.Message</div> }
 @if (d.RemovalRequestedUtc is { } requested)
@@ -37,41 +26,257 @@
         <form method="post" asp-page-handler="CancelRemoval" class="notice-action">
             <button type="submit" class="button secondary">Entfernen abbrechen</button>
         </form>
-        <strong>Wird entfernt.</strong> Seit @requested.ToLocalTime().ToString("dd.MM.yyyy HH:mm") vorgemerkt. Der Agent deinstalliert sich,
-        sobald er sich meldet. Meldet er sich bis @Model.RemovalDeadline?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") nicht,
+        <strong>Wird entfernt.</strong> Seit @Local(requested) vorgemerkt. Der Agent deinstalliert sich,
+        sobald er sich meldet. Meldet er sich bis @Local(Model.RemovalDeadline) nicht,
         wird nur der Eintrag gelöscht und der Agent bleibt auf dem Gerät.
     </div>
 }
 
-<div class="split">
-    <section class="card">
-        <div class="card-head"><h2>Übersicht</h2></div>
-        <dl class="facts">
-            <dt>Kunde</dt><dd>@(Model.CurrentSite?.CustomerName ?? "–")</dd>
-            <dt>Standort</dt><dd>@(Model.CurrentSite?.SiteName ?? "nicht zugeordnet")</dd>
-            <dt>Betriebssystem</dt><dd>@d.OsDescription <span class="muted">@d.OsVersion</span></dd>
-            <dt>Architektur</dt><dd>@d.Architecture</dd>
-            <dt>CPU</dt><dd>@d.CpuModel <span class="muted">(@d.CpuCores Kerne)</span></dd>
-            <dt>RAM</dt><dd>@Bastion.Server.Pages.IndexModel.FormatBytes(d.TotalMemoryBytes)</dd>
-            <dt>Agent</dt><dd><span class="mono">@d.AgentVersion</span>@if (Model.PendingUpdate is { } upd) { <span class="muted"> · Update auf @upd folgt automatisch</span> }</dd>
-            <dt>Letzte IP</dt><dd class="mono">@(d.LastRemoteIp ?? "–")</dd>
-            <dt>Registriert</dt><dd>@d.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</dd>
-            <dt>Zuletzt gesehen</dt><dd>@(d.LastSeenUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss") ?? "nie")</dd>
-        </dl>
-    </section>
-
-    <section class="panel">
-        <h2>Standort zuordnen</h2>
-        @if (Model.SiteOptions.Count == 0)
+<section class="device-head card">
+    <div class="device-icon @(Model.Online ? "on" : "off")" title="@(typeLabel ?? "Gerät")">
+        @switch (d.DeviceType)
         {
-            <p class="muted">Noch keine Standorte vorhanden. <a href="/customers">Kunden und Standorte anlegen</a></p>
+            case "Server":
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="7" rx="1.5" /><rect x="4" y="13" width="16" height="7" rx="1.5" /><path d="M8 7.5h.01M8 16.5h.01M12 7.5h5M12 16.5h5" /></svg>
+                break;
+            case "Laptop":
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="10" rx="1.5" /><path d="M3 19h18l-2-4H5z" /></svg>
+                break;
+            default:
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></svg>
+                break;
         }
-        else
+    </div>
+    <div class="device-title">
+        <div class="device-name">
+            <h1>@d.Hostname</h1>
+            <span class="status @(Model.Online ? "online" : "offline")">@(Model.Online ? "Online" : "Offline")</span>
+            @if (typeLabel is not null) { <span class="badge">@typeLabel</span> }
+            @if (d.RemovalRequestedUtc is not null) { <span class="status removing">Wird entfernt</span> }
+        </div>
+        <div class="device-sub">
+            @if (Model.CurrentSite is { } site)
+            {
+                <a href="/customers/@site.CustomerId">@site.CustomerName</a> <span>·</span> <a href="/sites/@site.SiteId">@site.SiteName</a>
+            }
+            else
+            {
+                <span class="unassigned-text">Nicht zugeordnet</span>
+            }
+            <span>·</span> <span>@d.OsDescription</span>
+        </div>
+        @if (!string.IsNullOrEmpty(d.LastUser))
         {
-            <form method="post" asp-page-handler="Assign" class="form">
-                @if (Model.Error is not null) { <p class="error">@Model.Error</p> }
-                <label>Standort
-                    <select name="SiteId">
+            <div class="user-chip" title="Zuletzt gesehen @Local(d.LastUserSeenUtc)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
+                Letzter Benutzer: @d.LastUser
+            </div>
+        }
+    </div>
+    <div class="device-actions">
+        <form method="post" asp-page-handler="Remote">
+            <button type="submit" class="button" disabled="@(!Model.Online)" title="@(Model.Online ? "Bildschirm im Browser sehen und steuern" : "Gerät ist offline")">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4M10 8l4 2-4 2z" /></svg>
+                Fernwartung
+            </button>
+        </form>
+        <details class="menu">
+            <summary class="button secondary icon-only" title="Weitere Aktionen" aria-label="Weitere Aktionen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3" /></svg>
+            </summary>
+            <div class="menu-list">
+                <button type="button" class="menu-item danger" data-open-dialog="remove-dialog">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" /></svg>
+                    Gerät entfernen
+                </button>
+            </div>
+        </details>
+    </div>
+</section>
+
+<nav class="tabs">
+    <a class="@(Model.Tab == "overview" ? "active" : "")" href="/devices/@d.Id">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1" /><rect x="14" y="3" width="7" height="5" rx="1" /><rect x="14" y="12" width="7" height="9" rx="1" /><rect x="3" y="16" width="7" height="5" rx="1" /></svg>
+        Übersicht
+    </a>
+    <a class="@(Model.Tab == "hardware" ? "active" : "")" href="/devices/@d.Id?tab=hardware">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" /><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" /></svg>
+        Hardware
+    </a>
+</nav>
+
+@if (Model.Tab == "hardware")
+{
+    <div class="device-grid single">
+        <section class="card">
+            <div class="card-head"><h2>System</h2></div>
+            <dl class="facts">
+                <dt>Hersteller</dt><dd>@(d.Manufacturer ?? "–")</dd>
+                <dt>Modell</dt><dd>@(d.Model ?? "–")</dd>
+                <dt>Seriennummer</dt><dd class="mono">@(d.SerialNumber ?? "–")</dd>
+                <dt>Prozessor</dt><dd>@d.CpuModel <span class="muted">(@d.CpuCores logische Kerne)</span></dd>
+                <dt>Arbeitsspeicher</dt><dd>@Bastion.Server.Pages.IndexModel.FormatBytes(d.TotalMemoryBytes)</dd>
+                <dt>Architektur</dt><dd>@d.Architecture</dd>
+            </dl>
+        </section>
+        <section class="card">
+            <div class="card-head"><h2>Laufwerke</h2></div>
+            @if (Model.Drives.Count == 0)
+            {
+                <p class="empty flat">Noch keine Laufwerksdaten. Der Agent meldet sie ab Version 0.6.0.</p>
+            }
+            else
+            {
+                <div class="table-scroll">
+                    <table class="devices">
+                        <thead><tr><th>Laufwerk</th><th>Bezeichnung</th><th>Dateisystem</th><th>Größe</th><th>Frei</th><th>Belegt</th></tr></thead>
+                        <tbody>
+                            @foreach (var drive in Model.Drives)
+                            {
+                                var used = drive.TotalBytes > 0 ? 100.0 * (drive.TotalBytes - drive.FreeBytes) / drive.TotalBytes : 0;
+                                <tr>
+                                    <td class="mono">@drive.Name @if (drive.IsSystem) { <span class="badge">System</span> }</td>
+                                    <td>@(drive.Label ?? "–")</td>
+                                    <td>@(drive.Format ?? "–")</td>
+                                    <td>@Bastion.Server.Pages.IndexModel.FormatBytes(drive.TotalBytes)</td>
+                                    <td>@Bastion.Server.Pages.IndexModel.FormatBytes(drive.FreeBytes)</td>
+                                    <td><span class="meter small"><span class="@(used >= 90 ? "bad" : used >= 80 ? "warn" : "")" style="width:@used.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)%"></span></span> @used.ToString("0") %</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    </div>
+}
+else
+{
+<div class="device-grid">
+    <div class="device-main">
+        <section class="card">
+            <div class="card-head">
+                <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4" /></svg> Verfügbarkeit</h2>
+                @if (a.Percent is { } total)
+                {
+                    <span class="pct @AvailabilityReport.DayClass(total)">@Pct(total) %</span>
+                }
+            </div>
+            <div class="avail">
+                <div class="avail-label"><span>Letzte 30 Tage</span></div>
+                <div class="day-bars">
+                    @foreach (var day in a.DayBars)
+                    {
+                        <span class="day @AvailabilityReport.DayClass(day.Percent)"
+                              title="@day.Date.ToString("dd.MM.yyyy"): @(day.Percent is { } p ? Pct(p) + " % online" : "keine Daten")"></span>
+                    }
+                </div>
+                <div class="avail-axis"><span>@a.DayBars[0].Date.ToString("dd.MM.")</span><span>@a.DayBars[^1].Date.ToString("dd.MM.")</span></div>
+
+                <div class="avail-label"><span>Letzte 24 Stunden</span></div>
+                <div class="timeline">
+                    @foreach (var seg in a.Last24h)
+                    {
+                        var left = (seg.From * 100).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+                        var width = (Math.Max(seg.To - seg.From, 0.002) * 100).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+                        <span class="seg @(seg.Online switch { true => "good", false => "bad", null => "none" })" style="left:@left%;width:@width%"></span>
+                    }
+                </div>
+                <div class="avail-axis">
+                    @for (var i = 0; i <= 4; i++)
+                    {
+                        <span>@((a.Now - TimeSpan.FromHours(24 - 6 * i)).ToLocalTime().ToString("HH:mm"))</span>
+                    }
+                </div>
+
+                <div class="legend">
+                    <span><i class="good"></i> Online bzw. ≥ 99,5 %</span>
+                    <span><i class="warn"></i> 95–99,5 %</span>
+                    <span><i class="bad"></i> Offline bzw. &lt; 95 %</span>
+                    <span><i class="none"></i> Noch nicht registriert</span>
+                </div>
+
+                <div class="outages">
+                    <div class="section-label">Letzte Ausfälle <span class="muted">(ab @((int)AvailabilityReport.MinOutage.TotalMinutes) Minuten)</span></div>
+                    @if (a.Outages.Count == 0)
+                    {
+                        <p class="muted">Keine Ausfälle in den letzten 30 Tagen.</p>
+                    }
+                    else
+                    {
+                        <ul>
+                            @foreach (var o in a.Outages)
+                            {
+                                <li>
+                                    <i class="dot"></i>
+                                    @Local(o.Start, "dd.MM., HH:mm") – @(o.End is { } end ? Local(end, "dd.MM., HH:mm") : "jetzt")
+                                    <span class="muted">(@Bastion.Server.Pages.Devices.DetailsModel.Duration(o.Duration)@(o.End is null ? ", dauert an" : ""))</span>
+                                </li>
+                            }
+                        </ul>
+                    }
+                    <p class="muted fine">Zeiten, in denen der Bastion-Server selbst nicht lief, zählen als offline.</p>
+                </div>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 8h.01M11 12h1v4h1" /></svg> Allgemeine Informationen</h2></div>
+            <dl class="facts right">
+                @if (typeLabel is not null) { <dt>Gerätetyp</dt><dd>@typeLabel</dd> }
+                <dt>Betriebssystem</dt><dd>@d.OsDescription</dd>
+                @if (!string.IsNullOrEmpty(d.OsDisplayVersion)) { <dt>Version</dt><dd>@d.OsDisplayVersion</dd> }
+                <dt>Build</dt><dd class="mono">@(d.OsBuild ?? d.OsVersion)</dd>
+                <dt>Systemstart</dt><dd>@Local(d.BootTimeUtc)</dd>
+                @if (!string.IsNullOrEmpty(d.TimeZone)) { <dt>Zeitzone</dt><dd>@d.TimeZone</dd> }
+                @if (!string.IsNullOrEmpty(d.Manufacturer)) { <dt>Hersteller</dt><dd>@d.Manufacturer</dd> }
+                @if (!string.IsNullOrEmpty(d.Model)) { <dt>Modell</dt><dd>@d.Model</dd> }
+                @if (!string.IsNullOrEmpty(d.SerialNumber)) { <dt>Seriennummer</dt><dd class="mono">@d.SerialNumber</dd> }
+                @if (!string.IsNullOrEmpty(d.Domain)) { <dt>Domäne</dt><dd>@d.Domain</dd> }
+                <dt>Prozessor</dt><dd>@d.CpuModel <span class="muted">(@d.CpuCores Kerne)</span></dd>
+                <dt>Arbeitsspeicher</dt><dd>@Bastion.Server.Pages.IndexModel.FormatBytes(d.TotalMemoryBytes)</dd>
+                <dt>Architektur</dt><dd>@d.Architecture</dd>
+                <dt>Letzte IP</dt><dd class="mono">@(d.LastRemoteIp ?? "–")</dd>
+                <dt>Registriert</dt><dd>@Local(d.CreatedUtc)</dd>
+                <dt>Geräte-ID</dt><dd class="mono">@d.Id</dd>
+            </dl>
+        </section>
+    </div>
+
+    <aside class="device-side">
+        <section class="card tile">
+            <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4" /></svg> Agent-Status</h2>
+            <div class="agent-state @(Model.Online ? "ok" : "off")">
+                @if (Model.Online)
+                {
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8 12l3 3 5-6" /></svg>
+                    <strong>Agent verbunden</strong>
+                }
+                else
+                {
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9 9l6 6M15 9l-6 6" /></svg>
+                    <strong>Agent nicht verbunden</strong>
+                }
+            </div>
+            <dl class="mini">
+                <dt>Version</dt><dd class="mono">@d.AgentVersion</dd>
+                <dt>Letzter Kontakt</dt><dd title="@Local(d.LastSeenUtc, "dd.MM.yyyy HH:mm:ss")">@Bastion.Server.Pages.Devices.DetailsModel.Ago(d.LastSeenUtc)</dd>
+                <dt>Inventar</dt><dd title="@Local(d.LastInventoryUtc, "dd.MM.yyyy HH:mm:ss")">@Bastion.Server.Pages.Devices.DetailsModel.Ago(d.LastInventoryUtc)</dd>
+            </dl>
+            @if (Model.PendingUpdate is { } upd) { <p class="muted fine">Update auf @upd folgt automatisch.</p> }
+        </section>
+
+        <section class="card tile">
+            <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg> Standort</h2>
+            @if (Model.SiteOptions.Count == 0)
+            {
+                <p class="muted">Noch keine Standorte vorhanden. <a href="/customers">Kunden und Standorte anlegen</a></p>
+            }
+            else
+            {
+                <form method="post" asp-page-handler="Assign">
+                    @if (Model.Error is not null) { <p class="error">@Model.Error</p> }
+                    <select name="SiteId" class="select" onchange="this.form.submit()" aria-label="Standort">
                         <option value="" selected="@(Model.SiteId is null)">– nicht zugeordnet –</option>
                         @foreach (var group in Model.SiteOptions.GroupBy(s => (s.CustomerId, s.CustomerName)))
                         {
@@ -83,21 +288,82 @@
                             </optgroup>
                         }
                     </select>
-                </label>
-                <button type="submit" class="button">Speichern</button>
-            </form>
-        }
-    </section>
-</div>
+                    <noscript><button type="submit" class="button secondary">Speichern</button></noscript>
+                </form>
+            }
+        </section>
 
-<section class="panel danger-panel">
-    <h2>Gerät entfernen</h2>
-    <p class="muted">Löscht das Gerät aus Bastion RMM und deinstalliert auf Wunsch den Agent.</p>
-    <button type="button" class="button danger" data-open-dialog="remove-dialog">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" /></svg>
-        Gerät entfernen
-    </button>
-</section>
+        <section class="card tile">
+            <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4h8l10 10-8 8z" /><circle cx="7.5" cy="7.5" r="1.5" /></svg> Tags</h2>
+            <div class="tags">
+                @foreach (var tag in d.Tags)
+                {
+                    <form method="post" asp-page-handler="RemoveTag" class="tag">
+                        <span>@tag</span>
+                        <input type="hidden" name="tag" value="@tag" />
+                        <button type="submit" title="Tag entfernen" aria-label="Tag @tag entfernen">×</button>
+                    </form>
+                }
+            </div>
+            @if (d.Tags.Count < Bastion.Server.Pages.Devices.DetailsModel.MaxTags)
+            {
+                <form method="post" asp-page-handler="AddTag" class="tag-add">
+                    <input name="tag" maxlength="200" placeholder="Tag eingeben, Enter zum Hinzufügen" autocomplete="off" />
+                </form>
+            }
+            <p class="muted fine">Mehrere Tags mit Komma trennen.</p>
+        </section>
+
+        <section class="card tile">
+            <div class="tile-head">
+                <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h10l4 4v12H5z" /><path d="M14 4v5h5M8 13h8M8 17h5" /></svg> Notizen</h2>
+                <button type="button" class="icon-button" title="Notizen bearbeiten" aria-label="Notizen bearbeiten" data-edit-notes>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+                </button>
+            </div>
+            <div data-notes-view>
+                @if (string.IsNullOrWhiteSpace(d.Notes))
+                {
+                    <p class="muted"><em>Keine Notizen. Mit dem Stift eintragen.</em></p>
+                }
+                else
+                {
+                    <p class="notes">@d.Notes</p>
+                }
+            </div>
+            <form method="post" asp-page-handler="Notes" class="form" data-notes-form hidden>
+                <textarea name="notes" rows="6" maxlength="8000">@d.Notes</textarea>
+                <div class="modal-actions">
+                    <button type="button" class="button secondary" data-cancel-notes>Abbrechen</button>
+                    <button type="submit" class="button">Speichern</button>
+                </div>
+            </form>
+        </section>
+
+        <section class="card tile">
+            <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3" /><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></svg> Speicher</h2>
+            @if (Model.Drives.Count == 0)
+            {
+                <p class="muted">Noch keine Laufwerksdaten.</p>
+            }
+            @foreach (var drive in Model.Drives)
+            {
+                var used = drive.TotalBytes - drive.FreeBytes;
+                var pct = drive.TotalBytes > 0 ? 100.0 * used / drive.TotalBytes : 0;
+                <div class="drive">
+                    <div class="drive-head">
+                        <span class="mono">@drive.Name</span>
+                        @if (drive.IsSystem) { <span class="badge">System</span> }
+                        @if (drive.Format is not null) { <span class="muted fine">@drive.Format</span> }
+                        <span class="drive-size">@Bastion.Server.Pages.IndexModel.FormatBytes(used) / @Bastion.Server.Pages.IndexModel.FormatBytes(drive.TotalBytes)</span>
+                    </div>
+                    <span class="meter"><span class="@(pct >= 90 ? "bad" : pct >= 80 ? "warn" : "")" style="width:@pct.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)%"></span></span>
+                </div>
+            }
+        </section>
+    </aside>
+</div>
+}
 
 <dialog class="modal" id="remove-dialog" aria-labelledby="remove-title">
     <form method="post" asp-page-handler="Remove" class="modal-body" data-remove-form>
@@ -137,8 +403,17 @@
         const dialog = document.getElementById('remove-dialog');
         const input = dialog.querySelector('[data-confirm-input]');
         const submit = dialog.querySelector('[data-confirm-submit]');
-        document.querySelector('[data-open-dialog]').addEventListener('click', () => { input.value = ''; submit.disabled = true; dialog.showModal(); input.focus(); });
+        document.querySelectorAll('[data-open-dialog]').forEach(b => b.addEventListener('click', () => { b.closest('details')?.removeAttribute('open'); input.value = ''; submit.disabled = true; dialog.showModal(); input.focus(); }));
         dialog.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => dialog.close()));
         input.addEventListener('input', () => submit.disabled = input.value.trim().toLowerCase() !== '@Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord');
+        // Notizen bearbeiten
+        const view = document.querySelector('[data-notes-view]');
+        const form = document.querySelector('[data-notes-form]');
+        if (view && form) {
+            document.querySelector('[data-edit-notes]').addEventListener('click', () => { view.hidden = true; form.hidden = false; form.querySelector('textarea').focus(); });
+            form.querySelector('[data-cancel-notes]').addEventListener('click', () => { form.hidden = true; view.hidden = false; });
+        }
+        // "…"-Menü schließen, wenn daneben geklickt wird
+        document.addEventListener('click', e => document.querySelectorAll('details.menu[open]').forEach(m => { if (!m.contains(e.target)) m.removeAttribute('open'); }));
     })();
 </script>

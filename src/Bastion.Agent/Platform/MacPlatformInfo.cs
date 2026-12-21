@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.Versioning;
+using Bastion.Shared.Contracts;
 
 namespace Bastion.Agent.Platform;
 
@@ -25,6 +26,26 @@ internal sealed class MacPlatformInfo : IPlatformInfo
         => long.TryParse(Run("sysctl", "-n", "hw.memsize"), out var bytes)
             ? bytes
             : PlatformInfoFactory.FallbackTotalMemory();
+
+    public SystemDetailsDto GetDetails()
+    {
+        var model = Run("sysctl", "-n", "hw.model");
+        var serial = Run("ioreg", "-rd1", "-c", "IOPlatformExpertDevice")?
+            .Split('\n').FirstOrDefault(l => l.Contains("IOPlatformSerialNumber", StringComparison.Ordinal))?
+            .Split('"', StringSplitOptions.RemoveEmptyEntries).LastOrDefault()?.Trim();
+        var user = Run("stat", "-f%Su", "/dev/console");
+        return new SystemDetailsDto(
+            Manufacturer: "Apple",
+            Model: model,
+            SerialNumber: PlatformInfoFactory.Clean(serial),
+            Domain: null,
+            DeviceType: model?.Contains("Book", StringComparison.OrdinalIgnoreCase) == true ? "Laptop" : "Workstation",
+            LastUser: user is null or "root" ? null : user,
+            BootTimeUtc: PlatformInfoFactory.BootTime(),
+            OsBuild: Run("sw_vers", "-buildVersion"),
+            OsDisplayVersion: null,
+            TimeZone: PlatformInfoFactory.TimeZoneLabel());
+    }
 
     private static string? Run(string file, params string[] args)
     {

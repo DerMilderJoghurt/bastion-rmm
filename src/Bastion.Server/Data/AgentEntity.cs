@@ -31,4 +31,25 @@ public sealed class AgentEntity
     /// Auftrag beim nächsten Verbinden; meldet er sich nicht, löscht der Server den Eintrag nach der Frist.
     /// </summary>
     public DateTimeOffset? RemovalRequestedUtc { get; set; }
+
+    // ---- Erweitertes Inventar (ab 0.6.0) ----
+    public string? Manufacturer { get; set; }
+    public string? Model { get; set; }
+    public string? SerialNumber { get; set; }
+    public string? Domain { get; set; }
+    /// <summary>"Server", "Workstation" oder "Laptop".</summary>
+    public string? DeviceType { get; set; }
+    /// <summary>Zuletzt an der Konsole angemeldeter Benutzer (bleibt stehen, wenn sich niemand mehr anmeldet).</summary>
+    public string? LastUser { get; set; }
+    public DateTimeOffset? LastUserSeenUtc { get; set; }
+    public DateTimeOffset? BootTimeUtc { get; set; }
+    public string? OsBuild { get; set; }
+    public string? OsDisplayVersion { get; set; }
+    public string? TimeZone { get; set; }
+    /// <summary>Laufwerke als JSON (Liste von DriveDto).</summary>
+    public string? DrivesJson { get; set; }
+
+    // ---- Vom Admin gepflegt ----
+    public string Notes { get; set; } = "";
+    public List<string> Tags { get; set; } = [];
 }

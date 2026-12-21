@@ -10,6 +10,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<CustomerEntity> Customers => Set<CustomerEntity>();
     public DbSet<SiteEntity> Sites => Set<SiteEntity>();
     public DbSet<ServerKeyEntity> ServerKeys => Set<ServerKeyEntity>();
+    public DbSet<AvailabilityEntity> Availability => Set<AvailabilityEntity>();
 
     /// <summary>Schlüssel für Login-Cookies, damit Sitzungen einen Container-Neustart überleben.</summary>
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
@@ -29,6 +30,18 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.CpuModel).HasMaxLength(255);
             e.Property(x => x.AgentVersion).HasMaxLength(64);
             e.Property(x => x.LastRemoteIp).HasMaxLength(64);
+            e.Property(x => x.Manufacturer).HasMaxLength(128);
+            e.Property(x => x.Model).HasMaxLength(128);
+            e.Property(x => x.SerialNumber).HasMaxLength(128);
+            e.Property(x => x.Domain).HasMaxLength(128);
+            e.Property(x => x.DeviceType).HasMaxLength(32);
+            e.Property(x => x.LastUser).HasMaxLength(255);
+            e.Property(x => x.OsBuild).HasMaxLength(64);
+            e.Property(x => x.OsDisplayVersion).HasMaxLength(64);
+            e.Property(x => x.TimeZone).HasMaxLength(128);
+            e.Property(x => x.DrivesJson).HasColumnType("jsonb");
+            e.Property(x => x.Notes).HasMaxLength(8000);
+            e.HasIndex(x => x.Tags).HasMethod("gin");
             e.HasIndex(x => x.Hostname);
             e.HasIndex(x => x.SiteId);
             // Standort mit Geräten lässt sich nicht löschen, die Geräte müssen erst umziehen.
@@ -55,6 +68,14 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasIndex(x => new { x.CustomerId, x.Name });
             // Kunde mit Standorten lässt sich nicht löschen, die Standorte müssen erst weg.
             e.HasOne(x => x.Customer).WithMany(c => c.Sites).HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<AvailabilityEntity>(e =>
+        {
+            e.ToTable("agent_availability");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.AgentId, x.StartUtc });
+            // Gerät gelöscht = Verlauf weg.
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<ServerKeyEntity>(e =>
         {

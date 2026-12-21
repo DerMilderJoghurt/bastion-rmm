@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Runtime.Versioning;
+using Bastion.Shared.Contracts;
 
 namespace Bastion.Agent.Platform;
 
@@ -41,6 +43,47 @@ internal sealed class LinuxPlatformInfo : IPlatformInfo
                 return kib * 1024;
         }
         return PlatformInfoFactory.FallbackTotalMemory();
+    }
+
+    public SystemDetailsDto GetDetails()
+    {
+        string? Dmi(string name) => PlatformInfoFactory.Clean(SafeReadLines("/sys/class/dmi/id/" + name).FirstOrDefault());
+
+        // Gehäusetyp nach SMBIOS: 8, 9, 10, 14, 31, 32 = tragbar; 17, 23, 28, 29 = Server.
+        var chassis = int.TryParse(Dmi("chassis_type"), out var c) ? c : 0;
+        var hasDesktop = Directory.Exists("/usr/share/xsessions") || Directory.Exists("/usr/share/wayland-sessions");
+        var deviceType = chassis is 8 or 9 or 10 or 14 or 31 or 32 ? "Laptop"
+            : chassis is 17 or 23 or 28 or 29 || !hasDesktop ? "Server"
+            : "Workstation";
+
+        var os = ReadOsRelease();
+        return new SystemDetailsDto(
+            Manufacturer: Dmi("sys_vendor"),
+            Model: Dmi("product_name"),
+            SerialNumber: Dmi("product_serial"),
+            Domain: null,
+            DeviceType: deviceType,
+            LastUser: FirstLoggedInUser(),
+            BootTimeUtc: PlatformInfoFactory.BootTime(),
+            OsBuild: os.GetValueOrDefault("VERSION_ID"),
+            OsDisplayVersion: os.GetValueOrDefault("VERSION_CODENAME"),
+            TimeZone: PlatformInfoFactory.TimeZoneLabel());
+    }
+
+    private static string? FirstLoggedInUser()
+    {
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo("who") { RedirectStandardOutput = true, UseShellExecute = false });
+            if (p is null) return null;
+            var first = p.StandardOutput.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+            p.WaitForExit(3000);
+            return first?.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     private static Dictionary<string, string> ReadOsRelease()

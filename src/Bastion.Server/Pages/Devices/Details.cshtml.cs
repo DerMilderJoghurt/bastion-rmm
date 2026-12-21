@@ -31,8 +31,17 @@ public sealed class DetailsModel(
     public string? Error { get; private set; }
     [TempData] public string? Message { get; set; }
 
-    public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken ct)
+    /// <summary>Aktiver Reiter: "overview" oder "hardware".</summary>
+    public string Tab { get; private set; } = "overview";
+    public AvailabilityReport Availability { get; private set; } = AvailabilityReport.Build([], DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, TimeZoneInfo.Local);
+    public IReadOnlyList<DriveDto> Drives { get; private set; } = [];
+
+    public const int MaxTags = 20;
+    public const int MaxTagLength = 40;
+
+    public async Task<IActionResult> OnGetAsync(Guid id, string? tab, CancellationToken ct)
     {
+        Tab = tab == "hardware" ? "hardware" : "overview";
         var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id, ct);
         if (agent is null) return NotFound();
         SiteId = agent.SiteId;
@@ -133,11 +142,83 @@ public sealed class DetailsModel(
         && UpdateSignature.CompareVersions(AgentUpdateOffers.PackageVersion, Device.AgentVersion) > 0
             ? AgentUpdateOffers.PackageVersion : null;
 
+    public async Task<IActionResult> OnPostNotesAsync(Guid id, string? notes, CancellationToken ct)
+    {
+        var text = (notes ?? "").Trim();
+        if (text.Length > 8000) text = text[..8000];
+        var updated = await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.Notes, text), ct);
+        return updated == 0 ? NotFound() : RedirectToPage(new { id });
+    }
+
+    public async Task<IActionResult> OnPostAddTagAsync(Guid id, string? tag, CancellationToken ct)
+    {
+        var agent = await db.Agents.FirstOrDefaultAsync(a => a.Id == id, ct);
+        if (agent is null) return NotFound();
+        foreach (var t in ParseTags(tag))
+        {
+            if (agent.Tags.Count >= MaxTags) break;
+            if (!agent.Tags.Contains(t, StringComparer.OrdinalIgnoreCase)) agent.Tags.Add(t);
+        }
+        // Liste neu zuweisen, damit EF die Änderung sicher erkennt.
+        agent.Tags = agent.Tags.ToList();
+        await db.SaveChangesAsync(ct);
+        return RedirectToPage(new { id });
+    }
+
+    public async Task<IActionResult> OnPostRemoveTagAsync(Guid id, string? tag, CancellationToken ct)
+    {
+        var agent = await db.Agents.FirstOrDefaultAsync(a => a.Id == id, ct);
+        if (agent is null) return NotFound();
+        agent.Tags = agent.Tags.Where(t => !string.Equals(t, tag, StringComparison.OrdinalIgnoreCase)).ToList();
+        await db.SaveChangesAsync(ct);
+        return RedirectToPage(new { id });
+    }
+
+    /// <summary>Tags: durch Komma getrennt, ohne Steuerzeichen, gekürzt.</summary>
+    internal static IEnumerable<string> ParseTags(string? input)
+        => (input ?? "").Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(t => new string(t.Where(c => !char.IsControl(c)).ToArray()).Trim())
+            .Where(t => t.Length > 0)
+            .Select(t => t.Length > MaxTagLength ? t[..MaxTagLength] : t)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+
     private async Task LoadAsync(AgentEntity agent, CancellationToken ct)
     {
         Device = agent;
         Online = tracker.IsConnected(agent.Id) && agent.LastSeenUtc >= DateTimeOffset.UtcNow - options.Value.OfflineAfter;
         SiteOptions = await SiteOption.LoadAsync(db, ct);
         CurrentSite = SiteOptions.FirstOrDefault(s => s.SiteId == agent.SiteId);
+
+        var now = DateTimeOffset.UtcNow;
+        var from = now - TimeSpan.FromDays(AvailabilityReport.Days + 1);
+        var intervals = await db.Availability.AsNoTracking()
+            .Where(a => a.AgentId == agent.Id && (a.EndUtc == null || a.EndUtc > from))
+            .Select(a => new { a.StartUtc, a.EndUtc })
+            .ToListAsync(ct);
+        Availability = AvailabilityReport.Build(intervals.Select(i => (i.StartUtc, i.EndUtc)), agent.CreatedUtc, now, TimeZoneInfo.Local);
+
+        try
+        {
+            Drives = string.IsNullOrEmpty(agent.DrivesJson) ? []
+                : System.Text.Json.JsonSerializer.Deserialize<List<DriveDto>>(agent.DrivesJson) ?? [];
+        }
+        catch (System.Text.Json.JsonException) { Drives = []; }
     }
+
+    /// <summary>"vor 57 Sekunden", "vor 3 Minuten", …</summary>
+    public static string Ago(DateTimeOffset? time)
+    {
+        if (time is null) return "nie";
+        var d = DateTimeOffset.UtcNow - time.Value;
+        if (d < TimeSpan.FromSeconds(5)) return "gerade eben";
+        if (d < TimeSpan.FromMinutes(1)) return $"vor {(int)d.TotalSeconds} Sekunden";
+        if (d < TimeSpan.FromHours(1)) return (int)d.TotalMinutes == 1 ? "vor 1 Minute" : $"vor {(int)d.TotalMinutes} Minuten";
+        if (d < TimeSpan.FromDays(1)) return (int)d.TotalHours == 1 ? "vor 1 Stunde" : $"vor {(int)d.TotalHours} Stunden";
+        return (int)d.TotalDays == 1 ? "vor 1 Tag" : $"vor {(int)d.TotalDays} Tagen";
+    }
+
+    public static string Duration(TimeSpan d)
+        => d.TotalDays >= 1 ? $"{(int)d.TotalDays} d {d.Hours} h"
+         : d.TotalHours >= 1 ? $"{(int)d.TotalHours} h {d.Minutes} min"
+         : $"{Math.Max(1, (int)d.TotalMinutes)} min";
 }

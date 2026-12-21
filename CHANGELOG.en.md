@@ -3,6 +3,16 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.6.0] - 2026-12-21
+
+### Added
+- New device page: header with device icon, status, device type, customer and site, operating system and last signed-in user. On the right "Fernwartung" and a "…" menu (which now holds "Gerät entfernen").
+- Tabs "Übersicht" (overview) and "Hardware".
+- Availability: daily bars for 30 days, a timeline of the last 24 hours, an overall value and the latest outages of 5 minutes or more. It is based on the new connection history the server records from this version on (90 days).
+- General information: device type, OS version and build, boot time, time zone, manufacturer, model, serial number and domain or workgroup.
+- Tiles for agent status, site (changeable in place), tags, notes and storage (usage per drive).
+- For this the agent also reports manufacturer, model, serial number, signed-in user, boot time and drives (Windows via WMI).
+
 ## [0.5.0] - 2026-12-21
 
 ### Added

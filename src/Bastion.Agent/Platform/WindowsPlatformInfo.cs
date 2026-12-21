@@ -1,4 +1,6 @@
+using System.Management;
 using System.Runtime.Versioning;
+using Bastion.Shared.Contracts;
 using Microsoft.Win32;
 
 namespace Bastion.Agent.Platform;
@@ -38,4 +40,49 @@ internal sealed class WindowsPlatformInfo : IPlatformInfo
     }
 
     public long GetTotalMemoryBytes() => PlatformInfoFactory.FallbackTotalMemory();
+
+    public SystemDetailsDto GetDetails()
+    {
+        var cs = Wmi("SELECT Manufacturer, Model, UserName, Domain, PartOfDomain, PCSystemType FROM Win32_ComputerSystem");
+        var bios = Wmi("SELECT SerialNumber FROM Win32_BIOS");
+        var os = Wmi("SELECT ProductType FROM Win32_OperatingSystem");
+
+        using var key = Registry.LocalMachine.OpenSubKey(CurrentVersionKey);
+        var build = key?.GetValue("CurrentBuild") as string;
+        var ubr = key?.GetValue("UBR");
+        var displayVersion = key?.GetValue("DisplayVersion") as string;
+
+        var productType = Convert.ToInt32(os?["ProductType"] ?? 1);
+        var pcType = Convert.ToInt32(cs?["PCSystemType"] ?? 0);
+        var deviceType = productType != 1 ? "Server" : pcType == 2 ? "Laptop" : "Workstation";
+
+        var partOfDomain = cs?["PartOfDomain"] is true;
+        var domain = PlatformInfoFactory.Clean(cs?["Domain"] as string);
+
+        return new SystemDetailsDto(
+            Manufacturer: PlatformInfoFactory.Clean(cs?["Manufacturer"] as string),
+            Model: PlatformInfoFactory.Clean(cs?["Model"] as string),
+            SerialNumber: PlatformInfoFactory.Clean(bios?["SerialNumber"] as string),
+            Domain: domain is null ? null : partOfDomain ? domain : $"{domain} (Arbeitsgruppe)",
+            DeviceType: deviceType,
+            LastUser: PlatformInfoFactory.Clean(cs?["UserName"] as string),
+            BootTimeUtc: PlatformInfoFactory.BootTime(),
+            OsBuild: build is null ? null : ubr is int r ? $"{build}.{r}" : build,
+            OsDisplayVersion: displayVersion,
+            TimeZone: PlatformInfoFactory.TimeZoneLabel());
+    }
+
+    private static ManagementBaseObject? Wmi(string query)
+    {
+        try
+        {
+            using var searcher = new ManagementObjectSearcher(query);
+            using var results = searcher.Get();
+            return results.Cast<ManagementBaseObject>().FirstOrDefault();
+        }
+        catch (Exception ex) when (ex is ManagementException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 }

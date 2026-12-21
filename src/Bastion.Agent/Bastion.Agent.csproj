@@ -22,6 +22,8 @@
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.16" />
     <!-- JPEG-Kodierung für die Fernwartung (MIT-Lizenz). Native Teile je Plattform, beim Veröffentlichen nur die passende. -->
     <PackageReference Include="SkiaSharp" Version="4.159.0" />
+    <!-- WMI-Abfragen unter Windows (Hersteller, Modell, Seriennummer, angemeldeter Benutzer). -->
+    <PackageReference Include="System.Management" Version="10.0.16" />
     <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="4.159.0" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
     <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="4.159.0" />

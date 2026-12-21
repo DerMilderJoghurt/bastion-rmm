@@ -24,7 +24,9 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             CpuCores: Environment.ProcessorCount,
             TotalMemoryBytes: Safe(platform.GetTotalMemoryBytes, 0L),
             AgentVersion: AgentVersion,
-            RuntimeIdentifier: RuntimeInformation.RuntimeIdentifier);
+            RuntimeIdentifier: RuntimeInformation.RuntimeIdentifier,
+            Details: Safe<SystemDetailsDto?>(platform.GetDetails, null),
+            Drives: Safe<IReadOnlyList<DriveDto>?>(DriveCollector.Collect, null));
     }
 
     private T Safe<T>(Func<T> query, T fallback)

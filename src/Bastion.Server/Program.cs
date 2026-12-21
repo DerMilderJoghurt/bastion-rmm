@@ -128,6 +128,8 @@ var app = builder.Build();
 
 await DatabaseMigrator.MigrateAsync(app.Services, app.Logger);
 await app.Services.GetRequiredService<UpdateSigningKey>().InitializeAsync(app.Services, app.Logger);
+await using (var scope = app.Services.CreateAsyncScope())
+    await AvailabilityLog.CloseDanglingAsync(scope.ServiceProvider.GetRequiredService<BastionDbContext>());
 
 if (string.IsNullOrEmpty(app.Configuration["Bastion:Admin:Password"]))
     app.Logger.LogWarning("Bastion:Admin:Password ist nicht gesetzt. Anmeldung an der Weboberfläche ist nicht möglich.");

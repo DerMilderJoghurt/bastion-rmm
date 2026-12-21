@@ -29,6 +29,7 @@ public sealed class AgentHub(
         var id = AgentId;
         tracker.Connected(id, Context);
         await Groups.AddToGroupAsync(Context.ConnectionId, GroupFor(id));
+        await AvailabilityLog.OpenAsync(db, id, DateTimeOffset.UtcNow);
 
         var ip = Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString();
         await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s
@@ -51,6 +52,9 @@ public sealed class AgentHub(
     {
         var id = AgentId;
         tracker.Disconnected(id, Context.ConnectionId);
+        // Nur schließen, wenn keine zweite Verbindung (z. B. beim schnellen Wiederverbinden) offen ist.
+        if (!tracker.IsConnected(id))
+            await AvailabilityLog.CloseAsync(db, id, DateTimeOffset.UtcNow);
         logger.LogInformation("Agent {AgentId} getrennt", id);
         await base.OnDisconnectedAsync(exception);
     }
@@ -79,6 +83,33 @@ public sealed class AgentHub(
             .SetProperty(a => a.LastInventoryUtc, now)
             .SetProperty(a => a.LastSeenUtc, now));
 
+        if (inventory.Details is { } d)
+        {
+            await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s
+                .SetProperty(a => a.Manufacturer, ClipOrNull(d.Manufacturer, 128))
+                .SetProperty(a => a.Model, ClipOrNull(d.Model, 128))
+                .SetProperty(a => a.SerialNumber, ClipOrNull(d.SerialNumber, 128))
+                .SetProperty(a => a.Domain, ClipOrNull(d.Domain, 128))
+                .SetProperty(a => a.DeviceType, ClipOrNull(d.DeviceType, 32))
+                .SetProperty(a => a.BootTimeUtc, d.BootTimeUtc)
+                .SetProperty(a => a.OsBuild, ClipOrNull(d.OsBuild, 64))
+                .SetProperty(a => a.OsDisplayVersion, ClipOrNull(d.OsDisplayVersion, 64))
+                .SetProperty(a => a.TimeZone, ClipOrNull(d.TimeZone, 128)));
+            // Letzter Benutzer bleibt stehen, wenn gerade niemand angemeldet ist.
+            if (!string.IsNullOrWhiteSpace(d.LastUser))
+                await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s
+                    .SetProperty(a => a.LastUser, ClipOrNull(d.LastUser, 255))
+                    .SetProperty(a => a.LastUserSeenUtc, now));
+        }
+        if (inventory.Drives is { } drives)
+        {
+            var json = System.Text.Json.JsonSerializer.Serialize(drives.Take(32).Select(x => x with
+            {
+                Name = Clip(x.Name, 128), Label = ClipOrNull(x.Label, 128), Format = ClipOrNull(x.Format, 32),
+            }));
+            await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.DrivesJson, json));
+        }
+
         var offer = updateOffers.For(inventory.AgentVersion, inventory.RuntimeIdentifier);
         if (offer is not null)
         {
@@ -95,6 +126,9 @@ public sealed class AgentHub(
         if (deleted > 0)
             logger.LogInformation("Agent {AgentId} deinstalliert sich, Gerät entfernt", id);
     }
+
+    private static string? ClipOrNull(string? value, int max)
+        => string.IsNullOrWhiteSpace(value) ? null : Clip(value.Trim(), max);
 
     private static string Clip(string? value, int max = MaxText)
         => string.IsNullOrEmpty(value) ? "" : value.Length <= max ? value : value[..max];
