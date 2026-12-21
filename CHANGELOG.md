@@ -3,6 +3,11 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.4.1] - 2026-12-21
+
+### Behoben
+- Docker-Image: Ohne `--build-arg VERSION=…` wurden Server und Agents fälschlich als Version 0.1.0 gebaut. Jetzt gilt ohne Build-Argument die Version aus `Directory.Build.props`. Agents, die als 0.1.0 installiert wurden, enthalten bereits das Auto-Update und aktualisieren sich mit diesem Image selbst auf 0.4.1.
+
 ## [0.4.0] - 2026-12-21
 
 ### Neu

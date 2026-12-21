@@ -3,7 +3,8 @@
 # ---- Build (läuft auf der Plattform des Builders, erzeugt Code für die Zielplattform) ----
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG TARGETARCH
-ARG VERSION=0.1.0
+# Leer = Version aus Directory.Build.props. Mit --build-arg VERSION=x.y.z überschreibbar (CI).
+ARG VERSION=
 ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 WORKDIR /src
 
@@ -15,11 +16,12 @@ RUN dotnet restore src/Bastion.Server/Bastion.Server.csproj -a $TARGETARCH
 COPY src/Bastion.Shared/ src/Bastion.Shared/
 COPY src/Bastion.Server/ src/Bastion.Server/
 RUN dotnet publish src/Bastion.Server/Bastion.Server.csproj -c Release -a $TARGETARCH \
-      --no-restore -o /app -p:Version=$VERSION -p:UseAppHost=false
+      --no-restore -o /app ${VERSION:+-p:Version=$VERSION} -p:UseAppHost=false
 
 # ---- Agent-Pakete für alle Plattformen (einmal gebaut, für beide Image-Architekturen gleich) ----
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS agents
-ARG VERSION=0.1.0
+# Leer = Version aus Directory.Build.props. Mit --build-arg VERSION=x.y.z überschreibbar (CI).
+ARG VERSION=
 ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 RUN apt-get update && apt-get install -y --no-install-recommends zip && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
@@ -31,7 +33,7 @@ COPY packaging/ packaging/
 RUN set -eu; mkdir -p /packages; \
     for rid in win-x64 win-arm64 linux-x64 linux-arm64 osx-x64 osx-arm64; do \
       out=/out/$rid; \
-      dotnet publish src/Bastion.Agent/Bastion.Agent.csproj -c Release -r $rid -o $out -p:Version=$VERSION; \
+      dotnet publish src/Bastion.Agent/Bastion.Agent.csproj -c Release -r $rid -o $out ${VERSION:+-p:Version=$VERSION}; \
       case $rid in \
         win-*)   cp packaging/windows/* $out/ && (cd $out && zip -qr /packages/bastion-agent-$rid.zip .) ;; \
         linux-*) cp packaging/linux/* $out/ ;; \
