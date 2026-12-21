@@ -97,6 +97,7 @@ public sealed class AuditLog(BastionDbContext db, IHttpContextAccessor http, Tim
         "device.uninstall" => "Agent-Deinstallation angefordert",
         "device.remove.cancel" => "Entfernen abgebrochen",
         "device.site" => "Standort geändert",
+        "device.contact" => "Ansprechpartner geändert",
         "device.inventory" => "Inventar angefordert",
         "device.restart" => "Neustart ausgelöst",
         "device.shutdown" => "Herunterfahren ausgelöst",

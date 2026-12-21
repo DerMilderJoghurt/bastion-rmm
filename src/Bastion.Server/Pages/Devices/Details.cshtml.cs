@@ -68,6 +68,36 @@ public sealed partial class DetailsModel(
     public string Tab { get; private set; } = "overview";
     public AvailabilityReport Availability { get; private set; } = AvailabilityReport.Build([], DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, TimeZoneInfo.Local);
     public IReadOnlyList<DriveDto> Drives { get; private set; } = [];
+    /// <summary>Zustand aus dem letzten Inventar (Windows-Update, Neustart, wiederkehrende Fehler).</summary>
+    public AgentHealthDto? Health { get; private set; }
+    /// <summary>Mögliche Ansprechpartner: aktive Bastion-Benutzer.</summary>
+    public IReadOnlyList<(Guid Id, string Name)> ContactOptions { get; private set; } = [];
+    public string? ContactName { get; private set; }
+
+    /// <summary>Inventar gilt als überfällig, wenn es länger als zwei Intervalle her ist.</summary>
+    public bool InventoryOverdue => Device.LastInventoryUtc is not { } last || DateTimeOffset.UtcNow - last > 2 * Bastion.Shared.Contracts.AgentProtocol.InventoryInterval + TimeSpan.FromMinutes(5);
+
+    /// <summary>Anzeigename eines Laufwerks oder einer Partition ohne Buchstaben.</summary>
+    public static string DriveTitle(DriveDto d) => d.Kind switch
+    {
+        "efi" => d.Label ?? "EFI-Systempartition",
+        "recovery" => d.Label ?? "Wiederherstellungspartition",
+        "volume" => d.Label ?? "Volume ohne Laufwerksbuchstaben",
+        _ => d.Label ?? (d.Name.EndsWith(':') ? d.Name + "\\" : d.Name),
+    };
+
+    /// <summary>Windows-Update-Einstellung als Text und Badge-Stil.</summary>
+    public static (string Text, string Style)? WindowsUpdateText(string? mode) => mode switch
+    {
+        "default" => ("Automatisch", "ok"),
+        "scheduled" => ("Automatisch nach Plan", "ok"),
+        "download" => ("Nur herunterladen", "warn"),
+        "notify" => ("Nur benachrichtigen", "warn"),
+        "local" => ("Lokal festgelegt", "warn"),
+        "blocked" => ("Windows-Automatik gesperrt", "info"),
+        "disabled" => ("Update-Dienst deaktiviert", "bad"),
+        _ => null,
+    };
 
     public const int MaxTags = 20;
     public const int MaxTagLength = 40;
@@ -186,6 +216,19 @@ public sealed partial class DetailsModel(
         && UpdateSignature.CompareVersions(AgentUpdateOffers.PackageVersion, Device.AgentVersion) > 0
             ? AgentUpdateOffers.PackageVersion : null;
 
+    public async Task<IActionResult> OnPostContactAsync(Guid id, Guid? contact, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEdit, track: true, ct);
+        if (agent is null) return denied!;
+        var user = contact is { } uid ? await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == uid, ct) : null;
+        if (contact is not null && user is null) return RedirectToPage(new { id });
+        agent.ContactUserId = user?.Id;
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("device.contact", agent.Hostname,
+            user is null ? "kein fester Ansprechpartner" : (user.DisplayName.Length > 0 ? user.DisplayName : user.Username), ct);
+        return RedirectToPage(new { id });
+    }
+
     public async Task<IActionResult> OnPostNotesAsync(Guid id, string? notes, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEdit, track: false, ct);
@@ -279,6 +322,17 @@ public sealed partial class DetailsModel(
                 : System.Text.Json.JsonSerializer.Deserialize<List<DriveDto>>(agent.DrivesJson) ?? [];
         }
         catch (System.Text.Json.JsonException) { Drives = []; }
+        try
+        {
+            Health = string.IsNullOrEmpty(agent.HealthJson) ? null : System.Text.Json.JsonSerializer.Deserialize<AgentHealthDto>(agent.HealthJson);
+        }
+        catch (System.Text.Json.JsonException) { Health = null; }
+
+        var users = await db.Users.AsNoTracking().Where(u => !u.Disabled || u.Id == agent.ContactUserId)
+            .OrderBy(u => u.DisplayName == "" ? u.Username : u.DisplayName)
+            .Select(u => new { u.Id, u.Username, u.DisplayName }).ToListAsync(ct);
+        ContactOptions = users.Select(u => (u.Id, u.DisplayName.Length > 0 ? u.DisplayName : u.Username)).ToList();
+        ContactName = ContactOptions.FirstOrDefault(u => u.Id == agent.ContactUserId).Name;
     }
 
     /// <summary>"vor 57 Sekunden", "vor 3 Minuten", …</summary>

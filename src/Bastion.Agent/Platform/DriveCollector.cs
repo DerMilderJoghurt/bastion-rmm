@@ -1,3 +1,4 @@
+using System.Management;
 using Bastion.Shared.Contracts;
 
 namespace Bastion.Agent.Platform;
@@ -12,6 +13,12 @@ public static class DriveCollector
 
     public static IReadOnlyList<DriveDto> Collect()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            // Speicherverwaltung zeigt auch Partitionen ohne Buchstaben und SSDs. Fehlt sie (ältere Systeme): DriveInfo.
+            try { if (WindowsVolumes.Collect() is { } volumes) return volumes; }
+            catch (Exception ex) when (ex is ManagementException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException) { }
+        }
         var system = SystemRoot();
         var result = new List<DriveDto>();
         var seen = new HashSet<(long, long)>();

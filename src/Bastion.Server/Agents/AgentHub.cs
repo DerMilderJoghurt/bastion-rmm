@@ -120,6 +120,20 @@ public sealed class AgentHub(
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.NetworkJson, json));
         }
 
+        if (inventory.Health is { } health)
+        {
+            var json = System.Text.Json.JsonSerializer.Serialize(health with
+            {
+                WindowsUpdate = ClipOrNull(health.WindowsUpdate, 32),
+                RebootReasons = health.RebootReasons?.Take(8).Select(r => Clip(r, 64)).ToList(),
+                Problems = health.Problems?.Take(10).Select(p => p with
+                {
+                    Level = Clip(p.Level, 8), Source = Clip(p.Source, 64), Message = Clip(p.Message, 400), Count = Math.Max(0, p.Count),
+                }).ToList(),
+            });
+            await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.HealthJson, json));
+        }
+
         var offer = updateOffers.For(inventory.AgentVersion, inventory.RuntimeIdentifier);
         if (offer is not null)
         {

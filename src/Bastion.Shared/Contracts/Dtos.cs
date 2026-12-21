@@ -24,7 +24,25 @@ public sealed record InventoryDto(
     string? RuntimeIdentifier = null,
     SystemDetailsDto? Details = null,
     IReadOnlyList<DriveDto>? Drives = null,
-    IReadOnlyList<NetworkAdapterDto>? Network = null);
+    IReadOnlyList<NetworkAdapterDto>? Network = null,
+    AgentHealthDto? Health = null);
+
+/// <summary>Zustand des Agents und des Geräts für die Geräteseite (ab 0.17.0).</summary>
+/// <param name="WindowsUpdate">
+/// Automatische Updates laut Richtlinie: "default", "disabled" (Dienst aus), "blocked" (NoAutoUpdate),
+/// "notify", "download", "scheduled", "local". Leer außerhalb von Windows.
+/// </param>
+/// <param name="RebootPending">Das System wartet auf einen Neustart (z. B. nach Updates).</param>
+/// <param name="RebootReasons">Woran der ausstehende Neustart erkannt wurde.</param>
+/// <param name="Problems">Warnungen und Fehler, die sich im Beobachtungsfenster wiederholt haben.</param>
+public sealed record AgentHealthDto(
+    string? WindowsUpdate,
+    bool? RebootPending,
+    IReadOnlyList<string>? RebootReasons,
+    IReadOnlyList<AgentProblemDto>? Problems);
+
+/// <summary>Wiederkehrende Warnung oder wiederkehrender Fehler aus dem Agent-Log.</summary>
+public sealed record AgentProblemDto(string Level, string Source, string Message, int Count, DateTimeOffset LastUtc);
 
 /// <summary>Netzwerkkarte mit MAC-Adresse (für Wake-on-LAN) und IPv4-Adressen.</summary>
 public sealed record NetworkAdapterDto(string Name, string Mac, IReadOnlyList<string> IPv4, bool Up);
@@ -45,7 +63,11 @@ public sealed record SystemDetailsDto(
     string? TimeZone);
 
 /// <summary>Ein festes Laufwerk bzw. Dateisystem.</summary>
-public sealed record DriveDto(string Name, string? Label, string? Format, long TotalBytes, long FreeBytes, bool IsSystem);
+/// <param name="Name">Laufwerk ("C:") bzw. Einhängepunkt; bei Partitionen ohne Buchstaben leer.</param>
+/// <param name="Ssd">Liegt auf einer SSD (nur Windows).</param>
+/// <param name="Kind">Bei Partitionen ohne Buchstaben: "efi", "recovery" oder "volume" (ab 0.17.0).</param>
+public sealed record DriveDto(string Name, string? Label, string? Format, long TotalBytes, long FreeBytes, bool IsSystem,
+    bool Ssd = false, string? Kind = null);
 
 /// <summary>Eckdaten des Servers, die der Agent beim Verbinden erhält.</summary>
 /// <param name="UpdatePublicKey">Öffentlicher Ed25519-Schlüssel (Base64), mit dem der Server Updates signiert.</param>

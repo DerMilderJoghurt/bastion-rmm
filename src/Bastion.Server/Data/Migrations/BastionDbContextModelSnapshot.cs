@@ -46,6 +46,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("boot_time_utc");
 
+                    b.Property<Guid?>("ContactUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("contact_user_id");
+
                     b.Property<int>("CpuCores")
                         .HasColumnType("integer")
                         .HasColumnName("cpu_cores");
@@ -78,6 +82,10 @@ namespace Bastion.Server.Data.Migrations
                     b.Property<string>("DrivesJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("drives_json");
+
+                    b.Property<string>("HealthJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("health_json");
 
                     b.Property<string>("Hostname")
                         .IsRequired()
@@ -212,6 +220,9 @@ namespace Bastion.Server.Data.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_agents");
+
+                    b.HasIndex("ContactUserId")
+                        .HasDatabaseName("ix_agents_contact_user_id");
 
                     b.HasIndex("Hostname")
                         .HasDatabaseName("ix_agents_hostname");
@@ -699,11 +710,19 @@ namespace Bastion.Server.Data.Migrations
 
             modelBuilder.Entity("Bastion.Server.Data.AgentEntity", b =>
                 {
+                    b.HasOne("Bastion.Server.Data.UserEntity", "ContactUser")
+                        .WithMany()
+                        .HasForeignKey("ContactUserId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_agents_users_contact_user_id");
+
                     b.HasOne("Bastion.Server.Data.SiteEntity", "Site")
                         .WithMany("Agents")
                         .HasForeignKey("SiteId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_agents_sites_site_id");
+
+                    b.Navigation("ContactUser");
 
                     b.Navigation("Site");
                 });

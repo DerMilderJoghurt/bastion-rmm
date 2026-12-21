@@ -3,6 +3,18 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.17.0] - 2026-12-22
+
+### Neu
+- Geräteseite, rechte Spalte nach Vorlage: Agent-Status zeigt „Agent OK“ bzw. „Agent meldet Fehler“ mit Zeitpunkt des letzten Berichts, wiederkehrende Warnungen und Fehler aus dem Agent-Log (mindestens 3-mal in 24 Stunden), den installierten Agent mit Windows-Update-Einstellung (z. B. „Windows-Automatik gesperrt“, „Nur benachrichtigen“, „Update-Dienst deaktiviert“) und die Inventarisierung mit Status „Bereit“ oder „Überfällig“ und letztem Lauf.
+- Karte „Neustart-Status“: ausstehender Neustart (Windows-Update, Windows-Komponenten, Dateiersetzungen, Umbenennung; unter Linux /var/run/reboot-required), nächster geplanter Neustart und letzter Start.
+- Karte „Ansprechpartner“: fester Ansprechpartner aus den Bastion-Benutzern, Änderungen stehen im Protokoll.
+- Speicher: unter Windows auch Partitionen ohne Laufwerksbuchstaben (EFI-Systempartition, Wiederherstellungspartition, sonstige Volumes) mit Kennzeichen SYSTEM und SSD sowie Dateisystem. Laufwerke mit Bezeichnung zeigen den Namen und darunter den Laufwerksbuchstaben.
+
+### Hinweise
+- Die neuen Angaben kommen mit dem nächsten Inventar nach dem Agent-Update (spätestens nach einer Stunde oder über „Inventarisieren“).
+- Datenbank-Migration `DeviceSidebar` (Spalten `health_json`, `contact_user_id`), läuft beim Start automatisch.
+
 ## [0.16.0] - 2026-12-22
 
 ### Neu

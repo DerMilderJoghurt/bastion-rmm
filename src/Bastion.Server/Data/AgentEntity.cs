@@ -67,7 +67,13 @@ public sealed class AgentEntity
 
     public bool InMaintenance(DateTimeOffset now) => MaintenanceUntilUtc is { } until && until > now;
 
+    /// <summary>Agent-Zustand als JSON (AgentHealthDto: Windows-Update, ausstehender Neustart, wiederkehrende Fehler; ab 0.17.0).</summary>
+    public string? HealthJson { get; set; }
+
     // ---- Vom Admin gepflegt ----
+    /// <summary>Fester Ansprechpartner (Bastion-Benutzer) für das Gerät.</summary>
+    public Guid? ContactUserId { get; set; }
+    public UserEntity? ContactUser { get; set; }
     public string Notes { get; set; } = "";
     public List<string> Tags { get; set; } = [];
 }

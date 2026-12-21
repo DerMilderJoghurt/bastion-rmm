@@ -846,3 +846,29 @@ label.button input[hidden] { display: none; }
 .notice.ok-box { background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
 .meter > span.busy { animation: files-busy 1.2s ease-in-out infinite alternate; }
 @keyframes files-busy { from { margin-left: 0; } to { margin-left: 65%; } }
+/* ---------- Geräteseite, rechte Spalte (0.17.0) ---------- */
+.badge.ok { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+.badge.warn { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+.badge.bad { background: var(--bad-soft); color: var(--bad); border-color: transparent; }
+.badge.info { background: color-mix(in srgb, #3b82f6 18%, transparent); color: #60a5fa; border-color: transparent; }
+.badge.dark { background: #0d1117; color: #f5f7fa; border-color: #2a3240; }
+.agent-state { flex-wrap: wrap; }
+.agent-state.warn svg { color: var(--warn); }
+.agent-problems { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; font-size: 12.5px; }
+.agent-problems li { display: flex; gap: 6px; padding: 5px 8px; border-radius: 7px; background: var(--warn-soft); }
+.agent-problems li.bad { background: var(--bad-soft); }
+.agent-problems .count { font-weight: 650; font-variant-numeric: tabular-nums; flex: none; }
+.agent-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+.agent-cols h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: 13px; flex-wrap: wrap; }
+.agent-cols h3 svg { width: 15px; height: 15px; color: var(--muted); }
+.agent-cols p { margin: 0 0 3px; }
+@media (max-width: 520px) { .agent-cols { grid-template-columns: 1fr; } }
+p.with-icon { display: flex; align-items: center; gap: 6px; }
+p.with-icon svg, .reboot-pending svg { width: 15px; height: 15px; flex: none; }
+.reboot-pending { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 7px; background: var(--warn-soft); color: var(--warn); font-size: 12.5px; }
+.hint { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--line); color: var(--faint); font-size: 10px; font-weight: 650; cursor: help; margin-left: 4px; }
+.drive-path { display: block; margin-top: 3px; }
+.agent-cols .badge, .drive-head .badge { white-space: nowrap; }
+.agent-cols p .badge { margin-top: 3px; }
+.drive-head { flex-wrap: wrap; row-gap: 3px; }
+.drive-size { white-space: nowrap; }

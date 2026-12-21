@@ -6,7 +6,7 @@ using Bastion.Shared.Contracts;
 namespace Bastion.Agent.Services;
 
 /// <summary>Sammelt das Basis-Inventar des Geräts.</summary>
-public sealed class InventoryCollector(IPlatformInfo platform, ILogger<InventoryCollector> logger)
+public sealed class InventoryCollector(IPlatformInfo platform, ILogger<InventoryCollector> logger, Bastion.Agent.Actions.LogBuffer? log = null)
 {
     public static string AgentVersion { get; } =
         typeof(InventoryCollector).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
@@ -27,7 +27,18 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             RuntimeIdentifier: RuntimeInformation.RuntimeIdentifier,
             Details: Safe<SystemDetailsDto?>(platform.GetDetails, null),
             Drives: Safe<IReadOnlyList<DriveDto>?>(DriveCollector.Collect, null),
-            Network: Safe<IReadOnlyList<NetworkAdapterDto>?>(NetworkCollector.Collect, null));
+            Network: Safe<IReadOnlyList<NetworkAdapterDto>?>(NetworkCollector.Collect, null),
+            Health: Safe<AgentHealthDto?>(Health, null));
+    }
+
+    private AgentHealthDto Health()
+    {
+        var reasons = Safe(DeviceHealth.RebootReasons, (IReadOnlyList<string>?)null);
+        return new AgentHealthDto(
+            WindowsUpdate: Safe(DeviceHealth.WindowsUpdateMode, null),
+            RebootPending: reasons is null ? null : reasons.Count > 0,
+            RebootReasons: reasons,
+            Problems: log?.RecurringProblems() ?? []);
     }
 
     private T Safe<T>(Func<T> query, T fallback)

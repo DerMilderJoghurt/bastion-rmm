@@ -47,6 +47,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.TimeZone).HasMaxLength(128);
             e.Property(x => x.DrivesJson).HasColumnType("jsonb");
             e.Property(x => x.NetworkJson).HasColumnType("jsonb");
+            e.Property(x => x.HealthJson).HasColumnType("jsonb");
+            e.HasOne(x => x.ContactUser).WithMany().HasForeignKey(x => x.ContactUserId).OnDelete(DeleteBehavior.SetNull);
             e.Property(x => x.DeviceTypeOverride).HasMaxLength(32);
             e.Property(x => x.MaintenanceNote).HasMaxLength(500);
             e.Property(x => x.ScheduledRestartBy).HasMaxLength(255);

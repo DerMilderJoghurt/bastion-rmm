@@ -285,8 +285,8 @@
                             {
                                 var used = drive.TotalBytes > 0 ? 100.0 * (drive.TotalBytes - drive.FreeBytes) / drive.TotalBytes : 0;
                                 <tr>
-                                    <td class="mono">@drive.Name @if (drive.IsSystem) { <span class="badge">System</span> }</td>
-                                    <td>@(drive.Label ?? "–")</td>
+                                    <td class="mono">@(drive.Name.Length > 0 ? drive.Name : "–") @if (drive.IsSystem) { <span class="badge info">System</span> } @if (drive.Ssd) { <span class="badge dark">SSD</span> }</td>
+                                    <td>@Bastion.Server.Pages.Devices.DetailsModel.DriveTitle(drive)</td>
                                     <td>@(drive.Format ?? "–")</td>
                                     <td>@Bastion.Server.Pages.IndexModel.FormatBytes(drive.TotalBytes)</td>
                                     <td>@Bastion.Server.Pages.IndexModel.FormatBytes(drive.FreeBytes)</td>
@@ -424,24 +424,81 @@ else
     <aside class="device-side">
         <section class="card tile">
             <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4" /></svg> Agent-Status</h2>
-            <div class="agent-state @(Model.Online ? "ok" : "off")">
-                @if (Model.Online)
-                {
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8 12l3 3 5-6" /></svg>
-                    <strong>Agent verbunden</strong>
-                }
-                else
+            @{
+                var problems = Model.Health?.Problems ?? [];
+                var stateClass = !Model.Online ? "off" : problems.Count > 0 ? "warn" : "ok";
+                var wu = Bastion.Server.Pages.Devices.DetailsModel.WindowsUpdateText(Model.Health?.WindowsUpdate);
+            }
+            <div class="agent-state @stateClass">
+                @if (!Model.Online)
                 {
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9 9l6 6M15 9l-6 6" /></svg>
                     <strong>Agent nicht verbunden</strong>
                 }
+                else if (problems.Count > 0)
+                {
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 16H3z" /><path d="M12 10v4M12 17h.01" /></svg>
+                    <strong>Agent meldet Fehler</strong>
+                }
+                else
+                {
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8 12l3 3 5-6" /></svg>
+                    <strong>Agent OK</strong>
+                }
+                @if (d.LastInventoryUtc is not null) { <span class="muted fine" title="Zeitpunkt des letzten Statusberichts">gemeldet @Local(d.LastInventoryUtc, "dd.MM.yyyy HH:mm:ss")</span> }
             </div>
-            <dl class="mini">
-                <dt>Version</dt><dd class="mono">@d.AgentVersion</dd>
-                <dt>Letzter Kontakt</dt><dd title="@Local(d.LastSeenUtc, "dd.MM.yyyy HH:mm:ss")">@Bastion.Server.Pages.Devices.DetailsModel.Ago(d.LastSeenUtc)</dd>
-                <dt>Inventar</dt><dd title="@Local(d.LastInventoryUtc, "dd.MM.yyyy HH:mm:ss")">@Bastion.Server.Pages.Devices.DetailsModel.Ago(d.LastInventoryUtc)</dd>
-            </dl>
-            @if (Model.PendingUpdate is { } upd) { <p class="muted fine">Update auf @upd folgt automatisch.</p> }
+            @if (Model.Health is null)
+            {
+                <p class="muted fine">Der Agent meldet seinen Zustand ab Version 0.17.0.</p>
+            }
+            else if (problems.Count == 0)
+            {
+                <p class="muted">Keine wiederkehrenden Fehler in den letzten 24 Stunden.</p>
+            }
+            else
+            {
+                <ul class="agent-problems">
+                    @foreach (var problem in problems)
+                    {
+                        <li class="@(problem.Level is "ERROR" or "CRIT" ? "bad" : "warn")" title="@problem.Source · zuletzt @Local(problem.LastUtc, "dd.MM.yyyy HH:mm:ss")">
+                            <span class="count">@(problem.Count)×</span> <span>@problem.Message</span>
+                        </li>
+                    }
+                </ul>
+            }
+            <div class="agent-cols">
+                <div>
+                    <h3 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20v-8M8 8a5.7 5.7 0 0 1 8 0M5 5a10 10 0 0 1 14 0" /><circle cx="12" cy="11" r="1" /></svg> Installierter Agent</h3>
+                    <p class="muted fine">Version <span class="mono">@d.AgentVersion</span></p>
+                    <p class="muted fine" title="@Local(d.LastSeenUtc, "dd.MM.yyyy HH:mm:ss")">Letzter Kontakt @Bastion.Server.Pages.Devices.DetailsModel.Ago(d.LastSeenUtc)</p>
+                    @if (wu is { } w) { <p class="muted fine">Windows-Update: <span class="badge @w.Style">@w.Text</span></p> }
+                    @if (Model.PendingUpdate is { } upd) { <p class="muted fine">Update auf @upd folgt automatisch.</p> }
+                </div>
+                <div>
+                    <h3 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Inventarisierung
+                        @if (Model.InventoryOverdue) { <span class="badge warn">Überfällig</span> } else { <span class="badge ok">Bereit</span> }</h3>
+                    <p class="muted fine" title="@Bastion.Server.Pages.Devices.DetailsModel.Ago(d.LastInventoryUtc)">Letzter Lauf @Local(d.LastInventoryUtc, "dd.MM.yyyy HH:mm:ss")</p>
+                    <p class="muted fine">Stündlich und bei jeder Verbindung</p>
+                </div>
+            </div>
+        </section>
+
+        <section class="card tile">
+            <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 7a8 8 0 1 0 11.4 0" /></svg> Neustart-Status</h2>
+            @if (Model.Health?.RebootPending == true)
+            {
+                <p class="reboot-pending"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 16H3z" /><path d="M12 10v4M12 17h.01" /></svg>
+                    Neustart ausstehend@(Model.Health.RebootReasons is { Count: > 0 } why ? $" ({string.Join(", ", why)})" : "")</p>
+            }
+            @if (d.ScheduledRestartUtc is { } nextRestart)
+            {
+                <p class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg> Nächster geplanter Neustart: @Local(nextRestart, "dd.MM.yyyy, HH:mm")</p>
+            }
+            else
+            {
+                <p class="muted with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg> Kein Neustart geplant</p>
+            }
+            @if (d.BootTimeUtc is { } boot) { <p class="muted fine">Letzter Start @Local(boot, "dd.MM.yyyy, HH:mm") (@Bastion.Server.Pages.Devices.DetailsModel.Ago(boot).Replace("vor ", "seit "))</p> }
         </section>
 
         <section class="card tile" id="standort">
@@ -472,6 +529,21 @@ else
                     <noscript><button type="submit" class="button secondary">Speichern</button></noscript>
                 </form>
             }
+        </section>
+
+        <section class="card tile" id="ansprechpartner">
+            <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="4" /><path d="M3 20a7 7 0 0 1 14 0M19 8v6M16 11h6" /></svg> Ansprechpartner
+                <span class="hint" data-tip="Wer sich bei Fragen zu diesem Gerät kümmert. Zur Auswahl stehen die Benutzer von Bastion.">i</span></h2>
+            <form method="post" asp-page-handler="Contact">
+                <select name="contact" class="select" onchange="this.form.submit()" aria-label="Ansprechpartner" disabled="@(!Model.CanEdit)">
+                    <option value="" selected="@(d.ContactUserId is null)">Kein fester Ansprechpartner</option>
+                    @foreach (var u in Model.ContactOptions)
+                    {
+                        <option value="@u.Id" selected="@(u.Id == d.ContactUserId)">@u.Name</option>
+                    }
+                </select>
+                <noscript><button type="submit" class="button secondary">Speichern</button></noscript>
+            </form>
         </section>
 
         <section class="card tile">
@@ -543,12 +615,14 @@ else
                 var pct = drive.TotalBytes > 0 ? 100.0 * used / drive.TotalBytes : 0;
                 <div class="drive">
                     <div class="drive-head">
-                        <span class="mono">@drive.Name</span>
-                        @if (drive.IsSystem) { <span class="badge">System</span> }
-                        @if (drive.Format is not null) { <span class="muted fine">@drive.Format</span> }
-                        <span class="drive-size">@Bastion.Server.Pages.IndexModel.FormatBytes(used) / @Bastion.Server.Pages.IndexModel.FormatBytes(drive.TotalBytes)</span>
+                        <strong>@Bastion.Server.Pages.Devices.DetailsModel.DriveTitle(drive)</strong>
+                        @if (drive.IsSystem) { <span class="badge info">System</span> }
+                        @if (drive.Ssd) { <span class="badge dark">SSD</span> }
+                        @if (drive.Format is not null) { <span class="muted fine mono">@drive.Format</span> }
+                        <span class="drive-size mono">@Bastion.Server.Pages.IndexModel.FormatBytes(used) / @Bastion.Server.Pages.IndexModel.FormatBytes(drive.TotalBytes)</span>
                     </div>
                     <span class="meter"><span class="@(pct >= 90 ? "bad" : pct >= 80 ? "warn" : "")" style="width:@pct.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)%"></span></span>
+                    @if (drive.Kind is null && drive.Name.Length > 0) { <span class="muted fine mono drive-path">@(drive.Name.EndsWith(':') ? drive.Name + "\\" : drive.Name)</span> }
                 </div>
             }
         </section>

@@ -3,6 +3,18 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.17.0] - 2026-12-22
+
+### Added
+- Device page right column after the template: agent status shows "Agent OK" or "Agent reports errors" with the time of the last report, recurring warnings and errors from the agent log (at least 3 times in 24 hours), the installed agent with the Windows Update setting (e.g. "automatic updates blocked", "notify only", "update service disabled") and inventory with status "ready" or "overdue" and last run.
+- "Restart status" card: pending restart (Windows Update, Windows components, file rename operations, rename; on Linux /var/run/reboot-required), next scheduled restart and last boot.
+- "Contact" card: fixed contact person chosen from Bastion users, changes are audited.
+- Storage: on Windows also partitions without a drive letter (EFI system partition, recovery partition, other volumes) with SYSTEM and SSD markers and file system. Labelled drives show the label with the drive letter below.
+
+### Notes
+- The new details arrive with the next inventory after the agent update (within an hour or via "Inventory").
+- Database migration `DeviceSidebar` (columns `health_json`, `contact_user_id`), applied automatically on start.
+
 ## [0.16.0] - 2026-12-22
 
 ### Added
