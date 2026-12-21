@@ -6,7 +6,7 @@
     <LangVersion>latest</LangVersion>
     <DebugType>embedded</DebugType>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <Version>0.1.1</Version>
+    <Version>0.2.0</Version>
     <Company>Bastion RMM</Company>
     <Product>Bastion RMM</Product>
   </PropertyGroup>

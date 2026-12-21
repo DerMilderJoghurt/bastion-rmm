@@ -3,6 +3,14 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.2.0] - 2026-12-21
+
+### Added
+- New web interface design: sidebar navigation, top bar, key figures (total, online and offline devices) and the device list as a card. The look is inspired by OpenRMM but uses its own colours, its own logo and its own code.
+- The installed server version is shown at the bottom left of the sidebar and on the login page.
+- Toggle between light and dark theme (dark is the default, the choice is stored in the browser).
+- On narrow screens the sidebar opens from a menu button.
+
 ## [0.1.1] - 2026-12-21
 
 ### Fixed

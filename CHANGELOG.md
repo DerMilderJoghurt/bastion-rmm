@@ -3,6 +3,14 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.2.0] - 2026-12-21
+
+### Neu
+- Neues Design der Weboberfläche: Seitenleiste mit Navigation, Kopfzeile, Kennzahlen (Geräte gesamt, online, offline) und Geräteliste als Karte. Die Gestaltung orientiert sich an OpenRMM, nutzt aber eigene Farben, ein eigenes Logo und eigenen Code.
+- Unten links in der Seitenleiste und auf der Anmeldeseite steht die installierte Server-Version.
+- Umschalter für helles und dunkles Farbschema (Dunkel ist Standard, die Wahl bleibt im Browser gespeichert).
+- Auf schmalen Bildschirmen klappt die Seitenleiste über ein Menü auf.
+
 ## [0.1.1] - 2026-12-21
 
 ### Behoben

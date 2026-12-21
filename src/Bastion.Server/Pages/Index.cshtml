@@ -7,9 +7,33 @@
     <meta http-equiv="refresh" content="15" />
 }
 
+@{
+    var online = Model.Devices.Count(d => d.Online);
+}
 <div class="page-head">
-    <h1>Geräte</h1>
-    <p class="summary">@Model.Devices.Count(d => d.Online) von @Model.Devices.Count online</p>
+    <div>
+        <h1>Geräte</h1>
+        <p class="summary">@online von @Model.Devices.Count online</p>
+    </div>
+    <a class="button" href="/install">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        Agent installieren
+    </a>
+</div>
+
+<div class="stats">
+    <div class="stat accent">
+        <div class="stat-label"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></svg>Geräte gesamt</div>
+        <div class="stat-value">@Model.Devices.Count</div>
+    </div>
+    <div class="stat ok">
+        <div class="stat-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>Online</div>
+        <div class="stat-value">@online</div>
+    </div>
+    <div class="stat off">
+        <div class="stat-label"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M8.5 15.5l7-7" /></svg>Offline</div>
+        <div class="stat-value">@(Model.Devices.Count - online)</div>
+    </div>
 </div>
 
 @if (Model.SelfSigned)
@@ -27,6 +51,9 @@
 }
 else
 {
+    <section class="card">
+    <div class="card-head"><h2>Alle Geräte</h2><span class="muted">Aktualisiert sich alle 15 Sekunden</span></div>
+    <div class="table-scroll">
     <table class="devices">
         <thead>
             <tr>
@@ -48,10 +75,12 @@ else
                     <td>@d.OsDescription <span class="muted">@d.Architecture</span></td>
                     <td>@d.CpuModel <span class="muted">(@d.CpuCores Kerne)</span></td>
                     <td>@IndexModel.FormatBytes(d.TotalMemoryBytes)</td>
-                    <td>@d.AgentVersion</td>
+                    <td class="mono">@d.AgentVersion</td>
                     <td>@(d.LastSeenUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss") ?? "nie")</td>
                 </tr>
             }
         </tbody>
     </table>
+    </div>
+    </section>
 }
