@@ -41,3 +41,18 @@ button { font: inherit; padding: .45rem .9rem; border-radius: 6px; border: 1px s
 .notice { background: var(--panel); border: 1px solid var(--border); border-left: 4px solid #d29922; border-radius: 8px; padding: .8rem 1rem; margin-bottom: 1rem; font-size: .9rem; line-height: 1.5; }
 .notice code { font-size: .85em; }
 .thumb { display: block; margin-top: .3rem; word-break: break-all; user-select: all; }
+.topbar { gap: 1.5rem; }
+.nav { display: flex; gap: 1.2rem; margin-right: auto; }
+.nav a, .empty a { color: var(--accent); text-decoration: none; font-size: .95rem; }
+.nav a:hover { text-decoration: underline; }
+h2 { font-size: 1.1rem; margin: 0 0 .8rem; }
+.intro { line-height: 1.5; max-width: 70rem; }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.2rem; margin-bottom: 1rem; }
+.package + .package { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+.package-head { display: flex; flex-wrap: wrap; gap: .8rem; align-items: center; }
+.arch { font-weight: 600; min-width: 7rem; }
+.button { display: inline-block; padding: .4rem .8rem; border-radius: 6px; background: var(--accent); color: #fff; text-decoration: none; font-size: .9rem; }
+.hash { font-size: .8em; word-break: break-all; }
+.command { display: flex; gap: .5rem; align-items: flex-start; margin-top: .6rem; }
+.command pre { flex: 1; margin: 0; padding: .6rem .8rem; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; white-space: pre-wrap; word-break: break-all; font-size: .82rem; }
+.command button { white-space: nowrap; }

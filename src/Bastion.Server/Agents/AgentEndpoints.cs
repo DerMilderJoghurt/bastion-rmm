@@ -14,7 +14,39 @@ public static class AgentEndpoints
             .RequireRateLimiting(RateLimits.Registration);
 
         app.MapHub<AgentHub>(AgentProtocol.HubPath);
+
+        app.MapGet(AgentDownloadLinks.DownloadPathPrefix + "{rid}", Download)
+            .AllowAnonymous() // Prüfung selbst: angemeldeter Admin oder gültiger Download-Link
+            .RequireRateLimiting(RateLimits.Download);
         return app;
+    }
+
+    private static IResult Download(
+        string rid,
+        string? t,
+        HttpContext http,
+        AgentPackageCatalog catalog,
+        AgentDownloadLinks links,
+        ILogger<AgentHub> logger)
+    {
+        var platform = AgentPackageCatalog.FindPlatform(rid);
+        if (platform is null) return Results.NotFound();
+
+        var isAdmin = http.User.Identity?.IsAuthenticated == true;
+        if (!isAdmin && !links.IsValid(t, platform.Rid))
+        {
+            logger.LogWarning("Agent-Download {Rid} ohne gültigen Link von {Ip}", platform.Rid, http.Connection.RemoteIpAddress);
+            return Results.NotFound(); // nicht verraten, ob es das Paket gibt
+        }
+
+        var package = catalog.Find(platform);
+        if (package is null) return Results.NotFound();
+
+        logger.LogInformation("Agent-Paket {File} heruntergeladen von {Ip} ({Via})",
+            platform.FileName, http.Connection.RemoteIpAddress, isAdmin ? "Weboberfläche" : "Installationslink");
+        http.Response.Headers.CacheControl = "no-store";
+        return Results.File(package.Path, platform.ContentType, platform.FileName,
+            lastModified: package.BuiltUtc, enableRangeProcessing: true);
     }
 
     private static async Task<IResult> RegisterAsync(

@@ -88,6 +88,9 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy(RateLimits.Login, ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+    o.AddPolicy(RateLimits.Download, ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
 });
 
 builder.Services.AddSignalR(o =>
@@ -97,6 +100,9 @@ builder.Services.AddSignalR(o =>
     o.MaximumReceiveMessageSize = 256 * 1024;
 });
 builder.Services.AddSingleton<AgentConnectionTracker>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<AgentPackageCatalog>();
+builder.Services.AddSingleton<AgentDownloadLinks>();
 builder.Services.AddRazorPages();
 builder.Services.AddHealthChecks().AddDbContextCheck<BastionDbContext>();
 
