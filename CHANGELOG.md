@@ -3,6 +3,16 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.5.0] - 2026-12-21
+
+### Neu
+- Geräte entfernen: Auf der Geräteseite gibt es „Gerät entfernen“. Ein Dialog erklärt die Folgen, zum Bestätigen muss man „entfernen“ eintippen.
+- Optional deinstalliert sich der Agent dabei vollständig (Dienst, Programm, Konfiguration und Zugangsdaten), unter Windows, Linux und macOS.
+- Offline-Geräte werden als „Wird entfernt“ vorgemerkt und deinstallieren sich bei der nächsten Meldung. Meldet sich ein Gerät 7 Tage lang nicht, wird nur der Eintrag gelöscht. Die Frist lässt sich mit `Bastion__RemovalGracePeriod` ändern. Ein vorgemerktes Entfernen lässt sich abbrechen.
+
+### Geändert
+- Der Agent verbindet sich nach einem Abbruch über seine eigene Schleife neu und merkt dadurch sofort, wenn der Server ihn nicht mehr kennt. Wird ein Gerät ohne Deinstallation entfernt, meldet sich ein weiterlaufender Agent gleich als neues Gerät an.
+
 ## [0.4.1] - 2026-12-21
 
 ### Behoben

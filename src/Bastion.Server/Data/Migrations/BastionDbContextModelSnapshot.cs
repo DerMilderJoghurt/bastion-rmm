@@ -92,6 +92,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("os_version");
 
+                    b.Property<DateTimeOffset?>("RemovalRequestedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("removal_requested_utc");
+
                     b.Property<byte[]>("SecretHash")
                         .IsRequired()
                         .HasColumnType("bytea")

@@ -56,6 +56,59 @@ public sealed class DetailsModel(
         return RedirectToPage(new { id });
     }
 
+    /// <summary>Wort, das zum Bestätigen des Entfernens eingetippt werden muss.</summary>
+    public const string ConfirmWord = "entfernen";
+
+    public double RemovalDeadlineDays => Math.Round(options.Value.RemovalGracePeriod.TotalDays);
+
+    public DateTimeOffset? RemovalDeadline => Device.RemovalRequestedUtc + options.Value.RemovalGracePeriod;
+
+    /// <summary>Entfernt das Gerät, auf Wunsch mit Deinstallation des Agents.</summary>
+    public async Task<IActionResult> OnPostRemoveAsync(Guid id, bool uninstall, string? confirm, CancellationToken ct)
+    {
+        var agent = await db.Agents.FirstOrDefaultAsync(a => a.Id == id, ct);
+        if (agent is null) return NotFound();
+        if (!string.Equals(confirm?.Trim(), ConfirmWord, StringComparison.OrdinalIgnoreCase))
+        {
+            Message = $"Nicht entfernt: Zum Bestätigen „{ConfirmWord}“ eintippen.";
+            return RedirectToPage(new { id });
+        }
+
+        var user = User.Identity?.Name ?? "unbekannt";
+        if (!uninstall)
+        {
+            db.Agents.Remove(agent);
+            await db.SaveChangesAsync(ct);
+            tracker.Abort(id);
+            logger.LogInformation("Gerät {Host} ({AgentId}) entfernt von {User}, Agent bleibt installiert", agent.Hostname, id, user);
+            TempData["Message"] = $"{agent.Hostname} wurde entfernt. Der Agent ist noch installiert und meldet sich neu an, solange er läuft.";
+            return Redirect("/");
+        }
+
+        agent.RemovalRequestedUtc ??= DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync(ct);
+        logger.LogInformation("Gerät {Host} ({AgentId}) zum Entfernen mit Deinstallation vorgemerkt von {User}", agent.Hostname, id, user);
+
+        if (tracker.IsConnected(id))
+        {
+            await hub.Clients.Group(AgentHub.GroupFor(id)).Uninstall();
+            TempData["Message"] = $"{agent.Hostname} deinstalliert den Agent und verschwindet in wenigen Sekunden aus der Liste.";
+            return Redirect("/");
+        }
+
+        Message = "Das Gerät ist offline. Der Agent deinstalliert sich, sobald er sich wieder meldet.";
+        return RedirectToPage(new { id });
+    }
+
+    /// <summary>Hebt ein vorgemerktes Entfernen wieder auf.</summary>
+    public async Task<IActionResult> OnPostCancelRemovalAsync(Guid id, CancellationToken ct)
+    {
+        var updated = await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.RemovalRequestedUtc, (DateTimeOffset?)null), ct);
+        if (updated == 0) return NotFound();
+        Message = "Entfernen abgebrochen.";
+        return RedirectToPage(new { id });
+    }
+
     /// <summary>Startet eine Fernwartungssitzung und öffnet die Ansicht.</summary>
     public async Task<IActionResult> OnPostRemoteAsync(Guid id, CancellationToken ct)
     {

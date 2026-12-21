@@ -109,6 +109,7 @@ builder.Services.AddSingleton<Bastion.Server.Customers.SiteTokens>();
 builder.Services.AddSingleton<RemoteSessionStore>();
 builder.Services.AddSingleton<UpdateSigningKey>();
 builder.Services.AddSingleton<AgentUpdateOffers>();
+builder.Services.AddHostedService<RemovalCleanupService>();
 builder.Services.AddRazorPages();
 builder.Services.AddHealthChecks().AddDbContextCheck<BastionDbContext>();
 

@@ -31,6 +31,17 @@
 </div>
 
 @if (Model.Message is not null) { <div class="notice info">@Model.Message</div> }
+@if (d.RemovalRequestedUtc is { } requested)
+{
+    <div class="notice warn-box">
+        <form method="post" asp-page-handler="CancelRemoval" class="notice-action">
+            <button type="submit" class="button secondary">Entfernen abbrechen</button>
+        </form>
+        <strong>Wird entfernt.</strong> Seit @requested.ToLocalTime().ToString("dd.MM.yyyy HH:mm") vorgemerkt. Der Agent deinstalliert sich,
+        sobald er sich meldet. Meldet er sich bis @Model.RemovalDeadline?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") nicht,
+        wird nur der Eintrag gelöscht und der Agent bleibt auf dem Gerät.
+    </div>
+}
 
 <div class="split">
     <section class="card">
@@ -78,3 +89,56 @@
         }
     </section>
 </div>
+
+<section class="panel danger-panel">
+    <h2>Gerät entfernen</h2>
+    <p class="muted">Löscht das Gerät aus Bastion RMM und deinstalliert auf Wunsch den Agent.</p>
+    <button type="button" class="button danger" data-open-dialog="remove-dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" /></svg>
+        Gerät entfernen
+    </button>
+</section>
+
+<dialog class="modal" id="remove-dialog" aria-labelledby="remove-title">
+    <form method="post" asp-page-handler="Remove" class="modal-body" data-remove-form>
+        <div class="modal-head">
+            <svg class="modal-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2zM12 10v5M12 18v.01" /></svg>
+            <h2 id="remove-title">Gerät entfernen</h2>
+            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+            </button>
+        </div>
+        <p><strong>@d.Hostname</strong> verschwindet aus Bastion RMM. Das lässt sich nicht rückgängig machen.</p>
+        <div class="modal-explain">
+            <strong>Mit Deinstallation</strong>
+            <ul>
+                <li>Ist das Gerät online, beendet der Agent seinen Dienst und löscht Programm, Konfiguration und Zugangsdaten sofort.</li>
+                <li>Ist es offline, bleibt es als „Wird entfernt“ stehen und der Agent deinstalliert sich bei der nächsten Meldung.</li>
+                <li>Meldet es sich @((int)Model.RemovalDeadlineDays) Tage lang nicht, wird nur der Eintrag gelöscht. Der Agent bleibt dann installiert.</li>
+            </ul>
+            <strong>Ohne Deinstallation</strong>
+            <ul>
+                <li>Nur der Eintrag wird gelöscht. Läuft der Agent weiter, meldet er sich mit dem Token seines Standorts neu an und erscheint wieder.</li>
+            </ul>
+        </div>
+        <label class="check"><input type="checkbox" name="uninstall" value="true" checked /> Agent auf dem Gerät deinstallieren</label>
+        <label class="confirm">Zum Bestätigen „@Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord“ eintippen
+            <input name="confirm" autocomplete="off" spellcheck="false" placeholder="@Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord" data-confirm-input />
+        </label>
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
+            <button type="submit" class="button danger-solid" disabled data-confirm-submit>Endgültig entfernen</button>
+        </div>
+    </form>
+</dialog>
+
+<script>
+    (() => {
+        const dialog = document.getElementById('remove-dialog');
+        const input = dialog.querySelector('[data-confirm-input]');
+        const submit = dialog.querySelector('[data-confirm-submit]');
+        document.querySelector('[data-open-dialog]').addEventListener('click', () => { input.value = ''; submit.disabled = true; dialog.showModal(); input.focus(); });
+        dialog.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => dialog.close()));
+        input.addEventListener('input', () => submit.disabled = input.value.trim().toLowerCase() !== '@Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord');
+    })();
+</script>

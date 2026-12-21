@@ -36,6 +36,8 @@
     </div>
 </div>
 
+@if (Model.Message is not null) { <div class="notice info">@Model.Message</div> }
+
 @if (Model.SelfSigned)
 {
     <div class="notice">
@@ -96,7 +98,10 @@ else
             @foreach (var d in Model.Devices)
             {
                 <tr>
-                    <td><span class="status @(d.Online ? "online" : "offline")">@(d.Online ? "Online" : "Offline")</span></td>
+                    <td>
+                        <span class="status @(d.Online ? "online" : "offline")">@(d.Online ? "Online" : "Offline")</span>
+                        @if (d.RemovalPending) { <span class="status removing" title="Wird entfernt, sobald sich der Agent meldet">Wird entfernt</span> }
+                    </td>
                     <td class="host"><a href="/devices/@d.Id">@d.Hostname</a></td>
                     <td>
                         @if (d.Site is { } site)

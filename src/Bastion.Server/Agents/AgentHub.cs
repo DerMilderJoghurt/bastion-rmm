@@ -27,7 +27,7 @@ public sealed class AgentHub(
     public override async Task OnConnectedAsync()
     {
         var id = AgentId;
-        tracker.Connected(id);
+        tracker.Connected(id, Context);
         await Groups.AddToGroupAsync(Context.ConnectionId, GroupFor(id));
 
         var ip = Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString();
@@ -37,13 +37,20 @@ public sealed class AgentHub(
 
         logger.LogInformation("Agent {AgentId} verbunden von {Ip}", id, ip);
         await Clients.Caller.ServerInfo(new ServerInfoDto(AppInfo.Version, updateKey.PublicKeyBase64));
+
+        // Gerät wurde zum Entfernen vorgemerkt, während es offline war: jetzt deinstallieren.
+        if (await db.Agents.AnyAsync(a => a.Id == id && a.RemovalRequestedUtc != null))
+        {
+            logger.LogInformation("Agent {AgentId} ist zum Entfernen vorgemerkt, sende Deinstallationsauftrag", id);
+            await Clients.Caller.Uninstall();
+        }
         await base.OnConnectedAsync();
     }
 
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
         var id = AgentId;
-        tracker.Disconnected(id);
+        tracker.Disconnected(id, Context.ConnectionId);
         logger.LogInformation("Agent {AgentId} getrennt", id);
         await base.OnDisconnectedAsync(exception);
     }
@@ -78,6 +85,15 @@ public sealed class AgentHub(
             logger.LogInformation("Agent {AgentId}: Update von {Old} auf {New} angeboten", id, inventory.AgentVersion, offer.Version);
             await Clients.Caller.OfferUpdate(offer);
         }
+    }
+
+    public async Task ConfirmUninstall()
+    {
+        var id = AgentId;
+        // Nur löschen, wenn das Entfernen wirklich angefordert war.
+        var deleted = await db.Agents.Where(a => a.Id == id && a.RemovalRequestedUtc != null).ExecuteDeleteAsync();
+        if (deleted > 0)
+            logger.LogInformation("Agent {AgentId} deinstalliert sich, Gerät entfernt", id);
     }
 
     private static string Clip(string? value, int max = MaxText)

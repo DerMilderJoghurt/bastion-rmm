@@ -3,6 +3,16 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.5.0] - 2026-12-21
+
+### Added
+- Remove devices: the device page has "Gerät entfernen". A dialog explains what happens; to confirm you type "entfernen".
+- Optionally the agent uninstalls itself completely (service, program, configuration and credentials) on Windows, Linux and macOS.
+- Offline devices are marked as "Wird entfernt" and uninstall on their next check-in. If a device stays silent for 7 days, only the entry is deleted. The period can be changed with `Bastion__RemovalGracePeriod`. A pending removal can be cancelled.
+
+### Changed
+- After a connection loss the agent reconnects through its own loop and notices right away when the server no longer knows it. If a device is removed without uninstalling, an agent that keeps running registers again as a new device.
+
 ## [0.4.1] - 2026-12-21
 
 ### Fixed

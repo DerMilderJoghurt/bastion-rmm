@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using Bastion.Agent.Remote;
+using Bastion.Agent.Uninstall;
 using Bastion.Agent.Updates;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -20,6 +21,7 @@ public sealed class AgentConnectionService(
     ServerCertificateValidator certificateValidator,
     RemoteDesktopHost remoteDesktop,
     AgentUpdater updater,
+    AgentUninstaller uninstaller,
     ILogger<AgentConnectionService> logger) : BackgroundService
 {
     private static readonly TimeSpan[] RetryDelays =
@@ -35,11 +37,16 @@ public sealed class AgentConnectionService(
         var attempt = 0;
         while (!stoppingToken.IsCancellationRequested)
         {
+            if (uninstaller.IsUninstalling)
+            {
+                // Das Deinstallationsskript beendet den Dienst gleich; bis dahin nichts mehr tun.
+                await Task.Delay(Timeout.Infinite, stoppingToken).ContinueWith(_ => { }, CancellationToken.None);
+                break;
+            }
             try
             {
                 var state = await EnsureRegisteredAsync(stoppingToken);
-                await RunConnectionAsync(state, stoppingToken);
-                attempt = 0;
+                await RunConnectionAsync(state, () => attempt = 0, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -87,7 +94,7 @@ public sealed class AgentConnectionService(
         return state;
     }
 
-    private async Task RunConnectionAsync(AgentState state, CancellationToken ct)
+    private async Task RunConnectionAsync(AgentState state, Action connected, CancellationToken ct)
     {
         var serverUrl = ValidateServerUrl(state.ServerUrl);
         var hubUrl = new Uri(serverUrl, AgentProtocol.HubPath);
@@ -102,8 +109,16 @@ public sealed class AgentConnectionService(
                 o.SkipNegotiation = true;
                 o.WebSocketConfiguration = ws => ws.RemoteCertificateValidationCallback = certificateValidator.Callback;
             })
-            .WithAutomaticReconnect(new ForeverRetryPolicy())
+            // Kein automatisches Wiederverbinden von SignalR: Das übernimmt die äußere Schleife mit Backoff.
+            // Nur sie erkennt, wenn der Server den Agent nicht mehr kennt (401), und meldet ihn dann neu an.
             .Build();
+
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        connection.Closed += _ =>
+        {
+            closed.TrySetResult();
+            return Task.CompletedTask;
+        };
 
         connection.On(nameof(IAgentHubClient.RequestInventory), async () =>
         {
@@ -112,16 +127,10 @@ public sealed class AgentConnectionService(
         connection.On<ServerInfoDto>(nameof(IAgentHubClient.ServerInfo), info => updater.PinServerKey(info));
         connection.On<RemoteDesktopRequest>(nameof(IAgentHubClient.StartRemoteDesktop), request => remoteDesktop.Start(request, ct));
         connection.On<UpdateOfferDto>(nameof(IAgentHubClient.OfferUpdate), offer => updater.Offer(offer));
-        connection.Reconnecting += ex =>
+        connection.On(nameof(IAgentHubClient.Uninstall), () =>
         {
-            logger.LogWarning("Verbindung unterbrochen, verbinde neu: {Message}", ex?.Message);
-            return Task.CompletedTask;
-        };
-        connection.Reconnected += async _ =>
-        {
-            logger.LogInformation("Wieder verbunden");
-            await connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), inventory.Collect(), ct);
-        };
+            _ = uninstaller.RunAsync(() => connection.InvokeAsync(nameof(IAgentHubServer.ConfirmUninstall), ct));
+        });
 
         try
         {
@@ -138,16 +147,18 @@ public sealed class AgentConnectionService(
         }
 
         logger.LogInformation("Verbunden mit {Hub}", hubUrl);
+        connected();
         await connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), inventory.Collect(), ct);
 
         var lastInventory = DateTime.UtcNow;
         using var timer = new PeriodicTimer(AgentProtocol.HeartbeatInterval);
-        while (await timer.WaitForNextTickAsync(ct))
+        while (true)
         {
-            if (connection.State == HubConnectionState.Disconnected)
-                throw new InvalidOperationException("Verbindung endgültig getrennt.");
-            if (connection.State != HubConnectionState.Connected)
-                continue;
+            var tick = timer.WaitForNextTickAsync(ct).AsTask();
+            if (await Task.WhenAny(tick, closed.Task) == closed.Task || connection.State != HubConnectionState.Connected)
+                throw new InvalidOperationException("Verbindung getrennt, verbinde neu.");
+            if (!await tick)
+                return;
 
             await connection.InvokeAsync(nameof(IAgentHubServer.Heartbeat),
                 new HeartbeatDto(DateTimeOffset.UtcNow, _uptime.Elapsed), ct);
@@ -170,11 +181,4 @@ public sealed class AgentConnectionService(
     }
 
     private sealed class AgentRejectedException : Exception;
-
-    private sealed class ForeverRetryPolicy : IRetryPolicy
-    {
-        public TimeSpan? NextRetryDelay(RetryContext retryContext)
-            => RetryDelays[Math.Min(retryContext.PreviousRetryCount, RetryDelays.Length - 1)]
-               + TimeSpan.FromMilliseconds(Random.Shared.Next(0, 3000));
-    }
 }

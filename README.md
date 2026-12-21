@@ -42,6 +42,10 @@ Agents aktualisieren sich selbst auf die Version des Servers. Die Agent-Pakete s
 - Ablauf im Agent: Angebot prüfen (Signatur, nur neuere Version, passende Plattform), Paket über die authentifizierte Verbindung laden, Prüfsumme prüfen, neue Programmdatei testweise starten (`bastion-agent version`), Datei austauschen, Dienst neu starten. Schlägt ein Update fehl, wird dieselbe Version frühestens nach einer Stunde erneut versucht.
 - Abschalten: am Server `BASTION_AGENT_AUTO_UPDATE=false`, einzelner Agent `"AutoUpdate": false` in dessen `config.json`.
 
+### Geräte entfernen
+
+Auf der Geräteseite unter **Gerät entfernen**. Mit Deinstallation bestätigt der Agent den Auftrag, der Server löscht das Gerät und der Agent startet ein kleines Skript, das Dienst, Programm und Daten entfernt. Offline-Geräte bleiben als „Wird entfernt“ stehen, bis sie sich melden, höchstens 7 Tage (`Bastion__RemovalGracePeriod`). Danach wird nur der Eintrag gelöscht.
+
 Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzte Heartbeat höchstens 90 Sekunden alt ist.
 
 ## Server betreiben (Docker)

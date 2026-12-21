@@ -46,6 +46,7 @@ builder.Services.AddSingleton<ServerCertificateValidator>();
 builder.Services.AddHttpClient<RegistrationClient>()
     .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<ServerCertificateValidator>().CreateHandler());
 builder.Services.AddSingleton<AgentUpdater>();
+builder.Services.AddSingleton<Bastion.Agent.Uninstall.AgentUninstaller>();
 builder.Services.AddSingleton<RemoteDesktopHost>();
 if (OperatingSystem.IsWindows())
     builder.Services.AddSingleton<IHelperLauncher, Bastion.Agent.Remote.Windows.WindowsSessionLauncher>();

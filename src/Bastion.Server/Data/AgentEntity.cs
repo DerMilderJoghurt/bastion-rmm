@@ -25,4 +25,10 @@ public sealed class AgentEntity
     public DateTimeOffset? LastSeenUtc { get; set; }
     public DateTimeOffset? LastInventoryUtc { get; set; }
     public string? LastRemoteIp { get; set; }
+
+    /// <summary>
+    /// Gesetzt, wenn das Gerät entfernt und der Agent deinstalliert werden soll. Der Agent bekommt den
+    /// Auftrag beim nächsten Verbinden; meldet er sich nicht, löscht der Server den Eintrag nach der Frist.
+    /// </summary>
+    public DateTimeOffset? RemovalRequestedUtc { get; set; }
 }

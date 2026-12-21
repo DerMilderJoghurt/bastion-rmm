@@ -38,6 +38,9 @@ public interface IAgentHubServer
 {
     Task Heartbeat(HeartbeatDto heartbeat);
     Task ReportInventory(InventoryDto inventory);
+
+    /// <summary>Agent bestätigt den Deinstallationsauftrag, der Server löscht daraufhin das Gerät.</summary>
+    Task ConfirmUninstall();
 }
 
 /// <summary>Methoden, die der Server auf dem Agent aufruft (Rückkanal, später z. B. Skripte).</summary>
@@ -54,4 +57,7 @@ public interface IAgentHubClient
 
     /// <summary>Eine neuere, signierte Agent-Version steht bereit.</summary>
     Task OfferUpdate(UpdateOfferDto offer);
+
+    /// <summary>Gerät wurde im RMM entfernt: Agent bestätigt und deinstalliert sich vollständig.</summary>
+    Task Uninstall();
 }

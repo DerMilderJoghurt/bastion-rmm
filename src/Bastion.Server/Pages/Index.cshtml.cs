@@ -16,7 +16,9 @@ public sealed class IndexModel(BastionDbContext db, AgentConnectionTracker track
     public sealed record DeviceRow(
         Guid Id, string Hostname, string OsDescription, string Architecture, string CpuModel,
         int CpuCores, long TotalMemoryBytes, string AgentVersion, DateTimeOffset? LastSeenUtc, bool Online,
-        SiteOption? Site);
+        SiteOption? Site, bool RemovalPending = false);
+
+    [Microsoft.AspNetCore.Mvc.TempData] public string? Message { get; set; }
 
     public IReadOnlyList<DeviceRow> Devices { get; private set; } = [];
     public IReadOnlyList<SiteOption> SiteOptions { get; private set; } = [];
@@ -60,7 +62,8 @@ public sealed class IndexModel(BastionDbContext db, AgentConnectionTracker track
                 a.Id, a.Hostname, a.OsDescription, a.Architecture, a.CpuModel, a.CpuCores,
                 a.TotalMemoryBytes, a.AgentVersion, a.LastSeenUtc,
                 Online: tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff,
-                Site: a.SiteId is { } sid ? sitesById.GetValueOrDefault(sid) : null))
+                Site: a.SiteId is { } sid ? sitesById.GetValueOrDefault(sid) : null,
+                RemovalPending: a.RemovalRequestedUtc != null))
             .OrderByDescending(d => d.Online).ThenBy(d => d.Hostname, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }

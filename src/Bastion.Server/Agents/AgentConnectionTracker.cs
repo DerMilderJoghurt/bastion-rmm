@@ -1,28 +1,36 @@
 using System.Collections.Concurrent;
+using Microsoft.AspNetCore.SignalR;
 
 namespace Bastion.Server.Agents;
 
 /// <summary>
-/// Merkt sich, welche Agents gerade eine offene Hub-Verbindung haben.
+/// Merkt sich, welche Agents gerade eine offene Hub-Verbindung haben, und kann sie gezielt trennen.
 /// Reicht für genau einen Server-Container; bei mehreren Instanzen bräuchte man einen gemeinsamen Speicher.
 /// </summary>
 public sealed class AgentConnectionTracker
 {
-    private readonly ConcurrentDictionary<Guid, int> _connections = new();
+    private readonly ConcurrentDictionary<Guid, ConcurrentDictionary<string, HubCallerContext>> _connections = new();
 
-    public void Connected(Guid agentId) => _connections.AddOrUpdate(agentId, 1, (_, n) => n + 1);
+    public void Connected(Guid agentId, HubCallerContext context)
+        => _connections.GetOrAdd(agentId, _ => new())[context.ConnectionId] = context;
 
-    public void Disconnected(Guid agentId)
+    public void Disconnected(Guid agentId, string connectionId)
     {
-        while (_connections.TryGetValue(agentId, out var n))
-        {
-            if (n <= 1 ? _connections.TryRemove(new KeyValuePair<Guid, int>(agentId, n))
-                       : _connections.TryUpdate(agentId, n - 1, n))
-                return;
-        }
+        if (!_connections.TryGetValue(agentId, out var set)) return;
+        set.TryRemove(connectionId, out _);
+        if (set.IsEmpty)
+            _connections.TryRemove(new KeyValuePair<Guid, ConcurrentDictionary<string, HubCallerContext>>(agentId, set));
     }
 
-    public bool IsConnected(Guid agentId) => _connections.ContainsKey(agentId);
+    public bool IsConnected(Guid agentId) => _connections.TryGetValue(agentId, out var set) && !set.IsEmpty;
+
+    /// <summary>Trennt alle Verbindungen eines Agents, z. B. nachdem das Gerät gelöscht wurde.</summary>
+    public void Abort(Guid agentId)
+    {
+        if (!_connections.TryRemove(agentId, out var set)) return;
+        foreach (var context in set.Values)
+            context.Abort();
+    }
 
     public int Count => _connections.Count;
 }

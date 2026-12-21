@@ -23,6 +23,12 @@ public sealed class BastionOptions
     /// </summary>
     public bool AgentAutoUpdate { get; set; } = true;
 
+    /// <summary>
+    /// So lange bleibt ein zum Entfernen vorgemerktes, aber offline Gerät stehen. Danach wird nur der Eintrag
+    /// gelöscht, der Agent bleibt dann auf dem Gerät installiert.
+    /// </summary>
+    public TimeSpan RemovalGracePeriod { get; set; } = TimeSpan.FromDays(7);
+
     public AdminOptions Admin { get; set; } = new();
 
     /// <summary>Nach dieser Zeit ohne Heartbeat gilt ein Gerät auch ohne Verbindungsabbruch als offline.</summary>
