@@ -1,6 +1,20 @@
 using Bastion.Agent;
 using Bastion.Agent.Platform;
+using Bastion.Agent.Remote;
 using Bastion.Agent.Services;
+using Bastion.Agent.Updates;
+
+// Sondermodi derselben Programmdatei, ohne Dienst-Host.
+switch (args.FirstOrDefault())
+{
+    case DesktopHelper.Command:
+        return DesktopHelper.Run(args);
+    case AgentUpdater.VersionCommand:
+        Console.WriteLine(InventoryCollector.AgentVersion);
+        return 0;
+    case AgentUpdater.RestartServiceCommand:
+        return AgentUpdater.RestartWindowsService(args.ElementAtOrDefault(1) ?? AgentUpdater.WindowsServiceName);
+}
 
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
 {
@@ -31,6 +45,13 @@ builder.Services.AddSingleton<AgentStateStore>();
 builder.Services.AddSingleton<ServerCertificateValidator>();
 builder.Services.AddHttpClient<RegistrationClient>()
     .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<ServerCertificateValidator>().CreateHandler());
+builder.Services.AddSingleton<AgentUpdater>();
+builder.Services.AddSingleton<RemoteDesktopHost>();
+if (OperatingSystem.IsWindows())
+    builder.Services.AddSingleton<IHelperLauncher, Bastion.Agent.Remote.Windows.WindowsSessionLauncher>();
+else
+    builder.Services.AddSingleton<IHelperLauncher, ChildProcessLauncher>();
 builder.Services.AddHostedService<AgentConnectionService>();
 
 builder.Build().Run();
+return 0;

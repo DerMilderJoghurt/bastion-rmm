@@ -1,0 +1,54 @@
+using System.Text;
+
+namespace Bastion.Shared.Contracts;
+
+/// <summary>
+/// Gemeinsame Definition, was bei einem Agent-Update signiert wird. Server und Agent müssen exakt
+/// dieselben Bytes bilden, sonst schlägt die Prüfung fehl.
+/// </summary>
+public static class UpdateSignature
+{
+    private const string Context = "bastion-agent-update:v1";
+
+    public static byte[] Payload(string runtimeIdentifier, string version, string sha256Hex)
+        => Encoding.UTF8.GetBytes($"{Context}\n{runtimeIdentifier.ToLowerInvariant()}\n{version}\n{sha256Hex.ToLowerInvariant()}");
+
+    /// <summary>
+    /// Vergleicht zwei Versionen wie "0.4.0" oder "0.4.0-ci.3". Verglichen wird nur Major.Minor.Patch;
+    /// eine Vorabversion gilt als älter als dieselbe Version ohne Zusatz.
+    /// </summary>
+    public static int CompareVersions(string a, string b)
+    {
+        var (coreA, preA) = Split(a);
+        var (coreB, preB) = Split(b);
+        var c = coreA.CompareTo(coreB);
+        if (c != 0) return c;
+        if (preA == preB) return 0;
+        if (preA.Length == 0) return 1;
+        if (preB.Length == 0) return -1;
+        return string.CompareOrdinal(preA, preB);
+    }
+
+    public static bool IsValidVersion(string? value) => value is not null && TryParseCore(value, out _);
+
+    private static (Version Core, string Pre) Split(string value)
+    {
+        value = value.Split('+')[0];
+        var dash = value.IndexOf('-');
+        var core = dash >= 0 ? value[..dash] : value;
+        var pre = dash >= 0 ? value[(dash + 1)..] : "";
+        return (TryParseCore(core, out var v) ? v : new Version(0, 0, 0), pre);
+    }
+
+    private static bool TryParseCore(string value, out Version version)
+    {
+        value = value.Split('+')[0].Split('-')[0];
+        if (Version.TryParse(value, out var parsed) && parsed.Build >= 0 && parsed.Revision < 0)
+        {
+            version = parsed;
+            return true;
+        }
+        version = new Version(0, 0, 0);
+        return false;
+    }
+}

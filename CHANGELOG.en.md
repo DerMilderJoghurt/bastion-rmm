@@ -3,6 +3,23 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.4.0] - 2026-12-21
+
+### Added
+- Remote desktop in the browser (Windows for now): "Fernwartung" on the device page starts a session with screen, mouse and keyboard. Everything runs over the same HTTPS port as the web interface; the server only relays the data. No MeshCentral, no extra port.
+- Remote desktop shows all monitors including the mouse pointer and also works on the sign-in, lock and UAC screens. Button for Ctrl+Alt+Del, quality levels, fit to window and full screen.
+- Only changed screen areas are sent as JPEG. The agent waits for acknowledgements from the browser so nothing piles up on slow links.
+- Automatic agent updates: agents update themselves to the server's version. Updates are signed with an Ed25519 key of the server that every agent pins on first connect. The agent also checks the checksum and runs the new version once as a test before installing it.
+- The device page shows when an agent update is pending.
+- New setting `BASTION_AGENT_AUTO_UPDATE` (default `true`) to turn auto-updates off.
+
+### Changed
+- For Ctrl+Alt+Del the agent sets the Windows policy `SoftwareSASGeneration` to "services" if needed.
+- Agent packages are somewhat larger because of the image encoder (SkiaSharp).
+
+### Note
+- All agents have to be brought to 0.4.0 manually once (run the install command again, the registration is kept). After that, new versions arrive automatically.
+
 ## [0.3.0] - 2026-12-21
 
 ### Added

@@ -9,6 +9,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<AgentEntity> Agents => Set<AgentEntity>();
     public DbSet<CustomerEntity> Customers => Set<CustomerEntity>();
     public DbSet<SiteEntity> Sites => Set<SiteEntity>();
+    public DbSet<ServerKeyEntity> ServerKeys => Set<ServerKeyEntity>();
 
     /// <summary>Schlüssel für Login-Cookies, damit Sitzungen einen Container-Neustart überleben.</summary>
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
@@ -54,6 +55,13 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasIndex(x => new { x.CustomerId, x.Name });
             // Kunde mit Standorten lässt sich nicht löschen, die Standorte müssen erst weg.
             e.HasOne(x => x.Customer).WithMany(c => c.Sites).HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<ServerKeyEntity>(e =>
+        {
+            e.ToTable("server_keys");
+            e.HasKey(x => x.Name);
+            e.Property(x => x.Name).HasMaxLength(64);
+            e.Property(x => x.ProtectedValue).IsRequired();
         });
         modelBuilder.Entity<DataProtectionKey>().ToTable("data_protection_keys");
     }

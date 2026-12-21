@@ -20,7 +20,23 @@ public static class AgentEndpoints
         app.MapGet(AgentDownloadLinks.DownloadPathPrefix + "{rid}", Download)
             .AllowAnonymous() // Prüfung selbst: angemeldeter Admin oder gültiger Download-Link
             .RequireRateLimiting(RateLimits.Download);
+        // Auto-Update: nur für angemeldete Agents, die Datei ist zusätzlich signiert.
+        app.MapGet("/api/agent/update/{rid}", UpdateDownload)
+            .RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { AuthenticationSchemes = AgentAuthenticationHandler.SchemeName });
         return app;
+    }
+
+    private static IResult UpdateDownload(string rid, HttpContext http, AgentPackageCatalog catalog, ILogger<AgentHub> logger)
+    {
+        var platform = AgentPackageCatalog.FindPlatform(rid);
+        var package = platform is null ? null : catalog.Find(platform);
+        if (platform is null || package is null) return Results.NotFound();
+
+        logger.LogInformation("Agent {AgentId} lädt Update {File}",
+            http.User.FindFirst(AgentAuthenticationHandler.AgentIdClaim)?.Value, platform.FileName);
+        http.Response.Headers.CacheControl = "no-store";
+        return Results.File(package.Path, platform.ContentType, platform.FileName,
+            lastModified: package.BuiltUtc, enableRangeProcessing: true);
     }
 
     private static IResult Download(

@@ -268,3 +268,33 @@ body.public {
 .facts dt, .facts dd { margin: 0; padding: 9px 16px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .facts dt { color: var(--muted); }
 .facts dt:last-of-type, .facts dd:last-of-type { border-bottom: none; }
+
+/* ---------- Fernwartung ---------- */
+.remote { display: flex; flex-direction: column; gap: 10px; }
+.remote-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 10px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow);
+}
+.remote-host { font-size: 14px; }
+.remote-spacer { flex: 1; }
+.remote-select, .remote-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.remote-select select {
+    font: inherit; font-size: 12.5px; color: var(--ink); background: var(--app);
+    border: 1px solid var(--line); border-radius: 8px; height: 30px; padding: 0 8px;
+}
+.status.connecting { background: var(--warn-soft); color: var(--warn); }
+.remote-stage {
+    position: relative; background: #000; border: 1px solid var(--line); border-radius: 10px; overflow: auto;
+    height: calc(100vh - 210px); min-height: 320px; display: grid; place-items: center;
+}
+.remote-stage canvas { display: block; outline: none; cursor: default; image-rendering: auto; }
+.remote-stage.fit { overflow: hidden; }
+.remote-stage.fit canvas { max-width: 100%; max-height: 100%; object-fit: contain; }
+.remote-stage:fullscreen { height: 100vh; border: none; border-radius: 0; }
+.remote-overlay {
+    position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center;
+    color: #cfd8dc; font-size: 14px; background: rgba(0, 0, 0, .55);
+}
+.remote-overlay[hidden] { display: none; }
+.remote-hint { margin: 0; }
+.page-head form .button svg { width: 15px; height: 15px; }

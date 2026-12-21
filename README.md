@@ -23,6 +23,25 @@ packaging/          Installationsskripte je Betriebssystem
 3. **Betrieb**: Heartbeat alle 30 Sekunden, Inventar beim Verbinden und alle 15 Minuten. Über dieselbe Verbindung kann der Server den Agent später direkt ansprechen (Skripte, Fernwartung).
 4. Bricht die Verbindung ab, verbindet sich der Agent mit wachsendem Abstand und etwas Zufall neu. Kennt der Server den Agent nicht mehr (Gerät gelöscht), verwirft der Agent seine Zugangsdaten und registriert sich mit dem Enrollment-Token neu.
 
+### Bildschirm-Fernwartung
+
+Auf der Geräteseite startet **Fernwartung** eine Sitzung im Browser (Bild, Maus, Tastatur, Strg+Alt+Entf). Alles läuft über denselben HTTPS-Port, ohne MeshCentral, WebRTC oder TURN:
+
+1. Der Server legt eine Sitzung an und schickt dem Agent über den Hub den Auftrag.
+2. Browser (`/relay/{id}/viewer`, Admin-Anmeldung) und Agent (`/relay/{id}/agent`, Agent-Zugangsdaten) bauen je einen WebSocket auf. Der Server reicht die Nachrichten nur durch.
+3. Der Agent-Dienst startet einen **Sitzungs-Helfer** (dieselbe Programmdatei mit `remote-helper`). Unter Windows läuft er als SYSTEM in der aktiven Konsolensitzung, sieht damit auch Anmelde-, Sperr- und UAC-Bildschirm. Dienst und Helfer sprechen über eine lokale Named Pipe, die nur SYSTEM öffnen darf; der Dienst prüft zusätzlich die Prozess-ID.
+4. Der Helfer nimmt den Bildschirm auf (GDI, alle Monitore, mit Mauszeiger), sendet nur geänderte 64×64-Kacheln als JPEG und wartet auf Bestätigungen des Browsers, damit sich bei langsamer Leitung nichts staut.
+
+Vorerst nur unter **Windows**. Unter Linux und macOS meldet die Sitzung, dass die Bildaufnahme noch fehlt. Zum Entwickeln zeigt `BASTION_REMOTE_TESTPATTERN=1` dort ein bewegtes Testbild.
+
+### Automatische Agent-Updates
+
+Agents aktualisieren sich selbst auf die Version des Servers. Die Agent-Pakete stecken im Server-Image, ein neues Image bringt also automatisch die neuen Agents mit.
+
+- Der Server erzeugt beim ersten Start einen **Ed25519-Schlüssel** (verschlüsselt in der Datenbank). Jeder Agent merkt sich den öffentlichen Teil beim ersten Verbinden und nimmt danach nur Updates an, die mit genau diesem Schlüssel signiert sind. Signiert werden Plattform, Version und SHA-256 des Pakets.
+- Ablauf im Agent: Angebot prüfen (Signatur, nur neuere Version, passende Plattform), Paket über die authentifizierte Verbindung laden, Prüfsumme prüfen, neue Programmdatei testweise starten (`bastion-agent version`), Datei austauschen, Dienst neu starten. Schlägt ein Update fehl, wird dieselbe Version frühestens nach einer Stunde erneut versucht.
+- Abschalten: am Server `BASTION_AGENT_AUTO_UPDATE=false`, einzelner Agent `"AutoUpdate": false` in dessen `config.json`.
+
 Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzte Heartbeat höchstens 90 Sekunden alt ist.
 
 ## Server betreiben (Docker)
@@ -84,6 +103,7 @@ Plugin `os-caddy`, Anleitung: [docs.opnsense.org: Caddy](https://docs.opnsense.o
 | `BASTION_TRUSTED_PROXIES` | IPs/Netze des Reverse Proxys, z. B. `192.168.1.1` oder `192.168.1.0/24` |
 | `BASTION_PUBLIC_URL` | Öffentliche Adresse für die Installationsbefehle, z. B. `https://rmm.example.de` (leer: aus der Anfrage) |
 | `BASTION_HOSTNAME` | Zusätzliche Namen/IPs für das selbstsignierte Zertifikat |
+| `BASTION_AGENT_AUTO_UPDATE` | Agents automatisch auf die Server-Version aktualisieren (Standard `true`) |
 | `TZ` | Zeitzone für Anzeige und Logs |
 
 ## Agent installieren
@@ -166,8 +186,7 @@ Alternativ von Hand einen Tag `vX.Y.Z` pushen oder auf GitHub unter **Releases �
 
 ## Geplant
 
-- Fernwartung (Desktop, Terminal, Dateien) über den Server als Relay, alles über Port 443, ohne MeshCentral
+- Fernwartung: Bildaufnahme für Linux und macOS, Terminal, Dateien, Zwischenablage, Monitorauswahl, schnellere Aufnahme (DXGI) und Videokodierung
 - Skripte ausführen, Aufgaben planen, Überwachung und Alarme
-- Signierte Agent-Binaries (Windows: Azure Trusted Signing, macOS: Notarisierung) und signierte Updates/Skripte (Ed25519)
+- Signierte Agent-Binaries (Windows: Azure Trusted Signing, macOS: Notarisierung) und signierte Skripte (Ed25519)
 - Benutzerverwaltung mit gehashten Passwörtern und 2FA, Kunden/Standorte mit eigenen Enrollment-Tokens
-- Automatische Agent-Updates

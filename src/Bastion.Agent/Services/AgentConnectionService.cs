@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Net;
+using Bastion.Agent.Remote;
+using Bastion.Agent.Updates;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.Options;
@@ -16,6 +18,8 @@ public sealed class AgentConnectionService(
     RegistrationClient registration,
     InventoryCollector inventory,
     ServerCertificateValidator certificateValidator,
+    RemoteDesktopHost remoteDesktop,
+    AgentUpdater updater,
     ILogger<AgentConnectionService> logger) : BackgroundService
 {
     private static readonly TimeSpan[] RetryDelays =
@@ -26,6 +30,7 @@ public sealed class AgentConnectionService(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         logger.LogInformation("Bastion Agent {Version} startet ({Os})", InventoryCollector.AgentVersion, Environment.OSVersion);
+        updater.CleanupAfterStart();
 
         var attempt = 0;
         while (!stoppingToken.IsCancellationRequested)
@@ -104,6 +109,9 @@ public sealed class AgentConnectionService(
         {
             await connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), inventory.Collect(), ct);
         });
+        connection.On<ServerInfoDto>(nameof(IAgentHubClient.ServerInfo), info => updater.PinServerKey(info));
+        connection.On<RemoteDesktopRequest>(nameof(IAgentHubClient.StartRemoteDesktop), request => remoteDesktop.Start(request, ct));
+        connection.On<UpdateOfferDto>(nameof(IAgentHubClient.OfferUpdate), offer => updater.Offer(offer));
         connection.Reconnecting += ex =>
         {
             logger.LogWarning("Verbindung unterbrochen, verbinde neu: {Message}", ex?.Message);

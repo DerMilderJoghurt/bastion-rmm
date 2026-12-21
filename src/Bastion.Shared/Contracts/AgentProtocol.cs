@@ -20,6 +20,12 @@ public static class AgentProtocol
     /// <summary>HTTP-Header mit dem Agent-Geheimnis beim Verbindungsaufbau.</summary>
     public const string AgentSecretHeader = "X-Bastion-Agent-Secret";
 
+    /// <summary>Relay für Fernwartung: WebSocket des Agents (<c>{0}</c> = Sitzungs-ID).</summary>
+    public const string RelayAgentPathFormat = "/relay/{0:N}/agent";
+
+    /// <summary>Download des Agent-Pakets für das Auto-Update (<c>{0}</c> = Runtime-ID, z. B. win-x64).</summary>
+    public const string UpdateDownloadPathFormat = "/api/agent/update/{0}";
+
     /// <summary>Wie oft der Agent einen Heartbeat sendet.</summary>
     public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(30);
 
@@ -39,4 +45,13 @@ public interface IAgentHubClient
 {
     /// <summary>Server bittet den Agent, sein Inventar sofort neu zu melden.</summary>
     Task RequestInventory();
+
+    /// <summary>Server meldet beim Verbinden seine Eckdaten, u. a. den öffentlichen Update-Schlüssel.</summary>
+    Task ServerInfo(ServerInfoDto info);
+
+    /// <summary>Ein Administrator möchte den Bildschirm sehen: Agent baut die Relay-Verbindung zur Sitzung auf.</summary>
+    Task StartRemoteDesktop(RemoteDesktopRequest request);
+
+    /// <summary>Eine neuere, signierte Agent-Version steht bereit.</summary>
+    Task OfferUpdate(UpdateOfferDto offer);
 }

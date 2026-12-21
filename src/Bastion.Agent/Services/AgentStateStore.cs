@@ -4,7 +4,11 @@ using Microsoft.Extensions.Options;
 namespace Bastion.Agent.Services;
 
 /// <summary>Zugangsdaten, die der Agent nach der Registrierung vom Server erhält.</summary>
-public sealed record AgentState(Guid AgentId, string AgentSecret, string ServerUrl);
+/// <param name="UpdatePublicKey">
+/// Öffentlicher Update-Schlüssel des Servers (Base64), beim ersten Verbinden gemerkt. Danach werden nur
+/// Updates angenommen, die mit genau diesem Schlüssel signiert sind.
+/// </param>
+public sealed record AgentState(Guid AgentId, string AgentSecret, string ServerUrl, string? UpdatePublicKey = null);
 
 /// <summary>Liest und schreibt state.json im Datenverzeichnis. Die Datei ist nur für SYSTEM/root lesbar.</summary>
 public sealed class AgentStateStore(IOptions<AgentOptions> options, ILogger<AgentStateStore> logger)

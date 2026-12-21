@@ -23,7 +23,8 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             CpuModel: Safe(platform.GetCpuModel, "Unbekannt"),
             CpuCores: Environment.ProcessorCount,
             TotalMemoryBytes: Safe(platform.GetTotalMemoryBytes, 0L),
-            AgentVersion: AgentVersion);
+            AgentVersion: AgentVersion,
+            RuntimeIdentifier: RuntimeInformation.RuntimeIdentifier);
     }
 
     private T Safe<T>(Func<T> query, T fallback)

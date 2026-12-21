@@ -1,0 +1,37 @@
+@page "/devices/{id:guid}/remote"
+@model Bastion.Server.Pages.Devices.RemoteModel
+@{
+    ViewData["Title"] = $"Fernwartung · {Model.Device.Hostname}";
+}
+
+<div class="remote" data-remote data-session="@Model.SessionId.ToString("N")" data-back="/devices/@Model.Device.Id">
+    <div class="remote-bar">
+        <a class="icon-button" href="/devices/@Model.Device.Id" title="Zurück zum Gerät" aria-label="Zurück zum Gerät">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+        </a>
+        <strong class="remote-host">@Model.Device.Hostname</strong>
+        <span class="status" data-remote-state>Verbinde …</span>
+        <span class="muted mono" data-remote-info></span>
+        <span class="remote-spacer"></span>
+        <label class="remote-select">Qualität
+            <select data-remote-quality>
+                <option value="35">Niedrig</option>
+                <option value="60" selected>Mittel</option>
+                <option value="85">Hoch</option>
+            </select>
+        </label>
+        <label class="remote-check"><input type="checkbox" data-remote-fit checked /> Einpassen</label>
+        <button type="button" class="button secondary" data-remote-cad title="Strg+Alt+Entf an das Gerät senden">Strg+Alt+Entf</button>
+        <button type="button" class="button secondary" data-remote-fullscreen title="Vollbild">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
+        </button>
+        <button type="button" class="button danger" data-remote-close>Trennen</button>
+    </div>
+    <div class="remote-stage" data-remote-stage>
+        <canvas tabindex="0" data-remote-canvas width="0" height="0" aria-label="Bildschirm des Geräts"></canvas>
+        <div class="remote-overlay" data-remote-overlay>Warte auf das Gerät …</div>
+    </div>
+    <p class="muted remote-hint">Klicke in das Bild, damit Tastatur und Maus an das Gerät gehen. Tastenkombinationen wie Alt+Tab fängt der Browser nur im Vollbild ab.</p>
+</div>
+
+<script src="~/js/remote.js" asp-append-version="true"></script>

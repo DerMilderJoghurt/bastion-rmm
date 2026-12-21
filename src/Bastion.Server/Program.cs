@@ -3,6 +3,8 @@ using Bastion.Server;
 using Bastion.Server.Agents;
 using Bastion.Server.Auth;
 using Bastion.Server.Data;
+using Bastion.Server.Remote;
+using Bastion.Server.Updates;
 using Bastion.Server.Tls;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -104,6 +106,9 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<AgentPackageCatalog>();
 builder.Services.AddSingleton<AgentDownloadLinks>();
 builder.Services.AddSingleton<Bastion.Server.Customers.SiteTokens>();
+builder.Services.AddSingleton<RemoteSessionStore>();
+builder.Services.AddSingleton<UpdateSigningKey>();
+builder.Services.AddSingleton<AgentUpdateOffers>();
 builder.Services.AddRazorPages();
 builder.Services.AddHealthChecks().AddDbContextCheck<BastionDbContext>();
 
@@ -121,6 +126,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
 var app = builder.Build();
 
 await DatabaseMigrator.MigrateAsync(app.Services, app.Logger);
+await app.Services.GetRequiredService<UpdateSigningKey>().InitializeAsync(app.Services, app.Logger);
 
 if (string.IsNullOrEmpty(app.Configuration["Bastion:Admin:Password"]))
     app.Logger.LogWarning("Bastion:Admin:Password ist nicht gesetzt. Anmeldung an der Weboberfläche ist nicht möglich.");
@@ -145,6 +151,7 @@ app.UseAuthorization();
 
 app.MapHealthChecks("/healthz").AllowAnonymous();
 app.MapAgentEndpoints();
+app.MapRelayEndpoints();
 app.MapRazorPages();
 
 app.MapPost("/logout", async (HttpContext ctx) =>

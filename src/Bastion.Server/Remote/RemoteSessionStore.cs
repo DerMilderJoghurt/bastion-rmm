@@ -1,0 +1,70 @@
+using System.Collections.Concurrent;
+using System.Net.WebSockets;
+
+namespace Bastion.Server.Remote;
+
+/// <summary>Eine Fernwartungssitzung: ein Browser und ein Agent, die das Relay miteinander verbindet.</summary>
+public sealed class RemoteSession(Guid id, Guid agentId, string requestedBy, DateTimeOffset createdUtc)
+{
+    public Guid Id { get; } = id;
+    public Guid AgentId { get; } = agentId;
+    public string RequestedBy { get; } = requestedBy;
+    public DateTimeOffset CreatedUtc { get; } = createdUtc;
+
+    internal TaskCompletionSource<WebSocket> Viewer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal TaskCompletionSource<WebSocket> Agent { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Wird ausgelöst, sobald eine Seite die Verbindung beendet. Dann endet auch die andere.</summary>
+    internal CancellationTokenSource Ended { get; } = new();
+
+    private int _viewerClaimed;
+    private int _agentClaimed;
+
+    internal bool TryClaimViewer() => Interlocked.Exchange(ref _viewerClaimed, 1) == 0;
+    internal bool TryClaimAgent() => Interlocked.Exchange(ref _agentClaimed, 1) == 0;
+}
+
+/// <summary>
+/// Offene Fernwartungssitzungen im Speicher. Eine Sitzung muss innerhalb von <see cref="PairingTimeout"/>
+/// von beiden Seiten angenommen werden, sonst verfällt sie. Reicht für genau einen Server-Container.
+/// </summary>
+public sealed class RemoteSessionStore(TimeProvider time)
+{
+    public static readonly TimeSpan PairingTimeout = TimeSpan.FromSeconds(60);
+
+    private readonly ConcurrentDictionary<Guid, RemoteSession> _sessions = new();
+
+    public RemoteSession Create(Guid agentId, string requestedBy)
+    {
+        Cleanup();
+        var session = new RemoteSession(Guid.NewGuid(), agentId, requestedBy, time.GetUtcNow());
+        _sessions[session.Id] = session;
+        return session;
+    }
+
+    public RemoteSession? Find(Guid id)
+    {
+        Cleanup();
+        return _sessions.GetValueOrDefault(id);
+    }
+
+    public void Remove(RemoteSession session)
+    {
+        _sessions.TryRemove(new KeyValuePair<Guid, RemoteSession>(session.Id, session));
+        try { session.Ended.Cancel(); } catch (ObjectDisposedException) { }
+    }
+
+    public int Count => _sessions.Count;
+
+    /// <summary>Entfernt Sitzungen, die nie vollständig verbunden wurden.</summary>
+    private void Cleanup()
+    {
+        var limit = time.GetUtcNow() - PairingTimeout - TimeSpan.FromSeconds(5);
+        foreach (var s in _sessions.Values)
+        {
+            var paired = s.Viewer.Task.IsCompleted && s.Agent.Task.IsCompleted;
+            if (!paired && s.CreatedUtc < limit)
+                Remove(s);
+        }
+    }
+}

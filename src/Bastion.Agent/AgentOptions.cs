@@ -16,6 +16,9 @@ public sealed class AgentOptions
     /// </summary>
     public string ServerCertificateThumbprint { get; set; } = "";
 
+    /// <summary>Neuere Versionen vom Server automatisch installieren (Standard: an).</summary>
+    public bool AutoUpdate { get; set; } = true;
+
     /// <summary>Nur für Tests: unverschlüsseltes HTTP erlauben.</summary>
     public bool AllowInsecureHttp { get; set; }
 

@@ -1,5 +1,6 @@
 using Bastion.Server.Auth;
 using Bastion.Server.Data;
+using Bastion.Server.Updates;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
@@ -12,6 +13,8 @@ namespace Bastion.Server.Agents;
 public sealed class AgentHub(
     BastionDbContext db,
     AgentConnectionTracker tracker,
+    UpdateSigningKey updateKey,
+    AgentUpdateOffers updateOffers,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
 {
     private const int MaxText = 255;
@@ -33,6 +36,7 @@ public sealed class AgentHub(
             .SetProperty(a => a.LastRemoteIp, ip));
 
         logger.LogInformation("Agent {AgentId} verbunden von {Ip}", id, ip);
+        await Clients.Caller.ServerInfo(new ServerInfoDto(AppInfo.Version, updateKey.PublicKeyBase64));
         await base.OnConnectedAsync();
     }
 
@@ -67,6 +71,13 @@ public sealed class AgentHub(
             .SetProperty(a => a.AgentVersion, Clip(inventory.AgentVersion, 64))
             .SetProperty(a => a.LastInventoryUtc, now)
             .SetProperty(a => a.LastSeenUtc, now));
+
+        var offer = updateOffers.For(inventory.AgentVersion, inventory.RuntimeIdentifier);
+        if (offer is not null)
+        {
+            logger.LogInformation("Agent {AgentId}: Update von {Old} auf {New} angeboten", id, inventory.AgentVersion, offer.Version);
+            await Clients.Caller.OfferUpdate(offer);
+        }
     }
 
     private static string Clip(string? value, int max = MaxText)

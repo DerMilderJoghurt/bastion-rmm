@@ -44,6 +44,8 @@ services:
       # Öffentliche Adresse für die Installationsbefehle der Agents, z. B. https://rmm.example.de.
       # Leer: wird aus der Anfrage abgeleitet.
       Bastion__PublicUrl: ${BASTION_PUBLIC_URL:-}
+      # Agents automatisch auf die Version dieses Servers aktualisieren
+      Bastion__AgentAutoUpdate: ${BASTION_AGENT_AUTO_UPDATE:-true}
     volumes:
       - ./certs:/certs:ro
       - server-data:/data

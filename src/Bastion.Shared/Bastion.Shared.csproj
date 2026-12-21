@@ -1,2 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <!-- Ed25519 für signierte Agent-Updates (.NET bringt Ed25519 noch nicht mit). MIT-Lizenz, rein verwaltet. -->
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
+  </ItemGroup>
+
 </Project>

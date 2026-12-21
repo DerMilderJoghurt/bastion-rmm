@@ -10,6 +10,8 @@
     <SelfContained Condition="'$(RuntimeIdentifier)' != ''">true</SelfContained>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <!-- Für die schnelle Übergabe der Bildpuffer an den JPEG-Kodierer. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -18,6 +20,11 @@
     <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.16" />
+    <!-- JPEG-Kodierung für die Fernwartung (MIT-Lizenz). Native Teile je Plattform, beim Veröffentlichen nur die passende. -->
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="4.159.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="4.159.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -27,4 +34,11 @@
   <ItemGroup>
     <ProjectReference Include="..\Bastion.Shared\Bastion.Shared.csproj" />
   </ItemGroup>
+
+  <!-- SkiaSharp liefert unter Windows eine ~100 MB große Debug-Datei mit, die gehört nicht ins Paket. -->
+  <Target Name="DropNativeDebugFiles" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
 </Project>

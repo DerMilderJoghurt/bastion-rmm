@@ -17,6 +17,12 @@ public sealed class BastionOptions
     /// <summary>Verzeichnis mit den Agent-Paketen. Leer: Ordner <c>agents</c> neben dem Server.</summary>
     public string AgentPackagesPath { get; set; } = "";
 
+    /// <summary>
+    /// Agents automatisch auf die Version dieses Servers aktualisieren (Standard: an). Pakete sind
+    /// mit dem Update-Schlüssel des Servers signiert.
+    /// </summary>
+    public bool AgentAutoUpdate { get; set; } = true;
+
     public AdminOptions Admin { get; set; } = new();
 
     /// <summary>Nach dieser Zeit ohne Heartbeat gilt ein Gerät auch ohne Verbindungsabbruch als offline.</summary>

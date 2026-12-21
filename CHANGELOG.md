@@ -3,6 +3,23 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.4.0] - 2026-12-21
+
+### Neu
+- Bildschirm-Fernwartung im Browser (vorerst Windows): Auf der Geräteseite startet „Fernwartung“ eine Sitzung mit Bild, Maus und Tastatur. Alles läuft über denselben HTTPS-Port wie die Weboberfläche, der Server reicht die Daten nur durch. Kein MeshCentral, kein zusätzlicher Port.
+- Die Fernwartung zeigt alle Monitore samt Mauszeiger und funktioniert auch auf Anmelde-, Sperr- und UAC-Bildschirm. Knopf für Strg+Alt+Entf, Qualitätsstufen, Einpassen und Vollbild.
+- Übertragen werden nur geänderte Bildbereiche als JPEG. Der Agent wartet auf Bestätigungen des Browsers, damit bei langsamer Leitung nichts hinterherläuft.
+- Automatische Agent-Updates: Agents aktualisieren sich selbst auf die Version des Servers. Updates sind mit einem Ed25519-Schlüssel des Servers signiert, den sich jeder Agent beim ersten Verbinden merkt. Der Agent prüft außerdem die Prüfsumme und startet die neue Version einmal zur Probe, bevor er sie installiert.
+- Auf der Geräteseite steht, wenn ein Agent-Update ansteht.
+- Neue Einstellung `BASTION_AGENT_AUTO_UPDATE` (Standard `true`) zum Abschalten der Auto-Updates.
+
+### Geändert
+- Für Strg+Alt+Entf setzt der Agent unter Windows bei Bedarf die Richtlinie `SoftwareSASGeneration` auf „Dienste“.
+- Die Agent-Pakete sind durch die Bildkodierung (SkiaSharp) etwas größer.
+
+### Hinweis
+- Einmalig müssen alle Agents von Hand auf 0.4.0 gebracht werden (Installationsbefehl erneut ausführen, die Registrierung bleibt erhalten). Danach kommen neue Versionen automatisch.
+
 ## [0.3.0] - 2026-12-21
 
 ### Neu
