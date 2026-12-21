@@ -3,6 +3,12 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.17.1] - 2026-12-22
+
+### Changed
+- File browser: entries are selected only with the checkbox at the front of the row (Shift+click selects a range). Clicking the row no longer selects, double-click still opens. Right-click on an unselected row applies to that row only.
+- The action bar is always shown ("nothing selected", actions greyed out) so the list does not jump when selecting.
+
 ## [0.17.0] - 2026-12-22
 
 ### Added

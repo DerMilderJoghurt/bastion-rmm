@@ -3,6 +3,12 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.17.1] - 2026-12-22
+
+### Geändert
+- Dateibrowser: Markiert wird nur noch über das Kästchen vorne in der Zeile (Umschalt+Klick markiert einen Bereich). Ein Klick auf die Zeile markiert nichts mehr, Doppelklick öffnet wie bisher. Rechtsklick auf eine nicht markierte Zeile gilt nur für diese Zeile.
+- Die Aktionsleiste steht immer da („Nichts ausgewählt“, Aktionen ausgegraut), damit die Liste beim Markieren nicht springt.
+
 ## [0.17.0] - 2026-12-22
 
 ### Neu

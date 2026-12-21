@@ -150,23 +150,16 @@
                 actions.append(action('Löschen', 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', () => remove([e]), 'danger'));
             }
             tr.append(check, name, size, date, actions);
-            // Klick wählt aus (Strg = hinzufügen, Umschalt = Bereich), Doppelklick öffnet.
-            tr.addEventListener('click', ev => {
-                if (ev.target.closest('button, input')) return;
-                if (ev.shiftKey && anchor) selectRange(e.name, ev.ctrlKey || ev.metaKey);
-                else if (ev.ctrlKey || ev.metaKey) toggle(e.name, !selected.has(e.name));
-                else { selected = new Set([e.name]); updateSelection(); }
-                anchor = e.name;
-            });
+            // Markiert wird nur über das Kästchen vorne (Umschalt+Klick = Bereich), Doppelklick öffnet.
             tr.addEventListener('dblclick', ev => {
                 if (ev.target.closest('button, input')) return;
                 window.getSelection()?.removeAllRanges();
                 openEntry(e);
             });
+            // Rechtsklick auf eine markierte Zeile gilt für die ganze Auswahl, sonst nur für diese Zeile (ohne sie zu markieren).
             tr.addEventListener('contextmenu', ev => {
                 ev.preventDefault();
-                if (!selected.has(e.name)) { selected = new Set([e.name]); anchor = e.name; updateSelection(); }
-                showContext(ev.clientX, ev.clientY, selectedEntries());
+                showContext(ev.clientX, ev.clientY, selected.has(e.name) ? selectedEntries() : [e]);
             });
             return tr;
         }));
@@ -216,8 +209,11 @@
         const visibleSelected = visibleList.filter(e => selected.has(e.name)).length;
         all.checked = visibleList.length > 0 && visibleSelected === visibleList.length;
         all.indeterminate = visibleSelected > 0 && visibleSelected < visibleList.length;
-        $('[data-files-selbar]').hidden = selected.size === 0;
-        $('[data-sel-count]').textContent = `${selected.size} ausgewählt`;
+        // Die Leiste bleibt stehen, damit die Liste beim Markieren nicht springt.
+        const bar = $('[data-files-selbar]');
+        bar.classList.toggle('empty', selected.size === 0);
+        bar.querySelectorAll('[data-sel]').forEach(b => { b.disabled = selected.size === 0; });
+        $('[data-sel-count]').textContent = selected.size === 0 ? 'Nichts ausgewählt' : `${selected.size} ausgewählt`;
     }
     $('[data-files-all]').addEventListener('change', ev => {
         selected = ev.target.checked ? new Set(visibleList.map(e => e.name)) : new Set();
@@ -545,10 +541,6 @@
         ev.preventDefault();
         selected = new Set(); updateSelection();
         showContext(ev.clientX, ev.clientY, []);
-    });
-    // Klick auf freie Fläche hebt die Auswahl auf.
-    $('[data-files-drop]').addEventListener('click', ev => {
-        if (!ev.target.closest('tr, button, input') && selected.size) { selected = new Set(); updateSelection(); }
     });
 
     // ---- Aktionsleiste ----
