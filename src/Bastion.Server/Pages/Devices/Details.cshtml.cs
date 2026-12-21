@@ -13,7 +13,7 @@ using Microsoft.Extensions.Options;
 
 namespace Bastion.Server.Pages.Devices;
 
-public sealed class DetailsModel(
+public sealed partial class DetailsModel(
     BastionDbContext db,
     AgentConnectionTracker tracker,
     RemoteSessionStore remoteSessions,
@@ -21,6 +21,7 @@ public sealed class DetailsModel(
     ILogger<DetailsModel> logger,
     UserAccess userAccess,
     AuditLog audit,
+    AgentActionService actions,
     IOptions<BastionOptions> options) : PageModel
 {
     // Rechte des Benutzers für dieses Gerät (Kunde des Standorts).
@@ -235,6 +236,19 @@ public sealed class DetailsModel(
         CanRemote = access.Has(Permissions.RemoteView, customer);
         CanControl = access.Has(Permissions.RemoteControl, customer);
         CanSeeCustomers = access.HasAny(Permissions.CustomersView);
+        CanInventory = access.Has(Permissions.DevicesInventory, customer);
+        CanPower = access.Has(Permissions.DevicesPower, customer);
+        CanMessage = access.Has(Permissions.DevicesMessage, customer);
+        CanConfigure = access.Has(Permissions.DevicesConfigure, customer);
+        CanMaintenance = access.Has(Permissions.DevicesMaintenance, customer);
+        CanUpdateAgent = access.Has(Permissions.AgentsUpdate, customer);
+        CanLog = access.Has(Permissions.AgentsLog, customer);
+        try
+        {
+            Network = string.IsNullOrEmpty(agent.NetworkJson) ? []
+                : System.Text.Json.JsonSerializer.Deserialize<List<NetworkAdapterDto>>(agent.NetworkJson) ?? [];
+        }
+        catch (System.Text.Json.JsonException) { Network = []; }
         var allSites = await SiteOption.LoadAsync(db, ct);
         CurrentSite = allSites.FirstOrDefault(s => s.SiteId == agent.SiteId);
         // Zur Auswahl nur Standorte, bei deren Kunden der Benutzer Geräte bearbeiten darf.

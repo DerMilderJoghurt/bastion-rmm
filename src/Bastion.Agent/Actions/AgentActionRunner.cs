@@ -1,0 +1,225 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using Bastion.Agent.Remote.Windows;
+using Bastion.Shared.Contracts;
+
+namespace Bastion.Agent.Actions;
+
+/// <summary>Führt Aufträge aus dem „…“-Menü der Geräteseite aus. Alle Eingaben werden geprüft, nichts läuft über eine Shell.</summary>
+public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> logger)
+{
+    public const int MaxMessageChars = 1000;
+    public const int MaxDelaySeconds = 24 * 3600;
+
+    public async Task<AgentActionResult> RunAsync(AgentActionRequest request)
+    {
+        try
+        {
+            logger.LogInformation("Auftrag {Kind} von {User}", request.Kind, request.RequestedBy);
+            return request.Kind switch
+            {
+                AgentActions.Restart => await PowerAsync(restart: true, request.Args),
+                AgentActions.Shutdown => await PowerAsync(restart: false, request.Args),
+                AgentActions.Message => await MessageAsync(request.Args),
+                AgentActions.TimeZone => await TimeZoneAsync(request.Args),
+                AgentActions.WakeOnLan => await WakeOnLanAsync(request.Args),
+                AgentActions.Log => Log(request.Args),
+                _ => new AgentActionResult(false, "Diesen Auftrag kennt der Agent nicht. Ist er aktuell?"),
+            };
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Auftrag {Kind} fehlgeschlagen", request.Kind);
+            return new AgentActionResult(false, $"Fehlgeschlagen: {ex.Message}");
+        }
+    }
+
+    private static string Arg(IReadOnlyDictionary<string, string> args, string key) => args.TryGetValue(key, out var v) ? v ?? "" : "";
+
+    private static string Clean(string text, int max)
+    {
+        // Steuerzeichen außer Zeilenumbruch raus, Länge begrenzen.
+        var chars = text.Where(c => c == '\n' || !char.IsControl(c)).Take(max).ToArray();
+        return new string(chars).Trim();
+    }
+
+    // ---- Neustart / Herunterfahren ----
+    private static async Task<AgentActionResult> PowerAsync(bool restart, IReadOnlyDictionary<string, string> args)
+    {
+        var delay = int.TryParse(Arg(args, "delay"), out var d) ? Math.Clamp(d, 0, MaxDelaySeconds) : 0;
+        var message = Clean(Arg(args, "message"), 500).Replace('\n', ' ');
+        var what = restart ? "Neustart" : "Herunterfahren";
+        if (OperatingSystem.IsWindows())
+        {
+            var psi = Tool(Path.Combine(Environment.SystemDirectory, "shutdown.exe"), restart ? "/r" : "/s", "/t", delay.ToString(), "/d", "p:0:0");
+            if (message.Length > 0) { psi.ArgumentList.Add("/c"); psi.ArgumentList.Add(message); }
+            await RunToolAsync(psi);
+        }
+        else
+        {
+            var when = delay == 0 ? "now" : $"+{Math.Max(1, (delay + 59) / 60)}";
+            var psi = Tool("/sbin/shutdown", restart ? "-r" : (OperatingSystem.IsMacOS() ? "-h" : "-P"), when);
+            if (message.Length > 0 && !OperatingSystem.IsMacOS()) psi.ArgumentList.Add(message);
+            await RunToolAsync(psi);
+        }
+        return new AgentActionResult(true, delay == 0 ? $"{what} wird ausgeführt." : $"{what} in {FormatDelay(delay)} geplant.");
+    }
+
+    private static string FormatDelay(int seconds) => seconds < 60 ? $"{seconds} s" : seconds < 3600 ? $"{seconds / 60} min" : $"{seconds / 3600} h {seconds % 3600 / 60} min";
+
+    // ---- Benachrichtigung ----
+    private static async Task<AgentActionResult> MessageAsync(IReadOnlyDictionary<string, string> args)
+    {
+        var title = Clean(Arg(args, "title"), 100);
+        if (title.Length == 0) title = "Nachricht vom IT-Support";
+        var text = Clean(Arg(args, "message"), MaxMessageChars);
+        if (text.Length == 0) return new AgentActionResult(false, "Die Nachricht ist leer.");
+        var timeout = int.TryParse(Arg(args, "timeout"), out var t) ? Math.Clamp(t, 0, 86400) : 0;
+
+        if (OperatingSystem.IsWindows())
+        {
+            var sent = SendWindowsMessage(title, text, timeout);
+            return sent > 0
+                ? new AgentActionResult(true, sent == 1 ? "Nachricht angezeigt." : $"Nachricht in {sent} Sitzungen angezeigt.")
+                : new AgentActionResult(false, "Niemand angemeldet, die Nachricht wurde nicht angezeigt.");
+        }
+        if (OperatingSystem.IsLinux())
+        {
+            var psi = Tool("/usr/bin/wall");
+            psi.RedirectStandardInput = true;
+            using var p = Process.Start(psi) ?? throw new InvalidOperationException("wall ließ sich nicht starten.");
+            await p.StandardInput.WriteAsync($"{title}\n\n{text}\n");
+            p.StandardInput.Close();
+            await p.WaitForExitAsync();
+            return new AgentActionResult(true, "Nachricht an alle Terminals gesendet.");
+        }
+        return new AgentActionResult(false, "Benachrichtigungen gibt es auf diesem System noch nicht.");
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static int SendWindowsMessage(string title, string text, int timeout)
+    {
+        if (!Native.WTSEnumerateSessions(IntPtr.Zero, 0, 1, out var list, out var count)) return 0;
+        var sent = 0;
+        try
+        {
+            var size = Marshal.SizeOf<Native.WTS_SESSION_INFO>();
+            for (var i = 0; i < count; i++)
+            {
+                var info = Marshal.PtrToStructure<Native.WTS_SESSION_INFO>(list + i * size);
+                if (info.SessionId == 0 || info.State != Native.WTSActive) continue;
+                // Nicht warten: das Fenster bleibt beim Benutzer, bis er OK klickt oder die Zeit abläuft.
+                if (Native.WTSSendMessage(IntPtr.Zero, info.SessionId, title, title.Length * 2, text, text.Length * 2,
+                        Native.MB_ICONINFORMATION | Native.MB_SETFOREGROUND | Native.MB_TOPMOST, timeout, out _, false))
+                    sent++;
+            }
+        }
+        finally { Native.WTSFreeMemory(list); }
+        return sent;
+    }
+
+    // ---- Zeitzone ----
+    private static async Task<AgentActionResult> TimeZoneAsync(IReadOnlyDictionary<string, string> args)
+    {
+        var iana = Arg(args, "timezone");
+        if (iana.Length is 0 or > 64 || !iana.All(c => char.IsAsciiLetterOrDigit(c) || c is '/' or '_' or '-' or '+'))
+            return new AgentActionResult(false, "Ungültige Zeitzone.");
+        if (OperatingSystem.IsWindows())
+        {
+            if (!TimeZoneInfo.TryConvertIanaIdToWindowsId(iana, out var windowsId))
+                return new AgentActionResult(false, $"Zu „{iana}“ gibt es keine Windows-Zeitzone.");
+            await RunToolAsync(Tool(Path.Combine(Environment.SystemDirectory, "tzutil.exe"), "/s", windowsId));
+        }
+        else if (OperatingSystem.IsLinux())
+            await RunToolAsync(Tool("/usr/bin/timedatectl", "set-timezone", iana));
+        else if (OperatingSystem.IsMacOS())
+            await RunToolAsync(Tool("/usr/sbin/systemsetup", "-settimezone", iana));
+        TimeZoneInfo.ClearCachedData();
+        return new AgentActionResult(true, $"Zeitzone ist jetzt {iana}.");
+    }
+
+    // ---- Wake-on-LAN ----
+    private static async Task<AgentActionResult> WakeOnLanAsync(IReadOnlyDictionary<string, string> args)
+    {
+        var macs = Arg(args, "macs").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(ParseMac).Where(m => m is not null).Cast<byte[]>().Take(16).ToList();
+        if (macs.Count == 0) return new AgentActionResult(false, "Keine gültige MAC-Adresse.");
+
+        var targets = new HashSet<IPAddress> { IPAddress.Broadcast };
+        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up))
+            foreach (var a in nic.GetIPProperties().UnicastAddresses.Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a.Address)))
+                if (SubnetBroadcast(a.Address, a.IPv4Mask) is { } b) targets.Add(b);
+
+        using var udp = new UdpClient(AddressFamily.InterNetwork) { EnableBroadcast = true };
+        foreach (var mac in macs)
+        {
+            var packet = MagicPacket(mac);
+            foreach (var target in targets)
+                foreach (var port in new[] { 9, 7 })
+                    try { await udp.SendAsync(packet, new IPEndPoint(target, port)); } catch (SocketException) { }
+        }
+        return new AgentActionResult(true, $"Weckpaket für {macs.Count} Netzwerkkarte(n) an {targets.Count} Netz(e) gesendet.");
+    }
+
+    internal static byte[]? ParseMac(string text)
+    {
+        var hex = new string(text.Where(Uri.IsHexDigit).ToArray());
+        if (hex.Length != 12 || text.Length > 17) return null;
+        return Convert.FromHexString(hex);
+    }
+
+    internal static byte[] MagicPacket(byte[] mac)
+    {
+        var packet = new byte[6 + 16 * 6];
+        Array.Fill(packet, (byte)0xFF, 0, 6);
+        for (var i = 0; i < 16; i++) mac.CopyTo(packet, 6 + i * 6);
+        return packet;
+    }
+
+    internal static IPAddress? SubnetBroadcast(IPAddress address, IPAddress? mask)
+    {
+        if (mask is null) return null;
+        var a = address.GetAddressBytes();
+        var m = mask.GetAddressBytes();
+        if (a.Length != 4 || m.Length != 4 || m.All(b => b == 0)) return null;
+        var b = new byte[4];
+        for (var i = 0; i < 4; i++) b[i] = (byte)(a[i] | ~m[i]);
+        return new IPAddress(b);
+    }
+
+    // ---- Log ----
+    private AgentActionResult Log(IReadOnlyDictionary<string, string> args)
+    {
+        var lines = int.TryParse(Arg(args, "lines"), out var n) ? Math.Clamp(n, 10, LogBuffer.Capacity) : 500;
+        var tail = log.Tail(lines);
+        return new AgentActionResult(true, $"{tail.Count} Zeilen seit dem letzten Start des Agents.", string.Join('\n', tail));
+    }
+
+    // ---- Hilfen ----
+    private static ProcessStartInfo Tool(string file, params string[] args)
+    {
+        var psi = new ProcessStartInfo(file) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        return psi;
+    }
+
+    private static async Task RunToolAsync(ProcessStartInfo psi)
+    {
+        if (!File.Exists(psi.FileName)) throw new InvalidOperationException($"{Path.GetFileName(psi.FileName)} fehlt auf dem Gerät.");
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException($"{psi.FileName} ließ sich nicht starten.");
+        var stderr = p.StandardError.ReadToEndAsync();
+        var stdout = p.StandardOutput.ReadToEndAsync();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await p.WaitForExitAsync(cts.Token);
+        if (p.ExitCode != 0)
+        {
+            var err = (await stderr).Trim();
+            if (err.Length == 0) err = (await stdout).Trim();
+            throw new InvalidOperationException($"{Path.GetFileName(psi.FileName)} meldet Fehler {p.ExitCode}{(err.Length > 0 ? ": " + err[..Math.Min(err.Length, 300)] : "")}");
+        }
+    }
+}

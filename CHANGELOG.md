@@ -3,6 +3,22 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.9.0] - 2026-12-21
+
+### Neu
+- „…“-Menü auf der Geräteseite: Jetzt inventarisieren, Sofort neu starten, Sofort herunterfahren (beides mit Verzögerung und Hinweis für Benutzer), Wake-on-LAN, Neustart planen, Benachrichtigung an Benutzer, Agent jetzt aktualisieren, Agent-Log abrufen, Gerätetyp ändern, Zeitzone festlegen, Zu anderem Kunden verschieben, Wartungsmodus und Gerät entfernen.
+- Geplanter Neustart: Der Server löst ihn zur gewählten Zeit aus und warnt angemeldete Benutzer zwei Minuten vorher. Ist das Gerät offline, wird er bis zu einer Stunde nachgeholt. Hinweis mit „Abbrechen“ auf der Geräteseite.
+- Wake-on-LAN: Ein anderes Gerät am selben Standort (oder mit derselben öffentlichen IP), das online ist, sendet das Weckpaket ins lokale Netz.
+- Benachrichtigung: Hinweisfenster bei allen angemeldeten Windows-Benutzern (auch Windows Home), unter Linux an alle Terminals.
+- Agent-Log: Der Agent hält die letzten 2000 Log-Zeilen im Speicher. Ansicht mit Download auf eigener Seite.
+- Wartungsmodus mit Dauer und Notiz, Kennzeichnung auf der Geräteseite.
+- Hardware-Reiter: Netzwerkkarten mit MAC- und IPv4-Adressen (der Agent meldet sie jetzt im Inventar).
+- Neue Rechte, je Kunde beschränkbar: Inventar anfordern, Neustarten und Herunterfahren, Benachrichtigung senden, Geräteeinstellungen ändern, Wartungsmodus, Agent aktualisieren, Agent-Log abrufen. Alle Aktionen landen im Protokoll. Bestehende Gruppen bekommen die neuen Rechte nicht automatisch, Vollzugriff deckt sie ab.
+
+### Noch nicht möglich (im Menü als „folgt“ markiert)
+- Software installieren, Neuer Job, Skript ausführen und Alle Checks ausführen: Dafür fehlen noch Softwareverteilung, Jobs, signierte Skripte und Checks.
+- BitLocker-Wiederherstellungsschlüssel und Fremd-Fernwartungstools sind nicht eingeplant.
+
 ## [0.8.0] - 2026-12-21
 
 ### Neu

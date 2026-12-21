@@ -36,6 +36,10 @@ Auf der Geräteseite startet **Fernwartung** eine Sitzung im Browser (Bild, Maus
 
 Vorerst nur unter **Windows**. Unter Linux und macOS meldet die Sitzung, dass die Bildaufnahme noch fehlt. Zum Entwickeln zeigt `BASTION_REMOTE_TESTPATTERN=1` dort ein bewegtes Testbild.
 
+### Aktionen auf der Geräteseite
+
+Das „…“-Menü bündelt Aktionen für ein Gerät: Inventar anfordern, neu starten oder herunterfahren (sofort, verzögert oder geplant), Wake-on-LAN über ein anderes Gerät am Standort, Benachrichtigung an angemeldete Benutzer, Agent aktualisieren, Agent-Log ansehen, Gerätetyp und Zeitzone setzen, Standort wechseln, Wartungsmodus und Entfernen. Jede Aktion hat ein eigenes Recht und landet im Protokoll. Der Server schickt sie über den Hub (`RunAction`) und wartet bis 45 Sekunden auf die Antwort des Agents; der Agent führt nur fest eingebaute Befehle mit geprüften Parametern aus, keine Shell.
+
 ### Automatische Agent-Updates
 
 Agents aktualisieren sich selbst auf die Version des Servers. Die Agent-Pakete stecken im Server-Image, ein neues Image bringt also automatisch die neuen Agents mit.

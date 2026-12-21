@@ -26,7 +26,8 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             AgentVersion: AgentVersion,
             RuntimeIdentifier: RuntimeInformation.RuntimeIdentifier,
             Details: Safe<SystemDetailsDto?>(platform.GetDetails, null),
-            Drives: Safe<IReadOnlyList<DriveDto>?>(DriveCollector.Collect, null));
+            Drives: Safe<IReadOnlyList<DriveDto>?>(DriveCollector.Collect, null),
+            Network: Safe<IReadOnlyList<NetworkAdapterDto>?>(NetworkCollector.Collect, null));
     }
 
     private T Safe<T>(Func<T> query, T fallback)

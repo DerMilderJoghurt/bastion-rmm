@@ -22,6 +22,10 @@ public sealed class AgentConnectionTracker
             _connections.TryRemove(new KeyValuePair<Guid, ConcurrentDictionary<string, HubCallerContext>>(agentId, set));
     }
 
+    /// <summary>Eine offene Verbindung des Agents (für Aufrufe mit Antwort), sonst null.</summary>
+    public string? ConnectionIdOf(Guid agentId)
+        => _connections.TryGetValue(agentId, out var set) ? set.Keys.FirstOrDefault() : null;
+
     public bool IsConnected(Guid agentId) => _connections.TryGetValue(agentId, out var set) && !set.IsEmpty;
 
     /// <summary>Trennt alle Verbindungen eines Agents, z. B. nachdem das Gerät gelöscht wurde.</summary>

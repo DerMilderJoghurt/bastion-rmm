@@ -29,6 +29,12 @@ builder.Configuration
     .AddEnvironmentVariables("BASTION_")
     .AddCommandLine(args);
 
+// Letzte Log-Zeilen im Speicher für „Agent-Log abrufen“.
+var logBuffer = new Bastion.Agent.Actions.LogBuffer();
+builder.Services.AddSingleton(logBuffer);
+builder.Logging.AddProvider(new Bastion.Agent.Actions.LogBufferProvider(logBuffer));
+builder.Services.AddSingleton<Bastion.Agent.Actions.AgentActionRunner>();
+
 builder.Services.AddWindowsService(o => o.ServiceName = "BastionAgent");
 builder.Services.AddSystemd();
 

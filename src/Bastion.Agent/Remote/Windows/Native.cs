@@ -290,4 +290,9 @@ internal static class Native
     [DllImport("wtsapi32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "WTSQuerySessionInformationW")]
     public static extern bool WTSQuerySessionInformation(IntPtr server, uint sessionId, int infoClass, out IntPtr buffer, out int bytes);
     [DllImport("wtsapi32.dll")] public static extern void WTSFreeMemory(IntPtr memory);
+    [DllImport("wtsapi32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "WTSSendMessageW")]
+    public static extern bool WTSSendMessage(IntPtr server, uint sessionId, string title, int titleLength,
+        string message, int messageLength, int style, int timeout, out int response, bool wait);
+    public const int WTSActive = 0;
+    public const int MB_ICONINFORMATION = 0x40, MB_SETFOREGROUND = 0x10000, MB_TOPMOST = 0x40000;
 }

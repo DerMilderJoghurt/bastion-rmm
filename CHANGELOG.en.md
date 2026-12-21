@@ -3,6 +3,22 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.9.0] - 2026-12-21
+
+### Added
+- "…" menu on the device page: inventory now, restart now, shut down now (both with delay and a note for users), Wake-on-LAN, schedule restart, notify user, update agent now, fetch agent log, change device type, set time zone, move to another customer, maintenance mode and remove device.
+- Scheduled restart: the server triggers it at the chosen time and warns signed-in users two minutes before. If the device is offline it is retried for up to one hour. Notice with "cancel" on the device page.
+- Wake-on-LAN: another online device at the same site (or with the same public IP) sends the magic packet into the local network.
+- Notification: message box for all signed-in Windows users (Windows Home too), on Linux to all terminals.
+- Agent log: the agent keeps the last 2000 log lines in memory. Viewer with download on its own page.
+- Maintenance mode with duration and note, shown on the device page.
+- Hardware tab: network adapters with MAC and IPv4 addresses (the agent now reports them in its inventory).
+- New permissions, restrictable per customer: request inventory, restart and shut down, send notification, change device settings, maintenance mode, update agent, fetch agent log. All actions are written to the audit log. Existing groups do not get the new permissions automatically, full access covers them.
+
+### Not possible yet (marked "folgt" in the menu)
+- Install software, new job, run script and run all checks: software deployment, jobs, signed scripts and checks are still missing.
+- BitLocker recovery keys and third-party remote tools are not planned.
+
 ## [0.8.0] - 2026-12-21
 
 ### Added

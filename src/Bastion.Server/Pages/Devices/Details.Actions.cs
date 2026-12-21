@@ -1,0 +1,215 @@
+using Bastion.Server.Agents;
+using Bastion.Server.Updates;
+using Bastion.Server.Users;
+using Bastion.Shared.Contracts;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.Pages.Devices;
+
+/// <summary>Aktionen aus dem „…“-Menü der Geräteseite. Jede hat ihr eigenes Recht und einen Protokolleintrag.</summary>
+public sealed partial class DetailsModel
+{
+    public bool CanInventory { get; private set; }
+    public bool CanPower { get; private set; }
+    public bool CanMessage { get; private set; }
+    public bool CanConfigure { get; private set; }
+    public bool CanMaintenance { get; private set; }
+    public bool CanUpdateAgent { get; private set; }
+    public bool CanLog { get; private set; }
+    public IReadOnlyList<NetworkAdapterDto> Network { get; private set; } = [];
+
+    /// <summary>Gibt es überhaupt etwas im „…“-Menü?</summary>
+    public bool HasMenu => CanRemove || CanInventory || CanPower || CanMessage || CanConfigure || CanMaintenance || CanUpdateAgent || CanLog || CanEdit;
+
+    public static readonly (string Value, string Label)[] DeviceTypes =
+        [("", "Automatisch erkennen"), ("Workstation", "Arbeitsplatz"), ("Laptop", "Laptop"), ("Server", "Server")];
+
+    /// <summary>Gängige Zeitzonen (IANA). Der Agent rechnet sie unter Windows in Windows-IDs um.</summary>
+    public static readonly string[] TimeZones =
+    [
+        "Europe/Berlin", "Europe/Vienna", "Europe/Zurich", "Europe/London", "Europe/Dublin", "Europe/Lisbon",
+        "Europe/Paris", "Europe/Amsterdam", "Europe/Brussels", "Europe/Luxembourg", "Europe/Copenhagen", "Europe/Stockholm",
+        "Europe/Oslo", "Europe/Helsinki", "Europe/Warsaw", "Europe/Prague", "Europe/Budapest", "Europe/Rome", "Europe/Madrid",
+        "Europe/Athens", "Europe/Istanbul", "Europe/Kiev", "Europe/Moscow", "UTC", "America/New_York", "America/Chicago",
+        "America/Denver", "America/Los_Angeles", "America/Sao_Paulo", "Asia/Dubai", "Asia/Kolkata", "Asia/Shanghai",
+        "Asia/Tokyo", "Asia/Singapore", "Australia/Sydney", "Pacific/Auckland",
+    ];
+
+    /// <summary>Zeitzone des Geräts als IANA-ID (Windows meldet Windows-IDs).</summary>
+    public string? DeviceTimeZoneIana =>
+        Device.TimeZone is not { Length: > 0 } tz ? null
+        : TimeZones.Contains(tz) ? tz
+        : TimeZoneInfo.TryConvertWindowsIdToIanaId(tz, out var iana) ? iana : null;
+
+    private string CurrentUser => User.Identity?.Name ?? "unbekannt";
+
+    private IActionResult Done(Guid id, AgentActionResult result)
+    {
+        if (result.Ok) Message = result.Message;
+        else TempData["ActionError"] = result.Message;
+        return RedirectToPage(new { id });
+    }
+
+    public async Task<IActionResult> OnPostInventoryAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesInventory, track: false, ct);
+        if (agent is null) return denied!;
+        if (!tracker.IsConnected(id)) return Done(id, new(false, "Das Gerät ist offline."));
+        await hub.Clients.Group(AgentHub.GroupFor(id)).RequestInventory();
+        await audit.WriteAsync("device.inventory", agent.Hostname, ct: ct);
+        return Done(id, new(true, "Inventar angefordert. Die Seite zeigt es nach dem Neuladen in wenigen Sekunden."));
+    }
+
+    public async Task<IActionResult> OnPostPowerAsync(Guid id, string? mode, int delay, string? message, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesPower, track: false, ct);
+        if (agent is null) return denied!;
+        var restart = mode != "shutdown";
+        delay = Math.Clamp(delay, 0, 24 * 3600);
+        var args = new Dictionary<string, string> { ["delay"] = delay.ToString() };
+        if (!string.IsNullOrWhiteSpace(message)) args["message"] = message.Trim();
+        var result = await actions.RunAsync(id, restart ? AgentActions.Restart : AgentActions.Shutdown, args, CurrentUser, ct);
+        if (result.Ok)
+            await audit.WriteAsync(restart ? "device.restart" : "device.shutdown", agent.Hostname, delay > 0 ? $"in {delay} s" : "sofort", ct);
+        return Done(id, result);
+    }
+
+    public async Task<IActionResult> OnPostScheduleRestartAsync(Guid id, DateTime? when, int offset, string? message, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesPower, track: true, ct);
+        if (agent is null) return denied!;
+        if (when is null) return Done(id, new(false, "Bitte Datum und Uhrzeit wählen."));
+        // Das Formular liefert Ortszeit des Browsers; offset = Date.getTimezoneOffset() in Minuten.
+        var utc = new DateTimeOffset(DateTime.SpecifyKind(when.Value, DateTimeKind.Unspecified), TimeSpan.FromMinutes(-Math.Clamp(offset, -900, 900))).ToUniversalTime();
+        if (utc < DateTimeOffset.UtcNow.AddMinutes(1)) return Done(id, new(false, "Der Zeitpunkt muss in der Zukunft liegen."));
+        if (utc > DateTimeOffset.UtcNow.AddDays(60)) return Done(id, new(false, "Höchstens 60 Tage im Voraus."));
+        agent.ScheduledRestartUtc = utc;
+        agent.ScheduledRestartBy = CurrentUser;
+        agent.ScheduledRestartMessage = string.IsNullOrWhiteSpace(message) ? null : message.Trim()[..Math.Min(message.Trim().Length, 500)];
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("device.restart.schedule", agent.Hostname, $"{utc.ToLocalTime():dd.MM.yyyy HH:mm}", ct);
+        return Done(id, new(true, $"Neustart für {utc.ToLocalTime():dd.MM.yyyy HH:mm} geplant. Angemeldete Benutzer werden {ScheduledRestartService.WarningSeconds / 60} Minuten vorher gewarnt."));
+    }
+
+    public async Task<IActionResult> OnPostCancelRestartAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesPower, track: true, ct);
+        if (agent is null) return denied!;
+        agent.ScheduledRestartUtc = null;
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("device.restart.cancel", agent.Hostname, ct: ct);
+        return Done(id, new(true, "Geplanter Neustart abgebrochen."));
+    }
+
+    /// <summary>
+    /// Wake-on-LAN: Ein anderes Gerät, das online ist, sendet das Weckpaket ins lokale Netz.
+    /// Bevorzugt Geräte am selben Standort, sonst mit derselben öffentlichen IP.
+    /// </summary>
+    public async Task<IActionResult> OnPostWakeAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesPower, track: false, ct);
+        if (agent is null) return denied!;
+        List<NetworkAdapterDto> nics;
+        try { nics = string.IsNullOrEmpty(agent.NetworkJson) ? [] : System.Text.Json.JsonSerializer.Deserialize<List<NetworkAdapterDto>>(agent.NetworkJson) ?? []; }
+        catch (System.Text.Json.JsonException) { nics = []; }
+        var macs = string.Join(',', nics.Select(n => n.Mac).Distinct());
+        if (macs.Length == 0) return Done(id, new(false, "Keine MAC-Adresse bekannt. Der Agent meldet sie ab Version 0.9.0 beim Inventar."));
+
+        var candidates = await db.Agents.AsNoTracking()
+            .Where(a => a.Id != id && ((agent.SiteId != null && a.SiteId == agent.SiteId) || (agent.LastRemoteIp != null && a.LastRemoteIp == agent.LastRemoteIp)))
+            .OrderByDescending(a => a.SiteId == agent.SiteId)
+            .Select(a => new { a.Id, a.Hostname })
+            .ToListAsync(ct);
+        var helpers = candidates.Where(c => tracker.IsConnected(c.Id)).Take(3).ToList();
+        if (helpers.Count == 0)
+            return Done(id, new(false, "Kein anderes Gerät am selben Standort oder im selben Netz ist online, das das Weckpaket senden könnte."));
+
+        var sentBy = new List<string>();
+        foreach (var helper in helpers)
+        {
+            var result = await actions.RunAsync(helper.Id, AgentActions.WakeOnLan, new Dictionary<string, string> { ["macs"] = macs }, CurrentUser, ct);
+            if (result.Ok) sentBy.Add(helper.Hostname);
+        }
+        if (sentBy.Count == 0) return Done(id, new(false, "Das Weckpaket ließ sich nicht senden. Sind die Agents am Standort aktuell?"));
+        await audit.WriteAsync("device.wol", agent.Hostname, $"über {string.Join(", ", sentBy)}", ct);
+        return Done(id, new(true, $"Weckpaket über {string.Join(", ", sentBy)} gesendet. Wake-on-LAN muss im BIOS bzw. an der Netzwerkkarte aktiv sein."));
+    }
+
+    public async Task<IActionResult> OnPostMessageAsync(Guid id, string? title, string? text, int timeout, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesMessage, track: false, ct);
+        if (agent is null) return denied!;
+        if (string.IsNullOrWhiteSpace(text)) return Done(id, new(false, "Die Nachricht ist leer."));
+        var args = new Dictionary<string, string>
+        {
+            ["title"] = (title ?? "").Trim(),
+            ["message"] = text.Trim(),
+            ["timeout"] = Math.Clamp(timeout, 0, 86400).ToString(),
+        };
+        var result = await actions.RunAsync(id, AgentActions.Message, args, CurrentUser, ct);
+        if (result.Ok) await audit.WriteAsync("device.message", agent.Hostname, text.Trim()[..Math.Min(text.Trim().Length, 200)], ct);
+        return Done(id, result);
+    }
+
+    public async Task<IActionResult> OnPostAgentUpdateAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.AgentsUpdate, track: false, ct);
+        if (agent is null) return denied!;
+        Device = agent;
+        if (!options.Value.AgentAutoUpdate) return Done(id, new(false, "Agent-Updates sind auf dem Server abgeschaltet (BASTION_AGENT_AUTO_UPDATE)."));
+        if (PendingUpdate is null) return Done(id, new(true, $"Der Agent ist aktuell ({agent.AgentVersion})."));
+        if (!tracker.IsConnected(id)) return Done(id, new(false, "Das Gerät ist offline. Es aktualisiert sich beim nächsten Verbinden von selbst."));
+        // Das Inventar löst auf dem Server das signierte Update-Angebot aus.
+        await hub.Clients.Group(AgentHub.GroupFor(id)).RequestInventory();
+        await audit.WriteAsync("agent.update", agent.Hostname, $"{agent.AgentVersion} → {PendingUpdate}", ct);
+        return Done(id, new(true, $"Update auf {PendingUpdate} angefordert. Der Agent startet danach neu und ist kurz offline."));
+    }
+
+    public async Task<IActionResult> OnPostDeviceTypeAsync(Guid id, string? type, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesConfigure, track: true, ct);
+        if (agent is null) return denied!;
+        if (!DeviceTypes.Any(t => t.Value == (type ?? ""))) return BadRequest();
+        agent.DeviceTypeOverride = string.IsNullOrEmpty(type) ? null : type;
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("device.type", agent.Hostname, agent.DeviceTypeOverride ?? "automatisch", ct);
+        return Done(id, new(true, "Gerätetyp gespeichert."));
+    }
+
+    public async Task<IActionResult> OnPostTimeZoneAsync(Guid id, string? timezone, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesConfigure, track: false, ct);
+        if (agent is null) return denied!;
+        if (timezone is null || !TimeZones.Contains(timezone)) return BadRequest();
+        var result = await actions.RunAsync(id, AgentActions.TimeZone, new Dictionary<string, string> { ["timezone"] = timezone }, CurrentUser, ct);
+        if (result.Ok)
+        {
+            await audit.WriteAsync("device.timezone", agent.Hostname, timezone, ct);
+            await hub.Clients.Group(AgentHub.GroupFor(id)).RequestInventory();
+        }
+        return Done(id, result);
+    }
+
+    public async Task<IActionResult> OnPostMaintenanceAsync(Guid id, int hours, string? note, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesMaintenance, track: true, ct);
+        if (agent is null) return denied!;
+        // hours: 0 = aus, -1 = bis zum Abschalten, sonst Stunden.
+        agent.MaintenanceUntilUtc = hours switch
+        {
+            0 => null,
+            < 0 => DateTimeOffset.MaxValue.AddYears(-1),
+            _ => DateTimeOffset.UtcNow.AddHours(Math.Min(hours, 24 * 90)),
+        };
+        agent.MaintenanceNote = hours == 0 || string.IsNullOrWhiteSpace(note) ? null : note.Trim()[..Math.Min(note.Trim().Length, 500)];
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("device.maintenance", agent.Hostname,
+            hours == 0 ? "aus" : hours < 0 ? "an, unbegrenzt" : $"an für {hours} h", ct);
+        return Done(id, new(true, hours == 0 ? "Wartungsmodus beendet." : "Wartungsmodus eingeschaltet."));
+    }
+
+    /// <summary>"bis 22.12. 18:00" oder "bis auf Weiteres".</summary>
+    public static string MaintenanceText(DateTimeOffset until)
+        => until.Year > 9000 ? "bis auf Weiteres" : $"bis {until.ToLocalTime():dd.MM.yyyy HH:mm}";
+}

@@ -65,6 +65,11 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("device_type");
 
+                    b.Property<string>("DeviceTypeOverride")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("device_type_override");
+
                     b.Property<string>("Domain")
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)")
@@ -102,6 +107,15 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_user_seen_utc");
 
+                    b.Property<string>("MaintenanceNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("maintenance_note");
+
+                    b.Property<DateTimeOffset?>("MaintenanceUntilUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("maintenance_until_utc");
+
                     b.Property<string>("Manufacturer")
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)")
@@ -111,6 +125,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)")
                         .HasColumnName("model");
+
+                    b.Property<string>("NetworkJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("network_json");
 
                     b.Property<string>("Notes")
                         .IsRequired()
@@ -150,6 +168,20 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("removal_requested_utc");
 
+                    b.Property<string>("ScheduledRestartBy")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("scheduled_restart_by");
+
+                    b.Property<string>("ScheduledRestartMessage")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("scheduled_restart_message");
+
+                    b.Property<DateTimeOffset?>("ScheduledRestartUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("scheduled_restart_utc");
+
                     b.Property<byte[]>("SecretHash")
                         .IsRequired()
                         .HasColumnType("bytea")
@@ -183,6 +215,9 @@ namespace Bastion.Server.Data.Migrations
 
                     b.HasIndex("Hostname")
                         .HasDatabaseName("ix_agents_hostname");
+
+                    b.HasIndex("ScheduledRestartUtc")
+                        .HasDatabaseName("ix_agents_scheduled_restart_utc");
 
                     b.HasIndex("SiteId")
                         .HasDatabaseName("ix_agents_site_id");

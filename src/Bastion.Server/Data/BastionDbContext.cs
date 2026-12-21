@@ -46,6 +46,13 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.OsDisplayVersion).HasMaxLength(64);
             e.Property(x => x.TimeZone).HasMaxLength(128);
             e.Property(x => x.DrivesJson).HasColumnType("jsonb");
+            e.Property(x => x.NetworkJson).HasColumnType("jsonb");
+            e.Property(x => x.DeviceTypeOverride).HasMaxLength(32);
+            e.Property(x => x.MaintenanceNote).HasMaxLength(500);
+            e.Property(x => x.ScheduledRestartBy).HasMaxLength(255);
+            e.Property(x => x.ScheduledRestartMessage).HasMaxLength(500);
+            e.Ignore(x => x.EffectiveDeviceType);
+            e.HasIndex(x => x.ScheduledRestartUtc);
             e.Property(x => x.Notes).HasMaxLength(8000);
             e.HasIndex(x => x.Tags).HasMethod("gin");
             e.HasIndex(x => x.Hostname);

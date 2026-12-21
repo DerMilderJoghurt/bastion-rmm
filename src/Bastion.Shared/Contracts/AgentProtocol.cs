@@ -60,4 +60,7 @@ public interface IAgentHubClient
 
     /// <summary>Gerät wurde im RMM entfernt: Agent bestätigt und deinstalliert sich vollständig.</summary>
     Task Uninstall();
+
+    /// <summary>Aktion aus dem „…“-Menü ausführen (Neustart, Nachricht, Zeitzone, Wake-on-LAN, Log …).</summary>
+    Task<AgentActionResult> RunAction(AgentActionRequest request);
 }

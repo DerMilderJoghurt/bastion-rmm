@@ -7,7 +7,7 @@
     var a = Model.Availability;
     string Local(DateTimeOffset? t, string format = "dd.MM.yyyy HH:mm") => t?.ToLocalTime().ToString(format) ?? "–";
     string Pct(double v) => v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',');
-    var typeLabel = d.DeviceType switch { "Server" => "Server", "Laptop" => "Laptop", "Workstation" => "Arbeitsplatz", _ => null };
+    var typeLabel = d.EffectiveDeviceType switch { "Server" => "Server", "Laptop" => "Laptop", "Workstation" => "Arbeitsplatz", _ => null };
 }
 
 <nav class="breadcrumb">
@@ -20,6 +20,33 @@
 </nav>
 
 @if (Model.Message is not null) { <div class="notice info">@Model.Message</div> }
+@if (TempData["ActionError"] is string actionError) { <div class="notice error-box">@actionError</div> }
+@if (d.InMaintenance(DateTimeOffset.UtcNow))
+{
+    <div class="notice maint-box">
+        @if (Model.CanMaintenance)
+        {
+            <form method="post" asp-page-handler="Maintenance" class="notice-action">
+                <input type="hidden" name="hours" value="0" />
+                <button type="submit" class="button secondary">Wartung beenden</button>
+            </form>
+        }
+        <strong>Wartungsmodus</strong> @Bastion.Server.Pages.Devices.DetailsModel.MaintenanceText(d.MaintenanceUntilUtc!.Value).@(d.MaintenanceNote is { } mn ? " " + mn : "")
+    </div>
+}
+@if (d.ScheduledRestartUtc is { } plannedRestart)
+{
+    <div class="notice info">
+        @if (Model.CanPower)
+        {
+            <form method="post" asp-page-handler="CancelRestart" class="notice-action">
+                <button type="submit" class="button secondary">Abbrechen</button>
+            </form>
+        }
+        <strong>Neustart geplant</strong> für @Local(plannedRestart) (von @d.ScheduledRestartBy).
+        Ist das Gerät dann offline, wird er bis zu einer Stunde später nachgeholt.
+    </div>
+}
 @if (d.RemovalRequestedUtc is { } requested)
 {
     <div class="notice warn-box">
@@ -37,7 +64,7 @@
 
 <section class="device-head card">
     <div class="device-icon @(Model.Online ? "on" : "off")" title="@(typeLabel ?? "Gerät")">
-        @switch (d.DeviceType)
+        @switch (d.EffectiveDeviceType)
         {
             case "Server":
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="7" rx="1.5" /><rect x="4" y="13" width="16" height="7" rx="1.5" /><path d="M8 7.5h.01M8 16.5h.01M12 7.5h5M12 16.5h5" /></svg>
@@ -56,6 +83,7 @@
             <span class="status @(Model.Online ? "online" : "offline")">@(Model.Online ? "Online" : "Offline")</span>
             @if (typeLabel is not null) { <span class="badge">@typeLabel</span> }
             @if (d.RemovalRequestedUtc is not null) { <span class="status removing">Wird entfernt</span> }
+            @if (d.InMaintenance(DateTimeOffset.UtcNow)) { <span class="status maint">Wartung</span> }
         </div>
         <div class="device-sub">
             @if (Model.CurrentSite is { } site)
@@ -86,17 +114,71 @@
                 </button>
             </form>
         }
-        @if (Model.CanRemove)
+        @if (Model.HasMenu)
         {
-        <details class="menu">
+        <details class="menu device-menu">
             <summary class="button secondary icon-only" title="Weitere Aktionen" aria-label="Weitere Aktionen">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3" /></svg>
             </summary>
             <div class="menu-list">
-                <button type="button" class="menu-item danger" data-open-dialog="remove-dialog">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" /></svg>
-                    Gerät entfernen
-                </button>
+                @if (Model.CanInventory)
+                {
+                    <form method="post" asp-page-handler="Inventory"><button type="submit" class="menu-item" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z" /></svg> Jetzt inventarisieren</button></form>
+                }
+                <button type="button" class="menu-item" disabled data-tip="Folgt mit der Softwareverteilung"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></svg> Software installieren <span class="soon">folgt</span></button>
+                @if (Model.CanPower)
+                {
+                    <div class="menu-sep"></div>
+                    <button type="button" class="menu-item" data-open-dialog="power-dialog" data-power="restart" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Sofort neu starten</button>
+                    <button type="button" class="menu-item" data-open-dialog="power-dialog" data-power="shutdown" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0" /></svg> Sofort herunterfahren</button>
+                    <form method="post" asp-page-handler="Wake"><button type="submit" class="menu-item" disabled="@Model.Online" data-tip="Ein anderes Gerät am selben Standort sendet das Weckpaket"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01" /></svg> Wake-on-LAN</button></form>
+                    <button type="button" class="menu-item" data-open-dialog="schedule-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 3M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z" /></svg> Neustart planen</button>
+                }
+                <div class="menu-sep"></div>
+                <button type="button" class="menu-item" disabled data-tip="Folgt mit Jobs und Skripten"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7M17 15v6M14 18h6" /></svg> Neuer Job <span class="soon">folgt</span></button>
+                <button type="button" class="menu-item" disabled data-tip="Folgt mit signierten Skripten"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l-4 3 4 3M16 9l4 3-4 3M13 6l-2 12" /></svg> Skript ausführen <span class="soon">folgt</span></button>
+                @if (Model.CanMessage)
+                {
+                    <button type="button" class="menu-item" data-open-dialog="message-dialog" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z" /></svg> Benachrichtigung an Benutzer</button>
+                }
+                <button type="button" class="menu-item" disabled data-tip="Folgt mit der Überwachung (Checks)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6" /></svg> Alle Checks ausführen <span class="soon">folgt</span></button>
+                @if (Model.CanUpdateAgent || Model.CanLog)
+                {
+                    <div class="menu-sep"></div>
+                    @if (Model.CanUpdateAgent)
+                    {
+                        <form method="post" asp-page-handler="AgentUpdate"><button type="submit" class="menu-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V8M7 13l5-5 5 5M4 4h16" /></svg> Agent jetzt aktualisieren</button></form>
+                    }
+                    @if (Model.CanLog)
+                    {
+                        <a class="menu-item @(Model.Online ? "" : "disabled")" href="/devices/@d.Id/log"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7M9 19h4" /></svg> Agent-Log abrufen</a>
+                    }
+                }
+                @if (Model.CanConfigure || Model.CanEdit || Model.CanMaintenance)
+                {
+                    <div class="menu-sep"></div>
+                    @if (Model.CanConfigure)
+                    {
+                        <button type="button" class="menu-item" data-open-dialog="type-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v11H3zM8 20h8M12 16v4" /></svg> Gerätetyp ändern</button>
+                        <button type="button" class="menu-item" data-open-dialog="tz-dialog" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z" /></svg> Zeitzone festlegen</button>
+                    }
+                    @if (Model.CanEdit)
+                    {
+                        <a class="menu-item" href="/devices/@d.Id#standort"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg> Zu anderem Kunden verschieben</a>
+                    }
+                    @if (Model.CanMaintenance)
+                    {
+                        <button type="button" class="menu-item" data-open-dialog="maintenance-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" /></svg> Wartungsmodus</button>
+                    }
+                }
+                @if (Model.CanRemove)
+                {
+                    <div class="menu-sep"></div>
+                    <button type="button" class="menu-item danger" data-open-dialog="remove-dialog">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" /></svg>
+                        Gerät entfernen
+                    </button>
+                }
             </div>
         </details>
         }
@@ -150,6 +232,32 @@
                                     <td>@Bastion.Server.Pages.IndexModel.FormatBytes(drive.TotalBytes)</td>
                                     <td>@Bastion.Server.Pages.IndexModel.FormatBytes(drive.FreeBytes)</td>
                                     <td><span class="meter small"><span class="@(used >= 90 ? "bad" : used >= 80 ? "warn" : "")" style="width:@used.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)%"></span></span> @used.ToString("0") %</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+        <section class="card">
+            <div class="card-head"><h2>Netzwerk</h2></div>
+            @if (Model.Network.Count == 0)
+            {
+                <p class="empty flat">Noch keine Netzwerkdaten. Der Agent meldet sie ab Version 0.9.0.</p>
+            }
+            else
+            {
+                <div class="table-scroll">
+                    <table class="devices">
+                        <thead><tr><th>Netzwerkkarte</th><th>MAC-Adresse</th><th>IPv4</th><th>Status</th></tr></thead>
+                        <tbody>
+                            @foreach (var nic in Model.Network)
+                            {
+                                <tr>
+                                    <td>@nic.Name</td>
+                                    <td class="mono">@nic.Mac</td>
+                                    <td class="mono">@(nic.IPv4.Count > 0 ? string.Join(", ", nic.IPv4) : "–")</td>
+                                    <td>@(nic.Up ? "verbunden" : "getrennt")</td>
                                 </tr>
                             }
                         </tbody>
@@ -277,7 +385,7 @@ else
             @if (Model.PendingUpdate is { } upd) { <p class="muted fine">Update auf @upd folgt automatisch.</p> }
         </section>
 
-        <section class="card tile">
+        <section class="card tile" id="standort">
             <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></svg> Standort</h2>
             @if (Model.SiteOptions.Count == 0)
             {
@@ -428,6 +536,156 @@ else
 </dialog>
 <script type="application/json" id="day-data">@Html.Raw(Model.DayDetailsJson().Replace("</", "<\\/"))</script>
 
+<dialog class="modal" id="power-dialog" aria-labelledby="power-title">
+    <form method="post" asp-page-handler="Power" class="modal-body">
+        <input type="hidden" name="mode" value="restart" data-power-mode />
+        <div class="modal-head">
+            <h2 id="power-title" data-power-title>Sofort neu starten</h2>
+            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </div>
+        <p><strong>@d.Hostname</strong> <span data-power-text>wird neu gestartet</span>. Nicht gespeicherte Arbeit angemeldeter Benutzer geht verloren.</p>
+        <label class="field">Verzögerung
+            <select name="delay" class="select">
+                <option value="0">Sofort</option>
+                <option value="60">1 Minute</option>
+                <option value="300">5 Minuten</option>
+                <option value="900">15 Minuten</option>
+                <option value="3600">1 Stunde</option>
+            </select>
+        </label>
+        <label class="field">Hinweis für angemeldete Benutzer (optional, Windows zeigt ihn bei einer Verzögerung an)
+            <input name="message" maxlength="500" placeholder="z. B. Neustart wegen Wartungsarbeiten" />
+        </label>
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
+            <button type="submit" class="button danger-solid" data-power-submit>Neu starten</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog class="modal" id="schedule-dialog" aria-labelledby="schedule-title">
+    <form method="post" asp-page-handler="ScheduleRestart" class="modal-body" data-schedule-form>
+        <input type="hidden" name="offset" data-tz-offset />
+        <div class="modal-head">
+            <h2 id="schedule-title">Neustart planen</h2>
+            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </div>
+        <p>Der Server löst den Neustart zur gewählten Zeit aus. Angemeldete Benutzer bekommen zwei Minuten vorher eine Warnung. Ist das Gerät offline, wird der Neustart bis zu einer Stunde später nachgeholt, danach verfällt er.</p>
+        <label class="field">Zeitpunkt (deine Ortszeit)
+            <input type="datetime-local" name="when" required data-schedule-when />
+        </label>
+        <label class="field">Hinweis für angemeldete Benutzer (optional)
+            <input name="message" maxlength="500" />
+        </label>
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
+            <button type="submit" class="button">Planen</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog class="modal" id="message-dialog" aria-labelledby="message-title">
+    <form method="post" asp-page-handler="Message" class="modal-body">
+        <div class="modal-head">
+            <h2 id="message-title">Benachrichtigung an Benutzer</h2>
+            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </div>
+        <p class="muted">Erscheint als Hinweisfenster bei allen angemeldeten Benutzern (Windows), unter Linux in allen Terminals.</p>
+        <label class="field">Titel
+            <input name="title" maxlength="100" value="Nachricht vom IT-Support" />
+        </label>
+        <label class="field">Nachricht
+            <textarea name="text" rows="5" maxlength="1000" required></textarea>
+        </label>
+        <label class="field">Automatisch schließen nach
+            <select name="timeout" class="select">
+                <option value="0">Nie (bis OK geklickt wird)</option>
+                <option value="60">1 Minute</option>
+                <option value="300">5 Minuten</option>
+                <option value="3600">1 Stunde</option>
+            </select>
+        </label>
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
+            <button type="submit" class="button">Senden</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog class="modal" id="type-dialog" aria-labelledby="type-title">
+    <form method="post" asp-page-handler="DeviceType" class="modal-body">
+        <div class="modal-head">
+            <h2 id="type-title">Gerätetyp ändern</h2>
+            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </div>
+        <p class="muted">Erkannt: @(d.DeviceType switch { "Server" => "Server", "Laptop" => "Laptop", "Workstation" => "Arbeitsplatz", _ => "unbekannt" }).</p>
+        <label class="field">Gerätetyp
+            <select name="type" class="select">
+                @foreach (var (value, label) in Bastion.Server.Pages.Devices.DetailsModel.DeviceTypes)
+                {
+                    <option value="@value" selected="@((d.DeviceTypeOverride ?? "") == value)">@label</option>
+                }
+            </select>
+        </label>
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
+            <button type="submit" class="button">Speichern</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog class="modal" id="tz-dialog" aria-labelledby="tz-title">
+    <form method="post" asp-page-handler="TimeZone" class="modal-body">
+        <div class="modal-head">
+            <h2 id="tz-title">Zeitzone festlegen</h2>
+            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </div>
+        <p class="muted">Aktuell: @(d.TimeZone ?? "unbekannt"). Die Zeitzone wird sofort auf dem Gerät umgestellt.</p>
+        <label class="field">Zeitzone
+            <select name="timezone" class="select">
+                @foreach (var tz in Bastion.Server.Pages.Devices.DetailsModel.TimeZones)
+                {
+                    <option value="@tz" selected="@(tz == (Model.DeviceTimeZoneIana ?? "Europe/Berlin"))">@tz.Replace('_', ' ')</option>
+                }
+            </select>
+        </label>
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
+            <button type="submit" class="button">Festlegen</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog class="modal" id="maintenance-dialog" aria-labelledby="maint-title">
+    <form method="post" asp-page-handler="Maintenance" class="modal-body">
+        <div class="modal-head">
+            <h2 id="maint-title">Wartungsmodus</h2>
+            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </div>
+        <p class="muted">Markiert das Gerät als „in Wartung“. Sobald es Warnungen und Checks gibt, bleiben sie für Geräte in Wartung still.</p>
+        <label class="field">Dauer
+            <select name="hours" class="select">
+                <option value="1">1 Stunde</option>
+                <option value="4">4 Stunden</option>
+                <option value="24">1 Tag</option>
+                <option value="168">1 Woche</option>
+                <option value="-1">Bis zum Abschalten</option>
+                @if (d.InMaintenance(DateTimeOffset.UtcNow))
+                {
+                    <option value="0">Wartung beenden</option>
+                }
+            </select>
+        </label>
+        <label class="field">Notiz (optional)
+            <input name="note" maxlength="500" value="@d.MaintenanceNote" placeholder="z. B. Festplattentausch" />
+        </label>
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
+            <button type="submit" class="button">Speichern</button>
+        </div>
+    </form>
+</dialog>
+
 <dialog class="modal" id="remove-dialog" aria-labelledby="remove-title">
     <form method="post" asp-page-handler="Remove" class="modal-body" data-remove-form>
         <div class="modal-head">
@@ -473,8 +731,35 @@ else
         const dialog = document.getElementById('remove-dialog');
         const input = dialog.querySelector('[data-confirm-input]');
         const submit = dialog.querySelector('[data-confirm-submit]');
-        document.querySelectorAll('[data-open-dialog]').forEach(b => b.addEventListener('click', () => { b.closest('details')?.removeAttribute('open'); input.value = ''; submit.disabled = true; dialog.showModal(); input.focus(); }));
-        dialog.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => dialog.close()));
+        document.querySelectorAll('[data-open-dialog]').forEach(b => b.addEventListener('click', () => {
+            b.closest('details')?.removeAttribute('open');
+            const target = document.getElementById(b.dataset.openDialog);
+            if (!target) return;
+            if (target === dialog) { input.value = ''; submit.disabled = true; }
+            if (b.dataset.power) {
+                const restart = b.dataset.power === 'restart';
+                target.querySelector('[data-power-mode]').value = b.dataset.power;
+                target.querySelector('[data-power-title]').textContent = restart ? 'Sofort neu starten' : 'Sofort herunterfahren';
+                target.querySelector('[data-power-text]').textContent = restart ? 'wird neu gestartet' : 'wird heruntergefahren und ist danach offline, bis jemand es einschaltet (oder per Wake-on-LAN)';
+                target.querySelector('[data-power-submit]').textContent = restart ? 'Neu starten' : 'Herunterfahren';
+            }
+            const when = target.querySelector('[data-schedule-when]');
+            if (when && !when.value) {
+                const t = new Date(Date.now() + 3600e3); t.setMinutes(0, 0, 0);
+                when.value = new Date(t - t.getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
+            }
+            target.querySelector('[data-tz-offset]')?.setAttribute('value', String(new Date().getTimezoneOffset()));
+            target.showModal();
+            (target === dialog ? input : target.querySelector('textarea, input:not([type=hidden]), select'))?.focus();
+        }));
+        document.querySelectorAll('dialog [data-close-dialog]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
+        // Menü schließen bei Klick daneben
+        document.addEventListener('click', ev => document.querySelectorAll('details.menu[open]').forEach(m => { if (!m.contains(ev.target)) m.removeAttribute('open'); }));
+        if (location.hash === '#standort') {
+            const sel = document.querySelector('#standort select');
+            sel?.closest('.card')?.classList.add('highlight');
+            sel?.focus();
+        }
         input.addEventListener('input', () => submit.disabled = input.value.trim().toLowerCase() !== '@Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord');
         // Tagesverlauf der Verfügbarkeit
         const dayDialog = document.getElementById('day-dialog');

@@ -48,6 +48,24 @@ public sealed class AgentEntity
     public string? TimeZone { get; set; }
     /// <summary>Laufwerke als JSON (Liste von DriveDto).</summary>
     public string? DrivesJson { get; set; }
+    /// <summary>Netzwerkkarten als JSON (Liste von NetworkAdapterDto), u. a. MAC-Adressen für Wake-on-LAN (ab 0.9.0).</summary>
+    public string? NetworkJson { get; set; }
+
+    // ---- Aktionen aus dem „…“-Menü (ab 0.9.0) ----
+    /// <summary>Vom Admin gesetzter Gerätetyp, hat Vorrang vor dem erkannten.</summary>
+    public string? DeviceTypeOverride { get; set; }
+    /// <summary>Wartungsmodus bis zu diesem Zeitpunkt (null = aus).</summary>
+    public DateTimeOffset? MaintenanceUntilUtc { get; set; }
+    public string? MaintenanceNote { get; set; }
+    /// <summary>Geplanter Neustart; der Server löst ihn zur Zeit aus, sobald das Gerät online ist.</summary>
+    public DateTimeOffset? ScheduledRestartUtc { get; set; }
+    public string? ScheduledRestartBy { get; set; }
+    public string? ScheduledRestartMessage { get; set; }
+
+    /// <summary>Angezeigter Gerätetyp: vom Admin gesetzt oder erkannt.</summary>
+    public string? EffectiveDeviceType => DeviceTypeOverride ?? DeviceType;
+
+    public bool InMaintenance(DateTimeOffset now) => MaintenanceUntilUtc is { } until && until > now;
 
     // ---- Vom Admin gepflegt ----
     public string Notes { get; set; } = "";

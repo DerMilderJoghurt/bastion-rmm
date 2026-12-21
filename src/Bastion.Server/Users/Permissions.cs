@@ -15,6 +15,13 @@ public static class Permissions
     public const string DevicesEdit = "devices.edit";
     public const string DevicesRemove = "devices.remove";
     public const string AgentsUninstall = "agents.uninstall";
+    public const string DevicesInventory = "devices.inventory";
+    public const string DevicesPower = "devices.power";
+    public const string DevicesMessage = "devices.message";
+    public const string DevicesConfigure = "devices.configure";
+    public const string DevicesMaintenance = "devices.maintenance";
+    public const string AgentsUpdate = "agents.update";
+    public const string AgentsLog = "agents.log";
     public const string RemoteView = "remote.view";
     public const string RemoteControl = "remote.control";
     public const string CustomersView = "customers.view";
@@ -33,6 +40,13 @@ public static class Permissions
         new(DevicesEdit, "Geräte", "Geräte bearbeiten", "Standort ändern, Notizen und Tags pflegen.", true, [DevicesView]),
         new(DevicesRemove, "Geräte", "Geräte entfernen", "Gerät aus Bastion löschen (Agent bleibt installiert).", true, [DevicesView]),
         new(AgentsUninstall, "Geräte", "Agent deinstallieren", "Beim Entfernen den Agent vom Gerät löschen lassen.", true, [DevicesRemove, DevicesView]),
+        new(DevicesInventory, "Geräte", "Inventar anfordern", "„Jetzt inventarisieren“: Agent meldet Inventar sofort neu.", true, [DevicesView]),
+        new(DevicesPower, "Geräte", "Neustarten und Herunterfahren", "Sofort oder geplant neu starten, herunterfahren, per Wake-on-LAN wecken.", true, [DevicesView]),
+        new(DevicesMessage, "Geräte", "Benachrichtigung senden", "Nachricht auf dem Bildschirm der angemeldeten Benutzer anzeigen.", true, [DevicesView]),
+        new(DevicesConfigure, "Geräte", "Geräteeinstellungen ändern", "Gerätetyp und Zeitzone des Geräts festlegen.", true, [DevicesView]),
+        new(DevicesMaintenance, "Geräte", "Wartungsmodus", "Wartungsmodus ein- und ausschalten.", true, [DevicesView]),
+        new(AgentsUpdate, "Geräte", "Agent aktualisieren", "Agent sofort auf die Version des Servers bringen.", true, [DevicesView]),
+        new(AgentsLog, "Geräte", "Agent-Log abrufen", "Die letzten Log-Zeilen des Agents ansehen und herunterladen.", true, [DevicesView]),
         new(RemoteView, "Fernwartung", "Bildschirm ansehen", "Fernwartung starten, nur zusehen.", true, [DevicesView]),
         new(RemoteControl, "Fernwartung", "Gerät steuern", "Fernwartung mit Maus, Tastatur und Strg+Alt+Entf.", true, [RemoteView, DevicesView]),
         new(CustomersView, "Kunden & Standorte", "Kunden ansehen", "Kunden und Standorte anzeigen.", true, []),

@@ -1,0 +1,40 @@
+@page "/devices/{id:guid}/log"
+@model Bastion.Server.Pages.Devices.LogModel
+@{
+    ViewData["Title"] = $"Agent-Log · {Model.Device.Hostname}";
+}
+
+<div class="page-head">
+    <div>
+        <a class="muted" href="/devices/@Model.Device.Id">← @Model.Device.Hostname</a>
+        <h1>Agent-Log</h1>
+    </div>
+    <form method="get" class="inline-form">
+        <label class="remote-select">Zeilen
+            <select name="lines" onchange="this.form.submit()">
+                @foreach (var n in new[] { 100, 500, 1000, 2000 })
+                {
+                    <option value="@n" selected="@(n == Model.Lines)">@n</option>
+                }
+            </select>
+        </label>
+        <a class="button secondary" href="?lines=@Model.Lines">Neu laden</a>
+        @if (Model.Result?.Ok == true)
+        {
+            <a class="button" href="?lines=@Model.Lines&download=true">Herunterladen</a>
+        }
+    </form>
+</div>
+
+@if (Model.Result is { Ok: false } failed)
+{
+    <div class="notice error">@failed.Message</div>
+}
+else if (Model.Result is { } r)
+{
+    <p class="muted">@r.Message Der Agent hält die letzten 2000 Zeilen im Speicher, ein Neustart des Agents leert sie.</p>
+    <section class="card">
+        <pre class="log-view" data-log>@(string.IsNullOrEmpty(r.Output) ? "(leer)" : r.Output)</pre>
+    </section>
+}
+<script>document.querySelector('[data-log]')?.scrollTo(0, 1e9);</script>

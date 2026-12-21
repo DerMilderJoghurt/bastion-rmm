@@ -22,6 +22,7 @@ public sealed class AgentConnectionService(
     RemoteDesktopHost remoteDesktop,
     AgentUpdater updater,
     AgentUninstaller uninstaller,
+    Bastion.Agent.Actions.AgentActionRunner actions,
     ILogger<AgentConnectionService> logger) : BackgroundService
 {
     private static readonly TimeSpan[] RetryDelays =
@@ -127,6 +128,7 @@ public sealed class AgentConnectionService(
         connection.On<ServerInfoDto>(nameof(IAgentHubClient.ServerInfo), info => updater.PinServerKey(info));
         connection.On<RemoteDesktopRequest>(nameof(IAgentHubClient.StartRemoteDesktop), request => remoteDesktop.Start(request, ct));
         connection.On<UpdateOfferDto>(nameof(IAgentHubClient.OfferUpdate), offer => updater.Offer(offer));
+        connection.On<AgentActionRequest, AgentActionResult>(nameof(IAgentHubClient.RunAction), request => actions.RunAsync(request));
         connection.On(nameof(IAgentHubClient.Uninstall), () =>
         {
             _ = uninstaller.RunAsync(() => connection.InvokeAsync(nameof(IAgentHubServer.ConfirmUninstall), ct));

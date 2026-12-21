@@ -626,3 +626,26 @@ body.bare { display: block; }
 [data-theme="light"] .tip.below::after { border-top-color: transparent; border-bottom-color: #1f2937; }
 .timeline .seg[data-tip]:hover { filter: brightness(1.15); }
 .remote-keys { min-width: 260px; z-index: 50; }
+.log-view {
+    margin: 0; padding: 14px 16px; max-height: calc(100vh - 230px); overflow: auto; font: 12px/1.5 ui-monospace, monospace;
+    white-space: pre-wrap; word-break: break-word; color: var(--ink);
+}
+.inline-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* „…“-Menü der Geräteseite */
+.device-menu .menu-list { min-width: 270px; max-height: calc(100vh - 140px); overflow: auto; }
+.device-menu .menu-list form { margin: 0; }
+.menu-sep { height: 1px; margin: 5px 4px; background: var(--line); }
+.menu-item svg { width: 16px; height: 16px; flex: none; }
+.menu-item:disabled, .menu-item.disabled { color: var(--faint); cursor: default; background: transparent; }
+a.menu-item { text-decoration: none; }
+a.menu-item.disabled { pointer-events: none; }
+.menu-item .soon { margin-left: auto; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--faint); }
+.status.maint { background: var(--warn-soft); color: var(--warn); }
+.notice.maint-box { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 40%, transparent); overflow: hidden; }
+.notice.error-box { background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+.modal .field { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--muted); }
+.modal .field input, .modal .field textarea, .modal .field select {
+    font: inherit; font-size: 13.5px; color: var(--ink); background: var(--app);
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+}
+.card.highlight { outline: 2px solid var(--brand-hi); outline-offset: 2px; }
