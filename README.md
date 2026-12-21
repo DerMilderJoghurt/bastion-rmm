@@ -160,7 +160,7 @@ Die Versionsnummer steht in allen Assemblies von Server und Agent (`-p:Version`)
 
 #### Release erstellen
 
-Normalerweise über die Versionsnummer: `<Version>` in `Directory.Build.props` auf die neue Version setzen (z. B. `0.2.0`) und nach `main` mergen. Gibt es den Tag `v0.2.0` noch nicht, legt der Workflow ihn auf diesem Commit an und baut das Release im selben Lauf. Weitere Pushes auf `main` mit derselben Version erzeugen kein Release mehr.
+Normalerweise über die Versionsnummer: `<Version>` in `Directory.Build.props` auf die neue Version setzen (z. B. `0.2.0`), oben in `CHANGELOG.md` (Deutsch) und `CHANGELOG.en.md` (Englisch) einen Abschnitt `## [0.2.0] - JJJJ-MM-TT` ergänzen und nach `main` bringen. Der Release-Text kommt aus diesen Abschnitten; fehlt der deutsche, erzeugt GitHub ihn aus den gemergten PRs. Gibt es den Tag `v0.2.0` noch nicht, legt der Workflow ihn auf diesem Commit an und baut das Release im selben Lauf. Weitere Pushes auf `main` mit derselben Version erzeugen kein Release mehr.
 
 Alternativ von Hand einen Tag `vX.Y.Z` pushen oder auf GitHub unter **Releases → Draft a new release** anlegen. Der Workflow hängt die Pakete dann an dieses Release an.
 

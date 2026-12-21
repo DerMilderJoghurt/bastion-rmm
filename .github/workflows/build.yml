@@ -165,7 +165,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}:${VERSION}"
+          de=$(./.github/scripts/release-notes.sh "$VERSION" CHANGELOG.md)
+          [[ -n "$de" ]] || echo "::warning::Kein Abschnitt [$VERSION] in CHANGELOG.md, nehme Hinweise aus den PRs."
+          en=$(./.github/scripts/release-notes.sh "$VERSION" CHANGELOG.en.md)
           {
+            if [[ -n "$de" ]]; then
+              echo "$de"
+              echo
+            fi
+            if [[ -n "$en" ]]; then
+              echo "<details><summary>English</summary>"
+              echo
+              echo "$en"
+              echo
+              echo "</details>"
+              echo
+            fi
             echo "## Server-Image"
             echo
             echo '```'
@@ -176,6 +191,10 @@ jobs:
             echo
             echo "Windows als ZIP, Linux und macOS als tar.gz. Prüfsummen in \`SHA256SUMS\`."
           } > notes.md
+          cat notes.md
+          # Ohne Changelog-Eintrag die Hinweise aus den gemergten PRs erzeugen.
+          gen=()
+          if [[ -z "$de" ]]; then gen+=(--generate-notes); fi
           if gh release view "$TAG" > /dev/null 2>&1; then
             if [[ "$GITHUB_REF" == "refs/tags/$TAG" ]]; then
               # Release wurde schon auf GitHub angelegt: nur die Pakete anhängen.
@@ -189,5 +208,5 @@ jobs:
             [[ "$VERSION" == *-* ]] && flags+=(--prerelease)
             gh release create "$TAG" dist/* --target "$GITHUB_SHA" \
               --title "Bastion RMM ${VERSION}" \
-              --notes-file notes.md --generate-notes "${flags[@]}"
+              --notes-file notes.md "${gen[@]}" "${flags[@]}"
           fi
