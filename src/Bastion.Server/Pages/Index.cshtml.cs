@@ -1,13 +1,17 @@
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
+using Bastion.Server.Tls;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Bastion.Server.Pages;
 
-public sealed class IndexModel(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options) : PageModel
+public sealed class IndexModel(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options, CertificateProvider certificates) : PageModel
 {
+    public bool SelfSigned => certificates.IsSelfSigned;
+    public string Thumbprint => certificates.Thumbprint;
+
     public sealed record DeviceRow(
         Guid Id, string Hostname, string OsDescription, string Architecture, string CpuModel,
         int CpuCores, long TotalMemoryBytes, string AgentVersion, DateTimeOffset? LastSeenUtc, bool Online);

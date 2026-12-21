@@ -3,6 +3,7 @@ using Bastion.Server;
 using Bastion.Server.Agents;
 using Bastion.Server.Auth;
 using Bastion.Server.Data;
+using Bastion.Server.Tls;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
@@ -14,8 +15,23 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.Configure<BastionOptions>(builder.Configuration.GetSection(BastionOptions.SectionName));
 
-var connectionString = builder.Configuration.GetConnectionString("Default")
-    ?? throw new InvalidOperationException("ConnectionStrings:Default fehlt.");
+// ---- Kestrel: HTTP und HTTPS. Ohne eigenes Zertifikat wird ein selbstsigniertes erzeugt. ----
+var tls = builder.Configuration.GetSection(TlsOptions.SectionName).Get<TlsOptions>() ?? new TlsOptions();
+using var startupLoggerFactory = LoggerFactory.Create(l => l.AddConsole());
+var certificates = new CertificateProvider(tls, startupLoggerFactory.CreateLogger("Bastion.Tls"));
+builder.Services.AddSingleton(certificates);
+builder.WebHost.ConfigureKestrel(kestrel =>
+{
+    kestrel.ListenAnyIP(tls.HttpPort);
+    if (tls.Enabled)
+    {
+        certificates.GetCertificate(); // beim Start laden bzw. erzeugen, damit der Fingerabdruck im Log steht
+        kestrel.ListenAnyIP(tls.HttpsPort, listen =>
+            listen.UseHttps(https => https.ServerCertificateSelector = (_, _) => certificates.GetCertificate()));
+    }
+});
+
+var connectionString = DatabaseConnection.Build(builder.Configuration);
 builder.Services.AddDbContext<BastionDbContext>(o => o.UseNpgsql(connectionString).UseSnakeCaseNamingConvention());
 
 builder.Services.AddDataProtection()
@@ -61,12 +77,15 @@ builder.Services.AddSingleton<AgentConnectionTracker>();
 builder.Services.AddRazorPages();
 builder.Services.AddHealthChecks().AddDbContextCheck<BastionDbContext>();
 
+// Reverse Proxy (z. B. Caddy): X-Forwarded-For/-Proto nur von diesen Adressen übernehmen.
+var trustedProxies = ReverseProxy.ParseTrustedProxies(builder.Configuration["Bastion:TrustedProxies"]);
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
-    // Falls doch ein Reverse Proxy davor steht. Netzwerke in Produktion einschränken.
-    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
     o.KnownIPNetworks.Clear();
     o.KnownProxies.Clear();
+    foreach (var network in trustedProxies)
+        o.KnownIPNetworks.Add(network);
 });
 
 var app = builder.Build();
@@ -78,8 +97,11 @@ if (string.IsNullOrEmpty(app.Configuration["Bastion:Admin:Password"]))
 if (string.IsNullOrEmpty(app.Configuration["Bastion:EnrollmentToken"]))
     app.Logger.LogWarning("Bastion:EnrollmentToken ist nicht gesetzt. Neue Agents können sich nicht registrieren.");
 
-if (app.Configuration.GetValue<bool>("Bastion:TrustForwardedHeaders"))
+if (trustedProxies.Count > 0)
+{
+    app.Logger.LogInformation("Reverse Proxy vertraut: {Proxies}", string.Join(", ", trustedProxies));
     app.UseForwardedHeaders();
+}
 
 if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/error");

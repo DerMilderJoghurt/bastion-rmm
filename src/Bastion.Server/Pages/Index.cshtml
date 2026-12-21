@@ -12,6 +12,15 @@
     <p class="summary">@Model.Devices.Count(d => d.Online) von @Model.Devices.Count online</p>
 </div>
 
+@if (Model.SelfSigned)
+{
+    <div class="notice">
+        <strong>Selbstsigniertes Zertifikat.</strong> Lege ein eigenes Zertifikat als <code>fullchain.pem</code> und <code>privkey.pem</code>
+        in den Ordner <code>certs</code>, oder gib den Agents diesen SHA-256-Fingerabdruck mit:
+        <code class="thumb">@Model.Thumbprint</code>
+    </div>
+}
+
 @if (Model.Devices.Count == 0)
 {
     <p class="empty">Noch keine Geräte registriert. Installiere den Agent mit dem Enrollment-Token, siehe README.</p>

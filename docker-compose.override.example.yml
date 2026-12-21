@@ -4,8 +4,6 @@
 services:
   server:
     environment:
-      ASPNETCORE_HTTPS_PORTS: ""
-      ASPNETCORE_Kestrel__Certificates__Default__Path: ""
-      ASPNETCORE_Kestrel__Certificates__Default__KeyPath: ""
+      Bastion__Tls__Mode: "Off"
     ports: !override
       - "8080:8080"

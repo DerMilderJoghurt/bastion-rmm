@@ -28,7 +28,9 @@ builder.Services.PostConfigure<AgentOptions>(o =>
 builder.Services.AddSingleton(PlatformInfoFactory.Create());
 builder.Services.AddSingleton<InventoryCollector>();
 builder.Services.AddSingleton<AgentStateStore>();
-builder.Services.AddHttpClient<RegistrationClient>();
+builder.Services.AddSingleton<ServerCertificateValidator>();
+builder.Services.AddHttpClient<RegistrationClient>()
+    .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<ServerCertificateValidator>().CreateHandler());
 builder.Services.AddHostedService<AgentConnectionService>();
 
 builder.Build().Run();

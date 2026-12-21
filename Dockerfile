@@ -22,9 +22,12 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 COPY --from=build /app ./
 
-ENV ASPNETCORE_HTTP_PORTS=8080 \
-    DOTNET_RUNNING_IN_CONTAINER=true
+ENV DOTNET_RUNNING_IN_CONTAINER=true
 EXPOSE 8080 8443
+
+# Datenverzeichnis (u. a. selbstsigniertes Zertifikat), gehört dem App-Benutzer.
+RUN mkdir -p /data && chown $APP_UID /data
+VOLUME /data
 
 # Läuft als unprivilegierter Benutzer "app" aus dem Basis-Image.
 USER $APP_UID

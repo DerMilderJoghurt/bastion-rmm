@@ -4,10 +4,14 @@
     Installiert den Bastion Agent als Windows-Dienst.
 .EXAMPLE
     .\install.ps1 -ServerUrl https://rmm.example.de -EnrollmentToken TOKEN
+.EXAMPLE
+    .\install.ps1 -ServerUrl https://rmm.example.de -EnrollmentToken TOKEN -ServerCertificateThumbprint AB12...
+    Fingerabdruck nur bei selbstsigniertem Server-Zertifikat angeben.
 #>
 param(
     [Parameter(Mandatory)] [string] $ServerUrl,
-    [Parameter(Mandatory)] [string] $EnrollmentToken
+    [Parameter(Mandatory)] [string] $EnrollmentToken,
+    [string] $ServerCertificateThumbprint = ''
 )
 $ErrorActionPreference = 'Stop'
 
@@ -28,7 +32,7 @@ if (Test-Path $settings) { Copy-Item $settings $installDir -Force }
 New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
 icacls $dataDir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
 
-@{ Bastion = @{ ServerUrl = $ServerUrl; EnrollmentToken = $EnrollmentToken } } |
+@{ Bastion = @{ ServerUrl = $ServerUrl; EnrollmentToken = $EnrollmentToken; ServerCertificateThumbprint = $ServerCertificateThumbprint } } |
     ConvertTo-Json | Set-Content -Path (Join-Path $dataDir 'config.json') -Encoding UTF8
 
 $exe = Join-Path $installDir 'bastion-agent.exe'

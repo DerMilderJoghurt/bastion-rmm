@@ -38,3 +38,6 @@ button { font: inherit; padding: .45rem .9rem; border-radius: 6px; border: 1px s
 .login input { font: inherit; padding: .5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
 .login button { background: var(--accent); color: #fff; border: none; }
 .error { color: var(--danger); margin: 0; }
+.notice { background: var(--panel); border: 1px solid var(--border); border-left: 4px solid #d29922; border-radius: 8px; padding: .8rem 1rem; margin-bottom: 1rem; font-size: .9rem; line-height: 1.5; }
+.notice code { font-size: .85em; }
+.thumb { display: block; margin-top: .3rem; word-break: break-all; user-select: all; }
