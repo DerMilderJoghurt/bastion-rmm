@@ -1,4 +1,4 @@
-#Requires -RunAsAdministrator
+﻿#Requires -RunAsAdministrator
 <#
 .SYNOPSIS
     Installiert den Bastion Agent als Windows-Dienst.
@@ -16,6 +16,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $serviceName = 'BastionAgent'
+$description = 'Agent für Bastion RMM'
 $installDir  = Join-Path $env:ProgramFiles 'BastionRMM'
 $dataDir     = Join-Path $env:ProgramData 'BastionRMM'
 
@@ -38,9 +39,11 @@ icacls $dataDir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI
 $exe = Join-Path $installDir 'bastion-agent.exe'
 if (-not (Get-Service $serviceName -ErrorAction SilentlyContinue)) {
     New-Service -Name $serviceName -BinaryPathName "`"$exe`"" -DisplayName 'Bastion RMM Agent' `
-        -Description 'Agent für Bastion RMM' -StartupType Automatic | Out-Null
+        -Description $description -StartupType Automatic | Out-Null
     # Bei Absturz nach 10 Sekunden neu starten
     sc.exe failure $serviceName reset= 86400 actions= restart/10000/restart/10000/restart/60000 | Out-Null
 }
+# Auch bei bestehendem Dienst setzen, damit eine falsch kodierte Beschreibung aus älteren Versionen korrigiert wird.
+Set-Service -Name $serviceName -Description $description
 Start-Service $serviceName
 Write-Host 'Bastion Agent installiert und gestartet.'
