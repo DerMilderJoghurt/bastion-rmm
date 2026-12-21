@@ -154,21 +154,15 @@ Das Paket in ghcr.io ist privat, weil das Repository privat ist.
 
 ### Releases
 
-Ein **GitHub-Release** entsteht bei Git-Tags `vX.Y.Z`: alle sechs Agent-Pakete plus `SHA256SUMS` als Release-Anhänge, Versionshinweise aus den gemergten Pull Requests. Tags mit Suffix (z. B. `v1.0.0-rc.1`) werden als Vorabversion markiert und bekommen kein `X.Y`-Image-Tag.
+Ein **GitHub-Release** enthält alle sechs Agent-Pakete (Windows als ZIP, Linux/macOS als tar.gz) plus `SHA256SUMS`, Versionshinweise aus den gemergten Pull Requests, und das Server-Image bekommt die Tags `X.Y.Z` und `X.Y`. Versionen mit Suffix (z. B. `1.0.0-rc.1`) werden als Vorabversion markiert und bekommen kein `X.Y`-Image-Tag.
 
-Die Versionsnummer steht in allen Assemblies von Server und Agent (`-p:Version`). Ohne Tag gilt `<Version>` aus `Directory.Build.props` mit Suffix `-ci.<Laufnummer>`.
+Die Versionsnummer steht in allen Assemblies von Server und Agent (`-p:Version`). Builds ohne Release heißen `<Version>-ci.<Laufnummer>`.
 
 #### Release erstellen
 
-```bash
-git checkout main && git pull
-git tag v0.1.0
-git push origin v0.1.0
-```
+Normalerweise über die Versionsnummer: `<Version>` in `Directory.Build.props` auf die neue Version setzen (z. B. `0.2.0`) und nach `main` mergen. Gibt es den Tag `v0.2.0` noch nicht, legt der Workflow ihn auf diesem Commit an und baut das Release im selben Lauf. Weitere Pushes auf `main` mit derselben Version erzeugen kein Release mehr.
 
-Alternativ auf GitHub unter **Releases → Draft a new release** einen neuen Tag `v0.1.0` auf `main` anlegen und veröffentlichen. Der Workflow hängt die Pakete dann an dieses Release an.
-
-Danach `<Version>` in `Directory.Build.props` auf die nächste geplante Version setzen.
+Alternativ von Hand einen Tag `vX.Y.Z` pushen oder auf GitHub unter **Releases → Draft a new release** anlegen. Der Workflow hängt die Pakete dann an dieses Release an.
 
 ## Geplant
 
