@@ -28,7 +28,7 @@ packaging/          Installationsskripte je Betriebssystem
 Auf der Geräteseite startet **Fernwartung** eine Sitzung im Browser (Bild, Maus, Tastatur, Strg+Alt+Entf). Alles läuft über denselben HTTPS-Port, ohne MeshCentral, WebRTC oder TURN:
 
 1. Der Server legt eine Sitzung an und schickt dem Agent über den Hub den Auftrag.
-2. Browser (`/relay/{id}/viewer`, Admin-Anmeldung) und Agent (`/relay/{id}/agent`, Agent-Zugangsdaten) bauen je einen WebSocket auf. Der Server reicht die Nachrichten nur durch.
+2. Browser (`/relay/{id}/viewer`, Benutzer mit Recht „Bildschirm ansehen“, ohne „Gerät steuern“ filtert der Server alle Eingaben heraus) und Agent (`/relay/{id}/agent`, Agent-Zugangsdaten) bauen je einen WebSocket auf. Der Server reicht die Nachrichten nur durch.
 3. Der Agent-Dienst startet einen **Sitzungs-Helfer** (dieselbe Programmdatei mit `remote-helper`). Unter Windows läuft er als SYSTEM in der aktiven Konsolensitzung, sieht damit auch Anmelde-, Sperr- und UAC-Bildschirm. Dienst und Helfer sprechen über eine lokale Named Pipe, die nur SYSTEM öffnen darf; der Dienst prüft zusätzlich die Prozess-ID.
 4. Der Helfer nimmt den Bildschirm auf (GDI, alle Monitore, mit Mauszeiger), sendet nur geänderte 64×64-Kacheln als JPEG und wartet auf Bestätigungen des Browsers, damit sich bei langsamer Leitung nichts staut.
 
@@ -48,6 +48,16 @@ Auf der Geräteseite unter **Gerät entfernen**. Mit Deinstallation bestätigt d
 
 Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzte Heartbeat höchstens 90 Sekunden alt ist.
 
+### Benutzer, Rechte und Zwei-Faktor-Anmeldung
+
+- **Benutzer** (`/users`) haben ein Passwort (PBKDF2-Hash, mindestens 10 Zeichen) und lassen sich deaktivieren. Nach 5 Fehlversuchen ist ein Konto 15 Minuten gesperrt.
+- **Gruppen** (`/groups`) bündeln Rechte. Ein Benutzer bekommt die Rechte all seiner Gruppen plus die Rechte, die direkt an ihm hängen. Rechte addieren sich, Verbote gibt es nicht.
+- **Rechte** gibt es je Funktion (Geräte ansehen, bearbeiten, entfernen, Agent deinstallieren, Bildschirm ansehen, Gerät steuern, Kunden ansehen, bearbeiten, anlegen, löschen, Agent installieren, Tokens erneuern, Benutzer ansehen und verwalten, Protokoll). „Vollzugriff“ umfasst alles, auch künftige Funktionen.
+- Fast alle Rechte lassen sich **auf einzelne Kunden beschränken**. Geräte ohne Standort sieht nur, wer das Recht für alle Kunden hat.
+- **Zwei-Faktor-Anmeldung**: Authenticator-App (TOTP) und/oder Passkeys (WebAuthn, z. B. Windows Hello, Face ID, YubiKey), dazu 10 Wiederherstellungscodes. Admins können 2FA pro Benutzer zur Pflicht machen. Passkeys brauchen HTTPS mit Domainnamen.
+- Bastion verhindert, dass der letzte aktive Benutzer mit Vollzugriff verschwindet. Für den Notfall gibt es `BASTION_ADMIN_RECOVER`.
+- Das **Protokoll** (`/audit`) zeigt Anmeldungen, Fehlversuche und Änderungen an Benutzern, Rechten, Geräten und Kunden (12 Monate).
+
 ## Server betreiben (Docker)
 
 Voraussetzungen: Docker mit Compose und ein DNS-Name für den Server. Für HTTPS gibt es drei Wege, siehe [HTTPS](#https).
@@ -60,7 +70,7 @@ mkdir certs                 # optional: fullchain.pem und privkey.pem hier ableg
 docker compose up -d
 ```
 
-Danach ist die Weboberfläche unter `https://<dein-server>/` erreichbar. Anmeldung mit `BASTION_ADMIN_USER` / `BASTION_ADMIN_PASSWORD` aus der `.env`.
+Danach ist die Weboberfläche unter `https://<dein-server>/` erreichbar. Beim ersten Start legt Bastion aus `BASTION_ADMIN_USER` / `BASTION_ADMIN_PASSWORD` den ersten Administrator an. Weitere Benutzer, Gruppen und Rechte verwaltest du danach in der Weboberfläche.
 
 Die Datenbank-Migrationen laufen beim Start des Servers automatisch. Die Datenbank ist nicht nach außen freigegeben.
 
@@ -100,7 +110,8 @@ Plugin `os-caddy`, Anleitung: [docs.opnsense.org: Caddy](https://docs.opnsense.o
 | Variable | Bedeutung |
 |---|---|
 | `POSTGRES_PASSWORD` | Passwort der Datenbank |
-| `BASTION_ADMIN_USER`, `BASTION_ADMIN_PASSWORD` | Anmeldung an der Weboberfläche (vorläufig ein Konto) |
+| `BASTION_ADMIN_USER`, `BASTION_ADMIN_PASSWORD` | Erster Administrator, wird beim ersten Start übernommen. Ohne Passwort: Ersteinrichtung unter `/setup` mit Code aus dem Log |
+| `BASTION_ADMIN_RECOVER` | `true` = Notfall: setzt diesen Benutzer beim Start zurück (Passwort aus `.env`, 2FA entfernt, Vollzugriff). Danach wieder `false` |
 | `BASTION_ENROLLMENT_TOKEN` | Optional: globales Token für neue Agents ohne Standort. Jeder Standort hat zusätzlich ein eigenes Token (Weboberfläche, Kunden & Standorte) |
 | `BASTION_HTTPS_PORT`, `BASTION_HTTP_PORT` | Ports auf dem Host (Standard 443 und 80) |
 | `BASTION_TLS_MODE` | `Auto` (eigenes oder selbstsigniertes Zertifikat) oder `Off` (nur HTTP, hinter Reverse Proxy) |
@@ -193,4 +204,4 @@ Alternativ von Hand einen Tag `vX.Y.Z` pushen oder auf GitHub unter **Releases �
 - Fernwartung: Bildaufnahme für Linux und macOS, Terminal, Dateien, Zwischenablage, Monitorauswahl, schnellere Aufnahme (DXGI) und Videokodierung
 - Skripte ausführen, Aufgaben planen, Überwachung und Alarme
 - Signierte Agent-Binaries (Windows: Azure Trusted Signing, macOS: Notarisierung) und signierte Skripte (Ed25519)
-- Benutzerverwaltung mit gehashten Passwörtern und 2FA, Kunden/Standorte mit eigenen Enrollment-Tokens
+- Anmeldung über Microsoft Entra ID / OIDC

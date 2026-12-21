@@ -1,0 +1,86 @@
+@model Bastion.Server.Users.PermissionEditorView
+@{
+    var global = Model.CustomerId is null;
+    var areas = Permissions.All.Where(p => global || p.CustomerScoped).GroupBy(p => p.Area);
+}
+<section class="card perm-editor" id="rechte">
+    <div class="card-head">
+        <h2>Rechte</h2>
+        <div class="scope-tabs" role="tablist">
+            @foreach (var s in Model.Scopes)
+            {
+                <a role="tab" class="scope-tab @(s.CustomerId == Model.CustomerId ? "active" : "")"
+                   href="?scope=@(s.CustomerId?.ToString() ?? "")#rechte">@s.Label <span class="count">@s.Count</span></a>
+            }
+            @if (Model.CanEdit && Model.OtherCustomers.Count > 0)
+            {
+                <form method="get" class="scope-add" action="#rechte">
+                    <select name="scope" onchange="this.form.submit()" aria-label="Rechte für einen Kunden">
+                        <option value="">+ Nur für Kunde …</option>
+                        @foreach (var c in Model.OtherCustomers) { <option value="@c.Id">@c.Name</option> }
+                    </select>
+                </form>
+            }
+        </div>
+    </div>
+    <form method="post" asp-page-handler="@Model.Handler">
+        <input type="hidden" name="scope" value="@Model.CustomerId" />
+        <p class="muted perm-intro">
+            @if (global)
+            {
+                <span>Diese Rechte gelten für <strong>alle Kunden</strong>, auch für Geräte ohne Standort.</span>
+            }
+            else
+            {
+                <span>Diese Rechte gelten <strong>nur für @Model.ScopeLabel</strong> und kommen zu den Rechten für alle Kunden dazu.
+                    Benutzer- und Protokollrechte gibt es nur für alle Kunden.</span>
+            }
+        </p>
+        @if (global)
+        {
+            <label class="perm full">
+                <input type="checkbox" name="perms" value="@Permissions.FullAccess" checked="@Model.Granted.Contains(Permissions.FullAccess)" disabled="@(!Model.CanEdit)" data-full />
+                <span><strong>Vollzugriff</strong><span class="muted">Alle Rechte, auch die von künftigen Funktionen.</span></span>
+            </label>
+        }
+        <div class="perm-areas" data-perm-areas>
+            @foreach (var area in areas)
+            {
+                <fieldset class="perm-area">
+                    <legend>@area.Key</legend>
+                    @foreach (var p in area)
+                    {
+                        <label class="perm">
+                            <input type="checkbox" name="perms" value="@p.Key" checked="@Model.Granted.Contains(p.Key)" disabled="@(!Model.CanEdit)"
+                                   data-implies="@string.Join(' ', p.Implies)" />
+                            <span><strong>@p.Label</strong><span class="muted">@p.Description</span></span>
+                        </label>
+                    }
+                </fieldset>
+            }
+        </div>
+        @if (Model.CanEdit)
+        {
+            <div class="perm-actions">
+                <button type="submit" class="button">Rechte speichern</button>
+                @if (!global) { <span class="muted">Alle Haken entfernen und speichern nimmt den Kunden wieder heraus.</span> }
+            </div>
+        }
+    </form>
+</section>
+<script>
+    (() => {
+        const root = document.currentScript.previousElementSibling;
+        const full = root.querySelector('[data-full]');
+        const boxes = [...root.querySelectorAll('[data-implies]')];
+        const sync = () => {
+            if (full) root.querySelector('[data-perm-areas]').classList.toggle('dimmed', full.checked);
+            // Eingeschlossene Rechte als „automatisch“ markieren.
+            const implied = new Set(boxes.filter(b => b.checked).flatMap(b => b.dataset.implies.split(' ').filter(Boolean)));
+            boxes.forEach(b => b.closest('.perm').classList.toggle('implied', !b.checked && implied.has(b.value)));
+        };
+        full?.addEventListener('change', sync);
+        boxes.forEach(b => b.addEventListener('change', sync));
+        sync();
+    })();
+</script>

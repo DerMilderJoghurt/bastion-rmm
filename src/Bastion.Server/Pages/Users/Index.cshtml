@@ -1,0 +1,73 @@
+@page "/users"
+@model Bastion.Server.Pages.Users.IndexModel
+@{
+    ViewData["Title"] = "Benutzer";
+}
+
+<div class="page-head">
+    <div>
+        <h1>Benutzer</h1>
+        <p class="summary">@Model.Users.Count Benutzer · Rechte kommen aus Gruppen und aus Rechten direkt am Benutzer. <a href="/groups">Gruppen verwalten</a></p>
+    </div>
+</div>
+
+<div class="split">
+    <section class="card">
+        <div class="table-scroll">
+        <table class="devices">
+            <thead><tr><th>Benutzer</th><th>Gruppen</th><th>2FA</th><th>Status</th><th>Letzte Anmeldung</th></tr></thead>
+            <tbody>
+            @foreach (var u in Model.Users)
+            {
+                <tr>
+                    <td class="host">
+                        <a href="/users/@u.Id">@u.Username</a>
+                        @if (u.DisplayName.Length > 0) { <span class="muted">· @u.DisplayName</span> }
+                        @if (u.Full) { <span class="badge brand">Vollzugriff</span> }
+                    </td>
+                    <td>@(u.Groups.Count > 0 ? string.Join(", ", u.Groups) : "–")</td>
+                    <td>
+                        @if (u.Totp) { <span class="badge">App</span> }
+                        @if (u.Passkeys > 0) { <span class="badge">@(u.Passkeys == 1 ? "Passkey" : $"{u.Passkeys} Passkeys")</span> }
+                        @if (!u.Totp && u.Passkeys == 0) { <span class="muted">aus</span> }
+                    </td>
+                    <td>
+                        @if (u.Disabled) { <span class="status">Deaktiviert</span> }
+                        else if (u.Locked) { <span class="status connecting">Gesperrt</span> }
+                        else { <span class="status online">Aktiv</span> }
+                    </td>
+                    <td>@(u.LastLoginUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "nie")</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        </div>
+    </section>
+
+    @if (Model.CanManage)
+    {
+        <section class="panel">
+            <h2>Neuer Benutzer</h2>
+            <form method="post" class="form">
+                @if (Model.Error is not null) { <p class="error">@Model.Error</p> }
+                <label>Benutzername <input asp-for="Username" maxlength="64" required autocomplete="off" /></label>
+                <label>Anzeigename <input asp-for="DisplayName" maxlength="200" autocomplete="off" /></label>
+                <label>E-Mail <input asp-for="Email" type="email" maxlength="254" autocomplete="off" /></label>
+                <label>Vorläufiges Passwort <input asp-for="Password" type="password" minlength="@PasswordPolicy.MinLength" required autocomplete="new-password" /></label>
+                @if (Model.AllGroups.Count > 0)
+                {
+                    <fieldset class="checks">
+                        <legend>Gruppen</legend>
+                        @foreach (var g in Model.AllGroups)
+                        {
+                            <label class="check"><input type="checkbox" name="GroupIds" value="@g.Id" checked="@Model.GroupIds.Contains(g.Id)" /> @g.Name</label>
+                        }
+                    </fieldset>
+                }
+                <label class="check"><input type="checkbox" asp-for="MustChange" /> Passwort bei der ersten Anmeldung ändern</label>
+                <label class="check"><input type="checkbox" asp-for="RequireTwoFactor" /> 2FA ist Pflicht</label>
+                <button type="submit" class="button">Benutzer anlegen</button>
+            </form>
+        </section>
+    }
+</div>

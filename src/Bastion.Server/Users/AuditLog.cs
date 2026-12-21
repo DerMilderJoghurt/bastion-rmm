@@ -1,0 +1,92 @@
+using Bastion.Server.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.Users;
+
+/// <summary>Schreibt ins Protokoll. Wer und von wo kommt aus der aktuellen Anfrage.</summary>
+public sealed class AuditLog(BastionDbContext db, IHttpContextAccessor http, TimeProvider time, ILogger<AuditLog> logger)
+{
+    public static readonly TimeSpan Retention = TimeSpan.FromDays(365);
+
+    public Task WriteAsync(string action, string target = "", string details = "", CancellationToken ct = default)
+        => WriteAsAsync(UserAccess.GetUserId(http.HttpContext?.User), http.HttpContext?.User.Identity?.Name ?? "", action, target, details, ct);
+
+    public async Task WriteAsAsync(Guid? userId, string userName, string action, string target = "", string details = "", CancellationToken ct = default)
+    {
+        var entry = new AuditEntity
+        {
+            TimeUtc = time.GetUtcNow(),
+            UserId = userId,
+            UserName = Clip(userName, 64),
+            Action = Clip(action, 64),
+            Target = Clip(target, 300),
+            Details = Clip(details, 2000),
+            Ip = Clip(http.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? "", 64),
+        };
+        // Aufrufer schreiben ins Protokoll, nachdem ihre eigenen Änderungen gespeichert sind.
+        db.AuditLog.Add(entry);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Protokolleintrag {Action} konnte nicht gespeichert werden", action);
+        }
+        finally
+        {
+            db.Entry(entry).State = EntityState.Detached;
+        }
+        logger.LogInformation("Protokoll: {User} {Action} {Target} {Details}", userName, action, target, details);
+    }
+
+    public static Task<int> PruneAsync(BastionDbContext db, DateTimeOffset now)
+        => db.AuditLog.Where(a => a.TimeUtc < now - Retention).ExecuteDeleteAsync();
+
+    private static string Clip(string value, int max) => value.Length <= max ? value : value[..max];
+
+    /// <summary>Anzeigenamen der Aktionen.</summary>
+    public static string Describe(string action) => action switch
+    {
+        "login" => "Anmeldung",
+        "login.failed" => "Anmeldung fehlgeschlagen",
+        "login.locked" => "Konto vorübergehend gesperrt",
+        "login.2fa.failed" => "Zweiter Faktor falsch",
+        "logout" => "Abmeldung",
+        "account.password" => "Eigenes Passwort geändert",
+        "account.totp.enable" => "Authenticator-App eingerichtet",
+        "account.totp.disable" => "Authenticator-App entfernt",
+        "account.passkey.add" => "Passkey hinzugefügt",
+        "account.passkey.remove" => "Passkey entfernt",
+        "account.recovery" => "Wiederherstellungscodes neu erzeugt",
+        "login.recovery" => "Mit Wiederherstellungscode angemeldet",
+        "user.create" => "Benutzer angelegt",
+        "user.update" => "Benutzer geändert",
+        "user.password" => "Passwort gesetzt",
+        "user.2fa.reset" => "2FA zurückgesetzt",
+        "user.unlock" => "Sperre aufgehoben",
+        "user.delete" => "Benutzer gelöscht",
+        "user.groups" => "Gruppen geändert",
+        "group.create" => "Gruppe angelegt",
+        "group.update" => "Gruppe geändert",
+        "group.members" => "Mitglieder geändert",
+        "group.delete" => "Gruppe gelöscht",
+        "permissions" => "Rechte geändert",
+        "setup" => "Ersteinrichtung",
+        "bootstrap" => "Admin aus Konfiguration übernommen",
+        "recover" => "Admin wiederhergestellt (Konfiguration)",
+        "remote.start" => "Fernwartung gestartet",
+        "device.remove" => "Gerät entfernt",
+        "device.uninstall" => "Agent-Deinstallation angefordert",
+        "device.remove.cancel" => "Entfernen abgebrochen",
+        "device.site" => "Standort geändert",
+        "customer.create" => "Kunde angelegt",
+        "customer.update" => "Kunde geändert",
+        "customer.delete" => "Kunde gelöscht",
+        "site.create" => "Standort angelegt",
+        "site.update" => "Standort geändert",
+        "site.delete" => "Standort gelöscht",
+        "site.token" => "Token erneuert",
+        _ => action,
+    };
+}

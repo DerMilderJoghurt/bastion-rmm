@@ -37,6 +37,7 @@ public sealed class RemovalCleanupService(
         var limit = time.GetUtcNow() - options.Value.RemovalGracePeriod;
         var deleted = await db.Agents.Where(a => a.RemovalRequestedUtc != null && a.RemovalRequestedUtc < limit).ExecuteDeleteAsync(ct);
         await AvailabilityLog.PruneAsync(db, time.GetUtcNow());
+        await Bastion.Server.Users.AuditLog.PruneAsync(db, time.GetUtcNow());
         if (deleted > 0)
             logger.LogInformation("{Count} vorgemerkte Geräte nach Ablauf der Frist entfernt (Agent hat sich nicht gemeldet)", deleted);
         return deleted;

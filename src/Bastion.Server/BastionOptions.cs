@@ -35,8 +35,13 @@ public sealed class BastionOptions
     public TimeSpan OfflineAfter { get; set; } = TimeSpan.FromSeconds(90);
 }
 
+/// <summary>
+/// Erster Administrator. Wird beim ersten Start mit 0.7.0 oder neuer als Benutzer übernommen, danach
+/// gilt die Benutzerverwaltung. <see cref="Recover"/> setzt das Konto auf diese Werte zurück (Notfall).
+/// </summary>
 public sealed class AdminOptions
 {
     public string Username { get; set; } = "admin";
     public string Password { get; set; } = "";
+    public bool Recover { get; set; }
 }

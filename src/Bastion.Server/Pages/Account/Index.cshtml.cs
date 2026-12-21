@@ -1,0 +1,242 @@
+using Bastion.Server.Customers;
+using Bastion.Server.Data;
+using Bastion.Server.Users;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
+using QRCoder;
+
+namespace Bastion.Server.Pages.Account;
+
+/// <summary>Eigenes Konto: Profil, Passwort, Authenticator-App, Passkeys und Wiederherstellungscodes.</summary>
+public sealed class IndexModel(BastionDbContext db, UserService users, UserAccess access, WebAuthn webAuthn, AuditLog audit, TimeProvider time) : PageModel
+{
+    public UserEntity Me { get; private set; } = new();
+    public IReadOnlyList<string> Groups { get; private set; } = [];
+    public string? Required { get; private set; }
+
+    [BindProperty] public string DisplayName { get; set; } = "";
+    [BindProperty] public string Email { get; set; } = "";
+
+    /// <summary>Einrichtung der Authenticator-App läuft: QR-Code und Geheimnis.</summary>
+    public string? TotpQrSvg { get; private set; }
+    public string? TotpSecret { get; private set; }
+
+    /// <summary>Gerade erzeugte Wiederherstellungscodes, werden nur einmal angezeigt.</summary>
+    public IReadOnlyList<string>? NewRecoveryCodes { get; private set; }
+
+    public string? Error { get; private set; }
+    public string? ErrorSection { get; private set; }
+    [TempData] public string? Message { get; set; }
+
+    public async Task<IActionResult> OnGetAsync(string? required, CancellationToken ct)
+    {
+        if (!await LoadAsync(ct)) return Forbid();
+        Required = required is "password" or "2fa" ? required : null;
+        DisplayName = Me.DisplayName;
+        Email = Me.Email;
+        if (Me.TotpSecretProtected is not null && !Me.TotpEnabled) ShowTotpSetup();
+        return Page();
+    }
+
+    public async Task<IActionResult> OnPostProfileAsync(CancellationToken ct)
+    {
+        if (!await LoadAsync(ct)) return Forbid();
+        Me.DisplayName = Validation.Clean(DisplayName, 200);
+        Me.Email = Validation.Clean(Email, 254);
+        await db.SaveChangesAsync(ct);
+        Message = "Profil gespeichert. Der Anzeigename gilt ab der nächsten Anmeldung überall.";
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostPasswordAsync(string? current, string? password, string? password2, CancellationToken ct)
+    {
+        if (!await LoadAsync(ct)) return Forbid();
+        var error = !users.VerifyPassword(Me, current) ? "Das aktuelle Passwort stimmt nicht."
+            : password != password2 ? "Die neuen Passwörter stimmen nicht überein."
+            : current == password ? "Das neue Passwort muss sich vom alten unterscheiden."
+            : PasswordPolicy.Check(password, Me.Username);
+        if (error is not null) return Fail("password", error);
+
+        users.SetPassword(Me, password!);
+        Me.MustChangePassword = false;
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("account.password", Me.Username, ct: ct);
+        // Neuer Sicherheitsstempel: alle anderen Sitzungen enden, diese hier bleibt angemeldet.
+        await users.SignInAsync(HttpContext, Me, ct);
+        Message = "Passwort geändert. Andere Sitzungen wurden abgemeldet.";
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostTotpStartAsync(CancellationToken ct)
+    {
+        if (!await LoadAsync(ct)) return Forbid();
+        if (Me.TotpEnabled) return RedirectToPage();
+        Me.TotpSecretProtected = users.ProtectTotp(Totp.NewSecret());
+        await db.SaveChangesAsync(ct);
+        return RedirectToPage(null, null, "totp");
+    }
+
+    public async Task<IActionResult> OnPostTotpConfirmAsync(string? code, CancellationToken ct)
+    {
+        if (!await LoadAsync(ct)) return Forbid();
+        if (Me.TotpEnabled || Me.TotpSecretProtected is null) return RedirectToPage();
+        if (!users.CheckTotp(Me, code))
+        {
+            ShowTotpSetup();
+            return Fail("totp", "Der Code stimmt nicht. Uhrzeit von Handy und Server prüfen und den aktuellen Code eingeben.");
+        }
+        Me.TotpEnabled = true;
+        var codes = EnsureRecoveryCodes();
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("account.totp.enable", Me.Username, ct: ct);
+        Message = "Authenticator-App eingerichtet. Ab jetzt fragt Bastion bei der Anmeldung nach dem Code.";
+        return await ShowCodesOrRedirectAsync(codes, ct);
+    }
+
+    public async Task<IActionResult> OnPostTotpCancelAsync(CancellationToken ct)
+    {
+        if (!await LoadAsync(ct)) return Forbid();
+        if (!Me.TotpEnabled) Me.TotpSecretProtected = null;
+        await db.SaveChangesAsync(ct);
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostTotpDisableAsync(string? current, CancellationToken ct)
+    {
+        if (!await LoadAsync(ct)) return Forbid();
+        if (!users.VerifyPassword(Me, current)) return Fail("totp", "Das Passwort stimmt nicht.");
+        if (Me.RequireTwoFactor && Me.Passkeys.Count == 0)
+            return Fail("totp", "Für dein Konto ist 2FA Pflicht. Richte erst einen Passkey ein, dann kannst du die App entfernen.");
+        Me.TotpEnabled = false;
+        Me.TotpSecretProtected = null;
+        if (Me.Passkeys.Count == 0) Me.RecoveryCodeHashes = [];
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("account.totp.disable", Me.Username, ct: ct);
+        Message = "Authenticator-App entfernt.";
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostPasskeyOptionsAsync(CancellationToken ct)
+    {
+        if (!await LoadAsync(ct)) return Forbid();
+        var (requestId, options) = webAuthn.BeginRegistration(Me.Id, Me.Username, Me.DisplayName,
+            Me.Passkeys.Select(p => p.CredentialId), WebAuthn.RpIdOf(Request));
+        return new JsonResult(new { requestId, options });
+    }
+
+    public sealed record RegistrationInput(string RequestId, string? Name, string ClientDataJson, string AttestationObject);
+
+    public async Task<IActionResult> OnPostPasskeyAddAsync([FromBody] RegistrationInput input, CancellationToken ct)
+    {
+        if (!await LoadAsync(ct)) return Forbid();
+        var result = webAuthn.FinishRegistration(input.RequestId, Me.Id, input.ClientDataJson, input.AttestationObject, WebAuthn.OriginCheck(Request));
+        if (result is null)
+            return new JsonResult(new { ok = false, error = "Der Passkey konnte nicht geprüft werden. Unterstützt werden ES256, EdDSA und RS256." });
+        if (await db.Passkeys.AnyAsync(p => p.CredentialId == result.CredentialId, ct))
+            return new JsonResult(new { ok = false, error = "Dieser Passkey ist bereits hinterlegt." });
+
+        var name = Validation.Clean(input.Name, 100);
+        db.Passkeys.Add(new PasskeyEntity
+        {
+            Id = Guid.CreateVersion7(),
+            UserId = Me.Id,
+            CredentialId = result.CredentialId,
+            PublicKey = result.PublicKey,
+            SignCount = result.SignCount,
+            Name = name.Length > 0 ? name : $"Passkey {Me.Passkeys.Count + 1}",
+            CreatedUtc = time.GetUtcNow(),
+        });
+        var codes = EnsureRecoveryCodes();
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("account.passkey.add", Me.Username, name, ct);
+        Message = "Passkey hinzugefügt. Ab jetzt kannst du die Anmeldung damit bestätigen.";
+        if (codes is not null) TempData["RecoveryCodes"] = string.Join(' ', codes);
+        return new JsonResult(new { ok = true });
+    }
+
+    public async Task<IActionResult> OnPostPasskeyRemoveAsync(Guid passkeyId, CancellationToken ct)
+    {
+        if (!await LoadAsync(ct)) return Forbid();
+        var passkey = Me.Passkeys.FirstOrDefault(p => p.Id == passkeyId);
+        if (passkey is null) return RedirectToPage();
+        if (Me.RequireTwoFactor && !Me.TotpEnabled && Me.Passkeys.Count == 1)
+            return Fail("passkeys", "Für dein Konto ist 2FA Pflicht. Das ist dein letzter zweiter Faktor.");
+        db.Passkeys.Remove(passkey);
+        if (!Me.TotpEnabled && Me.Passkeys.Count == 1) Me.RecoveryCodeHashes = [];
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("account.passkey.remove", Me.Username, passkey.Name, ct);
+        Message = $"Passkey „{passkey.Name}“ entfernt.";
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostRecoveryAsync(string? current, CancellationToken ct)
+    {
+        if (!await LoadAsync(ct)) return Forbid();
+        if (!UserService.HasTwoFactor(Me)) return RedirectToPage();
+        if (!users.VerifyPassword(Me, current)) return Fail("recovery", "Das Passwort stimmt nicht.");
+        var codes = RecoveryCodes.Generate();
+        Me.RecoveryCodeHashes = codes.Select(RecoveryCodes.Hash).ToArray();
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("account.recovery", Me.Username, ct: ct);
+        return await ShowCodesOrRedirectAsync(codes, ct);
+    }
+
+    // ------------------------------------------------------------------
+
+    private List<string>? EnsureRecoveryCodes()
+    {
+        if (Me.RecoveryCodeHashes.Length > 0) return null;
+        var codes = RecoveryCodes.Generate();
+        Me.RecoveryCodeHashes = codes.Select(RecoveryCodes.Hash).ToArray();
+        return codes;
+    }
+
+    private async Task<IActionResult> ShowCodesOrRedirectAsync(List<string>? codes, CancellationToken ct)
+    {
+        if (codes is null) return RedirectToPage();
+        // Direkt in der Antwort zeigen, nicht speichern: nur jetzt sichtbar.
+        await LoadAsync(ct);
+        DisplayName = Me.DisplayName;
+        Email = Me.Email;
+        NewRecoveryCodes = codes;
+        Response.Headers.CacheControl = "no-store";
+        return Page();
+    }
+
+    private IActionResult Fail(string section, string error)
+    {
+        Error = error;
+        ErrorSection = section;
+        DisplayName = Me.DisplayName;
+        Email = Me.Email;
+        return Page();
+    }
+
+    private void ShowTotpSetup()
+    {
+        var secret = users.UnprotectTotp(Me);
+        if (secret is null) return;
+        var uri = Totp.Uri($"Bastion RMM ({Request.Host.Host})", Me.Username, secret);
+        using var generator = new QRCodeGenerator();
+        using var data = generator.CreateQrCode(uri, QRCodeGenerator.ECCLevel.M);
+        TotpQrSvg = new SvgQRCode(data).GetGraphic(5);
+        TotpSecret = Totp.Grouped(secret);
+        Response.Headers.CacheControl = "no-store";
+    }
+
+    private async Task<bool> LoadAsync(CancellationToken ct)
+    {
+        var id = access.UserId;
+        var me = id is null ? null : await db.Users.Include(u => u.Passkeys).FirstOrDefaultAsync(u => u.Id == id, ct);
+        if (me is null) return false;
+        Me = me;
+        Groups = await db.UserGroups.Where(m => m.UserId == me.Id).Select(m => m.Group!.Name).OrderBy(n => n).ToListAsync(ct);
+        if (TempData.Peek("RecoveryCodes") is string stored && NewRecoveryCodes is null)
+        {
+            NewRecoveryCodes = stored.Split(' ');
+            TempData.Remove("RecoveryCodes");
+        }
+        return true;
+    }
+}

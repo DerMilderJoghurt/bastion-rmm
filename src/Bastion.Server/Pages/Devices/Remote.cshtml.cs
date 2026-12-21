@@ -6,8 +6,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Pages.Devices;
 
-public sealed class RemoteModel(BastionDbContext db, RemoteSessionStore sessions) : PageModel
+public sealed class RemoteModel(BastionDbContext db, RemoteSessionStore sessions, Bastion.Server.Users.UserAccess access) : PageModel
 {
+    public bool ViewOnly { get; private set; }
+
     public AgentEntity Device { get; private set; } = new();
     public Guid SessionId { get; private set; }
 
@@ -18,11 +20,12 @@ public sealed class RemoteModel(BastionDbContext db, RemoteSessionStore sessions
 
         // Abgelaufene oder fremde Sitzung (z. B. Seite neu geladen): zurück zur Geräteseite, dort neu starten.
         var s = sessions.Find(session);
-        if (s is null || s.AgentId != id)
+        if (s is null || s.AgentId != id || s.UserId is { } owner && owner != access.UserId)
             return RedirectToPage("Details", new { id });
 
         Device = agent;
         SessionId = s.Id;
+        ViewOnly = s.ViewOnly;
         return Page();
     }
 }

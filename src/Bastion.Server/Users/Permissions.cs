@@ -1,0 +1,70 @@
+namespace Bastion.Server.Users;
+
+/// <summary>Ein Recht, wie es in der Oberfläche erscheint.</summary>
+/// <param name="CustomerScoped">Lässt sich auf einzelne Kunden beschränken.</param>
+/// <param name="Implies">Rechte, die automatisch mit gelten (z. B. „Bearbeiten“ schließt „Ansehen“ ein).</param>
+public sealed record PermissionInfo(string Key, string Area, string Label, string Description, bool CustomerScoped, string[] Implies);
+
+/// <summary>Alle Rechte von Bastion. Neue Funktionen bekommen hier ihren Eintrag.</summary>
+public static class Permissions
+{
+    /// <summary>Vollzugriff: alle Rechte, auch künftige. Nur für alle Kunden.</summary>
+    public const string FullAccess = "*";
+
+    public const string DevicesView = "devices.view";
+    public const string DevicesEdit = "devices.edit";
+    public const string DevicesRemove = "devices.remove";
+    public const string AgentsUninstall = "agents.uninstall";
+    public const string RemoteView = "remote.view";
+    public const string RemoteControl = "remote.control";
+    public const string CustomersView = "customers.view";
+    public const string CustomersEdit = "customers.edit";
+    public const string CustomersCreate = "customers.create";
+    public const string CustomersDelete = "customers.delete";
+    public const string TokensView = "tokens.view";
+    public const string TokensRenew = "tokens.renew";
+    public const string UsersView = "users.view";
+    public const string UsersManage = "users.manage";
+    public const string AuditView = "audit.view";
+
+    public static readonly IReadOnlyList<PermissionInfo> All =
+    [
+        new(DevicesView, "Geräte", "Geräte ansehen", "Geräteliste, Geräteseite, Inventar und Verfügbarkeit.", true, []),
+        new(DevicesEdit, "Geräte", "Geräte bearbeiten", "Standort ändern, Notizen und Tags pflegen.", true, [DevicesView]),
+        new(DevicesRemove, "Geräte", "Geräte entfernen", "Gerät aus Bastion löschen (Agent bleibt installiert).", true, [DevicesView]),
+        new(AgentsUninstall, "Geräte", "Agent deinstallieren", "Beim Entfernen den Agent vom Gerät löschen lassen.", true, [DevicesRemove, DevicesView]),
+        new(RemoteView, "Fernwartung", "Bildschirm ansehen", "Fernwartung starten, nur zusehen.", true, [DevicesView]),
+        new(RemoteControl, "Fernwartung", "Gerät steuern", "Fernwartung mit Maus, Tastatur und Strg+Alt+Entf.", true, [RemoteView, DevicesView]),
+        new(CustomersView, "Kunden & Standorte", "Kunden ansehen", "Kunden und Standorte anzeigen.", true, []),
+        new(CustomersEdit, "Kunden & Standorte", "Kunden bearbeiten", "Kunden umbenennen, Standorte anlegen und bearbeiten.", true, [CustomersView]),
+        new(CustomersCreate, "Kunden & Standorte", "Kunden anlegen", "Neue Kunden anlegen.", false, [CustomersView]),
+        new(CustomersDelete, "Kunden & Standorte", "Kunden und Standorte löschen", "Leere Kunden und Standorte löschen.", true, [CustomersView]),
+        new(TokensView, "Installation", "Agent installieren", "Installationsbefehle und Tokens der Standorte sehen, Agent-Pakete laden.", true, [CustomersView]),
+        new(TokensRenew, "Installation", "Tokens erneuern", "Neues Installations-Token für einen Standort erzeugen.", true, [TokensView, CustomersView]),
+        new(UsersView, "Verwaltung", "Benutzer ansehen", "Benutzer, Gruppen und deren Rechte anzeigen.", false, []),
+        new(UsersManage, "Verwaltung", "Benutzer verwalten", "Benutzer und Gruppen anlegen, ändern, löschen und Rechte vergeben.", false, [UsersView]),
+        new(AuditView, "Verwaltung", "Protokoll ansehen", "Anmeldungen und Änderungen im Protokoll ansehen.", false, []),
+    ];
+
+    private static readonly Dictionary<string, PermissionInfo> ByKey = All.ToDictionary(p => p.Key);
+
+    public static PermissionInfo? Find(string key) => ByKey.GetValueOrDefault(key);
+
+    public static bool IsKnown(string key) => key == FullAccess || ByKey.ContainsKey(key);
+
+    public static string LabelOf(string key) => key == FullAccess ? "Vollzugriff" : ByKey.TryGetValue(key, out var p) ? p.Label : key;
+
+    /// <summary>Ein Recht samt allem, was es einschließt.</summary>
+    public static IEnumerable<string> Expand(string key)
+    {
+        if (key == FullAccess)
+        {
+            yield return FullAccess;
+            foreach (var p in All) yield return p.Key;
+            yield break;
+        }
+        yield return key;
+        if (ByKey.TryGetValue(key, out var info))
+            foreach (var implied in info.Implies) yield return implied;
+    }
+}

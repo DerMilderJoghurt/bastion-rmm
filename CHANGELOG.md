@@ -3,6 +3,25 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.7.0] - 2026-12-21
+
+### Neu
+- Benutzerverwaltung: beliebig viele Benutzer mit eigenem Passwort, Anzeigename und E-Mail. Benutzer lassen sich deaktivieren, Passwörter zurücksetzen (auf Wunsch mit Pflicht zum Ändern bei der nächsten Anmeldung).
+- Gruppen: Benutzer in Gruppen sammeln, Rechte an Gruppen oder direkt an Benutzer vergeben. Startgruppen „Administratoren“, „Techniker“ und „Nur lesen“.
+- Feine Rechte je Funktion: Geräte ansehen, bearbeiten, entfernen, Agent deinstallieren, Bildschirm ansehen, Gerät steuern, Kunden ansehen, bearbeiten, anlegen, löschen, Agent installieren, Tokens erneuern, Benutzer ansehen und verwalten, Protokoll ansehen sowie Vollzugriff. Die meisten Rechte lassen sich auf einzelne Kunden beschränken. Menüs, Knöpfe und Listen zeigen nur, was der Benutzer darf.
+- Fernwartung „nur ansehen“: Ohne das Recht „Gerät steuern“ filtert der Server Maus, Tastatur und Strg+Alt+Entf heraus.
+- Zwei-Faktor-Anmeldung mit Authenticator-App (TOTP), Passkeys (WebAuthn) oder beidem, dazu Wiederherstellungscodes. 2FA lässt sich pro Benutzer zur Pflicht machen.
+- Seite „Mein Konto“: Profil, Passwort ändern, 2FA einrichten.
+- Protokoll: Anmeldungen, Fehlversuche und Änderungen an Benutzern, Rechten, Geräten, Kunden und Standorten, mit Filter (12 Monate).
+- Schutz vor Aussperren: Der letzte aktive Benutzer mit Vollzugriff lässt sich nicht löschen, deaktivieren oder entrechten. Notfall-Zurücksetzen über `BASTION_ADMIN_RECOVER=true`.
+- Konten sperren sich nach 5 Fehlversuchen für 15 Minuten.
+- Die Fernwartung öffnet sich in einem eigenen Fenster ohne Tabs und Menü.
+
+### Geändert
+- Das bisherige Admin-Konto aus `BASTION_ADMIN_USER` / `BASTION_ADMIN_PASSWORD` wird beim ersten Start automatisch als Benutzer mit Vollzugriff übernommen. Danach gilt die Benutzerverwaltung, das Passwort in der `.env` wird nicht mehr gebraucht.
+- Die Weboberfläche nutzt die volle Bildschirmbreite.
+- Das Anmelde-Limit zählt nur noch Formular-Absendungen, nicht mehr Seitenaufrufe.
+
 ## [0.6.1] - 2026-12-21
 
 ### Neu

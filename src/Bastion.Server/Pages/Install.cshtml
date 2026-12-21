@@ -14,7 +14,7 @@
     <form method="get" class="form inline">
         <label>Standort für neue Geräte
             <select name="site" onchange="this.form.submit()">
-                <option value="" selected="@(Model.Site is null)">– ohne Standort (globales Token) –</option>
+                @if (Model.CanUseGlobalToken) { <option value="" selected="@(Model.Site is null)">– ohne Standort (globales Token) –</option> }
                 @foreach (var group in Model.SiteOptions.GroupBy(s => (s.CustomerId, s.CustomerName)))
                 {
                     <optgroup label="@group.Key.CustomerName">

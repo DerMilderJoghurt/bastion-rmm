@@ -1,0 +1,173 @@
+@page "/account"
+@model Bastion.Server.Pages.Account.IndexModel
+@{
+    ViewData["Title"] = "Mein Konto";
+    var me = Model.Me;
+    string? ErrorFor(string section) => Model.ErrorSection == section ? Model.Error : null;
+}
+
+<div class="page-head">
+    <div>
+        <h1>Mein Konto</h1>
+        <p class="summary">@me.Username · @(Model.Groups.Count > 0 ? string.Join(", ", Model.Groups) : "keine Gruppe")
+            @if (me.LastLoginUtc is { } last) { <span> · Letzte Anmeldung @last.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span> }</p>
+    </div>
+</div>
+
+@if (Model.Required == "password")
+{
+    <div class="notice warn-box"><strong>Bitte ändere dein Passwort.</strong> Ein Administrator hat ein vorläufiges Passwort gesetzt. Danach kannst du normal weiterarbeiten.</div>
+}
+else if (Model.Required == "2fa")
+{
+    <div class="notice warn-box"><strong>Bitte richte eine Zwei-Faktor-Anmeldung ein.</strong> Für dein Konto ist sie Pflicht: Authenticator-App, Passkey oder beides.</div>
+}
+@if (Model.Message is not null) { <div class="notice info">@Model.Message</div> }
+
+@if (Model.NewRecoveryCodes is { } codes)
+{
+    <section class="panel recovery-panel">
+        <h2>Deine Wiederherstellungscodes</h2>
+        <p class="muted">Damit kommst du rein, wenn Handy oder Passkey verloren sind. Jeder Code gilt einmal.
+            <strong>Jetzt speichern oder ausdrucken</strong>, sie werden nicht noch einmal angezeigt.</p>
+        <ol class="recovery-codes mono">
+            @foreach (var c in codes) { <li>@c</li> }
+        </ol>
+        <div class="command"><pre hidden><code>@string.Join("\n", codes)</code></pre><button type="button" class="copy">Alle kopieren</button></div>
+    </section>
+}
+
+<div class="account-grid">
+    <section class="panel">
+        <h2>Profil</h2>
+        <form method="post" asp-page-handler="Profile" class="form">
+            <label>Benutzername <input value="@me.Username" disabled /></label>
+            <label>Anzeigename <input asp-for="DisplayName" maxlength="200" autocomplete="name" /></label>
+            <label>E-Mail <input asp-for="Email" type="email" maxlength="254" autocomplete="email" /></label>
+            <button type="submit" class="button">Speichern</button>
+        </form>
+    </section>
+
+    <section class="panel" id="password">
+        <h2>Passwort ändern</h2>
+        <form method="post" asp-page-handler="Password" class="form">
+            @if (ErrorFor("password") is { } e) { <p class="error">@e</p> }
+            <input type="text" name="username" value="@me.Username" autocomplete="username" hidden />
+            <label>Aktuelles Passwort <input name="current" type="password" autocomplete="current-password" required /></label>
+            <label>Neues Passwort <input name="password" type="password" autocomplete="new-password" minlength="@PasswordPolicy.MinLength" required /></label>
+            <label>Neues Passwort wiederholen <input name="password2" type="password" autocomplete="new-password" minlength="@PasswordPolicy.MinLength" required /></label>
+            <p class="muted">Mindestens @PasswordPolicy.MinLength Zeichen. Andere Sitzungen werden danach abgemeldet.</p>
+            <button type="submit" class="button">Passwort ändern</button>
+        </form>
+    </section>
+</div>
+
+<h2 class="section-title">Zwei-Faktor-Anmeldung</h2>
+<p class="muted section-intro">Nach dem Passwort fragt Bastion nach einem zweiten Faktor. Du kannst eine Authenticator-App,
+    Passkeys (z. B. Windows Hello, Face ID, Sicherheitsschlüssel) oder beides nutzen. Bei der Anmeldung reicht dann einer davon.</p>
+
+<div class="account-grid">
+    <section class="panel" id="totp">
+        <div class="tf-head">
+            <h2>Authenticator-App</h2>
+            <span class="pill @(me.TotpEnabled ? "on" : "")">@(me.TotpEnabled ? "Aktiv" : "Nicht eingerichtet")</span>
+        </div>
+        @if (ErrorFor("totp") is { } te) { <p class="error">@te</p> }
+        @if (me.TotpEnabled)
+        {
+            <p class="muted">Codes aus einer App wie Microsoft Authenticator, Google Authenticator, Aegis oder 2FAS.</p>
+            <form method="post" asp-page-handler="TotpDisable" class="form inline">
+                <label>Passwort zur Bestätigung <input name="current" type="password" autocomplete="current-password" required /></label>
+                <button type="submit" class="button danger">App entfernen</button>
+            </form>
+        }
+        else if (Model.TotpQrSvg is not null)
+        {
+            <ol class="steps">
+                <li>QR-Code mit der Authenticator-App scannen.</li>
+                <li>Oder das Geheimnis von Hand eingeben: <code class="mono secret">@Model.TotpSecret</code></li>
+                <li>Den angezeigten 6-stelligen Code eintragen.</li>
+            </ol>
+            <div class="qr">@Html.Raw(Model.TotpQrSvg)</div>
+            <form method="post" asp-page-handler="TotpConfirm" class="form inline">
+                <label>Code <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus /></label>
+                <button type="submit" class="button">Aktivieren</button>
+            </form>
+            <form method="post" asp-page-handler="TotpCancel"><button type="submit" class="link">Abbrechen</button></form>
+        }
+        else
+        {
+            <p class="muted">Codes aus einer App wie Microsoft Authenticator, Google Authenticator, Aegis oder 2FAS.</p>
+            <form method="post" asp-page-handler="TotpStart"><button type="submit" class="button">Einrichten</button></form>
+        }
+    </section>
+
+    <section class="panel" id="passkeys">
+        <div class="tf-head">
+            <h2>Passkeys</h2>
+            <span class="pill @(me.Passkeys.Count > 0 ? "on" : "")">@(me.Passkeys.Count == 0 ? "Keine" : me.Passkeys.Count == 1 ? "1 Passkey" : $"{me.Passkeys.Count} Passkeys")</span>
+        </div>
+        @if (ErrorFor("passkeys") is { } pe) { <p class="error">@pe</p> }
+        <p class="error" id="passkey-error" hidden></p>
+        @if (me.Passkeys.Count > 0)
+        {
+            <ul class="key-list">
+                @foreach (var p in me.Passkeys.OrderBy(p => p.CreatedUtc))
+                {
+                    <li>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="9" r="4" /><path d="M2 21v-1a6 6 0 0 1 9-5.2M16 11a3 3 0 1 1 3 2.8V21l-1.5-1.5L19 18l-1.5-1.5L19 15" /></svg>
+                        <span class="key-text">
+                            <strong>@p.Name</strong>
+                            <span class="muted">Hinzugefügt @p.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy") · @(p.LastUsedUtc is { } u ? $"zuletzt benutzt {u.ToLocalTime():dd.MM.yyyy HH:mm}" : "noch nicht benutzt")</span>
+                        </span>
+                        <form method="post" asp-page-handler="PasskeyRemove" onsubmit="return confirm('Passkey „@p.Name“ entfernen?')">
+                            <input type="hidden" name="passkeyId" value="@p.Id" />
+                            <button type="submit" class="icon-button" title="Entfernen" aria-label="Entfernen">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>
+                            </button>
+                        </form>
+                    </li>
+                }
+            </ul>
+        }
+        <div class="form inline">
+            <label>Name <input id="passkey-name" maxlength="100" placeholder="z. B. Laptop, YubiKey" autocomplete="off" /></label>
+            <button type="button" class="button" id="passkey-add">Passkey hinzufügen</button>
+        </div>
+        <p class="muted">Passkeys funktionieren nur über HTTPS mit Domainnamen und gelten für genau diese Adresse.</p>
+    </section>
+
+    @if (UserService.HasTwoFactor(me))
+    {
+        <section class="panel" id="recovery">
+            <div class="tf-head">
+                <h2>Wiederherstellungscodes</h2>
+                <span class="pill @(me.RecoveryCodeHashes.Length > 2 ? "on" : "warn")">@me.RecoveryCodeHashes.Length übrig</span>
+            </div>
+            @if (ErrorFor("recovery") is { } re) { <p class="error">@re</p> }
+            <p class="muted">Für den Notfall, wenn kein zweiter Faktor zur Hand ist. Neue Codes machen die alten ungültig.</p>
+            <form method="post" asp-page-handler="Recovery" class="form inline">
+                <label>Passwort zur Bestätigung <input name="current" type="password" autocomplete="current-password" required /></label>
+                <button type="submit" class="button secondary">Neue Codes erzeugen</button>
+            </form>
+        </section>
+    }
+</div>
+
+@Html.AntiForgeryToken()
+<script src="~/js/webauthn.js" asp-append-version="true"></script>
+<script>
+    document.getElementById('passkey-add').addEventListener('click', async () => {
+        const err = document.getElementById('passkey-error');
+        err.hidden = true;
+        try {
+            const res = await BastionWebAuthn.register('?handler=PasskeyOptions', '?handler=PasskeyAdd', document.getElementById('passkey-name').value);
+            if (res.ok) location.reload();
+            else { err.textContent = res.error; err.hidden = false; }
+        } catch (e) {
+            err.textContent = BastionWebAuthn.message(e);
+            err.hidden = false;
+        }
+    });
+</script>
+<partial name="_CopyScript" />

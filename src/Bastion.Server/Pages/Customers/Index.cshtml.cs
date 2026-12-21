@@ -1,13 +1,17 @@
 using Bastion.Server.Customers;
 using Bastion.Server.Data;
+using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Pages.Customers;
 
-public sealed class IndexModel(BastionDbContext db) : PageModel
+[RequirePermission(Permissions.CustomersView)]
+public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, AuditLog audit) : PageModel
 {
+    public bool CanCreate { get; private set; }
+
     public sealed record Row(Guid Id, string Name, int Sites, int Devices, DateTimeOffset CreatedUtc);
 
     public IReadOnlyList<Row> Customers { get; private set; } = [];
@@ -21,6 +25,7 @@ public sealed class IndexModel(BastionDbContext db) : PageModel
 
     public async Task<IActionResult> OnPostAsync(CancellationToken ct)
     {
+        if (!(await userAccess.GetAsync(ct)).HasGlobal(Permissions.CustomersCreate)) return Forbid();
         var name = Validation.Clean(Name, 200);
         if (name.Length == 0)
         {
@@ -38,15 +43,18 @@ public sealed class IndexModel(BastionDbContext db) : PageModel
         };
         db.Customers.Add(customer);
         await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("customer.create", customer.Name, ct: ct);
         return RedirectToPage("/Customers/Details", new { id = customer.Id });
     }
 
     private async Task LoadAsync(CancellationToken ct)
     {
-        Customers = await db.Customers.AsNoTracking()
+        var access = await userAccess.GetAsync(ct);
+        CanCreate = access.HasGlobal(Permissions.CustomersCreate);
+        Customers = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersView)
             .OrderBy(c => c.Name)
             .Select(c => new Row(c.Id, c.Name, c.Sites.Count, c.Sites.SelectMany(s => s.Agents).Count(), c.CreatedUtc))
             .ToListAsync(ct);
-        UnassignedDevices = await db.Agents.CountAsync(a => a.SiteId == null, ct);
+        UnassignedDevices = access.HasGlobal(Permissions.DevicesView) ? await db.Agents.CountAsync(a => a.SiteId == null, ct) : 0;
     }
 }

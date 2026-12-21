@@ -36,7 +36,12 @@
         overlay.hidden = !text;
     }
 
+    // Nur zusehen (Recht „Bildschirm ansehen“): keine Eingaben schicken. Der Server filtert sie ohnehin.
+    const viewOnly = root.dataset.viewOnly === '1';
+    const inputTypes = new Set([0x11, 0x12, 0x13, 0x14, 0x15]);
     function send(bytesArray) {
+        const bytes = bytesArray instanceof ArrayBuffer ? new Uint8Array(bytesArray) : new Uint8Array(bytesArray.buffer ?? bytesArray);
+        if (viewOnly && inputTypes.has(bytes[0])) return;
         if (open && ws.readyState === WebSocket.OPEN) ws.send(bytesArray);
     }
     function msg(type, size) {
@@ -219,7 +224,15 @@
     $('[data-remote-close]').addEventListener('click', () => {
         closedByUser = true;
         ws?.close(1000, 'Vom Benutzer beendet');
-        location.href = root.dataset.back;
+        leave();
+    });
+    // Im Popup-Fenster: Fenster schließen. Sonst zurück zur Geräteseite.
+    function leave() {
+        if (window.opener && !window.opener.closed) window.close();
+        else location.href = root.dataset.back;
+    }
+    $('[data-remote-back]')?.addEventListener('click', ev => {
+        if (window.opener && !window.opener.closed) { ev.preventDefault(); closedByUser = true; ws?.close(1000); window.close(); }
     });
     window.addEventListener('beforeunload', () => { closedByUser = true; ws?.close(1000); });
 

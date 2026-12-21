@@ -1,0 +1,112 @@
+@page "/users/{id:guid}"
+@model Bastion.Server.Pages.Users.DetailsModel
+@{
+    var u = Model.User2;
+    ViewData["Title"] = u.Username;
+    var dis = !Model.CanManage;
+}
+
+<nav class="breadcrumb"><a href="/users">Benutzer</a> / <span>@u.Username</span></nav>
+<div class="page-head">
+    <div>
+        <h1>@u.Label</h1>
+        <p class="summary">@u.Username · angelegt @u.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy")
+            · letzte Anmeldung @(u.LastLoginUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "nie")
+            @if (u.Disabled) { <span class="status">Deaktiviert</span> }
+            @if (Model.Locked) { <span class="status connecting">Gesperrt</span> }
+        </p>
+    </div>
+</div>
+
+@if (Model.Message is not null) { <div class="notice info">@Model.Message</div> }
+@if (Model.Error is not null) { <p class="error page-error">@Model.Error</p> }
+
+<div class="split">
+    <div>
+        <partial name="_PermissionEditor" model="Model.Editor" />
+
+        <section class="card top-gap">
+            <div class="card-head"><h2>Wirksame Rechte</h2><span class="muted">aus Gruppen und eigenen Rechten</span></div>
+            @if (Model.Effective.Count == 0)
+            {
+                <p class="empty flat">Keine Rechte. Der Benutzer kann sich anmelden, sieht aber nichts außer seinem Konto.</p>
+            }
+            else
+            {
+                <dl class="facts">
+                    @foreach (var (label, scope) in Model.Effective) { <dt>@label</dt><dd>@scope</dd> }
+                </dl>
+            }
+        </section>
+    </div>
+
+    <div>
+        <section class="panel">
+            <h2>Benutzer</h2>
+            <form method="post" asp-page-handler="Save" class="form">
+                <label>Anzeigename <input asp-for="DisplayName" maxlength="200" disabled="@dis" /></label>
+                <label>E-Mail <input asp-for="Email" type="email" maxlength="254" disabled="@dis" /></label>
+                <label class="check"><input type="checkbox" asp-for="RequireTwoFactor" disabled="@dis" /> 2FA ist Pflicht</label>
+                <label class="check"><input type="checkbox" asp-for="Disabled" disabled="@(dis || Model.IsSelf)" /> Deaktiviert (kann sich nicht anmelden)</label>
+                @if (Model.CanManage) { <button type="submit" class="button">Speichern</button> }
+            </form>
+        </section>
+
+        <section class="panel">
+            <h2>Gruppen</h2>
+            @if (Model.AllGroups.Count == 0)
+            {
+                <p class="muted">Noch keine Gruppen. <a href="/groups">Gruppe anlegen</a></p>
+            }
+            else
+            {
+                <form method="post" asp-page-handler="Groups" class="form">
+                    <fieldset class="checks">
+                        @foreach (var g in Model.AllGroups)
+                        {
+                            <label class="check"><input type="checkbox" name="groupIds" value="@g.Id" checked="@Model.MemberOf.Contains(g.Id)" disabled="@dis" />
+                                <a href="/groups/@g.Id">@g.Name</a></label>
+                        }
+                    </fieldset>
+                    @if (Model.CanManage) { <button type="submit" class="button">Gruppen speichern</button> }
+                </form>
+            }
+        </section>
+
+        <section class="panel">
+            <h2>Anmeldung</h2>
+            <dl class="mini">
+                <dt>Authenticator-App</dt><dd>@(u.TotpEnabled ? "eingerichtet" : "nein")</dd>
+                <dt>Passkeys</dt><dd>@(u.Passkeys.Count == 0 ? "keine" : string.Join(", ", u.Passkeys.Select(p => p.Name)))</dd>
+                <dt>Wiederherstellung</dt><dd>@u.RecoveryCodeHashes.Length Codes übrig</dd>
+                <dt>Passwort geändert</dt><dd>@u.PasswordChangedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</dd>
+            </dl>
+            @if (Model.CanManage)
+            {
+                <form method="post" asp-page-handler="Password" class="form top-gap">
+                    <label>Neues Passwort <input name="password" type="password" minlength="@PasswordPolicy.MinLength" required autocomplete="new-password" /></label>
+                    <label class="check"><input type="checkbox" name="mustChange" value="true" checked /> Bei der nächsten Anmeldung ändern</label>
+                    <button type="submit" class="button secondary">Passwort setzen</button>
+                </form>
+                <div class="button-row top-gap">
+                    @if (UserService.HasTwoFactor(u))
+                    {
+                        <form method="post" asp-page-handler="ResetTwoFactor" onsubmit="return confirm('App, Passkeys und Wiederherstellungscodes dieses Benutzers entfernen?')">
+                            <button type="submit" class="button secondary">2FA zurücksetzen</button>
+                        </form>
+                    }
+                    @if (Model.Locked)
+                    {
+                        <form method="post" asp-page-handler="Unlock"><button type="submit" class="button secondary">Sperre aufheben</button></form>
+                    }
+                </div>
+                @if (!Model.IsSelf)
+                {
+                    <form method="post" asp-page-handler="Delete" class="danger-zone" onsubmit="return confirm('Benutzer @u.Username wirklich löschen?')">
+                        <button type="submit" class="button danger">Benutzer löschen</button>
+                    </form>
+                }
+            }
+        </section>
+    </div>
+</div>

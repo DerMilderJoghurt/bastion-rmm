@@ -10,7 +10,7 @@
         <h1>@Model.CurrentName</h1>
         <p class="summary">@Model.Sites.Count Standorte, @Model.Sites.Sum(s => s.Devices) Geräte · <span class="mono">ID @Model.Id</span></p>
     </div>
-    <a class="button secondary" href="/?customer=@Model.Id">Geräte anzeigen</a>
+    @if (Model.CanSeeDevices) { <a class="button secondary" href="/?customer=@Model.Id">Geräte anzeigen</a> }
 </div>
 
 @if (Model.Message is not null) { <div class="notice info">@Model.Message</div> }
@@ -20,7 +20,7 @@
         <div class="card-head"><h2>Standorte</h2></div>
         @if (Model.Sites.Count == 0)
         {
-            <p class="empty flat">Noch keine Standorte. Lege rechts den ersten an.</p>
+            <p class="empty flat">Noch keine Standorte.@(Model.CanEdit ? " Lege rechts den ersten an." : "")</p>
         }
         else
         {
@@ -33,7 +33,7 @@
                     <tr>
                         <td class="host"><a href="/sites/@s.Id">@s.Name</a></td>
                         <td>@s.Address</td>
-                        <td><a href="/?site=@s.Id">@s.Devices</a></td>
+                        <td>@if (Model.CanSeeDevices) { <a href="/?site=@s.Id">@s.Devices</a> } else { @s.Devices }</td>
                     </tr>
                 }
                 </tbody>
@@ -43,6 +43,8 @@
     </section>
 
     <div>
+        @if (Model.CanEdit)
+        {
         <section class="panel">
             <h2>Neuer Standort</h2>
             <form method="post" asp-page-handler="AddSite" class="form">
@@ -52,19 +54,26 @@
                 <button type="submit" class="button">Standort anlegen</button>
             </form>
         </section>
+        }
 
+        @if (Model.CanEdit || Model.CanDelete)
+        {
         <section class="panel">
             <h2>Kunde bearbeiten</h2>
             <form method="post" asp-page-handler="Save" class="form">
                 @if (Model.Error is not null) { <p class="error">@Model.Error</p> }
-                <label>Name <input asp-for="Name" maxlength="200" required autocomplete="off" /></label>
-                <label>Notizen <textarea asp-for="Notes" rows="3" maxlength="4000"></textarea></label>
-                <button type="submit" class="button">Speichern</button>
+                <label>Name <input asp-for="Name" maxlength="200" required autocomplete="off" disabled="@(!Model.CanEdit)" /></label>
+                <label>Notizen <textarea asp-for="Notes" rows="3" maxlength="4000" disabled="@(!Model.CanEdit)"></textarea></label>
+                @if (Model.CanEdit) { <button type="submit" class="button">Speichern</button> }
             </form>
+            @if (Model.CanDelete)
+            {
             <form method="post" asp-page-handler="Delete" class="danger-zone" onsubmit="return confirm('Kunden wirklich löschen?')">
                 <button type="submit" class="button danger" disabled="@(Model.Sites.Count > 0)"
                         title="@(Model.Sites.Count > 0 ? "Nur ohne Standorte möglich" : "")">Kunde löschen</button>
             </form>
+            }
         </section>
+        }
     </div>
 </div>

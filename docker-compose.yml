@@ -31,7 +31,8 @@ services:
       # Passwort separat, damit Sonderzeichen den Connection-String nicht zerlegen.
       Database__Password: ${POSTGRES_PASSWORD}
       Bastion__Admin__Username: ${BASTION_ADMIN_USER:-admin}
-      Bastion__Admin__Password: ${BASTION_ADMIN_PASSWORD:?BASTION_ADMIN_PASSWORD in .env setzen}
+      Bastion__Admin__Password: ${BASTION_ADMIN_PASSWORD:-}
+      Bastion__Admin__Recover: ${BASTION_ADMIN_RECOVER:-false}
       Bastion__EnrollmentToken: ${BASTION_ENROLLMENT_TOKEN:-}
       TZ: ${TZ:-Europe/Berlin}
       # TLS: Liegen fullchain.pem und privkey.pem in ./certs, werden sie verwendet (und bei Änderung neu geladen).

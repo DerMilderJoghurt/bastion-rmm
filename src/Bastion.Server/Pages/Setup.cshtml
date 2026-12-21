@@ -1,0 +1,24 @@
+@page "/setup"
+@model SetupModel
+@{
+    ViewData["Title"] = "Ersteinrichtung";
+}
+
+<form method="post" class="login">
+    <div class="login-brand">
+        <img src="~/img/logo.svg" alt="" width="32" height="32" />
+        <strong>Bastion RMM</strong>
+    </div>
+    <h1>Ersteinrichtung</h1>
+    <p class="muted">Lege den ersten Administrator an. Den Einrichtungscode findest du im Log des Servers.</p>
+    @if (Model.Error is not null)
+    {
+        <p class="error">@Model.Error</p>
+    }
+    <label>Einrichtungscode <input asp-for="Code" autocomplete="off" autofocus /></label>
+    <label>Benutzername <input asp-for="Username" autocomplete="username" /></label>
+    <label>Anzeigename <input asp-for="DisplayName" autocomplete="name" /></label>
+    <label>Passwort <input asp-for="Password" type="password" autocomplete="new-password" /></label>
+    <label>Passwort wiederholen <input asp-for="Password2" type="password" autocomplete="new-password" /></label>
+    <button type="submit">Anlegen und anmelden</button>
+</form>

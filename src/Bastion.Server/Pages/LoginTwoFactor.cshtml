@@ -1,0 +1,72 @@
+@page "/login/2fa"
+@model LoginTwoFactorModel
+@{
+    ViewData["Title"] = "Bestätigen";
+}
+
+<div class="login">
+    <div class="login-brand">
+        <img src="~/img/logo.svg" alt="" width="32" height="32" />
+        <strong>Bastion RMM</strong>
+    </div>
+    <h1>Anmeldung bestätigen</h1>
+    @if (Model.Error is not null)
+    {
+        <p class="error" id="tf-error">@Model.Error</p>
+    }
+    else
+    {
+        <p class="error" id="tf-error" hidden></p>
+    }
+
+    @if (Model.HasPasskey)
+    {
+        <button type="button" id="passkey-login" class="passkey-button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="9" r="4" /><path d="M2 21v-1a6 6 0 0 1 9-5.2M16 11a3 3 0 1 1 3 2.8V21l-1.5-1.5L19 18l-1.5-1.5L19 15" /></svg>
+            Mit Passkey bestätigen
+        </button>
+    }
+    @if (Model.HasTotp)
+    {
+        @if (Model.HasPasskey) { <div class="login-or">oder</div> }
+        <form method="post" asp-page-handler="Code" class="login-inner">
+            <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+            <label>Code aus der Authenticator-App
+                <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" autofocus />
+            </label>
+            <button type="submit">Bestätigen</button>
+        </form>
+    }
+    @if (Model.HasRecovery)
+    {
+        <details class="login-recovery">
+            <summary>Kein Zugriff? Wiederherstellungscode verwenden</summary>
+            <form method="post" asp-page-handler="Code" class="login-inner">
+                <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+                <label>Wiederherstellungscode <input name="recovery" autocomplete="off" placeholder="xxxxx-xxxxx" /></label>
+                <button type="submit" class="secondary">Mit Code anmelden</button>
+            </form>
+        </details>
+    }
+    <form method="post" action="/logout" class="login-cancel"><button type="submit" class="link">Abbrechen</button></form>
+</div>
+
+@if (Model.HasPasskey)
+{
+    @Html.AntiForgeryToken()
+    <script src="~/js/webauthn.js" asp-append-version="true"></script>
+    <script>
+        document.getElementById('passkey-login').addEventListener('click', async () => {
+            const err = document.getElementById('tf-error');
+            err.hidden = true;
+            try {
+                const res = await BastionWebAuthn.login('?handler=PasskeyOptions', '?handler=Passkey', @Json.Serialize(Model.ReturnUrl));
+                if (res.ok) location.href = res.redirect;
+                else { err.textContent = res.error; err.hidden = false; }
+            } catch (e) {
+                err.textContent = BastionWebAuthn.message(e);
+                err.hidden = false;
+            }
+        });
+    </script>
+}

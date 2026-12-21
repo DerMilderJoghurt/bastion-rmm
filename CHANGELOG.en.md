@@ -3,6 +3,25 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.7.0] - 2026-12-21
+
+### Added
+- User management: any number of users with their own password, display name and email. Users can be disabled and passwords reset (optionally forcing a change at next sign-in).
+- Groups: collect users in groups and grant permissions to groups or directly to users. Starter groups "Administratoren", "Techniker" and "Nur lesen".
+- Fine-grained permissions per function: view, edit and remove devices, uninstall agent, view screen, control device, view, edit, create and delete customers, install agent, renew tokens, view and manage users, view audit log, plus full access. Most permissions can be restricted to single customers. Menus, buttons and lists only show what the user may do.
+- View-only remote desktop: without "control device" the server filters out mouse, keyboard and Ctrl+Alt+Del.
+- Two-factor sign-in with an authenticator app (TOTP), passkeys (WebAuthn) or both, plus recovery codes. 2FA can be made mandatory per user.
+- "Mein Konto" (my account) page: profile, change password, set up 2FA.
+- Audit log: sign-ins, failed attempts and changes to users, permissions, devices, customers and sites, with filters (12 months).
+- Lockout protection: the last active user with full access cannot be deleted, disabled or stripped of rights. Emergency reset via `BASTION_ADMIN_RECOVER=true`.
+- Accounts are locked for 15 minutes after 5 failed attempts.
+- Remote desktop opens in its own window without tabs and menu.
+
+### Changed
+- The previous admin account from `BASTION_ADMIN_USER` / `BASTION_ADMIN_PASSWORD` is migrated automatically on first start as a user with full access. After that user management applies and the password in `.env` is no longer needed.
+- The web UI uses the full screen width.
+- The sign-in rate limit only counts form submissions, not page views.
+
 ## [0.6.1] - 2026-12-21
 
 ### Added

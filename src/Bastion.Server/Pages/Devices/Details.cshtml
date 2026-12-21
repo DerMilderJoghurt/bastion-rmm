@@ -23,9 +23,12 @@
 @if (d.RemovalRequestedUtc is { } requested)
 {
     <div class="notice warn-box">
-        <form method="post" asp-page-handler="CancelRemoval" class="notice-action">
-            <button type="submit" class="button secondary">Entfernen abbrechen</button>
-        </form>
+        @if (Model.CanRemove)
+        {
+            <form method="post" asp-page-handler="CancelRemoval" class="notice-action">
+                <button type="submit" class="button secondary">Entfernen abbrechen</button>
+            </form>
+        }
         <strong>Wird entfernt.</strong> Seit @Local(requested) vorgemerkt. Der Agent deinstalliert sich,
         sobald er sich meldet. Meldet er sich bis @Local(Model.RemovalDeadline) nicht,
         wird nur der Eintrag gelöscht und der Agent bleibt auf dem Gerät.
@@ -74,12 +77,17 @@
         }
     </div>
     <div class="device-actions">
-        <form method="post" asp-page-handler="Remote">
-            <button type="submit" class="button" disabled="@(!Model.Online)" title="@(Model.Online ? "Bildschirm im Browser sehen und steuern" : "Gerät ist offline")">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4M10 8l4 2-4 2z" /></svg>
-                Fernwartung
-            </button>
-        </form>
+        @if (Model.CanRemote)
+        {
+            <form method="post" asp-page-handler="Remote" target="bastion-remote-@d.Id.ToString("N")" data-popup>
+                <button type="submit" class="button" disabled="@(!Model.Online)" title="@(!Model.Online ? "Gerät ist offline" : Model.CanControl ? "Bildschirm im Browser sehen und steuern" : "Bildschirm im Browser ansehen (ohne Steuerung)")">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4M10 8l4 2-4 2z" /></svg>
+                    Fernwartung
+                </button>
+            </form>
+        }
+        @if (Model.CanRemove)
+        {
         <details class="menu">
             <summary class="button secondary icon-only" title="Weitere Aktionen" aria-label="Weitere Aktionen">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3" /></svg>
@@ -91,6 +99,7 @@
                 </button>
             </div>
         </details>
+        }
     </div>
 </section>
 
@@ -278,8 +287,11 @@ else
             {
                 <form method="post" asp-page-handler="Assign">
                     @if (Model.Error is not null) { <p class="error">@Model.Error</p> }
-                    <select name="SiteId" class="select" onchange="this.form.submit()" aria-label="Standort">
-                        <option value="" selected="@(Model.SiteId is null)">– nicht zugeordnet –</option>
+                    <select name="SiteId" class="select" onchange="this.form.submit()" aria-label="Standort" disabled="@(!Model.CanEdit)">
+                        @if (Model.CanUnassign || Model.SiteId is null)
+                        {
+                            <option value="" selected="@(Model.SiteId is null)">– nicht zugeordnet –</option>
+                        }
                         @foreach (var group in Model.SiteOptions.GroupBy(s => (s.CustomerId, s.CustomerName)))
                         {
                             <optgroup label="@group.Key.CustomerName">
@@ -302,31 +314,41 @@ else
                 {
                     <form method="post" asp-page-handler="RemoveTag" class="tag">
                         <span>@tag</span>
-                        <input type="hidden" name="tag" value="@tag" />
-                        <button type="submit" title="Tag entfernen" aria-label="Tag @tag entfernen">×</button>
+                        @if (Model.CanEdit)
+                        {
+                            <input type="hidden" name="tag" value="@tag" />
+                            <button type="submit" title="Tag entfernen" aria-label="Tag @tag entfernen">×</button>
+                        }
                     </form>
                 }
             </div>
-            @if (d.Tags.Count < Bastion.Server.Pages.Devices.DetailsModel.MaxTags)
+            @if (Model.CanEdit && d.Tags.Count < Bastion.Server.Pages.Devices.DetailsModel.MaxTags)
             {
                 <form method="post" asp-page-handler="AddTag" class="tag-add">
                     <input name="tag" maxlength="200" placeholder="Tag eingeben, Enter zum Hinzufügen" autocomplete="off" />
                 </form>
+                <p class="muted fine">Mehrere Tags mit Komma trennen.</p>
             }
-            <p class="muted fine">Mehrere Tags mit Komma trennen.</p>
+            else if (d.Tags.Count == 0)
+            {
+                <p class="muted fine">Keine Tags.</p>
+            }
         </section>
 
         <section class="card tile">
             <div class="tile-head">
                 <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h10l4 4v12H5z" /><path d="M14 4v5h5M8 13h8M8 17h5" /></svg> Notizen</h2>
-                <button type="button" class="icon-button" title="Notizen bearbeiten" aria-label="Notizen bearbeiten" data-edit-notes>
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
-                </button>
+                @if (Model.CanEdit)
+                {
+                    <button type="button" class="icon-button" title="Notizen bearbeiten" aria-label="Notizen bearbeiten" data-edit-notes>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+                    </button>
+                }
             </div>
             <div data-notes-view>
                 @if (string.IsNullOrWhiteSpace(d.Notes))
                 {
-                    <p class="muted"><em>Keine Notizen. Mit dem Stift eintragen.</em></p>
+                    <p class="muted"><em>Keine Notizen.@(Model.CanEdit ? " Mit dem Stift eintragen." : "")</em></p>
                 }
                 else
                 {
@@ -428,7 +450,14 @@ else
                 <li>Nur der Eintrag wird gelöscht. Läuft der Agent weiter, meldet er sich mit dem Token seines Standorts neu an und erscheint wieder.</li>
             </ul>
         </div>
-        <label class="check"><input type="checkbox" name="uninstall" value="true" checked /> Agent auf dem Gerät deinstallieren</label>
+        @if (Model.CanUninstall)
+        {
+            <label class="check"><input type="checkbox" name="uninstall" value="true" checked /> Agent auf dem Gerät deinstallieren</label>
+        }
+        else
+        {
+            <p class="muted">Du darfst den Agent nicht deinstallieren lassen. Es wird nur der Eintrag gelöscht.</p>
+        }
         <label class="confirm">Zum Bestätigen „@Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord“ eintippen
             <input name="confirm" autocomplete="off" spellcheck="false" placeholder="@Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord" data-confirm-input />
         </label>
@@ -496,9 +525,16 @@ else
         const view = document.querySelector('[data-notes-view]');
         const form = document.querySelector('[data-notes-form]');
         if (view && form) {
-            document.querySelector('[data-edit-notes]').addEventListener('click', () => { view.hidden = true; form.hidden = false; form.querySelector('textarea').focus(); });
+            document.querySelector('[data-edit-notes]')?.addEventListener('click', () => { view.hidden = true; form.hidden = false; form.querySelector('textarea').focus(); });
             form.querySelector('[data-cancel-notes]').addEventListener('click', () => { form.hidden = true; view.hidden = false; });
         }
+        // Fernwartung im eigenen Fenster (Popup ohne Tabs und Menü). Blockiert der Browser Popups, öffnet sie sich als Tab.
+        document.querySelectorAll('form[data-popup]').forEach(f => f.addEventListener('submit', () => {
+            const w = Math.min(screen.availWidth, 1440), h = Math.min(screen.availHeight, 900);
+            const left = Math.max(0, (screen.availWidth - w) / 2), top = Math.max(0, (screen.availHeight - h) / 2);
+            const win = window.open('', f.target, `popup=yes,width=${w},height=${h},left=${left},top=${top}`);
+            win?.focus();
+        }));
         // "…"-Menü schließen, wenn daneben geklickt wird
         document.addEventListener('click', e => document.querySelectorAll('details.menu[open]').forEach(m => { if (!m.contains(e.target)) m.removeAttribute('open'); }));
     })();

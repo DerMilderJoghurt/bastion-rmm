@@ -1,0 +1,186 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using Bastion.Server.Data;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.Users;
+
+/// <summary>Anmeldung, Passwörter, Sperren und die Regeln, die verhindern, dass man sich aussperrt.</summary>
+public sealed class UserService(BastionDbContext db, IDataProtectionProvider dataProtection, TimeProvider time)
+{
+    /// <summary>Cookie-Schema zwischen Passwort und zweitem Faktor (5 Minuten gültig).</summary>
+    public const string TwoFactorScheme = "Bastion.2fa";
+    public const int MaxFailedLogins = 5;
+    public static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
+
+    private static readonly PasswordHasher<UserEntity> Hasher = new();
+    private IDataProtector TotpProtector => dataProtection.CreateProtector("Bastion.Users.Totp");
+
+    public static string Normalize(string username) => username.Trim().ToLowerInvariant();
+
+    public static string NewStamp() => Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+
+    public static bool IsValidUsername(string username)
+        => username.Length is >= 2 and <= 64 && username.All(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' or '@');
+
+    public void SetPassword(UserEntity user, string password)
+    {
+        user.PasswordHash = Hasher.HashPassword(user, password);
+        user.PasswordChangedUtc = time.GetUtcNow();
+        user.SecurityStamp = NewStamp();
+    }
+
+    public enum LoginResult { Ok, Invalid, Locked, Disabled }
+
+    /// <summary>Prüft Benutzername und Passwort und führt den Zähler für Fehlversuche.</summary>
+    public async Task<(LoginResult Result, UserEntity? User)> CheckPasswordAsync(string username, string password, CancellationToken ct)
+    {
+        var normalized = Normalize(username);
+        var user = await db.Users.Include(u => u.Passkeys).FirstOrDefaultAsync(u => u.NormalizedUsername == normalized, ct);
+        if (user is null)
+        {
+            // Gleiche Rechenzeit wie bei einem echten Benutzer, damit sich Benutzernamen nicht erraten lassen.
+            Hasher.VerifyHashedPassword(Dummy, DummyHash, password);
+            return (LoginResult.Invalid, null);
+        }
+        var now = time.GetUtcNow();
+        if (user.LockedUntilUtc > now) return (LoginResult.Locked, user);
+
+        var verified = Hasher.VerifyHashedPassword(user, user.PasswordHash, password);
+        if (verified == PasswordVerificationResult.Failed)
+        {
+            await RegisterFailureAsync(user, ct);
+            return (user.LockedUntilUtc > now ? LoginResult.Locked : LoginResult.Invalid, user);
+        }
+        if (user.Disabled) return (LoginResult.Disabled, user);
+        if (verified == PasswordVerificationResult.SuccessRehashNeeded)
+        {
+            user.PasswordHash = Hasher.HashPassword(user, password);
+            await db.SaveChangesAsync(ct);
+        }
+        return (LoginResult.Ok, user);
+    }
+
+    public async Task RegisterFailureAsync(UserEntity user, CancellationToken ct)
+    {
+        user.FailedLogins++;
+        if (user.FailedLogins >= MaxFailedLogins)
+        {
+            user.LockedUntilUtc = time.GetUtcNow() + LockoutDuration;
+            user.FailedLogins = 0;
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
+    public bool VerifyPassword(UserEntity user, string? password)
+        => !string.IsNullOrEmpty(password) && Hasher.VerifyHashedPassword(user, user.PasswordHash, password) != PasswordVerificationResult.Failed;
+
+    public static bool HasTwoFactor(UserEntity user) => user.TotpEnabled || user.Passkeys.Count > 0;
+
+    // ---------------------------------------------------------------- TOTP
+
+    public string ProtectTotp(byte[] secret) => TotpProtector.Protect(Convert.ToBase64String(secret));
+
+    public byte[]? UnprotectTotp(UserEntity user)
+    {
+        if (user.TotpSecretProtected is null) return null;
+        try { return Convert.FromBase64String(TotpProtector.Unprotect(user.TotpSecretProtected)); }
+        catch (CryptographicException) { return null; }
+    }
+
+    /// <summary>Prüft einen Code und merkt sich den Schritt (Code nur einmal gültig). Speichert nicht.</summary>
+    public bool CheckTotp(UserEntity user, string? code)
+    {
+        var secret = UnprotectTotp(user);
+        if (secret is null) return false;
+        var step = Totp.Verify(secret, code, time.GetUtcNow(), user.TotpLastStep);
+        if (step is null) return false;
+        user.TotpLastStep = step.Value;
+        return true;
+    }
+
+    // ---------------------------------------------------------------- Anmeldung
+
+    public static ClaimsPrincipal Principal(UserEntity user, string scheme)
+        => new(new ClaimsIdentity(
+        [
+            new Claim(ClaimTypes.Name, user.Username),
+            new Claim(UserAccess.UserIdClaim, user.Id.ToString()),
+            new Claim(UserAccess.StampClaim, user.SecurityStamp),
+            new Claim("bastion:display", user.Label),
+        ], scheme));
+
+    public async Task SignInAsync(HttpContext http, UserEntity user, CancellationToken ct)
+    {
+        user.FailedLogins = 0;
+        user.LockedUntilUtc = null;
+        user.LastLoginUtc = time.GetUtcNow();
+        await db.SaveChangesAsync(ct);
+        await http.SignOutAsync(TwoFactorScheme);
+        await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, Principal(user, CookieAuthenticationDefaults.AuthenticationScheme));
+    }
+
+    /// <summary>
+    /// Wird bei jeder Anfrage mit Login-Cookie aufgerufen: Benutzer muss existieren, aktiv sein und der
+    /// Sicherheitsstempel muss passen (sonst sind Passwort, Sperre oder 2FA inzwischen geändert).
+    /// </summary>
+    public static async Task ValidateAsync(CookieValidatePrincipalContext context)
+    {
+        var id = UserAccess.GetUserId(context.Principal);
+        var stamp = context.Principal?.FindFirst(UserAccess.StampClaim)?.Value;
+        var db = context.HttpContext.RequestServices.GetRequiredService<BastionDbContext>();
+        var user = id is null ? null : await db.Users.AsNoTracking()
+            .Where(u => u.Id == id)
+            .Select(u => new { u.SecurityStamp, u.Disabled, u.MustChangePassword, u.RequireTwoFactor, u.TotpEnabled, Passkeys = u.Passkeys.Count })
+            .FirstOrDefaultAsync(context.HttpContext.RequestAborted);
+        if (user is null || user.Disabled || user.SecurityStamp != stamp)
+        {
+            context.RejectPrincipal();
+            await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            return;
+        }
+        if (context.Scheme.Name != CookieAuthenticationDefaults.AuthenticationScheme) return;
+        if (user.MustChangePassword)
+            context.HttpContext.Items[PendingAction] = "password";
+        else if (user.RequireTwoFactor && !user.TotpEnabled && user.Passkeys == 0)
+            context.HttpContext.Items[PendingAction] = "2fa";
+    }
+
+    /// <summary>Offene Pflichtaufgabe des Benutzers („password“ oder „2fa“), sonst nichts.</summary>
+    public const string PendingAction = "bastion:pending";
+
+    // ---------------------------------------------------------------- Schutz vor Aussperren
+
+    /// <summary>Anzahl aktiver Benutzer mit Vollzugriff (direkt oder über eine Gruppe).</summary>
+    public async Task<int> CountFullAdminsAsync(CancellationToken ct)
+    {
+        var fullGroups = db.PermissionGrants.Where(g => g.Permission == Permissions.FullAccess && g.CustomerId == null && g.GroupId != null).Select(g => g.GroupId!.Value);
+        var fullUsers = db.PermissionGrants.Where(g => g.Permission == Permissions.FullAccess && g.CustomerId == null && g.UserId != null).Select(g => g.UserId!.Value);
+        return await db.Users.CountAsync(u => !u.Disabled
+            && (fullUsers.Contains(u.Id) || db.UserGroups.Any(m => m.UserId == u.Id && fullGroups.Contains(m.GroupId))), ct);
+    }
+
+    /// <summary>
+    /// Führt eine Änderung in einer Transaktion aus und rollt sie zurück, wenn danach niemand mehr Vollzugriff hat.
+    /// </summary>
+    public async Task<bool> SaveKeepingAdminAsync(CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.SaveChangesAsync(ct);
+        if (await CountFullAdminsAsync(ct) == 0)
+        {
+            await tx.RollbackAsync(ct);
+            db.ChangeTracker.Clear();
+            return false;
+        }
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
+    private static readonly UserEntity Dummy = new();
+    private static readonly string DummyHash = Hasher.HashPassword(Dummy, "dummy-password-for-timing");
+}

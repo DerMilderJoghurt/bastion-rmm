@@ -1,45 +1,58 @@
-using System.Security.Claims;
 using Bastion.Server.Auth;
+using Bastion.Server.Data;
+using Bastion.Server.Users;
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.Extensions.Options;
+using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Pages;
 
-/// <summary>
-/// Vorläufige Anmeldung mit einem einzelnen Admin-Konto aus der Konfiguration.
-/// Benutzerverwaltung mit gehashten Passwörtern und 2FA folgt später.
-/// </summary>
+/// <summary>Anmeldung mit Benutzername und Passwort. Mit 2FA geht es danach auf /login/2fa weiter.</summary>
 [AllowAnonymous]
 [EnableRateLimiting(RateLimits.Login)]
-public sealed class LoginModel(IOptions<BastionOptions> options, ILogger<LoginModel> logger) : PageModel
+public sealed class LoginModel(UserService users, AuditLog audit, BastionDbContext db, SetupState setup, ILogger<LoginModel> logger) : PageModel
 {
     [BindProperty] public string Username { get; set; } = "";
     [BindProperty] public string Password { get; set; } = "";
     public string? Error { get; private set; }
 
-    public void OnGet() { }
-
-    public async Task<IActionResult> OnPostAsync(string? returnUrl)
+    public async Task<IActionResult> OnGetAsync(CancellationToken ct)
     {
-        var admin = options.Value.Admin;
-        var valid = !string.IsNullOrEmpty(admin.Password)
-                    & SecretHasher.FixedTimeEquals(Username, admin.Username)
-                    & SecretHasher.FixedTimeEquals(Password, admin.Password);
-        if (!valid)
+        if (setup.Code is not null && !await db.Users.AnyAsync(ct))
+            return RedirectToPage("/Setup");
+        return Page();
+    }
+
+    public async Task<IActionResult> OnPostAsync(string? returnUrl, CancellationToken ct)
+    {
+        var (result, user) = await users.CheckPasswordAsync(Username, Password, ct);
+        Password = "";
+        switch (result)
         {
-            logger.LogWarning("Fehlgeschlagene Anmeldung für {User} von {Ip}", Username, HttpContext.Connection.RemoteIpAddress);
-            Error = "Benutzername oder Passwort falsch.";
-            Password = "";
-            return Page();
+            case UserService.LoginResult.Locked:
+                logger.LogWarning("Anmeldung für gesperrtes Konto {User} von {Ip}", Username, HttpContext.Connection.RemoteIpAddress);
+                await audit.WriteAsAsync(user?.Id, Username, "login.locked", Username);
+                Error = "Zu viele Fehlversuche. Das Konto ist für einige Minuten gesperrt.";
+                return Page();
+            case UserService.LoginResult.Invalid:
+            case UserService.LoginResult.Disabled:
+                logger.LogWarning("Fehlgeschlagene Anmeldung für {User} von {Ip}", Username, HttpContext.Connection.RemoteIpAddress);
+                await audit.WriteAsAsync(user?.Id, Username, "login.failed", Username, result == UserService.LoginResult.Disabled ? "Konto deaktiviert" : "");
+                Error = "Benutzername oder Passwort falsch.";
+                return Page();
         }
 
-        var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, admin.Username)], CookieAuthenticationDefaults.AuthenticationScheme);
-        await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
-        return LocalRedirect(Url.IsLocalUrl(returnUrl) ? returnUrl : "/");
+        var target = Url.IsLocalUrl(returnUrl) ? returnUrl : "/";
+        if (UserService.HasTwoFactor(user!))
+        {
+            await HttpContext.SignInAsync(UserService.TwoFactorScheme, UserService.Principal(user!, UserService.TwoFactorScheme));
+            return RedirectToPage("/LoginTwoFactor", new { returnUrl = target });
+        }
+        await users.SignInAsync(HttpContext, user!, ct);
+        await audit.WriteAsAsync(user!.Id, user.Username, "login", user.Username, "Passwort");
+        return LocalRedirect(target);
     }
 }

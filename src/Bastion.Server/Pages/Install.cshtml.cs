@@ -2,13 +2,16 @@ using Bastion.Server.Agents;
 using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.Tls;
+using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Bastion.Server.Pages;
 
+[RequirePermission(Permissions.TokensView)]
 public sealed class InstallModel(
+    UserAccess userAccess,
     IOptions<BastionOptions> options,
     BastionDbContext db,
     SiteTokens siteTokens,
@@ -31,6 +34,7 @@ public sealed class InstallModel(
     /// <summary>Gewählter Standort. Leer: globales Token, Gerät bleibt zunächst ohne Standort.</summary>
     public SiteOption? Site { get; private set; }
     public bool SiteTokenUnreadable { get; private set; }
+    public bool CanUseGlobalToken { get; private set; }
 
     public async Task OnGetAsync(Guid? site, CancellationToken ct)
     {
@@ -44,8 +48,13 @@ public sealed class InstallModel(
             : configured;
         ServerUrlInsecure = !ServerUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
 
-        SiteOptions = await SiteOption.LoadAsync(db, ct);
-        var token = options.Value.EnrollmentToken;
+        var access = await userAccess.GetAsync(ct);
+        var allowed = access.CustomerIds(Permissions.TokensView);
+        SiteOptions = (await SiteOption.LoadAsync(db, ct)).Where(s => allowed is null || allowed.Contains(s.CustomerId)).ToList();
+        // Globales Token (Gerät ohne Standort) nur mit Recht für alle Kunden.
+        CanUseGlobalToken = access.HasGlobal(Permissions.TokensView);
+        var token = CanUseGlobalToken ? options.Value.EnrollmentToken : "";
+        if (!CanUseGlobalToken && site is null && SiteOptions.Count > 0) site = SiteOptions[0].SiteId;
         if (site is { } siteId && SiteOptions.FirstOrDefault(s => s.SiteId == siteId) is { } option)
         {
             Site = option;

@@ -2,13 +2,14 @@ using Bastion.Server.Agents;
 using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.Tls;
+using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Bastion.Server.Pages;
 
-public sealed class IndexModel(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options, CertificateProvider certificates) : PageModel
+public sealed class IndexModel(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options, CertificateProvider certificates, UserAccess userAccess) : PageModel
 {
     public bool SelfSigned => certificates.IsSelfSigned;
     public string Thumbprint => certificates.Thumbprint;
@@ -27,12 +28,25 @@ public sealed class IndexModel(BastionDbContext db, AgentConnectionTracker track
     public string Filter { get; private set; } = "";
     public string? FilterLabel { get; private set; }
 
-    public async Task OnGetAsync(Guid? customer, string? site, CancellationToken ct)
+    public bool CanSeeUnassigned { get; private set; }
+
+    public async Task<Microsoft.AspNetCore.Mvc.IActionResult> OnGetAsync(Guid? customer, string? site, CancellationToken ct)
     {
-        SiteOptions = await SiteOption.LoadAsync(db, ct);
+        var access = await userAccess.GetAsync(ct);
+        if (!access.HasAny(Permissions.DevicesView))
+        {
+            // Startseite ohne Geräterecht: zur ersten Seite, die der Benutzer sehen darf.
+            var target = access.HasAny(Permissions.CustomersView) ? "/customers"
+                : access.HasGlobal(Permissions.UsersView) ? "/users"
+                : access.HasGlobal(Permissions.AuditView) ? "/audit" : "/account";
+            return Redirect(target);
+        }
+        CanSeeUnassigned = access.HasGlobal(Permissions.DevicesView);
+        var allowed = access.CustomerIds(Permissions.DevicesView);
+        SiteOptions = (await SiteOption.LoadAsync(db, ct)).Where(s => allowed is null || allowed.Contains(s.CustomerId)).ToList();
         var sitesById = SiteOptions.ToDictionary(s => s.SiteId);
 
-        var query = db.Agents.AsNoTracking();
+        var query = UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView);
         if (site == "none")
         {
             query = query.Where(a => a.SiteId == null);
@@ -66,6 +80,7 @@ public sealed class IndexModel(BastionDbContext db, AgentConnectionTracker track
                 RemovalPending: a.RemovalRequestedUtc != null))
             .OrderByDescending(d => d.Online).ThenBy(d => d.Hostname, StringComparer.OrdinalIgnoreCase)
             .ToList();
+        return Page();
     }
 
     public static string FormatBytes(long bytes)

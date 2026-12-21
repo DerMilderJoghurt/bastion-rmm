@@ -31,7 +31,9 @@ public static class RelayEndpoints
         if (!IsSameOrigin(http)) { http.Response.StatusCode = 403; return; }
 
         var session = store.Find(id);
-        if (session is null || !session.TryClaimViewer()) { http.Response.StatusCode = 404; return; }
+        // Nur der Benutzer, der die Sitzung gestartet hat (Recht wurde dabei geprüft).
+        if (session is null || session.UserId is { } owner && owner != Bastion.Server.Users.UserAccess.GetUserId(http.User)
+            || !session.TryClaimViewer()) { http.Response.StatusCode = 404; return; }
 
         using var socket = await http.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext { KeepAliveInterval = TimeSpan.FromSeconds(15) });
         session.Viewer.TrySetResult(socket);
@@ -60,7 +62,8 @@ public static class RelayEndpoints
         try
         {
             var other = await otherTask.WaitAsync(RemoteSessionStore.PairingTimeout, ct);
-            await PumpAsync(own, other, ct);
+            // Nur zusehen: Maus, Tastatur und Strg+Alt+Entf vom Browser kommen nicht beim Agent an.
+            await PumpAsync(own, other, ct, side == "Browser" && session.ViewOnly ? IsAllowedForViewer : null);
         }
         catch (TimeoutException)
         {
@@ -78,18 +81,28 @@ public static class RelayEndpoints
         }
     }
 
-    internal static async Task PumpAsync(WebSocket from, WebSocket to, CancellationToken ct)
+    internal static async Task PumpAsync(WebSocket from, WebSocket to, CancellationToken ct, Func<byte, bool>? allow = null)
     {
         var buffer = new byte[BufferSize];
+        var startOfMessage = true;
+        var dropping = false;
         while (!ct.IsCancellationRequested)
         {
             var result = await from.ReceiveAsync(buffer, ct);
             if (result.MessageType == WebSocketMessageType.Close)
                 return;
+            if (startOfMessage && allow is not null)
+                dropping = result.MessageType != WebSocketMessageType.Binary || result.Count == 0 || !allow(buffer[0]);
+            startOfMessage = result.EndOfMessage;
+            if (dropping) continue;
             // Nachrichtengrenzen bleiben erhalten: Teilstücke gehen mit demselben EndOfMessage-Flag weiter.
             await to.SendAsync(buffer.AsMemory(0, result.Count), result.MessageType, result.EndOfMessage, ct);
         }
     }
+
+    /// <summary>Nachrichten, die ein Betrachter ohne Steuerrecht schicken darf.</summary>
+    internal static bool IsAllowedForViewer(byte type)
+        => type is RemoteDesktopProtocol.FrameAck or RemoteDesktopProtocol.Settings or RemoteDesktopProtocol.RefreshFull;
 
     private static async Task CloseQuietlyAsync(WebSocket socket, WebSocketCloseStatus status, string reason)
     {

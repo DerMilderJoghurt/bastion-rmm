@@ -47,6 +47,8 @@
         }
     </section>
 
+    @if (Model.CanCreate)
+    {
     <section class="panel">
         <h2>Neuer Kunde</h2>
         <form method="post" class="form">
@@ -56,4 +58,5 @@
             <button type="submit" class="button">Kunde anlegen</button>
         </form>
     </section>
+    }
 </div>

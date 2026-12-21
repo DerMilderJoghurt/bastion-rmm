@@ -3,6 +3,7 @@ using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.Remote;
 using Bastion.Server.Updates;
+using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.Mvc;
@@ -18,8 +19,35 @@ public sealed class DetailsModel(
     RemoteSessionStore remoteSessions,
     IHubContext<AgentHub, IAgentHubClient> hub,
     ILogger<DetailsModel> logger,
+    UserAccess userAccess,
+    AuditLog audit,
     IOptions<BastionOptions> options) : PageModel
 {
+    // Rechte des Benutzers für dieses Gerät (Kunde des Standorts).
+    public bool CanEdit { get; private set; }
+    public bool CanRemove { get; private set; }
+    public bool CanUninstall { get; private set; }
+    public bool CanRemote { get; private set; }
+    public bool CanControl { get; private set; }
+    public bool CanSeeCustomers { get; private set; }
+    public bool CanUnassign { get; private set; }
+
+    /// <summary>
+    /// Lädt das Gerät und prüft das Recht für seinen Kunden. Ohne Leserecht gibt es das Gerät für den Benutzer
+    /// nicht (404), mit Leserecht aber ohne das verlangte Recht 403.
+    /// </summary>
+    private async Task<(AgentEntity? Agent, IActionResult? Denied)> AuthorizeAsync(Guid id, string permission, bool track, CancellationToken ct)
+    {
+        var query = track ? db.Agents : db.Agents.AsNoTracking();
+        var agent = await query.Include(a => a.Site).FirstOrDefaultAsync(a => a.Id == id, ct);
+        if (agent is null) return (null, NotFound());
+        var access = await userAccess.GetAsync(ct);
+        var customer = agent.Site?.CustomerId;
+        if (!access.Has(Permissions.DevicesView, customer)) return (null, NotFound());
+        if (!access.Has(permission, customer)) return (null, Forbid());
+        return (agent, null);
+    }
+
     public AgentEntity Device { get; private set; } = new();
     public bool Online { get; private set; }
     public SiteOption? CurrentSite { get; private set; }
@@ -42,8 +70,8 @@ public sealed class DetailsModel(
     public async Task<IActionResult> OnGetAsync(Guid id, string? tab, CancellationToken ct)
     {
         Tab = tab == "hardware" ? "hardware" : "overview";
-        var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id, ct);
-        if (agent is null) return NotFound();
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesView, track: false, ct);
+        if (agent is null) return denied!;
         SiteId = agent.SiteId;
         await LoadAsync(agent, ct);
         return Page();
@@ -51,16 +79,20 @@ public sealed class DetailsModel(
 
     public async Task<IActionResult> OnPostAssignAsync(Guid id, CancellationToken ct)
     {
-        var agent = await db.Agents.FirstOrDefaultAsync(a => a.Id == id, ct);
-        if (agent is null) return NotFound();
-        if (SiteId is { } siteId && !await db.Sites.AnyAsync(s => s.Id == siteId, ct))
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEdit, track: true, ct);
+        if (agent is null) return denied!;
+        var target = SiteId is { } siteId ? await db.Sites.AsNoTracking().Include(s => s.Customer).FirstOrDefaultAsync(s => s.Id == siteId, ct) : null;
+        if (SiteId is not null && target is null)
         {
             Error = "Standort nicht gefunden.";
             await LoadAsync(agent, ct);
             return Page();
         }
+        // Auch beim Ziel-Kunden muss der Benutzer Geräte bearbeiten dürfen.
+        if (!(await userAccess.GetAsync(ct)).Has(Permissions.DevicesEdit, target?.CustomerId)) return Forbid();
         agent.SiteId = SiteId;
         await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("device.site", agent.Hostname, target is null ? "nicht zugeordnet" : $"{target.Customer?.Name} · {target.Name}", ct);
         Message = SiteId is null ? "Zuordnung entfernt." : "Standort gespeichert.";
         return RedirectToPage(new { id });
     }
@@ -75,8 +107,8 @@ public sealed class DetailsModel(
     /// <summary>Entfernt das Gerät, auf Wunsch mit Deinstallation des Agents.</summary>
     public async Task<IActionResult> OnPostRemoveAsync(Guid id, bool uninstall, string? confirm, CancellationToken ct)
     {
-        var agent = await db.Agents.FirstOrDefaultAsync(a => a.Id == id, ct);
-        if (agent is null) return NotFound();
+        var (agent, denied) = await AuthorizeAsync(id, uninstall ? Permissions.AgentsUninstall : Permissions.DevicesRemove, track: true, ct);
+        if (agent is null) return denied!;
         if (!string.Equals(confirm?.Trim(), ConfirmWord, StringComparison.OrdinalIgnoreCase))
         {
             Message = $"Nicht entfernt: Zum Bestätigen „{ConfirmWord}“ eintippen.";
@@ -89,6 +121,7 @@ public sealed class DetailsModel(
             db.Agents.Remove(agent);
             await db.SaveChangesAsync(ct);
             tracker.Abort(id);
+            await audit.WriteAsync("device.remove", agent.Hostname, "Agent bleibt installiert", ct);
             logger.LogInformation("Gerät {Host} ({AgentId}) entfernt von {User}, Agent bleibt installiert", agent.Hostname, id, user);
             TempData["Message"] = $"{agent.Hostname} wurde entfernt. Der Agent ist noch installiert und meldet sich neu an, solange er läuft.";
             return Redirect("/");
@@ -96,6 +129,7 @@ public sealed class DetailsModel(
 
         agent.RemovalRequestedUtc ??= DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("device.uninstall", agent.Hostname, tracker.IsConnected(id) ? "sofort" : "sobald das Gerät online ist", ct);
         logger.LogInformation("Gerät {Host} ({AgentId}) zum Entfernen mit Deinstallation vorgemerkt von {User}", agent.Hostname, id, user);
 
         if (tracker.IsConnected(id))
@@ -112,6 +146,9 @@ public sealed class DetailsModel(
     /// <summary>Hebt ein vorgemerktes Entfernen wieder auf.</summary>
     public async Task<IActionResult> OnPostCancelRemovalAsync(Guid id, CancellationToken ct)
     {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesRemove, track: false, ct);
+        if (agent is null) return denied!;
+        await audit.WriteAsync("device.remove.cancel", agent.Hostname, ct: ct);
         var updated = await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.RemovalRequestedUtc, (DateTimeOffset?)null), ct);
         if (updated == 0) return NotFound();
         Message = "Entfernen abgebrochen.";
@@ -121,8 +158,8 @@ public sealed class DetailsModel(
     /// <summary>Startet eine Fernwartungssitzung und öffnet die Ansicht.</summary>
     public async Task<IActionResult> OnPostRemoteAsync(Guid id, CancellationToken ct)
     {
-        var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id, ct);
-        if (agent is null) return NotFound();
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.RemoteView, track: false, ct);
+        if (agent is null) return denied!;
         if (!tracker.IsConnected(id))
         {
             Message = "Das Gerät ist offline, die Fernwartung ist nicht möglich.";
@@ -130,8 +167,10 @@ public sealed class DetailsModel(
         }
 
         var user = User.Identity?.Name ?? "unbekannt";
-        var session = remoteSessions.Create(id, user);
+        var viewOnly = !(await userAccess.GetAsync(ct)).Has(Permissions.RemoteControl, agent.Site?.CustomerId);
+        var session = remoteSessions.Create(id, user, userAccess.UserId, viewOnly);
         await hub.Clients.Group(AgentHub.GroupFor(id)).StartRemoteDesktop(new RemoteDesktopRequest(session.Id, user));
+        await audit.WriteAsync("remote.start", agent.Hostname, viewOnly ? "nur ansehen" : "mit Steuerung", ct);
         logger.LogInformation("Fernwartung {Session} für {Host} ({AgentId}) gestartet von {User}", session.Id, agent.Hostname, id, user);
         return RedirectToPage("Remote", new { id, session = session.Id });
     }
@@ -144,6 +183,8 @@ public sealed class DetailsModel(
 
     public async Task<IActionResult> OnPostNotesAsync(Guid id, string? notes, CancellationToken ct)
     {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEdit, track: false, ct);
+        if (agent is null) return denied!;
         var text = (notes ?? "").Trim();
         if (text.Length > 8000) text = text[..8000];
         var updated = await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.Notes, text), ct);
@@ -152,8 +193,8 @@ public sealed class DetailsModel(
 
     public async Task<IActionResult> OnPostAddTagAsync(Guid id, string? tag, CancellationToken ct)
     {
-        var agent = await db.Agents.FirstOrDefaultAsync(a => a.Id == id, ct);
-        if (agent is null) return NotFound();
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEdit, track: true, ct);
+        if (agent is null) return denied!;
         foreach (var t in ParseTags(tag))
         {
             if (agent.Tags.Count >= MaxTags) break;
@@ -167,8 +208,8 @@ public sealed class DetailsModel(
 
     public async Task<IActionResult> OnPostRemoveTagAsync(Guid id, string? tag, CancellationToken ct)
     {
-        var agent = await db.Agents.FirstOrDefaultAsync(a => a.Id == id, ct);
-        if (agent is null) return NotFound();
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEdit, track: true, ct);
+        if (agent is null) return denied!;
         agent.Tags = agent.Tags.Where(t => !string.Equals(t, tag, StringComparison.OrdinalIgnoreCase)).ToList();
         await db.SaveChangesAsync(ct);
         return RedirectToPage(new { id });
@@ -186,8 +227,19 @@ public sealed class DetailsModel(
     {
         Device = agent;
         Online = tracker.IsConnected(agent.Id) && agent.LastSeenUtc >= DateTimeOffset.UtcNow - options.Value.OfflineAfter;
-        SiteOptions = await SiteOption.LoadAsync(db, ct);
-        CurrentSite = SiteOptions.FirstOrDefault(s => s.SiteId == agent.SiteId);
+        var access = await userAccess.GetAsync(ct);
+        var customer = agent.SiteId is { } sid ? await db.Sites.Where(s => s.Id == sid).Select(s => (Guid?)s.CustomerId).FirstOrDefaultAsync(ct) : null;
+        CanEdit = access.Has(Permissions.DevicesEdit, customer);
+        CanRemove = access.Has(Permissions.DevicesRemove, customer);
+        CanUninstall = access.Has(Permissions.AgentsUninstall, customer);
+        CanRemote = access.Has(Permissions.RemoteView, customer);
+        CanControl = access.Has(Permissions.RemoteControl, customer);
+        CanSeeCustomers = access.HasAny(Permissions.CustomersView);
+        var allSites = await SiteOption.LoadAsync(db, ct);
+        CurrentSite = allSites.FirstOrDefault(s => s.SiteId == agent.SiteId);
+        // Zur Auswahl nur Standorte, bei deren Kunden der Benutzer Geräte bearbeiten darf.
+        SiteOptions = allSites.Where(s => access.Has(Permissions.DevicesEdit, s.CustomerId) || s.SiteId == agent.SiteId).ToList();
+        CanUnassign = access.HasGlobal(Permissions.DevicesEdit);
 
         var now = DateTimeOffset.UtcNow;
         var from = now - TimeSpan.FromDays(AvailabilityReport.Days + 1);

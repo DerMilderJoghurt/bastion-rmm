@@ -8,23 +8,28 @@
 <div class="page-head">
     <div>
         <h1>@Model.CurrentName</h1>
-        <p class="summary">Standort von @Model.CustomerName · @Model.Devices.Count Geräte · <span class="mono">ID @Model.Id</span></p>
+        <p class="summary">Standort von @Model.CustomerName · @Model.DeviceCount Geräte · <span class="mono">ID @Model.Id</span></p>
     </div>
-    <a class="button" href="/install?site=@Model.Id">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-        Agent für diesen Standort
-    </a>
+    @if (Model.CanSeeToken)
+    {
+        <a class="button" href="/install?site=@Model.Id">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            Agent für diesen Standort
+        </a>
+    }
 </div>
 
 @if (Model.Message is not null) { <div class="notice info">@Model.Message</div> }
 
 <div class="split">
     <div>
+        @if (Model.CanSeeDevices)
+        {
         <section class="card">
             <div class="card-head"><h2>Geräte</h2></div>
             @if (Model.Devices.Count == 0)
             {
-                <p class="empty flat">Noch keine Geräte an diesem Standort. <a href="/install?site=@Model.Id">Agent installieren</a></p>
+                <p class="empty flat">Noch keine Geräte an diesem Standort. @if (Model.CanSeeToken) { <a href="/install?site=@Model.Id">Agent installieren</a> }</p>
             }
             else
             {
@@ -46,7 +51,10 @@
                 </div>
             }
         </section>
+        }
 
+        @if (Model.CanSeeToken)
+        {
         <section class="panel top-gap">
             <h2>Enrollment-Token</h2>
             <p class="muted">Agents, die sich mit diesem Token registrieren, landen automatisch an diesem Standort.
@@ -62,33 +70,40 @@
                     <button type="button" class="copy">Kopieren</button>
                 </div>
             }
+            @if (Model.CanRenew)
+            {
             <form method="post" asp-page-handler="RenewToken" class="top-gap" onsubmit="return confirm('Neues Token erzeugen? Das alte gilt danach nicht mehr.')">
                 <button type="submit" class="button secondary">Token erneuern</button>
             </form>
+            }
         </section>
+        }
     </div>
 
     <section class="panel">
         <h2>Standort bearbeiten</h2>
         <form method="post" asp-page-handler="Save" class="form">
             @if (Model.Error is not null) { <p class="error">@Model.Error</p> }
-            <label>Name <input asp-for="Name" maxlength="200" required autocomplete="off" /></label>
+            <label>Name <input asp-for="Name" maxlength="200" required autocomplete="off" disabled="@(!Model.CanEdit)" /></label>
             <label>Kunde
-                <select asp-for="CustomerId">
+                <select asp-for="CustomerId" disabled="@(!Model.CanEdit)">
                     @foreach (var c in Model.CustomerOptions)
                     {
                         <option value="@c.Id" selected="@(c.Id == Model.CustomerId)">@c.Name</option>
                     }
                 </select>
             </label>
-            <label>Adresse <input asp-for="Address" maxlength="500" autocomplete="off" /></label>
-            <label>Notizen <textarea asp-for="Notes" rows="3" maxlength="4000"></textarea></label>
-            <button type="submit" class="button">Speichern</button>
+            <label>Adresse <input asp-for="Address" maxlength="500" autocomplete="off" disabled="@(!Model.CanEdit)" /></label>
+            <label>Notizen <textarea asp-for="Notes" rows="3" maxlength="4000" disabled="@(!Model.CanEdit)"></textarea></label>
+            @if (Model.CanEdit) { <button type="submit" class="button">Speichern</button> }
         </form>
+        @if (Model.CanDelete)
+        {
         <form method="post" asp-page-handler="Delete" class="danger-zone" onsubmit="return confirm('Standort wirklich löschen?')">
-            <button type="submit" class="button danger" disabled="@(Model.Devices.Count > 0)"
-                    title="@(Model.Devices.Count > 0 ? "Nur ohne Geräte möglich" : "")">Standort löschen</button>
+            <button type="submit" class="button danger" disabled="@(Model.DeviceCount > 0)"
+                    title="@(Model.DeviceCount > 0 ? "Nur ohne Geräte möglich" : "")">Standort löschen</button>
         </form>
+        }
     </section>
 </div>
 

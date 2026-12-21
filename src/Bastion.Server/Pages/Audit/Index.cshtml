@@ -1,0 +1,65 @@
+@page "/audit"
+@model Bastion.Server.Pages.Audit.IndexModel
+@{
+    ViewData["Title"] = "Protokoll";
+}
+
+<div class="page-head">
+    <div>
+        <h1>Protokoll</h1>
+        <p class="summary">Anmeldungen und sicherheitsrelevante Änderungen der letzten 12 Monate.</p>
+    </div>
+</div>
+
+<form method="get" class="filter audit-filter">
+    <label>Art
+        <select name="kind" onchange="this.form.submit()">
+            <option value="" selected="@(Model.Kind == "")">Alles</option>
+            <option value="login" selected="@(Model.Kind == "login")">Anmeldungen</option>
+            <option value="failed" selected="@(Model.Kind == "failed")">Fehlgeschlagene Anmeldungen</option>
+            <option value="security" selected="@(Model.Kind == "security")">Benutzer, Gruppen, Rechte</option>
+            <option value="devices" selected="@(Model.Kind == "devices")">Geräte und Fernwartung</option>
+            <option value="customers" selected="@(Model.Kind == "customers")">Kunden und Standorte</option>
+        </select>
+    </label>
+    <label>Benutzer
+        <select name="user" onchange="this.form.submit()">
+            <option value="">Alle</option>
+            @foreach (var n in Model.UserNames) { <option value="@n" selected="@(n == Model.UserFilter)">@n</option> }
+        </select>
+    </label>
+    <label>Suche <input name="q" value="@Model.Q" placeholder="Ziel, Details oder IP" /></label>
+    <button type="submit" class="button secondary">Filtern</button>
+</form>
+
+<section class="card">
+    @if (Model.Entries.Count == 0)
+    {
+        <p class="empty flat">Keine Einträge.</p>
+    }
+    else
+    {
+        <div class="table-scroll">
+        <table class="devices audit">
+            <thead><tr><th>Zeit</th><th>Benutzer</th><th>Aktion</th><th>Ziel</th><th>Details</th><th>IP</th></tr></thead>
+            <tbody>
+            @foreach (var a in Model.Entries)
+            {
+                <tr>
+                    <td>@a.TimeUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")</td>
+                    <td>@(a.UserName.Length > 0 ? a.UserName : "–")</td>
+                    <td><span class="audit-action @Bastion.Server.Pages.Audit.IndexModel.Css(a.Action)">@AuditLog.Describe(a.Action)</span></td>
+                    <td>@a.Target</td>
+                    <td class="wrap">@a.Details</td>
+                    <td class="mono">@a.Ip</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        </div>
+    }
+</section>
+<div class="pager">
+    @if (Model.PageNo > 0) { <a class="button secondary" href="@Model.Link(Model.PageNo - 1)">Neuere</a> }
+    @if (Model.HasMore) { <a class="button secondary" href="@Model.Link(Model.PageNo + 1)">Ältere</a> }
+</div>

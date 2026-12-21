@@ -1,0 +1,51 @@
+@page "/groups/{id:guid}"
+@model Bastion.Server.Pages.Groups.DetailsModel
+@{
+    ViewData["Title"] = Model.Group.Name;
+    var dis = !Model.CanManage;
+}
+
+<nav class="breadcrumb"><a href="/groups">Gruppen</a> / <span>@Model.Group.Name</span></nav>
+<div class="page-head">
+    <div>
+        <h1>@Model.Group.Name</h1>
+        <p class="summary">@Model.Members.Count Mitglieder@(Model.Group.Description.Length > 0 ? " · " + Model.Group.Description : "")</p>
+    </div>
+</div>
+
+@if (Model.Message is not null) { <div class="notice info">@Model.Message</div> }
+@if (Model.Error is not null) { <p class="error page-error">@Model.Error</p> }
+
+<div class="split">
+    <partial name="_PermissionEditor" model="Model.Editor" />
+
+    <div>
+        <section class="panel">
+            <h2>Gruppe</h2>
+            <form method="post" asp-page-handler="Save" class="form">
+                <label>Name <input asp-for="Name" maxlength="100" required disabled="@dis" /></label>
+                <label>Beschreibung <textarea asp-for="Description" rows="2" maxlength="1000" disabled="@dis"></textarea></label>
+                @if (Model.CanManage) { <button type="submit" class="button">Speichern</button> }
+            </form>
+        </section>
+        <section class="panel">
+            <h2>Mitglieder</h2>
+            <form method="post" asp-page-handler="Members" class="form">
+                <fieldset class="checks">
+                    @foreach (var u in Model.AllUsers)
+                    {
+                        <label class="check"><input type="checkbox" name="userIds" value="@u.Id" checked="@Model.Members.Contains(u.Id)" disabled="@dis" />
+                            <a href="/users/@u.Id">@u.Username</a>@if (u.DisplayName.Length > 0) { <span class="muted">· @u.DisplayName</span> }</label>
+                    }
+                </fieldset>
+                @if (Model.CanManage) { <button type="submit" class="button">Mitglieder speichern</button> }
+            </form>
+            @if (Model.CanManage)
+            {
+                <form method="post" asp-page-handler="Delete" class="danger-zone" onsubmit="return confirm('Gruppe @Model.Group.Name löschen? Die Mitglieder verlieren die Rechte dieser Gruppe.')">
+                    <button type="submit" class="button danger">Gruppe löschen</button>
+                </form>
+            }
+        </section>
+    </div>
+</div>

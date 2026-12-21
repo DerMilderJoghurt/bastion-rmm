@@ -51,7 +51,7 @@
     <label>Anzeigen
         <select id="filter-select" onchange="applyFilter(this.value)">
             <option value="" selected="@(Model.Filter == "")">Alle Kunden und Standorte</option>
-            <option value="none" selected="@(Model.Filter == "none")">Nicht zugeordnet</option>
+            @if (Model.CanSeeUnassigned) { <option value="none" selected="@(Model.Filter == "none")">Nicht zugeordnet</option> }
             @foreach (var group in Model.SiteOptions.GroupBy(s => (s.CustomerId, s.CustomerName)))
             {
                 <optgroup label="@group.Key.CustomerName">

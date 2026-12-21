@@ -39,7 +39,7 @@ public static class AgentEndpoints
             lastModified: package.BuiltUtc, enableRangeProcessing: true);
     }
 
-    private static IResult Download(
+    private static async Task<IResult> Download(
         string rid,
         string? t,
         HttpContext http,
@@ -50,7 +50,10 @@ public static class AgentEndpoints
         var platform = AgentPackageCatalog.FindPlatform(rid);
         if (platform is null) return Results.NotFound();
 
-        var isAdmin = http.User.Identity?.IsAuthenticated == true;
+        // Angemeldeter Benutzer mit Recht „Agent installieren“ (für irgendeinen Kunden) oder gültiger Link.
+        var isAdmin = http.User.Identity?.IsAuthenticated == true
+                      && (await http.RequestServices.GetRequiredService<Bastion.Server.Users.UserAccess>().GetAsync(http.RequestAborted))
+                          .HasAny(Bastion.Server.Users.Permissions.TokensView);
         if (!isAdmin && !links.IsValid(t, platform.Rid))
         {
             logger.LogWarning("Agent-Download {Rid} ohne gültigen Link von {Ip}", platform.Rid, http.Connection.RemoteIpAddress);

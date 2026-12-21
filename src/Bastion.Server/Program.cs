@@ -5,6 +5,7 @@ using Bastion.Server.Auth;
 using Bastion.Server.Data;
 using Bastion.Server.Remote;
 using Bastion.Server.Updates;
+using Bastion.Server.Users;
 using Bastion.Server.Tls;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -71,8 +72,22 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         o.Cookie.HttpOnly = true;
         o.Cookie.SameSite = SameSiteMode.Strict;
         o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        o.AccessDeniedPath = "/forbidden";
         o.ExpireTimeSpan = TimeSpan.FromHours(12);
         o.SlidingExpiration = true;
+        o.Events.OnValidatePrincipal = UserService.ValidateAsync;
+    })
+    // Zwischenschritt nach richtigem Passwort, bis der zweite Faktor bestätigt ist.
+    .AddCookie(UserService.TwoFactorScheme, o =>
+    {
+        o.LoginPath = "/login";
+        o.Cookie.Name = "bastion.2fa";
+        o.Cookie.HttpOnly = true;
+        o.Cookie.SameSite = SameSiteMode.Strict;
+        o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        o.ExpireTimeSpan = TimeSpan.FromMinutes(5);
+        o.SlidingExpiration = false;
+        o.Events.OnValidatePrincipal = UserService.ValidateAsync;
     })
     .AddScheme<AuthenticationSchemeOptions, AgentAuthenticationHandler>(AgentAuthenticationHandler.SchemeName, null);
 
@@ -87,9 +102,13 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy(RateLimits.Registration, ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
-    o.AddPolicy(RateLimits.Login, ctx => RateLimitPartition.GetFixedWindowLimiter(
-        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+    // Anmeldung: nur Formular-Absendungen zählen (Seitenaufrufe nicht). Zusätzlich sperrt sich ein Konto
+    // nach 5 Fehlversuchen für 15 Minuten.
+    o.AddPolicy(RateLimits.Login, ctx => HttpMethods.IsGet(ctx.Request.Method)
+        ? RateLimitPartition.GetNoLimiter("get")
+        : RateLimitPartition.GetFixedWindowLimiter(
+            ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
     o.AddPolicy(RateLimits.Download, ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
@@ -110,6 +129,12 @@ builder.Services.AddSingleton<RemoteSessionStore>();
 builder.Services.AddSingleton<UpdateSigningKey>();
 builder.Services.AddSingleton<AgentUpdateOffers>();
 builder.Services.AddHostedService<RemovalCleanupService>();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<UserAccess>();
+builder.Services.AddScoped<UserService>();
+builder.Services.AddScoped<AuditLog>();
+builder.Services.AddSingleton<WebAuthn>();
+builder.Services.AddSingleton<SetupState>();
 builder.Services.AddRazorPages();
 builder.Services.AddHealthChecks().AddDbContextCheck<BastionDbContext>();
 
@@ -131,8 +156,7 @@ await app.Services.GetRequiredService<UpdateSigningKey>().InitializeAsync(app.Se
 await using (var scope = app.Services.CreateAsyncScope())
     await AvailabilityLog.CloseDanglingAsync(scope.ServiceProvider.GetRequiredService<BastionDbContext>());
 
-if (string.IsNullOrEmpty(app.Configuration["Bastion:Admin:Password"]))
-    app.Logger.LogWarning("Bastion:Admin:Password ist nicht gesetzt. Anmeldung an der Weboberfläche ist nicht möglich.");
+await UserBootstrap.RunAsync(app.Services, app.Logger);
 if (string.IsNullOrEmpty(app.Configuration["Bastion:EnrollmentToken"]))
     app.Logger.LogInformation("Bastion:EnrollmentToken ist nicht gesetzt. Neue Agents registrieren sich nur mit dem Token eines Standorts.");
 
@@ -152,14 +176,34 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
+// Pflichtaufgaben (neues Passwort, 2FA einrichten): bis dahin nur die eigene Kontoseite.
+app.Use(async (ctx, next) =>
+{
+    if (ctx.Items[UserService.PendingAction] is string pending)
+    {
+        var path = ctx.Request.Path;
+        if (!path.StartsWithSegments("/account") && !path.StartsWithSegments("/logout")
+            && !path.StartsWithSegments("/css") && !path.StartsWithSegments("/js") && !path.StartsWithSegments("/img")
+            && !path.StartsWithSegments("/healthz"))
+        {
+            ctx.Response.Redirect($"/account?required={pending}");
+            return;
+        }
+    }
+    await next();
+});
+
 app.MapHealthChecks("/healthz").AllowAnonymous();
 app.MapAgentEndpoints();
 app.MapRelayEndpoints();
 app.MapRazorPages();
 
-app.MapPost("/logout", async (HttpContext ctx) =>
+app.MapPost("/logout", async (HttpContext ctx, AuditLog audit) =>
 {
+    if (ctx.User.Identity?.IsAuthenticated == true)
+        await audit.WriteAsync("logout");
     await ctx.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+    await ctx.SignOutAsync(UserService.TwoFactorScheme);
     return Results.Redirect("/login");
 });
 

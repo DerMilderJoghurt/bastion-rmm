@@ -11,6 +11,12 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<SiteEntity> Sites => Set<SiteEntity>();
     public DbSet<ServerKeyEntity> ServerKeys => Set<ServerKeyEntity>();
     public DbSet<AvailabilityEntity> Availability => Set<AvailabilityEntity>();
+    public DbSet<UserEntity> Users => Set<UserEntity>();
+    public DbSet<GroupEntity> Groups => Set<GroupEntity>();
+    public DbSet<UserGroupEntity> UserGroups => Set<UserGroupEntity>();
+    public DbSet<PermissionGrantEntity> PermissionGrants => Set<PermissionGrantEntity>();
+    public DbSet<PasskeyEntity> Passkeys => Set<PasskeyEntity>();
+    public DbSet<AuditEntity> AuditLog => Set<AuditEntity>();
 
     /// <summary>Schlüssel für Login-Cookies, damit Sitzungen einen Container-Neustart überleben.</summary>
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
@@ -83,6 +89,68 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasKey(x => x.Name);
             e.Property(x => x.Name).HasMaxLength(64);
             e.Property(x => x.ProtectedValue).IsRequired();
+        });
+        modelBuilder.Entity<UserEntity>(e =>
+        {
+            e.ToTable("users");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Username).HasMaxLength(64).IsRequired();
+            e.Property(x => x.NormalizedUsername).HasMaxLength(64).IsRequired();
+            e.HasIndex(x => x.NormalizedUsername).IsUnique();
+            e.Property(x => x.DisplayName).HasMaxLength(200);
+            e.Property(x => x.Email).HasMaxLength(254);
+            e.Property(x => x.PasswordHash).IsRequired();
+            e.Property(x => x.SecurityStamp).HasMaxLength(64).IsRequired();
+            e.Ignore(x => x.Label);
+        });
+        modelBuilder.Entity<GroupEntity>(e =>
+        {
+            e.ToTable("groups");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(1000);
+            e.HasIndex(x => x.Name).IsUnique();
+        });
+        modelBuilder.Entity<UserGroupEntity>(e =>
+        {
+            e.ToTable("user_groups");
+            e.HasKey(x => new { x.UserId, x.GroupId });
+            e.HasOne(x => x.User).WithMany(u => u.Groups).HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Group).WithMany(g => g.Members).HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<PermissionGrantEntity>(e =>
+        {
+            e.ToTable("permission_grants", t => t.HasCheckConstraint("ck_permission_grants_principal",
+                "(user_id IS NULL) <> (group_id IS NULL)"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Permission).HasMaxLength(64).IsRequired();
+            e.HasIndex(x => x.UserId);
+            e.HasIndex(x => x.GroupId);
+            e.HasOne<UserEntity>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<GroupEntity>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Cascade);
+            // Kunde gelöscht = Rechte für diesen Kunden weg.
+            e.HasOne<CustomerEntity>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<PasskeyEntity>(e =>
+        {
+            e.ToTable("passkeys");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.CredentialId).IsRequired();
+            e.Property(x => x.PublicKey).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.HasIndex(x => x.CredentialId).IsUnique();
+            e.HasOne<UserEntity>().WithMany(u => u.Passkeys).HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<AuditEntity>(e =>
+        {
+            e.ToTable("audit_log");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.UserName).HasMaxLength(64);
+            e.Property(x => x.Action).HasMaxLength(64);
+            e.Property(x => x.Target).HasMaxLength(300);
+            e.Property(x => x.Details).HasMaxLength(2000);
+            e.Property(x => x.Ip).HasMaxLength(64);
+            e.HasIndex(x => x.TimeUtc);
         });
         modelBuilder.Entity<DataProtectionKey>().ToTable("data_protection_keys");
     }
