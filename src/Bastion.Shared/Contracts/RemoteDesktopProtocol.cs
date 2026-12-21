@@ -51,7 +51,7 @@ public static class RemoteDesktopProtocol
     public const byte CtrlAltDel = 0x15;
 
     /// <summary>
-    /// Einstellungen: u8 JPEG-Qualität (10–95), u8 maximale Bilder pro Sekunde (1–30),
+    /// Einstellungen: u8 JPEG-Qualität (10–95), u8 maximale Bilder pro Sekunde (1–90),
     /// optional u16 maximale Bildhöhe für die Übertragung (0 = Originalgröße).
     /// </summary>
     public const byte Settings = 0x16;

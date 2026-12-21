@@ -23,6 +23,7 @@ public sealed class AgentConnectionService(
     AgentUpdater updater,
     AgentUninstaller uninstaller,
     Bastion.Agent.Actions.AgentActionRunner actions,
+    Bastion.Agent.Channels.RemoteChannelHost channels,
     ILogger<AgentConnectionService> logger) : BackgroundService
 {
     private static readonly TimeSpan[] RetryDelays =
@@ -128,6 +129,7 @@ public sealed class AgentConnectionService(
         connection.On<ServerInfoDto>(nameof(IAgentHubClient.ServerInfo), info => updater.PinServerKey(info));
         connection.On<RemoteDesktopRequest>(nameof(IAgentHubClient.StartRemoteDesktop), request => remoteDesktop.Start(request, ct));
         connection.On<UpdateOfferDto>(nameof(IAgentHubClient.OfferUpdate), offer => updater.Offer(offer));
+        connection.On<RemoteChannelRequest>(nameof(IAgentHubClient.StartChannel), request => channels.Start(request, ct));
         connection.On<AgentActionRequest, AgentActionResult>(nameof(IAgentHubClient.RunAction), request => actions.RunAsync(request));
         connection.On(nameof(IAgentHubClient.Uninstall), () =>
         {

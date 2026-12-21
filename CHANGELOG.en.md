@@ -3,6 +3,14 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.10.0] - 2026-12-21
+
+### Added
+- Remote shell in its own window: PowerShell or Command Prompt (Windows, as SYSTEM), bash or sh (Linux/macOS, as root). Command history with ↑/↓, multi-line input with Shift+Enter, "cancel" or Ctrl+C restarts the shell. No terminal emulation: interactive or full-screen programs do not work.
+- File browser in its own window: browse drives and folders, filter, download files (up to 2 GB), upload (button, drag and drop or Ctrl+V with copied files, up to 4 GB), create folders, rename, delete. Uploads are written under a temporary name first. Transfers show progress.
+- New permissions: "remote shell", "view files" (read and download only) and "edit files". Without "edit files" the server filters out write requests. Shell start, downloads, uploads, renames and deletes are written to the audit log.
+- Remote desktop: frame rate now also 60 and 90 fps (GDI capture currently manages about 20–40 on a full screen).
+
 ## [0.9.1] - 2026-12-21
 
 ### Fixed

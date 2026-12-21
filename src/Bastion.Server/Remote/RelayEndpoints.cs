@@ -37,7 +37,57 @@ public static class RelayEndpoints
 
         using var socket = await http.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext { KeepAliveInterval = TimeSpan.FromSeconds(15) });
         session.Viewer.TrySetResult(socket);
-        await RunAsync(session, socket, session.Agent.Task, "Browser", store, logger);
+        var allow = session.Kind switch
+        {
+            // Nur zusehen: Maus, Tastatur und Strg+Alt+Entf vom Browser kommen nicht beim Agent an.
+            RemoteSession.DesktopKind when session.ViewOnly => (Func<ArraySegment<byte>, bool>)(m => IsAllowedForViewer(m[0])),
+            RemoteChannelKinds.Files => FilesFilter(session, http.RequestServices.GetRequiredService<IServiceScopeFactory>(), logger),
+            _ => null,
+        };
+        await RunAsync(session, socket, session.Agent.Task, "Browser", store, logger, allow);
+    }
+
+    /// <summary>
+    /// Dateibrowser: Ohne Recht „Dateien bearbeiten“ nur Lesen durchlassen. Schreibende Anfragen und Downloads
+    /// landen im Protokoll (der Server sieht die Anfragen, die Dateiinhalte reicht er nur durch).
+    /// </summary>
+    private static Func<ArraySegment<byte>, bool> FilesFilter(RemoteSession session, IServiceScopeFactory scopes, ILogger logger) => message =>
+    {
+        switch (message[0])
+        {
+            case RemoteFilesProtocol.Request:
+                FileRequest? request;
+                try { request = System.Text.Json.JsonSerializer.Deserialize<FileRequest>(message.AsSpan(1), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)); }
+                catch (System.Text.Json.JsonException) { return false; }
+                if (request is null) return false;
+                if (session.ViewOnly && !RemoteFilesProtocol.IsReadOnly(request.Op)) return false;
+                if (request.Op is RemoteFilesProtocol.OpRoots or RemoteFilesProtocol.OpList) return true;
+                var details = request.Op switch
+                {
+                    RemoteFilesProtocol.OpUpload or RemoteFilesProtocol.OpMkdir => $"{request.Path} → {request.Name}",
+                    RemoteFilesProtocol.OpRename => $"{request.Path} → {request.Name}",
+                    _ => request.Path ?? "",
+                };
+                _ = AuditAsync(scopes, session, "files." + request.Op, details, logger);
+                return true;
+            case RemoteFilesProtocol.UploadChunk:
+                return !session.ViewOnly;
+            case RemoteFilesProtocol.Cancel:
+                return true;
+            default:
+                return false;
+        }
+    };
+
+    private static async Task AuditAsync(IServiceScopeFactory scopes, RemoteSession session, string action, string details, ILogger logger)
+    {
+        try
+        {
+            using var scope = scopes.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<Bastion.Server.Users.AuditLog>()
+                .WriteAsAsync(session.UserId, session.RequestedBy, action, session.DeviceName, details);
+        }
+        catch (Exception ex) { logger.LogWarning(ex, "Protokolleintrag für den Dateibrowser fehlgeschlagen"); }
     }
 
     private static async Task AgentAsync(Guid id, HttpContext http, RemoteSessionStore store, ILogger<RemoteSession> logger)
@@ -56,14 +106,13 @@ public static class RelayEndpoints
 
     /// <summary>Wartet auf die Gegenseite und pumpt dann alles, was auf <paramref name="own"/> ankommt, dorthin.</summary>
     private static async Task RunAsync(RemoteSession session, WebSocket own, Task<WebSocket> otherTask, string side,
-        RemoteSessionStore store, ILogger logger)
+        RemoteSessionStore store, ILogger logger, Func<ArraySegment<byte>, bool>? allow = null)
     {
         var ct = session.Ended.Token;
         try
         {
             var other = await otherTask.WaitAsync(RemoteSessionStore.PairingTimeout, ct);
-            // Nur zusehen: Maus, Tastatur und Strg+Alt+Entf vom Browser kommen nicht beim Agent an.
-            await PumpAsync(own, other, ct, side == "Browser" && session.ViewOnly ? IsAllowedForViewer : null);
+            await PumpAsync(own, other, ct, allow);
         }
         catch (TimeoutException)
         {
@@ -81,7 +130,11 @@ public static class RelayEndpoints
         }
     }
 
-    internal static async Task PumpAsync(WebSocket from, WebSocket to, CancellationToken ct, Func<byte, bool>? allow = null)
+    internal static Task PumpAsync(WebSocket from, WebSocket to, CancellationToken ct, Func<byte, bool> allowType)
+        => PumpAsync(from, to, ct, m => allowType(m[0]));
+
+    /// <param name="allow">Prüft den Anfang jeder Nachricht (erstes Teilstück, bis 64 KB); false verwirft die ganze Nachricht.</param>
+    internal static async Task PumpAsync(WebSocket from, WebSocket to, CancellationToken ct, Func<ArraySegment<byte>, bool>? allow = null)
     {
         var buffer = new byte[BufferSize];
         var startOfMessage = true;
@@ -92,7 +145,7 @@ public static class RelayEndpoints
             if (result.MessageType == WebSocketMessageType.Close)
                 return;
             if (startOfMessage && allow is not null)
-                dropping = result.MessageType != WebSocketMessageType.Binary || result.Count == 0 || !allow(buffer[0]);
+                dropping = result.MessageType != WebSocketMessageType.Binary || result.Count == 0 || !allow(new ArraySegment<byte>(buffer, 0, result.Count));
             startOfMessage = result.EndOfMessage;
             if (dropping) continue;
             // Nachrichtengrenzen bleiben erhalten: Teilstücke gehen mit demselben EndOfMessage-Flag weiter.

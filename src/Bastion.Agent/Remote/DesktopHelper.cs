@@ -131,7 +131,7 @@ internal sealed class HelperSession(
                         break;
                     case RemoteDesktopProtocol.Settings when msg.Length >= 3:
                         _encoder.Quality = Math.Clamp((int)msg[1], 10, 95);
-                        _maxFps = Math.Clamp((int)msg[2], 1, 30);
+                        _maxFps = Math.Clamp((int)msg[2], 1, 90);
                         if (msg.Length >= 5)
                         {
                             var maxHeight = BinaryPrimitives.ReadUInt16LittleEndian(msg.AsSpan(3));

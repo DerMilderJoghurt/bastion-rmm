@@ -36,6 +36,10 @@ Auf der Geräteseite startet **Fernwartung** eine Sitzung im Browser (Bild, Maus
 
 Vorerst nur unter **Windows**. Unter Linux und macOS meldet die Sitzung, dass die Bildaufnahme noch fehlt. Zum Entwickeln zeigt `BASTION_REMOTE_TESTPATTERN=1` dort ein bewegtes Testbild.
 
+### Remote-Shell und Dateibrowser
+
+Beide öffnen sich von der Geräteseite in einem eigenen Fenster und laufen über dasselbe Relay wie die Fernwartung. Der Agent-Dienst startet die Shell (PowerShell/cmd als SYSTEM, bash/sh als root) bzw. bedient den Dateibrowser selbst, ohne Helfer in der Benutzersitzung. Der Server prüft beim Dateibrowser jede Anfrage: ohne „Dateien bearbeiten“ gehen nur Auflisten und Herunterladen durch, schreibende Aktionen und Downloads landen im Protokoll.
+
 ### Aktionen auf der Geräteseite
 
 Das „…“-Menü bündelt Aktionen für ein Gerät: Inventar anfordern, neu starten oder herunterfahren (sofort, verzögert oder geplant), Wake-on-LAN über ein anderes Gerät am Standort, Benachrichtigung an angemeldete Benutzer, Agent aktualisieren, Agent-Log ansehen, Gerätetyp und Zeitzone setzen, Standort wechseln, Wartungsmodus und Entfernen. Jede Aktion hat ein eigenes Recht und landet im Protokoll. Der Server schickt sie über den Hub (`RunAction`) und wartet bis 45 Sekunden auf die Antwort des Agents; der Agent führt nur fest eingebaute Befehle mit geprüften Parametern aus, keine Shell.
@@ -207,7 +211,7 @@ Alternativ von Hand einen Tag `vX.Y.Z` pushen oder auf GitHub unter **Releases �
 
 ## Geplant
 
-- Fernwartung: Bildaufnahme für Linux und macOS, Terminal, Dateien und Datei-Upload, schnellere Aufnahme (DXGI), Videokodierung (H.264), virtuelles Display
+- Fernwartung: Bildaufnahme für Linux und macOS, Dateiübertragung direkt im Fernwartungsfenster, ein Fenster pro Monitor, schnellere Aufnahme (DXGI), Videokodierung (H.264/VP9/AV1), virtuelles Display, Terminal-Emulation für die Shell
 - Skripte ausführen, Aufgaben planen, Überwachung und Alarme
 - Signierte Agent-Binaries (Windows: Azure Trusted Signing, macOS: Notarisierung) und signierte Skripte (Ed25519)
 - Anmeldung über Microsoft Entra ID / OIDC

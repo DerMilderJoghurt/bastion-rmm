@@ -4,8 +4,16 @@ using System.Net.WebSockets;
 namespace Bastion.Server.Remote;
 
 /// <summary>Eine Fernwartungssitzung: ein Browser und ein Agent, die das Relay miteinander verbindet.</summary>
-public sealed class RemoteSession(Guid id, Guid agentId, string requestedBy, DateTimeOffset createdUtc, Guid? userId = null, bool viewOnly = false)
+public sealed class RemoteSession(Guid id, Guid agentId, string requestedBy, DateTimeOffset createdUtc, Guid? userId = null, bool viewOnly = false,
+    string kind = RemoteSession.DesktopKind)
 {
+    public const string DesktopKind = "desktop";
+
+    /// <summary>"desktop", "shell" oder "files" (<see cref="Bastion.Shared.Contracts.RemoteChannelKinds"/>).</summary>
+    public string Kind { get; } = kind;
+    /// <summary>Gerät, für Protokolleinträge des Dateibrowsers.</summary>
+    public string DeviceName { get; init; } = "";
+
     /// <summary>Benutzer, der die Sitzung gestartet hat. Nur er darf sich als Betrachter verbinden.</summary>
     public Guid? UserId { get; } = userId;
     /// <summary>Nur zusehen: Eingaben des Browsers filtert das Relay heraus.</summary>
@@ -38,10 +46,11 @@ public sealed class RemoteSessionStore(TimeProvider time)
 
     private readonly ConcurrentDictionary<Guid, RemoteSession> _sessions = new();
 
-    public RemoteSession Create(Guid agentId, string requestedBy, Guid? userId = null, bool viewOnly = false)
+    public RemoteSession Create(Guid agentId, string requestedBy, Guid? userId = null, bool viewOnly = false,
+        string kind = RemoteSession.DesktopKind, string deviceName = "")
     {
         Cleanup();
-        var session = new RemoteSession(Guid.NewGuid(), agentId, requestedBy, time.GetUtcNow(), userId, viewOnly);
+        var session = new RemoteSession(Guid.NewGuid(), agentId, requestedBy, time.GetUtcNow(), userId, viewOnly, kind) { DeviceName = deviceName };
         _sessions[session.Id] = session;
         return session;
     }

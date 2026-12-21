@@ -1,0 +1,51 @@
+@page "/devices/{id:guid}/files"
+@model Bastion.Server.Pages.Devices.FilesModel
+@{
+    ViewData["Title"] = $"Dateien · {Model.Device.Hostname}";
+    ViewData["Bare"] = true;
+}
+
+<div class="files" data-files data-session="@Model.SessionId.ToString("N")" data-read-only="@(Model.ReadOnly ? "1" : "0")" data-windows="@(Model.Windows ? "1" : "0")">
+    <div class="remote-bar">
+        <strong class="remote-host">@Model.Device.Hostname</strong>
+        <span class="status" data-files-state>Verbinde …</span>
+        @if (Model.ReadOnly)
+        {
+            <span class="badge" data-tip="Du darfst Dateien nur ansehen und herunterladen.">Nur lesen</span>
+        }
+        <span class="remote-spacer"></span>
+        @if (!Model.ReadOnly)
+        {
+            <button type="button" class="button secondary" data-files-mkdir>Neuer Ordner</button>
+            <label class="button" data-tip="Oder Dateien einfach in die Liste ziehen">Hochladen<input type="file" multiple hidden data-files-upload /></label>
+        }
+        <button type="button" class="button danger" data-files-close>Trennen</button>
+    </div>
+    <div class="files-body">
+        <aside class="files-roots card" data-files-roots></aside>
+        <section class="files-main card">
+            <form class="files-path" data-files-path-form>
+                <button type="button" class="icon-button" data-files-up data-tip="Übergeordneter Ordner" aria-label="Übergeordneter Ordner">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+                </button>
+                <button type="button" class="icon-button" data-files-refresh data-tip="Neu laden" aria-label="Neu laden">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg>
+                </button>
+                <input class="mono" data-files-path spellcheck="false" aria-label="Pfad" />
+                <input type="search" data-files-filter placeholder="Filtern" aria-label="Filtern" />
+                <button type="submit" hidden>Öffnen</button>
+            </form>
+            <div class="files-list" data-files-drop>
+                <table class="devices files-table">
+                    <thead><tr><th>Name</th><th class="num">Größe</th><th>Geändert</th><th></th></tr></thead>
+                    <tbody data-files-rows></tbody>
+                </table>
+                <div class="files-empty muted" data-files-empty hidden>Ordner ist leer.</div>
+                <div class="files-dropzone" data-files-dropzone hidden>Dateien hier ablegen, um sie in diesen Ordner hochzuladen</div>
+            </div>
+        </section>
+    </div>
+    <div class="files-transfers card" data-files-transfers hidden></div>
+</div>
+
+<script src="~/js/files.js" asp-append-version="true"></script>

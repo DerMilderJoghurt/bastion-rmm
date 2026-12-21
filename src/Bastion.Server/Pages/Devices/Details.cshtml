@@ -114,6 +114,24 @@
                 </button>
             </form>
         }
+        @if (Model.CanShell)
+        {
+            <form method="post" asp-page="Shell" asp-route-id="@d.Id" target="bastion-shell-@d.Id.ToString("N")" data-popup="1100x700">
+                <button type="submit" class="button secondary" disabled="@(!Model.Online)" title="@(!Model.Online ? "Gerät ist offline" : "Befehle auf dem Gerät ausführen (als SYSTEM bzw. root)")">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M12 15h5" /></svg>
+                    Remote-Shell
+                </button>
+            </form>
+        }
+        @if (Model.CanFiles)
+        {
+            <form method="post" asp-page-handler="Files" target="bastion-files-@d.Id.ToString("N")" data-popup="1200x800">
+                <button type="submit" class="button secondary" disabled="@(!Model.Online)" title="@(!Model.Online ? "Gerät ist offline" : Model.CanEditFiles ? "Dateien ansehen, herunter- und hochladen" : "Dateien ansehen und herunterladen")">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+                    Dateien
+                </button>
+            </form>
+        }
         @if (Model.HasMenu)
         {
         <details class="menu device-menu">
@@ -816,7 +834,8 @@ else
         }
         // Fernwartung im eigenen Fenster (Popup ohne Tabs und Menü). Blockiert der Browser Popups, öffnet sie sich als Tab.
         document.querySelectorAll('form[data-popup]').forEach(f => f.addEventListener('submit', () => {
-            const w = Math.min(screen.availWidth, 1440), h = Math.min(screen.availHeight, 900);
+            const [pw, ph] = (f.dataset.popup || '1440x900').split('x').map(Number);
+            const w = Math.min(screen.availWidth, pw || 1440), h = Math.min(screen.availHeight, ph || 900);
             const left = Math.max(0, (screen.availWidth - w) / 2), top = Math.max(0, (screen.availHeight - h) / 2);
             const win = window.open('', f.target, `popup=yes,width=${w},height=${h},left=${left},top=${top}`);
             win?.focus();

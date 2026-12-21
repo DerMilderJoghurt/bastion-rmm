@@ -24,6 +24,9 @@ public static class Permissions
     public const string AgentsLog = "agents.log";
     public const string RemoteView = "remote.view";
     public const string RemoteControl = "remote.control";
+    public const string RemoteShell = "remote.shell";
+    public const string FilesView = "files.view";
+    public const string FilesEdit = "files.edit";
     public const string CustomersView = "customers.view";
     public const string CustomersEdit = "customers.edit";
     public const string CustomersCreate = "customers.create";
@@ -49,6 +52,9 @@ public static class Permissions
         new(AgentsLog, "Geräte", "Agent-Log abrufen", "Die letzten Log-Zeilen des Agents ansehen und herunterladen.", true, [DevicesView]),
         new(RemoteView, "Fernwartung", "Bildschirm ansehen", "Fernwartung starten, nur zusehen.", true, [DevicesView]),
         new(RemoteControl, "Fernwartung", "Gerät steuern", "Fernwartung mit Maus, Tastatur und Strg+Alt+Entf.", true, [RemoteView, DevicesView]),
+        new(RemoteShell, "Fernwartung", "Remote-Shell", "PowerShell, cmd oder bash auf dem Gerät als SYSTEM bzw. root. Gibt volle Kontrolle über das Gerät.", true, [DevicesView]),
+        new(FilesView, "Fernwartung", "Dateien ansehen", "Dateibrowser öffnen, Ordner durchsuchen und Dateien herunterladen.", true, [DevicesView]),
+        new(FilesEdit, "Fernwartung", "Dateien bearbeiten", "Dateien hochladen, Ordner anlegen, umbenennen und löschen.", true, [FilesView, DevicesView]),
         new(CustomersView, "Kunden & Standorte", "Kunden ansehen", "Kunden und Standorte anzeigen.", true, []),
         new(CustomersEdit, "Kunden & Standorte", "Kunden bearbeiten", "Kunden umbenennen, Standorte anlegen und bearbeiten.", true, [CustomersView]),
         new(CustomersCreate, "Kunden & Standorte", "Kunden anlegen", "Neue Kunden anlegen.", false, [CustomersView]),

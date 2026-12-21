@@ -243,6 +243,9 @@ public sealed partial class DetailsModel(
         CanMaintenance = access.Has(Permissions.DevicesMaintenance, customer);
         CanUpdateAgent = access.Has(Permissions.AgentsUpdate, customer);
         CanLog = access.Has(Permissions.AgentsLog, customer);
+        CanShell = access.Has(Permissions.RemoteShell, customer);
+        CanFiles = access.Has(Permissions.FilesView, customer);
+        CanEditFiles = access.Has(Permissions.FilesEdit, customer);
         try
         {
             Network = string.IsNullOrEmpty(agent.NetworkJson) ? []

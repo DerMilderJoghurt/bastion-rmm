@@ -1,0 +1,239 @@
+using System.Buffers.Binary;
+using System.Collections.Concurrent;
+using System.Text.Json;
+using Bastion.Shared.Contracts;
+
+namespace Bastion.Agent.Channels;
+
+/// <summary>
+/// Dateibrowser: Laufwerke und Ordner auflisten, Dateien herunter- und hochladen, Ordner anlegen, umbenennen, löschen.
+/// Läuft mit den Rechten des Dienstes. Hochgeladene Dateien landen erst unter einem temporären Namen.
+/// </summary>
+public sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> logger)
+{
+    public const long MaxUpload = 4L * 1024 * 1024 * 1024;
+    private const string UploadSuffix = ".bastion-upload";
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    private readonly ConcurrentDictionary<uint, CancellationTokenSource> _downloads = new();
+    private readonly Dictionary<uint, Upload> _uploads = new();
+
+    private sealed class Upload(FileStream stream, string temp, string target, long size)
+    {
+        public FileStream Stream { get; } = stream;
+        public string Temp { get; } = temp;
+        public string Target { get; } = target;
+        public long Size { get; } = size;
+        public long Received { get; set; }
+    }
+
+    public async Task RunAsync(CancellationToken stoppingToken)
+    {
+        using var session = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        var ct = session.Token;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                var msg = await socket.ReceiveAsync(RemoteFilesProtocol.ChunkSize + 64 * 1024, ct);
+                if (msg is null || msg.Length == 0) break;
+                switch (msg[0])
+                {
+                    case RemoteFilesProtocol.Request:
+                        var request = JsonSerializer.Deserialize<FileRequest>(msg.AsSpan(1), Json);
+                        if (request is not null) await HandleAsync(request, ct);
+                        break;
+                    case RemoteFilesProtocol.UploadChunk when msg.Length >= 5:
+                        await ChunkAsync(BinaryPrimitives.ReadUInt32LittleEndian(msg.AsSpan(1)), msg.AsMemory(5), ct);
+                        break;
+                    case RemoteFilesProtocol.Cancel when msg.Length >= 5:
+                        CancelTransfer(BinaryPrimitives.ReadUInt32LittleEndian(msg.AsSpan(1)));
+                        break;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or System.Net.WebSockets.WebSocketException or InvalidDataException or JsonException) { }
+        finally
+        {
+            session.Cancel();
+            foreach (var id in _uploads.Keys.ToList()) CancelTransfer(id);
+        }
+    }
+
+    private Task ReplyAsync(FileResponse response, CancellationToken ct)
+        => socket.SendAsync(RemoteFilesProtocol.Response, JsonSerializer.SerializeToUtf8Bytes(response, Json), ct);
+
+    private async Task HandleAsync(FileRequest r, CancellationToken ct)
+    {
+        try
+        {
+            switch (r.Op)
+            {
+                case RemoteFilesProtocol.OpRoots:
+                    await ReplyAsync(new FileResponse(r.Id, true, Entries: Roots()), ct);
+                    break;
+                case RemoteFilesProtocol.OpList:
+                    var dir = Full(r.Path);
+                    await ReplyAsync(new FileResponse(r.Id, true, Path: dir, Entries: List(dir)), ct);
+                    break;
+                case RemoteFilesProtocol.OpDownload:
+                    StartDownload(r.Id, Full(r.Path), ct);
+                    break;
+                case RemoteFilesProtocol.OpUpload:
+                    BeginUpload(r);
+                    await ReplyAsync(new FileResponse(r.Id, true, Done: false), ct);
+                    if (r.Size == 0) await CompleteEmptyAsync(r.Id, ct);
+                    break;
+                case RemoteFilesProtocol.OpMkdir:
+                    var created = Path.Combine(Full(r.Path), SafeName(r.Name));
+                    Directory.CreateDirectory(created);
+                    logger.LogInformation("Dateibrowser: Ordner angelegt {Path}", created);
+                    await ReplyAsync(new FileResponse(r.Id, true, Path: created), ct);
+                    break;
+                case RemoteFilesProtocol.OpRename:
+                    var source = Full(r.Path);
+                    var dest = Path.Combine(Path.GetDirectoryName(source) ?? throw new InvalidOperationException("Ungültiger Pfad."), SafeName(r.Name));
+                    if (Directory.Exists(source)) Directory.Move(source, dest); else File.Move(source, dest);
+                    logger.LogInformation("Dateibrowser: {Source} umbenannt in {Dest}", source, dest);
+                    await ReplyAsync(new FileResponse(r.Id, true, Path: dest), ct);
+                    break;
+                case RemoteFilesProtocol.OpDelete:
+                    var target = Full(r.Path);
+                    if (Path.GetPathRoot(target) == target) throw new InvalidOperationException("Ein Laufwerk lässt sich nicht löschen.");
+                    if (Directory.Exists(target)) Directory.Delete(target, recursive: true); else File.Delete(target);
+                    logger.LogInformation("Dateibrowser: gelöscht {Path}", target);
+                    await ReplyAsync(new FileResponse(r.Id, true), ct);
+                    break;
+                default:
+                    await ReplyAsync(new FileResponse(r.Id, false, "Unbekannte Anfrage."), ct);
+                    break;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NotSupportedException)
+        {
+            await ReplyAsync(new FileResponse(r.Id, false, ex.Message), ct);
+        }
+    }
+
+    internal static string Full(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path.Contains('\0')) throw new ArgumentException("Pfad fehlt.");
+        var full = Path.GetFullPath(path);
+        if (OperatingSystem.IsWindows() && full.StartsWith(@"\\", StringComparison.Ordinal))
+            throw new ArgumentException("Netzwerkpfade sind nicht erlaubt.");
+        return full;
+    }
+
+    /// <summary>Nur ein Dateiname, keine Pfadteile.</summary>
+    internal static string SafeName(string? name)
+    {
+        name = name?.Trim();
+        if (string.IsNullOrEmpty(name) || name is "." or ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+            || name.Contains('/') || name.Contains('\\') || name.Length > 255)
+            throw new ArgumentException("Ungültiger Name.");
+        return name;
+    }
+
+    private static List<FileEntry> Roots()
+    {
+        if (!OperatingSystem.IsWindows()) return [new FileEntry("/", true, 0, null)];
+        return DriveInfo.GetDrives().Where(d => d.IsReady && d.DriveType is DriveType.Fixed or DriveType.Removable)
+            .Select(d => new FileEntry(d.Name, true, d.TotalSize, null)).ToList();
+    }
+
+    private static List<FileEntry> List(string dir)
+    {
+        var info = new DirectoryInfo(dir);
+        if (!info.Exists) throw new IOException("Ordner nicht gefunden.");
+        var entries = new List<FileEntry>();
+        foreach (var e in info.EnumerateFileSystemInfos("*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0 }))
+        {
+            try
+            {
+                var isDir = e is DirectoryInfo;
+                entries.Add(new FileEntry(e.Name, isDir, isDir ? 0 : ((FileInfo)e).Length, e.LastWriteTimeUtc));
+            }
+            catch (Exception) { }
+            if (entries.Count >= 10000) break;
+        }
+        return entries.OrderByDescending(e => e.Dir).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    // ---- Herunterladen ----
+    private void StartDownload(uint id, string path, CancellationToken ct)
+    {
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _downloads[id] = cts;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, useAsync: true);
+                await ReplyAsync(new FileResponse(id, true, Path: path, Size: file.Length, Done: false), cts.Token);
+                var buffer = new byte[RemoteFilesProtocol.ChunkSize];
+                int n;
+                while ((n = await file.ReadAsync(buffer, cts.Token)) > 0)
+                    await socket.SendAsync(RemoteFilesProtocol.DownloadChunk, buffer.AsMemory(0, n), cts.Token, id);
+                await ReplyAsync(new FileResponse(id, true, Path: path, Size: file.Length), cts.Token);
+                logger.LogInformation("Dateibrowser: heruntergeladen {Path}", path);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                try { await ReplyAsync(new FileResponse(id, false, ex.Message), ct); } catch (Exception) { }
+            }
+            finally
+            {
+                _downloads.TryRemove(id, out _);
+                cts.Dispose();
+            }
+        }, CancellationToken.None);
+    }
+
+    // ---- Hochladen ----
+    private void BeginUpload(FileRequest r)
+    {
+        if (r.Size < 0 || r.Size > MaxUpload) throw new InvalidOperationException("Datei zu groß (höchstens 4 GB).");
+        var dir = Full(r.Path);
+        if (!Directory.Exists(dir)) throw new IOException("Zielordner nicht gefunden.");
+        var target = Path.Combine(dir, SafeName(r.Name));
+        if (File.Exists(target) && !r.Overwrite) throw new IOException("Datei existiert bereits.");
+        var temp = target + UploadSuffix;
+        var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);
+        _uploads[r.Id] = new Upload(stream, temp, target, r.Size);
+    }
+
+    private async Task ChunkAsync(uint id, ReadOnlyMemory<byte> data, CancellationToken ct)
+    {
+        if (!_uploads.TryGetValue(id, out var up)) return;
+        try
+        {
+            if (up.Received + data.Length > up.Size) throw new IOException("Mehr Daten als angekündigt.");
+            await up.Stream.WriteAsync(data, ct);
+            up.Received += data.Length;
+            if (up.Received < up.Size) return;
+            await up.Stream.DisposeAsync();
+            _uploads.Remove(id);
+            File.Move(up.Temp, up.Target, overwrite: true);
+            logger.LogInformation("Dateibrowser: hochgeladen {Path} ({Size} Bytes)", up.Target, up.Size);
+            await ReplyAsync(new FileResponse(id, true, Path: up.Target, Size: up.Size), ct);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            CancelTransfer(id);
+            await ReplyAsync(new FileResponse(id, false, ex.Message), ct);
+        }
+    }
+
+    /// <summary>Leere Datei: Es kommt kein Stück, daher sofort abschließen.</summary>
+    internal async Task CompleteEmptyAsync(uint id, CancellationToken ct) => await ChunkAsync(id, ReadOnlyMemory<byte>.Empty, ct);
+
+    private void CancelTransfer(uint id)
+    {
+        if (_downloads.TryRemove(id, out var cts)) { try { cts.Cancel(); } catch (ObjectDisposedException) { } }
+        if (_uploads.Remove(id, out var up))
+        {
+            try { up.Stream.Dispose(); File.Delete(up.Temp); } catch (Exception) { }
+        }
+    }
+}

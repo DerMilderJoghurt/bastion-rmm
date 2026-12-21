@@ -1,0 +1,40 @@
+@page "/devices/{id:guid}/shell"
+@model Bastion.Server.Pages.Devices.ShellModel
+@{
+    ViewData["Title"] = $"Remote-Shell · {Model.Device.Hostname}";
+    ViewData["Bare"] = true;
+    var shells = Model.Windows
+        ? new[] { ("powershell", "PowerShell"), ("cmd", "Eingabeaufforderung (cmd)") }
+        : new[] { ("bash", "bash"), ("sh", "sh") };
+}
+
+<div class="shell" data-shell data-session="@Model.SessionId.ToString("N")" data-windows="@(Model.Windows ? "1" : "0")">
+    <div class="remote-bar">
+        <strong class="remote-host">@Model.Device.Hostname</strong>
+        <span class="status" data-shell-state>Verbinde …</span>
+        <span class="muted" data-shell-info></span>
+        <span class="remote-spacer"></span>
+        <form method="post" asp-page="Shell" asp-route-id="@Model.Device.Id" class="inline-form" data-shell-switch>
+            <label class="remote-select">Shell
+                <select name="shell" onchange="this.form.submit()">
+                    @foreach (var (value, label) in shells)
+                    {
+                        <option value="@value" selected="@(value == Model.Shell)">@label</option>
+                    }
+                </select>
+            </label>
+        </form>
+        <button type="button" class="button secondary" data-shell-restart data-tip="Laufenden Befehl abbrechen und die Shell neu starten">Abbrechen</button>
+        <button type="button" class="button secondary" data-shell-clear>Leeren</button>
+        <button type="button" class="button danger" data-shell-close>Trennen</button>
+    </div>
+    <pre class="shell-output" data-shell-output tabindex="0" aria-live="polite"></pre>
+    <form class="shell-input" data-shell-form autocomplete="off">
+        <span class="shell-prompt mono" data-shell-prompt>@(Model.Windows ? (Model.Shell == "cmd" ? ">" : "PS>") : "$")</span>
+        <textarea rows="1" spellcheck="false" data-shell-input placeholder="Befehl eingeben, Enter führt aus, Umschalt+Enter für mehrere Zeilen, ↑/↓ für den Verlauf" aria-label="Befehl"></textarea>
+        <button type="submit" class="button">Ausführen</button>
+    </form>
+    <p class="muted remote-hint">Läuft als @(Model.Windows ? "SYSTEM" : "root") ohne Terminal: Befehle mit Rückfragen oder Vollbild (z. B. Editoren) funktionieren nicht. Alles läuft mit vollen Rechten auf dem Gerät.</p>
+</div>
+
+<script src="~/js/shell.js" asp-append-version="true"></script>

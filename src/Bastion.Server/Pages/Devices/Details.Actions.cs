@@ -17,6 +17,22 @@ public sealed partial class DetailsModel
     public bool CanMaintenance { get; private set; }
     public bool CanUpdateAgent { get; private set; }
     public bool CanLog { get; private set; }
+    public bool CanShell { get; private set; }
+    public bool CanFiles { get; private set; }
+    public bool CanEditFiles { get; private set; }
+
+    /// <summary>Öffnet den Dateibrowser im eigenen Fenster (ohne „Dateien bearbeiten“ nur lesend).</summary>
+    public async Task<IActionResult> OnPostFilesAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.FilesView, track: false, ct);
+        if (agent is null) return denied!;
+        if (!tracker.IsConnected(id)) return Done(id, new(false, "Das Gerät ist offline."));
+        var readOnly = !(await userAccess.GetAsync(ct)).Has(Permissions.FilesEdit, agent.Site?.CustomerId);
+        var session = remoteSessions.Create(id, CurrentUser, userAccess.UserId, readOnly, RemoteChannelKinds.Files, agent.Hostname);
+        await hub.Clients.Group(AgentHub.GroupFor(id)).StartChannel(new RemoteChannelRequest(session.Id, RemoteChannelKinds.Files, CurrentUser));
+        await audit.WriteAsync("files.start", agent.Hostname, readOnly ? "nur lesen" : "", ct);
+        return RedirectToPage("Files", new { id, session = session.Id });
+    }
     public IReadOnlyList<NetworkAdapterDto> Network { get; private set; } = [];
 
     /// <summary>Gibt es überhaupt etwas im „…“-Menü?</summary>

@@ -54,6 +54,7 @@ builder.Services.AddHttpClient<RegistrationClient>()
 builder.Services.AddSingleton<AgentUpdater>();
 builder.Services.AddSingleton<Bastion.Agent.Uninstall.AgentUninstaller>();
 builder.Services.AddSingleton<RemoteDesktopHost>();
+builder.Services.AddSingleton<Bastion.Agent.Channels.RemoteChannelHost>();
 if (OperatingSystem.IsWindows())
     builder.Services.AddSingleton<IHelperLauncher, Bastion.Agent.Remote.Windows.WindowsSessionLauncher>();
 else

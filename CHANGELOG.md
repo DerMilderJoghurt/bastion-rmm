@@ -3,6 +3,14 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.10.0] - 2026-12-21
+
+### Neu
+- Remote-Shell als eigenes Fenster: PowerShell oder Eingabeaufforderung (Windows, als SYSTEM), bash oder sh (Linux/macOS, als root). Befehlsverlauf mit ↑/↓, mehrzeilige Eingabe mit Umschalt+Enter, „Abbrechen“ bzw. Strg+C startet die Shell neu. Ohne Terminal-Emulation: Programme mit Rückfragen oder Vollbild funktionieren nicht.
+- Dateibrowser als eigenes Fenster: Laufwerke und Ordner durchsuchen, filtern, Dateien herunterladen (bis 2 GB), hochladen (Knopf, Ziehen und Ablegen oder Strg+V mit kopierten Dateien, bis 4 GB), Ordner anlegen, umbenennen, löschen. Hochgeladene Dateien entstehen erst unter einem temporären Namen. Übertragungen mit Fortschritt.
+- Neue Rechte: „Remote-Shell“, „Dateien ansehen“ (nur lesen und herunterladen) und „Dateien bearbeiten“. Ohne „Dateien bearbeiten“ filtert der Server schreibende Anfragen heraus. Shell-Start, Downloads, Uploads, Umbenennen und Löschen landen im Protokoll.
+- Fernwartung: Bildrate jetzt auch 60 und 90 Bilder/s (die GDI-Aufnahme schafft bei vollem Bild derzeit eher 20–40).
+
 ## [0.9.1] - 2026-12-21
 
 ### Behoben

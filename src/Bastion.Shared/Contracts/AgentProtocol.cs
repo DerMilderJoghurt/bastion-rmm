@@ -61,6 +61,9 @@ public interface IAgentHubClient
     /// <summary>Gerät wurde im RMM entfernt: Agent bestätigt und deinstalliert sich vollständig.</summary>
     Task Uninstall();
 
+    /// <summary>Remote-Shell oder Dateibrowser: Agent baut die Relay-Verbindung zur Sitzung auf.</summary>
+    Task StartChannel(RemoteChannelRequest request);
+
     /// <summary>Aktion aus dem „…“-Menü ausführen (Neustart, Nachricht, Zeitzone, Wake-on-LAN, Log …).</summary>
     Task<AgentActionResult> RunAction(AgentActionRequest request);
 }
