@@ -12,6 +12,10 @@
         <a class="brand" href="/">Bastion RMM</a>
         @if (User.Identity?.IsAuthenticated == true)
         {
+            <nav class="nav">
+                <a href="/">Geräte</a>
+                <a href="/install">Agent installieren</a>
+            </nav>
             <form method="post" action="/logout" class="logout">
                 <span class="user">@User.Identity.Name</span>
                 <button type="submit">Abmelden</button>

@@ -82,12 +82,20 @@ Plugin `os-caddy`, Anleitung: [docs.opnsense.org: Caddy](https://docs.opnsense.o
 | `BASTION_HTTPS_PORT`, `BASTION_HTTP_PORT` | Ports auf dem Host (Standard 443 und 80) |
 | `BASTION_TLS_MODE` | `Auto` (eigenes oder selbstsigniertes Zertifikat) oder `Off` (nur HTTP, hinter Reverse Proxy) |
 | `BASTION_TRUSTED_PROXIES` | IPs/Netze des Reverse Proxys, z. B. `192.168.1.1` oder `192.168.1.0/24` |
+| `BASTION_PUBLIC_URL` | Öffentliche Adresse für die Installationsbefehle, z. B. `https://rmm.example.de` (leer: aus der Anfrage) |
 | `BASTION_HOSTNAME` | Zusätzliche Namen/IPs für das selbstsignierte Zertifikat |
 | `TZ` | Zeitzone für Anzeige und Logs |
 
 ## Agent installieren
 
-Die Agent-Pakete baut GitHub Actions bei jedem Push (Reiter **Actions**, Artefakte `bastion-agent-<plattform>`). Jedes Paket enthält eine einzelne, eigenständige Programmdatei (keine .NET-Installation nötig) und die Installationsskripte.
+**Am einfachsten über die Weboberfläche:** Menüpunkt **Agent installieren**. Dort gibt es für jede Plattform das Paket zum Herunterladen und einen fertigen Einzeiler mit Server-Adresse und Enrollment-Token, der auf dem Gerät Paket laden, entpacken und installieren erledigt:
+
+- Windows: in einer PowerShell als Administrator einfügen.
+- Linux und macOS: im Terminal einfügen, fragt nach dem sudo-Passwort.
+
+Der Download-Link im Befehl ist 24 Stunden gültig und gilt nur für die jeweilige Plattform; danach die Seite neu laden. Ohne gültigen Link oder Anmeldung liefert der Server keine Pakete aus. Die Pakete stecken im Server-Image (Ordner `/app/agents`), sie passen also immer zur Server-Version. Bei selbstsigniertem Zertifikat funktioniert der Einzeiler nicht (die Zertifikatsprüfung beim Download schlägt fehl); dann das Paket im Browser laden und wie unten installieren.
+
+Jedes Paket enthält eine einzelne, eigenständige Programmdatei (keine .NET-Installation nötig) und die Installationsskripte. GitHub Actions legt dieselben Pakete zusätzlich als Artefakte `bastion-agent-<plattform>` ab. Manuelle Installation nach dem Entpacken:
 
 | Plattform | Installation |
 |---|---|
@@ -139,7 +147,7 @@ dotnet ef migrations add <Name> -p src/Bastion.Server -o Data/Migrations
 `.github/workflows/build.yml`:
 
 - **Build und Test** bei jedem Push und Pull Request.
-- **Server-Image** für `linux/amd64` und `linux/arm64`, Push nach `ghcr.io/dermilderjoghurt/bastion-rmm` (nicht bei Pull Requests). Tags: `latest` und `main` für den Hauptzweig, `1.2.3` und `1.2` für Git-Tags `v1.2.3`, außerdem der kurze Commit-Hash.
+- **Server-Image** für `linux/amd64` und `linux/arm64` (enthält die sechs Agent-Pakete für den Download in der Weboberfläche), Push nach `ghcr.io/dermilderjoghurt/bastion-rmm` (nicht bei Pull Requests). Tags: `latest` und `main` für den Hauptzweig, `1.2.3` und `1.2` für Git-Tags `v1.2.3`, außerdem der kurze Commit-Hash.
 - **Agent-Pakete** für `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64` als Build-Artefakte.
 
 Das Paket in ghcr.io ist privat, weil das Repository privat ist.

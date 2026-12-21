@@ -1,0 +1,104 @@
+@page "/install"
+@using Bastion.Server.Agents
+@model InstallModel
+@{
+    ViewData["Title"] = "Agent installieren";
+}
+
+<div class="page-head">
+    <h1>Agent installieren</h1>
+    <p class="summary">Server: <code>@Model.ServerUrl</code></p>
+</div>
+
+@if (Model.TokenMissing)
+{
+    <div class="notice warn">
+        <strong>Kein Enrollment-Token gesetzt.</strong> Ohne <code>BASTION_ENROLLMENT_TOKEN</code> kann sich kein Agent registrieren.
+    </div>
+}
+@if (Model.ServerUrlInsecure)
+{
+    <div class="notice warn">
+        <strong>Die Server-Adresse beginnt nicht mit https://.</strong> Agents verbinden sich nur per HTTPS.
+        Hinter einem Reverse Proxy <code>BASTION_TRUSTED_PROXIES</code> setzen oder die Adresse fest über
+        <code>BASTION_PUBLIC_URL</code> vorgeben (z. B. <code>https://rmm.example.de</code>).
+    </div>
+}
+else if (Model.ServerUrlFromRequest)
+{
+    <p class="muted">Die Server-Adresse stammt aus dieser Anfrage. Stimmt sie nicht, mit <code>BASTION_PUBLIC_URL</code> fest vorgeben.</p>
+}
+@if (Model.Thumbprint.Length > 0)
+{
+    <div class="notice warn">
+        <strong>Selbstsigniertes Zertifikat.</strong> Die Befehle geben den Agents den Fingerabdruck mit. Die Einzeiler
+        laden das Paket aber über diese HTTPS-Verbindung und brechen deshalb an der Zertifikatsprüfung ab. In dem Fall das
+        Paket hier herunterladen, auf das Gerät kopieren und das enthaltene Installationsskript aufrufen.
+    </div>
+}
+
+<p class="intro">
+    Befehl kopieren und auf dem Gerät ausführen: unter Windows in einer <strong>PowerShell als Administrator</strong>,
+    unter Linux und macOS in einem Terminal (fragt nach dem sudo-Passwort). Der Befehl lädt das Paket, entpackt es und
+    installiert den Agent als Dienst mit dieser Server-Adresse und dem Enrollment-Token.
+    Die Download-Links in den Befehlen gelten bis @Model.LinksExpireUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm") Uhr,
+    danach diese Seite neu laden.
+</p>
+
+@foreach (var group in Model.Rows.GroupBy(r => r.Platform.Os))
+{
+    <section class="panel">
+        <h2>@group.First().Platform.Name</h2>
+        @foreach (var row in group)
+        {
+            <div class="package">
+                <div class="package-head">
+                    <span class="arch">@row.Platform.Architecture</span>
+                    @if (row.Package is null)
+                    {
+                        <span class="muted">Paket fehlt auf dem Server (@row.Platform.FileName)</span>
+                    }
+                    else
+                    {
+                        <a class="button" href="@AgentDownloadLinks.DownloadPath(row.Platform.Rid)" download>@row.Platform.FileName</a>
+                        <span class="muted">@InstallModel.FormatSize(row.Package.SizeBytes) · SHA-256 <code class="hash">@row.Package.Sha256</code></span>
+                    }
+                </div>
+                @if (row.Package is not null)
+                {
+                    <div class="command">
+                        <pre><code>@row.Command</code></pre>
+                        <button type="button" class="copy">Kopieren</button>
+                    </div>
+                }
+            </div>
+        }
+    </section>
+}
+
+@if (Model.Rows.All(r => r.Package is null))
+{
+    <p class="empty">
+        Im Verzeichnis <code>@Model.PackagesDirectory</code> liegen keine Agent-Pakete. Das Docker-Image bringt sie mit;
+        bei einem eigenen Build die Pakete dort ablegen oder <code>Bastion:AgentPackagesPath</code> setzen.
+    </p>
+}
+
+<script>
+    document.querySelectorAll('.command .copy').forEach(button => {
+        button.addEventListener('click', async () => {
+            const text = button.parentElement.querySelector('code').textContent;
+            try {
+                await navigator.clipboard.writeText(text);
+                button.textContent = 'Kopiert';
+            } catch {
+                const range = document.createRange();
+                range.selectNodeContents(button.parentElement.querySelector('code'));
+                getSelection().removeAllRanges();
+                getSelection().addRange(range);
+                button.textContent = 'Markiert, Strg+C';
+            }
+            setTimeout(() => button.textContent = 'Kopieren', 2000);
+        });
+    });
+</script>
