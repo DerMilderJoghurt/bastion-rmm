@@ -45,10 +45,10 @@ public static class RemoteDesktopProtocol
     /// <summary>Browser hat ein Bild fertig gezeichnet (Flusssteuerung).</summary>
     public const byte FrameAck = 0x10;
 
-    /// <summary>Mausbewegung: u16 x, u16 y in Bildschirmpixeln.</summary>
+    /// <summary>Mausbewegung: i16 x, i16 y in Bildpixeln (außerhalb des Bildes = Nachbarmonitor beim Ziehen).</summary>
     public const byte MouseMove = 0x11;
 
-    /// <summary>Maustaste: u8 Taste (0 links, 1 Mitte, 2 rechts), u8 gedrückt, u16 x, u16 y.</summary>
+    /// <summary>Maustaste: u8 Taste (0 links, 1 Mitte, 2 rechts), u8 gedrückt, i16 x, i16 y.</summary>
     public const byte MouseButton = 0x12;
 
     /// <summary>Mausrad: i16 vertikal, i16 horizontal (Einheiten wie Windows, 120 = eine Raste).</summary>

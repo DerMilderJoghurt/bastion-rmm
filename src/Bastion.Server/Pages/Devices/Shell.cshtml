@@ -4,7 +4,7 @@
     ViewData["Title"] = $"Remote-Shell · {Model.Device.Hostname}";
     ViewData["Bare"] = true;
     var shells = Model.Windows
-        ? new[] { ("cmd", "cmd"), ("powershell", "Windows PowerShell"), ("pwsh", "PowerShell 7+ (pwsh)") }
+        ? new[] { ("cmd", "Eingabeaufforderung (cmd)"), ("powershell", "Windows PowerShell"), ("pwsh", "PowerShell 7+ (pwsh)") }
         : new[] { ("bash", "bash"), ("sh", "sh"), ("pwsh", "PowerShell 7+ (pwsh)") };
     var current = shells.FirstOrDefault(s => s.Item1 == Model.Shell);
     if (current.Item1 is null) current = Model.Windows ? shells[1] : shells[0];

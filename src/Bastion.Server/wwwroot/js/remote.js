@@ -434,12 +434,32 @@
     }, 1000);
 
     // ---- Maus ----
+    // Fenster für einen einzelnen Monitor: Beim Ziehen über den Bildrand hinaus geht die Maus auf dem
+    // Nachbarmonitor weiter (z. B. ein Fenster rüberziehen). Das Gerät begrenzt auf den Gesamtbildschirm.
+    const singleMonitor = () => (displayInfo?.monitor ?? -1) >= 0 && (displayInfo?.monitors?.length ?? 0) > 1;
+    let dragging = 0;
     function pos(ev) {
         const r = canvas.getBoundingClientRect();
         const x = Math.round((ev.clientX - r.left) * canvas.width / r.width);
         const y = Math.round((ev.clientY - r.top) * canvas.height / r.height);
+        if (dragging && singleMonitor()) {
+            const c = n => Math.max(-32768, Math.min(32767, n));
+            return [c(x), c(y)];
+        }
         return [Math.max(0, Math.min(canvas.width - 1, x)), Math.max(0, Math.min(canvas.height - 1, y))];
     }
+    canvas.addEventListener('pointerdown', ev => {
+        dragging++;
+        try { canvas.setPointerCapture(ev.pointerId); } catch { }
+    });
+    // Erst nach dem mouseup zurücksetzen, damit auch das Loslassen jenseits des Rands ankommt.
+    const endDrag = () => setTimeout(() => { dragging = 0; }, 0);
+    canvas.addEventListener('pointerup', endDrag);
+    canvas.addEventListener('lostpointercapture', endDrag);
+    // Zwei Monitorfenster nebeneinander: Die Maus kommt herein, dann bekommt dieses Fenster gleich auch die Tastatur.
+    canvas.addEventListener('pointerenter', () => {
+        if (!document.hasFocus() && singleMonitor()) { try { window.focus(); } catch { } canvas.focus({ preventScroll: true }); }
+    });
     let lastMove = 0, pendingMove = null;
     canvas.addEventListener('mousemove', ev => {
         pendingMove = pos(ev);
@@ -451,8 +471,8 @@
     function flushMove() {
         if (!pendingMove) return;
         const v = msg(T.MouseMove, 4);
-        v.setUint16(1, pendingMove[0], true);
-        v.setUint16(3, pendingMove[1], true);
+        v.setInt16(1, pendingMove[0], true);
+        v.setInt16(3, pendingMove[1], true);
         pendingMove = null;
         send(v.buffer);
     }
@@ -465,8 +485,8 @@
         const v = msg(T.MouseButton, 6);
         v.setUint8(1, map[ev.button]);
         v.setUint8(2, down ? 1 : 0);
-        v.setUint16(3, x, true);
-        v.setUint16(5, y, true);
+        v.setInt16(3, x, true);
+        v.setInt16(5, y, true);
         send(v.buffer);
     }
     canvas.addEventListener('mousedown', ev => button(ev, true));

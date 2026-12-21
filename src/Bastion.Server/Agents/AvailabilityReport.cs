@@ -10,6 +10,12 @@ public sealed class AvailabilityReport
     public const int Days = 30;
     public static readonly TimeSpan MinOutage = TimeSpan.FromMinutes(5);
 
+    /// <summary>
+    /// Kürzere Lücken (Neuverbindung nach Agent-Update, Netzwechsel, Server-Neustart) zählen als online,
+    /// damit ein durchgängig erreichbares Gerät als ein Zeitraum erscheint.
+    /// </summary>
+    public static readonly TimeSpan ReconnectGrace = TimeSpan.FromMinutes(2);
+
     /// <summary>Ein Tag mit Details für die Tagesansicht (Zeitleiste 0–24 Uhr, Ausfälle an diesem Tag).</summary>
     public sealed record Day(DateOnly Date, double? Percent, TimeSpan OnlineTime,
         IReadOnlyList<Segment> Segments, IReadOnlyList<Outage> Outages)
@@ -33,11 +39,11 @@ public sealed class AvailabilityReport
         IEnumerable<(DateTimeOffset Start, DateTimeOffset? End)> intervals,
         DateTimeOffset createdUtc, DateTimeOffset now, TimeZoneInfo zone)
     {
-        // Zeiträume sortieren, offene bis jetzt laufen lassen, überlappende zusammenfassen.
+        // Zeiträume sortieren, offene bis jetzt laufen lassen, überlappende und fast lückenlose zusammenfassen.
         var merged = new List<(DateTimeOffset S, DateTimeOffset E)>();
         foreach (var (s, e) in intervals.Select(i => (i.Start, End: i.End ?? now)).Where(i => i.End > i.Start).OrderBy(i => i.Start))
         {
-            if (merged.Count > 0 && s <= merged[^1].E)
+            if (merged.Count > 0 && s <= merged[^1].E + ReconnectGrace)
                 merged[^1] = (merged[^1].S, e > merged[^1].E ? e : merged[^1].E);
             else
                 merged.Add((s, e));

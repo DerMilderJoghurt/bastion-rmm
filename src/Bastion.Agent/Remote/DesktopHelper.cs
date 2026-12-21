@@ -393,13 +393,13 @@ internal sealed class HelperSession(
         {
             case RemoteDesktopProtocol.MouseMove when m.Length >= 5:
             {
-                var (x, y) = _view.ToSource(BinaryPrimitives.ReadUInt16LittleEndian(s[1..]), BinaryPrimitives.ReadUInt16LittleEndian(s[3..]));
+                var (x, y) = _view.ToSource(BinaryPrimitives.ReadInt16LittleEndian(s[1..]), BinaryPrimitives.ReadInt16LittleEndian(s[3..]));
                 input.MouseMove(x, y);
                 break;
             }
             case RemoteDesktopProtocol.MouseButton when m.Length >= 7:
             {
-                var (x, y) = _view.ToSource(BinaryPrimitives.ReadUInt16LittleEndian(s[3..]), BinaryPrimitives.ReadUInt16LittleEndian(s[5..]));
+                var (x, y) = _view.ToSource(BinaryPrimitives.ReadInt16LittleEndian(s[3..]), BinaryPrimitives.ReadInt16LittleEndian(s[5..]));
                 input.MouseButton(m[1], m[2] != 0, x, y);
                 break;
             }

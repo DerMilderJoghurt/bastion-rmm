@@ -129,6 +129,7 @@ builder.Services.AddSingleton<RemoteSessionStore>();
 builder.Services.AddSingleton<TunnelStore>();
 builder.Services.AddSingleton<UpdateSigningKey>();
 builder.Services.AddSingleton<AgentUpdateOffers>();
+builder.Services.AddSingleton<AgentToolCatalog>();
 builder.Services.AddHostedService<RemovalCleanupService>();
 builder.Services.AddSingleton<AgentActionService>();
 builder.Services.AddHostedService<ScheduledRestartService>();

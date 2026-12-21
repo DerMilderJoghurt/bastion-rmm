@@ -103,6 +103,8 @@ public static class VideoEncoders
         if (!string.IsNullOrWhiteSpace(configured))
             return File.Exists(configured) ? configured : null;
         var name = OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg";
+        // Vom Agent mitgebrachtes ffmpeg (LGPL-Build, kommt vom Server), sonst eines aus dem PATH.
+        if (Updates.AgentToolPaths.Find("ffmpeg", name) is { } bundled) return bundled;
         foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
             try

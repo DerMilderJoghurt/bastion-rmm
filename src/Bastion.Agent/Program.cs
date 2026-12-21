@@ -52,6 +52,7 @@ builder.Services.AddSingleton<ServerCertificateValidator>();
 builder.Services.AddHttpClient<RegistrationClient>()
     .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<ServerCertificateValidator>().CreateHandler());
 builder.Services.AddSingleton<AgentUpdater>();
+builder.Services.AddSingleton<AgentToolInstaller>();
 builder.Services.AddSingleton<Bastion.Agent.Uninstall.AgentUninstaller>();
 builder.Services.AddSingleton<RemoteDesktopHost>();
 builder.Services.AddSingleton<Bastion.Agent.Channels.RemoteChannelHost>();

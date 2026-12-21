@@ -3,6 +3,24 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.15.0] - 2026-12-22
+
+### Added
+- PowerShell 7 and ffmpeg are bundled: both live in the server image (portable PowerShell 7.6, ffmpeg as an LGPL build without x264, ffmpeg.exe only) and Windows agents fetch them in the background after install or update when missing. Signed and verified like agent updates, stored in the agent folder (`tools\`), removed with the agent. Until PowerShell 7 is there, "PowerShell 7" starts Windows PowerShell with a notice. With ffmpeg, remote desktop also offers VP9 and AV1.
+- Remote desktop with one window per monitor: dragging with the mouse button held beyond the picture's edge continues on the neighbouring monitor, e.g. to move a window to the other monitor. When the mouse enters the other monitor window, it gets the keyboard as well.
+
+### Changed
+- Availability timeline: short interruptions under 2 minutes (reconnect after update, network change, server restart) count as online. A continuously reachable device now shows as one period instead of many pieces.
+- Inventory once per hour instead of every 15 minutes (still also on every connect and via "Inventory").
+- Shell menu: "cmd" is now called "Command Prompt (cmd)" ("Eingabeaufforderung (cmd)").
+
+### Fixed
+- URL in the agent network: redirects to another host (e.g. google.de → www.google.com or http → https) left the tunnel and the frame showed "refused to connect". Other hosts now continue within the same tunnel, as do absolute links, images, stylesheets and fetch calls to them.
+
+### Notes
+- PowerShell 7 and ffmpeg make the server image about 300 MB larger. The first build downloads both from GitHub, later builds use the cache.
+- JavaScript jumps to a foreign host (`location.href = "https://…"`) cannot be intercepted and still leave the tunnel.
+
 ## [0.14.0] - 2026-12-22
 
 ### Added

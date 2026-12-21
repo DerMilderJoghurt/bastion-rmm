@@ -15,6 +15,7 @@ public sealed class AgentHub(
     AgentConnectionTracker tracker,
     UpdateSigningKey updateKey,
     AgentUpdateOffers updateOffers,
+    AgentToolCatalog toolCatalog,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
 {
     private const int MaxText = 255;
@@ -124,6 +125,11 @@ public sealed class AgentHub(
         {
             logger.LogInformation("Agent {AgentId}: Update von {Old} auf {New} angeboten", id, inventory.AgentVersion, offer.Version);
             await Clients.Caller.OfferUpdate(offer);
+        }
+        else if (toolCatalog.OffersFor(inventory.RuntimeIdentifier) is { Count: > 0 } tools)
+        {
+            // Erst nach einem Update: der neue Agent bekommt die Angebote beim nächsten Inventar.
+            await Clients.Caller.OfferTools(tools);
         }
     }
 

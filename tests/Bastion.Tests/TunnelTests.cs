@@ -24,10 +24,29 @@ public class TunnelTests
     [InlineData("/login", "/tunnel/tok/login")]
     [InlineData("http://192.0.2.10:8080/a?b=1", "/tunnel/tok/a?b=1")]
     [InlineData("//192.0.2.10:8080/x", "/tunnel/tok/x")]
-    [InlineData("https://example.org/", "https://example.org/")]
+    [InlineData("https://example.org/", "/tunnel/tok/~/https/example.org/")]
+    [InlineData("https://www.example.org:8443/a#x", "/tunnel/tok/~/https/www.example.org:8443/a#x")]
+    [InlineData("mailto:a@example.org", "mailto:a@example.org")]
     [InlineData("relativ.html", "relativ.html")]
     [InlineData("/tunnel/tok/schon", "/tunnel/tok/schon")]
     public void RewritesLocations(string input, string expected) => Assert.Equal(expected, TunnelProxy.RewriteUrl(input, Tunnel()));
+
+    [Fact]
+    public void OtherOriginsStayInTheTunnel()
+    {
+        var view = TunnelProxy.ForOrigin(TunnelProxy.View(Tunnel()), new Uri("https://www.example.org/"));
+        Assert.Equal("/tunnel/tok/~/https/www.example.org", view.Prefix);
+        // Pfade ab "/" gehören zum aktuellen Ursprung, das eigentliche Ziel bleibt erreichbar.
+        Assert.Equal("/tunnel/tok/~/https/www.example.org/suche", TunnelProxy.RewriteUrl("/suche", view));
+        Assert.Equal("/tunnel/tok/start", TunnelProxy.RewriteUrl("http://192.0.2.10:8080/start", view));
+        Assert.Equal("https://www.example.org/a?b", TunnelProxy.UnmapPath(view, "/tunnel/tok/~/https/www.example.org/a?b"));
+        Assert.Equal("http://192.0.2.10:8080/x", TunnelProxy.UnmapPath(view, "/tunnel/tok/x"));
+        Assert.Null(TunnelProxy.UnmapPath(view, "/devices/1"));
+        Assert.Equal("a=1; Path=/tunnel/tok/~/https/www.example.org/; SameSite=None; Secure", TunnelProxy.RewriteCookie("a=1", view, true));
+        var html = TunnelProxy.RewriteHtml("<head></head><img src=\"https://cdn.example.net/i.png\"><a href=\"/x\">", view);
+        Assert.Contains("src=\"/tunnel/tok/~/https/cdn.example.net/i.png\"", html);
+        Assert.Contains("href=\"/tunnel/tok/~/https/www.example.org/x\"", html);
+    }
 
     [Fact]
     public void CookiesAreScopedToTunnel()
@@ -50,7 +69,7 @@ public class TunnelTests
         Assert.Contains("src='/tunnel/tok/i.png'", html);
         Assert.Contains("href=\"/tunnel/tok/b\"", html);
         Assert.DoesNotContain("/tunnel/tok/tunnel/", html);
-        Assert.Contains("href=\"//cdn.example.org/x\"", html);
+        Assert.Contains("href=\"/tunnel/tok/~/http/cdn.example.org/x\"", html);
         Assert.Contains("url(/tunnel/tok/bg.png)", html);
         Assert.StartsWith("<html><head><script>", html);
     }

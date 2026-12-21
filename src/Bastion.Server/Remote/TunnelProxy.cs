@@ -103,7 +103,22 @@ public static partial class TunnelProxy
                 return;
             }
         }
-        var path = "/" + (rest ?? "") + req.QueryString;
+        var view = View(tunnel);
+        rest ??= "";
+        if (rest.StartsWith("~/", StringComparison.Ordinal))
+        {
+            // Anderer Ursprung im selben Tunnel: /tunnel/{token}/~/{schema}/{host[:port]}/pfad
+            var parts = rest.Split('/', 4);
+            if (parts.Length < 3 || parts[1] is not ("http" or "https")
+                || !Uri.TryCreate($"{parts[1]}://{parts[2]}/", UriKind.Absolute, out var other) || other.UserInfo.Length > 0)
+            {
+                await ErrorAsync(http, 400, "Ungültige Adresse", "Diese Tunnel-Adresse ist ungültig.");
+                return;
+            }
+            view = ForOrigin(view, other);
+            rest = parts.Length > 3 ? parts[3] : "";
+        }
+        var path = "/" + rest + req.QueryString;
 
         // ---- Anfrage an den Agent ----
         var headers = new List<string[]>();
@@ -114,19 +129,20 @@ public static partial class TunnelProxy
         }
         var deviceCookies = FilterCookies(req.Headers.Cookie.ToString());
         if (deviceCookies.Length > 0) headers.Add(["Cookie", deviceCookies]);
-        var targetOrigin = tunnel.Target.GetLeftPart(UriPartial.Authority);
+        var targetOrigin = view.Target.GetLeftPart(UriPartial.Authority);
         if (req.Headers.Origin.Count > 0 && !HttpMethods.IsGet(req.Method) && !HttpMethods.IsHead(req.Method))
             headers.Add(["Origin", targetOrigin]);
         if (Uri.TryCreate(req.Headers.Referer.ToString(), UriKind.Absolute, out var referer)
-            && referer.AbsolutePath.StartsWith(tunnel.Prefix + "/", StringComparison.Ordinal))
-            headers.Add(["Referer", targetOrigin + referer.PathAndQuery[tunnel.Prefix.Length..]]);
+            && UnmapPath(view, referer.PathAndQuery) is { } original)
+            headers.Add(["Referer", original]);
 
         var hasBody = req.ContentLength > 0 || req.Headers.TransferEncoding.Count > 0;
         var (id, reader) = tunnel.Begin();
         using var abort = ct.Register(() => _ = tunnel.SendAsync(RemoteTunnelProtocol.Cancel, id, ReadOnlyMemory<byte>.Empty, CancellationToken.None));
         try
         {
-            var head = JsonSerializer.SerializeToUtf8Bytes(new TunnelRequestHead(req.Method, path, headers, hasBody), JsonSerializerOptions.Web);
+            var head = JsonSerializer.SerializeToUtf8Bytes(new TunnelRequestHead(req.Method, path, headers, hasBody,
+                ReferenceEquals(view.Target, tunnel.Target) ? null : targetOrigin), JsonSerializerOptions.Web);
             await tunnel.SendAsync(RemoteTunnelProtocol.RequestHead, id, head, ct);
             if (hasBody)
             {
@@ -162,8 +178,8 @@ public static partial class TunnelProxy
                 var (name, value) = (h[0], h[1]);
                 if (name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)) contentType = value;
                 if (name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase) && long.TryParse(value, out var len)) contentLength = len;
-                if (name.Equals("Location", StringComparison.OrdinalIgnoreCase)) res.Headers.Append("Location", RewriteUrl(value, tunnel));
-                else if (name.Equals("Set-Cookie", StringComparison.OrdinalIgnoreCase)) res.Headers.Append("Set-Cookie", RewriteCookie(value, tunnel, secure));
+                if (name.Equals("Location", StringComparison.OrdinalIgnoreCase)) res.Headers.Append("Location", RewriteUrl(value, view));
+                else if (name.Equals("Set-Cookie", StringComparison.OrdinalIgnoreCase)) res.Headers.Append("Set-Cookie", RewriteCookie(value, view, secure));
                 else if (!SkipResponse.Contains(name)) res.Headers.Append(name, value);
             }
             res.Headers.ContentSecurityPolicy = SandboxPolicy;
@@ -185,7 +201,7 @@ public static partial class TunnelProxy
                 {
                     var encoding = EncodingOf(contentType);
                     var text = encoding.GetString(body.Data);
-                    text = kind == "html" ? RewriteHtml(text, tunnel) : RewriteCss(text, tunnel);
+                    text = kind == "html" ? RewriteHtml(text, view) : RewriteCss(text, view);
                     var bytes = encoding.GetBytes(text);
                     res.ContentLength = bytes.Length;
                     await res.Body.WriteAsync(bytes, ct);
@@ -265,24 +281,67 @@ public static partial class TunnelProxy
         return new UTF8Encoding(false);
     }
 
-    /// <summary>Absolute Adressen des Ziels und Pfade ab "/" in Tunnel-Adressen umwandeln.</summary>
-    internal static string RewriteUrl(string value, TunnelSession tunnel)
+    /// <summary>
+    /// Sicht auf einen Tunnel für eine Anfrage: <paramref name="Prefix"/> und <paramref name="Target"/> gehören zum
+    /// gerade abgerufenen Ursprung, <paramref name="Base"/> und <paramref name="Main"/> zum eigentlichen Tunnelziel.
+    /// </summary>
+    internal sealed record TunnelView(string Base, Uri Main, string Prefix, Uri Target);
+
+    internal static TunnelView View(TunnelSession tunnel) => new(tunnel.Prefix, tunnel.Target, tunnel.Prefix, tunnel.Target);
+
+    internal static TunnelView ForOrigin(TunnelView view, Uri origin)
+        => SameHost(origin, view.Main) && origin.Scheme == view.Main.Scheme ? view with { Prefix = view.Base, Target = view.Main }
+            : view with { Prefix = OriginPrefix(view, origin), Target = origin };
+
+    private static string OriginPrefix(TunnelView view, Uri origin)
+        => SameHost(origin, view.Main) ? view.Base : $"{view.Base}/~/{origin.Scheme}/{origin.Authority}";
+
+    /// <summary>Tunnel-Pfad zurück in die Originaladresse (für den Referer), null wenn er nicht zum Tunnel gehört.</summary>
+    internal static string? UnmapPath(TunnelView view, string pathAndQuery)
+    {
+        if (!pathAndQuery.StartsWith(view.Base + "/", StringComparison.Ordinal)) return null;
+        var rest = pathAndQuery[view.Base.Length..];
+        if (rest.StartsWith("/~/", StringComparison.Ordinal))
+        {
+            var parts = rest.Split('/', 5); // "", "~", schema, host, pfad
+            if (parts.Length < 4 || parts[2] is not ("http" or "https")) return null;
+            return $"{parts[2]}://{parts[3]}/" + (parts.Length > 4 ? parts[4] : "");
+        }
+        return view.Main.GetLeftPart(UriPartial.Authority) + rest;
+    }
+
+    internal static string RewriteUrl(string value, TunnelSession tunnel) => RewriteUrl(value, View(tunnel));
+    internal static string RewriteCookie(string value, TunnelSession tunnel, bool secure) => RewriteCookie(value, View(tunnel), secure);
+    internal static string RewriteHtml(string html, TunnelSession tunnel) => RewriteHtml(html, View(tunnel));
+    internal static string RewriteCss(string css, TunnelSession tunnel) => RewriteCss(css, View(tunnel));
+
+    /// <summary>
+    /// Adressen in Tunnel-Adressen umwandeln: Pfade ab "/" auf den aktuellen Ursprung, absolute Adressen (auch auf
+    /// andere Hosts, z. B. nach Umleitungen) auf den passenden Ursprung im selben Tunnel.
+    /// </summary>
+    internal static string RewriteUrl(string value, TunnelView view)
     {
         if (value.StartsWith("//", StringComparison.Ordinal))
         {
-            return Uri.TryCreate("http:" + value, UriKind.Absolute, out var pr) && SameHost(pr, tunnel.Target)
-                ? tunnel.Prefix + pr.PathAndQuery + pr.Fragment : value;
+            return Uri.TryCreate(view.Target.Scheme + ":" + value, UriKind.Absolute, out var pr) && pr.Host.Length > 0
+                ? Map(pr, view) : value;
         }
-        if (value.StartsWith('/')) return value.StartsWith(tunnel.Prefix + "/", StringComparison.Ordinal) ? value : tunnel.Prefix + value;
-        if (Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" && SameHost(uri, tunnel.Target))
-            return tunnel.Prefix + uri.PathAndQuery + uri.Fragment;
+        if (value.StartsWith('/')) return value.StartsWith(view.Base + "/", StringComparison.Ordinal) ? value : view.Prefix + value;
+        if (Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" && uri.UserInfo.Length == 0)
+            return Map(uri, view);
         return value;
+    }
+
+    private static string Map(Uri uri, TunnelView view)
+    {
+        var prefix = SameHost(uri, view.Target) ? view.Prefix : OriginPrefix(view, uri);
+        return prefix + uri.PathAndQuery + uri.Fragment;
     }
 
     private static bool SameHost(Uri a, Uri b) => string.Equals(a.Host, b.Host, StringComparison.OrdinalIgnoreCase) && a.Port == b.Port;
 
     /// <summary>Cookie des Geräts auf den Tunnel-Pfad beschränken, Domain entfernen, in der Sandbox nutzbar machen.</summary>
-    internal static string RewriteCookie(string value, TunnelSession tunnel, bool secure)
+    internal static string RewriteCookie(string value, TunnelView view, bool secure)
     {
         var parts = value.Split(';').Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
         if (parts.Count == 0) return value;
@@ -296,13 +355,13 @@ public static partial class TunnelProxy
             if (name.Equals("Path", StringComparison.OrdinalIgnoreCase))
             {
                 var p = attr.Contains('=') ? attr.Split('=', 2)[1].Trim() : "/";
-                result.Add("Path=" + tunnel.Prefix + (p.StartsWith('/') ? p : "/" + p));
+                result.Add("Path=" + view.Prefix + (p.StartsWith('/') ? p : "/" + p));
                 hasPath = true;
                 continue;
             }
             result.Add(attr);
         }
-        if (!hasPath) result.Add("Path=" + tunnel.Prefix + "/");
+        if (!hasPath) result.Add("Path=" + view.Prefix + "/");
         // Seiten in der Sandbox gelten als fremde Website: Cookies brauchen SameSite=None (geht nur mit Secure).
         result.Add(secure ? "SameSite=None; Secure" : "SameSite=Lax");
         return string.Join("; ", result);
@@ -310,48 +369,66 @@ public static partial class TunnelProxy
 
     [GeneratedRegex("""(\s(?:href|src|action|formaction|poster|data|background|manifest)\s*=\s*["']?)(/(?!/))""", RegexOptions.IgnoreCase)]
     private static partial Regex RootAttr();
+    [GeneratedRegex("""(\s(?:href|src|action|formaction|poster|data|background|manifest)\s*=\s*["']?)((?:https?:)?//[^\s"'<>]+)""", RegexOptions.IgnoreCase)]
+    private static partial Regex AbsoluteAttr();
     [GeneratedRegex("""(url\(\s*["']?)(/(?!/))""", RegexOptions.IgnoreCase)]
     private static partial Regex CssUrl();
+    [GeneratedRegex("""((?:url\(\s*|@import\s+)["']?)((?:https?:)?//[^\s"')]+)""", RegexOptions.IgnoreCase)]
+    private static partial Regex CssAbsolute();
     [GeneratedRegex("""(@import\s+["'])(/(?!/))""", RegexOptions.IgnoreCase)]
     private static partial Regex CssImport();
     [GeneratedRegex("""(content\s*=\s*["']\s*\d+\s*;\s*url\s*=\s*["']?)(/(?!/))""", RegexOptions.IgnoreCase)]
     private static partial Regex MetaRefresh();
+    [GeneratedRegex("""(content\s*=\s*["']\s*\d+\s*;\s*url\s*=\s*["']?)((?:https?:)?//[^\s"'<>]+)""", RegexOptions.IgnoreCase)]
+    private static partial Regex MetaRefreshAbsolute();
     [GeneratedRegex("""<head(\s[^>]*)?>""", RegexOptions.IgnoreCase)]
     private static partial Regex HeadTag();
 
-    internal static string RewriteHtml(string html, TunnelSession tunnel)
+    internal static string RewriteHtml(string html, TunnelView view)
     {
-        var p = tunnel.Prefix;
-        html = ReplaceAbsolute(html, tunnel);
-        html = RootAttr().Replace(html, m => html.AsSpan(m.Index + m.Length).StartsWith(p[1..] + "/") ? m.Value : m.Groups[1].Value + p + "/");
-        html = MetaRefresh().Replace(html, m => m.Groups[1].Value + p + "/");
-        html = RewriteCss(html, tunnel);
-        var script = "<script>" + Shim.Replace("__P__", JsonSerializer.Serialize(p)) + "</script>";
+        var p = view.Prefix;
+        html = ReplaceAbsolute(html, view);
+        html = AbsoluteAttr().Replace(html, m => m.Groups[1].Value + RewriteUrl(m.Groups[2].Value, view));
+        html = MetaRefreshAbsolute().Replace(html, m => m.Groups[1].Value + RewriteUrl(m.Groups[2].Value, view));
+        html = RootAttr().Replace(html, m => html.AsSpan(m.Index + m.Length).StartsWith(view.Base[1..] + "/") ? m.Value : m.Groups[1].Value + p + "/");
+        html = MetaRefresh().Replace(html, m => html.AsSpan(m.Index + m.Length).StartsWith(view.Base[1..] + "/") ? m.Value : m.Groups[1].Value + p + "/");
+        html = RewriteCss(html, view);
+        var script = "<script>" + Shim.Replace("__P__", JsonSerializer.Serialize(p)).Replace("__B__", JsonSerializer.Serialize(view.Base))
+            .Replace("__M__", JsonSerializer.Serialize(Origin(view.Main))).Replace("__C__", JsonSerializer.Serialize(Origin(view.Target))) + "</script>";
         var head = HeadTag().Match(html);
         return head.Success ? html.Insert(head.Index + head.Length, script) : script + html;
     }
 
-    internal static string RewriteCss(string css, TunnelSession tunnel)
+    private static string Origin(Uri u) => u.GetLeftPart(UriPartial.Authority).ToLowerInvariant();
+
+    internal static string RewriteCss(string css, TunnelView view)
     {
-        css = ReplaceAbsolute(css, tunnel);
-        css = CssUrl().Replace(css, m => css.AsSpan(m.Index + m.Length).StartsWith(tunnel.Prefix[1..] + "/") ? m.Value : m.Groups[1].Value + tunnel.Prefix + "/");
-        return CssImport().Replace(css, m => m.Groups[1].Value + tunnel.Prefix + "/");
+        css = ReplaceAbsolute(css, view);
+        css = CssAbsolute().Replace(css, m => m.Groups[1].Value + RewriteUrl(m.Groups[2].Value, view));
+        css = CssUrl().Replace(css, m => css.AsSpan(m.Index + m.Length).StartsWith(view.Base[1..] + "/") ? m.Value : m.Groups[1].Value + view.Prefix + "/");
+        return CssImport().Replace(css, m => css.AsSpan(m.Index + m.Length).StartsWith(view.Base[1..] + "/") ? m.Value : m.Groups[1].Value + view.Prefix + "/");
     }
 
-    private static string ReplaceAbsolute(string text, TunnelSession tunnel)
+    /// <summary>Adressen des aktuellen Ursprungs überall im Text ersetzen (auch in Skripten).</summary>
+    private static string ReplaceAbsolute(string text, TunnelView view)
     {
-        var authority = tunnel.Target.IsDefaultPort ? tunnel.Target.Host : tunnel.Target.Authority;
+        var authority = view.Target.IsDefaultPort ? view.Target.Host : view.Target.Authority;
         foreach (var origin in new[] { $"http://{authority}", $"https://{authority}", $"//{authority}" })
         {
-            text = Regex.Replace(text, Regex.Escape(origin) + "(?=[/\"'?#\\s)]|$)", tunnel.Prefix, RegexOptions.IgnoreCase);
+            text = Regex.Replace(text, Regex.Escape(origin) + "(?=[/\"'?#\\s)]|$)", view.Prefix, RegexOptions.IgnoreCase);
         }
         return text;
     }
 
-    /// <summary>Kleines Skript für die Seiten im Tunnel: Pfade ab "/" in fetch, XMLHttpRequest und window.open umleiten.</summary>
+    /// <summary>
+    /// Kleines Skript für die Seiten im Tunnel: Adressen in fetch, XMLHttpRequest und window.open umleiten
+    /// (Pfade ab "/" auf den aktuellen Ursprung, absolute Adressen auf ihren Ursprung im Tunnel).
+    /// </summary>
     private const string Shim = """
-        (function(){var P=__P__;function f(u){try{if(typeof u!=='string'&&u&&u.href)u=u.href;if(typeof u!=='string')return u;
-        if(u.charAt(0)==='/'&&u.charAt(1)!=='/'&&u.indexOf(P+'/')!==0)return P+u;return u}catch(e){return u}}
+        (function(){var P=__P__,B=__B__,M=__M__,C=__C__;function f(u){try{if(typeof u!=='string'&&u&&u.href)u=u.href;if(typeof u!=='string')return u;
+        if(u.charAt(0)==='/'&&u.charAt(1)!=='/'){return u.indexOf(B+'/')===0?u:P+u}
+        var m=/^(https?:)?\/\/([^\/?#]+)(.*)$/i.exec(u);if(!m)return u;var s=(m[1]||(C.split(':')[0]+':')).toLowerCase(),o=s+'//'+m[2].toLowerCase(),r=m[3]||'/';
+        if(r.charAt(0)!=='/')r='/'+r;if(o===C)return P+r;if(o===M)return B+r;return B+'/~/'+s.slice(0,-1)+'/'+m[2]+r}catch(e){return u}}
         var F=window.fetch;if(F)window.fetch=function(i,o){if(typeof i==='string'||i instanceof URL)i=f(String(i));o=Object.assign({credentials:'include'},o||{});return F.call(this,i,o)};
         var X=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){arguments[1]=f(u);var r=X.apply(this,arguments);try{this.withCredentials=true}catch(e){}return r};
         var W=window.open;window.open=function(u){if(arguments.length)arguments[0]=f(u);return W.apply(this,arguments)};})();

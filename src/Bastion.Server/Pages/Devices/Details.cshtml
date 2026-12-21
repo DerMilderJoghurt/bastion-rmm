@@ -129,7 +129,7 @@
                         <div class="menu-head">Shells</div>
                         <form method="post" asp-page="Shell" asp-route-id="@d.Id" target="bastion-shell-@d.Id.ToString("N")" data-popup="1100x700">
                             @foreach (var (value, label) in win
-                                ? new[] { ("cmd", "cmd"), ("powershell", "Windows PowerShell"), ("pwsh", "PowerShell 7+ (pwsh)") }
+                                ? new[] { ("cmd", "Eingabeaufforderung (cmd)"), ("powershell", "Windows PowerShell"), ("pwsh", "PowerShell 7+ (pwsh)") }
                                 : new[] { ("bash", "bash"), ("sh", "sh"), ("pwsh", "PowerShell 7+ (pwsh)") })
                             {
                                 <button type="submit" name="shell" value="@value" class="menu-item" disabled="@(!Model.Online)">

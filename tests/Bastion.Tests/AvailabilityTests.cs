@@ -51,9 +51,23 @@ public class AvailabilityTests
     public void ShortGapsAreNotListedButCounted()
     {
         var created = Now.AddDays(-1);
-        var r = AvailabilityReport.Build([(created, Now.AddMinutes(-62)), (Now.AddMinutes(-60), null)], created, Now, Utc);
+        var r = AvailabilityReport.Build([(created, Now.AddMinutes(-64)), (Now.AddMinutes(-60), null)], created, Now, Utc);
         Assert.Empty(r.Outages);
         Assert.True(r.Percent < 100);
+    }
+
+    [Fact]
+    public void ReconnectsAreShownAsOneOnlinePeriod()
+    {
+        var created = Now.AddHours(-3);
+        var r = AvailabilityReport.Build(
+            [(created, Now.AddMinutes(-90)), (Now.AddMinutes(-89.5), Now.AddMinutes(-30)), (Now.AddMinutes(-29), null)],
+            created, Now, Utc);
+        Assert.Equal(100, r.Percent);
+        var online = Assert.Single(r.Last24h, s => s.Online == true);
+        Assert.Equal(created, online.Start);
+        Assert.Equal(Now, online.End);
+        Assert.DoesNotContain(r.Last24h, s => s.Online == false);
     }
 
     [Fact]

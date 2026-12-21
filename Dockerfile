@@ -46,11 +46,35 @@ RUN set -eu; mkdir -p /packages; \
     done; \
     ls -l /packages
 
+# ---- Zusatzprogramme für Windows-Agents: portable PowerShell 7 (MIT) und ffmpeg (LGPL-Build ohne x264) ----
+# Die Agents holen sie im Hintergrund vom Server, wenn sie ihnen fehlen. Diese Stufe hängt nicht an VERSION,
+# Docker nimmt sie also aus dem Cache, bis sich die Versionen hier ändern.
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS tools
+ARG PWSH_VERSION=7.6.11
+ARG FFMPEG_BRANCH=8.1
+RUN apt-get update && apt-get install -y --no-install-recommends zip unzip && rm -rf /var/lib/apt/lists/*
+RUN set -eu; mkdir -p /tools /work; cd /work; \
+    for arch in x64 arm64; do \
+      curl -fsSL -o pwsh.zip "https://github.com/PowerShell/PowerShell/releases/download/v$PWSH_VERSION/PowerShell-$PWSH_VERSION-win-$arch.zip"; \
+      mv pwsh.zip /tools/pwsh-win-$arch.zip; \
+      echo "$PWSH_VERSION" > /tools/pwsh-win-$arch.version; \
+      case $arch in x64) ff=win64 ;; arm64) ff=winarm64 ;; esac; \
+      curl -fsSL -o ff.zip "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n$FFMPEG_BRANCH-latest-$ff-lgpl-$FFMPEG_BRANCH.zip" \
+        || curl -fsSL -o ff.zip "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-$ff-lgpl.zip"; \
+      rm -rf ff pkg; mkdir -p pkg; unzip -q ff.zip -d ff; \
+      cp ff/*/bin/ffmpeg.exe ff/*/LICENSE.txt pkg/; \
+      (cd pkg && zip -q9 /tools/ffmpeg-win-$arch.zip ffmpeg.exe LICENSE.txt); \
+      echo "$FFMPEG_BRANCH-$(sha256sum pkg/ffmpeg.exe | cut -c1-12)" > /tools/ffmpeg-win-$arch.version; \
+      rm -rf ff ff.zip pkg; \
+    done; \
+    ls -l /tools; cat /tools/*.version
+
 # ---- Laufzeit ----
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 COPY --from=build /app ./
 COPY --from=agents /packages ./agents
+COPY --from=tools /tools ./tools
 
 ENV DOTNET_RUNNING_IN_CONTAINER=true
 EXPOSE 8080 8443

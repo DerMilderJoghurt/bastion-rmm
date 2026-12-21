@@ -3,6 +3,24 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.15.0] - 2026-12-22
+
+### Neu
+- PowerShell 7 und ffmpeg werden mitgeliefert: Beide liegen im Server-Image (PowerShell 7.6 portabel, ffmpeg als LGPL-Build ohne x264, nur ffmpeg.exe) und Windows-Agents holen sie nach Installation oder Update im Hintergrund, wenn sie fehlen. Signiert und geprüft wie Agent-Updates, abgelegt im Agent-Ordner (`tools\`), beim Entfernen des Agents mit weg. Bis PowerShell 7 da ist, startet „PowerShell 7“ die Windows PowerShell mit Hinweis. Mit ffmpeg gibt es in der Fernwartung auch VP9 und AV1.
+- Fernwartung mit einem Fenster pro Monitor: Beim Ziehen mit gedrückter Maustaste über den Bildrand hinaus geht die Maus auf dem Nachbarmonitor weiter, z. B. um ein Fenster auf den anderen Monitor zu schieben. Kommt die Maus in das andere Monitorfenster, bekommt es auch die Tastatur.
+
+### Geändert
+- Zeitleiste der Verfügbarkeit: Kurze Unterbrechungen unter 2 Minuten (Neuverbindung nach Update, Netzwechsel, Server-Neustart) zählen als online. Ein durchgängig erreichbares Gerät erscheint so als ein Zeitraum statt in vielen Stücken.
+- Inventarisierung einmal pro Stunde statt alle 15 Minuten (weiterhin zusätzlich bei jeder Verbindung und über „Inventarisieren“).
+- Shell-Menü: „cmd“ heißt jetzt „Eingabeaufforderung (cmd)“.
+
+### Behoben
+- URL im Agentennetz: Umleitungen auf einen anderen Host (z. B. google.de → www.google.com oder http → https) verließen den Tunnel, der Rahmen zeigte dann „hat die Verbindung abgelehnt“. Andere Hosts laufen jetzt im selben Tunnel weiter, ebenso absolute Links, Bilder, Stylesheets und fetch-Aufrufe dorthin.
+
+### Hinweise
+- Das Server-Image wird durch PowerShell 7 und ffmpeg rund 300 MB größer. Beim ersten Bau lädt Docker beides von GitHub, danach kommt es aus dem Cache.
+- Sprünge per JavaScript auf einen fremden Host (`location.href = "https://…"`) lassen sich nicht abfangen und landen weiter außerhalb des Tunnels.
+
 ## [0.14.0] - 2026-12-22
 
 ### Neu

@@ -21,6 +21,7 @@ public sealed class AgentConnectionService(
     ServerCertificateValidator certificateValidator,
     RemoteDesktopHost remoteDesktop,
     AgentUpdater updater,
+    AgentToolInstaller tools,
     AgentUninstaller uninstaller,
     Bastion.Agent.Actions.AgentActionRunner actions,
     Bastion.Agent.Channels.RemoteChannelHost channels,
@@ -129,6 +130,7 @@ public sealed class AgentConnectionService(
         connection.On<ServerInfoDto>(nameof(IAgentHubClient.ServerInfo), info => updater.PinServerKey(info));
         connection.On<RemoteDesktopRequest>(nameof(IAgentHubClient.StartRemoteDesktop), request => remoteDesktop.Start(request, ct));
         connection.On<UpdateOfferDto>(nameof(IAgentHubClient.OfferUpdate), offer => updater.Offer(offer));
+        connection.On<IReadOnlyList<ToolOfferDto>>(nameof(IAgentHubClient.OfferTools), offers => tools.Offer(offers));
         connection.On<RemoteChannelRequest>(nameof(IAgentHubClient.StartChannel), request => channels.Start(request, ct));
         connection.On<AgentActionRequest, AgentActionResult>(nameof(IAgentHubClient.RunAction), request => actions.RunAsync(request));
         connection.On(nameof(IAgentHubClient.Uninstall), () =>

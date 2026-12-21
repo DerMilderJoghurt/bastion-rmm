@@ -20,7 +20,7 @@ packaging/          Installationsskripte je Betriebssystem
 
 1. **Registrierung** (einmalig): `POST /api/agent/register` mit dem Enrollment-Token. Der Server legt das Gerät an und gibt eine Agent-ID und ein zufälliges Agent-Geheimnis (256 Bit) zurück. Der Server speichert nur den SHA-256-Hash des Geheimnisses.
 2. **Verbindung**: Der Agent baut eine **ausgehende** WebSocket-Verbindung (SignalR) zu `/hubs/agent` auf und meldet sich mit ID und Geheimnis in HTTP-Headern an. Es muss also nur der Server von außen erreichbar sein (Port 443), beim Kunden ist keine Portfreigabe nötig.
-3. **Betrieb**: Heartbeat alle 30 Sekunden, Inventar beim Verbinden und alle 15 Minuten. Über dieselbe Verbindung kann der Server den Agent später direkt ansprechen (Skripte, Fernwartung).
+3. **Betrieb**: Heartbeat alle 30 Sekunden, Inventar beim Verbinden und einmal pro Stunde. Über dieselbe Verbindung kann der Server den Agent später direkt ansprechen (Skripte, Fernwartung).
 4. Bricht die Verbindung ab, verbindet sich der Agent mit wachsendem Abstand und etwas Zufall neu. Kennt der Server den Agent nicht mehr (Gerät gelöscht), verwirft der Agent seine Zugangsdaten und registriert sich mit dem Enrollment-Token neu.
 
 ### Bildschirm-Fernwartung
@@ -30,7 +30,8 @@ Auf der Geräteseite startet **Fernwartung** eine Sitzung im Browser (Bild, Maus
 1. Der Server legt eine Sitzung an und schickt dem Agent über den Hub den Auftrag.
 2. Browser (`/relay/{id}/viewer`, Benutzer mit Recht „Bildschirm ansehen“, ohne „Gerät steuern“ filtert der Server alle Eingaben heraus) und Agent (`/relay/{id}/agent`, Agent-Zugangsdaten) bauen je einen WebSocket auf. Der Server reicht die Nachrichten nur durch.
 3. Der Agent-Dienst startet einen **Sitzungs-Helfer** (dieselbe Programmdatei mit `remote-helper`). Unter Windows läuft er als SYSTEM in der aktiven Konsolensitzung, sieht damit auch Anmelde-, Sperr- und UAC-Bildschirm. Dienst und Helfer sprechen über eine lokale Named Pipe, die nur SYSTEM öffnen darf; der Dienst prüft zusätzlich die Prozess-ID.
-4. Der Helfer nimmt den Bildschirm auf (GDI, alle Monitore, mit Mauszeiger), sendet nur geänderte 64×64-Kacheln als JPEG oder ein Videobild (H.264 über Media Foundation, VP9/AV1/H.264 über ein vorhandenes ffmpeg, Auswahl im Zahnrad-Menü) und wartet auf Bestätigungen des Browsers, damit sich bei langsamer Leitung nichts staut.
+4. Der Helfer nimmt den Bildschirm auf (GDI, alle Monitore, mit Mauszeiger), sendet nur geänderte 64×64-Kacheln als JPEG oder ein Videobild (H.264 über Media Foundation, VP9/AV1 über ffmpeg, Auswahl im Zahnrad-Menü) und wartet auf Bestätigungen des Browsers, damit sich bei langsamer Leitung nichts staut.
+5. Zusatzprogramme für Windows-Agents (portable PowerShell 7, ffmpeg als LGPL-Build) liegen im Server-Image unter `tools/` (Dockerfile-Stufe `tools`, Versionen per `--build-arg PWSH_VERSION=… FFMPEG_BRANCH=…`). Agents holen sie signiert im Hintergrund, wenn sie fehlen.
 
 Über das **Zahnrad** in der Kopfleiste: Übertragungsgröße (Original, bis 1080p/720p/540p), Qualität, Bildrate, Monitor, Ziel-Sitzung (Konsole oder angemeldete Remotedesktop-Sitzung), Originalgröße 1:1, Bildschirmauflösung am Gerät (wird beim Trennen zurückgestellt), Desktop entschlacken und Zwischenablage synchronisieren. Die Einstellungen merkt sich der Browser. Weitere Knöpfe: Tastenkombinationen (Strg+Alt+Entf, Win+R, Alt+Tab …), Text senden (in die Zwischenablage des Geräts oder layoutunabhängig eintippen), Gerät sperren und Vollbild. Strg+V fügt bei aktiver Synchronisierung die lokale Zwischenablage ein, Kopiertes auf dem Gerät landet in der lokalen Zwischenablage.
 

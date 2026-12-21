@@ -145,6 +145,7 @@ public static class RemoteTunnelProtocol
 
 /// <param name="Path">Pfad mit Abfrage, beginnt mit "/".</param>
 /// <param name="Headers">Kopfzeilen (ohne Hop-by-Hop), Namen wie gesendet.</param>
-public sealed record TunnelRequestHead(string Method, string Path, IReadOnlyList<string[]> Headers, bool HasBody);
+/// <param name="Origin">Anderer Ursprung als das Tunnelziel (z. B. nach einer Umleitung auf einen anderen Host), sonst null.</param>
+public sealed record TunnelRequestHead(string Method, string Path, IReadOnlyList<string[]> Headers, bool HasBody, string? Origin = null);
 
 public sealed record TunnelResponseHead(int Status, IReadOnlyList<string[]> Headers);

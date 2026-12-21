@@ -58,6 +58,12 @@ public sealed record RemoteDesktopRequest(Guid SessionId, string RequestedBy);
 public sealed record UpdateOfferDto(string Version, string RuntimeIdentifier, string Sha256, long SizeBytes, string Signature);
 
 /// <summary>
+/// Zusatzprogramm, das der Server für den Agent bereithält (z. B. portable PowerShell 7, ffmpeg).
+/// Signiert wie Updates, siehe <see cref="UpdateSignature.ToolPayload"/>.
+/// </summary>
+public sealed record ToolOfferDto(string Name, string Version, string RuntimeIdentifier, string Sha256, long SizeBytes, string Signature);
+
+/// <summary>
 /// Auftrag an den Agent aus dem „…“-Menü der Geräteseite. Der Agent antwortet mit <see cref="AgentActionResult"/>.
 /// </summary>
 /// <param name="Kind">Siehe <see cref="AgentActions"/>.</param>

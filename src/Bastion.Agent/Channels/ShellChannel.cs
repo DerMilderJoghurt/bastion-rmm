@@ -29,8 +29,12 @@ public sealed class ShellChannel(ChannelSocket socket, string? rawOption, ILogge
         return option == "sh" || bash is null ? ("/bin/sh", ["-i"], "sh") : (bash, ["-i"], "bash");
     }
 
-    /// <summary>PowerShell 7 (pwsh), falls installiert.</summary>
+    /// <summary>PowerShell 7 (pwsh): installiert oder die vom Agent mitgebrachte portable Version.</summary>
     public static string? FindPwsh()
+        => FindSystemPwsh() ?? (OperatingSystem.IsWindows() ? Updates.AgentToolPaths.Find("pwsh", "pwsh.exe") : null);
+
+    /// <summary>PowerShell 7 (pwsh), falls auf dem Gerät installiert.</summary>
+    public static string? FindSystemPwsh()
     {
         var candidates = OperatingSystem.IsWindows()
             ? new[]
@@ -133,7 +137,10 @@ public sealed class ShellChannel(ChannelSocket socket, string? rawOption, ILogge
         var user = OperatingSystem.IsWindows() ? "SYSTEM" : Environment.UserName;
         if (userSession is { } sid)
             user = _sessions.FirstOrDefault(s => s.Id == sid)?.User is { Length: > 0 } u ? $"{u} (Sitzung {sid})" : $"Benutzer in Sitzung {sid}";
-        var note = option == "pwsh" && name != "PowerShell 7" ? " PowerShell 7 ist nicht installiert." : "";
+        var note = option != "pwsh" || name == "PowerShell 7" ? ""
+            : OperatingSystem.IsWindows()
+                ? " PowerShell 7 ist noch nicht da (der Agent lädt sie im Hintergrund vom Server), solange startet Windows PowerShell."
+                : " PowerShell 7 ist nicht installiert.";
         _ = socket.SendTextAsync(RemoteShellProtocol.Info, $"{name} als {user} auf {Environment.MachineName}.{note}", ct);
         _ = PumpAsync(terminal, ct);
         logger.LogInformation("Remote-Shell {Shell} gestartet (PID {Pid})", name, terminal.ProcessId);

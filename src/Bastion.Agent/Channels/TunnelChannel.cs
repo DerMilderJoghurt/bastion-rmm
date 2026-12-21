@@ -100,7 +100,10 @@ public sealed class TunnelChannel(ChannelSocket socket, Uri target, ILogger<Tunn
         try
         {
             var path = head.Path.StartsWith('/') ? head.Path : "/" + head.Path;
-            using var request = new HttpRequestMessage(new HttpMethod(head.Method), new Uri(target, path));
+            // Anderer Host (z. B. Umleitung von example.org auf www.example.org): gleiche Rechte wie das Tunnelziel,
+            // der Benutzer könnte ihn ebenso direkt eingeben.
+            var origin = head.Origin is { } o && Uri.TryCreate(o, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" ? u : target;
+            using var request = new HttpRequestMessage(new HttpMethod(head.Method), new Uri(origin, path));
             if (head.HasBody) request.Content = new StreamContent(pending.Body.Reader.AsStream());
             foreach (var h in head.Headers)
             {

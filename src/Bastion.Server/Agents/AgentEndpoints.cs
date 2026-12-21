@@ -23,7 +23,18 @@ public static class AgentEndpoints
         // Auto-Update: nur für angemeldete Agents, die Datei ist zusätzlich signiert.
         app.MapGet("/api/agent/update/{rid}", UpdateDownload)
             .RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { AuthenticationSchemes = AgentAuthenticationHandler.SchemeName });
+        app.MapGet("/api/agent/tools/{name}/{rid}", ToolDownload)
+            .RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { AuthenticationSchemes = AgentAuthenticationHandler.SchemeName });
         return app;
+    }
+
+    private static IResult ToolDownload(string name, string rid, HttpContext http, Bastion.Server.Updates.AgentToolCatalog tools, ILogger<AgentHub> logger)
+    {
+        if (tools.Find(name, rid) is not { } tool) return Results.NotFound();
+        logger.LogInformation("Agent {AgentId} lädt Zusatzprogramm {Name} {Version} ({Rid})",
+            http.User.FindFirst(AgentAuthenticationHandler.AgentIdClaim)?.Value, tool.Name, tool.Version, tool.Rid);
+        http.Response.Headers.CacheControl = "no-store";
+        return Results.File(tool.Path, "application/zip", $"{tool.Name}-{tool.Rid}.zip", enableRangeProcessing: true);
     }
 
     private static IResult UpdateDownload(string rid, HttpContext http, AgentPackageCatalog catalog, ILogger<AgentHub> logger)

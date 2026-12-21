@@ -26,11 +26,14 @@ public static class AgentProtocol
     /// <summary>Download des Agent-Pakets für das Auto-Update (<c>{0}</c> = Runtime-ID, z. B. win-x64).</summary>
     public const string UpdateDownloadPathFormat = "/api/agent/update/{0}";
 
+    /// <summary>Download eines Zusatzprogramms (<c>{0}</c> = Name, <c>{1}</c> = Runtime-ID).</summary>
+    public const string ToolDownloadPathFormat = "/api/agent/tools/{0}/{1}";
+
     /// <summary>Wie oft der Agent einen Heartbeat sendet.</summary>
     public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(30);
 
     /// <summary>Wie oft der Agent sein Inventar erneut meldet.</summary>
-    public static readonly TimeSpan InventoryInterval = TimeSpan.FromMinutes(15);
+    public static readonly TimeSpan InventoryInterval = TimeSpan.FromHours(1);
 }
 
 /// <summary>Methoden, die der Agent auf dem Server aufruft.</summary>
@@ -57,6 +60,9 @@ public interface IAgentHubClient
 
     /// <summary>Eine neuere, signierte Agent-Version steht bereit.</summary>
     Task OfferUpdate(UpdateOfferDto offer);
+
+    /// <summary>Zusatzprogramme, die der Agent im Hintergrund holen soll, wenn sie ihm fehlen.</summary>
+    Task OfferTools(IReadOnlyList<ToolOfferDto> offers);
 
     /// <summary>Gerät wurde im RMM entfernt: Agent bestätigt und deinstalliert sich vollständig.</summary>
     Task Uninstall();

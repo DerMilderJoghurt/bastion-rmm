@@ -17,6 +17,8 @@ public sealed class ViewTransform
     public int SourceHeight { get; private set; } = 1;
     public int OutputWidth { get; private set; } = 1;
     public int OutputHeight { get; private set; } = 1;
+    public int FullWidth { get; private set; } = 1;
+    public int FullHeight { get; private set; } = 1;
 
     public unsafe ScreenFrame Apply(ScreenFrame frame, RemoteMonitor? monitor, int maxHeight)
     {
@@ -32,6 +34,7 @@ public sealed class ViewTransform
         var ow = Math.Max(1, (int)Math.Round(w * scale));
         var oh = Math.Max(1, (int)Math.Round(h * scale));
         (SourceX, SourceY, SourceWidth, SourceHeight, OutputWidth, OutputHeight) = (x, y, w, h, ow, oh);
+        (FullWidth, FullHeight) = (frame.Width, frame.Height);
 
         if (x == 0 && y == 0 && w == frame.Width && h == frame.Height && ow == w && oh == h)
             return frame;
@@ -60,8 +63,11 @@ public sealed class ViewTransform
         return new ScreenFrame(_out, ow, oh, stride);
     }
 
-    /// <summary>Koordinate im übertragenen Bild → Koordinate im Gesamtbild.</summary>
+    /// <summary>
+    /// Koordinate im übertragenen Bild → Koordinate im Gesamtbild. Werte außerhalb des Bildes (Ziehen über den Rand
+    /// eines einzelnen Monitors hinaus) landen auf dem Nachbarmonitor, begrenzt auf den Gesamtbildschirm.
+    /// </summary>
     public (int X, int Y) ToSource(int x, int y)
-        => (SourceX + (int)Math.Round(Math.Clamp(x, 0, OutputWidth - 1) * (double)SourceWidth / OutputWidth),
-            SourceY + (int)Math.Round(Math.Clamp(y, 0, OutputHeight - 1) * (double)SourceHeight / OutputHeight));
+        => (Math.Clamp(SourceX + (int)Math.Round(x * (double)SourceWidth / OutputWidth), 0, Math.Max(FullWidth, SourceX + SourceWidth) - 1),
+            Math.Clamp(SourceY + (int)Math.Round(y * (double)SourceHeight / OutputHeight), 0, Math.Max(FullHeight, SourceY + SourceHeight) - 1));
 }
