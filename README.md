@@ -144,6 +144,24 @@ dotnet ef migrations add <Name> -p src/Bastion.Server -o Data/Migrations
 
 Das Paket in ghcr.io ist privat, weil das Repository privat ist.
 
+### Releases
+
+Ein **GitHub-Release** entsteht bei Git-Tags `vX.Y.Z`: alle sechs Agent-Pakete plus `SHA256SUMS` als Release-Anhänge, Versionshinweise aus den gemergten Pull Requests. Tags mit Suffix (z. B. `v1.0.0-rc.1`) werden als Vorabversion markiert und bekommen kein `X.Y`-Image-Tag.
+
+Die Versionsnummer steht in allen Assemblies von Server und Agent (`-p:Version`). Ohne Tag gilt `<Version>` aus `Directory.Build.props` mit Suffix `-ci.<Laufnummer>`.
+
+#### Release erstellen
+
+```bash
+git checkout main && git pull
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Alternativ auf GitHub unter **Releases → Draft a new release** einen neuen Tag `v0.1.0` auf `main` anlegen und veröffentlichen. Der Workflow hängt die Pakete dann an dieses Release an.
+
+Danach `<Version>` in `Directory.Build.props` auf die nächste geplante Version setzen.
+
 ## Geplant
 
 - Fernwartung (Desktop, Terminal, Dateien) über den Server als Relay, alles über Port 443, ohne MeshCentral
