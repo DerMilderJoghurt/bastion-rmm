@@ -15,24 +15,38 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
+  version:
+    name: Version bestimmen
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.VERSION }}
+      release: ${{ steps.v.outputs.RELEASE }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        run: ./.github/scripts/version.sh | tee -a "$GITHUB_OUTPUT"
+
   build:
     name: Build und Test
+    needs: version
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-      - name: Version bestimmen
-        run: ./.github/scripts/version.sh >> "$GITHUB_ENV"
       - run: dotnet restore BastionRmm.slnx
       - run: dotnet build BastionRmm.slnx -c Release --no-restore -p:Version=${{ env.VERSION }}
       - run: dotnet test BastionRmm.slnx -c Release --no-build
 
   server-image:
     name: Server-Image (ghcr.io)
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     permissions:
       contents: read
       packages: write
@@ -41,9 +55,6 @@ jobs:
 
       - name: Image-Namen klein schreiben
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
-
-      - name: Version bestimmen
-        run: ./.github/scripts/version.sh >> "$GITHUB_ENV"
 
       - uses: docker/setup-buildx-action@v4
 
@@ -61,8 +72,8 @@ jobs:
           tags: |
             type=ref,event=branch
             type=ref,event=pr
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{version}},value=v${{ env.VERSION }},enable=${{ needs.version.outputs.release == 'true' }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ env.VERSION }},enable=${{ needs.version.outputs.release == 'true' }}
             type=sha,format=short
             type=raw,value=latest,enable={{is_default_branch}}
 
@@ -79,8 +90,10 @@ jobs:
 
   agent:
     name: Agent ${{ matrix.rid }}
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     strategy:
       fail-fast: false
       matrix:
@@ -90,9 +103,6 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-
-      - name: Version bestimmen
-        run: ./.github/scripts/version.sh >> "$GITHUB_ENV"
 
       - name: Agent veröffentlichen
         run: >
@@ -128,16 +138,17 @@ jobs:
 
   release:
     name: GitHub-Release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [server-image, agent]
+    if: needs.version.outputs.release == 'true'
+    needs: [version, server-image, agent]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    concurrency: release
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: v${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
-
-      - name: Version bestimmen
-        run: ./.github/scripts/version.sh >> "$GITHUB_ENV"
 
       - uses: actions/download-artifact@v7
         with:
@@ -165,13 +176,18 @@ jobs:
             echo
             echo "Windows als ZIP, Linux und macOS als tar.gz. Prüfsummen in \`SHA256SUMS\`."
           } > notes.md
-          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            # Release wurde schon auf GitHub angelegt: nur die Pakete anhängen.
-            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            if [[ "$GITHUB_REF" == "refs/tags/$TAG" ]]; then
+              # Release wurde schon auf GitHub angelegt: nur die Pakete anhängen.
+              gh release upload "$TAG" dist/* --clobber
+            else
+              echo "::notice::Release $TAG gibt es schon, nichts zu tun."
+            fi
           else
+            # Ohne vorhandenen Tag legt gh ihn auf dem gebauten Commit an.
             flags=()
             [[ "$VERSION" == *-* ]] && flags+=(--prerelease)
-            gh release create "$GITHUB_REF_NAME" dist/* \
+            gh release create "$TAG" dist/* --target "$GITHUB_SHA" \
               --title "Bastion RMM ${VERSION}" \
-              --notes-file notes.md --generate-notes --verify-tag "${flags[@]}"
+              --notes-file notes.md --generate-notes "${flags[@]}"
           fi
