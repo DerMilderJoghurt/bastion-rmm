@@ -3,6 +3,29 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.16.0] - 2026-12-22
+
+### Neu
+- Dateibrowser mit Rechtsklick-Menü: Öffnen, Herunterladen (Ordner und Mehrfachauswahl als ZIP), Speicheranalyse, Kopieren, Ausschneiden, Einfügen, Kopieren nach …, Verschieben nach …, Als ZIP packen, Umbenennen, Pfad kopieren, Eigenschaften, Löschen. Rechtsklick auf die freie Fläche: Einfügen, Neuer Ordner, Neu laden, Speicheranalyse, Pfad kopieren, Eigenschaften des Ordners.
+- Mehrfachauswahl mit Kästchen, Strg+Klick und Umschalt+Klick, „Alle auswählen“ im Tabellenkopf. Die Aktionsleiste zeigt „N ausgewählt“ mit Herunterladen, Kopieren, Ausschneiden, Kopieren nach, Verschieben nach, Als ZIP packen, Löschen und Auswahl aufheben.
+- Kopieren und Verschieben direkt auf dem Gerät. Gleiche Namen bekommen wie im Explorer „ - Kopie“, „ - Kopie (2)“. Ein Ordner lässt sich nicht in sich selbst kopieren.
+- Speicheranalyse: Größe aller Unterordner und Dateien als Balken, sortiert nach Größe, mit Klick in Unterordner.
+- Eigenschaften: Größe, Anzahl Dateien und Ordner, Datum, Attribute und Besitzer.
+- Tastatur im Dateibrowser: Strg+A, Strg+C, Strg+X, Strg+V, Entf, F2, Enter, Rücktaste (Ordner hoch), Esc. Strg+V mit Dateien aus dem Explorer lädt weiterhin hoch.
+- Fernwartung: Option „Entfernten Mauszeiger ausblenden“ im Zahnrad-Menü. Der Zeiger des Geräts wird dann nicht ins Bild gezeichnet, am Gerät bleibt er sichtbar.
+- Bastion lässt sich als App installieren (Chrome/Edge: Symbol in der Adressleiste oder Menü → „App installieren“). Aus der App öffnen sich Fernwartung, Shell und Dateien als eigene Fenster ohne Adresszeile.
+
+### Geändert
+- Fernwartung: Die Kopfleiste ist flacher, der Hinweistext unter dem Bild ist weg.
+- Kopieren, Verschieben, Packen und ZIP-Downloads stehen im Protokoll.
+
+### Behoben
+- URL im Agentennetz: Oberflächen wie Synology DSM, QNAP und Proxmox blieben weiß oder hingen bei „Loading…“. In der abgeschotteten Ansicht des Tunnels sind Cookies per JavaScript und der lokale Speicher des Browsers gesperrt, die Skripte brachen ab. Beides gibt es jetzt als Ersatz, der an den Tunnel gebunden ist.
+
+### Hinweise
+- Durch den Tunnel gehen weiterhin keine WebSockets, z. B. für die VM-Konsole (noVNC) in Proxmox.
+- Der lokale Speicher im Tunnel bleibt nur, solange das Tunnelfenster offen ist.
+
 ## [0.15.0] - 2026-12-22
 
 ### Neu

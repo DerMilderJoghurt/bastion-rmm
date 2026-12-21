@@ -113,6 +113,7 @@
                     <select data-set="session"></select>
                 </label>
                 <label class="check"><input type="checkbox" data-set="oneToOne" /> Originalgröße 1:1 (nicht einpassen)</label>
+                <label class="check" data-tip="Der Zeiger des Geräts wird nicht ins Bild gezeichnet. Am Gerät bleibt er sichtbar."><input type="checkbox" data-set="hideCursor" /> Entfernten Mauszeiger ausblenden</label>
                 @if (control)
                 {
                     <label data-row="resolution" hidden>Bildschirmauflösung am Gerät
@@ -176,10 +177,6 @@
     @if (Model.ViewOnly)
     {
         <p class="muted remote-hint">Nur ansehen: Maus und Tastatur gehen nicht an das Gerät.</p>
-    }
-    else
-    {
-        <p class="muted remote-hint">Klicke in das Bild, damit Tastatur und Maus an das Gerät gehen. Strg+V fügt die Zwischenablage dieses Computers ein, wenn „Zwischenablage synchronisieren“ an ist. Alt+Tab und die Windows-Taste fängt der Browser nur im Vollbild ab, sonst über das Tastatur-Menü.</p>
     }
 
     @if (control)

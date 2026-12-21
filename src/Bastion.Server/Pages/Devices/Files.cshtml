@@ -40,9 +40,29 @@
                 <button type="submit" hidden>Öffnen</button>
             </form>
             <button type="button" class="files-hidden-note" data-files-hidden-note hidden></button>
+            <div class="files-selbar" data-files-selbar hidden>
+                <strong data-sel-count></strong>
+                <button type="button" class="link-button" data-sel="download">Herunterladen</button>
+                @if (!Model.ReadOnly)
+                {
+                    <button type="button" class="link-button" data-sel="copy">Kopieren</button>
+                    <button type="button" class="link-button" data-sel="cut">Ausschneiden</button>
+                    <button type="button" class="link-button" data-sel="copyto">Kopieren nach …</button>
+                    <button type="button" class="link-button" data-sel="moveto">Verschieben nach …</button>
+                    <button type="button" class="link-button" data-sel="zip">Als ZIP packen</button>
+                    <button type="button" class="link-button danger" data-sel="delete">Löschen</button>
+                }
+                <span class="remote-spacer"></span>
+                <button type="button" class="link-button" data-sel="clear">Auswahl aufheben</button>
+            </div>
+            <div class="files-clipbar" data-files-clipbar hidden>
+                <span data-clip-text></span>
+                <button type="button" class="button" data-clip-paste>Hier einfügen</button>
+                <button type="button" class="link-button" data-clip-clear>Verwerfen</button>
+            </div>
             <div class="files-list" data-files-drop>
                 <table class="devices files-table">
-                    <thead><tr><th>Name</th><th class="num">Größe</th><th>Geändert</th><th></th></tr></thead>
+                    <thead><tr><th class="files-check"><input type="checkbox" data-files-all aria-label="Alle auswählen" /></th><th>Name</th><th class="num">Größe</th><th>Geändert</th><th></th></tr></thead>
                     <tbody data-files-rows></tbody>
                 </table>
                 <div class="files-empty muted" data-files-empty hidden>Ordner ist leer.</div>
@@ -51,6 +71,47 @@
         </section>
     </div>
     <div class="files-transfers card" data-files-transfers hidden></div>
+    <div class="menu-list files-context" data-files-context hidden role="menu"></div>
+
+    <dialog class="modal" data-files-picker aria-labelledby="picker-title">
+        <form method="dialog" class="modal-body">
+            <div class="modal-head">
+                <h2 id="picker-title" data-picker-title>Ziel wählen</h2>
+                <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+            </div>
+            <div class="files-picker-path">
+                <button type="button" class="icon-button" data-picker-up aria-label="Übergeordneter Ordner"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
+                <input class="mono" data-picker-path spellcheck="false" aria-label="Zielordner" />
+            </div>
+            <div class="files-picker-list" data-picker-list></div>
+            <div class="modal-actions">
+                <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
+                <button type="button" class="button" data-picker-ok>Hierher</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog class="modal wide" data-files-usage aria-labelledby="usage-title">
+        <div class="modal-body">
+            <div class="modal-head">
+                <button type="button" class="icon-button" data-usage-up aria-label="Übergeordneter Ordner"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
+                <h2 id="usage-title">Speicheranalyse</h2>
+                <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+            </div>
+            <p class="mono" data-usage-path></p>
+            <div class="files-usage-list" data-usage-list></div>
+        </div>
+    </dialog>
+
+    <dialog class="modal" data-files-props aria-labelledby="props-title">
+        <div class="modal-body">
+            <div class="modal-head">
+                <h2 id="props-title">Eigenschaften</h2>
+                <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+            </div>
+            <dl class="facts" data-props-list></dl>
+        </div>
+    </dialog>
 </div>
 
 <script src="~/js/files.js" asp-append-version="true"></script>

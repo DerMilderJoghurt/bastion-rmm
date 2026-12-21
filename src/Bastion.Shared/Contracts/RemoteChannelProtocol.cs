@@ -82,20 +82,40 @@ public static class RemoteFilesProtocol
     /// <summary>Desktop des angemeldeten Benutzers (Ziel für Dateien aus dem Fernwartungsfenster).</summary>
     public const string OpHome = "home";
 
+    /// <summary>Dateien/Ordner (Paths) in den Ordner Target kopieren. Gibt es den Namen schon: „… - Kopie“.</summary>
+    public const string OpCopy = "copy";
+    /// <summary>Dateien/Ordner (Paths) in den Ordner Target verschieben.</summary>
+    public const string OpMove = "move";
+    /// <summary>Dateien/Ordner (Paths) als ZIP-Datei Name im Ordner Target packen.</summary>
+    public const string OpZip = "zip";
+    /// <summary>Dateien/Ordner (Paths) als ZIP herunterladen (wird unterwegs gepackt, Größe vorher unbekannt).</summary>
+    public const string OpDownloadZip = "downloadzip";
+    /// <summary>Speicheranalyse: Größe aller Einträge eines Ordners (Unterordner rekursiv).</summary>
+    public const string OpUsage = "usage";
+    /// <summary>Eigenschaften einer Datei oder eines Ordners.</summary>
+    public const string OpProperties = "properties";
+
     /// <summary>Operationen, die nur lesen (Recht „Dateien ansehen“).</summary>
-    public static bool IsReadOnly(string? op) => op is OpRoots or OpList or OpDownload or OpHome;
+    public static bool IsReadOnly(string? op) => op is OpRoots or OpList or OpDownload or OpHome or OpDownloadZip or OpUsage or OpProperties;
 }
 
 /// <param name="Path">Ordner oder Datei. Bei upload/mkdir der Zielordner.</param>
 /// <param name="Name">Neuer Name (upload, mkdir, rename).</param>
 /// <param name="Size">Dateigröße beim Hochladen.</param>
-public sealed record FileRequest(uint Id, string Op, string? Path = null, string? Name = null, long Size = 0, bool Overwrite = false);
+/// <param name="Paths">Mehrere Quellen (copy, move, zip, downloadzip).</param>
+/// <param name="Target">Zielordner (copy, move, zip).</param>
+public sealed record FileRequest(uint Id, string Op, string? Path = null, string? Name = null, long Size = 0, bool Overwrite = false,
+    IReadOnlyList<string>? Paths = null, string? Target = null);
+
+/// <summary>Eigenschaften einer Datei oder eines Ordners (bei Ordnern Inhalt rekursiv gezählt).</summary>
+public sealed record FileProperties(string Path, bool Dir, long Size, long Files, long Folders, DateTimeOffset? Created,
+    DateTimeOffset? Modified, DateTimeOffset? Accessed, string Attributes, string? Owner, bool Incomplete);
 
 public sealed record FileEntry(string Name, bool Dir, long Size, DateTimeOffset? Modified, bool Hidden = false);
 
 /// <param name="Done">Bei Downloads: true im letzten Paket (nach allen Stücken).</param>
 public sealed record FileResponse(uint Id, bool Ok, string? Error = null, string? Path = null, IReadOnlyList<FileEntry>? Entries = null,
-    long Size = 0, bool Done = true, string? User = null);
+    long Size = 0, bool Done = true, string? User = null, FileProperties? Properties = null);
 
 /// <summary>
 /// Tunnel „URL im Agentennetz öffnen“: Der Server schickt HTTP-Anfragen über den Relay-WebSocket, der Agent stellt sie

@@ -108,6 +108,65 @@ public sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> log
                     logger.LogInformation("Dateibrowser: gelöscht {Path}", target);
                     await ReplyAsync(new FileResponse(r.Id, true), ct);
                     break;
+                case RemoteFilesProtocol.OpCopy or RemoteFilesProtocol.OpMove:
+                {
+                    var sources = Sources(r);
+                    var targetDir = Full(r.Target);
+                    var move = r.Op == RemoteFilesProtocol.OpMove;
+                    Background(r.Id, ct, token =>
+                    {
+                        var done = FileOperations.Transfer(sources, targetDir, move, r.Overwrite, token);
+                        logger.LogInformation("Dateibrowser: {Count} Einträge {Action} nach {Target}", done.Count, move ? "verschoben" : "kopiert", targetDir);
+                        return new FileResponse(r.Id, true, Path: targetDir, Size: done.Count);
+                    });
+                    break;
+                }
+                case RemoteFilesProtocol.OpZip:
+                {
+                    var sources = Sources(r);
+                    var targetDir = Full(r.Target);
+                    var name = SafeName(r.Name);
+                    if (!name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) name += ".zip";
+                    Background(r.Id, ct, token =>
+                    {
+                        var zipPath = FileOperations.UniqueTarget(targetDir, name, isDir: false);
+                        int skipped;
+                        try
+                        {
+                            using (var file = new FileStream(zipPath, FileMode.CreateNew, FileAccess.Write))
+                                skipped = FileOperations.WriteZip(sources, file, token);
+                        }
+                        catch
+                        {
+                            try { File.Delete(zipPath); } catch (Exception) { }
+                            throw;
+                        }
+                        logger.LogInformation("Dateibrowser: ZIP erstellt {Path}", zipPath);
+                        return new FileResponse(r.Id, true, Path: zipPath, Size: skipped);
+                    });
+                    break;
+                }
+                case RemoteFilesProtocol.OpDownloadZip:
+                    StartZipDownload(r.Id, Sources(r), ct);
+                    break;
+                case RemoteFilesProtocol.OpUsage:
+                {
+                    var usageDir = Full(r.Path);
+                    Background(r.Id, ct, token =>
+                    {
+                        var (entries, total, incomplete) = FileOperations.Usage(usageDir, TimeSpan.FromMinutes(2), token);
+                        return new FileResponse(r.Id, true, incomplete ? "Abgebrochen nach 2 Minuten, Werte unvollständig." : null,
+                            Path: usageDir, Entries: entries, Size: total);
+                    });
+                    break;
+                }
+                case RemoteFilesProtocol.OpProperties:
+                {
+                    var path = Full(r.Path);
+                    Background(r.Id, ct, token => new FileResponse(r.Id, true, Path: path,
+                        Properties: FileOperations.Properties(path, TimeSpan.FromSeconds(30), token)));
+                    break;
+                }
                 default:
                     await ReplyAsync(new FileResponse(r.Id, false, "Unbekannte Anfrage."), ct);
                     break;
@@ -117,6 +176,101 @@ public sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> log
         {
             await ReplyAsync(new FileResponse(r.Id, false, ex.Message), ct);
         }
+    }
+
+    private static List<string> Sources(FileRequest r)
+    {
+        var list = (r.Paths is { Count: > 0 } ? r.Paths : r.Path is null ? [] : [r.Path]).Select(Full).Distinct().ToList();
+        if (list.Count == 0) throw new ArgumentException("Nichts ausgewählt.");
+        if (list.Count > 10_000) throw new ArgumentException("Zu viele Einträge auf einmal.");
+        return list;
+    }
+
+    /// <summary>Länger laufende Aufgaben im Hintergrund, damit der Dateibrowser weiter bedienbar bleibt. Abbrechbar wie Downloads.</summary>
+    private void Background(uint id, CancellationToken ct, Func<CancellationToken, FileResponse> work)
+    {
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _downloads[id] = cts;
+        _ = Task.Run(async () =>
+        {
+            try { await ReplyAsync(work(cts.Token), ct); }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NotSupportedException)
+            {
+                try { await ReplyAsync(new FileResponse(id, false, ex.Message), ct); } catch (Exception) { }
+            }
+            finally
+            {
+                _downloads.TryRemove(id, out _);
+                cts.Dispose();
+            }
+        }, CancellationToken.None);
+    }
+
+    /// <summary>Als ZIP herunterladen: unterwegs packen und in Stücken schicken, Größe steht erst am Ende fest.</summary>
+    private void StartZipDownload(uint id, List<string> sources, CancellationToken ct)
+    {
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _downloads[id] = cts;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await ReplyAsync(new FileResponse(id, true, Size: -1, Done: false), cts.Token);
+                await using var output = new ChunkStream(socket, id, cts.Token);
+                var skipped = await Task.Run(() => FileOperations.WriteZip(sources, output, cts.Token), cts.Token);
+                await output.FlushAsync(cts.Token);
+                await ReplyAsync(new FileResponse(id, true, skipped > 0 ? $"{skipped} Dateien ließen sich nicht lesen." : null, Size: output.Total), cts.Token);
+                logger.LogInformation("Dateibrowser: als ZIP heruntergeladen {Paths}", string.Join(", ", sources.Take(5)));
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                try { await ReplyAsync(new FileResponse(id, false, ex.Message), ct); } catch (Exception) { }
+            }
+            finally
+            {
+                _downloads.TryRemove(id, out _);
+                cts.Dispose();
+            }
+        }, CancellationToken.None);
+    }
+
+    /// <summary>Schreibstrom, der in Stücken über den Kanal geht (für ZIP-Downloads).</summary>
+    private sealed class ChunkStream(ChannelSocket socket, uint id, CancellationToken ct) : Stream
+    {
+        private readonly byte[] _buffer = new byte[RemoteFilesProtocol.ChunkSize];
+        private int _count;
+        public long Total { get; private set; }
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => Total; set => throw new NotSupportedException(); }
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+        public override void Write(ReadOnlySpan<byte> data)
+        {
+            while (data.Length > 0)
+            {
+                var n = Math.Min(data.Length, _buffer.Length - _count);
+                data[..n].CopyTo(_buffer.AsSpan(_count));
+                _count += n;
+                Total += n;
+                data = data[n..];
+                if (_count == _buffer.Length) Flush();
+            }
+        }
+        public override void Flush()
+        {
+            if (_count == 0) return;
+            socket.SendAsync(RemoteFilesProtocol.DownloadChunk, _buffer.AsMemory(0, _count), ct, id).GetAwaiter().GetResult();
+            _count = 0;
+        }
+        public override Task FlushAsync(CancellationToken cancellationToken) { Flush(); return Task.CompletedTask; }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        protected override void Dispose(bool disposing) { if (disposing) Flush(); base.Dispose(disposing); }
     }
 
     internal static string Full(string? path)

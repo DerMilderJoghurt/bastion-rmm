@@ -3,6 +3,29 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.16.0] - 2026-12-22
+
+### Added
+- File browser context menu: Open, Download (folders and multiple selections as ZIP), Storage analysis, Copy, Cut, Paste, Copy to …, Move to …, Compress to ZIP, Rename, Copy path, Properties, Delete. Right-click on empty space: Paste, New folder, Reload, Storage analysis, Copy path, folder properties.
+- Multi-select with checkboxes, Ctrl+click and Shift+click, "select all" in the table header. The action bar shows "N selected" with Download, Copy, Cut, Copy to, Move to, Compress to ZIP, Delete and Clear selection.
+- Copy and move directly on the device. Duplicate names get " - Kopie", " - Kopie (2)" like in Explorer. A folder cannot be copied into itself.
+- Storage analysis: size of all subfolders and files as bars, sorted by size, click to drill down.
+- Properties: size, number of files and folders, dates, attributes and owner.
+- Keyboard in the file browser: Ctrl+A, Ctrl+C, Ctrl+X, Ctrl+V, Del, F2, Enter, Backspace (folder up), Esc. Ctrl+V with files from Explorer still uploads.
+- Remote desktop: "Hide remote mouse pointer" option in the gear menu. The device's pointer is not drawn into the picture; it stays visible on the device.
+- Bastion can be installed as an app (Chrome/Edge: icon in the address bar or menu → "Install app"). From the app, remote desktop, shell and files open as their own windows without an address bar.
+
+### Changed
+- Remote desktop: slimmer top bar, the hint text below the picture is gone.
+- Copy, move, compress and ZIP downloads are written to the audit log.
+
+### Fixed
+- URL in the agent network: interfaces like Synology DSM, QNAP and Proxmox stayed blank or hung at "Loading…". In the tunnel's sandboxed view, JavaScript cookies and the browser's local storage are blocked, so the scripts aborted. Both are now replaced by a stand-in bound to the tunnel.
+
+### Notes
+- WebSockets still don't pass through the tunnel, e.g. for the VM console (noVNC) in Proxmox.
+- Local storage inside the tunnel only lasts while the tunnel window is open.
+
 ## [0.15.0] - 2026-12-22
 
 ### Added

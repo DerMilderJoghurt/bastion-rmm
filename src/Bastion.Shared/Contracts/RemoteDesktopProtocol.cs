@@ -63,9 +63,13 @@ public static class RemoteDesktopProtocol
     /// <summary>
     /// Einstellungen: u8 JPEG-Qualität (10–95), u8 maximale Bilder pro Sekunde (1–90),
     /// optional u16 maximale Bildhöhe für die Übertragung (0 = Originalgröße),
-    /// optional u8 Codec (<see cref="RemoteVideoCodec"/>) und u16 Bitrate in 100 kbit/s (0 = automatisch).
+    /// optional u8 Codec (<see cref="RemoteVideoCodec"/>), u16 Bitrate in 100 kbit/s (0 = automatisch)
+    /// und u8 Schalter (<see cref="SettingsHideCursor"/>).
     /// </summary>
     public const byte Settings = 0x16;
+
+    /// <summary>Schalter in Settings[8]: Mauszeiger des Geräts nicht ins Bild zeichnen (am Gerät bleibt er sichtbar).</summary>
+    public const byte SettingsHideCursor = 0x01;
 
     /// <summary>Browser bittet um ein komplettes neues Bild.</summary>
     public const byte RefreshFull = 0x17;

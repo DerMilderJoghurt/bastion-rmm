@@ -14,6 +14,9 @@ public interface IScreenCapture : IDisposable
 
     /// <summary>Wird vor jeder Runde aufgerufen. Liefert true, wenn sich der Desktop gewechselt hat (z. B. Sperrbildschirm, UAC).</summary>
     bool SyncDesktop();
+
+    /// <summary>Mauszeiger ins Bild zeichnen (Standard). Aus: nur der Zeiger im Browser ist zu sehen.</summary>
+    bool DrawCursor { get; set; }
 }
 
 /// <summary>Spielt Maus- und Tastatureingaben auf dem Gerät ab. Wird vom selben Thread wie die Aufnahme aufgerufen.</summary>

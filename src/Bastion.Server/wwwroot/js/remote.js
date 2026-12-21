@@ -37,7 +37,7 @@
 
     // ---- Einstellungen (im Browser gemerkt) ----
     const StoreKey = 'bastion-remote-settings';
-    const defaults = { size: '0', quality: '60', fps: '20', codec: 'auto', bitrate: '0', oneToOne: false, clipboard: true };
+    const defaults = { size: '0', quality: '60', fps: '20', codec: 'auto', bitrate: '0', oneToOne: false, clipboard: true, hideCursor: false };
     let prefs = { ...defaults };
     try { prefs = { ...defaults, ...JSON.parse(localStorage.getItem(StoreKey) || '{}') }; } catch { }
     function savePrefs() { try { localStorage.setItem(StoreKey, JSON.stringify(prefs)); } catch { } }
@@ -47,6 +47,7 @@
         if ([...el.options].some(o => o.value === prefs[name])) el.value = prefs[name];
     }
     set('oneToOne').checked = !!prefs.oneToOne;
+    set('hideCursor').checked = !!prefs.hideCursor;
     if (set('clipboard')) set('clipboard').checked = !!prefs.clipboard;
 
     function setState(text, kind) {
@@ -123,12 +124,13 @@
     function sendSettings() {
         const codec = wantedCodec();
         sentCodec = codec;
-        const v = msg(T.Settings, 7);
+        const v = msg(T.Settings, 8);
         v.setUint8(1, Number(set('quality').value));
         v.setUint8(2, Number(set('fps').value));
         v.setUint16(3, Number(set('size').value), true);
         v.setUint8(5, CodecIds[codec]);
         v.setUint16(6, Math.round(Number(set('bitrate').value) / 100), true);
+        v.setUint8(8, set('hideCursor').checked ? 1 : 0);
         send(v.buffer);
     }
     // Nach neuen Infos vom Gerät oder dem Ende der Browser-Prüfung: ggf. anderen Codec anfordern.
@@ -620,6 +622,7 @@
             simple(T.RefreshFull);
         });
     }
+    onSetting('hideCursor', () => { prefs.hideCursor = set('hideCursor').checked; savePrefs(); if (open) sendSettings(); });
     onSetting('oneToOne', () => { prefs.oneToOne = set('oneToOne').checked; savePrefs(); layout(); });
     onSetting('clipboard', () => { prefs.clipboard = set('clipboard').checked; savePrefs(); sendClipboardSync(); });
     onSetting('monitor', () => {

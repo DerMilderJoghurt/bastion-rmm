@@ -54,13 +54,15 @@ public sealed class WindowsScreenCapture : IScreenCapture
         {
             Native.ReleaseDC(IntPtr.Zero, screen);
         }
-        DrawCursor(x, y);
+        if (DrawCursor) PaintCursor(x, y);
         Native.GdiFlush();
         Marshal.Copy(_bits, _buffer, 0, _buffer.Length);
         return new ScreenFrame(_buffer, w, h, w * 4);
     }
 
-    private void DrawCursor(int originX, int originY)
+    public bool DrawCursor { get; set; } = true;
+
+    private void PaintCursor(int originX, int originY)
     {
         var info = new Native.CURSORINFO { cbSize = Marshal.SizeOf<Native.CURSORINFO>() };
         if (!Native.GetCursorInfo(ref info) || (info.flags & Native.CURSOR_SHOWING) == 0 || info.hCursor == IntPtr.Zero)

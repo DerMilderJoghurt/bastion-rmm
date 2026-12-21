@@ -61,11 +61,15 @@ public static class RelayEndpoints
                 catch (System.Text.Json.JsonException) { return false; }
                 if (request is null) return false;
                 if (session.ViewOnly && !RemoteFilesProtocol.IsReadOnly(request.Op)) return false;
-                if (request.Op is RemoteFilesProtocol.OpRoots or RemoteFilesProtocol.OpList or RemoteFilesProtocol.OpHome) return true;
+                if (request.Op is RemoteFilesProtocol.OpRoots or RemoteFilesProtocol.OpList or RemoteFilesProtocol.OpHome
+                    or RemoteFilesProtocol.OpUsage or RemoteFilesProtocol.OpProperties) return true;
                 var details = request.Op switch
                 {
                     RemoteFilesProtocol.OpUpload or RemoteFilesProtocol.OpMkdir => $"{request.Path} → {request.Name}",
                     RemoteFilesProtocol.OpRename => $"{request.Path} → {request.Name}",
+                    RemoteFilesProtocol.OpCopy or RemoteFilesProtocol.OpMove => $"{Join(request.Paths)} → {request.Target}",
+                    RemoteFilesProtocol.OpZip => $"{Join(request.Paths)} → {request.Target} ({request.Name})",
+                    RemoteFilesProtocol.OpDownloadZip => Join(request.Paths),
                     _ => request.Path ?? "",
                 };
                 _ = AuditAsync(scopes, session, "files." + request.Op, details, logger);
@@ -78,6 +82,13 @@ public static class RelayEndpoints
                 return false;
         }
     };
+
+    private static string Join(IReadOnlyList<string>? paths)
+    {
+        if (paths is null || paths.Count == 0) return "";
+        var text = string.Join(", ", paths.Take(20));
+        return paths.Count > 20 ? $"{text} … (+{paths.Count - 20})" : text;
+    }
 
     private static async Task AuditAsync(IServiceScopeFactory scopes, RemoteSession session, string action, string details, ILogger logger)
     {

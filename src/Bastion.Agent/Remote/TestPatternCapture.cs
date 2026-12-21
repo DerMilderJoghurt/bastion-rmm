@@ -45,10 +45,15 @@ public sealed class TestPatternCapture : IScreenCapture, IDisplayControl, IDeskt
         var pos = (int)(_clock.Elapsed.TotalSeconds * 200) % Math.Max(1, _width - 120);
         Fill(pos, _height / 3, 120, 80, 20, 184, 166);
         // Fadenkreuz an der zuletzt gemeldeten Mausposition.
-        Fill(_cursorX - 10, _cursorY - 1, 21, 3, 255, 255, 255);
-        Fill(_cursorX - 1, _cursorY - 10, 3, 21, 255, 255, 255);
+        if (DrawCursor)
+        {
+            Fill(_cursorX - 10, _cursorY - 1, 21, 3, 255, 255, 255);
+            Fill(_cursorX - 1, _cursorY - 10, 3, 21, 255, 255, 255);
+        }
         return new ScreenFrame(_pixels, _width, _height, stride);
     }
+
+    public bool DrawCursor { get; set; } = true;
 
     public void MoveCursor(int x, int y) { _cursorX = x; _cursorY = y; }
 

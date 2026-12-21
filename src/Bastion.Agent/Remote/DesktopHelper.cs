@@ -107,6 +107,7 @@ internal sealed class HelperSession(
     // Video (nur vom Aufnahme-Thread benutzt).
     private IVideoEncoder? _video;
     private int _videoSettings = -1;
+    private volatile bool _drawCursor = true;
     private byte _activeCodec = RemoteVideoCodec.Jpeg;
     private readonly HashSet<byte> _failedCodecs = [];
     private bool _needKey = true;
@@ -155,6 +156,7 @@ internal sealed class HelperSession(
                             _requestedCodec = msg[5] is >= RemoteVideoCodec.Jpeg and <= RemoteVideoCodec.Av1 ? msg[5] : RemoteVideoCodec.Jpeg;
                         if (msg.Length >= 8)
                             _bitrateKbps = Math.Min(RemoteVideoCodec.MaxKbps, BinaryPrimitives.ReadUInt16LittleEndian(msg.AsSpan(6)) * 100);
+                        _drawCursor = msg.Length < 9 || (msg[8] & RemoteDesktopProtocol.SettingsHideCursor) == 0;
                         Interlocked.Increment(ref _settingsVersion);
                         _refresh = true;
                         break;
@@ -227,6 +229,7 @@ internal sealed class HelperSession(
                     {
                         lastFrame.Restart();
                         var selected = _monitor >= 0 && _monitor < _monitors.Count ? _monitors[_monitor] : null;
+                        capture.DrawCursor = _drawCursor;
                         var frame = _view.Apply(capture.Capture(), selected, _maxHeight);
                         // Nach einer Fehlermeldung die Bildgröße erneut schicken: der Browser blendet die Meldung dann aus.
                         if (frame.Width != width || frame.Height != height || lastError != "")
