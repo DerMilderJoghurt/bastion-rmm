@@ -89,6 +89,17 @@ public sealed class WindowsSessionLauncher : IHelperLauncher
     {
         public int ProcessId => process.Id;
         public void Kill() { try { if (!process.HasExited) process.Kill(); } catch (Exception) { } }
+        public async Task<bool> WaitForExitAsync(TimeSpan timeout)
+        {
+            try
+            {
+                using var cts = new CancellationTokenSource(timeout);
+                await process.WaitForExitAsync(cts.Token);
+                return true;
+            }
+            catch (OperationCanceledException) { return false; }
+            catch (InvalidOperationException) { return true; }
+        }
         public void Dispose() => process.Dispose();
     }
 }

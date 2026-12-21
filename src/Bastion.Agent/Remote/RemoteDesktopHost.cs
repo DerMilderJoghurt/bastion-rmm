@@ -14,6 +14,8 @@ public interface IHelperProcess : IDisposable
 {
     int ProcessId { get; }
     void Kill();
+    /// <summary>Wartet, bis der Helfer von selbst endet. False, wenn die Zeit abläuft.</summary>
+    Task<bool> WaitForExitAsync(TimeSpan timeout);
 }
 
 /// <summary>Startet den Sitzungs-Helfer im richtigen Kontext (Windows: Konsolensitzung).</summary>
@@ -153,7 +155,11 @@ public sealed class RemoteDesktopHost(
             finally
             {
                 link.Pipe = null;
-                helper.Kill();
+                // Erst die Pipe schließen: Der Helfer merkt das, stellt Auflösung, Hintergrundbild und
+                // Animationen zurück und beendet sich. Nur wenn er hängt, wird er abgeschossen.
+                await pipe.DisposeAsync();
+                if (!await helper.WaitForExitAsync(TimeSpan.FromSeconds(5)))
+                    helper.Kill();
             }
         }
     }
@@ -295,6 +301,17 @@ public sealed class ChildProcessLauncher : IHelperLauncher
     {
         public int ProcessId => process.Id;
         public void Kill() { try { if (!process.HasExited) process.Kill(); } catch (Exception) { } }
+        public async Task<bool> WaitForExitAsync(TimeSpan timeout)
+        {
+            try
+            {
+                using var cts = new CancellationTokenSource(timeout);
+                await process.WaitForExitAsync(cts.Token);
+                return true;
+            }
+            catch (OperationCanceledException) { return false; }
+            catch (InvalidOperationException) { return true; }
+        }
         public void Dispose() => process.Dispose();
     }
 }

@@ -3,6 +3,11 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.9.1] - 2026-12-21
+
+### Fixed
+- Remote desktop: after disconnecting, "declutter desktop" (black background, no animations) and a changed screen resolution stayed active. The agent killed the session helper before it could restore them. It now closes the connection first and waits up to 5 seconds for the helper to restore everything.
+
 ## [0.9.0] - 2026-12-21
 
 ### Added

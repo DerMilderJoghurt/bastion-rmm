@@ -3,6 +3,11 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.9.1] - 2026-12-21
+
+### Behoben
+- Fernwartung: Nach dem Trennen blieben „Desktop entschlacken“ (schwarzer Hintergrund, keine Animationen) und eine geänderte Bildschirmauflösung aktiv. Der Agent hat den Sitzungs-Helfer sofort beendet, bevor er zurückstellen konnte. Jetzt schließt er erst die Verbindung und wartet bis zu 5 Sekunden, bis der Helfer alles zurückgestellt hat.
+
 ## [0.9.0] - 2026-12-21
 
 ### Neu
