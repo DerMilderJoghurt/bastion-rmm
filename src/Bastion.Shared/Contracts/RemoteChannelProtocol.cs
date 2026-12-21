@@ -79,9 +79,11 @@ public static class RemoteFilesProtocol
     public const string OpMkdir = "mkdir";
     public const string OpRename = "rename";
     public const string OpDelete = "delete";
+    /// <summary>Desktop des angemeldeten Benutzers (Ziel für Dateien aus dem Fernwartungsfenster).</summary>
+    public const string OpHome = "home";
 
     /// <summary>Operationen, die nur lesen (Recht „Dateien ansehen“).</summary>
-    public static bool IsReadOnly(string? op) => op is OpRoots or OpList or OpDownload;
+    public static bool IsReadOnly(string? op) => op is OpRoots or OpList or OpDownload or OpHome;
 }
 
 /// <param name="Path">Ordner oder Datei. Bei upload/mkdir der Zielordner.</param>
@@ -93,7 +95,7 @@ public sealed record FileEntry(string Name, bool Dir, long Size, DateTimeOffset?
 
 /// <param name="Done">Bei Downloads: true im letzten Paket (nach allen Stücken).</param>
 public sealed record FileResponse(uint Id, bool Ok, string? Error = null, string? Path = null, IReadOnlyList<FileEntry>? Entries = null,
-    long Size = 0, bool Done = true);
+    long Size = 0, bool Done = true, string? User = null);
 
 /// <summary>
 /// Tunnel „URL im Agentennetz öffnen“: Der Server schickt HTTP-Anfragen über den Relay-WebSocket, der Agent stellt sie

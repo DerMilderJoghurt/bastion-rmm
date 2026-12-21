@@ -72,6 +72,10 @@ public sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> log
                 case RemoteFilesProtocol.OpRoots:
                     await ReplyAsync(new FileResponse(r.Id, true, Entries: Roots()), ct);
                     break;
+                case RemoteFilesProtocol.OpHome:
+                    var home = UserDesktop();
+                    await ReplyAsync(new FileResponse(r.Id, true, Path: home.Path, User: home.User), ct);
+                    break;
                 case RemoteFilesProtocol.OpList:
                     var dir = Full(r.Path);
                     await ReplyAsync(new FileResponse(r.Id, true, Path: dir, Entries: List(dir)), ct);
@@ -132,6 +136,27 @@ public sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> log
             || name.Contains('/') || name.Contains('\\') || name.Length > 255)
             throw new ArgumentException("Ungültiger Name.");
         return name;
+    }
+
+    /// <summary>
+    /// Desktop des an der Konsole angemeldeten Benutzers (Windows, auch bei umgeleitetem Desktop), sonst der öffentliche
+    /// Desktop. Linux/macOS: Heimatordner des Dienstes. User = Anzeigename des Benutzers (leer, wenn keiner angemeldet ist).
+    /// </summary>
+    public static (string Path, string User) UserDesktop()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                var session = WindowsDesktopFolder.ConsoleSession();
+                if (WindowsDesktopFolder.Desktop(session) is { } desktop && Directory.Exists(desktop.Path)) return desktop;
+            }
+            catch (Exception) { }
+            var pub = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
+            return (Directory.Exists(pub) ? pub : Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\", "");
+        }
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return (Directory.Exists(home) ? home : "/tmp", "");
     }
 
     private static List<FileEntry> Roots()
@@ -238,4 +263,34 @@ public sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> log
             try { up.Stream.Dispose(); File.Delete(up.Temp); } catch (Exception) { }
         }
     }
+}
+
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+internal static class WindowsDesktopFolder
+{
+    private static readonly Guid FolderDesktop = new("B4BFCC3A-DB2C-424C-B029-7FE99A87C641");
+
+    public static uint ConsoleSession() => WTSGetActiveConsoleSessionId();
+
+    public static (string Path, string User)? Desktop(uint session)
+    {
+        if (session == 0xFFFFFFFF || !WTSQueryUserToken(session, out var token)) return null;
+        try
+        {
+            if (SHGetKnownFolderPath(FolderDesktop, 0, token, out var ptr) != 0) return null;
+            try
+            {
+                var path = System.Runtime.InteropServices.Marshal.PtrToStringUni(ptr) ?? "";
+                using var identity = new System.Security.Principal.WindowsIdentity(token);
+                return (path, identity.Name);
+            }
+            finally { System.Runtime.InteropServices.Marshal.FreeCoTaskMem(ptr); }
+        }
+        finally { CloseHandle(token); }
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern uint WTSGetActiveConsoleSessionId();
+    [System.Runtime.InteropServices.DllImport("wtsapi32.dll", SetLastError = true)] private static extern bool WTSQueryUserToken(uint sessionId, out IntPtr token);
+    [System.Runtime.InteropServices.DllImport("shell32.dll")] private static extern int SHGetKnownFolderPath(in Guid id, uint flags, IntPtr token, out IntPtr path);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
 }

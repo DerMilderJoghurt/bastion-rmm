@@ -161,7 +161,7 @@ public sealed partial class DetailsModel(
     }
 
     /// <summary>Startet eine Fernwartungssitzung und öffnet die Ansicht.</summary>
-    public async Task<IActionResult> OnPostRemoteAsync(Guid id, CancellationToken ct)
+    public async Task<IActionResult> OnPostRemoteAsync(Guid id, int? monitor, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.RemoteView, track: false, ct);
         if (agent is null) return denied!;
@@ -177,7 +177,7 @@ public sealed partial class DetailsModel(
         await hub.Clients.Group(AgentHub.GroupFor(id)).StartRemoteDesktop(new RemoteDesktopRequest(session.Id, user));
         await audit.WriteAsync("remote.start", agent.Hostname, viewOnly ? "nur ansehen" : "mit Steuerung", ct);
         logger.LogInformation("Fernwartung {Session} für {Host} ({AgentId}) gestartet von {User}", session.Id, agent.Hostname, id, user);
-        return RedirectToPage("Remote", new { id, session = session.Id });
+        return RedirectToPage("Remote", new { id, session = session.Id, monitor = monitor is >= -1 and < 16 ? monitor : null });
     }
 
     /// <summary>Angebotene Update-Version, falls der Agent älter ist als die Pakete auf dem Server.</summary>

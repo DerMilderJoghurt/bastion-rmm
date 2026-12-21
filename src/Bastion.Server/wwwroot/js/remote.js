@@ -205,6 +205,21 @@
             option(-1, monitors.length > 1 ? `Alle Monitore` : 'Ganzer Bildschirm', info.monitor === -1),
             ...monitors.map(m => option(m.index, `${m.index + 1}: ${m.name || 'Monitor'} (${m.width}×${m.height}${m.primary ? ', Hauptmonitor' : ''})`, m.index === info.monitor)));
         row('monitor').hidden = monitors.length < 2;
+        const multi = root.querySelector('[data-remote-monitor-windows]');
+        if (multi) multi.hidden = monitors.length < 2;
+        // Fenster für einen bestimmten Monitor (aus „Jeden Monitor in eigenem Fenster“): einmalig umschalten.
+        if (first && root.dataset.monitor !== '' && Number(root.dataset.monitor) !== info.monitor
+            && monitors.some(m => m.index === Number(root.dataset.monitor))) {
+            const v = msg(T.SelectMonitor, 1);
+            v.setInt8(1, Number(root.dataset.monitor));
+            send(v.buffer);
+        }
+        const badge = root.querySelector('[data-remote-monitor-badge]');
+        if (badge) {
+            badge.hidden = monitors.length < 2 || info.monitor < 0;
+            badge.textContent = `Monitor ${info.monitor + 1}`;
+            if (info.monitor >= 0) document.title = document.title.replace(/^(Monitor \d+ · )?/, `Monitor ${info.monitor + 1} · `);
+        }
         // Auflösung am Gerät
         const res = set('resolution');
         if (res) {
@@ -353,18 +368,40 @@
     // Tasten in Reihenfolge senden; Strg+V wartet kurz, bis die lokale Zwischenablage gelesen ist.
     let keyChain = Promise.resolve();
     const queue = fn => { keyChain = keyChain.then(fn).catch(() => { }); };
-    canvas.addEventListener('keydown', ev => {
+    // Strg+V: Das Paste-Ereignis des Browsers liefert Text oder kopierte Dateien (ohne Rückfrage nach Berechtigung).
+    let pasteWaiter = null;
+    canvas.addEventListener('paste', ev => {
+        if (!pasteWaiter) return;
         ev.preventDefault();
+        const files = [...(ev.clipboardData?.files || [])];
+        pasteWaiter(files.length ? { files } : { text: ev.clipboardData?.getData('text/plain') ?? '' });
+    });
+    canvas.addEventListener('keydown', ev => {
+        const isPaste = ev.code === 'KeyV' && (ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.repeat;
+        // Strg+V nicht abfangen, damit der Browser das Paste-Ereignis auslöst.
+        if (!isPaste) ev.preventDefault();
         pressed.add(ev.code);
-        const paste = ev.code === 'KeyV' && (ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.repeat
-            && set('clipboard')?.checked && displayInfo?.canClipboard;
-        if (paste) {
+        const sync = set('clipboard')?.checked && displayInfo?.canClipboard;
+        if (isPaste && (sync || window.bastionRemoteFiles?.canUpload)) {
+            const got = new Promise(resolve => {
+                pasteWaiter = resolve;
+                setTimeout(() => resolve(null), 250);
+            }).finally(() => { pasteWaiter = null; });
             queue(async () => {
-                const text = await localClipboard();
-                if (text) sendText(T.ClipboardSet, text);
+                const clip = await got;
+                if (clip?.files) {
+                    // Kopierte Dateien: auf das Gerät übertragen statt Strg+V weiterzugeben.
+                    window.bastionRemoteFiles?.upload(clip.files);
+                    return;
+                }
+                if (sync) {
+                    const text = clip ? clip.text : await localClipboard();
+                    if (text) sendText(T.ClipboardSet, text);
+                }
                 key(ev.code, true);
             });
         } else {
+            if (isPaste) ev.preventDefault();
             queue(() => key(ev.code, true));
         }
     });
@@ -435,6 +472,30 @@
         const v = msg(T.SelectMonitor, 1);
         v.setInt8(1, Number(set('monitor').value));
         send(v.buffer);
+    });
+    // Jeder weitere Monitor bekommt ein eigenes Fenster (eigene Sitzung). Mit der Fensterverwaltung des Browsers
+    // (Chrome/Edge) landen die Fenster gleich auf den eigenen Bildschirmen, sonst versetzt.
+    root.querySelector('[data-remote-monitor-windows]')?.addEventListener('click', async () => {
+        const monitors = displayInfo?.monitors || [];
+        if (monitors.length < 2) return;
+        const mine = displayInfo.monitor >= 0 ? displayInfo.monitor : monitors[0].index;
+        if (displayInfo.monitor < 0) {
+            const v = msg(T.SelectMonitor, 1);
+            v.setInt8(1, mine);
+            send(v.buffer);
+        }
+        let screens = [];
+        try { screens = (await window.getScreenDetails?.())?.screens ?? []; } catch { screens = []; }
+        const others = monitors.filter(m => m.index !== mine);
+        others.forEach((m, i) => {
+            const s = screens[i + 1];
+            const w = s ? s.availWidth : Math.min(screen.availWidth, 1280), h = s ? s.availHeight : Math.min(screen.availHeight, 800);
+            const left = s ? s.availLeft : 60 + 40 * (i + 1), top = s ? s.availTop : 60 + 40 * (i + 1);
+            window.open(`${location.pathname}?monitor=${m.index}`, `bastion-remote-${root.dataset.device.replaceAll('-', '')}-m${m.index}`,
+                `popup=yes,width=${w},height=${h},left=${left},top=${top}`);
+        });
+        root.querySelector('details.remote-menu[open]')?.removeAttribute('open');
+        toast(screens.length > 1 ? 'Fenster für die weiteren Monitore geöffnet' : 'Fenster geöffnet: einfach auf deine anderen Bildschirme ziehen');
     });
     onSetting('session', () => {
         const value = set('session').value;

@@ -1,32 +1,67 @@
+using Bastion.Server.Agents;
 using Bastion.Server.Data;
 using Bastion.Server.Remote;
+using Bastion.Server.Users;
+using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Pages.Devices;
 
-public sealed class RemoteModel(BastionDbContext db, RemoteSessionStore sessions, Bastion.Server.Users.UserAccess access) : PageModel
+public sealed class RemoteModel(
+    BastionDbContext db,
+    RemoteSessionStore sessions,
+    UserAccess access,
+    AgentConnectionTracker tracker,
+    IHubContext<AgentHub, IAgentHubClient> hub,
+    AuditLog audit) : PageModel
 {
     public bool ViewOnly { get; private set; }
 
     public AgentEntity Device { get; private set; } = new();
     public Guid SessionId { get; private set; }
+    /// <summary>Monitor, den dieses Fenster zeigen soll (eigenes Fenster pro Monitor), sonst null.</summary>
+    public int? Monitor { get; private set; }
+    public bool CanFiles { get; private set; }
+    public bool CanEditFiles { get; private set; }
 
-    public async Task<IActionResult> OnGetAsync(Guid id, Guid session, CancellationToken ct)
+    public async Task<IActionResult> OnGetAsync(Guid id, Guid session, int? monitor, CancellationToken ct)
     {
-        var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id, ct);
+        var agent = await db.Agents.AsNoTracking().Include(a => a.Site).FirstOrDefaultAsync(a => a.Id == id, ct);
         if (agent is null) return NotFound();
+        Monitor = monitor is >= -1 and < 16 ? monitor : null;
 
-        // Abgelaufene, schon benutzte oder fremde Sitzung (z. B. F5): im selben Fenster neu verbinden.
+        // Abgelaufene, schon benutzte oder fremde Sitzung (z. B. F5 oder ein weiteres Monitor-Fenster): neu verbinden.
         var s = sessions.Find(session);
         if (s is null || s.ViewerClaimed || s.AgentId != id || s.UserId is { } owner && owner != access.UserId)
             return Partial("_Reconnect", new Shared.ReconnectView($"Fernwartung · {agent.Hostname}",
-                Url.Page("Details", "Remote", new { id })!, []));
+                Url.Page("Details", "Remote", new { id })!, Monitor is { } m ? [("monitor", m.ToString())] : []));
 
+        var rights = await access.GetAsync(ct);
+        CanFiles = rights.Has(Permissions.FilesView, agent.Site?.CustomerId);
+        CanEditFiles = rights.Has(Permissions.FilesEdit, agent.Site?.CustomerId);
         Device = agent;
         SessionId = s.Id;
         ViewOnly = s.ViewOnly;
         return Page();
+    }
+
+    /// <summary>Dateiübertragung im Fernwartungsfenster: eigener Dateikanal, Antwort als JSON.</summary>
+    public async Task<IActionResult> OnPostFilesSessionAsync(Guid id, CancellationToken ct)
+    {
+        var agent = await db.Agents.AsNoTracking().Include(a => a.Site).FirstOrDefaultAsync(a => a.Id == id, ct);
+        if (agent is null) return NotFound();
+        var rights = await access.GetAsync(ct);
+        if (!rights.Has(Permissions.DevicesView, agent.Site?.CustomerId)) return NotFound();
+        if (!rights.Has(Permissions.FilesView, agent.Site?.CustomerId)) return Forbid();
+        if (!tracker.IsConnected(id)) return new JsonResult(new { ok = false, message = "Das Gerät ist offline." });
+        var readOnly = !rights.Has(Permissions.FilesEdit, agent.Site?.CustomerId);
+        var user = User.Identity?.Name ?? "unbekannt";
+        var session = sessions.Create(id, user, access.UserId, readOnly, RemoteChannelKinds.Files, agent.Hostname);
+        await hub.Clients.Group(AgentHub.GroupFor(id)).StartChannel(new RemoteChannelRequest(session.Id, RemoteChannelKinds.Files, user));
+        await audit.WriteAsync("files.start", agent.Hostname, readOnly ? "aus der Fernwartung, nur lesen" : "aus der Fernwartung", ct);
+        return new JsonResult(new { ok = true, session = session.Id.ToString("N"), readOnly });
     }
 }

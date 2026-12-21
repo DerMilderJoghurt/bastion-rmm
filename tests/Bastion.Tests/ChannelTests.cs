@@ -9,6 +9,7 @@ public class ChannelTests
     [InlineData("roots", true)]
     [InlineData("list", true)]
     [InlineData("download", true)]
+    [InlineData("home", true)]
     [InlineData("upload", false)]
     [InlineData("delete", false)]
     [InlineData("rename", false)]
@@ -92,5 +93,12 @@ public class ChannelTests
         foreach (var key in new[] { Bastion.Server.Users.Permissions.EventsView, Bastion.Server.Users.Permissions.RegistryView, Bastion.Server.Users.Permissions.RegistryEdit })
             Assert.True(Bastion.Server.Users.Permissions.IsKnown(key));
         Assert.Contains(Bastion.Server.Users.Permissions.RegistryView, Bastion.Server.Users.Permissions.Find(Bastion.Server.Users.Permissions.RegistryEdit)!.Implies);
+    }
+
+    [Fact]
+    public void UserDesktopExists()
+    {
+        var (path, _) = FilesChannel.UserDesktop();
+        Assert.True(Directory.Exists(path));
     }
 }

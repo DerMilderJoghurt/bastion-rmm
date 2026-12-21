@@ -61,7 +61,7 @@ public static class RelayEndpoints
                 catch (System.Text.Json.JsonException) { return false; }
                 if (request is null) return false;
                 if (session.ViewOnly && !RemoteFilesProtocol.IsReadOnly(request.Op)) return false;
-                if (request.Op is RemoteFilesProtocol.OpRoots or RemoteFilesProtocol.OpList) return true;
+                if (request.Op is RemoteFilesProtocol.OpRoots or RemoteFilesProtocol.OpList or RemoteFilesProtocol.OpHome) return true;
                 var details = request.Op switch
                 {
                     RemoteFilesProtocol.OpUpload or RemoteFilesProtocol.OpMkdir => $"{request.Path} → {request.Name}",

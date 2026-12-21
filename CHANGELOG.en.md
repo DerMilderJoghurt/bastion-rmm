@@ -3,6 +3,16 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.13.0] - 2026-12-21
+
+### Added
+- Remote desktop: transfer files without leaving the window. Drag files onto the screen, paste them with Ctrl+V (files copied in Explorer) or pick them with "Upload files": they land on the signed-in user's desktop or in the chosen folder. "Files" side panel with a folder list; double-click downloads a file from the device (browsers cannot put files into the local clipboard).
+- Remote desktop: "Each monitor in its own window" in the gear menu. Every further monitor of the device opens in its own window; with the window management API of Chrome/Edge directly on your other screens. The mouse simply moves over when you move it into the next window. Title and badge show which monitor it is.
+- Ctrl+V now uses the browser's paste event: text arrives without a permission prompt, copied files are transferred.
+
+### Notes
+- Uploading requires the "edit files" permission, the side panel "view files". Transfers are written to the audit log like in the file browser.
+
 ## [0.12.0] - 2026-12-21
 
 ### Added

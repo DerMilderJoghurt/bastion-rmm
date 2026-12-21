@@ -3,6 +3,16 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.13.0] - 2026-12-21
+
+### Neu
+- Fernwartung: Dateien übertragen, ohne das Fenster zu wechseln. Dateien auf das Bild ziehen, mit Strg+V einfügen (im Explorer kopierte Dateien) oder über „Dateien hochladen“ auswählen: Sie landen auf dem Desktop des angemeldeten Benutzers bzw. im gewählten Ordner. Seitenleiste „Dateien“ mit Ordnerliste; Doppelklick lädt eine Datei vom Gerät herunter (Browser können Dateien nicht in die lokale Zwischenablage legen).
+- Fernwartung: „Jeden Monitor in eigenem Fenster“ im Zahnrad-Menü. Jeder weitere Monitor des Geräts öffnet sich in einem eigenen Fenster; mit der Fensterverwaltung von Chrome/Edge direkt auf deinen weiteren Bildschirmen. Die Maus wechselt einfach mit, wenn du sie ins nächste Fenster bewegst. Titel und Kennzeichnung zeigen, welcher Monitor es ist.
+- Strg+V nutzt jetzt das Einfüge-Ereignis des Browsers: Text kommt ohne Berechtigungsabfrage an, kopierte Dateien werden übertragen.
+
+### Hinweise
+- Hochladen braucht das Recht „Dateien bearbeiten“, die Seitenleiste „Dateien ansehen“. Übertragungen landen wie im Dateibrowser im Protokoll.
+
 ## [0.12.0] - 2026-12-21
 
 ### Neu

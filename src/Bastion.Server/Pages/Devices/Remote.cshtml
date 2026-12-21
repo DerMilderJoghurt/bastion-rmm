@@ -6,7 +6,9 @@
     var control = !Model.ViewOnly;
 }
 
-<div class="remote" data-remote data-session="@Model.SessionId.ToString("N")" data-back="/devices/@Model.Device.Id" data-view-only="@(Model.ViewOnly ? "1" : "0")">
+<div class="remote" data-remote data-session="@Model.SessionId.ToString("N")" data-back="/devices/@Model.Device.Id" data-view-only="@(Model.ViewOnly ? "1" : "0")"
+     data-monitor="@(Model.Monitor?.ToString() ?? "")" data-device="@Model.Device.Id">
+    @Html.AntiForgeryToken()
     <div class="remote-bar">
         <a class="icon-button" href="/devices/@Model.Device.Id" title="Zurück zum Gerät" aria-label="Zurück zum Gerät" data-remote-back>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
@@ -15,6 +17,7 @@
         <span class="status" data-remote-state>Verbinde …</span>
         <span class="remote-stats mono" data-remote-info></span>
         <span class="remote-timer mono" data-remote-timer data-tip="Dauer der Sitzung"></span>
+        <span class="badge" data-remote-monitor-badge hidden></span>
         @if (Model.ViewOnly)
         {
             <span class="badge" data-tip="Du darfst diesen Bildschirm nur ansehen, nicht steuern.">Nur ansehen</span>
@@ -87,6 +90,8 @@
                 <label data-row="monitor" hidden>Monitor
                     <select data-set="monitor"></select>
                 </label>
+                <button type="button" class="button secondary" data-row="monitor-windows" data-remote-monitor-windows hidden
+                        data-tip="Öffnet für jeden weiteren Monitor ein eigenes Fenster. Leg sie auf deine Bildschirme, die Maus wechselt dann einfach mit.">Jeden Monitor in eigenem Fenster</button>
                 <label data-row="session" hidden>Ziel-Sitzung
                     <select data-set="session"></select>
                 </label>
@@ -102,15 +107,54 @@
                 }
             </div>
         </details>
+        @if (Model.CanFiles)
+        {
+            <button type="button" class="icon-button" data-remote-files-toggle data-tip="Dateien übertragen" aria-label="Dateien übertragen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M12 10v6M9 13l3-3 3 3" /></svg>
+            </button>
+        }
         <button type="button" class="icon-button" data-remote-fullscreen data-tip="Vollbild" aria-label="Vollbild">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
         </button>
         <button type="button" class="button danger" data-remote-close>Trennen</button>
     </div>
+    <div class="remote-main">
     <div class="remote-stage fit" data-remote-stage>
         <canvas tabindex="0" data-remote-canvas width="0" height="0" aria-label="Bildschirm des Geräts"></canvas>
         <div class="remote-overlay" data-remote-overlay>Warte auf das Gerät …</div>
         <div class="remote-toast" data-remote-toast hidden></div>
+        @if (Model.CanEditFiles)
+        {
+            <div class="remote-dropzone" data-remote-dropzone hidden>Dateien ablegen, um sie auf das Gerät zu kopieren<small data-remote-drop-target></small></div>
+        }
+    </div>
+    @if (Model.CanFiles)
+    {
+        <aside class="remote-files card" data-remote-files data-can-upload="@(Model.CanEditFiles ? "1" : "0")" hidden>
+            <div class="remote-files-head">
+                <strong>Dateien</strong>
+                <span class="muted" data-rf-user></span>
+                <span class="remote-spacer"></span>
+                <button type="button" class="icon-button" data-rf-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+            </div>
+            <form class="remote-files-path" data-rf-path-form>
+                <button type="button" class="icon-button" data-rf-up data-tip="Übergeordneter Ordner" aria-label="Übergeordneter Ordner"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
+                <button type="button" class="icon-button" data-rf-home data-tip="Desktop des Benutzers" aria-label="Desktop des Benutzers"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></svg></button>
+                <input class="mono" data-rf-path spellcheck="false" aria-label="Zielordner" />
+            </form>
+            <ul class="remote-files-list" data-rf-list></ul>
+            @if (Model.CanEditFiles)
+            {
+                <label class="button secondary remote-files-upload">Dateien hochladen<input type="file" multiple hidden data-rf-upload /></label>
+                <p class="muted remote-files-hint">Oder Dateien auf das Bild ziehen bzw. mit Strg+V einfügen. Sie landen im angezeigten Ordner. Doppelklick lädt eine Datei vom Gerät herunter.</p>
+            }
+            else
+            {
+                <p class="muted remote-files-hint">Doppelklick lädt eine Datei vom Gerät herunter.</p>
+            }
+            <div class="remote-files-transfers" data-rf-transfers></div>
+        </aside>
+    }
     </div>
     @if (Model.ViewOnly)
     {
@@ -142,4 +186,5 @@
     }
 </div>
 
+<script src="~/js/remote-files.js" asp-append-version="true"></script>
 <script src="~/js/remote.js" asp-append-version="true"></script>
