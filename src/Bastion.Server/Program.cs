@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -17,6 +18,25 @@ builder.Services.Configure<BastionOptions>(builder.Configuration.GetSection(Bast
 
 // ---- Kestrel: HTTP und HTTPS. Ohne eigenes Zertifikat wird ein selbstsigniertes erzeugt. ----
 var tls = builder.Configuration.GetSection(TlsOptions.SectionName).Get<TlsOptions>() ?? new TlsOptions();
+
+// Kompatibilität mit älteren Compose-Dateien: ASPNETCORE_Kestrel__Certificates__Default__* und
+// ASPNETCORE_HTTPS_PORTS/URLS übernehmen wir als Pfade, lassen Kestrel aber nicht selbst danach greifen.
+// Sonst stürzt der Server ab, wenn die Datei fehlt, obwohl ein selbstsigniertes Zertifikat bereitsteht.
+var legacyCertPath = builder.Configuration["Kestrel:Certificates:Default:Path"];
+var legacyKeyPath = builder.Configuration["Kestrel:Certificates:Default:KeyPath"];
+if (!string.IsNullOrEmpty(legacyCertPath) && builder.Configuration["Bastion:Tls:CertificatePath"] is null)
+    tls.CertificatePath = legacyCertPath;
+if (!string.IsNullOrEmpty(legacyKeyPath) && builder.Configuration["Bastion:Tls:KeyPath"] is null)
+    tls.KeyPath = legacyKeyPath;
+builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+{
+    ["Kestrel:Certificates:Default:Path"] = "",
+    ["Kestrel:Certificates:Default:KeyPath"] = "",
+    ["Kestrel:Certificates:Default:Password"] = "",
+    ["HTTPS_PORTS"] = "",
+    ["HTTP_PORTS"] = "",
+    ["URLS"] = "",
+});
 using var startupLoggerFactory = LoggerFactory.Create(l => l.AddConsole());
 var certificates = new CertificateProvider(tls, startupLoggerFactory.CreateLogger("Bastion.Tls"));
 builder.Services.AddSingleton(certificates);
@@ -26,8 +46,11 @@ builder.WebHost.ConfigureKestrel(kestrel =>
     if (tls.Enabled)
     {
         certificates.GetCertificate(); // beim Start laden bzw. erzeugen, damit der Fingerabdruck im Log steht
-        kestrel.ListenAnyIP(tls.HttpsPort, listen =>
-            listen.UseHttps(https => https.ServerCertificateSelector = (_, _) => certificates.GetCertificate()));
+        // Überladung mit fertigen Optionen: liest keine Zertifikate aus der Konfiguration.
+        kestrel.ListenAnyIP(tls.HttpsPort, listen => listen.UseHttps(new HttpsConnectionAdapterOptions
+        {
+            ServerCertificateSelector = (_, _) => certificates.GetCertificate(),
+        }));
     }
 });
 
