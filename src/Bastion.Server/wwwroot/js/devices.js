@@ -30,8 +30,15 @@
     const problem = r => r.outdated || r.problems > 0 || r.removing;
     const Quick = {
         workstation: r => r.class === 'Workstation', server: r => r.class === 'Server', online: r => r.online,
-        problems: problem, maintenance: r => r.maintenance,
+        problems: problem, maintenance: r => r.maintenance, updates: r => r.updates > 0, offline: r => !r.online,
     };
+    // Sprung aus dem Cockpit: /?quick=server,offline setzt nur diese Schnellfilter.
+    const fromUrl = new URLSearchParams(location.search).get('quick');
+    if (fromUrl) {
+        state = Object.assign(Default(), { quick: fromUrl.split(',').filter(q => q in Quick) });
+        save();
+        history.replaceState(null, '', location.pathname + location.search.replace(/[?&]quick=[^&]*/, '').replace(/^&/, '?'));
+    }
 
     function passes(r, skipCol) {
         if (state.quick.includes('workstation') && state.quick.includes('server')) { if (!(Quick.workstation(r) || Quick.server(r))) return false; }
@@ -65,6 +72,7 @@
         document.querySelectorAll('[data-quick]').forEach(b => {
             const q = b.dataset.quick;
             b.classList.toggle('active', state.quick.includes(q));
+            if (q === 'offline') b.hidden = !state.quick.includes(q);
             b.querySelector('[data-count]').textContent = `(${rows.filter(Quick[q]).length})`;
         });
         $('[data-dev-q]').value = state.q;
@@ -118,6 +126,7 @@
         const ip = el('td', 'mono', r.ip || r.publicIp || '–'); if (r.publicIp && r.ip) ip.dataset.tip = `Öffentliche IP: ${r.publicIp}`; tr.append(ip);
         const ag = el('td'); const av = el('span', 'badge mono' + (r.outdated ? ' warn' : ''), r.agent || '–');
         if (r.outdated) av.dataset.tip = 'Agent veraltet'; ag.append(av);
+        if (r.updates > 0) { const u = el('span', 'badge upd', `↑ ${r.updates}`); u.dataset.tip = `${r.updates} Update${r.updates === 1 ? '' : 's'} ausstehend`; ag.append(' ', u); }
         if (r.problems > 0) { const p = el('span', 'badge bad', `${r.problems} Problem${r.problems === 1 ? '' : 'e'}`); p.dataset.tip = 'Wiederholte Fehler im Agent, Details auf der Geräteseite'; ag.append(' ', p); }
         tr.append(ag);
         tr.append(el('td', 'nowrap', text.seen(r)));

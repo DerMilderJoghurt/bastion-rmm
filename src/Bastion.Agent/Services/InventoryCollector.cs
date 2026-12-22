@@ -6,7 +6,8 @@ using Bastion.Shared.Contracts;
 namespace Bastion.Agent.Services;
 
 /// <summary>Sammelt das Basis-Inventar des Geräts.</summary>
-public sealed class InventoryCollector(IPlatformInfo platform, ILogger<InventoryCollector> logger, Bastion.Agent.Actions.LogBuffer? log = null)
+public sealed class InventoryCollector(IPlatformInfo platform, ILogger<InventoryCollector> logger, Bastion.Agent.Actions.LogBuffer? log = null,
+    Bastion.Agent.Actions.UpdateManager? updates = null)
 {
     public static string AgentVersion { get; } =
         typeof(InventoryCollector).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
@@ -38,6 +39,7 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
     private AgentHealthDto Health()
     {
         var reasons = Safe(DeviceHealth.RebootReasons, (IReadOnlyList<string>?)null);
+        var counts = updates is null ? ((int?)null, (int?)null) : Safe(updates.Counts, ((int?)null, (int?)null));
         return new AgentHealthDto(
             WindowsUpdate: Safe(DeviceHealth.WindowsUpdateMode, null),
             RebootPending: reasons is null ? null : reasons.Count > 0,
@@ -46,7 +48,9 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             HyperV: Safe(DeviceHealth.HyperV, null),
             Server: Safe(DeviceHealth.IsServer, null),
             Docker: Safe(DeviceHealth.Docker, null),
-            Proxmox: Safe(DeviceHealth.Proxmox, null));
+            Proxmox: Safe(DeviceHealth.Proxmox, null),
+            OsUpdates: counts.Item1,
+            AppUpdates: counts.Item2);
     }
 
     private T Safe<T>(Func<T> query, T fallback)

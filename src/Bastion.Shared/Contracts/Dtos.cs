@@ -80,7 +80,9 @@ public sealed record AgentHealthDto(
     bool? HyperV = null,
     bool? Server = null,
     bool? Docker = null,
-    bool? Proxmox = null);
+    bool? Proxmox = null,
+    int? OsUpdates = null,
+    int? AppUpdates = null);
 
 /// <summary>Wiederkehrende Warnung oder wiederkehrender Fehler aus dem Agent-Log.</summary>
 public sealed record AgentProblemDto(string Level, string Source, string Message, int Count, DateTimeOffset LastUtc);

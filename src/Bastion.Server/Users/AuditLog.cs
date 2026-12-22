@@ -82,6 +82,7 @@ public sealed class AuditLog(BastionDbContext db, IHttpContextAccessor http, Tim
         "files.upload" => "Datei hochgeladen",
         "files.mkdir" => "Ordner angelegt",
         "files.rename" => "Umbenannt",
+        "files.attrs" => "Attribute geändert",
         "files.copy" => "Kopiert",
         "files.move" => "Verschoben",
         "files.zip" => "Als ZIP gepackt",

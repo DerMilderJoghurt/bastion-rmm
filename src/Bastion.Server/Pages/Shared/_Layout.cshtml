@@ -17,7 +17,7 @@
     var navGroups = new[]
     {
         new NavGroup("overview", "Überblick", "M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z", [
-            new("Cockpit", null, "M12 13l4-4M4 18a8 8 0 1 1 16 0", "", devices),
+            new("Cockpit", "/cockpit", "M12 13l4-4M4 18a8 8 0 1 1 16 0", ActiveAny("/cockpit"), devices),
             new("Alarme", null, "M12 3l9 16H3zM12 10v4M12 17h.01", "", devices),
             new("Activity Feed", "/audit", "M3 12h4l3-8 4 16 3-8h4", ActiveAny("/audit"), Global(Bastion.Server.Users.Permissions.AuditView)),
         ]),

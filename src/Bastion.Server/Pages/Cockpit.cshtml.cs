@@ -1,0 +1,104 @@
+using Bastion.Server.Agents;
+using Bastion.Server.Data;
+using Bastion.Server.Users;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace Bastion.Server.Pages;
+
+/// <summary>
+/// Cockpit (ab 0.27.0): Kennzahlen über alle Geräte, die der Benutzer sehen darf, Heartbeat-Verlauf der
+/// letzten 24 Stunden und Status-Verteilung. Alarme folgen mit den Checks.
+/// </summary>
+public sealed class CockpitModel(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options, UserAccess userAccess) : PageModel
+{
+    public const int PeriodDays = 30;
+
+    public string DisplayName { get; private set; } = "";
+    public int Total { get; private set; }
+    public int Online { get; private set; }
+    public int ServersOffline { get; private set; }
+    public int ClientsOffline { get; private set; }
+    public int Maintenance { get; private set; }
+    public int NeverSeen { get; private set; }
+    public int Impaired { get; private set; }
+    public int Outdated { get; private set; }
+    public int NewDevices { get; private set; }
+    /// <summary>Null, wenn der Benutzer nicht alle Geräte sieht (das Protokoll kennt keine Kunden).</summary>
+    public int? RemovedDevices { get; private set; }
+    public int? Customers { get; private set; }
+    public int OsUpdates { get; private set; }
+    public int AppUpdates { get; private set; }
+    public int UpdateDevices { get; private set; }
+    public bool UpdatesKnown { get; private set; }
+
+    /// <summary>Stundenwerte der letzten 24 Stunden: Beginn der Stunde (UTC) und Zahl der Geräte, die darin online waren.</summary>
+    public IReadOnlyList<(DateTimeOffset Hour, int Online)> Heartbeats { get; private set; } = [];
+
+    public async Task<IActionResult> OnGetAsync(CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (!access.HasAny(Permissions.DevicesView)) return Redirect("/");
+        DisplayName = User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "";
+
+        var now = DateTimeOffset.UtcNow;
+        var cutoff = now - options.Value.OfflineAfter;
+        var agents = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView)
+            .Select(a => new { a.Id, a.OsPlatform, a.DeviceType, a.DeviceTypeOverride, a.LastSeenUtc, a.CreatedUtc, a.MaintenanceUntilUtc, a.HealthJson, a.AgentVersion })
+            .ToListAsync(ct);
+        Total = agents.Count;
+        foreach (var a in agents)
+        {
+            var online = tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff;
+            var type = new AgentEntity { OsPlatform = a.OsPlatform, DeviceType = a.DeviceType, DeviceTypeOverride = a.DeviceTypeOverride }.EffectiveDeviceType;
+            if (online) Online++;
+            else if (type == "Server") ServersOffline++;
+            else ClientsOffline++;
+            if (a.MaintenanceUntilUtc > now) Maintenance++;
+            if (a.LastSeenUtc is null) NeverSeen++;
+            if (IndexModel.ProblemCount(a.HealthJson) > 0) Impaired++;
+            if (IndexModel.IsOutdated(a.AgentVersion)) Outdated++;
+            if (a.CreatedUtc > now.AddDays(-PeriodDays)) NewDevices++;
+            if (Health(a.HealthJson) is { } h && (h.OsUpdates is not null || h.AppUpdates is not null))
+            {
+                UpdatesKnown = true;
+                OsUpdates += h.OsUpdates ?? 0;
+                AppUpdates += h.AppUpdates ?? 0;
+                if ((h.OsUpdates ?? 0) + (h.AppUpdates ?? 0) > 0) UpdateDevices++;
+            }
+        }
+        if (access.HasAny(Permissions.CustomersView))
+            Customers = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersView).CountAsync(ct);
+        if (access.HasGlobal(Permissions.DevicesView))
+        {
+            var since = now.AddDays(-PeriodDays);
+            RemovedDevices = await db.AuditLog.AsNoTracking().CountAsync(e => e.TimeUtc > since && (e.Action == "device.remove" || e.Action == "device.uninstall"), ct);
+        }
+
+        // Heartbeats: je Stunde die Geräte, die in dieser Stunde verbunden waren.
+        var ids = agents.Select(a => a.Id).ToHashSet();
+        var start = new DateTimeOffset(now.Year, now.Month, now.Day, now.Hour, 0, 0, TimeSpan.Zero).AddHours(-23);
+        var periods = await db.Availability.AsNoTracking()
+            .Where(p => p.EndUtc == null || p.EndUtc > start)
+            .Select(p => new { p.AgentId, p.StartUtc, p.EndUtc })
+            .ToListAsync(ct);
+        var visible = periods.Where(p => ids.Contains(p.AgentId)).ToList();
+        Heartbeats = Enumerable.Range(0, 24).Select(i =>
+        {
+            var from = start.AddHours(i);
+            var to = from.AddHours(1);
+            var count = visible.Where(p => p.StartUtc < to && (p.EndUtc ?? now) > from).Select(p => p.AgentId).Distinct().Count();
+            return (from, count);
+        }).ToList();
+        return Page();
+    }
+
+    private static Bastion.Shared.Contracts.AgentHealthDto? Health(string? json)
+    {
+        if (string.IsNullOrEmpty(json)) return null;
+        try { return System.Text.Json.JsonSerializer.Deserialize<Bastion.Shared.Contracts.AgentHealthDto>(json); }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
+}

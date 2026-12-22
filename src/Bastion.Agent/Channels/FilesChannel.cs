@@ -164,7 +164,23 @@ public sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> log
                 {
                     var path = Full(r.Path);
                     Background(r.Id, ct, token => new FileResponse(r.Id, true, Path: path,
-                        Properties: FileOperations.Properties(path, TimeSpan.FromSeconds(30), token)));
+                        Properties: FileOperations.Properties(path, TimeSpan.FromSeconds(30), token, computeSize: false)));
+                    break;
+                }
+                case RemoteFilesProtocol.OpSize:
+                {
+                    var path = Full(r.Path);
+                    Background(r.Id, ct, token => new FileResponse(r.Id, true, Path: path,
+                        Properties: FileOperations.Properties(path, TimeSpan.FromMinutes(2), token)));
+                    break;
+                }
+                case RemoteFilesProtocol.OpAttributes:
+                {
+                    var path = Full(r.Path);
+                    FileOperations.SetAttributes(path, r.ReadOnly, r.Hidden);
+                    logger.LogInformation("Dateibrowser: Attribute {Path} schreibgeschützt={ReadOnly} versteckt={Hidden}", path, r.ReadOnly, r.Hidden);
+                    await ReplyAsync(new FileResponse(r.Id, true, Path: path,
+                        Properties: FileOperations.Properties(path, TimeSpan.Zero, ct, computeSize: false)), ct);
                     break;
                 }
                 default:

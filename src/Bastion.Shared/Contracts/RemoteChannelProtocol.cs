@@ -97,9 +97,13 @@ public static class RemoteFilesProtocol
     public const string OpUsage = "usage";
     /// <summary>Eigenschaften einer Datei oder eines Ordners.</summary>
     public const string OpProperties = "properties";
+    /// <summary>Größe eines Ordners rekursiv berechnen (ab 0.27.0; Eigenschaften rechnen Ordner nicht mehr sofort).</summary>
+    public const string OpSize = "size";
+    /// <summary>Attribute setzen (ab 0.27.0): ReadOnly, Hidden (nur Windows).</summary>
+    public const string OpAttributes = "attrs";
 
     /// <summary>Operationen, die nur lesen (Recht „Dateien ansehen“).</summary>
-    public static bool IsReadOnly(string? op) => op is OpRoots or OpList or OpDownload or OpHome or OpDownloadZip or OpUsage or OpProperties;
+    public static bool IsReadOnly(string? op) => op is OpRoots or OpList or OpDownload or OpHome or OpDownloadZip or OpUsage or OpProperties or OpSize;
 }
 
 /// <param name="Path">Ordner oder Datei. Bei upload/mkdir der Zielordner.</param>
@@ -108,11 +112,16 @@ public static class RemoteFilesProtocol
 /// <param name="Paths">Mehrere Quellen (copy, move, zip, downloadzip).</param>
 /// <param name="Target">Zielordner (copy, move, zip).</param>
 public sealed record FileRequest(uint Id, string Op, string? Path = null, string? Name = null, long Size = 0, bool Overwrite = false,
-    IReadOnlyList<string>? Paths = null, string? Target = null);
+    IReadOnlyList<string>? Paths = null, string? Target = null, bool? ReadOnly = null, bool? Hidden = null);
 
 /// <summary>Eigenschaften einer Datei oder eines Ordners (bei Ordnern Inhalt rekursiv gezählt).</summary>
 public sealed record FileProperties(string Path, bool Dir, long Size, long Files, long Folders, DateTimeOffset? Created,
-    DateTimeOffset? Modified, DateTimeOffset? Accessed, string Attributes, string? Owner, bool Incomplete);
+    DateTimeOffset? Modified, DateTimeOffset? Accessed, string Attributes, string? Owner, bool Incomplete,
+    bool SizeKnown = true, bool ReadOnly = false, bool Hidden = false, string? Group = null, string? Mode = null,
+    IReadOnlyList<FileAccessEntry>? Access = null, bool CanHide = false);
+
+/// <summary>Ein Eintrag der Berechtigungen (ab 0.27.0). Windows: ACL-Eintrag; Linux/macOS: Besitzer, Gruppe, Andere bzw. POSIX-ACL.</summary>
+public sealed record FileAccessEntry(string Account, string Rights, bool Allow, bool Inherited = false);
 
 public sealed record FileEntry(string Name, bool Dir, long Size, DateTimeOffset? Modified, bool Hidden = false);
 

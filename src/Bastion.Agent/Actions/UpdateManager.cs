@@ -49,6 +49,32 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger)
         }
     }
 
+    /// <summary>Wie alt ein Suchlauf höchstens sein darf, bevor das Inventar einen neuen anstößt (ab 0.27.0).</summary>
+    public static readonly TimeSpan ScanInterval = TimeSpan.FromHours(12);
+
+    /// <summary>
+    /// Anzahl ausstehender System- und Anwendungs-Updates für das Inventar (Cockpit). Stößt im Hintergrund einen
+    /// Suchlauf an, wenn der letzte älter als <see cref="ScanInterval"/> ist; bis dahin null.
+    /// </summary>
+    public (int? Os, int? Apps) Counts()
+    {
+        if (!Supported) return (null, null);
+        string? start = null;
+        (int?, int?) result;
+        lock (_gate)
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (_job is null)
+                start = _scanned is null || now - _scanned > ScanInterval ? "scan"
+                    : _appsScanned is null || now - _appsScanned > ScanInterval ? "appscan" : null;
+            result = (_scanned is null ? null : _available.Count,
+                // Unter Linux und macOS sind die Paket-Updates schon die System-Updates.
+                _appsScanned is null || !OperatingSystem.IsWindows() ? null : _apps.Count(a => !string.IsNullOrEmpty(a.Available) && a.Available != a.Version));
+        }
+        if (start is not null) Start(start, []);
+        return result;
+    }
+
     public AgentActionResult State(IReadOnlyDictionary<string, string>? args = null)
     {
         // Beim ersten Öffnen gleich suchen; der Dialog „Software installieren“ braucht nur die Anwendungen.

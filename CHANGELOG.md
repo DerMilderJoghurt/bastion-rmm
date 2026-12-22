@@ -3,6 +3,17 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.27.0] - 2026-12-22
+
+### Neu
+- Cockpit (Überblick › Cockpit): Begrüßung, Leiste „Updates ausstehend“ (System- und Anwendungs-Updates, Klick zeigt die Geräte), Kacheln Geräte gesamt, Online-Geräte mit Verlauf, Server offline, Clients offline, Kunden, Agent beeinträchtigt, In Wartung, Neue Geräte und Entfernte Geräte (30 Tage). Die Kacheln öffnen die passend gefilterte Geräteliste. Dazu der Heartbeat-Verlauf der letzten 24 Stunden mit Durchschnitt und Tabelle sowie die Status-Verteilung als Ring. „Anpassen“ blendet Kacheln aus (im Browser gespeichert). Es zählt nur, was der Benutzer sehen darf.
+- Agent: Sucht alle 12 Stunden im Hintergrund nach Updates und meldet die Anzahl mit dem Inventar. Unter Windows zählen Windows-Updates und Anwendungs-Updates (winget, Chocolatey) getrennt, unter Linux und macOS die Paket-Updates.
+- Geräteübersicht: Schnellfilter „Updates ausstehend“ und Badge „↑ Anzahl“ in der Spalte Agent.
+- Dateibrowser, Eigenschaften: Berechtigungen als Tabelle mit Konto, Rechten und Art (Zulassen/Verweigern, geerbt). Unter Windows die ACL, unter Linux und macOS Besitzer, Gruppe und rwx, unter Linux auch POSIX-ACLs (getfacl). Mit dem Recht „Dateien bearbeiten“ lassen sich „Schreibgeschützt“ und unter Windows „Versteckt“ ändern, das steht im Activity Feed.
+
+### Geändert
+- Eigenschaften eines Ordners berechnen die Größe erst auf Klick („Größe berechnen“), dadurch öffnet sich der Dialog sofort.
+
 ## [0.26.0] - 2026-12-22
 
 ### Neu

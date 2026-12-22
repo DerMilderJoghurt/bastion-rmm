@@ -181,3 +181,26 @@ public class DeviceListTests
         Xunit.Assert.False(Bastion.Server.Pages.IndexModel.IsOutdated(""));
     }
 }
+
+public class FilePermissionTests
+{
+    [Xunit.Fact]
+    public void ParsesGetfacl()
+    {
+        var text = "user::rw-\nuser:alice:r--\ngroup::r--\nmask::r--\nother::---\ndefault:user::rwx\n";
+        var list = Bastion.Agent.Channels.FileOperations.ParseGetfacl(text, "root", "staff", dir: false);
+        Xunit.Assert.Equal("Besitzer: root", list[0].Account);
+        Xunit.Assert.Equal("Lesen, Schreiben", list[0].Rights);
+        Xunit.Assert.Equal("Benutzer: alice", list[1].Account);
+        Xunit.Assert.Equal("Keine", list[4].Rights);
+        Xunit.Assert.True(list[5].Inherited);
+    }
+
+    [Xunit.Fact]
+    public void ModeAndRightsText()
+    {
+        Xunit.Assert.Equal("rwxr-x--- (750)", Bastion.Agent.Channels.FileOperations.ModeText(
+            System.IO.UnixFileMode.UserRead | System.IO.UnixFileMode.UserWrite | System.IO.UnixFileMode.UserExecute | System.IO.UnixFileMode.GroupRead | System.IO.UnixFileMode.GroupExecute));
+        Xunit.Assert.Equal("Auflisten, Öffnen", Bastion.Agent.Channels.FileOperations.RightsText("r-x", dir: true));
+    }
+}

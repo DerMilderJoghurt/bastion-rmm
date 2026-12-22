@@ -1,0 +1,121 @@
+@page "/cockpit"
+@model CockpitModel
+@{
+    ViewData["Title"] = "Cockpit";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    var beats = System.Text.Json.JsonSerializer.Serialize(Model.Heartbeats.Select(h => new { t = h.Hour.ToUnixTimeMilliseconds(), v = h.Online }));
+    var offline = Model.Total - Model.Online;
+    var status = System.Text.Json.JsonSerializer.Serialize(new[]
+    {
+        new { key = "online", label = "Online", value = Model.Online },
+        new { key = "offline", label = "Offline", value = offline - Model.NeverSeen },
+        new { key = "never", label = "Nie verbunden", value = Model.NeverSeen },
+    });
+    var updates = Model.OsUpdates + Model.AppUpdates;
+}
+
+<div class="page-head">
+    <div>
+        <h1>Cockpit</h1>
+        <p class="summary">Willkommen zurück, @Model.DisplayName</p>
+    </div>
+    <button type="button" class="button ghost" data-cockpit-customize>@Html.Raw(Ico("M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4")) Anpassen</button>
+</div>
+
+@if (Model.UpdatesKnown)
+{
+    <a class="cockpit-banner" href="/?quick=updates" data-tile="updates">
+        <span class="cockpit-banner-icon">@Html.Raw(Ico("M7 18a5 5 0 0 1-.6-10A7 7 0 0 1 19.5 9 4.5 4.5 0 0 1 18 18M12 12v7M9 16l3 3 3-3"))</span>
+        <span>
+            <strong>@updates Update@(updates == 1 ? "" : "s") ausstehend</strong>
+            <span class="muted">@Model.OsUpdates System-Updates · @Model.AppUpdates Anwendungs-Updates · @Model.UpdateDevices @(Model.UpdateDevices == 1 ? "Gerät" : "Geräte") – zum Auswählen klicken</span>
+        </span>
+        @Html.Raw(Ico("M9 6l6 6-6 6"))
+    </a>
+}
+
+<div class="cockpit-tiles">
+    <a class="ctile" href="/" data-tile="total">
+        <div class="ctile-head"><span class="ctile-icon brand">@Html.Raw(Ico("M3 4h18v12H3zM8 20h8M12 16v4"))</span>Geräte gesamt</div>
+        <div class="ctile-value">@Model.Total</div>
+        <div class="ctile-note">Alle Geräte, die du sehen darfst</div>
+    </a>
+    <a class="ctile" href="/?quick=online" data-tile="online">
+        <div class="ctile-head"><span class="ctile-icon ok">@Html.Raw(Ico("M5 12.5l4.5 4.5L19 7.5"))</span>Online-Geräte</div>
+        <div class="ctile-row"><div class="ctile-value">@Model.Online</div><svg class="spark" data-spark viewBox="0 0 120 36" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+        <div class="ctile-note">Jetzt verbunden</div>
+    </a>
+    <a class="ctile" href="/?quick=server,offline" data-tile="servers">
+        <div class="ctile-head"><span class="ctile-icon @(Model.ServersOffline > 0 ? "bad" : "muted")">@Html.Raw(Ico("M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01"))</span>Server offline</div>
+        <div class="ctile-value">@Model.ServersOffline</div>
+        <div class="ctile-note">Klick öffnet die Server-Liste</div>
+    </a>
+    <a class="ctile" href="/?quick=workstation,offline" data-tile="clients">
+        <div class="ctile-head"><span class="ctile-icon muted">@Html.Raw(Ico("M4 5h16v10H4zM2 19h20"))</span>Clients offline</div>
+        <div class="ctile-value">@Model.ClientsOffline</div>
+        <div class="ctile-note">Notebooks und Desktops, Klick öffnet die Liste</div>
+    </a>
+    @if (Model.Customers is { } customers)
+    {
+        <a class="ctile" href="/customers" data-tile="customers">
+            <div class="ctile-head"><span class="ctile-icon brand">@Html.Raw(Ico("M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16M8 10h4M8 14h4"))</span>Kunden</div>
+            <div class="ctile-value">@customers</div>
+            <div class="ctile-note">Kunden, die du sehen darfst</div>
+        </a>
+    }
+    <a class="ctile" href="/?quick=problems" data-tile="impaired">
+        <div class="ctile-head"><span class="ctile-icon @(Model.Impaired > 0 ? "warn" : "muted")">@Html.Raw(Ico("M3 12h4l3-8 4 16 3-8h4"))</span>Agent beeinträchtigt</div>
+        <div class="ctile-value">@Model.Impaired</div>
+        <div class="ctile-note">Wiederholte Fehler im Agent@(Model.Outdated > 0 ? $" · {Model.Outdated} mit veraltetem Agent" : "")</div>
+    </a>
+    <a class="ctile" href="/" data-tile="maintenance">
+        <div class="ctile-head"><span class="ctile-icon @(Model.Maintenance > 0 ? "warn" : "muted")">@Html.Raw(Ico("M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z"))</span>In Wartung</div>
+        <div class="ctile-value">@Model.Maintenance</div>
+        <div class="ctile-note">Geräte im Wartungsmodus</div>
+    </a>
+    <div class="ctile" data-tile="new">
+        <div class="ctile-head"><span class="ctile-icon brand">@Html.Raw(Ico("M12 5v14M5 12h14"))</span>Neue Geräte</div>
+        <div class="ctile-value">@Model.NewDevices</div>
+        <div class="ctile-note">In den letzten @CockpitModel.PeriodDays Tagen angemeldet</div>
+    </div>
+    @if (Model.RemovedDevices is { } removed)
+    {
+        <a class="ctile" href="/audit" data-tile="removed">
+            <div class="ctile-head"><span class="ctile-icon muted">@Html.Raw(Ico("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"))</span>Entfernte Geräte</div>
+            <div class="ctile-value">@removed</div>
+            <div class="ctile-note">In den letzten @CockpitModel.PeriodDays Tagen entfernt (Activity Feed)</div>
+        </a>
+    }
+</div>
+
+<div class="cockpit-charts">
+    <section class="card cockpit-chart" data-tile="heartbeats">
+        <div class="card-head"><h2>Heartbeats (Online-Geräte)</h2><span class="badge brand">Letzte 24 h</span></div>
+        <div class="chart-wrap" data-heartbeats data-points="@beats">
+            <svg class="area-chart" aria-label="Online-Geräte je Stunde der letzten 24 Stunden" role="img"></svg>
+            <div class="chart-tip" hidden></div>
+        </div>
+        <div class="chart-foot"><span class="legend-dot series"></span> Online-Geräte je Stunde <span class="spacer"></span><span class="muted" data-avg></span></div>
+        <details class="chart-table"><summary>Als Tabelle</summary><table class="devices"><thead><tr><th>Stunde</th><th>Online</th></tr></thead><tbody>
+            @foreach (var h in Model.Heartbeats)
+            {
+                <tr><td>@h.Hour.ToLocalTime().ToString("dd.MM. HH:00")</td><td>@h.Online</td></tr>
+            }
+        </tbody></table></details>
+    </section>
+    <section class="card cockpit-chart" data-tile="status">
+        <div class="card-head"><h2>Status-Verteilung</h2></div>
+        <div class="donut-wrap" data-donut data-parts="@status" data-total="@Model.Total"></div>
+    </section>
+</div>
+<p class="fine muted cockpit-note">Alarme und offene Checks erscheinen hier, sobald es Checks gibt.</p>
+
+<dialog class="modal" id="cockpit-customize" aria-labelledby="cockpit-customize-title">
+    <form method="dialog" class="modal-body">
+        <div class="modal-head"><h2 id="cockpit-customize-title">Cockpit anpassen</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
+        <p class="muted">Welche Kacheln das Cockpit zeigt. Die Auswahl gilt in diesem Browser.</p>
+        <div class="customize-list" data-customize-list></div>
+        <div class="modal-actions"><button type="button" class="button secondary" data-customize-reset>Alle anzeigen</button><button type="submit" class="button">Fertig</button></div>
+    </form>
+</dialog>
+<script src="~/js/cockpit.js" asp-append-version="true"></script>

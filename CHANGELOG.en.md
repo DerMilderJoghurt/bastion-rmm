@@ -3,6 +3,17 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.27.0] - 2026-12-22
+
+### Added
+- Cockpit (Overview › Cockpit): greeting, "Updates pending" bar (system and application updates, click shows the devices), tiles for total devices, online devices with history, servers offline, clients offline, customers, agent impaired, in maintenance, new devices and removed devices (30 days). The tiles open the matching filtered device list. Plus the heartbeat history of the last 24 hours with average and table, and the status distribution as a ring. "Customize" hides tiles (stored in the browser). Only what the user may see is counted.
+- Agent: searches for updates in the background every 12 hours and reports the count with the inventory. On Windows, Windows updates and application updates (winget, Chocolatey) are counted separately, on Linux and macOS the package updates.
+- Device overview: quick filter "Updates pending" and a "↑ count" badge in the Agent column.
+- File browser, properties: permissions as a table with account, rights and type (allow/deny, inherited). On Windows the ACL, on Linux and macOS owner, group and rwx, on Linux also POSIX ACLs (getfacl). With the "Edit files" permission, "Read-only" and on Windows "Hidden" can be changed; this is written to the Activity Feed.
+
+### Changed
+- Folder properties compute the size only on click ("Calculate size"), so the dialog opens right away.
+
 ## [0.26.0] - 2026-12-22
 
 ### Added

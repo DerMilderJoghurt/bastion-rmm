@@ -103,13 +103,30 @@
         </div>
     </dialog>
 
-    <dialog class="modal" data-files-props aria-labelledby="props-title">
+    <dialog class="modal wide props-modal" data-files-props aria-labelledby="props-title">
         <div class="modal-body">
             <div class="modal-head">
-                <h2 id="props-title">Eigenschaften</h2>
+                <h2 id="props-title" data-props-title>Eigenschaften</h2>
                 <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
             </div>
             <dl class="facts" data-props-list></dl>
+            <div data-props-attrs hidden>
+                <h3 class="props-sub">Attribute ändern</h3>
+                <div class="props-checks">
+                    <label class="check"><input type="checkbox" data-props-ro /> Schreibgeschützt</label>
+                    <label class="check" data-props-hidden-wrap><input type="checkbox" data-props-hidden /> Versteckt</label>
+                </div>
+            </div>
+            <div data-props-acl hidden>
+                <h3 class="props-sub">Berechtigungen</h3>
+                <div class="table-scroll props-acl">
+                    <table class="devices"><thead><tr><th>Konto</th><th>Rechte</th><th>Art</th></tr></thead><tbody data-props-acl-rows></tbody></table>
+                </div>
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="button secondary" data-close-dialog>Schließen</button>
+                <button type="button" class="button" data-props-save disabled hidden>Speichern</button>
+            </div>
         </div>
     </dialog>
 </div>

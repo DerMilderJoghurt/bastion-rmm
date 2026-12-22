@@ -36,7 +36,7 @@ public sealed class IndexModel(
     public sealed record DeviceRow(
         Guid Id, string Name, IReadOnlyList<string> Tags, string? Customer, Guid? CustomerId, string? Site, Guid? SiteId,
         string? User, string? Class, bool Online, bool Maintenance, bool Removing, string Os, string? Ip, string? PublicIp,
-        string Agent, bool Outdated, int Problems, DateTimeOffset? Seen);
+        string Agent, bool Outdated, int Problems, DateTimeOffset? Seen, int? Updates = null);
 
     [TempData] public string? Message { get; set; }
 
@@ -130,7 +130,7 @@ public sealed class IndexModel(
                     string.IsNullOrEmpty(a.LastUser) ? null : a.LastUser, a.EffectiveDeviceType,
                     tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, a.InMaintenance(now), a.RemovalRequestedUtc != null,
                     a.OsDescription, LanIp(a.NetworkJson), a.LastRemoteIp, a.AgentVersion, IsOutdated(a.AgentVersion), ProblemCount(a.HealthJson),
-                    a.LastSeenUtc);
+                    a.LastSeenUtc, UpdateCount(a.HealthJson));
             })
             .OrderByDescending(d => d.Online).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -152,7 +152,19 @@ public sealed class IndexModel(
         => UpdateSignature.IsValidVersion(version) && UpdateSignature.IsValidVersion(AgentUpdateOffers.PackageVersion)
            && UpdateSignature.CompareVersions(AgentUpdateOffers.PackageVersion, version!) > 0;
 
-    private static int ProblemCount(string? healthJson)
+    /// <summary>Ausstehende System- plus Anwendungs-Updates aus dem Inventar (ab 0.27.0), null = unbekannt.</summary>
+    internal static int? UpdateCount(string? healthJson)
+    {
+        if (string.IsNullOrEmpty(healthJson)) return null;
+        try
+        {
+            var h = System.Text.Json.JsonSerializer.Deserialize<AgentHealthDto>(healthJson);
+            return h is null || (h.OsUpdates is null && h.AppUpdates is null) ? null : (h.OsUpdates ?? 0) + (h.AppUpdates ?? 0);
+        }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
+
+    internal static int ProblemCount(string? healthJson)
     {
         if (string.IsNullOrEmpty(healthJson)) return 0;
         try { return System.Text.Json.JsonSerializer.Deserialize<AgentHealthDto>(healthJson)?.Problems?.Count ?? 0; }

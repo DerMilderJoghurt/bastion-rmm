@@ -456,26 +456,69 @@
 
     // ---- Eigenschaften ----
     const props = $('[data-files-props]');
+    const propsSave = props.querySelector('[data-props-save]'), propsRo = props.querySelector('[data-props-ro]'), propsHidden = props.querySelector('[data-props-hidden]');
+    let propsPath = null, propsState = null;
+    function fillProps(p) {
+        propsPath = p.path;
+        props.querySelector('[data-props-title]').textContent = `Eigenschaften: ${baseName(p.path) || p.path}`;
+        const dl = props.querySelector('[data-props-list]');
+        const out = [['Pfad', p.path], ['Typ', p.dir ? 'Ordner' : 'Datei']];
+        out.push(['Größe', p.sizeKnown === false ? null : `${fmtSize(p.size)} (${p.size.toLocaleString('de-DE')} Bytes)${p.incomplete ? ' – unvollständig' : ''}`]);
+        if (p.dir && p.sizeKnown !== false) out.push(['Inhalt', `${p.files.toLocaleString('de-DE')} Dateien, ${p.folders.toLocaleString('de-DE')} Ordner`]);
+        out.push(['Erstellt', fmtDate(p.created)], ['Geändert', fmtDate(p.modified)], ['Letzter Zugriff', fmtDate(p.accessed)]);
+        if (p.owner) out.push(['Besitzer', p.owner]);
+        if (p.group) out.push(['Gruppe', p.group]);
+        if (p.mode) out.push(['Rechte', p.mode]);
+        if (p.attributes && !p.mode) out.push(['Attribute', p.attributes]);
+        dl.replaceChildren(...out.flatMap(([k, v]) => {
+            const dd = document.createElement('dd');
+            if (k === 'Größe' && v === null) {
+                const b = document.createElement('button'); b.type = 'button'; b.className = 'button secondary small'; b.textContent = 'Größe berechnen';
+                b.addEventListener('click', async () => {
+                    b.disabled = true; b.textContent = 'Wird berechnet …';
+                    try { const r = await request('size', { path: p.path }); fillProps(r.properties); }
+                    catch (e) { b.textContent = e.message; }
+                });
+                dd.append(b);
+            } else dd.textContent = v || '–';
+            if (k === 'Pfad' || k === 'Rechte') dd.classList.add('mono');
+            return [Object.assign(document.createElement('dt'), { textContent: k }), dd];
+        }));
+        // Attribute: nur mit Recht „Dateien bearbeiten“; Versteckt nur unter Windows.
+        propsState = { ro: !!p.readOnly, hidden: !!p.hidden };
+        props.querySelector('[data-props-attrs]').hidden = readOnly;
+        propsRo.checked = propsState.ro; propsHidden.checked = propsState.hidden;
+        props.querySelector('[data-props-hidden-wrap]').hidden = !p.canHide;
+        propsSave.hidden = readOnly; propsSave.disabled = true;
+        const acl = p.access || [];
+        props.querySelector('[data-props-acl]').hidden = !acl.length;
+        props.querySelector('[data-props-acl-rows]').replaceChildren(...acl.map(a => {
+            const tr = document.createElement('tr');
+            const acc = document.createElement('td'); acc.textContent = a.account;
+            if (a.inherited) { const s = document.createElement('span'); s.className = 'muted fine'; s.textContent = ' geerbt'; acc.append(s); }
+            const rights = document.createElement('td'); rights.textContent = a.rights;
+            const kind = document.createElement('td'); const b = document.createElement('span');
+            b.className = 'badge ' + (a.allow ? 'ok' : 'bad'); b.textContent = a.allow ? 'Zulassen' : 'Verweigern'; kind.append(b);
+            tr.append(acc, rights, kind); return tr;
+        }));
+    }
+    const propsChanged = () => { propsSave.disabled = !propsState || (propsRo.checked === propsState.ro && propsHidden.checked === propsState.hidden); };
+    propsRo.addEventListener('change', propsChanged); propsHidden.addEventListener('change', propsChanged);
+    propsSave.addEventListener('click', async () => {
+        const fields = { path: propsPath };
+        if (propsRo.checked !== propsState.ro) fields.readOnly = propsRo.checked;
+        if (propsHidden.checked !== propsState.hidden) fields.hidden = propsHidden.checked;
+        propsSave.disabled = true;
+        try { const r = await request('attrs', fields); fillProps(r.properties); alertBox('Attribute gespeichert', true); refresh(); }
+        catch (e) { alertBox(e.message); propsChanged(); }
+    });
     async function properties(path) {
         const dl = props.querySelector('[data-props-list]');
         dl.replaceChildren(Object.assign(document.createElement('dd'), { textContent: 'Wird gelesen …' }));
+        props.querySelector('[data-props-attrs]').hidden = true; props.querySelector('[data-props-acl]').hidden = true; propsSave.hidden = true;
         props.showModal();
-        try {
-            const r = await request('properties', { path });
-            const p = r.properties;
-            const out = [
-                ['Name', baseName(p.path)], ['Ort', parent(p.path) ?? p.path], ['Typ', p.dir ? 'Ordner' : 'Datei'],
-                ['Größe', `${fmtSize(p.size)} (${p.size.toLocaleString('de-DE')} Bytes)${p.incomplete ? ' – unvollständig' : ''}`],
-            ];
-            if (p.dir) out.push(['Inhalt', `${p.files.toLocaleString('de-DE')} Dateien, ${p.folders.toLocaleString('de-DE')} Ordner`]);
-            out.push(['Erstellt', fmtDate(p.created)], ['Geändert', fmtDate(p.modified)], ['Letzter Zugriff', fmtDate(p.accessed)]);
-            if (p.attributes) out.push(['Attribute', p.attributes]);
-            if (p.owner) out.push(['Besitzer', p.owner]);
-            dl.replaceChildren(...out.flatMap(([k, v]) => [
-                Object.assign(document.createElement('dt'), { textContent: k }),
-                Object.assign(document.createElement('dd'), { textContent: v || '–' }),
-            ]));
-        } catch (e) { dl.replaceChildren(Object.assign(document.createElement('dd'), { textContent: e.message })); }
+        try { const r = await request('properties', { path }); fillProps(r.properties); }
+        catch (e) { dl.replaceChildren(Object.assign(document.createElement('dd'), { textContent: e.message })); }
     }
     root.querySelectorAll('dialog').forEach(d => {
         d.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => d.close()));

@@ -62,7 +62,7 @@ public static class RelayEndpoints
                 if (request is null) return false;
                 if (session.ViewOnly && !RemoteFilesProtocol.IsReadOnly(request.Op)) return false;
                 if (request.Op is RemoteFilesProtocol.OpRoots or RemoteFilesProtocol.OpList or RemoteFilesProtocol.OpHome
-                    or RemoteFilesProtocol.OpUsage or RemoteFilesProtocol.OpProperties) return true;
+                    or RemoteFilesProtocol.OpUsage or RemoteFilesProtocol.OpProperties or RemoteFilesProtocol.OpSize) return true;
                 var details = request.Op switch
                 {
                     RemoteFilesProtocol.OpUpload or RemoteFilesProtocol.OpMkdir => $"{request.Path} → {request.Name}",
@@ -70,6 +70,7 @@ public static class RelayEndpoints
                     RemoteFilesProtocol.OpCopy or RemoteFilesProtocol.OpMove => $"{Join(request.Paths)} → {request.Target}",
                     RemoteFilesProtocol.OpZip => $"{Join(request.Paths)} → {request.Target} ({request.Name})",
                     RemoteFilesProtocol.OpDownloadZip => Join(request.Paths),
+                    RemoteFilesProtocol.OpAttributes => $"{request.Path}: {string.Join(", ", new[] { request.ReadOnly is { } ro ? (ro ? "schreibgeschützt" : "beschreibbar") : null, request.Hidden is { } h ? (h ? "versteckt" : "sichtbar") : null }.Where(x => x is not null))}",
                     _ => request.Path ?? "",
                 };
                 _ = AuditAsync(scopes, session, "files." + request.Op, details, logger);
