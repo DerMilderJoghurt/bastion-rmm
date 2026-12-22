@@ -9,7 +9,7 @@ namespace Bastion.Server.Updates;
 
 /// <summary>Was die Verteilung über eine Version wissen muss.</summary>
 /// <param name="Platforms">null = alle.</param>
-public sealed record AgentRelease(Guid Id, string Version, bool Stored, IReadOnlySet<string>? Platforms, IReadOnlySet<Guid> TestAgents, bool Released)
+public sealed record AgentRelease(Guid Id, string Version, bool Stored, IReadOnlySet<string>? Platforms, IReadOnlySet<Guid> TestAgents, bool Released, DateTimeOffset? ReleasedUtc = null)
 {
     public bool Has(string? rid) => rid is null || Platforms is null || Platforms.Contains(rid);
 }
@@ -18,8 +18,11 @@ public sealed record AgentRelease(Guid Id, string Version, bool Stored, IReadOnl
 /// Versionen des Agents und ihre Freigabe (ab 0.59.0). Eine neue Version geht erst an ausgewählte Testgeräte und nach der Freigabe an alle,
 /// egal ob sie mit dem Image kam, von GitHub geholt oder hochgeladen wurde. Gibt es mehrere, gilt die höchste.
 /// </summary>
-public sealed class AgentReleases(AgentPackageCatalog catalog, IOptions<BastionOptions> options, IOptions<TlsOptions> tls)
+public sealed class AgentReleases(AgentPackageCatalog catalog, IOptions<BastionOptions> options, IOptions<TlsOptions> tls, AgentSchedule schedule)
 {
+    /// <summary>So lange darf ein Gerät laden, was ihm angeboten wurde, auch wenn es inzwischen nicht mehr dran wäre.</summary>
+    private static readonly TimeSpan OfferValid = TimeSpan.FromHours(1);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, (Guid Release, DateTimeOffset Utc)> _offered = [];
     private volatile IReadOnlyList<AgentRelease> _all = [];
 
     /// <summary>Alle verfügbaren Versionen, die höchste zuerst.</summary>
@@ -51,7 +54,7 @@ public sealed class AgentReleases(AgentPackageCatalog catalog, IOptions<BastionO
         => _all = (await db.AgentReleases.AsNoTracking().Where(r => r.Kind == AgentReleaseEntity.AgentKind).ToListAsync(ct))
             .Where(IsAvailable)
             .Select(r => new AgentRelease(r.Id, r.Version, r.Stored,
-                r.Stored ? r.Platforms.ToHashSet() : null, r.TestAgents.ToHashSet(), r.ReleasedUtc is not null))
+                r.Stored ? r.Platforms.ToHashSet() : null, r.TestAgents.ToHashSet(), r.ReleasedUtc is not null, r.ReleasedUtc))
             .OrderByDescending(r => r.Version, Comparer<string>.Create(UpdateSignature.CompareVersions)).ToList();
 
     /// <summary>Pakete eines früheren Images sind mit ihm verschwunden.</summary>
@@ -59,10 +62,26 @@ public sealed class AgentReleases(AgentPackageCatalog catalog, IOptions<BastionO
         => release.Stored ? Directory.Exists(DirectoryOf(release.Version)) : release.Version == AppInfo.AgentVersion;
 
     /// <summary>Höchste Version, die dieses Gerät bekommen darf.</summary>
-    public AgentRelease? For(Guid agentId, string? rid) => Pick(_all, agentId, rid);
+    public AgentRelease? For(Guid agentId, string? rid) => Pick(_all, agentId, rid, schedule);
 
-    internal static AgentRelease? Pick(IReadOnlyList<AgentRelease> newestFirst, Guid agentId, string? rid)
-        => newestFirst.FirstOrDefault(r => (r.Released || r.TestAgents.Contains(agentId)) && r.Has(rid));
+    internal static AgentRelease? Pick(IReadOnlyList<AgentRelease> newestFirst, Guid agentId, string? rid, AgentSchedule? schedule = null)
+        => newestFirst.FirstOrDefault(r => r.Has(rid) && (r.TestAgents.Contains(agentId) || r.Released && schedule?.WaitFor(agentId, r.Version, r.ReleasedUtc) is null));
+
+    /// <summary>Freigegebene Version, auf die das Gerät laut Reihenfolge noch wartet. null, wenn es nichts zu warten gibt oder gerade schon eine andere dran ist.</summary>
+    public (AgentRelease Release, AgentWait Wait)? PlannedFor(Guid agentId, string? installed, string? rid)
+    {
+        if (!schedule.IsActive || !UpdateSignature.IsValidVersion(installed) || PendingFor(agentId, installed, rid) is not null) return null;
+        foreach (var r in _all.Where(r => r.Released && r.Has(rid) && !r.TestAgents.Contains(agentId) && UpdateSignature.CompareVersions(r.Version, installed!) > 0))
+            if (schedule.WaitFor(agentId, r.Version, r.ReleasedUtc) is { } wait) return (r, wait);
+        return null;
+    }
+
+    public void Offered(Guid agentId, AgentRelease release) => _offered[agentId] = (release.Id, DateTimeOffset.UtcNow);
+
+    /// <summary>Version zum Laden: die zuletzt angebotene, solange sie nicht zurückgezogen wurde.</summary>
+    public AgentRelease? ForDownload(Guid agentId, string? rid)
+        => _offered.TryGetValue(agentId, out var last) && DateTimeOffset.UtcNow - last.Utc < OfferValid
+            && _all.FirstOrDefault(r => r.Id == last.Release) is { } release && (release.Released || release.TestAgents.Contains(agentId)) ? release : For(agentId, rid);
 
     /// <summary>Angebotene Version, wenn sie neuer ist als die installierte, sonst null.</summary>
     public string? PendingFor(Guid agentId, string? installed, string? rid)

@@ -92,14 +92,40 @@
     const auto = document.querySelector('[data-av-auto]');
     auto.addEventListener('change', async e => {
         const version = auto.dataset.waiting;
-        if (e.target.checked && version && !await bastionConfirm(`Agent ${version} wartet noch auf die Freigabe und geht dann sofort an alle Geräte.`, { title: 'Automatisch installieren?', ok: 'Einschalten' })) { e.target.checked = false; return; }
+        if (e.target.checked && version && !await bastionConfirm(`Agent ${version} wartet noch auf die Freigabe und geht dann ${auto.dataset.ordered === '1' ? 'in der eingestellten Reihenfolge' : 'sofort'} an alle Geräte.`, { title: 'Automatisch installieren?', ok: 'Einschalten' })) { e.target.checked = false; return; }
         auto.submit();
     });
+
+    // ---- Reihenfolge ----
+    const stages = document.querySelector('[data-av-stages-dialog]'), list = stages.querySelector('[data-av-stage-list]');
+    function syncStages() {
+        const selects = [...list.querySelectorAll('[name="rule"]')];
+        selects.forEach(s => {
+            const taken = selects.filter(o => o !== s).map(o => o.value);
+            [...s.options].forEach(o => { o.disabled = !!o.value && taken.includes(o.value); });
+        });
+        stages.querySelectorAll('[data-av-stage]').forEach(row => {
+            const [from, to] = row.querySelectorAll('input[type="time"]'), manual = row.querySelector('[data-av-days]').value === '-1';
+            // Nicht abschalten, sonst fehlen die Felder beim Absenden und die Zeilen verrutschen.
+            row.querySelector('[data-av-times]').style.visibility = manual ? 'hidden' : '';
+            if (manual) from.value = to.value = '';
+            from.required = !!to.value; to.required = !!from.value;
+            to.setCustomValidity(from.value && from.value === to.value ? 'Bitte zwei verschiedene Uhrzeiten angeben.' : '');
+        });
+    }
+    stages.addEventListener('input', syncStages);
+    stages.addEventListener('click', e => {
+        if (e.target.closest('[data-av-stage-del]')) e.target.closest('[data-av-stage]').remove();
+        else if (e.target.closest('[data-av-stage-add]')) list.append(stages.querySelector('[data-av-stage-new]').content.cloneNode(true));
+        else return;
+        syncStages();
+    });
+    document.querySelector('[data-av-stages]').addEventListener('click', () => { syncStages(); stages.showModal(); });
 
     // ---- Paketquelle ----
     const source = document.querySelector('[data-av-source-dialog]');
     document.querySelector('[data-av-source]').addEventListener('click', () => source.showModal());
     document.querySelector('[data-av-check]').addEventListener('submit', e => { const b = e.target.querySelector('button'); b.disabled = true; b.textContent = 'Sucht und lädt …'; });
 
-    [upload, test, source].forEach(d => d.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => d.close())));
+    [upload, test, source, stages].forEach(d => d.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => d.close())));
 })();

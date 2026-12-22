@@ -12,13 +12,16 @@ namespace Bastion.Server.Pages.Assignments;
 
 /// <summary>Regel-Editor (ab 0.28.0): Name, Priorität, Typ, Kunden/Standorte, Filterbaum und Vorschau.</summary>
 [RequirePermission(Permissions.AssignmentsView)]
-public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditLog audit, Microsoft.Extensions.Caching.Memory.IMemoryCache cache) : PageModel
+public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditLog audit, Microsoft.Extensions.Caching.Memory.IMemoryCache cache, Updates.AgentRollout rollout) : PageModel
 {
     public const int PreviewLimit = 5000;
     public const int AffectedShown = 8;
 
     public AssignmentRuleEntity Rule { get; private set; } = new();
     public bool CanEdit { get; private set; }
+    /// <summary>Stufe in der Reihenfolge der Agent-Updates, die diese Regel verwendet.</summary>
+    public Updates.AgentStage? AgentStage { get; private set; }
+    public bool CanAgentVersion { get; private set; }
     public int Matched { get; private set; }
     public IReadOnlyList<PreviewDevice> Affected { get; private set; } = [];
     public string DataJson { get; private set; } = "{}";
@@ -36,6 +39,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
         Rule = rule;
         var access = await userAccess.GetAsync(ct);
         CanEdit = access.HasGlobal(Permissions.AssignmentsEdit);
+        (AgentStage, CanAgentVersion) = (rollout.StageOf(id), access.HasGlobal(Permissions.AgentsRelease));
 
         var rules = await AssignmentLoader.RulesAsync(db, ct);
         var (matched, _, devices) = await EvaluateAsync(RuleDefinition.From(rule), rules, access, ct);
@@ -118,6 +122,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
         rule.FilterJson = AssignmentFilter.Serialize(filter);
         rule.UpdatedUtc = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
+        await rollout.RefreshAsync(db, ct);
         await audit.WriteAsync("assignment.update", rule, changes, ct);
         return new JsonResult(new { ok = true, message = "Gespeichert." });
     }

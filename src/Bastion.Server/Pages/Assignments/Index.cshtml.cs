@@ -10,7 +10,7 @@ namespace Bastion.Server.Pages.Assignments;
 
 /// <summary>Zuweisungen (ab 0.28.0): Liste der Regeln und Reiter Check-Pakete.</summary>
 [RequirePermission(Permissions.AssignmentsView)]
-public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, AuditLog audit) : PageModel
+public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, AuditLog audit, Updates.AgentRollout rollout) : PageModel
 {
     public sealed record Row(Guid Id, string Name, int Priority, string Type, bool Active, int Uses);
 
@@ -22,11 +22,12 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
     {
         Section = section == "packages" ? "packages" : "rules";
         CanEdit = (await userAccess.GetAsync(ct)).HasGlobal(Permissions.AssignmentsEdit);
-        Rules = await db.AssignmentRules.AsNoTracking()
+        var used = (rollout.Settings.Stages ?? []).Select(s => s.RuleId).ToHashSet();
+        Rules = (await db.AssignmentRules.AsNoTracking()
             .OrderBy(r => r.Name)
-            // Verwendung: Check-Pakete, Jobs und Richtlinien kommen später, bis dahin wird nichts gezählt.
+            // Verwendung: bisher nur die Reihenfolge der Agent-Updates. Check-Pakete, Jobs und Richtlinien kommen später.
             .Select(r => new Row(r.Id, r.Name, r.Priority, r.Type, r.Active, 0))
-            .ToListAsync(ct);
+            .ToListAsync(ct)).Select(r => r with { Uses = used.Contains(r.Id) ? 1 : 0 }).ToList();
     }
 
     private async Task<bool> CanEditAsync(CancellationToken ct) => (await userAccess.GetAsync(ct)).HasGlobal(Permissions.AssignmentsEdit);
@@ -82,6 +83,8 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
             .Select(r => r.Name).ToList();
         if (users.Count > 0)
             return Result(false, $"Wird noch in {string.Join(", ", users.Take(5).Select(n => $"„{n}“"))}{(users.Count > 5 ? " …" : "")} über „Mitglied von Regel“ verwendet.");
+        if (doomed.FirstOrDefault(r => rollout.StageOf(r.Id) is not null) is { } inUse)
+            return Result(false, $"„{inUse.Name}“ wird noch in der Reihenfolge der Agent-Updates verwendet (Einstellungen → Agent-Version).");
         db.AssignmentRules.RemoveRange(doomed);
         await db.SaveChangesAsync(ct);
         foreach (var r in doomed) await audit.WriteAsync("assignment.delete", r, ct: ct);
@@ -95,6 +98,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
         var rules = await db.AssignmentRules.Where(r => list.Contains(r.Id) && r.Active != active).ToListAsync(ct);
         foreach (var r in rules) { r.Active = active; r.UpdatedUtc = DateTimeOffset.UtcNow; }
         await db.SaveChangesAsync(ct);
+        await rollout.RefreshAsync(db, ct);
         foreach (var r in rules) await audit.WriteAsync("assignment.active", r, active ? "aktiv" : "inaktiv", ct);
         return Result(true, active ? "Aktiviert." : "Deaktiviert.");
     }

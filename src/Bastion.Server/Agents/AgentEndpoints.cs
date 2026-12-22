@@ -44,7 +44,7 @@ public static class AgentEndpoints
         // Welche Version es ist, bestimmt wie beim Angebot die Freigabe für dieses Gerät.
         var platform = AgentPackageCatalog.FindPlatform(rid);
         var id = Guid.Parse(http.User.FindFirst(AgentAuthenticationHandler.AgentIdClaim)!.Value);
-        var package = platform is not null && releases.For(id, platform.Rid) is { } release ? releases.Package(release, platform) : null;
+        var package = platform is not null && releases.ForDownload(id, platform.Rid) is { } release ? releases.Package(release, platform) : null;
         if (platform is null || package is null) return Results.NotFound();
 
         logger.LogInformation("Agent {AgentId} lädt Update {File}",

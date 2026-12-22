@@ -259,6 +259,9 @@ public sealed partial class DetailsModel(
     public bool AutoUpdate => options.Value.AgentAutoUpdate;
 
     /// <summary>Angebotene Update-Version, falls eine neuere freigegeben ist oder das Gerät sie testet.</summary>
+    /// <summary>Freigegebene Version, auf die das Gerät laut Reihenfolge noch wartet.</summary>
+    public string? PlannedUpdate => releases.PlannedFor(Device.Id, Device.AgentVersion, AgentPackageCatalog.RidOf(Device)) is { } plan
+        ? $"Update auf {plan.Release.Version} geplant{(plan.Wait.From is { } from ? $" ab {from.ToLocalTime():dd.MM. HH:mm}" : "")}." : null;
     public string? PendingUpdate => releases.PendingFor(Device.Id, Device.AgentVersion, AgentPackageCatalog.RidOf(Device));
 
     /// <summary>Meldung des Agents zu einem gescheiterten Update auf die angebotene Version (ab 0.59.0).</summary>

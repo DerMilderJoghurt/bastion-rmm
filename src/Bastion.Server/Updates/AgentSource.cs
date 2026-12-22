@@ -197,12 +197,15 @@ public sealed partial class AgentSource(
         return newest is not null && known.All(k => UpdateSignature.CompareVersions(newest.TagName[TagPrefix.Length..], k) > 0) ? newest : null;
     }
 
-    /// <summary>Jedes Paket belegt rund 250 MB. Es bleiben alle ab der freigegebenen Version und eine davor, falls die freigegebene zurückgezogen wird.</summary>
+    internal static IEnumerable<AgentReleaseEntity> Superfluous(IEnumerable<AgentReleaseEntity> newestFirst, int maxDays, DateTimeOffset now)
+        => newestFirst.SkipWhile(r => r.ReleasedUtc is not { } since || since.AddDays(maxDays) > now).Skip(2);
+
+    /// <summary>Jedes Paket belegt rund 250 MB. Es bleiben alle ab der Version, die auch die Gruppe mit der längsten Wartezeit schon bekommt, und eine davor, falls diese zurückgezogen wird.</summary>
     private async Task CleanUpAsync(BastionDbContext db, CancellationToken ct)
     {
         var fetched = (await db.AgentReleases.Where(r => r.Kind == AgentReleaseEntity.AgentKind && r.Source == AgentReleaseEntity.FromGitHub).ToListAsync(ct))
             .OrderByDescending(r => r.Version, Comparer<string>.Create(UpdateSignature.CompareVersions)).ToList();
-        foreach (var old in fetched.SkipWhile(r => r.ReleasedUtc is null).Skip(2)) await import.DeleteAsync(db, old, ct);
+        foreach (var old in Superfluous(fetched, rollout.Settings.MaxDays, DateTimeOffset.UtcNow)) await import.DeleteAsync(db, old, ct);
     }
 
     private static Uri Asset(GitHubRelease release, string name)

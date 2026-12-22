@@ -26,14 +26,14 @@
                         else if (r.TestAgents.Count > 0) { <span class="inf-below">@v.Tested von @r.TestAgents.Count erfolgreich@(v.TestFailed > 0 ? $", {v.TestFailed} fehlgeschlagen" : "")</span> }</td>
                     <td>@(r.Source switch { AgentReleaseEntity.FromUpload => "Hochgeladen", AgentReleaseEntity.FromGitHub => "Von GitHub", _ => "Aus dem Image" })
                         <span class="inf-below" title="@(r.Sha256 is null ? null : $"SHA-256 {r.Sha256}")">@Local(r.AddedUtc)@(r.AddedBy is null ? "" : $", {r.AddedBy}")</span></td>
-                    <td>@Devices(v.Installed)</td>
+                    <td>@Devices(v.Installed)@if (v.Waiting > 0) { <span class="inf-below">@Devices(v.Waiting) @(v.Waiting == 1 ? "wartet" : "warten")</span> }</td>
                     <td class="av-actions">
                         @if (r.ReleasedUtc is null)
                         {
                             <button type="button" class="button secondary small" data-av-test>Testgeräte</button>
-                            <form method="post" asp-page="/Settings/AgentVersion" asp-page-handler="Release" data-confirm-title="Agent @r.Version für alle freigeben?" data-confirm-ok="Freigeben"
-                                  data-confirm="@(v.Tested > 0 ? $"Der Test war auf {Devices(v.Tested)} erfolgreich." : "Achtung: Diese Version lief noch auf keinem Testgerät.") Alle Geräte mit einer älteren Version aktualisieren sich.">
-                                <input type="hidden" name="id" value="@r.Id" /><button type="submit" class="button small @(v.Tested > 0 ? "" : "secondary")">Für alle freigeben</button></form>
+                            <form method="post" asp-page="/Settings/AgentVersion" asp-page-handler="Release" data-confirm-title="Agent @r.Version @(Model.Ordered ? "" : "für alle ")freigeben?" data-confirm-ok="Freigeben"
+                                  data-confirm="@(v.Tested > 0 ? $"Der Test war auf {Devices(v.Tested)} erfolgreich." : "Achtung: Diese Version lief noch auf keinem Testgerät.") @(Model.Ordered ? "Die Geräte aktualisieren sich in der eingestellten Reihenfolge." : "Alle Geräte mit einer älteren Version aktualisieren sich.")">
+                                <input type="hidden" name="id" value="@r.Id" /><button type="submit" class="button small @(v.Tested > 0 ? "" : "secondary")">@(Model.Ordered ? "Freigeben" : "Für alle freigeben")</button></form>
                             @if (r.Stored)
                             {
                                 <form method="post" asp-page="/Settings/AgentVersion" asp-page-handler="Delete" data-confirm-title="Agent @r.Version löschen?" data-confirm-ok="Löschen" data-confirm-danger data-confirm="Das Paket wird vom Server gelöscht. Geräte, die diese Version schon haben, behalten sie.">
@@ -42,6 +42,11 @@
                         }
                         else
                         {
+                            if (v.Waiting > 0)
+                            {
+                                <form method="post" asp-page="/Settings/AgentVersion" asp-page-handler="Now" data-confirm-title="Agent @r.Version jetzt an alle?" data-confirm-ok="Jetzt an alle" data-confirm="Die wartenden Geräte bekommen die Version ohne Rücksicht auf Reihenfolge, Uhrzeit und Fehler auf anderen Geräten. Geräte mit „Nur von Hand“ bleiben außen vor.">
+                                    <input type="hidden" name="version" value="@r.Version" /><button type="submit" class="button secondary small">Jetzt an alle</button></form>
+                            }
                             <form method="post" asp-page="/Settings/AgentVersion" asp-page-handler="Withdraw" data-confirm-title="Agent @r.Version zurückziehen?" data-confirm-ok="Zurückziehen" data-confirm-danger data-confirm="Die Version wird nicht mehr verteilt. Geräte, die sie schon haben, behalten sie.">
                                 <input type="hidden" name="id" value="@r.Id" /><button type="submit" class="button secondary small">Zurückziehen</button></form>
                         }
@@ -66,8 +71,13 @@
                     <td class="host"><a href="/devices/@d.Id">@d.Name</a> @if (d.Test) { <span class="badge outline">Testgerät</span> }<span class="inf-below">@d.Platform</span></td>
                     <td>@(d.Customer ?? "Nicht zugeordnet")</td>
                     <td class="mono">@d.Installed</td>
-                    <td class="mono">@(d.Target ?? "–")</td>
-                    <td><span class="badge @d.Style" title="@(d.Style == "bad" ? null : d.Hint)">@d.State</span>@if (d.Style == "bad" && d.Hint is not null) { <span class="inf-below av-fail">@d.Hint</span> }</td>
+                    <td class="mono">@(d.Target ?? d.Planned ?? "–")</td>
+                    <td><span class="badge @d.Style" title="@(d.Style == "bad" ? null : d.Hint)">@d.State</span>@if (d.Style == "bad" && d.Hint is not null) { <span class="inf-below av-fail">@d.Hint</span> }
+                        @if (d.Planned is not null)
+                        {
+                            <span class="inf-below">@d.Hint</span>
+                            <form method="post" asp-page="/Settings/AgentVersion" asp-page-handler="Now" class="av-now"><input type="hidden" name="version" value="@d.Planned" /><input type="hidden" name="agent" value="@d.Id" /><button type="submit" class="button secondary small">Jetzt aktualisieren</button></form>
+                        }</td>
                 </tr>
             }
             @if (total == 0) { <tr><td colspan="5" class="muted">Noch keine Geräte.</td></tr> }

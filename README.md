@@ -135,6 +135,8 @@ Server und Agent haben eigene Versionen. Neue Agents gibt es auf drei Wegen, all
 
 Du gibst eine neue Version zuerst an Testgeräte und danach für alle frei, bei mehreren gilt die höchste. Mit **Agent-Updates automatisch installieren** verteilen sich Versionen von GitHub und aus dem Image ohne Freigabe (nach der Installation aus). Neue Installationen bekommen die freigegebene Version. Geholte und hochgeladene Pakete liegen im Volume `server-data`.
 
+**Reihenfolge**: Ohne Einstellung bekommen alle Geräte eine freigegebene Version sofort. Unter „Reihenfolge“ legst du je Zuweisung fest, ob sofort, nach einigen Tagen oder nur von Hand, auf Wunsch nur zu bestimmten Uhrzeiten (Zeitzone des Containers, `TZ`). Es gilt die Zuweisung mit der höheren Priorität, bei gleicher die mit der längeren Wartezeit. Scheitert eine Version auf einem Gerät, warten alle Gruppen mit Wartezeit, bis du „Jetzt an alle“ wählst, das Gerät die Version doch noch bekommt oder eine neuere freigegeben ist. Bis ein Gerät dran ist, bekommt es die vorige freigegebene Version, solange deren Paket noch da ist. Der Agent aus einem Image verschwindet mit dem nächsten Image. Der Ablauf steht in `Updates/AgentSchedule.cs`.
+
 Ältere Agents arbeiten mit einem neueren Server weiter. Braucht eine Funktion einen neueren Agent, steht das am Gerät (`Agents/AgentFeatures.cs`).
 
 **So läuft ein Update** (ab Agent 0.57.0, `src/Bastion.Agent/Updates`):

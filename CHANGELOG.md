@@ -3,6 +3,19 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.63.0] - 2026-12-22
+
+Agent-Version: 0.58.0, Bastion Connect: 1.3.1
+
+### Neu
+- **Agent-Updates über Zuweisungen**: Unter Einstellungen, Agent-Version legst du mit „Reihenfolge“ fest, welche Geräte eine freigegebene Version wann bekommen: sofort, nach 1 bis 30 Tagen oder nur von Hand, auf Wunsch nur zu bestimmten Uhrzeiten. Das gilt auch, wenn sich neue Versionen automatisch verteilen.
+- **Anhalten bei Fehlern**: Scheitert eine Version auf einem Gerät, bekommen Geräte mit Wartezeit sie vorerst nicht. Das lässt sich abschalten.
+- **„Jetzt aktualisieren“ und „Jetzt an alle“** übergehen die Wartezeit. Wann ein Gerät dran ist, steht in der Liste und auf der Geräteseite.
+- **Zuweisungen** haben den neuen Typ „Agent-Updates“ und zeigen, ob sie dafür verwendet werden. Eine verwendete Zuweisung lässt sich nicht löschen.
+
+### Hinweis zum Update
+- Ohne eigene Reihenfolge bleibt alles wie bisher.
+
 ## [0.62.0] - 2026-12-22
 
 Agent-Version: 0.58.0, Bastion Connect: 1.3.1

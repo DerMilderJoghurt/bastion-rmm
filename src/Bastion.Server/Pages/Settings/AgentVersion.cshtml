@@ -6,7 +6,7 @@
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
 }
 <div class="page-head"><div><h1>Agent-Version</h1>
-    <p class="summary">Neue Versionen gehen nach der Freigabe an alle Geräte. Gibt es mehrere, gilt die höchste.</p></div>
+    <p class="summary">Neue Versionen gehen nach der Freigabe @(Model.Ordered ? "in der eingestellten Reihenfolge" : "") an alle Geräte. Gibt es mehrere, gilt die höchste.</p></div>
     <button type="button" class="button" data-av-upload>@Html.Raw(Ico("M12 19V7M7 12l5-5 5 5M4 21h16")) Paket hochladen</button></div>
 
 @if (Model.Message is not null) { <div class="notice @(Model.MessageBad ? "error-box" : "info")" data-toast="@(Model.MessageBad ? "error" : "ok")">@Model.Message</div> }
@@ -24,11 +24,29 @@
 <section class="card block av-source">
     <div>
         <h2 class="block-title">Agent-Updates automatisch installieren</h2>
-        <p class="muted">Neue Versionen von GitHub und aus dem Image gehen dann ohne deine Freigabe an alle Geräte. Hochgeladene Pakete, zurückgezogene Versionen und solche, die auf einem Gerät gescheitert sind, warten weiter auf dich.</p>
+        <p class="muted">Neue Versionen von GitHub und aus dem Image gehen dann ohne deine Freigabe an die Geräte@(Model.Ordered ? ", in der Reihenfolge darunter" : ""). Hochgeladene Pakete, zurückgezogene Versionen und solche, die auf einem Gerät gescheitert sind, warten weiter auf dich.</p>
     </div>
-    <form method="post" asp-page-handler="Automatic" data-av-auto data-waiting="@waiting">
+    <form method="post" asp-page-handler="Automatic" data-av-auto data-waiting="@waiting" data-ordered="@(Model.Ordered ? "1" : "0")">
         <label class="asg-switch"><input type="checkbox" name="automatic" value="true" checked="@Model.Rollout.Automatic" aria-label="Agent-Updates automatisch installieren" /><span class="asg-switch-track"></span></label>
     </form>
+</section>
+
+<section class="card block av-source">
+    <div>
+        <h2 class="block-title">Reihenfolge</h2>
+        <p class="muted">@(Model.Ordered ? "Wer eine freigegebene Version wann bekommt. Testgeräte warten nie." : "Alle Geräte bekommen eine freigegebene Version sofort. Über Zuweisungen legst du fest, wer sie später oder nur zu bestimmten Uhrzeiten bekommt.")</p>
+        @if (Model.Ordered)
+        {
+            <ul class="av-stages">
+                @foreach (var s in Model.Stages)
+                {
+                    <li><a href="/assignments/@s.Stage.RuleId">@s.Name</a><span>@s.Stage.Label</span><span class="muted">@(s.Active ? s.Devices == 1 ? "1 Gerät" : $"{s.Devices} Geräte" : "Zuweisung inaktiv")</span></li>
+                }
+                <li><span>Alle übrigen Geräte</span><span>@((Model.Rollout.Others ?? new()).Label)</span><span class="muted">@(Model.OtherDevices == 1 ? "1 Gerät" : $"{Model.OtherDevices} Geräte")</span></li>
+            </ul>
+        }
+    </div>
+    <div class="av-source-actions"><button type="button" class="button secondary" data-av-stages>Einstellen</button></div>
 </section>
 
 <section class="card block av-source">
@@ -46,6 +64,56 @@
 </section>
 
 <div data-av-state><partial name="_AgentVersionState" model="Model" /></div>
+
+@functions {
+    /// <summary>Eine Zeile der Reihenfolge. Ohne Stufe ist es die Vorlage für neue Zeilen.</summary>
+    private Microsoft.AspNetCore.Html.IHtmlContent Options(int days)
+    {
+        var html = new Microsoft.AspNetCore.Html.HtmlContentBuilder();
+        foreach (var (value, label) in Bastion.Server.Updates.AgentStage.Choices)
+            html.AppendHtml($"<option value=\"{value}\"{(value == days ? " selected" : "")}>{label}</option>");
+        return html;
+    }
+}
+@{
+    async Task StageLine(Bastion.Server.Updates.AgentStage stage, bool others)
+    {
+        <div class="av-stage" data-av-stage>
+            @if (others) { <input type="hidden" name="rule" value="" /><strong class="av-stage-who">Alle übrigen Geräte</strong> }
+            else
+            {
+                <select name="rule" class="av-stage-who" required aria-label="Zuweisung">
+                    <option value="">Zuweisung wählen …</option>
+                    @foreach (var r in Model.Rules) { <option value="@r.Id" selected="@(r.Id == stage.RuleId)">@r.Name@(r.Active ? "" : " (inaktiv)")</option> }
+                </select>
+            }
+            <select name="days" aria-label="Wartezeit nach der Freigabe" data-av-days>@Options(stage.Days)</select>
+            <span class="av-times" data-av-times><span class="muted">von</span><input type="time" name="from" value="@stage.From" aria-label="Frühestens um" /><span class="muted">bis</span><input type="time" name="to" value="@stage.To" aria-label="Spätestens um" /></span>
+            @if (others) { <span class="av-stage-gap"></span> } else { <button type="button" class="icon-button danger" data-av-stage-del aria-label="Zeile entfernen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button> }
+        </div>
+    }
+}
+<dialog class="modal wide" data-av-stages-dialog aria-labelledby="av-stages-title">
+    <form method="post" asp-page-handler="Stages" class="modal-body">
+        <div class="modal-head"><h2 id="av-stages-title">Reihenfolge der Agent-Updates</h2>
+            <button type="button" class="icon-button" data-close aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
+        <p>Die Wartezeit zählt ab der Freigabe. Treffen mehrere Zuweisungen auf ein Gerät zu, gilt die mit der höheren Priorität. Ohne Uhrzeit geht es rund um die Uhr. Ein Gerät, das in seiner Zeit aus ist, kommt beim nächsten Mal dran.</p>
+        <div data-av-stage-list>
+            @foreach (var s in Model.Stages) { await StageLine(s.Stage, false); }
+        </div>
+        <div class="av-stage-add">
+            <button type="button" class="button secondary small" data-av-stage-add disabled="@(Model.Rules.Count == 0)">@Html.Raw(Ico("M12 5v14M5 12h14")) Zuweisung hinzufügen</button>
+            <span class="muted fine">Auswählbar sind Zuweisungen vom Typ „Agent-Updates“ oder „Alle“. <a href="/assignments">Zu den Zuweisungen</a></span>
+        </div>
+        @{ await StageLine(Model.Rollout.Others ?? new(), true); }
+        <label class="check"><input type="checkbox" name="hold" value="true" checked="@Model.Rollout.HoldOnFailure" /> Geräte mit Wartezeit anhalten, wenn die Version auf einem anderen Gerät scheitert</label>
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-close>Abbrechen</button>
+            <button type="submit" class="button">Speichern</button>
+        </div>
+    </form>
+    <template data-av-stage-new>@{ await StageLine(new(), false); }</template>
+</dialog>
 
 <dialog class="modal wide" data-av-source-dialog aria-labelledby="av-source-title">
     <form method="post" asp-page-handler="Source" class="modal-body">

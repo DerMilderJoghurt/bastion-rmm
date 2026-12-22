@@ -3,6 +3,19 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.63.0] - 2026-12-22
+
+Agent version: 0.58.0, Bastion Connect: 1.3.1
+
+### Added
+- **Agent updates via assignments**: in the settings under "Agent-Version", the new section "Reihenfolge" defines which devices get a released version when: immediately, after 1 to 30 days or only by hand, optionally only at certain times of day. This also applies when new versions are distributed automatically.
+- **Hold on failure**: if a version fails on one device, devices with a waiting time do not get it for now. This can be switched off.
+- **"Jetzt aktualisieren" (update now) and "Jetzt an alle" (now to all)** skip the waiting time. The list and the device page show when a device is due.
+- **Assignments** have the new type "Agent-Updates" and show whether they are used for it. An assignment in use cannot be deleted.
+
+### Upgrade notes
+- Without your own order everything stays as it was.
+
 ## [0.62.0] - 2026-12-22
 
 Agent version: 0.58.0, Bastion Connect: 1.3.1

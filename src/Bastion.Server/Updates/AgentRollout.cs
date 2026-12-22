@@ -6,12 +6,19 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Updates;
 
-/// <summary>Wie sich neue Agent-Versionen verteilen (Einstellungen → Agent-Version). Regeln, wer wann dran ist, kommen später hier dazu.</summary>
+/// <summary>Wie sich neue Agent-Versionen verteilen (Einstellungen → Agent-Version). <see cref="AgentSchedule"/> wertet die Stufen aus.</summary>
 /// <param name="Automatic">Neue Versionen ohne Freigabe von Hand an alle Geräte verteilen.</param>
-public sealed record AgentRolloutSettings(bool Automatic = false);
+/// <param name="Stages">Gruppen mit eigener Wartezeit oder Uhrzeit (ab 0.63.0).</param>
+/// <param name="Others">Geräte, auf die keine Zuweisung zutrifft. null = sofort.</param>
+/// <param name="HoldOnFailure">Scheitert eine Version auf einem Gerät, bekommen Gruppen mit Wartezeit sie vorerst nicht.</param>
+public sealed record AgentRolloutSettings(bool Automatic = false, IReadOnlyList<AgentStage>? Stages = null, AgentStage? Others = null, bool HoldOnFailure = true)
+{
+    /// <summary>Längste Wartezeit. So lange müssen auch ältere Pakete noch da sein.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public int MaxDays => Math.Max(0, (Stages ?? []).Append(Others ?? new()).Max(s => s.Days));
+}
 
 /// <summary>Gibt neue Agent-Versionen von selbst frei, wenn das eingeschaltet ist (ab 0.60.0).</summary>
-public sealed class AgentRollout(AgentReleases releases, AgentUpdateOffers offers, ILogger<AgentRollout> logger)
+public sealed class AgentRollout(AgentReleases releases, AgentUpdateOffers offers, AgentSchedule schedule, ILogger<AgentRollout> logger)
 {
     private const string Key = "agent.rollout";
     /// <summary>Steht als Benutzer an der Freigabe.</summary>
@@ -24,7 +31,11 @@ public sealed class AgentRollout(AgentReleases releases, AgentUpdateOffers offer
     {
         var json = await db.Settings.AsNoTracking().Where(s => s.Key == Key).Select(s => s.Value).FirstOrDefaultAsync(ct);
         if (json is null) return;
-        try { _settings = JsonSerializer.Deserialize<AgentRolloutSettings>(json) ?? new(); }
+        try
+        {
+            _settings = JsonSerializer.Deserialize<AgentRolloutSettings>(json) ?? new();
+            await schedule.ReloadAsync(db, _settings, ct);
+        }
         catch (JsonException) { logger.LogWarning("Einstellung zur Verteilung der Agents ist nicht lesbar, neue Versionen warten auf die Freigabe"); }
     }
 
@@ -35,7 +46,14 @@ public sealed class AgentRollout(AgentReleases releases, AgentUpdateOffers offer
         row.Value = JsonSerializer.Serialize(settings);
         await db.SaveChangesAsync(ct);
         _settings = settings;
+        await schedule.ReloadAsync(db, settings, ct);
     }
+
+    /// <summary>Nach einer Änderung an den Zuweisungen.</summary>
+    public Task RefreshAsync(BastionDbContext db, CancellationToken ct) => Settings.Stages is { Count: > 0 } ? schedule.ReloadAsync(db, Settings, ct) : Task.CompletedTask;
+
+    /// <summary>Stufe, die diese Zuweisung verwendet.</summary>
+    public AgentStage? StageOf(Guid rule) => Settings.Stages?.FirstOrDefault(s => s.RuleId == rule);
 
     /// <summary>
     /// Welche Version von selbst freigegeben wird. Hochgeladene nie: Wer ein eigenes Paket hochlädt, will es erst ausprobieren.

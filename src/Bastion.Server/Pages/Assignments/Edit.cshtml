@@ -24,11 +24,16 @@
 
 <div class="asg-top">
     <section class="card asg-panel">
-        <div class="card-head"><h2>@Html.Raw(Ico(RuleIcon)) Wird verwendet in <span class="count-badge">0</span></h2></div>
+        <div class="card-head"><h2>@Html.Raw(Ico(RuleIcon)) Wird verwendet in <span class="count-badge">@(Model.AgentStage is null ? 0 : 1)</span></h2></div>
         <div class="asg-panel-body">
             <p class="muted">Orte, an denen diese Regel eingesetzt wird.</p>
             <p class="asg-usedby"><span class="muted">Ausgewertet von:</span> <span data-asg-usedby></span></p>
-            <p>Diese Regel wird aktuell nirgends verwendet. Check-Pakete, Jobs und Patch-Richtlinien können sie verwenden, sobald es sie in Bastion gibt.</p>
+            @if (Model.AgentStage is { } stage)
+            {
+                <p>@if (Model.CanAgentVersion) { <a href="/settings/agent-version">Agent-Updates</a> } else { <text>Agent-Updates</text> } <span class="muted">@stage.Label</span></p>
+                if (!Model.Rule.Active) { <p class="muted">Die Regel ist inaktiv und zählt dort gerade nicht.</p> }
+            }
+            else { <p>Diese Regel wird aktuell nirgends verwendet. Check-Pakete, Jobs und Patch-Richtlinien können sie verwenden, sobald es sie in Bastion gibt. Die Reihenfolge der Agent-Updates stellst du unter Einstellungen, „Agent-Version“ ein.</p> }
         </div>
     </section>
     <section class="card asg-panel">

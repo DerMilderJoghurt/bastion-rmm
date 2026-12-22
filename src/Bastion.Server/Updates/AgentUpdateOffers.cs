@@ -21,6 +21,7 @@ public sealed class AgentUpdateOffers(
         if (platform is null || releases.PendingFor(agentId, agentVersion, platform.Rid) is null) return null;
         var release = releases.For(agentId, platform.Rid)!;
         if (releases.Package(release, platform) is not { } package) return null;
+        releases.Offered(agentId, release);
         return new UpdateOfferDto(release.Version, platform.Rid, package.Sha256, package.SizeBytes, signingKey.Sign(platform.Rid, release.Version, package.Sha256), now);
     }
 
