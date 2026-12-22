@@ -1,0 +1,262 @@
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Bastion.Agent.Platform;
+using Bastion.Shared.Contracts;
+
+namespace Bastion.Agent.Actions;
+
+/// <summary>
+/// Updates des Betriebssystems. Suche und Installation dauern Minuten, deshalb laufen sie im Hintergrund;
+/// die Weboberfläche fragt den Stand ab (<see cref="AgentActions.Updates"/>). Windows über die Windows-Update-API
+/// (COM, per PowerShell), Linux über apt bzw. dnf.
+/// </summary>
+public sealed partial class UpdateManager(ILogger<UpdateManager> logger)
+{
+    private readonly object _gate = new();
+    private DateTimeOffset? _scanned;
+    private string? _source;
+    private List<UpdateDto> _available = [];
+    private List<UpdateDto> _history = [];
+    private string? _job, _jobMessage, _lastError;
+    private int _progress;
+
+    public static bool Supported => OperatingSystem.IsWindows() || (OperatingSystem.IsLinux() && (Which("apt-get") || Which("dnf")));
+
+    public AgentActionResult State()
+    {
+        // Beim ersten Öffnen gleich suchen.
+        bool first;
+        lock (_gate) first = _scanned is null && _job is null && _lastError is null;
+        if (first && Supported) Start("scan", []);
+        UpdateStateDto dto;
+        lock (_gate)
+            dto = new UpdateStateDto(_scanned, _source, _available, _history, _job, _progress, _jobMessage, _lastError,
+                DeviceHealth.RebootReasons().Count > 0, Supported);
+        return new AgentActionResult(true, "", JsonSerializer.Serialize(dto, JsonSerializerOptions.Web));
+    }
+
+    public AgentActionResult Action(IReadOnlyDictionary<string, string> args)
+    {
+        if (!Supported) return new AgentActionResult(false, "Updates gibt es bisher unter Windows und Linux (apt, dnf).");
+        var op = args.TryGetValue("op", out var o) ? o : "";
+        if (op is not ("scan" or "install")) return new AgentActionResult(false, "Unbekannte Aktion.");
+        var ids = (args.TryGetValue("ids", out var i) ? i : "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (ids.Any(id => !SafeId().IsMatch(id))) return new AgentActionResult(false, "Ungültige Update-Kennung.");
+        lock (_gate)
+        {
+            if (_job is not null) return new AgentActionResult(false, _job == "scan" ? "Es wird gerade nach Updates gesucht." : "Es werden gerade Updates installiert.");
+            if (op == "install" && _available.Count == 0) return new AgentActionResult(false, "Es sind keine Updates verfügbar.");
+        }
+        Start(op, ids);
+        return new AgentActionResult(true, op == "scan" ? "Suche nach Updates gestartet." : "Installation gestartet. Das kann eine Weile dauern.");
+    }
+
+    // Windows: GUID (UpdateID) mit optionaler Revision; Linux: Paketname.
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9.+:_-]{0,127}$")] private static partial Regex SafeId();
+
+    private void Start(string op, string[] ids)
+    {
+        lock (_gate)
+        {
+            if (_job is not null) return;
+            _job = op; _progress = 0; _lastError = null;
+            _jobMessage = op == "scan" ? "Suche nach Updates …" : "Updates werden heruntergeladen …";
+        }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (op == "install") await InstallAsync(ids);
+                await ScanAsync();
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Updates: {Op} fehlgeschlagen", op);
+                lock (_gate) _lastError = ex.Message;
+            }
+            finally { lock (_gate) { _job = null; _jobMessage = null; _progress = 0; } }
+        });
+    }
+
+    private void Progress(int percent, string message) { lock (_gate) { _progress = percent; _jobMessage = message; } }
+
+    // ---------- Windows ----------
+    private const string WindowsScan = """
+        $session = New-Object -ComObject Microsoft.Update.Session
+        $searcher = $session.CreateUpdateSearcher()
+        $source = 'Windows Update'
+        $wsus = (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' -ErrorAction SilentlyContinue).WUServer
+        $useWsus = (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' -ErrorAction SilentlyContinue).UseWUServer
+        if ($wsus -and $useWsus -eq 1) { $source = 'WSUS' }
+        elseif ((New-Object -ComObject Microsoft.Update.ServiceManager).Services | Where-Object { $_.IsDefaultAUService -and $_.Name -like '*Microsoft Update*' }) { $source = 'Microsoft Update' }
+        function Get-Category($u) {
+            $c = @($u.Categories | Where-Object { $_.Type -eq 'UpdateClassification' } | Select-Object -First 1)
+            if ($c) { $c[0].Name } else { $null }
+        }
+        $result = $searcher.Search('IsInstalled=0 and IsHidden=0')
+        $available = foreach ($u in $result.Updates) {
+            [pscustomobject]@{
+                id = $u.Identity.UpdateID; title = $u.Title; kb = $(if ($u.KBArticleIDs.Count -gt 0) { 'KB' + $u.KBArticleIDs.Item(0) } else { $null })
+                category = Get-Category $u; severity = $u.MsrcSeverity; sizeBytes = [long]$u.MaxDownloadSize
+                status = $(if ($u.IsDownloaded) { 'downloaded' } else { 'available' })
+                date = $(if ($u.LastDeploymentChangeTime) { $u.LastDeploymentChangeTime.ToUniversalTime().ToString('o') } else { $null })
+                rebootRequired = ($u.InstallationBehavior.RebootBehavior -ne 0)
+            }
+        }
+        $count = $searcher.GetTotalHistoryCount()
+        $history = @()
+        if ($count -gt 0) {
+            $history = foreach ($h in $searcher.QueryHistory(0, [Math]::Min($count, 100))) {
+                if ($h.Operation -ne 1 -or -not $h.Title) { continue }
+                [pscustomobject]@{
+                    id = $h.UpdateIdentity.UpdateID; title = $h.Title
+                    kb = $(if ($h.Title -match '(KB\d+)') { $Matches[1] } else { $null })
+                    category = $null; severity = $null; sizeBytes = $null
+                    status = switch ($h.ResultCode) { 2 { 'installed' } 3 { 'installed' } 4 { 'failed' } 5 { 'failed' } default { 'pending' } }
+                    date = $h.Date.ToUniversalTime().ToString('o'); rebootRequired = $false
+                }
+            }
+        }
+        [pscustomobject]@{ source = $source; available = @($available); history = @($history) } | ConvertTo-Json -Depth 4 -Compress
+        """;
+
+    private const string WindowsInstall = """
+        $session = New-Object -ComObject Microsoft.Update.Session
+        $searcher = $session.CreateUpdateSearcher()
+        $ids = @($env:BASTION_ARG_IDS -split ',' | Where-Object { $_ })
+        $found = $searcher.Search('IsInstalled=0 and IsHidden=0').Updates
+        $list = New-Object -ComObject Microsoft.Update.UpdateColl
+        foreach ($u in $found) {
+            if ($ids.Count -eq 0 -or $ids -contains $u.Identity.UpdateID) {
+                if (-not $u.EulaAccepted) { $u.AcceptEula() }
+                [void]$list.Add($u)
+            }
+        }
+        if ($list.Count -eq 0) { 'none'; return }
+        [Console]::Out.WriteLine("progress 5 $($list.Count) Updates werden heruntergeladen")
+        $dl = $session.CreateUpdateDownloader(); $dl.Updates = $list; [void]$dl.Download()
+        [Console]::Out.WriteLine('progress 50 Updates werden installiert')
+        $inst = $session.CreateUpdateInstaller(); $inst.Updates = $list
+        $r = $inst.Install()
+        [Console]::Out.WriteLine("result $($r.ResultCode) $([int]$r.RebootRequired)")
+        """;
+
+    private async Task ScanAsync()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var r = await PowerShellRunner.RunAsync(WindowsScan, timeout: TimeSpan.FromMinutes(20));
+            if (r.ExitCode != 0) throw new InvalidOperationException(r.Error.Length > 0 ? r.Error : "Die Suche nach Updates ist fehlgeschlagen.");
+            var raw = JsonSerializer.Deserialize<RawScan>(r.Output, JsonSerializerOptions.Web);
+            lock (_gate)
+            {
+                _source = raw?.Source;
+                _available = raw?.Available ?? [];
+                _history = (raw?.History ?? []).OrderByDescending(h => h.Date).ToList();
+                _scanned = DateTimeOffset.UtcNow;
+            }
+            return;
+        }
+        if (Which("apt-get"))
+        {
+            Progress(10, "Paketlisten werden aktualisiert …");
+            await RunAsync("apt-get", ["update", "-q"], TimeSpan.FromMinutes(10));
+            var (_, list) = await RunAsync("apt", ["list", "--upgradable"], TimeSpan.FromMinutes(2));
+            var history = File.Exists("/var/log/apt/history.log") ? ParseAptHistory(await File.ReadAllTextAsync("/var/log/apt/history.log")) : [];
+            lock (_gate) { _source = "apt"; _available = ParseAptUpgradable(list); _history = history; _scanned = DateTimeOffset.UtcNow; }
+            return;
+        }
+        var (code, output) = await RunAsync("dnf", ["-q", "check-update"], TimeSpan.FromMinutes(10));
+        if (code is not (0 or 100)) throw new InvalidOperationException($"dnf check-update meldet Fehler {code}.");
+        lock (_gate) { _source = "dnf"; _available = ParseDnf(output); _history = []; _scanned = DateTimeOffset.UtcNow; }
+    }
+
+    private async Task InstallAsync(string[] ids)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var r = await PowerShellRunner.RunAsync(WindowsInstall, new Dictionary<string, string> { ["ids"] = string.Join(',', ids) }, TimeSpan.FromHours(3));
+            if (r.ExitCode != 0) throw new InvalidOperationException(r.Error.Length > 0 ? r.Error : "Die Installation ist fehlgeschlagen.");
+            var result = r.Output.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith("result ", StringComparison.Ordinal));
+            if (result is not null && result.Split(' ') is [_, var code, _] && code is "4" or "5")
+                throw new InvalidOperationException("Windows Update meldet einen Fehler bei der Installation.");
+            return;
+        }
+        Progress(10, "Updates werden installiert …");
+        var env = new Dictionary<string, string> { ["DEBIAN_FRONTEND"] = "noninteractive" };
+        var (exit, output) = Which("apt-get")
+            ? await RunAsync("apt-get", ids.Length == 0
+                ? ["-y", "-q", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "upgrade"]
+                : ["-y", "-q", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "install", "--only-upgrade", "--", .. ids],
+                TimeSpan.FromHours(2), env)
+            : await RunAsync("dnf", ids.Length == 0 ? ["-y", "upgrade"] : ["-y", "upgrade", "--", .. ids], TimeSpan.FromHours(2));
+        if (exit != 0) throw new InvalidOperationException($"Installation fehlgeschlagen (Code {exit}): {output.Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim()}");
+    }
+
+    // ---------- Linux-Ausgaben ----------
+    /// <summary>„paket/quelle 1.2-3 amd64 [upgradable from: 1.2-2]“</summary>
+    internal static List<UpdateDto> ParseAptUpgradable(string output)
+    {
+        var list = new List<UpdateDto>();
+        foreach (var line in output.Split('\n'))
+        {
+            var m = Regex.Match(line.Trim(), @"^([^/\s]+)/(\S+)\s+(\S+)\s+\S+\s+\[upgradable from: ([^\]]+)\]");
+            if (!m.Success) continue;
+            var security = m.Groups[2].Value.Contains("security", StringComparison.Ordinal);
+            list.Add(new UpdateDto(m.Groups[1].Value, $"{m.Groups[1].Value} {m.Groups[4].Value} → {m.Groups[3].Value}", null,
+                security ? "Sicherheitsupdates" : "Updates", security ? "Important" : null, null, "available", null, false));
+        }
+        return list;
+    }
+
+    /// <summary>Blöcke aus /var/log/apt/history.log mit Upgrade-/Install-Zeile.</summary>
+    internal static List<UpdateDto> ParseAptHistory(string log)
+    {
+        var list = new List<UpdateDto>();
+        foreach (var block in log.Split("\n\n", StringSplitOptions.RemoveEmptyEntries))
+        {
+            var date = Regex.Match(block, @"Start-Date: (\d{4}-\d\d-\d\d)\s+(\d\d:\d\d:\d\d)");
+            DateTimeOffset? when = date.Success && DateTime.TryParse($"{date.Groups[1].Value} {date.Groups[2].Value}", out var t) ? new DateTimeOffset(t, TimeZoneInfo.Local.GetUtcOffset(t)).ToUniversalTime() : null;
+            foreach (Match m in Regex.Matches(block, @"^(Upgrade|Install): (.+)$", RegexOptions.Multiline))
+                foreach (Match p in Regex.Matches(m.Groups[2].Value, @"([^\s,:]+)(?::\w+)? \(([^)]*)\)"))
+                    list.Add(new UpdateDto(p.Groups[1].Value, $"{p.Groups[1].Value} {p.Groups[2].Value.Replace(", ", " → ")}", null,
+                        m.Groups[1].Value == "Upgrade" ? "Update" : "Installation", null, null, "installed", when, false));
+        }
+        return list.OrderByDescending(u => u.Date).Take(200).ToList();
+    }
+
+    /// <summary>„paket.arch  version  repo“ aus dnf check-update.</summary>
+    internal static List<UpdateDto> ParseDnf(string output)
+    {
+        var list = new List<UpdateDto>();
+        foreach (var line in output.Split('\n'))
+        {
+            var f = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (f.Length != 3 || !f[0].Contains('.')) continue;
+            var name = f[0][..f[0].LastIndexOf('.')];
+            list.Add(new UpdateDto(name, $"{name} → {f[1]}", null, "Updates", null, null, "available", null, false));
+        }
+        return list;
+    }
+
+    private static bool Which(string file)
+        => (Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin").Split(':').Any(d => File.Exists(Path.Combine(d, file)));
+
+    private static async Task<(int Code, string Output)> RunAsync(string file, string[] args, TimeSpan timeout, Dictionary<string, string>? env = null)
+    {
+        var psi = new ProcessStartInfo(file) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        psi.Environment["LC_ALL"] = "C";
+        foreach (var (k, v) in env ?? []) psi.Environment[k] = v;
+        using var p = Process.Start(psi)!;
+        var stdout = p.StandardOutput.ReadToEndAsync();
+        var stderr = p.StandardError.ReadToEndAsync();
+        using var cts = new CancellationTokenSource(timeout);
+        try { await p.WaitForExitAsync(cts.Token); }
+        catch (OperationCanceledException) { try { p.Kill(true); } catch (InvalidOperationException) { } throw new TimeoutException($"{file} hat zu lange gebraucht."); }
+        return (p.ExitCode, await stdout + await stderr);
+    }
+
+    private sealed record RawScan(string? Source, List<UpdateDto>? Available, List<UpdateDto>? History);
+}

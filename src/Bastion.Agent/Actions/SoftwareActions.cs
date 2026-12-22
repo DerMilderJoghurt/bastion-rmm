@@ -13,12 +13,14 @@ public static class SoftwareActions
     private const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
     private const string UninstallKey32 = @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
 
+    /// <summary>Für die Inventarisierung: Liste oder null, wenn das System nicht unterstützt wird.</summary>
+    public static IReadOnlyList<SoftwareDto>? Collect()
+        => OperatingSystem.IsWindows() ? WindowsList() : OperatingSystem.IsLinux() ? LinuxList() : null;
+
     public static AgentActionResult List()
     {
-        List<SoftwareDto> list;
-        if (OperatingSystem.IsWindows()) list = WindowsList();
-        else if (OperatingSystem.IsLinux()) list = LinuxList();
-        else return new AgentActionResult(false, "Die Software-Liste gibt es bisher nur unter Windows und Linux.");
+        var list = Collect();
+        if (list is null) return new AgentActionResult(false, "Die Software-Liste gibt es bisher nur unter Windows und Linux.");
         return new AgentActionResult(true, $"{list.Count} Anwendungen", JsonSerializer.Serialize(list, JsonSerializerOptions.Web));
     }
 
@@ -41,6 +43,23 @@ public static class SoftwareActions
                 if (hive is null) continue;
                 var user = UserName(sid);
                 Read(hive, UninstallKey, "HKU:" + sid, false, "user", user, list);
+            }
+            // Nicht angemeldete Benutzer: ihr Zweig ist nicht geladen. NTUSER.DAT kurz einhängen, lesen, wieder aushängen.
+            var loaded = users.GetSubKeyNames().ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var (sid, file) in OfflineProfiles(loaded))
+            {
+                var mount = "BastionInv_" + sid;
+                if (!RegTool("load", @"HKU\" + mount, file)) continue;
+                try
+                {
+                    using var hive = users.OpenSubKey(mount);
+                    if (hive is not null) Read(hive, UninstallKey, "HKU:" + sid, false, "user", UserName(sid), list);
+                }
+                finally
+                {
+                    GC.Collect(); GC.WaitForPendingFinalizers();
+                    RegTool("unload", @"HKU\" + mount, null);
+                }
             }
         }
         // Gleiche Anwendung aus 32- und 64-Bit-Zweig nur einmal.
@@ -84,6 +103,42 @@ public static class SoftwareActions
     }
 
     [SupportedOSPlatform("windows")]
+    private static List<(string Sid, string File)> OfflineProfiles(HashSet<string> loaded)
+    {
+        var result = new List<(string, string)>();
+        using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+        using var profiles = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList");
+        if (profiles is null) return result;
+        foreach (var sid in profiles.GetSubKeyNames())
+        {
+            if (!sid.StartsWith("S-1-5-21-", StringComparison.Ordinal) || sid.Length > 100 || loaded.Contains(sid)) continue;
+            if (!System.Text.RegularExpressions.Regex.IsMatch(sid, @"^S-1-5-21(-\d+)+$")) continue;
+            using var p = profiles.OpenSubKey(sid);
+            if (p?.GetValue("ProfileImagePath") is not string dir) continue;
+            var file = Path.Combine(Environment.ExpandEnvironmentVariables(dir), "NTUSER.DAT");
+            if (File.Exists(file)) result.Add((sid, file));
+        }
+        return result.Take(50).ToList();
+    }
+
+    /// <summary>reg.exe load/unload (setzt die nötigen Privilegien selbst).</summary>
+    [SupportedOSPlatform("windows")]
+    private static bool RegTool(string op, string key, string? file)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "reg.exe")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            psi.ArgumentList.Add(op); psi.ArgumentList.Add(key);
+            if (file is not null) psi.ArgumentList.Add(file);
+            using var p = Process.Start(psi)!;
+            p.StandardOutput.ReadToEnd(); p.StandardError.ReadToEnd();
+            if (!p.WaitForExit(15000)) { p.Kill(); return false; }
+            return p.ExitCode == 0;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; }
+    }
+
+    [SupportedOSPlatform("windows")]
     private static string? UserName(string sid)
     {
         try { return new System.Security.Principal.SecurityIdentifier(sid).Translate(typeof(System.Security.Principal.NTAccount)).Value.Split('\\').Last(); }
@@ -116,6 +171,7 @@ public static class SoftwareActions
             else if (prefix.StartsWith("HKU:S-1-5-21-", StringComparison.Ordinal) && prefix.Length < 120 && !prefix.Contains('\\'))
             {
                 root = RegistryKey.OpenBaseKey(RegistryHive.Users, RegistryView.Registry64).OpenSubKey(prefix[4..]);
+                if (root is null) return new AgentActionResult(false, "Der Benutzer ist nicht angemeldet. Benutzer-Installationen lassen sich nur deinstallieren, solange er angemeldet ist.");
                 path = UninstallKey;
             }
             else return new AgentActionResult(false, "Ungültige Anwendung.");
@@ -135,10 +191,15 @@ public static class SoftwareActions
             }
             else return new AgentActionResult(false, $"„{name}“ bietet keine stille Deinstallation. Bitte über Fernwartung deinstallieren.");
             psi.UseShellExecute = false; psi.CreateNoWindow = true;
-            using var p = Process.Start(psi)!;
-            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
-            try { await p.WaitForExitAsync(cts.Token); }
-            catch (OperationCanceledException) { return new AgentActionResult(false, $"Deinstallation von „{name}“ läuft nach 10 Minuten noch."); }
+            var p = Process.Start(psi)!;
+            // Der Server wartet höchstens 45 Sekunden. Dauert es länger, läuft die Deinstallation im Hintergrund weiter.
+            var exit = p.WaitForExitAsync();
+            if (await Task.WhenAny(exit, Task.Delay(TimeSpan.FromSeconds(35))) != exit)
+            {
+                _ = exit.ContinueWith(_ => p.Dispose(), TaskScheduler.Default);
+                return new AgentActionResult(true, $"Deinstallation von „{name}“ läuft noch im Hintergrund. Bitte die Liste gleich neu laden.");
+            }
+            using var _p = p;
             return p.ExitCode switch
             {
                 0 => new AgentActionResult(true, $"„{name}“ deinstalliert."),

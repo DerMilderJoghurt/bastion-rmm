@@ -4,7 +4,14 @@
     ViewData["Title"] = "Geräte";
 }
 @section Head {
-    <meta http-equiv="refresh" content="15" />
+    <script>
+        // Liste alle 15 Sekunden neu laden, aber nicht, solange ein Dialog oder Menü offen ist oder getippt wird.
+        setInterval(() => {
+            const busy = document.querySelector('dialog[open], details[open]') || document.hidden
+                || (document.activeElement && document.activeElement.matches('input, select, textarea'));
+            if (!busy) location.reload();
+        }, 15000);
+    </script>
 }
 
 @{

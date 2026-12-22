@@ -111,6 +111,7 @@
     // ---- Dienste ----
     const StatusText = { running: 'Läuft', stopped: 'Gestoppt', starting: 'Startet', stopping: 'Stoppt', paused: 'Angehalten', failed: 'Fehler' };
     const StartText = { auto: 'Automatisch', delayed: 'Automatisch (verzögert)', manual: 'Manuell', disabled: 'Deaktiviert', boot: 'Boot', system: 'System' };
+    let offline = false;
     function renderServices() {
         const q = filter.value.trim().toLowerCase();
         const st = $('[data-live-status]').value, start = $('[data-live-start]').value;
@@ -127,7 +128,7 @@
             if (s.description) name.title = s.description;
             const status = el('td'); status.append(el('span', 'badge ' + (s.status === 'running' ? 'ok' : s.status === 'failed' ? 'bad' : s.status === 'stopped' ? '' : 'warn'), StatusText[s.status] || s.status));
             const act = el('td', 'live-actions');
-            if (canAct) {
+            if (canAct && !offline) {
                 const running = s.status === 'running';
                 const start = iconButton('Starten', 'M8 5v14l11-7z', () => control(s, 'start'));
                 const stop = iconButton('Stoppen', 'M7 7h10v10H7z', () => control(s, 'stop'));
@@ -154,7 +155,11 @@
             const r = await get('Services');
             if (!r.ok) { setState(r.message, ''); return; }
             items = r.data;
-            setState(`Stand ${new Date().toLocaleTimeString('de-DE')}`, 'online');
+            offline = r.online === false;
+            if (offline) {
+                const at = r.at ? new Date(r.at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '?';
+                setState(`Gerät offline · Stand der Inventarisierung ${at}`, '');
+            } else setState(`Stand ${new Date().toLocaleTimeString('de-DE')}`, 'online');
             render();
         } catch (e) { setState(e.message, ''); }
     }

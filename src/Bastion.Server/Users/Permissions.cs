@@ -41,6 +41,11 @@ public static class Permissions
     public const string HyperVView = "hyperv.view";
     public const string HyperVControl = "hyperv.control";
     public const string HyperVCheckpoints = "hyperv.checkpoints";
+    public const string LocalUsersView = "localusers.view";
+    public const string LocalUsersPassword = "localusers.password";
+    public const string LocalUsersManage = "localusers.manage";
+    public const string UpdatesView = "updates.view";
+    public const string UpdatesInstall = "updates.install";
     public const string CustomersView = "customers.view";
     public const string CustomersEdit = "customers.edit";
     public const string CustomersCreate = "customers.create";
@@ -83,6 +88,11 @@ public static class Permissions
         new(HyperVView, "Geräte", "Hyper-V ansehen", "Virtuelle Maschinen, ihre Details und Prüfpunkte ansehen.", true, [DevicesView]),
         new(HyperVControl, "Geräte", "Hyper-V steuern", "VMs starten, herunterfahren, ausschalten, anhalten und speichern.", true, [HyperVView, DevicesView]),
         new(HyperVCheckpoints, "Geräte", "Hyper-V-Prüfpunkte verwalten", "Prüfpunkte anlegen, VMs darauf zurücksetzen und Prüfpunkte löschen.", true, [HyperVView, DevicesView]),
+        new(LocalUsersView, "Geräte", "Benutzer ansehen", "Lokale Benutzer eines Geräts bzw. AD-Benutzer auf Domänencontrollern ansehen.", true, [DevicesView]),
+        new(LocalUsersPassword, "Geräte", "Kennwörter zurücksetzen", "Kennwörter lokaler Benutzer bzw. von AD-Benutzern setzen und Konten entsperren.", true, [LocalUsersView, DevicesView]),
+        new(LocalUsersManage, "Geräte", "Benutzer verwalten", "Lokale Benutzer anlegen, Admin-Rechte geben oder entziehen, Benutzer aktivieren und deaktivieren.", true, [LocalUsersView, DevicesView]),
+        new(UpdatesView, "Geräte", "Updates ansehen", "Verfügbare und installierte Updates ansehen und nach Updates suchen.", true, [DevicesView]),
+        new(UpdatesInstall, "Geräte", "Updates installieren", "Updates auf dem Gerät installieren.", true, [UpdatesView, DevicesView]),
         new(CustomersView, "Kunden & Standorte", "Kunden ansehen", "Kunden und Standorte anzeigen.", true, []),
         new(CustomersEdit, "Kunden & Standorte", "Kunden bearbeiten", "Kunden umbenennen, Standorte anlegen und bearbeiten.", true, [CustomersView]),
         new(CustomersCreate, "Kunden & Standorte", "Kunden anlegen", "Neue Kunden anlegen.", false, [CustomersView]),

@@ -3,6 +3,32 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.20.0] - 2026-12-22
+
+### Neu
+- Reiter „Benutzer“: lokale Benutzer mit vollständigem Namen, Status, Admin-Rechten, letzter Kennwortänderung und letzter Anmeldung. Benutzer anlegen (mit Kennwort-Generator, optional als Administrator, Kennwortwechsel bei der nächsten Anmeldung), Kennwort zurücksetzen, Admin-Rechte geben oder entziehen, aktivieren und deaktivieren. Unter Windows und Linux.
+- Auf Domänencontrollern zeigt der Reiter stattdessen die AD-Benutzer mit Organisationseinheit, Sperrstatus und Domänen-Admins. Dort lassen sich Kennwörter zurücksetzen (optional mit Wechsel bei der nächsten Anmeldung), gesperrte Konten entsperren und Konten aktivieren oder deaktivieren.
+- Reiter „Updates“: verfügbare Updates mit KB-Nummer, Kategorie, Schweregrad und Größe sowie der Verlauf der installierten Updates. Suchen und alle oder ausgewählte Updates installieren, mit Fortschritt; Hinweis bei ausstehendem Neustart und auf die Update-Quelle (WSUS, Microsoft Update). Windows über den Windows-Update-Dienst, Linux über apt bzw. dnf.
+- Software und Dienste kommen jetzt mit der Inventarisierung und werden auf dem Server gespeichert. Der Reiter „Software“ ist dadurch sofort da und auch bei Geräten, die offline sind. „Neu laden“ holt die Liste direkt vom Gerät, nach einer Deinstallation aktualisiert sie sich von selbst. „Dienste“ zeigt online weiterhin den Live-Stand, offline den Stand der letzten Inventarisierung.
+- Software: neue Spalte „Bereich“ mit „Maschine“ oder „Benutzer NAME“. Ist eine Anwendung bei mehreren Benutzern installiert, steht sie für jeden Benutzer in einer eigenen Zeile. Erfasst werden auch Benutzer, die gerade nicht angemeldet sind. Der Installationspfad steht unter dem Namen.
+- Neue Seite „Installations-Tokens“: alle Tokens mit Kennung, Kunde, Standort, System, Ablauf, Verwendungen und Status. Suchen, sortieren, nach Kunde, Standort und Status filtern, seitenweise anzeigen, widerrufen, löschen und „Ungültige entfernen“. „Token anlegen“ öffnet den Dialog „Agent installieren“.
+- Tokens können unbegrenzt gelten (0 Tage) und auf eine Höchstzahl an Geräten beschränkt werden.
+- Die bisherige Installationsseite heißt jetzt „Agent-Pakete“.
+- „Protokoll“ heißt jetzt „Activity Feed“ und steht oben unter „Überblick“.
+- Neue Rechte „Lokale Benutzer ansehen“, „Kennwörter zurücksetzen“, „Lokale Benutzer verwalten“, „Updates ansehen“ und „Updates installieren“. Alle Aktionen stehen im Activity Feed, Kennwörter nie.
+
+### Behoben
+- Der Dialog „Agent installieren“ schloss sich auf der Geräteliste nach einigen Sekunden durch das automatische Neuladen. Die Liste lädt jetzt nur noch neu, wenn kein Dialog offen ist und nichts eingegeben wird.
+- Die Seitenleiste scrollt nicht mehr mit der Seite weg.
+- Lange Deinstallationen brechen nicht mehr nach 45 Sekunden ab, sie laufen im Hintergrund weiter.
+- Lange Befehle im Installationsdialog werden umgebrochen statt abgeschnitten.
+
+### Hinweise
+- Die neuen Rechte haben zunächst nur Administratoren (Vollzugriff).
+- Die Software-Liste füllt sich, sobald ein Agent mit 0.20.0 seine nächste Inventarisierung gemeldet hat. Bis dahin wird sie wie bisher live geholt.
+- Neue Spalten in install_tokens und agents, die Migrationen laufen beim Start automatisch.
+- Auf echtem Windows und auf Domänencontrollern noch nicht getestet (Benutzer, AD, Windows Update, Profile nicht angemeldeter Benutzer).
+
 ## [0.19.0] - 2026-12-22
 
 ### Neu

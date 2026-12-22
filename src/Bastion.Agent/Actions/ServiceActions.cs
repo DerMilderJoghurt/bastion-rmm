@@ -12,6 +12,10 @@ public static class ServiceActions
     /// <summary>Den eigenen Dienst nicht über die Oberfläche stoppen, sonst ist das Gerät nicht mehr erreichbar.</summary>
     private static readonly string[] Protected = ["BastionAgent", "bastion-agent"];
 
+    /// <summary>Für die Inventarisierung: Liste oder null, wenn das System nicht unterstützt wird.</summary>
+    public static IReadOnlyList<ServiceDto>? Collect()
+        => OperatingSystem.IsWindows() ? WindowsList() : OperatingSystem.IsLinux() ? LinuxList() : null;
+
     public static AgentActionResult List()
     {
         IReadOnlyList<ServiceDto> list = OperatingSystem.IsWindows() ? WindowsList()

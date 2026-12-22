@@ -30,6 +30,10 @@ public static class InstallScripts
             ? PowerShell(label, expiresUtc, scriptUrl, serverUrl, token, thumbprint, packages)
             : Shell(os, label, expiresUtc, serverUrl, token, thumbprint, packages);
 
+    private static string Validity(DateTimeOffset expiresUtc) => expiresUtc.Year >= 9999
+        ? "# Das Token in diesem Skript gilt unbegrenzt, bis es widerrufen wird. Nicht weitergeben."
+        : $"# Das Token in diesem Skript gilt bis {expiresUtc:yyyy-MM-dd HH:mm} UTC. Nicht weitergeben.";
+
     private static string Comment(string label) => label.Replace('\r', ' ').Replace('\n', ' ');
 
     private static string PowerShell(string label, DateTimeOffset expiresUtc, string scriptUrl, string serverUrl, string token,
@@ -38,7 +42,7 @@ public static class InstallScripts
         var ps = InstallCommands.Ps;
         var sb = new StringBuilder();
         sb.AppendLine($"# Bastion RMM: Agent-Installation für {Comment(label)}");
-        sb.AppendLine($"# Das Token in diesem Skript gilt bis {expiresUtc:yyyy-MM-dd HH:mm} UTC. Nicht weitergeben.");
+        sb.AppendLine(Validity(expiresUtc));
         sb.AppendLine("$ErrorActionPreference = 'Stop'");
         sb.AppendLine("$ProgressPreference = 'SilentlyContinue'");
         sb.AppendLine("[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12");
@@ -81,7 +85,7 @@ public static class InstallScripts
         var sb = new StringBuilder();
         sb.AppendLine("#!/bin/sh");
         sb.AppendLine($"# Bastion RMM: Agent-Installation für {Comment(label)}");
-        sb.AppendLine($"# Das Token in diesem Skript gilt bis {expiresUtc:yyyy-MM-dd HH:mm} UTC. Nicht weitergeben.");
+        sb.AppendLine(Validity(expiresUtc));
         sb.AppendLine("set -eu");
         sb.AppendLine("if [ \"$(id -u)\" -ne 0 ]; then echo 'Bitte mit sudo ausführen.' >&2; exit 1; fi");
         sb.AppendLine("case \"$(uname -m)\" in");

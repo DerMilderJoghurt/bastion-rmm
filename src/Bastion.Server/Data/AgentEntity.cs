@@ -73,6 +73,14 @@ public sealed class AgentEntity
     /// <summary>Agent-Zustand als JSON (AgentHealthDto: Windows-Update, ausstehender Neustart, wiederkehrende Fehler; ab 0.17.0).</summary>
     public string? HealthJson { get; set; }
 
+    /// <summary>Installierte Software aus der Inventarisierung (JSON-Liste von SoftwareDto; ab 0.20.0).</summary>
+    public string? SoftwareJson { get; set; }
+    public DateTimeOffset? SoftwareUtc { get; set; }
+
+    /// <summary>Dienste aus der Inventarisierung (JSON-Liste von ServiceDto) für die Anzeige, wenn das Gerät offline ist (ab 0.20.0).</summary>
+    public string? ServicesJson { get; set; }
+    public DateTimeOffset? ServicesUtc { get; set; }
+
     // ---- Vom Admin gepflegt ----
     /// <summary>Fester Ansprechpartner (Bastion-Benutzer) für das Gerät.</summary>
     public Guid? ContactUserId { get; set; }

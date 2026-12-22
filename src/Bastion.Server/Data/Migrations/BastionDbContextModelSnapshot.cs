@@ -200,9 +200,25 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("serial_number");
 
+                    b.Property<string>("ServicesJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("services_json");
+
+                    b.Property<DateTimeOffset?>("ServicesUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("services_utc");
+
                     b.Property<Guid?>("SiteId")
                         .HasColumnType("uuid")
                         .HasColumnName("site_id");
+
+                    b.Property<string>("SoftwareJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("software_json");
+
+                    b.Property<DateTimeOffset?>("SoftwareUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("software_utc");
 
                     b.PrimitiveCollection<List<string>>("Tags")
                         .IsRequired()
@@ -421,6 +437,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_used_utc");
 
+                    b.Property<int?>("MaxEnrollments")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_enrollments");
+
                     b.Property<string>("Os")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -439,6 +459,12 @@ namespace Bastion.Server.Data.Migrations
                         .IsRequired()
                         .HasColumnType("bytea")
                         .HasColumnName("token_hash");
+
+                    b.Property<string>("TokenPrefix")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("token_prefix");
 
                     b.HasKey("Id")
                         .HasName("pk_install_tokens");

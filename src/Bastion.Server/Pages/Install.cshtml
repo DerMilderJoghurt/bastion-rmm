@@ -2,12 +2,12 @@
 @using Bastion.Server.Agents
 @model InstallModel
 @{
-    ViewData["Title"] = "Agent installieren";
+    ViewData["Title"] = "Agent-Pakete";
 }
 
 <div class="page-head">
-    <h1>Agent installieren</h1>
-    <p class="summary">Server: <code>@Model.ServerUrl</code></p>
+    <h1>Agent-Pakete</h1>
+    <p class="summary">Server: <code>@Model.ServerUrl</code> · Dauerhafte Installationsbefehle pro Standort. Befristete Tokens gibt es unter <a href="/install-tokens">Installations-Tokens</a>.</p>
 </div>
 
 <section class="panel">
@@ -126,41 +126,5 @@ else if (Model.ServerUrlFromRequest)
         bei einem eigenen Build die Pakete dort ablegen oder <code>Bastion:AgentPackagesPath</code> setzen.
     </p>
 }
-
-<section class="panel" id="tokens">
-    <h2>Befristete Installations-Tokens</h2>
-    <p class="muted">Erzeugt über „Agent installieren“ unten in der Seitenleiste. Ein Token gilt nur für seinen Standort und nur bis zum Ablauf.</p>
-    @if (Model.ActiveTokens.Count == 0)
-    {
-        <p class="empty">Keine gültigen Tokens.</p>
-    }
-    else
-    {
-        <div class="table-scroll">
-            <table class="devices">
-                <thead><tr><th>Kunde · Standort</th><th>System</th><th>Erstellt</th><th>Gültig bis</th><th>Von</th><th class="num">Geräte</th><th></th></tr></thead>
-                <tbody>
-                    @foreach (var t in Model.ActiveTokens)
-                    {
-                        <tr>
-                            <td>@t.Label</td><td>@t.Os</td>
-                            <td class="muted">@t.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
-                            <td>@t.ExpiresUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
-                            <td class="muted">@t.CreatedBy</td><td class="num">@t.Enrollments</td>
-                            <td class="live-actions">
-                                @if (Model.CanRevoke)
-                                {
-                                    <form method="post" asp-page-handler="Revoke" asp-route-id="@t.Id" onsubmit="return confirm('Token widerrufen? Skripte mit diesem Token funktionieren danach nicht mehr.')">
-                                        <button type="submit" class="button secondary small">Widerrufen</button>
-                                    </form>
-                                }
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-    }
-</section>
 
 <partial name="_CopyScript" />

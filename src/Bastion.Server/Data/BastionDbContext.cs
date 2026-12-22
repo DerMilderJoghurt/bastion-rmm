@@ -49,6 +49,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.DrivesJson).HasColumnType("jsonb");
             e.Property(x => x.NetworkJson).HasColumnType("jsonb");
             e.Property(x => x.HealthJson).HasColumnType("jsonb");
+            e.Property(x => x.SoftwareJson).HasColumnType("jsonb");
+            e.Property(x => x.ServicesJson).HasColumnType("jsonb");
             e.HasOne(x => x.ContactUser).WithMany().HasForeignKey(x => x.ContactUserId).OnDelete(DeleteBehavior.SetNull);
             e.Property(x => x.DeviceTypeOverride).HasMaxLength(32);
             e.Property(x => x.MaintenanceNote).HasMaxLength(500);
@@ -92,6 +94,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.TokenHash).IsRequired();
             e.HasIndex(x => x.TokenHash).IsUnique();
             e.Property(x => x.Os).HasMaxLength(16).IsRequired();
+            e.Property(x => x.TokenPrefix).HasMaxLength(16);
             e.Property(x => x.CreatedBy).HasMaxLength(64);
             e.HasIndex(x => x.ExpiresUtc);
             // Standort weg = seine Installations-Tokens auch.

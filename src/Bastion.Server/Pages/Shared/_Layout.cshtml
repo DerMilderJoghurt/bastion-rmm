@@ -19,7 +19,7 @@
         new NavGroup("overview", "Überblick", "M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z", [
             new("Cockpit", null, "M12 13l4-4M4 18a8 8 0 1 1 16 0", "", devices),
             new("Alarme", null, "M12 3l9 16H3zM12 10v4M12 17h.01", "", devices),
-            new("Activity Feed", null, "M3 12h4l3-8 4 16 3-8h4", "", devices),
+            new("Activity Feed", "/audit", "M3 12h4l3-8 4 16 3-8h4", ActiveAny("/audit"), Global(Bastion.Server.Users.Permissions.AuditView)),
         ]),
         new NavGroup("fleet", "Kunden & Geräte", "M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16", [
             new("Kunden", "/customers", "M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16M8 10h4M8 14h4", ActiveAny("/customers", "/sites/"), Has(Bastion.Server.Users.Permissions.CustomersView)),
@@ -38,8 +38,7 @@
         new NavGroup("admin", "Verwaltung", "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z", [
             new("Benutzer", "/users", "M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3", ActiveAny("/users"), Global(Bastion.Server.Users.Permissions.UsersView)),
             new("Gruppen", "/groups", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z", ActiveAny("/groups"), Global(Bastion.Server.Users.Permissions.UsersView)),
-            new("Installations-Tokens", "/install", "M21 2l-2 2M15.5 7.5l3 3L22 7l-3-3M11.4 11.6a5 5 0 1 1-7 7 5 5 0 0 1 7-7zM11.4 11.6L15.5 7.5", Active("/install"), Has(Bastion.Server.Users.Permissions.TokensView)),
-            new("Protokoll", "/audit", "M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7M9 8h2", ActiveAny("/audit"), Global(Bastion.Server.Users.Permissions.AuditView)),
+            new("Installations-Tokens", "/install-tokens", "M21 2l-2 2M15.5 7.5l3 3L22 7l-3-3M11.4 11.6a5 5 0 1 1-7 7 5 5 0 0 1 7-7zM11.4 11.6L15.5 7.5", ActiveAny("/install-tokens", "/install"), Has(Bastion.Server.Users.Permissions.TokensView)),
             new("Berichte", null, "M4 20V10M10 20V4M16 20v-7M22 20H2", "", devices),
             new("Einstellungen", null, "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4", "", Global(Bastion.Server.Users.Permissions.UsersView)),
         ]),

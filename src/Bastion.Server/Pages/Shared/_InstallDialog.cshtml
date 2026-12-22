@@ -29,8 +29,11 @@
 
         <div class="install-section">
             <h3>Gültigkeit des Tokens</h3>
-            <p class="fine">1 bis 365 Tage. Danach kann sich mit diesem Token kein weiteres Gerät mehr registrieren.</p>
-            <label class="install-days"><input type="number" min="1" max="365" value="1" data-install-days aria-label="Tage" /> <span>Tage</span></label>
+            <p class="fine">1 bis 365 Tage, danach kann sich mit diesem Token kein weiteres Gerät mehr registrieren. 0 = unbegrenzt gültig, bis du es unter „Installations-Tokens“ widerrufst.</p>
+            <div class="install-limits">
+                <label class="install-days"><input type="number" min="0" max="365" value="1" data-install-days aria-label="Tage" /> <span data-install-days-label>Tage</span></label>
+                <label class="install-days"><input type="number" min="0" max="100000" value="0" data-install-uses aria-label="Höchstens Geräte" /> <span data-install-uses-label>Geräte höchstens (0 = beliebig viele)</span></label>
+            </div>
         </div>
 
         <div class="install-note warn">

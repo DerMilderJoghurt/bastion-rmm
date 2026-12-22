@@ -1,0 +1,84 @@
+using Bastion.Server.Customers;
+using Bastion.Server.Data;
+using Bastion.Server.Users;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.Pages.Tokens;
+
+/// <summary>Befristete Installations-Tokens: Liste, Widerrufen, ungültige entfernen.</summary>
+[RequirePermission(Permissions.TokensView)]
+public sealed class IndexModel(UserAccess userAccess, BastionDbContext db, AuditLog audit, TimeProvider time) : PageModel
+{
+    public sealed record Row(Guid Id, string Prefix, string Customer, string Site, string Os, DateTimeOffset CreatedUtc, DateTimeOffset ExpiresUtc,
+        bool Unlimited, int Enrollments, int? MaxEnrollments, string Status, string CreatedBy, bool CanChange);
+
+    public IReadOnlyList<Row> Rows { get; private set; } = [];
+    public int InvalidCount => Rows.Count(r => r.Status != "active" && r.CanChange);
+    [TempData] public string? Message { get; set; }
+
+    public async Task OnGetAsync(CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var access = await userAccess.GetAsync(ct);
+        var allowed = access.CustomerIds(Permissions.TokensView);
+        var now = time.GetUtcNow();
+        var list = await db.InstallTokens.AsNoTracking().Include(t => t.Site).ThenInclude(s => s!.Customer)
+            .OrderByDescending(t => t.ExpiresUtc).ToListAsync(ct);
+        Rows = list.Where(t => allowed is null || allowed.Contains(t.Site!.CustomerId))
+            .Select(t => new Row(t.Id, t.TokenPrefix.Length > 0 ? t.TokenPrefix + "…" : "bit_…", t.Site!.Customer?.Name ?? "", t.Site.Name,
+                Bastion.Server.Pages.InstallModel.OsName(t.Os), t.CreatedUtc, t.ExpiresUtc, Bastion.Server.Customers.InstallTokens.IsUnlimited(t.ExpiresUtc),
+                t.Enrollments, t.MaxEnrollments, Bastion.Server.Customers.InstallTokens.Status(t, now), t.CreatedBy,
+                access.Has(Permissions.TokensRenew, t.Site.CustomerId)))
+            .ToList();
+    }
+
+    public async Task<IActionResult> OnPostRevokeAsync(Guid id, CancellationToken ct)
+    {
+        var (token, label) = await FindAsync(id, ct);
+        if (token is null) return NotFound();
+        if (token.RevokedUtc is null)
+        {
+            token.RevokedUtc = time.GetUtcNow();
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("install.token.revoke", label, $"{token.TokenPrefix}…", ct);
+        }
+        Message = "Token widerrufen. Skripte mit diesem Token funktionieren nicht mehr.";
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostDeleteAsync(Guid id, CancellationToken ct)
+    {
+        var (token, label) = await FindAsync(id, ct);
+        if (token is null) return NotFound();
+        if (Bastion.Server.Customers.InstallTokens.Status(token, time.GetUtcNow()) == "active") return BadRequest();
+        db.InstallTokens.Remove(token);
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("install.token.delete", label, $"{token.TokenPrefix}…", ct);
+        Message = "Token entfernt.";
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostPurgeAsync(CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        var now = time.GetUtcNow();
+        var all = await db.InstallTokens.Include(t => t.Site).ToListAsync(ct);
+        var invalid = all.Where(t => Bastion.Server.Customers.InstallTokens.Status(t, now) != "active" && access.Has(Permissions.TokensRenew, t.Site!.CustomerId)).ToList();
+        db.InstallTokens.RemoveRange(invalid);
+        await db.SaveChangesAsync(ct);
+        if (invalid.Count > 0) await audit.WriteAsync("install.token.purge", "", $"{invalid.Count} ungültige Tokens entfernt", ct);
+        Message = invalid.Count == 1 ? "1 ungültiges Token entfernt." : $"{invalid.Count} ungültige Tokens entfernt.";
+        return RedirectToPage();
+    }
+
+    private async Task<(InstallTokenEntity? Token, string Label)> FindAsync(Guid id, CancellationToken ct)
+    {
+        var token = await db.InstallTokens.Include(t => t.Site).ThenInclude(s => s!.Customer).FirstOrDefaultAsync(t => t.Id == id, ct);
+        if (token is null) return (null, "");
+        var access = await userAccess.GetAsync(ct);
+        if (!access.Has(Permissions.TokensRenew, token.Site!.CustomerId)) return (null, "");
+        return (token, $"{token.Site.Customer?.Name} · {token.Site.Name}");
+    }
+}

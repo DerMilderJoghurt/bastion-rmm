@@ -1,0 +1,135 @@
+@model Bastion.Server.Pages.Devices.DetailsModel
+@{
+    var d = Model.Device;
+    var users = Model.Tab == "users";
+    var refresh = "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5";
+    var wu = Bastion.Server.Pages.Devices.DetailsModel.WindowsUpdateText(Model.Health?.WindowsUpdate);
+    var eye = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z\" /><circle cx=\"12\" cy=\"12\" r=\"3\" /></svg>";
+    var dice = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"" + refresh + "\" /></svg>";
+}
+<div class="live-tab" data-admin="@Model.Tab" data-base="/devices/@d.Id" data-os="@d.OsPlatform"
+     data-can-password="@(Model.CanUserPassword ? "1" : "0")" data-can-manage="@(Model.CanManageUsers ? "1" : "0")" data-can-install="@(Model.CanInstallUpdates ? "1" : "0")">
+    @Html.AntiForgeryToken()
+    @if (!Model.Online)
+    {
+        <div class="card empty">Das Gerät ist offline. @(users ? "Die Benutzer werden" : "Updates werden") direkt beim Gerät abgefragt.</div>
+    }
+    else if (users)
+    {
+        <div class="admin-bar">
+            <p class="muted fine" data-users-hint>Vom Agent gemeldete Benutzer des Betriebssystems.</p>
+            @if (Model.CanManageUsers)
+            {
+                <button type="button" class="button" data-user-create hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4" /><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6" /></svg> Benutzer anlegen</button>
+            }
+        </div>
+        <section class="card">
+            <div class="card-head live-head">
+                <h2 data-live-title>Benutzer</h2>
+                <span class="status" data-live-state>Lade …</span>
+                <span class="remote-spacer"></span>
+                <select class="select live-select" data-users-filter aria-label="Status">
+                    <option value="">Alle</option><option value="enabled">Aktiv</option><option value="disabled">Deaktiviert</option><option value="admin">Admins</option><option value="locked">Gesperrt</option>
+                </select>
+                <input type="search" class="live-filter" placeholder="Benutzer suchen …" data-live-filter aria-label="Suchen" />
+                <button type="button" class="icon-button" data-live-refresh data-tip="Neu laden" aria-label="Neu laden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@refresh" /></svg></button>
+            </div>
+            <div class="table-scroll live-scroll">
+                <table class="devices live-table">
+                    <thead><tr data-users-head>
+                        <th data-sort="name">Benutzername</th><th data-sort="fullName">Anzeigename</th><th data-sort="container" data-ad-only hidden>OU</th>
+                        <th data-sort="enabled">Status</th><th data-sort="admin">Admin</th><th data-sort="passwordChanged">Kennwort geändert</th><th data-sort="lastLogon">Letzte Anmeldung</th><th></th>
+                    </tr></thead>
+                    <tbody data-live-rows></tbody>
+                </table>
+            </div>
+        </section>
+
+        <dialog class="modal" data-user-dialog aria-labelledby="user-dialog-title">
+            <form class="modal-body" data-user-form>
+                <div class="modal-head">
+                    <h2 id="user-dialog-title" data-user-dialog-title>Benutzer anlegen</h2>
+                    <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+                </div>
+                <label class="field" data-user-name-field>Benutzername <span class="req">*</span>
+                    <input type="text" name="name" maxlength="32" autocomplete="off" spellcheck="false" required />
+                </label>
+                <label class="field" data-user-full-field>Anzeigename
+                    <input type="text" name="fullname" maxlength="64" autocomplete="off" />
+                </label>
+                <label class="field">Kennwort <span class="req">*</span>
+                    <span class="pw-field">
+                        <input type="password" name="password" maxlength="127" autocomplete="new-password" required />
+                        <button type="button" class="icon-button" data-pw-toggle data-tip="Kennwort anzeigen" aria-label="Kennwort anzeigen">@Html.Raw(eye)</button>
+                        <button type="button" class="icon-button" data-pw-generate data-tip="Kennwort erzeugen" aria-label="Kennwort erzeugen">@Html.Raw(dice)</button>
+                    </span>
+                </label>
+                <label class="check" data-user-admin-field><input type="checkbox" name="admin" /> Admin-Rechte zuweisen</label>
+                <label class="check"><input type="checkbox" name="mustchange" checked /> Benutzer muss das Kennwort bei der nächsten Anmeldung ändern</label>
+                <div class="notice error-box" data-user-error hidden></div>
+                <div class="modal-actions">
+                    <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
+                    <button type="submit" class="button" data-user-submit>Benutzer anlegen</button>
+                </div>
+            </form>
+        </dialog>
+    }
+    else
+    {
+        @if (d.OsPlatform == "windows" && wu is { } w && w.Style != "ok")
+        {
+            <div class="notice @(w.Style == "bad" ? "error-box" : "info-box") admin-note">
+                <strong>Update-Richtlinie: @w.Text.</strong>
+                @(Model.Health?.WindowsUpdate switch
+                {
+                    "blocked" => "Windows installiert Updates nicht selbst. Updates kommen nur über Bastion oder von Hand.",
+                    "disabled" => "Der Windows-Update-Dienst ist deaktiviert. Suche und Installation funktionieren erst, wenn er wieder läuft.",
+                    "notify" => "Windows meldet Updates nur und installiert sie nicht selbst.",
+                    "download" => "Windows lädt Updates herunter, installiert sie aber nicht selbst.",
+                    _ => "Die Einstellung ist lokal auf dem Gerät festgelegt.",
+                })
+            </div>
+        }
+        <div class="notice warn-box admin-note" data-upd-reboot hidden>
+            <strong>Neustart ausstehend.</strong> Einige Updates werden erst nach einem Neustart wirksam. Den Neustart findest du im „…“-Menü oben.
+        </div>
+        <section class="card">
+            <div class="card-head live-head">
+                <h2 data-live-title>Verfügbare Updates</h2>
+                <span class="status" data-live-state>Lade …</span>
+                <span class="muted fine" data-upd-meta></span>
+                <span class="remote-spacer"></span>
+                <button type="button" class="button secondary small" data-upd-scan><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg> Jetzt suchen</button>
+                @if (Model.CanInstallUpdates)
+                {
+                    <button type="button" class="button small" data-upd-install disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></svg> <span data-upd-install-label>Alle installieren</span></button>
+                }
+            </div>
+            <div class="upd-progress" data-upd-progress hidden><div class="upd-bar"><span data-upd-bar></span></div><span class="fine" data-upd-job></span></div>
+            <div class="table-scroll live-scroll short">
+                <table class="devices live-table">
+                    <thead><tr>
+                        @if (Model.CanInstallUpdates) { <th class="sel"><input type="checkbox" data-upd-all aria-label="Alle auswählen" /></th> }
+                        <th data-sort="title">Update</th><th data-sort="kb">KB</th><th data-sort="category">Kategorie</th><th data-sort="severity">Schweregrad</th>
+                        <th data-sort="sizeBytes" class="num">Größe</th><th data-sort="status">Status</th>
+                    </tr></thead>
+                    <tbody data-live-rows></tbody>
+                </table>
+            </div>
+        </section>
+        <section class="card">
+            <div class="card-head live-head">
+                <h2 data-upd-history-title>Verlauf</h2>
+                <span class="remote-spacer"></span>
+                <input type="search" class="live-filter" placeholder="Verlauf durchsuchen …" data-upd-history-filter aria-label="Verlauf durchsuchen" />
+            </div>
+            <div class="table-scroll live-scroll short">
+                <table class="devices live-table">
+                    <thead><tr><th>Update</th><th>KB</th><th>Art</th><th>Datum</th><th>Ergebnis</th></tr></thead>
+                    <tbody data-upd-history></tbody>
+                </table>
+            </div>
+        </section>
+    }
+</div>
+<script src="~/js/admin.js" asp-append-version="true"></script>

@@ -5,9 +5,9 @@
 }
 <div class="live-tab" data-live="@Model.Tab" data-base="/devices/@d.Id" data-can-act="@((processes ? Model.CanKill : Model.CanControlServices) ? "1" : "0")">
     @Html.AntiForgeryToken()
-    @if (!Model.Online)
+    @if (!Model.Online && processes)
     {
-        <div class="card empty">Das Gerät ist offline. @(processes ? "Der Taskmanager" : "Die Dienste") @(processes ? "zeigt" : "zeigen") nur Live-Daten.</div>
+        <div class="card empty">Das Gerät ist offline. Der Taskmanager zeigt nur Live-Daten.</div>
     }
     else if (processes)
     {

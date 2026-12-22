@@ -1,0 +1,100 @@
+@page "/install-tokens"
+@model Bastion.Server.Pages.Tokens.IndexModel
+@{
+    ViewData["Title"] = "Installations-Tokens";
+    string Local(DateTimeOffset t) => t.ToLocalTime().ToString("dd.MM.yyyy, HH:mm:ss");
+    var statusText = new Dictionary<string, (string Text, string Cls)>
+    {
+        ["active"] = ("Aktiv", "ok"), ["expired"] = ("Abgelaufen", "dark"), ["exhausted"] = ("Aufgebraucht", "warn"), ["revoked"] = ("Widerrufen", "bad"),
+    };
+}
+
+<div class="page-head tokens-head">
+    <div>
+        <h1>Installations-Tokens</h1>
+        <p class="summary">Befristete Tokens aus „Agent installieren“. Jedes Token gilt nur für seinen Standort, bis zum Ablauf, bis zur Höchstzahl an Geräten oder bis zum Widerruf.</p>
+    </div>
+    <div class="tokens-actions">
+        <a class="button secondary" href="/install"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M4 7.5l8 4.5 8-4.5M12 12v9" /></svg> Agent-Pakete</a>
+        @if (Model.InvalidCount > 0)
+        {
+            <form method="post" asp-page-handler="Purge" onsubmit="return confirm('Alle abgelaufenen, aufgebrauchten und widerrufenen Tokens entfernen?')">
+                <button type="submit" class="button secondary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg> Ungültige entfernen (@Model.InvalidCount)</button>
+            </form>
+        }
+        <button type="button" class="button" data-install-open><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> Token anlegen</button>
+    </div>
+</div>
+
+@if (Model.Message is { Length: > 0 } msg)
+{
+    <div class="notice ok-box">@msg</div>
+}
+
+<section class="card tokens-card" data-token-table>
+    <div class="tokens-filter">
+        <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+            <input type="search" placeholder="Suchen" data-tok-search aria-label="Suchen" /></label>
+    </div>
+    <div class="table-scroll tokens-scroll">
+        <table class="devices live-table tokens-table">
+            <thead><tr>
+                <th data-sort="prefix">Token</th>
+                <th data-sort="customer">Kunde <button type="button" class="col-filter" data-filter-col="customer" aria-label="Nach Kunde filtern" data-tip="Filtern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8z" /></svg></button></th>
+                <th data-sort="site">Standort <button type="button" class="col-filter" data-filter-col="site" aria-label="Nach Standort filtern" data-tip="Filtern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8z" /></svg></button></th>
+                <th data-sort="os">System</th>
+                <th data-sort="expires">Läuft ab</th>
+                <th data-sort="uses" class="num">Verwendungen</th>
+                <th data-sort="status">Status <button type="button" class="col-filter" data-filter-col="status" aria-label="Nach Status filtern" data-tip="Filtern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8z" /></svg></button></th>
+                <th></th>
+            </tr></thead>
+            <tbody data-tok-rows>
+                @foreach (var r in Model.Rows)
+                {
+                    var st = statusText[r.Status];
+                    <tr data-prefix="@r.Prefix" data-customer="@r.Customer" data-site="@r.Site" data-os="@r.Os" data-expires="@(r.Unlimited ? "9999" : r.ExpiresUtc.ToString("o"))"
+                        data-uses="@r.Enrollments" data-status="@st.Text" data-by="@r.CreatedBy">
+                        <td class="mono fine" title="Erstellt @Local(r.CreatedUtc) von @r.CreatedBy">@r.Prefix</td>
+                        <td>@r.Customer</td>
+                        <td>@r.Site</td>
+                        <td class="muted">@r.Os</td>
+                        <td>@(r.Unlimited ? "unbegrenzt" : Local(r.ExpiresUtc))</td>
+                        <td class="num">@r.Enrollments@(r.MaxEnrollments is { } max ? $" / {max}" : "")</td>
+                        <td><span class="badge @st.Cls">@st.Text</span></td>
+                        <td class="live-actions">
+                            @if (r.CanChange && r.Status == "active")
+                            {
+                                <form method="post" asp-page-handler="Revoke" asp-route-id="@r.Id" onsubmit="return confirm('Token widerrufen? Skripte mit diesem Token funktionieren danach nicht mehr.')">
+                                    <button type="submit" class="icon-button danger" data-tip="Widerrufen" aria-label="Widerrufen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M5.6 5.6l12.8 12.8" /></svg></button>
+                                </form>
+                            }
+                            else if (r.CanChange)
+                            {
+                                <form method="post" asp-page-handler="Delete" asp-route-id="@r.Id">
+                                    <button type="submit" class="icon-button" data-tip="Entfernen" aria-label="Entfernen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg></button>
+                                </form>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <div class="tokens-foot">
+        <span class="muted fine" data-tok-empty hidden>Keine Tokens gefunden.</span>
+        <span class="remote-spacer"></span>
+        <label class="fine muted">pro Seite
+            <select class="select live-select" data-tok-size><option>25</option><option>50</option><option>100</option></select>
+        </label>
+        <span class="fine muted" data-tok-range></span>
+        <span class="pager">
+            <button type="button" class="icon-button" data-page="first" aria-label="Erste Seite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 6l-6 6 6 6M18 6l-6 6 6 6" /></svg></button>
+            <button type="button" class="icon-button" data-page="prev" aria-label="Vorige Seite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg></button>
+            <span class="pager-num" data-tok-page>1</span>
+            <button type="button" class="icon-button" data-page="next" aria-label="Nächste Seite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg></button>
+            <button type="button" class="icon-button" data-page="last" aria-label="Letzte Seite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 6l6 6-6 6M6 6l6 6-6 6" /></svg></button>
+        </span>
+    </div>
+    <div class="col-filter-menu" data-filter-menu hidden></div>
+</section>
+<script src="~/js/tokens.js" asp-append-version="true"></script>

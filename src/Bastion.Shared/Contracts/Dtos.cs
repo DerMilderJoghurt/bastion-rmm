@@ -25,7 +25,9 @@ public sealed record InventoryDto(
     SystemDetailsDto? Details = null,
     IReadOnlyList<DriveDto>? Drives = null,
     IReadOnlyList<NetworkAdapterDto>? Network = null,
-    AgentHealthDto? Health = null);
+    AgentHealthDto? Health = null,
+    IReadOnlyList<SoftwareDto>? Software = null,
+    IReadOnlyList<ServiceDto>? Services = null);
 
 /// <summary>Zustand des Agents und des Geräts für die Geräteseite (ab 0.17.0).</summary>
 /// <param name="WindowsUpdate">
@@ -149,6 +151,16 @@ public static class AgentActions
     /// <summary>VM steuern: Args id, op (start, stop, shutdown, pause, resume, save, checkpoint, restore, deletecheckpoint), name, checkpoint.</summary>
     public const string HyperVAction = "hv.action";
 
+    /// <summary>Lokale Benutzer bzw. AD-Benutzer auf Domänencontrollern. Output: JSON <see cref="LocalUsersDto"/>.</summary>
+    public const string LocalUsers = "users.list";
+    /// <summary>Benutzer ändern: Args op (create, password, admin, enable, disable, unlock), name, fullname, password, admin (1/0), mustchange (1/0).
+    /// Auf Domänencontrollern gelten die Aktionen für AD-Benutzer (nur password, unlock, enable, disable).</summary>
+    public const string LocalUserAction = "users.action";
+    /// <summary>Updates: zuletzt gesuchter Stand und laufender Auftrag. Output: JSON <see cref="UpdateStateDto"/>.</summary>
+    public const string Updates = "updates.list";
+    /// <summary>Updates steuern: Args op (scan, install), ids (durch Komma getrennt, leer = alle verfügbaren).</summary>
+    public const string UpdateAction = "updates.action";
+
     /// <summary>Höchstens so viel Text in einer Antwort (SignalR-Nachrichten sind auf 256 KB begrenzt).</summary>
     public const int MaxOutputChars = 200_000;
 }
@@ -185,6 +197,21 @@ public sealed record VmCheckpointDto(string Id, string Name, DateTimeOffset? Cre
 public sealed record VmDetailDto(VmDto Vm, string? GuestOs, string? GuestName, int Generation, string? Version, string? Integration,
     string? AutoStart, int Processors, long MemoryStartup, bool DynamicMemory, long MemoryMin, long MemoryMax,
     IReadOnlyList<VmNetworkDto> Network, IReadOnlyList<VmDiskDto> Disks, IReadOnlyList<VmCheckpointDto> Checkpoints);
+
+/// <summary>Lokaler Benutzer des Betriebssystems. Zeiten in UTC, null = unbekannt bzw. nie.</summary>
+public sealed record LocalUserDto(string Name, string? FullName, bool Enabled, bool Admin, bool BuiltIn, DateTimeOffset? PasswordChanged,
+    DateTimeOffset? LastLogon, string? Description, bool Locked = false, string? Container = null);
+
+/// <summary>Antwort auf <see cref="AgentActions.LocalUsers"/>. Mode: local oder ad (Domänencontroller: AD-Benutzer der Domäne).</summary>
+public sealed record LocalUsersDto(string Mode, string? Domain, IReadOnlyList<LocalUserDto> Users);
+
+/// <summary>Ein Update. Status: available, downloaded, installed, failed, pending (wartet auf Neustart).</summary>
+public sealed record UpdateDto(string Id, string Title, string? Kb, string? Category, string? Severity, long? SizeBytes, string Status,
+    DateTimeOffset? Date, bool RebootRequired);
+
+/// <summary>Stand der Updates. Job: null, scan oder install; Progress 0–100.</summary>
+public sealed record UpdateStateDto(DateTimeOffset? ScannedUtc, string? Source, IReadOnlyList<UpdateDto> Available, IReadOnlyList<UpdateDto> History,
+    string? Job, int Progress, string? JobMessage, string? LastError, bool RebootPending, bool Supported);
 
 /// <summary>Auslastung des Geräts. Raten in Bytes pro Sekunde, -1 = unbekannt.</summary>
 public sealed record SystemLoadDto(double Cpu, long MemoryUsed, long MemoryTotal, long DiskRead, long DiskWrite, long NetReceive, long NetSend);

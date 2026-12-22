@@ -10,7 +10,7 @@ using Bastion.Shared.Contracts;
 namespace Bastion.Agent.Actions;
 
 /// <summary>Führt Aufträge aus dem „…“-Menü der Geräteseite aus. Alle Eingaben werden geprüft, nichts läuft über eine Shell.</summary>
-public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> logger, ProcessActions processes)
+public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> logger, ProcessActions processes, UpdateManager updates)
 {
     public const int MaxMessageChars = 1000;
     public const int MaxDelaySeconds = 24 * 3600;
@@ -44,6 +44,10 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.HyperVList => await HyperVActions.ListAsync(),
                 AgentActions.HyperVDetail => await HyperVActions.DetailAsync(request.Args),
                 AgentActions.HyperVAction => await HyperVActions.ActionAsync(request.Args),
+                AgentActions.LocalUsers => await LocalUserActions.ListAsync(),
+                AgentActions.LocalUserAction => await LocalUserActions.ActionAsync(request.Args),
+                AgentActions.Updates => updates.State(),
+                AgentActions.UpdateAction => updates.Action(request.Args),
                 _ => new AgentActionResult(false, "Diesen Auftrag kennt der Agent nicht. Ist er aktuell?"),
             };
         }

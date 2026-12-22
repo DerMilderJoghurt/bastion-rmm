@@ -118,7 +118,8 @@ builder.Services.AddSignalR(o =>
 {
     o.KeepAliveInterval = TimeSpan.FromSeconds(15);
     o.ClientTimeoutInterval = TimeSpan.FromSeconds(45);
-    o.MaximumReceiveMessageSize = 256 * 1024;
+    // Inventar mit Software-Liste (Linux: oft über 1000 Pakete) passt so in eine Nachricht.
+    o.MaximumReceiveMessageSize = 2 * 1024 * 1024;
 });
 builder.Services.AddSingleton<AgentConnectionTracker>();
 builder.Services.AddSingleton(TimeProvider.System);

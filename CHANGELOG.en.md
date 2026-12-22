@@ -3,6 +3,32 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.20.0] - 2026-12-22
+
+### Added
+- "Users" tab: local users with full name, status, admin rights, last password change and last logon. Create users (with password generator, optionally as administrator, change password at next logon), reset passwords, grant or revoke admin rights, enable and disable. On Windows and Linux.
+- On domain controllers the tab shows the AD users instead, with organizational unit, lockout status and domain admins. Passwords can be reset there (optionally with change at next logon), locked accounts unlocked and accounts enabled or disabled.
+- "Updates" tab: available updates with KB number, category, severity and size plus the history of installed updates. Scan and install all or selected updates with progress; notice for pending reboots and the update source (WSUS, Microsoft Update). Windows via the Windows Update service, Linux via apt or dnf.
+- Software and services now come with the inventory and are stored on the server. The "Software" tab is therefore shown immediately, also for offline devices. "Reload" fetches the list directly from the device, and it refreshes itself after an uninstall. "Services" still shows live data while online and the last inventory while offline.
+- Software: new column "Scope" with "Machine" or "User NAME". If an application is installed for several users, each user gets their own row. Users who are not signed in are included. The install path is shown below the name.
+- New "Install tokens" page: all tokens with prefix, customer, site, system, expiry, uses and status. Search, sort, filter by customer, site and status, paging, revoke, delete and "Remove invalid". "Create token" opens the "Install agent" dialog.
+- Tokens can be unlimited (0 days) and limited to a maximum number of devices.
+- The former install page is now called "Agent packages".
+- "Audit log" is now called "Activity Feed" and sits at the top under "Overview".
+- New permissions "View local users", "Reset passwords", "Manage local users", "View updates" and "Install updates". All actions are recorded in the Activity Feed, passwords never.
+
+### Fixed
+- The "Install agent" dialog closed after a few seconds on the device list because of the automatic reload. The list now only reloads when no dialog is open and nothing is being typed.
+- The sidebar no longer scrolls away with the page.
+- Long uninstalls no longer abort after 45 seconds, they keep running in the background.
+- Long commands in the install dialog wrap instead of being cut off.
+
+### Notes
+- Only administrators (full access) have the new permissions at first.
+- The software list fills once an agent with 0.20.0 has reported its next inventory. Until then it is fetched live as before.
+- New columns in install_tokens and agents, the migrations run automatically on start.
+- Not yet tested on real Windows and domain controllers (users, AD, Windows Update, profiles of signed-out users).
+
 ## [0.19.0] - 2026-12-22
 
 ### Added

@@ -70,10 +70,11 @@
     const markSort = () => root.querySelectorAll('th[data-sort]').forEach(th => th.dataset.dir = th.dataset.sort === sort.key ? (sort.dir > 0 ? 'asc' : 'desc') : '');
     const title = (text, shown) => $('[data-live-title]').textContent = `${text} (${shown}${shown !== items.length ? ` von ${items.length}` : ''})`;
     filter.addEventListener('input', () => render());
-    $('[data-live-refresh]').addEventListener('click', () => load());
+    $('[data-live-refresh]').addEventListener('click', () => load(true));
 
     // ---- Software ----
     const SourceText = { msi: 'MSI', msi32: 'MSI (32 Bit)', exe: 'Setup', exe32: 'Setup (32 Bit)', dpkg: 'dpkg', rpm: 'rpm' };
+    let offline = false;
     function renderSoftware() {
         const q = filter.value.trim().toLowerCase(), scope = $('[data-inv-scope]').value;
         let list = items;
@@ -84,11 +85,12 @@
             const tr = el('tr');
             const name = el('td');
             name.append(el('span', 'sw-name', s.name));
-            if (s.scope === 'user') name.append(' ', el('span', 'badge info', s.user ? `Benutzer ${s.user}` : 'Benutzer'));
-            if (s.location) name.title = s.location;
+            if (s.location) name.append(el('span', 'muted fine sw-path', s.location));
+            const area = el('td');
+            area.append(s.scope === 'user' ? el('span', 'badge info', s.user ? `Benutzer ${s.user}` : 'Benutzer') : el('span', 'badge', 'Maschine'));
             const act = el('td', 'live-actions');
-            if (can.uninstall && s.canUninstall) act.append(iconButton('Deinstallieren', Icons.uninstall, () => uninstall(s), 'danger'));
-            tr.append(name, td(s.version, 'muted'), td(s.publisher), td(fmtDate(s.installed), 'muted'), td(s.sizeBytes ? fmtBytes(s.sizeBytes) : '—', 'num'),
+            if (can.uninstall && s.canUninstall && !offline) act.append(iconButton('Deinstallieren', Icons.uninstall, () => uninstall(s), 'danger'));
+            tr.append(name, td(s.version, 'muted'), td(s.publisher), area, td(fmtDate(s.installed), 'muted'), td(s.sizeBytes ? fmtBytes(s.sizeBytes) : '—', 'num'),
                 td(SourceText[s.source] || s.source, 'muted fine'), act);
             return tr;
         }));
@@ -274,14 +276,21 @@
     }
 
     // ---- Laden ----
-    async function load() {
+    async function load(refresh = false) {
         if (busy) return;
         busy = true;
         try {
-            const r = await get(kind === 'software' ? 'Software' : kind === 'roles' ? 'Roles' : 'Vms');
+            if (refresh && kind === 'software') setState('Liste wird vom Gerät geholt …', 'maint');
+            const r = await get(kind === 'software' ? 'Software' : kind === 'roles' ? 'Roles' : 'Vms', refresh ? { refresh: '1' } : {});
             if (!r.ok) { setState(r.message, ''); return; }
             items = r.data || [];
-            setState(`Stand ${new Date().toLocaleTimeString('de-DE')}`, 'online');
+            offline = r.online === false;
+            if (r.at) {
+                const at = new Date(r.at), today = at.toDateString() === new Date().toDateString();
+                const when = today ? at.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+                    : at.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+                setState(`Stand ${when}${r.online ? '' : ' (Gerät offline)'}`, r.online ? 'online' : '');
+            } else setState(`Stand ${new Date().toLocaleTimeString('de-DE')}`, 'online');
             render();
         } catch (e) { setState(e.message, ''); }
         finally { busy = false; }

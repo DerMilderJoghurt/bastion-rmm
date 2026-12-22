@@ -63,7 +63,7 @@ code, pre { font-family: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo,
 svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- Grundgerüst: Seitenleiste + Inhalt ---------- */
-body.app { display: flex; }
+body.app { display: flex; height: auto; min-height: 100vh; }
 .sidebar {
     width: 232px; flex: none; height: 100vh; position: sticky; top: 0;
     display: flex; flex-direction: column;
@@ -911,6 +911,7 @@ p.with-icon svg, .reboot-pending svg { width: 15px; height: 15px; flex: none; }
 
 /* Software, Rollen und Hyper-V (0.19.0) */
 .live-table .sw-name { font-weight: 500; }
+.live-table .sw-path { display: block; max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-table tr.clickable { cursor: pointer; }
 .live-table tr.clickable:hover td { background: var(--elevated); }
 .live-table .role-child { padding-left: 32px; position: relative; }
@@ -940,7 +941,7 @@ p.with-icon svg, .reboot-pending svg { width: 15px; height: 15px; flex: none; }
 .card.collapsed .collapse-toggle svg { transform: rotate(180deg); }
 
 /* Seitenleiste nach Vorlage (0.19.0) */
-.sidebar { position: sticky; }
+@media (min-width: 861px) { .sidebar { position: sticky; top: 0; align-self: flex-start; } }
 .side-collapse {
     position: absolute; top: 64px; right: -11px; z-index: 5; width: 22px; height: 22px; padding: 0; border-radius: 50%;
     display: grid; place-items: center; background: var(--panel); border: 1px solid var(--line); color: var(--faint); cursor: pointer;
@@ -1042,3 +1043,50 @@ button.nav-section:hover { color: var(--muted); }
 .install-script { margin: 0; max-height: 260px; overflow: auto; padding: 10px 12px; border-radius: 8px; background: var(--elevated); font-size: 11.5px; line-height: 1.5; white-space: pre; }
 .button.small { height: 28px; padding: 0 10px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
 .sidebar .side-nav a, .sidebar .nav-soon { height: 30px; }
+.install-field code { white-space: pre-wrap; word-break: break-all; overflow-x: visible; }
+
+/* Benutzer und Updates (0.20.0) */
+.admin-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.admin-bar p { margin: 0; flex: 1; }
+.admin-bar .button { display: inline-flex; align-items: center; gap: 8px; }
+.admin-note { margin-bottom: 12px; }
+.notice.info-box { background: color-mix(in srgb, #3b82f6 12%, transparent); border-color: color-mix(in srgb, #3b82f6 35%, transparent); }
+.notice.info-box strong { color: #60a5fa; }
+.req { color: var(--bad); }
+.pw-field { display: flex; align-items: center; gap: 4px; }
+.pw-field input { flex: 1; }
+.live-actions .icon-button.on { color: var(--brand-hi); }
+.live-table th.sel, .live-table td.sel { width: 1%; padding-right: 0; }
+.live-table input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--brand); }
+.live-scroll.short { max-height: 420px; }
+.upd-progress { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.upd-bar { flex: 0 0 240px; height: 6px; border-radius: 3px; background: var(--elevated); overflow: hidden; }
+.upd-bar span { display: block; height: 100%; background: var(--brand); transition: width .4s; }
+section.card + section.card { margin-top: 12px; }
+
+/* Installations-Tokens (0.20.0) */
+.tokens-head { display: flex; align-items: flex-start; gap: 16px; }
+.tokens-head > div:first-child { flex: 1; }
+.tokens-actions { display: flex; gap: 8px; align-items: center; }
+.tokens-actions form { margin: 0; }
+.tokens-actions .button { display: inline-flex; align-items: center; gap: 8px; }
+.tokens-card { position: relative; }
+.tokens-filter { padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.tokens-search { display: flex; align-items: center; gap: 8px; max-width: 420px; background: var(--elevated); border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; color: var(--faint); }
+.tokens-search input { flex: 1; height: 34px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; outline: none; }
+.tokens-scroll { max-height: calc(100vh - 290px); overflow: auto; }
+.tokens-table td { padding-top: 10px; padding-bottom: 10px; }
+.tokens-table td form { margin: 0; display: inline; }
+.col-filter { border: 0; background: none; padding: 0 2px; margin-left: 4px; color: var(--faint); cursor: pointer; vertical-align: middle; }
+.col-filter svg { width: 12px; height: 12px; }
+.col-filter.on { color: var(--brand-hi); }
+.col-filter-menu { position: absolute; z-index: 20; min-width: 220px; max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, .35); font-size: 13px; }
+.col-filter-menu .check { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.tokens-foot { display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-top: 1px solid var(--line); }
+.tokens-foot label { display: flex; align-items: center; gap: 8px; }
+.pager { display: inline-flex; align-items: center; gap: 2px; }
+.pager .icon-button { width: 28px; height: 28px; }
+.pager .icon-button:disabled { opacity: .3; cursor: default; }
+.pager-num { min-width: 44px; text-align: center; font-size: 12px; }
+.install-limits { display: flex; flex-wrap: wrap; gap: 10px 24px; }

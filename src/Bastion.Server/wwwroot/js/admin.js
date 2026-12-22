@@ -1,0 +1,260 @@
+// Bastion RMM – Reiter „Benutzer“ und „Updates“ auf der Geräteseite.
+(() => {
+    'use strict';
+    const root = document.querySelector('[data-admin]');
+    if (!root) return;
+    const kind = root.dataset.admin, base = root.dataset.base, os = root.dataset.os;
+    const can = { password: root.dataset.canPassword === '1', manage: root.dataset.canManage === '1', install: root.dataset.canInstall === '1' };
+    const token = root.querySelector('input[name="__RequestVerificationToken"]')?.value ?? '';
+    const $ = s => root.querySelector(s);
+    const rows = $('[data-live-rows]'), stateEl = $('[data-live-state]');
+    if (!rows) return;
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const td = (text, cls) => el('td', cls, text ?? '—');
+    const setState = (text, cls) => { stateEl.textContent = text; stateEl.className = 'status' + (cls ? ' ' + cls : ''); };
+    const fmtDate = d => d ? new Date(d).toLocaleDateString('de-DE') : '—';
+    const fmtTime = d => d ? new Date(d).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+    const fmtBytes = n => !n ? '—' : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1).replace('.', ',')} MB` : `${(n / 1073741824).toFixed(1).replace('.', ',')} GB`;
+    async function get(handler) {
+        const res = await fetch(`${base}?handler=${handler}`, { headers: { Accept: 'application/json' } });
+        if (!res.ok) throw new Error(res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}`);
+        return res.json();
+    }
+    async function post(handler, params) {
+        const res = await fetch(`${base}?handler=${handler}`, { method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token }, body: new URLSearchParams(params) });
+        if (!res.ok) return { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
+        return res.json();
+    }
+    function toast(text, ok, where = root) {
+        where.querySelectorAll(':scope > .live-toast').forEach(t => t.remove());
+        const n = el('div', 'notice live-toast ' + (ok ? 'ok-box' : 'error-box'), text);
+        where.prepend(n);
+        setTimeout(() => n.remove(), ok ? 4000 : 9000);
+    }
+    function iconButton(label, path, fn, cls = '') {
+        const b = el('button', 'icon-button ' + cls);
+        b.type = 'button'; b.dataset.tip = label; b.setAttribute('aria-label', label);
+        b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+        b.addEventListener('click', fn);
+        return b;
+    }
+    let sort = { key: kind === 'users' ? 'name' : 'title', dir: 1 };
+    function sortBy(list) {
+        const { key, dir } = sort;
+        return list.slice().sort((a, b) => {
+            const x = a[key] ?? '', y = b[key] ?? '';
+            return (typeof x === 'boolean' ? (x === y ? 0 : x ? -1 : 1) : String(x).localeCompare(String(y), 'de', { sensitivity: 'base', numeric: true })) * dir;
+        });
+    }
+    root.querySelectorAll('th[data-sort]').forEach(th => th.addEventListener('click', () => {
+        sort = sort.key === th.dataset.sort ? { key: sort.key, dir: -sort.dir } : { key: th.dataset.sort, dir: 1 };
+        render();
+    }));
+    const markSort = () => root.querySelectorAll('th[data-sort]').forEach(th => th.dataset.dir = th.dataset.sort === sort.key ? (sort.dir > 0 ? 'asc' : 'desc') : '');
+
+    // ---------- Benutzer ----------
+    const Icons = {
+        key: 'M15 7a4 4 0 1 1-3.9 4.9L4 19v2h3v-2h2v-2h2l1.1-1.1A4 4 0 0 1 15 7zM16 9h.01',
+        shield: 'M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z', crown: 'M3 18h18M4 8l4 4 4-7 4 7 4-4-2 10H6z',
+        start: 'M8 5v14l11-7z', stop: 'M6 6l12 12M18 6L6 18', unlock: 'M7 11V8a5 5 0 0 1 9.6-2M5 11h14v10H5z',
+    };
+    let users = [], mode = 'local';
+    const dialog = root.querySelector('[data-user-dialog]');
+    function renderUsers() {
+        const q = ($('[data-live-filter]').value || '').trim().toLowerCase(), f = $('[data-users-filter]').value;
+        let list = users;
+        if (q) list = list.filter(u => [u.name, u.fullName, u.container, u.description].some(v => (v || '').toLowerCase().includes(q)));
+        if (f === 'enabled') list = list.filter(u => u.enabled);
+        if (f === 'disabled') list = list.filter(u => !u.enabled);
+        if (f === 'admin') list = list.filter(u => u.admin);
+        if (f === 'locked') list = list.filter(u => u.locked);
+        $('[data-live-title]').textContent = `${mode === 'ad' ? 'AD-Benutzer' : 'Lokale Benutzer'} (${list.length}${list.length !== users.length ? ` von ${users.length}` : ''})`;
+        rows.replaceChildren(...sortBy(list).map(u => {
+            const tr = el('tr');
+            const name = el('td');
+            name.append(el('span', 'sw-name', u.name));
+            if (u.builtIn) name.append(' ', el('span', 'badge warn', 'Built-in'));
+            if (u.description) name.title = u.description;
+            const status = el('td');
+            status.append(el('span', 'badge ' + (u.enabled ? 'ok' : ''), u.enabled ? 'Aktiv' : 'Deaktiviert'));
+            if (u.locked) status.append(' ', el('span', 'badge bad', 'Gesperrt'));
+            const admin = el('td');
+            if (u.admin) admin.append(el('span', 'badge brand', mode === 'ad' ? 'Domänen-Admin' : 'Admin')); else admin.textContent = '—';
+            const act = el('td', 'live-actions');
+            if (can.password) act.append(iconButton('Kennwort zurücksetzen', Icons.key, () => openDialog('password', u)));
+            if (mode === 'ad' && can.password && u.locked) act.append(iconButton('Entsperren', Icons.unlock, () => userOp(u, 'unlock')));
+            if (mode === 'local' && can.manage)
+                act.append(iconButton(u.admin ? 'Admin-Rechte entziehen' : 'Admin-Rechte geben', Icons.crown, () => userOp(u, 'admin', { admin: u.admin ? 'false' : 'true' }), u.admin ? 'on' : ''));
+            if (can.manage || (mode === 'ad' && can.password))
+                act.append(u.enabled ? iconButton('Deaktivieren', Icons.stop, () => userOp(u, 'disable'), 'danger') : iconButton('Aktivieren', Icons.start, () => userOp(u, 'enable')));
+            tr.append(name, td(u.fullName, 'muted'));
+            if (mode === 'ad') tr.append(td(u.container, 'muted fine'));
+            tr.append(status, admin, td(fmtDate(u.passwordChanged), 'muted'), td(fmtTime(u.lastLogon), 'muted'), act);
+            return tr;
+        }));
+    }
+    async function userOp(u, op, extra = {}) {
+        const text = {
+            disable: `„${u.name}“ deaktivieren? Der Benutzer kann sich danach nicht mehr anmelden.`,
+            admin: u.admin ? `„${u.name}“ die Admin-Rechte entziehen?` : `„${u.name}“ Admin-Rechte geben?`,
+        }[op];
+        if (text && !confirm(text)) return;
+        setState(`${u.name}: wird geändert …`, 'maint');
+        const r = await post('User', { op, name: u.name, ...extra });
+        toast(r.message, r.ok);
+        await loadUsers();
+    }
+    function randomPassword() {
+        const sets = ['ABCDEFGHJKLMNPQRSTUVWXYZ', 'abcdefghijkmnopqrstuvwxyz', '23456789', '!#%+-_=?'];
+        const all = sets.join(''), buf = new Uint32Array(16);
+        crypto.getRandomValues(buf);
+        const chars = [...buf].map((n, i) => (i < 4 ? sets[i] : all)[n % (i < 4 ? sets[i] : all).length]);
+        for (let i = chars.length - 1; i > 0; i--) { const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1); [chars[i], chars[j]] = [chars[j], chars[i]]; }
+        return chars.join('');
+    }
+    let dialogOp = 'create', dialogUser = null;
+    function openDialog(op, u) {
+        dialogOp = op; dialogUser = u;
+        const form = dialog.querySelector('[data-user-form]');
+        form.reset();
+        form.password.type = 'password';
+        dialog.querySelector('[data-user-error]').hidden = true;
+        const create = op === 'create';
+        dialog.querySelector('[data-user-dialog-title]').textContent = create ? (os === 'windows' ? 'Lokalen Benutzer anlegen' : 'Benutzer anlegen') : `Kennwort für „${u.name}“ zurücksetzen`;
+        dialog.querySelector('[data-user-name-field]').hidden = !create;
+        dialog.querySelector('[data-user-full-field]').hidden = !create;
+        dialog.querySelector('[data-user-admin-field]').hidden = !create;
+        form.name.required = create;
+        form.name.maxLength = os === 'windows' ? 20 : 32;
+        dialog.querySelector('[data-user-submit]').textContent = create ? 'Benutzer anlegen' : 'Kennwort setzen';
+        dialog.showModal();
+        (create ? form.name : form.password).focus();
+    }
+    if (dialog) {
+        dialog.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => dialog.close()));
+        const form = dialog.querySelector('[data-user-form]');
+        dialog.querySelector('[data-pw-toggle]').addEventListener('click', () => { form.password.type = form.password.type === 'password' ? 'text' : 'password'; });
+        dialog.querySelector('[data-pw-generate]').addEventListener('click', () => { form.password.value = randomPassword(); form.password.type = 'text'; });
+        form.addEventListener('submit', async e => {
+            e.preventDefault();
+            const btn = dialog.querySelector('[data-user-submit]'), err = dialog.querySelector('[data-user-error]');
+            btn.disabled = true;
+            const params = { op: dialogOp, name: dialogOp === 'create' ? form.name.value.trim() : dialogUser.name, password: form.password.value, mustchange: form.mustchange.checked ? 'true' : 'false' };
+            if (dialogOp === 'create') Object.assign(params, { fullname: form.fullname.value.trim(), admin: form.admin.checked ? 'true' : 'false' });
+            const r = await post('User', params);
+            btn.disabled = false;
+            if (!r.ok) { err.textContent = r.message; err.hidden = false; return; }
+            dialog.close();
+            toast(r.message, true);
+            loadUsers();
+        });
+    }
+    $('[data-user-create]')?.addEventListener('click', () => openDialog('create'));
+    async function loadUsers() {
+        try {
+            const r = await get('Users');
+            if (!r.ok) { setState(r.message, ''); return; }
+            mode = r.data.mode; users = r.data.users;
+            root.querySelectorAll('[data-ad-only]').forEach(e => e.hidden = mode !== 'ad');
+            const create = $('[data-user-create]');
+            if (create) create.hidden = mode !== 'local';
+            $('[data-users-hint]').textContent = mode === 'ad'
+                ? `Domänencontroller: Benutzer der Domäne ${r.data.domain || ''}. Kennwörter zurücksetzen, Konten entsperren, aktivieren und deaktivieren.`
+                : os === 'windows' ? 'Lokale Benutzer des Geräts.' : 'Benutzer des Geräts mit UID ab 1000 (Systemkonten ausgeblendet).';
+            setState(`Stand ${new Date().toLocaleTimeString('de-DE')}`, 'online');
+            render();
+        } catch (e) { setState(e.message, ''); }
+    }
+
+    // ---------- Updates ----------
+    let state = null, selected = new Set(), timer = null;
+    const StatusText = { available: 'Verfügbar', downloaded: 'Heruntergeladen', installed: 'Installiert', failed: 'Fehlgeschlagen', pending: 'Ausstehend' };
+    const StatusCls = { available: 'info', downloaded: 'info', installed: 'ok', failed: 'bad', pending: 'warn' };
+    const SeverityText = { Critical: 'Kritisch', Important: 'Wichtig', Moderate: 'Mittel', Low: 'Niedrig' };
+    const SeverityCls = { Critical: 'bad', Important: 'warn', Moderate: '', Low: '' };
+    function renderUpdates() {
+        if (!state) return;
+        const avail = sortBy(state.available);
+        $('[data-live-title]').textContent = `Verfügbare Updates (${avail.length})`;
+        $('[data-upd-meta]').textContent = [state.source ? `Quelle: ${state.source}` : '', state.scannedUtc ? `zuletzt gesucht ${fmtTime(state.scannedUtc)}` : 'noch nicht gesucht'].filter(Boolean).join(' · ');
+        $('[data-upd-reboot]').hidden = !state.rebootPending;
+        const cols = can.install ? 7 : 6;
+        rows.replaceChildren(...(avail.length ? avail.map(u => {
+            const tr = el('tr');
+            if (can.install) {
+                const c = el('td', 'sel'), box = el('input'); box.type = 'checkbox'; box.checked = selected.has(u.id);
+                box.addEventListener('change', () => { if (box.checked) selected.add(u.id); else selected.delete(u.id); updateButtons(); });
+                c.append(box); tr.append(c);
+            }
+            const title = el('td'); title.append(el('span', 'sw-name', u.title));
+            if (u.rebootRequired) title.append(' ', el('span', 'badge warn', 'Neustart'));
+            const sev = el('td'); if (u.severity) sev.append(el('span', 'badge ' + (SeverityCls[u.severity] ?? ''), SeverityText[u.severity] || u.severity)); else sev.textContent = '—';
+            const st = el('td'); st.append(el('span', 'badge ' + (StatusCls[u.status] || ''), StatusText[u.status] || u.status));
+            tr.append(title, td(u.kb, 'mono fine'), td(u.category, 'muted'), sev, td(fmtBytes(u.sizeBytes), 'num'), st);
+            return tr;
+        }) : [emptyRow(cols, state.scannedUtc ? 'Keine Updates verfügbar. Das Gerät ist aktuell.' : 'Noch nicht gesucht.')]));
+        const q = ($('[data-upd-history-filter]').value || '').toLowerCase();
+        const hist = state.history.filter(h => !q || h.title.toLowerCase().includes(q) || (h.kb || '').toLowerCase().includes(q));
+        root.querySelector('[data-upd-history-title]').textContent = `Verlauf (${hist.length})`;
+        root.querySelector('[data-upd-history]').replaceChildren(...(hist.length ? hist.slice(0, 300).map(h => {
+            const tr = el('tr');
+            const st = el('td'); st.append(el('span', 'badge ' + (StatusCls[h.status] || ''), StatusText[h.status] || h.status));
+            tr.append(td(h.title), td(h.kb, 'mono fine'), td(h.category, 'muted'), td(fmtTime(h.date), 'muted'), st);
+            return tr;
+        }) : [emptyRow(5, 'Kein Verlauf vorhanden.')]));
+        const prog = $('[data-upd-progress]');
+        prog.hidden = !state.job;
+        if (state.job) {
+            $('[data-upd-bar]').style.width = `${Math.max(5, state.progress)}%`;
+            $('[data-upd-job]').textContent = state.jobMessage || '';
+            setState(state.job === 'scan' ? 'Suche läuft' : 'Installation läuft', 'maint');
+        } else if (state.lastError) setState('Fehler: ' + state.lastError, 'bad');
+        else setState(`Stand ${new Date().toLocaleTimeString('de-DE')}`, 'online');
+        if (!state.supported) setState('Auf diesem System nicht unterstützt', '');
+        updateButtons();
+    }
+    function emptyRow(cols, text) { const tr = el('tr'); const c = el('td', 'muted', text); c.colSpan = cols; tr.append(c); return tr; }
+    function updateButtons() {
+        const busy = !!state?.job;
+        $('[data-upd-scan]').disabled = busy || !state?.supported;
+        const inst = $('[data-upd-install]');
+        if (inst) {
+            const ids = [...selected].filter(id => state?.available.some(u => u.id === id));
+            inst.disabled = busy || !state?.available.length;
+            $('[data-upd-install-label]').textContent = ids.length ? `${ids.length} installieren` : 'Alle installieren';
+        }
+        const all = $('[data-upd-all]');
+        if (all && state) all.checked = state.available.length > 0 && state.available.every(u => selected.has(u.id));
+    }
+    async function loadUpdates() {
+        clearTimeout(timer);
+        try {
+            const r = await get('Updates');
+            if (!r.ok) setState(r.message, '');
+            else { state = r.data; render(); }
+        } catch (e) { setState(e.message, ''); }
+        timer = setTimeout(loadUpdates, state?.job ? 3000 : 30000);
+    }
+    async function updateOp(op) {
+        const ids = [...selected].filter(id => state.available.some(u => u.id === id));
+        if (op === 'install' && !confirm(ids.length ? `${ids.length} Updates installieren?` : `Alle ${state.available.length} verfügbaren Updates installieren?`)) return;
+        const r = await post('Updates', { op, ids: ids.join(','), count: ids.length });
+        toast(r.message, r.ok);
+        if (r.ok) selected.clear();
+        setTimeout(loadUpdates, 800);
+    }
+
+    function render() { markSort(); if (kind === 'users') renderUsers(); else renderUpdates(); }
+    if (kind === 'users') {
+        $('[data-live-filter]').addEventListener('input', render);
+        $('[data-users-filter]').addEventListener('change', render);
+        $('[data-live-refresh]').addEventListener('click', loadUsers);
+        loadUsers();
+    } else {
+        $('[data-upd-scan]').addEventListener('click', () => updateOp('scan'));
+        $('[data-upd-install]')?.addEventListener('click', () => updateOp('install'));
+        $('[data-upd-all]')?.addEventListener('change', e => { selected = e.target.checked ? new Set(state.available.map(u => u.id)) : new Set(); render(); });
+        $('[data-upd-history-filter]').addEventListener('input', render);
+        loadUpdates();
+    }
+})();

@@ -303,6 +303,11 @@ public sealed partial class DetailsModel(
         CanHyperV = access.Has(Permissions.HyperVView, customer);
         CanControlVms = access.Has(Permissions.HyperVControl, customer);
         CanCheckpoints = access.Has(Permissions.HyperVCheckpoints, customer);
+        CanLocalUsers = access.Has(Permissions.LocalUsersView, customer);
+        CanUserPassword = access.Has(Permissions.LocalUsersPassword, customer);
+        CanManageUsers = access.Has(Permissions.LocalUsersManage, customer);
+        CanUpdates = access.Has(Permissions.UpdatesView, customer);
+        CanInstallUpdates = access.Has(Permissions.UpdatesInstall, customer);
         CanTunnel = access.Has(Permissions.RemoteTunnel, customer);
         CanRegistry = access.Has(Permissions.RegistryView, customer);
         CanFiles = access.Has(Permissions.FilesView, customer);

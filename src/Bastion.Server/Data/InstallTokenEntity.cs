@@ -13,6 +13,12 @@ public sealed class InstallTokenEntity
     /// <summary>SHA-256 des Tokens; der Klartext wird nur einmal im Dialog angezeigt.</summary>
     public byte[] TokenHash { get; set; } = [];
 
+    /// <summary>Anfang des Tokens für die Anzeige (Präfix plus 8 Zeichen, ab 0.20.0).</summary>
+    public string TokenPrefix { get; set; } = "";
+
+    /// <summary>Höchstens so viele Registrierungen; null = unbegrenzt.</summary>
+    public int? MaxEnrollments { get; set; }
+
     /// <summary>windows, linux oder macos.</summary>
     public string Os { get; set; } = "";
     public DateTimeOffset CreatedUtc { get; set; }
