@@ -61,7 +61,7 @@ Agents aktualisieren sich selbst auf die Version des Servers. Die Agent-Pakete s
 
 Auf der Geräteseite unter **Gerät entfernen**. Mit Deinstallation bestätigt der Agent den Auftrag, der Server löscht das Gerät und der Agent startet ein kleines Skript, das Dienst, Programm und Daten entfernt. Offline-Geräte bleiben als „Wird entfernt“ stehen, bis sie sich melden, höchstens 7 Tage (`Bastion__RemovalGracePeriod`). Danach wird nur der Eintrag gelöscht.
 
-Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzte Heartbeat höchstens 90 Sekunden alt ist.
+Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzte Heartbeat höchstens 90 Sekunden alt ist. Fährt es kontrolliert herunter, meldet der Agent das vorher und es steht als **heruntergefahren** da. Ein Server, der ohne diese Meldung fehlt oder nach einem Neustart nicht zurückkommt, zeigt nach 5 Minuten eine **Warnung** und nach 10 Minuten eine **Störung**. Beide Zeiten stehen unter Einstellungen, Überwachung. Im Wartungsmodus und bei ausgeschalteter Überwachung am Server gibt es beides nicht.
 
 ### Benutzer, Rechte und Zwei-Faktor-Anmeldung
 

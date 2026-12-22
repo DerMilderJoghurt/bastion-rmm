@@ -21,6 +21,7 @@ public sealed partial class IndexModel(
     BastionDbContext db,
     AgentConnectionTracker tracker,
     IOptions<BastionOptions> options,
+    OfflineSettings offline,
     CertificateProvider certificates,
     UserAccess userAccess,
     AuditLog audit,
@@ -37,7 +38,7 @@ public sealed partial class IndexModel(
         Guid Id, string Name, IReadOnlyList<string> Tags, string? Customer, Guid? CustomerId, string? Site, Guid? SiteId,
         string? User, string? Class, bool Online, bool Maintenance, bool Removing, string Os, string? Ip, string? PublicIp,
         string Agent, bool Outdated, int Problems, DateTimeOffset? Seen, int? Updates = null,
-        string Platform = "", IReadOnlyList<string>? Acts = null, IReadOnlyDictionary<string, string>? X = null);
+        string Platform = "", IReadOnlyList<string>? Acts = null, IReadOnlyDictionary<string, string>? X = null, DeviceState? State = null);
 
     /// <summary>Aktionen im Rechtsklickmenü und das Recht dafür (pro Kunde geprüft).</summary>
     private static readonly (string Key, string Permission)[] RowActions =
@@ -150,14 +151,17 @@ public sealed partial class IndexModel(
             .Select(a =>
             {
                 var s = a.SiteId is { } sid ? sitesById.GetValueOrDefault(sid) : null;
+                var online = tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff;
+                var maintenance = Maintenance.Covers(a, inherited, now);
                 return new DeviceRow(
                     a.Id, a.Hostname, a.Tags, s?.CustomerName, s?.CustomerId, s?.SiteName, s?.SiteId,
                     string.IsNullOrEmpty(a.LastUser) ? null : a.LastUser, a.EffectiveDeviceType,
-                    tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, Maintenance.Covers(a, inherited, now), a.RemovalRequestedUtc != null,
+                    online, maintenance, a.RemovalRequestedUtc != null,
                     a.OsDescription, LanIp(a.NetworkJson), a.LastRemoteIp, a.AgentVersion, IsOutdated(a.AgentVersion), ProblemCount(a.HealthJson),
                     a.LastSeenUtc, UpdateCount(a.HealthJson), a.OsPlatform,
                     ActsFor(access, s?.CustomerId),
-                    extras.Values(a, s?.CustomerId));
+                    extras.Values(a, s?.CustomerId),
+                    DeviceState.For(a, online, maintenance, now, offline.Current));
             })
             .OrderByDescending(d => d.Online).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();

@@ -239,6 +239,17 @@ public sealed partial class DetailsModel
         return Done(id, new(true, "Gerätetyp gespeichert."));
     }
 
+    /// <summary>Schalter „Überwachen, ob der Server offline geht“ (ab 0.47.0).</summary>
+    public async Task<IActionResult> OnPostOfflineMonitoringAsync(Guid id, bool on, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesConfigure, track: true, ct);
+        if (agent is null) return denied!;
+        agent.OfflineMonitoring = on;
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("device.monitoring", agent, on ? "eingeschaltet" : "ausgeschaltet", ct);
+        return Done(id, new(true, on ? "Der Server wird überwacht." : "Der Server wird nicht mehr überwacht."));
+    }
+
     public async Task<IActionResult> OnPostTimeZoneAsync(Guid id, string? timezone, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesConfigure, track: false, ct);

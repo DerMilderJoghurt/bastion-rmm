@@ -48,7 +48,7 @@
             new("Benutzer", "/users", "M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3", ActiveAny("/users"), Global(Bastion.Server.Users.Permissions.UsersView)),
             new("Installations-Tokens", "/install-tokens", "M21 2l-2 2M15.5 7.5l3 3L22 7l-3-3M11.4 11.6a5 5 0 1 1-7 7 5 5 0 0 1 7-7zM11.4 11.6L15.5 7.5", ActiveAny("/install-tokens"), Has(Bastion.Server.Users.Permissions.TokensView)),
             new("Berichte", null, "M4 20V10M10 20V4M16 20v-7M22 20H2", "", devices),
-            new("Einstellungen", Global(Bastion.Server.Users.Permissions.CustomFieldsManage) ? "/settings" : "/settings/roles", "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4", ActiveAny("/settings"), Global(Bastion.Server.Users.Permissions.CustomFieldsManage) || Global(Bastion.Server.Users.Permissions.UsersView)),
+            new("Einstellungen", Global(Bastion.Server.Users.Permissions.CustomFieldsManage) ? "/settings" : Global(Bastion.Server.Users.Permissions.SettingsManage) ? "/settings/monitoring" : "/settings/roles", "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4", ActiveAny("/settings"), Global(Bastion.Server.Users.Permissions.CustomFieldsManage) || Global(Bastion.Server.Users.Permissions.SettingsManage) || Global(Bastion.Server.Users.Permissions.UsersView)),
         ]),
     };
 }

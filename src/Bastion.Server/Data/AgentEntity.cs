@@ -24,6 +24,11 @@ public sealed class AgentEntity : Customers.IMaintainable
     public DateTimeOffset CreatedUtc { get; set; }
     public DateTimeOffset? LastSeenUtc { get; set; }
     public DateTimeOffset? LastInventoryUtc { get; set; }
+    /// <summary>Angekündigtes Herunterfahren (<see cref="Bastion.Shared.Contracts.ShutdownKind"/>; ab 0.47.0), leer nach dem nächsten Verbinden.</summary>
+    public string? ShutdownKind { get; set; }
+    public DateTimeOffset? ShutdownUtc { get; set; }
+    /// <summary>Server: Warnung und Störung zeigen, wenn er ohne Ankündigung fehlt (ab 0.47.0).</summary>
+    public bool OfflineMonitoring { get; set; } = true;
     public string? LastRemoteIp { get; set; }
 
     /// <summary>

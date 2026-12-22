@@ -67,6 +67,7 @@ public static class Permissions
     public const string AuditView = "audit.view";
     public const string AssignmentsView = "assignments.view";
     public const string AssignmentsEdit = "assignments.edit";
+    public const string SettingsManage = "settings.manage";
     public const string CustomFieldsManage = "customfields.manage";
 
     public static readonly IReadOnlyList<PermissionInfo> All =
@@ -124,6 +125,7 @@ public static class Permissions
         new(TokensRenew, "Installation", "Tokens erneuern", "Neues Installations-Token für einen Standort erzeugen.", true, [TokensView, CustomersView]),
         new(AssignmentsView, "Automation", "Zuweisungen ansehen", "Zuweisungs-Regeln und die Geräte, die sie treffen, ansehen.", false, []),
         new(AssignmentsEdit, "Automation", "Zuweisungen bearbeiten", "Zuweisungs-Regeln anlegen, ändern, duplizieren und löschen.", false, [AssignmentsView]),
+        new(SettingsManage, "Verwaltung", "Globale Einstellungen ändern", "Einstellungen, die für ganz Bastion gelten, zum Beispiel ab wann ein Server als Störung gilt.", false, []),
         new(CustomFieldsManage, "Verwaltung", "Eigene Felder verwalten", "Eigene Felder für Geräte, Kunden und Standorte anlegen, ändern und löschen. Werte setzt, wer das Gerät bzw. den Kunden bearbeiten darf.", false, []),
         new(UsersView, "Verwaltung", "Benutzer ansehen", "Benutzer, Rollen und deren Rechte anzeigen.", false, []),
         new(UsersManage, "Verwaltung", "Benutzer verwalten", "Benutzer und Rollen anlegen, ändern, löschen und Rechte vergeben.", false, [UsersView]),

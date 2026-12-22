@@ -7,18 +7,23 @@
         const w = Math.min(screen.availWidth, pw || 1440), h = Math.min(screen.availHeight, ph || 900);
         return `popup=yes,width=${w},height=${h},left=${Math.max(0, (screen.availWidth - w) / 2)},top=${Math.max(0, (screen.availHeight - h) / 2)}`;
     }
-    function showOffline(id, name) {
+    function showOffline(id, name, state) {
         window.bastionToast?.('Das Gerät ist offline.', 'error', 8000, name ? { title: name } : {});
-        const set = s => { if (s) { s.className = 'status offline'; s.textContent = 'Offline'; } };
+        const set = s => { if (s) { s.className = 'status ' + (state?.key ?? 'offline'); s.textContent = state?.label ?? 'Offline'; } };
         document.querySelectorAll(`tr[data-device="${CSS.escape(id)}"]`).forEach(tr => { tr.dataset.deviceOnline = '0'; set(tr.querySelector('.status.online')); });
-        setHead(document.querySelector(`[data-popup-device="${CSS.escape(id)}"]`), false);
+        setHead(document.querySelector(`[data-popup-device="${CSS.escape(id)}"]`), false, state);
     }
     // Kopf der Geräteseite: Status und Knöpfe für den Fernzugriff an- oder abschalten.
     const OffText = 'Gerät ist offline – Fernzugriff nicht möglich';
-    function setHead(head, online) {
+    function setHead(head, online, state) {
         if (!head) return;
-        const badge = head.querySelector('.device-name .status.online, .device-name .status.offline');
-        if (badge) { badge.className = 'status ' + (online ? 'online' : 'offline'); badge.textContent = online ? 'Online' : 'Offline'; }
+        const badge = head.querySelector('[data-state]');
+        if (badge && state) {
+            badge.className = 'status ' + state.key; badge.textContent = state.label;
+            if (!online && state.hint) badge.dataset.tip = state.hint; else delete badge.dataset.tip;
+            const level = head.querySelector('[data-state-level]');
+            if (level) { level.hidden = !state.levelLabel; level.textContent = state.levelLabel ?? ''; level.className = 'status ' + (state.warning ? 'warning' : 'fault'); }
+        }
         head.querySelector('.device-icon')?.classList.replace(online ? 'off' : 'on', online ? 'on' : 'off');
         head.querySelectorAll('[data-needs-online]').forEach(n => {
             n.classList.toggle('off-wrap', !online);
@@ -30,13 +35,13 @@
     }
     /** true = Fenster darf aufgehen. Antwortet der Server nicht rasch, entscheidet er beim Öffnen selbst. */
     async function ready(id, name) {
-        let online = true;
+        let online = true, state = null;
         try {
             // Kurz halten: Browser erlauben ein neues Fenster nur unmittelbar nach dem Klick.
             const r = await fetch(`/api/devices/${id}/online`, { cache: 'no-store', signal: AbortSignal.timeout(800) });
-            if (r.ok) online = (await r.json()).online !== false;
+            if (r.ok) { const j = await r.json(); online = j.online !== false; state = j.state; }
         } catch { /* keine Antwort: trotzdem öffnen */ }
-        if (!online) showOffline(id, name);
+        if (!online) showOffline(id, name, state);
         return online;
     }
     /** Fenster öffnen und, falls angegeben, ein Formular hineinschicken. */
@@ -70,7 +75,7 @@
         if (!head || document.hidden) return;
         try {
             const r = await fetch(`/api/devices/${head.dataset.popupDevice}/online`, { cache: 'no-store' });
-            if (r.ok && !r.redirected) setHead(head, (await r.json()).online !== false);
+            if (r.ok && !r.redirected) { const j = await r.json(); setHead(head, j.online !== false, j.state); }
         } catch { /* nächster Versuch in 30 Sekunden */ }
     }, 30000);
     // Knöpfe und Menüeinträge auf der Geräteseite.

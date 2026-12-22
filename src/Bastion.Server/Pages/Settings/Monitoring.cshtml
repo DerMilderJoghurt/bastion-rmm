@@ -1,0 +1,23 @@
+@page "/settings/monitoring"
+@model Bastion.Server.Pages.Settings.MonitoringModel
+@using Bastion.Server.Agents
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Überwachung";
+}
+<div class="page-head"><div><h1>Überwachung</h1></div></div>
+
+@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+@if (Model.Error is not null) { <div class="notice" data-toast="error">@Model.Error</div> }
+
+<section class="card block">
+    <h2 class="block-title">Server offline</h2>
+    <p class="muted">Gilt für Server, die ohne Ankündigung nicht mehr erreichbar sind oder nach einem Neustart nicht zurückkommen. Kontrolliert heruntergefahrene Server, Server im Wartungsmodus und Server mit ausgeschalteter Überwachung zeigen weder Warnung noch Störung.</p>
+    <form method="post" class="limit-form">
+        <label class="limit-row"><span><strong>Warnung nach</strong><span class="muted fine">Standard: @OfflineSettings.DefaultWarn Minuten</span></span>
+            <input type="number" name="warn" min="@OfflineSettings.Min" max="@OfflineSettings.Max" step="1" required value="@Model.Warn" /> Minuten</label>
+        <label class="limit-row"><span><strong>Störung nach</strong><span class="muted fine">Standard: @OfflineSettings.DefaultFault Minuten</span></span>
+            <input type="number" name="fault" min="@OfflineSettings.Min" max="@OfflineSettings.Max" step="1" required value="@Model.Fault" /> Minuten</label>
+        <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
+    </form>
+</section>

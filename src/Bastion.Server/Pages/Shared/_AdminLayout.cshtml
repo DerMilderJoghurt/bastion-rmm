@@ -10,6 +10,7 @@
     var items = new (string Title, string Href, string Icon, string Active, bool Show)[]
     {
         ("Eigene Felder", "/settings", "M4 6h16M4 12h16M4 18h10", path.Equals("/settings", StringComparison.OrdinalIgnoreCase) ? "active" : "", access.HasGlobal(Permissions.CustomFieldsManage)),
+        ("Überwachung", "/settings/monitoring", "M3 12h4l3-8 4 16 3-8h4", Active("/settings/monitoring"), access.HasGlobal(Permissions.SettingsManage)),
         ("Rollen & Rechte", "/settings/roles", "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM9 12l2 2 4-4", Active("/settings/roles"), access.HasGlobal(Permissions.UsersView)),
     };
 }

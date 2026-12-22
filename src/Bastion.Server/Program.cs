@@ -124,6 +124,7 @@ builder.Services.AddSignalR(o =>
     o.MaximumReceiveMessageSize = 4 * 1024 * 1024;
 });
 builder.Services.AddSingleton<AgentConnectionTracker>();
+builder.Services.AddSingleton<OfflineSettings>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<AgentPackageCatalog>();
 builder.Services.AddSingleton<AgentDownloadLinks>();
@@ -165,7 +166,11 @@ var app = builder.Build();
 await DatabaseMigrator.MigrateAsync(app.Services, app.Logger);
 await app.Services.GetRequiredService<UpdateSigningKey>().InitializeAsync(app.Services, app.Logger);
 await using (var scope = app.Services.CreateAsyncScope())
-    await AvailabilityLog.CloseDanglingAsync(scope.ServiceProvider.GetRequiredService<BastionDbContext>());
+{
+    var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
+    await AvailabilityLog.CloseDanglingAsync(db);
+    await app.Services.GetRequiredService<OfflineSettings>().LoadAsync(db);
+}
 
 await UserBootstrap.RunAsync(app.Services, app.Logger);
 if (string.IsNullOrEmpty(app.Configuration["Bastion:EnrollmentToken"]))

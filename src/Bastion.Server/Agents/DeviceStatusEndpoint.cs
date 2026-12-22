@@ -1,3 +1,4 @@
+using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.Users;
 using Microsoft.EntityFrameworkCore;
@@ -9,11 +10,15 @@ public static class DeviceStatusEndpoint
 {
     public static IEndpointRouteBuilder MapDeviceStatus(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/devices/{id:guid}/online", async (Guid id, UserAccess users, BastionDbContext db, AgentConnectionTracker tracker, CancellationToken ct) =>
+        app.MapGet("/api/devices/{id:guid}/online", async (Guid id, UserAccess users, BastionDbContext db, AgentConnectionTracker tracker, OfflineSettings offline, CancellationToken ct) =>
         {
             var access = await users.GetAsync(ct);
-            var visible = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView).AnyAsync(a => a.Id == id, ct);
-            return visible ? Results.Json(new { online = tracker.IsConnected(id) }) : Results.NotFound();
+            var agent = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView).FirstOrDefaultAsync(a => a.Id == id, ct);
+            if (agent is null) return Results.NotFound();
+            var now = DateTimeOffset.UtcNow;
+            var online = tracker.IsConnected(id);
+            var maintenance = Maintenance.Covers(agent, await Maintenance.SitesAsync(db, now, ct), now);
+            return Results.Json(new { online, state = DeviceState.For(agent, online, maintenance, now, offline.Current) });
         }).RequireAuthorization();
         return app;
     }

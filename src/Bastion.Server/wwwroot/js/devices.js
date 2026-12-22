@@ -15,7 +15,7 @@
     function load(key) { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } }
     function save() { try { localStorage.setItem(StateKey, JSON.stringify({ ...state, page: 1 })); } catch { } }
 
-    const statusOf = r => r.removing ? 'Wird entfernt' : r.maintenance ? 'Wartung' : r.online ? 'Online' : 'Offline';
+    const statusOf = r => r.removing ? 'Wird entfernt' : r.maintenance ? 'Wartung' : r.state?.levelLabel ? `Offline (${r.state.levelLabel})` : r.state?.label ?? (r.online ? 'Online' : 'Offline');
     const text = {
         name: r => r.name, customer: r => r.customer || 'Nicht zugeordnet', site: r => r.site || '–', user: r => r.user || '–',
         class: r => r.class || '–', status: statusOf, os: r => r.os || '–', ip: r => r.ip || r.publicIp || '–', agent: r => r.agent || '–',
@@ -65,7 +65,7 @@
     const problem = r => r.outdated || r.problems > 0 || r.removing;
     const Quick = {
         workstation: r => r.class === 'Workstation', server: r => r.class === 'Server', online: r => r.online,
-        problems: problem, maintenance: r => r.maintenance, updates: r => r.updates > 0, offline: r => !r.online,
+        fault: r => !!r.state?.fault, warning: r => !!r.state?.warning, problems: problem, maintenance: r => r.maintenance, updates: r => r.updates > 0, offline: r => !r.online,
     };
     // Sprung aus dem Cockpit: /?quick=server,offline setzt nur diese Schnellfilter.
     const fromUrl = new URLSearchParams(location.search).get('quick');
@@ -110,6 +110,7 @@
             const q = b.dataset.quick;
             b.classList.toggle('active', state.quick.includes(q));
             if (q === 'offline') b.hidden = !state.quick.includes(q);
+            if (q === 'warning') b.hidden = !state.quick.includes(q) && !rows.some(Quick.warning);
             b.querySelector('[data-count]').textContent = `(${rows.filter(Quick[q]).length})`;
         });
         $('[data-dev-q]').value = state.q;
@@ -169,7 +170,14 @@
             case 'site': { const td = el('td'); if (r.siteId) { const l = el('a', 'plain', r.site); l.href = `/sites/${r.siteId}`; td.append(l); } else td.append(el('span', 'muted', '–')); return td; }
             case 'user': return el('td', r.user ? '' : 'muted', r.user || '–');
             case 'class': return el('td', r.class ? '' : 'muted', r.class || '–');
-            case 'status': { const td = el('td'); td.append(el('span', 'status ' + (r.removing ? 'removing' : r.maintenance ? 'maint' : r.online ? 'online' : 'offline'), statusOf(r))); return td; }
+            case 'status': {
+                const td = el('td', 'status-cell'), plain = r.removing || r.maintenance;
+                const badge = el('span', 'status ' + (r.removing ? 'removing' : r.maintenance ? 'maint' : r.state?.key ?? (r.online ? 'online' : 'offline')), plain ? statusOf(r) : r.state?.label ?? statusOf(r));
+                if (!plain && r.state?.hint) badge.dataset.tip = r.state.hint;
+                td.append(badge);
+                if (!plain && r.state?.levelLabel) td.append(el('span', 'status ' + (r.state.fault ? 'fault' : 'warning'), r.state.levelLabel));
+                return td;
+            }
             case 'os': return el('td', null, r.os || '–');
             case 'ip': { const td = el('td', 'mono', r.ip || r.publicIp || '–'); if (r.publicIp && r.ip) td.dataset.tip = `Öffentliche IP: ${r.publicIp}`; return td; }
             case 'agent': {

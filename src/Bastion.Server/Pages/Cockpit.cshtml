@@ -8,7 +8,8 @@
     var status = System.Text.Json.JsonSerializer.Serialize(new[]
     {
         new { key = "online", label = "Online", value = Model.Online },
-        new { key = "offline", label = "Offline", value = offline - Model.NeverSeen },
+        new { key = "offline", label = "Offline", value = offline - Model.NeverSeen - Model.Down },
+        new { key = "down", label = "Heruntergefahren", value = Model.Down },
         new { key = "never", label = "Nie verbunden", value = Model.NeverSeen },
     });
     var updates = Model.OsUpdates + Model.AppUpdates;
@@ -57,10 +58,15 @@
         <div class="ctile-row"><div class="ctile-value">@Model.Online</div><svg class="spark" data-spark viewBox="0 0 120 36" preserveAspectRatio="none" aria-hidden="true"></svg></div>
         <div class="ctile-note">Jetzt verbunden</div>
     </a>
+    <a class="ctile" href="/?quick=@(Model.Faults == 0 && Model.Warnings > 0 ? "warning" : "fault")" data-tile="faults">
+        <div class="ctile-head"><span class="ctile-icon @(Model.Faults > 0 ? "bad" : Model.Warnings > 0 ? "warn" : "muted")">@Html.Raw(Ico("M12 3l9 16H3zM12 10v4M12 17h.01"))</span>Störungen</div>
+        <div class="ctile-value">@Model.Faults</div>
+        <div class="ctile-note">Server, die ohne Ankündigung fehlen@(Model.Warnings > 0 ? $" · dazu {Model.Warnings} {(Model.Warnings == 1 ? "Warnung" : "Warnungen")}" : "")</div>
+    </a>
     <a class="ctile" href="/?quick=server,offline" data-tile="servers">
-        <div class="ctile-head"><span class="ctile-icon @(Model.ServersOffline > 0 ? "bad" : "muted")">@Html.Raw(Ico("M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01"))</span>Server offline</div>
+        <div class="ctile-head"><span class="ctile-icon @(Model.ServersOffline > Model.ServersDown ? "bad" : "muted")">@Html.Raw(Ico("M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01"))</span>Server offline</div>
         <div class="ctile-value">@Model.ServersOffline</div>
-        <div class="ctile-note">Klick öffnet die Server-Liste</div>
+        <div class="ctile-note">@(Model.ServersDown > 0 ? $"davon {Model.ServersDown} kontrolliert heruntergefahren" : "Klick öffnet die Server-Liste")</div>
     </a>
     <a class="ctile" href="/?quick=workstation,offline" data-tile="clients">
         <div class="ctile-head"><span class="ctile-icon muted">@Html.Raw(Ico("M4 5h16v10H4zM2 19h20"))</span>Clients offline</div>

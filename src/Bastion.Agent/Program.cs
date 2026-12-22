@@ -38,6 +38,8 @@ builder.Services.AddSingleton<Bastion.Agent.Actions.UpdateManager>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.AgentActionRunner>();
 
 builder.Services.AddWindowsService(o => o.ServiceName = "BastionAgent");
+if (OperatingSystem.IsWindows() && Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService())
+    builder.Services.AddSingleton<IHostLifetime, ShutdownAwareServiceLifetime>();
 builder.Services.AddSystemd();
 
 builder.Services.Configure<AgentOptions>(builder.Configuration.GetSection(AgentOptions.SectionName));

@@ -15,7 +15,8 @@ public sealed class DetailsModel(
     AgentConnectionTracker tracker,
     UserAccess userAccess,
     AuditLog audit,
-    IOptions<BastionOptions> options) : PageModel
+    IOptions<BastionOptions> options,
+    OfflineSettings offline) : PageModel
 {
     public bool CanEdit { get; private set; }
     public bool CanDelete { get; private set; }
@@ -165,7 +166,7 @@ public sealed class DetailsModel(
         var agents = CanSeeDevices ? await db.Agents.AsNoTracking().Where(a => a.SiteId == site.Id).ToListAsync(ct) : [];
         var acts = Bastion.Server.Pages.IndexModel.ActsFor(access, site.CustomerId);
         Devices = agents
-            .Select(a => Customers.DetailsModel.ToRow(a, "", tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, DateTimeOffset.UtcNow, acts, Maintenances.Count > 0))
+            .Select(a => Customers.DetailsModel.ToRow(a, "", tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, DateTimeOffset.UtcNow, acts, Maintenances.Count > 0, offline.Current))
             .OrderByDescending(d => d.Online).ThenBy(d => d.Hostname, StringComparer.OrdinalIgnoreCase)
             .ToList();
         CustomerOptions = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersEdit).OrderBy(c => c.Name)

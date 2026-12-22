@@ -66,7 +66,7 @@
     // ---------- Status-Ring ----------
     const donut = document.querySelector('[data-donut]');
     if (donut) {
-        const parts = JSON.parse(donut.dataset.parts || '[]').filter(p => p.value > 0 || p.key !== 'never');
+        const parts = JSON.parse(donut.dataset.parts || '[]').filter(p => p.value > 0 || (p.key !== 'never' && p.key !== 'down'));
         const total = +donut.dataset.total || 0;
         const svg = svgEl('svg', { viewBox: '0 0 120 120', class: 'donut', role: 'img', 'aria-label': 'Status-Verteilung' });
         const R = 48, C = 2 * Math.PI * R;

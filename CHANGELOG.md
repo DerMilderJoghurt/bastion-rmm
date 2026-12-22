@@ -3,6 +3,20 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.47.0] - 2026-12-22
+
+### Neu
+- Bastion unterscheidet **heruntergefahren** und **nicht mehr erreichbar**. Der Agent meldet kurz vorher, dass das Gerät herunterfährt oder neu startet. Ein kontrolliert heruntergefahrenes Gerät steht als „Heruntergefahren“ da und ist keine Störung.
+- **Warnung und Störung** bei Servern: Fehlt ein Server ohne Ankündigung, steht er nach 5 Minuten als „Offline“ und „Warnung“ da, nach 10 Minuten als „Offline“ und „Störung“. Das gilt auch, wenn er nach einem Neustart nicht zurückkommt. Im Wartungsmodus gibt es beides nicht. Workstations und Notebooks stehen nur als „Offline“ da.
+- Beide Zeiten sind unter Einstellungen, **Überwachung** änderbar. Dafür gibt es das neue Recht „Globale Einstellungen ändern“.
+- Schalter „Überwachen, ob der Server offline geht“ auf der Geräteseite. Er ist bei allen Servern eingeschaltet. Ist er aus, steht der Server nur als „Offline“ da.
+- Schnellfilter „Störung“ in der Geräteliste, Kachel „Störungen“ im Cockpit und Anzahl beim Kunden. Der Hinweis am Status nennt den Zeitpunkt.
+- Herunterfahren und Neustart eines Geräts stehen im Activity Feed.
+
+### Hinweis zum Update
+- Die Meldung kommt erst von Agents ab 0.47.0 unter Windows und Linux. Ältere Agents und macOS können sie nicht senden: Ein so heruntergefahrener Server wird nach 5 Minuten zur Warnung und nach 10 Minuten zur Störung.
+- Nach einem Start von Bastion laufen beide Zeiten neu, damit sich die Agents wieder verbinden können. Wird ein Server heruntergefahren, während Bastion selbst nicht läuft, kommt die Meldung nicht an.
+
 ## [0.46.0] - 2026-12-22
 
 ### Neu

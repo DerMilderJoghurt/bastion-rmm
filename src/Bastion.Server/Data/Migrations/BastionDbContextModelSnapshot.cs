@@ -170,6 +170,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(8000)")
                         .HasColumnName("notes");
 
+                    b.Property<bool>("OfflineMonitoring")
+                        .HasColumnType("boolean")
+                        .HasColumnName("offline_monitoring");
+
                     b.Property<string>("OsBuild")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
@@ -241,6 +245,15 @@ namespace Bastion.Server.Data.Migrations
                     b.Property<DateTimeOffset?>("ServicesUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("services_utc");
+
+                    b.Property<string>("ShutdownKind")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("shutdown_kind");
+
+                    b.Property<DateTimeOffset?>("ShutdownUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("shutdown_utc");
 
                     b.Property<Guid?>("SiteId")
                         .HasColumnType("uuid")
@@ -1161,6 +1174,25 @@ namespace Bastion.Server.Data.Migrations
                         .HasName("pk_server_keys");
 
                     b.ToTable("server_keys", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.SettingEntity", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("key");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("value");
+
+                    b.HasKey("Key")
+                        .HasName("pk_settings");
+
+                    b.ToTable("settings", (string)null);
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.SiteEntity", b =>

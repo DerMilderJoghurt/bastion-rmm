@@ -22,7 +22,8 @@ public sealed partial class DetailsModel(
     UserAccess userAccess,
     AuditLog audit,
     AgentActionService actions,
-    IOptions<BastionOptions> options) : PageModel
+    IOptions<BastionOptions> options,
+    OfflineSettings offline) : PageModel
 {
     // Rechte des Benutzers für dieses Gerät (Kunde des Standorts).
     public bool CanEdit { get; private set; }
@@ -55,6 +56,8 @@ public sealed partial class DetailsModel(
 
     public AgentEntity Device { get; private set; } = new();
     public bool Online { get; private set; }
+    public OfflineRules OfflineRules => offline.Current;
+    public DeviceState State { get; private set; } = new("offline", "Offline", OfflineLevel.None, null);
     public SiteOption? CurrentSite { get; private set; }
     /// <summary>Wirksame Wartungen: eigene, vom Standort, vom Kunden.</summary>
     public IReadOnlyList<Maintenance.Entry> Maintenances { get; private set; } = [];
@@ -370,6 +373,7 @@ public sealed partial class DetailsModel(
         var allSites = await SiteOption.LoadAsync(db, ct);
         CurrentSite = allSites.FirstOrDefault(s => s.SiteId == agent.SiteId);
         Maintenances = Maintenance.For(agent, agent.Site, agent.Site?.Customer, DateTimeOffset.UtcNow);
+        State = DeviceState.For(agent, Online, Maintenances.Count > 0, DateTimeOffset.UtcNow, offline.Current);
         // Zur Auswahl nur Standorte, bei deren Kunden der Benutzer Geräte bearbeiten darf.
         SiteOptions = allSites.Where(s => access.Has(Permissions.DevicesEdit, s.CustomerId) || s.SiteId == agent.SiteId).ToList();
         CanUnassign = access.HasGlobal(Permissions.DevicesEdit);

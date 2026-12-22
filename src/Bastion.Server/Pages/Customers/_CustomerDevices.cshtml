@@ -18,14 +18,14 @@
         }
         @foreach (var d in Model)
         {
-            var status = d.Online ? (d.Maintenance ? "Wartung" : "Online") : "Offline";
+            var status = d.Online && d.Maintenance ? "Wartung" : d.State.Label;
             <tr data-href="/devices/@d.Id" data-device="@d.Id" data-device-name="@d.Hostname" data-device-platform="@d.Platform" data-device-online="@(d.Online ? "1" : "0")" data-device-acts="@d.Acts"
-                 data-name="@d.Hostname" data-site="@d.Site" data-user="@d.LastUser" data-class="@d.Class" data-status="@status"
+                 data-name="@d.Hostname" data-site="@d.Site" data-user="@d.LastUser" data-class="@d.Class" data-status="@(status + (d.State.LevelLabel is { } l ? " " + l : ""))"
                 data-os="@d.Os" data-ip="@d.Ip" data-agent="@d.AgentVersion" data-seen="@(d.LastSeenUtc?.ToString("o"))">
                 <td class="host"><a class="host-link" href="/devices/@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@(d.Class == "Server" ? "M4 4h16v7H4zM4 13h16v7H4zM8 7.5h.01M8 16.5h.01" : "M3 4h18v12H3zM8 20h8M12 16v4")" /></svg>@d.Hostname</a></td>
                 @if (showSite) { <td>@d.Site</td> }
                 <td>@d.Class</td>
-                <td><span class="status @(d.Online ? (d.Maintenance ? "maint" : "online") : "offline")">@status</span></td>
+                <td class="status-cell"><span class="status @(d.Online && d.Maintenance ? "maint" : d.State.Key)" data-tip="@(d.Online ? null : d.State.Hint)">@status</span>@if (d.State.LevelLabel is { } level) { <span class="status @(d.State.Fault ? "fault" : "warning")">@level</span> }</td>
                 <td>@d.Os</td>
                 <td class="mono">@(d.Ip ?? "–")</td>
                 <td>@(d.LastUser ?? "–")</td>

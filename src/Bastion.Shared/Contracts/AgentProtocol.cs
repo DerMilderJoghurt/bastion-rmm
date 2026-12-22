@@ -36,6 +36,13 @@ public static class AgentProtocol
     public static readonly TimeSpan InventoryInterval = TimeSpan.FromHours(1);
 }
 
+/// <summary>Art eines angekündigten Herunterfahrens.</summary>
+public static class ShutdownKind
+{
+    public const string Shutdown = "shutdown";
+    public const string Restart = "restart";
+}
+
 /// <summary>Methoden, die der Agent auf dem Server aufruft.</summary>
 public interface IAgentHubServer
 {
@@ -47,6 +54,9 @@ public interface IAgentHubServer
 
     /// <summary>Ergebnis eines Auftrags, der länger lief als die Antwort auf RunAction (ab 0.46.0).</summary>
     Task ReportJobResult(JobResultDto result);
+
+    /// <summary>Das Gerät fährt gerade kontrolliert herunter (<see cref="ShutdownKind"/>; ab 0.47.0). Ohne diese Meldung gilt ein Ausfall als ungeplant.</summary>
+    Task ReportShutdown(string kind);
 }
 
 /// <summary>Methoden, die der Server auf dem Agent aufruft (Rückkanal, später z. B. Skripte).</summary>

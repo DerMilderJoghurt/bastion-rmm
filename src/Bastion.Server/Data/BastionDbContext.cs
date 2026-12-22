@@ -22,6 +22,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<AuditEntity> AuditLog => Set<AuditEntity>();
     public DbSet<InstallTokenEntity> InstallTokens => Set<InstallTokenEntity>();
     public DbSet<AssignmentRuleEntity> AssignmentRules => Set<AssignmentRuleEntity>();
+    public DbSet<SettingEntity> Settings => Set<SettingEntity>();
     public DbSet<CustomFieldEntity> CustomFields => Set<CustomFieldEntity>();
     public DbSet<CustomFieldCategoryEntity> CustomFieldCategories => Set<CustomFieldCategoryEntity>();
     public DbSet<CustomFieldValueEntity> CustomFieldValues => Set<CustomFieldValueEntity>();
@@ -31,6 +32,13 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<SettingEntity>(e =>
+        {
+            e.ToTable("settings");
+            e.HasKey(x => x.Key);
+            e.Property(x => x.Key).HasMaxLength(100);
+            e.Property(x => x.Value).HasMaxLength(4000);
+        });
         modelBuilder.Entity<AgentEntity>(e =>
         {
             e.ToTable("agents");
@@ -56,6 +64,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.DrivesJson).HasColumnType("jsonb");
             e.Property(x => x.NetworkJson).HasColumnType("jsonb");
             e.Property(x => x.HealthJson).HasColumnType("jsonb");
+            e.Property(x => x.ShutdownKind).HasMaxLength(16);
             e.Property(x => x.SoftwareJson).HasColumnType("jsonb");
             e.Property(x => x.ServicesJson).HasColumnType("jsonb");
             e.Property(x => x.UsersJson).HasColumnType("jsonb");

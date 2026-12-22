@@ -91,7 +91,8 @@
     <div class="device-title">
         <div class="device-name">
             <h1>@d.Hostname</h1>
-            <span class="status @(Model.Online ? "online" : "offline")">@(Model.Online ? "Online" : "Offline")</span>
+            <span class="status @Model.State.Key" data-state data-tip="@(Model.Online ? null : Model.State.Hint)">@Model.State.Label</span>
+            <span class="status @(Model.State.Warning ? "warning" : "fault")" data-state-level hidden="@(Model.State.LevelLabel is null)">@Model.State.LevelLabel</span>
             @if (typeLabel is not null) { <span class="badge">@typeLabel</span> }
             @if (d.RemovalRequestedUtc is not null) { <span class="status removing">Wird entfernt</span> }
             @if (Model.Maintenances.Count > 0) { <span class="status maint">Wartung</span> }
@@ -631,7 +632,8 @@ else
                 @if (!Model.Online)
                 {
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9 9l6 6M15 9l-6 6" /></svg>
-                    <strong>Agent nicht verbunden</strong>
+                    <strong>@(Model.State.Key switch { "down" => "Gerät ist heruntergefahren", "restarting" => "Gerät startet neu", _ => "Agent nicht verbunden" })</strong>
+                    <span class="muted fine">@Model.State.Hint</span>
                 }
                 else if (problems.Count > 0)
                 {
@@ -680,6 +682,19 @@ else
                 </div>
             </div>
         </section>
+
+        @if (d.EffectiveDeviceType == "Server")
+        {
+            <section class="card tile">
+                <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg> Überwachung</h2>
+                <form method="post" asp-page-handler="OfflineMonitoring" asp-route-tab="@Model.Tab">
+                    <label class="asg-switch"><input type="checkbox" name="on" value="true" checked="@d.OfflineMonitoring" disabled="@(!Model.CanConfigure)" onchange="this.form.requestSubmit()" /><span class="asg-switch-track"></span> Überwachen, ob der Server offline geht</label>
+                </form>
+                <p class="muted fine">@(d.OfflineMonitoring
+                    ? $"Ohne Ankündigung offline: Warnung nach {Model.OfflineRules.WarnAfter.TotalMinutes:0} Minuten, Störung nach {Model.OfflineRules.FaultAfter.TotalMinutes:0} Minuten."
+                    : "Der Server wird nur als offline angezeigt, ohne Warnung und Störung.")</p>
+            </section>
+        }
 
         <section class="card tile">
             <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 7a8 8 0 1 0 11.4 0" /></svg> Neustart-Status</h2>

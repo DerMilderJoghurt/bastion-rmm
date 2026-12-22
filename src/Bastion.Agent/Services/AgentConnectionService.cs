@@ -1,3 +1,4 @@
+using Bastion.Agent.Platform;
 using System.Diagnostics;
 using System.Net;
 using Bastion.Agent.Remote;
@@ -158,35 +159,56 @@ public sealed class AgentConnectionService(
         var revision = updates.Revision;
         await connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), inventory.Collect(), ct);
 
-        var lastInventory = DateTime.UtcNow;
-        using var timer = new PeriodicTimer(AgentProtocol.HeartbeatInterval);
-        while (true)
+        try
         {
-            var tick = timer.WaitForNextTickAsync(ct).AsTask();
-            if (await Task.WhenAny(tick, closed.Task) == closed.Task || connection.State != HubConnectionState.Connected)
-                throw new InvalidOperationException("Verbindung getrennt, verbinde neu.");
-            if (!await tick)
-                return;
-
-            await connection.InvokeAsync(nameof(IAgentHubServer.Heartbeat),
-                new HeartbeatDto(DateTimeOffset.UtcNow, _uptime.Elapsed), ct);
-
-            while (updates.TryPeekResult(out var done))
+            var lastInventory = DateTime.UtcNow;
+            using var timer = new PeriodicTimer(AgentProtocol.HeartbeatInterval);
+            while (true)
             {
-                try { await connection.InvokeAsync(nameof(IAgentHubServer.ReportJobResult), done, ct); }
-                catch (Microsoft.AspNetCore.SignalR.HubException ex) { logger.LogDebug("Auftragsergebnis nicht angenommen: {Message}", ex.Message); } // Server vor 0.46.0
-                updates.DropResult();
-            }
+                var tick = timer.WaitForNextTickAsync(ct).AsTask();
+                if (await Task.WhenAny(tick, closed.Task) == closed.Task || connection.State != HubConnectionState.Connected)
+                    throw new InvalidOperationException("Verbindung getrennt, verbinde neu.");
+                if (!await tick)
+                    return;
 
-            // Fertiger Update-Suchlauf: Ergebnis gleich melden, sonst fehlt es im Cockpit bis zum nächsten stündlichen Inventar.
-            var current = updates.Revision;
-            if (current != revision || DateTime.UtcNow - lastInventory >= AgentProtocol.InventoryInterval)
-            {
-                revision = current;
-                await connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), inventory.Collect(), ct);
-                lastInventory = DateTime.UtcNow;
+                await connection.InvokeAsync(nameof(IAgentHubServer.Heartbeat),
+                    new HeartbeatDto(DateTimeOffset.UtcNow, _uptime.Elapsed), ct);
+
+                while (updates.TryPeekResult(out var done))
+                {
+                    try { await connection.InvokeAsync(nameof(IAgentHubServer.ReportJobResult), done, ct); }
+                    catch (Microsoft.AspNetCore.SignalR.HubException ex) { logger.LogDebug("Auftragsergebnis nicht angenommen: {Message}", ex.Message); } // Server vor 0.46.0
+                    updates.DropResult();
+                }
+
+                // Fertiger Update-Suchlauf: Ergebnis gleich melden, sonst fehlt es im Cockpit bis zum nächsten stündlichen Inventar.
+                var current = updates.Revision;
+                if (current != revision || DateTime.UtcNow - lastInventory >= AgentProtocol.InventoryInterval)
+                {
+                    revision = current;
+                    await connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), inventory.Collect(), ct);
+                    lastInventory = DateTime.UtcNow;
+                }
             }
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            await AnnounceShutdownAsync(connection);
+            throw;
+        }
+    }
+
+    /// <summary>Fährt das Gerät herunter, erfährt der Server es noch über die offene Verbindung (ab 0.47.0).</summary>
+    private async Task AnnounceShutdownAsync(HubConnection connection)
+    {
+        try
+        {
+            if (await ShutdownWatcher.DetectAsync() is not { } kind) return;
+            logger.LogInformation("Gerät fährt herunter ({Kind}), melde es dem Server", kind);
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await connection.InvokeAsync(nameof(IAgentHubServer.ReportShutdown), kind, limit.Token);
+        }
+        catch (Exception ex) { logger.LogWarning("Herunterfahren nicht gemeldet: {Message}", ex.Message); }
     }
 
     private Uri ValidateServerUrl(string value)

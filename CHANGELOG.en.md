@@ -3,6 +3,20 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.47.0] - 2026-12-22
+
+### Added
+- Bastion now tells **shut down** from **unreachable**. The agent reports right before the device shuts down or restarts. A device that was shut down on purpose shows as "Heruntergefahren" (shut down) and is not a fault.
+- **Warning and fault** for servers: a server that is missing without notice shows as "Offline" and "Warnung" (warning) after 5 minutes and as "Offline" and "Störung" (fault) after 10 minutes. This also applies if it does not come back after a restart. Neither appears in maintenance mode. Workstations and laptops only show as "Offline".
+- Both times can be changed in Settings under **Überwachung** (monitoring). This comes with the new permission "Globale Einstellungen ändern" (change global settings).
+- Switch on the device page to monitor whether a server goes offline. It is on for all servers. When it is off, the server only shows as "Offline".
+- Quick filter "Störung" in the device list, a cockpit tile and a count on the customer page. The hint on the status names the time.
+- Shutdowns and restarts of a device are recorded in the activity feed.
+
+### Upgrade notes
+- Only agents from 0.47.0 on Windows and Linux send the report. Older agents and macOS cannot, so a server shut down that way becomes a warning after 5 minutes and a fault after 10 minutes.
+- After Bastion starts, both times start over so that agents can reconnect. If a server is shut down while Bastion itself is not running, the report is lost.
+
 ## [0.46.0] - 2026-12-22
 
 ### Added

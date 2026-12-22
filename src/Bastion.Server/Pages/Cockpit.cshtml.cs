@@ -12,7 +12,7 @@ namespace Bastion.Server.Pages;
 /// Cockpit (ab 0.27.0): Kennzahlen über alle Geräte, die der Benutzer sehen darf, Heartbeat-Verlauf der
 /// letzten 24 Stunden und Status-Verteilung. Alarme folgen mit den Checks.
 /// </summary>
-public sealed class CockpitModel(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options, UserAccess userAccess) : PageModel
+public sealed class CockpitModel(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options, OfflineSettings offline, UserAccess userAccess) : PageModel
 {
     public const int PeriodDays = 30;
 
@@ -20,6 +20,11 @@ public sealed class CockpitModel(BastionDbContext db, AgentConnectionTracker tra
     public int Total { get; private set; }
     public int Online { get; private set; }
     public int ServersOffline { get; private set; }
+    /// <summary>Server mit Störung, kontrolliert heruntergefahrene Geräte und davon die Server (ab 0.47.0).</summary>
+    public int Faults { get; private set; }
+    public int Warnings { get; private set; }
+    public int Down { get; private set; }
+    public int ServersDown { get; private set; }
     public int ClientsOffline { get; private set; }
     public int Maintenance { get; private set; }
     public int NeverSeen { get; private set; }
@@ -50,18 +55,32 @@ public sealed class CockpitModel(BastionDbContext db, AgentConnectionTracker tra
         var now = DateTimeOffset.UtcNow;
         var cutoff = now - options.Value.OfflineAfter;
         var agents = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView)
-            .Select(a => new { a.Id, a.SiteId, a.OsPlatform, a.DeviceType, a.DeviceTypeOverride, a.LastSeenUtc, a.CreatedUtc, a.MaintenanceUntilUtc, a.HealthJson, a.AgentVersion })
+            .Select(a => new { a.Id, a.SiteId, a.OsPlatform, a.DeviceType, a.DeviceTypeOverride, a.LastSeenUtc, a.CreatedUtc, a.MaintenanceUntilUtc, a.HealthJson, a.AgentVersion, a.ShutdownKind, a.ShutdownUtc, a.RemovalRequestedUtc, a.OfflineMonitoring })
             .ToListAsync(ct);
         var inherited = await Bastion.Server.Customers.Maintenance.SitesAsync(db, now, ct);
         Total = agents.Count;
         foreach (var a in agents)
         {
             var online = tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff;
-            var type = new AgentEntity { OsPlatform = a.OsPlatform, DeviceType = a.DeviceType, DeviceTypeOverride = a.DeviceTypeOverride }.EffectiveDeviceType;
+            var maintenance = a.MaintenanceUntilUtc > now || (a.SiteId is { } ms && inherited.Contains(ms));
+            var entity = new AgentEntity
+            {
+                OsPlatform = a.OsPlatform, DeviceType = a.DeviceType, DeviceTypeOverride = a.DeviceTypeOverride, LastSeenUtc = a.LastSeenUtc,
+                ShutdownKind = a.ShutdownKind, ShutdownUtc = a.ShutdownUtc, RemovalRequestedUtc = a.RemovalRequestedUtc, OfflineMonitoring = a.OfflineMonitoring,
+            };
+            var type = entity.EffectiveDeviceType;
+            var state = DeviceState.For(entity, online, maintenance, now, offline.Current);
+            if (state.Fault) Faults++;
+            if (state.Warning) Warnings++;
+            if (state.Key == "down")
+            {
+                Down++;
+                if (type == "Server") ServersDown++;
+            }
             if (online) Online++;
             else if (type == "Server") ServersOffline++;
             else ClientsOffline++;
-            if (a.MaintenanceUntilUtc > now || (a.SiteId is { } ms && inherited.Contains(ms))) Maintenance++;
+            if (maintenance) Maintenance++;
             if (a.LastSeenUtc is null) NeverSeen++;
             if (IndexModel.ProblemCount(a.HealthJson) > 0) Impaired++;
             if (IndexModel.IsOutdated(a.AgentVersion)) Outdated++;

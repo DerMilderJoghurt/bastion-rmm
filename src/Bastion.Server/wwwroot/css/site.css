@@ -1367,6 +1367,7 @@ a.ctile:hover { border-color: var(--brand); }
 .legend-dot.series { background: var(--brand-hi); }
 .legend-dot.online { background: var(--ok); }
 .legend-dot.offline { background: var(--off); }
+.legend-dot.down { background: #3b82f6; }
 .legend-dot.never { background: var(--faint); }
 .chart-table { padding: 8px 16px 0; font-size: 12px; }
 .chart-table summary { cursor: pointer; color: var(--muted); }
@@ -1377,6 +1378,7 @@ a.ctile:hover { border-color: var(--brand); }
 .donut-seg { fill: none; stroke-width: 14; }
 .donut-seg.online { stroke: var(--ok); }
 .donut-seg.offline { stroke: var(--off); }
+.donut-seg.down { stroke: #3b82f6; }
 .donut-seg.never { stroke: var(--faint); }
 .donut-num { fill: var(--ink); font-size: 24px; font-weight: 650; }
 .donut-sub { fill: var(--muted); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
@@ -1999,3 +2001,17 @@ section.block > .block-title { margin-bottom: 10px; }
 .user-more .icon-button svg, .matrix-role .icon-button svg { stroke-width: 3; stroke-linecap: round; color: var(--ink); }
 .page-head > .head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .page-head ~ .maint-box { margin: 0 0 14px; }
+
+/* Heruntergefahren, Neustart und Störung (ab 0.47.0) */
+.status.down { background: color-mix(in srgb, #3b82f6 14%, transparent); color: color-mix(in srgb, #3b82f6 80%, var(--ink)); }
+.status.restarting { background: var(--warn-soft); color: var(--warn); }
+.status.fault { background: var(--bad-soft); color: var(--bad); }
+.status-cell { white-space: nowrap; }
+.status-cell .status + .status { margin-left: 5px; }
+.status.warning { background: var(--warn-soft); color: var(--warn); }
+.limit-row { display: flex; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.limit-row > span:first-child { flex: 1; }
+.limit-row strong { display: block; font-weight: 600; }
+.limit-row input { width: 90px; text-align: right; font: inherit; font-size: 13.5px; color: var(--ink); background: var(--app); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.limit-row input:focus { outline: none; border-color: var(--brand); }
+.limit-form .form-actions { padding-top: 16px; }

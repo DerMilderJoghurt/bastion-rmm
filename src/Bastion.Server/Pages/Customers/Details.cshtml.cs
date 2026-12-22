@@ -14,7 +14,7 @@ namespace Bastion.Server.Pages.Customers;
 /// Firmendaten, Standorte und Eigene Felder; ab 0.44.0 Ansprechpartner, Verknüpfungen und Updates (Details.Extras.cs).
 /// </summary>
 public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens, UserAccess userAccess, AuditLog audit, AgentConnectionTracker tracker,
-    AgentActionService actions, IOptions<BastionOptions> options) : PageModel
+    AgentActionService actions, IOptions<BastionOptions> options, OfflineSettings offline) : PageModel
 {
     public static readonly (string Key, string Title, string Icon)[] AllTabs =
     [
@@ -44,12 +44,13 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     }
 
     public sealed record DeviceRow(Guid Id, string Hostname, Guid? SiteId, string Site, string? LastUser, string Class, bool Online, bool Maintenance,
-        string Os, string? Ip, string AgentVersion, DateTimeOffset? LastSeenUtc, string Platform, string Acts);
+        string Os, string? Ip, string AgentVersion, DateTimeOffset? LastSeenUtc, string Platform, string Acts, DeviceState State);
 
     /// <summary>Zeile für die Gerätetabelle (_CustomerDevices), auch auf der Standortseite. IP ist die LAN-Adresse, sonst die öffentliche.</summary>
-    internal static DeviceRow ToRow(AgentEntity a, string site, bool online, DateTimeOffset now, IReadOnlyList<string> acts, bool inherited)
+    internal static DeviceRow ToRow(AgentEntity a, string site, bool online, DateTimeOffset now, IReadOnlyList<string> acts, bool inherited, OfflineRules rules)
         => new(a.Id, a.Hostname, a.SiteId, site, a.LastUser, a.EffectiveDeviceType ?? "–", online, inherited || Maintenance.Active(a, now),
-            a.OsDescription, Bastion.Server.Pages.IndexModel.LanIp(a.NetworkJson) ?? a.LastRemoteIp, a.AgentVersion, a.LastSeenUtc, a.OsPlatform, string.Join(' ', acts));
+            a.OsDescription, Bastion.Server.Pages.IndexModel.LanIp(a.NetworkJson) ?? a.LastRemoteIp, a.AgentVersion, a.LastSeenUtc, a.OsPlatform, string.Join(' ', acts),
+            DeviceState.For(a, online, inherited || Maintenance.Active(a, now), now, rules));
 
     private bool IsOnline(AgentEntity a) => tracker.IsConnected(a.Id) && a.LastSeenUtc >= DateTimeOffset.UtcNow - options.Value.OfflineAfter;
 
@@ -249,12 +250,15 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         Maintenances = Maintenance.For(null, null, customer, now);
         CanMaintenance = access.Has(Permissions.DevicesMaintenance, customer.Id);
         Devices = CanSeeDevices
-            ? agents.Select(a => ToRow(a, siteNames.GetValueOrDefault(a.SiteId!.Value, ""), IsOnline(a), now, acts, inherited.Contains(a.SiteId!.Value))).ToList()
+            ? agents.Select(a => ToRow(a, siteNames.GetValueOrDefault(a.SiteId!.Value, ""), IsOnline(a), now, acts, inherited.Contains(a.SiteId!.Value), offline.Current)).ToList()
             : [];
         // Zähler (Übersicht) auch ohne Geräterecht, nur Anzahlen.
         DeviceCount = agents.Count;
         ServerCount = agents.Count(a => a.EffectiveDeviceType == "Server");
         OfflineCount = agents.Count(a => !IsOnline(a));
+        var states = agents.Select(a => DeviceState.For(a, IsOnline(a), Maintenance.Active(a, now) || inherited.Contains(a.SiteId!.Value), now, offline.Current)).ToList();
+        FaultCount = states.Count(x => x.Fault);
+        WarningCount = states.Count(x => x.Warning);
         Sites = sites.Select(s => new SiteRow(s.Id, s.Name, s.Address, s.IsHeadquarters, Devices.Where(d => d.SiteId == s.Id).ToList(), s.MaintenanceUntilUtc > now, s.MaintenanceNote)).ToList();
         SiteDeviceCounts = agents.GroupBy(a => a.SiteId!.Value).ToDictionary(g => g.Key, g => g.Count());
         await LoadExtrasAsync(customer.Id, agents, siteNames, access, ct);
@@ -269,5 +273,8 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     public int DeviceCount { get; private set; }
     public int ServerCount { get; private set; }
     public int OfflineCount { get; private set; }
+    /// <summary>Server, die ohne Ankündigung nicht erreichbar sind (ab 0.47.0).</summary>
+    public int FaultCount { get; private set; }
+    public int WarningCount { get; private set; }
     public IReadOnlyDictionary<Guid, int> SiteDeviceCounts { get; private set; } = new Dictionary<Guid, int>();
 }
