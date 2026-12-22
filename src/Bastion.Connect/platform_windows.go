@@ -62,6 +62,8 @@ func platformMain(ctx context.Context, args []string) int {
 		return ask(args[1])
 	case args[0] == "tray" && len(args) == 1:
 		return runTray()
+	case args[0] == "panel" && len(args) == 1:
+		return runPanel()
 	case args[0] == "direct" && len(args) == 2:
 		var o Order
 		if o, err = orderFromArg(args[1]); err == nil {

@@ -355,3 +355,23 @@ public static class OwnComputerResults
 {
     public const string NotLinked = "not-linked";
 }
+
+/// <summary>Bereiche des Agent-Fensters (ab 0.53.0), in der Reihenfolge der Leiste.</summary>
+public static class InterfaceSections
+{
+    public const string Device = "device", Hardware = "hardware", Software = "software", Tools = "tools", Updates = "updates", Remote = "remote", Vpn = "vpn";
+    public static readonly IReadOnlyList<string> All = [Device, Hardware, Software, Tools, Updates, Remote, Vpn];
+}
+
+/// <summary>Regel für das Agent-Fenster samt Firmenangaben, vom Server für genau dieses Gerät berechnet (ab 0.53.0).</summary>
+/// <param name="UserUpdates">Benutzer dürfen Windows-Updates installieren. Auf Servern lehnt der Agent das trotzdem ab.</param>
+/// <param name="Color">Firmenfarbe als #rrggbb, leer = Farbe von Bastion.</param>
+/// <param name="Logo">Bild als Base64 (PNG oder JPEG), null = Logo von Bastion.</param>
+public sealed record AgentInterfaceDto(bool Enabled, IReadOnlyList<string> Sections, bool UserUpdates, string Company = "", string Color = "",
+    string? Logo = null, string? PublicIp = null);
+
+/// <summary>Was jemand im Agent-Fenster auslösen kann.</summary>
+public static class InterfaceActions
+{
+    public const string Inventory = "inventory", ScanUpdates = "updates.scan", InstallUpdates = "updates.install", EndRemote = "remote.end";
+}

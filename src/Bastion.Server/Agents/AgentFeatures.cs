@@ -15,7 +15,7 @@ public static class AgentFeatures
     /// <param name="Applies">Geräte, bei denen es die Funktion gibt; null = alle.</param>
     public sealed record Feature(string Label, string MinVersion, string[] Kinds, string[]? Ops = null, Func<AgentEntity, bool>? Applies = null);
 
-    public const string ConnectMinVersion = "0.48.0", ConnectUnixMinVersion = "0.52.0", PublicIpMinVersion = "0.50.0";
+    public const string ConnectMinVersion = "0.48.0", ConnectUnixMinVersion = "0.52.0", PublicIpMinVersion = "0.50.0", InterfaceMinVersion = "0.53.0";
 
     /// <summary>Für Linux gibt es keine Bildschirmübertragung, deshalb wird die Fernwartung dort nicht angeboten (ab 0.50.0).</summary>
     public static bool HasRemoteDesktop(string? platform) => platform != "linux";
@@ -48,6 +48,7 @@ public static class AgentFeatures
         new("SSH, RDP und VPN", ConnectMinVersion, [AgentActions.ConnectUnlink, AgentActions.ConnectOpen]),
         new("Öffentliche IP selbst ermitteln", PublicIpMinVersion, []),
         new("Eigenen PC für VPN selbst erkennen", "0.50.0", [], Applies: a => Windows(a) && !Server(a)),
+        new("Agent-Fenster mit Symbol", InterfaceMinVersion, [], Applies: a => Windows(a) && a.Architecture == "x64"),
     ];
 
     /// <summary>Älteste Agent-Version, die den Auftrag versteht; null, wenn jeder Agent ihn kennt.</summary>

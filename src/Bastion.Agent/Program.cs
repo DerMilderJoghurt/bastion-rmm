@@ -39,6 +39,8 @@ builder.Services.AddSingleton<Bastion.Agent.Actions.ProcessActions>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.UpdateManager>();
 builder.Services.AddSingleton<Bastion.Agent.Channels.OwnComputer>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.AgentActionRunner>();
+builder.Services.AddSingleton<Bastion.Agent.Interface.ActiveRemoteSessions>();
+builder.Services.AddSingleton<Bastion.Agent.Interface.InterfaceRequests>();
 
 builder.Services.AddWindowsService(o => o.ServiceName = "BastionAgent");
 if (OperatingSystem.IsWindows() && Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService())
@@ -70,6 +72,7 @@ else
     builder.Services.AddSingleton<IHelperLauncher, ChildProcessLauncher>();
 builder.Services.AddHostedService<AgentConnectionService>();
 builder.Services.AddHostedService<Bastion.Agent.Channels.LinkHandler>();
+builder.Services.AddHostedService<Bastion.Agent.Interface.InterfaceService>();
 
 builder.Build().Run();
 return 0;

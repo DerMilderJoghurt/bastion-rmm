@@ -1,0 +1,184 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Bastion.Agent.Actions;
+using Bastion.Agent.Channels;
+using Bastion.Agent.Platform;
+using Bastion.Agent.Remote.Windows;
+using Bastion.Agent.Services;
+using Bastion.Agent.Uninstall;
+using Bastion.Agent.Updates;
+using Bastion.Shared.Contracts;
+using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Extensions.Options;
+
+namespace Bastion.Agent.Interface;
+
+/// <summary>
+/// Beantwortet das Agent-Fenster (ab 0.53.0). Das Fenster läuft mit den Rechten des Benutzers und ist nicht vertrauenswürdig:
+/// Ob ein Bereich sichtbar und eine Aktion erlaubt ist, entscheidet sich hier bei jeder Anfrage neu.
+/// </summary>
+public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryCollector inventory, UpdateManager updates, ActiveRemoteSessions remote,
+    OwnComputer ownComputer, AgentUninstaller uninstaller, ILogger<InterfaceRequests> logger)
+{
+    private static readonly TimeSpan ActionPause = TimeSpan.FromMinutes(1);
+    private readonly object _gate = new();
+    private AgentInterfaceDto? _config;
+    private string _logoId = "";
+    private int _inventoryRunning;
+    private DateTimeOffset _lastInventory, _lastScan;
+
+    private string ConfigFile => Path.Combine(options.Value.DataDirectory, "interface.json");
+
+    /// <summary>Meldet das Inventar über die offene Verbindung; null, solange keine besteht.</summary>
+    public Func<Task>? ReportInventory { get; set; }
+    private bool Online => ownComputer.Server is { State: HubConnectionState.Connected } && ReportInventory is not null;
+
+    /// <summary>Zuletzt vom Server erhaltene Regel. Sie liegt auf dem Gerät, damit das Fenster auch ohne Verbindung geht.</summary>
+    public AgentInterfaceDto? Config
+    {
+        get
+        {
+            lock (_gate)
+            {
+                if (_config is null && File.Exists(ConfigFile))
+                {
+                    try { Use(JsonSerializer.Deserialize<AgentInterfaceDto>(File.ReadAllText(ConfigFile), JsonSerializerOptions.Web)); }
+                    catch (Exception ex) when (ex is IOException or JsonException) { logger.LogWarning("Regel für das Agent-Fenster nicht lesbar: {Message}", ex.Message); }
+                }
+                return _config;
+            }
+        }
+    }
+
+    public void Configure(AgentInterfaceDto config)
+    {
+        lock (_gate)
+        {
+            Use(config);
+            try { File.WriteAllText(ConfigFile, JsonSerializer.Serialize(config, JsonSerializerOptions.Web)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { logger.LogWarning("Regel für das Agent-Fenster nicht gespeichert: {Message}", ex.Message); }
+        }
+    }
+
+    private void Use(AgentInterfaceDto? config)
+    {
+        _config = config;
+        _logoId = config?.Logo is { Length: > 0 } logo ? Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(logo)))[..16] : "";
+    }
+
+    public bool Enabled => Config is { Enabled: true } && !uninstaller.IsUninstalling;
+
+    private bool Shows(string section) => Enabled && Config!.Sections.Contains(section);
+    /// <summary>Unabhängig vom Server: Auf einem Windows Server installiert hier niemand Updates.</summary>
+    private bool CanInstall => Shows(InterfaceSections.Updates) && Config!.UserUpdates && DeviceHealth.IsServer() != true;
+
+    public object Handle(InterfaceRequest request, InterfaceCaller caller) => request.Op switch
+    {
+        "state" => State(caller),
+        "logo" => new { data = Enabled ? Config!.Logo : null },
+        "device" when Shows(InterfaceSections.Device) || Shows(InterfaceSections.Hardware) => Device(caller),
+        "software" when Shows(InterfaceSections.Software) => (inventory.Last?.Software ?? []).Where(s => s.User is null || SameUser(s.User, caller.Account))
+            .Select(s => new InterfaceSoftware(s.Name, s.Version, s.Publisher, s.Source)).ToList(),
+        "updates" when Shows(InterfaceSections.Updates) => Updates(),
+        "inventory" when Shows(InterfaceSections.Device) => Inventory(caller),
+        "scan" when Shows(InterfaceSections.Updates) => Scan(caller),
+        "install" when CanInstall => Install(caller),
+        "endremote" when Shows(InterfaceSections.Remote) => EndRemote(request.Id, caller),
+        _ => new InterfaceResult(false, "denied"),
+    };
+
+    /// <summary>Programme, die nur für ein anderes Konto installiert sind, gehen diesen Benutzer nichts an.</summary>
+    internal static bool SameUser(string owner, string account)
+        => string.Equals(owner.Split('\\')[^1], account.Split('\\')[^1], StringComparison.OrdinalIgnoreCase);
+
+    private InterfaceState State(InterfaceCaller caller)
+    {
+        if (!Enabled) return new InterfaceState(Quit: true);
+        if (inventory.Last is null) _ = Task.Run(inventory.Collect); // ohne Verbindung hat noch niemand gesammelt
+        var config = Config!;
+        var sections = config.Sections.Where(s => s != InterfaceSections.Vpn
+            || ownComputer.Load().Any(l => string.Equals(l.Account, caller.Account, StringComparison.OrdinalIgnoreCase))).ToList();
+        var u = updates.Peek();
+        return new InterfaceState(false, AgentToolPaths.Find("connect", OwnComputer.ProgramFile), sections, CanInstall, config.Company, config.Color, _logoId,
+            InventoryCollector.AgentVersion, Environment.MachineName, Online, inventory.LastUtc, Volatile.Read(ref _inventoryRunning) == 1,
+            Shows(InterfaceSections.Updates) ? new InterfaceUpdates(u.ScannedUtc, PendingUpdates.Windows(u.Available).Count, u.Job, u.Progress, u.LastError, u.RebootPending) : null,
+            Shows(InterfaceSections.Remote) ? RemoteFor(caller).Select(e => new InterfaceRemote(e.Id, e.User, e.Since)).ToList() : null);
+    }
+
+    private object Device(InterfaceCaller caller)
+        => inventory.Last is not { } i ? new { }
+            : new InterfaceDevice(i.OsDescription, i.OsVersion, i.Architecture, i.CpuModel, i.TotalMemoryBytes, i.Details, i.Hardware, i.Drives, i.Network, Config?.PublicIp, caller.Account);
+
+    private InterfaceUpdateLists Updates()
+    {
+        var u = updates.Peek();
+        static InterfaceUpdate Map(UpdateDto x) => new(x.Title, x.Kb, x.Category, x.Status, x.Date, x.SizeBytes);
+        return new(u.Source, PendingUpdates.Windows(u.Available).Select(Map).ToList(), u.History.Select(Map).ToList());
+    }
+
+    private InterfaceResult Inventory(InterfaceCaller caller)
+    {
+        if (!Online || ReportInventory is not { } report) return new(false, "offline");
+        lock (_gate)
+        {
+            if (DateTimeOffset.UtcNow - _lastInventory < ActionPause) return new(false, "wait");
+            if (Interlocked.Exchange(ref _inventoryRunning, 1) == 1) return new(false, "busy");
+            _lastInventory = DateTimeOffset.UtcNow;
+        }
+        _ = Task.Run(async () =>
+        {
+            try { await report(); Tell(InterfaceActions.Inventory, caller, ""); }
+            catch (Exception ex) { logger.LogWarning("Inventar aus dem Agent-Fenster nicht gemeldet: {Message}", ex.Message); }
+            finally { Volatile.Write(ref _inventoryRunning, 0); }
+        });
+        return new(true);
+    }
+
+    private InterfaceResult Scan(InterfaceCaller caller)
+    {
+        lock (_gate)
+        {
+            if (DateTimeOffset.UtcNow - _lastScan < ActionPause) return new(false, "wait");
+            _lastScan = DateTimeOffset.UtcNow;
+        }
+        return Start(new() { ["op"] = "scan" }, InterfaceActions.ScanUpdates, caller, "");
+    }
+
+    /// <summary>Alle ausstehenden Windows-Updates, keine Programme aus winget oder Chocolatey. Neu gestartet wird nie von selbst.</summary>
+    private InterfaceResult Install(InterfaceCaller caller)
+    {
+        var pending = updates.OsUpdateList() ?? [];
+        if (pending.Count == 0) return new(false, "none");
+        return Start(new() { ["op"] = "install", ["ids"] = string.Join(',', pending.Select(p => p.Id)) }, InterfaceActions.InstallUpdates, caller, $"{pending.Count} Windows-Updates");
+    }
+
+    private InterfaceResult Start(Dictionary<string, string> args, string action, InterfaceCaller caller, string details)
+    {
+        var result = updates.Action(args);
+        if (!result.Ok) return new(false, updates.Peek().Job is not null ? "busy" : result.Message);
+        Tell(action, caller, details, result.Output?[AgentActions.JobPrefix.Length..]);
+        return new(true);
+    }
+
+    private IReadOnlyList<ActiveRemoteSessions.Entry> RemoteFor(InterfaceCaller caller)
+        => remote.For(caller.Session, OperatingSystem.IsWindows() ? Native.WTSGetActiveConsoleSessionId() : null);
+
+    private InterfaceResult EndRemote(string? id, InterfaceCaller caller)
+    {
+        if (RemoteFor(caller).FirstOrDefault(e => e.Id.ToString() == id) is not { } session) return new(false, "none");
+        logger.LogInformation("Fernwartung {Session} am Gerät beendet von {Account}", session.Id, caller.Account);
+        session.End();
+        Tell(InterfaceActions.EndRemote, caller, $"Fernwartung von {session.User}");
+        return new(true);
+    }
+
+    private void Tell(string action, InterfaceCaller caller, string details, string? jobId = null)
+    {
+        if (ownComputer.Server is not { State: HubConnectionState.Connected } server) return;
+        _ = Task.Run(async () =>
+        {
+            try { await server.InvokeAsync(nameof(IAgentHubServer.ReportInterfaceAction), action, caller.Account, details, jobId); }
+            catch (Exception ex) { logger.LogDebug("Aktion aus dem Agent-Fenster nicht gemeldet: {Message}", ex.Message); }
+        });
+    }
+}

@@ -78,10 +78,55 @@ func startTray() {
 	}
 }
 
+// trayIcon ist das Symbol neben der Uhr.
+type trayIcon struct {
+	hwnd  windows.HWND
+	icon  windows.Handle
+	added bool
+}
+
+func newTrayIcon(hwnd windows.HWND) trayIcon {
+	instance, _, _ := pGetModuleHandle.Call(0)
+	icon, _, _ := pLoadIcon.Call(instance, appIcon)
+	if icon == 0 {
+		icon, _, _ = pLoadIcon.Call(0, 32512)
+	}
+	return trayIcon{hwnd: hwnd, icon: windows.Handle(icon)}
+}
+
+// show zeigt das Symbol mit seinem Hinweis. Mit title kommt dazu eine Meldung.
+func (t *trayIcon) show(tip, title, text string) {
+	if !t.added {
+		t.added = t.send(0, tip, "", "")
+		t.send(4, tip, "", "") // Verhalten ab Windows Vista
+	}
+	t.send(1, tip, title, text)
+}
+
+func (t *trayIcon) remove() {
+	t.send(2, "", "", "")
+	t.added = false
+}
+
+func (t *trayIcon) send(action uintptr, tip, title, text string) bool {
+	n := notifyIcon{Hwnd: t.hwnd, ID: trayID, Flags: 0x1 | 0x2 | 0x4 | 0x80, CallbackMessage: wmTray, Icon: t.icon, Version: 4}
+	n.Size = uint32(unsafe.Sizeof(n))
+	put(n.Tip[:], tip)
+	if title != "" {
+		n.Flags |= 0x10
+		n.InfoFlags = 0x4 | 0x20 | 0x10 // eigenes Symbol, groß, ohne Ton
+		n.BalloonIcon = t.icon
+		put(n.InfoTitle[:], title)
+		put(n.Info[:], text)
+	}
+	ok, _, _ := pNotifyIcon.Call(action, uintptr(unsafe.Pointer(&n)))
+	return ok != 0
+}
+
 type tray struct {
 	w       *winSurface
 	watcher *Watcher
-	icon    windows.Handle
+	icon    trayIcon
 	restart uint32 // Nachricht, wenn die Taskleiste neu entsteht
 
 	mu   sync.Mutex
@@ -89,7 +134,6 @@ type tray struct {
 
 	known  map[int]time.Time
 	shown  bool
-	added  bool
 	hidden time.Time
 	copied int
 	anchor rect
@@ -110,16 +154,21 @@ func runTray() int {
 	if s, _ := windows.WaitForSingleObject(mutex, 5000); s != windows.WAIT_OBJECT_0 && s != windows.WAIT_ABANDONED {
 		return 0
 	}
+	// Das Fenster des Agents zeigt die VPNs mit. Beendet es sich gerade, übernimmt dieses Symbol.
+	for range 16 {
+		if !panelRuns() {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if panelRuns() {
+		return 0
+	}
 	t := &tray{w: w, known: map[int]time.Time{}, copied: -1}
 	created, _ := windows.UTF16PtrFromString("TaskbarCreated")
 	id, _, _ := pRegisterMessage.Call(uintptr(unsafe.Pointer(created)))
 	t.restart = uint32(id)
-	instance, _, _ := pGetModuleHandle.Call(0)
-	icon, _, _ := pLoadIcon.Call(instance, appIcon)
-	if icon == 0 {
-		icon, _, _ = pLoadIcon.Call(0, 32512)
-	}
-	t.icon = windows.Handle(icon)
+	t.icon = newTrayIcon(w.hwnd)
 	w.draw = func(p Pointer, scale float64, border bool) Picture {
 		return renderTray(t.entries(), t.copied, p, scale, border, false)
 	}
@@ -134,7 +183,8 @@ func runTray() int {
 			t.watcher.look()
 			if len(t.watcher.list()) > 0 {
 				last = time.Now().Add(2 * time.Second)
-			} else if time.Now().After(last) {
+			}
+			if time.Now().After(last) || panelRuns() {
 				w.post(wmQuit)
 				return
 			}
@@ -142,7 +192,7 @@ func runTray() int {
 		}
 	}()
 	w.loop()
-	t.notify(2, nil) // Symbol entfernen
+	t.icon.remove()
 	return 0
 }
 
@@ -171,8 +221,8 @@ func (t *tray) message(message uint32, wp, lp uintptr) (uintptr, bool) {
 		}
 		return 0, false
 	case t.restart:
-		if t.added {
-			t.added = false
+		if t.icon.added {
+			t.icon.added = false
 			t.change()
 		}
 		return 0, true
@@ -188,8 +238,7 @@ func (t *tray) change() {
 	t.copied = -1
 	if len(list) == 0 {
 		t.hide()
-		t.notify(2, nil)
-		t.added = false
+		t.icon.remove()
 		clear(t.known)
 		return
 	}
@@ -202,11 +251,11 @@ func (t *tray) change() {
 		now[s.Slot] = s.Since
 	}
 	t.known = now
-	if !t.added {
-		t.added = t.notify(0, nil)
-		t.notify(4, nil) // Verhalten ab Windows Vista
+	if fresh != nil {
+		t.icon.show(trayTip(list), "VPN verbunden", vpnMessage(*fresh))
+	} else {
+		t.icon.show(trayTip(list), "", "")
 	}
-	t.notify(1, fresh)
 	t.w.pointer.Focus = min(t.w.pointer.Focus, 2*len(list)-1)
 	t.w.redraw()
 	if t.shown {
@@ -214,23 +263,11 @@ func (t *tray) change() {
 	}
 }
 
-func (t *tray) notify(action uintptr, fresh *OpenVPN) bool {
-	n := notifyIcon{Hwnd: t.w.hwnd, ID: trayID, Flags: 0x1 | 0x2 | 0x4 | 0x80, CallbackMessage: wmTray, Icon: t.icon, Version: 4}
-	n.Size = uint32(unsafe.Sizeof(n))
-	put(n.Tip[:], trayTip(t.entries()))
-	if fresh != nil {
-		n.Flags |= 0x10
-		n.InfoFlags = 0x4 | 0x20 | 0x10 // eigenes Symbol, groß, ohne Ton
-		n.BalloonIcon = t.icon
-		put(n.InfoTitle[:], "VPN verbunden")
-		text := fresh.Device
-		if fresh.Address != "" {
-			text += "\n" + fresh.Address
-		}
-		put(n.Info[:], text)
+func vpnMessage(s OpenVPN) string {
+	if s.Address == "" {
+		return s.Device
 	}
-	ok, _, _ := pNotifyIcon.Call(action, uintptr(unsafe.Pointer(&n)))
-	return ok != 0
+	return s.Device + "\n" + s.Address
 }
 
 func put(field []uint16, text string) {
@@ -308,18 +345,18 @@ func (t *tray) act(button int) {
 	case button < 0 || button > trayStopAll(len(list)):
 	case button%2 == 1:
 		t.watcher.stop(list[button/2].Slot)
-	case t.copy(list[button/2].Address):
+	case copyText(t.w.hwnd, list[button/2].Address):
 		t.copied = button / 2
 		t.w.redraw()
 	}
 }
 
-func (t *tray) copy(text string) bool {
+func copyText(hwnd windows.HWND, text string) bool {
 	u, err := windows.UTF16FromString(text)
 	if err != nil || text == "" {
 		return false
 	}
-	if ok, _, _ := pOpenClipboard.Call(uintptr(t.w.hwnd)); ok == 0 {
+	if ok, _, _ := pOpenClipboard.Call(uintptr(hwnd)); ok == 0 {
 		return false
 	}
 	defer pCloseClipboard.Call()

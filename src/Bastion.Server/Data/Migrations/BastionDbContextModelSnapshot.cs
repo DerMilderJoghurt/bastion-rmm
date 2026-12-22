@@ -770,6 +770,11 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AgentInterfaceJson")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("agent_interface_json");
+
                     b.Property<string>("City")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -1317,6 +1322,10 @@ namespace Bastion.Server.Data.Migrations
                     b.Property<string>("AuditViewsJson")
                         .HasColumnType("text")
                         .HasColumnName("audit_views_json");
+
+                    b.Property<string>("CockpitHiddenJson")
+                        .HasColumnType("text")
+                        .HasColumnName("cockpit_hidden_json");
 
                     b.Property<DateTimeOffset>("CreatedUtc")
                         .HasColumnType("timestamp with time zone")

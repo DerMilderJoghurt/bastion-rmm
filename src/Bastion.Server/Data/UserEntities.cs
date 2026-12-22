@@ -39,6 +39,8 @@ public sealed class UserEntity
     public string? AuditViewsJson { get; set; }
     /// <summary>Gewählte Spalten der Geräteliste (ab 0.43.0): JSON ["customer","site",…,"cf:&lt;id&gt;"]; null = Standard.</summary>
     public string? DeviceColumnsJson { get; set; }
+    /// <summary>Im Cockpit ausgeblendete Kacheln (ab 0.54.0): JSON ["maintenance",…]; null = noch nie ausgewählt.</summary>
+    public string? CockpitHiddenJson { get; set; }
     /// <summary>Einträge pro Seite in allen Listen (ab 0.45.0), einer der Werte aus PageSizes.All.</summary>
     public int PageSize { get; set; } = Bastion.Server.Users.PageSizes.Default;
 

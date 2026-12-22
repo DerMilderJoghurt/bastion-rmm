@@ -1,0 +1,32 @@
+using Bastion.Shared.Contracts;
+
+namespace Bastion.Agent.Interface;
+
+/// <summary>Wer am anderen Ende der Pipe sitzt. Das sagt Windows, nicht das Fenster.</summary>
+public sealed record InterfaceCaller(uint? Session, string Account);
+
+/// <summary>Anfrage des Fensters, eine JSON-Zeile. Op: state, device, software, updates, inventory, scan, install, endremote.</summary>
+public sealed record InterfaceRequest(string? Op, string? Id = null);
+
+/// <summary>Antwort auf eine Aktion. Error: denied, offline, busy, wait, none oder ein Text.</summary>
+public sealed record InterfaceResult(bool Ok, string? Error = null);
+
+/// <param name="Quit">Das Fenster soll sich beenden: ausgeschaltet oder der Agent wird entfernt.</param>
+/// <param name="Program">Aktuelle Programmdatei. Läuft eine ältere, beendet sie sich und der Agent startet die neue.</param>
+public sealed record InterfaceState(bool Quit, string? Program = null, IReadOnlyList<string>? Sections = null, bool CanInstall = false, string Company = "", string Color = "",
+    string LogoId = "", string Version = "", string Host = "", bool Online = false, DateTimeOffset? Inventory = null, bool InventoryRunning = false,
+    InterfaceUpdates? Updates = null, IReadOnlyList<InterfaceRemote>? Remote = null);
+
+/// <param name="Job">Laufender Auftrag wie in <see cref="UpdateStateDto"/>.</param>
+public sealed record InterfaceUpdates(DateTimeOffset? Scanned, int Pending, string? Job, int Progress, string? Error, bool Reboot);
+
+public sealed record InterfaceRemote(Guid Id, string User, DateTimeOffset Since);
+
+/// <summary>Angaben für „Ihr Gerät“ und „Hardware“ aus der letzten Inventarisierung.</summary>
+public sealed record InterfaceDevice(string Os, string OsVersion, string Architecture, string Cpu, long Memory, SystemDetailsDto? Details, HardwareDto? Hardware,
+    IReadOnlyList<DriveDto>? Drives, IReadOnlyList<NetworkAdapterDto>? Network, string? PublicIp, string Account);
+
+public sealed record InterfaceSoftware(string Name, string? Version, string? Publisher, string Source);
+
+public sealed record InterfaceUpdate(string Title, string? Kb, string? Category, string Status, DateTimeOffset? Date, long? Size);
+public sealed record InterfaceUpdateLists(string? Source, IReadOnlyList<InterfaceUpdate> Pending, IReadOnlyList<InterfaceUpdate> History);

@@ -113,6 +113,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Zip).HasMaxLength(16);
             e.Property(x => x.City).HasMaxLength(100);
             e.Property(x => x.Country).HasMaxLength(100);
+            e.Property(x => x.AgentInterfaceJson).HasMaxLength(1000);
             e.HasIndex(x => x.Name);
             e.HasIndex(x => x.Number);
         });

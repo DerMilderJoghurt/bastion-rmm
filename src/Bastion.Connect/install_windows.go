@@ -175,16 +175,29 @@ func setValues(path string, values map[string]string) error {
 
 func register(exe string) error {
 	quoted := `"` + exe + `"`
-	if err := setValues(protocolKey, map[string]string{"": "URL:" + appName, "URL Protocol": ""}); err != nil {
-		return err
-	}
-	if err := setValues(protocolKey+`\shell\open\command`, map[string]string{"": quoted + ` open "%1"`}); err != nil {
-		return err
+	if !agentHasLinks() {
+		if err := setValues(protocolKey, map[string]string{"": "URL:" + appName, "URL Protocol": ""}); err != nil {
+			return err
+		}
+		if err := setValues(protocolKey+`\shell\open\command`, map[string]string{"": quoted + ` open "%1"`}); err != nil {
+			return err
+		}
 	}
 	return setValues(uninstallKey, map[string]string{
 		"DisplayName": appName, "DisplayVersion": version, "Publisher": "Bastion RMM", "DisplayIcon": exe,
 		"InstallLocation": filepath.Dir(exe), "UninstallString": quoted + " uninstall",
 	})
+}
+
+// agentHasLinks: Der Bastion-Agent auf diesem PC nimmt die Links an und baut die Verbindungen selbst auf.
+func agentHasLinks() bool {
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, protocolKey+`\shell\open\command`, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer key.Close()
+	command, _, err := key.GetStringValue("")
+	return err == nil && strings.Contains(strings.ToLower(command), `\bastion-agent.exe`)
 }
 
 func createService(exe string) error {
@@ -256,8 +269,10 @@ func uninstall() error {
 		removeService()
 		stopRunning(exe)
 		w.Show(progressView(heading, .7, "Dateien werden entfernt"))
-		for _, sub := range []string{`\shell\open\command`, `\shell\open`, `\shell`, ""} {
-			_ = registry.DeleteKey(registry.LOCAL_MACHINE, protocolKey+sub)
+		if !agentHasLinks() {
+			for _, sub := range []string{`\shell\open\command`, `\shell\open`, `\shell`, ""} {
+				_ = registry.DeleteKey(registry.LOCAL_MACHINE, protocolKey+sub)
+			}
 		}
 		_ = registry.DeleteKey(registry.LOCAL_MACHINE, uninstallKey)
 		for _, name := range []string{"wintun.dll", "wintun-LICENSE.txt", "inter-LICENSE.txt", "config.json"} {

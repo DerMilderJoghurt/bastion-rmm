@@ -30,6 +30,7 @@ public sealed class AgentConnectionService(
     Bastion.Agent.Actions.LogBuffer log,
     Bastion.Agent.Channels.OwnComputer ownComputer,
     PublicIpLookup publicIp,
+    Bastion.Agent.Interface.InterfaceRequests ui,
     ILogger<AgentConnectionService> logger) : BackgroundService
 {
     private static readonly TimeSpan[] RetryDelays =
@@ -138,6 +139,7 @@ public sealed class AgentConnectionService(
         connection.On<IReadOnlyList<ToolOfferDto>>(nameof(IAgentHubClient.OfferTools), offers => tools.Offer(offers));
         connection.On<RemoteChannelRequest>(nameof(IAgentHubClient.StartChannel), request => channels.Start(request, ct));
         connection.On<AgentActionRequest, AgentActionResult>(nameof(IAgentHubClient.RunAction), request => actions.RunAsync(request));
+        connection.On<AgentInterfaceDto>(nameof(IAgentHubClient.ConfigureInterface), config => ui.Configure(config));
         connection.On(nameof(IAgentHubClient.FindPublicIp), () =>
         {
             _ = Task.Run(async () =>
@@ -168,6 +170,7 @@ public sealed class AgentConnectionService(
         logger.LogInformation("Verbunden mit {Hub}", hubUrl);
         connected();
         ownComputer.Server = connection;
+        ui.ReportInventory = () => ReportInventoryAsync(connection, ct);
         log.Resolve(nameof(AgentConnectionService)); // steht die Verbindung, sind frühere Verbindungsfehler erledigt
         var revision = updates.Revision;
         await ReportInventoryAsync(connection, ct);

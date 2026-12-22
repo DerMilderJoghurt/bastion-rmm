@@ -3,6 +3,31 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.54.0] - 2026-12-22
+
+Agent-Version: 0.53.0, Bastion Connect: 1.3.0
+
+### Neu
+- **Agent-Fenster mit Symbol neben der Uhr** (Windows): „Ihr Gerät“, Hardware, Software, Tools, Windows Updates, Fernwartung und VPN, hell oder dunkel, Deutsch oder Englisch, mit Name, Logo und Farbe des Kunden.
+- **Einstellungen → „Agent-Oberfläche“**: ein globaler Standard und je Kunde „erbt global“ oder eine eigene Regel, mit Suche und Kunden-Tags. Einstellbar sind die einzelnen Bereiche, die Anzeige auf Servern und ob Benutzer Windows-Updates installieren dürfen. Änderungen gelten auf verbundenen Geräten sofort.
+- **Fernwartung**: Der Benutzer sieht, wer gerade auf seinen Bildschirm schaut, und kann die Fernwartung beenden. Der Techniker bekommt das im Browser gemeldet.
+- **VPN im Agent-Fenster**: Verbindungen mit IP-Adresse, zum Kopieren und Trennen. Der Bereich erscheint nur auf PCs, von denen schon ein VPN aufgebaut wurde.
+- Inventarisieren, Updates suchen und installieren sowie das Beenden der Fernwartung aus dem Fenster stehen im Protokoll, mit dem Windows-Konto.
+
+### Geändert
+- **Cockpit mit mehr Farbe**: farbige Symbole und Kacheln nach Bedeutung (blau Bestand, grün in Ordnung, rot Störung, orange Warnung, grau ohne Wertung), Verlauf in Grün und „Heruntergefahren“ im Ring grau statt blau.
+- „Anpassen“ im Cockpit speichert die Auswahl der Kacheln jetzt im Profil statt im Browser. Eine vorhandene Auswahl wird übernommen.
+- Es gibt immer nur ein Symbol. Ist auf einem PC der Agent und Bastion Connect installiert, übernimmt jetzt der Agent. Erreicht er den Server nicht, springt Bastion Connect ein.
+- Endet eine Fernwartung, bleibt die letzte Meldung des Geräts im Browser stehen.
+
+### Sicherheit
+- Die Werkzeuge öffnen sich mit den Rechten des angemeldeten Benutzers, nie als SYSTEM. Jede Aktion prüft der Agent-Dienst selbst, das Fenster entscheidet nichts.
+- Auf Servern lassen sich aus dem Fenster nie Updates installieren. Neu gestartet wird nie von selbst.
+
+### Hinweis zum Update
+- Das Agent-Fenster ist nach dem Update überall aus. Es braucht Agent 0.53.0 auf Windows x64.
+- Bei einem aktiven VPN ist das Symbol auch dann da, wenn die Oberfläche ausgeschaltet ist.
+
 ## [0.53.0] - 2026-12-22
 
 Agent-Version: 0.52.0, Bastion Connect: 1.2.0

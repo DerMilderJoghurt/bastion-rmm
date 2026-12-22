@@ -120,13 +120,16 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         return Current(withInstalls: false);
     }
 
-    private AgentActionResult Current(bool withInstalls)
+    /// <summary>Stand für das Agent-Fenster (ab 0.53.0), ohne selbst zu suchen.</summary>
+    public UpdateStateDto Peek() => Dto(withInstalls: false);
+
+    private AgentActionResult Current(bool withInstalls) => new(true, "", JsonSerializer.Serialize(Dto(withInstalls), JsonSerializerOptions.Web));
+
+    private UpdateStateDto Dto(bool withInstalls)
     {
-        UpdateStateDto dto;
         lock (_gate)
-            dto = new UpdateStateDto(_scanned, _source, _available, _history, _job, _progress, _jobMessage, _lastError,
+            return new UpdateStateDto(_scanned, _source, _available, _history, _job, _progress, _jobMessage, _lastError,
                 DeviceHealth.RebootReasons().Count > 0, Supported, _apps, _managers, AppManagers.Installable(), withInstalls ? Installs.Snapshot() : null);
-        return new AgentActionResult(true, "", JsonSerializer.Serialize(dto, JsonSerializerOptions.Web));
     }
 
     public AgentActionResult Action(IReadOnlyDictionary<string, string> args)

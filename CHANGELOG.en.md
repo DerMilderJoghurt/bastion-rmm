@@ -3,6 +3,31 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.54.0] - 2026-12-22
+
+Agent version: 0.53.0, Bastion Connect: 1.3.0
+
+### Added
+- **Agent window with a tray icon** (Windows): "Your device", hardware, software, tools, Windows updates, remote support and VPN, light or dark, German or English, with the customer's name, logo and colour.
+- **Settings → "Agent-Oberfläche"**: a global default, and per customer either "inherits global" or its own rule, with search and customer tags. You can set the individual sections, whether it shows on servers, and whether users may install Windows updates. Changes reach connected devices immediately.
+- **Remote support**: users see who is currently viewing their screen and can end the session. The technician is told so in the browser.
+- **VPN in the agent window**: connections with their IP address, to copy and disconnect. The section only appears on PCs that have opened a VPN before.
+- Inventory, searching for and installing updates, and ending remote support from the window are written to the audit log with the Windows account.
+
+### Changed
+- **Cockpit with more colour**: icons and tiles coloured by meaning (blue inventory, green fine, red fault, orange warning, grey neutral), the history in green, and "shut down" in the ring grey instead of blue.
+- "Anpassen" in the cockpit now stores the selected tiles in your profile instead of the browser. An existing selection is taken over.
+- There is only ever one icon. If a PC has both the agent and Bastion Connect, the agent now takes over. If it cannot reach the server, Bastion Connect steps in.
+- When a remote session ends, the last message from the device stays visible in the browser.
+
+### Security
+- Tools open with the rights of the signed-in user, never as SYSTEM. The agent service checks every action itself, the window decides nothing.
+- Updates can never be installed from the window on servers. Nothing restarts by itself.
+
+### Upgrade note
+- After the update the agent window is off everywhere. It needs agent 0.53.0 on Windows x64.
+- While a VPN is active, the icon is shown even if the interface is switched off.
+
 ## [0.53.0] - 2026-12-22
 
 Agent version: 0.52.0, Bastion Connect: 1.2.0

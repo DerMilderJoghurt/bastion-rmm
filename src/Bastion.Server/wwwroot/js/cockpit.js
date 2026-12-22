@@ -8,7 +8,7 @@
     const wrap = document.querySelector('[data-heartbeats]');
     const points = wrap ? JSON.parse(wrap.dataset.points || '[]') : [];
     function drawArea() {
-        if (!wrap || !points.length) return;
+        if (!wrap?.clientWidth || !points.length) return; // ausgeblendet
         const svg = wrap.querySelector('svg'), tip = wrap.querySelector('.chart-tip');
         const W = wrap.clientWidth, H = 240, L = 36, R = 12, T = 12, B = 26;
         svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', W); svg.setAttribute('height', H);
@@ -94,28 +94,42 @@
     }
 
     // ---------- Anpassen: Kacheln ein- und ausblenden ----------
-    const Key = 'bastion.cockpit.hidden';
-    const load = () => { try { return JSON.parse(localStorage.getItem(Key) || '[]'); } catch { return []; } };
-    const apply = () => { const hidden = new Set(load()); document.querySelectorAll('[data-tile]').forEach(t => t.hidden = hidden.has(t.dataset.tile)); };
     const dialog = document.getElementById('cockpit-customize');
+    const saved = JSON.parse(dialog.dataset.hidden || 'null');
+    const hidden = new Set(saved || []);
+    const apply = () => document.querySelectorAll('[data-tile]').forEach(t => t.hidden = hidden.has(t.dataset.tile));
+    let saving = Promise.resolve();
+    // Nacheinander speichern, damit bei schnellen Klicks der letzte Stand gewinnt.
+    const save = () => saving = saving.then(async () => {
+        try {
+            const r = await fetch('/api/me/cockpit-tiles', { method: 'POST', headers: { 'Content-Type': 'application/json', RequestVerificationToken: document.querySelector('input[name="__RequestVerificationToken"]')?.value || '' }, body: JSON.stringify({ hidden: [...hidden] }) });
+            if (!r.ok) throw new Error();
+            return true;
+        } catch { window.bastionToast('Auswahl konnte nicht gespeichert werden.', 'error'); return false; }
+    });
+    // Bis 0.53 lag die Auswahl nur im Browser: einmal ins Profil übernehmen.
+    const OldKey = 'bastion.cockpit.hidden';
+    try {
+        const old = JSON.parse(localStorage.getItem(OldKey) || '[]');
+        if (saved) localStorage.removeItem(OldKey);
+        else if (old.length) { old.forEach(k => hidden.add(k)); save().then(ok => ok && localStorage.removeItem(OldKey)); }
+    } catch { }
     document.querySelector('[data-cockpit-customize]').addEventListener('click', () => {
         const list = dialog.querySelector('[data-customize-list]'); list.textContent = '';
-        const hidden = new Set(load());
         document.querySelectorAll('[data-tile]').forEach(t => {
-            const name = t.querySelector('.ctile-head, h2, strong')?.textContent.trim() || t.dataset.tile;
+            const name = t.querySelector('.ctile-head, h2, strong')?.textContent.trim().replace(/^\d+ /, '') || t.dataset.tile;
             const l = document.createElement('label'); l.className = 'check';
             const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !hidden.has(t.dataset.tile);
             cb.addEventListener('change', () => {
-                const h = new Set(load()); cb.checked ? h.delete(t.dataset.tile) : h.add(t.dataset.tile);
-                try { localStorage.setItem(Key, JSON.stringify([...h])); } catch { }
-                apply(); if (t.dataset.tile === 'heartbeats') drawArea();
+                if (cb.checked) hidden.delete(t.dataset.tile); else hidden.add(t.dataset.tile);
+                save(); apply(); if (t.dataset.tile === 'heartbeats') drawArea();
             });
             l.append(cb, ' ', name); list.append(l);
         });
         dialog.showModal();
     });
     dialog.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => dialog.close()));
-    dialog.querySelector('[data-customize-reset]').addEventListener('click', () => { try { localStorage.removeItem(Key); } catch { } apply(); dialog.close(); drawArea(); });
+    dialog.querySelector('[data-customize-reset]').addEventListener('click', () => { hidden.clear(); save(); apply(); dialog.close(); drawArea(); });
     apply();
     drawArea();
     let rt = 0; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(drawArea, 120); });

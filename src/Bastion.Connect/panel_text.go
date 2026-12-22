@@ -1,0 +1,97 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Texte des Agent-Fensters. Es steht bei Kunden, deshalb „Sie“.
+
+var english = map[string]string{
+	"Ihr Gerät": "Your device", "Hardware": "Hardware", "Software": "Software", "Tools": "Tools", "Windows Updates": "Windows Updates", "Fernwartung": "Remote support", "VPN": "VPN",
+	"Hell": "Light", "Dunkel": "Dark", "Verbunden": "Connected", "Getrennt": "Disconnected",
+	"System": "System", "Netzwerk": "Network", "Agent": "Agent", "Computername": "Computer name", "Betriebssystem": "Operating system", "Angemeldet als": "Signed in as", "Hersteller": "Manufacturer",
+	"Modell": "Model", "Seriennummer": "Serial number", "Domäne": "Domain", "Letzter Start": "Last start", "IP-Adresse": "IP address", "Öffentliche IP": "Public IP", "MAC-Adresse": "MAC address",
+	"Gateway": "Gateway", "DNS-Server": "DNS servers", "Version": "Version", "Verbindung": "Connection", "Letzte Inventarisierung": "Last inventory", "Jetzt inventarisieren": "Run inventory now",
+	"Inventarisierung läuft …": "Inventory running …", "Kopiert": "Copied", "Mainboard": "Motherboard", "BIOS": "BIOS", "Prozessor": "Processor", "Bezeichnung": "Name", "Kerne": "Cores",
+	"Architektur": "Architecture", "Arbeitsspeicher": "Memory", "Gesamt": "Total", "Grafikkarte": "Graphics", "Laufwerke": "Drives", "Bauart": "Type", "Speicher": "Memory",
+	"Software suchen": "Search software", "Programme": "programs", "Stand": "As of", "Name": "Name", "Quelle": "Source", "Nichts gefunden.": "Nothing found.",
+	"Übersicht": "Overview", "Systeminformationen": "System information", "Computerverwaltung": "Computer management", "Taskmanager": "Task manager", "Ressourcenmonitor": "Resource monitor",
+	"Ereignisanzeige": "Event viewer", "Programme und Features": "Programs and features", "Windows Update": "Windows Update", "Geräte-Manager": "Device manager", "Drucker und Scanner": "Printers and scanners",
+	"Energieoptionen": "Power options", "Datenträgerbereinigung": "Disk cleanup", "Systemsteuerung": "Control panel", "Dienste": "Services", "Registrierungs-Editor": "Registry editor",
+	"Eingabeaufforderung": "Command prompt", "PowerShell": "PowerShell", "Die Werkzeuge öffnen sich mit Ihren eigenen Rechten.": "The tools open with your own permissions.",
+	"Das Werkzeug ließ sich nicht öffnen.": "The tool could not be opened.",
+	"Ausstehend":                           "Pending", "Verlauf": "History", "Alle": "All", "Erfolgreich": "Successful", "Fehlgeschlagen": "Failed", "Datum": "Date", "Ergebnis": "Result", "Status": "Status", "Updates suchen": "Search updates",
+	"Nach Updates suchen": "Check for updates", "Alle installieren": "Install all", "Jetzt installieren": "Install now", "Abbrechen": "Cancel", "Suche nach Updates …": "Checking for updates …",
+	"Updates werden installiert …": "Installing updates …", "Agent ist beschäftigt …": "Agent is busy …", "Es stehen keine Windows-Updates aus.": "No Windows updates are pending.",
+	"Noch nicht nach Updates gesucht.": "No update check yet.", "Heruntergeladen": "Downloaded", "Verfügbar": "Available", "Wartet auf Neustart": "Waiting for restart",
+	"Windows braucht einen Neustart, um Updates abzuschließen.":               "Windows needs a restart to finish installing updates.",
+	"Offene Dokumente vorher speichern. Der PC startet nicht von selbst neu.": "Save open documents first. The PC does not restart by itself.",
+	"Niemand sieht gerade Ihren Bildschirm.":                                  "Nobody is viewing your screen.", "Verbindet sich jemand per Fernwartung, steht es hier und lässt sich beenden.": "When somebody connects remotely, it shows up here and you can end it.",
+	"sieht Ihren Bildschirm": "is viewing your screen", "seit": "since", "Beenden": "End", "Die Fernwartung wurde beendet.": "Remote support was ended.",
+	"Gerade ist kein VPN offen.": "No VPN is open.", "In Bastion öffnet es sich am Gerät über das Menü „VPN“.": "Open one in Bastion from the “VPN” menu of a device.", "Trennen": "Disconnect", "Alle trennen": "Disconnect all",
+	"VPN zum Gerät": "VPN to the device", "VPN ins Agent-Netzwerk": "VPN into the agent network", "VPN verbunden": "VPN connected",
+	"Der Agent antwortet gerade nicht.": "The agent is not responding right now.", "Daten werden geladen …": "Loading …",
+	"Dazu fehlt die Verbindung zum Server.": "There is no connection to the server.", "Es läuft gerade schon etwas. Bitte kurz warten.": "Something is already running. Please wait a moment.",
+	"Bitte eine Minute warten.": "Please wait a minute.", "Das ist hier nicht erlaubt.": "This is not allowed here.", "Das hat sich schon erledigt.": "This is already done.",
+	"Inventarisierung gestartet.": "Inventory started.", "Suche gestartet.": "Check started.", "Installation gestartet.": "Installation started.", "frei von": "free of", "Netzwerkkarten": "Network adapters",
+	"hier als": "here as",
+	"Aktiv":    "Active", "Nicht verbunden": "Not connected", "Agent-Fenster öffnen": "Open agent window",
+}
+
+func (p *Panel) t(text string) string {
+	if p.english {
+		if e, ok := english[text]; ok {
+			return e
+		}
+	}
+	return text
+}
+
+// actionError übersetzt die Kennung aus InterfaceResult. Alles andere ist schon ein Satz.
+func (p *Panel) actionError(err error) string {
+	known := map[string]string{"offline": "Dazu fehlt die Verbindung zum Server.", "busy": "Es läuft gerade schon etwas. Bitte kurz warten.", "wait": "Bitte eine Minute warten.",
+		"denied": "Das ist hier nicht erlaubt.", "none": "Das hat sich schon erledigt."}
+	if text, ok := known[err.Error()]; ok {
+		return p.t(text)
+	}
+	return err.Error()
+}
+
+func (p *Panel) time(t *time.Time) string {
+	if t == nil || t.IsZero() {
+		return "–"
+	}
+	if p.english {
+		return t.Local().Format("2006-01-02 15:04")
+	}
+	return t.Local().Format("02.01.2006 15:04")
+}
+
+func (p *Panel) bytes(n int64) string {
+	value, unit := float64(n)/(1<<30), "GB"
+	if value >= 1024 {
+		value, unit = value/1024, "TB"
+	} else if value < 1 {
+		value, unit = value*1024, "MB"
+	}
+	text := fmt.Sprintf("%.1f", value)
+	if value >= 100 && unit != "TB" {
+		text = fmt.Sprintf("%.0f", value)
+	}
+	if text = strings.TrimSuffix(text, ".0"); !p.english {
+		text = strings.Replace(text, ".", ",", 1)
+	}
+	return text + " " + unit
+}
+
+func sourceLabel(source string) string {
+	switch source {
+	case "msi", "msi32":
+		return "MSI"
+	case "exe", "exe32":
+		return "Setup"
+	}
+	return source
+}

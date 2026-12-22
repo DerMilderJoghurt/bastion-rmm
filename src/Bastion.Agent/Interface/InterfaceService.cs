@@ -1,0 +1,180 @@
+using System.Collections.Concurrent;
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text.Json;
+using Bastion.Agent.Channels;
+using Bastion.Agent.Remote.Windows;
+using Bastion.Agent.Updates;
+
+namespace Bastion.Agent.Interface;
+
+/// <summary>
+/// Startet das Agent-Fenster (Symbol neben der Uhr) in jeder Sitzung, in der jemand arbeitet, und spricht mit ihm über eine
+/// Named Pipe (ab 0.53.0). Das Fenster ist Teil von Bastion Connect, damit es für VPN und Agent nur ein Symbol gibt.
+/// </summary>
+public sealed class InterfaceService(InterfaceRequests requests, ILogger<InterfaceService> logger) : BackgroundService
+{
+    public const string PipeName = "bastion-agent-ui";
+    private const int MaxClients = 64, MaxRequest = 1024;
+    private static readonly Version PanelVersion = new(1, 3, 0);
+    private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(5);
+
+    private readonly ConcurrentDictionary<uint, int> _connected = new();
+    private readonly Dictionary<uint, (int Tries, DateTime Next)> _starts = [];
+    private int _clients;
+
+    private static bool Supported
+#if DEBUG
+        => true; // zum Prüfen unter Linux, ohne dass dort etwas gestartet wird
+#else
+        => OperatingSystem.IsWindows();
+#endif
+
+    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+        => Supported ? Task.WhenAll(ListenAsync(stoppingToken), OperatingSystem.IsWindows() ? KeepPanelsAsync(stoppingToken) : Task.CompletedTask) : Task.CompletedTask;
+
+    // ---- Symbol in jeder Sitzung ----
+    [SupportedOSPlatform("windows")]
+    private async Task KeepPanelsAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try { if (requests.Enabled && OwnComputer.IsAtLeast(AgentToolPaths.CurrentVersion("connect"), PanelVersion)) await StartMissingAsync(); }
+            catch (Exception ex) { logger.LogDebug(ex, "Agent-Fenster nicht geprüft"); }
+            await Task.Delay(CheckInterval, ct).ContinueWith(_ => { }, CancellationToken.None);
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private async Task StartMissingAsync()
+    {
+        if (AgentToolPaths.Find("connect", OwnComputer.ProgramFile) is not { } tool) return;
+        var sessions = WindowsSessions.List().Where(s => s.User.Length > 0 && s.State == "Aktiv").Select(s => s.Id).ToList();
+        foreach (var gone in _starts.Keys.Except(sessions).ToList()) _starts.Remove(gone);
+        foreach (var id in sessions)
+        {
+            if (_connected.GetValueOrDefault(id) > 0) { _starts.Remove(id); continue; }
+            var (tries, next) = _starts.GetValueOrDefault(id);
+            if (DateTime.UtcNow < next) continue;
+            _starts[id] = (tries + 1, DateTime.UtcNow + Pause(tries));
+            try { await new WindowsUserSession(id).RunAsync(tool, ["panel"], null); }
+            catch (Exception ex) { logger.LogInformation("Agent-Fenster in Sitzung {Session} nicht gestartet: {Message}", id, ex.Message); }
+        }
+    }
+
+    /// <summary>Meldet sich das Fenster nicht, folgt der nächste Versuch immer später, höchstens nach zehn Minuten.</summary>
+    internal static TimeSpan Pause(int tries) => TimeSpan.FromSeconds(Math.Min(600, 20 * Math.Pow(2, Math.Min(tries, 6))));
+
+    // ---- Pipe ----
+    private async Task ListenAsync(CancellationToken ct)
+    {
+        var first = true;
+        NamedPipeServerStream? pipe = null;
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                pipe ??= Create(first);
+                first = false;
+                await pipe.WaitForConnectionAsync(ct);
+                var client = pipe;
+                // Die nächste Instanz steht bereit, bevor diese endet: So kann nie ein fremdes Programm den Namen übernehmen.
+                pipe = Create(false);
+                if (Interlocked.Increment(ref _clients) > MaxClients) { Interlocked.Decrement(ref _clients); await client.DisposeAsync(); continue; }
+                _ = ServeAsync(client, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
+            catch (Exception ex)
+            {
+                logger.LogDebug(ex, "Verbindung des Agent-Fensters nicht angenommen");
+                if (pipe is not null) { await pipe.DisposeAsync(); pipe = null; }
+                await Task.Delay(TimeSpan.FromSeconds(5), ct).ContinueWith(_ => { }, CancellationToken.None);
+            }
+        }
+        if (pipe is not null) await pipe.DisposeAsync();
+    }
+
+    private async Task ServeAsync(NamedPipeServerStream pipe, CancellationToken ct)
+    {
+        uint? session = null;
+        try
+        {
+            await using var _ = pipe;
+            session = SessionOf(pipe);
+            if (OperatingSystem.IsWindows() && session is null) return;
+            var caller = new InterfaceCaller(session, AccountOf(session));
+            if (session is { } id) _connected.AddOrUpdate(id, 1, (_, n) => n + 1);
+            var reader = new LineReader(pipe, MaxRequest);
+            while (await reader.ReadAsync(ct) is { } line)
+            {
+                object answer;
+                try { answer = JsonSerializer.Deserialize<InterfaceRequest>(line, JsonSerializerOptions.Web) is { } r ? requests.Handle(r, caller) : new InterfaceResult(false, "denied"); }
+                catch (JsonException) { return; }
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(answer, answer.GetType(), JsonSerializerOptions.Web);
+                await pipe.WriteAsync((byte[])[.. bytes, (byte)'\n'], ct);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException) { }
+        catch (Exception ex) { logger.LogWarning("Agent-Fenster: {Message}", ex.Message); }
+        finally
+        {
+            if (session is { } id && _connected.ContainsKey(id)) _connected.AddOrUpdate(id, 0, (_, n) => Math.Max(0, n - 1));
+            Interlocked.Decrement(ref _clients);
+        }
+    }
+
+    private static NamedPipeServerStream Create(bool first)
+    {
+        var flags = PipeOptions.Asynchronous | (first ? PipeOptions.FirstPipeInstance : 0);
+        return OperatingSystem.IsWindows() ? CreateSecured(flags)
+            : new NamedPipeServerStream(PipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static NamedPipeServerStream CreateSecured(PipeOptions flags)
+    {
+        var security = new PipeSecurity();
+        security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), PipeAccessRights.FullControl, AccessControlType.Allow));
+        // Über das Netz kommt hier niemand herein, das Verbot geht jeder Erlaubnis vor.
+        security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null), PipeAccessRights.FullControl, AccessControlType.Deny));
+        security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.InteractiveSid, null), PipeAccessRights.ReadWrite, AccessControlType.Allow));
+        return NamedPipeServerStreamAcl.Create(PipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, flags, MaxRequest, 64 * 1024, security);
+    }
+
+    private static uint? SessionOf(NamedPipeServerStream pipe)
+        => OperatingSystem.IsWindows() && GetNamedPipeClientSessionId(pipe.SafePipeHandle, out var id) && id != 0 ? id : null;
+
+    private static string AccountOf(uint? session)
+        => OperatingSystem.IsWindows() && session is { } id ? new WindowsUserSession(id).Account ?? "" : Environment.UserName;
+
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetNamedPipeClientSessionId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint session);
+}
+
+/// <summary>Liest Zeilen begrenzter Länge. Eine zu lange Zeile beendet die Verbindung.</summary>
+internal sealed class LineReader(Stream stream, int max)
+{
+    private readonly byte[] _buffer = new byte[max];
+    private int _length;
+
+    public async Task<string?> ReadAsync(CancellationToken ct)
+    {
+        while (true)
+        {
+            var end = Array.IndexOf(_buffer, (byte)'\n', 0, _length);
+            if (end >= 0)
+            {
+                var line = System.Text.Encoding.UTF8.GetString(_buffer, 0, end);
+                _length -= end + 1;
+                Buffer.BlockCopy(_buffer, end + 1, _buffer, 0, _length);
+                return line;
+            }
+            if (_length == max) return null;
+            var read = await stream.ReadAsync(_buffer.AsMemory(_length), ct);
+            if (read == 0) return null;
+            _length += read;
+        }
+    }
+}

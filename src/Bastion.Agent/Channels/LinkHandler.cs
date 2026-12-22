@@ -12,7 +12,8 @@ namespace Bastion.Agent.Channels;
 /// <summary>
 /// Öffnet Bastion-Links (bastion-connect://…) auf diesem PC (ab 0.50.0). So findet Bastion von selbst heraus, an welchem
 /// PC jemand sitzt: Der Browser startet dieselbe Programmdatei mit <see cref="Command"/>, sie reicht den Link an den Dienst
-/// weiter, und der meldet sich damit beim Server. Ist „Bastion Connect“ installiert, behält es die Links.
+/// weiter, und der meldet sich damit beim Server. Der Agent hat Vorrang vor einem installierten „Bastion Connect“ (ab 0.53.0),
+/// damit es am PC nur ein Symbol gibt.
 /// </summary>
 public sealed class LinkHandler(OwnComputer ownComputer, ILogger<LinkHandler> logger) : BackgroundService
 {
@@ -128,8 +129,13 @@ public sealed class LinkHandler(OwnComputer ownComputer, ILogger<LinkHandler> lo
     {
         if (Environment.ProcessPath is not { } exe || !IsAgent(exe)) return;
         var command = $"\"{exe}\" {Command} \"%1\"";
-        var current = CurrentCommand();
-        if (current == command || (current is not null && !IsAgent(current))) return; // „Bastion Connect“ hat Vorrang
+        if (CurrentCommand() == command) return;
+        Write(command);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void Write(string command)
+    {
         using var key = Registry.LocalMachine.CreateSubKey(SchemeKey, writable: true);
         key.SetValue("", "URL:Bastion Connect");
         key.SetValue("URL Protocol", "");
@@ -141,7 +147,16 @@ public sealed class LinkHandler(OwnComputer ownComputer, ILogger<LinkHandler> lo
     public static void Unregister()
     {
         if (!OperatingSystem.IsWindows()) { UnixLinks.Unregister(); return; }
-        if (CurrentCommand() is { } current && IsAgent(current)) Registry.LocalMachine.DeleteSubKeyTree(SchemeKey, throwOnMissingSubKey: false);
+        if (CurrentCommand() is not { } current || !IsAgent(current)) return;
+        if (InstalledConnect() is { } connect) Write($"\"{connect}\" open \"%1\""); // ab jetzt wieder zuständig
+        else Registry.LocalMachine.DeleteSubKeyTree(SchemeKey, throwOnMissingSubKey: false);
+    }
+
+    /// <summary>Programmdatei des eigenständig installierten „Bastion Connect“, falls vorhanden.</summary>
+    internal static string? InstalledConnect()
+    {
+        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Bastion Connect", "bastion-connect.exe");
+        return File.Exists(path) ? path : null;
     }
 
     [SupportedOSPlatform("windows")]

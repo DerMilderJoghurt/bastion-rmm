@@ -17,6 +17,8 @@ public sealed class CockpitModel(BastionDbContext db, AgentConnectionTracker tra
     public const int PeriodDays = 30;
 
     public string DisplayName { get; private set; } = "";
+    /// <summary>Ausgeblendete Kacheln aus dem Profil; null = noch nie ausgewählt.</summary>
+    public List<string>? HiddenTiles { get; private set; }
     public int Total { get; private set; }
     public int Online { get; private set; }
     public int ServersOffline { get; private set; }
@@ -51,6 +53,8 @@ public sealed class CockpitModel(BastionDbContext db, AgentConnectionTracker tra
         var access = await userAccess.GetAsync(ct);
         if (!access.HasAny(Permissions.DevicesView)) return Redirect("/");
         DisplayName = User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "";
+        if (userAccess.UserId is { } uid)
+            HiddenTiles = Recent.CockpitTiles.Parse(await db.Users.AsNoTracking().Where(u => u.Id == uid).Select(u => u.CockpitHiddenJson).FirstOrDefaultAsync(ct));
 
         var now = DateTimeOffset.UtcNow;
         var cutoff = now - options.Value.OfflineAfter;

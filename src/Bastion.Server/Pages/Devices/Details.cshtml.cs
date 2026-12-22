@@ -22,6 +22,7 @@ public sealed partial class DetailsModel(
     UserAccess userAccess,
     AuditLog audit,
     AgentActionService actions,
+    InterfaceSettings interfaces,
     IOptions<BastionOptions> options,
     OfflineSettings offline) : PageModel
 {
@@ -160,6 +161,7 @@ public sealed partial class DetailsModel(
         if (!(await userAccess.GetAsync(ct)).Has(Permissions.DevicesEdit, target?.CustomerId)) return Forbid();
         agent.SiteId = SiteId;
         await db.SaveChangesAsync(ct);
+        await interfaces.PushAsync(db, db.Agents.Where(a => a.Id == id), ct);
         await audit.WriteAsync("device.site", agent, target is null ? "nicht zugeordnet" : $"{target.Customer?.Name} · {target.Name}", ct);
         Message = SiteId is null ? "Zuordnung entfernt." : "Standort gespeichert.";
         return RedirectToPage(new { id, tab = ReturnTab });

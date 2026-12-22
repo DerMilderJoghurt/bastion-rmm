@@ -235,6 +235,7 @@ public sealed partial class DetailsModel
         if (!DeviceTypes.Any(t => t.Value == (type ?? ""))) return BadRequest();
         agent.DeviceTypeOverride = string.IsNullOrEmpty(type) ? null : type;
         await db.SaveChangesAsync(ct);
+        await interfaces.PushAsync(db, db.Agents.Where(a => a.Id == id), ct);
         await audit.WriteAsync("device.type", agent, agent.DeviceTypeOverride ?? "automatisch", ct);
         return Done(id, new(true, "Gerätetyp gespeichert."));
     }

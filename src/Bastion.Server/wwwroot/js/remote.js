@@ -297,7 +297,8 @@
                 toast(decodeText(data));
                 break;
             case T.Status:
-                showOverlay(decodeText(data));
+                lastStatus = { text: decodeText(data), at: Date.now() };
+                showOverlay(lastStatus.text);
                 break;
             case T.Clipboard:
                 receiveClipboard(decodeText(data));
@@ -406,6 +407,7 @@
     }
 
     // ---- Verbindung ----
+    let lastStatus = { text: '', at: 0 };
     function connect() {
         const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
         ws = new WebSocket(`${proto}//${location.host}/relay/${root.dataset.session}/viewer`);
@@ -418,7 +420,8 @@
             open = false;
             connectedAt = 0;
             setState('Getrennt', '');
-            if (!closedByUser)
+            // Hat das Gerät gerade noch gesagt, warum Schluss ist, bleibt das stehen.
+            if (!closedByUser && Date.now() - lastStatus.at > 3000)
                 showOverlay(ev.reason ? `Verbindung beendet: ${ev.reason}` : 'Verbindung beendet. Über die Geräteseite neu starten.');
         };
     }

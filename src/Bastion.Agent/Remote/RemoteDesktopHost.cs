@@ -35,6 +35,7 @@ public sealed class RemoteDesktopHost(
     AgentStateStore stateStore,
     ServerCertificateValidator certificateValidator,
     IHelperLauncher launcher,
+    Bastion.Agent.Interface.ActiveRemoteSessions active,
     ILogger<RemoteDesktopHost> logger)
 {
     public const string PipePrefix = "bastion-rd-";
@@ -79,6 +80,8 @@ public sealed class RemoteDesktopHost(
         using var session = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         var ct = session.Token;
         var link = new HelperLink();
+        // Der Benutzer am Gerät kann die Fernwartung im Agent-Fenster beenden (ab 0.53.0).
+        using var listed = active.Add(request.SessionId, request.RequestedBy, () => link.TargetSession, () => _ = EndByUserAsync(ws, session));
         // Ein Leser für den Browser über alle Helfer hinweg: Beim Sitzungswechsel startet nur der Helfer neu.
         var fromViewer = SocketToHelperAsync(ws, link, ct);
         try
@@ -96,6 +99,17 @@ public sealed class RemoteDesktopHost(
             session.Cancel();
             await CloseAsync(ws);
         }
+    }
+
+    private static async Task EndByUserAsync(ClientWebSocket ws, CancellationTokenSource session)
+    {
+        try
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            await SendAsync(ws, FrameEncoder.StatusMessage("Der Benutzer am Gerät hat die Fernwartung beendet."), limit.Token);
+            await session.CancelAsync();
+        }
+        catch (ObjectDisposedException) { } // war gerade schon zu Ende
     }
 
     /// <summary>Verbindung zum aktuell laufenden Helfer, damit der Browser-Leser weiß, wohin.</summary>

@@ -1,0 +1,503 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+	"unicode/utf16"
+	"unsafe"
+
+	"github.com/Microsoft/go-winio"
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+)
+
+const (
+	agentPipe  = `\\.\pipe\bastion-agent-ui`
+	panelMutex = `Local\BastionAgentPanel`
+
+	wmSize, wmSetCursor, wmGetMinMax, wmChar, wmMouseWheel = 0x05, 0x20, 0x24, 0x102, 0x20a
+	wmPosted                                               = 0x8005
+)
+
+var (
+	pUILanguage    = kernel32.NewProc("GetUserDefaultUILanguage")
+	pServerSession = kernel32.NewProc("GetNamedPipeServerSessionId")
+	pSetCursor     = user32.NewProc("SetCursor")
+	pGetKeyState   = user32.NewProc("GetKeyState")
+	pGetClientRect = user32.NewProc("GetClientRect")
+	pIsVisible     = user32.NewProc("IsWindowVisible")
+	pIsIconic      = user32.NewProc("IsIconic")
+	pAdjustRectDpi = user32.NewProc("AdjustWindowRectExForDpi")
+)
+
+// panelRuns: In dieser Sitzung läuft das Fenster des Agents, dann gibt es kein zweites Symbol.
+func panelRuns() bool {
+	name, _ := windows.UTF16PtrFromString(panelMutex)
+	h, err := windows.OpenMutex(windows.SYNCHRONIZE, false, name)
+	if err != nil {
+		return false
+	}
+	_ = windows.CloseHandle(h)
+	return true
+}
+
+// dialAgent verbindet sich mit dem Dienst. In Sitzung 0 laufen nur Dienste: Ein Programm eines anderen Benutzers, das sich
+// unter dem Namen anmeldet, bekommt keine Antwort.
+func dialAgent() (net.Conn, error) {
+	timeout := 2 * time.Second
+	conn, err := winio.DialPipe(agentPipe, &timeout)
+	if err != nil {
+		return nil, err
+	}
+	var session uint32
+	pipe, ok := conn.(interface{ Fd() uintptr })
+	if ok {
+		r, _, _ := pServerSession.Call(pipe.Fd(), uintptr(unsafe.Pointer(&session)))
+		ok = r != 0 && session == 0
+	}
+	if !ok {
+		conn.Close()
+		return nil, errors.New("Das ist nicht der Bastion-Agent.")
+	}
+	return conn, nil
+}
+
+type panelLook struct {
+	English bool `json:"english"`
+	Light   bool `json:"light"`
+}
+
+func lookPath() string {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "Bastion", "agent-window.json")
+}
+
+// firstLook richtet sich nach Windows, bis der Benutzer selbst umschaltet.
+func firstLook() (l panelLook) {
+	if data, err := os.ReadFile(lookPath()); err == nil && json.Unmarshal(data, &l) == nil {
+		return l
+	}
+	language, _, _ := pUILanguage.Call()
+	l.English = language&0x3ff != 7
+	if key, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE); err == nil {
+		light, _, err := key.GetIntegerValue("AppsUseLightTheme")
+		l.Light = err == nil && light == 1
+		key.Close()
+	}
+	return l
+}
+
+type panelWindow struct {
+	*Panel
+	hwnd     windows.HWND
+	icon     trayIcon
+	restart  uint32
+	posts    chan func()
+	pixels   []byte
+	dirty    bool
+	hand     bool
+	tracking bool
+	high     uint16 // erste Hälfte eines Zeichens aus zwei Teilen
+	known    map[int]time.Time
+	watcher  *Watcher
+}
+
+var panelCurrent *panelWindow
+
+// runPanel zeigt das Symbol des Agents, solange er es will. Das Fenster dazu öffnet sich auf Klick.
+func runPanel() int {
+	name, _ := windows.UTF16PtrFromString(panelMutex)
+	mutex, err := windows.CreateMutex(nil, false, name)
+	if mutex == 0 || errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		return 0
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	_ = windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED) // für die Einstellungen von Windows
+	w := &panelWindow{posts: make(chan func(), 256), known: map[int]time.Time{}}
+	w.Panel = newPanel(w, &agentClient{dial: dialAgent})
+	l := firstLook()
+	w.english, w.light, w.look = l.English, l.Light, look(l.Light, "")
+	if !w.create() {
+		return 1
+	}
+	w.icon = newTrayIcon(w.hwnd)
+	w.watcher = newWatcher(dialStatus, func() { w.post(w.vpnChanged) })
+	w.watch = w.watcher
+	go w.follow()
+	var m winMsg
+	for {
+		if r, _, _ := pGetMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0); int32(r) <= 0 {
+			break
+		}
+		pTranslate.Call(uintptr(unsafe.Pointer(&m)))
+		pDispatch.Call(uintptr(unsafe.Pointer(&m)))
+	}
+	w.icon.remove()
+	_ = windows.CloseHandle(mutex)
+	if len(w.vpns) > 0 {
+		startTray() // offene VPNs behalten ihr Symbol
+	}
+	return 0
+}
+
+// follow fragt den Agent regelmäßig. Ist die Oberfläche ausgeschaltet, eine neue Version da oder der Agent länger weg, endet
+// das Programm. Der Agent startet es bei Bedarf wieder.
+func (w *panelWindow) follow() {
+	exe, _ := os.Executable()
+	last := time.Now()
+	for {
+		w.watcher.look()
+		state, ok := w.refresh()
+		if ok {
+			last = time.Now()
+			if state.Quit || (state.Program != "" && !strings.EqualFold(filepath.Clean(state.Program), filepath.Clean(exe))) {
+				break
+			}
+			w.post(func() { w.icon.show(w.tip(), "", "") })
+		} else if time.Since(last) > 30*time.Second {
+			break
+		}
+		pause := 4 * time.Second
+		if visible, _, _ := pIsVisible.Call(uintptr(w.hwnd)); visible != 0 {
+			pause = 1500 * time.Millisecond
+		}
+		time.Sleep(pause)
+	}
+	pPostMessage.Call(uintptr(w.hwnd), wmQuit, 0, 0)
+}
+
+func (w *panelWindow) vpnChanged() {
+	w.vpns = w.watcher.list()
+	now := map[int]time.Time{}
+	for _, s := range w.vpns {
+		if since, ok := w.known[s.Slot]; !ok || !since.Equal(s.Since) {
+			w.icon.show(w.tip(), w.t("VPN verbunden"), vpnMessage(s))
+		}
+		now[s.Slot] = s.Since
+	}
+	w.known = now
+	w.icon.show(w.tip(), "", "")
+	w.invalidate()
+}
+
+// ---- panelHost ----
+
+func (w *panelWindow) invalidate() {
+	w.dirty = true
+	pInvalidate.Call(uintptr(w.hwnd), 0, 0)
+}
+
+func (w *panelWindow) post(f func()) {
+	w.posts <- f
+	pPostMessage.Call(uintptr(w.hwnd), wmPosted, 0, 0)
+}
+
+func (w *panelWindow) copyText(text string) bool { return copyText(w.hwnd, text) }
+
+func (w *panelWindow) saveLook(english, light bool) {
+	w.titleColor()
+	path := lookPath()
+	if path == "" || os.MkdirAll(filepath.Dir(path), 0o700) != nil {
+		return
+	}
+	data, _ := json.Marshal(panelLook{english, light})
+	_ = os.WriteFile(path, data, 0o600)
+}
+
+// launch öffnet ein Werkzeug von Windows. Dieses Programm läuft mit den Rechten des Benutzers, das Werkzeug also auch. Braucht
+// es mehr, fragt Windows selbst nach.
+func (w *panelWindow) launch(tool string) error {
+	system, err := windows.GetSystemDirectory()
+	if err != nil {
+		return err
+	}
+	in := func(name string) string { return filepath.Join(system, name) }
+	target, ok := map[string][2]string{
+		"Systeminformationen": {in("msinfo32.exe")}, "Computerverwaltung": {in("compmgmt.msc")}, "Taskmanager": {in("taskmgr.exe")},
+		"Ressourcenmonitor": {in("resmon.exe")}, "Ereignisanzeige": {in("eventvwr.msc")},
+		"Programme und Features": {in("control.exe"), "appwiz.cpl"}, "Windows Update": {"ms-settings:windowsupdate"},
+		"Geräte-Manager": {in("devmgmt.msc")}, "Drucker und Scanner": {"ms-settings:printers"}, "Energieoptionen": {in("control.exe"), "powercfg.cpl"},
+		"Datenträgerbereinigung": {in("cleanmgr.exe")}, "Systemsteuerung": {in("control.exe")}, "Dienste": {in("services.msc")},
+		"Registrierungs-Editor": {filepath.Join(filepath.Dir(system), "regedit.exe")}, "Eingabeaufforderung": {in("cmd.exe")},
+		"PowerShell": {in(`WindowsPowerShell\v1.0\powershell.exe`)},
+	}[tool]
+	if !ok {
+		return errors.New("Unbekanntes Werkzeug.")
+	}
+	file, _ := windows.UTF16PtrFromString(target[0])
+	var args, dir *uint16
+	if target[1] != "" {
+		args, _ = windows.UTF16PtrFromString(target[1])
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		dir, _ = windows.UTF16PtrFromString(home)
+	}
+	return windows.ShellExecute(windows.Handle(w.hwnd), nil, file, args, dir, windows.SW_SHOWNORMAL)
+}
+
+// ---- Fenster ----
+
+func (w *panelWindow) create() bool {
+	panelCurrent = w
+	instance, _, _ := pGetModuleHandle.Call(0)
+	icon, _, _ := pLoadIcon.Call(instance, appIcon)
+	name, _ := windows.UTF16PtrFromString("BastionAgentWindow")
+	title, _ := windows.UTF16PtrFromString("Bastion Agent")
+	class := wndClass{WndProc: windows.NewCallback(panelProc), Instance: windows.Handle(instance), Icon: windows.Handle(icon), IconSm: windows.Handle(icon), ClassName: name}
+	class.Size = uint32(unsafe.Sizeof(class))
+	pRegisterClass.Call(uintptr(unsafe.Pointer(&class)))
+	const overlapped = 0xcf0000
+	h, _, _ := pCreateWindow.Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(title)), overlapped, 0, 0, 100, 100, 0, 0, instance, 0)
+	if h == 0 {
+		return false
+	}
+	w.hwnd = windows.HWND(h)
+	created, _ := windows.UTF16PtrFromString("TaskbarCreated")
+	id, _, _ := pRegisterMessage.Call(uintptr(unsafe.Pointer(created)))
+	w.restart = uint32(id)
+	w.titleColor()
+	return true
+}
+
+func (w *panelWindow) titleColor() {
+	dark := int32(1)
+	if w.light {
+		dark = 0
+	}
+	pDwmSetAttribute.Call(uintptr(w.hwnd), 20, uintptr(unsafe.Pointer(&dark)), 4)
+}
+
+func (w *panelWindow) dpi() float64 {
+	if pGetDpiForWindow.Find() == nil {
+		if dpi, _, _ := pGetDpiForWindow.Call(uintptr(w.hwnd)); dpi != 0 {
+			return float64(dpi) / 96
+		}
+	}
+	return 1
+}
+
+// frame ist die Größe des ganzen Fensters zu einer Größe des Inhalts.
+func (w *panelWindow) frame(width, height float64) (int32, int32) {
+	scale := w.dpi()
+	r := rect{0, 0, int32(width * scale), int32(height * scale)}
+	if pAdjustRectDpi.Find() == nil {
+		pAdjustRectDpi.Call(uintptr(unsafe.Pointer(&r)), 0xcf0000, 0, 0, uintptr(scale*96))
+	}
+	return r.Right - r.Left, r.Bottom - r.Top
+}
+
+// show holt das Fenster auf den Bildschirm mit der Maus. Ist ein VPN offen, geht es wohl darum.
+func (w *panelWindow) show() {
+	if visible, _, _ := pIsVisible.Call(uintptr(w.hwnd)); visible == 0 {
+		var mouse point
+		pGetCursorPos.Call(uintptr(unsafe.Pointer(&mouse)))
+		monitor, _, _ := pMonitorFromPt.Call(uintptr(uint32(mouse.X))|uintptr(uint32(mouse.Y))<<32, 2)
+		info := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
+		pGetMonitorInfo.Call(monitor, uintptr(unsafe.Pointer(&info)))
+		work := info.Work
+		pSetWindowPos.Call(uintptr(w.hwnd), 0, uintptr(work.Left), uintptr(work.Top), 100, 100, 0x4|0x10) // erst dorthin, dann gilt seine Vergrößerung
+		width, height := w.frame(1000, 810)
+		width, height = min(width, work.Right-work.Left), min(height, work.Bottom-work.Top)
+		pSetWindowPos.Call(uintptr(w.hwnd), 0, uintptr((work.Left+work.Right-width)/2), uintptr((work.Top+work.Bottom-height)/2), uintptr(width), uintptr(height), 0x4|0x10)
+		if len(w.vpns) > 0 {
+			w.section = "vpn"
+		}
+		w.open(w.section)
+	}
+	show := uintptr(5)
+	if iconic, _, _ := pIsIconic.Call(uintptr(w.hwnd)); iconic != 0 {
+		show = 9
+	}
+	pShowWindow.Call(uintptr(w.hwnd), show)
+	pSetForeground.Call(uintptr(w.hwnd))
+}
+
+func (w *panelWindow) paint() {
+	var ps paintStruct
+	dc, _, _ := pBeginPaint.Call(uintptr(w.hwnd), uintptr(unsafe.Pointer(&ps)))
+	defer pEndPaint.Call(uintptr(w.hwnd), uintptr(unsafe.Pointer(&ps)))
+	var r rect
+	pGetClientRect.Call(uintptr(w.hwnd), uintptr(unsafe.Pointer(&r)))
+	if r.Right <= 0 || r.Bottom <= 0 {
+		return
+	}
+	if w.dirty || w.image == nil || int32(w.image.Rect.Dx()) != r.Right || int32(w.image.Rect.Dy()) != r.Bottom {
+		w.dirty = false
+		img := w.render(int(r.Right), int(r.Bottom), w.dpi())
+		if len(w.pixels) != len(img.Pix) {
+			w.pixels = make([]byte, len(img.Pix))
+		}
+		toBGRA(w.pixels, img.Pix)
+	}
+	info := bitmapInfo{Size: 40, Width: r.Right, Height: -r.Bottom, Planes: 1, BitCount: 32}
+	pSetDIBits.Call(dc, 0, 0, uintptr(r.Right), uintptr(r.Bottom), 0, 0, 0, uintptr(r.Bottom), uintptr(unsafe.Pointer(&w.pixels[0])), uintptr(unsafe.Pointer(&info)), 0)
+}
+
+func held(key uintptr) bool {
+	s, _, _ := pGetKeyState.Call(key)
+	return s&0x8000 != 0
+}
+
+func (w *panelWindow) keyDown(key uintptr) {
+	switch key {
+	case 0x1b: // Esc
+		if w.typing {
+			w.typing = false
+			w.invalidate()
+		} else {
+			pShowWindow.Call(uintptr(w.hwnd), 0)
+		}
+	case 0x09:
+		if held(0x10) {
+			w.next(-1)
+		} else {
+			w.next(1)
+		}
+	case 0x0d, 0x20:
+		if !w.typing {
+			w.enter()
+		}
+	case 0x08:
+		w.backspace()
+	case 0x46: // Strg+F
+		if held(0x11) {
+			w.focusSearch()
+		}
+	case 0x26:
+		w.wheel(2)
+	case 0x28:
+		w.wheel(-2)
+	case 0x21:
+		w.wheel(w.Panel.view / 20)
+	case 0x22:
+		w.wheel(-w.Panel.view / 20)
+	}
+}
+
+func (w *panelWindow) char(unit uint16) {
+	if utf16.IsSurrogate(rune(unit)) {
+		if w.high != 0 {
+			w.typed(utf16.DecodeRune(rune(w.high), rune(unit)))
+			w.high = 0
+		} else {
+			w.high = unit
+		}
+		return
+	}
+	w.high = 0
+	if !held(0x11) || held(0x12) { // AltGr ist Strg und Alt zusammen
+		w.typed(rune(unit))
+	}
+}
+
+// fromPointer liest eine Struktur, deren Adresse Windows in einer Nachricht mitgibt.
+func fromPointer[T any](address uintptr) *T { return *(**T)(unsafe.Pointer(&address)) }
+
+func panelProc(hwnd windows.HWND, message uint32, wp, lp uintptr) uintptr {
+	w := panelCurrent
+	pass := func() uintptr {
+		r, _, _ := pDefWindowProc.Call(uintptr(hwnd), uintptr(message), wp, lp)
+		return r
+	}
+	if w == nil || w.hwnd != hwnd {
+		return pass()
+	}
+	x, y := int(int16(lp)), int(int16(lp>>16))
+	switch message {
+	case wmPaint:
+		w.paint()
+	case wmEraseBkgnd:
+		return 1
+	case wmSize:
+		w.invalidate()
+	case wmGetMinMax:
+		size := fromPointer[[5]point](lp)
+		size[3].X, size[3].Y = w.frame(panelMinW, panelMinH)
+	case wmDpiChanged:
+		r := fromPointer[rect](lp)
+		pSetWindowPos.Call(uintptr(hwnd), 0, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), 0x4|0x10)
+		w.invalidate()
+	case wmSetCursor:
+		if lp&0xffff != 1 {
+			return pass()
+		}
+		shape := uintptr(32512)
+		if w.hand {
+			shape = 32649
+		}
+		cursor, _, _ := pLoadCursor.Call(0, shape)
+		pSetCursor.Call(cursor)
+		return 1
+	case wmMouseMove:
+		w.track()
+		w.hand = w.moved(x, y)
+	case wmMouseLeave:
+		w.tracking = false
+		if w.down == "" {
+			w.moved(-1, -1)
+		}
+	case wmLButtonDown:
+		pSetCapture.Call(uintptr(hwnd))
+		w.pressed(x, y)
+	case wmLButtonUp:
+		pReleaseCapture.Call()
+		w.released(x, y)
+	case wmMouseWheel:
+		w.wheel(float64(int16(wp>>16)) / 120 * 3)
+	case wmKeyDown:
+		w.keyDown(wp)
+	case wmChar:
+		w.char(uint16(wp))
+	case wmClose:
+		pShowWindow.Call(uintptr(hwnd), 0) // das Symbol bleibt
+	case wmTray:
+		switch uint32(lp) & 0xffff {
+		case ninSelect, ninKeySelect, wmContextMenu:
+			w.show()
+		}
+	case w.restart:
+		w.icon.added = false
+		w.icon.show(w.tip(), "", "")
+	case wmPosted:
+		for {
+			select {
+			case f := <-w.posts:
+				f()
+				continue
+			default:
+			}
+			break
+		}
+	case wmQuit:
+		pDestroyWindow.Call(uintptr(hwnd))
+	case wmDestroy:
+		pPostQuit.Call(0)
+	default:
+		return pass()
+	}
+	return 0
+}
+
+func (w *panelWindow) track() {
+	if w.tracking {
+		return
+	}
+	track := struct {
+		Size, Flags uint32
+		Hwnd        windows.HWND
+		HoverTime   uint32
+	}{Flags: 2, Hwnd: w.hwnd}
+	track.Size = uint32(unsafe.Sizeof(track))
+	pTrackMouse.Call(uintptr(unsafe.Pointer(&track)))
+	w.tracking = true
+}

@@ -42,13 +42,14 @@ public sealed class OwnComputer(IOptions<AgentOptions> options, AgentStateStore 
     /// </summary>
     public async Task OpenLinkAsync(string link, UserSession session)
     {
-        if (ConnectLink.TicketOf(link) is not { } ticket || Server is not { State: HubConnectionState.Connected } server) return;
+        if (ConnectLink.TicketOf(link) is not { } ticket) return;
+        if (Server is not { State: HubConnectionState.Connected } server) { await HandOverAsync(link, session); return; }
         if (Interlocked.Exchange(ref _asking, 1) != 0) return; // eine Rückfrage nach der anderen
         try
         {
             if (await server.InvokeAsync<ConnectLinkInfo?>(nameof(IAgentHubServer.ConnectLinkOpened), ticket) is not { } info)
             {
-                logger.LogInformation("Bastion-Link abgelehnt: abgelaufen oder nicht von diesem Server");
+                if (!await HandOverAsync(link, session)) logger.LogInformation("Bastion-Link abgelehnt: abgelaufen oder nicht von diesem Server");
                 return;
             }
             Task Answer(string? account, string? error) => server.InvokeAsync(nameof(IAgentHubServer.ConnectLinkAnswered), ticket, account, error);
@@ -73,6 +74,17 @@ public sealed class OwnComputer(IOptions<AgentOptions> options, AgentStateStore 
         }
         catch (Exception ex) { logger.LogWarning("Bastion-Link nicht ausgeführt: {Message}", ex.Message); }
         finally { Volatile.Write(ref _asking, 0); }
+    }
+
+    /// <summary>
+    /// Der Agent nimmt alle Bastion-Links an, damit es nur ein Symbol gibt (ab 0.53.0). Gehört einer zu einem anderen Bastion
+    /// oder ist der Server nicht erreichbar, übernimmt das zusätzlich installierte „Bastion Connect“.
+    /// </summary>
+    private static async Task<bool> HandOverAsync(string link, UserSession session)
+    {
+        if (!OperatingSystem.IsWindows() || LinkHandler.InstalledConnect() is not { } program || link.Any(c => c is '"' or '\\' || c <= ' ' || c > '~')) return false;
+        await session.RunAsync(program, ["open", $"\"{link}\""], null);
+        return true;
     }
 
     public AgentActionResult Unlink(IReadOnlyDictionary<string, string> args)
@@ -121,7 +133,9 @@ public sealed class OwnComputer(IOptions<AgentOptions> options, AgentStateStore 
     private static bool HasWindows() => SupportsWindows(AgentToolPaths.CurrentVersion("connect"));
 
     /// <summary>Die Version trägt hinten einen Teil der Prüfsumme, z. B. „1.1.0-0a1b2c“.</summary>
-    internal static bool SupportsWindows(string? version) => Version.TryParse(version?.Split('-')[0], out var v) && v >= WindowsVersion;
+    internal static bool SupportsWindows(string? version) => IsAtLeast(version, WindowsVersion);
+
+    internal static bool IsAtLeast(string? version, Version wanted) => Version.TryParse(version?.Split('-')[0], out var v) && v >= wanted;
 
     internal static string ProgramFile => OperatingSystem.IsWindows() ? "bastion-connect.exe"
         : OperatingSystem.IsMacOS() ? "Bastion Connect.app/Contents/MacOS/bastion-connect" : "bastion-connect";

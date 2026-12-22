@@ -192,9 +192,20 @@ func (c *canvas) wrap(text string, bold bool, size, max float64) (lines []string
 func (c *canvas) fill(col color.Color, x, y, w, h float64, build func(*vector.Rasterizer, func(x, y float64) (float32, float32))) {
 	x0, y0 := math.Floor(x*c.scale), math.Floor(y*c.scale)
 	x1, y1 := math.Ceil((x+w)*c.scale), math.Ceil((y+h)*c.scale)
+	area := image.Rect(int(x0), int(y0), int(x1), int(y1))
+	if w <= 0 || h <= 0 || !area.Overlaps(c.img.Bounds()) {
+		return
+	}
 	r := vector.NewRasterizer(int(x1-x0), int(y1-y0))
 	build(r, func(px, py float64) (float32, float32) { return float32(px*c.scale - x0), float32(py*c.scale - y0) })
-	r.Draw(c.img, image.Rect(int(x0), int(y0), int(x1), int(y1)), image.NewUniform(col), image.Point{})
+	if area.In(c.img.Bounds()) {
+		r.Draw(c.img, area, image.NewUniform(col), image.Point{})
+		return
+	}
+	// Am Rand abgeschnitten, das kann der Rasterizer nicht selbst.
+	mask := image.NewAlpha(image.Rect(0, 0, area.Dx(), area.Dy()))
+	r.Draw(mask, mask.Rect, image.Opaque, image.Point{})
+	draw.DrawMask(c.img, area, image.NewUniform(col), image.Point{}, mask, image.Point{}, draw.Over)
 }
 
 func roundRect(r *vector.Rasterizer, at func(x, y float64) (float32, float32), x, y, w, h, rad float64) {

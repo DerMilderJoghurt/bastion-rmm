@@ -21,6 +21,7 @@ public sealed class AgentHub(
     AuditLog audit,
     ConnectLauncher connect,
     PublicIpSettings publicIp,
+    InterfaceSettings interfaces,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
 {
     private const int MaxText = 255;
@@ -232,13 +233,29 @@ public sealed class AgentHub(
             // Erst nach einem Update: der neue Agent bekommt die Angebote beim nächsten Inventar.
             await Clients.Caller.OfferTools(tools);
         }
-        // Eigene PCs von Technikern halten „Bastion Connect“ aktuell, Linux und macOS legen es für den ersten Link bereit.
-        if (offer is null && (Bastion.Server.Remote.ConnectLauncher.NeedsProgramAhead(inventory.RuntimeIdentifier, inventory.AgentVersion) || await db.UserComputers.AnyAsync(c => c.AgentId == id)) && toolCatalog.Offer(AgentToolCatalog.Connect, inventory.RuntimeIdentifier) is { } tool)
+        var ui = await interfaces.ForAsync(db, id, Context.ConnectionAborted);
+        if (offer is null && ui is not null) await Clients.Caller.ConfigureInterface(ui);
+
+        // Eigene PCs von Technikern und PCs mit Agent-Fenster halten „Bastion Connect“ aktuell, Linux und macOS legen es für den ersten Link bereit.
+        if (offer is null && (Bastion.Server.Remote.ConnectLauncher.NeedsProgramAhead(inventory.RuntimeIdentifier, inventory.AgentVersion) || ui is { Enabled: true } || await db.UserComputers.AnyAsync(c => c.AgentId == id)) && toolCatalog.Offer(AgentToolCatalog.Connect, inventory.RuntimeIdentifier) is { } tool)
             await Clients.Caller.OfferTools([tool]);
 
         if (publicIp.Enabled && AgentFeatures.Supports(inventory.AgentVersion, AgentFeatures.PublicIpMinVersion)
             && DeviceOverview.PublicIpOf(Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString()) is null)
             await Clients.Caller.FindPublicIp();
+    }
+
+    /// <summary>Was Benutzer im Agent-Fenster auslösen, steht im Activity Feed (ab 0.54.0). Erlaubt hat es der Agent nach der Regel von hier.</summary>
+    public async Task ReportInterfaceAction(string action, string account, string details, string? jobId)
+    {
+        var name = action switch
+        {
+            InterfaceActions.Inventory => "interface.inventory", InterfaceActions.ScanUpdates => "interface.updates.scan",
+            InterfaceActions.InstallUpdates => "interface.updates.install", InterfaceActions.EndRemote => "interface.remote.end", _ => null,
+        };
+        var id = AgentId;
+        if (name is null || jobId?.Length > 64 || await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id) is not { } agent) return;
+        await audit.WriteAsAsync(null, AuditLog.AgentActor, name, agent, $"Benutzer am Gerät: {Clip(account, 200)}{(details is { Length: > 0 } ? ", " + Clip(details, 300) : "")}", jobId: jobId);
     }
 
     public async Task ReportPublicIp(string ip)

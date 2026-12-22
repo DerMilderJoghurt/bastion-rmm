@@ -66,6 +66,9 @@ public interface IAgentHubServer
 
     /// <summary>Antwort auf <see cref="IAgentHubClient.FindPublicIp"/> (ab 0.50.0).</summary>
     Task ReportPublicIp(string ip);
+
+    /// <summary>Jemand hat im Agent-Fenster an diesem Gerät etwas ausgelöst (<see cref="InterfaceActions"/>; ab 0.53.0).</summary>
+    Task ReportInterfaceAction(string action, string account, string details, string? jobId);
 }
 
 /// <summary>Methoden, die der Server auf dem Agent aufruft (Rückkanal, später z. B. Skripte).</summary>
@@ -94,6 +97,9 @@ public interface IAgentHubClient
 
     /// <summary>Der Server sieht keine öffentliche Adresse: Der Agent soll sie im Internet erfragen (ab 0.50.0).</summary>
     Task FindPublicIp();
+
+    /// <summary>Was das Fenster des Agents auf diesem Gerät zeigt und darf (ab 0.53.0).</summary>
+    Task ConfigureInterface(AgentInterfaceDto config);
 
     /// <summary>Aktion aus dem „…“-Menü ausführen (Neustart, Nachricht, Zeitzone, Wake-on-LAN, Log …).</summary>
     Task<AgentActionResult> RunAction(AgentActionRequest request);

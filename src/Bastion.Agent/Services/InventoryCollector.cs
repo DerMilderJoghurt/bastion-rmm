@@ -13,7 +13,18 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
         typeof(InventoryCollector).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
             .Split('+')[0] ?? "0.0.0";
 
+    /// <summary>Ergebnis des letzten Laufs, für das Agent-Fenster (ab 0.53.0).</summary>
+    public InventoryDto? Last { get; private set; }
+    public DateTimeOffset? LastUtc { get; private set; }
+
     public InventoryDto Collect()
+    {
+        var result = CollectAll();
+        (Last, LastUtc) = (result, DateTimeOffset.UtcNow);
+        return result;
+    }
+
+    private InventoryDto CollectAll()
     {
         // Jeder Lauf sammelt neu: Was beim letzten Mal fehlschlug und jetzt klappt, ist erledigt.
         log?.Resolve(nameof(InventoryCollector));
