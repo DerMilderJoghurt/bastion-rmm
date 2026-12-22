@@ -3,6 +3,12 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.35.1] - 2026-12-22
+
+### Behoben
+- Installations-Tokens: Die Spaltenfilter bei Kunde, Standort und Status sind wieder kleine Symbole neben dem Spaltennamen. Seit 0.26.0 hatte das Filterfenster der Geräteliste denselben Klassennamen und machte daraus große Kästen samt waagerechtem Scrollbalken.
+- Das Filtermenü am rechten Rand klappt nach links auf, statt abgeschnitten zu werden.
+
 ## [0.35.0] - 2026-12-22
 
 ### Neu

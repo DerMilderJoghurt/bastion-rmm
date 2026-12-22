@@ -67,8 +67,11 @@
         reset.addEventListener('click', () => { set.clear(); menu.hidden = true; render(); });
         menu.append(reset);
         const r = btn.getBoundingClientRect(), box = root.getBoundingClientRect();
-        menu.style.left = `${r.left - box.left}px`; menu.style.top = `${r.bottom - box.top + 4}px`;
+        menu.style.top = `${r.bottom - box.top + 4}px`;
         menu.hidden = false;
+        // Am rechten Rand nach links aufklappen, damit das Menü nicht abgeschnitten wird.
+        const left = Math.min(r.left - box.left, box.width - menu.offsetWidth - 8);
+        menu.style.left = `${Math.max(0, left)}px`;
     }));
     document.addEventListener('click', e => { if (!menu.contains(e.target)) menu.hidden = true; });
     render();

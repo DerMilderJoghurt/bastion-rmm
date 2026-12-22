@@ -3,6 +3,12 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.35.1] - 2026-12-22
+
+### Fixed
+- Install tokens: the column filters for customer, site and status are small icons next to the column name again. Since 0.26.0 the device list's filter popover shared the class name and turned them into large boxes with a horizontal scrollbar.
+- The filter menu at the right edge opens to the left instead of being cut off.
+
 ## [0.35.0] - 2026-12-22
 
 ### Added
