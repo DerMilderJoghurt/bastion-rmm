@@ -15,7 +15,7 @@ public sealed class InstallModel(
     UserAccess userAccess,
     IOptions<BastionOptions> options,
     BastionDbContext db,
-    AgentPackageCatalog catalog,
+    Bastion.Server.Updates.AgentReleases releases,
     AgentDownloadLinks links,
     CertificateProvider certificates,
     InstallTokens installTokens,
@@ -39,7 +39,7 @@ public sealed class InstallModel(
             id = g.Key.CustomerId, name = g.Key.CustomerName,
             sites = g.Select(s => new { id = s.SiteId, name = s.SiteName }).ToList(),
         });
-        var packages = AgentPackageCatalog.Platforms.Where(p => catalog.Find(p) is not null)
+        var packages = AgentPackageCatalog.Platforms.Where(p => releases.InstallPackage(p) is not null)
             .Select(p => new { rid = p.Rid, os = OsKey(p.Os), arch = p.Architecture });
         return new JsonResult(new { customers, packages, maxDays = InstallTokens.MaxDays });
     }
@@ -71,7 +71,7 @@ public sealed class InstallModel(
             oneLiner = InstallScripts.OneLiner(os, scriptUrl),
             fileName = InstallScripts.FileName(os),
             startCommand = InstallScripts.StartCommand(os),
-            script = InstallScriptEndpoint.Build(record, token, label, serverUrl, catalog, links, certificates),
+            script = InstallScriptEndpoint.Build(record, token, label, serverUrl, releases, links, certificates),
             insecure = !serverUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase),
         });
     }

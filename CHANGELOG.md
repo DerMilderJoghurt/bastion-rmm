@@ -3,6 +3,24 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.59.0] - 2026-12-22
+
+Agent-Version: 0.57.0, Bastion Connect: 1.3.1
+
+### Neu
+- **Agent-Version** unter Einstellungen: Neue Agents gehen zuerst an ausgewählte Testgeräte und nach „Für alle freigeben“ an den Rest. Die Seite zeigt je Gerät den Stand und warum ein Update nicht geklappt hat. Eine Freigabe lässt sich zurückziehen.
+- **Neue Agents ohne neues Image**: Bastion holt sie aus den GitHub-Releases des Herausgebers und übernimmt nur, was mit dessen Schlüssel signiert ist. Alternativ lädt man ein selbst gebautes Paket mit seiner Prüfsumme hoch. Der Webdienst startet dafür nicht neu. Gibt es mehrere Versionen, gilt die höchste.
+- **Update mit Probelauf und Rückfall**: Ab Agent 0.57.0 startet die neue Version zuerst neben der alten und muss sich am Server anmelden können. Meldet sie sich nach dem Wechsel 10 Minuten lang nicht, setzt der Agent von selbst die alte wieder ein.
+- **Recht „Agent-Versionen verteilen“**: Nach dem Update hat es nur der Vollzugriff.
+- **Freie Software**: Bastion RMM steht jetzt unter der AGPL-3.0. Der Quellcode ist unten in der Seitenleiste verlinkt, die Lizenzen der verwendeten Teile stehen in `THIRD-PARTY-NOTICES.md`. Das README beschreibt den Betrieb für andere.
+
+### Geändert
+- **Geräteklasse in Zuweisungen**: „Linux“ und „Server“ zusammen treffen Linux-Server, „Linux“ und „Workstation“ zusammen Linux-Workstations. Ein Linux-Gerät zählt als Server, solange sein Gerätetyp nicht auf Workstation gestellt ist. Ein Mac ist nur Mac.
+
+### Hinweis zum Update
+- **Agents aktualisieren sich nach diesem Update nicht mehr von allein.** Agent 0.57.0 wartet unter Einstellungen, Agent-Version auf die Freigabe. Auf diese Version tauschen die Agents noch ohne Probelauf, erst danach greift der Rückfall.
+- Regeln mit „Geräteklasse ist gleich Server“ treffen jetzt wieder auch Linux-Server. Sollen sie nur für Windows gelten, kommt die Bedingung „Geräteklasse ist nicht gleich Linux“ dazu.
+
 ## [0.58.0] - 2026-12-22
 
 Agent-Version: 0.56.0, Bastion Connect: 1.3.1

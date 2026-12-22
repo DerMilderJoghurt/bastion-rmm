@@ -1,0 +1,1 @@
+Updates laufen jetzt neben der alten Version an: Der neue Agent testet zuerst seine Verbindung und übernimmt erst danach. Klappt etwas nicht, bleibt die alte Version oder kommt von selbst zurück.

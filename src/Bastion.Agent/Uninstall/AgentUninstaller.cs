@@ -13,6 +13,7 @@ public sealed class AgentUninstaller(
     IOptions<AgentOptions> options,
     AgentStateStore stateStore,
     IHostApplicationLifetime lifetime,
+    Updates.UpdateGuard guard,
     ILogger<AgentUninstaller> logger)
 {
     private int _started;
@@ -33,6 +34,7 @@ public sealed class AgentUninstaller(
         try { await confirmToServer(); }
         catch (Exception ex) { logger.LogWarning("Bestätigung an den Server fehlgeschlagen: {Message}", ex.Message); }
 
+        guard.Confirm(); // sonst holt der Wächter eines eben installierten Updates den Agent zurück
         try { Channels.LinkHandler.Unregister(); }
         catch (Exception ex) { logger.LogWarning("Zuordnung der Bastion-Links nicht entfernt: {Message}", ex.Message); }
 

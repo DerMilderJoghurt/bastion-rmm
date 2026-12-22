@@ -1,0 +1,79 @@
+@model Bastion.Server.Pages.Settings.AgentVersionModel
+@using Bastion.Server.Data
+@using Bastion.Server.Pages.Settings
+@{
+    static string Local(DateTimeOffset? t) => t?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "–";
+    static string Devices(int n) => n == 1 ? "1 Gerät" : $"{n} Geräte";
+    var total = Model.Devices.Count;
+    var busy = Model.Devices.Any(d => d.Style == "info");
+}
+<div data-av-busy="@(busy ? "1" : "0")">
+<section class="card tokens-card">
+    <h2 class="block-title ui-customers-title">Versionen</h2>
+    <div class="table-scroll">
+        <table class="devices live-table av-versions">
+            <thead><tr><th>Version</th><th>Status</th><th>Herkunft</th><th>Installiert</th><th aria-label="Aktionen"></th></tr></thead>
+            <tbody>
+            @foreach (var v in Model.Versions)
+            {
+                var r = v.Release;
+                
+                <tr data-version="@r.Version" data-id="@r.Id" data-tests="@string.Join(' ', r.TestAgents)">
+                    <td class="host"><strong class="mono">@r.Version</strong>
+                        @if (r.Notes is not null) { <span class="inf-below av-notes">@r.Notes</span> }</td>
+                    <td><span class="badge @v.Style">@v.State</span>
+                        @if (r.ReleasedUtc is not null) { <span class="inf-below">@Local(r.ReleasedUtc)@(r.ReleasedBy is null ? "" : $", {r.ReleasedBy}")</span> }
+                        else if (r.TestAgents.Count > 0) { <span class="inf-below">@v.Tested von @r.TestAgents.Count erfolgreich@(v.TestFailed > 0 ? $", {v.TestFailed} fehlgeschlagen" : "")</span> }</td>
+                    <td>@(r.Source switch { AgentReleaseEntity.FromUpload => "Hochgeladen", AgentReleaseEntity.FromGitHub => "Von GitHub", _ => "Aus dem Image" })
+                        <span class="inf-below" title="@(r.Sha256 is null ? null : $"SHA-256 {r.Sha256}")">@Local(r.AddedUtc)@(r.AddedBy is null ? "" : $", {r.AddedBy}")</span></td>
+                    <td>@Devices(v.Installed)</td>
+                    <td class="av-actions">
+                        @if (r.ReleasedUtc is null)
+                        {
+                            <button type="button" class="button secondary small" data-av-test>Testgeräte</button>
+                            <form method="post" asp-page="/Settings/AgentVersion" asp-page-handler="Release" data-confirm-title="Agent @r.Version für alle freigeben?" data-confirm-ok="Freigeben"
+                                  data-confirm="@(v.Tested > 0 ? $"Der Test war auf {Devices(v.Tested)} erfolgreich." : "Achtung: Diese Version lief noch auf keinem Testgerät.") Alle Geräte mit einer älteren Version aktualisieren sich.">
+                                <input type="hidden" name="id" value="@r.Id" /><button type="submit" class="button small @(v.Tested > 0 ? "" : "secondary")">Für alle freigeben</button></form>
+                            @if (r.Stored)
+                            {
+                                <form method="post" asp-page="/Settings/AgentVersion" asp-page-handler="Delete" data-confirm-title="Agent @r.Version löschen?" data-confirm-ok="Löschen" data-confirm-danger data-confirm="Das Paket wird vom Server gelöscht. Geräte, die diese Version schon haben, behalten sie.">
+                                    <input type="hidden" name="id" value="@r.Id" /><button type="submit" class="button danger-outline small">Löschen</button></form>
+                            }
+                        }
+                        else
+                        {
+                            <form method="post" asp-page="/Settings/AgentVersion" asp-page-handler="Withdraw" data-confirm-title="Agent @r.Version zurückziehen?" data-confirm-ok="Zurückziehen" data-confirm-danger data-confirm="Die Version wird nicht mehr verteilt. Geräte, die sie schon haben, behalten sie.">
+                                <input type="hidden" name="id" value="@r.Id" /><button type="submit" class="button secondary small">Zurückziehen</button></form>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section class="card tokens-card">
+    <h2 class="block-title ui-customers-title">Geräte</h2>
+    <div class="av-total"><span class="upd-bar"><i style="width:@(total == 0 ? 0 : 100 * Model.Current / total)%"></i></span><span class="muted fine">@Model.Current von @total auf dem Stand, der für sie freigegeben ist</span></div>
+    <div class="table-scroll">
+        <table class="devices live-table">
+            <thead><tr><th>Gerät</th><th>Kunde</th><th>Installiert</th><th>Ziel</th><th>Stand</th></tr></thead>
+            <tbody>
+            @foreach (var d in Model.Devices)
+            {
+                <tr data-href="/devices/@d.Id">
+                    <td class="host"><a href="/devices/@d.Id">@d.Name</a> @if (d.Test) { <span class="badge outline">Testgerät</span> }<span class="inf-below">@d.Platform</span></td>
+                    <td>@(d.Customer ?? "Nicht zugeordnet")</td>
+                    <td class="mono">@d.Installed</td>
+                    <td class="mono">@(d.Target ?? "–")</td>
+                    <td><span class="badge @d.Style" title="@(d.Style == "bad" ? null : d.Hint)">@d.State</span>@if (d.Style == "bad" && d.Hint is not null) { <span class="inf-below av-fail">@d.Hint</span> }</td>
+                </tr>
+            }
+            @if (total == 0) { <tr><td colspan="5" class="muted">Noch keine Geräte.</td></tr> }
+            </tbody>
+        </table>
+    </div>
+    <p class="muted fine av-foot">Ab Agent @AgentVersionModel.ParallelVersion läuft die neue Version erst neben der alten und muss sich am Server anmelden können. Klappt das nicht, bleibt die alte. Ältere Agents tauschen noch direkt.</p>
+</section>
+</div>

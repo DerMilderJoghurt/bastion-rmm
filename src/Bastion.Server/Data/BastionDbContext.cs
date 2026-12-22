@@ -25,6 +25,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<InstallTokenEntity> InstallTokens => Set<InstallTokenEntity>();
     public DbSet<AssignmentRuleEntity> AssignmentRules => Set<AssignmentRuleEntity>();
     public DbSet<UserComputerEntity> UserComputers => Set<UserComputerEntity>();
+    public DbSet<AgentReleaseEntity> AgentReleases => Set<AgentReleaseEntity>();
     public DbSet<SettingEntity> Settings => Set<SettingEntity>();
     public DbSet<CustomFieldEntity> CustomFields => Set<CustomFieldEntity>();
     public DbSet<CustomFieldCategoryEntity> CustomFieldCategories => Set<CustomFieldCategoryEntity>();
@@ -76,6 +77,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.DrivesJson).HasColumnType("jsonb");
             e.Property(x => x.NetworkJson).HasColumnType("jsonb");
             e.Property(x => x.HealthJson).HasColumnType("jsonb");
+            e.Property(x => x.AgentUpdateJson).HasColumnType("jsonb");
             e.Property(x => x.ShutdownKind).HasMaxLength(16);
             e.Property(x => x.SoftwareJson).HasColumnType("jsonb");
             e.Property(x => x.ServicesJson).HasColumnType("jsonb");
@@ -227,6 +229,19 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Kind).HasMaxLength(32);
             e.Property(x => x.DataJson).HasColumnType("jsonb").IsRequired();
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<AgentReleaseEntity>(e =>
+        {
+            e.ToTable("agent_releases");
+            e.HasIndex(x => new { x.Kind, x.Version }).IsUnique();
+            e.Property(x => x.Kind).HasMaxLength(32);
+            e.Property(x => x.Version).HasMaxLength(64);
+            e.Property(x => x.Source).HasMaxLength(16);
+            e.Property(x => x.Sha256).HasMaxLength(64);
+            e.Property(x => x.Notes).HasMaxLength(4000);
+            e.Ignore(x => x.Stored);
+            e.Property(x => x.AddedBy).HasMaxLength(255);
+            e.Property(x => x.ReleasedBy).HasMaxLength(255);
         });
         modelBuilder.Entity<BitLockerKeyEntity>(e =>
         {

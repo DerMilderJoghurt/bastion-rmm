@@ -30,7 +30,7 @@ public sealed record CockpitDevice(Guid Id, string Name, Guid? CustomerId, strin
 }
 
 /// <summary>Berechnet die Kacheln des Cockpits (ab 0.55.0), aber nur die, die jemand sehen will: Manche lesen die ganze Software-Liste.</summary>
-public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options, OfflineSettings offline)
+public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options, OfflineSettings offline, Updates.AgentReleases releases)
 {
     private static readonly CultureInfo De = CultureInfo.GetCultureInfo("de-DE");
     private static readonly TimeSpan Month = TimeSpan.FromDays(30), Week = TimeSpan.FromDays(7);
@@ -44,7 +44,7 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
             {
                 a.Id, a.Hostname, a.SiteId, CustomerId = a.Site == null ? (Guid?)null : a.Site.CustomerId, a.OsPlatform, a.DeviceType, a.DeviceTypeOverride, a.LastSeenUtc, a.CreatedUtc,
                 a.MaintenanceUntilUtc, a.HealthJson, a.AgentVersion, a.ShutdownKind, a.ShutdownUtc, a.RemovalRequestedUtc, a.OfflineMonitoring, a.Domain, a.SerialNumber, a.Manufacturer,
-                a.Model, a.ScheduledRestartUtc,
+                a.Model, a.ScheduledRestartUtc, a.Architecture,
             }).ToListAsync(ct);
         var inherited = await Customers.Maintenance.SitesAsync(db, _now, ct);
         return rows.Select(a =>
@@ -57,7 +57,7 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
                 ShutdownUtc = a.ShutdownUtc, RemovalRequestedUtc = a.RemovalRequestedUtc, OfflineMonitoring = a.OfflineMonitoring,
             };
             return new CockpitDevice(a.Id, a.Hostname, a.CustomerId, a.OsPlatform, entity.EffectiveDeviceType, online, DeviceState.For(entity, online, maintenance, _now, offline.Current), maintenance,
-                a.LastSeenUtc, a.CreatedUtc, HealthStore.Parse(a.HealthJson), IndexModel.ProblemCount(a.HealthJson), IndexModel.IsOutdated(a.AgentVersion), a.Domain, a.SerialNumber,
+                a.LastSeenUtc, a.CreatedUtc, HealthStore.Parse(a.HealthJson), IndexModel.ProblemCount(a.HealthJson), releases.PendingFor(a.Id, a.AgentVersion, AgentPackageCatalog.RidOf(a.OsPlatform, a.Architecture)) is not null, a.Domain, a.SerialNumber,
                 AssignmentEvaluator.LooksVirtual(a.Manufacturer, a.Model), a.ScheduledRestartUtc);
         }).ToList();
     }

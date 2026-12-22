@@ -8,30 +8,47 @@ using Bastion.Agent.Remote;
 using Bastion.Agent.Services;
 using Bastion.Shared.Contracts;
 using Bastion.Shared.Crypto;
+using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.Options;
 
 namespace Bastion.Agent.Updates;
 
 /// <summary>
 /// Auto-Update: Der Server bietet eine neuere Version an, der Agent prüft die Ed25519-Signatur mit dem
-/// gemerkten Server-Schlüssel, lädt das Paket, prüft SHA-256, testet die neue Programmdatei, tauscht sie aus
-/// und startet sich neu. Laufende Sitzungs-Helfer enden dabei und kommen mit der nächsten Sitzung neu.
+/// gemerkten Server-Schlüssel, lädt das Paket und prüft SHA-256. Dann läuft die neue Version neben der alten und muss sich am Server
+/// anmelden können (ab 0.57.0, <see cref="AgentTrial"/>). Erst danach wird getauscht, und <see cref="UpdateGuard"/> holt die alte Version
+/// zurück, wenn sich die neue nicht meldet. Laufende Sitzungs-Helfer enden dabei und kommen mit der nächsten Sitzung neu.
 /// </summary>
 public sealed class AgentUpdater(
     IOptions<AgentOptions> options,
     AgentStateStore stateStore,
     ServerCertificateValidator certificateValidator,
     IHostApplicationLifetime lifetime,
+    UpdateGuard guard,
     ILogger<AgentUpdater> logger)
 {
     public const string VersionCommand = "version";
+    /// <summary>Agents bis 0.56.0 rufen nach ihrem Update die neue Programmdatei damit auf. Muss bleiben, solange es solche gibt.</summary>
     public const string RestartServiceCommand = "restart-service";
     public const string WindowsServiceName = "BastionAgent";
 
-    /// <summary>Dieselbe Version wird höchstens so oft versucht, damit ein kaputtes Paket keine Neustart-Schleife auslöst.</summary>
-    private static readonly TimeSpan RetryAfter = TimeSpan.FromHours(1);
+    /// <summary>Pause vor dem nächsten Versuch mit derselben Version, damit ein kaputtes Paket keine Neustart-Schleife auslöst.</summary>
+    internal static TimeSpan RetryAfter(int attempts) => attempts switch { <= 1 => TimeSpan.FromHours(1), 2 => TimeSpan.FromHours(6), _ => TimeSpan.FromHours(24) };
 
     private int _running;
+
+    /// <summary>Aktuelle Verbindung für Meldungen an den Server.</summary>
+    public HubConnection? Server { private get; set; }
+
+    private async Task ReportAsync(string version, string stage, string? message = null)
+    {
+        try
+        {
+            if (Server is { State: HubConnectionState.Connected } server)
+                await server.InvokeAsync(nameof(IAgentHubServer.ReportAgentUpdate), new AgentUpdateReportDto(version, stage, message));
+        }
+        catch (Exception ex) { logger.LogDebug("Stand des Updates nicht gemeldet: {Message}", ex.Message); }
+    }
 
     private string UpdateDirectory => Path.Combine(options.Value.DataDirectory, "update");
 
@@ -58,7 +75,11 @@ public sealed class AgentUpdater(
         _ = Task.Run(async () =>
         {
             try { await ApplyAsync(offer, lifetime.ApplicationStopping); }
-            catch (Exception ex) { logger.LogWarning("Update auf {Version} fehlgeschlagen: {Message}", offer.Version, ex.Message); }
+            catch (Exception ex)
+            {
+                logger.LogWarning("Update auf {Version} fehlgeschlagen: {Message}", offer.Version, ex.Message);
+                await ReportAsync(offer.Version, AgentUpdateStage.Failed, ex.Message);
+            }
             finally { Interlocked.Exchange(ref _running, 0); }
         });
     }
@@ -107,10 +128,11 @@ public sealed class AgentUpdater(
             logger.LogInformation("Update auf {Version} übersprungen: Agent läuft nicht als installierte Programmdatei", offer.Version);
             return;
         }
-        if (RecentlyAttempted(offer.Version)) return;
+        if (!offer.Now && RecentlyAttempted(offer.Version)) return;
         RememberAttempt(offer.Version);
 
         logger.LogInformation("Aktualisiere Agent von {Old} auf {New}", current, offer.Version);
+        await ReportAsync(offer.Version, AgentUpdateStage.Downloading);
         Directory.CreateDirectory(UpdateDirectory);
         var package = Path.Combine(UpdateDirectory, "package");
         await DownloadAsync(state, offer, package, ct);
@@ -120,38 +142,48 @@ public sealed class AgentUpdater(
         ExtractExecutable(package, exeName, staged);
         File.Delete(package);
 
-        // Neue Datei einmal starten: sie muss laufen und die angekündigte Version melden.
+        // Neue Datei neben der laufenden starten: Sie muss die angekündigte Version melden und selbst zum Server kommen.
+        await ReportAsync(offer.Version, AgentUpdateStage.Testing);
         var reported = await RunVersionAsync(staged, ct);
         if (reported != offer.Version)
         {
             File.Delete(staged);
             throw new InvalidOperationException($"Neue Programmdatei meldet Version '{reported}' statt {offer.Version}.");
         }
+        if (await AgentTrial.RunOtherAsync(staged, ct) is { } error)
+        {
+            File.Delete(staged);
+            throw new InvalidOperationException($"Test neben der laufenden Version nicht bestanden: {error}");
+        }
 
-        // Laufende Programmdateien lassen sich unter Windows und Unix umbenennen, aber nicht überschreiben.
+        await ReportAsync(offer.Version, AgentUpdateStage.Installing);
+        // Der Tausch kommt zuletzt: .NET lädt Teile der Programmdatei bei Bedarf nach und fände danach die neue an ihrer Stelle.
+        // Der Wächter läuft aus demselben Grund aus einer eigenen Kopie.
+        var previous = UpdateGuard.PreviousOf(installed);
         var old = installed + ".old";
-        if (File.Exists(old)) File.Delete(old);
-        File.Move(installed, old);
+        File.Delete(old);
+        File.Copy(installed, previous, overwrite: true);
+        guard.Begin(new UpdateProbation(current, offer.Version, installed, DateTimeOffset.UtcNow));
         try
         {
-            File.Move(staged, installed);
+            await guard.StartAsync(previous, ct);
+            // Laufende Programmdateien lassen sich unter Windows und Unix umbenennen, aber nicht überschreiben.
+            File.Move(installed, old);
+            try { File.Move(staged, installed); }
+            catch
+            {
+                File.Move(old, installed);
+                throw;
+            }
         }
         catch
         {
-            File.Move(old, installed);
+            guard.Confirm();
             throw;
         }
 
         logger.LogInformation("Agent {Version} installiert, starte neu", offer.Version);
-        if (OperatingSystem.IsWindows())
-        {
-            // Der Dienst beendet sich sauber; ein kurzer Hilfsprozess startet ihn danach wieder.
-            Process.Start(new ProcessStartInfo(installed, [RestartServiceCommand, WindowsServiceName])
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            })?.Dispose();
-        }
+        // Unter Windows startet der Wächter den Dienst, sobald dieser hier beendet ist.
         // systemd (Restart=always) und launchd (KeepAlive) starten den Agent selbst neu.
         lifetime.StopApplication();
     }
@@ -221,41 +253,77 @@ public sealed class AgentUpdater(
         return output.Trim();
     }
 
-    private sealed record Attempt(string Version, DateTimeOffset Utc);
+    private sealed record Attempt(string Version, DateTimeOffset Utc, int Count = 1);
 
     private string AttemptFile => Path.Combine(UpdateDirectory, "attempt.json");
 
-    private bool RecentlyAttempted(string version)
+    private Attempt? LastAttempt(string version)
     {
         try
         {
-            if (!File.Exists(AttemptFile)) return false;
-            var attempt = JsonSerializer.Deserialize<Attempt>(File.ReadAllText(AttemptFile));
-            if (attempt?.Version == version && DateTimeOffset.UtcNow - attempt.Utc < RetryAfter)
-            {
-                logger.LogInformation("Update auf {Version} wurde vor Kurzem schon versucht, nächster Versuch später", version);
-                return true;
-            }
+            var attempt = File.Exists(AttemptFile) ? JsonSerializer.Deserialize<Attempt>(File.ReadAllText(AttemptFile)) : null;
+            return attempt?.Version == version ? attempt : null;
         }
-        catch (Exception) { }
-        return false;
+        catch (Exception ex) when (ex is JsonException or IOException) { return null; }
+    }
+
+    private bool RecentlyAttempted(string version)
+    {
+        if (LastAttempt(version) is not { } attempt || DateTimeOffset.UtcNow - attempt.Utc >= RetryAfter(attempt.Count)) return false;
+        logger.LogInformation("Update auf {Version} wurde vor Kurzem schon versucht, nächster Versuch später", version);
+        return true;
     }
 
     private void RememberAttempt(string version)
     {
         Directory.CreateDirectory(UpdateDirectory);
-        File.WriteAllText(AttemptFile, JsonSerializer.Serialize(new Attempt(version, DateTimeOffset.UtcNow)));
+        File.WriteAllText(AttemptFile, JsonSerializer.Serialize(new Attempt(version, DateTimeOffset.UtcNow, (LastAttempt(version)?.Count ?? 0) + 1)));
     }
 
-    /// <summary>Nach dem Neustart: Reste des letzten Updates entfernen.</summary>
-    public void CleanupAfterStart()
+    /// <summary>Beim Start: Reste früherer Updates entfernen. Ist diese Version noch auf Probe, muss der Wächter laufen (z. B. nach einem Neustart des Geräts).</summary>
+    public void AfterStart()
     {
-        var installed = Environment.ProcessPath;
-        if (installed is null) return;
-        foreach (var leftover in new[] { installed + ".old", installed + ".new" })
+        if (Environment.ProcessPath is not { } installed) return;
+        var probation = guard.Probation;
+        if (probation is not null && probation.To != InventoryCollector.AgentVersion)
         {
-            try { if (File.Exists(leftover)) File.Delete(leftover); }
-            catch (Exception ex) { logger.LogDebug("Konnte {File} nicht löschen: {Message}", leftover, ex.Message); }
+            guard.Confirm(); // von Hand installiert oder schon zurückgetauscht
+            probation = null;
+        }
+        var previous = UpdateGuard.PreviousOf(installed);
+        if (probation is not null && File.Exists(previous) && !guard.IsRunning)
+            _ = Task.Run(async () =>
+            {
+                try { await guard.StartAsync(previous, lifetime.ApplicationStopping); }
+                catch (Exception ex) { logger.LogWarning("Wächter für das Update nicht gestartet: {Message}", ex.Message); }
+            });
+        Delete(installed + ".old", installed + ".new", installed + ".failed");
+        if (probation is null) Delete(previous);
+    }
+
+    /// <summary>Verbindung steht und das Inventar ist abgeliefert: Die neue Version hat übernommen, die alte kann weg.</summary>
+    public async Task ConnectedAsync(CancellationToken ct)
+    {
+        if (guard.Result is { } result)
+        {
+            await ReportAsync(result.Version, result.Stage, result.Message);
+            guard.ResultReported();
+        }
+        if (guard.Probation is not { } probation || probation.To != InventoryCollector.AgentVersion) return;
+        guard.Confirm();
+        logger.LogInformation("Agent {Version} hat übernommen, {From} wird entfernt", probation.To, probation.From);
+        await ReportAsync(probation.To, AgentUpdateStage.Done);
+        // Der Wächter läuft noch einen Augenblick aus dieser Datei. Klappt es hier nicht, räumt der nächste Start auf.
+        for (var i = 0; i < 10 && guard.IsRunning; i++) await Task.Delay(1000, ct);
+        Delete(UpdateGuard.PreviousOf(probation.Installed));
+    }
+
+    private void Delete(params string[] files)
+    {
+        foreach (var file in files)
+        {
+            try { File.Delete(file); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { logger.LogDebug("Konnte {File} nicht löschen: {Message}", file, ex.Message); }
         }
     }
 

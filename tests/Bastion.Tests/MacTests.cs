@@ -180,10 +180,12 @@ public sealed class MacTests : IDisposable
     // ---- Server ----
     [Theory]
     [InlineData("macos", "Workstation", null, "Mac")]
-    [InlineData("linux", null, "Server", "Linux")]
+    [InlineData("linux", null, null, "Linux|Server")]
+    [InlineData("linux", "Server", null, "Linux|Server")]
+    [InlineData("linux", "Server", "Workstation", "Linux|Workstation")]
     [InlineData("windows", "Server", null, "Server")]
     [InlineData("windows", "Server", "Workstation", "Workstation")]
-    public void Assignment_Class(string os, string? type, string? over, string expected) => Assert.Equal(expected, AssignmentLoader.ClassOf(os, type, over));
+    public void Assignment_Class(string os, string? type, string? over, string expected) => Assert.Equal(expected, string.Join('|', AssignmentLoader.ClassesOf(os, type, over)));
 
     [Fact]
     public void Inventory_RunsUntilReported()

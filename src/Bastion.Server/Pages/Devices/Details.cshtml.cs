@@ -24,6 +24,8 @@ public sealed partial class DetailsModel(
     AgentActionService actions,
     InterfaceSettings interfaces,
     IOptions<BastionOptions> options,
+    AgentReleases releases,
+    AgentUpdateOffers offers,
     OfflineSettings offline) : PageModel
 {
     // Rechte des Benutzers für dieses Gerät (Kunde des Standorts).
@@ -254,11 +256,11 @@ public sealed partial class DetailsModel(
     /// <summary>Nur dann holt sich der Agent das Update ohne Zutun.</summary>
     public bool AutoUpdate => options.Value.AgentAutoUpdate;
 
-    /// <summary>Angebotene Update-Version, falls der Agent älter ist als die Pakete auf dem Server.</summary>
-    public string? PendingUpdate =>
-        UpdateSignature.IsValidVersion(Device.AgentVersion) && UpdateSignature.IsValidVersion(AgentUpdateOffers.PackageVersion)
-        && UpdateSignature.CompareVersions(AgentUpdateOffers.PackageVersion, Device.AgentVersion) > 0
-            ? AgentUpdateOffers.PackageVersion : null;
+    /// <summary>Angebotene Update-Version, falls eine neuere freigegeben ist oder das Gerät sie testet.</summary>
+    public string? PendingUpdate => releases.PendingFor(Device.Id, Device.AgentVersion, AgentPackageCatalog.RidOf(Device));
+
+    /// <summary>Meldung des Agents zu einem gescheiterten Update auf die angebotene Version (ab 0.59.0).</summary>
+    public AgentUpdateStatus? FailedUpdate => AgentUpdateStatus.Parse(Device.AgentUpdateJson) is { Failed: true } last && last.Version == PendingUpdate ? last : null;
 
     public async Task<IActionResult> OnPostContactAsync(Guid id, Guid? contact, CancellationToken ct)
     {

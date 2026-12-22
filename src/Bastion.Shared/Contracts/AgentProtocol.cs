@@ -14,6 +14,9 @@ public static class AgentProtocol
     /// <summary>SignalR-Hub, zu dem der Agent eine dauerhafte, ausgehende Verbindung aufbaut.</summary>
     public const string HubPath = "/hubs/agent";
 
+    /// <summary>Hub für die Probeverbindung einer neuen Agent-Version neben der laufenden (ab 0.59.0).</summary>
+    public const string TrialHubPath = "/hubs/agent-trial";
+
     /// <summary>HTTP-Header mit der Agent-ID beim Verbindungsaufbau.</summary>
     public const string AgentIdHeader = "X-Bastion-Agent-Id";
 
@@ -43,6 +46,29 @@ public static class ShutdownKind
     public const string Restart = "restart";
 }
 
+/// <summary>Schritte eines Agent-Updates, wie der Agent sie meldet (ab Agent 0.57.0).</summary>
+public static class AgentUpdateStage
+{
+    public const string Downloading = "downloading";
+    /// <summary>Die neue Version läuft neben der alten und prüft ihre Verbindung.</summary>
+    public const string Testing = "testing";
+    public const string Installing = "installing";
+    public const string Done = "done";
+    /// <summary>Gescheitert, bevor etwas getauscht wurde.</summary>
+    public const string Failed = "failed";
+    /// <summary>Die neue Version kam nach dem Wechsel nicht zum Server, die alte läuft wieder.</summary>
+    public const string RolledBack = "rolledback";
+
+    public static readonly IReadOnlyList<string> All = [Downloading, Testing, Installing, Done, Failed, RolledBack];
+}
+
+/// <summary>Einzige Methode der Probeverbindung, siehe <see cref="AgentProtocol.TrialHubPath"/>.</summary>
+public interface IAgentTrialHubServer
+{
+    /// <summary>Liefert den öffentlichen Update-Schlüssel des Servers, den der Agent mit dem gemerkten vergleicht.</summary>
+    Task<string> Check(string version);
+}
+
 /// <summary>Methoden, die der Agent auf dem Server aufruft.</summary>
 public interface IAgentHubServer
 {
@@ -54,6 +80,9 @@ public interface IAgentHubServer
 
     /// <summary>Ergebnis eines Auftrags, der länger lief als die Antwort auf RunAction (ab 0.46.0).</summary>
     Task ReportJobResult(JobResultDto result);
+
+    /// <summary>Wie weit ein Agent-Update ist (ab 0.59.0).</summary>
+    Task ReportAgentUpdate(AgentUpdateReportDto report);
 
     /// <summary>Das Gerät fährt gerade kontrolliert herunter (<see cref="ShutdownKind"/>; ab 0.47.0). Ohne diese Meldung gilt ein Ausfall als ungeplant.</summary>
     Task ReportShutdown(string kind);

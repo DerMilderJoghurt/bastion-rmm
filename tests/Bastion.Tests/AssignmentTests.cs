@@ -9,7 +9,7 @@ public class AssignmentTests
 
     private static DeviceFacts Dev(string name, string cls = "Workstation", Guid? cust = null, Guid? site = null, string[]? tags = null,
         (string, string?)[]? software = null, string? manufacturer = null, string? model = null)
-        => new(Guid.NewGuid(), name, cls, "Windows 11 Pro", manufacturer, model, "WORKGROUP", tags ?? [], cust, cust is null ? null : "Kunde",
+        => new(Guid.NewGuid(), name, cls.Split('+'), "Windows 11 Pro", manufacturer, model, "WORKGROUP", tags ?? [], cust, cust is null ? null : "Kunde",
             site, site is null ? null : "Standort", software ?? [], ["Spooler", "Druckwarteschlange"]);
 
     private static FilterNode Cond(string field, string cmp, string value = "", string? version = null) => new() { Field = field, Cmp = cmp, Value = value, Version = version };
@@ -159,5 +159,23 @@ public class AssignmentTests
         Assert.True(Match(Rule(Group("and", Cond("role", "contains", "Domänendienste"))), d));
         Assert.False(Match(Rule(Group("and", Cond("role", "neq", "Hyper-V"))), d));
         Assert.True(Match(Rule(Group("and", Cond("role", "empty"))), Dev("pc")));
+    }
+
+    /// <summary>Linux-Geräte haben zwei Klassen, ein Mac nur eine (ab 0.59.0).</summary>
+    [Fact]
+    public void Linux_laesst_sich_mit_Server_und_Workstation_verbinden()
+    {
+        DeviceFacts srv = Dev("lx-srv", "Linux+Server"), pc = Dev("lx-pc", "Linux+Workstation"), win = Dev("win-srv", "Server"), mac = Dev("mac", "Mac");
+        string Hits(string op, params string[] classes)
+        {
+            var rule = Rule(Group(op, [.. classes.Select(c => Cond("class", "eq", c))]));
+            return string.Join(',', new[] { srv, pc, win, mac }.Where(d => Match(rule, d)).Select(d => d.Name));
+        }
+        Assert.Equal("lx-srv", Hits("and", "Linux", "Server"));
+        Assert.Equal("lx-pc", Hits("and", "Linux", "Workstation"));
+        Assert.Equal("lx-srv,lx-pc", Hits("and", "Linux"));
+        Assert.Equal("lx-srv,win-srv", Hits("and", "Server"));
+        Assert.Equal("mac", Hits("and", "Mac"));
+        Assert.Equal("", Hits("and", "Mac", "Workstation"));
     }
 }

@@ -27,6 +27,8 @@ public sealed partial class IndexModel(
     UserAccess userAccess,
     AuditLog audit,
     AgentActionService actions,
+    AgentReleases releases,
+    AgentUpdateOffers offers,
     IHubContext<AgentHub, IAgentHubClient> hub) : PageModel
 {
     public const int MaxBulk = 500;
@@ -169,7 +171,7 @@ public sealed partial class IndexModel(
                     a.Id, a.Hostname, a.Tags, s?.CustomerName, s?.CustomerId, s?.SiteName, s?.SiteId,
                     string.IsNullOrEmpty(a.LastUser) ? null : a.LastUser, a.EffectiveDeviceType,
                     online, maintenance, a.RemovalRequestedUtc != null,
-                    a.OsDescription, LanIp(a.NetworkJson), DeviceOverview.PublicIpOf(a) ?? a.LastRemoteIp, a.AgentVersion, IsOutdated(a.AgentVersion), ProblemCount(a.HealthJson),
+                    a.OsDescription, LanIp(a.NetworkJson), DeviceOverview.PublicIpOf(a) ?? a.LastRemoteIp, a.AgentVersion, PendingVersion(a.Id, a.AgentVersion, a.OsPlatform, a.Architecture) is not null, ProblemCount(a.HealthJson),
                     a.LastSeenUtc, UpdateCount(a.HealthJson), a.OsPlatform,
                     ActsFor(access, s?.CustomerId, a.OsPlatform),
                     extras.Values(a, s?.CustomerId),
@@ -191,9 +193,8 @@ public sealed partial class IndexModel(
         catch (System.Text.Json.JsonException) { return null; }
     }
 
-    internal static bool IsOutdated(string? version)
-        => UpdateSignature.IsValidVersion(version) && UpdateSignature.IsValidVersion(AgentUpdateOffers.PackageVersion)
-           && UpdateSignature.CompareVersions(AgentUpdateOffers.PackageVersion, version!) > 0;
+    /// <summary>Neuere Agent-Version, die dieses Gerät bekommen darf, sonst null.</summary>
+    private string? PendingVersion(Guid id, string version, string os, string architecture) => releases.PendingFor(id, version, AgentPackageCatalog.RidOf(os, architecture));
 
     /// <summary>Ausstehende System- plus Anwendungs-Updates aus dem Inventar (ab 0.27.0), null = unbekannt.</summary>
     internal static int? UpdateCount(string? healthJson)
@@ -349,16 +350,17 @@ public sealed partial class IndexModel(
             {
                 foreach (var a in allowed)
                 {
-                    if (op == "agentupdate" && !IsOutdated(a.AgentVersion)) { failed++; continue; }
+                    var pending = op == "agentupdate" ? PendingVersion(a.Id, a.AgentVersion, a.OsPlatform, a.Architecture) : null;
+                    if (op == "agentupdate" && pending is null) { failed++; continue; }
                     if (!tracker.IsConnected(a.Id))
                     {
                         failed++;
                         await audit.WriteAsync(op == "inventory" ? "device.inventory" : "agent.update", a, ct: ct, error: "Das Gerät ist offline.");
                         continue;
                     }
-                    await hub.RequestInventoryAsync(tracker, a.Id);
+                    if (op == "inventory" || !await offers.PushAsync(a)) await hub.RequestInventoryAsync(tracker, a.Id);
                     await audit.WriteAsync(op == "inventory" ? "device.inventory" : "agent.update", a,
-                        op == "inventory" ? "" : $"{a.AgentVersion} → {AgentUpdateOffers.PackageVersion}", ct);
+                        op == "inventory" ? "" : $"{a.AgentVersion} → {pending}", ct);
                     done++;
                 }
                 what = op == "inventory" ? "inventarisieren" : "aktualisieren den Agent";

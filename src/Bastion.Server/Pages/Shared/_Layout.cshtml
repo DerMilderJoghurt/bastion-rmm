@@ -1,5 +1,7 @@
 @inject Bastion.Server.Users.UserAccess UserAccessService
 @inject Bastion.Server.Data.BastionDbContext Db
+@inject Bastion.Server.Updates.AgentReleases AgentReleases
+@inject Microsoft.Extensions.Options.IOptions<Bastion.Server.BastionOptions> BastionConfig
 @{
     var signedIn = User.Identity?.IsAuthenticated == true;
     var access = signedIn ? await UserAccessService.GetAsync() : Bastion.Server.Users.EffectiveAccess.None;
@@ -48,7 +50,7 @@
             new("Benutzer", "/users", "M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3", ActiveAny("/users"), Global(Bastion.Server.Users.Permissions.UsersView)),
             new("Installations-Tokens", "/install-tokens", "M21 2l-2 2M15.5 7.5l3 3L22 7l-3-3M11.4 11.6a5 5 0 1 1-7 7 5 5 0 0 1 7-7zM11.4 11.6L15.5 7.5", ActiveAny("/install-tokens"), Has(Bastion.Server.Users.Permissions.TokensView)),
             new("Berichte", null, "M4 20V10M10 20V4M16 20v-7M22 20H2", "", devices),
-            new("Einstellungen", Global(Bastion.Server.Users.Permissions.CustomFieldsManage) ? "/settings" : Global(Bastion.Server.Users.Permissions.SettingsManage) ? "/settings/monitoring" : "/settings/roles", "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4", ActiveAny("/settings"), Global(Bastion.Server.Users.Permissions.CustomFieldsManage) || Global(Bastion.Server.Users.Permissions.SettingsManage) || Global(Bastion.Server.Users.Permissions.UsersView)),
+            new("Einstellungen", Global(Bastion.Server.Users.Permissions.CustomFieldsManage) ? "/settings" : Global(Bastion.Server.Users.Permissions.SettingsManage) ? "/settings/monitoring" : Global(Bastion.Server.Users.Permissions.AgentsRelease) ? "/settings/agent-version" : "/settings/roles", "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4", ActiveAny("/settings"), Global(Bastion.Server.Users.Permissions.CustomFieldsManage) || Global(Bastion.Server.Users.Permissions.SettingsManage) || Global(Bastion.Server.Users.Permissions.AgentsRelease) || Global(Bastion.Server.Users.Permissions.UsersView)),
         ]),
     };
 }
@@ -149,7 +151,10 @@ else if (signedIn)
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></svg><span class="nav-label">Agent installieren</span>
                 </button>
             }
-            <div class="version" title="Version des Webdienstes und der Agents, die er verteilt">Version @AppInfo.Version · Agent @AppInfo.AgentVersion</div>
+            @{ var agentNow = AgentReleases.All.FirstOrDefault(r => r.Released)?.Version ?? "–"; }
+            <div class="version" title="Version des Webdienstes und der für alle Geräte freigegebenen Agents">Version @AppInfo.Version · Agent @agentNow
+                @if (AgentReleases.Waiting is { } waiting && Global(Bastion.Server.Users.Permissions.AgentsRelease)) { <a class="version-new" href="/settings/agent-version">Agent @waiting wartet auf Freigabe</a> }
+                <a class="version-source" href="@BastionConfig.Value.SourceUrl" target="_blank" rel="noopener" title="Freie Software unter der AGPL-3.0">Quellcode</a></div>
         </div>
     </aside>
     @if (access.HasAny(Bastion.Server.Users.Permissions.TokensView))

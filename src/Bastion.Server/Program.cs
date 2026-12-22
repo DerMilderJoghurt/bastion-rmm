@@ -139,6 +139,11 @@ builder.Services.AddSingleton<TunnelStore>();
 builder.Services.AddSingleton<ConnectStore>();
 builder.Services.AddSingleton<ConnectSetup>();
 builder.Services.AddSingleton<UpdateSigningKey>();
+builder.Services.AddSingleton<AgentReleases>();
+builder.Services.AddSingleton<AgentImport>();
+builder.Services.AddHttpClient(AgentSource.HttpClientName, AgentSource.Configure);
+builder.Services.AddSingleton<AgentSource>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<AgentSource>());
 builder.Services.AddSingleton<AgentUpdateOffers>();
 builder.Services.AddSingleton<AgentToolCatalog>();
 builder.Services.AddSingleton<ConnectLauncher>();
@@ -182,6 +187,8 @@ await using (var scope = app.Services.CreateAsyncScope())
     await app.Services.GetRequiredService<OfflineSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<PublicIpSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<InterfaceSettings>().LoadAsync(db);
+    await app.Services.GetRequiredService<AgentReleases>().InitializeAsync(db, app.Logger);
+    await app.Services.GetRequiredService<AgentSource>().LoadAsync(db);
 }
 
 await UserBootstrap.RunAsync(app.Services, app.Logger);

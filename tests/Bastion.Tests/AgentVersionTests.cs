@@ -2,7 +2,6 @@ using Bastion.Agent.Services;
 using Bastion.Server;
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
-using Bastion.Server.Pages;
 using Bastion.Server.Updates;
 using Bastion.Shared.Contracts;
 
@@ -17,19 +16,11 @@ public class AgentVersionTests
     public void Server_kennt_die_Version_der_mitgelieferten_Agents()
     {
         Assert.Equal(InventoryCollector.AgentVersion, AppInfo.AgentVersion);
-        Assert.Equal(AppInfo.AgentVersion, AgentUpdateOffers.PackageVersion);
     }
 
     [Fact]
     public void Agent_Version_faellt_nie_hinter_die_letzte_gemeinsame_zurueck()
         => Assert.True(UpdateSignature.CompareVersions(AppInfo.AgentVersion, "0.47.0") >= 0);
-
-    [Fact]
-    public void Nur_aeltere_Agents_gelten_als_veraltet()
-    {
-        Assert.False(IndexModel.IsOutdated(AppInfo.AgentVersion));
-        Assert.True(IndexModel.IsOutdated("0.46.0"));
-    }
 
     [Fact]
     public void Mitgelieferter_Agent_kann_alle_Funktionen()

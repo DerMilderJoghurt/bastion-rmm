@@ -71,7 +71,7 @@ public class CustomerTests
     [Fact]
     public void Assignment_MatchesCustomerNumberAndTags()
     {
-        var d = new DeviceFacts(Guid.NewGuid(), "PC-01", "Workstation", "Windows 11 Pro", null, null, null, [], Guid.NewGuid(), "Kunde", null, null, [], [],
+        var d = new DeviceFacts(Guid.NewGuid(), "PC-01", ["Workstation"], "Windows 11 Pro", null, null, null, [], Guid.NewGuid(), "Kunde", null, null, [], [],
             CustomerNumber: "K-1001", CustomerTags: ["VIP", "Wartungsvertrag"]);
         bool M(string field, string cmp, string value)
         {

@@ -49,11 +49,17 @@ public sealed class AgentPackageCatalog(IOptions<BastionOptions> options, IWebHo
     public static AgentPlatform? FindPlatform(string? rid)
         => Platforms.FirstOrDefault(p => string.Equals(p.Rid, rid, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>Runtime-ID eines Geräts laut Inventar.</summary>
+    public static string? RidOf(Data.AgentEntity agent) => RidOf(agent.OsPlatform, agent.Architecture);
+    public static string? RidOf(string osPlatform, string architecture)
+        => FindPlatform((osPlatform switch { "windows" => "win", "macos" => "osx", var os => os }) + "-" + architecture)?.Rid;
+
     /// <summary>Liefert das Paket für eine Plattform oder null, wenn es auf dem Server fehlt.</summary>
-    public AgentPackage? Find(AgentPlatform platform)
+    /// <param name="directory">Ordner eines hochgeladenen Pakets, sonst das Paket aus dem Image.</param>
+    public AgentPackage? Find(AgentPlatform platform, string? directory = null)
     {
         // Der Dateiname kommt ausschließlich aus der festen Plattformliste, nie aus der Anfrage.
-        var path = System.IO.Path.Combine(Directory, platform.FileName);
+        var path = System.IO.Path.Combine(directory ?? Directory, platform.FileName);
         var info = new FileInfo(path);
         if (!info.Exists) return null;
 

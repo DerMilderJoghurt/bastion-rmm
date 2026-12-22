@@ -41,7 +41,7 @@ public sealed class AgentConnectionService(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         logger.LogInformation("Bastion Agent {Version} startet ({Os})", InventoryCollector.AgentVersion, Environment.OSVersion);
-        updater.CleanupAfterStart();
+        updater.AfterStart();
 
         var attempt = 0;
         while (!stoppingToken.IsCancellationRequested)
@@ -173,7 +173,9 @@ public sealed class AgentConnectionService(
         ui.ReportInventory = () => ReportInventoryAsync(connection, ct);
         log.Resolve(nameof(AgentConnectionService)); // steht die Verbindung, sind frühere Verbindungsfehler erledigt
         var revision = updates.Revision;
+        updater.Server = connection;
         await ReportInventoryAsync(connection, ct);
+        await updater.ConnectedAsync(ct); // ab hier gilt eine frisch installierte Version als übernommen
 
         try
         {

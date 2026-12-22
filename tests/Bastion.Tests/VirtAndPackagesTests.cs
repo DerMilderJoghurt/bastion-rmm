@@ -172,14 +172,6 @@ public class DeviceListTests
         Xunit.Assert.Null(Bastion.Server.Pages.IndexModel.LanIp(null));
         Xunit.Assert.Null(Bastion.Server.Pages.IndexModel.LanIp("kaputt"));
     }
-
-    [Xunit.Fact]
-    public void OutdatedComparesWithServerVersion()
-    {
-        Xunit.Assert.True(Bastion.Server.Pages.IndexModel.IsOutdated("0.1.0"));
-        Xunit.Assert.False(Bastion.Server.Pages.IndexModel.IsOutdated("999.0.0"));
-        Xunit.Assert.False(Bastion.Server.Pages.IndexModel.IsOutdated(""));
-    }
 }
 
 public class FilePermissionTests

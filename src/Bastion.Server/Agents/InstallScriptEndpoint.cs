@@ -23,7 +23,7 @@ public static class InstallScriptEndpoint
     public static string ScriptUrl(string serverUrl, string token, string os) => $"{serverUrl}{PathPrefix}{token}.{InstallScripts.FileExtension(os)}";
 
     private static async Task<IResult> HandleAsync(string file, bool? download, HttpContext http, InstallTokens tokens, BastionDbContext db,
-        IOptions<BastionOptions> options, AgentPackageCatalog catalog, AgentDownloadLinks links, CertificateProvider certificates,
+        IOptions<BastionOptions> options, Bastion.Server.Updates.AgentReleases releases, AgentDownloadLinks links, CertificateProvider certificates,
         ILogger<InstallTokens> logger, CancellationToken ct)
     {
         var dot = file.LastIndexOf('.');
@@ -38,7 +38,7 @@ public static class InstallScriptEndpoint
         }
         var site = await db.Sites.AsNoTracking().Include(s => s.Customer).FirstAsync(s => s.Id == entity.SiteId, ct);
         var serverUrl = PublicServerUrl.Resolve(options, http.Request).Url;
-        var script = Build(entity, token, $"{site.Customer?.Name} · {site.Name}", serverUrl, catalog, links, certificates);
+        var script = Build(entity, token, $"{site.Customer?.Name} · {site.Name}", serverUrl, releases, links, certificates);
         logger.LogInformation("Installations-Skript für Standort {SiteId} geladen von {Ip}", entity.SiteId, http.Connection.RemoteIpAddress);
         http.Response.Headers.CacheControl = "no-store";
         if (download == true)
@@ -52,12 +52,12 @@ public static class InstallScriptEndpoint
         return Results.Text(script, "text/plain; charset=utf-8");
     }
 
-    public static string Build(InstallTokenEntity entity, string token, string label, string serverUrl, AgentPackageCatalog catalog,
+    public static string Build(InstallTokenEntity entity, string token, string label, string serverUrl, Bastion.Server.Updates.AgentReleases releases,
         AgentDownloadLinks links, CertificateProvider certificates)
     {
         var os = entity.Os switch { "windows" => AgentOs.Windows, "macos" => AgentOs.MacOs, _ => AgentOs.Linux };
         var packages = AgentPackageCatalog.Platforms.Where(p => p.Os == os)
-            .Select(p => (Platform: p, Package: catalog.Find(p)))
+            .Select(p => (Platform: p, Package: releases.InstallPackage(p)))
             .Where(x => x.Package is not null)
             .Select(x => new InstallScripts.Package(x.Platform.Rid.Split('-')[1],
                 $"{serverUrl}{AgentDownloadLinks.DownloadPath(x.Platform.Rid)}?t={links.CreateToken(x.Platform.Rid)}", x.Package!.Sha256))

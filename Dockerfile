@@ -111,6 +111,7 @@ RUN set -eu; \
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 COPY --from=build /app ./
+COPY LICENSE THIRD-PARTY-NOTICES.md ./
 COPY --from=agents /packages ./agents
 COPY --from=tools /tools ./tools
 COPY --from=connect /tools ./tools

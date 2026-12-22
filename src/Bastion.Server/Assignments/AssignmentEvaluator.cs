@@ -7,7 +7,7 @@ namespace Bastion.Server.Assignments;
 
 /// <summary>Was eine Regel über ein Gerät wissen muss.</summary>
 public sealed record DeviceFacts(
-    Guid Id, string Name, string? Class, string Os, string? Manufacturer, string? Model, string? Domain,
+    Guid Id, string Name, IReadOnlyList<string> Classes, string Os, string? Manufacturer, string? Model, string? Domain,
     IReadOnlyList<string> Tags, Guid? CustomerId, string? Customer, Guid? SiteId, string? Site,
     IReadOnlyList<(string Name, string? Version)> Software, IReadOnlyList<string> Services, IReadOnlyList<string>? Roles = null,
     bool? IsLaptop = null, string? AdOu = null, IReadOnlyDictionary<Guid, string>? Custom = null,
@@ -58,7 +58,7 @@ public sealed class AssignmentEvaluator(IReadOnlyDictionary<Guid, RuleDefinition
         return field.Key switch
         {
             "name" => Text(d.Name, cmp, value),
-            "class" => Text(d.Class, cmp, value),
+            "class" => List(d.Classes, cmp, value),
             "os" => Text(d.Os, cmp, value),
             "manufacturer" => Text(d.Manufacturer, cmp, value),
             "model" => Text(d.Model, cmp, value),
@@ -303,7 +303,7 @@ public static class AssignmentLoader
         }
         return rows.Select(a => new DeviceFacts(
             a.Id, a.Hostname,
-            ClassOf(a.OsPlatform, a.DeviceType, a.DeviceTypeOverride),
+            ClassesOf(a.OsPlatform, a.DeviceType, a.DeviceTypeOverride),
             a.OsDescription, a.Manufacturer, a.Model, a.Domain, a.Tags, a.CustomerId, a.Customer, a.SiteId, a.Site,
             ParseSoftware(a.SoftwareJson), ParseServices(a.ServicesJson), ParseRoles(a.RolesJson),
             a.IsLaptop, a.AdOu, CustomOf(a.Id, a.CustomerId, a.SiteId, a.OsPlatform),
@@ -318,15 +318,15 @@ public static class AssignmentLoader
     }
 
     /// <summary>
-    /// Geräteklasse für Zuweisungen (ab 0.58.0): Mac und Linux sind eigene Klassen, nur Windows teilt sich in Workstation und Server.
-    /// Anderswo in Bastion gilt ein Linux-Gerät weiter als Server (z. B. bei der Offline-Überwachung).
+    /// Geräteklassen für Zuweisungen: Linux-Geräte sind zusätzlich Server oder Workstation, damit „Linux und Server“ nur Linux-Server
+    /// trifft (ab 0.59.0). Welches von beiden, bestimmt wie überall der Gerätetyp. Ein Mac ist nur Mac.
     /// </summary>
-    internal static string? ClassOf(string? platform, string? type, string? typeOverride) => platform switch
+    internal static IReadOnlyList<string> ClassesOf(string? platform, string? type, string? typeOverride)
     {
-        "macos" => "Mac",
-        "linux" => "Linux",
-        _ => AgentEntity.Normalize(typeOverride ?? type),
-    };
+        if (platform == "macos") return ["Mac"];
+        var kind = new AgentEntity { OsPlatform = platform ?? "", DeviceType = type, DeviceTypeOverride = typeOverride }.EffectiveDeviceType;
+        return (platform, kind) switch { ("linux", { } k) => ["Linux", k], ("linux", null) => ["Linux"], (_, { } k) => [k], _ => [] };
+    }
 
     /// <summary>Rollen mit internem Namen und Anzeigenamen, damit beides als Filterwert passt.</summary>
     internal static IReadOnlyList<string> ParseRoles(string? json)

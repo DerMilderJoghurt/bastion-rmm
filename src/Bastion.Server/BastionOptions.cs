@@ -16,11 +16,17 @@ public sealed class BastionOptions
 
     /// <summary>Verzeichnis mit den Agent-Paketen. Leer: Ordner <c>agents</c> neben dem Server.</summary>
     public string AgentPackagesPath { get; set; } = "";
+    /// <summary>Ordner für hochgeladene Agent-Pakete (ab 0.59.0). Leer: agent-packages im Datenverzeichnis.</summary>
+    public string AgentUploadsPath { get; set; } = "";
+    /// <summary>Schnittstelle, über die Bastion nach neuen Agents sucht. Nur für einen eigenen Spiegel oder Tests ändern.</summary>
+    public string AgentSourceApi { get; set; } = "https://api.github.com";
+    /// <summary>Quellcode dieser Fassung, in der Seitenleiste verlinkt. Wer Bastion ändert und anderen bereitstellt, trägt hier seinen ein (AGPL-3.0, §13).</summary>
+    public string SourceUrl { get; set; } = "https://github.com/DerMilderJoghurt/bastion-rmm";
     /// <summary>Ordner mit „Bastion Connect“ für den PC des Technikers. Leer = Ordner connect neben dem Server.</summary>
     public string ConnectPath { get; set; } = "";
 
     /// <summary>
-    /// Agents automatisch auf die Version dieses Servers aktualisieren (Standard: an). Pakete sind
+    /// Agents automatisch auf die freigegebene Version aktualisieren (Standard: an). Pakete sind
     /// mit dem Update-Schlüssel des Servers signiert.
     /// </summary>
     public bool AgentAutoUpdate { get; set; } = true;

@@ -1,0 +1,49 @@
+# Verwendete Programme und Bibliotheken
+
+Bastion RMM steht unter der [AGPL-3.0](LICENSE). Die folgenden Teile stammen von anderen und behalten ihre eigene Lizenz.
+
+## Webdienst und Agent (.NET)
+
+| Paket | Lizenz |
+|---|---|
+| .NET, ASP.NET Core, Entity Framework Core, SignalR, System.Management (Microsoft) | MIT |
+| Npgsql und Npgsql.EntityFrameworkCore.PostgreSQL | PostgreSQL |
+| EFCore.NamingConventions | Apache-2.0 |
+| BouncyCastle.Cryptography | MIT |
+| QRCoder | MIT |
+| SkiaSharp (enthält Skia) | MIT, Skia BSD-3-Clause |
+
+## Weboberfläche
+
+| Teil | Lizenz | Text |
+|---|---|---|
+| noVNC | MPL-2.0 | `src/Bastion.Server/wwwroot/lib/novnc/LICENSE.txt` |
+| pako (in noVNC) | MIT, Zlib | `src/Bastion.Server/wwwroot/lib/novnc/vendor/pako/LICENSE` |
+| xterm.js | MIT | `src/Bastion.Server/wwwroot/lib/xterm/LICENSE.txt` |
+
+## Bastion Connect (Go)
+
+| Modul | Lizenz |
+|---|---|
+| golang.zx2c4.com/wireguard, golang.zx2c4.com/wireguard/windows, golang.zx2c4.com/wintun | MIT |
+| gvisor.dev/gvisor, github.com/google/btree, github.com/ebitengine/purego | Apache-2.0 |
+| github.com/Microsoft/go-winio | MIT |
+| github.com/coder/websocket | ISC |
+| github.com/godbus/dbus | BSD-2-Clause |
+| github.com/jezek/xgb | BSD-3-Clause |
+| golang.org/x/… | BSD-3-Clause |
+| Schrift Inter | OFL-1.1, Text in `src/Bastion.Connect/assets/inter-LICENSE.txt` |
+
+## Beim Bau des Images geladen
+
+Diese Programme liegen nicht im Repository. Das Dockerfile lädt sie von den Herstellern, sie bleiben unverändert und laufen als eigene Programme oder Treiber.
+
+| Programm | Lizenz |
+|---|---|
+| PowerShell 7 | MIT |
+| ffmpeg (Build von BtbN ohne GPL-Teile) | LGPL, Text liegt dem Programm bei |
+| Wintun (`wintun.dll`) von WireGuard LLC | [Prebuilt Binaries License](https://github.com/WireGuard/wintun/blob/master/prebuilt-binaries-license.txt), Text liegt Bastion Connect bei |
+
+## Zusätzliche Erlaubnis für Wintun
+
+Als zusätzliche Erlaubnis nach Abschnitt 7 der AGPL-3.0 darf Bastion Connect zusammen mit der unveränderten `wintun.dll` von WireGuard LLC weitergegeben werden, auch wenn deren Lizenz nicht mit der AGPL vereinbar ist. Für alle übrigen Teile gilt die AGPL-3.0 unverändert.

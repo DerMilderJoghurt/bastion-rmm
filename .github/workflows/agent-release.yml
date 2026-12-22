@@ -1,0 +1,102 @@
+name: Agent veröffentlichen
+
+# Baut das Agent-Paket und veröffentlicht es signiert als Release agent-vX.Y.Z. Von dort holen es alle Bastion-Server.
+# Läuft, sobald auf main eine neue <AgentVersion> steht, oder von Hand. Der Schlüssel liegt nur in der Umgebung
+# „agent-release“ (Secret AGENT_RELEASE_KEY). Sie wartet auf die Freigabe des Herausgebers, siehe README.
+on:
+  push:
+    branches: [main]
+    paths: [AgentVersion.props]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: agent-release
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  build:
+    name: Agent bauen
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        name: Version bestimmen
+        run: |
+          version=$(sed -n 's:.*<AgentVersion>\(.*\)</AgentVersion>.*:\1:p' AgentVersion.props | head -n1)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Ungültige Agent-Version: '$version'" >&2; exit 1; }
+          publish=true
+          if [[ -n "$(git ls-remote --tags origin "refs/tags/agent-v$version")" ]]; then
+            publish=false
+            echo "::notice::Agent $version ist schon veröffentlicht. Für Änderungen <AgentVersion> anheben."
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-dotnet@v6
+        if: steps.v.outputs.publish == 'true'
+        with:
+          dotnet-version: 10.0.x
+      - name: Paket bauen
+        if: steps.v.outputs.publish == 'true'
+        run: ./scripts/build-agent-package.sh --notes "$(cat packaging/agent-notes.txt)" out
+      - uses: actions/upload-artifact@v7
+        if: steps.v.outputs.publish == 'true'
+        with:
+          name: agent-package
+          path: out/*.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  sign:
+    name: Signieren und veröffentlichen
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment: agent-release
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: agent-package
+          path: out
+      - id: sign
+        name: Signieren
+        env:
+          AGENT_RELEASE_KEY: ${{ secrets.AGENT_RELEASE_KEY }}
+        run: |
+          if [[ -z "$AGENT_RELEASE_KEY" ]]; then
+            echo "::warning::Agent $VERSION ist gebaut, aber nicht veröffentlicht: In der Umgebung agent-release fehlt das Secret AGENT_RELEASE_KEY."
+            exit 0
+          fi
+          umask 077
+          key="$RUNNER_TEMP/agent-release.pem"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$AGENT_RELEASE_KEY" > "$key"
+          expected=$(sed -n 's:.*DefaultPublicKey = "\(.*\)";.*:\1:p' src/Bastion.Server/Updates/AgentSource.cs)
+          ./scripts/sign-agent-package.sh "out/bastion-agent-$VERSION.zip" "$key" "$expected" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - name: Release anlegen
+        if: steps.sign.outputs.signed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            cat packaging/agent-notes.txt
+            echo
+            echo "Bastion holt diese Version selbst ab und zeigt sie unter Einstellungen, Agent-Version. Dort erst an Testgeräten ausprobieren, dann freigeben."
+          } > notes.md
+          # Nicht „latest“: Das bleibt das Release des Servers.
+          gh release create "agent-v$VERSION" "out/bastion-agent-$VERSION.zip" "out/bastion-agent-$VERSION.json" \
+            --target "$GITHUB_SHA" --title "Agent $VERSION" --notes-file notes.md --latest=false

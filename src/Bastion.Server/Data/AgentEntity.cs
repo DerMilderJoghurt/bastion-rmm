@@ -107,6 +107,9 @@ public sealed class AgentEntity : Customers.IMaintainable
     public string? HardwareJson { get; set; }
     public DateTimeOffset? HardwareUtc { get; set; }
 
+    /// <summary>Letzte Meldung zum eigenen Update als JSON (AgentUpdateStatus; ab 0.59.0).</summary>
+    public string? AgentUpdateJson { get; set; }
+
     // ---- Vom Admin gepflegt ----
     /// <summary>Fester Ansprechpartner (Bastion-Benutzer) für das Gerät.</summary>
     public Guid? ContactUserId { get; set; }

@@ -45,7 +45,9 @@ services:
       # Öffentliche Adresse für die Installationsbefehle der Agents, z. B. https://rmm.example.de.
       # Leer: wird aus der Anfrage abgeleitet.
       Bastion__PublicUrl: ${BASTION_PUBLIC_URL:-}
-      # Agents automatisch auf die Version dieses Servers aktualisieren
+      # Quellcode-Link in der Weboberfläche. Bei eigenen Änderungen am Code auf das eigene Repository zeigen lassen (AGPL-3.0).
+      Bastion__SourceUrl: ${BASTION_SOURCE_URL:-https://github.com/DerMilderJoghurt/bastion-rmm}
+      # Agents aktualisieren sich auf die freigegebene Version (Einstellungen, Agent-Version)
       Bastion__AgentAutoUpdate: ${BASTION_AGENT_AUTO_UPDATE:-true}
     volumes:
       - ./certs:/certs:ro

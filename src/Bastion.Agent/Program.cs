@@ -68,6 +68,8 @@ builder.Services.AddSingleton<ServerCertificateValidator>();
 builder.Services.AddHttpClient<RegistrationClient>()
     .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<ServerCertificateValidator>().CreateHandler());
 builder.Services.AddSingleton<AgentUpdater>();
+builder.Services.AddSingleton<AgentTrial>();
+builder.Services.AddSingleton<UpdateGuard>();
 builder.Services.AddSingleton<AgentToolInstaller>();
 builder.Services.AddSingleton<Bastion.Agent.Uninstall.AgentUninstaller>();
 builder.Services.AddSingleton<RemoteDesktopHost>();
@@ -81,5 +83,14 @@ if (OperatingSystem.IsMacOS()) builder.Services.AddHostedService<MacShutdown>();
 builder.Services.AddHostedService<Bastion.Agent.Channels.LinkHandler>();
 builder.Services.AddHostedService<Bastion.Agent.Interface.InterfaceService>();
 
-builder.Build().Run();
+var host = builder.Build();
+switch (args.FirstOrDefault())
+{
+    // Mit denselben Diensten und derselben Konfiguration, aber ohne sie zu starten.
+    case AgentTrial.Command:
+        return await host.Services.GetRequiredService<AgentTrial>().RunAsync();
+    case UpdateGuard.Command:
+        return await host.Services.GetRequiredService<UpdateGuard>().RunAsync();
+}
+host.Run();
 return 0;

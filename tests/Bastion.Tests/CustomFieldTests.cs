@@ -9,7 +9,7 @@ namespace Bastion.Tests;
 public class CustomFieldTests
 {
     private static DeviceFacts Dev(string name = "pc-01", bool? laptop = null, string? ou = null, IReadOnlyDictionary<Guid, string>? custom = null)
-        => new(Guid.NewGuid(), name, "Workstation", "Windows 11 Pro", null, null, "firma.local", [], null, null, null, null, [], [],
+        => new(Guid.NewGuid(), name, ["Workstation"], "Windows 11 Pro", null, null, "firma.local", [], null, null, null, null, [], [],
             IsLaptop: laptop, AdOu: ou, Custom: custom);
 
     private static FilterNode Cond(string field, string cmp, string value = "", string? key = null) => new() { Field = field, Cmp = cmp, Value = value, Key = key };

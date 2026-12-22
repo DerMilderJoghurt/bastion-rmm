@@ -751,6 +751,7 @@ else
                     <p class="muted fine">Geräte-ID <span class="mono" title="@d.Id">@d.Id.ToString()[..8]…</span><button type="button" class="copy-mini" data-copy-value="@d.Id" aria-label="Geräte-ID kopieren" data-tip="Kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1" /></svg></button></p>
                     @if (wu is { } w) { <p class="muted fine">Windows-Update: <span class="badge @w.Style">@w.Text</span></p> }
                     @if (Model.PendingUpdate is { } upd) { <p class="muted fine">@(Model.AutoUpdate ? $"Update auf {upd} folgt automatisch." : $"Update auf {upd} verfügbar.")</p> }
+                    @if (Model.FailedUpdate is { } failedUpdate) { <p class="fine agent-update-failed">Letzter Versuch @Local(failedUpdate.Utc, "dd.MM. HH:mm"): @failedUpdate.Message</p> }
                 </div>
                 <div>
                     <h3 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Inventarisierung

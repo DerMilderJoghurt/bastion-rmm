@@ -17,6 +17,7 @@ public static class AgentEndpoints
             .RequireRateLimiting(RateLimits.Registration);
 
         app.MapHub<AgentHub>(AgentProtocol.HubPath);
+        app.MapHub<AgentTrialHub>(AgentProtocol.TrialHubPath);
 
         app.MapGet(AgentDownloadLinks.DownloadPathPrefix + "{rid}", Download)
             .AllowAnonymous() // Prüfung selbst: angemeldeter Admin oder gültiger Download-Link
@@ -38,10 +39,12 @@ public static class AgentEndpoints
         return Results.File(tool.Path, "application/zip", $"{tool.Name}-{tool.Rid}.zip", enableRangeProcessing: true);
     }
 
-    private static IResult UpdateDownload(string rid, HttpContext http, AgentPackageCatalog catalog, ILogger<AgentHub> logger)
+    private static IResult UpdateDownload(string rid, HttpContext http, Bastion.Server.Updates.AgentReleases releases, ILogger<AgentHub> logger)
     {
+        // Welche Version es ist, bestimmt wie beim Angebot die Freigabe für dieses Gerät.
         var platform = AgentPackageCatalog.FindPlatform(rid);
-        var package = platform is null ? null : catalog.Find(platform);
+        var id = Guid.Parse(http.User.FindFirst(AgentAuthenticationHandler.AgentIdClaim)!.Value);
+        var package = platform is not null && releases.For(id, platform.Rid) is { } release ? releases.Package(release, platform) : null;
         if (platform is null || package is null) return Results.NotFound();
 
         logger.LogInformation("Agent {AgentId} lädt Update {File}",
@@ -55,7 +58,7 @@ public static class AgentEndpoints
         string rid,
         string? t,
         HttpContext http,
-        AgentPackageCatalog catalog,
+        Bastion.Server.Updates.AgentReleases releases,
         AgentDownloadLinks links,
         ILogger<AgentHub> logger)
     {
@@ -72,7 +75,7 @@ public static class AgentEndpoints
             return Results.NotFound(); // nicht verraten, ob es das Paket gibt
         }
 
-        var package = catalog.Find(platform);
+        var package = releases.InstallPackage(platform);
         if (package is null) return Results.NotFound();
 
         logger.LogInformation("Agent-Paket {File} heruntergeladen von {Ip} ({Via})",

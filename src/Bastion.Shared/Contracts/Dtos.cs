@@ -156,7 +156,11 @@ public sealed record ServerInfoDto(string ServerVersion, string UpdatePublicKey)
 public sealed record RemoteDesktopRequest(Guid SessionId, string RequestedBy);
 
 /// <summary>Angebot einer neuen Agent-Version. Die Signatur deckt Plattform, Version und SHA-256 des Pakets ab.</summary>
-public sealed record UpdateOfferDto(string Version, string RuntimeIdentifier, string Sha256, long SizeBytes, string Signature);
+/// <param name="Now">Von Hand angestoßen: Die Wartezeit nach einem gescheiterten Versuch entfällt (ab 0.59.0).</param>
+public sealed record UpdateOfferDto(string Version, string RuntimeIdentifier, string Sha256, long SizeBytes, string Signature, bool Now = false);
+
+/// <param name="Stage">Siehe <see cref="AgentUpdateStage"/>.</param>
+public sealed record AgentUpdateReportDto(string Version, string Stage, string? Message = null);
 
 /// <summary>
 /// Zusatzprogramm, das der Server für den Agent bereithält (z. B. portable PowerShell 7, ffmpeg).

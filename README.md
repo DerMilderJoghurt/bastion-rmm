@@ -2,7 +2,32 @@
 
 Eigenes Remote Monitoring & Management: ein .NET-Agent für Windows, Linux und macOS und ein Server mit Weboberfläche, der als genau **zwei Docker-Container** läuft (PostgreSQL + Bastion-Server).
 
-> Stand: Grundgerüst. Agents registrieren sich, halten eine dauerhafte Verbindung, senden Heartbeat und Basis-Inventar, und die Weboberfläche zeigt die Geräteliste mit Online-Status. Fernwartung, Skripte, Signatur und Updates folgen.
+*Self-hosted remote monitoring and management: a .NET agent for Windows, Linux and macOS and a server that runs as two Docker containers. The user interface is in German. Release notes are available in [English](CHANGELOG.en.md).*
+
+- Geräte, Kunden, Standorte und Inventar (Hardware, Software, Dienste, Rollen, Netzwerk) mit Suche, Filtern, Zuweisungen und eigenen Feldern
+- Fernwartung im Browser (Windows), Shell, Dateibrowser, Ereignisanzeige, Registrierung, SSH, RDP und VPN zu Geräten und ihrem Netz
+- System- und Software-Updates, Dienste, BitLocker, Hyper-V, Terminalserver
+- Benutzer, Rollen, Rechte je Kunde, Zwei-Faktor-Anmeldung und ein Protokoll über alles
+
+> **Stand:** Bastion ist jung und ändert sich schnell. Überwachung mit Checks und Alarmen, Skripte und Patchmanagement fehlen noch, in der Oberfläche steht dort „Folgt“. Die Programme sind nicht mit einem Zertifikat von Microsoft oder Apple signiert, Windows und macOS warnen deshalb beim Installieren von Hand. Der Agent läuft mit vollen Rechten: Probiere ihn erst an Testgeräten aus.
+
+## Schnellstart
+
+Du brauchst einen Linux-Server mit Docker und Compose, etwa 10 GB freien Platz für den Bau und einen DNS-Namen.
+
+```bash
+git clone https://github.com/DerMilderJoghurt/bastion-rmm.git
+cd bastion-rmm
+cp .env.example .env             # Passwörter und Enrollment-Token ändern
+mkdir -p certs                   # optional: eigenes Zertifikat, siehe HTTPS
+docker compose up -d --build     # baut Server, Agents und Bastion Connect aus dem Quellcode
+```
+
+Danach `https://<dein-server>/` öffnen und mit dem Administrator aus der `.env` anmelden. Kunden und Standort anlegen, dann unter **Agent installieren** den Befehl für das erste Gerät kopieren. Mehr unter [Server betreiben](#server-betreiben-docker).
+
+**Aktualisieren:** `git pull && docker compose up -d --build`. Vorher die Datenbank sichern: `docker compose exec db pg_dump -U bastion bastion > sicherung.sql`. Die Sicherung enthält auch die Schlüssel zu gespeicherten Passwörtern, also gut wegschließen.
+
+**Neue Agents** kommen ohne neues Image, siehe [Agent-Versionen](#agent-versionen).
 
 ## Aufbau
 
@@ -76,13 +101,26 @@ Der Agent liest die Wiederherstellungsschlüssel per WMI und schickt sie mit dem
 
 Zum Steuern (Recht `bitlocker.manage`) schickt der Server die Aufträge `bl.status` und `bl.action`. Beim Verschlüsseln legt der Agent zuerst nur den Wiederherstellungsschlüssel an. Der Server speichert ihn, liest ihn über eine eigene Verbindung zurück und startet erst dann mit dessen Kennung die Verschlüsselung; ohne passende Kennung lehnt der Agent ab. Die Regeln stehen im Agent in `Actions/BitLockerControl.cs` und kennen Windows nur über `IBitLockerVolume`, die WMI-Aufrufe liegen in `Platform/BitLockerVolume.cs`. So lassen sie sich ohne Windows testen.
 
-### Automatische Agent-Updates
+### Agent-Versionen
 
-Server und Agent haben eigene Versionen. Die Agent-Pakete stecken im Server-Image. Agents aktualisieren sich nur, wenn darin eine neuere Agent-Version liegt; ein neues Image mit unverändertem Agent lässt sie in Ruhe. Ältere Agents arbeiten mit einem neueren Server weiter. Braucht eine Funktion einen neueren Agent, steht das am Gerät (`Agents/AgentFeatures.cs`).
+Server und Agent haben eigene Versionen. Neue Agents gibt es auf drei Wegen, alle stehen unter **Einstellungen → Agent-Version**:
 
-- Der Server erzeugt beim ersten Start einen **Ed25519-Schlüssel** (verschlüsselt in der Datenbank). Jeder Agent merkt sich den öffentlichen Teil beim ersten Verbinden und nimmt danach nur Updates an, die mit genau diesem Schlüssel signiert sind. Signiert werden Plattform, Version und SHA-256 des Pakets.
-- Ablauf im Agent: Angebot prüfen (Signatur, nur neuere Version, passende Plattform), Paket über die authentifizierte Verbindung laden, Prüfsumme prüfen, neue Programmdatei testweise starten (`bastion-agent version`), Datei austauschen, Dienst neu starten. Schlägt ein Update fehl, wird dieselbe Version frühestens nach einer Stunde erneut versucht.
-- Abschalten: am Server `BASTION_AGENT_AUTO_UPDATE=false`, einzelner Agent `"AutoUpdate": false` in dessen `config.json`.
+- **Von GitHub:** Bastion sucht alle 6 Stunden in den Releases `agent-vX.Y.Z` dieses Repositorys und holt neue Versionen ab. Angenommen wird nur, was mit dem Schlüssel des Herausgebers signiert ist (Ed25519). Quelle und Schlüssel lassen sich ändern oder abschalten.
+- **Aus dem Image:** Im Server-Image steckt immer ein Agent.
+- **Hochgeladen:** `scripts/build-agent-package.sh` baut ein Paket aus dem Quellcode und nennt die Prüfsumme, die man beim Hochladen einträgt.
+
+Keine Version verteilt sich von allein. Du gibst sie zuerst an Testgeräte und danach für alle frei, bei mehreren gilt die höchste. Neue Installationen bekommen die freigegebene Version. Geholte und hochgeladene Pakete liegen im Volume `server-data`.
+
+Ältere Agents arbeiten mit einem neueren Server weiter. Braucht eine Funktion einen neueren Agent, steht das am Gerät (`Agents/AgentFeatures.cs`).
+
+**So läuft ein Update** (ab Agent 0.57.0, `src/Bastion.Agent/Updates`):
+
+1. Angebot prüfen, Paket laden, Prüfsumme prüfen. Jeder Agent nimmt nur an, was sein eigener Server signiert hat. Dessen Schlüssel merkt er sich beim ersten Verbinden.
+2. Die neue Version startet neben der alten und muss sich mit den Zugangsdaten des Geräts am Server anmelden können. Klappt das nicht, bleibt die alte.
+3. Die alte Programmdatei wird aufgehoben, die neue eingesetzt, der Dienst startet neu.
+4. Ein Wächter wartet 10 Minuten auf die Verbindung der neuen Version. Bleibt sie aus und der Server ist erreichbar, setzt er die alte wieder ein. Danach steht am Gerät „Zurückgesetzt“ mit dem Grund.
+
+Nach einem Fehler versucht der Agent dieselbe Version nach 1, 6 und dann alle 24 Stunden wieder. Abschalten: am Server `BASTION_AGENT_AUTO_UPDATE=false`, an einem Gerät `"AutoUpdate": false` in dessen `config.json`.
 
 ### Geräte entfernen
 
@@ -104,24 +142,13 @@ Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzt
 
 Voraussetzungen: Docker mit Compose und ein DNS-Name für den Server. Für HTTPS gibt es drei Wege, siehe [HTTPS](#https).
 
-```bash
-git clone https://github.com/DerMilderJoghurt/bastion-rmm.git
-cd bastion-rmm
-cp .env.example .env        # Passwörter und Enrollment-Token setzen
-mkdir certs                 # optional: fullchain.pem und privkey.pem hier ablegen
-docker compose up -d
-```
+Einrichten und Starten steht im [Schnellstart](#schnellstart).
 
 Danach ist die Weboberfläche unter `https://<dein-server>/` erreichbar. Beim ersten Start legt Bastion aus `BASTION_ADMIN_USER` / `BASTION_ADMIN_PASSWORD` den ersten Administrator an. Weitere Benutzer, Rollen und Rechte verwaltest du danach in der Weboberfläche.
 
 Die Datenbank-Migrationen laufen beim Start des Servers automatisch. Die Datenbank ist nicht nach außen freigegeben.
 
-**Image aus der privaten Registry:** Das Image liegt privat unter `ghcr.io/dermilderjoghurt/bastion-rmm`. Auf dem Server einmalig anmelden, mit einem Personal Access Token (classic) mit dem Recht `read:packages`:
-
-```bash
-echo <TOKEN> | docker login ghcr.io -u DerMilderJoghurt --password-stdin
-docker compose pull && docker compose up -d
-```
+**Fertiges Image statt selbst bauen:** GitHub Actions baut für jede Version ein Image für amd64 und arm64 unter `ghcr.io/dermilderjoghurt/bastion-rmm`. Ist es öffentlich, reichen `docker compose pull && docker compose up -d`. Verlangt die Registry eine Anmeldung, baust du es wie im Schnellstart selbst.
 
 ### HTTPS
 
@@ -160,7 +187,8 @@ Plugin `os-caddy`, Anleitung: [docs.opnsense.org: Caddy](https://docs.opnsense.o
 | `BASTION_TRUSTED_PROXIES` | IPs/Netze des Reverse Proxys, z. B. `192.168.1.1` oder `192.168.1.0/24` |
 | `BASTION_PUBLIC_URL` | Öffentliche Adresse für die Installationsbefehle, z. B. `https://rmm.example.de` (leer: aus der Anfrage) |
 | `BASTION_HOSTNAME` | Zusätzliche Namen/IPs für das selbstsignierte Zertifikat |
-| `BASTION_AGENT_AUTO_UPDATE` | Agents automatisch auf die Agent-Version im Server-Image aktualisieren (Standard `true`) |
+| `BASTION_AGENT_AUTO_UPDATE` | Agents aktualisieren sich auf die freigegebene Version (Standard `true`) |
+| `BASTION_SOURCE_URL` | Ziel des Links „Quellcode“ in der Weboberfläche. Wer Bastion ändert und anderen bereitstellt, trägt sein Repository ein |
 | `TZ` | Zeitzone für Anzeige und Logs |
 
 ## Agent installieren
@@ -227,13 +255,11 @@ dotnet ef migrations add <Name> -p src/Bastion.Server -o Data/Migrations
 - **Server-Image** für `linux/amd64` und `linux/arm64` (enthält die sechs Agent-Pakete für den Download in der Weboberfläche), Push nach `ghcr.io/dermilderjoghurt/bastion-rmm` (nicht bei Pull Requests). Tags: `latest` und `main` für den Hauptzweig, `1.2.3` und `1.2` für Git-Tags `v1.2.3`, außerdem der kurze Commit-Hash.
 - **Agent-Pakete** für `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64` als Build-Artefakte.
 
-Das Paket in ghcr.io ist privat, weil das Repository privat ist.
-
 ### Releases
 
 Ein **GitHub-Release** enthält alle sechs Agent-Pakete (Windows als ZIP, Linux/macOS als tar.gz) plus `SHA256SUMS`, Versionshinweise aus den gemergten Pull Requests, und das Server-Image bekommt die Tags `X.Y.Z` und `X.Y`. Versionen mit Suffix (z. B. `1.0.0-rc.1`) werden als Vorabversion markiert und bekommen kein `X.Y`-Image-Tag.
 
-Es gibt zwei Versionsnummern: die des Servers (`<Version>` in `src/Bastion.Server/Bastion.Server.csproj`), nach der auch das Release heißt, und die des Agents (`<AgentVersion>` in `AgentVersion.props`). Die Agent-Version nur anheben, wenn sich am Agent etwas ändert. `.github/scripts/agent-version.sh` meldet einen Fehler, wenn das vergessen wurde. Server-Builds ohne Release heißen `<Version>-ci.<Laufnummer>`.
+Es gibt zwei Versionsnummern: die des Servers (`<Version>` in `src/Bastion.Server/Bastion.Server.csproj`), nach der auch das Release heißt, und die des Agents (`<AgentVersion>` in `AgentVersion.props`). Die Agent-Version nur anheben, wenn sich am Agent etwas ändert, und dann auch `packaging/agent-notes.txt` anpassen. `.github/scripts/agent-version.sh` meldet einen Fehler, wenn das vergessen wurde. Server-Builds ohne Release heißen `<Version>-ci.<Laufnummer>`.
 
 #### Release erstellen
 
@@ -241,9 +267,32 @@ Normalerweise über die Versionsnummer: `<Version>` in `src/Bastion.Server/Basti
 
 Alternativ von Hand einen Tag `vX.Y.Z` pushen oder auf GitHub unter **Releases → Draft a new release** anlegen. Der Workflow hängt die Pakete dann an dieses Release an.
 
+#### Agent veröffentlichen
+
+`.github/workflows/agent-release.yml` läuft, sobald auf `main` eine neue `<AgentVersion>` steht, oder von Hand über **Actions → Agent veröffentlichen → Run workflow**. Der erste Teil baut das Paket ohne Zugriff auf den Schlüssel. Der zweite wartet auf die Freigabe des Herausgebers, signiert dann das Paket und legt das Release `agent-vX.Y.Z` an. Ohne Schlüssel endet er mit einem Hinweis und veröffentlicht nichts.
+
+#### Eigener Schlüssel
+
+Nur nötig, wenn du eigene Agents herausgibst. Einmalig auf einem Linux-Rechner:
+
+```bash
+openssl genpkey -algorithm ed25519 -out agent-release.pem                            # privater Schlüssel
+openssl pkey -in agent-release.pem -pubout -outform DER | tail -c 32 | base64        # öffentlicher Schlüssel
+```
+
+1. Im Repository unter **Settings → Environments** die Umgebung `agent-release` anlegen, **Required reviewers** mit dem eigenen Konto einschalten und unter **Deployment branches** nur `main` erlauben.
+2. In dieser Umgebung das Secret `AGENT_RELEASE_KEY` mit dem ganzen Inhalt von `agent-release.pem` anlegen.
+3. Den öffentlichen Schlüssel als `DefaultPublicKey` in `src/Bastion.Server/Updates/AgentSource.cs` eintragen oder unter **Einstellungen → Agent-Version → Einstellen** hinterlegen.
+4. `agent-release.pem` offline aufheben und vom Rechner löschen. Wer die Datei hat, kann Agents für alle Server anbieten, die dem Schlüssel vertrauen. Geht sie verloren, muss jeder Betreiber einen neuen öffentlichen Schlüssel eintragen.
+
+## Lizenz
+
+Bastion RMM ist freie Software unter der [GNU Affero General Public License 3.0](LICENSE). Du darfst es nutzen, ändern und weitergeben, auch geschäftlich. Gibst du eine geänderte Fassung weiter oder lässt andere sie über das Netz benutzen, musst du ihnen deren Quellcode unter derselben Lizenz anbieten. Der Link „Quellcode“ unten in der Seitenleiste ist dafür gedacht (`BASTION_SOURCE_URL`).
+
+Es gibt keine Gewährleistung. Teile von anderen und ihre Lizenzen stehen in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
 ## Geplant
 
 - Fernwartung: Bildaufnahme für Linux und macOS, schnellere Aufnahme (DXGI), Hardware-Videoencoder, virtuelles Display
-- Skripte ausführen, Aufgaben planen, Überwachung und Alarme
-- Signierte Agent-Binaries (Windows: Azure Trusted Signing, macOS: Notarisierung) und signierte Skripte (Ed25519)
-- Anmeldung über Microsoft Entra ID / OIDC
+- Überwachung mit Checks und Alarmen, Skripte, Aufgaben, Patchmanagement
+- Signierte Skripte (Ed25519)

@@ -222,10 +222,10 @@ public sealed partial class DetailsModel
         if (!options.Value.AgentAutoUpdate) return Done(id, new(false, "Agent-Updates sind auf dem Server abgeschaltet (BASTION_AGENT_AUTO_UPDATE)."));
         if (PendingUpdate is null) return Done(id, new(true, $"Der Agent ist aktuell ({agent.AgentVersion})."));
         if (!tracker.IsConnected(id)) return await FailedAsync("agent.update", agent, "Das Gerät ist offline. Es aktualisiert sich beim nächsten Verbinden von selbst.", ct);
-        // Das Inventar löst auf dem Server das signierte Update-Angebot aus.
-        await hub.RequestInventoryAsync(tracker, id);
+        // Ohne passendes Paket löst das nächste Inventar das Angebot aus.
+        if (!await offers.PushAsync(agent)) await hub.RequestInventoryAsync(tracker, id);
         await audit.WriteAsync("agent.update", agent, $"{agent.AgentVersion} → {PendingUpdate}", ct);
-        return Done(id, new(true, $"Update auf {PendingUpdate} angefordert. Der Agent startet danach neu und ist kurz offline."));
+        return Done(id, new(true, $"Update auf {PendingUpdate} angefordert. Der Agent testet die neue Version neben der alten, startet danach neu und ist kurz offline."));
     }
 
     public async Task<IActionResult> OnPostDeviceTypeAsync(Guid id, string? type, CancellationToken ct)

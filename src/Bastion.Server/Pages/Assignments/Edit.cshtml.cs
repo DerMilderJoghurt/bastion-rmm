@@ -151,7 +151,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
         var evaluator = new AssignmentEvaluator(rules, await AssignmentLoader.CustomTypesAsync(db, ct));
         var hits = devices.Where(d => evaluator.Matches(rule, d))
             .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(d => new PreviewDevice(d.Id, d.Name, d.Customer, d.Site, d.Class)).ToList();
+            .Select(d => new PreviewDevice(d.Id, d.Name, d.Customer, d.Site, string.Join(", ", d.Classes))).ToList();
         return (hits.Count, devices.Count, hits);
     }
 

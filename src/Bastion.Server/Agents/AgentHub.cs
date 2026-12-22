@@ -233,7 +233,7 @@ public sealed class AgentHub(
         await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.LastInventoryUtc, now));
         tracker.InventoryFinished(id);
 
-        var offer = updateOffers.For(inventory.AgentVersion, inventory.RuntimeIdentifier);
+        var offer = updateOffers.For(id, inventory.AgentVersion, inventory.RuntimeIdentifier);
         if (offer is not null)
         {
             logger.LogInformation("Agent {AgentId}: Update von {Old} auf {New} angeboten", id, inventory.AgentVersion, offer.Version);
@@ -274,6 +274,20 @@ public sealed class AgentHub(
         if (!publicIp.Enabled || DeviceOverview.PublicIpOf(ip) is not { } address || address.Contains(':')) return;
         var id = AgentId;
         await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.PublicIp, address));
+    }
+
+    /// <summary>Wie weit ein Agent-Update ist (ab 0.59.0), für die Seite „Agent-Version“. Nur Fehler kommen in den Activity Feed, der Erfolg steht dort über das Inventar.</summary>
+    public async Task ReportAgentUpdate(AgentUpdateReportDto report)
+    {
+        if (!AgentUpdateStage.All.Contains(report.Stage) || !UpdateSignature.IsValidVersion(report.Version) || report.Version.Length > 64) return;
+        var id = AgentId;
+        var status = new AgentUpdateStatus(report.Version, report.Stage, ClipOrNull(report.Message, 500), DateTimeOffset.UtcNow);
+        var json = status.ToJson();
+        await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.AgentUpdateJson, json));
+        logger.LogInformation("Agent {AgentId}: Update auf {Version}, Schritt {Stage}", id, report.Version, report.Stage);
+        if (status.Failed && await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id) is { } agent)
+            await audit.WriteAsAsync(null, AuditLog.AgentActor, report.Stage == AgentUpdateStage.RolledBack ? "agent.update.rollback" : "agent.update.failed", agent,
+                $"{agent.AgentVersion} → {report.Version}", error: status.Message ?? "Unbekannter Fehler");
     }
 
     /// <summary>Das Gerät fährt kontrolliert herunter oder startet neu: kein Ausfall (ab 0.47.0).</summary>

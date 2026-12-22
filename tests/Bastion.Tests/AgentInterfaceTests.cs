@@ -25,7 +25,7 @@ public class AgentInterfaceTests : IDisposable
         services.Configure<AgentOptions>(o => o.DataDirectory = _dir);
         services.AddSingleton(Bastion.Agent.Platform.PlatformInfoFactory.Create());
         services.AddSingleton<AgentStateStore>().AddSingleton<InventoryCollector>().AddSingleton<UpdateManager>().AddSingleton<OwnComputer>()
-            .AddSingleton<Bastion.Agent.Uninstall.AgentUninstaller>().AddSingleton(remote ?? new()).AddSingleton<InterfaceRequests>();
+            .AddSingleton<Bastion.Agent.Uninstall.AgentUninstaller>().AddSingleton<Bastion.Agent.Updates.UpdateGuard>().AddSingleton<Bastion.Agent.Updates.AgentTrial>().AddSingleton<ServerCertificateValidator>().AddSingleton(remote ?? new()).AddSingleton<InterfaceRequests>();
         return services.BuildServiceProvider().GetRequiredService<InterfaceRequests>();
     }
 

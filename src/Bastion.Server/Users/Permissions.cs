@@ -21,6 +21,8 @@ public static class Permissions
     public const string DevicesConfigure = "devices.configure";
     public const string DevicesMaintenance = "devices.maintenance";
     public const string AgentsUpdate = "agents.update";
+    /// <summary>Pakete hochladen und freigeben. Alle Agents führen sie als SYSTEM bzw. root aus.</summary>
+    public const string AgentsRelease = "agents.release";
     public const string AgentsLog = "agents.log";
     public const string BitLockerView = "bitlocker.view";
     public const string BitLockerManage = "bitlocker.manage";
@@ -85,7 +87,7 @@ public static class Permissions
         new(DevicesMessage, "Geräte", "Benachrichtigung senden", "Nachricht auf dem Bildschirm der angemeldeten Benutzer anzeigen.", true, [DevicesView]),
         new(DevicesConfigure, "Geräte", "Geräteeinstellungen ändern", "Gerätetyp und Zeitzone des Geräts festlegen.", true, [DevicesView]),
         new(DevicesMaintenance, "Geräte", "Wartungsmodus", "Wartungsmodus ein- und ausschalten.", true, [DevicesView]),
-        new(AgentsUpdate, "Geräte", "Agent aktualisieren", "Agent sofort auf die Version des Servers bringen.", true, [DevicesView]),
+        new(AgentsUpdate, "Geräte", "Agent aktualisieren", "Agent sofort auf die freigegebene Version bringen.", true, [DevicesView]),
         new(AgentsLog, "Geräte", "Agent-Log abrufen", "Die letzten Log-Zeilen des Agents ansehen und herunterladen.", true, [DevicesView]),
         new(BitLockerView, "Geräte", "BitLocker-Schlüssel ansehen", "Wiederherstellungsschlüssel der Laufwerke anzeigen und kopieren. Damit lässt sich ein verschlüsseltes Laufwerk öffnen, deshalb hat es nach dem Update nur der Vollzugriff.", true, [DevicesView]),
         new(BitLockerManage, "Geräte", "BitLocker steuern", "Laufwerke verschlüsseln und entschlüsseln, den Schutz anhalten und fortsetzen. Zeigt keine Schlüssel. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
@@ -134,6 +136,7 @@ public static class Permissions
         new(AssignmentsView, "Automation", "Zuweisungen ansehen", "Zuweisungs-Regeln und die Geräte, die sie treffen, ansehen.", false, []),
         new(AssignmentsEdit, "Automation", "Zuweisungen bearbeiten", "Zuweisungs-Regeln anlegen, ändern, duplizieren und löschen.", false, [AssignmentsView]),
         new(SettingsManage, "Verwaltung", "Globale Einstellungen ändern", "Einstellungen, die für ganz Bastion gelten, zum Beispiel ab wann ein Server als Störung gilt.", false, []),
+        new(AgentsRelease, "Verwaltung", "Agent-Versionen verteilen", "Agent-Pakete hochladen, an Testgeräte geben und für alle Geräte freigeben. Der Agent läuft mit vollen Rechten auf jedem Gerät, deshalb hat es nach dem Update nur der Vollzugriff.", false, []),
         new(CustomFieldsManage, "Verwaltung", "Eigene Felder verwalten", "Eigene Felder für Geräte, Kunden und Standorte anlegen, ändern und löschen. Werte setzt, wer das Gerät bzw. den Kunden bearbeiten darf.", false, []),
         new(UsersView, "Verwaltung", "Benutzer ansehen", "Benutzer, Rollen und deren Rechte anzeigen.", false, []),
         new(UsersManage, "Verwaltung", "Benutzer verwalten", "Benutzer und Rollen anlegen, ändern, löschen und Rechte vergeben.", false, [UsersView]),
