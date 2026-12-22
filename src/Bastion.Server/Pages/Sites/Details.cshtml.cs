@@ -164,9 +164,8 @@ public sealed class DetailsModel(
         CanMaintenance = access.Has(Permissions.DevicesMaintenance, site.CustomerId);
         var cutoff = DateTimeOffset.UtcNow - options.Value.OfflineAfter;
         var agents = CanSeeDevices ? await db.Agents.AsNoTracking().Where(a => a.SiteId == site.Id).ToListAsync(ct) : [];
-        var acts = Bastion.Server.Pages.IndexModel.ActsFor(access, site.CustomerId);
         Devices = agents
-            .Select(a => Customers.DetailsModel.ToRow(a, "", tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, DateTimeOffset.UtcNow, acts, Maintenances.Count > 0, offline.Current))
+            .Select(a => Customers.DetailsModel.ToRow(a, "", tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, DateTimeOffset.UtcNow, Bastion.Server.Pages.IndexModel.ActsFor(access, site.CustomerId, a.OsPlatform), Maintenances.Count > 0, offline.Current))
             .OrderByDescending(d => d.Online).ThenBy(d => d.Hostname, StringComparer.OrdinalIgnoreCase)
             .ToList();
         CustomerOptions = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersEdit).OrderBy(c => c.Name)

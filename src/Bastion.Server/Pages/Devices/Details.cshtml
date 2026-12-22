@@ -8,6 +8,15 @@
     string Local(DateTimeOffset? t, string format = "dd.MM.yyyy HH:mm") => t?.ToLocalTime().ToString(format) ?? "–";
     string Pct(double v) => v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',');
     var typeLabel = d.EffectiveDeviceType switch { "Server" => "Server", "Workstation" => "Workstation", _ => null };
+    var ov = Bastion.Server.Agents.DeviceOverview.From(d, Model.Hardware, Model.Network);
+    // Zeile der Übersicht: leere Angaben bleiben als „—“ sichtbar.
+    Microsoft.AspNetCore.Html.IHtmlContent Fact(string label, string? value, bool mono = false, bool copy = false)
+    {
+        string E(string s) => System.Net.WebUtility.HtmlEncode(s);
+        if (string.IsNullOrWhiteSpace(value)) return new Microsoft.AspNetCore.Html.HtmlString($"<dt>{E(label)}</dt><dd class=\"muted\">—</dd>");
+        var button = copy ? $"<button type=\"button\" class=\"copy-mini\" data-copy-value=\"{E(value)}\" aria-label=\"{E(label)} kopieren\" data-tip=\"Kopieren\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M9 9h11v11H9zM5 15H4V4h11v1\" /></svg></button>" : "";
+        return new Microsoft.AspNetCore.Html.HtmlString($"<dt>{E(label)}</dt><dd{(mono ? " class=\"mono\"" : "")}>{E(value)}{button}</dd>");
+    }
 }
 
 <nav class="breadcrumb">
@@ -633,22 +642,45 @@ else
         <section class="card">
             <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 8h.01M11 12h1v4h1" /></svg> Allgemeine Informationen</h2></div>
             <dl class="facts right">
-                @if (typeLabel is not null) { <dt>Gerätetyp</dt><dd>@typeLabel</dd> }
-                <dt>Betriebssystem</dt><dd>@d.OsDescription</dd>
-                @if (!string.IsNullOrEmpty(d.OsDisplayVersion)) { <dt>Version</dt><dd>@d.OsDisplayVersion</dd> }
-                <dt>Build</dt><dd class="mono">@(d.OsBuild ?? d.OsVersion)</dd>
-                <dt>Systemstart</dt><dd>@Local(d.BootTimeUtc)</dd>
-                @if (!string.IsNullOrEmpty(d.TimeZone)) { <dt>Zeitzone</dt><dd>@d.TimeZone</dd> }
-                @if (!string.IsNullOrEmpty(d.Manufacturer)) { <dt>Hersteller</dt><dd>@d.Manufacturer</dd> }
-                @if (!string.IsNullOrEmpty(d.Model)) { <dt>Modell</dt><dd>@d.Model</dd> }
-                @if (!string.IsNullOrEmpty(d.SerialNumber)) { <dt>Seriennummer</dt><dd class="mono">@d.SerialNumber</dd> }
-                @if (!string.IsNullOrEmpty(d.Domain)) { <dt>Domäne</dt><dd>@d.Domain</dd> }
-                <dt>Prozessor</dt><dd>@d.CpuModel <span class="muted">(@d.CpuCores Kerne)</span></dd>
-                <dt>Arbeitsspeicher</dt><dd>@Bastion.Server.Pages.IndexModel.FormatBytes(d.TotalMemoryBytes)</dd>
-                <dt>Architektur</dt><dd>@d.Architecture</dd>
-                <dt>Letzte IP</dt><dd class="mono">@(d.LastRemoteIp ?? "–")</dd>
-                <dt>Registriert</dt><dd>@Local(d.CreatedUtc)</dd>
-                <dt>Geräte-ID</dt><dd class="mono">@d.Id</dd>
+                @Fact("Gerätetyp", ov.Type)
+                @Fact("Betriebssystem", d.OsDescription)
+                @Fact("Version", d.OsDisplayVersion)
+                @Fact("Build", d.OsBuild ?? d.OsVersion, mono: true)
+                @Fact("Systemstartzeit", d.BootTimeUtc is null ? null : Local(d.BootTimeUtc, "dd.MM.yyyy HH:mm:ss"))
+                @Fact("Zeitzone", d.TimeZone)
+                @Fact("Hersteller", d.Manufacturer)
+                @Fact("Modell", d.Model)
+                @Fact("Seriennummer", d.SerialNumber, mono: true, copy: true)
+            </dl>
+        </section>
+
+        <section class="card">
+            <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="5" rx="1" /><rect x="3" y="16" width="6" height="5" rx="1" /><rect x="15" y="16" width="6" height="5" rx="1" /><path d="M12 8v4M6 16v-4h12v4" /></svg> Netzwerk</h2></div>
+            <dl class="facts right">
+                @Fact("Domäne", ov.Domain)
+                @Fact("AD-Organisationseinheit", d.AdOu)
+                @Fact("DNS-Hostname", ov.DnsName)
+                @Fact("Letzter Benutzer", d.LastUser)
+                @Fact("Private IP", ov.PrivateIp, mono: true, copy: true)
+                @Fact("Öffentliche IP", ov.PublicIp, mono: true, copy: true)
+                @Fact("MAC-Adresse", ov.Mac, mono: true, copy: true)
+                @Fact("Gateway", ov.Gateway, mono: true, copy: true)
+                @Fact("DNS-Server", ov.DnsServers, mono: true, copy: true)
+            </dl>
+        </section>
+
+        <section class="card">
+            <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" /></svg> Hardware</h2></div>
+            <dl class="facts right">
+                @Fact("Bauform", ov.FormFactor)
+                @Fact("Virtualisierung", ov.Virtualization)
+                @Fact("CPU", ov.Cpu)
+                @Fact("vCPUs", ov.LogicalCores?.ToString())
+                @Fact("CPU-Kerne (physisch)", ov.PhysicalCores?.ToString())
+                @Fact("CPU-Sockel", ov.Sockets?.ToString())
+                @Fact("Grafikkarte", ov.Gpu)
+                @Fact("RAM", d.TotalMemoryBytes > 0 ? Bastion.Server.Pages.IndexModel.FormatBytes(d.TotalMemoryBytes) : null)
+                @Fact("Systemtyp", ov.SystemType)
             </dl>
         </section>
     </div>
@@ -702,6 +734,8 @@ else
                     <h3 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20v-8M8 8a5.7 5.7 0 0 1 8 0M5 5a10 10 0 0 1 14 0" /><circle cx="12" cy="11" r="1" /></svg> Installierter Agent</h3>
                     <p class="muted fine">Version <span class="mono">@d.AgentVersion</span></p>
                     <p class="muted fine" title="@Local(d.LastSeenUtc, "dd.MM.yyyy HH:mm:ss")">Letzter Kontakt @Bastion.Server.Pages.Devices.DetailsModel.Ago(d.LastSeenUtc)</p>
+                    <p class="muted fine">Registriert @Local(d.CreatedUtc)</p>
+                    <p class="muted fine">Geräte-ID <span class="mono" title="@d.Id">@d.Id.ToString()[..8]…</span><button type="button" class="copy-mini" data-copy-value="@d.Id" aria-label="Geräte-ID kopieren" data-tip="Kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1" /></svg></button></p>
                     @if (wu is { } w) { <p class="muted fine">Windows-Update: <span class="badge @w.Style">@w.Text</span></p> }
                     @if (Model.PendingUpdate is { } upd) { <p class="muted fine">@(Model.AutoUpdate ? $"Update auf {upd} folgt automatisch." : $"Update auf {upd} verfügbar.")</p> }
                 </div>
@@ -1127,6 +1161,13 @@ else
 </dialog>
 
 <script>
+    // Werte kopieren (Übersicht)
+    document.addEventListener('click', async e => {
+        const b = e.target.closest?.('[data-copy-value]');
+        if (!b) return;
+        try { await navigator.clipboard.writeText(b.dataset.copyValue); window.bastionToast?.('Kopiert.', 'ok'); }
+        catch { window.bastionToast?.('Kopieren geht nur über HTTPS.', 'error'); }
+    });
     (() => {
         const dialog = document.getElementById('remove-dialog');
         const input = dialog.querySelector('[data-confirm-input]');

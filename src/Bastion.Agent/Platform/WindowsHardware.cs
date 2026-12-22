@@ -32,6 +32,7 @@ internal static class WindowsHardware
         var cpus = Query("SELECT Name, NumberOfCores, NumberOfLogicalProcessors FROM Win32_Processor");
         var bios = Query("SELECT Manufacturer, SMBIOSBIOSVersion, ReleaseDate FROM Win32_BIOS").FirstOrDefault();
         var board = Query("SELECT Manufacturer, Product, SerialNumber FROM Win32_BaseBoard").FirstOrDefault();
+        var enclosure = Query("SELECT ChassisTypes FROM Win32_SystemEnclosure").FirstOrDefault();
         string? date = null;
         if (bios is not null && S(bios, "ReleaseDate") is { Length: >= 8 } raw
             && DateTime.TryParseExact(raw[..8], "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d))
@@ -41,7 +42,8 @@ internal static class WindowsHardware
             (int)cpus.Sum(c => L(c, "NumberOfLogicalProcessors")), (int)cpus.Sum(c => L(c, "NumberOfCores")), Math.Max(1, cpus.Count),
             System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToUpperInvariant(),
             bios is null ? null : S(bios, "Manufacturer"), bios is null ? null : S(bios, "SMBIOSBIOSVersion"), date,
-            board is null ? null : S(board, "Manufacturer"), board is null ? null : S(board, "Product"), board is null ? null : S(board, "SerialNumber"));
+            board is null ? null : S(board, "Manufacturer"), board is null ? null : S(board, "Product"), board is null ? null : S(board, "SerialNumber"),
+            enclosure?["ChassisTypes"] is ushort[] { Length: > 0 } types ? types[0] : null);
     }
 
     public static IReadOnlyList<MemoryModuleDto> Memory()

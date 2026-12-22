@@ -44,6 +44,21 @@ public static class PlatformInfoFactory
     public static bool? IsLaptopChassis(string? chassisType)
         => int.TryParse(chassisType, out var t) ? LaptopChassis.Contains(t) : null;
 
+    /// <summary>Domäne aus dem Rechnernamen, sonst aus der Namensauflösung (ab 0.49.0).</summary>
+    internal static string? LinuxDomain(string hostname, IEnumerable<string> resolvConf)
+    {
+        var dot = hostname.IndexOf('.');
+        if (dot > 0 && dot < hostname.Length - 1) return hostname[(dot + 1)..];
+        string? found = null;
+        foreach (var line in resolvConf)
+        {
+            var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            // Gibt es mehrere Angaben, gilt die letzte. „search .“ heißt: keine.
+            if (parts.Length >= 2 && parts[0] is "domain" or "search") found = parts[1].Trim('.');
+        }
+        return string.IsNullOrEmpty(found) ? null : found;
+    }
+
     /// <summary>„CN=PC01,OU=Clients,DC=firma,DC=local“ → „OU=Clients,DC=firma,DC=local“.</summary>
     public static string? OuFromDistinguishedName(string? dn)
     {

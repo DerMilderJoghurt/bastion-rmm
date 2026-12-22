@@ -3,6 +3,26 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.50.0] - 2026-12-22
+
+Agent version: 0.49.0, Bastion Connect: 1.0.0 (unchanged)
+
+### Added
+- The **device overview** shows three blocks: **general information**, **network** and **hardware**. New fields include AD organizational unit, DNS host name, private and public IP, gateway, DNS servers, form factor, virtualization, CPU sockets and graphics card. Missing values are shown as "—".
+- IP addresses, MAC address, gateway, DNS servers, serial number and device ID can be copied with one click.
+- Linux devices report their DNS domain.
+
+### Changed
+- **Remote desktop** is no longer offered for Linux devices, neither on the device page nor in the context menu. Shell, files, SSH, VPN and the Proxmox consoles remain.
+- "Registered" and "device ID" moved to the agent status tile; the architecture is on the hardware tab.
+
+### Fixed
+- For devices in a workgroup with a dot in its name, the "DNS name" column of the device list showed a wrong name.
+
+### Upgrade notes
+- The public IP is the address from which the agent connects to Bastion. If the device is in the same network as the server, the field stays empty.
+- The exact system type and the domain on Linux require agent 0.49.0. Everything else also works with older agents.
+
 ## [0.49.0] - 2026-12-22
 
 Agent version: 0.48.0, Bastion Connect: 1.0.0

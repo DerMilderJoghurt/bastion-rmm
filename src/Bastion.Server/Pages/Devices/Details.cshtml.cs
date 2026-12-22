@@ -228,6 +228,7 @@ public sealed partial class DetailsModel(
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.RemoteView, track: false, ct);
         if (agent is null) return denied!;
+        if (!AgentFeatures.HasRemoteDesktop(agent.OsPlatform)) return NotFound();
         if (!tracker.IsConnected(id))
         {
             await audit.WriteAsync("remote.start", agent, ct: ct, error: "Das Gerät ist offline.");
@@ -323,7 +324,7 @@ public sealed partial class DetailsModel(
         CanEdit = access.Has(Permissions.DevicesEdit, customer);
         CanRemove = access.Has(Permissions.DevicesRemove, customer);
         CanUninstall = access.Has(Permissions.AgentsUninstall, customer);
-        CanRemote = access.Has(Permissions.RemoteView, customer);
+        CanRemote = AgentFeatures.HasRemoteDesktop(agent.OsPlatform) && access.Has(Permissions.RemoteView, customer);
         CanControl = access.Has(Permissions.RemoteControl, customer);
         CanSeeCustomers = access.HasAny(Permissions.CustomersView);
         CanInventory = access.Has(Permissions.DevicesInventory, customer);

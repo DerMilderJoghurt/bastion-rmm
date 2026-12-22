@@ -63,8 +63,7 @@ public sealed partial class IndexModel
             var x = new Dictionary<string, string>();
             void Put(string key, string? value) { if (!string.IsNullOrWhiteSpace(value)) x[key] = value.Trim(); }
             void Date(string key, DateTimeOffset? value) { if (value is { } v) x[key] = v.ToString("o", CultureInfo.InvariantCulture); }
-            Put("dns", string.IsNullOrEmpty(a.Domain) || a.Domain.Equals("WORKGROUP", StringComparison.OrdinalIgnoreCase) || !a.Domain.Contains('.')
-                ? a.Hostname.ToLowerInvariant() : $"{a.Hostname}.{a.Domain}".ToLowerInvariant());
+            Put("dns", DeviceOverview.DnsNameOf(a.Hostname, a.Domain));
             if (customerId is { } cid) Put("custNo", _numbers.GetValueOrDefault(cid));
             if (a.ContactUserId is { } uid) Put("contact", _contacts.GetValueOrDefault(uid));
             Put("manufacturer", a.Manufacturer);

@@ -245,12 +245,11 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         var now = DateTimeOffset.UtcNow;
         var agents = await db.Agents.AsNoTracking().Where(a => a.SiteId != null && siteIds.Contains(a.SiteId.Value)).OrderBy(a => a.Hostname).ToListAsync(ct);
         var siteNames = sites.ToDictionary(s => s.Id, s => s.Name);
-        var acts = Bastion.Server.Pages.IndexModel.ActsFor(access, customer.Id);
         var inherited = await Maintenance.SitesAsync(db, now, ct);
         Maintenances = Maintenance.For(null, null, customer, now);
         CanMaintenance = access.Has(Permissions.DevicesMaintenance, customer.Id);
         Devices = CanSeeDevices
-            ? agents.Select(a => ToRow(a, siteNames.GetValueOrDefault(a.SiteId!.Value, ""), IsOnline(a), now, acts, inherited.Contains(a.SiteId!.Value), offline.Current)).ToList()
+            ? agents.Select(a => ToRow(a, siteNames.GetValueOrDefault(a.SiteId!.Value, ""), IsOnline(a), now, Bastion.Server.Pages.IndexModel.ActsFor(access, customer.Id, a.OsPlatform), inherited.Contains(a.SiteId!.Value), offline.Current)).ToList()
             : [];
         // Zähler (Übersicht) auch ohne Geräterecht, nur Anzahlen.
         DeviceCount = agents.Count;

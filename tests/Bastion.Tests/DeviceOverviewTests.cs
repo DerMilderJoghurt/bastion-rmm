@@ -1,0 +1,96 @@
+using Bastion.Agent.Platform;
+using Bastion.Server.Agents;
+using Bastion.Server.Data;
+using Bastion.Server.Pages;
+using Bastion.Server.Users;
+using Bastion.Shared.Contracts;
+
+namespace Bastion.Tests;
+
+public class DeviceOverviewTests
+{
+    [Theory]
+    [InlineData("SRV-01", "firma.example", "srv-01.firma.example")]
+    [InlineData("SRV-01", "WORKGROUP (Arbeitsgruppe)", "srv-01")]
+    [InlineData("SRV-01", "buero.nord (Arbeitsgruppe)", "srv-01")]
+    [InlineData("SRV-01", "FIRMA", "srv-01")]
+    [InlineData("web.firma.example", "firma.example", "web.firma.example")]
+    [InlineData("SRV-01", null, "srv-01")]
+    public void Dns_name(string host, string? domain, string expected) => Assert.Equal(expected, DeviceOverview.DnsNameOf(host, domain));
+
+    [Theory]
+    [InlineData("203.0.113.7", "203.0.113.7")]
+    [InlineData("::ffff:203.0.113.7", "203.0.113.7")]
+    [InlineData("2001:db8::1", "2001:db8::1")]
+    [InlineData("10.1.2.3", null)]
+    [InlineData("172.31.0.1", null)]
+    [InlineData("192.168.10.5", null)]
+    [InlineData("::ffff:192.168.10.5", null)]
+    [InlineData("100.64.0.1", null)]
+    [InlineData("127.0.0.1", null)]
+    [InlineData("::1", null)]
+    [InlineData("fd00::1", null)]
+    [InlineData("fe80::1", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void Public_ip_only_if_public(string? remote, string? expected) => Assert.Equal(expected, DeviceOverview.PublicIpOf(remote));
+
+    [Theory]
+    [InlineData(3, false, "Workstation", "Desktop")]
+    [InlineData(3, false, "Server", "Desktop")]
+    [InlineData(23, false, "Server", "Server")]
+    [InlineData(10, true, "Workstation", "Notebook")]
+    [InlineData(1, false, "Server", "Server")]
+    [InlineData(null, null, "Workstation", "Desktop")]
+    [InlineData(null, null, null, null)]
+    public void System_type(int? chassis, bool? laptop, string? type, string? expected) => Assert.Equal(expected, DeviceOverview.SystemTypeOf(chassis, laptop, type));
+
+    private static NicDto Nic(string name, bool primary, string[] ips, string[] gw, string[] dns)
+        => new(name, null, "ethernet", true, "02:00:00:00:00:0" + (primary ? "1" : "2"), ips, gw, dns, 0, null, null, primary);
+
+    [Fact]
+    public void Uses_primary_adapter_and_hardware()
+    {
+        var a = new AgentEntity { Hostname = "SRV-01", OsPlatform = "linux", Manufacturer = "QEMU", Model = "Standard PC (i440FX + PIIX, 1996)", IsLaptop = false, CpuCores = 4 };
+        var hw = new HardwareDto(
+            new FirmwareDto("Beispiel-CPU", 4, 2, 1, "X64", null, null, null, null, null, null, 1),
+            [Nic("docker0", false, ["172.17.0.1"], [], []), Nic("eth0", true, ["fe80::1", "192.0.2.10"], ["fe80::2", "192.0.2.1"], ["192.0.2.53", "192.0.2.54"])],
+            null, null, [new GpuDto("Beispiel-Grafik", null, null)]);
+        var o = DeviceOverview.From(a, hw, []);
+        Assert.Equal("Linux · Server", o.Type);
+        Assert.Equal("192.0.2.10", o.PrivateIp);
+        Assert.Equal("192.0.2.1", o.Gateway);
+        Assert.Equal("192.0.2.53, 192.0.2.54", o.DnsServers);
+        Assert.Equal("02:00:00:00:00:01", o.Mac);
+        Assert.Equal("Virtuelle Maschine", o.Virtualization);
+        Assert.Equal("Desktop / Server", o.FormFactor);
+        Assert.Equal((4, 2, 1), (o.LogicalCores, o.PhysicalCores, o.Sockets));
+        Assert.Equal("Beispiel-Grafik", o.Gpu);
+    }
+
+    [Fact]
+    public void Unknown_values_stay_empty()
+    {
+        var o = DeviceOverview.From(new AgentEntity { Hostname = "PC-01", OsPlatform = "windows" }, null, []);
+        Assert.Null(o.Virtualization); Assert.Null(o.FormFactor); Assert.Null(o.PrivateIp); Assert.Null(o.Gateway); Assert.Null(o.PhysicalCores);
+    }
+
+    [Theory]
+    [InlineData("srv.firma.example", "", "firma.example")]
+    [InlineData("srv", "nameserver 192.0.2.53\nsearch firma.example intern.example", "firma.example")]
+    [InlineData("srv", "domain alt.example\nsearch neu.example", "neu.example")]
+    [InlineData("srv", "search .", null)]
+    [InlineData("srv", "# search kommentar.example", null)]
+    public void Linux_domain(string host, string resolv, string? expected) => Assert.Equal(expected, PlatformInfoFactory.LinuxDomain(host, resolv.Split('\n')));
+
+    [Fact]
+    public void No_remote_desktop_for_linux()
+    {
+        Assert.False(AgentFeatures.HasRemoteDesktop("linux"));
+        Assert.True(AgentFeatures.HasRemoteDesktop("windows"));
+        var access = new EffectiveAccess([(Permissions.FullAccess, null)]);
+        Assert.DoesNotContain("remote", IndexModel.ActsFor(access, null, "linux"));
+        Assert.Contains("remote", IndexModel.ActsFor(access, null, "windows"));
+        Assert.Contains("shell", IndexModel.ActsFor(access, null, "linux"));
+    }
+}

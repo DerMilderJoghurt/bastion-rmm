@@ -41,10 +41,12 @@ public sealed record HardwareDto(
     IReadOnlyList<MonitorDto>? Monitors,
     IReadOnlyList<GpuDto>? Gpus);
 
+/// <param name="ChassisType">Bauform nach SMBIOS, z. B. 3 = Desktop, 10 = Notebook, 23 = Rack (Agent ab 0.49.0).</param>
 public sealed record FirmwareDto(
     string? Cpu, int LogicalCores, int PhysicalCores, int Sockets, string? Architecture,
     string? BiosVendor, string? BiosVersion, string? BiosDate,
-    string? BoardVendor, string? BoardModel, string? BoardSerial);
+    string? BoardVendor, string? BoardModel, string? BoardSerial,
+    int? ChassisType = null);
 
 /// <param name="Type">ethernet, wireless, tunnel, loopback, other.</param>
 /// <param name="Addresses">IPv6 und IPv4 (IPv6 zuerst).</param>

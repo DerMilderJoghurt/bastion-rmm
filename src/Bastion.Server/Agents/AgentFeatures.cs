@@ -17,6 +17,9 @@ public static class AgentFeatures
 
     public const string ConnectMinVersion = "0.48.0";
 
+    /// <summary>Für Linux gibt es keine Bildschirmübertragung, deshalb wird die Fernwartung dort nicht angeboten (ab 0.50.0).</summary>
+    public static bool HasRemoteDesktop(string? platform) => platform != "linux";
+
     private static bool Windows(AgentEntity a) => a.OsPlatform == "windows";
     private static bool Linux(AgentEntity a) => a.OsPlatform == "linux";
     private static bool Server(AgentEntity a) => a.EffectiveDeviceType == "Server";

@@ -57,7 +57,7 @@ internal sealed class LinuxPlatformInfo : IPlatformInfo
             Manufacturer: Dmi("sys_vendor"),
             Model: Dmi("product_name"),
             SerialNumber: Dmi("product_serial"),
-            Domain: null,
+            Domain: PlatformInfoFactory.LinuxDomain(Environment.MachineName, SafeReadLines("/etc/resolv.conf")),
             DeviceType: deviceType,
             LastUser: FirstLoggedInUser(),
             BootTimeUtc: PlatformInfoFactory.BootTime(),

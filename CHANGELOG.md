@@ -3,6 +3,26 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.50.0] - 2026-12-22
+
+Agent-Version: 0.49.0, Bastion Connect: 1.0.0 (unverändert)
+
+### Neu
+- Die **Übersicht am Gerät** zeigt drei Blöcke: **Allgemeine Informationen**, **Netzwerk** und **Hardware**. Neu sind unter anderem AD-Organisationseinheit, DNS-Hostname, private und öffentliche IP, Gateway, DNS-Server, Bauform, Virtualisierung, CPU-Sockel und Grafikkarte. Fehlt eine Angabe, steht dort „—“.
+- IP-Adressen, MAC-Adresse, Gateway, DNS-Server, Seriennummer und Geräte-ID lassen sich mit einem Klick kopieren.
+- Linux-Geräte melden ihre DNS-Domäne.
+
+### Geändert
+- **Fernwartung** wird bei Linux-Geräten nicht mehr angeboten, weder auf der Geräteseite noch im Rechtsklickmenü. Shell, Dateien, SSH, VPN und die Proxmox-Konsolen bleiben.
+- „Registriert“ und „Geräte-ID“ stehen jetzt in der Kachel „Agent-Status“, die Architektur im Reiter „Hardware“.
+
+### Behoben
+- Bei Geräten in einer Arbeitsgruppe mit Punkt im Namen stand in der Spalte „DNS-Name“ der Geräteliste ein falscher Name.
+
+### Hinweis zum Update
+- Die öffentliche IP ist die Adresse, von der aus sich der Agent bei Bastion meldet. Steht das Gerät im selben Netz wie der Server, bleibt das Feld leer.
+- Den genauen Systemtyp und die Domäne bei Linux gibt es ab Agent 0.49.0. Alles andere zeigt die Übersicht auch mit älteren Agents.
+
 ## [0.49.0] - 2026-12-22
 
 Agent-Version: 0.48.0, Bastion Connect: 1.0.0

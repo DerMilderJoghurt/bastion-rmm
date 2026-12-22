@@ -50,8 +50,8 @@ public sealed partial class IndexModel(
     ];
 
     /// <summary>Aktionen, die der Benutzer im Rechtsklickmenü für Geräte dieses Kunden sieht.</summary>
-    internal static IReadOnlyList<string> ActsFor(EffectiveAccess access, Guid? customerId)
-        => RowActions.Where(x => access.Has(x.Permission, customerId)).Select(x => x.Key).ToList();
+    internal static IReadOnlyList<string> ActsFor(EffectiveAccess access, Guid? customerId, string platform)
+        => RowActions.Where(x => access.Has(x.Permission, customerId) && (x.Key != "remote" || AgentFeatures.HasRemoteDesktop(platform))).Select(x => x.Key).ToList();
 
     [TempData] public string? Message { get; set; }
 
@@ -160,7 +160,7 @@ public sealed partial class IndexModel(
                     online, maintenance, a.RemovalRequestedUtc != null,
                     a.OsDescription, LanIp(a.NetworkJson), a.LastRemoteIp, a.AgentVersion, IsOutdated(a.AgentVersion), ProblemCount(a.HealthJson),
                     a.LastSeenUtc, UpdateCount(a.HealthJson), a.OsPlatform,
-                    ActsFor(access, s?.CustomerId),
+                    ActsFor(access, s?.CustomerId, a.OsPlatform),
                     extras.Values(a, s?.CustomerId),
                     DeviceState.For(a, online, maintenance, now, offline.Current));
             })
