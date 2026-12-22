@@ -53,8 +53,8 @@ public sealed partial class AgentSource(
     ILogger<AgentSource> logger) : BackgroundService
 {
     public const string DefaultRepository = "DerMilderJoghurt/bastion-rmm";
-    /// <summary>Wird mit dem ersten signierten Release eingetragen. Bis dahin lässt er sich in der Oberfläche hinterlegen.</summary>
-    public const string DefaultPublicKey = "";
+    /// <summary>Öffentlicher Schlüssel, mit dem die Releases in <see cref="DefaultRepository"/> signiert sind (.github/workflows/agent-release.yml).</summary>
+    public const string DefaultPublicKey = "eSng9lcgUYAwCz6DIEfzlGcamtwSnAeStmFmTnLUhT4=";
     public const string TagPrefix = "agent-v";
     public const string HttpClientName = "agent-source";
     private const string Key = "agent.source";

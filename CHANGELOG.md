@@ -3,6 +3,13 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.59.1] - 2026-12-22
+
+Agent-Version: 0.57.0, Bastion Connect: 1.3.1
+
+### Geändert
+- **Paketquelle für Agents**: Der öffentliche Schlüssel des Herausgebers ist jetzt fest hinterlegt. Bastion holt neue Agents damit ohne weitere Einstellung aus den GitHub-Releases. Ein selbst eingetragener Schlüssel bleibt erhalten.
+
 ## [0.59.0] - 2026-12-22
 
 Agent-Version: 0.57.0, Bastion Connect: 1.3.1

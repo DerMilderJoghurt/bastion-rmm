@@ -159,6 +159,7 @@ public sealed class AgentReleaseTests : IDisposable
     [Fact]
     public void Ohne_Schluessel_ist_die_Quelle_aus()
     {
+        Assert.True(AgentSourceSettings.Default.Active); // der mitgelieferte Schlüssel ist gültig
         Assert.False(new AgentSourceSettings(true, "a/b", "").Active);
         Assert.False(new AgentSourceSettings(true, "a/b", "AAAA").Active);
         Assert.False(new AgentSourceSettings(false, "a/b", Convert.ToBase64String(new byte[32])).Active);
