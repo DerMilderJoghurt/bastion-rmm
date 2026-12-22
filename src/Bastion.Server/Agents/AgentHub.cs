@@ -78,28 +78,45 @@ public sealed class AgentHub(
     {
         var id = AgentId;
         var now = DateTimeOffset.UtcNow;
-        var before = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => new { a.Hostname, a.AgentVersion, a.SiteId }).FirstOrDefaultAsync();
-        await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s
-            .SetProperty(a => a.Hostname, Clip(inventory.Hostname))
-            .SetProperty(a => a.OsPlatform, Clip(inventory.OsPlatform, 32))
-            .SetProperty(a => a.OsDescription, Clip(inventory.OsDescription))
-            .SetProperty(a => a.OsVersion, Clip(inventory.OsVersion, 64))
-            .SetProperty(a => a.Architecture, Clip(inventory.Architecture, 32))
-            .SetProperty(a => a.CpuModel, Clip(inventory.CpuModel))
-            .SetProperty(a => a.CpuCores, Math.Max(0, inventory.CpuCores))
-            .SetProperty(a => a.TotalMemoryBytes, Math.Max(0, inventory.TotalMemoryBytes))
-            .SetProperty(a => a.AgentVersion, Clip(inventory.AgentVersion, 64))
-            .SetProperty(a => a.LastSeenUtc, now));
-        if (before is not null)
+        // Jeder Teil für sich: Lässt sich einer nicht speichern, bleiben die übrigen und die Verbindung erhalten (ab 0.52.1).
+        // Eine Ausnahme von hier würde der Agent als Verbindungsfehler werten und sich alle paar Sekunden neu verbinden.
+        var failed = new List<string>();
+        async Task Part(string name, Func<Task> save)
         {
-            var target = AuditTarget.Device(id, Clip(inventory.Hostname), before.SiteId);
-            if (before.AgentVersion.Length > 0 && before.AgentVersion != Clip(inventory.AgentVersion, 64))
-                await audit.WriteAsAsync(null, AuditLog.AgentActor, "agent.updated", target, $"{before.AgentVersion} → {Clip(inventory.AgentVersion, 64)}");
-            if (before.Hostname.Length > 0 && before.Hostname != Clip(inventory.Hostname))
-                await audit.WriteAsAsync(null, AuditLog.AgentActor, "device.rename", target, $"vorher {before.Hostname}");
+            try { await save(); }
+            catch (Exception ex) when (!Context.ConnectionAborted.IsCancellationRequested)
+            {
+                logger.LogError(ex, "Agent {AgentId}: Inventar-Teil {Part} nicht gespeichert", id, name);
+                db.ChangeTracker.Clear();
+                failed.Add(name);
+            }
         }
 
-        if (inventory.Details is { } d)
+        await Part("Grunddaten", async () =>
+        {
+            var before = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => new { a.Hostname, a.AgentVersion, a.SiteId }).FirstOrDefaultAsync();
+            await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s
+                .SetProperty(a => a.Hostname, Clip(inventory.Hostname))
+                .SetProperty(a => a.OsPlatform, Clip(inventory.OsPlatform, 32))
+                .SetProperty(a => a.OsDescription, Clip(inventory.OsDescription))
+                .SetProperty(a => a.OsVersion, Clip(inventory.OsVersion, 64))
+                .SetProperty(a => a.Architecture, Clip(inventory.Architecture, 32))
+                .SetProperty(a => a.CpuModel, Clip(inventory.CpuModel))
+                .SetProperty(a => a.CpuCores, Math.Max(0, inventory.CpuCores))
+                .SetProperty(a => a.TotalMemoryBytes, Math.Max(0, inventory.TotalMemoryBytes))
+                .SetProperty(a => a.AgentVersion, Clip(inventory.AgentVersion, 64))
+                .SetProperty(a => a.LastSeenUtc, now));
+            if (before is not null)
+            {
+                var target = AuditTarget.Device(id, Clip(inventory.Hostname), before.SiteId);
+                if (before.AgentVersion.Length > 0 && before.AgentVersion != Clip(inventory.AgentVersion, 64))
+                    await audit.WriteAsAsync(null, AuditLog.AgentActor, "agent.updated", target, $"{before.AgentVersion} → {Clip(inventory.AgentVersion, 64)}");
+                if (before.Hostname.Length > 0 && before.Hostname != Clip(inventory.Hostname))
+                    await audit.WriteAsAsync(null, AuditLog.AgentActor, "device.rename", target, $"vorher {before.Hostname}");
+            }
+        });
+
+        if (inventory.Details is { } d) await Part("Systemangaben", async () =>
         {
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s
                 .SetProperty(a => a.Manufacturer, ClipOrNull(d.Manufacturer, 128))
@@ -118,26 +135,69 @@ public sealed class AgentHub(
                 await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s
                     .SetProperty(a => a.LastUser, ClipOrNull(d.LastUser, 255))
                     .SetProperty(a => a.LastUserSeenUtc, now));
-        }
-        if (inventory.Drives is { } drives)
+        });
+        if (inventory.Drives is { } drives) await Part("Laufwerke", async () =>
         {
             var json = System.Text.Json.JsonSerializer.Serialize(drives.Take(32).Select(x => x with
             {
                 Name = Clip(x.Name, 128), Label = ClipOrNull(x.Label, 128), Format = ClipOrNull(x.Format, 32),
             }));
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.DrivesJson, json));
-        }
+        });
 
-        if (inventory.Network is { } network)
+        if (inventory.Network is { } network) await Part("Netzwerkkarten", async () =>
         {
             var json = System.Text.Json.JsonSerializer.Serialize(network.Take(16).Select(n => n with
             {
                 Name = Clip(n.Name, 128), Mac = Clip(n.Mac, 17), IPv4 = n.IPv4.Take(8).Select(ip => Clip(ip, 15)).ToList(),
             }));
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.NetworkJson, json));
-        }
+        });
 
-        if (inventory.Health is { } health)
+        if (inventory.Software is { } software) await Part("Software", async () =>
+        {
+            var json = SoftwareStore.Serialize(software);
+            var at = DateTimeOffset.UtcNow;
+            await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.SoftwareJson, json).SetProperty(a => a.SoftwareUtc, at));
+        });
+        if (inventory.Services is { } services) await Part("Dienste", async () =>
+        {
+            var json = SoftwareStore.Serialize(services);
+            var at = DateTimeOffset.UtcNow;
+            await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.ServicesJson, json).SetProperty(a => a.ServicesUtc, at));
+        });
+
+        if (inventory.Users is { } localUsers) await Part("Benutzer", async () =>
+        {
+            var json = SoftwareStore.Serialize(localUsers);
+            var at = DateTimeOffset.UtcNow;
+            await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.UsersJson, json).SetProperty(a => a.UsersUtc, at));
+        });
+
+        if (inventory.Roles is { } roles) await Part("Rollen", async () =>
+        {
+            var json = SoftwareStore.Serialize(roles);
+            var at = DateTimeOffset.UtcNow;
+            await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.RolesJson, json).SetProperty(a => a.RolesUtc, at));
+        });
+
+        // Stand der übrigen Reiter (Hyper-V, Terminalserver, Docker, Proxmox, Updates; ab 0.46.0).
+        foreach (var (kind, output) in (inventory.Snapshots ?? new Dictionary<string, string>()).Take(16))
+            await Part(Clip(kind, 32), async () =>
+            {
+                if (output is { Length: <= SnapshotStore.MaxChars } && SnapshotStore.Normalize(kind, output) is { } snapshot)
+                    await SnapshotStore.SaveAsync(db, id, kind, snapshot, DateTimeOffset.UtcNow);
+            });
+
+        if (inventory.Hardware is { } hardware) await Part("Hardware", async () =>
+        {
+            var json = SoftwareStore.Serialize(hardware);
+            var at = DateTimeOffset.UtcNow;
+            await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.HardwareJson, json).SetProperty(a => a.HardwareUtc, at));
+        });
+
+        // Zuletzt, damit der Agent-Status auch zeigt, was hier nicht zu speichern war.
+        if (inventory.Health is { } health) await Part("Zustand", async () =>
         {
             var stored = health.AppUpdateList is not null && health.OsUpdates is not null ? null
                 : await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.HealthJson).FirstOrDefaultAsync();
@@ -146,7 +206,7 @@ public sealed class AgentHub(
             {
                 WindowsUpdate = ClipOrNull(health.WindowsUpdate, 32),
                 RebootReasons = health.RebootReasons?.Take(8).Select(r => Clip(r, 64)).ToList(),
-                Problems = health.Problems?.Take(10).Select(p => p with
+                Problems = AgentProblems.WithFailed(health.Problems, failed, now).Take(10).Select(p => p with
                 {
                     Level = Clip(p.Level, 8), Source = Clip(p.Source, 64), Message = Clip(p.Message, 400), Count = Math.Max(0, p.Count),
                 }).ToList(),
@@ -156,45 +216,7 @@ public sealed class AgentHub(
                 }).ToList(),
             });
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.HealthJson, json));
-        }
-        if (inventory.Software is { } software)
-        {
-            var json = SoftwareStore.Serialize(software);
-            var at = DateTimeOffset.UtcNow;
-            await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.SoftwareJson, json).SetProperty(a => a.SoftwareUtc, at));
-        }
-        if (inventory.Services is { } services)
-        {
-            var json = SoftwareStore.Serialize(services);
-            var at = DateTimeOffset.UtcNow;
-            await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.ServicesJson, json).SetProperty(a => a.ServicesUtc, at));
-        }
-
-        if (inventory.Users is { } localUsers)
-        {
-            var json = SoftwareStore.Serialize(localUsers);
-            var at = DateTimeOffset.UtcNow;
-            await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.UsersJson, json).SetProperty(a => a.UsersUtc, at));
-        }
-
-        if (inventory.Roles is { } roles)
-        {
-            var json = SoftwareStore.Serialize(roles);
-            var at = DateTimeOffset.UtcNow;
-            await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.RolesJson, json).SetProperty(a => a.RolesUtc, at));
-        }
-
-        // Stand der übrigen Reiter (Hyper-V, Terminalserver, Docker, Proxmox, Updates; ab 0.46.0).
-        foreach (var (kind, output) in (inventory.Snapshots ?? new Dictionary<string, string>()).Take(16))
-            if (output is { Length: <= SnapshotStore.MaxChars } && SnapshotStore.Normalize(kind, output) is { } snapshot)
-                await SnapshotStore.SaveAsync(db, id, kind, snapshot, DateTimeOffset.UtcNow);
-
-        if (inventory.Hardware is { } hardware)
-        {
-            var json = SoftwareStore.Serialize(hardware);
-            var at = DateTimeOffset.UtcNow;
-            await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.HardwareJson, json).SetProperty(a => a.HardwareUtc, at));
-        }
+        });
 
         // Erst jetzt, damit die Geräteseite beim Warten auf ein neues Inventar alle Teile vorfindet.
         await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.LastInventoryUtc, now));

@@ -15,7 +15,10 @@ public sealed class LogModel(BastionDbContext db, UserAccess userAccess, AgentAc
     public AgentActionResult? Result { get; private set; }
     public int Lines { get; private set; }
 
-    public async Task<IActionResult> OnGetAsync(Guid id, int? lines, bool download, CancellationToken ct)
+    /// <summary>Gerätename und Zeitpunkt des Abrufs.</summary>
+    public string FileName => $"agent-log-{new string(Device.Hostname.Where(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_').ToArray())}-{DateTime.Now:yyyy-MM-dd_HH-mm}.txt";
+
+    public async Task<IActionResult> OnGetAsync(Guid id, int? lines, CancellationToken ct)
     {
         var agent = await db.Agents.AsNoTracking().Include(a => a.Site).FirstOrDefaultAsync(a => a.Id == id, ct);
         if (agent is null) return NotFound();
@@ -28,11 +31,6 @@ public sealed class LogModel(BastionDbContext db, UserAccess userAccess, AgentAc
         Result = await actions.RunAsync(id, AgentActions.Log, new Dictionary<string, string> { ["lines"] = Lines.ToString() },
             User.Identity?.Name ?? "", ct);
         await audit.WriteAsync("agent.log", agent, $"{Lines} Zeilen", ct, Result.Failure());
-        if (download && Result.Ok)
-        {
-            var name = $"bastion-agent-{new string(agent.Hostname.Where(char.IsAsciiLetterOrDigit).ToArray())}-{DateTime.Now:yyyyMMdd-HHmm}.log";
-            return File(System.Text.Encoding.UTF8.GetBytes(Result.Output ?? ""), "text/plain; charset=utf-8", name);
-        }
         return Page();
     }
 }

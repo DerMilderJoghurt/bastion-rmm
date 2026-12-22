@@ -13,6 +13,11 @@ public static class AgentProblems
             // Den Bericht schickt der Agent über die Verbindung: Kommt er an, sind Verbindungsfehler darin schon behoben.
             && p.Source != "AgentConnectionService").ToList() ?? [];
 
+    /// <summary>Teile des Inventars, die der Server nicht speichern konnte (ab 0.52.1), stehen vor den Meldungen des Agents.</summary>
+    internal static IEnumerable<AgentProblemDto> WithFailed(IReadOnlyList<AgentProblemDto>? reported, IReadOnlyCollection<string> failed, DateTimeOffset now)
+        => failed.Count == 0 ? reported ?? []
+            : [new AgentProblemDto("WARN", "InventoryCollector", $"Vom Server nicht gespeichert: {string.Join(", ", failed)}. Der Grund steht im Server-Log.", 1, now), .. reported ?? []];
+
     /// <summary>Wesentliches fällt aus: Der Agent ist gestört. Sonst ist er nur beeinträchtigt.</summary>
     public static bool IsSevere(AgentProblemDto p) => p.Level is "ERROR" or "CRIT" || p.Source is "AgentUpdater" or "AgentStateStore";
 

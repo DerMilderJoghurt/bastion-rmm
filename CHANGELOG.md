@@ -3,6 +3,20 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.52.1] - 2026-12-22
+
+Agent-Version: 0.51.0, Bastion Connect: 1.1.0 (beide unverändert)
+
+### Behoben
+- **Gerät wechselte alle paar Sekunden zwischen online und offline.** Auslöser war ein Programm, dessen Name in der Windows-Registrierung mit einem unsichtbaren Nullzeichen endet. PostgreSQL lehnte dadurch das ganze Inventar ab, und der Agent baute die Verbindung jedes Mal neu auf. Der Server entfernt solche Zeichen jetzt aus allen Angaben der Agents.
+- Lässt sich ein Teil des Inventars nicht speichern, bleibt das Gerät online und alle übrigen Teile werden übernommen. Der Agent-Status zeigt, was fehlt.
+
+### Neu
+- Agent-Log: Knopf „Kopieren“. „Herunterladen“ speichert genau die angezeigten Zeilen als Textdatei mit Gerätename und Zeitpunkt.
+
+### Hinweis zum Update
+- Nur der Server ändert sich. Die Agents müssen nicht aktualisiert werden.
+
 ## [0.52.0] - 2026-12-22
 
 Agent-Version: 0.51.0, Bastion Connect: 1.1.0

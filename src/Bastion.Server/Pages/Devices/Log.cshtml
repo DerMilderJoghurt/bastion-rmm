@@ -21,7 +21,8 @@
         <a class="button secondary" href="?lines=@Model.Lines">Neu laden</a>
         @if (Model.Result?.Ok == true)
         {
-            <a class="button" href="?lines=@Model.Lines&download=true">Herunterladen</a>
+            <button type="button" class="button secondary" data-log-copy>Kopieren</button>
+            <button type="button" class="button" data-log-save="@Model.FileName">Herunterladen</button>
         }
     </form>
 </div>
@@ -37,4 +38,26 @@ else if (Model.Result is { } r)
         <pre class="log-view" data-log>@(string.IsNullOrEmpty(r.Output) ? "(leer)" : r.Output)</pre>
     </section>
 }
-<script>document.querySelector('[data-log]')?.scrollTo(0, 1e9);</script>
+<script>
+    (() => {
+        const log = document.querySelector('[data-log]');
+        if (!log) return;
+        log.scrollTo(0, 1e9);
+        const lines = () => log.textContent.trimEnd() + '\n';
+        document.querySelector('[data-log-copy]').addEventListener('click', async () => {
+            let ok = false;
+            try { await navigator.clipboard.writeText(lines()); ok = true; }
+            catch { // ohne HTTPS: über die Markierung
+                getSelection().selectAllChildren(log); ok = document.execCommand('copy'); getSelection().removeAllRanges();
+            }
+            window.bastionToast?.(ok ? 'Log kopiert.' : 'Kopieren hat nicht geklappt.', ok ? 'ok' : 'error', 2500);
+        });
+        const save = document.querySelector('[data-log-save]');
+        save.addEventListener('click', () => {
+            const a = document.createElement('a'); // genau die angezeigten Zeilen, ohne das Gerät noch einmal zu fragen
+            a.href = URL.createObjectURL(new Blob([lines().replace(/\n/g, '\r\n')], { type: 'text/plain;charset=utf-8' }));
+            a.download = save.dataset.logSave; a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        });
+    })();
+</script>

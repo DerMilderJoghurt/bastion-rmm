@@ -122,7 +122,7 @@ builder.Services.AddSignalR(o =>
     o.ClientTimeoutInterval = TimeSpan.FromSeconds(45);
     // Inventar mit Software-Liste (Linux: oft über 1000 Pakete) passt so in eine Nachricht.
     o.MaximumReceiveMessageSize = 4 * 1024 * 1024;
-});
+}).AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new CleanTextConverter()));
 builder.Services.AddSingleton<AgentConnectionTracker>();
 builder.Services.AddSingleton<OfflineSettings>();
 builder.Services.AddSingleton<PublicIpSettings>();

@@ -78,7 +78,7 @@ public static class SnapshotStore
         return (row?.DataJson, row?.AtUtc);
     }
 
-    private static T Read<T>(string json) => JsonSerializer.Deserialize<T>(json, JsonSerializerOptions.Web) ?? throw new JsonException();
+    private static T Read<T>(string json) => JsonSerializer.Deserialize<T>(json, CleanTextConverter.Web) ?? throw new JsonException();
     private static string Write<T>(T value) => JsonSerializer.Serialize(value, JsonSerializerOptions.Web);
     private static string List<T>(string json, int max) => Write(Read<List<T>>(json).Take(max));
 }
