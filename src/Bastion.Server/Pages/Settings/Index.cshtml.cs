@@ -91,7 +91,7 @@ public sealed class IndexModel(BastionDbContext db, AuditLog audit) : PageModel
         field.Platform = platform;
         field.Mask = mask;
         field.Options = opts;
-        try { field.DefaultValue = CustomFieldRules.Normalize(field, input.DefaultValue); }
+        try { field.DefaultValue = field.Type == "password" ? "" : CustomFieldRules.Normalize(field, input.DefaultValue); }
         catch (ArgumentException e) { return await FailAsync("Standardwert: " + e.Message); }
         field.Description = Validation.Clean(input.Description, 500);
         if (input.Id is null) db.CustomFields.Add(field);

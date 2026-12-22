@@ -148,12 +148,14 @@
     const d = document.querySelector('[data-cf-dialog]');
     const $ = s => d.querySelector(s);
     const type = $('[data-cf-type]'), target = $('[data-cf-target]');
-    const Hints = { text: '', number: 'Zahl', bool: 'Ja oder Nein', list: 'einer der Einträge', date: 'TT.MM.JJJJ' };
+    const Hints = { text: '', number: 'Zahl', bool: 'Ja oder Nein', list: 'einer der Einträge', date: 'TT.MM.JJJJ', password: '' };
     const sync = () => {
         $('[data-cf-options-wrap]').hidden = type.value !== 'list';
         $('[data-cf-mask-wrap]').hidden = type.value !== 'text';
         $('[data-cf-platform-wrap]').hidden = target.value !== 'device';
         $('[data-cf-default]').placeholder = Hints[type.value];
+        // Passwörter haben keinen Standardwert.
+        $('[data-cf-default]').closest('label').hidden = type.value === 'password';
     };
     type.addEventListener('change', sync);
     target.addEventListener('change', sync);

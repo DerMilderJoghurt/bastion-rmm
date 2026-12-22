@@ -24,7 +24,7 @@ public static partial class CustomFieldRules
 
     public static readonly IReadOnlyDictionary<string, string> Types = new Dictionary<string, string>
     {
-        ["text"] = "Text", ["number"] = "Zahl", ["bool"] = "Ja/Nein", ["list"] = "Auswahl", ["date"] = "Datum",
+        ["text"] = "Text", ["number"] = "Zahl", ["bool"] = "Ja/Nein", ["list"] = "Auswahl", ["date"] = "Datum", ["password"] = "Passwort",
     };
 
     public static readonly IReadOnlyDictionary<string, string> Platforms = new Dictionary<string, string>
@@ -63,6 +63,7 @@ public static partial class CustomFieldRules
     {
         var v = (raw ?? "").Trim();
         if (v.Length == 0) return "";
+        if (field.Type == "password") v = raw!;
         switch (field.Type)
         {
             case "number":
@@ -78,6 +79,10 @@ public static partial class CustomFieldRules
             case "list":
                 var hit = field.Options.FirstOrDefault(o => o.Equals(v, StringComparison.OrdinalIgnoreCase));
                 return hit ?? throw new ArgumentException($"„{v}“ steht nicht in der Auswahl von „{field.Name}“.");
+            case "password":
+                // Passwörter unverändert (auch Leerzeichen am Rand), nur die Länge begrenzen.
+                raw ??= "";
+                return raw.Length <= 500 ? raw : throw new ArgumentException($"„{field.Name}“: höchstens 500 Zeichen.");
             case "date":
                 if (!TryDate(v, out var d)) throw new ArgumentException($"„{field.Name}“ erwartet ein Datum (TT.MM.JJJJ).");
                 return d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -117,6 +122,7 @@ public static partial class CustomFieldRules
     public static string Display(CustomFieldEntity field, string value) => field.Type switch
     {
         "bool" => value == "true" ? "Ja" : "Nein",
+        "password" => "••••••••",
         "number" when TryNumber(value, out var n) => n.ToString(CultureInfo.GetCultureInfo("de-DE")),
         "date" when TryDate(value, out var d) => d.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture),
         _ => value,

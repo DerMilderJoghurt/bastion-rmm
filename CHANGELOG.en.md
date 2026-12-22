@@ -3,6 +3,14 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.30.0] - 2026-12-22
+
+### Added
+- Custom fields: new type "Password". The value is stored encrypted, shown masked and can be revealed with the eye icon (masked again after 30 seconds). Anyone who may edit the customer or device may reveal it; this is logged in the activity feed, the password itself never. Passwords have no default value and cannot be used as assignment filters.
+
+### Changed
+- Custom fields on customers, sites and devices: values can only be changed after clicking the pencil (or double-clicking the row) and are saved with the check mark (Enter), × or Esc cancels. Yes/no is a switch and afterwards shown as a YES or NO badge. The table shows the type and time of the last change; the bin removes the own value so the inherited one applies again.
+
 ## [0.29.0] - 2026-12-22
 
 ### Added

@@ -119,6 +119,9 @@ public sealed class AssignmentEvaluator(IReadOnlyDictionary<Guid, RuleDefinition
         var actual = d.Custom?.GetValueOrDefault(id);
         switch (type)
         {
+            case "password":
+                // Passwörter sind verschlüsselt und taugen nicht als Filter.
+                return false;
             case "bool":
                 // Nicht gesetzt zählt als „Nein“.
                 return (actual == "true") == !string.Equals(value, "false", StringComparison.OrdinalIgnoreCase);

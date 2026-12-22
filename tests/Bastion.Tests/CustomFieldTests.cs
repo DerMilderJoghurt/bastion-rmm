@@ -66,6 +66,9 @@ public class CustomFieldTests
         Assert.True(M(Cond("custom", "in", "Silber, Gold", list.ToString())));
         Assert.True(M(Cond("custom", "empty", "", text.ToString()), new Dictionary<Guid, string>()));
         Assert.False(M(Cond("custom", "eq", "x", Guid.NewGuid().ToString())));                            // unbekanntes Feld trifft nie
+        var pw = Guid.NewGuid();
+        types[pw] = "password";
+        Assert.False(M(Cond("custom", "notempty", "", pw.ToString()), new Dictionary<Guid, string> { [pw] = "verschlüsselt" }));
     }
 
     [Fact]
@@ -96,6 +99,9 @@ public class CustomFieldTests
         Assert.Equal("12345", CustomFieldRules.Normalize(plz, " 12345 "));
         Assert.Throws<ArgumentException>(() => CustomFieldRules.Normalize(plz, "1234"));
         Assert.Equal("", CustomFieldRules.Normalize(plz, "  "));
+        var pw = new CustomFieldEntity { Type = "password", Mask = "x" };
+        Assert.Equal(" geheim ", CustomFieldRules.Normalize(pw, " geheim "));   // unverändert, Maske gilt nicht
+        Assert.Equal("••••••••", CustomFieldRules.Display(pw, "egal"));
         Assert.NotNull(CustomFieldRules.CheckMask("[0-9"));
         Assert.True(CustomFieldRules.ValidTechName("BackupZiel_2"));
         Assert.False(CustomFieldRules.ValidTechName("2Backup"));

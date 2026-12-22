@@ -3,9 +3,17 @@
 @{
     var hint = Model.Scope switch { "customer" => "Gilt für alle Geräte des Kunden, solange Standort oder Gerät nichts anderes festlegen.",
         "site" => "Gilt für alle Geräte des Standorts, solange das Gerät nichts anderes festlegt.", _ => "Ein hier festgelegter Wert hat Vorrang vor Standort, Kunde und Standardwert." };
+    // Passwörter kommen nie ins HTML, nur „festgelegt“ und die Herkunft.
+    var rows = Model.Rows.Select(r => new
+    {
+        id = r.Field.Id, name = r.Field.Name, description = r.Field.Description, type = r.Field.Type,
+        typeLabel = CustomFieldRules.Types[r.Field.Type], options = r.Field.Options,
+        own = r.Own, ownSet = r.OwnSet, display = r.OwnSet ? CustomFieldRules.Display(r.Field, r.Own) : "", updated = r.Updated,
+        inherited = r.Inherited, inheritedFrom = r.InheritedFrom, inheritedScope = r.InheritedScope, inheritedTarget = r.InheritedTarget,
+    });
 }
 @if (Model.CanEdit) { @Html.AntiForgeryToken() }
-<section class="card cf-panel" data-cf-panel data-scope="@Model.Scope" data-target="@Model.TargetId">
+<section class="card cf-panel" data-cf-panel data-scope="@Model.Scope" data-target="@Model.TargetId" data-can-edit="@(Model.CanEdit ? "1" : "")">
     <div class="card-head"><h2>Eigene Felder</h2></div>
     @if (Model.Rows.Count == 0)
     {
@@ -14,72 +22,13 @@
     else
     {
         <p class="muted fine cf-hint">@hint</p>
+        <script type="application/json" data-cf-rows>@Html.Raw(System.Text.Json.JsonSerializer.Serialize(rows, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)).Replace("</", "<\\/"))</script>
         <div class="table-scroll">
             <table class="devices cf-table">
-                <thead><tr><th>Feld</th><th>Wert</th><th>Ohne eigenen Wert gilt</th></tr></thead>
-                <tbody>
-                @foreach (var r in Model.Rows)
-                {
-                    var f = r.Field;
-                    <tr data-field="@f.Id">
-                        <td class="cf-name">@f.Name@if (f.Description.Length > 0) { <div class="muted fine">@f.Description</div> }</td>
-                        <td class="cf-value">
-                            @if (!Model.CanEdit)
-                            {
-                                @(r.Own.Length == 0 ? "–" : CustomFieldRules.Display(f, r.Own))
-                            }
-                            else if (f.Type == "bool")
-                            {
-                                <select class="select" data-cf-input>
-                                    <option value="" selected="@(r.Own == "")">nicht festgelegt</option>
-                                    <option value="true" selected="@(r.Own == "true")">Ja</option>
-                                    <option value="false" selected="@(r.Own == "false")">Nein</option>
-                                </select>
-                            }
-                            else if (f.Type == "list")
-                            {
-                                <select class="select" data-cf-input>
-                                    <option value="" selected="@(r.Own == "")">nicht festgelegt</option>
-                                    @foreach (var o in f.Options) { <option selected="@(r.Own == o)">@o</option> }
-                                </select>
-                            }
-                            else if (f.Type == "date")
-                            {
-                                <input type="date" value="@r.Own" data-cf-input />
-                            }
-                            else
-                            {
-                                <input type="text" inputmode="@(f.Type == "number" ? "decimal" : "text")" maxlength="2000" value="@(f.Type == "number" && r.Own.Length > 0 ? CustomFieldRules.Display(f, r.Own) : r.Own)" placeholder="nicht festgelegt" data-cf-input autocomplete="off" />
-                            }
-                        </td>
-                        <td class="muted">@if (r.Inherited is null) { <span>–</span> } else { <span>@r.Inherited</span> <span class="badge">@r.InheritedFrom</span> }</td>
-                    </tr>
-                }
-                </tbody>
+                <thead><tr><th>Feld</th><th>Typ</th><th>Wert</th><th>Geändert</th><th></th></tr></thead>
+                <tbody data-cf-body></tbody>
             </table>
         </div>
     }
 </section>
-<script>
-(() => {
-    const panel = document.currentScript.previousElementSibling;
-    if (!panel || panel.dataset.cfBound) return;
-    panel.dataset.cfBound = '1';
-    const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
-    async function save(input) {
-        const tr = input.closest('tr');
-        if (input.dataset.saved === input.value) return;
-        const body = new URLSearchParams({ scope: panel.dataset.scope, targetId: panel.dataset.target, fieldId: tr.dataset.field, value: input.value });
-        const res = await fetch('/custom-field-value', { method: 'POST', headers: { RequestVerificationToken: token, Accept: 'application/json' }, body });
-        const r = res.ok ? await res.json() : { ok: false, message: 'Fehler ' + res.status };
-        if (r.ok) { input.dataset.saved = input.value = (input.tagName === 'INPUT' && input.type !== 'date' ? r.display : r.value); input.classList.remove('invalid'); }
-        else input.classList.add('invalid');
-        window.bastionToast?.(r.message, r.ok ? 'ok' : 'error');
-    }
-    panel.querySelectorAll('[data-cf-input]').forEach(i => {
-        i.dataset.saved = i.value;
-        i.addEventListener('change', () => save(i));
-        i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); i.blur(); } });
-    });
-})();
-</script>
+<script src="~/js/customfields.js" asp-append-version="true"></script>

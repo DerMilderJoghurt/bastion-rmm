@@ -46,7 +46,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
             .Select(c => new { id = c.Id, name = c.Name, sites = c.Sites.OrderBy(s => s.Name).Select(s => new { id = s.Id, name = s.Name }).ToList() })
             .ToListAsync(ct);
         var visible = UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView);
-        var customFields = await db.CustomFields.AsNoTracking().OrderBy(f => f.Name)
+        var customFields = await db.CustomFields.AsNoTracking().Where(f => f.Type != "password").OrderBy(f => f.Name)
             .Select(f => new { id = f.Id, name = f.Name, type = f.Type, options = f.Options }).ToListAsync(ct);
         DataJson = JsonSerializer.Serialize(new
         {
@@ -193,7 +193,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
         {
             if (!Guid.TryParse(key, out var fid)) return [];
             var f = await db.CustomFields.AsNoTracking().FirstOrDefaultAsync(x => x.Id == fid, ct);
-            if (f is null) return [];
+            if (f is null || f.Type == "password") return [];
             if (f.Type == "list") return f.Options;
             var used = await db.CustomFieldValues.AsNoTracking().Where(v => v.FieldId == fid).Select(v => v.Value).Distinct().Take(5000).ToListAsync(ct);
             return D(used.Append(f.DefaultValue).Select(v => v.Length == 0 ? v : CustomFields.CustomFieldRules.Display(f, v)));

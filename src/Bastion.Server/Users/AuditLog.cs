@@ -105,6 +105,7 @@ public sealed class AuditLog(BastionDbContext db, IHttpContextAccessor http, Tim
         "customfield.delete" => "Eigenes Feld gelöscht",
         "customfield.value" => "Eigenes Feld gesetzt",
         "customfield.category" => "Kategorie eigener Felder",
+        "customfield.reveal" => "Passwort eines eigenen Felds eingeblendet",
         "assignment.update" => "Zuweisung geändert",
         "assignment.duplicate" => "Zuweisung dupliziert",
         "assignment.delete" => "Zuweisung gelöscht",

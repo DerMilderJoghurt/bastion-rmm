@@ -3,6 +3,14 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.30.0] - 2026-12-22
+
+### Neu
+- Eigene Felder: neuer Typ „Passwort“. Der Wert liegt verschlüsselt in der Datenbank, wird verdeckt angezeigt und lässt sich über das Auge einblenden (nach 30 Sekunden wieder verdeckt). Einblenden darf, wer Kunde bzw. Gerät bearbeiten darf; es steht im Activity Feed, das Passwort selbst nie. Passwörter haben keinen Standardwert und taugen nicht als Filter in Zuweisungen.
+
+### Geändert
+- Eigene Felder an Kunde, Standort und Gerät: Werte ändert man erst nach Klick auf den Stift (oder Doppelklick auf die Zeile) und speichert mit dem Haken (Enter), × bzw. Esc bricht ab. Ja/Nein ist dabei ein Schalter und wird danach als Badge JA oder NEIN angezeigt. Die Tabelle zeigt Typ und Zeitpunkt der letzten Änderung; der Papierkorb entfernt den eigenen Wert, danach gilt wieder der geerbte.
+
 ## [0.29.0] - 2026-12-22
 
 ### Neu
