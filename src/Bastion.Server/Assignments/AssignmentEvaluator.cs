@@ -303,7 +303,7 @@ public static class AssignmentLoader
         }
         return rows.Select(a => new DeviceFacts(
             a.Id, a.Hostname,
-            new AgentEntity { OsPlatform = a.OsPlatform, DeviceType = a.DeviceType, DeviceTypeOverride = a.DeviceTypeOverride }.EffectiveDeviceType,
+            ClassOf(a.OsPlatform, a.DeviceType, a.DeviceTypeOverride),
             a.OsDescription, a.Manufacturer, a.Model, a.Domain, a.Tags, a.CustomerId, a.Customer, a.SiteId, a.Site,
             ParseSoftware(a.SoftwareJson), ParseServices(a.ServicesJson), ParseRoles(a.RolesJson),
             a.IsLaptop, a.AdOu, CustomOf(a.Id, a.CustomerId, a.SiteId, a.OsPlatform),
@@ -316,6 +316,17 @@ public static class AssignmentLoader
         try { return (JsonSerializer.Deserialize<List<SoftwareDto>>(json, JsonSerializerOptions.Web) ?? []).Select(s => (s.Name, s.Version)).ToList(); }
         catch (JsonException) { return []; }
     }
+
+    /// <summary>
+    /// Geräteklasse für Zuweisungen (ab 0.58.0): Mac und Linux sind eigene Klassen, nur Windows teilt sich in Workstation und Server.
+    /// Anderswo in Bastion gilt ein Linux-Gerät weiter als Server (z. B. bei der Offline-Überwachung).
+    /// </summary>
+    internal static string? ClassOf(string? platform, string? type, string? typeOverride) => platform switch
+    {
+        "macos" => "Mac",
+        "linux" => "Linux",
+        _ => AgentEntity.Normalize(typeOverride ?? type),
+    };
 
     /// <summary>Rollen mit internem Namen und Anzeigenamen, damit beides als Filterwert passt.</summary>
     internal static IReadOnlyList<string> ParseRoles(string? json)

@@ -64,19 +64,27 @@ public class InfrastructureTests
         Assert.DoesNotContain("seen", v.Keys);
     }
 
+    [Theory]
+    [InlineData("Geschützt", "Geschützt", "Geschützt")]
+    [InlineData("Geschützt", "Angehalten", "Angehalten")]
+    [InlineData("Nicht geschützt", "Unbekannt", "Nicht geschützt")]
+    public void BitLocker_Overall(string a, string b, string expected) => Assert.Equal(expected, InfraDevices.Overall([a, b]));
+
     [Fact]
-    public void BitLocker_OneRowPerDriveAndMissingKeysStandOut()
+    public void BitLocker_OneRowPerDeviceAndMissingKeysStandOut()
     {
-        var rows = InfraDevices.BitLocker(new AgentEntity(),
+        var v = InfraDevices.BitLocker(new AgentEntity(),
         [
             new("D:", "Daten", true, "XTS-AES 128", false, Now), new("C:", "System", true, "XTS-AES 128", false, Now), new("C:", "System", true, "XTS-AES 128", true, Now), new("E:", null, false, null, false, Now),
         ]);
 
-        Assert.Equal(["C:", "D:", "E:"], rows.Select(r => r["drive"]));
-        Assert.Equal(["Hinterlegt", "Fehlt", "Nicht nötig"], rows.Select(r => r["key"]));
-        Assert.Equal(["Geschützt", "Geschützt", "Nicht geschützt"], rows.Select(r => r["protection"]));
+        // Ein Gerät ist eine Zeile, auch wenn ein Laufwerk mehrere Schlüssel hat.
+        Assert.Equal("C: Geschützt, D: Geschützt, E: Nicht geschützt", v["drive"]);
+        Assert.Equal("Teilweise geschützt", v["protection"]);
+        Assert.Equal("Fehlt", v["key"]);
+        Assert.Equal("XTS-AES 128", v["method"]);
 
-        var none = Assert.Single(InfraDevices.BitLocker(new AgentEntity(), []));
+        var none = InfraDevices.BitLocker(new AgentEntity(), []);
         Assert.Equal("Unbekannt", none["protection"]);
         Assert.Equal("Unbekannt", none["key"]);
     }

@@ -7,7 +7,7 @@ using Microsoft.Win32;
 
 namespace Bastion.Agent.Actions;
 
-/// <summary>Installierte Anwendungen (Windows: Uninstall-Schlüssel für Maschine und angemeldete Benutzer; Linux: dpkg bzw. rpm).</summary>
+/// <summary>Installierte Anwendungen (Windows: Uninstall-Schlüssel für Maschine und angemeldete Benutzer; Linux: dpkg bzw. rpm; Mac: Apps und Homebrew).</summary>
 public static class SoftwareActions
 {
     private const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
@@ -15,12 +15,15 @@ public static class SoftwareActions
 
     /// <summary>Für die Inventarisierung: Liste oder null, wenn das System nicht unterstützt wird.</summary>
     public static IReadOnlyList<SoftwareDto>? Collect()
-        => OperatingSystem.IsWindows() ? WindowsList() : OperatingSystem.IsLinux() ? LinuxList() : null;
+        => OperatingSystem.IsWindows() ? WindowsList() : OperatingSystem.IsLinux() ? WithAgent(LinuxList()) : OperatingSystem.IsMacOS() ? WithAgent(MacSoftware.List()) : null;
+
+    /// <summary>Der Agent selbst steht in keiner Paketdatenbank (ab 0.56.0). Unter Windows hat er einen Eintrag in der Registrierung.</summary>
+    private static List<SoftwareDto> WithAgent(List<SoftwareDto> list) => [.. list, Platform.InstalledProgram.Entry()];
 
     public static AgentActionResult List()
     {
         var list = Collect();
-        if (list is null) return new AgentActionResult(false, "Die Software-Liste gibt es bisher nur unter Windows und Linux.");
+        if (list is null) return new AgentActionResult(false, "Die Software-Liste gibt es auf diesem System nicht.");
         return new AgentActionResult(true, $"{list.Count} Anwendungen", JsonSerializer.Serialize(list, JsonSerializerOptions.Web));
     }
 

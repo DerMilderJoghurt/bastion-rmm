@@ -92,7 +92,7 @@ public sealed partial class DetailsModel
             await audit.WriteAsync("device.inventory", agent, ct: ct, error: error);
             return new JsonResult(new { ok = false, message = error });
         }
-        await hub.Clients.Group(AgentHub.GroupFor(id)).RequestInventory();
+        await hub.RequestInventoryAsync(tracker, id);
         await audit.WriteAsync("device.inventory", agent, ct: ct);
         return new JsonResult(new { ok = true, message = "Inventarisierung läuft.", at = agent.LastInventoryUtc });
     }
@@ -100,8 +100,8 @@ public sealed partial class DetailsModel
     /// <summary>Zeitpunkt des letzten Inventars; die Seite wartet damit auf das angeforderte.</summary>
     public async Task<IActionResult> OnGetInventoryStateAsync(Guid id, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesInventory, track: false, ct);
-        return agent is null ? denied! : new JsonResult(new { at = agent.LastInventoryUtc, online = tracker.IsConnected(id) });
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesView, track: false, ct);
+        return agent is null ? denied! : new JsonResult(new { at = agent.LastInventoryUtc, online = tracker.IsConnected(id), running = tracker.IsInventorying(id, DateTimeOffset.UtcNow) });
     }
 
     public async Task<IActionResult> OnPostPowerAsync(Guid id, string? mode, int delay, string? message, CancellationToken ct)
@@ -223,7 +223,7 @@ public sealed partial class DetailsModel
         if (PendingUpdate is null) return Done(id, new(true, $"Der Agent ist aktuell ({agent.AgentVersion})."));
         if (!tracker.IsConnected(id)) return await FailedAsync("agent.update", agent, "Das Gerät ist offline. Es aktualisiert sich beim nächsten Verbinden von selbst.", ct);
         // Das Inventar löst auf dem Server das signierte Update-Angebot aus.
-        await hub.Clients.Group(AgentHub.GroupFor(id)).RequestInventory();
+        await hub.RequestInventoryAsync(tracker, id);
         await audit.WriteAsync("agent.update", agent, $"{agent.AgentVersion} → {PendingUpdate}", ct);
         return Done(id, new(true, $"Update auf {PendingUpdate} angefordert. Der Agent startet danach neu und ist kurz offline."));
     }
@@ -258,7 +258,7 @@ public sealed partial class DetailsModel
         if (timezone is null || !TimeZones.Contains(timezone)) return BadRequest();
         var result = await actions.RunAsync(id, AgentActions.TimeZone, new Dictionary<string, string> { ["timezone"] = timezone }, CurrentUser, ct);
         await audit.WriteAsync("device.timezone", agent, timezone, ct, result.Failure());
-        if (result.Ok) await hub.Clients.Group(AgentHub.GroupFor(id)).RequestInventory();
+        if (result.Ok) await hub.RequestInventoryAsync(tracker, id);
         return Done(id, result);
     }
 

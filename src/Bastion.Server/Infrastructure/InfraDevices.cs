@@ -11,7 +11,7 @@ using Microsoft.Extensions.Options;
 namespace Bastion.Server.Infrastructure;
 
 /// <summary>Eine Zeile in Hardware, BitLocker oder Netzwerk. Values sind Zahlen oder Texte, fehlende Angaben fehlen auch hier.</summary>
-public sealed record InfraRow(Guid Id, string Name, bool Server, bool? Laptop, bool Online, string? Customer, Guid? CustomerId, string? Site, IReadOnlyDictionary<string, object> Values);
+public sealed record InfraRow(Guid Id, string Name, bool Server, bool? Laptop, bool Online, string? Customer, Guid? CustomerId, string? Site, IReadOnlyDictionary<string, object> Values, bool Manage = false);
 
 /// <summary>Die Geräte, die ein Benutzer in einem Bereich der Infrastruktur sehen darf, und ihre Zeilen (ab 0.56.0).</summary>
 public sealed class InfraDevices(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options)
@@ -65,12 +65,12 @@ public sealed class InfraDevices(BastionDbContext db, AgentConnectionTracker tra
                 .ToLookup(k => k.AgentId, k => new Volume(k.Drive, k.Label, k.Protected, k.Method, k.HasKey, k.LastSeenUtc, k.State))
             : null;
         var cutoff = DateTimeOffset.UtcNow - options.Value.OfflineAfter;
-        var rows = found.OrderBy(f => f.Agent.Hostname, StringComparer.OrdinalIgnoreCase).SelectMany(f =>
+        var rows = found.OrderBy(f => f.Agent.Hostname, StringComparer.OrdinalIgnoreCase).Select(f =>
         {
             var a = f.Agent;
-            var values = volumes is not null ? BitLocker(a, volumes[a.Id]) : [hardware ? Hardware(a, custom!.Values(a, f.CustomerId)) : Network(a)];
-            return values.Select(v => new InfraRow(a.Id, a.Hostname, a.EffectiveDeviceType == "Server", a.IsLaptop, tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff,
-                f.Customer, f.CustomerId, f.Site, v));
+            var values = volumes is not null ? BitLocker(a, volumes[a.Id]) : hardware ? Hardware(a, custom!.Values(a, f.CustomerId)) : Network(a);
+            return new InfraRow(a.Id, a.Hostname, a.EffectiveDeviceType == "Server", a.IsLaptop, tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff,
+                f.Customer, f.CustomerId, f.Site, values, bitLocker && access.Has(Permissions.BitLockerManage, f.CustomerId));
         }).ToList();
         return (rows, custom?.Catalog ?? []);
     }
@@ -113,26 +113,40 @@ public sealed class InfraDevices(BastionDbContext db, AgentConnectionTracker tra
 
     public sealed record Volume(string Drive, string? Label, bool? Protected, string? Method, bool HasKey, DateTimeOffset Seen, string? State = null);
 
-    /// <summary>Eine Zeile je Laufwerk. Ohne gemeldete Laufwerke bleibt eine Zeile für das Gerät, damit es in der Liste nicht fehlt.</summary>
-    internal static IReadOnlyList<Dictionary<string, object>> BitLocker(AgentEntity a, IEnumerable<Volume> volumes)
+    /// <summary>
+    /// Ein Gerät mit allen Laufwerken in einer Zeile (ab 0.58.0). Je Laufwerk zählt nur die neueste Meldung. „drives“ ist für die
+    /// Anzeige, die übrigen Werte fassen zusammen und dienen zum Filtern und Sortieren.
+    /// </summary>
+    internal static Dictionary<string, object> BitLocker(AgentEntity a, IEnumerable<Volume> volumes)
     {
-        var rows = volumes.GroupBy(x => x.Drive, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase).Select(g =>
+        var drives = volumes.GroupBy(x => x.Drive, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase).Select(g =>
         {
             var latest = g.MaxBy(x => x.Seen)!;
-            var v = new Dictionary<string, object> { ["drive"] = g.Key, ["protection"] = Protection(latest.Protected, latest.State), ["seen"] = latest.Seen.ToUnixTimeMilliseconds() };
-            Put(v, "label", latest.Label);
-            Put(v, "method", latest.Method);
             // Ein unverschlüsseltes Laufwerk braucht keinen Schlüssel.
-            v["key"] = g.Any(x => x.HasKey) ? "Hinterlegt" : latest.Protected == true || latest.State is BitLockerStates.Suspended or BitLockerStates.Encrypting or BitLockerStates.EncryptPaused ? "Fehlt" : "Nicht nötig";
-            return v;
+            var key = g.Any(x => x.HasKey) ? "Hinterlegt" : latest.Protected == true || latest.State is BitLockerStates.Suspended or BitLockerStates.Encrypting or BitLockerStates.EncryptPaused ? "Fehlt" : "Nicht nötig";
+            return new { drive = g.Key, label = latest.Label, protection = Protection(latest.Protected, latest.State), method = latest.Method, key, latest.Seen };
         }).ToList();
-        if (rows.Count == 0)
+        if (drives.Count == 0)
         {
             var system = HealthStore.Parse(a.HealthJson)?.Security?.BitLocker;
-            rows.Add(new() { ["protection"] = Protection(system), ["key"] = system == false ? "Nicht nötig" : "Unbekannt" });
+            return new() { ["protection"] = Protection(system), ["key"] = system == false ? "Nicht nötig" : "Unbekannt" };
         }
-        return rows;
+        var v = new Dictionary<string, object>
+        {
+            ["drives"] = drives.Select(d => new { d.drive, d.label, d.protection }).ToList(),
+            ["drive"] = string.Join(", ", drives.Select(d => $"{d.drive} {d.protection}")),
+            ["protection"] = Overall(drives.Select(d => d.protection).ToList()),
+            ["key"] = drives.Any(d => d.key == "Fehlt") ? "Fehlt" : drives.Any(d => d.key == "Hinterlegt") ? "Hinterlegt" : "Nicht nötig",
+            ["seen"] = drives.Max(d => d.Seen).ToUnixTimeMilliseconds(),
+        };
+        Put(v, "method", string.Join(", ", drives.Select(d => d.method).Where(m => !string.IsNullOrWhiteSpace(m)).Distinct()));
+        return v;
     }
+
+    /// <summary>Schutz des ganzen Geräts: Was gerade läuft oder angehalten ist, geht vor.</summary>
+    internal static string Overall(IReadOnlyList<string> drives)
+        => new[] { "Angehalten", "Wird entschlüsselt", "Wird verschlüsselt" }.FirstOrDefault(drives.Contains)
+           ?? (drives.Distinct().Count() == 1 ? drives[0] : drives.Contains("Geschützt") ? "Teilweise geschützt" : "Nicht geschützt");
 
     internal static string Protection(bool? on, string? state = null) => state switch
     {

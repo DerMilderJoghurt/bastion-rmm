@@ -48,21 +48,21 @@ public sealed class AgentUninstaller(
 
         var installDir = Path.GetDirectoryName(installed)!;
         var dataDir = options.Value.DataDirectory;
-        var script = OperatingSystem.IsWindows()
-            ? WindowsScript(installDir, dataDir)
-            : OperatingSystem.IsMacOS() ? MacScript(installDir, dataDir) : LinuxScript(installDir, dataDir);
-
-        var path = Path.Combine(Path.GetTempPath(), $"bastion-uninstall-{Guid.NewGuid():N}" + (OperatingSystem.IsWindows() ? ".cmd" : ".sh"));
-        await File.WriteAllTextAsync(path, script, OperatingSystem.IsWindows() ? Encoding.ASCII : new UTF8Encoding(false));
-        logger.LogInformation("Starte Deinstallation über {Script}", path);
-
-        var psi = OperatingSystem.IsWindows()
-            ? new ProcessStartInfo("cmd.exe", ["/d", "/c", path])
-            : new ProcessStartInfo("/bin/sh", [path]);
-        psi.UseShellExecute = false;
-        psi.CreateNoWindow = true;
-        Process.Start(psi)?.Dispose();
+        logger.LogInformation("Starte Deinstallation");
+        if (OperatingSystem.IsWindows()) StartWindowsScript(installDir, dataDir, Path.GetTempPath());
+        else Start(OperatingSystem.IsMacOS() ? MacScript(installDir, dataDir) : LinuxScript(installDir, dataDir), Path.GetTempPath(), ".sh", new UTF8Encoding(false), "/bin/sh");
+        await Task.CompletedTask;
         // Das Skript stoppt den Dienst selbst; unter Windows überlebt es das, unter Linux/macOS stoppt es ihn zuletzt.
+    }
+
+    internal static void StartWindowsScript(string installDir, string dataDir, string temp)
+        => Start(WindowsScript(installDir, dataDir), temp, ".cmd", Encoding.ASCII, "cmd.exe", "/d", "/c");
+
+    private static void Start(string script, string temp, string extension, Encoding encoding, string shell, params string[] args)
+    {
+        var path = Path.Combine(temp, $"bastion-uninstall-{Guid.NewGuid():N}{extension}");
+        File.WriteAllText(path, script, encoding);
+        Process.Start(new ProcessStartInfo(shell, [.. args, path]) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = temp })?.Dispose();
     }
 
     /// <summary>Windows: Kindprozesse überleben das Stoppen des Dienstes, daher erst stoppen, dann löschen.</summary>
@@ -75,6 +75,7 @@ public sealed class AgentUninstaller(
             timeout /t 3 /nobreak >nul
             net stop BastionAgent >nul 2>&1
             sc.exe delete BastionAgent >nul 2>&1
+            reg.exe delete "HKLM\{Platform.InstalledProgram.RegistryPath}" /f /reg:64 >nul 2>&1
             timeout /t 3 /nobreak >nul
             rmdir /s /q "{installDir}"
             rmdir /s /q "{dataDir}"

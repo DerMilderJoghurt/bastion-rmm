@@ -14,6 +14,8 @@ switch (args.FirstOrDefault())
     case AgentUpdater.VersionCommand:
         Console.WriteLine(InventoryCollector.AgentVersion);
         return 0;
+    case InstalledProgram.UninstallCommand:
+        return InstalledProgram.RunUninstall(AgentPaths.DefaultDataDirectory());
     case AgentUpdater.RestartServiceCommand:
         return AgentUpdater.RestartWindowsService(args.ElementAtOrDefault(1) ?? AgentUpdater.WindowsServiceName);
 }
@@ -44,7 +46,11 @@ builder.Services.AddSingleton<Bastion.Agent.Interface.InterfaceRequests>();
 
 builder.Services.AddWindowsService(o => o.ServiceName = "BastionAgent");
 if (OperatingSystem.IsWindows() && Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService())
+{
     builder.Services.AddSingleton<IHostLifetime, ShutdownAwareServiceLifetime>();
+    try { InstalledProgram.Register(); }
+    catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { Console.Error.WriteLine($"Eintrag unter „Installierte Apps“ nicht geschrieben: {ex.Message}"); }
+}
 builder.Services.AddSystemd();
 
 builder.Services.Configure<AgentOptions>(builder.Configuration.GetSection(AgentOptions.SectionName));
@@ -71,6 +77,7 @@ if (OperatingSystem.IsWindows())
 else
     builder.Services.AddSingleton<IHelperLauncher, ChildProcessLauncher>();
 builder.Services.AddHostedService<AgentConnectionService>();
+if (OperatingSystem.IsMacOS()) builder.Services.AddHostedService<MacShutdown>();
 builder.Services.AddHostedService<Bastion.Agent.Channels.LinkHandler>();
 builder.Services.AddHostedService<Bastion.Agent.Interface.InterfaceService>();
 

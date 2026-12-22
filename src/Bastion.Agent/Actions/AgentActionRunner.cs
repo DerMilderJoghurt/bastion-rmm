@@ -103,6 +103,7 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
         else
         {
             var when = delay == 0 ? "now" : $"+{Math.Max(1, (delay + 59) / 60)}";
+            Platform.MacShutdown.Requested = restart ? ShutdownKind.Restart : ShutdownKind.Shutdown;
             var psi = Tool("/sbin/shutdown", restart ? "-r" : (OperatingSystem.IsMacOS() ? "-h" : "-P"), when);
             if (message.Length > 0 && !OperatingSystem.IsMacOS()) psi.ArgumentList.Add(message);
             await RunToolAsync(psi);

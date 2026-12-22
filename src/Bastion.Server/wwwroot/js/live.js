@@ -138,9 +138,9 @@
             return tr;
         }));
     }
-    // Starttyp festlegen (ab 0.46.0): Klick auf den Wert öffnet die Auswahl. Linux kennt nur Autostart an oder aus.
+    // Starttyp festlegen (ab 0.46.0): Klick auf den Wert öffnet die Auswahl. Linux kennt nur Autostart an oder aus, der Mac nur aktiviert oder deaktiviert.
     const windows = root.dataset.os === 'windows', startMenu = $('[data-start-menu]');
-    const StartChoice = windows ? { auto: 'Automatisch', delayed: 'Automatisch (verzögert)', manual: 'Manuell', disabled: 'Deaktiviert' } : { auto: 'Autostart an', manual: 'Autostart aus' };
+    const StartChoice = windows ? { auto: 'Automatisch', delayed: 'Automatisch (verzögert)', manual: 'Manuell', disabled: 'Deaktiviert' } : root.dataset.os === 'macos' ? { auto: 'Aktiviert', disabled: 'Deaktiviert' } : { auto: 'Autostart an', manual: 'Autostart aus' };
     function startCell(s) {
         const cell = el('td'), text = StartText[s.startType] || s.startType;
         if (!canAct || stand.offline || !(s.startType in StartText) || ['boot', 'system'].includes(s.startType)) { cell.textContent = text; return cell; }
@@ -155,7 +155,7 @@
         if (!startMenu.hidden && startMenu.dataset.name === s.name) { startMenu.hidden = true; return; }
         startMenu.dataset.name = s.name;
         startMenu.replaceChildren(...Object.entries(StartChoice).map(([type, label]) => {
-            const on = type === s.startType, b = el('button', 'menu-item');
+            const on = type === s.startType || root.dataset.os === 'macos' && type === 'auto' && s.startType === 'manual', b = el('button', 'menu-item');
             b.type = 'button'; b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(on));
             b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${on ? 'M5 12l5 5L20 7' : ''}"/></svg> `;
             b.append(label);

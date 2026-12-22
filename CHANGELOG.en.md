@@ -3,6 +3,25 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.58.0] - 2026-12-22
+
+Agent version: 0.56.0, Bastion Connect: 1.3.1
+
+### Added
+- **Mac: services** in the "Dienste" tab with status and start type, also part of the inventory. Start, stop, restart, enable and disable work as on Windows and Linux. Services protected by macOS cannot be changed; the message then states the reason.
+- **Mac: software** in the "Software" tab: apps from the application folders and everything from Homebrew. Newer Homebrew versions are shown next to them and can be installed from there or via "Ausstehende Software-Updates". Apps that belong to macOS itself are not included.
+- **Mac shut down**: when a Mac shuts down or restarts in a controlled way, Bastion shows that instead of reporting it as offline.
+- **Software update progress**: after "Aktualisieren" the page shows a bar across all devices and, per device, status, duration and console output. "Zurück zur Auswahl" also works while updates are running. The state survives a page reload.
+- **BitLocker in Infrastructure**: every device is listed only once, with all its drives. "Anzeigen" opens the same dialog as on the device: view keys, encrypt, suspend, resume and decrypt, with the same permissions and confirmations.
+- **Agent among the applications**: "Bastion RMM Agent" now appears in the software list with its version. On Windows it is also listed under "Installed apps" and can be uninstalled there with administrator rights. In Bastion it is still removed via "Gerät entfernen".
+
+### Changed
+- **Device class in assignments**: the choices are Mac, Linux, Workstation and Server. Linux devices used to count as Server here. Rules with "device class equals Server" that should also match Linux need "Linux" as well.
+- **Inventory**: while it is running, the "Agent-Status" tile shows "Läuft" in blue instead of "Bereit", even if someone else started it.
+
+### Update notes
+- Services, software and shutdown detection on the Mac and the agent's own entry require agent 0.56.0.
+
 ## [0.57.0] - 2026-12-22
 
 Agent version: 0.55.0, Bastion Connect: 1.3.1

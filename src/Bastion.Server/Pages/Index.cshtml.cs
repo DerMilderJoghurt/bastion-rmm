@@ -356,7 +356,7 @@ public sealed partial class IndexModel(
                         await audit.WriteAsync(op == "inventory" ? "device.inventory" : "agent.update", a, ct: ct, error: "Das Gerät ist offline.");
                         continue;
                     }
-                    await hub.Clients.Group(AgentHub.GroupFor(a.Id)).RequestInventory();
+                    await hub.RequestInventoryAsync(tracker, a.Id);
                     await audit.WriteAsync(op == "inventory" ? "device.inventory" : "agent.update", a,
                         op == "inventory" ? "" : $"{a.AgentVersion} → {AgentUpdateOffers.PackageVersion}", ct);
                     done++;

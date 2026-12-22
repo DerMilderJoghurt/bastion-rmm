@@ -3,6 +3,25 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.58.0] - 2026-12-22
+
+Agent-Version: 0.56.0, Bastion Connect: 1.3.1
+
+### Neu
+- **Mac: Dienste** im Reiter „Dienste“ mit Status und Starttyp, auch in der Inventarisierung. Starten, stoppen, neu starten, aktivieren und deaktivieren geht wie bei Windows und Linux. Von macOS geschützte Dienste lassen sich nicht ändern, dann steht der Grund in der Meldung.
+- **Mac: Software** im Reiter „Software“: Apps aus den Programmordnern und alles aus Homebrew. Neuere Versionen aus Homebrew stehen daneben und lassen sich von dort oder über „Ausstehende Software-Updates“ installieren. Apps, die zu macOS selbst gehören, sind nicht dabei.
+- **Mac heruntergefahren**: Fährt ein Mac kontrolliert herunter oder startet neu, zeigt Bastion das an, statt ihn als offline zu melden.
+- **Fortschritt der Software-Updates**: Nach „Aktualisieren“ zeigt die Seite einen Balken über alle Geräte und je Gerät Status, Dauer und Konsolenausgabe. „Zurück zur Auswahl“ geht auch, während es noch läuft. Der Stand bleibt beim Neuladen erhalten.
+- **BitLocker in der Infrastruktur**: Jedes Gerät steht nur noch einmal in der Liste, mit allen Laufwerken. „Anzeigen“ öffnet denselben Dialog wie am Gerät: Schlüssel ansehen, verschlüsseln, anhalten, fortsetzen und entschlüsseln, mit denselben Rechten und Rückfragen.
+- **Agent unter den Anwendungen**: „Bastion RMM Agent“ steht jetzt mit Version in der Software-Liste. Unter Windows erscheint er auch unter „Installierte Apps“ und lässt sich dort mit Administratorrechten deinstallieren. In Bastion entfernt man ihn weiter über „Gerät entfernen“.
+
+### Geändert
+- **Geräteklasse in Zuweisungen**: zur Auswahl stehen Mac, Linux, Workstation und Server. Linux-Geräte zählten hier bisher als Server. Regeln mit „Geräteklasse ist gleich Server“, die auch Linux treffen sollen, brauchen zusätzlich „Linux“.
+- **Inventarisierung**: Solange sie läuft, steht in der Kachel „Agent-Status“ „Läuft“ in Blau statt „Bereit“, auch wenn sie jemand anderes angestoßen hat.
+
+### Hinweis zum Update
+- Dienste, Software und Herunterfahren am Mac sowie der Eintrag des Agents kommen mit Agent 0.56.0.
+
 ## [0.57.0] - 2026-12-22
 
 Agent-Version: 0.55.0, Bastion Connect: 1.3.1

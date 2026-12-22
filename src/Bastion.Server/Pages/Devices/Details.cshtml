@@ -754,8 +754,9 @@ else
                 </div>
                 <div>
                     <h3 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Inventarisierung
-                        @if (Model.InventoryOverdue) { <span class="badge warn">Überfällig</span> } else { <span class="badge ok">Bereit</span> }</h3>
-                    <p class="muted fine" title="@Bastion.Server.Pages.Devices.DetailsModel.Ago(d.LastInventoryUtc)">Letzter Lauf @Local(d.LastInventoryUtc, "dd.MM.yyyy HH:mm:ss")</p>
+                        @{ var (inventoryStyle, inventoryText) = Model.InventoryOverdue ? ("warn", "Überfällig") : ("ok", "Bereit"); }
+                        <span class="badge @(Model.InventoryRunning ? "info" : inventoryStyle)" data-inventory-badge="@inventoryStyle" data-text="@inventoryText" data-state-url="/devices/@d.Id?handler=InventoryState" data-at="@d.LastInventoryUtc?.ToString("O")" data-running="@(Model.InventoryRunning ? "1" : "0")">@(Model.InventoryRunning ? "Läuft" : inventoryText)</span></h3>
+                    <p class="muted fine" data-inventory-last title="@Bastion.Server.Pages.Devices.DetailsModel.Ago(d.LastInventoryUtc)">Letzter Lauf @Local(d.LastInventoryUtc, "dd.MM.yyyy HH:mm:ss")</p>
                     <p class="muted fine">Stündlich und bei jeder Verbindung</p>
                 </div>
             </div>
@@ -1135,21 +1136,7 @@ else
 
 @if (Model.CanBitLocker)
 {
-<dialog class="modal wide" id="bitlocker-dialog" aria-labelledby="bitlocker-title" data-keys="@(Model.CanBitLockerKeys ? 1 : 0)" data-manage="@(Model.CanBitLockerManage ? 1 : 0)" data-online="@(Model.Online ? 1 : 0)">
-    <div class="modal-body">
-        <div class="modal-head">
-            <h2 id="bitlocker-title">BitLocker</h2>
-            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
-        </div>
-        @if (Model.CanBitLockerKeys)
-        {
-        <div class="notice"><strong>Vertraulich.</strong> Mit einem Wiederherstellungsschlüssel lässt sich das Laufwerk von @d.Hostname ohne Kennwort öffnen. Gib ihn nur an Personen weiter, die das Gerät nutzen dürfen. Jedes Anzeigen und Kopieren steht mit deinem Namen im Activity Feed.</div>
-        }
-        <div class="bl-list" data-bl-list></div>
-        <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Schließen</button></div>
-    </div>
-</dialog>
-<script src="~/js/bitlocker.js" asp-append-version="true"></script>
+<partial name="_BitLockerDialog" model="new Bastion.Server.Pages.BitLockerDialog(d.Id, d.Hostname, Model.CanBitLockerKeys, Model.CanBitLockerManage, Model.Online)" />
 }
 
 <dialog class="modal" id="remove-dialog" aria-labelledby="remove-title">

@@ -66,6 +66,10 @@ Das „…“-Menü bündelt Aktionen für ein Gerät: Inventar anfordern, neu s
 
 Die Seite „Infrastruktur“ zeigt das gespeicherte Inventar über alle Kunden. Programme, Dienste und Rollen gruppiert und blättert die Datenbank (`Infrastructure/InfraGroups.cs`), Hardware, BitLocker und Netzwerk haben eine Zeile je Gerät (`Infrastructure/InfraDevices.cs`). Ein neuer Bereich ist ein Eintrag in `Infrastructure/InfraSection.cs`.
 
+### Mac
+
+Dienste liest der Agent aus den Dateien in `LaunchDaemons` und gleicht sie mit `launchctl` ab (`Actions/MacServices.cs`), Programme aus den Programmordnern und den Ordnern von Homebrew (`Actions/MacSoftware.cs`). Das Dateiformat `.plist` liest `Platform/PropertyList.cs` selbst. Ob der Mac herunterfährt oder nur der Dienst endet, entscheidet `Platform/MacShutdown.cs` anhand der Meldungen des Anmeldefensters und des Anmeldeprotokolls (`last`).
+
 ### BitLocker
 
 Der Agent liest die Wiederherstellungsschlüssel per WMI und schickt sie mit dem Inventar. Der Server verschlüsselt sie mit denselben Schlüsseln wie Passwortfelder (ASP.NET Data Protection) und gibt sie nur einzeln heraus, mit dem Recht `bitlocker.view` und einem Eintrag im Activity Feed. Die Data-Protection-Schlüssel liegen in derselben Datenbank: Die Verschlüsselung schützt vor zufälligem Mitlesen, nicht vor jemandem, der eine vollständige Sicherung der Datenbank hat. Sicherungen deshalb wie Passwörter behandeln.

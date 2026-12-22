@@ -105,6 +105,9 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
 
     public AgentActionResult State(IReadOnlyDictionary<string, string>? args = null)
     {
+        // Fortschritt laufender Aufträge (ab 0.56.0): nur die Aufträge, ohne Suche und ohne die langen Listen.
+        if (args?.GetValueOrDefault("jobs") == "1")
+            return new(true, "", JsonSerializer.Serialize(new UpdateStateDto(null, null, [], [], null, 0, null, null, false, Supported, Installs: Installs.Snapshot()), JsonSerializerOptions.Web));
         // Beim ersten Öffnen gleich suchen; der Dialog „Software installieren“ braucht nur die Anwendungen.
         var appsOnly = args?.GetValueOrDefault("apps") == "1";
         bool first;

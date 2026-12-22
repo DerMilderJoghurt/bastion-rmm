@@ -97,6 +97,8 @@ public sealed partial class DetailsModel(
     public string? ContactName { get; private set; }
 
     /// <summary>Inventar gilt als überfällig, wenn es länger als zwei Intervalle her ist.</summary>
+    /// <summary>Gerade wird inventarisiert, von Hand angestoßen oder nach dem Verbinden (ab 0.58.0).</summary>
+    public bool InventoryRunning => tracker.IsInventorying(Device.Id, DateTimeOffset.UtcNow);
     public bool InventoryOverdue => Device.LastInventoryUtc is not { } last || DateTimeOffset.UtcNow - last > 2 * Bastion.Shared.Contracts.AgentProtocol.InventoryInterval + TimeSpan.FromMinutes(5);
 
     /// <summary>Anzeigename eines Laufwerks oder einer Partition ohne Buchstaben.</summary>

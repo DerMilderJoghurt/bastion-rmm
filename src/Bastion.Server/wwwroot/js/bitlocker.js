@@ -4,7 +4,8 @@
     const dialog = document.getElementById('bitlocker-dialog');
     if (!dialog) return;
     const list = dialog.querySelector('[data-bl-list]');
-    const can = { keys: dialog.dataset.keys === '1', manage: dialog.dataset.manage === '1' }, online = dialog.dataset.online === '1';
+    const can = { keys: dialog.dataset.keys === '1', manage: dialog.dataset.manage === '1' };
+    let online = dialog.dataset.online === '1', changed = false;
     const Poll = 5000;
     const Dots = '••••••-••••••-••••••-••••••';
     const I = {
@@ -23,7 +24,7 @@
 
     async function post(handler, values) {
         const body = new URLSearchParams({ ...values, __RequestVerificationToken: document.querySelector('input[name="__RequestVerificationToken"]').value });
-        const r = await fetch(`${location.pathname}?handler=${handler}`, { method: 'POST', body });
+        const r = await fetch(`${dialog.dataset.base}?handler=${handler}`, { method: 'POST', body });
         if (r.status === 403 || r.redirected) throw new Error('Dafür fehlt dir das Recht.');
         if (!r.ok) throw new Error('Das hat nicht geklappt. Lade die Seite neu und versuche es noch einmal.');
         const res = await r.json();
@@ -189,7 +190,7 @@
             catch (e) { toast(e.message, 'error'); }
             finally { busy = false; locked.forEach(b => { b.disabled = false; }); }
             if (mine !== run || !dialog.open) return;
-            close();
+            changed = true; close();
             await stored(mine); await live(mine);
         }
         return c;
@@ -201,7 +202,7 @@
     const say = (text, cls = 'notice') => top.replaceChildren(...(text ? [el('p', cls, text)] : []));
 
     async function json(handler) {
-        const r = await fetch(`${location.pathname}?handler=${handler}`, { cache: 'no-store' });
+        const r = await fetch(`${dialog.dataset.base}?handler=${handler}`, { cache: 'no-store' });
         if (!r.ok || r.redirected) throw new Error();
         return r.json();
     }
@@ -250,6 +251,21 @@
         if (!data.volumes.length && !cards.size && !top.childElementCount) say('Noch nichts gemeldet. Die Laufwerke kommen mit dem nächsten Inventar, oder es gibt auf dem Gerät kein BitLocker.', 'muted');
     }
     document.querySelectorAll('[data-open-dialog="bitlocker-dialog"]').forEach(b => b.addEventListener('click', load));
+    // Infrastruktur (ab 0.58.0): derselbe Dialog für die angeklickte Zeile. onChange läuft beim Schließen, wenn jemand etwas geändert hat.
+    let onChange = null;
+    window.bastionBitLocker = {
+        open(device, done) {
+            can.keys = device.keys; can.manage = device.manage; online = device.online; changed = false; onChange = done;
+            dialog.dataset.base = '/devices/' + device.id;
+            dialog.querySelector('#bitlocker-title').textContent = `BitLocker · ${device.name}`;
+            const name = dialog.querySelector('[data-bl-name]'), link = dialog.querySelector('[data-bl-device]');
+            if (name) name.textContent = device.name;
+            if (link) link.href = '/devices/' + device.id;
+            dialog.showModal();
+            load();
+        }
+    };
+    dialog.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => dialog.close()));
     // Beim Schließen bleibt kein Schlüssel in der Seite stehen.
-    dialog.addEventListener('close', () => { run++; clearTimeout(timer); cards = new Map(); list.replaceChildren(); });
+    dialog.addEventListener('close', () => { if (changed) onChange?.(); run++; clearTimeout(timer); cards = new Map(); list.replaceChildren(); });
 })();

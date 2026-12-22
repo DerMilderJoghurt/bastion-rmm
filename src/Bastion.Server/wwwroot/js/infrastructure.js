@@ -34,8 +34,8 @@
             ['laptop', 'Notebook', true], ['class', 'Geräteklasse', true], ['virtual', 'Virtualisierung', true],
         ],
         bitlocker: [
-            ['customer', 'Kunde', true, 'customer'], ['drive', 'Laufwerk', true, '', r => r.values.label], ['protection', 'Schutz', true, 'badge'], ['method', 'Verschlüsselung', true],
-            ['key', 'Schlüssel in Bastion', true, 'badge'], ['seen', 'Stand', false, 'date'],
+            ['customer', 'Kunde', true, 'customer'], ['drive', 'Laufwerke', false, 'drives'], ['protection', 'Schutz', true, 'badge'], ['method', 'Verschlüsselung', true],
+            ['key', 'Schlüssel', true, 'badge'], ['seen', 'Stand', false, 'date'],
         ],
         network: [
             ['customer', 'Kunde', true, 'customer'], ['ip', 'IP-Adresse', false, 'ip'], ['mac', 'MAC-Adresse', false, 'mono'], ['gateway', 'Gateway', true, 'ip'], ['dns', 'DNS-Server', true],
@@ -119,6 +119,7 @@
             }
             head.append(th);
         }
+        if (section === 'bitlocker') head.append(el('th', 'inf-act'));
     }
     function marks() {
         head.querySelectorAll('th[data-col]').forEach(th => {
@@ -280,7 +281,7 @@
         else body.replaceChildren(...part.map(row));
         footer(list.length, part.length);
     }
-    const Tone = { 'Geschützt': 'ok', 'Nicht geschützt': 'warn', 'Angehalten': 'bad', 'Wird verschlüsselt': 'info', 'Wird entschlüsselt': 'warn', 'Hinterlegt': 'ok', 'Fehlt': 'bad' };
+    const Tone = { 'Geschützt': 'ok', 'Nicht geschützt': 'warn', 'Teilweise geschützt': 'info', 'Angehalten': 'bad', 'Wird verschlüsselt': 'info', 'Wird entschlüsselt': 'warn', 'Hinterlegt': 'ok', 'Fehlt': 'bad' };
     function row(r) {
         const tr = el('tr'), name = el('td', 'host'), a = el('a', 'host-link');
         a.href = section === 'bitlocker' ? `/devices/${r.id}?open=bitlocker-dialog` : section === 'network' ? `/devices/${r.id}` : `/devices/${r.id}?tab=hardware`;
@@ -289,12 +290,26 @@
         tr.append(name);
         for (const k of columns) {
             const c = Cols.get(k), v = text(r, k), td = el('td', v === '–' ? 'muted' : c.type === 'mono' || c.type === 'ip' || k === 'serial' ? 'mono' : '');
-            if (c.type === 'badge') td.append(el('span', 'badge ' + (Tone[v] || ''), v));
+            if (c.type === 'drives' && r.values.drives) {
+                const box = el('div', 'inf-drives');
+                for (const d of r.values.drives) { const b = el('span', 'badge ' + (Tone[d.protection] || ''), d.drive); b.title = [d.label, d.protection].filter(Boolean).join(' · '); box.append(b); }
+                td.append(box);
+            }
+            else if (c.type === 'badge') td.append(el('span', 'badge ' + (Tone[v] || ''), v));
             else if (c.type === 'customer') { if (r.customerId) td.append(Object.assign(el('a', 'plain', v), { href: `/customers/${r.customerId}` })); else td.append(el('span', 'unassigned', 'nicht zugeordnet')); if (r.site && !columns.includes('site')) td.append(el('span', 'inf-below', r.site)); }
             else if (c.type === 'maker') { td.textContent = r.values.manufacturer || v; if (r.values.manufacturer && r.values.model) td.append(el('span', 'inf-below', r.values.model)); }
             else if (c.type === 'seen' && r.online) td.append(el('span', 'status online', 'Online'));
             else { td.textContent = v; const b = v !== '–' && c.below?.(r); if (b) td.append(el('span', 'inf-below', b)); }
             tr.append(td);
+        }
+        if (section === 'bitlocker') {
+            // Dieselben Aktionen wie am Gerät, ohne die Liste zu verlassen (ab 0.58.0). Mit Strg oder Mittelklick öffnet sich das Gerät.
+            const show = () => window.bastionBitLocker.open({ id: r.id, name: r.name, keys: true, manage: r.manage, online: r.online }, () => setTimeout(load, 1500));
+            const act = el('td', 'inf-act'); act.append(button('button small secondary', 'Anzeigen', show)); tr.append(act);
+            tr.addEventListener('click', e => {
+                if (e.ctrlKey || e.metaKey || e.shiftKey || String(getSelection()) || e.target.closest('button, a:not(.host-link)')) return;
+                e.preventDefault(); show();
+            });
         }
         return tr;
     }

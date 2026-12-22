@@ -70,7 +70,7 @@ public sealed partial class DetailsModel
         }
         // Der Auftrag ist auf dem Gerät gelaufen, sein Eintrag darf nicht am geschlossenen Tab scheitern.
         await audit.WriteAsync("device.bitlocker." + op, agent, details, CancellationToken.None, result.Failure());
-        if (result.Ok) await hub.Clients.Group(AgentHub.GroupFor(id)).RequestInventory();
+        if (result.Ok) await hub.RequestInventoryAsync(tracker, id);
         return Json(result, null);
     }
 

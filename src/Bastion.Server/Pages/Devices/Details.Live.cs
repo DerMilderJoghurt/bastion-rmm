@@ -123,7 +123,8 @@ public sealed partial class DetailsModel
         var label = op != "starttype" ? null : (agent.OsPlatform, type) switch
         {
             ("windows", "auto") => "Automatisch", ("windows", "delayed") => "Automatisch (verzögert)", ("windows", "manual") => "Manuell", ("windows", "disabled") => "Deaktiviert",
-            ("linux", "auto") => "Autostart an", ("linux", "manual") => "Autostart aus", _ => null,
+            ("linux", "auto") => "Autostart an", ("linux", "manual") => "Autostart aus",
+            ("macos", "auto") => "Aktiviert", ("macos", "disabled") => "Deaktiviert", _ => null,
         };
         if (op == "starttype" && label is null) return BadRequest();
         var args = new Dictionary<string, string> { ["name"] = name, ["op"] = op };

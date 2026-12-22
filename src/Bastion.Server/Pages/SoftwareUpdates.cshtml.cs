@@ -75,8 +75,64 @@ public sealed partial class SoftwareUpdatesModel(BastionDbContext db, AgentConne
         return new JsonResult(new
         {
             started = results.Count(r => r.Ok),
+            runs = results.Select(r => new { r.Id, r.Name, r.Ok, r.Message, job = r.JobId }),
             failed = results.Where(r => !r.Ok).Select(r => new { r.Id, r.Name, r.Message }),
             denied = missing,
         });
+    }
+
+    public sealed record JobProgress(Guid Id, string Status, string? Message = null, string? Output = null, DateTimeOffset? StartedUtc = null, DateTimeOffset? FinishedUtc = null);
+
+    /// <summary>
+    /// Fortschritt gestarteter Aktualisierungen (ab 0.58.0), live von den Geräten. jobs = „Gerät:Auftrag“, durch Komma getrennt;
+    /// ohne Auftragsnummer (Agents vor 0.46.0) zählt der jüngste Auftrag für dieses Paket.
+    /// </summary>
+    public async Task<IActionResult> OnGetProgressAsync(string? package, string? jobs, CancellationToken ct)
+    {
+        if (package is null || !PackagePattern().IsMatch(package)) return BadRequest();
+        var wanted = new Dictionary<Guid, string>();
+        foreach (var part in (jobs ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var f = part.Split(':', 2);
+            if (Guid.TryParse(f[0], out var g) && (f.Length == 1 || f[1].Length <= 64)) wanted[g] = f.ElementAtOrDefault(1) ?? "";
+        }
+        if (wanted.Count is 0 or > MaxDevicesPerRun) return BadRequest();
+        var access = await userAccess.GetAsync(ct);
+        if (!access.HasAny(Permissions.SoftwareView)) return Forbid();
+        var ids = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.SoftwareView)
+            .Where(a => wanted.Keys.Contains(a.Id)).Select(a => a.Id).ToListAsync(ct);
+        // Der Agent hebt nur die letzten Aufträge auf und vergisst sie beim Neustart; das Ergebnis steht dann noch im Activity Feed.
+        var jobIds = wanted.Values.Where(j => j.Length > 0).ToList();
+        var known = (await db.AuditLog.AsNoTracking().Where(a => a.JobId != null && jobIds.Contains(a.JobId) && a.AgentId != null && ids.Contains(a.AgentId.Value) && a.Success != null)
+            .Select(a => new { Agent = a.AgentId!.Value, a.JobId, a.Success, a.Error }).ToListAsync(ct))
+            .GroupBy(a => (a.Agent, a.JobId!)).ToDictionary(g => g.Key, g => g.First());
+        var user = User.Identity?.Name ?? "unbekannt";
+        var name = package.Split(':', 2)[1];
+        var result = await Task.WhenAll(ids.Select(async id =>
+        {
+            var job = wanted[id];
+            var stored = known.GetValueOrDefault((id, job)) is { } k ? new JobProgress(id, k.Success == true ? "ok" : "failed", k.Success == true ? null : k.Error) : null;
+            if (!tracker.IsConnected(id)) return stored ?? new JobProgress(id, "offline");
+            try
+            {
+                var r = await actions.RunAsync(id, AgentActions.Updates, new Dictionary<string, string> { ["apps"] = "1", ["jobs"] = "1" }, user, ct);
+                return (r.Ok ? FindJob(r.Output, job, name, id) : null) ?? stored ?? new JobProgress(id, "unknown");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { return stored ?? new JobProgress(id, "offline"); }
+        }));
+        return new JsonResult(result);
+    }
+
+    internal static JobProgress? FindJob(string? state, string job, string package, Guid id)
+    {
+        if (string.IsNullOrEmpty(state)) return null;
+        try
+        {
+            var list = System.Text.Json.JsonSerializer.Deserialize<UpdateStateDto>(state, System.Text.Json.JsonSerializerOptions.Web)?.Installs ?? [];
+            var hit = job.Length > 0 ? list.FirstOrDefault(j => j.Id == job)
+                : list.Where(j => j.Op == "appupgrade" && string.Equals(j.Package, package, StringComparison.OrdinalIgnoreCase)).MaxBy(j => j.StartedUtc);
+            return hit is null ? null : new JobProgress(id, hit.Status, hit.Message, hit.Output, hit.StartedUtc, hit.FinishedUtc);
+        }
+        catch (System.Text.Json.JsonException) { return null; }
     }
 }

@@ -15,13 +15,14 @@ public static class AgentFeatures
     /// <param name="Applies">Geräte, bei denen es die Funktion gibt; null = alle.</param>
     public sealed record Feature(string Label, string MinVersion, string[] Kinds, string[]? Ops = null, Func<AgentEntity, bool>? Applies = null);
 
-    public const string ConnectMinVersion = "0.48.0", ConnectUnixMinVersion = "0.52.0", PublicIpMinVersion = "0.50.0", InterfaceMinVersion = "0.53.0", BitLockerMinVersion = "0.54.0", InterfaceTerminalMinVersion = "0.54.0", BitLockerControlMinVersion = "0.55.0";
+    public const string ConnectMinVersion = "0.48.0", ConnectUnixMinVersion = "0.52.0", PublicIpMinVersion = "0.50.0", InterfaceMinVersion = "0.53.0", BitLockerMinVersion = "0.54.0", InterfaceTerminalMinVersion = "0.54.0", BitLockerControlMinVersion = "0.55.0", MacInventoryMinVersion = "0.56.0";
 
     /// <summary>Für Linux gibt es keine Bildschirmübertragung, deshalb wird die Fernwartung dort nicht angeboten (ab 0.50.0).</summary>
     public static bool HasRemoteDesktop(string? platform) => platform != "linux";
 
     private static bool Windows(AgentEntity a) => a.OsPlatform == "windows";
     private static bool Linux(AgentEntity a) => a.OsPlatform == "linux";
+    private static bool Mac(AgentEntity a) => a.OsPlatform == "macos";
     private static bool Server(AgentEntity a) => a.EffectiveDeviceType == "Server";
 
     public static readonly IReadOnlyList<Feature> All =
@@ -51,6 +52,8 @@ public static class AgentFeatures
         new("Agent-Fenster mit Symbol", InterfaceMinVersion, [], Applies: a => Windows(a) && a.Architecture == "x64"),
         new("Virenschutz und BitLocker melden", BitLockerMinVersion, [], Applies: Windows),
         new("BitLocker steuern", BitLockerControlMinVersion, [AgentActions.BitLockerStatus, AgentActions.BitLockerAction], Applies: Windows),
+        new("Dienste und Software auf dem Mac", MacInventoryMinVersion, [], Applies: Mac),
+        new("Herunterfahren am Mac ankündigen", MacInventoryMinVersion, [], Applies: Mac),
         new("Fehlgeschlagene Dienste melden", BitLockerMinVersion, [], Applies: a => Windows(a) || Linux(a)),
     ];
 

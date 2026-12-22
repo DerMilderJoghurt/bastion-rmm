@@ -6,23 +6,19 @@ using Bastion.Shared.Contracts;
 
 namespace Bastion.Agent.Actions;
 
-/// <summary>Dienste auflisten und starten, stoppen oder neu starten (Windows: Dienststeuerung, Linux: systemd).</summary>
+/// <summary>Dienste auflisten und starten, stoppen oder neu starten (Windows: Dienststeuerung, Linux: systemd, Mac: launchd).</summary>
 public static class ServiceActions
 {
     /// <summary>Den eigenen Dienst nicht über die Oberfläche stoppen, sonst ist das Gerät nicht mehr erreichbar.</summary>
-    private static readonly string[] Protected = ["BastionAgent", "bastion-agent"];
+    private static readonly string[] Protected = ["BastionAgent", "bastion-agent", "de.bastion-rmm.agent"];
 
     /// <summary>Für die Inventarisierung: Liste oder null, wenn das System nicht unterstützt wird.</summary>
     public static IReadOnlyList<ServiceDto>? Collect()
-        => OperatingSystem.IsWindows() ? WindowsList() : OperatingSystem.IsLinux() ? LinuxList() : null;
+        => OperatingSystem.IsWindows() ? WindowsList() : OperatingSystem.IsLinux() ? LinuxList() : OperatingSystem.IsMacOS() ? MacServices.List() : null;
 
     public static AgentActionResult List()
     {
-        IReadOnlyList<ServiceDto> list = OperatingSystem.IsWindows() ? WindowsList()
-            : OperatingSystem.IsLinux() ? LinuxList()
-            : [];
-        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
-            return new AgentActionResult(false, "Dienste gibt es bisher nur unter Windows und Linux (systemd).");
+        if (Collect() is not { } list) return new AgentActionResult(false, "Dienste gibt es auf diesem System nicht.");
         return new AgentActionResult(true, $"{list.Count} Dienste", JsonSerializer.Serialize(list, JsonSerializerOptions.Web));
     }
 
@@ -40,6 +36,7 @@ public static class ServiceActions
         {
             if (OperatingSystem.IsWindows()) return await WindowsControlAsync(name, op);
             if (OperatingSystem.IsLinux()) return await LinuxControlAsync(name, op);
+            if (OperatingSystem.IsMacOS()) return await MacServices.ControlAsync(name, op);
             return new AgentActionResult(false, "Nicht unterstützt.");
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or TimeoutException or ManagementException)
@@ -66,8 +63,9 @@ public static class ServiceActions
     private static async Task<AgentActionResult> StartTypeAsync(string name, string type)
     {
         var windows = OperatingSystem.IsWindows();
-        if (!windows && !OperatingSystem.IsLinux()) return new AgentActionResult(false, "Nicht unterstützt.");
+        if (!windows && !OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return new AgentActionResult(false, "Nicht unterstützt.");
         if (IsProtected(name)) return new AgentActionResult(false, "Der Starttyp des Bastion-Agents lässt sich hier nicht ändern, sonst wäre das Gerät nach einem Neustart nicht mehr erreichbar.");
+        if (OperatingSystem.IsMacOS()) return await MacServices.StartTypeAsync(name, type);
         if (StartTypeCommand(windows, name, type) is not { } command) return new AgentActionResult(false, "Diesen Starttyp gibt es hier nicht.");
         var (code, output) = await ExecuteAsync(windows ? Path.Combine(Environment.SystemDirectory, "sc.exe") : "systemctl", command);
         if (code != 0) return new AgentActionResult(false, $"Starttyp von „{name}“ nicht geändert: {(output.Length > 300 ? output[..300] : output)}");
@@ -82,7 +80,7 @@ public static class ServiceActions
         return new AgentActionResult(true, $"Starttyp von „{name}“ ist jetzt „{label}“.");
     }
 
-    private static async Task<(int Code, string Output)> ExecuteAsync(string file, string[] args)
+    internal static async Task<(int Code, string Output)> ExecuteAsync(string file, string[] args)
     {
         var psi = new ProcessStartInfo(file) { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
         foreach (var a in args) psi.ArgumentList.Add(a);
@@ -221,7 +219,7 @@ public static class ServiceActions
             : new AgentActionResult(false, $"systemctl {op} fehlgeschlagen: {err.Trim()}");
     }
 
-    private static string Run(string file, string args)
+    internal static string Run(string file, string args)
     {
         try
         {

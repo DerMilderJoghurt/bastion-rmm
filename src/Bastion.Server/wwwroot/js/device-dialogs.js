@@ -85,6 +85,36 @@
     document.addEventListener('change', e => { if (e.target.matches?.('[data-maint-hours]')) hours(e.target); });
     document.addEventListener('reset', e => { const s = e.target.querySelector?.('[data-maint-hours]'); if (s) setTimeout(() => hours(s)); });
 
+    // Kachel „Agent“: „Läuft“ in Blau, solange inventarisiert wird, auch wenn jemand anderes es angestoßen hat (ab 0.58.0).
+    // Das Skript lädt vor dem Inhalt der Seite, die Kachel gibt es also erst danach.
+    const whenReady = go => document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', go) : go();
+    whenReady(() => {
+        const badge = document.querySelector('[data-inventory-badge]');
+        if (!badge) return;
+        let own = false;
+        const show = running => {
+            badge.textContent = running ? 'Läuft' : badge.dataset.text;
+            badge.className = 'badge ' + (running ? 'info' : badge.dataset.inventoryBadge);
+        };
+        const check = async () => {
+            const s = await fetch(badge.dataset.stateUrl, { headers: { Accept: 'application/json' }, cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+            if (!s) return false;
+            if (s.at && Date.parse(s.at) > Date.parse(badge.dataset.at || 0)) {
+                badge.dataset.at = s.at; badge.dataset.text = 'Bereit'; badge.dataset.inventoryBadge = 'ok';
+                const last = document.querySelector('[data-inventory-last]');
+                if (last) { last.textContent = 'Letzter Lauf ' + new Date(s.at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }).replace(',', ''); last.title = 'gerade eben'; }
+            }
+            show(own || s.running);
+            return s.running;
+        };
+        document.addEventListener('bastion:inventory', e => { own = !e.detail.done; own ? show(true) : check(); });
+        const loop = async running => {
+            await new Promise(ok => setTimeout(ok, running ? 2000 : 15000));
+            loop(document.hidden ? running : await check());
+        };
+        loop(badge.dataset.running === '1');
+    });
+
     // „Jetzt inventarisieren“ (ab 0.46.0): Die Seite bleibt stehen, die Einträge werden erst ersetzt, wenn das neue Inventar da ist.
     document.addEventListener('submit', async e => {
         const form = e.target.closest?.('[data-inventory]');

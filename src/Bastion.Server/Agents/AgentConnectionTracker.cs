@@ -28,6 +28,18 @@ public sealed class AgentConnectionTracker
 
     public bool IsConnected(Guid agentId) => _connections.TryGetValue(agentId, out var set) && !set.IsEmpty;
 
+    // ---- Laufende Inventarisierung (ab 0.58.0) ----
+    /// <summary>Kommt bis dahin kein Inventar, gilt der Lauf als ausgefallen.</summary>
+    public static readonly TimeSpan InventoryLimit = TimeSpan.FromMinutes(5);
+    private readonly ConcurrentDictionary<Guid, DateTimeOffset> _inventories = new();
+
+    public void InventoryStarted(Guid agentId, DateTimeOffset now) => _inventories[agentId] = now;
+    public void InventoryFinished(Guid agentId) => _inventories.TryRemove(agentId, out _);
+
+    /// <summary>Hat der Agent gerade den Auftrag zu inventarisieren (von Hand oder nach dem Verbinden) und noch nicht geliefert?</summary>
+    public bool IsInventorying(Guid agentId, DateTimeOffset now)
+        => IsConnected(agentId) && _inventories.TryGetValue(agentId, out var since) && now - since < InventoryLimit;
+
     /// <summary>Trennt alle Verbindungen eines Agents, z. B. nachdem das Gerät gelöscht wurde.</summary>
     public void Abort(Guid agentId)
     {

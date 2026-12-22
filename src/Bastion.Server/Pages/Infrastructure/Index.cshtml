@@ -55,7 +55,7 @@
                 break;
             case "bitlocker":
                 <label class="dev-field">Schutz
-                    <select class="select" data-f="protection"><option value="">Alle</option><option>Geschützt</option><option>Angehalten</option><option>Wird verschlüsselt</option><option>Wird entschlüsselt</option><option>Nicht geschützt</option><option>Unbekannt</option></select></label>
+                    <select class="select" data-f="protection"><option value="">Alle</option><option>Geschützt</option><option>Teilweise geschützt</option><option>Angehalten</option><option>Wird verschlüsselt</option><option>Wird entschlüsselt</option><option>Nicht geschützt</option><option>Unbekannt</option></select></label>
                 <label class="dev-field">Schlüssel
                     <select class="select" data-f="key"><option value="">Alle</option><option>Hinterlegt</option><option>Fehlt</option><option>Nicht nötig</option><option>Unbekannt</option></select></label>
                 break;
@@ -107,6 +107,10 @@
             </div>
         </div>
     </dialog>
+}
+@if (s.Key == "bitlocker")
+{
+    <partial name="_BitLockerDialog" model='new BitLockerDialog(null, "", true, false, false)' />
 }
 <script src="~/js/views.js" asp-append-version="true"></script>
 <script src="~/js/infrastructure.js" asp-append-version="true"></script>

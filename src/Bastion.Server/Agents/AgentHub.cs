@@ -36,6 +36,7 @@ public sealed class AgentHub(
     {
         var id = AgentId;
         tracker.Connected(id, Context);
+        tracker.InventoryStarted(id, DateTimeOffset.UtcNow); // Nach dem Verbinden inventarisiert der Agent von sich aus.
         await Groups.AddToGroupAsync(Context.ConnectionId, GroupFor(id));
         await AvailabilityLog.OpenAsync(db, id, DateTimeOffset.UtcNow);
 
@@ -230,6 +231,7 @@ public sealed class AgentHub(
 
         // Erst jetzt, damit die Geräteseite beim Warten auf ein neues Inventar alle Teile vorfindet.
         await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.LastInventoryUtc, now));
+        tracker.InventoryFinished(id);
 
         var offer = updateOffers.For(inventory.AgentVersion, inventory.RuntimeIdentifier);
         if (offer is not null)

@@ -1,0 +1,20 @@
+@model BitLockerDialog
+@* BitLocker eines Geräts: auf der Geräteseite fest für dieses Gerät, in der Infrastruktur (ab 0.58.0) für die angeklickte Zeile. *@
+<dialog class="modal wide" id="bitlocker-dialog" aria-labelledby="bitlocker-title" data-base="@(Model.Id is { } id ? $"/devices/{id}" : "")" data-keys="@(Model.Keys ? 1 : 0)" data-manage="@(Model.Manage ? 1 : 0)" data-online="@(Model.Online ? 1 : 0)">
+    <div class="modal-body">
+        <div class="modal-head">
+            <h2 id="bitlocker-title">BitLocker@(Model.Id is null ? "" : $" · {Model.Name}")</h2>
+            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </div>
+        @if (Model.Keys)
+        {
+        <div class="notice"><strong>Vertraulich.</strong> Mit einem Wiederherstellungsschlüssel lässt sich das Laufwerk von <span data-bl-name>@Model.Name</span> ohne Kennwort öffnen. Gib ihn nur an Personen weiter, die das Gerät nutzen dürfen. Jedes Anzeigen und Kopieren steht mit deinem Namen im Activity Feed.</div>
+        }
+        <div class="bl-list" data-bl-list></div>
+        <div class="modal-actions">
+            @if (Model.Id is null) { <a class="button ghost" data-bl-device href="#">Gerät öffnen</a> <span class="remote-spacer"></span> }
+            <button type="button" class="button secondary" data-close-dialog>Schließen</button>
+        </div>
+    </div>
+</dialog>
+<script src="~/js/bitlocker.js" asp-append-version="true"></script>

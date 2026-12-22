@@ -49,7 +49,7 @@ public static class AssignmentFilter
     public static readonly IReadOnlyList<FilterField> Fields =
     [
         new("name", "Gerätename", FieldKind.Text, "Gerätename"),
-        new("class", "Geräteklasse", FieldKind.Enum, "", ["Server", "Workstation"]),
+        new("class", "Geräteklasse", FieldKind.Enum, "", ["Mac", "Linux", "Workstation", "Server"]),
         new("os", "Betriebssystem", FieldKind.Text, "z. B. Windows Server 2022"),
         new("manufacturer", "Hersteller", FieldKind.Text, "Hersteller"),
         new("model", "Modell", FieldKind.Text, "Modell"),

@@ -25,6 +25,8 @@ public static class ShutdownWatcher
                 return !SystemIsShuttingDown ? null : await Task.Run(WindowsIsRestarting).WaitAsync(TimeSpan.FromSeconds(1.5)) ? ShutdownKind.Restart : ShutdownKind.Shutdown;
             if (OperatingSystem.IsLinux())
                 return (await SystemctlAsync("is-system-running")).Trim() != "stopping" ? null : KindOfJobs(await SystemctlAsync("list-jobs", "--no-legend", "--no-pager"));
+            if (OperatingSystem.IsMacOS())
+                return await MacShutdown.DetectAsync(RunAsync);
         }
         catch (TimeoutException) { return OperatingSystem.IsWindows() ? ShutdownKind.Shutdown : null; }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
@@ -53,11 +55,13 @@ public static class ShutdownWatcher
         catch (Exception ex) when (ex is EventLogException or UnauthorizedAccessException) { return false; }
     }
 
-    private static async Task<string> SystemctlAsync(params string[] args)
+    private static Task<string> SystemctlAsync(params string[] args) => RunAsync("systemctl", args);
+
+    private static async Task<string> RunAsync(string file, string[] args)
     {
-        var psi = new ProcessStartInfo("systemctl") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        var psi = new ProcessStartInfo(file) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         foreach (var a in args) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("systemctl ließ sich nicht starten.");
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException($"{file} ließ sich nicht starten.");
         return await p.StandardOutput.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(3));
     }
 }

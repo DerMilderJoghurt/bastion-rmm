@@ -1879,6 +1879,34 @@ a.brand { height: 60px; }
 .swu-head h2 { margin: 0 0 3px; }
 .swu-new { color: var(--ok); }
 .swu-note { margin: 0; padding: 10px 16px; }
+.inf-act { text-align: right; white-space: nowrap; position: sticky; right: 0; background: var(--card); }
+.inf-table[data-section="bitlocker"] td .badge { white-space: nowrap; }
+.inf-table[data-section="bitlocker"] .inf-drives { flex-wrap: nowrap; }
+.bl-list > div:empty { display: none; }
+.inf-drives { display: flex; flex-wrap: wrap; gap: 5px; }
+.swu-run { margin-left: auto; font-variant-numeric: tabular-nums; }
+.swu-run-head { padding: 16px 18px 12px; }
+.swu-run-head h2 { margin: 0 0 8px; }
+.swu-run-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.swu-run-id { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; overflow-wrap: anywhere; }
+.swu-run-line { display: flex; justify-content: space-between; gap: 12px; padding: 0 18px 7px; font-size: 13px; }
+.swu-bar { display: flex; height: 8px; margin: 0 18px; border-radius: 99px; overflow: hidden; background: var(--line); position: relative; }
+.swu-bar > span { transition: width .4s; }
+.swu-bar > .ok { background: var(--ok); }
+.swu-bar > .bad { background: var(--bad); }
+.swu-bar.active::after { content: ""; position: absolute; inset: 0; width: 30%; background: linear-gradient(90deg, transparent, var(--brand-hi), transparent); animation: swu-run 1.6s linear infinite; }
+@keyframes swu-run { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .swu-bar.active::after { animation: none; width: 100%; opacity: .35; } }
+.swu-run-list { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; }
+.swu-run-row { border: 1px solid var(--line); border-radius: 10px; background: var(--app); }
+.swu-run-row summary { display: flex; align-items: center; gap: 10px; padding: 10px 13px; cursor: pointer; list-style: none; }
+.swu-run-row summary::-webkit-details-marker { display: none; }
+.swu-run-row summary::before { content: ""; flex: none; width: 6px; height: 6px; border: solid var(--faint); border-width: 0 1.6px 1.6px 0; transform: rotate(-45deg); transition: transform .15s; }
+.swu-run-row[open] summary::before { transform: rotate(45deg); }
+.swu-run-name { color: inherit; font-weight: 600; text-decoration: none; }
+.swu-run-name:hover { color: var(--brand-hi); text-decoration: underline; }
+.swu-run-row .apps-output { margin: 0 13px 13px; max-height: 320px; }
+.swu-run-foot { padding: 0 18px 18px; }
 .swu th.sel, .swu td.sel { width: 34px; }
 .swu td.sel input, .swu th.sel input { width: 15px; height: 15px; accent-color: var(--brand); }
 /* Höhere Zeilen in Geräte- und Kundenliste (0.42.1) */
