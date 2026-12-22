@@ -3,6 +3,22 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.26.0] - 2026-12-22
+
+### Added
+- Rebuilt device overview: quick filters "Workstations only", "Servers only", "Online only", "Agent problems" (outdated agent, repeated errors or being removed) and "In maintenance", each with a count. Plus a search across all columns, filters for customer/site and device tag, and "Reset filters".
+- Table with the columns Name (with tags), Customer, Site, Last user, Class, Status, Operating system, IP address, Agent and Last heartbeat. Clicking a column header sorts, the funnel icon filters by value. Page size and paging at the bottom. Clicking a tag filters by it.
+- Actions for selected devices: remove (optionally uninstalling the agent, confirmed by typing the confirm word), maintenance mode, add or remove tags, change site and "Run" (inventory, update agent, restart now, shut down now). Every device is checked against the permissions for its customer, everything is written to the Activity Feed.
+- "Templates" save the current filters under a name (in the browser). Filters and sorting are kept for the next visit.
+- "Users" tab: when the device is offline it shows the users from the last inventory with a timestamp, like the services. Changes need the device online again. Users are sent with every inventory, on domain controllers the AD users (at most 2,000).
+- Device page: "2 of 4" at the top right steps to the previous or next device of the filtered list.
+
+### Changed
+- Every 15 seconds the list now reloads only its data instead of the whole page. Selections are kept.
+
+### Notes
+- Not included yet: "Checks" column and filter, customer tags, "Set custom field" and "Add network device". They come with checks and the other features.
+
 ## [0.25.0] - 2026-12-22
 
 ### Added

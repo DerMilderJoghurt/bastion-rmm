@@ -3,6 +3,22 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.26.0] - 2026-12-22
+
+### Neu
+- Geräteübersicht neu aufgebaut: Schnellfilter „Nur Workstations“, „Nur Server“, „Nur Online“, „Agent-Probleme“ (Agent veraltet, wiederholte Fehler oder wird entfernt) und „In Wartung“, jeweils mit Anzahl. Dazu eine Suche über alle Spalten, Filter nach Kunde/Standort und Geräte-Tag sowie „Filter zurücksetzen“.
+- Tabelle mit den Spalten Name (mit Tags), Kunde, Standort, Letzter Benutzer, Klasse, Status, Betriebssystem, IP-Adresse, Agent und Letzter Heartbeat. Ein Klick auf einen Spaltenkopf sortiert, das Trichter-Symbol filtert nach Werten. Unten lässt sich die Anzahl pro Seite wählen und blättern. Ein Klick auf ein Tag filtert danach.
+- Aktionen für markierte Geräte: Entfernen (wahlweise mit Deinstallation des Agents, Bestätigung mit „entfernen“), Wartungsmodus, Tags hinzufügen oder entfernen, Standort ändern und „Ausführen“ (Inventarisieren, Agent aktualisieren, Sofort neu starten, Sofort herunterfahren). Jedes Gerät wird gegen die Rechte seines Kunden geprüft, alles landet im Activity Feed.
+- „Vorlagen“ speichern die aktuellen Filter unter einem Namen (im Browser). Filter und Sortierung bleiben beim nächsten Aufruf erhalten.
+- Reiter „Benutzer“: Ist das Gerät offline, zeigt er die Benutzer aus der letzten Inventarisierung mit Zeitstempel, so wie die Dienste. Ändern geht erst wieder online. Die Benutzer kommen mit jedem Inventar, auf Domänencontrollern die AD-Benutzer (höchstens 2.000).
+- Geräteseite: Oben rechts blättert „2 von 4“ zum vorherigen bzw. nächsten Gerät der gefilterten Liste.
+
+### Geändert
+- Die Liste lädt alle 15 Sekunden nur noch die Daten nach statt der ganzen Seite. Markierungen bleiben dabei erhalten.
+
+### Hinweise
+- Noch nicht enthalten: Spalte und Filter „Checks“, Kunden-Tags, „Eigenes Feld setzen“ und „Netzwerkgerät hinzufügen“. Sie kommen mit Checks und den weiteren Funktionen.
+
 ## [0.25.0] - 2026-12-22
 
 ### Neu

@@ -242,6 +242,14 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("total_memory_bytes");
 
+                    b.Property<string>("UsersJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("users_json");
+
+                    b.Property<DateTimeOffset?>("UsersUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("users_utc");
+
                     b.HasKey("Id")
                         .HasName("pk_agents");
 

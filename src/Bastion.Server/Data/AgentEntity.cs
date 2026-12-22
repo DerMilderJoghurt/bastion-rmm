@@ -80,6 +80,10 @@ public sealed class AgentEntity
 
     /// <summary>Dienste aus der Inventarisierung (JSON-Liste von ServiceDto) für die Anzeige, wenn das Gerät offline ist (ab 0.20.0).</summary>
     public string? ServicesJson { get; set; }
+
+    /// <summary>Benutzer aus dem letzten Inventar (ab 0.26.0), JSON <c>LocalUsersDto</c>.</summary>
+    public string? UsersJson { get; set; }
+    public DateTimeOffset? UsersUtc { get; set; }
     public DateTimeOffset? ServicesUtc { get; set; }
 
     /// <summary>Hardware-Reiter als JSON (HardwareDto; ab 0.21.0).</summary>

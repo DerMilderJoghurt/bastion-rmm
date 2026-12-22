@@ -51,6 +51,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.HealthJson).HasColumnType("jsonb");
             e.Property(x => x.SoftwareJson).HasColumnType("jsonb");
             e.Property(x => x.ServicesJson).HasColumnType("jsonb");
+            e.Property(x => x.UsersJson).HasColumnType("jsonb");
             e.Property(x => x.HardwareJson).HasColumnType("jsonb");
             e.HasOne(x => x.ContactUser).WithMany().HasForeignKey(x => x.ContactUserId).OnDelete(DeleteBehavior.SetNull);
             e.Property(x => x.DeviceTypeOverride).HasMaxLength(32);

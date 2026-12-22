@@ -327,7 +327,14 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.LocalUsersView, track: false, ct);
         if (agent is null) return denied!;
-        return await LiveAsync(agent.Id, AgentActions.LocalUsers, [], ct);
+        // Online live, offline der Stand der letzten Inventarisierung (ab 0.26.0).
+        if (tracker.IsConnected(agent.Id)) return await LiveAsync(agent.Id, AgentActions.LocalUsers, [], ct);
+        if (agent.UsersJson is null) return Json(new AgentActionResult(false, "Das Gerät ist offline und hat noch keine Benutzerliste gemeldet (ab Agent 0.26.0)."), null);
+        return Content(new JsonObject
+        {
+            ["ok"] = true, ["message"] = "gespeichert", ["data"] = JsonNode.Parse(agent.UsersJson),
+            ["at"] = agent.UsersUtc?.ToString("O"), ["online"] = false,
+        }.ToJsonString(), "application/json; charset=utf-8");
     }
 
     public async Task<IActionResult> OnPostUserAsync(Guid id, string? op, string? name, string? fullname, string? password, bool admin, bool mustchange, bool neverexpires, CancellationToken ct)

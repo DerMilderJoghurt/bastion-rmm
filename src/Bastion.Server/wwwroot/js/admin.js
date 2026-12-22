@@ -4,7 +4,9 @@
     const root = document.querySelector('[data-admin]');
     if (!root) return;
     const kind = root.dataset.admin, base = root.dataset.base, os = root.dataset.os;
-    const can = { password: root.dataset.canPassword === '1', manage: root.dataset.canManage === '1', install: root.dataset.canInstall === '1' };
+    const online = root.dataset.online !== '0';
+    // Offline zeigt der Reiter den gespeicherten Stand, Änderungen gehen dann nicht.
+    const can = { password: online && root.dataset.canPassword === '1', manage: online && root.dataset.canManage === '1', install: root.dataset.canInstall === '1' };
     const token = root.querySelector('input[name="__RequestVerificationToken"]')?.value ?? '';
     const $ = s => root.querySelector(s);
     const rows = $('[data-live-rows]'), stateEl = $('[data-live-state]');
@@ -165,11 +167,15 @@
             mode = r.data.mode; users = r.data.users;
             root.querySelectorAll('[data-ad-only]').forEach(e => e.hidden = mode !== 'ad');
             const create = $('[data-user-create]');
-            if (create) create.hidden = mode !== 'local';
+            if (create) create.hidden = mode !== 'local' || !can.manage;
             $('[data-users-hint]').textContent = mode === 'ad'
                 ? `Domänencontroller: Benutzer der Domäne ${r.data.domain || ''}. Kennwörter zurücksetzen, Konten entsperren, aktivieren und deaktivieren.`
                 : os === 'windows' ? 'Lokale Benutzer des Geräts.' : 'Benutzer des Geräts mit UID ab 1000 (Systemkonten ausgeblendet).';
-            setState(`Stand ${new Date().toLocaleTimeString('de-DE')}`, 'online');
+            if (r.online === false) {
+                const at = r.at ? new Date(r.at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '?';
+                setState(`Offline · Stand der Inventarisierung vom ${at}`, 'offline');
+                $('[data-users-hint]').textContent += ' Das Gerät ist offline: Stand der letzten Inventarisierung, Änderungen sind erst wieder online möglich.';
+            } else setState(`Stand ${new Date().toLocaleTimeString('de-DE')}`, 'online');
             render();
         } catch (e) { setState(e.message, ''); }
     }

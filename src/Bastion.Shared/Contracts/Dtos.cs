@@ -28,7 +28,8 @@ public sealed record InventoryDto(
     AgentHealthDto? Health = null,
     IReadOnlyList<SoftwareDto>? Software = null,
     IReadOnlyList<ServiceDto>? Services = null,
-    HardwareDto? Hardware = null);
+    HardwareDto? Hardware = null,
+    LocalUsersDto? Users = null);
 
 /// <summary>Hardware-Reiter (ab 0.21.0): Firmware, Mainboard, Netzwerkadapter, Arbeitsspeicher, Monitore, Grafik.</summary>
 public sealed record HardwareDto(

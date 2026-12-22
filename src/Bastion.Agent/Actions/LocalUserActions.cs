@@ -157,6 +157,19 @@ public static partial class LocalUserActions
         return new AgentActionResult(false, "Lokale Benutzer gibt es bisher unter Windows und Linux.");
     }
 
+    /// <summary>Höchstens so viele Benutzer gehen mit dem Inventar (AD-Domänen können groß sein).</summary>
+    public const int MaxInventoryUsers = 2000;
+
+    /// <summary>Für das Inventar (ab 0.26.0): der Reiter zeigt diesen Stand, solange das Gerät offline ist.</summary>
+    public static LocalUsersDto? Collect()
+    {
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux()) return null;
+        var r = ListAsync().GetAwaiter().GetResult();
+        if (!r.Ok || r.Output is null) return null;
+        var dto = JsonSerializer.Deserialize<LocalUsersDto>(r.Output, JsonSerializerOptions.Web);
+        return dto is null ? null : dto with { Users = dto.Users.Take(MaxInventoryUsers).ToList() };
+    }
+
     private static AgentActionResult Ok(LocalUsersDto result)
     {
         var json = JsonSerializer.Serialize(result, JsonSerializerOptions.Web);

@@ -161,3 +161,23 @@ public class SearchTests
     public void EscapeLike(string input, string expected)
         => Xunit.Assert.Equal(expected, Bastion.Server.Search.SearchEndpoint.EscapeLike(input));
 }
+
+public class DeviceListTests
+{
+    [Xunit.Fact]
+    public void LanIpSkipsApipaAndPrefersActiveAdapter()
+    {
+        var json = """[{"Name":"a","Mac":"02:00:00:00:00:01","IPv4":["169.254.1.2"],"Up":true},{"Name":"b","Mac":"02:00:00:00:00:02","IPv4":["10.0.0.9"],"Up":false},{"Name":"c","Mac":"02:00:00:00:00:03","IPv4":["10.0.0.5"],"Up":true}]""";
+        Xunit.Assert.Equal("10.0.0.5", Bastion.Server.Pages.IndexModel.LanIp(json));
+        Xunit.Assert.Null(Bastion.Server.Pages.IndexModel.LanIp(null));
+        Xunit.Assert.Null(Bastion.Server.Pages.IndexModel.LanIp("kaputt"));
+    }
+
+    [Xunit.Fact]
+    public void OutdatedComparesWithServerVersion()
+    {
+        Xunit.Assert.True(Bastion.Server.Pages.IndexModel.IsOutdated("0.1.0"));
+        Xunit.Assert.False(Bastion.Server.Pages.IndexModel.IsOutdated("999.0.0"));
+        Xunit.Assert.False(Bastion.Server.Pages.IndexModel.IsOutdated(""));
+    }
+}

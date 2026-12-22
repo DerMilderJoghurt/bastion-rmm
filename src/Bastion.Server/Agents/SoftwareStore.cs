@@ -22,6 +22,16 @@ public static class SoftwareStore
             StartType = Clip(s.StartType, 16)!, Description = Clip(s.Description, 400),
         }).ToList(), JsonSerializerOptions.Web);
 
+    public const int MaxUsers = 2000;
+
+    /// <summary>Benutzer aus dem Inventar (ab 0.26.0), gekürzt.</summary>
+    public static string Serialize(LocalUsersDto u)
+        => JsonSerializer.Serialize(new LocalUsersDto(u.Mode == "ad" ? "ad" : "local", Clip(u.Domain, 128),
+            (u.Users ?? []).Take(MaxUsers).Select(x => x with
+            {
+                Name = Clip(x.Name, 128)!, FullName = Clip(x.FullName, 128), Description = Clip(x.Description, 256), Container = Clip(x.Container, 256),
+            }).ToList()), JsonSerializerOptions.Web);
+
     public static string Serialize(HardwareDto h)
     {
         static List<string> L(IReadOnlyList<string>? l, int n, int len) => (l ?? []).Take(n).Select(x => Clip(x, len)!).ToList();

@@ -2,44 +2,24 @@
 @model IndexModel
 @{
     ViewData["Title"] = "Geräte";
-}
-@section Head {
-    <script>
-        // Liste alle 15 Sekunden neu laden, aber nicht, solange ein Dialog oder Menü offen ist oder getippt wird.
-        setInterval(() => {
-            const busy = document.querySelector('dialog[open], details[open]') || document.hidden
-                || (document.activeElement && document.activeElement.matches('input, select, textarea'));
-            if (!busy) location.reload();
-        }, 15000);
-    </script>
+    var json = System.Text.Json.JsonSerializer.Serialize(Model.Devices, System.Text.Json.JsonSerializerOptions.Web);
+    var can = System.Text.Json.JsonSerializer.Serialize(Model.Can);
+    var allTags = Model.Devices.SelectMany(d => d.Tags).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
 }
 
-@{
-    var online = Model.Devices.Count(d => d.Online);
-}
 <div class="page-head">
     <div>
         <h1>Geräte</h1>
-        <p class="summary">@online von @Model.Devices.Count online@(Model.FilterLabel is null ? "" : $" · {Model.FilterLabel}")</p>
+        <p class="summary" data-dev-summary>@Model.Devices.Count(d => d.Online) von @Model.Devices.Count online@(Model.FilterLabel is null ? "" : $" · {Model.FilterLabel}")</p>
     </div>
-    <a class="button" href="/install">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-        Agent installieren
-    </a>
-</div>
-
-<div class="stats">
-    <div class="stat accent">
-        <div class="stat-label"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></svg>Geräte gesamt</div>
-        <div class="stat-value">@Model.Devices.Count</div>
-    </div>
-    <div class="stat ok">
-        <div class="stat-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>Online</div>
-        <div class="stat-value">@online</div>
-    </div>
-    <div class="stat off">
-        <div class="stat-label"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M8.5 15.5l7-7" /></svg>Offline</div>
-        <div class="stat-value">@(Model.Devices.Count - online)</div>
+    <div class="head-actions">
+        <button type="button" class="button ghost" data-dev-reset>@Html.Raw(Ico("M3 5h18l-7 8v6l-4 2v-8zM16 3l5 5M21 3l-5 5")) Filter zurücksetzen</button>
+        <details class="menu" data-dev-views>
+            <summary class="button secondary">@Html.Raw(Ico("M6 3h12v18l-6-4-6 4z")) Vorlagen <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
+            <div class="menu-list right" data-dev-views-list></div>
+        </details>
+        <a class="button" href="/install">@Html.Raw(Ico("M12 5v14M5 12h14")) Agent installieren</a>
     </div>
 </div>
 
@@ -54,81 +34,150 @@
     </div>
 }
 
-<div class="filter">
-    <label>Anzeigen
-        <select id="filter-select" onchange="applyFilter(this.value)">
-            <option value="" selected="@(Model.Filter == "")">Alle Kunden und Standorte</option>
-            @if (Model.CanSeeUnassigned) { <option value="none" selected="@(Model.Filter == "none")">Nicht zugeordnet</option> }
-            @foreach (var group in Model.SiteOptions.GroupBy(s => (s.CustomerId, s.CustomerName)))
-            {
-                <optgroup label="@group.Key.CustomerName">
-                    <option value="c:@group.Key.CustomerId" selected="@(Model.Filter == $"c:{group.Key.CustomerId}")">Alle Standorte von @group.Key.CustomerName</option>
-                    @foreach (var s in group)
-                    {
-                        <option value="s:@s.SiteId" selected="@(Model.Filter == $"s:{s.SiteId}")">@s.SiteName</option>
-                    }
-                </optgroup>
-            }
-        </select>
-    </label>
-</div>
-<script>
-    function applyFilter(v) {
-        const q = v.startsWith('c:') ? '?customer=' + v.slice(2) : v.startsWith('s:') ? '?site=' + v.slice(2) : v === 'none' ? '?site=none' : '';
-        location.href = '/' + q;
-    }
-</script>
-
-@if (Model.Devices.Count == 0)
-{
-    <p class="empty">@(Model.FilterLabel is null ? "Noch keine Geräte registriert." : "Keine Geräte in dieser Auswahl.") <a href="/install">Agent installieren</a></p>
-}
-else
-{
-    <section class="card">
-    <div class="card-head"><h2>@(Model.FilterLabel ?? "Alle Geräte")</h2><span class="muted">Aktualisiert sich alle 15 Sekunden</span></div>
-    <div class="table-scroll">
-    <table class="devices">
-        <thead>
-            <tr>
-                <th>Status</th>
-                <th>Hostname</th>
-                <th>Kunde / Standort</th>
-                <th>Betriebssystem</th>
-                <th>CPU</th>
-                <th>RAM</th>
-                <th>Agent</th>
-                <th>Zuletzt gesehen</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var d in Model.Devices)
-            {
-                <tr>
-                    <td>
-                        <span class="status @(d.Online ? "online" : "offline")">@(d.Online ? "Online" : "Offline")</span>
-                        @if (d.RemovalPending) { <span class="status removing" title="Wird entfernt, sobald sich der Agent meldet">Wird entfernt</span> }
-                    </td>
-                    <td class="host"><a href="/devices/@d.Id">@d.Hostname</a></td>
-                    <td>
-                        @if (d.Site is { } site)
-                        {
-                            <a class="plain" href="/customers/@site.CustomerId">@site.CustomerName</a> <span class="muted">·</span> <a class="plain" href="/sites/@site.SiteId">@site.SiteName</a>
-                        }
-                        else
-                        {
-                            <a class="unassigned" href="/devices/@d.Id">nicht zugeordnet</a>
-                        }
-                    </td>
-                    <td>@d.OsDescription <span class="muted">@d.Architecture</span></td>
-                    <td>@d.CpuModel <span class="muted">(@d.CpuCores Kerne)</span></td>
-                    <td>@IndexModel.FormatBytes(d.TotalMemoryBytes)</td>
-                    <td class="mono">@d.AgentVersion</td>
-                    <td>@(d.LastSeenUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss") ?? "nie")</td>
-                </tr>
-            }
-        </tbody>
-    </table>
+<section class="card dev-filters" data-devices data-can="@can" data-filter="@Model.Filter">
+    <div class="dev-chips">
+        <button type="button" class="chip" data-quick="workstation">Nur Workstations <span data-count></span></button>
+        <button type="button" class="chip" data-quick="server">Nur Server <span data-count></span></button>
+        <button type="button" class="chip" data-quick="online">Nur Online <span data-count></span></button>
+        <button type="button" class="chip" data-quick="problems" data-tip="Agent veraltet, meldet wiederholt Fehler oder wird entfernt">Agent-Probleme <span data-count></span></button>
+        <button type="button" class="chip" data-quick="maintenance">In Wartung <span data-count></span></button>
     </div>
-    </section>
-}
+    <div class="dev-row">
+        <label class="dev-search">
+            @Html.Raw(Ico("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5"))
+            <input type="search" placeholder="In eingeblendeten Spalten suchen" autocomplete="off" spellcheck="false" data-dev-q />
+        </label>
+        <label class="dev-field">Kunde / Standort
+            <select class="select" data-dev-scope>
+                <option value="" selected="@(Model.Filter == "")">Alle Kunden und Standorte</option>
+                @if (Model.CanSeeUnassigned) { <option value="none" selected="@(Model.Filter == "none")">Nicht zugeordnet</option> }
+                @foreach (var group in Model.SiteOptions.GroupBy(s => (s.CustomerId, s.CustomerName)))
+                {
+                    <optgroup label="@group.Key.CustomerName">
+                        <option value="c:@group.Key.CustomerId" selected="@(Model.Filter == $"c:{group.Key.CustomerId}")">Alle Standorte von @group.Key.CustomerName</option>
+                        @foreach (var s in group)
+                        {
+                            <option value="s:@s.SiteId" selected="@(Model.Filter == $"s:{s.SiteId}")">@s.SiteName</option>
+                        }
+                    </optgroup>
+                }
+            </select>
+        </label>
+        <label class="dev-field">Geräte-Tag
+            <select class="select" data-dev-tag>
+                <option value="">Alle Tags</option>
+                @foreach (var t in allTags) { <option value="@t">@t</option> }
+            </select>
+        </label>
+        <button type="button" class="icon-button" data-dev-refresh aria-label="Aktualisieren" data-tip="Aktualisieren (geschieht alle 15 Sekunden von selbst)">@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"))</button>
+    </div>
+    <div class="dev-actions">
+        <button type="button" class="button secondary small danger-text" data-bulk="remove">@Html.Raw(Ico("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13")) <span data-n data-label="Entfernen">Entfernen (0)</span></button>
+        <button type="button" class="button secondary small" data-bulk="maintenance">@Html.Raw(Ico("M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z")) <span data-n data-label="In Wartung">In Wartung (0)</span></button>
+        <button type="button" class="button secondary small" data-bulk="tags">@Html.Raw(Ico("M3 12V4h8l10 10-8 8zM7.5 7.5h.01")) <span data-n data-label="Tags vergeben">Tags vergeben (0)</span></button>
+        <button type="button" class="button secondary small" data-bulk="site">@Html.Raw(Ico("M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12zM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z")) <span data-n data-label="Standort ändern">Standort ändern (0)</span></button>
+        <details class="menu" data-bulk-run>
+            <summary class="button secondary small">@Html.Raw(Ico("M7 4l12 8-12 8z")) <span data-n data-label="Ausführen">Ausführen (0)</span> <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
+            <div class="menu-list left">
+                <button type="button" class="menu-item" data-run="inventory">@Html.Raw(Ico("M4 6h16M4 12h16M4 18h10")) Inventarisieren</button>
+                <button type="button" class="menu-item" data-run="agentupdate">@Html.Raw(Ico("M12 3v12M7 10l5 5 5-5M4 19h16")) Agent aktualisieren</button>
+                <div class="menu-sep"></div>
+                <button type="button" class="menu-item" data-run="restart">@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5")) Sofort neu starten</button>
+                <button type="button" class="menu-item danger" data-run="shutdown">@Html.Raw(Ico("M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0")) Sofort herunterfahren</button>
+            </div>
+        </details>
+    </div>
+</section>
+
+<section class="card dev-table-card">
+    <div class="table-scroll">
+        <table class="devices dev-table">
+            <thead>
+                <tr>
+                    <th class="sel"><input type="checkbox" data-sel-all aria-label="Alle auf dieser Seite markieren" /></th>
+                    <th data-col="name">Name</th>
+                    <th data-col="customer" data-filterable>Kunde</th>
+                    <th data-col="site" data-filterable>Standort</th>
+                    <th data-col="user" data-filterable>Letzter Benutzer</th>
+                    <th data-col="class" data-filterable>Klasse</th>
+                    <th data-col="status" data-filterable>Status</th>
+                    <th data-col="os" data-filterable>Betriebssystem</th>
+                    <th data-col="ip">IP-Adresse</th>
+                    <th data-col="agent" data-filterable>Agent</th>
+                    <th data-col="seen">Letzter Heartbeat</th>
+                </tr>
+            </thead>
+            <tbody data-dev-rows></tbody>
+        </table>
+    </div>
+    <div class="dev-foot">
+        <label class="dev-per">pro Seite
+            <select class="select" data-dev-per><option>25</option><option>50</option><option>100</option><option>250</option></select>
+        </label>
+        <span class="muted" data-dev-range></span>
+        <div class="pager" data-dev-pager></div>
+    </div>
+</section>
+<script type="application/json" id="devices-data">@Html.Raw(json)</script>
+
+<dialog class="modal" id="bulk-maint-dialog" aria-labelledby="bulk-maint-title">
+    <form method="dialog" class="modal-body" data-bulk-form="maintenance">
+        <div class="modal-head"><h2 id="bulk-maint-title">Wartungsmodus</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
+        <p class="muted" data-bulk-count></p>
+        <label class="field">Dauer
+            <select name="hours" class="select">
+                <option value="1">1 Stunde</option><option value="4">4 Stunden</option><option value="8" selected>8 Stunden</option>
+                <option value="24">1 Tag</option><option value="168">1 Woche</option><option value="-1">Bis auf Weiteres</option>
+                <option value="0">Wartungsmodus beenden</option>
+            </select>
+        </label>
+        <label class="field">Notiz <input name="note" maxlength="500" placeholder="z. B. Umzug Serverraum" /></label>
+        <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button">Übernehmen</button></div>
+    </form>
+</dialog>
+<dialog class="modal" id="bulk-tags-dialog" aria-labelledby="bulk-tags-title">
+    <form method="dialog" class="modal-body" data-bulk-form="tags">
+        <div class="modal-head"><h2 id="bulk-tags-title">Tags vergeben</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
+        <p class="muted" data-bulk-count></p>
+        <label class="field">Hinzufügen <input name="add" maxlength="400" placeholder="Mehrere mit Komma trennen" list="dev-tag-list" /></label>
+        <label class="field">Entfernen <input name="remove" maxlength="400" placeholder="Mehrere mit Komma trennen" list="dev-tag-list" /></label>
+        <datalist id="dev-tag-list">@foreach (var t in allTags) { <option value="@t"></option> }</datalist>
+        <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button">Übernehmen</button></div>
+    </form>
+</dialog>
+<dialog class="modal" id="bulk-site-dialog" aria-labelledby="bulk-site-title">
+    <form method="dialog" class="modal-body" data-bulk-form="site">
+        <div class="modal-head"><h2 id="bulk-site-title">Standort ändern</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
+        <p class="muted" data-bulk-count></p>
+        <label class="field">Neuer Standort
+            <select name="site" class="select" required>
+                @if (Model.Can["unassign"]) { <option value="none">Nicht zugeordnet</option> }
+                @foreach (var group in Model.EditSites.GroupBy(s => s.CustomerName))
+                {
+                    <optgroup label="@group.Key">
+                        @foreach (var s in group) { <option value="@s.SiteId">@s.SiteName</option> }
+                    </optgroup>
+                }
+            </select>
+        </label>
+        <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button">Verschieben</button></div>
+    </form>
+</dialog>
+<dialog class="modal" id="bulk-remove-dialog" aria-labelledby="bulk-remove-title">
+    <form method="dialog" class="modal-body" data-bulk-form="remove">
+        <div class="modal-head"><h2 id="bulk-remove-title">Geräte entfernen</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
+        <p class="muted" data-bulk-count></p>
+        @if (Model.Can["uninstall"])
+        {
+            <label class="check"><input type="checkbox" name="uninstall" value="true" checked /> Agent auf den Geräten deinstallieren</label>
+        }
+        <p class="fine muted">Ohne Deinstallation bleibt der Agent installiert und meldet sich neu an, solange er läuft.</p>
+        <label class="confirm">Zum Bestätigen „@Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord“ eintippen
+            <input name="confirm" autocomplete="off" spellcheck="false" placeholder="@Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord" data-confirm-word="@Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord" />
+        </label>
+        <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button danger-solid" disabled data-remove-submit>Endgültig entfernen</button></div>
+    </form>
+</dialog>
+<div class="col-filter" data-col-filter hidden></div>
+@Html.AntiForgeryToken()
+<script src="~/js/devices.js" asp-append-version="true"></script>

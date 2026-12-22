@@ -17,7 +17,27 @@
         <a href="/customers/@cs.CustomerId">@cs.CustomerName</a> @:/
     }
     <span>@d.Hostname</span>
+    <span class="dev-nav" data-dev-nav data-id="@d.Id" hidden>
+        <a class="icon-button" data-dev-prev aria-label="Vorheriges Gerät" data-tip="Vorheriges Gerät der Liste"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg></a>
+        <span data-dev-pos></span>
+        <a class="icon-button" data-dev-next aria-label="Nächstes Gerät" data-tip="Nächstes Gerät der Liste"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg></a>
+    </span>
 </nav>
+<script>
+    // Blättern durch die gefilterte Geräteliste (ab 0.26.0, Reihenfolge aus der Geräteübersicht).
+    (() => {
+        const nav = document.querySelector('[data-dev-nav]');
+        let order = [];
+        try { order = JSON.parse(sessionStorage.getItem('bastion.devices.order') || '[]'); } catch { }
+        const i = order.indexOf(nav.dataset.id);
+        if (i < 0 || order.length < 2) return;
+        nav.querySelector('[data-dev-pos]').textContent = `${i + 1} von ${order.length}`;
+        const prev = nav.querySelector('[data-dev-prev]'), next = nav.querySelector('[data-dev-next]');
+        if (i > 0) prev.href = '/devices/' + order[i - 1]; else prev.classList.add('disabled');
+        if (i < order.length - 1) next.href = '/devices/' + order[i + 1]; else next.classList.add('disabled');
+        nav.hidden = false;
+    })();
+</script>
 
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok" data-toast-title="@Model.Device.Hostname">@Model.Message</div> }
 @if (TempData["ReloadSoon"] is true)
