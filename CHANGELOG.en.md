@@ -3,6 +3,14 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.38.2] - 2026-12-22
+
+### Fixed
+- The "Full access" badge on users and groups was a large round block: the style of the logo at the top left (class "brand") also applied to brand-coloured badges. It now only applies to the logo.
+
+### Changed
+- Install tokens are no longer in the administration submenu, only in the sidebar.
+
 ## [0.38.1] - 2026-12-22
 
 ### Changed

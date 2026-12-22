@@ -1,7 +1,6 @@
 @page "/install-tokens"
 @model Bastion.Server.Pages.Tokens.IndexModel
 @{
-    Layout = "_AdminLayout";
     ViewData["Title"] = "Installations-Tokens";
     string Local(DateTimeOffset t) => t.ToLocalTime().ToString("dd.MM.yyyy, HH:mm:ss");
     var statusText = new Dictionary<string, (string Text, string Cls)>

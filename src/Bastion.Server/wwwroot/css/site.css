@@ -69,12 +69,12 @@ body.app { display: flex; height: auto; min-height: 100vh; }
     display: flex; flex-direction: column;
     background: var(--panel); border-right: 1px solid var(--line);
 }
-.brand {
+a.brand {
     height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 16px;
     border-bottom: 1px solid var(--line); text-decoration: none; color: var(--ink);
 }
-.brand img { border-radius: 7px; }
-.brand > span { display: flex; flex-direction: column; min-width: 0; }
+a.brand img { border-radius: 7px; }
+a.brand > span { display: flex; flex-direction: column; min-width: 0; }
 .brand-name { font-size: 14px; font-weight: 650; letter-spacing: -.01em; line-height: 1.1; }
 .brand-sub { font-size: 10.5px; color: var(--faint); }
 
@@ -1682,7 +1682,7 @@ html:not(.side-collapsed) .nav-items { margin-left: 22px; padding-left: 10px; bo
 html:not(.side-collapsed) .side-nav a.active::before { left: -11px; height: 20px; }
 .recent-name { font-size: 13px; }
 .recent-sub { font-size: 11px; }
-.brand { height: 60px; }
+a.brand { height: 60px; }
 .brand-name { font-size: 15px; }
 .topbar { height: 60px; }
 .side-collapse { top: 68px; }
