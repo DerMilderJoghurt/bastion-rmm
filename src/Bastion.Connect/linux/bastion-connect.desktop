@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Bastion Connect
+Comment=SSH, RDP und VPN zu Geräten in Bastion
+Comment[en]=SSH, RDP and VPN to devices in Bastion
+Exec=/usr/bin/bastion-connect open %u
+Icon=bastion-connect
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=VPN;SSH;RDP;Bastion;
+MimeType=x-scheme-handler/bastion-connect;
+StartupNotify=false
+StartupWMClass=bastion-connect

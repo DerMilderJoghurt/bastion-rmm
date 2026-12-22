@@ -16,6 +16,19 @@ public sealed class ConnectSetup(IOptions<BastionOptions> options, IWebHostEnvir
 
     private string Directory => string.IsNullOrEmpty(options.Value.ConnectPath) ? Path.Combine(env.ContentRootPath, "connect") : options.Value.ConnectPath;
 
+    /// <summary>Womit sich die Pakete für Linux und macOS bauen lassen.</summary>
+    public bool AvailableFor(string system, string arch) => system switch
+    {
+        "windows" => Available,
+        "linux" => Version is not null && File.Exists(Path.Combine(Directory, $"linux-{arch}", "bastion-connect")),
+        "macos" => Version is not null && File.Exists(Path.Combine(Directory, $"darwin-{arch}", "bastion-connect")),
+        _ => false,
+    };
+
+    public byte[] Deb(string arch, string serverUrl, string? thumbprint) => ConnectPackages.Deb(Directory, Version!, arch, ConnectPackages.ServerJson(serverUrl, thumbprint));
+    public byte[] MacApp(string arch, string serverUrl, string? thumbprint) => ConnectPackages.MacApp(Directory, Version!, arch, ConnectPackages.ServerJson(serverUrl, thumbprint));
+    public string MacScript(string baseUrl, string curlOptions) => ConnectPackages.MacScript(Directory, baseUrl, curlOptions);
+
     public bool Available => File.Exists(Path.Combine(Directory, FileName));
 
     /// <summary>Version des Programms, unabhängig von Server und Agent.</summary>

@@ -232,8 +232,8 @@ public sealed class AgentHub(
             // Erst nach einem Update: der neue Agent bekommt die Angebote beim nächsten Inventar.
             await Clients.Caller.OfferTools(tools);
         }
-        // Eigene PCs von Technikern halten „Bastion Connect“ aktuell.
-        if (offer is null && await db.UserComputers.AnyAsync(c => c.AgentId == id) && toolCatalog.Offer(AgentToolCatalog.Connect, inventory.RuntimeIdentifier) is { } tool)
+        // Eigene PCs von Technikern halten „Bastion Connect“ aktuell, Linux und macOS legen es für den ersten Link bereit.
+        if (offer is null && (Bastion.Server.Remote.ConnectLauncher.NeedsProgramAhead(inventory.RuntimeIdentifier, inventory.AgentVersion) || await db.UserComputers.AnyAsync(c => c.AgentId == id)) && toolCatalog.Offer(AgentToolCatalog.Connect, inventory.RuntimeIdentifier) is { } tool)
             await Clients.Caller.OfferTools([tool]);
 
         if (publicIp.Enabled && AgentFeatures.Supports(inventory.AgentVersion, AgentFeatures.PublicIpMinVersion)

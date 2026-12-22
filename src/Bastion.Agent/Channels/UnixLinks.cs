@@ -1,0 +1,155 @@
+using System.Diagnostics;
+using System.Net.Sockets;
+using System.Runtime.Versioning;
+using Bastion.Agent.Updates;
+
+namespace Bastion.Agent.Channels;
+
+/// <summary>
+/// Bastion-Links unter Linux und macOS (ab 0.52.0). Zuständig ist „Bastion Connect“, das der Agent als Zusatzprogramm lädt
+/// und beim Desktop anmeldet. Es gibt den Link über einen Socket hierher. Ist Bastion Connect selbst installiert, bleibt es
+/// zuständig. Geräte ohne grafische Oberfläche machen nicht mit.
+/// </summary>
+internal static class UnixLinks
+{
+    private const string DesktopFile = "/usr/share/applications/bastion-agent-connect.desktop", LinuxProgram = "/usr/bin/bastion-connect";
+    private const string MacApp = "/Applications/Bastion Connect.app", MacSettings = "/Library/Application Support/Bastion Connect/config.json";
+    private static readonly string MacMarker = Path.Combine(MacApp, "Contents/Resources/agent-version");
+    private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(15);
+
+    private static string SocketPath => (OperatingSystem.IsMacOS() ? "/var/run" : "/run") + "/bastion-agent/link.sock";
+
+    public static bool HasDesktop()
+        => OperatingSystem.IsMacOS() || OperatingSystem.IsLinux() && (HasSessions("/usr/share/xsessions") || HasSessions("/usr/share/wayland-sessions"));
+
+    private static bool HasSessions(string directory)
+    {
+        try { return Directory.Exists(directory) && Directory.EnumerateFiles(directory, "*.desktop").Any(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    public static async Task RunAsync(OwnComputer ownComputer, ILogger logger, CancellationToken ct)
+    {
+        if (OperatingSystem.IsWindows() || Environment.UserName != "root") return;
+        while (!HasDesktop())
+        {
+            await Task.Delay(TimeSpan.FromHours(1), ct).ContinueWith(_ => { }, CancellationToken.None);
+            if (ct.IsCancellationRequested) return;
+        }
+        try
+        {
+            using var listener = Listen();
+            var registration = RegisterLoopAsync(logger, ct);
+            while (!ct.IsCancellationRequested)
+            {
+                var client = await listener.AcceptAsync(ct);
+                _ = ServeAsync(client, ownComputer, logger, ct);
+            }
+            await registration;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is IOException or SocketException or UnauthorizedAccessException) { logger.LogWarning("Bastion-Links lassen sich nicht einrichten: {Message}", ex.Message); }
+    }
+
+    /// <summary>Den Ordner legt der Agent an, er gehört root. So kann kein anderes Programm den Socket unterschieben.</summary>
+    [UnsupportedOSPlatform("windows")]
+    private static Socket Listen()
+    {
+        const UnixFileMode folder = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
+        Directory.CreateDirectory(Path.GetDirectoryName(SocketPath)!, folder);
+        File.Delete(SocketPath);
+        var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        socket.Bind(new UnixDomainSocketEndPoint(SocketPath));
+        File.SetUnixFileMode(SocketPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.OtherRead | UnixFileMode.OtherWrite);
+        socket.Listen(4);
+        return socket;
+    }
+
+    private static async Task ServeAsync(Socket client, OwnComputer ownComputer, ILogger logger, CancellationToken ct)
+    {
+        using (client)
+        {
+            try
+            {
+                if (await HelperSession.AccountOfAsync(client) is not { } account) return;
+                await using var stream = new NetworkStream(client);
+                if (await LinkHandler.ReadLinkAsync(stream, ct) is { } link) await ownComputer.OpenLinkAsync(link, new HelperSession(client, account));
+            }
+            catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException) { logger.LogDebug(ex, "Bastion-Link nicht angenommen"); }
+        }
+    }
+
+    // ---- Anmeldung beim Desktop ----
+    private static async Task RegisterLoopAsync(ILogger logger, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try { await RegisterAsync(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { logger.LogWarning("Bastion-Links lassen sich nicht einrichten: {Message}", ex.Message); }
+            await Task.Delay(CheckInterval, ct).ContinueWith(_ => { }, CancellationToken.None); // Das Programm kann später kommen oder erneuert werden.
+        }
+    }
+
+    private static async Task RegisterAsync()
+    {
+        if (AgentToolPaths.Find("connect", OwnComputer.ProgramFile) is not { } program) return;
+        if (OperatingSystem.IsMacOS()) { await RegisterMacAsync(program); return; }
+        if (File.Exists(LinuxProgram)) { if (File.Exists(DesktopFile)) await RemoveDesktopFileAsync(); return; }
+        var entry = DesktopEntry(program);
+        if (File.Exists(DesktopFile) && await File.ReadAllTextAsync(DesktopFile) == entry) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(DesktopFile)!);
+        await File.WriteAllTextAsync(DesktopFile, entry);
+        await RunAsync("update-desktop-database", "-q", "/usr/share/applications");
+    }
+
+    internal static string DesktopEntry(string program) => $"""
+        [Desktop Entry]
+        Type=Application
+        Name=Bastion Connect
+        Comment=SSH, RDP und VPN zu Geräten in Bastion
+        Exec="{program}" agent-link %u
+        Icon={Path.Combine(Path.GetDirectoryName(program)!, "icon.png")}
+        Terminal=false
+        Categories=Network;RemoteAccess;
+        MimeType=x-scheme-handler/{ConnectLink.Scheme};
+        StartupNotify=false
+        StartupWMClass=bastion-connect
+
+        """.ReplaceLineEndings("\n");
+
+    /// <summary>macOS öffnet Links nur mit Programmen, die als Paket im Programme-Ordner liegen.</summary>
+    private static async Task RegisterMacAsync(string program)
+    {
+        if (File.Exists(MacSettings)) return; // selbst installiert
+        var version = AgentToolPaths.CurrentVersion("connect") ?? "";
+        if (Directory.Exists(MacApp) && (!File.Exists(MacMarker) || await File.ReadAllTextAsync(MacMarker) == version)) return;
+        var source = program[..(program.IndexOf(".app/", StringComparison.Ordinal) + 4)];
+        if (Directory.Exists(MacApp)) Directory.Delete(MacApp, true);
+        await RunAsync("/bin/cp", "-R", source, MacApp);
+        await File.WriteAllTextAsync(MacMarker, version);
+        await RunAsync("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", "-f", MacApp);
+    }
+
+    /// <summary>Beim Deinstallieren des Agents aufräumen, aber nur, was er selbst angelegt hat.</summary>
+    public static void Unregister()
+    {
+        if (File.Exists(DesktopFile)) RemoveDesktopFileAsync().GetAwaiter().GetResult();
+        if (OperatingSystem.IsMacOS() && File.Exists(MacMarker) && !File.Exists(MacSettings)) Directory.Delete(MacApp, true);
+    }
+
+    private static async Task RemoveDesktopFileAsync()
+    {
+        File.Delete(DesktopFile);
+        await RunAsync("update-desktop-database", "-q", "/usr/share/applications");
+    }
+
+    private static async Task RunAsync(string file, params string[] args)
+    {
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo(file, args) { RedirectStandardOutput = true, RedirectStandardError = true });
+            if (process is not null) await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or TimeoutException) { } // Hilfsprogramm fehlt, geht auch ohne
+    }
+}

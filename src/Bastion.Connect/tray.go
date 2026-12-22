@@ -20,6 +20,9 @@ func trayStop(i int) int    { return 2*i + 1 }
 func trayStopAll(n int) int { return 2 * n }
 
 func trayTip(list []OpenVPN) string {
+	if len(list) == 0 {
+		return "Bastion VPN: keine Verbindung"
+	}
 	if len(list) == 1 {
 		tip := "Bastion VPN: " + list[0].Device
 		if list[0].Address != "" {
@@ -60,7 +63,8 @@ func trayRouteLines(s OpenVPN, count int) (out []string) {
 }
 
 // renderTray zeichnet die Liste. copied ist der Eintrag, dessen Adresse gerade kopiert wurde, sonst -1.
-func renderTray(list []OpenVPN, copied int, p Pointer, scale float64, border bool) Picture {
+// window: ein eigenes Fenster, das sich verschieben und schließen lässt, statt einer Liste am Symbol.
+func renderTray(list []OpenVPN, copied int, p Pointer, scale float64, border, window bool) Picture {
 	const inner = trayWidth - 2*trayPad
 	heights, height := make([]float64, len(list)), 48.0
 	card, gap := 78.0, 8.0
@@ -73,6 +77,9 @@ func renderTray(list []OpenVPN, copied int, p Pointer, scale float64, border boo
 	}
 	if len(list) > 1 {
 		height += 32 + gap
+	}
+	if len(list) == 0 {
+		height += 56 + gap
 	}
 	height += trayPad - gap
 
@@ -104,6 +111,15 @@ func renderTray(list []OpenVPN, copied int, p Pointer, scale float64, border boo
 
 	c.logo(trayPad, 14, 20)
 	c.text(trayPad+30, 28.5, "Bastion VPN", true, 13.5, colInk)
+	if window {
+		pic.Bar = int(48 * scale)
+		pic.Close = area(trayWidth-42, 10, 32, 28)
+		c.cross(trayWidth-42, 10, 32, 28, p.Hover == hitClose)
+	}
+	if len(list) == 0 {
+		c.text(trayPad, 70, "Gerade ist kein VPN offen.", false, 13, colInk)
+		c.text(trayPad, 90, "In Bastion öffnest du es am Gerät im Menü „VPN“.", false, 11.5, colMuted)
+	}
 	y := 48.0
 	for i, s := range list {
 		c.framed(colCard, colLine, trayPad, y, inner, heights[i], 10, 1)

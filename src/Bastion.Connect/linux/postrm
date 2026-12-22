@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+if [ "$1" = purge ]; then rm -rf /etc/bastion-connect; fi
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+    if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+    if command -v update-desktop-database >/dev/null; then update-desktop-database -q /usr/share/applications || true; fi
+fi

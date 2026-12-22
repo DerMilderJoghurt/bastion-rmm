@@ -2047,3 +2047,6 @@ section.block > .block-title { margin-bottom: 10px; }
 .connect-bar > summary { list-style: none; cursor: pointer; padding: 4px 11px 4px 9px; }
 .connect-bar .menu-list { min-width: 290px; }
 .menu-item.connect-way { color: var(--muted); font-size: 12px; }
+.connect-setups { display: flex; flex-wrap: wrap; gap: 8px; }
+.connect-command { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.connect-command .connect-copy { text-align: left; line-height: 1.5; }

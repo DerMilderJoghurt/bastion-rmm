@@ -15,7 +15,7 @@ public static class AgentFeatures
     /// <param name="Applies">Geräte, bei denen es die Funktion gibt; null = alle.</param>
     public sealed record Feature(string Label, string MinVersion, string[] Kinds, string[]? Ops = null, Func<AgentEntity, bool>? Applies = null);
 
-    public const string ConnectMinVersion = "0.48.0", PublicIpMinVersion = "0.50.0";
+    public const string ConnectMinVersion = "0.48.0", ConnectUnixMinVersion = "0.52.0", PublicIpMinVersion = "0.50.0";
 
     /// <summary>Für Linux gibt es keine Bildschirmübertragung, deshalb wird die Fernwartung dort nicht angeboten (ab 0.50.0).</summary>
     public static bool HasRemoteDesktop(string? platform) => platform != "linux";

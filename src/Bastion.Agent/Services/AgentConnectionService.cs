@@ -130,7 +130,7 @@ public sealed class AgentConnectionService(
 
         connection.On(nameof(IAgentHubClient.RequestInventory), async () =>
         {
-            await connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), inventory.Collect(), ct);
+            await ReportInventoryAsync(connection, ct);
         });
         connection.On<ServerInfoDto>(nameof(IAgentHubClient.ServerInfo), info => updater.PinServerKey(info));
         connection.On<RemoteDesktopRequest>(nameof(IAgentHubClient.StartRemoteDesktop), request => remoteDesktop.Start(request, ct));
@@ -170,7 +170,7 @@ public sealed class AgentConnectionService(
         ownComputer.Server = connection;
         log.Resolve(nameof(AgentConnectionService)); // steht die Verbindung, sind frühere Verbindungsfehler erledigt
         var revision = updates.Revision;
-        await connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), inventory.Collect(), ct);
+        await ReportInventoryAsync(connection, ct);
 
         try
         {
@@ -199,7 +199,7 @@ public sealed class AgentConnectionService(
                 if (current != revision || DateTime.UtcNow - lastInventory >= AgentProtocol.InventoryInterval)
                 {
                     revision = current;
-                    await connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), inventory.Collect(), ct);
+                    await ReportInventoryAsync(connection, ct);
                     lastInventory = DateTime.UtcNow;
                 }
             }
@@ -209,6 +209,13 @@ public sealed class AgentConnectionService(
             await AnnounceShutdownAsync(connection);
             throw;
         }
+    }
+
+    /// <summary>Lehnt der Server das Inventar ab, bleibt die Verbindung trotzdem stehen (ab 0.52.0). Der nächste Versuch folgt mit dem nächsten Inventar.</summary>
+    private async Task ReportInventoryAsync(HubConnection connection, CancellationToken ct)
+    {
+        try { await connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), inventory.Collect(), ct); }
+        catch (Microsoft.AspNetCore.SignalR.HubException ex) { logger.LogWarning("Server hat das Inventar nicht angenommen: {Message}", ex.Message); }
     }
 
     /// <summary>Fährt das Gerät herunter, erfährt der Server es noch über die offene Verbindung (ab 0.47.0).</summary>

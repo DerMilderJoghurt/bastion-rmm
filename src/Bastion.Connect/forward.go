@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"regexp"
+	"sync"
 	"time"
 )
 
@@ -33,6 +34,7 @@ func runForward(ctx context.Context, link *Link) error {
 		return err
 	}
 	defer listener.Close()
+	uses := newUsage()
 	go func() {
 		for {
 			conn, err := listener.Accept()
@@ -40,6 +42,7 @@ func runForward(ctx context.Context, link *Link) error {
 				return
 			}
 			go func() {
+				defer uses.start()()
 				openCtx, cancel := context.WithTimeout(link.ctx, 15*time.Second)
 				defer cancel()
 				stream, err := link.Open(openCtx, protoTCP, netip.IPv4Unspecified(), uint16(c.Port))
@@ -63,7 +66,62 @@ func runForward(ctx context.Context, link *Link) error {
 		case <-runCtx.Done():
 		}
 	}()
-	return launch(runCtx, c, addr)
+	err = launch(runCtx, c, addr)
+	if errors.Is(err, errDetached) {
+		uses.wait(runCtx)
+		return nil
+	}
+	return err
+}
+
+// errDetached: Das gestartete Programm sagt nicht, wann sein Fenster geschlossen wird.
+var errDetached = errors.New("läuft selbstständig weiter")
+
+// usage merkt sich, ob die Verbindung noch gebraucht wird.
+type usage struct {
+	mu   sync.Mutex
+	open int
+	last time.Time // letztes Ende, vorher der Anfang
+	used bool
+}
+
+const firstUse, afterUse = 5 * time.Minute, 30 * time.Second
+
+func newUsage() *usage { return &usage{last: time.Now()} }
+
+func (u *usage) start() (end func()) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.open++
+	u.used = true
+	return func() {
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		u.open--
+		u.last = time.Now()
+	}
+}
+
+func (u *usage) over(now time.Time) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	limit := firstUse // so lange darf die Anmeldung dauern
+	if u.used {
+		limit = afterUse // RDP verbindet sich zwischendurch neu
+	}
+	return u.open == 0 && now.Sub(u.last) > limit
+}
+
+func (u *usage) wait(ctx context.Context) {
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	for !u.over(time.Now()) {
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 // listenLoopback gibt jedem Gerät eine eigene, feste Adresse in 127.0.0.0/8. So merken sich mstsc und Windows
@@ -74,8 +132,8 @@ func listenLoopback(c Config) (net.Listener, error) {
 	n := h.Sum32()
 	ip := loopbackFor(n)
 	port := map[string]int{"ssh": 2222, "rdp": 33890}[c.Mode]
-	for _, p := range []int{port, 0} {
-		if l, err := net.Listen("tcp4", fmt.Sprintf("%s:%d", ip, p)); err == nil {
+	for _, address := range []string{fmt.Sprintf("%s:%d", ip, port), ip + ":0", "127.0.0.1:0"} { // macOS kennt nur 127.0.0.1
+		if l, err := net.Listen("tcp4", address); err == nil {
 			return l, nil
 		}
 	}

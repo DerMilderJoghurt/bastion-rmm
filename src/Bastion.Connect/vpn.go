@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
-	"slices"
 	"sync"
 	"time"
 
@@ -102,7 +101,7 @@ func setupTun(link *Link, server Server) (plan Plan, slot int, dev tun.Device, e
 func freeSlot() int {
 	ifaces, _ := net.Interfaces()
 	for slot := range maxVPNs {
-		if !slices.ContainsFunc(ifaces, func(i net.Interface) bool { return i.Name == interfaceName(slot) }) {
+		if !slotTaken(ifaces, slot) {
 			return slot
 		}
 	}

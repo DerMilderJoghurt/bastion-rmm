@@ -12,9 +12,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
-	"time"
 
 	"golang.org/x/sys/windows"
 	"golang.zx2c4.com/wireguard/tun"
@@ -95,28 +95,6 @@ func open(ctx context.Context, link string) error {
 	return r.run(ctx)
 }
 
-// Rückgabewerte von „ask“, alles andere heißt: Die Frage kam nicht an.
-const answerYes, answerNo = 10, 11
-
-// ask stellt die Rückfrage des Bastion-Agents. Wer nicht antwortet, hat nicht zugestimmt.
-func ask(arg string) int {
-	q, err := questionFromArg(arg)
-	if err != nil {
-		return 1
-	}
-	answer := answerNo
-	showWindow(q.view(), true, func(w *Window) {
-		select {
-		case button := <-w.clicks:
-			if button == 1 {
-				answer = answerYes
-			}
-		case <-time.After(36 * time.Second):
-		}
-	})
-	return answer
-}
-
 // ensureWintun legt den Treiber neben das Programm, nur dort und in System32 sucht Windows ihn.
 func ensureWintun() error {
 	exe, err := os.Executable()
@@ -128,6 +106,10 @@ func ensureWintun() error {
 		return nil
 	}
 	return os.WriteFile(path, wintunDLL, 0o644)
+}
+
+func slotTaken(ifaces []net.Interface, slot int) bool {
+	return slices.ContainsFunc(ifaces, func(i net.Interface) bool { return i.Name == interfaceName(slot) })
 }
 
 func interfaceName(slot int) string { return adapterLabel(slot) }

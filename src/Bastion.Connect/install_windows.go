@@ -37,7 +37,7 @@ func setup() error {
 			}
 			heading := appName + " wird installiert"
 			w.Show(progressView(heading, .02, "Warte auf deine Zustimmung in Windows"))
-			err := installElevated(w.hwnd, func(done float64, step string) { w.Show(progressView(heading, done, step)) })
+			err := installElevated(current.hwnd, func(done float64, step string) { w.Show(progressView(heading, done, step)) })
 			w.Front()
 			if err == nil {
 				w.Show(progressView(heading, 1, "Fertig"))

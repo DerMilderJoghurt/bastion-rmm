@@ -63,7 +63,9 @@ public sealed class AgentToolInstaller(
 
     public void Offer(IReadOnlyList<ToolOfferDto> offers)
     {
-        if (!OperatingSystem.IsWindows() || offers.Count == 0) return;
+        // PowerShell 7 und ffmpeg braucht nur Windows.
+        if (!OperatingSystem.IsWindows()) offers = [.. offers.Where(o => o.Name == "connect")];
+        if (offers.Count == 0) return;
         _ = Task.Run(async () =>
         {
             // „connect“ wird auf Wunsch geladen und wartet, statt wegen eines laufenden Downloads auszufallen.
@@ -89,6 +91,7 @@ public sealed class AgentToolInstaller(
     {
         if (offer.Name is not ("pwsh" or "ffmpeg" or "connect")) return false;
         if (installedVersion == offer.Version) return false;
+        if (offer.Name == "connect" && !OperatingSystem.IsWindows() && !Channels.UnixLinks.HasDesktop()) return false;
         // PowerShell 7 nur, wenn es nicht schon (z. B. per Installer) auf dem Gerät ist.
         if (offer.Name == "pwsh" && Channels.ShellChannel.FindSystemPwsh() is not null) return false;
         return true;

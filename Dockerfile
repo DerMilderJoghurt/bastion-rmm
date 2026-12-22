@@ -68,7 +68,7 @@ RUN set -eu; mkdir -p /tools /work; cd /work; \
     done; \
     ls -l /tools; cat /tools/*.version
 
-# ---- Bastion Connect: Programm für den PC des Technikers (SSH, RDP, VPN), nur Windows x64 ----
+# ---- Bastion Connect: Programm für den PC des Technikers (SSH, RDP, VPN) für Windows x64, Linux und macOS ----
 # Eigene Version in src/Bastion.Connect/VERSION. Der Treiber Wintun kommt unverändert und signiert von WireGuard LLC.
 FROM --platform=$BUILDPLATFORM golang:1.27 AS connect
 ARG WINTUN_VERSION=0.14.1
@@ -87,9 +87,24 @@ RUN set -eu; \
     echo "$WINTUN_DLL_SHA256  assets/wintun.dll" | sha256sum -c -; \
     mkdir -p /connect /tools; \
     CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o /connect/bastion-connect.exe .; \
-    cp VERSION /connect/VERSION; \
+    for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
+        CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go build -trimpath -ldflags "-s -w" -o "/connect/${target%/*}-${target#*/}/bastion-connect" .; \
+    done; \
+    cp -r VERSION linux macos assets/inter-LICENSE.txt /connect/; cp winres/icon256.png /connect/icon.png; \
+    tool() { echo "$(cat VERSION)-$(sha256sum "$2" | cut -c1-12)" > "/tools/connect-$1.version"; }; \
+    for arch in amd64 arm64; do \
+        rid=$(echo $arch | sed s/amd64/x64/); \
+        rm -rf /tmp/linux /tmp/mac; mkdir -p /tmp/linux; app="/tmp/mac/Bastion Connect.app/Contents"; mkdir -p "$app/MacOS" "$app/Resources"; \
+        cp /connect/linux-$arch/bastion-connect /connect/icon.png /tmp/linux/; \
+        (cd /tmp/linux && zip -q9 /tools/connect-linux-$rid.zip bastion-connect icon.png); \
+        tool linux-$rid /connect/linux-$arch/bastion-connect; \
+        cp /connect/darwin-$arch/bastion-connect "$app/MacOS/"; cp macos/icon.icns "$app/Resources/"; \
+        sed "s/@VERSION@/$(cat VERSION)/" macos/Info.plist > "$app/Info.plist"; \
+        (cd /tmp/mac && zip -q9r /tools/connect-osx-$rid.zip "Bastion Connect.app"); \
+        tool osx-$rid /connect/darwin-$arch/bastion-connect; \
+    done; \
     (cd /connect && zip -q9 /tools/connect-win-x64.zip bastion-connect.exe); \
-    echo "$(cat VERSION)-$(sha256sum /connect/bastion-connect.exe | cut -c1-12)" > /tools/connect-win-x64.version; \
+    tool win-x64 /connect/bastion-connect.exe; \
     ls -l /connect /tools
 
 # ---- Laufzeit ----

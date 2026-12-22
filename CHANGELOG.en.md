@@ -3,6 +3,24 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.53.0] - 2026-12-22
+
+Agent version: 0.52.0, Bastion Connect: 1.2.0
+
+### Added
+- **Bastion Connect for Linux** (x64 and ARM): a .deb package for Debian and Ubuntu with your server already set. SSH opens in the terminal, RDP with Remmina, FreeRDP, KRDC or GNOME Connections, whichever is installed.
+- **Bastion Connect for Mac** (Apple silicon and Intel): installed with a terminal command shown in Bastion. macOS would block the unsigned program if it were downloaded in the browser.
+- **Tray icon** on Linux and in the Mac menu bar, with devices, IP addresses, copy and disconnect. If the desktop does not show such icons, "Bastion Connect" in the start menu opens the same list.
+- **The agent for Linux and Mac can now open VPN, SSH and RDP itself** if the device has a graphical desktop. The PC asks once the first time, as on Windows.
+- Bastion offers the download that fits your own PC. The other systems are listed under "Bastion Connect" in the profile menu.
+
+### Changed
+- If the server rejects the inventory, the agent no longer drops the connection.
+
+### Upgrade note
+- On Debian with GNOME, tray icons only appear with the "AppIndicator" extension (package gnome-shell-extension-appindicator). Ubuntu includes it.
+- The agent downloads Bastion Connect only to Linux devices with a graphical desktop.
+
 ## [0.52.1] - 2026-12-22
 
 Agent version: 0.51.0, Bastion Connect: 1.1.0 (both unchanged)

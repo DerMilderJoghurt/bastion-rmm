@@ -19,7 +19,7 @@ public sealed class AgentToolCatalog(UpdateSigningKey signingKey, IOptions<Basti
     public static readonly IReadOnlyList<string> Names = ["pwsh", "ffmpeg", Connect];
     /// <summary>„Bastion Connect“ bekommen nur PCs, die ein Techniker als eigenen verknüpft hat.</summary>
     public const string Connect = "connect";
-    public static readonly IReadOnlyList<string> Rids = ["win-x64", "win-arm64"];
+    public static readonly IReadOnlyList<string> Rids = ["win-x64", "win-arm64", "linux-x64", "linux-arm64", "osx-x64", "osx-arm64"];
 
     private readonly ConcurrentDictionary<string, (DateTime Stamp, long Size, string Hash)> _hashes = new();
 

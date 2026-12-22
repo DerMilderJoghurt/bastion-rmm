@@ -43,6 +43,7 @@ public sealed class LinkHandler(OwnComputer ownComputer, ILogger<LinkHandler> lo
     // ---- Dienst ----
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (!OperatingSystem.IsWindows()) { await UnixLinks.RunAsync(ownComputer, logger, stoppingToken); return; }
         if (!IsSupported()) return;
         var registration = RegisterLoopAsync(stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
@@ -51,10 +52,10 @@ public sealed class LinkHandler(OwnComputer ownComputer, ILogger<LinkHandler> lo
             {
                 await using var pipe = CreatePipe();
                 await pipe.WaitForConnectionAsync(stoppingToken);
-                var link = await ReadAsync(pipe, stoppingToken);
+                var link = await ReadLinkAsync(pipe, stoppingToken);
                 var session = SessionOf(pipe);
                 pipe.WriteByte(1);
-                if (link is not null && session is { } id) _ = ownComputer.OpenLinkAsync(link, id);
+                if (link is not null && session is { } id) _ = ownComputer.OpenLinkAsync(link, new WindowsUserSession(id));
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (OperationCanceledException) { } // Gegenstelle hat nichts geschickt
@@ -70,23 +71,25 @@ public sealed class LinkHandler(OwnComputer ownComputer, ILogger<LinkHandler> lo
     /// <summary>Nur Windows-PCs: Auf einem Server arbeiten mehrere Personen, das VPN gälte für alle.</summary>
     private static bool IsSupported()
     {
-#if DEBUG
-        if (!OperatingSystem.IsWindows()) return true; // Ablauf ohne Windows ausprobieren
-#endif
         if (!OperatingSystem.IsWindows() || RuntimeInformation.OSArchitecture != Architecture.X64) return false;
         using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
         return string.Equals(key?.GetValue("InstallationType") as string, "Client", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static async Task<string?> ReadAsync(Stream pipe, CancellationToken ct)
+    internal static async Task<string?> ReadLinkAsync(Stream stream, CancellationToken ct)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromSeconds(5));
-        var buffer = new byte[MaxLink + 1];
+        return await ReadLineAsync(stream, MaxLink, limit.Token);
+    }
+
+    internal static async Task<string?> ReadLineAsync(Stream stream, int max, CancellationToken ct)
+    {
+        var buffer = new byte[max + 1];
         var length = 0;
         while (length < buffer.Length)
         {
-            var read = await pipe.ReadAsync(buffer.AsMemory(length), limit.Token);
+            var read = await stream.ReadAsync(buffer.AsMemory(length), ct);
             if (read == 0) return null;
             length += read;
             if (Array.IndexOf(buffer, (byte)'\n', 0, length) is >= 0 and var end) return Encoding.UTF8.GetString(buffer, 0, end);
@@ -94,26 +97,19 @@ public sealed class LinkHandler(OwnComputer ownComputer, ILogger<LinkHandler> lo
         return null;
     }
 
-    private static NamedPipeServerStream CreatePipe()
-    {
-        const PipeOptions pipeOptions = PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance;
-        return OperatingSystem.IsWindows()
-            ? CreateWindowsPipe(pipeOptions)
-            : new NamedPipeServerStream(PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, pipeOptions);
-    }
-
     [SupportedOSPlatform("windows")]
-    private static NamedPipeServerStream CreateWindowsPipe(PipeOptions pipeOptions)
+    private static NamedPipeServerStream CreatePipe()
     {
         var security = new PipeSecurity();
         security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), PipeAccessRights.FullControl, AccessControlType.Allow));
         // Nur wer an diesem PC angemeldet ist, nicht über das Netz.
         security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.InteractiveSid, null), PipeAccessRights.ReadWrite, AccessControlType.Allow));
-        return NamedPipeServerStreamAcl.Create(PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, pipeOptions, MaxLink, 16, security);
+        return NamedPipeServerStreamAcl.Create(PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance, MaxLink, 16, security);
     }
 
     private static uint? SessionOf(NamedPipeServerStream pipe)
-        => !OperatingSystem.IsWindows() ? 0 : GetNamedPipeClientSessionId(pipe.SafePipeHandle, out var id) && id != 0 ? id : null;
+        => GetNamedPipeClientSessionId(pipe.SafePipeHandle, out var id) && id != 0 ? id : null;
 
     // ---- Windows: Zuständigkeit für die Links ----
     private async Task RegisterLoopAsync(CancellationToken ct)
@@ -144,7 +140,7 @@ public sealed class LinkHandler(OwnComputer ownComputer, ILogger<LinkHandler> lo
     /// <summary>Beim Deinstallieren des Agents aufräumen, aber nur den eigenen Eintrag.</summary>
     public static void Unregister()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows()) { UnixLinks.Unregister(); return; }
         if (CurrentCommand() is { } current && IsAgent(current)) Registry.LocalMachine.DeleteSubKeyTree(SchemeKey, throwOnMissingSubKey: false);
     }
 

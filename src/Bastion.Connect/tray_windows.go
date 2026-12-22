@@ -79,7 +79,7 @@ func startTray() {
 }
 
 type tray struct {
-	w       *Window
+	w       *winSurface
 	watcher *Watcher
 	icon    windows.Handle
 	restart uint32 // Nachricht, wenn die Taskleiste neu entsteht
@@ -103,12 +103,12 @@ func runTray() int {
 		return 1
 	}
 	w := newWindow(View{Progress: -1, Cancel: -1}, windowStyle{tool: true, topmost: true})
+	if w == nil {
+		return 1
+	}
 	// Vielleicht schließt sich das andere Symbol gerade, weil sein letztes VPN endete.
 	if s, _ := windows.WaitForSingleObject(mutex, 5000); s != windows.WAIT_OBJECT_0 && s != windows.WAIT_ABANDONED {
 		return 0
-	}
-	if w.hwnd == 0 {
-		return 1
 	}
 	t := &tray{w: w, known: map[int]time.Time{}, copied: -1}
 	created, _ := windows.UTF16PtrFromString("TaskbarCreated")
@@ -121,13 +121,13 @@ func runTray() int {
 	}
 	t.icon = windows.Handle(icon)
 	w.draw = func(p Pointer, scale float64, border bool) Picture {
-		return renderTray(t.entries(), t.copied, p, scale, border)
+		return renderTray(t.entries(), t.copied, p, scale, border, false)
 	}
 	w.act = t.act
 	w.message = t.message
 	w.redraw()
 
-	t.watcher = newWatcher(dialStatus, func() { pPostMessage.Call(uintptr(w.hwnd), wmTrayChange, 0, 0) })
+	t.watcher = newWatcher(dialStatus, func() { w.post(wmTrayChange) })
 	go func() {
 		last := time.Now().Add(80 * time.Second) // so lange darf der Aufbau dauern
 		for {
@@ -135,7 +135,7 @@ func runTray() int {
 			if len(t.watcher.list()) > 0 {
 				last = time.Now().Add(2 * time.Second)
 			} else if time.Now().After(last) {
-				pPostMessage.Call(uintptr(w.hwnd), wmQuit, 0, 0)
+				w.post(wmQuit)
 				return
 			}
 			time.Sleep(700 * time.Millisecond)

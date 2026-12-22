@@ -1,97 +1,58 @@
 package main
 
-// Linux dient zum Testen des Tunnels: bastion-connect open <Link>. Ein Setup gibt es nur für Windows.
-
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 
 	"golang.zx2c4.com/wireguard/tun"
+)
+
+const (
+	runDir    = "/run/bastion-connect"
+	firstUser = 1000
+	// Den Ordner legt der Agent an, er gehört root.
+	agentSocket = "/run/bastion-agent/link.sock"
 )
 
 func settingsPath() string {
 	if p := os.Getenv("BASTION_CONNECT_CONFIG"); p != "" {
 		return p
 	}
-	return "/etc/bastion-connect.json"
+	return "/etc/bastion-connect/config.json"
 }
 
-func platformMain(ctx context.Context, args []string) int {
-	var err error
-	switch {
-	case len(args) == 1 && args[0] == "agent":
-		err = runForAgent(ctx, os.Stdin)
-	case len(args) == 2 && args[0] == "direct":
-		var o Order
-		if o, err = orderFromArg(args[1]); err == nil {
-			err = o.run(ctx)
-		}
-	case len(args) == 2 && args[0] == "open":
-		var r Request
-		if r, err = parseLink(args[1]); err == nil {
-			err = r.run(ctx)
-		}
-	case len(args) == 1 && args[0] == "status":
-		w := newWatcher(dialStatus, func() {})
-		w.look()
-		for _, s := range w.list() {
-			fmt.Println(s.Slot, s.Device, s.label(), s.Address, s.Routes)
-		}
-	case len(args) == 2 && args[0] == "stop":
-		slot, _ := strconv.Atoi(args[1])
-		w := newWatcher(dialStatus, func() {})
-		w.look()
-		w.stop(slot)
-		time.Sleep(300 * time.Millisecond)
-	default:
-		fmt.Println("bastion-connect", version, "\nAufruf: bastion-connect open <Link>")
-		return 2
-	}
+func peerUID(conn *net.UnixConn) (int, error) {
+	raw, err := conn.SyscallConn()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
+		return 0, err
 	}
-	return 0
-}
-
-func statusSocket(slot int) string {
-	return filepath.Join("/run/bastion-connect", strconv.Itoa(slot)+".sock")
-}
-
-func listenStatus(slot int) (net.Listener, error) {
-	path := statusSocket(slot)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, err
+	var cred *syscall.Ucred
+	var credErr error
+	if err := raw.Control(func(fd uintptr) {
+		cred, credErr = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
+	}); err != nil {
+		return 0, err
 	}
-	_ = os.Remove(path) // Rest eines abgebrochenen Programms, der Platz gehört jetzt uns
-	return net.Listen("unix", path)
+	if credErr != nil {
+		return 0, credErr
+	}
+	return int(cred.Uid), nil
 }
 
-func dialStatus(slot int) (net.Conn, error) { return net.Dial("unix", statusSocket(slot)) }
+func slotTaken(ifaces []net.Interface, slot int) bool {
+	return slices.ContainsFunc(ifaces, func(i net.Interface) bool { return i.Name == interfaceName(slot) })
+}
 
 func interfaceName(slot int) string { return "bastion" + strconv.Itoa(slot) }
-
-func lockPC() (func(), error) {
-	f, err := os.OpenFile(filepath.Join(os.TempDir(), "bastion-connect.lock"), os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-		f.Close()
-		return nil, err
-	}
-	return func() { f.Close() }, nil
-}
 
 // tunnelRoutes sind die Adressen, die andere offene VPNs schon benutzen.
 func tunnelRoutes() (out []netip.Prefix) {
@@ -130,14 +91,56 @@ func openTun(plan Plan, slot int) (tun.Device, error) {
 	return dev, nil
 }
 
+func hasDesktop() bool { return os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != "" }
+
+// launch startet SSH im Terminal und Remotedesktop mit dem Programm, das da ist.
 func launch(ctx context.Context, c Config, addr *net.TCPAddr) error {
 	if c.Mode == "ssh" {
-		cmd := exec.CommandContext(ctx, "ssh", sshArgs(c, addr)...)
+		ssh, err := exec.LookPath("ssh")
+		if err != nil {
+			return errors.New("Auf diesem PC fehlt SSH. Installiere es mit: sudo apt install openssh-client")
+		}
+		args := append([]string{ssh}, sshArgs(c, addr)...)
+		if hasDesktop() {
+			return runInTerminal(ctx, args)
+		}
+		cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 		_ = cmd.Run()
 		return nil
 	}
-	fmt.Println("RDP auf " + net.JoinHostPort(addr.IP.String(), strconv.Itoa(addr.Port)))
-	<-ctx.Done()
+	for _, viewer := range [][]string{{"remmina", "-c", "rdp://" + addr.String()}, {"krdc", "rdp://" + addr.String()}, {"gnome-connections", "rdp://" + addr.String()}} {
+		if path, err := exec.LookPath(viewer[0]); err == nil {
+			if err := startDetached(path, viewer[1:]...); err != nil {
+				return err
+			}
+			return errDetached
+		}
+	}
+	for _, name := range []string{"xfreerdp3", "xfreerdp"} { // fragt Benutzer und Kennwort im Terminal ab
+		if path, err := exec.LookPath(name); err == nil {
+			return runInTerminal(ctx, []string{path, "/v:" + addr.String(), "/dynamic-resolution", "+clipboard"})
+		}
+	}
+	return errors.New("Auf diesem PC fehlt ein Programm für Remotedesktop. Installiere zum Beispiel Remmina: sudo apt install remmina remmina-plugin-rdp")
+}
+
+func startDetached(path string, args ...string) error {
+	cmd := exec.Command(path, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
 	return nil
+}
+
+func openTerminal(_ string, args []string) error {
+	for _, t := range [][]string{{"xdg-terminal-exec"}, {"x-terminal-emulator", "-e"}, {"gnome-terminal", "--"}, {"ptyxis", "--"}, {"kgx", "--"},
+		{"konsole", "-e"}, {"xfce4-terminal", "-x"}, {"mate-terminal", "-x"}, {"xterm", "-e"}} {
+		if path, err := exec.LookPath(t[0]); err == nil {
+			return startDetached(path, append(t[1:], args...)...)
+		}
+	}
+	return errors.New("Auf diesem PC wurde kein Terminal gefunden.")
 }

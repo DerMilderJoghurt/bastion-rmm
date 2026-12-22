@@ -44,7 +44,8 @@ public sealed record ConnectRoute(string Remote, string Local);
 /// <summary>Auftrag an das Programm, erste Nachricht über den WebSocket.</summary>
 public sealed record ConnectConfig(string Mode, string Device, string DeviceId, int Port, string? User);
 
-public sealed record ConnectComputer(Guid Id, string Name, bool Allowed);
+/// <param name="Remember">Danach geht es ohne Link. Unter Linux und macOS nicht: Dort erreicht der Agent die Sitzung des Benutzers nur über den Link.</param>
+public sealed record ConnectComputer(Guid Id, string Name, bool Allowed, bool Remember = true);
 
 public sealed partial class ConnectSession
 {
@@ -70,12 +71,12 @@ public sealed partial class ConnectSession
     public ConnectComputer? Computer { get; private set; }
 
     /// <summary>Der erste PC gewinnt, danach nimmt die Verbindung keinen anderen mehr an.</summary>
-    internal bool TryOpenOn(Guid computer, string name)
+    internal bool TryOpenOn(Guid computer, string name, bool remember = true)
     {
         lock (Ended)
         {
             if (Computer is not null || State != "waiting") return false;
-            Computer = new ConnectComputer(computer, name, false);
+            Computer = new ConnectComputer(computer, name, false, remember);
             return true;
         }
     }

@@ -296,6 +296,18 @@ func (c *canvas) icon(kind string, x, y float64) {
 	}
 }
 
+// cross ist der Knopf zum Schließen.
+func (c *canvas) cross(x, y, w, h float64, hover bool) {
+	col := colMuted
+	if hover {
+		c.box(colHover, x, y, w, h, 7)
+		col = colInk
+	}
+	mx, my := x+w/2, y+h/2
+	c.stroke(col, 1.4, [2]float64{mx - 4.5, my - 4.5}, [2]float64{mx + 4.5, my + 4.5})
+	c.stroke(col, 1.4, [2]float64{mx - 4.5, my + 4.5}, [2]float64{mx + 4.5, my - 4.5})
+}
+
 // render zeichnet das Fenster in der Vergrößerung des Bildschirms.
 func render(v View, p Pointer, scale float64, border bool) Picture {
 	const inner = uiWidth - 2*uiPad
@@ -362,14 +374,7 @@ func render(v View, p Pointer, scale float64, border bool) Picture {
 		const w, h = 34.0, 28.0
 		x, top := uiWidth-w-8, 8.0
 		pic.Close = area(x, top, w, h)
-		col := colMuted
-		if p.Hover == hitClose {
-			c.box(colHover, x, top, w, h, 7)
-			col = colInk
-		}
-		mx, my := x+w/2, top+h/2
-		c.stroke(col, 1.4, [2]float64{mx - 4.5, my - 4.5}, [2]float64{mx + 4.5, my + 4.5})
-		c.stroke(col, 1.4, [2]float64{mx - 4.5, my + 4.5}, [2]float64{mx + 4.5, my - 4.5})
+		c.cross(x, top, w, h, p.Hover == hitClose)
 	}
 
 	c.icon(v.Icon, uiPad, headingTop)
@@ -440,4 +445,18 @@ func render(v View, p Pointer, scale float64, border bool) Picture {
 		right = x - 10
 	}
 	return pic
+}
+
+// toBGRA: Windows und X11 erwarten Blau zuerst.
+func toBGRA(dst, src []byte) {
+	for i := 0; i+3 < len(src); i += 4 {
+		dst[i], dst[i+1], dst[i+2], dst[i+3] = src[i+2], src[i+1], src[i], 0xff
+	}
+}
+
+// logoImage ist das Logo allein, für Symbole.
+func logoImage(size int) *image.RGBA {
+	c := &canvas{image.NewRGBA(image.Rect(0, 0, size, size)), float64(size) / 32}
+	c.logo(0, 0, 32)
+	return c.img
 }

@@ -1,9 +1,7 @@
 package main
 
 import (
-	"math"
 	"runtime"
-	"sync"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -105,55 +103,40 @@ type monitorInfo struct {
 // windowStyle: tool ist die Liste am Symbol neben der Uhr, sie steht nicht in der Taskleiste und bleibt erst unsichtbar.
 type windowStyle struct{ tool, topmost bool }
 
-// Window zeigt nacheinander mehrere Views. Show und Wait gehören zum Ablauf, alles andere zum Fensterthread.
-type Window struct {
-	hwnd   windows.HWND
-	clicks chan int
-
-	mu   sync.Mutex
-	next *View
-
-	// Nur für die Liste am Symbol: anderer Inhalt, andere Knöpfe, zusätzliche Nachrichten.
-	draw    func(p Pointer, scale float64, border bool) Picture
-	act     func(button int)
-	message func(message uint32, wp, lp uintptr) (uintptr, bool)
-
-	view     View
-	pointer  Pointer
-	pic      Picture
+type winSurface struct {
+	*Window
+	hwnd     windows.HWND
 	pixels   []byte
-	scale    float64
 	tracking bool
-	pressed  int
-	border   bool
+	work     rect
+	message  func(message uint32, wp, lp uintptr) (uintptr, bool) // zusätzliche Nachrichten
 }
 
-var current *Window // je Prozess gibt es nur ein Fenster
+var current *winSurface // je Prozess gibt es nur ein Fenster
 
 // showWindow öffnet das Fenster und führt daneben flow aus. Kehrt flow zurück, schließt es sich.
 func showWindow(first View, topmost bool, flow func(w *Window)) {
-	w := newWindow(first, windowStyle{topmost: topmost})
+	s := newWindow(first, windowStyle{topmost: topmost})
 	defer runtime.UnlockOSThread()
-	if w.hwnd == 0 {
-		flowWithoutWindow(w, flow)
+	if s == nil {
+		flowWithoutWindow(startWindow(first), flow)
 		return
 	}
-	h := uintptr(w.hwnd)
-	pShowWindow.Call(h, 5)
-	pSetForeground.Call(h)
+	pShowWindow.Call(uintptr(s.hwnd), 5)
+	s.front()
 	go func() {
-		flow(w)
-		pPostMessage.Call(h, wmQuit, 0, 0)
+		flow(s.Window)
+		s.post(wmQuit)
 	}()
-	w.loop()
+	s.loop()
 }
 
-// newWindow legt das Fenster an, noch unsichtbar. Der Aufrufer bleibt danach auf diesem Thread.
-func newWindow(first View, style windowStyle) *Window {
+// newWindow legt das Fenster an, noch unsichtbar. Der Aufrufer bleibt danach auf diesem Thread. nil: kein Bildschirm.
+func newWindow(first View, style windowStyle) *winSurface {
 	runtime.LockOSThread()
-	w := &Window{clicks: make(chan int, 1), view: first, pressed: hitNone, scale: 1, border: windows.RtlGetVersion().BuildNumber < 22000}
-	w.pointer = Pointer{Hover: hitNone, Focus: first.Focus, Progress: max(0, first.Progress)}
-	current = w
+	s := &winSurface{Window: startWindow(first)}
+	s.border = windows.RtlGetVersion().BuildNumber < 22000
+	current = s
 
 	instance, _, _ := pGetModuleHandle.Call(0)
 	cursor, _, _ := pLoadCursor.Call(0, 32512)
@@ -162,7 +145,7 @@ func newWindow(first View, style windowStyle) *Window {
 	title, _ := windows.UTF16PtrFromString(appName)
 	class := wndClass{WndProc: windows.NewCallback(windowProc), Instance: windows.Handle(instance), Cursor: windows.Handle(cursor),
 		Icon: windows.Handle(icon), IconSm: windows.Handle(icon), ClassName: name}
-	if w.border {
+	if s.border {
 		class.Style = 0x20000 // Schatten, den Windows 11 von selbst zeichnet
 	}
 	class.Size = uint32(unsafe.Sizeof(class))
@@ -182,27 +165,29 @@ func newWindow(first View, style windowStyle) *Window {
 	monitor, _, _ := pMonitorFromPt.Call(uintptr(uint32(mouse.X))|uintptr(uint32(mouse.Y))<<32, 2)
 	info := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
 	pGetMonitorInfo.Call(monitor, uintptr(unsafe.Pointer(&info)))
+	s.work = info.Work
 	h, _, _ := pCreateWindow.Call(ex, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(title)), popup|sysMenu|minimizeBox,
-		uintptr(info.Work.Left), uintptr(info.Work.Top), 100, 100, 0, 0, instance, 0)
+		uintptr(s.work.Left), uintptr(s.work.Top), 100, 100, 0, 0, instance, 0)
 	if h == 0 {
-		return w
+		return nil
 	}
-	w.hwnd = windows.HWND(h)
+	s.hwnd = windows.HWND(h)
 	round, dark, line := int32(2), int32(1), uint32(colLine.B)<<16|uint32(colLine.G)<<8|uint32(colLine.R)
 	pDwmSetAttribute.Call(h, 33, uintptr(unsafe.Pointer(&round)), 4) // runde Ecken und Rand (Windows 11), sonst ohne Wirkung
 	pDwmSetAttribute.Call(h, 34, uintptr(unsafe.Pointer(&line)), 4)
 	pDwmSetAttribute.Call(h, 20, uintptr(unsafe.Pointer(&dark)), 4)
 	if pGetDpiForWindow.Find() == nil {
 		if dpi, _, _ := pGetDpiForWindow.Call(h); dpi != 0 {
-			w.scale = float64(dpi) / 96
+			s.scale = float64(dpi) / 96
 		}
 	}
-	w.redraw()
-	w.place(info.Work, true)
-	return w
+	s.surface = s
+	s.redraw()
+	s.place(true)
+	return s
 }
 
-func (w *Window) loop() {
+func (s *winSurface) loop() {
 	var m winMsg
 	for {
 		if r, _, _ := pGetMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0); int32(r) <= 0 {
@@ -213,227 +198,117 @@ func (w *Window) loop() {
 	}
 }
 
-// flowWithoutWindow: Ohne Bildschirm gilt überall der vorsichtige Knopf.
-func flowWithoutWindow(w *Window, flow func(w *Window)) {
-	w.clicks = make(chan int, 16)
-	for range cap(w.clicks) {
-		w.clicks <- 0
-	}
-	flow(w)
-}
+func (s *winSurface) post(message uintptr) { pPostMessage.Call(uintptr(s.hwnd), message, 0, 0) }
+func (s *winSurface) wake()                { s.post(wmUpdate) }
+func (s *winSurface) front()               { pSetForeground.Call(uintptr(s.hwnd)) }
+func (s *winSurface) animate()             { pSetTimer.Call(uintptr(s.hwnd), 1, 16, 0) }
 
-// Show wechselt den Inhalt.
-func (w *Window) Show(v View) {
-	w.mu.Lock()
-	w.next = &v
-	w.mu.Unlock()
-	if w.hwnd != 0 {
-		pPostMessage.Call(uintptr(w.hwnd), wmUpdate, 0, 0)
+func (s *winSurface) invalidate() {
+	src := s.pic.Image.Pix
+	if len(s.pixels) != len(src) {
+		s.pixels = make([]byte, len(src))
 	}
-}
-
-// Front holt das Fenster nach vorn, etwa nach der Abfrage der Administratorrechte.
-func (w *Window) Front() { pSetForeground.Call(uintptr(w.hwnd)) }
-
-func (w *Window) click(button int) {
-	if w.act != nil {
-		w.act(button)
-		return
-	}
-	if button < 0 || button >= len(w.view.Buttons) {
-		return
-	}
-	select {
-	case w.clicks <- button:
-	default: // schon geklickt, der Ablauf ist unterwegs
-	}
-}
-
-func (w *Window) redraw() {
-	if w.draw != nil {
-		w.pic = w.draw(w.pointer, w.scale, w.border)
-	} else {
-		w.pic = render(w.view, w.pointer, w.scale, w.border)
-	}
-	src := w.pic.Image.Pix
-	if len(w.pixels) != len(src) {
-		w.pixels = make([]byte, len(src))
-	}
-	for i := 0; i < len(src); i += 4 { // Windows erwartet Blau zuerst
-		w.pixels[i], w.pixels[i+1], w.pixels[i+2], w.pixels[i+3] = src[i+2], src[i+1], src[i], 0xff
-	}
-	pInvalidate.Call(uintptr(w.hwnd), 0, 0)
+	toBGRA(s.pixels, src)
+	pInvalidate.Call(uintptr(s.hwnd), 0, 0)
 }
 
 // place passt die Größe an. Die Mitte bleibt, wo sie ist, am Anfang ist es die des Bildschirms.
-func (w *Window) place(work rect, center bool) {
-	b := w.pic.Image.Bounds()
-	var r rect
-	if center {
-		r = work
-	} else {
-		pGetWindowRect.Call(uintptr(w.hwnd), uintptr(unsafe.Pointer(&r)))
+func (s *winSurface) place(center bool) {
+	b := s.pic.Image.Bounds()
+	r := s.work
+	if !center {
+		pGetWindowRect.Call(uintptr(s.hwnd), uintptr(unsafe.Pointer(&r)))
 	}
 	width, height := int32(b.Dx()), int32(b.Dy())
 	if !center && r.Right-r.Left == width && r.Bottom-r.Top == height {
 		return
 	}
 	x, y := (r.Left+r.Right-width)/2, (r.Top+r.Bottom-height)/2
-	pSetWindowPos.Call(uintptr(w.hwnd), 0, uintptr(x), uintptr(y), uintptr(width), uintptr(height), 0x4|0x10)
+	pSetWindowPos.Call(uintptr(s.hwnd), 0, uintptr(x), uintptr(y), uintptr(width), uintptr(height), 0x4|0x10)
 }
 
-func (w *Window) paint() {
+func (s *winSurface) paint() {
 	var ps paintStruct
-	dc, _, _ := pBeginPaint.Call(uintptr(w.hwnd), uintptr(unsafe.Pointer(&ps)))
-	b := w.pic.Image.Bounds()
+	dc, _, _ := pBeginPaint.Call(uintptr(s.hwnd), uintptr(unsafe.Pointer(&ps)))
+	b := s.pic.Image.Bounds()
 	info := bitmapInfo{Size: 40, Width: int32(b.Dx()), Height: -int32(b.Dy()), Planes: 1, BitCount: 32}
-	pSetDIBits.Call(dc, 0, 0, uintptr(b.Dx()), uintptr(b.Dy()), 0, 0, 0, uintptr(b.Dy()), uintptr(unsafe.Pointer(&w.pixels[0])), uintptr(unsafe.Pointer(&info)), 0)
-	pEndPaint.Call(uintptr(w.hwnd), uintptr(unsafe.Pointer(&ps)))
+	pSetDIBits.Call(dc, 0, 0, uintptr(b.Dx()), uintptr(b.Dy()), 0, 0, 0, uintptr(b.Dy()), uintptr(unsafe.Pointer(&s.pixels[0])), uintptr(unsafe.Pointer(&info)), 0)
+	pEndPaint.Call(uintptr(s.hwnd), uintptr(unsafe.Pointer(&ps)))
 }
 
-func (w *Window) moved(l uintptr) {
-	if !w.tracking {
-		track := struct {
-			Size, Flags uint32
-			Hwnd        windows.HWND
-			HoverTime   uint32
-		}{Flags: 2, Hwnd: w.hwnd}
-		track.Size = uint32(unsafe.Sizeof(track))
-		pTrackMouse.Call(uintptr(unsafe.Pointer(&track)))
-		w.tracking = true
-	}
-	w.hover(w.pic.hit(int(int16(l)), int(int16(l>>16))))
-}
-
-func (w *Window) hover(hit int) {
-	if w.pressed != hitNone && hit != w.pressed {
-		hit = hitNone // gedrückt gehalten und weggezogen
-	}
-	if hit != w.pointer.Hover {
-		w.pointer.Hover = hit
-		w.redraw()
-	}
-}
-
-func (w *Window) key(code uintptr) {
-	n := len(w.pic.Buttons)
-	switch code {
-	case 0x1b:
-		if w.act != nil {
-			w.act(hitClose)
-			return
-		}
-		w.click(w.view.Cancel)
-	case 0x0d, 0x20:
-		w.click(w.pointer.Focus)
-	case 0x09, 0x25, 0x26, 0x27, 0x28:
-		if n > 0 {
-			step := 1
-			if code == 0x25 || code == 0x26 {
-				step = n - 1
-			}
-			w.pointer.Focus, w.pointer.Keyboard = (w.pointer.Focus+step)%n, true
-			w.redraw()
-		}
-	}
-}
-
-func (w *Window) update() {
-	w.mu.Lock()
-	next := w.next
-	w.next = nil
-	w.mu.Unlock()
-	if next == nil {
+func (s *winSurface) track() {
+	if s.tracking {
 		return
 	}
-	if next.Progress < 0 || w.view.Progress < 0 {
-		w.pointer.Progress = 0
-	}
-	w.view, w.pressed = *next, hitNone
-	w.pointer.Focus, w.pointer.Hover, w.pointer.Pressed = next.Focus, hitNone, false
-	w.redraw()
-	w.place(rect{}, false)
-	if next.Progress >= 0 {
-		pSetTimer.Call(uintptr(w.hwnd), 1, 16, 0)
-	}
-}
-
-// tick lässt den Balken gleiten.
-func (w *Window) tick() {
-	left := w.view.Progress - w.pointer.Progress
-	if w.view.Progress < 0 || math.Abs(left) < .002 {
-		pKillTimer.Call(uintptr(w.hwnd), 1)
-		return
-	}
-	w.pointer.Progress += left * .18
-	w.redraw()
+	track := struct {
+		Size, Flags uint32
+		Hwnd        windows.HWND
+		HoverTime   uint32
+	}{Flags: 2, Hwnd: s.hwnd}
+	track.Size = uint32(unsafe.Sizeof(track))
+	pTrackMouse.Call(uintptr(unsafe.Pointer(&track)))
+	s.tracking = true
 }
 
 func windowProc(hwnd windows.HWND, message uint32, wp, lp uintptr) uintptr {
-	w := current
-	if w == nil || w.hwnd != hwnd {
+	s := current
+	if s == nil || s.hwnd != hwnd || s.surface == nil {
 		r, _, _ := pDefWindowProc.Call(uintptr(hwnd), uintptr(message), wp, lp)
 		return r
 	}
-	if w.message != nil {
-		if r, done := w.message(message, wp, lp); done {
+	if s.message != nil {
+		if r, done := s.message(message, wp, lp); done {
 			return r
 		}
 	}
+	x, y := int(int16(lp)), int(int16(lp>>16))
 	switch message {
 	case wmPaint:
-		w.paint()
+		s.paint()
 		return 0
 	case wmEraseBkgnd:
 		return 1
 	case wmNcHitTest:
-		p := point{int32(int16(lp)), int32(int16(lp >> 16))}
+		p := point{int32(x), int32(y)}
 		pScreenToClient.Call(uintptr(hwnd), uintptr(unsafe.Pointer(&p)))
-		if int(p.Y) < w.pic.Bar && w.pic.hit(int(p.X), int(p.Y)) == hitNone {
+		if int(p.Y) < s.pic.Bar && s.pic.hit(int(p.X), int(p.Y)) == hitNone {
 			return 2 // Titelleiste: verschieben
 		}
 		return 1
 	case wmMouseMove:
-		w.moved(lp)
+		s.track()
+		s.moved(x, y)
 		return 0
 	case wmMouseLeave:
-		w.tracking = false
-		w.hover(hitNone)
+		s.tracking = false
+		s.hover(hitNone)
 		return 0
 	case wmLButtonDown:
-		w.pressed = w.pic.hit(int(int16(lp)), int(int16(lp>>16)))
-		w.pointer.Pressed, w.pointer.Keyboard = w.pressed != hitNone, false
 		pSetCapture.Call(uintptr(hwnd))
-		w.redraw()
+		s.down(x, y)
 		return 0
 	case wmLButtonUp:
-		hit := w.pic.hit(int(int16(lp)), int(int16(lp>>16)))
-		same := hit == w.pressed
-		w.pressed, w.pointer.Pressed = hitNone, false
 		pReleaseCapture.Call()
-		w.redraw()
-		if same && hit == hitClose {
-			w.click(w.view.Cancel)
-		} else if same {
-			w.click(hit)
-		}
+		s.up(x, y)
 		return 0
 	case wmKeyDown:
-		w.key(wp)
+		if k, ok := map[uintptr]key{0x1b: keyEscape, 0x0d: keyEnter, 0x20: keyEnter, 0x09: keyNext, 0x27: keyNext, 0x28: keyNext, 0x25: keyPrevious, 0x26: keyPrevious}[wp]; ok {
+			s.key(k)
+		}
 		return 0
 	case wmTimer:
-		w.tick()
+		if !s.tick() {
+			pKillTimer.Call(uintptr(hwnd), 1)
+		}
 		return 0
 	case wmClose:
-		w.click(w.view.Cancel)
+		s.close()
 		return 0
 	case wmDpiChanged:
-		w.scale = float64(uint16(wp)) / 96
-		w.redraw()
-		w.place(rect{}, false)
+		s.rescale(float64(uint16(wp)) / 96)
 		return 0
 	case wmUpdate:
-		w.update()
+		s.update()
 		return 0
 	case wmQuit:
 		pDestroyWindow.Call(uintptr(hwnd))
@@ -444,9 +319,4 @@ func windowProc(hwnd windows.HWND, message uint32, wp, lp uintptr) uintptr {
 	}
 	r, _, _ := pDefWindowProc.Call(uintptr(hwnd), uintptr(message), wp, lp)
 	return r
-}
-
-// showError zeigt einen Fehler, bis er weggeklickt wird.
-func showError(heading string, err error) {
-	showWindow(errorView(heading, err), false, func(w *Window) { <-w.clicks })
 }

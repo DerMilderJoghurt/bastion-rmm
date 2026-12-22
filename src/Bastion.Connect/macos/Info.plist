@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key><string>Bastion Connect</string>
+	<key>CFBundleDisplayName</key><string>Bastion Connect</string>
+	<key>CFBundleIdentifier</key><string>rmm.bastion.connect</string>
+	<key>CFBundleVersion</key><string>@VERSION@</string>
+	<key>CFBundleShortVersionString</key><string>@VERSION@</string>
+	<key>CFBundleExecutable</key><string>bastion-connect</string>
+	<key>CFBundleIconFile</key><string>icon</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>LSMinimumSystemVersion</key><string>12.0</string>
+	<key>LSUIElement</key><true/>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key><string>Bastion Connect</string>
+			<key>CFBundleURLSchemes</key><array><string>bastion-connect</string></array>
+		</dict>
+	</array>
+</dict>
+</plist>

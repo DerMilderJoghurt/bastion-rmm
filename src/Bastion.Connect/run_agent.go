@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"time"
 )
 
 // Order ist ein Auftrag des Bastion-Agents auf diesem PC. Er bringt den Server selbst mit, weil der Agent ihn schon kennt.
@@ -53,4 +54,28 @@ func runForAgent(ctx context.Context, in io.Reader) error {
 		cancel()
 	}()
 	return o.run(ctx)
+}
+
+// Rückgabewerte von „ask“, alles andere heißt: Die Frage kam nicht an.
+const answerYes, answerNo = 10, 11
+
+const askTime = 36 * time.Second
+
+// ask stellt die Rückfrage des Bastion-Agents. Wer nicht antwortet, hat nicht zugestimmt.
+func ask(arg string) int {
+	q, err := questionFromArg(arg)
+	if err != nil {
+		return 1
+	}
+	answer := answerNo
+	showWindow(q.view(), true, func(w *Window) {
+		select {
+		case button := <-w.clicks:
+			if button == 1 {
+				answer = answerYes
+			}
+		case <-time.After(askTime):
+		}
+	})
+	return answer
 }

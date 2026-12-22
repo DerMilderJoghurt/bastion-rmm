@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    /usr/bin/bastion-connect add-server /usr/share/bastion-connect/server.json
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload || true
+        systemctl enable bastion-connect.service || true
+        # Ersetzt auch eine laufende ältere Version, offene Verbindungen enden dabei.
+        systemctl restart bastion-connect.service || true
+    fi
+    if command -v update-desktop-database >/dev/null; then update-desktop-database -q /usr/share/applications || true; fi
+    if command -v gtk-update-icon-cache >/dev/null; then gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true; fi
+fi

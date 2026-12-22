@@ -32,7 +32,32 @@
     }
     const text = (t, cls) => el('p', cls, t);
     const busy = t => { const p = el('p', 'connect-busy'); p.append(el('span', 'connect-spinner'), t); return p; };
-    const setupLink = (cls = '') => { const a = el('a', 'button ' + cls, 'Setup herunterladen'); a.href = '/api/connect/setup'; a.setAttribute('download', ''); return a; };
+    // ---- Setup passend zum Betriebssystem, auf dem der Browser läuft ----
+    const Systems = { windows: 'Windows', linux: 'Linux', macos: 'Mac' };
+    const agent = `${navigator.userAgentData?.platform || ''} ${navigator.platform || ''} ${navigator.userAgent}`;
+    const system = /android|iphone|ipad/i.test(agent) ? null : /win/i.test(agent) && !/darwin/i.test(agent) ? 'windows' : /mac/i.test(agent) ? 'macos' : /linux|x11/i.test(agent) ? 'linux' : null;
+    const download = (label, cls, query) => { const a = el('a', 'button ' + cls, label); a.href = '/api/connect/setup' + query; a.setAttribute('download', ''); return a; };
+    /** Windows und Linux laden eine Datei. Für den Mac gibt es einen Befehl, weil macOS unsignierte Programme aus dem Browser sperrt. */
+    function setupLink(cls = '', os = system || 'windows', label = 'Setup herunterladen') {
+        if (os === 'macos') return button(label === 'Setup herunterladen' ? 'Installieren' : label, cls, macSetup);
+        if (os === 'linux') return download(label, cls, `?os=linux&arch=${/aarch64|arm64/i.test(agent) ? 'arm64' : 'amd64'}`);
+        return download(label, cls, '');
+    }
+    const Steps = {
+        windows: 'Lade das Setup herunter und führe es aus. Es fragt einmal nach Administratorrechten. Das Programm ist noch nicht signiert, deshalb zeigt Windows eine Warnung: „Weitere Informationen“, dann „Trotzdem ausführen“.',
+        linux: 'Lade das Paket für Debian und Ubuntu herunter und öffne es, oder installiere es im Terminal: sudo apt install ./bastion-connect_*.deb',
+        macos: 'Die Installation läuft über einen Befehl im Terminal. Sie gilt für Macs mit Apple-Chip und Intel.',
+    };
+    async function macSetup() {
+        const mine = show('Bastion Connect für den Mac', [busy('Befehl wird erstellt …')], [cancel()]);
+        let command;
+        try { command = (await getJson('/api/connect/setup?os=macos')).command; }
+        catch (e) { if (mine === job) show('Bastion Connect für den Mac', [text(e.message, 'error')], [cancel('Schließen')]); return; }
+        if (mine !== job) return;
+        const box = el('div', 'connect-command'); box.append(copy(command));
+        show('Bastion Connect für den Mac', [text('Öffne auf deinem Mac das Programm „Terminal“, füge diesen Befehl ein und bestätige mit deinem Kennwort:'), box,
+            text('Der Befehl gilt 24 Stunden. Danach klickst du hier im Menü „VPN“ noch einmal auf den gewünschten Punkt.', 'muted')], [cancel('Schließen'), button('Befehl kopieren', '', () => box.querySelector('.connect-copy').click())]);
+    }
     const cancel = (label = 'Abbrechen') => button(label, 'secondary', () => dialog.close());
 
     async function start(id, name, mode, options = {}) {
@@ -86,8 +111,11 @@
             content.push(el('strong', '', 'Deine PCs mit Agent'), rows);
         }
         const program = el('div', 'connect-program');
-        program.append(el('strong', '', 'Kein Agent auf deinem PC?'), text('Dann übernimmt das kleine Programm „Bastion Connect“ für Windows die Verbindung.'),
-            list.setup ? setupLink('secondary small') : text('Das Setup fehlt in diesem Server-Image.', 'muted'));
+        program.append(el('strong', '', 'Kein Agent auf deinem PC?'), text('Dann übernimmt das kleine Programm „Bastion Connect“ die Verbindung.'));
+        const offered = Object.keys(Systems).filter(os => list.setups[os]).sort((a, b) => (b === system) - (a === system)); // der eigene PC zuerst
+        const buttons = el('div', 'connect-setups');
+        for (const os of offered) buttons.append(setupLink('secondary small', os, 'Für ' + Systems[os]));
+        program.append(offered.length ? buttons : text('Das Setup fehlt in diesem Server-Image.', 'muted'));
         content.push(program);
         show(heading, content, [cancel('Schließen')]);
     }
@@ -122,7 +150,7 @@
             let s;
             try { s = await getJson(`/api/connect/${r.id}`); } catch { continue; }
             if (view !== job) break;
-            if (s.computer?.allowed && !way) { way = { agent: s.computer.id, name: s.computer.name }; store(WayKey, way); updateWayLabels(); }
+            if (s.computer?.allowed && s.computer.remember && !way) { way = { agent: s.computer.id, name: s.computer.name }; store(WayKey, way); updateWayLabels(); }
             if (s.state === 'connected') { refresh(); render('connected', connected(s), [button('Trennen', 'secondary', async () => { await stop(r.id); dialog.close(); refresh(); }), cancel('Schließen')]); }
             else if (s.state === 'error') { render('error', [text(s.message || 'Die Verbindung ist fehlgeschlagen.', 'error'), ...updateHint(s)], [...(way ? [] : [setupLink('secondary')]), retry(), cancel('Schließen')]); return; }
             else if (s.state === 'ended') { refresh(); render('ended', [text(s.message || 'Getrennt.')], [retry(), cancel('Schließen')]); return; }
@@ -133,7 +161,7 @@
             else if (s.state === 'waiting' && !way && !offered && Date.now() - began > 8000) {
                 offered = true;
                 render('setup', [text('Hat sich nichts geöffnet? Dann gibt es auf diesem PC keinen aktuellen Agent und kein Bastion Connect.'),
-                    text('Lade das Setup herunter und führe es aus. Es fragt einmal nach Administratorrechten. Das Programm ist noch nicht signiert, deshalb zeigt Windows eine Warnung: „Weitere Informationen“, dann „Trotzdem ausführen“.', 'muted')],
+                    text(Steps[system || 'windows'], 'muted')],
                     [cancel(), retry('secondary'), setupLink()]);
             }
         }
@@ -144,7 +172,7 @@
     function updateHint(s) {
         if (!s.update) return [];
         const p = el('div', 'connect-program');
-        p.append(el('strong', '', `Bastion Connect ${s.update} ist da`), text('Lade das Setup herunter und führe es aus, es ersetzt die alte Version. Offene Verbindungen enden dabei.'), setupLink('secondary small'));
+        p.append(el('strong', '', `Bastion Connect ${s.update} ist da`), text('Installiere sie einfach über die alte Version. Offene Verbindungen enden dabei.'), setupLink('secondary small'));
         return [p];
     }
     function connected(s) {
@@ -162,7 +190,7 @@
             if (moved) out.push(text(`Achtung: ${moved.remote} überschneidet sich mit einem Netz, in dem dein PC schon hängt, oder mit einem anderen offenen VPN. Damit nichts verwechselt wird, gilt dort die Ersatzadresse. Der hintere Teil der Adresse bleibt gleich.`, 'connect-warn'));
         }
         if (s.skipped.length) out.push(text('Nicht eingebunden: ' + s.skipped.join(', '), 'muted'));
-        out.push(text('Du kannst dieses Fenster schließen, das VPN bleibt aktiv. Trennen kannst du es jederzeit oben in der Leiste oder am Symbol neben der Uhr. Weitere VPNs kannst du dazu öffnen.', 'muted'), ...updateHint(s));
+        out.push(text(`Du kannst dieses Fenster schließen, das VPN bleibt aktiv. Trennen kannst du es jederzeit oben in der Leiste oder am Symbol ${system === 'macos' ? 'in der Menüleiste' : 'neben der Uhr'}. Weitere VPNs kannst du dazu öffnen.`, 'muted'), ...updateHint(s));
         return out;
     }
     function copy(value) {

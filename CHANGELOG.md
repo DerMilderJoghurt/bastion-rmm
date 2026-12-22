@@ -3,6 +3,24 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.53.0] - 2026-12-22
+
+Agent-Version: 0.52.0, Bastion Connect: 1.2.0
+
+### Neu
+- **Bastion Connect für Linux** (x64 und ARM): ein .deb-Paket für Debian und Ubuntu, dein Server ist schon eingetragen. SSH öffnet sich im Terminal, RDP mit Remmina, FreeRDP, KRDC oder GNOME Verbindungen, je nachdem, was installiert ist.
+- **Bastion Connect für den Mac** (Apple-Chip und Intel): Die Installation läuft über einen Befehl im Terminal, den Bastion anzeigt. Beim Herunterladen im Browser würde macOS das unsignierte Programm sperren.
+- **Symbol in der Leiste** unter Linux und in der Menüleiste am Mac, mit Geräten, IP-Adressen, Kopieren und Trennen. Zeigt der Desktop keine solchen Symbole an, öffnet „Bastion Connect“ aus dem Startmenü dieselbe Liste.
+- **Der Agent für Linux und Mac baut VPN, SSH und RDP jetzt auch selbst auf**, wenn das Gerät eine grafische Oberfläche hat. Beim ersten Mal fragt der PC einmal nach, wie unter Windows.
+- Bastion bietet den Download passend zum eigenen PC an. Die anderen Systeme stehen unter „Bastion Connect“ im Profilmenü.
+
+### Geändert
+- Lehnt der Server das Inventar ab, trennt der Agent die Verbindung nicht mehr.
+
+### Hinweis zum Update
+- Auf einem Debian mit GNOME sind Symbole in der Leiste erst mit der Erweiterung „AppIndicator“ zu sehen (Paket gnome-shell-extension-appindicator). Ubuntu bringt sie mit.
+- Der Agent lädt Bastion Connect nur auf Linux-Geräte mit grafischer Oberfläche.
+
 ## [0.52.1] - 2026-12-22
 
 Agent-Version: 0.51.0, Bastion Connect: 1.1.0 (beide unverändert)

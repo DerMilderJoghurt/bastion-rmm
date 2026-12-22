@@ -1,10 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
-	"image"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -85,10 +86,10 @@ func someVPNs(n int) (out []OpenVPN) {
 }
 
 func TestTrayListButtons(t *testing.T) {
-	for _, n := range []int{1, 2, 3, maxVPNs} {
+	for _, n := range []int{0, 1, 2, 3, maxVPNs} {
 		for _, scale := range []float64{1, 1.5, 2} {
 			list := someVPNs(n)
-			pic := renderTray(list, 0, Pointer{Hover: 0, Focus: 1, Keyboard: true}, scale, true)
+			pic := renderTray(list, 0, Pointer{Hover: 0, Focus: 1, Keyboard: true}, scale, true, scale == 2)
 			for i, r := range pic.Buttons {
 				if r.Empty() {
 					if list[i/2].Address != "" || i != trayCopy(i/2) {
@@ -97,6 +98,9 @@ func TestTrayListButtons(t *testing.T) {
 				} else if !r.In(pic.Image.Bounds()) || pic.hit((r.Min.X+r.Max.X)/2, (r.Min.Y+r.Max.Y)/2) != i {
 					t.Fatal("Knopf liegt falsch", n, i, r)
 				}
+			}
+			if pic.Close.Empty() == (scale == 2) || (n == 0) != (len(pic.Buttons) == 0) {
+				t.Fatal(n, scale, pic.Close, pic.Buttons)
 			}
 			if (len(pic.Buttons) == trayStopAll(n)+1) != (n > 1) || float64(pic.Image.Bounds().Dy())/scale > 760 {
 				t.Fatal(n, len(pic.Buttons), pic.Image.Bounds())
@@ -111,18 +115,30 @@ func TestTrayListButtons(t *testing.T) {
 }
 
 // Mit BASTION_ICON_OUT=winres entstehen die Bilder für das Programmsymbol neu. Danach:
+// (auch macos/icon.icns) und:
 // go-winres make --in winres/winres.json --arch amd64 --out rsrc
 func TestIcon(t *testing.T) {
 	for _, size := range []int{16, 20, 24, 32, 48, 256} {
-		c := &canvas{image.NewRGBA(image.Rect(0, 0, size, size)), float64(size) / 32}
-		c.logo(0, 0, 32)
-		if c.img.RGBAAt(size/2, size/8) != colLogo || c.img.RGBAAt(0, 0).A == 0xff {
+		img := logoImage(size)
+		if img.RGBAAt(size/2, size/8) != colLogo || img.RGBAAt(0, 0).A == 0xff {
 			t.Fatal(size)
 		}
 		if out := os.Getenv("BASTION_ICON_OUT"); out != "" {
 			f, _ := os.Create(filepath.Join(out, fmt.Sprintf("icon%d.png", size)))
-			_ = png.Encode(f, c.img)
+			_ = png.Encode(f, img)
 			f.Close()
 		}
+	}
+	if out := os.Getenv("BASTION_ICON_OUT"); out != "" {
+		var icns []byte
+		for _, i := range []struct {
+			kind string
+			size int
+		}{{"ic07", 128}, {"ic08", 256}, {"ic09", 512}} {
+			var data bytes.Buffer
+			_ = png.Encode(&data, logoImage(i.size))
+			icns = append(binary.BigEndian.AppendUint32(append(icns, i.kind...), uint32(8+data.Len())), data.Bytes()...)
+		}
+		_ = os.WriteFile(filepath.Join(out, "../macos/icon.icns"), append(binary.BigEndian.AppendUint32([]byte("icns"), uint32(8+len(icns))), icns...), 0o644)
 	}
 }

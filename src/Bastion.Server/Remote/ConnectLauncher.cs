@@ -12,13 +12,26 @@ namespace Bastion.Server.Remote;
 public sealed class ConnectLauncher(AgentActionService actions, AgentToolCatalog tools, IHubContext<AgentHub, IAgentHubClient> hub,
     IServiceScopeFactory scopes, ConnectStore store, ILogger<ConnectLauncher> logger)
 {
-    /// <summary>Server scheiden aus: Dort arbeiten mehrere Personen, das VPN gälte für alle.</summary>
-    public static bool CanBeOwnComputer(AgentEntity a)
-        => a is { OsPlatform: "windows", Architecture: "x64" } && a.EffectiveDeviceType != "Server" && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.ConnectMinVersion);
-
-    public async Task OfferToolAsync(Guid agentId)
+    /// <summary>
+    /// Windows Server scheidet aus: Dort arbeiten mehrere Personen, das VPN gälte für alle. Unter Linux und macOS (ab 0.53.0)
+    /// nimmt der Agent Links nur an, wenn das Gerät eine grafische Oberfläche hat.
+    /// </summary>
+    public static bool CanBeOwnComputer(AgentEntity a) => a.OsPlatform switch
     {
-        if (tools.Offer(AgentToolCatalog.Connect, "win-x64") is { } offer)
+        "windows" => a.Architecture == "x64" && a.EffectiveDeviceType != "Server" && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.ConnectMinVersion),
+        "linux" or "macos" => AgentFeatures.Supports(a.AgentVersion, AgentFeatures.ConnectUnixMinVersion),
+        _ => false,
+    };
+
+    /// <summary>Linux und macOS brauchen das Programm schon, bevor der erste Link kommt: Es nimmt ihn entgegen. Ohne Oberfläche lädt der Agent es nicht.</summary>
+    public static bool NeedsProgramAhead(string? runtimeIdentifier, string? agentVersion)
+        => runtimeIdentifier is not null && (runtimeIdentifier.StartsWith("linux-", StringComparison.Ordinal) || runtimeIdentifier.StartsWith("osx-", StringComparison.Ordinal))
+           && AgentFeatures.Supports(agentVersion, AgentFeatures.ConnectUnixMinVersion);
+
+    /// <summary>Unter Linux und macOS kommt das Angebot schon mit dem Inventar.</summary>
+    private async Task OfferToolAsync(Guid agentId, string? platform = "windows")
+    {
+        if (platform == "windows" && tools.Offer(AgentToolCatalog.Connect, "win-x64") is { } offer)
             await hub.Clients.Group(AgentHub.GroupFor(agentId)).OfferTools([offer]);
     }
 
@@ -30,12 +43,12 @@ public sealed class ConnectLauncher(AgentActionService actions, AgentToolCatalog
     {
         if (store.ByTicket(ticket) is not { } session) return null;
         var pc = await db.Agents.AsNoTracking().Include(a => a.Site).FirstOrDefaultAsync(a => a.Id == computer, ct);
-        if (pc is null || !session.TryOpenOn(computer, pc.Hostname)) return null;
+        if (pc is null || !session.TryOpenOn(computer, pc.Hostname, remember: pc.OsPlatform == "windows")) return null;
         var access = new EffectiveAccess(await UserAccess.LoadGrantsAsync(db, session.UserId, ct));
         var refused = computer == session.AgentId ? "Das ist der PC, an dem du gerade sitzt."
-            : !CanBeOwnComputer(pc) ? $"Von {pc.Hostname} aus geht das nicht, nötig ist ein Windows-PC (x64)."
+            : !CanBeOwnComputer(pc) ? $"Von {pc.Hostname} aus geht das nicht, nötig ist ein PC mit Windows (x64), Linux oder macOS und aktuellem Agent."
             : !access.Has(Permissions.DevicesView, pc.Site?.CustomerId) ? "Der Agent auf diesem PC gehört zu einem Kunden, den du in Bastion nicht sehen darfst. Nimm hier „Bastion Connect“." : null;
-        if (refused is null) await OfferToolAsync(computer); // mit ihm stellt der Agent auch die Rückfrage
+        if (refused is null) await OfferToolAsync(computer, pc.OsPlatform); // mit ihm stellt der Agent auch die Rückfrage
         if (refused is null) return new ConnectLinkInfo(session.UserId.ToString(), session.UserName, session.Mode, ConnectModes.Label(session.Mode), session.DeviceName);
         session.Finish("error", refused);
         return null;
@@ -62,7 +75,7 @@ public sealed class ConnectLauncher(AgentActionService actions, AgentToolCatalog
             await audit.WriteAsAsync(session.UserId, session.UserName, "connect.link", pc, account);
         }
         session.Allow();
-        await OfferToolAsync(computer);
+        await OfferToolAsync(computer, pc.OsPlatform);
     }
 
     /// <summary>Läuft im Hintergrund weiter, die Seite fragt den Stand der Verbindung ab.</summary>
