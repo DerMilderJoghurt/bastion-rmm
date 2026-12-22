@@ -1627,3 +1627,17 @@ tbody tr.row-link button, tbody tr.row-link a, tbody tr.row-link input[type="che
 .asg-chips:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
 .asg-chips.disabled { opacity: .7; cursor: default; }
 .asg-chip-input { flex: 1; min-width: 140px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13px; height: 26px; outline: none; }
+
+/* 0.34.0: Aufklapplisten im Regel-Editor nicht an der Karte abschneiden */
+.card.asg-form { overflow: visible; position: relative; z-index: 2; }
+/* Rechtsklickmenü der Geräteliste */
+.ctx-menu {
+    position: fixed; z-index: 100; min-width: 250px; max-height: calc(100vh - 8px); overflow: auto; padding: 6px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 14px 34px rgba(0, 0, 0, .4);
+    display: flex; flex-direction: column;
+}
+.ctx-menu[hidden] { display: none; }
+.ctx-menu .ctx-title { padding: 4px 10px 6px; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.ctx-menu .menu-item { flex: none; }
+.ctx-menu .menu-head { flex: none; }
+.ctx-menu .menu-sep { flex: none; }

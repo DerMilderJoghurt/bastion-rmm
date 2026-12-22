@@ -36,7 +36,16 @@ public sealed class IndexModel(
     public sealed record DeviceRow(
         Guid Id, string Name, IReadOnlyList<string> Tags, string? Customer, Guid? CustomerId, string? Site, Guid? SiteId,
         string? User, string? Class, bool Online, bool Maintenance, bool Removing, string Os, string? Ip, string? PublicIp,
-        string Agent, bool Outdated, int Problems, DateTimeOffset? Seen, int? Updates = null);
+        string Agent, bool Outdated, int Problems, DateTimeOffset? Seen, int? Updates = null,
+        string Platform = "", IReadOnlyList<string>? Acts = null);
+
+    /// <summary>Aktionen im Rechtsklickmenü und das Recht dafür (pro Kunde geprüft).</summary>
+    private static readonly (string Key, string Permission)[] RowActions =
+    [
+        ("remote", Permissions.RemoteView), ("files", Permissions.FilesView), ("shell", Permissions.RemoteShell),
+        ("events", Permissions.EventsView), ("registry", Permissions.RegistryView), ("tunnel", Permissions.RemoteTunnel),
+        ("power", Permissions.DevicesPower), ("maintenance", Permissions.DevicesMaintenance),
+    ];
 
     [TempData] public string? Message { get; set; }
 
@@ -130,7 +139,8 @@ public sealed class IndexModel(
                     string.IsNullOrEmpty(a.LastUser) ? null : a.LastUser, a.EffectiveDeviceType,
                     tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, a.InMaintenance(now), a.RemovalRequestedUtc != null,
                     a.OsDescription, LanIp(a.NetworkJson), a.LastRemoteIp, a.AgentVersion, IsOutdated(a.AgentVersion), ProblemCount(a.HealthJson),
-                    a.LastSeenUtc, UpdateCount(a.HealthJson));
+                    a.LastSeenUtc, UpdateCount(a.HealthJson), a.OsPlatform,
+                    RowActions.Where(x => access.Has(x.Permission, s?.CustomerId)).Select(x => x.Key).ToList());
             })
             .OrderByDescending(d => d.Online).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();

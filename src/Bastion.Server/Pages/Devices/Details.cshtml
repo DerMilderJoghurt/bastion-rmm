@@ -1224,6 +1224,12 @@ else
             window.open(a.href, a.target, `popup=yes,width=${w},height=${h},left=${left},top=${top}`)?.focus();
             a.closest('details.menu')?.removeAttribute('open');
         }));
+        // ?open=<Dialog> (z. B. aus dem Rechtsklickmenü der Geräteliste) öffnet den Dialog gleich, sofern es den Knopf dafür gibt.
+        const openParam = new URLSearchParams(location.search).get('open');
+        if (openParam) {
+            history.replaceState(null, '', location.pathname + location.search.replace(/[?&]open=[^&]*/, '').replace(/^&/, '?') + location.hash);
+            document.querySelector(`[data-open-dialog="${CSS.escape(openParam)}"]:not([disabled])`)?.click();
+        }
         // "…"-Menü schließen, wenn daneben geklickt wird
         document.addEventListener('click', e => document.querySelectorAll('details.menu[open]').forEach(m => { if (!m.contains(e.target)) m.removeAttribute('open'); }));
     })();

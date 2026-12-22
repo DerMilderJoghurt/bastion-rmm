@@ -3,6 +3,18 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.34.0] - 2026-12-22
+
+### Added
+- Device list: right-clicking a device opens a menu with view screen, file explorer, shells (Windows: cmd, Windows PowerShell, PowerShell 7; Linux/macOS: bash, sh), wake (Wake-on-LAN, offline only), URL in agent network, event viewer and registry editor (Windows), set maintenance mode, open device and open in new tab. Only actions permitted for the device's customer appear; actions needing an online device are greyed out when offline. Shift + right-click shows the browser menu.
+- Device page: /devices/{id}?open=wake-dialog or ?open=maintenance-dialog opens the dialog directly.
+
+### Fixed
+- Rule editor: opened lists in the filter are no longer cut off at the bottom of the card.
+
+### Notes
+- Run script, new job, SupRemo and BitLocker key are missing from the menu until Bastion has these features.
+
 ## [0.33.0] - 2026-12-22
 
 ### Changed
