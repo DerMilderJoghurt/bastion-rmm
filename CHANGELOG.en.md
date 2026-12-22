@@ -5,19 +5,27 @@ Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
 ## [0.64.0] - 2026-12-22
 
-Agent version: 0.58.0, Bastion Connect: 1.3.1
+Agent version: 0.59.0, Bastion Connect: 1.4.0
 
 ### Changed
 - **RustDesk is only installed on request.** Switching it on in the settings now only defines server and access and installs nothing.
 
 ### Added
-- **"RustDesk installieren" (install) and "RustDesk entfernen" (remove)** in the "…" menu of a device. For several devices both are in the device list under "Ausführen" (run). Offline devices follow when they next connect.
+- **Key combinations in remote control, also in a window**: with the new button in the toolbar the Windows key, Alt+Tab, Ctrl+W and similar go to the device while you work in the picture. Click elsewhere and they belong to your PC again at once. Your PC needs Windows and Bastion Connect 1.4.0. With an agent from 0.59.0 it fetches the program itself. In full screen, Chrome and Edge pass the keys on without a program. Windows always keeps Ctrl+Alt+Del and Windows+L for itself, Ctrl+Alt+Del is still in the menu.
+- **"RustDesk installieren" (install) and "RustDesk deinstallieren" (uninstall)** in the "…" menu of a device. For several devices both are in the device list under "Ausführen" (run). Uninstalling also works for a RustDesk that was there before Bastion, after a separate confirmation.
+- **"RustDesk" in the context menu** of the device lists starts the connection.
+- **RustDesk updates**: Bastion looks for new stable versions from the vendor and distributes them, by default 3 days after release. An update waits while somebody is connected via RustDesk. It can be switched off and started by hand in the settings under "RustDesk". Only devices on which Bastion installed RustDesk are affected.
+- **"RustDesk" overview in the infrastructure section** with device, customer, site, ID, password, access, state and version. Passwords are hidden and can be shown or copied one at a time, both are listed in the activity feed. This needs the new permission "RustDesk-Passwörter ansehen", after the update only full access includes it.
 
 ### Fixed
 - The "Ausführen" menu in the device list was cut off at the edge of the filter bar.
 
+### Security
+- Bastion Connect uses golang.org/x/net 0.65.0.
+
 ### Upgrade notes
-- Where Bastion has already installed RustDesk, it stays. No new agent is needed.
+- Where Bastion has already installed RustDesk, it stays and is kept up to date from now on.
+- RustDesk updates and uninstalling a RustDesk that is not from Bastion need agent 0.59.0 on the device.
 
 ## [0.63.0] - 2026-12-22
 

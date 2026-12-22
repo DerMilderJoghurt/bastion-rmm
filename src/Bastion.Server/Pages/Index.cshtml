@@ -94,7 +94,7 @@
                 <button type="button" class="menu-item" data-run="agentupdate">@Html.Raw(Ico("M12 3v12M7 10l5 5 5-5M4 19h16")) Agent aktualisieren</button>
                 <div class="menu-sep"></div>
                 <button type="button" class="menu-item" data-run="rdinstall">@Html.Raw(Ico("M12 3v12M7 10l5 5 5-5M4 19h16")) RustDesk installieren</button>
-                <button type="button" class="menu-item" data-run="rdremove">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")) RustDesk entfernen</button>
+                <button type="button" class="menu-item" data-run="rdremove">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")) RustDesk deinstallieren</button>
                 <div class="menu-sep"></div>
                 <button type="button" class="menu-item" data-run="restart">@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5")) Sofort neu starten</button>
                 <button type="button" class="menu-item danger" data-run="shutdown">@Html.Raw(Ico("M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0")) Sofort herunterfahren</button>
@@ -178,4 +178,6 @@
 <div class="col-filter" data-col-filter hidden></div>
 @Html.AntiForgeryToken()
 <script src="~/js/devices.js" asp-append-version="true"></script>
+<partial name="_RustDeskOpen" />
+<script src="~/js/rustdesk.js" asp-append-version="true"></script>
 <script src="~/js/device-menu.js" asp-append-version="true"></script>

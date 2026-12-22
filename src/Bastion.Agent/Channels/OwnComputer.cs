@@ -26,6 +26,8 @@ public sealed class OwnComputer(IOptions<AgentOptions> options, AgentStateStore 
     private static readonly TimeSpan AskTime = TimeSpan.FromSeconds(38), ToolWait = TimeSpan.FromSeconds(35), AskToolWait = TimeSpan.FromSeconds(12);
     /// <summary>Ab dieser Version hat Bastion Connect ein eigenes Fenster für die Rückfrage und das Symbol neben der Uhr.</summary>
     private static readonly Version WindowsVersion = new(1, 1, 0);
+    /// <summary>Ab dieser Version reicht Bastion Connect Tastenkombinationen an die Fernwartung durch.</summary>
+    private static readonly Version KeysVersion = new(1, 4, 0);
 
     private readonly ConcurrentDictionary<int, Process> _vpns = new();
 
@@ -42,6 +44,7 @@ public sealed class OwnComputer(IOptions<AgentOptions> options, AgentStateStore 
     /// </summary>
     public async Task OpenLinkAsync(string link, UserSession session)
     {
+        if (ConnectLink.KeysCodeOf(link) is { } code) { await OpenKeysAsync(link, code, session); return; }
         if (ConnectLink.TicketOf(link) is not { } ticket) return;
         if (Server is not { State: HubConnectionState.Connected } server) { await HandOverAsync(link, session); return; }
         if (Interlocked.Exchange(ref _asking, 1) != 0) return; // eine Rückfrage nach der anderen
@@ -74,6 +77,29 @@ public sealed class OwnComputer(IOptions<AgentOptions> options, AgentStateStore 
         }
         catch (Exception ex) { logger.LogWarning("Bastion-Link nicht ausgeführt: {Message}", ex.Message); }
         finally { Volatile.Write(ref _asking, 0); }
+    }
+
+    /// <summary>
+    /// Tastenkombinationen für die Fernwartung im Browser (ab 0.59.0). Eine Rückfrage braucht es nicht: Es entsteht keine
+    /// Verbindung, und das Programm berührt die Tastatur nur, während das Fenster der Fernwartung sie hat.
+    /// </summary>
+    private async Task OpenKeysAsync(string link, string code, UserSession session)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            var own = string.Equals(ConnectLink.ServerOf(link), stateStore.Load()?.ServerUrl.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+            if (!own && await HandOverAsync(link, session)) return;
+            if (!IsAtLeast(AgentToolPaths.CurrentVersion("connect"), KeysVersion) && Server is { State: HubConnectionState.Connected } server)
+                await server.InvokeAsync(nameof(IAgentHubServer.ConnectProgramWanted));
+            for (var until = DateTime.UtcNow + ToolWait; !IsAtLeast(AgentToolPaths.CurrentVersion("connect"), KeysVersion);)
+            {
+                if (DateTime.UtcNow >= until) { await HandOverAsync(link, session); return; }
+                await Task.Delay(500, lifetime.ApplicationStopping);
+            }
+            if (AgentToolPaths.Find("connect", ProgramFile) is { } tool) await session.RunAsync(tool, ["keys", code], null);
+        }
+        catch (Exception ex) { logger.LogWarning("Tastenkombinationen für die Fernwartung nicht möglich: {Message}", ex.Message); }
     }
 
     /// <summary>

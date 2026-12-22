@@ -1,1 +1,1 @@
-RustDesk als zweite Fernwartung: Der Agent installiert RustDesk, trägt den eigenen Server ein und meldet die ID. Nur wenn es in Bastion eingeschaltet ist. Ein schon vorhandenes RustDesk bleibt unverändert.
+RustDesk: Updates warten auf das Ende einer laufenden Verbindung, scheitert eines, läuft die bisherige Version weiter. Auf Wunsch wird auch ein RustDesk deinstalliert, das schon vorher da war. Auf dem PC des Technikers startet der Agent Bastion Connect für die Tastenkombinationen in der Fernwartung.

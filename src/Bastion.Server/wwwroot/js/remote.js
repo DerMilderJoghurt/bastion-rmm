@@ -414,10 +414,11 @@
         ws.binaryType = 'arraybuffer';
         setState('Verbinde …', 'connecting');
         showOverlay('Warte auf das Gerät …');
-        ws.onopen = () => { open = true; sendSettings(); };
+        ws.onopen = () => { open = true; sendSettings(); shortcuts.update?.(); };
         ws.onmessage = onMessage;
         ws.onclose = ev => {
             open = false;
+            shortcuts.update?.();
             connectedAt = 0;
             setState('Getrennt', '');
             // Hat das Gerät gerade noch gesagt, warum Schluss ist, bleibt das stehen.
@@ -528,7 +529,9 @@
         const files = [...(ev.clipboardData?.files || [])];
         pasteWaiter(files.length ? { files } : { text: ev.clipboardData?.getData('text/plain') ?? '' });
     });
+    const shortcuts = window.bastionRemoteKeys(root, canvas, () => open);
     canvas.addEventListener('keydown', ev => {
+        if (shortcuts.hello(ev)) { ev.preventDefault(); return; }
         const isPaste = ev.code === 'KeyV' && (ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.repeat;
         // Strg+V nicht abfangen, damit der Browser das Paste-Ereignis auslöst.
         if (!isPaste) ev.preventDefault();
@@ -559,6 +562,7 @@
     });
     canvas.addEventListener('keyup', ev => {
         ev.preventDefault();
+        if (shortcuts.hello(ev)) return;
         pressed.delete(ev.code);
         queue(() => key(ev.code, false));
     });

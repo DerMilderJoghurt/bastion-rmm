@@ -312,6 +312,13 @@ public sealed class AgentHub(
             await audit.WriteAsAsync(null, AuditLog.AgentActor, kind == ShutdownKind.Restart ? "agent.restarting" : "agent.shutdown", agent);
     }
 
+    public async Task ConnectProgramWanted()
+    {
+        var id = AgentId;
+        if (await db.Agents.AnyAsync(a => a.Id == id && a.OsPlatform == "windows" && a.Architecture == "x64", Context.ConnectionAborted)
+            && toolCatalog.Offer(AgentToolCatalog.Connect, "win-x64") is { } tool) await Clients.Caller.OfferTools([tool]);
+    }
+
     public Task<ConnectLinkInfo?> ConnectLinkOpened(string ticket) => connect.OpenedAsync(ticket, AgentId, db, Context.ConnectionAborted);
 
     public Task ConnectLinkAnswered(string ticket, string? account, string? error) => connect.AnsweredAsync(ticket, account, error, AgentId, db, audit);

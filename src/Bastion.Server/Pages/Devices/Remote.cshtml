@@ -7,7 +7,7 @@
 }
 
 <div class="remote" data-remote data-session="@Model.SessionId.ToString("N")" data-back="/devices/@Model.Device.Id" data-view-only="@(Model.ViewOnly ? "1" : "0")"
-     data-monitor="@(Model.Monitor?.ToString() ?? "")" data-device="@Model.Device.Id">
+     data-monitor="@(Model.Monitor?.ToString() ?? "")" data-device="@Model.Device.Id" data-server="@Model.ServerUrl">
     @Html.AntiForgeryToken()
     <div class="remote-bar">
         <a class="icon-button" href="/devices/@Model.Device.Id" title="Zurück zum Gerät" aria-label="Zurück zum Gerät" data-remote-back>
@@ -45,6 +45,9 @@
                     <button type="button" class="menu-item" data-combo="MetaLeft+ShiftLeft+KeyS">Win+Umschalt+S (Ausschnitt)</button>
                 </div>
             </details>
+            <button type="button" class="icon-button" data-remote-shortcuts aria-pressed="false" aria-label="Tastenkombinationen an das Gerät schicken" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h6v6H9zM9 9V6.5A2.5 2.5 0 1 0 6.5 9H9M15 9h2.5A2.5 2.5 0 1 0 15 6.5V9M15 15v2.5a2.5 2.5 0 1 0 2.5-2.5H15M9 15H6.5A2.5 2.5 0 1 0 9 17.5V15" /></svg>
+            </button>
             <button type="button" class="icon-button" data-remote-text data-tip="Text senden: in die Zwischenablage des Geräts legen oder eintippen" aria-label="Text senden">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="12" height="17" rx="2" /><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3" /></svg>
             </button>
@@ -184,6 +187,24 @@
 
     @if (control)
     {
+        <dialog class="modal" data-remote-shortcuts-dialog aria-labelledby="remote-shortcuts-title">
+            <div class="modal-body">
+                <div class="modal-head">
+                    <h2 id="remote-shortcuts-title">Dafür braucht dein PC ein Programm</h2>
+                    <button type="button" class="icon-button" data-close aria-label="Schließen">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                    </button>
+                </div>
+                <p>Tasten wie die Windows-Taste gibt der Browser nur im Vollbild her. Im Fenster reicht sie <strong>Bastion Connect</strong> (ab 1.4.0) durch. Es hat sich auf deinem PC nicht gemeldet.</p>
+                <p class="muted">Fragt der Browser nach, ob er Bastion Connect öffnen darf, bestätige das. Ist auf deinem PC der Bastion-Agent ab 0.59.0 installiert, holt er sich das Programm selbst, sonst nimm das Setup. Hat es Windows mit einer Warnung gestoppt: „Weitere Informationen“, dann „Trotzdem ausführen“.</p>
+                <p class="muted">Ohne das Programm gehen alle Tasten im Vollbild.</p>
+                <div class="modal-actions">
+                    <button type="button" class="button secondary" data-close>Schließen</button>
+                    <button type="button" class="button secondary" data-again>Noch einmal</button>
+                    <a class="button" href="/api/connect/setup" download>Setup herunterladen</a>
+                </div>
+            </div>
+        </dialog>
         <dialog class="modal" data-remote-text-dialog aria-labelledby="remote-text-title">
             <form method="dialog" class="modal-body">
                 <div class="modal-head">
@@ -205,4 +226,5 @@
 </div>
 
 <script src="~/js/remote-files.js" asp-append-version="true"></script>
+<script src="~/js/remote-keys.js" asp-append-version="true"></script>
 <script src="~/js/remote.js" asp-append-version="true"></script>

@@ -10,6 +10,7 @@
     document.body.append(ctx);
     const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" /></svg>`;
     const P = {
+        rustdesk: 'M3 4h18v12H3zM8 20h8M12 16v4M9 7.5L6.5 10 9 12.5M15 7.5l2.5 2.5-2.5 2.5',
         remote: 'M3 4h18v12H3zM8 20h8M12 16v4M10 8l4 2-4 2z', files: 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
         shell: 'M5 8l4 4-4 4M11 16h8', events: 'M4 4h16v16H4zM8 9h8M8 13h8M8 17h5', registry: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 16.5h7M16.5 13v7',
         wake: 'M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01', tunnel: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18',
@@ -26,6 +27,7 @@
         const head = t => `<div class="menu-head">${esc(t)}</div>`;
         let first = '';
         if (acts.has('remote')) first += item('remote', P.remote, 'Bildschirm ansehen', off);
+        if (acts.has('rustdesk')) first += item('rustdesk', P.rustdesk, 'RustDesk', off);
         if (acts.has('files')) first += item('files', P.files, 'Datei-Explorer', off);
         if (first) sections.push(first);
         if (acts.has('shell')) {
@@ -69,6 +71,7 @@
         const id = ctx.dataset.id, name = ctx.dataset.name, n = ctx._n, act = b.dataset.ctx;
         closeMenu();
         if (act === 'remote') bastionPopup.post(id, name, `/devices/${id}?handler=Remote`, 'bastion-remote-' + n, '1440x900');
+        else if (act === 'rustdesk') bastionRustDesk(id);
         else if (act === 'files') bastionPopup.post(id, name, `/devices/${id}?handler=Files`, 'bastion-files-' + n, '1200x800');
         else if (act.startsWith('shell:')) bastionPopup.post(id, name, `/devices/${id}/shell`, 'bastion-shell-' + n, '1100x700', { shell: act.slice(6) });
         else if (act === 'events') bastionPopup.open(id, name, `/devices/${id}/events`, 'bastion-events-' + n, '1300x820');

@@ -1347,6 +1347,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("own");
 
+                    b.Property<bool>("Purge")
+                        .HasColumnType("boolean")
+                        .HasColumnName("purge");
+
                     b.Property<bool>("Removing")
                         .HasColumnType("boolean")
                         .HasColumnName("removing");

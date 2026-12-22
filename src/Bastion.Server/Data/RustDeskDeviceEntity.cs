@@ -13,6 +13,8 @@ public sealed class RustDeskDeviceEntity
     public bool Wanted { get; set; }
     /// <summary>Der Agent soll zurücknehmen, was Bastion hier eingerichtet hat. Gilt, bis er das bestätigt.</summary>
     public bool Removing { get; set; }
+    /// <summary>Zusammen mit <see cref="Removing"/>: deinstallieren, auch wenn RustDesk schon vor Bastion da war.</summary>
+    public bool Purge { get; set; }
 
     // Vom Agent gemeldet, siehe RustDeskState.
     public string? State { get; set; }

@@ -93,6 +93,9 @@ public interface IAgentHubServer
     /// <summary>Ergebnis dazu: Windows-Konto, das den Zugriff erlaubt hat, oder der Grund, warum es nicht geht.</summary>
     Task ConnectLinkAnswered(string ticket, string? account, string? error);
 
+    /// <summary>Auf diesem PC wird „Bastion Connect“ gebraucht (ab 0.59.0). Der Server bietet es darauf als Zusatzprogramm an.</summary>
+    Task ConnectProgramWanted();
+
     /// <summary>Antwort auf <see cref="IAgentHubClient.FindPublicIp"/> (ab 0.50.0).</summary>
     Task ReportPublicIp(string ip);
 

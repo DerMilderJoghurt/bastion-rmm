@@ -1,6 +1,7 @@
 using Bastion.Server.Data;
 using Bastion.Server.Infrastructure;
 using Bastion.Server.Recent;
+using Bastion.Server.RustDesk;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -38,7 +39,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Infra
         return Page();
     }
 
-    /// <summary>Zeilen für Hardware, BitLocker und Netzwerk.</summary>
+    /// <summary>Zeilen für Hardware, BitLocker, Netzwerk und RustDesk.</summary>
     public async Task<IActionResult> OnGetRowsAsync(string? section, string? customer, string? tag, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
@@ -46,6 +47,21 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Infra
         if (!found.Allowed(access)) return Forbid();
         var (rows, custom) = await devices.RowsAsync(access, found, new(customer, tag), ct);
         return new JsonResult(new { rows, custom });
+    }
+
+    /// <summary>Passwort eines Geräts anzeigen oder kopieren (ab 0.64.0).</summary>
+    public async Task<IActionResult> OnPostRustDeskPasswordAsync(Guid id, bool copy, [FromServices] RustDeskService rustDesk, [FromServices] AuditLog audit, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var access = await userAccess.GetAsync(ct);
+        var agent = await InfraDevices.Query(db, access, InfraSection.Find("rustdesk")!, new()).Include(a => a.Site!.Customer).FirstOrDefaultAsync(a => a.Id == id, ct);
+        if (agent is null) return NotFound();
+        var row = await db.RustDeskDevices.AsNoTracking().FirstOrDefaultAsync(r => r.AgentId == id, ct);
+        if (row is null || rustDesk.UsablePasswordOf(row, rustDesk.RuleFor(agent).AccessFor(agent, row.Access)) is not { } password)
+            return new JsonResult(new { ok = false, message = "Für dieses Gerät ist kein Passwort hinterlegt." });
+        // Erst protokollieren, dann das Passwort herausgeben.
+        await audit.WriteAsync("rustdesk.password.view", agent, $"ID {row.RustDeskId ?? "unbekannt"}, {(copy ? "kopiert" : "angezeigt")}", ct);
+        return new JsonResult(new { ok = true, password });
     }
 
     /// <summary>Eine Seite Programme, Dienste oder Rollen.</summary>

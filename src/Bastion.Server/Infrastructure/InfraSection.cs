@@ -15,6 +15,7 @@ public sealed record InfraSection(string Key, string Title, string Text, string 
         new("services", "Dienste", "Dienste aller Geräte. Ein Klick auf eine Zeile zeigt die Geräte mit Status und Starttyp.", Permissions.ServicesView, true, "M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01M12 8h4M12 16h4"),
         new("network", "Netzwerk", "Adressen, Gateway und DNS der Netzwerkkarte, über die das Gerät ins Netz geht.", Permissions.DevicesView, false, "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4"),
         new("roles", "Rollen & Features", "Installierte Rollen und Features der Windows-Server. Ein Klick auf eine Zeile zeigt die Server.", Permissions.RolesView, true, "M4 6h6v6H4zM14 6h6v6h-6zM4 16h16v4H4z"),
+        new("rustdesk", "RustDesk", "Geräte mit RustDesk, ihre ID und ihr Passwort. Jede Anzeige eines Passworts steht im Activity Feed.", Permissions.RustDeskPasswords, false, "M3 5h18v11H3zM8 20h8M12 16v4M9 10.5h6M13 8.5l2 2-2 2"),
     ];
 
     public static InfraSection? Find(string? key) => All.FirstOrDefault(s => s.Key == key);

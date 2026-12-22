@@ -22,10 +22,14 @@ public sealed class RustDeskManager(IOptions<AgentOptions> options, IRustDeskPro
     private static readonly string[] Managed = ["custom-rendezvous-server", "key", "relay-server", "api-server", "approve-mode", "verification-method"];
     private static readonly TimeSpan[] Retries = [TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15)];
 
+    /// <summary>So oft schaut der Agent nach, ob die Verbindung zu Ende ist, auf die ein Update wartet.</summary>
+    private static readonly TimeSpan UpdateRetry = TimeSpan.FromMinutes(2);
+
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _latestLock = new();
     private CancellationTokenSource _retry = new();
     private int _revision;
+    private volatile bool _updatePending;
     private (string Version, string Message, DateTimeOffset At)? _failedInstall;
 
     private string StateFile => Path.Combine(options.Value.DataDirectory, "rustdesk.json");
@@ -57,8 +61,8 @@ public sealed class RustDeskManager(IOptions<AgentOptions> options, IRustDeskPro
                     }
                     finally { _gate.Release(); }
                     await report(status);
-                    if (status.State != RustDeskState.Waiting) return;
-                    await Task.Delay(Retries[Math.Min(attempt, Retries.Length - 1)], retry);
+                    if (status.State != RustDeskState.Waiting && !_updatePending) return;
+                    await Task.Delay(_updatePending ? UpdateRetry : Retries[Math.Min(attempt, Retries.Length - 1)], retry);
                 }
             }
             catch (OperationCanceledException) { }
@@ -78,6 +82,7 @@ public sealed class RustDeskManager(IOptions<AgentOptions> options, IRustDeskPro
 
     internal async Task<RustDeskStatusDto> ApplyAsync(RustDeskConfigDto config, Func<RustDeskStatusDto, Task> report, CancellationToken ct)
     {
+        _updatePending = false;
         try
         {
             var status = config.Mode switch
@@ -86,6 +91,7 @@ public sealed class RustDeskManager(IOptions<AgentOptions> options, IRustDeskPro
                 RustDeskMode.Existing => program.Installed
                     ? await StatusAsync(RustDeskState.Ready, false, null, ct)
                     : new(RustDeskState.Failed, Message: "RustDesk ist auf diesem Gerät nicht mehr installiert."),
+                RustDeskMode.Remove => await OffAsync(ct, foreign: true),
                 _ => await OffAsync(ct),
             };
             if (status.State != RustDeskState.Failed) log.Resolve(nameof(RustDeskManager));
@@ -103,6 +109,7 @@ public sealed class RustDeskManager(IOptions<AgentOptions> options, IRustDeskPro
     {
         if (program.Unsupported is { } reason) return new(RustDeskState.Unsupported, Message: reason);
         var own = Load();
+        string? note = null;
         if (program.Installed)
         {
             if (own is null)
@@ -114,7 +121,24 @@ public sealed class RustDeskManager(IOptions<AgentOptions> options, IRustDeskPro
                 logger.LogInformation("Vorhandenes RustDesk wird von Bastion übernommen");
             }
             else if (own.Installed && IsOlder(await program.VersionAsync(ct), config.Version))
-                await InstallAsync(config, report, ct);
+            {
+                // Das Update beendet RustDesk. Eine laufende Verbindung soll das nicht treffen.
+                if (await program.InUseAsync(ct))
+                {
+                    _updatePending = true;
+                    note = $"Das Update auf {config.Version} wartet, bis die laufende RustDesk-Verbindung endet.";
+                }
+                else
+                {
+                    try { await InstallAsync(config, report, ct); }
+                    catch (InvalidOperationException ex) when (program.Installed)
+                    {
+                        // Die bisherige Version ist noch da und bleibt benutzbar.
+                        logger.LogWarning("RustDesk-Update auf {Version}: {Message}", config.Version, ex.Message);
+                        note = $"Das Update auf {config.Version} hat nicht geklappt, die bisherige Version läuft weiter. {ex.Message}";
+                    }
+                }
+            }
         }
         else
         {
@@ -138,15 +162,17 @@ public sealed class RustDeskManager(IOptions<AgentOptions> options, IRustDeskPro
             Save(own with { Applied = wanted });
             logger.LogInformation("RustDesk eingerichtet ({Access})", config.Unattended ? "unbeaufsichtigt" : "mit Abfrage");
         }
-        return await StatusAsync(RustDeskState.Ready, own.Installed, null, ct);
+        return await StatusAsync(RustDeskState.Ready, own.Installed, note, ct);
     }
 
-    private async Task<RustDeskStatusDto> OffAsync(CancellationToken ct)
+    /// <param name="foreign">Auch ein RustDesk deinstallieren, das nicht von Bastion ist.</param>
+    private async Task<RustDeskStatusDto> OffAsync(CancellationToken ct, bool foreign = false)
     {
-        if (Load() is not { } own) return new(RustDeskState.Off);
+        var own = Load();
+        if (own is null && !foreign) return new(RustDeskState.Off);
         if (program.Installed)
         {
-            if (own.Installed)
+            if (foreign || own!.Installed)
             {
                 await program.UninstallAsync(ct);
                 logger.LogInformation("RustDesk deinstalliert");

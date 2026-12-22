@@ -174,16 +174,24 @@ public sealed class LinkHandler(OwnComputer ownComputer, ILogger<LinkHandler> lo
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetNamedPipeClientSessionId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint session);
 }
 
-/// <summary>Link aus dem Menü „VPN“: bastion-connect://open?server=…&amp;mode=…&amp;ticket=…</summary>
+/// <summary>Link aus dem Menü „VPN“: bastion-connect://open?server=…&amp;mode=…&amp;ticket=… oder aus der Fernwartung: bastion-connect://keys?server=…&amp;code=…</summary>
 public static class ConnectLink
 {
     public const string Scheme = "bastion-connect";
 
     /// <summary>Nur das Ticket zählt. Was damit geht, sagt der Server, bei dem dieser Agent angemeldet ist.</summary>
-    public static string? TicketOf(string link)
-    {
-        if (!Uri.TryCreate(link, UriKind.Absolute, out var uri) || uri.Scheme != Scheme || (uri.Host + uri.AbsolutePath).Trim('/') != "open") return null;
-        var ticket = uri.Query.TrimStart('?').Split('&').Where(p => p.StartsWith("ticket=", StringComparison.Ordinal)).Select(p => p[7..]).FirstOrDefault();
-        return ticket is { Length: 64 } && ticket.All(char.IsAsciiHexDigitLower) ? ticket : null;
-    }
+    public static string? TicketOf(string link) => Hex(link, "open", "ticket", 64);
+
+    /// <summary>Tastenkombinationen für die Fernwartung im Browser (ab 0.59.0): Kennzeichen, an dem „Bastion Connect“ ihr Fenster erkennt.</summary>
+    public static string? KeysCodeOf(string link) => Hex(link, "keys", "code", 8);
+
+    /// <summary>Adresse des Servers aus dem Link.</summary>
+    public static string? ServerOf(string link) => Uri.TryCreate(link, UriKind.Absolute, out var uri) && Query(uri, "server") is { } s ? Uri.UnescapeDataString(s).TrimEnd('/') : null;
+
+    private static string? Hex(string link, string action, string name, int length)
+        => Uri.TryCreate(link, UriKind.Absolute, out var uri) && uri.Scheme == Scheme && (uri.Host + uri.AbsolutePath).Trim('/') == action
+            && Query(uri, name) is { } value && value.Length == length && value.All(char.IsAsciiHexDigitLower) ? value : null;
+
+    private static string? Query(Uri uri, string name)
+        => uri.Query.TrimStart('?').Split('&').Where(p => p.StartsWith(name + "=", StringComparison.Ordinal)).Select(p => p[(name.Length + 1)..]).FirstOrDefault();
 }

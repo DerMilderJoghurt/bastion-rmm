@@ -64,6 +64,11 @@ func platformMain(ctx context.Context, args []string) int {
 		return runTray()
 	case args[0] == "panel" && len(args) == 1:
 		return runPanel()
+	case args[0] == "keys" && len(args) == 2:
+		if runKeys(args[1]) != nil { // im Hintergrund, die Webseite merkt es selbst
+			return 1
+		}
+		return 0
 	case args[0] == "direct" && len(args) == 2:
 		var o Order
 		if o, err = orderFromArg(args[1]); err == nil {
@@ -86,6 +91,12 @@ func platformMain(ctx context.Context, args []string) int {
 }
 
 func open(ctx context.Context, link string) error {
+	if k, ok := parseKeysLink(link); ok {
+		if _, err := findServer(k.Server); err != nil {
+			return err
+		}
+		return runKeys(k.Code)
+	}
 	r, err := parseLink(link)
 	if err != nil {
 		return err

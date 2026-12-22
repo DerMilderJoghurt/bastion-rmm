@@ -1,0 +1,22 @@
+@* Zeigt ID und Passwort, während sich RustDesk auf dem eigenen PC öffnet, siehe rustdesk.js. *@
+@using Bastion.Server.RustDesk
+@{
+    const string Close = "M6 6l12 12M18 6L6 18";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+}
+<dialog class="modal" data-rd-open-dialog aria-labelledby="rd-open-title">
+    <div class="modal-body">
+        <div class="modal-head"><h2 id="rd-open-title">RustDesk öffnet sich</h2>
+            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico(Close))</button></div>
+        <p data-rd-hint></p>
+        <dl class="rd-facts">
+            <dt>ID</dt><dd><code data-rd-id></code><button type="button" class="copy-mini" data-rd-copy="id" aria-label="ID kopieren" data-tip="Kopieren">@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1"))</button></dd>
+            <dt data-rd-pw>Passwort</dt><dd data-rd-pw><code>••••••••</code><button type="button" class="copy-mini" data-rd-copy="password" aria-label="Passwort kopieren" data-tip="Kopieren">@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1"))</button></dd>
+        </dl>
+        <p class="muted fine">Passiert nichts, fehlt RustDesk auf deinem PC: <a href="@RustDeskPackages.DownloadPage" target="_blank" rel="noopener">RustDesk herunterladen</a>. Danach noch einmal auf „Erneut öffnen“ klicken.</p>
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-close-dialog>Schließen</button>
+            <button type="button" class="button" data-rd-again>Erneut öffnen</button>
+        </div>
+    </div>
+</dialog>

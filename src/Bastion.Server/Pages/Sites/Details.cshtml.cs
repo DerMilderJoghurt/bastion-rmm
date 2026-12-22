@@ -16,7 +16,8 @@ public sealed class DetailsModel(
     UserAccess userAccess,
     AuditLog audit,
     IOptions<BastionOptions> options,
-    OfflineSettings offline) : PageModel
+    OfflineSettings offline,
+    RustDesk.RustDeskService rustDesk) : PageModel
 {
     public bool CanEdit { get; private set; }
     public bool CanDelete { get; private set; }
@@ -164,8 +165,9 @@ public sealed class DetailsModel(
         CanMaintenance = access.Has(Permissions.DevicesMaintenance, site.CustomerId);
         var cutoff = DateTimeOffset.UtcNow - options.Value.OfflineAfter;
         var agents = CanSeeDevices ? await db.Agents.AsNoTracking().Where(a => a.SiteId == site.Id).ToListAsync(ct) : [];
+        var usable = await rustDesk.UsableAsync(db, ct);
         Devices = agents
-            .Select(a => Customers.DetailsModel.ToRow(a, "", tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, DateTimeOffset.UtcNow, Bastion.Server.Pages.IndexModel.ActsFor(access, site.CustomerId, a.OsPlatform), Maintenances.Count > 0, offline.Current))
+            .Select(a => Customers.DetailsModel.ToRow(a, "", tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, DateTimeOffset.UtcNow, Bastion.Server.Pages.IndexModel.ActsFor(access, site.CustomerId, a.OsPlatform, usable.Contains(a.Id)), Maintenances.Count > 0, offline.Current))
             .OrderByDescending(d => d.Online).ThenBy(d => d.Hostname, StringComparer.OrdinalIgnoreCase)
             .ToList();
         CustomerOptions = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersEdit).OrderBy(c => c.Name)

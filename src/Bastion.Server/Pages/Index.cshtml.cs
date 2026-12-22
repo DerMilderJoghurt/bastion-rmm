@@ -47,15 +47,15 @@ public sealed partial class IndexModel(
     /// <summary>Aktionen im Rechtsklickmenü und das Recht dafür (pro Kunde geprüft).</summary>
     private static readonly (string Key, string Permission)[] RowActions =
     [
-        ("remote", Permissions.RemoteView), ("files", Permissions.FilesView), ("shell", Permissions.RemoteShell),
+        ("remote", Permissions.RemoteView), ("rustdesk", Permissions.RustDeskConnect), ("files", Permissions.FilesView), ("shell", Permissions.RemoteShell),
         ("events", Permissions.EventsView), ("registry", Permissions.RegistryView), ("tunnel", Permissions.RemoteTunnel),
         ("vpn", Permissions.VpnDevice), ("vpnnet", Permissions.VpnNetwork),
         ("power", Permissions.DevicesPower), ("maintenance", Permissions.DevicesMaintenance), ("edit", Permissions.DevicesEdit), ("bitlocker", Permissions.BitLockerView), ("bitlocker", Permissions.BitLockerManage),
     ];
 
     /// <summary>Aktionen, die der Benutzer im Rechtsklickmenü für Geräte dieses Kunden sieht.</summary>
-    internal static IReadOnlyList<string> ActsFor(EffectiveAccess access, Guid? customerId, string platform)
-        => RowActions.Where(x => access.Has(x.Permission, customerId) && (x.Key != "remote" || AgentFeatures.HasRemoteDesktop(platform)) && (x.Key != "bitlocker" || platform == "windows")).Select(x => x.Key).Distinct().ToList();
+    internal static IReadOnlyList<string> ActsFor(EffectiveAccess access, Guid? customerId, string platform, bool rustDesk = false)
+        => RowActions.Where(x => access.Has(x.Permission, customerId) && (x.Key != "remote" || AgentFeatures.HasRemoteDesktop(platform)) && (x.Key != "bitlocker" || platform == "windows") && (x.Key != "rustdesk" || rustDesk)).Select(x => x.Key).Distinct().ToList();
 
     [TempData] public string? Message { get; set; }
 
@@ -163,6 +163,7 @@ public sealed partial class IndexModel(
         var now = DateTimeOffset.UtcNow;
         var cutoff = now - options.Value.OfflineAfter;
         var inherited = await Maintenance.SitesAsync(db, now, ct);
+        var usable = await rustDesk.UsableAsync(db, ct);
         Devices = agents
             .Select(a =>
             {
@@ -175,7 +176,7 @@ public sealed partial class IndexModel(
                     online, maintenance, a.RemovalRequestedUtc != null,
                     a.OsDescription, LanIp(a.NetworkJson), DeviceOverview.PublicIpOf(a) ?? a.LastRemoteIp, a.AgentVersion, PendingVersion(a.Id, a.AgentVersion, a.OsPlatform, a.Architecture) is not null, ProblemCount(a.HealthJson),
                     a.LastSeenUtc, UpdateCount(a.HealthJson), a.OsPlatform,
-                    ActsFor(access, s?.CustomerId, a.OsPlatform),
+                    ActsFor(access, s?.CustomerId, a.OsPlatform, usable.Contains(a.Id)),
                     extras.Values(a, s?.CustomerId),
                     DeviceState.For(a, online, maintenance, now, offline.Current));
             })
@@ -379,7 +380,7 @@ public sealed partial class IndexModel(
                 foreach (var a in devices)
                 {
                     var row = await db.RustDeskDevices.FirstOrDefaultAsync(r => r.AgentId == a.Id, ct);
-                    if (op == "rdinstall" ? rustDesk.InstallProblem(a, row) is not null : row is not { Wanted: true }) { failed++; continue; }
+                    if (op == "rdinstall" ? rustDesk.InstallProblem(a, row) is not null : row?.Choice == RustDesk.RustDeskService.Leave || RustDesk.RustDeskService.RemoveProblem(a, row) is not null) { failed++; continue; }
                     row ??= await RustDesk.RustDeskService.RowAsync(db, a.Id, ct);
                     if (op == "rdinstall") RustDesk.RustDeskService.Install(row); else RustDesk.RustDeskService.Remove(row);
                     changed.Add(a.Id);

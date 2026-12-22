@@ -61,6 +61,8 @@ Auf der Geräteseite startet **Fernwartung** eine Sitzung im Browser (Bild, Maus
 
 Über das **Zahnrad** in der Kopfleiste: Übertragungsgröße (Original, bis 1080p/720p/540p), Qualität, Bildrate, Monitor, Ziel-Sitzung (Konsole oder angemeldete Remotedesktop-Sitzung), Originalgröße 1:1, Bildschirmauflösung am Gerät (wird beim Trennen zurückgestellt), Desktop entschlacken und Zwischenablage synchronisieren. Die Einstellungen merkt sich der Browser. Weitere Knöpfe: Tastenkombinationen (Strg+Alt+Entf, Win+R, Alt+Tab …), Text senden (in die Zwischenablage des Geräts oder layoutunabhängig eintippen), Gerät sperren und Vollbild. Strg+V fügt bei aktiver Synchronisierung die lokale Zwischenablage ein, Kopiertes auf dem Gerät landet in der lokalen Zwischenablage.
 
+**Tastenkombinationen direkt drücken**: Mit dem Knopf „Tastenkombinationen an das Gerät schicken“ in der Leiste gehen Windows-Taste, Alt+Tab, Strg+W und Ähnliches an das Gerät, solange das Bild die Tastatur hat. Im Vollbild (Knopf in der Leiste, nicht F11) machen das Chrome und Edge selbst, dafür muss Bastion über HTTPS laufen. Im Fenster hilft Bastion Connect ab 1.4.0 auf dem eigenen Windows-PC: Es benennt nur diese Tasten um, während ein unsichtbares Kennzeichen im Fenstertitel steht, und zeichnet nichts auf (`src/Bastion.Connect/keys.go`). Es ist nicht signiert, ein Virenscanner kann bei Programmen mit Tastaturzugriff nachfragen. Strg+Alt+Entf und Windows+L gibt Windows nicht her, dafür gibt es das Menü.
+
 Vorerst nur unter **Windows**. Unter Linux und macOS meldet die Sitzung, dass die Bildaufnahme noch fehlt. Zum Entwickeln zeigt `BASTION_REMOTE_TESTPATTERN=1` dort ein bewegtes Testbild.
 
 ### RustDesk
@@ -80,13 +82,15 @@ Klappt keine direkte Verbindung, läuft das Bild über den eigenen Server und be
 
 - **Zugriff**: „Mit Abfrage“ (Standard) verlangt, dass jemand am Gerät zustimmt. „Unbeaufsichtigt“ benutzt ein zufälliges Passwort je Gerät. Beides gibt es global, je Kunde (getrennt für Workstations und Server) und je Gerät im Menü „…“.
 - **Schon vorhandenes RustDesk** ändert Bastion nicht. Am Gerät oder für mehrere auf einmal wählt man „Übernehmen“, „Vorhandenes nutzen“ oder „So lassen“.
-- **Entfernen** geht an derselben Stelle wie das Installieren.
+- **Deinstallieren** geht an derselben Stelle wie das Installieren, nach einer Rückfrage auch bei einem RustDesk, das nicht von Bastion ist.
+- **Updates**: Der Server sucht alle 6 Stunden auf `api.github.com` nach neuen stabilen Versionen und verteilt sie 3 Tage nach Erscheinen. Wartezeit, Abschalten, „Jetzt suchen“ und „Jetzt verteilen“ stehen unter Einstellungen → „RustDesk“. Ein Update wartet, solange jemand verbunden ist, und braucht am Gerät Agent 0.59.0. Betroffen ist nur, was Bastion installiert hat.
+- **Alle IDs und Passwörter** stehen unter Infrastruktur → „RustDesk“. Jedes Anzeigen und Kopieren eines Passworts kommt in den Activity Feed. Von einem vorhandenen RustDesk kennt Bastion nur das Passwort, das jemand eingetragen hat.
 - **Abschalten** oder das Entfernen des Agents deinstalliert RustDesk nur, wenn Bastion es installiert hat. Nach dem Wiedereinschalten kommt es nicht von allein zurück. Bei einem übernommenen kommen die alten Einstellungen zurück und das Passwort von Bastion wird ungültig. Das alte Passwort lässt sich nicht wiederherstellen.
-- **Rechte**: `rustdesk.connect` zum Verbinden, `rustdesk.manage` für die Einstellung am Gerät. Jede geöffnete Verbindung steht im Activity Feed. Wer sich unbeaufsichtigt verbinden darf, bekommt dabei das Passwort des Geräts und könnte es sich merken. Nach einem Personalwechsel deshalb „Neues Passwort erzeugen“.
+- **Rechte**: `rustdesk.connect` zum Verbinden, `rustdesk.manage` für die Einstellung am Gerät, `rustdesk.passwords` für die Übersicht der Passwörter. Jede geöffnete Verbindung steht im Activity Feed. Wer sich unbeaufsichtigt verbinden darf, bekommt dabei das Passwort des Geräts und könnte es sich merken. Nach einem Personalwechsel deshalb „Neues Passwort erzeugen“.
 - **Mac**: Bildschirmaufnahme und Bedienungshilfen muss jemand am Mac einmal selbst für RustDesk erlauben, das gibt macOS so vor.
 - **Linux**: nur mit grafischer Oberfläche und apt, dnf, yum oder zypper. Unter Wayland kann das System zusätzlich nach der Bildschirmfreigabe fragen.
 
-Die Agents laden RustDesk direkt aus den Releases des Herstellers und vergleichen die Prüfsumme mit der in `RustDesk/RustDeskPackages.cs`. Eine neue RustDesk-Version braucht nur dort einen Eintrag und keinen neuen Agent. Der Ablauf am Gerät steht in `src/Bastion.Agent/RustDesk`, die Passwörter verschlüsselt der Server wie bei [BitLocker](#bitlocker).
+Die Agents laden RustDesk direkt aus den Releases des Herstellers und vergleichen die Prüfsumme mit der Vorgabe des Servers. Der bekommt sie für neue Versionen von GitHub, für die mitgelieferte steht sie in `RustDesk/RustDeskPackages.cs`. Der Ablauf am Gerät steht in `src/Bastion.Agent/RustDesk`, die Passwörter verschlüsselt der Server wie bei [BitLocker](#bitlocker).
 
 ### Remote-Shell, Dateibrowser, Ereignisanzeige und Registrierung
 

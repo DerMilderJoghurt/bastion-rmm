@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Bastion.Agent.RustDesk;
 
@@ -17,6 +18,8 @@ public interface IRustDeskProgram
     Task SetOptionAsync(string key, string value, CancellationToken ct);
     /// <summary>False, solange RustDesk das Passwort noch nicht annimmt.</summary>
     Task<bool> SetPasswordAsync(string password, CancellationToken ct);
+    /// <summary>Ist gerade jemand über RustDesk mit diesem Gerät verbunden?</summary>
+    Task<bool> InUseAsync(CancellationToken ct);
     Task InstallAsync(string file, CancellationToken ct);
     Task UninstallAsync(CancellationToken ct);
 }
@@ -24,7 +27,7 @@ public interface IRustDeskProgram
 /// <summary>
 /// RustDesk über seine Befehlszeile. Sie spricht mit dem laufenden Dienst und endet immer mit Code 0, deshalb zählt nur die Ausgabe.
 /// </summary>
-public abstract class RustDeskProgram(ILogger logger) : IRustDeskProgram
+public abstract partial class RustDeskProgram(ILogger logger) : IRustDeskProgram
 {
     protected ILogger Logger { get; } = logger;
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(30);
@@ -48,6 +51,23 @@ public abstract class RustDeskProgram(ILogger logger) : IRustDeskProgram
     public Task SetOptionAsync(string key, string value, CancellationToken ct) => CommandAsync(ct, "--option", key, value);
 
     public async Task<bool> SetPasswordAsync(string password, CancellationToken ct) => LastLine(await CommandAsync(ct, "--password", password)) == "Done!";
+
+    /// <summary>
+    /// Zu jeder Verbindung startet RustDesk am Gerät sein Verbindungsfenster (<c>--cm</c>, ohne Oberfläche <c>--cm-no-ui</c>) und beendet es
+    /// mit der letzten. Eine Abfrage dafür hat die Befehlszeile nicht.
+    /// </summary>
+    public async Task<bool> InUseAsync(CancellationToken ct) => (await CommandLinesAsync(ct)).Any(IsConnectionWindow);
+
+    protected virtual async Task<IReadOnlyList<string>> CommandLinesAsync(CancellationToken ct)
+    {
+        var (code, output) = await RunAsync("/bin/ps", ["-Aww", "-o", "args="], CommandTimeout, ct, stdoutOnly: true);
+        return code == 0 ? output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : throw new InvalidOperationException("Laufende Programme nicht lesbar.");
+    }
+
+    internal static bool IsConnectionWindow(string commandLine) => ConnectionWindow().IsMatch(commandLine);
+
+    [GeneratedRegex(@"^(""[^""]*[\\/]|\S*/|)rustdesk(\.exe)?""?\s+--cm(-no-ui)?(\s|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ConnectionWindow();
 
     public abstract Task InstallAsync(string file, CancellationToken ct);
     public abstract Task UninstallAsync(CancellationToken ct);

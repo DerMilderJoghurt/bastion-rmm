@@ -14,8 +14,9 @@ public sealed partial class DetailsModel
     /// <param name="Inherited">Was ohne eigene Einstellung gälte.</param>
     /// <param name="Blocked">Warum der Knopf gerade nicht geht, sonst null.</param>
     /// <param name="InstallProblem">Warum sich RustDesk hier nicht installieren lässt, sonst null.</param>
+    /// <param name="RemoveProblem">Warum es sich nicht deinstallieren lässt, sonst null.</param>
     /// <param name="Foreign">RustDesk war schon vor Bastion da.</param>
-    public sealed record RustDeskView(string Access, string? Own, string Inherited, string? Choice, string? State, string? Id, string? Version, string? Message, bool Foreign, bool HasPassword, bool Connect, string? Blocked, bool Wanted, bool Removing, string? InstallProblem)
+    public sealed record RustDeskView(string Access, string? Own, string Inherited, string? Choice, string? State, string? Id, string? Version, string? Message, bool Foreign, bool HasPassword, bool Connect, string? Blocked, bool Wanted, bool Removing, string? InstallProblem, string? RemoveProblem)
     {
         public bool ShowButton => Connect && Access != RustDeskRule.Off && !Removing && (Wanted || Foreign);
         /// <summary>„RustDesk installieren“ im Menü.</summary>
@@ -30,13 +31,13 @@ public sealed partial class DetailsModel
 
     private async Task LoadRustDeskAsync(AgentEntity agent, EffectiveAccess access, Guid? customer, CancellationToken ct)
     {
-        if (RustDeskPackages.For(agent.OsPlatform, agent.Architecture).Count == 0) return;
+        if (!RustDeskPackages.Exists(agent.OsPlatform, agent.Architecture)) return;
         CanRustDeskManage = access.Has(Permissions.RustDeskManage, customer);
         var row = await db.RustDeskDevices.AsNoTracking().FirstOrDefaultAsync(r => r.AgentId == agent.Id, ct);
         var rule = rustDesk.RuleFor(agent);
         RustDesk = new(rule.AccessFor(agent, row?.Access), row?.Access, rule.AccessFor(agent, null), row?.Choice, row?.State, row?.RustDeskId, row?.Version, row?.Message,
             row?.Choice is not null || row?.State == RustDeskState.Present, row?.ExistingSecret is not null, access.Has(Permissions.RustDeskConnect, customer), BlockedReason(agent, rule, row),
-            row?.Wanted == true, row?.Removing == true, rustDesk.InstallProblem(agent, row));
+            row?.Wanted == true, row?.Removing == true, rustDesk.InstallProblem(agent, row), RustDeskService.RemoveProblem(agent, row));
     }
 
     internal static string? BlockedReason(AgentEntity agent, RustDeskRule rule, RustDeskDeviceEntity? row)
@@ -68,7 +69,7 @@ public sealed partial class DetailsModel
         if (blocked is not null || row?.RustDeskId is not { } rustDeskId) return new JsonResult(new { ok = false, message = blocked ?? "Das Gerät hat noch keine RustDesk-ID gemeldet." });
 
         var existing = row.Choice == RustDeskService.UseExisting;
-        var password = existing ? rustDesk.ExistingPasswordOf(row) : access == RustDeskRule.Unattended ? rustDesk.PasswordOf(row) : null;
+        var password = rustDesk.UsablePasswordOf(row, access);
         if (!existing && access == RustDeskRule.Unattended && password is null)
             return new JsonResult(new { ok = false, message = "Das Passwort lässt sich nicht lesen. Erzeuge unter „RustDesk einstellen“ ein neues." });
         // Erst protokollieren, dann das Passwort herausgeben.
@@ -102,13 +103,16 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.RustDeskManage, track: false, ct);
         if (agent is null) return denied!;
-        if (await db.RustDeskDevices.FirstOrDefaultAsync(r => r.AgentId == id && r.Wanted, ct) is { } row)
+        var row = await db.RustDeskDevices.FirstOrDefaultAsync(r => r.AgentId == id, ct);
+        if (RustDeskService.RemoveProblem(agent, row) is { } problem) Message = problem;
+        else
         {
+            var foreign = !row!.Wanted;
             RustDeskService.Remove(row);
             await db.SaveChangesAsync(ct);
-            await audit.WriteAsync("rustdesk.remove", agent, row.RustDeskId is null ? "" : $"ID {row.RustDeskId}", ct);
+            await audit.WriteAsync("rustdesk.remove", agent, string.Join(", ", new[] { row.RustDeskId is null ? null : $"ID {row.RustDeskId}", foreign ? "war schon vor Bastion da" : null }.OfType<string>()), ct);
             await rustDesk.PushAsync(db, db.Agents.Where(a => a.Id == id), ct);
-            Message = tracker.IsConnected(id) ? "RustDesk wird jetzt entfernt." : "RustDesk wird entfernt, sobald das Gerät online ist.";
+            Message = tracker.IsConnected(id) ? "RustDesk wird jetzt deinstalliert." : "RustDesk wird deinstalliert, sobald das Gerät online ist.";
         }
         return RedirectToPage(new { id, tab = ReturnTab });
     }
@@ -132,6 +136,7 @@ public sealed partial class DetailsModel
         {
             // Nach „Übernehmen“ erst Server und Passwort von Bastion zurücknehmen lassen.
             row.Removing = row.Choice == RustDeskService.TakeOver && choice is null or RustDeskService.UseExisting;
+            row.Purge = false;
             row.Choice = choice;
             log.Add((choice is null ? "rustdesk.reset" : "rustdesk." + choice, row.RustDeskId is null ? "" : $"ID {row.RustDeskId}"));
         }

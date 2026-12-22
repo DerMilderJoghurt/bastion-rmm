@@ -3,6 +3,7 @@
 @{
     Layout = "_AdminLayout";
     ViewData["Title"] = "RustDesk";
+    static string Day(DateTimeOffset t) => t.ToLocalTime().ToString("dd.MM.yyyy");
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
 }
 <div class="page-head"><div><h1>RustDesk</h1>
@@ -18,6 +19,32 @@
         <partial name="_RustDeskRule" model="Model.Global" />
         <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
     </form>
+</section>
+
+@{ var up = Model.Updates; }
+<section class="card block">
+    <h2 class="block-title">Updates</h2>
+    <p class="muted">Betrifft nur Geräte, auf denen Bastion RustDesk installiert hat. Ein Update wartet, solange dort jemand über RustDesk verbunden ist.</p>
+    <dl class="rd-facts">
+        <dt>Verteilte Version</dt><dd>@Model.CurrentVersion</dd>
+        <dt>Beim Hersteller</dt><dd>@if (up.Found is { } found)
+            {<text><span class="badge warn">@found.Version</span> <span class="muted">vom @Day(found.PublishedUtc)@(up.Auto && !up.IsDue(DateTimeOffset.UtcNow) ? $", kommt ab {Day(found.PublishedUtc.AddDays(up.Days))} von selbst" : "")</span></text>}
+            else if (up.CheckedUtc is null) {<span class="muted">Noch nicht gesucht</span>} else {<text>Keine neuere</text>}
+            @if (up.CheckedUtc is { } at) { <span class="muted fine">Gesucht: @at.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span> }</dd>
+    </dl>
+    @if (Model.UpdateError is { } updateError) { <p class="av-error">@updateError</p> }
+    <form method="post" asp-page-handler="Updates" class="company-form" id="rd-updates">
+        <label class="ui-switch"><span><strong>RustDesk automatisch aktualisieren</strong><span class="muted fine">Sonst siehst du hier nur, dass es eine neue Version gibt, und startest das Update selbst.</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="auto" value="true" checked="@up.Auto" /><span class="asg-switch-track"></span></span></label>
+        <label class="field">Verteilen<select name="days">
+            @foreach (var (days, label) in Bastion.Server.RustDesk.RustDeskUpdateState.Waits) { <option value="@days" selected="@(days == up.Days)">@label</option> }
+        </select></label>
+    </form>
+    <form method="post" id="rd-search" asp-page-handler="Search"></form>
+    <form method="post" id="rd-distribute" asp-page-handler="Distribute"></form>
+    <div class="form-actions ui-actions"><button type="submit" form="rd-updates" class="button">Speichern</button>
+        <button type="submit" form="rd-search" class="button secondary">Jetzt suchen</button>
+        @if (up.Found is { } newer) { <button type="submit" form="rd-distribute" class="button secondary">@newer.Version jetzt verteilen</button> }</div>
 </section>
 
 <section class="card tokens-card" data-rd-customers>
@@ -76,7 +103,7 @@
         </div>
         <div class="table-scroll">
             <table class="devices live-table">
-                <thead><tr><th class="rd-check"><input type="checkbox" data-rd-all aria-label="Alle sichtbaren mit vorhandenem RustDesk auswählen" disabled="@(!Model.Devices.Any(x => x.Foreign))" /></th><th>Gerät</th><th>Kunde</th><th>Zugriff</th><th>Stand</th><th>RustDesk-ID</th></tr></thead>
+                <thead><tr><th class="rd-check"><input type="checkbox" data-rd-all aria-label="Alle sichtbaren mit vorhandenem RustDesk auswählen" disabled="@(!Model.Devices.Any(x => x.Foreign))" /></th><th>Gerät</th><th>Kunde</th><th>Zugriff</th><th>Stand</th><th>RustDesk-ID</th><th>Version</th></tr></thead>
                 <tbody>
                 @foreach (var x in Model.Devices)
                 {
@@ -87,6 +114,7 @@
                         <td>@x.Access@if (x.OwnAccess) { <span class="muted fine"> am Gerät festgelegt</span> }</td>
                         <td><span class="badge @x.Style" data-tip="@x.Hint">@x.Label</span></td>
                         <td class="mono">@(x.RustDeskId ?? "–")</td>
+                        <td>@(x.Version ?? "–")</td>
                     </tr>
                 }
                 </tbody>

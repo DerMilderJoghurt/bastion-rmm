@@ -1,4 +1,4 @@
-// RustDesk am Gerät (ab 0.62.0): Der Knopf holt ID und Passwort, öffnet RustDesk auf dem eigenen PC und zeigt beides zum Kopieren.
+// RustDesk am Gerät (ab 0.62.0): Der Knopf, in Gerätelisten das Rechtsklickmenü, holt ID und Passwort, öffnet RustDesk auf dem eigenen PC und zeigt beides zum Kopieren.
 (() => {
     'use strict';
     const toast = (m, k) => window.bastionToast?.(m, k);
@@ -11,11 +11,11 @@
         a.href = current.link;
         a.click();
     }
-    button?.addEventListener('click', async () => {
-        button.disabled = true;
+    /** Verbindet mit dem Gerät. */
+    async function start(id) {
         try {
             const body = new URLSearchParams({ __RequestVerificationToken: document.querySelector('input[name="__RequestVerificationToken"]').value });
-            const r = await fetch(dialog.dataset.url, { method: 'POST', body });
+            const r = await fetch(`/devices/${id}?handler=RustDesk`, { method: 'POST', body });
             if (r.status === 403 || r.redirected) throw new Error('Dafür fehlt dir das Recht.');
             if (!r.ok) throw new Error('Das hat nicht geklappt. Lade die Seite neu und versuche es noch einmal.');
             const res = await r.json();
@@ -27,8 +27,11 @@
                 : res.password ? 'Die Verbindung wird ohne Rückfrage aufgebaut.' : 'Das Passwort kennt Bastion nicht, RustDesk fragt dich danach.';
             dialog.showModal();
             open();
-        } catch (e) { toast(e.message, 'error'); } finally { button.disabled = false; }
-    });
+        } catch (e) { toast(e.message, 'error'); }
+    }
+    button?.addEventListener('click', async () => { button.disabled = true; await start(button.dataset.rustdesk); button.disabled = false; });
+    window.bastionRustDesk = start;
+    dialog?.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => dialog.close()));
     dialog?.querySelector('[data-rd-again]').addEventListener('click', open);
     dialog?.querySelectorAll('[data-rd-copy]').forEach(b => b.addEventListener('click', async () => {
         try { await navigator.clipboard.writeText(current[b.dataset.rdCopy]); toast('Kopiert.', 'ok'); }
@@ -39,7 +42,9 @@
     const remove = document.querySelector('[data-rd-remove]');
     remove?.addEventListener('submit', async e => {
         e.preventDefault();
-        if (await window.bastionConfirm('RustDesk wird auf dem Gerät deinstalliert. Die Fernwartung von Bastion bleibt.', { title: 'RustDesk entfernen?', ok: 'Entfernen', danger: true })) remove.submit();
+        if (await window.bastionConfirm(remove.dataset.rdRemove
+            ? 'Dieses RustDesk war schon vor Bastion auf dem Gerät. Wer es sonst noch benutzt, kommt danach nicht mehr darauf. Seine Einstellungen und sein Passwort lassen sich nicht wiederherstellen.'
+            : 'RustDesk wird auf dem Gerät deinstalliert. Die Fernwartung von Bastion bleibt.', { title: 'RustDesk deinstallieren?', ok: 'Deinstallieren', danger: true })) remove.submit();
     });
 
     const form = document.querySelector('[data-rd-settings]');

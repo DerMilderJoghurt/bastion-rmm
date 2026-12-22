@@ -11,10 +11,10 @@ namespace Bastion.Server.Pages.Settings;
 
 /// <summary>RustDesk global und je Kunde, dazu die Geräte mit ihrem Stand (ab 0.62.0).</summary>
 [RequirePermission(Permissions.SettingsManage, global: true)]
-public sealed class RustDeskModel(BastionDbContext db, RustDeskService rustDesk, AgentConnectionTracker tracker, AuditLog audit) : PageModel
+public sealed class RustDeskModel(BastionDbContext db, RustDeskService rustDesk, RustDeskVersions versions, RustDeskUpdates updates, AgentConnectionTracker tracker, AuditLog audit) : PageModel
 {
     public sealed record CustomerRow(Guid Id, string Name, string Number, string[] Tags, RustDeskRule? Own);
-    public sealed record DeviceRow(Guid Id, string Name, string Customer, string Access, bool OwnAccess, string Label, string Style, string? Hint, string? RustDeskId, bool Foreign, bool Online);
+    public sealed record DeviceRow(Guid Id, string Name, string Customer, string Access, bool OwnAccess, string Label, string Style, string? Hint, string? RustDeskId, string? Version, bool Foreign, bool Online);
 
     public RustDeskRule Global => rustDesk.Global;
     public IReadOnlyList<CustomerRow> Customers { get; private set; } = [];
@@ -36,7 +36,7 @@ public sealed class RustDeskModel(BastionDbContext db, RustDeskService rustDesk,
 
     private DeviceRow? Row(AgentEntity agent, RustDeskDeviceEntity? row)
     {
-        if (RustDeskPackages.For(agent.OsPlatform, agent.Architecture).Count == 0) return null;
+        if (!RustDeskPackages.Exists(agent.OsPlatform, agent.Architecture)) return null;
         var rule = rustDesk.RuleFor(agent);
         var access = rule.AccessFor(agent, row?.Access);
         if (access == RustDeskRule.Off && row?.Access is null) return null; // dort spielt RustDesk keine Rolle
@@ -48,7 +48,7 @@ public sealed class RustDeskModel(BastionDbContext db, RustDeskService rustDesk,
             _ when row?.Choice == RustDeskService.Leave => ("Unberührt", "outline"),
             _ when row is { Removing: true, State: not RustDeskState.Failed } => ("Wird entfernt", "info"),
             _ when row is null or { Wanted: false, Removing: false, Choice: null, State: not RustDeskState.Present } => ("Nicht installiert", "outline"),
-            RustDeskState.Ready when blocked is null => (row!.Choice == RustDeskService.UseExisting ? "Vorhandenes in Nutzung" : "Bereit", "ok"),
+            RustDeskState.Ready when blocked is null => (row!.Choice == RustDeskService.UseExisting ? "Vorhandenes in Nutzung" : "Bereit", row.Message is null ? "ok" : "warn"),
             RustDeskState.Present => ("Bereits installiert", "info"),
             RustDeskState.Installing => ("Wird installiert", "info"),
             RustDeskState.Waiting => ("Wartet auf RustDesk", "warn"),
@@ -56,7 +56,7 @@ public sealed class RustDeskModel(BastionDbContext db, RustDeskService rustDesk,
             RustDeskState.Failed => ("Fehler", "bad"),
             _ => ("Wartet auf Gerät", "outline"),
         };
-        return new(agent.Id, agent.Hostname, agent.Site?.Customer?.Name ?? "Nicht zugeordnet", RustDeskRule.Label(access), row?.Access is not null, label, style, access == RustDeskRule.Off ? null : blocked, row?.RustDeskId,
+        return new(agent.Id, agent.Hostname, agent.Site?.Customer?.Name ?? "Nicht zugeordnet", RustDeskRule.Label(access), row?.Access is not null, label, style, access == RustDeskRule.Off ? null : blocked ?? row?.Message, row?.RustDeskId, row?.Version,
             access != RustDeskRule.Off && (row?.State == RustDeskState.Present || row?.Choice is not null), tracker.IsConnected(agent.Id));
     }
 
@@ -72,6 +72,35 @@ public sealed class RustDeskModel(BastionDbContext db, RustDeskService rustDesk,
             await rustDesk.PushAsync(db, db.Agents.Where(a => a.Site == null || a.Site.Customer!.RustDeskJson == null), ct);
         }
         Message = "Globaler Standard gespeichert.";
+        return RedirectToPage();
+    }
+
+    public RustDeskUpdateState Updates => versions.State;
+    public string CurrentVersion => versions.Current.Version;
+    public string? UpdateError => updates.LastError;
+
+    public async Task<IActionResult> OnPostUpdatesAsync(bool auto, int days, CancellationToken ct)
+    {
+        if (RustDeskUpdateState.Waits.All(w => w.Days != days)) return BadRequest();
+        if (versions.State.Auto != auto || versions.State.Days != days)
+        {
+            await versions.SaveAsync(db, versions.State with { Auto = auto, Days = days }, ct);
+            await audit.WriteAsync("settings.rustdeskupdates", null, auto ? $"automatisch, {RustDeskUpdateState.Waits.First(w => w.Days == days).Label}" : "nur von Hand", ct);
+        }
+        Message = "RustDesk-Updates gespeichert.";
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostSearchAsync(CancellationToken ct)
+    {
+        await updates.CheckAsync(db, ct);
+        if (updates.LastError is null) Message = versions.State.Found is { } f ? $"RustDesk {f.Version} ist verfügbar." : "Es gibt keine neuere Version.";
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostDistributeAsync(CancellationToken ct)
+    {
+        if (await updates.DistributeAsync(db, audit, byUser: true, ct) is { } version) Message = $"RustDesk {version} wird jetzt verteilt. Offline-Geräte folgen beim nächsten Verbinden.";
         return RedirectToPage();
     }
 
@@ -97,7 +126,7 @@ public sealed class RustDeskModel(BastionDbContext db, RustDeskService rustDesk,
     {
         if (choice is not (RustDeskService.TakeOver or RustDeskService.Leave)) return BadRequest();
         var rows = await db.RustDeskDevices.Where(r => ids.Contains(r.AgentId) && r.Choice != choice && (r.State == RustDeskState.Present || r.Choice != null)).ToListAsync(ct);
-        foreach (var row in rows) { row.Choice = choice; row.ExistingSecret = null; row.Removing = false; }
+        foreach (var row in rows) { row.Choice = choice; row.ExistingSecret = null; row.Removing = row.Purge = false; }
         await db.SaveChangesAsync(ct);
         var changed = rows.Select(r => r.AgentId).ToList();
         foreach (var agent in await db.Agents.AsNoTracking().Include(a => a.Site!.Customer).Where(a => changed.Contains(a.Id)).ToListAsync(ct))

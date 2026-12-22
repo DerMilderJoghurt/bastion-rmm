@@ -2,7 +2,9 @@ using System.Text.Json;
 using Bastion.Server.Data;
 using Bastion.Server.Infrastructure;
 using Bastion.Server.Recent;
+using Bastion.Server.RustDesk;
 using Bastion.Server.Users;
+using Bastion.Shared.Contracts;
 
 namespace Bastion.Tests;
 
@@ -19,10 +21,11 @@ public class InfrastructureTests
         EffectiveAccess Access(params string[] permissions) => new([.. permissions.Select(p => (p, (Guid?)Customer))]);
         string[] Visible(EffectiveAccess a) => InfraSection.All.Where(s => s.Allowed(a)).Select(s => s.Key).ToArray();
 
-        Assert.Equal(["software", "hardware", "bitlocker", "services", "network", "roles"], InfraSection.All.Select(s => s.Key));
+        Assert.Equal(["software", "hardware", "bitlocker", "services", "network", "roles", "rustdesk"], InfraSection.All.Select(s => s.Key));
         Assert.Equal(["hardware", "network"], Visible(Access(Permissions.DevicesView)));
         Assert.Equal(["software", "hardware", "network"], Visible(Access(Permissions.DevicesView, Permissions.SoftwareView)));
         Assert.Equal(["hardware", "bitlocker", "network"], Visible(Access(Permissions.DevicesView, Permissions.BitLockerView)));
+        Assert.Equal(["hardware", "network", "rustdesk"], Visible(Access(Permissions.DevicesView, Permissions.RustDeskPasswords)));
         Assert.Empty(Visible(EffectiveAccess.None));
         Assert.Null(InfraSection.Find("terminals"));
     }
@@ -88,4 +91,27 @@ public class InfrastructureTests
         Assert.Equal("Unbekannt", none["protection"]);
         Assert.Equal("Unbekannt", none["key"]);
     }
+
+    [Fact]
+    public void RustDesk_SaysWhetherThereIsAPasswordButNeverContainsIt()
+    {
+        static (object, object, object) Of(RustDeskDeviceEntity row, string access)
+        {
+            var v = InfraDevices.RustDesk(row, access);
+            Assert.DoesNotContain(v.Values, x => x is "geheim");
+            return (v["access"], v["password"], v["state"]);
+        }
+
+        Assert.Equal(("Unbeaufsichtigt", "Hinterlegt", "Bereit"), Of(new() { Wanted = true, State = RustDeskState.Ready, Secret = "geheim" }, RustDeskRule.Unattended));
+        // Ein altes Passwort zählt nicht mehr, sobald das Gerät fragt.
+        Assert.Equal(("Mit Abfrage", "Kein Passwort", "Bereit"), Of(new() { Wanted = true, State = RustDeskState.Ready, Secret = "geheim" }, RustDeskRule.Ask));
+        Assert.Equal(("Unbeaufsichtigt", "Noch keines", "Wird installiert"), Of(new() { Wanted = true }, RustDeskRule.Unattended));
+        Assert.Equal(("Vorhandenes RustDesk", "Eingetragen", "Bereit"), Of(new() { Choice = RustDeskService.UseExisting, State = RustDeskState.Ready, ExistingSecret = "geheim" }, RustDeskRule.Ask));
+        Assert.Equal(("Vorhandenes RustDesk", "Nicht bekannt", "Nicht entschieden"), Of(new() { State = RustDeskState.Present }, RustDeskRule.Unattended));
+        Assert.Equal(("Unbeaufsichtigt", "Kein Passwort", "Wird deinstalliert"), Of(new() { Wanted = true, Removing = true, Secret = "geheim" }, RustDeskRule.Unattended));
+    }
+
+    [Fact]
+    public void RustDeskPasswords_ComeWithNoOtherPermission()
+        => Assert.DoesNotContain(Permissions.All, p => p.Implies.Contains(Permissions.RustDeskPasswords));
 }

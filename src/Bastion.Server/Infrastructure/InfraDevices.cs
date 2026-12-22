@@ -3,6 +3,7 @@ using Bastion.Server.Agents;
 using Bastion.Server.Dashboard;
 using Bastion.Server.Data;
 using Bastion.Server.Pages;
+using Bastion.Server.RustDesk;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -10,11 +11,11 @@ using Microsoft.Extensions.Options;
 
 namespace Bastion.Server.Infrastructure;
 
-/// <summary>Eine Zeile in Hardware, BitLocker oder Netzwerk. Values sind Zahlen oder Texte, fehlende Angaben fehlen auch hier.</summary>
+/// <summary>Eine Zeile in Hardware, BitLocker, Netzwerk oder RustDesk. Values sind Zahlen oder Texte, fehlende Angaben fehlen auch hier.</summary>
 public sealed record InfraRow(Guid Id, string Name, bool Server, bool? Laptop, bool Online, string? Customer, Guid? CustomerId, string? Site, IReadOnlyDictionary<string, object> Values, bool Manage = false);
 
 /// <summary>Die Geräte, die ein Benutzer in einem Bereich der Infrastruktur sehen darf, und ihre Zeilen (ab 0.56.0).</summary>
-public sealed class InfraDevices(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options)
+public sealed class InfraDevices(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options, RustDeskService rustDesk)
 {
     /// <summary>„none“ steht für Geräte ohne Kunde.</summary>
     public const string Unassigned = "none";
@@ -42,6 +43,8 @@ public sealed class InfraDevices(BastionDbContext db, AgentConnectionTracker tra
     {
         var query = Query(db, access, section, scope);
         if (section.Key == "bitlocker") query = query.Where(a => a.OsPlatform == "windows");
+        if (section.Key == "rustdesk")
+            query = query.Where(a => db.RustDeskDevices.Any(r => r.AgentId == a.Id && (r.Wanted || r.Removing || r.Choice != null || r.State == RustDeskState.Present)));
         bool hardware = section.Key == "hardware", bitLocker = section.Key == "bitlocker";
         // Ohne Software, Dienste und Benutzer, die den größten Teil des Inventars ausmachen.
         var found = await query.Select(a => new
@@ -64,11 +67,17 @@ public sealed class InfraDevices(BastionDbContext db, AgentConnectionTracker tra
                 .Select(k => new { k.AgentId, k.Drive, k.Label, k.Protected, k.Method, HasKey = k.Secret != null, k.LastSeenUtc, k.State }).ToListAsync(ct))
                 .ToLookup(k => k.AgentId, k => new Volume(k.Drive, k.Label, k.Protected, k.Method, k.HasKey, k.LastSeenUtc, k.State))
             : null;
+        var remote = section.Key == "rustdesk" ? await db.RustDeskDevices.AsNoTracking().Where(r => ids.Contains(r.AgentId)).ToDictionaryAsync(r => r.AgentId, ct) : null;
+        var customerIds = found.Select(f => f.CustomerId).OfType<Guid>().Distinct().ToArray();
+        var rules = remote is null ? null : (await db.Customers.AsNoTracking().Where(c => customerIds.Contains(c.Id) && c.RustDeskJson != null).Select(c => new { c.Id, c.RustDeskJson }).ToListAsync(ct))
+            .ToDictionary(c => c.Id, c => RustDeskRule.Parse(c.RustDeskJson));
         var cutoff = DateTimeOffset.UtcNow - options.Value.OfflineAfter;
         var rows = found.OrderBy(f => f.Agent.Hostname, StringComparer.OrdinalIgnoreCase).Select(f =>
         {
             var a = f.Agent;
-            var values = volumes is not null ? BitLocker(a, volumes[a.Id]) : hardware ? Hardware(a, custom!.Values(a, f.CustomerId)) : Network(a);
+            var values = remote is not null
+                ? RustDesk(remote[a.Id], ((f.CustomerId is { } id ? rules!.GetValueOrDefault(id) : null) ?? rustDesk.Global).AccessFor(a, remote[a.Id].Access))
+                : volumes is not null ? BitLocker(a, volumes[a.Id]) : hardware ? Hardware(a, custom!.Values(a, f.CustomerId)) : Network(a);
             return new InfraRow(a.Id, a.Hostname, a.EffectiveDeviceType == "Server", a.IsLaptop, tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff,
                 f.Customer, f.CustomerId, f.Site, values, bitLocker && access.Has(Permissions.BitLockerManage, f.CustomerId));
         }).ToList();
@@ -108,6 +117,33 @@ public sealed class InfraDevices(BastionDbContext db, AgentConnectionTracker tra
         Put(v, "dns", o.DnsServers);
         Put(v, "publicIp", o.PublicIp);
         Put(v, "domain", a.Domain);
+        return v;
+    }
+
+    /// <summary>Stand von RustDesk (ab 0.64.0). Das Passwort selbst kommt nie mit, nur ob eines hinterlegt ist.</summary>
+    internal static Dictionary<string, object> RustDesk(RustDeskDeviceEntity row, string access)
+    {
+        var existing = row.Choice == RustDeskService.UseExisting;
+        // Vorhandenes, über das noch niemand entschieden hat, richtet sich nicht nach Bastion.
+        var foreign = existing || row.Choice == RustDeskService.Leave || row is { Wanted: false, Choice: null };
+        var v = new Dictionary<string, object>
+        {
+            ["access"] = foreign ? "Vorhandenes RustDesk" : RustDeskRule.Label(access),
+            ["password"] = row.Removing ? "Kein Passwort"
+                : foreign ? existing && row.ExistingSecret is not null ? "Eingetragen" : "Nicht bekannt"
+                : access == RustDeskRule.Unattended ? row.Secret is not null ? "Hinterlegt" : "Noch keines" : "Kein Passwort",
+            ["state"] = row.Removing ? "Wird deinstalliert" : row.State switch
+            {
+                RustDeskState.Ready => "Bereit",
+                RustDeskState.Present => row.Choice is null ? "Nicht entschieden" : "Bereit",
+                RustDeskState.Failed or RustDeskState.Unsupported => "Fehler",
+                _ when row.Choice == RustDeskService.Leave => "Bleibt unberührt",
+                RustDeskState.Waiting => "Wartet",
+                _ => "Wird installiert",
+            },
+        };
+        Put(v, "id", row.RustDeskId);
+        Put(v, "version", row.Version);
         return v;
     }
 

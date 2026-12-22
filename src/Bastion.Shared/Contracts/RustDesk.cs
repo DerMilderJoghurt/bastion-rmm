@@ -5,6 +5,8 @@ public static class RustDeskMode
 {
     /// <summary>Nicht (mehr) über Bastion. Entfernt wird nur, was Bastion selbst installiert hat.</summary>
     public const string Off = "off";
+    /// <summary>Deinstallieren, auch wenn es schon vor Bastion da war (ab 0.59.0). Nur nach ausdrücklicher Wahl am Gerät.</summary>
+    public const string Remove = "remove";
     /// <summary>Installieren, falls es fehlt, und einrichten.</summary>
     public const string Managed = "managed";
     /// <summary>Ein vorhandenes RustDesk bleibt, wie es ist. Der Agent meldet nur seine ID.</summary>

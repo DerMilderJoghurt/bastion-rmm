@@ -41,6 +41,10 @@
             ['customer', 'Kunde', true, 'customer'], ['ip', 'IP-Adresse', false, 'ip'], ['mac', 'MAC-Adresse', false, 'mono'], ['gateway', 'Gateway', true, 'ip'], ['dns', 'DNS-Server', true],
             ['publicIp', 'Öffentliche IP', true, 'ip'], ['domain', 'Domäne', true],
         ],
+        rustdesk: [
+            ['customer', 'Kunde', true, 'customer'], ['site', 'Standort', true], ['id', 'RustDesk-ID', false, 'mono'], ['password', 'Passwort', true, 'secret'],
+            ['access', 'Zugriff', true], ['state', 'Stand', true, 'badge'], ['version', 'Version', true],
+        ],
     }[section] || [];
     const Cols = new Map([['name', { key: 'name', label: 'Gerät' }]]);
     for (const [key, label, filter, type, below] of Defs) Cols.set(key, { key, label, filter, type, below, group: 'Standard' });
@@ -244,14 +248,14 @@
     const has = (value, q) => String(value ?? '').toLowerCase().includes(q.trim().toLowerCase());
     function passes(r, skip) {
         const v = r.values;
-        if (f('q') && ![r.name, ...(section === 'hardware' ? [v.serial] : section === 'network' ? [v.ip, v.mac, v.publicIp] : [])].some(x => has(x, f('q')))) return false;
+        if (f('q') && ![r.name, ...(section === 'hardware' ? [v.serial] : section === 'network' ? [v.ip, v.mac, v.publicIp] : section === 'rustdesk' ? [v.id, String(v.id ?? '').replace(/\s/g, '')] : [])].some(x => has(x, f('q')))) return false;
         if (f('ram')) {
             // Ein Teil des Speichers ist oft reserviert, 16 GB melden sich dann als 15,8 oder 15,3.
             const [from, to] = f('ram').split('-').map(n => n ? Number(n) * 0.9 * 1073741824 : Infinity);
             if (!(v.ram >= from && v.ram < to)) return false;
         }
         if (f('gpu') && !has(v.gpu, f('gpu'))) return false;
-        for (const k of ['manufacturer', 'virtual', 'protection', 'key']) if (f(k) && v[k] !== f(k)) return false;
+        for (const k of ['manufacturer', 'virtual', 'protection', 'key', 'access', 'password']) if (f(k) && v[k] !== f(k)) return false;
         if (f('class') && (f('class') === 'Laptop' ? !r.laptop : v.class !== f('class'))) return false;
         for (const [k, values] of Object.entries(state.cols)) if (k !== skip && columns.includes(k) && !values.includes(text(r, k))) return false;
         return true;
@@ -277,14 +281,47 @@
         const list = filtered(), size = Number(per.value);
         page = Math.min(page, Math.max(1, Math.ceil(list.length / size)));
         const part = list.slice((page - 1) * size, page * size);
-        if (!part.length) message(rows.length ? 'Keine Geräte für diese Filter.' : section === 'bitlocker' ? 'Keine Windows-Geräte.' : 'Keine Geräte.');
+        if (!part.length) message(rows.length ? 'Keine Geräte für diese Filter.' : section === 'bitlocker' ? 'Keine Windows-Geräte.' : section === 'rustdesk' ? 'Auf keinem Gerät ist RustDesk installiert.' : 'Keine Geräte.');
         else body.replaceChildren(...part.map(row));
         footer(list.length, part.length);
     }
-    const Tone = { 'Geschützt': 'ok', 'Nicht geschützt': 'warn', 'Teilweise geschützt': 'info', 'Angehalten': 'bad', 'Wird verschlüsselt': 'info', 'Wird entschlüsselt': 'warn', 'Hinterlegt': 'ok', 'Fehlt': 'bad' };
+    const Tone = { 'Geschützt': 'ok', 'Nicht geschützt': 'warn', 'Teilweise geschützt': 'info', 'Angehalten': 'bad', 'Wird verschlüsselt': 'info', 'Wird entschlüsselt': 'warn', 'Hinterlegt': 'ok', 'Fehlt': 'bad', 'Bereit': 'ok', 'Fehler': 'bad', 'Nicht entschieden': 'warn', 'Wartet': 'info', 'Wird installiert': 'info', 'Wird deinstalliert': 'warn' };
+
+    // ---- RustDesk-Passwörter ----
+    // Kommen erst beim Klick, einzeln und protokolliert. Sie stehen nur in der Zelle, nie in rows, also auch nicht in Filter oder Export.
+    const Eye = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>';
+    const Copy = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1" /></svg>';
+    async function secret(id, copy) {
+        const r = await fetch(`/infrastructure/${section}?handler=RustDeskPassword`, { method: 'POST', headers: { RequestVerificationToken: token }, body: new URLSearchParams({ id, copy }) });
+        const d = r.ok ? await r.json() : { message: 'Das Passwort ließ sich nicht laden.' };
+        if (!d.ok) throw new Error(d.message);
+        return d.password;
+    }
+    function secretCell(r, td) {
+        const dots = '••••••••••', box = el('div', 'inf-secret'), shown = el('span', 'mono', dots);
+        let timer = 0, value = null;
+        const hide = () => { clearTimeout(timer); value = null; shown.textContent = dots; eye.setAttribute('aria-label', eye.dataset.tip = 'Passwort anzeigen'); };
+        const fail = e => window.bastionToast(e instanceof TypeError ? 'Der Server ist nicht erreichbar.' : e.message, 'error');
+        const eye = button('icon-button small', null, async () => {
+            if (value !== null) { hide(); return; }
+            eye.disabled = true;
+            try { value = await secret(r.id, false); shown.textContent = value; eye.setAttribute('aria-label', eye.dataset.tip = 'Passwort verbergen'); timer = setTimeout(hide, 60000); }
+            catch (e) { fail(e); }
+            eye.disabled = false;
+        });
+        const copy = button('icon-button small', null, async () => {
+            if (!navigator.clipboard) { window.bastionToast('Kopieren geht nur über HTTPS.', 'error'); return; }
+            let text = value;
+            try { text ??= await secret(r.id, true); } catch (e) { fail(e); return; }
+            try { await navigator.clipboard.writeText(text); window.bastionToast('Passwort kopiert.', 'ok'); } catch { window.bastionToast('Kopieren hat nicht geklappt.', 'error'); }
+        });
+        eye.innerHTML = Eye; copy.innerHTML = Copy;
+        eye.setAttribute('aria-label', eye.dataset.tip = 'Passwort anzeigen'); copy.setAttribute('aria-label', copy.dataset.tip = 'Passwort kopieren');
+        box.append(shown, eye, copy); td.className = ''; td.append(box);
+    }
     function row(r) {
         const tr = el('tr'), name = el('td', 'host'), a = el('a', 'host-link');
-        a.href = section === 'bitlocker' ? `/devices/${r.id}?open=bitlocker-dialog` : section === 'network' ? `/devices/${r.id}` : `/devices/${r.id}?tab=hardware`;
+        a.href = section === 'bitlocker' ? `/devices/${r.id}?open=bitlocker-dialog` : section === 'network' || section === 'rustdesk' ? `/devices/${r.id}` : `/devices/${r.id}?tab=hardware`;
         a.innerHTML = r.server ? Srv : Pc; a.append(r.name); name.append(a);
         if (r.laptop) name.append(' ', el('span', 'badge outline inf-laptop', 'Notebook'));
         tr.append(name);
@@ -295,6 +332,7 @@
                 for (const d of r.values.drives) { const b = el('span', 'badge ' + (Tone[d.protection] || ''), d.drive); b.title = [d.label, d.protection].filter(Boolean).join(' · '); box.append(b); }
                 td.append(box);
             }
+            else if (c.type === 'secret') { if (v === 'Hinterlegt' || v === 'Eingetragen') secretCell(r, td); else { td.className = 'muted'; td.textContent = v; } }
             else if (c.type === 'badge') td.append(el('span', 'badge ' + (Tone[v] || ''), v));
             else if (c.type === 'customer') { if (r.customerId) td.append(Object.assign(el('a', 'plain', v), { href: `/customers/${r.customerId}` })); else td.append(el('span', 'unassigned', 'nicht zugeordnet')); if (r.site && !columns.includes('site')) td.append(el('span', 'inf-below', r.site)); }
             else if (c.type === 'maker') { td.textContent = r.values.manufacturer || v; if (r.values.manufacturer && r.values.model) td.append(el('span', 'inf-below', r.values.model)); }

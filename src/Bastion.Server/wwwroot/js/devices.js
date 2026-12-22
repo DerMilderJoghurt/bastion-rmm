@@ -494,8 +494,8 @@
         const q = { restart: `${n} ${n === 1 ? 'Gerät' : 'Geräte'} sofort neu starten? Angemeldete Benutzer verlieren nicht gespeicherte Daten.`,
             shutdown: `${n} ${n === 1 ? 'Gerät' : 'Geräte'} sofort herunterfahren? Sie sind danach offline, bis jemand sie einschaltet.`,
             rdinstall: `RustDesk auf ${n === 1 ? 'dem markierten Gerät' : `${n} markierten Geräten`} installieren?`,
-            rdremove: `RustDesk von ${n === 1 ? 'dem markierten Gerät' : `${n} markierten Geräten`} entfernen? Betroffen ist nur, was Bastion installiert hat.` }[op];
-        if (q && !await window.bastionConfirm(q, { danger: op !== 'rdinstall', ok: { restart: 'Neu starten', shutdown: 'Herunterfahren', rdinstall: 'Installieren', rdremove: 'Entfernen' }[op] })) return;
+            rdremove: `RustDesk von ${n === 1 ? 'dem markierten Gerät' : `${n} markierten Geräten`} deinstallieren? Das gilt auch, wo es schon vor Bastion da war: Wer es dort sonst noch benutzt, kommt danach nicht mehr darauf. Geräte mit „So lassen“ bleiben unberührt.` }[op];
+        if (q && !await window.bastionConfirm(q, { danger: op !== 'rdinstall', ok: { restart: 'Neu starten', shutdown: 'Herunterfahren', rdinstall: 'Installieren', rdremove: 'Deinstallieren' }[op] })) return;
         await bulk(op, {});
     }));
     $('[data-bulk-run] summary').addEventListener('click', e => { if (!selected.size) e.preventDefault(); });

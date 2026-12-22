@@ -31,11 +31,14 @@ public class RustDeskTests : IDisposable
         public string? Unsupported { get; init; }
         public bool Installed { get; set; }
         public string PackageKind => "deb";
-        public Task<string?> VersionAsync(CancellationToken ct) => Task.FromResult<string?>("1.5.5");
+        public Task<string?> VersionAsync(CancellationToken ct) => Task.FromResult<string?>(Version);
         public Task<string?> IdAsync(CancellationToken ct) => Task.FromResult<string?>("123456789");
         public Task<string?> GetOptionAsync(string key, CancellationToken ct) => Task.FromResult<string?>(Options.GetValueOrDefault(key, ""));
         public Task SetOptionAsync(string key, string value, CancellationToken ct) { Options[key] = value; return Task.CompletedTask; }
         public Task<bool> SetPasswordAsync(string password, CancellationToken ct) { if (AcceptsPassword) Password = password; return Task.FromResult(AcceptsPassword); }
+        public string Version = "1.5.5";
+        public bool InUse;
+        public Task<bool> InUseAsync(CancellationToken ct) => Task.FromResult(InUse);
         public Task InstallAsync(string file, CancellationToken ct) { Installed = true; return Task.CompletedTask; }
         public Task UninstallAsync(CancellationToken ct) { Installed = false; Uninstalls++; return Task.CompletedTask; }
     }
@@ -114,6 +117,91 @@ public class RustDeskTests : IDisposable
     }
 
     [Fact]
+    public async Task Foreign_rustdesk_is_only_removed_on_explicit_request()
+    {
+        var program = new FakeProgram { Installed = true };
+        var manager = Manager(program);
+        Assert.Equal(RustDeskState.Off, (await Apply(manager, new(RustDeskMode.Off))).State);
+        Assert.True(program.Installed);
+        Assert.Equal(RustDeskState.Off, (await Apply(manager, new(RustDeskMode.Remove))).State);
+        Assert.Equal((false, 1), (program.Installed, program.Uninstalls));
+        await Apply(manager, new(RustDeskMode.Remove)); // schon weg
+        Assert.Equal(1, program.Uninstalls);
+
+        var agent = new AgentEntity { OsPlatform = "windows", Architecture = "x64", AgentVersion = "0.59.0" };
+        var rule = new RustDeskRule { Enabled = true, Official = true };
+        var row = new RustDeskDeviceEntity { State = RustDeskState.Present };
+        Assert.Null(RustDeskService.RemoveProblem(agent, row));
+        Assert.Contains("0.59.0", RustDeskService.RemoveProblem(new() { AgentVersion = "0.58.0" }, row));
+        RustDeskService.Remove(row);
+        Assert.Equal(RustDeskMode.Remove, RustDeskService.ModeFor(rule, RustDeskRule.Ask, row));
+        Assert.NotNull(RustDeskService.RemoveProblem(agent, row));
+        Assert.NotNull(RustDeskService.RemoveProblem(agent, null));
+
+        // Was Bastion installiert hat, können auch ältere Agents entfernen.
+        row = new() { Wanted = true, State = RustDeskState.Ready };
+        Assert.Null(RustDeskService.RemoveProblem(new() { AgentVersion = "0.58.0" }, row));
+        RustDeskService.Remove(row);
+        Assert.Equal(RustDeskMode.Off, RustDeskService.ModeFor(rule, RustDeskRule.Ask, row));
+    }
+
+    [Fact]
+    public async Task Update_waits_for_the_end_of_a_connection()
+    {
+        InstalledByBastion();
+        var program = new FakeProgram { Installed = true, InUse = true };
+        var manager = Manager(program);
+        var newer = Config() with { Version = "1.6.0", Packages = [new("deb", "https://boese.example.com/rustdesk.deb", "00", 1)] };
+        var status = await Apply(manager, newer);
+        Assert.Equal(RustDeskState.Ready, status.State);
+        Assert.Contains("1.6.0 wartet", status.Message);
+        program.InUse = false;
+        status = await Apply(manager, newer); // jetzt versucht er es
+        Assert.Contains("Installation gescheitert", status.Message);
+        // Die bisherige Version läuft weiter, der Knopf darf nicht gesperrt sein.
+        Assert.Equal((RustDeskState.Ready, "123456789"), (status.State, status.Id));
+    }
+
+    [Theory]
+    [InlineData("/usr/share/rustdesk/rustdesk --cm", true)]
+    [InlineData("rustdesk --cm-no-ui", true)]
+    [InlineData("\"C:\\Program Files\\RustDesk\\RustDesk.exe\" --cm", true)]
+    [InlineData("/Applications/RustDesk.app/Contents/MacOS/RustDesk --cm", true)]
+    [InlineData("\"C:\\Program Files\\RustDesk\\RustDesk.exe\" --server", false)]
+    [InlineData("/usr/share/rustdesk/rustdesk --tray", false)]
+    [InlineData("grep rustdesk --cm", false)]
+    public void Connection_window_shows_that_somebody_is_connected(string commandLine, bool connected) => Assert.Equal(connected, RustDeskProgram.IsConnectionWindow(commandLine));
+
+    private static RustDeskVersions.GitHubRelease Release(string version, Func<RustDeskVersions.GitHubFile, RustDeskVersions.GitHubFile?>? change = null) => new(version, false, false, DateTimeOffset.UnixEpoch,
+        RustDeskPackages.BuiltIn.Files.Select(f => new RustDeskVersions.GitHubFile($"rustdesk-{version}-{f.Suffix}", 5, "sha256:" + new string('a', 64))).Select(f => change is null ? f : change(f)).OfType<RustDeskVersions.GitHubFile>().ToList());
+
+    [Fact]
+    public void New_versions_need_all_files_with_checksums()
+    {
+        var release = RustDeskVersions.Read(Release("1.6.0"));
+        var exe = Assert.Single(RustDeskPackages.For(release, "windows", "x64"));
+        Assert.Equal((RustDeskManager.DownloadPrefix + "1.6.0/rustdesk-1.6.0-x86_64.exe", new string('a', 64), 5L), (exe.Url, exe.Sha256, exe.SizeBytes));
+        Assert.Throws<InvalidDataException>(() => RustDeskVersions.Read(Release("1.6.0", f => f with { Digest = null })));
+        Assert.Throws<InvalidDataException>(() => RustDeskVersions.Read(Release("1.6.0", f => f.Name.EndsWith(".dmg") ? null : f)));
+        Assert.Throws<InvalidDataException>(() => RustDeskVersions.Read(Release("nightly")));
+        Assert.Throws<InvalidDataException>(() => RustDeskVersions.Read(Release("1.6.0") with { Prerelease = true }));
+        Assert.True(RustDeskVersions.IsNewer("1.10.0", "1.9.9"));
+        Assert.False(RustDeskVersions.IsNewer("1.5.5", "1.5.5"));
+    }
+
+    [Fact]
+    public void Automatic_updates_wait_some_days()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var state = new RustDeskUpdateState(Found: new("1.6.0", now.AddDays(-2), []));
+        Assert.False(state.IsDue(now));
+        Assert.True(state.IsDue(now.AddDays(1)));
+        Assert.True((state with { Days = 0 }).IsDue(now));
+        Assert.False((state with { Auto = false }).IsDue(now.AddDays(30)));
+        Assert.False(new RustDeskUpdateState().IsDue(now));
+    }
+
+    [Fact]
     public async Task Failed_installation_is_not_ours()
     {
         var program = new FakeProgram();
@@ -153,12 +241,12 @@ public class RustDeskTests : IDisposable
     {
         foreach (var arch in new[] { "x64", "arm64" })
         {
-            Assert.Single(RustDeskPackages.For("windows", arch));
-            Assert.Single(RustDeskPackages.For("macos", arch));
-            Assert.Equal(["deb", "rpm", "suse"], RustDeskPackages.For("linux", arch).Select(p => p.Kind));
-            Assert.All(RustDeskPackages.For("linux", arch), p => { Assert.StartsWith(RustDeskManager.DownloadPrefix, p.Url); Assert.Equal(64, p.Sha256.Length); });
+            Assert.Single(RustDeskPackages.For(RustDeskPackages.BuiltIn, "windows", arch));
+            Assert.Single(RustDeskPackages.For(RustDeskPackages.BuiltIn, "macos", arch));
+            Assert.Equal(["deb", "rpm", "suse"], RustDeskPackages.For(RustDeskPackages.BuiltIn, "linux", arch).Select(p => p.Kind));
+            Assert.All(RustDeskPackages.For(RustDeskPackages.BuiltIn, "linux", arch), p => { Assert.StartsWith(RustDeskManager.DownloadPrefix, p.Url); Assert.Equal(64, p.Sha256.Length); });
         }
-        Assert.Empty(RustDeskPackages.For("windows", "x86"));
+        Assert.Empty(RustDeskPackages.For(RustDeskPackages.BuiltIn, "windows", "x86"));
     }
 
     [Theory]
@@ -241,7 +329,7 @@ public class RustDeskTests : IDisposable
     [Fact]
     public void Install_and_remove_are_requests()
     {
-        var service = new RustDeskService(new EphemeralDataProtectionProvider(), new AgentConnectionTracker(), null!);
+        var service = new RustDeskService(new EphemeralDataProtectionProvider(), new AgentConnectionTracker(), null!, new());
         var agent = new AgentEntity { OsPlatform = "windows", Architecture = "x64", AgentVersion = "0.58.0", Site = new() { Customer = new() { RustDeskJson = new RustDeskRule { Enabled = true, Official = true }.ToJson() } } };
         var row = new RustDeskDeviceEntity { Secret = "x" };
         Assert.Null(service.InstallProblem(agent, null));
@@ -270,13 +358,16 @@ public class RustDeskTests : IDisposable
     [Fact]
     public void Passwords_are_encrypted_per_device()
     {
-        var service = new RustDeskService(new EphemeralDataProtectionProvider(), new AgentConnectionTracker(), null!);
+        var service = new RustDeskService(new EphemeralDataProtectionProvider(), new AgentConnectionTracker(), null!, new());
         var row = new RustDeskDeviceEntity { AgentId = Guid.NewGuid() };
         service.SetExistingPassword(row, "geheim");
         Assert.DoesNotContain("geheim", row.ExistingSecret);
         Assert.Equal("geheim", service.ExistingPasswordOf(row));
         Assert.Null(service.ExistingPasswordOf(new() { AgentId = Guid.NewGuid(), ExistingSecret = row.ExistingSecret }));
         Assert.Null(service.PasswordOf(new() { AgentId = row.AgentId, Secret = row.ExistingSecret }));
+        Assert.Null(service.UsablePasswordOf(row, RustDeskRule.Unattended));
+        row.Choice = RustDeskService.UseExisting;
+        Assert.Equal("geheim", service.UsablePasswordOf(row, RustDeskRule.Ask));
         Assert.Matches("^[A-HJ-NP-Za-km-z2-9]{20}$", RustDeskService.NewPassword());
         Assert.DoesNotContain("geheim", Config().ToString());
     }

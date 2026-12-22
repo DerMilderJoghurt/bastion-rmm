@@ -76,6 +76,16 @@ public sealed class ConnectTests
         Assert.Equal(valid ? ticket : null, ConnectLink.TicketOf(link.Replace("=T", "=" + ticket)));
     }
 
+    [Fact]
+    public void Shortcut_links_carry_a_code()
+    {
+        const string link = "bastion-connect://keys?server=https%3A%2F%2Frmm.example.de%2F&code=0f1e2d3c";
+        Assert.Equal(("0f1e2d3c", "https://rmm.example.de", null), (ConnectLink.KeysCodeOf(link), ConnectLink.ServerOf(link), ConnectLink.TicketOf(link)));
+        Assert.Null(ConnectLink.KeysCodeOf(link.Replace("keys", "open")));
+        Assert.Null(ConnectLink.KeysCodeOf(link + "0"));
+        Assert.Null(ConnectLink.KeysCodeOf("bastion-connect://keys?code=0F1E2D3C"));
+    }
+
     [Theory]
     [InlineData("\"C:\\Program Files\\BastionRMM\\bastion-agent.exe\" open-link \"%1\"", true)]
     [InlineData("\"C:\\Program Files\\Bastion Connect\\bastion-connect.exe\" open \"%1\"", false)]

@@ -7,7 +7,7 @@
     var s = Model.Section;
     ViewData["Title"] = s.Title;
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
-    var search = s.Key switch { "software" => "Programm suchen …", "services" => "Dienst suchen …", "roles" => "Rolle oder Feature suchen …", "hardware" => "Hostname oder Seriennummer …", "network" => "Hostname, IP oder MAC …", _ => "Hostname suchen …" };
+    var search = s.Key switch { "software" => "Programm suchen …", "services" => "Dienst suchen …", "roles" => "Rolle oder Feature suchen …", "hardware" => "Hostname oder Seriennummer …", "network" => "Hostname, IP oder MAC …", "rustdesk" => "Hostname oder RustDesk-ID …", _ => "Hostname suchen …" };
 }
 <div class="page-head">
     <div><h1>@s.Title</h1><p class="summary">@s.Text</p></div>
@@ -58,6 +58,12 @@
                     <select class="select" data-f="protection"><option value="">Alle</option><option>Geschützt</option><option>Teilweise geschützt</option><option>Angehalten</option><option>Wird verschlüsselt</option><option>Wird entschlüsselt</option><option>Nicht geschützt</option><option>Unbekannt</option></select></label>
                 <label class="dev-field">Schlüssel
                     <select class="select" data-f="key"><option value="">Alle</option><option>Hinterlegt</option><option>Fehlt</option><option>Nicht nötig</option><option>Unbekannt</option></select></label>
+                break;
+            case "rustdesk":
+                <label class="dev-field">Zugriff
+                    <select class="select" data-f="access"><option value="">Alle</option><option>Unbeaufsichtigt</option><option>Mit Abfrage</option><option>Vorhandenes RustDesk</option><option>Aus</option></select></label>
+                <label class="dev-field">Passwort
+                    <select class="select" data-f="password"><option value="">Alle</option><option>Hinterlegt</option><option>Eingetragen</option><option>Noch keines</option><option>Nicht bekannt</option><option>Kein Passwort</option></select></label>
                 break;
         }
         @if (s.Key is "software" or "services")

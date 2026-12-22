@@ -82,7 +82,7 @@ public static class ConnectEndpoints
         AgentDownloadLinks links, Microsoft.Extensions.Options.IOptions<BastionOptions> options, CancellationToken ct)
     {
         var access = await users.GetAsync(ct);
-        if (!access.HasAny(Permissions.VpnDevice)) return Results.Forbid();
+        if (!access.HasAny(Permissions.VpnDevice) && !access.HasAny(Permissions.RemoteControl)) return Results.Forbid(); // auch für die Tasten der Fernwartung
         (os, arch) = (os ?? "windows", ConnectPackages.Architectures.FirstOrDefault(a => a == arch) ?? "amd64");
         if (!setup.AvailableFor(os, arch)) return Results.NotFound();
         var url = ServerUrl(http, options.Value);

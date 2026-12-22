@@ -16,8 +16,11 @@ public sealed class RemoteModel(
     UserAccess access,
     AgentConnectionTracker tracker,
     IHubContext<AgentHub, IAgentHubClient> hub,
-    AuditLog audit) : PageModel
+    AuditLog audit,
+    Microsoft.Extensions.Options.IOptions<BastionOptions> options) : PageModel
 {
+    /// <summary>Adresse, unter der „Bastion Connect“ diesen Server kennt.</summary>
+    public string ServerUrl => ConnectEndpoints.ServerUrl(HttpContext, options.Value);
     public bool ViewOnly { get; private set; }
 
     public AgentEntity Device { get; private set; } = new();

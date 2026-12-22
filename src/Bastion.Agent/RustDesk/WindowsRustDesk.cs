@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Management;
 using System.Runtime.Versioning;
 using Microsoft.Win32;
 
@@ -40,6 +41,16 @@ public sealed class WindowsRustDesk(ILogger logger) : RustDeskProgram(logger)
     {
         var info = FileVersionInfo.GetVersionInfo(Executable);
         return Task.FromResult(info.FileMajorPart + info.FileMinorPart == 0 ? null : $"{info.FileMajorPart}.{info.FileMinorPart}.{info.FileBuildPart}");
+    }
+
+    protected override Task<IReadOnlyList<string>> CommandLinesAsync(CancellationToken ct) => Task.Run(() => OperatingSystem.IsWindows() ? CommandLines() : [], ct);
+
+    [SupportedOSPlatform("windows")]
+    private static IReadOnlyList<string> CommandLines()
+    {
+        using var searcher = new ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process WHERE Name = 'rustdesk.exe'");
+        using var found = searcher.Get();
+        return found.Cast<ManagementObject>().Select(p => p["CommandLine"] as string).OfType<string>().ToList();
     }
 
     public override async Task InstallAsync(string file, CancellationToken ct)
