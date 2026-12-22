@@ -3,6 +3,29 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.57.0] - 2026-12-22
+
+Agent version: 0.55.0, Bastion Connect: 1.3.1
+
+### Added
+- **Control BitLocker on the device**: the "BitLocker" dialog under "Sicherheit" now shows the live state of every drive and can encrypt it, suspend and resume protection, or permanently decrypt it. Progress is shown in percent.
+- **Encrypt**: used space only or the whole drive, right away or after a restart with a hardware test. The TPM unlocks the system drive, Windows unlocks data drives automatically after startup. This requires an encrypted system drive.
+- **Checked first**: TPM, Windows edition and, on servers, the BitLocker Drive Encryption feature. If something is missing, the reason is shown next to the drive. Bastion does not install anything by itself.
+- **Suspend protection**: for the system drive for 1 to 15 restarts or until someone resumes it, for data drives until resumed. A notice stays at the top of the device page meanwhile.
+- **Decrypt**: if a data drive still depends on the system drive for automatic unlocking, Bastion names it and does not start. Stored recovery keys are kept with their date.
+- PCs that were encrypted by the manufacturer but never protected can be activated with one click.
+- Infrastructure → BitLocker distinguishes suspended, encrypting and decrypting drives.
+
+### Fixed
+- When the same inventory arrived twice, storing installed updates could fail and turn the agent status to "impaired".
+
+### Security
+- Encryption only starts once the recovery key has been stored on the server and read back. If that fails, the drive stays unchanged.
+- New permission "BitLocker steuern", separate from viewing keys. After the update only full access includes it. Every action is listed with its drive in the activity feed, the key never is.
+
+### Update notes
+- BitLocker can be controlled once the device runs agent 0.55.0. Please try it on a test device first.
+
 ## [0.56.0] - 2026-12-22
 
 Agent version: 0.54.0, Bastion Connect: 1.3.1 (both unchanged)

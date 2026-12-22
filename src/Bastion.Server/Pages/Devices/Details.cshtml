@@ -64,6 +64,13 @@
         Ist das Gerät dann offline, wird er bis zu einer Stunde später nachgeholt.
     </div>
 }
+@if (Model.SuspendedDrives.Count > 0)
+{
+    <div class="notice warn-box">
+        @if (Model.CanBitLocker) { <button type="button" class="button secondary notice-action" data-open-dialog="bitlocker-dialog">Ansehen</button> }
+        <strong>BitLocker-Schutz angehalten</strong> für @string.Join(", ", Model.SuspendedDrives). Bis er weiterläuft, lassen sich die Daten ohne Schlüssel lesen.
+    </div>
+}
 @if (d.RemovalRequestedUtc is { } requested)
 {
     <div class="notice warn-box">
@@ -296,7 +303,7 @@
                 {
                     <div class="menu-sep"></div>
                     <div class="menu-head">Sicherheit</div>
-                    <button type="button" class="menu-item" data-open-dialog="bitlocker-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3" /></svg> BitLocker-Wiederherstellungsschlüssel …</button>
+                    <button type="button" class="menu-item" data-open-dialog="bitlocker-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3" /></svg> BitLocker …</button>
                 }
                 @if (Model.CanRemove)
                 {
@@ -1128,13 +1135,16 @@ else
 
 @if (Model.CanBitLocker)
 {
-<dialog class="modal wide" id="bitlocker-dialog" aria-labelledby="bitlocker-title">
+<dialog class="modal wide" id="bitlocker-dialog" aria-labelledby="bitlocker-title" data-keys="@(Model.CanBitLockerKeys ? 1 : 0)" data-manage="@(Model.CanBitLockerManage ? 1 : 0)" data-online="@(Model.Online ? 1 : 0)">
     <div class="modal-body">
         <div class="modal-head">
-            <h2 id="bitlocker-title">BitLocker-Wiederherstellungsschlüssel</h2>
+            <h2 id="bitlocker-title">BitLocker</h2>
             <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
         </div>
-        <div class="notice"><strong>Vertraulich.</strong> Mit dem Schlüssel lässt sich das Laufwerk von @d.Hostname ohne Kennwort öffnen. Gib ihn nur an Personen weiter, die das Gerät nutzen dürfen. Jedes Anzeigen und Kopieren steht mit deinem Namen im Activity Feed.</div>
+        @if (Model.CanBitLockerKeys)
+        {
+        <div class="notice"><strong>Vertraulich.</strong> Mit einem Wiederherstellungsschlüssel lässt sich das Laufwerk von @d.Hostname ohne Kennwort öffnen. Gib ihn nur an Personen weiter, die das Gerät nutzen dürfen. Jedes Anzeigen und Kopieren steht mit deinem Namen im Activity Feed.</div>
+        }
         <div class="bl-list" data-bl-list></div>
         <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Schließen</button></div>
     </div>

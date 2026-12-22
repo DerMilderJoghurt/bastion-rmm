@@ -38,7 +38,7 @@
         if (acts.has('tunnel')) sections.push(head('Remote') + item('tunnel', P.tunnel, 'URL im Agentennetz öffnen', off));
         if (win && (acts.has('events') || acts.has('registry')))
             sections.push(head('Systemwerkzeuge') + (acts.has('events') ? item('events', P.events, 'Ereignisanzeige', off) : '') + (acts.has('registry') ? item('registry', P.registry, 'Registrierungs-Editor', off) : ''));
-        if (acts.has('bitlocker')) sections.push(head('Sicherheit') + item('bitlocker', 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', 'BitLocker-Wiederherstellungsschlüssel …'));
+        if (acts.has('bitlocker')) sections.push(head('Sicherheit') + item('bitlocker', 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', 'BitLocker …'));
         if (acts.has('maintenance')) sections.push(item('maint', P.maint, 'Wartungsmodus setzen …'));
         if (acts.has('edit')) sections.push(item('move', 'M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4', 'Zu anderem Kunden verschieben …'));
         sections.push(item('open', P.open, 'Gerät öffnen') + item('tab', P.tab, 'In neuem Tab öffnen'));

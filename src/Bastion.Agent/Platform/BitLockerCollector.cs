@@ -5,66 +5,66 @@ using Bastion.Shared.Contracts;
 namespace Bastion.Agent.Platform;
 
 /// <summary>
-/// Liest Zustand und Wiederherstellungsschlüssel der BitLocker-Laufwerke (ab 0.54.0). Nur lesen: Der Agent schaltet
-/// BitLocker weder ein noch aus. Schlüssel gehen ausschließlich mit dem Inventar an den Server, nie ins Log oder ins Agent-Fenster.
+/// Liest Zustand und Wiederherstellungsschlüssel der BitLocker-Laufwerke (ab 0.54.0). Nur lesen, gesteuert wird in
+/// Actions/BitLockerControl. Schlüssel gehen ausschließlich an den Server, nie ins Log oder ins Agent-Fenster.
 /// </summary>
 public static class BitLockerCollector
 {
-    private const uint NumericalPassword = 3;
-
     /// <summary>Null, wenn es BitLocker auf dem Gerät nicht gibt.</summary>
     public static IReadOnlyList<BitLockerVolumeDto>? Collect() => OperatingSystem.IsWindows() ? Volumes() : null;
 
     [SupportedOSPlatform("windows")]
     private static List<BitLockerVolumeDto>? Volumes()
     {
-        var list = new List<BitLockerVolumeDto>();
-        try
-        {
-            using var searcher = new ManagementObjectSearcher(new ManagementScope(@"\\.\root\CIMV2\Security\MicrosoftVolumeEncryption"),
-                new ObjectQuery("SELECT * FROM Win32_EncryptableVolume"));
-            using var results = searcher.Get();
-            foreach (var o in results)
-            {
-                using var volume = (ManagementObject)o;
-                if (volume["DriveLetter"] is not string { Length: 2 } drive) continue;
-                var status = Convert.ToUInt32(volume["ProtectionStatus"] ?? 2u);
-                // 2 = unbekannt, das Laufwerk ist gesperrt. Dann gibt Windows auch keine Schlüssel heraus.
-                list.Add(new BitLockerVolumeDto(drive, LabelOf(drive), status switch { 0 => false, 1 => true, _ => null }, MethodName(Method(volume)), Keys(volume)));
-                if (list.Count == 32) break;
-            }
-        }
-        catch (ManagementException ex) when (ex.ErrorCode is ManagementStatus.InvalidNamespace or ManagementStatus.InvalidClass) { return null; }
-        return list;
+        var volumes = WmiBitLockerVolume.All();
+        try { return volumes?.Select(Read).ToList(); }
+        finally { volumes?.ForEach(v => v.Dispose()); }
     }
 
-    [SupportedOSPlatform("windows")]
-    private static int? Method(ManagementObject volume)
+    internal static BitLockerVolumeDto Read(IBitLockerVolume volume)
     {
-        using var r = volume.InvokeMethod("GetEncryptionMethod", null, null);
-        return Convert.ToUInt32(r["ReturnValue"]) == 0 ? unchecked((int)Convert.ToUInt32(r["EncryptionMethod"])) : null;
+        // 2 = unbekannt, das Laufwerk ist gesperrt. Dann gibt Windows auch keine Schlüssel heraus.
+        bool? on = Try(volume.Protection, 2u) switch { 0 => false, 1 => true, _ => null };
+        return new BitLockerVolumeDto(volume.Drive, volume.Label, on, MethodName(Try(volume.Method, null)), Try(() => Keys(volume), []), Try(() => StateOf(volume), null));
     }
 
-    [SupportedOSPlatform("windows")]
-    private static List<RecoveryKeyDto> Keys(ManagementObject volume)
+    /// <summary>Siehe <see cref="BitLockerStates"/>.</summary>
+    internal static string StateOf(IBitLockerVolume volume)
+    {
+        var protection = volume.Protection();
+        if (protection is not (0 or 1)) return BitLockerStates.Locked;
+        return volume.Conversion().Status switch
+        {
+            0 => volume.Kind == 0 && volume.HardwareTest() == 2 ? BitLockerStates.TestPending : BitLockerStates.Off,
+            2 => BitLockerStates.Encrypting,
+            3 => BitLockerStates.Decrypting,
+            4 => BitLockerStates.EncryptPaused,
+            5 => BitLockerStates.DecryptPaused,
+            _ when protection == 1 => BitLockerStates.On,
+            // Neuere PCs kommen verschlüsselt, aber ohne Schlüsselschutz. Ein Wiederherstellungsschlüssel allein zählt nicht:
+            // Damit den Schutz einzuschalten hieße, dass ihn jemand bei jedem Start eintippen muss.
+            _ => volume.Protectors(ProtectorType.Any).Count > volume.Protectors(ProtectorType.RecoveryKey).Count ? BitLockerStates.Suspended : BitLockerStates.Waiting,
+        };
+    }
+
+    internal static List<RecoveryKeyDto> Keys(IBitLockerVolume volume)
     {
         var keys = new List<RecoveryKeyDto>();
-        using var args = volume.GetMethodParameters("GetKeyProtectors");
-        args["KeyProtectorType"] = NumericalPassword;
-        using var found = volume.InvokeMethod("GetKeyProtectors", args, null);
-        if (Convert.ToUInt32(found["ReturnValue"]) != 0 || found["VolumeKeyProtectorID"] is not string[] ids) return keys;
-        foreach (var id in ids.Take(8))
-        {
-            using var one = volume.GetMethodParameters("GetKeyProtectorNumericalPassword");
-            one["VolumeKeyProtectorID"] = id;
-            using var r = volume.InvokeMethod("GetKeyProtectorNumericalPassword", one, null);
-            if (Convert.ToUInt32(r["ReturnValue"]) == 0 && r["NumericalPassword"] is string key && RecoveryKeyDto.IsValid(id.Trim('{', '}'), key))
-                keys.Add(new RecoveryKeyDto(id.Trim('{', '}').ToUpperInvariant(), key));
-        }
+        foreach (var id in volume.Protectors(ProtectorType.RecoveryKey).Take(8))
+            if (volume.RecoveryKey(id) is { } key && RecoveryKeyDto.IsValid(KeyId(id), key)) keys.Add(new RecoveryKeyDto(KeyId(id), key));
         return keys;
     }
 
-    private static string? LabelOf(string drive)
+    /// <summary>Kennung ohne Klammern und in Großbuchstaben, so wie sie auch der Startbildschirm zeigt.</summary>
+    internal static string KeyId(string protectorId) => protectorId.Trim('{', '}').ToUpperInvariant();
+
+    private static T Try<T>(Func<T> read, T fallback)
+    {
+        try { return read(); }
+        catch (Exception ex) when (ex is BitLockerException or ManagementException) { return fallback; }
+    }
+
+    internal static string? LabelOf(string drive)
     {
         try { return new DriveInfo(drive).VolumeLabel is { Length: > 0 } label ? label : null; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return null; }

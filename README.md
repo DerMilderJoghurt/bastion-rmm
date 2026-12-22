@@ -66,9 +66,11 @@ Das „…“-Menü bündelt Aktionen für ein Gerät: Inventar anfordern, neu s
 
 Die Seite „Infrastruktur“ zeigt das gespeicherte Inventar über alle Kunden. Programme, Dienste und Rollen gruppiert und blättert die Datenbank (`Infrastructure/InfraGroups.cs`), Hardware, BitLocker und Netzwerk haben eine Zeile je Gerät (`Infrastructure/InfraDevices.cs`). Ein neuer Bereich ist ein Eintrag in `Infrastructure/InfraSection.cs`.
 
-### BitLocker-Schlüssel
+### BitLocker
 
-Der Agent liest die Wiederherstellungsschlüssel per WMI und schickt sie mit dem Inventar. Der Server verschlüsselt sie mit denselben Schlüsseln wie Passwortfelder (ASP.NET Data Protection) und gibt sie nur einzeln heraus, mit dem Recht `bitlocker.view` und einem Eintrag im Activity Feed. Bastion schaltet BitLocker weder ein noch aus. Die Data-Protection-Schlüssel liegen in derselben Datenbank: Die Verschlüsselung schützt vor zufälligem Mitlesen, nicht vor jemandem, der eine vollständige Sicherung der Datenbank hat. Sicherungen deshalb wie Passwörter behandeln.
+Der Agent liest die Wiederherstellungsschlüssel per WMI und schickt sie mit dem Inventar. Der Server verschlüsselt sie mit denselben Schlüsseln wie Passwortfelder (ASP.NET Data Protection) und gibt sie nur einzeln heraus, mit dem Recht `bitlocker.view` und einem Eintrag im Activity Feed. Die Data-Protection-Schlüssel liegen in derselben Datenbank: Die Verschlüsselung schützt vor zufälligem Mitlesen, nicht vor jemandem, der eine vollständige Sicherung der Datenbank hat. Sicherungen deshalb wie Passwörter behandeln.
+
+Zum Steuern (Recht `bitlocker.manage`) schickt der Server die Aufträge `bl.status` und `bl.action`. Beim Verschlüsseln legt der Agent zuerst nur den Wiederherstellungsschlüssel an. Der Server speichert ihn, liest ihn über eine eigene Verbindung zurück und startet erst dann mit dessen Kennung die Verschlüsselung; ohne passende Kennung lehnt der Agent ab. Die Regeln stehen im Agent in `Actions/BitLockerControl.cs` und kennen Windows nur über `IBitLockerVolume`, die WMI-Aufrufe liegen in `Platform/BitLockerVolume.cs`. So lassen sie sich ohne Windows testen.
 
 ### Automatische Agent-Updates
 

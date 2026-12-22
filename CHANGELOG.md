@@ -3,6 +3,29 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.57.0] - 2026-12-22
+
+Agent-Version: 0.55.0, Bastion Connect: 1.3.1
+
+### Neu
+- **BitLocker am Gerät steuern**: Der Dialog „BitLocker“ unter „Sicherheit“ zeigt jetzt den aktuellen Stand jedes Laufwerks und kann es verschlüsseln, den Schutz anhalten und fortsetzen oder das Laufwerk dauerhaft entschlüsseln. Der Fortschritt steht in Prozent daneben.
+- **Verschlüsseln**: wahlweise nur der belegte Speicher oder das ganze Laufwerk, sofort oder nach einem Neustart mit Hardwaretest. Das Systemlaufwerk entsperrt der TPM-Chip, Datenlaufwerke entsperrt Windows nach dem Start automatisch. Dafür muss das Systemlaufwerk verschlüsselt sein.
+- **Vorher geprüft**: TPM-Chip, Windows-Ausgabe und auf Servern das Feature „BitLocker-Laufwerkverschlüsselung“. Fehlt etwas, steht der Grund am Laufwerk. Bastion installiert nichts von selbst nach.
+- **Schutz anhalten**: beim Systemlaufwerk für 1 bis 15 Neustarts oder bis ihn jemand fortsetzt, bei Datenlaufwerken bis zum Fortsetzen. Solange steht ein Hinweis oben auf der Geräteseite.
+- **Entschlüsseln**: Hängt das automatische Entsperren eines Datenlaufwerks noch vom Systemlaufwerk ab, nennt Bastion das Laufwerk und beginnt nicht. Gespeicherte Wiederherstellungsschlüssel bleiben mit Datum erhalten.
+- Vom Hersteller vorab verschlüsselte PCs, bei denen der Schutz noch nie eingeschaltet war, lassen sich mit einem Klick aktivieren.
+- Infrastruktur → BitLocker unterscheidet „Angehalten“, „Wird verschlüsselt“ und „Wird entschlüsselt“.
+
+### Behoben
+- Kam dasselbe Inventar zweimal, konnte das Speichern installierter Updates fehlschlagen und der Agent-Status auf „beeinträchtigt“ springen.
+
+### Sicherheit
+- Die Verschlüsselung beginnt erst, wenn der Wiederherstellungsschlüssel auf dem Server gespeichert und von dort zurückgelesen ist. Klappt das nicht, bleibt das Laufwerk unverändert.
+- Neues Recht „BitLocker steuern“, getrennt vom Ansehen der Schlüssel. Nach dem Update hat es nur der Vollzugriff. Jede Aktion steht mit Laufwerk im Activity Feed, der Schlüssel nie.
+
+### Hinweis zum Update
+- Steuern lässt sich BitLocker, sobald das Gerät Agent 0.55.0 hat. Bitte zuerst an einem Testgerät ausprobieren.
+
 ## [0.56.0] - 2026-12-22
 
 Agent-Version: 0.54.0, Bastion Connect: 1.3.1 (beide unverändert)

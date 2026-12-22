@@ -602,6 +602,11 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("secret");
 
+                    b.Property<string>("State")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
                     b.HasKey("Id")
                         .HasName("pk_bitlocker_keys");
 

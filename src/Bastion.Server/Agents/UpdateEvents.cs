@@ -45,10 +45,11 @@ public static class UpdateEvents
         if (JsonSerializer.Deserialize<UpdateStateDto>(updatesJson, JsonSerializerOptions.Web) is not { } state) return;
         var events = From(agentId, platform, state, pendingBefore, now);
         if (events.Count == 0) return;
-        var since = events.Min(e => e.AtUtc);
+        var since = events.Min(e => e.AtUtc).AddMilliseconds(-1);
         var known = (await db.UpdateEvents.AsNoTracking().Where(e => e.AgentId == agentId && e.AtUtc >= since).Select(e => new { e.UpdateId, e.AtUtc }).ToListAsync(ct))
             .Select(e => (e.UpdateId, e.AtUtc)).ToHashSet();
-        db.UpdateEvents.AddRange(events.Where(e => !known.Contains((e.UpdateId, e.AtUtc))));
+        // PostgreSQL speichert nur Mikrosekunden. Genauer verglichen, gälte ein gespeichertes Update als neu.
+        db.UpdateEvents.AddRange(events.Where(e => !known.Contains((e.UpdateId, e.AtUtc.AddTicks(-(e.AtUtc.Ticks % TimeSpan.TicksPerMicrosecond))))));
         await db.SaveChangesAsync(ct);
     }
 

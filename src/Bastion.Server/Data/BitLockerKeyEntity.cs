@@ -13,6 +13,8 @@ public sealed class BitLockerKeyEntity
     public string? Label { get; set; }
     public bool? Protected { get; set; }
     public string? Method { get; set; }
+    /// <summary>Siehe BitLockerStates, null = der Agent meldet es noch nicht (vor 0.55.0).</summary>
+    public string? State { get; set; }
     /// <summary>Mit den Schlüsseln des Servers verschlüsselt, siehe BitLockerKeys.</summary>
     public string? Secret { get; set; }
     /// <summary>Im letzten Inventar enthalten.</summary>

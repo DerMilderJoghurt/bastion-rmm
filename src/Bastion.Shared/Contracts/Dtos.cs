@@ -229,6 +229,14 @@ public static class AgentActions
     public const string Software = "sw.list";
     /// <summary>Anwendung still deinstallieren: Args id (aus <see cref="SoftwareDto.Id"/>).</summary>
     public const string SoftwareUninstall = "sw.uninstall";
+    /// <summary>Laufwerke aus Sicht von BitLocker (ab 0.55.0). Output: JSON <see cref="BitLockerStatusDto"/>.</summary>
+    public const string BitLockerStatus = "bl.status";
+    /// <summary>
+    /// BitLocker steuern (ab 0.55.0): Args drive, op. prepare legt den Wiederherstellungsschlüssel an (Output: JSON <see cref="BitLockerPreparedDto"/>),
+    /// encrypt startet nur mit dessen Kennung (keyId, full, test), cancel nimmt ihn zurück (keyId), suspend (restarts 0 bis 15), resume, decrypt (clear).
+    /// </summary>
+    public const string BitLockerAction = "bl.action";
+
     /// <summary>Installierte Rollen und Features. Output: JSON-Liste von <see cref="RoleDto"/>.</summary>
     public const string Roles = "roles.list";
     /// <summary>Virtuelle Maschinen. Output: JSON-Liste von <see cref="VmDto"/>.</summary>

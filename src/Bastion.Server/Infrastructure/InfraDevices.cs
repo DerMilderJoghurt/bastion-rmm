@@ -61,8 +61,8 @@ public sealed class InfraDevices(BastionDbContext db, AgentConnectionTracker tra
         var ids = found.Select(f => f.Agent.Id).ToArray();
         var volumes = bitLocker
             ? (await db.BitLockerKeys.AsNoTracking().Where(k => k.Current && ids.Contains(k.AgentId))
-                .Select(k => new { k.AgentId, k.Drive, k.Label, k.Protected, k.Method, HasKey = k.Secret != null, k.LastSeenUtc }).ToListAsync(ct))
-                .ToLookup(k => k.AgentId, k => new Volume(k.Drive, k.Label, k.Protected, k.Method, k.HasKey, k.LastSeenUtc))
+                .Select(k => new { k.AgentId, k.Drive, k.Label, k.Protected, k.Method, HasKey = k.Secret != null, k.LastSeenUtc, k.State }).ToListAsync(ct))
+                .ToLookup(k => k.AgentId, k => new Volume(k.Drive, k.Label, k.Protected, k.Method, k.HasKey, k.LastSeenUtc, k.State))
             : null;
         var cutoff = DateTimeOffset.UtcNow - options.Value.OfflineAfter;
         var rows = found.OrderBy(f => f.Agent.Hostname, StringComparer.OrdinalIgnoreCase).SelectMany(f =>
@@ -111,7 +111,7 @@ public sealed class InfraDevices(BastionDbContext db, AgentConnectionTracker tra
         return v;
     }
 
-    public sealed record Volume(string Drive, string? Label, bool? Protected, string? Method, bool HasKey, DateTimeOffset Seen);
+    public sealed record Volume(string Drive, string? Label, bool? Protected, string? Method, bool HasKey, DateTimeOffset Seen, string? State = null);
 
     /// <summary>Eine Zeile je Laufwerk. Ohne gemeldete Laufwerke bleibt eine Zeile für das Gerät, damit es in der Liste nicht fehlt.</summary>
     internal static IReadOnlyList<Dictionary<string, object>> BitLocker(AgentEntity a, IEnumerable<Volume> volumes)
@@ -119,11 +119,11 @@ public sealed class InfraDevices(BastionDbContext db, AgentConnectionTracker tra
         var rows = volumes.GroupBy(x => x.Drive, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase).Select(g =>
         {
             var latest = g.MaxBy(x => x.Seen)!;
-            var v = new Dictionary<string, object> { ["drive"] = g.Key, ["protection"] = Protection(latest.Protected), ["seen"] = latest.Seen.ToUnixTimeMilliseconds() };
+            var v = new Dictionary<string, object> { ["drive"] = g.Key, ["protection"] = Protection(latest.Protected, latest.State), ["seen"] = latest.Seen.ToUnixTimeMilliseconds() };
             Put(v, "label", latest.Label);
             Put(v, "method", latest.Method);
-            // Ein ungeschütztes Laufwerk braucht keinen Schlüssel.
-            v["key"] = g.Any(x => x.HasKey) ? "Hinterlegt" : latest.Protected == true ? "Fehlt" : "Nicht nötig";
+            // Ein unverschlüsseltes Laufwerk braucht keinen Schlüssel.
+            v["key"] = g.Any(x => x.HasKey) ? "Hinterlegt" : latest.Protected == true || latest.State is BitLockerStates.Suspended or BitLockerStates.Encrypting or BitLockerStates.EncryptPaused ? "Fehlt" : "Nicht nötig";
             return v;
         }).ToList();
         if (rows.Count == 0)
@@ -133,6 +133,14 @@ public sealed class InfraDevices(BastionDbContext db, AgentConnectionTracker tra
         }
         return rows;
     }
+
+    internal static string Protection(bool? on, string? state = null) => state switch
+    {
+        BitLockerStates.Suspended => "Angehalten",
+        BitLockerStates.Encrypting or BitLockerStates.EncryptPaused => "Wird verschlüsselt",
+        BitLockerStates.Decrypting or BitLockerStates.DecryptPaused => "Wird entschlüsselt",
+        _ => Protection(on),
+    };
 
     private static string Protection(bool? on) => on switch { true => "Geschützt", false => "Nicht geschützt", null => "Unbekannt" };
 

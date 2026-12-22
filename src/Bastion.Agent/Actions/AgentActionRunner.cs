@@ -20,7 +20,8 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
     {
         try
         {
-            logger.LogInformation("Auftrag {Kind} von {User}", request.Kind, request.RequestedBy);
+            // Den BitLocker-Stand fragt der offene Dialog alle paar Sekunden ab.
+            logger.Log(request.Kind == AgentActions.BitLockerStatus ? LogLevel.Debug : LogLevel.Information, "Auftrag {Kind} von {User}", request.Kind, request.RequestedBy);
             var result = request.Kind switch
             {
                 AgentActions.Restart => await PowerAsync(restart: true, request.Args),
@@ -41,6 +42,8 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.ServiceControl => await ServiceActions.ControlAsync(request.Args),
                 AgentActions.Software => SoftwareActions.List(),
                 AgentActions.SoftwareUninstall => await SoftwareActions.UninstallAsync(request.Args),
+                AgentActions.BitLockerStatus => OperatingSystem.IsWindows() ? await BitLockerActions.StatusAsync() : NotWindows,
+                AgentActions.BitLockerAction => OperatingSystem.IsWindows() ? await BitLockerActions.RunAsync(request.Args) : NotWindows,
                 AgentActions.Roles => await RolesActions.ListAsync(),
                 AgentActions.HyperVList => await HyperVActions.ListAsync(),
                 AgentActions.HyperVDetail => await HyperVActions.DetailAsync(request.Args),

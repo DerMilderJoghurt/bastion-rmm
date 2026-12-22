@@ -2130,6 +2130,31 @@ section.block > .block-title { margin-bottom: 10px; }
 .bl-key { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
 .bl-secret { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; background: var(--app); font-size: 13px; overflow-wrap: anywhere; }
 
+.bl-list > :empty { display: none; }
+.bl-list > div > .notice, .bl-list > div > p { margin: 0; }
+.bl-head .badge.outline { margin-left: 0; }
+.bl-keybox { margin-top: 10px; padding-top: 2px; border-top: 1px solid var(--line); }
+.bl-progress { display: flex; align-items: center; gap: 12px; margin-top: 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.bl-bar { flex: 1; height: 8px; border-radius: 4px; background: var(--app); overflow: hidden; }
+.bl-bar span { display: block; height: 100%; border-radius: 4px; background: var(--brand); transition: width .4s; }
+.bl-volume .bl-hint { margin: 8px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.bl-volume .bl-hint.warn { color: var(--warn); }
+.bl-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bl-actions:not(:empty) { margin-top: 12px; }
+.bl-volume .bl-actions .bl-hint { flex: 1 1 260px; margin: 0; }
+.bl-actions[hidden] { display: none; }
+.bl-panel { margin-top: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--app); font-size: 13px; }
+.bl-panel.bl-panel > * + * { margin: 12px 0 0; }
+.bl-title { display: block; font-size: 14px; }
+.bl-panel .check { align-items: flex-start; }
+.bl-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+.bl-choice label { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); cursor: pointer; }
+.bl-choice label:has(input:checked) { border-color: var(--brand); }
+.bl-choice input { margin-top: 2px; accent-color: var(--brand); }
+.bl-choice strong, .bl-choice small { display: block; }
+.bl-choice small { margin-top: 2px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.bl-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+
 /* Infrastruktur (ab 0.56.0) */
 .inf-grid { grid-template-columns: 200px minmax(0, 1fr); }
 .inf-filters .dev-field { flex: 0 1 190px; min-width: 150px; }

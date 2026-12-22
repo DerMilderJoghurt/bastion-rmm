@@ -280,7 +280,7 @@
         else body.replaceChildren(...part.map(row));
         footer(list.length, part.length);
     }
-    const Tone = { 'Geschützt': 'ok', 'Nicht geschützt': 'warn', 'Hinterlegt': 'ok', 'Fehlt': 'bad' };
+    const Tone = { 'Geschützt': 'ok', 'Nicht geschützt': 'warn', 'Angehalten': 'bad', 'Wird verschlüsselt': 'info', 'Wird entschlüsselt': 'warn', 'Hinterlegt': 'ok', 'Fehlt': 'bad' };
     function row(r) {
         const tr = el('tr'), name = el('td', 'host'), a = el('a', 'host-link');
         a.href = section === 'bitlocker' ? `/devices/${r.id}?open=bitlocker-dialog` : section === 'network' ? `/devices/${r.id}` : `/devices/${r.id}?tab=hardware`;

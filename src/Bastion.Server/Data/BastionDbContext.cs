@@ -236,6 +236,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.KeyId).HasMaxLength(40);
             e.Property(x => x.Label).HasMaxLength(64);
             e.Property(x => x.Method).HasMaxLength(32);
+            e.Property(x => x.State).HasMaxLength(16);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<UpdateEventEntity>(e =>

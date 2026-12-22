@@ -127,6 +127,7 @@ builder.Services.AddSingleton<AgentConnectionTracker>();
 builder.Services.AddSingleton<OfflineSettings>();
 builder.Services.AddSingleton<PublicIpSettings>();
 builder.Services.AddSingleton<BitLockerKeys>();
+builder.Services.AddSingleton<BitLockerControl>();
 builder.Services.AddSingleton<InterfaceSettings>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<AgentPackageCatalog>();

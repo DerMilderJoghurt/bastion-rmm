@@ -1,32 +1,85 @@
 using Bastion.Server.Agents;
+using Bastion.Server.Data;
 using Bastion.Server.Users;
+using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Pages.Devices;
 
-/// <summary>BitLocker-Wiederherstellungsschlüssel (ab 0.55.0): Liste ohne Schlüssel, jeder Schlüssel einzeln auf Klick und mit Eintrag im Activity Feed.</summary>
+/// <summary>
+/// BitLocker (ab 0.55.0): Liste ohne Schlüssel, jeder Schlüssel einzeln auf Klick und mit Eintrag im Activity Feed. Ab 0.57.0 auch
+/// verschlüsseln, anhalten, fortsetzen und entschlüsseln, mit eigenem Recht.
+/// </summary>
 public sealed partial class DetailsModel
 {
-    public bool CanBitLocker { get; private set; }
+    public bool CanBitLockerKeys { get; private set; }
+    public bool CanBitLockerManage { get; private set; }
+    public bool CanBitLocker => CanBitLockerKeys || CanBitLockerManage;
+    /// <summary>Laufwerke, deren Schutz angehalten ist.</summary>
+    public IReadOnlyList<string> SuspendedDrives { get; private set; } = [];
     /// <summary>Für den Hinweis beim Entfernen: Mit dem Gerät verschwinden auch seine Schlüssel.</summary>
     public int StoredBitLockerKeys { get; private set; }
 
     public async Task<IActionResult> OnGetBitLockerAsync(Guid id, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.BitLockerView, track: false, ct);
+        var (agent, denied) = await AuthorizeBitLockerAsync(id, ct);
         if (agent is null) return denied!;
         Response.Headers.CacheControl = "no-store";
         var rows = await db.BitLockerKeys.AsNoTracking().Where(k => k.AgentId == id).ToListAsync(ct);
         return new JsonResult(new
         {
             minVersion = AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.BitLockerMinVersion) ? null : AgentFeatures.BitLockerMinVersion,
+            controlMinVersion = AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.BitLockerControlMinVersion) ? null : AgentFeatures.BitLockerControlMinVersion,
             // Ein Schlüssel zählt als alt, sobald ihn das Laufwerk nicht mehr hat.
             volumes = rows.OrderByDescending(r => r.Current).ThenBy(r => r.Drive, StringComparer.OrdinalIgnoreCase).ThenByDescending(r => r.LastSeenUtc).Select(r => new
             {
-                id = r.Id, drive = r.Drive, label = r.Label, @protected = r.Protected, method = r.Method, keyId = r.KeyId, hasKey = r.Secret is not null, current = r.Current, seen = r.LastSeenUtc,
+                id = r.Id, drive = r.Drive, label = r.Label, @protected = r.Protected, method = r.Method, state = r.State, keyId = r.KeyId, hasKey = r.Secret is not null, current = r.Current, seen = r.LastSeenUtc,
             }),
         });
+    }
+
+    /// <summary>Aktueller Stand vom Gerät, ohne Schlüssel.</summary>
+    public async Task<IActionResult> OnGetBitLockerStatusAsync(Guid id, [FromServices] BitLockerControl control, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeBitLockerAsync(id, ct);
+        if (agent is null) return denied!;
+        Response.Headers.CacheControl = "no-store";
+        var (status, error) = await control.StatusAsync(id, CurrentUser, ct);
+        return new JsonResult(new { ok = error is null, message = error, issue = status?.Issue, drives = status?.Drives });
+    }
+
+    public async Task<IActionResult> OnPostBitLockerActionAsync(Guid id, string op, string drive, bool full, bool test, int restarts, bool clear, [FromServices] BitLockerControl control, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.BitLockerManage, track: false, ct);
+        if (agent is null) return denied!;
+        if (agent.OsPlatform != "windows" || op is not ("encrypt" or "suspend" or "resume" or "decrypt") || drive is not [>= 'A' and <= 'Z', ':'] || restarts is < 0 or > 15) return BadRequest();
+        var details = $"Laufwerk {drive}";
+        AgentActionResult result;
+        if (op == "encrypt")
+        {
+            var outcome = await control.EncryptAsync(id, drive, full, test, CurrentUser, ct);
+            result = outcome.Result;
+            details += (full ? ", ganzes Laufwerk" : ", nur belegter Speicher") + (test ? ", nach Hardwaretest" : "") + (outcome.KeyId is null ? "" : $", Schlüssel-ID {outcome.KeyId}");
+        }
+        else
+        {
+            result = await control.RunAsync(id, op, drive, CurrentUser, ct, ("restarts", restarts.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("clear", clear ? "1" : "0"));
+            if (op == "suspend") details += restarts switch { 0 => ", bis zum Fortsetzen", 1 => ", bis zum nächsten Neustart", _ => $", für {restarts} Neustarts" };
+            if (op == "decrypt" && clear) details += ", übrige Entsperrschlüssel gelöscht";
+        }
+        // Der Auftrag ist auf dem Gerät gelaufen, sein Eintrag darf nicht am geschlossenen Tab scheitern.
+        await audit.WriteAsync("device.bitlocker." + op, agent, details, CancellationToken.None, result.Failure());
+        if (result.Ok) await hub.Clients.Group(AgentHub.GroupFor(id)).RequestInventory();
+        return Json(result, null);
+    }
+
+    private async Task<(AgentEntity? Agent, IActionResult? Denied)> AuthorizeBitLockerAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesView, track: false, ct);
+        if (agent is null) return (null, denied);
+        var access = await userAccess.GetAsync(ct);
+        return access.Has(Permissions.BitLockerView, agent.Site?.CustomerId) || access.Has(Permissions.BitLockerManage, agent.Site?.CustomerId) ? (agent, null) : (null, Forbid());
     }
 
     public async Task<IActionResult> OnPostBitLockerKeyAsync(Guid id, Guid key, bool copy, [FromServices] BitLockerKeys keys, CancellationToken ct)

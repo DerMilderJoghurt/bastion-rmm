@@ -47,12 +47,12 @@ public sealed partial class IndexModel(
         ("remote", Permissions.RemoteView), ("files", Permissions.FilesView), ("shell", Permissions.RemoteShell),
         ("events", Permissions.EventsView), ("registry", Permissions.RegistryView), ("tunnel", Permissions.RemoteTunnel),
         ("vpn", Permissions.VpnDevice), ("vpnnet", Permissions.VpnNetwork),
-        ("power", Permissions.DevicesPower), ("maintenance", Permissions.DevicesMaintenance), ("edit", Permissions.DevicesEdit), ("bitlocker", Permissions.BitLockerView),
+        ("power", Permissions.DevicesPower), ("maintenance", Permissions.DevicesMaintenance), ("edit", Permissions.DevicesEdit), ("bitlocker", Permissions.BitLockerView), ("bitlocker", Permissions.BitLockerManage),
     ];
 
     /// <summary>Aktionen, die der Benutzer im Rechtsklickmenü für Geräte dieses Kunden sieht.</summary>
     internal static IReadOnlyList<string> ActsFor(EffectiveAccess access, Guid? customerId, string platform)
-        => RowActions.Where(x => access.Has(x.Permission, customerId) && (x.Key != "remote" || AgentFeatures.HasRemoteDesktop(platform)) && (x.Key != "bitlocker" || platform == "windows")).Select(x => x.Key).ToList();
+        => RowActions.Where(x => access.Has(x.Permission, customerId) && (x.Key != "remote" || AgentFeatures.HasRemoteDesktop(platform)) && (x.Key != "bitlocker" || platform == "windows")).Select(x => x.Key).Distinct().ToList();
 
     [TempData] public string? Message { get; set; }
 
