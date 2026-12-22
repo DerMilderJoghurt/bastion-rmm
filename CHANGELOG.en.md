@@ -3,6 +3,11 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.41.1] - 2026-12-22
+
+### Fixed
+- Clicking "Devices" in the sidebar (or the logo) clears the device list filters. Sorting and page size are kept.
+
 ## [0.41.0] - 2026-12-22
 
 ### Added

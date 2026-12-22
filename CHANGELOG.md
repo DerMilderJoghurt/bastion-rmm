@@ -3,6 +3,11 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.41.1] - 2026-12-22
+
+### Behoben
+- Klick auf „Geräte“ in der Seitenleiste (oder aufs Logo) setzt die Filter der Geräteliste zurück. Sortierung und Einträge pro Seite bleiben.
+
 ## [0.41.0] - 2026-12-22
 
 ### Neu

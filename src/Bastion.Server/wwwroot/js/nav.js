@@ -225,3 +225,15 @@
         catch { showError('Kopieren ging nicht. Bitte den Text markieren und mit Strg+C kopieren.'); }
     }));
 })();
+
+// Klick auf „Geräte“ in der Seitenleiste (oder aufs Logo) öffnet die Geräteliste ohne Filter.
+// Sortierung und Einträge pro Seite bleiben erhalten.
+document.addEventListener('click', e => {
+    const a = e.target.closest('.side-nav a[href="/"], a.brand[href="/"]');
+    if (!a || e.button !== 0) return;
+    try {
+        const key = 'bastion.devices.state';
+        const old = JSON.parse(localStorage.getItem(key) || 'null');
+        if (old) localStorage.setItem(key, JSON.stringify({ sort: old.sort, dir: old.dir, per: old.per }));
+    } catch { }
+});
