@@ -3,6 +3,12 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.32.0] - 2026-12-22
+
+### Geändert
+- Regel-Editor: Bei „ist eines von“ und „ist keines von“ stehen die Werte als Chips mit × im Feld, dahinter tippt man weiter. Die Vorschlagsliste zeigt nur, was noch nicht gewählt ist. Enter oder Komma übernimmt den getippten Wert, die Rücktaste entfernt den letzten.
+- Regel-Vorschau: Der Knopf „Neu berechnen“ ist zusätzlich wieder da; automatisch neu gerechnet wird weiterhin bei jeder Änderung.
+
 ## [0.31.0] - 2026-12-22
 
 ### Geändert

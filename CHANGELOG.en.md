@@ -3,6 +3,12 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.32.0] - 2026-12-22
+
+### Changed
+- Rule editor: for "is one of" and "is none of" the values appear as chips with × inside the field, followed by the input. The suggestion list only shows values not yet chosen. Enter or comma adds the typed value, backspace removes the last one.
+- Rule preview: the "Recalculate" button is back in addition to the automatic recalculation on every change.
+
 ## [0.31.0] - 2026-12-22
 
 ### Changed

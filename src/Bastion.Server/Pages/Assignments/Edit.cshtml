@@ -105,7 +105,10 @@
 <section class="card asg-preview" data-asg-preview>
     <div class="card-head">
         <h2>@Html.Raw(Ico("M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z")) Vorschau <span class="badge brand" data-asg-pv-count>…</span></h2>
-        <span class="muted fine">aktualisiert sich bei jeder Änderung</span>
+        <span class="asg-pv-actions">
+            <span class="muted fine">aktualisiert sich bei jeder Änderung</span>
+            <button type="button" class="button small secondary" data-asg-pv-run data-tip="Mit dem aktuellen Stand der Geräte neu berechnen">@Html.Raw(Ico("M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7")) Neu berechnen</button>
+        </span>
     </div>
     <div class="asg-panel-body">
         <p class="error" data-asg-pv-error hidden></p>

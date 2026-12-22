@@ -1617,3 +1617,13 @@ tbody tr.row-link button, tbody tr.row-link a, tbody tr.row-link input[type="che
 .asg-combo-menu .asg-picker-opt { white-space: nowrap; }
 .asg-combo-menu mark { background: transparent; color: var(--brand-hi); font-weight: 700; }
 .asg-combo-menu p { margin: 4px 8px; }
+.asg-pv-actions { display: inline-flex; align-items: center; gap: 12px; }
+.asg-pv-actions .button svg { width: 14px; height: 14px; }
+/* 0.32.0: mehrere Werte als Chips */
+.asg-chips {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 36px; padding: 4px 10px; min-width: 0;
+    background: var(--app); border: 1px solid var(--line); border-radius: 8px; cursor: text; font-size: 13px;
+}
+.asg-chips:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+.asg-chips.disabled { opacity: .7; cursor: default; }
+.asg-chip-input { flex: 1; min-width: 140px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13px; height: 26px; outline: none; }

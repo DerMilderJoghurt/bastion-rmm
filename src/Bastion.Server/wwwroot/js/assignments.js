@@ -376,8 +376,39 @@
             const missing = node.value && !data.rules.some(r => r.id === node.value) ? '<option value="" selected>(gelöschte Regel)</option>' : '';
             return `<select class="select asg-in" data-k="value" ${dis}><option value="">Regel wählen</option>${missing}${opts}</select>`;
         }
-        const ph = op && op.multi ? 'Werte mit Komma trennen' : f.placeholder ? f.placeholder + ' …' : '';
+        if (op && op.multi) {
+            // Mehrere Werte: Chips mit ×, Eingabe dahinter, Vorschläge darunter.
+            const values = splitValues(node.value);
+            return `<div class="asg-chips ${canEdit ? '' : 'disabled'}" data-chips>
+                ${values.map(chipHtml).join('')}
+                <input type="text" class="asg-chip-input" placeholder="${esc(f.label)} tippen zum Filtern …" ${SuggestFields.has(node.field) ? 'data-suggest' : ''} ${dis} autocomplete="off" />
+                <input type="hidden" class="asg-in" data-k="value" value="${esc(values.join(', '))}" />
+            </div>`;
+        }
+        const ph = f.placeholder ? f.placeholder + ' …' : '';
         return `<input type="text" class="asg-in" data-k="value" value="${esc(node.value)}" placeholder="${esc(ph)}" ${SuggestFields.has(node.field) ? 'data-suggest' : ''} ${dis} autocomplete="off" />`;
+    }
+
+    function splitValues(v) {
+        const seen = new Set();
+        return String(v ?? '').split(/[,;]/).map(x => x.trim()).filter(x => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()));
+    }
+    function chipHtml(v) { return `<span class="tag" data-chip="${esc(v)}">${esc(v)}${canEdit ? `<button type="button" data-chip-remove aria-label="${esc(v)} entfernen">×</button>` : ''}</span>`; }
+    // Werte eines Chip-Felds setzen und wie eine normale Eingabe melden.
+    function setChips(box, values) {
+        const hidden = box.querySelector('input.asg-in');
+        hidden.value = values.join(', ');
+        box.querySelectorAll('[data-chip]').forEach(c => c.remove());
+        box.querySelector('.asg-chip-input').insertAdjacentHTML('beforebegin', values.map(chipHtml).join(''));
+        hidden.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    function addChip(input, v) {
+        const box = input.closest('[data-chips]');
+        const values = splitValues(box.querySelector('input.asg-in').value);
+        for (const x of splitValues(v)) if (!values.some(y => y.toLowerCase() === x.toLowerCase())) values.push(x);
+        input.value = '';
+        setChips(box, values);
+        input.focus();
     }
 
     function renderCondition(node) {
@@ -494,7 +525,7 @@
     // Fokus auf ein Feld einer Bedingung; bei Auswahlfeldern auf das Suchfeld.
     function focusK(node, k) {
         const el = filterBox.querySelector(`[data-node="${node._id}"] [data-k="${k}"]`);
-        (el?.closest('.asg-combo')?.querySelector('.asg-combo-input') || el)?.focus();
+        (el?.closest('.asg-combo')?.querySelector('.asg-combo-input') || el?.closest('[data-chips]')?.querySelector('.asg-chip-input') || el)?.focus();
     }
     renderFilter();
 
@@ -562,7 +593,7 @@
     let sgInput = null, sgItems = [], sgActive = -1, sgRun = 0, sgTimer = 0;
     function sgPlace() {
         if (!sgInput) return;
-        const r = sgInput.getBoundingClientRect();
+        const r = (sgInput.closest('[data-chips]') || sgInput).getBoundingClientRect();
         sg.style.left = (r.left + window.scrollX) + 'px';
         sg.style.top = (r.bottom + window.scrollY + 4) + 'px';
         sg.style.minWidth = r.width + 'px';
@@ -581,6 +612,7 @@
     }
     // Bei „ist eines von“ zählt nur der Teil nach dem letzten Komma.
     function sgMulti(input) {
+        if (input.closest('[data-chips]')) return false;
         const node = find(+input.closest('[data-node]').dataset.node)?.node;
         return !!(node && opsFor(node).find(o => o.key === node.cmp)?.multi);
     }
@@ -595,13 +627,21 @@
         const list = res && res.ok ? await res.json() : [];
         if (mine !== sgRun || sgInput !== input) return;
         const q = sgQuery(input).toLowerCase();
-        sgItems = list.filter(v => v.toLowerCase() !== q).slice(0, 50);
+        const chosen = new Set(splitValues(input.closest('[data-chips]')?.querySelector('input.asg-in').value).map(x => x.toLowerCase()));
+        sgItems = list.filter(v => v.toLowerCase() !== q && !chosen.has(v.toLowerCase())).slice(0, 50);
         sgActive = -1;
         sgDraw();
     }
     function sgPick(n) {
         const input = sgInput, v = sgItems[n];
         if (!input || v == null) return;
+        if (input.closest('[data-chips]')) {
+            sgClose();
+            addChip(input, v);
+            sgInput = input;
+            sgLoad(input);
+            return;
+        }
         if (sgMulti(input)) {
             const parts = input.value.split(',').map(x => x.trim()).filter(Boolean);
             if (!input.value.trim().endsWith(',')) parts.pop();
@@ -640,6 +680,39 @@
     sg.addEventListener('mousedown', e => { e.preventDefault(); const b = e.target.closest('[data-n]'); if (b) sgPick(+b.dataset.n); });
     window.addEventListener('resize', sgPlace);
     window.addEventListener('scroll', sgPlace, true);
+
+    // --- Chip-Felder („ist eines von“): Enter oder Komma übernimmt, Rücktaste entfernt den letzten Wert ---
+    filterBox.addEventListener('keydown', e => {
+        const input = e.target.closest('.asg-chip-input');
+        if (!input) return;
+        if ((e.key === 'Enter' || e.key === ',' || e.key === ';') && input.value.trim()) {
+            e.preventDefault();
+            sgClose();
+            addChip(input, input.value);
+            sgInput = input;
+            sgLoad(input);
+        } else if (e.key === 'Enter') e.preventDefault();
+        else if (e.key === 'Backspace' && input.value === '') {
+            const box = input.closest('[data-chips]');
+            const values = splitValues(box.querySelector('input.asg-in').value);
+            if (values.length) { values.pop(); setChips(box, values); sgLoad(input); }
+        }
+    });
+    filterBox.addEventListener('click', e => {
+        const rm = e.target.closest('[data-chip-remove]');
+        const box = e.target.closest('[data-chips]');
+        if (!box || !canEdit) return;
+        if (rm) {
+            const v = rm.closest('[data-chip]').dataset.chip;
+            setChips(box, splitValues(box.querySelector('input.asg-in').value).filter(x => x !== v));
+        }
+        box.querySelector('.asg-chip-input').focus();
+    });
+    // Beim Verlassen: angefangenen Text als Wert übernehmen.
+    filterBox.addEventListener('focusout', e => {
+        const input = e.target.closest?.('.asg-chip-input');
+        if (input && input.value.trim()) setTimeout(() => { if (document.activeElement !== input && input.isConnected && input.value.trim()) addChip(input, input.value), input.blur(); }, 160);
+    });
 
     // --- Drag & Drop: Bedingungen und Gruppen verschieben, auch in andere Gruppen ---
     let drag = null;
@@ -763,6 +836,7 @@
     }
     pvFoot.addEventListener('click', e => { const b = e.target.closest('[data-pg]'); if (b) { page += +b.dataset.pg; drawPreview(); } });
     pvQ.addEventListener('input', () => { page = 0; drawPreview(); });
+    pv.querySelector('[data-asg-pv-run]')?.addEventListener('click', () => { pvCount.textContent = 'wird berechnet …'; preview(); });
     preview();
 
     // --- Speichern ---
