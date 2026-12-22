@@ -116,7 +116,11 @@
         cb.addEventListener('change', () => { cb.checked ? selected.add(r.id) : selected.delete(r.id); tr.classList.toggle('selected', cb.checked); render(); });
         sel.append(cb); tr.append(sel);
         const name = el('td', 'host');
-        const a = el('a', null, r.name); a.href = `/devices/${r.id}`; name.append(a);
+        const a = el('a', 'host-link'); a.href = `/devices/${r.id}`;
+        a.innerHTML = r.class === 'Server'
+            ? '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="7" rx="1.5" /><rect x="4" y="13" width="16" height="7" rx="1.5" /></svg>'
+            : '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></svg>';
+        a.append(document.createTextNode(r.name)); name.append(a);
         if (r.tags.length) { const tags = el('div', 'dev-tags'); for (const t of r.tags) { const b = el('button', 'tag-badge', t); b.type = 'button'; b.dataset.tip = 'Nach diesem Tag filtern'; b.addEventListener('click', () => { state.tag = t; state.page = 1; save(); render(); }); tags.append(b); } name.append(tags); }
         tr.append(name);
         const cust = el('td'); if (r.customerId) { const l = el('a', 'plain', r.customer); l.href = `/customers/${r.customerId}`; cust.append(l); } else cust.append(el('span', 'unassigned', 'nicht zugeordnet')); tr.append(cust);

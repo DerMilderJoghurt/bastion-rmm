@@ -1793,3 +1793,10 @@ a.brand { height: 60px; }
 .swu-note { margin: 0; padding: 10px 16px; }
 .swu th.sel, .swu td.sel { width: 34px; }
 .swu td.sel input, .swu th.sel input { width: 15px; height: 15px; accent-color: var(--brand); }
+/* Höhere Zeilen in Geräte- und Kundenliste (0.42.1) */
+.dev-table td, .cust-table td, .cust-dev-table td { padding-top: 13px; padding-bottom: 13px; font-size: 13.5px; }
+.dev-table th, .cust-table th, .cust-dev-table th { padding-top: 12px; padding-bottom: 12px; }
+.dev-table td.host > a, .cust-table td.host > a, .cust-dev-table td.host > a { font-weight: 600; font-size: 14px; }
+.host-link { display: inline-flex; align-items: center; gap: 7px; }
+.host-link svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; color: var(--muted); flex: none; }
+.dev-table .dev-tags, .cust-table .cust-tags { margin-top: 5px; }

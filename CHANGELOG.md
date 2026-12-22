@@ -3,6 +3,11 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.42.1] - 2026-12-22
+
+### Geändert
+- Geräte- und Kundenliste haben höhere Zeilen und einen kräftigeren Namen; in der Geräteliste steht vor dem Namen ein Symbol für Server oder Workstation.
+
 ## [0.42.0] - 2026-12-22
 
 ### Neu
