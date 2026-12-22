@@ -3,6 +3,16 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.24.0] - 2026-12-22
+
+### Neu
+- Wake-on-LAN: Statt sofort zu senden, öffnet sich ein Dialog „Senden über“. Zur Auswahl stehen alle Geräte des Kunden, die gerade online sind, nach Standort gruppiert, auch an anderen Standorten. „Automatisch“ verhält sich wie bisher (Geräte am selben Standort oder im selben Netz).
+- Sendet ein Gerät an einem anderen Standort, geht das Weckpaket zusätzlich gerichtet an die zuletzt gemeldeten IP-Adressen des Zielgeräts und deren /24-Broadcast.
+
+### Hinweise
+- Über Standortgrenzen hinweg kommt das Paket nur an, wenn Router bzw. VPN gerichtete Broadcasts (UDP 9/7) ins Zielnetz weiterleiten.
+- Der Server lässt als Sender nur Geräte desselben Kunden (oder derselben öffentlichen IP) zu, die online sind.
+
 ## [0.23.0] - 2026-12-22
 
 ### Neu

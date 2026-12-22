@@ -184,6 +184,13 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
         foreach (var nic in NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up))
             foreach (var a in nic.GetIPProperties().UnicastAddresses.Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a.Address)))
                 if (SubnetBroadcast(a.Address, a.IPv4Mask) is { } b) targets.Add(b);
+        // Von einem anderen Standort: gerichtet an die letzten IPs des Zielgeräts und deren /24-Broadcast (ab 0.24.0).
+        foreach (var text in Arg(args, "ips").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(8))
+            if (IPAddress.TryParse(text, out var ip) && ip.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ip))
+            {
+                targets.Add(ip);
+                if (SubnetBroadcast(ip, IPAddress.Parse("255.255.255.0")) is { } b24) targets.Add(b24);
+            }
 
         using var udp = new UdpClient(AddressFamily.InterNetwork) { EnableBroadcast = true };
         foreach (var mac in macs)

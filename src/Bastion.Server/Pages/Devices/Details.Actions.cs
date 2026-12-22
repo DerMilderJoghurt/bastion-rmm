@@ -122,10 +122,11 @@ public sealed partial class DetailsModel
     }
 
     /// <summary>
-    /// Wake-on-LAN: Ein anderes Gerät, das online ist, sendet das Weckpaket ins lokale Netz.
-    /// Bevorzugt Geräte am selben Standort, sonst mit derselben öffentlichen IP.
+    /// Wake-on-LAN: Ein anderes Gerät, das online ist, sendet das Weckpaket. Ohne Auswahl wie bisher automatisch
+    /// (Geräte am selben Standort, sonst mit derselben öffentlichen IP), mit Auswahl über das gewählte Gerät, auch von
+    /// einem anderen Standort desselben Kunden. Dann geht das Paket zusätzlich gerichtet an die letzten IPs des Zielgeräts.
     /// </summary>
-    public async Task<IActionResult> OnPostWakeAsync(Guid id, CancellationToken ct)
+    public async Task<IActionResult> OnPostWakeAsync(Guid id, Guid? via, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesPower, track: false, ct);
         if (agent is null) return denied!;
@@ -134,25 +135,44 @@ public sealed partial class DetailsModel
         catch (System.Text.Json.JsonException) { nics = []; }
         var macs = string.Join(',', nics.Select(n => n.Mac).Distinct());
         if (macs.Length == 0) return Done(id, new(false, "Keine MAC-Adresse bekannt. Der Agent meldet sie ab Version 0.9.0 beim Inventar."));
+        var ips = string.Join(',', nics.SelectMany(n => n.IPv4).Where(ip => System.Net.IPAddress.TryParse(ip, out var a) && a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork).Distinct().Take(8));
 
-        var candidates = await db.Agents.AsNoTracking()
-            .Where(a => a.Id != id && ((agent.SiteId != null && a.SiteId == agent.SiteId) || (agent.LastRemoteIp != null && a.LastRemoteIp == agent.LastRemoteIp)))
-            .OrderByDescending(a => a.SiteId == agent.SiteId)
-            .Select(a => new { a.Id, a.Hostname })
-            .ToListAsync(ct);
-        var helpers = candidates.Where(c => tracker.IsConnected(c.Id)).Take(3).ToList();
-        if (helpers.Count == 0)
-            return Done(id, new(false, "Kein anderes Gerät am selben Standort oder im selben Netz ist online, das das Weckpaket senden könnte."));
+        List<(Guid Id, string Hostname)> helpers;
+        if (via is { } chosen)
+        {
+            // Nur Geräte desselben Kunden (oder derselben öffentlichen IP), die online sind, wie im Dialog angeboten.
+            var customer = agent.Site?.CustomerId;
+            var helper = await db.Agents.AsNoTracking().Include(a => a.Site)
+                .Where(a => a.Id == chosen && a.Id != id && ((customer != null && a.Site != null && a.Site.CustomerId == customer) || (agent.LastRemoteIp != null && a.LastRemoteIp == agent.LastRemoteIp)))
+                .Select(a => new { a.Id, a.Hostname }).FirstOrDefaultAsync(ct);
+            if (helper is null) return Done(id, new(false, "Das gewählte Gerät darf das Weckpaket nicht senden."));
+            if (!tracker.IsConnected(helper.Id)) return Done(id, new(false, $"„{helper.Hostname}“ ist gerade offline."));
+            helpers = [(helper.Id, helper.Hostname)];
+        }
+        else
+        {
+            var candidates = await db.Agents.AsNoTracking()
+                .Where(a => a.Id != id && ((agent.SiteId != null && a.SiteId == agent.SiteId) || (agent.LastRemoteIp != null && a.LastRemoteIp == agent.LastRemoteIp)))
+                .OrderByDescending(a => a.SiteId == agent.SiteId)
+                .Select(a => new { a.Id, a.Hostname })
+                .ToListAsync(ct);
+            helpers = candidates.Where(c => tracker.IsConnected(c.Id)).Take(3).Select(c => (c.Id, c.Hostname)).ToList();
+            if (helpers.Count == 0)
+                return Done(id, new(false, "Kein anderes Gerät am selben Standort oder im selben Netz ist online. Wähle im Dialog ein Gerät an einem anderen Standort."));
+        }
 
         var sentBy = new List<string>();
         foreach (var helper in helpers)
         {
-            var result = await actions.RunAsync(helper.Id, AgentActions.WakeOnLan, new Dictionary<string, string> { ["macs"] = macs }, CurrentUser, ct);
+            var args = new Dictionary<string, string> { ["macs"] = macs };
+            if (via is not null && ips.Length > 0) args["ips"] = ips;
+            var result = await actions.RunAsync(helper.Id, AgentActions.WakeOnLan, args, CurrentUser, ct);
             if (result.Ok) sentBy.Add(helper.Hostname);
         }
-        if (sentBy.Count == 0) return Done(id, new(false, "Das Weckpaket ließ sich nicht senden. Sind die Agents am Standort aktuell?"));
+        if (sentBy.Count == 0) return Done(id, new(false, "Das Weckpaket ließ sich nicht senden. Sind die Agents aktuell?"));
         await audit.WriteAsync("device.wol", agent.Hostname, $"über {string.Join(", ", sentBy)}", ct);
-        return Done(id, new(true, $"Weckpaket über {string.Join(", ", sentBy)} gesendet. Wake-on-LAN muss im BIOS bzw. an der Netzwerkkarte aktiv sein."));
+        return Done(id, new(true, $"Weckpaket über {string.Join(", ", sentBy)} gesendet. Wake-on-LAN muss im BIOS bzw. an der Netzwerkkarte aktiv sein."
+            + (via is not null ? " Über Standortgrenzen hinweg muss der Router gerichtete Broadcasts weiterleiten." : "")));
     }
 
     public async Task<IActionResult> OnPostMessageAsync(Guid id, string? title, string? text, int timeout, CancellationToken ct)

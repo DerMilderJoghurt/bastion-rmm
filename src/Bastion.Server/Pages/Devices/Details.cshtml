@@ -210,7 +210,7 @@
                     <div class="menu-sep"></div>
                     <button type="button" class="menu-item" data-open-dialog="power-dialog" data-power="restart" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Sofort neu starten</button>
                     <button type="button" class="menu-item" data-open-dialog="power-dialog" data-power="shutdown" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0" /></svg> Sofort herunterfahren</button>
-                    <form method="post" asp-page-handler="Wake"><button type="submit" class="menu-item" disabled="@Model.Online" data-tip="Ein anderes Gerät am selben Standort sendet das Weckpaket"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01" /></svg> Wake-on-LAN</button></form>
+                    <button type="button" class="menu-item" data-open-dialog="wake-dialog" disabled="@Model.Online" data-tip="Ein anderes Gerät, das online ist, sendet das Weckpaket"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01" /></svg> Wake-on-LAN</button>
                     <button type="button" class="menu-item" data-open-dialog="schedule-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 3M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z" /></svg> Neustart planen</button>
                 }
                 <div class="menu-sep"></div>
@@ -908,6 +908,45 @@ else
         </div>
     </form>
 </dialog>
+
+@if (Model.CanPower && !Model.Online)
+{
+<dialog class="modal" id="wake-dialog" aria-labelledby="wake-title">
+    <form method="post" asp-page-handler="Wake" class="modal-body">
+        <div class="modal-head">
+            <h2 id="wake-title">Wake-on-LAN</h2>
+            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </div>
+        <p class="muted">Ein Gerät, das gerade online ist, sendet das Weckpaket an @Model.Device.Hostname. Zur Auswahl stehen alle Standorte des Kunden.</p>
+        <label class="field">Senden über
+            <select name="via" class="select">
+                <option value="">Automatisch (Geräte am selben Standort oder im selben Netz)</option>
+                @foreach (var group in Model.WakeHelpers.GroupBy(h => h.Site))
+                {
+                    <optgroup label="@group.Key@(group.First().SameSite ? " (selber Standort)" : "")">
+                        @foreach (var h in group)
+                        {
+                            <option value="@h.Id">@h.Hostname</option>
+                        }
+                    </optgroup>
+                }
+            </select>
+        </label>
+        @if (Model.WakeHelpers.Count == 0)
+        {
+            <p class="fine muted">Bei diesem Kunden ist gerade kein anderes Gerät online.</p>
+        }
+        else
+        {
+            <p class="fine muted">Von einem anderen Standort geht das Paket zusätzlich gerichtet an die letzten IP-Adressen des Geräts. Das klappt nur, wenn der Router dort gerichtete Broadcasts weiterleitet (bzw. ein VPN die Netze verbindet).</p>
+        }
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
+            <button type="submit" class="button" disabled="@(Model.WakeHelpers.Count == 0)">Weckpaket senden</button>
+        </div>
+    </form>
+</dialog>
+}
 
 <dialog class="modal" id="message-dialog" aria-labelledby="message-title">
     <form method="post" asp-page-handler="Message" class="modal-body">

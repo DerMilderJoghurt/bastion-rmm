@@ -3,6 +3,16 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.24.0] - 2026-12-22
+
+### Added
+- Wake-on-LAN: instead of sending right away, a "Send via" dialog opens. It lists every device of the customer that is online right now, grouped by site, including other sites. "Automatic" works as before (devices at the same site or in the same network).
+- When a device at another site sends, the magic packet also goes directly to the target's last reported IP addresses and their /24 broadcast.
+
+### Notes
+- Across sites the packet only arrives if routers or the VPN forward directed broadcasts (UDP 9/7) into the target network.
+- The server only accepts senders of the same customer (or the same public IP) that are online.
+
 ## [0.23.0] - 2026-12-22
 
 ### Added

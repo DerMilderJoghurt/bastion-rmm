@@ -56,6 +56,22 @@ public sealed partial class DetailsModel(
     public AgentEntity Device { get; private set; } = new();
     public bool Online { get; private set; }
     public SiteOption? CurrentSite { get; private set; }
+
+    /// <summary>Wake-on-LAN (ab 0.24.0): Geräte, die gerade online sind und das Weckpaket senden können (alle Standorte des Kunden).</summary>
+    public IReadOnlyList<(Guid Id, string Hostname, string Site, bool SameSite)> WakeHelpers { get; private set; } = [];
+
+    private async Task LoadWakeHelpersAsync(AgentEntity agent, IReadOnlyList<SiteOption> sites, CancellationToken ct)
+    {
+        var customer = CurrentSite?.CustomerId;
+        var siteIds = customer is null ? [] : sites.Where(x => x.CustomerId == customer).Select(x => x.SiteId).ToList();
+        var list = await db.Agents.AsNoTracking()
+            .Where(a => a.Id != agent.Id && ((a.SiteId != null && siteIds.Contains(a.SiteId.Value)) || (agent.LastRemoteIp != null && a.LastRemoteIp == agent.LastRemoteIp)))
+            .Select(a => new { a.Id, a.Hostname, a.SiteId })
+            .ToListAsync(ct);
+        WakeHelpers = list.Where(a => tracker.IsConnected(a.Id))
+            .Select(a => (a.Id, a.Hostname, sites.FirstOrDefault(x => x.SiteId == a.SiteId)?.SiteName ?? "Nicht zugeordnet", a.SiteId == agent.SiteId && a.SiteId != null))
+            .OrderByDescending(a => a.Item4).ThenBy(a => a.Item3).ThenBy(a => a.Hostname, StringComparer.OrdinalIgnoreCase).ToList();
+    }
     public IReadOnlyList<SiteOption> SiteOptions { get; private set; } = [];
 
     /// <summary>Gewählter Standort, leer = nicht zugeordnet.</summary>
@@ -337,6 +353,7 @@ public sealed partial class DetailsModel(
         // Zur Auswahl nur Standorte, bei deren Kunden der Benutzer Geräte bearbeiten darf.
         SiteOptions = allSites.Where(s => access.Has(Permissions.DevicesEdit, s.CustomerId) || s.SiteId == agent.SiteId).ToList();
         CanUnassign = access.HasGlobal(Permissions.DevicesEdit);
+        if (CanPower && !Online) await LoadWakeHelpersAsync(agent, allSites, ct);
 
         var now = DateTimeOffset.UtcNow;
         var from = now - TimeSpan.FromDays(AvailabilityReport.Days + 1);
