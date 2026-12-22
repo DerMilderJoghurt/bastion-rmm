@@ -3,6 +3,20 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.23.0] - 2026-12-22
+
+### Neu
+- Dialog „Software installieren“: Ein Klick auf das Installieren-Symbol öffnet eine Detailansicht mit „Version“ (Standard „Neueste“, sonst eine Liste der verfügbaren Versionen bei winget, Chocolatey, apt, dnf und zypper) und „Ausführen als“ (Standard „System (Dienstkonto)“, bei winget auch „Angemeldeter Benutzer“ mit Benutzerinstallation).
+- „Laufende und abgeschlossene Installationen“: Jede Installation, Aktualisierung und Deinstallation erscheint mit Paketverwaltung, Status (Ladekreis, Haken oder Kreuz) und der Konsolenausgabe, die live mitläuft. Die Ausgabe lässt sich ein- und ausklappen, fertige Einträge lassen sich entfernen. Mehrere Aufträge laufen nacheinander. Am Ende kommt eine Benachrichtigung oben rechts, auch wenn der Dialog geschlossen ist.
+- Reiter „Software“: In der Spalte „Update“ steht „↑ neue Version“ mit dem Knopf „Aktualisieren“, der das Update direkt installiert und die Ausgabe zeigt. Von winget oder Chocolatey erkannte Anwendungen tragen in „Quelle“ ein entsprechendes Badge. Die Spalte gibt es jetzt auch unter Linux und macOS.
+- Kopf der Geräteseite: Steht ein Neustart aus, erscheint das Badge „Neustart ausstehend“, die Gründe zeigt der Hinweis beim Darüberfahren.
+
+### Geändert
+- „Aktualisieren“ in der Liste „Updates verfügbar“ startet ohne Rückfrage.
+
+### Hinweise
+- „Angemeldeter Benutzer“ (winget in der Sitzung am Bildschirm) ist auf echtem Windows noch nicht getestet. Getestet: Detailansicht, Versionen und Ausgabe mit apt.
+
 ## [0.22.1] - 2026-12-22
 
 ### Behoben

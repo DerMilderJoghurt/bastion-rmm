@@ -1,6 +1,6 @@
 @model Bastion.Server.Pages.Devices.DetailsModel
 @* Dialog „Software installieren“: winget/Chocolatey, apt/dnf/zypper/pacman, Homebrew (ab 0.22.0) *@
-<dialog class="modal apps-modal" data-apps-dialog data-base="/devices/@Model.Device.Id" data-can-uninstall="@(Model.CanUninstallSoftware ? "1" : "0")" data-os="@Model.Device.OsPlatform" aria-labelledby="apps-title">
+<dialog class="modal apps-modal" data-apps-dialog data-base="/devices/@Model.Device.Id" data-can-uninstall="@(Model.CanUninstallSoftware ? "1" : "0")" data-os="@Model.Device.OsPlatform" data-host="@Model.Device.Hostname" aria-labelledby="apps-title">
     <div class="modal-body">
         <div class="modal-head">
             <h2 id="apps-title" class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></svg> Software installieren auf @Model.Device.Hostname</h2>
@@ -15,13 +15,34 @@
             </div>
         </div>
         <nav class="tabs vm-tabs" data-apps-tabs></nav>
-        <div class="apps-search">
+        <div class="apps-search" data-apps-search>
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
             <input type="search" data-apps-q autocomplete="off" placeholder="Durchsuchen … (mindestens 2 Zeichen)" aria-label="Suchen" />
         </div>
         <div class="apps-results" data-apps-results hidden></div>
+        <div class="apps-detail" data-apps-detail hidden>
+            <button type="button" class="link-button" data-apps-back>← Abbrechen</button>
+            <div class="apps-row apps-detail-card">
+                <svg class="apps-detail-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></svg>
+                <div class="apps-info">
+                    <div><strong data-apps-detail-name></strong> <code class="fine" data-apps-detail-id></code></div>
+                    <span class="muted fine" data-apps-detail-desc></span>
+                </div>
+            </div>
+            <label class="field"><span>Version</span><select class="select" data-apps-version></select></label>
+            <label class="field"><span>Ausführen als</span><select class="select" data-apps-runas></select></label>
+            <p class="muted fine apps-runas-hint" data-apps-runas-hint></p>
+            <div class="apps-detail-foot">
+                <button type="button" class="link-button" data-apps-back>← Abbrechen</button>
+                <button type="button" class="button" data-apps-do-install><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></svg> Installieren</button>
+            </div>
+        </div>
+        <div class="apps-installs" data-apps-installs hidden>
+            <div class="apps-sep"><span>Laufende und abgeschlossene Installationen</span></div>
+            <div class="apps-install-list" data-apps-install-list></div>
+        </div>
         <div class="apps-job" data-apps-job hidden><div class="upd-bar"><span style="width:40%"></span></div><span class="fine" data-apps-job-text></span></div>
-        <div class="apps-head">
+        <div class="apps-head" data-apps-head>
             <h3 data-apps-upd-title>Updates verfügbar</h3>
             <button type="button" class="button secondary small" data-apps-refresh><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Neu laden</button>
         </div>

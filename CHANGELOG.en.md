@@ -3,6 +3,20 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.23.0] - 2026-12-22
+
+### Added
+- "Install software" dialog: the install icon opens a detail view with "Version" (default "Latest", otherwise a list of available versions for winget, Chocolatey, apt, dnf and zypper) and "Run as" (default "System (service account)", for winget also "Logged-in user" with a per-user install).
+- "Running and finished installations": every install, update and uninstall shows its package manager, status (spinner, check mark or cross) and the console output, live. The output can be expanded and collapsed, finished entries can be removed. Several jobs run one after another. When a job finishes a notification appears in the top right, even with the dialog closed.
+- "Software" tab: the "Update" column shows "↑ new version" with an "Update" button that installs the update right away and shows the output. Apps recognised by winget or Chocolatey get a badge under "Source". The column now also exists on Linux and macOS.
+- Device page header: a pending restart shows the badge "Restart pending", the reasons appear on hover.
+
+### Changed
+- "Update" in the "Updates available" list starts without asking.
+
+### Notes
+- "Logged-in user" (winget in the session at the screen) is not yet tested on real Windows. Tested: detail view, versions and output with apt.
+
 ## [0.22.1] - 2026-12-22
 
 ### Fixed

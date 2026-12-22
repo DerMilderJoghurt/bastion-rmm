@@ -1,0 +1,185 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.RegularExpressions;
+using Bastion.Agent.Channels;
+using Bastion.Shared.Contracts;
+
+namespace Bastion.Agent.Actions;
+
+/// <summary>
+/// Installationen aus dem Dialog „Software installieren“ (ab 0.23.0): Warteschlange, eine nach der anderen
+/// (winget, msiexec und Paketverwaltungen vertragen keine parallelen Läufe), mit mitgeschriebener Konsolenausgabe.
+/// </summary>
+public sealed partial class InstallJobs(ILogger logger)
+{
+    private const int MaxJobs = 8;
+    private const int MaxOutput = 12_000;
+
+    private sealed class Job
+    {
+        public required string Id, Op, Name, Package, Manager, RunAs;
+        public string? Version;
+        public string Status = "queued";
+        public readonly StringBuilder Output = new();
+        public DateTimeOffset StartedUtc = DateTimeOffset.UtcNow;
+        public DateTimeOffset? FinishedUtc;
+        public int? ExitCode;
+        public string? Message;
+    }
+
+    private readonly object _gate = new();
+    private readonly List<Job> _jobs = [];
+    private readonly SemaphoreSlim _queue = new(1, 1);
+
+    /// <summary>Wird nach jedem Auftrag aufgerufen (Updates neu einlesen).</summary>
+    public Func<Task>? Finished { get; set; }
+
+    public bool Busy { get { lock (_gate) return _jobs.Any(j => j.Status is "queued" or "running"); } }
+
+    public List<InstallJobDto> Snapshot()
+    {
+        lock (_gate)
+            return _jobs.Select(j => new InstallJobDto(j.Id, j.Op, j.Name, j.Package, j.Manager, j.Version, j.RunAs, j.Status,
+                j.Output.ToString(), j.StartedUtc, j.FinishedUtc, j.ExitCode, j.Message)).ToList();
+    }
+
+    public bool Dismiss(string id)
+    {
+        lock (_gate) return _jobs.RemoveAll(j => j.Id == id && j.Status is "ok" or "failed") > 0;
+    }
+
+    /// <summary>op = appinstall, appupgrade oder appuninstall; package = "manager:id".</summary>
+    public string Enqueue(string op, string package, string name, string? version, bool asUser)
+    {
+        var (manager, id) = package.Split(':', 2) is [var m, var p] ? (m, p) : ("", package);
+        var job = new Job
+        {
+            Id = Guid.NewGuid().ToString("N")[..12], Op = op, Name = name.Length > 0 ? name : id, Package = id, Manager = manager,
+            Version = string.IsNullOrEmpty(version) ? null : version, RunAs = asUser ? "user" : "system",
+        };
+        lock (_gate)
+        {
+            _jobs.Insert(0, job);
+            // Alte abgeschlossene Einträge fallen weg.
+            while (_jobs.Count > MaxJobs && _jobs.FindLastIndex(j => j.Status is "ok" or "failed") is var last and >= 0) _jobs.RemoveAt(last);
+        }
+        _ = Task.Run(() => RunAsync(job, package));
+        return job.Id;
+    }
+
+    private void Append(Job job, string text)
+    {
+        lock (_gate)
+        {
+            job.Output.Append(text);
+            if (job.Output.Length > MaxOutput) job.Output.Remove(0, job.Output.Length - MaxOutput);
+        }
+    }
+
+    private async Task RunAsync(Job job, string package)
+    {
+        await _queue.WaitAsync();
+        try
+        {
+            lock (_gate) { job.Status = "running"; job.StartedUtc = DateTimeOffset.UtcNow; }
+            var verb = job.Op switch { "appupgrade" => "upgrade", "appuninstall" => "uninstall", _ => "install" };
+            var (cmd, error) = await AppManagers.CommandAsync(package, verb, job.Version, job.RunAs == "user");
+            if (cmd is null) { Done(job, false, null, error); return; }
+            Append(job, $"[start] {cmd.Display} runAs={(job.RunAs == "user" ? "Benutzer" : "System")}\n");
+            int code;
+            if (job.RunAs == "user" && OperatingSystem.IsWindows()) code = await RunAsUserAsync(job, cmd);
+            else code = await RunProcessAsync(job, cmd);
+            var ok = cmd.IsOk(code);
+            Append(job, $"[ende] Exit-Code {code}\n");
+            Done(job, ok, code, ok ? null : $"{cmd.Tool} meldet {code}: {LastLine(job)}");
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Installation {Package} fehlgeschlagen", package);
+            Done(job, false, null, ex.Message);
+        }
+        finally
+        {
+            _queue.Release();
+            if (Finished is { } f) { try { await f(); } catch (Exception ex) { logger.LogDebug("Nachlauf: {Message}", ex.Message); } }
+        }
+    }
+
+    private void Done(Job job, bool ok, int? code, string? message)
+    {
+        lock (_gate) { job.Status = ok ? "ok" : "failed"; job.ExitCode = code; job.Message = message; job.FinishedUtc = DateTimeOffset.UtcNow; }
+        if (message is not null) Append(job, $"[fehler] {message}\n");
+    }
+
+    private string LastLine(Job job)
+    {
+        lock (_gate)
+            return job.Output.ToString().Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0 && !l.StartsWith("[ende]", StringComparison.Ordinal)) ?? "";
+    }
+
+    private async Task<int> RunProcessAsync(Job job, PackageCommand cmd)
+    {
+        var psi = new ProcessStartInfo(cmd.File)
+        {
+            RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, UseShellExecute = false, CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+            WorkingDirectory = OperatingSystem.IsWindows() ? Environment.SystemDirectory : "/tmp",
+        };
+        foreach (var a in cmd.Args) psi.ArgumentList.Add(a);
+        if (!OperatingSystem.IsWindows()) { psi.Environment["LC_ALL"] = "C"; psi.Environment["LANG"] = "C"; }
+        foreach (var (k, v) in cmd.Env ?? new Dictionary<string, string>()) psi.Environment[k] = v;
+        using var p = Process.Start(psi)!;
+        p.StandardInput.Close();
+        var outTask = PumpAsync(job, p.StandardOutput);
+        var errTask = PumpAsync(job, p.StandardError);
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(60));
+        try { await p.WaitForExitAsync(cts.Token); }
+        catch (OperationCanceledException) { try { p.Kill(true); } catch (InvalidOperationException) { } Append(job, "[fehler] Zeitüberschreitung nach 60 Minuten\n"); return -1; }
+        await Task.WhenAll(outTask, errTask);
+        return p.ExitCode;
+    }
+
+    private async Task PumpAsync(Job job, StreamReader reader)
+    {
+        var buffer = new char[4096];
+        int n;
+        while ((n = await reader.ReadAsync(buffer)) > 0) Append(job, Clean(new string(buffer, 0, n)));
+    }
+
+    /// <summary>winget als angemeldeter Benutzer in dessen Sitzung (Pseudo-Konsole, Ausgabe ohne Steuerzeichen).</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private async Task<int> RunAsUserAsync(Job job, PackageCommand cmd)
+    {
+        var session = Remote.Windows.Native.WTSGetActiveConsoleSessionId();
+        if (session == Remote.Windows.Native.NoConsoleSession) throw new InvalidOperationException("Es ist niemand am Bildschirm angemeldet.");
+        var cmdExe = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+        using var term = TerminalFactory.Start(cmdExe, ["/c", cmd.Tool, .. cmd.Args], Environment.SystemDirectory, 160, 40, session);
+        var buffer = new byte[8192];
+        var pump = Task.Run(async () =>
+        {
+            try { int n; while ((n = await term.Output.ReadAsync(buffer)) > 0) Append(job, Clean(Encoding.UTF8.GetString(buffer, 0, n))); }
+            catch (IOException) { }
+        });
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(60));
+        var code = await term.WaitForExitAsync(cts.Token);
+        await Task.WhenAny(pump, Task.Delay(2000));
+        return code;
+    }
+
+    [GeneratedRegex(@"\x1B\[[0-9;?]*[ -/]*[@-~]|\x1B\][^\x07]*\x07|\x1B[()][A-Z0-9]|[\x00-\x08\x0B\x0C\x0E-\x1F]")] private static partial Regex Control();
+
+    /// <summary>Steuerzeichen und Fortschrittsanimationen (winget-Spinner mit \r und \b) entfernen.</summary>
+    internal static string Clean(string text)
+    {
+        text = Control().Replace(text.Replace("\b", ""), "");
+        // Zeilen mit \r: nur der letzte Stand zählt.
+        var lines = text.Split('\n').Select(l => l.Contains('\r') ? l.Split('\r').LastOrDefault(x => x.Trim().Length > 0) ?? "" : l);
+        return string.Join('\n', lines.Where((l, i) => !IsSpinner(l)));
+    }
+
+    private static bool IsSpinner(string line)
+    {
+        var t = line.Trim();
+        return t.Length > 0 && t.Length <= 2 && t.All(c => c is '-' or '\\' or '|' or '/');
+    }
+}

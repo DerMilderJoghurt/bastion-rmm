@@ -129,4 +129,24 @@ public class VirtAndPackagesTests
         Assert.Throws<InvalidOperationException>(() => ShellChannel.Resolve("pct:abc"));
         if (!File.Exists("/usr/sbin/pct")) Assert.Throws<InvalidOperationException>(() => ShellChannel.Resolve("pct:101"));
     }
+
+    [Fact]
+    public void Winget_versions_and_console_cleanup()
+    {
+        Assert.Equal(["4.2.25", "4.2.24"], AppManagers.ParseWingetVersions("Gefunden Notepad2 [x.Notepad2]\nVersion\n-------\n4.2.25\n4.2.24\n"));
+        Assert.Equal("Fertig\nZeile 2", InstallJobs.Clean("\u001b[32mFertig\u001b[0m\n  \\ \r  - \rZeile 2"));
+        Assert.True(AppManagers.ValidVersion("1.2.3-beta+4"));
+        Assert.False(AppManagers.ValidVersion("1.0; calc"));
+    }
+
+    [Fact]
+    public async Task Apt_command_pins_version()
+    {
+        if (!OperatingSystem.IsLinux() || UnixPackages.Managers() is not ["apt"]) return;
+        var (cmd, error) = await AppManagers.CommandAsync("apt:cowsay", "install", "3.03+dfsg2-8", false);
+        Assert.Null(error);
+        Assert.Equal("cowsay=3.03+dfsg2-8", cmd!.Args[^1]);
+        Assert.Equal("cowsay", (await AppManagers.CommandAsync("apt:cowsay", "uninstall", "1.0", false)).Command!.Args[^1]);
+        Assert.NotNull((await AppManagers.CommandAsync("apt:cowsay", "install", "1;rm", false)).Error);
+    }
 }

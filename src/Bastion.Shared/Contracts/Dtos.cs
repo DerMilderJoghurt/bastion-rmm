@@ -199,6 +199,8 @@ public static class AgentActions
 
     /// <summary>Suche in winget bzw. Chocolatey: Args manager (winget, choco), q. Output: JSON-Liste von <see cref="AppVersionDto"/>.</summary>
     public const string AppSearch = "apps.search";
+    /// <summary>Verfügbare Versionen eines Pakets (ab 0.23.0). Args: manager, id.</summary>
+    public const string AppVersions = "apps.versions";
 
     /// <summary>Docker-Container. Output: JSON-Liste von <see cref="ContainerDto"/>.</summary>
     public const string DockerList = "docker.list";
@@ -267,7 +269,15 @@ public sealed record AppVersionDto(string Name, string Id, string Version, strin
 /// <summary>Stand der Updates. Job: null, scan oder install; Progress 0–100.</summary>
 public sealed record UpdateStateDto(DateTimeOffset? ScannedUtc, string? Source, IReadOnlyList<UpdateDto> Available, IReadOnlyList<UpdateDto> History,
     string? Job, int Progress, string? JobMessage, string? LastError, bool RebootPending, bool Supported,
-    IReadOnlyList<AppVersionDto>? Apps = null, IReadOnlyList<string>? Managers = null, IReadOnlyList<string>? Installable = null);
+    IReadOnlyList<AppVersionDto>? Apps = null, IReadOnlyList<string>? Managers = null, IReadOnlyList<string>? Installable = null,
+    IReadOnlyList<InstallJobDto>? Installs = null);
+
+/// <summary>
+/// Eine Installation, Aktualisierung oder Deinstallation aus dem Dialog „Software installieren“ (ab 0.23.0).
+/// Status: queued, running, ok, failed. Output = Konsolenausgabe (Ende, gekürzt).
+/// </summary>
+public sealed record InstallJobDto(string Id, string Op, string Name, string Package, string Manager, string? Version, string RunAs,
+    string Status, string Output, DateTimeOffset StartedUtc, DateTimeOffset? FinishedUtc, int? ExitCode, string? Message);
 
 /// <summary>Auslastung des Geräts. Raten in Bytes pro Sekunde, -1 = unbekannt.</summary>
 public sealed record SystemLoadDto(double Cpu, long MemoryUsed, long MemoryTotal, long DiskRead, long DiskWrite, long NetReceive, long NetSend);

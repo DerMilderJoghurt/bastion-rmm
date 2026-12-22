@@ -230,33 +230,85 @@ public static partial class UnixPackages
     /// <summary>verb = install, upgrade oder uninstall. Gibt die Fehlermeldung zurück oder null.</summary>
     public static async Task<string?> RunPackageAsync(string manager, string package, string verb)
     {
-        if (!ValidName(package)) return "Ungültiger Paketname.";
-        if (!Managers().Contains(manager)) return "Diese Paketquelle gibt es auf dem Gerät nicht.";
-        var env = new Dictionary<string, string> { ["DEBIAN_FRONTEND"] = "noninteractive" };
-        var timeout = TimeSpan.FromMinutes(30);
-        var (code, output) = manager switch
+        var (cmd, error) = await CommandAsync(manager, package, verb, null);
+        if (cmd is null) return error;
+        var (code, output) = await RunAsync(cmd.File, cmd.Args, TimeSpan.FromMinutes(30), cmd.Env?.ToDictionary());
+        return cmd.IsOk(code) ? null : $"{cmd.Tool} meldet {code}: {LastLine(output)}";
+    }
+
+    private static readonly Dictionary<string, string> AptEnv = new() { ["DEBIAN_FRONTEND"] = "noninteractive" };
+
+    /// <summary>Befehl für install, upgrade oder uninstall; version = bestimmte Version (apt, dnf, zypper), sonst die neueste.</summary>
+    public static async Task<(PackageCommand? Command, string? Error)> CommandAsync(string manager, string package, string verb, string? version)
+    {
+        if (!ValidName(package)) return (null, "Ungültiger Paketname.");
+        if (!Managers().Contains(manager)) return (null, "Diese Paketquelle gibt es auf dem Gerät nicht.");
+        var pinned = string.IsNullOrEmpty(version) || verb == "uninstall" ? null : version;
+        static bool Zero(int c) => c == 0;
+        switch (manager)
         {
-            "apt" => await RunAsync("apt-get", verb switch
+            case "apt":
+                string[] conf = ["-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"];
+                var target = pinned is null ? package : $"{package}={pinned}";
+                return (new PackageCommand("/usr/bin/apt-get", verb switch
+                {
+                    "uninstall" => ["-y", "remove", "--", package],
+                    "upgrade" when pinned is null => ["-y", .. conf, "install", "--only-upgrade", "--", package],
+                    _ => ["-y", .. conf, "install", "--", target],
+                }, "apt-get", Zero, AptEnv), null);
+            case "dnf":
+                return (new PackageCommand("/usr/bin/dnf", [verb switch { "uninstall" => "remove", "upgrade" => "upgrade", _ => "install" }, "-y", "--",
+                    pinned is null ? package : $"{package}-{pinned}"], "dnf", Zero), null);
+            case "zypper":
+                return (new PackageCommand("/usr/bin/zypper", ["-n", verb switch { "uninstall" => "remove", "upgrade" => "update", _ => "install" }, "--",
+                    pinned is null ? package : $"{package}={pinned}"], "zypper", Zero), null);
+            case "pacman":
+                // Arch kennt keine Einzel-Updates ohne Teil-Upgrade: Aktualisieren heißt dort das ganze System (-Syu).
+                return (new PackageCommand("/usr/bin/pacman", verb switch
+                {
+                    "uninstall" => ["-R", "--noconfirm", "--", package],
+                    "upgrade" => ["-Syu", "--noconfirm"],
+                    _ => ["-S", "--noconfirm", "--needed", "--", package],
+                }, "pacman", Zero), null);
+            default:
+                if (BrewPath() is not { } brew) return (null, "Homebrew ist nicht installiert.");
+                if (await BrewOwnerAsync(brew) is not { } user) return (null, "Der Besitzer der Homebrew-Installation ließ sich nicht ermitteln.");
+                string[] cask = manager == "cask" ? ["--cask"] : [];
+                return (new PackageCommand("/usr/bin/sudo", ["-u", user, "-H", "/usr/bin/env", .. BrewEnv, brew,
+                    verb switch { "uninstall" => "uninstall", "upgrade" => "upgrade", _ => "install" }, .. cask, package], "brew", Zero), null);
+        }
+    }
+
+    /// <summary>Verfügbare Versionen, neueste zuerst (apt, dnf, zypper); sonst leer = nur „Neueste“.</summary>
+    public static async Task<List<string>> VersionsAsync(string manager, string package)
+    {
+        if (!ValidName(package) || !Managers().Contains(manager)) return [];
+        switch (manager)
+        {
+            case "apt":
             {
-                "uninstall" => ["-y", "-q", "remove", "--", package],
-                "upgrade" => ["-y", "-q", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "install", "--only-upgrade", "--", package],
-                _ => ["-y", "-q", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "install", "--", package],
-            }, timeout, env),
-            "dnf" => await RunAsync("dnf", [verb switch { "uninstall" => "remove", "upgrade" => "upgrade", _ => "install" }, "-y", "--", package], timeout),
-            "zypper" => await RunAsync("zypper", ["-n", verb switch { "uninstall" => "remove", "upgrade" => "update", _ => "install" }, "--", package], timeout),
-            // Arch kennt keine Einzel-Updates ohne Teil-Upgrade: Aktualisieren heißt dort das ganze System (-Syu).
-            "pacman" => await RunAsync("pacman", verb switch
+                var (_, output) = await RunAsync("apt-cache", ["madison", "--", package], TimeSpan.FromSeconds(20));
+                return output.Split('\n').Select(l => l.Split('|')).Where(f => f.Length >= 3 && f[0].Trim() == package).Select(f => f[1].Trim()).ToList();
+            }
+            case "dnf":
             {
-                "uninstall" => ["-R", "--noconfirm", "--", package],
-                "upgrade" => ["-Syu", "--noconfirm"],
-                _ => ["-S", "--noconfirm", "--needed", "--", package],
-            }, timeout),
-            _ => await RunBrewAsync([verb switch { "uninstall" => "uninstall", "upgrade" => "upgrade", _ => "install" }, .. manager == "cask" ? new[] { "--cask" } : [], package], timeout),
-        };
-        return code == 0 ? null : $"{(manager == "cask" ? "brew" : manager)} meldet {code}: {LastLine(output)}";
+                var (_, output) = await RunAsync("dnf", ["-q", "--showduplicates", "list", "--available", "--", package], TimeSpan.FromSeconds(38));
+                return output.Split('\n').Select(l => l.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+                    .Where(f => f.Length >= 3 && f[0].StartsWith(package + ".", StringComparison.Ordinal)).Select(f => f[1].Contains(':') ? f[1][(f[1].IndexOf(':') + 1)..] : f[1]).Reverse().ToList();
+            }
+            case "zypper":
+            {
+                var (_, output) = await RunAsync("zypper", ["-q", "-n", "search", "-s", "--match-exact", "--", package], TimeSpan.FromSeconds(38));
+                return output.Split('\n').Select(l => l.Split('|').Select(c => c.Trim()).ToArray())
+                    .Where(f => f.Length >= 6 && f[1] == package && f[2] == "package").Select(f => f[3]).ToList();
+            }
+            default: return [];
+        }
     }
 
     // ---------- Homebrew ----------
+
+    private static readonly string[] BrewEnv = ["HOMEBREW_NO_AUTO_UPDATE=1", "HOMEBREW_NO_ENV_HINTS=1", "HOMEBREW_NO_INSTALL_CLEANUP=1", "NONINTERACTIVE=1"];
 
     /// <summary>Besitzer der Homebrew-Installation (brew läuft nicht als root).</summary>
     private static async Task<string?> BrewOwnerAsync(string brew)
@@ -270,8 +322,7 @@ public static partial class UnixPackages
     {
         if (BrewPath() is not { } brew) return (-1, "Homebrew ist nicht installiert.");
         if (await BrewOwnerAsync(brew) is not { } user) return (-1, "Der Besitzer der Homebrew-Installation ließ sich nicht ermitteln.");
-        return await RunAsync("/usr/bin/sudo", ["-u", user, "-H", "/usr/bin/env", "HOMEBREW_NO_AUTO_UPDATE=1", "HOMEBREW_NO_ENV_HINTS=1",
-            "HOMEBREW_NO_INSTALL_CLEANUP=1", "NONINTERACTIVE=1", brew, .. args], timeout, stdoutOnly: stdoutOnly);
+        return await RunAsync("/usr/bin/sudo", ["-u", user, "-H", "/usr/bin/env", .. BrewEnv, brew, .. args], timeout, stdoutOnly: stdoutOnly);
     }
 
     /// <summary>

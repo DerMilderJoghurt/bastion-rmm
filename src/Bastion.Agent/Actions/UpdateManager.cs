@@ -31,6 +31,24 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger)
 
     private DateTimeOffset? _appsScanned;
 
+    private InstallJobs? _installs;
+    /// <summary>Installationen aus dem Dialog mit Konsolenausgabe (ab 0.23.0).</summary>
+    private InstallJobs Installs
+    {
+        get
+        {
+            lock (_gate)
+            {
+                if (_installs is null)
+                {
+                    _installs = new InstallJobs(logger);
+                    _installs.Finished = async () => { if (!_installs.Busy) await AppScanAsync(); };
+                }
+                return _installs;
+            }
+        }
+    }
+
     public AgentActionResult State(IReadOnlyDictionary<string, string>? args = null)
     {
         // Beim ersten Öffnen gleich suchen; der Dialog „Software installieren“ braucht nur die Anwendungen.
@@ -41,7 +59,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger)
         UpdateStateDto dto;
         lock (_gate)
             dto = new UpdateStateDto(_scanned, _source, _available, _history, _job, _progress, _jobMessage, _lastError,
-                DeviceHealth.RebootReasons().Count > 0, Supported, _apps, _managers, AppManagers.Installable());
+                DeviceHealth.RebootReasons().Count > 0, Supported, _apps, _managers, AppManagers.Installable(), Installs.Snapshot());
         return new AgentActionResult(true, "", JsonSerializer.Serialize(dto, JsonSerializerOptions.Web));
     }
 
@@ -49,7 +67,9 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger)
     {
         if (!Supported) return new AgentActionResult(false, "Auf diesem Gerät gibt es keine bekannte Paketverwaltung (apt, dnf, zypper, pacman).");
         var op = args.TryGetValue("op", out var o) ? o : "";
-        if (op is not ("scan" or "install" or "appscan" or "appinstall" or "appupgrade" or "appuninstall" or "chocoinstall" or "wingetinstall" or "brewinstall")) return new AgentActionResult(false, "Unbekannte Aktion.");
+        if (op is not ("scan" or "install" or "appscan" or "appinstall" or "appupgrade" or "appuninstall" or "chocoinstall" or "wingetinstall" or "brewinstall" or "appdismiss")) return new AgentActionResult(false, "Unbekannte Aktion.");
+        if (op == "appdismiss")
+            return Installs.Dismiss(args.GetValueOrDefault("id") ?? "") ? new AgentActionResult(true, "Eintrag entfernt.") : new AgentActionResult(false, "Der Eintrag läuft noch oder ist schon weg.");
         if (op.StartsWith("app", StringComparison.Ordinal) || op is "chocoinstall" or "wingetinstall" or "brewinstall")
         {
             if (op is "chocoinstall" or "wingetinstall" && !OperatingSystem.IsWindows()) return new AgentActionResult(false, "winget und Chocolatey gibt es nur unter Windows.");
@@ -60,6 +80,19 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger)
             if (op == "chocoinstall" && AppManagers.ChocoPath() is not null) return new AgentActionResult(false, "Chocolatey ist schon installiert.");
             if (op == "wingetinstall" && !AppManagers.Installable().Contains("winget"))
                 return new AgentActionResult(false, AppManagers.WingetPath() is not null ? "winget ist schon installiert." : "winget braucht Windows 10 1809, Windows Server 2019 oder neuer.");
+            if (op is "appinstall" or "appupgrade" or "appuninstall")
+            {
+                // Mit Ausgabe in der Liste „Laufende und abgeschlossene Installationen“; mehrere Aufträge laufen nacheinander.
+                var version = args.GetValueOrDefault("version");
+                if (!AppManagers.ValidVersion(version)) return new AgentActionResult(false, "Ungültige Version.");
+                var asUser = args.GetValueOrDefault("runAs") == "user";
+                if (asUser && !(OperatingSystem.IsWindows() && id.StartsWith("winget:", StringComparison.Ordinal)))
+                    return new AgentActionResult(false, "Als angemeldeter Benutzer geht es nur mit winget unter Windows.");
+                var name = (args.GetValueOrDefault("name") ?? "").Trim();
+                if (name.Length > 120 || name.Any(char.IsControl)) name = "";
+                var jobId = Installs.Enqueue(op, id, name, version, asUser);
+                return new AgentActionResult(true, op switch { "appinstall" => "Installation gestartet.", "appupgrade" => "Aktualisierung gestartet.", _ => "Deinstallation gestartet." }, jobId);
+            }
             lock (_gate) if (_job is not null) return new AgentActionResult(false, "Es läuft gerade ein anderer Auftrag. Bitte kurz warten.");
             Start(op, op is "appscan" or "chocoinstall" or "wingetinstall" or "brewinstall" ? [] : [id]);
             return new AgentActionResult(true, op switch

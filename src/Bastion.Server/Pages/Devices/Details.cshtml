@@ -96,6 +96,11 @@
             @if (typeLabel is not null) { <span class="badge">@typeLabel</span> }
             @if (d.RemovalRequestedUtc is not null) { <span class="status removing">Wird entfernt</span> }
             @if (d.InMaintenance(DateTimeOffset.UtcNow)) { <span class="status maint">Wartung</span> }
+            @if (Model.Health?.RebootPending == true)
+            {
+                var why = Model.Health.RebootReasons is { Count: > 0 } r ? "Grund: " + string.Join(", ", r) : "Das Gerät meldet einen ausstehenden Neustart.";
+                <span class="badge reboot-badge" data-tip="@why"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0" /></svg> Neustart ausstehend</span>
+            }
         </div>
         <div class="device-sub">
             @if (Model.CurrentSite is { } site)

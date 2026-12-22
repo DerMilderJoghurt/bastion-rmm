@@ -55,6 +55,7 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.LocalUserAction => await LocalUserActions.ActionAsync(request.Args),
                 AgentActions.Updates => updates.State(request.Args),
                 AgentActions.AppSearch => await AppManagers.SearchAsync(request.Args),
+                AgentActions.AppVersions => await AppManagers.VersionsAsync(request.Args),
                 AgentActions.UpdateAction => updates.Action(request.Args),
                 _ => new AgentActionResult(false, "Diesen Auftrag kennt der Agent nicht. Ist er aktuell?"),
             };

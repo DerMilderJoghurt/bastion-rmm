@@ -77,13 +77,16 @@
     // ---- Software ----
     const SourceText = { msi: 'MSI', msi32: 'MSI (32 Bit)', exe: 'Setup', exe32: 'Setup (32 Bit)', dpkg: 'dpkg', rpm: 'rpm' };
     let offline = false;
-    // Abgleich mit winget/Chocolatey (nur Windows, nur wenn das Gerät online ist; ab 0.22.0).
-    const appsWanted = root.dataset.apps === '1';
+    // Abgleich mit der Paketverwaltung (nur wenn das Gerät online ist; ab 0.22.0, Linux/macOS und „Aktualisieren“ ab 0.23.0).
+    const appsWanted = root.dataset.apps === '1', windows = root.dataset.os === 'windows', canInstall = root.dataset.canInstall === '1';
+    const MgrName = { winget: 'Winget', choco: 'Chocolatey', apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', brew: 'Homebrew', cask: 'Homebrew' };
     let apps = null;
     const norm = v => (v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     function appMatch(s) {
         if (!apps || s.scope === 'user') return null;
         const n = norm(s.name);
+        // Linux/macOS: Software-Liste und Updates kommen aus derselben Paketdatenbank, der Name passt genau.
+        if (!windows) return apps.find(a => a.id === s.name || a.name === s.name) || null;
         return apps.find(a => { const an = norm(a.name.replace(/…$/, '')); return an === n || norm(a.id) === n || (an.length >= 8 && (n.startsWith(an) || an.startsWith(n) && n.length >= 8)); }) || null;
     }
     async function loadApps() {
@@ -97,8 +100,10 @@
         } catch { /* Spalte bleibt leer */ }
     }
     if (appsWanted && kind === 'software') loadApps();
+    // Nach einer Installation im Dialog neu abgleichen.
+    document.addEventListener('bastion:apps', e => { if (appsWanted && kind === 'software' && e.detail?.apps) { apps = e.detail.apps; render(); } });
     function renderSoftware() {
-        if (apps) items.forEach(s => { const m = appMatch(s); s.update = m ? (m.available ? 'a' : 'b') : 'c'; });
+        if (apps) items.forEach(s => { const m = appMatch(s); s.update = m ? (m.available ? 'a' : 'b') : windows ? 'c' : 'b'; });
         const q = filter.value.trim().toLowerCase(), scope = $('[data-inv-scope]').value;
         let list = items;
         if (q) list = list.filter(s => [s.name, s.publisher, s.version, s.user].some(v => (v || '').toLowerCase().includes(q)));
@@ -113,14 +118,26 @@
             area.append(s.scope === 'user' ? el('span', 'badge info', s.user ? `Benutzer ${s.user}` : 'Benutzer') : el('span', 'badge', 'Maschine'));
             const act = el('td', 'live-actions');
             if (can.uninstall && s.canUninstall && !offline) act.append(iconButton('Deinstallieren', Icons.uninstall, () => uninstall(s), 'danger'));
-            tr.append(name, td(s.version, 'muted'), td(s.publisher), area, td(fmtDate(s.installed), 'muted'), td(s.sizeBytes ? fmtBytes(s.sizeBytes) : '—', 'num'),
-                td(SourceText[s.source] || s.source, 'muted fine'));
+            const m = appsWanted ? appMatch(s) : null;
+            const src = td(SourceText[s.source] || s.source, 'muted fine');
+            // Über winget/Chocolatey erkannt: Badge statt Installationsart.
+            if (m && windows) { src.replaceChildren(el('span', 'badge brand', (MgrName[m.source] || m.source).toUpperCase())); src.title = `${MgrName[m.source] || m.source}: ${m.id} · ${SourceText[s.source] || s.source || ''}`; }
+            tr.append(name, td(s.version, 'muted'), td(s.publisher), area, td(fmtDate(s.installed), 'muted'), td(s.sizeBytes ? fmtBytes(s.sizeBytes) : '—', 'num'), src);
             if (appsWanted) {
-                const u = el('td'), m = appMatch(s);
+                const u = el('td');
                 if (!apps) u.textContent = '…';
-                else if (!m) u.append(el('span', 'badge outline', 'Nicht vergleichbar'));
-                else if (m.available) { u.append(el('span', 'badge warn', `Update ${m.available}`)); u.title = `${m.source === 'choco' ? 'Chocolatey' : 'winget'}: ${m.id}`; }
-                else { u.append(el('span', 'muted fine', 'Aktuell')); u.title = `${m.source === 'choco' ? 'Chocolatey' : 'winget'}: ${m.id}`; }
+                else if (!m && windows) u.append(el('span', 'badge outline', 'Nicht vergleichbar'));
+                else if (m?.available) {
+                    const box = el('span', 'inv-upd');
+                    box.append(el('span', 'badge upd', `↑ ${m.available}`));
+                    if (canInstall && window.bastionApps) {
+                        const b = el('button', 'button small secondary', 'Aktualisieren'); b.type = 'button';
+                        b.addEventListener('click', () => { b.disabled = true; window.bastionApps.upgrade(m.source, m.id, s.name); });
+                        box.append(b);
+                    }
+                    u.append(box); u.title = `${MgrName[m.source] || m.source}: ${m.id}`;
+                }
+                else { u.append(el('span', 'muted fine', 'Aktuell')); if (m) u.title = `${MgrName[m.source] || m.source}: ${m.id}`; }
                 tr.append(u);
             }
             tr.append(act);

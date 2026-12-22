@@ -6,7 +6,7 @@
     var refresh = "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5";
 }
 <div class="live-tab" data-inv="@tab" data-base="/devices/@d.Id"
-     data-can-uninstall="@(Model.CanUninstallSoftware ? "1" : "0")" data-can-control="@(Model.CanControlVms ? "1" : "0")" data-can-checkpoints="@(Model.CanCheckpoints ? "1" : "0")" data-can-console="@(Model.CanHyperVConsole ? "1" : "0")" data-apps="@(d.OsPlatform == "windows" && Model.Online ? "1" : "0")">
+     data-can-uninstall="@(Model.CanUninstallSoftware ? "1" : "0")" data-can-control="@(Model.CanControlVms ? "1" : "0")" data-can-checkpoints="@(Model.CanCheckpoints ? "1" : "0")" data-can-console="@(Model.CanHyperVConsole ? "1" : "0")" data-apps="@(Model.Online ? "1" : "0")" data-os="@d.OsPlatform" data-can-install="@(Model.CanInstallSoftware ? "1" : "0")">
     @Html.AntiForgeryToken()
     @if (!Model.Online && tab != "software")
     {
@@ -40,7 +40,7 @@
                         @if (tab == "software")
                         {
                             <th data-sort="name">Name</th><th data-sort="version">Version</th><th data-sort="publisher">Hersteller</th><th data-sort="user">Bereich</th>
-                            <th data-sort="installed">Installiert</th><th data-sort="sizeBytes" class="num">Größe</th><th data-sort="source">Quelle</th>@if (d.OsPlatform == "windows") { <th data-sort="update">Update</th> }<th></th>
+                            <th data-sort="installed">Installiert</th><th data-sort="sizeBytes" class="num">Größe</th><th data-sort="source">Quelle</th>@if (Model.Online) { <th data-sort="update">Update</th> }<th></th>
                         }
                         else if (tab == "roles")
                         {

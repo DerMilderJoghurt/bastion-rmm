@@ -10,6 +10,13 @@ namespace Bastion.Agent.Actions;
 /// Anwendungs-Updates unter Windows über winget und Chocolatey (ab 0.22.0); Linux und macOS siehe <see cref="UnixPackages"/>.
 /// Der Agent läuft als SYSTEM: winget wird direkt aus dem App-Installer-Paket gestartet und sieht nur maschinenweite Installationen.
 /// </summary>
+/// <summary>Ein Paket-Befehl: Programm, Argumente, Werkzeugname für Meldungen und welche Exit-Codes Erfolg bedeuten.</summary>
+public sealed record PackageCommand(string File, string[] Args, string Tool, Func<int, bool> IsOk, IReadOnlyDictionary<string, string>? Env = null)
+{
+    /// <summary>Kurzform für die erste Zeile der Ausgabe.</summary>
+    public string Display => Tool + " " + string.Join(' ', Args.Select(a => a.Contains(' ') ? $"\"{a}\"" : a));
+}
+
 public static partial class AppManagers
 {
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9.+_-]{0,127}$")] private static partial Regex PackageId();
@@ -199,31 +206,79 @@ public static partial class AppManagers
     /// <summary>Eine Anwendung aktualisieren; id = "winget:Paket.Id" oder "choco:paket". Gibt die Fehlermeldung zurück oder null.</summary>
     private static async Task<string?> RunPackageAsync(string id, string verb)
     {
+        var (cmd, error) = await CommandAsync(id, verb, null, false);
+        if (cmd is null) return error;
+        var (code, output) = await RunAsync(cmd.File, cmd.Args, TimeSpan.FromMinutes(30), cmd.Env);
+        return cmd.IsOk(code) ? null : $"{cmd.Tool} meldet {code}: {LastLine(output)}";
+    }
+
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9.+:~_-]{0,63}$")] private static partial Regex VersionPattern();
+
+    public static bool ValidVersion(string? v) => string.IsNullOrEmpty(v) || VersionPattern().IsMatch(v);
+
+    /// <summary>
+    /// Befehl für install, upgrade oder uninstall. version = bestimmte Version (sonst die neueste),
+    /// user = winget als angemeldeter Benutzer (Benutzerinstallation) statt maschinenweit.
+    /// </summary>
+    public static async Task<(PackageCommand? Command, string? Error)> CommandAsync(string id, string verb, string? version, bool user)
+    {
         var (manager, package) = id.Split(':', 2) is [var m, var p] ? (m, p) : ("", "");
-        if (UnixPackages.Names.Contains(manager)) return await UnixPackages.RunPackageAsync(manager, package, verb);
-        if (!PackageId().IsMatch(package)) return "Ungültige Kennung.";
+        if (!ValidVersion(version)) return (null, "Ungültige Version.");
+        if (UnixPackages.Names.Contains(manager)) return await UnixPackages.CommandAsync(manager, package, verb, version);
+        if (!PackageId().IsMatch(package)) return (null, "Ungültige Kennung.");
+        var ver = string.IsNullOrEmpty(version) || verb == "uninstall" ? [] : new[] { "--version", version };
         if (manager == "winget")
         {
-            if (WingetPath() is not { } winget) return "winget ist nicht installiert.";
+            if (WingetPath() is not { } winget) return (null, "winget ist nicht installiert.");
             string[] args = verb == "uninstall"
                 ? ["uninstall", "--id", package, "--exact", "--silent", "--accept-source-agreements", "--disable-interactivity"]
-                : [verb, "--id", package, "--exact", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity", "--scope", "machine"];
-            var (code, output) = await RunAsync(winget, args, TimeSpan.FromMinutes(30));
+                : [verb, "--id", package, "--exact", .. ver, "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity", "--scope", user ? "user" : "machine"];
             // 0 = ok; 0x8A15002B = kein Update nötig; 0x8A15010D/0x8A150109 = Neustart nötig.
-            return code is 0 or unchecked((int)0x8A15002B) or unchecked((int)0x8A15010D) or unchecked((int)0x8A150109) ? null : $"winget meldet {code}: {LastLine(output)}";
+            return (new PackageCommand(user ? "winget" : winget, args, "winget",
+                c => c is 0 or unchecked((int)0x8A15002B) or unchecked((int)0x8A15010D) or unchecked((int)0x8A150109)), null);
         }
         if (manager == "choco")
         {
-            if (ChocoPath() is not { } choco) return "Chocolatey ist nicht installiert.";
-            var (code, output) = await RunAsync(choco, [verb, package, "-y", "--no-progress", "-r"], TimeSpan.FromMinutes(30));
-            return code is 0 or 1641 or 3010 ? null : $"choco meldet {code}: {LastLine(output)}";
+            if (ChocoPath() is not { } choco) return (null, "Chocolatey ist nicht installiert.");
+            return (new PackageCommand(choco, [verb, package, .. ver, "-y", "--no-progress"], "choco", c => c is 0 or 1641 or 3010), null);
         }
-        return "Unbekannte Quelle.";
+        return (null, "Unbekannte Quelle.");
+    }
+
+    /// <summary>Verfügbare Versionen (neueste zuerst, höchstens 50).</summary>
+    public static async Task<AgentActionResult> VersionsAsync(IReadOnlyDictionary<string, string> args)
+    {
+        var manager = args.GetValueOrDefault("manager") ?? "";
+        var id = args.GetValueOrDefault("id") ?? "";
+        if (!ValidId($"{manager}:{id}")) return new AgentActionResult(false, "Ungültige Kennung.");
+        List<string> list = [];
+        if (manager == "winget" && WingetPath() is { } winget)
+        {
+            var (_, output) = await RunAsync(winget, ["show", "--id", id, "--exact", "--versions", "--accept-source-agreements", "--disable-interactivity"], TimeSpan.FromSeconds(38));
+            list = ParseWingetVersions(output);
+        }
+        else if (manager == "choco" && ChocoPath() is { } choco)
+        {
+            var (_, output) = await RunAsync(choco, ["search", id, "--exact", "--all-versions", "-r"], TimeSpan.FromSeconds(38));
+            list = output.Replace("\r", "").Split('\n').Select(l => l.Split('|')).Where(f => f.Length >= 2 && f[0].Equals(id, StringComparison.OrdinalIgnoreCase) && VersionPattern().IsMatch(f[1]))
+                .Select(f => f[1]).ToList();
+        }
+        else if (UnixPackages.Names.Contains(manager)) list = await UnixPackages.VersionsAsync(manager, id);
+        list = list.Distinct().Take(50).ToList();
+        return new AgentActionResult(true, $"{list.Count} Versionen", System.Text.Json.JsonSerializer.Serialize(list));
+    }
+
+    /// <summary>„winget show --versions“: Kopf, Strichlinie, dann eine Version pro Zeile.</summary>
+    internal static List<string> ParseWingetVersions(string output)
+    {
+        var lines = output.Replace("\r", "").Split('\n').Select(l => l.Contains('\b') ? l[(l.LastIndexOf('\b') + 1)..] : l).Select(l => l.Trim()).ToList();
+        var dash = lines.FindIndex(l => l.Length > 3 && l.All(c => c == '-'));
+        return dash < 0 ? [] : lines.Skip(dash + 1).Where(l => VersionPattern().IsMatch(l)).ToList();
     }
 
     private static string LastLine(string s) => s.Replace("\r", "").Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "";
 
-    private static async Task<(int Code, string Output)> RunAsync(string file, string[] args, TimeSpan timeout)
+    private static async Task<(int Code, string Output)> RunAsync(string file, string[] args, TimeSpan timeout, IReadOnlyDictionary<string, string>? env = null)
     {
         try
         {
@@ -233,6 +288,7 @@ public static partial class AppManagers
                 StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
             };
             foreach (var a in args) psi.ArgumentList.Add(a);
+            foreach (var (k, v) in env ?? new Dictionary<string, string>()) psi.Environment[k] = v;
             using var p = Process.Start(psi)!;
             var stdout = p.StandardOutput.ReadToEndAsync();
             var stderr = p.StandardError.ReadToEndAsync();

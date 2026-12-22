@@ -1137,7 +1137,7 @@ section.card + section.card { margin-top: 12px; }
 .apps-head { display: flex; align-items: center; justify-content: space-between; }
 .apps-head h3 { margin: 0; font-size: 14px; }
 .apps-list, .apps-results { display: flex; flex-direction: column; gap: 8px; }
-.apps-results { max-height: 260px; overflow: auto; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.apps-results { max-height: 220px; overflow: auto; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
 .apps-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, .02); }
 .apps-info { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .apps-info strong { overflow-wrap: anywhere; }
@@ -1165,3 +1165,40 @@ section.card + section.card { margin-top: 12px; }
 .vnc-screen { flex: 1; min-height: 0; background: #000; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; }
 .vnc-screen > div { flex: 1; }
 .vnc:fullscreen { height: 100vh; padding: 8px; background: var(--app); }
+
+/* 0.23.0: Software installieren – Detailansicht und Installationen mit Ausgabe */
+.apps-detail { display: flex; flex-direction: column; gap: 12px; }
+.apps-detail .link-button { align-self: flex-start; }
+.apps-detail-card { gap: 14px; }
+.apps-detail-icon { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--muted); stroke-width: 2; }
+.apps-detail code { color: var(--muted); }
+.apps-detail .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.apps-runas-hint { margin: -6px 0 0; }
+.apps-detail-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; }
+.apps-sep { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+.apps-sep::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.apps-install-list { display: flex; flex-direction: column; gap: 8px; }
+.apps-install { border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, .02); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.apps-install-head { display: flex; align-items: center; gap: 10px; }
+.apps-install-icon { width: 18px; height: 18px; flex: none; display: grid; place-items: center; }
+.apps-install-icon svg { width: 16px; height: 16px; fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.apps-install.ok .apps-install-icon svg { stroke: var(--ok); }
+.apps-install.failed .apps-install-icon svg { stroke: var(--bad); }
+.apps-install-badges { display: flex; gap: 6px; flex-wrap: wrap; }
+.apps-install .spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--brand) 30%, transparent); border-top-color: var(--brand-hi); animation: apps-spin .8s linear infinite; }
+@keyframes apps-spin { to { transform: rotate(360deg); } }
+.apps-output { margin: 0; max-height: 180px; overflow: auto; background: #0a0d10; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px;
+    font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; color: #c9d4dc; }
+.apps-modal { width: min(720px, calc(100vw - 32px)); }
+/* Kopf, Reiter und Suche bleiben stehen; die Listen scrollen für sich. */
+.apps-modal .modal-body { max-height: calc(100vh - 48px); }
+.apps-modal [data-apps-updates] { max-height: 240px; overflow: auto; flex: none; }
+.apps-install-list { max-height: 300px; overflow: auto; }
+.apps-row .badge, .apps-install .badge + .badge, .badge.upd { text-transform: none; letter-spacing: 0; }
+/* Reiter „Software“: Update direkt installieren */
+.badge.upd { background: color-mix(in srgb, #f97316 22%, transparent); color: #fb923c; border-color: transparent; }
+.inv-upd { display: inline-flex; align-items: center; gap: 6px; }
+/* 0.23.0: Kopf der Geräteseite – Neustart ausstehend */
+.badge.reboot-badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 600; background: color-mix(in srgb, #f97316 20%, transparent); color: #fb923c; border-color: transparent; }
+.badge.reboot-badge svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.apps-modal .modal-body > * { flex-shrink: 0; }
