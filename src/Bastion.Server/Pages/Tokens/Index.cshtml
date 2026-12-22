@@ -12,10 +12,9 @@
 <div class="page-head tokens-head">
     <div>
         <h1>Installations-Tokens</h1>
-        <p class="summary">Befristete Tokens aus „Agent installieren“. Jedes Token gilt nur für seinen Standort, bis zum Ablauf, bis zur Höchstzahl an Geräten oder bis zum Widerruf.</p>
+        <p class="summary">Befristete Tokens aus „Agent installieren“. Jedes Token gilt nur für seinen Standort, bis zum Ablauf oder bis zum Widerruf.</p>
     </div>
     <div class="tokens-actions">
-        <a class="button secondary" href="/install"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M4 7.5l8 4.5 8-4.5M12 12v9" /></svg> Agent-Pakete</a>
         @if (Model.InvalidCount > 0)
         {
             <form method="post" asp-page-handler="Purge" onsubmit="return confirm('Alle abgelaufenen, aufgebrauchten und widerrufenen Tokens entfernen?')">

@@ -34,6 +34,8 @@ public sealed partial class DetailsModel
         return RedirectToPage("Files", new { id, session = session.Id });
     }
     public IReadOnlyList<NetworkAdapterDto> Network { get; private set; } = [];
+    /// <summary>Hardware aus der Inventarisierung (ab 0.21.0), null bei älteren Agents.</summary>
+    public HardwareDto? Hardware { get; private set; }
 
     /// <summary>Gibt es überhaupt etwas im „…“-Menü?</summary>
     public bool HasMenu => CanRemove || CanInventory || CanPower || CanMessage || CanConfigure || CanMaintenance || CanUpdateAgent || CanLog || CanEdit;

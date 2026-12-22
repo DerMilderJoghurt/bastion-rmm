@@ -128,7 +128,7 @@
                         <form method="post" asp-page="Shell" asp-route-id="@d.Id" target="bastion-shell-@d.Id.ToString("N")" data-popup="1100x700">
                             @foreach (var (value, label) in win
                                 ? new[] { ("cmd", "Eingabeaufforderung (cmd)"), ("powershell", "Windows PowerShell"), ("pwsh", "PowerShell 7+ (pwsh)") }
-                                : new[] { ("bash", "bash"), ("sh", "sh"), ("pwsh", "PowerShell 7+ (pwsh)") })
+                                : new[] { ("bash", "bash"), ("sh", "sh") })
                             {
                                 <button type="submit" name="shell" value="@value" class="menu-item" disabled="@(!Model.Online)">
                                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8l4 4-4 4M11 16h8" /></svg>@label
@@ -295,18 +295,130 @@ else if (Model.Tab is "users" or "updates")
 }
 else if (Model.Tab == "hardware")
 {
-    <div class="device-grid single">
+    var hw = Model.Hardware;
+    var fw = hw?.Firmware;
+    string Fb(long b) => Bastion.Server.Pages.IndexModel.FormatBytes(b);
+    string Speed(long bps) => bps <= 0 ? "–" : bps >= 1_000_000_000 ? $"{bps / 1_000_000_000.0:0.#} Gbit/s" : $"{bps / 1_000_000.0:0} Mbit/s";
+    var nicType = new Dictionary<string, string> { ["ethernet"] = "Ethernet", ["wireless"] = "WLAN", ["tunnel"] = "Tunnel", ["other"] = "Sonstige" };
+    <div class="device-grid single hw-tab" data-hw>
         <section class="card">
-            <div class="card-head"><h2>System</h2></div>
-            <dl class="facts">
+            <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" /><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" /></svg> Firmware &amp; Mainboard</h2></div>
+            <dl class="facts right hw-facts">
                 <dt>Hersteller</dt><dd>@(d.Manufacturer ?? "–")</dd>
                 <dt>Modell</dt><dd>@(d.Model ?? "–")</dd>
                 <dt>Seriennummer</dt><dd class="mono">@(d.SerialNumber ?? "–")</dd>
-                <dt>Prozessor</dt><dd>@d.CpuModel <span class="muted">(@d.CpuCores logische Kerne)</span></dd>
-                <dt>Arbeitsspeicher</dt><dd>@Bastion.Server.Pages.IndexModel.FormatBytes(d.TotalMemoryBytes)</dd>
-                <dt>Architektur</dt><dd>@d.Architecture</dd>
+                <dt>CPU</dt><dd>@(fw?.Cpu ?? d.CpuModel)</dd>
+                <dt>CPU-Kerne (logisch)</dt><dd>@(fw?.LogicalCores > 0 ? fw.LogicalCores : d.CpuCores)</dd>
+                @if (fw is not null)
+                {
+                    <dt>CPU-Kerne (physisch)</dt><dd>@fw.PhysicalCores</dd>
+                    <dt>CPU-Sockel</dt><dd>@fw.Sockets</dd>
+                }
+                <dt>Arbeitsspeicher</dt><dd>@Fb(d.TotalMemoryBytes)</dd>
+                <dt>Architektur</dt><dd>@(fw?.Architecture ?? d.Architecture)</dd>
+                @if (fw is not null)
+                {
+                    <dt>BIOS-Hersteller</dt><dd>@(fw.BiosVendor ?? "–")</dd>
+                    <dt>BIOS-Version</dt><dd class="mono">@(fw.BiosVersion ?? "–")</dd>
+                    <dt>BIOS-Datum</dt><dd>@(DateTime.TryParse(fw.BiosDate, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var bd) ? bd.ToString("dd.MM.yyyy") : fw.BiosDate ?? "–")</dd>
+                    <dt>Mainboard-Hersteller</dt><dd>@(fw.BoardVendor ?? "–")</dd>
+                    <dt>Mainboard-Modell</dt><dd>@(fw.BoardModel ?? "–")</dd>
+                    <dt>Mainboard-Seriennummer</dt><dd class="mono">@(fw.BoardSerial ?? "–")</dd>
+                }
+                @foreach (var g in hw?.Gpus ?? [])
+                {
+                    <dt>Grafik</dt><dd>@g.Name @if (g.MemoryBytes is { } gm) { <span class="muted">(@Fb(gm))</span> } @if (g.Driver is { } gd) { <span class="muted fine">Treiber @gd</span> }</dd>
+                }
             </dl>
+            @if (hw is null)
+            {
+                <p class="muted fine hw-hint">Mehr Angaben (BIOS, Mainboard, Arbeitsspeicher, Monitore) meldet der Agent ab Version 0.21.0.</p>
+            }
         </section>
+        @if (hw?.Adapters is { Count: > 0 } nics)
+        {
+            <section class="card">
+                <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="14" width="18" height="7" rx="1" /><path d="M7 14v-4h10v4M12 10V3M7 17.5h.01M11 17.5h.01" /></svg> Netzwerkadapter <span class="count-badge">@nics.Count</span></h2></div>
+                <div class="table-scroll">
+                    <table class="devices hw-table" data-sortable>
+                        <thead><tr><th data-sort>Adapter</th><th data-sort>Typ</th><th data-sort>Status</th><th data-sort>MAC-Adresse</th><th data-sort>IP-Adressen</th><th data-sort>Gateway</th><th data-sort>DNS-Server</th><th data-sort data-num>Geschwindigkeit</th><th data-sort>DHCP</th><th data-sort data-num>Metrik</th></tr></thead>
+                        <tbody>
+                            @foreach (var n in nics)
+                            {
+                                <tr>
+                                    <td><strong>@n.Name</strong> @if (n.Primary) { <span class="badge info">Primär</span> }@if (n.Description is { } nd) { <span class="muted fine block">@nd</span> }</td>
+                                    <td>@(nicType.GetValueOrDefault(n.Type) ?? n.Type)</td>
+                                    <td><span class="badge @(n.Up ? "ok" : "")">@(n.Up ? "Aktiv" : "Inaktiv")</span></td>
+                                    <td class="mono">@(n.Mac ?? "–")</td>
+                                    <td class="mono lines">@if (n.Addresses.Count == 0) { <text>–</text> } else { @foreach (var ip in n.Addresses) { <span>@ip</span> } }</td>
+                                    <td class="mono lines">@if (n.Gateways.Count == 0) { <text>–</text> } else { @foreach (var g in n.Gateways) { <span>@g</span> } }</td>
+                                    <td class="mono lines">@if (n.Dns.Count == 0) { <text>–</text> } else { @foreach (var dn in n.Dns) { <span>@dn</span> } }</td>
+                                    <td data-value="@n.SpeedBps">@Speed(n.SpeedBps)</td>
+                                    <td>@(n.Dhcp switch { true => "Ja", false => "Nein", _ => "–" })</td>
+                                    <td data-value="@(n.Metric ?? int.MaxValue)">@(n.Metric?.ToString() ?? "–")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        }
+        @if (hw?.Memory is { } mem)
+        {
+            <section class="card">
+                <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="20" height="10" rx="1" /><path d="M6 17v3M10 17v3M14 17v3M18 17v3M6 10v4M10 10v4M14 10v4M18 10v4" /></svg> Arbeitsspeicher <span class="count-badge">@mem.Count</span></h2></div>
+                @if (mem.Count == 0)
+                {
+                    <p class="empty flat">@(d.OsPlatform == "linux" ? "Keine Angaben zu den Speicherriegeln. Unter Linux braucht der Agent dafür das Programm dmidecode." : "Keine Angaben zu den Speicherriegeln (z. B. bei virtuellen Maschinen).")</p>
+                }
+                else
+                {
+                    <div class="table-scroll">
+                        <table class="devices hw-table" data-sortable>
+                            <thead><tr><th data-sort>Slot</th><th data-sort data-num>Kapazität</th><th data-sort>Typ</th><th data-sort data-num>Takt</th><th data-sort>Hersteller</th><th data-sort>Teilenummer</th></tr></thead>
+                            <tbody>
+                                @foreach (var m in mem)
+                                {
+                                    <tr>
+                                        <td><strong>@m.Slot</strong></td>
+                                        <td data-value="@m.CapacityBytes">@Fb(m.CapacityBytes)</td>
+                                        <td>@(m.Type ?? "–")</td>
+                                        <td data-value="@(m.SpeedMhz ?? 0)">@(m.SpeedMhz is { } sp ? $"{sp} MHz" : "–")</td>
+                                        <td>@(m.Manufacturer ?? "–")</td>
+                                        <td class="mono">@(m.PartNumber ?? "–")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+        }
+        @if (hw?.Monitors is { Count: > 0 } mons)
+        {
+            <section class="card">
+                <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2" /><path d="M8 21h8M12 17v4" /></svg> Monitore <span class="count-badge">@mons.Count</span></h2></div>
+                <div class="table-scroll">
+                    <table class="devices hw-table" data-sortable>
+                        <thead><tr><th data-sort>Monitor</th><th data-sort data-num>Auflösung</th><th data-sort data-num>Bildrate</th><th data-sort>Hersteller</th><th data-sort>Anschluss</th><th data-sort>Seriennummer</th><th data-sort data-num>Diagonale</th></tr></thead>
+                        <tbody>
+                            @foreach (var m in mons)
+                            {
+                                <tr>
+                                    <td><strong>@m.Name</strong></td>
+                                    <td data-value="@((long)(m.Width ?? 0) * (m.Height ?? 0))">@(m.Width is { } w && m.Height is { } h ? $"{w} × {h}" : "–")</td>
+                                    <td data-value="@(m.RefreshHz ?? 0)">@(m.RefreshHz is { } hz ? $"{hz} Hz" : "–")</td>
+                                    <td>@(m.Manufacturer ?? "–")</td>
+                                    <td>@(m.Connection ?? "–")</td>
+                                    <td class="mono">@(m.Serial ?? "–")</td>
+                                    <td data-value="@(m.DiagonalInch ?? 0)">@(m.DiagonalInch is { } di ? di.ToString("0.#") + "\"" : "–")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        }
         <section class="card">
             <div class="card-head"><h2>Laufwerke</h2></div>
             @if (Model.Drives.Count == 0)
@@ -336,6 +448,8 @@ else if (Model.Tab == "hardware")
                 </div>
             }
         </section>
+        @if (hw?.Adapters is null)
+        {
         <section class="card">
             <div class="card-head"><h2>Netzwerk</h2></div>
             @if (Model.Network.Count == 0)
@@ -362,6 +476,9 @@ else if (Model.Tab == "hardware")
                 </div>
             }
         </section>
+        }
+        <script src="~/js/hardware.js" asp-append-version="true"></script>
+        @if (Model.Hardware is not null) { <p class="muted fine">Stand der Inventarisierung: @Local(d.HardwareUtc)</p> }
     </div>
 }
 else

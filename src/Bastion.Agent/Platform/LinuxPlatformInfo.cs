@@ -49,12 +49,8 @@ internal sealed class LinuxPlatformInfo : IPlatformInfo
     {
         string? Dmi(string name) => PlatformInfoFactory.Clean(SafeReadLines("/sys/class/dmi/id/" + name).FirstOrDefault());
 
-        // Gehäusetyp nach SMBIOS: 8, 9, 10, 14, 31, 32 = tragbar (zählt als Workstation); 17, 23, 28, 29 = Server.
-        var chassis = int.TryParse(Dmi("chassis_type"), out var c) ? c : 0;
-        var hasDesktop = Directory.Exists("/usr/share/xsessions") || Directory.Exists("/usr/share/wayland-sessions");
-        var deviceType = chassis is 8 or 9 or 10 or 14 or 31 or 32 ? "Workstation"
-            : chassis is 17 or 23 or 28 or 29 || !hasDesktop ? "Server"
-            : "Workstation";
+        // Linux-Geräte gelten in Bastion immer als Server.
+        const string deviceType = "Server";
 
         var os = ReadOsRelease();
         return new SystemDetailsDto(

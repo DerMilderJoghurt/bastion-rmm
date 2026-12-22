@@ -3,6 +3,24 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.21.0] - 2026-12-22
+
+### Neu
+- Reiter „Hardware“ ausgebaut: „Firmware & Mainboard“ mit CPU, logischen und physischen Kernen, CPU-Sockeln, Architektur, BIOS-Hersteller, -Version und -Datum, Mainboard-Hersteller, -Modell und -Seriennummer sowie der Grafikkarte. Dazu die Tabellen „Netzwerkadapter“ (Typ, Status, MAC, IPv4 und IPv6, Gateway, DNS-Server, Geschwindigkeit, DHCP, Metrik, primärer Adapter markiert), „Arbeitsspeicher“ (Slot, Kapazität, Typ, Takt, Hersteller, Teilenummer) und „Monitore“ (Auflösung, Bildrate, Hersteller, Anschluss, Seriennummer, Diagonale). Alle Tabellen lassen sich sortieren. Die Daten kommen mit der Inventarisierung.
+- Lokale Benutzer lassen sich löschen (nicht die integrierten Konten, der Benutzerordner bleibt erhalten).
+- Beim Anlegen und beim Zurücksetzen des Kennworts gibt es die Option „Kennwort läuft nie ab“, auch für AD-Benutzer auf Domänencontrollern. Die Liste zeigt solche Konten an.
+
+### Geändert
+- Linux-Geräte gelten immer als Server (über „Gerätetyp“ im „…“-Menü weiter änderbar).
+- Unter Linux bietet „Shell starten“ nur noch bash und sh an, keine PowerShell 7.
+- Im Dialog „Agent installieren“ gibt es nur noch die Gültigkeit in Tagen (0 = unbegrenzt, sonst 1 bis 365). Das Feld für die Höchstzahl an Geräten ist entfallen.
+- Auf der Seite „Installations-Tokens“ ist der Knopf „Agent-Pakete“ entfallen.
+
+### Hinweise
+- Arbeitsspeicher-Riegel unter Linux nur, wenn dmidecode installiert ist.
+- Die Hardware-Angaben unter Windows (WMI, EDID der Monitore aus der Registrierung) sind auf echtem Windows noch nicht getestet.
+- Neue Spalten in agents, die Migration läuft beim Start automatisch.
+
 ## [0.20.0] - 2026-12-22
 
 ### Neu

@@ -199,27 +199,27 @@ public sealed partial class DetailsModel
         return await LiveAsync(agent.Id, AgentActions.LocalUsers, [], ct);
     }
 
-    public async Task<IActionResult> OnPostUserAsync(Guid id, string? op, string? name, string? fullname, string? password, bool admin, bool mustchange, CancellationToken ct)
+    public async Task<IActionResult> OnPostUserAsync(Guid id, string? op, string? name, string? fullname, string? password, bool admin, bool mustchange, bool neverexpires, CancellationToken ct)
     {
         var permission = op switch
         {
             "password" or "unlock" => Permissions.LocalUsersPassword,
-            "create" or "admin" or "enable" or "disable" => Permissions.LocalUsersManage,
+            "create" or "admin" or "enable" or "disable" or "delete" => Permissions.LocalUsersManage,
             _ => null,
         };
         if (permission is null || string.IsNullOrWhiteSpace(name)) return BadRequest();
         var (agent, denied) = await AuthorizeAsync(id, permission, track: false, ct);
         if (agent is null) return denied!;
-        var args = new Dictionary<string, string> { ["op"] = op!, ["name"] = name.Trim(), ["admin"] = admin ? "1" : "0", ["mustchange"] = mustchange ? "1" : "0" };
+        var args = new Dictionary<string, string> { ["op"] = op!, ["name"] = name.Trim(), ["admin"] = admin ? "1" : "0", ["mustchange"] = mustchange ? "1" : "0", ["neverexpires"] = neverexpires ? "1" : "0" };
         if (op is "create" or "password") args["password"] = password ?? "";
         if (op == "create") args["fullname"] = fullname ?? "";
         var result = await actions.RunAsync(agent.Id, AgentActions.LocalUserAction, args, CurrentUser, ct);
         // Kennwörter nie ins Protokoll.
         var detail = Short(name) + op switch
         {
-            "create" => admin ? " (mit Admin-Rechten)" : "",
+            "create" => (admin ? " (mit Admin-Rechten)" : "") + (neverexpires ? " (Kennwort läuft nie ab)" : ""),
             "admin" => admin ? ": Admin-Rechte gegeben" : ": Admin-Rechte entzogen",
-            "password" => mustchange ? " (muss bei nächster Anmeldung ändern)" : "",
+            "password" => neverexpires ? " (läuft nie ab)" : mustchange ? " (muss bei nächster Anmeldung ändern)" : "",
             _ => "",
         };
         await audit.WriteAsync("localuser." + op, agent.Hostname, detail + (result.Ok ? "" : " – " + result.Message), ct);

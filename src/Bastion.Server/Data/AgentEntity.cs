@@ -63,7 +63,8 @@ public sealed class AgentEntity
     public string? ScheduledRestartMessage { get; set; }
 
     /// <summary>Angezeigter Gerätetyp: vom Admin gesetzt oder erkannt.</summary>
-    public string? EffectiveDeviceType => Normalize(DeviceTypeOverride ?? DeviceType);
+    // Linux zählt immer als Server, außer der Admin setzt es anders (ab 0.21.0).
+    public string? EffectiveDeviceType => Normalize(DeviceTypeOverride ?? (OsPlatform == "linux" ? "Server" : DeviceType));
 
     /// <summary>Bastion unterscheidet nur Server und Workstation.</summary>
     public static string? Normalize(string? type) => type switch { null or "" => null, "Server" => "Server", _ => "Workstation" };
@@ -80,6 +81,10 @@ public sealed class AgentEntity
     /// <summary>Dienste aus der Inventarisierung (JSON-Liste von ServiceDto) für die Anzeige, wenn das Gerät offline ist (ab 0.20.0).</summary>
     public string? ServicesJson { get; set; }
     public DateTimeOffset? ServicesUtc { get; set; }
+
+    /// <summary>Hardware-Reiter als JSON (HardwareDto; ab 0.21.0).</summary>
+    public string? HardwareJson { get; set; }
+    public DateTimeOffset? HardwareUtc { get; set; }
 
     // ---- Vom Admin gepflegt ----
     /// <summary>Fester Ansprechpartner (Bastion-Benutzer) für das Gerät.</summary>

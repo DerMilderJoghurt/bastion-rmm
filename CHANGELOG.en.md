@@ -3,6 +3,24 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.21.0] - 2026-12-22
+
+### Added
+- Extended "Hardware" tab: "Firmware & mainboard" with CPU, logical and physical cores, CPU sockets, architecture, BIOS vendor, version and date, mainboard vendor, model and serial number plus the graphics card. New tables "Network adapters" (type, status, MAC, IPv4 and IPv6, gateway, DNS servers, speed, DHCP, metric, primary adapter marked), "Memory" (slot, capacity, type, speed, manufacturer, part number) and "Monitors" (resolution, refresh rate, manufacturer, connection, serial number, diagonal). All tables are sortable. The data comes with the inventory.
+- Local users can be deleted (not the built-in accounts, the home folder is kept).
+- Creating a user and resetting a password offer "Password never expires", also for AD users on domain controllers. The list marks such accounts.
+
+### Changed
+- Linux devices always count as servers (still changeable via "Device type" in the "…" menu).
+- On Linux "Start shell" only offers bash and sh, no PowerShell 7.
+- The "Install agent" dialog only asks for the validity in days (0 = unlimited, otherwise 1 to 365). The field for a maximum number of devices was removed.
+- The "Agent packages" button on the "Install tokens" page was removed.
+
+### Notes
+- Memory modules on Linux only if dmidecode is installed.
+- The Windows hardware data (WMI, monitor EDID from the registry) has not been tested on real Windows yet.
+- New columns in agents, the migration runs automatically on start.
+
 ## [0.20.0] - 2026-12-22
 
 ### Added

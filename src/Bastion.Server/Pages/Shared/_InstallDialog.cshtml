@@ -29,10 +29,9 @@
 
         <div class="install-section">
             <h3>Gültigkeit des Tokens</h3>
-            <p class="fine">1 bis 365 Tage, danach kann sich mit diesem Token kein weiteres Gerät mehr registrieren. 0 = unbegrenzt gültig, bis du es unter „Installations-Tokens“ widerrufst.</p>
+            <p class="fine">0 oder 1 bis 365 Tage. Nach Ablauf kann sich mit diesem Token kein weiteres Gerät mehr registrieren. 0 = unbegrenzt gültig, bis du es unter „Installations-Tokens“ widerrufst.</p>
             <div class="install-limits">
                 <label class="install-days"><input type="number" min="0" max="365" value="1" data-install-days aria-label="Tage" /> <span data-install-days-label>Tage</span></label>
-                <label class="install-days"><input type="number" min="0" max="100000" value="0" data-install-uses aria-label="Höchstens Geräte" /> <span data-install-uses-label>Geräte höchstens (0 = beliebig viele)</span></label>
             </div>
         </div>
 
@@ -73,7 +72,7 @@
                 <div class="install-field"><span>Startbefehl</span><code data-install-start></code><button type="button" class="icon-button" data-copy="start" aria-label="Kopieren" data-tip="Kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg></button></div>
                 <pre class="install-script" data-install-script></pre>
             </details>
-            <p class="fine"><a href="/install">Alle Agent-Pakete und gültigen Tokens</a></p>
+            <p class="fine"><a href="/install-tokens">Alle Installations-Tokens</a></p>
         </div>
     </form>
 </dialog>

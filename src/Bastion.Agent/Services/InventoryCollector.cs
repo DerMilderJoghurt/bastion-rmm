@@ -30,7 +30,8 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             Network: Safe<IReadOnlyList<NetworkAdapterDto>?>(NetworkCollector.Collect, null),
             Health: Safe<AgentHealthDto?>(Health, null),
             Software: Safe(Bastion.Agent.Actions.SoftwareActions.Collect, null),
-            Services: Safe(Bastion.Agent.Actions.ServiceActions.Collect, null));
+            Services: Safe(Bastion.Agent.Actions.ServiceActions.Collect, null),
+            Hardware: Safe(HardwareCollector.Collect, null));
     }
 
     private AgentHealthDto Health()

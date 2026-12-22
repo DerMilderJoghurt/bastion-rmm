@@ -25,7 +25,7 @@ public sealed class ShellModel(
     public bool Windows => Device.OsPlatform.Contains("Windows", StringComparison.OrdinalIgnoreCase);
 
     public static readonly string[] WindowsShells = ["powershell", "cmd", "pwsh"];
-    public static readonly string[] UnixShells = ["bash", "sh", "pwsh"];
+    public static readonly string[] UnixShells = ["bash", "sh"];
 
     private async Task<(AgentEntity? Agent, IActionResult? Denied)> AuthorizeAsync(Guid id, CancellationToken ct)
     {

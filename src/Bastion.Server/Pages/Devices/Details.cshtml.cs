@@ -318,6 +318,12 @@ public sealed partial class DetailsModel(
                 : System.Text.Json.JsonSerializer.Deserialize<List<NetworkAdapterDto>>(agent.NetworkJson) ?? [];
         }
         catch (System.Text.Json.JsonException) { Network = []; }
+        try
+        {
+            Hardware = string.IsNullOrEmpty(agent.HardwareJson) ? null
+                : System.Text.Json.JsonSerializer.Deserialize<HardwareDto>(agent.HardwareJson, System.Text.Json.JsonSerializerOptions.Web);
+        }
+        catch (System.Text.Json.JsonException) { Hardware = null; }
         var allSites = await SiteOption.LoadAsync(db, ct);
         CurrentSite = allSites.FirstOrDefault(s => s.SiteId == agent.SiteId);
         // Zur Auswahl nur Standorte, bei deren Kunden der Benutzer Geräte bearbeiten darf.

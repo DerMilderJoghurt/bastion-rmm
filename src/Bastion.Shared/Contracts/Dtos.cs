@@ -27,7 +27,37 @@ public sealed record InventoryDto(
     IReadOnlyList<NetworkAdapterDto>? Network = null,
     AgentHealthDto? Health = null,
     IReadOnlyList<SoftwareDto>? Software = null,
-    IReadOnlyList<ServiceDto>? Services = null);
+    IReadOnlyList<ServiceDto>? Services = null,
+    HardwareDto? Hardware = null);
+
+/// <summary>Hardware-Reiter (ab 0.21.0): Firmware, Mainboard, Netzwerkadapter, Arbeitsspeicher, Monitore, Grafik.</summary>
+public sealed record HardwareDto(
+    FirmwareDto? Firmware,
+    IReadOnlyList<NicDto>? Adapters,
+    IReadOnlyList<MemoryModuleDto>? Memory,
+    IReadOnlyList<MonitorDto>? Monitors,
+    IReadOnlyList<GpuDto>? Gpus);
+
+public sealed record FirmwareDto(
+    string? Cpu, int LogicalCores, int PhysicalCores, int Sockets, string? Architecture,
+    string? BiosVendor, string? BiosVersion, string? BiosDate,
+    string? BoardVendor, string? BoardModel, string? BoardSerial);
+
+/// <param name="Type">ethernet, wireless, tunnel, loopback, other.</param>
+/// <param name="Addresses">IPv6 und IPv4 (IPv6 zuerst).</param>
+/// <param name="Dhcp">null = unbekannt.</param>
+public sealed record NicDto(
+    string Name, string? Description, string Type, bool Up, string? Mac,
+    IReadOnlyList<string> Addresses, IReadOnlyList<string> Gateways, IReadOnlyList<string> Dns,
+    long SpeedBps, bool? Dhcp, int? Metric, bool Primary);
+
+public sealed record MemoryModuleDto(string Slot, long CapacityBytes, string? Type, int? SpeedMhz, string? Manufacturer, string? PartNumber);
+
+/// <param name="Connection">VGA, DVI, HDMI, DisplayPort, intern …</param>
+/// <param name="DiagonalInch">Aus der Bildgröße im EDID.</param>
+public sealed record MonitorDto(string Name, int? Width, int? Height, int? RefreshHz, string? Manufacturer, string? Connection, string? Serial, double? DiagonalInch);
+
+public sealed record GpuDto(string Name, string? Driver, long? MemoryBytes);
 
 /// <summary>Zustand des Agents und des Geräts für die Geräteseite (ab 0.17.0).</summary>
 /// <param name="WindowsUpdate">
@@ -200,7 +230,7 @@ public sealed record VmDetailDto(VmDto Vm, string? GuestOs, string? GuestName, i
 
 /// <summary>Lokaler Benutzer des Betriebssystems. Zeiten in UTC, null = unbekannt bzw. nie.</summary>
 public sealed record LocalUserDto(string Name, string? FullName, bool Enabled, bool Admin, bool BuiltIn, DateTimeOffset? PasswordChanged,
-    DateTimeOffset? LastLogon, string? Description, bool Locked = false, string? Container = null);
+    DateTimeOffset? LastLogon, string? Description, bool Locked = false, string? Container = null, bool NeverExpires = false);
 
 /// <summary>Antwort auf <see cref="AgentActions.LocalUsers"/>. Mode: local oder ad (Domänencontroller: AD-Benutzer der Domäne).</summary>
 public sealed record LocalUsersDto(string Mode, string? Domain, IReadOnlyList<LocalUserDto> Users);

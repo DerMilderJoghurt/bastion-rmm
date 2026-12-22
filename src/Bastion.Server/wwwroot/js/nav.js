@@ -100,8 +100,7 @@
     const downloadBtn = q('[data-install-download]'), showBtn = q('[data-install-show]'), errorBox = q('[data-install-error]');
     let options = null, result = null, resultKey = '';
     const os = () => q('input[name="os"]:checked').value;
-    const usesInput = q('[data-install-uses]');
-    const key = () => `${os()}|${siteSel.value}|${daysInput.value}|${usesInput.value}`;
+    const key = () => `${os()}|${siteSel.value}|${daysInput.value}`;
 
     dialog.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => dialog.close()));
     dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
@@ -116,8 +115,7 @@
     }
     function updateButtons() {
         const d = Number(daysInput.value);
-        const u = Number(usesInput.value || '0');
-        const ok = Number.isInteger(u) && u >= 0 && !!siteSel.value && daysInput.value !== '' && d >= 0 && d <= (options?.maxDays || 365) && Number.isInteger(d);
+        const ok = !!siteSel.value && daysInput.value !== '' && d >= 0 && d <= (options?.maxDays || 365) && Number.isInteger(d);
         downloadBtn.disabled = !ok; showBtn.disabled = !ok;
         q('[data-install-days-label]').textContent = d === 0 && daysInput.value !== '' ? 'Tage (unbegrenzt gültig)' : d === 1 ? 'Tag' : 'Tage';
         if (result && resultKey !== key()) { q('[data-install-result]').hidden = true; result = null; }
@@ -150,7 +148,6 @@
     customerSel.addEventListener('change', fillSites);
     siteSel.addEventListener('change', updateButtons);
     daysInput.addEventListener('input', updateButtons);
-    usesInput.addEventListener('input', updateButtons);
     dialog.querySelectorAll('input[name="os"]').forEach(r => r.addEventListener('change', () => { updateArch(); updateButtons(); }));
 
     function showError(text) { errorBox.textContent = text; errorBox.hidden = !text; }
@@ -159,7 +156,7 @@
         showError('');
         const res = await fetch('/install?handler=Create', {
             method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token },
-            body: new URLSearchParams({ os: os(), site: siteSel.value, days: daysInput.value, uses: usesInput.value || '0' }),
+            body: new URLSearchParams({ os: os(), site: siteSel.value, days: daysInput.value}),
         });
         if (!res.ok) { showError(res.status === 403 ? 'Keine Berechtigung für diesen Kunden.' : `Fehler ${res.status}`); return null; }
         result = await res.json(); resultKey = key();

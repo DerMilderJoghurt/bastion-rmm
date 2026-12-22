@@ -110,6 +110,7 @@ public sealed class AuditLog(BastionDbContext db, IHttpContextAccessor http, Tim
         "localuser.enable" => "Benutzer aktiviert",
         "localuser.disable" => "Benutzer deaktiviert",
         "localuser.unlock" => "Benutzer entsperrt",
+        "localuser.delete" => "Benutzer gelöscht",
         "updates.scan" => "Nach Updates gesucht",
         "updates.install" => "Updates installiert",
         "install.token.revoke" => "Installations-Token widerrufen",

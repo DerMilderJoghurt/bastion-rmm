@@ -12,7 +12,7 @@ namespace Bastion.Agent.Actions;
 /// </summary>
 public static partial class LocalUserActions
 {
-    public static readonly string[] Ops = ["create", "password", "admin", "enable", "disable", "unlock"];
+    public static readonly string[] Ops = ["create", "password", "admin", "enable", "disable", "unlock", "delete"];
     public static readonly string[] AdOps = ["password", "enable", "disable", "unlock"];
     public const int MaxPassword = 127;
 
@@ -26,12 +26,12 @@ public static partial class LocalUserActions
         $dom = Get-ADDomain
         $da = @{}
         try { Get-ADGroupMember -Identity "$($dom.DomainSID.Value)-512" -Recursive | ForEach-Object { $da[$_.SID.Value] = $true } } catch { }
-        $list = foreach ($u in Get-ADUser -Filter * -Properties DisplayName, LockedOut, PasswordLastSet, LastLogonDate, Description) {
+        $list = foreach ($u in Get-ADUser -Filter * -Properties DisplayName, LockedOut, PasswordLastSet, LastLogonDate, Description, PasswordNeverExpires) {
             $rid = [int]($u.SID.Value.Split('-')[-1])
             [pscustomobject]@{
                 name = $u.SamAccountName; fullName = $(if ($u.DisplayName) { $u.DisplayName } else { $u.Name }); enabled = [bool]$u.Enabled
                 admin = [bool]$da[$u.SID.Value]; builtIn = ($rid -lt 1000); description = $u.Description; locked = [bool]$u.LockedOut
-                container = $u.DistinguishedName
+                container = $u.DistinguishedName; neverExpires = [bool]$u.PasswordNeverExpires
                 passwordChanged = $(if ($u.PasswordLastSet) { $u.PasswordLastSet.ToUniversalTime().ToString('o') } else { $null })
                 lastLogon = $(if ($u.LastLogonDate) { $u.LastLogonDate.ToUniversalTime().ToString('o') } else { $null })
             }
@@ -46,7 +46,8 @@ public static partial class LocalUserActions
         switch ($env:BASTION_ARG_OP) {
             'password' {
                 Set-ADAccountPassword -Identity $u -Reset -NewPassword (ConvertTo-SecureString $env:BASTION_ARG_PASSWORD -AsPlainText -Force)
-                if ($env:BASTION_ARG_MUSTCHANGE -eq '1') { Set-ADUser -Identity $u -ChangePasswordAtLogon $true }
+                if ($env:BASTION_ARG_NEVEREXPIRES -eq '1') { Set-ADUser -Identity $u -PasswordNeverExpires $true }
+                elseif ($env:BASTION_ARG_MUSTCHANGE -eq '1') { Set-ADUser -Identity $u -PasswordNeverExpires $false -ChangePasswordAtLogon $true }
             }
             'unlock' { Unlock-ADAccount -Identity $u }
             'enable' { Enable-ADAccount -Identity $u }
@@ -89,7 +90,7 @@ public static partial class LocalUserActions
             $rid = [int]($u.SID.Value.Split('-')[-1])
             [pscustomobject]@{
                 name = $u.Name; fullName = $u.FullName; enabled = [bool]$u.Enabled; admin = [bool]$admins[$u.SID.Value]
-                builtIn = ($rid -lt 1000); description = $u.Description
+                builtIn = ($rid -lt 1000); description = $u.Description; neverExpires = ($null -eq $u.PasswordExpires)
                 passwordChanged = $(if ($u.PasswordLastSet) { $u.PasswordLastSet.ToUniversalTime().ToString('o') } else { $null })
                 lastLogon = $(if ($u.LastLogon) { $u.LastLogon.ToUniversalTime().ToString('o') } else { $null })
             }
@@ -109,12 +110,19 @@ public static partial class LocalUserActions
                 New-LocalUser @p | Out-Null
                 Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $name -ErrorAction SilentlyContinue
                 if ($env:BASTION_ARG_ADMIN -eq '1') { Add-LocalGroupMember -Group $adminGroup -Member $name }
-                if ($env:BASTION_ARG_MUSTCHANGE -eq '1') { Set-MustChange $name }
+                if ($env:BASTION_ARG_NEVEREXPIRES -eq '1') { Set-LocalUser -Name $name -PasswordNeverExpires $true }
+                elseif ($env:BASTION_ARG_MUSTCHANGE -eq '1') { Set-MustChange $name }
             }
             'password' {
                 $pw = ConvertTo-SecureString $env:BASTION_ARG_PASSWORD -AsPlainText -Force
                 Set-LocalUser -Name $name -Password $pw
-                if ($env:BASTION_ARG_MUSTCHANGE -eq '1') { Set-MustChange $name }
+                if ($env:BASTION_ARG_NEVEREXPIRES -eq '1') { Set-LocalUser -Name $name -PasswordNeverExpires $true }
+                elseif ($env:BASTION_ARG_MUSTCHANGE -eq '1') { Set-LocalUser -Name $name -PasswordNeverExpires $false; Set-MustChange $name }
+            }
+            'delete' {
+                $u = Get-LocalUser -Name $name
+                if ([int]($u.SID.Value.Split('-')[-1]) -lt 1000) { throw 'Integrierte Konten lassen sich nicht löschen.' }
+                Remove-LocalUser -Name $name
             }
             'admin' {
                 if ($env:BASTION_ARG_ADMIN -eq '1') { Add-LocalGroupMember -Group $adminGroup -Member $name }
@@ -185,7 +193,8 @@ public static partial class LocalUserActions
             DateTimeOffset? changed = sh is not null && long.TryParse(sh[2], out var days) && days > 0 ? DateTimeOffset.UnixEpoch.AddDays(days) : null;
             var gecos = f[4].Split(',')[0];
             list.Add(new LocalUserDto(f[0], gecos.Length > 0 ? gecos : null, !locked && !noLogin, admins.Contains(f[0]) || adminGids.Contains(f[3]),
-                false, changed, lastLogins.TryGetValue(f[0], out var ll) ? ll : null, null));
+                false, changed, lastLogins.TryGetValue(f[0], out var ll) ? ll : null, null,
+                NeverExpires: sh is null || sh.Length < 5 || sh[4].Length == 0 || sh[4] == "-1" || (int.TryParse(sh[4], out var max) && max >= 99999)));
         }
         return list.OrderBy(u => u.Name, StringComparer.Ordinal).ToList();
     }
@@ -216,13 +225,17 @@ public static partial class LocalUserActions
         var name = Arg(args, "name").Trim();
         var valid = ad ? AdName().IsMatch(name) : windows ? WindowsName().IsMatch(name) : UnixName().IsMatch(name);
         if (!valid || (windows && name.Trim('.', ' ').Length == 0)) return "Ungültiger Benutzername.";
+        if (op == "delete" && (name.Equals("root", StringComparison.Ordinal) || name.Equals("Administrator", StringComparison.OrdinalIgnoreCase)))
+            return "Dieses Konto lässt sich nicht löschen.";
         env["op"] = op; env["name"] = name;
         if (op is "create" or "password")
         {
             var pw = Arg(args, "password");
             if (pw.Length is 0 or > MaxPassword || pw.Any(char.IsControl)) return "Das Kennwort ist leer, zu lang oder enthält Steuerzeichen.";
             env["password"] = pw;
-            env["mustchange"] = Arg(args, "mustchange") == "1" ? "1" : "0";
+            // „Kennwort läuft nie ab“ schließt „Kennwort bei der nächsten Anmeldung ändern“ aus.
+            env["neverexpires"] = Arg(args, "neverexpires") == "1" ? "1" : "0";
+            env["mustchange"] = Arg(args, "mustchange") == "1" && env["neverexpires"] == "0" ? "1" : "0";
         }
         if (op == "create")
         {
@@ -259,6 +272,7 @@ public static partial class LocalUserActions
             "admin" => env["admin"] == "1" ? $"„{name}“ hat jetzt Admin-Rechte." : $"„{name}“ hat keine Admin-Rechte mehr.",
             "enable" => $"„{name}“ aktiviert.",
             "unlock" => $"„{name}“ entsperrt.",
+            "delete" => $"Benutzer „{name}“ gelöscht.",
             _ => $"„{name}“ deaktiviert.",
         });
     }
@@ -272,6 +286,8 @@ public static partial class LocalUserActions
             var (code, output) = Run(file, a, input);
             return code == 0 ? null : $"{file} meldet Fehler {code}: {output.Trim()}";
         }
+        string? Expiry() => env["neverexpires"] == "1" ? Step("chage", ["-M", "-1", "--", name])
+            : env["mustchange"] == "1" ? Step("chage", ["-d", "0", "--", name]) : null;
         switch (env["op"])
         {
             case "create":
@@ -280,10 +296,15 @@ public static partial class LocalUserActions
                 create.Add("--"); create.Add(name);
                 return Step("useradd", [.. create])
                     ?? Step("chpasswd", [], $"{name}:{env["password"]}\n")
-                    ?? (env["mustchange"] == "1" ? Step("chage", ["-d", "0", "--", name]) : null)
+                    ?? Expiry()
                     ?? (env["admin"] == "1" ? Step("usermod", ["-aG", adminGroup, "--", name]) : null);
             case "password":
-                return Step("chpasswd", [], $"{name}:{env["password"]}\n") ?? (env["mustchange"] == "1" ? Step("chage", ["-d", "0", "--", name]) : null);
+                return Step("chpasswd", [], $"{name}:{env["password"]}\n") ?? Expiry();
+            case "delete":
+                // Nur echte Benutzerkonten (UID ab 1000), der Benutzerordner bleibt erhalten.
+                var entry = File.ReadLines("/etc/passwd").Select(l => l.Split(':')).FirstOrDefault(f => f.Length >= 3 && f[0] == name);
+                if (entry is null || !int.TryParse(entry[2], out var uid) || uid < 1000) return "Dieses Konto lässt sich nicht löschen.";
+                return Step("userdel", ["--", name]);
             case "admin":
                 return env["admin"] == "1" ? Step("usermod", ["-aG", adminGroup, "--", name]) : Step("gpasswd", ["-d", name, adminGroup]);
             case "enable":

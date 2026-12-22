@@ -83,6 +83,14 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("drives_json");
 
+                    b.Property<string>("HardwareJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("hardware_json");
+
+                    b.Property<DateTimeOffset?>("HardwareUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("hardware_utc");
+
                     b.Property<string>("HealthJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("health_json");

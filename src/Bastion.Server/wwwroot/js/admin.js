@@ -56,7 +56,7 @@
     const Icons = {
         key: 'M15 7a4 4 0 1 1-3.9 4.9L4 19v2h3v-2h2v-2h2l1.1-1.1A4 4 0 0 1 15 7zM16 9h.01',
         shield: 'M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z', crown: 'M3 18h18M4 8l4 4 4-7 4 7 4-4-2 10H6z',
-        start: 'M8 5v14l11-7z', stop: 'M6 6l12 12M18 6L6 18', unlock: 'M7 11V8a5 5 0 0 1 9.6-2M5 11h14v10H5z',
+        start: 'M8 5v14l11-7z', stop: 'M6 6l12 12M18 6L6 18', trash: 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', unlock: 'M7 11V8a5 5 0 0 1 9.6-2M5 11h14v10H5z',
     };
     let users = [], mode = 'local';
     const dialog = root.querySelector('[data-user-dialog]');
@@ -74,6 +74,7 @@
             const name = el('td');
             name.append(el('span', 'sw-name', u.name));
             if (u.builtIn) name.append(' ', el('span', 'badge warn', 'Built-in'));
+            if (u.neverExpires) name.append(' ', el('span', 'badge', 'Kennwort läuft nie ab'));
             if (u.description) name.title = u.description;
             const status = el('td');
             status.append(el('span', 'badge ' + (u.enabled ? 'ok' : ''), u.enabled ? 'Aktiv' : 'Deaktiviert'));
@@ -87,6 +88,7 @@
                 act.append(iconButton(u.admin ? 'Admin-Rechte entziehen' : 'Admin-Rechte geben', Icons.crown, () => userOp(u, 'admin', { admin: u.admin ? 'false' : 'true' }), u.admin ? 'on' : ''));
             if (can.manage || (mode === 'ad' && can.password))
                 act.append(u.enabled ? iconButton('Deaktivieren', Icons.stop, () => userOp(u, 'disable'), 'danger') : iconButton('Aktivieren', Icons.start, () => userOp(u, 'enable')));
+            if (mode === 'local' && can.manage && !u.builtIn) act.append(iconButton('Löschen', Icons.trash, () => userOp(u, 'delete'), 'danger'));
             tr.append(name, td(u.fullName, 'muted'));
             if (mode === 'ad') tr.append(td(u.container, 'muted fine'));
             tr.append(status, admin, td(fmtDate(u.passwordChanged), 'muted'), td(fmtTime(u.lastLogon), 'muted'), act);
@@ -96,6 +98,7 @@
     async function userOp(u, op, extra = {}) {
         const text = {
             disable: `„${u.name}“ deaktivieren? Der Benutzer kann sich danach nicht mehr anmelden.`,
+            delete: `Benutzer „${u.name}“ löschen? Das lässt sich nicht rückgängig machen. Der Benutzerordner bleibt erhalten.`,
             admin: u.admin ? `„${u.name}“ die Admin-Rechte entziehen?` : `„${u.name}“ Admin-Rechte geben?`,
         }[op];
         if (text && !confirm(text)) return;
@@ -134,12 +137,15 @@
         dialog.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => dialog.close()));
         const form = dialog.querySelector('[data-user-form]');
         dialog.querySelector('[data-pw-toggle]').addEventListener('click', () => { form.password.type = form.password.type === 'password' ? 'text' : 'password'; });
+        // Beides zugleich geht nicht: wer nie ablaufen lässt, muss es auch nicht ändern.
+        form.neverexpires.addEventListener('change', () => { if (form.neverexpires.checked) form.mustchange.checked = false; });
+        form.mustchange.addEventListener('change', () => { if (form.mustchange.checked) form.neverexpires.checked = false; });
         dialog.querySelector('[data-pw-generate]').addEventListener('click', () => { form.password.value = randomPassword(); form.password.type = 'text'; });
         form.addEventListener('submit', async e => {
             e.preventDefault();
             const btn = dialog.querySelector('[data-user-submit]'), err = dialog.querySelector('[data-user-error]');
             btn.disabled = true;
-            const params = { op: dialogOp, name: dialogOp === 'create' ? form.name.value.trim() : dialogUser.name, password: form.password.value, mustchange: form.mustchange.checked ? 'true' : 'false' };
+            const params = { op: dialogOp, name: dialogOp === 'create' ? form.name.value.trim() : dialogUser.name, password: form.password.value, mustchange: form.mustchange.checked ? 'true' : 'false', neverexpires: form.neverexpires.checked ? 'true' : 'false' };
             if (dialogOp === 'create') Object.assign(params, { fullname: form.fullname.value.trim(), admin: form.admin.checked ? 'true' : 'false' });
             const r = await post('User', params);
             btn.disabled = false;

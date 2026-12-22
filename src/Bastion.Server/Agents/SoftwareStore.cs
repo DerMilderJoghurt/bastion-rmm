@@ -22,5 +22,25 @@ public static class SoftwareStore
             StartType = Clip(s.StartType, 16)!, Description = Clip(s.Description, 400),
         }).ToList(), JsonSerializerOptions.Web);
 
+    public static string Serialize(HardwareDto h)
+    {
+        static List<string> L(IReadOnlyList<string>? l, int n, int len) => (l ?? []).Take(n).Select(x => Clip(x, len)!).ToList();
+        var f = h.Firmware;
+        return JsonSerializer.Serialize(new HardwareDto(
+            f is null ? null : f with
+            {
+                Cpu = Clip(f.Cpu, 128), Architecture = Clip(f.Architecture, 16), BiosVendor = Clip(f.BiosVendor, 64), BiosVersion = Clip(f.BiosVersion, 64),
+                BiosDate = Clip(f.BiosDate, 16), BoardVendor = Clip(f.BoardVendor, 64), BoardModel = Clip(f.BoardModel, 64), BoardSerial = Clip(f.BoardSerial, 64),
+            },
+            h.Adapters?.Take(32).Select(n => n with
+            {
+                Name = Clip(n.Name, 128)!, Description = Clip(n.Description, 128), Type = Clip(n.Type, 16)!, Mac = Clip(n.Mac, 17),
+                Addresses = L(n.Addresses, 8, 64), Gateways = L(n.Gateways, 4, 64), Dns = L(n.Dns, 6, 64),
+            }).ToList(),
+            h.Memory?.Take(64).Select(m => m with { Slot = Clip(m.Slot, 64)!, Type = Clip(m.Type, 16), Manufacturer = Clip(m.Manufacturer, 64), PartNumber = Clip(m.PartNumber, 64) }).ToList(),
+            h.Monitors?.Take(16).Select(m => m with { Name = Clip(m.Name, 64)!, Manufacturer = Clip(m.Manufacturer, 64), Connection = Clip(m.Connection, 32), Serial = Clip(m.Serial, 64) }).ToList(),
+            h.Gpus?.Take(8).Select(g => g with { Name = Clip(g.Name, 128)!, Driver = Clip(g.Driver, 64) }).ToList()), JsonSerializerOptions.Web);
+    }
+
     private static string? Clip(string? s, int max) => s is null ? null : s.Length <= max ? s : s[..max];
 }
