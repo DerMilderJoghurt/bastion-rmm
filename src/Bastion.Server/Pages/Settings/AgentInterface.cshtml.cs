@@ -22,7 +22,7 @@ public sealed class AgentInterfaceModel(BastionDbContext db, InterfaceSettings i
         (InterfaceSections.Tools, "Tools", "Öffnet Werkzeuge von Windows mit den Rechten des Benutzers"),
         (InterfaceSections.Updates, "Windows Updates", "Ausstehende Updates und Verlauf"),
         (InterfaceSections.Remote, "Fernwartung", "Zeigt, wer den Bildschirm sieht, und kann das beenden"),
-        (InterfaceSections.Vpn, "VPN", "Nur auf PCs, von denen aus schon eine Verbindung aufgebaut wurde"),
+        (InterfaceSections.Vpn, "VPN", "Nur auf PCs, von denen aus schon eine Verbindung aufgebaut wurde, nie auf Terminalservern"),
     ];
 
     /// <summary>Die Schalter einer Regel, für das globale Formular und den Dialog.</summary>
@@ -40,9 +40,9 @@ public sealed class AgentInterfaceModel(BastionDbContext db, InterfaceSettings i
         AllTags = rows.SelectMany(c => c.Tags).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
-    public async Task<IActionResult> OnPostAsync(bool enabled, bool servers, bool userUpdates, string[]? sections, CancellationToken ct)
+    public async Task<IActionResult> OnPostAsync(bool enabled, bool servers, bool terminals, bool userUpdates, string[]? sections, CancellationToken ct)
     {
-        var rule = Rule(enabled, servers, userUpdates, sections);
+        var rule = Rule(enabled, servers, terminals, userUpdates, sections);
         if (rule.ToJson() != Global.ToJson())
         {
             await interfaces.SaveAsync(db, rule, ct);
@@ -54,11 +54,11 @@ public sealed class AgentInterfaceModel(BastionDbContext db, InterfaceSettings i
         return RedirectToPage();
     }
 
-    public async Task<IActionResult> OnPostCustomerAsync(Guid id, bool own, bool enabled, bool servers, bool userUpdates, string[]? sections, CancellationToken ct)
+    public async Task<IActionResult> OnPostCustomerAsync(Guid id, bool own, bool enabled, bool servers, bool terminals, bool userUpdates, string[]? sections, CancellationToken ct)
     {
         var customer = await db.Customers.FirstOrDefaultAsync(c => c.Id == id, ct);
         if (customer is null) return NotFound();
-        var rule = own ? Rule(enabled, servers, userUpdates, sections) : null;
+        var rule = own ? Rule(enabled, servers, terminals, userUpdates, sections) : null;
         if (customer.AgentInterfaceJson != rule?.ToJson())
         {
             customer.AgentInterfaceJson = rule?.ToJson();
@@ -70,10 +70,10 @@ public sealed class AgentInterfaceModel(BastionDbContext db, InterfaceSettings i
         return RedirectToPage();
     }
 
-    private static InterfaceRule Rule(bool enabled, bool servers, bool userUpdates, string[]? sections)
-        => new InterfaceRule { Enabled = enabled, Servers = servers, UserUpdates = userUpdates, Sections = sections ?? [] }.Clean();
+    private static InterfaceRule Rule(bool enabled, bool servers, bool terminals, bool userUpdates, string[]? sections)
+        => new InterfaceRule { Enabled = enabled, Servers = servers, Terminals = terminals, UserUpdates = userUpdates, Sections = sections ?? [] }.Clean();
 
     internal static string Describe(InterfaceRule r)
-        => $"{(r.Enabled ? "ein" : "aus")}, Server: {(r.Servers ? "ja" : "nein")}, Updates installieren: {(r.UserUpdates ? "ja" : "nein")}, Bereiche: "
+        => $"{(r.Enabled ? "ein" : "aus")}, Server: {(r.Servers ? "ja" : "nein")}, Terminalserver: {(r.Terminals ? "ja" : "nein")}, Updates installieren: {(r.UserUpdates ? "ja" : "nein")}, Bereiche: "
            + (r.Sections.Count == 0 ? "keine" : string.Join(", ", Areas.Where(a => r.Sections.Contains(a.Key)).Select(a => a.Label)));
 }

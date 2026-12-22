@@ -11,9 +11,11 @@
     const selected = new Set();
     const Default = () => ({ quick: [], q: '', tag: '', sort: 'status', dir: 1, page: 1, cols: {} });
     let state = Object.assign(Default(), load(StateKey) || {});
+    let tile = null; // Geräte hinter einer Kachel im Cockpit, siehe unten
 
     function load(key) { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } }
-    function save() { try { localStorage.setItem(StateKey, JSON.stringify({ ...state, page: 1 })); } catch { } }
+    // Mit einer Kachel aus dem Cockpit bleiben die eigenen Filter unberührt.
+    function save() { if (tile) return; try { localStorage.setItem(StateKey, JSON.stringify({ ...state, page: 1 })); } catch { } }
 
     const statusOf = r => r.removing ? 'Wird entfernt' : r.maintenance ? 'Wartung' : r.state?.levelLabel ? `Offline (${r.state.levelLabel})` : r.state?.label ?? (r.online ? 'Online' : 'Offline');
     const text = {
@@ -75,7 +77,14 @@
         history.replaceState(null, '', location.pathname + location.search.replace(/[?&]quick=[^&]*/, '').replace(/^&/, '?'));
     }
 
+    // Kachel im Cockpit: /?tile=<Kachel> zeigt genau die Geräte dahinter. Gilt nur für diesen Aufruf, nicht für die gespeicherten Filter.
+    const tileKey = new URLSearchParams(location.search).get('tile');
+    if (tileKey) tile = { title: '', ids: new Set() };
+    if (tile) state = Default();
+    const dropTile = () => { tile = null; history.replaceState(null, '', location.pathname); };
+
     function passes(r, skipCol) {
+        if (tile && !tile.ids.has(r.id)) return false;
         if (state.quick.includes('workstation') && state.quick.includes('server')) { if (!(Quick.workstation(r) || Quick.server(r))) return false; }
         else for (const q of state.quick) if (q === 'workstation' || q === 'server') { if (!Quick[q](r)) return false; }
         for (const q of state.quick) if (q !== 'workstation' && q !== 'server' && Quick[q] && !Quick[q](r)) return false;
@@ -113,6 +122,9 @@
             if (q === 'warning') b.hidden = !state.quick.includes(q) && !rows.some(Quick.warning);
             b.querySelector('[data-count]').textContent = `(${rows.filter(Quick[q]).length})`;
         });
+        const chip = $('[data-tile-chip]');
+        chip.hidden = !tile?.title;
+        if (tile) { chip.querySelector('[data-tile-name]').textContent = tile.title; chip.querySelector('[data-tile-count]').textContent = `(${rows.filter(r => tile.ids.has(r.id)).length})`; }
         $('[data-dev-q]').value = state.q;
         $('[data-dev-tag]').value = state.tag;
         document.querySelectorAll('th[data-col]').forEach(th => {
@@ -277,6 +289,9 @@
         state.quick = state.quick.includes(q) ? state.quick.filter(x => x !== q) : [...state.quick, q];
         state.page = 1; save(); render();
     }));
+    $('[data-tile-chip]').addEventListener('click', () => { dropTile(); state = Object.assign(Default(), load(StateKey) || {}); render(); });
+    if (tile) fetch(`/?handler=Tile&key=${encodeURIComponent(tileKey)}`).then(r => r.ok ? r.json() : Promise.reject()).then(t => { if (tile) { tile = { title: t.title, ids: new Set(t.ids) }; render(); } },
+        () => { dropTile(); render(); window.bastionToast('Die Geräte zu dieser Kachel konnten nicht geladen werden.', 'error'); });
     let qt = 0;
     $('[data-dev-q]').addEventListener('input', e => { clearTimeout(qt); qt = setTimeout(() => { state.q = e.target.value.trim(); state.page = 1; save(); render(); }, 120); });
     $('[data-dev-tag]').addEventListener('change', e => { state.tag = e.target.value; state.page = 1; save(); render(); });
@@ -291,7 +306,7 @@
         location.href = '/' + (v.startsWith('c:') ? '?customer=' + v.slice(2) : v.startsWith('s:') ? '?site=' + v.slice(2) : v === 'none' ? '?site=none' : '');
     });
     $('[data-dev-reset]').addEventListener('click', () => {
-        state = Default(); save(); selected.clear(); render();
+        dropTile(); state = Default(); save(); selected.clear(); render();
         if (root.dataset.filter) location.href = '/';
     });
     $('[data-dev-refresh]').addEventListener('click', () => refresh(true));

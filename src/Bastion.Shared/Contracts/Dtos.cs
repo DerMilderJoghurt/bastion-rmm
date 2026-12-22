@@ -31,7 +31,8 @@ public sealed record InventoryDto(
     HardwareDto? Hardware = null,
     LocalUsersDto? Users = null,
     IReadOnlyList<RoleDto>? Roles = null,
-    IReadOnlyDictionary<string, string>? Snapshots = null);
+    IReadOnlyDictionary<string, string>? Snapshots = null,
+    IReadOnlyList<BitLockerVolumeDto>? BitLocker = null);
 
 /// <summary>Hardware-Reiter (ab 0.21.0): Firmware, Mainboard, Netzwerkadapter, Arbeitsspeicher, Monitore, Grafik.</summary>
 public sealed record HardwareDto(
@@ -79,6 +80,7 @@ public sealed record GpuDto(string Name, string? Driver, long? MemoryBytes);
 /// <param name="AppUpdateList">Ausstehende Software-Updates aus winget, Chocolatey und Homebrew (ohne Windows-/Linux-System-Updates; ab 0.42.0).</param>
 /// <param name="OsUpdateList">Ausstehende Windows-Updates (nur Windows; ab 0.44.0), null = noch nicht gesucht.</param>
 /// <param name="TerminalServer">Rolle „Remotedesktop-Sitzungshost“ installiert (ab 0.46.0).</param>
+/// <param name="FailedServices">Dienste mit Autostart, die mit einem Fehler beendet sind (ab Agent 0.54.0).</param>
 public sealed record AgentHealthDto(
     string? WindowsUpdate,
     bool? RebootPending,
@@ -92,7 +94,18 @@ public sealed record AgentHealthDto(
     int? AppUpdates = null,
     IReadOnlyList<AppVersionDto>? AppUpdateList = null,
     IReadOnlyList<UpdateDto>? OsUpdateList = null,
-    bool? TerminalServer = null);
+    bool? TerminalServer = null,
+    SecurityStatusDto? Security = null,
+    IReadOnlyList<string>? FailedServices = null);
+
+/// <summary>Virenschutz und Verschlüsselung (nur Windows; ab Agent 0.54.0).</summary>
+/// <param name="BitLocker">BitLocker schützt das Systemlaufwerk; null = unbekannt.</param>
+/// <param name="FullScanUtc">Ende des letzten vollständigen Scans von Microsoft Defender.</param>
+public sealed record SecurityStatusDto(IReadOnlyList<AntivirusDto> Antivirus, bool? BitLocker, DateTimeOffset? FullScanUtc);
+
+/// <param name="Active">Der Schutz läuft.</param>
+/// <param name="Outdated">Signaturen älter als 48 Stunden bzw. laut Windows veraltet; null = unbekannt.</param>
+public sealed record AntivirusDto(string Name, bool Active, bool? Outdated, DateTimeOffset? SignaturesUtc);
 
 /// <summary>Sitzung auf einem Terminalserver (ab 0.46.0).</summary>
 /// <param name="State">"active", "connected", "disconnected" oder "other".</param>

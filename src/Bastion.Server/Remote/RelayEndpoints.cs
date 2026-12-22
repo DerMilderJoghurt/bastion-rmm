@@ -128,6 +128,15 @@ public static class RelayEndpoints
     internal static string Duration(TimeSpan t)
         => t.TotalHours >= 1 ? $"{(int)t.TotalHours} h {t.Minutes} min" : t.TotalMinutes >= 1 ? $"{t.Minutes} min {t.Seconds} s" : $"{Math.Max(0, t.Seconds)} s";
 
+    /// <summary>Liest „Dauer …“ aus dem Activity Feed zurück; null, wenn keine Dauer dasteht.</summary>
+    internal static TimeSpan? ParseDuration(string details)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(details, @"^Dauer (?:(\d+) h )?(?:(\d+) min)? ?(?:(\d+) s)?$");
+        if (!m.Success || details == "Dauer ") return null;
+        int Part(int i) => m.Groups[i].Success ? int.Parse(m.Groups[i].Value, System.Globalization.CultureInfo.InvariantCulture) : 0;
+        return new TimeSpan(Part(1), Part(2), Part(3));
+    }
+
     private static async Task AgentAsync(Guid id, HttpContext http, RemoteSessionStore store, ILogger<RemoteSession> logger)
     {
         if (!http.WebSockets.IsWebSocketRequest) { http.Response.StatusCode = 400; return; }

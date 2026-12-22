@@ -30,15 +30,6 @@ public class DeviceViewsTests
     }
 
     [Fact]
-    public void CockpitTiles_OnlyKnownOnes()
-    {
-        Assert.Equal(["online", "removed"], CockpitTiles.Clean(["removed", "<script>", "online", "online"]));
-        Assert.Null(CockpitTiles.Parse(null));
-        Assert.Null(CockpitTiles.Parse("{kaputt"));
-        Assert.Empty(CockpitTiles.Parse("[]")!);
-    }
-
-    [Fact]
     public void Columns_OnlyKnownKeyShapes()
     {
         var id = Guid.NewGuid();

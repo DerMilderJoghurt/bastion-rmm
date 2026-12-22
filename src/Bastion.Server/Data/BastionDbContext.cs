@@ -16,6 +16,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<AvailabilityEntity> Availability => Set<AvailabilityEntity>();
     public DbSet<UserEntity> Users => Set<UserEntity>();
     public DbSet<RoleEntity> Roles => Set<RoleEntity>();
+    public DbSet<BitLockerKeyEntity> BitLockerKeys => Set<BitLockerKeyEntity>();
+    public DbSet<UpdateEventEntity> UpdateEvents => Set<UpdateEventEntity>();
     public DbSet<AgentSnapshotEntity> AgentSnapshots => Set<AgentSnapshotEntity>();
     public DbSet<PermissionGrantEntity> PermissionGrants => Set<PermissionGrantEntity>();
     public DbSet<PasskeyEntity> Passkeys => Set<PasskeyEntity>();
@@ -224,6 +226,27 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasKey(x => new { x.AgentId, x.Kind });
             e.Property(x => x.Kind).HasMaxLength(32);
             e.Property(x => x.DataJson).HasColumnType("jsonb").IsRequired();
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<BitLockerKeyEntity>(e =>
+        {
+            e.ToTable("bitlocker_keys");
+            e.HasIndex(x => new { x.AgentId, x.Drive, x.KeyId }).IsUnique();
+            e.Property(x => x.Drive).HasMaxLength(8);
+            e.Property(x => x.KeyId).HasMaxLength(40);
+            e.Property(x => x.Label).HasMaxLength(64);
+            e.Property(x => x.Method).HasMaxLength(32);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<UpdateEventEntity>(e =>
+        {
+            e.ToTable("update_events");
+            e.HasKey(x => new { x.AgentId, x.Source, x.UpdateId, x.AtUtc });
+            e.HasIndex(x => x.AtUtc);
+            e.Property(x => x.Source).HasMaxLength(16);
+            e.Property(x => x.UpdateId).HasMaxLength(128);
+            e.Property(x => x.Title).HasMaxLength(300);
+            e.Property(x => x.Severity).HasMaxLength(32);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<PermissionGrantEntity>(e =>

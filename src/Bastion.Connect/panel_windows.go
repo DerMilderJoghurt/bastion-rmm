@@ -155,17 +155,21 @@ func runPanel() int {
 func (w *panelWindow) follow() {
 	exe, _ := os.Executable()
 	last := time.Now()
+	shared := true // bis der Agent etwas anderes sagt
 	for {
-		w.watcher.look()
 		state, ok := w.refresh()
 		if ok {
 			last = time.Now()
+			shared = state.Shared
 			if state.Quit || (state.Program != "" && !strings.EqualFold(filepath.Clean(state.Program), filepath.Clean(exe))) {
 				break
 			}
 			w.post(func() { w.icon.show(w.tip(), "", "") })
 		} else if time.Since(last) > 30*time.Second {
 			break
+		}
+		if !shared {
+			w.watcher.look()
 		}
 		pause := 4 * time.Second
 		if visible, _, _ := pIsVisible.Call(uintptr(w.hwnd)); visible != 0 {

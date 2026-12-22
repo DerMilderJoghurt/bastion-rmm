@@ -331,6 +331,7 @@ public sealed partial class DetailsModel(
         CanSeeCustomers = access.HasAny(Permissions.CustomersView);
         CanInventory = access.Has(Permissions.DevicesInventory, customer);
         CanPower = access.Has(Permissions.DevicesPower, customer);
+        CanBitLocker = agent.OsPlatform == "windows" && access.Has(Permissions.BitLockerView, customer);
         CanMessage = access.Has(Permissions.DevicesMessage, customer);
         CanConfigure = access.Has(Permissions.DevicesConfigure, customer);
         CanMaintenance = access.Has(Permissions.DevicesMaintenance, customer);
@@ -388,6 +389,7 @@ public sealed partial class DetailsModel(
         // Zur Auswahl nur Standorte, bei deren Kunden der Benutzer Geräte bearbeiten darf.
         SiteOptions = allSites.Where(s => access.Has(Permissions.DevicesEdit, s.CustomerId) || s.SiteId == agent.SiteId).ToList();
         CanUnassign = access.HasGlobal(Permissions.DevicesEdit);
+        if (CanRemove && agent.OsPlatform == "windows") StoredBitLockerKeys = await db.BitLockerKeys.CountAsync(k => k.AgentId == agent.Id && k.Secret != null, ct);
         if (CanPower && !Online) await LoadWakeHelpersAsync(agent, allSites, ct);
 
         var now = DateTimeOffset.UtcNow;

@@ -549,6 +549,69 @@ namespace Bastion.Server.Data.Migrations
                     b.ToTable("agent_availability", (string)null);
                 });
 
+            modelBuilder.Entity("Bastion.Server.Data.BitLockerKeyEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<bool>("Current")
+                        .HasColumnType("boolean")
+                        .HasColumnName("current");
+
+                    b.Property<string>("Drive")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("drive");
+
+                    b.Property<DateTimeOffset>("FirstSeenUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_seen_utc");
+
+                    b.Property<string>("KeyId")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("key_id");
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("label");
+
+                    b.Property<DateTimeOffset>("LastSeenUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_seen_utc");
+
+                    b.Property<string>("Method")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("method");
+
+                    b.Property<bool?>("Protected")
+                        .HasColumnType("boolean")
+                        .HasColumnName("protected");
+
+                    b.Property<string>("Secret")
+                        .HasColumnType("text")
+                        .HasColumnName("secret");
+
+                    b.HasKey("Id")
+                        .HasName("pk_bitlocker_keys");
+
+                    b.HasIndex("AgentId", "Drive", "KeyId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_bitlocker_keys_agent_id_drive_key_id");
+
+                    b.ToTable("bitlocker_keys", (string)null);
+                });
+
             modelBuilder.Entity("Bastion.Server.Data.CustomFieldCategoryEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1283,6 +1346,58 @@ namespace Bastion.Server.Data.Migrations
                     b.ToTable("sites", (string)null);
                 });
 
+            modelBuilder.Entity("Bastion.Server.Data.UpdateEventEntity", b =>
+                {
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<string>("Source")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("UpdateId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("update_id");
+
+                    b.Property<DateTimeOffset>("AtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at_utc");
+
+                    b.Property<bool>("NewPackage")
+                        .HasColumnType("boolean")
+                        .HasColumnName("new_package");
+
+                    b.Property<bool>("Ok")
+                        .HasColumnType("boolean")
+                        .HasColumnName("ok");
+
+                    b.Property<DateTimeOffset?>("ReleasedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_utc");
+
+                    b.Property<string>("Severity")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("severity");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("title");
+
+                    b.HasKey("AgentId", "Source", "UpdateId", "AtUtc")
+                        .HasName("pk_update_events");
+
+                    b.HasIndex("AtUtc")
+                        .HasDatabaseName("ix_update_events_at_utc");
+
+                    b.ToTable("update_events", (string)null);
+                });
+
             modelBuilder.Entity("Bastion.Server.Data.UserComputerEntity", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -1323,9 +1438,9 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("audit_views_json");
 
-                    b.Property<string>("CockpitHiddenJson")
+                    b.Property<string>("CockpitJson")
                         .HasColumnType("text")
-                        .HasColumnName("cockpit_hidden_json");
+                        .HasColumnName("cockpit_json");
 
                     b.Property<DateTimeOffset>("CreatedUtc")
                         .HasColumnType("timestamp with time zone")
@@ -1512,6 +1627,16 @@ namespace Bastion.Server.Data.Migrations
                         .HasConstraintName("fk_agent_availability_agents_agent_id");
                 });
 
+            modelBuilder.Entity("Bastion.Server.Data.BitLockerKeyEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.AgentEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_bitlocker_keys_agents_agent_id");
+                });
+
             modelBuilder.Entity("Bastion.Server.Data.CustomFieldEntity", b =>
                 {
                     b.HasOne("Bastion.Server.Data.CustomFieldCategoryEntity", null)
@@ -1620,6 +1745,16 @@ namespace Bastion.Server.Data.Migrations
                         .HasConstraintName("fk_sites_customers_customer_id");
 
                     b.Navigation("Customer");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.UpdateEventEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.AgentEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_update_events_agents_agent_id");
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.UserComputerEntity", b =>

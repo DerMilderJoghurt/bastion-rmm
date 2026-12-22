@@ -73,6 +73,19 @@ public class AgentInterfaceTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true, false, "0.54.0", false)]
+    [InlineData(false, true, "0.54.0", true)]
+    [InlineData(false, true, "0.53.0", false)] // ältere Agents zeigten dort ein VPN, das allen gehört
+    public void Terminal_servers_follow_only_their_own_switch(bool servers, bool terminals, string version, bool shown)
+    {
+        var rule = new InterfaceRule { Enabled = true, Servers = servers, Terminals = terminals, UserUpdates = true };
+        var agent = new AgentEntity { OsPlatform = "windows", DeviceType = "Server", AgentVersion = version, HealthJson = HealthStore.Serialize(new AgentHealthDto(null, null, null, null, TerminalServer: true)) };
+        Assert.Equal(shown, rule.AppliesTo(agent));
+        // Auch mit umgestelltem Gerätetyp installiert dort kein Benutzer Updates.
+        Assert.False(rule.AllowsUpdates(new AgentEntity { OsPlatform = "windows", DeviceType = "Server", DeviceTypeOverride = "Workstation", AgentVersion = version, HealthJson = agent.HealthJson }));
+    }
+
+    [Theory]
     [InlineData("windows", "x64", "0.53.0", true)]
     [InlineData("windows", "x64", "0.52.0", false)]
     [InlineData("windows", "arm64", "0.53.0", false)]

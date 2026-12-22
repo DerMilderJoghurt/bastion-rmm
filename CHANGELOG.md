@@ -3,6 +3,32 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.55.0] - 2026-12-22
+
+Agent-Version: 0.54.0, Bastion Connect: 1.3.1
+
+### Neu
+- **Cockpit selbst zusammenstellen**: „Anpassen“ öffnet einen Bearbeitungsmodus. Kacheln am Griff ziehen (oder mit den Pfeiltasten verschieben), mit dem X entfernen, mit „Kachel hinzufügen“ dazuholen. Zurücksetzen, Abbrechen und Speichern stehen oben. Die Auswahl gilt je Benutzer in jedem Browser.
+- **66 Kacheln** in neun Gruppen mit Suche: Verfügbarkeit, Windows-Updates, installierte Programme und Pakete, Virenschutz, fehlgeschlagene Dienste, Speicher, BitLocker, Anmeldungen, Fernwartung und Inventar. Bei den meisten öffnet ein Klick genau die Geräte hinter der Zahl.
+- **BitLocker-Wiederherstellungsschlüssel**: Im „…“-Menü und im Rechtsklickmenü von Windows-Geräten unter „Sicherheit“. Je Laufwerk stehen dort Schutz, Verschlüsselung, Schlüssel-ID und der verdeckte Schlüssel zum Anzeigen und Kopieren. Die Schlüssel kommen mit dem Inventar und sind auch für Geräte da, die offline sind. Ältere Schlüssel eines Laufwerks bleiben mit Datum erhalten.
+- Der Agent meldet Virenschutz mit Signaturstand, den BitLocker-Status, fehlgeschlagene Dienste und den Update-Verlauf auch auf macOS und mit dnf.
+
+- **Agent-Oberfläche auf Terminalservern**: eigener Schalter unter Einstellungen → „Agent-Oberfläche“, global und je Kunde. Jeder angemeldete Benutzer bekommt sein eigenes Symbol und sieht nur Fernwartungen auf seinem eigenen Bildschirm.
+
+### Geändert
+- Für Terminalserver zählt nur noch ihr eigener Schalter, nicht mehr der für Server. Den Bereich „VPN“ gibt es dort nicht, weil ein VPN für alle angemeldeten Benutzer gälte.
+
+### Sicherheit
+- Neues Recht „BitLocker-Schlüssel ansehen“, je Kunde vergebbar. Nach dem Update hat es nur der Vollzugriff.
+- BitLocker-Schlüssel liegen verschlüsselt in der Datenbank. Der Browser bekommt einen Schlüssel erst auf Klick, und jedes Anzeigen und Kopieren steht im Activity Feed (ohne den Schlüssel). In Logs, Suche, Export und Agent-Fenster erscheinen sie nie. Wer eine vollständige Sicherung der Datenbank hat, kann sie trotzdem entschlüsseln, deshalb Sicherungen gut schützen.
+- Beim Entfernen eines Geräts werden seine Schlüssel mit gelöscht. Der Dialog weist darauf hin.
+
+### Hinweis zum Update
+- Das Agent-Fenster ist auf Terminalservern nach dem Update aus, auch wenn es bisher über den Schalter für Server an war.
+- Virenschutz, BitLocker und fehlgeschlagene Dienste brauchen Agent 0.54.0. Bis zum ersten Inventar zeigen die Kacheln „–“.
+- Installierte System-Updates sammelt Bastion erst ab diesem Update dauerhaft. Schweregrad und Dauer bis zur Installation gibt es nur für Updates, die vorher als offen gemeldet waren.
+- Ohne Kachel bleiben vorerst Alarme, Backup, Jobs, automatische Updates, CVEs und eine Integritätsbewertung, weil Bastion dafür noch keine Daten hat.
+
 ## [0.54.0] - 2026-12-22
 
 Agent-Version: 0.53.0, Bastion Connect: 1.3.0

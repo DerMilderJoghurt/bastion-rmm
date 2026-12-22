@@ -37,6 +37,7 @@
         form.elements.own.value = tr.dataset.own ? 'true' : 'false';
         form.elements.enabled.checked = rule.enabled;
         form.elements.servers.checked = rule.servers;
+        form.elements.terminals.checked = rule.terminals;
         form.elements.userUpdates.checked = rule.userUpdates;
         form.querySelectorAll('[name="sections"]').forEach(c => { c.checked = rule.sections.includes(c.value); });
         dim(form);

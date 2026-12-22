@@ -3,8 +3,10 @@
 <label class="ui-switch"><span><strong>Agent-Fenster anzeigen</strong><span class="muted fine">Benutzer sehen ein Symbol neben der Uhr und können das Fenster öffnen.</span></span>
     <span class="asg-switch"><input type="checkbox" role="switch" name="enabled" value="true" checked="@Model.Rule.Enabled" data-ui-enabled /><span class="asg-switch-track"></span></span></label>
 <div data-ui-rest>
-    <label class="ui-switch"><span><strong>Auch auf Servern</strong><span class="muted fine">Auf Terminalservern sieht dann jeder angemeldete Benutzer das Symbol.</span></span>
+    <label class="ui-switch"><span><strong>Auch auf Servern</strong><span class="muted fine">Für Windows Server, die keine Terminalserver sind.</span></span>
         <span class="asg-switch"><input type="checkbox" role="switch" name="servers" value="true" checked="@Model.Rule.Servers" /><span class="asg-switch-track"></span></span></label>
+    <label class="ui-switch"><span><strong>Auf Terminalservern</strong><span class="muted fine">Jeder angemeldete Benutzer bekommt sein eigenes Symbol und Fenster. Hier zählt nur dieser Schalter, nicht der für Server.</span></span>
+        <span class="asg-switch"><input type="checkbox" role="switch" name="terminals" value="true" checked="@Model.Rule.Terminals" /><span class="asg-switch-track"></span></span></label>
     <h3 class="ui-areas-title">Sichtbare Bereiche</h3>
     <div class="ui-areas">
         @foreach (var a in AgentInterfaceModel.Areas)

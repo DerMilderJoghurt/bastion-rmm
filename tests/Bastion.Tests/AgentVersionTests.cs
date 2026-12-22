@@ -48,10 +48,10 @@ public class AgentVersionTests
     }
 
     [Theory]
-    [InlineData("windows", "Server", "0.45.1", "Starttyp von Diensten|Terminalserver|Gespeicherter Stand in allen Reitern|Herunterfahren ankündigen|SSH, RDP und VPN|Öffentliche IP selbst ermitteln")]
-    [InlineData("windows", "Laptop", "0.46.0", "Herunterfahren ankündigen|SSH, RDP und VPN|Öffentliche IP selbst ermitteln|Eigenen PC für VPN selbst erkennen")]
+    [InlineData("windows", "Server", "0.45.1", "Starttyp von Diensten|Terminalserver|Gespeicherter Stand in allen Reitern|Herunterfahren ankündigen|SSH, RDP und VPN|Öffentliche IP selbst ermitteln|Virenschutz und BitLocker melden|Fehlgeschlagene Dienste melden")]
+    [InlineData("windows", "Laptop", "0.46.0", "Herunterfahren ankündigen|SSH, RDP und VPN|Öffentliche IP selbst ermitteln|Eigenen PC für VPN selbst erkennen|Virenschutz und BitLocker melden|Fehlgeschlagene Dienste melden")]
     [InlineData("macos", "Laptop", "0.46.0", "SSH, RDP und VPN|Öffentliche IP selbst ermitteln")]
-    [InlineData("linux", "Server", "0.47.0", "SSH, RDP und VPN|Öffentliche IP selbst ermitteln")]
+    [InlineData("linux", "Server", "0.47.0", "SSH, RDP und VPN|Öffentliche IP selbst ermitteln|Fehlgeschlagene Dienste melden")]
     [InlineData("windows", "Server", "", "")]
     public void Fehlende_Funktionen_je_Geraet(string os, string type, string version, string expected)
         => Assert.Equal(expected, string.Join('|', AgentFeatures.MissingFor(new AgentEntity { OsPlatform = os, DeviceType = type, AgentVersion = version }).Select(f => f.Label)));

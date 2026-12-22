@@ -56,11 +56,15 @@ Das Menü „VPN“ verbindet den PC des Technikers mit einem Gerät (SSH, RDP, 
 
 ### Agent-Fenster
 
-Unter Einstellungen → „Agent-Oberfläche“ schaltet man ein Fenster für die Benutzer am Gerät ein, global oder je Kunde (nur Windows x64, Standard: aus). Der Agent-Dienst startet dafür `bastion-connect panel` in jeder angemeldeten Sitzung. Das Fenster fragt den Dienst über die Pipe `bastion-agent-ui` und läuft nur mit den Rechten des Benutzers. Was sichtbar und erlaubt ist, prüft der Dienst bei jeder Anfrage (`src/Bastion.Agent/Interface`). Ist auf dem PC auch Bastion Connect installiert, hält es sich zurück.
+Unter Einstellungen → „Agent-Oberfläche“ schaltet man ein Fenster für die Benutzer am Gerät ein, global oder je Kunde (nur Windows x64, Standard: aus). Server und Terminalserver haben je einen eigenen Schalter. Der Agent-Dienst startet dafür `bastion-connect panel` in jeder angemeldeten Sitzung. Das Fenster fragt den Dienst über die Pipe `bastion-agent-ui` und läuft nur mit den Rechten des Benutzers. Was sichtbar und erlaubt ist, prüft der Dienst bei jeder Anfrage (`src/Bastion.Agent/Interface`). Ist auf dem PC auch Bastion Connect installiert, hält es sich zurück.
 
 ### Aktionen auf der Geräteseite
 
 Das „…“-Menü bündelt Aktionen für ein Gerät: Inventar anfordern, neu starten oder herunterfahren (sofort, verzögert oder geplant), Wake-on-LAN über ein anderes Gerät am Standort, Benachrichtigung an angemeldete Benutzer, Agent aktualisieren, Agent-Log ansehen, Gerätetyp und Zeitzone setzen, Standort wechseln, Wartungsmodus und Entfernen. Jede Aktion hat ein eigenes Recht und landet im Protokoll. Der Server schickt sie über den Hub (`RunAction`) und wartet bis 45 Sekunden auf die Antwort des Agents; der Agent führt nur fest eingebaute Befehle mit geprüften Parametern aus, keine Shell.
+
+### BitLocker-Schlüssel
+
+Der Agent liest die Wiederherstellungsschlüssel per WMI und schickt sie mit dem Inventar. Der Server verschlüsselt sie mit denselben Schlüsseln wie Passwortfelder (ASP.NET Data Protection) und gibt sie nur einzeln heraus, mit dem Recht `bitlocker.view` und einem Eintrag im Activity Feed. Bastion schaltet BitLocker weder ein noch aus. Die Data-Protection-Schlüssel liegen in derselben Datenbank: Die Verschlüsselung schützt vor zufälligem Mitlesen, nicht vor jemandem, der eine vollständige Sicherung der Datenbank hat. Sicherungen deshalb wie Passwörter behandeln.
 
 ### Automatische Agent-Updates
 

@@ -47,12 +47,12 @@ public sealed partial class IndexModel(
         ("remote", Permissions.RemoteView), ("files", Permissions.FilesView), ("shell", Permissions.RemoteShell),
         ("events", Permissions.EventsView), ("registry", Permissions.RegistryView), ("tunnel", Permissions.RemoteTunnel),
         ("vpn", Permissions.VpnDevice), ("vpnnet", Permissions.VpnNetwork),
-        ("power", Permissions.DevicesPower), ("maintenance", Permissions.DevicesMaintenance), ("edit", Permissions.DevicesEdit),
+        ("power", Permissions.DevicesPower), ("maintenance", Permissions.DevicesMaintenance), ("edit", Permissions.DevicesEdit), ("bitlocker", Permissions.BitLockerView),
     ];
 
     /// <summary>Aktionen, die der Benutzer im Rechtsklickmenü für Geräte dieses Kunden sieht.</summary>
     internal static IReadOnlyList<string> ActsFor(EffectiveAccess access, Guid? customerId, string platform)
-        => RowActions.Where(x => access.Has(x.Permission, customerId) && (x.Key != "remote" || AgentFeatures.HasRemoteDesktop(platform))).Select(x => x.Key).ToList();
+        => RowActions.Where(x => access.Has(x.Permission, customerId) && (x.Key != "remote" || AgentFeatures.HasRemoteDesktop(platform)) && (x.Key != "bitlocker" || platform == "windows")).Select(x => x.Key).ToList();
 
     [TempData] public string? Message { get; set; }
 
@@ -90,6 +90,16 @@ public sealed partial class IndexModel(
             Columns = Recent.DeviceViews.ParseColumns(await db.Users.AsNoTracking().Where(u => u.Id == uid).Select(u => u.DeviceColumnsJson).FirstOrDefaultAsync(ct));
         }
         return Page();
+    }
+
+    /// <summary>Geräte hinter einer Cockpit-Kachel (ab 0.55.0).</summary>
+    public async Task<IActionResult> OnGetTileAsync(string? key, [FromServices] Dashboard.CockpitMetrics metrics, CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (Dashboard.CockpitCatalog.Find(key) is not { } tile || !access.HasAny(Permissions.DevicesView) || !Dashboard.CockpitCatalog.Allowed(tile, access)) return NotFound();
+        var values = await metrics.ComputeAsync(await metrics.DevicesAsync(access, ct), [tile.Key], access, ct);
+        // Kacheln mit einem Anteil zeigen die Geräte, die nicht dazugehören.
+        return new JsonResult(new { title = tile.Title + (values.GetValueOrDefault(tile.Key)?.Text.EndsWith('%') == true ? " (nicht erfüllt)" : ""), ids = values.GetValueOrDefault(tile.Key)?.Devices ?? [] });
     }
 
     /// <summary>Zeilen für das Nachladen alle 15 Sekunden.</summary>

@@ -96,18 +96,20 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
         if (!Enabled) return new InterfaceState(Quit: true);
         if (inventory.Last is null) _ = Task.Run(inventory.Collect); // ohne Verbindung hat noch niemand gesammelt
         var config = Config!;
+        var shared = DeviceHealth.TerminalServer() == true;
         var sections = config.Sections.Where(s => s != InterfaceSections.Vpn
-            || ownComputer.Load().Any(l => string.Equals(l.Account, caller.Account, StringComparison.OrdinalIgnoreCase))).ToList();
+            || !shared && ownComputer.Load().Any(l => string.Equals(l.Account, caller.Account, StringComparison.OrdinalIgnoreCase))).ToList();
         var u = updates.Peek();
         return new InterfaceState(false, AgentToolPaths.Find("connect", OwnComputer.ProgramFile), sections, CanInstall, config.Company, config.Color, _logoId,
             InventoryCollector.AgentVersion, Environment.MachineName, Online, inventory.LastUtc, Volatile.Read(ref _inventoryRunning) == 1,
             Shows(InterfaceSections.Updates) ? new InterfaceUpdates(u.ScannedUtc, PendingUpdates.Windows(u.Available).Count, u.Job, u.Progress, u.LastError, u.RebootPending) : null,
-            Shows(InterfaceSections.Remote) ? RemoteFor(caller).Select(e => new InterfaceRemote(e.Id, e.User, e.Since)).ToList() : null);
+            Shows(InterfaceSections.Remote) ? RemoteFor(caller).Select(e => new InterfaceRemote(e.Id, e.User, e.Since)).ToList() : null, shared);
     }
 
     private object Device(InterfaceCaller caller)
         => inventory.Last is not { } i ? new { }
-            : new InterfaceDevice(i.OsDescription, i.OsVersion, i.Architecture, i.CpuModel, i.TotalMemoryBytes, i.Details, i.Hardware, i.Drives, i.Network, Config?.PublicIp, caller.Account);
+            : new InterfaceDevice(i.OsDescription, i.OsVersion, i.Architecture, i.CpuModel, i.TotalMemoryBytes, i.Details is null ? null : i.Details with { LastUser = null }, // auf Terminalservern wäre das jemand anderes
+                 i.Hardware, i.Drives, i.Network, Config?.PublicIp, caller.Account);
 
     private InterfaceUpdateLists Updates()
     {

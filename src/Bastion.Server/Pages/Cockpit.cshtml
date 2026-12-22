@@ -1,4 +1,5 @@
 @page "/cockpit"
+@using Bastion.Server.Dashboard
 @model CockpitModel
 @{
     ViewData["Title"] = "Cockpit";
@@ -21,11 +22,18 @@
         <p class="summary">Willkommen zurück, @Model.DisplayName</p>
     </div>
     <button type="button" class="button ghost" data-cockpit-customize>@Html.Raw(Ico("M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4")) Anpassen</button>
+    <div class="head-actions" data-cockpit-actions hidden>
+        <button type="button" class="button ghost" data-cockpit-reset>@Html.Raw(Ico("M3 12a9 9 0 1 0 3-6.7M3 4v5h5")) Zurücksetzen</button>
+        <button type="button" class="button secondary" data-cockpit-cancel>Abbrechen</button>
+        <button type="button" class="button" data-cockpit-save>@Html.Raw(Ico("M5 12.5l4.5 4.5L19 7.5")) Speichern</button>
+    </div>
 </div>
+
+<div class="notice info cockpit-hint" data-cockpit-hint hidden>Am Griff ziehst du eine Kachel an ihren Platz, mit dem X nimmst du sie heraus. Mit „Kachel hinzufügen“ holst du weitere dazu. Erst „Speichern“ übernimmt die Änderungen, sie gelten nur für dich.</div>
 
 @if (Model.UpdatesKnown)
 {
-    <a class="cockpit-banner" href="/?quick=updates" data-tile="updates">
+    <a class="cockpit-banner" href="/?quick=updates" data-section="updates" hidden="@(!Model.Layout.Sections.Contains("updates"))">
         <span class="cockpit-banner-icon">@Html.Raw(Ico("M7 18a5 5 0 0 1-.6-10A7 7 0 0 1 19.5 9 4.5 4.5 0 0 1 18 18M12 12v7M9 16l3 3 3-3"))</span>
         <span>
             <strong>@updates Update@(updates == 1 ? "" : "s") ausstehend</strong>
@@ -37,7 +45,7 @@
 
 @if (Model.SoftwareUpdates is { } soft)
 {
-    <a class="cockpit-banner soft" href="/software-updates" data-tile="software-updates">
+    <a class="cockpit-banner soft" href="/software-updates" data-section="software-updates" hidden="@(!Model.Layout.Sections.Contains("software-updates"))">
         <span class="cockpit-banner-icon">@Html.Raw(Ico("M12 3v12M7 10l5 5 5-5M5 21h14"))</span>
         <span>
             <strong>@soft Software-Update@(soft == 1 ? "" : "s") ausstehend</strong>
@@ -47,67 +55,16 @@
     </a>
 }
 
-<div class="cockpit-tiles">
-    <a class="ctile info" href="/" data-tile="total">
-        <div class="ctile-head"><span class="ctile-icon">@Html.Raw(Ico("M3 4h18v12H3zM8 20h8M12 16v4"))</span>Geräte gesamt</div>
-        <div class="ctile-value">@Model.Total</div>
-        <div class="ctile-note">Alle Geräte, die du sehen darfst</div>
-    </a>
-    <a class="ctile ok" href="/?quick=online" data-tile="online">
-        <div class="ctile-head"><span class="ctile-icon">@Html.Raw(Ico("M5 12.5l4.5 4.5L19 7.5"))</span>Online-Geräte</div>
-        <div class="ctile-row"><div class="ctile-value">@Model.Online</div><svg class="spark" data-spark viewBox="0 0 120 36" preserveAspectRatio="none" aria-hidden="true"></svg></div>
-        <div class="ctile-note">Jetzt verbunden</div>
-    </a>
-    <a class="ctile @(Model.Faults > 0 ? "bad" : Model.Warnings > 0 ? "warn" : "ok")" href="/?quick=@(Model.Faults == 0 && Model.Warnings > 0 ? "warning" : "fault")" data-tile="faults">
-        <div class="ctile-head"><span class="ctile-icon">@Html.Raw(Ico("M12 3l9 16H3zM12 10v4M12 17h.01"))</span>Störungen</div>
-        <div class="ctile-value">@Model.Faults</div>
-        <div class="ctile-note">Server, die ohne Ankündigung fehlen@(Model.Warnings > 0 ? $" · dazu {Model.Warnings} {(Model.Warnings == 1 ? "Warnung" : "Warnungen")}" : "")</div>
-    </a>
-    <a class="ctile @(Model.ServersOffline > Model.ServersDown ? "bad" : Model.ServersOffline > 0 ? "" : "ok")" href="/?quick=server,offline" data-tile="servers">
-        <div class="ctile-head"><span class="ctile-icon">@Html.Raw(Ico("M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01"))</span>Server offline</div>
-        <div class="ctile-value">@Model.ServersOffline</div>
-        <div class="ctile-note">@(Model.ServersDown > 0 ? $"davon {Model.ServersDown} kontrolliert heruntergefahren" : "Klick öffnet die Server-Liste")</div>
-    </a>
-    <a class="ctile" href="/?quick=workstation,offline" data-tile="clients">
-        <div class="ctile-head"><span class="ctile-icon">@Html.Raw(Ico("M4 5h16v10H4zM2 19h20"))</span>Clients offline</div>
-        <div class="ctile-value">@Model.ClientsOffline</div>
-        <div class="ctile-note">Notebooks und Desktops, Klick öffnet die Liste</div>
-    </a>
-    @if (Model.Customers is { } customers)
+<div class="cockpit-tiles" data-tiles>
+    @foreach (var t in Model.Tiles)
     {
-        <a class="ctile info" href="/customers" data-tile="customers">
-            <div class="ctile-head"><span class="ctile-icon">@Html.Raw(Ico("M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16M8 10h4M8 14h4"))</span>Kunden</div>
-            <div class="ctile-value">@customers</div>
-            <div class="ctile-note">Kunden, die du sehen darfst</div>
-        </a>
+        <partial name="_CockpitTile" model="t" />
     }
-    <a class="ctile @(Model.Impaired > 0 ? "warn" : "ok")" href="/?quick=problems" data-tile="impaired">
-        <div class="ctile-head"><span class="ctile-icon">@Html.Raw(Ico("M3 12h4l3-8 4 16 3-8h4"))</span>Agent beeinträchtigt</div>
-        <div class="ctile-value">@Model.Impaired</div>
-        <div class="ctile-note">Wiederholte Fehler im Agent@(Model.Outdated > 0 ? $" · {Model.Outdated} mit veraltetem Agent" : "")</div>
-    </a>
-    <a class="ctile @(Model.Maintenance > 0 ? "warn" : "")" href="/" data-tile="maintenance">
-        <div class="ctile-head"><span class="ctile-icon">@Html.Raw(Ico("M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z"))</span>In Wartung</div>
-        <div class="ctile-value">@Model.Maintenance</div>
-        <div class="ctile-note">Geräte im Wartungsmodus</div>
-    </a>
-    <div class="ctile info" data-tile="new">
-        <div class="ctile-head"><span class="ctile-icon">@Html.Raw(Ico("M12 5v14M5 12h14"))</span>Neue Geräte</div>
-        <div class="ctile-value">@Model.NewDevices</div>
-        <div class="ctile-note">In den letzten @CockpitModel.PeriodDays Tagen angemeldet</div>
-    </div>
-    @if (Model.RemovedDevices is { } removed)
-    {
-        <a class="ctile info" href="/audit" data-tile="removed">
-            <div class="ctile-head"><span class="ctile-icon">@Html.Raw(Ico("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"))</span>Entfernte Geräte</div>
-            <div class="ctile-value">@removed</div>
-            <div class="ctile-note">In den letzten @CockpitModel.PeriodDays Tagen entfernt (Activity Feed)</div>
-        </a>
-    }
+    <button type="button" class="ctile-add" data-tile-add hidden>@Html.Raw(Ico("M12 5v14M5 12h14"))<span>Kachel hinzufügen</span></button>
 </div>
 
 <div class="cockpit-charts">
-    <section class="card cockpit-chart" data-tile="heartbeats">
+    <section class="card cockpit-chart" data-section="heartbeats" hidden="@(!Model.Layout.Sections.Contains("heartbeats"))">
         <div class="card-head"><h2>Heartbeats (Online-Geräte)</h2><span class="badge ok">Letzte 24 h</span></div>
         <div class="chart-wrap" data-heartbeats data-points="@beats">
             <svg class="area-chart" aria-label="Online-Geräte je Stunde der letzten 24 Stunden" role="img"></svg>
@@ -121,7 +78,7 @@
             }
         </tbody></table></details>
     </section>
-    <section class="card cockpit-chart" data-tile="status">
+    <section class="card cockpit-chart" data-section="status" hidden="@(!Model.Layout.Sections.Contains("status"))">
         <div class="card-head"><h2>Status-Verteilung</h2></div>
         <div class="donut-wrap" data-donut data-parts="@status" data-total="@Model.Total"></div>
     </section>
@@ -129,12 +86,22 @@
 <p class="fine muted cockpit-note">Alarme und offene Checks erscheinen hier, sobald es Checks gibt.</p>
 
 @Html.AntiForgeryToken()
-<dialog class="modal" id="cockpit-customize" data-hidden="@System.Text.Json.JsonSerializer.Serialize(Model.HiddenTiles)" aria-labelledby="cockpit-customize-title">
-    <form method="dialog" class="modal-body">
-        <div class="modal-head"><h2 id="cockpit-customize-title">Cockpit anpassen</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
-        <p class="muted">Welche Kacheln das Cockpit zeigt. Die Auswahl steht in deinem Profil und gilt in jedem Browser.</p>
-        <div class="customize-list" data-customize-list></div>
-        <div class="modal-actions"><button type="button" class="button secondary" data-customize-reset>Alle anzeigen</button><button type="submit" class="button">Fertig</button></div>
-    </form>
+<script type="application/json" id="cockpit-data">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(new
+{
+    tiles = Model.Layout.Tiles,
+    sections = Model.Layout.Sections,
+    neverSaved = Model.NeverSaved,
+    defaults = new { tiles = CockpitLayout.Default.Tiles, sections = CockpitLayout.Default.Sections },
+    catalog = Model.Catalog.Select(t => new { key = t.Key, group = t.Group, title = t.Title, text = t.Description, icon = t.Icon }),
+    areas = CockpitLayout.AllSections.Select(x => new { key = x.Key, title = x.Title, text = x.Description }),
+}))</script>
+<dialog class="modal wide" id="cockpit-add" aria-labelledby="cockpit-add-title">
+    <div class="modal-body">
+        <div class="modal-head"><h2 id="cockpit-add-title">Kachel hinzufügen</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
+        <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+            <input type="search" placeholder="Kachel suchen …" data-add-search aria-label="Kachel suchen" /></label>
+        <div class="tile-catalog" data-add-list></div>
+        <div class="modal-actions"><button type="button" class="button" data-close-dialog>Fertig</button></div>
+    </div>
 </dialog>
 <script src="~/js/cockpit.js" asp-append-version="true"></script>

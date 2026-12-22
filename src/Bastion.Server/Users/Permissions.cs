@@ -22,6 +22,7 @@ public static class Permissions
     public const string DevicesMaintenance = "devices.maintenance";
     public const string AgentsUpdate = "agents.update";
     public const string AgentsLog = "agents.log";
+    public const string BitLockerView = "bitlocker.view";
     public const string RemoteView = "remote.view";
     public const string RemoteControl = "remote.control";
     public const string RemoteShell = "remote.shell";
@@ -85,6 +86,7 @@ public static class Permissions
         new(DevicesMaintenance, "Geräte", "Wartungsmodus", "Wartungsmodus ein- und ausschalten.", true, [DevicesView]),
         new(AgentsUpdate, "Geräte", "Agent aktualisieren", "Agent sofort auf die Version des Servers bringen.", true, [DevicesView]),
         new(AgentsLog, "Geräte", "Agent-Log abrufen", "Die letzten Log-Zeilen des Agents ansehen und herunterladen.", true, [DevicesView]),
+        new(BitLockerView, "Geräte", "BitLocker-Schlüssel ansehen", "Wiederherstellungsschlüssel der Laufwerke anzeigen und kopieren. Damit lässt sich ein verschlüsseltes Laufwerk öffnen, deshalb hat es nach dem Update nur der Vollzugriff.", true, [DevicesView]),
         new(RemoteView, "Fernzugriff", "Bildschirm ansehen", "Fernwartung starten, nur zusehen.", true, [DevicesView]),
         new(RemoteControl, "Fernzugriff", "Gerät steuern", "Fernwartung mit Maus, Tastatur und Strg+Alt+Entf.", true, [RemoteView, DevicesView]),
         new(RemoteShell, "Fernzugriff", "Remote-Shell", "PowerShell, cmd oder bash auf dem Gerät als SYSTEM bzw. root. Gibt volle Kontrolle über das Gerät.", true, [DevicesView]),

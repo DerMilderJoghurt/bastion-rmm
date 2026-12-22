@@ -73,6 +73,8 @@ public static class AuditActions
         ["customfield.delete"] = "Eigenes Feld gelöscht",
         ["customfield.value"] = "Eigenes Feld gesetzt",
         ["customfield.category"] = "Kategorie eigener Felder",
+        ["device.bitlocker.reveal"] = "BitLocker-Schlüssel angezeigt",
+        ["device.bitlocker.copy"] = "BitLocker-Schlüssel kopiert",
         ["customfield.reveal"] = "Passwort eines eigenen Felds eingeblendet",
         ["assignment.update"] = "Zuweisung geändert",
         ["assignment.duplicate"] = "Zuweisung dupliziert",

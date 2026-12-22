@@ -18,8 +18,8 @@ namespace Bastion.Agent.Interface;
 public sealed class InterfaceService(InterfaceRequests requests, ILogger<InterfaceService> logger) : BackgroundService
 {
     public const string PipeName = "bastion-agent-ui";
-    private const int MaxClients = 64, MaxRequest = 1024;
-    private static readonly Version PanelVersion = new(1, 3, 0);
+    private const int MaxClients = 512, MaxRequest = 1024;
+    private static readonly Version PanelVersion = new(1, 3, 1);
     private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(5);
 
     private readonly ConcurrentDictionary<uint, int> _connected = new();

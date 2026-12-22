@@ -323,10 +323,11 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             // zypper, pacman, Homebrew: die Paketverwaltung liefert die Updates direkt.
             Progress(10, "Paketlisten werden aktualisiert …");
             var unixApps = await UnixPackages.ScanAsync();
+            var past = OperatingSystem.IsMacOS() && File.Exists(UpdateHistory.MacFile) ? UpdateHistory.ParseMac(await File.ReadAllTextAsync(UpdateHistory.MacFile)) : [];
             lock (_gate)
             {
                 _apps = unixApps; _managers = UnixPackages.Managers(); _appsScanned = DateTimeOffset.UtcNow;
-                _source = _managers.FirstOrDefault(); _available = AppUpdates(unixApps); _history = []; _scanned = DateTimeOffset.UtcNow;
+                _source = _managers.FirstOrDefault(); _available = AppUpdates(unixApps); _history = past; _scanned = DateTimeOffset.UtcNow;
             }
             return;
         }
@@ -341,7 +342,8 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         }
         var (code, output) = await RunAsync("dnf", ["-q", "check-update"], TimeSpan.FromMinutes(10));
         if (code is not (0 or 100)) throw new InvalidOperationException($"dnf check-update meldet Fehler {code}.");
-        lock (_gate) { _source = "dnf"; _available = ParseDnf(output); _history = []; _scanned = DateTimeOffset.UtcNow; }
+        var rpm = Which("rpm") ? UpdateHistory.ParseRpm((await RunAsync("rpm", UpdateHistory.RpmArgs, TimeSpan.FromMinutes(2))).Output) : [];
+        lock (_gate) { _source = "dnf"; _available = ParseDnf(output); _history = rpm; _scanned = DateTimeOffset.UtcNow; }
     }
 
     /// <summary>Nur winget/Chocolatey neu einlesen und die Anwendungs-Updates in der Liste ersetzen.</summary>
@@ -451,11 +453,13 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         foreach (var block in log.Split("\n\n", StringSplitOptions.RemoveEmptyEntries))
         {
             var date = Regex.Match(block, @"Start-Date: (\d{4}-\d\d-\d\d)\s+(\d\d:\d\d:\d\d)");
+            // „Error:“ steht im Block, wenn dpkg abgebrochen hat.
+            var status = Regex.IsMatch(block, @"^Error: ", RegexOptions.Multiline) ? "failed" : "installed";
             DateTimeOffset? when = date.Success && DateTime.TryParse($"{date.Groups[1].Value} {date.Groups[2].Value}", out var t) ? new DateTimeOffset(t, TimeZoneInfo.Local.GetUtcOffset(t)).ToUniversalTime() : null;
             foreach (Match m in Regex.Matches(block, @"^(Upgrade|Install): (.+)$", RegexOptions.Multiline))
                 foreach (Match p in Regex.Matches(m.Groups[2].Value, @"([^\s,:]+)(?::\w+)? \(([^)]*)\)"))
                     list.Add(new UpdateDto(p.Groups[1].Value, $"{p.Groups[1].Value} {p.Groups[2].Value.Replace(", ", " → ")}", null,
-                        m.Groups[1].Value == "Upgrade" ? "Update" : "Installation", null, null, "installed", when, false));
+                        m.Groups[1].Value == "Upgrade" ? "Update" : "Installation", null, null, status, when, false));
         }
         return list.OrderByDescending(u => u.Date).Take(200).ToList();
     }

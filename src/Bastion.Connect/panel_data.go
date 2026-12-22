@@ -24,6 +24,7 @@ type AgentState struct {
 	Online           bool       `json:"online"`
 	Inventory        *time.Time `json:"inventory"`
 	InventoryRunning bool       `json:"inventoryRunning"`
+	Shared           bool       `json:"shared"` // Terminalserver: Ein VPN gehört dort allen, das Fenster zeigt es nicht
 	Updates          *struct {
 		Scanned  *time.Time `json:"scanned"`
 		Pending  int        `json:"pending"`

@@ -44,7 +44,7 @@ public sealed partial class DetailsModel
     public HardwareDto? Hardware { get; private set; }
 
     /// <summary>Gibt es überhaupt etwas im „…“-Menü?</summary>
-    public bool HasMenu => CanRemove || CanInventory || CanPower || CanMessage || CanConfigure || CanMaintenance || CanUpdateAgent || CanLog || CanEdit;
+    public bool HasMenu => CanRemove || CanInventory || CanPower || CanMessage || CanConfigure || CanMaintenance || CanUpdateAgent || CanLog || CanEdit || CanBitLocker;
 
     public static readonly (string Value, string Label)[] DeviceTypes =
         [("", "Automatisch erkennen"), ("Workstation", "Workstation"), ("Server", "Server")];

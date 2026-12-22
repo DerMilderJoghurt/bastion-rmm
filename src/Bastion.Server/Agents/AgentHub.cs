@@ -22,6 +22,7 @@ public sealed class AgentHub(
     ConnectLauncher connect,
     PublicIpSettings publicIp,
     InterfaceSettings interfaces,
+    BitLockerKeys bitLocker,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
 {
     private const int MaxText = 255;
@@ -186,9 +187,15 @@ public sealed class AgentHub(
         foreach (var (kind, output) in (inventory.Snapshots ?? new Dictionary<string, string>()).Take(16))
             await Part(Clip(kind, 32), async () =>
             {
-                if (output is { Length: <= SnapshotStore.MaxChars } && SnapshotStore.Normalize(kind, output) is { } snapshot)
-                    await SnapshotStore.SaveAsync(db, id, kind, snapshot, DateTimeOffset.UtcNow);
+                if (output is not { Length: <= SnapshotStore.MaxChars } || SnapshotStore.Normalize(kind, output) is not { } snapshot) return;
+                await SnapshotStore.SaveAsync(db, id, kind, snapshot, DateTimeOffset.UtcNow);
+                if (kind != AgentActions.Updates) return;
+                // Der Zustand unten ist noch nicht überschrieben: Er nennt Schweregrad und Datum der eben installierten Updates.
+                var before = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.HealthJson).FirstOrDefaultAsync();
+                await UpdateEvents.RecordAsync(db, id, inventory.OsPlatform, snapshot, HealthStore.Parse(before)?.OsUpdateList, now);
             });
+
+        if (inventory.BitLocker is { } volumes) await Part("BitLocker", () => bitLocker.SaveAsync(db, id, volumes, now));
 
         if (inventory.Hardware is { } hardware) await Part("Hardware", async () =>
         {
@@ -207,6 +214,8 @@ public sealed class AgentHub(
             {
                 WindowsUpdate = ClipOrNull(health.WindowsUpdate, 32),
                 RebootReasons = health.RebootReasons?.Take(8).Select(r => Clip(r, 64)).ToList(),
+                FailedServices = health.FailedServices?.Take(50).Select(s => Clip(s, 256)).ToList(),
+                Security = health.Security is { } sec ? sec with { Antivirus = (sec.Antivirus ?? []).Take(8).Select(a => a with { Name = Clip(a.Name, 100) }).ToList() } : null,
                 Problems = AgentProblems.WithFailed(health.Problems, failed, now).Take(10).Select(p => p with
                 {
                     Level = Clip(p.Level, 8), Source = Clip(p.Source, 64), Message = Clip(p.Message, 400), Count = Math.Max(0, p.Count),

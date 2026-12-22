@@ -292,6 +292,12 @@
                         <button type="button" class="menu-item" data-open-dialog="maintenance-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" /></svg> Wartungsmodus</button>
                     }
                 }
+                @if (Model.CanBitLocker)
+                {
+                    <div class="menu-sep"></div>
+                    <div class="menu-head">Sicherheit</div>
+                    <button type="button" class="menu-item" data-open-dialog="bitlocker-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3" /></svg> BitLocker-Wiederherstellungsschlüssel …</button>
+                }
                 @if (Model.CanRemove)
                 {
                     <div class="menu-sep"></div>
@@ -1120,6 +1126,22 @@ else
 <partial name="_MaintenanceDialog" model='new Bastion.Server.Pages.Shared.MaintenanceDialog("maintenance-dialog", $"/devices/{d.Id}?handler=Maintenance&tab={Model.Tab}",
     "Markiert das Gerät als „in Wartung“. Sobald es Warnungen und Checks gibt, bleiben sie für Geräte in Wartung still.", d.MaintenanceNote, Bastion.Server.Customers.Maintenance.Active(d, DateTimeOffset.UtcNow))' />
 
+@if (Model.CanBitLocker)
+{
+<dialog class="modal wide" id="bitlocker-dialog" aria-labelledby="bitlocker-title">
+    <div class="modal-body">
+        <div class="modal-head">
+            <h2 id="bitlocker-title">BitLocker-Wiederherstellungsschlüssel</h2>
+            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </div>
+        <div class="notice"><strong>Vertraulich.</strong> Mit dem Schlüssel lässt sich das Laufwerk von @d.Hostname ohne Kennwort öffnen. Gib ihn nur an Personen weiter, die das Gerät nutzen dürfen. Jedes Anzeigen und Kopieren steht mit deinem Namen im Activity Feed.</div>
+        <div class="bl-list" data-bl-list></div>
+        <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Schließen</button></div>
+    </div>
+</dialog>
+<script src="~/js/bitlocker.js" asp-append-version="true"></script>
+}
+
 <dialog class="modal" id="remove-dialog" aria-labelledby="remove-title">
     <form method="post" asp-page-handler="Remove" asp-route-tab="@Model.Tab" class="modal-body" data-remove-form>
         <div class="modal-head">
@@ -1129,7 +1151,7 @@ else
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
             </button>
         </div>
-        <p><strong>@d.Hostname</strong> verschwindet aus Bastion RMM. Das lässt sich nicht rückgängig machen.</p>
+        <p><strong>@d.Hostname</strong> verschwindet aus Bastion RMM. Das lässt sich nicht rückgängig machen.@(Model.StoredBitLockerKeys > 0 ? " Gespeicherte BitLocker-Schlüssel werden mit gelöscht, sichere sie vorher, falls ein Laufwerk noch gebraucht wird." : "")</p>
         <div class="modal-explain">
             <strong>Mit Deinstallation</strong>
             <ul>

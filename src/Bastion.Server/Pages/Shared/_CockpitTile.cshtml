@@ -1,0 +1,11 @@
+@model (Bastion.Server.Dashboard.CockpitTile Tile, Bastion.Server.Dashboard.TileValue Value)
+@{
+    var (tile, value) = Model;
+    var tag = value.Href is null ? "div" : "a";
+    var href = value.Href is null ? "" : $" href=\"{Html.Encode(value.Href)}\"";
+}
+@Html.Raw($"<{tag} class=\"ctile {value.Tone}\" data-tile=\"{tile.Key}\" title=\"{Html.Encode(tile.Description)}\"{href}>")
+    <div class="ctile-head"><span class="ctile-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@tile.Icon" /></svg></span><span class="ctile-title">@tile.Title</span></div>
+    <div class="ctile-row"><div class="ctile-value">@value.Text</div>@if (tile.Key == "online") { <svg class="spark" data-spark viewBox="0 0 120 36" preserveAspectRatio="none" aria-hidden="true"></svg> }</div>
+    <div class="ctile-note">@(value.Note ?? tile.Description)</div>
+@Html.Raw($"</{tag}>")

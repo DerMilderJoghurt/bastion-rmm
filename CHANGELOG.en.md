@@ -3,6 +3,32 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.55.0] - 2026-12-22
+
+Agent version: 0.54.0, Bastion Connect: 1.3.1
+
+### Added
+- **Build your own cockpit**: "Anpassen" opens an edit mode. Drag tiles by their handle (or move them with the arrow keys), remove them with the X and add more with "Kachel hinzufügen". Reset, cancel and save sit at the top. The selection applies per user in every browser.
+- **66 tiles** in nine groups with search: availability, Windows updates, installed programs and packages, antivirus, failed services, storage, BitLocker, sign-ins, remote support and inventory. For most of them, a click opens exactly the devices behind the number.
+- **BitLocker recovery keys**: in the "…" menu and the context menu of Windows devices under "Sicherheit". For each drive you see protection, encryption, key ID and the hidden key to show or copy. Keys arrive with the inventory and are available for offline devices too. Older keys of a drive are kept with their date.
+- The agent reports antivirus with signature age, BitLocker status, failed services, and the update history on macOS and with dnf as well.
+
+- **Agent window on terminal servers**: its own switch under Settings → "Agent-Oberfläche", global and per customer. Every signed-in user gets their own icon and only sees remote support sessions on their own screen.
+
+### Changed
+- Terminal servers now only follow their own switch, no longer the one for servers. The VPN section is not available there, because a VPN would apply to every signed-in user.
+
+### Security
+- New permission "BitLocker-Schlüssel ansehen", assignable per customer. After the update only full access has it.
+- BitLocker keys are stored encrypted in the database. The browser only receives a key on click, and every time one is shown or copied this is written to the activity feed (without the key). They never appear in logs, search, exports or the agent window. Someone with a complete database backup can still decrypt them, so protect your backups.
+- Removing a device also deletes its keys. The dialog says so.
+
+### Upgrade notes
+- The agent window is off on terminal servers after the update, even if the server switch had turned it on before.
+- Antivirus, BitLocker and failed services need agent 0.54.0. Until the first inventory these tiles show "–".
+- Bastion only starts to keep installed system updates permanently with this version. Severity and days until installation exist only for updates that were reported as pending before.
+- There are no tiles yet for alerts, backup, jobs, automatic updates, CVEs and an integrity score, because Bastion has no data for them.
+
 ## [0.54.0] - 2026-12-22
 
 Agent version: 0.53.0, Bastion Connect: 1.3.0

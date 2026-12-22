@@ -20,7 +20,8 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
     public InventoryDto Collect()
     {
         var result = CollectAll();
-        (Last, LastUtc) = (result, DateTimeOffset.UtcNow);
+        // Wiederherstellungsschlüssel bleiben nicht im Speicher und erreichen nie das Agent-Fenster.
+        (Last, LastUtc) = (result with { BitLocker = null }, DateTimeOffset.UtcNow);
         return result;
     }
 
@@ -47,9 +48,10 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             Hardware: Safe(HardwareCollector.Collect, null, "Hardware"),
             Users: Safe(Bastion.Agent.Actions.LocalUserActions.Collect, null, "Benutzer"),
             Roles: Safe(Bastion.Agent.Actions.RolesActions.Collect, null, "Rollen"),
-            Snapshots: Safe<IReadOnlyDictionary<string, string>?>(Snapshots, null));
+            Snapshots: Safe<IReadOnlyDictionary<string, string>?>(Snapshots, null),
+            BitLocker: Safe(BitLockerCollector.Collect, null, "BitLocker"));
         // Zuletzt, damit der Zustand auch Fehler aus diesem Lauf enthält.
-        return result with { Health = Safe<AgentHealthDto?>(Health, null, "Zustand") };
+        return result with { Health = Safe<AgentHealthDto?>(() => Health(result.Services), null, "Zustand") };
     }
 
     /// <summary>Stand der Reiter, die es nur auf manchen Geräten gibt (ab 0.46.0), damit der Server sie auch offline zeigen kann.</summary>
@@ -73,7 +75,7 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
         return result;
     }
 
-    private AgentHealthDto Health()
+    private AgentHealthDto Health(IReadOnlyList<ServiceDto>? services)
     {
         var reasons = Safe(DeviceHealth.RebootReasons, (IReadOnlyList<string>?)null);
         var counts = updates is null ? ((int?)null, (int?)null) : Safe(updates.Counts, ((int?)null, (int?)null));
@@ -90,7 +92,9 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             OsUpdates: counts.Item1,
             AppUpdates: counts.Item2,
             AppUpdateList: updates is null ? null : Safe(updates.AppUpdateList, (IReadOnlyList<AppVersionDto>?)null),
-            OsUpdateList: updates is null ? null : Safe(updates.OsUpdateList, (IReadOnlyList<UpdateDto>?)null));
+            OsUpdateList: updates is null ? null : Safe(updates.OsUpdateList, (IReadOnlyList<UpdateDto>?)null),
+            Security: Safe(() => SecurityCollector.Collect(services), null, "Virenschutz"),
+            FailedServices: Safe(SecurityCollector.FailedServices, null, "Fehlgeschlagene Dienste"));
     }
 
     private T Safe<T>(Func<T> query, T fallback, string name = "Grunddaten")

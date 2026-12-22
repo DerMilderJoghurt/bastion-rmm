@@ -12,8 +12,10 @@ namespace Bastion.Server.Agents;
 public sealed record InterfaceRule
 {
     public bool Enabled { get; init; }
-    /// <summary>Auch auf Windows Servern anzeigen, dort in jeder angemeldeten Sitzung.</summary>
+    /// <summary>Auch auf Windows Servern anzeigen, die keine Terminalserver sind.</summary>
     public bool Servers { get; init; }
+    /// <summary>Auf Terminalservern anzeigen, dort in jeder angemeldeten Sitzung (ab 0.55.0).</summary>
+    public bool Terminals { get; init; }
     /// <summary>Benutzer dürfen Windows-Updates installieren, nie auf Servern.</summary>
     public bool UserUpdates { get; init; }
     public IReadOnlyList<string> Sections { get; init; } = InterfaceSections.All;
@@ -29,8 +31,9 @@ public sealed record InterfaceRule
     public InterfaceRule Clean() => this with { Sections = InterfaceSections.All.Where(s => Sections?.Contains(s) == true).ToList() };
     public string ToJson() => JsonSerializer.Serialize(Clean(), JsonSerializerOptions.Web);
 
-    public bool AppliesTo(AgentEntity agent) => Enabled && Sections.Count > 0 && (Servers || agent.EffectiveDeviceType != "Server");
-    public bool AllowsUpdates(AgentEntity agent) => UserUpdates && Sections.Contains(InterfaceSections.Updates) && agent.EffectiveDeviceType != "Server";
+    public bool AppliesTo(AgentEntity agent) => Enabled && Sections.Count > 0 && (IsTerminal(agent) ? Terminals && AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.InterfaceTerminalMinVersion) : Servers || agent.EffectiveDeviceType != "Server");
+    public bool AllowsUpdates(AgentEntity agent) => UserUpdates && Sections.Contains(InterfaceSections.Updates) && agent.EffectiveDeviceType != "Server" && !IsTerminal(agent);
+    private static bool IsTerminal(AgentEntity agent) => HealthStore.Parse(agent.HealthJson)?.TerminalServer == true;
 }
 
 public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTracker tracker, IHubContext<AgentHub, IAgentHubClient> hub)

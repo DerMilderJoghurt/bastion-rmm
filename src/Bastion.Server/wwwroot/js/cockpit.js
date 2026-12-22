@@ -1,4 +1,4 @@
-// Cockpit (ab 0.27.0): Heartbeat-Verlauf, Sparkline, Status-Ring, ein-/ausblendbare Kacheln.
+// Cockpit (ab 0.27.0): Heartbeat-Verlauf, Sparkline, Status-Ring. Ab 0.55.0 mit Bearbeitungsmodus.
 (() => {
     const NS = 'http://www.w3.org/2000/svg';
     const svgEl = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
@@ -56,8 +56,9 @@
         document.querySelector('[data-avg]').textContent = `Durchschnitt: ${avg.toLocaleString('de-DE', { maximumFractionDigits: 1 })}`;
     }
     // Sparkline in der Kachel „Online-Geräte“.
-    const spark = document.querySelector('[data-spark]');
-    if (spark && points.length > 1) {
+    function drawSpark() {
+        const spark = document.querySelector('[data-spark]');
+        if (!spark || spark.firstChild || points.length < 2) return;
         const max = Math.max(1, ...points.map(p => p.v));
         const d = points.map((p, i) => `${i ? 'L' : 'M'}${(i / (points.length - 1) * 120).toFixed(1)},${(34 - p.v / max * 30).toFixed(1)}`).join('');
         spark.append(svgEl('path', { d: d + 'L120,36L0,36Z', class: 'spark-area' }), svgEl('path', { d, class: 'spark-line' }));
@@ -93,46 +94,203 @@
         donut.append(svg, legend);
     }
 
-    // ---------- Anpassen: Kacheln ein- und ausblenden ----------
-    const dialog = document.getElementById('cockpit-customize');
-    const saved = JSON.parse(dialog.dataset.hidden || 'null');
-    const hidden = new Set(saved || []);
-    const apply = () => document.querySelectorAll('[data-tile]').forEach(t => t.hidden = hidden.has(t.dataset.tile));
-    let saving = Promise.resolve();
-    // Nacheinander speichern, damit bei schnellen Klicks der letzte Stand gewinnt.
-    const save = () => saving = saving.then(async () => {
-        try {
-            const r = await fetch('/api/me/cockpit-tiles', { method: 'POST', headers: { 'Content-Type': 'application/json', RequestVerificationToken: document.querySelector('input[name="__RequestVerificationToken"]')?.value || '' }, body: JSON.stringify({ hidden: [...hidden] }) });
-            if (!r.ok) throw new Error();
-            return true;
-        } catch { window.bastionToast('Auswahl konnte nicht gespeichert werden.', 'error'); return false; }
-    });
+    // ---------- Anpassen: Kacheln sortieren, entfernen und hinzufügen ----------
+    const data = JSON.parse(document.getElementById('cockpit-data').textContent);
+    const $ = q => document.querySelector(q);
+    const grid = $('[data-tiles]'), addCard = $('[data-tile-add]'), dialog = $('#cockpit-add');
+    const catalog = new Map(data.catalog.map(t => [t.key, t])), areas = new Map(data.areas.map(a => [a.key, a]));
+    const I = { grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01', close: 'M6 6l12 12M18 6L6 18', add: 'M12 5v14M5 12h14', check: 'M5 12.5l4.5 4.5L19 7.5', area: 'M4 5h16v6H4zM4 15h7v4H4zM15 15h5v4h-5z' };
+    const ico = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" /></svg>`;
+    const cards = () => [...grid.querySelectorAll('[data-tile]')];
+    const card = key => grid.querySelector(`[data-tile="${key}"]`);
+    let editing = false, sections = new Set(data.sections), snapshot = null;
+
+    async function save(tiles, list) {
+        const r = await fetch('/api/me/cockpit', {
+            method: 'POST', headers: { 'Content-Type': 'application/json', RequestVerificationToken: $('input[name="__RequestVerificationToken"]')?.value || '' },
+            body: JSON.stringify({ tiles, sections: list }),
+        });
+        if (!r.ok) throw new Error(String(r.status));
+    }
     // Bis 0.53 lag die Auswahl nur im Browser: einmal ins Profil übernehmen.
     const OldKey = 'bastion.cockpit.hidden';
     try {
         const old = JSON.parse(localStorage.getItem(OldKey) || '[]');
-        if (saved) localStorage.removeItem(OldKey);
-        else if (old.length) { old.forEach(k => hidden.add(k)); save().then(ok => ok && localStorage.removeItem(OldKey)); }
+        if (!data.neverSaved || !old.length) localStorage.removeItem(OldKey);
+        else save(data.tiles.filter(k => !old.includes(k)), data.sections.filter(k => !old.includes(k))).then(() => { localStorage.removeItem(OldKey); location.reload(); }, () => { });
     } catch { }
-    document.querySelector('[data-cockpit-customize]').addEventListener('click', () => {
-        const list = dialog.querySelector('[data-customize-list]'); list.textContent = '';
-        document.querySelectorAll('[data-tile]').forEach(t => {
-            const name = t.querySelector('.ctile-head, h2, strong')?.textContent.trim().replace(/^\d+ /, '') || t.dataset.tile;
-            const l = document.createElement('label'); l.className = 'check';
-            const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !hidden.has(t.dataset.tile);
-            cb.addEventListener('change', () => {
-                if (cb.checked) hidden.delete(t.dataset.tile); else hidden.add(t.dataset.tile);
-                save(); apply(); if (t.dataset.tile === 'heartbeats') drawArea();
+
+    function button(cls, icon, label) {
+        const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.innerHTML = ico(icon); b.setAttribute('aria-label', label); b.title = label;
+        return b;
+    }
+    /** Griff und X an eine Kachel oder einen Bereich hängen. */
+    function arm(node) {
+        if (node.querySelector(':scope > .tile-tools')) return;
+        const key = node.dataset.tile, name = (key ? catalog.get(key) : areas.get(node.dataset.section))?.title || '';
+        const tools = document.createElement('div'); tools.className = 'tile-tools';
+        if (key) {
+            const grip = button('tile-grip', I.grip, `${name} verschieben (Pfeiltasten oder ziehen)`);
+            grip.addEventListener('pointerdown', e => drag(e, node, grip));
+            grip.addEventListener('keydown', e => {
+                const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+                if (!step) return;
+                e.preventDefault();
+                const list = cards(), i = list.indexOf(node), other = list[i + step];
+                if (!other) return;
+                step < 0 ? other.before(node) : other.after(node);
+                grip.focus();
             });
-            l.append(cb, ' ', name); list.append(l);
+            tools.append(grip);
+        }
+        const x = button('tile-remove', I.close, `${name} entfernen`);
+        x.addEventListener('click', () => {
+            if (key) { const next = node.nextElementSibling; node.remove(); (next?.querySelector('.tile-remove') || addCard).focus(); }
+            else { sections.delete(node.dataset.section); node.hidden = true; addCard.focus(); }
         });
-        dialog.showModal();
+        tools.append(x); node.append(tools);
+    }
+    function drag(e, node, grip) {
+        if (e.button) return;
+        e.preventDefault();
+        grip.focus();
+        grip.setPointerCapture(e.pointerId);
+        node.classList.add('dragging');
+        const move = ev => {
+            const over = document.elementsFromPoint(ev.clientX, ev.clientY).map(x => x.closest('[data-tiles] > [data-tile]')).find(x => x && x !== node);
+            if (over) {
+                const r = over.getBoundingClientRect(), list = cards(), forward = list.indexOf(over) > list.indexOf(node);
+                // Erst tauschen, wenn der Zeiger über die Mitte ist, sonst springen Kacheln hin und her.
+                const oneColumn = r.width > grid.clientWidth * .7;
+                const past = oneColumn ? (forward ? ev.clientY > r.top + r.height / 2 : ev.clientY < r.top + r.height / 2) : (forward ? ev.clientX > r.left + r.width / 3 : ev.clientX < r.right - r.width / 3);
+                if (past) { forward ? over.after(node) : over.before(node); if (!grip.hasPointerCapture(ev.pointerId)) grip.setPointerCapture(ev.pointerId); }
+            }
+            if (ev.clientY < 60) scrollBy(0, -14); else if (ev.clientY > innerHeight - 60) scrollBy(0, 14);
+        };
+        const end = () => {
+            node.classList.remove('dragging');
+            document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', end); document.removeEventListener('pointercancel', end);
+        };
+        document.addEventListener('pointermove', move); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
+    }
+    const loaded = new Map();
+    async function load(key) {
+        if (!loaded.has(key)) {
+            const r = await fetch(`/cockpit?handler=Tile&key=${encodeURIComponent(key)}`);
+            if (!r.ok || r.redirected) throw new Error(String(r.status));
+            loaded.set(key, await r.text());
+        }
+        const t = document.createElement('template'); t.innerHTML = loaded.get(key).trim();
+        return t.content.querySelector('[data-tile]');
+    }
+    async function addTile(key) {
+        const node = await load(key);
+        if (!editing || card(key)) return;
+        addCard.before(node); arm(node); drawSpark();
+    }
+    function showSections() {
+        document.querySelectorAll('[data-section]').forEach(n => { n.hidden = !sections.has(n.dataset.section); if (editing) arm(n); });
+        drawArea();
+    }
+    function mode(on) {
+        editing = on;
+        document.body.classList.toggle('cockpit-editing', on);
+        $('[data-cockpit-customize]').hidden = on;
+        for (const q of ['[data-cockpit-actions]', '[data-cockpit-hint]', '[data-tile-add]']) $(q).hidden = !on;
+        if (on) cards().forEach(arm); else document.querySelectorAll('.tile-tools').forEach(t => t.remove());
+        showSections();
+    }
+    $('[data-cockpit-customize]').addEventListener('click', () => {
+        snapshot = { nodes: cards(), sections: [...sections] };
+        mode(true);
     });
+    function cancel() {
+        cards().forEach(n => n.remove());
+        snapshot.nodes.forEach(n => addCard.before(n));
+        sections = new Set(snapshot.sections);
+        mode(false);
+        $('[data-cockpit-customize]').focus();
+    }
+    $('[data-cockpit-cancel]').addEventListener('click', cancel);
+    $('[data-cockpit-reset]').addEventListener('click', async e => {
+        const b = e.currentTarget; b.disabled = true;
+        try {
+            const keys = data.defaults.tiles.filter(k => catalog.has(k)), have = new Map([...snapshot.nodes, ...cards()].map(n => [n.dataset.tile, n]));
+            const nodes = await Promise.all(keys.map(k => have.get(k) || load(k)));
+            if (!editing) return;
+            cards().forEach(n => n.remove());
+            nodes.forEach(n => { addCard.before(n); arm(n); });
+            sections = new Set(data.defaults.sections);
+            showSections(); drawSpark();
+        } catch { window.bastionToast('Der Standard konnte nicht geladen werden.', 'error'); }
+        finally { b.disabled = false; }
+    });
+    $('[data-cockpit-save]').addEventListener('click', async e => {
+        const b = e.currentTarget; b.disabled = true;
+        // Kacheln, für die gerade ein Recht fehlt, bleiben gespeichert.
+        const missing = data.tiles.filter(k => !catalog.has(k));
+        try {
+            await save([...cards().map(n => n.dataset.tile), ...missing], [...sections]);
+            data.tiles = [...cards().map(n => n.dataset.tile), ...missing];
+            mode(false);
+            window.bastionToast('Cockpit gespeichert.', 'ok');
+        } catch { window.bastionToast('Das Cockpit konnte nicht gespeichert werden.', 'error'); }
+        finally { b.disabled = false; }
+    });
+    // Im Bearbeitungsmodus führt eine Kachel nirgendwohin.
+    document.addEventListener('click', e => {
+        if (editing && e.target.closest('[data-tile], [data-section]') && !e.target.closest('details')) e.preventDefault();
+    }, true);
+    document.addEventListener('dragstart', e => { if (editing && e.target.closest?.('[data-tile], [data-section]')) e.preventDefault(); });
+
+    // Dialog „Kachel hinzufügen“
+    const list = dialog.querySelector('[data-add-list]'), search = dialog.querySelector('[data-add-search]');
+    function entry(item, icon, present, add) {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'tile-option';
+        b.innerHTML = `<span class="ctile-icon">${ico(icon)}</span><span class="tile-option-text"><strong></strong><span></span></span><span class="tile-option-state"></span>`;
+        b.querySelector('strong').textContent = item.title; b.querySelector('.tile-option-text > span').textContent = item.text;
+        b.dataset.search = `${item.title} ${item.text}`.toLowerCase();
+        const state = is => { b.disabled = is; b.lastChild.innerHTML = is ? `<span class="badge">Bereits vorhanden</span>` : ico(I.add); };
+        state(present);
+        b.addEventListener('click', async () => {
+            b.disabled = true;
+            try { await add(); state(true); } catch { b.disabled = false; window.bastionToast('Die Kachel konnte nicht geladen werden.', 'error'); }
+        });
+        return b;
+    }
+    function filter() {
+        const words = search.value.trim().toLowerCase().split(/\s+/);
+        let any = false;
+        list.querySelectorAll('section').forEach(g => {
+            const name = g.querySelector('h3').textContent.toLowerCase();
+            let shown = 0;
+            g.querySelectorAll('.tile-option').forEach(b => { b.hidden = !words.every(w => (name + ' ' + b.dataset.search).includes(w)); if (!b.hidden) shown++; });
+            g.hidden = !shown; any ||= shown > 0;
+        });
+        list.querySelector('.empty').hidden = any;
+    }
+    addCard.addEventListener('click', () => {
+        list.textContent = '';
+        const groups = new Map();
+        const into = (title, node) => {
+            if (!groups.has(title)) {
+                const s = document.createElement('section'), h = document.createElement('h3'), d = document.createElement('div');
+                h.textContent = title; d.className = 'tile-options'; s.append(h, d); list.append(s); groups.set(title, d);
+            }
+            groups.get(title).append(node);
+        };
+        for (const t of data.catalog) into(t.group, entry(t, t.icon, !!card(t.key), () => addTile(t.key)));
+        for (const a of data.areas) if ($(`[data-section="${a.key}"]`)) into('Leisten & Diagramme', entry(a, I.area, sections.has(a.key), async () => { sections.add(a.key); showSections(); }));
+        const none = document.createElement('p'); none.className = 'empty muted'; none.textContent = 'Keine Kachel gefunden.'; list.append(none);
+        search.value = ''; filter();
+        dialog.showModal(); search.focus();
+    });
+    search.addEventListener('input', filter);
     dialog.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => dialog.close()));
-    dialog.querySelector('[data-customize-reset]').addEventListener('click', () => { hidden.clear(); save(); apply(); dialog.close(); drawArea(); });
-    apply();
+
+    drawSpark();
     drawArea();
     let rt = 0; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(drawArea, 120); });
-    // Kennzahlen jede Minute frisch laden, solange nichts offen ist.
-    setInterval(() => { if (!document.hidden && !document.querySelector('dialog[open], details[open]')) location.reload(); }, 60000);
+    // Kennzahlen jede Minute frisch laden, solange nichts offen ist und niemand umbaut.
+    setInterval(() => { if (!document.hidden && !editing && !document.querySelector('dialog[open], details[open]')) location.reload(); }, 60000);
 })();

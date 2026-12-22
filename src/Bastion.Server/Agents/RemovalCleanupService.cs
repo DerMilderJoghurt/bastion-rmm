@@ -43,6 +43,7 @@ public sealed class RemovalCleanupService(
             await scope.ServiceProvider.GetRequiredService<AuditLog>().WriteAsAsync(null, AuditLog.SystemActor, "device.remove.expired", agent, "Agent hat sich nicht gemeldet", ct);
         await AvailabilityLog.PruneAsync(db, time.GetUtcNow());
         await AuditLog.PruneAsync(db, time.GetUtcNow());
+        await UpdateEvents.PruneAsync(db, time.GetUtcNow());
         // Werte eigener Felder an Geräten, die es nicht mehr gibt (Geräte werden an mehreren Stellen gelöscht).
         await db.CustomFieldValues.Where(v => v.Scope == "device" && !db.Agents.Any(a => a.Id == v.TargetId)).ExecuteDeleteAsync(ct);
         if (deleted > 0)
