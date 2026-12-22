@@ -3,6 +3,20 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.48.0] - 2026-12-22
+
+Agent-Version: 0.47.0 (unverändert)
+
+### Neu
+- **Webdienst und Agent haben getrennte Versionen.** Die Agent-Version steigt nur, wenn sich am Agent etwas ändert. Nach einem reinen Update des Webdienstes bleiben die Agents, wie sie sind. Unten links stehen beide Versionen.
+- Hinweis „Neuerer Agent nötig“ auf der Geräteseite mit den Funktionen, für die der Agent zu alt ist. Startet man eine davon, nennt die Meldung die nötige und die installierte Version.
+
+### Geändert
+- Ist am Agent nichts geändert, kann Docker die Agent-Pakete beim Bauen aus dem Cache nehmen.
+
+### Hinweis zum Update
+- Agents mit 0.47.0 aktualisieren sich bei diesem Update nicht. Ältere Agents gehen wie gewohnt von selbst auf 0.47.0.
+
 ## [0.47.0] - 2026-12-22
 
 ### Neu

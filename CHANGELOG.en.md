@@ -3,6 +3,20 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.48.0] - 2026-12-22
+
+Agent version: 0.47.0 (unchanged)
+
+### Added
+- **The web service and the agent now have separate versions.** The agent version only goes up when the agent changes. After an update of the web service alone, the agents stay as they are. Both versions are shown at the bottom left.
+- Note "Neuerer Agent nötig" (newer agent required) on the device page with the features the agent is too old for. Starting one of them shows the required and the installed version.
+
+### Changed
+- If the agent has not changed, Docker can take the agent packages from its cache when building.
+
+### Upgrade notes
+- Agents on 0.47.0 do not update with this release. Older agents move to 0.47.0 on their own as usual.
+
 ## [0.47.0] - 2026-12-22
 
 ### Added

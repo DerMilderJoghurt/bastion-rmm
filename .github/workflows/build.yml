@@ -30,15 +30,17 @@ jobs:
     name: Build und Test
     needs: version
     runs-on: ubuntu-latest
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # Historie für agent-version.sh
+      - name: Agent-Version prüfen
+        run: ./.github/scripts/agent-version.sh
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
       - run: dotnet restore BastionRmm.slnx
-      - run: dotnet build BastionRmm.slnx -c Release --no-restore -p:Version=${{ env.VERSION }}
+      - run: dotnet build BastionRmm.slnx -c Release --no-restore
       - run: dotnet test BastionRmm.slnx -c Release --no-build
 
   server-image:
@@ -92,14 +94,14 @@ jobs:
     name: Agent ${{ matrix.rid }}
     needs: [version, build]
     runs-on: ubuntu-latest
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
     strategy:
       fail-fast: false
       matrix:
         rid: [win-x64, win-arm64, linux-x64, linux-arm64, osx-x64, osx-arm64]
     steps:
       - uses: actions/checkout@v7
+      - name: Version des Agents
+        run: sed -n 's:.*<AgentVersion>\(.*\)</AgentVersion>.*:AGENT_VERSION=\1:p' AgentVersion.props | head -n1 >> "$GITHUB_ENV"
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
@@ -108,7 +110,6 @@ jobs:
         run: >
           dotnet publish src/Bastion.Agent/Bastion.Agent.csproj
           -c Release -r ${{ matrix.rid }} -o publish/${{ matrix.rid }}
-          -p:Version=${{ env.VERSION }}
 
       - name: Installationsdateien beilegen
         run: |
@@ -122,7 +123,7 @@ jobs:
         run: |
           mkdir -p dist
           out="publish/${{ matrix.rid }}"
-          name="bastion-agent-${{ env.VERSION }}-${{ matrix.rid }}"
+          name="bastion-agent-${{ env.AGENT_VERSION }}-${{ matrix.rid }}"
           case "${{ matrix.rid }}" in
             win-*) (cd "$out" && zip -qr "$GITHUB_WORKSPACE/dist/$name.zip" .) ;;
             *)     chmod 0755 "$out/bastion-agent" "$out"/*.sh

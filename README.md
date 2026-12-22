@@ -51,7 +51,7 @@ Das „…“-Menü bündelt Aktionen für ein Gerät: Inventar anfordern, neu s
 
 ### Automatische Agent-Updates
 
-Agents aktualisieren sich selbst auf die Version des Servers. Die Agent-Pakete stecken im Server-Image, ein neues Image bringt also automatisch die neuen Agents mit.
+Server und Agent haben eigene Versionen. Die Agent-Pakete stecken im Server-Image. Agents aktualisieren sich nur, wenn darin eine neuere Agent-Version liegt; ein neues Image mit unverändertem Agent lässt sie in Ruhe. Ältere Agents arbeiten mit einem neueren Server weiter. Braucht eine Funktion einen neueren Agent, steht das am Gerät (`Agents/AgentFeatures.cs`).
 
 - Der Server erzeugt beim ersten Start einen **Ed25519-Schlüssel** (verschlüsselt in der Datenbank). Jeder Agent merkt sich den öffentlichen Teil beim ersten Verbinden und nimmt danach nur Updates an, die mit genau diesem Schlüssel signiert sind. Signiert werden Plattform, Version und SHA-256 des Pakets.
 - Ablauf im Agent: Angebot prüfen (Signatur, nur neuere Version, passende Plattform), Paket über die authentifizierte Verbindung laden, Prüfsumme prüfen, neue Programmdatei testweise starten (`bastion-agent version`), Datei austauschen, Dienst neu starten. Schlägt ein Update fehl, wird dieselbe Version frühestens nach einer Stunde erneut versucht.
@@ -133,7 +133,7 @@ Plugin `os-caddy`, Anleitung: [docs.opnsense.org: Caddy](https://docs.opnsense.o
 | `BASTION_TRUSTED_PROXIES` | IPs/Netze des Reverse Proxys, z. B. `192.168.1.1` oder `192.168.1.0/24` |
 | `BASTION_PUBLIC_URL` | Öffentliche Adresse für die Installationsbefehle, z. B. `https://rmm.example.de` (leer: aus der Anfrage) |
 | `BASTION_HOSTNAME` | Zusätzliche Namen/IPs für das selbstsignierte Zertifikat |
-| `BASTION_AGENT_AUTO_UPDATE` | Agents automatisch auf die Server-Version aktualisieren (Standard `true`) |
+| `BASTION_AGENT_AUTO_UPDATE` | Agents automatisch auf die Agent-Version im Server-Image aktualisieren (Standard `true`) |
 | `TZ` | Zeitzone für Anzeige und Logs |
 
 ## Agent installieren
@@ -143,7 +143,7 @@ Plugin `os-caddy`, Anleitung: [docs.opnsense.org: Caddy](https://docs.opnsense.o
 - Windows: in einer PowerShell als Administrator einfügen.
 - Linux und macOS: im Terminal einfügen, fragt nach dem sudo-Passwort.
 
-Der Download-Link im Befehl ist 24 Stunden gültig und gilt nur für die jeweilige Plattform; danach die Seite neu laden. Ohne gültigen Link oder Anmeldung liefert der Server keine Pakete aus. Die Pakete stecken im Server-Image (Ordner `/app/agents`), sie passen also immer zur Server-Version. Bei selbstsigniertem Zertifikat funktioniert der Einzeiler nicht (die Zertifikatsprüfung beim Download schlägt fehl); dann das Paket im Browser laden und wie unten installieren.
+Der Download-Link im Befehl ist 24 Stunden gültig und gilt nur für die jeweilige Plattform; danach die Seite neu laden. Ohne gültigen Link oder Anmeldung liefert der Server keine Pakete aus. Die Pakete stecken im Server-Image (Ordner `/app/agents`), der Server arbeitet also immer mit ihnen zusammen. Bei selbstsigniertem Zertifikat funktioniert der Einzeiler nicht (die Zertifikatsprüfung beim Download schlägt fehl); dann das Paket im Browser laden und wie unten installieren.
 
 Jedes Paket enthält eine einzelne, eigenständige Programmdatei (keine .NET-Installation nötig) und die Installationsskripte. GitHub Actions legt dieselben Pakete zusätzlich als Artefakte `bastion-agent-<plattform>` ab. Manuelle Installation nach dem Entpacken:
 
@@ -206,11 +206,11 @@ Das Paket in ghcr.io ist privat, weil das Repository privat ist.
 
 Ein **GitHub-Release** enthält alle sechs Agent-Pakete (Windows als ZIP, Linux/macOS als tar.gz) plus `SHA256SUMS`, Versionshinweise aus den gemergten Pull Requests, und das Server-Image bekommt die Tags `X.Y.Z` und `X.Y`. Versionen mit Suffix (z. B. `1.0.0-rc.1`) werden als Vorabversion markiert und bekommen kein `X.Y`-Image-Tag.
 
-Die Versionsnummer steht in allen Assemblies von Server und Agent (`-p:Version`). Builds ohne Release heißen `<Version>-ci.<Laufnummer>`.
+Es gibt zwei Versionsnummern: die des Servers (`<Version>` in `src/Bastion.Server/Bastion.Server.csproj`), nach der auch das Release heißt, und die des Agents (`<AgentVersion>` in `AgentVersion.props`). Die Agent-Version nur anheben, wenn sich am Agent etwas ändert. `.github/scripts/agent-version.sh` meldet einen Fehler, wenn das vergessen wurde. Server-Builds ohne Release heißen `<Version>-ci.<Laufnummer>`.
 
 #### Release erstellen
 
-Normalerweise über die Versionsnummer: `<Version>` in `Directory.Build.props` auf die neue Version setzen (z. B. `0.2.0`), oben in `CHANGELOG.md` (Deutsch) und `CHANGELOG.en.md` (Englisch) einen Abschnitt `## [0.2.0] - JJJJ-MM-TT` ergänzen und nach `main` bringen. Der Release-Text kommt aus diesen Abschnitten; fehlt der deutsche, erzeugt GitHub ihn aus den gemergten PRs. Gibt es den Tag `v0.2.0` noch nicht, legt der Workflow ihn auf diesem Commit an und baut das Release im selben Lauf. Weitere Pushes auf `main` mit derselben Version erzeugen kein Release mehr.
+Normalerweise über die Versionsnummer: `<Version>` in `src/Bastion.Server/Bastion.Server.csproj` auf die neue Version setzen (z. B. `0.2.0`), oben in `CHANGELOG.md` (Deutsch) und `CHANGELOG.en.md` (Englisch) einen Abschnitt `## [0.2.0] - JJJJ-MM-TT` ergänzen und nach `main` bringen. Der Release-Text kommt aus diesen Abschnitten; fehlt der deutsche, erzeugt GitHub ihn aus den gemergten PRs. Gibt es den Tag `v0.2.0` noch nicht, legt der Workflow ihn auf diesem Commit an und baut das Release im selben Lauf. Weitere Pushes auf `main` mit derselben Version erzeugen kein Release mehr.
 
 Alternativ von Hand einen Tag `vX.Y.Z` pushen oder auf GitHub unter **Releases → Draft a new release** anlegen. Der Workflow hängt die Pakete dann an dieses Release an.
 

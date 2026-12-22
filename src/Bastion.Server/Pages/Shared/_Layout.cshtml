@@ -149,7 +149,7 @@ else if (signedIn)
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></svg><span class="nav-label">Agent installieren</span>
                 </button>
             }
-            <div class="version" title="Installierte Version des Servers">Version @AppInfo.Version</div>
+            <div class="version" title="Version des Webdienstes und der Agents, die er verteilt">Version @AppInfo.Version · Agent @AppInfo.AgentVersion</div>
         </div>
     </aside>
     @if (access.HasAny(Bastion.Server.Users.Permissions.TokensView))

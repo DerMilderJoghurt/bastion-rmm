@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Bestimmt die Version für diesen Lauf und ob daraus ein Release wird.
+# Bestimmt die Version des Servers für diesen Lauf und ob daraus ein Release wird.
 # Ausgabe: VERSION=<x> und RELEASE=true|false (für $GITHUB_ENV oder $GITHUB_OUTPUT).
 #
 # - Tag vX.Y.Z(-suffix) gepusht:       VERSION aus dem Tag, RELEASE=true
-# - Push auf main, <Version> aus Directory.Build.props hat noch keinen Tag:
+# - Push auf main, <Version> aus Bastion.Server.csproj hat noch keinen Tag:
 #                                      VERSION=<Version>, RELEASE=true (Tag entsteht beim Release)
 # - sonst:                             VERSION=<Version>-ci.<Laufnummer>, RELEASE=false
 set -euo pipefail
@@ -19,9 +19,9 @@ elif [[ "$ref" == refs/tags/* ]]; then
   exit 1
 fi
 
-base=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -n1)
+base=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/Bastion.Server/Bastion.Server.csproj | head -n1)
 if [[ ! "$base" =~ ^$semver$ ]]; then
-  echo "<Version> in Directory.Build.props fehlt oder ist ungültig: '$base'" >&2
+  echo "<Version> in Bastion.Server.csproj fehlt oder ist ungültig: '$base'" >&2
   exit 1
 fi
 

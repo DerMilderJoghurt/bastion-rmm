@@ -243,6 +243,12 @@ public sealed partial class DetailsModel(
         return RedirectToPage("Remote", new { id, session = session.Id, monitor = monitor is >= -1 and < 16 ? monitor : null });
     }
 
+    /// <summary>Funktionen, für die der Agent dieses Geräts zu alt ist (ab 0.48.0).</summary>
+    public IReadOnlyList<AgentFeatures.Feature> MissingFeatures => AgentFeatures.MissingFor(Device);
+
+    /// <summary>Nur dann holt sich der Agent das Update ohne Zutun.</summary>
+    public bool AutoUpdate => options.Value.AgentAutoUpdate;
+
     /// <summary>Angebotene Update-Version, falls der Agent älter ist als die Pakete auf dem Server.</summary>
     public string? PendingUpdate =>
         UpdateSignature.IsValidVersion(Device.AgentVersion) && UpdateSignature.IsValidVersion(AgentUpdateOffers.PackageVersion)

@@ -1,0 +1,11 @@
+<Project>
+  <PropertyGroup>
+    <!--
+      Version des Agents, unabhängig vom Server (ab 0.48.0). Nur anheben, wenn sich am Agent etwas ändert
+      (src/Bastion.Agent, packaging oder von ihm genutzter Code in src/Bastion.Shared): Erst dann aktualisieren
+      sich die Agents. Nie senken und nie kleiner als 0.47.0, das ist die letzte gemeinsame Version.
+      .github/scripts/agent-version.sh prüft, ob das Anheben vergessen wurde.
+    -->
+    <AgentVersion>0.47.0</AgentVersion>
+  </PropertyGroup>
+</Project>

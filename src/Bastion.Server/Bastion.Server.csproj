@@ -1,5 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
+  <Import Project="../../AgentVersion.props" />
+
+  <PropertyGroup>
+    <!-- Version des Webdienstes und damit des Releases. Der Agent hat seine eigene in AgentVersion.props. -->
+    <Version>0.48.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Version der Agent-Pakete im selben Image, gelesen von AppInfo. -->
+    <AssemblyMetadata Include="AgentVersion" Value="$(AgentVersion)" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Bastion.Shared\Bastion.Shared.csproj" />
   </ItemGroup>

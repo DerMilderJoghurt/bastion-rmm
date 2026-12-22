@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk.Worker">
 
+  <Import Project="../../AgentVersion.props" />
+
   <PropertyGroup>
+    <Version>$(AgentVersion)</Version>
     <AssemblyName>bastion-agent</AssemblyName>
     <RootNamespace>Bastion.Agent</RootNamespace>
     <OutputType>Exe</OutputType>

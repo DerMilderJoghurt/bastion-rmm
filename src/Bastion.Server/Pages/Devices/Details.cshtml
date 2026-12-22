@@ -672,7 +672,7 @@ else
                     <p class="muted fine">Version <span class="mono">@d.AgentVersion</span></p>
                     <p class="muted fine" title="@Local(d.LastSeenUtc, "dd.MM.yyyy HH:mm:ss")">Letzter Kontakt @Bastion.Server.Pages.Devices.DetailsModel.Ago(d.LastSeenUtc)</p>
                     @if (wu is { } w) { <p class="muted fine">Windows-Update: <span class="badge @w.Style">@w.Text</span></p> }
-                    @if (Model.PendingUpdate is { } upd) { <p class="muted fine">Update auf @upd folgt automatisch.</p> }
+                    @if (Model.PendingUpdate is { } upd) { <p class="muted fine">@(Model.AutoUpdate ? $"Update auf {upd} folgt automatisch." : $"Update auf {upd} verfügbar.")</p> }
                 </div>
                 <div>
                     <h3 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Inventarisierung
@@ -681,6 +681,13 @@ else
                     <p class="muted fine">Stündlich und bei jeder Verbindung</p>
                 </div>
             </div>
+            @if (Model.MissingFeatures is { Count: > 0 } missing)
+            {
+                <details class="agent-missing">
+                    <summary><span class="badge warn">Neuerer Agent nötig</span> für @missing.Count @(missing.Count == 1 ? "Funktion" : "Funktionen")</summary>
+                    <ul>@foreach (var f in missing) { <li>@f.Label <span class="muted">ab @f.MinVersion</span></li> }</ul>
+                </details>
+            }
         </section>
 
         @if (d.EffectiveDeviceType == "Server")

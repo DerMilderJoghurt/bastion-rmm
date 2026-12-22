@@ -1,0 +1,58 @@
+using Bastion.Agent.Services;
+using Bastion.Server;
+using Bastion.Server.Agents;
+using Bastion.Server.Data;
+using Bastion.Server.Pages;
+using Bastion.Server.Updates;
+using Bastion.Shared.Contracts;
+
+namespace Bastion.Tests;
+
+/// <summary>Webdienst und Agent haben ab 0.48.0 eigene Versionen.</summary>
+public class AgentVersionTests
+{
+    private static readonly Dictionary<string, string> NoArgs = [];
+
+    [Fact]
+    public void Server_kennt_die_Version_der_mitgelieferten_Agents()
+    {
+        Assert.Equal(InventoryCollector.AgentVersion, AppInfo.AgentVersion);
+        Assert.Equal(AppInfo.AgentVersion, AgentUpdateOffers.PackageVersion);
+    }
+
+    [Fact]
+    public void Agent_Version_faellt_nie_hinter_die_letzte_gemeinsame_zurueck()
+        => Assert.True(UpdateSignature.CompareVersions(AppInfo.AgentVersion, "0.47.0") >= 0);
+
+    [Fact]
+    public void Nur_aeltere_Agents_gelten_als_veraltet()
+    {
+        Assert.False(IndexModel.IsOutdated(AppInfo.AgentVersion));
+        Assert.True(IndexModel.IsOutdated("0.46.0"));
+    }
+
+    [Fact]
+    public void Mitgelieferter_Agent_kann_alle_Funktionen()
+    {
+        Assert.All(AgentFeatures.All, f => Assert.True(UpdateSignature.IsValidVersion(f.MinVersion)));
+        Assert.All(AgentFeatures.All, f => Assert.True(AgentFeatures.Supports(AppInfo.AgentVersion, f.MinVersion), f.Label));
+    }
+
+    [Fact]
+    public void Mindestversion_haengt_vom_Auftrag_ab()
+    {
+        Assert.Null(AgentFeatures.MinVersionFor(AgentActions.Restart, NoArgs));
+        Assert.Equal("0.46.0", AgentFeatures.MinVersionFor(AgentActions.TerminalSessions, NoArgs));
+        Assert.Equal("0.18.0", AgentFeatures.MinVersionFor(AgentActions.ServiceControl, new Dictionary<string, string> { ["op"] = "restart" }));
+        Assert.Equal("0.46.0", AgentFeatures.MinVersionFor(AgentActions.ServiceControl, new Dictionary<string, string> { ["op"] = "starttype" }));
+    }
+
+    [Theory]
+    [InlineData("windows", "Server", "0.45.1", "Starttyp von Diensten|Terminalserver|Gespeicherter Stand in allen Reitern|Herunterfahren ankündigen")]
+    [InlineData("windows", "Laptop", "0.46.0", "Herunterfahren ankündigen")]
+    [InlineData("macos", "Laptop", "0.46.0", "")]
+    [InlineData("linux", "Server", "0.47.0", "")]
+    [InlineData("windows", "Server", "", "")]
+    public void Fehlende_Funktionen_je_Geraet(string os, string type, string version, string expected)
+        => Assert.Equal(expected, string.Join('|', AgentFeatures.MissingFor(new AgentEntity { OsPlatform = os, DeviceType = type, AgentVersion = version }).Select(f => f.Label)));
+}

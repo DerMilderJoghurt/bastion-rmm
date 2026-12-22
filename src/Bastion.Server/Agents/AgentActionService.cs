@@ -1,5 +1,8 @@
+using Bastion.Server.Data;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Bastion.Server.Agents;
 
@@ -7,6 +10,8 @@ namespace Bastion.Server.Agents;
 public sealed class AgentActionService(
     IHubContext<AgentHub, IAgentHubClient> hub,
     AgentConnectionTracker tracker,
+    IServiceScopeFactory scopes,
+    IOptions<BastionOptions> options,
     IHostApplicationLifetime lifetime,
     ILogger<AgentActionService> logger)
 {
@@ -19,6 +24,9 @@ public sealed class AgentActionService(
         var connection = tracker.ConnectionIdOf(agentId);
         if (connection is null)
             return new AgentActionResult(false, "Das Gerät ist offline.");
+        if (AgentFeatures.MinVersionFor(kind, args) is { } min && await VersionAsync(agentId, ct) is { } installed && !AgentFeatures.Supports(installed, min))
+            return new AgentActionResult(false, $"Dafür braucht das Gerät mindestens Agent {min}, installiert ist {installed}. "
+                                                + (options.Value.AgentAutoUpdate ? "Das Update kommt von selbst." : "Bitte den Agent aktualisieren."));
         try
         {
             return await hub.Clients.Client(connection)
@@ -36,5 +44,11 @@ public sealed class AgentActionService(
             logger.LogWarning(ex, "Auftrag {Kind} an {AgentId} fehlgeschlagen", kind, agentId);
             return new AgentActionResult(false, "Der Agent konnte den Auftrag nicht annehmen. Bitte Agent aktualisieren.");
         }
+    }
+
+    private async Task<string?> VersionAsync(Guid agentId, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<BastionDbContext>().Agents.Where(a => a.Id == agentId).Select(a => a.AgentVersion).FirstOrDefaultAsync(ct);
     }
 }

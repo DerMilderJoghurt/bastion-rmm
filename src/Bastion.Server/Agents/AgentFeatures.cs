@@ -1,0 +1,57 @@
+using Bastion.Server.Data;
+using Bastion.Shared.Contracts;
+
+namespace Bastion.Server.Agents;
+
+/// <summary>
+/// Welche Funktion welche Agent-Version braucht (ab 0.48.0). Server und Agent haben eigene Versionen, ein neuer Server
+/// arbeitet also mit älteren Agents weiter. Kommt eine Funktion dazu, die der Agent können muss, gehört sie hierher.
+/// </summary>
+public static class AgentFeatures
+{
+    /// <param name="Label">Name für die Geräteseite.</param>
+    /// <param name="Kinds">Aufträge aus <see cref="AgentActions"/>, die sie braucht; leer, wenn der Agent von sich aus meldet.</param>
+    /// <param name="Ops">Nur diese Werte von „op“; null = alle.</param>
+    /// <param name="Applies">Geräte, bei denen es die Funktion gibt; null = alle.</param>
+    public sealed record Feature(string Label, string MinVersion, string[] Kinds, string[]? Ops = null, Func<AgentEntity, bool>? Applies = null);
+
+    private static bool Windows(AgentEntity a) => a.OsPlatform == "windows";
+    private static bool Linux(AgentEntity a) => a.OsPlatform == "linux";
+    private static bool Server(AgentEntity a) => a.EffectiveDeviceType == "Server";
+
+    public static readonly IReadOnlyList<Feature> All =
+    [
+        new("Ereignisanzeige", "0.11.0", [AgentActions.EventLogs, AgentActions.Events], Applies: Windows),
+        new("Registrierung", "0.11.0", [AgentActions.RegistryList, AgentActions.RegistrySet, AgentActions.RegistryDelete, AgentActions.RegistryCreateKey], Applies: Windows),
+        new("Taskmanager", "0.18.0", [AgentActions.Processes, AgentActions.ProcessKill]),
+        new("Dienste", "0.18.0", [AgentActions.Services, AgentActions.ServiceControl]),
+        new("Software", "0.19.0", [AgentActions.Software, AgentActions.SoftwareUninstall]),
+        new("Rollen und Features", "0.19.0", [AgentActions.Roles], Applies: Windows),
+        new("Hyper-V", "0.19.0", [AgentActions.HyperVList, AgentActions.HyperVDetail, AgentActions.HyperVAction], Applies: a => Windows(a) && Server(a)),
+        new("Benutzer verwalten", "0.20.0", [AgentActions.LocalUsers, AgentActions.LocalUserAction]),
+        new("Updates", "0.20.0", [AgentActions.Updates, AgentActions.UpdateAction]),
+        new("Benutzer löschen", "0.21.0", [AgentActions.LocalUserAction], ["delete"]),
+        new("Software installieren", "0.22.0", [AgentActions.AppSearch]),
+        new("Hyper-V-Konsole", "0.22.0", [AgentActions.HyperVConsole], Applies: a => Windows(a) && Server(a)),
+        new("Docker und Proxmox", "0.22.0", [AgentActions.DockerList, AgentActions.DockerAction, AgentActions.DockerLogs,
+            AgentActions.ProxmoxList, AgentActions.ProxmoxSnapshots, AgentActions.ProxmoxAction], Applies: Linux),
+        new("Paketversion wählen", "0.23.0", [AgentActions.AppVersions]),
+        new("Starttyp von Diensten", "0.46.0", [AgentActions.ServiceControl], ["starttype"]),
+        new("Terminalserver", "0.46.0", [AgentActions.TerminalSessions, AgentActions.TerminalLogoff], Applies: a => Windows(a) && Server(a)),
+        new("Gespeicherter Stand in allen Reitern", "0.46.0", []),
+        new("Herunterfahren ankündigen", "0.47.0", [], Applies: a => Windows(a) || Linux(a)),
+    ];
+
+    /// <summary>Älteste Agent-Version, die den Auftrag versteht; null, wenn jeder Agent ihn kennt.</summary>
+    public static string? MinVersionFor(string kind, IReadOnlyDictionary<string, string> args)
+        => All.Where(f => f.Kinds.Contains(kind) && (f.Ops is null || f.Ops.Contains(args.GetValueOrDefault("op"))))
+            .Select(f => f.MinVersion).MaxBy(v => v, Comparer<string>.Create(UpdateSignature.CompareVersions));
+
+    /// <summary>Unbekannte Versionen gelten als neu genug: Dann entscheidet der Agent selbst.</summary>
+    public static bool Supports(string? agentVersion, string minVersion)
+        => !UpdateSignature.IsValidVersion(agentVersion) || UpdateSignature.CompareVersions(agentVersion!, minVersion) >= 0;
+
+    /// <summary>Funktionen, die es bei diesem Gerät gäbe, für die sein Agent aber zu alt ist.</summary>
+    public static IReadOnlyList<Feature> MissingFor(AgentEntity agent)
+        => All.Where(f => !Supports(agent.AgentVersion, f.MinVersion) && (f.Applies?.Invoke(agent) ?? true)).ToList();
+}

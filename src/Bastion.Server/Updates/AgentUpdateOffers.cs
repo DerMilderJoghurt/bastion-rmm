@@ -10,8 +10,8 @@ public sealed class AgentUpdateOffers(
     UpdateSigningKey signingKey,
     IOptions<BastionOptions> options)
 {
-    /// <summary>Version der Agent-Pakete auf diesem Server. Sie werden zusammen mit dem Server gebaut.</summary>
-    public static string PackageVersion => AppInfo.Version;
+    /// <summary>Version der Agent-Pakete auf diesem Server. Sie steigt nur, wenn sich am Agent etwas ändert.</summary>
+    public static string PackageVersion => AppInfo.AgentVersion;
 
     public UpdateOfferDto? For(string? agentVersion, string? runtimeIdentifier)
     {
