@@ -3,6 +3,11 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.38.1] - 2026-12-22
+
+### Changed
+- Scrollbars are thin (6 px), subtle and without arrows, in the sidebar and in every scrollable area. The sidebar reserves the space so nothing shifts.
+
 ## [0.38.0] - 2026-12-22
 
 ### Added

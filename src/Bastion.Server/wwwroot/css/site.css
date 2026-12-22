@@ -1712,3 +1712,15 @@ html:not(.side-collapsed) .side-nav a.active::before { left: -11px; height: 20px
 .tokens-table tbody tr.selected td { background: var(--brand-soft); }
 .tokens-table tbody tr { cursor: default; }
 .tokens-table th { white-space: nowrap; }
+
+/* 0.38.1: schmale, dezente Scrollbalken ohne Pfeile (Seitenleiste und alle Bereiche mit eigener Scrollfläche) */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--faint) 45%, transparent); border-radius: 6px; }
+::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--faint) 80%, transparent); }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+::-webkit-scrollbar-corner { background: transparent; }
+@supports not selector(::-webkit-scrollbar) {
+    * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--faint) 45%, transparent) transparent; }
+}
+.side-nav { scrollbar-gutter: stable; }

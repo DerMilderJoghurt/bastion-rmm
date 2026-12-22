@@ -3,6 +3,11 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.38.1] - 2026-12-22
+
+### Geändert
+- Scrollbalken sind schmal (6 px), dezent und ohne Pfeile, in der Seitenleiste und überall mit eigener Scrollfläche. Die Seitenleiste hält den Platz frei, damit nichts springt.
+
 ## [0.38.0] - 2026-12-22
 
 ### Neu
