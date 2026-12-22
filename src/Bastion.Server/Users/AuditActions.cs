@@ -164,6 +164,7 @@ public static class AuditActions
         ["agentversion.upload"] = "Agent-Paket hochgeladen",
         ["agentversion.fetch"] = "Agent-Version von GitHub geholt",
         ["agentversion.source"] = "Paketquelle für Agents geändert",
+        ["agentversion.auto"] = "Automatische Agent-Updates geändert",
         ["agentversion.test"] = "Agent-Version an Testgeräte verteilt",
         ["agentversion.release"] = "Agent-Version für alle freigegeben",
         ["agentversion.withdraw"] = "Agent-Version zurückgezogen",

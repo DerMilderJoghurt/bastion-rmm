@@ -19,6 +19,7 @@ public sealed class AgentVersionModel(
     AgentUpdateOffers offers,
     AgentImport import,
     AgentSource source,
+    AgentRollout rollout,
     AgentConnectionTracker tracker,
     IOptions<BastionOptions> options,
     AuditLog audit,
@@ -34,12 +35,19 @@ public sealed class AgentVersionModel(
     public IReadOnlyList<VersionRow> Versions { get; private set; } = [];
     public IReadOnlyList<DeviceRow> Devices { get; private set; } = [];
     public AgentSource Source => source;
+    public AgentRolloutSettings Rollout => rollout.Settings;
+    /// <summary>Version, die das Einschalten der automatischen Updates sofort verteilt.</summary>
+    public string? NextAutomatic { get; private set; }
     public bool AutoUpdate => options.Value.AgentAutoUpdate;
     public int Current => Devices.Count(d => d.Target is null);
     [TempData] public string? Message { get; set; }
     [TempData] public bool MessageBad { get; set; }
 
-    public Task OnGetAsync(CancellationToken ct) => LoadAsync(ct);
+    public async Task OnGetAsync(CancellationToken ct)
+    {
+        await LoadAsync(ct);
+        NextAutomatic = (await rollout.NextAsync(db, ct))?.Version;
+    }
 
     /// <summary>Stand für die Anzeige, solange Updates laufen.</summary>
     public async Task<IActionResult> OnGetStateAsync(CancellationToken ct)
@@ -100,7 +108,7 @@ public sealed class AgentVersionModel(
         try
         {
             return await source.CheckAsync(ct) is { } version
-                ? Back($"Agent {version} von GitHub geholt und geprüft. Er geht erst an Geräte, wenn du Testgeräte auswählst oder ihn freigibst.")
+                ? Back(releases.All.Any(r => r.Version == version && r.Released) ? $"Agent {version} von GitHub geholt, geprüft und für alle freigegeben." : $"Agent {version} von GitHub geholt und geprüft. Er geht erst an Geräte, wenn du Testgeräte auswählst oder ihn freigibst.")
                 : Back("Es gibt keine neuere Agent-Version.");
         }
         catch (AgentPackageException ex) { return Back(ex.Message, bad: true); }
@@ -116,6 +124,17 @@ public sealed class AgentVersionModel(
         await source.SaveAsync(db, new AgentSourceSettings(enabled, repo, key, repo == before.Repository ? before.Skip : null), ct);
         await audit.WriteAsync("agentversion.source", null, $"{(enabled ? "ein" : "aus")}, {repo}{(key == before.PublicKey ? "" : ", Schlüssel geändert: " + (key.Length == 0 ? "keiner" : key))}", ct);
         return Back("Paketquelle gespeichert.");
+    }
+
+    public async Task<IActionResult> OnPostAutomaticAsync(bool automatic, CancellationToken ct)
+    {
+        if (automatic == rollout.Settings.Automatic) return RedirectToPage();
+        await rollout.SaveAsync(db, rollout.Settings with { Automatic = automatic }, ct);
+        await audit.WriteAsync("agentversion.auto", null, automatic ? "ein" : "aus", ct);
+        if (!automatic) return Back("Neue Agent-Versionen warten wieder auf deine Freigabe.");
+        return Back(await rollout.ApplyAsync(db, audit, ct) is { } version
+            ? $"Neue Agent-Versionen verteilen sich ab jetzt von selbst. Agent {version} ist damit für alle Geräte freigegeben."
+            : "Neue Agent-Versionen verteilen sich ab jetzt von selbst.");
     }
 
     private JsonResult Fail(string message) => new(new { ok = false, message }) { StatusCode = StatusCodes.Status400BadRequest };

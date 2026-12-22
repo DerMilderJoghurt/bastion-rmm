@@ -145,6 +145,7 @@ builder.Services.AddHttpClient(AgentSource.HttpClientName, AgentSource.Configure
 builder.Services.AddSingleton<AgentSource>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<AgentSource>());
 builder.Services.AddSingleton<AgentUpdateOffers>();
+builder.Services.AddSingleton<AgentRollout>();
 builder.Services.AddSingleton<AgentToolCatalog>();
 builder.Services.AddSingleton<ConnectLauncher>();
 builder.Services.AddHostedService<RemovalCleanupService>();
@@ -189,6 +190,9 @@ await using (var scope = app.Services.CreateAsyncScope())
     await app.Services.GetRequiredService<InterfaceSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<AgentReleases>().InitializeAsync(db, app.Logger);
     await app.Services.GetRequiredService<AgentSource>().LoadAsync(db);
+    var rollout = app.Services.GetRequiredService<AgentRollout>();
+    await rollout.LoadAsync(db);
+    await rollout.ApplyAsync(db, scope.ServiceProvider.GetRequiredService<AuditLog>(), CancellationToken.None); // neuer Agent aus einem neuen Image
 }
 
 await UserBootstrap.RunAsync(app.Services, app.Logger);

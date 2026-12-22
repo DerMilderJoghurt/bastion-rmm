@@ -43,12 +43,13 @@ public sealed record AgentReleaseSignature(string Version, string Sha256, string
 
 /// <summary>
 /// Holt neue Agent-Versionen aus den GitHub-Releases des Herausgebers (ab 0.59.0). GitHub liefert nur die Dateien: Angenommen wird allein,
-/// was mit dem Schlüssel des Herausgebers signiert ist. Verteilt wird es wie ein hochgeladenes Paket erst nach dem Test und der Freigabe.
+/// was mit dem Schlüssel des Herausgebers signiert ist. Verteilt wird es erst nach der Freigabe, von Hand oder durch <see cref="AgentRollout"/>.
 /// </summary>
 public sealed partial class AgentSource(
     IServiceScopeFactory scopes,
     IHttpClientFactory http,
     AgentImport import,
+    AgentRollout rollout,
     IOptions<BastionOptions> options,
     ILogger<AgentSource> logger) : BackgroundService
 {
@@ -168,7 +169,9 @@ public sealed partial class AgentSource(
         response.EnsureSuccessStatusCode();
         await using var body = await response.Content.ReadAsStreamAsync(ct);
         var added = await import.RunAsync(db, body, sha, AgentReleaseEntity.FromGitHub, null, ct);
-        await scope.ServiceProvider.GetRequiredService<AuditLog>().WriteAsAsync(null, "Bastion", "agentversion.fetch", version, $"{settings.Repository}, SHA-256 {sha}", ct);
+        var audit = scope.ServiceProvider.GetRequiredService<AuditLog>();
+        await audit.WriteAsAsync(null, "Bastion", "agentversion.fetch", version, $"{settings.Repository}, SHA-256 {sha}", ct);
+        await rollout.ApplyAsync(db, audit, ct);
         await CleanUpAsync(db, ct);
         return added.Version;
     }

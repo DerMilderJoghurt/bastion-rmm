@@ -88,6 +88,14 @@
     });
     upload.addEventListener('close', () => { request?.abort(); request = null; });
 
+    // ---- Automatisch installieren: Das Einschalten kann sofort eine wartende Version verteilen, dann vorher fragen ----
+    const auto = document.querySelector('[data-av-auto]');
+    auto.addEventListener('change', async e => {
+        const version = auto.dataset.waiting;
+        if (e.target.checked && version && !await bastionConfirm(`Agent ${version} wartet noch auf die Freigabe und geht dann sofort an alle Geräte.`, { title: 'Automatisch installieren?', ok: 'Einschalten' })) { e.target.checked = false; return; }
+        auto.submit();
+    });
+
     // ---- Paketquelle ----
     const source = document.querySelector('[data-av-source-dialog]');
     document.querySelector('[data-av-source]').addEventListener('click', () => source.showModal());

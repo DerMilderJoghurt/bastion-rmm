@@ -3,6 +3,13 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.60.0] - 2026-12-22
+
+Agent-Version: 0.57.0, Bastion Connect: 1.3.1
+
+### Neu
+- **Agent-Updates automatisch installieren**: Schalter unter Einstellungen, Agent-Version. Ist er an, gehen neue Versionen von GitHub und aus dem Image ohne Freigabe an alle Geräte. Hochgeladene Pakete, zurückgezogene Versionen und solche, die auf einem Gerät gescheitert sind, warten weiter auf die Freigabe. Nach dem Update ist der Schalter aus.
+
 ## [0.59.1] - 2026-12-22
 
 Agent-Version: 0.57.0, Bastion Connect: 1.3.1

@@ -109,7 +109,7 @@ Server und Agent haben eigene Versionen. Neue Agents gibt es auf drei Wegen, all
 - **Aus dem Image:** Im Server-Image steckt immer ein Agent.
 - **Hochgeladen:** `scripts/build-agent-package.sh` baut ein Paket aus dem Quellcode und nennt die Prüfsumme, die man beim Hochladen einträgt.
 
-Keine Version verteilt sich von allein. Du gibst sie zuerst an Testgeräte und danach für alle frei, bei mehreren gilt die höchste. Neue Installationen bekommen die freigegebene Version. Geholte und hochgeladene Pakete liegen im Volume `server-data`.
+Du gibst eine neue Version zuerst an Testgeräte und danach für alle frei, bei mehreren gilt die höchste. Mit **Agent-Updates automatisch installieren** verteilen sich Versionen von GitHub und aus dem Image ohne Freigabe (nach der Installation aus). Neue Installationen bekommen die freigegebene Version. Geholte und hochgeladene Pakete liegen im Volume `server-data`.
 
 Ältere Agents arbeiten mit einem neueren Server weiter. Braucht eine Funktion einen neueren Agent, steht das am Gerät (`Agents/AgentFeatures.cs`).
 

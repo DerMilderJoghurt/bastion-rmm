@@ -6,7 +6,7 @@
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
 }
 <div class="page-head"><div><h1>Agent-Version</h1>
-    <p class="summary">Neue Versionen gehen zuerst an Testgeräte und nach der Freigabe an alle. Gibt es mehrere, gilt die höchste.</p></div>
+    <p class="summary">Neue Versionen gehen nach der Freigabe an alle Geräte. Gibt es mehrere, gilt die höchste.</p></div>
     <button type="button" class="button" data-av-upload>@Html.Raw(Ico("M12 19V7M7 12l5-5 5 5M4 21h16")) Paket hochladen</button></div>
 
 @if (Model.Message is not null) { <div class="notice @(Model.MessageBad ? "error-box" : "info")" data-toast="@(Model.MessageBad ? "error" : "ok")">@Model.Message</div> }
@@ -20,6 +20,17 @@
     var settings = source.Settings;
     var (sourceStyle, sourceState) = !settings.Enabled ? ("", "Aus") : !settings.HasKey ? ("warn", "Schlüssel fehlt") : source.LastError is not null ? ("bad", "Fehler") : ("ok", "An");
 }
+@{ var waiting = Model.NextAutomatic; }
+<section class="card block av-source">
+    <div>
+        <h2 class="block-title">Agent-Updates automatisch installieren</h2>
+        <p class="muted">Neue Versionen von GitHub und aus dem Image gehen dann ohne deine Freigabe an alle Geräte. Hochgeladene Pakete, zurückgezogene Versionen und solche, die auf einem Gerät gescheitert sind, warten weiter auf dich.</p>
+    </div>
+    <form method="post" asp-page-handler="Automatic" data-av-auto data-waiting="@waiting">
+        <label class="asg-switch"><input type="checkbox" name="automatic" value="true" checked="@Model.Rollout.Automatic" aria-label="Agent-Updates automatisch installieren" /><span class="asg-switch-track"></span></label>
+    </form>
+</section>
+
 <section class="card block av-source">
     <div>
         <h2 class="block-title">Paketquelle <span class="badge @sourceStyle">@sourceState</span></h2>

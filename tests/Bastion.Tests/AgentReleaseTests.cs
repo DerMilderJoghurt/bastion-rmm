@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using Bastion.Agent.Updates;
 using Bastion.Server;
+using Bastion.Server.Data;
 using Bastion.Server.Updates;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
@@ -59,6 +60,23 @@ public sealed class AgentReleaseTests : IDisposable
 
     [Fact]
     public void Recht_gilt_global() => Assert.False(Permissions.All.Single(p => p.Key == Permissions.AgentsRelease).CustomerScoped);
+
+    [Fact]
+    public void Automatisch_freigegeben_wird_nur_was_keinen_Menschen_braucht()
+    {
+        static AgentReleaseEntity R(string version, string source, bool released = false, bool withdrawn = false)
+            => new() { Version = version, Source = source, ReleasedUtc = released ? DateTimeOffset.UtcNow : null, WithdrawnUtc = withdrawn ? DateTimeOffset.UtcNow : null };
+        const string git = AgentReleaseEntity.FromGitHub, image = AgentReleaseEntity.FromImage, upload = AgentReleaseEntity.FromUpload;
+        static string? Next(string[] failed, params AgentReleaseEntity[] all) => AgentRollout.Next(all, failed.ToHashSet())?.Version;
+
+        Assert.Equal("0.60.0", Next([], R("0.57.0", image), R("0.60.0", git), R("0.59.0", git, released: true)));
+        Assert.Equal("0.57.0", Next([], R("0.57.0", image)));
+        Assert.Null(Next([], R("0.58.0", upload)));
+        Assert.Null(Next([], R("0.58.0", git, withdrawn: true)));
+        Assert.Null(Next(["0.58.0"], R("0.58.0", git)));
+        Assert.Equal("0.57.0", Next(["0.58.0"], R("0.58.0", git), R("0.57.0", image)));
+        Assert.Null(Next([], R("0.57.0", image), R("0.59.0", git, released: true))); // nie hinter die freigegebene zurück
+    }
 
     // ---- Paket annehmen ----
     [Theory]
