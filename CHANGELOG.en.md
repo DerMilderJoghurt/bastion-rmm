@@ -3,6 +3,11 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.33.0] - 2026-12-22
+
+### Changed
+- Drop-down menus such as "Templates", "Run", "Start shell" or "…" close when clicking elsewhere and with Esc.
+
 ## [0.32.0] - 2026-12-22
 
 ### Changed

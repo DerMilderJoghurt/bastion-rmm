@@ -29,3 +29,15 @@
         if (tr && !tr.classList.contains('row-link') && target(tr)) tr.classList.add('row-link');
     });
 })();
+
+// Aufklappmenüs (<details class="menu">, z. B. „Vorlagen“, „Ausführen“, „…“) schließen bei Klick daneben und mit Esc (ab 0.33.0).
+(() => {
+    const menus = 'details.menu[open], details.remote-menu[open], details[data-dev-views][open], details[data-bulk-run][open]';
+    document.addEventListener('click', e => {
+        document.querySelectorAll(menus).forEach(d => { if (!d.contains(e.target)) d.removeAttribute('open'); });
+    });
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape') return;
+        document.querySelectorAll(menus).forEach(d => { d.removeAttribute('open'); d.querySelector('summary')?.focus(); });
+    });
+})();
