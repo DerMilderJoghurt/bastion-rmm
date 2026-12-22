@@ -9,7 +9,7 @@ namespace Bastion.Server.Assignments;
 public sealed record DeviceFacts(
     Guid Id, string Name, string? Class, string Os, string? Manufacturer, string? Model, string? Domain,
     IReadOnlyList<string> Tags, Guid? CustomerId, string? Customer, Guid? SiteId, string? Site,
-    IReadOnlyList<(string Name, string? Version)> Software, IReadOnlyList<string> Services)
+    IReadOnlyList<(string Name, string? Version)> Software, IReadOnlyList<string> Services, IReadOnlyList<string>? Roles = null)
 {
     public bool IsVirtual => AssignmentEvaluator.LooksVirtual(Manufacturer, Model);
 }
@@ -67,6 +67,7 @@ public sealed class AssignmentEvaluator(IReadOnlyDictionary<Guid, RuleDefinition
             "vm" => d.IsVirtual == !string.Equals(value, "false", StringComparison.OrdinalIgnoreCase),
             "software" => List(d.Software.Select(s => s.Name).ToList(), cmp, value),
             "service" => List(d.Services, cmp, value),
+            "role" => List(d.Roles ?? [], cmp, value),
             "tags" => Tags(d.Tags, cmp, value),
             "softwareVersion" => SoftwareVersion(d.Software, cmp, value, node.Version),
             "rule" => Member(d, cmp, value, stack),
@@ -193,6 +194,7 @@ public static class AssignmentLoader
     {
         var software = fields.Contains("software") || fields.Contains("softwareVersion");
         var services = fields.Contains("service");
+        var roles = fields.Contains("role");
         var rows = await agents.AsNoTracking()
             .Where(a => a.RemovalRequestedUtc == null)
             .Select(a => new
@@ -202,19 +204,32 @@ public static class AssignmentLoader
                 Customer = a.Site != null ? a.Site.Customer!.Name : null,
                 SoftwareJson = software ? a.SoftwareJson : null,
                 ServicesJson = services ? a.ServicesJson : null,
+                RolesJson = roles ? a.RolesJson : null,
             })
             .ToListAsync(ct);
         return rows.Select(a => new DeviceFacts(
             a.Id, a.Hostname,
             new AgentEntity { OsPlatform = a.OsPlatform, DeviceType = a.DeviceType, DeviceTypeOverride = a.DeviceTypeOverride }.EffectiveDeviceType,
             a.OsDescription, a.Manufacturer, a.Model, a.Domain, a.Tags, a.CustomerId, a.Customer, a.SiteId, a.Site,
-            ParseSoftware(a.SoftwareJson), ParseServices(a.ServicesJson))).ToList();
+            ParseSoftware(a.SoftwareJson), ParseServices(a.ServicesJson), ParseRoles(a.RolesJson))).ToList();
     }
 
     internal static IReadOnlyList<(string, string?)> ParseSoftware(string? json)
     {
         if (string.IsNullOrEmpty(json)) return [];
         try { return (JsonSerializer.Deserialize<List<SoftwareDto>>(json, JsonSerializerOptions.Web) ?? []).Select(s => (s.Name, s.Version)).ToList(); }
+        catch (JsonException) { return []; }
+    }
+
+    /// <summary>Rollen mit internem Namen und Anzeigenamen, damit beides als Filterwert passt.</summary>
+    internal static IReadOnlyList<string> ParseRoles(string? json)
+    {
+        if (string.IsNullOrEmpty(json)) return [];
+        try
+        {
+            return (JsonSerializer.Deserialize<List<RoleDto>>(json, JsonSerializerOptions.Web) ?? [])
+                .SelectMany(r => new[] { r.Name, r.DisplayName }).Where(s => !string.IsNullOrEmpty(s)).Distinct().ToList();
+        }
         catch (JsonException) { return []; }
     }
 

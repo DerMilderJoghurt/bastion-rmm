@@ -29,7 +29,8 @@ public sealed record InventoryDto(
     IReadOnlyList<SoftwareDto>? Software = null,
     IReadOnlyList<ServiceDto>? Services = null,
     HardwareDto? Hardware = null,
-    LocalUsersDto? Users = null);
+    LocalUsersDto? Users = null,
+    IReadOnlyList<RoleDto>? Roles = null);
 
 /// <summary>Hardware-Reiter (ab 0.21.0): Firmware, Mainboard, Netzwerkadapter, Arbeitsspeicher, Monitore, Grafik.</summary>
 public sealed record HardwareDto(

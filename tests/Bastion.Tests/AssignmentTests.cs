@@ -149,4 +149,15 @@ public class AssignmentTests
         Assert.Null(clean.Items[1].Value);
         Assert.Equal(clean.Op, AssignmentFilter.Parse(AssignmentFilter.Serialize(clean)).Op);
     }
+
+    [Fact]
+    public void Roles_from_inventory_match_name_or_display_name()
+    {
+        var roles = AssignmentLoader.ParseRoles("""[{"name":"Hyper-V","displayName":"Hyper-V","type":"role"},{"name":"AD-Domain-Services","displayName":"Active Directory-Domänendienste","type":"role"}]""");
+        var d = Dev("srv", "Server") with { Roles = roles };
+        Assert.True(Match(Rule(Group("and", Cond("role", "eq", "ad-domain-services"))), d));
+        Assert.True(Match(Rule(Group("and", Cond("role", "contains", "Domänendienste"))), d));
+        Assert.False(Match(Rule(Group("and", Cond("role", "neq", "Hyper-V"))), d));
+        Assert.True(Match(Rule(Group("and", Cond("role", "empty"))), Dev("pc")));
+    }
 }

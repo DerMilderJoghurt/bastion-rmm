@@ -22,6 +22,13 @@ public static class SoftwareStore
             StartType = Clip(s.StartType, 16)!, Description = Clip(s.Description, 400),
         }).ToList(), JsonSerializerOptions.Web);
 
+    /// <summary>Rollen und Features aus dem Inventar (ab 0.29.0), gekürzt.</summary>
+    public static string Serialize(IEnumerable<RoleDto> list)
+        => JsonSerializer.Serialize(list.Take(1000).Select(r => r with
+        {
+            Name = Clip(r.Name, 128)!, DisplayName = Clip(r.DisplayName, 200)!, Type = Clip(r.Type, 16)!, Parent = Clip(r.Parent, 128),
+        }).ToList(), JsonSerializerOptions.Web);
+
     public const int MaxUsers = 2000;
 
     /// <summary>Benutzer aus dem Inventar (ab 0.26.0), gekürzt.</summary>

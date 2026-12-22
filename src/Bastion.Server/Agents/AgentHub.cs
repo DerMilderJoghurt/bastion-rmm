@@ -153,6 +153,13 @@ public sealed class AgentHub(
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.UsersJson, json).SetProperty(a => a.UsersUtc, at));
         }
 
+        if (inventory.Roles is { } roles)
+        {
+            var json = SoftwareStore.Serialize(roles);
+            var at = DateTimeOffset.UtcNow;
+            await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.RolesJson, json).SetProperty(a => a.RolesUtc, at));
+        }
+
         if (inventory.Hardware is { } hardware)
         {
             var json = SoftwareStore.Serialize(hardware);

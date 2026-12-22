@@ -55,6 +55,7 @@ public static class AssignmentFilter
         new("software", "Anwendung", FieldKind.List, "Name der Anwendung"),
         new("softwareVersion", "Software mit Version", FieldKind.Version, "Name der Anwendung"),
         new("service", "Dienstname", FieldKind.List, "Dienstname oder Anzeigename"),
+        new("role", "Rolle / Feature", FieldKind.List, "z. B. AD-Domain-Services oder Hyper-V"),
         new("domain", "Domäne / Arbeitsgruppe", FieldKind.Text, "Domäne"),
         new("id", "Geräte-ID", FieldKind.Text, "Geräte-ID"),
         new("tags", "Geräte-Tags", FieldKind.Tags, "Tag"),

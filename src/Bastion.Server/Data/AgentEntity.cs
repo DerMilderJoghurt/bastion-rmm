@@ -86,6 +86,10 @@ public sealed class AgentEntity
     public DateTimeOffset? UsersUtc { get; set; }
     public DateTimeOffset? ServicesUtc { get; set; }
 
+    /// <summary>Rollen und Features aus dem letzten Inventar (JSON-Liste von RoleDto; nur Windows Server; ab 0.29.0).</summary>
+    public string? RolesJson { get; set; }
+    public DateTimeOffset? RolesUtc { get; set; }
+
     /// <summary>Hardware-Reiter als JSON (HardwareDto; ab 0.21.0).</summary>
     public string? HardwareJson { get; set; }
     public DateTimeOffset? HardwareUtc { get; set; }

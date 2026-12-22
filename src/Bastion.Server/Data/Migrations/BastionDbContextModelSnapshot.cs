@@ -184,6 +184,14 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("removal_requested_utc");
 
+                    b.Property<string>("RolesJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("roles_json");
+
+                    b.Property<DateTimeOffset?>("RolesUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("roles_utc");
+
                     b.Property<string>("ScheduledRestartBy")
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")

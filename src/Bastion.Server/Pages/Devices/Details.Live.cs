@@ -160,7 +160,14 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.RolesView, track: false, ct);
         if (agent is null) return denied!;
-        return await LiveAsync(agent.Id, AgentActions.Roles, [], ct);
+        // Online live, offline der Stand der letzten Inventarisierung (ab 0.29.0).
+        if (tracker.IsConnected(agent.Id)) return await LiveAsync(agent.Id, AgentActions.Roles, [], ct);
+        if (agent.RolesJson is null) return Json(new AgentActionResult(false, "Das Gerät ist offline."), null);
+        return Content(new JsonObject
+        {
+            ["ok"] = true, ["message"] = "gespeichert", ["data"] = JsonNode.Parse(agent.RolesJson),
+            ["at"] = agent.RolesUtc?.ToString("O"), ["online"] = false,
+        }.ToJsonString(), "application/json; charset=utf-8");
     }
 
     public async Task<IActionResult> OnGetVmsAsync(Guid id, CancellationToken ct)
