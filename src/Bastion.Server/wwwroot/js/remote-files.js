@@ -137,7 +137,7 @@
         const dir = current || home;
         for (const file of files) {
             const exists = entries.some(e => e.name.toLowerCase() === file.name.toLowerCase());
-            if (exists && !confirm(`„${file.name}“ gibt es in ${dir} schon. Überschreiben?`)) continue;
+            if (exists && !await bastionConfirm(`„${file.name}“ gibt es in ${dir} schon. Überschreiben?`)) continue;
             const t = row(`↑ ${file.name}`);
             try {
                 const started = Promise.withResolvers();

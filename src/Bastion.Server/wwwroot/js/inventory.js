@@ -145,7 +145,7 @@
         }));
     }
     async function uninstall(s) {
-        if (!confirm(`„${s.name}“ still deinstallieren? Das Gerät meldet sich erst, wenn die Deinstallation fertig ist (bis zu 10 Minuten).`)) return;
+        if (!await bastionConfirm(`„${s.name}“ still deinstallieren? Das Gerät meldet sich erst, wenn die Deinstallation fertig ist (bis zu 10 Minuten).`)) return;
         setState(`${s.name}: wird deinstalliert …`, 'maint');
         const r = await post('Uninstall', { app: s.id, name: s.name });
         toast(r.message, r.ok);
@@ -192,7 +192,7 @@
             stop: `„${vm.name}“ ausschalten? Das ist wie Stecker ziehen, nicht gespeicherte Daten in der VM gehen verloren.`,
             save: `Zustand von „${vm.name}“ speichern? Die VM wird danach angehalten.`,
         }[op];
-        if (confirmText && !confirm(confirmText)) return;
+        if (confirmText && !await bastionConfirm(confirmText)) return;
         setState(`${vm.name}: ${OpText[op]} …`, 'maint');
         const r = await post('Vm', { vm: vm.id, op, vmName: vm.name });
         toast(r.message, r.ok, dialog?.open ? dialog.querySelector('.modal-body') : root);
@@ -333,7 +333,7 @@
         const text = op === 'restore'
             ? `„${current.name}“ auf den Prüfpunkt „${c.name}“ zurücksetzen? Alles seit dem Prüfpunkt geht verloren.`
             : `Prüfpunkt „${c.name}“ löschen? Hyper-V führt die Differenzdatei im Hintergrund zusammen.`;
-        if (!confirm(text)) return;
+        if (!await bastionConfirm(text)) return;
         const r = await post('Vm', { vm: current.id, op, vmName: current.name, checkpoint: c.id, checkpointName: c.name });
         toast(r.message, r.ok, dialog.querySelector('.modal-body'));
         await loadVm(current.id);

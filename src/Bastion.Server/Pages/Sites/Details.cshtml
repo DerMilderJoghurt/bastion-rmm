@@ -72,7 +72,7 @@
             }
             @if (Model.CanRenew)
             {
-            <form method="post" asp-page-handler="RenewToken" class="top-gap" onsubmit="return confirm('Neues Token erzeugen? Das alte gilt danach nicht mehr.')">
+            <form method="post" asp-page-handler="RenewToken" class="top-gap" data-ask="Neues Token erzeugen? Das alte gilt danach nicht mehr.">
                 <button type="submit" class="button secondary">Token erneuern</button>
             </form>
             }
@@ -99,7 +99,7 @@
         </form>
         @if (Model.CanDelete)
         {
-        <form method="post" asp-page-handler="Delete" class="danger-zone" onsubmit="return confirm('Standort wirklich löschen?')">
+        <form method="post" asp-page-handler="Delete" class="danger-zone" data-ask="Standort wirklich löschen?">
             <button type="submit" class="button danger" disabled="@(Model.DeviceCount > 0)"
                     title="@(Model.DeviceCount > 0 ? "Nur ohne Geräte möglich" : "")">Standort löschen</button>
         </form>

@@ -5,6 +5,7 @@ using Bastion.Server.Auth;
 using Bastion.Server.Data;
 using Bastion.Server.Remote;
 using Bastion.Server.Updates;
+using Bastion.Server.Search;
 using Bastion.Server.Users;
 using Bastion.Server.Tls;
 using Microsoft.AspNetCore.Authentication;
@@ -203,6 +204,7 @@ app.Use(async (ctx, next) =>
 app.MapHealthChecks("/healthz").AllowAnonymous();
 app.MapAgentEndpoints();
 app.MapInstallScripts();
+app.MapSearch();
 app.MapRelayEndpoints();
 app.MapTunnelEndpoints();
 app.MapRazorPages();

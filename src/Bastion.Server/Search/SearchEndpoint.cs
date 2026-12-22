@@ -1,0 +1,73 @@
+using Bastion.Server.Agents;
+using Bastion.Server.Data;
+using Bastion.Server.Users;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.Search;
+
+/// <summary>
+/// Globale Suche (Strg+K, ab 0.25.0): Kunden, Standorte, Geräte, Benutzer und Gruppen.
+/// Liefert nur, was der angemeldete Benutzer sehen darf.
+/// </summary>
+public static class SearchEndpoint
+{
+    public const int PerKind = 8;
+
+    public sealed record Hit(string Kind, string Title, string? Sub, string Href, bool? Online = null);
+
+    public static IEndpointRouteBuilder MapSearch(this IEndpointRouteBuilder app)
+    {
+        app.MapGet("/api/search", async (string? q, UserAccess users, BastionDbContext db, AgentConnectionTracker tracker, CancellationToken ct) =>
+        {
+            var text = (q ?? "").Trim();
+            if (text.Length is < 1 or > 100) return Results.Json(Array.Empty<Hit>());
+            var access = await users.GetAsync(ct);
+            var like = "%" + EscapeLike(text) + "%";
+            var hits = new List<Hit>();
+
+            if (access.HasAny(Permissions.DevicesView))
+            {
+                var devices = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView)
+                    .Where(a => EF.Functions.ILike(a.Hostname, like, "\\")
+                                || (a.LastUser != null && EF.Functions.ILike(a.LastUser, like, "\\"))
+                                || (a.SerialNumber != null && EF.Functions.ILike(a.SerialNumber, like, "\\"))
+                                || (a.LastRemoteIp != null && EF.Functions.ILike(a.LastRemoteIp, like, "\\")))
+                    .OrderBy(a => a.Hostname).Take(PerKind)
+                    .Select(a => new { a.Id, a.Hostname, a.OsDescription, Customer = a.Site != null ? a.Site.Customer!.Name : null, Site = a.Site != null ? a.Site.Name : null })
+                    .ToListAsync(ct);
+                hits.AddRange(devices.Select(d => new Hit("device", d.Hostname,
+                    string.Join(" · ", new[] { d.Customer ?? "Nicht zugeordnet", d.Site, d.OsDescription }.Where(s => !string.IsNullOrEmpty(s))),
+                    $"/devices/{d.Id}", tracker.IsConnected(d.Id))));
+            }
+            if (access.HasAny(Permissions.CustomersView))
+            {
+                var customers = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersView)
+                    .Where(c => EF.Functions.ILike(c.Name, like, "\\"))
+                    .OrderBy(c => c.Name).Take(PerKind).Select(c => new { c.Id, c.Name }).ToListAsync(ct);
+                hits.AddRange(customers.Select(c => new Hit("customer", c.Name, "Kunde", $"/customers/{c.Id}")));
+
+                var allowed = access.CustomerIds(Permissions.CustomersView)?.ToList();
+                var sites = await db.Sites.AsNoTracking()
+                    .Where(s => allowed == null || allowed.Contains(s.CustomerId))
+                    .Where(s => EF.Functions.ILike(s.Name, like, "\\"))
+                    .OrderBy(s => s.Name).Take(PerKind).Select(s => new { s.Id, s.Name, Customer = s.Customer!.Name }).ToListAsync(ct);
+                hits.AddRange(sites.Select(s => new Hit("site", s.Name, $"Standort · {s.Customer}", $"/sites/{s.Id}")));
+            }
+            if (access.HasGlobal(Permissions.UsersView))
+            {
+                var people = await db.Users.AsNoTracking()
+                    .Where(u => EF.Functions.ILike(u.Username, like, "\\") || EF.Functions.ILike(u.DisplayName, like, "\\") || EF.Functions.ILike(u.Email, like, "\\"))
+                    .OrderBy(u => u.Username).Take(PerKind).Select(u => new { u.Id, u.Username, u.DisplayName, u.Disabled }).ToListAsync(ct);
+                hits.AddRange(people.Select(u => new Hit("user", string.IsNullOrEmpty(u.DisplayName) ? u.Username : u.DisplayName,
+                    u.Username + (u.Disabled ? " · deaktiviert" : ""), $"/users/{u.Id}")));
+                var groups = await db.Groups.AsNoTracking().Where(g => EF.Functions.ILike(g.Name, like, "\\"))
+                    .OrderBy(g => g.Name).Take(PerKind).Select(g => new { g.Id, g.Name }).ToListAsync(ct);
+                hits.AddRange(groups.Select(g => new Hit("group", g.Name, "Gruppe", $"/groups/{g.Id}")));
+            }
+            return Results.Json(hits);
+        });
+        return app;
+    }
+
+    internal static string EscapeLike(string text) => text.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+}

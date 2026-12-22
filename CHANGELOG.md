@@ -3,6 +3,14 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.25.0] - 2026-12-22
+
+### Neu
+- Globale Suche: Strg+K (am Mac Cmd+K) oder die Lupe oben rechts öffnet ein Suchfenster über der abgedunkelten Seite. Ohne Eingabe zeigt es „Springe zu“ mit den vorhandenen Bereichen, beim Tippen Treffer zu Geräten (Name, letzter Benutzer, Seriennummer, öffentliche IP, mit Online-Punkt), Kunden, Standorten, Benutzern und Gruppen. Es erscheint nur, was der angemeldete Benutzer sehen darf. Pfeiltasten und Enter wählen aus, Strg+Enter öffnet in einem neuen Tab.
+
+### Geändert
+- Rückfragen und Eingaben erscheinen als Dialog im Bastion-Design statt als Browserfenster, auf allen Seiten und in den Popup-Fenstern (Dateibrowser, Registrierung, Fernwartung). Gefährliche Aktionen haben einen roten Knopf mit dem passenden Verb, z. B. „Löschen“ oder „Widerrufen“.
+
 ## [0.24.0] - 2026-12-22
 
 ### Neu

@@ -68,7 +68,7 @@
             </form>
             @if (Model.CanDelete)
             {
-            <form method="post" asp-page-handler="Delete" class="danger-zone" onsubmit="return confirm('Kunden wirklich löschen?')">
+            <form method="post" asp-page-handler="Delete" class="danger-zone" data-ask="Kunden wirklich löschen?">
                 <button type="submit" class="button danger" disabled="@(Model.Sites.Count > 0)"
                         title="@(Model.Sites.Count > 0 ? "Nur ohne Standorte möglich" : "")">Kunde löschen</button>
             </form>

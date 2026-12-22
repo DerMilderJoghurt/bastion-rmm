@@ -259,7 +259,7 @@
     async function zip(list) {
         if (readOnly || !list.length) return;
         const suggestion = list.length === 1 ? `${list[0].dir ? list[0].name : (list[0].name.replace(/\.[^.]+$/, '') || list[0].name)}.zip` : `${baseName(current) || 'Archiv'}.zip`;
-        const name = prompt('Name der ZIP-Datei', suggestion);
+        const name = await bastionPrompt('Name der ZIP-Datei', suggestion);
         if (!name) return;
         const t = transferRow(`Packe ${name}`, true);
         try {
@@ -292,7 +292,7 @@
     async function copyPaths(list) {
         const text = (list.length ? pathsOf(list) : [current]).join('\n');
         try { await navigator.clipboard.writeText(text); alertBox(list.length > 1 ? 'Pfade kopiert' : 'Pfad kopiert', true); }
-        catch { prompt('Pfad kopieren', text); }
+        catch { await bastionPrompt('Pfad kopieren', text, { readOnly: true }); }
     }
 
     // ---- Übertragungen ----
@@ -335,7 +335,7 @@
         if (readOnly || !dir) return;
         for (const file of files) {
             const exists = entries.some(e => e.name.toLowerCase() === file.name.toLowerCase()) && dir === current;
-            if (exists && !confirm(`„${file.name}“ gibt es schon. Überschreiben?`)) continue;
+            if (exists && !await bastionConfirm(`„${file.name}“ gibt es schon. Überschreiben?`)) continue;
             const t = transferRow(`↑ ${file.name}`);
             try {
                 const started = Promise.withResolvers();
@@ -363,7 +363,7 @@
     }
 
     async function rename(path, name) {
-        const next = prompt('Neuer Name', name);
+        const next = await bastionPrompt('Neuer Name', name);
         if (!next || next === name) return;
         try { await request('rename', { path, name: next }); refresh([next]); } catch (e) { alertBox(e.message); }
     }
@@ -372,7 +372,7 @@
         const text = list.length === 1
             ? (list[0].dir ? `Ordner „${list[0].name}“ mit allem Inhalt löschen?` : `„${list[0].name}“ löschen?`)
             : `${list.length} Einträge löschen${list.some(e => e.dir) ? ' (Ordner mit allem Inhalt)' : ''}?`;
-        if (!confirm(text)) return;
+        if (!await bastionConfirm(text)) return;
         const errors = [];
         for (const e of list) {
             try { await request('delete', { path: join(current, e.name) }); } catch (err) { errors.push(`${e.name}: ${err.message}`); }
@@ -580,7 +580,7 @@
     $('[data-files-refresh]').addEventListener('click', () => refresh());
     filter.addEventListener('input', render);
     async function mkdir() {
-        const name = prompt('Name des neuen Ordners');
+        const name = await bastionPrompt('Name des neuen Ordners');
         if (!name) return;
         try { await request('mkdir', { path: current, name }); refresh([name]); } catch (e) { alertBox(e.message); }
     }

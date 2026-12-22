@@ -103,7 +103,7 @@
             delete: `Benutzer „${u.name}“ löschen? Das lässt sich nicht rückgängig machen. Der Benutzerordner bleibt erhalten.`,
             admin: u.admin ? `„${u.name}“ die Admin-Rechte entziehen?` : `„${u.name}“ Admin-Rechte geben?`,
         }[op];
-        if (text && !confirm(text)) return;
+        if (text && !await bastionConfirm(text)) return;
         setState(`${u.name}: wird geändert …`, 'maint');
         const r = await post('User', { op, name: u.name, ...extra });
         toast(r.message, r.ok);
@@ -252,7 +252,7 @@
     }
     async function updateOp(op, only = null, name = '') {
         const ids = only ?? [...selected].filter(id => state.available.some(u => u.id === id));
-        if (op === 'install' && !confirm(only ? `„${name}“ aktualisieren?` : ids.length ? `${ids.length} Updates installieren?` : `Alle ${state.available.length} verfügbaren Updates installieren?`)) return;
+        if (op === 'install' && !await bastionConfirm(only ? `„${name}“ aktualisieren?` : ids.length ? `${ids.length} Updates installieren?` : `Alle ${state.available.length} verfügbaren Updates installieren?`)) return;
         const r = await post('Updates', { op, ids: ids.join(','), count: ids.length });
         toast(r.message, r.ok);
         if (r.ok && !only) selected.clear();

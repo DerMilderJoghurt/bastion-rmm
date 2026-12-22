@@ -120,7 +120,7 @@ else if (Model.Required == "2fa")
                             <strong>@p.Name</strong>
                             <span class="muted">Hinzugefügt @p.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy") · @(p.LastUsedUtc is { } u ? $"zuletzt benutzt {u.ToLocalTime():dd.MM.yyyy HH:mm}" : "noch nicht benutzt")</span>
                         </span>
-                        <form method="post" asp-page-handler="PasskeyRemove" onsubmit="return confirm('Passkey „@p.Name“ entfernen?')">
+                        <form method="post" asp-page-handler="PasskeyRemove" data-ask="Passkey „@p.Name“ entfernen?">
                             <input type="hidden" name="passkeyId" value="@p.Id" />
                             <button type="submit" class="icon-button" title="Entfernen" aria-label="Entfernen">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>

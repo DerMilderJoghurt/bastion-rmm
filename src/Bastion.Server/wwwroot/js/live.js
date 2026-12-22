@@ -79,7 +79,7 @@
         }));
     }
     async function kill(p) {
-        if (!confirm(`„${p.name}“ (PID ${p.pid}) beenden? Nicht gespeicherte Daten gehen verloren.`)) return;
+        if (!await bastionConfirm(`„${p.name}“ (PID ${p.pid}) beenden? Nicht gespeicherte Daten gehen verloren.`)) return;
         const r = await post('Kill', { pid: p.pid, name: p.name, tree: 'false' });
         toast(r.message, r.ok);
         if (r.ok) { items = items.filter(x => x.pid !== p.pid); render(); }
@@ -140,7 +140,7 @@
     }
     async function control(s, op) {
         const what = { start: 'starten', stop: 'stoppen', restart: 'neu starten' }[op];
-        if (op !== 'start' && !confirm(`Dienst „${s.displayName || s.name}“ ${what}?`)) return;
+        if (op !== 'start' && !await bastionConfirm(`Dienst „${s.displayName || s.name}“ ${what}?`)) return;
         setState(`${s.name}: ${what} …`, 'maint');
         const r = await post('Service', { name: s.name, op });
         toast(r.message, r.ok);

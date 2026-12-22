@@ -3,6 +3,14 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.25.0] - 2026-12-22
+
+### Added
+- Global search: Ctrl+K (Cmd+K on a Mac) or the magnifier at the top right opens a search window over the dimmed page. Empty, it shows "Jump to" with the available areas; while typing it lists devices (name, last user, serial number, public IP, with an online dot), customers, sites, users and groups. Only what the signed-in user may see appears. Arrow keys and Enter pick a hit, Ctrl+Enter opens it in a new tab.
+
+### Changed
+- Confirmations and inputs now appear as a dialog in the Bastion design instead of a browser window, on every page and in the popup windows (file browser, registry, remote control). Dangerous actions get a red button with the matching verb, e.g. "Delete" or "Revoke".
+
 ## [0.24.0] - 2026-12-22
 
 ### Added

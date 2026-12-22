@@ -165,13 +165,13 @@
     });
     document.querySelectorAll('[data-reg-cancel]').forEach(b => b.addEventListener('click', () => dialog.close()));
     async function removeValue(v) {
-        if (!confirm(`Wert „${v.name || '(Standard)'}“ löschen?`)) return;
+        if (!await bastionConfirm(`Wert „${v.name || '(Standard)'}“ löschen?`)) return;
         try { const b = await call('Delete', { path: current, name: v.name }, true); setState(b.message, 'online'); open(current); }
         catch (e) { setState(e.message, 'offline'); }
     }
     $('[data-reg-newvalue]')?.addEventListener('click', () => edit(null));
     $('[data-reg-newkey]')?.addEventListener('click', async () => {
-        const name = prompt('Name des neuen Schlüssels:');
+        const name = await bastionPrompt('Name des neuen Schlüssels:');
         if (!name) return;
         try {
             const b = await call('CreateKey', { path: current, name }, true);
@@ -183,7 +183,7 @@
     });
     $('[data-reg-delkey]')?.addEventListener('click', async () => {
         if (!current.includes('\\')) return;
-        if (!confirm(`Schlüssel „${current}“ mit allen Unterschlüsseln und Werten löschen?`)) return;
+        if (!await bastionConfirm(`Schlüssel „${current}“ mit allen Unterschlüsseln und Werten löschen?`)) return;
         try {
             const b = await call('Delete', { path: current, key: 'true' }, true);
             setState(b.message, 'online');

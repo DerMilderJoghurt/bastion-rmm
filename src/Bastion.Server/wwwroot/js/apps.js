@@ -230,14 +230,14 @@
         }
         if (canUninstall && (update || a.installed || (state.apps || []).some(x => x.source === tab && x.id.toLowerCase() === a.id.toLowerCase()))) {
             const d = el('button', 'icon-button danger'); d.type = 'button'; d.innerHTML = trash; d.dataset.tip = 'Deinstallieren'; d.setAttribute('aria-label', 'Deinstallieren');
-            d.addEventListener('click', () => { if (confirm(`„${a.name}“ deinstallieren?`)) enqueue('appuninstall', tab, a); });
+            d.addEventListener('click', async () => { if (await bastionConfirm(`„${a.name}“ deinstallieren?`)) enqueue('appuninstall', tab, a); });
             act.append(d);
         }
         r.append(act);
         return r;
     }
     async function run(op, a, question) {
-        if (question && !confirm(question)) return;
+        if (question && !await bastionConfirm(question)) return;
         const r = await post({ op, package: a ? `${tab}:${a.id}` : '', name: a?.name || '' });
         toast(r.message, r.ok);
         if (r.ok) { $('[data-apps-q]').value = ''; $('[data-apps-results]').hidden = true; }

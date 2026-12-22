@@ -91,7 +91,7 @@
                 <div class="button-row top-gap">
                     @if (UserService.HasTwoFactor(u))
                     {
-                        <form method="post" asp-page-handler="ResetTwoFactor" onsubmit="return confirm('App, Passkeys und Wiederherstellungscodes dieses Benutzers entfernen?')">
+                        <form method="post" asp-page-handler="ResetTwoFactor" data-ask="App, Passkeys und Wiederherstellungscodes dieses Benutzers entfernen?">
                             <button type="submit" class="button secondary">2FA zurücksetzen</button>
                         </form>
                     }
@@ -102,7 +102,7 @@
                 </div>
                 @if (!Model.IsSelf)
                 {
-                    <form method="post" asp-page-handler="Delete" class="danger-zone" onsubmit="return confirm('Benutzer @u.Username wirklich löschen?')">
+                    <form method="post" asp-page-handler="Delete" class="danger-zone" data-ask="Benutzer @u.Username wirklich löschen?">
                         <button type="submit" class="button danger">Benutzer löschen</button>
                     </form>
                 }

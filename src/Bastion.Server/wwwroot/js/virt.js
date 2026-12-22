@@ -83,7 +83,7 @@
     }
     async function containerOp(c, op) {
         const text = { stop: `Container „${c.name}“ stoppen?`, restart: `Container „${c.name}“ neu starten?`, pause: `Container „${c.name}“ anhalten?` }[op];
-        if (text && !confirm(text)) return;
+        if (text && !await bastionConfirm(text)) return;
         setState(`${c.name}: ${{ start: 'startet', stop: 'wird gestoppt', restart: 'startet neu', pause: 'wird angehalten', unpause: 'wird fortgesetzt' }[op]} …`, 'maint');
         const r = await post('Container', { container: c.id, op, name: c.name });
         toast(r.message, r.ok);
@@ -191,7 +191,7 @@
             rollback: `„${g.name}“ auf Snapshot „${extra.name}“ zurücksetzen? Alle Änderungen seit dem Snapshot gehen verloren.`,
             delsnapshot: `Snapshot „${extra.name}“ von „${g.name}“ löschen?`,
         }[op];
-        if (text && !confirm(text)) return null;
+        if (text && !await bastionConfirm(text)) return null;
         if (GOp[op]) setState(`${g.name}: ${GOp[op]} …`, 'maint');
         const r = await post('Guest', { guest: g.id, node: g.node, op, guestName: g.name, ...extra });
         toast(r.message, r.ok);

@@ -42,7 +42,7 @@
             </form>
             @if (Model.CanManage)
             {
-                <form method="post" asp-page-handler="Delete" class="danger-zone" onsubmit="return confirm('Gruppe @Model.Group.Name löschen? Die Mitglieder verlieren die Rechte dieser Gruppe.')">
+                <form method="post" asp-page-handler="Delete" class="danger-zone" data-ask="Gruppe @Model.Group.Name löschen? Die Mitglieder verlieren die Rechte dieser Gruppe.">
                     <button type="submit" class="button danger">Gruppe löschen</button>
                 </form>
             }

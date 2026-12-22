@@ -150,3 +150,14 @@ public class VirtAndPackagesTests
         Assert.NotNull((await AppManagers.CommandAsync("apt:cowsay", "install", "1;rm", false)).Error);
     }
 }
+
+public class SearchTests
+{
+    [Xunit.Theory]
+    [Xunit.InlineData("abc", "abc")]
+    [Xunit.InlineData("50%", "50\\%")]
+    [Xunit.InlineData("a_b", "a\\_b")]
+    [Xunit.InlineData("c:\\x", "c:\\\\x")]
+    public void EscapeLike(string input, string expected)
+        => Xunit.Assert.Equal(expected, Bastion.Server.Search.SearchEndpoint.EscapeLike(input));
+}

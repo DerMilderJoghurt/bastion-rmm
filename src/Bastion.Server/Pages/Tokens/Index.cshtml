@@ -17,7 +17,7 @@
     <div class="tokens-actions">
         @if (Model.InvalidCount > 0)
         {
-            <form method="post" asp-page-handler="Purge" onsubmit="return confirm('Alle abgelaufenen, aufgebrauchten und widerrufenen Tokens entfernen?')">
+            <form method="post" asp-page-handler="Purge" data-ask="Alle abgelaufenen, aufgebrauchten und widerrufenen Tokens entfernen?">
                 <button type="submit" class="button secondary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg> Ungültige entfernen (@Model.InvalidCount)</button>
             </form>
         }
@@ -63,7 +63,7 @@
                         <td class="live-actions">
                             @if (r.CanChange && r.Status == "active")
                             {
-                                <form method="post" asp-page-handler="Revoke" asp-route-id="@r.Id" onsubmit="return confirm('Token widerrufen? Skripte mit diesem Token funktionieren danach nicht mehr.')">
+                                <form method="post" asp-page-handler="Revoke" asp-route-id="@r.Id" data-ask="Token widerrufen? Skripte mit diesem Token funktionieren danach nicht mehr.">
                                     <button type="submit" class="icon-button danger" data-tip="Widerrufen" aria-label="Widerrufen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M5.6 5.6l12.8 12.8" /></svg></button>
                                 </form>
                             }
