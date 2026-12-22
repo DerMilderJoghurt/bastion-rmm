@@ -1,0 +1,36 @@
+@model Bastion.Server.Pages.SoftwareUpdateList
+@{
+    var data = System.Text.Json.JsonSerializer.Serialize(Model.Programs.Select(p => new
+    {
+        p.Package, p.Name, p.Id, kind = p.Source, source = SoftwareUpdateList.SourceLabel(p.Source),
+        devices = p.Devices.Select(d => new { d.Id, d.Name, d.Customer, d.CustomerId, d.Site, d.Version, d.Available, d.Online, d.CanInstall }),
+    }), System.Text.Json.JsonSerializerOptions.Web);
+    var sources = Model.Programs.Select(p => p.Source).Distinct().Order().ToList();
+}
+<div class="swu" data-swu data-state="@(Model.SingleCustomer ? "customer" : "all")">
+    <aside class="card swu-side">
+        <div class="swu-filters">
+            @if (!Model.SingleCustomer)
+            {
+            <select class="select" data-swu-customer aria-label="Kunde">
+                <option value="">Alle Kunden</option>
+                @foreach (var (id, name) in Model.Customers) { <option value="@id">@name</option> }
+            </select>
+            }
+            <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+                <input type="search" placeholder="Software suchen …" data-swu-search aria-label="Software suchen" /></label>
+            <select class="select" data-swu-source aria-label="Software-Typ">
+                <option value="">Alle Software-Typen</option>
+                @foreach (var s in sources) { <option value="@s">@SoftwareUpdateList.SourceLabel(s)</option> }
+            </select>
+            <label class="check"><input type="checkbox" data-swu-online /> Nur Online-Geräte</label>
+        </div>
+        <div class="swu-list" data-swu-list role="listbox" aria-label="Programme"></div>
+    </aside>
+    <section class="card swu-main" data-swu-main>
+        <p class="muted swu-empty">Software links auswählen, um die betroffenen Geräte zu sehen.</p>
+    </section>
+</div>
+@Html.AntiForgeryToken()
+<script type="application/json" id="swu-data">@Html.Raw(data)</script>
+<script src="~/js/software-updates.js" asp-append-version="true"></script>

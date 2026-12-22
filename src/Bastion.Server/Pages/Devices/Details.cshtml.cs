@@ -157,7 +157,7 @@ public sealed partial class DetailsModel(
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("device.site", agent.Hostname, target is null ? "nicht zugeordnet" : $"{target.Customer?.Name} · {target.Name}", ct);
         Message = SiteId is null ? "Zuordnung entfernt." : "Standort gespeichert.";
-        return RedirectToPage(new { id });
+        return RedirectToPage(new { id, tab = ReturnTab });
     }
 
     /// <summary>Wort, das zum Bestätigen des Entfernens eingetippt werden muss.</summary>
@@ -175,7 +175,7 @@ public sealed partial class DetailsModel(
         if (!string.Equals(confirm?.Trim(), ConfirmWord, StringComparison.OrdinalIgnoreCase))
         {
             Message = $"Nicht entfernt: Zum Bestätigen „{ConfirmWord}“ eintippen.";
-            return RedirectToPage(new { id });
+            return RedirectToPage(new { id, tab = ReturnTab });
         }
 
         var user = User.Identity?.Name ?? "unbekannt";
@@ -203,7 +203,7 @@ public sealed partial class DetailsModel(
         }
 
         Message = "Das Gerät ist offline. Der Agent deinstalliert sich, sobald er sich wieder meldet.";
-        return RedirectToPage(new { id });
+        return RedirectToPage(new { id, tab = ReturnTab });
     }
 
     /// <summary>Hebt ein vorgemerktes Entfernen wieder auf.</summary>
@@ -215,7 +215,7 @@ public sealed partial class DetailsModel(
         var updated = await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.RemovalRequestedUtc, (DateTimeOffset?)null), ct);
         if (updated == 0) return NotFound();
         Message = "Entfernen abgebrochen.";
-        return RedirectToPage(new { id });
+        return RedirectToPage(new { id, tab = ReturnTab });
     }
 
     /// <summary>Startet eine Fernwartungssitzung und öffnet die Ansicht.</summary>
@@ -226,7 +226,7 @@ public sealed partial class DetailsModel(
         if (!tracker.IsConnected(id))
         {
             Message = "Das Gerät ist offline, die Fernwartung ist nicht möglich.";
-            return RedirectToPage(new { id });
+            return RedirectToPage(new { id, tab = ReturnTab });
         }
 
         var user = User.Identity?.Name ?? "unbekannt";
@@ -249,12 +249,12 @@ public sealed partial class DetailsModel(
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEdit, track: true, ct);
         if (agent is null) return denied!;
         var user = contact is { } uid ? await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == uid, ct) : null;
-        if (contact is not null && user is null) return RedirectToPage(new { id });
+        if (contact is not null && user is null) return RedirectToPage(new { id, tab = ReturnTab });
         agent.ContactUserId = user?.Id;
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("device.contact", agent.Hostname,
             user is null ? "kein fester Ansprechpartner" : (user.DisplayName.Length > 0 ? user.DisplayName : user.Username), ct);
-        return RedirectToPage(new { id });
+        return RedirectToPage(new { id, tab = ReturnTab });
     }
 
     public async Task<IActionResult> OnPostNotesAsync(Guid id, string? notes, CancellationToken ct)
@@ -264,7 +264,7 @@ public sealed partial class DetailsModel(
         var text = (notes ?? "").Trim();
         if (text.Length > 8000) text = text[..8000];
         var updated = await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.Notes, text), ct);
-        return updated == 0 ? NotFound() : RedirectToPage(new { id });
+        return updated == 0 ? NotFound() : RedirectToPage(new { id, tab = ReturnTab });
     }
 
     public async Task<IActionResult> OnPostAddTagAsync(Guid id, string? tag, CancellationToken ct)
@@ -279,7 +279,7 @@ public sealed partial class DetailsModel(
         // Liste neu zuweisen, damit EF die Änderung sicher erkennt.
         agent.Tags = agent.Tags.ToList();
         await db.SaveChangesAsync(ct);
-        return RedirectToPage(new { id });
+        return RedirectToPage(new { id, tab = ReturnTab });
     }
 
     public async Task<IActionResult> OnPostRemoveTagAsync(Guid id, string? tag, CancellationToken ct)
@@ -288,7 +288,7 @@ public sealed partial class DetailsModel(
         if (agent is null) return denied!;
         agent.Tags = agent.Tags.Where(t => !string.Equals(t, tag, StringComparison.OrdinalIgnoreCase)).ToList();
         await db.SaveChangesAsync(ct);
-        return RedirectToPage(new { id });
+        return RedirectToPage(new { id, tab = ReturnTab });
     }
 
     /// <summary>Tags: durch Komma getrennt, ohne Steuerzeichen, gekürzt.</summary>

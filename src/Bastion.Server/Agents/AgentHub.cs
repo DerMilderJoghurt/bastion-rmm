@@ -124,13 +124,20 @@ public sealed class AgentHub(
 
         if (inventory.Health is { } health)
         {
-            var json = System.Text.Json.JsonSerializer.Serialize(health with
+            var stored = health.AppUpdateList is not null && health.OsUpdates is not null ? null
+                : await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.HealthJson).FirstOrDefaultAsync();
+            health = PendingUpdates.KeepLast(health, HealthStore.Parse(stored));
+            var json = HealthStore.Serialize(health with
             {
                 WindowsUpdate = ClipOrNull(health.WindowsUpdate, 32),
                 RebootReasons = health.RebootReasons?.Take(8).Select(r => Clip(r, 64)).ToList(),
                 Problems = health.Problems?.Take(10).Select(p => p with
                 {
                     Level = Clip(p.Level, 8), Source = Clip(p.Source, 64), Message = Clip(p.Message, 400), Count = Math.Max(0, p.Count),
+                }).ToList(),
+                OsUpdateList = health.OsUpdateList?.Take(PendingUpdates.MaxSystem).Select(u => u with
+                {
+                    Id = Clip(u.Id, 128), Title = Clip(u.Title, 300), Kb = ClipOrNull(u.Kb, 32), Category = ClipOrNull(u.Category, 100), Severity = ClipOrNull(u.Severity, 32),
                 }).ToList(),
             });
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.HealthJson, json));

@@ -9,6 +9,9 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<AgentEntity> Agents => Set<AgentEntity>();
     public DbSet<CustomerEntity> Customers => Set<CustomerEntity>();
     public DbSet<SiteEntity> Sites => Set<SiteEntity>();
+    public DbSet<CustomerContactEntity> CustomerContacts => Set<CustomerContactEntity>();
+    public DbSet<CustomerLinkEntity> CustomerLinks => Set<CustomerLinkEntity>();
+    public DbSet<CustomerLogoEntity> CustomerLogos => Set<CustomerLogoEntity>();
     public DbSet<ServerKeyEntity> ServerKeys => Set<ServerKeyEntity>();
     public DbSet<AvailabilityEntity> Availability => Set<AvailabilityEntity>();
     public DbSet<UserEntity> Users => Set<UserEntity>();
@@ -104,6 +107,39 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasIndex(x => new { x.CustomerId, x.Name });
             // Kunde mit Standorten lässt sich nicht löschen, die Standorte müssen erst weg.
             e.HasOne(x => x.Customer).WithMany(c => c.Sites).HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
+        });
+        // Ansprechpartner, Verknüpfungen und Logo gehören zum Kunden und verschwinden mit ihm.
+        modelBuilder.Entity<CustomerContactEntity>(e =>
+        {
+            e.ToTable("customer_contacts");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Position).HasMaxLength(200);
+            e.Property(x => x.Email).HasMaxLength(200);
+            e.Property(x => x.Phone).HasMaxLength(64);
+            e.Property(x => x.Mobile).HasMaxLength(64);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.HasIndex(x => x.CustomerId);
+            e.HasOne<CustomerEntity>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<SiteEntity>().WithMany().HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.SetNull);
+        });
+        modelBuilder.Entity<CustomerLinkEntity>(e =>
+        {
+            e.ToTable("customer_links");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Title).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Url).HasMaxLength(2000).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.HasIndex(x => x.CustomerId);
+            e.HasOne<CustomerEntity>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<CustomerLogoEntity>(e =>
+        {
+            e.ToTable("customer_logos");
+            e.HasKey(x => x.CustomerId);
+            e.Property(x => x.ContentType).HasMaxLength(32).IsRequired();
+            e.Property(x => x.Data).IsRequired();
+            e.HasOne<CustomerEntity>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<InstallTokenEntity>(e =>
         {

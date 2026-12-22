@@ -33,22 +33,7 @@
             }
             else
             {
-                <div class="table-scroll">
-                <table class="devices">
-                    <thead><tr><th>Status</th><th>Hostname</th><th>Betriebssystem</th><th>Zuletzt gesehen</th></tr></thead>
-                    <tbody>
-                    @foreach (var d in Model.Devices)
-                    {
-                        <tr>
-                            <td><span class="status @(d.Online ? "online" : "offline")">@(d.Online ? "Online" : "Offline")</span></td>
-                            <td class="host"><a href="/devices/@d.Id">@d.Hostname</a></td>
-                            <td>@d.OsDescription</td>
-                            <td>@(d.LastSeenUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss") ?? "nie")</td>
-                        </tr>
-                    }
-                    </tbody>
-                </table>
-                </div>
+                <div data-simple-table><partial name="~/Pages/Customers/_CustomerDevices.cshtml" model="Model.Devices" /></div>
             }
         </section>
         }
@@ -108,5 +93,6 @@
 </div>
 
 <partial name="_CopyScript" />
+<script src="~/js/customer.js" asp-append-version="true"></script>
 
 @if (Model.Fields is { } cf) { <div class="top-gap"><partial name="_CustomFields" model="cf" /></div> }

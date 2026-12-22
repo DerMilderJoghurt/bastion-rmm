@@ -25,6 +25,7 @@ public sealed class AgentConnectionService(
     AgentUninstaller uninstaller,
     Bastion.Agent.Actions.AgentActionRunner actions,
     Bastion.Agent.Channels.RemoteChannelHost channels,
+    Bastion.Agent.Actions.UpdateManager updates,
     ILogger<AgentConnectionService> logger) : BackgroundService
 {
     private static readonly TimeSpan[] RetryDelays =
@@ -154,6 +155,7 @@ public sealed class AgentConnectionService(
 
         logger.LogInformation("Verbunden mit {Hub}", hubUrl);
         connected();
+        var revision = updates.Revision;
         await connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), inventory.Collect(), ct);
 
         var lastInventory = DateTime.UtcNow;
@@ -169,8 +171,11 @@ public sealed class AgentConnectionService(
             await connection.InvokeAsync(nameof(IAgentHubServer.Heartbeat),
                 new HeartbeatDto(DateTimeOffset.UtcNow, _uptime.Elapsed), ct);
 
-            if (DateTime.UtcNow - lastInventory >= AgentProtocol.InventoryInterval)
+            // Fertiger Update-Suchlauf: Ergebnis gleich melden, sonst fehlt es im Cockpit bis zum nächsten stündlichen Inventar.
+            var current = updates.Revision;
+            if (current != revision || DateTime.UtcNow - lastInventory >= AgentProtocol.InventoryInterval)
             {
+                revision = current;
                 await connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), inventory.Collect(), ct);
                 lastInventory = DateTime.UtcNow;
             }

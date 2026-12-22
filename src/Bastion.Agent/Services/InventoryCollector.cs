@@ -52,7 +52,8 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             Proxmox: Safe(DeviceHealth.Proxmox, null),
             OsUpdates: counts.Item1,
             AppUpdates: counts.Item2,
-            AppUpdateList: updates is null ? null : Safe(updates.AppUpdateList, (IReadOnlyList<AppVersionDto>?)null));
+            AppUpdateList: updates is null ? null : Safe(updates.AppUpdateList, (IReadOnlyList<AppVersionDto>?)null),
+            OsUpdateList: updates is null ? null : Safe(updates.OsUpdateList, (IReadOnlyList<UpdateDto>?)null));
     }
 
     private T Safe<T>(Func<T> query, T fallback)

@@ -42,7 +42,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger)
                 if (_installs is null)
                 {
                     _installs = new InstallJobs(logger);
-                    _installs.Finished = async () => { if (!_installs.Busy) await AppScanAsync(); };
+                    _installs.Finished = async () => { if (!_installs.Busy) { await AppScanAsync(); Interlocked.Increment(ref _revision); } };
                 }
                 return _installs;
             }
@@ -67,16 +67,13 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger)
             if (_job is null)
                 start = _scanned is null || now - _scanned > ScanInterval ? "scan"
                     : _appsScanned is null || now - _appsScanned > ScanInterval ? "appscan" : null;
-            result = (_scanned is null ? null : _available.Count,
+            result = (_scanned is null ? null : OperatingSystem.IsWindows() ? PendingUpdates.Windows(_available).Count : _available.Count,
                 // Unter Linux und macOS sind die Paket-Updates schon die System-Updates.
                 _appsScanned is null || !OperatingSystem.IsWindows() ? null : _apps.Count(a => !string.IsNullOrEmpty(a.Available) && a.Available != a.Version));
         }
         if (start is not null) Start(start, []);
         return result;
     }
-
-    /// <summary>Höchstens so viele Software-Updates gehen ins Inventar.</summary>
-    public const int MaxAppUpdateList = 500;
 
     /// <summary>
     /// Ausstehende Software-Updates aus winget, Chocolatey und Homebrew für das Inventar (Seite „Ausstehende Software-Updates“);
@@ -85,13 +82,20 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger)
     public IReadOnlyList<AppVersionDto>? AppUpdateList()
     {
         lock (_gate)
-            return _appsScanned is null ? null : SoftwareUpdates(_apps);
+            return _appsScanned is null ? null : PendingUpdates.Software(_apps);
     }
 
-    internal static List<AppVersionDto> SoftwareUpdates(IEnumerable<AppVersionDto> apps)
-        => apps.Where(a => a.Source is "winget" or "choco" or "brew" or "cask" && !string.IsNullOrEmpty(a.Available) && a.Available != a.Version)
-            .Select(a => a with { Description = null, Installed = null })
-            .Take(MaxAppUpdateList).ToList();
+    /// <summary>Ausstehende Windows-Updates für das Inventar (Kundenseite, Reiter „Updates“; ab 0.44.0); null, solange noch nicht gesucht wurde.</summary>
+    public IReadOnlyList<UpdateDto>? OsUpdateList()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        lock (_gate)
+            return _scanned is null ? null : PendingUpdates.Windows(_available).Take(PendingUpdates.MaxSystem).ToList();
+    }
+
+    private int _revision;
+    /// <summary>Zählt fertige Suchläufe. Ändert sich der Wert, schickt der Agent gleich ein neues Inventar (ab 0.44.0).</summary>
+    public int Revision => Volatile.Read(ref _revision);
 
     public AgentActionResult State(IReadOnlyDictionary<string, string>? args = null)
     {
@@ -188,6 +192,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger)
                 };
                 if (op == "install") await InstallAsync(ids);
                 if (op == "install" || op == "scan") await ScanAsync(); else await AppScanAsync();
+                Interlocked.Increment(ref _revision);
                 if (failed is not null) lock (_gate) _lastError = failed;
             }
             catch (Exception ex)

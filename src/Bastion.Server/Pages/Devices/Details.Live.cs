@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Bastion.Server.Agents;
+using Bastion.Server.Data;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;
@@ -61,6 +63,8 @@ public sealed partial class DetailsModel
     }
 
     internal static string NormalizeTab(string? tab) => tab is "hardware" or "custom" || LiveTabs.Contains(tab) ? tab! : "overview";
+    /// <summary>Reiter, aus dem eine Aktion kam (ab 0.44.0): dorthin geht es danach zurück. Null = Übersicht.</summary>
+    private string? ReturnTab => NormalizeTab(Request.Query["tab"]) is var t && t != "overview" ? t : null;
     public bool IsLiveTab => LiveTabs.Contains(Tab);
 
     public async Task<IActionResult> OnGetProcessesAsync(Guid id, CancellationToken ct)
@@ -224,7 +228,7 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.SoftwareView, track: false, ct);
         if (agent is null) return denied!;
-        return await LiveAsync(agent.Id, AgentActions.Updates, new() { ["apps"] = "1" }, ct);
+        return await LiveAsync(agent.Id, AgentActions.Updates, new() { ["apps"] = "1" }, ct, output => StoreUpdatesAsync(agent, output, ct));
     }
 
     public async Task<IActionResult> OnGetAppSearchAsync(Guid id, string? manager, string? q, CancellationToken ct)
@@ -376,7 +380,7 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.UpdatesView, track: false, ct);
         if (agent is null) return denied!;
-        return await LiveAsync(agent.Id, AgentActions.Updates, [], ct);
+        return await LiveAsync(agent.Id, AgentActions.Updates, [], ct, output => StoreUpdatesAsync(agent, output, ct));
     }
 
     public async Task<IActionResult> OnPostUpdatesAsync(Guid id, string? op, string? ids, int count, CancellationToken ct)
@@ -391,13 +395,25 @@ public sealed partial class DetailsModel
         return Json(result, null);
     }
 
-    private async Task<IActionResult> LiveAsync(Guid id, string kind, Dictionary<string, string> args, CancellationToken ct)
+    /// <summary>Live abgefragte Updates auch speichern, damit Cockpit und Übersichten dasselbe zeigen wie diese Seite (ab 0.44.0).</summary>
+    private async Task StoreUpdatesAsync(AgentEntity agent, string output, CancellationToken ct)
+    {
+        UpdateStateDto? state;
+        try { state = JsonSerializer.Deserialize<UpdateStateDto>(output, JsonSerializerOptions.Web); }
+        catch (JsonException) { return; }
+        if (state?.Available is null || PendingUpdates.Merge(HealthStore.Parse(agent.HealthJson), state, agent.OsPlatform == "windows") is not { } health) return;
+        var json = HealthStore.Serialize(health);
+        await db.Agents.Where(a => a.Id == agent.Id).ExecuteUpdateAsync(s => s.SetProperty(a => a.HealthJson, json), ct);
+    }
+
+    private async Task<IActionResult> LiveAsync(Guid id, string kind, Dictionary<string, string> args, CancellationToken ct, Func<string, Task>? store = null)
     {
         if (!tracker.IsConnected(id)) return Json(new AgentActionResult(false, "Das Gerät ist offline."), null);
         var result = await actions.RunAsync(id, kind, args, CurrentUser, ct);
         JsonNode? data = null;
         if (result.Ok && !string.IsNullOrEmpty(result.Output))
         {
+            if (store is not null) await store(result.Output);
             try { data = JsonNode.Parse(result.Output); } catch (JsonException) { data = result.Output; }
         }
         return Json(result, data);

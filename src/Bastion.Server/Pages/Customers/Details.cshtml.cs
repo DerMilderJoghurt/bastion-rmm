@@ -5,14 +5,16 @@ using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Bastion.Server.Pages.Customers;
 
 /// <summary>
 /// Kundenseite (ab 0.40.0 mit Reitern): Geräte, Übersicht (Stammdaten, Kontakt, Anschrift, Zustand, Tags, Notiz),
-/// Firmendaten, Standorte und Eigene Felder.
+/// Firmendaten, Standorte und Eigene Felder; ab 0.44.0 Ansprechpartner, Verknüpfungen und Updates (Details.Extras.cs).
 /// </summary>
-public sealed class DetailsModel(BastionDbContext db, SiteTokens tokens, UserAccess userAccess, AuditLog audit, AgentConnectionTracker tracker) : PageModel
+public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens, UserAccess userAccess, AuditLog audit, AgentConnectionTracker tracker,
+    AgentActionService actions, IOptions<BastionOptions> options) : PageModel
 {
     public static readonly (string Key, string Title, string Icon)[] AllTabs =
     [
@@ -20,7 +22,10 @@ public sealed class DetailsModel(BastionDbContext db, SiteTokens tokens, UserAcc
         ("overview", "Übersicht", "M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"),
         ("company", "Firmendaten", "M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16M8 10h4M8 14h4"),
         ("sites", "Standorte", "M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12zM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"),
+        ("contacts", "Ansprechpartner", "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M18 8v6M15 11h6"),
         ("fields", "Eigene Felder", "M4 6h16M4 12h16M4 18h10"),
+        ("links", "Verknüpfungen", "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"),
+        ("updates", "Updates", "M7 18a5 5 0 0 1-.6-10A7 7 0 0 1 19.5 9 4.5 4.5 0 0 1 18 18M12 12v7M9 16l3 3 3-3"),
     ];
 
     public bool CanEdit { get; private set; }
@@ -40,6 +45,14 @@ public sealed class DetailsModel(BastionDbContext db, SiteTokens tokens, UserAcc
 
     public sealed record DeviceRow(Guid Id, string Hostname, Guid? SiteId, string Site, string? LastUser, string Class, bool Online, bool Maintenance,
         string Os, string? Ip, string AgentVersion, DateTimeOffset? LastSeenUtc, string Platform);
+
+    /// <summary>Zeile für die Gerätetabelle (_CustomerDevices), auch auf der Standortseite. IP ist die LAN-Adresse, sonst die öffentliche.</summary>
+    internal static DeviceRow ToRow(AgentEntity a, string site, bool online, DateTimeOffset now)
+        => new(a.Id, a.Hostname, a.SiteId, site, a.LastUser, a.EffectiveDeviceType ?? "–", online, a.InMaintenance(now),
+            a.OsDescription, Bastion.Server.Pages.IndexModel.LanIp(a.NetworkJson) ?? a.LastRemoteIp, a.AgentVersion, a.LastSeenUtc, a.OsPlatform);
+
+    private bool IsOnline(AgentEntity a) => tracker.IsConnected(a.Id) && a.LastSeenUtc >= DateTimeOffset.UtcNow - options.Value.OfflineAfter;
+
     public sealed record SiteRow(Guid Id, string Name, string Address, bool Headquarters, IReadOnlyList<DeviceRow> Devices);
 
     public CustomerEntity Customer { get; private set; } = new();
@@ -200,7 +213,8 @@ public sealed class DetailsModel(BastionDbContext db, SiteTokens tokens, UserAcc
         CanInstall = access.Has(Permissions.TokensView, customer.Id);
         CanSeeDevices = access.Has(Permissions.DevicesView, customer.Id);
         Tab = AllTabs.Any(t => t.Key == tab) ? tab! : CanSeeDevices ? "devices" : "overview";
-        if (Tab == "devices" && !CanSeeDevices) Tab = "overview";
+        SetExtraRights(access, customer.Id);
+        if (!TabVisible(Tab)) Tab = "overview";
 
         var sites = await db.Sites.AsNoTracking().Where(s => s.CustomerId == customer.Id)
             .OrderByDescending(s => s.IsHeadquarters).ThenBy(s => s.Name)
@@ -210,16 +224,15 @@ public sealed class DetailsModel(BastionDbContext db, SiteTokens tokens, UserAcc
         var agents = await db.Agents.AsNoTracking().Where(a => a.SiteId != null && siteIds.Contains(a.SiteId.Value)).OrderBy(a => a.Hostname).ToListAsync(ct);
         var siteNames = sites.ToDictionary(s => s.Id, s => s.Name);
         Devices = CanSeeDevices
-            ? agents.Select(a => new DeviceRow(a.Id, a.Hostname, a.SiteId, siteNames.GetValueOrDefault(a.SiteId!.Value, ""), a.LastUser,
-                a.EffectiveDeviceType ?? "–", tracker.IsConnected(a.Id), a.InMaintenance(now), a.OsDescription, a.LastRemoteIp, a.AgentVersion,
-                a.LastSeenUtc, a.OsPlatform)).ToList()
+            ? agents.Select(a => ToRow(a, siteNames.GetValueOrDefault(a.SiteId!.Value, ""), IsOnline(a), now)).ToList()
             : [];
         // Zähler (Übersicht) auch ohne Geräterecht, nur Anzahlen.
         DeviceCount = agents.Count;
         ServerCount = agents.Count(a => a.EffectiveDeviceType == "Server");
-        OfflineCount = agents.Count(a => !tracker.IsConnected(a.Id));
+        OfflineCount = agents.Count(a => !IsOnline(a));
         Sites = sites.Select(s => new SiteRow(s.Id, s.Name, s.Address, s.IsHeadquarters, Devices.Where(d => d.SiteId == s.Id).ToList())).ToList();
         SiteDeviceCounts = agents.GroupBy(a => a.SiteId!.Value).ToDictionary(g => g.Key, g => g.Count());
+        await LoadExtrasAsync(customer.Id, agents, siteNames, access, ct);
         if (Tab == "fields")
             Fields = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.CustomFields.CustomFieldService>()
                 .PanelAsync("customer", customer.Id, null, null, CanEdit, ct);

@@ -1,0 +1,35 @@
+@model Bastion.Server.Pages.Customers.DetailsModel
+@{
+    var data = System.Text.Json.JsonSerializer.Serialize(Model.WindowsUpdates, System.Text.Json.JsonSerializerOptions.Web);
+    var devices = Model.WindowsUpdates.Select(u => (u.DeviceId, u.Device)).Distinct().OrderBy(d => d.Device, StringComparer.OrdinalIgnoreCase).ToList();
+    var categories = Model.WindowsUpdates.Select(u => u.Category).Where(x => !string.IsNullOrEmpty(x)).Distinct().Order().ToList();
+}
+<section class="card tokens-card" data-wu data-url="/customers/@Model.Customer.Id" data-can-install="@(Model.CanInstallWindowsUpdates ? "1" : "")">
+    <div class="tokens-filter wu-filter">
+        <label class="dev-field">Geräteklasse <select class="select" data-wu-class><option value="">Alle Klassen</option><option>Workstation</option><option>Server</option></select></label>
+        <label class="dev-field">Gerät <select class="select" data-wu-device><option value="">Alle Geräte</option>@foreach (var (id, name) in devices) { <option value="@id">@name</option> }</select></label>
+        <label class="dev-field">Kategorie <select class="select" data-wu-category><option value="">Alle Kategorien</option>@foreach (var x in categories) { <option value="@x">@x</option> }</select></label>
+        <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+            <input type="search" placeholder="Suchen (Titel, KB, Gerät)" data-wu-search aria-label="Suchen" /></label>
+        <span class="muted" data-wu-count></span>
+        <span class="remote-spacer"></span>
+        @if (Model.CanInstallWindowsUpdates) { <button type="button" class="button" data-wu-install disabled>Ausgewählte installieren (0)</button> }
+    </div>
+    @if (Model.WindowsWithoutList > 0)
+    {
+        <p class="muted fine wu-note">@Model.WindowsWithoutList @(Model.WindowsWithoutList == 1 ? "Windows-Gerät hat" : "Windows-Geräte haben") noch keine Update-Liste gemeldet. Dafür braucht es den Agent ab 0.44.0 und einen Suchlauf, der alle 12 Stunden von selbst läuft.</p>
+    }
+    <div class="table-scroll">
+        <table class="devices cust-dev-table wu-table">
+            <thead><tr>
+                <th class="sel">@if (Model.CanInstallWindowsUpdates) { <input type="checkbox" data-wu-all aria-label="Alle sichtbaren wählen" /> }</th>
+                <th data-sort="device">Gerät</th><th data-sort="class">Geräteklasse</th><th data-sort="title">Update</th><th data-sort="kb">KB</th><th data-sort="rank">Schweregrad</th>
+                <th data-sort="category">Kategorie</th><th data-sort="size">Größe</th><th data-sort="reboot">Neustart</th>
+            </tr></thead>
+            <tbody data-wu-rows></tbody>
+        </table>
+    </div>
+</section>
+@Html.AntiForgeryToken()
+<script type="application/json" id="wu-data">@Html.Raw(data)</script>
+<script src="~/js/windows-updates.js" asp-append-version="true"></script>

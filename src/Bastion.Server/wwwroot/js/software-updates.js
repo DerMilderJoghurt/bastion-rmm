@@ -5,7 +5,8 @@
     const $ = s => root.querySelector(s);
     const programs = JSON.parse(document.getElementById('swu-data').textContent || '[]');
     const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
-    const StateKey = 'bastion.swu.state';
+    const single = root.dataset.state === 'customer';
+    const StateKey = 'bastion.swu.state' + (single ? '.' + location.pathname : '');
     let state = { customer: '', q: '', source: '', online: false, selected: '' };
     try { Object.assign(state, JSON.parse(sessionStorage.getItem(StateKey) || '{}')); } catch { }
     const checked = new Set();
@@ -30,12 +31,12 @@
             b.append(el('span', 'swu-name', p.name), el('span', 'swu-id mono', p.id));
             const meta = el('span', 'swu-meta');
             meta.append(el('span', 'badge swu-src', p.source.toUpperCase()),
-                el('span', 'muted', `${devs.length} ${devs.length === 1 ? 'Gerät' : 'Geräte'} · ${customersOf(devs)} ${customersOf(devs) === 1 ? 'Kunde' : 'Kunden'}`));
+                el('span', 'muted', `${devs.length} ${devs.length === 1 ? 'Gerät' : 'Geräte'}` + (single ? '' : ` · ${customersOf(devs)} ${customersOf(devs) === 1 ? 'Kunde' : 'Kunden'}`)));
             b.append(meta);
             b.addEventListener('click', () => { state.selected = p.package; checked.clear(); save(); renderList(); renderMain(); });
             list.append(b);
         }
-        if (!rows.length) list.append(el('p', 'muted swu-none', programs.length ? 'Keine Treffer für diese Filter.' : 'Keine ausstehenden Software-Updates. Die Geräte melden sie mit dem nächsten Inventar.'));
+        if (!rows.length) list.append(el('p', 'muted swu-none', programs.length ? 'Keine Treffer für diese Filter.' : 'Keine ausstehenden Software-Updates. Die Geräte suchen alle 12 Stunden und melden das Ergebnis gleich danach.'));
     }
 
     function renderMain() {
@@ -60,7 +61,7 @@
         const thead = el('thead'); const hr = el('tr');
         const all = el('input'); all.type = 'checkbox'; all.setAttribute('aria-label', 'Alle auswählbaren Geräte wählen');
         const th0 = el('th', 'sel'); th0.append(all); hr.append(th0);
-        for (const t of ['Gerät', 'Kunde', 'Standort', 'Installiert', 'Verfügbar', 'Status']) hr.append(el('th', null, t));
+        for (const t of ['Gerät', ...(single ? [] : ['Kunde']), 'Standort', 'Installiert', 'Verfügbar', 'Status']) hr.append(el('th', null, t));
         thead.append(hr); table.append(thead);
         const tbody = el('tbody');
         const boxes = [];
@@ -74,7 +75,7 @@
             td0.append(cb); boxes.push([cb, d]);
             const host = el('td', 'host'); const a = el('a', null, d.name); a.href = '/devices/' + d.id; host.append(a);
             const status = el('td'); status.append(el('span', 'status ' + (d.online ? 'online' : 'offline'), d.online ? 'Online' : 'Offline'));
-            tr.append(td0, host, el('td', null, d.customer || 'Nicht zugeordnet'), el('td', 'muted', d.site || '–'),
+            tr.append(td0, host, ...(single ? [] : [el('td', null, d.customer || 'Nicht zugeordnet')]), el('td', 'muted', d.site || '–'),
                 el('td', 'mono fine', d.version || '–'), el('td', 'mono fine swu-new', d.available), status);
             tbody.append(tr);
         }
@@ -99,7 +100,7 @@
             if (!await window.bastionConfirm(`„${p.name}“ auf ${ids.length} ${ids.length === 1 ? 'Gerät' : 'Geräten'} auf die neueste Version aktualisieren?`, { ok: 'Aktualisieren' })) return;
             run.disabled = true;
             try {
-                const r = await fetch('?handler=Upgrade', {
+                const r = await fetch('/software-updates?handler=Upgrade', {
                     method: 'POST', headers: { RequestVerificationToken: token },
                     body: new URLSearchParams({ package: p.package, name: p.name, ids: ids.join(',') })
                 });
@@ -119,10 +120,11 @@
     }
 
     const cust = $('[data-swu-customer]'), search = $('[data-swu-search]'), source = $('[data-swu-source]'), online = $('[data-swu-online]');
-    if (![...cust.options].some(o => o.value === state.customer)) state.customer = '';
+    if (!cust || ![...cust.options].some(o => o.value === state.customer)) state.customer = '';
     if (![...source.options].some(o => o.value === state.source)) state.source = '';
-    cust.value = state.customer; search.value = state.q; source.value = state.source; online.checked = state.online;
-    cust.addEventListener('change', () => { state.customer = cust.value; save(); renderList(); renderMain(); });
+    if (cust) cust.value = state.customer;
+    search.value = state.q; source.value = state.source; online.checked = state.online;
+    cust?.addEventListener('change', () => { state.customer = cust.value; save(); renderList(); renderMain(); });
     source.addEventListener('change', () => { state.source = source.value; save(); renderList(); });
     search.addEventListener('input', () => { state.q = search.value; save(); renderList(); });
     online.addEventListener('change', () => { state.online = online.checked; save(); renderList(); renderMain(); });

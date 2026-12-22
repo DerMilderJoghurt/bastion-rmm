@@ -66,7 +66,7 @@ public sealed partial class DetailsModel
     {
         if (result.Ok) Message = result.Message;
         else TempData["ActionError"] = result.Message;
-        return RedirectToPage(new { id });
+        return RedirectToPage(new { id, tab = ReturnTab });
     }
 
     public async Task<IActionResult> OnPostInventoryAsync(Guid id, CancellationToken ct)

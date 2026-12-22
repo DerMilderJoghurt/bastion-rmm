@@ -6,6 +6,108 @@
     }));
     document.querySelectorAll('dialog [data-close-dialog]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
 
+    // Dialoge für Anlegen und Bearbeiten: data-values (JSON, Feldname → Wert) füllt das Formular, ohne Werte ist es leer.
+    document.querySelectorAll('[data-edit-dialog]').forEach(b => b.addEventListener('click', () => {
+        const d = document.getElementById(b.dataset.editDialog), form = d?.querySelector('form');
+        if (!form) return;
+        form.reset();
+        form.querySelectorAll('input[type=hidden]:not([name="__RequestVerificationToken"])').forEach(i => i.value = '');
+        for (const [name, value] of Object.entries(JSON.parse(b.dataset.values || '{}'))) {
+            const field = form.elements[name];
+            if (!field) continue;
+            if (field.type === 'checkbox') field.checked = value === true; else field.value = value ?? '';
+        }
+        d.querySelector('[data-dialog-title]').textContent = b.dataset.title;
+        d.showModal();
+        form.querySelector('input:not([type=hidden])')?.focus();
+    }));
+
+    // Werte kopieren
+    document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(b.dataset.copy); window.bastionToast?.('Kopiert.', 'ok'); }
+        catch { window.bastionToast?.('Kopieren geht nur über HTTPS.', 'error'); }
+    }));
+
+    // Standort-Blöcke: zugeklappte merken
+    document.querySelectorAll('[data-site-block]').forEach(block => {
+        const d = block.querySelector('[data-site-details]'), key = 'bastion.site.closed.' + block.dataset.siteBlock;
+        try { if (localStorage.getItem(key)) d.open = false; } catch { }
+        d.addEventListener('toggle', () => { try { d.open ? localStorage.removeItem(key) : localStorage.setItem(key, '1'); } catch { } });
+    });
+
+    // Logo: wird sofort gespeichert, unabhängig vom restlichen Formular.
+    const logo = document.querySelector('[data-logo]');
+    const pick = logo?.querySelector('[data-logo-pick]');
+    if (pick) {
+        const file = logo.querySelector('[data-logo-file]'), img = logo.querySelector('[data-logo-img]'), remove = logo.querySelector('[data-logo-remove]');
+        const csrf = document.querySelector('input[name="__RequestVerificationToken"]')?.value ?? '';
+        const send = async (handler, body) => {
+            try {
+                const r = await fetch(`${logo.dataset.url}?handler=${handler}`, { method: 'POST', headers: { RequestVerificationToken: csrf }, body });
+                if (!r.ok) throw new Error(String(r.status));
+                const j = await r.json();
+                window.bastionToast?.(j.message, j.ok ? 'ok' : 'error');
+                return j.ok;
+            } catch {
+                window.bastionToast?.('Das Logo konnte nicht gespeichert werden.', 'error');
+                return false;
+            }
+        };
+        const show = has => {
+            if (has) img.src = `${logo.dataset.url}?handler=Logo&v=${Date.now()}`; else img.removeAttribute('src');
+            img.hidden = remove.hidden = !has;
+            logo.querySelector('[data-logo-none]').hidden = has;
+        };
+        pick.addEventListener('click', () => file.click());
+        file.addEventListener('change', async () => {
+            const f = file.files[0];
+            file.value = '';
+            if (!f) return;
+            if (f.size > 2 * 1024 * 1024) { window.bastionToast?.('Das Logo ist zu groß (höchstens 2 MB).', 'error'); return; }
+            const body = new FormData();
+            body.append('logo', f);
+            if (await send('Logo', body)) show(true);
+        });
+        remove.addEventListener('click', async () => {
+            if (await window.bastionConfirm('Logo entfernen?') && await send('DeleteLogo', new URLSearchParams())) show(false);
+        });
+    }
+
+    // Grundfarbe: Farbwähler und Textfeld gleich halten
+    const color = document.querySelector('[data-color]');
+    if (color) {
+        const p = color.querySelector('[data-color-pick]'), t = color.querySelector('[data-color-text]');
+        p.addEventListener('input', () => t.value = p.value);
+        t.addEventListener('input', () => { if (/^#[0-9a-f]{6}$/i.test(t.value)) p.value = t.value; });
+    }
+
+    // Freitexte: Knöpfe fügen Markdown an der Schreibmarke ein
+    document.querySelectorAll('[data-md]').forEach(box => {
+        const area = box.querySelector('textarea');
+        const Wrap = { bold: '**', italic: '*', strike: '~~' }, Prefix = { h1: '# ', h2: '## ', h3: '### ', ul: '- ', ol: '1. ', quote: '> ' };
+        // execCommand statt value: so bleibt Rückgängig (Strg+Z) erhalten.
+        const insert = (start, end, text, selStart, selEnd) => {
+            area.focus();
+            area.setSelectionRange(start, end);
+            if (!document.execCommand('insertText', false, text)) area.setRangeText(text, start, end, 'end');
+            area.setSelectionRange(selStart, selEnd);
+        };
+        box.querySelectorAll('[data-md-cmd]').forEach(b => b.addEventListener('click', () => {
+            const cmd = b.dataset.mdCmd, v = area.value, s = area.selectionStart, e = area.selectionEnd;
+            if (Wrap[cmd]) {
+                const w = Wrap[cmd], text = v.slice(s, e) || 'Text';
+                insert(s, e, w + text + w, s + w.length, s + w.length + text.length);
+            } else if (cmd === 'link') {
+                const text = v.slice(s, e) || 'Text';
+                insert(s, e, `[${text}](https://)`, s + text.length + 11, s + text.length + 11);
+            } else {
+                const from = v.lastIndexOf('\n', s - 1) + 1, next = v.indexOf('\n', e), to = next < 0 ? v.length : next;
+                const text = v.slice(from, to).split('\n').map((l, i) => (cmd === 'ol' ? `${i + 1}. ` : Prefix[cmd]) + l.replace(/^(#{1,3} |- |\d+\. |> )/, '')).join('\n');
+                insert(from, to, text, from + text.length, from + text.length);
+            }
+        }));
+    });
+
     // Tags
     const box = document.querySelector('[data-cust-tags]');
     if (box) {

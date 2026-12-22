@@ -1,27 +1,33 @@
 @model IReadOnlyList<Bastion.Server.Pages.Customers.DetailsModel.DeviceRow>
 @{
     string Local(DateTimeOffset? t) => t is { } v ? v.ToLocalTime().ToString("dd.MM.yyyy, HH:mm") : "–";
+    // Spalte „Standort“ nur, wenn Geräte mehrerer Standorte gemischt sind (Reiter „Geräte“).
+    var showSite = ViewData["ShowSite"] is true;
+    var installSite = ViewData["InstallSite"] as Guid?;
 }
 <div class="table-scroll">
     <table class="devices live-table cust-dev-table">
         <thead><tr>
-            <th data-sort="name">Name</th><th data-sort="site">Standort</th><th data-sort="user">Letzter Benutzer</th><th data-sort="class">Klasse</th>
-            <th data-sort="status">Status</th><th data-sort="os">Betriebssystem</th><th data-sort="ip">IP-Adresse</th><th data-sort="agent">Agent</th><th data-sort="seen">Letzter Kontakt</th>
+            <th data-sort="name">Name</th>@if (showSite) { <th data-sort="site">Standort</th> }<th data-sort="class">Klasse</th><th data-sort="status">Status</th>
+            <th data-sort="os">Betriebssystem</th><th data-sort="ip">IP-Adresse</th><th data-sort="user">Letzter Benutzer</th><th data-sort="agent">Agent</th><th data-sort="seen">Letzter Kontakt</th>
         </tr></thead>
         <tbody data-st-rows>
-        @if (Model.Count == 0) { <tr><td colspan="9" class="empty-row">Noch keine Geräte.</td></tr> }
+        @if (Model.Count == 0)
+        {
+            <tr><td colspan="9" class="empty-row">Noch keine Geräte. @if (installSite is { } sid) { <button type="button" class="link-button" data-install-open data-install-site-id="@sid">Agent für diesen Standort installieren</button> }</td></tr>
+        }
         @foreach (var d in Model)
         {
             var status = d.Online ? (d.Maintenance ? "Wartung" : "Online") : "Offline";
             <tr data-href="/devices/@d.Id" data-name="@d.Hostname" data-site="@d.Site" data-user="@d.LastUser" data-class="@d.Class" data-status="@status"
                 data-os="@d.Os" data-ip="@d.Ip" data-agent="@d.AgentVersion" data-seen="@(d.LastSeenUtc?.ToString("o"))">
-                <td class="host"><a href="/devices/@d.Id">@d.Hostname</a></td>
-                <td>@d.Site</td>
-                <td class="muted">@(d.LastUser ?? "–")</td>
+                <td class="host"><a class="host-link" href="/devices/@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@(d.Class == "Server" ? "M4 4h16v7H4zM4 13h16v7H4zM8 7.5h.01M8 16.5h.01" : "M3 4h18v12H3zM8 20h8M12 16v4")" /></svg>@d.Hostname</a></td>
+                @if (showSite) { <td>@d.Site</td> }
                 <td>@d.Class</td>
                 <td><span class="status @(d.Online ? (d.Maintenance ? "maint" : "online") : "offline")">@status</span></td>
                 <td>@d.Os</td>
-                <td class="mono fine">@(d.Ip ?? "–")</td>
+                <td class="mono">@(d.Ip ?? "–")</td>
+                <td>@(d.LastUser ?? "–")</td>
                 <td><span class="badge mono">@d.AgentVersion</span></td>
                 <td class="muted">@Local(d.LastSeenUtc)</td>
             </tr>

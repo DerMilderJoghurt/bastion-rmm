@@ -3,6 +3,24 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.44.0] - 2026-12-22
+
+### Neu
+- Kundenseite: Reiter **Ansprechpartner** (Name, Position, Standort, E-Mail, Telefon, Mobil, Notiz, Hauptansprechpartner) und **Verknüpfungen** (Webadressen zum Kunden, öffnen in einem neuen Tab).
+- Kundenseite: Reiter **Updates** mit „Software-Updates“ (wie die Seite „Ausstehende Software-Updates“, nur für diesen Kunden) und „Windows Updates“ (Filter nach Geräteklasse, Gerät, Kategorie und Suche; markierte Updates auf Online-Geräten sofort installieren). Der Agent meldet die Windows-Updates dafür mit dem Inventar.
+- Kundenseite: **Nachricht an alle Geräte**, wahlweise nur ein Standort oder nur Workstations bzw. Server. Erreicht werden Geräte, die online sind.
+- Firmendaten: Logo (PNG, JPEG, GIF, WEBP bis 2 MB), Grundfarbe und drei Freitexte (Markdown) für spätere Berichte.
+- Übersicht: ausstehende Neustarts und Updates, Zahl der Ansprechpartner, Kundennummer und Kunden-ID zum Kopieren.
+
+### Geändert
+- Kundenübersicht und Firmendaten als Blöcke mit Symbol. Standorte als eigene Blöcke mit Gerätetabelle und „…“-Menü (Bearbeiten, Agent installieren, Hauptsitz, Löschen); zugeklappte Standorte bleiben zugeklappt.
+- Geräte- und Kundentabellen: höhere Zeilen, größere Spaltenköpfe, abwechselnd schattierte Zeilen. Auf der Kunden- und Standortseite steht die LAN-Adresse statt der öffentlichen IP.
+
+### Behoben
+- Verfügbare Software-Updates erschienen in Cockpit und Übersicht erst nach dem nächsten Inventar. Der Agent meldet das Ergebnis jetzt höchstens 30 Sekunden nach jedem Suchlauf (automatisch, „Jetzt suchen“, nach Installationen). Beim Öffnen der Reiter „Software“ und „Updates“ übernimmt der Server den Stand ebenfalls. Nach einem Agent-Neustart bleibt der letzte Stand stehen, bis neu gesucht wurde.
+- Windows: Anwendungs-Updates zählten im Cockpit doppelt, einmal als System-Update.
+- Geräteseite: „Jetzt inventarisieren“ und die anderen Aktionen aus dem „…“-Menü springen nicht mehr in die Übersicht, der offene Reiter bleibt offen.
+
 ## [0.43.0] - 2026-12-22
 
 ### Neu

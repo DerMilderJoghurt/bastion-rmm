@@ -32,7 +32,6 @@ public sealed class DetailsModel(
         return (site, null);
     }
 
-    public sealed record DeviceRow(Guid Id, string Hostname, string OsDescription, DateTimeOffset? LastSeenUtc, bool Online);
     public sealed record CustomerOption(Guid Id, string Name);
 
     public Guid Id { get; private set; }
@@ -40,7 +39,7 @@ public sealed class DetailsModel(
     public string CustomerName { get; private set; } = "";
     public string CurrentName { get; private set; } = "";
     public string Token { get; private set; } = "";
-    public IReadOnlyList<DeviceRow> Devices { get; private set; } = [];
+    public IReadOnlyList<Customers.DetailsModel.DeviceRow> Devices { get; private set; } = [];
     public IReadOnlyList<CustomerOption> CustomerOptions { get; private set; } = [];
     public int DeviceCount { get; private set; }
 
@@ -112,7 +111,7 @@ public sealed class DetailsModel(
         await db.SaveChangesAsync(ct);
         await db.CustomFieldValues.Where(v => v.TargetId == site.Id).ExecuteDeleteAsync(ct);
         await audit.WriteAsync("site.delete", $"{site.Customer?.Name} · {site.Name}", ct: ct);
-        return RedirectToPage("/Customers/Details", new { id = site.CustomerId });
+        return RedirectToPage("/Customers/Details", new { id = site.CustomerId, tab = "sites" });
     }
 
     public Bastion.Server.CustomFields.CustomFieldPanel? Fields { get; private set; }
@@ -139,8 +138,7 @@ public sealed class DetailsModel(
         var cutoff = DateTimeOffset.UtcNow - options.Value.OfflineAfter;
         var agents = CanSeeDevices ? await db.Agents.AsNoTracking().Where(a => a.SiteId == site.Id).ToListAsync(ct) : [];
         Devices = agents
-            .Select(a => new DeviceRow(a.Id, a.Hostname, a.OsDescription, a.LastSeenUtc,
-                tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff))
+            .Select(a => Customers.DetailsModel.ToRow(a, "", tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, DateTimeOffset.UtcNow))
             .OrderByDescending(d => d.Online).ThenBy(d => d.Hostname, StringComparer.OrdinalIgnoreCase)
             .ToList();
         CustomerOptions = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersEdit).OrderBy(c => c.Name)

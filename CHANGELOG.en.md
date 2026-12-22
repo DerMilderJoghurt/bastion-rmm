@@ -3,6 +3,24 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.44.0] - 2026-12-22
+
+### Added
+- Customer page: **Contacts** tab (name, position, site, email, phone, mobile, note, primary contact) and **Links** tab (web addresses for the customer, opened in a new tab).
+- Customer page: **Updates** tab with "Software updates" (like the "Pending software updates" page, limited to this customer) and "Windows updates" (filters for device class, device, category and search; install selected updates on online devices right away). The agent reports Windows updates with its inventory for this.
+- Customer page: **message to all devices**, optionally limited to one site or to workstations or servers. Only online devices are reached.
+- Company data: logo (PNG, JPEG, GIF, WEBP up to 2 MB), base color and three free texts (Markdown) for future reports.
+- Overview: pending reboots and updates, number of contacts, customer number and customer ID can be copied.
+
+### Changed
+- Customer overview and company data use blocks with icons. Sites are separate blocks with a device table and a "…" menu (edit, install agent, headquarters, delete); collapsed sites stay collapsed.
+- Device and customer tables: taller rows, larger column headers, alternating row shading. Customer and site pages show the LAN address instead of the public IP.
+
+### Fixed
+- Available software updates only appeared in the cockpit and overview after the next inventory. The agent now reports the result within 30 seconds of every scan (automatic, "Scan now", after installations). Opening the "Software" and "Updates" tabs also stores the current state on the server. After an agent restart the last known state is kept until a new scan has finished.
+- Windows: application updates were counted twice in the cockpit, once as a system update.
+- Device page: "Take inventory now" and the other actions in the "…" menu no longer jump to the overview, the open tab stays open.
+
 ## [0.43.0] - 2026-12-22
 
 ### Added

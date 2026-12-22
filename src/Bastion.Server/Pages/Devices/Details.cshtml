@@ -60,7 +60,7 @@
     <div class="notice maint-box">
         @if (Model.CanMaintenance)
         {
-            <form method="post" asp-page-handler="Maintenance" class="notice-action">
+            <form method="post" asp-page-handler="Maintenance" asp-route-tab="@Model.Tab" class="notice-action">
                 <input type="hidden" name="hours" value="0" />
                 <button type="submit" class="button secondary">Wartung beenden</button>
             </form>
@@ -73,7 +73,7 @@
     <div class="notice info">
         @if (Model.CanPower)
         {
-            <form method="post" asp-page-handler="CancelRestart" class="notice-action">
+            <form method="post" asp-page-handler="CancelRestart" asp-route-tab="@Model.Tab" class="notice-action">
                 <button type="submit" class="button secondary">Abbrechen</button>
             </form>
         }
@@ -86,7 +86,7 @@
     <div class="notice warn-box">
         @if (Model.CanRemove)
         {
-            <form method="post" asp-page-handler="CancelRemoval" class="notice-action">
+            <form method="post" asp-page-handler="CancelRemoval" asp-route-tab="@Model.Tab" class="notice-action">
                 <button type="submit" class="button secondary">Entfernen abbrechen</button>
             </form>
         }
@@ -219,7 +219,7 @@
             <div class="menu-list">
                 @if (Model.CanInventory)
                 {
-                    <form method="post" asp-page-handler="Inventory"><button type="submit" class="menu-item" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z" /></svg> Jetzt inventarisieren</button></form>
+                    <form method="post" asp-page-handler="Inventory" asp-route-tab="@Model.Tab"><button type="submit" class="menu-item" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z" /></svg> Jetzt inventarisieren</button></form>
                 }
                 @if (Model.CanInstallSoftware)
                 {
@@ -246,7 +246,7 @@
                     <div class="menu-sep"></div>
                     @if (Model.CanUpdateAgent)
                     {
-                        <form method="post" asp-page-handler="AgentUpdate"><button type="submit" class="menu-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V8M7 13l5-5 5 5M4 4h16" /></svg> Agent jetzt aktualisieren</button></form>
+                        <form method="post" asp-page-handler="AgentUpdate" asp-route-tab="@Model.Tab"><button type="submit" class="menu-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V8M7 13l5-5 5 5M4 4h16" /></svg> Agent jetzt aktualisieren</button></form>
                     }
                     @if (Model.CanLog)
                     {
@@ -724,7 +724,7 @@ else
             }
             else
             {
-                <form method="post" asp-page-handler="Assign">
+                <form method="post" asp-page-handler="Assign" asp-route-tab="@Model.Tab">
                     @if (Model.Error is not null) { <p class="error">@Model.Error</p> }
                     <select name="SiteId" class="select" onchange="this.form.submit()" aria-label="Standort" disabled="@(!Model.CanEdit)">
                         @if (Model.CanUnassign || Model.SiteId is null)
@@ -749,7 +749,7 @@ else
         <section class="card tile" id="ansprechpartner">
             <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="4" /><path d="M3 20a7 7 0 0 1 14 0M19 8v6M16 11h6" /></svg> Ansprechpartner
                 <span class="hint" data-tip="Wer sich bei Fragen zu diesem Gerät kümmert. Zur Auswahl stehen die Benutzer von Bastion.">i</span></h2>
-            <form method="post" asp-page-handler="Contact">
+            <form method="post" asp-page-handler="Contact" asp-route-tab="@Model.Tab">
                 <select name="contact" class="select" onchange="this.form.submit()" aria-label="Ansprechpartner" disabled="@(!Model.CanEdit)">
                     <option value="" selected="@(d.ContactUserId is null)">Kein fester Ansprechpartner</option>
                     @foreach (var u in Model.ContactOptions)
@@ -766,7 +766,7 @@ else
             <div class="tags">
                 @foreach (var tag in d.Tags)
                 {
-                    <form method="post" asp-page-handler="RemoveTag" class="tag">
+                    <form method="post" asp-page-handler="RemoveTag" asp-route-tab="@Model.Tab" class="tag">
                         <span>@tag</span>
                         @if (Model.CanEdit)
                         {
@@ -778,7 +778,7 @@ else
             </div>
             @if (Model.CanEdit && d.Tags.Count < Bastion.Server.Pages.Devices.DetailsModel.MaxTags)
             {
-                <form method="post" asp-page-handler="AddTag" class="tag-add">
+                <form method="post" asp-page-handler="AddTag" asp-route-tab="@Model.Tab" class="tag-add">
                     <input name="tag" maxlength="200" placeholder="Tag eingeben, Enter zum Hinzufügen" autocomplete="off" />
                 </form>
                 <p class="muted fine">Mehrere Tags mit Komma trennen.</p>
@@ -809,7 +809,7 @@ else
                     <p class="notes">@d.Notes</p>
                 }
             </div>
-            <form method="post" asp-page-handler="Notes" class="form" data-notes-form hidden>
+            <form method="post" asp-page-handler="Notes" asp-route-tab="@Model.Tab" class="form" data-notes-form hidden>
                 <textarea name="notes" rows="6" maxlength="8000">@d.Notes</textarea>
                 <div class="modal-actions">
                     <button type="button" class="button secondary" data-cancel-notes>Abbrechen</button>
@@ -889,7 +889,7 @@ else
 <script type="application/json" id="day-data">@Html.Raw(Model.DayDetailsJson().Replace("</", "<\\/"))</script>
 
 <dialog class="modal" id="power-dialog" aria-labelledby="power-title">
-    <form method="post" asp-page-handler="Power" class="modal-body">
+    <form method="post" asp-page-handler="Power" asp-route-tab="@Model.Tab" class="modal-body">
         <input type="hidden" name="mode" value="restart" data-power-mode />
         <div class="modal-head">
             <h2 id="power-title" data-power-title>Sofort neu starten</h2>
@@ -916,7 +916,7 @@ else
 </dialog>
 
 <dialog class="modal" id="schedule-dialog" aria-labelledby="schedule-title">
-    <form method="post" asp-page-handler="ScheduleRestart" class="modal-body" data-schedule-form>
+    <form method="post" asp-page-handler="ScheduleRestart" asp-route-tab="@Model.Tab" class="modal-body" data-schedule-form>
         <input type="hidden" name="offset" data-tz-offset />
         <div class="modal-head">
             <h2 id="schedule-title">Neustart planen</h2>
@@ -939,7 +939,7 @@ else
 @if (Model.CanPower && !Model.Online)
 {
 <dialog class="modal" id="wake-dialog" aria-labelledby="wake-title">
-    <form method="post" asp-page-handler="Wake" class="modal-body">
+    <form method="post" asp-page-handler="Wake" asp-route-tab="@Model.Tab" class="modal-body">
         <div class="modal-head">
             <h2 id="wake-title">Wake-on-LAN</h2>
             <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
@@ -976,7 +976,7 @@ else
 }
 
 <dialog class="modal" id="message-dialog" aria-labelledby="message-title">
-    <form method="post" asp-page-handler="Message" class="modal-body">
+    <form method="post" asp-page-handler="Message" asp-route-tab="@Model.Tab" class="modal-body">
         <div class="modal-head">
             <h2 id="message-title">Benachrichtigung an Benutzer</h2>
             <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
@@ -1004,7 +1004,7 @@ else
 </dialog>
 
 <dialog class="modal" id="type-dialog" aria-labelledby="type-title">
-    <form method="post" asp-page-handler="DeviceType" class="modal-body">
+    <form method="post" asp-page-handler="DeviceType" asp-route-tab="@Model.Tab" class="modal-body">
         <div class="modal-head">
             <h2 id="type-title">Gerätetyp ändern</h2>
             <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
@@ -1026,7 +1026,7 @@ else
 </dialog>
 
 <dialog class="modal" id="tz-dialog" aria-labelledby="tz-title">
-    <form method="post" asp-page-handler="TimeZone" class="modal-body">
+    <form method="post" asp-page-handler="TimeZone" asp-route-tab="@Model.Tab" class="modal-body">
         <div class="modal-head">
             <h2 id="tz-title">Zeitzone festlegen</h2>
             <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
@@ -1048,7 +1048,7 @@ else
 </dialog>
 
 <dialog class="modal" id="maintenance-dialog" aria-labelledby="maint-title">
-    <form method="post" asp-page-handler="Maintenance" class="modal-body">
+    <form method="post" asp-page-handler="Maintenance" asp-route-tab="@Model.Tab" class="modal-body">
         <div class="modal-head">
             <h2 id="maint-title">Wartungsmodus</h2>
             <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
@@ -1078,7 +1078,7 @@ else
 </dialog>
 
 <dialog class="modal" id="remove-dialog" aria-labelledby="remove-title">
-    <form method="post" asp-page-handler="Remove" class="modal-body" data-remove-form>
+    <form method="post" asp-page-handler="Remove" asp-route-tab="@Model.Tab" class="modal-body" data-remove-form>
         <div class="modal-head">
             <svg class="modal-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2zM12 10v5M12 18v.01" /></svg>
             <h2 id="remove-title">Gerät entfernen</h2>
