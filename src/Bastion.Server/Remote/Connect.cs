@@ -83,6 +83,22 @@ public sealed partial class ConnectSession
     internal void Allow() => Computer = Computer! with { Allowed = true };
     internal CancellationTokenSource Ended { get; } = new();
 
+    /// <summary>PC, dessen Agent die Verbindung aufbaut. Null heißt: Bastion Connect.</summary>
+    internal Guid? OnAgent => Computer?.Id ?? _startedOn;
+    private Guid? _startedOn;
+    internal void StartOn(Guid computer) => _startedOn = computer;
+
+    /// <summary>Woher das Programm kam und welche Version es hat (ab 0.52.0).</summary>
+    internal string? ClientAddress { get; private set; }
+    public Version? ClientVersion { get; private set; }
+
+    internal void Identify(string address, string userAgent)
+    {
+        const string prefix = "Bastion-Connect/";
+        ClientAddress = address;
+        if (userAgent.StartsWith(prefix, StringComparison.Ordinal) && Version.TryParse(userAgent[prefix.Length..], out var v)) ClientVersion = v;
+    }
+
     private int _claimed;
     /// <summary>Ein Ticket gilt genau einmal.</summary>
     internal bool TryClaim()
@@ -138,6 +154,18 @@ public sealed class ConnectStore(TimeProvider time)
     }
 
     public ConnectSession? Claim(string? ticket) => ByTicket(ticket) is { } match && match.TryClaim() ? match : null;
+
+    /// <summary>
+    /// Mehrere VPNs dürfen nebeneinander laufen. Nur dasselbe Ziel vom selben PC gibt es einmal: Das neue ersetzt das alte.
+    /// </summary>
+    internal void ReplaceOlder(ConnectSession session)
+    {
+        if (!ConnectModes.IsVpn(session.Mode)) return;
+        foreach (var s in _sessions.Values)
+            if (s != session && s.State is ("connecting" or "connected") && s.UserId == session.UserId && s.AgentId == session.AgentId && s.Mode == session.Mode
+                && s.OnAgent == session.OnAgent && s.ClientAddress == session.ClientAddress)
+                s.Finish("ended", "Durch eine neue Verbindung zum selben Ziel ersetzt.");
+    }
 
     /// <summary>Ticket nachschlagen, ohne es zu verbrauchen.</summary>
     public ConnectSession? ByTicket(string? ticket)

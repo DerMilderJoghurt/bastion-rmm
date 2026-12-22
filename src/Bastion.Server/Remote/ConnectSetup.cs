@@ -28,6 +28,10 @@ public sealed class ConnectSetup(IOptions<BastionOptions> options, IWebHostEnvir
         }
     }
 
+    /// <summary>Neuere Version für das installierte Programm, sonst null. Um das Zusatzprogramm des Agents kümmert sich der Agent.</summary>
+    public string? UpdateFor(ConnectSession session)
+        => session is { OnAgent: null, ClientVersion: { } installed } && Available && System.Version.TryParse(Version, out var own) && own > installed ? Version : null;
+
     public async Task<byte[]> BuildAsync(string serverUrl, string? thumbprint, CancellationToken ct)
         => Append(await File.ReadAllBytesAsync(Path.Combine(Directory, FileName), ct), serverUrl, thumbprint);
 

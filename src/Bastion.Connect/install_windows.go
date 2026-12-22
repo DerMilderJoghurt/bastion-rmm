@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -29,24 +30,41 @@ func setup() error {
 	if err != nil {
 		return err
 	}
-	text := fmt.Sprintf("%s %s auf diesem PC installieren?\n\nServer: %s\n\nWindows fragt danach einmal nach Administratorrechten.", appName, version, server.URL)
-	if message(text, windows.MB_ICONQUESTION|windows.MB_OKCANCEL) != 1 {
-		return nil
-	}
-	if windows.GetCurrentProcessToken().IsElevated() {
-		return install()
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	verb, _ := windows.UTF16PtrFromString("runas")
-	file, _ := windows.UTF16PtrFromString(exe)
-	args, _ := windows.UTF16PtrFromString("install")
-	if err := windows.ShellExecute(0, verb, file, args, nil, windows.SW_SHOWNORMAL); err != nil {
-		return errors.New("Ohne Administratorrechte lässt sich " + appName + " nicht installieren.")
-	}
+	showWindow(startView(server, installedVersion()), false, func(w *Window) {
+		for {
+			if <-w.clicks == 0 {
+				return
+			}
+			heading := appName + " wird installiert"
+			w.Show(progressView(heading, .02, "Warte auf deine Zustimmung in Windows"))
+			err := installElevated(w.hwnd, func(done float64, step string) { w.Show(progressView(heading, done, step)) })
+			w.Front()
+			if err == nil {
+				w.Show(progressView(heading, 1, "Fertig"))
+				time.Sleep(450 * time.Millisecond) // den vollen Balken zeigen
+				w.Show(installedView(server))
+				<-w.clicks
+				return
+			}
+			v := errorView("Installation fehlgeschlagen", err)
+			if errors.Is(err, errDeclined) {
+				v.Heading = "Nicht installiert"
+			}
+			v.Buttons, v.Focus = append(v.Buttons, Button{"Noch einmal", true}), 1
+			w.Show(v)
+		}
+	})
 	return nil
+}
+
+func installedVersion() string {
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, uninstallKey, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer key.Close()
+	v, _, _ := key.GetStringValue("DisplayVersion")
+	return v
 }
 
 func ownServer() (Server, []byte, error) {
@@ -62,15 +80,18 @@ func ownServer() (Server, []byte, error) {
 	return server, data, err
 }
 
-func install() error {
+// install ersetzt auch eine ältere Version. Eingetragene Server bleiben, offene Verbindungen enden.
+func install(progress progressFunc) error {
 	server, data, err := ownServer()
 	if err != nil {
 		return err
 	}
 	settings := loadSettings().with(server)
-	removeService() // sonst ist das Programm beim Aktualisieren in Benutzung
-
 	dir := installDir()
+	progress(.1, "Frühere Version wird beendet")
+	removeService() // sonst ist das Programm beim Aktualisieren in Benutzung
+	stopRunning(filepath.Join(dir, exeName))
+	progress(.35, "Dateien werden kopiert")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -83,20 +104,49 @@ func install() error {
 		{target, data},
 		{filepath.Join(dir, "wintun.dll"), wintunDLL},
 		{filepath.Join(dir, "wintun-LICENSE.txt"), wintunLicense},
+		{filepath.Join(dir, "inter-LICENSE.txt"), interLicense},
 		{settingsPath(), config},
 	} {
 		if err := writeRetry(f.path, f.data); err != nil {
-			return fmt.Errorf("Installation fehlgeschlagen. Läuft noch eine Verbindung? %w", err)
+			return fmt.Errorf("Installation fehlgeschlagen. %w", err)
 		}
 	}
+	progress(.65, "Links werden eingerichtet")
 	if err := register(target); err != nil {
 		return fmt.Errorf("Installation fehlgeschlagen: %w", err)
 	}
+	progress(.8, "Dienst wird gestartet")
 	if err := createService(target); err != nil {
 		return fmt.Errorf("Der Dienst ließ sich nicht einrichten: %w", err)
 	}
-	message(appName+" ist installiert. Klicke in Bastion noch einmal auf den gewünschten Punkt im Menü „VPN“.", windows.MB_ICONINFORMATION)
 	return nil
+}
+
+// stopRunning beendet SSH- und RDP-Verbindungen, die noch über die alte Datei laufen.
+func stopRunning(exe string) {
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return
+	}
+	defer windows.CloseHandle(snapshot)
+	entry := windows.ProcessEntry32{}
+	entry.Size = uint32(unsafe.Sizeof(entry))
+	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
+		if entry.ProcessID == uint32(os.Getpid()) || !strings.EqualFold(windows.UTF16ToString(entry.ExeFile[:]), exeName) {
+			continue
+		}
+		h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, entry.ProcessID)
+		if err != nil {
+			continue
+		}
+		path := make([]uint16, windows.MAX_LONG_PATH)
+		size := uint32(len(path))
+		if windows.QueryFullProcessImageName(h, 0, &path[0], &size) == nil && strings.EqualFold(windows.UTF16ToString(path[:size]), exe) {
+			_ = windows.TerminateProcess(h, 0)
+			_, _ = windows.WaitForSingleObject(h, 5000)
+		}
+		_ = windows.CloseHandle(h)
+	}
 }
 
 func writeRetry(path string, data []byte) (err error) {
@@ -196,18 +246,30 @@ func uninstall() error {
 	if !strings.EqualFold(filepath.Dir(exe), dir) {
 		return errors.New(appName + " ist hier nicht installiert.")
 	}
-	if message(appName+" entfernen?", windows.MB_ICONQUESTION|windows.MB_OKCANCEL) != 1 {
+	removed := false
+	showWindow(removeView(), false, func(w *Window) {
+		if <-w.clicks == 0 {
+			return
+		}
+		heading := appName + " wird entfernt"
+		w.Show(progressView(heading, .2, "Dienst wird beendet"))
+		removeService()
+		stopRunning(exe)
+		w.Show(progressView(heading, .7, "Dateien werden entfernt"))
+		for _, sub := range []string{`\shell\open\command`, `\shell\open`, `\shell`, ""} {
+			_ = registry.DeleteKey(registry.LOCAL_MACHINE, protocolKey+sub)
+		}
+		_ = registry.DeleteKey(registry.LOCAL_MACHINE, uninstallKey)
+		for _, name := range []string{"wintun.dll", "wintun-LICENSE.txt", "inter-LICENSE.txt", "config.json"} {
+			_ = os.Remove(filepath.Join(dir, name))
+		}
+		removed = true
+		w.Show(removedView())
+		<-w.clicks
+	})
+	if !removed {
 		return nil
 	}
-	removeService()
-	for _, sub := range []string{`\shell\open\command`, `\shell\open`, `\shell`, ""} {
-		_ = registry.DeleteKey(registry.LOCAL_MACHINE, protocolKey+sub)
-	}
-	_ = registry.DeleteKey(registry.LOCAL_MACHINE, uninstallKey)
-	for _, name := range []string{"wintun.dll", "wintun-LICENSE.txt", "config.json"} {
-		_ = os.Remove(filepath.Join(dir, name))
-	}
-	message(appName+" wurde entfernt.", windows.MB_ICONINFORMATION)
 
 	// Das laufende Programm kann sich nicht selbst löschen: cmd wartet kurz und räumt nur diese Datei und den leeren Ordner weg.
 	system, err := windows.GetSystemDirectory()

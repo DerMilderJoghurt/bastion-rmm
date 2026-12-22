@@ -11,10 +11,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/svc"
 	"golang.zx2c4.com/wireguard/tun"
 	"golang.zx2c4.com/wireguard/windows/tunnel/winipcfg"
 )
@@ -38,7 +40,7 @@ func installDir() string {
 func settingsPath() string { return filepath.Join(installDir(), "config.json") }
 
 func platformMain(ctx context.Context, args []string) int {
-	if isService, _ := svc.IsWindowsService(); isService && len(args) == 1 && args[0] == "service" {
+	if len(args) == 1 && args[0] == "service" { // von Hand gestartet beendet sich das gleich wieder
 		runService()
 		return 0
 	}
@@ -46,8 +48,8 @@ func platformMain(ctx context.Context, args []string) int {
 	switch {
 	case len(args) == 0:
 		err = setup()
-	case args[0] == "install" && len(args) == 1:
-		err = install()
+	case args[0] == "install" && len(args) == 2:
+		err = installFor(args[1])
 	case args[0] == "uninstall" && len(args) == 1:
 		err = uninstall()
 	case args[0] == "agent" && len(args) == 1:
@@ -56,6 +58,10 @@ func platformMain(ctx context.Context, args []string) int {
 			return 1
 		}
 		return 0
+	case args[0] == "ask" && len(args) == 2:
+		return ask(args[1])
+	case args[0] == "tray" && len(args) == 1:
+		return runTray()
 	case args[0] == "direct" && len(args) == 2:
 		var o Order
 		if o, err = orderFromArg(args[1]); err == nil {
@@ -67,7 +73,11 @@ func platformMain(ctx context.Context, args []string) int {
 		err = errors.New("Unbekannter Aufruf.")
 	}
 	if err != nil {
-		message(err.Error(), windows.MB_ICONERROR)
+		heading := "Verbindung nicht möglich"
+		if len(args) == 0 || args[0] == "install" || args[0] == "uninstall" {
+			heading = "Das hat nicht geklappt"
+		}
+		showError(heading, err)
 		return 1
 	}
 	return 0
@@ -79,16 +89,32 @@ func open(ctx context.Context, link string) error {
 		return err
 	}
 	if r.isVPN() {
+		startTray()
 		return askService(r) // die Netzwerkkarte darf nur der Dienst anlegen
 	}
 	return r.run(ctx)
 }
 
-func message(text string, flags uint32) int32 {
-	t, _ := windows.UTF16PtrFromString(text)
-	c, _ := windows.UTF16PtrFromString(appName)
-	ret, _ := windows.MessageBox(0, t, c, flags|windows.MB_SETFOREGROUND)
-	return ret
+// Rückgabewerte von „ask“, alles andere heißt: Die Frage kam nicht an.
+const answerYes, answerNo = 10, 11
+
+// ask stellt die Rückfrage des Bastion-Agents. Wer nicht antwortet, hat nicht zugestimmt.
+func ask(arg string) int {
+	q, err := questionFromArg(arg)
+	if err != nil {
+		return 1
+	}
+	answer := answerNo
+	showWindow(q.view(), true, func(w *Window) {
+		select {
+		case button := <-w.clicks:
+			if button == 1 {
+				answer = answerYes
+			}
+		case <-time.After(36 * time.Second):
+		}
+	})
+	return answer
 }
 
 // ensureWintun legt den Treiber neben das Programm, nur dort und in System32 sucht Windows ihn.
@@ -104,28 +130,72 @@ func ensureWintun() error {
 	return os.WriteFile(path, wintunDLL, 0o644)
 }
 
-func openTun(plan Plan) (tun.Device, error) {
+func interfaceName(slot int) string { return adapterLabel(slot) }
+
+// lockPC gilt für Dienst und Agent zugleich. Eine Mutex gehört unter Windows dem Thread, der sie hält.
+func lockPC() (func(), error) {
+	name, _ := windows.UTF16PtrFromString(`Global\BastionVPN`)
+	runtime.LockOSThread()
+	h, err := windows.CreateMutex(nil, false, name)
+	if h == 0 {
+		runtime.UnlockOSThread()
+		return nil, err
+	}
+	if s, err := windows.WaitForSingleObject(h, 60_000); s != windows.WAIT_OBJECT_0 && s != windows.WAIT_ABANDONED {
+		_ = windows.CloseHandle(h)
+		runtime.UnlockOSThread()
+		return nil, errors.Join(errors.New("Ein anderes VPN wird gerade noch aufgebaut."), err)
+	}
+	return func() {
+		_ = windows.ReleaseMutex(h)
+		_ = windows.CloseHandle(h)
+		runtime.UnlockOSThread()
+	}, nil
+}
+
+// tunnelRoutes sind die Adressen, die andere offene VPNs schon benutzen.
+func tunnelRoutes() (out []netip.Prefix) {
+	rows, err := winipcfg.GetIPForwardTable2(winipcfg.AddressFamily(windows.AF_INET))
+	if err != nil {
+		return nil
+	}
+	ours := map[winipcfg.LUID]bool{}
+	for i := range rows {
+		luid := rows[i].InterfaceLUID
+		if _, seen := ours[luid]; !seen {
+			row, err := luid.Interface()
+			ours[luid] = err == nil && strings.HasPrefix(row.Alias(), adapterName)
+		}
+		// Rundruf und Mehrfachverteilung stehen an jeder Karte.
+		if p := rows[i].DestinationPrefix.Prefix(); ours[luid] && !p.Addr().IsMulticast() && p.Addr().As4()[0] != 255 {
+			out = append(out, p.Masked())
+		}
+	}
+	return out
+}
+
+func openTun(plan Plan, slot int) (tun.Device, error) {
 	if err := ensureWintun(); err != nil {
 		return nil, err
 	}
 	sum := sha256.Sum256([]byte(appName))
-	guid := windows.GUID{Data1: 0x7b1f3c52, Data2: 0x4e0a, Data3: 0x4d7e}
+	guid := windows.GUID{Data1: 0x7b1f3c52, Data2: 0x4e0a, Data3: 0x4d7e + uint16(slot)}
 	copy(guid.Data4[:], sum[:8])
-	dev, err := tun.CreateTUNWithRequestedGUID(adapterName, &guid, mtu)
+	dev, err := tun.CreateTUNWithRequestedGUID(adapterLabel(slot), &guid, mtu)
 	if err != nil {
 		return nil, err
 	}
 	luid := winipcfg.LUID(dev.(*tun.NativeTun).LUID())
-	if err := configure(luid, plan); err != nil {
+	if err := configure(luid, plan, ownAddress(slot)); err != nil {
 		dev.Close()
 		return nil, err
 	}
 	return dev, nil
 }
 
-func configure(luid winipcfg.LUID, plan Plan) error {
+func configure(luid winipcfg.LUID, plan Plan, own netip.Addr) error {
 	v4 := winipcfg.AddressFamily(windows.AF_INET)
-	if err := luid.SetIPAddressesForFamily(v4, []netip.Prefix{netip.PrefixFrom(ownAddress, 32)}); err != nil {
+	if err := luid.SetIPAddressesForFamily(v4, []netip.Prefix{netip.PrefixFrom(own, 32)}); err != nil {
 		return fmt.Errorf("Adresse: %w", err)
 	}
 	var routes []*winipcfg.RouteData
@@ -141,6 +211,7 @@ func configure(luid winipcfg.LUID, plan Plan) error {
 	}
 	row.RouterDiscoveryBehavior = winipcfg.RouterDiscoveryDisabled
 	row.DadTransmits = 0
+	row.ForwardingEnabled = false // dieser PC verbindet keine Kundennetze untereinander
 	row.NLMTU = mtu
 	row.UseAutomaticMetric = false
 	row.Metric = 5

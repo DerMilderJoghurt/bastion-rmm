@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -23,10 +24,11 @@ public sealed record OwnComputerLink(string UserId, string UserName, string Acco
 public sealed class OwnComputer(IOptions<AgentOptions> options, AgentStateStore stateStore, IHostApplicationLifetime lifetime, ILogger<OwnComputer> logger)
 {
     public const int MaxLinks = 20;
-    private static readonly TimeSpan AskTime = TimeSpan.FromSeconds(38), ToolWait = TimeSpan.FromSeconds(35);
+    private static readonly TimeSpan AskTime = TimeSpan.FromSeconds(38), ToolWait = TimeSpan.FromSeconds(35), AskToolWait = TimeSpan.FromSeconds(12);
+    /// <summary>Ab dieser Version hat Bastion Connect ein eigenes Fenster für die Rückfrage und das Symbol neben der Uhr.</summary>
+    private static readonly Version WindowsVersion = new(1, 1, 0);
 
-    private readonly SemaphoreSlim _gate = new(1, 1);
-    private Process? _vpn;
+    private readonly ConcurrentDictionary<int, Process> _vpns = new();
 
     private string LinksFile => Path.Combine(options.Value.DataDirectory, "own-computer.json");
 
@@ -58,11 +60,7 @@ public sealed class OwnComputer(IOptions<AgentOptions> options, AgentStateStore 
             }
             if (!Load().Any(l => l.UserId == info.UserId && string.Equals(l.Account, account, StringComparison.OrdinalIgnoreCase)))
             {
-                var user = Printable(info.UserName);
-                var text = $"„{user}“ möchte von diesem PC aus eine Verbindung aufbauen:\n\n{Printable(info.Label)} – {Printable(info.Device)}\n\n"
-                           + "Erlaube das nur, wenn du gerade selbst in Bastion darauf geklickt hast.\n\n"
-                           + $"Danach darf „{user}“ von hier aus SSH, RDP und VPN öffnen, ohne dass dieser PC noch einmal fragt.";
-                if (!await Task.Run(() => Ask(session, text)))
+                if (!await AskAsync(session, Printable(info.UserName), Printable(info.Label), Printable(info.Device)))
                 {
                     await Answer(null, "An deinem PC wurde nicht zugestimmt.");
                     return;
@@ -97,43 +95,37 @@ public sealed class OwnComputer(IOptions<AgentOptions> options, AgentStateStore 
         {
             server = state.ServerUrl.TrimEnd('/'), mode, ticket, thumbprint = ServerCertificateValidator.Normalize(options.Value.ServerCertificateThumbprint).ToLowerInvariant(),
         });
-        if (mode is "device" or "network") await StartVpnAsync(tool, order);
-        else StartForUser(session.Id, tool, Convert.ToBase64String(order));
+        if (mode is "device" or "network") await StartVpnAsync(tool, order, session.Id);
+        else StartForUser(session.Id, tool, "direct", Convert.ToBase64String(order));
         return new(true, "Verbindung wird aufgebaut.");
     }
 
-    private async Task StartVpnAsync(string tool, byte[] order)
+    /// <summary>
+    /// Mehrere VPNs laufen nebeneinander, jedes als eigener Prozess (ab 0.51.0). Er endet mit seiner Verbindung: getrennt in
+    /// Bastion, am Symbol neben der Uhr oder weil der Agent endet und sich damit die Eingabe schließt.
+    /// </summary>
+    private async Task StartVpnAsync(string tool, byte[] order, uint session)
     {
-        await _gate.WaitAsync();
-        try
-        {
-            await StopCurrentAsync(); // es gibt immer nur ein VPN
-            var psi = new ProcessStartInfo(tool, "agent") { RedirectStandardInput = true, UseShellExecute = false, CreateNoWindow = true };
-            _vpn = Process.Start(psi) ?? throw new InvalidOperationException("Bastion Connect ließ sich nicht starten.");
-            await _vpn.StandardInput.BaseStream.WriteAsync(order);
-            await _vpn.StandardInput.BaseStream.FlushAsync();
-        }
-        finally { _gate.Release(); }
+        var psi = new ProcessStartInfo(tool, "agent") { RedirectStandardInput = true, UseShellExecute = false, CreateNoWindow = true };
+        var vpn = Process.Start(psi) ?? throw new InvalidOperationException("Bastion Connect ließ sich nicht starten.");
+        _vpns[vpn.Id] = vpn; // hält die Eingabe offen
+        _ = vpn.WaitForExitAsync().ContinueWith(_ => { if (_vpns.TryRemove(vpn.Id, out var ended)) ended.Dispose(); }, TaskScheduler.Default);
+        await vpn.StandardInput.BaseStream.WriteAsync(order);
+        await vpn.StandardInput.BaseStream.FlushAsync();
+        if (!OperatingSystem.IsWindows() || !HasWindows()) return;
+        try { StartForUser(session, tool, "tray"); }
+        catch (Exception ex) { logger.LogInformation("Symbol neben der Uhr nicht gestartet: {Message}", ex.Message); } // das VPN läuft auch ohne
     }
 
-    private async Task StopCurrentAsync()
-    {
-        if (_vpn is not { } running) return;
-        _vpn = null;
-        try
-        {
-            running.StandardInput.Close(); // Zeichen zum Aufräumen
-            await running.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
-        }
-        catch (TimeoutException) { running.Kill(); }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException) { }
-        running.Dispose();
-    }
+    private static bool HasWindows() => SupportsWindows(AgentToolPaths.CurrentVersion("connect"));
+
+    /// <summary>Die Version trägt hinten einen Teil der Prüfsumme, z. B. „1.1.0-0a1b2c“.</summary>
+    internal static bool SupportsWindows(string? version) => Version.TryParse(version?.Split('-')[0], out var v) && v >= WindowsVersion;
 
     /// <summary>Direkt nach dem Verknüpfen lädt der Agent das Programm erst noch herunter.</summary>
-    private async Task<string?> ToolAsync()
+    private async Task<string?> ToolAsync(TimeSpan? wait = null)
     {
-        var until = DateTime.UtcNow + ToolWait;
+        var until = DateTime.UtcNow + (wait ?? ToolWait);
         while (true)
         {
             if (AgentToolPaths.Find("connect", OperatingSystem.IsWindows() ? "bastion-connect.exe" : "bastion-connect") is { } path) return path;
@@ -177,27 +169,57 @@ public sealed class OwnComputer(IOptions<AgentOptions> options, AgentStateStore 
             .OrderByDescending(s => s.Console).Select(s => new Session(s.Id, s.User)).FirstOrDefault();
     }
 
-    private static bool Ask(uint session, string text)
+    /// <summary>
+    /// Rückfrage im Fenster von Bastion Connect. Fehlt das Programm noch oder ist es älter, fragt Windows selbst. Ohne
+    /// Antwort gilt sie als abgelehnt.
+    /// </summary>
+    private async Task<bool> AskAsync(uint session, string user, string label, string device)
     {
 #if DEBUG
         if (!OperatingSystem.IsWindows()) return true;
 #endif
-        if (!OperatingSystem.IsWindows()) return false;
+        return OperatingSystem.IsWindows() && await AskOnWindowsAsync(session, user, label, device);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private async Task<bool> AskOnWindowsAsync(uint session, string user, string label, string device)
+    {
+        if (await ToolAsync(AskToolWait) is { } tool && HasWindows())
+        {
+            try
+            {
+                var question = Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new { user, label, device }));
+                const uint yes = 10, no = 11;
+                var answer = await Task.Run(() => RunInSession(session, tool, "ask " + question, AskTime));
+                if (answer is yes or no) return answer == yes;
+                logger.LogInformation("Eigenes Fenster für die Rückfrage nicht möglich ({Code})", answer);
+            }
+            catch (System.ComponentModel.Win32Exception ex) { logger.LogInformation("Eigenes Fenster für die Rückfrage nicht möglich: {Message}", ex.Message); }
+        }
+        var text = $"„{user}“ möchte von diesem PC aus eine Verbindung aufbauen:\n\n{label} – {device}\n\n"
+                   + "Erlaube das nur, wenn du gerade selbst in Bastion darauf geklickt hast.\n\n"
+                   + $"Danach darf „{user}“ von hier aus SSH, RDP und VPN öffnen, ohne dass dieser PC noch einmal fragt.";
+        return await Task.Run(() => AskWindows(session, text));
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static bool AskWindows(uint session, string text)
+    {
         const string title = "Bastion";
         const int yesNo = 0x4, question = 0x20, defaultNo = 0x100, yes = 6;
         return Native.WTSSendMessage(IntPtr.Zero, session, title, title.Length * 2, text, text.Length * 2,
             yesNo | question | defaultNo | Native.MB_SETFOREGROUND | Native.MB_TOPMOST, (int)AskTime.TotalSeconds, out var answer, true) && answer == yes;
     }
 
-    private static void StartForUser(uint session, string tool, string order)
+    private static void StartForUser(uint session, string tool, params string[] args)
     {
-        if (OperatingSystem.IsWindows()) StartInSession(session, tool, order);
-        else Process.Start(new ProcessStartInfo(tool) { ArgumentList = { "direct", order }, UseShellExecute = false })?.Dispose();
+        if (OperatingSystem.IsWindows()) RunInSession(session, tool, string.Join(' ', args), null);
+        else Process.Start(new ProcessStartInfo(tool, args) { UseShellExecute = false })?.Dispose();
     }
 
-    /// <summary>SSH und RDP laufen mit den Rechten des Benutzers, nicht als SYSTEM.</summary>
+    /// <summary>Läuft mit den Rechten des Benutzers, nicht als SYSTEM. Mit <paramref name="wait"/> kommt der Rückgabewert, sonst null.</summary>
     [SupportedOSPlatform("windows")]
-    private static void StartInSession(uint session, string tool, string order)
+    private static uint? RunInSession(uint session, string tool, string args, TimeSpan? wait)
     {
         if (!WTSQueryUserToken(session, out var token)) throw new System.ComponentModel.Win32Exception();
         var environment = IntPtr.Zero;
@@ -206,10 +228,17 @@ public sealed class OwnComputer(IOptions<AgentOptions> options, AgentStateStore 
             if (!CreateEnvironmentBlock(out environment, token, false)) environment = IntPtr.Zero;
             const int unicodeEnvironment = 0x400;
             var startup = new Native.STARTUPINFO { cb = Marshal.SizeOf<Native.STARTUPINFO>(), lpDesktop = @"winsta0\default" };
-            if (!Native.CreateProcessAsUser(token, tool, $"\"{tool}\" direct {order}", IntPtr.Zero, IntPtr.Zero, false, unicodeEnvironment, environment, Path.GetDirectoryName(tool), ref startup, out var info))
+            if (!Native.CreateProcessAsUser(token, tool, $"\"{tool}\" {args}", IntPtr.Zero, IntPtr.Zero, false, unicodeEnvironment, environment, Path.GetDirectoryName(tool), ref startup, out var info))
                 throw new System.ComponentModel.Win32Exception();
             Native.CloseHandle(info.hThread);
-            Native.CloseHandle(info.hProcess);
+            try
+            {
+                if (wait is not { } time) return null;
+                if (WaitForSingleObject(info.hProcess, (uint)time.TotalMilliseconds) == 0 && GetExitCodeProcess(info.hProcess, out var code)) return code;
+                TerminateProcess(info.hProcess, 11); // Frage nicht stehen lassen, wenn niemand mehr auf die Antwort wartet
+                return 11;
+            }
+            finally { Native.CloseHandle(info.hProcess); }
         }
         finally
         {
@@ -218,6 +247,9 @@ public sealed class OwnComputer(IOptions<AgentOptions> options, AgentStateStore 
         }
     }
 
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetExitCodeProcess(IntPtr process, out uint code);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool TerminateProcess(IntPtr process, uint code);
     [DllImport("wtsapi32.dll", SetLastError = true)] private static extern bool WTSQueryUserToken(uint sessionId, out IntPtr token);
     [DllImport("userenv.dll", SetLastError = true)] private static extern bool CreateEnvironmentBlock(out IntPtr environment, IntPtr token, bool inherit);
     [DllImport("userenv.dll", SetLastError = true)] private static extern bool DestroyEnvironmentBlock(IntPtr environment);

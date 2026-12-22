@@ -6,9 +6,15 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
+	"syscall"
+	"time"
 
 	"golang.zx2c4.com/wireguard/tun"
 )
@@ -35,6 +41,18 @@ func platformMain(ctx context.Context, args []string) int {
 		if r, err = parseLink(args[1]); err == nil {
 			err = r.run(ctx)
 		}
+	case len(args) == 1 && args[0] == "status":
+		w := newWatcher(dialStatus, func() {})
+		w.look()
+		for _, s := range w.list() {
+			fmt.Println(s.Slot, s.Device, s.label(), s.Address, s.Routes)
+		}
+	case len(args) == 2 && args[0] == "stop":
+		slot, _ := strconv.Atoi(args[1])
+		w := newWatcher(dialStatus, func() {})
+		w.look()
+		w.stop(slot)
+		time.Sleep(300 * time.Millisecond)
 	default:
 		fmt.Println("bastion-connect", version, "\nAufruf: bastion-connect open <Link>")
 		return 2
@@ -46,14 +64,62 @@ func platformMain(ctx context.Context, args []string) int {
 	return 0
 }
 
-func openTun(plan Plan) (tun.Device, error) {
-	dev, err := tun.CreateTUN("bastion0", mtu)
+func statusSocket(slot int) string {
+	return filepath.Join("/run/bastion-connect", strconv.Itoa(slot)+".sock")
+}
+
+func listenStatus(slot int) (net.Listener, error) {
+	path := statusSocket(slot)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	_ = os.Remove(path) // Rest eines abgebrochenen Programms, der Platz gehört jetzt uns
+	return net.Listen("unix", path)
+}
+
+func dialStatus(slot int) (net.Conn, error) { return net.Dial("unix", statusSocket(slot)) }
+
+func interfaceName(slot int) string { return "bastion" + strconv.Itoa(slot) }
+
+func lockPC() (func(), error) {
+	f, err := os.OpenFile(filepath.Join(os.TempDir(), "bastion-connect.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
-	cmds := [][]string{{"addr", "add", ownAddress.String() + "/32", "dev", "bastion0"}, {"link", "set", "bastion0", "up"}}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { f.Close() }, nil
+}
+
+// tunnelRoutes sind die Adressen, die andere offene VPNs schon benutzen.
+func tunnelRoutes() (out []netip.Prefix) {
+	text, _ := exec.Command("ip", "-4", "route", "show").Output()
+	for _, line := range strings.Split(string(text), "\n") {
+		f := strings.Fields(line)
+		if i := slices.Index(f, "dev"); i < 1 || i+1 >= len(f) || !strings.HasPrefix(f[i+1], "bastion") {
+			continue
+		}
+		if !strings.Contains(f[0], "/") {
+			f[0] += "/32"
+		}
+		if p, err := netip.ParsePrefix(f[0]); err == nil {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func openTun(plan Plan, slot int) (tun.Device, error) {
+	name := interfaceName(slot)
+	dev, err := tun.CreateTUN(name, mtu)
+	if err != nil {
+		return nil, err
+	}
+	cmds := [][]string{{"addr", "add", ownAddress(slot).String() + "/32", "dev", name}, {"link", "set", name, "up"}}
 	for _, p := range plan.Prefixes() {
-		cmds = append(cmds, []string{"route", "add", p.String(), "dev", "bastion0"})
+		cmds = append(cmds, []string{"route", "add", p.String(), "dev", name})
 	}
 	for _, c := range cmds {
 		if out, err := exec.Command("ip", c...).CombinedOutput(); err != nil {

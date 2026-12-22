@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"slices"
+	"sync"
 	"time"
 
 	"golang.zx2c4.com/wireguard/tun"
@@ -29,20 +31,13 @@ const (
 	nicID     = 1
 )
 
-// runVPN legt die virtuelle Netzwerkkarte an und leitet alles darüber zum Agent, bis die Verbindung endet.
+// runVPN legt eine virtuelle Netzwerkkarte an und leitet alles darüber zum Agent, bis die Verbindung endet.
 func runVPN(ctx context.Context, link *Link, server Server) error {
-	plan := planDevice(link.Config.DeviceID)
-	if link.Config.Mode == "network" {
-		plan = planNetworks(link.Hello.Networks, busyNetworks(server))
-		if len(plan.mappings) == 0 {
-			return errors.New("Der Agent hat kein Netz gemeldet, das sich einbinden lässt.")
-		}
-	}
-	dev, err := openTun(plan)
+	plan, slot, dev, err := setupTun(link, server)
 	if err != nil {
-		return fmt.Errorf("Virtuelle Netzwerkkarte: %w", err)
+		return err
 	}
-	v, err := newVPN(link, plan, dev)
+	v, err := newVPN(link, plan, ownAddress(slot), dev)
 	if err != nil {
 		dev.Close()
 		return err
@@ -58,7 +53,17 @@ func runVPN(ctx context.Context, link *Link, server Server) error {
 		}
 	}
 	link.Report(state)
+
+	stopped := make(chan struct{})
+	if listener, err := listenStatus(slot); err == nil { // ohne läuft das VPN auch, nur ohne Symbol neben der Uhr
+		statusCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		defer listener.Close()
+		go shareStatus(statusCtx, listener, VpnStatus{Device: link.Config.Device, Mode: link.Config.Mode, Address: state.Address,
+			Routes: state.Routes, Since: time.Now()}, sync.OnceFunc(func() { close(stopped) }))
+	}
 	select {
+	case <-stopped:
 	case <-ctx.Done():
 	case <-link.Done():
 	case <-v.broken:
@@ -67,13 +72,50 @@ func runVPN(ctx context.Context, link *Link, server Server) error {
 	return nil
 }
 
-// busyNetworks sind die Netze, in denen dieser PC schon hängt, dazu die Adressen des Bastion-Servers:
-// Sein Verkehr darf nicht in den Tunnel geraten, den er selbst trägt.
+// setupTun plant die Adressen und legt die Karte an. Beides geschieht unter einer Sperre für den ganzen PC: Mehrere VPNs,
+// auch die von Agent und Setup nebeneinander, sollen sich weder Karte noch Adressen teilen.
+func setupTun(link *Link, server Server) (plan Plan, slot int, dev tun.Device, err error) {
+	unlock, err := lockPC()
+	if err != nil {
+		return
+	}
+	defer unlock()
+	if slot = freeSlot(); slot < 0 {
+		err = fmt.Errorf("Auf diesem PC sind schon %d VPNs offen. Trenne zuerst eins davon.", maxVPNs)
+		return
+	}
+	if link.Config.Mode == "network" {
+		plan = planNetworks(link.Config.DeviceID, link.Hello.Networks, busyNetworks(server))
+		if len(plan.mappings) == 0 {
+			err = errors.New("Der Agent hat kein Netz gemeldet, das sich einbinden lässt.")
+			return
+		}
+	} else {
+		plan = planDevice(link.Config.DeviceID, tunnelRoutes())
+	}
+	if dev, err = openTun(plan, slot); err != nil {
+		err = fmt.Errorf("Virtuelle Netzwerkkarte: %w", err)
+	}
+	return
+}
+
+func freeSlot() int {
+	ifaces, _ := net.Interfaces()
+	for slot := range maxVPNs {
+		if !slices.ContainsFunc(ifaces, func(i net.Interface) bool { return i.Name == interfaceName(slot) }) {
+			return slot
+		}
+	}
+	return -1
+}
+
+// busyNetworks sind die Netze, in denen dieser PC schon hängt, die der anderen offenen VPNs und die Adressen des
+// Bastion-Servers: Sein Verkehr darf nicht in den Tunnel geraten, den er selbst trägt.
 func busyNetworks(server Server) []netip.Prefix {
-	var out []netip.Prefix
+	out := tunnelRoutes()
 	ifaces, _ := net.Interfaces()
 	for _, i := range ifaces {
-		if i.Flags&net.FlagUp == 0 || i.Name == adapterName {
+		if i.Flags&net.FlagUp == 0 {
 			continue
 		}
 		addrs, _ := i.Addrs()
@@ -98,6 +140,7 @@ func busyNetworks(server Server) []netip.Prefix {
 type vpn struct {
 	link   *Link
 	plan   Plan
+	own    netip.Addr
 	dev    tun.Device
 	stack  *stack.Stack
 	ep     *channel.Endpoint
@@ -106,8 +149,8 @@ type vpn struct {
 	broken chan struct{}
 }
 
-func newVPN(link *Link, plan Plan, dev tun.Device) (*vpn, error) {
-	v := &vpn{link: link, plan: plan, dev: dev, broken: make(chan struct{})}
+func newVPN(link *Link, plan Plan, own netip.Addr, dev tun.Device) (*vpn, error) {
+	v := &vpn{link: link, plan: plan, own: own, dev: dev, broken: make(chan struct{})}
 	v.ctx, v.cancel = context.WithCancel(context.Background())
 	v.stack = stack.New(stack.Options{
 		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol},
@@ -164,6 +207,10 @@ func (v *vpn) handle(packet []byte) {
 	ip := header.IPv4(packet)
 	if len(packet) < header.IPv4MinimumSize || packet[0]>>4 != 4 || !ip.IsValid(len(packet)) {
 		return // IPv6 läuft nicht durch den Tunnel
+	}
+	// Nur dieser PC selbst. Was er für andere weiterleiten würde, etwa aus dem Netz eines anderen Kunden, bleibt draußen.
+	if netip.AddrFrom4(ip.SourceAddress().As4()) != v.own {
+		return
 	}
 	dst := netip.AddrFrom4(ip.DestinationAddress().As4())
 	remote, ok := v.plan.Remote(dst)

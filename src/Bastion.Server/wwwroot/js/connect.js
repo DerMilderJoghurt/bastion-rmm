@@ -124,10 +124,10 @@
             if (view !== job) break;
             if (s.computer?.allowed && !way) { way = { agent: s.computer.id, name: s.computer.name }; store(WayKey, way); updateWayLabels(); }
             if (s.state === 'connected') { refresh(); render('connected', connected(s), [button('Trennen', 'secondary', async () => { await stop(r.id); dialog.close(); refresh(); }), cancel('Schließen')]); }
-            else if (s.state === 'error') { render('error', [text(s.message || 'Die Verbindung ist fehlgeschlagen.', 'error')], [...(way ? [] : [setupLink('secondary')]), retry(), cancel('Schließen')]); return; }
+            else if (s.state === 'error') { render('error', [text(s.message || 'Die Verbindung ist fehlgeschlagen.', 'error'), ...updateHint(s)], [...(way ? [] : [setupLink('secondary')]), retry(), cancel('Schließen')]); return; }
             else if (s.state === 'ended') { refresh(); render('ended', [text(s.message || 'Getrennt.')], [retry(), cancel('Schließen')]); return; }
             else if (s.state === 'waiting' && s.computer && !s.computer.allowed)
-                render('ask', [busy(`Bestätige die Rückfrage auf ${s.computer.name} …`), text('Das ist nur beim ersten Mal nötig.', 'muted')], [cancel()]);
+                render('ask', [busy(`Bestätige die Rückfrage auf ${s.computer.name} …`), text('Sie erscheint gleich in einem eigenen Fenster. Das ist nur beim ersten Mal nötig.', 'muted')], [cancel()]);
             else if (s.state === 'waiting' && s.computer) render('agent', [busy(`Der Agent auf ${s.computer.name} baut die Verbindung auf …`)], [cancel()]);
             else if (s.state === 'connecting') render('connecting', [busy('Verbindung wird aufgebaut …')], [cancel()]);
             else if (s.state === 'waiting' && !way && !offered && Date.now() - began > 8000) {
@@ -140,10 +140,17 @@
         // Dialog vorher geschlossen: Was noch nicht steht, wird abgebrochen. Eine stehende Verbindung läuft weiter.
         if (shown !== 'connected') stop(r.id);
     }
+    /** Neuere Version von Bastion Connect: einfach darüber installieren. */
+    function updateHint(s) {
+        if (!s.update) return [];
+        const p = el('div', 'connect-program');
+        p.append(el('strong', '', `Bastion Connect ${s.update} ist da`), text('Lade das Setup herunter und führe es aus, es ersetzt die alte Version. Offene Verbindungen enden dabei.'), setupLink('secondary small'));
+        return [p];
+    }
     function connected(s) {
         const out = [];
         const ok = el('p', 'connect-ok'); ok.append(el('span', 'status online', 'Verbunden')); out.push(ok);
-        if (s.mode === 'ssh' || s.mode === 'rdp') { out.push(text('Das Fenster ist auf deinem PC geöffnet. Schließt du es dort, endet auch die Verbindung.')); return out; }
+        if (s.mode === 'ssh' || s.mode === 'rdp') { out.push(text('Das Fenster ist auf deinem PC geöffnet. Schließt du es dort, endet auch die Verbindung.'), ...updateHint(s)); return out; }
         if (s.address) {
             const a = el('p', 'connect-address'); a.append(`${s.device} erreichst du unter `, copy(s.address)); out.push(a);
         }
@@ -152,10 +159,10 @@
             for (const r of s.routes) { const tr = el('tr'), local = el('td'); local.append(copy(r.local)); tr.append(el('td', 'mono', r.remote), local); t.append(tr); }
             out.push(t);
             const moved = s.routes.find(r => r.remote !== r.local);
-            if (moved) out.push(text(`Achtung: ${moved.remote} überschneidet sich mit einem Netz, in dem dein PC schon hängt. Damit nichts verwechselt wird, gilt dort die Ersatzadresse. Der hintere Teil der Adresse bleibt gleich.`, 'connect-warn'));
+            if (moved) out.push(text(`Achtung: ${moved.remote} überschneidet sich mit einem Netz, in dem dein PC schon hängt, oder mit einem anderen offenen VPN. Damit nichts verwechselt wird, gilt dort die Ersatzadresse. Der hintere Teil der Adresse bleibt gleich.`, 'connect-warn'));
         }
         if (s.skipped.length) out.push(text('Nicht eingebunden: ' + s.skipped.join(', '), 'muted'));
-        out.push(text('Du kannst dieses Fenster schließen, das VPN bleibt aktiv. Trennen kannst du es jederzeit oben in der Leiste.', 'muted'));
+        out.push(text('Du kannst dieses Fenster schließen, das VPN bleibt aktiv. Trennen kannst du es jederzeit oben in der Leiste oder am Symbol neben der Uhr. Weitere VPNs kannst du dazu öffnen.', 'muted'), ...updateHint(s));
         return out;
     }
     function copy(value) {

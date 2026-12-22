@@ -25,9 +25,9 @@ public static class ConnectEndpoints
         app.Map("/connect/ws", SocketAsync).AllowAnonymous();
 
         var api = app.MapGroup("/api/connect").RequireAuthorization();
-        api.MapGet("/", (HttpContext http, ConnectStore store) => Results.Json(store.Active(UserAccess.GetUserId(http.User)).Select(View)));
-        api.MapGet("/{id:guid}", (Guid id, HttpContext http, ConnectStore store)
-            => store.Find(id, UserAccess.GetUserId(http.User)) is { } s ? Results.Json(View(s)) : Results.NotFound());
+        api.MapGet("/", (HttpContext http, ConnectStore store, ConnectSetup setup) => Results.Json(store.Active(UserAccess.GetUserId(http.User)).Select(s => View(s, setup))));
+        api.MapGet("/{id:guid}", (Guid id, HttpContext http, ConnectStore store, ConnectSetup setup)
+            => store.Find(id, UserAccess.GetUserId(http.User)) is { } s ? Results.Json(View(s, setup)) : Results.NotFound());
         api.MapPost("/{id:guid}/stop", (Guid id, HttpContext http, ConnectStore store) =>
         {
             if (!RelayEndpoints.IsSameOrigin(http)) return Results.StatusCode(403);
@@ -41,10 +41,10 @@ public static class ConnectEndpoints
         return app;
     }
 
-    private static object View(ConnectSession s) => new
+    private static object View(ConnectSession s, ConnectSetup setup) => new
     {
         s.Id, s.Mode, label = ConnectModes.Label(s.Mode), device = s.DeviceName, deviceId = s.AgentId, state = s.State, message = s.Message,
-        computer = s.Computer, address = s.Client?.Address, routes = s.Client?.Routes ?? [], skipped = s.Client?.Skipped ?? [],
+        computer = s.Computer, address = s.Client?.Address, routes = s.Client?.Routes ?? [], skipped = s.Client?.Skipped ?? [], update = setup.UpdateFor(s),
     };
 
     /// <summary>PCs, von denen aus sich der Benutzer schon verbunden hat, und ob es das Setup gibt.</summary>
@@ -104,6 +104,8 @@ public static class ConnectEndpoints
             : !tracker.IsConnected(session.AgentId) ? "Das Gerät ist offline." : null;
         await AuditAsync(scopes, session, ConnectModes.AuditAction(session.Mode), details, ip, refused, logger);
         if (refused is not null) { session.Finish("error", refused); http.Response.StatusCode = 403; return; }
+        session.Identify(ip, http.Request.Headers.UserAgent.ToString());
+        store.ReplaceOlder(session);
 
         using var socket = await http.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext { KeepAliveInterval = TimeSpan.FromSeconds(15) });
         var relay = relays.Create(session.AgentId, session.UserName, session.UserId, kind: RemoteChannelKinds.Net, deviceName: session.DeviceName);

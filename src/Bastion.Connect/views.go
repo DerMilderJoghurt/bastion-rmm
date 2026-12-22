@@ -1,0 +1,75 @@
+package main
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+)
+
+// Inhalte der Fenster, getrennt vom Ablauf unter Windows, damit sie sich prüfen lassen.
+
+func startView(server Server, installed string) View {
+	v := View{Icon: "logo", Heading: appName + " installieren", Progress: -1, Focus: 1,
+		Text:    "Damit öffnest du SSH, RDP und VPN zu deinen Geräten direkt aus Bastion.",
+		Rows:    []Row{{"Server", server.URL}, {"Version", version}},
+		Note:    "Windows fragt danach einmal nach Administratorrechten.",
+		Buttons: []Button{{"Abbrechen", false}, {"Installieren", true}}}
+	switch installed {
+	case "":
+	case version:
+		v.Heading, v.Buttons[1].Label = appName+" reparieren", "Neu installieren"
+		v.Text = "Diese Version ist schon installiert. Du kannst sie noch einmal einrichten."
+	default:
+		v.Heading, v.Buttons[1].Label = appName+" aktualisieren", "Aktualisieren"
+		v.Rows[1].Value = version + ", bisher " + installed
+	}
+	return v
+}
+
+func progressView(heading string, progress float64, step string) View {
+	return View{Icon: "logo", Heading: heading, Progress: progress, Step: step, Cancel: -1,
+		Text: "Das dauert nur einen Moment."}
+}
+
+func installedView(server Server) View {
+	return View{Icon: "ok", Heading: appName + " ist installiert", Progress: -1, Buttons: []Button{{"Fertig", true}},
+		Text: "Klicke in Bastion noch einmal auf den gewünschten Punkt im Menü „VPN“. Dein Browser fragt beim ersten Mal, ob er den Link öffnen darf.",
+		Rows: []Row{{"Server", server.URL}, {"Version", version}}}
+}
+
+func removeView() View {
+	return View{Icon: "logo", Heading: appName + " entfernen?", Progress: -1, Focus: 0, Buttons: []Button{{"Abbrechen", false}, {"Entfernen", true}},
+		Text: "Offene Verbindungen werden dabei getrennt. SSH, RDP und VPN aus Bastion gehen von diesem PC aus danach nur noch, wenn hier ein Bastion-Agent läuft."}
+}
+
+func removedView() View {
+	return View{Icon: "ok", Heading: appName + " wurde entfernt", Progress: -1, Buttons: []Button{{"Fertig", true}},
+		Text: "Das Setup kannst du jederzeit wieder in Bastion herunterladen."}
+}
+
+func errorView(heading string, err error) View {
+	return View{Icon: "error", Heading: heading, Text: err.Error(), Progress: -1, Buttons: []Button{{"Schließen", false}}}
+}
+
+// Question stellt der Bastion-Agent, bevor jemand diesen PC zum ersten Mal für eine Verbindung nutzt.
+type Question struct {
+	User   string `json:"user"`
+	Label  string `json:"label"`
+	Device string `json:"device"`
+}
+
+func questionFromArg(arg string) (q Question, err error) {
+	data, err := base64.StdEncoding.DecodeString(arg)
+	if err != nil || json.Unmarshal(data, &q) != nil || q.User == "" {
+		return q, errors.New("Unbekannter Auftrag.")
+	}
+	return q, nil
+}
+
+func (q Question) view() View {
+	return View{Icon: "ask", Heading: "Verbindung von diesem PC aus erlauben?", Progress: -1, Focus: 0,
+		Buttons: []Button{{"Nicht erlauben", false}, {"Erlauben", true}},
+		Text:    "Stimme nur zu, wenn du gerade selbst in Bastion darauf geklickt hast.",
+		Rows:    []Row{{"Benutzer", q.User}, {"Verbindung", q.Label}, {"Gerät", q.Device}},
+		Note:    "Danach darf dieser Benutzer von hier aus SSH, RDP und VPN öffnen, ohne dass der PC noch einmal fragt."}
+}

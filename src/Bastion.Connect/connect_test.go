@@ -15,19 +15,19 @@ func prefixes(list ...string) (out []netip.Prefix) {
 }
 
 func TestNetworksWithoutConflictKeepTheirAddresses(t *testing.T) {
-	p := planNetworks([]string{"192.168.10.0/24"}, prefixes("192.168.1.0/24"))
+	p := planNetworks("geraet-a", []string{"192.168.10.0/24"}, prefixes("192.168.1.0/24"))
 	if got := p.Routes(); len(got) != 1 || got[0].Local != "192.168.10.0/24" {
 		t.Fatal(got)
 	}
 }
 
 func TestOverlappingNetworksGetSubstituteAddresses(t *testing.T) {
-	p := planNetworks([]string{"192.168.1.0/24", "10.0.0.0/16", "10.0.0.0/8", "unsinn"}, prefixes("192.168.0.0/16", "10.0.5.7/32"))
+	p := planNetworks("geraet-a", []string{"192.168.1.0/24", "10.0.0.0/16", "10.0.0.0/8", "unsinn"}, prefixes("192.168.0.0/16", "10.0.5.7/32"))
 	if len(p.mappings) != 2 || len(p.Skipped) != 2 {
 		t.Fatalf("%+v", p)
 	}
 	seen := p.Prefixes()
-	if seen[0].Overlaps(seen[1]) || !virtualRange.Overlaps(seen[0]) || !virtualRange.Overlaps(seen[1]) || seen[0].Contains(ownAddress) {
+	if seen[0].Overlaps(seen[1]) || !virtualRange.Overlaps(seen[0]) || !virtualRange.Overlaps(seen[1]) || seen[0].Contains(ownAddress(0)) {
 		t.Fatal(seen)
 	}
 	remote := netip.MustParseAddr("192.168.1.20")
@@ -43,14 +43,50 @@ func TestOverlappingNetworksGetSubstituteAddresses(t *testing.T) {
 	}
 }
 
+func TestSeveralNetworksSideBySide(t *testing.T) {
+	home := prefixes("192.168.178.0/24")
+	same := []string{"192.168.1.0/24"}
+	a := planNetworks("geraet-a", same, home)
+	busy := append(home, a.Prefixes()...)
+	b := planNetworks("geraet-b", same, busy)
+	c := planNetworks("geraet-c", same, append(busy, b.Prefixes()...))
+	if a.Routes()[0].Local != "192.168.1.0/24" || !smallNetworks.Overlaps(b.Prefixes()[0]) || b.Prefixes()[0].Overlaps(c.Prefixes()[0]) {
+		t.Fatal(a.Routes(), b.Routes(), c.Routes())
+	}
+	// Ohne c davor bekommt b wieder dieselben Ersatzadressen.
+	if again := planNetworks("geraet-b", same, busy); again.Prefixes()[0] != b.Prefixes()[0] {
+		t.Fatal(again.Routes())
+	}
+	// Alle Plätze belegt: melden statt überschneiden.
+	if full := planNetworks("geraet-b", same, append(busy, smallNetworks)); len(full.mappings) != 0 || len(full.Skipped) != 1 {
+		t.Fatal(full)
+	}
+}
+
+func TestDevicesNeverShareAnAddress(t *testing.T) {
+	first := planDevice("a", nil)
+	busy := first.Prefixes()
+	for range 600 {
+		next := planDevice("a", busy)
+		if overlapsAny(next.Prefixes()[0], busy) || next.device.As4()[2] == 0 || next.device.As4()[3] == 0 || next.device.As4()[3] == 255 || smallNetworks.Contains(next.device) {
+			t.Fatal(next.device)
+		}
+		busy = append(busy, next.Prefixes()...)
+	}
+	last := netip.MustParsePrefix("198.18.126.254/32")
+	if a := ownAddress(maxVPNs - 1); overlapsAny(last, busy) || a.As4()[2] != 0 {
+		t.Fatal(a)
+	}
+}
+
 func TestDeviceAddressIsStableAndOutsideOwnAddress(t *testing.T) {
 	for _, id := range []string{"a", "b", "00000000-0000-0000-0000-000000001004"} {
 		a := deviceAddress(id)
-		if a != deviceAddress(id) || !virtualRange.Contains(a) || a == ownAddress || a.As4()[2] == 0 {
+		if a != deviceAddress(id) || !virtualRange.Contains(a) || a == ownAddress(0) || a.As4()[2] == 0 {
 			t.Fatal(id, a)
 		}
 	}
-	p := planDevice("a")
+	p := planDevice("a", nil)
 	if r, ok := p.Remote(deviceAddress("a")); !ok || !r.IsUnspecified() {
 		t.Fatal(r)
 	}

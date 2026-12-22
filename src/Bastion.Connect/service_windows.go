@@ -21,12 +21,18 @@ const (
 )
 
 type service struct {
-	mu      sync.Mutex
-	stop    context.CancelFunc
-	stopped chan struct{}
+	ctx  context.Context
+	stop context.CancelFunc
+	open sync.WaitGroup
 }
 
-func runService() { _ = svc.Run(serviceName, &service{}) }
+func runService() { _ = svc.Run(serviceName, newService()) }
+
+func newService() *service {
+	s := &service{}
+	s.ctx, s.stop = context.WithCancel(context.Background())
+	return s
+}
 
 func (s *service) Execute(_ []string, requests <-chan svc.ChangeRequest, status chan<- svc.Status) (bool, uint32) {
 	listener, err := winio.ListenPipe(pipePath, &winio.PipeConfig{SecurityDescriptor: pipeSecurity})
@@ -50,7 +56,8 @@ func (s *service) Execute(_ []string, requests <-chan svc.ChangeRequest, status 
 		case svc.Stop, svc.Shutdown:
 			status <- svc.Status{State: svc.StopPending}
 			listener.Close()
-			s.replace(nil)
+			s.stop()
+			s.open.Wait()
 			return false, 0
 		}
 	}
@@ -71,37 +78,16 @@ func (s *service) serve(conn net.Conn) {
 	}
 	if err == nil {
 		// Steht das VPN, gibt es nichts mehr zu melden. Schlägt der Anfang fehl, sieht der Benutzer den Grund.
-		started := s.replace(&r)
+		result := make(chan error, 1)
+		s.open.Go(func() { result <- r.run(s.ctx) }) // mehrere nebeneinander, jedes endet für sich
 		select {
-		case err = <-started:
+		case err = <-result:
 		case <-time.After(75 * time.Second):
 		}
 	}
 	if err != nil {
 		_, _ = conn.Write([]byte(err.Error()))
 	}
-}
-
-// replace beendet das laufende VPN und startet r. Es gibt immer nur eins.
-func (s *service) replace(r *Request) <-chan error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.stop != nil {
-		s.stop()
-		<-s.stopped
-		s.stop = nil
-	}
-	if r == nil {
-		return nil
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	stopped, result := make(chan struct{}), make(chan error, 1)
-	s.stop, s.stopped = cancel, stopped
-	go func() {
-		defer close(stopped)
-		result <- r.run(ctx)
-	}()
-	return result
 }
 
 func askService(r Request) error {

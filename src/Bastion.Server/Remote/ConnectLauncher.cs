@@ -35,6 +35,7 @@ public sealed class ConnectLauncher(AgentActionService actions, AgentToolCatalog
         var refused = computer == session.AgentId ? "Das ist der PC, an dem du gerade sitzt."
             : !CanBeOwnComputer(pc) ? $"Von {pc.Hostname} aus geht das nicht, nötig ist ein Windows-PC (x64)."
             : !access.Has(Permissions.DevicesView, pc.Site?.CustomerId) ? "Der Agent auf diesem PC gehört zu einem Kunden, den du in Bastion nicht sehen darfst. Nimm hier „Bastion Connect“." : null;
+        if (refused is null) await OfferToolAsync(computer); // mit ihm stellt der Agent auch die Rückfrage
         if (refused is null) return new ConnectLinkInfo(session.UserId.ToString(), session.UserName, session.Mode, ConnectModes.Label(session.Mode), session.DeviceName);
         session.Finish("error", refused);
         return null;
@@ -67,6 +68,7 @@ public sealed class ConnectLauncher(AgentActionService actions, AgentToolCatalog
     /// <summary>Läuft im Hintergrund weiter, die Seite fragt den Stand der Verbindung ab.</summary>
     public void Start(ConnectSession session, Guid computer) => _ = Task.Run(async () =>
     {
+        session.StartOn(computer);
         try
         {
             await OfferToolAsync(computer);

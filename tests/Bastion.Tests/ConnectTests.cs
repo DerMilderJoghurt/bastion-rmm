@@ -94,6 +94,60 @@ public sealed class ConnectTests
     }
 
     [Fact]
+    public void Several_vpns_run_side_by_side_but_each_target_only_once()
+    {
+        var store = new ConnectStore(TimeProvider.System);
+        Guid device = Guid.NewGuid(), other = Guid.NewGuid(), pc = Guid.NewGuid();
+        ConnectSession Open(Guid target, string mode = ConnectModes.Device, string ip = "192.0.2.10", Guid? agent = null)
+        {
+            var s = store.Create(mode, 22, null, target, null, "SRV-01", User, "technik");
+            if (agent is { } a) s.StartOn(a);
+            store.Claim(s.Ticket);
+            s.Identify(ip, "Bastion-Connect/1.1.0");
+            store.ReplaceOlder(s);
+            return s;
+        }
+        var first = Open(device);
+        ConnectSession[] beside = [Open(other), Open(device, ConnectModes.Network), Open(device, ip: "192.0.2.11"), Open(device, agent: pc), Open(device, ConnectModes.Rdp), Open(device, ConnectModes.Rdp)];
+        Assert.All(beside, s => Assert.False(s.Finished));
+        Assert.False(first.Finished);
+        var again = Open(device);
+        Assert.True(first.Finished);
+        Assert.All([again, .. beside], s => Assert.False(s.Finished));
+    }
+
+    [Theory]
+    [InlineData("Bastion-Connect/1.0.0", false, "1.1.0")]
+    [InlineData("Bastion-Connect/1.1.0", false, null)]
+    [InlineData("Bastion-Connect/2.0.0", false, null)]
+    [InlineData("Mozilla/5.0", false, null)]
+    [InlineData("Bastion-Connect/1.0.0", true, null)] // Zusatzprogramm des Agents, das hält er selbst aktuell
+    public void Older_program_gets_a_hint(string userAgent, bool onAgent, string? expected)
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            File.WriteAllText(Path.Combine(dir.FullName, "VERSION"), "1.1.0\n");
+            File.WriteAllText(Path.Combine(dir.FullName, ConnectSetup.FileName), "x");
+            var setup = new ConnectSetup(Options.Create(new Bastion.Server.BastionOptions { ConnectPath = dir.FullName }), null!);
+            var s = New(new ConnectStore(TimeProvider.System));
+            if (onAgent) s.StartOn(Guid.NewGuid());
+            Assert.Null(setup.UpdateFor(s));
+            s.Identify("192.0.2.10", userAgent);
+            Assert.Equal(expected, setup.UpdateFor(s));
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData("1.1.0-0a1b2c", true)]
+    [InlineData("1.10.0-0a1b2c", true)]
+    [InlineData("1.0.0-0a1b2c", false)]
+    [InlineData(null, false)]
+    [InlineData("kaputt", false)]
+    public void Agent_uses_the_programs_windows_only_if_it_has_them(string? version, bool expected) => Assert.Equal(expected, OwnComputer.SupportsWindows(version));
+
+    [Fact]
     public void Reports_of_the_program_are_limited()
     {
         var s = New(new ConnectStore(TimeProvider.System));

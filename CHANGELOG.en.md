@@ -3,6 +3,24 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.52.0] - 2026-12-22
+
+Agent version: 0.51.0, Bastion Connect: 1.1.0
+
+### Added
+- **Several VPNs at the same time**, up to eight, to devices and into agent networks. If two customers use the same address range, the network opened later gets its own substitute addresses. Each connection can be disconnected on its own.
+- The networks stay separate: the PC does not forward anything between them.
+- **Icon next to the clock** (Windows) while a VPN is active. A click shows the connected devices and networks with their IP address, to copy and to disconnect. It also appears when the agent sets up the VPN.
+- **Bastion Connect setup in the Bastion design**, with progress and completion in one window. The question on first use, error messages and removal look the same.
+- When connecting, Bastion tells you if there is a newer version of Bastion Connect.
+
+### Changed
+- A new VPN no longer ends the existing one. Only the same target from the same PC is replaced.
+
+### Upgrade notes
+- The setup can simply be installed over an older version. Open connections end, configured servers are kept.
+- With an agent, your own PC needs agent 0.51.0; it downloads Bastion Connect by itself. Windows often hides new icons behind the "^" arrow next to the clock; drag them onto the taskbar from there.
+
 ## [0.51.0] - 2026-12-22
 
 Agent version: 0.50.0, Bastion Connect: 1.0.0 (unchanged)
