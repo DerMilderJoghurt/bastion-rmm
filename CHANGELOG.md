@@ -3,6 +3,11 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.22.1] - 2026-12-22
+
+### Behoben
+- Dialog „Software installieren“: Der Fortschrittsbalken während einer Installation war rund 240 Pixel hoch statt ein schmaler Streifen. Er ist jetzt schmal und läuft hin und her, solange der Auftrag läuft.
+
 ## [0.22.0] - 2026-12-22
 
 ### Neu

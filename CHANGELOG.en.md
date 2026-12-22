@@ -3,6 +3,11 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.22.1] - 2026-12-22
+
+### Fixed
+- "Install software" dialog: the progress bar during an installation was about 240 pixels tall instead of a thin strip. It is now thin and moves back and forth while the job runs.
+
 ## [0.22.0] - 2026-12-22
 
 ### Added
