@@ -3,6 +3,20 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.28.0] - 2026-12-22
+
+### Added
+- Assignments (Automation › Assignments): rules select devices, later used by check packages, jobs and patch policies. The list shows name, priority, type, usage and active, with search, type filter, duplicate, delete, and activate, deactivate and delete for selected rules. "New rule" only asks for the name and then opens the editor.
+- Rule editor: name, priority (0–1000, default 100), type (Patch, Monitoring, Job, Antivirus, All), active, "All customers" or a customer selection and, with exactly one customer, its sites. At the top "Used in" and "Affected devices", at the bottom a preview "x of y devices matched" with search that is recalculated on every change.
+- Filter with arbitrarily nested groups, each with AND or OR. Conditions and groups can be deleted and moved by drag and drop on their handle, also into other groups. A group cannot be dropped into itself.
+- Filter fields: device name, device class, operating system, manufacturer, model, virtual machine (detected from manufacturer and model), application, software with version, service name, domain/workgroup, device ID, device tags, customer name, site name and member of rule. Comparisons: is (not) equal, is one/none of, contains (not), starts (not) with, ends (not) with, is (not) empty; for versions at least, at most, newer than and older than.
+- New permissions "View assignments" and "Edit assignments". Creating, changing, duplicating and deleting is written to the Activity Feed.
+- Everywhere in the UI, clicking a free spot of a table row opens the entry (devices, customers, sites, users, groups, assignments). Ctrl or middle click opens a new tab. Checkboxes, links and buttons keep their function.
+
+### Notes
+- Check packages exist as a tab and come with checks in the agent. Until then nothing uses the rules yet.
+- Not yet available as filter fields: is laptop, network device category, role/feature, AD organizational unit, customer number, customer tags, customer armed and custom fields. Bastion does not collect data for them yet. For the same reason "Customers by tag" is missing.
+
 ## [0.27.0] - 2026-12-22
 
 ### Added

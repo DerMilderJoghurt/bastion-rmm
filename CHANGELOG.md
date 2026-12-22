@@ -3,6 +3,20 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.28.0] - 2026-12-22
+
+### Neu
+- Zuweisungen (Automation › Zuweisungen): Regeln wählen Geräte aus, später für Check-Pakete, Jobs und Patch-Richtlinien. Die Liste zeigt Name, Priorität, Typ, Verwendung und Aktiv, mit Suche, Typ-Filter, Duplizieren, Löschen sowie Aktivieren, Deaktivieren und Löschen für markierte Regeln. „Neue Regel“ fragt nur den Namen ab und öffnet dann den Editor.
+- Regel-Editor: Name, Priorität (0–1000, Standard 100), Typ (Patch, Monitoring, Job, Antivirus, Alle), Aktiv, „Für alle Kunden“ oder eine Kundenauswahl und bei genau einem Kunden die Standorte. Oben stehen „Wird verwendet in“ und „Betroffene Geräte“, unten eine Vorschau „x von y Geräten getroffen“ mit Suche, die sich bei jeder Änderung neu berechnet.
+- Filter mit beliebig verschachtelten Gruppen, je Gruppe UND oder ODER. Bedingungen und Gruppen lassen sich löschen und am Griff per Drag & Drop verschieben, auch in andere Gruppen. Eine Gruppe lässt sich nicht in sich selbst ziehen.
+- Filterfelder: Gerätename, Geräteklasse, Betriebssystem, Hersteller, Modell, Virtuelle Maschine (erkannt an Hersteller und Modell), Anwendung, Software mit Version, Dienstname, Domäne/Arbeitsgruppe, Geräte-ID, Geräte-Tags, Kundenname, Standort-Name und Mitglied von Regel. Vergleiche: ist (nicht) gleich, ist eines/keines von, enthält (nicht), beginnt (nicht) mit, endet (nicht) auf, ist (nicht) leer; bei Versionen mindestens, höchstens, neuer als und älter als.
+- Neue Rechte „Zuweisungen ansehen“ und „Zuweisungen bearbeiten“. Anlegen, Ändern, Duplizieren und Löschen stehen im Activity Feed.
+- Überall in der Oberfläche öffnet ein Klick auf eine freie Stelle einer Tabellenzeile den Eintrag (Geräte, Kunden, Standorte, Benutzer, Gruppen, Zuweisungen). Strg- oder Mittelklick öffnet einen neuen Tab. Kästchen, Links und Knöpfe behalten ihre Funktion.
+
+### Hinweise
+- Check-Pakete sind als Reiter vorhanden und kommen mit den Checks im Agent. Bis dahin verwendet noch nichts die Regeln.
+- Noch nicht als Filterfeld: Ist Laptop, Netzwerkgerät-Kategorie, Rolle/Feature, AD-Organisationseinheit, Kundennummer, Kunden-Tags, Kunde scharfgeschaltet und Eigene Felder. Dafür sammelt Bastion noch keine Daten. Aus demselben Grund fehlt „Kunden per Tag“.
+
 ## [0.27.0] - 2026-12-22
 
 ### Neu

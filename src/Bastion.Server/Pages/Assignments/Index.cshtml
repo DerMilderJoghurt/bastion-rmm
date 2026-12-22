@@ -1,0 +1,109 @@
+@page "/assignments"
+@model Bastion.Server.Pages.Assignments.IndexModel
+@using Bastion.Server.Assignments
+@{
+    ViewData["Title"] = "Zuweisungen";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    const string RuleIcon = "M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2";
+    const string PackageIcon = "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5";
+    var packages = Model.Section == "packages";
+}
+@Html.AntiForgeryToken()
+
+<div class="page-head">
+    <div class="asg-title">
+        <span class="asg-icon">@Html.Raw(Ico(RuleIcon))</span>
+        <div>
+            <h1>Zuweisungen</h1>
+            <p class="summary">Regeln wählen Geräte aus. Was dort passiert, legen Check-Pakete, Jobs und Richtlinien fest, die eine Regel verwenden.</p>
+        </div>
+    </div>
+    @if (Model.CanEdit && !packages)
+    {
+        <div class="head-actions">
+            <button type="button" class="button" data-asg-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Regel</button>
+        </div>
+    }
+</div>
+
+<nav class="tabs">
+    <a href="/assignments" class="@(packages ? "" : "active")">@Html.Raw(Ico(RuleIcon)) Regeln</a>
+    <a href="/assignments?section=packages" class="@(packages ? "active" : "")">@Html.Raw(Ico(PackageIcon)) Check-Pakete</a>
+</nav>
+
+@if (packages)
+{
+    <p class="section-intro muted">Bündel vorkonfigurierter Checks, die per Regel automatisch auf passende Geräte kommen.</p>
+    <section class="card">
+        <div class="table-scroll">
+            <table class="devices">
+                <thead><tr><th>Name</th><th>Checks</th><th>Zuweisungs-Regel</th><th>Aktive Zuweisungen</th><th>Aktiv</th></tr></thead>
+                <tbody><tr><td colspan="5" class="empty-row">Check-Pakete kommen mit den Checks im Agent in einer der nächsten Versionen. Die Regeln dafür kannst du schon anlegen.</td></tr></tbody>
+            </table>
+        </div>
+    </section>
+}
+else
+{
+    <section class="card dev-filters" data-asg-list data-can-edit="@(Model.CanEdit ? "1" : "0")">
+        <div class="dev-row">
+            <label class="dev-search">
+                @Html.Raw(Ico("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5"))
+                <input type="search" placeholder="Suchen" autocomplete="off" spellcheck="false" data-asg-q />
+            </label>
+            <label class="dev-field">Typ
+                <select class="select" data-asg-type>
+                    <option value="">Alle Typen</option>
+                    @foreach (var (key, t) in AssignmentFilter.Types) { <option value="@key">@t.Label</option> }
+                </select>
+            </label>
+            <button type="button" class="icon-button" data-asg-reload data-tip="Neu laden">@Html.Raw(Ico("M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"))</button>
+            @if (Model.CanEdit)
+            {
+                <div class="asg-bulk" data-asg-bulk hidden>
+                    <span data-asg-selcount></span>
+                    <button type="button" class="button small secondary" data-asg-bulk-op="on">Aktivieren</button>
+                    <button type="button" class="button small secondary" data-asg-bulk-op="off">Deaktivieren</button>
+                    <button type="button" class="button small danger" data-asg-bulk-op="delete">Löschen</button>
+                </div>
+            }
+        </div>
+    </section>
+    <section class="card">
+        <div class="table-scroll">
+            <table class="devices dev-table asg-table">
+                <thead>
+                    <tr>
+                        @if (Model.CanEdit) { <th class="sel"><input type="checkbox" data-asg-all aria-label="Alle markieren" /></th> }
+                        <th>Name</th><th>Priorität</th><th>Typ</th><th>Verwendung</th><th>Aktiv</th><th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                @foreach (var r in Model.Rules)
+                {
+                    var type = AssignmentFilter.Types.TryGetValue(r.Type, out var t) ? t.Label : r.Type;
+                    <tr data-id="@r.Id" data-name="@r.Name" data-type="@r.Type" data-href="/assignments/@r.Id">
+                        @if (Model.CanEdit) { <td class="sel"><input type="checkbox" data-asg-sel aria-label="Markieren" /></td> }
+                        <td class="host"><a href="/assignments/@r.Id"><span class="asg-row-icon">@Html.Raw(Ico(RuleIcon))</span>@r.Name</a></td>
+                        <td><span class="badge prio">@r.Priority</span></td>
+                        <td><span class="badge asg-type-@r.Type">@type</span></td>
+                        <td>@if (r.Uses == 0) { <span class="muted">—</span> } else { <span class="badge info">@r.Uses</span> }</td>
+                        <td>@if (r.Active) { <span class="badge ok">Aktiv</span> } else { <span class="badge">Inaktiv</span> }</td>
+                        <td class="asg-actions">
+                            @if (Model.CanEdit)
+                            {
+                                <button type="button" class="icon-button" data-asg-dup data-tip="Duplizieren">@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1"))</button>
+                                <button type="button" class="icon-button danger" data-asg-del data-tip="Löschen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button>
+                            }
+                        </td>
+                    </tr>
+                }
+                <tr data-asg-empty @(Model.Rules.Count == 0 ? "" : "hidden")><td colspan="7" class="empty-row">@(Model.Rules.Count == 0 ? "Noch keine Regeln angelegt." : "Keine Regel passt zur Suche.")</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="dev-foot"><span class="muted" data-asg-count>@Model.Rules.Count @(Model.Rules.Count == 1 ? "Regel" : "Regeln")</span></div>
+    </section>
+}
+
+<script src="~/js/assignments.js" asp-append-version="true"></script>

@@ -18,6 +18,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<PasskeyEntity> Passkeys => Set<PasskeyEntity>();
     public DbSet<AuditEntity> AuditLog => Set<AuditEntity>();
     public DbSet<InstallTokenEntity> InstallTokens => Set<InstallTokenEntity>();
+    public DbSet<AssignmentRuleEntity> AssignmentRules => Set<AssignmentRuleEntity>();
 
     /// <summary>Schlüssel für Login-Cookies, damit Sitzungen einen Container-Neustart überleben.</summary>
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
@@ -178,6 +179,16 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Details).HasMaxLength(2000);
             e.Property(x => x.Ip).HasMaxLength(64);
             e.HasIndex(x => x.TimeUtc);
+        });
+        modelBuilder.Entity<AssignmentRuleEntity>(e =>
+        {
+            e.ToTable("assignment_rules");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Type).HasMaxLength(16).IsRequired();
+            e.Property(x => x.FilterJson).HasColumnType("jsonb").IsRequired();
+            e.Property(x => x.CreatedBy).HasMaxLength(64);
+            e.HasIndex(x => x.Name);
         });
         modelBuilder.Entity<DataProtectionKey>().ToTable("data_protection_keys");
     }

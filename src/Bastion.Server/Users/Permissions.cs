@@ -63,6 +63,8 @@ public static class Permissions
     public const string UsersView = "users.view";
     public const string UsersManage = "users.manage";
     public const string AuditView = "audit.view";
+    public const string AssignmentsView = "assignments.view";
+    public const string AssignmentsEdit = "assignments.edit";
 
     public static readonly IReadOnlyList<PermissionInfo> All =
     [
@@ -115,6 +117,8 @@ public static class Permissions
         new(CustomersDelete, "Kunden & Standorte", "Kunden und Standorte löschen", "Leere Kunden und Standorte löschen.", true, [CustomersView]),
         new(TokensView, "Installation", "Agent installieren", "Installationsbefehle und Tokens der Standorte sehen, Agent-Pakete laden.", true, [CustomersView]),
         new(TokensRenew, "Installation", "Tokens erneuern", "Neues Installations-Token für einen Standort erzeugen.", true, [TokensView, CustomersView]),
+        new(AssignmentsView, "Automation", "Zuweisungen ansehen", "Zuweisungs-Regeln und die Geräte, die sie treffen, ansehen.", false, []),
+        new(AssignmentsEdit, "Automation", "Zuweisungen bearbeiten", "Zuweisungs-Regeln anlegen, ändern, duplizieren und löschen.", false, [AssignmentsView]),
         new(UsersView, "Verwaltung", "Benutzer ansehen", "Benutzer, Gruppen und deren Rechte anzeigen.", false, []),
         new(UsersManage, "Verwaltung", "Benutzer verwalten", "Benutzer und Gruppen anlegen, ändern, löschen und Rechte vergeben.", false, [UsersView]),
         new(AuditView, "Verwaltung", "Protokoll ansehen", "Anmeldungen und Änderungen im Protokoll ansehen.", false, []),

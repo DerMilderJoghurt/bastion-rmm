@@ -1,0 +1,125 @@
+@page "/assignments/{id:guid}"
+@model Bastion.Server.Pages.Assignments.EditModel
+@using Bastion.Server.Assignments
+@{
+    ViewData["Title"] = $"{Model.Rule.Name} · Zuweisungen";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    const string RuleIcon = "M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2";
+    var typeLabel = AssignmentFilter.Types.TryGetValue(Model.Rule.Type, out var t) ? t.Label : Model.Rule.Type;
+    var dis = Model.CanEdit ? null : "disabled";
+}
+@Html.AntiForgeryToken()
+
+<nav class="breadcrumb"><a href="/assignments">Zuweisungen</a> / <a href="/assignments">Regeln</a> / <span data-asg-crumb>@Model.Rule.Name</span></nav>
+
+<div class="page-head">
+    <div class="asg-title">
+        <span class="asg-icon">@Html.Raw(Ico(RuleIcon))</span>
+        <h1 data-asg-head-name>@Model.Rule.Name</h1>
+        <span class="badge asg-type-@Model.Rule.Type" data-asg-head-type>@typeLabel</span>
+        <span class="badge @(Model.Rule.Active ? "ok" : "")" data-asg-head-active>@(Model.Rule.Active ? "Aktiv" : "Inaktiv")</span>
+        <span class="badge prio" data-asg-head-prio>Priorität: @Model.Rule.Priority</span>
+    </div>
+</div>
+
+<div class="asg-top">
+    <section class="card asg-panel">
+        <div class="card-head"><h2>@Html.Raw(Ico(RuleIcon)) Wird verwendet in <span class="count-badge">0</span></h2></div>
+        <div class="asg-panel-body">
+            <p class="muted">Orte, an denen diese Regel eingesetzt wird.</p>
+            <p>Diese Regel wird aktuell nirgends verwendet. Check-Pakete, Jobs und Patch-Richtlinien können sie verwenden, sobald es sie in Bastion gibt.</p>
+        </div>
+    </section>
+    <section class="card asg-panel">
+        <div class="card-head"><h2>@Html.Raw(Ico("M3 4h18v12H3zM8 20h8M12 16v4")) Betroffene Geräte <span class="count-badge">@Model.Matched</span></h2></div>
+        <div class="asg-panel-body">
+            <p class="muted">Geräte, auf die diese Regel laut gespeichertem Stand zutrifft.</p>
+            @if (Model.Matched == 0)
+            {
+                <p>Kein Gerät.</p>
+            }
+            else
+            {
+                <ul class="asg-devlist">
+                    @foreach (var d in Model.Affected)
+                    {
+                        <li><a href="/devices/@d.Id">@d.Name</a> <span class="muted">@(d.Customer is null ? "nicht zugeordnet" : $"{d.Customer} · {d.Site}")</span></li>
+                    }
+                </ul>
+                @if (Model.Matched > Model.Affected.Count) { <p class="muted fine">+@(Model.Matched - Model.Affected.Count) weitere</p> }
+            }
+        </div>
+    </section>
+</div>
+
+<section class="card asg-form" data-asg-editor>
+    <script type="application/json" data-asg-data>@Html.Raw(Model.DataJson.Replace("</", "<\\/"))</script>
+    <div class="asg-grid">
+        <label class="asg-field">
+            <span class="asg-label">Name der Zuweisung <span class="req">*</span></span>
+            <input type="text" maxlength="200" data-asg-name disabled="@dis" />
+        </label>
+        <label class="asg-field">
+            <span class="asg-label" data-tip="Bei Konflikten zwischen Regeln gewinnt die höhere Priorität.">Priorität (0–1000)</span>
+            <input type="number" min="0" max="1000" step="1" data-asg-prio disabled="@dis" />
+        </label>
+    </div>
+    <div class="asg-grid asg-type-row">
+        <label class="asg-field">
+            <span class="asg-label">Typ</span>
+            <span class="muted fine" data-asg-type-desc></span>
+            <select class="select" data-asg-type disabled="@dis"></select>
+        </label>
+        <label class="asg-switch">
+            <input type="checkbox" role="switch" data-asg-active disabled="@dis" />
+            <span class="asg-switch-track"></span> Aktiv
+        </label>
+    </div>
+    <p class="muted fine">Die Zuweisung wählt nur die Geräte aus. Was auf ihnen passiert, legt die Richtlinie, das Paket oder der Job fest, dem du die Zuweisung zuordnest.</p>
+
+    <label class="asg-switch">
+        <input type="checkbox" role="switch" data-asg-allcust disabled="@dis" />
+        <span class="asg-switch-track"></span> Für alle Kunden
+        <span class="muted fine">(auch Geräte, die noch keinem Standort zugeordnet sind)</span>
+    </label>
+    <div class="asg-field">
+        <span class="asg-label">Kunden</span>
+        <div class="asg-picker" data-asg-customers></div>
+    </div>
+    <div class="asg-field">
+        <span class="asg-label">Standorte</span>
+        <label class="asg-switch" data-asg-allsites-wrap>
+            <input type="checkbox" role="switch" data-asg-allsites disabled="@dis" />
+            <span class="asg-switch-track"></span> Für alle Standorte
+        </label>
+        <div class="asg-picker" data-asg-sites></div>
+    </div>
+
+    <div class="asg-filter-box">
+        <div class="asg-label" data-tip="Gruppen und Bedingungen lassen sich am Griff links per Drag &amp; Drop verschieben, auch in andere Gruppen.">Filter</div>
+        <div data-asg-filter></div>
+    </div>
+</section>
+
+<section class="card asg-preview" data-asg-preview>
+    <div class="card-head">
+        <h2>@Html.Raw(Ico("M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z")) Vorschau <span class="badge brand" data-asg-pv-count>…</span></h2>
+        <button type="button" class="button small secondary" data-asg-pv-run>@Html.Raw(Ico("M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7")) Neu berechnen</button>
+    </div>
+    <div class="asg-panel-body">
+        <p class="error" data-asg-pv-error hidden></p>
+        <label class="dev-search asg-pv-search">
+            @Html.Raw(Ico("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5"))
+            <input type="search" placeholder="In Treffern suchen (Gerät, Kunde, Standort) …" autocomplete="off" data-asg-pv-q />
+        </label>
+        <ul class="asg-devlist" data-asg-pv-list></ul>
+        <div class="dev-foot asg-pv-foot" data-asg-pv-foot></div>
+    </div>
+</section>
+
+<div class="asg-savebar">
+    <a class="button secondary" href="/assignments">@(Model.CanEdit ? "Abbrechen" : "Zurück")</a>
+    @if (Model.CanEdit) { <button type="button" class="button" data-asg-save>@Html.Raw(Ico("M5 3h11l3 3v15H5zM8 3v5h8M8 21v-7h8v7")) Speichern</button> }
+</div>
+
+<script src="~/js/assignments.js" asp-append-version="true"></script>

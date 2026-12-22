@@ -39,6 +39,14 @@
             d.querySelector('.ask-field').hidden = false;
             input.value = job.value ?? '';
             if (job.opts.readOnly) input.readOnly = true;
+            if (job.opts.placeholder) input.placeholder = job.opts.placeholder;
+            if (job.opts.maxLength) input.maxLength = job.opts.maxLength;
+            if (job.opts.label) {
+                const l = document.createElement('span');
+                l.className = 'ask-label';
+                l.textContent = job.opts.label;
+                input.before(l);
+            }
         }
         const actions = d.querySelector('.modal-actions');
         if (job.kind !== 'alert' && !job.opts.readOnly) {

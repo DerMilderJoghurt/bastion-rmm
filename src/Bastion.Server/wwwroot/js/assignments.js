@@ -1,0 +1,528 @@
+// Zuweisungen (ab 0.28.0): Regel-Liste und Regel-Editor mit verschachtelten Gruppen, UND/ODER und Drag & Drop.
+(() => {
+    const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
+    const toast = (text, kind) => window.bastionToast ? window.bastionToast(text, kind) : console.log(text);
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const ico = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" /></svg>`;
+    const Icons = {
+        plus: 'M12 5v14M5 12h14',
+        trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+        close: 'M6 6l12 12M18 6L6 18',
+        grip: 'M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01',
+        device: 'M3 4h18v12H3zM8 20h8M12 16v4',
+        caret: 'M6 9l6 6 6-6',
+    };
+
+    async function post(handler, data, json) {
+        const url = location.pathname + '?handler=' + handler;
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: json
+                ? { Accept: 'application/json', 'Content-Type': 'application/json', RequestVerificationToken: token }
+                : { Accept: 'application/json', RequestVerificationToken: token },
+            body: json ? JSON.stringify(data) : new URLSearchParams(data),
+        });
+        if (res.status === 403) return { ok: false, message: 'Dafür fehlt dir das Recht.' };
+        if (!res.ok) return { ok: false, message: 'Fehler ' + res.status };
+        return res.json();
+    }
+
+    // ---------------- Liste ----------------
+    const list = document.querySelector('[data-asg-list]');
+    const newBtn = document.querySelector('[data-asg-new]');
+    if (newBtn) newBtn.addEventListener('click', async () => {
+        const name = await bastionPrompt('Vergib einen sprechenden Namen. Filter, Priorität und Typ legst du danach im Editor fest.', '', {
+            title: 'Neue Zuweisung', ok: 'Anlegen', label: 'Name der Zuweisung', placeholder: 'z. B. „Server mit Tag Backup“', maxLength: 200,
+        });
+        if (!name) return;
+        const r = await post('Create', { name });
+        if (r.ok) location.href = '/assignments/' + r.extra.id;
+        else toast(r.message, 'error');
+    });
+    if (list) {
+        const table = document.querySelector('.asg-table');
+        const rows = [...table.querySelectorAll('tbody tr[data-id]')];
+        const q = list.querySelector('[data-asg-q]');
+        const type = list.querySelector('[data-asg-type]');
+        const empty = table.querySelector('[data-asg-empty]');
+        const count = document.querySelector('[data-asg-count]');
+        const all = table.querySelector('[data-asg-all]');
+        const bulk = list.querySelector('[data-asg-bulk]');
+        const key = 'bastion.assignments.list';
+        try { const s = JSON.parse(sessionStorage.getItem(key) || '{}'); q.value = s.q || ''; type.value = s.type || ''; } catch { }
+
+        function apply() {
+            const text = q.value.trim().toLowerCase();
+            let shown = 0;
+            for (const tr of rows) {
+                const ok = (!text || tr.dataset.name.toLowerCase().includes(text)) && (!type.value || tr.dataset.type === type.value);
+                tr.hidden = !ok;
+                if (ok) shown++;
+            }
+            if (empty && rows.length) {
+                empty.hidden = shown > 0;
+            }
+            count.textContent = shown === rows.length ? `${rows.length} ${rows.length === 1 ? 'Regel' : 'Regeln'}` : `${shown} von ${rows.length} Regeln`;
+            try { sessionStorage.setItem(key, JSON.stringify({ q: q.value, type: type.value })); } catch { }
+            selection();
+        }
+        const selected = () => rows.filter(tr => !tr.hidden && tr.querySelector('[data-asg-sel]')?.checked);
+        function selection() {
+            if (!bulk) return;
+            const s = selected();
+            rows.forEach(tr => tr.classList.toggle('selected', !!tr.querySelector('[data-asg-sel]')?.checked));
+            bulk.hidden = s.length === 0;
+            bulk.querySelector('[data-asg-selcount]').textContent = `${s.length} markiert`;
+            const visible = rows.filter(tr => !tr.hidden);
+            if (all) { all.checked = s.length > 0 && s.length === visible.length; all.indeterminate = s.length > 0 && s.length < visible.length; }
+        }
+        q.addEventListener('input', apply);
+        type.addEventListener('change', apply);
+        list.querySelector('[data-asg-reload]').addEventListener('click', () => location.reload());
+        all?.addEventListener('change', () => { rows.filter(tr => !tr.hidden).forEach(tr => tr.querySelector('[data-asg-sel]').checked = all.checked); selection(); });
+        table.addEventListener('change', e => { if (e.target.matches('[data-asg-sel]')) selection(); });
+        table.addEventListener('click', async e => {
+            const tr = e.target.closest('tr[data-id]');
+            if (!tr) return;
+            if (e.target.closest('[data-asg-dup]')) {
+                const r = await post('Duplicate', { id: tr.dataset.id });
+                if (r.ok) location.href = '/assignments/' + r.extra.id; else toast(r.message, 'error');
+            } else if (e.target.closest('[data-asg-del]')) {
+                if (!await bastionConfirm(`„${tr.dataset.name}“ löschen? Die Regel lässt sich nicht wiederherstellen.`)) return;
+                const r = await post('Delete', { ids: tr.dataset.id });
+                if (r.ok) { tr.remove(); rows.splice(rows.indexOf(tr), 1); apply(); toast(r.message, 'ok'); } else toast(r.message, 'error');
+            }
+        });
+        bulk?.addEventListener('click', async e => {
+            const op = e.target.closest('[data-asg-bulk-op]')?.dataset.asgBulkOp;
+            if (!op) return;
+            const s = selected();
+            const ids = s.map(tr => tr.dataset.id).join(',');
+            if (op === 'delete') {
+                if (!await bastionConfirm(`${s.length === 1 ? '1 Regel' : s.length + ' Regeln'} löschen? Das lässt sich nicht rückgängig machen.`)) return;
+                const r = await post('Delete', { ids });
+                if (r.ok) location.reload(); else toast(r.message, 'error');
+            } else {
+                const r = await post('Active', { ids, active: op === 'on' });
+                if (r.ok) location.reload(); else toast(r.message, 'error');
+            }
+        });
+        apply();
+    }
+
+    // ---------------- Editor ----------------
+    const editor = document.querySelector('[data-asg-editor]');
+    if (!editor) return;
+    const data = JSON.parse(editor.querySelector('[data-asg-data]').textContent);
+    const canEdit = !!data.canEdit;
+    const rule = data.rule;
+    const fields = Object.fromEntries(data.catalog.fields.map(f => [f.key, f]));
+    const ops = data.catalog.operators;
+    const customers = data.customers;
+    let seq = 0;
+    let dirty = false;
+
+    // Jeder Knoten bekommt eine Kennung für Drag & Drop; beim Speichern fällt sie weg.
+    function prepare(node) {
+        node._id = ++seq;
+        if (node.items) node.items.forEach(prepare);
+        return node;
+    }
+    const root = prepare(rule.filter && rule.filter.items ? rule.filter : { op: 'and', items: [] });
+    root.op = root.op === 'or' ? 'or' : 'and';
+    function strip(node) {
+        if (node.items) return { op: node.op, items: node.items.map(strip) };
+        const o = { field: node.field, cmp: node.cmp, value: node.value ?? '' };
+        if (node.version != null) o.version = node.version;
+        return o;
+    }
+    function find(id, node = root, parent = null) {
+        if (node._id === id) return { node, parent };
+        for (const c of node.items || []) { const r = find(id, c, node); if (r) return r; }
+        return null;
+    }
+    const contains = (node, id) => node._id === id || (node.items || []).some(c => contains(c, id));
+
+    // --- Kopf und Grundfelder ---
+    const $ = s => document.querySelector(s);
+    const nameIn = editor.querySelector('[data-asg-name]');
+    const prioIn = editor.querySelector('[data-asg-prio]');
+    const typeSel = editor.querySelector('[data-asg-type]');
+    const typeDesc = editor.querySelector('[data-asg-type-desc]');
+    const activeIn = editor.querySelector('[data-asg-active]');
+    const allCust = editor.querySelector('[data-asg-allcust]');
+    const allSites = editor.querySelector('[data-asg-allsites]');
+    const custBox = editor.querySelector('[data-asg-customers]');
+    const siteBox = editor.querySelector('[data-asg-sites]');
+    const filterBox = editor.querySelector('[data-asg-filter]');
+
+    nameIn.value = rule.name;
+    prioIn.value = rule.priority;
+    typeSel.innerHTML = data.types.map(t => `<option value="${t.key}">${esc(t.label)}</option>`).join('');
+    typeSel.value = rule.type;
+    activeIn.checked = rule.active;
+    allCust.checked = rule.allCustomers;
+    const state = { customerIds: new Set(rule.customerIds || []), siteIds: new Set(rule.siteIds || []) };
+    allSites.checked = state.siteIds.size === 0;
+
+    function typeInfo() {
+        const t = data.types.find(x => x.key === typeSel.value);
+        typeDesc.textContent = t ? t.description : '';
+    }
+    function head() {
+        $('[data-asg-head-name]').textContent = nameIn.value.trim() || rule.name;
+        const t = data.types.find(x => x.key === typeSel.value);
+        const tb = $('[data-asg-head-type]');
+        tb.textContent = t ? t.label : typeSel.value;
+        tb.className = 'badge asg-type-' + typeSel.value;
+        const ab = $('[data-asg-head-active]');
+        ab.textContent = activeIn.checked ? 'Aktiv' : 'Inaktiv';
+        ab.className = 'badge' + (activeIn.checked ? ' ok' : '');
+        $('[data-asg-head-prio]').textContent = 'Priorität: ' + (prioIn.value || 0);
+    }
+    function changed(preview = true) {
+        dirty = true;
+        head();
+        if (preview) schedulePreview();
+    }
+    typeInfo();
+    nameIn.addEventListener('input', () => changed(false));
+    prioIn.addEventListener('input', () => changed(false));
+    typeSel.addEventListener('change', () => { typeInfo(); changed(false); });
+    activeIn.addEventListener('change', () => changed(false));
+    allCust.addEventListener('change', () => { renderScope(); changed(); });
+    allSites.addEventListener('change', () => { if (allSites.checked) state.siteIds.clear(); renderScope(); changed(); });
+
+    // --- Auswahl Kunden und Standorte (Feld mit Chips und Aufklappliste) ---
+    function picker(box, items, selected, opts) {
+        const chips = [...selected].map(id => items.find(i => i.id === id)).filter(Boolean);
+        box.classList.toggle('disabled', !!opts.disabled);
+        box.innerHTML = `
+            <div class="asg-picker-field" tabindex="${opts.disabled ? -1 : 0}">
+                ${chips.length ? chips.map(c => `<span class="tag">${esc(c.name)}${opts.disabled || !canEdit ? '' : `<button type="button" data-remove="${c.id}" aria-label="Entfernen">×</button>`}</span>`).join('')
+                    : `<span class="muted">${esc(opts.placeholder)}</span>`}
+                <span class="asg-picker-caret">${ico(Icons.caret)}</span>
+            </div>
+            <div class="asg-picker-menu" hidden>
+                <input type="search" placeholder="Suchen …" autocomplete="off" />
+                <div class="asg-picker-list"></div>
+            </div>`;
+        if (opts.disabled || !canEdit) return;
+        const field = box.querySelector('.asg-picker-field');
+        const menu = box.querySelector('.asg-picker-menu');
+        const search = menu.querySelector('input');
+        const listEl = menu.querySelector('.asg-picker-list');
+        function fill() {
+            const t = search.value.trim().toLowerCase();
+            const shown = items.filter(i => !t || i.name.toLowerCase().includes(t));
+            listEl.innerHTML = shown.length
+                ? shown.map(i => `<label class="check"><input type="checkbox" value="${i.id}" ${selected.has(i.id) ? 'checked' : ''} /> <span>${esc(i.name)}</span></label>`).join('')
+                : '<p class="muted fine">Nichts gefunden.</p>';
+        }
+        field.addEventListener('click', e => {
+            const rm = e.target.closest('[data-remove]');
+            if (rm) { selected.delete(rm.dataset.remove); opts.onChange(); return; }
+            menu.hidden = !menu.hidden;
+            if (!menu.hidden) { fill(); search.focus(); }
+        });
+        field.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); field.click(); } });
+        search.addEventListener('input', fill);
+        listEl.addEventListener('change', e => {
+            if (e.target.checked) selected.add(e.target.value); else selected.delete(e.target.value);
+            opts.onChange(true);
+        });
+        menu.addEventListener('keydown', e => { if (e.key === 'Escape') { menu.hidden = true; field.focus(); } });
+    }
+    document.addEventListener('click', e => {
+        document.querySelectorAll('.asg-picker-menu:not([hidden])').forEach(m => { if (!m.parentElement.contains(e.target)) m.hidden = true; });
+    });
+    function renderScope(keepOpen) {
+        const openCust = keepOpen === 'c', openSite = keepOpen === 's';
+        picker(custBox, customers, state.customerIds, {
+            disabled: allCust.checked, placeholder: allCust.checked ? 'Alle Kunden' : 'Kunden wählen …',
+            onChange: (stay) => {
+                if (state.customerIds.size !== 1) { state.siteIds.clear(); allSites.checked = true; }
+                renderScope(stay ? 'c' : null); changed();
+            },
+        });
+        const single = !allCust.checked && state.customerIds.size === 1;
+        const cust = single ? customers.find(c => c.id === [...state.customerIds][0]) : null;
+        allSites.disabled = !single || !canEdit;
+        if (!single) allSites.checked = true;
+        picker(siteBox, cust ? cust.sites : [], state.siteIds, {
+            disabled: !single || allSites.checked,
+            placeholder: !single ? 'Erst einen einzelnen Kunden wählen, um Standorte zu filtern.' : allSites.checked ? 'Alle Standorte von ' + cust.name : 'Standorte wählen …',
+            onChange: (stay) => { renderScope(stay ? 's' : null); changed(); },
+        });
+        // Nach einer Auswahl in der Liste bleibt sie offen.
+        const box = openCust ? custBox : openSite ? siteBox : null;
+        if (box && box.querySelector('.asg-picker-menu')?.hidden) box.querySelector('.asg-picker-field').click();
+    }
+    renderScope();
+
+    // --- Filterbaum ---
+    const fieldOptions = data.catalog.fields.map(f => `<option value="${f.key}">${esc(f.label)}</option>`).join('');
+    function opsFor(field) { return ops[fields[field]?.kind] || []; }
+    function newCondition() { return prepare({ field: 'name', cmp: 'eq', value: '' }); }
+    function newGroup() { return prepare({ op: 'and', items: [] }); }
+
+    function valueInput(node) {
+        const f = fields[node.field];
+        const op = opsFor(node.field).find(o => o.key === node.cmp);
+        const dis = canEdit ? '' : 'disabled';
+        if (!f) return '';
+        if (f.kind === 'version') {
+            return `<input type="text" class="asg-in" data-k="value" value="${esc(node.value)}" placeholder="${esc(f.placeholder)}" ${dis} />` +
+                (op && op.needsValue ? `<input type="text" class="asg-in asg-version" data-k="version" value="${esc(node.version)}" placeholder="Version, z. B. 24.1" ${dis} />` : '');
+        }
+        if (op && !op.needsValue) return '<span class="asg-in asg-novalue"></span>';
+        if (f.kind === 'enum') {
+            return `<select class="select asg-in" data-k="value" ${dis}><option value="">Bitte wählen</option>${f.options.map(o => `<option ${o === node.value ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+        }
+        if (f.kind === 'bool') {
+            return `<select class="select asg-in" data-k="value" ${dis}><option value="true" ${node.value !== 'false' ? 'selected' : ''}>Ja</option><option value="false" ${node.value === 'false' ? 'selected' : ''}>Nein</option></select>`;
+        }
+        if (f.kind === 'rule') {
+            const opts = data.rules.map(r => `<option value="${r.id}" ${r.id === node.value ? 'selected' : ''}>${esc(r.name)}</option>`).join('');
+            const missing = node.value && !data.rules.some(r => r.id === node.value) ? '<option value="" selected>(gelöschte Regel)</option>' : '';
+            return `<select class="select asg-in" data-k="value" ${dis}><option value="">Regel wählen</option>${missing}${opts}</select>`;
+        }
+        const list = data.suggest[node.field] ? `list="asg-sg-${node.field}"` : '';
+        const ph = op && op.multi ? 'Werte mit Komma trennen' : f.placeholder ? f.placeholder + ' …' : '';
+        return `<input type="text" class="asg-in" data-k="value" value="${esc(node.value)}" placeholder="${esc(ph)}" ${list} ${dis} autocomplete="off" />`;
+    }
+
+    function renderCondition(node) {
+        const dis = canEdit ? '' : 'disabled';
+        const opOptions = opsFor(node.field).map(o => `<option value="${o.key}" ${o.key === node.cmp ? 'selected' : ''}>${esc(o.label)}</option>`).join('');
+        return `<div class="asg-cond" data-node="${node._id}">
+            ${canEdit ? `<span class="asg-grip" data-grip title="Ziehen zum Verschieben">${ico(Icons.grip)}</span>` : ''}
+            <select class="select asg-in" data-k="field" ${dis}>${fieldOptions.replace(`value="${node.field}"`, `value="${node.field}" selected`)}</select>
+            <select class="select asg-in" data-k="cmp" ${dis}>${opOptions}</select>
+            ${valueInput(node)}
+            ${canEdit ? `<button type="button" class="icon-button danger" data-del data-tip="Bedingung löschen">${ico(Icons.trash)}</button>` : ''}
+        </div>`;
+    }
+
+    function renderGroup(node, depth) {
+        const isRoot = node === root;
+        const items = node.items.map(c => c.items ? renderGroup(c, depth + 1) : renderCondition(c)).join('');
+        return `<div class="asg-group ${node.op === 'or' ? 'or' : 'and'}" data-node="${node._id}" data-depth="${depth}">
+            <div class="asg-group-head">
+                ${canEdit && !isRoot ? `<span class="asg-grip" data-grip title="Gruppe ziehen zum Verschieben">${ico(Icons.grip)}</span>` : ''}
+                <div class="asg-andor" role="group" aria-label="Verknüpfung">
+                    <button type="button" class="${node.op === 'and' ? 'on' : ''}" data-op="and" ${canEdit ? '' : 'disabled'}>UND</button>
+                    <button type="button" class="${node.op === 'or' ? 'on' : ''}" data-op="or" ${canEdit ? '' : 'disabled'}>ODER</button>
+                </div>
+                <span class="muted fine">${node.op === 'or' ? 'mindestens eine Bedingung muss zutreffen' : 'alle Bedingungen müssen zutreffen'}</span>
+                ${canEdit && !isRoot ? `<button type="button" class="icon-button asg-group-del" data-del data-tip="Gruppe löschen">${ico(Icons.close)}</button>` : ''}
+            </div>
+            <div class="asg-items" data-items="${node._id}">
+                ${items || `<p class="muted fine asg-empty">Noch keine Bedingungen. Über „Neue Bedingung“ hinzufügen${canEdit ? ' oder etwas hierher ziehen' : ''}.</p>`}
+            </div>
+            ${canEdit ? `<div class="asg-group-foot">
+                <button type="button" class="button small asg-add" data-add="cond">${ico(Icons.plus)} Neue Bedingung</button>
+                <button type="button" class="button small secondary" data-add="group">${ico(Icons.plus)} Neue Gruppe</button>
+            </div>` : ''}
+        </div>`;
+    }
+
+    function renderFilter() {
+        const lists = Object.entries(data.suggest).map(([k, v]) => `<datalist id="asg-sg-${k}">${v.map(x => `<option value="${esc(x)}"></option>`).join('')}</datalist>`).join('');
+        filterBox.innerHTML = renderGroup(root, 0) + lists;
+    }
+    renderFilter();
+
+    filterBox.addEventListener('click', e => {
+        if (!canEdit) return;
+        const el = e.target.closest('[data-node]');
+        if (!el) return;
+        const id = +el.dataset.node;
+        const hit = find(id);
+        if (!hit) return;
+        const opBtn = e.target.closest('[data-op]');
+        if (opBtn) { hit.node.op = opBtn.dataset.op; renderFilter(); changed(); return; }
+        const add = e.target.closest('[data-add]');
+        if (add) {
+            const node = add.dataset.add === 'group' ? newGroup() : newCondition();
+            hit.node.items.push(node);
+            renderFilter();
+            changed(false);
+            filterBox.querySelector(`[data-node="${node._id}"] .asg-in`)?.focus();
+            return;
+        }
+        if (e.target.closest('[data-del]') && hit.parent) {
+            hit.parent.items.splice(hit.parent.items.indexOf(hit.node), 1);
+            renderFilter();
+            changed();
+        }
+    });
+    function onEdit(e) {
+        const input = e.target.closest('.asg-in');
+        if (!input) return;
+        const el = input.closest('[data-node]');
+        const hit = find(+el.dataset.node);
+        if (!hit) return;
+        const node = hit.node;
+        const k = input.dataset.k;
+        node[k] = input.value;
+        if (k === 'field') {
+            // Neues Feld: ersten passenden Vergleich wählen, Wert leeren.
+            node.cmp = opsFor(node.field)[0]?.key || 'eq';
+            node.value = fields[node.field]?.kind === 'bool' ? 'true' : '';
+            node.version = fields[node.field]?.kind === 'version' ? '' : undefined;
+            el.outerHTML = renderCondition(node);
+            filterBox.querySelector(`[data-node="${node._id}"] [data-k="cmp"]`)?.focus();
+        } else if (k === 'cmp') {
+            if (fields[node.field]?.kind === 'version' && node.version === undefined) node.version = '';
+            el.outerHTML = renderCondition(node);
+            filterBox.querySelector(`[data-node="${node._id}"] [data-k="value"]`)?.focus();
+        }
+        changed();
+    }
+    filterBox.addEventListener('change', onEdit);
+    filterBox.addEventListener('input', e => { if (e.target.matches('input.asg-in')) onEdit(e); });
+
+    // --- Drag & Drop: Bedingungen und Gruppen verschieben, auch in andere Gruppen ---
+    let drag = null;
+    const marker = document.createElement('div');
+    marker.className = 'asg-drop-marker';
+    filterBox.addEventListener('mousedown', e => {
+        const grip = e.target.closest('[data-grip]');
+        if (!grip) return;
+        const el = grip.closest('[data-node]');
+        el.draggable = true;
+    });
+    filterBox.addEventListener('dragstart', e => {
+        const el = e.target.closest?.('[data-node]');
+        if (!el || !el.draggable) { e.preventDefault(); return; }
+        drag = { id: +el.dataset.node, el };
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', 'asg-' + drag.id);
+        requestAnimationFrame(() => el.classList.add('dragging'));
+    });
+    function dropTarget(e) {
+        // Innerste Gruppe unter dem Mauszeiger (auch über Kopf oder Fußleiste einer Gruppe);
+        // nie die gezogene Gruppe selbst oder eine ihrer Untergruppen.
+        let g = e.target.closest?.('.asg-group');
+        while (g && drag && drag.el.contains(g)) g = g.parentElement.closest('.asg-group');
+        if (!g || !filterBox.contains(g)) return null;
+        const items = g.querySelector(':scope > [data-items]');
+        const children = [...items.children].filter(c => c.dataset.node && c !== drag.el);
+        let index = children.length;
+        for (let i = 0; i < children.length; i++) {
+            const r = children[i].getBoundingClientRect();
+            if (e.clientY < r.top + r.height / 2) { index = i; break; }
+        }
+        return { items, index, before: children[index] || null };
+    }
+    filterBox.addEventListener('dragover', e => {
+        if (!drag) return;
+        const t = dropTarget(e);
+        if (!t) { marker.remove(); return; }
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        if (t.before) t.items.insertBefore(marker, t.before); else t.items.append(marker);
+        filterBox.querySelectorAll('.asg-group.drop').forEach(g => g.classList.remove('drop'));
+        t.items.parentElement.classList.add('drop');
+    });
+    filterBox.addEventListener('drop', e => {
+        if (!drag) return;
+        e.preventDefault();
+        const t = dropTarget(e);
+        const id = drag.id;
+        end();
+        if (!t) return;
+        const target = find(+t.items.dataset.items)?.node;
+        const hit = find(id);
+        if (!target || !hit || !hit.parent || contains(hit.node, target._id)) return;
+        // Zielposition ohne den gezogenen Knoten zählen (so wie in dropTarget).
+        const siblings = target.items.filter(n => n !== hit.node);
+        const beforeNode = siblings[t.index] || null;
+        hit.parent.items.splice(hit.parent.items.indexOf(hit.node), 1);
+        const at = beforeNode ? target.items.indexOf(beforeNode) : target.items.length;
+        target.items.splice(at, 0, hit.node);
+        renderFilter();
+        changed();
+    });
+    function end() {
+        marker.remove();
+        filterBox.querySelectorAll('.dragging, .asg-group.drop').forEach(x => x.classList.remove('dragging', 'drop'));
+        filterBox.querySelectorAll('[draggable="true"]').forEach(x => x.draggable = false);
+        drag = null;
+    }
+    filterBox.addEventListener('dragend', end);
+    document.addEventListener('mouseup', () => { if (!drag) filterBox.querySelectorAll('[draggable="true"]').forEach(x => x.draggable = false); });
+
+    // --- Vorschau ---
+    const pv = document.querySelector('[data-asg-preview]');
+    const pvCount = pv.querySelector('[data-asg-pv-count]');
+    const pvList = pv.querySelector('[data-asg-pv-list]');
+    const pvFoot = pv.querySelector('[data-asg-pv-foot]');
+    const pvQ = pv.querySelector('[data-asg-pv-q]');
+    const pvErr = pv.querySelector('[data-asg-pv-error]');
+    const PerPage = 50;
+    let hits = [], page = 0, timer = 0, run = 0;
+
+    function payload() {
+        return {
+            name: nameIn.value, priority: parseInt(prioIn.value, 10) || 0, type: typeSel.value, active: activeIn.checked,
+            allCustomers: allCust.checked, customerIds: [...state.customerIds], siteIds: allSites.checked ? [] : [...state.siteIds],
+            filter: strip(root),
+        };
+    }
+    function schedulePreview() { clearTimeout(timer); timer = setTimeout(preview, 500); }
+    async function preview() {
+        clearTimeout(timer);
+        const mine = ++run;
+        pvCount.textContent = 'wird berechnet …';
+        const r = await post('Preview', payload(), true).catch(() => ({ ok: false, message: 'Keine Verbindung zum Server.' }));
+        if (mine !== run) return;
+        pvErr.hidden = r.ok;
+        if (!r.ok) { pvErr.textContent = r.message; pvCount.textContent = '–'; return; }
+        hits = r.devices;
+        pvCount.textContent = `${r.matched} von ${r.total} Geräten getroffen`;
+        page = 0;
+        drawPreview();
+    }
+    function drawPreview() {
+        const t = pvQ.value.trim().toLowerCase();
+        const shown = t ? hits.filter(d => [d.name, d.customer, d.site].some(x => (x || '').toLowerCase().includes(t))) : hits;
+        const pages = Math.max(1, Math.ceil(shown.length / PerPage));
+        page = Math.min(page, pages - 1);
+        const slice = shown.slice(page * PerPage, page * PerPage + PerPage);
+        pvList.innerHTML = slice.length
+            ? slice.map(d => `<li><span class="asg-dev-ico">${ico(Icons.device)}</span><a href="/devices/${d.id}">${esc(d.name)}</a>
+                <span class="muted">${d.customer ? esc(d.customer) + ' · ' + esc(d.site) : 'nicht zugeordnet'}</span>
+                ${d.class ? `<span class="badge">${esc(d.class)}</span>` : ''}</li>`).join('')
+            : `<li class="muted">${hits.length ? 'Kein Treffer passt zur Suche.' : 'Kein Gerät trifft auf diese Regel zu. Prüfe Filter, Kunden- oder Standortwahl.'}</li>`;
+        pvFoot.innerHTML = shown.length > PerPage
+            ? `<span class="muted">${page * PerPage + 1}–${Math.min(shown.length, (page + 1) * PerPage)} von ${shown.length}</span>
+               <span class="pager"><button type="button" class="icon-button" data-pg="-1" ${page === 0 ? 'disabled' : ''} aria-label="Zurück">‹</button>
+               <span class="pager-num">${page + 1} / ${pages}</span>
+               <button type="button" class="icon-button" data-pg="1" ${page >= pages - 1 ? 'disabled' : ''} aria-label="Weiter">›</button></span>`
+            : shown.length ? `<span class="muted">${shown.length} ${shown.length === 1 ? 'Gerät' : 'Geräte'}</span>` : '';
+    }
+    pvFoot.addEventListener('click', e => { const b = e.target.closest('[data-pg]'); if (b) { page += +b.dataset.pg; drawPreview(); } });
+    pvQ.addEventListener('input', () => { page = 0; drawPreview(); });
+    pv.querySelector('[data-asg-pv-run]').addEventListener('click', preview);
+    preview();
+
+    // --- Speichern ---
+    const save = document.querySelector('[data-asg-save]');
+    save?.addEventListener('click', async () => {
+        save.disabled = true;
+        const r = await post('Save', payload(), true).catch(() => ({ ok: false, message: 'Keine Verbindung zum Server.' }));
+        save.disabled = false;
+        if (r.ok) {
+            dirty = false;
+            toast(r.message, 'ok');
+            $('[data-asg-crumb]').textContent = nameIn.value.trim();
+            document.title = nameIn.value.trim() + ' · Zuweisungen';
+        } else toast(r.message, 'error');
+    });
+    document.addEventListener('keydown', e => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 's' && save) { e.preventDefault(); save.click(); }
+    });
+    window.addEventListener('beforeunload', e => { if (dirty && canEdit) { e.preventDefault(); e.returnValue = ''; } });
+})();
