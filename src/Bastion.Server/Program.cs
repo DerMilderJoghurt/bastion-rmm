@@ -125,6 +125,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<AgentPackageCatalog>();
 builder.Services.AddSingleton<AgentDownloadLinks>();
 builder.Services.AddSingleton<Bastion.Server.Customers.SiteTokens>();
+builder.Services.AddScoped<Bastion.Server.Customers.InstallTokens>();
 builder.Services.AddSingleton<RemoteSessionStore>();
 builder.Services.AddSingleton<TunnelStore>();
 builder.Services.AddSingleton<UpdateSigningKey>();
@@ -200,6 +201,7 @@ app.Use(async (ctx, next) =>
 
 app.MapHealthChecks("/healthz").AllowAnonymous();
 app.MapAgentEndpoints();
+app.MapInstallScripts();
 app.MapRelayEndpoints();
 app.MapTunnelEndpoints();
 app.MapRazorPages();

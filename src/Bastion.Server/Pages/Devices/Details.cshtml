@@ -62,6 +62,7 @@
     </div>
 }
 
+<div data-recent-device data-id="@d.Id" data-name="@d.Hostname" data-sub="@(Model.CurrentSite is { } rs ? rs.Label : "")" data-type="@d.EffectiveDeviceType" hidden></div>
 <section class="device-head card">
     <div class="device-icon @(Model.Online ? "on" : "off")" title="@(typeLabel ?? "Gerät")">
         @switch (d.EffectiveDeviceType)
@@ -259,6 +260,15 @@
                 case "services":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1" /></svg>
                     break;
+                case "software":
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M4 7.5l8 4.5 8-4.5M12 12v9" /></svg>
+                    break;
+                case "roles":
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><path d="M17.5 14v7M14 17.5h7" /></svg>
+                    break;
+                case "hyperv":
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2" /><path d="M8 21h8M12 17v4M7 9h4M7 12h7" /></svg>
+                    break;
             }
             @title
         </a>
@@ -268,6 +278,10 @@
 @if (Model.Tab is "processes" or "services")
 {
     <partial name="_LiveTab" model="Model" />
+}
+else if (Model.Tab is "software" or "roles" or "hyperv")
+{
+    <partial name="_InventoryTab" model="Model" />
 }
 else if (Model.Tab == "hardware")
 {
@@ -344,13 +358,14 @@ else
 {
 <div class="device-grid">
     <div class="device-main">
-        <section class="card">
+        <section class="card collapsible" data-collapse="availability">
             <div class="card-head">
                 <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4" /></svg> Verfügbarkeit</h2>
                 @if (a.Percent is { } total)
                 {
                     <span class="pct @AvailabilityReport.DayClass(total)">@Pct(total) %</span>
                 }
+                <button type="button" class="icon-button collapse-toggle" data-collapse-toggle aria-expanded="true" data-tip="Einklappen" aria-label="Einklappen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg></button>
             </div>
             <div class="avail">
                 <div class="avail-label"><span>Letzte 30 Tage</span><span>Klick auf einen Tag zeigt den Tagesverlauf.</span></div>

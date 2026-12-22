@@ -1,0 +1,104 @@
+@model Bastion.Server.Pages.Devices.DetailsModel
+@{
+    var d = Model.Device;
+    var tab = Model.Tab;
+    var title = tab switch { "software" => "Software", "roles" => "Rollen und Features", _ => "Virtuelle Maschinen" };
+    var refresh = "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5";
+}
+<div class="live-tab" data-inv="@tab" data-base="/devices/@d.Id"
+     data-can-uninstall="@(Model.CanUninstallSoftware ? "1" : "0")" data-can-control="@(Model.CanControlVms ? "1" : "0")" data-can-checkpoints="@(Model.CanCheckpoints ? "1" : "0")">
+    @Html.AntiForgeryToken()
+    @if (!Model.Online)
+    {
+        <div class="card empty">Das Gerät ist offline. @title werden direkt beim Gerät abgefragt.</div>
+    }
+    else
+    {
+        <section class="card">
+            <div class="card-head live-head">
+                <h2 data-live-title>@title</h2>
+                <span class="status" data-live-state>Lade …</span>
+                <span class="remote-spacer"></span>
+                @if (tab == "software")
+                {
+                    <select class="select live-select" data-inv-scope aria-label="Installiert für">
+                        <option value="">Alle Installationen</option><option value="machine">Für alle Benutzer</option><option value="user">Pro Benutzer</option>
+                    </select>
+                }
+                else if (tab == "roles")
+                {
+                    <select class="select live-select" data-inv-type aria-label="Art">
+                        <option value="">Alle Arten</option><option value="role">Rollen</option><option value="roleservice">Rollendienste</option><option value="feature">Features</option>
+                    </select>
+                }
+                <input type="search" class="live-filter" placeholder="@(tab == "hyperv" ? "VM suchen …" : "Suchen …")" data-live-filter aria-label="Suchen" />
+                <button type="button" class="icon-button" data-live-refresh data-tip="Neu laden" aria-label="Neu laden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@refresh" /></svg></button>
+            </div>
+            <div class="table-scroll live-scroll">
+                <table class="devices live-table">
+                    <thead><tr>
+                        @if (tab == "software")
+                        {
+                            <th data-sort="name">Name</th><th data-sort="version">Version</th><th data-sort="publisher">Hersteller</th>
+                            <th data-sort="installed">Installiert</th><th data-sort="sizeBytes" class="num">Größe</th><th data-sort="source">Quelle</th><th></th>
+                        }
+                        else if (tab == "roles")
+                        {
+                            <th data-sort="displayName">Name</th><th data-sort="name">Kennung</th><th data-sort="type">Art</th>
+                        }
+                        else
+                        {
+                            <th data-sort="name">Name</th><th data-sort="state">Status</th><th data-sort="cpu" class="num">CPU</th>
+                            <th data-sort="memoryAssigned" class="num">Arbeitsspeicher</th><th data-sort="uptime" class="num">Laufzeit</th><th data-sort="checkpoints" class="num">Prüfpunkte</th><th></th>
+                        }
+                    </tr></thead>
+                    <tbody data-live-rows></tbody>
+                </table>
+            </div>
+        </section>
+    }
+
+    @if (tab == "hyperv")
+    {
+        <dialog class="modal vm-modal" data-vm-dialog aria-labelledby="vm-title">
+            <div class="modal-body">
+                <div class="modal-head">
+                    <h2 id="vm-title" data-vm-title>VM</h2>
+                    <span class="badge" data-vm-state></span>
+                    <button type="button" class="icon-button" data-vm-refresh data-tip="Neu laden" aria-label="Neu laden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@refresh" /></svg></button>
+                    <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+                </div>
+                <div class="vm-actions" data-vm-actions></div>
+                <nav class="tabs vm-tabs">
+                    <a href="#" class="active" data-vm-tab="overview">Übersicht</a>
+                    <a href="#" data-vm-tab="checkpoints">Prüfpunkte</a>
+                </nav>
+                <div class="vm-pane" data-vm-pane="overview">
+                    <p class="muted" data-vm-loading>Lade …</p>
+                    <div class="vm-grid" data-vm-overview hidden>
+                        <section class="vm-box"><h3>System</h3><dl class="facts right" data-vm-system></dl></section>
+                        <section class="vm-box"><h3>Prozessor</h3><dl class="facts right" data-vm-cpu></dl></section>
+                        <section class="vm-box"><h3>Arbeitsspeicher</h3><dl class="facts right" data-vm-mem></dl></section>
+                        <section class="vm-box wide"><h3>Netzwerk</h3>
+                            <table class="devices"><thead><tr><th>Adapter</th><th>Virtueller Switch</th><th>IP-Adressen</th><th>MAC</th><th>VLAN</th></tr></thead><tbody data-vm-net></tbody></table>
+                        </section>
+                        <section class="vm-box wide"><h3>Festplatten</h3>
+                            <table class="devices"><thead><tr><th>Datei</th><th>Controller</th><th>Typ</th><th class="num">Größe</th><th class="num">Belegt</th></tr></thead><tbody data-vm-disks></tbody></table>
+                        </section>
+                    </div>
+                </div>
+                <div class="vm-pane" data-vm-pane="checkpoints" hidden>
+                    @if (Model.CanCheckpoints)
+                    {
+                        <form class="vm-checkpoint-new" data-vm-checkpoint-form>
+                            <input type="text" maxlength="100" placeholder="Name des Prüfpunkts (leer = Datum und Uhrzeit)" data-vm-checkpoint-name aria-label="Name des Prüfpunkts" />
+                            <button type="submit" class="button">Prüfpunkt anlegen</button>
+                        </form>
+                    }
+                    <table class="devices"><thead><tr><th>Name</th><th>Erstellt</th><th>Basiert auf</th><th></th></tr></thead><tbody data-vm-checkpoints></tbody></table>
+                </div>
+            </div>
+        </dialog>
+    }
+</div>
+<script src="~/js/inventory.js" asp-append-version="true"></script>

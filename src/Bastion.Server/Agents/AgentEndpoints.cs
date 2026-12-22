@@ -86,6 +86,7 @@ public static class AgentEndpoints
         BastionDbContext db,
         IOptions<BastionOptions> options,
         HttpContext http,
+        InstallTokens installTokens,
         ILogger<AgentHub> logger,
         CancellationToken ct)
     {
@@ -96,6 +97,17 @@ public static class AgentEndpoints
         {
             var hash = SiteTokens.Hash(token);
             siteId = await db.Sites.Where(s => s.EnrollmentTokenHash == hash).Select(s => (Guid?)s.Id).FirstOrDefaultAsync(ct);
+        }
+        else if (token.StartsWith(InstallTokens.Prefix, StringComparison.Ordinal))
+        {
+            // Befristetes Token aus dem Dialog „Agent installieren“.
+            var install = await installTokens.FindValidAsync(token, ct);
+            if (install is not null)
+            {
+                siteId = install.SiteId;
+                install.Enrollments++;
+                install.LastUsedUtc = DateTimeOffset.UtcNow;
+            }
         }
         var expected = options.Value.EnrollmentToken;
         var globalValid = !string.IsNullOrEmpty(expected) && SecretHasher.FixedTimeEquals(token, expected);

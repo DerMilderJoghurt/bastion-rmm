@@ -3,6 +3,24 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.19.0] - 2026-12-22
+
+### Added
+- "Software" tab: all installed applications with version, publisher, install date, size and source (MSI or setup, 32/64 bit), including per-user installs of signed-in users. Search, filter, sort and silent uninstall (MSI via msiexec, otherwise the vendor's quiet uninstall command). On Linux the dpkg or rpm packages (read only).
+- "Roles" tab (Windows Server only): installed roles, role services and features, filterable by type.
+- "Hyper-V" tab (only when the role is installed): all VMs with state, CPU, memory, uptime and checkpoints. Start, shut down, turn off, pause, resume and save. Clicking a VM opens a detail dialog with "Overview" (system with guest OS and FQDN, generation, configuration version, integration services, automatic start action; processor; memory incl. dynamic memory; network with switch, IPs, MAC and VLAN; disks with type, size and usage) and "Checkpoints" (create, restore, delete).
+- "Install agent" at the bottom of the sidebar: dialog with operating system, customer, site and token lifetime (1 to 365 days). "Download installer" returns a ready script, "Show script" shows the one-liner, script URL, token, server and the full script. The script downloads the matching agent, verifies its SHA-256 checksum, enrolls the device at the chosen site and sets up the service. On Windows it requests missing administrator rights via UAC.
+- Time-limited install tokens are bound to their site. The "Install tokens" page lists all valid tokens with expiry and number of enrolled devices; they can be revoked there.
+- Sidebar regrouped into "Overview", "Customers & devices", "Automation" and "Administration". Groups can be collapsed, and the arrow on the edge shrinks the whole sidebar to icons. Planned areas are already listed and marked "coming".
+- "Recently used devices" in the sidebar, with pin and remove (stored in the browser).
+- The "Availability" card can be collapsed with the arrow on the right; the browser remembers the state.
+- New permissions "View software", "Uninstall software", "View roles and features", "View Hyper-V", "Control Hyper-V" and "Manage Hyper-V checkpoints". Uninstalls, VM actions, checkpoints and install tokens are written to the audit log.
+
+### Notes
+- The new permissions are granted to administrators (full access) only. Assign them to other groups under Users → Groups.
+- The "Roles" and "Hyper-V" tabs appear once an agent running 0.19.0 has reported its next inventory (hourly and on every connection, immediately via "Jetzt inventarisieren" in the "…" menu).
+- New table install_tokens; the migration runs automatically on startup.
+
 ## [0.18.0] - 2026-12-22
 
 ### Added

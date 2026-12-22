@@ -38,6 +38,12 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.ProcessKill => ProcessActions.Kill(request.Args),
                 AgentActions.Services => ServiceActions.List(),
                 AgentActions.ServiceControl => await ServiceActions.ControlAsync(request.Args),
+                AgentActions.Software => SoftwareActions.List(),
+                AgentActions.SoftwareUninstall => await SoftwareActions.UninstallAsync(request.Args),
+                AgentActions.Roles => await RolesActions.ListAsync(),
+                AgentActions.HyperVList => await HyperVActions.ListAsync(),
+                AgentActions.HyperVDetail => await HyperVActions.DetailAsync(request.Args),
+                AgentActions.HyperVAction => await HyperVActions.ActionAsync(request.Args),
                 _ => new AgentActionResult(false, "Diesen Auftrag kennt der Agent nicht. Ist er aktuell?"),
             };
         }

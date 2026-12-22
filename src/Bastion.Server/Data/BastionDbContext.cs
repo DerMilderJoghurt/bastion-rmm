@@ -17,6 +17,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<PermissionGrantEntity> PermissionGrants => Set<PermissionGrantEntity>();
     public DbSet<PasskeyEntity> Passkeys => Set<PasskeyEntity>();
     public DbSet<AuditEntity> AuditLog => Set<AuditEntity>();
+    public DbSet<InstallTokenEntity> InstallTokens => Set<InstallTokenEntity>();
 
     /// <summary>Schlüssel für Login-Cookies, damit Sitzungen einen Container-Neustart überleben.</summary>
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
@@ -83,6 +84,18 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasIndex(x => new { x.CustomerId, x.Name });
             // Kunde mit Standorten lässt sich nicht löschen, die Standorte müssen erst weg.
             e.HasOne(x => x.Customer).WithMany(c => c.Sites).HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<InstallTokenEntity>(e =>
+        {
+            e.ToTable("install_tokens");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.TokenHash).IsRequired();
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.Property(x => x.Os).HasMaxLength(16).IsRequired();
+            e.Property(x => x.CreatedBy).HasMaxLength(64);
+            e.HasIndex(x => x.ExpiresUtc);
+            // Standort weg = seine Installations-Tokens auch.
+            e.HasOne(x => x.Site).WithMany().HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<AvailabilityEntity>(e =>
         {

@@ -1,0 +1,297 @@
+// Bastion RMM – Reiter Software, Rollen und Hyper-V auf der Geräteseite (Abfragen beim Agent).
+(() => {
+    'use strict';
+    const root = document.querySelector('[data-inv]');
+    if (!root) return;
+    const kind = root.dataset.inv, base = root.dataset.base;
+    const can = { uninstall: root.dataset.canUninstall === '1', control: root.dataset.canControl === '1', checkpoints: root.dataset.canCheckpoints === '1' };
+    const token = root.querySelector('input[name="__RequestVerificationToken"]')?.value ?? '';
+    const $ = s => root.querySelector(s);
+    const rows = $('[data-live-rows]'), stateEl = $('[data-live-state]'), filter = $('[data-live-filter]');
+    if (!rows) return;
+    let items = [], sort = kind === 'roles' ? { key: 'displayName', dir: 1 } : { key: 'name', dir: 1 }, busy = false;
+    const NumKeys = ['sizeBytes', 'cpu', 'memoryAssigned', 'uptime', 'checkpoints'];
+
+    const fmtBytes = n => n == null || n < 0 ? '–' : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(n < 104857600 ? 1 : 0)} MB` : `${(n / 1073741824).toFixed(1).replace('.', ',')} GB`;
+    const fmtDate = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('de-DE') : '—';
+    const fmtTime = d => d ? new Date(d).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+    const fmtUptime = s => {
+        if (!s) return '—';
+        const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+        return d > 0 ? `${d} T ${h} h` : h > 0 ? `${h} h ${m} min` : `${m} min`;
+    };
+    const setState = (text, cls) => { stateEl.textContent = text; stateEl.className = 'status' + (cls ? ' ' + cls : ''); };
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; };
+    const td = (text, cls) => el('td', cls, text ?? '—');
+
+    async function get(handler, params = {}) {
+        const q = new URLSearchParams({ handler, ...params });
+        const res = await fetch(`${base}?${q}`, { headers: { Accept: 'application/json' } });
+        if (!res.ok) throw new Error(res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}`);
+        return res.json();
+    }
+    async function post(handler, params) {
+        const res = await fetch(`${base}?handler=${handler}`, {
+            method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token }, body: new URLSearchParams(params),
+        });
+        if (!res.ok) return { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
+        return res.json();
+    }
+    function toast(text, ok, where = root) {
+        where.querySelectorAll(':scope > .live-toast').forEach(t => t.remove());
+        const n = el('div', 'notice live-toast ' + (ok ? 'ok-box' : 'error-box'), text);
+        where.prepend(n);
+        setTimeout(() => n.remove(), ok ? 4000 : 8000);
+    }
+    function iconButton(label, path, fn, cls = '') {
+        const b = el('button', 'icon-button ' + cls);
+        b.type = 'button'; b.dataset.tip = label; b.setAttribute('aria-label', label);
+        b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+        b.addEventListener('click', e => { e.stopPropagation(); fn(); });
+        return b;
+    }
+    const Icons = {
+        start: 'M8 5v14l11-7z', shutdown: 'M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0', stop: 'M7 7h10v10H7z', pause: 'M8 5h3v14H8zM13 5h3v14h-3z',
+        save: 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6', restore: 'M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5', trash: 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+        uninstall: 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', details: 'M12 8h.01M11 12h1v5h1M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
+    };
+    function sortBy(list) {
+        const { key, dir } = sort;
+        return list.slice().sort((a, b) => {
+            const x = a[key] ?? '', y = b[key] ?? '';
+            return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'de', { sensitivity: 'base', numeric: true })) * dir;
+        });
+    }
+    root.querySelectorAll('th[data-sort]').forEach(th => th.addEventListener('click', () => {
+        const key = th.dataset.sort;
+        sort = sort.key === key ? { key, dir: -sort.dir } : { key, dir: NumKeys.includes(key) || key === 'installed' ? -1 : 1 };
+        render();
+    }));
+    const markSort = () => root.querySelectorAll('th[data-sort]').forEach(th => th.dataset.dir = th.dataset.sort === sort.key ? (sort.dir > 0 ? 'asc' : 'desc') : '');
+    const title = (text, shown) => $('[data-live-title]').textContent = `${text} (${shown}${shown !== items.length ? ` von ${items.length}` : ''})`;
+    filter.addEventListener('input', () => render());
+    $('[data-live-refresh]').addEventListener('click', () => load());
+
+    // ---- Software ----
+    const SourceText = { msi: 'MSI', msi32: 'MSI (32 Bit)', exe: 'Setup', exe32: 'Setup (32 Bit)', dpkg: 'dpkg', rpm: 'rpm' };
+    function renderSoftware() {
+        const q = filter.value.trim().toLowerCase(), scope = $('[data-inv-scope]').value;
+        let list = items;
+        if (q) list = list.filter(s => [s.name, s.publisher, s.version, s.user].some(v => (v || '').toLowerCase().includes(q)));
+        if (scope) list = list.filter(s => s.scope === scope);
+        title('Software', list.length);
+        rows.replaceChildren(...sortBy(list).map(s => {
+            const tr = el('tr');
+            const name = el('td');
+            name.append(el('span', 'sw-name', s.name));
+            if (s.scope === 'user') name.append(' ', el('span', 'badge info', s.user ? `Benutzer ${s.user}` : 'Benutzer'));
+            if (s.location) name.title = s.location;
+            const act = el('td', 'live-actions');
+            if (can.uninstall && s.canUninstall) act.append(iconButton('Deinstallieren', Icons.uninstall, () => uninstall(s), 'danger'));
+            tr.append(name, td(s.version, 'muted'), td(s.publisher), td(fmtDate(s.installed), 'muted'), td(s.sizeBytes ? fmtBytes(s.sizeBytes) : '—', 'num'),
+                td(SourceText[s.source] || s.source, 'muted fine'), act);
+            return tr;
+        }));
+    }
+    async function uninstall(s) {
+        if (!confirm(`„${s.name}“ still deinstallieren? Das Gerät meldet sich erst, wenn die Deinstallation fertig ist (bis zu 10 Minuten).`)) return;
+        setState(`${s.name}: wird deinstalliert …`, 'maint');
+        const r = await post('Uninstall', { app: s.id, name: s.name });
+        toast(r.message, r.ok);
+        await load();
+    }
+
+    // ---- Rollen ----
+    const TypeText = { role: 'Rolle', roleservice: 'Rollendienst', feature: 'Feature' };
+    function renderRoles() {
+        const q = filter.value.trim().toLowerCase(), type = $('[data-inv-type]').value;
+        let list = items;
+        if (q) list = list.filter(r => r.displayName.toLowerCase().includes(q) || r.name.toLowerCase().includes(q));
+        if (type) list = list.filter(r => r.type === type);
+        title('Rollen und Features', list.length);
+        rows.replaceChildren(...sortBy(list).map(r => {
+            const tr = el('tr');
+            const name = el('td', r.parent ? 'role-child' : '', r.displayName);
+            tr.append(name, td(r.name, 'mono muted fine'));
+            const t = el('td'); t.append(el('span', 'badge ' + (r.type === 'role' ? 'brand' : r.type === 'roleservice' ? 'info' : ''), TypeText[r.type] || r.type));
+            tr.append(t);
+            return tr;
+        }));
+    }
+
+    // ---- Hyper-V ----
+    const StateText = { running: 'Läuft', off: 'Aus', paused: 'Angehalten', saved: 'Gespeichert', starting: 'Startet', stopping: 'Wird beendet', other: 'Unbekannt' };
+    const StateCls = { running: 'ok', off: '', paused: 'warn', saved: 'info', starting: 'warn', stopping: 'warn', other: '' };
+    const OpText = { start: 'starten', shutdown: 'herunterfahren', stop: 'ausschalten', pause: 'anhalten', resume: 'fortsetzen', save: 'Zustand speichern' };
+    function vmButtons(vm, onDone) {
+        const list = [];
+        if (!can.control) return list;
+        const add = (op, label, icon, enabled, cls) => { const b = iconButton(label, icon, () => vmOp(vm, op, onDone), cls); b.disabled = !enabled; list.push(b); };
+        const s = vm.state;
+        add(s === 'paused' ? 'resume' : 'start', s === 'paused' ? 'Fortsetzen' : 'Starten', Icons.start, ['off', 'saved', 'paused'].includes(s));
+        add('shutdown', 'Herunterfahren', Icons.shutdown, s === 'running');
+        add('stop', 'Ausschalten', Icons.stop, ['running', 'paused', 'stopping'].includes(s), 'danger');
+        add('pause', 'Anhalten', Icons.pause, s === 'running');
+        add('save', 'Zustand speichern', Icons.save, s === 'running' || s === 'paused');
+        return list;
+    }
+    async function vmOp(vm, op, onDone) {
+        const confirmText = {
+            shutdown: `„${vm.name}“ herunterfahren? Das Gastsystem wird ordentlich beendet.`,
+            stop: `„${vm.name}“ ausschalten? Das ist wie Stecker ziehen, nicht gespeicherte Daten in der VM gehen verloren.`,
+            save: `Zustand von „${vm.name}“ speichern? Die VM wird danach angehalten.`,
+        }[op];
+        if (confirmText && !confirm(confirmText)) return;
+        setState(`${vm.name}: ${OpText[op]} …`, 'maint');
+        const r = await post('Vm', { vm: vm.id, op, vmName: vm.name });
+        toast(r.message, r.ok, dialog?.open ? dialog.querySelector('.modal-body') : root);
+        await load();
+        if (onDone) await onDone();
+    }
+    function renderVms() {
+        const q = filter.value.trim().toLowerCase();
+        const list = q ? items.filter(v => v.name.toLowerCase().includes(q)) : items;
+        title('Virtuelle Maschinen', list.length);
+        rows.replaceChildren(...sortBy(list).map(v => {
+            const tr = el('tr', 'clickable');
+            tr.addEventListener('click', () => openVm(v));
+            const st = el('td'); st.append(el('span', 'badge ' + StateCls[v.state], StateText[v.state] || v.state));
+            const act = el('td', 'live-actions');
+            act.append(...vmButtons(v), iconButton('Details', Icons.details, () => openVm(v)));
+            tr.append(td(v.name, 'sw-name'), st, td(v.state === 'running' ? `${v.cpu} %` : '—', 'num'),
+                td(v.memoryAssigned ? fmtBytes(v.memoryAssigned) : '—', 'num'), td(v.state === 'running' ? fmtUptime(v.uptime) : '—', 'num muted'),
+                td(String(v.checkpoints), 'num'), act);
+            return tr;
+        }));
+    }
+
+    // VM-Dialog
+    const dialog = $('[data-vm-dialog]');
+    let current = null;
+    if (dialog) {
+        dialog.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => dialog.close()));
+        dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
+        dialog.querySelectorAll('[data-vm-tab]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); showPane(a.dataset.vmTab); }));
+        dialog.querySelector('[data-vm-refresh]').addEventListener('click', () => current && loadVm(current.id));
+        dialog.querySelector('[data-vm-checkpoint-form]')?.addEventListener('submit', async e => {
+            e.preventDefault();
+            if (!current) return;
+            const input = dialog.querySelector('[data-vm-checkpoint-name]');
+            const btn = e.target.querySelector('button'); btn.disabled = true;
+            const r = await post('Vm', { vm: current.id, op: 'checkpoint', vmName: current.name, name: input.value.trim() });
+            btn.disabled = false;
+            toast(r.message, r.ok, dialog.querySelector('.modal-body'));
+            if (r.ok) input.value = '';
+            await loadVm(current.id);
+            load();
+        });
+    }
+    function showPane(name) {
+        dialog.querySelectorAll('[data-vm-tab]').forEach(a => a.classList.toggle('active', a.dataset.vmTab === name));
+        dialog.querySelectorAll('[data-vm-pane]').forEach(p => p.hidden = p.dataset.vmPane !== name);
+    }
+    function openVm(v) {
+        current = v;
+        dialog.querySelector('[data-vm-title]').textContent = v.name;
+        dialog.querySelector('[data-vm-overview]').hidden = true;
+        dialog.querySelector('[data-vm-loading]').hidden = false;
+        dialog.querySelector('[data-vm-loading]').textContent = 'Lade …';
+        dialog.querySelector('[data-vm-checkpoints]').replaceChildren();
+        showPane('overview');
+        renderVmHead(v);
+        if (!dialog.open) dialog.showModal();
+        loadVm(v.id);
+    }
+    function renderVmHead(v) {
+        const badge = dialog.querySelector('[data-vm-state]');
+        badge.className = 'badge ' + StateCls[v.state]; badge.textContent = StateText[v.state] || v.state;
+        dialog.querySelector('[data-vm-actions]').replaceChildren(...vmButtons(v, () => loadVm(v.id)).map(b => {
+            b.classList.add('labeled'); b.append(el('span', '', b.dataset.tip)); return b;
+        }));
+    }
+    function facts(target, pairs) {
+        target.replaceChildren(...pairs.filter(p => p[1] !== undefined).flatMap(([k, v]) => [el('dt', '', k), el('dd', '', v ?? '—')]));
+    }
+    async function loadVm(id) {
+        try {
+            const r = await get('Vm', { vm: id });
+            if (current?.id !== id) return;
+            if (!r.ok) { dialog.querySelector('[data-vm-loading]').textContent = r.message; return; }
+            const x = r.data, vm = x.vm;
+            current = vm;
+            renderVmHead(vm);
+            facts(dialog.querySelector('[data-vm-system]'), [
+                ['Betriebssystem', x.guestOs], ['FQDN', x.guestName], ['Laufzeit', vm.state === 'running' ? fmtUptime(vm.uptime) : '—'],
+                ['Generation', x.generation ? `Generation ${x.generation}` : null], ['Konfigurationsversion', x.version],
+                ['Integrationsdienste', x.integration], ['Automatische Startaktion', x.autoStart],
+            ]);
+            facts(dialog.querySelector('[data-vm-cpu]'), [['Virtuelle Prozessoren', String(x.processors)], ['Auslastung', vm.state === 'running' ? `${vm.cpu} %` : '—']]);
+            facts(dialog.querySelector('[data-vm-mem]'), [
+                ['Zugewiesen', vm.memoryAssigned ? fmtBytes(vm.memoryAssigned) : '—'], ['Bedarf', vm.memoryDemand ? fmtBytes(vm.memoryDemand) : '—'],
+                ['Beim Start', fmtBytes(x.memoryStartup)], ['Dynamischer Speicher', x.dynamicMemory ? `Ja (${fmtBytes(x.memoryMin)} bis ${fmtBytes(x.memoryMax)})` : 'Nein'],
+            ]);
+            const net = dialog.querySelector('[data-vm-net]');
+            net.replaceChildren(...(x.network.length ? x.network.map(n => {
+                const tr = el('tr');
+                tr.append(td(n.name), td(n.switch), td(n.addresses.length ? n.addresses.join(', ') : '—', 'mono fine'), td(n.mac, 'mono fine'), td(n.vlan != null ? String(n.vlan) : '—'));
+                return tr;
+            }) : [emptyRow(5, 'Keine Netzwerkkarten')]));
+            const disks = dialog.querySelector('[data-vm-disks]');
+            disks.replaceChildren(...(x.disks.length ? x.disks.map(d => {
+                const tr = el('tr');
+                const file = td(d.path.split('\\').pop(), 'mono fine'); file.title = d.path;
+                tr.append(file, td(d.controller), td([d.format, d.type].filter(Boolean).join(' · ') || '—'), td(d.size ? fmtBytes(d.size) : '—', 'num'), td(d.used ? fmtBytes(d.used) : '—', 'num'));
+                return tr;
+            }) : [emptyRow(5, 'Keine Festplatten')]));
+            renderCheckpoints(x.checkpoints);
+            dialog.querySelector('[data-vm-loading]').hidden = true;
+            dialog.querySelector('[data-vm-overview]').hidden = false;
+        } catch (e) { dialog.querySelector('[data-vm-loading]').textContent = e.message; }
+    }
+    function emptyRow(cols, text) { const tr = el('tr'); const c = el('td', 'muted', text); c.colSpan = cols; tr.append(c); return tr; }
+    function renderCheckpoints(list) {
+        const body = dialog.querySelector('[data-vm-checkpoints]');
+        body.replaceChildren(...(list.length ? list.slice().reverse().map(c => {
+            const tr = el('tr');
+            const act = el('td', 'live-actions');
+            if (can.checkpoints) {
+                act.append(iconButton('Auf diesen Prüfpunkt zurücksetzen', Icons.restore, () => checkpointOp(c, 'restore')),
+                    iconButton('Prüfpunkt löschen', Icons.trash, () => checkpointOp(c, 'deletecheckpoint'), 'danger'));
+            }
+            tr.append(td(c.name), td(fmtTime(c.created), 'muted'), td(c.parent, 'muted'), act);
+            return tr;
+        }) : [emptyRow(4, 'Keine Prüfpunkte')]));
+    }
+    async function checkpointOp(c, op) {
+        const text = op === 'restore'
+            ? `„${current.name}“ auf den Prüfpunkt „${c.name}“ zurücksetzen? Alles seit dem Prüfpunkt geht verloren.`
+            : `Prüfpunkt „${c.name}“ löschen? Hyper-V führt die Differenzdatei im Hintergrund zusammen.`;
+        if (!confirm(text)) return;
+        const r = await post('Vm', { vm: current.id, op, vmName: current.name, checkpoint: c.id, checkpointName: c.name });
+        toast(r.message, r.ok, dialog.querySelector('.modal-body'));
+        await loadVm(current.id);
+        load();
+    }
+
+    // ---- Laden ----
+    async function load() {
+        if (busy) return;
+        busy = true;
+        try {
+            const r = await get(kind === 'software' ? 'Software' : kind === 'roles' ? 'Roles' : 'Vms');
+            if (!r.ok) { setState(r.message, ''); return; }
+            items = r.data || [];
+            setState(`Stand ${new Date().toLocaleTimeString('de-DE')}`, 'online');
+            render();
+        } catch (e) { setState(e.message, ''); }
+        finally { busy = false; }
+    }
+    function render() {
+        markSort();
+        if (kind === 'software') renderSoftware(); else if (kind === 'roles') renderRoles(); else renderVms();
+    }
+    $('[data-inv-scope]')?.addEventListener('change', render);
+    $('[data-inv-type]')?.addEventListener('change', render);
+    load();
+    if (kind === 'hyperv') setInterval(() => { if (!document.hidden && !dialog.open) load(); }, 10000);
+})();

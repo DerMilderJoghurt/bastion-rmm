@@ -392,6 +392,70 @@ namespace Bastion.Server.Data.Migrations
                     b.ToTable("groups", (string)null);
                 });
 
+            modelBuilder.Entity("Bastion.Server.Data.InstallTokenEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_utc");
+
+                    b.Property<int>("Enrollments")
+                        .HasColumnType("integer")
+                        .HasColumnName("enrollments");
+
+                    b.Property<DateTimeOffset>("ExpiresUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_utc");
+
+                    b.Property<DateTimeOffset?>("LastUsedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_used_utc");
+
+                    b.Property<string>("Os")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("os");
+
+                    b.Property<DateTimeOffset?>("RevokedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_utc");
+
+                    b.Property<Guid>("SiteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("site_id");
+
+                    b.Property<byte[]>("TokenHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("token_hash");
+
+                    b.HasKey("Id")
+                        .HasName("pk_install_tokens");
+
+                    b.HasIndex("ExpiresUtc")
+                        .HasDatabaseName("ix_install_tokens_expires_utc");
+
+                    b.HasIndex("SiteId")
+                        .HasDatabaseName("ix_install_tokens_site_id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_install_tokens_token_hash");
+
+                    b.ToTable("install_tokens", (string)null);
+                });
+
             modelBuilder.Entity("Bastion.Server.Data.PasskeyEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -735,6 +799,18 @@ namespace Bastion.Server.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_agent_availability_agents_agent_id");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.InstallTokenEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.SiteEntity", "Site")
+                        .WithMany()
+                        .HasForeignKey("SiteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_install_tokens_sites_site_id");
+
+                    b.Navigation("Site");
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.PasskeyEntity", b =>

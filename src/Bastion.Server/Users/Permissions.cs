@@ -35,6 +35,12 @@ public static class Permissions
     public const string ProcessesKill = "processes.kill";
     public const string ServicesView = "services.view";
     public const string ServicesControl = "services.control";
+    public const string SoftwareView = "software.view";
+    public const string SoftwareUninstall = "software.uninstall";
+    public const string RolesView = "roles.view";
+    public const string HyperVView = "hyperv.view";
+    public const string HyperVControl = "hyperv.control";
+    public const string HyperVCheckpoints = "hyperv.checkpoints";
     public const string CustomersView = "customers.view";
     public const string CustomersEdit = "customers.edit";
     public const string CustomersCreate = "customers.create";
@@ -71,6 +77,12 @@ public static class Permissions
         new(ProcessesKill, "Geräte", "Prozesse beenden", "Prozesse im Taskmanager beenden.", true, [ProcessesView, DevicesView]),
         new(ServicesView, "Geräte", "Dienste ansehen", "Dienste mit Status und Starttyp ansehen.", true, [DevicesView]),
         new(ServicesControl, "Geräte", "Dienste steuern", "Dienste starten, stoppen und neu starten.", true, [ServicesView, DevicesView]),
+        new(SoftwareView, "Geräte", "Software ansehen", "Installierte Anwendungen eines Geräts ansehen.", true, [DevicesView]),
+        new(SoftwareUninstall, "Geräte", "Software deinstallieren", "Anwendungen still deinstallieren.", true, [SoftwareView, DevicesView]),
+        new(RolesView, "Geräte", "Rollen und Features ansehen", "Installierte Rollen und Features von Windows Servern ansehen.", true, [DevicesView]),
+        new(HyperVView, "Geräte", "Hyper-V ansehen", "Virtuelle Maschinen, ihre Details und Prüfpunkte ansehen.", true, [DevicesView]),
+        new(HyperVControl, "Geräte", "Hyper-V steuern", "VMs starten, herunterfahren, ausschalten, anhalten und speichern.", true, [HyperVView, DevicesView]),
+        new(HyperVCheckpoints, "Geräte", "Hyper-V-Prüfpunkte verwalten", "Prüfpunkte anlegen, VMs darauf zurücksetzen und Prüfpunkte löschen.", true, [HyperVView, DevicesView]),
         new(CustomersView, "Kunden & Standorte", "Kunden ansehen", "Kunden und Standorte anzeigen.", true, []),
         new(CustomersEdit, "Kunden & Standorte", "Kunden bearbeiten", "Kunden umbenennen, Standorte anlegen und bearbeiten.", true, [CustomersView]),
         new(CustomersCreate, "Kunden & Standorte", "Kunden anlegen", "Neue Kunden anlegen.", false, [CustomersView]),

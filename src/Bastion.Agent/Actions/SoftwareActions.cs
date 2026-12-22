@@ -1,0 +1,192 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.Versioning;
+using System.Text.Json;
+using Bastion.Shared.Contracts;
+using Microsoft.Win32;
+
+namespace Bastion.Agent.Actions;
+
+/// <summary>Installierte Anwendungen (Windows: Uninstall-Schlüssel für Maschine und angemeldete Benutzer; Linux: dpkg bzw. rpm).</summary>
+public static class SoftwareActions
+{
+    private const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
+    private const string UninstallKey32 = @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
+
+    public static AgentActionResult List()
+    {
+        List<SoftwareDto> list;
+        if (OperatingSystem.IsWindows()) list = WindowsList();
+        else if (OperatingSystem.IsLinux()) list = LinuxList();
+        else return new AgentActionResult(false, "Die Software-Liste gibt es bisher nur unter Windows und Linux.");
+        return new AgentActionResult(true, $"{list.Count} Anwendungen", JsonSerializer.Serialize(list, JsonSerializerOptions.Web));
+    }
+
+    // ---- Windows ----
+    [SupportedOSPlatform("windows")]
+    private static List<SoftwareDto> WindowsList()
+    {
+        var list = new List<SoftwareDto>();
+        using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+        {
+            Read(hklm, UninstallKey, "HKLM64", false, "machine", null, list);
+            Read(hklm, UninstallKey32, "HKLM32", true, "machine", null, list);
+        }
+        // Benutzerinstallationen: alle geladenen Profile (angemeldete Benutzer).
+        using (var users = RegistryKey.OpenBaseKey(RegistryHive.Users, RegistryView.Registry64))
+        {
+            foreach (var sid in users.GetSubKeyNames().Where(s => s.StartsWith("S-1-5-21-", StringComparison.Ordinal) && !s.EndsWith("_Classes", StringComparison.Ordinal)))
+            {
+                using var hive = users.OpenSubKey(sid);
+                if (hive is null) continue;
+                var user = UserName(sid);
+                Read(hive, UninstallKey, "HKU:" + sid, false, "user", user, list);
+            }
+        }
+        // Gleiche Anwendung aus 32- und 64-Bit-Zweig nur einmal.
+        return list.GroupBy(s => (s.Name, s.Version, s.Scope, s.User)).Select(g => g.First())
+            .OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void Read(RegistryKey root, string path, string prefix, bool wow32, string scope, string? user, List<SoftwareDto> list)
+    {
+        using var key = root.OpenSubKey(path);
+        if (key is null) return;
+        foreach (var sub in key.GetSubKeyNames())
+        {
+            try
+            {
+                using var app = key.OpenSubKey(sub);
+                if (app?.GetValue("DisplayName") is not string name || string.IsNullOrWhiteSpace(name)) continue;
+                // Updates und Systemkomponenten blendet auch „Programme und Features“ aus.
+                if (app.GetValue("SystemComponent") is int sc && sc == 1) continue;
+                if (app.GetValue("ParentKeyName") is string || app.GetValue("ReleaseType") is "Update" or "Hotfix" or "Security Update") continue;
+                var msi = app.GetValue("WindowsInstaller") is int wi && wi == 1;
+                var quiet = app.GetValue("QuietUninstallString") as string;
+                var installed = app.GetValue("InstallDate") is string d && DateOnly.TryParseExact(d, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : (DateOnly?)null;
+                long? size = app.GetValue("EstimatedSize") is int kb && kb > 0 ? kb * 1024L : null;
+                list.Add(new SoftwareDto(
+                    Id: prefix + "|" + sub,
+                    Name: name.Trim(),
+                    Version: (app.GetValue("DisplayVersion") as string)?.Trim(),
+                    Publisher: (app.GetValue("Publisher") as string)?.Trim(),
+                    Location: (app.GetValue("InstallLocation") as string)?.Trim() is { Length: > 0 } loc ? loc : null,
+                    Source: (msi ? "msi" : "exe") + (wow32 ? "32" : ""),
+                    Scope: scope,
+                    User: user,
+                    Installed: installed,
+                    SizeBytes: size,
+                    CanUninstall: (msi && IsGuid(sub)) || !string.IsNullOrWhiteSpace(quiet)));
+            }
+            catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static string? UserName(string sid)
+    {
+        try { return new System.Security.Principal.SecurityIdentifier(sid).Translate(typeof(System.Security.Principal.NTAccount)).Value.Split('\\').Last(); }
+        catch (Exception ex) when (ex is System.Security.Principal.IdentityNotMappedException or SystemException) { return sid; }
+    }
+
+    private static bool IsGuid(string s) => s.Length == 38 && s[0] == '{' && Guid.TryParse(s, out _);
+
+    public static async Task<AgentActionResult> UninstallAsync(IReadOnlyDictionary<string, string> args)
+    {
+        if (!OperatingSystem.IsWindows()) return new AgentActionResult(false, "Deinstallieren geht bisher nur unter Windows.");
+        var id = args.TryGetValue("id", out var v) ? v : "";
+        var parts = id.Split('|', 2);
+        if (parts.Length != 2 || parts[1].Length is 0 or > 200 || parts[1].Contains('\\')) return new AgentActionResult(false, "Ungültige Anwendung.");
+        return await WindowsUninstallAsync(parts[0], parts[1]);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static async Task<AgentActionResult> WindowsUninstallAsync(string prefix, string sub)
+    {
+        RegistryKey? root = null;
+        string path;
+        try
+        {
+            if (prefix is "HKLM64" or "HKLM32")
+            {
+                root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+                path = prefix == "HKLM64" ? UninstallKey : UninstallKey32;
+            }
+            else if (prefix.StartsWith("HKU:S-1-5-21-", StringComparison.Ordinal) && prefix.Length < 120 && !prefix.Contains('\\'))
+            {
+                root = RegistryKey.OpenBaseKey(RegistryHive.Users, RegistryView.Registry64).OpenSubKey(prefix[4..]);
+                path = UninstallKey;
+            }
+            else return new AgentActionResult(false, "Ungültige Anwendung.");
+            using var app = root?.OpenSubKey(path + "\\" + sub);
+            if (app?.GetValue("DisplayName") is not string name) return new AgentActionResult(false, "Die Anwendung ist nicht mehr installiert.");
+            var msi = app.GetValue("WindowsInstaller") is int wi && wi == 1;
+            ProcessStartInfo psi;
+            if (msi && IsGuid(sub))
+            {
+                psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "msiexec.exe"));
+                foreach (var a in new[] { "/x", sub, "/qn", "/norestart" }) psi.ArgumentList.Add(a);
+            }
+            else if (app.GetValue("QuietUninstallString") is string quiet && !string.IsNullOrWhiteSpace(quiet))
+            {
+                // Die Zeile stammt vom Hersteller aus der Registrierung (nur Administratoren können sie setzen).
+                psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe")) { Arguments = "/d /s /c \"" + quiet + "\"" };
+            }
+            else return new AgentActionResult(false, $"„{name}“ bietet keine stille Deinstallation. Bitte über Fernwartung deinstallieren.");
+            psi.UseShellExecute = false; psi.CreateNoWindow = true;
+            using var p = Process.Start(psi)!;
+            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+            try { await p.WaitForExitAsync(cts.Token); }
+            catch (OperationCanceledException) { return new AgentActionResult(false, $"Deinstallation von „{name}“ läuft nach 10 Minuten noch."); }
+            return p.ExitCode switch
+            {
+                0 => new AgentActionResult(true, $"„{name}“ deinstalliert."),
+                3010 or 1641 => new AgentActionResult(true, $"„{name}“ deinstalliert, ein Neustart ist nötig."),
+                1605 => new AgentActionResult(true, $"„{name}“ war schon nicht mehr installiert."),
+                var code => new AgentActionResult(false, $"Deinstallation von „{name}“ fehlgeschlagen (Code {code})."),
+            };
+        }
+        finally { root?.Dispose(); }
+    }
+
+    // ---- Linux ----
+    private static List<SoftwareDto> LinuxList()
+    {
+        var list = new List<SoftwareDto>();
+        var dpkg = Run("dpkg-query", "-W -f=${Package}\\t${Version}\\t${Maintainer}\\t${Installed-Size}\\t${db:Status-Abbrev}\\n");
+        foreach (var line in dpkg.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var f = line.Split('\t');
+            if (f.Length < 5 || !f[4].StartsWith("ii")) continue;
+            list.Add(new SoftwareDto("dpkg|" + f[0], f[0], f[1], Maintainer(f[2]), null, "dpkg", "machine", null, null,
+                long.TryParse(f[3], out var kb) ? kb * 1024 : null, false));
+        }
+        if (list.Count == 0)
+        {
+            var rpm = Run("rpm", "-qa --qf %{NAME}\\t%{VERSION}-%{RELEASE}\\t%{VENDOR}\\t%{SIZE}\\n");
+            foreach (var line in rpm.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var f = line.Split('\t');
+                if (f.Length < 4) continue;
+                list.Add(new SoftwareDto("rpm|" + f[0], f[0], f[1], f[2] == "(none)" ? null : f[2], null, "rpm", "machine", null, null,
+                    long.TryParse(f[3], out var b) ? b : null, false));
+            }
+        }
+        return list.OrderBy(s => s.Name, StringComparer.Ordinal).ToList();
+
+        static string? Maintainer(string m) { var i = m.IndexOf('<'); var s = (i > 0 ? m[..i] : m).Trim(); return s.Length > 0 ? s : null; }
+    }
+
+    private static string Run(string file, string args)
+    {
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo(file, args) { RedirectStandardOutput = true, RedirectStandardError = true })!;
+            var output = p.StandardOutput.ReadToEnd();
+            p.WaitForExit(30_000);
+            return output;
+        }
+        catch (System.ComponentModel.Win32Exception) { return ""; }
+    }
+}

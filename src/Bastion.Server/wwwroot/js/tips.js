@@ -48,3 +48,24 @@
     document.addEventListener('scroll', hide, true);
     document.addEventListener('pointerdown', hide);
 })();
+
+// Einklappbare Karten (data-collapse="<name>"); der Zustand bleibt im Browser gespeichert.
+(() => {
+    document.querySelectorAll('[data-collapse]').forEach(card => {
+        const key = 'bastion.collapse.' + card.dataset.collapse;
+        const btn = card.querySelector('[data-collapse-toggle]');
+        if (!btn) return;
+        const apply = collapsed => {
+            card.classList.toggle('collapsed', collapsed);
+            btn.setAttribute('aria-expanded', String(!collapsed));
+            const label = collapsed ? 'Ausklappen' : 'Einklappen';
+            btn.dataset.tip = label; btn.setAttribute('aria-label', label);
+        };
+        apply(localStorage.getItem(key) === '1');
+        btn.addEventListener('click', () => {
+            const collapsed = !card.classList.contains('collapsed');
+            localStorage.setItem(key, collapsed ? '1' : '0');
+            apply(collapsed);
+        });
+    });
+})();

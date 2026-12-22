@@ -1,0 +1,76 @@
+@* Dialog „Agent installieren“ (unten in der Seitenleiste). Daten kommen per JSON von /install. *@
+<dialog class="modal install-modal" data-install-dialog aria-labelledby="install-title">
+    <form class="modal-body" data-install-form>
+        @Html.AntiForgeryToken()
+        <div class="modal-head">
+            <h2 id="install-title">Agent installieren</h2>
+            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </div>
+        <p>Betriebssystem, Kunde und Standort wählen. Bastion erzeugt dazu ein Installations-Skript mit einem neuen, befristeten Token. Du kannst es herunterladen oder den Einzeiler kopieren.</p>
+
+        <div class="install-section">
+            <h3>Betriebssystem</h3>
+            <div class="install-os" role="radiogroup" aria-label="Betriebssystem">
+                <label><input type="radio" name="os" value="windows" checked />
+                    <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5l7.5-1v7H3zM12.5 4.2L21 3v8.5h-8.5zM3 12.5h7.5v7L3 18.5zM12.5 12.5H21V21l-8.5-1.2z" /></svg>Windows</span></label>
+                <label><input type="radio" name="os" value="macos" />
+                    <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3c0 2-1.5 3.5-3.3 3.5C12.6 4.6 14.2 3 16 3zM12.5 7.5c1 0 2.2-.8 3.5-.8 2 0 3.3 1.3 3.8 2.3-3.2 1.7-2.7 6 .6 7.2-.7 1.8-2.2 4.3-3.8 4.3-1.3 0-1.8-.8-3.4-.8-1.7 0-2.3.8-3.5.8-1.8 0-4.7-4-4.7-8.2 0-3.4 2.3-5.4 4.4-5.4 1.3 0 2.3.6 3.1.6z" /></svg>macOS</span></label>
+                <label><input type="radio" name="os" value="linux" />
+                    <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c-2 0-3 1.8-3 4 0 1.5-.5 2.5-1.5 4S5 14.5 5 16.5C5 19 7 21 12 21s7-2 7-4.5c0-2-1.5-4-2.5-5.5S15 8.5 15 7c0-2.2-1-4-3-4zM10.5 8h.01M13.5 8h.01M10.5 10.5c1 .7 2 .7 3 0" /></svg>Linux</span></label>
+            </div>
+            <div class="install-note" data-install-arch></div>
+        </div>
+
+        <div class="install-section">
+            <h3>Kunde und Standort</h3>
+            <select class="select" data-install-customer aria-label="Kunde" required><option value="">Kunde wählen …</option></select>
+            <select class="select" data-install-site aria-label="Standort" disabled><option value="">Standort wählen …</option></select>
+        </div>
+
+        <div class="install-section">
+            <h3>Gültigkeit des Tokens</h3>
+            <p class="fine">1 bis 365 Tage. Danach kann sich mit diesem Token kein weiteres Gerät mehr registrieren.</p>
+            <label class="install-days"><input type="number" min="1" max="365" value="1" data-install-days aria-label="Tage" /> <span>Tage</span></label>
+        </div>
+
+        <div class="install-note warn">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z" /></svg>
+            <span>Das Token gilt nur für den gewählten Standort. Token und Server-Adresse zusammen reichen, um ein Gerät anzumelden, deshalb nicht offen weitergeben.</span>
+        </div>
+
+        <div class="install-buttons">
+            <button type="button" class="button" data-install-download disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></svg> Installer herunterladen
+            </button>
+            <button type="button" class="button secondary" data-install-show disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg> Skript anzeigen
+            </button>
+        </div>
+        <div class="notice error-box" data-install-error hidden></div>
+
+        <div class="install-result" data-install-result hidden>
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg> Installations-Skript erzeugt <span class="muted fine" data-install-expires></span></h3>
+            <p class="fine">Das Skript lädt den Agent, prüft dessen Prüfsumme, meldet das Gerät mit dem Token an und richtet den Dienst ein.</p>
+            <div class="install-box">
+                <h4>Einzeiler</h4>
+                <p class="fine" data-install-hint></p>
+                <div class="install-field"><span>Befehl</span><code data-install-oneliner></code><button type="button" class="icon-button" data-copy="oneliner" aria-label="Kopieren" data-tip="Kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg></button></div>
+                <div class="install-field"><span>Skript-Adresse</span><code data-install-url></code><button type="button" class="icon-button" data-copy="url" aria-label="Kopieren" data-tip="Kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg></button></div>
+            </div>
+            <details class="install-details">
+                <summary>Details: Token, Server und Skript-Datei</summary>
+                <div class="install-field"><span>Token</span><code data-install-token></code><button type="button" class="icon-button" data-copy="token" aria-label="Kopieren" data-tip="Kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg></button></div>
+                <div class="install-field"><span>Server</span><code data-install-server></code><button type="button" class="icon-button" data-copy="server" aria-label="Kopieren" data-tip="Kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg></button></div>
+                <div class="install-script-head">
+                    <h4>Installations-Skript</h4>
+                    <a class="button small" data-install-file href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></svg> Skript herunterladen</a>
+                    <button type="button" class="icon-button" data-copy="script" aria-label="Skript kopieren" data-tip="Skript kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg></button>
+                </div>
+                <p class="fine">Skript speichern und im selben Ordner mit dem Startbefehl ausführen. Fehlen unter Windows Administratorrechte, fragt das Skript per Benutzerkontensteuerung nach und lädt sich dafür erneut von der Skript-Adresse.</p>
+                <div class="install-field"><span>Startbefehl</span><code data-install-start></code><button type="button" class="icon-button" data-copy="start" aria-label="Kopieren" data-tip="Kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg></button></div>
+                <pre class="install-script" data-install-script></pre>
+            </details>
+            <p class="fine"><a href="/install">Alle Agent-Pakete und gültigen Tokens</a></p>
+        </div>
+    </form>
+</dialog>

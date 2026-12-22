@@ -38,7 +38,9 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             WindowsUpdate: Safe(DeviceHealth.WindowsUpdateMode, null),
             RebootPending: reasons is null ? null : reasons.Count > 0,
             RebootReasons: reasons,
-            Problems: log?.RecurringProblems() ?? []);
+            Problems: log?.RecurringProblems() ?? [],
+            HyperV: Safe(DeviceHealth.HyperV, null),
+            Server: Safe(DeviceHealth.IsServer, null));
     }
 
     private T Safe<T>(Func<T> query, T fallback)

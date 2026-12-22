@@ -908,3 +908,137 @@ p.with-icon svg, .reboot-pending svg { width: 15px; height: 15px; flex: none; }
 .live-toast { margin-bottom: 10px; }
 .live-table .mono-name { max-width: 460px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-table .num { text-align: right; }
+
+/* Software, Rollen und Hyper-V (0.19.0) */
+.live-table .sw-name { font-weight: 500; }
+.live-table tr.clickable { cursor: pointer; }
+.live-table tr.clickable:hover td { background: var(--elevated); }
+.live-table .role-child { padding-left: 32px; position: relative; }
+.live-table .role-child::before { content: ""; position: absolute; left: 18px; top: 50%; width: 8px; border-top: 1px solid var(--line); }
+.vm-modal { width: min(980px, calc(100vw - 32px)); }
+.vm-modal .modal-body { max-height: calc(100vh - 64px); overflow: auto; }
+.vm-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.vm-actions:empty { display: none; }
+.icon-button.labeled { width: auto; padding: 0 10px 0 8px; gap: 6px; font-size: 12.5px; display: inline-flex; align-items: center; }
+.icon-button.labeled:disabled { opacity: .35; cursor: default; }
+.vm-tabs { margin: 0; }
+.vm-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+@media (max-width: 900px) { .vm-grid { grid-template-columns: 1fr; } }
+.vm-box { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.vm-box.wide { grid-column: 1 / -1; }
+.vm-box h3 { margin: 0; padding: 10px 16px; font-size: 13px; border-bottom: 1px solid var(--line); background: var(--elevated); }
+.vm-box .facts dt, .vm-box .facts dd { padding: 7px 14px; }
+.vm-box table td, .vm-box table th { padding: 7px 14px; font-size: 12.5px; }
+.vm-checkpoint-new { display: flex; gap: 8px; margin-bottom: 12px; }
+.vm-checkpoint-new input { flex: 1; background: var(--elevated); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; height: 34px; padding: 0 10px; font: inherit; font-size: 13px; }
+.card.collapsible .card-head { justify-content: flex-start; gap: 8px; }
+.card.collapsible .card-head h2 { margin-right: auto; }
+.collapse-toggle { width: 28px; height: 28px; margin-left: 6px; }
+.collapse-toggle svg { transition: transform .15s; }
+.card.collapsed > :not(.card-head) { display: none; }
+.card.collapsed .card-head { border-bottom: none; }
+.card.collapsed .collapse-toggle svg { transform: rotate(180deg); }
+
+/* Seitenleiste nach Vorlage (0.19.0) */
+.sidebar { position: sticky; }
+.side-collapse {
+    position: absolute; top: 64px; right: -11px; z-index: 5; width: 22px; height: 22px; padding: 0; border-radius: 50%;
+    display: grid; place-items: center; background: var(--panel); border: 1px solid var(--line); color: var(--faint); cursor: pointer;
+}
+.side-collapse:hover { color: var(--ink); background: var(--elevated); }
+.side-collapse svg { width: 13px; height: 13px; transition: transform .15s; }
+.side-nav { padding: 8px 10px 12px; }
+.nav-group { margin-bottom: 6px; }
+button.nav-section {
+    display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; margin: 0 0 2px; padding: 0 10px;
+    background: none; border: 0; border-radius: 6px; cursor: pointer; font: inherit; font-size: 10.5px; font-weight: 650;
+    text-transform: uppercase; letter-spacing: .07em; color: var(--faint); text-align: left;
+}
+button.nav-section:hover { color: var(--muted); }
+.nav-section-icon svg { width: 14px; height: 14px; }
+.nav-section .nav-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-caret { width: 13px !important; height: 13px !important; transition: transform .15s; }
+.nav-group.closed .nav-caret { transform: rotate(-90deg); }
+.nav-group.closed .nav-items { display: none; }
+.side-nav a, .nav-soon { padding-left: 14px; }
+.nav-soon {
+    display: flex; align-items: center; gap: 10px; height: 32px; padding-right: 10px; margin-bottom: 2px; border-radius: 8px;
+    color: var(--faint); font-size: 13px; font-weight: 500; cursor: default; opacity: .75;
+}
+.nav-soon .nav-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-soon .soon { font-size: 9.5px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--faint); }
+.recent-item { display: flex; align-items: center; gap: 2px; border-radius: 8px; }
+.recent-item:hover { background: color-mix(in srgb, var(--elevated) 60%, transparent); }
+.recent-item.active { background: var(--elevated); }
+.side-nav .recent-link { flex: 1; min-width: 0; height: 40px; margin: 0; background: none !important; }
+.side-nav .recent-link::before { display: none; }
+.recent-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.recent-name { font-size: 12.5px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-sub { font-size: 10.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-btn { width: 22px; height: 22px; padding: 0; display: grid; place-items: center; border: 0; background: none; color: var(--faint); border-radius: 6px; cursor: pointer; opacity: 0; }
+.recent-btn svg { width: 13px; height: 13px; }
+.recent-item:hover .recent-btn, .recent-btn.on, .recent-btn:focus-visible { opacity: 1; }
+.recent-btn:hover { color: var(--ink); background: var(--elevated); }
+.recent-btn.on { color: var(--brand-hi); }
+.side-install { width: 100%; justify-content: center; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+
+/* Eingeklappte Leiste: nur Symbole */
+@media (min-width: 861px) {
+    .side-collapsed .sidebar { width: 64px; }
+    .side-collapsed .side-collapse svg { transform: rotate(180deg); }
+    .side-collapsed .brand { padding: 0; justify-content: center; }
+    .side-collapsed .brand > span, .side-collapsed .nav-label, .side-collapsed .nav-caret, .side-collapsed .soon,
+    .side-collapsed .account-text, .side-collapsed .account form, .side-collapsed .version, .side-collapsed .recent-btn { display: none; }
+    .side-collapsed .side-nav { padding: 8px 8px 12px; }
+    .side-collapsed button.nav-section { justify-content: center; padding: 0; height: 18px; }
+    .side-collapsed .nav-section-icon { display: none; }
+    .side-collapsed button.nav-section::after { content: ""; width: 24px; border-top: 1px solid var(--line); }
+    .side-collapsed .nav-group.closed .nav-items { display: block; }
+    .side-collapsed .side-nav a, .side-collapsed .nav-soon { justify-content: center; padding: 0; }
+    .side-collapsed .recent-item { justify-content: center; }
+    .side-collapsed .side-nav .recent-link { flex: none; width: 48px; justify-content: center; padding: 0; }
+    .side-collapsed .side-install { padding: 0; height: 36px; }
+    .side-collapsed .account { justify-content: center; padding: 6px 0; }
+}
+@media (max-width: 860px) { .side-collapse { display: none; } }
+
+/* Dialog „Agent installieren“ */
+.install-modal { width: min(720px, calc(100vw - 32px)); }
+.install-modal .modal-body { max-height: calc(100vh - 48px); overflow: auto; }
+.install-section { display: flex; flex-direction: column; gap: 8px; }
+.install-section h3, .install-result h3 { margin: 0; font-size: 13px; }
+.install-section .fine { margin: 0; }
+.install-os { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.install-os label { position: relative; }
+.install-os input { position: absolute; opacity: 0; }
+.install-os span {
+    display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 8px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--elevated); cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted);
+}
+.install-os span svg { width: 22px; height: 22px; }
+.install-os input:checked + span { border-color: var(--brand); background: var(--brand-soft); color: var(--ink); box-shadow: 0 0 0 1px var(--brand); }
+.install-os input:focus-visible + span { outline: 2px solid var(--brand-hi); outline-offset: 2px; }
+.install-note { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+.install-note svg { color: var(--brand-hi); margin-top: 1px; }
+.install-note.warn { border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
+.install-days { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.install-days input { width: 110px; background: var(--elevated); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; height: 34px; padding: 0 10px; font: inherit; }
+.install-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.install-buttons .button { justify-content: center; display: flex; align-items: center; gap: 8px; height: 40px; }
+.install-result { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--elevated) 50%, transparent); }
+.install-result h3 { display: flex; align-items: center; gap: 8px; }
+.install-result h3 svg { color: var(--ok); }
+.install-result h4 { margin: 0; font-size: 12.5px; }
+.install-result p { margin: 0; }
+.install-box { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.install-field { display: grid; grid-template-columns: 96px 1fr auto; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.install-field code { display: block; padding: 6px 8px; border-radius: 6px; background: var(--elevated); color: var(--ink); font-size: 11.5px; overflow-x: auto; white-space: nowrap; }
+.icon-button.copied { color: var(--ok); }
+.install-details { display: flex; flex-direction: column; gap: 8px; }
+.install-details > summary { cursor: pointer; font-size: 12.5px; color: var(--muted); margin-bottom: 8px; }
+.install-details[open] > * + * { margin-top: 8px; }
+.install-script-head { display: flex; align-items: center; gap: 8px; }
+.install-script-head h4 { flex: 1; }
+.install-script { margin: 0; max-height: 260px; overflow: auto; padding: 10px 12px; border-radius: 8px; background: var(--elevated); font-size: 11.5px; line-height: 1.5; white-space: pre; }
+.button.small { height: 28px; padding: 0 10px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
+.sidebar .side-nav a, .sidebar .nav-soon { height: 30px; }

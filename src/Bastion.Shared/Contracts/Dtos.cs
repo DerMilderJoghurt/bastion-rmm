@@ -35,11 +35,15 @@ public sealed record InventoryDto(
 /// <param name="RebootPending">Das System wartet auf einen Neustart (z. B. nach Updates).</param>
 /// <param name="RebootReasons">Woran der ausstehende Neustart erkannt wurde.</param>
 /// <param name="Problems">Warnungen und Fehler, die sich im Beobachtungsfenster wiederholt haben.</param>
+/// <param name="HyperV">Hyper-V-Rolle installiert (Dienst vmms vorhanden; ab 0.19.0).</param>
+/// <param name="Server">Windows Server (Rollen und Features abfragbar; ab 0.19.0).</param>
 public sealed record AgentHealthDto(
     string? WindowsUpdate,
     bool? RebootPending,
     IReadOnlyList<string>? RebootReasons,
-    IReadOnlyList<AgentProblemDto>? Problems);
+    IReadOnlyList<AgentProblemDto>? Problems,
+    bool? HyperV = null,
+    bool? Server = null);
 
 /// <summary>Wiederkehrende Warnung oder wiederkehrender Fehler aus dem Agent-Log.</summary>
 public sealed record AgentProblemDto(string Level, string Source, string Message, int Count, DateTimeOffset LastUtc);
@@ -132,6 +136,19 @@ public static class AgentActions
     /// <summary>Dienst steuern: Args name, op (start, stop, restart).</summary>
     public const string ServiceControl = "svc.control";
 
+    /// <summary>Installierte Anwendungen. Output: JSON-Liste von <see cref="SoftwareDto"/>.</summary>
+    public const string Software = "sw.list";
+    /// <summary>Anwendung still deinstallieren: Args id (aus <see cref="SoftwareDto.Id"/>).</summary>
+    public const string SoftwareUninstall = "sw.uninstall";
+    /// <summary>Installierte Rollen und Features. Output: JSON-Liste von <see cref="RoleDto"/>.</summary>
+    public const string Roles = "roles.list";
+    /// <summary>Virtuelle Maschinen. Output: JSON-Liste von <see cref="VmDto"/>.</summary>
+    public const string HyperVList = "hv.list";
+    /// <summary>Details einer VM: Args id. Output: JSON <see cref="VmDetailDto"/>.</summary>
+    public const string HyperVDetail = "hv.detail";
+    /// <summary>VM steuern: Args id, op (start, stop, shutdown, pause, resume, save, checkpoint, restore, deletecheckpoint), name, checkpoint.</summary>
+    public const string HyperVAction = "hv.action";
+
     /// <summary>Höchstens so viel Text in einer Antwort (SignalR-Nachrichten sind auf 256 KB begrenzt).</summary>
     public const int MaxOutputChars = 200_000;
 }
@@ -150,6 +167,24 @@ public sealed record RegistryKeyDto(string Path, IReadOnlyList<string> SubKeys, 
 
 /// <summary>Ein laufender Prozess. Cpu in Prozent der Gesamtleistung aller Kerne.</summary>
 public sealed record ProcessDto(int Pid, string Name, double Cpu, long Memory, string? User, int Session);
+
+/// <summary>Installierte Anwendung. Source: msi, msi32, exe, exe32, dpkg, rpm. Scope: machine oder user.</summary>
+public sealed record SoftwareDto(string Id, string Name, string? Version, string? Publisher, string? Location, string Source, string Scope,
+    string? User, DateOnly? Installed, long? SizeBytes, bool CanUninstall);
+
+/// <summary>Rolle, Rollendienst oder Feature (Windows Server) bzw. optionales Windows-Feature. Type: role, roleservice, feature.</summary>
+public sealed record RoleDto(string Name, string DisplayName, string Type, string? Parent);
+
+/// <summary>Virtuelle Maschine. State: running, off, paused, saved, starting, stopping, other. Uptime in Sekunden.</summary>
+public sealed record VmDto(string Id, string Name, string State, int Cpu, long MemoryAssigned, long MemoryDemand, long Uptime, int Checkpoints);
+
+public sealed record VmNetworkDto(string Name, string? Switch, IReadOnlyList<string> Addresses, string? Mac, int? Vlan);
+public sealed record VmDiskDto(string Path, string Controller, string? Type, string? Format, long Size, long Used);
+public sealed record VmCheckpointDto(string Id, string Name, DateTimeOffset? Created, string? Parent);
+
+public sealed record VmDetailDto(VmDto Vm, string? GuestOs, string? GuestName, int Generation, string? Version, string? Integration,
+    string? AutoStart, int Processors, long MemoryStartup, bool DynamicMemory, long MemoryMin, long MemoryMax,
+    IReadOnlyList<VmNetworkDto> Network, IReadOnlyList<VmDiskDto> Disks, IReadOnlyList<VmCheckpointDto> Checkpoints);
 
 /// <summary>Auslastung des Geräts. Raten in Bytes pro Sekunde, -1 = unbekannt.</summary>
 public sealed record SystemLoadDto(double Cpu, long MemoryUsed, long MemoryTotal, long DiskRead, long DiskWrite, long NetReceive, long NetSend);

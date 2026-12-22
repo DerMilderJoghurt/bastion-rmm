@@ -3,6 +3,24 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.19.0] - 2026-12-22
+
+### Neu
+- Reiter „Software“: alle installierten Anwendungen mit Version, Hersteller, Installationsdatum, Größe und Quelle (MSI oder Setup, 32/64 Bit), auch die nur für einen angemeldeten Benutzer installierten. Suchen, filtern, sortieren und still deinstallieren (MSI per msiexec, sonst über den stillen Deinstallationsbefehl des Herstellers). Unter Linux die Pakete aus dpkg bzw. rpm (nur Anzeige).
+- Reiter „Rollen“ (nur bei Windows Servern): installierte Rollen, Rollendienste und Features, filterbar nach Art.
+- Reiter „Hyper-V“ (nur wenn die Rolle installiert ist): alle VMs mit Status, CPU, Arbeitsspeicher, Laufzeit und Prüfpunkten. Starten, Herunterfahren, Ausschalten, Anhalten, Fortsetzen und Zustand speichern. Ein Klick auf eine VM öffnet den Detaildialog mit „Übersicht“ (System mit Gastsystem und FQDN, Generation, Konfigurationsversion, Integrationsdienste, automatische Startaktion; Prozessor; Arbeitsspeicher mit dynamischem Speicher; Netzwerk mit Switch, IPs, MAC und VLAN; Festplatten mit Typ, Größe und Belegung) und „Prüfpunkte“ (anlegen, zurücksetzen, löschen).
+- „Agent installieren“ unten in der Seitenleiste: Dialog mit Betriebssystem, Kunde, Standort und Gültigkeit des Tokens (1 bis 365 Tage). „Installer herunterladen“ liefert ein fertiges Skript, „Skript anzeigen“ zeigt Einzeiler, Skript-Adresse, Token, Server und das ganze Skript. Das Skript lädt den passenden Agent, prüft die SHA-256-Prüfsumme, meldet das Gerät am gewählten Standort an und richtet den Dienst ein. Unter Windows fordert es fehlende Administratorrechte selbst per Benutzerkontensteuerung an.
+- Befristete Installations-Tokens gelten nur für ihren Standort. Die Seite „Installations-Tokens“ listet alle gültigen Tokens mit Ablauf und Zahl der angemeldeten Geräte, sie lassen sich dort widerrufen.
+- Seitenleiste neu gegliedert in „Überblick“, „Kunden & Geräte“, „Automation“ und „Verwaltung“. Die Gruppen lassen sich einklappen, die ganze Leiste über den Pfeil am Rand auf Symbole verkleinern. Geplante Bereiche stehen schon drin und sind als „folgt“ markiert.
+- „Zuletzt verwendete Geräte“ in der Seitenleiste, zum Anheften und Entfernen (wird im Browser gespeichert).
+- Die Karte „Verfügbarkeit“ lässt sich über den Pfeil rechts einklappen, der Browser merkt sich den Zustand.
+- Neue Rechte „Software ansehen“, „Software deinstallieren“, „Rollen und Features ansehen“, „Hyper-V ansehen“, „Hyper-V steuern“ und „Hyper-V-Prüfpunkte verwalten“. Deinstallationen, VM-Aktionen, Prüfpunkte und Installations-Tokens stehen im Protokoll.
+
+### Hinweise
+- Die neuen Rechte haben zunächst nur Administratoren (Vollzugriff). Anderen Gruppen unter Benutzer → Gruppen zuweisen.
+- Die Reiter „Rollen“ und „Hyper-V“ erscheinen, sobald ein Agent mit 0.19.0 seine nächste Inventarisierung gemeldet hat (stündlich und bei jeder Verbindung, sofort über „Jetzt inventarisieren“ im „…“-Menü).
+- Neue Tabelle install_tokens, die Migration läuft beim Start automatisch.
+
 ## [0.18.0] - 2026-12-22
 
 ### Neu

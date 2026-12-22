@@ -56,4 +56,20 @@ public static class DeviceHealth
                 && !string.Equals(a, p, StringComparison.OrdinalIgnoreCase)) reasons.Add("Umbenennung");
         }
     }
+
+    /// <summary>Hyper-V-Rolle installiert (Dienst „vmms“ existiert); null außerhalb von Windows.</summary>
+    public static bool? HyperV()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        using var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\vmms");
+        return k is not null;
+    }
+
+    /// <summary>Windows Server (ProductType ServerNT oder LanmanNT); null außerhalb von Windows.</summary>
+    public static bool? IsServer()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        using var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\ProductOptions");
+        return k?.GetValue("ProductType") is string t && !string.Equals(t, "WinNT", StringComparison.OrdinalIgnoreCase);
+    }
 }
