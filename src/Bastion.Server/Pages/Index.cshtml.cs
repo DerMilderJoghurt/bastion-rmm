@@ -17,7 +17,7 @@ namespace Bastion.Server.Pages;
 /// Geräteübersicht (ab 0.26.0 nach Vorlage): Schnellfilter, Spaltenfilter, Sortierung, Seiten und Aktionen für
 /// markierte Geräte. Die Tabelle baut wwwroot/js/devices.js aus den Zeilen, die der Server als JSON mitgibt.
 /// </summary>
-public sealed class IndexModel(
+public sealed partial class IndexModel(
     BastionDbContext db,
     AgentConnectionTracker tracker,
     IOptions<BastionOptions> options,
@@ -37,7 +37,7 @@ public sealed class IndexModel(
         Guid Id, string Name, IReadOnlyList<string> Tags, string? Customer, Guid? CustomerId, string? Site, Guid? SiteId,
         string? User, string? Class, bool Online, bool Maintenance, bool Removing, string Os, string? Ip, string? PublicIp,
         string Agent, bool Outdated, int Problems, DateTimeOffset? Seen, int? Updates = null,
-        string Platform = "", IReadOnlyList<string>? Acts = null);
+        string Platform = "", IReadOnlyList<string>? Acts = null, IReadOnlyDictionary<string, string>? X = null);
 
     /// <summary>Aktionen im Rechtsklickmenü und das Recht dafür (pro Kunde geprüft).</summary>
     private static readonly (string Key, string Permission)[] RowActions =
@@ -57,6 +57,8 @@ public sealed class IndexModel(
     public string Filter { get; private set; } = "";
     /// <summary>Filter-Vorlagen des Benutzers (Profil).</summary>
     public IReadOnlyList<Recent.DeviceViews.View> Views { get; private set; } = [];
+    /// <summary>Gewählte Spalten (Profil); null = Standard.</summary>
+    public IReadOnlyList<string>? Columns { get; private set; }
     public string? FilterLabel { get; private set; }
     public bool CanSeeUnassigned { get; private set; }
 
@@ -75,7 +77,11 @@ public sealed class IndexModel(
             return Redirect(target);
         }
         await LoadAsync(access, customer, site, ct);
-        if (userAccess.UserId is { } uid) Views = await Recent.DeviceViews.LoadAsync(db, uid, ct);
+        if (userAccess.UserId is { } uid)
+        {
+            Views = await Recent.DeviceViews.LoadAsync(db, uid, ct);
+            Columns = Recent.DeviceViews.ParseColumns(await db.Users.AsNoTracking().Where(u => u.Id == uid).Select(u => u.DeviceColumnsJson).FirstOrDefaultAsync(ct));
+        }
         return Page();
     }
 
@@ -131,6 +137,8 @@ public sealed class IndexModel(
         }
 
         var agents = await query.ToListAsync(ct);
+        var extras = await ExtraColumns.LoadAsync(db, agents, ct);
+        CustomColumns = extras.Catalog;
         var now = DateTimeOffset.UtcNow;
         var cutoff = now - options.Value.OfflineAfter;
         Devices = agents
@@ -143,7 +151,8 @@ public sealed class IndexModel(
                     tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, a.InMaintenance(now), a.RemovalRequestedUtc != null,
                     a.OsDescription, LanIp(a.NetworkJson), a.LastRemoteIp, a.AgentVersion, IsOutdated(a.AgentVersion), ProblemCount(a.HealthJson),
                     a.LastSeenUtc, UpdateCount(a.HealthJson), a.OsPlatform,
-                    RowActions.Where(x => access.Has(x.Permission, s?.CustomerId)).Select(x => x.Key).ToList());
+                    RowActions.Where(x => access.Has(x.Permission, s?.CustomerId)).Select(x => x.Key).ToList(),
+                    extras.Values(a, s?.CustomerId));
             })
             .OrderByDescending(d => d.Online).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();

@@ -1800,3 +1800,18 @@ a.brand { height: 60px; }
 .host-link { display: inline-flex; align-items: center; gap: 7px; }
 .host-link svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; color: var(--muted); flex: none; }
 .dev-table .dev-tags, .cust-table .cust-tags { margin-top: 5px; }
+/* Spalten anpassen (0.43.0) */
+.modal.cols-modal { width: min(560px, calc(100vw - 32px)); }
+.cols-modal .modal-body { max-height: calc(100vh - 60px); }
+.cols-body { overflow: auto; max-height: calc(100vh - 330px); display: flex; flex-direction: column; gap: 6px; padding-right: 4px; }
+.cols-body h3 { margin: 8px 0 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.cols-list { border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.cols-line { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink); cursor: pointer; }
+.cols-line:last-child { border-bottom: none; }
+.cols-line.fixed { cursor: default; color: var(--muted); }
+.cols-line input { width: 16px; height: 16px; accent-color: var(--brand); flex: none; }
+.cols-line .icon-button.small { width: 26px; height: 26px; font-size: 14px; }
+.cols-target { font-size: 9.5px; text-transform: uppercase; letter-spacing: .04em; padding: 0 6px; height: 17px; }
+.cols-actions { align-items: center; }
+.cols-list { flex: none; }
+.head-actions details.menu > summary.icon-button { width: 36px; height: 36px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); }

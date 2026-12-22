@@ -3,6 +3,16 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.43.0] - 2026-12-22
+
+### Added
+- Device list: "…" menu with **Columns** and **Export (CSV)**.
+  - "Customize columns" chooses which columns appear and in which order. The choice is stored in the user profile and applies on every computer.
+  - New columns: DNS host name, customer number, contact, manufacturer, model, serial number, OS version, CPU, RAM, MAC address, domain, created, boot time, uptime, reboot required, scheduled restart, agent health, tags and notes.
+  - Custom fields are added as columns automatically, grouped by category. The effective value applies (device before site before customer before default). Password fields are excluded.
+  - The CSV export (semicolon, UTF-8) contains exactly the visible columns and the filtered devices.
+- The device list search covers the visible columns.
+
 ## [0.42.1] - 2026-12-22
 
 ### Changed

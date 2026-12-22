@@ -35,6 +35,8 @@ public sealed class UserEntity
     public string? RecentDevicesJson { get; set; }
     /// <summary>Filter-Vorlagen der Geräteliste (ab 0.41.0): JSON [{"name":…,"state":{…},"scope":…}].</summary>
     public string? DeviceViewsJson { get; set; }
+    /// <summary>Gewählte Spalten der Geräteliste (ab 0.43.0): JSON ["customer","site",…,"cf:&lt;id&gt;"]; null = Standard.</summary>
+    public string? DeviceColumnsJson { get; set; }
 
     public List<UserGroupEntity> Groups { get; set; } = [];
     public List<PasskeyEntity> Passkeys { get; set; } = [];

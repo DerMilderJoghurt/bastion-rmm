@@ -19,6 +19,13 @@
             <summary class="button secondary">@Html.Raw(Ico("M6 3h12v18l-6-4-6 4z")) Vorlagen <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
             <div class="menu-list right" data-dev-views-list></div>
         </details>
+        <details class="menu" data-dev-more>
+            <summary class="icon-button" aria-label="Weitere Aktionen" data-tip="Spalten und Export">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
+            <div class="menu-list right">
+                <button type="button" class="menu-item" data-dev-columns-open>@Html.Raw(Ico("M4 5h4v14H4zM10 5h4v14h-4zM16 5h4v14h-4z")) Spalten</button>
+                <button type="button" class="menu-item" data-dev-export>@Html.Raw(Ico("M12 4v11M7 10l5 5 5-5M5 20h14")) Export (CSV)</button>
+            </div>
+        </details>
     </div>
 </div>
 
@@ -94,18 +101,8 @@
     <div class="table-scroll">
         <table class="devices dev-table">
             <thead>
-                <tr>
+                <tr data-dev-head>
                     <th class="sel"><input type="checkbox" data-sel-all aria-label="Alle auf dieser Seite markieren" /></th>
-                    <th data-col="name">Name</th>
-                    <th data-col="customer" data-filterable>Kunde</th>
-                    <th data-col="site" data-filterable>Standort</th>
-                    <th data-col="user" data-filterable>Letzter Benutzer</th>
-                    <th data-col="class" data-filterable>Klasse</th>
-                    <th data-col="status" data-filterable>Status</th>
-                    <th data-col="os" data-filterable>Betriebssystem</th>
-                    <th data-col="ip">IP-Adresse</th>
-                    <th data-col="agent" data-filterable>Agent</th>
-                    <th data-col="seen">Letzter Heartbeat</th>
                 </tr>
             </thead>
             <tbody data-dev-rows></tbody>
@@ -120,7 +117,24 @@
     </div>
 </section>
 <script type="application/json" id="devices-data">@Html.Raw(json)</script>
+<script type="application/json" id="devices-columns">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(new { chosen = Model.Columns, custom = Model.CustomColumns }, System.Text.Json.JsonSerializerOptions.Web))</script>
 <script type="application/json" id="devices-views">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Views, System.Text.Json.JsonSerializerOptions.Web))</script>
+
+<dialog class="modal cols-modal" id="dev-columns-dialog" aria-labelledby="dev-columns-title">
+    <div class="modal-body">
+        <div class="modal-head"><h2 id="dev-columns-title">Spalten anpassen</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
+        <p class="fine">Wähle, welche Spalten die Tabelle zeigt und in welcher Reihenfolge, auch eigene Felder. Die Auswahl gilt für dich auf jedem Rechner. Der CSV-Export übernimmt genau diese Spalten.</p>
+        <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+            <input type="search" placeholder="Spalte suchen …" data-cols-search aria-label="Spalte suchen" /></label>
+        <div class="cols-body" data-cols-body></div>
+        <div class="modal-actions cols-actions">
+            <button type="button" class="button ghost" data-cols-default>@Html.Raw(Ico("M3 12a9 9 0 1 0 3-6.7M3 4v5h5")) Standard wiederherstellen</button>
+            <span class="remote-spacer"></span>
+            <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
+            <button type="button" class="button" data-cols-apply>Übernehmen</button>
+        </div>
+    </div>
+</dialog>
 
 <dialog class="modal" id="bulk-maint-dialog" aria-labelledby="bulk-maint-title">
     <form method="dialog" class="modal-body" data-bulk-form="maintenance">

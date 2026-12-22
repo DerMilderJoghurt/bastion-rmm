@@ -3,6 +3,16 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.43.0] - 2026-12-22
+
+### Neu
+- Geräteliste: „…“-Menü mit **Spalten** und **Export (CSV)**.
+  - „Spalten anpassen“ legt fest, welche Spalten in welcher Reihenfolge erscheinen. Die Auswahl liegt im Benutzerprofil und gilt auf jedem Rechner.
+  - Neue Spalten: DNS-Hostname, Kundennummer, Ansprechpartner, Hersteller, Modell, Seriennummer, OS-Version, CPU, RAM, MAC-Adresse, Domäne, Angelegt am, Systemstartzeit, Betriebszeit, Neustart benötigt, Geplanter Neustart, Agent-Zustand, Tags und Notizen.
+  - Eigene Felder kommen automatisch als Spalten dazu, gruppiert nach Kategorie. Es gilt der wirksame Wert (Gerät vor Standort vor Kunde vor Standard). Kennwort-Felder sind ausgenommen.
+  - Der CSV-Export (Semikolon, UTF-8) enthält genau die eingeblendeten Spalten und die gefilterten Geräte.
+- Die Suche in der Geräteliste durchsucht die eingeblendeten Spalten.
+
 ## [0.42.1] - 2026-12-22
 
 ### Geändert

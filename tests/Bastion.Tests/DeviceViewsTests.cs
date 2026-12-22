@@ -28,4 +28,13 @@ public class DeviceViewsTests
         Assert.Equal("c:x", back[0].Scope);
         Assert.Single(DeviceViews.Delete(back, "SERVER"));
     }
+
+    [Fact]
+    public void Columns_OnlyKnownKeyShapes()
+    {
+        var id = Guid.NewGuid();
+        var cols = DeviceViews.CleanColumns(["customer", "site", "customer", "cf:" + id, "cf:kaputt", "<script>", "ram"]);
+        Assert.Equal(["customer", "site", "cf:" + id, "ram"], cols);
+        Assert.Null(DeviceViews.ParseColumns("{kaputt"));
+    }
 }
