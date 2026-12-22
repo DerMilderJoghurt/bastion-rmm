@@ -74,5 +74,46 @@
         menu.style.left = `${Math.max(0, left)}px`;
     }));
     document.addEventListener('click', e => { if (!menu.contains(e.target)) menu.hidden = true; });
+    // Mehrfachauswahl (ab 0.38.0): Kästchen, „alle sichtbaren“, gemeinsam widerrufen oder entfernen.
+    const boxes = () => [...root.querySelectorAll('[data-tok-sel]')];
+    const selAll = $('[data-tok-sel-all]'), bulk = $('[data-tok-bulk]');
+    function syncSel() {
+        const chosen = boxes().filter(b => b.checked);
+        const shown = boxes().filter(b => !b.closest('tr').hidden);
+        bulk.hidden = chosen.length === 0;
+        $('[data-tok-sel-count]').textContent = `${chosen.length} ausgewählt`;
+        const active = chosen.filter(b => b.dataset.active === '1').length, inactive = chosen.length - active;
+        const rv = root.querySelector('[data-tok-bulk-op="revoke"]'), del = root.querySelector('[data-tok-bulk-op="delete"]');
+        rv.disabled = !active; rv.querySelector('span').textContent = `Widerrufen (${active})`;
+        del.disabled = !inactive; del.querySelector('span').textContent = `Entfernen (${inactive})`;
+        selAll.checked = shown.length > 0 && shown.every(b => b.checked);
+        selAll.indeterminate = !selAll.checked && shown.some(b => b.checked);
+        boxes().forEach(b => b.closest('tr').classList.toggle('selected', b.checked));
+    }
+    root.addEventListener('change', e => { if (e.target.matches('[data-tok-sel]')) syncSel(); });
+    selAll.addEventListener('change', () => { boxes().filter(b => !b.closest('tr').hidden).forEach(b => b.checked = selAll.checked); syncSel(); });
+    $('[data-tok-sel-clear]').addEventListener('click', () => { boxes().forEach(b => b.checked = false); syncSel(); });
+    root.querySelectorAll('[data-tok-bulk-op]').forEach(btn => btn.addEventListener('click', async () => {
+        const op = btn.dataset.tokBulkOp;
+        const ids = boxes().filter(b => b.checked && (b.dataset.active === '1') === (op === 'revoke')).map(b => b.value);
+        if (!ids.length) return;
+        const n = ids.length === 1 ? '1 Token' : `${ids.length} Tokens`;
+        const ok = await window.bastionConfirm(op === 'revoke'
+            ? `${n} widerrufen? Skripte mit diesen Tokens funktionieren danach nicht mehr.`
+            : `${n} entfernen?`);
+        if (!ok) return;
+        const form = document.querySelector('[data-tok-bulk-form]');
+        form.querySelector('[name=op]').value = op;
+        form.querySelectorAll('[name=ids]').forEach(i => i.remove());
+        for (const id of ids) { const i = document.createElement('input'); i.type = 'hidden'; i.name = 'ids'; i.value = id; form.append(i); }
+        form.submit();
+    }));
+    // Klick auf die Zeile (nicht auf Knöpfe) schaltet das Kästchen um.
+    root.querySelector('[data-tok-rows]').addEventListener('click', e => {
+        if (e.target.closest('button, a, input, form')) return;
+        const cb = e.target.closest('tr')?.querySelector('[data-tok-sel]');
+        if (cb) { cb.checked = !cb.checked; syncSel(); }
+    });
     render();
+    syncSel();
 })();

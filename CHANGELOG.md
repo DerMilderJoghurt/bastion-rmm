@@ -3,6 +3,14 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.38.0] - 2026-12-22
+
+### Neu
+- Installations-Tokens: Mehrfachauswahl per Kästchen (auch per Klick auf die Zeile, Kopf-Kästchen markiert alle sichtbaren). Die Leiste neben der Suche widerruft alle markierten aktiven Tokens oder entfernt alle markierten ungültigen auf einmal, jeweils mit Rückfrage. Nur Tokens, für die das Recht besteht, sind markierbar.
+
+### Behoben
+- Die Spaltenköpfe der Token-Tabelle brechen nicht mehr um.
+
 ## [0.37.0] - 2026-12-22
 
 ### Geändert

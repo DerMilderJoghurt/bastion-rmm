@@ -35,10 +35,18 @@
     <div class="tokens-filter">
         <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
             <input type="search" placeholder="Suchen" data-tok-search aria-label="Suchen" /></label>
+        <div class="tok-bulk" data-tok-bulk hidden>
+            <span class="fine" data-tok-sel-count></span>
+            <button type="button" class="button secondary small danger-text" data-tok-bulk-op="revoke"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M5.6 5.6l12.8 12.8" /></svg> <span>Widerrufen</span></button>
+            <button type="button" class="button secondary small" data-tok-bulk-op="delete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg> <span>Entfernen</span></button>
+            <button type="button" class="link-button" data-tok-sel-clear>Auswahl aufheben</button>
+        </div>
     </div>
+    <form method="post" asp-page-handler="Bulk" hidden data-tok-bulk-form><input type="hidden" name="op" /></form>
     <div class="table-scroll tokens-scroll">
         <table class="devices live-table tokens-table">
             <thead><tr>
+                <th class="sel"><input type="checkbox" data-tok-sel-all aria-label="Alle sichtbaren markieren" /></th>
                 <th data-sort="prefix">Token</th>
                 <th data-sort="customer">Kunde <button type="button" class="col-filter" data-filter-col="customer" aria-label="Nach Kunde filtern" data-tip="Filtern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8z" /></svg></button></th>
                 <th data-sort="site">Standort <button type="button" class="col-filter" data-filter-col="site" aria-label="Nach Standort filtern" data-tip="Filtern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8z" /></svg></button></th>
@@ -54,6 +62,7 @@
                     var st = statusText[r.Status];
                     <tr data-prefix="@r.Prefix" data-customer="@r.Customer" data-site="@r.Site" data-os="@r.Os" data-expires="@(r.Unlimited ? "9999" : r.ExpiresUtc.ToString("o"))"
                         data-uses="@r.Enrollments" data-status="@st.Text" data-by="@r.CreatedBy">
+                        <td class="sel">@if (r.CanChange) { <input type="checkbox" data-tok-sel value="@r.Id" data-active="@(r.Status == "active" ? "1" : "0")" aria-label="@r.Prefix markieren" /> }</td>
                         <td class="mono fine" title="Erstellt @Local(r.CreatedUtc) von @r.CreatedBy">@r.Prefix</td>
                         <td>@r.Customer</td>
                         <td>@r.Site</td>

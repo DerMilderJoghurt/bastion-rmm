@@ -3,6 +3,14 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.38.0] - 2026-12-22
+
+### Added
+- Install tokens: multi-select with checkboxes (also by clicking the row; the header checkbox selects all visible). The bar next to the search revokes all selected active tokens or removes all selected invalid ones at once, each after confirmation. Only tokens the user may change can be selected.
+
+### Fixed
+- The token table's column headers no longer wrap.
+
 ## [0.37.0] - 2026-12-22
 
 ### Changed

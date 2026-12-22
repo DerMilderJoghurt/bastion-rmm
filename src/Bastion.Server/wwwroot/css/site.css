@@ -1704,3 +1704,11 @@ html:not(.side-collapsed) .side-nav a.active::before { left: -11px; height: 20px
     .admin-grid { grid-template-columns: 1fr; }
     .admin-nav { position: static; flex-direction: row; flex-wrap: wrap; }
 }
+
+/* 0.38.0: Mehrfachauswahl bei den Installations-Tokens */
+.tokens-filter { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.tok-bulk { display: flex; align-items: center; gap: 8px; }
+.tok-bulk [data-tok-sel-count] { color: var(--muted); margin-right: 4px; }
+.tokens-table tbody tr.selected td { background: var(--brand-soft); }
+.tokens-table tbody tr { cursor: default; }
+.tokens-table th { white-space: nowrap; }

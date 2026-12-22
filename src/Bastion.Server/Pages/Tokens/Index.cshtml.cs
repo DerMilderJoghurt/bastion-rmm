@@ -60,6 +60,36 @@ public sealed class IndexModel(UserAccess userAccess, BastionDbContext db, Audit
         return RedirectToPage();
     }
 
+    /// <summary>Mehrere Tokens auf einmal widerrufen (nur aktive) oder entfernen (nur ungültige; ab 0.38.0).</summary>
+    public async Task<IActionResult> OnPostBulkAsync(string? op, Guid[] ids, CancellationToken ct)
+    {
+        if (op is not ("revoke" or "delete") || ids.Length == 0) return BadRequest();
+        var access = await userAccess.GetAsync(ct);
+        var now = time.GetUtcNow();
+        var tokens = await db.InstallTokens.Include(t => t.Site).ThenInclude(s => s!.Customer)
+            .Where(t => ids.Contains(t.Id)).ToListAsync(ct);
+        var allowed = tokens.Where(t => access.Has(Permissions.TokensRenew, t.Site!.CustomerId)).ToList();
+        var done = 0;
+        foreach (var t in allowed)
+        {
+            var active = Bastion.Server.Customers.InstallTokens.Status(t, now) == "active";
+            if (op == "revoke" && active) { t.RevokedUtc = now; done++; }
+            else if (op == "delete" && !active) { db.InstallTokens.Remove(t); done++; }
+        }
+        await db.SaveChangesAsync(ct);
+        if (done > 0)
+        {
+            var prefixes = string.Join(", ", allowed.Take(20).Select(t => t.TokenPrefix + "…"));
+            await audit.WriteAsync(op == "revoke" ? "install.token.revoke" : "install.token.delete", "", $"{done} Tokens: {prefixes}", ct);
+        }
+        var skipped = ids.Length - done;
+        Message = (op == "revoke"
+            ? done == 1 ? "1 Token widerrufen." : $"{done} Tokens widerrufen."
+            : done == 1 ? "1 Token entfernt." : $"{done} Tokens entfernt.")
+            + (skipped > 0 ? $" {skipped} übersprungen ({(op == "revoke" ? "nicht mehr aktiv" : "noch aktiv")} oder ohne Recht)." : "");
+        return RedirectToPage();
+    }
+
     public async Task<IActionResult> OnPostPurgeAsync(CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
