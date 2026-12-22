@@ -1,0 +1,82 @@
+# Dependabot schlägt neue Versionen als Pull Requests vor, je Bereich in einem gemeinsamen. Gemergt wird nur von Hand.
+#
+# Hauptversionen von .NET, PostgreSQL und den Paketen, die daran hängen, sind ausgenommen: .NET stellt man für das ganze
+# Projekt auf einmal um (TargetFramework, SDK, Images), und PostgreSQL startet mit den Daten der alten Hauptversion nicht.
+version: 2
+
+updates:
+  # C#: Server, Agent, Shared und Tests (über BastionRmm.slnx)
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: daily
+      time: "03:00"
+      timezone: Europe/Berlin
+    groups:
+      nuget:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.EntityFrameworkCore*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "System.Management"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Npgsql.EntityFrameworkCore.PostgreSQL"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "EFCore.NamingConventions"
+        update-types: ["version-update:semver-major"]
+
+  # Go: Bastion Connect
+  - package-ecosystem: gomod
+    directory: /src/Bastion.Connect
+    schedule:
+      interval: daily
+      time: "03:00"
+      timezone: Europe/Berlin
+    groups:
+      go:
+        patterns: ["*"]
+
+  # Basis-Images im Dockerfile
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: daily
+      time: "03:00"
+      timezone: Europe/Berlin
+    groups:
+      docker:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "dotnet/sdk"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "dotnet/aspnet"
+        update-types: ["version-update:semver-major"]
+
+  # Images in den Compose-Dateien (PostgreSQL, RustDesk-Server)
+  - package-ecosystem: docker-compose
+    directories: [/, /rustdesk]
+    schedule:
+      interval: daily
+      time: "03:00"
+      timezone: Europe/Berlin
+    groups:
+      docker-compose:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
+
+  # Actions in .github/workflows
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: daily
+      time: "03:00"
+      timezone: Europe/Berlin
+    groups:
+      github-actions:
+        patterns: ["*"]
