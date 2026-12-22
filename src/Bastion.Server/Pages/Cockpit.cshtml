@@ -34,6 +34,18 @@
     </a>
 }
 
+@if (Model.SoftwareUpdates is { } soft)
+{
+    <a class="cockpit-banner" href="/software-updates" data-tile="software-updates">
+        <span class="cockpit-banner-icon">@Html.Raw(Ico("M12 3v12M7 10l5 5 5-5M5 21h14"))</span>
+        <span>
+            <strong>@soft Software-Update@(soft == 1 ? "" : "s") ausstehend</strong>
+            <span class="muted">@Model.SoftwarePrograms Programme · @Model.SoftwareDevices @(Model.SoftwareDevices == 1 ? "Gerät" : "Geräte") (winget, Chocolatey, Homebrew) – zum Auswählen klicken</span>
+        </span>
+        @Html.Raw(Ico("M9 6l6 6-6 6"))
+    </a>
+}
+
 <div class="cockpit-tiles">
     <a class="ctile" href="/" data-tile="total">
         <div class="ctile-head"><span class="ctile-icon brand">@Html.Raw(Ico("M3 4h18v12H3zM8 20h8M12 16v4"))</span>Geräte gesamt</div>

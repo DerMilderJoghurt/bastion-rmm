@@ -73,6 +73,7 @@ public sealed record GpuDto(string Name, string? Driver, long? MemoryBytes);
 /// <param name="Server">Windows Server (Rollen und Features abfragbar; ab 0.19.0).</param>
 /// <param name="Docker">Docker läuft (Socket /var/run/docker.sock vorhanden; ab 0.22.0).</param>
 /// <param name="Proxmox">Proxmox VE Host (pvesh vorhanden; ab 0.22.0).</param>
+/// <param name="AppUpdateList">Ausstehende Software-Updates aus winget, Chocolatey und Homebrew (ohne Windows-/Linux-System-Updates; ab 0.42.0).</param>
 public sealed record AgentHealthDto(
     string? WindowsUpdate,
     bool? RebootPending,
@@ -83,7 +84,8 @@ public sealed record AgentHealthDto(
     bool? Docker = null,
     bool? Proxmox = null,
     int? OsUpdates = null,
-    int? AppUpdates = null);
+    int? AppUpdates = null,
+    IReadOnlyList<AppVersionDto>? AppUpdateList = null);
 
 /// <summary>Wiederkehrende Warnung oder wiederkehrender Fehler aus dem Agent-Log.</summary>
 public sealed record AgentProblemDto(string Level, string Source, string Message, int Count, DateTimeOffset LastUtc);

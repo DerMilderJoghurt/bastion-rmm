@@ -3,6 +3,13 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.42.0] - 2026-12-22
+
+### Added
+- "Pending software updates" page (/software-updates): on the left all programs from winget, Chocolatey and Homebrew with a newer version (source, device and customer count), filters for customer, search and software type, and an "online devices only" switch. On the right the affected devices with installed and available version; selected online devices can be updated directly ("install software" permission, one audit entry per device).
+- Cockpit: new "pending software updates" banner that opens this page. Windows and Linux system updates are not counted there.
+- The agent reports pending software updates with its inventory (at most 500 per device).
+
 ## [0.41.1] - 2026-12-22
 
 ### Fixed

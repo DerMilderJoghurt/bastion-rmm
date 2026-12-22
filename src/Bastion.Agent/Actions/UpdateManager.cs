@@ -75,6 +75,24 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger)
         return result;
     }
 
+    /// <summary>Höchstens so viele Software-Updates gehen ins Inventar.</summary>
+    public const int MaxAppUpdateList = 500;
+
+    /// <summary>
+    /// Ausstehende Software-Updates aus winget, Chocolatey und Homebrew für das Inventar (Seite „Ausstehende Software-Updates“);
+    /// null, solange noch nicht gesucht wurde. System-Updates (Windows Update, apt, dnf …) zählen nicht dazu.
+    /// </summary>
+    public IReadOnlyList<AppVersionDto>? AppUpdateList()
+    {
+        lock (_gate)
+            return _appsScanned is null ? null : SoftwareUpdates(_apps);
+    }
+
+    internal static List<AppVersionDto> SoftwareUpdates(IEnumerable<AppVersionDto> apps)
+        => apps.Where(a => a.Source is "winget" or "choco" or "brew" or "cask" && !string.IsNullOrEmpty(a.Available) && a.Available != a.Version)
+            .Select(a => a with { Description = null, Installed = null })
+            .Take(MaxAppUpdateList).ToList();
+
     public AgentActionResult State(IReadOnlyDictionary<string, string>? args = null)
     {
         // Beim ersten Öffnen gleich suchen; der Dialog „Software installieren“ braucht nur die Anwendungen.

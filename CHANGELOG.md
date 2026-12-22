@@ -3,6 +3,13 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.42.0] - 2026-12-22
+
+### Neu
+- Seite „Ausstehende Software-Updates“ (/software-updates): links alle Programme aus winget, Chocolatey und Homebrew mit neuerer Version (Quelle, Geräte- und Kundenzahl), Filter nach Kunde, Suche und Software-Typ, Schalter „Nur Online-Geräte“. Rechts die betroffenen Geräte mit installierter und verfügbarer Version; markierte Online-Geräte lassen sich direkt aktualisieren (Recht „Software installieren“, Protokoll-Eintrag je Gerät).
+- Cockpit: neue Leiste „Software-Updates ausstehend“, sie öffnet diese Seite. Windows- und Linux-System-Updates zählen dort nicht mit.
+- Der Agent meldet die ausstehenden Software-Updates mit dem Inventar (höchstens 500 je Gerät).
+
 ## [0.41.1] - 2026-12-22
 
 ### Behoben

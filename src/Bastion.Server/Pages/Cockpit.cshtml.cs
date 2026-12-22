@@ -33,6 +33,10 @@ public sealed class CockpitModel(BastionDbContext db, AgentConnectionTracker tra
     public int AppUpdates { get; private set; }
     public int UpdateDevices { get; private set; }
     public bool UpdatesKnown { get; private set; }
+    /// <summary>Software-Updates aus winget, Chocolatey und Homebrew (ab 0.42.0); null ohne Recht software.view.</summary>
+    public int? SoftwareUpdates { get; private set; }
+    public int SoftwarePrograms { get; private set; }
+    public int SoftwareDevices { get; private set; }
 
     /// <summary>Stundenwerte der letzten 24 Stunden: Beginn der Stunde (UTC) und Zahl der Geräte, die darin online waren.</summary>
     public IReadOnlyList<(DateTimeOffset Hour, int Online)> Heartbeats { get; private set; } = [];
@@ -46,7 +50,7 @@ public sealed class CockpitModel(BastionDbContext db, AgentConnectionTracker tra
         var now = DateTimeOffset.UtcNow;
         var cutoff = now - options.Value.OfflineAfter;
         var agents = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView)
-            .Select(a => new { a.Id, a.OsPlatform, a.DeviceType, a.DeviceTypeOverride, a.LastSeenUtc, a.CreatedUtc, a.MaintenanceUntilUtc, a.HealthJson, a.AgentVersion })
+            .Select(a => new { a.Id, a.SiteId, a.OsPlatform, a.DeviceType, a.DeviceTypeOverride, a.LastSeenUtc, a.CreatedUtc, a.MaintenanceUntilUtc, a.HealthJson, a.AgentVersion })
             .ToListAsync(ct);
         Total = agents.Count;
         foreach (var a in agents)
@@ -68,6 +72,23 @@ public sealed class CockpitModel(BastionDbContext db, AgentConnectionTracker tra
                 AppUpdates += h.AppUpdates ?? 0;
                 if ((h.OsUpdates ?? 0) + (h.AppUpdates ?? 0) > 0) UpdateDevices++;
             }
+        }
+        if (access.HasAny(Permissions.SoftwareView))
+        {
+            var softIds = access.CustomerIds(Permissions.SoftwareView);
+            var siteCustomers = softIds is null ? null : await db.Sites.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.CustomerId, ct);
+            var packages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var count = 0;
+            foreach (var a in agents)
+            {
+                if (softIds is not null && !(a.SiteId is { } sid && siteCustomers!.TryGetValue(sid, out var cid) && softIds.Contains(cid))) continue;
+                if (Health(a.HealthJson)?.AppUpdateList is not { Count: > 0 } list) continue;
+                SoftwareDevices++;
+                count += list.Count;
+                foreach (var app in list) packages.Add(app.Source + ":" + app.Id);
+            }
+            SoftwareUpdates = count;
+            SoftwarePrograms = packages.Count;
         }
         if (access.HasAny(Permissions.CustomersView))
             Customers = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersView).CountAsync(ct);
