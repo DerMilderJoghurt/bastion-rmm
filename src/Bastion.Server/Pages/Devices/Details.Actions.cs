@@ -76,7 +76,8 @@ public sealed partial class DetailsModel
         if (!tracker.IsConnected(id)) return Done(id, new(false, "Das Gerät ist offline."));
         await hub.Clients.Group(AgentHub.GroupFor(id)).RequestInventory();
         await audit.WriteAsync("device.inventory", agent.Hostname, ct: ct);
-        return Done(id, new(true, "Inventar angefordert. Die Seite zeigt es nach dem Neuladen in wenigen Sekunden."));
+        TempData["ReloadSoon"] = true;
+        return Done(id, new(true, "Inventar angefordert. Die Seite lädt die neuen Daten in wenigen Sekunden selbst."));
     }
 
     public async Task<IActionResult> OnPostPowerAsync(Guid id, string? mode, int delay, string? message, CancellationToken ct)

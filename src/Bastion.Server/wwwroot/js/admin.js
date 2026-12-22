@@ -25,11 +25,13 @@
         if (!res.ok) return { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
         return res.json();
     }
+    // Oben rechts; in offenen Dialogen bleibt die Meldung im Dialog (Dialoge liegen über allem).
     function toast(text, ok, where = root) {
+        if (where === root || !where.closest('dialog')) { window.bastionToast(text, ok ? 'ok' : 'error', ok ? 5000 : 8000); return; }
         where.querySelectorAll(':scope > .live-toast').forEach(t => t.remove());
         const n = el('div', 'notice live-toast ' + (ok ? 'ok-box' : 'error-box'), text);
         where.prepend(n);
-        setTimeout(() => n.remove(), ok ? 4000 : 9000);
+        setTimeout(() => n.remove(), ok ? 5000 : 9000);
     }
     function iconButton(label, path, fn, cls = '') {
         const b = el('button', 'icon-button ' + cls);
@@ -182,9 +184,9 @@
         if (!state) return;
         const avail = sortBy(state.available);
         $('[data-live-title]').textContent = `Verfügbare Updates (${avail.length})`;
-        $('[data-upd-meta]').textContent = [state.source ? `Quelle: ${state.source}` : '', state.scannedUtc ? `zuletzt gesucht ${fmtTime(state.scannedUtc)}` : 'noch nicht gesucht'].filter(Boolean).join(' · ');
+        $('[data-upd-meta]').textContent = [state.source ? `Quelle: ${[state.source, ...(state.managers || []).map(m => m === 'choco' ? 'Chocolatey' : m)].join(', ')}` : '', state.scannedUtc ? `zuletzt gesucht ${fmtTime(state.scannedUtc)}` : 'noch nicht gesucht'].filter(Boolean).join(' · ');
         $('[data-upd-reboot]').hidden = !state.rebootPending;
-        const cols = can.install ? 7 : 6;
+        const cols = can.install ? 8 : 7;
         rows.replaceChildren(...(avail.length ? avail.map(u => {
             const tr = el('tr');
             if (can.install) {
@@ -194,9 +196,16 @@
             }
             const title = el('td'); title.append(el('span', 'sw-name', u.title));
             if (u.rebootRequired) title.append(' ', el('span', 'badge warn', 'Neustart'));
+            if (u.newVersion) { const v = el('span', 'muted fine sw-path'); v.append(`Installiert: ${u.currentVersion || '?'} → `, el('span', 'badge info', u.newVersion)); title.append(v); }
             const sev = el('td'); if (u.severity) sev.append(el('span', 'badge ' + (SeverityCls[u.severity] ?? ''), SeverityText[u.severity] || u.severity)); else sev.textContent = '—';
             const st = el('td'); st.append(el('span', 'badge ' + (StatusCls[u.status] || ''), StatusText[u.status] || u.status));
-            tr.append(title, td(u.kb, 'mono fine'), td(u.category, 'muted'), sev, td(fmtBytes(u.sizeBytes), 'num'), st);
+            const act = el('td', 'live-actions');
+            if (can.install) {
+                const b = el('button', 'button secondary small', 'Aktualisieren'); b.type = 'button'; b.disabled = !!state.job;
+                b.addEventListener('click', () => updateOp('install', [u.id], u.title));
+                act.append(b);
+            }
+            tr.append(title, td(u.kb, 'mono fine'), td(u.category, 'muted'), sev, td(fmtBytes(u.sizeBytes), 'num'), st, act);
             return tr;
         }) : [emptyRow(cols, state.scannedUtc ? 'Keine Updates verfügbar. Das Gerät ist aktuell.' : 'Noch nicht gesucht.')]));
         const q = ($('[data-upd-history-filter]').value || '').toLowerCase();
@@ -241,12 +250,12 @@
         } catch (e) { setState(e.message, ''); }
         timer = setTimeout(loadUpdates, state?.job ? 3000 : 30000);
     }
-    async function updateOp(op) {
-        const ids = [...selected].filter(id => state.available.some(u => u.id === id));
-        if (op === 'install' && !confirm(ids.length ? `${ids.length} Updates installieren?` : `Alle ${state.available.length} verfügbaren Updates installieren?`)) return;
+    async function updateOp(op, only = null, name = '') {
+        const ids = only ?? [...selected].filter(id => state.available.some(u => u.id === id));
+        if (op === 'install' && !confirm(only ? `„${name}“ aktualisieren?` : ids.length ? `${ids.length} Updates installieren?` : `Alle ${state.available.length} verfügbaren Updates installieren?`)) return;
         const r = await post('Updates', { op, ids: ids.join(','), count: ids.length });
         toast(r.message, r.ok);
-        if (r.ok) selected.clear();
+        if (r.ok && !only) selected.clear();
         setTimeout(loadUpdates, 800);
     }
 

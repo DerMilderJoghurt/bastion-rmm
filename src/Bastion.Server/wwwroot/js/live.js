@@ -26,11 +26,7 @@
         if (!res.ok) return { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
         return res.json();
     }
-    function toast(text, ok) {
-        const n = el('div', 'notice live-toast ' + (ok ? 'ok-box' : 'error-box'), text);
-        root.prepend(n);
-        setTimeout(() => n.remove(), ok ? 4000 : 8000);
-    }
+    const toast = (text, ok) => window.bastionToast(text, ok ? 'ok' : 'error', ok ? 5000 : 8000);
     function sortBy(list) {
         const { key, dir } = sort;
         return list.slice().sort((a, b) => {

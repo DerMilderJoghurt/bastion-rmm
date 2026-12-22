@@ -19,8 +19,22 @@
     <span>@d.Hostname</span>
 </nav>
 
-@if (Model.Message is not null) { <div class="notice info">@Model.Message</div> }
-@if (TempData["ActionError"] is string actionError) { <div class="notice error-box">@actionError</div> }
+@if (Model.Message is not null) { <div class="notice info" data-toast="ok" data-toast-title="@Model.Device.Hostname">@Model.Message</div> }
+@if (TempData["ReloadSoon"] is true)
+{
+    <script>
+        // Nach „Jetzt inventarisieren“: neue Daten selbst nachladen, aber nicht mitten in einer Eingabe.
+        (() => {
+            const due = Date.now() + 8000;
+            const tick = () => {
+                const busy = document.querySelector('dialog[open]') || document.activeElement?.matches('input, textarea, select');
+                if (Date.now() >= due && !busy) location.reload(); else setTimeout(tick, 1000);
+            };
+            setTimeout(tick, 1000);
+        })();
+    </script>
+}
+@if (TempData["ActionError"] is string actionError) { <div class="notice error-box" data-toast="error" data-toast-title="@Model.Device.Hostname">@actionError</div> }
 @if (d.InMaintenance(DateTimeOffset.UtcNow))
 {
     <div class="notice maint-box">
@@ -182,7 +196,10 @@
                 {
                     <form method="post" asp-page-handler="Inventory"><button type="submit" class="menu-item" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z" /></svg> Jetzt inventarisieren</button></form>
                 }
-                <button type="button" class="menu-item" disabled data-tip="Folgt mit der Softwareverteilung"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></svg> Software installieren <span class="soon">folgt</span></button>
+                @if (Model.CanInstallSoftware)
+                {
+                    <button type="button" class="menu-item" data-apps-open disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></svg> Software installieren</button>
+                }
                 @if (Model.CanPower)
                 {
                     <div class="menu-sep"></div>
@@ -272,6 +289,12 @@
                 case "updates":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5M12 8v5l3 2" /></svg>
                     break;
+                case "docker":
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18c0 4-3 8-9 8s-9-4-9-8zM5 12V9h3v3M8 12V9h3v3M11 12V9h3v3M8 9V6h3v3M11 9V6h3v3M14 12V9h3v3M19 10c1-1 2-1 3-.5" /></svg>
+                    break;
+                case "proxmox":
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="7" rx="1.5" /><rect x="3" y="14" width="18" height="7" rx="1.5" /><path d="M7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6" /></svg>
+                    break;
                 case "hyperv":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2" /><path d="M8 21h8M12 17v4M7 9h4M7 12h7" /></svg>
                     break;
@@ -288,6 +311,10 @@
 else if (Model.Tab is "software" or "roles" or "hyperv")
 {
     <partial name="_InventoryTab" model="Model" />
+}
+else if (Model.Tab is "docker" or "proxmox")
+{
+    <partial name="_VirtTab" model="Model" />
 }
 else if (Model.Tab is "users" or "updates")
 {
@@ -823,6 +850,10 @@ else
         </div>
     </div>
 </dialog>
+@if (Model.CanInstallSoftware)
+{
+    <partial name="_AppsDialog" model="Model" />
+}
 <script type="application/json" id="day-data">@Html.Raw(Model.DayDetailsJson().Replace("</", "<\\/"))</script>
 
 <dialog class="modal" id="power-dialog" aria-labelledby="power-title">

@@ -22,7 +22,7 @@ else if (Model.Required == "2fa")
 {
     <div class="notice warn-box"><strong>Bitte richte eine Zwei-Faktor-Anmeldung ein.</strong> Für dein Konto ist sie Pflicht: Authenticator-App, Passkey oder beides.</div>
 }
-@if (Model.Message is not null) { <div class="notice info">@Model.Message</div> }
+@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 
 @if (Model.NewRecoveryCodes is { } codes)
 {

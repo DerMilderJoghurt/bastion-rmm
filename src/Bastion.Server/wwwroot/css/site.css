@@ -1100,3 +1100,64 @@ section.card + section.card { margin-top: 12px; }
 .hw-table th[data-dir="asc"]::after { content: " ▲"; font-size: 9px; }
 .hw-table th[data-dir="desc"]::after { content: " ▼"; font-size: 9px; }
 .hw-hint { padding: 0 16px 12px; }
+
+/* ---- 0.21.0: Benachrichtigungen oben rechts (stapeln sich untereinander) ---- */
+.toast-stack { position: fixed; top: 16px; right: 16px; z-index: 2000; display: flex; flex-direction: column; gap: 10px; width: min(440px, calc(100vw - 32px)); pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: stretch; gap: 12px; padding: 12px 10px 12px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .4); font-size: 13px; line-height: 1.45; color: var(--text); animation: toast-in .22s cubic-bezier(.2, .8, .3, 1) both; }
+.toast-bar { flex: none; width: 5px; border-radius: 3px; background: #3b82f6; }
+.toast.ok .toast-bar { background: var(--ok); }
+.toast.error .toast-bar { background: var(--bad); }
+.toast.warn .toast-bar { background: var(--warn); }
+.toast.out { animation: toast-out .22s ease-in both; }
+.toast-body { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.toast-title { font-weight: 600; overflow-wrap: anywhere; }
+.toast-title + .toast-text { color: var(--muted); }
+.toast-link { align-self: center; color: var(--brand-hi); font-weight: 500; text-decoration: none; margin-top: 2px; }
+.toast-link:hover { text-decoration: underline; }
+.toast-close { flex: none; align-self: center; display: inline-flex; width: 24px; height: 24px; padding: 4px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; }
+.toast-close:hover { background: var(--line); color: var(--text); }
+.toast-close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+@keyframes toast-in { from { transform: translateX(calc(100% + 24px)); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes toast-out { from { transform: none; opacity: 1; } to { transform: translateX(calc(100% + 24px)); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .toast, .toast.out { animation-duration: .01s; } }
+
+/* ---- 0.22.0: Docker und Proxmox ---- */
+.logs-view { margin: 0; height: min(60vh, 640px); overflow: auto; padding: 12px; border-radius: 8px; background: #05080a; border: 1px solid var(--line);
+    font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; color: #d6e2e6; }
+.live-table td.lines span { display: block; white-space: nowrap; }
+.vm-checkpoint-new input + input { flex: 1.4; }
+
+/* ---- 0.22.0: Software installieren ---- */
+.apps-modal { width: min(640px, calc(100vw - 32px)); }
+.apps-modal .modal-body { display: flex; flex-direction: column; gap: 12px; min-height: 420px; }
+.apps-search { display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg, #0b0f12); }
+.apps-search svg { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--muted); stroke-width: 2; }
+.apps-search input { flex: 1; border: 0; background: transparent; padding: 9px 0; color: var(--text); outline: none; }
+.apps-head { display: flex; align-items: center; justify-content: space-between; }
+.apps-head h3 { margin: 0; font-size: 14px; }
+.apps-list, .apps-results { display: flex; flex-direction: column; gap: 8px; }
+.apps-results { max-height: 260px; overflow: auto; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.apps-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, .02); }
+.apps-info { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.apps-info strong { overflow-wrap: anywhere; }
+.apps-actions { display: flex; align-items: center; gap: 6px; }
+.apps-job { display: flex; flex-direction: column; gap: 4px; }
+.apps-extra { margin: auto 0 0; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.apps-modal [data-apps-hint] { margin-top: auto; }
+.badge.outline { background: transparent; border: 1px solid var(--line); color: var(--muted); }
+
+/* 0.22.0: Hinweis „Kein Paket-Manager“ im Dialog „Software installieren“ */
+.apps-missing { display: flex; gap: 12px; padding: 14px 16px; border-radius: 10px; background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); }
+.apps-missing-icon { width: 20px; height: 20px; flex: none; stroke: var(--warn); fill: none; stroke-width: 2; stroke-linecap: round; margin-top: 1px; }
+.apps-missing > div { flex: 1; min-width: 0; }
+.apps-missing p { margin: 4px 0 10px; font-size: 13px; }
+.apps-missing-list { display: grid; gap: 8px; }
+.apps-missing-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); }
+.apps-missing-row .apps-info { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.apps-missing-row .button { flex: none; }
+
+/* 0.22.0: VM-Konsole (noVNC) */
+.vnc-screen { flex: 1; min-height: 0; background: #000; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; }
+.vnc-screen > div { flex: 1; }
+.vnc:fullscreen { height: 100vh; padding: 8px; background: var(--app); }

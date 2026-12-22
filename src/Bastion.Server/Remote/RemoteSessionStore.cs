@@ -13,6 +13,8 @@ public sealed class RemoteSession(Guid id, Guid agentId, string requestedBy, Dat
     public string Kind { get; } = kind;
     /// <summary>Gerät, für Protokolleinträge des Dateibrowsers.</summary>
     public string DeviceName { get; init; } = "";
+    /// <summary>Option an den Agent (Shell, Container, VM), damit die Seite prüfen kann, wozu die Sitzung gehört.</summary>
+    public string? Option { get; init; }
 
     /// <summary>Benutzer, der die Sitzung gestartet hat. Nur er darf sich als Betrachter verbinden.</summary>
     public Guid? UserId { get; } = userId;
@@ -50,10 +52,10 @@ public sealed class RemoteSessionStore(TimeProvider time)
     private readonly ConcurrentDictionary<Guid, RemoteSession> _sessions = new();
 
     public RemoteSession Create(Guid agentId, string requestedBy, Guid? userId = null, bool viewOnly = false,
-        string kind = RemoteSession.DesktopKind, string deviceName = "")
+        string kind = RemoteSession.DesktopKind, string deviceName = "", string? option = null)
     {
         Cleanup();
-        var session = new RemoteSession(Guid.NewGuid(), agentId, requestedBy, time.GetUtcNow(), userId, viewOnly, kind) { DeviceName = deviceName };
+        var session = new RemoteSession(Guid.NewGuid(), agentId, requestedBy, time.GetUtcNow(), userId, viewOnly, kind) { DeviceName = deviceName, Option = option };
         _sessions[session.Id] = session;
         return session;
     }

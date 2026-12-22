@@ -6,11 +6,14 @@ public static class RemoteChannelKinds
     public const string Shell = "shell";
     public const string Files = "files";
     public const string Tunnel = "tunnel";
+    /// <summary>VM-Konsole (Proxmox-QEMU über vncproxy): roher RFB-Bytestrom, erste Nachricht = JSON-Text mit dem VNC-Kennwort.</summary>
+    public const string Console = "console";
 }
 
 /// <summary>Auftrag an den Agent, einen Kanal (Remote-Shell oder Dateibrowser) über das Relay aufzubauen.</summary>
 /// <param name="Option">Bei der Shell: "powershell", "cmd", "pwsh", "bash" oder "sh", optional mit "@&lt;Sitzungs-ID&gt;"
-/// (Windows: als der in dieser Sitzung angemeldete Benutzer statt als SYSTEM).</param>
+/// (Windows: als der in dieser Sitzung angemeldete Benutzer statt als SYSTEM), oder "pct:&lt;vmid&gt;" (Proxmox-Container betreten).
+/// Bei der VM-Konsole: "&lt;knoten&gt;:&lt;vmid&gt;".</param>
 public sealed record RemoteChannelRequest(Guid SessionId, string Kind, string RequestedBy, string? Option = null);
 
 /// <summary>

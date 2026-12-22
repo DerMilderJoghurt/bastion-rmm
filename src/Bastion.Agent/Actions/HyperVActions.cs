@@ -128,6 +128,27 @@ public static class HyperVActions
         });
     }
 
+    /// <summary>
+    /// VM-Konsole: vmconnect.exe in der Sitzung am Bildschirm starten (als SYSTEM, sichtbar). Der Techniker sieht sie
+    /// anschließend über die Fernwartung.
+    /// </summary>
+    public static AgentActionResult Console(IReadOnlyDictionary<string, string> args)
+    {
+        if (!OperatingSystem.IsWindows()) return NotWindows;
+        if (!TryId(args, "id", out var id)) return new AgentActionResult(false, "Ungültige VM.");
+        var exe = Path.Combine(Environment.SystemDirectory, "vmconnect.exe");
+        if (!File.Exists(exe)) return new AgentActionResult(false, "vmconnect.exe fehlt (Hyper-V-Verwaltungstools sind nicht installiert).");
+        try
+        {
+            Remote.Windows.WindowsSessionLauncher.StartVisible(exe, $"\"{exe}\" localhost -G {id}");
+            return new AgentActionResult(true, "Die VM-Konsole ist auf dem Host geöffnet. Die Fernwartung zeigt sie.");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return new AgentActionResult(false, "Die VM-Konsole ließ sich nicht starten: " + ex.Message);
+        }
+    }
+
     /// <summary>Prüft die Werte aus dem Browser; ins Skript gelangen sie nur als Umgebungsvariablen.</summary>
     internal static string? Validate(IReadOnlyDictionary<string, string> args, out Dictionary<string, string> env)
     {

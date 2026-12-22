@@ -1,0 +1,91 @@
+@model Bastion.Server.Pages.Devices.DetailsModel
+@{
+    var d = Model.Device;
+    var docker = Model.Tab == "docker";
+    var refresh = "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5";
+    var close = "M6 6l12 12M18 6L6 18";
+}
+@* Docker- und Proxmox-Reiter (ab 0.22.0) *@
+<div class="live-tab" data-virt="@Model.Tab" data-base="/devices/@d.Id"
+     data-can-control="@((docker ? Model.CanControlContainers : Model.CanControlGuests) ? "1" : "0")" data-can-snapshots="@(Model.CanPveSnapshots ? "1" : "0")" data-can-console="@(!docker && Model.CanPveConsole ? "1" : "0")">
+    @Html.AntiForgeryToken()
+    @if (!Model.Online)
+    {
+        <div class="card empty">Das Gerät ist offline. @(docker ? "Container" : "VMs und Container") werden direkt beim Gerät abgefragt.</div>
+    }
+    else
+    {
+        <section class="card">
+            <div class="card-head live-head">
+                <h2 data-live-title>@(docker ? "Container" : "VMs und Container")</h2>
+                <span class="status" data-live-state>Lade …</span>
+                <span class="remote-spacer"></span>
+                <select class="select live-select" data-virt-status aria-label="Status">
+                    <option value="">Alle</option>
+                    <option value="running">Läuft</option>
+                    @if (docker) { <option value="exited">Beendet</option><option value="paused">Angehalten</option> }
+                    else { <option value="stopped">Aus</option><option value="paused">Angehalten</option><option value="qemu">Nur VMs</option><option value="lxc">Nur LXC</option> }
+                </select>
+                <input type="search" class="live-filter" placeholder="@(docker ? "Container suchen …" : "Gast suchen …")" data-live-filter aria-label="Suchen" />
+                <button type="button" class="icon-button" data-live-refresh data-tip="Neu laden" aria-label="Neu laden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@refresh" /></svg></button>
+            </div>
+            <div class="table-scroll live-scroll">
+                <table class="devices live-table">
+                    <thead><tr>
+                        @if (docker)
+                        {
+                            <th data-sort="name">Name</th><th data-sort="state">Status</th><th data-sort="image">Image</th><th>Ports</th>
+                            <th data-sort="cpuPercent" class="num">CPU</th><th data-sort="memoryBytes" class="num">Arbeitsspeicher</th><th data-sort="created">Erstellt</th><th></th>
+                        }
+                        else
+                        {
+                            <th data-sort="vmId" class="num">ID</th><th data-sort="name">Name</th><th data-sort="type">Typ</th><th data-sort="node">Knoten</th><th data-sort="status">Status</th>
+                            <th data-sort="cpu" class="num">CPU</th><th data-sort="mem" class="num">Arbeitsspeicher</th><th data-sort="maxDisk" class="num">Disk</th><th data-sort="uptime" class="num">Laufzeit</th><th></th>
+                        }
+                    </tr></thead>
+                    <tbody data-live-rows></tbody>
+                </table>
+            </div>
+        </section>
+    }
+
+    @if (docker)
+    {
+        <dialog class="modal vm-modal" data-logs-dialog aria-labelledby="logs-title">
+            <div class="modal-body">
+                <div class="modal-head">
+                    <h2 id="logs-title" data-logs-title>Logs</h2>
+                    <select class="select live-select" data-logs-tail aria-label="Zeilen">
+                        <option value="100">100 Zeilen</option><option value="300" selected>300 Zeilen</option><option value="1000">1000 Zeilen</option><option value="2000">2000 Zeilen</option>
+                    </select>
+                    <label class="check fine"><input type="checkbox" data-logs-follow /> Mitlaufen</label>
+                    <button type="button" class="icon-button" data-logs-refresh data-tip="Neu laden" aria-label="Neu laden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@refresh" /></svg></button>
+                    <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@close" /></svg></button>
+                </div>
+                <pre class="logs-view" data-logs-text>Lade …</pre>
+            </div>
+        </dialog>
+    }
+    else
+    {
+        <dialog class="modal vm-modal" data-snap-dialog aria-labelledby="snap-title">
+            <div class="modal-body">
+                <div class="modal-head">
+                    <h2 id="snap-title" data-snap-title>Snapshots</h2>
+                    <button type="button" class="icon-button" data-snap-refresh data-tip="Neu laden" aria-label="Neu laden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@refresh" /></svg></button>
+                    <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@close" /></svg></button>
+                </div>
+                @if (Model.CanPveSnapshots)
+                {
+                    <form class="vm-checkpoint-new" data-snap-form>
+                        <input type="text" maxlength="40" pattern="[A-Za-z][A-Za-z0-9_\-]{1,39}" placeholder="Name (leer = bastion_Datum)" data-snap-name aria-label="Name des Snapshots" />
+                        <input type="text" maxlength="200" placeholder="Beschreibung (optional)" data-snap-desc aria-label="Beschreibung" />
+                        <button type="submit" class="button">Snapshot anlegen</button>
+                    </form>
+                }
+                <table class="devices"><thead><tr><th>Name</th><th>Erstellt</th><th>Beschreibung</th><th>RAM</th><th></th></tr></thead><tbody data-snap-rows></tbody></table>
+            </div>
+        </dialog>
+    }
+</div>
+<script src="~/js/virt.js" asp-append-version="true"></script>

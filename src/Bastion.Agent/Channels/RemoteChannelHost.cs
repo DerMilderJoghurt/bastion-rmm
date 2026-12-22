@@ -38,7 +38,7 @@ public sealed class RemoteChannelHost(
     private async Task RunAsync(RemoteChannelRequest request, CancellationToken stoppingToken)
     {
         var state = stateStore.Load() ?? throw new InvalidOperationException("Agent ist nicht registriert.");
-        _logger.LogInformation("{Kind} {Session} angefordert von {User}", request.Kind switch { RemoteChannelKinds.Shell => "Remote-Shell", RemoteChannelKinds.Tunnel => "Tunnel", _ => "Dateibrowser" },
+        _logger.LogInformation("{Kind} {Session} angefordert von {User}", request.Kind switch { RemoteChannelKinds.Shell => "Remote-Shell", RemoteChannelKinds.Tunnel => "Tunnel", RemoteChannelKinds.Console => "VM-Konsole", _ => "Dateibrowser" },
             request.SessionId, request.RequestedBy);
 
         using var ws = new ClientWebSocket();
@@ -68,6 +68,9 @@ public sealed class RemoteChannelHost(
                                  ?? throw new InvalidOperationException("Ungültiges Tunnel-Ziel.");
                     await new TunnelChannel(channel, target, loggers.CreateLogger<TunnelChannel>()).RunAsync(stoppingToken);
                     break;
+                case RemoteChannelKinds.Console:
+                    await new ConsoleChannel(channel, request.Option, loggers.CreateLogger<ConsoleChannel>()).RunAsync(stoppingToken);
+                    break;
             }
         }
         finally
@@ -92,6 +95,14 @@ public sealed class ChannelSocket(WebSocket ws)
         payload.CopyTo(buffer.AsMemory(header));
         await _send.WaitAsync(ct);
         try { await ws.SendAsync(buffer, WebSocketMessageType.Binary, true, ct); }
+        finally { _send.Release(); }
+    }
+
+    /// <summary>Nachricht ohne Typ-Byte (VM-Konsole: roher RFB-Strom bzw. Text).</summary>
+    public async Task SendRawAsync(ReadOnlyMemory<byte> payload, WebSocketMessageType type, CancellationToken ct)
+    {
+        await _send.WaitAsync(ct);
+        try { await ws.SendAsync(payload, type, true, ct); }
         finally { _send.Release(); }
     }
 

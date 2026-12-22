@@ -69,13 +69,17 @@ public sealed record GpuDto(string Name, string? Driver, long? MemoryBytes);
 /// <param name="Problems">Warnungen und Fehler, die sich im Beobachtungsfenster wiederholt haben.</param>
 /// <param name="HyperV">Hyper-V-Rolle installiert (Dienst vmms vorhanden; ab 0.19.0).</param>
 /// <param name="Server">Windows Server (Rollen und Features abfragbar; ab 0.19.0).</param>
+/// <param name="Docker">Docker läuft (Socket /var/run/docker.sock vorhanden; ab 0.22.0).</param>
+/// <param name="Proxmox">Proxmox VE Host (pvesh vorhanden; ab 0.22.0).</param>
 public sealed record AgentHealthDto(
     string? WindowsUpdate,
     bool? RebootPending,
     IReadOnlyList<string>? RebootReasons,
     IReadOnlyList<AgentProblemDto>? Problems,
     bool? HyperV = null,
-    bool? Server = null);
+    bool? Server = null,
+    bool? Docker = null,
+    bool? Proxmox = null);
 
 /// <summary>Wiederkehrende Warnung oder wiederkehrender Fehler aus dem Agent-Log.</summary>
 public sealed record AgentProblemDto(string Level, string Source, string Message, int Count, DateTimeOffset LastUtc);
@@ -180,6 +184,8 @@ public static class AgentActions
     public const string HyperVDetail = "hv.detail";
     /// <summary>VM steuern: Args id, op (start, stop, shutdown, pause, resume, save, checkpoint, restore, deletecheckpoint), name, checkpoint.</summary>
     public const string HyperVAction = "hv.action";
+    /// <summary>Hyper-V: vmconnect für eine VM in der Sitzung am Bildschirm starten (ab 0.22.0). Args: id.</summary>
+    public const string HyperVConsole = "hv.console";
 
     /// <summary>Lokale Benutzer bzw. AD-Benutzer auf Domänencontrollern. Output: JSON <see cref="LocalUsersDto"/>.</summary>
     public const string LocalUsers = "users.list";
@@ -188,8 +194,24 @@ public static class AgentActions
     public const string LocalUserAction = "users.action";
     /// <summary>Updates: zuletzt gesuchter Stand und laufender Auftrag. Output: JSON <see cref="UpdateStateDto"/>.</summary>
     public const string Updates = "updates.list";
-    /// <summary>Updates steuern: Args op (scan, install), ids (durch Komma getrennt, leer = alle verfügbaren).</summary>
+    /// <summary>Updates steuern: Args op (scan, install; unter Windows auch appscan, appinstall, appupgrade, appuninstall mit id "winget:…"/"choco:…", chocoinstall), ids (durch Komma getrennt, leer = alle verfügbaren).</summary>
     public const string UpdateAction = "updates.action";
+
+    /// <summary>Suche in winget bzw. Chocolatey: Args manager (winget, choco), q. Output: JSON-Liste von <see cref="AppVersionDto"/>.</summary>
+    public const string AppSearch = "apps.search";
+
+    /// <summary>Docker-Container. Output: JSON-Liste von <see cref="ContainerDto"/>.</summary>
+    public const string DockerList = "docker.list";
+    /// <summary>Container steuern: Args id, op (start, stop, restart, pause, unpause).</summary>
+    public const string DockerAction = "docker.action";
+    /// <summary>Letzte Log-Zeilen eines Containers: Args id, tail. Output: Text.</summary>
+    public const string DockerLogs = "docker.logs";
+    /// <summary>Proxmox: VMs und Container (LXC). Output: JSON-Liste von <see cref="PveGuestDto"/>.</summary>
+    public const string ProxmoxList = "pve.list";
+    /// <summary>Snapshots eines Gasts: Args id (z. B. qemu/100), node. Output: JSON-Liste von <see cref="PveSnapshotDto"/>.</summary>
+    public const string ProxmoxSnapshots = "pve.snapshots";
+    /// <summary>Gast steuern: Args id, node, op (start, shutdown, stop, reboot, suspend, resume, snapshot, rollback, delsnapshot), name, description.</summary>
+    public const string ProxmoxAction = "pve.action";
 
     /// <summary>Höchstens so viel Text in einer Antwort (SignalR-Nachrichten sind auf 256 KB begrenzt).</summary>
     public const int MaxOutputChars = 200_000;
@@ -237,11 +259,15 @@ public sealed record LocalUsersDto(string Mode, string? Domain, IReadOnlyList<Lo
 
 /// <summary>Ein Update. Status: available, downloaded, installed, failed, pending (wartet auf Neustart).</summary>
 public sealed record UpdateDto(string Id, string Title, string? Kb, string? Category, string? Severity, long? SizeBytes, string Status,
-    DateTimeOffset? Date, bool RebootRequired);
+    DateTimeOffset? Date, bool RebootRequired, string? Source = null, string? CurrentVersion = null, string? NewVersion = null);
+
+/// <summary>Anwendung aus winget oder Chocolatey für den Abgleich mit der Software-Liste (ab 0.22.0). Available leer = aktuell.</summary>
+public sealed record AppVersionDto(string Name, string Id, string Version, string? Available, string Source, bool? Installed = null, string? Description = null);
 
 /// <summary>Stand der Updates. Job: null, scan oder install; Progress 0–100.</summary>
 public sealed record UpdateStateDto(DateTimeOffset? ScannedUtc, string? Source, IReadOnlyList<UpdateDto> Available, IReadOnlyList<UpdateDto> History,
-    string? Job, int Progress, string? JobMessage, string? LastError, bool RebootPending, bool Supported);
+    string? Job, int Progress, string? JobMessage, string? LastError, bool RebootPending, bool Supported,
+    IReadOnlyList<AppVersionDto>? Apps = null, IReadOnlyList<string>? Managers = null, IReadOnlyList<string>? Installable = null);
 
 /// <summary>Auslastung des Geräts. Raten in Bytes pro Sekunde, -1 = unbekannt.</summary>
 public sealed record SystemLoadDto(double Cpu, long MemoryUsed, long MemoryTotal, long DiskRead, long DiskWrite, long NetReceive, long NetSend);
@@ -250,3 +276,13 @@ public sealed record ProcessSnapshot(SystemLoadDto Load, IReadOnlyList<ProcessDt
 
 /// <summary>Ein Dienst. Status: running, stopped, starting, stopping, paused. StartType: auto, delayed, manual, disabled, boot, system.</summary>
 public sealed record ServiceDto(string Name, string DisplayName, string Status, string StartType, int Pid, string? Description);
+
+/// <summary>Docker-Container (ab 0.22.0). State: running, exited, paused, restarting, created, dead.</summary>
+public sealed record ContainerDto(string Id, string Name, string Image, string State, string Status, IReadOnlyList<string> Ports,
+    DateTimeOffset? Created, double? CpuPercent, long? MemoryBytes, long? MemoryLimit, string? Project, string? Health);
+
+/// <summary>Proxmox-Gast (ab 0.22.0). Id = "qemu/100" bzw. "lxc/101"; Status: running, stopped, paused.</summary>
+public sealed record PveGuestDto(string Id, int VmId, string Type, string Name, string Node, string Status, double Cpu, int Cpus,
+    long Mem, long MaxMem, long MaxDisk, long Uptime, bool Template, string? Lock, string? Tags);
+
+public sealed record PveSnapshotDto(string Name, string? Description, DateTimeOffset? Time, string? Parent, bool VmState);

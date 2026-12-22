@@ -1,0 +1,33 @@
+@model Bastion.Server.Pages.Devices.DetailsModel
+@* Dialog „Software installieren“: winget/Chocolatey, apt/dnf/zypper/pacman, Homebrew (ab 0.22.0) *@
+<dialog class="modal apps-modal" data-apps-dialog data-base="/devices/@Model.Device.Id" data-can-uninstall="@(Model.CanUninstallSoftware ? "1" : "0")" data-os="@Model.Device.OsPlatform" aria-labelledby="apps-title">
+    <div class="modal-body">
+        <div class="modal-head">
+            <h2 id="apps-title" class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></svg> Software installieren auf @Model.Device.Hostname</h2>
+            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </div>
+        <div class="apps-missing" data-apps-missing hidden>
+            <svg class="apps-missing-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v6M12 16.5v.5" /></svg>
+            <div>
+                <strong>Kein Paket-Manager auf diesem Gerät</strong>
+                <p data-apps-missing-text></p>
+                <div class="apps-missing-list" data-apps-missing-list></div>
+            </div>
+        </div>
+        <nav class="tabs vm-tabs" data-apps-tabs></nav>
+        <div class="apps-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+            <input type="search" data-apps-q autocomplete="off" placeholder="Durchsuchen … (mindestens 2 Zeichen)" aria-label="Suchen" />
+        </div>
+        <div class="apps-results" data-apps-results hidden></div>
+        <div class="apps-job" data-apps-job hidden><div class="upd-bar"><span style="width:40%"></span></div><span class="fine" data-apps-job-text></span></div>
+        <div class="apps-head">
+            <h3 data-apps-upd-title>Updates verfügbar</h3>
+            <button type="button" class="button secondary small" data-apps-refresh><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Neu laden</button>
+        </div>
+        <div class="apps-list" data-apps-updates><p class="muted">Lade …</p></div>
+        <p class="muted fine" data-apps-hint>Mindestens 2 Zeichen eingeben, um zu suchen.</p>
+        <div class="apps-extra" data-apps-extra hidden></div>
+    </div>
+</dialog>
+<script src="~/js/apps.js" asp-append-version="true"></script>

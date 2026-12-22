@@ -3,6 +3,27 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.22.0] - 2026-12-22
+
+### Added
+- "Docker" tab on Linux devices with Docker: containers with status, image, ports, CPU and RAM, compose project and health. Start, stop, restart, pause and unpause. Logs with selectable line count and follow mode.
+- "Proxmox" tab only on Proxmox VE hosts: VMs and containers (LXC) with status, CPU, RAM, disk, uptime, tags and templates. Start, shut down, power off, reboot, suspend and resume. Create, roll back and delete snapshots. A Proxmox host with Docker shows both tabs.
+- VM consoles: Proxmox VMs in their own window via noVNC (the agent opens a one-time access via vncproxy), Proxmox containers as a terminal (pct enter). Hyper-V: the "Console" button starts vmconnect on the host and opens remote control.
+- "Install software" dialog in the "…" menu: one tab per package manager with search, "Install", "Updates available" with "Update" and uninstall. Windows: winget and Chocolatey. Linux: apt, dnf, zypper or pacman, whichever is present. macOS: Homebrew (formulae and apps).
+- Without a package manager the dialog shows "No package manager on this device" with "Install now": Chocolatey (official script), winget (official GitHub release, Windows 10 1809 / Server 2019 or newer), Homebrew (official .pkg from GitHub, owned by the logged-in user).
+- Windows updates also via winget and Chocolatey: the list shows "Installed: old → new" and an "Update" button per row. The "Software" tab has an "Update" column.
+- Linux updates also with zypper and pacman, macOS updates with Homebrew.
+- New permissions (only administrators have them right away): view/control Docker, view/control/snapshots/console for Proxmox, Hyper-V console, install software.
+
+### Changed
+- Messages now appear as notifications in the top right instead of a bar above the page. They slide in from the right, stack below each other, show the device name as title on the device page, have a coloured edge (green for success, red for errors) and an X to close. They disappear after 5 seconds (errors after 8) and stay while the mouse is over them.
+- After "Inventory now" the device page reloads the new data by itself after a few seconds (not while a dialog is open or something is being typed).
+
+### Notes
+- noVNC 1.7.0 (MPL-2.0) is included unchanged under wwwroot/lib/novnc.
+- Not yet tested on real systems: Proxmox (tested with a mock pvesh and a VNC server), Hyper-V console, winget, Chocolatey, zypper, pacman and Homebrew. Tested: Docker, apt.
+- winget runs as SYSTEM and only sees machine-wide installs. Homebrew runs as the owner of the brew installation because brew refuses root. On Arch "Update" means a full system upgrade (pacman -Syu).
+
 ## [0.21.0] - 2026-12-22
 
 ### Added

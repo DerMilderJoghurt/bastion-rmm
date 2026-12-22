@@ -37,10 +37,18 @@ public static class Permissions
     public const string ServicesControl = "services.control";
     public const string SoftwareView = "software.view";
     public const string SoftwareUninstall = "software.uninstall";
+    public const string SoftwareInstall = "software.install";
     public const string RolesView = "roles.view";
     public const string HyperVView = "hyperv.view";
     public const string HyperVControl = "hyperv.control";
     public const string HyperVCheckpoints = "hyperv.checkpoints";
+    public const string HyperVConsole = "hyperv.console";
+    public const string DockerView = "docker.view";
+    public const string DockerControl = "docker.control";
+    public const string ProxmoxView = "proxmox.view";
+    public const string ProxmoxControl = "proxmox.control";
+    public const string ProxmoxSnapshots = "proxmox.snapshots";
+    public const string ProxmoxConsole = "proxmox.console";
     public const string LocalUsersView = "localusers.view";
     public const string LocalUsersPassword = "localusers.password";
     public const string LocalUsersManage = "localusers.manage";
@@ -84,10 +92,18 @@ public static class Permissions
         new(ServicesControl, "Geräte", "Dienste steuern", "Dienste starten, stoppen und neu starten.", true, [ServicesView, DevicesView]),
         new(SoftwareView, "Geräte", "Software ansehen", "Installierte Anwendungen eines Geräts ansehen.", true, [DevicesView]),
         new(SoftwareUninstall, "Geräte", "Software deinstallieren", "Anwendungen still deinstallieren.", true, [SoftwareView, DevicesView]),
+        new(SoftwareInstall, "Geräte", "Software installieren", "Anwendungen über winget und Chocolatey suchen, installieren und aktualisieren, Chocolatey einrichten.", true, [SoftwareView, DevicesView]),
         new(RolesView, "Geräte", "Rollen und Features ansehen", "Installierte Rollen und Features von Windows Servern ansehen.", true, [DevicesView]),
         new(HyperVView, "Geräte", "Hyper-V ansehen", "Virtuelle Maschinen, ihre Details und Prüfpunkte ansehen.", true, [DevicesView]),
         new(HyperVControl, "Geräte", "Hyper-V steuern", "VMs starten, herunterfahren, ausschalten, anhalten und speichern.", true, [HyperVView, DevicesView]),
         new(HyperVCheckpoints, "Geräte", "Hyper-V-Prüfpunkte verwalten", "Prüfpunkte anlegen, VMs darauf zurücksetzen und Prüfpunkte löschen.", true, [HyperVView, DevicesView]),
+        new(HyperVConsole, "Geräte", "Hyper-V-Konsole öffnen", "Die Konsole einer VM auf dem Host öffnen (vmconnect) und über die Fernwartung bedienen.", true, [HyperVView, RemoteControl, RemoteView, DevicesView]),
+        new(DockerView, "Geräte", "Docker ansehen", "Container mit Status, Image, Ports, Auslastung und Logs ansehen.", true, [DevicesView]),
+        new(DockerControl, "Geräte", "Docker steuern", "Container starten, stoppen, neu starten, anhalten und fortsetzen.", true, [DockerView, DevicesView]),
+        new(ProxmoxView, "Geräte", "Proxmox ansehen", "VMs und Container (LXC) eines Proxmox-Hosts und ihre Snapshots ansehen.", true, [DevicesView]),
+        new(ProxmoxControl, "Geräte", "Proxmox steuern", "VMs und Container starten, herunterfahren, ausschalten, neu starten, anhalten und fortsetzen.", true, [ProxmoxView, DevicesView]),
+        new(ProxmoxSnapshots, "Geräte", "Proxmox-Snapshots verwalten", "Snapshots anlegen, Gäste darauf zurücksetzen und Snapshots löschen.", true, [ProxmoxView, DevicesView]),
+        new(ProxmoxConsole, "Geräte", "Proxmox-Konsole öffnen", "Bildschirm von VMs (noVNC) und Konsole von Containern (als root im Container) bedienen.", true, [ProxmoxView, DevicesView]),
         new(LocalUsersView, "Geräte", "Benutzer ansehen", "Lokale Benutzer eines Geräts bzw. AD-Benutzer auf Domänencontrollern ansehen.", true, [DevicesView]),
         new(LocalUsersPassword, "Geräte", "Kennwörter zurücksetzen", "Kennwörter lokaler Benutzer bzw. von AD-Benutzern setzen und Konten entsperren.", true, [LocalUsersView, DevicesView]),
         new(LocalUsersManage, "Geräte", "Benutzer verwalten", "Lokale Benutzer anlegen, Admin-Rechte geben oder entziehen, Benutzer aktivieren und deaktivieren.", true, [LocalUsersView, DevicesView]),

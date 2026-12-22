@@ -15,6 +15,8 @@ public sealed class ShellChannel(ChannelSocket socket, string? rawOption, ILogge
     private readonly string? option = RemoteShellProtocol.ParseOption(rawOption).Shell;
     private readonly uint? userSession = OperatingSystem.IsWindows() ? RemoteShellProtocol.ParseOption(rawOption).Session : null;
 
+    private const string Pct = "/usr/sbin/pct";
+
     public static (string File, string[] Args, string Name) Resolve(string? option)
     {
         if (OperatingSystem.IsWindows())
@@ -25,6 +27,12 @@ public sealed class ShellChannel(ChannelSocket socket, string? rawOption, ILogge
             return (Path.Combine(sys, "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoLogo"], "Windows PowerShell");
         }
         if (option == "pwsh" && FindPwsh() is { } upwsh) return (upwsh, ["-NoLogo"], "PowerShell 7");
+        // Proxmox: Container (LXC) betreten, wie „Konsole“ in der Proxmox-Oberfläche.
+        // Nie auf eine Host-Shell zurückfallen: Wer nur die Konsole darf, soll nicht auf dem Host landen.
+        if (option is not null && option.StartsWith("pct:", StringComparison.Ordinal))
+            return uint.TryParse(option[4..], out var vmid) && vmid > 0 && File.Exists(Pct)
+                ? (Pct, ["enter", vmid.ToString(System.Globalization.CultureInfo.InvariantCulture)], $"Container {vmid}")
+                : throw new InvalidOperationException("Proxmox-Container nicht gefunden (pct fehlt oder ungültige ID).");
         var bash = File.Exists("/bin/bash") ? "/bin/bash" : null;
         return option == "sh" || bash is null ? ("/bin/sh", ["-i"], "sh") : (bash, ["-i"], "bash");
     }

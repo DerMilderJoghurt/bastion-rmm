@@ -43,7 +43,9 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             RebootReasons: reasons,
             Problems: log?.RecurringProblems() ?? [],
             HyperV: Safe(DeviceHealth.HyperV, null),
-            Server: Safe(DeviceHealth.IsServer, null));
+            Server: Safe(DeviceHealth.IsServer, null),
+            Docker: Safe(DeviceHealth.Docker, null),
+            Proxmox: Safe(DeviceHealth.Proxmox, null));
     }
 
     private T Safe<T>(Func<T> query, T fallback)

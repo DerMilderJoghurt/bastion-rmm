@@ -27,7 +27,7 @@
 
 @if (Model.Message is { Length: > 0 } msg)
 {
-    <div class="notice ok-box">@msg</div>
+    <div class="notice ok-box" data-toast="ok">@msg</div>
 }
 
 <section class="card tokens-card" data-token-table>

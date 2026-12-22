@@ -13,7 +13,7 @@
     @if (Model.CanSeeDevices) { <a class="button secondary" href="/?customer=@Model.Id">Geräte anzeigen</a> }
 </div>
 
-@if (Model.Message is not null) { <div class="notice info">@Model.Message</div> }
+@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 
 <div class="split">
     <section class="card">

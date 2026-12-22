@@ -4,7 +4,7 @@
     const root = document.querySelector('[data-inv]');
     if (!root) return;
     const kind = root.dataset.inv, base = root.dataset.base;
-    const can = { uninstall: root.dataset.canUninstall === '1', control: root.dataset.canControl === '1', checkpoints: root.dataset.canCheckpoints === '1' };
+    const can = { uninstall: root.dataset.canUninstall === '1', control: root.dataset.canControl === '1', checkpoints: root.dataset.canCheckpoints === '1', console: root.dataset.canConsole === '1' };
     const token = root.querySelector('input[name="__RequestVerificationToken"]')?.value ?? '';
     const $ = s => root.querySelector(s);
     const rows = $('[data-live-rows]'), stateEl = $('[data-live-state]'), filter = $('[data-live-filter]');
@@ -37,11 +37,13 @@
         if (!res.ok) return { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
         return res.json();
     }
+    // Oben rechts; in offenen Dialogen bleibt die Meldung im Dialog (Dialoge liegen über allem).
     function toast(text, ok, where = root) {
+        if (where === root || !where.closest('dialog')) { window.bastionToast(text, ok ? 'ok' : 'error', ok ? 5000 : 8000); return; }
         where.querySelectorAll(':scope > .live-toast').forEach(t => t.remove());
         const n = el('div', 'notice live-toast ' + (ok ? 'ok-box' : 'error-box'), text);
         where.prepend(n);
-        setTimeout(() => n.remove(), ok ? 4000 : 8000);
+        setTimeout(() => n.remove(), ok ? 5000 : 9000);
     }
     function iconButton(label, path, fn, cls = '') {
         const b = el('button', 'icon-button ' + cls);
@@ -52,7 +54,7 @@
     }
     const Icons = {
         start: 'M8 5v14l11-7z', shutdown: 'M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0', stop: 'M7 7h10v10H7z', pause: 'M8 5h3v14H8zM13 5h3v14h-3z',
-        save: 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6', restore: 'M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5', trash: 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+        save: 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6', console: 'M3 4h18v12H3zM8 20h8M12 16v4', restore: 'M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5', trash: 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
         uninstall: 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', details: 'M12 8h.01M11 12h1v5h1M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
     };
     function sortBy(list) {
@@ -75,7 +77,28 @@
     // ---- Software ----
     const SourceText = { msi: 'MSI', msi32: 'MSI (32 Bit)', exe: 'Setup', exe32: 'Setup (32 Bit)', dpkg: 'dpkg', rpm: 'rpm' };
     let offline = false;
+    // Abgleich mit winget/Chocolatey (nur Windows, nur wenn das Gerät online ist; ab 0.22.0).
+    const appsWanted = root.dataset.apps === '1';
+    let apps = null;
+    const norm = v => (v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    function appMatch(s) {
+        if (!apps || s.scope === 'user') return null;
+        const n = norm(s.name);
+        return apps.find(a => { const an = norm(a.name.replace(/…$/, '')); return an === n || norm(a.id) === n || (an.length >= 8 && (n.startsWith(an) || an.startsWith(n) && n.length >= 8)); }) || null;
+    }
+    async function loadApps() {
+        try {
+            const r = await get('Apps');
+            if (r.ok) {
+                apps = r.data.apps || [];
+                if (r.data.job && !apps.length) { setTimeout(loadApps, 5000); return; }
+                render();
+            }
+        } catch { /* Spalte bleibt leer */ }
+    }
+    if (appsWanted && kind === 'software') loadApps();
     function renderSoftware() {
+        if (apps) items.forEach(s => { const m = appMatch(s); s.update = m ? (m.available ? 'a' : 'b') : 'c'; });
         const q = filter.value.trim().toLowerCase(), scope = $('[data-inv-scope]').value;
         let list = items;
         if (q) list = list.filter(s => [s.name, s.publisher, s.version, s.user].some(v => (v || '').toLowerCase().includes(q)));
@@ -91,7 +114,16 @@
             const act = el('td', 'live-actions');
             if (can.uninstall && s.canUninstall && !offline) act.append(iconButton('Deinstallieren', Icons.uninstall, () => uninstall(s), 'danger'));
             tr.append(name, td(s.version, 'muted'), td(s.publisher), area, td(fmtDate(s.installed), 'muted'), td(s.sizeBytes ? fmtBytes(s.sizeBytes) : '—', 'num'),
-                td(SourceText[s.source] || s.source, 'muted fine'), act);
+                td(SourceText[s.source] || s.source, 'muted fine'));
+            if (appsWanted) {
+                const u = el('td'), m = appMatch(s);
+                if (!apps) u.textContent = '…';
+                else if (!m) u.append(el('span', 'badge outline', 'Nicht vergleichbar'));
+                else if (m.available) { u.append(el('span', 'badge warn', `Update ${m.available}`)); u.title = `${m.source === 'choco' ? 'Chocolatey' : 'winget'}: ${m.id}`; }
+                else { u.append(el('span', 'muted fine', 'Aktuell')); u.title = `${m.source === 'choco' ? 'Chocolatey' : 'winget'}: ${m.id}`; }
+                tr.append(u);
+            }
+            tr.append(act);
             return tr;
         }));
     }
@@ -150,6 +182,20 @@
         await load();
         if (onDone) await onDone();
     }
+    // Hyper-V-Konsole: vmconnect auf dem Host öffnen, dann die Fernwartung. Das Fenster öffnet sich sofort (sonst blockt der Browser),
+    // die Fernwartung startet erst, wenn vmconnect läuft.
+    async function openVmConsole(vm) {
+        const form = document.querySelector('form[data-popup][target^="bastion-remote-"]');
+        if (!form) { toast('Für die Konsole fehlt das Recht „Fernwartung“.', false, root); return; }
+        const [pw, ph] = (form.dataset.popup || '1440x900').split('x').map(Number);
+        const w = Math.min(screen.availWidth, pw || 1440), h = Math.min(screen.availHeight, ph || 900);
+        const win = window.open('', form.target, `popup=yes,width=${w},height=${h},left=${Math.max(0, (screen.availWidth - w) / 2)},top=${Math.max(0, (screen.availHeight - h) / 2)}`);
+        setState(`${vm.name}: Konsole wird geöffnet …`, 'maint');
+        const r = await post('Vm', { vm: vm.id, op: 'console', vmName: vm.name });
+        toast(r.message, r.ok, root);
+        if (r.ok) form.submit(); else win?.close();
+        load();
+    }
     function renderVms() {
         const q = filter.value.trim().toLowerCase();
         const list = q ? items.filter(v => v.name.toLowerCase().includes(q)) : items;
@@ -159,7 +205,9 @@
             tr.addEventListener('click', () => openVm(v));
             const st = el('td'); st.append(el('span', 'badge ' + StateCls[v.state], StateText[v.state] || v.state));
             const act = el('td', 'live-actions');
-            act.append(...vmButtons(v), iconButton('Details', Icons.details, () => openVm(v)));
+            act.append(...vmButtons(v));
+            if (can.console) { const b = iconButton('Konsole (vmconnect auf dem Host + Fernwartung)', Icons.console, () => openVmConsole(v)); b.disabled = v.state !== 'running'; act.append(b); }
+            act.append(iconButton('Details', Icons.details, () => openVm(v)));
             tr.append(td(v.name, 'sw-name'), st, td(v.state === 'running' ? `${v.cpu} %` : '—', 'num'),
                 td(v.memoryAssigned ? fmtBytes(v.memoryAssigned) : '—', 'num'), td(v.state === 'running' ? fmtUptime(v.uptime) : '—', 'num muted'),
                 td(String(v.checkpoints), 'num'), act);

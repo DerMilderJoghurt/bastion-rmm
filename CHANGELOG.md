@@ -3,6 +3,27 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.22.0] - 2026-12-22
+
+### Neu
+- Reiter „Docker“ auf Linux-Geräten mit Docker: Container mit Status, Image, Ports, CPU und RAM, Compose-Projekt und Health. Starten, stoppen, neu starten, anhalten und fortsetzen. Logs mit wählbarer Zeilenzahl und Mitlaufen.
+- Reiter „Proxmox“ nur auf Proxmox-VE-Hosts: VMs und Container (LXC) mit Status, CPU, RAM, Disk, Laufzeit, Tags und Vorlagen. Starten, herunterfahren, ausschalten, neu starten, anhalten und fortsetzen. Snapshots anlegen, zurücksetzen und löschen. Ein Proxmox-Host mit Docker zeigt beide Reiter.
+- VM-Konsolen: Proxmox-VMs im eigenen Fenster über noVNC (der Agent öffnet per vncproxy einen Einmal-Zugang), Proxmox-Container als Terminal (pct enter). Hyper-V: Knopf „Konsole“ startet vmconnect auf dem Host und öffnet die Fernwartung.
+- Dialog „Software installieren“ im „…“-Menü: Reiter je Paketverwaltung mit Suche, „Installieren“, „Updates verfügbar“ mit „Aktualisieren“ und Deinstallieren. Windows: winget und Chocolatey. Linux: apt, dnf, zypper oder pacman, je nachdem, was vorhanden ist. macOS: Homebrew (Formeln und Apps).
+- Fehlt die Paketverwaltung, zeigt der Dialog den Hinweis „Kein Paket-Manager auf diesem Gerät“ mit „Jetzt installieren“: Chocolatey (offizielles Skript), winget (offizielles Release von GitHub, ab Windows 10 1809 bzw. Server 2019), Homebrew (offizielles .pkg von GitHub, Besitzer wird der angemeldete Benutzer).
+- Updates unter Windows auch über winget und Chocolatey: Die Liste zeigt „Installiert: alt → neu“ und je Zeile „Aktualisieren“. Im Reiter „Software“ gibt es die Spalte „Update“.
+- Updates unter Linux auch mit zypper und pacman, unter macOS mit Homebrew.
+- Neue Rechte (nur Administratoren haben sie sofort): Docker ansehen/steuern, Proxmox ansehen/steuern/Snapshots/Konsole, Hyper-V-Konsole, Software installieren.
+
+### Geändert
+- Meldungen erscheinen jetzt als Benachrichtigung oben rechts statt als Balken über der Seite. Sie fliegen von rechts herein, stapeln sich untereinander, zeigen auf der Geräteseite den Gerätenamen als Titel, haben einen farbigen Rand (grün für Erfolg, rot für Fehler) und ein X zum Schließen. Nach 5 Sekunden verschwinden sie von selbst (Fehler nach 8), solange die Maus darüber steht, bleiben sie stehen.
+- Nach „Jetzt inventarisieren“ lädt die Geräteseite die neuen Daten nach einigen Sekunden selbst nach (nicht, solange ein Dialog offen ist oder etwas eingegeben wird).
+
+### Hinweise
+- noVNC 1.7.0 (MPL-2.0) liegt unverändert unter wwwroot/lib/novnc.
+- Auf echter Hardware noch nicht getestet: Proxmox (getestet mit nachgebautem pvesh und einem VNC-Server), Hyper-V-Konsole, winget, Chocolatey, zypper, pacman und Homebrew. Getestet: Docker, apt.
+- winget läuft als SYSTEM und sieht nur maschinenweite Installationen. Homebrew läuft als Besitzer der Brew-Installation, weil brew root ablehnt. Unter Arch heißt „Aktualisieren“ ein ganzes Systemupdate (pacman -Syu).
+
 ## [0.21.0] - 2026-12-22
 
 ### Neu

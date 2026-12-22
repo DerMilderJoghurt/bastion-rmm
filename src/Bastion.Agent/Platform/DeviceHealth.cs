@@ -65,6 +65,12 @@ public static class DeviceHealth
         return k is not null;
     }
 
+    /// <summary>Docker läuft: Socket vorhanden (nur Linux).</summary>
+    public static bool? Docker() => OperatingSystem.IsLinux() ? File.Exists("/var/run/docker.sock") || File.Exists("/run/docker.sock") : null;
+
+    /// <summary>Proxmox VE Host: pvesh und /etc/pve vorhanden (nur Linux).</summary>
+    public static bool? Proxmox() => OperatingSystem.IsLinux() ? File.Exists("/usr/bin/pvesh") && Directory.Exists("/etc/pve") : null;
+
     /// <summary>Windows Server (ProductType ServerNT oder LanmanNT); null außerhalb von Windows.</summary>
     public static bool? IsServer()
     {

@@ -18,6 +18,14 @@ public sealed partial class DetailsModel
     public bool CanUninstallSoftware { get; private set; }
     public bool CanRoles { get; private set; }
     public bool CanHyperV { get; private set; }
+    public bool CanDocker { get; private set; }
+    public bool CanInstallSoftware { get; private set; }
+    public bool CanControlContainers { get; private set; }
+    public bool CanProxmox { get; private set; }
+    public bool CanControlGuests { get; private set; }
+    public bool CanPveSnapshots { get; private set; }
+    public bool CanPveConsole { get; private set; }
+    public bool CanHyperVConsole { get; private set; }
     public bool CanControlVms { get; private set; }
     public bool CanCheckpoints { get; private set; }
     public bool CanLocalUsers { get; private set; }
@@ -29,8 +37,10 @@ public sealed partial class DetailsModel
     /// <summary>Rollen gibt es nur auf Windows Servern, Hyper-V nur mit installierter Rolle (meldet der Agent im Inventar).</summary>
     public bool IsWindowsServer => Health?.Server == true;
     public bool HasHyperV => Health?.HyperV == true;
+    public bool HasDocker => Health?.Docker == true;
+    public bool HasProxmox => Health?.Proxmox == true;
 
-    private static readonly string[] LiveTabs = ["processes", "services", "software", "roles", "hyperv", "users", "updates"];
+    private static readonly string[] LiveTabs = ["processes", "services", "software", "roles", "hyperv", "docker", "proxmox", "users", "updates"];
     private bool UsersSupported => Device.OsPlatform is "windows" or "linux";
 
     /// <summary>Reiter, die es auf der Geräteseite gibt: Schlüssel, Titel, Recht.</summary>
@@ -43,6 +53,8 @@ public sealed partial class DetailsModel
         if (CanSoftware) yield return ("software", "Software");
         if (CanRoles && IsWindowsServer) yield return ("roles", "Rollen");
         if (CanHyperV && HasHyperV) yield return ("hyperv", "Hyper-V");
+        if (CanProxmox && HasProxmox) yield return ("proxmox", "Proxmox");
+        if (CanDocker && HasDocker) yield return ("docker", "Docker");
         if (CanUpdates && UsersSupported) yield return ("updates", "Updates");
         if (CanLocalUsers && UsersSupported) yield return ("users", "Benutzer");
     }
@@ -170,10 +182,17 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostVmAsync(Guid id, Guid vm, string? op, string? vmName, string? name, Guid? checkpoint, string? checkpointName, CancellationToken ct)
     {
-        var permission = VmPowerOps.Contains(op) ? Permissions.HyperVControl : VmCheckpointOps.Contains(op) ? Permissions.HyperVCheckpoints : null;
+        var permission = VmPowerOps.Contains(op) ? Permissions.HyperVControl : VmCheckpointOps.Contains(op) ? Permissions.HyperVCheckpoints
+            : op == "console" ? Permissions.HyperVConsole : null;
         if (permission is null) return BadRequest();
         var (agent, denied) = await AuthorizeAsync(id, permission, track: false, ct);
         if (agent is null) return denied!;
+        if (op == "console")
+        {
+            var opened = await actions.RunAsync(agent.Id, AgentActions.HyperVConsole, new Dictionary<string, string> { ["id"] = vm.ToString() }, CurrentUser, ct);
+            await audit.WriteAsync("hyperv.console", agent.Hostname, Short(vmName) + (opened.Ok ? "" : " – " + opened.Message), ct);
+            return Json(opened, null);
+        }
         var args = new Dictionary<string, string> { ["id"] = vm.ToString(), ["op"] = op! };
         if (op == "checkpoint") args["name"] = (name ?? "").Trim();
         if (op is "restore" or "deletecheckpoint")
@@ -189,6 +208,100 @@ public sealed partial class DetailsModel
             _ => "",
         };
         await audit.WriteAsync("hyperv." + op, agent.Hostname, detail + (result.Ok ? "" : " – " + result.Message), ct);
+        return Json(result, null);
+    }
+
+    // ---- Software installieren über winget/Chocolatey (ab 0.22.0) ----
+    public async Task<IActionResult> OnGetAppsAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.SoftwareView, track: false, ct);
+        if (agent is null) return denied!;
+        return await LiveAsync(agent.Id, AgentActions.Updates, new() { ["apps"] = "1" }, ct);
+    }
+
+    public async Task<IActionResult> OnGetAppSearchAsync(Guid id, string? manager, string? q, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.SoftwareInstall, track: false, ct);
+        if (agent is null) return denied!;
+        if (manager is not ("winget" or "choco" or "apt" or "dnf" or "zypper" or "pacman" or "brew" or "cask") || string.IsNullOrWhiteSpace(q) || q.Length > 64) return BadRequest();
+        return await LiveAsync(agent.Id, AgentActions.AppSearch, new() { ["manager"] = manager, ["q"] = q.Trim() }, ct);
+    }
+
+    public async Task<IActionResult> OnPostAppsAsync(Guid id, string? op, string? package, string? name, CancellationToken ct)
+    {
+        var permission = op switch
+        {
+            "appscan" => Permissions.SoftwareView,
+            "appinstall" or "appupgrade" or "chocoinstall" or "wingetinstall" or "brewinstall" => Permissions.SoftwareInstall,
+            "appuninstall" => Permissions.SoftwareUninstall,
+            _ => null,
+        };
+        if (permission is null || (package ?? "").Length > 140) return BadRequest();
+        var (agent, denied) = await AuthorizeAsync(id, permission, track: false, ct);
+        if (agent is null) return denied!;
+        var result = await actions.RunAsync(agent.Id, AgentActions.UpdateAction, new Dictionary<string, string> { ["op"] = op!, ["id"] = package ?? "" }, CurrentUser, ct);
+        if (op != "appscan")
+            await audit.WriteAsync("apps." + op, agent.Hostname, (op == "chocoinstall" ? "Chocolatey" : op == "wingetinstall" ? "winget" : op == "brewinstall" ? "Homebrew" : $"{Short(name)} ({Short(package)})") + (result.Ok ? "" : " – " + result.Message), ct);
+        return Json(result, null);
+    }
+
+    // ---- Docker (ab 0.22.0) ----
+    private static readonly string[] ContainerOps = ["start", "stop", "restart", "pause", "unpause"];
+
+    public async Task<IActionResult> OnGetContainersAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DockerView, track: false, ct);
+        if (agent is null) return denied!;
+        return await LiveAsync(agent.Id, AgentActions.DockerList, [], ct);
+    }
+
+    public async Task<IActionResult> OnGetContainerLogsAsync(Guid id, string? container, int tail, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DockerView, track: false, ct);
+        if (agent is null) return denied!;
+        if (string.IsNullOrEmpty(container) || container.Length > 64) return BadRequest();
+        return await LiveAsync(agent.Id, AgentActions.DockerLogs, new() { ["id"] = container, ["tail"] = Math.Clamp(tail, 10, 2000).ToString() }, ct);
+    }
+
+    public async Task<IActionResult> OnPostContainerAsync(Guid id, string? container, string? op, string? name, CancellationToken ct)
+    {
+        if (!ContainerOps.Contains(op) || string.IsNullOrEmpty(container) || container.Length > 64) return BadRequest();
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DockerControl, track: false, ct);
+        if (agent is null) return denied!;
+        var result = await actions.RunAsync(agent.Id, AgentActions.DockerAction, new Dictionary<string, string> { ["id"] = container, ["op"] = op! }, CurrentUser, ct);
+        await audit.WriteAsync("docker." + op, agent.Hostname, Short(name) + (result.Ok ? "" : " – " + result.Message), ct);
+        return Json(result, null);
+    }
+
+    // ---- Proxmox (ab 0.22.0) ----
+    private static readonly string[] GuestPowerOps = ["start", "shutdown", "stop", "reboot", "suspend", "resume"];
+    private static readonly string[] GuestSnapshotOps = ["snapshot", "rollback", "delsnapshot"];
+
+    public async Task<IActionResult> OnGetGuestsAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ProxmoxView, track: false, ct);
+        if (agent is null) return denied!;
+        return await LiveAsync(agent.Id, AgentActions.ProxmoxList, [], ct);
+    }
+
+    public async Task<IActionResult> OnGetSnapshotsAsync(Guid id, string? guest, string? node, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ProxmoxView, track: false, ct);
+        if (agent is null) return denied!;
+        if (string.IsNullOrEmpty(guest) || string.IsNullOrEmpty(node) || guest.Length > 20 || node.Length > 64) return BadRequest();
+        return await LiveAsync(agent.Id, AgentActions.ProxmoxSnapshots, new() { ["id"] = guest, ["node"] = node }, ct);
+    }
+
+    public async Task<IActionResult> OnPostGuestAsync(Guid id, string? guest, string? node, string? op, string? guestName, string? name, string? description, CancellationToken ct)
+    {
+        var permission = GuestPowerOps.Contains(op) ? Permissions.ProxmoxControl : GuestSnapshotOps.Contains(op) ? Permissions.ProxmoxSnapshots : null;
+        if (permission is null || string.IsNullOrEmpty(guest) || string.IsNullOrEmpty(node) || guest.Length > 20 || node.Length > 64) return BadRequest();
+        var (agent, denied) = await AuthorizeAsync(id, permission, track: false, ct);
+        if (agent is null) return denied!;
+        var args = new Dictionary<string, string> { ["id"] = guest, ["node"] = node, ["op"] = op!, ["name"] = (name ?? "").Trim(), ["description"] = (description ?? "").Trim() };
+        var result = await actions.RunAsync(agent.Id, AgentActions.ProxmoxAction, args, CurrentUser, ct);
+        var detail = $"{Short(guestName)} ({guest})" + (GuestSnapshotOps.Contains(op) ? $": {Short(string.IsNullOrWhiteSpace(name) ? "(automatischer Name)" : name)}" : "");
+        await audit.WriteAsync("proxmox." + op, agent.Hostname, detail + (result.Ok ? "" : " – " + result.Message), ct);
         return Json(result, null);
     }
 

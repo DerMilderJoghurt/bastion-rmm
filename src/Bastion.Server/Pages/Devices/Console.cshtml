@@ -1,0 +1,24 @@
+@page "/devices/{id:guid}/console"
+@model Bastion.Server.Pages.Devices.ConsoleModel
+@{
+    ViewData["Title"] = $"Konsole {Model.GuestName} · {Model.Device.Hostname}";
+    ViewData["Bare"] = true;
+}
+<div class="term vnc" data-vnc data-session="@Model.SessionId.ToString("N")">
+    <div class="remote-bar">
+        <svg class="term-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></svg>
+        <strong class="remote-host">@(Model.GuestName.Length > 0 ? Model.GuestName : $"VM {Model.VmId}")</strong>
+        <span class="badge">VM @Model.VmId</span>
+        <span class="muted fine">auf @Model.Device.Hostname</span>
+        <span class="remote-spacer"></span>
+        <button type="button" class="button secondary small" data-vnc-cad data-tip="Strg+Alt+Entf an die VM senden">Strg+Alt+Entf</button>
+        <label class="check fine"><input type="checkbox" data-vnc-scale checked /> Einpassen</label>
+        <button type="button" class="icon-button" data-vnc-full data-tip="Vollbild" aria-label="Vollbild">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
+        </button>
+        <button type="button" class="button danger" data-vnc-close>Trennen</button>
+    </div>
+    <div class="vnc-screen" data-vnc-screen></div>
+    <div class="term-status"><span class="status" data-vnc-state>Verbinde …</span><span class="muted" data-vnc-info></span></div>
+</div>
+<script type="module" src="~/js/console.js" asp-append-version="true"></script>

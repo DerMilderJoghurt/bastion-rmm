@@ -63,6 +63,36 @@ public sealed class WindowsSessionLauncher : IHelperLauncher
         }
     }
 
+    /// <summary>Ein Programm sichtbar als SYSTEM in der aktiven Konsolensitzung starten (z. B. vmconnect für die VM-Konsole).</summary>
+    public static void StartVisible(string file, string commandLine)
+    {
+        var sessionId = Native.WTSGetActiveConsoleSessionId();
+        if (sessionId == Native.NoConsoleSession)
+            throw new InvalidOperationException("Keine aktive Konsolensitzung (kein Bildschirm angeschlossen?).");
+        if (!Native.OpenProcessToken(Native.GetCurrentProcess(),
+                Native.TOKEN_DUPLICATE | Native.TOKEN_QUERY | Native.TOKEN_ASSIGN_PRIMARY | Native.TOKEN_ADJUST_DEFAULT | Native.TOKEN_ADJUST_SESSIONID,
+                out var token))
+            throw new Win32Exception();
+        try
+        {
+            if (!Native.DuplicateTokenEx(token, Native.MAXIMUM_ALLOWED, IntPtr.Zero, Native.SecurityImpersonation, Native.TokenPrimary, out var primary))
+                throw new Win32Exception();
+            try
+            {
+                if (!Native.SetTokenInformation(primary, Native.TokenSessionId, ref sessionId, sizeof(uint)))
+                    throw new Win32Exception();
+                var startup = new Native.STARTUPINFO { cb = Marshal.SizeOf<Native.STARTUPINFO>(), lpDesktop = @"winsta0\default" };
+                if (!Native.CreateProcessAsUser(primary, file, commandLine, IntPtr.Zero, IntPtr.Zero, false,
+                        0, IntPtr.Zero, Path.GetDirectoryName(file), ref startup, out var info))
+                    throw new Win32Exception();
+                Native.CloseHandle(info.hThread);
+                Native.CloseHandle(info.hProcess);
+            }
+            finally { Native.CloseHandle(primary); }
+        }
+        finally { Native.CloseHandle(token); }
+    }
+
     /// <summary>Prozess-ID des Clients an der Pipe, für die Prüfung, dass wirklich unser Helfer verbunden ist.</summary>
     public static int ClientProcessId(NamedPipeServerStream pipe)
         => Native.GetNamedPipeClientProcessId(pipe.SafePipeHandle, out var pid) ? (int)pid : -1;
