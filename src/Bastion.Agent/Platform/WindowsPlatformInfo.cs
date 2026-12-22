@@ -54,7 +54,7 @@ internal sealed class WindowsPlatformInfo : IPlatformInfo
 
         var productType = Convert.ToInt32(os?["ProductType"] ?? 1);
         var pcType = Convert.ToInt32(cs?["PCSystemType"] ?? 0);
-        var deviceType = productType != 1 ? "Server" : pcType == 2 ? "Laptop" : "Workstation";
+        var deviceType = productType != 1 ? "Server" : "Workstation";
 
         var partOfDomain = cs?["PartOfDomain"] is true;
         var domain = PlatformInfoFactory.Clean(cs?["Domain"] as string);

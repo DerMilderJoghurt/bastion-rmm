@@ -39,7 +39,7 @@ public sealed partial class DetailsModel
     public bool HasMenu => CanRemove || CanInventory || CanPower || CanMessage || CanConfigure || CanMaintenance || CanUpdateAgent || CanLog || CanEdit;
 
     public static readonly (string Value, string Label)[] DeviceTypes =
-        [("", "Automatisch erkennen"), ("Workstation", "Arbeitsplatz"), ("Laptop", "Laptop"), ("Server", "Server")];
+        [("", "Automatisch erkennen"), ("Workstation", "Workstation"), ("Server", "Server")];
 
     /// <summary>Gängige Zeitzonen (IANA). Der Agent rechnet sie unter Windows in Windows-IDs um.</summary>
     public static readonly string[] TimeZones =

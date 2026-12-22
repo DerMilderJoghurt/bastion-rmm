@@ -91,7 +91,7 @@ public sealed class AgentHub(
                 .SetProperty(a => a.Model, ClipOrNull(d.Model, 128))
                 .SetProperty(a => a.SerialNumber, ClipOrNull(d.SerialNumber, 128))
                 .SetProperty(a => a.Domain, ClipOrNull(d.Domain, 128))
-                .SetProperty(a => a.DeviceType, ClipOrNull(d.DeviceType, 32))
+                .SetProperty(a => a.DeviceType, AgentEntity.Normalize(d.DeviceType))
                 .SetProperty(a => a.BootTimeUtc, d.BootTimeUtc)
                 .SetProperty(a => a.OsBuild, ClipOrNull(d.OsBuild, 64))
                 .SetProperty(a => a.OsDisplayVersion, ClipOrNull(d.OsDisplayVersion, 64))

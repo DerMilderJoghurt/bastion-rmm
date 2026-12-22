@@ -33,6 +33,7 @@ builder.Configuration
 var logBuffer = new Bastion.Agent.Actions.LogBuffer();
 builder.Services.AddSingleton(logBuffer);
 builder.Logging.AddProvider(new Bastion.Agent.Actions.LogBufferProvider(logBuffer));
+builder.Services.AddSingleton<Bastion.Agent.Actions.ProcessActions>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.AgentActionRunner>();
 
 builder.Services.AddWindowsService(o => o.ServiceName = "BastionAgent");

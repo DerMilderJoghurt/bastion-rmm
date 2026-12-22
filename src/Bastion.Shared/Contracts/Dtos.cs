@@ -48,7 +48,7 @@ public sealed record AgentProblemDto(string Level, string Source, string Message
 public sealed record NetworkAdapterDto(string Name, string Mac, IReadOnlyList<string> IPv4, bool Up);
 
 /// <summary>Weitere Angaben zum Gerät. Alles optional, je nach Plattform und Rechten.</summary>
-/// <param name="DeviceType">"Server", "Workstation" oder "Laptop".</param>
+/// <param name="DeviceType">"Server" oder "Workstation".</param>
 /// <param name="LastUser">Aktuell angemeldeter Benutzer an der Konsole, leer wenn niemand.</param>
 public sealed record SystemDetailsDto(
     string? Manufacturer,
@@ -123,6 +123,15 @@ public static class AgentActions
     /// <summary>Unterschlüssel anlegen: Args path, name.</summary>
     public const string RegistryCreateKey = "reg.createkey";
 
+    /// <summary>Prozesse und Auslastung. Output: JSON <see cref="ProcessSnapshot"/>.</summary>
+    public const string Processes = "proc.list";
+    /// <summary>Prozess beenden: Args pid, tree ("1" = mit Unterprozessen).</summary>
+    public const string ProcessKill = "proc.kill";
+    /// <summary>Dienste auflisten. Output: JSON-Liste von <see cref="ServiceDto"/>.</summary>
+    public const string Services = "svc.list";
+    /// <summary>Dienst steuern: Args name, op (start, stop, restart).</summary>
+    public const string ServiceControl = "svc.control";
+
     /// <summary>Höchstens so viel Text in einer Antwort (SignalR-Nachrichten sind auf 256 KB begrenzt).</summary>
     public const int MaxOutputChars = 200_000;
 }
@@ -138,3 +147,14 @@ public sealed record EventPage(string Log, IReadOnlyList<EventEntryDto> Entries,
 public sealed record RegistryValueDto(string Name, string Type, string Display, string Data);
 
 public sealed record RegistryKeyDto(string Path, IReadOnlyList<string> SubKeys, IReadOnlyList<RegistryValueDto> Values);
+
+/// <summary>Ein laufender Prozess. Cpu in Prozent der Gesamtleistung aller Kerne.</summary>
+public sealed record ProcessDto(int Pid, string Name, double Cpu, long Memory, string? User, int Session);
+
+/// <summary>Auslastung des Geräts. Raten in Bytes pro Sekunde, -1 = unbekannt.</summary>
+public sealed record SystemLoadDto(double Cpu, long MemoryUsed, long MemoryTotal, long DiskRead, long DiskWrite, long NetReceive, long NetSend);
+
+public sealed record ProcessSnapshot(SystemLoadDto Load, IReadOnlyList<ProcessDto> Processes, int Total);
+
+/// <summary>Ein Dienst. Status: running, stopped, starting, stopping, paused. StartType: auto, delayed, manual, disabled, boot, system.</summary>
+public sealed record ServiceDto(string Name, string DisplayName, string Status, string StartType, int Pid, string? Description);

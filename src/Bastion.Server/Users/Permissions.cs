@@ -31,6 +31,10 @@ public static class Permissions
     public const string EventsView = "events.view";
     public const string RegistryView = "registry.view";
     public const string RegistryEdit = "registry.edit";
+    public const string ProcessesView = "processes.view";
+    public const string ProcessesKill = "processes.kill";
+    public const string ServicesView = "services.view";
+    public const string ServicesControl = "services.control";
     public const string CustomersView = "customers.view";
     public const string CustomersEdit = "customers.edit";
     public const string CustomersCreate = "customers.create";
@@ -63,6 +67,10 @@ public static class Permissions
         new(EventsView, "Fernwartung", "Ereignisanzeige", "Windows-Ereignisprotokolle des Geräts lesen.", true, [DevicesView]),
         new(RegistryView, "Fernwartung", "Registrierung ansehen", "Registrierungs-Editor öffnen, Schlüssel und Werte lesen.", true, [DevicesView]),
         new(RegistryEdit, "Fernwartung", "Registrierung bearbeiten", "Werte und Schlüssel anlegen, ändern und löschen.", true, [RegistryView, DevicesView]),
+        new(ProcessesView, "Geräte", "Taskmanager ansehen", "Laufende Prozesse und die Auslastung des Geräts live ansehen.", true, [DevicesView]),
+        new(ProcessesKill, "Geräte", "Prozesse beenden", "Prozesse im Taskmanager beenden.", true, [ProcessesView, DevicesView]),
+        new(ServicesView, "Geräte", "Dienste ansehen", "Dienste mit Status und Starttyp ansehen.", true, [DevicesView]),
+        new(ServicesControl, "Geräte", "Dienste steuern", "Dienste starten, stoppen und neu starten.", true, [ServicesView, DevicesView]),
         new(CustomersView, "Kunden & Standorte", "Kunden ansehen", "Kunden und Standorte anzeigen.", true, []),
         new(CustomersEdit, "Kunden & Standorte", "Kunden bearbeiten", "Kunden umbenennen, Standorte anlegen und bearbeiten.", true, [CustomersView]),
         new(CustomersCreate, "Kunden & Standorte", "Kunden anlegen", "Neue Kunden anlegen.", false, [CustomersView]),

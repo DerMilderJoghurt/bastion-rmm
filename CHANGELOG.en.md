@@ -3,6 +3,20 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.18.0] - 2026-12-22
+
+### Added
+- Device page with a tab bar. New tabs "Task manager" and "Services", shown depending on permissions.
+- Task manager (live, every 2.5 seconds): CPU, memory, disk and network load with history, all processes with PID, CPU share, memory, user and session. Sort, filter, pause and end processes. Critical Windows processes (csrss, lsass, winlogon …) and the agent itself cannot be ended.
+- Services: all services with display name, status, start type (including "automatic (delayed)") and PID, filter by status and start type, start, stop and restart. On Linux via systemd. The Bastion agent itself cannot be stopped there.
+- New permissions "view task manager", "end processes", "view services" and "control services". Ending processes and service control are audited.
+
+### Changed
+- Device types: Bastion only distinguishes server and workstation. Laptops count as workstations, including devices already reported and "change device type".
+
+### Notes
+- Only administrators (full access) have the new permissions at first. Assign them to other groups under Users → Groups.
+
 ## [0.17.1] - 2026-12-22
 
 ### Changed

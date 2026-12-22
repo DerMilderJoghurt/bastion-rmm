@@ -39,7 +39,7 @@ internal sealed class MacPlatformInfo : IPlatformInfo
             Model: model,
             SerialNumber: PlatformInfoFactory.Clean(serial),
             Domain: null,
-            DeviceType: model?.Contains("Book", StringComparison.OrdinalIgnoreCase) == true ? "Laptop" : "Workstation",
+            DeviceType: "Workstation",
             LastUser: user is null or "root" ? null : user,
             BootTimeUtc: PlatformInfoFactory.BootTime(),
             OsBuild: Run("sw_vers", "-buildVersion"),

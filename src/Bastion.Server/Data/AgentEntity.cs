@@ -37,7 +37,7 @@ public sealed class AgentEntity
     public string? Model { get; set; }
     public string? SerialNumber { get; set; }
     public string? Domain { get; set; }
-    /// <summary>"Server", "Workstation" oder "Laptop".</summary>
+    /// <summary>"Server" oder "Workstation" (ältere Agents melden noch "Laptop", das zählt als Workstation).</summary>
     public string? DeviceType { get; set; }
     /// <summary>Zuletzt an der Konsole angemeldeter Benutzer (bleibt stehen, wenn sich niemand mehr anmeldet).</summary>
     public string? LastUser { get; set; }
@@ -63,7 +63,10 @@ public sealed class AgentEntity
     public string? ScheduledRestartMessage { get; set; }
 
     /// <summary>Angezeigter Gerätetyp: vom Admin gesetzt oder erkannt.</summary>
-    public string? EffectiveDeviceType => DeviceTypeOverride ?? DeviceType;
+    public string? EffectiveDeviceType => Normalize(DeviceTypeOverride ?? DeviceType);
+
+    /// <summary>Bastion unterscheidet nur Server und Workstation.</summary>
+    public static string? Normalize(string? type) => type switch { null or "" => null, "Server" => "Server", _ => "Workstation" };
 
     public bool InMaintenance(DateTimeOffset now) => MaintenanceUntilUtc is { } until && until > now;
 

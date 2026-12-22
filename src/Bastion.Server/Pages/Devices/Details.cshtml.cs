@@ -104,11 +104,12 @@ public sealed partial class DetailsModel(
 
     public async Task<IActionResult> OnGetAsync(Guid id, string? tab, CancellationToken ct)
     {
-        Tab = tab == "hardware" ? "hardware" : "overview";
+        Tab = NormalizeTab(tab);
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesView, track: false, ct);
         if (agent is null) return denied!;
         SiteId = agent.SiteId;
         await LoadAsync(agent, ct);
+        if (!VisibleTabs().Any(t => t.Key == Tab)) Tab = "overview";
         return Page();
     }
 
@@ -292,6 +293,10 @@ public sealed partial class DetailsModel(
         CanLog = access.Has(Permissions.AgentsLog, customer);
         CanShell = access.Has(Permissions.RemoteShell, customer);
         CanEvents = access.Has(Permissions.EventsView, customer);
+        CanProcesses = access.Has(Permissions.ProcessesView, customer);
+        CanKill = access.Has(Permissions.ProcessesKill, customer);
+        CanServices = access.Has(Permissions.ServicesView, customer);
+        CanControlServices = access.Has(Permissions.ServicesControl, customer);
         CanTunnel = access.Has(Permissions.RemoteTunnel, customer);
         CanRegistry = access.Has(Permissions.RegistryView, customer);
         CanFiles = access.Has(Permissions.FilesView, customer);
