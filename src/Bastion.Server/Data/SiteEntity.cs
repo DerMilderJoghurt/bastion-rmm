@@ -1,7 +1,7 @@
 namespace Bastion.Server.Data;
 
 /// <summary>Standort eines Kunden. Geräte hängen über <see cref="AgentEntity.SiteId"/> an einem Standort.</summary>
-public sealed class SiteEntity
+public sealed class SiteEntity : Customers.IMaintainable
 {
     public Guid Id { get; set; }
     public Guid CustomerId { get; set; }
@@ -12,6 +12,11 @@ public sealed class SiteEntity
     public string Notes { get; set; } = "";
     /// <summary>Hauptsitz des Kunden (ab 0.40.0, höchstens einer je Kunde).</summary>
     public bool IsHeadquarters { get; set; }
+    /// <summary>Wartungsmodus bis zu diesem Zeitpunkt (null = aus), gilt auch für alles darunter (ab 0.46.0).</summary>
+    public DateTimeOffset? MaintenanceUntilUtc { get; set; }
+    public string? MaintenanceNote { get; set; }
+    public string? MaintenanceBy { get; set; }
+    public DateTimeOffset? MaintenanceSetUtc { get; set; }
 
     /// <summary>SHA-256 des Enrollment-Tokens dieses Standorts, zum Nachschlagen bei der Registrierung.</summary>
     public byte[] EnrollmentTokenHash { get; set; } = [];

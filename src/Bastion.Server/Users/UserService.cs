@@ -155,13 +155,13 @@ public sealed class UserService(BastionDbContext db, IDataProtectionProvider dat
 
     // ---------------------------------------------------------------- Schutz vor Aussperren
 
-    /// <summary>Anzahl aktiver Benutzer mit Vollzugriff (direkt oder über eine Gruppe).</summary>
+    /// <summary>Anzahl aktiver Benutzer mit Vollzugriff (direkt oder über die Rolle).</summary>
     public async Task<int> CountFullAdminsAsync(CancellationToken ct)
     {
-        var fullGroups = db.PermissionGrants.Where(g => g.Permission == Permissions.FullAccess && g.CustomerId == null && g.GroupId != null).Select(g => g.GroupId!.Value);
+        var fullRoles = db.PermissionGrants.Where(g => g.Permission == Permissions.FullAccess && g.CustomerId == null && g.RoleId != null).Select(g => g.RoleId!.Value);
         var fullUsers = db.PermissionGrants.Where(g => g.Permission == Permissions.FullAccess && g.CustomerId == null && g.UserId != null).Select(g => g.UserId!.Value);
         return await db.Users.CountAsync(u => !u.Disabled
-            && (fullUsers.Contains(u.Id) || db.UserGroups.Any(m => m.UserId == u.Id && fullGroups.Contains(m.GroupId))), ct);
+            && (fullUsers.Contains(u.Id) || (u.RoleId != null && fullRoles.Contains(u.RoleId.Value))), ct);
     }
 
     /// <summary>

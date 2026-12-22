@@ -1,5 +1,6 @@
 using System.Net.WebSockets;
 using Bastion.Server.Auth;
+using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Authorization;
 
@@ -32,10 +33,11 @@ public static class RelayEndpoints
 
         var session = store.Find(id);
         // Nur der Benutzer, der die Sitzung gestartet hat (Recht wurde dabei geprüft).
-        if (session is null || session.UserId is { } owner && owner != Bastion.Server.Users.UserAccess.GetUserId(http.User)
+        if (session is null || session.UserId is { } owner && owner != UserAccess.GetUserId(http.User)
             || !session.TryClaimViewer()) { http.Response.StatusCode = 404; return; }
 
         using var socket = await http.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext { KeepAliveInterval = TimeSpan.FromSeconds(15) });
+        session.ViewerIp = http.Connection.RemoteIpAddress?.ToString() ?? "";
         session.Viewer.TrySetResult(socket);
         var allow = session.Kind switch
         {
@@ -44,7 +46,7 @@ public static class RelayEndpoints
             RemoteChannelKinds.Files => FilesFilter(session, http.RequestServices.GetRequiredService<IServiceScopeFactory>(), logger),
             _ => null,
         };
-        await RunAsync(session, socket, session.Agent.Task, "Browser", store, logger, allow);
+        await RunAsync(session, socket, session.Agent.Task, "Browser", store, http.RequestServices.GetRequiredService<IServiceScopeFactory>(), logger, allow);
     }
 
     /// <summary>
@@ -91,16 +93,39 @@ public static class RelayEndpoints
         return paths.Count > 20 ? $"{text} … (+{paths.Count - 20})" : text;
     }
 
-    private static async Task AuditAsync(IServiceScopeFactory scopes, RemoteSession session, string action, string details, ILogger logger)
+    private static async Task AuditAsync(IServiceScopeFactory scopes, RemoteSession session, string action, string details, ILogger logger, string? error = null)
     {
         try
         {
             using var scope = scopes.CreateScope();
-            await scope.ServiceProvider.GetRequiredService<Bastion.Server.Users.AuditLog>()
-                .WriteAsAsync(session.UserId, session.RequestedBy, action, session.DeviceName, details);
+            await scope.ServiceProvider.GetRequiredService<AuditLog>()
+                .WriteAsAsync(session.UserId, session.RequestedBy, action, AuditTarget.Device(session.AgentId, session.DeviceName), details, error: error, ip: session.ViewerIp.Length > 0 ? session.ViewerIp : null);
         }
-        catch (Exception ex) { logger.LogWarning(ex, "Protokolleintrag für den Dateibrowser fehlgeschlagen"); }
+        catch (Exception ex) { logger.LogWarning(ex, "Protokolleintrag zur Sitzung {Session} fehlgeschlagen", session.Id); }
     }
+
+    /// <summary>Ende einer Sitzung mit Dauer; hat sich das Gerät nie gemeldet, als Fehlschlag.</summary>
+    private static Task LogEndAsync(RemoteSession session, IServiceScopeFactory scopes, ILogger logger)
+    {
+        // Hat nie ein Browser verbunden (Fenster gleich wieder zu), gab es keine Sitzung.
+        if (!session.Viewer.Task.IsCompletedSuccessfully || !session.TryClaimEndLog()) return Task.CompletedTask;
+        var connected = session.Agent.Task.IsCompletedSuccessfully;
+        return AuditAsync(scopes, session, EndAction(session.Kind, session.Option), connected ? $"Dauer {Duration(DateTimeOffset.UtcNow - session.CreatedUtc)}" : "", logger,
+            connected ? null : "Das Gerät hat sich nicht gemeldet.");
+    }
+
+    internal static string EndAction(string kind, string? option) => kind switch
+    {
+        RemoteChannelKinds.Shell when option?.StartsWith("pct:", StringComparison.Ordinal) == true => "proxmox.console.end",
+        RemoteChannelKinds.Shell => "shell.end",
+        RemoteChannelKinds.Files => "files.end",
+        RemoteChannelKinds.Console => "proxmox.console.end",
+        RemoteChannelKinds.Tunnel => "tunnel.close",
+        _ => "remote.end",
+    };
+
+    internal static string Duration(TimeSpan t)
+        => t.TotalHours >= 1 ? $"{(int)t.TotalHours} h {t.Minutes} min" : t.TotalMinutes >= 1 ? $"{t.Minutes} min {t.Seconds} s" : $"{Math.Max(0, t.Seconds)} s";
 
     private static async Task AgentAsync(Guid id, HttpContext http, RemoteSessionStore store, ILogger<RemoteSession> logger)
     {
@@ -127,16 +152,17 @@ public static class RelayEndpoints
                 store.Remove(session);
                 if (tunnel is not null) tunnels.Close(tunnel);
                 await CloseQuietlyAsync(socket, WebSocketCloseStatus.NormalClosure, "Tunnel beendet");
+                await LogEndAsync(session, http.RequestServices.GetRequiredService<IServiceScopeFactory>(), logger);
             }
             return;
         }
         logger.LogInformation("Fernwartung {Session}: Agent {AgentId} verbunden", session.Id, agentId);
-        await RunAsync(session, socket, session.Viewer.Task, "Agent", store, logger);
+        await RunAsync(session, socket, session.Viewer.Task, "Agent", store, http.RequestServices.GetRequiredService<IServiceScopeFactory>(), logger);
     }
 
     /// <summary>Wartet auf die Gegenseite und pumpt dann alles, was auf <paramref name="own"/> ankommt, dorthin.</summary>
     private static async Task RunAsync(RemoteSession session, WebSocket own, Task<WebSocket> otherTask, string side,
-        RemoteSessionStore store, ILogger logger, Func<ArraySegment<byte>, bool>? allow = null)
+        RemoteSessionStore store, IServiceScopeFactory scopes, ILogger logger, Func<ArraySegment<byte>, bool>? allow = null)
     {
         var ct = session.Ended.Token;
         try
@@ -157,6 +183,7 @@ public static class RelayEndpoints
                 logger.LogInformation("Fernwartung {Session} beendet ({Side} hat getrennt)", session.Id, side);
             store.Remove(session);
             await CloseQuietlyAsync(own, WebSocketCloseStatus.NormalClosure, "Sitzung beendet");
+            await LogEndAsync(session, scopes, logger);
         }
     }
 

@@ -1,33 +1,48 @@
 using Bastion.Server.Data;
+using Bastion.Shared.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Users;
 
-/// <summary>Schreibt ins Protokoll. Wer und von wo kommt aus der aktuellen Anfrage.</summary>
+/// <summary>Schreibt ins Protokoll (Activity Feed). Wer und von wo kommt aus der aktuellen Anfrage. Kennwörter gehören nie hinein.</summary>
 public sealed class AuditLog(BastionDbContext db, IHttpContextAccessor http, TimeProvider time, ILogger<AuditLog> logger)
 {
     public static readonly TimeSpan Retention = TimeSpan.FromDays(365);
+    /// <summary>Akteur für alles, was ein Agent von sich aus meldet, und für Aufgaben des Servers.</summary>
+    public const string AgentActor = "Agent", SystemActor = "System";
 
-    public Task WriteAsync(string action, string target = "", string details = "", CancellationToken ct = default)
-        => WriteAsAsync(UserAccess.GetUserId(http.HttpContext?.User), http.HttpContext?.User.Identity?.Name ?? "", action, target, details, ct);
+    /// <param name="error">Fehlertext; gesetzt = Aktion fehlgeschlagen.</param>
+    /// <param name="jobId">Auftrag läuft auf dem Gerät weiter; das Ergebnis trägt <see cref="CompleteJobAsync"/> nach.</param>
+    public Task WriteAsync(string action, AuditTarget? target = null, string details = "", CancellationToken ct = default, string? error = null, string? jobId = null)
+        => WriteAsAsync(UserAccess.GetUserId(http.HttpContext?.User), http.HttpContext?.User.Identity?.Name ?? "", action, target, details, ct, error, jobId);
 
-    public async Task WriteAsAsync(Guid? userId, string userName, string action, string target = "", string details = "", CancellationToken ct = default)
+    public async Task WriteAsAsync(Guid? userId, string userName, string action, AuditTarget? target = null, string details = "", CancellationToken ct = default,
+        string? error = null, string? jobId = null, string? ip = null)
     {
+        target ??= "";
         var entry = new AuditEntity
         {
             TimeUtc = time.GetUtcNow(),
             UserId = userId,
             UserName = Clip(userName, 64),
             Action = Clip(action, 64),
-            Target = Clip(target, 300),
+            Target = Clip(target.Name, 300),
+            TargetType = target.Type.Length > 0 ? target.Type : AuditActions.TypeOf(action),
+            TargetId = target.Id,
+            AgentId = target.AgentId,
             Details = Clip(details, 2000),
-            Ip = Clip(http.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? "", 64),
+            Success = error is not null ? false : jobId is not null ? null : true,
+            Error = Clip(error ?? "", 1000),
+            JobId = jobId is null ? null : Clip(jobId, 64),
+            Ip = Clip(ip ?? http.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? "", 64),
         };
-        // Aufrufer schreiben ins Protokoll, nachdem ihre eigenen Änderungen gespeichert sind.
-        db.AuditLog.Add(entry);
         try
         {
-            await db.SaveChangesAsync(ct);
+            // Ohne das Abbruchsignal der Anfrage: Wer den Tab gleich nach dem Klick schließt, hat die Aktion trotzdem ausgelöst.
+            (entry.CustomerId, entry.CustomerName) = await CustomerOfAsync(target);
+            // Aufrufer schreiben ins Protokoll, nachdem ihre eigenen Änderungen gespeichert sind.
+            db.AuditLog.Add(entry);
+            await db.SaveChangesAsync(CancellationToken.None);
         }
         catch (Exception ex)
         {
@@ -37,153 +52,49 @@ public sealed class AuditLog(BastionDbContext db, IHttpContextAccessor http, Tim
         {
             db.Entry(entry).State = EntityState.Detached;
         }
-        logger.LogInformation("Protokoll: {User} {Action} {Target} {Details}", userName, action, target, details);
+        logger.LogInformation("Protokoll: {User} {Action} {Target} {Details} {Error}", userName, action, target.Name, details, error ?? "");
+    }
+
+    private readonly Dictionary<Guid, string> _customerNames = [];
+
+    /// <summary>Kunde zum Ziel. Der Name steht mit im Eintrag, damit er auch nach dem Löschen lesbar bleibt.</summary>
+    private async Task<(Guid? Id, string Name)> CustomerOfAsync(AuditTarget target)
+    {
+        var id = target.CustomerId;
+        if (id is null && target.SiteId is { } site)
+            id = await db.Sites.Where(s => s.Id == site).Select(s => (Guid?)s.CustomerId).FirstOrDefaultAsync();
+        else if (id is null && target.AgentId is { } agent)
+            id = await db.Agents.Where(a => a.Id == agent && a.Site != null).Select(a => (Guid?)a.Site!.CustomerId).FirstOrDefaultAsync();
+        if (id is not { } customer) return (null, "");
+        if (target.Type == "customer") return (customer, Clip(target.Name, 200));
+        if (!_customerNames.TryGetValue(customer, out var name))
+            _customerNames[customer] = name = await db.Customers.Where(c => c.Id == customer).Select(c => c.Name).FirstOrDefaultAsync() ?? "";
+        return (customer, name);
+    }
+
+    /// <summary>Trägt das Ergebnis eines Auftrags nach, den das Gerät im Hintergrund ausgeführt hat (Installationen, Updates).</summary>
+    public async Task<bool> CompleteJobAsync(Guid agentId, string jobId, bool ok, string message)
+    {
+        var error = ok ? "" : Clip(string.IsNullOrWhiteSpace(message) ? AuditResults.UnknownError : message.Trim(), 1000);
+        return await db.AuditLog.Where(a => a.AgentId == agentId && a.JobId == jobId && a.Success == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.Success, ok).SetProperty(a => a.Error, error)) > 0;
     }
 
     public static Task<int> PruneAsync(BastionDbContext db, DateTimeOffset now)
         => db.AuditLog.Where(a => a.TimeUtc < now - Retention).ExecuteDeleteAsync();
 
     private static string Clip(string value, int max) => value.Length <= max ? value : value[..max];
+}
 
-    /// <summary>Anzeigenamen der Aktionen.</summary>
-    public static string Describe(string action) => action switch
-    {
-        "login" => "Anmeldung",
-        "login.failed" => "Anmeldung fehlgeschlagen",
-        "login.locked" => "Konto vorübergehend gesperrt",
-        "login.2fa.failed" => "Zweiter Faktor falsch",
-        "logout" => "Abmeldung",
-        "account.password" => "Eigenes Passwort geändert",
-        "account.totp.enable" => "Authenticator-App eingerichtet",
-        "account.totp.disable" => "Authenticator-App entfernt",
-        "account.passkey.add" => "Passkey hinzugefügt",
-        "account.passkey.remove" => "Passkey entfernt",
-        "account.recovery" => "Wiederherstellungscodes neu erzeugt",
-        "login.recovery" => "Mit Wiederherstellungscode angemeldet",
-        "user.create" => "Benutzer angelegt",
-        "user.update" => "Benutzer geändert",
-        "user.password" => "Passwort gesetzt",
-        "user.2fa.reset" => "2FA zurückgesetzt",
-        "user.unlock" => "Sperre aufgehoben",
-        "user.delete" => "Benutzer gelöscht",
-        "user.groups" => "Gruppen geändert",
-        "group.create" => "Gruppe angelegt",
-        "group.update" => "Gruppe geändert",
-        "group.members" => "Mitglieder geändert",
-        "group.delete" => "Gruppe gelöscht",
-        "permissions" => "Rechte geändert",
-        "setup" => "Ersteinrichtung",
-        "bootstrap" => "Admin aus Konfiguration übernommen",
-        "recover" => "Admin wiederhergestellt (Konfiguration)",
-        "remote.start" => "Fernwartung gestartet",
-        "shell.start" => "Remote-Shell geöffnet",
-        "files.start" => "Dateibrowser geöffnet",
-        "files.download" => "Datei heruntergeladen",
-        "files.upload" => "Datei hochgeladen",
-        "files.mkdir" => "Ordner angelegt",
-        "files.rename" => "Umbenannt",
-        "files.attrs" => "Attribute geändert",
-        "files.copy" => "Kopiert",
-        "files.move" => "Verschoben",
-        "files.zip" => "Als ZIP gepackt",
-        "files.downloadzip" => "Als ZIP heruntergeladen",
-        "files.delete" => "Gelöscht",
-        "tunnel.open" => "URL im Agentennetz geöffnet",
-        "events.view" => "Ereignisanzeige geöffnet",
-        "registry.view" => "Registrierungs-Editor geöffnet",
-        "registry.set" => "Registrierungswert gesetzt",
-        "registry.delete" => "Registrierung gelöscht",
-        "registry.createkey" => "Registrierungsschlüssel angelegt",
-        "device.remove" => "Gerät entfernt",
-        "device.uninstall" => "Agent-Deinstallation angefordert",
-        "device.remove.cancel" => "Entfernen abgebrochen",
-        "device.site" => "Standort geändert",
-        "device.tags" => "Tags geändert",
-        "assignment.create" => "Zuweisung angelegt",
-        "customfield.create" => "Eigenes Feld angelegt",
-        "customfield.update" => "Eigenes Feld geändert",
-        "customfield.delete" => "Eigenes Feld gelöscht",
-        "customfield.value" => "Eigenes Feld gesetzt",
-        "customfield.category" => "Kategorie eigener Felder",
-        "customfield.reveal" => "Passwort eines eigenen Felds eingeblendet",
-        "assignment.update" => "Zuweisung geändert",
-        "assignment.duplicate" => "Zuweisung dupliziert",
-        "assignment.delete" => "Zuweisung gelöscht",
-        "assignment.active" => "Zuweisung ein-/ausgeschaltet",
-        "device.contact" => "Ansprechpartner geändert",
-        "process.kill" => "Prozess beendet",
-        "service.start" => "Dienst gestartet",
-        "service.stop" => "Dienst gestoppt",
-        "service.restart" => "Dienst neu gestartet",
-        "software.uninstall" => "Software deinstalliert",
-        "install.token" => "Installations-Token erzeugt",
-        "localuser.create" => "Benutzer angelegt",
-        "localuser.password" => "Kennwort zurückgesetzt",
-        "localuser.admin" => "Admin-Rechte geändert",
-        "localuser.enable" => "Benutzer aktiviert",
-        "localuser.disable" => "Benutzer deaktiviert",
-        "localuser.unlock" => "Benutzer entsperrt",
-        "localuser.delete" => "Benutzer gelöscht",
-        "updates.scan" => "Nach Updates gesucht",
-        "updates.install" => "Updates installiert",
-        "install.token.revoke" => "Installations-Token widerrufen",
-        "install.token.delete" => "Installations-Token entfernt",
-        "install.token.purge" => "Ungültige Installations-Tokens entfernt",
-        "hyperv.start" => "VM gestartet",
-        "hyperv.stop" => "VM ausgeschaltet",
-        "hyperv.shutdown" => "VM heruntergefahren",
-        "hyperv.pause" => "VM angehalten",
-        "hyperv.resume" => "VM fortgesetzt",
-        "hyperv.save" => "VM-Zustand gespeichert",
-        "hyperv.checkpoint" => "Prüfpunkt angelegt",
-        "hyperv.restore" => "VM auf Prüfpunkt zurückgesetzt",
-        "hyperv.deletecheckpoint" => "Prüfpunkt gelöscht",
-        "apps.appinstall" => "Software installiert",
-        "apps.appupgrade" => "Software aktualisiert",
-        "apps.appuninstall" => "Software deinstalliert",
-        "apps.chocoinstall" => "Chocolatey installiert",
-        "apps.wingetinstall" => "winget installiert",
-        "apps.brewinstall" => "Homebrew installiert",
-        "hyperv.console" => "Hyper-V-Konsole geöffnet",
-        "proxmox.console" => "Proxmox-Konsole geöffnet",
-        "docker.start" => "Container gestartet",
-        "docker.stop" => "Container gestoppt",
-        "docker.restart" => "Container neu gestartet",
-        "docker.pause" => "Container angehalten",
-        "docker.unpause" => "Container fortgesetzt",
-        "proxmox.start" => "Proxmox-Gast gestartet",
-        "proxmox.shutdown" => "Proxmox-Gast heruntergefahren",
-        "proxmox.stop" => "Proxmox-Gast ausgeschaltet",
-        "proxmox.reboot" => "Proxmox-Gast neu gestartet",
-        "proxmox.suspend" => "Proxmox-Gast angehalten",
-        "proxmox.resume" => "Proxmox-Gast fortgesetzt",
-        "proxmox.snapshot" => "Snapshot angelegt",
-        "proxmox.rollback" => "Gast auf Snapshot zurückgesetzt",
-        "proxmox.delsnapshot" => "Snapshot gelöscht",
-        "device.inventory" => "Inventar angefordert",
-        "device.restart" => "Neustart ausgelöst",
-        "device.shutdown" => "Herunterfahren ausgelöst",
-        "device.restart.schedule" => "Neustart geplant",
-        "device.restart.cancel" => "Geplanter Neustart abgebrochen",
-        "device.restart.scheduled" => "Geplanter Neustart ausgeführt",
-        "device.restart.missed" => "Geplanter Neustart verpasst",
-        "device.wol" => "Wake-on-LAN gesendet",
-        "device.message" => "Benachrichtigung gesendet",
-        "device.type" => "Gerätetyp geändert",
-        "device.timezone" => "Zeitzone geändert",
-        "device.maintenance" => "Wartungsmodus geändert",
-        "agent.update" => "Agent-Update angefordert",
-        "agent.log" => "Agent-Log abgerufen",
-        "customer.create" => "Kunde angelegt",
-        "customer.update" => "Kunde geändert",
-        "customer.delete" => "Kunde gelöscht",
-        "customer.contact" => "Ansprechpartner beim Kunden geändert",
-        "customer.link" => "Verknüpfung beim Kunden geändert",
-        "customer.message" => "Nachricht an alle Geräte des Kunden",
-        "site.create" => "Standort angelegt",
-        "site.update" => "Standort geändert",
-        "site.delete" => "Standort gelöscht",
-        "site.token" => "Token erneuert",
-        _ => action,
-    };
+public static class AuditResults
+{
+    public const string UnknownError = "Unbekannter Fehler";
+
+    /// <summary>Fehlertext fürs Protokoll, null bei Erfolg.</summary>
+    public static string? Failure(this AgentActionResult result)
+        => result.Ok ? null : string.IsNullOrWhiteSpace(result.Message) ? UnknownError : result.Message;
+
+    /// <summary>Auftrags-Id, wenn der Agent das Ergebnis später nachreicht (ab Agent 0.46.0).</summary>
+    public static string? JobId(this AgentActionResult result)
+        => result.Ok && result.Output?.StartsWith(AgentActions.JobPrefix, StringComparison.Ordinal) == true ? result.Output[AgentActions.JobPrefix.Length..] : null;
 }

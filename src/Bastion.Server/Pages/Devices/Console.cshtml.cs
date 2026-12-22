@@ -68,15 +68,18 @@ public sealed partial class ConsoleModel(
         var (agent, denied) = await AuthorizeAsync(id, ct);
         if (agent is null) return denied!;
         if (!tracker.IsConnected(id))
+        {
+            await audit.WriteAsync("proxmox.console", agent, Clip(name), ct, "Das Gerät ist offline.");
             return Shared.OfflineView.Result(this, "Konsole", agent.Hostname, id, Url.Page("Console", new { id })!,
                 ("guest", guest), ("node", node), ("name", Clip(name)));
+        }
         var m = GuestPattern().Match(guest ?? "");
         if (!m.Success || node is null || !NodePattern().IsMatch(node)) return BadRequest();
         var user = User.Identity?.Name ?? "unbekannt";
         var option = $"{node}:{m.Groups[1].Value}";
         var session = sessions.Create(id, user, userAccess.UserId, kind: RemoteChannelKinds.Console, deviceName: agent.Hostname, option: option);
         await hub.Clients.Group(AgentHub.GroupFor(id)).StartChannel(new RemoteChannelRequest(session.Id, RemoteChannelKinds.Console, user, option));
-        await audit.WriteAsync("proxmox.console", agent.Hostname, $"VM {m.Groups[1].Value}" + (Clip(name).Length > 0 ? $" ({Clip(name)})" : ""), ct);
+        await audit.WriteAsync("proxmox.console", agent, $"VM {m.Groups[1].Value}" + (Clip(name).Length > 0 ? $" ({Clip(name)})" : ""), ct);
         return RedirectToPage(new { id, session = session.Id, guest, node, name = Clip(name) });
     }
 }

@@ -9,12 +9,6 @@
 <div class="live-tab" data-virt="@Model.Tab" data-base="/devices/@d.Id"
      data-can-control="@((docker ? Model.CanControlContainers : Model.CanControlGuests) ? "1" : "0")" data-can-snapshots="@(Model.CanPveSnapshots ? "1" : "0")" data-can-console="@(!docker && Model.CanPveConsole ? "1" : "0")">
     @Html.AntiForgeryToken()
-    @if (!Model.Online)
-    {
-        <div class="card empty">Das Gerät ist offline. @(docker ? "Container" : "VMs und Container") werden direkt beim Gerät abgefragt.</div>
-    }
-    else
-    {
         <section class="card">
             <div class="card-head live-head">
                 <h2 data-live-title>@(docker ? "Container" : "VMs und Container")</h2>
@@ -27,7 +21,7 @@
                     else { <option value="stopped">Aus</option><option value="paused">Angehalten</option><option value="qemu">Nur VMs</option><option value="lxc">Nur LXC</option> }
                 </select>
                 <input type="search" class="live-filter" placeholder="@(docker ? "Container suchen …" : "Gast suchen …")" data-live-filter aria-label="Suchen" />
-                <button type="button" class="icon-button" data-live-refresh data-tip="Neu laden" aria-label="Neu laden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@refresh" /></svg></button>
+                <button type="button" class="button secondary small" data-live-refresh disabled="@(!Model.Online)" data-tip="Aktuellen Stand direkt beim Gerät abfragen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Live abfragen</button>
             </div>
             <div class="table-scroll live-scroll">
                 <table class="devices live-table">
@@ -47,7 +41,6 @@
                 </table>
             </div>
         </section>
-    }
 
     @if (docker)
     {
@@ -88,4 +81,5 @@
         </dialog>
     }
 </div>
+<script src="~/js/stand.js" asp-append-version="true"></script>
 <script src="~/js/virt.js" asp-append-version="true"></script>

@@ -1,0 +1,15 @@
+@model Bastion.Server.Pages.Shared.MaintenanceDialog
+<dialog class="modal" id="@Model.Id" aria-labelledby="@(Model.Id)-title">
+    <form method="post" asp-antiforgery="true" action="@Model.Action" class="modal-body">
+        <div class="modal-head">
+            <h2 id="@(Model.Id)-title">Wartungsmodus</h2>
+            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </div>
+        <p class="muted">@Model.Text</p>
+        <partial name="_MaintenanceFields" model="@((Model.Note, Model.Active))" />
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
+            <button type="submit" class="button">Speichern</button>
+        </div>
+    </form>
+</dialog>

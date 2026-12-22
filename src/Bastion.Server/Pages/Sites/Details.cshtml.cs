@@ -82,9 +82,31 @@ public sealed class DetailsModel(
         site.Notes = Validation.Clean(Notes, 4000);
         site.CustomerId = CustomerId;
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("site.update", site.Name, ct: ct);
+        await audit.WriteAsync("site.update", site, ct: ct);
         Message = "Gespeichert.";
         return RedirectToPage(new { id });
+    }
+
+    public IReadOnlyList<Maintenance.Entry> Maintenances { get; private set; } = [];
+    public bool OwnMaintenance { get; private set; }
+    public string? MaintenanceNote { get; private set; }
+    public bool CanMaintenance { get; private set; }
+    [TempData] public bool MessageBad { get; set; }
+
+    /// <summary>Wartungsmodus für den Standort, gilt für alle Geräte darunter (ab 0.46.0).</summary>
+    public async Task<IActionResult> OnPostMaintenanceAsync(Guid id, int hours, DateTime? until, string? note, string? back, CancellationToken ct)
+    {
+        var (site, denied) = await AuthorizeAsync(id, Permissions.DevicesMaintenance, true, ct);
+        if (site is null) return denied!;
+        var (details, error) = Maintenance.Set(site, hours, until, note, User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "", DateTimeOffset.UtcNow);
+        MessageBad = error is not null;
+        if (error is null)
+        {
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("site.maintenance", site, details!, ct);
+        }
+        Message = error ?? (hours == 0 ? "Wartungsmodus beendet." : $"Wartungsmodus für {site.Name} eingeschaltet.");
+        return back == "customer" ? RedirectToPage("/Customers/Details", new { id = site.CustomerId, tab = "sites" }) : RedirectToPage(new { id });
     }
 
     public async Task<IActionResult> OnPostRenewTokenAsync(Guid id, CancellationToken ct)
@@ -93,7 +115,7 @@ public sealed class DetailsModel(
         if (site is null) return denied!;
         tokens.Assign(site);
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("site.token", $"{site.Customer?.Name} · {site.Name}", ct: ct);
+        await audit.WriteAsync("site.token", site, ct: ct);
         Message = "Neues Token erzeugt. Das alte Token gilt nicht mehr, bereits installierte Geräte bleiben verbunden.";
         return RedirectToPage(new { id });
     }
@@ -110,7 +132,7 @@ public sealed class DetailsModel(
         db.Sites.Remove(site);
         await db.SaveChangesAsync(ct);
         await db.CustomFieldValues.Where(v => v.TargetId == site.Id).ExecuteDeleteAsync(ct);
-        await audit.WriteAsync("site.delete", $"{site.Customer?.Name} · {site.Name}", ct: ct);
+        await audit.WriteAsync("site.delete", site, ct: ct);
         return RedirectToPage("/Customers/Details", new { id = site.CustomerId, tab = "sites" });
     }
 
@@ -135,11 +157,15 @@ public sealed class DetailsModel(
         Fields = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.CustomFields.CustomFieldService>()
             .PanelAsync("site", site.Id, site.CustomerId, null, CanEdit, ct);
 
+        Maintenances = Maintenance.For(null, site, site.Customer, DateTimeOffset.UtcNow);
+        OwnMaintenance = Maintenance.Active(site, DateTimeOffset.UtcNow);
+        MaintenanceNote = site.MaintenanceNote;
+        CanMaintenance = access.Has(Permissions.DevicesMaintenance, site.CustomerId);
         var cutoff = DateTimeOffset.UtcNow - options.Value.OfflineAfter;
         var agents = CanSeeDevices ? await db.Agents.AsNoTracking().Where(a => a.SiteId == site.Id).ToListAsync(ct) : [];
         var acts = Bastion.Server.Pages.IndexModel.ActsFor(access, site.CustomerId);
         Devices = agents
-            .Select(a => Customers.DetailsModel.ToRow(a, "", tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, DateTimeOffset.UtcNow, acts))
+            .Select(a => Customers.DetailsModel.ToRow(a, "", tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, DateTimeOffset.UtcNow, acts, Maintenances.Count > 0))
             .OrderByDescending(d => d.Online).ThenBy(d => d.Hostname, StringComparer.OrdinalIgnoreCase)
             .ToList();
         CustomerOptions = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersEdit).OrderBy(c => c.Name)

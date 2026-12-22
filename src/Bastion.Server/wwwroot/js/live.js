@@ -14,8 +14,8 @@
     const setState = (text, cls) => { stateEl.textContent = text; stateEl.className = 'status' + (cls ? ' ' + cls : ''); };
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 
-    async function get(handler) {
-        const res = await fetch(`${base}?handler=${handler}`, { headers: { Accept: 'application/json' } });
+    async function get(handler, refresh = false) {
+        const res = await fetch(`${base}?handler=${handler}${refresh ? '&refresh=1' : ''}`, { headers: { Accept: 'application/json' } });
         if (!res.ok) throw new Error(res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}`);
         return res.json();
     }
@@ -107,7 +107,7 @@
     // ---- Dienste ----
     const StatusText = { running: 'Läuft', stopped: 'Gestoppt', starting: 'Startet', stopping: 'Stoppt', paused: 'Angehalten', failed: 'Fehler' };
     const StartText = { auto: 'Automatisch', delayed: 'Automatisch (verzögert)', manual: 'Manuell', disabled: 'Deaktiviert', boot: 'Boot', system: 'System' };
-    let offline = false;
+    let stand;
     function renderServices() {
         const q = filter.value.trim().toLowerCase();
         const st = $('[data-live-status]').value, start = $('[data-live-start]').value;
@@ -124,7 +124,7 @@
             if (s.description) name.title = s.description;
             const status = el('td'); status.append(el('span', 'badge ' + (s.status === 'running' ? 'ok' : s.status === 'failed' ? 'bad' : s.status === 'stopped' ? '' : 'warn'), StatusText[s.status] || s.status));
             const act = el('td', 'live-actions');
-            if (canAct && !offline) {
+            if (canAct && !stand.offline) {
                 const running = s.status === 'running';
                 const start = iconButton('Starten', 'M8 5v14l11-7z', () => control(s, 'start'));
                 const stop = iconButton('Stoppen', 'M7 7h10v10H7z', () => control(s, 'stop'));
@@ -134,9 +134,51 @@
                 restart.disabled = !running;
                 act.append(start, stop, restart);
             }
-            tr.append(name, status, el('td', '', StartText[s.startType] || s.startType), el('td', 'num muted', s.pid ? String(s.pid) : '—'), act);
+            tr.append(name, status, startCell(s), el('td', 'num muted', s.pid ? String(s.pid) : '—'), act);
             return tr;
         }));
+    }
+    // Starttyp festlegen (ab 0.46.0): Klick auf den Wert öffnet die Auswahl. Linux kennt nur Autostart an oder aus.
+    const windows = root.dataset.os === 'windows', startMenu = $('[data-start-menu]');
+    const StartChoice = windows ? { auto: 'Automatisch', delayed: 'Automatisch (verzögert)', manual: 'Manuell', disabled: 'Deaktiviert' } : { auto: 'Autostart an', manual: 'Autostart aus' };
+    function startCell(s) {
+        const cell = el('td'), text = StartText[s.startType] || s.startType;
+        if (!canAct || stand.offline || !(s.startType in StartText) || ['boot', 'system'].includes(s.startType)) { cell.textContent = text; return cell; }
+        const b = el('button', 'svc-start', text);
+        b.type = 'button'; b.dataset.tip = 'Starttyp ändern'; b.setAttribute('aria-haspopup', 'menu');
+        b.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>');
+        b.addEventListener('click', e => { e.stopPropagation(); openStart(s, b); });
+        cell.append(b);
+        return cell;
+    }
+    function openStart(s, button) {
+        if (!startMenu.hidden && startMenu.dataset.name === s.name) { startMenu.hidden = true; return; }
+        startMenu.dataset.name = s.name;
+        startMenu.replaceChildren(...Object.entries(StartChoice).map(([type, label]) => {
+            const on = type === s.startType, b = el('button', 'menu-item');
+            b.type = 'button'; b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(on));
+            b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${on ? 'M5 12l5 5L20 7' : ''}"/></svg> `;
+            b.append(label);
+            b.addEventListener('click', () => { startMenu.hidden = true; if (!on) setStart(s, type, label); });
+            return b;
+        }));
+        startMenu.hidden = false;
+        const r = button.getBoundingClientRect();
+        startMenu.style.left = Math.max(4, Math.min(r.left, innerWidth - startMenu.offsetWidth - 4)) + 'px';
+        startMenu.style.top = Math.max(4, Math.min(r.bottom + 4, innerHeight - startMenu.offsetHeight - 4)) + 'px';
+    }
+    if (startMenu) {
+        document.addEventListener('click', e => { if (!startMenu.contains(e.target)) startMenu.hidden = true; });
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') startMenu.hidden = true; });
+        addEventListener('scroll', () => { startMenu.hidden = true; }, true);
+    }
+    async function setStart(s, type, label) {
+        const title = s.displayName || s.name;
+        if (type === 'disabled' && !await bastionConfirm(`Dienst „${title}“ deaktivieren? Er lässt sich danach nicht mehr starten, bis der Starttyp wieder geändert wird. Läuft er gerade, läuft er bis zum nächsten Stopp weiter.`, { ok: 'Deaktivieren' })) return;
+        setState(`${s.name}: ${label} …`, 'maint');
+        const r = await post('Service', { name: s.name, op: 'starttype', type });
+        toast(r.message, r.ok);
+        await loadServices(true);
     }
     async function control(s, op) {
         const what = { start: 'starten', stop: 'stoppen', restart: 'neu starten' }[op];
@@ -144,18 +186,13 @@
         setState(`${s.name}: ${what} …`, 'maint');
         const r = await post('Service', { name: s.name, op });
         toast(r.message, r.ok);
-        await loadServices();
+        await loadServices(true);
     }
-    async function loadServices() {
+    async function loadServices(refresh = false) {
         try {
-            const r = await get('Services');
-            if (!r.ok) { setState(r.message, ''); return; }
+            const r = await get('Services', refresh);
+            if (!stand.show(r)) return;
             items = r.data;
-            offline = r.online === false;
-            if (offline) {
-                const at = r.at ? new Date(r.at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '?';
-                setState(`Gerät offline · Stand der Inventarisierung ${at}`, '');
-            } else setState(`Stand ${new Date().toLocaleTimeString('de-DE')}`, 'online');
             render();
         } catch (e) { setState(e.message, ''); }
     }
@@ -167,8 +204,7 @@
     } else {
         $('[data-live-status]').addEventListener('change', render);
         $('[data-live-start]').addEventListener('change', render);
-        $('[data-live-refresh]').addEventListener('click', loadServices);
+        stand = window.bastionStand({ root, setState, load: loadServices, every: 15000 });
         loadServices();
-        setInterval(() => { if (!document.hidden) loadServices(); }, 15000);
     }
 })();

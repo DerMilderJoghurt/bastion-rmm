@@ -9,6 +9,7 @@
     string V(string s) => s.Length > 0 ? s : "–";
     (string Cmd, string Label, string Tip)[] MdButtons = [("bold", "B", "Fett"), ("italic", "I", "Kursiv"), ("strike", "S", "Durchgestrichen"), ("h1", "H1", "Überschrift 1"),
         ("h2", "H2", "Überschrift 2"), ("h3", "H3", "Überschrift 3"), ("ul", "•", "Aufzählung"), ("ol", "1.", "Nummerierung"), ("quote", "❝", "Zitat"), ("link", "Link", "Link")];
+    const string Wrench = "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z";
     const string Pencil = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4";
     string Json(object value) => System.Text.Json.JsonSerializer.Serialize(value);
     string? Web(string url) => Bastion.Server.Pages.Customers.DetailsModel.NormalizeUrl(url);
@@ -23,6 +24,7 @@
     <div class="device-title">
         <div class="device-name">
             <h1>@c.Name</h1>
+            @if (Model.Maintenances.Count > 0) { <span class="status maint">Wartung</span> }
             @if (c.Number.Length > 0) { <span class="badge brand mono" data-tip="Kundennummer">@c.Number</span> }
         </div>
         <div class="device-sub">
@@ -35,19 +37,28 @@
     <div class="device-actions">
         <a class="button secondary" href="/customers">@Html.Raw(Ico("M19 12H5M11 6l-6 6 6 6")) Zurück</a>
         @if (Model.CanMessage && Model.DeviceCount > 0) { <button type="button" class="button secondary" data-open-dialog="cust-message">@Html.Raw(Ico("M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4")) Nachricht an alle Geräte</button> }
-        @if (Model.CanDelete)
+        @if (Model.CanDelete || Model.CanMaintenance)
         {
             <details class="menu">
                 <summary class="button secondary icon-only" aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
                 <div class="menu-list">
+                    @if (Model.CanMaintenance) { <button type="button" class="menu-item" data-open-dialog="cust-maint">@Html.Raw(Ico(Wrench)) Wartungsmodus</button> }
+                    @if (Model.CanDelete) {
                     <form method="post" asp-page-handler="Delete" asp-route-id="@c.Id" data-ask="Kunden „@c.Name“ löschen? Das geht nur ohne Standorte.">
                         <button type="submit" class="menu-item danger" disabled="@(Model.Sites.Count > 0)" title="@(Model.Sites.Count > 0 ? "Nur ohne Standorte möglich" : "")">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")) Löschen</button>
                     </form>
+                    }
                 </div>
             </details>
         }
     </div>
+    <partial name="_MaintenanceBox" model="Model.Maintenances" view-data='new ViewDataDictionary(ViewData) { ["CanEnd"] = Model.CanMaintenance, ["EndUrl"] = $"/customers/{c.Id}?handler=Maintenance" }' />
 </section>
+@if (Model.CanMaintenance)
+{
+    <partial name="_MaintenanceDialog" model='new Bastion.Server.Pages.Shared.MaintenanceDialog("cust-maint", $"/customers/{c.Id}?handler=Maintenance",
+        $"Gilt für alle Standorte und Geräte von {c.Name}, auch für später hinzugefügte.", c.MaintenanceNote, Model.Maintenances.Count > 0)' />
+}
 
 @if (Model.Message is not null) { <div class="notice info" data-toast="@(Model.MessageBad ? "error" : "ok")">@Model.Message</div> }
 
@@ -296,6 +307,7 @@
                                         <button type="submit" class="menu-item">@Html.Raw(Ico("M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6-4.5-4.2 6.1-.7z")) Als Hauptsitz festlegen</button>
                                     </form>
                                 }
+                                @if (Model.CanMaintenance) { <button type="button" class="menu-item" data-open-dialog="site-maint-@s.Id">@Html.Raw(Ico(Wrench)) Wartungsmodus</button> }
                                 @if (Model.CanDelete)
                                 {
                                     <form method="post" asp-page="/Sites/Details" asp-page-handler="Delete" asp-route-id="@s.Id" data-ask="Standort „@s.Name“ löschen?">
@@ -305,12 +317,17 @@
                             </div>
                         </details>
                     </div>
+                    @if (Model.CanMaintenance)
+                    {
+                        <partial name="_MaintenanceDialog" model='new Bastion.Server.Pages.Shared.MaintenanceDialog($"site-maint-{s.Id}", $"/sites/{s.Id}?handler=Maintenance&back=customer",
+                            $"Gilt für alle Geräte am Standort {s.Name}, auch für später hinzugefügte.", s.MaintenanceNote, s.Maintenance)' />
+                    }
                     <details open data-site-details>
                         <summary>
                             <svg class="site-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
                             <span class="site-pin">@Html.Raw(Ico("M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12zM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"))</span>
                             <span class="site-text">
-                                <span class="site-name">@s.Name @if (s.Headquarters) { <span class="badge brand">Hauptsitz</span> }</span>
+                                <span class="site-name">@s.Name @if (s.Headquarters) { <span class="badge brand">Hauptsitz</span> } @if (s.Maintenance) { <span class="status maint" data-tip="@(s.MaintenanceNote ?? "Der ganze Standort ist in Wartung")">Wartung</span> }</span>
                                 <span class="muted">@(s.Address.Length > 0 ? s.Address : "Keine Anschrift hinterlegt.")</span>
                                 <span class="muted fine">@n @(n == 1 ? "Gerät" : "Geräte")@(Model.CanSeeDevices && n > 0 ? $" · {srv} Server / {s.Devices.Count - srv} Workstations" : "")</span>
                             </span>

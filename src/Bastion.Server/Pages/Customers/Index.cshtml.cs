@@ -49,7 +49,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
         };
         db.Customers.Add(customer);
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("customer.create", customer.Name, ct: ct);
+        await audit.WriteAsync("customer.create", customer, ct: ct);
         return RedirectToPage("/Customers/Details", new { id = customer.Id, tab = "overview" });
     }
 

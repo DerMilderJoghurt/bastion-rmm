@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.Users;
@@ -7,74 +8,105 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Pages.Users;
 
-[RequirePermission(Permissions.UsersView)]
-public sealed class IndexModel(BastionDbContext db, UserService users, UserAccess access, AuditLog audit, TimeProvider time) : PageModel
+/// <summary>Benutzerliste (ab 0.46.0 volle Breite, Rolle direkt in der Zeile). Filtern und Sortieren im Browser (js/users.js).</summary>
+[RequirePermission(Permissions.UsersView, global: true)]
+public sealed class IndexModel(BastionDbContext db, UserService users, UserAdmin admin, UserAccess access, AuditLog audit, TimeProvider time) : PageModel
 {
-    public sealed record Row(Guid Id, string Username, string DisplayName, string Email, IReadOnlyList<string> Groups,
-        bool Totp, int Passkeys, bool Disabled, bool Locked, DateTimeOffset? LastLoginUtc, bool Full);
+    /// <param name="Status">"active", "locked" oder "disabled".</param>
+    /// <param name="Extra">Zahl der zusätzlichen Rechte direkt am Benutzer.</param>
+    public sealed record Row(Guid Id, string Name, string Username, string Email, Guid? RoleId, string? Role, string Status,
+        bool TwoFactor, bool Self, int Extra, DateTimeOffset? LastLogin, DateTimeOffset Created);
+
+    public sealed record RoleOption(Guid Id, string Name);
 
     public IReadOnlyList<Row> Users { get; private set; } = [];
-    public IReadOnlyList<GroupEntity> AllGroups { get; private set; } = [];
+    public IReadOnlyList<RoleOption> Roles { get; private set; } = [];
+    public IReadOnlyList<Recent.DeviceViews.View> Views { get; private set; } = [];
     public bool CanManage { get; private set; }
 
-    [BindProperty] public string Username { get; set; } = "";
-    [BindProperty] public string DisplayName { get; set; } = "";
-    [BindProperty] public string Email { get; set; } = "";
-    [BindProperty] public string Password { get; set; } = "";
-    [BindProperty] public bool MustChange { get; set; } = true;
-    [BindProperty] public bool RequireTwoFactor { get; set; }
-    [BindProperty] public List<Guid> GroupIds { get; set; } = [];
-    public string? Error { get; private set; }
-
-    public async Task OnGetAsync(CancellationToken ct) => await LoadAsync(ct);
-
-    public async Task<IActionResult> OnPostAsync(CancellationToken ct)
+    public async Task OnGetAsync(CancellationToken ct)
     {
-        if (!(await access.GetAsync(ct)).HasGlobal(Permissions.UsersManage)) return Forbid();
-        var username = Username.Trim();
-        Error = !UserService.IsValidUsername(username) ? "Benutzername: 2 bis 64 Zeichen, Buchstaben, Ziffern und . - _ @"
-            : await db.Users.AnyAsync(u => u.NormalizedUsername == UserService.Normalize(username), ct) ? "Diesen Benutzernamen gibt es schon."
-            : PasswordPolicy.Check(Password, username);
-        if (Error is not null)
-        {
-            Password = "";
-            await LoadAsync(ct);
-            return Page();
-        }
-
-        var user = UserBootstrap.NewUser(username, Validation.Clean(DisplayName, 200), time);
-        user.Email = Validation.Clean(Email, 254);
-        user.MustChangePassword = MustChange;
-        user.RequireTwoFactor = RequireTwoFactor;
-        users.SetPassword(user, Password);
-        db.Users.Add(user);
-        var groups = await db.Groups.Where(g => GroupIds.Contains(g.Id)).ToListAsync(ct);
-        foreach (var g in groups)
-            db.UserGroups.Add(new UserGroupEntity { UserId = user.Id, GroupId = g.Id });
-        await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("user.create", user.Username, groups.Count > 0 ? "Gruppen: " + string.Join(", ", groups.Select(g => g.Name)) : "", ct);
-        return RedirectToPage("Details", new { id = user.Id });
+        await LoadAsync(ct);
+        if (access.UserId is { } me)
+            Views = Recent.DeviceViews.Parse(await db.Users.AsNoTracking().Where(u => u.Id == me).Select(u => u.UserViewsJson).FirstOrDefaultAsync(ct));
     }
+
+    public async Task<IActionResult> OnGetRowsAsync(CancellationToken ct)
+    {
+        await LoadAsync(ct);
+        return new JsonResult(Users, JsonSerializerOptions.Web);
+    }
+
+    public async Task<IActionResult> OnPostCreateAsync(string? username, string? displayName, string? email, string? password,
+        bool mustChange, bool requireTwoFactor, Guid? roleId, CancellationToken ct)
+    {
+        if (!await admin.CanManageAsync(ct)) return Forbid();
+        username = (username ?? "").Trim();
+        var role = roleId is { } wanted ? await db.Roles.AsNoTracking().FirstOrDefaultAsync(r => r.Id == wanted, ct) : null;
+        var error = !UserService.IsValidUsername(username) ? "Benutzername: 2 bis 64 Zeichen, Buchstaben, Ziffern und . - _ @"
+            : await db.Users.AnyAsync(u => u.NormalizedUsername == UserService.Normalize(username), ct) ? "Diesen Benutzernamen gibt es schon."
+            : roleId is not null && role is null ? "Diese Rolle gibt es nicht mehr."
+            : PasswordPolicy.Check(password, username);
+        if (error is not null) return Result(error, "");
+
+        var user = UserBootstrap.NewUser(username, Validation.Clean(displayName, 200), time);
+        user.Email = Validation.Clean(email, 254);
+        user.MustChangePassword = mustChange;
+        user.RequireTwoFactor = requireTwoFactor;
+        user.RoleId = role?.Id;
+        users.SetPassword(user, password!);
+        db.Users.Add(user);
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("user.create", user, role is null ? "ohne Rolle" : $"Rolle: {role.Name}", ct);
+        return Result(null, $"Benutzer {user.Username} angelegt.");
+    }
+
+    public async Task<IActionResult> OnPostRoleAsync(Guid user, Guid? role, CancellationToken ct)
+    {
+        if (!await admin.CanManageAsync(ct)) return Forbid();
+        if (await db.Users.FirstOrDefaultAsync(u => u.Id == user, ct) is not { } target) return Result(Gone, "");
+        return Result(await admin.SetRoleAsync(target, role, ct), $"Rolle von {target.Label} geändert.");
+    }
+
+    /// <summary>Aktionen aus dem „…“-Menü einer Zeile.</summary>
+    public async Task<IActionResult> OnPostActionAsync(Guid user, string? op, CancellationToken ct)
+    {
+        if (!await admin.CanManageAsync(ct)) return Forbid();
+        if (await db.Users.FirstOrDefaultAsync(u => u.Id == user, ct) is not { } target) return Result(Gone, "");
+        switch (op)
+        {
+            case "disable": return Result(await admin.SetDisabledAsync(target, true, ct), $"{target.Label} ist deaktiviert und abgemeldet.");
+            case "enable": return Result(await admin.SetDisabledAsync(target, false, ct), $"{target.Label} kann sich wieder anmelden.");
+            case "delete": return Result(await admin.DeleteAsync(target, ct), $"{target.Label} gelöscht.");
+            case "unlock":
+                await admin.UnlockAsync(target, ct);
+                return Result(null, "Sperre aufgehoben.");
+            case "2fa":
+                await admin.ResetTwoFactorAsync(target, HttpContext, ct);
+                return Result(null, $"2FA von {target.Label} zurückgesetzt.");
+            default: return BadRequest();
+        }
+    }
+
+    private const string Gone = "Diesen Benutzer gibt es nicht mehr.";
+
+    private static JsonResult Result(string? error, string message) => new(new { ok = error is null, message = error ?? message });
 
     private async Task LoadAsync(CancellationToken ct)
     {
-        CanManage = (await access.GetAsync(ct)).HasGlobal(Permissions.UsersManage);
-        AllGroups = await db.Groups.AsNoTracking().OrderBy(g => g.Name).ToListAsync(ct);
-        var fullGroups = await db.PermissionGrants.Where(g => g.Permission == Permissions.FullAccess && g.CustomerId == null && g.GroupId != null)
-            .Select(g => g.GroupId!.Value).ToListAsync(ct);
-        var fullUsers = await db.PermissionGrants.Where(g => g.Permission == Permissions.FullAccess && g.CustomerId == null && g.UserId != null)
-            .Select(g => g.UserId!.Value).ToListAsync(ct);
+        CanManage = await admin.CanManageAsync(ct);
+        Roles = await db.Roles.AsNoTracking().OrderByDescending(r => r.IsSystem).ThenBy(r => r.Name).Select(r => new RoleOption(r.Id, r.Name)).ToListAsync(ct);
+        var names = Roles.ToDictionary(r => r.Id, r => r.Name);
         var now = time.GetUtcNow();
-        var rows = await db.Users.AsNoTracking()
-            .OrderBy(u => u.Username)
-            .Select(u => new
-            {
-                u.Id, u.Username, u.DisplayName, u.Email, u.TotpEnabled, Passkeys = u.Passkeys.Count, u.Disabled, u.LockedUntilUtc, u.LastLoginUtc,
-                Groups = u.Groups.Select(m => new { m.GroupId, m.Group!.Name }).ToList(),
-            })
-            .ToListAsync(ct);
-        Users = rows.Select(u => new Row(u.Id, u.Username, u.DisplayName, u.Email, u.Groups.Select(g => g.Name).OrderBy(n => n).ToList(),
-            u.TotpEnabled, u.Passkeys, u.Disabled, u.LockedUntilUtc > now, u.LastLoginUtc,
-            fullUsers.Contains(u.Id) || u.Groups.Any(g => fullGroups.Contains(g.GroupId)))).ToList();
+        var me = access.UserId;
+        var rows = await db.Users.AsNoTracking().OrderBy(u => u.Username).Select(u => new
+        {
+            u.Id, u.Username, u.DisplayName, u.Email, u.RoleId, u.Disabled, u.LockedUntilUtc, u.LastLoginUtc, u.CreatedUtc,
+            TwoFactor = u.TotpEnabled || u.Passkeys.Count > 0,
+            Extra = db.PermissionGrants.Count(g => g.UserId == u.Id),
+        }).ToListAsync(ct);
+        Users = rows.Select(u => new Row(u.Id, u.DisplayName.Length > 0 ? u.DisplayName : u.Username, u.Username, u.Email, u.RoleId,
+            u.RoleId is { } r ? names.GetValueOrDefault(r) : null, u.Disabled ? "disabled" : u.LockedUntilUtc > now ? "locked" : "active",
+            u.TwoFactor, u.Id == me, u.Extra, u.LastLoginUtc, u.CreatedUtc)).ToList();
     }
 }

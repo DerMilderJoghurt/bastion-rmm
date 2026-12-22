@@ -1,7 +1,7 @@
 namespace Bastion.Server.Data;
 
 /// <summary>Kunde. Alle Bezüge laufen über <see cref="Id"/>, der Name ist nur Anzeige und darf sich ändern.</summary>
-public sealed class CustomerEntity
+public sealed class CustomerEntity : Customers.IMaintainable
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = "";
@@ -25,5 +25,10 @@ public sealed class CustomerEntity
     /// <summary>Firmendaten (Firmierung, Impressum, Register und Steuern) als JSON, siehe <see cref="Customers.CompanyData"/>.</summary>
     public string CompanyJson { get; set; } = "";
 
+    /// <summary>Wartungsmodus bis zu diesem Zeitpunkt (null = aus), gilt auch für alles darunter (ab 0.46.0).</summary>
+    public DateTimeOffset? MaintenanceUntilUtc { get; set; }
+    public string? MaintenanceNote { get; set; }
+    public string? MaintenanceBy { get; set; }
+    public DateTimeOffset? MaintenanceSetUtc { get; set; }
     public List<SiteEntity> Sites { get; set; } = [];
 }

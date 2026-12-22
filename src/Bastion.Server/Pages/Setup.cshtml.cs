@@ -39,7 +39,7 @@ public sealed class SetupModel(BastionDbContext db, UserService users, SetupStat
         }
         var user = await UserBootstrap.CreateFirstAdminAsync(db, users, time, Username, Password, DisplayName);
         setup.Code = null;
-        await audit.WriteAsAsync(user.Id, user.Username, "setup", user.Username, "Erster Administrator angelegt");
+        await audit.WriteAsAsync(user.Id, user.Username, "setup", user, "Erster Administrator angelegt");
         await users.SignInAsync(HttpContext, user, ct);
         return Redirect("/account");
     }

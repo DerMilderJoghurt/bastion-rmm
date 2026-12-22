@@ -5,7 +5,7 @@
 }
 <section class="card perm-editor" id="rechte">
     <div class="card-head">
-        <h2>Rechte</h2>
+        <h2>@(ViewData["PermTitle"] ?? "Rechte")</h2>
         <div class="scope-tabs" role="tablist">
             @foreach (var s in Model.Scopes)
             {
@@ -26,6 +26,7 @@
     <form method="post" asp-page-handler="@Model.Handler">
         <input type="hidden" name="scope" value="@Model.CustomerId" />
         <p class="muted perm-intro">
+            @if (ViewData["PermHint"] is string hint) { <span>@hint</span> }
             @if (global)
             {
                 <span>Diese Rechte gelten für <strong>alle Kunden</strong>, auch für Geräte ohne Standort.</span>

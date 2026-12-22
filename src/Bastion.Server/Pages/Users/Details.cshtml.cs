@@ -8,11 +8,10 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Users;
 
 [RequirePermission(Permissions.UsersView, global: true)]
-public sealed class DetailsModel(BastionDbContext db, UserService users, UserAccess access, AuditLog audit, TimeProvider time) : PageModel
+public sealed class DetailsModel(BastionDbContext db, UserService users, UserAdmin admin, UserAccess access, AuditLog audit, TimeProvider time) : PageModel
 {
     public UserEntity User2 { get; private set; } = new();
-    public IReadOnlyList<GroupEntity> AllGroups { get; private set; } = [];
-    public IReadOnlySet<Guid> MemberOf { get; private set; } = new HashSet<Guid>();
+    public IReadOnlyList<RoleEntity> AllRoles { get; private set; } = [];
     public PermissionEditorView Editor { get; private set; } = new();
     public IReadOnlyList<(string Label, string Scope)> Effective { get; private set; } = [];
     public bool CanManage { get; private set; }
@@ -49,8 +48,8 @@ public sealed class DetailsModel(BastionDbContext db, UserService users, UserAcc
         user.RequireTwoFactor = RequireTwoFactor;
         if (Disabled && !wasDisabled) user.SecurityStamp = UserService.NewStamp(); // laufende Sitzungen beenden
         if (!await users.SaveKeepingAdminAsync(ct))
-            return await FailAsync(id, "Nicht gespeichert: Danach hätte kein aktiver Benutzer mehr Vollzugriff.", ct);
-        await audit.WriteAsync("user.update", user.Username,
+            return await FailAsync(id, UserAdmin.LastAdmin, ct);
+        await audit.WriteAsync("user.update", user,
             $"Deaktiviert: {(Disabled ? "ja" : "nein")}, 2FA Pflicht: {(RequireTwoFactor ? "ja" : "nein")}", ct);
         Message = "Gespeichert.";
         return RedirectToPage(new { id });
@@ -65,7 +64,7 @@ public sealed class DetailsModel(BastionDbContext db, UserService users, UserAcc
         user.LockedUntilUtc = null;
         user.FailedLogins = 0;
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("user.password", user.Username, mustChange ? "muss es bei der Anmeldung ändern" : "", ct);
+        await audit.WriteAsync("user.password", user, mustChange ? "muss es bei der Anmeldung ändern" : "", ct);
         if (user.Id == access.UserId) await users.SignInAsync(HttpContext, user, ct);
         Message = "Passwort gesetzt. Laufende Sitzungen des Benutzers wurden beendet.";
         return RedirectToPage(new { id });
@@ -74,14 +73,7 @@ public sealed class DetailsModel(BastionDbContext db, UserService users, UserAcc
     public async Task<IActionResult> OnPostResetTwoFactorAsync(Guid id, CancellationToken ct)
     {
         if (await ManagedUserAsync(id, ct) is not { } user) return Forbid();
-        user.TotpEnabled = false;
-        user.TotpSecretProtected = null;
-        user.RecoveryCodeHashes = [];
-        await db.Passkeys.Where(p => p.UserId == user.Id).ExecuteDeleteAsync(ct);
-        user.SecurityStamp = UserService.NewStamp();
-        await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("user.2fa.reset", user.Username, ct: ct);
-        if (user.Id == access.UserId) await users.SignInAsync(HttpContext, user, ct);
+        await admin.ResetTwoFactorAsync(user, HttpContext, ct);
         Message = "Authenticator-App, Passkeys und Wiederherstellungscodes entfernt.";
         return RedirectToPage(new { id });
     }
@@ -89,26 +81,16 @@ public sealed class DetailsModel(BastionDbContext db, UserService users, UserAcc
     public async Task<IActionResult> OnPostUnlockAsync(Guid id, CancellationToken ct)
     {
         if (await ManagedUserAsync(id, ct) is not { } user) return Forbid();
-        user.LockedUntilUtc = null;
-        user.FailedLogins = 0;
-        await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("user.unlock", user.Username, ct: ct);
+        await admin.UnlockAsync(user, ct);
         Message = "Sperre aufgehoben.";
         return RedirectToPage(new { id });
     }
 
-    public async Task<IActionResult> OnPostGroupsAsync(Guid id, List<Guid> groupIds, CancellationToken ct)
+    public async Task<IActionResult> OnPostRoleAsync(Guid id, Guid? roleId, CancellationToken ct)
     {
         if (await ManagedUserAsync(id, ct) is not { } user) return Forbid();
-        var current = await db.UserGroups.Where(m => m.UserId == id).ToListAsync(ct);
-        var valid = await db.Groups.Where(g => groupIds.Contains(g.Id)).ToDictionaryAsync(g => g.Id, g => g.Name, ct);
-        db.UserGroups.RemoveRange(current.Where(m => !valid.ContainsKey(m.GroupId)));
-        foreach (var gid in valid.Keys.Where(g => current.All(m => m.GroupId != g)))
-            db.UserGroups.Add(new UserGroupEntity { UserId = id, GroupId = gid });
-        if (!await users.SaveKeepingAdminAsync(ct))
-            return await FailAsync(id, "Nicht gespeichert: Danach hätte kein aktiver Benutzer mehr Vollzugriff.", ct);
-        await audit.WriteAsync("user.groups", user.Username, string.Join(", ", valid.Values.Order()), ct);
-        Message = "Gruppen gespeichert.";
+        if (await admin.SetRoleAsync(user, roleId, ct) is { } error) return await FailAsync(id, error, ct);
+        Message = "Rolle gespeichert.";
         return RedirectToPage(new { id });
     }
 
@@ -118,8 +100,8 @@ public sealed class DetailsModel(BastionDbContext db, UserService users, UserAcc
         var change = await GrantEditor.ApplyAsync(db, id, null, scope, perms, ct);
         if (change is null) return RedirectToPage(null, null, new { id, scope }, "rechte");
         if (!await users.SaveKeepingAdminAsync(ct))
-            return await FailAsync(id, "Nicht gespeichert: Danach hätte kein aktiver Benutzer mehr Vollzugriff.", ct, scope);
-        await audit.WriteAsync("permissions", $"Benutzer {user.Username}", $"{await ScopeNameAsync(scope, ct)}: {change}", ct);
+            return await FailAsync(id, UserAdmin.LastAdmin, ct, scope);
+        await audit.WriteAsync("permissions", user, $"{await ScopeNameAsync(scope, ct)}: {change}", ct);
         Message = "Rechte gespeichert.";
         return RedirectToPage(null, null, new { id, scope }, "rechte");
     }
@@ -127,11 +109,7 @@ public sealed class DetailsModel(BastionDbContext db, UserService users, UserAcc
     public async Task<IActionResult> OnPostDeleteAsync(Guid id, CancellationToken ct)
     {
         if (await ManagedUserAsync(id, ct) is not { } user) return Forbid();
-        if (user.Id == access.UserId) return await FailAsync(id, "Du kannst dich nicht selbst löschen.", ct);
-        db.Users.Remove(user);
-        if (!await users.SaveKeepingAdminAsync(ct))
-            return await FailAsync(id, "Nicht gelöscht: Danach hätte kein aktiver Benutzer mehr Vollzugriff.", ct);
-        await audit.WriteAsync("user.delete", user.Username, ct: ct);
+        if (await admin.DeleteAsync(user, ct) is { } error) return await FailAsync(id, error, ct);
         return RedirectToPage("Index");
     }
 
@@ -165,8 +143,7 @@ public sealed class DetailsModel(BastionDbContext db, UserService users, UserAcc
         CanManage = (await access.GetAsync(ct)).HasGlobal(Permissions.UsersManage);
         IsSelf = user.Id == access.UserId;
         Locked = user.LockedUntilUtc > time.GetUtcNow();
-        AllGroups = await db.Groups.AsNoTracking().OrderBy(g => g.Name).ToListAsync(ct);
-        MemberOf = (await db.UserGroups.Where(m => m.UserId == id).Select(m => m.GroupId).ToListAsync(ct)).ToHashSet();
+        AllRoles = await db.Roles.AsNoTracking().OrderByDescending(r => r.IsSystem).ThenBy(r => r.Name).ToListAsync(ct);
         Editor = await GrantEditor.LoadAsync(db, id, null, scope, CanManage, ct);
 
         var effective = new EffectiveAccess(await UserAccess.LoadGrantsAsync(db, id, ct));

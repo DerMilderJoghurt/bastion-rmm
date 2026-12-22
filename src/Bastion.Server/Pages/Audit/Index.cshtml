@@ -1,65 +1,165 @@
 @page "/audit"
+@using System.Text.Json
 @model Bastion.Server.Pages.Audit.IndexModel
 @{
     ViewData["Title"] = "Activity Feed";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    var columns = new[]
+    {
+        (Key: "time", Label: "Zeitpunkt", Filter: ""), (Key: "actor", Label: "Akteur", Filter: "actor"), (Key: "target", Label: "Ziel", Filter: "type"),
+        (Key: "action", Label: "Aktion", Filter: "action"), (Key: "result", Label: "Ergebnis", Filter: "result"), (Key: "context", Label: "Kontext", Filter: ""),
+    };
+    var active = new Dictionary<string, string[]> { ["actor"] = Model.Actors, ["type"] = Model.Types, ["action"] = Model.Actions, ["result"] = Model.Results };
+    var options = new Dictionary<string, IEnumerable<string[]>>
+    {
+        ["actor"] = Model.ActorNames.Select(n => new[] { n, n }),
+        ["type"] = AuditActions.Types.Select(t => new[] { t.Key, t.Label }),
+        ["action"] = Model.UsedActions.Select(a => new[] { a.Key, a.Label }),
+        ["result"] = [["ok", "Erfolgreich"], ["failed", "Fehlgeschlagen"], ["running", "Läuft oder unbekannt"]],
+    };
+    int first = Model.Total == 0 ? 0 : (Model.PageNo - 1) * Model.Per + 1, last = Math.Min(Model.Total, Model.PageNo * Model.Per);
 }
 
 <div class="page-head">
     <div>
-        <h1>Activity Feed</h1>
-        <p class="summary">Anmeldungen und sicherheitsrelevante Änderungen der letzten 12 Monate.</p>
+        <h1 class="audit-title">@Html.Raw(Ico("M3 12h4l3-8 4 16 3-8h4")) Activity Feed</h1>
+        <p class="summary">Alles, was Benutzer, Agents und der Server in den letzten 12 Monaten getan haben.</p>
+    </div>
+    <div class="head-actions">
+        <button type="button" class="button ghost" data-audit-reset>@Html.Raw(Ico("M3 5h18l-7 8v6l-4 2v-8zM16 3l5 5M21 3l-5 5")) Filter zurücksetzen</button>
+        <details class="menu" data-audit-views>
+            <summary class="button secondary">@Html.Raw(Ico("M6 3h12v18l-6-4-6 4z")) Vorlagen <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
+            <div class="menu-list right" data-audit-views-list></div>
+        </details>
+        <details class="menu">
+            <summary class="icon-button" aria-label="Weitere Aktionen" data-tip="Export">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
+            <div class="menu-list right">
+                <button type="button" class="menu-item" data-audit-export>@Html.Raw(Ico("M12 4v11M7 10l5 5 5-5M5 20h14")) Export (CSV)</button>
+            </div>
+        </details>
     </div>
 </div>
 
-<form method="get" class="filter audit-filter">
-    <label>Art
-        <select name="kind" onchange="this.form.submit()">
-            <option value="" selected="@(Model.Kind == "")">Alles</option>
-            <option value="login" selected="@(Model.Kind == "login")">Anmeldungen</option>
-            <option value="failed" selected="@(Model.Kind == "failed")">Fehlgeschlagene Anmeldungen</option>
-            <option value="security" selected="@(Model.Kind == "security")">Benutzer, Gruppen, Rechte</option>
-            <option value="devices" selected="@(Model.Kind == "devices")">Geräte und Fernwartung</option>
-            <option value="customers" selected="@(Model.Kind == "customers")">Kunden und Standorte</option>
-        </select>
-    </label>
-    <label>Benutzer
-        <select name="user" onchange="this.form.submit()">
-            <option value="">Alle</option>
-            @foreach (var n in Model.UserNames) { <option value="@n" selected="@(n == Model.UserFilter)">@n</option> }
-        </select>
-    </label>
-    <label>Suche <input name="q" value="@Model.Q" placeholder="Ziel, Details oder IP" /></label>
-    <button type="submit" class="button secondary">Filtern</button>
+<form method="get" class="card dev-filters audit-filters" data-audit-form>
+    @Html.AntiForgeryToken()
+    <div class="audit-fields">
+        <div class="dev-field audit-range">Zeitpunkt
+            <div>
+                <input type="datetime-local" name="from" value="@Model.From" aria-label="Zeitpunkt von" />
+                <span>bis</span>
+                <input type="datetime-local" name="to" value="@Model.To" aria-label="Zeitpunkt bis" />
+            </div>
+        </div>
+        <div class="dev-field">Kunde
+            <select name="customer" aria-label="Kunde"><option value="">Alle Kunden</option>
+                @foreach (var c in Model.Customers) { <option value="@c.Id" selected="@(c.Id == Model.CustomerId)">@c.Name</option> }
+            </select>
+        </div>
+        <div class="dev-field">Gerät
+            <select name="device" aria-label="Gerät"><option value="">Alle Geräte</option>
+                @foreach (var d in Model.Devices) { <option value="@d.Id" selected="@(d.Id == Model.DeviceId)">@d.Name</option> }
+            </select>
+        </div>
+        <div class="dev-field">Geräteklasse
+            <select name="class" aria-label="Geräteklasse">
+                <option value="">Alle Klassen</option>
+                <option value="Server" selected="@(Model.DeviceClass == "Server")">Server</option>
+                <option value="Workstation" selected="@(Model.DeviceClass == "Workstation")">Workstation</option>
+            </select>
+        </div>
+        <div class="dev-field">Mitarbeiter
+            <select name="user" aria-label="Mitarbeiter"><option value="">Alle Mitarbeiter</option>
+                @foreach (var n in Model.UserNames) { <option value="@n" selected="@(n == Model.UserFilter)">@n</option> }
+            </select>
+        </div>
+        <div class="dev-field">Kunden-Tag
+            <select name="ctag" aria-label="Kunden-Tag"><option value="">Alle Kunden-Tags</option>
+                @foreach (var t in Model.CustomerTags) { <option value="@t" selected="@(t == Model.CustomerTag)">@t</option> }
+            </select>
+        </div>
+        <div class="dev-field">Geräte-Tag
+            <select name="dtag" aria-label="Geräte-Tag"><option value="">Alle Geräte-Tags</option>
+                @foreach (var t in Model.DeviceTags) { <option value="@t" selected="@(t == Model.DeviceTag)">@t</option> }
+            </select>
+        </div>
+        <label class="dev-search audit-search">
+            @Html.Raw(Ico("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5"))
+            <input type="search" name="q" value="@Model.Q" placeholder="Volltext-Suche in Aktion, Nachricht und Benutzer" autocomplete="off" spellcheck="false" aria-label="Suche" />
+        </label>
+        <button type="button" class="icon-button" data-audit-refresh aria-label="Aktualisieren" data-tip="Aktualisieren">@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"))</button>
+    </div>
+    <noscript><button type="submit" class="button secondary">Filtern</button></noscript>
 </form>
 
-<section class="card">
-    @if (Model.Entries.Count == 0)
-    {
-        <p class="empty flat">Keine Einträge.</p>
-    }
-    else
-    {
-        <div class="table-scroll">
+<section class="card dev-table-card" data-audit-list>
+    <div class="table-scroll">
         <table class="devices audit">
-            <thead><tr><th>Zeit</th><th>Benutzer</th><th>Aktion</th><th>Ziel</th><th>Details</th><th>IP</th></tr></thead>
+            <thead>
+                <tr>
+                @foreach (var c in columns)
+                {
+                    var sorted = Model.Sort == c.Key;
+                    <th class="@(sorted ? "sorted" : "")" data-dir="@(sorted ? (Model.Descending ? "desc" : "asc") : null)" aria-sort="@(sorted ? (Model.Descending ? "descending" : "ascending") : null)">
+                        <button type="button" class="th-sort" data-sort="@c.Key"><span>@c.Label</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10l4-4 4 4M8 14l4 4 4-4" /></svg></button>
+                        @if (c.Filter.Length > 0)
+                        {
+                            <button type="button" class="th-filter @(active[c.Filter].Length > 0 ? "on" : "")" data-filter="@c.Filter" aria-label="@c.Label filtern" data-tip="Filtern"
+                                    data-options="@JsonSerializer.Serialize(options[c.Filter])" data-chosen="@JsonSerializer.Serialize(active[c.Filter])"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8z" /></svg></button>
+                        }
+                    </th>
+                }
+                </tr>
+            </thead>
             <tbody>
+            @if (Model.Entries.Count == 0)
+            {
+                <tr><td colspan="6" class="empty flat">Keine Einträge zu diesen Filtern.</td></tr>
+            }
             @foreach (var a in Model.Entries)
             {
-                <tr>
-                    <td>@a.TimeUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")</td>
-                    <td>@(a.UserName.Length > 0 ? a.UserName : "–")</td>
-                    <td><span class="audit-action @Bastion.Server.Pages.Audit.IndexModel.Css(a.Action)">@AuditLog.Describe(a.Action)</span></td>
-                    <td>@a.Target</td>
-                    <td class="wrap">@a.Details</td>
-                    <td class="mono">@a.Ip</td>
+                var result = IndexModel.ResultOf(a);
+                var link = Model.TargetLink(a);
+                <tr data-running="@(a.Success is null && result.Css == "info" ? "1" : null)">
+                    <td class="nowrap audit-time">@a.TimeUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")@if (a.Ip.Length > 0) { <small class="muted" data-tip="IP-Adresse des Akteurs">@a.Ip</small> }</td>
+                    <td><span class="audit-cell"><span class="badge dark audit-badge">@IndexModel.ActorKind(a)</span> <span>@(a.UserName.Length > 0 ? a.UserName : "–")</span></span></td>
+                    <td>
+                        <span class="audit-cell"><span class="badge outline audit-badge">@AuditActions.TypeLabel(a.TargetType)</span>
+                        @if (link is not null) { <a href="@link">@a.Target</a> } else { <span>@(a.Target.Length > 0 ? a.Target : "–")</span> }</span>
+                        @if (a.CustomerName.Length > 0 && a.TargetType != "customer") { <small class="muted">@a.CustomerName</small> }
+                    </td>
+                    <td class="wrap">
+                        <span class="audit-action">@AuditActions.Describe(a.Action)</span>
+                        @if (a.Details.Length > 0) { <small class="muted">@a.Details</small> }
+                        @if (a.Error.Length > 0) { <small class="audit-error">@a.Error</small> }
+                    </td>
+                    <td><span class="badge @result.Css audit-badge">@result.Label</span></td>
+                    <td>@if (Model.Context(a) is { } context) { <a href="@context.Link">@context.Text</a> } else { <span class="muted">—</span> }</td>
                 </tr>
             }
             </tbody>
         </table>
-        </div>
-    }
+    </div>
+    <div class="dev-foot">
+        <label class="dev-per">pro Seite
+            <select class="select" data-audit-per>
+                @foreach (var n in PageSizes.All) { <option value="@n" selected="@(n == Model.Per)">@n</option> }
+            </select>
+        </label>
+        <span class="muted">@(first)–@last von @Model.Total.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("de-DE"))</span>
+        <nav class="pager audit-pager" aria-label="Seiten">
+            <button type="button" class="icon-button" data-page="1" disabled="@(Model.PageNo == 1)" aria-label="Erste Seite">«</button>
+            <button type="button" class="icon-button" data-page="@(Model.PageNo - 1)" disabled="@(Model.PageNo == 1)" aria-label="Vorherige Seite">‹</button>
+            @foreach (var n in IndexModel.PageNumbers(Model.PageNo, Model.Pages))
+            {
+                if (n == 0) { <span class="muted">…</span> }
+                else { <button type="button" class="icon-button @(n == Model.PageNo ? "on" : "")" data-page="@n" aria-current="@(n == Model.PageNo ? "page" : null)">@n</button> }
+            }
+            <button type="button" class="icon-button" data-page="@(Model.PageNo + 1)" disabled="@(Model.PageNo == Model.Pages)" aria-label="Nächste Seite">›</button>
+            <button type="button" class="icon-button" data-page="@Model.Pages" disabled="@(Model.PageNo == Model.Pages)" aria-label="Letzte Seite">»</button>
+        </nav>
+    </div>
 </section>
-<div class="pager">
-    @if (Model.PageNo > 0) { <a class="button secondary" href="@Model.Link(Model.PageNo - 1)">Neuere</a> }
-    @if (Model.HasMore) { <a class="button secondary" href="@Model.Link(Model.PageNo + 1)">Ältere</a> }
-</div>
+<div class="col-filter" data-col-filter hidden></div>
+<script type="application/json" id="audit-views">@Html.Raw(JsonSerializer.Serialize(Model.Views, JsonSerializerOptions.Web))</script>
+<script src="~/js/views.js" asp-append-version="true"></script>
+<script src="~/js/audit.js" asp-append-version="true"></script>

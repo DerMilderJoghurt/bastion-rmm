@@ -17,7 +17,7 @@ public sealed class RegistryModel(BastionDbContext db, UserAccess userAccess, Ag
     {
         if (await AuthorizeAsync(id, Permissions.RegistryView, ct) is { } denied) return denied;
         CanEdit = await HasAsync(Permissions.RegistryEdit, ct);
-        await audit.WriteAsync("registry.view", Device.Hostname, "", ct);
+        await audit.WriteAsync("registry.view", Device, "", ct);
         return Page();
     }
 
@@ -33,7 +33,7 @@ public sealed class RegistryModel(BastionDbContext db, UserAccess userAccess, Ag
         type = Types.Contains(type) ? type! : "REG_SZ";
         var (result, json) = await RunAsync(AgentActions.RegistrySet,
             new() { ["path"] = path ?? "", ["name"] = name ?? "", ["type"] = type, ["data"] = data ?? "" }, ct);
-        if (result.Ok) await audit.WriteAsync("registry.set", Device.Hostname, $"{path}\\{(string.IsNullOrEmpty(name) ? "(Standard)" : name)} ({type})", ct);
+        await audit.WriteAsync("registry.set", Device, $"{path}\\{(string.IsNullOrEmpty(name) ? "(Standard)" : name)} ({type})", ct, result.Failure());
         return json;
     }
 
@@ -43,7 +43,7 @@ public sealed class RegistryModel(BastionDbContext db, UserAccess userAccess, Ag
         var args = new Dictionary<string, string> { ["path"] = path ?? "" };
         if (!key) args["name"] = name ?? "";
         var (result, json) = await RunAsync(AgentActions.RegistryDelete, args, ct);
-        if (result.Ok) await audit.WriteAsync("registry.delete", Device.Hostname, key ? $"Schlüssel {path}" : $"{path}\\{(string.IsNullOrEmpty(name) ? "(Standard)" : name)}", ct);
+        await audit.WriteAsync("registry.delete", Device, key ? $"Schlüssel {path}" : $"{path}\\{(string.IsNullOrEmpty(name) ? "(Standard)" : name)}", ct, result.Failure());
         return json;
     }
 
@@ -51,7 +51,7 @@ public sealed class RegistryModel(BastionDbContext db, UserAccess userAccess, Ag
     {
         if (await AuthorizeAsync(id, Permissions.RegistryEdit, ct) is { } denied) return denied;
         var (result, json) = await RunAsync(AgentActions.RegistryCreateKey, new() { ["path"] = path ?? "", ["name"] = name ?? "" }, ct);
-        if (result.Ok) await audit.WriteAsync("registry.createkey", Device.Hostname, $"{path}\\{name}", ct);
+        await audit.WriteAsync("registry.createkey", Device, $"{path}\\{name}", ct, result.Failure());
         return json;
     }
 }

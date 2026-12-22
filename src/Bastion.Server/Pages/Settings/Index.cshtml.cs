@@ -141,7 +141,7 @@ public sealed class IndexModel(BastionDbContext db, AuditLog audit, UserAccess u
             db.CustomFieldValues.RemoveRange(stale.Where(v => !CustomFieldRules.SettableAt(field, v.Scope)));
         }
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync(input.Id is null ? "customfield.create" : "customfield.update", field.Name,
+        await audit.WriteAsync(input.Id is null ? "customfield.create" : "customfield.update", field,
             input.Id is null ? $"{CustomFieldRules.Types[field.Type]}, Ziel {CustomFieldRules.Targets[field.Target]}, Standard: {field.DefaultValue}" : $"vorher: {old}", ct);
         return RedirectToPage(new { msg = input.Id is null ? $"„{field.Name}“ angelegt." : $"„{field.Name}“ gespeichert." });
     }
@@ -187,7 +187,7 @@ public sealed class IndexModel(BastionDbContext db, AuditLog audit, UserAccess u
             return await FailAsync($"„{field.Name}“ wird noch in {string.Join(", ", rules.Distinct().Take(5).Select(r => $"„{r}“"))} verwendet. Erst dort entfernen.");
         db.CustomFields.Remove(field);
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("customfield.delete", field.Name, ct: ct);
+        await audit.WriteAsync("customfield.delete", field, ct: ct);
         return RedirectToPage(new { msg = $"„{field.Name}“ gelöscht." });
     }
 

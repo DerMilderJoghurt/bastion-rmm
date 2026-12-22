@@ -291,7 +291,23 @@ internal static class Native
     [DllImport("user32.dll", SetLastError = true)] public static extern bool LockWorkStation();
 
     // ---- Sitzungen ----
-    public const int WTSUserName = 5, WTSDomainName = 7;
+    public const int WTSUserName = 5, WTSDomainName = 7, WTSClientName = 10, WTSSessionInfo = 24;
+
+    /// <summary>WTSINFOW: Zeiten als FILETIME.</summary>
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct WTSINFO
+    {
+        public int State;
+        public uint SessionId;
+        public uint IncomingBytes, OutgoingBytes, IncomingFrames, OutgoingFrames, IncomingCompressedBytes, OutgoingCompressedBytes;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string WinStationName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 17)] public string Domain;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 21)] public string UserName;
+        public long ConnectTime, DisconnectTime, LastInputTime, LogonTime, CurrentTime;
+    }
+
+    [DllImport("wtsapi32.dll", SetLastError = true)]
+    public static extern bool WTSLogoffSession(IntPtr server, uint sessionId, bool wait);
 
     [StructLayout(LayoutKind.Sequential)]
     public struct WTS_SESSION_INFO

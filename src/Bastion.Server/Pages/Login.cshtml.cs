@@ -34,13 +34,13 @@ public sealed class LoginModel(UserService users, AuditLog audit, BastionDbConte
         {
             case UserService.LoginResult.Locked:
                 logger.LogWarning("Anmeldung für gesperrtes Konto {User} von {Ip}", Username, HttpContext.Connection.RemoteIpAddress);
-                await audit.WriteAsAsync(user?.Id, Username, "login.locked", Username);
+                await audit.WriteAsAsync(user?.Id, Username, "login.locked", Username, error: "Zu viele Fehlversuche");
                 Error = "Zu viele Fehlversuche. Das Konto ist für einige Minuten gesperrt.";
                 return Page();
             case UserService.LoginResult.Invalid:
             case UserService.LoginResult.Disabled:
                 logger.LogWarning("Fehlgeschlagene Anmeldung für {User} von {Ip}", Username, HttpContext.Connection.RemoteIpAddress);
-                await audit.WriteAsAsync(user?.Id, Username, "login.failed", Username, result == UserService.LoginResult.Disabled ? "Konto deaktiviert" : "");
+                await audit.WriteAsAsync(user?.Id, Username, "login.failed", Username, error: result == UserService.LoginResult.Disabled ? "Konto deaktiviert" : "Benutzername oder Passwort falsch");
                 Error = "Benutzername oder Passwort falsch.";
                 return Page();
         }
@@ -52,7 +52,7 @@ public sealed class LoginModel(UserService users, AuditLog audit, BastionDbConte
             return RedirectToPage("/LoginTwoFactor", new { returnUrl = target });
         }
         await users.SignInAsync(HttpContext, user!, ct);
-        await audit.WriteAsAsync(user!.Id, user.Username, "login", user.Username, "Passwort");
+        await audit.WriteAsAsync(user!.Id, user.Username, "login", user, "Passwort");
         return LocalRedirect(target);
     }
 }

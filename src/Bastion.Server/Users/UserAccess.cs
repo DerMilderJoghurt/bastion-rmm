@@ -36,9 +36,9 @@ public sealed class UserAccess(IHttpContextAccessor http, BastionDbContext db)
 
     public static async Task<List<(string, Guid?)>> LoadGrantsAsync(BastionDbContext db, Guid userId, CancellationToken ct)
     {
-        var groupIds = db.UserGroups.Where(m => m.UserId == userId).Select(m => m.GroupId);
+        var roleIds = db.Users.Where(u => u.Id == userId && u.RoleId != null).Select(u => u.RoleId!.Value);
         var rows = await db.PermissionGrants.AsNoTracking()
-            .Where(g => g.UserId == userId || (g.GroupId != null && groupIds.Contains(g.GroupId.Value)))
+            .Where(g => g.UserId == userId || (g.RoleId != null && roleIds.Contains(g.RoleId.Value)))
             .Select(g => new { g.Permission, g.CustomerId })
             .ToListAsync(ct);
         return rows.Select(r => (r.Permission, r.CustomerId)).ToList();

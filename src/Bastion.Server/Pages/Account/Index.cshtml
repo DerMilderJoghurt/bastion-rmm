@@ -9,7 +9,7 @@
 <div class="page-head">
     <div>
         <h1>Mein Konto</h1>
-        <p class="summary">@me.Username · @(Model.Groups.Count > 0 ? string.Join(", ", Model.Groups) : "keine Gruppe")
+        <p class="summary">@me.Username · @(Model.RoleName ?? "keine Rolle")
             @if (me.LastLoginUtc is { } last) { <span> · Letzte Anmeldung @last.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span> }</p>
     </div>
 </div>

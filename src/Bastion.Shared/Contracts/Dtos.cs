@@ -30,7 +30,8 @@ public sealed record InventoryDto(
     IReadOnlyList<ServiceDto>? Services = null,
     HardwareDto? Hardware = null,
     LocalUsersDto? Users = null,
-    IReadOnlyList<RoleDto>? Roles = null);
+    IReadOnlyList<RoleDto>? Roles = null,
+    IReadOnlyDictionary<string, string>? Snapshots = null);
 
 /// <summary>Hardware-Reiter (ab 0.21.0): Firmware, Mainboard, Netzwerkadapter, Arbeitsspeicher, Monitore, Grafik.</summary>
 public sealed record HardwareDto(
@@ -75,6 +76,7 @@ public sealed record GpuDto(string Name, string? Driver, long? MemoryBytes);
 /// <param name="Proxmox">Proxmox VE Host (pvesh vorhanden; ab 0.22.0).</param>
 /// <param name="AppUpdateList">Ausstehende Software-Updates aus winget, Chocolatey und Homebrew (ohne Windows-/Linux-System-Updates; ab 0.42.0).</param>
 /// <param name="OsUpdateList">Ausstehende Windows-Updates (nur Windows; ab 0.44.0), null = noch nicht gesucht.</param>
+/// <param name="TerminalServer">Rolle „Remotedesktop-Sitzungshost“ installiert (ab 0.46.0).</param>
 public sealed record AgentHealthDto(
     string? WindowsUpdate,
     bool? RebootPending,
@@ -87,7 +89,15 @@ public sealed record AgentHealthDto(
     int? OsUpdates = null,
     int? AppUpdates = null,
     IReadOnlyList<AppVersionDto>? AppUpdateList = null,
-    IReadOnlyList<UpdateDto>? OsUpdateList = null);
+    IReadOnlyList<UpdateDto>? OsUpdateList = null,
+    bool? TerminalServer = null);
+
+/// <summary>Sitzung auf einem Terminalserver (ab 0.46.0).</summary>
+/// <param name="State">"active", "connected", "disconnected" oder "other".</param>
+/// <param name="IdleSeconds">Zeit seit der letzten Eingabe, null = unbekannt.</param>
+/// <param name="Client">Name des Rechners, von dem aus der Benutzer verbunden ist.</param>
+/// <param name="Console">Sitzung am Bildschirm des Servers.</param>
+public sealed record TerminalSessionDto(uint Id, string User, string State, DateTimeOffset? Logon, long? IdleSeconds, string? Client, bool Console);
 
 /// <summary>Wiederkehrende Warnung oder wiederkehrender Fehler aus dem Agent-Log.</summary>
 public sealed record AgentProblemDto(string Level, string Source, string Message, int Count, DateTimeOffset LastUtc);
@@ -145,8 +155,14 @@ public sealed record AgentActionRequest(string Kind, IReadOnlyDictionary<string,
 /// <param name="Output">Optionaler Text, z. B. das Agent-Log.</param>
 public sealed record AgentActionResult(bool Ok, string Message, string? Output = null);
 
+/// <summary>Ergebnis eines Auftrags, den der Agent im Hintergrund ausgeführt hat (ab 0.46.0).</summary>
+public sealed record JobResultDto(string JobId, bool Ok, string Message);
+
 public static class AgentActions
 {
+    /// <summary>So beginnt <see cref="AgentActionResult.Output"/>, wenn der Agent das Ergebnis später per ReportJobResult nachreicht.</summary>
+    public const string JobPrefix = "job:";
+
     /// <summary>Neustart: Args delay (Sekunden), message (optional).</summary>
     public const string Restart = "restart";
     /// <summary>Herunterfahren: Args wie <see cref="Restart"/>.</summary>
@@ -179,8 +195,11 @@ public static class AgentActions
     public const string ProcessKill = "proc.kill";
     /// <summary>Dienste auflisten. Output: JSON-Liste von <see cref="ServiceDto"/>.</summary>
     public const string Services = "svc.list";
-    /// <summary>Dienst steuern: Args name, op (start, stop, restart).</summary>
+    /// <summary>Dienst steuern: Args name, op (start, stop, restart, starttype), bei starttype type (auto, delayed, manual, disabled; Linux nur auto und manual).</summary>
     public const string ServiceControl = "svc.control";
+
+    /// <summary>Größter Stand je Reiter in <see cref="InventoryDto.Snapshots"/> (ab 0.46.0); größere lässt der Agent weg.</summary>
+    public const int MaxSnapshotChars = 300_000;
 
     /// <summary>Installierte Anwendungen. Output: JSON-Liste von <see cref="SoftwareDto"/>.</summary>
     public const string Software = "sw.list";
@@ -196,6 +215,11 @@ public static class AgentActions
     public const string HyperVAction = "hv.action";
     /// <summary>Hyper-V: vmconnect für eine VM in der Sitzung am Bildschirm starten (ab 0.22.0). Args: id.</summary>
     public const string HyperVConsole = "hv.console";
+
+    /// <summary>Angemeldete Benutzer eines Terminalservers (ab 0.46.0). Output: JSON-Liste von <see cref="TerminalSessionDto"/>.</summary>
+    public const string TerminalSessions = "ts.list";
+    /// <summary>Benutzer am Terminalserver abmelden (ab 0.46.0): Args id (Sitzung), user (muss noch in dieser Sitzung angemeldet sein).</summary>
+    public const string TerminalLogoff = "ts.logoff";
 
     /// <summary>Lokale Benutzer bzw. AD-Benutzer auf Domänencontrollern. Output: JSON <see cref="LocalUsersDto"/>.</summary>
     public const string LocalUsers = "users.list";

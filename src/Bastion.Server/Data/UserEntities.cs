@@ -35,43 +35,45 @@ public sealed class UserEntity
     public string? RecentDevicesJson { get; set; }
     /// <summary>Filter-Vorlagen der Geräteliste (ab 0.41.0): JSON [{"name":…,"state":{…},"scope":…}].</summary>
     public string? DeviceViewsJson { get; set; }
+    /// <summary>Filter-Vorlagen des Activity Feeds (ab 0.46.0), gleiche Form wie <see cref="DeviceViewsJson"/>.</summary>
+    public string? AuditViewsJson { get; set; }
     /// <summary>Gewählte Spalten der Geräteliste (ab 0.43.0): JSON ["customer","site",…,"cf:&lt;id&gt;"]; null = Standard.</summary>
     public string? DeviceColumnsJson { get; set; }
     /// <summary>Einträge pro Seite in allen Listen (ab 0.45.0), einer der Werte aus PageSizes.All.</summary>
     public int PageSize { get; set; } = Bastion.Server.Users.PageSizes.Default;
 
-    public List<UserGroupEntity> Groups { get; set; } = [];
+    /// <summary>Filter-Vorlagen der Benutzerliste (ab 0.46.0), gleiche Form wie <see cref="DeviceViewsJson"/>.</summary>
+    public string? UserViewsJson { get; set; }
+
+    /// <summary>Genau eine Rolle je Benutzer (ab 0.46.0, vorher Gruppen); null = keine.</summary>
+    public Guid? RoleId { get; set; }
+    public RoleEntity? Role { get; set; }
     public List<PasskeyEntity> Passkeys { get; set; } = [];
 
     public string Label => DisplayName.Length > 0 ? DisplayName : Username;
 }
 
-public sealed class GroupEntity
+/// <summary>Rolle mit Rechten (ab 0.46.0, vorher Gruppe).</summary>
+public sealed class RoleEntity
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = "";
     public string Description { get; set; } = "";
+    /// <summary>Administrator: immer alle Rechte, lässt sich weder ändern noch löschen.</summary>
+    public bool IsSystem { get; set; }
     public DateTimeOffset CreatedUtc { get; set; }
-    public List<UserGroupEntity> Members { get; set; } = [];
-}
-
-public sealed class UserGroupEntity
-{
-    public Guid UserId { get; set; }
-    public Guid GroupId { get; set; }
-    public UserEntity? User { get; set; }
-    public GroupEntity? Group { get; set; }
+    public List<UserEntity> Users { get; set; } = [];
 }
 
 /// <summary>
-/// Ein Recht für einen Benutzer oder eine Gruppe (genau eins von beiden), entweder für alle Kunden
+/// Ein Recht für einen Benutzer oder eine Rolle (genau eins von beiden), entweder für alle Kunden
 /// (<see cref="CustomerId"/> leer) oder nur für einen Kunden.
 /// </summary>
 public sealed class PermissionGrantEntity
 {
     public Guid Id { get; set; }
     public Guid? UserId { get; set; }
-    public Guid? GroupId { get; set; }
+    public Guid? RoleId { get; set; }
     public string Permission { get; set; } = "";
     public Guid? CustomerId { get; set; }
 }
@@ -99,6 +101,19 @@ public sealed class AuditEntity
     public string UserName { get; set; } = "";
     public string Action { get; set; } = "";
     public string Target { get; set; } = "";
+    /// <summary>Art des Ziels (ab 0.46.0), siehe AuditActions.Types.</summary>
+    public string TargetType { get; set; } = "";
+    /// <summary>Id von Kunde, Standort, Benutzer, Rolle …, ohne Fremdschlüssel: Der Eintrag überlebt das Ziel.</summary>
+    public Guid? TargetId { get; set; }
+    public Guid? AgentId { get; set; }
+    public Guid? CustomerId { get; set; }
+    /// <summary>Kundenname zum Zeitpunkt des Eintrags.</summary>
+    public string CustomerName { get; set; } = "";
     public string Details { get; set; } = "";
+    /// <summary>true = erfolgreich, false = fehlgeschlagen, null = läuft noch auf dem Gerät.</summary>
+    public bool? Success { get; set; } = true;
+    public string Error { get; set; } = "";
+    /// <summary>Auftrag auf dem Gerät, dessen Ergebnis nachgetragen wird.</summary>
+    public string? JobId { get; set; }
     public string Ip { get; set; } = "";
 }

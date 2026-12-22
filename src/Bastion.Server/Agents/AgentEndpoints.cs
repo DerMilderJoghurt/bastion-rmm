@@ -1,6 +1,7 @@
 using Bastion.Server.Auth;
 using Bastion.Server.Customers;
 using Bastion.Server.Data;
+using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -87,6 +88,7 @@ public static class AgentEndpoints
         IOptions<BastionOptions> options,
         HttpContext http,
         InstallTokens installTokens,
+        AuditLog audit,
         ILogger<AgentHub> logger,
         CancellationToken ct)
     {
@@ -114,6 +116,7 @@ public static class AgentEndpoints
         if (siteId is null && !globalValid)
         {
             logger.LogWarning("Registrierung mit ungültigem Token von {Ip}", http.Connection.RemoteIpAddress);
+            await audit.WriteAsAsync(null, AuditLog.AgentActor, "device.register", Truncate(request.Hostname, 255), ct: ct, error: "Installations-Token ungültig oder abgelaufen");
             return Results.Unauthorized();
         }
 
@@ -137,6 +140,7 @@ public static class AgentEndpoints
 
         logger.LogInformation("Neuer Agent {AgentId} ({Hostname}) registriert, Standort {SiteId}",
             agent.Id, agent.Hostname, siteId?.ToString() ?? "nicht zugeordnet");
+        await audit.WriteAsAsync(null, AuditLog.AgentActor, "device.register", agent, $"Agent {agent.AgentVersion}", ct);
         return Results.Ok(new RegisterResponse(agent.Id, secret));
     }
 

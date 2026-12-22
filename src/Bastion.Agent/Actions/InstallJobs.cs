@@ -34,6 +34,9 @@ public sealed partial class InstallJobs(ILogger logger)
     /// <summary>Wird nach jedem Auftrag aufgerufen (Updates neu einlesen).</summary>
     public Func<Task>? Finished { get; set; }
 
+    /// <summary>Meldet das Ergebnis jedes Auftrags (Id, Erfolg, Fehlertext).</summary>
+    public Action<string, bool, string?>? Completed { get; set; }
+
     public bool Busy { get { lock (_gate) return _jobs.Any(j => j.Status is "queued" or "running"); } }
 
     public List<InstallJobDto> Snapshot()
@@ -109,6 +112,7 @@ public sealed partial class InstallJobs(ILogger logger)
     {
         lock (_gate) { job.Status = ok ? "ok" : "failed"; job.ExitCode = code; job.Message = message; job.FinishedUtc = DateTimeOffset.UtcNow; }
         if (message is not null) Append(job, $"[fehler] {message}\n");
+        Completed?.Invoke(job.Id, ok, message);
     }
 
     private string LastLine(Job job)

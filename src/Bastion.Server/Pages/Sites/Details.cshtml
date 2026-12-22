@@ -10,6 +10,8 @@
         <h1>@Model.CurrentName</h1>
         <p class="summary">Standort von @Model.CustomerName · @Model.DeviceCount Geräte · <span class="mono">ID @Model.Id</span></p>
     </div>
+    <div class="head-actions">
+    @if (Model.CanMaintenance) { <button type="button" class="button secondary" data-open-dialog="site-maint">Wartungsmodus</button> }
     @if (Model.CanSeeToken)
     {
         <button type="button" class="button" data-install-open data-install-site-id="@Model.Id">
@@ -17,9 +19,17 @@
             Agent für diesen Standort
         </button>
     }
+    </div>
 </div>
 
-@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+@if (Model.Message is not null) { <div class="notice info" data-toast="@(Model.MessageBad ? "error" : "ok")">@Model.Message</div> }
+
+<partial name="_MaintenanceBox" model="Model.Maintenances" view-data='new ViewDataDictionary(ViewData) { ["CanEnd"] = Model.CanMaintenance, ["EndUrl"] = $"/sites/{Model.Id}?handler=Maintenance" }' />
+@if (Model.CanMaintenance)
+{
+    <partial name="_MaintenanceDialog" model='new Bastion.Server.Pages.Shared.MaintenanceDialog("site-maint", $"/sites/{Model.Id}?handler=Maintenance",
+        $"Gilt für alle Geräte am Standort {Model.CurrentName}, auch für später hinzugefügte.", Model.MaintenanceNote, Model.OwnMaintenance)' />
+}
 
 <div class="split">
     <div>

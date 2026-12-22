@@ -34,7 +34,27 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             Services: Safe(Bastion.Agent.Actions.ServiceActions.Collect, null),
             Hardware: Safe(HardwareCollector.Collect, null),
             Users: Safe(Bastion.Agent.Actions.LocalUserActions.Collect, null),
-            Roles: Safe(Bastion.Agent.Actions.RolesActions.Collect, null));
+            Roles: Safe(Bastion.Agent.Actions.RolesActions.Collect, null),
+            Snapshots: Safe<IReadOnlyDictionary<string, string>?>(Snapshots, null));
+    }
+
+    /// <summary>Stand der Reiter, die es nur auf manchen Geräten gibt (ab 0.46.0), damit der Server sie auch offline zeigen kann.</summary>
+    private Dictionary<string, string> Snapshots()
+    {
+        var result = new Dictionary<string, string>();
+        void Add(string kind, bool? present, Func<AgentActionResult?> query)
+        {
+            if (present != true) return;
+            var r = Safe(query, null);
+            if (r is { Ok: true, Output: { Length: > 0 and <= AgentActions.MaxSnapshotChars } output }) result[kind] = output;
+        }
+        Add(AgentActions.HyperVList, Safe(DeviceHealth.HyperV, null), () => Bastion.Agent.Actions.HyperVActions.ListAsync().GetAwaiter().GetResult());
+        Add(AgentActions.DockerList, Safe(DeviceHealth.Docker, null), () => Bastion.Agent.Actions.DockerActions.ListAsync().GetAwaiter().GetResult());
+        Add(AgentActions.ProxmoxList, Safe(DeviceHealth.Proxmox, null), () => Bastion.Agent.Actions.ProxmoxActions.ListAsync().GetAwaiter().GetResult());
+        if (OperatingSystem.IsWindows())
+            Add(AgentActions.TerminalSessions, Safe(DeviceHealth.TerminalServer, null), Bastion.Agent.Actions.TerminalSessionActions.List);
+        Add(AgentActions.Updates, updates is not null, () => updates!.Snapshot());
+        return result;
     }
 
     private AgentHealthDto Health()
@@ -50,6 +70,7 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             Server: Safe(DeviceHealth.IsServer, null),
             Docker: Safe(DeviceHealth.Docker, null),
             Proxmox: Safe(DeviceHealth.Proxmox, null),
+            TerminalServer: Safe(DeviceHealth.TerminalServer, null),
             OsUpdates: counts.Item1,
             AppUpdates: counts.Item2,
             AppUpdateList: updates is null ? null : Safe(updates.AppUpdateList, (IReadOnlyList<AppVersionDto>?)null),

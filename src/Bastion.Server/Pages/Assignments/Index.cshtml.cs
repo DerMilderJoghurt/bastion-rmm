@@ -47,7 +47,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
         };
         db.AssignmentRules.Add(rule);
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("assignment.create", rule.Name, ct: ct);
+        await audit.WriteAsync("assignment.create", rule, ct: ct);
         return Result(true, "Angelegt.", new { id = rule.Id });
     }
 
@@ -65,7 +65,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
         };
         db.AssignmentRules.Add(copy);
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("assignment.duplicate", copy.Name, $"Vorlage: {src.Name}", ct);
+        await audit.WriteAsync("assignment.duplicate", copy, $"Vorlage: {src.Name}", ct);
         return Result(true, $"„{copy.Name}“ angelegt (inaktiv).", new { id = copy.Id });
     }
 
@@ -84,7 +84,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
             return Result(false, $"Wird noch in {string.Join(", ", users.Take(5).Select(n => $"„{n}“"))}{(users.Count > 5 ? " …" : "")} über „Mitglied von Regel“ verwendet.");
         db.AssignmentRules.RemoveRange(doomed);
         await db.SaveChangesAsync(ct);
-        foreach (var r in doomed) await audit.WriteAsync("assignment.delete", r.Name, ct: ct);
+        foreach (var r in doomed) await audit.WriteAsync("assignment.delete", r, ct: ct);
         return Result(true, doomed.Count == 1 ? $"„{doomed[0].Name}“ gelöscht." : $"{doomed.Count} Regeln gelöscht.");
     }
 
@@ -95,7 +95,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
         var rules = await db.AssignmentRules.Where(r => list.Contains(r.Id) && r.Active != active).ToListAsync(ct);
         foreach (var r in rules) { r.Active = active; r.UpdatedUtc = DateTimeOffset.UtcNow; }
         await db.SaveChangesAsync(ct);
-        foreach (var r in rules) await audit.WriteAsync("assignment.active", r.Name, active ? "aktiv" : "inaktiv", ct);
+        foreach (var r in rules) await audit.WriteAsync("assignment.active", r, active ? "aktiv" : "inaktiv", ct);
         return Result(true, active ? "Aktiviert." : "Deaktiviert.");
     }
 

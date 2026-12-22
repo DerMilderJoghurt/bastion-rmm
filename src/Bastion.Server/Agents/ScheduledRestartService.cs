@@ -43,7 +43,7 @@ public sealed class ScheduledRestartService(IServiceScopeFactory scopes, AgentAc
             {
                 agent.ScheduledRestartUtc = null;
                 await db.SaveChangesAsync(ct);
-                await audit.WriteAsAsync(null, "System", "device.restart.missed", agent.Hostname, $"geplant von {by}, Gerät war offline", ct);
+                await audit.WriteAsAsync(null, "System", "device.restart.missed", agent, $"geplant von {by}", ct, "Das Gerät war offline.");
                 continue;
             }
             var args = new Dictionary<string, string> { ["delay"] = WarningSeconds.ToString() };
@@ -52,7 +52,7 @@ public sealed class ScheduledRestartService(IServiceScopeFactory scopes, AgentAc
             if (!result.Ok) continue; // offline o. Ä.: später erneut versuchen
             agent.ScheduledRestartUtc = null;
             await db.SaveChangesAsync(ct);
-            await audit.WriteAsAsync(null, "System", "device.restart.scheduled", agent.Hostname, $"geplant von {by}", ct);
+            await audit.WriteAsAsync(null, "System", "device.restart.scheduled", agent, $"geplant von {by}", ct);
         }
     }
 }

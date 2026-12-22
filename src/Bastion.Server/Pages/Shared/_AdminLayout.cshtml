@@ -9,9 +9,8 @@
     static string Icon(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
     var items = new (string Title, string Href, string Icon, string Active, bool Show)[]
     {
-        ("Eigene Felder", "/settings", "M4 6h16M4 12h16M4 18h10", Active("/settings"), access.HasGlobal(Permissions.CustomFieldsManage)),
-        ("Benutzer", "/users", "M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3", Active("/users"), access.HasGlobal(Permissions.UsersView)),
-        ("Gruppen & Rechte", "/groups", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z", Active("/groups"), access.HasGlobal(Permissions.UsersView)),
+        ("Eigene Felder", "/settings", "M4 6h16M4 12h16M4 18h10", path.Equals("/settings", StringComparison.OrdinalIgnoreCase) ? "active" : "", access.HasGlobal(Permissions.CustomFieldsManage)),
+        ("Rollen & Rechte", "/settings/roles", "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM9 12l2 2 4-4", Active("/settings/roles"), access.HasGlobal(Permissions.UsersView)),
     };
 }
 <div class="admin-shell">

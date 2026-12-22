@@ -1,0 +1,27 @@
+@model IReadOnlyList<Bastion.Server.Customers.Maintenance.Entry>
+@* Oranger Kasten im Kopf von Gerät, Standort und Kunde. ViewData: CanEnd, EndUrl. *@
+@foreach (var m in Model)
+{
+    <div class="maint-box" role="status">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" /></svg>
+        <div class="maint-text">
+            <strong>Wartungsmodus aktiv@(m.Note is { Length: > 0 } note ? ": " + note : "")</strong>
+            <span>In Wartung @Bastion.Server.Customers.Maintenance.Text(m.Until).@if (m.Origin.Length > 0) { <text> Geerbt <a href="@m.OriginUrl">@m.Origin</a>.</text> }</span>
+            @if (m.By is not null && m.SetUtc is { } set)
+            {
+                <span class="maint-by">Gesetzt von @m.By am @Bastion.Server.Customers.Maintenance.Stamp(set, TimeZoneInfo.Local)</span>
+            }
+        </div>
+        @if (m.Origin.Length > 0)
+        {
+            <a class="button maint-end" href="@m.OriginUrl" data-tip="Geerbte Wartung wird dort beendet, wo sie gesetzt wurde.">@(m.OriginUrl!.StartsWith("/sites") ? "Zum Standort" : "Zum Kunden")</a>
+        }
+        else if (ViewData["CanEnd"] is true)
+        {
+            <form method="post" asp-antiforgery="true" action="@ViewData["EndUrl"]">
+                <input type="hidden" name="hours" value="0" />
+                <button type="submit" class="button maint-end">Wartung beenden</button>
+            </form>
+        }
+    </div>
+}

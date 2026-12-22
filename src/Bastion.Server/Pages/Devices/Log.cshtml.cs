@@ -27,7 +27,7 @@ public sealed class LogModel(BastionDbContext db, UserAccess userAccess, AgentAc
         Lines = Math.Clamp(lines ?? 500, 10, 2000);
         Result = await actions.RunAsync(id, AgentActions.Log, new Dictionary<string, string> { ["lines"] = Lines.ToString() },
             User.Identity?.Name ?? "", ct);
-        if (Result.Ok) await audit.WriteAsync("agent.log", agent.Hostname, $"{Lines} Zeilen", ct);
+        await audit.WriteAsync("agent.log", agent, $"{Lines} Zeilen", ct, Result.Failure());
         if (download && Result.Ok)
         {
             var name = $"bastion-agent-{new string(agent.Hostname.Where(char.IsAsciiLetterOrDigit).ToArray())}-{DateTime.Now:yyyyMMdd-HHmm}.log";

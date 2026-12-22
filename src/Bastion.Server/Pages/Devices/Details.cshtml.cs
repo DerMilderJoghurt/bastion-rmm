@@ -44,7 +44,7 @@ public sealed partial class DetailsModel(
     private async Task<(AgentEntity? Agent, IActionResult? Denied)> AuthorizeAsync(Guid id, string permission, bool track, CancellationToken ct)
     {
         var query = track ? db.Agents : db.Agents.AsNoTracking();
-        var agent = await query.Include(a => a.Site).FirstOrDefaultAsync(a => a.Id == id, ct);
+        var agent = await query.Include(a => a.Site!.Customer).FirstOrDefaultAsync(a => a.Id == id, ct);
         if (agent is null) return (null, NotFound());
         var access = await userAccess.GetAsync(ct);
         var customer = agent.Site?.CustomerId;
@@ -56,6 +56,8 @@ public sealed partial class DetailsModel(
     public AgentEntity Device { get; private set; } = new();
     public bool Online { get; private set; }
     public SiteOption? CurrentSite { get; private set; }
+    /// <summary>Wirksame Wartungen: eigene, vom Standort, vom Kunden.</summary>
+    public IReadOnlyList<Maintenance.Entry> Maintenances { get; private set; } = [];
 
     /// <summary>Wake-on-LAN (ab 0.24.0): Geräte, die gerade online sind und das Weckpaket senden können (alle Standorte des Kunden).</summary>
     public IReadOnlyList<(Guid Id, string Hostname, string Site, bool SameSite)> WakeHelpers { get; private set; } = [];
@@ -155,7 +157,7 @@ public sealed partial class DetailsModel(
         if (!(await userAccess.GetAsync(ct)).Has(Permissions.DevicesEdit, target?.CustomerId)) return Forbid();
         agent.SiteId = SiteId;
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("device.site", agent.Hostname, target is null ? "nicht zugeordnet" : $"{target.Customer?.Name} · {target.Name}", ct);
+        await audit.WriteAsync("device.site", agent, target is null ? "nicht zugeordnet" : $"{target.Customer?.Name} · {target.Name}", ct);
         Message = SiteId is null ? "Zuordnung entfernt." : "Standort gespeichert.";
         return RedirectToPage(new { id, tab = ReturnTab });
     }
@@ -184,7 +186,7 @@ public sealed partial class DetailsModel(
             db.Agents.Remove(agent);
             await db.SaveChangesAsync(ct);
             tracker.Abort(id);
-            await audit.WriteAsync("device.remove", agent.Hostname, "Agent bleibt installiert", ct);
+            await audit.WriteAsync("device.remove", agent, "Agent bleibt installiert", ct);
             logger.LogInformation("Gerät {Host} ({AgentId}) entfernt von {User}, Agent bleibt installiert", agent.Hostname, id, user);
             TempData["Message"] = $"{agent.Hostname} wurde entfernt. Der Agent ist noch installiert und meldet sich neu an, solange er läuft.";
             return Redirect("/");
@@ -192,7 +194,7 @@ public sealed partial class DetailsModel(
 
         agent.RemovalRequestedUtc ??= DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("device.uninstall", agent.Hostname, tracker.IsConnected(id) ? "sofort" : "sobald das Gerät online ist", ct);
+        await audit.WriteAsync("device.uninstall", agent, tracker.IsConnected(id) ? "sofort" : "sobald das Gerät online ist", ct);
         logger.LogInformation("Gerät {Host} ({AgentId}) zum Entfernen mit Deinstallation vorgemerkt von {User}", agent.Hostname, id, user);
 
         if (tracker.IsConnected(id))
@@ -211,9 +213,9 @@ public sealed partial class DetailsModel(
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesRemove, track: false, ct);
         if (agent is null) return denied!;
-        await audit.WriteAsync("device.remove.cancel", agent.Hostname, ct: ct);
         var updated = await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.RemovalRequestedUtc, (DateTimeOffset?)null), ct);
         if (updated == 0) return NotFound();
+        await audit.WriteAsync("device.remove.cancel", agent, ct: ct);
         Message = "Entfernen abgebrochen.";
         return RedirectToPage(new { id, tab = ReturnTab });
     }
@@ -224,13 +226,16 @@ public sealed partial class DetailsModel(
         var (agent, denied) = await AuthorizeAsync(id, Permissions.RemoteView, track: false, ct);
         if (agent is null) return denied!;
         if (!tracker.IsConnected(id))
+        {
+            await audit.WriteAsync("remote.start", agent, ct: ct, error: "Das Gerät ist offline.");
             return Shared.OfflineView.Result(this, "Fernwartung", agent.Hostname, id, Url.Page("Details", "Remote", new { id })!, ("monitor", monitor?.ToString()));
+        }
 
         var user = User.Identity?.Name ?? "unbekannt";
         var viewOnly = !(await userAccess.GetAsync(ct)).Has(Permissions.RemoteControl, agent.Site?.CustomerId);
-        var session = remoteSessions.Create(id, user, userAccess.UserId, viewOnly);
+        var session = remoteSessions.Create(id, user, userAccess.UserId, viewOnly, deviceName: agent.Hostname);
         await hub.Clients.Group(AgentHub.GroupFor(id)).StartRemoteDesktop(new RemoteDesktopRequest(session.Id, user));
-        await audit.WriteAsync("remote.start", agent.Hostname, viewOnly ? "nur ansehen" : "mit Steuerung", ct);
+        await audit.WriteAsync("remote.start", agent, viewOnly ? "nur ansehen" : "mit Steuerung", ct);
         logger.LogInformation("Fernwartung {Session} für {Host} ({AgentId}) gestartet von {User}", session.Id, agent.Hostname, id, user);
         return RedirectToPage("Remote", new { id, session = session.Id, monitor = monitor is >= -1 and < 16 ? monitor : null });
     }
@@ -249,7 +254,7 @@ public sealed partial class DetailsModel(
         if (contact is not null && user is null) return RedirectToPage(new { id, tab = ReturnTab });
         agent.ContactUserId = user?.Id;
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("device.contact", agent.Hostname,
+        await audit.WriteAsync("device.contact", agent,
             user is null ? "kein fester Ansprechpartner" : (user.DisplayName.Length > 0 ? user.DisplayName : user.Username), ct);
         return RedirectToPage(new { id, tab = ReturnTab });
     }
@@ -261,6 +266,7 @@ public sealed partial class DetailsModel(
         var text = (notes ?? "").Trim();
         if (text.Length > 8000) text = text[..8000];
         var updated = await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.Notes, text), ct);
+        if (updated > 0 && text != agent.Notes) await audit.WriteAsync("device.notes", agent, text.Length == 0 ? "geleert" : "", ct);
         return updated == 0 ? NotFound() : RedirectToPage(new { id, tab = ReturnTab });
     }
 
@@ -268,14 +274,16 @@ public sealed partial class DetailsModel(
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEdit, track: true, ct);
         if (agent is null) return denied!;
+        var added = new List<string>();
         foreach (var t in ParseTags(tag))
         {
             if (agent.Tags.Count >= MaxTags) break;
-            if (!agent.Tags.Contains(t, StringComparer.OrdinalIgnoreCase)) agent.Tags.Add(t);
+            if (!agent.Tags.Contains(t, StringComparer.OrdinalIgnoreCase)) { agent.Tags.Add(t); added.Add("+" + t); }
         }
         // Liste neu zuweisen, damit EF die Änderung sicher erkennt.
         agent.Tags = agent.Tags.ToList();
         await db.SaveChangesAsync(ct);
+        if (added.Count > 0) await audit.WriteAsync("device.tags", agent, string.Join(", ", added), ct);
         return RedirectToPage(new { id, tab = ReturnTab });
     }
 
@@ -285,6 +293,7 @@ public sealed partial class DetailsModel(
         if (agent is null) return denied!;
         agent.Tags = agent.Tags.Where(t => !string.Equals(t, tag, StringComparison.OrdinalIgnoreCase)).ToList();
         await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("device.tags", agent, "−" + tag, ct);
         return RedirectToPage(new { id, tab = ReturnTab });
     }
 
@@ -326,6 +335,8 @@ public sealed partial class DetailsModel(
         CanInstallSoftware = access.Has(Permissions.SoftwareInstall, customer);
         CanRoles = access.Has(Permissions.RolesView, customer);
         CanHyperV = access.Has(Permissions.HyperVView, customer);
+        CanSessions = access.Has(Permissions.TerminalView, customer);
+        CanLogoff = access.Has(Permissions.TerminalLogoff, customer);
         CanControlVms = access.Has(Permissions.HyperVControl, customer);
         CanCheckpoints = access.Has(Permissions.HyperVCheckpoints, customer);
         CanDocker = access.Has(Permissions.DockerView, customer);
@@ -358,6 +369,7 @@ public sealed partial class DetailsModel(
         catch (System.Text.Json.JsonException) { Hardware = null; }
         var allSites = await SiteOption.LoadAsync(db, ct);
         CurrentSite = allSites.FirstOrDefault(s => s.SiteId == agent.SiteId);
+        Maintenances = Maintenance.For(agent, agent.Site, agent.Site?.Customer, DateTimeOffset.UtcNow);
         // Zur Auswahl nur Standorte, bei deren Kunden der Benutzer Geräte bearbeiten darf.
         SiteOptions = allSites.Where(s => access.Has(Permissions.DevicesEdit, s.CustomerId) || s.SiteId == agent.SiteId).ToList();
         CanUnassign = access.HasGlobal(Permissions.DevicesEdit);

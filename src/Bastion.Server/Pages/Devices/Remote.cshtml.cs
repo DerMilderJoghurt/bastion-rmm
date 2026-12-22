@@ -56,12 +56,16 @@ public sealed class RemoteModel(
         var rights = await access.GetAsync(ct);
         if (!rights.Has(Permissions.DevicesView, agent.Site?.CustomerId)) return NotFound();
         if (!rights.Has(Permissions.FilesView, agent.Site?.CustomerId)) return Forbid();
-        if (!tracker.IsConnected(id)) return new JsonResult(new { ok = false, message = "Das Gerät ist offline." });
+        if (!tracker.IsConnected(id))
+        {
+            await audit.WriteAsync("files.start", agent, "aus der Fernwartung", ct, "Das Gerät ist offline.");
+            return new JsonResult(new { ok = false, message = "Das Gerät ist offline." });
+        }
         var readOnly = !rights.Has(Permissions.FilesEdit, agent.Site?.CustomerId);
         var user = User.Identity?.Name ?? "unbekannt";
         var session = sessions.Create(id, user, access.UserId, readOnly, RemoteChannelKinds.Files, agent.Hostname);
         await hub.Clients.Group(AgentHub.GroupFor(id)).StartChannel(new RemoteChannelRequest(session.Id, RemoteChannelKinds.Files, user));
-        await audit.WriteAsync("files.start", agent.Hostname, readOnly ? "aus der Fernwartung, nur lesen" : "aus der Fernwartung", ct);
+        await audit.WriteAsync("files.start", agent, readOnly ? "aus der Fernwartung, nur lesen" : "aus der Fernwartung", ct);
         return new JsonResult(new { ok = true, session = session.Id.ToString("N"), readOnly });
     }
 }

@@ -1,7 +1,6 @@
 @page "/users/{id:guid}"
 @model Bastion.Server.Pages.Users.DetailsModel
 @{
-    Layout = "_AdminLayout";
     var u = Model.User2;
     ViewData["Title"] = u.Username;
     var dis = !Model.CanManage;
@@ -24,10 +23,10 @@
 
 <div class="split">
     <div>
-        <partial name="_PermissionEditor" model="Model.Editor" />
+        <partial name="_PermissionEditor" view-data='new ViewDataDictionary(ViewData) { ["PermTitle"] = "Zusätzliche Rechte", ["PermHint"] = "Kommen zu den Rechten der Rolle dazu, auf Wunsch nur für einzelne Kunden." }' model="Model.Editor" />
 
         <section class="card top-gap">
-            <div class="card-head"><h2>Wirksame Rechte</h2><span class="muted">aus Gruppen und eigenen Rechten</span></div>
+            <div class="card-head"><h2>Wirksame Rechte</h2><span class="muted">aus der Rolle und den zusätzlichen Rechten</span></div>
             @if (Model.Effective.Count == 0)
             {
                 <p class="empty flat">Keine Rechte. Der Benutzer kann sich anmelden, sieht aber nichts außer seinem Konto.</p>
@@ -54,24 +53,18 @@
         </section>
 
         <section class="panel">
-            <h2>Gruppen</h2>
-            @if (Model.AllGroups.Count == 0)
-            {
-                <p class="muted">Noch keine Gruppen. <a href="/groups">Gruppe anlegen</a></p>
-            }
-            else
-            {
-                <form method="post" asp-page-handler="Groups" class="form">
-                    <fieldset class="checks">
-                        @foreach (var g in Model.AllGroups)
-                        {
-                            <label class="check"><input type="checkbox" name="groupIds" value="@g.Id" checked="@Model.MemberOf.Contains(g.Id)" disabled="@dis" />
-                                <a href="/groups/@g.Id">@g.Name</a></label>
-                        }
-                    </fieldset>
-                    @if (Model.CanManage) { <button type="submit" class="button">Gruppen speichern</button> }
-                </form>
-            }
+            <h2>Rolle</h2>
+            <form method="post" asp-page-handler="Role" class="form">
+                <label>Rolle
+                    <select name="roleId" disabled="@(dis || Model.IsSelf)">
+                        <option value="">Keine Rolle</option>
+                        @foreach (var r in Model.AllRoles) { <option value="@r.Id" selected="@(r.Id == u.RoleId)">@r.Name</option> }
+                    </select>
+                </label>
+                <p class="muted fine">@(Model.IsSelf ? "Deine eigene Rolle kann nur ein anderer Benutzer ändern." : "Die Rolle bestimmt, was der Benutzer sehen und tun darf.")
+                    @if (u.RoleId is { } rid) { <a href="/settings/roles/@rid">Rolle ansehen</a> }</p>
+                @if (Model.CanManage && !Model.IsSelf) { <button type="submit" class="button">Rolle speichern</button> }
+            </form>
         </section>
 
         <section class="panel">

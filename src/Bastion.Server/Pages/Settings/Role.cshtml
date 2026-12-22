@@ -1,0 +1,31 @@
+@page "/settings/roles/{id:guid}"
+@model Bastion.Server.Pages.Settings.RoleModel
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = Model.Role.Name;
+}
+<nav class="breadcrumb"><a href="/settings/roles">Rollen &amp; Rechte</a> / <span>@Model.Role.Name</span></nav>
+<div class="page-head"><div><h1>@Model.Role.Name</h1>
+    @if (Model.Role.IsSystem) { <p class="summary">Systemrolle mit allen Rechten, auch denen künftiger Funktionen. Sie lässt sich nicht ändern.</p> }</div></div>
+
+@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+@if (Model.Error is not null) { <p class="error page-error">@Model.Error</p> }
+
+<div class="split">
+    <div><partial name="_PermissionEditor" model="Model.Editor" /></div>
+    <div>
+        <section class="panel">
+            <h2>Rolle</h2>
+            <form method="post" asp-page-handler="Save" class="form">
+                <label>Name <input name="name" value="@Model.Role.Name" maxlength="100" required disabled="@(!Model.CanManage)" /></label>
+                <label>Beschreibung <textarea name="description" rows="3" maxlength="1000" disabled="@(!Model.CanManage)">@Model.Role.Description</textarea></label>
+                @if (Model.CanManage) { <button type="submit" class="button">Speichern</button> }
+            </form>
+        </section>
+        <section class="panel">
+            <h2>Benutzer mit dieser Rolle (@Model.Members.Count)</h2>
+            @if (Model.Members.Count == 0) { <p class="muted">Noch keine. Die Rolle vergibst du unter <a href="/users">Benutzer</a>.</p> }
+            else { <ul class="role-members">@foreach (var (id, label) in Model.Members) { <li><a href="/users/@id">@label</a></li> }</ul> }
+        </section>
+    </div>
+</div>

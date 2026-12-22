@@ -12,7 +12,7 @@ namespace Bastion.Server.Pages.Account;
 public sealed class IndexModel(BastionDbContext db, UserService users, UserAccess access, WebAuthn webAuthn, AuditLog audit, TimeProvider time) : PageModel
 {
     public UserEntity Me { get; private set; } = new();
-    public IReadOnlyList<string> Groups { get; private set; } = [];
+    public string? RoleName { get; private set; }
     public string? Required { get; private set; }
 
     [BindProperty] public string DisplayName { get; set; } = "";
@@ -44,10 +44,15 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
     public async Task<IActionResult> OnPostProfileAsync(CancellationToken ct)
     {
         if (!await LoadAsync(ct)) return Forbid();
+        var changed = new List<string>();
+        if (Me.DisplayName != Validation.Clean(DisplayName, 200)) changed.Add("Anzeigename");
+        if (Me.Email != Validation.Clean(Email, 254)) changed.Add("E-Mail");
+        if (Me.PageSize != PageSizes.Clean(PageSize)) changed.Add($"{PageSizes.Clean(PageSize)} Einträge pro Seite");
         Me.DisplayName = Validation.Clean(DisplayName, 200);
         Me.Email = Validation.Clean(Email, 254);
         Me.PageSize = PageSizes.Clean(PageSize);
         await db.SaveChangesAsync(ct);
+        if (changed.Count > 0) await audit.WriteAsync("account.profile", Me, string.Join(", ", changed), ct);
         Message = "Profil gespeichert. Der Anzeigename gilt ab der nächsten Anmeldung überall.";
         return RedirectToPage();
     }
@@ -59,12 +64,16 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
             : password != password2 ? "Die neuen Passwörter stimmen nicht überein."
             : current == password ? "Das neue Passwort muss sich vom alten unterscheiden."
             : PasswordPolicy.Check(password, Me.Username);
-        if (error is not null) return Fail("password", error);
+        if (error is not null)
+        {
+            await audit.WriteAsync("account.password", Me, ct: ct, error: error);
+            return Fail("password", error);
+        }
 
         users.SetPassword(Me, password!);
         Me.MustChangePassword = false;
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("account.password", Me.Username, ct: ct);
+        await audit.WriteAsync("account.password", Me, ct: ct);
         // Neuer Sicherheitsstempel: alle anderen Sitzungen enden, diese hier bleibt angemeldet.
         await users.SignInAsync(HttpContext, Me, ct);
         Message = "Passwort geändert. Andere Sitzungen wurden abgemeldet.";
@@ -92,7 +101,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         Me.TotpEnabled = true;
         var codes = EnsureRecoveryCodes();
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("account.totp.enable", Me.Username, ct: ct);
+        await audit.WriteAsync("account.totp.enable", Me, ct: ct);
         Message = "Authenticator-App eingerichtet. Ab jetzt fragt Bastion bei der Anmeldung nach dem Code.";
         return await ShowCodesOrRedirectAsync(codes, ct);
     }
@@ -115,7 +124,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         Me.TotpSecretProtected = null;
         if (Me.Passkeys.Count == 0) Me.RecoveryCodeHashes = [];
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("account.totp.disable", Me.Username, ct: ct);
+        await audit.WriteAsync("account.totp.disable", Me, ct: ct);
         Message = "Authenticator-App entfernt.";
         return RedirectToPage();
     }
@@ -152,7 +161,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         });
         var codes = EnsureRecoveryCodes();
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("account.passkey.add", Me.Username, name, ct);
+        await audit.WriteAsync("account.passkey.add", Me, name, ct);
         Message = "Passkey hinzugefügt. Ab jetzt kannst du die Anmeldung damit bestätigen.";
         if (codes is not null) TempData["RecoveryCodes"] = string.Join(' ', codes);
         return new JsonResult(new { ok = true });
@@ -168,7 +177,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         db.Passkeys.Remove(passkey);
         if (!Me.TotpEnabled && Me.Passkeys.Count == 1) Me.RecoveryCodeHashes = [];
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("account.passkey.remove", Me.Username, passkey.Name, ct);
+        await audit.WriteAsync("account.passkey.remove", Me, passkey.Name, ct);
         Message = $"Passkey „{passkey.Name}“ entfernt.";
         return RedirectToPage();
     }
@@ -181,7 +190,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         var codes = RecoveryCodes.Generate();
         Me.RecoveryCodeHashes = codes.Select(RecoveryCodes.Hash).ToArray();
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("account.recovery", Me.Username, ct: ct);
+        await audit.WriteAsync("account.recovery", Me, ct: ct);
         return await ShowCodesOrRedirectAsync(codes, ct);
     }
 
@@ -236,7 +245,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         var me = id is null ? null : await db.Users.Include(u => u.Passkeys).FirstOrDefaultAsync(u => u.Id == id, ct);
         if (me is null) return false;
         Me = me;
-        Groups = await db.UserGroups.Where(m => m.UserId == me.Id).Select(m => m.Group!.Name).OrderBy(n => n).ToListAsync(ct);
+        RoleName = await db.Roles.Where(r => r.Id == me.RoleId).Select(r => r.Name).FirstOrDefaultAsync(ct);
         if (TempData.Peek("RecoveryCodes") is string stored && NewRecoveryCodes is null)
         {
             NewRecoveryCodes = stored.Split(' ');

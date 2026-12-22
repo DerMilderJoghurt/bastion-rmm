@@ -3,6 +3,29 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.46.0] - 2026-12-22
+
+### Neu
+- **Activity Feed** neu aufgebaut: Zeitpunkt, Akteur, Ziel, Aktion, Ergebnis und Kontext, mit Filtern nach Zeitraum, Kunde, Gerät, Klasse, Mitarbeiter und Tags. Alle Aktionen werden erfasst, auch fehlgeschlagene und abgewiesene. Passwörter und andere geheime Werte stehen nie darin.
+- **Rollen statt Gruppen**: Unter Einstellungen gibt es „Rollen & Rechte“ mit einer Liste der Rollen und einer Tabelle Bereich × Rolle. Jeder Benutzer hat genau eine Rolle.
+- Seite **Benutzer** in voller Breite: Rolle direkt in der Zeile ändern, Status und 2FA als Badge, Spaltenfilter, Vorlagen, CSV-Export und ein Dialog zum Anlegen.
+- **Wartungsmodus** auch für Kunden und Standorte. Er gilt für alle Geräte darunter und wird dort beendet, wo er gesetzt wurde. Ein oranger Kasten zeigt Grund, Ende und wer ihn gesetzt hat. Neu ist auch ein fester Zeitpunkt als Ende.
+- Reiter **Terminalserver** bei Servern mit der Rolle Remotedesktop-Sitzungshost: angemeldete Benutzer mit Status, Anmeldezeit und Leerlauf, Abmelden nach Rückfrage.
+- **Geräte zu einem anderen Kunden verschieben**, auch für mehrere Geräte. Ohne Standort kommen sie zum Hauptsitz.
+- Dienste: **Starttyp** festlegen (Automatisch, Automatisch verzögert, Manuell, Deaktiviert; unter Linux Autostart an oder aus).
+- Rollen eines Servers: Spalte „Übergeordnet“.
+- Seitenleiste: „Workflows“ unter Automation, die Funktion folgt später.
+
+### Geändert
+- Die Reiter Dienste, Software, Rollen, Hyper-V, Terminalserver, Docker, Proxmox, Updates und Benutzer zeigen sofort den Stand der letzten Inventarisierung, auch wenn das Gerät offline ist. „Live abfragen“ holt den aktuellen Stand vom Gerät. Der Taskmanager bleibt live.
+- „Jetzt inventarisieren“ lädt die Seite nicht mehr neu. Die Einträge bleiben stehen und werden ersetzt, sobald das neue Inventar da ist.
+- Ist ein Gerät offline, sind Fernwartung, Shell und Dateien ausgegraut.
+- Alle Auswahllisten sind im Bastion-Design statt im Standard des Browsers.
+
+### Hinweis zum Update
+- Aus Gruppen werden beim ersten Start Rollen. Die Rechte jedes Benutzers bleiben gleich. „Administratoren“ heißt jetzt „Administrator“. Wer in mehreren Gruppen war, bekommt eine Rolle mit der Summe dieser Rechte, zum Beispiel „Nur lesen + Techniker“.
+- Hyper-V, Docker, Proxmox, Terminalserver und Updates haben erst einen gespeicherten Stand, wenn der Agent auf 0.46.0 ist und einmal inventarisiert hat.
+
 ## [0.45.1] - 2026-12-22
 
 ### Behoben

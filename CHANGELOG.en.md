@@ -3,6 +3,29 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.46.0] - 2026-12-22
+
+### Added
+- Rebuilt **activity feed**: time, actor, target, action, result and context, with filters for period, customer, device, class, user and tags. Every action is recorded, including failed and denied ones. Passwords and other secrets are never included.
+- **Roles instead of groups**: Settings now has "Rollen & Rechte" (roles and permissions) with a list of roles and an area × role table. Every user has exactly one role.
+- Full-width **users** page: change the role right in the row, status and 2FA badges, column filters, saved views, CSV export and a dialog for new users.
+- **Maintenance mode** for customers and sites too. It applies to all devices below and is ended where it was set. An orange box shows the reason, the end and who set it. A fixed end time is new as well.
+- **Terminal server** tab for servers with the Remote Desktop Session Host role: signed-in users with state, logon time and idle time, sign-off after confirmation.
+- **Move devices to another customer**, also for several devices at once. Without a site they go to the headquarters.
+- Services: set the **startup type** (automatic, automatic delayed, manual, disabled; on Linux autostart on or off).
+- Server roles: "Übergeordnet" (parent) column.
+- Sidebar: "Workflows" under Automation, the feature itself follows later.
+
+### Changed
+- The tabs for services, software, roles, Hyper-V, terminal server, Docker, Proxmox, updates and users show the state of the last inventory right away, even when the device is offline. "Live abfragen" fetches the current state from the device. The task manager stays live.
+- "Jetzt inventarisieren" (take inventory now) no longer reloads the page. Entries stay in place and are replaced once the new inventory has arrived.
+- Remote control, shell and files are greyed out while a device is offline.
+- All drop-down lists use the Bastion design instead of the browser default.
+
+### Upgrade notes
+- Groups become roles on the first start. Every user keeps exactly the same permissions. "Administratoren" is now called "Administrator". Users who were in several groups get one role with the sum of those permissions, for example "Nur lesen + Techniker".
+- Hyper-V, Docker, Proxmox, terminal server and updates only have a stored state once the agent runs 0.46.0 and has taken inventory once.
+
 ## [0.45.1] - 2026-12-22
 
 ### Fixed

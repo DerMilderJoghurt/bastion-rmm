@@ -118,7 +118,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
         rule.FilterJson = AssignmentFilter.Serialize(filter);
         rule.UpdatedUtc = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("assignment.update", rule.Name, changes, ct);
+        await audit.WriteAsync("assignment.update", rule, changes, ct);
         return new JsonResult(new { ok = true, message = "Gespeichert." });
     }
 

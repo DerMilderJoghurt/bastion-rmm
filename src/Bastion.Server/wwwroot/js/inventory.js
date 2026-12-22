@@ -4,13 +4,13 @@
     const root = document.querySelector('[data-inv]');
     if (!root) return;
     const kind = root.dataset.inv, base = root.dataset.base;
-    const can = { uninstall: root.dataset.canUninstall === '1', control: root.dataset.canControl === '1', checkpoints: root.dataset.canCheckpoints === '1', console: root.dataset.canConsole === '1' };
+    const can = { uninstall: root.dataset.canUninstall === '1', control: root.dataset.canControl === '1', checkpoints: root.dataset.canCheckpoints === '1', console: root.dataset.canConsole === '1', logoff: root.dataset.canLogoff === '1' };
     const token = root.querySelector('input[name="__RequestVerificationToken"]')?.value ?? '';
     const $ = s => root.querySelector(s);
     const rows = $('[data-live-rows]'), stateEl = $('[data-live-state]'), filter = $('[data-live-filter]');
     if (!rows) return;
-    let items = [], sort = kind === 'roles' ? { key: 'displayName', dir: 1 } : { key: 'name', dir: 1 }, busy = false;
-    const NumKeys = ['sizeBytes', 'cpu', 'memoryAssigned', 'uptime', 'checkpoints'];
+    let items = [], sort = kind === 'roles' ? { key: 'displayName', dir: 1 } : kind === 'sessions' ? { key: 'user', dir: 1 } : { key: 'name', dir: 1 }, busy = false;
+    const NumKeys = ['sizeBytes', 'cpu', 'memoryAssigned', 'uptime', 'checkpoints', 'idleSeconds'];
 
     const fmtBytes = n => n == null || n < 0 ? '–' : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(n < 104857600 ? 1 : 0)} MB` : `${(n / 1073741824).toFixed(1).replace('.', ',')} GB`;
     const fmtDate = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('de-DE') : '—';
@@ -72,11 +72,9 @@
     const markSort = () => root.querySelectorAll('th[data-sort]').forEach(th => th.dataset.dir = th.dataset.sort === sort.key ? (sort.dir > 0 ? 'asc' : 'desc') : '');
     const title = (text, shown) => $('[data-live-title]').textContent = `${text} (${shown}${shown !== items.length ? ` von ${items.length}` : ''})`;
     filter.addEventListener('input', () => { swFoot?.reset(); render(); });
-    $('[data-live-refresh]').addEventListener('click', () => load(true));
 
     // ---- Software ----
     const SourceText = { msi: 'MSI', msi32: 'MSI (32 Bit)', exe: 'Setup', exe32: 'Setup (32 Bit)', dpkg: 'dpkg', rpm: 'rpm' };
-    let offline = false;
     // Abgleich mit der Paketverwaltung (nur wenn das Gerät online ist; ab 0.22.0, Linux/macOS und „Aktualisieren“ ab 0.23.0).
     const appsWanted = root.dataset.apps === '1', windows = root.dataset.os === 'windows', canInstall = root.dataset.canInstall === '1';
     const MgrName = { winget: 'Winget', choco: 'Chocolatey', apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', brew: 'Homebrew', cask: 'Homebrew' };
@@ -118,7 +116,7 @@
             const area = el('td');
             area.append(s.scope === 'user' ? el('span', 'badge info', s.user ? `Benutzer ${s.user}` : 'Benutzer') : el('span', 'badge', 'Maschine'));
             const act = el('td', 'live-actions');
-            if (can.uninstall && s.canUninstall && !offline) act.append(iconButton('Deinstallieren', Icons.uninstall, () => uninstall(s), 'danger'));
+            if (can.uninstall && s.canUninstall && !stand.offline) act.append(iconButton('Deinstallieren', Icons.uninstall, () => uninstall(s), 'danger'));
             const m = appsWanted ? appMatch(s) : null;
             const src = td(SourceText[s.source] || s.source, 'muted fine');
             // Über winget/Chocolatey erkannt: Badge statt Installationsart.
@@ -150,7 +148,7 @@
         setState(`${s.name}: wird deinstalliert …`, 'maint');
         const r = await post('Uninstall', { app: s.id, name: s.name });
         toast(r.message, r.ok);
-        await load();
+        await load(true);
     }
 
     // ---- Rollen ----
@@ -158,15 +156,14 @@
     function renderRoles() {
         const q = filter.value.trim().toLowerCase(), type = $('[data-inv-type]').value;
         let list = items;
-        if (q) list = list.filter(r => r.displayName.toLowerCase().includes(q) || r.name.toLowerCase().includes(q));
+        if (q) list = list.filter(r => r.displayName.toLowerCase().includes(q) || r.name.toLowerCase().includes(q) || (r.parent || '').toLowerCase().includes(q));
         if (type) list = list.filter(r => r.type === type);
         title('Rollen und Features', list.length);
         rows.replaceChildren(...sortBy(list).map(r => {
             const tr = el('tr');
-            const name = el('td', r.parent ? 'role-child' : '', r.displayName);
-            tr.append(name, td(r.name, 'mono muted fine'));
+            tr.append(td(r.displayName, 'sw-name'), td(r.name, 'mono fine'));
             const t = el('td'); t.append(el('span', 'badge ' + (r.type === 'role' ? 'brand' : r.type === 'roleservice' ? 'info' : ''), TypeText[r.type] || r.type));
-            tr.append(t);
+            tr.append(t, td(r.parent, 'mono fine'));
             return tr;
         }));
     }
@@ -178,7 +175,7 @@
     function vmButtons(vm, onDone) {
         const list = [];
         if (!can.control) return list;
-        const add = (op, label, icon, enabled, cls) => { const b = iconButton(label, icon, () => vmOp(vm, op, onDone), cls); b.disabled = !enabled; list.push(b); };
+        const add = (op, label, icon, enabled, cls) => { const b = iconButton(label, icon, () => vmOp(vm, op, onDone), cls); b.disabled = !enabled || stand.offline; list.push(b); };
         const s = vm.state;
         add(s === 'paused' ? 'resume' : 'start', s === 'paused' ? 'Fortsetzen' : 'Starten', Icons.start, ['off', 'saved', 'paused'].includes(s));
         add('shutdown', 'Herunterfahren', Icons.shutdown, s === 'running');
@@ -197,7 +194,7 @@
         setState(`${vm.name}: ${OpText[op]} …`, 'maint');
         const r = await post('Vm', { vm: vm.id, op, vmName: vm.name });
         toast(r.message, r.ok, dialog?.open ? dialog.querySelector('.modal-body') : root);
-        await load();
+        await load(true);
         if (onDone) await onDone();
     }
     // Hyper-V-Konsole: vmconnect auf dem Host öffnen, dann die Fernwartung. Das Fenster öffnet sich sofort (sonst blockt der Browser),
@@ -210,7 +207,7 @@
         const r = await post('Vm', { vm: vm.id, op: 'console', vmName: vm.name });
         toast(r.message, r.ok, root);
         if (r.ok) form.submit(); else win?.close();
-        load();
+        load(true);
     }
     function renderVms() {
         const q = filter.value.trim().toLowerCase();
@@ -222,7 +219,7 @@
             const st = el('td'); st.append(el('span', 'badge ' + StateCls[v.state], StateText[v.state] || v.state));
             const act = el('td', 'live-actions');
             act.append(...vmButtons(v));
-            if (can.console) { const b = iconButton('Konsole (vmconnect auf dem Host + Fernwartung)', Icons.console, () => openVmConsole(v)); b.disabled = v.state !== 'running'; act.append(b); }
+            if (can.console) { const b = iconButton('Konsole (vmconnect auf dem Host + Fernwartung)', Icons.console, () => openVmConsole(v)); b.disabled = v.state !== 'running' || stand.offline; act.append(b); }
             act.append(iconButton('Details', Icons.details, () => openVm(v)));
             tr.append(td(v.name, 'sw-name'), st, td(v.state === 'running' ? `${v.cpu} %` : '—', 'num'),
                 td(v.memoryAssigned ? fmtBytes(v.memoryAssigned) : '—', 'num'), td(v.state === 'running' ? fmtUptime(v.uptime) : '—', 'num muted'),
@@ -249,7 +246,7 @@
             toast(r.message, r.ok, dialog.querySelector('.modal-body'));
             if (r.ok) input.value = '';
             await loadVm(current.id);
-            load();
+            load(true);
         });
     }
     function showPane(name) {
@@ -336,7 +333,44 @@
         const r = await post('Vm', { vm: current.id, op, vmName: current.name, checkpoint: c.id, checkpointName: c.name });
         toast(r.message, r.ok, dialog.querySelector('.modal-body'));
         await loadVm(current.id);
-        load();
+        load(true);
+    }
+
+    // ---- Terminalserver (ab 0.46.0) ----
+    const SessionState = { active: ['Aktiv', 'online'], connected: ['Verbunden', 'maint'], disconnected: ['Getrennt', 'offline'], other: ['Sonstiges', ''] };
+    const LogoffIcon = 'M10 4H5v16h5M15 8l4 4-4 4M19 12H9';
+    const leaving = new Set();
+    function renderSessions() {
+        const q = filter.value.trim().toLowerCase(), state = $('[data-inv-state]').value;
+        const list = items.filter(s => (!q || [s.user, s.client].some(v => (v || '').toLowerCase().includes(q))) && (!state || s.state === state));
+        title('Angemeldete Benutzer', list.length);
+        rows.replaceChildren(...(list.length ? sortBy(list).map(s => {
+            const tr = el('tr'), user = el('td'), st = el('td'), act = el('td', 'live-actions');
+            user.append(el('strong', '', s.user));
+            if (s.console) user.append(' ', el('span', 'badge', 'Konsole'));
+            const [text, cls] = leaving.has(s.id) ? ['Wird abgemeldet …', 'maint'] : SessionState[s.state] || SessionState.other;
+            st.append(el('span', 'status ' + cls, text));
+            if (can.logoff) {
+                const b = el('button', 'button secondary small', 'Abmelden');
+                b.type = 'button'; b.disabled = leaving.has(s.id) || stand.offline;
+                b.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${LogoffIcon}" /></svg> `);
+                b.addEventListener('click', () => logoff(s));
+                act.append(b);
+            }
+            tr.append(user, st, td(fmtTime(s.logon), 'muted'), td(s.idleSeconds == null ? '—' : s.idleSeconds < 60 ? 'Keiner' : fmtUptime(s.idleSeconds)), td(s.client), td(s.id, 'num muted'), act);
+            return tr;
+        }) : [emptyRow(7, items.length ? 'Kein Benutzer passt zum Filter' : 'Niemand ist angemeldet')]));
+    }
+    async function logoff(s) {
+        if (!await bastionConfirm(`${s.user} abmelden? Alle Programme dieser Sitzung werden beendet, nicht gespeicherte Arbeit geht verloren.`, { danger: true, ok: 'Abmelden' })) return;
+        leaving.add(s.id); render();
+        try {
+            const r = await post('Logoff', { session: s.id, user: s.user });
+            toast(r.message, r.ok);
+        } catch { toast('Der Server antwortet nicht.', false); }
+        leaving.delete(s.id);
+        await load(true);
+        render();
     }
 
     // ---- Laden ----
@@ -344,27 +378,20 @@
         if (busy) return;
         busy = true;
         try {
-            if (refresh && kind === 'software') setState('Liste wird vom Gerät geholt …', 'maint');
-            const r = await get(kind === 'software' ? 'Software' : kind === 'roles' ? 'Roles' : 'Vms', refresh ? { refresh: '1' } : {});
-            if (!r.ok) { setState(r.message, ''); return; }
+            const r = await get({ software: 'Software', roles: 'Roles', sessions: 'Sessions', hyperv: 'Vms' }[kind], refresh ? { refresh: '1' } : {});
+            if (!stand.show(r)) return;
             items = r.data || [];
-            offline = r.online === false;
-            if (r.at) {
-                const at = new Date(r.at), today = at.toDateString() === new Date().toDateString();
-                const when = today ? at.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
-                    : at.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-                setState(`Stand ${when}${r.online ? '' : ' (Gerät offline)'}`, r.online ? 'online' : '');
-            } else setState(`Stand ${new Date().toLocaleTimeString('de-DE')}`, 'online');
             render();
         } catch (e) { setState(e.message, ''); }
         finally { busy = false; }
     }
     function render() {
         markSort();
-        if (kind === 'software') renderSoftware(); else if (kind === 'roles') renderRoles(); else renderVms();
+        if (kind === 'software') renderSoftware(); else if (kind === 'roles') renderRoles(); else if (kind === 'sessions') renderSessions(); else renderVms();
     }
     $('[data-inv-scope]')?.addEventListener('change', render);
     $('[data-inv-type]')?.addEventListener('change', render);
+    $('[data-inv-state]')?.addEventListener('change', render);
+    const stand = window.bastionStand({ root, setState, load, every: { sessions: 15000, hyperv: 10000 }[kind] });
     load();
-    if (kind === 'hyperv') setInterval(() => { if (!document.hidden && !dialog.open) load(); }, 10000);
 })();

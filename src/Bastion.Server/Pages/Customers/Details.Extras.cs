@@ -138,7 +138,7 @@ public sealed partial class DetailsModel
         await db.SaveChangesAsync(ct);
         if (input.Primary)
             await db.CustomerContacts.Where(c => c.CustomerId == id && c.Id != contact.Id).ExecuteUpdateAsync(u => u.SetProperty(c => c.IsPrimary, false), ct);
-        await audit.WriteAsync("customer.contact", customer.Name, $"{name} {(input.ContactId is null ? "angelegt" : "geändert")}", ct);
+        await audit.WriteAsync("customer.contact", customer, $"{name} {(input.ContactId is null ? "angelegt" : "geändert")}", ct);
         return Back(id, "contacts", $"Ansprechpartner „{name}“ gespeichert.");
     }
 
@@ -150,7 +150,7 @@ public sealed partial class DetailsModel
         if (contact is null) return NotFound();
         db.CustomerContacts.Remove(contact);
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("customer.contact", customer.Name, $"{contact.Name} gelöscht", ct);
+        await audit.WriteAsync("customer.contact", customer, $"{contact.Name} gelöscht", ct);
         return Back(id, "contacts", $"Ansprechpartner „{contact.Name}“ gelöscht.");
     }
 
@@ -186,7 +186,7 @@ public sealed partial class DetailsModel
         link.Url = target;
         link.Description = Validation.Clean(description, 500);
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("customer.link", customer.Name, $"{link.Title} {(linkId is null ? "angelegt" : "geändert")}", ct);
+        await audit.WriteAsync("customer.link", customer, $"{link.Title} {(linkId is null ? "angelegt" : "geändert")}", ct);
         return Back(id, "links", $"Verknüpfung „{link.Title}“ gespeichert.");
     }
 
@@ -198,7 +198,7 @@ public sealed partial class DetailsModel
         if (link is null) return NotFound();
         db.CustomerLinks.Remove(link);
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("customer.link", customer.Name, $"{link.Title} gelöscht", ct);
+        await audit.WriteAsync("customer.link", customer, $"{link.Title} gelöscht", ct);
         return Back(id, "links", $"Verknüpfung „{link.Title}“ gelöscht.");
     }
 
@@ -237,7 +237,7 @@ public sealed partial class DetailsModel
         row.Data = data;
         row.UpdatedUtc = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("customer.update", customer.Name, "Logo", ct);
+        await audit.WriteAsync("customer.update", customer, "Logo", ct);
         return Result(true, "Logo gespeichert.");
     }
 
@@ -246,7 +246,7 @@ public sealed partial class DetailsModel
         var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, false, ct);
         if (customer is null) return denied!;
         await db.CustomerLogos.Where(l => l.CustomerId == id).ExecuteDeleteAsync(ct);
-        await audit.WriteAsync("customer.update", customer.Name, "Logo entfernt", ct);
+        await audit.WriteAsync("customer.update", customer, "Logo entfernt", ct);
         return Result(true, "Logo entfernt.");
     }
 
@@ -271,7 +271,8 @@ public sealed partial class DetailsModel
         var failed = results.Where(r => !r.Result.Ok).Select(r => r.Hostname).ToList();
         var sent = results.Length - failed.Count;
         var offline = agents.Count - online.Count;
-        await audit.WriteAsync("customer.message", customer.Name, $"{sent} von {agents.Count} Geräten: {message[..Math.Min(message.Length, 200)]}", ct);
+        await audit.WriteAsync("customer.message", customer, $"{sent} von {agents.Count} Geräten: {message[..Math.Min(message.Length, 200)]}", ct,
+            sent == 0 ? "Kein Gerät hat die Nachricht angenommen." : null);
         return Back(id, back, $"Nachricht an {sent} von {agents.Count} Geräten gesendet."
             + (offline > 0 ? $" Offline: {offline}." : "")
             + (failed.Count > 0 ? $" Nicht angenommen: {string.Join(", ", failed.Take(10))}{(failed.Count > 10 ? " …" : "")}." : ""));
@@ -307,10 +308,10 @@ public sealed partial class DetailsModel
         var agents = await db.Agents.AsNoTracking().Where(a => ids.Contains(a.Id) && a.Site != null && a.Site.CustomerId == id && a.OsPlatform == "windows" && a.RemovalRequestedUtc == null)
             .Select(a => new { a.Id, a.Hostname }).ToListAsync(ct);
         var user = User.Identity?.Name ?? "unbekannt";
-        var results = await Task.WhenAll(agents.Select(async a => (a.Hostname, Count: selection[a.Id].Count, Result: await actions.RunAsync(a.Id, AgentActions.UpdateAction,
+        var results = await Task.WhenAll(agents.Select(async a => (a.Id, a.Hostname, Count: selection[a.Id].Count, Result: await actions.RunAsync(a.Id, AgentActions.UpdateAction,
             new Dictionary<string, string> { ["op"] = "install", ["ids"] = string.Join(',', selection[a.Id]) }, user, ct))));
         foreach (var r in results)
-            await audit.WriteAsync("updates.install", r.Hostname, $"{r.Count} ausgewählte, über die Kundenseite" + (r.Result.Ok ? "" : " – " + r.Result.Message), ct);
+            await audit.WriteAsync("updates.install", AuditTarget.Device(r.Id, r.Hostname), $"{r.Count} ausgewählte, über die Kundenseite", ct, r.Result.Failure(), r.Result.JobId());
         return new JsonResult(new
         {
             started = results.Count(r => r.Result.Ok),

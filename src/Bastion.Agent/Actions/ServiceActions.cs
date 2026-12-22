@@ -30,10 +30,11 @@ public static class ServiceActions
     {
         var name = args.TryGetValue("name", out var n) ? n.Trim() : "";
         var op = args.TryGetValue("op", out var o) ? o : "";
-        if (name.Length is 0 or > 256 || name.Any(c => char.IsControl(c) || c is '"' or '\'' or ';' or '&' or '|' or '`' or '$'))
+        if (name.Length is 0 or > 256 || name[0] == '-' || name.Any(c => char.IsControl(c) || c is '"' or '\'' or ';' or '&' or '|' or '`' or '$'))
             return new AgentActionResult(false, "Ungültiger Dienstname.");
+        if (op == "starttype") return await StartTypeAsync(name, args.GetValueOrDefault("type") ?? "");
         if (op is not ("start" or "stop" or "restart")) return new AgentActionResult(false, "Unbekannte Aktion.");
-        if (op != "start" && Protected.Any(p => p.Equals(name.Replace(".service", ""), StringComparison.OrdinalIgnoreCase)))
+        if (op != "start" && IsProtected(name))
             return new AgentActionResult(false, "Den Bastion-Agent selbst kann man hier nicht stoppen. Neustart geht über „Agent aktualisieren“ bzw. das Gerät.");
         try
         {
@@ -45,6 +46,54 @@ public static class ServiceActions
         {
             return new AgentActionResult(false, $"Fehlgeschlagen: {(ex.InnerException ?? ex).Message}");
         }
+    }
+
+    private static bool IsProtected(string name) => Protected.Any(p => p.Equals(name.Replace(".service", ""), StringComparison.OrdinalIgnoreCase));
+
+    // ---- Starttyp (ab 0.46.0) ----
+    /// <summary>Befehl für den neuen Starttyp; null, wenn es ihn auf dem System nicht gibt. Unter Linux nur Autostart an (auto) oder aus (manual).</summary>
+    internal static string[]? StartTypeCommand(bool windows, string name, string type) => (windows, type) switch
+    {
+        (true, "auto") => ["config", name, "start=", "auto"],
+        (true, "delayed") => ["config", name, "start=", "delayed-auto"],
+        (true, "manual") => ["config", name, "start=", "demand"],
+        (true, "disabled") => ["config", name, "start=", "disabled"],
+        (false, "auto") => ["enable", name],
+        (false, "manual") => ["disable", name],
+        _ => null,
+    };
+
+    private static async Task<AgentActionResult> StartTypeAsync(string name, string type)
+    {
+        var windows = OperatingSystem.IsWindows();
+        if (!windows && !OperatingSystem.IsLinux()) return new AgentActionResult(false, "Nicht unterstützt.");
+        if (IsProtected(name)) return new AgentActionResult(false, "Der Starttyp des Bastion-Agents lässt sich hier nicht ändern, sonst wäre das Gerät nach einem Neustart nicht mehr erreichbar.");
+        if (StartTypeCommand(windows, name, type) is not { } command) return new AgentActionResult(false, "Diesen Starttyp gibt es hier nicht.");
+        var (code, output) = await ExecuteAsync(windows ? Path.Combine(Environment.SystemDirectory, "sc.exe") : "systemctl", command);
+        if (code != 0) return new AgentActionResult(false, $"Starttyp von „{name}“ nicht geändert: {(output.Length > 300 ? output[..300] : output)}");
+        // systemctl meldet auch dann Erfolg, wenn die Unit gar keinen Autostart kennt (static).
+        if (!windows)
+        {
+            var state = (await ExecuteAsync("systemctl", ["is-enabled", name])).Output.Split('\n')[0].Trim();
+            if ((state == "enabled") != (type == "auto")) return new AgentActionResult(false, $"Der Autostart von „{name}“ lässt sich nicht ändern (systemd meldet „{state}“).");
+            return new AgentActionResult(true, type == "auto" ? $"Autostart von „{name}“ eingeschaltet." : $"Autostart von „{name}“ ausgeschaltet.");
+        }
+        var label = type switch { "auto" => "Automatisch", "delayed" => "Automatisch (verzögert)", "manual" => "Manuell", _ => "Deaktiviert" };
+        return new AgentActionResult(true, $"Starttyp von „{name}“ ist jetzt „{label}“.");
+    }
+
+    private static async Task<(int Code, string Output)> ExecuteAsync(string file, string[] args)
+    {
+        var psi = new ProcessStartInfo(file) { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException($"{file} ließ sich nicht starten.");
+        var stderr = p.StandardError.ReadToEndAsync();
+        var stdout = p.StandardOutput.ReadToEndAsync();
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try { await p.WaitForExitAsync(limit.Token); }
+        catch (OperationCanceledException) { p.Kill(); throw new TimeoutException($"{Path.GetFileName(file)} hat nicht rechtzeitig geantwortet."); }
+        var error = (await stderr).Trim();
+        return (p.ExitCode, p.ExitCode != 0 && error.Length > 0 ? error : (await stdout).Trim());
     }
 
     // ---- Windows ----

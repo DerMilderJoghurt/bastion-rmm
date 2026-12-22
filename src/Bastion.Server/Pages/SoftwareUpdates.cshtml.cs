@@ -38,7 +38,7 @@ public sealed partial class SoftwareUpdatesModel(BastionDbContext db, AgentConne
     [GeneratedRegex(@"^(winget|choco|brew|cask):[A-Za-z0-9][A-Za-z0-9._+\-@/]{0,127}$")]
     private static partial Regex PackagePattern();
 
-    public sealed record RunResult(Guid Id, string Name, bool Ok, string Message);
+    public sealed record RunResult(Guid Id, string Name, bool Ok, string Message, string? JobId = null);
 
     /// <summary>Startet die Aktualisierung eines Programms auf den gewählten Geräten (nur online und mit Recht software.install).</summary>
     public async Task<IActionResult> OnPostUpgradeAsync(string? package, string? name, string? ids, CancellationToken ct)
@@ -62,7 +62,7 @@ public sealed partial class SoftwareUpdatesModel(BastionDbContext db, AgentConne
             try
             {
                 var r = await actions.RunAsync(t.Id, AgentActions.UpdateAction, args, user, ct);
-                return new RunResult(t.Id, t.Hostname, r.Ok, r.Message);
+                return new RunResult(t.Id, t.Hostname, r.Ok, r.Message, r.JobId());
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -70,7 +70,7 @@ public sealed partial class SoftwareUpdatesModel(BastionDbContext db, AgentConne
             }
         }));
         foreach (var r in results)
-            await audit.WriteAsync("apps.appupgrade", r.Name, $"{(label.Length > 0 ? label : package)} ({package}), über „Ausstehende Software-Updates“" + (r.Ok ? "" : " – " + r.Message), ct);
+            await audit.WriteAsync("apps.appupgrade", AuditTarget.Device(r.Id, r.Name), $"{(label.Length > 0 ? label : package)} ({package}), über „Ausstehende Software-Updates“", ct, r.Ok ? null : r.Message, r.JobId);
         var missing = wanted.Count - targets.Count;
         return new JsonResult(new
         {

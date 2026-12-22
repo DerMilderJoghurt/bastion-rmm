@@ -7,12 +7,15 @@ namespace Bastion.Server.Agents;
 public sealed class AgentActionService(
     IHubContext<AgentHub, IAgentHubClient> hub,
     AgentConnectionTracker tracker,
+    IHostApplicationLifetime lifetime,
     ILogger<AgentActionService> logger)
 {
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(45);
 
+    /// <param name="ct">Bricht nur ab, was noch nicht zum Gerät unterwegs ist.</param>
     public async Task<AgentActionResult> RunAsync(Guid agentId, string kind, IReadOnlyDictionary<string, string> args, string user, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         var connection = tracker.ConnectionIdOf(agentId);
         if (connection is null)
             return new AgentActionResult(false, "Das Gerät ist offline.");
@@ -20,7 +23,8 @@ public sealed class AgentActionService(
         {
             return await hub.Clients.Client(connection)
                 .RunAction(new AgentActionRequest(kind, args, user))
-                .WaitAsync(Timeout, ct);
+                // Nicht an die Anfrage gebunden: Schließt jemand den Tab, läuft der Auftrag auf dem Gerät weiter und gehört mit Ergebnis ins Protokoll.
+                .WaitAsync(Timeout, lifetime.ApplicationStopping);
         }
         catch (TimeoutException)
         {

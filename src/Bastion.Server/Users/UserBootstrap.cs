@@ -13,12 +13,12 @@ public sealed class SetupState
 
 /// <summary>
 /// Beim Start: Gibt es noch keine Benutzer, wird der Admin aus der Konfiguration (Bastion__Admin__*)
-/// übernommen, mit Standardgruppen. Ohne Passwort in der Konfiguration gibt es eine Ersteinrichtung mit
+/// übernommen, mit Standardrollen. Ohne Passwort in der Konfiguration gibt es eine Ersteinrichtung mit
 /// Code aus dem Log. <c>Bastion__Admin__Recover=true</c> setzt den Admin zurück, falls man sich ausgesperrt hat.
 /// </summary>
 public static class UserBootstrap
 {
-    public const string AdminGroup = "Administratoren";
+    public const string AdminRole = "Administrator";
 
     public static async Task RunAsync(IServiceProvider services, ILogger logger)
     {
@@ -38,7 +38,7 @@ public static class UserBootstrap
                 return;
             }
             var user = await CreateFirstAdminAsync(db, users, time, admin.Username, admin.Password, "");
-            AddAudit(db, time, user, "bootstrap", "Admin aus Bastion__Admin__* übernommen, Standardgruppen angelegt");
+            AddAudit(db, time, user, "bootstrap", "Admin aus Bastion__Admin__* übernommen, Standardrollen angelegt");
             await db.SaveChangesAsync();
             logger.LogInformation("Benutzer {User} aus der Konfiguration als Administrator übernommen. Weitere Benutzer unter /users.", user.Username);
             return;
@@ -67,8 +67,7 @@ public static class UserBootstrap
             user.TotpSecretProtected = null;
             user.RecoveryCodeHashes = [];
             db.Passkeys.RemoveRange(user.Passkeys);
-            if (!await db.PermissionGrants.AnyAsync(g => g.UserId == user.Id && g.Permission == Permissions.FullAccess && g.CustomerId == null))
-                db.PermissionGrants.Add(new PermissionGrantEntity { Id = Guid.CreateVersion7(), UserId = user.Id, Permission = Permissions.FullAccess });
+            user.Role = await EnsureAdminRoleAsync(db, time);
             AddAudit(db, time, user, "recover", "Passwort gesetzt, 2FA entfernt, Vollzugriff vergeben");
             await db.SaveChangesAsync();
             logger.LogWarning("Benutzer {User} wiederhergestellt: Passwort aus der Konfiguration, 2FA entfernt, Vollzugriff. " +
@@ -83,12 +82,12 @@ public static class UserBootstrap
         users.SetPassword(user, password);
         db.Users.Add(user);
 
-        var groups = SeedGroups(time);
-        db.Groups.AddRange(groups.Select(g => g.Group));
-        foreach (var (group, perms) in groups)
+        var roles = SeedRoles(time);
+        db.Roles.AddRange(roles.Select(r => r.Role));
+        foreach (var (role, perms) in roles)
             foreach (var p in perms)
-                db.PermissionGrants.Add(new PermissionGrantEntity { Id = Guid.CreateVersion7(), GroupId = group.Id, Permission = p });
-        db.UserGroups.Add(new UserGroupEntity { UserId = user.Id, GroupId = groups[0].Group.Id });
+                db.PermissionGrants.Add(new PermissionGrantEntity { Id = Guid.CreateVersion7(), RoleId = role.Id, Permission = p });
+        user.RoleId = roles[0].Role.Id;
         await db.SaveChangesAsync();
         return user;
     }
@@ -103,20 +102,42 @@ public static class UserBootstrap
         CreatedUtc = time.GetUtcNow(),
     };
 
-    /// <summary>Sinnvolle Startgruppen. Lassen sich danach frei ändern oder löschen.</summary>
-    private static List<(GroupEntity Group, string[] Permissions)> SeedGroups(TimeProvider time)
+    /// <summary>Die Rolle mit Vollzugriff; legt sie an, falls sie in der Datenbank fehlt.</summary>
+    private static async Task<RoleEntity> EnsureAdminRoleAsync(BastionDbContext db, TimeProvider time)
     {
-        GroupEntity G(string name, string description) => new() { Id = Guid.CreateVersion7(), Name = name, Description = description, CreatedUtc = time.GetUtcNow() };
+        var role = await db.Roles.FirstOrDefaultAsync(r => r.IsSystem);
+        if (role is null)
+        {
+            var name = await db.Roles.AnyAsync(r => r.Name == AdminRole) ? $"{AdminRole} (System)" : AdminRole;
+            role = NewRole(name, AdminDescription, time);
+            role.IsSystem = true;
+            db.Roles.Add(role);
+        }
+        if (!await db.PermissionGrants.AnyAsync(g => g.RoleId == role.Id && g.Permission == Permissions.FullAccess && g.CustomerId == null))
+            db.PermissionGrants.Add(new PermissionGrantEntity { Id = Guid.CreateVersion7(), RoleId = role.Id, Permission = Permissions.FullAccess });
+        return role;
+    }
+
+    private const string AdminDescription = "Voller Zugriff, nicht änderbar.";
+
+    private static RoleEntity NewRole(string name, string description, TimeProvider time)
+        => new() { Id = Guid.CreateVersion7(), Name = name, Description = description, CreatedUtc = time.GetUtcNow() };
+
+    /// <summary>Sinnvolle Startrollen. Bis auf den Administrator lassen sie sich frei ändern oder löschen.</summary>
+    private static List<(RoleEntity Role, string[] Permissions)> SeedRoles(TimeProvider time)
+    {
+        var admin = NewRole(AdminRole, AdminDescription, time);
+        admin.IsSystem = true;
         return
         [
-            (G(AdminGroup, "Vollzugriff auf alles, auch Benutzer und Rechte."), [Permissions.FullAccess]),
-            (G("Techniker", "Geräte betreuen, Fernwartung, Agents installieren."),
+            (admin, [Permissions.FullAccess]),
+            (NewRole("Techniker", "Geräte betreuen, Fernwartung, Agents installieren.", time),
                 [Permissions.DevicesEdit, Permissions.RemoteControl, Permissions.CustomersView, Permissions.TokensView,
                  Permissions.DevicesInventory, Permissions.DevicesPower, Permissions.DevicesMessage, Permissions.AgentsLog, Permissions.EventsView]),
-            (G("Nur lesen", "Geräte, Kunden und Standorte ansehen."), [Permissions.DevicesView, Permissions.CustomersView]),
+            (NewRole("Nur lesen", "Geräte, Kunden und Standorte ansehen.", time), [Permissions.DevicesView, Permissions.CustomersView]),
         ];
     }
 
     private static void AddAudit(BastionDbContext db, TimeProvider time, UserEntity user, string action, string details)
-        => db.AuditLog.Add(new AuditEntity { TimeUtc = time.GetUtcNow(), UserId = user.Id, UserName = user.Username, Action = action, Target = user.Username, Details = details, Ip = "Server" });
+        => db.AuditLog.Add(new AuditEntity { TimeUtc = time.GetUtcNow(), UserId = user.Id, UserName = user.Username, Action = action, Target = user.Username, TargetType = "user", TargetId = user.Id, Details = details, Ip = "Server" });
 }

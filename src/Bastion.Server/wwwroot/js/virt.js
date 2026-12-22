@@ -63,7 +63,6 @@
     const title = (text, shown) => $('[data-live-title]').textContent = `${text} (${shown}${shown !== items.length ? ` von ${items.length}` : ''})`;
     filter.addEventListener('input', () => render());
     $('[data-virt-status]').addEventListener('change', () => render());
-    $('[data-live-refresh]').addEventListener('click', () => load());
 
     // ---------- Docker ----------
     const CState = { running: ['Läuft', 'ok'], exited: ['Beendet', ''], paused: ['Angehalten', 'warn'], restarting: ['Startet neu', 'warn'], created: ['Angelegt', ''], dead: ['Tot', 'bad'], removing: ['Wird entfernt', 'warn'] };
@@ -71,14 +70,14 @@
     function containerButtons(c) {
         const list = [];
         if (can.control) {
-            const add = (op, label, icon, enabled, cls) => { const b = iconButton(label, icon, () => containerOp(c, op), cls); b.disabled = !enabled; list.push(b); };
+            const add = (op, label, icon, enabled, cls) => { const b = iconButton(label, icon, () => containerOp(c, op), cls); b.disabled = !enabled || stand.offline; list.push(b); };
             const s = c.state;
             add(s === 'paused' ? 'unpause' : 'start', s === 'paused' ? 'Fortsetzen' : 'Starten', Icons.start, ['exited', 'created', 'paused', 'dead'].includes(s));
             add('stop', 'Stoppen', Icons.stop, ['running', 'restarting', 'paused'].includes(s), 'danger');
             add('restart', 'Neu starten', Icons.restart, s === 'running' || s === 'restarting');
             add('pause', 'Anhalten', Icons.pause, s === 'running');
         }
-        list.push(iconButton('Logs', Icons.logs, () => openLogs(c)));
+        const logsButton = iconButton('Logs', Icons.logs, () => openLogs(c)); logsButton.disabled = stand.offline; list.push(logsButton);
         return list;
     }
     async function containerOp(c, op) {
@@ -87,7 +86,7 @@
         setState(`${c.name}: ${{ start: 'startet', stop: 'wird gestoppt', restart: 'startet neu', pause: 'wird angehalten', unpause: 'wird fortgesetzt' }[op]} …`, 'maint');
         const r = await post('Container', { container: c.id, op, name: c.name });
         toast(r.message, r.ok);
-        await load();
+        await load(true);
     }
     function renderContainers() {
         const q = filter.value.trim().toLowerCase(), st = $('[data-virt-status]').value;
@@ -152,7 +151,7 @@
     function guestButtons(g) {
         const list = [];
         if (can.control && !g.template) {
-            const add = (op, label, icon, enabled, cls) => { const b = iconButton(label, icon, () => guestOp(g, op), cls); b.disabled = !enabled || !!g.lock; list.push(b); };
+            const add = (op, label, icon, enabled, cls) => { const b = iconButton(label, icon, () => guestOp(g, op), cls); b.disabled = !enabled || !!g.lock || stand.offline; list.push(b); };
             const s = g.status;
             add(s === 'paused' ? 'resume' : 'start', s === 'paused' ? 'Fortsetzen' : 'Starten', Icons.start, s === 'stopped' || s === 'paused');
             add('shutdown', 'Herunterfahren', Icons.shutdown, s === 'running');
@@ -162,10 +161,10 @@
         }
         if (can.console && !g.template) {
             const b = iconButton('Konsole', Icons.console, () => openConsole(g));
-            b.disabled = g.status !== 'running';
+            b.disabled = g.status !== 'running' || stand.offline;
             list.push(b);
         }
-        list.push(iconButton('Snapshots', Icons.snap, () => openSnapshots(g)));
+        const snapButton = iconButton('Snapshots', Icons.snap, () => openSnapshots(g)); snapButton.disabled = stand.offline; list.push(snapButton);
         return list;
     }
     // Konsole im eigenen Fenster: VMs über noVNC, Container (LXC) als Terminal (pct enter).
@@ -187,7 +186,7 @@
         if (GOp[op]) setState(`${g.name}: ${GOp[op]} …`, 'maint');
         const r = await post('Guest', { guest: g.id, node: g.node, op, guestName: g.name, ...extra });
         toast(r.message, r.ok);
-        load();
+        load(true);
         return r;
     }
     function renderGuests() {
@@ -258,19 +257,18 @@
     }
 
     // ---------- Laden ----------
-    async function load() {
+    async function load(refresh = false) {
         if (busy) return;
         busy = true;
         try {
-            const r = await get(docker ? 'Containers' : 'Guests');
-            if (!r.ok) { setState(r.message, ''); return; }
+            const r = await get(docker ? 'Containers' : 'Guests', refresh ? { refresh: '1' } : {});
+            if (!stand.show(r)) return;
             items = r.data || [];
-            setState(`Stand ${new Date().toLocaleTimeString('de-DE')}`, 'online');
             render();
         } catch (e) { setState(e.message, ''); }
         finally { busy = false; }
     }
     function render() { markSort(); if (docker) renderContainers(); else renderGuests(); }
+    const stand = window.bastionStand({ root, setState, load, every: 10000 });
     load();
-    setInterval(() => { if (!document.hidden && !document.querySelector('dialog[open]')) load(); }, 10000);
 })();

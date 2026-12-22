@@ -31,6 +31,12 @@ public sealed class RemoteSession(Guid id, Guid agentId, string requestedBy, Dat
     /// <summary>Wird ausgelöst, sobald eine Seite die Verbindung beendet. Dann endet auch die andere.</summary>
     internal CancellationTokenSource Ended { get; } = new();
 
+    /// <summary>IP des Betrachters, fürs Protokoll beim Ende der Sitzung.</summary>
+    internal string ViewerIp { get; set; } = "";
+    private int _endLogged;
+    /// <summary>Beide Seiten beenden die Sitzung; nur die erste schreibt den Eintrag.</summary>
+    internal bool TryClaimEndLog() => Interlocked.Exchange(ref _endLogged, 1) == 0;
+
     private int _viewerClaimed;
     private int _agentClaimed;
 

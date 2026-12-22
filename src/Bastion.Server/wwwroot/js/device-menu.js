@@ -36,10 +36,12 @@
         if (win && (acts.has('events') || acts.has('registry')))
             sections.push(head('Systemwerkzeuge') + (acts.has('events') ? item('events', P.events, 'Ereignisanzeige', off) : '') + (acts.has('registry') ? item('registry', P.registry, 'Registrierungs-Editor', off) : ''));
         if (acts.has('maintenance')) sections.push(item('maint', P.maint, 'Wartungsmodus setzen …'));
+        if (acts.has('edit')) sections.push(item('move', 'M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4', 'Zu anderem Kunden verschieben …'));
         sections.push(item('open', P.open, 'Gerät öffnen') + item('tab', P.tab, 'In neuem Tab öffnen'));
         ctx.innerHTML = `<div class="ctx-title">${esc(r.name)}</div>` + sections.join('<div class="menu-sep"></div>');
         ctx.dataset.id = r.id;
         ctx.dataset.name = r.name;
+        ctx.dataset.site = r.site || '';
         ctx.hidden = false;
         // Im Fenster halten.
         const w = ctx.offsetWidth, h = ctx.offsetHeight;
@@ -53,7 +55,7 @@
         const tr = e.target.closest('table.devices tbody tr[data-device]');
         if (!tr || e.shiftKey) return;   // Umschalt + Rechtsklick = Browsermenü
         const d = tr.dataset;
-        const r = { id: d.device, name: d.deviceName, platform: d.devicePlatform, online: d.deviceOnline === '1', acts: (d.deviceActs || '').split(' ').filter(Boolean) };
+        const r = { id: d.device, name: d.deviceName, site: d.deviceSite || d.site, platform: d.devicePlatform, online: d.deviceOnline === '1', acts: (d.deviceActs || '').split(' ').filter(Boolean) };
         e.preventDefault();
         openMenu(r, e.clientX, e.clientY);
     });
@@ -70,6 +72,7 @@
         else if (act === 'tunnel') bastionPopup.open(id, name, `/devices/${id}/tunnel`, 'bastion-tunnel-' + n, '1400x900');
         else if (act === 'wake') location.href = `/devices/${id}?open=wake-dialog`;
         else if (act === 'maint') location.href = `/devices/${id}?open=maintenance-dialog`;
+        else if (act === 'move') bastionMove([{ id, name, site: ctx.dataset.site }]);
         else if (act === 'open') location.href = `/devices/${id}`;
         else if (act === 'tab') window.open(`/devices/${id}`, '_blank');
     });

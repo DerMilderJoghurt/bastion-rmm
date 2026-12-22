@@ -13,7 +13,7 @@ public sealed class EventsModel(BastionDbContext db, UserAccess userAccess, Agen
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken ct)
     {
         if (await AuthorizeAsync(id, Permissions.EventsView, ct) is { } denied) return denied;
-        await audit.WriteAsync("events.view", Device.Hostname, "", ct);
+        await audit.WriteAsync("events.view", Device, "", ct);
         return Page();
     }
 

@@ -44,7 +44,7 @@ public sealed partial class IndexModel(
     [
         ("remote", Permissions.RemoteView), ("files", Permissions.FilesView), ("shell", Permissions.RemoteShell),
         ("events", Permissions.EventsView), ("registry", Permissions.RegistryView), ("tunnel", Permissions.RemoteTunnel),
-        ("power", Permissions.DevicesPower), ("maintenance", Permissions.DevicesMaintenance),
+        ("power", Permissions.DevicesPower), ("maintenance", Permissions.DevicesMaintenance), ("edit", Permissions.DevicesEdit),
     ];
 
     /// <summary>Aktionen, die der Benutzer im Rechtsklickmenü für Geräte dieses Kunden sieht.</summary>
@@ -145,6 +145,7 @@ public sealed partial class IndexModel(
         CustomColumns = extras.Catalog;
         var now = DateTimeOffset.UtcNow;
         var cutoff = now - options.Value.OfflineAfter;
+        var inherited = await Maintenance.SitesAsync(db, now, ct);
         Devices = agents
             .Select(a =>
             {
@@ -152,7 +153,7 @@ public sealed partial class IndexModel(
                 return new DeviceRow(
                     a.Id, a.Hostname, a.Tags, s?.CustomerName, s?.CustomerId, s?.SiteName, s?.SiteId,
                     string.IsNullOrEmpty(a.LastUser) ? null : a.LastUser, a.EffectiveDeviceType,
-                    tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, a.InMaintenance(now), a.RemovalRequestedUtc != null,
+                    tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, Maintenance.Covers(a, inherited, now), a.RemovalRequestedUtc != null,
                     a.OsDescription, LanIp(a.NetworkJson), a.LastRemoteIp, a.AgentVersion, IsOutdated(a.AgentVersion), ProblemCount(a.HealthJson),
                     a.LastSeenUtc, UpdateCount(a.HealthJson), a.OsPlatform,
                     ActsFor(access, s?.CustomerId),
@@ -197,12 +198,28 @@ public sealed partial class IndexModel(
         catch (System.Text.Json.JsonException) { return 0; }
     }
 
+    /// <summary>Standort für Geräte ohne ausdrückliche Wahl: der Hauptsitz, sonst der erste nach Name.</summary>
+    internal static async Task<Guid?> DefaultSiteAsync(BastionDbContext db, Guid customerId, CancellationToken ct)
+        => await db.Sites.AsNoTracking().Where(s => s.CustomerId == customerId)
+            .OrderByDescending(s => s.IsHeadquarters).ThenBy(s => s.Name).Select(s => (Guid?)s.Id).FirstOrDefaultAsync(ct);
+
+    /// <summary>Kunden und Standorte, zu denen der Benutzer Geräte verschieben darf (js/move.js).</summary>
+    public async Task<IActionResult> OnGetMoveTargetsAsync(CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (!access.HasAny(Permissions.DevicesEdit)) return Forbid();
+        var customers = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.DevicesEdit).OrderBy(c => c.Name)
+            .Select(c => new { c.Id, c.Name, Sites = c.Sites.OrderByDescending(s => s.IsHeadquarters).ThenBy(s => s.Name).Select(s => new { s.Id, s.Name, Main = s.IsHeadquarters }).ToList() })
+            .ToListAsync(ct);
+        return new JsonResult(new { customers, unassign = access.Has(Permissions.DevicesEdit, null) });
+    }
+
     /// <summary>
     /// Aktion für markierte Geräte. Jedes Gerät wird einzeln gegen das Recht seines Kunden geprüft,
     /// Geräte ohne Recht werden übersprungen und gezählt.
     /// </summary>
-    public async Task<IActionResult> OnPostBulkAsync(string? op, string? ids, int hours, string? note, string? add, string? remove,
-        string? site, bool uninstall, string? confirm, CancellationToken ct)
+    public async Task<IActionResult> OnPostBulkAsync(string? op, string? ids, int hours, DateTime? until, string? note, string? add, string? remove,
+        string? site, Guid? customer, bool uninstall, string? confirm, CancellationToken ct)
     {
         var idList = (ids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).Distinct().Take(MaxBulk).ToList();
@@ -231,12 +248,16 @@ public sealed partial class IndexModel(
         {
             case "maintenance":
             {
-                DateTimeOffset? until = hours switch { 0 => null, < 0 => DateTimeOffset.MaxValue.AddYears(-1), _ => DateTimeOffset.UtcNow.AddHours(Math.Min(hours, 24 * 90)) };
-                var text = hours == 0 || string.IsNullOrWhiteSpace(note) ? null : note.Trim()[..Math.Min(note.Trim().Length, 500)];
-                foreach (var a in allowed) { a.MaintenanceUntilUtc = until; a.MaintenanceNote = text; }
-                await db.SaveChangesAsync(ct);
+                var by = User.FindFirst("bastion:display")?.Value ?? user;
+                string details = "";
                 foreach (var a in allowed)
-                    await audit.WriteAsync("device.maintenance", a.Hostname, hours == 0 ? "aus" : hours < 0 ? "an, unbegrenzt" : $"an für {hours} h", ct);
+                {
+                    var (text, error) = Maintenance.Set(a, hours, until, note, by, DateTimeOffset.UtcNow);
+                    if (error is not null) return Result(false, error);
+                    details = text!;
+                }
+                await db.SaveChangesAsync(ct);
+                foreach (var a in allowed) await audit.WriteAsync("device.maintenance", a, details, ct);
                 done = allowed.Count;
                 what = hours == 0 ? "Wartungsmodus beendet" : "in Wartung";
                 break;
@@ -255,7 +276,7 @@ public sealed partial class IndexModel(
                 }
                 await db.SaveChangesAsync(ct);
                 foreach (var a in allowed)
-                    await audit.WriteAsync("device.tags", a.Hostname, string.Join(", ", plus.Select(t => "+" + t).Concat(minus.Select(t => "−" + t))), ct);
+                    await audit.WriteAsync("device.tags", a, string.Join(", ", plus.Select(t => "+" + t).Concat(minus.Select(t => "−" + t))), ct);
                 done = allowed.Count;
                 what = "Tags geändert";
                 break;
@@ -263,13 +284,19 @@ public sealed partial class IndexModel(
             case "site":
             {
                 Guid? siteId = site is null or "" or "none" ? null : Guid.TryParse(site, out var g) ? g : throw new BadHttpRequestException("site");
+                if (siteId is null && customer is { } cid)
+                {
+                    // Ohne Ziel-Standort landet das Gerät am Hauptsitz des Kunden.
+                    siteId = await DefaultSiteAsync(db, cid, ct);
+                    if (siteId is null) return Result(false, "Der Kunde hat noch keinen Standort. Lege zuerst einen an.");
+                }
                 var target = siteId is { } sid ? await db.Sites.AsNoTracking().Include(s => s.Customer).FirstOrDefaultAsync(s => s.Id == sid, ct) : null;
                 if (siteId is not null && target is null) return Result(false, "Standort nicht gefunden.");
                 if (!access.Has(Permissions.DevicesEdit, target?.CustomerId)) return Result(false, "Für den Ziel-Standort fehlt das Recht.");
                 foreach (var a in allowed) a.SiteId = siteId;
                 await db.SaveChangesAsync(ct);
                 foreach (var a in allowed)
-                    await audit.WriteAsync("device.site", a.Hostname, target is null ? "nicht zugeordnet" : $"{target.Customer?.Name} · {target.Name}", ct);
+                    await audit.WriteAsync("device.site", a, target is null ? "nicht zugeordnet" : $"{target.Customer?.Name} · {target.Name}", ct);
                 done = allowed.Count;
                 what = target is null ? "nicht mehr zugeordnet" : $"nach {target.Customer?.Name} · {target.Name} verschoben";
                 break;
@@ -285,14 +312,14 @@ public sealed partial class IndexModel(
                         db.Agents.Remove(a);
                         await db.SaveChangesAsync(ct);
                         tracker.Abort(a.Id);
-                        await audit.WriteAsync("device.remove", a.Hostname, "Agent bleibt installiert", ct);
+                        await audit.WriteAsync("device.remove", a, "Agent bleibt installiert", ct);
                     }
                     else
                     {
                         a.RemovalRequestedUtc ??= DateTimeOffset.UtcNow;
                         await db.SaveChangesAsync(ct);
                         var online = tracker.IsConnected(a.Id);
-                        await audit.WriteAsync("device.uninstall", a.Hostname, online ? "sofort" : "sobald das Gerät online ist", ct);
+                        await audit.WriteAsync("device.uninstall", a, online ? "sofort" : "sobald das Gerät online ist", ct);
                         if (online) await hub.Clients.Group(AgentHub.GroupFor(a.Id)).Uninstall();
                     }
                     done++;
@@ -304,9 +331,15 @@ public sealed partial class IndexModel(
             {
                 foreach (var a in allowed)
                 {
-                    if (!tracker.IsConnected(a.Id) || (op == "agentupdate" && !IsOutdated(a.AgentVersion))) { failed++; continue; }
+                    if (op == "agentupdate" && !IsOutdated(a.AgentVersion)) { failed++; continue; }
+                    if (!tracker.IsConnected(a.Id))
+                    {
+                        failed++;
+                        await audit.WriteAsync(op == "inventory" ? "device.inventory" : "agent.update", a, ct: ct, error: "Das Gerät ist offline.");
+                        continue;
+                    }
                     await hub.Clients.Group(AgentHub.GroupFor(a.Id)).RequestInventory();
-                    await audit.WriteAsync(op == "inventory" ? "device.inventory" : "agent.update", a.Hostname,
+                    await audit.WriteAsync(op == "inventory" ? "device.inventory" : "agent.update", a,
                         op == "inventory" ? "" : $"{a.AgentVersion} → {AgentUpdateOffers.PackageVersion}", ct);
                     done++;
                 }
@@ -316,13 +349,12 @@ public sealed partial class IndexModel(
             default: // restart, shutdown
             {
                 var restart = op == "restart";
-                var tasks = allowed.Where(a => tracker.IsConnected(a.Id)).Select(async a =>
+                var tasks = allowed.Select(async a =>
                     (a, await actions.RunAsync(a.Id, restart ? AgentActions.Restart : AgentActions.Shutdown, new Dictionary<string, string> { ["delay"] = "0" }, user, ct))).ToList();
-                failed = allowed.Count - tasks.Count;
                 foreach (var (a, r) in await Task.WhenAll(tasks))
                 {
-                    if (r.Ok) { done++; await audit.WriteAsync(restart ? "device.restart" : "device.shutdown", a.Hostname, "sofort", ct); }
-                    else failed++;
+                    if (r.Ok) done++; else failed++;
+                    await audit.WriteAsync(restart ? "device.restart" : "device.shutdown", a, "sofort", ct, r.Failure());
                 }
                 what = restart ? "starten neu" : "fahren herunter";
                 break;

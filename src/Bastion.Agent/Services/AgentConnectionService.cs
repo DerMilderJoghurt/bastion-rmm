@@ -171,6 +171,13 @@ public sealed class AgentConnectionService(
             await connection.InvokeAsync(nameof(IAgentHubServer.Heartbeat),
                 new HeartbeatDto(DateTimeOffset.UtcNow, _uptime.Elapsed), ct);
 
+            while (updates.TryPeekResult(out var done))
+            {
+                try { await connection.InvokeAsync(nameof(IAgentHubServer.ReportJobResult), done, ct); }
+                catch (Microsoft.AspNetCore.SignalR.HubException ex) { logger.LogDebug("Auftragsergebnis nicht angenommen: {Message}", ex.Message); } // Server vor 0.46.0
+                updates.DropResult();
+            }
+
             // Fertiger Update-Suchlauf: Ergebnis gleich melden, sonst fehlt es im Cockpit bis zum nächsten stündlichen Inventar.
             var current = updates.Revision;
             if (current != revision || DateTime.UtcNow - lastInventory >= AgentProtocol.InventoryInterval)

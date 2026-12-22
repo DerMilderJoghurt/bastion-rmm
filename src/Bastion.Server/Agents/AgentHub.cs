@@ -1,5 +1,6 @@
 using Bastion.Server.Auth;
 using Bastion.Server.Data;
+using Bastion.Server.Users;
 using Bastion.Server.Updates;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Authorization;
@@ -16,6 +17,7 @@ public sealed class AgentHub(
     UpdateSigningKey updateKey,
     AgentUpdateOffers updateOffers,
     AgentToolCatalog toolCatalog,
+    AuditLog audit,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
 {
     private const int MaxText = 255;
@@ -71,6 +73,7 @@ public sealed class AgentHub(
     {
         var id = AgentId;
         var now = DateTimeOffset.UtcNow;
+        var before = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => new { a.Hostname, a.AgentVersion, a.SiteId }).FirstOrDefaultAsync();
         await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s
             .SetProperty(a => a.Hostname, Clip(inventory.Hostname))
             .SetProperty(a => a.OsPlatform, Clip(inventory.OsPlatform, 32))
@@ -81,8 +84,15 @@ public sealed class AgentHub(
             .SetProperty(a => a.CpuCores, Math.Max(0, inventory.CpuCores))
             .SetProperty(a => a.TotalMemoryBytes, Math.Max(0, inventory.TotalMemoryBytes))
             .SetProperty(a => a.AgentVersion, Clip(inventory.AgentVersion, 64))
-            .SetProperty(a => a.LastInventoryUtc, now)
             .SetProperty(a => a.LastSeenUtc, now));
+        if (before is not null)
+        {
+            var target = AuditTarget.Device(id, Clip(inventory.Hostname), before.SiteId);
+            if (before.AgentVersion.Length > 0 && before.AgentVersion != Clip(inventory.AgentVersion, 64))
+                await audit.WriteAsAsync(null, AuditLog.AgentActor, "agent.updated", target, $"{before.AgentVersion} → {Clip(inventory.AgentVersion, 64)}");
+            if (before.Hostname.Length > 0 && before.Hostname != Clip(inventory.Hostname))
+                await audit.WriteAsAsync(null, AuditLog.AgentActor, "device.rename", target, $"vorher {before.Hostname}");
+        }
 
         if (inventory.Details is { } d)
         {
@@ -169,12 +179,20 @@ public sealed class AgentHub(
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.RolesJson, json).SetProperty(a => a.RolesUtc, at));
         }
 
+        // Stand der übrigen Reiter (Hyper-V, Terminalserver, Docker, Proxmox, Updates; ab 0.46.0).
+        foreach (var (kind, output) in (inventory.Snapshots ?? new Dictionary<string, string>()).Take(16))
+            if (output is { Length: <= SnapshotStore.MaxChars } && SnapshotStore.Normalize(kind, output) is { } snapshot)
+                await SnapshotStore.SaveAsync(db, id, kind, snapshot, DateTimeOffset.UtcNow);
+
         if (inventory.Hardware is { } hardware)
         {
             var json = SoftwareStore.Serialize(hardware);
             var at = DateTimeOffset.UtcNow;
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.HardwareJson, json).SetProperty(a => a.HardwareUtc, at));
         }
+
+        // Erst jetzt, damit die Geräteseite beim Warten auf ein neues Inventar alle Teile vorfindet.
+        await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.LastInventoryUtc, now));
 
         var offer = updateOffers.For(inventory.AgentVersion, inventory.RuntimeIdentifier);
         if (offer is not null)
@@ -192,10 +210,19 @@ public sealed class AgentHub(
     public async Task ConfirmUninstall()
     {
         var id = AgentId;
+        var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id && a.RemovalRequestedUtc != null);
         // Nur löschen, wenn das Entfernen wirklich angefordert war.
         var deleted = await db.Agents.Where(a => a.Id == id && a.RemovalRequestedUtc != null).ExecuteDeleteAsync();
-        if (deleted > 0)
-            logger.LogInformation("Agent {AgentId} deinstalliert sich, Gerät entfernt", id);
+        if (deleted == 0) return;
+        logger.LogInformation("Agent {AgentId} deinstalliert sich, Gerät entfernt", id);
+        if (agent is not null) await audit.WriteAsAsync(null, AuditLog.AgentActor, "device.uninstalled", agent);
+    }
+
+    /// <summary>Ergebnis eines Auftrags, der im Hintergrund lief (Installation, Updates): im Activity Feed nachtragen.</summary>
+    public async Task ReportJobResult(JobResultDto result)
+    {
+        if (string.IsNullOrEmpty(result.JobId) || result.JobId.Length > 64) return;
+        await audit.CompleteJobAsync(AgentId, result.JobId, result.Ok, Clip(result.Message, 1000));
     }
 
     private static string? ClipOrNull(string? value, int max)

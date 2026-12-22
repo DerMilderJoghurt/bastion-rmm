@@ -52,6 +52,7 @@ public sealed class CockpitModel(BastionDbContext db, AgentConnectionTracker tra
         var agents = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView)
             .Select(a => new { a.Id, a.SiteId, a.OsPlatform, a.DeviceType, a.DeviceTypeOverride, a.LastSeenUtc, a.CreatedUtc, a.MaintenanceUntilUtc, a.HealthJson, a.AgentVersion })
             .ToListAsync(ct);
+        var inherited = await Bastion.Server.Customers.Maintenance.SitesAsync(db, now, ct);
         Total = agents.Count;
         foreach (var a in agents)
         {
@@ -60,7 +61,7 @@ public sealed class CockpitModel(BastionDbContext db, AgentConnectionTracker tra
             if (online) Online++;
             else if (type == "Server") ServersOffline++;
             else ClientsOffline++;
-            if (a.MaintenanceUntilUtc > now) Maintenance++;
+            if (a.MaintenanceUntilUtc > now || (a.SiteId is { } ms && inherited.Contains(ms))) Maintenance++;
             if (a.LastSeenUtc is null) NeverSeen++;
             if (IndexModel.ProblemCount(a.HealthJson) > 0) Impaired++;
             if (IndexModel.IsOutdated(a.AgentVersion)) Outdated++;

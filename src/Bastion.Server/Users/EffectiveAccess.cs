@@ -1,7 +1,7 @@
 namespace Bastion.Server.Users;
 
 /// <summary>
-/// Berechnete Rechte eines Benutzers aus eigenen Rechten und denen seiner Gruppen. Rechte addieren sich,
+/// Berechnete Rechte eines Benutzers aus eigenen Rechten und denen seiner Rolle. Rechte addieren sich,
 /// es gibt keine Verbote. Ein Recht gilt entweder für alle Kunden oder für eine Menge einzelner Kunden.
 /// </summary>
 public sealed class EffectiveAccess

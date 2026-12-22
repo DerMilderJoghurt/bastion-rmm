@@ -250,7 +250,7 @@ public static class WindowsSessions
         return result;
     }
 
-    private static string Query(uint session, int infoClass)
+    internal static string Query(uint session, int infoClass)
     {
         if (!Native.WTSQuerySessionInformation(IntPtr.Zero, session, infoClass, out var buffer, out _)) return "";
         try { return Marshal.PtrToStringUni(buffer) ?? ""; }

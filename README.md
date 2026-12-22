@@ -66,7 +66,7 @@ Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzt
 ### Benutzer, Rechte und Zwei-Faktor-Anmeldung
 
 - **Benutzer** (`/users`) haben ein Passwort (PBKDF2-Hash, mindestens 10 Zeichen) und lassen sich deaktivieren. Nach 5 Fehlversuchen ist ein Konto 15 Minuten gesperrt.
-- **Gruppen** (`/groups`) bündeln Rechte. Ein Benutzer bekommt die Rechte all seiner Gruppen plus die Rechte, die direkt an ihm hängen. Rechte addieren sich, Verbote gibt es nicht.
+- **Rollen** (`/settings/roles`) bündeln Rechte. Jeder Benutzer hat genau eine Rolle; Rechte direkt am Benutzer kommen dazu. Rechte addieren sich, Verbote gibt es nicht. Die Rolle „Administrator“ hat immer alle Rechte und lässt sich nicht ändern.
 - **Rechte** gibt es je Funktion (Geräte ansehen, bearbeiten, entfernen, Agent deinstallieren, Bildschirm ansehen, Gerät steuern, Kunden ansehen, bearbeiten, anlegen, löschen, Agent installieren, Tokens erneuern, Benutzer ansehen und verwalten, Protokoll). „Vollzugriff“ umfasst alles, auch künftige Funktionen.
 - Fast alle Rechte lassen sich **auf einzelne Kunden beschränken**. Geräte ohne Standort sieht nur, wer das Recht für alle Kunden hat.
 - **Zwei-Faktor-Anmeldung**: Authenticator-App (TOTP) und/oder Passkeys (WebAuthn, z. B. Windows Hello, Face ID, YubiKey), dazu 10 Wiederherstellungscodes. Admins können 2FA pro Benutzer zur Pflicht machen. Passkeys brauchen HTTPS mit Domainnamen.
@@ -85,7 +85,7 @@ mkdir certs                 # optional: fullchain.pem und privkey.pem hier ableg
 docker compose up -d
 ```
 
-Danach ist die Weboberfläche unter `https://<dein-server>/` erreichbar. Beim ersten Start legt Bastion aus `BASTION_ADMIN_USER` / `BASTION_ADMIN_PASSWORD` den ersten Administrator an. Weitere Benutzer, Gruppen und Rechte verwaltest du danach in der Weboberfläche.
+Danach ist die Weboberfläche unter `https://<dein-server>/` erreichbar. Beim ersten Start legt Bastion aus `BASTION_ADMIN_USER` / `BASTION_ADMIN_PASSWORD` den ersten Administrator an. Weitere Benutzer, Rollen und Rechte verwaltest du danach in der Weboberfläche.
 
 Die Datenbank-Migrationen laufen beim Start des Servers automatisch. Die Datenbank ist nicht nach außen freigegeben.
 

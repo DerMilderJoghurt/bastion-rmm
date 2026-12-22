@@ -5,13 +5,13 @@
     const input = dialog.querySelector('[data-search-input]');
     const results = dialog.querySelector('[data-search-results]');
     const jumpHtml = results.innerHTML;
-    const Kinds = { device: 'Geräte', customer: 'Kunden', site: 'Standorte', user: 'Benutzer', group: 'Gruppen', page: 'Bereiche' };
+    const Kinds = { device: 'Geräte', customer: 'Kunden', site: 'Standorte', user: 'Benutzer', role: 'Rollen', page: 'Bereiche' };
     const Icons = {
         device: 'M3 4h18v12H3zM8 20h8M12 16v4',
         customer: 'M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16',
         site: 'M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12zM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
         user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
-        group: 'M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3',
+        role: 'M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3',
     };
     const pages = [...results.querySelectorAll('[data-search-jump]')].map(a => ({ kind: 'page', title: a.textContent.trim(), href: a.getAttribute('href'), svg: a.querySelector('svg')?.outerHTML || '' }));
     let timer = 0, seq = 0, active = -1;

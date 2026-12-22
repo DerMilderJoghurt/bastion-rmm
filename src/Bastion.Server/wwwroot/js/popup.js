@@ -11,8 +11,22 @@
         window.bastionToast?.('Das Gerät ist offline.', 'error', 8000, name ? { title: name } : {});
         const set = s => { if (s) { s.className = 'status offline'; s.textContent = 'Offline'; } };
         document.querySelectorAll(`tr[data-device="${CSS.escape(id)}"]`).forEach(tr => { tr.dataset.deviceOnline = '0'; set(tr.querySelector('.status.online')); });
-        const head = document.querySelector(`[data-popup-device="${CSS.escape(id)}"]`);
-        if (head) set(head.querySelector('.status.online'));
+        setHead(document.querySelector(`[data-popup-device="${CSS.escape(id)}"]`), false);
+    }
+    // Kopf der Geräteseite: Status und Knöpfe für den Fernzugriff an- oder abschalten.
+    const OffText = 'Gerät ist offline – Fernzugriff nicht möglich';
+    function setHead(head, online) {
+        if (!head) return;
+        const badge = head.querySelector('.device-name .status.online, .device-name .status.offline');
+        if (badge) { badge.className = 'status ' + (online ? 'online' : 'offline'); badge.textContent = online ? 'Online' : 'Offline'; }
+        head.querySelector('.device-icon')?.classList.replace(online ? 'off' : 'on', online ? 'on' : 'off');
+        head.querySelectorAll('[data-needs-online]').forEach(n => {
+            n.classList.toggle('off-wrap', !online);
+            if (online) delete n.dataset.tip; else { n.dataset.tip = OffText; n.removeAttribute('open'); }
+            n.querySelectorAll('button').forEach(b => { b.disabled = !online; });
+            n.querySelectorAll('a.menu-item').forEach(a => a.classList.toggle('disabled', !online));
+            const s = n.querySelector('summary'); if (s) s.tabIndex = online ? 0 : -1;
+        });
     }
     /** true = Fenster darf aufgehen. Antwortet der Server nicht rasch, entscheidet er beim Öffnen selbst. */
     async function ready(id, name) {
@@ -50,6 +64,15 @@
             if (await ready(id, name)) window.open(url, target, features(size))?.focus();
         },
     };
+    // Geräteseite: alle 30 Sekunden nachsehen, ob das Gerät inzwischen on- oder offline ist.
+    setInterval(async () => {
+        const head = document.querySelector('section[data-popup-device]');
+        if (!head || document.hidden) return;
+        try {
+            const r = await fetch(`/api/devices/${head.dataset.popupDevice}/online`, { cache: 'no-store' });
+            if (r.ok && !r.redirected) setHead(head, (await r.json()).online !== false);
+        } catch { /* nächster Versuch in 30 Sekunden */ }
+    }, 30000);
     // Knöpfe und Menüeinträge auf der Geräteseite.
     const deviceOf = n => n.closest('[data-popup-device]')?.dataset;
     document.addEventListener('submit', async e => {

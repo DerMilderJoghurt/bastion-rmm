@@ -119,6 +119,28 @@ public static class DeviceViews
             await db.SaveChangesAsync(ct);
             return Results.Json(list, JsonSerializerOptions.Web);
         }).RequireAuthorization();
+
+        // Vorlagen des Activity Feeds und der Benutzerliste (ab 0.46.0): save, delete.
+        MapViews(app, "/api/me/audit-views", Permissions.AuditView, u => u.AuditViewsJson, (u, json) => u.AuditViewsJson = json);
+        MapViews(app, "/api/me/user-views", Permissions.UsersView, u => u.UserViewsJson, (u, json) => u.UserViewsJson = json);
         return app;
     }
+
+    private static void MapViews(IEndpointRouteBuilder app, string url, string permission, Func<UserEntity, string?> get, Action<UserEntity, string> set)
+        => app.MapPost(url, async (ChangeRequest req, HttpContext http, IAntiforgery antiforgery, UserAccess users, BastionDbContext db, CancellationToken ct) =>
+        {
+            try { await antiforgery.ValidateRequestAsync(http); }
+            catch (AntiforgeryValidationException) { return Results.BadRequest(); }
+            if (users.UserId is not { } uid) return Results.Unauthorized();
+            if (!(await users.GetAsync(ct)).HasGlobal(permission)) return Results.Forbid();
+            var user = await db.Users.FirstOrDefaultAsync(u => u.Id == uid, ct);
+            if (user is null) return Results.Unauthorized();
+            var list = Parse(get(user));
+            if (req.Op == "save" && Clean(req.Name, req.State, req.Scope) is { } view) list = Save(list, view);
+            else if (req.Op == "delete") list = Delete(list, req.Name);
+            else return Results.BadRequest();
+            set(user, Serialize(list));
+            await db.SaveChangesAsync(ct);
+            return Results.Json(list, JsonSerializerOptions.Web);
+        }).RequireAuthorization();
 }

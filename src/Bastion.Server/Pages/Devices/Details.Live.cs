@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Pages.Devices;
 
-/// <summary>Reiter mit Live-Abfragen beim Agent: Taskmanager und Dienste. Die Seite holt die Daten per JSON.</summary>
+/// <summary>Reiter mit Daten vom Agent, gespeichert aus der Inventarisierung oder live abgefragt. Die Seite holt sie per JSON.</summary>
 public sealed partial class DetailsModel
 {
     public bool CanProcesses { get; private set; }
@@ -20,6 +20,8 @@ public sealed partial class DetailsModel
     public bool CanUninstallSoftware { get; private set; }
     public bool CanRoles { get; private set; }
     public bool CanHyperV { get; private set; }
+    public bool CanSessions { get; private set; }
+    public bool CanLogoff { get; private set; }
     public bool CanDocker { get; private set; }
     public bool CanInstallSoftware { get; private set; }
     public bool CanControlContainers { get; private set; }
@@ -39,10 +41,11 @@ public sealed partial class DetailsModel
     /// <summary>Rollen gibt es nur auf Windows Servern, Hyper-V nur mit installierter Rolle (meldet der Agent im Inventar).</summary>
     public bool IsWindowsServer => Health?.Server == true;
     public bool HasHyperV => Health?.HyperV == true;
+    public bool IsTerminalServer => Health?.TerminalServer == true;
     public bool HasDocker => Health?.Docker == true;
     public bool HasProxmox => Health?.Proxmox == true;
 
-    private static readonly string[] LiveTabs = ["processes", "services", "software", "roles", "hyperv", "docker", "proxmox", "users", "updates"];
+    private static readonly string[] LiveTabs = ["processes", "services", "software", "roles", "hyperv", "sessions", "docker", "proxmox", "users", "updates"];
     private bool UsersSupported => Device.OsPlatform is "windows" or "linux";
 
     /// <summary>Reiter, die es auf der Geräteseite gibt: Schlüssel, Titel, Recht.</summary>
@@ -55,6 +58,7 @@ public sealed partial class DetailsModel
         if (CanSoftware) yield return ("software", "Software");
         if (CanRoles && IsWindowsServer) yield return ("roles", "Rollen");
         if (CanHyperV && HasHyperV) yield return ("hyperv", "Hyper-V");
+        if (CanSessions && IsTerminalServer) yield return ("sessions", "Terminalserver");
         if (CanProxmox && HasProxmox) yield return ("proxmox", "Proxmox");
         if (CanDocker && HasDocker) yield return ("docker", "Docker");
         if (CanUpdates && UsersSupported) yield return ("updates", "Updates");
@@ -74,13 +78,32 @@ public sealed partial class DetailsModel
         return await LiveAsync(agent.Id, AgentActions.Processes, [], ct);
     }
 
+    /// <summary>Angemeldete Benutzer eines Terminalservers.</summary>
+    public async Task<IActionResult> OnGetSessionsAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.TerminalView, track: false, ct);
+        if (agent is null) return denied!;
+        return await TabAsync(agent, AgentActions.TerminalSessions, ct);
+    }
+
+    public async Task<IActionResult> OnPostLogoffAsync(Guid id, uint session, string? user, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.TerminalLogoff, track: false, ct);
+        if (agent is null) return denied!;
+        if (session == 0 || string.IsNullOrWhiteSpace(user)) return BadRequest();
+        var result = await actions.RunAsync(agent.Id, AgentActions.TerminalLogoff,
+            new Dictionary<string, string> { ["id"] = session.ToString(System.Globalization.CultureInfo.InvariantCulture), ["user"] = user }, CurrentUser, ct);
+        await audit.WriteAsync("terminal.logoff", agent, $"{Short(user)} (Sitzung {session})", ct, result.Failure());
+        return Json(result, null);
+    }
+
     public async Task<IActionResult> OnPostKillAsync(Guid id, int pid, string? name, bool tree, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.ProcessesKill, track: false, ct);
         if (agent is null) return denied!;
         var result = await actions.RunAsync(agent.Id, AgentActions.ProcessKill,
             new Dictionary<string, string> { ["pid"] = pid.ToString(), ["tree"] = tree ? "1" : "0" }, CurrentUser, ct);
-        await audit.WriteAsync("process.kill", agent.Hostname, $"{Short(name)} (PID {pid}){(tree ? " mit Unterprozessen" : "")}{(result.Ok ? "" : " – " + result.Message)}", ct);
+        await audit.WriteAsync("process.kill", agent, $"{Short(name)} (PID {pid}){(tree ? " mit Unterprozessen" : "")}", ct, result.Failure());
         return Json(result, null);
     }
 
@@ -88,24 +111,25 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.ServicesView, track: false, ct);
         if (agent is null) return denied!;
-        // Online live, offline der Stand der letzten Inventarisierung (ab 0.20.0).
-        if (tracker.IsConnected(agent.Id)) return await LiveAsync(agent.Id, AgentActions.Services, [], ct);
-        if (agent.ServicesJson is null) return Json(new AgentActionResult(false, "Das Gerät ist offline."), null);
-        return Content(new JsonObject
-        {
-            ["ok"] = true, ["message"] = "gespeichert", ["data"] = JsonNode.Parse(agent.ServicesJson),
-            ["at"] = agent.ServicesUtc?.ToString("O"), ["online"] = false,
-        }.ToJsonString(), "application/json; charset=utf-8");
+        return await TabAsync(agent, AgentActions.Services, ct);
     }
 
-    public async Task<IActionResult> OnPostServiceAsync(Guid id, string? name, string? op, CancellationToken ct)
+    public async Task<IActionResult> OnPostServiceAsync(Guid id, string? name, string? op, string? type, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.ServicesControl, track: false, ct);
         if (agent is null) return denied!;
-        if (op is not ("start" or "stop" or "restart") || string.IsNullOrWhiteSpace(name)) return BadRequest();
-        var result = await actions.RunAsync(agent.Id, AgentActions.ServiceControl,
-            new Dictionary<string, string> { ["name"] = name, ["op"] = op }, CurrentUser, ct);
-        await audit.WriteAsync("service." + op, agent.Hostname, Short(name) + (result.Ok ? "" : " – " + result.Message), ct);
+        if (op is not ("start" or "stop" or "restart" or "starttype") || string.IsNullOrWhiteSpace(name)) return BadRequest();
+        // Starttyp ändern (ab 0.46.0); unter Linux heißt auto/manual Autostart an/aus.
+        var label = op != "starttype" ? null : (agent.OsPlatform, type) switch
+        {
+            ("windows", "auto") => "Automatisch", ("windows", "delayed") => "Automatisch (verzögert)", ("windows", "manual") => "Manuell", ("windows", "disabled") => "Deaktiviert",
+            ("linux", "auto") => "Autostart an", ("linux", "manual") => "Autostart aus", _ => null,
+        };
+        if (op == "starttype" && label is null) return BadRequest();
+        var args = new Dictionary<string, string> { ["name"] = name, ["op"] = op };
+        if (label is not null) args["type"] = type!;
+        var result = await actions.RunAsync(agent.Id, AgentActions.ServiceControl, args, CurrentUser, ct);
+        await audit.WriteAsync("service." + op, agent, label is null ? Short(name) : $"{Short(name)}: {label}", ct, result.Failure());
         return Json(result, null);
     }
 
@@ -113,35 +137,40 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.SoftwareView, track: false, ct);
         if (agent is null) return denied!;
-        // Gespeicherte Liste aus der Inventarisierung; live nur auf Wunsch oder wenn noch nichts da ist (ab 0.20.0).
-        var refresh = Request.Query["refresh"] == "1";
-        if ((refresh || agent.SoftwareJson is null) && tracker.IsConnected(agent.Id))
-        {
-            var live = await actions.RunAsync(agent.Id, AgentActions.Software, new Dictionary<string, string>(), CurrentUser, ct);
-            if (live.Ok && !string.IsNullOrEmpty(live.Output))
-                return await StoreSoftwareAsync(agent.Id, live.Output, ct);
-            if (agent.SoftwareJson is null) return Json(live, null);
-        }
-        if (agent.SoftwareJson is null)
-            return Json(new AgentActionResult(false, "Noch keine Software-Liste vorhanden. Sie kommt mit der nächsten Inventarisierung."), null);
-        return SoftwareJson(agent.SoftwareJson, agent.SoftwareUtc, live: false);
+        return await TabAsync(agent, AgentActions.Software, ct);
     }
 
-    private async Task<IActionResult> StoreSoftwareAsync(Guid id, string output, CancellationToken ct)
+    /// <summary>
+    /// Inhalt eines Reiters: der gespeicherte Stand der Inventarisierung, mit refresh=1 (Knopf „Live abfragen“) oder
+    /// solange nichts gespeichert ist, direkt vom Gerät. Eine Live-Antwort wird gleich gespeichert (ab 0.46.0).
+    /// </summary>
+    private async Task<IActionResult> TabAsync(AgentEntity agent, string kind, CancellationToken ct)
     {
-        List<SoftwareDto>? list;
-        try { list = JsonSerializer.Deserialize<List<SoftwareDto>>(output, JsonSerializerOptions.Web); }
-        catch (JsonException) { return Json(new AgentActionResult(false, "Antwort des Geräts unlesbar."), null); }
-        var json = Agents.SoftwareStore.Serialize(list ?? []);
-        var now = DateTimeOffset.UtcNow;
-        await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.SoftwareJson, json).SetProperty(a => a.SoftwareUtc, now), ct);
-        return SoftwareJson(json, now, live: true);
+        var (json, at) = await SnapshotStore.LoadAsync(db, agent, kind, ct);
+        if ((Request.Query["refresh"] == "1" || json is null) && tracker.IsConnected(agent.Id))
+        {
+            var live = await actions.RunAsync(agent.Id, kind, new Dictionary<string, string>(), CurrentUser, ct);
+            if (!live.Ok) return Json(live, null);
+            return await StoreAsync(agent, kind, live.Output, ct) is { } stored ? StoredJson(stored, DateTimeOffset.UtcNow, live: true)
+                : Json(new AgentActionResult(false, "Antwort des Geräts unlesbar."), null);
+        }
+        return json is null
+            ? Json(new AgentActionResult(false, "Noch nichts gespeichert, kommt mit der nächsten Inventarisierung"), null)
+            : StoredJson(json, at, live: false);
     }
 
-    private ContentResult SoftwareJson(string json, DateTimeOffset? at, bool live)
+    private async Task<string?> StoreAsync(AgentEntity agent, string kind, string? output, CancellationToken ct)
+    {
+        if (SnapshotStore.Normalize(kind, output) is not { } json) return null;
+        await SnapshotStore.SaveAsync(db, agent.Id, kind, json, DateTimeOffset.UtcNow, ct);
+        if (kind == AgentActions.Updates) await StoreUpdatesAsync(agent, json, ct);
+        return json;
+    }
+
+    private ContentResult StoredJson(string json, DateTimeOffset? at, bool live)
         => Content(new JsonObject
         {
-            ["ok"] = true, ["message"] = live ? "live" : "gespeichert", ["data"] = JsonNode.Parse(json),
+            ["ok"] = true, ["live"] = live, ["data"] = JsonNode.Parse(json),
             ["at"] = at?.ToString("O"), ["online"] = tracker.IsConnected(Guid.Parse(RouteData.Values["id"]!.ToString()!)),
         }.ToJsonString(), "application/json; charset=utf-8");
 
@@ -151,12 +180,12 @@ public sealed partial class DetailsModel
         if (agent is null) return denied!;
         if (string.IsNullOrWhiteSpace(app) || app.Length > 400) return BadRequest();
         var result = await actions.RunAsync(agent.Id, AgentActions.SoftwareUninstall, new Dictionary<string, string> { ["id"] = app }, CurrentUser, ct);
-        await audit.WriteAsync("software.uninstall", agent.Hostname, Short(name) + (result.Ok ? "" : " – " + result.Message), ct);
+        await audit.WriteAsync("software.uninstall", agent, Short(name), ct, result.Failure());
         // Liste gleich neu holen und speichern, damit der Reiter den neuen Stand zeigt.
         if (tracker.IsConnected(agent.Id))
         {
             var live = await actions.RunAsync(agent.Id, AgentActions.Software, new Dictionary<string, string>(), CurrentUser, ct);
-            if (live.Ok && !string.IsNullOrEmpty(live.Output)) await StoreSoftwareAsync(agent.Id, live.Output, ct);
+            if (live.Ok) await StoreAsync(agent, AgentActions.Software, live.Output, ct);
         }
         return Json(result, null);
     }
@@ -165,21 +194,14 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.RolesView, track: false, ct);
         if (agent is null) return denied!;
-        // Online live, offline der Stand der letzten Inventarisierung (ab 0.29.0).
-        if (tracker.IsConnected(agent.Id)) return await LiveAsync(agent.Id, AgentActions.Roles, [], ct);
-        if (agent.RolesJson is null) return Json(new AgentActionResult(false, "Das Gerät ist offline."), null);
-        return Content(new JsonObject
-        {
-            ["ok"] = true, ["message"] = "gespeichert", ["data"] = JsonNode.Parse(agent.RolesJson),
-            ["at"] = agent.RolesUtc?.ToString("O"), ["online"] = false,
-        }.ToJsonString(), "application/json; charset=utf-8");
+        return await TabAsync(agent, AgentActions.Roles, ct);
     }
 
     public async Task<IActionResult> OnGetVmsAsync(Guid id, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.HyperVView, track: false, ct);
         if (agent is null) return denied!;
-        return await LiveAsync(agent.Id, AgentActions.HyperVList, [], ct);
+        return await TabAsync(agent, AgentActions.HyperVList, ct);
     }
 
     public async Task<IActionResult> OnGetVmAsync(Guid id, Guid vm, CancellationToken ct)
@@ -202,7 +224,7 @@ public sealed partial class DetailsModel
         if (op == "console")
         {
             var opened = await actions.RunAsync(agent.Id, AgentActions.HyperVConsole, new Dictionary<string, string> { ["id"] = vm.ToString() }, CurrentUser, ct);
-            await audit.WriteAsync("hyperv.console", agent.Hostname, Short(vmName) + (opened.Ok ? "" : " – " + opened.Message), ct);
+            await audit.WriteAsync("hyperv.console", agent, Short(vmName), ct, opened.Failure());
             return Json(opened, null);
         }
         var args = new Dictionary<string, string> { ["id"] = vm.ToString(), ["op"] = op! };
@@ -219,7 +241,7 @@ public sealed partial class DetailsModel
             "restore" or "deletecheckpoint" => $": {Short(checkpointName)}",
             _ => "",
         };
-        await audit.WriteAsync("hyperv." + op, agent.Hostname, detail + (result.Ok ? "" : " – " + result.Message), ct);
+        await audit.WriteAsync("hyperv." + op, agent, detail, ct, result.Failure());
         return Json(result, null);
     }
 
@@ -228,7 +250,7 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.SoftwareView, track: false, ct);
         if (agent is null) return denied!;
-        return await LiveAsync(agent.Id, AgentActions.Updates, new() { ["apps"] = "1" }, ct, output => StoreUpdatesAsync(agent, output, ct));
+        return await LiveAsync(agent.Id, AgentActions.Updates, new() { ["apps"] = "1" }, ct, output => StoreAsync(agent, AgentActions.Updates, output, ct));
     }
 
     public async Task<IActionResult> OnGetAppSearchAsync(Guid id, string? manager, string? q, CancellationToken ct)
@@ -255,14 +277,14 @@ public sealed partial class DetailsModel
         if (!string.IsNullOrWhiteSpace(version)) args["version"] = version.Trim();
         if (runAs == "user") args["runAs"] = "user";
         var result = await actions.RunAsync(agent.Id, AgentActions.UpdateAction, args, CurrentUser, ct);
-        if (op is not ("appscan" or "appdismiss"))
+        if (op != "appdismiss")
         {
             var what = op switch
             {
-                "chocoinstall" => "Chocolatey", "wingetinstall" => "winget", "brewinstall" => "Homebrew",
+                "chocoinstall" => "Chocolatey", "wingetinstall" => "winget", "brewinstall" => "Homebrew", "appscan" => "",
                 _ => $"{Short(name)} ({Short(package)})" + (string.IsNullOrWhiteSpace(version) ? "" : $", Version {Short(version)}") + (runAs == "user" ? ", als angemeldeter Benutzer" : ""),
             };
-            await audit.WriteAsync("apps." + op, agent.Hostname, what + (result.Ok ? "" : " – " + result.Message), ct);
+            await audit.WriteAsync("apps." + op, agent, what, ct, result.Failure(), result.JobId());
         }
         return Json(result, null);
     }
@@ -282,7 +304,7 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DockerView, track: false, ct);
         if (agent is null) return denied!;
-        return await LiveAsync(agent.Id, AgentActions.DockerList, [], ct);
+        return await TabAsync(agent, AgentActions.DockerList, ct);
     }
 
     public async Task<IActionResult> OnGetContainerLogsAsync(Guid id, string? container, int tail, CancellationToken ct)
@@ -299,7 +321,7 @@ public sealed partial class DetailsModel
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DockerControl, track: false, ct);
         if (agent is null) return denied!;
         var result = await actions.RunAsync(agent.Id, AgentActions.DockerAction, new Dictionary<string, string> { ["id"] = container, ["op"] = op! }, CurrentUser, ct);
-        await audit.WriteAsync("docker." + op, agent.Hostname, Short(name) + (result.Ok ? "" : " – " + result.Message), ct);
+        await audit.WriteAsync("docker." + op, agent, Short(name), ct, result.Failure());
         return Json(result, null);
     }
 
@@ -311,7 +333,7 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.ProxmoxView, track: false, ct);
         if (agent is null) return denied!;
-        return await LiveAsync(agent.Id, AgentActions.ProxmoxList, [], ct);
+        return await TabAsync(agent, AgentActions.ProxmoxList, ct);
     }
 
     public async Task<IActionResult> OnGetSnapshotsAsync(Guid id, string? guest, string? node, CancellationToken ct)
@@ -331,7 +353,7 @@ public sealed partial class DetailsModel
         var args = new Dictionary<string, string> { ["id"] = guest, ["node"] = node, ["op"] = op!, ["name"] = (name ?? "").Trim(), ["description"] = (description ?? "").Trim() };
         var result = await actions.RunAsync(agent.Id, AgentActions.ProxmoxAction, args, CurrentUser, ct);
         var detail = $"{Short(guestName)} ({guest})" + (GuestSnapshotOps.Contains(op) ? $": {Short(string.IsNullOrWhiteSpace(name) ? "(automatischer Name)" : name)}" : "");
-        await audit.WriteAsync("proxmox." + op, agent.Hostname, detail + (result.Ok ? "" : " – " + result.Message), ct);
+        await audit.WriteAsync("proxmox." + op, agent, detail, ct, result.Failure());
         return Json(result, null);
     }
 
@@ -339,14 +361,7 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.LocalUsersView, track: false, ct);
         if (agent is null) return denied!;
-        // Online live, offline der Stand der letzten Inventarisierung (ab 0.26.0).
-        if (tracker.IsConnected(agent.Id)) return await LiveAsync(agent.Id, AgentActions.LocalUsers, [], ct);
-        if (agent.UsersJson is null) return Json(new AgentActionResult(false, "Das Gerät ist offline und hat noch keine Benutzerliste gemeldet (ab Agent 0.26.0)."), null);
-        return Content(new JsonObject
-        {
-            ["ok"] = true, ["message"] = "gespeichert", ["data"] = JsonNode.Parse(agent.UsersJson),
-            ["at"] = agent.UsersUtc?.ToString("O"), ["online"] = false,
-        }.ToJsonString(), "application/json; charset=utf-8");
+        return await TabAsync(agent, AgentActions.LocalUsers, ct);
     }
 
     public async Task<IActionResult> OnPostUserAsync(Guid id, string? op, string? name, string? fullname, string? password, bool admin, bool mustchange, bool neverexpires, CancellationToken ct)
@@ -372,7 +387,7 @@ public sealed partial class DetailsModel
             "password" => neverexpires ? " (läuft nie ab)" : mustchange ? " (muss bei nächster Anmeldung ändern)" : "",
             _ => "",
         };
-        await audit.WriteAsync("localuser." + op, agent.Hostname, detail + (result.Ok ? "" : " – " + result.Message), ct);
+        await audit.WriteAsync("localuser." + op, agent, detail, ct, result.Failure());
         return Json(result, null);
     }
 
@@ -380,7 +395,7 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.UpdatesView, track: false, ct);
         if (agent is null) return denied!;
-        return await LiveAsync(agent.Id, AgentActions.Updates, [], ct, output => StoreUpdatesAsync(agent, output, ct));
+        return await TabAsync(agent, AgentActions.Updates, ct);
     }
 
     public async Task<IActionResult> OnPostUpdatesAsync(Guid id, string? op, string? ids, int count, CancellationToken ct)
@@ -390,8 +405,7 @@ public sealed partial class DetailsModel
         if (agent is null) return denied!;
         if ((ids ?? "").Length > 20_000) return BadRequest();
         var result = await actions.RunAsync(agent.Id, AgentActions.UpdateAction, new Dictionary<string, string> { ["op"] = op, ["ids"] = ids ?? "" }, CurrentUser, ct);
-        if (op == "install")
-            await audit.WriteAsync("updates.install", agent.Hostname, (string.IsNullOrEmpty(ids) ? "alle verfügbaren" : $"{count} ausgewählte") + (result.Ok ? "" : " – " + result.Message), ct);
+        await audit.WriteAsync("updates." + op, agent, op == "scan" ? "" : string.IsNullOrEmpty(ids) ? "alle verfügbaren" : $"{count} ausgewählte", ct, result.Failure(), result.JobId());
         return Json(result, null);
     }
 

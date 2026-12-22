@@ -3,7 +3,7 @@
     var d = Model.Device;
     var processes = Model.Tab == "processes";
 }
-<div class="live-tab" data-live="@Model.Tab" data-base="/devices/@d.Id" data-can-act="@((processes ? Model.CanKill : Model.CanControlServices) ? "1" : "0")">
+<div class="live-tab" data-live="@Model.Tab" data-os="@d.OsPlatform" data-base="/devices/@d.Id" data-can-act="@((processes ? Model.CanKill : Model.CanControlServices) ? "1" : "0")">
     @Html.AntiForgeryToken()
     @if (!Model.Online && processes)
     {
@@ -50,7 +50,7 @@
                     <option value="">Alle Starttypen</option><option value="auto">Automatisch</option><option value="delayed">Automatisch (verzögert)</option><option value="manual">Manuell</option><option value="disabled">Deaktiviert</option>
                 </select>
                 <input type="search" class="live-filter" placeholder="Dienst suchen …" data-live-filter aria-label="Suchen" />
-                <button type="button" class="icon-button" data-live-refresh data-tip="Neu laden" aria-label="Neu laden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg></button>
+                <button type="button" class="button secondary small" data-live-refresh disabled="@(!Model.Online)" data-tip="Aktuellen Stand direkt beim Gerät abfragen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Live abfragen</button>
             </div>
             <div class="table-scroll live-scroll">
                 <table class="devices live-table">
@@ -61,6 +61,8 @@
                 </table>
             </div>
         </section>
+        <div class="ctx-menu" data-start-menu role="menu" aria-label="Starttyp" hidden></div>
     }
 </div>
+<script src="~/js/stand.js" asp-append-version="true"></script>
 <script src="~/js/live.js" asp-append-version="true"></script>

@@ -65,6 +65,34 @@ public static class DeviceHealth
         return k is not null;
     }
 
+    /// <summary>
+    /// Terminalserver: Rolle „Remotedesktop-Sitzungshost“ installiert. Ohne die Rolle setzt Windows VER_SUITE_SINGLEUSERTS,
+    /// dann ist Remotedesktop nur für die Verwaltung da. Null außerhalb von Windows.
+    /// </summary>
+    public static bool? TerminalServer()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        var v = new OsVersionInfo { Size = System.Runtime.InteropServices.Marshal.SizeOf<OsVersionInfo>(), ServicePack = "" };
+        return RtlGetVersion(ref v) == 0 ? IsSessionHost(v.SuiteMask, v.ProductType) : null;
+    }
+
+    internal static bool IsSessionHost(ushort suite, byte productType)
+    {
+        const int Workstation = 1, Terminal = 0x10, SingleUser = 0x100;
+        return productType != Workstation && (suite & Terminal) != 0 && (suite & SingleUser) == 0;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private struct OsVersionInfo
+    {
+        public int Size, Major, Minor, Build, Platform;
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 128)] public string ServicePack;
+        public ushort ServicePackMajor, ServicePackMinor, SuiteMask;
+        public byte ProductType, Reserved;
+    }
+
+    [System.Runtime.InteropServices.DllImport("ntdll.dll")] private static extern int RtlGetVersion(ref OsVersionInfo info);
+
     /// <summary>Docker läuft: Socket vorhanden (nur Linux).</summary>
     public static bool? Docker() => OperatingSystem.IsLinux() ? File.Exists("/var/run/docker.sock") || File.Exists("/run/docker.sock") : null;
 

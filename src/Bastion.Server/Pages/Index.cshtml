@@ -83,7 +83,7 @@
         <button type="button" class="button secondary small danger-text" data-bulk="remove">@Html.Raw(Ico("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13")) <span data-n data-label="Entfernen">Entfernen (0)</span></button>
         <button type="button" class="button secondary small" data-bulk="maintenance">@Html.Raw(Ico("M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z")) <span data-n data-label="In Wartung">In Wartung (0)</span></button>
         <button type="button" class="button secondary small" data-bulk="tags">@Html.Raw(Ico("M3 12V4h8l10 10-8 8zM7.5 7.5h.01")) <span data-n data-label="Tags vergeben">Tags vergeben (0)</span></button>
-        <button type="button" class="button secondary small" data-bulk="site">@Html.Raw(Ico("M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12zM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z")) <span data-n data-label="Standort ändern">Standort ändern (0)</span></button>
+        <button type="button" class="button secondary small" data-bulk="site">@Html.Raw(Ico("M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12zM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z")) <span data-n data-label="Verschieben">Verschieben (0)</span></button>
         <details class="menu" data-bulk-run>
             <summary class="button secondary small">@Html.Raw(Ico("M7 4l12 8-12 8z")) <span data-n data-label="Ausführen">Ausführen (0)</span> <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
             <div class="menu-list left">
@@ -140,14 +140,7 @@
     <form method="dialog" class="modal-body" data-bulk-form="maintenance">
         <div class="modal-head"><h2 id="bulk-maint-title">Wartungsmodus</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
         <p class="muted" data-bulk-count></p>
-        <label class="field">Dauer
-            <select name="hours" class="select">
-                <option value="1">1 Stunde</option><option value="4">4 Stunden</option><option value="8" selected>8 Stunden</option>
-                <option value="24">1 Tag</option><option value="168">1 Woche</option><option value="-1">Bis auf Weiteres</option>
-                <option value="0">Wartungsmodus beenden</option>
-            </select>
-        </label>
-        <label class="field">Notiz <input name="note" maxlength="500" placeholder="z. B. Umzug Serverraum" /></label>
+        <partial name="_MaintenanceFields" model="@(((string?)null, true))" />
         <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button">Übernehmen</button></div>
     </form>
 </dialog>
@@ -159,24 +152,6 @@
         <label class="field">Entfernen <input name="remove" maxlength="400" placeholder="Mehrere mit Komma trennen" list="dev-tag-list" /></label>
         <datalist id="dev-tag-list">@foreach (var t in allTags) { <option value="@t"></option> }</datalist>
         <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button">Übernehmen</button></div>
-    </form>
-</dialog>
-<dialog class="modal" id="bulk-site-dialog" aria-labelledby="bulk-site-title">
-    <form method="dialog" class="modal-body" data-bulk-form="site">
-        <div class="modal-head"><h2 id="bulk-site-title">Standort ändern</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
-        <p class="muted" data-bulk-count></p>
-        <label class="field">Neuer Standort
-            <select name="site" class="select" required>
-                @if (Model.Can["unassign"]) { <option value="none">Nicht zugeordnet</option> }
-                @foreach (var group in Model.EditSites.GroupBy(s => s.CustomerName))
-                {
-                    <optgroup label="@group.Key">
-                        @foreach (var s in group) { <option value="@s.SiteId">@s.SiteName</option> }
-                    </optgroup>
-                }
-            </select>
-        </label>
-        <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button">Verschieben</button></div>
     </form>
 </dialog>
 <dialog class="modal" id="bulk-remove-dialog" aria-labelledby="bulk-remove-title">

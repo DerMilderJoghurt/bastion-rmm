@@ -74,8 +74,11 @@ public sealed class ShellModel(
         var (agent, denied) = await AuthorizeAsync(id, ct, ct2 is > 0);
         if (agent is null) return denied!;
         if (!tracker.IsConnected(id))
+        {
+            await audit.WriteAsync(ct2 is > 0 ? "proxmox.console" : "shell.start", agent, ct2 is > 0 ? $"Container {ct2}" : shell ?? "", ct, "Das Gerät ist offline.");
             return Shared.OfflineView.Result(this, "Remote-Shell", agent.Hostname, id, Url.Page("Shell", new { id })!,
                 ("shell", shell), ("user", user?.ToString()), ("ct2", ct2?.ToString()), ("name", name));
+        }
         Device = agent;
         if (ct2 is > 0)
         {
@@ -84,7 +87,7 @@ public sealed class ShellModel(
             var who = User.Identity?.Name ?? "unbekannt";
             var cs = sessions.Create(id, who, userAccess.UserId, kind: RemoteChannelKinds.Shell, deviceName: agent.Hostname, option: $"pct:{ct2}");
             await hub.Clients.Group(AgentHub.GroupFor(id)).StartChannel(new RemoteChannelRequest(cs.Id, RemoteChannelKinds.Shell, who, $"pct:{ct2}"));
-            await audit.WriteAsync("proxmox.console", agent.Hostname, $"Container {ct2}" + (string.IsNullOrWhiteSpace(name) ? "" : $" ({name.Trim()[..Math.Min(80, name.Trim().Length)]})"), ct);
+            await audit.WriteAsync("proxmox.console", agent, $"Container {ct2}" + (string.IsNullOrWhiteSpace(name) ? "" : $" ({name.Trim()[..Math.Min(80, name.Trim().Length)]})"), ct);
             return RedirectToPage(new { id, session = cs.Id, ct2 });
         }
         var allowed = Windows ? WindowsShells : UnixShells;
@@ -94,7 +97,7 @@ public sealed class ShellModel(
         var option = user is { } u ? $"{shell}@{u}" : shell;
         var session = sessions.Create(id, name, userAccess.UserId, kind: RemoteChannelKinds.Shell, deviceName: agent.Hostname, option: option);
         await hub.Clients.Group(AgentHub.GroupFor(id)).StartChannel(new RemoteChannelRequest(session.Id, RemoteChannelKinds.Shell, name, option));
-        await audit.WriteAsync("shell.start", agent.Hostname, user is { } us ? $"{shell}, als Benutzer in Sitzung {us}" : Windows ? $"{shell}, als SYSTEM" : shell, ct);
+        await audit.WriteAsync("shell.start", agent, user is { } us ? $"{shell}, als Benutzer in Sitzung {us}" : Windows ? $"{shell}, als SYSTEM" : shell, ct);
         return RedirectToPage(new { id, session = session.Id, shell, user });
     }
 }

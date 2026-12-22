@@ -1,6 +1,6 @@
 namespace Bastion.Server.Data;
 
-public sealed class AgentEntity
+public sealed class AgentEntity : Customers.IMaintainable
 {
     public Guid Id { get; set; }
 
@@ -57,6 +57,9 @@ public sealed class AgentEntity
     /// <summary>Wartungsmodus bis zu diesem Zeitpunkt (null = aus).</summary>
     public DateTimeOffset? MaintenanceUntilUtc { get; set; }
     public string? MaintenanceNote { get; set; }
+    /// <summary>Wer die Wartung wann gesetzt hat (ab 0.46.0).</summary>
+    public string? MaintenanceBy { get; set; }
+    public DateTimeOffset? MaintenanceSetUtc { get; set; }
     /// <summary>Geplanter Neustart; der Server löst ihn zur Zeit aus, sobald das Gerät online ist.</summary>
     public DateTimeOffset? ScheduledRestartUtc { get; set; }
     public string? ScheduledRestartBy { get; set; }
@@ -68,8 +71,6 @@ public sealed class AgentEntity
 
     /// <summary>Bastion unterscheidet nur Server und Workstation.</summary>
     public static string? Normalize(string? type) => type switch { null or "" => null, "Server" => "Server", _ => "Workstation" };
-
-    public bool InMaintenance(DateTimeOffset now) => MaintenanceUntilUtc is { } until && until > now;
 
     /// <summary>Agent-Zustand als JSON (AgentHealthDto: Windows-Update, ausstehender Neustart, wiederkehrende Fehler; ab 0.17.0).</summary>
     public string? HealthJson { get; set; }

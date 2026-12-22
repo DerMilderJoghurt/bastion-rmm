@@ -47,13 +47,13 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         string Os, string? Ip, string AgentVersion, DateTimeOffset? LastSeenUtc, string Platform, string Acts);
 
     /// <summary>Zeile für die Gerätetabelle (_CustomerDevices), auch auf der Standortseite. IP ist die LAN-Adresse, sonst die öffentliche.</summary>
-    internal static DeviceRow ToRow(AgentEntity a, string site, bool online, DateTimeOffset now, IReadOnlyList<string> acts)
-        => new(a.Id, a.Hostname, a.SiteId, site, a.LastUser, a.EffectiveDeviceType ?? "–", online, a.InMaintenance(now),
+    internal static DeviceRow ToRow(AgentEntity a, string site, bool online, DateTimeOffset now, IReadOnlyList<string> acts, bool inherited)
+        => new(a.Id, a.Hostname, a.SiteId, site, a.LastUser, a.EffectiveDeviceType ?? "–", online, inherited || Maintenance.Active(a, now),
             a.OsDescription, Bastion.Server.Pages.IndexModel.LanIp(a.NetworkJson) ?? a.LastRemoteIp, a.AgentVersion, a.LastSeenUtc, a.OsPlatform, string.Join(' ', acts));
 
     private bool IsOnline(AgentEntity a) => tracker.IsConnected(a.Id) && a.LastSeenUtc >= DateTimeOffset.UtcNow - options.Value.OfflineAfter;
 
-    public sealed record SiteRow(Guid Id, string Name, string Address, bool Headquarters, IReadOnlyList<DeviceRow> Devices);
+    public sealed record SiteRow(Guid Id, string Name, string Address, bool Headquarters, IReadOnlyList<DeviceRow> Devices, bool Maintenance, string? MaintenanceNote);
 
     public CustomerEntity Customer { get; private set; } = new();
     public CompanyData Company { get; private set; } = new();
@@ -70,6 +70,25 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         if (customer is null) return denied!;
         await LoadAsync(customer, tab, ct);
         return Page();
+    }
+
+    public IReadOnlyList<Maintenance.Entry> Maintenances { get; private set; } = [];
+    public bool CanMaintenance { get; private set; }
+
+    /// <summary>Wartungsmodus für den ganzen Kunden, gilt für alle Geräte darunter (ab 0.46.0).</summary>
+    public async Task<IActionResult> OnPostMaintenanceAsync(Guid id, int hours, DateTime? until, string? note, CancellationToken ct)
+    {
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.DevicesMaintenance, true, ct);
+        if (customer is null) return denied!;
+        var (details, error) = Maintenance.Set(customer, hours, until, note, User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "", DateTimeOffset.UtcNow);
+        MessageBad = error is not null;
+        if (error is null)
+        {
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("customer.maintenance", customer, details!, ct);
+        }
+        Message = error ?? (hours == 0 ? "Wartungsmodus beendet." : "Wartungsmodus für alle Geräte des Kunden eingeschaltet.");
+        return RedirectToPage(new { id });
     }
 
     public sealed class MasterInput
@@ -107,7 +126,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         customer.Country = Validation.Clean(input.Country, 100);
         customer.UpdatedUtc = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("customer.update", customer.Name, ct: ct);
+        await audit.WriteAsync("customer.update", customer, ct: ct);
         Message = "Gespeichert.";
         return RedirectToPage(new { id, tab = "overview" });
     }
@@ -119,7 +138,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         customer.CompanyJson = input.Clean().ToJson();
         customer.UpdatedUtc = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("customer.update", customer.Name, "Firmendaten", ct);
+        await audit.WriteAsync("customer.update", customer, "Firmendaten", ct);
         Message = "Firmendaten gespeichert.";
         return RedirectToPage(new { id, tab = "company" });
     }
@@ -132,7 +151,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         customer.Tags = ParseTags(tags);
         customer.UpdatedUtc = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("customer.update", customer.Name, "Tags: " + (customer.Tags.Length == 0 ? "–" : string.Join(", ", customer.Tags)), ct);
+        await audit.WriteAsync("customer.update", customer, "Tags: " + (customer.Tags.Length == 0 ? "–" : string.Join(", ", customer.Tags)), ct);
         return new JsonResult(new { ok = true, tags = customer.Tags });
     }
 
@@ -147,7 +166,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         customer.Notes = Validation.Clean(notes, 4000);
         customer.UpdatedUtc = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("customer.update", customer.Name, "Notiz", ct);
+        await audit.WriteAsync("customer.update", customer, "Notiz", ct);
         Message = "Notiz gespeichert.";
         return RedirectToPage(new { id, tab = "overview" });
     }
@@ -172,7 +191,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         tokens.Assign(site);
         db.Sites.Add(site);
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("site.create", $"{customer.Name} · {site.Name}", ct: ct);
+        await audit.WriteAsync("site.create", site, ct: ct);
         Message = $"Standort „{site.Name}“ angelegt.";
         return RedirectToPage(new { id, tab = "sites" });
     }
@@ -181,8 +200,10 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     {
         var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, true, ct);
         if (customer is null) return denied!;
-        if (!await db.Sites.AnyAsync(s => s.Id == siteId && s.CustomerId == id, ct)) return NotFound();
+        var site = await db.Sites.AsNoTracking().FirstOrDefaultAsync(s => s.Id == siteId && s.CustomerId == id, ct);
+        if (site is null) return NotFound();
         await db.Sites.Where(s => s.CustomerId == id).ExecuteUpdateAsync(u => u.SetProperty(s => s.IsHeadquarters, s => s.Id == siteId), ct);
+        await audit.WriteAsync("site.headquarters", site, ct: ct);
         Message = "Hauptsitz geändert.";
         return RedirectToPage(new { id, tab = "sites" });
     }
@@ -199,7 +220,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         db.Customers.Remove(customer);
         await db.SaveChangesAsync(ct);
         await db.CustomFieldValues.Where(v => v.TargetId == customer.Id).ExecuteDeleteAsync(ct);
-        await audit.WriteAsync("customer.delete", customer.Name, ct: ct);
+        await audit.WriteAsync("customer.delete", customer, ct: ct);
         return RedirectToPage("/Customers/Index");
     }
 
@@ -218,20 +239,23 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
 
         var sites = await db.Sites.AsNoTracking().Where(s => s.CustomerId == customer.Id)
             .OrderByDescending(s => s.IsHeadquarters).ThenBy(s => s.Name)
-            .Select(s => new { s.Id, s.Name, s.Address, s.IsHeadquarters }).ToListAsync(ct);
+            .Select(s => new { s.Id, s.Name, s.Address, s.IsHeadquarters, s.MaintenanceUntilUtc, s.MaintenanceNote }).ToListAsync(ct);
         var siteIds = sites.Select(s => s.Id).ToList();
         var now = DateTimeOffset.UtcNow;
         var agents = await db.Agents.AsNoTracking().Where(a => a.SiteId != null && siteIds.Contains(a.SiteId.Value)).OrderBy(a => a.Hostname).ToListAsync(ct);
         var siteNames = sites.ToDictionary(s => s.Id, s => s.Name);
         var acts = Bastion.Server.Pages.IndexModel.ActsFor(access, customer.Id);
+        var inherited = await Maintenance.SitesAsync(db, now, ct);
+        Maintenances = Maintenance.For(null, null, customer, now);
+        CanMaintenance = access.Has(Permissions.DevicesMaintenance, customer.Id);
         Devices = CanSeeDevices
-            ? agents.Select(a => ToRow(a, siteNames.GetValueOrDefault(a.SiteId!.Value, ""), IsOnline(a), now, acts)).ToList()
+            ? agents.Select(a => ToRow(a, siteNames.GetValueOrDefault(a.SiteId!.Value, ""), IsOnline(a), now, acts, inherited.Contains(a.SiteId!.Value))).ToList()
             : [];
         // Zähler (Übersicht) auch ohne Geräterecht, nur Anzahlen.
         DeviceCount = agents.Count;
         ServerCount = agents.Count(a => a.EffectiveDeviceType == "Server");
         OfflineCount = agents.Count(a => !IsOnline(a));
-        Sites = sites.Select(s => new SiteRow(s.Id, s.Name, s.Address, s.IsHeadquarters, Devices.Where(d => d.SiteId == s.Id).ToList())).ToList();
+        Sites = sites.Select(s => new SiteRow(s.Id, s.Name, s.Address, s.IsHeadquarters, Devices.Where(d => d.SiteId == s.Id).ToList(), s.MaintenanceUntilUtc > now, s.MaintenanceNote)).ToList();
         SiteDeviceCounts = agents.GroupBy(a => a.SiteId!.Value).ToDictionary(g => g.Key, g => g.Count());
         await LoadExtrasAsync(customer.Id, agents, siteNames, access, ct);
         if (Tab == "fields")

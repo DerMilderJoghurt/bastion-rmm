@@ -1,74 +1,82 @@
 @page "/users"
+@using System.Text.Json
 @model Bastion.Server.Pages.Users.IndexModel
 @{
-    Layout = "_AdminLayout";
     ViewData["Title"] = "Benutzer";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    string Json(object value) => JsonSerializer.Serialize(value, JsonSerializerOptions.Web);
 }
-
-<div class="page-head">
-    <div>
-        <h1>Benutzer</h1>
-        <p class="summary">@Model.Users.Count Benutzer · Rechte kommen aus Gruppen und aus Rechten direkt am Benutzer. <a href="/groups">Gruppen verwalten</a></p>
+<div data-users data-can-manage="@(Model.CanManage ? "1" : "0")">
+    @Html.AntiForgeryToken()
+    <div class="page-head">
+        <div>
+            <h1>Benutzer-Verwaltung <span class="hint" data-tip="Was ein Benutzer darf, bestimmt seine Rolle. Rollen änderst du unter Einstellungen, Rollen &amp; Rechte.">i</span></h1>
+        </div>
+        <div class="head-actions">
+            <details class="menu" data-users-views>
+                <summary class="button secondary">@Html.Raw(Ico("M6 3h12v18l-6-4-6 4z")) Vorlagen <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
+                <div class="menu-list right" data-users-views-list></div>
+            </details>
+            <details class="menu">
+                <summary class="icon-button" aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
+                <div class="menu-list right">
+                    <button type="button" class="menu-item" data-users-reset>@Html.Raw(Ico("M3 5h18l-7 8v6l-4 2v-8z")) Filter zurücksetzen</button>
+                    <button type="button" class="menu-item" data-users-export>@Html.Raw(Ico("M12 4v11M7 10l5 5 5-5M5 20h14")) Export (CSV)</button>
+                    <a class="menu-item" href="/settings/roles">@Html.Raw(Ico("M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z")) Rollen &amp; Rechte</a>
+                </div>
+            </details>
+        </div>
     </div>
-</div>
 
-<div class="split">
-    <section class="card">
+    <div class="users-bar">
+        <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+            <input type="search" placeholder="Suchen" data-users-q aria-label="Benutzer suchen" /></label>
+        <span class="remote-spacer"></span>
+        <button type="button" class="icon-button" data-users-refresh data-tip="Aktualisieren" aria-label="Aktualisieren">@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"))</button>
+        @if (Model.CanManage) { <button type="button" class="button" data-users-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Benutzer anlegen</button> }
+    </div>
+
+    <section class="card dev-table-card">
         <div class="table-scroll">
-        <table class="devices" data-paged="users">
-            <thead><tr><th>Benutzer</th><th>Gruppen</th><th>2FA</th><th>Status</th><th>Letzte Anmeldung</th></tr></thead>
-            <tbody>
-            @foreach (var u in Model.Users)
-            {
-                <tr>
-                    <td class="host">
-                        <a href="/users/@u.Id">@u.Username</a>
-                        @if (u.DisplayName.Length > 0) { <span class="muted">· @u.DisplayName</span> }
-                        @if (u.Full) { <span class="badge brand">Vollzugriff</span> }
-                    </td>
-                    <td>@(u.Groups.Count > 0 ? string.Join(", ", u.Groups) : "–")</td>
-                    <td>
-                        @if (u.Totp) { <span class="badge">App</span> }
-                        @if (u.Passkeys > 0) { <span class="badge">@(u.Passkeys == 1 ? "Passkey" : $"{u.Passkeys} Passkeys")</span> }
-                        @if (!u.Totp && u.Passkeys == 0) { <span class="muted">aus</span> }
-                    </td>
-                    <td>
-                        @if (u.Disabled) { <span class="status">Deaktiviert</span> }
-                        else if (u.Locked) { <span class="status connecting">Gesperrt</span> }
-                        else { <span class="status online">Aktiv</span> }
-                    </td>
-                    <td>@(u.LastLoginUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "nie")</td>
-                </tr>
-            }
-            </tbody>
-        </table>
+            <table class="devices dev-table users-table">
+                <thead><tr data-users-head></tr></thead>
+                <tbody data-users-rows></tbody>
+            </table>
+        </div>
+        <div class="dev-foot">
+            <label class="dev-per">pro Seite <select class="select" data-users-per></select></label>
+            <span class="muted" data-users-range></span>
+            <nav class="pager audit-pager" data-users-pager aria-label="Seiten"></nav>
         </div>
     </section>
-
-    @if (Model.CanManage)
-    {
-        <section class="panel">
-            <h2>Neuer Benutzer</h2>
-            <form method="post" class="form">
-                @if (Model.Error is not null) { <p class="error">@Model.Error</p> }
-                <label>Benutzername <input asp-for="Username" maxlength="64" required autocomplete="off" /></label>
-                <label>Anzeigename <input asp-for="DisplayName" maxlength="200" autocomplete="off" /></label>
-                <label>E-Mail <input asp-for="Email" type="email" maxlength="254" autocomplete="off" /></label>
-                <label>Vorläufiges Passwort <input asp-for="Password" type="password" minlength="@PasswordPolicy.MinLength" required autocomplete="new-password" /></label>
-                @if (Model.AllGroups.Count > 0)
-                {
-                    <fieldset class="checks">
-                        <legend>Gruppen</legend>
-                        @foreach (var g in Model.AllGroups)
-                        {
-                            <label class="check"><input type="checkbox" name="GroupIds" value="@g.Id" checked="@Model.GroupIds.Contains(g.Id)" /> @g.Name</label>
-                        }
-                    </fieldset>
-                }
-                <label class="check"><input type="checkbox" asp-for="MustChange" /> Passwort bei der ersten Anmeldung ändern</label>
-                <label class="check"><input type="checkbox" asp-for="RequireTwoFactor" /> 2FA ist Pflicht</label>
-                <button type="submit" class="button">Benutzer anlegen</button>
-            </form>
-        </section>
-    }
+    <div class="col-filter" data-col-filter hidden></div>
+    <div class="ctx-menu" data-users-menu hidden></div>
 </div>
+
+@if (Model.CanManage)
+{
+    <dialog class="modal" id="user-new" aria-labelledby="user-new-title">
+        <form class="modal-body" data-users-form autocomplete="off">
+            <div class="modal-head"><h2 id="user-new-title">Benutzer anlegen</h2><button type="button" class="icon-button" data-close aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
+            <p class="error" data-users-error hidden></p>
+            <label class="field">Benutzername <input name="username" maxlength="64" required autocomplete="off" /></label>
+            <label class="field">Name <input name="displayName" maxlength="200" autocomplete="off" /></label>
+            <label class="field">E-Mail <input name="email" type="email" maxlength="254" autocomplete="off" /></label>
+            <label class="field">Rolle
+                <select name="roleId" required>
+                    <option value="">Rolle wählen …</option>
+                    @foreach (var r in Model.Roles) { <option value="@r.Id">@r.Name</option> }
+                </select>
+            </label>
+            <label class="field">Vorläufiges Passwort <input name="password" type="password" minlength="@PasswordPolicy.MinLength" required autocomplete="new-password" /></label>
+            <label class="check"><input type="checkbox" name="mustChange" value="true" checked /> Passwort bei der ersten Anmeldung ändern</label>
+            <label class="check"><input type="checkbox" name="requireTwoFactor" value="true" /> 2FA ist Pflicht</label>
+            <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button">Benutzer anlegen</button></div>
+        </form>
+    </dialog>
+}
+<script type="application/json" id="users-data">@Html.Raw(Json(Model.Users))</script>
+<script type="application/json" id="users-roles">@Html.Raw(Json(Model.Roles))</script>
+<script type="application/json" id="users-views">@Html.Raw(Json(Model.Views))</script>
+<script src="~/js/views.js" asp-append-version="true"></script>
+<script src="~/js/users.js" asp-append-version="true"></script>

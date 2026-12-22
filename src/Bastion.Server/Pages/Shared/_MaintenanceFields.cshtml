@@ -1,0 +1,19 @@
+@model (string? Note, bool CanEnd)
+<label class="field">Dauer
+    <select name="hours" class="select" data-maint-hours>
+        <option value="1">1 Stunde</option>
+        <option value="4">4 Stunden</option>
+        <option value="8">8 Stunden</option>
+        <option value="24">1 Tag</option>
+        <option value="168">1 Woche</option>
+        <option value="-2">Bis zu einem Zeitpunkt …</option>
+        <option value="-1">Bis auf Weiteres</option>
+        @if (Model.CanEnd) { <option value="0">Wartung beenden</option> }
+    </select>
+</label>
+<label class="field" data-maint-until hidden>Bis (Zeitzone des Servers)
+    <input type="datetime-local" name="until" disabled />
+</label>
+<label class="field">Grund (optional)
+    <input name="note" maxlength="500" value="@Model.Note" placeholder="z. B. Festplattentausch" />
+</label>

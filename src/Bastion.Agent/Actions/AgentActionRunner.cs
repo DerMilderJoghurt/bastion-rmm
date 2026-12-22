@@ -45,6 +45,8 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.HyperVDetail => await HyperVActions.DetailAsync(request.Args),
                 AgentActions.HyperVAction => await HyperVActions.ActionAsync(request.Args),
                 AgentActions.HyperVConsole => HyperVActions.Console(request.Args),
+                AgentActions.TerminalSessions => OperatingSystem.IsWindows() ? TerminalSessionActions.List() : NotWindows,
+                AgentActions.TerminalLogoff => OperatingSystem.IsWindows() ? await TerminalSessionActions.LogoffAsync(request.Args) : NotWindows,
                 AgentActions.DockerList => await DockerActions.ListAsync(),
                 AgentActions.DockerAction => await DockerActions.ActionAsync(request.Args),
                 AgentActions.DockerLogs => await DockerActions.LogsAsync(request.Args),

@@ -57,6 +57,7 @@ public sealed class TunnelModel(
         if (!Online)
         {
             Error = "Das Gerät ist offline.";
+            await audit.WriteAsync("tunnel.open", Device, target.ToString(), ct, Error);
             return Page();
         }
         var name = User.Identity?.Name ?? "unbekannt";
@@ -65,7 +66,7 @@ public sealed class TunnelModel(
         // Der Agent bekommt nur Schema, Host und Port; der Pfad kommt mit der ersten Anfrage.
         var origin = target.GetLeftPart(UriPartial.Authority);
         await hub.Clients.Group(AgentHub.GroupFor(id)).StartChannel(new RemoteChannelRequest(relay.Id, RemoteChannelKinds.Tunnel, name, origin));
-        await audit.WriteAsync("tunnel.open", Device.Hostname, target.ToString(), ct);
+        await audit.WriteAsync("tunnel.open", Device, target.ToString(), ct);
         return RedirectToPage(new { id, t = tunnel.Token, path = target.PathAndQuery });
     }
 

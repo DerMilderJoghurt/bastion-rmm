@@ -2,18 +2,12 @@
 @{
     var d = Model.Device;
     var tab = Model.Tab;
-    var title = tab switch { "software" => "Software", "roles" => "Rollen und Features", _ => "Virtuelle Maschinen" };
+    var title = tab switch { "software" => "Software", "roles" => "Rollen und Features", "sessions" => "Angemeldete Benutzer", _ => "Virtuelle Maschinen" };
     var refresh = "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5";
 }
-<div class="live-tab" data-inv="@tab" data-base="/devices/@d.Id"
-     data-can-uninstall="@(Model.CanUninstallSoftware ? "1" : "0")" data-can-control="@(Model.CanControlVms ? "1" : "0")" data-can-checkpoints="@(Model.CanCheckpoints ? "1" : "0")" data-can-console="@(Model.CanHyperVConsole ? "1" : "0")" data-apps="@(Model.Online ? "1" : "0")" data-os="@d.OsPlatform" data-can-install="@(Model.CanInstallSoftware ? "1" : "0")">
+<div class="live-tab" data-inv="@tab" data-online="@(Model.Online ? "1" : "0")" data-base="/devices/@d.Id"
+     data-can-uninstall="@(Model.CanUninstallSoftware ? "1" : "0")" data-can-logoff="@(Model.CanLogoff ? "1" : "0")" data-can-control="@(Model.CanControlVms ? "1" : "0")" data-can-checkpoints="@(Model.CanCheckpoints ? "1" : "0")" data-can-console="@(Model.CanHyperVConsole ? "1" : "0")" data-apps="@(Model.Online ? "1" : "0")" data-os="@d.OsPlatform" data-can-install="@(Model.CanInstallSoftware ? "1" : "0")">
     @Html.AntiForgeryToken()
-    @if (!Model.Online && tab != "software")
-    {
-        <div class="card empty">Das Gerät ist offline. @title werden direkt beim Gerät abgefragt.</div>
-    }
-    else
-    {
         <section class="card">
             <div class="card-head live-head">
                 <h2 data-live-title>@title</h2>
@@ -25,14 +19,20 @@
                         <option value="">Alle Installationen</option><option value="machine">Maschine</option><option value="user">Benutzer</option>
                     </select>
                 }
-                else if (tab == "roles")
+                else if (tab == "sessions")
                 {
-                    <select class="select live-select" data-inv-type aria-label="Art">
-                        <option value="">Alle Arten</option><option value="role">Rollen</option><option value="roleservice">Rollendienste</option><option value="feature">Features</option>
+                    <select class="select live-select" data-inv-state aria-label="Status">
+                        <option value="">Alle Sitzungen</option><option value="active">Aktiv</option><option value="disconnected">Getrennt</option>
                     </select>
                 }
-                <input type="search" class="live-filter" placeholder="@(tab == "hyperv" ? "VM suchen …" : "Suchen …")" data-live-filter aria-label="Suchen" />
-                <button type="button" class="icon-button" data-live-refresh data-tip="Neu laden" aria-label="Neu laden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@refresh" /></svg></button>
+                else if (tab == "roles")
+                {
+                    <select class="select live-select" data-inv-type aria-label="Typ">
+                        <option value="">Alle Typen</option><option value="role">Rollen</option><option value="roleservice">Rollendienste</option><option value="feature">Features</option>
+                    </select>
+                }
+                <input type="search" class="live-filter" placeholder="@(tab == "hyperv" ? "VM suchen …" : tab == "sessions" ? "Benutzer suchen …" : "Suchen …")" data-live-filter aria-label="Suchen" />
+                <button type="button" class="button secondary small" data-live-refresh disabled="@(!Model.Online)" data-tip="Aktuellen Stand direkt beim Gerät abfragen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Live abfragen</button>
             </div>
             <div class="table-scroll live-scroll">
                 <table class="devices live-table">
@@ -44,7 +44,12 @@
                         }
                         else if (tab == "roles")
                         {
-                            <th data-sort="displayName">Name</th><th data-sort="name">Kennung</th><th data-sort="type">Art</th>
+                            <th data-sort="displayName">Rolle / Feature</th><th data-sort="name">Systemname</th><th data-sort="type">Typ</th><th data-sort="parent">Übergeordnet</th>
+                        }
+                        else if (tab == "sessions")
+                        {
+                            <th data-sort="user">Benutzer</th><th data-sort="state">Status</th><th data-sort="logon">Angemeldet seit</th>
+                            <th data-sort="idleSeconds">Leerlauf</th><th data-sort="client">Verbunden von</th><th data-sort="id" class="num">Sitzung</th><th></th>
                         }
                         else
                         {
@@ -56,7 +61,6 @@
                 </table>
             </div>
         </section>
-    }
 
     @if (tab == "hyperv")
     {
@@ -101,4 +105,5 @@
         </dialog>
     }
 </div>
+<script src="~/js/stand.js" asp-append-version="true"></script>
 <script src="~/js/inventory.js" asp-append-version="true"></script>

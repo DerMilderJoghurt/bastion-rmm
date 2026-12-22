@@ -44,6 +44,9 @@ public interface IAgentHubServer
 
     /// <summary>Agent bestätigt den Deinstallationsauftrag, der Server löscht daraufhin das Gerät.</summary>
     Task ConfirmUninstall();
+
+    /// <summary>Ergebnis eines Auftrags, der länger lief als die Antwort auf RunAction (ab 0.46.0).</summary>
+    Task ReportJobResult(JobResultDto result);
 }
 
 /// <summary>Methoden, die der Server auf dem Agent aufruft (Rückkanal, später z. B. Skripte).</summary>

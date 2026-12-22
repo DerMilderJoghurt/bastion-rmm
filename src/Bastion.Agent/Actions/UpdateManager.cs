@@ -41,7 +41,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger)
             {
                 if (_installs is null)
                 {
-                    _installs = new InstallJobs(logger);
+                    _installs = new InstallJobs(logger) { Completed = Complete };
                     _installs.Finished = async () => { if (!_installs.Busy) { await AppScanAsync(); Interlocked.Increment(ref _revision); } };
                 }
                 return _installs;
@@ -93,6 +93,12 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger)
             return _scanned is null ? null : PendingUpdates.Windows(_available).Take(PendingUpdates.MaxSystem).ToList();
     }
 
+    private readonly System.Collections.Concurrent.ConcurrentQueue<JobResultDto> _results = new();
+    /// <summary>Ergebnisse fertiger Aufträge, die der Server noch nicht kennt (für den Activity Feed; ab 0.46.0).</summary>
+    public bool TryPeekResult([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out JobResultDto? result) => _results.TryPeek(out result);
+    public void DropResult() => _results.TryDequeue(out _);
+    private void Complete(string jobId, bool ok, string? message) => _results.Enqueue(new JobResultDto(jobId, ok, message ?? ""));
+
     private int _revision;
     /// <summary>Zählt fertige Suchläufe. Ändert sich der Wert, schickt der Agent gleich ein neues Inventar (ab 0.44.0).</summary>
     public int Revision => Volatile.Read(ref _revision);
@@ -104,10 +110,22 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger)
         bool first;
         lock (_gate) first = (appsOnly ? _appsScanned is null && _scanned is null : _scanned is null) && _job is null && _lastError is null;
         if (first && Supported) Start(appsOnly ? "appscan" : "scan", []);
+        return Current(withInstalls: true);
+    }
+
+    /// <summary>Stand für das Inventar (ab 0.46.0), ohne selbst zu suchen; null, solange noch nicht gesucht wurde.</summary>
+    public AgentActionResult? Snapshot()
+    {
+        lock (_gate) if (_scanned is null) return null;
+        return Current(withInstalls: false);
+    }
+
+    private AgentActionResult Current(bool withInstalls)
+    {
         UpdateStateDto dto;
         lock (_gate)
             dto = new UpdateStateDto(_scanned, _source, _available, _history, _job, _progress, _jobMessage, _lastError,
-                DeviceHealth.RebootReasons().Count > 0, Supported, _apps, _managers, AppManagers.Installable(), Installs.Snapshot());
+                DeviceHealth.RebootReasons().Count > 0, Supported, _apps, _managers, AppManagers.Installable(), withInstalls ? Installs.Snapshot() : null);
         return new AgentActionResult(true, "", JsonSerializer.Serialize(dto, JsonSerializerOptions.Web));
     }
 
@@ -139,15 +157,16 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger)
                 var name = (args.GetValueOrDefault("name") ?? "").Trim();
                 if (name.Length > 120 || name.Any(char.IsControl)) name = "";
                 var jobId = Installs.Enqueue(op, id, name, version, asUser);
-                return new AgentActionResult(true, op switch { "appinstall" => "Installation gestartet.", "appupgrade" => "Aktualisierung gestartet.", _ => "Deinstallation gestartet." }, jobId);
+                return new AgentActionResult(true, op switch { "appinstall" => "Installation gestartet.", "appupgrade" => "Aktualisierung gestartet.", _ => "Deinstallation gestartet." }, AgentActions.JobPrefix + jobId);
             }
             lock (_gate) if (_job is not null) return new AgentActionResult(false, "Es läuft gerade ein anderer Auftrag. Bitte kurz warten.");
-            Start(op, op is "appscan" or "chocoinstall" or "wingetinstall" or "brewinstall" ? [] : [id]);
+            var job = Guid.NewGuid().ToString("N")[..12];
+            Start(op, op is "appscan" or "chocoinstall" or "wingetinstall" or "brewinstall" ? [] : [id], job);
             return new AgentActionResult(true, op switch
             {
                 "appscan" => "Anwendungen werden geprüft.", "appinstall" => "Installation gestartet.", "appupgrade" => "Aktualisierung gestartet.",
                 "appuninstall" => "Deinstallation gestartet.", "wingetinstall" => "winget wird installiert.", "brewinstall" => "Homebrew wird installiert.", _ => "Chocolatey wird installiert.",
-            });
+            }, AgentActions.JobPrefix + job);
         }
         var ids = (args.TryGetValue("ids", out var i) ? i : "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (ids.Any(id => !SafeId().IsMatch(id))) return new AgentActionResult(false, "Ungültige Update-Kennung.");
@@ -156,18 +175,23 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger)
             if (_job is not null) return new AgentActionResult(false, _job == "scan" ? "Es wird gerade nach Updates gesucht." : "Es werden gerade Updates installiert.");
             if (op == "install" && _available.Count == 0) return new AgentActionResult(false, "Es sind keine Updates verfügbar.");
         }
-        Start(op, ids);
-        return new AgentActionResult(true, op == "scan" ? "Suche nach Updates gestartet." : "Installation gestartet. Das kann eine Weile dauern.");
+        var jobNo = Guid.NewGuid().ToString("N")[..12];
+        Start(op, ids, jobNo);
+        return new AgentActionResult(true, op == "scan" ? "Suche nach Updates gestartet." : "Installation gestartet. Das kann eine Weile dauern.", AgentActions.JobPrefix + jobNo);
     }
 
     // Windows: GUID (UpdateID) mit optionaler Revision; Linux: Paketname.
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9.+:_-]{0,127}$")] private static partial Regex SafeId();
 
-    private void Start(string op, string[] ids)
+    private void Start(string op, string[] ids, string? jobId = null)
     {
         lock (_gate)
         {
-            if (_job is not null) return;
+            if (_job is not null)
+            {
+                if (jobId is not null) Complete(jobId, false, "Es lief gerade ein anderer Auftrag.");
+                return;
+            }
             _job = op; _progress = 0; _lastError = null;
             _jobMessage = op switch
             {
@@ -194,11 +218,13 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger)
                 if (op == "install" || op == "scan") await ScanAsync(); else await AppScanAsync();
                 Interlocked.Increment(ref _revision);
                 if (failed is not null) lock (_gate) _lastError = failed;
+                if (jobId is not null) Complete(jobId, failed is null, failed);
             }
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "Updates: {Op} fehlgeschlagen", op);
                 lock (_gate) _lastError = ex.Message;
+                if (jobId is not null) Complete(jobId, false, ex.Message);
             }
             finally { lock (_gate) { _job = null; _jobMessage = null; _progress = 0; } }
         });

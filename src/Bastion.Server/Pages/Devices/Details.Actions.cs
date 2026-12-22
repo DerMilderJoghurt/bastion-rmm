@@ -1,4 +1,6 @@
+using Bastion.Server.Customers;
 using Bastion.Server.Agents;
+using Bastion.Server.Data;
 using Bastion.Server.Updates;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
@@ -26,11 +28,15 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.FilesView, track: false, ct);
         if (agent is null) return denied!;
-        if (!tracker.IsConnected(id)) return Shared.OfflineView.Result(this, "Dateibrowser", agent.Hostname, id, Url.Page("Details", "Files", new { id })!);
+        if (!tracker.IsConnected(id))
+        {
+            await audit.WriteAsync("files.start", agent, ct: ct, error: "Das Gerät ist offline.");
+            return Shared.OfflineView.Result(this, "Dateibrowser", agent.Hostname, id, Url.Page("Details", "Files", new { id })!);
+        }
         var readOnly = !(await userAccess.GetAsync(ct)).Has(Permissions.FilesEdit, agent.Site?.CustomerId);
         var session = remoteSessions.Create(id, CurrentUser, userAccess.UserId, readOnly, RemoteChannelKinds.Files, agent.Hostname);
         await hub.Clients.Group(AgentHub.GroupFor(id)).StartChannel(new RemoteChannelRequest(session.Id, RemoteChannelKinds.Files, CurrentUser));
-        await audit.WriteAsync("files.start", agent.Hostname, readOnly ? "nur lesen" : "", ct);
+        await audit.WriteAsync("files.start", agent, readOnly ? "nur lesen" : "", ct);
         return RedirectToPage("Files", new { id, session = session.Id });
     }
     public IReadOnlyList<NetworkAdapterDto> Network { get; private set; } = [];
@@ -69,15 +75,33 @@ public sealed partial class DetailsModel
         return RedirectToPage(new { id, tab = ReturnTab });
     }
 
+    /// <summary>Meldung auf der Seite und Eintrag im Activity Feed für eine Aktion, die gar nicht erst starten konnte.</summary>
+    private async Task<IActionResult> FailedAsync(string action, AgentEntity agent, string message, CancellationToken ct)
+    {
+        await audit.WriteAsync(action, agent, ct: ct, error: message);
+        return Done(agent.Id, new(false, message));
+    }
+
     public async Task<IActionResult> OnPostInventoryAsync(Guid id, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesInventory, track: false, ct);
         if (agent is null) return denied!;
-        if (!tracker.IsConnected(id)) return Done(id, new(false, "Das Gerät ist offline."));
+        if (!tracker.IsConnected(id))
+        {
+            const string error = "Das Gerät ist offline.";
+            await audit.WriteAsync("device.inventory", agent, ct: ct, error: error);
+            return new JsonResult(new { ok = false, message = error });
+        }
         await hub.Clients.Group(AgentHub.GroupFor(id)).RequestInventory();
-        await audit.WriteAsync("device.inventory", agent.Hostname, ct: ct);
-        TempData["ReloadSoon"] = true;
-        return Done(id, new(true, "Inventar angefordert. Die Seite lädt die neuen Daten in wenigen Sekunden selbst."));
+        await audit.WriteAsync("device.inventory", agent, ct: ct);
+        return new JsonResult(new { ok = true, message = "Inventarisierung läuft.", at = agent.LastInventoryUtc });
+    }
+
+    /// <summary>Zeitpunkt des letzten Inventars; die Seite wartet damit auf das angeforderte.</summary>
+    public async Task<IActionResult> OnGetInventoryStateAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesInventory, track: false, ct);
+        return agent is null ? denied! : new JsonResult(new { at = agent.LastInventoryUtc, online = tracker.IsConnected(id) });
     }
 
     public async Task<IActionResult> OnPostPowerAsync(Guid id, string? mode, int delay, string? message, CancellationToken ct)
@@ -89,8 +113,7 @@ public sealed partial class DetailsModel
         var args = new Dictionary<string, string> { ["delay"] = delay.ToString() };
         if (!string.IsNullOrWhiteSpace(message)) args["message"] = message.Trim();
         var result = await actions.RunAsync(id, restart ? AgentActions.Restart : AgentActions.Shutdown, args, CurrentUser, ct);
-        if (result.Ok)
-            await audit.WriteAsync(restart ? "device.restart" : "device.shutdown", agent.Hostname, delay > 0 ? $"in {delay} s" : "sofort", ct);
+        await audit.WriteAsync(restart ? "device.restart" : "device.shutdown", agent, delay > 0 ? $"in {delay} s" : "sofort", ct, result.Failure());
         return Done(id, result);
     }
 
@@ -107,7 +130,7 @@ public sealed partial class DetailsModel
         agent.ScheduledRestartBy = CurrentUser;
         agent.ScheduledRestartMessage = string.IsNullOrWhiteSpace(message) ? null : message.Trim()[..Math.Min(message.Trim().Length, 500)];
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("device.restart.schedule", agent.Hostname, $"{utc.ToLocalTime():dd.MM.yyyy HH:mm}", ct);
+        await audit.WriteAsync("device.restart.schedule", agent, $"{utc.ToLocalTime():dd.MM.yyyy HH:mm}", ct);
         return Done(id, new(true, $"Neustart für {utc.ToLocalTime():dd.MM.yyyy HH:mm} geplant. Angemeldete Benutzer werden {ScheduledRestartService.WarningSeconds / 60} Minuten vorher gewarnt."));
     }
 
@@ -117,7 +140,7 @@ public sealed partial class DetailsModel
         if (agent is null) return denied!;
         agent.ScheduledRestartUtc = null;
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("device.restart.cancel", agent.Hostname, ct: ct);
+        await audit.WriteAsync("device.restart.cancel", agent, ct: ct);
         return Done(id, new(true, "Geplanter Neustart abgebrochen."));
     }
 
@@ -134,7 +157,7 @@ public sealed partial class DetailsModel
         try { nics = string.IsNullOrEmpty(agent.NetworkJson) ? [] : System.Text.Json.JsonSerializer.Deserialize<List<NetworkAdapterDto>>(agent.NetworkJson) ?? []; }
         catch (System.Text.Json.JsonException) { nics = []; }
         var macs = string.Join(',', nics.Select(n => n.Mac).Distinct());
-        if (macs.Length == 0) return Done(id, new(false, "Keine MAC-Adresse bekannt. Der Agent meldet sie ab Version 0.9.0 beim Inventar."));
+        if (macs.Length == 0) return await FailedAsync("device.wol", agent, "Keine MAC-Adresse bekannt. Der Agent meldet sie ab Version 0.9.0 beim Inventar.", ct);
         var ips = string.Join(',', nics.SelectMany(n => n.IPv4).Where(ip => System.Net.IPAddress.TryParse(ip, out var a) && a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork).Distinct().Take(8));
 
         List<(Guid Id, string Hostname)> helpers;
@@ -145,8 +168,8 @@ public sealed partial class DetailsModel
             var helper = await db.Agents.AsNoTracking().Include(a => a.Site)
                 .Where(a => a.Id == chosen && a.Id != id && ((customer != null && a.Site != null && a.Site.CustomerId == customer) || (agent.LastRemoteIp != null && a.LastRemoteIp == agent.LastRemoteIp)))
                 .Select(a => new { a.Id, a.Hostname }).FirstOrDefaultAsync(ct);
-            if (helper is null) return Done(id, new(false, "Das gewählte Gerät darf das Weckpaket nicht senden."));
-            if (!tracker.IsConnected(helper.Id)) return Done(id, new(false, $"„{helper.Hostname}“ ist gerade offline."));
+            if (helper is null) return await FailedAsync("device.wol", agent, "Das gewählte Gerät darf das Weckpaket nicht senden.", ct);
+            if (!tracker.IsConnected(helper.Id)) return await FailedAsync("device.wol", agent, $"„{helper.Hostname}“ ist gerade offline.", ct);
             helpers = [(helper.Id, helper.Hostname)];
         }
         else
@@ -158,7 +181,7 @@ public sealed partial class DetailsModel
                 .ToListAsync(ct);
             helpers = candidates.Where(c => tracker.IsConnected(c.Id)).Take(3).Select(c => (c.Id, c.Hostname)).ToList();
             if (helpers.Count == 0)
-                return Done(id, new(false, "Kein anderes Gerät am selben Standort oder im selben Netz ist online. Wähle im Dialog ein Gerät an einem anderen Standort."));
+                return await FailedAsync("device.wol", agent, "Kein anderes Gerät am selben Standort oder im selben Netz ist online. Wähle im Dialog ein Gerät an einem anderen Standort.", ct);
         }
 
         var sentBy = new List<string>();
@@ -169,8 +192,8 @@ public sealed partial class DetailsModel
             var result = await actions.RunAsync(helper.Id, AgentActions.WakeOnLan, args, CurrentUser, ct);
             if (result.Ok) sentBy.Add(helper.Hostname);
         }
-        if (sentBy.Count == 0) return Done(id, new(false, "Das Weckpaket ließ sich nicht senden. Sind die Agents aktuell?"));
-        await audit.WriteAsync("device.wol", agent.Hostname, $"über {string.Join(", ", sentBy)}", ct);
+        if (sentBy.Count == 0) return await FailedAsync("device.wol", agent, "Das Weckpaket ließ sich nicht senden. Sind die Agents aktuell?", ct);
+        await audit.WriteAsync("device.wol", agent, $"über {string.Join(", ", sentBy)}", ct);
         return Done(id, new(true, $"Weckpaket über {string.Join(", ", sentBy)} gesendet. Wake-on-LAN muss im BIOS bzw. an der Netzwerkkarte aktiv sein."
             + (via is not null ? " Über Standortgrenzen hinweg muss der Router gerichtete Broadcasts weiterleiten." : "")));
     }
@@ -187,7 +210,7 @@ public sealed partial class DetailsModel
             ["timeout"] = Math.Clamp(timeout, 0, 86400).ToString(),
         };
         var result = await actions.RunAsync(id, AgentActions.Message, args, CurrentUser, ct);
-        if (result.Ok) await audit.WriteAsync("device.message", agent.Hostname, text.Trim()[..Math.Min(text.Trim().Length, 200)], ct);
+        await audit.WriteAsync("device.message", agent, text.Trim()[..Math.Min(text.Trim().Length, 200)], ct, result.Failure());
         return Done(id, result);
     }
 
@@ -198,10 +221,10 @@ public sealed partial class DetailsModel
         Device = agent;
         if (!options.Value.AgentAutoUpdate) return Done(id, new(false, "Agent-Updates sind auf dem Server abgeschaltet (BASTION_AGENT_AUTO_UPDATE)."));
         if (PendingUpdate is null) return Done(id, new(true, $"Der Agent ist aktuell ({agent.AgentVersion})."));
-        if (!tracker.IsConnected(id)) return Done(id, new(false, "Das Gerät ist offline. Es aktualisiert sich beim nächsten Verbinden von selbst."));
+        if (!tracker.IsConnected(id)) return await FailedAsync("agent.update", agent, "Das Gerät ist offline. Es aktualisiert sich beim nächsten Verbinden von selbst.", ct);
         // Das Inventar löst auf dem Server das signierte Update-Angebot aus.
         await hub.Clients.Group(AgentHub.GroupFor(id)).RequestInventory();
-        await audit.WriteAsync("agent.update", agent.Hostname, $"{agent.AgentVersion} → {PendingUpdate}", ct);
+        await audit.WriteAsync("agent.update", agent, $"{agent.AgentVersion} → {PendingUpdate}", ct);
         return Done(id, new(true, $"Update auf {PendingUpdate} angefordert. Der Agent startet danach neu und ist kurz offline."));
     }
 
@@ -212,7 +235,7 @@ public sealed partial class DetailsModel
         if (!DeviceTypes.Any(t => t.Value == (type ?? ""))) return BadRequest();
         agent.DeviceTypeOverride = string.IsNullOrEmpty(type) ? null : type;
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("device.type", agent.Hostname, agent.DeviceTypeOverride ?? "automatisch", ct);
+        await audit.WriteAsync("device.type", agent, agent.DeviceTypeOverride ?? "automatisch", ct);
         return Done(id, new(true, "Gerätetyp gespeichert."));
     }
 
@@ -222,33 +245,19 @@ public sealed partial class DetailsModel
         if (agent is null) return denied!;
         if (timezone is null || !TimeZones.Contains(timezone)) return BadRequest();
         var result = await actions.RunAsync(id, AgentActions.TimeZone, new Dictionary<string, string> { ["timezone"] = timezone }, CurrentUser, ct);
-        if (result.Ok)
-        {
-            await audit.WriteAsync("device.timezone", agent.Hostname, timezone, ct);
-            await hub.Clients.Group(AgentHub.GroupFor(id)).RequestInventory();
-        }
+        await audit.WriteAsync("device.timezone", agent, timezone, ct, result.Failure());
+        if (result.Ok) await hub.Clients.Group(AgentHub.GroupFor(id)).RequestInventory();
         return Done(id, result);
     }
 
-    public async Task<IActionResult> OnPostMaintenanceAsync(Guid id, int hours, string? note, CancellationToken ct)
+    public async Task<IActionResult> OnPostMaintenanceAsync(Guid id, int hours, DateTime? until, string? note, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesMaintenance, track: true, ct);
         if (agent is null) return denied!;
-        // hours: 0 = aus, -1 = bis zum Abschalten, sonst Stunden.
-        agent.MaintenanceUntilUtc = hours switch
-        {
-            0 => null,
-            < 0 => DateTimeOffset.MaxValue.AddYears(-1),
-            _ => DateTimeOffset.UtcNow.AddHours(Math.Min(hours, 24 * 90)),
-        };
-        agent.MaintenanceNote = hours == 0 || string.IsNullOrWhiteSpace(note) ? null : note.Trim()[..Math.Min(note.Trim().Length, 500)];
+        var (details, error) = Maintenance.Set(agent, hours, until, note, User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "", DateTimeOffset.UtcNow);
+        if (error is not null) return Done(id, new(false, error));
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("device.maintenance", agent.Hostname,
-            hours == 0 ? "aus" : hours < 0 ? "an, unbegrenzt" : $"an für {hours} h", ct);
+        await audit.WriteAsync("device.maintenance", agent, details!, ct);
         return Done(id, new(true, hours == 0 ? "Wartungsmodus beendet." : "Wartungsmodus eingeschaltet."));
     }
-
-    /// <summary>"bis 22.12. 18:00" oder "bis auf Weiteres".</summary>
-    public static string MaintenanceText(DateTimeOffset until)
-        => until.Year > 9000 ? "bis auf Weiteres" : $"bis {until.ToLocalTime():dd.MM.yyyy HH:mm}";
 }

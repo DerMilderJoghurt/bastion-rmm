@@ -15,8 +15,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<ServerKeyEntity> ServerKeys => Set<ServerKeyEntity>();
     public DbSet<AvailabilityEntity> Availability => Set<AvailabilityEntity>();
     public DbSet<UserEntity> Users => Set<UserEntity>();
-    public DbSet<GroupEntity> Groups => Set<GroupEntity>();
-    public DbSet<UserGroupEntity> UserGroups => Set<UserGroupEntity>();
+    public DbSet<RoleEntity> Roles => Set<RoleEntity>();
+    public DbSet<AgentSnapshotEntity> AgentSnapshots => Set<AgentSnapshotEntity>();
     public DbSet<PermissionGrantEntity> PermissionGrants => Set<PermissionGrantEntity>();
     public DbSet<PasskeyEntity> Passkeys => Set<PasskeyEntity>();
     public DbSet<AuditEntity> AuditLog => Set<AuditEntity>();
@@ -65,6 +65,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasOne(x => x.ContactUser).WithMany().HasForeignKey(x => x.ContactUserId).OnDelete(DeleteBehavior.SetNull);
             e.Property(x => x.DeviceTypeOverride).HasMaxLength(32);
             e.Property(x => x.MaintenanceNote).HasMaxLength(500);
+            e.Property(x => x.MaintenanceBy).HasMaxLength(255);
             e.Property(x => x.ScheduledRestartBy).HasMaxLength(255);
             e.Property(x => x.ScheduledRestartMessage).HasMaxLength(500);
             e.Ignore(x => x.EffectiveDeviceType);
@@ -80,6 +81,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
         {
             e.ToTable("customers");
             e.HasKey(x => x.Id);
+            e.Property(x => x.MaintenanceNote).HasMaxLength(500);
+            e.Property(x => x.MaintenanceBy).HasMaxLength(255);
             e.Property(x => x.Name).HasMaxLength(200).IsRequired();
             e.Property(x => x.Notes).HasMaxLength(4000);
             e.Property(x => x.Number).HasMaxLength(32);
@@ -98,6 +101,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
         {
             e.ToTable("sites");
             e.HasKey(x => x.Id);
+            e.Property(x => x.MaintenanceNote).HasMaxLength(500);
+            e.Property(x => x.MaintenanceBy).HasMaxLength(255);
             e.Property(x => x.Name).HasMaxLength(200).IsRequired();
             e.Property(x => x.Address).HasMaxLength(500);
             e.Property(x => x.Notes).HasMaxLength(4000);
@@ -181,33 +186,36 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.PasswordHash).IsRequired();
             e.Property(x => x.SecurityStamp).HasMaxLength(64).IsRequired();
             e.Property(x => x.PageSize).HasDefaultValue(Bastion.Server.Users.PageSizes.Default);
+            // Eine Rolle mit Benutzern lässt sich nicht löschen.
+            e.HasOne(x => x.Role).WithMany(r => r.Users).HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Restrict);
             e.Ignore(x => x.Label);
         });
-        modelBuilder.Entity<GroupEntity>(e =>
+        modelBuilder.Entity<RoleEntity>(e =>
         {
-            e.ToTable("groups");
+            e.ToTable("roles");
             e.HasKey(x => x.Id);
             e.Property(x => x.Name).HasMaxLength(100).IsRequired();
             e.Property(x => x.Description).HasMaxLength(1000);
             e.HasIndex(x => x.Name).IsUnique();
         });
-        modelBuilder.Entity<UserGroupEntity>(e =>
+        modelBuilder.Entity<AgentSnapshotEntity>(e =>
         {
-            e.ToTable("user_groups");
-            e.HasKey(x => new { x.UserId, x.GroupId });
-            e.HasOne(x => x.User).WithMany(u => u.Groups).HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
-            e.HasOne(x => x.Group).WithMany(g => g.Members).HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Cascade);
+            e.ToTable("agent_snapshots");
+            e.HasKey(x => new { x.AgentId, x.Kind });
+            e.Property(x => x.Kind).HasMaxLength(32);
+            e.Property(x => x.DataJson).HasColumnType("jsonb").IsRequired();
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<PermissionGrantEntity>(e =>
         {
             e.ToTable("permission_grants", t => t.HasCheckConstraint("ck_permission_grants_principal",
-                "(user_id IS NULL) <> (group_id IS NULL)"));
+                "(user_id IS NULL) <> (role_id IS NULL)"));
             e.HasKey(x => x.Id);
             e.Property(x => x.Permission).HasMaxLength(64).IsRequired();
             e.HasIndex(x => x.UserId);
-            e.HasIndex(x => x.GroupId);
+            e.HasIndex(x => x.RoleId);
             e.HasOne<UserEntity>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
-            e.HasOne<GroupEntity>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<RoleEntity>().WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Cascade);
             // Kunde gelöscht = Rechte für diesen Kunden weg.
             e.HasOne<CustomerEntity>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -230,7 +238,13 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Target).HasMaxLength(300);
             e.Property(x => x.Details).HasMaxLength(2000);
             e.Property(x => x.Ip).HasMaxLength(64);
+            e.Property(x => x.TargetType).HasMaxLength(16).HasDefaultValue("");
+            e.Property(x => x.CustomerName).HasMaxLength(200).HasDefaultValue("");
+            e.Property(x => x.Error).HasMaxLength(1000).HasDefaultValue("");
+            e.Property(x => x.JobId).HasMaxLength(64);
             e.HasIndex(x => x.TimeUtc);
+            e.HasIndex(x => x.AgentId);
+            e.HasIndex(x => x.CustomerId);
         });
         modelBuilder.Entity<AssignmentRuleEntity>(e =>
         {

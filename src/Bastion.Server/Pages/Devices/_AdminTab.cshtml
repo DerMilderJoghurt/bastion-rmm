@@ -10,11 +10,7 @@
 <div class="live-tab" data-admin="@Model.Tab" data-base="/devices/@d.Id" data-os="@d.OsPlatform"
      data-can-password="@(Model.CanUserPassword ? "1" : "0")" data-can-manage="@(Model.CanManageUsers ? "1" : "0")" data-can-install="@(Model.CanInstallUpdates ? "1" : "0")" data-online="@(Model.Online ? "1" : "0")">
     @Html.AntiForgeryToken()
-    @if (!Model.Online && !users)
-    {
-        <div class="card empty">Das Gerät ist offline. Updates werden direkt beim Gerät abgefragt.</div>
-    }
-    else if (users)
+    @if (users)
     {
         <div class="admin-bar">
             <p class="muted fine" data-users-hint>Vom Agent gemeldete Benutzer des Betriebssystems.</p>
@@ -32,7 +28,7 @@
                     <option value="">Alle</option><option value="enabled">Aktiv</option><option value="disabled">Deaktiviert</option><option value="admin">Admins</option><option value="locked">Gesperrt</option>
                 </select>
                 <input type="search" class="live-filter" placeholder="Benutzer suchen …" data-live-filter aria-label="Suchen" />
-                <button type="button" class="icon-button" data-live-refresh data-tip="Neu laden" aria-label="Neu laden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@refresh" /></svg></button>
+                <button type="button" class="button secondary small" data-live-refresh disabled="@(!Model.Online)" data-tip="Aktuellen Stand direkt beim Gerät abfragen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Live abfragen</button>
             </div>
             <div class="table-scroll live-scroll">
                 <table class="devices live-table">
@@ -100,6 +96,7 @@
                 <span class="status" data-live-state>Lade …</span>
                 <span class="muted fine" data-upd-meta></span>
                 <span class="remote-spacer"></span>
+                <button type="button" class="button secondary small" data-live-refresh disabled="@(!Model.Online)" data-tip="Aktuellen Stand direkt beim Gerät abfragen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Live abfragen</button>
                 <button type="button" class="button secondary small" data-upd-scan><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg> Jetzt suchen</button>
                 @if (Model.CanInstallUpdates)
                 {
@@ -133,4 +130,5 @@
         </section>
     }
 </div>
+<script src="~/js/stand.js" asp-append-version="true"></script>
 <script src="~/js/admin.js" asp-append-version="true"></script>

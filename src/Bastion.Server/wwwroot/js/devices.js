@@ -147,7 +147,7 @@
     function row(r) {
         const tr = el('tr');
         tr.dataset.id = r.id;
-        Object.assign(tr.dataset, { device: r.id, deviceName: r.name, devicePlatform: r.platform, deviceOnline: r.online ? '1' : '0', deviceActs: (r.acts || []).join(' ') });
+        Object.assign(tr.dataset, { device: r.id, deviceName: r.name, deviceSite: r.site || '', devicePlatform: r.platform, deviceOnline: r.online ? '1' : '0', deviceActs: (r.acts || []).join(' ') });
         if (selected.has(r.id)) tr.classList.add('selected');
         const sel = el('td', 'sel'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = selected.has(r.id); cb.setAttribute('aria-label', `${r.name} markieren`);
         cb.addEventListener('change', () => { cb.checked ? selected.add(r.id) : selected.delete(r.id); tr.classList.toggle('selected', cb.checked); render(); });
@@ -438,12 +438,16 @@
         const res = await fetch('/?handler=Bulk', { method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token }, body });
         const r = res.ok ? await res.json() : { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
         window.bastionToast(r.message, r.ok ? 'ok' : 'error', r.ok ? 5000 : 8000, { title: 'Geräte' });
-        if (r.ok && (op === 'remove' || op === 'site')) selected.clear();
+        if (r.ok && op === 'remove') selected.clear();
         await refresh(true);
         return r;
     }
-    const dialogs = { maintenance: 'bulk-maint-dialog', tags: 'bulk-tags-dialog', site: 'bulk-site-dialog', remove: 'bulk-remove-dialog' };
+    const dialogs = { maintenance: 'bulk-maint-dialog', tags: 'bulk-tags-dialog', remove: 'bulk-remove-dialog' };
     document.querySelectorAll('[data-bulk]').forEach(b => b.addEventListener('click', () => {
+        if (b.dataset.bulk === 'site') {
+            window.bastionMove(rows.filter(r => selected.has(r.id)).map(r => ({ id: r.id, name: r.name, site: r.site })), async () => { selected.clear(); await refresh(true); });
+            return;
+        }
         const d = document.getElementById(dialogs[b.dataset.bulk]);
         const names = rows.filter(r => selected.has(r.id)).map(r => r.name);
         d.querySelector('[data-bulk-count]').textContent = `${names.length} ${names.length === 1 ? 'Gerät' : 'Geräte'}: ${names.slice(0, 6).join(', ')}${names.length > 6 ? ` und ${names.length - 6} weitere` : ''}`;

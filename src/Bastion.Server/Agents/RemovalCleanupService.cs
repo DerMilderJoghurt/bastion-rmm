@@ -1,4 +1,5 @@
 using Bastion.Server.Data;
+using Bastion.Server.Users;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -35,9 +36,13 @@ public sealed class RemovalCleanupService(
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
         var limit = time.GetUtcNow() - options.Value.RemovalGracePeriod;
-        var deleted = await db.Agents.Where(a => a.RemovalRequestedUtc != null && a.RemovalRequestedUtc < limit).ExecuteDeleteAsync(ct);
+        var expired = await db.Agents.AsNoTracking().Where(a => a.RemovalRequestedUtc != null && a.RemovalRequestedUtc < limit).ToListAsync(ct);
+        var ids = expired.Select(a => a.Id).ToList();
+        var deleted = ids.Count == 0 ? 0 : await db.Agents.Where(a => ids.Contains(a.Id) && a.RemovalRequestedUtc != null).ExecuteDeleteAsync(ct);
+        foreach (var agent in deleted > 0 ? expired : [])
+            await scope.ServiceProvider.GetRequiredService<AuditLog>().WriteAsAsync(null, AuditLog.SystemActor, "device.remove.expired", agent, "Agent hat sich nicht gemeldet", ct);
         await AvailabilityLog.PruneAsync(db, time.GetUtcNow());
-        await Bastion.Server.Users.AuditLog.PruneAsync(db, time.GetUtcNow());
+        await AuditLog.PruneAsync(db, time.GetUtcNow());
         // Werte eigener Felder an Geräten, die es nicht mehr gibt (Geräte werden an mehreren Stellen gelöscht).
         await db.CustomFieldValues.Where(v => v.Scope == "device" && !db.Agents.Any(a => a.Id == v.TargetId)).ExecuteDeleteAsync(ct);
         if (deleted > 0)

@@ -17,8 +17,8 @@
     const fmtDate = d => d ? new Date(d).toLocaleDateString('de-DE') : '—';
     const fmtTime = d => d ? new Date(d).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '—';
     const fmtBytes = n => !n ? '—' : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1).replace('.', ',')} MB` : `${(n / 1073741824).toFixed(1).replace('.', ',')} GB`;
-    async function get(handler) {
-        const res = await fetch(`${base}?handler=${handler}`, { headers: { Accept: 'application/json' } });
+    async function get(handler, refresh = false) {
+        const res = await fetch(`${base}?handler=${handler}${refresh ? '&refresh=1' : ''}`, { headers: { Accept: 'application/json' } });
         if (!res.ok) throw new Error(res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}`);
         return res.json();
     }
@@ -112,7 +112,7 @@
         setState(`${u.name}: wird geändert …`, 'maint');
         const r = await post('User', { op, name: u.name, ...extra });
         toast(r.message, r.ok);
-        await loadUsers();
+        await loadUsers(true);
     }
     function randomPassword() {
         const sets = ['ABCDEFGHJKLMNPQRSTUVWXYZ', 'abcdefghijkmnopqrstuvwxyz', '23456789', '!#%+-_=?'];
@@ -163,14 +163,14 @@
             if (!r.ok) { err.textContent = r.message; err.hidden = false; return; }
             dialog.close();
             toast(r.message, true);
-            loadUsers();
+            loadUsers(true);
         });
     }
     $('[data-user-create]')?.addEventListener('click', () => openDialog('create'));
-    async function loadUsers() {
+    async function loadUsers(refresh = false) {
         try {
-            const r = await get('Users');
-            if (!r.ok) { setState(r.message, ''); return; }
+            const r = await get('Users', refresh);
+            if (!stand.show(r)) return;
             mode = r.data.mode; users = r.data.users;
             root.querySelectorAll('[data-ad-only]').forEach(e => e.hidden = mode !== 'ad');
             const create = $('[data-user-create]');
@@ -178,11 +178,7 @@
             $('[data-users-hint]').textContent = mode === 'ad'
                 ? `Domänencontroller: Benutzer der Domäne ${r.data.domain || ''}. Kennwörter zurücksetzen, Konten entsperren, aktivieren und deaktivieren.`
                 : os === 'windows' ? 'Lokale Benutzer des Geräts.' : (users.some(u => u.source === 'pve') ? 'root und Benutzer des Geräts mit UID ab 1000 (übrige Systemkonten ausgeblendet) sowie die Benutzer der Proxmox-Oberfläche.' : 'root und Benutzer des Geräts mit UID ab 1000 (übrige Systemkonten ausgeblendet).');
-            if (r.online === false) {
-                const at = r.at ? new Date(r.at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '?';
-                setState(`Offline · Stand der Inventarisierung vom ${at}`, 'offline');
-                $('[data-users-hint]').textContent += ' Das Gerät ist offline: Stand der letzten Inventarisierung, Änderungen sind erst wieder online möglich.';
-            } else setState(`Stand ${new Date().toLocaleTimeString('de-DE')}`, 'online');
+            if (stand.offline) $('[data-users-hint]').textContent += ' Das Gerät ist offline, Änderungen sind erst wieder online möglich.';
             render();
         } catch (e) { setState(e.message, ''); }
     }
@@ -214,7 +210,7 @@
             const st = el('td'); st.append(el('span', 'badge ' + (StatusCls[u.status] || ''), StatusText[u.status] || u.status));
             const act = el('td', 'live-actions');
             if (can.install) {
-                const b = el('button', 'button secondary small', 'Aktualisieren'); b.type = 'button'; b.disabled = !!state.job;
+                const b = el('button', 'button secondary small', 'Aktualisieren'); b.type = 'button'; b.disabled = !!state.job || stand.offline;
                 b.addEventListener('click', () => updateOp('install', [u.id], u.title));
                 act.append(b);
             }
@@ -237,13 +233,12 @@
             $('[data-upd-job]').textContent = state.jobMessage || '';
             setState(state.job === 'scan' ? 'Suche läuft' : 'Installation läuft', 'maint');
         } else if (state.lastError) setState('Fehler: ' + state.lastError, 'bad');
-        else setState(`Stand ${new Date().toLocaleTimeString('de-DE')}`, 'online');
         if (!state.supported) setState('Auf diesem System nicht unterstützt', '');
         updateButtons();
     }
     function emptyRow(cols, text) { const tr = el('tr'); const c = el('td', 'muted', text); c.colSpan = cols; tr.append(c); return tr; }
     function updateButtons() {
-        const busy = !!state?.job;
+        const busy = !!state?.job || stand.offline;
         $('[data-upd-scan]').disabled = busy || !state?.supported;
         const inst = $('[data-upd-install]');
         if (inst) {
@@ -254,14 +249,18 @@
         const all = $('[data-upd-all]');
         if (all && state) all.checked = state.available.length > 0 && state.available.every(u => selected.has(u.id));
     }
-    async function loadUpdates() {
+    async function loadUpdates(refresh = false) {
         clearTimeout(timer);
         try {
-            const r = await get('Updates');
-            if (!r.ok) setState(r.message, '');
-            else { state = r.data; render(); }
+            const r = await get('Updates', refresh);
+            if (!stand.show(r)) { if (state?.job) timer = setTimeout(() => loadUpdates(true), 5000); return; }
+            state = r.data;
+            // Offline ist nichts mehr in Arbeit, auch wenn der letzte Stand mitten in einem Auftrag kam.
+            if (stand.offline) state.job = null;
+            render();
         } catch (e) { setState(e.message, ''); }
-        timer = setTimeout(loadUpdates, state?.job ? 3000 : 30000);
+        // Läuft gerade eine Suche oder Installation, bleibt der Reiter bis zu ihrem Ende live.
+        if (state?.job) timer = setTimeout(() => loadUpdates(true), 3000);
     }
     async function updateOp(op, only = null, name = '') {
         const ids = only ?? [...selected].filter(id => state.available.some(u => u.id === id));
@@ -269,14 +268,14 @@
         const r = await post('Updates', { op, ids: ids.join(','), count: ids.length });
         toast(r.message, r.ok);
         if (r.ok && !only) selected.clear();
-        setTimeout(loadUpdates, 800);
+        setTimeout(() => loadUpdates(true), 800);
     }
 
     function render() { markSort(); if (kind === 'users') renderUsers(); else renderUpdates(); }
+    const stand = window.bastionStand({ root, setState, load: kind === 'users' ? loadUsers : loadUpdates });
     if (kind === 'users') {
         $('[data-live-filter]').addEventListener('input', render);
         $('[data-users-filter]').addEventListener('change', render);
-        $('[data-live-refresh]').addEventListener('click', loadUsers);
         loadUsers();
     } else {
         $('[data-upd-scan]').addEventListener('click', () => updateOp('scan'));

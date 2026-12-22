@@ -1,0 +1,36 @@
+// Stand der Reiter auf der Geräteseite (ab 0.46.0): zuerst der gespeicherte Stand der Inventarisierung, „Live abfragen“
+// holt ihn direkt vom Gerät. Mit every (ms) bleibt der Reiter danach live, solange er offen ist.
+window.bastionStand = ({ root, setState, load, every = 0 }) => {
+    const button = root.querySelector('[data-live-refresh]');
+    const stand = { live: false, offline: false };
+    const time = v => {
+        const at = new Date(v), today = at.toDateString() === new Date().toDateString();
+        return at.toLocaleString('de-DE', today ? { hour: '2-digit', minute: '2-digit' } : { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    };
+    const idle = () => { button.disabled = stand.offline; button.dataset.tip = stand.offline ? 'Das Gerät ist offline, eine Live-Abfrage geht erst wieder, wenn es online ist' : 'Aktuellen Stand direkt beim Gerät abfragen'; };
+    stand.refresh = async () => {
+        button.disabled = true;
+        setState('Wird live abgefragt …', 'maint');
+        stand.live = every > 0;
+        try { await load(true); } finally { idle(); }
+    };
+    // Antwort des Servers anzeigen; gibt false zurück, wenn sie keine Daten enthält.
+    stand.show = r => {
+        if (!r.ok) { stand.live = false; setState(r.message, ''); return false; }
+        stand.offline = r.online === false;
+        if (stand.offline) stand.live = false;
+        setState(stand.offline ? `Gerät offline, Stand der Inventarisierung ${time(r.at)}`
+            : r.live ? `Live, Stand ${new Date(r.at).toLocaleTimeString('de-DE')}` : `Stand der Inventarisierung ${time(r.at)}`, r.live ? 'online' : '');
+        idle();
+        return true;
+    };
+    button.addEventListener('click', stand.refresh);
+    // Manuelle Inventarisierung: die Einträge bleiben stehen und werden danach aus dem neuen Stand ersetzt.
+    document.addEventListener('bastion:inventory', e => {
+        e.preventDefault();
+        if (!e.detail.done) setState('Wird inventarisiert …', 'maint');
+        else if (!stand.live) load();
+    });
+    if (every) setInterval(() => { if (stand.live && !document.hidden && !document.querySelector('dialog[open]')) load(true); }, every);
+    return stand;
+};

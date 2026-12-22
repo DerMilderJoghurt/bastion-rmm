@@ -121,7 +121,7 @@ builder.Services.AddSignalR(o =>
     o.KeepAliveInterval = TimeSpan.FromSeconds(15);
     o.ClientTimeoutInterval = TimeSpan.FromSeconds(45);
     // Inventar mit Software-Liste (Linux: oft über 1000 Pakete) passt so in eine Nachricht.
-    o.MaximumReceiveMessageSize = 2 * 1024 * 1024;
+    o.MaximumReceiveMessageSize = 4 * 1024 * 1024;
 });
 builder.Services.AddSingleton<AgentConnectionTracker>();
 builder.Services.AddSingleton(TimeProvider.System);
@@ -140,12 +140,13 @@ builder.Services.AddHostedService<ScheduledRestartService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<UserAccess>();
 builder.Services.AddScoped<UserService>();
+builder.Services.AddScoped<UserAdmin>();
 builder.Services.AddScoped<AuditLog>();
 builder.Services.AddScoped<Bastion.Server.CustomFields.CustomFieldService>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<WebAuthn>();
 builder.Services.AddSingleton<SetupState>();
-builder.Services.AddRazorPages();
+builder.Services.AddRazorPages().AddMvcOptions(o => o.Filters.Add<DeniedAuditFilter>());
 builder.Services.AddHealthChecks().AddDbContextCheck<BastionDbContext>();
 
 // Reverse Proxy (z. B. Caddy): X-Forwarded-For/-Proto nur von diesen Adressen übernehmen.
@@ -213,12 +214,14 @@ app.MapDeviceViews();
 app.MapDeviceStatus();
 app.MapRelayEndpoints();
 app.MapTunnelEndpoints();
+// Lesezeichen aus der Zeit vor den Rollen (bis 0.45.1).
+app.MapGet("/groups/{*rest}", () => Results.Redirect("/settings/roles")).RequireAuthorization();
 app.MapRazorPages();
 
 app.MapPost("/logout", async (HttpContext ctx, AuditLog audit) =>
 {
     if (ctx.User.Identity?.IsAuthenticated == true)
-        await audit.WriteAsync("logout");
+        await audit.WriteAsync("logout", ctx.User.Identity.Name ?? "");
     await ctx.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
     await ctx.SignOutAsync(UserService.TwoFactorScheme);
     return Results.Redirect("/login");

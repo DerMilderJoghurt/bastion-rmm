@@ -60,9 +60,9 @@ public static class SearchEndpoint
                     .OrderBy(u => u.Username).Take(PerKind).Select(u => new { u.Id, u.Username, u.DisplayName, u.Disabled }).ToListAsync(ct);
                 hits.AddRange(people.Select(u => new Hit("user", string.IsNullOrEmpty(u.DisplayName) ? u.Username : u.DisplayName,
                     u.Username + (u.Disabled ? " · deaktiviert" : ""), $"/users/{u.Id}")));
-                var groups = await db.Groups.AsNoTracking().Where(g => EF.Functions.ILike(g.Name, like, "\\"))
+                var roles = await db.Roles.AsNoTracking().Where(g => EF.Functions.ILike(g.Name, like, "\\"))
                     .OrderBy(g => g.Name).Take(PerKind).Select(g => new { g.Id, g.Name }).ToListAsync(ct);
-                hits.AddRange(groups.Select(g => new Hit("group", g.Name, "Gruppe", $"/groups/{g.Id}")));
+                hits.AddRange(roles.Select(g => new Hit("role", g.Name, "Rolle", $"/settings/roles/{g.Id}")));
             }
             return Results.Json(hits);
         });

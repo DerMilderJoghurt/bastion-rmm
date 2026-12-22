@@ -55,7 +55,7 @@ public sealed class LoginTwoFactorModel(BastionDbContext db, UserService users, 
         }
 
         await users.RegisterFailureAsync(user, ct);
-        await audit.WriteAsAsync(user.Id, user.Username, "login.2fa.failed", user.Username, string.IsNullOrWhiteSpace(recovery) ? "Code" : "Wiederherstellungscode");
+        await audit.WriteAsAsync(user.Id, user.Username, "login.2fa.failed", user, string.IsNullOrWhiteSpace(recovery) ? "Code" : "Wiederherstellungscode", error: "Zweiter Faktor falsch");
         Fill(user, returnUrl);
         Error = "Der Code stimmt nicht.";
         return Page();
@@ -86,7 +86,7 @@ public sealed class LoginTwoFactorModel(BastionDbContext db, UserService users, 
         if (passkey is null || count is null)
         {
             await users.RegisterFailureAsync(user, ct);
-            await audit.WriteAsAsync(user.Id, user.Username, "login.2fa.failed", user.Username, "Passkey");
+            await audit.WriteAsAsync(user.Id, user.Username, "login.2fa.failed", user, "Passkey", error: "Zweiter Faktor falsch");
             return new JsonResult(new { ok = false, error = "Der Passkey wurde nicht akzeptiert." });
         }
         passkey.SignCount = count.Value;
@@ -98,7 +98,7 @@ public sealed class LoginTwoFactorModel(BastionDbContext db, UserService users, 
     private async Task<IActionResult> CompleteAsync(UserEntity user, string? returnUrl, string method, string action, CancellationToken ct)
     {
         await users.SignInAsync(HttpContext, user, ct);
-        await audit.WriteAsAsync(user.Id, user.Username, action, user.Username, method);
+        await audit.WriteAsAsync(user.Id, user.Username, action, user, method);
         return LocalRedirect(Url.IsLocalUrl(returnUrl) ? returnUrl : "/");
     }
 

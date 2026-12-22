@@ -40,34 +40,8 @@
 </script>
 
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok" data-toast-title="@Model.Device.Hostname">@Model.Message</div> }
-@if (TempData["ReloadSoon"] is true)
-{
-    <script>
-        // Nach „Jetzt inventarisieren“: neue Daten selbst nachladen, aber nicht mitten in einer Eingabe.
-        (() => {
-            const due = Date.now() + 8000;
-            const tick = () => {
-                const busy = document.querySelector('dialog[open]') || document.activeElement?.matches('input, textarea, select');
-                if (Date.now() >= due && !busy) location.reload(); else setTimeout(tick, 1000);
-            };
-            setTimeout(tick, 1000);
-        })();
-    </script>
-}
+@if (Model.Tab is "overview" or "hardware") { <span hidden data-inventory-page></span> }
 @if (TempData["ActionError"] is string actionError) { <div class="notice error-box" data-toast="error" data-toast-title="@Model.Device.Hostname">@actionError</div> }
-@if (d.InMaintenance(DateTimeOffset.UtcNow))
-{
-    <div class="notice maint-box">
-        @if (Model.CanMaintenance)
-        {
-            <form method="post" asp-page-handler="Maintenance" asp-route-tab="@Model.Tab" class="notice-action">
-                <input type="hidden" name="hours" value="0" />
-                <button type="submit" class="button secondary">Wartung beenden</button>
-            </form>
-        }
-        <strong>Wartungsmodus</strong> @Bastion.Server.Pages.Devices.DetailsModel.MaintenanceText(d.MaintenanceUntilUtc!.Value).@(d.MaintenanceNote is { } mn ? " " + mn : "")
-    </div>
-}
 @if (d.ScheduledRestartUtc is { } plannedRestart)
 {
     <div class="notice info">
@@ -96,7 +70,12 @@
     </div>
 }
 
-<div data-recent-device data-id="@d.Id" data-name="@d.Hostname" data-sub="@(Model.CurrentSite is { } rs ? rs.Label : "")" data-type="@d.EffectiveDeviceType" hidden></div>
+@{
+    const string OffText = "Gerät ist offline – Fernzugriff nicht möglich";
+    var offTip = Model.Online ? null : OffText;
+    var offClass = Model.Online ? "" : "off-wrap";
+}
+<div data-recent-device data-id="@d.Id" data-site="@Model.CurrentSite?.SiteName" data-name="@d.Hostname" data-sub="@(Model.CurrentSite is { } rs ? rs.Label : "")" data-type="@d.EffectiveDeviceType" hidden></div>
 <section class="device-head card" data-popup-device="@d.Id" data-popup-name="@d.Hostname">
     <div class="device-icon @(Model.Online ? "on" : "off")" title="@(typeLabel ?? "Gerät")">
         @switch (d.EffectiveDeviceType)
@@ -115,7 +94,7 @@
             <span class="status @(Model.Online ? "online" : "offline")">@(Model.Online ? "Online" : "Offline")</span>
             @if (typeLabel is not null) { <span class="badge">@typeLabel</span> }
             @if (d.RemovalRequestedUtc is not null) { <span class="status removing">Wird entfernt</span> }
-            @if (d.InMaintenance(DateTimeOffset.UtcNow)) { <span class="status maint">Wartung</span> }
+            @if (Model.Maintenances.Count > 0) { <span class="status maint">Wartung</span> }
             @if (Model.Health?.RebootPending == true)
             {
                 var why = Model.Health.RebootReasons is { Count: > 0 } r ? "Grund: " + string.Join(", ", r) : "Das Gerät meldet einen ausstehenden Neustart.";
@@ -144,8 +123,8 @@
     <div class="device-actions">
         @if (Model.CanRemote)
         {
-            <form method="post" asp-page-handler="Remote" target="bastion-remote-@d.Id.ToString("N")" data-popup>
-                <button type="submit" class="button" disabled="@(!Model.Online)" title="@(!Model.Online ? "Gerät ist offline" : Model.CanControl ? "Bildschirm im Browser sehen und steuern" : "Bildschirm im Browser ansehen (ohne Steuerung)")">
+            <form method="post" asp-page-handler="Remote" data-needs-online data-tip="@offTip" class="@offClass" target="bastion-remote-@d.Id.ToString("N")" data-popup>
+                <button type="submit" class="button" disabled="@(!Model.Online)" title="@(Model.CanControl ? "Bildschirm im Browser sehen und steuern" : "Bildschirm im Browser ansehen (ohne Steuerung)")">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4M10 8l4 2-4 2z" /></svg>
                     Fernwartung
                 </button>
@@ -154,8 +133,8 @@
         @if (Model.CanShell || Model.CanEvents || Model.CanRegistry || Model.CanTunnel)
         {
             var win = Model.IsWindows;
-            <details class="menu shell-menu">
-                <summary class="button secondary" aria-disabled="@(!Model.Online)" title="@(!Model.Online ? "Gerät ist offline" : "Shell, Ereignisanzeige, Registrierung oder Webseiten im Netz des Geräts öffnen")">
+            <details class="menu shell-menu @offClass" data-needs-online data-tip="@offTip">
+                <summary class="button secondary" tabindex="@(Model.Online ? 0 : -1)" title="Shell, Ereignisanzeige, Registrierung oder Webseiten im Netz des Geräts öffnen">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M12 15h5" /></svg>
                     Shell starten
                     <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
@@ -203,8 +182,8 @@
         }
         @if (Model.CanFiles)
         {
-            <form method="post" asp-page-handler="Files" target="bastion-files-@d.Id.ToString("N")" data-popup="1200x800">
-                <button type="submit" class="button secondary" disabled="@(!Model.Online)" title="@(!Model.Online ? "Gerät ist offline" : Model.CanEditFiles ? "Dateien ansehen, herunter- und hochladen" : "Dateien ansehen und herunterladen")">
+            <form method="post" asp-page-handler="Files" data-needs-online data-tip="@offTip" class="@offClass" target="bastion-files-@d.Id.ToString("N")" data-popup="1200x800">
+                <button type="submit" class="button secondary" disabled="@(!Model.Online)" title="@(Model.CanEditFiles ? "Dateien ansehen, herunter- und hochladen" : "Dateien ansehen und herunterladen")">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
                     Dateien
                 </button>
@@ -219,7 +198,7 @@
             <div class="menu-list">
                 @if (Model.CanInventory)
                 {
-                    <form method="post" asp-page-handler="Inventory" asp-route-tab="@Model.Tab"><button type="submit" class="menu-item" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z" /></svg> Jetzt inventarisieren</button></form>
+                    <form method="post" asp-page-handler="Inventory" data-inventory="@d.Hostname"><button type="submit" class="menu-item" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z" /></svg> Jetzt inventarisieren</button></form>
                 }
                 @if (Model.CanInstallSoftware)
                 {
@@ -263,7 +242,7 @@
                     }
                     @if (Model.CanEdit)
                     {
-                        <a class="menu-item" href="/devices/@d.Id#standort"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg> Zu anderem Kunden verschieben</a>
+                        <button type="button" class="menu-item" data-move-device><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg> Zu anderem Kunden verschieben</button>
                     }
                     @if (Model.CanMaintenance)
                     {
@@ -282,6 +261,7 @@
         </details>
         }
     </div>
+    <partial name="_MaintenanceBox" model="Model.Maintenances" view-data='new ViewDataDictionary(ViewData) { ["CanEnd"] = Model.CanMaintenance, ["EndUrl"] = $"/devices/{d.Id}?handler=Maintenance&tab={Model.Tab}" }' />
 </section>
 
 <nav class="tabs">
@@ -323,6 +303,9 @@
                 case "custom":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
                     break;
+                case "sessions":
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4M12 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8.5 13.5a3.5 3.5 0 0 1 7 0" /></svg>
+                    break;
                 case "hyperv":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2" /><path d="M8 21h8M12 17v4M7 9h4M7 12h7" /></svg>
                     break;
@@ -336,7 +319,7 @@
 {
     <partial name="_LiveTab" model="Model" />
 }
-else if (Model.Tab is "software" or "roles" or "hyperv")
+else if (Model.Tab is "software" or "roles" or "hyperv" or "sessions")
 {
     <partial name="_InventoryTab" model="Model" />
 }
@@ -1047,35 +1030,8 @@ else
     </form>
 </dialog>
 
-<dialog class="modal" id="maintenance-dialog" aria-labelledby="maint-title">
-    <form method="post" asp-page-handler="Maintenance" asp-route-tab="@Model.Tab" class="modal-body">
-        <div class="modal-head">
-            <h2 id="maint-title">Wartungsmodus</h2>
-            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
-        </div>
-        <p class="muted">Markiert das Gerät als „in Wartung“. Sobald es Warnungen und Checks gibt, bleiben sie für Geräte in Wartung still.</p>
-        <label class="field">Dauer
-            <select name="hours" class="select">
-                <option value="1">1 Stunde</option>
-                <option value="4">4 Stunden</option>
-                <option value="24">1 Tag</option>
-                <option value="168">1 Woche</option>
-                <option value="-1">Bis zum Abschalten</option>
-                @if (d.InMaintenance(DateTimeOffset.UtcNow))
-                {
-                    <option value="0">Wartung beenden</option>
-                }
-            </select>
-        </label>
-        <label class="field">Notiz (optional)
-            <input name="note" maxlength="500" value="@d.MaintenanceNote" placeholder="z. B. Festplattentausch" />
-        </label>
-        <div class="modal-actions">
-            <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
-            <button type="submit" class="button">Speichern</button>
-        </div>
-    </form>
-</dialog>
+<partial name="_MaintenanceDialog" model='new Bastion.Server.Pages.Shared.MaintenanceDialog("maintenance-dialog", $"/devices/{d.Id}?handler=Maintenance&tab={Model.Tab}",
+    "Markiert das Gerät als „in Wartung“. Sobald es Warnungen und Checks gibt, bleiben sie für Geräte in Wartung still.", d.MaintenanceNote, Bastion.Server.Customers.Maintenance.Active(d, DateTimeOffset.UtcNow))' />
 
 <dialog class="modal" id="remove-dialog" aria-labelledby="remove-title">
     <form method="post" asp-page-handler="Remove" asp-route-tab="@Model.Tab" class="modal-body" data-remove-form>
