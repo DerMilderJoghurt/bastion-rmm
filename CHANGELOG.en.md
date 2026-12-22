@@ -3,6 +3,17 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.45.0] - 2026-12-22
+
+### Added
+- The device list's context menu is now also available on the customer page ("Devices" and "Sites" tabs) and on the site page.
+- My account: **entries per page** (25, 50, 100 or 250) applies to all paged lists. A single list can still use a different value until the profile setting changes.
+- Paging in more lists: devices of a customer or site, Windows updates, contacts, assignments, users, groups and a device's software. The footer appears from 26 entries on.
+
+### Changed
+- "Install agent": customer and site are searchable lists in the Bastion design, like in the assignments.
+- Activity feed: shows as many entries per page as set in the profile (previously always 200).
+
 ## [0.44.0] - 2026-12-22
 
 ### Added

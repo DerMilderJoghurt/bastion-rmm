@@ -6,9 +6,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Audit;
 
 [RequirePermission(Permissions.AuditView, global: true)]
-public sealed class IndexModel(BastionDbContext db) : PageModel
+public sealed class IndexModel(BastionDbContext db, UserAccess access) : PageModel
 {
-    public const int PageSize = 200;
+    public int PageSize { get; private set; } = PageSizes.Default;
 
     public IReadOnlyList<AuditEntity> Entries { get; private set; } = [];
     public IReadOnlyList<string> UserNames { get; private set; } = [];
@@ -20,6 +20,7 @@ public sealed class IndexModel(BastionDbContext db) : PageModel
 
     public async Task OnGetAsync(string? q, string? user, string? kind, int p, CancellationToken ct)
     {
+        PageSize = await access.GetPageSizeAsync(ct);
         Q = q?.Trim();
         UserFilter = user;
         Kind = kind ?? "";

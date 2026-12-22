@@ -169,6 +169,7 @@
         const rows = [...body.querySelectorAll('tr[data-href]')];
         const search = wrap.querySelector('[data-st-search]');
         let key = 'name', dir = 1;
+        const foot = window.bastionPaging.footerAfter(wrap.querySelector('.table-scroll'), 'customer-devices', () => apply());
         const apply = () => {
             const q = (search?.value ?? '').trim().toLowerCase();
             const sorted = [...rows].sort((a, b) => {
@@ -176,17 +177,18 @@
                 if (!x !== !y) return x ? -1 : 1;
                 return x.localeCompare(y, 'de', { numeric: true, sensitivity: 'base' }) * dir;
             });
+            const page = new Set(foot.slice(sorted.filter(r => !q || r.textContent.toLowerCase().includes(q))));
             for (const r of sorted) {
-                r.hidden = q.length > 0 && !r.textContent.toLowerCase().includes(q);
+                r.hidden = !page.has(r);
                 body.append(r);
             }
             wrap.querySelectorAll('th[data-sort]').forEach(th => th.dataset.dir = th.dataset.sort === key ? (dir > 0 ? 'asc' : 'desc') : '');
         };
         wrap.querySelectorAll('th[data-sort]').forEach(th => th.addEventListener('click', () => {
             if (key === th.dataset.sort) dir = -dir; else { key = th.dataset.sort; dir = 1; }
-            apply();
+            foot.reset(); apply();
         }));
-        search?.addEventListener('input', apply);
-        if (rows.length) apply();
+        search?.addEventListener('input', () => { foot.reset(); apply(); });
+        apply();
     });
 })();

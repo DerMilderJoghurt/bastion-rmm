@@ -26,6 +26,14 @@ public sealed class UserAccess(IHttpContextAccessor http, BastionDbContext db)
         return _access;
     }
 
+    private int? _pageSize;
+
+    /// <summary>Einträge pro Seite aus dem Profil (ab 0.45.0).</summary>
+    public async Task<int> GetPageSizeAsync(CancellationToken ct = default)
+        => _pageSize ??= UserId is { } id
+            ? PageSizes.Clean(await db.Users.AsNoTracking().Where(u => u.Id == id).Select(u => u.PageSize).FirstOrDefaultAsync(ct))
+            : PageSizes.Default;
+
     public static async Task<List<(string, Guid?)>> LoadGrantsAsync(BastionDbContext db, Guid userId, CancellationToken ct)
     {
         var groupIds = db.UserGroups.Where(m => m.UserId == userId).Select(m => m.GroupId);

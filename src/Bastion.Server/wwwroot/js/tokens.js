@@ -40,7 +40,7 @@
         render();
     }));
     $('[data-tok-search]').addEventListener('input', () => { page = 1; render(); });
-    $('[data-tok-size]').addEventListener('change', () => { page = 1; render(); });
+    window.bastionPaging.bindSelect($('[data-tok-size]'), 'tokens', () => { page = 1; render(); });
     root.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => {
         const pages = Math.max(1, Math.ceil(visible().length / size()));
         page = { first: 1, prev: page - 1, next: page + 1, last: pages }[b.dataset.page];

@@ -9,7 +9,7 @@
     const rows = JSON.parse(document.getElementById('wu-data').textContent || '[]')
         .map(u => ({ ...u, key: u.deviceId + '|' + u.id, rank: Severity[u.severity]?.[1] ?? 0 }));
     const checked = new Set();
-    let sort = 'rank', dir = -1, shown = [];
+    let sort = 'rank', dir = -1, shown = [], page = [];
     const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
     const bytes = n => {
         if (!(n > 0)) return '–';
@@ -25,22 +25,27 @@
         return c * dir || a.device.localeCompare(b.device, 'de', { numeric: true }) || a.title.localeCompare(b.title, 'de');
     };
 
+    const foot = window.bastionPaging.footerAfter(root.querySelector('.table-scroll'), 'windows-updates', () => render());
+    const restart = () => { foot.reset(); render(); };
+
     function sync() {
-        const picked = shown.filter(u => checked.has(u.key)).length, free = shown.filter(u => u.online).length;
+        const count = shown.filter(u => checked.has(u.key)).length;
+        const picked = page.filter(u => checked.has(u.key)).length, free = page.filter(u => u.online).length;
         const all = $('[data-wu-all]'), run = $('[data-wu-install]');
         if (all) { all.checked = picked > 0 && picked === free; all.indeterminate = picked > 0 && picked < free; all.disabled = free === 0; }
-        if (run) { run.textContent = `Ausgewählte installieren (${picked})`; run.disabled = picked === 0; }
+        if (run) { run.textContent = `Ausgewählte installieren (${count})`; run.disabled = count === 0; }
     }
     function render() {
         const q = $('[data-wu-search]').value.trim().toLowerCase(), cls = $('[data-wu-class]').value, dev = $('[data-wu-device]').value, cat = $('[data-wu-category]').value;
         shown = rows.filter(u => (!cls || u.class === cls) && (!dev || u.deviceId === dev) && (!cat || u.category === cat)
             && (!q || [u.title, u.kb, u.device].some(v => (v || '').toLowerCase().includes(q)))).sort(compare);
-        // Nur Sichtbares bleibt ausgewählt, damit nie etwas Verdecktes installiert wird.
+        page = foot.slice(shown);
+        // Weggefiltertes wird abgewählt. Auswahl auf anderen Seiten bleibt und zählt am Knopf mit.
         const keys = new Set(shown.map(u => u.key));
         for (const k of [...checked]) if (!keys.has(k)) checked.delete(k);
         const body = $('[data-wu-rows]');
         body.textContent = '';
-        for (const u of shown) {
+        for (const u of page) {
             const tr = el('tr'), sel = el('td', 'sel');
             tr.dataset.href = `/devices/${u.deviceId}?tab=updates`;
             if (canInstall) {
@@ -72,12 +77,12 @@
 
     root.querySelectorAll('th[data-sort]').forEach(th => th.addEventListener('click', () => {
         if (sort === th.dataset.sort) dir = -dir; else { sort = th.dataset.sort; dir = ['rank', 'size', 'reboot'].includes(sort) ? -1 : 1; }
-        render();
+        restart();
     }));
-    $('[data-wu-search]').addEventListener('input', render);
-    for (const s of ['class', 'device', 'category']) $(`[data-wu-${s}]`).addEventListener('change', render);
+    $('[data-wu-search]').addEventListener('input', restart);
+    for (const s of ['class', 'device', 'category']) $(`[data-wu-${s}]`).addEventListener('change', restart);
     $('[data-wu-all]')?.addEventListener('change', e => {
-        for (const u of shown) if (u.online) e.target.checked ? checked.add(u.key) : checked.delete(u.key);
+        for (const u of page) if (u.online) e.target.checked ? checked.add(u.key) : checked.delete(u.key);
         render();
     });
     $('[data-wu-install]')?.addEventListener('click', async () => {

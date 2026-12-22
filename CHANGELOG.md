@@ -3,6 +3,17 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.45.0] - 2026-12-22
+
+### Neu
+- Rechtsklickmenü der Geräteliste jetzt auch auf der Kundenseite (Reiter „Geräte“ und „Standorte“) und auf der Standortseite.
+- Mein Konto: **Einträge pro Seite** (25, 50, 100 oder 250) gilt für alle Listen mit Seiten. In einer einzelnen Liste lässt sich weiterhin abweichen, bis der Wert im Profil geändert wird.
+- Seiten zum Blättern in weiteren Listen: Geräte beim Kunden und am Standort, Windows Updates, Ansprechpartner, Zuweisungen, Benutzer, Gruppen und Software eines Geräts. Die Fußzeile erscheint ab 26 Einträgen.
+
+### Geändert
+- „Agent installieren“: Kunde und Standort sind durchsuchbare Auswahllisten im Bastion-Design, wie bei den Zuweisungen.
+- Activity Feed: zeigt so viele Einträge pro Seite wie im Profil eingestellt (bisher fest 200).
+
 ## [0.44.0] - 2026-12-22
 
 ### Neu

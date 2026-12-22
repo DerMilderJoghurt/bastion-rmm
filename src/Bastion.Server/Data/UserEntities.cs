@@ -37,6 +37,8 @@ public sealed class UserEntity
     public string? DeviceViewsJson { get; set; }
     /// <summary>Gewählte Spalten der Geräteliste (ab 0.43.0): JSON ["customer","site",…,"cf:&lt;id&gt;"]; null = Standard.</summary>
     public string? DeviceColumnsJson { get; set; }
+    /// <summary>Einträge pro Seite in allen Listen (ab 0.45.0), einer der Werte aus PageSizes.All.</summary>
+    public int PageSize { get; set; } = Bastion.Server.Users.PageSizes.Default;
 
     public List<UserGroupEntity> Groups { get; set; } = [];
     public List<PasskeyEntity> Passkeys { get; set; } = [];

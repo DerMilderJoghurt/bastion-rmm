@@ -106,6 +106,7 @@
     const customerSel = q('[data-install-customer]'), siteSel = q('[data-install-site]'), daysInput = q('[data-install-days]');
     const downloadBtn = q('[data-install-download]'), showBtn = q('[data-install-show]'), errorBox = q('[data-install-error]');
     let options = null, result = null, resultKey = '';
+    const combos = [customerSel, siteSel].map(s => window.bastionCombo(s, { placeholder: true }));
     const os = () => q('input[name="os"]:checked').value;
     const key = () => `${os()}|${siteSel.value}|${daysInput.value}`;
 
@@ -121,6 +122,7 @@
             : 'Für dieses Betriebssystem liegt noch kein Agent-Paket auf dem Server.';
     }
     function updateButtons() {
+        combos.forEach(c => c.sync());
         const d = Number(daysInput.value);
         const ok = !!siteSel.value && daysInput.value !== '' && d >= 0 && d <= (options?.maxDays || 365) && Number.isInteger(d);
         downloadBtn.disabled = !ok; showBtn.disabled = !ok;
@@ -227,13 +229,13 @@
 })();
 
 // Klick auf „Geräte“ in der Seitenleiste (oder aufs Logo) öffnet die Geräteliste ohne Filter.
-// Sortierung und Einträge pro Seite bleiben erhalten.
+// Die Sortierung bleibt erhalten.
 document.addEventListener('click', e => {
     const a = e.target.closest('.side-nav a[href="/"], a.brand[href="/"]');
     if (!a || e.button !== 0) return;
     try {
         const key = 'bastion.devices.state';
         const old = JSON.parse(localStorage.getItem(key) || 'null');
-        if (old) localStorage.setItem(key, JSON.stringify({ sort: old.sort, dir: old.dir, per: old.per }));
+        if (old) localStorage.setItem(key, JSON.stringify({ sort: old.sort, dir: old.dir }));
     } catch { }
 });

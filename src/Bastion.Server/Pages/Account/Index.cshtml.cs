@@ -17,6 +17,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
 
     [BindProperty] public string DisplayName { get; set; } = "";
     [BindProperty] public string Email { get; set; } = "";
+    [BindProperty] public int PageSize { get; set; } = PageSizes.Default;
 
     /// <summary>Einrichtung der Authenticator-App läuft: QR-Code und Geheimnis.</summary>
     public string? TotpQrSvg { get; private set; }
@@ -35,6 +36,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         Required = required is "password" or "2fa" ? required : null;
         DisplayName = Me.DisplayName;
         Email = Me.Email;
+        PageSize = Me.PageSize;
         if (Me.TotpSecretProtected is not null && !Me.TotpEnabled) ShowTotpSetup();
         return Page();
     }
@@ -44,6 +46,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         if (!await LoadAsync(ct)) return Forbid();
         Me.DisplayName = Validation.Clean(DisplayName, 200);
         Me.Email = Validation.Clean(Email, 254);
+        Me.PageSize = PageSizes.Clean(PageSize);
         await db.SaveChangesAsync(ct);
         Message = "Profil gespeichert. Der Anzeigename gilt ab der nächsten Anmeldung überall.";
         return RedirectToPage();
@@ -199,6 +202,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         await LoadAsync(ct);
         DisplayName = Me.DisplayName;
         Email = Me.Email;
+        PageSize = Me.PageSize;
         NewRecoveryCodes = codes;
         Response.Headers.CacheControl = "no-store";
         return Page();
@@ -210,6 +214,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         ErrorSection = section;
         DisplayName = Me.DisplayName;
         Email = Me.Email;
+        PageSize = Me.PageSize;
         return Page();
     }
 

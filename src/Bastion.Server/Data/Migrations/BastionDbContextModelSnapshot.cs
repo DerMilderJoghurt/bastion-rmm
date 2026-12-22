@@ -1172,6 +1172,12 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("normalized_username");
 
+                    b.Property<int>("PageSize")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(25)
+                        .HasColumnName("page_size");
+
                     b.Property<DateTimeOffset>("PasswordChangedUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("password_changed_utc");

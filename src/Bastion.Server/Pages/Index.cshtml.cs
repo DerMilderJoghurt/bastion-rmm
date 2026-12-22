@@ -47,6 +47,10 @@ public sealed partial class IndexModel(
         ("power", Permissions.DevicesPower), ("maintenance", Permissions.DevicesMaintenance),
     ];
 
+    /// <summary>Aktionen, die der Benutzer im Rechtsklickmenü für Geräte dieses Kunden sieht.</summary>
+    internal static IReadOnlyList<string> ActsFor(EffectiveAccess access, Guid? customerId)
+        => RowActions.Where(x => access.Has(x.Permission, customerId)).Select(x => x.Key).ToList();
+
     [TempData] public string? Message { get; set; }
 
     public IReadOnlyList<DeviceRow> Devices { get; private set; } = [];
@@ -151,7 +155,7 @@ public sealed partial class IndexModel(
                     tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, a.InMaintenance(now), a.RemovalRequestedUtc != null,
                     a.OsDescription, LanIp(a.NetworkJson), a.LastRemoteIp, a.AgentVersion, IsOutdated(a.AgentVersion), ProblemCount(a.HealthJson),
                     a.LastSeenUtc, UpdateCount(a.HealthJson), a.OsPlatform,
-                    RowActions.Where(x => access.Has(x.Permission, s?.CustomerId)).Select(x => x.Key).ToList(),
+                    ActsFor(access, s?.CustomerId),
                     extras.Values(a, s?.CustomerId));
             })
             .OrderByDescending(d => d.Online).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase)

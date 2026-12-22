@@ -44,12 +44,12 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     }
 
     public sealed record DeviceRow(Guid Id, string Hostname, Guid? SiteId, string Site, string? LastUser, string Class, bool Online, bool Maintenance,
-        string Os, string? Ip, string AgentVersion, DateTimeOffset? LastSeenUtc, string Platform);
+        string Os, string? Ip, string AgentVersion, DateTimeOffset? LastSeenUtc, string Platform, string Acts);
 
     /// <summary>Zeile für die Gerätetabelle (_CustomerDevices), auch auf der Standortseite. IP ist die LAN-Adresse, sonst die öffentliche.</summary>
-    internal static DeviceRow ToRow(AgentEntity a, string site, bool online, DateTimeOffset now)
+    internal static DeviceRow ToRow(AgentEntity a, string site, bool online, DateTimeOffset now, IReadOnlyList<string> acts)
         => new(a.Id, a.Hostname, a.SiteId, site, a.LastUser, a.EffectiveDeviceType ?? "–", online, a.InMaintenance(now),
-            a.OsDescription, Bastion.Server.Pages.IndexModel.LanIp(a.NetworkJson) ?? a.LastRemoteIp, a.AgentVersion, a.LastSeenUtc, a.OsPlatform);
+            a.OsDescription, Bastion.Server.Pages.IndexModel.LanIp(a.NetworkJson) ?? a.LastRemoteIp, a.AgentVersion, a.LastSeenUtc, a.OsPlatform, string.Join(' ', acts));
 
     private bool IsOnline(AgentEntity a) => tracker.IsConnected(a.Id) && a.LastSeenUtc >= DateTimeOffset.UtcNow - options.Value.OfflineAfter;
 
@@ -223,8 +223,9 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         var now = DateTimeOffset.UtcNow;
         var agents = await db.Agents.AsNoTracking().Where(a => a.SiteId != null && siteIds.Contains(a.SiteId.Value)).OrderBy(a => a.Hostname).ToListAsync(ct);
         var siteNames = sites.ToDictionary(s => s.Id, s => s.Name);
+        var acts = Bastion.Server.Pages.IndexModel.ActsFor(access, customer.Id);
         Devices = CanSeeDevices
-            ? agents.Select(a => ToRow(a, siteNames.GetValueOrDefault(a.SiteId!.Value, ""), IsOnline(a), now)).ToList()
+            ? agents.Select(a => ToRow(a, siteNames.GetValueOrDefault(a.SiteId!.Value, ""), IsOnline(a), now, acts)).ToList()
             : [];
         // Zähler (Übersicht) auch ohne Geräterecht, nur Anzahlen.
         DeviceCount = agents.Count;

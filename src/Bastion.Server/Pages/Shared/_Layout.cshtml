@@ -20,6 +20,7 @@
     // Zuletzt verwendete Geräte aus dem Profil (ab 0.39.0).
     var recentDevices = signedIn && !bare && devices && UserAccessService.UserId is { } recentUid
         ? await Bastion.Server.Recent.RecentDevices.LoadAsync(Db, recentUid, access, Context.RequestAborted) : [];
+    var pageSize = signedIn && !bare ? await UserAccessService.GetPageSizeAsync(Context.RequestAborted) : Bastion.Server.Users.PageSizes.Default;
     // Seitenleiste: Href null = Seite folgt noch (sichtbar, aber nicht anklickbar).
     var navGroups = new[]
     {
@@ -65,6 +66,8 @@
         try { const t = localStorage.getItem('bastion-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch { }
         try { if (localStorage.getItem('bastion.side') === 'collapsed') document.documentElement.classList.add('side-collapsed'); } catch { }
     </script>
+    <script src="~/js/paging.js" asp-append-version="true"></script>
+    <script src="~/js/combo.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Head", required: false)
     <title>@ViewData["Title"] · Bastion RMM</title>
     <link rel="icon" type="image/svg+xml" href="~/img/logo.svg" />
@@ -73,7 +76,7 @@
     <meta name="theme-color" content="#0d9488" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>
-<body class="@(bare ? "bare" : signedIn ? "app" : "public")">
+<body class="@(bare ? "bare" : signedIn ? "app" : "public")" data-page-size="@pageSize">
 @if (bare)
 {
     <main class="bare-main">

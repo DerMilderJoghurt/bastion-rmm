@@ -52,14 +52,12 @@
         const key = 'bastion.assignments.list';
         try { const s = JSON.parse(sessionStorage.getItem(key) || '{}'); q.value = s.q || ''; type.value = s.type || ''; } catch { }
 
+        const foot = window.bastionPaging.footerAfter(table.closest('.table-scroll'), 'assignments', () => apply());
         function apply() {
             const text = q.value.trim().toLowerCase();
-            let shown = 0;
-            for (const tr of rows) {
-                const ok = (!text || tr.dataset.name.toLowerCase().includes(text)) && (!type.value || tr.dataset.type === type.value);
-                tr.hidden = !ok;
-                if (ok) shown++;
-            }
+            const hits = rows.filter(tr => (!text || tr.dataset.name.toLowerCase().includes(text)) && (!type.value || tr.dataset.type === type.value));
+            const shown = hits.length, page = new Set(foot.slice(hits));
+            for (const tr of rows) tr.hidden = !page.has(tr);
             if (empty && rows.length) {
                 empty.hidden = shown > 0;
             }
@@ -458,68 +456,15 @@
     // Die eigentliche <select> bleibt (versteckt) im Baum, damit Auswertung und Speichern unverändert bleiben.
     function enhance() {
         filterBox.querySelectorAll('select.asg-in:not([data-combo])').forEach(sel => {
-            sel.dataset.combo = '1';
-            const box = document.createElement('div');
-            box.className = 'asg-combo';
-            sel.before(box);
-            box.append(sel);
-            box.insertAdjacentHTML('beforeend', `<input type="text" class="asg-combo-input" autocomplete="off" spellcheck="false" ${sel.disabled ? 'disabled' : ''} />
-                <span class="asg-picker-caret">${ico(Icons.caret)}</span><div class="asg-combo-menu" role="listbox" hidden></div>`);
-            const input = box.querySelector('.asg-combo-input');
-            const menu = box.querySelector('.asg-combo-menu');
-            const label = () => sel.options[sel.selectedIndex]?.text ?? '';
-            input.value = label();
-            let shown = [], active = 0;
-            function fill(q) {
-                const t = (q || '').trim().toLowerCase();
-                const opts = [...sel.options].filter(o => !(o.value === '' && o.text.startsWith('(')));
-                shown = t ? opts.filter(o => o.text.toLowerCase().includes(t)) : opts;
-                if (!t) active = Math.max(0, shown.indexOf(sel.options[sel.selectedIndex]));
-                else active = Math.min(active, Math.max(0, shown.length - 1));
-                menu.innerHTML = shown.length
-                    ? shown.map((o, n) => {
-                        const i = t ? o.text.toLowerCase().indexOf(t) : -1;
-                        const text = i < 0 ? esc(o.text) : esc(o.text.slice(0, i)) + '<mark>' + esc(o.text.slice(i, i + t.length)) + '</mark>' + esc(o.text.slice(i + t.length));
-                        return `<button type="button" class="asg-picker-opt ${o.selected ? 'on' : ''} ${n === active ? 'active' : ''}" data-n="${n}" role="option">
-                            <span class="asg-dd-check">${o.selected ? ico(Icons.check) : ''}</span><span>${text}</span></button>`;
-                    }).join('')
-                    : '<p class="muted fine">Nichts gefunden.</p>';
-                menu.hidden = false;
-                menu.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
-            }
-            function close() { menu.hidden = true; input.value = label(); }
-            function pick(n) {
-                const o = shown[n];
-                if (!o) return;
-                close();
-                if (sel.value !== o.value) {
-                    sel.value = o.value;
-                    input.value = label();
-                    sel.dispatchEvent(new Event('change', { bubbles: true }));
-                } else {
-                    // Gleicher Wert: weiter zum nächsten Eingabefeld der Bedingung.
-                    const row = box.closest('.asg-cond');
+            window.bastionCombo(sel, {
+                skip: o => o.value === '' && o.text.startsWith('('),
+                // Gleicher Wert: weiter zum nächsten Eingabefeld der Bedingung.
+                onSame: input => {
+                    const row = input.closest('.asg-cond');
                     const all = row ? [...row.querySelectorAll('.asg-combo-input, input.asg-in')] : [];
                     all[all.indexOf(input) + 1]?.focus();
-                }
-            }
-            input.addEventListener('focus', () => { input.select(); fill(''); });
-            input.addEventListener('mousedown', () => { if (document.activeElement === input && menu.hidden) fill(''); });
-            input.addEventListener('input', () => { active = 0; fill(input.value); });
-            input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) close(); }, 120));
-            input.addEventListener('keydown', e => {
-                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                    e.preventDefault();
-                    if (menu.hidden) { fill(''); return; }
-                    active = (active + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % Math.max(1, shown.length);
-                    menu.querySelectorAll('[data-n]').forEach((b, n) => b.classList.toggle('active', n === active));
-                    menu.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
-                } else if (e.key === 'Enter') { e.preventDefault(); if (!menu.hidden) pick(active); }
-                else if (e.key === 'Escape') { if (!menu.hidden) { e.stopPropagation(); close(); } }
-                else if (e.key === 'Tab' && !menu.hidden && input.value.trim() && input.value !== label()) pick(active);
+                },
             });
-            menu.addEventListener('mousedown', e => e.preventDefault());
-            menu.addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (b) pick(+b.dataset.n); });
         });
     }
     // Fokus auf ein Feld einer Bedingung; bei Auswahlfeldern auf das Suchfeld.

@@ -180,6 +180,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Email).HasMaxLength(254);
             e.Property(x => x.PasswordHash).IsRequired();
             e.Property(x => x.SecurityStamp).HasMaxLength(64).IsRequired();
+            e.Property(x => x.PageSize).HasDefaultValue(Bastion.Server.Users.PageSizes.Default);
             e.Ignore(x => x.Label);
         });
         modelBuilder.Entity<GroupEntity>(e =>

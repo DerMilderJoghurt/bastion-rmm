@@ -1613,6 +1613,7 @@ tbody tr.row-link button, tbody tr.row-link a, tbody tr.row-link input[type="che
     max-height: 300px; overflow: auto; padding: 6px; display: flex; flex-direction: column; gap: 2px;
     background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 30px rgba(0, 0, 0, .35);
 }
+.install-modal .asg-combo-input { height: 40px; font-size: 14px; }
 .asg-combo-menu[hidden] { display: none; }
 .asg-combo-menu .asg-picker-opt { white-space: nowrap; }
 .asg-combo-menu mark { background: transparent; color: var(--brand-hi); font-weight: 700; }

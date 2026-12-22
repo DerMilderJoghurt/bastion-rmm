@@ -71,7 +71,7 @@
     }));
     const markSort = () => root.querySelectorAll('th[data-sort]').forEach(th => th.dataset.dir = th.dataset.sort === sort.key ? (sort.dir > 0 ? 'asc' : 'desc') : '');
     const title = (text, shown) => $('[data-live-title]').textContent = `${text} (${shown}${shown !== items.length ? ` von ${items.length}` : ''})`;
-    filter.addEventListener('input', () => render());
+    filter.addEventListener('input', () => { swFoot?.reset(); render(); });
     $('[data-live-refresh]').addEventListener('click', () => load(true));
 
     // ---- Software ----
@@ -81,6 +81,7 @@
     const appsWanted = root.dataset.apps === '1', windows = root.dataset.os === 'windows', canInstall = root.dataset.canInstall === '1';
     const MgrName = { winget: 'Winget', choco: 'Chocolatey', apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', brew: 'Homebrew', cask: 'Homebrew' };
     let apps = null;
+    const swFoot = kind === 'software' ? window.bastionPaging.footerAfter(root.querySelector('.table-scroll'), 'software', () => render()) : null;
     const norm = v => (v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     function appMatch(s) {
         if (!apps || s.scope === 'user') return null;
@@ -109,7 +110,7 @@
         if (q) list = list.filter(s => [s.name, s.publisher, s.version, s.user].some(v => (v || '').toLowerCase().includes(q)));
         if (scope) list = list.filter(s => s.scope === scope);
         title('Software', list.length);
-        rows.replaceChildren(...sortBy(list).map(s => {
+        rows.replaceChildren(...swFoot.slice(sortBy(list)).map(s => {
             const tr = el('tr');
             const name = el('td');
             name.append(el('span', 'sw-name', s.name));

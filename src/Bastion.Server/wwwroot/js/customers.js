@@ -37,11 +37,11 @@
         root.querySelectorAll('th[data-sort]').forEach(th => th.dataset.dir = th.dataset.sort === sort.key ? (sort.dir > 0 ? 'asc' : 'desc') : '');
         root.querySelector('[data-page="prev"]').disabled = page <= 1;
         root.querySelector('[data-page="next"]').disabled = page >= pages;
-        try { sessionStorage.setItem('bastion.customers', JSON.stringify({ q: $('[data-cust-search]').value, tag: $('[data-cust-tag]').value, sort, size: size() })); } catch { }
+        try { sessionStorage.setItem('bastion.customers', JSON.stringify({ q: $('[data-cust-search]').value, tag: $('[data-cust-tag]').value, sort })); } catch { }
     }
     try {
         const s = JSON.parse(sessionStorage.getItem('bastion.customers') || 'null');
-        if (s) { $('[data-cust-search]').value = s.q || ''; $('[data-cust-tag]').value = s.tag || ''; if (s.sort) sort = s.sort; if (s.size) $('[data-cust-size]').value = String(s.size); }
+        if (s) { $('[data-cust-search]').value = s.q || ''; $('[data-cust-tag]').value = s.tag || ''; if (s.sort) sort = s.sort; }
     } catch { }
     root.querySelectorAll('th[data-sort]').forEach(th => th.addEventListener('click', () => {
         const k = th.dataset.sort;
@@ -50,7 +50,7 @@
     }));
     $('[data-cust-search]').addEventListener('input', () => { page = 1; render(); });
     $('[data-cust-tag]').addEventListener('change', () => { page = 1; render(); });
-    $('[data-cust-size]').addEventListener('change', () => { page = 1; render(); });
+    window.bastionPaging.bindSelect($('[data-cust-size]'), 'customers', () => { page = 1; render(); });
     root.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => { page += b.dataset.page === 'next' ? 1 : -1; render(); }));
     render();
 })();

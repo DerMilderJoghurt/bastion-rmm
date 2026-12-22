@@ -338,3 +338,15 @@ public class ViewOnlyRelayTests
         Assert.Equal(6, all.Sent.Count);
     }
 }
+
+public class PageSizeTests
+{
+    [Theory]
+    [InlineData(25, 25)]
+    [InlineData(250, 250)]
+    [InlineData(0, 25)]
+    [InlineData(-5, 25)]
+    [InlineData(100000, 25)]
+    public void Clean_AllowsOnlyOfferedValues(int input, int expected)
+        => Assert.Equal(expected, Bastion.Server.Users.PageSizes.Clean(input));
+}

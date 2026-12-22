@@ -347,7 +347,7 @@
             @if (Model.Contacts.Count == 0) { <p class="block-empty">Noch keine Ansprechpartner hinterlegt.</p> }
             else
             {
-                <div class="table-scroll"><table class="devices cust-dev-table">
+                <div class="table-scroll"><table class="devices cust-dev-table" data-paged="contacts">
                     <thead><tr><th>Name</th><th>Position</th><th>Standort</th><th>E-Mail</th><th>Telefon</th><th>Mobil</th><th>Notiz</th>@if (Model.CanEdit) { <th></th> }</tr></thead>
                     <tbody>
                     @foreach (var k in Model.Contacts)
@@ -473,3 +473,4 @@
     </dialog>
 }
 <script src="~/js/customer.js" asp-append-version="true"></script>
+<script src="~/js/device-menu.js" asp-append-version="true"></script>
