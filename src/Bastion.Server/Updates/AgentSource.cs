@@ -14,9 +14,21 @@ namespace Bastion.Server.Updates;
 
 /// <summary>Woher neue Agent-Versionen kommen (Einstellungen → Agent-Version).</summary>
 /// <param name="PublicKey">Öffentlicher Ed25519-Schlüssel des Herausgebers (Base64). Ohne ihn holt Bastion nichts.</param>
+/// <param name="IntervalHours">Abstand der Suche, einer aus <see cref="Intervals"/>.</param>
 /// <param name="Skip">Bis zu dieser Version nichts holen: Der Benutzer hat sie gelöscht.</param>
-public sealed record AgentSourceSettings(bool Enabled, string Repository, string PublicKey, string? Skip = null)
+public sealed record AgentSourceSettings(bool Enabled, string Repository, string PublicKey, string? Skip = null, int IntervalHours = AgentSourceSettings.DefaultInterval)
 {
+    public const int DefaultInterval = 6;
+    /// <summary>Zur Auswahl stehende Abstände in Stunden.</summary>
+    public static IReadOnlyList<(int Hours, string Label)> Intervals { get; } =
+        [(1, "Jede Stunde"), (3, "Alle 3 Stunden"), (6, "Alle 6 Stunden"), (12, "Alle 12 Stunden"), (24, "Täglich"), (168, "Wöchentlich")];
+    public static bool IsInterval(int hours) => Intervals.Any(i => i.Hours == hours);
+
+    [JsonIgnore] public string IntervalLabel => Intervals.FirstOrDefault(i => i.Hours == IntervalHours).Label ?? $"Alle {IntervalHours} Stunden";
+
+    /// <summary>Ist die nächste Suche fällig? Auch eine von Hand gestartete zählt.</summary>
+    public bool IsDue(DateTimeOffset? last, DateTimeOffset now) => Active && (last is null || now - last >= TimeSpan.FromHours(Math.Max(1, IntervalHours)));
+
     public static AgentSourceSettings Default { get; } = new(true, AgentSource.DefaultRepository, AgentSource.DefaultPublicKey);
 
     [JsonIgnore] public bool HasKey => TryKey(PublicKey) is not null;
@@ -59,7 +71,8 @@ public sealed partial class AgentSource(
     public const string TagPrefix = "agent-v";
     public const string HttpClientName = "agent-source";
     private const string Key = "agent.source";
-    private static readonly TimeSpan Interval = TimeSpan.FromHours(6);
+    /// <summary>So oft wird geschaut, ob die Suche fällig ist. Ein neues Intervall gilt damit sofort.</summary>
+    private static readonly TimeSpan Tick = TimeSpan.FromMinutes(1);
 
     private readonly SemaphoreSlim _busy = new(1, 1);
     private volatile AgentSourceSettings _settings = AgentSourceSettings.Default;
@@ -108,10 +121,10 @@ public sealed partial class AgentSource(
         try
         {
             await Task.Delay(TimeSpan.FromMinutes(2), ct);
-            using var timer = new PeriodicTimer(Interval);
+            using var timer = new PeriodicTimer(Tick);
             do
             {
-                if (!Settings.Active) continue;
+                if (!Settings.IsDue(LastCheckUtc, DateTimeOffset.UtcNow)) continue;
                 try { await CheckAsync(ct); }
                 catch (AgentPackageException ex) { logger.LogWarning("Paketquelle: {Message}", ex.Message); }
             }

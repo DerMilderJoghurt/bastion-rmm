@@ -114,15 +114,16 @@ public sealed class AgentVersionModel(
         catch (AgentPackageException ex) { return Back(ex.Message, bad: true); }
     }
 
-    public async Task<IActionResult> OnPostSourceAsync(bool enabled, string? repository, string? publicKey, CancellationToken ct)
+    public async Task<IActionResult> OnPostSourceAsync(bool enabled, string? repository, string? publicKey, int interval, CancellationToken ct)
     {
         if (AgentSource.NormalizeRepository(repository) is not { } repo) return Back("Die Paketquelle nicht gespeichert: Bitte das GitHub-Repository als „name/repository“ angeben.", bad: true);
         var key = publicKey?.Trim() ?? "";
         if (key.Length > 0 && AgentSourceSettings.TryKey(key) is null) return Back("Die Paketquelle nicht gespeichert: Der Schlüssel ist kein öffentlicher Ed25519-Schlüssel (44 Zeichen, Base64).", bad: true);
+        if (!AgentSourceSettings.IsInterval(interval)) return Back("Die Paketquelle nicht gespeichert: Bitte ein Intervall aus der Liste wählen.", bad: true);
         var before = source.Settings;
         // Die Sperre für gelöschte Versionen gilt nur für die Quelle, aus der sie kamen.
-        await source.SaveAsync(db, new AgentSourceSettings(enabled, repo, key, repo == before.Repository ? before.Skip : null), ct);
-        await audit.WriteAsync("agentversion.source", null, $"{(enabled ? "ein" : "aus")}, {repo}{(key == before.PublicKey ? "" : ", Schlüssel geändert: " + (key.Length == 0 ? "keiner" : key))}", ct);
+        await source.SaveAsync(db, new AgentSourceSettings(enabled, repo, key, repo == before.Repository ? before.Skip : null, interval), ct);
+        await audit.WriteAsync("agentversion.source", null, $"{(enabled ? "ein" : "aus")}, {repo}, {source.Settings.IntervalLabel}{(key == before.PublicKey ? "" : ", Schlüssel geändert: " + (key.Length == 0 ? "keiner" : key))}", ct);
         return Back("Paketquelle gespeichert.");
     }
 

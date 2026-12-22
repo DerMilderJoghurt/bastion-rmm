@@ -105,7 +105,7 @@ Zum Steuern (Recht `bitlocker.manage`) schickt der Server die Aufträge `bl.stat
 
 Server und Agent haben eigene Versionen. Neue Agents gibt es auf drei Wegen, alle stehen unter **Einstellungen → Agent-Version**:
 
-- **Von GitHub:** Bastion sucht alle 6 Stunden in den Releases `agent-vX.Y.Z` dieses Repositorys und holt neue Versionen ab. Angenommen wird nur, was mit dem Schlüssel des Herausgebers signiert ist (Ed25519). Quelle und Schlüssel lassen sich ändern oder abschalten.
+- **Von GitHub:** Bastion sucht regelmäßig (einstellbar, sonst alle 6 Stunden) in den Releases `agent-vX.Y.Z` dieses Repositorys und holt neue Versionen ab. Angenommen wird nur, was mit dem Schlüssel des Herausgebers signiert ist (Ed25519). Quelle und Schlüssel lassen sich ändern oder abschalten.
 - **Aus dem Image:** Im Server-Image steckt immer ein Agent.
 - **Hochgeladen:** `scripts/build-agent-package.sh` baut ein Paket aus dem Quellcode und nennt die Prüfsumme, die man beim Hochladen einträgt.
 

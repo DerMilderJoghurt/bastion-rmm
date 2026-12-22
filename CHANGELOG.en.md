@@ -3,6 +3,13 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.61.0] - 2026-12-22
+
+Agent version: 0.57.0, Bastion Connect: 1.3.1
+
+### Added
+- **Search interval for new agents**: in the settings under "Agent-Version", "Paketquelle", choose how often Bastion checks GitHub, from every hour to weekly. The default remains every 6 hours.
+
 ## [0.60.0] - 2026-12-22
 
 Agent version: 0.57.0, Bastion Connect: 1.3.1

@@ -34,7 +34,7 @@
 <section class="card block av-source">
     <div>
         <h2 class="block-title">Paketquelle <span class="badge @sourceStyle">@sourceState</span></h2>
-        <p class="muted">Bastion sucht alle 6 Stunden in den Releases von <a href="https://github.com/@settings.Repository/releases" target="_blank" rel="noopener">github.com/@settings.Repository</a> nach neuen Agents und übernimmt nur, was der Herausgeber signiert hat.</p>
+        <p class="muted">Bastion sucht @(char.ToLower(settings.IntervalLabel[0]) + settings.IntervalLabel[1..]) in den Releases von <a href="https://github.com/@settings.Repository/releases" target="_blank" rel="noopener">github.com/@settings.Repository</a> nach neuen Agents und übernimmt nur, was der Herausgeber signiert hat.</p>
         @if (settings.Enabled && !settings.HasKey) { <p class="muted">Ohne den öffentlichen Schlüssel des Herausgebers holt Bastion nichts. Trag ihn unter „Einstellen“ ein.</p> }
         @if (source.LastError is not null) { <p class="av-error">@source.LastError</p> }
         @if (source.LastCheckUtc is { } last) { <p class="muted fine">Zuletzt gesucht @last.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</p> }
@@ -53,6 +53,9 @@
             <button type="button" class="icon-button" data-close aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
         <label class="check"><input type="checkbox" name="enabled" value="true" checked="@settings.Enabled" /> Regelmäßig nach neuen Agents suchen</label>
         <label class="field">GitHub-Repository<input type="text" name="repository" value="@settings.Repository" autocomplete="off" spellcheck="false" required /></label>
+        <label class="field">Suchen<select name="interval">
+            @foreach (var (hours, label) in Bastion.Server.Updates.AgentSourceSettings.Intervals) { <option value="@hours" selected="@(hours == settings.IntervalHours)">@label</option> }
+        </select></label>
         <label class="field">Öffentlicher Schlüssel des Herausgebers<input type="text" class="mono" name="publicKey" value="@settings.PublicKey" autocomplete="off" spellcheck="false" placeholder="44 Zeichen" /></label>
         <p>Wer den passenden privaten Schlüssel hat, kann Agents für alle deine Geräte anbieten. Ändere ihn nur, wenn du ihn vom Herausgeber selbst hast.</p>
         <div class="modal-actions">

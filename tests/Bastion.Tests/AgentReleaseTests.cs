@@ -184,6 +184,21 @@ public sealed class AgentReleaseTests : IDisposable
         Assert.True(new AgentSourceSettings(true, "a/b", Convert.ToBase64String(new byte[32])).Active);
     }
 
+    [Fact]
+    public void Suche_laeuft_im_eingestellten_Abstand()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var daily = AgentSourceSettings.Default with { IntervalHours = 24 };
+        Assert.True(daily.IsDue(null, now));
+        Assert.False(daily.IsDue(now.AddHours(-23), now));
+        Assert.True(daily.IsDue(now.AddHours(-24), now));
+        Assert.True((daily with { IntervalHours = 1 }).IsDue(now.AddHours(-23), now));
+        Assert.False((daily with { Enabled = false }).IsDue(null, now));
+        // Vor 0.61.0 gespeichert, ohne Intervall
+        Assert.Equal(6, JsonSerializer.Deserialize<AgentSourceSettings>("""{"Enabled":true,"Repository":"a/b","PublicKey":""}""")!.IntervalHours);
+        Assert.Equal([false, true, true], new[] { 2, 6, 168 }.Select(AgentSourceSettings.IsInterval));
+    }
+
     // ---- Agent ----
     [Theory]
     [InlineData("trial:ok\n", 0, null)]
