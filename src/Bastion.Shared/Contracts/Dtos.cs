@@ -169,8 +169,6 @@ public static class AgentActions
     /// <summary>So beginnt <see cref="AgentActionResult.Output"/>, wenn der Agent das Ergebnis später per ReportJobResult nachreicht.</summary>
     public const string JobPrefix = "job:";
 
-    /// <summary>Diesen Rechner als PC eines Technikers verknüpfen (ab 0.48.0), fragt am Bildschirm nach: Args userId, userName, code. Output: Windows-Konto.</summary>
-    public const string ConnectLink = "connect.link";
     /// <summary>Verknüpfung aufheben: Args userId.</summary>
     public const string ConnectUnlink = "connect.unlink";
     /// <summary>SSH, RDP oder VPN von diesem Rechner aus öffnen: Args userId, mode, ticket.</summary>
@@ -347,6 +345,10 @@ public sealed record PveGuestDto(string Id, int VmId, string Type, string Name, 
     long Mem, long MaxMem, long MaxDisk, long Uptime, bool Template, string? Lock, string? Tags);
 
 public sealed record PveSnapshotDto(string Name, string? Description, DateTimeOffset? Time, string? Parent, bool VmState);
+
+/// <summary>Wer mit einem Link aus dem Menü „VPN“ was aufbauen will (ab Agent 0.50.0). Mode: ssh, rdp, device, network.</summary>
+/// <param name="Label">Anzeigename der Verbindungsart.</param>
+public sealed record ConnectLinkInfo(string UserId, string UserName, string Mode, string Label, string Device);
 
 /// <summary>Kennung in <see cref="AgentActionResult.Output"/> von <see cref="AgentActions.ConnectOpen"/>.</summary>
 public static class OwnComputerResults

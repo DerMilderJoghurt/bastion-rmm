@@ -202,6 +202,11 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("os_version");
 
+                    b.Property<string>("PublicIp")
+                        .HasMaxLength(45)
+                        .HasColumnType("character varying(45)")
+                        .HasColumnName("public_ip");
+
                     b.Property<DateTimeOffset?>("RemovalRequestedUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("removal_requested_utc");

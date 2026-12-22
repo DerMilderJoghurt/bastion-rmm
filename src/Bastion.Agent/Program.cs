@@ -9,6 +9,8 @@ switch (args.FirstOrDefault())
 {
     case DesktopHelper.Command:
         return DesktopHelper.Run(args);
+    case Bastion.Agent.Channels.LinkHandler.Command:
+        return Bastion.Agent.Channels.LinkHandler.Run(args);
     case AgentUpdater.VersionCommand:
         Console.WriteLine(InventoryCollector.AgentVersion);
         return 0;
@@ -52,6 +54,7 @@ builder.Services.PostConfigure<AgentOptions>(o =>
 
 builder.Services.AddSingleton(PlatformInfoFactory.Create());
 builder.Services.AddSingleton<InventoryCollector>();
+builder.Services.AddSingleton<PublicIpLookup>();
 builder.Services.AddSingleton<AgentStateStore>();
 builder.Services.AddSingleton<ServerCertificateValidator>();
 builder.Services.AddHttpClient<RegistrationClient>()
@@ -66,6 +69,7 @@ if (OperatingSystem.IsWindows())
 else
     builder.Services.AddSingleton<IHelperLauncher, ChildProcessLauncher>();
 builder.Services.AddHostedService<AgentConnectionService>();
+builder.Services.AddHostedService<Bastion.Agent.Channels.LinkHandler>();
 
 builder.Build().Run();
 return 0;

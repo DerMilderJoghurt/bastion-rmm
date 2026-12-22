@@ -12,7 +12,7 @@ public sealed partial class DetailsModel
     public bool CanVpnDevice { get; private set; }
     public bool CanVpnNetwork { get; private set; }
 
-    /// <summary>Stellt ein Ticket aus. Mit <paramref name="via"/> bekommt es der Agent auf dem eigenen PC, sonst die Seite: Der Link öffnet „Bastion Connect“ auf dem PC, alles Weitere läuft dort.</summary>
+    /// <summary>Stellt ein Ticket aus. Der Link damit öffnet auf dem PC den Agent oder „Bastion Connect“, je nachdem, was dort ist. Kennt der Browser den Agent schon, bekommt der es mit <paramref name="via"/> direkt.</summary>
     public async Task<IActionResult> OnPostConnectAsync(Guid id, string? mode, string? user, int? port, Guid? via, CancellationToken ct)
     {
         if (!ConnectModes.IsValid(mode)) return BadRequest();

@@ -30,6 +30,8 @@ public sealed class AgentEntity : Customers.IMaintainable
     /// <summary>Server: Warnung und Störung zeigen, wenn er ohne Ankündigung fehlt (ab 0.47.0).</summary>
     public bool OfflineMonitoring { get; set; } = true;
     public string? LastRemoteIp { get; set; }
+    /// <summary>Vom Agent erfragte öffentliche IPv4, wenn <see cref="LastRemoteIp"/> keine ist (ab 0.51.0).</summary>
+    public string? PublicIp { get; set; }
 
     /// <summary>
     /// Gesetzt, wenn das Gerät entfernt und der Agent deinstalliert werden soll. Der Agent bekommt den

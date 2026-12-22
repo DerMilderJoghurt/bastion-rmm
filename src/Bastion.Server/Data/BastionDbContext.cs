@@ -61,6 +61,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.CpuModel).HasMaxLength(255);
             e.Property(x => x.AgentVersion).HasMaxLength(64);
             e.Property(x => x.LastRemoteIp).HasMaxLength(64);
+            e.Property(x => x.PublicIp).HasMaxLength(45);
             e.Property(x => x.Manufacturer).HasMaxLength(128);
             e.Property(x => x.Model).HasMaxLength(128);
             e.Property(x => x.SerialNumber).HasMaxLength(128);

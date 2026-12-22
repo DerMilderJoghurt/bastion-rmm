@@ -1,5 +1,5 @@
 // SSH, RDP und VPN vom eigenen PC aus (ab 0.49.0). Aufgebaut wird die Verbindung vom Agent auf dem eigenen PC oder,
-// wenn dort keiner ist, vom Programm „Bastion Connect“. Womit, merkt sich der Browser: Er steht ja auf diesem PC.
+// wenn dort keiner ist, vom Programm „Bastion Connect“. Wer zuständig ist, zeigt ein Link: Er geht auf diesem PC auf.
 (() => {
     'use strict';
     const Labels = { ssh: 'SSH', rdp: 'RDP', device: 'VPN zum Gerät', network: 'VPN ins Agent-Netzwerk' };
@@ -58,91 +58,60 @@
         user.focus();
     }
 
-    // ---- Womit verbinden? ----
-    function choose(target) {
-        const way = read(WayKey);
-        if (way) connect(target, way); else pickWay(target);
-    }
-    async function pickWay(target, note) {
-        const heading = target ? 'Von welchem PC aus?' : 'Bastion Connect';
+    // ---- Eigene PCs ----
+    /** Welcher PC das ist, zeigt der Link: Er geht dort auf, wo der Browser läuft. Danach merkt sich der Browser den Agent. */
+    const choose = target => connect(target, read(WayKey)?.agent ? read(WayKey) : null);
+    async function manage(note) {
+        const heading = 'Bastion Connect';
         const mine = show(heading, [busy('Lade deine PCs …')], [cancel()]);
         let list;
         try { list = await getJson('/api/connect/computers'); }
         catch (e) { if (mine === job) show(heading, [text(e.message, 'error')], [cancel('Schließen')]); return; }
         if (mine !== job) return;
-        const use = way => { store(WayKey, way); updateWayLabels(); if (target) connect(target, way); else dialog.close(); };
         const content = [];
         if (note) content.push(text(note, 'error'));
-        content.push(text('Wähle den PC, an dem du gerade sitzt. Dieser Browser merkt sich die Auswahl.'));
-        const rows = el('div', 'connect-pcs');
-        const row = (c, act) => {
-            const r = el('div', 'connect-pc'), info = el('div');
-            info.append(el('strong', '', c.name), el('small', '', [c.customer, c.linked ? c.account : c.user, c.near && !c.linked ? 'gleicher Anschluss wie du' : null].filter(Boolean).join(' · ')));
-            r.append(info, ...act); return r;
-        };
-        const linked = list.computers.filter(c => c.linked), others = list.computers.filter(c => !c.linked && c.id !== target?.id);
-        for (const c of linked) {
-            const pick = button(c.online ? 'Verwenden' : 'Offline', 'small', () => use({ agent: c.id, name: c.name })); pick.disabled = !c.online;
-            rows.append(row(c, [button('Verknüpfung aufheben', 'secondary small', async () => {
-                await fetch(`/api/connect/computers/${c.id}/unlink`, { method: 'POST' });
-                if (read(WayKey)?.agent === c.id) { store(WayKey, null); updateWayLabels(); }
-                pickWay(target);
-            }), pick]));
+        content.push(text('Klicke am Gerät im Menü „VPN“ auf den gewünschten Punkt. Bastion erkennt deinen PC dann von selbst. Beim ersten Mal fragt der PC einmal nach, ob du das warst.'));
+        if (list.computers.length) {
+            const rows = el('div', 'connect-pcs');
+            for (const c of list.computers) {
+                const r = el('div', 'connect-pc'), info = el('div');
+                info.append(el('strong', '', c.name), el('small', '', [c.customer, c.account, c.online ? null : 'offline'].filter(Boolean).join(' · ')));
+                r.append(info, button('Entfernen', 'secondary small', async () => {
+                    const res = await fetch(`/api/connect/computers/${c.id}/unlink`, { method: 'POST' }).catch(() => null);
+                    if (read(WayKey)?.agent === c.id) { store(WayKey, null); updateWayLabels(); }
+                    manage(res?.ok ? null : 'Der PC ließ sich nicht entfernen.');
+                }));
+                rows.append(r);
+            }
+            content.push(el('strong', '', 'Deine PCs mit Agent'), rows);
         }
-        const extra = all => {
-            const near = others.filter(c => c.near), shown = all || !near.length ? others : near;
-            const nodes = shown.map(c => row(c, [button('Das ist mein PC', 'small', () => link(target, c, use))]));
-            if (shown.length < others.length) nodes.push(button('Weitere PCs zeigen', 'secondary small', e => { e.target.remove(); rows.querySelectorAll('[data-other]').forEach(n => n.remove()); add(true); }));
-            return nodes;
-        };
-        const add = all => rows.append(...extra(all).map(n => { n.dataset.other = ''; return n; }));
-        add(false);
-        if (rows.childElementCount) content.push(rows);
-        else content.push(text('Bisher ist kein passender Windows-PC mit aktuellem Agent online.', 'muted'));
         const program = el('div', 'connect-program');
-        program.append(el('strong', '', 'Kein Agent auf deinem PC?'), text('Dann übernimmt das kleine Programm „Bastion Connect“ für Windows die Verbindung.'));
-        const choices = el('div', 'connect-choices');
-        if (list.setup) choices.append(setupLink('secondary small'));
-        if (target || !read(WayKey)?.program) choices.append(button(target ? 'Ist installiert, verwenden' : 'Ist installiert, ab jetzt verwenden', 'secondary small', () => use({ program: true })));
-        program.append(choices);
-        if (!list.setup) program.append(text('Das Setup fehlt in diesem Server-Image.', 'muted'));
+        program.append(el('strong', '', 'Kein Agent auf deinem PC?'), text('Dann übernimmt das kleine Programm „Bastion Connect“ für Windows die Verbindung.'),
+            list.setup ? setupLink('secondary small') : text('Das Setup fehlt in diesem Server-Image.', 'muted'));
         content.push(program);
-        show(heading, content, [cancel(target ? 'Abbrechen' : 'Schließen')]);
-    }
-    async function link(target, computer, use) {
-        const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, '0');
-        const mine = show(`${computer.name} verknüpfen`, [
-            text('Auf dem PC erscheint jetzt eine Rückfrage. Bestätige sie dort mit „Ja“, wenn derselbe Code angezeigt wird. Das ist nur einmal nötig.'),
-            el('div', 'connect-code', code), busy('Warte auf deine Bestätigung am PC …')], [cancel()]);
-        let r;
-        try {
-            const res = await fetch(`/api/connect/computers/${computer.id}/link`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
-            r = res.ok ? await res.json() : { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
-        } catch { r = { ok: false, message: 'Bastion ist nicht erreichbar.' }; }
-        if (mine !== job) return;
-        if (r.ok) use({ agent: computer.id, name: computer.name }); else pickWay(target, r.message);
+        show(heading, content, [cancel('Schließen')]);
     }
 
     // ---- Verbinden ----
     async function connect(target, way) {
         const heading = `${Labels[target.mode]}${target.mode === 'network' ? ' über' : target.mode === 'device' ? '' : ' zu'} ${target.name}`.replace('zum Gerät ', 'zu ');
-        const other = () => button(way.agent ? 'Anderer PC' : 'Anderer Weg', 'secondary', () => pickWay(target));
-        const mine = show(heading, [busy(way.agent ? `Der Agent auf ${way.name} baut die Verbindung auf …` : 'Bastion Connect wird geöffnet …')], [cancel()]);
+        const mine = show(heading, [busy(way ? `Der Agent auf ${way.name} baut die Verbindung auf …` : 'Dein PC wird erkannt …'), ...(way ? [] : [text('Fragt der Browser nach, erlaube ihm, den Link zu öffnen.', 'muted')])], [cancel()]);
         const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
         const fields = new URLSearchParams({ mode: target.mode, __RequestVerificationToken: token });
         if (target.user) fields.set('user', target.user);
         if (target.port) fields.set('port', target.port);
-        if (way.agent) fields.set('via', way.agent);
+        if (way) fields.set('via', way.agent);
         let r;
         try {
             const res = await fetch(`/devices/${target.id}?handler=Connect`, { method: 'POST', body: fields });
             r = res.ok && !res.redirected ? await res.json() : { ok: false, message: res.ok || res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
         } catch { r = { ok: false, message: 'Bastion ist nicht erreichbar.' }; }
         if (mine !== job) { if (r.ok) stop(r.id); return; }
-        const retry = () => button('Noch einmal', '', () => connect(target, way));
+        const retry = (cls = '') => button('Noch einmal', cls, () => connect(target, null));
         if (!r.ok) {
-            if (r.choose) { store(WayKey, null); updateWayLabels(); pickWay(target, r.message); return; }
-            show(heading, [text(r.message, 'error')], [other(), cancel('Schließen')]); return;
+            // PC nicht mehr verknüpft oder sein Agent offline: neu erkennen.
+            if (r.choose && way) { store(WayKey, null); updateWayLabels(); connect(target, null); return; }
+            show(heading, [text(r.message, 'error')], [cancel('Schließen')]); return;
         }
         if (r.url) location.href = r.url;
         const began = Date.now();
@@ -153,14 +122,19 @@
             let s;
             try { s = await getJson(`/api/connect/${r.id}`); } catch { continue; }
             if (view !== job) break;
+            if (s.computer?.allowed && !way) { way = { agent: s.computer.id, name: s.computer.name }; store(WayKey, way); updateWayLabels(); }
             if (s.state === 'connected') { refresh(); render('connected', connected(s), [button('Trennen', 'secondary', async () => { await stop(r.id); dialog.close(); refresh(); }), cancel('Schließen')]); }
-            else if (s.state === 'error') { render('error', [text(s.message || 'Die Verbindung ist fehlgeschlagen.', 'error')], [other(), retry(), cancel('Schließen')]); return; }
+            else if (s.state === 'error') { render('error', [text(s.message || 'Die Verbindung ist fehlgeschlagen.', 'error')], [...(way ? [] : [setupLink('secondary')]), retry(), cancel('Schließen')]); return; }
             else if (s.state === 'ended') { refresh(); render('ended', [text(s.message || 'Getrennt.')], [retry(), cancel('Schließen')]); return; }
-            else if (s.state === 'waiting' && !way.agent && !offered && Date.now() - began > 6000) {
+            else if (s.state === 'waiting' && s.computer && !s.computer.allowed)
+                render('ask', [busy(`Bestätige die Rückfrage auf ${s.computer.name} …`), text('Das ist nur beim ersten Mal nötig.', 'muted')], [cancel()]);
+            else if (s.state === 'waiting' && s.computer) render('agent', [busy(`Der Agent auf ${s.computer.name} baut die Verbindung auf …`)], [cancel()]);
+            else if (s.state === 'connecting') render('connecting', [busy('Verbindung wird aufgebaut …')], [cancel()]);
+            else if (s.state === 'waiting' && !way && !offered && Date.now() - began > 8000) {
                 offered = true;
-                render('setup', [text('Hat sich nichts geöffnet? Dann fehlt Bastion Connect auf diesem PC.'),
+                render('setup', [text('Hat sich nichts geöffnet? Dann gibt es auf diesem PC keinen aktuellen Agent und kein Bastion Connect.'),
                     text('Lade das Setup herunter und führe es aus. Es fragt einmal nach Administratorrechten. Das Programm ist noch nicht signiert, deshalb zeigt Windows eine Warnung: „Weitere Informationen“, dann „Trotzdem ausführen“.', 'muted')],
-                    [other(), setupLink(), retry()]);
+                    [cancel(), retry('secondary'), setupLink()]);
             }
         }
         // Dialog vorher geschlossen: Was noch nicht steht, wird abgebrochen. Eine stehende Verbindung läuft weiter.
@@ -211,14 +185,14 @@
 
     const updateWayLabels = () => {
         const way = read(WayKey);
-        document.querySelectorAll('[data-connect-way]').forEach(n => { n.textContent = way?.agent ? `Von ${way.name} aus` : way ? 'Mit Bastion Connect' : 'Eigenen PC wählen'; });
+        document.querySelectorAll('[data-connect-way]').forEach(n => { n.textContent = way?.agent ? `Von ${way.name} aus` : 'Bastion Connect'; });
     };
     updateWayLabels();
     document.addEventListener('click', e => {
         const b = e.target.closest?.('[data-connect], [data-connect-pick]');
         if (!b || b.disabled) return;
         b.closest('details.menu')?.removeAttribute('open');
-        if (b.matches('[data-connect-pick]')) { pickWay(null); return; }
+        if (b.matches('[data-connect-pick]')) { manage(); return; }
         const d = b.closest('[data-popup-device]').dataset;
         start(d.popupDevice, d.popupName, b.dataset.connect);
     });

@@ -31,6 +31,7 @@ public static class SearchEndpoint
                     .Where(a => EF.Functions.ILike(a.Hostname, like, "\\")
                                 || (a.LastUser != null && EF.Functions.ILike(a.LastUser, like, "\\"))
                                 || (a.SerialNumber != null && EF.Functions.ILike(a.SerialNumber, like, "\\"))
+                                || (a.PublicIp != null && EF.Functions.ILike(a.PublicIp, like, "\\"))
                                 || (a.LastRemoteIp != null && EF.Functions.ILike(a.LastRemoteIp, like, "\\")))
                     .OrderBy(a => a.Hostname).Take(PerKind)
                     .Select(a => new { a.Id, a.Hostname, a.OsDescription, Customer = a.Site != null ? a.Site.Customer!.Name : null, Site = a.Site != null ? a.Site.Name : null })

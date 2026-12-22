@@ -44,6 +44,8 @@ public sealed record ConnectRoute(string Remote, string Local);
 /// <summary>Auftrag an das Programm, erste Nachricht über den WebSocket.</summary>
 public sealed record ConnectConfig(string Mode, string Device, string DeviceId, int Port, string? User);
 
+public sealed record ConnectComputer(Guid Id, string Name, bool Allowed);
+
 public sealed partial class ConnectSession
 {
     public required Guid Id { get; init; }
@@ -63,6 +65,22 @@ public sealed partial class ConnectSession
     public ConnectClientState? Client { get; private set; }
     public string? Message { get; private set; }
     public DateTimeOffset? FinishedUtc { get; private set; }
+
+    /// <summary>PC mit Agent, auf dem der Link aufging (ab 0.51.0). Allowed: Dort wurde zugestimmt, jetzt oder früher.</summary>
+    public ConnectComputer? Computer { get; private set; }
+
+    /// <summary>Der erste PC gewinnt, danach nimmt die Verbindung keinen anderen mehr an.</summary>
+    internal bool TryOpenOn(Guid computer, string name)
+    {
+        lock (Ended)
+        {
+            if (Computer is not null || State != "waiting") return false;
+            Computer = new ConnectComputer(computer, name, false);
+            return true;
+        }
+    }
+
+    internal void Allow() => Computer = Computer! with { Allowed = true };
     internal CancellationTokenSource Ended { get; } = new();
 
     private int _claimed;
@@ -119,13 +137,15 @@ public sealed class ConnectStore(TimeProvider time)
         return session;
     }
 
-    public ConnectSession? Claim(string? ticket)
+    public ConnectSession? Claim(string? ticket) => ByTicket(ticket) is { } match && match.TryClaim() ? match : null;
+
+    /// <summary>Ticket nachschlagen, ohne es zu verbrauchen.</summary>
+    public ConnectSession? ByTicket(string? ticket)
     {
         Cleanup();
         if (string.IsNullOrEmpty(ticket)) return null;
         var given = Encoding.UTF8.GetBytes(ticket);
-        var match = _sessions.Values.FirstOrDefault(s => !s.Finished && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(s.Ticket), given));
-        return match is not null && match.TryClaim() ? match : null;
+        return _sessions.Values.FirstOrDefault(s => !s.Finished && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(s.Ticket), given));
     }
 
     public ConnectSession? Find(Guid id, Guid? userId)

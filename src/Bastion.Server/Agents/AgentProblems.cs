@@ -28,7 +28,7 @@ public static class AgentProblems
         "UpdateManager" => "Updates",
         "InstallJobs" => "Installation",
         "AgentStateStore" => "Zugangsdaten",
-        "OwnComputer" => "VPN",
+        "OwnComputer" or "LinkHandler" => "VPN",
         _ => "Agent",
     };
 }

@@ -1,5 +1,6 @@
 using Bastion.Server.Auth;
 using Bastion.Server.Data;
+using Bastion.Server.Remote;
 using Bastion.Server.Users;
 using Bastion.Server.Updates;
 using Bastion.Shared.Contracts;
@@ -18,6 +19,8 @@ public sealed class AgentHub(
     AgentUpdateOffers updateOffers,
     AgentToolCatalog toolCatalog,
     AuditLog audit,
+    ConnectLauncher connect,
+    PublicIpSettings publicIp,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
 {
     private const int MaxText = 255;
@@ -208,8 +211,19 @@ public sealed class AgentHub(
             await Clients.Caller.OfferTools(tools);
         }
         // Eigene PCs von Technikern halten „Bastion Connect“ aktuell.
-        if (offer is null && await db.UserComputers.AnyAsync(c => c.AgentId == id) && toolCatalog.Offer(AgentToolCatalog.Connect, inventory.RuntimeIdentifier) is { } connect)
-            await Clients.Caller.OfferTools([connect]);
+        if (offer is null && await db.UserComputers.AnyAsync(c => c.AgentId == id) && toolCatalog.Offer(AgentToolCatalog.Connect, inventory.RuntimeIdentifier) is { } tool)
+            await Clients.Caller.OfferTools([tool]);
+
+        if (publicIp.Enabled && AgentFeatures.Supports(inventory.AgentVersion, AgentFeatures.PublicIpMinVersion)
+            && DeviceOverview.PublicIpOf(Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString()) is null)
+            await Clients.Caller.FindPublicIp();
+    }
+
+    public async Task ReportPublicIp(string ip)
+    {
+        if (!publicIp.Enabled || DeviceOverview.PublicIpOf(ip) is not { } address || address.Contains(':')) return;
+        var id = AgentId;
+        await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.PublicIp, address));
     }
 
     /// <summary>Das Gerät fährt kontrolliert herunter oder startet neu: kein Ausfall (ab 0.47.0).</summary>
@@ -224,6 +238,10 @@ public sealed class AgentHub(
         if (await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id) is { } agent)
             await audit.WriteAsAsync(null, AuditLog.AgentActor, kind == ShutdownKind.Restart ? "agent.restarting" : "agent.shutdown", agent);
     }
+
+    public Task<ConnectLinkInfo?> ConnectLinkOpened(string ticket) => connect.OpenedAsync(ticket, AgentId, db, Context.ConnectionAborted);
+
+    public Task ConnectLinkAnswered(string ticket, string? account, string? error) => connect.AnsweredAsync(ticket, account, error, AgentId, db, audit);
 
     public async Task ConfirmUninstall()
     {

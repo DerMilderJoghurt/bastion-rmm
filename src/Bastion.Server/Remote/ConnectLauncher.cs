@@ -1,6 +1,7 @@
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
 using Bastion.Server.Updates;
+using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +10,7 @@ namespace Bastion.Server.Remote;
 
 /// <summary>Ist auf dem PC des Technikers ein Agent, baut der die Verbindung auf und das Zusatzprogramm muss nicht installiert werden.</summary>
 public sealed class ConnectLauncher(AgentActionService actions, AgentToolCatalog tools, IHubContext<AgentHub, IAgentHubClient> hub,
-    IServiceScopeFactory scopes, ILogger<ConnectLauncher> logger)
+    IServiceScopeFactory scopes, ConnectStore store, ILogger<ConnectLauncher> logger)
 {
     /// <summary>Server scheiden aus: Dort arbeiten mehrere Personen, das VPN gälte für alle.</summary>
     public static bool CanBeOwnComputer(AgentEntity a)
@@ -19,6 +20,48 @@ public sealed class ConnectLauncher(AgentActionService actions, AgentToolCatalog
     {
         if (tools.Offer(AgentToolCatalog.Connect, "win-x64") is { } offer)
             await hub.Clients.Group(AgentHub.GroupFor(agentId)).OfferTools([offer]);
+    }
+
+    /// <summary>
+    /// Ein Link ging auf einem PC mit Agent auf (ab 0.51.0): Dort sitzt der Benutzer. Der Agent fragt beim ersten Mal selbst
+    /// nach, der Server prüft vorher, ob dieser PC überhaupt in Frage kommt.
+    /// </summary>
+    public async Task<ConnectLinkInfo?> OpenedAsync(string ticket, Guid computer, BastionDbContext db, CancellationToken ct)
+    {
+        if (store.ByTicket(ticket) is not { } session) return null;
+        var pc = await db.Agents.AsNoTracking().Include(a => a.Site).FirstOrDefaultAsync(a => a.Id == computer, ct);
+        if (pc is null || !session.TryOpenOn(computer, pc.Hostname)) return null;
+        var access = new EffectiveAccess(await UserAccess.LoadGrantsAsync(db, session.UserId, ct));
+        var refused = computer == session.AgentId ? "Das ist der PC, an dem du gerade sitzt."
+            : !CanBeOwnComputer(pc) ? $"Von {pc.Hostname} aus geht das nicht, nötig ist ein Windows-PC (x64)."
+            : !access.Has(Permissions.DevicesView, pc.Site?.CustomerId) ? "Der Agent auf diesem PC gehört zu einem Kunden, den du in Bastion nicht sehen darfst. Nimm hier „Bastion Connect“." : null;
+        if (refused is null) return new ConnectLinkInfo(session.UserId.ToString(), session.UserName, session.Mode, ConnectModes.Label(session.Mode), session.DeviceName);
+        session.Finish("error", refused);
+        return null;
+    }
+
+    public async Task AnsweredAsync(string ticket, string? account, string? error, Guid computer, BastionDbContext db, AuditLog audit)
+    {
+        if (store.ByTicket(ticket) is not { } session || session.Computer?.Id != computer) return;
+        var pc = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == computer);
+        if (pc is null) return;
+        if (string.IsNullOrWhiteSpace(account))
+        {
+            var message = string.IsNullOrWhiteSpace(error) ? "Dein PC konnte die Verbindung nicht starten." : error.Length > 300 ? error[..300] : error;
+            if (!session.Computer.Allowed) await audit.WriteAsAsync(session.UserId, session.UserName, "connect.link", pc, error: message);
+            session.Finish("error", message);
+            return;
+        }
+        if (account.Length > 256) account = account[..256];
+        if (!await db.UserComputers.AnyAsync(c => c.UserId == session.UserId && c.AgentId == computer && c.Account == account))
+        {
+            await db.UserComputers.Where(c => c.UserId == session.UserId && c.AgentId == computer).ExecuteDeleteAsync();
+            db.UserComputers.Add(new UserComputerEntity { UserId = session.UserId, AgentId = computer, Account = account, ConfirmedUtc = DateTimeOffset.UtcNow });
+            await db.SaveChangesAsync();
+            await audit.WriteAsAsync(session.UserId, session.UserName, "connect.link", pc, account);
+        }
+        session.Allow();
+        await OfferToolAsync(computer);
     }
 
     /// <summary>Läuft im Hintergrund weiter, die Seite fragt den Stand der Verbindung ab.</summary>

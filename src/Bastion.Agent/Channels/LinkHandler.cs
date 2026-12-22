@@ -1,0 +1,178 @@
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using Bastion.Agent.Remote.Windows;
+using Microsoft.Win32;
+
+namespace Bastion.Agent.Channels;
+
+/// <summary>
+/// Öffnet Bastion-Links (bastion-connect://…) auf diesem PC (ab 0.50.0). So findet Bastion von selbst heraus, an welchem
+/// PC jemand sitzt: Der Browser startet dieselbe Programmdatei mit <see cref="Command"/>, sie reicht den Link an den Dienst
+/// weiter, und der meldet sich damit beim Server. Ist „Bastion Connect“ installiert, behält es die Links.
+/// </summary>
+public sealed class LinkHandler(OwnComputer ownComputer, ILogger<LinkHandler> logger) : BackgroundService
+{
+    public const string Command = "open-link";
+    private const string PipeName = "bastion-agent-link", SchemeKey = @"SOFTWARE\Classes\" + ConnectLink.Scheme;
+    private const int MaxLink = 2048;
+    private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(1);
+
+    // ---- Aufruf durch den Browser, läuft mit den Rechten des Benutzers ----
+    public static int Run(string[] args)
+    {
+        if (OperatingSystem.IsWindows()) ShowWindow(GetConsoleWindow(), 0);
+        if (args.ElementAtOrDefault(1) is not { Length: > 0 and <= MaxLink } link) return 2;
+        try
+        {
+            using var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut, PipeOptions.None, TokenImpersonationLevel.Identification);
+            pipe.Connect(5_000);
+            // Den Link bekommt nur der Dienst, kein Programm eines anderen Benutzers, das sich unter dem Namen anmeldet.
+            if (OperatingSystem.IsWindows() && !(GetNamedPipeServerSessionId(pipe.SafePipeHandle, out var session) && session == 0)) return 3;
+            pipe.Write(Encoding.UTF8.GetBytes(link + "\n"));
+            pipe.Flush();
+            _ = pipe.ReadByte(); // bis der Dienst gelesen hat
+            return 0;
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or UnauthorizedAccessException) { return 1; }
+    }
+
+    // ---- Dienst ----
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!IsSupported()) return;
+        var registration = RegisterLoopAsync(stoppingToken);
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await using var pipe = CreatePipe();
+                await pipe.WaitForConnectionAsync(stoppingToken);
+                var link = await ReadAsync(pipe, stoppingToken);
+                var session = SessionOf(pipe);
+                pipe.WriteByte(1);
+                if (link is not null && session is { } id) _ = ownComputer.OpenLinkAsync(link, id);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+            catch (OperationCanceledException) { } // Gegenstelle hat nichts geschickt
+            catch (Exception ex)
+            {
+                logger.LogDebug(ex, "Bastion-Link nicht angenommen");
+                await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken).ContinueWith(_ => { }, CancellationToken.None);
+            }
+        }
+        await registration;
+    }
+
+    /// <summary>Nur Windows-PCs: Auf einem Server arbeiten mehrere Personen, das VPN gälte für alle.</summary>
+    private static bool IsSupported()
+    {
+#if DEBUG
+        if (!OperatingSystem.IsWindows()) return true; // Ablauf ohne Windows ausprobieren
+#endif
+        if (!OperatingSystem.IsWindows() || RuntimeInformation.OSArchitecture != Architecture.X64) return false;
+        using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+        return string.Equals(key?.GetValue("InstallationType") as string, "Client", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task<string?> ReadAsync(Stream pipe, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(5));
+        var buffer = new byte[MaxLink + 1];
+        var length = 0;
+        while (length < buffer.Length)
+        {
+            var read = await pipe.ReadAsync(buffer.AsMemory(length), limit.Token);
+            if (read == 0) return null;
+            length += read;
+            if (Array.IndexOf(buffer, (byte)'\n', 0, length) is >= 0 and var end) return Encoding.UTF8.GetString(buffer, 0, end);
+        }
+        return null;
+    }
+
+    private static NamedPipeServerStream CreatePipe()
+    {
+        const PipeOptions pipeOptions = PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance;
+        return OperatingSystem.IsWindows()
+            ? CreateWindowsPipe(pipeOptions)
+            : new NamedPipeServerStream(PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, pipeOptions);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static NamedPipeServerStream CreateWindowsPipe(PipeOptions pipeOptions)
+    {
+        var security = new PipeSecurity();
+        security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), PipeAccessRights.FullControl, AccessControlType.Allow));
+        // Nur wer an diesem PC angemeldet ist, nicht über das Netz.
+        security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.InteractiveSid, null), PipeAccessRights.ReadWrite, AccessControlType.Allow));
+        return NamedPipeServerStreamAcl.Create(PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, pipeOptions, MaxLink, 16, security);
+    }
+
+    private static uint? SessionOf(NamedPipeServerStream pipe)
+        => !OperatingSystem.IsWindows() ? 0 : GetNamedPipeClientSessionId(pipe.SafePipeHandle, out var id) && id != 0 ? id : null;
+
+    // ---- Windows: Zuständigkeit für die Links ----
+    private async Task RegisterLoopAsync(CancellationToken ct)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        while (!ct.IsCancellationRequested)
+        {
+            try { Register(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { logger.LogWarning("Bastion-Links lassen sich nicht einrichten: {Message}", ex.Message); }
+            await Task.Delay(CheckInterval, ct).ContinueWith(_ => { }, CancellationToken.None);
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void Register()
+    {
+        if (Environment.ProcessPath is not { } exe || !IsAgent(exe)) return;
+        var command = $"\"{exe}\" {Command} \"%1\"";
+        var current = CurrentCommand();
+        if (current == command || (current is not null && !IsAgent(current))) return; // „Bastion Connect“ hat Vorrang
+        using var key = Registry.LocalMachine.CreateSubKey(SchemeKey, writable: true);
+        key.SetValue("", "URL:Bastion Connect");
+        key.SetValue("URL Protocol", "");
+        using var open = key.CreateSubKey(@"shell\open\command", writable: true);
+        open.SetValue("", command);
+    }
+
+    /// <summary>Beim Deinstallieren des Agents aufräumen, aber nur den eigenen Eintrag.</summary>
+    public static void Unregister()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        if (CurrentCommand() is { } current && IsAgent(current)) Registry.LocalMachine.DeleteSubKeyTree(SchemeKey, throwOnMissingSubKey: false);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static string? CurrentCommand()
+    {
+        using var key = Registry.LocalMachine.OpenSubKey(SchemeKey + @"\shell\open\command");
+        return key?.GetValue("") as string is { Length: > 0 } s ? s : null;
+    }
+
+    internal static bool IsAgent(string command) => command.Contains(@"\bastion-agent.exe", StringComparison.OrdinalIgnoreCase);
+
+    [DllImport("kernel32.dll")] private static extern IntPtr GetConsoleWindow();
+    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetNamedPipeServerSessionId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint session);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetNamedPipeClientSessionId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint session);
+}
+
+/// <summary>Link aus dem Menü „VPN“: bastion-connect://open?server=…&amp;mode=…&amp;ticket=…</summary>
+public static class ConnectLink
+{
+    public const string Scheme = "bastion-connect";
+
+    /// <summary>Nur das Ticket zählt. Was damit geht, sagt der Server, bei dem dieser Agent angemeldet ist.</summary>
+    public static string? TicketOf(string link)
+    {
+        if (!Uri.TryCreate(link, UriKind.Absolute, out var uri) || uri.Scheme != Scheme || (uri.Host + uri.AbsolutePath).Trim('/') != "open") return null;
+        var ticket = uri.Query.TrimStart('?').Split('&').Where(p => p.StartsWith("ticket=", StringComparison.Ordinal)).Select(p => p[7..]).FirstOrDefault();
+        return ticket is { Length: 64 } && ticket.All(char.IsAsciiHexDigitLower) ? ticket : null;
+    }
+}

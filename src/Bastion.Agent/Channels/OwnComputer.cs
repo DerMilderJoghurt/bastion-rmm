@@ -6,6 +6,7 @@ using Bastion.Agent.Remote.Windows;
 using Bastion.Agent.Services;
 using Bastion.Agent.Updates;
 using Bastion.Shared.Contracts;
+using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.Options;
 
 namespace Bastion.Agent.Channels;
@@ -15,7 +16,7 @@ public sealed record OwnComputerLink(string UserId, string UserName, string Acco
 
 /// <summary>
 /// Dieser Rechner als PC eines Technikers (ab 0.48.0): Der Agent baut SSH, RDP und VPN zu anderen Geräten selbst auf und
-/// startet dafür „Bastion Connect“ als Zusatzprogramm. Das geht erst, wenn jemand hier am Bildschirm zugestimmt hat. Die
+/// startet dafür „Bastion Connect“ als Zusatzprogramm. Welcher PC das ist, zeigt der Link (<see cref="LinkHandler"/>). Das geht erst, wenn jemand hier am Bildschirm zugestimmt hat. Die
 /// Zustimmung liegt auf diesem Rechner, der Server allein kann sie nicht erteilen. Endet der Agent, schließt sich die
 /// Eingabe des Programms: Es beendet das VPN und die virtuelle Netzwerkkarte verschwindet.
 /// </summary>
@@ -29,19 +30,52 @@ public sealed class OwnComputer(IOptions<AgentOptions> options, AgentStateStore 
 
     private string LinksFile => Path.Combine(options.Value.DataDirectory, "own-computer.json");
 
-    public async Task<AgentActionResult> LinkAsync(IReadOnlyDictionary<string, string> args)
+    /// <summary>Offene Verbindung zum Server, darüber fragt der Agent nach, was ein Link bedeutet.</summary>
+    public HubConnection? Server { get; set; }
+
+    private int _asking;
+
+    /// <summary>
+    /// Ein Link aus dem Menü „VPN“ ging in dieser Sitzung auf, hier sitzt also der Techniker (ab 0.50.0). Beim ersten Mal
+    /// fragt der Agent am Bildschirm nach: Ein untergeschobener Link soll niemanden in ein fremdes Netz bringen.
+    /// </summary>
+    public async Task OpenLinkAsync(string link, uint session)
     {
-        var (userId, userName, code) = (Arg(args, "userId"), Arg(args, "userName"), Arg(args, "code"));
-        if (!Guid.TryParse(userId, out _) || code.Length != 4 || !code.All(char.IsAsciiDigit)) return new(false, "Ungültiger Auftrag.");
-        if (ActiveSession(null) is not { } session) return new(false, "An diesem PC ist gerade niemand angemeldet.");
-        var text = $"„{Printable(userName)}“ möchte diesen PC in Bastion als eigenen PC verknüpfen.\n\n"
-                   + "Danach kann Bastion von hier aus SSH, RDP und VPN zu anderen Geräten öffnen.\n\n"
-                   + $"Code: {code}\n\nStimme nur zu, wenn du das gerade selbst in Bastion angefordert hast und dort derselbe Code steht.";
-        if (!await Task.Run(() => Ask(session.Id, text))) return new(false, "Am PC wurde nicht zugestimmt.");
-        var links = Load().Where(l => l.UserId != userId).Append(new OwnComputerLink(userId, userName, session.User)).TakeLast(MaxLinks).ToList();
-        Save(links);
-        logger.LogInformation("PC mit Bastion-Benutzer {User} verknüpft, bestätigt von {Account}", userName, session.User);
-        return new(true, "Der PC ist verknüpft.", session.User);
+        if (ConnectLink.TicketOf(link) is not { } ticket || Server is not { State: HubConnectionState.Connected } server) return;
+        if (Interlocked.Exchange(ref _asking, 1) != 0) return; // eine Rückfrage nach der anderen
+        try
+        {
+            if (await server.InvokeAsync<ConnectLinkInfo?>(nameof(IAgentHubServer.ConnectLinkOpened), ticket) is not { } info)
+            {
+                logger.LogInformation("Bastion-Link abgelehnt: abgelaufen oder nicht von diesem Server");
+                return;
+            }
+            Task Answer(string? account, string? error) => server.InvokeAsync(nameof(IAgentHubServer.ConnectLinkAnswered), ticket, account, error);
+            if (AccountOf(session) is not { Length: > 0 } account)
+            {
+                await Answer(null, "Das Windows-Konto an diesem PC ließ sich nicht feststellen.");
+                return;
+            }
+            if (!Load().Any(l => l.UserId == info.UserId && string.Equals(l.Account, account, StringComparison.OrdinalIgnoreCase)))
+            {
+                var user = Printable(info.UserName);
+                var text = $"„{user}“ möchte von diesem PC aus eine Verbindung aufbauen:\n\n{Printable(info.Label)} – {Printable(info.Device)}\n\n"
+                           + "Erlaube das nur, wenn du gerade selbst in Bastion darauf geklickt hast.\n\n"
+                           + $"Danach darf „{user}“ von hier aus SSH, RDP und VPN öffnen, ohne dass dieser PC noch einmal fragt.";
+                if (!await Task.Run(() => Ask(session, text)))
+                {
+                    await Answer(null, "An deinem PC wurde nicht zugestimmt.");
+                    return;
+                }
+                Save(Load().Where(l => l.UserId != info.UserId).Append(new OwnComputerLink(info.UserId, info.UserName, account)).TakeLast(MaxLinks).ToList());
+                logger.LogInformation("PC mit Bastion-Benutzer {User} verknüpft, bestätigt von {Account}", info.UserName, account);
+            }
+            await Answer(account, null); // der Server bietet darauf das Zusatzprogramm an
+            var result = await OpenAsync(new Dictionary<string, string> { ["userId"] = info.UserId, ["mode"] = info.Mode, ["ticket"] = ticket });
+            if (!result.Ok) await Answer(null, result.Message);
+        }
+        catch (Exception ex) { logger.LogWarning("Bastion-Link nicht ausgeführt: {Message}", ex.Message); }
+        finally { Volatile.Write(ref _asking, 0); }
     }
 
     public AgentActionResult Unlink(IReadOnlyDictionary<string, string> args)
@@ -123,14 +157,23 @@ public sealed class OwnComputer(IOptions<AgentOptions> options, AgentStateStore 
     // ---- Windows ----
     private sealed record Session(uint Id, string User);
 
-    /// <summary>Sitzung, in der gerade jemand arbeitet, bevorzugt die am Bildschirm; mit Konto nur dessen Sitzung.</summary>
-    private static Session? ActiveSession(string? account)
+    /// <summary>Wer in der Sitzung angemeldet ist, egal ob am Bildschirm oder per Remotedesktop.</summary>
+    private static string? AccountOf(uint session)
+    {
+#if DEBUG
+        if (!OperatingSystem.IsWindows()) return "test";
+#endif
+        return OperatingSystem.IsWindows() ? WindowsSessions.List().Where(s => s.Id == session).Select(s => s.User).FirstOrDefault() : null;
+    }
+
+    /// <summary>Sitzung, in der das Konto gerade arbeitet, bevorzugt die am Bildschirm.</summary>
+    private static Session? ActiveSession(string account)
     {
 #if DEBUG
         if (!OperatingSystem.IsWindows()) return new(0, "test"); // Ablauf ohne Windows ausprobieren, nicht in ausgelieferten Paketen
 #endif
         if (!OperatingSystem.IsWindows()) return null;
-        return WindowsSessions.List().Where(s => s.State == "Aktiv" && s.User.Length > 0 && (account is null || string.Equals(s.User, account, StringComparison.OrdinalIgnoreCase)))
+        return WindowsSessions.List().Where(s => s.State == "Aktiv" && s.User.Length > 0 && string.Equals(s.User, account, StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(s => s.Console).Select(s => new Session(s.Id, s.User)).FirstOrDefault();
     }
 

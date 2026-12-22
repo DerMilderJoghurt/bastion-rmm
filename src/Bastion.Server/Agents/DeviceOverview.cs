@@ -30,7 +30,7 @@ public sealed record DeviceOverview(
             Domain: Text(a.Domain),
             DnsName: DnsNameOf(a.Hostname, a.Domain),
             PrivateIp: nic?.Addresses.FirstOrDefault(IsUsableV4) ?? old?.IPv4.FirstOrDefault(IsUsableV4),
-            PublicIp: PublicIpOf(a.LastRemoteIp),
+            PublicIp: PublicIpOf(a),
             Mac: Text(nic?.Mac) ?? Text(old?.Mac),
             Gateway: nic?.Gateways.FirstOrDefault(IsV4) ?? nic?.Gateways.FirstOrDefault(),
             DnsServers: nic is { Dns.Count: > 0 } ? string.Join(", ", nic.Dns.Distinct()) : null,
@@ -61,6 +61,9 @@ public sealed record DeviceOverview(
             return host;
         return $"{host}.{suffix}";
     }
+
+    /// <summary>Die Adresse, die Bastion sieht, sonst die vom Agent erfragte.</summary>
+    public static string? PublicIpOf(AgentEntity a) => PublicIpOf(a.LastRemoteIp) ?? a.PublicIp;
 
     /// <summary>Adresse, von der aus sich der Agent meldet, aber nur, wenn sie wirklich öffentlich ist (sonst steht das Gerät im selben Netz wie Bastion).</summary>
     internal static string? PublicIpOf(string? remote)

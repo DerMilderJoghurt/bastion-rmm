@@ -37,7 +37,6 @@ public static class ConnectEndpoints
         });
         api.MapGet("/setup", SetupAsync);
         api.MapGet("/computers", ComputersAsync);
-        api.MapPost("/computers/{id:guid}/link", LinkAsync);
         api.MapPost("/computers/{id:guid}/unlink", UnlinkAsync);
         return app;
     }
@@ -45,54 +44,21 @@ public static class ConnectEndpoints
     private static object View(ConnectSession s) => new
     {
         s.Id, s.Mode, label = ConnectModes.Label(s.Mode), device = s.DeviceName, deviceId = s.AgentId, state = s.State, message = s.Message,
-        address = s.Client?.Address, routes = s.Client?.Routes ?? [], skipped = s.Client?.Skipped ?? [],
+        computer = s.Computer, address = s.Client?.Address, routes = s.Client?.Routes ?? [], skipped = s.Client?.Skipped ?? [],
     };
 
-    /// <summary>Womit sich der Benutzer verbinden kann: verknüpfte PCs, PCs zum Verknüpfen und das Zusatzprogramm.</summary>
-    private static async Task<IResult> ComputersAsync(HttpContext http, UserAccess users, BastionDbContext db, AgentConnectionTracker tracker, ConnectSetup setup, CancellationToken ct)
+    /// <summary>PCs, von denen aus sich der Benutzer schon verbunden hat, und ob es das Setup gibt.</summary>
+    private static async Task<IResult> ComputersAsync(UserAccess users, BastionDbContext db, AgentConnectionTracker tracker, ConnectSetup setup, CancellationToken ct)
     {
         var access = await users.GetAsync(ct);
         if (users.UserId is not { } uid || !access.HasAny(Permissions.VpnDevice)) return Results.Forbid();
-        var ip = http.Connection.RemoteIpAddress?.MapToIPv4().ToString();
-        var linked = await db.UserComputers.AsNoTracking().Where(c => c.UserId == uid).Include(c => c.Agent).ThenInclude(a => a.Site!.Customer).ToListAsync(ct);
-        var visible = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView)
-            .Where(a => a.OsPlatform == "windows" && a.RemovalRequestedUtc == null).Include(a => a.Site!.Customer).ToListAsync(ct);
-        object Row(AgentEntity a, string? account) => new
-        {
-            a.Id, name = a.Hostname, customer = a.Site?.Customer?.Name, user = a.LastUser, online = tracker.IsConnected(a.Id), linked = account is not null, account,
-            near = ip is not null && a.LastRemoteIp == ip,
-        };
+        var linked = await db.UserComputers.AsNoTracking().Where(c => c.UserId == uid).OrderBy(c => c.Agent.Hostname)
+            .Select(c => new { c.AgentId, c.Agent.Hostname, Customer = c.Agent.Site == null ? null : c.Agent.Site.Customer!.Name, c.Account }).ToListAsync(ct);
         return Results.Json(new
         {
             setup = setup.Available,
-            computers = linked.Select(c => Row(c.Agent, c.Account))
-                .Concat(visible.Where(a => linked.All(c => c.AgentId != a.Id) && ConnectLauncher.CanBeOwnComputer(a) && tracker.IsConnected(a.Id))
-                    .OrderByDescending(a => a.LastRemoteIp == ip).ThenBy(a => a.Hostname, StringComparer.OrdinalIgnoreCase).Take(200).Select(a => Row(a, null))),
+            computers = linked.Select(c => new { id = c.AgentId, name = c.Hostname, customer = c.Customer, account = c.Account, online = tracker.IsConnected(c.AgentId) }),
         });
-    }
-
-    public sealed record LinkRequest(string? Code);
-
-    /// <summary>Fragt am Bildschirm des PCs nach. Erst mit der Zustimmung dort gilt er als eigener PC.</summary>
-    private static async Task<IResult> LinkAsync(Guid id, LinkRequest body, HttpContext http, UserAccess users, BastionDbContext db, AgentActionService actions, ConnectLauncher launcher, AuditLog audit, CancellationToken ct)
-    {
-        if (!RelayEndpoints.IsSameOrigin(http)) return Results.StatusCode(403);
-        var access = await users.GetAsync(ct);
-        if (users.UserId is not { } uid || !access.HasAny(Permissions.VpnDevice) || body.Code is not { Length: 4 } code) return Results.Forbid();
-        var agent = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView).FirstOrDefaultAsync(a => a.Id == id, ct);
-        if (agent is null) return Results.NotFound();
-        if (!ConnectLauncher.CanBeOwnComputer(agent)) return Results.Json(new { ok = false, message = "Von diesem Gerät aus geht das nicht, nötig ist ein Windows-PC (x64) mit aktuellem Agent." });
-        var result = await actions.RunAsync(id, AgentActions.ConnectLink, new Dictionary<string, string> { ["userId"] = uid.ToString(), ["userName"] = users.UserName, ["code"] = code }, users.UserName, ct);
-        if (result.Ok)
-        {
-            await db.UserComputers.Where(c => c.UserId == uid && c.AgentId == id).ExecuteDeleteAsync(CancellationToken.None);
-            var account = result.Output is { Length: > 256 } o ? o[..256] : result.Output ?? "";
-            db.UserComputers.Add(new UserComputerEntity { UserId = uid, AgentId = id, Account = account, ConfirmedUtc = DateTimeOffset.UtcNow });
-            await db.SaveChangesAsync(CancellationToken.None);
-            await launcher.OfferToolAsync(id);
-        }
-        await audit.WriteAsync("connect.link", agent, result.Output ?? "", CancellationToken.None, result.Failure());
-        return Results.Json(new { ok = result.Ok, message = result.Message });
     }
 
     private static async Task<IResult> UnlinkAsync(Guid id, HttpContext http, UserAccess users, BastionDbContext db, AgentConnectionTracker tracker, AgentActionService actions, AuditLog audit, CancellationToken ct)

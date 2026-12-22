@@ -21,3 +21,11 @@
         <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
     </form>
 </section>
+
+<section class="card block">
+    <h2 class="block-title">Öffentliche IP</h2>
+    <p class="muted">Steht ein Gerät im selben Netz wie Bastion, sieht Bastion nur seine private Adresse. Dann fragt der Agent bei ident.me nach der öffentlichen, ersatzweise bei api.ipify.org und icanhazip.com. Die Dienste erfahren dabei nur diese Adresse, keine Gerätedaten.</p>
+    <form method="post" asp-page-handler="PublicIp">
+        <label class="asg-switch"><input type="checkbox" name="on" value="true" checked="@Model.PublicIpLookup" onchange="this.form.requestSubmit()" /><span class="asg-switch-track"></span> Öffentliche IP im Internet abfragen</label>
+    </form>
+</section>

@@ -3,6 +3,25 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.51.0] - 2026-12-22
+
+Agent-Version: 0.50.0, Bastion Connect: 1.0.0 (unverändert)
+
+### Neu
+- **Der eigene PC wird bei SSH, RDP und VPN von selbst erkannt.** Ein Klick im Menü „VPN“ öffnet einen Link, und den nimmt der Agent auf dem PC entgegen, an dem du sitzt. Die Auswahl „Das ist mein PC“ und der Code entfallen.
+- Beim ersten Mal fragt der PC einmal nach, ob du das warst. Die Rückfrage erscheint dort, wo der Browser läuft, auch per Remotedesktop. Danach reicht der Klick.
+- **Öffentliche IP** auch bei Geräten im selben Netz wie Bastion: Der Agent erfragt sie bei ident.me, ersatzweise bei api.ipify.org und icanhazip.com. Abschalten lässt sich das unter Einstellungen, Überwachung.
+
+### Geändert
+- Unter „Bastion Connect“ stehen nur noch die PCs, von denen aus du dich schon verbunden hast, und der Download.
+
+### Behoben
+- Beim Verknüpfen kam „An diesem PC ist gerade niemand angemeldet“, wenn ein anderer PC gewählt war als der, an dem man sitzt.
+
+### Hinweis zum Update
+- Die Erkennung und die Abfrage der öffentlichen IP brauchen Agent 0.50.0. Bereits verknüpfte PCs bleiben verknüpft.
+- Windows-PCs öffnen dafür Links der Form bastion-connect:// mit dem Agent. Ist Bastion Connect installiert, bleibt es dafür zuständig. Auf Windows Server gibt es die Erkennung nicht.
+
 ## [0.50.0] - 2026-12-22
 
 Agent-Version: 0.49.0, Bastion Connect: 1.0.0 (unverändert)

@@ -125,6 +125,7 @@ builder.Services.AddSignalR(o =>
 });
 builder.Services.AddSingleton<AgentConnectionTracker>();
 builder.Services.AddSingleton<OfflineSettings>();
+builder.Services.AddSingleton<PublicIpSettings>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<AgentPackageCatalog>();
 builder.Services.AddSingleton<AgentDownloadLinks>();
@@ -173,6 +174,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
     await AvailabilityLog.CloseDanglingAsync(db);
     await app.Services.GetRequiredService<OfflineSettings>().LoadAsync(db);
+    await app.Services.GetRequiredService<PublicIpSettings>().LoadAsync(db);
 }
 
 await UserBootstrap.RunAsync(app.Services, app.Logger);

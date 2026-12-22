@@ -44,6 +44,44 @@ public sealed class ConnectTests
     }
 
     [Fact]
+    public void Link_belongs_to_the_first_computer_and_keeps_the_ticket()
+    {
+        var store = new ConnectStore(TimeProvider.System);
+        var s = New(store);
+        var pc = Guid.NewGuid();
+        Assert.Same(s, store.ByTicket(s.Ticket));
+        Assert.True(s.TryOpenOn(pc, "PC-01"));
+        Assert.False(s.TryOpenOn(Guid.NewGuid(), "PC-02"));
+        Assert.False(s.Computer!.Allowed);
+        s.Allow();
+        Assert.Equal(new ConnectComputer(pc, "PC-01", true), s.Computer);
+        Assert.Same(s, store.Claim(s.Ticket));
+
+        var used = New(store);
+        store.Claim(used.Ticket);
+        Assert.False(used.TryOpenOn(pc, "PC-01"));
+    }
+
+    [Theory]
+    [InlineData("bastion-connect://open?server=https%3A%2F%2Frmm.example.de&mode=rdp&ticket=T", true)]
+    [InlineData("bastion-connect://open/?mode=rdp&ticket=T", true)]
+    [InlineData("bastion-connect://install?ticket=T", false)]
+    [InlineData("https://open?ticket=T", false)]
+    [InlineData("bastion-connect://open?ticket=kurz", false)]
+    [InlineData("bastion-connect://open?mode=rdp", false)]
+    [InlineData("--help", false)]
+    public void Only_real_links_carry_a_ticket(string link, bool valid)
+    {
+        var ticket = new string('a', 64);
+        Assert.Equal(valid ? ticket : null, ConnectLink.TicketOf(link.Replace("=T", "=" + ticket)));
+    }
+
+    [Theory]
+    [InlineData("\"C:\\Program Files\\BastionRMM\\bastion-agent.exe\" open-link \"%1\"", true)]
+    [InlineData("\"C:\\Program Files\\Bastion Connect\\bastion-connect.exe\" open \"%1\"", false)]
+    public void Links_of_bastion_connect_stay_untouched(string command, bool agent) => Assert.Equal(agent, LinkHandler.IsAgent(command));
+
+    [Fact]
     public void Sessions_belong_to_their_user()
     {
         var store = new ConnectStore(TimeProvider.System);

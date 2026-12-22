@@ -33,6 +33,9 @@ public sealed class AgentUninstaller(
         try { await confirmToServer(); }
         catch (Exception ex) { logger.LogWarning("Bestätigung an den Server fehlgeschlagen: {Message}", ex.Message); }
 
+        try { Channels.LinkHandler.Unregister(); }
+        catch (Exception ex) { logger.LogWarning("Zuordnung der Bastion-Links nicht entfernt: {Message}", ex.Message); }
+
         // Zugangsdaten sofort weg, selbst wenn das Skript scheitert: der Agent kann sich so nicht mehr anmelden.
         stateStore.Delete();
 

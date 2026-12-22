@@ -57,6 +57,15 @@ public interface IAgentHubServer
 
     /// <summary>Das Gerät fährt gerade kontrolliert herunter (<see cref="ShutdownKind"/>; ab 0.47.0). Ohne diese Meldung gilt ein Ausfall als ungeplant.</summary>
     Task ReportShutdown(string kind);
+
+    /// <summary>Auf diesem PC ging ein Link aus dem Menü „VPN“ auf (ab 0.50.0). Antwort: wer was aufbauen will; null, wenn der Link nicht gilt.</summary>
+    Task<ConnectLinkInfo?> ConnectLinkOpened(string ticket);
+
+    /// <summary>Ergebnis dazu: Windows-Konto, das den Zugriff erlaubt hat, oder der Grund, warum es nicht geht.</summary>
+    Task ConnectLinkAnswered(string ticket, string? account, string? error);
+
+    /// <summary>Antwort auf <see cref="IAgentHubClient.FindPublicIp"/> (ab 0.50.0).</summary>
+    Task ReportPublicIp(string ip);
 }
 
 /// <summary>Methoden, die der Server auf dem Agent aufruft (Rückkanal, später z. B. Skripte).</summary>
@@ -82,6 +91,9 @@ public interface IAgentHubClient
 
     /// <summary>Remote-Shell oder Dateibrowser: Agent baut die Relay-Verbindung zur Sitzung auf.</summary>
     Task StartChannel(RemoteChannelRequest request);
+
+    /// <summary>Der Server sieht keine öffentliche Adresse: Der Agent soll sie im Internet erfragen (ab 0.50.0).</summary>
+    Task FindPublicIp();
 
     /// <summary>Aktion aus dem „…“-Menü ausführen (Neustart, Nachricht, Zeitzone, Wake-on-LAN, Log …).</summary>
     Task<AgentActionResult> RunAction(AgentActionRequest request);

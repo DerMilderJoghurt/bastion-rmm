@@ -28,6 +28,8 @@ public sealed class AgentConnectionService(
     Bastion.Agent.Channels.RemoteChannelHost channels,
     Bastion.Agent.Actions.UpdateManager updates,
     Bastion.Agent.Actions.LogBuffer log,
+    Bastion.Agent.Channels.OwnComputer ownComputer,
+    PublicIpLookup publicIp,
     ILogger<AgentConnectionService> logger) : BackgroundService
 {
     private static readonly TimeSpan[] RetryDelays =
@@ -136,6 +138,14 @@ public sealed class AgentConnectionService(
         connection.On<IReadOnlyList<ToolOfferDto>>(nameof(IAgentHubClient.OfferTools), offers => tools.Offer(offers));
         connection.On<RemoteChannelRequest>(nameof(IAgentHubClient.StartChannel), request => channels.Start(request, ct));
         connection.On<AgentActionRequest, AgentActionResult>(nameof(IAgentHubClient.RunAction), request => actions.RunAsync(request));
+        connection.On(nameof(IAgentHubClient.FindPublicIp), () =>
+        {
+            _ = Task.Run(async () =>
+            {
+                try { if (await publicIp.FindAsync(ct) is { } ip) await connection.InvokeAsync(nameof(IAgentHubServer.ReportPublicIp), ip, ct); }
+                catch (Exception ex) { logger.LogDebug("Öffentliche IP nicht gemeldet: {Message}", ex.Message); }
+            }, CancellationToken.None);
+        });
         connection.On(nameof(IAgentHubClient.Uninstall), () =>
         {
             _ = uninstaller.RunAsync(() => connection.InvokeAsync(nameof(IAgentHubServer.ConfirmUninstall), ct));
@@ -157,6 +167,7 @@ public sealed class AgentConnectionService(
 
         logger.LogInformation("Verbunden mit {Hub}", hubUrl);
         connected();
+        ownComputer.Server = connection;
         log.Resolve(nameof(AgentConnectionService)); // steht die Verbindung, sind frühere Verbindungsfehler erledigt
         var revision = updates.Revision;
         await connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), inventory.Collect(), ct);
