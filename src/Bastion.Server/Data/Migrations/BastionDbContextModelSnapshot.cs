@@ -30,6 +30,11 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AdOu")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("ad_ou");
+
                     b.Property<string>("AgentVersion")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -100,6 +105,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("hostname");
+
+                    b.Property<bool?>("IsLaptop")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_laptop");
 
                     b.Property<DateTimeOffset?>("LastInventoryUtc")
                         .HasColumnType("timestamp with time zone")
@@ -434,6 +443,149 @@ namespace Bastion.Server.Data.Migrations
                         .HasDatabaseName("ix_agent_availability_agent_id_start_utc");
 
                     b.ToTable("agent_availability", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.CustomFieldCategoryEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.HasKey("Id")
+                        .HasName("pk_custom_field_categories");
+
+                    b.HasIndex("Name")
+                        .IsUnique()
+                        .HasDatabaseName("ix_custom_field_categories_name");
+
+                    b.ToTable("custom_field_categories", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.CustomFieldEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("CategoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("category_id");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("DefaultValue")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("default_value");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("Mask")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("mask");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.PrimitiveCollection<List<string>>("Options")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("options");
+
+                    b.Property<string>("Platform")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("platform");
+
+                    b.Property<string>("Target")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("target");
+
+                    b.Property<string>("TechName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("tech_name");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("type");
+
+                    b.HasKey("Id")
+                        .HasName("pk_custom_fields");
+
+                    b.HasIndex("CategoryId")
+                        .HasDatabaseName("ix_custom_fields_category_id");
+
+                    b.HasIndex("TechName")
+                        .IsUnique()
+                        .HasDatabaseName("ix_custom_fields_tech_name");
+
+                    b.ToTable("custom_fields", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.CustomFieldValueEntity", b =>
+                {
+                    b.Property<Guid>("FieldId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("field_id");
+
+                    b.Property<Guid>("TargetId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_id");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("scope");
+
+                    b.Property<DateTimeOffset>("UpdatedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_utc");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("value");
+
+                    b.HasKey("FieldId", "TargetId")
+                        .HasName("pk_custom_field_values");
+
+                    b.HasIndex("TargetId")
+                        .HasDatabaseName("ix_custom_field_values_target_id");
+
+                    b.ToTable("custom_field_values", (string)null);
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.CustomerEntity", b =>
@@ -918,6 +1070,25 @@ namespace Bastion.Server.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_agent_availability_agents_agent_id");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.CustomFieldEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.CustomFieldCategoryEntity", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_custom_fields_custom_field_categories_category_id");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.CustomFieldValueEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.CustomFieldEntity", null)
+                        .WithMany()
+                        .HasForeignKey("FieldId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_custom_field_values_custom_fields_field_id");
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.InstallTokenEntity", b =>

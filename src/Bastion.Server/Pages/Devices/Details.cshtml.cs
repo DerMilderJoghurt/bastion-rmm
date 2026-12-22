@@ -115,6 +115,9 @@ public sealed partial class DetailsModel(
         _ => null,
     };
 
+    /// <summary>Reiter „Eigene Felder“ (ab 0.29.0).</summary>
+    public Bastion.Server.CustomFields.CustomFieldPanel? Fields { get; private set; }
+
     public const int MaxTags = 20;
     public const int MaxTagLength = 40;
 
@@ -126,6 +129,12 @@ public sealed partial class DetailsModel(
         SiteId = agent.SiteId;
         await LoadAsync(agent, ct);
         if (!VisibleTabs().Any(t => t.Key == Tab)) Tab = "overview";
+        if (Tab == "custom")
+        {
+            var customer = agent.SiteId is { } sid ? await db.Sites.Where(s => s.Id == sid).Select(s => (Guid?)s.CustomerId).FirstOrDefaultAsync(ct) : null;
+            Fields = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.CustomFields.CustomFieldService>()
+                .PanelAsync("device", agent.Id, customer, agent.SiteId, CanEdit, ct, agent.OsPlatform);
+        }
         return Page();
     }
 

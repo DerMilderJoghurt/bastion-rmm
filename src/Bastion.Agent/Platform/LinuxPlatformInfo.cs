@@ -63,7 +63,8 @@ internal sealed class LinuxPlatformInfo : IPlatformInfo
             BootTimeUtc: PlatformInfoFactory.BootTime(),
             OsBuild: os.GetValueOrDefault("VERSION_ID"),
             OsDisplayVersion: os.GetValueOrDefault("VERSION_CODENAME"),
-            TimeZone: PlatformInfoFactory.TimeZoneLabel());
+            TimeZone: PlatformInfoFactory.TimeZoneLabel(),
+            IsLaptop: PlatformInfoFactory.IsLaptopChassis(Dmi("chassis_type")));
     }
 
     private static string? FirstLoggedInUser()

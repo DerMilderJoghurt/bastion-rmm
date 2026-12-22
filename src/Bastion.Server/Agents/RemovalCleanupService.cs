@@ -38,6 +38,8 @@ public sealed class RemovalCleanupService(
         var deleted = await db.Agents.Where(a => a.RemovalRequestedUtc != null && a.RemovalRequestedUtc < limit).ExecuteDeleteAsync(ct);
         await AvailabilityLog.PruneAsync(db, time.GetUtcNow());
         await Bastion.Server.Users.AuditLog.PruneAsync(db, time.GetUtcNow());
+        // Werte eigener Felder an Geräten, die es nicht mehr gibt (Geräte werden an mehreren Stellen gelöscht).
+        await db.CustomFieldValues.Where(v => v.Scope == "device" && !db.Agents.Any(a => a.Id == v.TargetId)).ExecuteDeleteAsync(ct);
         if (deleted > 0)
             logger.LogInformation("{Count} vorgemerkte Geräte nach Ablauf der Frist entfernt (Agent hat sich nicht gemeldet)", deleted);
         return deleted;

@@ -17,6 +17,8 @@ public sealed class FilterNode
     public string? Value { get; set; }
     /// <summary>Nur bei „Software mit Version“: die Version, mit der verglichen wird.</summary>
     public string? Version { get; set; }
+    /// <summary>Nur bei „Eigene Felder“: Id des eigenen Felds.</summary>
+    public string? Key { get; set; }
 
     [JsonIgnore] public bool IsGroup => Items is not null;
 
@@ -31,7 +33,7 @@ public sealed class FilterNode
 }
 
 /// <summary>Art eines Filterfelds; bestimmt Operatoren und Eingabe im Editor.</summary>
-public enum FieldKind { Text, Enum, Bool, List, Tags, Version, Rule }
+public enum FieldKind { Text, Enum, Bool, List, Tags, Version, Rule, Number, Choice, Date, Custom }
 
 public sealed record FilterField(string Key, string Label, FieldKind Kind, string Placeholder, string[]? Options = null);
 
@@ -51,18 +53,23 @@ public static class AssignmentFilter
         new("os", "Betriebssystem", FieldKind.Text, "z. B. Windows Server 2022"),
         new("manufacturer", "Hersteller", FieldKind.Text, "Hersteller"),
         new("model", "Modell", FieldKind.Text, "Modell"),
+        new("laptop", "Ist Laptop", FieldKind.Bool, ""),
         new("vm", "Virtuelle Maschine", FieldKind.Bool, ""),
         new("software", "Anwendung", FieldKind.List, "Name der Anwendung"),
         new("softwareVersion", "Software mit Version", FieldKind.Version, "Name der Anwendung"),
         new("service", "Dienstname", FieldKind.List, "Dienstname oder Anzeigename"),
         new("role", "Rolle / Feature", FieldKind.List, "z. B. AD-Domain-Services oder Hyper-V"),
+        new("ou", "AD-Organisationseinheit (OU)", FieldKind.Text, "z. B. OU=Clients,DC=firma,DC=local"),
         new("domain", "Domäne / Arbeitsgruppe", FieldKind.Text, "Domäne"),
         new("id", "Geräte-ID", FieldKind.Text, "Geräte-ID"),
         new("tags", "Geräte-Tags", FieldKind.Tags, "Tag"),
         new("customer", "Kundenname", FieldKind.Text, "Kunde"),
         new("site", "Standort-Name", FieldKind.Text, "Standort"),
         new("rule", "Mitglied von Regel", FieldKind.Rule, ""),
+        new("ruleName", "Name der Zuweisung", FieldKind.Text, "Name einer anderen Regel"),
+        new("custom", "Eigene Felder", FieldKind.Custom, "Wert"),
     ];
+
 
     private static readonly FilterOperator Eq = new("eq", "ist gleich"), Neq = new("neq", "ist nicht gleich"),
         In = new("in", "ist eines von", MultiValue: true), NotIn = new("notin", "ist keines von", MultiValue: true),
@@ -81,6 +88,10 @@ public static class AssignmentFilter
         [FieldKind.Version] = [new("eq", "Version ist gleich"), new("neq", "Version ist nicht gleich"), new("ge", "Version mindestens"),
             new("gt", "Version neuer als"), new("le", "Version höchstens"), new("lt", "Version älter als"), new("any", "in beliebiger Version", NeedsValue: false)],
         [FieldKind.Rule] = [new("eq", "ist Mitglied von"), new("neq", "ist nicht Mitglied von")],
+        [FieldKind.Number] = [Eq, Neq, new("gt", "größer als"), new("ge", "mindestens"), new("lt", "kleiner als"), new("le", "höchstens"), Empty, NotEmpty],
+        [FieldKind.Choice] = [Eq, Neq, In, NotIn, Empty, NotEmpty],
+        [FieldKind.Date] = [new("eq", "am"), new("neq", "nicht am"), new("gt", "nach"), new("ge", "ab"), new("lt", "vor"), new("le", "bis"), Empty, NotEmpty],
+        [FieldKind.Custom] = [],
     };
 
     private static readonly Dictionary<string, FilterField> ByKey = Fields.ToDictionary(f => f.Key);
@@ -88,6 +99,12 @@ public static class AssignmentFilter
     public static FilterField? Find(string? key) => key is null ? null : ByKey.GetValueOrDefault(key);
 
     public static FilterOperator? FindOperator(FieldKind kind, string? cmp) => Operators[kind].FirstOrDefault(o => o.Key == cmp);
+
+    /// <summary>Filterart eines eigenen Felds nach seinem Typ.</summary>
+    public static FieldKind KindOfCustom(string? type) => type switch
+    {
+        "number" => FieldKind.Number, "bool" => FieldKind.Bool, "list" => FieldKind.Choice, "date" => FieldKind.Date, _ => FieldKind.Text,
+    };
 
     public static FilterNode Parse(string? json)
     {
@@ -103,7 +120,7 @@ public static class AssignmentFilter
     /// Prüft und bereinigt einen Filterbaum aus dem Browser. Wirft <see cref="ArgumentException"/> mit einer
     /// Meldung für die Oberfläche, wenn er unbrauchbar ist. Die Wurzel ist immer eine Gruppe.
     /// </summary>
-    public static FilterNode Sanitize(FilterNode? root)
+    public static FilterNode Sanitize(FilterNode? root, IReadOnlyDictionary<Guid, string>? customTypes = null)
     {
         var count = 0;
         FilterNode Clean(FilterNode n, int depth)
@@ -119,7 +136,19 @@ public static class AssignmentFilter
                 };
             }
             var field = Find(n.Field) ?? throw new ArgumentException($"Unbekanntes Filterfeld „{n.Field}“.");
-            var op = FindOperator(field.Kind, n.Cmp) ?? throw new ArgumentException($"Der Vergleich „{n.Cmp}“ passt nicht zu „{field.Label}“.");
+            var kind = field.Kind;
+            string? key = null;
+            if (kind == FieldKind.Custom)
+            {
+                // Noch kein (oder ein gelöschtes) Feld gewählt: Bedingung bleibt stehen und trifft nichts.
+                if (Guid.TryParse(n.Key, out var fid) && customTypes is not null && customTypes.TryGetValue(fid, out var type))
+                {
+                    kind = KindOfCustom(type);
+                    key = fid.ToString();
+                }
+                else kind = FieldKind.Text;
+            }
+            var op = FindOperator(kind, n.Cmp) ?? throw new ArgumentException($"Der Vergleich „{n.Cmp}“ passt nicht zu „{field.Label}“.");
             var value = (n.Value ?? "").Trim();
             if (value.Length > MaxValue) value = value[..MaxValue];
             var version = (n.Version ?? "").Trim();
@@ -130,6 +159,7 @@ public static class AssignmentFilter
                 Cmp = op.Key,
                 Value = op.NeedsValue || field.Kind == FieldKind.Version ? value : null,
                 Version = field.Kind == FieldKind.Version && op.NeedsValue ? version : null,
+                Key = key,
             };
         }
         return Clean(root ?? FilterNode.EmptyGroup(), 0);
@@ -151,8 +181,9 @@ public static class AssignmentFilter
     {
         ["patch"] = ("Patch", "Windows-Updates, Updates von Drittanbieter-Software und das Verteilen von Softwarepaketen."),
         ["monitoring"] = ("Monitoring", "Legt fest, auf welchen Geräten Checks und Check-Pakete laufen."),
-        ["job"] = ("Job", "Geplante Aufgaben wie Neustart, Skript oder Inventar, einmalig oder wiederkehrend."),
         ["antivirus"] = ("Antivirus", "Legt fest, welche Antivirus-Richtlinie für die Geräte gilt."),
+        ["job"] = ("Job", "Geplante Aufgaben wie Neustart, Skript oder Inventar, einmalig oder wiederkehrend."),
+        ["maintenance"] = ("Wartungsmodus", "Legt fest, für welche Geräte geplante Wartungsfenster gelten (keine Alarme in der Zeit)."),
         ["all"] = ("Alle", "Eine Geräteauswahl für mehrere Bereiche gleichzeitig, z. B. für ein Check-Paket und eine Patch-Richtlinie."),
     };
 }

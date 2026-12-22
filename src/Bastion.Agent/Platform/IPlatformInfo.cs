@@ -37,6 +37,28 @@ public static class PlatformInfoFactory
         throw new PlatformNotSupportedException("Bastion Agent unterstützt nur Windows, Linux und macOS.");
     }
 
+    /// <summary>SMBIOS-Gehäusetypen von Notebooks: Portable, Laptop, Notebook, Sub Notebook, Tablet, Convertible, Detachable.</summary>
+    private static readonly HashSet<int> LaptopChassis = [8, 9, 10, 14, 30, 31, 32];
+
+    /// <summary>Aus /sys/class/dmi/id/chassis_type (ab 0.29.0). Null, wenn unbekannt.</summary>
+    public static bool? IsLaptopChassis(string? chassisType)
+        => int.TryParse(chassisType, out var t) ? LaptopChassis.Contains(t) : null;
+
+    /// <summary>„CN=PC01,OU=Clients,DC=firma,DC=local“ → „OU=Clients,DC=firma,DC=local“.</summary>
+    public static string? OuFromDistinguishedName(string? dn)
+    {
+        if (string.IsNullOrWhiteSpace(dn)) return null;
+        dn = dn.Trim();
+        if (!dn.StartsWith("CN=", StringComparison.OrdinalIgnoreCase)) return dn;
+        // Kommas im Namen sind als „\,“ maskiert.
+        for (var i = 3; i < dn.Length; i++)
+        {
+            if (dn[i] == '\\') { i++; continue; }
+            if (dn[i] == ',') return dn[(i + 1)..].Trim();
+        }
+        return null;
+    }
+
     /// <summary>Plattformunabhängiger Rückfallwert für den physischen Arbeitsspeicher.</summary>
     internal static long FallbackTotalMemory() => GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
 

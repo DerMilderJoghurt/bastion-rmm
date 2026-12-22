@@ -3,6 +3,27 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.29.0] - 2026-12-22
+
+### Neu
+- Eigene Felder (Verwaltung › Einstellungen): Felder global anlegen mit Kategorie, technischem Namen, Anzeigename, Typ (Text, Zahl, Ja/Nein, Auswahl, Datum), Ziel (Kunde, Standort oder Gerät), Plattform (bei Gerätefeldern), Eingabe-Maske (regulärer Ausdruck, bei Text), Standardwert und Beschreibung. Kategorien lassen sich anlegen, umbenennen und löschen; die Feldliste hat Reiter pro Kategorie.
+- Werte eigener Felder an Kunde, Standort und Gerät (neuer Gerätereiter „Eigene Felder“). Ein Feld lässt sich an seinem Ziel und an allen Ebenen darüber festlegen; der genauere Wert gewinnt: Gerät vor Standort vor Kunde vor Standardwert. Die Tabelle zeigt, welcher Wert ohne eigenen Wert gilt und woher er kommt. Neues Recht „Eigene Felder verwalten“, Änderungen stehen im Activity Feed.
+- Zuweisungen, neue Filterfelder: Ist Laptop, Rolle / Feature, AD-Organisationseinheit (OU), Name der Zuweisung (Gerät ist Mitglied einer anderen Regel mit passendem Namen) und Eigene Felder (Vergleiche je nach Feldtyp, bei Datum vor/nach).
+- Agent: meldet Rollen und Features (Windows Server), ob das Gerät ein Laptop ist (Windows, Linux über den Gehäusetyp, macOS) und die AD-Organisationseinheit (Windows in einer Domäne). Der Reiter „Rollen“ zeigt die gespeicherte Liste auch, wenn das Gerät offline ist.
+- Regel-Editor: Beim Tippen eines Werts schlägt eine Liste passende Werte aus den eigenen Geräten vor (Anwendungen, Dienste, Rollen, Betriebssysteme, Hersteller, Modelle, OUs, Tags, Kunden, Standorte, Regelnamen, Werte eigener Felder). Bei „ist eines von“ wird der Teil nach dem letzten Komma ergänzt.
+- Regel-Editor: Typ-Auswahl mit farbiger Beschriftung und Beschreibung je Typ, neuer Typ „Wartungsmodus“. „Wird verwendet in“ zeigt „Ausgewertet von“ mit farbigen Bereichen.
+
+### Geändert
+- Regel-Editor: UND und ODER sind immer farbig, die gewählte Verknüpfung kräftig, die andere gedämpft.
+- Regel-Editor: Kunden- und Standortauswahl mit Suche direkt im Feld, Haken in der Liste, Pfeiltasten, „Auswahl leeren“ und Rücktaste zum Entfernen. Die Liste bleibt beim Auswählen offen. „Für alle Kunden“ bzw. „Für alle Standorte“ einschalten leert die Auswahl darunter.
+- Regel-Editor: Die Vorschau rechnet bei jeder Änderung sofort neu, der Knopf „Neu berechnen“ ist weg.
+- Den Agent gibt es nur noch über „Agent installieren“ unten links. Die Seite „Agent-Pakete“ und der Knopf in der Geräteliste sind weg; „Agent für diesen Standort“ öffnet den Dialog mit dem Standort vorausgewählt. Alte Links auf /install öffnen den Dialog.
+
+### Hinweise
+- Netzwerkgerät-Kategorie fehlt weiter als Filterfeld: Bastion verwaltet noch keine Netzwerkgeräte (SNMP).
+- Checks und Alarme sind pausiert.
+- Datenbank-Migration: neue Spalten am Gerät (Laptop, OU, Rollen) und Tabellen für eigene Felder. Läuft beim Start automatisch.
+
 ## [0.28.0] - 2026-12-22
 
 ### Neu

@@ -44,7 +44,8 @@ internal sealed class MacPlatformInfo : IPlatformInfo
             BootTimeUtc: PlatformInfoFactory.BootTime(),
             OsBuild: Run("sw_vers", "-buildVersion"),
             OsDisplayVersion: null,
-            TimeZone: PlatformInfoFactory.TimeZoneLabel());
+            TimeZone: PlatformInfoFactory.TimeZoneLabel(),
+            IsLaptop: model is null ? null : model.Contains("Book", StringComparison.OrdinalIgnoreCase));
     }
 
     private static string? Run(string file, params string[] args)

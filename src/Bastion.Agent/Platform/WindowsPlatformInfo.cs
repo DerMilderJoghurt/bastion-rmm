@@ -41,6 +41,16 @@ internal sealed class WindowsPlatformInfo : IPlatformInfo
 
     public long GetTotalMemoryBytes() => PlatformInfoFactory.FallbackTotalMemory();
 
+    /// <summary>
+    /// Organisationseinheit des Computerkontos aus dem Gruppenrichtlinien-Stand (ab 0.29.0), z. B.
+    /// „OU=Clients,DC=firma,DC=local“. Der Teil „CN=Rechner,“ fällt weg.
+    /// </summary>
+    private static string? AdOrganizationalUnit()
+    {
+        using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Group Policy\State\Machine");
+        return PlatformInfoFactory.OuFromDistinguishedName(key?.GetValue("Distinguished-Name") as string);
+    }
+
     public SystemDetailsDto GetDetails()
     {
         var cs = Wmi("SELECT Manufacturer, Model, UserName, Domain, PartOfDomain, PCSystemType FROM Win32_ComputerSystem");
@@ -69,7 +79,10 @@ internal sealed class WindowsPlatformInfo : IPlatformInfo
             BootTimeUtc: PlatformInfoFactory.BootTime(),
             OsBuild: build is null ? null : ubr is int r ? $"{build}.{r}" : build,
             OsDisplayVersion: displayVersion,
-            TimeZone: PlatformInfoFactory.TimeZoneLabel());
+            TimeZone: PlatformInfoFactory.TimeZoneLabel(),
+            // PCSystemType 2 = Mobile (Notebook, Tablet).
+            IsLaptop: pcType == 2,
+            AdOu: partOfDomain ? AdOrganizationalUnit() : null);
     }
 
     private static ManagementBaseObject? Wmi(string query)

@@ -129,9 +129,20 @@
         if (c && c.sites.length >= 1) siteSel.value = c.sites[0].id;
         updateButtons();
     }
-    const openDialog = async () => {
+    // Vorauswahl eines Standorts (Knopf „Agent für diesen Standort“ oder alter Link /install?site=…).
+    function preselect(siteId) {
+        if (!options || !siteId) return;
+        const c = options.customers.find(x => x.sites.some(s => s.id === siteId));
+        if (!c) return;
+        customerSel.value = c.id;
+        fillSites();
+        siteSel.value = siteId;
+        updateButtons();
+    }
+    const openDialog = async e => {
+        const siteId = e?.currentTarget?.dataset?.installSiteId || e?.siteId || '';
         dialog.showModal();
-        if (options) return;
+        if (options) { preselect(siteId); return; }
         try {
             const res = await fetch('/install?handler=Options', { headers: { Accept: 'application/json' } });
             if (!res.ok) throw new Error(res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}`);
@@ -142,9 +153,16 @@
             if (options.customers.length === 1) { customerSel.value = options.customers[0].id; }
             fillSites();
             updateArch();
-        } catch (e) { showError(e.message); }
+            preselect(siteId);
+        } catch (err) { showError(err.message); }
     };
-    openBtns.forEach(b => b.addEventListener("click", openDialog));
+    document.addEventListener('click', e => { const b = e.target.closest('[data-install-open]'); if (b) openDialog({ currentTarget: b }); });
+    // /?install=1 bzw. /?install=<Standort> öffnet den Dialog direkt (Ziel alter Links auf „Agent-Pakete“).
+    const auto = new URLSearchParams(location.search).get('install');
+    if (auto) {
+        history.replaceState(null, '', location.pathname + location.search.replace(/[?&]install=[^&]*/, '').replace(/^&/, '?') + location.hash);
+        openDialog({ siteId: /^[0-9a-f-]{36}$/i.test(auto) ? auto : '' });
+    }
     customerSel.addEventListener('change', fillSites);
     siteSel.addEventListener('change', updateButtons);
     daysInput.addEventListener('input', updateButtons);

@@ -11,6 +11,7 @@
         grip: 'M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01',
         device: 'M3 4h18v12H3zM8 20h8M12 16v4',
         caret: 'M6 9l6 6 6-6',
+        check: 'M5 12l5 5L20 7',
     };
 
     async function post(handler, data, json) {
@@ -119,6 +120,7 @@
     const fields = Object.fromEntries(data.catalog.fields.map(f => [f.key, f]));
     const ops = data.catalog.operators;
     const customers = data.customers;
+    const SuggestFields = new Set(['name', 'os', 'manufacturer', 'model', 'domain', 'ou', 'tags', 'customer', 'site', 'software', 'softwareVersion', 'service', 'role', 'ruleName', 'custom']);
     let seq = 0;
     let dirty = false;
 
@@ -134,6 +136,7 @@
         if (node.items) return { op: node.op, items: node.items.map(strip) };
         const o = { field: node.field, cmp: node.cmp, value: node.value ?? '' };
         if (node.version != null) o.version = node.version;
+        if (node.field === 'custom' && node.key) o.key = node.key;
         return o;
     }
     function find(id, node = root, parent = null) {
@@ -160,6 +163,43 @@
     prioIn.value = rule.priority;
     typeSel.innerHTML = data.types.map(t => `<option value="${t.key}">${esc(t.label)}</option>`).join('');
     typeSel.value = rule.type;
+    // Typ-Auswahl als eigene Liste: farbige Beschriftung plus Beschreibung je Eintrag.
+    const typeDd = document.createElement('div');
+    typeDd.className = 'asg-dd';
+    typeSel.hidden = true;
+    typeSel.after(typeDd);
+    const typeBadge = key => { const t = data.types.find(x => x.key === key); return `<span class="badge asg-type-${key}">${esc(t ? t.label : key)}</span>`; };
+    function renderTypeDd(open) {
+        typeDd.innerHTML = `<button type="button" class="asg-dd-field" ${canEdit ? '' : 'disabled'} aria-haspopup="listbox">${typeBadge(typeSel.value)}
+                <span class="asg-picker-caret">${ico(Icons.caret)}</span></button>
+            <div class="asg-dd-menu" role="listbox" ${open ? '' : 'hidden'}>${data.types.map(t => `
+                <button type="button" class="asg-dd-opt ${t.key === typeSel.value ? 'on' : ''}" data-type="${t.key}" role="option">
+                    <span class="asg-dd-check">${t.key === typeSel.value ? ico(Icons.check) : ''}</span>
+                    <span>${typeBadge(t.key)}<span class="asg-dd-desc">${esc(t.description)}</span></span>
+                </button>`).join('')}</div>`;
+    }
+    renderTypeDd(false);
+    typeDd.addEventListener('click', e => {
+        const opt = e.target.closest('[data-type]');
+        if (opt) {
+            typeSel.value = opt.dataset.type;
+            typeSel.dispatchEvent(new Event('change'));
+            renderTypeDd(false);
+            typeDd.querySelector('.asg-dd-field').focus();
+            return;
+        }
+        if (e.target.closest('.asg-dd-field')) renderTypeDd(typeDd.querySelector('.asg-dd-menu').hidden);
+    });
+    typeDd.addEventListener('keydown', e => { if (e.key === 'Escape') renderTypeDd(false); });
+    document.addEventListener('click', e => { if (e.target.isConnected && !typeDd.contains(e.target) && !typeDd.querySelector('.asg-dd-menu').hidden) renderTypeDd(false); });
+    // „Ausgewertet von“: welche Bereiche diese Regel auswerten (Typ „Alle“ = alle Bereiche).
+    const usedBy = document.querySelector('[data-asg-usedby]');
+    function renderUsedBy() {
+        if (!usedBy) return;
+        const keys = typeSel.value === 'all' ? data.types.filter(t => t.key !== 'all').map(t => t.key) : [typeSel.value];
+        usedBy.innerHTML = keys.map(typeBadge).join(' ');
+    }
+    renderUsedBy();
     activeIn.checked = rule.active;
     allCust.checked = rule.allCustomers;
     const state = { customerIds: new Set(rule.customerIds || []), siteIds: new Set(rule.siteIds || []) };
@@ -188,61 +228,93 @@
     typeInfo();
     nameIn.addEventListener('input', () => changed(false));
     prioIn.addEventListener('input', () => changed(false));
-    typeSel.addEventListener('change', () => { typeInfo(); changed(false); });
+    typeSel.addEventListener('change', () => { typeInfo(); renderUsedBy(); changed(false); });
     activeIn.addEventListener('change', () => changed(false));
-    allCust.addEventListener('change', () => { renderScope(); changed(); });
+    // „Für alle Kunden“ / „Für alle Standorte“ einschalten leert die Auswahl darunter.
+    allCust.addEventListener('change', () => {
+        if (allCust.checked) { state.customerIds.clear(); state.siteIds.clear(); allSites.checked = true; }
+        renderScope(); changed();
+    });
     allSites.addEventListener('change', () => { if (allSites.checked) state.siteIds.clear(); renderScope(); changed(); });
 
-    // --- Auswahl Kunden und Standorte (Feld mit Chips und Aufklappliste) ---
+    // --- Auswahl Kunden und Standorte: Chips, Suche direkt im Feld, Liste mit Haken, bleibt beim Auswählen offen ---
     function picker(box, items, selected, opts) {
         const chips = [...selected].map(id => items.find(i => i.id === id)).filter(Boolean);
+        const off = !!opts.disabled || !canEdit;
         box.classList.toggle('disabled', !!opts.disabled);
+        box._q = box._q || '';
         box.innerHTML = `
-            <div class="asg-picker-field" tabindex="${opts.disabled ? -1 : 0}">
-                ${chips.length ? chips.map(c => `<span class="tag">${esc(c.name)}${opts.disabled || !canEdit ? '' : `<button type="button" data-remove="${c.id}" aria-label="Entfernen">×</button>`}</span>`).join('')
-                    : `<span class="muted">${esc(opts.placeholder)}</span>`}
+            <div class="asg-picker-field">
+                ${chips.map(c => `<span class="tag">${esc(c.name)}${off ? '' : `<button type="button" data-remove="${c.id}" aria-label="${esc(c.name)} entfernen">×</button>`}</span>`).join('')}
+                <input type="text" class="asg-picker-input" placeholder="${esc(chips.length ? '' : opts.placeholder)}" value="${esc(box._q)}" autocomplete="off" ${off ? 'disabled' : ''} />
+                ${chips.length && !off ? `<button type="button" class="asg-picker-clear" data-clear aria-label="Auswahl leeren" data-tip="Auswahl leeren">×</button>` : ''}
                 <span class="asg-picker-caret">${ico(Icons.caret)}</span>
             </div>
-            <div class="asg-picker-menu" hidden>
-                <input type="search" placeholder="Suchen …" autocomplete="off" />
-                <div class="asg-picker-list"></div>
-            </div>`;
-        if (opts.disabled || !canEdit) return;
+            <div class="asg-picker-menu" ${box._open && !off ? '' : 'hidden'} role="listbox"><div class="asg-picker-list"></div></div>`;
+        if (off) { box._open = false; return; }
         const field = box.querySelector('.asg-picker-field');
+        const input = field.querySelector('input');
         const menu = box.querySelector('.asg-picker-menu');
-        const search = menu.querySelector('input');
         const listEl = menu.querySelector('.asg-picker-list');
+        let active = 0;
         function fill() {
-            const t = search.value.trim().toLowerCase();
+            const t = box._q.trim().toLowerCase();
             const shown = items.filter(i => !t || i.name.toLowerCase().includes(t));
+            active = Math.min(active, Math.max(0, shown.length - 1));
             listEl.innerHTML = shown.length
-                ? shown.map(i => `<label class="check"><input type="checkbox" value="${i.id}" ${selected.has(i.id) ? 'checked' : ''} /> <span>${esc(i.name)}</span></label>`).join('')
+                ? shown.map((i, n) => `<button type="button" class="asg-picker-opt ${selected.has(i.id) ? 'on' : ''} ${n === active ? 'active' : ''}" data-id="${i.id}" role="option">
+                    <span class="asg-dd-check">${selected.has(i.id) ? ico(Icons.check) : ''}</span>${esc(i.name)}</button>`).join('')
                 : '<p class="muted fine">Nichts gefunden.</p>';
         }
+        const open = () => { box._open = true; menu.hidden = false; fill(); };
+        if (box._open) fill();
+        const toggle = id => { if (selected.has(id)) selected.delete(id); else selected.add(id); opts.onChange(); };
+        field.addEventListener('mousedown', e => {
+            if (e.target.closest('[data-remove], [data-clear]')) return;
+            if (e.target !== input) e.preventDefault();
+            input.focus();
+            if (menu.hidden) open(); else if (e.target !== input) { box._open = false; menu.hidden = true; }
+        });
         field.addEventListener('click', e => {
             const rm = e.target.closest('[data-remove]');
             if (rm) { selected.delete(rm.dataset.remove); opts.onChange(); return; }
-            menu.hidden = !menu.hidden;
-            if (!menu.hidden) { fill(); search.focus(); }
+            if (e.target.closest('[data-clear]')) { selected.clear(); box._q = ''; opts.onChange(); }
         });
-        field.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); field.click(); } });
-        search.addEventListener('input', fill);
-        listEl.addEventListener('change', e => {
-            if (e.target.checked) selected.add(e.target.value); else selected.delete(e.target.value);
-            opts.onChange(true);
+        input.addEventListener('input', () => { box._q = input.value; active = 0; open(); });
+        input.addEventListener('focus', () => { if (menu.hidden) open(); });
+        input.addEventListener('keydown', e => {
+            const opts2 = [...listEl.querySelectorAll('[data-id]')];
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (menu.hidden) { open(); return; }
+                active = (active + (e.key === 'ArrowDown' ? 1 : -1) + opts2.length) % Math.max(1, opts2.length);
+                opts2.forEach((o, n) => o.classList.toggle('active', n === active));
+                opts2[active]?.scrollIntoView({ block: 'nearest' });
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                if (opts2[active]) toggle(opts2[active].dataset.id);
+            } else if (e.key === 'Escape') {
+                box._open = false; menu.hidden = true;
+            } else if (e.key === 'Backspace' && input.value === '' && selected.size) {
+                selected.delete([...selected].pop()); opts.onChange();
+            }
         });
-        menu.addEventListener('keydown', e => { if (e.key === 'Escape') { menu.hidden = true; field.focus(); } });
+        listEl.addEventListener('mousedown', e => e.preventDefault());
+        listEl.addEventListener('click', e => { const o = e.target.closest('[data-id]'); if (o) toggle(o.dataset.id); });
     }
-    document.addEventListener('click', e => {
-        document.querySelectorAll('.asg-picker-menu:not([hidden])').forEach(m => { if (!m.parentElement.contains(e.target)) m.hidden = true; });
+    document.addEventListener('mousedown', e => {
+        document.querySelectorAll('.asg-picker').forEach(p => {
+            if (p._open && !p.contains(e.target)) { p._open = false; p._q = ''; const m = p.querySelector('.asg-picker-menu'); if (m) m.hidden = true; const i = p.querySelector('.asg-picker-input'); if (i) i.value = ''; }
+        });
     });
-    function renderScope(keepOpen) {
-        const openCust = keepOpen === 'c', openSite = keepOpen === 's';
+    function renderScope() {
+        // Fokus und offene Liste bleiben nach dem Neuzeichnen erhalten.
+        const focused = document.activeElement?.closest?.('.asg-picker');
         picker(custBox, customers, state.customerIds, {
             disabled: allCust.checked, placeholder: allCust.checked ? 'Alle Kunden' : 'Kunden wählen …',
-            onChange: (stay) => {
+            onChange: () => {
                 if (state.customerIds.size !== 1) { state.siteIds.clear(); allSites.checked = true; }
-                renderScope(stay ? 'c' : null); changed();
+                renderScope(); changed();
             },
         });
         const single = !allCust.checked && state.customerIds.size === 1;
@@ -251,35 +323,52 @@
         if (!single) allSites.checked = true;
         picker(siteBox, cust ? cust.sites : [], state.siteIds, {
             disabled: !single || allSites.checked,
-            placeholder: !single ? 'Erst einen einzelnen Kunden wählen, um Standorte zu filtern.' : allSites.checked ? 'Alle Standorte von ' + cust.name : 'Standorte wählen …',
-            onChange: (stay) => { renderScope(stay ? 's' : null); changed(); },
+            placeholder: !single ? (allCust.checked ? 'Alle Standorte' : 'Erst einen einzelnen Kunden wählen, um Standorte zu filtern.') : allSites.checked ? 'Alle Standorte von ' + cust.name : 'Standorte wählen …',
+            onChange: () => { renderScope(); changed(); },
         });
-        // Nach einer Auswahl in der Liste bleibt sie offen.
-        const box = openCust ? custBox : openSite ? siteBox : null;
-        if (box && box.querySelector('.asg-picker-menu')?.hidden) box.querySelector('.asg-picker-field').click();
+        if (focused) focused.querySelector('.asg-picker-input:not(:disabled)')?.focus();
     }
     renderScope();
 
     // --- Filterbaum ---
     const fieldOptions = data.catalog.fields.map(f => `<option value="${f.key}">${esc(f.label)}</option>`).join('');
-    function opsFor(field) { return ops[fields[field]?.kind] || []; }
+    const customFields = data.customFields || [];
+    const CustomKinds = { number: 'number', bool: 'bool', list: 'choice', date: 'date' };
+    const customOf = node => customFields.find(c => c.id === node.key);
+    // Filterart einer Bedingung; bei eigenen Feldern nach dem Typ des gewählten Felds.
+    function kindOf(node) {
+        const f = fields[node.field];
+        if (!f) return 'text';
+        if (f.kind !== 'custom') return f.kind;
+        const c = customOf(node);
+        return c ? CustomKinds[c.type] || 'text' : 'text';
+    }
+    function opsFor(node) { return ops[kindOf(node)] || []; }
     function newCondition() { return prepare({ field: 'name', cmp: 'eq', value: '' }); }
     function newGroup() { return prepare({ op: 'and', items: [] }); }
 
     function valueInput(node) {
         const f = fields[node.field];
-        const op = opsFor(node.field).find(o => o.key === node.cmp);
+        const op = opsFor(node).find(o => o.key === node.cmp);
         const dis = canEdit ? '' : 'disabled';
         if (!f) return '';
+        const kind = kindOf(node);
         if (f.kind === 'version') {
-            return `<input type="text" class="asg-in" data-k="value" value="${esc(node.value)}" placeholder="${esc(f.placeholder)}" ${dis} />` +
+            return `<input type="text" class="asg-in" data-k="value" value="${esc(node.value)}" placeholder="${esc(f.placeholder)}" data-suggest ${dis} autocomplete="off" />` +
                 (op && op.needsValue ? `<input type="text" class="asg-in asg-version" data-k="version" value="${esc(node.version)}" placeholder="Version, z. B. 24.1" ${dis} />` : '');
         }
         if (op && !op.needsValue) return '<span class="asg-in asg-novalue"></span>';
+        if (f.kind === 'custom' && !customOf(node)) return '<span class="asg-in asg-novalue"></span>';
+        if (kind === 'choice' && op && !op.multi) {
+            const c = customOf(node);
+            return `<select class="select asg-in" data-k="value" ${dis}><option value="">Bitte wählen</option>${c.options.map(o => `<option ${o === node.value ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+        }
+        if (kind === 'date') return `<input type="date" class="asg-in" data-k="value" value="${esc(node.value)}" ${dis} />`;
+        if (kind === 'number') return `<input type="text" inputmode="decimal" class="asg-in" data-k="value" value="${esc(node.value)}" placeholder="Zahl" ${dis} autocomplete="off" />`;
         if (f.kind === 'enum') {
             return `<select class="select asg-in" data-k="value" ${dis}><option value="">Bitte wählen</option>${f.options.map(o => `<option ${o === node.value ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
         }
-        if (f.kind === 'bool') {
+        if (kind === 'bool') {
             return `<select class="select asg-in" data-k="value" ${dis}><option value="true" ${node.value !== 'false' ? 'selected' : ''}>Ja</option><option value="false" ${node.value === 'false' ? 'selected' : ''}>Nein</option></select>`;
         }
         if (f.kind === 'rule') {
@@ -287,17 +376,19 @@
             const missing = node.value && !data.rules.some(r => r.id === node.value) ? '<option value="" selected>(gelöschte Regel)</option>' : '';
             return `<select class="select asg-in" data-k="value" ${dis}><option value="">Regel wählen</option>${missing}${opts}</select>`;
         }
-        const list = data.suggest[node.field] ? `list="asg-sg-${node.field}"` : '';
         const ph = op && op.multi ? 'Werte mit Komma trennen' : f.placeholder ? f.placeholder + ' …' : '';
-        return `<input type="text" class="asg-in" data-k="value" value="${esc(node.value)}" placeholder="${esc(ph)}" ${list} ${dis} autocomplete="off" />`;
+        return `<input type="text" class="asg-in" data-k="value" value="${esc(node.value)}" placeholder="${esc(ph)}" ${SuggestFields.has(node.field) ? 'data-suggest' : ''} ${dis} autocomplete="off" />`;
     }
 
     function renderCondition(node) {
         const dis = canEdit ? '' : 'disabled';
-        const opOptions = opsFor(node.field).map(o => `<option value="${o.key}" ${o.key === node.cmp ? 'selected' : ''}>${esc(o.label)}</option>`).join('');
+        const opOptions = opsFor(node).map(o => `<option value="${o.key}" ${o.key === node.cmp ? 'selected' : ''}>${esc(o.label)}</option>`).join('');
         return `<div class="asg-cond" data-node="${node._id}">
             ${canEdit ? `<span class="asg-grip" data-grip title="Ziehen zum Verschieben">${ico(Icons.grip)}</span>` : ''}
             <select class="select asg-in" data-k="field" ${dis}>${fieldOptions.replace(`value="${node.field}"`, `value="${node.field}" selected`)}</select>
+            ${node.field === 'custom' ? (customFields.length
+                ? `<select class="select asg-in" data-k="key" ${dis}>${customOf(node) ? '' : '<option value="" selected>Feld wählen</option>'}${customFields.map(c => `<option value="${c.id}" ${c.id === node.key ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`
+                : '<span class="asg-in asg-novalue muted fine">Noch keine eigenen Felder angelegt (Einstellungen).</span>') : ''}
             <select class="select asg-in" data-k="cmp" ${dis}>${opOptions}</select>
             ${valueInput(node)}
             ${canEdit ? `<button type="button" class="icon-button danger" data-del data-tip="Bedingung löschen">${ico(Icons.trash)}</button>` : ''}
@@ -328,8 +419,7 @@
     }
 
     function renderFilter() {
-        const lists = Object.entries(data.suggest).map(([k, v]) => `<datalist id="asg-sg-${k}">${v.map(x => `<option value="${esc(x)}"></option>`).join('')}</datalist>`).join('');
-        filterBox.innerHTML = renderGroup(root, 0) + lists;
+        filterBox.innerHTML = renderGroup(root, 0);
     }
     renderFilter();
 
@@ -366,15 +456,18 @@
         const node = hit.node;
         const k = input.dataset.k;
         node[k] = input.value;
-        if (k === 'field') {
+        if (k === 'field' || k === 'key') {
             // Neues Feld: ersten passenden Vergleich wählen, Wert leeren.
-            node.cmp = opsFor(node.field)[0]?.key || 'eq';
-            node.value = fields[node.field]?.kind === 'bool' ? 'true' : '';
+            if (k === 'field') node.key = node.field === 'custom' ? customFields[0]?.id : undefined;
+            node.cmp = opsFor(node)[0]?.key || 'eq';
+            node.value = kindOf(node) === 'bool' ? 'true' : '';
             node.version = fields[node.field]?.kind === 'version' ? '' : undefined;
             el.outerHTML = renderCondition(node);
-            filterBox.querySelector(`[data-node="${node._id}"] [data-k="cmp"]`)?.focus();
+            filterBox.querySelector(`[data-node="${node._id}"] [data-k="${k === 'field' && node.field === 'custom' ? 'key' : 'cmp'}"]`)?.focus();
         } else if (k === 'cmp') {
             if (fields[node.field]?.kind === 'version' && node.version === undefined) node.version = '';
+            // Wechsel zwischen „ist gleich“ (Auswahl) und „ist eines von“ (Text) bei Auswahlfeldern: Wert passt nicht mehr.
+            if (kindOf(node) === 'choice' && input.dataset.k === 'cmp') node.value = '';
             el.outerHTML = renderCondition(node);
             filterBox.querySelector(`[data-node="${node._id}"] [data-k="value"]`)?.focus();
         }
@@ -382,6 +475,94 @@
     }
     filterBox.addEventListener('change', onEdit);
     filterBox.addEventListener('input', e => { if (e.target.matches('input.asg-in')) onEdit(e); });
+
+    // --- Vorschläge beim Tippen: passende Werte aus den Geräten (Software, Dienste, Rollen, Betriebssysteme …) ---
+    const sg = document.createElement('div');
+    sg.className = 'asg-suggest';
+    sg.hidden = true;
+    sg.setAttribute('role', 'listbox');
+    document.body.append(sg);
+    let sgInput = null, sgItems = [], sgActive = -1, sgRun = 0, sgTimer = 0;
+    function sgPlace() {
+        if (!sgInput) return;
+        const r = sgInput.getBoundingClientRect();
+        sg.style.left = (r.left + window.scrollX) + 'px';
+        sg.style.top = (r.bottom + window.scrollY + 4) + 'px';
+        sg.style.minWidth = r.width + 'px';
+    }
+    function sgClose() { sg.hidden = true; sgInput = null; sgItems = []; sgActive = -1; }
+    function sgDraw() {
+        if (!sgInput || !sgItems.length) { sg.hidden = true; return; }
+        const q = sgQuery(sgInput).toLowerCase();
+        sg.innerHTML = sgItems.map((v, n) => {
+            const i = q ? v.toLowerCase().indexOf(q) : -1;
+            const text = i < 0 ? esc(v) : esc(v.slice(0, i)) + '<mark>' + esc(v.slice(i, i + q.length)) + '</mark>' + esc(v.slice(i + q.length));
+            return `<button type="button" class="${n === sgActive ? 'active' : ''}" data-n="${n}" role="option">${text}</button>`;
+        }).join('');
+        sgPlace();
+        sg.hidden = false;
+    }
+    // Bei „ist eines von“ zählt nur der Teil nach dem letzten Komma.
+    function sgMulti(input) {
+        const node = find(+input.closest('[data-node]').dataset.node)?.node;
+        return !!(node && opsFor(node).find(o => o.key === node.cmp)?.multi);
+    }
+    function sgQuery(input) { const v = input.value; return sgMulti(input) ? v.slice(v.lastIndexOf(',') + 1).trim() : v.trim(); }
+    async function sgLoad(input) {
+        const node = find(+input.closest('[data-node]').dataset.node)?.node;
+        if (!node) return;
+        const mine = ++sgRun;
+        const params = new URLSearchParams({ handler: 'Suggest', field: node.field, q: input.value });
+        if (node.key) params.set('key', node.key);
+        const res = await fetch(location.pathname + '?' + params, { headers: { Accept: 'application/json' } }).catch(() => null);
+        const list = res && res.ok ? await res.json() : [];
+        if (mine !== sgRun || sgInput !== input) return;
+        const q = sgQuery(input).toLowerCase();
+        sgItems = list.filter(v => v.toLowerCase() !== q).slice(0, 50);
+        sgActive = -1;
+        sgDraw();
+    }
+    function sgPick(n) {
+        const input = sgInput, v = sgItems[n];
+        if (!input || v == null) return;
+        if (sgMulti(input)) {
+            const parts = input.value.split(',').map(x => x.trim()).filter(Boolean);
+            if (!input.value.trim().endsWith(',')) parts.pop();
+            parts.push(v);
+            input.value = parts.join(', ');
+        } else input.value = v;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        sgClose();
+        input.focus();
+    }
+    filterBox.addEventListener('focusin', e => {
+        const input = e.target.closest('input[data-suggest]');
+        if (!input || !canEdit) return;
+        sgInput = input;
+        sgLoad(input);
+    });
+    filterBox.addEventListener('input', e => {
+        const input = e.target.closest('input[data-suggest]');
+        if (!input) return;
+        sgInput = input;
+        clearTimeout(sgTimer);
+        sgTimer = setTimeout(() => sgLoad(input), 120);
+    });
+    filterBox.addEventListener('focusout', e => { if (e.target === sgInput) setTimeout(() => { if (document.activeElement !== sgInput) sgClose(); }, 150); });
+    filterBox.addEventListener('keydown', e => {
+        if (!sgInput || e.target !== sgInput || sg.hidden) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            sgActive = (sgActive + (e.key === 'ArrowDown' ? 1 : -1) + sgItems.length + 1) % (sgItems.length + 1);
+            if (sgActive === sgItems.length) sgActive = -1;
+            sgDraw();
+            sg.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
+        } else if (e.key === 'Enter' && sgActive >= 0) { e.preventDefault(); sgPick(sgActive); }
+        else if (e.key === 'Escape') sgClose();
+    });
+    sg.addEventListener('mousedown', e => { e.preventDefault(); const b = e.target.closest('[data-n]'); if (b) sgPick(+b.dataset.n); });
+    window.addEventListener('resize', sgPlace);
+    window.addEventListener('scroll', sgPlace, true);
 
     // --- Drag & Drop: Bedingungen und Gruppen verschieben, auch in andere Gruppen ---
     let drag = null;
@@ -471,7 +652,7 @@
             filter: strip(root),
         };
     }
-    function schedulePreview() { clearTimeout(timer); timer = setTimeout(preview, 500); }
+    function schedulePreview() { clearTimeout(timer); pvCount.textContent = 'wird berechnet …'; timer = setTimeout(preview, 250); }
     async function preview() {
         clearTimeout(timer);
         const mine = ++run;
@@ -505,7 +686,6 @@
     }
     pvFoot.addEventListener('click', e => { const b = e.target.closest('[data-pg]'); if (b) { page += +b.dataset.pg; drawPreview(); } });
     pvQ.addEventListener('input', () => { page = 0; drawPreview(); });
-    pv.querySelector('[data-asg-pv-run]').addEventListener('click', preview);
     preview();
 
     // --- Speichern ---

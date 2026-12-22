@@ -38,9 +38,9 @@
         new NavGroup("admin", "Verwaltung", "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z", [
             new("Benutzer", "/users", "M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3", ActiveAny("/users"), Global(Bastion.Server.Users.Permissions.UsersView)),
             new("Gruppen", "/groups", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z", ActiveAny("/groups"), Global(Bastion.Server.Users.Permissions.UsersView)),
-            new("Installations-Tokens", "/install-tokens", "M21 2l-2 2M15.5 7.5l3 3L22 7l-3-3M11.4 11.6a5 5 0 1 1-7 7 5 5 0 0 1 7-7zM11.4 11.6L15.5 7.5", ActiveAny("/install-tokens", "/install"), Has(Bastion.Server.Users.Permissions.TokensView)),
+            new("Installations-Tokens", "/install-tokens", "M21 2l-2 2M15.5 7.5l3 3L22 7l-3-3M11.4 11.6a5 5 0 1 1-7 7 5 5 0 0 1 7-7zM11.4 11.6L15.5 7.5", ActiveAny("/install-tokens"), Has(Bastion.Server.Users.Permissions.TokensView)),
             new("Berichte", null, "M4 20V10M10 20V4M16 20v-7M22 20H2", "", devices),
-            new("Einstellungen", null, "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4", "", Global(Bastion.Server.Users.Permissions.UsersView)),
+            new("Einstellungen", "/settings", "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4", ActiveAny("/settings"), Global(Bastion.Server.Users.Permissions.CustomFieldsManage)),
         ]),
     };
 }
@@ -167,10 +167,6 @@ else if (signedIn)
             @foreach (var item in navGroups.SelectMany(g => g.Items).Where(i => i.Show && i.Href is not null))
             {
                 <a class="search-item" href="@item.Href" data-search-jump>@Html.Raw(Icon(item.Icon))<span class="search-title">@item.Title</span></a>
-            }
-            @if (access.HasAny(Bastion.Server.Users.Permissions.TokensView))
-            {
-                <a class="search-item" href="/install" data-search-jump>@Html.Raw(Icon("M12 3v12M7 10l5 5 5-5M4 19h16"))<span class="search-title">Agent-Pakete</span></a>
             }
             <a class="search-item" href="/account" data-search-jump>@Html.Raw(Icon("M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"))<span class="search-title">Mein Konto</span></a>
         </div>

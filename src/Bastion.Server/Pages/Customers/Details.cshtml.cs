@@ -111,9 +111,12 @@ public sealed class DetailsModel(BastionDbContext db, SiteTokens tokens, UserAcc
         }
         db.Customers.Remove(customer);
         await db.SaveChangesAsync(ct);
+        await db.CustomFieldValues.Where(v => v.TargetId == customer.Id).ExecuteDeleteAsync(ct);
         await audit.WriteAsync("customer.delete", customer.Name, ct: ct);
         return RedirectToPage("/Customers/Index");
     }
+
+    public Bastion.Server.CustomFields.CustomFieldPanel? Fields { get; private set; }
 
     private async Task LoadAsync(CustomerEntity customer, CancellationToken ct)
     {
@@ -125,6 +128,8 @@ public sealed class DetailsModel(BastionDbContext db, SiteTokens tokens, UserAcc
         CanInstall = access.Has(Permissions.TokensView, customer.Id);
         CanSeeDevices = access.Has(Permissions.DevicesView, customer.Id);
         CreatedUtc = customer.CreatedUtc;
+        Fields = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.CustomFields.CustomFieldService>()
+            .PanelAsync("customer", customer.Id, null, null, CanEdit, ct);
         Sites = await db.Sites.AsNoTracking()
             .Where(s => s.CustomerId == customer.Id)
             .OrderBy(s => s.Name)

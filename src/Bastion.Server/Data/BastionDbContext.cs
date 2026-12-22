@@ -19,6 +19,9 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<AuditEntity> AuditLog => Set<AuditEntity>();
     public DbSet<InstallTokenEntity> InstallTokens => Set<InstallTokenEntity>();
     public DbSet<AssignmentRuleEntity> AssignmentRules => Set<AssignmentRuleEntity>();
+    public DbSet<CustomFieldEntity> CustomFields => Set<CustomFieldEntity>();
+    public DbSet<CustomFieldCategoryEntity> CustomFieldCategories => Set<CustomFieldCategoryEntity>();
+    public DbSet<CustomFieldValueEntity> CustomFieldValues => Set<CustomFieldValueEntity>();
 
     /// <summary>Schlüssel für Login-Cookies, damit Sitzungen einen Container-Neustart überleben.</summary>
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
@@ -55,6 +58,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.UsersJson).HasColumnType("jsonb");
             e.Property(x => x.HardwareJson).HasColumnType("jsonb");
             e.Property(x => x.RolesJson).HasColumnType("jsonb");
+            e.Property(x => x.AdOu).HasMaxLength(500);
             e.HasOne(x => x.ContactUser).WithMany().HasForeignKey(x => x.ContactUserId).OnDelete(DeleteBehavior.SetNull);
             e.Property(x => x.DeviceTypeOverride).HasMaxLength(32);
             e.Property(x => x.MaintenanceNote).HasMaxLength(500);
@@ -190,6 +194,39 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.FilterJson).HasColumnType("jsonb").IsRequired();
             e.Property(x => x.CreatedBy).HasMaxLength(64);
             e.HasIndex(x => x.Name);
+        });
+        modelBuilder.Entity<CustomFieldEntity>(e =>
+        {
+            e.ToTable("custom_fields");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(100).IsRequired();
+            e.Property(x => x.TechName).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Target).HasMaxLength(16).IsRequired();
+            e.Property(x => x.Type).HasMaxLength(16).IsRequired();
+            e.Property(x => x.Platform).HasMaxLength(16).IsRequired();
+            e.Property(x => x.Mask).HasMaxLength(300);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.DefaultValue).HasMaxLength(2000);
+            e.HasIndex(x => x.TechName).IsUnique();
+            // Kategorie gelöscht = Felder ohne Kategorie („Standard“).
+            e.HasOne<CustomFieldCategoryEntity>().WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.SetNull);
+        });
+        modelBuilder.Entity<CustomFieldCategoryEntity>(e =>
+        {
+            e.ToTable("custom_field_categories");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(100).IsRequired();
+            e.HasIndex(x => x.Name).IsUnique();
+        });
+        modelBuilder.Entity<CustomFieldValueEntity>(e =>
+        {
+            e.ToTable("custom_field_values");
+            e.HasKey(x => new { x.FieldId, x.TargetId });
+            e.Property(x => x.Value).HasMaxLength(2000).IsRequired();
+            e.Property(x => x.Scope).HasMaxLength(16).IsRequired();
+            e.HasIndex(x => x.TargetId);
+            // Feld gelöscht = Werte weg.
+            e.HasOne<CustomFieldEntity>().WithMany().HasForeignKey(x => x.FieldId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<DataProtectionKey>().ToTable("data_protection_keys");
     }

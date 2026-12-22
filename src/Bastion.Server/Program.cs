@@ -140,6 +140,8 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<UserAccess>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<AuditLog>();
+builder.Services.AddScoped<Bastion.Server.CustomFields.CustomFieldService>();
+builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<WebAuthn>();
 builder.Services.AddSingleton<SetupState>();
 builder.Services.AddRazorPages();

@@ -57,9 +57,10 @@ public sealed partial class DetailsModel
         if (CanDocker && HasDocker) yield return ("docker", "Docker");
         if (CanUpdates && UsersSupported) yield return ("updates", "Updates");
         if (CanLocalUsers && UsersSupported) yield return ("users", "Benutzer");
+        yield return ("custom", "Eigene Felder");
     }
 
-    internal static string NormalizeTab(string? tab) => tab == "hardware" || LiveTabs.Contains(tab) ? tab! : "overview";
+    internal static string NormalizeTab(string? tab) => tab is "hardware" or "custom" || LiveTabs.Contains(tab) ? tab! : "overview";
     public bool IsLiveTab => LiveTabs.Contains(Tab);
 
     public async Task<IActionResult> OnGetProcessesAsync(Guid id, CancellationToken ct)

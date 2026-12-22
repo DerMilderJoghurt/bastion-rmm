@@ -12,10 +12,10 @@
     </div>
     @if (Model.CanSeeToken)
     {
-        <a class="button" href="/install?site=@Model.Id">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        <button type="button" class="button" data-install-open data-install-site-id="@Model.Id">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></svg>
             Agent für diesen Standort
-        </a>
+        </button>
     }
 </div>
 
@@ -29,7 +29,7 @@
             <div class="card-head"><h2>Geräte</h2></div>
             @if (Model.Devices.Count == 0)
             {
-                <p class="empty flat">Noch keine Geräte an diesem Standort. @if (Model.CanSeeToken) { <a href="/install?site=@Model.Id">Agent installieren</a> }</p>
+                <p class="empty flat">Noch keine Geräte an diesem Standort. @if (Model.CanSeeToken) { <button type="button" class="link-button" data-install-open data-install-site-id="@Model.Id">Agent installieren</button> }</p>
             }
             else
             {
@@ -58,7 +58,7 @@
         <section class="panel top-gap">
             <h2>Enrollment-Token</h2>
             <p class="muted">Agents, die sich mit diesem Token registrieren, landen automatisch an diesem Standort.
-                Der Installationsbefehl auf der Seite <a href="/install?site=@Model.Id">Agent installieren</a> enthält es bereits.</p>
+                Die Befehle aus <button type="button" class="link-button" data-install-open data-install-site-id="@Model.Id">Agent installieren</button> (unten links) bringen ein eigenes, befristetes Token mit.</p>
             @if (Model.Token.Length == 0)
             {
                 <p class="error">Das Token lässt sich nicht mehr entschlüsseln (Schlüssel geändert). Bitte ein neues erzeugen.</p>
@@ -108,3 +108,5 @@
 </div>
 
 <partial name="_CopyScript" />
+
+@if (Model.Fields is { } cf) { <div class="top-gap"><partial name="_CustomFields" model="cf" /></div> }

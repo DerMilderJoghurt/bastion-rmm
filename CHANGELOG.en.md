@@ -3,6 +3,27 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.29.0] - 2026-12-22
+
+### Added
+- Custom fields (Administration › Settings): create fields globally with category, technical name, display name, type (text, number, yes/no, choice, date), target (customer, site or device), platform (for device fields), input mask (regular expression, for text), default value and description. Categories can be created, renamed and deleted; the field list has a tab per category.
+- Custom field values on customers, sites and devices (new device tab "Custom fields"). A field can be set on its target and every level above it; the more specific value wins: device over site over customer over default. The table shows which value applies without an own value and where it comes from. New permission "Manage custom fields", changes appear in the activity feed.
+- Assignments, new filter fields: is laptop, role / feature, AD organizational unit (OU), assignment name (device is a member of another rule with a matching name) and custom fields (comparisons depend on the field type, before/after for dates).
+- Agent: reports roles and features (Windows Server), whether the device is a laptop (Windows, Linux via chassis type, macOS) and the AD organizational unit (Windows in a domain). The "Roles" tab shows the stored list even when the device is offline.
+- Rule editor: while typing a value a list suggests matching values from your devices (applications, services, roles, operating systems, manufacturers, models, OUs, tags, customers, sites, rule names, custom field values). For "is one of" the part after the last comma is completed.
+- Rule editor: type selection with coloured label and description per type, new type "Maintenance mode". "Used in" shows "Evaluated by" with coloured areas.
+
+### Changed
+- Rule editor: AND and OR are always coloured, the selected one bright, the other dimmed.
+- Rule editor: customer and site selection with search inside the field, check marks in the list, arrow keys, "clear selection" and backspace to remove. The list stays open while selecting. Turning on "All customers" or "All sites" clears the selection below.
+- Rule editor: the preview recalculates instantly on every change, the "Recalculate" button is gone.
+- The agent is now only available via "Install agent" at the bottom left. The "Agent packages" page and the button in the device list are gone; "Agent for this site" opens the dialog with the site preselected. Old links to /install open the dialog.
+
+### Notes
+- Network device category is still missing as a filter field: Bastion does not manage network devices (SNMP) yet.
+- Checks and alarms are paused.
+- Database migration: new device columns (laptop, OU, roles) and tables for custom fields. Runs automatically on start.
+
 ## [0.28.0] - 2026-12-22
 
 ### Added

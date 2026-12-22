@@ -110,9 +110,12 @@ public sealed class DetailsModel(
         }
         db.Sites.Remove(site);
         await db.SaveChangesAsync(ct);
+        await db.CustomFieldValues.Where(v => v.TargetId == site.Id).ExecuteDeleteAsync(ct);
         await audit.WriteAsync("site.delete", $"{site.Customer?.Name} · {site.Name}", ct: ct);
         return RedirectToPage("/Customers/Details", new { id = site.CustomerId });
     }
+
+    public Bastion.Server.CustomFields.CustomFieldPanel? Fields { get; private set; }
 
     private async Task LoadAsync(SiteEntity site, CancellationToken ct)
     {
@@ -130,6 +133,8 @@ public sealed class DetailsModel(
         CanRenew = access.Has(Permissions.TokensRenew, site.CustomerId);
         CanSeeDevices = access.Has(Permissions.DevicesView, site.CustomerId);
         Token = CanSeeToken ? tokens.Reveal(site) : "";
+        Fields = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.CustomFields.CustomFieldService>()
+            .PanelAsync("site", site.Id, site.CustomerId, null, CanEdit, ct);
 
         var cutoff = DateTimeOffset.UtcNow - options.Value.OfflineAfter;
         var agents = CanSeeDevices ? await db.Agents.AsNoTracking().Where(a => a.SiteId == site.Id).ToListAsync(ct) : [];

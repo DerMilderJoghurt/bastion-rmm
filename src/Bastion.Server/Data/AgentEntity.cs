@@ -86,6 +86,11 @@ public sealed class AgentEntity
     public DateTimeOffset? UsersUtc { get; set; }
     public DateTimeOffset? ServicesUtc { get; set; }
 
+    /// <summary>Notebook laut Gehäusetyp (ab 0.29.0), null = unbekannt.</summary>
+    public bool? IsLaptop { get; set; }
+    /// <summary>Organisationseinheit des Computerkontos im AD, z. B. „OU=Clients,DC=firma,DC=local“ (ab 0.29.0).</summary>
+    public string? AdOu { get; set; }
+
     /// <summary>Rollen und Features aus dem letzten Inventar (JSON-Liste von RoleDto; nur Windows Server; ab 0.29.0).</summary>
     public string? RolesJson { get; set; }
     public DateTimeOffset? RolesUtc { get; set; }

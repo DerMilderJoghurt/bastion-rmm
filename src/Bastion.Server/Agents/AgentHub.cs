@@ -95,7 +95,9 @@ public sealed class AgentHub(
                 .SetProperty(a => a.BootTimeUtc, d.BootTimeUtc)
                 .SetProperty(a => a.OsBuild, ClipOrNull(d.OsBuild, 64))
                 .SetProperty(a => a.OsDisplayVersion, ClipOrNull(d.OsDisplayVersion, 64))
-                .SetProperty(a => a.TimeZone, ClipOrNull(d.TimeZone, 128)));
+                .SetProperty(a => a.TimeZone, ClipOrNull(d.TimeZone, 128))
+                .SetProperty(a => a.IsLaptop, d.IsLaptop)
+                .SetProperty(a => a.AdOu, ClipOrNull(d.AdOu, 500)));
             // Letzter Benutzer bleibt stehen, wenn gerade niemand angemeldet ist.
             if (!string.IsNullOrWhiteSpace(d.LastUser))
                 await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s

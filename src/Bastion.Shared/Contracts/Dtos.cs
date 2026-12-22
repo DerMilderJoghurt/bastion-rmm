@@ -104,7 +104,9 @@ public sealed record SystemDetailsDto(
     DateTimeOffset? BootTimeUtc,
     string? OsBuild,
     string? OsDisplayVersion,
-    string? TimeZone);
+    string? TimeZone,
+    bool? IsLaptop = null,
+    string? AdOu = null);
 
 /// <summary>Ein festes Laufwerk bzw. Dateisystem.</summary>
 /// <param name="Name">Laufwerk ("C:") bzw. Einhängepunkt; bei Partitionen ohne Buchstaben leer.</param>

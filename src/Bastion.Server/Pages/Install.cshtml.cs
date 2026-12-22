@@ -15,7 +15,6 @@ public sealed class InstallModel(
     UserAccess userAccess,
     IOptions<BastionOptions> options,
     BastionDbContext db,
-    SiteTokens siteTokens,
     AgentPackageCatalog catalog,
     AgentDownloadLinks links,
     CertificateProvider certificates,
@@ -23,59 +22,11 @@ public sealed class InstallModel(
     AuditLog audit) : PageModel
 {
 
-    public sealed record Row(AgentPlatform Platform, AgentPackage? Package, string Command);
-
-    public string ServerUrl { get; private set; } = "";
-    public bool ServerUrlFromRequest { get; private set; }
-    public bool ServerUrlInsecure { get; private set; }
-    public bool TokenMissing { get; private set; }
-    public string Thumbprint { get; private set; } = "";
-    public DateTimeOffset LinksExpireUtc { get; private set; }
-    public string PackagesDirectory => catalog.Directory;
-    public IReadOnlyList<Row> Rows { get; private set; } = [];
-    public IReadOnlyList<SiteOption> SiteOptions { get; private set; } = [];
-
-    /// <summary>Gewählter Standort. Leer: globales Token, Gerät bleibt zunächst ohne Standort.</summary>
-    public SiteOption? Site { get; private set; }
-    public bool SiteTokenUnreadable { get; private set; }
-    public bool CanUseGlobalToken { get; private set; }
-
-    public async Task OnGetAsync(Guid? site, CancellationToken ct)
-    {
-        // Seite enthält das Enrollment-Token: nicht zwischenspeichern.
-        Response.Headers.CacheControl = "no-store";
-
-        (ServerUrl, ServerUrlFromRequest) = PublicServerUrl.Resolve(options, Request);
-        ServerUrlInsecure = !ServerUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
-
-        var access = await userAccess.GetAsync(ct);
-        var allowed = access.CustomerIds(Permissions.TokensView);
-        SiteOptions = (await SiteOption.LoadAsync(db, ct)).Where(s => allowed is null || allowed.Contains(s.CustomerId)).ToList();
-        // Globales Token (Gerät ohne Standort) nur mit Recht für alle Kunden.
-        CanUseGlobalToken = access.HasGlobal(Permissions.TokensView);
-        var token = CanUseGlobalToken ? options.Value.EnrollmentToken : "";
-        if (!CanUseGlobalToken && site is null && SiteOptions.Count > 0) site = SiteOptions[0].SiteId;
-        if (site is { } siteId && SiteOptions.FirstOrDefault(s => s.SiteId == siteId) is { } option)
-        {
-            Site = option;
-            var entity = await db.Sites.AsNoTracking().FirstAsync(s => s.Id == siteId, ct);
-            token = siteTokens.Reveal(entity);
-            SiteTokenUnreadable = token.Length == 0;
-        }
-        TokenMissing = string.IsNullOrEmpty(token);
-        Thumbprint = certificates.IsSelfSigned ? certificates.Thumbprint : "";
-        LinksExpireUtc = links.ExpiresUtc;
-
-        Rows = AgentPackageCatalog.Platforms
-            .Select(p =>
-            {
-                var package = catalog.Find(p);
-                var downloadUrl = $"{ServerUrl}{AgentDownloadLinks.DownloadPath(p.Rid)}?t={links.CreateToken(p.Rid)}";
-                var command = package is null ? "" : InstallCommands.Build(p.Os, downloadUrl, ServerUrl, token, Thumbprint);
-                return new Row(p, package, command);
-            })
-            .ToList();
-    }
+    /// <summary>
+    /// Die frühere Seite „Agent-Pakete“ gibt es seit 0.29.0 nicht mehr: Den Agent holt man nur noch über den Dialog
+    /// „Agent installieren“ unten links. Alte Links landen auf der Geräteliste und öffnen dort den Dialog.
+    /// </summary>
+    public IActionResult OnGet(Guid? site) => Redirect(site is { } s ? $"/?install={s}" : "/?install=1");
 
     /// <summary>Kunden und Standorte für den Dialog „Agent installieren“ (nur die, für die der Benutzer das Recht hat).</summary>
     public async Task<IActionResult> OnGetOptionsAsync(CancellationToken ct)
@@ -128,5 +79,4 @@ public sealed class InstallModel(
     private static string OsKey(AgentOs os) => os switch { AgentOs.Windows => "windows", AgentOs.MacOs => "macos", _ => "linux" };
     public static string OsName(string os) => os switch { "windows" => "Windows", "macos" => "macOS", _ => "Linux" };
 
-    public static string FormatSize(long bytes) => $"{bytes / 1024d / 1024:0.0} MB";
 }

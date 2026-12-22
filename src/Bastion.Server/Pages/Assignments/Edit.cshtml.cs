@@ -6,12 +6,13 @@ using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Bastion.Server.Pages.Assignments;
 
 /// <summary>Regel-Editor (ab 0.28.0): Name, Priorität, Typ, Kunden/Standorte, Filterbaum und Vorschau.</summary>
 [RequirePermission(Permissions.AssignmentsView)]
-public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditLog audit) : PageModel
+public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditLog audit, Microsoft.Extensions.Caching.Memory.IMemoryCache cache) : PageModel
 {
     public const int PreviewLimit = 5000;
     public const int AffectedShown = 8;
@@ -45,7 +46,8 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
             .Select(c => new { id = c.Id, name = c.Name, sites = c.Sites.OrderBy(s => s.Name).Select(s => new { id = s.Id, name = s.Name }).ToList() })
             .ToListAsync(ct);
         var visible = UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView);
-        var suggest = await SuggestionsAsync(visible, ct);
+        var customFields = await db.CustomFields.AsNoTracking().OrderBy(f => f.Name)
+            .Select(f => new { id = f.Id, name = f.Name, type = f.Type, options = f.Options }).ToListAsync(ct);
         DataJson = JsonSerializer.Serialize(new
         {
             rule = new
@@ -58,7 +60,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
             types = AssignmentFilter.Types.Select(kv => new { key = kv.Key, label = kv.Value.Label, description = kv.Value.Description }),
             customers,
             rules = rules.Values.Where(r => r.Id != rule.Id).OrderBy(r => r.Name).Select(r => new { id = r.Id, name = r.Name }),
-            suggest,
+            customFields,
             canEdit = CanEdit,
         }, new JsonSerializerOptions(JsonSerializerOptions.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
         return Page();
@@ -68,7 +70,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
     {
         var access = await userAccess.GetAsync(ct);
         FilterNode filter;
-        try { filter = AssignmentFilter.Sanitize(input.Filter); }
+        try { filter = AssignmentFilter.Sanitize(input.Filter, await AssignmentLoader.CustomTypesAsync(db, ct)); }
         catch (ArgumentException e) { return new JsonResult(new { ok = false, message = e.Message }); }
         var rules = await AssignmentLoader.RulesAsync(db, ct);
         var def = new RuleDefinition(id, input.Name ?? "", input.AllCustomers, (input.CustomerIds ?? []).ToHashSet(),
@@ -87,7 +89,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
         if (input.Priority is < 0 or > 1000) return new JsonResult(new { ok = false, message = "Die Priorität muss zwischen 0 und 1000 liegen." });
         var type = input.Type is { } t && AssignmentFilter.Types.ContainsKey(t) ? t : "all";
         FilterNode filter;
-        try { filter = AssignmentFilter.Sanitize(input.Filter); }
+        try { filter = AssignmentFilter.Sanitize(input.Filter, await AssignmentLoader.CustomTypesAsync(db, ct)); }
         catch (ArgumentException e) { return new JsonResult(new { ok = false, message = e.Message }); }
         if (filter.Descendants().Any(n => n.Field == "rule" && n.Value == id.ToString()))
             return new JsonResult(new { ok = false, message = "Eine Regel kann nicht Mitglied von sich selbst sein." });
@@ -145,31 +147,74 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
         if (!access.HasAny(Permissions.DevicesView)) return (0, 0, []);
         rules[rule.Id] = rule;
         var fields = AssignmentLoader.UsedFields(rules.Values);
-        var devices = await AssignmentLoader.DevicesAsync(UserAccess.FilterDevices(db.Agents, access, Permissions.DevicesView), fields, ct);
-        var evaluator = new AssignmentEvaluator(rules);
+        var devices = await AssignmentLoader.DevicesAsync(db, UserAccess.FilterDevices(db.Agents, access, Permissions.DevicesView), fields, ct);
+        var evaluator = new AssignmentEvaluator(rules, await AssignmentLoader.CustomTypesAsync(db, ct));
         var hits = devices.Where(d => evaluator.Matches(rule, d))
             .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
             .Select(d => new PreviewDevice(d.Id, d.Name, d.Customer, d.Site, d.Class)).ToList();
         return (hits.Count, devices.Count, hits);
     }
 
-    /// <summary>Vorschläge für die Eingabefelder aus den sichtbaren Geräten.</summary>
-    private async Task<Dictionary<string, List<string>>> SuggestionsAsync(IQueryable<AgentEntity> agents, CancellationToken ct)
+    /// <summary>Felder, für die es beim Tippen Vorschläge gibt.</summary>
+    private static readonly HashSet<string> SuggestFields =
+        ["name", "os", "manufacturer", "model", "domain", "ou", "tags", "customer", "site", "software", "softwareVersion", "service", "role", "ruleName", "custom"];
+
+    /// <summary>
+    /// Vorschläge beim Tippen: Werte des Felds aus den Geräten, die der Benutzer sehen darf. Treffer am Anfang zuerst.
+    /// Die Werteliste wird pro Benutzer und Feld zwei Minuten zwischengespeichert.
+    /// </summary>
+    public async Task<IActionResult> OnGetSuggestAsync(string? field, string? key, string? q, CancellationToken ct)
     {
-        var rows = await agents.Where(a => a.RemovalRequestedUtc == null)
-            .Select(a => new { a.OsDescription, a.Manufacturer, a.Model, a.Domain, a.Tags, Site = a.Site != null ? a.Site.Name : null, Customer = a.Site != null ? a.Site.Customer!.Name : null })
-            .ToListAsync(ct);
-        static List<string> D(IEnumerable<string?> v) => v.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).Take(300).ToList();
-        return new()
+        if (field is null || !SuggestFields.Contains(field)) return new JsonResult(Array.Empty<string>());
+        var access = await userAccess.GetAsync(ct);
+        if (!access.HasAny(Permissions.DevicesView)) return new JsonResult(Array.Empty<string>());
+        var cacheKey = $"asg-suggest:{userAccess.UserId}:{field}:{key}";
+        var values = await cache.GetOrCreateAsync(cacheKey, async e =>
         {
-            ["os"] = D(rows.Select(r => r.OsDescription)),
-            ["manufacturer"] = D(rows.Select(r => r.Manufacturer)),
-            ["model"] = D(rows.Select(r => r.Model)),
-            ["domain"] = D(rows.Select(r => r.Domain)),
-            ["tags"] = D(rows.SelectMany(r => r.Tags)),
-            ["site"] = D(rows.Select(r => r.Site)),
-            ["customer"] = D(rows.Select(r => r.Customer)),
+            e.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(2);
+            return await ValuesAsync(field, key, access, ct);
+        }) ?? [];
+        var t = (q ?? "").Trim();
+        // Bei „ist eines von“ zählt nur der Teil nach dem letzten Komma.
+        if (t.Contains(',')) t = t[(t.LastIndexOf(',') + 1)..].Trim();
+        var hits = t.Length == 0 ? values.Take(50)
+            : values.Where(v => v.StartsWith(t, StringComparison.OrdinalIgnoreCase))
+                .Concat(values.Where(v => !v.StartsWith(t, StringComparison.OrdinalIgnoreCase) && v.Contains(t, StringComparison.OrdinalIgnoreCase)))
+                .Take(50);
+        return new JsonResult(hits.ToList());
+    }
+
+    private async Task<List<string>> ValuesAsync(string field, string? key, EffectiveAccess access, CancellationToken ct)
+    {
+        static List<string> D(IEnumerable<string?> v) => v.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).Take(5000).ToList();
+        if (field == "ruleName") return D(await db.AssignmentRules.AsNoTracking().Select(r => r.Name).ToListAsync(ct));
+        if (field == "custom")
+        {
+            if (!Guid.TryParse(key, out var fid)) return [];
+            var f = await db.CustomFields.AsNoTracking().FirstOrDefaultAsync(x => x.Id == fid, ct);
+            if (f is null) return [];
+            if (f.Type == "list") return f.Options;
+            var used = await db.CustomFieldValues.AsNoTracking().Where(v => v.FieldId == fid).Select(v => v.Value).Distinct().Take(5000).ToListAsync(ct);
+            return D(used.Append(f.DefaultValue).Select(v => v.Length == 0 ? v : CustomFields.CustomFieldRules.Display(f, v)));
+        }
+        var agents = UserAccess.FilterDevices(db.Agents, access, Permissions.DevicesView);
+        var devices = await AssignmentLoader.DevicesAsync(db, agents, new HashSet<string> { field }, ct);
+        return field switch
+        {
+            "name" => D(devices.Select(d => d.Name)),
+            "os" => D(devices.Select(d => d.Os)),
+            "manufacturer" => D(devices.Select(d => d.Manufacturer)),
+            "model" => D(devices.Select(d => d.Model)),
+            "domain" => D(devices.Select(d => d.Domain)),
+            "ou" => D(devices.Select(d => d.AdOu)),
+            "tags" => D(devices.SelectMany(d => d.Tags)),
+            "customer" => D(devices.Select(d => d.Customer)),
+            "site" => D(devices.Select(d => d.Site)),
+            "software" or "softwareVersion" => D(devices.SelectMany(d => d.Software).Select(s => s.Name)),
+            "service" => D(devices.SelectMany(d => d.Services)),
+            "role" => D(devices.SelectMany(d => d.Roles ?? [])),
+            _ => [],
         };
     }
 }
