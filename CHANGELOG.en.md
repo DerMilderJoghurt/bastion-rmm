@@ -3,6 +3,11 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.31.0] - 2026-12-22
+
+### Changed
+- Rule editor: the dropdowns in filter conditions (field, comparison, custom field and choice values such as yes/no, rule or choice entries) look like the customer selection and are searchable. Typing shows only matching entries, arrow keys and Enter select, then the cursor moves to the next input of the condition. A new condition puts the cursor straight into the field.
+
 ## [0.30.0] - 2026-12-22
 
 ### Added

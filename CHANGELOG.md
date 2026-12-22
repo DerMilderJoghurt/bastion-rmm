@@ -3,6 +3,11 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.31.0] - 2026-12-22
+
+### Geändert
+- Regel-Editor: Die Auswahlfelder in den Filterbedingungen (Feld, Vergleich, eigenes Feld und Auswahlwerte wie Ja/Nein, Regel oder Einträge einer Auswahl) sehen aus wie die Kundenauswahl und lassen sich durchsuchen. Tippen zeigt nur passende Einträge, Pfeiltasten und Enter wählen aus, danach springt der Cursor ins nächste Feld der Bedingung. Eine neue Bedingung setzt den Cursor gleich ins Feld.
+
 ## [0.30.0] - 2026-12-22
 
 ### Neu
