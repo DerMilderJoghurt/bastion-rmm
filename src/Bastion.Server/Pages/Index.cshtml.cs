@@ -23,6 +23,7 @@ public sealed partial class IndexModel(
     IOptions<BastionOptions> options,
     OfflineSettings offline,
     InterfaceSettings interfaces,
+    RustDesk.RustDeskService rustDesk,
     CertificateProvider certificates,
     UserAccess userAccess,
     AuditLog audit,
@@ -314,6 +315,7 @@ public sealed partial class IndexModel(
                 await db.SaveChangesAsync(ct);
                 var moved = allowed.Select(a => a.Id).ToList();
                 await interfaces.PushAsync(db, db.Agents.Where(a => moved.Contains(a.Id)), ct);
+                await rustDesk.PushAsync(db, db.Agents.Where(a => moved.Contains(a.Id)), ct);
                 foreach (var a in allowed)
                     await audit.WriteAsync("device.site", a, target is null ? "nicht zugeordnet" : $"{target.Customer?.Name} · {target.Name}", ct);
                 done = allowed.Count;

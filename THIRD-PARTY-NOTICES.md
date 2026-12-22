@@ -44,6 +44,14 @@ Diese Programme liegen nicht im Repository. Das Dockerfile lädt sie von den Her
 | ffmpeg (Build von BtbN ohne GPL-Teile) | LGPL, Text liegt dem Programm bei |
 | Wintun (`wintun.dll`) von WireGuard LLC | [Prebuilt Binaries License](https://github.com/WireGuard/wintun/blob/master/prebuilt-binaries-license.txt), Text liegt Bastion Connect bei |
 
+## Von den Agents geladen
+
+| Programm | Lizenz |
+|---|---|
+| [RustDesk](https://github.com/rustdesk/rustdesk) | AGPL-3.0 |
+
+RustDesk liegt weder im Repository noch im Image. Ist es in Bastion eingeschaltet, laden die Agents es unverändert vom Hersteller. Es läuft als eigenes Programm. Der [RustDesk-Server](https://github.com/rustdesk/rustdesk-server) aus `rustdesk/docker-compose.yml` steht ebenfalls unter der AGPL-3.0 und kommt als Image des Herstellers.
+
 ## Zusätzliche Erlaubnis für Wintun
 
 Als zusätzliche Erlaubnis nach Abschnitt 7 der AGPL-3.0 darf Bastion Connect zusammen mit der unveränderten `wintun.dll` von WireGuard LLC weitergegeben werden, auch wenn deren Lizenz nicht mit der AGPL vereinbar ist. Für alle übrigen Teile gilt die AGPL-3.0 unverändert.

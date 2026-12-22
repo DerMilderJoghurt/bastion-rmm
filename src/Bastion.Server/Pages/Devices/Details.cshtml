@@ -71,6 +71,13 @@
         <strong>BitLocker-Schutz angehalten</strong> für @string.Join(", ", Model.SuspendedDrives). Bis er weiterläuft, lassen sich die Daten ohne Schlüssel lesen.
     </div>
 }
+@if (Model.CanRustDeskManage && Model.RustDesk is { Undecided: true } foreign)
+{
+    <div class="notice info">
+        <button type="button" class="button secondary notice-action" data-open-dialog="rustdesk-dialog">Auswählen</button>
+        <strong>RustDesk ist hier bereits installiert</strong>@(foreign.Id is null ? "" : $" (ID {foreign.Id})"). Bastion hat nichts daran geändert. Du entscheidest, wie es weitergeht.
+    </div>
+}
 @if (d.RemovalRequestedUtc is { } requested)
 {
     <div class="notice warn-box">
@@ -146,6 +153,15 @@
                     Fernwartung
                 </button>
             </form>
+        }
+        @if (Model.RustDesk is { ShowButton: true } rd)
+        {
+            <span class="@(rd.Blocked is null ? "" : "off-wrap")" data-tip="@rd.Blocked">
+                <button type="button" class="button @(Model.CanRemote ? "secondary" : "")" data-rustdesk disabled="@(rd.Blocked is not null)" title="@(rd.Ask ? "Bildschirm mit RustDesk sehen und steuern. Am Gerät muss jemand die Verbindung erlauben." : "Bildschirm mit RustDesk sehen und steuern")">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4M9 7.5L6.5 10 9 12.5M15 7.5l2.5 2.5-2.5 2.5" /></svg>
+                    RustDesk
+                </button>
+            </span>
         }
         @if (Model.CanShell || Model.CanEvents || Model.CanRegistry || Model.CanTunnel)
         {
@@ -298,6 +314,11 @@
                     {
                         <button type="button" class="menu-item" data-open-dialog="maintenance-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" /></svg> Wartungsmodus</button>
                     }
+                }
+                @if (Model.CanRustDeskManage)
+                {
+                    <div class="menu-sep"></div>
+                    <button type="button" class="menu-item" data-open-dialog="rustdesk-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4M9 7.5L6.5 10 9 12.5M15 7.5l2.5 2.5-2.5 2.5" /></svg> RustDesk einstellen …</button>
                 }
                 @if (Model.CanBitLocker)
                 {
@@ -1139,6 +1160,8 @@ else
 {
 <partial name="_BitLockerDialog" model="new Bastion.Server.Pages.BitLockerDialog(d.Id, d.Hostname, Model.CanBitLockerKeys, Model.CanBitLockerManage, Model.Online)" />
 }
+
+<partial name="_RustDeskDialog" model="Model" />
 
 <dialog class="modal" id="remove-dialog" aria-labelledby="remove-title">
     <form method="post" asp-page-handler="Remove" asp-route-tab="@Model.Tab" class="modal-body" data-remove-form>

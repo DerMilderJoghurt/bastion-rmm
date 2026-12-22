@@ -339,6 +339,7 @@ body.public {
 .status.removing { background: var(--bad-soft); color: var(--bad); margin-left: 4px; }
 .notice.warn-box { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 40%, transparent); overflow: hidden; }
 .notice-action { float: right; margin: 0 0 6px 12px; }
+.notice:has(> button.notice-action) { display: flow-root; line-height: 34px; }
 .button.danger-solid { background: var(--bad); color: #fff; border: 1px solid transparent; }
 .button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); }
 
@@ -2240,3 +2241,16 @@ section.block > .block-title { margin-bottom: 10px; }
 .av-source .av-error { color: var(--bad); }
 .av-source-actions { display: flex; gap: 8px; }
 .av-source-actions form { margin: 0; }
+
+/* RustDesk (ab 0.62.0) */
+.rd-facts { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0; font-size: 13.5px; }
+.rd-facts dt { color: var(--muted); }
+.rd-facts dd { margin: 0; }
+.rd-choice { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.rd-choice legend { padding: 0 0 8px; font-size: 13.5px; font-weight: 600; }
+.rd-areas { border-bottom: 0; }
+.rd-check { width: 36px; }
+.rd-bulk { display: inline-flex; gap: 8px; margin-left: auto; }
+.rd-none { padding: 0 18px 18px; margin: 0; }
+[data-rd-own][hidden], [data-rd-existing][hidden], .rd-facts [hidden] { display: none; }
+[data-rd-rest] > .muted { margin: 12px 0 0; }

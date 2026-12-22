@@ -1,0 +1,33 @@
+# Eigener RustDesk-Server für Bastion RMM (wahlweise, siehe README, Abschnitt „RustDesk“).
+# hbbs vermittelt die Geräte, hbbr leitet Verbindungen weiter, die nicht direkt zustande kommen.
+#
+# Start:      RUSTDESK_HOST=rustdesk.example.com docker compose up -d
+# Schlüssel:  docker compose logs hbbs | grep "Key:"
+#
+# Nötige Ports von außen: TCP 21115, 21116 und 21117, UDP 21116. Kein HTTP, ein Reverse Proxy wie Caddy hilft hier nicht.
+name: rustdesk
+
+services:
+  hbbs:
+    image: rustdesk/rustdesk-server:1.1.16
+    # -k _ weist jeden ab, der den öffentlichen Schlüssel dieses Servers nicht kennt.
+    command: hbbs -r ${RUSTDESK_HOST:?RUSTDESK_HOST setzen, zum Beispiel rustdesk.example.com}:21117 -k _
+    restart: unless-stopped
+    # Mit eigenem Netz sähe der Server statt der echten Adressen der Geräte nur die von Docker, dann klappen weniger direkte Verbindungen.
+    network_mode: host
+    volumes:
+      - data:/root
+    depends_on:
+      - hbbr
+
+  hbbr:
+    image: rustdesk/rustdesk-server:1.1.16
+    command: hbbr -k _
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - data:/root
+
+volumes:
+  # Enthält den privaten Schlüssel des Servers. Geht er verloren, brauchen alle Geräte den neuen öffentlichen.
+  data:

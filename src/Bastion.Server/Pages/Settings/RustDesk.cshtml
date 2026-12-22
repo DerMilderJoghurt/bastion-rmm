@@ -1,0 +1,120 @@
+@page "/settings/rustdesk"
+@model Bastion.Server.Pages.Settings.RustDeskModel
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "RustDesk";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+}
+<div class="page-head"><div><h1>RustDesk</h1>
+    <p class="summary">Zweite Fernwartung neben der von Bastion, zum Beispiel für Macs, Linux-Desktops oder als Ersatzweg.</p></div></div>
+
+@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+@if (Model.Error is not null) { <div class="notice error-box">@Model.Error Es wurde nichts gespeichert.</div> }
+
+<section class="card block">
+    <h2 class="block-title">Globaler Standard</h2>
+    <p class="muted">Gilt für alle Kunden ohne eigene Regel. Verbundene Geräte übernehmen Änderungen sofort.</p>
+    <form method="post" class="company-form" data-rd-form>
+        <partial name="_RustDeskRule" model="Model.Global" />
+        <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
+    </form>
+</section>
+
+<section class="card tokens-card" data-rd-customers>
+    <h2 class="block-title ui-customers-title">Pro Kunde</h2>
+    <div class="tokens-filter cust-filter">
+        <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+            <input type="search" placeholder="Kunden suchen" data-rd-search aria-label="Kunden suchen" /></label>
+        <label class="field-inline">Kunden-Tag
+            <select class="select" data-rd-tag><option value="">Alle Tags</option>@foreach (var t in Model.AllTags) { <option value="@t">@t</option> }</select>
+        </label>
+    </div>
+    <div class="table-scroll">
+        <table class="devices live-table">
+            <thead><tr><th>Kunde</th><th>Status</th><th>RustDesk</th><th>Workstations</th><th>Server</th><th class="num" aria-label="Bearbeiten"></th></tr></thead>
+            <tbody>
+            @foreach (var c in Model.Customers)
+            {
+                var rule = c.Own ?? Model.Global;
+                <tr data-rd-row="@c.Id" data-name="@c.Name" data-search="@c.Name @c.Number" data-tags="@string.Join("\n", c.Tags)" data-own="@(c.Own is null ? "" : "1")" data-rule="@rule.ToJson()">
+                    <td class="host"><button type="button" class="link-button" data-row-link data-rd-edit>@c.Name</button>
+                        @if (c.Tags.Length > 0) { <div class="cust-tags">@foreach (var t in c.Tags) { <span class="tag">@t</span> }</div> }</td>
+                    <td>@if (c.Own is null) { <span class="badge outline">Erbt global</span> } else { <span class="badge brand">Eigene Regel</span> }</td>
+                    <td>@if (rule.Enabled) { <span class="badge ok">An</span> } else { <span class="muted">Aus</span> }</td>
+                    <td>@(rule.Enabled ? Bastion.Server.RustDesk.RustDeskRule.Label(rule.Access) : "–")</td>
+                    <td>@(rule.Enabled ? Bastion.Server.RustDesk.RustDeskRule.Label(rule.ServerAccess) : "–")</td>
+                    <td class="num"><button type="button" class="icon-button" data-rd-edit aria-label="Regel für @c.Name bearbeiten" data-tip="Bearbeiten">@Html.Raw(Ico("M4 20h4L19 9l-4-4L4 16zM14 6l4 4"))</button></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+    <div class="tokens-foot"><span class="muted fine" data-rd-empty hidden>Keine Kunden gefunden.</span></div>
+</section>
+
+<section class="card tokens-card" data-rd-devices>
+    <h2 class="block-title ui-customers-title">Geräte</h2>
+    @if (Model.Devices.Count == 0)
+    {
+        <p class="muted rd-none">Noch kein Gerät benutzt RustDesk. Schalte es oben ein oder auf der Seite eines einzelnen Geräts im Menü „…“ unter „RustDesk einstellen“.</p>
+    }
+    else
+    {
+    <form method="post" asp-page-handler="Choice" data-rd-bulk>
+        <input type="hidden" name="choice" />
+        <div class="tokens-filter cust-filter">
+            <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+                <input type="search" placeholder="Geräte suchen" data-rd-search aria-label="Geräte suchen" /></label>
+            <label class="field-inline">Stand
+                <select class="select" data-rd-state><option value="">Alle</option>@foreach (var s in Model.Devices.Select(x => x.Label).Distinct().Order()) { <option value="@s">@s</option> }</select>
+            </label>
+            @if (Model.Devices.Any(x => x.Foreign))
+            {
+                <span class="rd-bulk"><button type="button" class="button" data-rd-choice="takeover" disabled>Übernehmen</button>
+                <button type="button" class="button secondary" data-rd-choice="leave" disabled>So lassen</button></span>
+            }
+        </div>
+        <div class="table-scroll">
+            <table class="devices live-table">
+                <thead><tr><th class="rd-check"><input type="checkbox" data-rd-all aria-label="Alle sichtbaren mit vorhandenem RustDesk auswählen" disabled="@(!Model.Devices.Any(x => x.Foreign))" /></th><th>Gerät</th><th>Kunde</th><th>Zugriff</th><th>Stand</th><th>RustDesk-ID</th></tr></thead>
+                <tbody>
+                @foreach (var x in Model.Devices)
+                {
+                    <tr data-rd-row="@x.Id" data-search="@x.Name @x.Customer @x.RustDeskId" data-label="@x.Label">
+                        <td class="rd-check">@if (x.Foreign) { <input type="checkbox" name="ids" value="@x.Id" data-rd-pick aria-label="@x.Name auswählen" /> }</td>
+                        <td class="host"><a href="/devices/@x.Id">@x.Name</a>@if (!x.Online) { <span class="muted fine"> offline</span> }</td>
+                        <td>@x.Customer</td>
+                        <td>@x.Access@if (x.OwnAccess) { <span class="muted fine"> am Gerät festgelegt</span> }</td>
+                        <td><span class="badge @x.Style" data-tip="@x.Hint">@x.Label</span></td>
+                        <td class="mono">@(x.RustDeskId ?? "–")</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <div class="tokens-foot"><span class="muted fine" data-rd-empty hidden>Keine Geräte gefunden.</span></div>
+    </form>
+    }
+</section>
+
+<dialog class="modal ui-dialog" data-rd-dialog aria-labelledby="rd-dialog-title">
+    <form method="post" asp-page-handler="Customer" class="modal-body" data-rd-form>
+        <div class="modal-head">
+            <h2 id="rd-dialog-title" data-rd-name></h2>
+            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button>
+        </div>
+        <input type="hidden" name="id" />
+        <div class="ui-mode" role="radiogroup" aria-label="Regel">
+            <label><input type="radio" name="own" value="false" /> Erbt global</label>
+            <label><input type="radio" name="own" value="true" /> Eigene Regel</label>
+        </div>
+        <fieldset class="ui-own" data-rd-fields>
+            <partial name="_RustDeskRule" model="Model.Global" />
+        </fieldset>
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
+            <button type="submit" class="button">Speichern</button>
+        </div>
+    </form>
+</dialog>
+<script src="~/js/rustdesk-settings.js" asp-append-version="true"></script>

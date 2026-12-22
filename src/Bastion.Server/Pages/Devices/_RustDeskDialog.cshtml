@@ -1,0 +1,81 @@
+@model Bastion.Server.Pages.Devices.DetailsModel
+@using Bastion.Server.RustDesk
+@using Bastion.Shared.Contracts
+@{
+    const string Close = "M6 6l12 12M18 6L6 18";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    var rd = Model.RustDesk;
+}
+@if (rd is { ShowButton: true })
+{
+<dialog class="modal" data-rd-open-dialog data-url="/devices/@Model.Device.Id?handler=RustDesk" aria-labelledby="rd-open-title">
+    <div class="modal-body">
+        <div class="modal-head"><h2 id="rd-open-title">RustDesk öffnet sich</h2>
+            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico(Close))</button></div>
+        <p data-rd-hint></p>
+        <dl class="rd-facts">
+            <dt>ID</dt><dd><code data-rd-id></code><button type="button" class="copy-mini" data-rd-copy="id" aria-label="ID kopieren" data-tip="Kopieren">@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1"))</button></dd>
+            <dt data-rd-pw>Passwort</dt><dd data-rd-pw><code>••••••••</code><button type="button" class="copy-mini" data-rd-copy="password" aria-label="Passwort kopieren" data-tip="Kopieren">@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1"))</button></dd>
+        </dl>
+        <p class="muted fine">Passiert nichts, fehlt RustDesk auf deinem PC: <a href="@RustDeskPackages.DownloadPage" target="_blank" rel="noopener">RustDesk herunterladen</a>. Danach noch einmal auf „Erneut öffnen“ klicken.</p>
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-close-dialog>Schließen</button>
+            <button type="button" class="button" data-rd-again>Erneut öffnen</button>
+        </div>
+    </div>
+</dialog>
+}
+@if (rd is not null && Model.CanRustDeskManage)
+{
+    var (stateText, stateStyle) = rd.State switch
+    {
+        _ when rd.Access == RustDeskRule.Off => ("Aus", ""),
+        _ when rd.Choice == RustDeskService.Leave => ("Unberührt", ""),
+        RustDeskState.Ready => ("Bereit", "ok"),
+        RustDeskState.Present => ("Bereits installiert", "info"),
+        RustDeskState.Installing => ("Wird installiert", "info"),
+        RustDeskState.Waiting => ("Wartet auf RustDesk", "warn"),
+        RustDeskState.Unsupported => ("Nicht möglich", "warn"),
+        RustDeskState.Failed => ("Fehler", "bad"),
+        _ => ("Noch nicht eingerichtet", ""),
+    };
+<dialog class="modal wide" id="rustdesk-dialog" aria-labelledby="rd-title">
+    <form method="post" asp-page-handler="RustDeskSettings" asp-route-id="@Model.Device.Id" asp-route-tab="@Model.Tab" class="modal-body" data-rd-settings data-choice="@rd.Choice">
+        <div class="modal-head"><h2 id="rd-title">RustDesk · @Model.Device.Hostname</h2>
+            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico(Close))</button></div>
+        <dl class="rd-facts">
+            <dt>Stand</dt><dd><span class="badge @stateStyle">@stateText</span></dd>
+            @if (rd.Id is not null) { <dt>ID</dt><dd><code>@rd.Id</code></dd> }
+            @if (rd.Version is not null) { <dt>Version</dt><dd>@rd.Version</dd> }
+        </dl>
+        @if ((rd.Message ?? (rd.State is null or RustDeskState.Off ? rd.Blocked : null)) is { } note && rd.Access != RustDeskRule.Off) { <p class="muted">@note</p> }
+        <label class="field">Zugriff auf dieses Gerät
+            <select name="access">
+                <option value="" selected="@(rd.Own is null)">Wie beim Kunden bzw. global (@RustDeskRule.Label(rd.Inherited))</option>
+                <option value="ask" selected="@(rd.Own == "ask")">Mit Abfrage: Jemand am Gerät muss zustimmen</option>
+                <option value="unattended" selected="@(rd.Own == "unattended")">Unbeaufsichtigt: Zugriff jederzeit ohne Rückfrage</option>
+                <option value="off" selected="@(rd.Own == "off")">Aus: kein RustDesk über Bastion</option>
+            </select></label>
+        @if (rd.Foreign)
+        {
+            <fieldset class="rd-choice">
+                <legend>RustDesk war auf diesem Gerät schon installiert</legend>
+                <label class="ui-area"><input type="radio" name="choice" value="" checked="@(rd.Choice is null)" /><span><strong>Noch nicht entscheiden</strong><span class="muted fine">Bastion ändert nichts, der Knopf „RustDesk“ geht noch nicht.</span></span></label>
+                <label class="ui-area"><input type="radio" name="choice" value="takeover" checked="@(rd.Choice == RustDeskService.TakeOver)" /><span><strong>Übernehmen</strong><span class="muted fine">Bastion trägt deinen Server und ein neues Passwort ein. Wer bisher über das alte Passwort oder einen anderen Server zugegriffen hat, kommt nicht mehr darauf.</span></span></label>
+                <label class="ui-area"><input type="radio" name="choice" value="existing" checked="@(rd.Choice == RustDeskService.UseExisting)" /><span><strong>Vorhandenes nutzen</strong><span class="muted fine">Am Gerät bleibt alles, wie es ist. Dein PC muss denselben RustDesk-Server benutzen wie das Gerät. Ob jemand zustimmen muss, bestimmt die Einstellung am Gerät.</span></span></label>
+                <label class="field" data-rd-existing>Passwort des vorhandenen RustDesk<input type="password" name="password" autocomplete="new-password" maxlength="200" placeholder="@(rd.HasPassword ? "Gespeichert, leer lassen zum Behalten" : "Leer lassen, wenn du es selbst eintippen willst")" /></label>
+                <label class="ui-area"><input type="radio" name="choice" value="leave" checked="@(rd.Choice == RustDeskService.Leave)" /><span><strong>So lassen</strong><span class="muted fine">Bastion fasst RustDesk auf diesem Gerät nicht an.</span></span></label>
+            </fieldset>
+        }
+        @if (rd.Access == RustDeskRule.Unattended && rd.Choice is null or RustDeskService.TakeOver && rd.State is RustDeskState.Ready or RustDeskState.Waiting)
+        {
+            <label class="check"><input type="checkbox" name="renew" value="true" /> Neues Passwort erzeugen, das bisherige gilt dann nicht mehr</label>
+        }
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
+            <button type="submit" class="button">Speichern</button>
+        </div>
+    </form>
+</dialog>
+}
+@if (rd is not null) { <script src="~/js/rustdesk.js" asp-append-version="true"></script> }

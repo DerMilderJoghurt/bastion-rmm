@@ -54,6 +54,7 @@ public static class AgentFeatures
         new("BitLocker steuern", BitLockerControlMinVersion, [AgentActions.BitLockerStatus, AgentActions.BitLockerAction], Applies: Windows),
         new("Dienste und Software auf dem Mac", MacInventoryMinVersion, [], Applies: Mac),
         new("Herunterfahren am Mac ankündigen", MacInventoryMinVersion, [], Applies: Mac),
+        new("RustDesk einrichten", RustDesk.RustDeskPackages.AgentMinVersion, []),
         new("Fehlgeschlagene Dienste melden", BitLockerMinVersion, [], Applies: a => Windows(a) || Linux(a)),
     ];
 

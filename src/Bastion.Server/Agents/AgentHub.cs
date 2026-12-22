@@ -22,6 +22,7 @@ public sealed class AgentHub(
     ConnectLauncher connect,
     PublicIpSettings publicIp,
     InterfaceSettings interfaces,
+    RustDesk.RustDeskService rustDesk,
     BitLockerKeys bitLocker,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
 {
@@ -246,6 +247,8 @@ public sealed class AgentHub(
         }
         var ui = await interfaces.ForAsync(db, id, Context.ConnectionAborted);
         if (offer is null && ui is not null) await Clients.Caller.ConfigureInterface(ui);
+        // Nicht während eines Agent-Updates: Der Neustart würde eine Installation abbrechen.
+        if (offer is null && await rustDesk.ForAsync(db, id, Context.ConnectionAborted) is { } rd) await Clients.Caller.ConfigureRustDesk(rd);
 
         // Eigene PCs von Technikern und PCs mit Agent-Fenster halten „Bastion Connect“ aktuell, Linux und macOS legen es für den ersten Link bereit.
         if (offer is null && (Bastion.Server.Remote.ConnectLauncher.NeedsProgramAhead(inventory.RuntimeIdentifier, inventory.AgentVersion) || ui is { Enabled: true } || await db.UserComputers.AnyAsync(c => c.AgentId == id)) && toolCatalog.Offer(AgentToolCatalog.Connect, inventory.RuntimeIdentifier) is { } tool)
@@ -268,6 +271,8 @@ public sealed class AgentHub(
         if (name is null || jobId?.Length > 64 || await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id) is not { } agent) return;
         await audit.WriteAsAsync(null, AuditLog.AgentActor, name, agent, $"Benutzer am Gerät: {Clip(account, 200)}{(details is { Length: > 0 } ? ", " + Clip(details, 300) : "")}", jobId: jobId);
     }
+
+    public Task ReportRustDesk(RustDeskStatusDto status) => RustDesk.RustDeskService.ReportAsync(db, AgentId, status, Context.ConnectionAborted);
 
     public async Task ReportPublicIp(string ip)
     {

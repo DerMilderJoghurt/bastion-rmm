@@ -129,6 +129,7 @@ builder.Services.AddSingleton<PublicIpSettings>();
 builder.Services.AddSingleton<BitLockerKeys>();
 builder.Services.AddSingleton<BitLockerControl>();
 builder.Services.AddSingleton<InterfaceSettings>();
+builder.Services.AddSingleton<Bastion.Server.RustDesk.RustDeskService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<AgentPackageCatalog>();
 builder.Services.AddSingleton<AgentDownloadLinks>();
@@ -188,6 +189,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     await app.Services.GetRequiredService<OfflineSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<PublicIpSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<InterfaceSettings>().LoadAsync(db);
+    await app.Services.GetRequiredService<Bastion.Server.RustDesk.RustDeskService>().LoadAsync(db);
     await app.Services.GetRequiredService<AgentReleases>().InitializeAsync(db, app.Logger);
     await app.Services.GetRequiredService<AgentSource>().LoadAsync(db);
     var rollout = app.Services.GetRequiredService<AgentRollout>();

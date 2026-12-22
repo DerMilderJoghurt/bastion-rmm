@@ -14,6 +14,7 @@ public sealed class AgentUninstaller(
     AgentStateStore stateStore,
     IHostApplicationLifetime lifetime,
     Updates.UpdateGuard guard,
+    RustDesk.RustDeskManager rustDesk,
     ILogger<AgentUninstaller> logger)
 {
     private int _started;
@@ -40,6 +41,12 @@ public sealed class AgentUninstaller(
 
         // Zugangsdaten sofort weg, selbst wenn das Skript scheitert: der Agent kann sich so nicht mehr anmelden.
         stateStore.Delete();
+
+        using (var limit = new CancellationTokenSource(TimeSpan.FromMinutes(3)))
+        {
+            try { await rustDesk.ReleaseAsync(limit.Token); }
+            catch (Exception ex) { logger.LogWarning("RustDesk nicht entfernt: {Message}", ex.Message); }
+        }
 
         if (!isInstalled)
         {

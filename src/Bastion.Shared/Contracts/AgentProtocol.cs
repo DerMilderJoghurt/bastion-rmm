@@ -98,6 +98,9 @@ public interface IAgentHubServer
 
     /// <summary>Jemand hat im Agent-Fenster an diesem Gerät etwas ausgelöst (<see cref="InterfaceActions"/>; ab 0.53.0).</summary>
     Task ReportInterfaceAction(string action, string account, string details, string? jobId);
+
+    /// <summary>Stand von RustDesk, als Antwort auf <see cref="IAgentHubClient.ConfigureRustDesk"/> (ab 0.58.0).</summary>
+    Task ReportRustDesk(RustDeskStatusDto status);
 }
 
 /// <summary>Methoden, die der Server auf dem Agent aufruft (Rückkanal, später z. B. Skripte).</summary>
@@ -129,6 +132,9 @@ public interface IAgentHubClient
 
     /// <summary>Was das Fenster des Agents auf diesem Gerät zeigt und darf (ab 0.53.0).</summary>
     Task ConfigureInterface(AgentInterfaceDto config);
+
+    /// <summary>RustDesk einrichten oder entfernen (ab 0.58.0). Kommt nach jedem Inventar und bei jeder Änderung.</summary>
+    Task ConfigureRustDesk(RustDeskConfigDto config);
 
     /// <summary>Aktion aus dem „…“-Menü ausführen (Neustart, Nachricht, Zeitzone, Wake-on-LAN, Log …).</summary>
     Task<AgentActionResult> RunAction(AgentActionRequest request);

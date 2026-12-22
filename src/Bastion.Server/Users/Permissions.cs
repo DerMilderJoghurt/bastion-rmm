@@ -26,6 +26,8 @@ public static class Permissions
     public const string AgentsLog = "agents.log";
     public const string BitLockerView = "bitlocker.view";
     public const string BitLockerManage = "bitlocker.manage";
+    public const string RustDeskConnect = "rustdesk.connect";
+    public const string RustDeskManage = "rustdesk.manage";
     public const string RemoteView = "remote.view";
     public const string RemoteControl = "remote.control";
     public const string RemoteShell = "remote.shell";
@@ -93,6 +95,8 @@ public static class Permissions
         new(BitLockerManage, "Geräte", "BitLocker steuern", "Laufwerke verschlüsseln und entschlüsseln, den Schutz anhalten und fortsetzen. Zeigt keine Schlüssel. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(RemoteView, "Fernzugriff", "Bildschirm ansehen", "Fernwartung starten, nur zusehen.", true, [DevicesView]),
         new(RemoteControl, "Fernzugriff", "Gerät steuern", "Fernwartung mit Maus, Tastatur und Strg+Alt+Entf.", true, [RemoteView, DevicesView]),
+        new(RustDeskConnect, "Fernzugriff", "Mit RustDesk verbinden", "Gerät mit RustDesk sehen und steuern. Bei unbeaufsichtigtem Zugriff bekommt der Benutzer dafür das Passwort des Geräts. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
+        new(RustDeskManage, "Fernzugriff", "RustDesk am Gerät einstellen", "Abfrage oder unbeaufsichtigten Zugriff für ein Gerät festlegen und ein schon vorhandenes RustDesk übernehmen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(RemoteShell, "Fernzugriff", "Remote-Shell", "PowerShell, cmd oder bash auf dem Gerät als SYSTEM bzw. root. Gibt volle Kontrolle über das Gerät.", true, [DevicesView]),
         new(FilesView, "Fernzugriff", "Dateien ansehen", "Dateibrowser öffnen, Ordner durchsuchen und Dateien herunterladen.", true, [DevicesView]),
         new(FilesEdit, "Fernzugriff", "Dateien bearbeiten", "Dateien hochladen, Ordner anlegen, umbenennen und löschen.", true, [FilesView, DevicesView]),

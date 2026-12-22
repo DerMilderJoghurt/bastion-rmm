@@ -71,6 +71,8 @@ builder.Services.AddSingleton<AgentUpdater>();
 builder.Services.AddSingleton<AgentTrial>();
 builder.Services.AddSingleton<UpdateGuard>();
 builder.Services.AddSingleton<AgentToolInstaller>();
+builder.Services.AddSingleton(sp => Bastion.Agent.RustDesk.RustDeskProgram.Create(sp.GetRequiredService<ILoggerFactory>().CreateLogger("RustDesk")));
+builder.Services.AddSingleton<Bastion.Agent.RustDesk.RustDeskManager>();
 builder.Services.AddSingleton<Bastion.Agent.Uninstall.AgentUninstaller>();
 builder.Services.AddSingleton<RemoteDesktopHost>();
 builder.Services.AddSingleton<Bastion.Agent.Channels.RemoteChannelHost>();

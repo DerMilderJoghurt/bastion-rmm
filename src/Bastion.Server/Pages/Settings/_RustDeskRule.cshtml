@@ -1,0 +1,26 @@
+@model Bastion.Server.RustDesk.RustDeskRule
+<label class="ui-switch"><span><strong>RustDesk benutzen</strong><span class="muted fine">Die Agents installieren RustDesk auf Windows, Macs und Linux mit grafischer Oberfläche. Beim Ausschalten deinstallieren sie es wieder, aber nur, wenn es von Bastion kam.</span></span>
+    <span class="asg-switch"><input type="checkbox" role="switch" name="enabled" value="true" checked="@Model.Enabled" data-rd-enabled /><span class="asg-switch-track"></span></span></label>
+<div data-rd-rest>
+    <h3 class="ui-areas-title">Server</h3>
+    <div class="ui-areas rd-areas">
+        <label class="ui-area"><input type="radio" name="server" value="own" checked="@(!Model.Official)" /><span><strong>Eigener Server</strong> <span class="muted fine">Empfohlen. Die Verbindungen laufen direkt oder über deinen Server. Die Anleitung steht im README unter „RustDesk“.</span></span></label>
+        <label class="ui-area"><input type="radio" name="server" value="official" checked="@Model.Official" /><span><strong>Offizieller Server von RustDesk</strong> <span class="muted fine">Nur zum Ausprobieren. Du musst dich im RustDesk auf deinem PC anmelden, und der Hersteller rät für die Arbeit davon ab.</span></span></label>
+    </div>
+    <div class="form-row rd-own" data-rd-own>
+        <label class="field">Adresse<input type="text" name="host" value="@Model.Host" autocomplete="off" spellcheck="false" maxlength="260" placeholder="rustdesk.example.com" /></label>
+        <label class="field">Öffentlicher Schlüssel (id_ed25519.pub)<input type="text" class="mono" name="key" value="@Model.Key" autocomplete="off" spellcheck="false" maxlength="64" placeholder="44 Zeichen" /></label>
+    </div>
+    <h3 class="ui-areas-title">Zugriff</h3>
+    <div class="form-row">
+        <label class="field">Auf Workstations und Macs<select name="access">
+            <option value="ask" selected="@(Model.Access == "ask")">Mit Abfrage</option>
+            <option value="unattended" selected="@(Model.Access == "unattended")">Unbeaufsichtigt</option>
+        </select></label>
+        <label class="field">Auf Servern<select name="serverAccess">
+            <option value="ask" selected="@(Model.ServerAccess == "ask")">Mit Abfrage</option>
+            <option value="unattended" selected="@(Model.ServerAccess == "unattended")">Unbeaufsichtigt</option>
+        </select></label>
+    </div>
+    <p class="muted fine">Mit Abfrage: Jemand am Gerät muss jede Verbindung erlauben, ist niemand da, gibt es keinen Zugriff. Unbeaufsichtigt: Bastion hinterlegt je Gerät ein eigenes Passwort, die Verbindung steht sofort. Für ein einzelnes Gerät lässt sich das auf seiner Seite ändern.</p>
+</div>

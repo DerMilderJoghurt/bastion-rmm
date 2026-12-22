@@ -17,6 +17,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<UserEntity> Users => Set<UserEntity>();
     public DbSet<RoleEntity> Roles => Set<RoleEntity>();
     public DbSet<BitLockerKeyEntity> BitLockerKeys => Set<BitLockerKeyEntity>();
+    public DbSet<RustDeskDeviceEntity> RustDeskDevices => Set<RustDeskDeviceEntity>();
     public DbSet<UpdateEventEntity> UpdateEvents => Set<UpdateEventEntity>();
     public DbSet<AgentSnapshotEntity> AgentSnapshots => Set<AgentSnapshotEntity>();
     public DbSet<PermissionGrantEntity> PermissionGrants => Set<PermissionGrantEntity>();
@@ -118,6 +119,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.City).HasMaxLength(100);
             e.Property(x => x.Country).HasMaxLength(100);
             e.Property(x => x.AgentInterfaceJson).HasMaxLength(1000);
+            e.Property(x => x.RustDeskJson).HasMaxLength(1000);
             e.HasIndex(x => x.Name);
             e.HasIndex(x => x.Number);
         });
@@ -253,6 +255,19 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Method).HasMaxLength(32);
             e.Property(x => x.State).HasMaxLength(16);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<RustDeskDeviceEntity>(e =>
+        {
+            e.ToTable("rustdesk_devices");
+            e.HasKey(x => x.AgentId);
+            e.Property(x => x.AgentId).ValueGeneratedNever();
+            e.Property(x => x.Access).HasMaxLength(16);
+            e.Property(x => x.Choice).HasMaxLength(16);
+            e.Property(x => x.State).HasMaxLength(16);
+            e.Property(x => x.RustDeskId).HasMaxLength(32);
+            e.Property(x => x.Version).HasMaxLength(32);
+            e.Property(x => x.Message).HasMaxLength(500);
+            e.HasOne<AgentEntity>().WithOne().HasForeignKey<RustDeskDeviceEntity>(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<UpdateEventEntity>(e =>
         {

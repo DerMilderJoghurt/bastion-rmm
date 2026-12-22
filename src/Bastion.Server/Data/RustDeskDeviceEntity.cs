@@ -1,0 +1,25 @@
+namespace Bastion.Server.Data;
+
+/// <summary>RustDesk auf einem Gerät (ab 0.62.0): eigene Einstellung, gemeldeter Stand und Passwort.</summary>
+public sealed class RustDeskDeviceEntity
+{
+    public Guid AgentId { get; set; }
+    /// <summary>Eigene Einstellung des Geräts: ask, unattended oder off; null = wie beim Kunden bzw. global.</summary>
+    public string? Access { get; set; }
+    /// <summary>Entscheidung für ein schon vorhandenes RustDesk: takeover, existing oder leave; null = noch keine.</summary>
+    public string? Choice { get; set; }
+
+    // Vom Agent gemeldet, siehe RustDeskState.
+    public string? State { get; set; }
+    public string? RustDeskId { get; set; }
+    public string? Version { get; set; }
+    /// <summary>Von Bastion installiert.</summary>
+    public bool Own { get; set; }
+    public string? Message { get; set; }
+    public DateTimeOffset? ReportedUtc { get; set; }
+
+    /// <summary>Von Bastion erzeugtes Passwort, verschlüsselt.</summary>
+    public string? Secret { get; set; }
+    /// <summary>Von Hand eingetragenes Passwort eines vorhandenen RustDesk, verschlüsselt.</summary>
+    public string? ExistingSecret { get; set; }
+}

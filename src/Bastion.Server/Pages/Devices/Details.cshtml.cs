@@ -23,6 +23,7 @@ public sealed partial class DetailsModel(
     AuditLog audit,
     AgentActionService actions,
     InterfaceSettings interfaces,
+    RustDesk.RustDeskService rustDesk,
     IOptions<BastionOptions> options,
     AgentReleases releases,
     AgentUpdateOffers offers,
@@ -166,6 +167,7 @@ public sealed partial class DetailsModel(
         agent.SiteId = SiteId;
         await db.SaveChangesAsync(ct);
         await interfaces.PushAsync(db, db.Agents.Where(a => a.Id == id), ct);
+        await rustDesk.PushAsync(db, db.Agents.Where(a => a.Id == id), ct);
         await audit.WriteAsync("device.site", agent, target is null ? "nicht zugeordnet" : $"{target.Customer?.Name} · {target.Name}", ct);
         Message = SiteId is null ? "Zuordnung entfernt." : "Standort gespeichert.";
         return RedirectToPage(new { id, tab = ReturnTab });
@@ -332,6 +334,7 @@ public sealed partial class DetailsModel(
         CanUninstall = access.Has(Permissions.AgentsUninstall, customer);
         CanRemote = AgentFeatures.HasRemoteDesktop(agent.OsPlatform) && access.Has(Permissions.RemoteView, customer);
         CanControl = access.Has(Permissions.RemoteControl, customer);
+        await LoadRustDeskAsync(agent, access, customer, ct);
         CanSeeCustomers = access.HasAny(Permissions.CustomersView);
         CanInventory = access.Has(Permissions.DevicesInventory, customer);
         CanPower = access.Has(Permissions.DevicesPower, customer);

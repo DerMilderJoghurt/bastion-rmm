@@ -1,0 +1,111 @@
+using Bastion.Server.Data;
+using Bastion.Server.RustDesk;
+using Bastion.Server.Users;
+using Bastion.Shared.Contracts;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.Pages.Devices;
+
+/// <summary>RustDesk am Gerät (ab 0.62.0): verbinden, Zugriff festlegen und über ein schon vorhandenes RustDesk entscheiden.</summary>
+public sealed partial class DetailsModel
+{
+    /// <param name="Own">Eigene Einstellung des Geräts, null = wie beim Kunden bzw. global.</param>
+    /// <param name="Inherited">Was ohne eigene Einstellung gälte.</param>
+    /// <param name="Blocked">Warum der Knopf gerade nicht geht, sonst null.</param>
+    /// <param name="Foreign">RustDesk war schon vor Bastion da.</param>
+    public sealed record RustDeskView(string Access, string? Own, string Inherited, string? Choice, string? State, string? Id, string? Version, string? Message, bool Foreign, bool HasPassword, bool Connect, string? Blocked)
+    {
+        public bool ShowButton => Connect && Access != RustDeskRule.Off;
+        /// <summary>Beim vorhandenen RustDesk zählt dessen eigene Einstellung, Bastion kennt nur das eingetragene Passwort.</summary>
+        public bool Ask => Choice == RustDeskService.UseExisting ? !HasPassword : Access == RustDeskRule.Ask;
+        public bool Undecided => Foreign && Choice is null && Access != RustDeskRule.Off;
+    }
+
+    public RustDeskView? RustDesk { get; private set; }
+    public bool CanRustDeskManage { get; private set; }
+
+    private async Task LoadRustDeskAsync(AgentEntity agent, EffectiveAccess access, Guid? customer, CancellationToken ct)
+    {
+        if (RustDeskPackages.For(agent.OsPlatform, agent.Architecture).Count == 0) return;
+        CanRustDeskManage = access.Has(Permissions.RustDeskManage, customer);
+        var row = await db.RustDeskDevices.AsNoTracking().FirstOrDefaultAsync(r => r.AgentId == agent.Id, ct);
+        var rule = rustDesk.RuleFor(agent);
+        RustDesk = new(rule.AccessFor(agent, row?.Access), row?.Access, rule.AccessFor(agent, null), row?.Choice, row?.State, row?.RustDeskId, row?.Version, row?.Message,
+            row?.Choice is not null || row?.State == RustDeskState.Present, row?.ExistingSecret is not null, access.Has(Permissions.RustDeskConnect, customer), BlockedReason(agent, rule, row));
+    }
+
+    internal static string? BlockedReason(AgentEntity agent, RustDeskRule rule, RustDeskDeviceEntity? row)
+    {
+        if (!RustDeskService.Supports(agent)) return $"Dafür braucht das Gerät mindestens Agent {RustDeskPackages.AgentMinVersion}.";
+        if (row?.Choice == RustDeskService.Leave) return "RustDesk auf diesem Gerät bleibt unberührt, so hast du es ausgewählt.";
+        if (row?.Choice != RustDeskService.UseExisting && !rule.Complete) return "In den Einstellungen fehlen Adresse oder Schlüssel des RustDesk-Servers.";
+        return row?.State switch
+        {
+            RustDeskState.Ready when row.RustDeskId is not null => null,
+            RustDeskState.Present => "Bereits installiert. Unter „RustDesk einstellen“ legst du fest, wie es weitergeht.",
+            RustDeskState.Installing => "RustDesk wird gerade installiert.",
+            RustDeskState.Unsupported or RustDeskState.Failed or RustDeskState.Waiting => row.Message ?? "RustDesk ließ sich nicht einrichten.",
+            _ => "RustDesk wird eingerichtet, sobald sich das Gerät meldet.",
+        };
+    }
+
+    public async Task<IActionResult> OnPostRustDeskAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.RustDeskConnect, track: false, ct);
+        if (agent is null) return denied!;
+        Response.Headers.CacheControl = "no-store";
+        var row = await db.RustDeskDevices.AsNoTracking().FirstOrDefaultAsync(r => r.AgentId == id, ct);
+        var rule = rustDesk.RuleFor(agent);
+        var access = rule.AccessFor(agent, row?.Access);
+        var blocked = access == RustDeskRule.Off ? "RustDesk ist für dieses Gerät aus." : BlockedReason(agent, rule, row);
+        if (blocked is not null || row?.RustDeskId is not { } rustDeskId) return new JsonResult(new { ok = false, message = blocked ?? "Das Gerät hat noch keine RustDesk-ID gemeldet." });
+
+        var existing = row.Choice == RustDeskService.UseExisting;
+        var password = existing ? rustDesk.ExistingPasswordOf(row) : access == RustDeskRule.Unattended ? rustDesk.PasswordOf(row) : null;
+        if (!existing && access == RustDeskRule.Unattended && password is null)
+            return new JsonResult(new { ok = false, message = "Das Passwort lässt sich nicht lesen. Erzeuge unter „RustDesk einstellen“ ein neues." });
+        // Erst protokollieren, dann das Passwort herausgeben.
+        await audit.WriteAsync("rustdesk.connect", agent, $"ID {rustDeskId}, {(existing ? "vorhandenes RustDesk" : access == RustDeskRule.Ask ? "mit Abfrage" : "unbeaufsichtigt")}", ct);
+        logger.LogInformation("RustDesk-Verbindung zu {Host} ({AgentId}) geöffnet von {User}", agent.Hostname, id, CurrentUser);
+        return new JsonResult(new
+        {
+            ok = true, id = rustDeskId, password, ask = !existing && access == RustDeskRule.Ask,
+            link = RustDeskService.Link(rustDeskId, existing ? null : rule, password, !existing && access == RustDeskRule.Ask),
+        });
+    }
+
+    /// <summary>Speichert den Zugriff und, bei einem vorhandenen RustDesk, die Entscheidung dazu.</summary>
+    public async Task<IActionResult> OnPostRustDeskSettingsAsync(Guid id, string? access, string? choice, string? password, bool renew, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.RustDeskManage, track: false, ct);
+        if (agent is null) return denied!;
+        access = string.IsNullOrEmpty(access) ? null : access;
+        choice = string.IsNullOrEmpty(choice) ? null : choice;
+        if (access is not (null or RustDeskRule.Ask or RustDeskRule.Unattended or RustDeskRule.Off) || choice is not (null or RustDeskService.TakeOver or RustDeskService.UseExisting or RustDeskService.Leave) || password?.Length > 200) return BadRequest();
+        var row = await RustDeskService.RowAsync(db, id, ct);
+        var log = new List<(string Action, string Details)>();
+        if (row.Access != access)
+        {
+            row.Access = access;
+            log.Add(("rustdesk.access", access is null ? "wie beim Kunden bzw. global" : RustDeskRule.Label(access)));
+        }
+        if (row.Choice != choice)
+        {
+            row.Choice = choice;
+            log.Add((choice is null ? "rustdesk.reset" : "rustdesk." + choice, row.RustDeskId is null ? "" : $"ID {row.RustDeskId}"));
+        }
+        if (choice != RustDeskService.UseExisting) rustDesk.SetExistingPassword(row, null);
+        else if (!string.IsNullOrEmpty(password)) rustDesk.SetExistingPassword(row, password);
+        if (renew && row.Secret is not null)
+        {
+            row.Secret = null;
+            log.Add(("rustdesk.password", ""));
+        }
+        await db.SaveChangesAsync(ct);
+        foreach (var (action, details) in log) await audit.WriteAsync(action, agent, details, ct);
+        await rustDesk.PushAsync(db, db.Agents.Where(a => a.Id == id), ct);
+        Message = tracker.IsConnected(id) ? "RustDesk-Einstellungen gespeichert." : "Gespeichert. Das Gerät übernimmt es, sobald es online ist.";
+        return RedirectToPage(new { id, tab = ReturnTab });
+    }
+}

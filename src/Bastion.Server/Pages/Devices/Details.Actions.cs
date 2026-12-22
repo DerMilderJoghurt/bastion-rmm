@@ -44,7 +44,7 @@ public sealed partial class DetailsModel
     public HardwareDto? Hardware { get; private set; }
 
     /// <summary>Gibt es überhaupt etwas im „…“-Menü?</summary>
-    public bool HasMenu => CanRemove || CanInventory || CanPower || CanMessage || CanConfigure || CanMaintenance || CanUpdateAgent || CanLog || CanEdit || CanBitLocker;
+    public bool HasMenu => CanRemove || CanInventory || CanPower || CanMessage || CanConfigure || CanMaintenance || CanUpdateAgent || CanLog || CanEdit || CanBitLocker || CanRustDeskManage;
 
     public static readonly (string Value, string Label)[] DeviceTypes =
         [("", "Automatisch erkennen"), ("Workstation", "Workstation"), ("Server", "Server")];
@@ -236,6 +236,7 @@ public sealed partial class DetailsModel
         agent.DeviceTypeOverride = string.IsNullOrEmpty(type) ? null : type;
         await db.SaveChangesAsync(ct);
         await interfaces.PushAsync(db, db.Agents.Where(a => a.Id == id), ct);
+        await rustDesk.PushAsync(db, db.Agents.Where(a => a.Id == id), ct);
         await audit.WriteAsync("device.type", agent, agent.DeviceTypeOverride ?? "automatisch", ct);
         return Done(id, new(true, "Gerätetyp gespeichert."));
     }

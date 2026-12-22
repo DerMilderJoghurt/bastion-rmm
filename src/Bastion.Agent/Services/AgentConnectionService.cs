@@ -31,6 +31,7 @@ public sealed class AgentConnectionService(
     Bastion.Agent.Channels.OwnComputer ownComputer,
     PublicIpLookup publicIp,
     Bastion.Agent.Interface.InterfaceRequests ui,
+    Bastion.Agent.RustDesk.RustDeskManager rustDesk,
     ILogger<AgentConnectionService> logger) : BackgroundService
 {
     private static readonly TimeSpan[] RetryDelays =
@@ -140,6 +141,7 @@ public sealed class AgentConnectionService(
         connection.On<RemoteChannelRequest>(nameof(IAgentHubClient.StartChannel), request => channels.Start(request, ct));
         connection.On<AgentActionRequest, AgentActionResult>(nameof(IAgentHubClient.RunAction), request => actions.RunAsync(request));
         connection.On<AgentInterfaceDto>(nameof(IAgentHubClient.ConfigureInterface), config => ui.Configure(config));
+        connection.On<RustDeskConfigDto>(nameof(IAgentHubClient.ConfigureRustDesk), config => rustDesk.Configure(config, status => connection.InvokeAsync(nameof(IAgentHubServer.ReportRustDesk), status, ct), ct));
         connection.On(nameof(IAgentHubClient.FindPublicIp), () =>
         {
             _ = Task.Run(async () =>

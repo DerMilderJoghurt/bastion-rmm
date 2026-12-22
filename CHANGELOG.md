@@ -3,6 +3,21 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.62.0] - 2026-12-22
+
+Agent-Version: 0.58.0, Bastion Connect: 1.3.1
+
+### Neu
+- **RustDesk als zweite Fernwartung**: Neben „Fernwartung“ gibt es am Gerät den Knopf „RustDesk“. Er öffnet RustDesk auf deinem PC, ID, Server und Passwort sind schon ausgefüllt. Der Agent installiert RustDesk auf Windows, Macs und Linux mit grafischer Oberfläche, richtet es ein und meldet die ID.
+- **Eigener oder offizieller Server**: einstellbar unter Einstellungen, RustDesk, global und je Kunde. Für den eigenen Server liegt eine fertige Compose-Datei in `rustdesk/`, die Schritte stehen im README.
+- **Mit Abfrage oder unbeaufsichtigt**: global und je Kunde getrennt für Workstations und Server, dazu für jedes Gerät einzeln. Unbeaufsichtigt bekommt jedes Gerät sein eigenes zufälliges Passwort, das Bastion verschlüsselt speichert.
+- **Schon vorhandenes RustDesk** bleibt unverändert. Du wählst „Übernehmen“, „Vorhandenes nutzen“ oder „So lassen“, auch für mehrere Geräte auf einmal. Deinstalliert wird später nur, was Bastion selbst installiert hat.
+- **Rechte „Mit RustDesk verbinden“ und „RustDesk am Gerät einstellen“**: Nach dem Update hat sie nur der Vollzugriff. Jede geöffnete Verbindung steht im Activity Feed.
+
+### Hinweis zum Update
+- RustDesk ist nach dem Update aus. Die Geräte brauchen dafür Agent 0.58.0.
+- Am Mac muss jemand RustDesk einmal selbst Bildschirmaufnahme und Bedienungshilfen erlauben.
+
 ## [0.61.0] - 2026-12-22
 
 Agent-Version: 0.57.0, Bastion Connect: 1.3.1
