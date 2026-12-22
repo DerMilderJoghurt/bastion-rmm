@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Bastion.Server.Agents;
 using Bastion.Server.CustomFields;
 using Bastion.Server.Data;
 using Bastion.Shared.Contracts;
@@ -79,7 +80,7 @@ public sealed partial class IndexModel
             Date("schedRestart", a.ScheduledRestartUtc);
             var health = Health(a.HealthJson);
             if (health?.RebootPending is { } reboot) x["reboot"] = reboot ? "Ja" : "Nein";
-            if (health is not null) x["health"] = health.Problems is { Count: > 0 } p ? $"{p.Count} Problem{(p.Count == 1 ? "" : "e")}" : "OK";
+            if (health is not null) x["health"] = AgentProblems.Current(health, DateTimeOffset.UtcNow) is { Count: > 0 } p ? $"{p.Count} Problem{(p.Count == 1 ? "" : "e")}" : "OK";
             if (a.Tags.Count > 0) x["tags"] = string.Join(", ", a.Tags);
             Put("notes", a.Notes.Length > 300 ? a.Notes[..300] + " …" : a.Notes);
             if (_fields.Count > 0)

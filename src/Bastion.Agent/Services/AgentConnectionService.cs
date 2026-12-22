@@ -27,6 +27,7 @@ public sealed class AgentConnectionService(
     Bastion.Agent.Actions.AgentActionRunner actions,
     Bastion.Agent.Channels.RemoteChannelHost channels,
     Bastion.Agent.Actions.UpdateManager updates,
+    Bastion.Agent.Actions.LogBuffer log,
     ILogger<AgentConnectionService> logger) : BackgroundService
 {
     private static readonly TimeSpan[] RetryDelays =
@@ -156,6 +157,7 @@ public sealed class AgentConnectionService(
 
         logger.LogInformation("Verbunden mit {Hub}", hubUrl);
         connected();
+        log.Resolve(nameof(AgentConnectionService)); // steht die Verbindung, sind frühere Verbindungsfehler erledigt
         var revision = updates.Revision;
         await connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), inventory.Collect(), ct);
 

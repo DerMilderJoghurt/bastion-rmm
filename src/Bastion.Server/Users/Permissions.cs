@@ -28,6 +28,8 @@ public static class Permissions
     public const string FilesView = "files.view";
     public const string FilesEdit = "files.edit";
     public const string RemoteTunnel = "remote.tunnel";
+    public const string VpnDevice = "vpn.device";
+    public const string VpnNetwork = "vpn.network";
     public const string EventsView = "events.view";
     public const string RegistryView = "registry.view";
     public const string RegistryEdit = "registry.edit";
@@ -88,6 +90,8 @@ public static class Permissions
         new(RemoteShell, "Fernzugriff", "Remote-Shell", "PowerShell, cmd oder bash auf dem Gerät als SYSTEM bzw. root. Gibt volle Kontrolle über das Gerät.", true, [DevicesView]),
         new(FilesView, "Fernzugriff", "Dateien ansehen", "Dateibrowser öffnen, Ordner durchsuchen und Dateien herunterladen.", true, [DevicesView]),
         new(FilesEdit, "Fernzugriff", "Dateien bearbeiten", "Dateien hochladen, Ordner anlegen, umbenennen und löschen.", true, [FilesView, DevicesView]),
+        new(VpnDevice, "Fernzugriff", "SSH, RDP und VPN zum Gerät", "Vom eigenen PC aus alle Ports des Geräts erreichen, mit dem Programm Bastion Connect.", true, [DevicesView]),
+        new(VpnNetwork, "Fernzugriff", "VPN ins Agent-Netzwerk", "Vom eigenen PC aus alle Geräte im Netz des Agents erreichen, auch solche ohne Agent.", true, [DevicesView, VpnDevice]),
         new(RemoteTunnel, "Fernzugriff", "URL im Agentennetz öffnen", "Webseiten von Geräten im Netz des Agents (Router, Drucker, NAS) über den Agent im Browser öffnen.", true, [DevicesView]),
         new(EventsView, "Fernzugriff", "Ereignisanzeige", "Windows-Ereignisprotokolle des Geräts lesen.", true, [DevicesView]),
         new(RegistryView, "Fernzugriff", "Registrierung ansehen", "Registrierungs-Editor öffnen, Schlüssel und Werte lesen.", true, [DevicesView]),

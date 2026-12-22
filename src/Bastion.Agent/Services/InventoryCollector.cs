@@ -15,7 +15,9 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
 
     public InventoryDto Collect()
     {
-        return new InventoryDto(
+        // Jeder Lauf sammelt neu: Was beim letzten Mal fehlschlug und jetzt klappt, ist erledigt.
+        log?.Resolve(nameof(InventoryCollector));
+        var result = new InventoryDto(
             Hostname: Environment.MachineName,
             OsPlatform: platform.OsPlatform,
             OsDescription: Safe(platform.GetOsDescription, RuntimeInformation.OSDescription),
@@ -26,16 +28,17 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             TotalMemoryBytes: Safe(platform.GetTotalMemoryBytes, 0L),
             AgentVersion: AgentVersion,
             RuntimeIdentifier: RuntimeInformation.RuntimeIdentifier,
-            Details: Safe<SystemDetailsDto?>(platform.GetDetails, null),
-            Drives: Safe<IReadOnlyList<DriveDto>?>(DriveCollector.Collect, null),
-            Network: Safe<IReadOnlyList<NetworkAdapterDto>?>(NetworkCollector.Collect, null),
-            Health: Safe<AgentHealthDto?>(Health, null),
-            Software: Safe(Bastion.Agent.Actions.SoftwareActions.Collect, null),
-            Services: Safe(Bastion.Agent.Actions.ServiceActions.Collect, null),
-            Hardware: Safe(HardwareCollector.Collect, null),
-            Users: Safe(Bastion.Agent.Actions.LocalUserActions.Collect, null),
-            Roles: Safe(Bastion.Agent.Actions.RolesActions.Collect, null),
+            Details: Safe<SystemDetailsDto?>(platform.GetDetails, null, "Systemangaben"),
+            Drives: Safe<IReadOnlyList<DriveDto>?>(DriveCollector.Collect, null, "Laufwerke"),
+            Network: Safe<IReadOnlyList<NetworkAdapterDto>?>(NetworkCollector.Collect, null, "Netzwerkkarten"),
+            Software: Safe(Bastion.Agent.Actions.SoftwareActions.Collect, null, "Software"),
+            Services: Safe(Bastion.Agent.Actions.ServiceActions.Collect, null, "Dienste"),
+            Hardware: Safe(HardwareCollector.Collect, null, "Hardware"),
+            Users: Safe(Bastion.Agent.Actions.LocalUserActions.Collect, null, "Benutzer"),
+            Roles: Safe(Bastion.Agent.Actions.RolesActions.Collect, null, "Rollen"),
             Snapshots: Safe<IReadOnlyDictionary<string, string>?>(Snapshots, null));
+        // Zuletzt, damit der Zustand auch Fehler aus diesem Lauf enthält.
+        return result with { Health = Safe<AgentHealthDto?>(Health, null, "Zustand") };
     }
 
     /// <summary>Stand der Reiter, die es nur auf manchen Geräten gibt (ab 0.46.0), damit der Server sie auch offline zeigen kann.</summary>
@@ -45,7 +48,9 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
         void Add(string kind, bool? present, Func<AgentActionResult?> query)
         {
             if (present != true) return;
-            var r = Safe(query, null);
+            var name = kind.Split('.')[0];
+            var r = Safe(query, null, name);
+            if (r is { Ok: false }) logger.LogWarning("{Name} nicht abgefragt: {Message}", name, r.Message);
             if (r is { Ok: true, Output: { Length: > 0 and <= AgentActions.MaxSnapshotChars } output }) result[kind] = output;
         }
         Add(AgentActions.HyperVList, Safe(DeviceHealth.HyperV, null), () => Bastion.Agent.Actions.HyperVActions.ListAsync().GetAwaiter().GetResult());
@@ -77,12 +82,12 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             OsUpdateList: updates is null ? null : Safe(updates.OsUpdateList, (IReadOnlyList<UpdateDto>?)null));
     }
 
-    private T Safe<T>(Func<T> query, T fallback)
+    private T Safe<T>(Func<T> query, T fallback, string name = "Grunddaten")
     {
         try { return query(); }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Inventarabfrage fehlgeschlagen, verwende Rückfallwert");
+            logger.LogWarning(ex, "{Name} nicht abgefragt", name);
             return fallback;
         }
     }

@@ -1,0 +1,140 @@
+using System.Buffers.Binary;
+using System.Text;
+using System.Text.RegularExpressions;
+using Bastion.Agent;
+using Bastion.Agent.Channels;
+using Bastion.Agent.Services;
+using Bastion.Server.Agents;
+using Bastion.Server.Data;
+using Bastion.Server.Remote;
+using Bastion.Server.Users;
+using Bastion.Shared.Contracts;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace Bastion.Tests;
+
+public sealed class ConnectTests
+{
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private static readonly Guid User = Guid.NewGuid();
+    private static ConnectSession New(ConnectStore store, string mode = ConnectModes.Device)
+        => store.Create(mode, 22, null, Guid.NewGuid(), null, "SRV-01", User, "technik");
+
+    [Fact]
+    public void Ticket_works_once_and_expires()
+    {
+        var clock = new Clock();
+        var store = new ConnectStore(clock);
+        var s = New(store);
+        Assert.Null(store.Claim("falsch"));
+        Assert.Null(store.Claim(null));
+        Assert.Same(s, store.Claim(s.Ticket));
+        Assert.Null(store.Claim(s.Ticket));
+
+        var late = New(store);
+        clock.Now += ConnectStore.TicketLifetime + TimeSpan.FromSeconds(1);
+        Assert.Null(store.Claim(late.Ticket));
+        Assert.Equal("error", late.State);
+    }
+
+    [Fact]
+    public void Sessions_belong_to_their_user()
+    {
+        var store = new ConnectStore(TimeProvider.System);
+        var s = New(store);
+        store.Claim(s.Ticket);
+        Assert.NotNull(store.Find(s.Id, User));
+        Assert.Null(store.Find(s.Id, Guid.NewGuid()));
+        Assert.Single(store.Active(User));
+        Assert.Empty(store.Active(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public void Reports_of_the_program_are_limited()
+    {
+        var s = New(new ConnectStore(TimeProvider.System));
+        s.Report("kein json"u8);
+        s.Report("{\"state\":\"waiting\"}"u8);
+        Assert.Equal("waiting", s.State);
+        s.Report(Encoding.UTF8.GetBytes("{\"state\":\"connected\",\"address\":\"198.18.1.2\",\"routes\":[{\"remote\":\"192.0.2.0/24\",\"local\":\"198.18.1.0/24\"}]}"));
+        Assert.Equal(("connected", "198.18.1.2", 1), (s.State, s.Client!.Address, s.Client.Routes!.Count));
+        s.Report(Encoding.UTF8.GetBytes($"{{\"state\":\"error\",\"message\":\"{new string('x', 900)}\"}}"));
+        Assert.Equal(("error", 300), (s.State, s.Message!.Length));
+        s.Report("{\"state\":\"connected\"}"u8);
+        Assert.Equal("error", s.State);
+    }
+
+    [Theory]
+    [InlineData("root", true), InlineData("FIRMA\\max", true), InlineData("-oProxyCommand=x", false), InlineData("a b", false), InlineData("a\"&calc", false), InlineData("", false)]
+    public void Ssh_user_cannot_become_an_option(string user, bool valid) => Assert.Equal(valid, ConnectSession.IsValidUser(user));
+
+    [Fact]
+    public void Network_needs_its_own_right_and_agent_gets_the_scope()
+    {
+        Assert.Equal(Permissions.VpnNetwork, ConnectModes.Permission(ConnectModes.Network));
+        foreach (var mode in new[] { ConnectModes.Ssh, ConnectModes.Rdp, ConnectModes.Device }) Assert.Equal(Permissions.VpnDevice, ConnectModes.Permission(mode));
+        Assert.Equal("port:2222", ConnectModes.Scope(ConnectModes.Ssh, 2222));
+        Assert.Equal("device", ConnectModes.Scope(ConnectModes.Device, 3389));
+        Assert.False(ConnectModes.IsValid("anders"));
+    }
+
+    [Fact]
+    public void Setup_ends_with_server_address()
+    {
+        var exe = ConnectSetup.Append("MZ"u8.ToArray(), "https://rmm.example.com", "ab");
+        Assert.Equal(ConnectSetup.Magic, exe[^ConnectSetup.Magic.Length..]);
+        var end = exe.Length - ConnectSetup.Magic.Length - 4;
+        var length = (int)BinaryPrimitives.ReadUInt32LittleEndian(exe.AsSpan(end));
+        Assert.Equal("{\"url\":\"https://rmm.example.com\",\"thumbprint\":\"ab\"}", Encoding.UTF8.GetString(exe, end - length, length));
+    }
+
+    /// <summary>Das Go-Programm und der Agent müssen dieselben Kennungen verwenden.</summary>
+    [Fact]
+    public void Protocol_matches_the_program()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "BastionRmm.slnx"))) dir = dir.Parent;
+        var go = Regex.Matches(File.ReadAllText(Path.Combine(dir!.FullName, "src/Bastion.Connect/proto.go")), @"frame(\w+)\s*=\s*0x([0-9A-F]{2})")
+            .ToDictionary(m => m.Groups[1].Value, m => Convert.ToByte(m.Groups[2].Value, 16));
+        var expected = new Dictionary<string, byte>
+        {
+            ["Open"] = RemoteNetProtocol.Open, ["ClientData"] = RemoteNetProtocol.ClientData, ["ClientEOF"] = RemoteNetProtocol.ClientEof, ["ClientClose"] = RemoteNetProtocol.ClientClose,
+            ["ClientWindow"] = RemoteNetProtocol.ClientWindow, ["Ping"] = RemoteNetProtocol.Ping, ["State"] = RemoteNetProtocol.ClientState, ["Hello"] = RemoteNetProtocol.Hello,
+            ["Opened"] = RemoteNetProtocol.Opened, ["AgentData"] = RemoteNetProtocol.AgentData, ["AgentEOF"] = RemoteNetProtocol.AgentEof, ["AgentClose"] = RemoteNetProtocol.AgentClose,
+            ["AgentWindow"] = RemoteNetProtocol.AgentWindow, ["Pong"] = RemoteNetProtocol.Pong, ["Config"] = RemoteNetProtocol.Config,
+        };
+        Assert.Equal(expected.OrderBy(x => x.Key), go.OrderBy(x => x.Key));
+    }
+
+    [Theory]
+    [InlineData("windows", "x64", "Workstation", "0.48.0", true), InlineData("windows", "x64", "Server", "0.48.0", false), InlineData("linux", "x64", "Workstation", "0.48.0", false)]
+    [InlineData("windows", "arm64", "Workstation", "0.48.0", false), InlineData("windows", "x64", "Workstation", "0.47.0", false)]
+    public void Own_computer_must_be_a_current_windows_pc(string os, string arch, string type, string version, bool ok)
+        => Assert.Equal(ok, ConnectLauncher.CanBeOwnComputer(new AgentEntity { OsPlatform = os, Architecture = arch, DeviceType = type, AgentVersion = version }));
+
+    [Fact]
+    public async Task Agent_opens_nothing_without_confirmation_on_the_pc()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var options = Options.Create(new AgentOptions { DataDirectory = dir.FullName });
+            var own = new OwnComputer(options, new AgentStateStore(options, NullLogger<AgentStateStore>.Instance), null!, NullLogger<OwnComputer>.Instance);
+            var result = await own.OpenAsync(new Dictionary<string, string> { ["userId"] = User.ToString(), ["mode"] = "device", ["ticket"] = new string('a', 64) });
+            Assert.Equal((false, OwnComputerResults.NotLinked), (result.Ok, result.Output));
+            Assert.False((await own.OpenAsync(new Dictionary<string, string> { ["mode"] = "x", ["ticket"] = "y" })).Ok);
+
+            own.Save([new OwnComputerLink(User.ToString(), "technik", "PC\\technik")]);
+            Assert.Single(own.Load());
+            own.Unlink(new Dictionary<string, string> { ["userId"] = User.ToString() });
+            Assert.Empty(own.Load());
+        }
+        finally { dir.Delete(true); }
+    }
+}

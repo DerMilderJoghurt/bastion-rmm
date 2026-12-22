@@ -1,0 +1,84 @@
+package main
+
+import (
+	"bytes"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"os"
+	"strings"
+)
+
+// Server ist ein Bastion-Server, dem dieses Programm vertraut. Nur die Installation trägt ihn ein:
+// Eine fremde Webseite kann das Programm zwar aufrufen, aber zu keinem anderen Server schicken.
+type Server struct {
+	URL        string `json:"url"`
+	Thumbprint string `json:"thumbprint"`
+}
+
+type settings struct {
+	Servers []Server `json:"servers"`
+}
+
+func normalizeURL(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", errors.New("Ungültige Adresse des Servers.")
+	}
+	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host) + strings.TrimRight(u.Path, "/"), nil
+}
+
+func loadSettings() settings {
+	var s settings
+	if data, err := os.ReadFile(settingsPath()); err == nil {
+		_ = json.Unmarshal(data, &s)
+	}
+	return s
+}
+
+func (s settings) with(server Server) settings {
+	out := settings{Servers: []Server{server}}
+	for _, old := range s.Servers {
+		if old.URL != server.URL {
+			out.Servers = append(out.Servers, old)
+		}
+	}
+	return out
+}
+
+func findServer(raw string) (Server, error) {
+	want, err := normalizeURL(raw)
+	if err != nil {
+		return Server{}, err
+	}
+	for _, s := range loadSettings().Servers {
+		if s.URL == want {
+			return s, nil
+		}
+	}
+	return Server{}, errors.New(appName + " kennt den Server " + want + " nicht. Bitte das Setup von dort herunterladen und ausführen.")
+}
+
+var setupMagic = []byte("BASTION-CONNECT1")
+
+// setupServer liest die Adresse, die der Server beim Herunterladen an das Programm gehängt hat.
+func setupServer(exe []byte) (Server, error) {
+	missing := errors.New("In diesem Setup fehlt die Adresse des Servers. Bitte in Bastion neu herunterladen.")
+	rest, ok := bytes.CutSuffix(exe, setupMagic)
+	if !ok || len(rest) < 4 {
+		return Server{}, missing
+	}
+	n := int(binary.LittleEndian.Uint32(rest[len(rest)-4:]))
+	rest = rest[:len(rest)-4]
+	if n > 4096 || n > len(rest) {
+		return Server{}, missing
+	}
+	var s Server
+	if json.Unmarshal(rest[len(rest)-n:], &s) != nil {
+		return Server{}, missing
+	}
+	u, err := normalizeURL(s.URL)
+	s.URL = u
+	return s, err
+}

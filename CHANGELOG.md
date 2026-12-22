@@ -3,6 +3,28 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.49.0] - 2026-12-22
+
+Agent-Version: 0.48.0, Bastion Connect: 1.0.0
+
+### Neu
+- Menü **„VPN“** neben „Shell starten“ und im Rechtsklickmenü der Geräte: **SSH**, **RDP**, **VPN zum Gerät** und **VPN ins Agent-Netzwerk**. Der Verkehr läuft verschlüsselt über Bastion (HTTPS) zum Agent. Beim Kunden muss kein Port offen sein und dort wird nichts zusätzlich installiert.
+- Läuft auf dem eigenen Windows-PC ein Agent, baut er die Verbindung auf. Der PC wird dafür einmal verknüpft und die Verknüpfung am PC selbst bestätigt.
+- Ohne Agent übernimmt das kleine Programm **„Bastion Connect“** (Windows x64). Den Download gibt es beim ersten Verbinden und im Profilmenü oben rechts, dort stehen auch die verknüpften PCs.
+- Hängt der eigene PC im gleichen IP-Bereich wie das Netz beim Kunden, bekommt das Kundennetz Ersatzadressen und Bastion weist darauf hin.
+- Aktive Verbindungen stehen oben in der Leiste und lassen sich dort trennen. Die virtuelle Netzwerkkarte gibt es nur, solange ein VPN aktiv ist.
+- Neue Rechte „SSH, RDP und VPN zum Gerät“ und „VPN ins Agent-Netzwerk“. Aufbau und Ende jeder Verbindung stehen im Activity Feed.
+
+### Geändert
+- „Offline“ wird rot angezeigt, so wie „Online“ grün.
+- **Agent-Status** zeigt nur noch Probleme, die gerade bestehen, in zwei Stufen: „Agent beeinträchtigt“ und „Agent gestört“. Je Problem stehen Anzahl, Bereich und Meldung da. Verbindungsfehler sind erledigt, sobald der Agent wieder verbunden ist. Die Übersicht der letzten 24 Stunden entfällt, im Agent-Log bleiben alte Fehler stehen.
+
+### Hinweis zum Update
+- SSH, RDP und VPN brauchen am Zielgerät Agent 0.48.0. Agents mit automatischem Update holen ihn sich selbst.
+- Bastion Connect ist noch nicht signiert, Windows warnt deshalb beim Ausführen des Setups.
+- Es gibt immer nur ein VPN gleichzeitig. Namen aus dem Kundennetz löst es noch nicht auf, Geräte sind über ihre IP-Adresse erreichbar. IPv6 läuft nicht durch das VPN.
+- Der Bau des Images lädt zusätzlich das Go-Image und den Treiber Wintun von www.wintun.net.
+
 ## [0.48.0] - 2026-12-22
 
 Agent-Version: 0.47.0 (unverändert)

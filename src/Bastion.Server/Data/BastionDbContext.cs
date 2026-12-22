@@ -22,6 +22,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<AuditEntity> AuditLog => Set<AuditEntity>();
     public DbSet<InstallTokenEntity> InstallTokens => Set<InstallTokenEntity>();
     public DbSet<AssignmentRuleEntity> AssignmentRules => Set<AssignmentRuleEntity>();
+    public DbSet<UserComputerEntity> UserComputers => Set<UserComputerEntity>();
     public DbSet<SettingEntity> Settings => Set<SettingEntity>();
     public DbSet<CustomFieldEntity> CustomFields => Set<CustomFieldEntity>();
     public DbSet<CustomFieldCategoryEntity> CustomFieldCategories => Set<CustomFieldCategoryEntity>();
@@ -32,6 +33,14 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<UserComputerEntity>(e =>
+        {
+            e.ToTable("user_computers");
+            e.HasKey(x => new { x.UserId, x.AgentId });
+            e.Property(x => x.Account).HasMaxLength(256);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Agent).WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<SettingEntity>(e =>
         {
             e.ToTable("settings");

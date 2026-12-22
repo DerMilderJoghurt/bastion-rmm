@@ -14,6 +14,7 @@
         shell: 'M5 8l4 4-4 4M11 16h8', events: 'M4 4h16v16H4zM8 9h8M8 13h8M8 17h5', registry: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 16.5h7M16.5 13v7',
         wake: 'M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01', tunnel: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18',
         maint: 'M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z',
+        vpn: 'M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z', net: 'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4',
         open: 'M3 4h18v12H3zM8 20h8M12 16v4', tab: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
     };
     function openMenu(r, x, y) {
@@ -31,6 +32,8 @@
             const shells = win ? [['cmd', 'Eingabeaufforderung (cmd)'], ['powershell', 'Windows PowerShell'], ['pwsh', 'PowerShell 7+ (pwsh)']] : [['bash', 'bash'], ['sh', 'sh']];
             sections.push(head('Shell') + shells.map(([v, l]) => item('shell:' + v, P.shell, l, off)).join(''));
         }
+        if (acts.has('vpn'))
+            sections.push(head('VPN') + item('connect:ssh', P.shell, 'SSH', off) + item('connect:rdp', P.open, 'RDP', off) + item('connect:device', P.vpn, 'VPN zum Gerät', off) + (acts.has('vpnnet') ? item('connect:network', P.net, 'VPN ins Agent-Netzwerk', off) : ''));
         if (acts.has('power')) sections.push(item('wake', P.wake, 'Aufwecken (Wake-on-LAN)', on ? 'disabled data-tip="Gerät ist bereits eingeschaltet"' : ''));
         if (acts.has('tunnel')) sections.push(head('Remote') + item('tunnel', P.tunnel, 'URL im Agentennetz öffnen', off));
         if (win && (acts.has('events') || acts.has('registry')))
@@ -70,6 +73,7 @@
         else if (act === 'events') bastionPopup.open(id, name, `/devices/${id}/events`, 'bastion-events-' + n, '1300x820');
         else if (act === 'registry') bastionPopup.open(id, name, `/devices/${id}/registry`, 'bastion-registry-' + n, '1300x820');
         else if (act === 'tunnel') bastionPopup.open(id, name, `/devices/${id}/tunnel`, 'bastion-tunnel-' + n, '1400x900');
+        else if (act.startsWith('connect:')) bastionConnect(id, name, act.slice(8));
         else if (act === 'wake') location.href = `/devices/${id}?open=wake-dialog`;
         else if (act === 'maint') location.href = `/devices/${id}?open=maintenance-dialog`;
         else if (act === 'move') bastionMove([{ id, name, site: ctx.dataset.site }]);

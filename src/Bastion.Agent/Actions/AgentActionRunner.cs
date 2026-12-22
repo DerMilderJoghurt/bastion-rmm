@@ -10,7 +10,8 @@ using Bastion.Shared.Contracts;
 namespace Bastion.Agent.Actions;
 
 /// <summary>Führt Aufträge aus dem „…“-Menü der Geräteseite aus. Alle Eingaben werden geprüft, nichts läuft über eine Shell.</summary>
-public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> logger, ProcessActions processes, UpdateManager updates)
+public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> logger, ProcessActions processes, UpdateManager updates,
+    Bastion.Agent.Channels.OwnComputer ownComputer)
 {
     public const int MaxMessageChars = 1000;
     public const int MaxDelaySeconds = 24 * 3600;
@@ -20,7 +21,7 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
         try
         {
             logger.LogInformation("Auftrag {Kind} von {User}", request.Kind, request.RequestedBy);
-            return request.Kind switch
+            var result = request.Kind switch
             {
                 AgentActions.Restart => await PowerAsync(restart: true, request.Args),
                 AgentActions.Shutdown => await PowerAsync(restart: false, request.Args),
@@ -59,8 +60,13 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.AppSearch => await AppManagers.SearchAsync(request.Args),
                 AgentActions.AppVersions => await AppManagers.VersionsAsync(request.Args),
                 AgentActions.UpdateAction => updates.Action(request.Args),
+                AgentActions.ConnectLink => await ownComputer.LinkAsync(request.Args),
+                AgentActions.ConnectUnlink => ownComputer.Unlink(request.Args),
+                AgentActions.ConnectOpen => await ownComputer.OpenAsync(request.Args),
                 _ => new AgentActionResult(false, "Diesen Auftrag kennt der Agent nicht. Ist er aktuell?"),
             };
+            if (result.Ok) log.Resolve(nameof(AgentActionRunner), request.Kind);
+            return result;
         }
         catch (Exception ex)
         {

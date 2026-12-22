@@ -1,0 +1,110 @@
+package main
+
+import (
+	"encoding/binary"
+	"net/netip"
+	"strings"
+	"testing"
+)
+
+func prefixes(list ...string) (out []netip.Prefix) {
+	for _, s := range list {
+		out = append(out, netip.MustParsePrefix(s))
+	}
+	return
+}
+
+func TestNetworksWithoutConflictKeepTheirAddresses(t *testing.T) {
+	p := planNetworks([]string{"192.168.10.0/24"}, prefixes("192.168.1.0/24"))
+	if got := p.Routes(); len(got) != 1 || got[0].Local != "192.168.10.0/24" {
+		t.Fatal(got)
+	}
+}
+
+func TestOverlappingNetworksGetSubstituteAddresses(t *testing.T) {
+	p := planNetworks([]string{"192.168.1.0/24", "10.0.0.0/16", "10.0.0.0/8", "unsinn"}, prefixes("192.168.0.0/16", "10.0.5.7/32"))
+	if len(p.mappings) != 2 || len(p.Skipped) != 2 {
+		t.Fatalf("%+v", p)
+	}
+	seen := p.Prefixes()
+	if seen[0].Overlaps(seen[1]) || !virtualRange.Overlaps(seen[0]) || !virtualRange.Overlaps(seen[1]) || seen[0].Contains(ownAddress) {
+		t.Fatal(seen)
+	}
+	remote := netip.MustParseAddr("192.168.1.20")
+	local, ok := p.Local(remote)
+	if !ok || local.As4()[3] != 20 {
+		t.Fatal(local)
+	}
+	if back, ok := p.Remote(local); !ok || back != remote {
+		t.Fatal(back)
+	}
+	if _, ok := p.Remote(netip.MustParseAddr("192.168.1.20")); ok {
+		t.Fatal("die echte Adresse gehört zum eigenen Netz")
+	}
+}
+
+func TestDeviceAddressIsStableAndOutsideOwnAddress(t *testing.T) {
+	for _, id := range []string{"a", "b", "00000000-0000-0000-0000-000000001004"} {
+		a := deviceAddress(id)
+		if a != deviceAddress(id) || !virtualRange.Contains(a) || a == ownAddress || a.As4()[2] == 0 {
+			t.Fatal(id, a)
+		}
+	}
+	p := planDevice("a")
+	if r, ok := p.Remote(deviceAddress("a")); !ok || !r.IsUnspecified() {
+		t.Fatal(r)
+	}
+	if _, ok := p.Remote(netip.MustParseAddr("192.168.1.1")); ok {
+		t.Fatal("nur das Gerät")
+	}
+}
+
+func TestLinks(t *testing.T) {
+	ticket := strings.Repeat("a1", 32)
+	r, err := parseLink("bastion-connect://open?server=https%3A%2F%2Frmm.example.com&mode=device&ticket=" + ticket)
+	if err != nil || r.Server != "https://rmm.example.com" || !r.isVPN() {
+		t.Fatal(r, err)
+	}
+	for _, bad := range []string{
+		"https://open?mode=ssh&ticket=" + ticket, "bastion-connect://open?mode=x&ticket=" + ticket,
+		"bastion-connect://open?mode=ssh&ticket=kurz", "bastion-connect://install?mode=ssh&ticket=" + ticket,
+	} {
+		if _, err := parseLink(bad); err == nil {
+			t.Error(bad)
+		}
+	}
+}
+
+func TestOnlyKnownServers(t *testing.T) {
+	t.Setenv("BASTION_CONNECT_CONFIG", t.TempDir()+"/fehlt.json")
+	if _, err := findServer("https://boese.example"); err == nil {
+		t.Fatal("unbekannter Server angenommen")
+	}
+	s := settings{}.with(Server{URL: "https://a.example"}).with(Server{URL: "https://b.example"}).with(Server{URL: "https://a.example", Thumbprint: "x"})
+	if len(s.Servers) != 2 || s.Servers[0].Thumbprint != "x" {
+		t.Fatal(s)
+	}
+}
+
+func TestSetupCarriesServer(t *testing.T) {
+	js := `{"url":"https://RMM.example.com/","thumbprint":""}`
+	exe := append([]byte("MZ programm"), js...)
+	exe = binary.LittleEndian.AppendUint32(exe, uint32(len(js)))
+	s, err := setupServer(append(exe, setupMagic...))
+	if err != nil || s.URL != "https://rmm.example.com" {
+		t.Fatal(s, err)
+	}
+	for _, bad := range [][]byte{nil, []byte("MZ"), setupMagic, append([]byte{255, 255, 255, 255}, setupMagic...)} {
+		if _, err := setupServer(bad); err == nil {
+			t.Error(bad)
+		}
+	}
+}
+
+func TestUserNamesCannotBecomeOptions(t *testing.T) {
+	for name, ok := range map[string]bool{"root": true, `FIRMA\max`: true, "max@example.com": true, "-oProxyCommand=x": false, "a b": false, "": false, `a"b`: false} {
+		if userPattern.MatchString(name) != ok {
+			t.Error(name)
+		}
+	}
+}

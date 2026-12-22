@@ -11,7 +11,7 @@ namespace Bastion.Agent.Actions;
 /// die Weboberfläche fragt den Stand ab (<see cref="AgentActions.Updates"/>). Windows über die Windows-Update-API
 /// (COM, per PowerShell), Linux über apt bzw. dnf, sonst (zypper, pacman, Homebrew) über UnixPackages.
 /// </summary>
-public sealed partial class UpdateManager(ILogger<UpdateManager> logger)
+public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuffer? log = null)
 {
     private readonly object _gate = new();
     private DateTimeOffset? _scanned;
@@ -218,6 +218,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger)
                 if (op == "install" || op == "scan") await ScanAsync(); else await AppScanAsync();
                 Interlocked.Increment(ref _revision);
                 if (failed is not null) lock (_gate) _lastError = failed;
+                else log?.Resolve(nameof(UpdateManager), op);
                 if (jobId is not null) Complete(jobId, failed is null, failed);
             }
             catch (Exception ex)

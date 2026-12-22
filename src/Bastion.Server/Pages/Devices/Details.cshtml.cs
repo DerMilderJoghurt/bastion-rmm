@@ -361,6 +361,8 @@ public sealed partial class DetailsModel(
         CanUpdates = access.Has(Permissions.UpdatesView, customer);
         CanInstallUpdates = access.Has(Permissions.UpdatesInstall, customer);
         CanTunnel = access.Has(Permissions.RemoteTunnel, customer);
+        CanVpnDevice = access.Has(Permissions.VpnDevice, customer);
+        CanVpnNetwork = access.Has(Permissions.VpnNetwork, customer);
         CanRegistry = access.Has(Permissions.RegistryView, customer);
         CanFiles = access.Has(Permissions.FilesView, customer);
         CanEditFiles = access.Has(Permissions.FilesEdit, customer);

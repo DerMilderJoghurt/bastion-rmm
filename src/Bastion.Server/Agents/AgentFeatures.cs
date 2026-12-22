@@ -15,6 +15,8 @@ public static class AgentFeatures
     /// <param name="Applies">Geräte, bei denen es die Funktion gibt; null = alle.</param>
     public sealed record Feature(string Label, string MinVersion, string[] Kinds, string[]? Ops = null, Func<AgentEntity, bool>? Applies = null);
 
+    public const string ConnectMinVersion = "0.48.0";
+
     private static bool Windows(AgentEntity a) => a.OsPlatform == "windows";
     private static bool Linux(AgentEntity a) => a.OsPlatform == "linux";
     private static bool Server(AgentEntity a) => a.EffectiveDeviceType == "Server";
@@ -40,6 +42,7 @@ public static class AgentFeatures
         new("Terminalserver", "0.46.0", [AgentActions.TerminalSessions, AgentActions.TerminalLogoff], Applies: a => Windows(a) && Server(a)),
         new("Gespeicherter Stand in allen Reitern", "0.46.0", []),
         new("Herunterfahren ankündigen", "0.47.0", [], Applies: a => Windows(a) || Linux(a)),
+        new("SSH, RDP und VPN", ConnectMinVersion, [AgentActions.ConnectLink, AgentActions.ConnectUnlink, AgentActions.ConnectOpen]),
     ];
 
     /// <summary>Älteste Agent-Version, die den Auftrag versteht; null, wenn jeder Agent ihn kennt.</summary>

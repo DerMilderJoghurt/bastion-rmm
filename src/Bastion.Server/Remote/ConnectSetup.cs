@@ -1,0 +1,45 @@
+using System.Buffers.Binary;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Options;
+
+namespace Bastion.Server.Remote;
+
+/// <summary>
+/// Das Programm „Bastion Connect“ für den PC des Technikers (Ordner connect/ im Image, gebaut aus src/Bastion.Connect).
+/// Beim Herunterladen hängt der Server seine Adresse an, damit nichts einzugeben ist.
+/// </summary>
+public sealed class ConnectSetup(IOptions<BastionOptions> options, IWebHostEnvironment env)
+{
+    public const string FileName = "bastion-connect.exe";
+    internal static readonly byte[] Magic = "BASTION-CONNECT1"u8.ToArray();
+
+    private string Directory => string.IsNullOrEmpty(options.Value.ConnectPath) ? Path.Combine(env.ContentRootPath, "connect") : options.Value.ConnectPath;
+
+    public bool Available => File.Exists(Path.Combine(Directory, FileName));
+
+    /// <summary>Version des Programms, unabhängig von Server und Agent.</summary>
+    public string? Version
+    {
+        get
+        {
+            try { return File.ReadAllText(Path.Combine(Directory, "VERSION")).Trim(); }
+            catch (IOException) { return null; }
+        }
+    }
+
+    public async Task<byte[]> BuildAsync(string serverUrl, string? thumbprint, CancellationToken ct)
+        => Append(await File.ReadAllBytesAsync(Path.Combine(Directory, FileName), ct), serverUrl, thumbprint);
+
+    /// <summary>Aufbau am Dateiende: JSON, u32 Länge (Little Endian), Kennung. Windows ignoriert Daten hinter dem Programm.</summary>
+    internal static byte[] Append(byte[] exe, string serverUrl, string? thumbprint)
+    {
+        var json = JsonSerializer.SerializeToUtf8Bytes(new { url = serverUrl, thumbprint = thumbprint ?? "" });
+        var result = new byte[exe.Length + json.Length + 4 + Magic.Length];
+        exe.CopyTo(result, 0);
+        json.CopyTo(result, exe.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(exe.Length + json.Length), (uint)json.Length);
+        Magic.CopyTo(result, result.Length - Magic.Length);
+        return result;
+    }
+}

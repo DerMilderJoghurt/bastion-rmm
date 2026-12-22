@@ -3,6 +3,28 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.49.0] - 2026-12-22
+
+Agent version: 0.48.0, Bastion Connect: 1.0.0
+
+### Added
+- **"VPN" menu** next to "Shell starten" and in the device context menu: **SSH**, **RDP**, **VPN to the device** and **VPN into the agent network**. Traffic is encrypted through Bastion (HTTPS) to the agent. No open port and no additional software is needed at the customer's site.
+- If your own Windows PC runs an agent, that agent sets up the connection. The PC is linked once, and the link is confirmed on the PC itself.
+- Without an agent, the small program **"Bastion Connect"** (Windows x64) does the job. You can download it on first use and from the profile menu at the top right, which also lists your linked PCs.
+- If your PC uses the same IP range as the customer's network, that network gets substitute addresses and Bastion points this out.
+- Active connections are shown in the top bar and can be disconnected there. The virtual network adapter only exists while a VPN is active.
+- New permissions for SSH, RDP and VPN to the device, and for VPN into the agent network. The start and end of every connection are recorded in the activity feed.
+
+### Changed
+- "Offline" is shown in red, just as "Online" is shown in green.
+- **Agent status** only shows problems that exist right now, in two levels: "Agent beeinträchtigt" (impaired) and "Agent gestört" (failing). Each problem shows count, area and message. Connection errors are resolved as soon as the agent is connected again. The 24-hour summary is gone; old errors remain in the agent log.
+
+### Upgrade notes
+- SSH, RDP and VPN need agent 0.48.0 on the target device. Agents with automatic updates fetch it themselves.
+- Bastion Connect is not signed yet, so Windows shows a warning when you run the setup.
+- Only one VPN can be active at a time. It does not resolve names from the customer's network yet; devices are reachable by IP address. IPv6 does not go through the VPN.
+- Building the image additionally downloads the Go image and the Wintun driver from www.wintun.net.
+
 ## [0.48.0] - 2026-12-22
 
 Agent version: 0.47.0 (unchanged)

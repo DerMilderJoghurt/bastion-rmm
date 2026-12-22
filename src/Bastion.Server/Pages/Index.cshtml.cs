@@ -45,6 +45,7 @@ public sealed partial class IndexModel(
     [
         ("remote", Permissions.RemoteView), ("files", Permissions.FilesView), ("shell", Permissions.RemoteShell),
         ("events", Permissions.EventsView), ("registry", Permissions.RegistryView), ("tunnel", Permissions.RemoteTunnel),
+        ("vpn", Permissions.VpnDevice), ("vpnnet", Permissions.VpnNetwork),
         ("power", Permissions.DevicesPower), ("maintenance", Permissions.DevicesMaintenance), ("edit", Permissions.DevicesEdit),
     ];
 
@@ -198,7 +199,7 @@ public sealed partial class IndexModel(
     internal static int ProblemCount(string? healthJson)
     {
         if (string.IsNullOrEmpty(healthJson)) return 0;
-        try { return System.Text.Json.JsonSerializer.Deserialize<AgentHealthDto>(healthJson)?.Problems?.Count ?? 0; }
+        try { return System.Text.Json.JsonSerializer.Deserialize<AgentHealthDto>(healthJson) is { } h ? AgentProblems.Current(h, DateTimeOffset.UtcNow).Count : 0; }
         catch (System.Text.Json.JsonException) { return 0; }
     }
 

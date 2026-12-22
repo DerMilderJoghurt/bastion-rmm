@@ -69,7 +69,7 @@ public sealed record GpuDto(string Name, string? Driver, long? MemoryBytes);
 /// </param>
 /// <param name="RebootPending">Das System wartet auf einen Neustart (z. B. nach Updates).</param>
 /// <param name="RebootReasons">Woran der ausstehende Neustart erkannt wurde.</param>
-/// <param name="Problems">Warnungen und Fehler, die sich im Beobachtungsfenster wiederholt haben.</param>
+/// <param name="Problems">Warnungen und Fehler, die sich wiederholen und noch nicht erledigt sind.</param>
 /// <param name="HyperV">Hyper-V-Rolle installiert (Dienst vmms vorhanden; ab 0.19.0).</param>
 /// <param name="Server">Windows Server (Rollen und Features abfragbar; ab 0.19.0).</param>
 /// <param name="Docker">Docker läuft (Socket /var/run/docker.sock vorhanden; ab 0.22.0).</param>
@@ -100,7 +100,11 @@ public sealed record AgentHealthDto(
 public sealed record TerminalSessionDto(uint Id, string User, string State, DateTimeOffset? Logon, long? IdleSeconds, string? Client, bool Console);
 
 /// <summary>Wiederkehrende Warnung oder wiederkehrender Fehler aus dem Agent-Log.</summary>
-public sealed record AgentProblemDto(string Level, string Source, string Message, int Count, DateTimeOffset LastUtc);
+public sealed record AgentProblemDto(string Level, string Source, string Message, int Count, DateTimeOffset LastUtc)
+{
+    /// <summary>So lange nach dem letzten Vorkommen gilt ein Problem noch als bestehend.</summary>
+    public static readonly TimeSpan CurrentFor = TimeSpan.FromHours(1);
+}
 
 /// <summary>Netzwerkkarte mit MAC-Adresse (für Wake-on-LAN) und IPv4-Adressen.</summary>
 public sealed record NetworkAdapterDto(string Name, string Mac, IReadOnlyList<string> IPv4, bool Up);
@@ -162,6 +166,13 @@ public static class AgentActions
 {
     /// <summary>So beginnt <see cref="AgentActionResult.Output"/>, wenn der Agent das Ergebnis später per ReportJobResult nachreicht.</summary>
     public const string JobPrefix = "job:";
+
+    /// <summary>Diesen Rechner als PC eines Technikers verknüpfen (ab 0.48.0), fragt am Bildschirm nach: Args userId, userName, code. Output: Windows-Konto.</summary>
+    public const string ConnectLink = "connect.link";
+    /// <summary>Verknüpfung aufheben: Args userId.</summary>
+    public const string ConnectUnlink = "connect.unlink";
+    /// <summary>SSH, RDP oder VPN von diesem Rechner aus öffnen: Args userId, mode, ticket.</summary>
+    public const string ConnectOpen = "connect.open";
 
     /// <summary>Neustart: Args delay (Sekunden), message (optional).</summary>
     public const string Restart = "restart";
@@ -334,3 +345,9 @@ public sealed record PveGuestDto(string Id, int VmId, string Type, string Name, 
     long Mem, long MaxMem, long MaxDisk, long Uptime, bool Template, string? Lock, string? Tags);
 
 public sealed record PveSnapshotDto(string Name, string? Description, DateTimeOffset? Time, string? Parent, bool VmState);
+
+/// <summary>Kennung in <see cref="AgentActionResult.Output"/> von <see cref="AgentActions.ConnectOpen"/>.</summary>
+public static class OwnComputerResults
+{
+    public const string NotLinked = "not-linked";
+}

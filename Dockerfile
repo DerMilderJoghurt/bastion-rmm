@@ -68,12 +68,38 @@ RUN set -eu; mkdir -p /tools /work; cd /work; \
     done; \
     ls -l /tools; cat /tools/*.version
 
+# ---- Bastion Connect: Programm für den PC des Technikers (SSH, RDP, VPN), nur Windows x64 ----
+# Eigene Version in src/Bastion.Connect/VERSION. Der Treiber Wintun kommt unverändert und signiert von WireGuard LLC.
+FROM --platform=$BUILDPLATFORM golang:1.27 AS connect
+ARG WINTUN_VERSION=0.14.1
+ARG WINTUN_ZIP_SHA256=07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
+ARG WINTUN_DLL_SHA256=e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce
+RUN apt-get update && apt-get install -y --no-install-recommends zip unzip && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY src/Bastion.Connect/go.mod src/Bastion.Connect/go.sum ./
+RUN go mod download
+COPY src/Bastion.Connect/ ./
+RUN set -eu; \
+    curl -fsSL -o /tmp/wintun.zip "https://www.wintun.net/builds/wintun-$WINTUN_VERSION.zip"; \
+    echo "$WINTUN_ZIP_SHA256  /tmp/wintun.zip" | sha256sum -c -; \
+    unzip -p /tmp/wintun.zip '*/amd64/wintun.dll' > assets/wintun.dll; \
+    unzip -p /tmp/wintun.zip '*LICENSE.txt' > assets/wintun-LICENSE.txt; \
+    echo "$WINTUN_DLL_SHA256  assets/wintun.dll" | sha256sum -c -; \
+    mkdir -p /connect /tools; \
+    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o /connect/bastion-connect.exe .; \
+    cp VERSION /connect/VERSION; \
+    (cd /connect && zip -q9 /tools/connect-win-x64.zip bastion-connect.exe); \
+    echo "$(cat VERSION)-$(sha256sum /connect/bastion-connect.exe | cut -c1-12)" > /tools/connect-win-x64.version; \
+    ls -l /connect /tools
+
 # ---- Laufzeit ----
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 COPY --from=build /app ./
 COPY --from=agents /packages ./agents
 COPY --from=tools /tools ./tools
+COPY --from=connect /tools ./tools
+COPY --from=connect /connect ./connect
 
 ENV DOTNET_RUNNING_IN_CONTAINER=true
 EXPOSE 8080 8443

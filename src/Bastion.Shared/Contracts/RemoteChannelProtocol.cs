@@ -8,6 +8,8 @@ public static class RemoteChannelKinds
     public const string Tunnel = "tunnel";
     /// <summary>VM-Konsole (Proxmox-QEMU über vncproxy): roher RFB-Bytestrom, erste Nachricht = JSON-Text mit dem VNC-Kennwort.</summary>
     public const string Console = "console";
+    /// <summary>SSH, RDP und VPN (ab Agent 0.48.0), siehe <see cref="RemoteNetProtocol"/>. Option: "port:&lt;Nummer&gt;", "device" oder "network".</summary>
+    public const string Net = "net";
 }
 
 /// <summary>Auftrag an den Agent, einen Kanal (Remote-Shell oder Dateibrowser) über das Relay aufzubauen.</summary>

@@ -177,6 +177,10 @@ else if (signedIn)
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
             </button>
             <div class="crumb">@ViewData["Title"]</div>
+            <details class="menu connect-bar" data-connect-bar hidden>
+                <summary class="status online" aria-label="Aktive Verbindungen von deinem PC"><span data-connect-count></span></summary>
+                <div class="menu-list"><div class="menu-head">Von deinem PC aus verbunden</div><div data-connect-list></div></div>
+            </details>
             <button type="button" class="icon-button" data-search-open aria-label="Suchen" data-tip="Suchen (Strg+K)">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
             </button>
@@ -195,6 +199,10 @@ else if (signedIn)
                 </summary>
                 <div class="menu-list">
                     <a class="menu-item" href="/account">@Html.Raw(Icon("M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0")) Mein Konto</a>
+                    @if (Has(Bastion.Server.Users.Permissions.VpnDevice))
+                    {
+                        <button type="button" class="menu-item" data-connect-pick>@Html.Raw(Icon("M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6zM9 12l2 2 4-4")) Bastion Connect</button>
+                    }
                     <div class="menu-sep"></div>
                     <form method="post" action="/logout">
                         <button type="submit" class="menu-item">@Html.Raw(Icon("M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10")) Abmelden</button>
@@ -223,6 +231,7 @@ else
     @if (signedIn && !bare)
     {
         <script src="~/js/search.js" asp-append-version="true"></script>
+        <script src="~/js/connect.js" asp-append-version="true"></script>
     }
     <script>
         document.querySelectorAll('[data-toggle-theme]').forEach(b => b.addEventListener('click', () => {

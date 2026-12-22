@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Bastion.Shared.Contracts;
 
 namespace Bastion.Agent.Actions;
 
@@ -24,34 +25,37 @@ public sealed class LogBuffer
     }
 
     // ---- Wiederkehrende Warnungen und Fehler für die Geräteseite ----
-    /// <summary>Beobachtungsfenster für wiederkehrende Fehler.</summary>
-    public static readonly TimeSpan ProblemWindow = TimeSpan.FromHours(24);
+    /// <summary>So lange gilt ein Fehler ohne neues Vorkommen noch als aktuell. Klappt der Vorgang wieder, ist er sofort erledigt.</summary>
+    public static readonly TimeSpan ProblemWindow = AgentProblemDto.CurrentFor;
     /// <summary>Ab so vielen Vorkommen im Fenster gilt eine Meldung als wiederkehrend.</summary>
     public const int ProblemThreshold = 3;
+    /// <summary>Das Inventar läuft nur stündlich und fängt jedes Mal neu an: Hier zählt schon ein Fehler.</summary>
+    private static int ThresholdFor(string source) => source == "InventoryCollector" ? 1 : ProblemThreshold;
     private const int MaxProblemKeys = 200;
     private readonly Lock _problemLock = new();
     private readonly Dictionary<string, Problem> _problems = new(StringComparer.Ordinal);
 
-    private sealed class Problem(string level, string source)
+    private sealed class Problem(string level, string source, string? subject)
     {
         public string Level = level;
         public readonly string Source = source;
+        public readonly string? Subject = subject;
         public string Message = "";
         public readonly Queue<DateTimeOffset> Times = new();
     }
 
-    /// <summary>Merkt sich eine Warnung oder einen Fehler. <paramref name="key"/> fasst gleiche Meldungen zusammen (Vorlage ohne Werte).</summary>
-    public void Track(string level, string source, string key, string message, DateTimeOffset? at = null)
+    /// <summary>Merkt sich eine Warnung oder einen Fehler. <paramref name="key"/> fasst gleiche Meldungen zusammen (Vorlage ohne Werte), <paramref name="subject"/> nennt den Vorgang.</summary>
+    public void Track(string level, string source, string key, string message, DateTimeOffset? at = null, string? subject = null)
     {
         var now = at ?? DateTimeOffset.UtcNow;
         lock (_problemLock)
         {
-            var id = source + "|" + key;
+            var id = source + "|" + subject + "|" + key;
             if (!_problems.TryGetValue(id, out var p))
             {
                 if (_problems.Count >= MaxProblemKeys) Prune(now);
                 if (_problems.Count >= MaxProblemKeys) return;
-                _problems[id] = p = new Problem(level, source);
+                _problems[id] = p = new Problem(level, source, subject);
             }
             if (level == "ERROR" || level == "CRIT") p.Level = level;
             p.Message = message.Length > 300 ? message[..300] + " …" : message;
@@ -60,17 +64,26 @@ public sealed class LogBuffer
         }
     }
 
+    /// <summary>Der Vorgang hat geklappt: Seine früheren Fehler sind erledigt (ab 0.48.0). Im Log bleiben sie stehen.</summary>
+    /// <param name="subject">null = alles aus dieser Quelle.</param>
+    public void Resolve(string source, string? subject = null)
+    {
+        lock (_problemLock)
+            foreach (var id in _problems.Where(p => p.Value.Source == source && (subject is null || p.Value.Subject == subject)).Select(p => p.Key).ToList())
+                _problems.Remove(id);
+    }
+
     /// <summary>Meldungen, die im Beobachtungsfenster mindestens <see cref="ProblemThreshold"/>-mal vorkamen, häufigste zuerst.</summary>
-    public IReadOnlyList<Bastion.Shared.Contracts.AgentProblemDto> RecurringProblems(DateTimeOffset? at = null)
+    public IReadOnlyList<AgentProblemDto> RecurringProblems(DateTimeOffset? at = null)
     {
         var now = at ?? DateTimeOffset.UtcNow;
         lock (_problemLock)
         {
             Prune(now);
-            return _problems.Values.Where(p => p.Times.Count >= ProblemThreshold)
+            return _problems.Values.Where(p => p.Times.Count >= ThresholdFor(p.Source))
                 .OrderByDescending(p => p.Times.Count)
                 .Take(10)
-                .Select(p => new Bastion.Shared.Contracts.AgentProblemDto(p.Level.Trim(), p.Source, p.Message, p.Times.Count, p.Times.Last()))
+                .Select(p => new AgentProblemDto(p.Level.Trim(), p.Source, p.Message, p.Times.Count, p.Times.Last()))
                 .ToList();
         }
     }
@@ -120,10 +133,12 @@ public sealed class LogBufferProvider(LogBuffer buffer) : ILoggerProvider
             if (logLevel >= LogLevel.Warning)
             {
                 // Gleiche Meldung mit anderen Werten zählt als dieselbe: Vorlage aus dem strukturierten Log nehmen.
-                var key = state is IReadOnlyList<KeyValuePair<string, object?>> values
-                    && values.FirstOrDefault(v => v.Key == "{OriginalFormat}").Value is string format ? format : message;
+                var values = state as IReadOnlyList<KeyValuePair<string, object?>>;
+                var key = values?.FirstOrDefault(v => v.Key == "{OriginalFormat}").Value as string ?? message;
+                // Woran es lag (Auftrag, Zusatzprogramm …), damit ein Erfolg nur den eigenen Fehler erledigt.
+                var subject = values?.FirstOrDefault(v => v.Key is "Kind" or "Op" or "Name").Value?.ToString();
                 if (exception is not null) key += "|" + exception.GetType().Name;
-                buffer.Track(level.Trim(), category, key, exception is null ? message : $"{message} ({exception.Message})");
+                buffer.Track(level.Trim(), category, key, exception is null ? message : $"{message} ({exception.Message})", subject: subject);
             }
         }
     }

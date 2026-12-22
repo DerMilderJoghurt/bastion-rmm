@@ -207,6 +207,9 @@ public sealed class AgentHub(
             // Erst nach einem Update: der neue Agent bekommt die Angebote beim nächsten Inventar.
             await Clients.Caller.OfferTools(tools);
         }
+        // Eigene PCs von Technikern halten „Bastion Connect“ aktuell.
+        if (offer is null && await db.UserComputers.AnyAsync(c => c.AgentId == id) && toolCatalog.Offer(AgentToolCatalog.Connect, inventory.RuntimeIdentifier) is { } connect)
+            await Clients.Caller.OfferTools([connect]);
     }
 
     /// <summary>Das Gerät fährt kontrolliert herunter oder startet neu: kein Ausfall (ab 0.47.0).</summary>

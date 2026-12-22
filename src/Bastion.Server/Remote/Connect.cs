@@ -1,0 +1,152 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Bastion.Server.Users;
+using Bastion.Shared.Contracts;
+
+namespace Bastion.Server.Remote;
+
+/// <summary>Was „Bastion Connect“ auf dem PC des Technikers aufbauen soll (Menü „VPN“, ab 0.49.0).</summary>
+public static class ConnectModes
+{
+    public const string Ssh = "ssh", Rdp = "rdp", Device = "device", Network = "network";
+
+    public static bool IsValid(string? mode) => mode is Ssh or Rdp or Device or Network;
+    public static bool IsVpn(string mode) => mode is Device or Network;
+    public static string Permission(string mode) => mode == Network ? Permissions.VpnNetwork : Permissions.VpnDevice;
+    public static int DefaultPort(string mode) => mode == Ssh ? 22 : 3389;
+
+    public static string Label(string mode) => mode switch { Ssh => "SSH", Rdp => "RDP", Device => "VPN zum Gerät", _ => "VPN ins Agent-Netzwerk" };
+    public static string AuditAction(string mode) => "connect." + mode;
+
+    /// <summary>Auftrag an den Agent: Er lässt nur zu, was hier steht, egal was der PC verlangt.</summary>
+    public static string Scope(string mode, int port) => mode switch
+    {
+        Device => RemoteNetProtocol.ScopeDevice,
+        Network => RemoteNetProtocol.ScopeNetwork,
+        _ => RemoteNetProtocol.ScopePort + port,
+    };
+}
+
+/// <summary>Stand, den das Programm meldet; die Webseite zeigt ihn an.</summary>
+/// <param name="State">connected, error oder ended.</param>
+/// <param name="Address">Adresse, unter der das Gerät vom PC aus erreichbar ist.</param>
+/// <param name="Routes">Netze hinter dem Agent und unter welchen Adressen der PC sie erreicht.</param>
+/// <param name="Skipped">Netze, die sich nicht einbinden ließen.</param>
+public sealed record ConnectClientState(string State, string? Message = null, string? Address = null,
+    IReadOnlyList<ConnectRoute>? Routes = null, IReadOnlyList<string>? Skipped = null);
+
+/// <param name="Local">Abweichend, wenn der PC selbst im gleichen Adressbereich hängt.</param>
+public sealed record ConnectRoute(string Remote, string Local);
+
+/// <summary>Auftrag an das Programm, erste Nachricht über den WebSocket.</summary>
+public sealed record ConnectConfig(string Mode, string Device, string DeviceId, int Port, string? User);
+
+public sealed partial class ConnectSession
+{
+    public required Guid Id { get; init; }
+    public required string Ticket { get; init; }
+    public required string Mode { get; init; }
+    public required int Port { get; init; }
+    public required string? SshUser { get; init; }
+    public required Guid AgentId { get; init; }
+    public required Guid? CustomerId { get; init; }
+    public required string DeviceName { get; init; }
+    public required Guid UserId { get; init; }
+    public required string UserName { get; init; }
+    public required DateTimeOffset CreatedUtc { get; init; }
+
+    /// <summary>waiting (Programm noch nicht da), connecting, connected, error, ended.</summary>
+    public string State { get; private set; } = "waiting";
+    public ConnectClientState? Client { get; private set; }
+    public string? Message { get; private set; }
+    public DateTimeOffset? FinishedUtc { get; private set; }
+    internal CancellationTokenSource Ended { get; } = new();
+
+    private int _claimed;
+    /// <summary>Ein Ticket gilt genau einmal.</summary>
+    internal bool TryClaim()
+    {
+        if (Interlocked.Exchange(ref _claimed, 1) != 0) return false;
+        State = "connecting";
+        return true;
+    }
+
+    public bool Finished => State is "error" or "ended";
+
+    /// <summary>Meldung des Programms. Unbekanntes wird verworfen, Texte werden gekürzt.</summary>
+    internal void Report(ReadOnlySpan<byte> json)
+    {
+        ConnectClientState? s;
+        try { s = JsonSerializer.Deserialize<ConnectClientState>(json, JsonSerializerOptions.Web); }
+        catch (JsonException) { return; }
+        if (s is null || Finished || s.State is not ("connected" or "error" or "ended")) return;
+        Message = s.Message is { Length: > 300 } m ? m[..300] : s.Message;
+        Client = s with { Message = null, Routes = s.Routes?.Take(32).ToList(), Skipped = s.Skipped?.Take(32).ToList() };
+        if (s.State == "connected") State = "connected"; else Finish(s.State, Message);
+    }
+
+    internal void Finish(string state, string? message)
+    {
+        if (Finished) return;
+        (State, Message, FinishedUtc) = (state, message, DateTimeOffset.UtcNow);
+        Ended.Cancel();
+    }
+
+    /// <summary>Nur Zeichen, die in einem Benutzernamen vorkommen: Der Name landet auf dem PC in einer Befehlszeile.</summary>
+    [GeneratedRegex(@"^[A-Za-z0-9_][A-Za-z0-9._@\\-]{0,63}$")]
+    private static partial Regex UserPattern();
+    public static bool IsValidUser(string user) => UserPattern().IsMatch(user);
+}
+
+/// <summary>Verbindungen von „Bastion Connect“ im Speicher. Ein Ticket verfällt nach <see cref="TicketLifetime"/>.</summary>
+public sealed class ConnectStore(TimeProvider time)
+{
+    public static readonly TimeSpan TicketLifetime = TimeSpan.FromMinutes(2), MaxLifetime = TimeSpan.FromHours(12), KeepFinished = TimeSpan.FromMinutes(5);
+    private readonly ConcurrentDictionary<Guid, ConnectSession> _sessions = new();
+
+    public ConnectSession Create(string mode, int port, string? sshUser, Guid agentId, Guid? customerId, string deviceName, Guid userId, string userName)
+    {
+        Cleanup();
+        var session = new ConnectSession
+        {
+            Id = Guid.NewGuid(), Ticket = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)), Mode = mode, Port = port, SshUser = sshUser,
+            AgentId = agentId, CustomerId = customerId, DeviceName = deviceName, UserId = userId, UserName = userName, CreatedUtc = time.GetUtcNow(),
+        };
+        _sessions[session.Id] = session;
+        return session;
+    }
+
+    public ConnectSession? Claim(string? ticket)
+    {
+        Cleanup();
+        if (string.IsNullOrEmpty(ticket)) return null;
+        var given = Encoding.UTF8.GetBytes(ticket);
+        var match = _sessions.Values.FirstOrDefault(s => !s.Finished && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(s.Ticket), given));
+        return match is not null && match.TryClaim() ? match : null;
+    }
+
+    public ConnectSession? Find(Guid id, Guid? userId)
+    {
+        Cleanup();
+        return _sessions.TryGetValue(id, out var s) && s.UserId == userId ? s : null;
+    }
+
+    public IReadOnlyList<ConnectSession> Active(Guid? userId)
+    {
+        Cleanup();
+        return _sessions.Values.Where(s => s.UserId == userId && s.State is "connecting" or "connected").OrderBy(s => s.CreatedUtc).ToList();
+    }
+
+    private void Cleanup()
+    {
+        var now = time.GetUtcNow();
+        foreach (var s in _sessions.Values)
+        {
+            if (s.State == "waiting" && now - s.CreatedUtc > TicketLifetime) s.Finish("error", "Bastion Connect hat sich nicht gemeldet.");
+            if (s.Finished && now - s.FinishedUtc > KeepFinished) _sessions.TryRemove(s.Id, out _);
+        }
+    }
+}

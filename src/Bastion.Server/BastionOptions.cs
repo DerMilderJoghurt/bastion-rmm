@@ -16,6 +16,8 @@ public sealed class BastionOptions
 
     /// <summary>Verzeichnis mit den Agent-Paketen. Leer: Ordner <c>agents</c> neben dem Server.</summary>
     public string AgentPackagesPath { get; set; } = "";
+    /// <summary>Ordner mit „Bastion Connect“ für den PC des Technikers. Leer = Ordner connect neben dem Server.</summary>
+    public string ConnectPath { get; set; } = "";
 
     /// <summary>
     /// Agents automatisch auf die Version dieses Servers aktualisieren (Standard: an). Pakete sind

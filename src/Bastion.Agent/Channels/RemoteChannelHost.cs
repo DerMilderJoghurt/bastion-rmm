@@ -38,7 +38,7 @@ public sealed class RemoteChannelHost(
     private async Task RunAsync(RemoteChannelRequest request, CancellationToken stoppingToken)
     {
         var state = stateStore.Load() ?? throw new InvalidOperationException("Agent ist nicht registriert.");
-        _logger.LogInformation("{Kind} {Session} angefordert von {User}", request.Kind switch { RemoteChannelKinds.Shell => "Remote-Shell", RemoteChannelKinds.Tunnel => "Tunnel", RemoteChannelKinds.Console => "VM-Konsole", _ => "Dateibrowser" },
+        _logger.LogInformation("{Kind} {Session} angefordert von {User}", request.Kind switch { RemoteChannelKinds.Shell => "Remote-Shell", RemoteChannelKinds.Tunnel => "Tunnel", RemoteChannelKinds.Console => "VM-Konsole", RemoteChannelKinds.Net => "Netzverbindung", _ => "Dateibrowser" },
             request.SessionId, request.RequestedBy);
 
         using var ws = new ClientWebSocket();
@@ -67,6 +67,10 @@ public sealed class RemoteChannelHost(
                     var target = RemoteTunnelProtocol.NormalizeTarget(request.Option)
                                  ?? throw new InvalidOperationException("Ungültiges Tunnel-Ziel.");
                     await new TunnelChannel(channel, target, loggers.CreateLogger<TunnelChannel>()).RunAsync(stoppingToken);
+                    break;
+                case RemoteChannelKinds.Net:
+                    var scope = NetScope.Parse(request.Option) ?? throw new InvalidOperationException("Ungültige Netzverbindung.");
+                    await new NetChannel(channel, scope, loggers.CreateLogger<NetChannel>()).RunAsync(stoppingToken);
                     break;
                 case RemoteChannelKinds.Console:
                     await new ConsoleChannel(channel, request.Option, loggers.CreateLogger<ConsoleChannel>()).RunAsync(stoppingToken);

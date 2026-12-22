@@ -45,6 +45,15 @@ Alles öffnet sich von der Geräteseite („Shell starten“ bzw. „Dateien“)
 
 Öffnet die Weboberfläche eines Geräts im Netz des Agents (Router, Drucker, NAS) im Browser. Der Server nimmt die Anfragen unter `/tunnel/<token>/…` an und schickt sie über das Relay an den Agent, der sie im lokalen Netz stellt. HTML und CSS werden auf den Tunnel umgeschrieben, die Seiten laufen per `Content-Security-Policy: sandbox` in einem eigenen Ursprung, damit ihr JavaScript nicht an die Bastion-Anmeldung kommt.
 
+### SSH, RDP und VPN
+
+Das Menü „VPN“ verbindet den PC des Technikers mit einem Gerät (SSH, RDP, VPN zum Gerät) oder mit dem Netz dahinter (VPN ins Agent-Netzwerk). Alles läuft über den HTTPS-Port des Servers, der Agent öffnet am Ziel gewöhnliche Verbindungen. Beim Kunden sind weder offene Ports noch Treiber nötig.
+
+- Auf dem PC arbeitet **Bastion Connect** (`src/Bastion.Connect`, Go, Windows x64, eigene Version in `VERSION`). Ist dort ein Agent installiert, holt er sich das Programm als Zusatzprogramm und startet es selbst. Vorher muss der PC mit dem Bastion-Benutzer verknüpft und das am Bildschirm bestätigt werden. Ohne Agent installiert man das Setup (`/api/connect/setup`), der Server hängt beim Herunterladen seine Adresse an. Das Programm verbindet sich nur mit Servern, deren Setup ausgeführt wurde.
+- Jede Verbindung braucht ein Ticket: einmal gültig, zwei Minuten lang, 256 Bit. Der Server prüft das Recht beim Aufbau und danach alle 30 Sekunden. Der Agent lässt nur zu, was der Auftrag nennt (ein Port, das Gerät oder seine Netze). Nach 12 Stunden endet jede Verbindung.
+- Das VPN nutzt den Treiber [Wintun](https://www.wintun.net/) von WireGuard LLC und beendet TCP und UDP auf dem PC mit gVisor. Adressen auf dem PC liegen in `198.18.0.0/15`. Netze, die sich mit denen des PCs überschneiden, werden 1:1 dorthin abgebildet. Netze größer als /16, IPv6 und Namensauflösung sind nicht dabei.
+- Das Protokoll steht in `src/Bastion.Shared/Contracts/RemoteNetProtocol.cs`. Beim Bau des Images lädt die Dockerfile-Stufe `connect` Wintun und prüft die Prüfsummen. Tests ohne Windows: `go test .` und `bastion-connect open <Link>` unter Linux (als root, braucht `ip`).
+
 ### Aktionen auf der Geräteseite
 
 Das „…“-Menü bündelt Aktionen für ein Gerät: Inventar anfordern, neu starten oder herunterfahren (sofort, verzögert oder geplant), Wake-on-LAN über ein anderes Gerät am Standort, Benachrichtigung an angemeldete Benutzer, Agent aktualisieren, Agent-Log ansehen, Gerätetyp und Zeitzone setzen, Standort wechseln, Wartungsmodus und Entfernen. Jede Aktion hat ein eigenes Recht und landet im Protokoll. Der Server schickt sie über den Hub (`RunAction`) und wartet bis 45 Sekunden auf die Antwort des Agents; der Agent führt nur fest eingebaute Befehle mit geprüften Parametern aus, keine Shell.

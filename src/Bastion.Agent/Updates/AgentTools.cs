@@ -55,6 +55,7 @@ public sealed class AgentToolInstaller(
     AgentStateStore stateStore,
     ServerCertificateValidator certificateValidator,
     IHostApplicationLifetime lifetime,
+    Bastion.Agent.Actions.LogBuffer log,
     ILogger<AgentToolInstaller> logger)
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -65,12 +66,13 @@ public sealed class AgentToolInstaller(
         if (!OperatingSystem.IsWindows() || offers.Count == 0) return;
         _ = Task.Run(async () =>
         {
-            if (!await _gate.WaitAsync(0)) return; // läuft schon
+            // „connect“ wird auf Wunsch geladen und wartet, statt wegen eines laufenden Downloads auszufallen.
+            if (!await _gate.WaitAsync(offers.Any(o => o.Name == "connect") ? TimeSpan.FromMinutes(30) : TimeSpan.Zero)) return;
             try
             {
                 foreach (var offer in offers)
                 {
-                    try { await InstallAsync(offer, lifetime.ApplicationStopping); }
+                    try { if (await InstallAsync(offer, lifetime.ApplicationStopping)) log.Resolve(nameof(AgentToolInstaller), offer.Name); }
                     catch (OperationCanceledException) { return; }
                     catch (Exception ex)
                     {
@@ -85,7 +87,7 @@ public sealed class AgentToolInstaller(
 
     internal static bool Wanted(ToolOfferDto offer, string? installedVersion)
     {
-        if (offer.Name is not ("pwsh" or "ffmpeg")) return false;
+        if (offer.Name is not ("pwsh" or "ffmpeg" or "connect")) return false;
         if (installedVersion == offer.Version) return false;
         // PowerShell 7 nur, wenn es nicht schon (z. B. per Installer) auf dem Gerät ist.
         if (offer.Name == "pwsh" && Channels.ShellChannel.FindSystemPwsh() is not null) return false;
@@ -104,10 +106,11 @@ public sealed class AgentToolInstaller(
         catch (FormatException) { return false; }
     }
 
-    private async Task InstallAsync(ToolOfferDto offer, CancellationToken ct)
+    /// <returns>false, wenn nach einem Fehler noch gewartet wird.</returns>
+    private async Task<bool> InstallAsync(ToolOfferDto offer, CancellationToken ct)
     {
-        if (!Wanted(offer, AgentToolPaths.CurrentVersion(offer.Name))) return;
-        if (_failed.TryGetValue(offer.Name + offer.Version, out var when) && DateTimeOffset.UtcNow - when < TimeSpan.FromHours(6)) return;
+        if (!Wanted(offer, AgentToolPaths.CurrentVersion(offer.Name))) return true;
+        if (offer.Name != "connect" && _failed.TryGetValue(offer.Name + offer.Version, out var when) && DateTimeOffset.UtcNow - when < TimeSpan.FromHours(6)) return false;
         var state = stateStore.Load() ?? throw new InvalidOperationException("Agent ist nicht registriert.");
         if (!Verify(offer, state.UpdatePublicKey))
             throw new InvalidDataException("Signatur ungültig oder Server-Schlüssel unbekannt.");
@@ -140,6 +143,7 @@ public sealed class AgentToolInstaller(
             if (string.Equals(dir, target, StringComparison.OrdinalIgnoreCase)) continue;
             try { Directory.Delete(dir, true); } catch (Exception) { }
         }
+        return true;
     }
 
     private async Task DownloadAsync(AgentState state, ToolOfferDto offer, string target, CancellationToken ct)

@@ -181,6 +181,39 @@
                 </div>
             </details>
         }
+        @if (Model.CanVpnDevice)
+        {
+            <details class="menu shell-menu vpn-menu @offClass" data-needs-online data-tip="@offTip">
+                <summary class="button secondary" tabindex="@(Model.Online ? 0 : -1)" title="Das Gerät oder sein Netz direkt von deinem PC aus erreichen">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6zM9 12l2 2 4-4" /></svg>
+                    VPN
+                    <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+                </summary>
+                <div class="menu-list shell-menu-list">
+                    <div class="menu-head">Direkt verbinden</div>
+                    <button type="button" class="menu-item" data-connect="ssh" disabled="@(!Model.Online)">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8l4 4-4 4M11 16h8" /></svg>SSH
+                    </button>
+                    <button type="button" class="menu-item" data-connect="rdp" disabled="@(!Model.Online)">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4" /></svg>RDP
+                    </button>
+                    <div class="menu-head">VPN</div>
+                    <button type="button" class="menu-item" data-connect="device" disabled="@(!Model.Online)">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z" /></svg>VPN zum Gerät
+                    </button>
+                    @if (Model.CanVpnNetwork)
+                    {
+                        <button type="button" class="menu-item" data-connect="network" disabled="@(!Model.Online)">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4" /></svg>VPN ins Agent-Netzwerk
+                        </button>
+                    }
+                    <div class="menu-sep"></div>
+                    <button type="button" class="menu-item connect-way" data-connect-pick>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H4zM2 20h20" /></svg><span data-connect-way>Eigenen PC wählen</span>
+                    </button>
+                </div>
+            </details>
+        }
         @if (Model.CanFiles)
         {
             <form method="post" asp-page-handler="Files" data-needs-online data-tip="@offTip" class="@offClass" target="bastion-files-@d.Id.ToString("N")" data-popup="1200x800">
@@ -624,8 +657,10 @@ else
         <section class="card tile">
             <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4" /></svg> Agent-Status</h2>
             @{
-                var problems = Model.Health?.Problems ?? [];
-                var stateClass = !Model.Online ? "off" : problems.Count > 0 ? "warn" : "ok";
+                var problems = Bastion.Server.Agents.AgentProblems.Current(Model.Health, DateTimeOffset.UtcNow);
+                var severe = problems.Any(Bastion.Server.Agents.AgentProblems.IsSevere);
+                var stateClass = !Model.Online ? "off" : problems.Count == 0 ? "ok" : severe ? "bad" : "warn";
+                var hourly = Bastion.Server.Agents.AgentFeatures.Supports(d.AgentVersion, Bastion.Server.Agents.AgentProblems.HourlyVersion);
                 var wu = Bastion.Server.Pages.Devices.DetailsModel.WindowsUpdateText(Model.Health?.WindowsUpdate);
             }
             <div class="agent-state @stateClass">
@@ -638,7 +673,7 @@ else
                 else if (problems.Count > 0)
                 {
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 16H3z" /><path d="M12 10v4M12 17h.01" /></svg>
-                    <strong>Agent meldet Fehler</strong>
+                    <strong>@(severe ? "Agent gestört" : "Agent beeinträchtigt")</strong>
                 }
                 else
                 {
@@ -651,17 +686,13 @@ else
             {
                 <p class="muted fine">Der Agent meldet seinen Zustand ab Version 0.17.0.</p>
             }
-            else if (problems.Count == 0)
-            {
-                <p class="muted">Keine wiederkehrenden Fehler in den letzten 24 Stunden.</p>
-            }
-            else
+            else if (Model.Online && problems.Count > 0)
             {
                 <ul class="agent-problems">
                     @foreach (var problem in problems)
                     {
-                        <li class="@(problem.Level is "ERROR" or "CRIT" ? "bad" : "warn")" title="@problem.Source · zuletzt @Local(problem.LastUtc, "dd.MM.yyyy HH:mm:ss")">
-                            <span class="count">@(problem.Count)×</span> <span>@problem.Message</span>
+                        <li class="@(Bastion.Server.Agents.AgentProblems.IsSevere(problem) ? "bad" : "warn")" title="Zuletzt @Local(problem.LastUtc, "dd.MM.yyyy HH:mm:ss")">
+                            <span class="count">@(problem.Count)×@(hourly ? " / 60 min" : "")</span> <strong>@Bastion.Server.Agents.AgentProblems.Area(problem.Source)</strong> <span class="muted">· @problem.Message</span>
                         </li>
                     }
                 </ul>

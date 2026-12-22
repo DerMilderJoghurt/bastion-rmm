@@ -121,6 +121,7 @@ public static class RelayEndpoints
         RemoteChannelKinds.Files => "files.end",
         RemoteChannelKinds.Console => "proxmox.console.end",
         RemoteChannelKinds.Tunnel => "tunnel.close",
+        RemoteChannelKinds.Net => "connect.end",
         _ => "remote.end",
     };
 
@@ -161,7 +162,7 @@ public static class RelayEndpoints
     }
 
     /// <summary>Wartet auf die Gegenseite und pumpt dann alles, was auf <paramref name="own"/> ankommt, dorthin.</summary>
-    private static async Task RunAsync(RemoteSession session, WebSocket own, Task<WebSocket> otherTask, string side,
+    internal static async Task RunAsync(RemoteSession session, WebSocket own, Task<WebSocket> otherTask, string side,
         RemoteSessionStore store, IServiceScopeFactory scopes, ILogger logger, Func<ArraySegment<byte>, bool>? allow = null)
     {
         var ct = session.Ended.Token;

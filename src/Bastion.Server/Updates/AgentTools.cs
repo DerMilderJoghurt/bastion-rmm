@@ -16,7 +16,9 @@ public sealed record AgentTool(string Name, string Rid, string Path, string Vers
 /// </summary>
 public sealed class AgentToolCatalog(UpdateSigningKey signingKey, IOptions<BastionOptions> options)
 {
-    public static readonly IReadOnlyList<string> Names = ["pwsh", "ffmpeg"];
+    public static readonly IReadOnlyList<string> Names = ["pwsh", "ffmpeg", Connect];
+    /// <summary>„Bastion Connect“ bekommen nur PCs, die ein Techniker als eigenen verknüpft hat.</summary>
+    public const string Connect = "connect";
     public static readonly IReadOnlyList<string> Rids = ["win-x64", "win-arm64"];
 
     private readonly ConcurrentDictionary<string, (DateTime Stamp, long Size, string Hash)> _hashes = new();
@@ -54,10 +56,14 @@ public sealed class AgentToolCatalog(UpdateSigningKey signingKey, IOptions<Basti
         var offers = new List<ToolOfferDto>();
         foreach (var name in Names)
         {
-            if (Find(name, runtimeIdentifier) is not { } tool) continue;
-            offers.Add(new ToolOfferDto(tool.Name, tool.Version, tool.Rid, tool.Sha256, tool.SizeBytes,
-                signingKey.SignTool(tool.Name, tool.Rid, tool.Version, tool.Sha256)));
+            if (name != Connect && Offer(name, runtimeIdentifier) is { } offer) offers.Add(offer);
         }
         return offers;
     }
+
+    /// <summary>Einzelnes Angebot, unabhängig vom automatischen Update; null, wenn es das Programm für die Plattform nicht gibt.</summary>
+    public ToolOfferDto? Offer(string name, string? runtimeIdentifier)
+        => signingKey.IsLoaded && Find(name, runtimeIdentifier) is { } tool
+            ? new ToolOfferDto(tool.Name, tool.Version, tool.Rid, tool.Sha256, tool.SizeBytes, signingKey.SignTool(tool.Name, tool.Rid, tool.Version, tool.Sha256))
+            : null;
 }

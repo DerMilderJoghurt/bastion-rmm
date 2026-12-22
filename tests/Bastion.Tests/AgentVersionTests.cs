@@ -48,10 +48,10 @@ public class AgentVersionTests
     }
 
     [Theory]
-    [InlineData("windows", "Server", "0.45.1", "Starttyp von Diensten|Terminalserver|Gespeicherter Stand in allen Reitern|Herunterfahren ankündigen")]
-    [InlineData("windows", "Laptop", "0.46.0", "Herunterfahren ankündigen")]
-    [InlineData("macos", "Laptop", "0.46.0", "")]
-    [InlineData("linux", "Server", "0.47.0", "")]
+    [InlineData("windows", "Server", "0.45.1", "Starttyp von Diensten|Terminalserver|Gespeicherter Stand in allen Reitern|Herunterfahren ankündigen|SSH, RDP und VPN")]
+    [InlineData("windows", "Laptop", "0.46.0", "Herunterfahren ankündigen|SSH, RDP und VPN")]
+    [InlineData("macos", "Laptop", "0.46.0", "SSH, RDP und VPN")]
+    [InlineData("linux", "Server", "0.47.0", "SSH, RDP und VPN")]
     [InlineData("windows", "Server", "", "")]
     public void Fehlende_Funktionen_je_Geraet(string os, string type, string version, string expected)
         => Assert.Equal(expected, string.Join('|', AgentFeatures.MissingFor(new AgentEntity { OsPlatform = os, DeviceType = type, AgentVersion = version }).Select(f => f.Label)));

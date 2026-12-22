@@ -1273,6 +1273,35 @@ namespace Bastion.Server.Data.Migrations
                     b.ToTable("sites", (string)null);
                 });
 
+            modelBuilder.Entity("Bastion.Server.Data.UserComputerEntity", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<string>("Account")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("account");
+
+                    b.Property<DateTimeOffset>("ConfirmedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("confirmed_utc");
+
+                    b.HasKey("UserId", "AgentId")
+                        .HasName("pk_user_computers");
+
+                    b.HasIndex("AgentId")
+                        .HasDatabaseName("ix_user_computers_agent_id");
+
+                    b.ToTable("user_computers", (string)null);
+                });
+
             modelBuilder.Entity("Bastion.Server.Data.UserEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1577,6 +1606,27 @@ namespace Bastion.Server.Data.Migrations
                         .HasConstraintName("fk_sites_customers_customer_id");
 
                     b.Navigation("Customer");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.UserComputerEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.AgentEntity", "Agent")
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_user_computers_agents_agent_id");
+
+                    b.HasOne("Bastion.Server.Data.UserEntity", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_user_computers_users_user_id");
+
+                    b.Navigation("Agent");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.UserEntity", b =>
