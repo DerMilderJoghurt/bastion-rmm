@@ -1,0 +1,81 @@
+using Bastion.Server.Data;
+using Bastion.Server.Infrastructure;
+using Bastion.Server.Recent;
+using Bastion.Server.Users;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.Pages.Infrastructure;
+
+/// <summary>Infrastruktur (ab 0.56.0): Software, Hardware, BitLocker, Dienste, Netzwerk und Rollen über alle Kunden, aus dem gespeicherten Inventar.</summary>
+public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, InfraDevices devices, InfraGroups groups) : PageModel
+{
+    public InfraSection Section { get; private set; } = InfraSection.All[0];
+    public IReadOnlyList<(Guid Id, string Name)> Customers { get; private set; } = [];
+    public IReadOnlyList<string> Tags { get; private set; } = [];
+    public bool CanSeeUnassigned { get; private set; }
+    public List<DeviceViews.View> Views { get; private set; } = [];
+    public List<string>? Columns { get; private set; }
+
+    public async Task<IActionResult> OnGetAsync(string? section, CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (string.IsNullOrEmpty(section))
+            return InfraSection.All.FirstOrDefault(s => s.Allowed(access)) is { } first ? Redirect($"/infrastructure/{first.Key}") : Forbid();
+        if (InfraSection.Find(section) is not { } found) return NotFound();
+        if (!found.Allowed(access)) return Forbid();
+        Section = found;
+        CanSeeUnassigned = access.HasGlobal(Permissions.DevicesView) && access.HasGlobal(found.Permission);
+        var customers = await InfraDevices.Query(db, access, found, new()).Where(a => a.Site != null)
+            .Select(a => new { a.Site!.CustomerId, a.Site.Customer!.Name, a.Site.Customer.Tags }).ToListAsync(ct);
+        Customers = customers.DistinctBy(c => c.CustomerId).OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).Select(c => (c.CustomerId, c.Name)).ToList();
+        Tags = customers.DistinctBy(c => c.CustomerId).Where(c => access.Has(Permissions.CustomersView, c.CustomerId)).SelectMany(c => c.Tags)
+            .Distinct().Order(StringComparer.OrdinalIgnoreCase).ToList();
+        var profile = await db.Users.AsNoTracking().Where(u => u.Id == userAccess.UserId).Select(u => new { u.InfraViewsJson, u.HardwareColumnsJson }).FirstOrDefaultAsync(ct);
+        Views = InfraProfile.Of(DeviceViews.Parse(profile?.InfraViewsJson), found.Key);
+        Columns = DeviceViews.ParseColumns(profile?.HardwareColumnsJson);
+        return Page();
+    }
+
+    /// <summary>Zeilen für Hardware, BitLocker und Netzwerk.</summary>
+    public async Task<IActionResult> OnGetRowsAsync(string? section, string? customer, string? tag, CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (InfraSection.Find(section) is not { Grouped: false } found) return NotFound();
+        if (!found.Allowed(access)) return Forbid();
+        var (rows, custom) = await devices.RowsAsync(access, found, new(customer, tag), ct);
+        return new JsonResult(new { rows, custom });
+    }
+
+    /// <summary>Eine Seite Programme, Dienste oder Rollen.</summary>
+    public async Task<IActionResult> OnGetGroupsAsync(string? section, string? customer, string? tag, string? platform, string? q, string? sub, string? sort, bool desc, int p, int per, CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (InfraSection.Find(section) is not { Grouped: true } found) return NotFound();
+        if (!found.Allowed(access)) return Forbid();
+        var ids = await devices.IdsAsync(access, found, new(customer, tag, platform), ct);
+        var list = await groups.ListAsync(found.Key, ids, new(Short(q), Short(sub), sort, desc, p, per), ct);
+        return new JsonResult(new { total = list.FirstOrDefault()?.Total ?? 0, items = list.Select(g => new { g.Key, g.Title, g.Sub, g.Kind, g.Extra, g.Devices }) });
+    }
+
+    /// <summary>Geräte hinter einem Programm, einem Dienst oder einer Rolle.</summary>
+    public async Task<IActionResult> OnGetDevicesAsync(string? section, string? customer, string? tag, string? platform, string? key, string? sub, CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (InfraSection.Find(section) is not { Grouped: true } found) return NotFound();
+        if (!found.Allowed(access)) return Forbid();
+        if (string.IsNullOrEmpty(key)) return BadRequest();
+        var scope = new InfraDevices.Scope(customer, tag, platform);
+        var entries = await groups.DevicesAsync(found.Key, await devices.IdsAsync(access, found, scope, ct), key, sub ?? "", ct);
+        var ids = entries.Select(e => e.Id).Distinct().ToArray();
+        var names = await InfraDevices.Query(db, access, found, scope).Where(a => ids.Contains(a.Id))
+            .Select(a => new { a.Id, a.Hostname, Site = a.Site == null ? null : a.Site.Name, Customer = a.Site == null ? null : a.Site.Customer!.Name }).ToDictionaryAsync(a => a.Id, ct);
+        return new JsonResult(entries.Where(e => names.ContainsKey(e.Id)).OrderBy(e => names[e.Id].Hostname, StringComparer.OrdinalIgnoreCase).Select(e => new
+        {
+            e.Id, name = names[e.Id].Hostname, customer = names[e.Id].Customer, site = names[e.Id].Site, e.Text, e.More,
+        }));
+    }
+
+    private static string? Short(string? s) => s is { Length: > 200 } ? s[..200] : s;
+}

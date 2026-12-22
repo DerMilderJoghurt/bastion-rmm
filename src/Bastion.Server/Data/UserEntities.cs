@@ -47,6 +47,11 @@ public sealed class UserEntity
     /// <summary>Filter-Vorlagen der Benutzerliste (ab 0.46.0), gleiche Form wie <see cref="DeviceViewsJson"/>.</summary>
     public string? UserViewsJson { get; set; }
 
+    /// <summary>Filter-Vorlagen der Infrastruktur (ab 0.56.0), gleiche Form wie <see cref="DeviceViewsJson"/>; Scope ist der Bereich.</summary>
+    public string? InfraViewsJson { get; set; }
+    /// <summary>Gewählte Spalten der Hardware-Liste (ab 0.56.0), gleiche Form wie <see cref="DeviceColumnsJson"/>.</summary>
+    public string? HardwareColumnsJson { get; set; }
+
     /// <summary>Genau eine Rolle je Benutzer (ab 0.46.0, vorher Gruppen); null = keine.</summary>
     public Guid? RoleId { get; set; }
     public RoleEntity? Role { get; set; }

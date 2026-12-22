@@ -1,0 +1,24 @@
+@inject Bastion.Server.Users.UserAccess UserAccessService
+@using Bastion.Server.Infrastructure
+@{
+    // Infrastruktur mit Untermenü links (ab 0.56.0).
+    Layout = "_Layout";
+    var access = await UserAccessService.GetAsync();
+    var path = Context.Request.Path.Value ?? "";
+}
+<div class="admin-shell">
+    <h1 class="admin-title">Infrastruktur</h1>
+    <div class="admin-grid inf-grid">
+        <nav class="admin-nav" aria-label="Infrastruktur">
+            @foreach (var s in InfraSection.All.Where(s => s.Allowed(access)))
+            {
+                var href = $"/infrastructure/{s.Key}";
+                <a class="@(path.Equals(href, StringComparison.OrdinalIgnoreCase) ? "active" : "")" href="@href"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@s.Icon" /></svg><span>@s.Title</span></a>
+            }
+        </nav>
+        <div class="admin-main">
+            @RenderBody()
+        </div>
+    </div>
+</div>
+@section Head { @await RenderSectionAsync("Head", required: false) }

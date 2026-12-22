@@ -1,0 +1,104 @@
+using Bastion.Server.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.Infrastructure;
+
+/// <summary>
+/// Programme, Dienste und Rollen über viele Geräte (ab 0.56.0). Gruppiert, gefiltert und geblättert wird in der Datenbank,
+/// weil dabei schnell Tausende Einträge zusammenkommen. Es zählen nur die übergebenen Geräte, also die, die der Benutzer sehen darf.
+/// </summary>
+public sealed class InfraGroups(BastionDbContext db)
+{
+    public const int MaxPerPage = 10_000, MaxDevices = 5_000;
+
+    /// <param name="Key">Mit <paramref name="Sub"/> der Schlüssel für <see cref="DevicesAsync"/>.</param>
+    /// <param name="Sub">Software: Publisher. Rollen: übergeordnete Rolle.</param>
+    /// <param name="Kind">Rollen: role, roleservice oder feature.</param>
+    /// <param name="Extra">Software: Zahl der Versionen. Dienste: Geräte, auf denen der Dienst läuft.</param>
+    /// <param name="Total">Einträge insgesamt, über alle Seiten.</param>
+    public sealed record Group(string Key, string Title, string Sub, string Kind, int Extra, int Devices, int Total);
+
+    /// <param name="Text">Software: Version. Dienste: Status.</param>
+    /// <param name="More">Software: Installationsdatum. Dienste: Starttyp.</param>
+    public sealed record Entry(Guid Id, string Text, string More);
+
+    public sealed record Filter(string? Search = null, string? Sub = null, string? Sort = null, bool Descending = false, int Page = 1, int PerPage = 50);
+
+    // {0} = Geräte. Jede Quelle liefert id, key, title, sub, kind, text und more.
+    private const string Software = """
+        SELECT a.id, btrim(p->>'name') AS key, btrim(p->>'name') AS title, coalesce(btrim(p->>'publisher'), '') AS sub, '' AS kind,
+               coalesce(btrim(p->>'version'), '') AS text, coalesce(p->>'installed', '') AS more
+          FROM agents a CROSS JOIN LATERAL jsonb_path_query(a.software_json, '$[*]') p
+         WHERE a.id = ANY({0}) AND jsonb_typeof(p) = 'object' AND btrim(p->>'name') <> ''
+        """;
+
+    // Dienste je Anmeldung heißen unter Windows „Name_1a2b3“, mit derselben Endung auch im Anzeigenamen. Ohne sie zählt jeder nur einmal.
+    private const string Services = """
+        SELECT a.id, left(p->>'name', length(p->>'name') - e.n) AS key, left(d.title, length(d.title) - e.n) AS title, '' AS sub, '' AS kind,
+               coalesce(p->>'status', '') AS text, coalesce(p->>'startType', '') AS more
+          FROM agents a CROSS JOIN LATERAL jsonb_path_query(a.services_json, '$[*]') p
+         CROSS JOIN LATERAL (SELECT coalesce(nullif(btrim(p->>'displayName'), ''), p->>'name') AS title) d
+         CROSS JOIN LATERAL (SELECT substring(p->>'name' from '.(_[0-9a-f]{{4,8}})$') AS tail) t
+         CROSS JOIN LATERAL (SELECT CASE WHEN t.tail IS NOT NULL AND right(d.title, length(t.tail)) = t.tail AND length(d.title) > length(t.tail) THEN length(t.tail) ELSE 0 END AS n) e
+         WHERE a.id = ANY({0}) AND jsonb_typeof(p) = 'object' AND btrim(p->>'name') <> ''
+        """;
+
+    private const string Roles = """
+        SELECT a.id, p->>'name' AS key, coalesce(nullif(btrim(p->>'displayName'), ''), p->>'name') AS title,
+               coalesce((SELECT o->>'displayName' FROM jsonb_path_query(a.roles_json, '$[*]') o WHERE o->>'name' = p->>'parent' LIMIT 1), p->>'parent', '') AS sub,
+               coalesce(p->>'type', '') AS kind, '' AS text, '' AS more
+          FROM agents a CROSS JOIN LATERAL jsonb_path_query(a.roles_json, '$[*]') p
+         WHERE a.id = ANY({0}) AND jsonb_typeof(p) = 'object' AND btrim(p->>'name') <> ''
+        """;
+
+    private static string SourceOf(string section) => section switch
+    {
+        "software" => Software, "services" => Services, "roles" => Roles,
+        _ => throw new ArgumentOutOfRangeException(nameof(section), section, null),
+    };
+
+    // Dasselbe Programm verschiedener Publisher sind zwei Einträge. Bei Rollen ist „sub“ nur eine Angabe dazu.
+    private static string GroupKey(string section) => section == "software" ? "lower(key), lower(sub)" : "lower(key)";
+
+    public async Task<IReadOnlyList<Group>> ListAsync(string section, Guid[] devices, Filter filter, CancellationToken ct)
+    {
+        var per = Math.Clamp(filter.PerPage, 1, MaxPerPage);
+        var skip = Math.Max(0, Math.Min(filter.Page, 1_000_000) - 1L) * per;
+        var direction = filter.Descending ? "DESC" : "ASC";
+        var order = filter.Sort switch
+        {
+            "sub" => $"lower(g.\"Sub\") {direction}, ",
+            "kind" => $"g.\"Kind\" {direction}, ",
+            "extra" => $"g.\"Extra\" {direction}, ",
+            "devices" => $"g.\"Devices\" {direction}, ",
+            _ => $"lower(g.\"Title\") {direction}, ",
+        };
+        var extra = section == "software" ? "count(DISTINCT text)" : "count(DISTINCT id) FILTER (WHERE text = 'running')";
+        var sql = $"""
+            SELECT g.*, (count(*) OVER ())::int AS "Total" FROM (
+                SELECT min(key) AS "Key", mode() WITHIN GROUP (ORDER BY title) AS "Title", mode() WITHIN GROUP (ORDER BY sub) AS "Sub", min(kind) AS "Kind",
+                       ({extra})::int AS "Extra", count(DISTINCT id)::int AS "Devices"
+                  FROM ({SourceOf(section)}) i
+                 GROUP BY {GroupKey(section)}
+                HAVING bool_or(title ILIKE {"{1}"} OR key ILIKE {"{1}"}) AND ({"{2}"} = '' OR {(section == "roles" ? "min(kind) = {2}" : "min(sub) ILIKE {2}")})
+            ) g ORDER BY {order}lower(g."Title"), g."Key", g."Sub" LIMIT {"{3}"} OFFSET {"{4}"}
+            """;
+        // Werte gehen nur als Parameter hinein; zusammengesetzt sind allein die festen Bausteine von oben.
+        var sub = filter.Sub?.Trim() ?? "";
+        return await db.Database.SqlQueryRaw<Group>(sql, devices, Like(filter.Search), section == "roles" || sub.Length == 0 ? sub : Like(sub), per, skip).ToListAsync(ct);
+    }
+
+    /// <summary>Geräte mit diesem Eintrag. Ein Gerät steht mehrfach da, wenn es mehrere Versionen hat.</summary>
+    public async Task<IReadOnlyList<Entry>> DevicesAsync(string section, Guid[] devices, string key, string sub, CancellationToken ct)
+    {
+        var sql = $"""
+            SELECT id AS "Id", text AS "Text", max(more) AS "More" FROM ({SourceOf(section)}) i
+             WHERE lower(key) = lower({"{1}"}){(section == "software" ? " AND lower(sub) = lower({2})" : " AND {2} IS NOT NULL")}
+             GROUP BY id, text ORDER BY id LIMIT {MaxDevices}
+            """;
+        return await db.Database.SqlQueryRaw<Entry>(sql, devices, key, sub).ToListAsync(ct);
+    }
+
+    /// <summary>Muster für ILIKE, in dem Eingaben wie % und _ nur für sich selbst stehen.</summary>
+    internal static string Like(string? text) => $"%{(text ?? "").Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
+}

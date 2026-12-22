@@ -1,0 +1,112 @@
+@page "/infrastructure/{section?}"
+@model Bastion.Server.Pages.Infrastructure.IndexModel
+@using System.Text.Json
+@using Bastion.Server.Infrastructure
+@{
+    Layout = "_InfrastructureLayout";
+    var s = Model.Section;
+    ViewData["Title"] = s.Title;
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    var search = s.Key switch { "software" => "Programm suchen …", "services" => "Dienst suchen …", "roles" => "Rolle oder Feature suchen …", "hardware" => "Hostname oder Seriennummer …", "network" => "Hostname, IP oder MAC …", _ => "Hostname suchen …" };
+}
+<div class="page-head">
+    <div><h1>@s.Title</h1><p class="summary">@s.Text</p></div>
+    <div class="head-actions">
+        <button type="button" class="button ghost" data-inf-reset>@Html.Raw(Ico("M3 5h18l-7 8v6l-4 2v-8zM16 3l5 5M21 3l-5 5")) Filter zurücksetzen</button>
+        <details class="menu" data-inf-views>
+            <summary class="button secondary">@Html.Raw(Ico("M6 3h12v18l-6-4-6 4z")) Vorlagen <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
+            <div class="menu-list right" data-inf-views-list></div>
+        </details>
+        <details class="menu" data-inf-more>
+            <summary class="icon-button" aria-label="Weitere Aktionen" data-tip="@(s.Key == "hardware" ? "Spalten und Export" : "Export")">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
+            <div class="menu-list right">
+                @if (s.Key == "hardware") { <button type="button" class="menu-item" data-inf-columns>@Html.Raw(Ico("M4 5h4v14H4zM10 5h4v14h-4zM16 5h4v14h-4z")) Spalten</button> }
+                <button type="button" class="menu-item" data-inf-export>@Html.Raw(Ico("M12 4v11M7 10l5 5 5-5M5 20h14")) Export (CSV)</button>
+            </div>
+        </details>
+    </div>
+</div>
+
+<section class="card dev-filters inf-filters" data-infra="@s.Key" data-grouped="@(s.Grouped ? "1" : "0")">
+    <div class="dev-row">
+        <label class="dev-search">@Html.Raw(Ico("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5"))
+            <input type="search" placeholder="@search" aria-label="Suchen" autocomplete="off" spellcheck="false" data-f="q" /></label>
+        <button type="button" class="icon-button" data-inf-refresh aria-label="Aktualisieren" data-tip="Aktualisieren">@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"))</button>
+    </div>
+    <div class="dev-row">
+        @switch (s.Key)
+        {
+            case "software":
+                <label class="dev-field">Publisher <input type="search" class="inf-text" placeholder="Alle Publisher" autocomplete="off" data-f="sub" /></label>
+                break;
+            case "roles":
+                <label class="dev-field">Art
+                    <select class="select" data-f="sub"><option value="">Alle Arten</option><option value="role">Rollen</option><option value="roleservice">Rollendienste</option><option value="feature">Features</option></select></label>
+                break;
+            case "hardware":
+                <label class="dev-field">RAM
+                    <select class="select" data-f="ram"><option value="">Alle RAM</option><option value="0-8">unter 8 GB</option><option value="8-16">8 bis unter 16 GB</option><option value="16-32">16 bis unter 32 GB</option><option value="32-64">32 bis unter 64 GB</option><option value="64-">ab 64 GB</option></select></label>
+                <label class="dev-field">Hersteller <select class="select" data-f="manufacturer"><option value="">Alle Hersteller</option></select></label>
+                <label class="dev-field">Grafikkarte <input type="search" class="inf-text" placeholder="Alle Grafikkarten" autocomplete="off" data-f="gpu" /></label>
+                <label class="dev-field">Geräteklasse
+                    <select class="select" data-f="class"><option value="">Alle Klassen</option><option value="Workstation">Workstation</option><option value="Laptop">Notebook</option><option value="Server">Server</option></select></label>
+                <label class="dev-field">Virtualisierung
+                    <select class="select" data-f="virtual"><option value="">Alle</option><option value="Physisches Gerät">Physisch</option><option value="Virtuelle Maschine">Virtuell</option></select></label>
+                break;
+            case "bitlocker":
+                <label class="dev-field">Schutz
+                    <select class="select" data-f="protection"><option value="">Alle</option><option>Geschützt</option><option>Nicht geschützt</option><option>Unbekannt</option></select></label>
+                <label class="dev-field">Schlüssel
+                    <select class="select" data-f="key"><option value="">Alle</option><option>Hinterlegt</option><option>Fehlt</option><option>Nicht nötig</option><option>Unbekannt</option></select></label>
+                break;
+        }
+        @if (s.Key is "software" or "services")
+        {
+            <label class="dev-field">Betriebssystem
+                <select class="select" data-f="platform"><option value="">Alle Systeme</option><option value="windows">Windows</option><option value="linux">Linux</option><option value="macos">macOS</option></select></label>
+        }
+        <label class="dev-field">Kunde
+            <select class="select" data-f="customer"><option value="">Alle Kunden</option>
+                @if (Model.CanSeeUnassigned) { <option value="@InfraDevices.Unassigned">Nicht zugeordnet</option> }
+                @foreach (var (id, name) in Model.Customers) { <option value="@id">@name</option> }
+            </select></label>
+        <label class="dev-field">Kunden-Tag
+            <select class="select" data-f="tag"><option value="">Alle Tags</option>@foreach (var t in Model.Tags) { <option value="@t">@t</option> }</select></label>
+    </div>
+</section>
+
+<section class="card dev-table-card">
+    <div class="table-scroll" data-inf-scroll>
+        <table class="devices dev-table inf-table" data-section="@s.Key"><thead><tr data-inf-head></tr></thead><tbody data-inf-rows @(s.Grouped ? "data-no-rowclick" : "")></tbody></table>
+    </div>
+    <div class="dev-foot">
+        <label class="dev-per">pro Seite <select class="select" data-inf-per></select></label>
+        <span class="muted" data-inf-range></span>
+        <div class="pager" data-inf-pager></div>
+    </div>
+</section>
+<div class="col-filter" data-col-filter hidden></div>
+@Html.AntiForgeryToken()
+<script type="application/json" id="inf-views">@Html.Raw(JsonSerializer.Serialize(Model.Views, JsonSerializerOptions.Web))</script>
+<script type="application/json" id="inf-columns">@Html.Raw(JsonSerializer.Serialize(Model.Columns))</script>
+
+@if (s.Key == "hardware")
+{
+    <dialog class="modal cols-modal" id="inf-columns-dialog" aria-labelledby="inf-columns-title">
+        <div class="modal-body">
+            <div class="modal-head"><h2 id="inf-columns-title">Spalten anpassen</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
+            <p class="fine">Wähle, welche Spalten die Tabelle zeigt und in welcher Reihenfolge, auch eigene Felder. Die Auswahl gilt für dich auf jedem Rechner. Der CSV-Export übernimmt genau diese Spalten.</p>
+            <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+                <input type="search" placeholder="Spalte suchen …" data-cols-search aria-label="Spalte suchen" /></label>
+            <div class="cols-body" data-cols-body></div>
+            <div class="modal-actions cols-actions">
+                <button type="button" class="button ghost" data-cols-default>@Html.Raw(Ico("M3 12a9 9 0 1 0 3-6.7M3 4v5h5")) Standard wiederherstellen</button>
+                <span class="remote-spacer"></span>
+                <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
+                <button type="button" class="button" data-cols-apply>Übernehmen</button>
+            </div>
+        </div>
+    </dialog>
+}
+<script src="~/js/views.js" asp-append-version="true"></script>
+<script src="~/js/infrastructure.js" asp-append-version="true"></script>

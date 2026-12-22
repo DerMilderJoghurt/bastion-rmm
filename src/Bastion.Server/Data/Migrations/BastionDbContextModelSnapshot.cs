@@ -1474,6 +1474,14 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("failed_logins");
 
+                    b.Property<string>("HardwareColumnsJson")
+                        .HasColumnType("text")
+                        .HasColumnName("hardware_columns_json");
+
+                    b.Property<string>("InfraViewsJson")
+                        .HasColumnType("text")
+                        .HasColumnName("infra_views_json");
+
                     b.Property<DateTimeOffset?>("LastLoginUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_login_utc");

@@ -3,6 +3,25 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.56.0] - 2026-12-22
+
+Agent version: 0.54.0, Bastion Connect: 1.3.1 (both unchanged)
+
+### Added
+- **"Infrastruktur" page** under "Kunden & Geräte": the stored inventory of all customers in one place, including devices that are currently offline. The submenu on the left holds software, hardware, BitLocker, services, network, and roles & features.
+- **Software**: search by program and publisher, with the number of versions and devices. Expanded entries can be narrowed down by version and show customer, site and install date.
+- **Hardware**: filters for RAM, manufacturer, graphics card, device class and virtualization. Columns can be chosen and reordered, including custom fields.
+- **BitLocker**: protection per drive and whether a recovery key is stored in Bastion. The key itself is not part of the list. A click opens the protected dialog on the device.
+- **Services** and **roles & features**: expand to the devices, for services with status and start type.
+- **Network**: IP, MAC, gateway, DNS, public IP and domain per device.
+- Every section has filters for customer and customer tag, templates in the user profile and a CSV export of the filtered list. The page size comes from the profile.
+
+### Security
+- Each section needs the matching permission. All lists and counts only include devices of customers for which the user has that permission.
+
+### Update notes
+- Roles and features are only available from Windows servers. Windows services that are created anew for every sign-in appear as one entry.
+
 ## [0.55.0] - 2026-12-22
 
 Agent version: 0.54.0, Bastion Connect: 1.3.1

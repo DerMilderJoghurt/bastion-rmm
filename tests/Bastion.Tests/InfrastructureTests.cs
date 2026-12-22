@@ -1,0 +1,83 @@
+using System.Text.Json;
+using Bastion.Server.Data;
+using Bastion.Server.Infrastructure;
+using Bastion.Server.Recent;
+using Bastion.Server.Users;
+
+namespace Bastion.Tests;
+
+public class InfrastructureTests
+{
+    private static readonly Guid Customer = Guid.NewGuid();
+    private static readonly DateTimeOffset Now = new(2026, 12, 22, 12, 0, 0, TimeSpan.Zero);
+
+    private static DeviceViews.ChangeRequest Save(string name, string state) => new("save", name, JsonDocument.Parse(state).RootElement.Clone(), "anderer Bereich", null);
+
+    [Fact]
+    public void Sections_NeedDevicesViewAndTheirOwnPermission()
+    {
+        EffectiveAccess Access(params string[] permissions) => new([.. permissions.Select(p => (p, (Guid?)Customer))]);
+        string[] Visible(EffectiveAccess a) => InfraSection.All.Where(s => s.Allowed(a)).Select(s => s.Key).ToArray();
+
+        Assert.Equal(["software", "hardware", "bitlocker", "services", "network", "roles"], InfraSection.All.Select(s => s.Key));
+        Assert.Equal(["hardware", "network"], Visible(Access(Permissions.DevicesView)));
+        Assert.Equal(["software", "hardware", "network"], Visible(Access(Permissions.DevicesView, Permissions.SoftwareView)));
+        Assert.Equal(["hardware", "bitlocker", "network"], Visible(Access(Permissions.DevicesView, Permissions.BitLockerView)));
+        Assert.Empty(Visible(EffectiveAccess.None));
+        Assert.Null(InfraSection.Find("terminals"));
+    }
+
+    [Theory]
+    [InlineData(null, "%%")]
+    [InlineData(" editor ", "%editor%")]
+    [InlineData("100%_a\\b", "%100\\%\\_a\\\\b%")]
+    public void Like_TakesWildcardsLiterally(string? text, string pattern) => Assert.Equal(pattern, InfraGroups.Like(text));
+
+    [Fact]
+    public void Views_AreSeparatePerSection()
+    {
+        var all = InfraProfile.Change([], "software", Save("Meine", """{"a":1}"""))!;
+        all = InfraProfile.Change(all, "hardware", Save("Meine", """{"a":2}"""))!;
+        all = InfraProfile.Change(all, "software", Save("meine", """{"a":3}"""))!;
+
+        Assert.Equal(3, Assert.Single(InfraProfile.Of(all, "software")).State.GetProperty("a").GetInt32());
+        Assert.Equal(2, Assert.Single(InfraProfile.Of(all, "hardware")).State.GetProperty("a").GetInt32());
+
+        all = InfraProfile.Change(all, "software", new("delete", "Meine", null, null, null))!;
+        Assert.Empty(InfraProfile.Of(all, "software"));
+        Assert.Single(InfraProfile.Of(all, "hardware"));
+        Assert.Null(InfraProfile.Change(all, "software", new("import", null, null, null, null)));
+    }
+
+    [Fact]
+    public void Hardware_LeavesOutWhatIsUnknownAndOnlyTakesCustomFields()
+    {
+        var a = new AgentEntity { OsDescription = "Windows 11 Pro", OsPlatform = "windows", DeviceType = "Workstation", TotalMemoryBytes = 16L << 30, Manufacturer = "Muster", IsLaptop = true, HardwareJson = "kein JSON" };
+        var v = InfraDevices.Hardware(a, new Dictionary<string, string> { ["cf:1"] = "Raum 5", ["notes"] = "intern" });
+
+        Assert.Equal(16L << 30, v["ram"]);
+        Assert.Equal("Ja", v["laptop"]);
+        Assert.Equal("Raum 5", v["cf:1"]);
+        Assert.DoesNotContain("notes", v.Keys);
+        Assert.DoesNotContain("storage", v.Keys);
+        Assert.DoesNotContain("model", v.Keys);
+        Assert.DoesNotContain("seen", v.Keys);
+    }
+
+    [Fact]
+    public void BitLocker_OneRowPerDriveAndMissingKeysStandOut()
+    {
+        var rows = InfraDevices.BitLocker(new AgentEntity(),
+        [
+            new("D:", "Daten", true, "XTS-AES 128", false, Now), new("C:", "System", true, "XTS-AES 128", false, Now), new("C:", "System", true, "XTS-AES 128", true, Now), new("E:", null, false, null, false, Now),
+        ]);
+
+        Assert.Equal(["C:", "D:", "E:"], rows.Select(r => r["drive"]));
+        Assert.Equal(["Hinterlegt", "Fehlt", "Nicht nötig"], rows.Select(r => r["key"]));
+        Assert.Equal(["Geschützt", "Geschützt", "Nicht geschützt"], rows.Select(r => r["protection"]));
+
+        var none = Assert.Single(InfraDevices.BitLocker(new AgentEntity(), []));
+        Assert.Equal("Unbekannt", none["protection"]);
+        Assert.Equal("Unbekannt", none["key"]);
+    }
+}

@@ -3,6 +3,25 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.56.0] - 2026-12-22
+
+Agent-Version: 0.54.0, Bastion Connect: 1.3.1 (beide unverändert)
+
+### Neu
+- **Seite „Infrastruktur“** unter „Kunden & Geräte“: das gespeicherte Inventar aller Kunden an einer Stelle, auch von Geräten, die gerade offline sind. Links im Untermenü stehen Software, Hardware, BitLocker, Dienste, Netzwerk sowie Rollen & Features.
+- **Software**: Suche nach Programm und Publisher, dazu die Zahl der Versionen und Geräte. Aufgeklappt lassen sich die Geräte nach Version eingrenzen, mit Kunde, Standort und Installationsdatum.
+- **Hardware**: Filter für RAM, Hersteller, Grafikkarte, Geräteklasse und Virtualisierung. „Spalten anpassen“ legt Auswahl und Reihenfolge fest, auch mit eigenen Feldern.
+- **BitLocker**: Schutz je Laufwerk und ob ein Wiederherstellungsschlüssel in Bastion liegt. Der Schlüssel selbst steht nicht in der Liste. Ein Klick öffnet den geschützten Dialog am Gerät.
+- **Dienste** und **Rollen & Features**: aufgeklappt mit den Geräten, bei Diensten auch mit Status und Starttyp.
+- **Netzwerk**: IP, MAC, Gateway, DNS, öffentliche IP und Domäne je Gerät.
+- Überall gibt es Filter für Kunde und Kunden-Tag, Vorlagen im Benutzerprofil und einen CSV-Export der gefilterten Liste. Die Seitengröße kommt aus dem Profil.
+
+### Sicherheit
+- Jeder Bereich braucht das passende Recht. Alle Listen und Zahlen enthalten nur Geräte von Kunden, für die der Benutzer dieses Recht hat.
+
+### Hinweis zum Update
+- Rollen und Features gibt es nur von Windows-Servern. Windows-Dienste, die für jede Anmeldung neu angelegt werden, erscheinen als ein Eintrag.
+
 ## [0.55.0] - 2026-12-22
 
 Agent-Version: 0.54.0, Bastion Connect: 1.3.1

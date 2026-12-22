@@ -19,7 +19,7 @@ public sealed partial class IndexModel
     /// Zusätzliche Spalten der Geräteliste (ab 0.43.0): Werte je Gerät als Text (Datum als ISO, Arbeitsspeicher in Bytes).
     /// Eigene Felder mit Vorrang Gerät > Standort > Kunde > Standard; Kennwort-Felder kommen nie in die Liste.
     /// </summary>
-    private sealed class ExtraColumns
+    internal sealed class ExtraColumns
     {
         public IReadOnlyList<CustomColumn> Catalog { get; private init; } = [];
         private Dictionary<Guid, CustomFieldEntity> _fields = [];

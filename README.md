@@ -62,6 +62,10 @@ Unter Einstellungen → „Agent-Oberfläche“ schaltet man ein Fenster für di
 
 Das „…“-Menü bündelt Aktionen für ein Gerät: Inventar anfordern, neu starten oder herunterfahren (sofort, verzögert oder geplant), Wake-on-LAN über ein anderes Gerät am Standort, Benachrichtigung an angemeldete Benutzer, Agent aktualisieren, Agent-Log ansehen, Gerätetyp und Zeitzone setzen, Standort wechseln, Wartungsmodus und Entfernen. Jede Aktion hat ein eigenes Recht und landet im Protokoll. Der Server schickt sie über den Hub (`RunAction`) und wartet bis 45 Sekunden auf die Antwort des Agents; der Agent führt nur fest eingebaute Befehle mit geprüften Parametern aus, keine Shell.
 
+### Infrastruktur
+
+Die Seite „Infrastruktur“ zeigt das gespeicherte Inventar über alle Kunden. Programme, Dienste und Rollen gruppiert und blättert die Datenbank (`Infrastructure/InfraGroups.cs`), Hardware, BitLocker und Netzwerk haben eine Zeile je Gerät (`Infrastructure/InfraDevices.cs`). Ein neuer Bereich ist ein Eintrag in `Infrastructure/InfraSection.cs`.
+
 ### BitLocker-Schlüssel
 
 Der Agent liest die Wiederherstellungsschlüssel per WMI und schickt sie mit dem Inventar. Der Server verschlüsselt sie mit denselben Schlüsseln wie Passwortfelder (ASP.NET Data Protection) und gibt sie nur einzeln heraus, mit dem Recht `bitlocker.view` und einem Eintrag im Activity Feed. Bastion schaltet BitLocker weder ein noch aus. Die Data-Protection-Schlüssel liegen in derselben Datenbank: Die Verschlüsselung schützt vor zufälligem Mitlesen, nicht vor jemandem, der eine vollständige Sicherung der Datenbank hat. Sicherungen deshalb wie Passwörter behandeln.
