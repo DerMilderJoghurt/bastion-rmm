@@ -79,7 +79,17 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasKey(x => x.Id);
             e.Property(x => x.Name).HasMaxLength(200).IsRequired();
             e.Property(x => x.Notes).HasMaxLength(4000);
+            e.Property(x => x.Number).HasMaxLength(32);
+            e.Property(x => x.Matchcode).HasMaxLength(64);
+            e.Property(x => x.Email).HasMaxLength(200);
+            e.Property(x => x.Phone).HasMaxLength(64);
+            e.Property(x => x.Website).HasMaxLength(300);
+            e.Property(x => x.Street).HasMaxLength(200);
+            e.Property(x => x.Zip).HasMaxLength(16);
+            e.Property(x => x.City).HasMaxLength(100);
+            e.Property(x => x.Country).HasMaxLength(100);
             e.HasIndex(x => x.Name);
+            e.HasIndex(x => x.Number);
         });
         modelBuilder.Entity<SiteEntity>(e =>
         {

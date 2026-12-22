@@ -1,81 +1,279 @@
 @page "/customers/{id:guid}"
 @model Bastion.Server.Pages.Customers.DetailsModel
 @{
-    ViewData["Title"] = Model.CurrentName;
+    var c = Model.Customer;
+    var co = Model.Company;
+    ViewData["Title"] = c.Name;
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    string Local(DateTimeOffset? t) => t is { } v ? v.ToLocalTime().ToString("dd.MM.yyyy, HH:mm") : "–";
+    string V(string s) => s.Length > 0 ? s : "–";
+    const string Pencil = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4";
+    var workstations = Model.DeviceCount - Model.ServerCount;
 }
 
-<nav class="breadcrumb"><a href="/customers">Kunden</a> / <span>@Model.CurrentName</span></nav>
-<div class="page-head">
-    <div>
-        <h1>@Model.CurrentName</h1>
-        <p class="summary">@Model.Sites.Count Standorte, @Model.Sites.Sum(s => s.Devices) Geräte · <span class="mono">ID @Model.Id</span></p>
+<nav class="breadcrumb"><a href="/customers">Kunden</a> / <span>@c.Name</span></nav>
+<section class="device-head card cust-head">
+    <div class="device-icon cust-icon">@Html.Raw(Ico("M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16M8 10h4M8 14h4"))</div>
+    <div class="device-title">
+        <div class="device-name">
+            <h1>@c.Name</h1>
+            @if (c.Number.Length > 0) { <span class="badge brand mono" data-tip="Kundennummer">@c.Number</span> }
+        </div>
+        <div class="device-sub">
+            @if (c.Matchcode.Length > 0) { <span>@c.Matchcode</span><span>·</span> }
+            @if (c.City.Length > 0) { <span>@c.City</span><span>·</span> }
+            <span>@Model.Sites.Count @(Model.Sites.Count == 1 ? "Standort" : "Standorte")</span><span>·</span>
+            <span>@Model.DeviceCount Geräte</span>
+        </div>
     </div>
-    @if (Model.CanSeeDevices) { <a class="button secondary" href="/?customer=@Model.Id">Geräte anzeigen</a> }
-</div>
+    <div class="device-actions">
+        <a class="button secondary" href="/customers">@Html.Raw(Ico("M19 12H5M11 6l-6 6 6 6")) Zurück</a>
+        @if (Model.CanDelete)
+        {
+            <details class="menu">
+                <summary class="icon-button" aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
+                <div class="menu-list">
+                    <form method="post" asp-page-handler="Delete" asp-route-id="@c.Id" data-ask="Kunden „@c.Name“ löschen? Das geht nur ohne Standorte.">
+                        <button type="submit" class="menu-item danger" disabled="@(Model.Sites.Count > 0)" title="@(Model.Sites.Count > 0 ? "Nur ohne Standorte möglich" : "")">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")) Löschen</button>
+                    </form>
+                </div>
+            </details>
+        }
+    </div>
+</section>
 
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 
-<div class="split">
-    <section class="card">
-        <div class="card-head"><h2>Standorte</h2></div>
-        @if (Model.Sites.Count == 0)
-        {
-            <p class="empty flat">Noch keine Standorte.@(Model.CanEdit ? " Lege rechts den ersten an." : "")</p>
-        }
-        else
-        {
-            <div class="table-scroll">
-            <table class="devices">
-                <thead><tr><th>Standort</th><th>Adresse</th><th>Geräte</th></tr></thead>
-                <tbody>
-                @foreach (var s in Model.Sites)
-                {
-                    <tr>
-                        <td class="host"><a href="/sites/@s.Id">@s.Name</a></td>
-                        <td>@s.Address</td>
-                        <td>@if (Model.CanSeeDevices) { <a href="/?site=@s.Id">@s.Devices</a> } else { @s.Devices }</td>
-                    </tr>
-                }
-                </tbody>
-            </table>
-            </div>
-        }
-    </section>
+<nav class="tabs">
+    @foreach (var (key, title, icon) in Bastion.Server.Pages.Customers.DetailsModel.AllTabs)
+    {
+        if (key == "devices" && !Model.CanSeeDevices) { continue; }
+        var count = key switch { "devices" => $" ({Model.DeviceCount})", "sites" => $" ({Model.Sites.Count})", _ => "" };
+        <a class="@(Model.Tab == key ? "active" : "")" href="/customers/@c.Id?tab=@key">@Html.Raw(Ico(icon)) @title@count</a>
+    }
+</nav>
 
-    <div>
+@switch (Model.Tab)
+{
+    case "devices":
+        <section class="card tokens-card" data-simple-table>
+            <div class="tokens-filter">
+                <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+                    <input type="search" placeholder="Geräte suchen" data-st-search aria-label="Suchen" /></label>
+                <span class="remote-spacer"></span>
+                <a class="button secondary small" href="/?customer=@c.Id">@Html.Raw(Ico("M3 4h18v12H3zM8 20h8M12 16v4")) In der Geräteliste öffnen</a>
+            </div>
+            <partial name="_CustomerDevices" model="Model.Devices" />
+        </section>
+        break;
+
+    case "overview":
+        <div class="device-grid">
+            <div class="device-main">
+                <section class="card">
+                    <div class="card-head"><h2 class="with-icon">@Html.Raw(Ico("M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16")) Stammdaten</h2>
+                        @if (Model.CanEdit) { <button type="button" class="icon-button" data-open-dialog="cust-edit" data-tip="Bearbeiten" aria-label="Bearbeiten">@Html.Raw(Ico(Pencil))</button> }</div>
+                    <dl class="facts right">
+                        <dt>Name</dt><dd>@c.Name</dd>
+                        <dt>Kundennummer</dt><dd class="mono">@V(c.Number)</dd>
+                        <dt>Matchcode</dt><dd>@V(c.Matchcode)</dd>
+                        <dt>Kunden-ID</dt><dd class="mono fine">@c.Id</dd>
+                    </dl>
+                </section>
+                <section class="card">
+                    <div class="card-head"><h2 class="with-icon">@Html.Raw(Ico("M4 6h16v12H4zM4 7l8 6 8-6")) Kontakt</h2>
+                        @if (Model.CanEdit) { <button type="button" class="icon-button" data-open-dialog="cust-edit" data-tip="Bearbeiten" aria-label="Bearbeiten">@Html.Raw(Ico(Pencil))</button> }</div>
+                    <dl class="facts right">
+                        <dt>E-Mail</dt><dd>@if (c.Email.Length > 0) { <a href="mailto:@c.Email">@c.Email</a> } else { <span>–</span> }</dd>
+                        <dt>Telefon</dt><dd>@if (c.Phone.Length > 0) { <a href="tel:@c.Phone">@c.Phone</a> } else { <span>–</span> }</dd>
+                        <dt>Website</dt><dd>@V(c.Website)</dd>
+                    </dl>
+                </section>
+                <section class="card">
+                    <div class="card-head"><h2 class="with-icon">@Html.Raw(Ico("M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12zM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z")) Anschrift</h2>
+                        @if (Model.CanEdit) { <button type="button" class="icon-button" data-open-dialog="cust-edit" data-tip="Bearbeiten" aria-label="Bearbeiten">@Html.Raw(Ico(Pencil))</button> }</div>
+                    <dl class="facts right">
+                        <dt>Straße</dt><dd>@V(c.Street)</dd>
+                        <dt>PLZ</dt><dd>@V(c.Zip)</dd>
+                        <dt>Ort</dt><dd>@V(c.City)</dd>
+                        <dt>Land</dt><dd>@V(c.Country)</dd>
+                    </dl>
+                </section>
+            </div>
+            <aside class="device-side">
+                <section class="card tile">
+                    <h2 class="with-icon">@Html.Raw(Ico("M3 12h4l3-8 4 16 3-8h4")) Zustand</h2>
+                    <dl class="facts right">
+                        <dt>Geräte offline</dt><dd>@if (Model.OfflineCount > 0) { <span class="badge bad">@Model.OfflineCount</span> } else { <span class="badge ok">0</span> } <span class="muted fine">von @Model.DeviceCount</span></dd>
+                    </dl>
+                </section>
+                <section class="card tile">
+                    <h2 class="with-icon">@Html.Raw(Ico("M4 20V10M10 20V4M16 20v-7M22 20H2")) Auf einen Blick</h2>
+                    <dl class="facts right">
+                        <dt>Standorte</dt><dd>@Model.Sites.Count</dd>
+                        <dt>Geräte</dt><dd>@Model.DeviceCount</dd>
+                        <dt>Geräteklassen</dt><dd>@workstations Workstations / @Model.ServerCount Server</dd>
+                        <dt>Angelegt</dt><dd>@c.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy")</dd>
+                        <dt>Zuletzt geändert</dt><dd>@Local(c.UpdatedUtc)</dd>
+                    </dl>
+                </section>
+                <section class="card tile" data-cust-tags data-url="/customers/@c.Id?handler=Tags">
+                    <h2 class="with-icon">@Html.Raw(Ico("M3 12V4h8l10 10-8 8zM7.5 7.5h.01")) Tags</h2>
+                    <p class="muted fine">Kunden-Tags gelten für alle Geräte dieses Kunden und sind in den Zuweisungen als Filter „Kunden-Tags“ nutzbar.</p>
+                    <div class="cust-chips" data-chips-box>
+                        @foreach (var t in c.Tags) { <span class="cust-chip" data-tag="@t">@t @if (Model.CanEdit) { <button type="button" aria-label="@t entfernen">×</button> }</span> }
+                        @if (Model.CanEdit) { <input type="text" list="cust-tag-list" maxlength="40" placeholder="Tag eingeben, Enter zum Bestätigen" data-tag-input /> }
+                    </div>
+                    <datalist id="cust-tag-list">@foreach (var t in Model.KnownTags) { <option value="@t"></option> }</datalist>
+                    @Html.AntiForgeryToken()
+                </section>
+                <section class="card tile">
+                    <div class="tile-head"><h2 class="with-icon">@Html.Raw(Ico("M5 4h11l3 3v13H5zM9 9h6M9 13h6M9 17h3")) Notiz</h2>
+                        @if (Model.CanEdit) { <button type="button" class="icon-button" data-open-dialog="cust-notes" data-tip="Bearbeiten" aria-label="Bearbeiten">@Html.Raw(Ico(Pencil))</button> }</div>
+                    @if (c.Notes.Length > 0) { <p class="cust-notes">@c.Notes</p> } else { <p class="muted">Keine Notiz hinterlegt.</p> }
+                </section>
+            </aside>
+        </div>
         @if (Model.CanEdit)
         {
-        <section class="panel">
-            <h2>Neuer Standort</h2>
-            <form method="post" asp-page-handler="AddSite" class="form">
-                @if (Model.SiteError is not null) { <p class="error">@Model.SiteError</p> }
-                <label>Name <input asp-for="SiteName" maxlength="200" required autocomplete="off" placeholder="z. B. Hauptsitz" /></label>
-                <label>Adresse <input asp-for="SiteAddress" maxlength="500" autocomplete="off" /></label>
-                <button type="submit" class="button">Standort anlegen</button>
-            </form>
-        </section>
+            <dialog class="modal" id="cust-edit" aria-labelledby="cust-edit-title">
+                <form method="post" asp-page-handler="Save" asp-route-id="@c.Id" class="modal-body cust-form">
+                    <div class="modal-head"><h2 id="cust-edit-title">Kunde bearbeiten</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
+                    <h3>Stammdaten</h3>
+                    <label class="field">Name <input name="Name" value="@c.Name" maxlength="200" required /></label>
+                    <div class="form-row">
+                        <label class="field">Kundennummer <input name="Number" value="@c.Number" maxlength="32" /></label>
+                        <label class="field">Matchcode <input name="Matchcode" value="@c.Matchcode" maxlength="64" /></label>
+                    </div>
+                    <h3>Kontakt</h3>
+                    <div class="form-row">
+                        <label class="field">E-Mail <input type="email" name="Email" value="@c.Email" maxlength="200" /></label>
+                        <label class="field">Telefon <input type="tel" name="Phone" value="@c.Phone" maxlength="64" /></label>
+                    </div>
+                    <label class="field">Website <input name="Website" value="@c.Website" maxlength="300" placeholder="https://…" /></label>
+                    <h3>Anschrift</h3>
+                    <label class="field">Straße und Hausnummer <input name="Street" value="@c.Street" maxlength="200" /></label>
+                    <div class="form-row three">
+                        <label class="field">PLZ <input name="Zip" value="@c.Zip" maxlength="16" /></label>
+                        <label class="field">Ort <input name="City" value="@c.City" maxlength="100" /></label>
+                        <label class="field">Land <input name="Country" value="@c.Country" maxlength="100" placeholder="Deutschland" /></label>
+                    </div>
+                    <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button">Speichern</button></div>
+                </form>
+            </dialog>
+            <dialog class="modal" id="cust-notes" aria-labelledby="cust-notes-title">
+                <form method="post" asp-page-handler="Notes" asp-route-id="@c.Id" class="modal-body">
+                    <div class="modal-head"><h2 id="cust-notes-title">Notiz</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
+                    <textarea name="notes" rows="8" maxlength="4000">@c.Notes</textarea>
+                    <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button">Speichern</button></div>
+                </form>
+            </dialog>
         }
+        break;
 
-        @if (Model.CanEdit || Model.CanDelete)
-        {
-        <section class="panel">
-            <h2>Kunde bearbeiten</h2>
-            <form method="post" asp-page-handler="Save" class="form">
-                @if (Model.Error is not null) { <p class="error">@Model.Error</p> }
-                <label>Name <input asp-for="Name" maxlength="200" required autocomplete="off" disabled="@(!Model.CanEdit)" /></label>
-                <label>Notizen <textarea asp-for="Notes" rows="3" maxlength="4000" disabled="@(!Model.CanEdit)"></textarea></label>
-                @if (Model.CanEdit) { <button type="submit" class="button">Speichern</button> }
-            </form>
-            @if (Model.CanDelete)
+    case "company":
+        <form method="post" asp-page-handler="Company" asp-route-id="@c.Id" class="company-form">
+            <fieldset disabled="@(!Model.CanEdit)">
+            <section class="card pad">
+                <h2 class="with-icon">@Html.Raw(Ico("M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16")) Firmierung</h2>
+                <div class="form-row">
+                    <label class="field">Firmenname laut Register <input name="LegalName" value="@co.LegalName" maxlength="200" /></label>
+                    <label class="field">Rechtsform <input name="LegalForm" value="@co.LegalForm" maxlength="100" placeholder="z. B. GmbH" /></label>
+                </div>
+            </section>
+            <section class="card pad">
+                <h2 class="with-icon">@Html.Raw(Ico("M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12zM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z")) Anschrift fürs Impressum</h2>
+                <p class="notice info flat-notice">Nur ausfüllen, wenn die Anschrift fürs Impressum von der Anschrift in den Stammdaten abweicht.</p>
+                <div class="form-row three wide-first">
+                    <label class="field">Straße und Hausnummer <input name="ImprintStreet" value="@co.ImprintStreet" maxlength="200" /></label>
+                    <label class="field">PLZ <input name="ImprintZip" value="@co.ImprintZip" maxlength="16" /></label>
+                    <label class="field">Ort <input name="ImprintCity" value="@co.ImprintCity" maxlength="100" /></label>
+                </div>
+                <div class="form-row"><label class="field">Land <input name="ImprintCountry" value="@co.ImprintCountry" maxlength="100" /></label><span></span></div>
+            </section>
+            <section class="card pad">
+                <h2 class="with-icon">@Html.Raw(Ico("M6 3h9l4 4v14H6zM9 12h7M9 16h7")) Register und Steuern</h2>
+                <div class="form-row">
+                    <label class="field">Registergericht <input name="RegisterCourt" value="@co.RegisterCourt" maxlength="200" /></label>
+                    <label class="field">Handelsregister-Nummer <input name="RegisterNumber" value="@co.RegisterNumber" maxlength="64" /></label>
+                </div>
+                <div class="form-row">
+                    <label class="field">USt-IdNr. <input name="VatId" value="@co.VatId" maxlength="32" /></label>
+                    <label class="field">Steuernummer <input name="TaxNumber" value="@co.TaxNumber" maxlength="64" /></label>
+                </div>
+                <label class="field">Geschäftsführung <input name="Managers" value="@co.Managers" maxlength="500" /></label>
+                <p class="muted fine">Mehrere Personen durch Komma trennen.</p>
+            </section>
+            <section class="card pad">
+                <h2 class="with-icon">@Html.Raw(Ico("M4 6h16v12H4zM4 7l8 6 8-6")) Kontakt fürs Impressum</h2>
+                <div class="form-row">
+                    <label class="field">E-Mail <input type="email" name="ImprintEmail" value="@co.ImprintEmail" maxlength="200" /></label>
+                    <label class="field">Telefon <input type="tel" name="ImprintPhone" value="@co.ImprintPhone" maxlength="64" /></label>
+                </div>
+                <label class="field">Website <input name="ImprintWebsite" value="@co.ImprintWebsite" maxlength="300" /></label>
+            </section>
+            </fieldset>
+            @if (Model.CanEdit) { <div class="form-foot"><button type="submit" class="button">Speichern</button></div> }
+        </form>
+        break;
+
+    case "sites":
+        <section class="card pad">
+            <div class="tile-head"><h2>Standorte</h2>
+                @if (Model.CanEdit) { <button type="button" class="button small" data-open-dialog="site-new">@Html.Raw(Ico("M12 5v14M5 12h14")) Standort anlegen</button> }</div>
+            @if (Model.Sites.Count == 0) { <p class="muted">Noch keine Standorte.</p> }
+            @foreach (var s in Model.Sites)
             {
-            <form method="post" asp-page-handler="Delete" class="danger-zone" data-ask="Kunden wirklich löschen?">
-                <button type="submit" class="button danger" disabled="@(Model.Sites.Count > 0)"
-                        title="@(Model.Sites.Count > 0 ? "Nur ohne Standorte möglich" : "")">Kunde löschen</button>
-            </form>
+                var n = Model.SiteDeviceCounts.GetValueOrDefault(s.Id);
+                var srv = s.Devices.Count(d => d.Class == "Server");
+                <details class="site-block" open>
+                    <summary>
+                        <svg class="site-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+                        <span class="site-pin">@Html.Raw(Ico("M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12zM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"))</span>
+                        <span class="site-text">
+                            <span class="site-name">@s.Name @if (s.Headquarters) { <span class="badge brand">Hauptsitz</span> }</span>
+                            <span class="muted fine">@(s.Address.Length > 0 ? s.Address : "Keine Anschrift hinterlegt.")</span>
+                            <span class="muted fine">@n Geräte@(Model.CanSeeDevices && n > 0 ? $" · {srv} Server / {s.Devices.Count - srv} Workstations" : "")</span>
+                        </span>
+                        <a class="icon-button" href="/sites/@s.Id" data-tip="Standort öffnen" aria-label="Standort öffnen">@Html.Raw(Ico("M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"))</a>
+                        @if (Model.CanEdit && !s.Headquarters)
+                        {
+                            <form method="post" asp-page-handler="Headquarters" asp-route-id="@c.Id" class="inline-form">
+                                <input type="hidden" name="siteId" value="@s.Id" />
+                                <button type="submit" class="icon-button" data-tip="Als Hauptsitz festlegen" aria-label="Als Hauptsitz festlegen">@Html.Raw(Ico("M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6-4.5-4.2 6.1-.7z"))</button>
+                            </form>
+                        }
+                    </summary>
+                    @if (Model.CanSeeDevices)
+                    {
+                        @if (s.Devices.Count == 0)
+                        {
+                            <p class="muted site-empty">Noch keine Geräte. @if (Model.CanInstall) { <button type="button" class="link-button" data-install-open data-install-site-id="@s.Id">Agent für diesen Standort installieren</button> }</p>
+                        }
+                        else
+                        {
+                            <div data-simple-table><partial name="_CustomerDevices" model="s.Devices" /></div>
+                        }
+                    }
+                </details>
             }
         </section>
+        @if (Model.CanEdit)
+        {
+            <dialog class="modal" id="site-new" aria-labelledby="site-new-title">
+                <form method="post" asp-page-handler="AddSite" asp-route-id="@c.Id" class="modal-body">
+                    <div class="modal-head"><h2 id="site-new-title">Standort anlegen</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
+                    <label class="field">Name <input name="siteName" maxlength="200" required placeholder="z. B. Hauptsitz" /></label>
+                    <label class="field">Anschrift <input name="siteAddress" maxlength="500" /></label>
+                    <label class="check"><input type="checkbox" name="headquarters" value="true" @(Model.Sites.Count == 0 ? "checked" : "") /> Hauptsitz</label>
+                    <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button">Standort anlegen</button></div>
+                </form>
+            </dialog>
         }
-    </div>
-</div>
+        break;
 
-@if (Model.Fields is { } cf) { <div class="top-gap"><partial name="_CustomFields" model="cf" /></div> }
+    case "fields":
+        @if (Model.Fields is { } cf) { <partial name="_CustomFields" model="cf" /> }
+        break;
+}
+<script src="~/js/customer.js" asp-append-version="true"></script>

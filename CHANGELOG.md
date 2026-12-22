@@ -3,6 +3,21 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.40.0] - 2026-12-22
+
+### Neu
+- Kundenliste neu: Spalten Kunden-Nr., Matchcode, E-Mail, Telefon, Ort, Server und Workstations, Kunden-Tags unter dem Namen, Filter nach Tag, Suche, Sortierung und Blättern. „Kunde anlegen“ fragt Name, Kundennummer und Matchcode ab.
+- Kundenseite mit Kopfbereich (Kundennummer, Matchcode, Ort) und Reitern:
+  - **Geräte**: alle Geräte des Kunden mit Suche und Sortierung.
+  - **Übersicht**: Stammdaten, Kontakt und Anschrift (Bearbeiten über den Stift), Zustand (Geräte offline), „Auf einen Blick“, Kunden-Tags und Notiz.
+  - **Firmendaten**: Firmierung, abweichende Anschrift fürs Impressum, Register und Steuern, Kontakt fürs Impressum.
+  - **Standorte**: aufklappbare Standorte mit Hauptsitz-Kennzeichen und Gerätetabelle, „Standort anlegen“, Hauptsitz festlegen.
+  - **Eigene Felder**.
+- Zuweisungen: neue Filterfelder „Kundennummer“ und „Kunden-Tags“ (mit Vorschlägen).
+
+### Geändert
+- Kundendaten entfernen jetzt Steuerzeichen.
+
 ## [0.39.0] - 2026-12-22
 
 ### Geändert

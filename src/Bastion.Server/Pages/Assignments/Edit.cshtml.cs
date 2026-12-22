@@ -157,7 +157,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
 
     /// <summary>Felder, für die es beim Tippen Vorschläge gibt.</summary>
     private static readonly HashSet<string> SuggestFields =
-        ["name", "os", "manufacturer", "model", "domain", "ou", "tags", "customer", "site", "software", "softwareVersion", "service", "role", "ruleName", "custom"];
+        ["name", "os", "manufacturer", "model", "domain", "ou", "tags", "customer", "customerNumber", "customerTags", "site", "software", "softwareVersion", "service", "role", "ruleName", "custom"];
 
     /// <summary>
     /// Vorschläge beim Tippen: Werte des Felds aus den Geräten, die der Benutzer sehen darf. Treffer am Anfang zuerst.
@@ -197,6 +197,12 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
             if (f.Type == "list") return f.Options;
             var used = await db.CustomFieldValues.AsNoTracking().Where(v => v.FieldId == fid).Select(v => v.Value).Distinct().Take(5000).ToListAsync(ct);
             return D(used.Append(f.DefaultValue).Select(v => v.Length == 0 ? v : CustomFields.CustomFieldRules.Display(f, v)));
+        }
+        if (field is "customerNumber" or "customerTags")
+        {
+            var customers = await UserAccess.FilterCustomers(db.Customers, access, Permissions.CustomersView).AsNoTracking()
+                .Select(c => new { c.Number, c.Tags }).ToListAsync(ct);
+            return field == "customerNumber" ? D(customers.Select(c => c.Number)) : D(customers.SelectMany(c => c.Tags));
         }
         var agents = UserAccess.FilterDevices(db.Agents, access, Permissions.DevicesView);
         var devices = await AssignmentLoader.DevicesAsync(db, agents, new HashSet<string> { field }, ct);

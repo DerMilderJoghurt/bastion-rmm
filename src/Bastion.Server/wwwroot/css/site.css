@@ -1724,3 +1724,50 @@ a.brand { height: 60px; }
     * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--faint) 45%, transparent) transparent; }
 }
 .side-nav { scrollbar-gutter: stable; }
+/* Kundenseite */
+.cust-head .device-icon svg { width: 26px; height: 26px; }
+.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.form-row.three { grid-template-columns: 110px 1fr 1fr; }
+.form-row.three.wide-first { grid-template-columns: 2fr 110px 1fr; }
+@media (max-width: 700px) { .form-row, .form-row.three, .form-row.three.wide-first { grid-template-columns: 1fr; } }
+.modal .cust-form { max-height: calc(100vh - 80px); overflow: auto; }
+.modal:has(.cust-form) { width: min(620px, calc(100vw - 32px)); }
+.cust-form h3 { margin: 6px 0 -4px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--faint); }
+.cust-notes { white-space: pre-wrap; margin: 0; line-height: 1.55; font-size: 13px; }
+.cust-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--app); min-height: 38px; cursor: text; }
+.cust-chips input { flex: 1; min-width: 140px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13px; padding: 4px; outline: none; }
+.cust-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px 0 10px; border-radius: 999px; background: var(--brand-soft); color: var(--brand-hi); font-size: 12px; }
+.cust-chip button { all: unset; cursor: pointer; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; }
+.cust-chip button:hover { background: color-mix(in srgb, var(--brand) 25%, transparent); }
+.cust-tag-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.cust-tag-list .badge { font-size: 10.5px; padding: 0 6px; height: 18px; }
+.company-form { display: flex; flex-direction: column; gap: 14px; }
+.company-form fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.company-form .card.pad, .card.pad { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+.card.pad h2 { margin: 0; }
+.company-form .field { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--muted); }
+.company-form .field input { font: inherit; font-size: 13.5px; color: var(--ink); background: var(--app); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.company-form .field input:focus { outline: none; border-color: var(--brand); }
+.flat-notice { margin: 0; font-size: 12.5px; }
+.form-foot { display: flex; justify-content: flex-end; }
+.site-block { border: 1px solid var(--line); border-radius: 10px; background: var(--app); }
+.site-block > summary { list-style: none; display: flex; align-items: center; gap: 12px; padding: 12px 14px; cursor: pointer; }
+.site-block > summary::-webkit-details-marker { display: none; }
+.site-caret { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; color: var(--muted); transition: transform .15s; transform: rotate(-90deg); flex: none; }
+.site-block[open] .site-caret { transform: none; }
+.site-pin { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand-hi); flex: none; }
+.site-pin svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; }
+.site-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.site-name { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.site-block .table-scroll { border-top: 1px solid var(--line); }
+.site-empty { padding: 0 14px 14px 76px; margin: 0; font-size: 13px; }
+.inline-form { display: inline; margin: 0; }
+.cust-dev-table th[data-sort] { cursor: pointer; user-select: none; white-space: nowrap; }
+.cust-dev-table th[data-dir="asc"]::after { content: " ▲"; font-size: 9px; }
+.cust-dev-table th[data-dir="desc"]::after { content: " ▼"; font-size: 9px; }
+.cust-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.cust-tags .tag { font-size: 11px; padding: 1px 7px; gap: 3px; }
+.cust-tags .tag svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2; }
+.field-inline { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.modal .form-row .field { min-width: 0; }
+.device-icon.cust-icon::after { display: none; }

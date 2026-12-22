@@ -1,0 +1,31 @@
+@model IReadOnlyList<Bastion.Server.Pages.Customers.DetailsModel.DeviceRow>
+@{
+    string Local(DateTimeOffset? t) => t is { } v ? v.ToLocalTime().ToString("dd.MM.yyyy, HH:mm") : "–";
+}
+<div class="table-scroll">
+    <table class="devices live-table cust-dev-table">
+        <thead><tr>
+            <th data-sort="name">Name</th><th data-sort="site">Standort</th><th data-sort="user">Letzter Benutzer</th><th data-sort="class">Klasse</th>
+            <th data-sort="status">Status</th><th data-sort="os">Betriebssystem</th><th data-sort="ip">IP-Adresse</th><th data-sort="agent">Agent</th><th data-sort="seen">Letzter Kontakt</th>
+        </tr></thead>
+        <tbody data-st-rows>
+        @if (Model.Count == 0) { <tr><td colspan="9" class="empty-row">Noch keine Geräte.</td></tr> }
+        @foreach (var d in Model)
+        {
+            var status = d.Online ? (d.Maintenance ? "Wartung" : "Online") : "Offline";
+            <tr data-href="/devices/@d.Id" data-name="@d.Hostname" data-site="@d.Site" data-user="@d.LastUser" data-class="@d.Class" data-status="@status"
+                data-os="@d.Os" data-ip="@d.Ip" data-agent="@d.AgentVersion" data-seen="@(d.LastSeenUtc?.ToString("o"))">
+                <td class="host"><a href="/devices/@d.Id">@d.Hostname</a></td>
+                <td>@d.Site</td>
+                <td class="muted">@(d.LastUser ?? "–")</td>
+                <td>@d.Class</td>
+                <td><span class="status @(d.Online ? (d.Maintenance ? "maint" : "online") : "offline")">@status</span></td>
+                <td>@d.Os</td>
+                <td class="mono fine">@(d.Ip ?? "–")</td>
+                <td><span class="badge mono">@d.AgentVersion</span></td>
+                <td class="muted">@Local(d.LastSeenUtc)</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+</div>

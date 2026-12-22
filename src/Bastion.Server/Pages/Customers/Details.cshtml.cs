@@ -1,3 +1,4 @@
+using Bastion.Server.Agents;
 using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.Users;
@@ -7,14 +8,27 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Pages.Customers;
 
-public sealed class DetailsModel(BastionDbContext db, SiteTokens tokens, UserAccess userAccess, AuditLog audit) : PageModel
+/// <summary>
+/// Kundenseite (ab 0.40.0 mit Reitern): Geräte, Übersicht (Stammdaten, Kontakt, Anschrift, Zustand, Tags, Notiz),
+/// Firmendaten, Standorte und Eigene Felder.
+/// </summary>
+public sealed class DetailsModel(BastionDbContext db, SiteTokens tokens, UserAccess userAccess, AuditLog audit, AgentConnectionTracker tracker) : PageModel
 {
+    public static readonly (string Key, string Title, string Icon)[] AllTabs =
+    [
+        ("devices", "Geräte", "M3 4h18v12H3zM8 20h8M12 16v4"),
+        ("overview", "Übersicht", "M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"),
+        ("company", "Firmendaten", "M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16M8 10h4M8 14h4"),
+        ("sites", "Standorte", "M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12zM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"),
+        ("fields", "Eigene Felder", "M4 6h16M4 12h16M4 18h10"),
+    ];
+
     public bool CanEdit { get; private set; }
     public bool CanDelete { get; private set; }
     public bool CanInstall { get; private set; }
     public bool CanSeeDevices { get; private set; }
+    public string Tab { get; private set; } = "devices";
 
-    /// <summary>Kunde laden, wenn der Benutzer ihn sehen darf (sonst 404) und das verlangte Recht hat (sonst 403).</summary>
     private async Task<(CustomerEntity? Customer, IActionResult? Denied)> AuthorizeAsync(Guid id, string permission, bool track, CancellationToken ct)
     {
         var customer = await (track ? db.Customers : db.Customers.AsNoTracking()).FirstOrDefaultAsync(c => c.Id == id, ct);
@@ -24,80 +38,140 @@ public sealed class DetailsModel(BastionDbContext db, SiteTokens tokens, UserAcc
         return (customer, null);
     }
 
-    public sealed record SiteRow(Guid Id, string Name, string Address, int Devices);
+    public sealed record DeviceRow(Guid Id, string Hostname, Guid? SiteId, string Site, string? LastUser, string Class, bool Online, bool Maintenance,
+        string Os, string? Ip, string AgentVersion, DateTimeOffset? LastSeenUtc, string Platform);
+    public sealed record SiteRow(Guid Id, string Name, string Address, bool Headquarters, IReadOnlyList<DeviceRow> Devices);
 
-    public Guid Id { get; private set; }
-    public string CurrentName { get; private set; } = "";
-    public DateTimeOffset CreatedUtc { get; private set; }
+    public CustomerEntity Customer { get; private set; } = new();
+    public CompanyData Company { get; private set; } = new();
     public IReadOnlyList<SiteRow> Sites { get; private set; } = [];
-
-    [BindProperty] public string Name { get; set; } = "";
-    [BindProperty] public string Notes { get; set; } = "";
-    [BindProperty] public string SiteName { get; set; } = "";
-    [BindProperty] public string SiteAddress { get; set; } = "";
-
-    public string? Error { get; private set; }
-    public string? SiteError { get; private set; }
+    public IReadOnlyList<DeviceRow> Devices { get; private set; } = [];
+    public IReadOnlyList<string> KnownTags { get; private set; } = [];
+    public Bastion.Server.CustomFields.CustomFieldPanel? Fields { get; private set; }
     [TempData] public string? Message { get; set; }
+    public string? Error { get; private set; }
 
-    public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken ct)
+    public async Task<IActionResult> OnGetAsync(Guid id, string? tab, CancellationToken ct)
     {
         var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersView, false, ct);
         if (customer is null) return denied!;
-        Name = customer.Name;
-        Notes = customer.Notes;
-        await LoadAsync(customer, ct);
+        await LoadAsync(customer, tab, ct);
         return Page();
     }
 
-    public async Task<IActionResult> OnPostSaveAsync(Guid id, CancellationToken ct)
+    public sealed class MasterInput
+    {
+        public string? Name { get; set; }
+        public string? Number { get; set; }
+        public string? Matchcode { get; set; }
+        public string? Email { get; set; }
+        public string? Phone { get; set; }
+        public string? Website { get; set; }
+        public string? Street { get; set; }
+        public string? Zip { get; set; }
+        public string? City { get; set; }
+        public string? Country { get; set; }
+    }
+
+    /// <summary>Stammdaten, Kontakt und Anschrift.</summary>
+    public async Task<IActionResult> OnPostSaveAsync(Guid id, [FromForm] MasterInput input, CancellationToken ct)
     {
         var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, true, ct);
         if (customer is null) return denied!;
-
-        var name = Validation.Clean(Name, 200);
-        if (name.Length == 0)
-        {
-            Error = "Bitte einen Namen angeben.";
-            await LoadAsync(customer, ct);
-            return Page();
-        }
+        var name = Validation.Clean(input.Name, 200);
+        if (name.Length == 0) { Message = "Bitte einen Namen angeben."; return RedirectToPage(new { id, tab = "overview" }); }
+        var email = Validation.Clean(input.Email, 200);
+        if (email.Length > 0 && !email.Contains('@')) { Message = "Die E-Mail-Adresse ist ungültig."; return RedirectToPage(new { id, tab = "overview" }); }
         customer.Name = name;
-        customer.Notes = Validation.Clean(Notes, 4000);
+        customer.Number = Validation.Clean(input.Number, 32);
+        customer.Matchcode = Validation.Clean(input.Matchcode, 64);
+        customer.Email = email;
+        customer.Phone = Validation.Clean(input.Phone, 64);
+        customer.Website = Validation.Clean(input.Website, 300);
+        customer.Street = Validation.Clean(input.Street, 200);
+        customer.Zip = Validation.Clean(input.Zip, 16);
+        customer.City = Validation.Clean(input.City, 100);
+        customer.Country = Validation.Clean(input.Country, 100);
+        customer.UpdatedUtc = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("customer.update", customer.Name, ct: ct);
         Message = "Gespeichert.";
-        return RedirectToPage(new { id });
+        return RedirectToPage(new { id, tab = "overview" });
     }
 
-    public async Task<IActionResult> OnPostAddSiteAsync(Guid id, CancellationToken ct)
+    public async Task<IActionResult> OnPostCompanyAsync(Guid id, [FromForm] CompanyData input, CancellationToken ct)
     {
         var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, true, ct);
         if (customer is null) return denied!;
+        customer.CompanyJson = input.Clean().ToJson();
+        customer.UpdatedUtc = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("customer.update", customer.Name, "Firmendaten", ct);
+        Message = "Firmendaten gespeichert.";
+        return RedirectToPage(new { id, tab = "company" });
+    }
 
-        var name = Validation.Clean(SiteName, 200);
-        if (name.Length == 0)
-        {
-            SiteError = "Bitte einen Namen für den Standort angeben.";
-            Name = customer.Name;
-            Notes = customer.Notes;
-            await LoadAsync(customer, ct);
-            return Page();
-        }
+    /// <summary>Kunden-Tags (Komma-getrennt), höchstens 30, je 40 Zeichen.</summary>
+    public async Task<IActionResult> OnPostTagsAsync(Guid id, string? tags, CancellationToken ct)
+    {
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, true, ct);
+        if (customer is null) return denied!;
+        customer.Tags = ParseTags(tags);
+        customer.UpdatedUtc = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("customer.update", customer.Name, "Tags: " + (customer.Tags.Length == 0 ? "–" : string.Join(", ", customer.Tags)), ct);
+        return new JsonResult(new { ok = true, tags = customer.Tags });
+    }
 
+    public static string[] ParseTags(string? text) => (text ?? "").Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Select(t => t.Length > 40 ? t[..40] : t).Where(t => t.Length > 0 && !t.Any(char.IsControl))
+        .Distinct(StringComparer.OrdinalIgnoreCase).Take(30).ToArray();
+
+    public async Task<IActionResult> OnPostNotesAsync(Guid id, string? notes, CancellationToken ct)
+    {
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, true, ct);
+        if (customer is null) return denied!;
+        customer.Notes = Validation.Clean(notes, 4000);
+        customer.UpdatedUtc = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("customer.update", customer.Name, "Notiz", ct);
+        Message = "Notiz gespeichert.";
+        return RedirectToPage(new { id, tab = "overview" });
+    }
+
+    public async Task<IActionResult> OnPostAddSiteAsync(Guid id, string? siteName, string? siteAddress, bool headquarters, CancellationToken ct)
+    {
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, true, ct);
+        if (customer is null) return denied!;
+        var name = Validation.Clean(siteName, 200);
+        if (name.Length == 0) { Message = "Bitte einen Namen für den Standort angeben."; return RedirectToPage(new { id, tab = "sites" }); }
+        var first = !await db.Sites.AnyAsync(s => s.CustomerId == id, ct);
+        if (headquarters) await db.Sites.Where(s => s.CustomerId == id).ExecuteUpdateAsync(u => u.SetProperty(s => s.IsHeadquarters, false), ct);
         var site = new SiteEntity
         {
             Id = Guid.CreateVersion7(),
             CustomerId = customer.Id,
             Name = name,
-            Address = Validation.Clean(SiteAddress, 500),
+            Address = Validation.Clean(siteAddress, 500),
+            IsHeadquarters = headquarters || first,
             CreatedUtc = DateTimeOffset.UtcNow,
         };
         tokens.Assign(site);
         db.Sites.Add(site);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("site.create", $"{customer.Name} · {site.Name}", ct: ct);
-        return RedirectToPage("/Sites/Details", new { id = site.Id });
+        Message = $"Standort „{site.Name}“ angelegt.";
+        return RedirectToPage(new { id, tab = "sites" });
+    }
+
+    public async Task<IActionResult> OnPostHeadquartersAsync(Guid id, Guid siteId, CancellationToken ct)
+    {
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, true, ct);
+        if (customer is null) return denied!;
+        if (!await db.Sites.AnyAsync(s => s.Id == siteId && s.CustomerId == id, ct)) return NotFound();
+        await db.Sites.Where(s => s.CustomerId == id).ExecuteUpdateAsync(u => u.SetProperty(s => s.IsHeadquarters, s => s.Id == siteId), ct);
+        Message = "Hauptsitz geändert.";
+        return RedirectToPage(new { id, tab = "sites" });
     }
 
     public async Task<IActionResult> OnPostDeleteAsync(Guid id, CancellationToken ct)
@@ -107,7 +181,7 @@ public sealed class DetailsModel(BastionDbContext db, SiteTokens tokens, UserAcc
         if (await db.Sites.AnyAsync(s => s.CustomerId == id, ct))
         {
             Message = "Der Kunde hat noch Standorte. Erst die Standorte löschen.";
-            return RedirectToPage(new { id });
+            return RedirectToPage(new { id, tab = "sites" });
         }
         db.Customers.Remove(customer);
         await db.SaveChangesAsync(ct);
@@ -116,24 +190,46 @@ public sealed class DetailsModel(BastionDbContext db, SiteTokens tokens, UserAcc
         return RedirectToPage("/Customers/Index");
     }
 
-    public Bastion.Server.CustomFields.CustomFieldPanel? Fields { get; private set; }
-
-    private async Task LoadAsync(CustomerEntity customer, CancellationToken ct)
+    private async Task LoadAsync(CustomerEntity customer, string? tab, CancellationToken ct)
     {
-        Id = customer.Id;
-        CurrentName = customer.Name;
+        Customer = customer;
+        Company = CompanyData.Parse(customer.CompanyJson);
         var access = await userAccess.GetAsync(ct);
         CanEdit = access.Has(Permissions.CustomersEdit, customer.Id);
         CanDelete = access.Has(Permissions.CustomersDelete, customer.Id);
         CanInstall = access.Has(Permissions.TokensView, customer.Id);
         CanSeeDevices = access.Has(Permissions.DevicesView, customer.Id);
-        CreatedUtc = customer.CreatedUtc;
-        Fields = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.CustomFields.CustomFieldService>()
-            .PanelAsync("customer", customer.Id, null, null, CanEdit, ct);
-        Sites = await db.Sites.AsNoTracking()
-            .Where(s => s.CustomerId == customer.Id)
-            .OrderBy(s => s.Name)
-            .Select(s => new SiteRow(s.Id, s.Name, s.Address, s.Agents.Count))
-            .ToListAsync(ct);
+        Tab = AllTabs.Any(t => t.Key == tab) ? tab! : CanSeeDevices ? "devices" : "overview";
+        if (Tab == "devices" && !CanSeeDevices) Tab = "overview";
+
+        var sites = await db.Sites.AsNoTracking().Where(s => s.CustomerId == customer.Id)
+            .OrderByDescending(s => s.IsHeadquarters).ThenBy(s => s.Name)
+            .Select(s => new { s.Id, s.Name, s.Address, s.IsHeadquarters }).ToListAsync(ct);
+        var siteIds = sites.Select(s => s.Id).ToList();
+        var now = DateTimeOffset.UtcNow;
+        var agents = await db.Agents.AsNoTracking().Where(a => a.SiteId != null && siteIds.Contains(a.SiteId.Value)).OrderBy(a => a.Hostname).ToListAsync(ct);
+        var siteNames = sites.ToDictionary(s => s.Id, s => s.Name);
+        Devices = CanSeeDevices
+            ? agents.Select(a => new DeviceRow(a.Id, a.Hostname, a.SiteId, siteNames.GetValueOrDefault(a.SiteId!.Value, ""), a.LastUser,
+                a.EffectiveDeviceType ?? "–", tracker.IsConnected(a.Id), a.InMaintenance(now), a.OsDescription, a.LastRemoteIp, a.AgentVersion,
+                a.LastSeenUtc, a.OsPlatform)).ToList()
+            : [];
+        // Zähler (Übersicht) auch ohne Geräterecht, nur Anzahlen.
+        DeviceCount = agents.Count;
+        ServerCount = agents.Count(a => a.EffectiveDeviceType == "Server");
+        OfflineCount = agents.Count(a => !tracker.IsConnected(a.Id));
+        Sites = sites.Select(s => new SiteRow(s.Id, s.Name, s.Address, s.IsHeadquarters, Devices.Where(d => d.SiteId == s.Id).ToList())).ToList();
+        SiteDeviceCounts = agents.GroupBy(a => a.SiteId!.Value).ToDictionary(g => g.Key, g => g.Count());
+        if (Tab == "fields")
+            Fields = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.CustomFields.CustomFieldService>()
+                .PanelAsync("customer", customer.Id, null, null, CanEdit, ct);
+        if (Tab == "overview")
+            KnownTags = (await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersView).Select(c => c.Tags).ToListAsync(ct))
+                .SelectMany(t => t).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
     }
+
+    public int DeviceCount { get; private set; }
+    public int ServerCount { get; private set; }
+    public int OfflineCount { get; private set; }
+    public IReadOnlyDictionary<Guid, int> SiteDeviceCounts { get; private set; } = new Dictionary<Guid, int>();
 }

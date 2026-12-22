@@ -10,7 +10,8 @@ public sealed record DeviceFacts(
     Guid Id, string Name, string? Class, string Os, string? Manufacturer, string? Model, string? Domain,
     IReadOnlyList<string> Tags, Guid? CustomerId, string? Customer, Guid? SiteId, string? Site,
     IReadOnlyList<(string Name, string? Version)> Software, IReadOnlyList<string> Services, IReadOnlyList<string>? Roles = null,
-    bool? IsLaptop = null, string? AdOu = null, IReadOnlyDictionary<Guid, string>? Custom = null)
+    bool? IsLaptop = null, string? AdOu = null, IReadOnlyDictionary<Guid, string>? Custom = null,
+    string? CustomerNumber = null, IReadOnlyList<string>? CustomerTags = null)
 {
     public bool IsVirtual => AssignmentEvaluator.LooksVirtual(Manufacturer, Model);
 }
@@ -65,6 +66,8 @@ public sealed class AssignmentEvaluator(IReadOnlyDictionary<Guid, RuleDefinition
             "id" => Text(d.Id.ToString(), cmp, value),
             "customer" => Text(d.Customer, cmp, value),
             "site" => Text(d.Site, cmp, value),
+            "customerNumber" => Text(d.CustomerNumber, cmp, value),
+            "customerTags" => Tags(d.CustomerTags ?? [], cmp, value),
             "vm" => d.IsVirtual == !string.Equals(value, "false", StringComparison.OrdinalIgnoreCase),
             "software" => List(d.Software.Select(s => s.Name).ToList(), cmp, value),
             "service" => List(d.Services, cmp, value),
@@ -260,6 +263,8 @@ public static class AssignmentLoader
                 a.Id, a.IsLaptop, a.AdOu, a.Hostname, a.OsPlatform, a.DeviceType, a.DeviceTypeOverride, a.OsDescription, a.Manufacturer, a.Model, a.Domain, a.Tags,
                 a.SiteId, Site = a.Site != null ? a.Site.Name : null, CustomerId = a.Site != null ? (Guid?)a.Site.CustomerId : null,
                 Customer = a.Site != null ? a.Site.Customer!.Name : null,
+                CustomerNumber = a.Site != null ? a.Site.Customer!.Number : null,
+                CustomerTags = a.Site != null ? a.Site.Customer!.Tags : null,
                 SoftwareJson = software ? a.SoftwareJson : null,
                 ServicesJson = services ? a.ServicesJson : null,
                 RolesJson = roles ? a.RolesJson : null,
@@ -301,7 +306,8 @@ public static class AssignmentLoader
             new AgentEntity { OsPlatform = a.OsPlatform, DeviceType = a.DeviceType, DeviceTypeOverride = a.DeviceTypeOverride }.EffectiveDeviceType,
             a.OsDescription, a.Manufacturer, a.Model, a.Domain, a.Tags, a.CustomerId, a.Customer, a.SiteId, a.Site,
             ParseSoftware(a.SoftwareJson), ParseServices(a.ServicesJson), ParseRoles(a.RolesJson),
-            a.IsLaptop, a.AdOu, CustomOf(a.Id, a.CustomerId, a.SiteId, a.OsPlatform))).ToList();
+            a.IsLaptop, a.AdOu, CustomOf(a.Id, a.CustomerId, a.SiteId, a.OsPlatform),
+            a.CustomerNumber, a.CustomerTags)).ToList();
     }
 
     internal static IReadOnlyList<(string, string?)> ParseSoftware(string? json)

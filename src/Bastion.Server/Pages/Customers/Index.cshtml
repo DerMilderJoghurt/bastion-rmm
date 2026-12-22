@@ -2,6 +2,8 @@
 @model Bastion.Server.Pages.Customers.IndexModel
 @{
     ViewData["Title"] = "Kunden";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    const string Dash = "–";
 }
 
 <div class="page-head">
@@ -9,6 +11,12 @@
         <h1>Kunden</h1>
         <p class="summary">@Model.Customers.Count Kunden, @Model.Customers.Sum(c => c.Sites) Standorte</p>
     </div>
+    @if (Model.CanCreate)
+    {
+        <div class="head-actions">
+            <button type="button" class="button" data-cust-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Kunde anlegen</button>
+        </div>
+    }
 </div>
 
 @if (Model.UnassignedDevices > 0)
@@ -18,45 +26,85 @@
         <a href="/?site=none">Anzeigen und zuordnen</a>
     </div>
 }
+@if (Model.Error is not null) { <div class="notice" data-toast="error">@Model.Error</div> }
 
-<div class="split">
-    <section class="card">
-        <div class="card-head"><h2>Alle Kunden</h2></div>
-        @if (Model.Customers.Count == 0)
-        {
-            <p class="empty flat">Noch keine Kunden angelegt.</p>
-        }
-        else
-        {
-            <div class="table-scroll">
-            <table class="devices">
-                <thead><tr><th>Name</th><th>Standorte</th><th>Geräte</th><th>Angelegt</th></tr></thead>
-                <tbody>
-                @foreach (var c in Model.Customers)
-                {
-                    <tr class="link-row">
-                        <td class="host"><a href="/customers/@c.Id">@c.Name</a></td>
-                        <td>@c.Sites</td>
-                        <td><a href="/?customer=@c.Id">@c.Devices</a></td>
-                        <td>@c.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy")</td>
-                    </tr>
-                }
-                </tbody>
-            </table>
-            </div>
-        }
-    </section>
+<section class="card tokens-card" data-cust-table>
+    <div class="tokens-filter cust-filter">
+        <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+            <input type="search" placeholder="Suchen (Name, Nummer, Matchcode, E-Mail, Ort …)" data-cust-search aria-label="Suchen" /></label>
+        <label class="field-inline">Kunden-Tag
+            <select class="select" data-cust-tag>
+                <option value="">Alle Tags</option>
+                @foreach (var t in Model.AllTags) { <option value="@t">@t</option> }
+            </select>
+        </label>
+    </div>
+    <div class="table-scroll">
+        <table class="devices live-table cust-table">
+            <thead><tr>
+                <th data-sort="name">Name</th>
+                <th data-sort="number">Kunden-Nr.</th>
+                <th data-sort="matchcode">Matchcode</th>
+                <th data-sort="email">E-Mail</th>
+                <th data-sort="phone">Telefon</th>
+                <th data-sort="city">Ort</th>
+                <th data-sort="servers" class="num">Server</th>
+                <th data-sort="workstations" class="num">Workstations</th>
+            </tr></thead>
+            <tbody data-cust-rows>
+            @foreach (var c in Model.Customers)
+            {
+                <tr data-href="/customers/@c.Id" data-name="@c.Name" data-number="@c.Number" data-matchcode="@c.Matchcode" data-email="@c.Email" data-phone="@c.Phone"
+                    data-city="@c.City" data-servers="@c.Servers" data-workstations="@c.Workstations" data-tags="@string.Join("\n", c.Tags)">
+                    <td class="host"><a href="/customers/@c.Id">@c.Name</a>
+                        @if (c.Tags.Length > 0) { <div class="cust-tags">@foreach (var t in c.Tags) { <span class="tag">@Html.Raw(Ico("M3 12V4h8l10 10-8 8zM7.5 7.5h.01")) @t</span> }</div> }
+                    </td>
+                    <td class="mono fine">@(c.Number.Length > 0 ? c.Number : Dash)</td>
+                    <td>@(c.Matchcode.Length > 0 ? c.Matchcode : Dash)</td>
+                    <td>@if (c.Email.Length > 0) { <a href="mailto:@c.Email">@c.Email</a> } else { @Dash }</td>
+                    <td>@if (c.Phone.Length > 0) { <a href="tel:@c.Phone">@c.Phone</a> } else { @Dash }</td>
+                    <td>@(c.City.Length > 0 ? c.City : Dash)</td>
+                    <td class="num">@c.Servers</td>
+                    <td class="num">@c.Workstations</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+    <div class="tokens-foot">
+        <span class="muted fine" data-cust-empty hidden>Keine Kunden gefunden.</span>
+        <span class="remote-spacer"></span>
+        <label class="fine muted">pro Seite
+            <select class="select live-select" data-cust-size><option>25</option><option>50</option><option>100</option></select>
+        </label>
+        <span class="fine muted" data-cust-range></span>
+        <span class="pager">
+            <button type="button" class="icon-button" data-page="prev" aria-label="Vorige Seite">@Html.Raw(Ico("M15 6l-6 6 6 6"))</button>
+            <span class="pager-num" data-cust-page>1</span>
+            <button type="button" class="icon-button" data-page="next" aria-label="Nächste Seite">@Html.Raw(Ico("M9 6l6 6-6 6"))</button>
+        </span>
+    </div>
+</section>
 
-    @if (Model.CanCreate)
-    {
-    <section class="panel">
-        <h2>Neuer Kunde</h2>
-        <form method="post" class="form">
-            @if (Model.Error is not null) { <p class="error">@Model.Error</p> }
-            <label>Name <input asp-for="Name" maxlength="200" required autocomplete="off" /></label>
-            <label>Notizen <textarea asp-for="Notes" rows="3" maxlength="4000"></textarea></label>
+@if (Model.CanCreate)
+{
+<dialog class="modal" data-cust-dialog aria-labelledby="cust-new-title">
+    <form method="post" class="modal-body">
+        <div class="modal-head">
+            <h2 id="cust-new-title">Kunde anlegen</h2>
+            <button type="button" class="icon-button" data-close aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button>
+        </div>
+        <label class="field">Name <input asp-for="Name" maxlength="200" required autocomplete="off" /></label>
+        <div class="form-row">
+            <label class="field">Kundennummer <input asp-for="Number" maxlength="32" autocomplete="off" /></label>
+            <label class="field">Matchcode <input asp-for="Matchcode" maxlength="64" autocomplete="off" /></label>
+        </div>
+        <p class="muted fine">Anschrift, Kontakt, Tags und Firmendaten pflegst du danach auf der Kundenseite.</p>
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-close>Abbrechen</button>
             <button type="submit" class="button">Kunde anlegen</button>
-        </form>
-    </section>
-    }
-</div>
+        </div>
+    </form>
+</dialog>
+}
+<script src="~/js/customers.js" asp-append-version="true"></script>

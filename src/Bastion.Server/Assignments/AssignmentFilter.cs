@@ -64,6 +64,8 @@ public static class AssignmentFilter
         new("id", "Geräte-ID", FieldKind.Text, "Geräte-ID"),
         new("tags", "Geräte-Tags", FieldKind.Tags, "Tag"),
         new("customer", "Kundenname", FieldKind.Text, "Kunde"),
+        new("customerNumber", "Kundennummer", FieldKind.Text, "Kundennummer"),
+        new("customerTags", "Kunden-Tags", FieldKind.Tags, "Tag des Kunden"),
         new("site", "Standort-Name", FieldKind.Text, "Standort"),
         new("rule", "Mitglied von Regel", FieldKind.Rule, ""),
         new("ruleName", "Name der Zuweisung", FieldKind.Text, "Name einer anderen Regel"),

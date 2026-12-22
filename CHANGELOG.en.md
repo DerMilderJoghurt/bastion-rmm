@@ -3,6 +3,21 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.40.0] - 2026-12-22
+
+### Added
+- New customer list: columns customer no., match code, email, phone, city, servers and workstations, customer tags below the name, tag filter, search, sorting and paging. "Add customer" asks for name, customer number and match code.
+- Customer page with a header (customer number, match code, city) and tabs:
+  - **Devices**: all devices of the customer with search and sorting.
+  - **Overview**: master data, contact and address (edit via the pencil), state (devices offline), "at a glance", customer tags and a note.
+  - **Company data**: legal name, separate imprint address, register and tax, imprint contact.
+  - **Sites**: collapsible sites with headquarters badge and device table, "add site", set headquarters.
+  - **Custom fields**.
+- Assignments: new filter fields "customer number" and "customer tags" (with suggestions).
+
+### Changed
+- Customer data now strips control characters.
+
 ## [0.39.0] - 2026-12-22
 
 ### Changed
