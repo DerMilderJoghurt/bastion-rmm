@@ -78,7 +78,7 @@
                     <td>@CustomFieldRules.Types[f.Type]@if (f.Type == "list") { <span class="muted fine"> · @string.Join(", ", f.Options.Take(4))@(f.Options.Count > 4 ? " …" : "")</span> }</td>
                     <td>@TargetText(f)</td>
                     <td>@if (f.DefaultValue.Length == 0) { <span class="muted">–</span> } else { @CustomFieldRules.Display(f, f.DefaultValue) }</td>
-                    <td class="num">@r.Values</td>
+                    <td class="num">@if (r.Values == 0) { <span class="muted">0</span> } else { <button type="button" class="link-button" data-cf-usage="@f.Id" data-tip="Zeigt, wo ein Wert gesetzt ist">@r.Values</button> }</td>
                     <td class="num">@(r.Rules == 0 ? "–" : r.Rules.ToString())</td>
                     <td class="asg-actions">
                         <form method="post" asp-page-handler="Delete" asp-route-id="@f.Id" data-ask="„@f.Name“ löschen? Alle festgelegten Werte gehen verloren." style="display:inline">
@@ -143,7 +143,70 @@
     </form>
 </dialog>
 
+<dialog class="modal cf-usage-modal" data-cf-usage-dialog aria-labelledby="cf-usage-title">
+    <div class="modal-body">
+        <div class="modal-head">
+            <h2 id="cf-usage-title" data-cf-usage-title>Verwendungen</h2>
+            <button type="button" class="icon-button" data-cf-usage-close aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button>
+        </div>
+        <div class="cf-usage-bar">
+            <nav class="tabs" data-cf-usage-tabs>
+                <a href="#" data-scope="" class="active">Alle</a><a href="#" data-scope="customer">Kunden</a><a href="#" data-scope="site">Standorte</a><a href="#" data-scope="device">Geräte</a>
+            </nav>
+            <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg><input type="search" placeholder="Suchen" data-cf-usage-q aria-label="Suchen" /></label>
+        </div>
+        <div class="table-scroll cf-usage-scroll">
+            <table class="devices">
+                <thead><tr><th>Ebene</th><th>Name</th><th>Gehört zu</th><th>Wert</th><th>Geändert</th></tr></thead>
+                <tbody data-cf-usage-rows></tbody>
+            </table>
+        </div>
+        <p class="muted fine" data-cf-usage-note hidden></p>
+    </div>
+</dialog>
+
 <script>
+(() => {
+    // Verwendungen eines Felds (ab 0.36.0): Klick auf die Zahl in „Werte“.
+    const u = document.querySelector('[data-cf-usage-dialog]');
+    const rowsEl = u.querySelector('[data-cf-usage-rows]'), q = u.querySelector('[data-cf-usage-q]');
+    const Scope = { customer: 'Kunde', site: 'Standort', device: 'Gerät' };
+    let data = null, scope = '';
+    const fmt = t => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const cell = (text, cls) => { const td = document.createElement('td'); if (cls) td.className = cls; td.textContent = text; return td; };
+    function render() {
+        const term = q.value.trim().toLowerCase();
+        const list = data.rows.filter(r => (!scope || r.scope === scope) && (!term || [r.name, r.context, r.value].some(v => (v || '').toLowerCase().includes(term))));
+        u.querySelectorAll('[data-cf-usage-tabs] a').forEach(a => {
+            const n = a.dataset.scope ? data.rows.filter(r => r.scope === a.dataset.scope).length : data.rows.length;
+            a.textContent = `${{ '': 'Alle', customer: 'Kunden', site: 'Standorte', device: 'Geräte' }[a.dataset.scope]} (${n})`;
+            a.classList.toggle('active', a.dataset.scope === scope);
+        });
+        if (!list.length) { const tr = document.createElement('tr'); tr.append(cell('Keine Treffer.', 'empty-row')); tr.firstChild.colSpan = 5; rowsEl.replaceChildren(tr); return; }
+        rowsEl.replaceChildren(...list.sort((a, b) => a.scope.localeCompare(b.scope) || a.name.localeCompare(b.name, 'de')).map(r => {
+            const tr = document.createElement('tr'); tr.dataset.href = r.href;
+            const lvl = document.createElement('td'); const b = document.createElement('span'); b.className = 'badge cf-scope ' + r.scope; b.textContent = Scope[r.scope]; lvl.append(b);
+            const name = document.createElement('td'); name.className = 'host'; const a = document.createElement('a'); a.href = r.href; a.textContent = r.name; name.append(a);
+            tr.append(lvl, name, cell(r.context || '–', 'muted'), cell(r.value), cell(fmt(r.updated), 'muted'));
+            return tr;
+        }));
+    }
+    document.querySelectorAll('[data-cf-usage]').forEach(btn => btn.addEventListener('click', async e => {
+        e.stopPropagation();
+        const r = await fetch(`?handler=Usage&id=${btn.dataset.cfUsage}`, { headers: { Accept: 'application/json' } });
+        if (!r.ok) { window.bastionToast?.('Die Verwendungen ließen sich nicht laden.', 'error'); return; }
+        data = await r.json(); scope = ''; q.value = '';
+        u.querySelector('[data-cf-usage-title]').textContent = `„${data.field}“: ${data.total} ${data.total === 1 ? 'Wert' : 'Werte'}`;
+        const note = u.querySelector('[data-cf-usage-note]');
+        note.hidden = !data.hidden; note.textContent = data.hidden ? `${data.hidden} weitere ${data.hidden === 1 ? 'liegt' : 'liegen'} bei Kunden, die du nicht sehen darfst.` : '';
+        render();
+        u.showModal();
+        q.focus();
+    }));
+    u.querySelectorAll('[data-cf-usage-tabs] a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); scope = a.dataset.scope; render(); }));
+    q.addEventListener('input', render);
+    u.querySelector('[data-cf-usage-close]').addEventListener('click', () => u.close());
+})();
 (() => {
     const d = document.querySelector('[data-cf-dialog]');
     const $ = s => d.querySelector(s);

@@ -3,6 +3,11 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.36.0] - 2026-12-22
+
+### Added
+- Custom fields: the number in the "Values" column is clickable and lists all customers, sites and devices with a value set, with level, parent, value and change time. Tabs All/Customers/Sites/Devices, search, clicking a row opens the target. Passwords appear as dots only; targets of customers the user cannot see are only counted.
+
 ## [0.35.1] - 2026-12-22
 
 ### Fixed

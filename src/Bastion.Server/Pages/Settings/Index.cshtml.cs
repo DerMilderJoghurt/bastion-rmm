@@ -11,7 +11,7 @@ namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Verwaltung der eigenen Felder (ab 0.29.0).</summary>
 [RequirePermission(Permissions.CustomFieldsManage)]
-public sealed class IndexModel(BastionDbContext db, AuditLog audit) : PageModel
+public sealed class IndexModel(BastionDbContext db, AuditLog audit, UserAccess users) : PageModel
 {
     public sealed record Row(CustomFieldEntity Field, string? Category, int Values, int Rules);
     public sealed record CategoryRow(CustomFieldCategoryEntity Category, int Fields);
@@ -37,6 +37,45 @@ public sealed class IndexModel(BastionDbContext db, AuditLog audit) : PageModel
         Fields = fields.Select(f => new Row(f, f.CategoryId is { } c ? names.GetValueOrDefault(c) : null,
             counts.GetValueOrDefault(f.Id), usage.GetValueOrDefault(f.Id)?.Count ?? 0)).ToList();
         Categories = categories.Select(c => new CategoryRow(c, fields.Count(f => f.CategoryId == c.Id))).ToList();
+    }
+
+    /// <summary>
+    /// Wo ein Feld einen eigenen Wert hat (ab 0.36.0): Kunden, Standorte und Geräte, die der Benutzer sehen darf.
+    /// Passwörter erscheinen nur als Punkte.
+    /// </summary>
+    public async Task<IActionResult> OnGetUsageAsync(Guid id, CancellationToken ct)
+    {
+        var field = await db.CustomFields.AsNoTracking().FirstOrDefaultAsync(f => f.Id == id, ct);
+        if (field is null) return NotFound();
+        var access = await users.GetAsync(ct);
+        var values = await db.CustomFieldValues.AsNoTracking().Where(v => v.FieldId == id).ToListAsync(ct);
+        var ids = values.Select(v => v.TargetId).ToList();
+        var customers = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersView)
+            .Where(c => ids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name, ct);
+        var custView = access.CustomerIds(Permissions.CustomersView)?.ToList();
+        var sites = await db.Sites.AsNoTracking().Where(s => ids.Contains(s.Id) && (custView == null || custView.Contains(s.CustomerId)))
+            .Select(s => new { s.Id, s.Name, Customer = s.Customer!.Name }).ToDictionaryAsync(s => s.Id, ct);
+        var devices = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView).Where(a => ids.Contains(a.Id))
+            .Select(a => new { a.Id, a.Hostname, Site = a.Site == null ? null : a.Site.Name, Customer = a.Site == null ? null : a.Site.Customer!.Name })
+            .ToDictionaryAsync(a => a.Id, ct);
+        string Show(string v) => field.Type == "password" ? "••••••••" : CustomFieldRules.Display(field, v);
+        var rows = new List<object>();
+        foreach (var v in values)
+        {
+            switch (v.Scope)
+            {
+                case "customer" when customers.TryGetValue(v.TargetId, out var c):
+                    rows.Add(new { scope = "customer", name = c, context = "", href = $"/customers/{v.TargetId}", value = Show(v.Value), updated = v.UpdatedUtc });
+                    break;
+                case "site" when sites.TryGetValue(v.TargetId, out var st):
+                    rows.Add(new { scope = "site", name = st.Name, context = st.Customer, href = $"/sites/{v.TargetId}", value = Show(v.Value), updated = v.UpdatedUtc });
+                    break;
+                case "device" when devices.TryGetValue(v.TargetId, out var d):
+                    rows.Add(new { scope = "device", name = d.Hostname, context = d.Customer is null ? "nicht zugeordnet" : $"{d.Customer} · {d.Site}", href = $"/devices/{v.TargetId}", value = Show(v.Value), updated = v.UpdatedUtc });
+                    break;
+            }
+        }
+        return new JsonResult(new { field = field.Name, total = values.Count, hidden = values.Count - rows.Count, rows });
     }
 
     /// <summary>Welche Regeln ein Feld im Filter verwenden.</summary>

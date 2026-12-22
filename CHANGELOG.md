@@ -3,6 +3,11 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.36.0] - 2026-12-22
+
+### Neu
+- Eigene Felder: Die Zahl in der Spalte „Werte“ ist anklickbar und öffnet eine Liste aller Kunden, Standorte und Geräte, an denen ein Wert gesetzt ist, mit Ebene, Zugehörigkeit, Wert und Änderungszeit. Reiter Alle/Kunden/Standorte/Geräte, Suche, Klick auf eine Zeile öffnet das Ziel. Passwörter erscheinen nur als Punkte; Ziele bei Kunden ohne Leserecht werden nur gezählt.
+
 ## [0.35.1] - 2026-12-22
 
 ### Behoben

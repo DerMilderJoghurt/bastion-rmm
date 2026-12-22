@@ -1641,3 +1641,12 @@ tbody tr.row-link button, tbody tr.row-link a, tbody tr.row-link input[type="che
 .ctx-menu .menu-item { flex: none; }
 .ctx-menu .menu-head { flex: none; }
 .ctx-menu .menu-sep { flex: none; }
+
+/* 0.36.0: Verwendungen eines eigenen Felds */
+.cf-usage-modal { width: min(920px, 96vw); }
+.cf-usage-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.cf-usage-bar .tabs { margin: 0; }
+.cf-usage-bar .tokens-search { min-width: 240px; }
+.cf-usage-scroll { max-height: 60vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.badge.cf-scope.customer { color: var(--brand-hi); }
+.badge.cf-scope.site { color: var(--warn, #d9a441); }
