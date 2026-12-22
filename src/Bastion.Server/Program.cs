@@ -1,3 +1,4 @@
+using Bastion.Server.Recent;
 using System.Threading.RateLimiting;
 using Bastion.Server;
 using Bastion.Server.Agents;
@@ -207,6 +208,7 @@ app.MapHealthChecks("/healthz").AllowAnonymous();
 app.MapAgentEndpoints();
 app.MapInstallScripts();
 app.MapSearch();
+app.MapRecentDevices();
 app.MapRelayEndpoints();
 app.MapTunnelEndpoints();
 app.MapRazorPages();

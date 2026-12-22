@@ -3,6 +3,12 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.39.0] - 2026-12-22
+
+### Geändert
+- „Zuletzt verwendete Geräte“ stehen jetzt im Benutzerprofil statt nur im Browser: An jedem Rechner erscheint dieselbe Liste, Anheften und Entfernen gelten überall. Gespeichert werden nur Geräte-IDs; Name und Standort kommen beim Anzeigen frisch aus der Datenbank, und nur Geräte mit Leserecht erscheinen. Die alte Liste aus dem Browser wird beim ersten Aufruf einmalig übernommen.
+- Datenbank: neue Spalte users.recent_devices_json (Migration läuft beim Start).
+
 ## [0.38.2] - 2026-12-22
 
 ### Behoben

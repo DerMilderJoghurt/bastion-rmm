@@ -3,6 +3,12 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.39.0] - 2026-12-22
+
+### Changed
+- "Recently used devices" are now stored in the user profile instead of only in the browser: every computer shows the same list, pinning and removing apply everywhere. Only device IDs are stored; name and site are read fresh from the database, and only devices the user may view appear. The old list from the browser is imported once on first load.
+- Database: new column users.recent_devices_json (migration runs on start).
+
 ## [0.38.2] - 2026-12-22
 
 ### Fixed

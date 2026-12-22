@@ -958,6 +958,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("password_hash");
 
+                    b.Property<string>("RecentDevicesJson")
+                        .HasColumnType("text")
+                        .HasColumnName("recent_devices_json");
+
                     b.PrimitiveCollection<string[]>("RecoveryCodeHashes")
                         .IsRequired()
                         .HasColumnType("text[]")

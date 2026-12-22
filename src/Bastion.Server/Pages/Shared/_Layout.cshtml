@@ -1,4 +1,5 @@
 @inject Bastion.Server.Users.UserAccess UserAccessService
+@inject Bastion.Server.Data.BastionDbContext Db
 @{
     var signedIn = User.Identity?.IsAuthenticated == true;
     var access = signedIn ? await UserAccessService.GetAsync() : Bastion.Server.Users.EffectiveAccess.None;
@@ -16,6 +17,9 @@
     bool Has(string p) => access.HasAny(p);
     bool Global(string p) => access.HasGlobal(p);
     var devices = Has(Bastion.Server.Users.Permissions.DevicesView);
+    // Zuletzt verwendete Geräte aus dem Profil (ab 0.39.0).
+    var recentDevices = signedIn && !bare && devices && UserAccessService.UserId is { } recentUid
+        ? await Bastion.Server.Recent.RecentDevices.LoadAsync(Db, recentUid, access, Context.RequestAborted) : [];
     // Seitenleiste: Href null = Seite folgt noch (sichtbar, aber nicht anklickbar).
     var navGroups = new[]
     {
@@ -120,7 +124,9 @@ else if (signedIn)
             }
             @if (access.HasAny(Bastion.Server.Users.Permissions.DevicesView))
             {
-                <div class="nav-group recent" data-nav-group="recent" data-recent hidden>
+                <div class="nav-group recent" data-nav-group="recent" data-recent hidden
+                     data-items="@System.Text.Json.JsonSerializer.Serialize(recentDevices, System.Text.Json.JsonSerializerOptions.Web)">
+                    @Html.AntiForgeryToken()
                     <button type="button" class="nav-section" data-nav-group-toggle aria-expanded="true">
                         <span class="nav-section-icon">@Html.Raw(Icon("M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"))</span>
                         <span class="nav-label">Zuletzt verwendete Geräte</span>

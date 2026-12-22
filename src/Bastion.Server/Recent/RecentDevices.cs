@@ -1,0 +1,120 @@
+using System.Text.Json;
+using Bastion.Server.Data;
+using Bastion.Server.Users;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.Recent;
+
+/// <summary>
+/// Zuletzt verwendete Geräte im Benutzerprofil (ab 0.39.0, vorher nur im Browser): dieselbe Liste auf jedem Rechner.
+/// Gespeichert werden nur Geräte-IDs und das Anheften; Name und Standort kommen beim Anzeigen frisch aus der Datenbank,
+/// und nur für Geräte, die der Benutzer sehen darf.
+/// </summary>
+public static class RecentDevices
+{
+    /// <summary>Höchstens so viele nicht angeheftete Einträge; angeheftete zählen mit, bis zu <see cref="MaxTotal"/>.</summary>
+    public const int MaxRecent = 8;
+    public const int MaxTotal = 20;
+
+    public sealed record Entry(Guid Id, bool Pinned);
+    public sealed record View(Guid Id, string Name, string Sub, string Type, bool Pinned);
+
+    public static List<Entry> Parse(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return [];
+        try { return (JsonSerializer.Deserialize<List<Entry>>(json, JsonSerializerOptions.Web) ?? []).DistinctBy(e => e.Id).Take(MaxTotal).ToList(); }
+        catch (JsonException) { return []; }
+    }
+
+    public static string Serialize(List<Entry> list) => JsonSerializer.Serialize(list, JsonSerializerOptions.Web);
+
+    /// <summary>Gerät nach vorne holen (Anheften bleibt erhalten) und die Liste kürzen.</summary>
+    public static List<Entry> Visit(List<Entry> list, Guid id)
+    {
+        var old = list.FirstOrDefault(e => e.Id == id);
+        var next = new List<Entry> { new(id, old?.Pinned ?? false) };
+        next.AddRange(list.Where(e => e.Id != id));
+        return Trim(next);
+    }
+
+    public static List<Entry> Trim(List<Entry> list)
+    {
+        var pinned = list.Where(e => e.Pinned).Take(MaxTotal).ToList();
+        var rest = list.Where(e => !e.Pinned).Take(Math.Max(0, Math.Min(MaxRecent, MaxTotal - pinned.Count)));
+        // Reihenfolge wie bisher: angeheftete zuerst, dann die zuletzt besuchten.
+        return [.. pinned, .. rest];
+    }
+
+    public static List<Entry> Apply(List<Entry> list, string op, Guid id) => op switch
+    {
+        "pin" => list.Select(e => e.Id == id ? e with { Pinned = true } : e).ToList(),
+        "unpin" => list.Select(e => e.Id == id ? e with { Pinned = false } : e).ToList(),
+        "remove" => list.Where(e => e.Id != id).ToList(),
+        _ => list,
+    };
+
+    /// <summary>Für die Seitenleiste: Einträge mit aktuellem Namen, nur sichtbare Geräte.</summary>
+    public static async Task<List<View>> LoadAsync(BastionDbContext db, Guid userId, EffectiveAccess access, CancellationToken ct)
+    {
+        var json = await db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => u.RecentDevicesJson).FirstOrDefaultAsync(ct);
+        var list = Parse(json);
+        if (list.Count == 0) return [];
+        var ids = list.Select(e => e.Id).ToList();
+        var devices = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView)
+            .Where(a => ids.Contains(a.Id))
+            .Select(a => new { a.Id, a.Hostname, Customer = a.Site != null ? a.Site.Customer!.Name : null, Site = a.Site != null ? a.Site.Name : null, Agent = a })
+            .ToListAsync(ct);
+        var byId = devices.ToDictionary(d => d.Id);
+        return list.Where(e => byId.ContainsKey(e.Id)).Select(e =>
+        {
+            var d = byId[e.Id];
+            var sub = d.Customer is null ? "nicht zugeordnet" : $"{d.Customer} · {d.Site}";
+            return new View(e.Id, d.Hostname, sub, d.Agent.EffectiveDeviceType ?? "", e.Pinned);
+        }).ToList();
+    }
+
+    /// <summary>Besuch einer Geräteseite merken (die Seite hat das Leserecht schon geprüft).</summary>
+    public static async Task RecordVisitAsync(BastionDbContext db, Guid userId, Guid deviceId, CancellationToken ct)
+    {
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
+        if (user is null) return;
+        var before = user.RecentDevicesJson;
+        user.RecentDevicesJson = Serialize(Visit(Parse(before), deviceId));
+        if (user.RecentDevicesJson != before) await db.SaveChangesAsync(ct);
+    }
+
+    public sealed record ChangeRequest(string? Op, Guid? Id, List<Guid>? Import);
+
+    public static IEndpointRouteBuilder MapRecentDevices(this IEndpointRouteBuilder app)
+    {
+        // Anheften, Lösen, Entfernen; „import“ übernimmt einmalig die alte Liste aus dem Browser, wenn das Profil noch leer ist.
+        app.MapPost("/api/me/recent", async (ChangeRequest req, HttpContext http, IAntiforgery antiforgery, UserAccess users, BastionDbContext db, CancellationToken ct) =>
+        {
+            try { await antiforgery.ValidateRequestAsync(http); }
+            catch (AntiforgeryValidationException) { return Results.BadRequest(); }
+            if (users.UserId is not { } uid) return Results.Unauthorized();
+            var access = await users.GetAsync(ct);
+            if (!access.HasAny(Permissions.DevicesView)) return Results.Forbid();
+            var user = await db.Users.FirstOrDefaultAsync(u => u.Id == uid, ct);
+            if (user is null) return Results.Unauthorized();
+            var list = Parse(user.RecentDevicesJson);
+            if (req.Op == "import")
+            {
+                if (list.Count == 0 && req.Import is { Count: > 0 } import)
+                {
+                    var ids = import.Distinct().Take(MaxTotal).ToList();
+                    var visible = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView)
+                        .Where(a => ids.Contains(a.Id)).Select(a => a.Id).ToListAsync(ct);
+                    list = Trim(ids.Where(visible.Contains).Select(id => new Entry(id, false)).ToList());
+                }
+            }
+            else if (req.Op is "pin" or "unpin" or "remove" && req.Id is { } id) list = Trim(Apply(list, req.Op, id));
+            else return Results.BadRequest();
+            user.RecentDevicesJson = Serialize(list);
+            await db.SaveChangesAsync(ct);
+            return Results.Json(await LoadAsync(db, uid, access, ct));
+        }).RequireAuthorization();
+        return app;
+    }
+}

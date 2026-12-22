@@ -45,18 +45,25 @@
         });
     });
 
-    // ---- Zuletzt verwendete Geräte ----
+    // ---- Zuletzt verwendete Geräte (ab 0.39.0 im Benutzerprofil, auf jedem Rechner gleich) ----
     const recentBox = document.querySelector('[data-recent]');
-    const MaxRecent = 8;
-    let recent = store.get('bastion.recent', []).filter(r => r && typeof r.id === 'string' && /^[0-9a-f-]{36}$/i.test(r.id));
-    const current = document.querySelector('[data-recent-device]');
-    if (current) {
-        const entry = { id: current.dataset.id, name: current.dataset.name || 'Gerät', sub: current.dataset.sub || '', type: current.dataset.type || '' };
-        const old = recent.find(r => r.id === entry.id);
-        recent = [{ ...entry, pinned: old?.pinned ?? false }, ...recent.filter(r => r.id !== entry.id)];
-        const pinned = recent.filter(r => r.pinned), rest = recent.filter(r => !r.pinned);
-        recent = [...pinned, ...rest.slice(0, Math.max(0, MaxRecent - pinned.length))];
-        store.set('bastion.recent', recent);
+    let recent = [];
+    try { recent = JSON.parse(recentBox?.dataset.items || '[]'); } catch { recent = []; }
+    const recentToken = recentBox?.querySelector('input[name="__RequestVerificationToken"]')?.value ?? '';
+    async function recentChange(body) {
+        try {
+            const res = await fetch('/api/me/recent', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', RequestVerificationToken: recentToken }, body: JSON.stringify(body) });
+            if (res.ok) { recent = await res.json(); renderRecent(); return true; }
+        } catch { /* offline: Anzeige bleibt */ }
+        return false;
+    }
+    // Einmalig die alte Liste aus dem Browser ins Profil übernehmen.
+    const legacy = store.get('bastion.recent', null);
+    if (recentBox && Array.isArray(legacy)) {
+        const ids = legacy.filter(r => r && typeof r.id === 'string' && /^[0-9a-f-]{36}$/i.test(r.id)).map(r => r.id);
+        // Erst nach erfolgreicher Übernahme löschen (sonst geht die Liste verloren, wenn man schnell weiterklickt).
+        const done = () => { try { localStorage.removeItem('bastion.recent'); } catch { } };
+        if (!recent.length && ids.length) recentChange({ op: 'import', import: ids }).then(ok => { if (ok) done(); }); else done();
     }
     function renderRecent() {
         if (!recentBox) return;
@@ -78,11 +85,11 @@
             const pin = el('button', 'recent-btn' + (r.pinned ? ' on' : ''));
             pin.type = 'button'; pin.setAttribute('aria-label', r.pinned ? 'Lösen' : 'Anheften'); pin.dataset.tip = r.pinned ? 'Lösen' : 'Anheften';
             pin.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 6 4 3H6l4-3zM12 13v7"/></svg>';
-            pin.addEventListener('click', () => { r.pinned = !r.pinned; store.set('bastion.recent', recent); renderRecent(); });
+            pin.addEventListener('click', () => { r.pinned = !r.pinned; renderRecent(); recentChange({ op: r.pinned ? 'pin' : 'unpin', id: r.id }); });
             const del = el('button', 'recent-btn');
             del.type = 'button'; del.setAttribute('aria-label', 'Entfernen'); del.dataset.tip = 'Aus der Liste entfernen';
             del.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-            del.addEventListener('click', () => { recent = recent.filter(x => x.id !== r.id); store.set('bastion.recent', recent); renderRecent(); });
+            del.addEventListener('click', () => { recent = recent.filter(x => x.id !== r.id); renderRecent(); recentChange({ op: 'remove', id: r.id }); });
             if (html.classList.contains('side-collapsed')) a.dataset.tip = r.name;
             row.append(a, pin, del);
             return row;
