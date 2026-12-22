@@ -1347,6 +1347,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("own");
 
+                    b.Property<bool>("Removing")
+                        .HasColumnType("boolean")
+                        .HasColumnName("removing");
+
                     b.Property<DateTimeOffset?>("ReportedUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("reported_utc");
@@ -1369,6 +1373,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasColumnName("version");
+
+                    b.Property<bool>("Wanted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("wanted");
 
                     b.HasKey("AgentId")
                         .HasName("pk_rustdesk_devices");

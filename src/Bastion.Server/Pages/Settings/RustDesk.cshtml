@@ -14,7 +14,7 @@
 <section class="card block">
     <h2 class="block-title">Globaler Standard</h2>
     <p class="muted">Gilt für alle Kunden ohne eigene Regel. Verbundene Geräte übernehmen Änderungen sofort.</p>
-    <form method="post" class="company-form" data-rd-form>
+    <form method="post" class="company-form" data-rd-form data-on="@(Model.Global.Enabled ? "1" : "")">
         <partial name="_RustDeskRule" model="Model.Global" />
         <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
     </form>
@@ -56,7 +56,7 @@
     <h2 class="block-title ui-customers-title">Geräte</h2>
     @if (Model.Devices.Count == 0)
     {
-        <p class="muted rd-none">Noch kein Gerät benutzt RustDesk. Schalte es oben ein oder auf der Seite eines einzelnen Geräts im Menü „…“ unter „RustDesk einstellen“.</p>
+        <p class="muted rd-none">RustDesk ist aus. Schalte es oben ein, danach kannst du es auf einzelnen Geräten installieren.</p>
     }
     else
     {

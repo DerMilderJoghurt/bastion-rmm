@@ -31,13 +31,15 @@
     {
         _ when rd.Access == RustDeskRule.Off => ("Aus", ""),
         _ when rd.Choice == RustDeskService.Leave => ("Unberührt", ""),
+        _ when rd.Removing && rd.State != RustDeskState.Failed => ("Wird entfernt", "info"),
+        _ when rd.ShowInstall && !rd.Removing => ("Nicht installiert", ""),
         RustDeskState.Ready => ("Bereit", "ok"),
         RustDeskState.Present => ("Bereits installiert", "info"),
         RustDeskState.Installing => ("Wird installiert", "info"),
         RustDeskState.Waiting => ("Wartet auf RustDesk", "warn"),
         RustDeskState.Unsupported => ("Nicht möglich", "warn"),
         RustDeskState.Failed => ("Fehler", "bad"),
-        _ => ("Noch nicht eingerichtet", ""),
+        _ => ("Wartet auf Gerät", ""),
     };
 <dialog class="modal wide" id="rustdesk-dialog" aria-labelledby="rd-title">
     <form method="post" asp-page-handler="RustDeskSettings" asp-route-id="@Model.Device.Id" asp-route-tab="@Model.Tab" class="modal-body" data-rd-settings data-choice="@rd.Choice">
@@ -54,7 +56,7 @@
                 <option value="" selected="@(rd.Own is null)">Wie beim Kunden bzw. global (@RustDeskRule.Label(rd.Inherited))</option>
                 <option value="ask" selected="@(rd.Own == "ask")">Mit Abfrage: Jemand am Gerät muss zustimmen</option>
                 <option value="unattended" selected="@(rd.Own == "unattended")">Unbeaufsichtigt: Zugriff jederzeit ohne Rückfrage</option>
-                <option value="off" selected="@(rd.Own == "off")">Aus: kein RustDesk über Bastion</option>
+                <option value="off" selected="@(rd.Own == "off")">Aus: kein RustDesk über Bastion, ein von Bastion installiertes wird entfernt</option>
             </select></label>
         @if (rd.Foreign)
         {

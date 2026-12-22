@@ -61,14 +61,44 @@ public sealed class RustDeskService(IDataProtectionProvider dataProtection, Agen
 
     // ---- Vorgaben an die Agents ----
 
-    /// <summary>Was für ein Gerät gilt, ohne Passwort. Existing nur, wenn RustDesk hier überhaupt benutzt wird.</summary>
-    internal static string ModeFor(RustDeskRule rule, string access, string? choice) => choice switch
+    /// <summary>
+    /// Was für ein Gerät gilt, ohne Passwort. Hat dort niemand RustDesk installieren lassen, soll der Agent nur nachsehen, ob es schon da ist:
+    /// Dafür dient Existing, denn dabei ändert er nichts und meldet ID und Version (<see cref="Seen"/>).
+    /// </summary>
+    internal static string ModeFor(RustDeskRule rule, string access, RustDeskDeviceEntity? row) => row?.Choice switch
     {
-        _ when access == RustDeskRule.Off => RustDeskMode.Off,
+        _ when access == RustDeskRule.Off || row?.Removing == true => RustDeskMode.Off,
         Leave => RustDeskMode.Off,
         UseExisting => RustDeskMode.Existing,
+        TakeOver => rule.Complete ? RustDeskMode.Managed : RustDeskMode.Off,
+        _ when row?.Wanted != true => RustDeskMode.Existing,
         _ => rule.Complete ? RustDeskMode.Managed : RustDeskMode.Off,
     };
+
+    /// <summary>Übersetzt die Antwort auf bloßes Nachsehen: vorhanden oder nicht da.</summary>
+    internal static RustDeskStatusDto Seen(RustDeskDeviceEntity? row, RustDeskStatusDto status) => row is { Wanted: true } or { Removing: true } or { Choice: not null } || status.Own ? status : status.State switch
+    {
+        RustDeskState.Ready => status with { State = RustDeskState.Present },
+        RustDeskState.Failed => new(RustDeskState.Off),
+        _ => status,
+    };
+
+    /// <summary>Warum sich RustDesk über Bastion hier nicht installieren lässt, sonst null.</summary>
+    public string? InstallProblem(AgentEntity agent, RustDeskDeviceEntity? row)
+    {
+        var rule = RuleFor(agent);
+        if (RustDeskPackages.For(agent.OsPlatform, agent.Architecture).Count == 0) return "Für dieses Gerät gibt es kein RustDesk.";
+        if (!Supports(agent)) return $"Dafür braucht das Gerät mindestens Agent {RustDeskPackages.AgentMinVersion}.";
+        if (rule.AccessFor(agent, row?.Access) == RustDeskRule.Off) return "RustDesk ist für dieses Gerät aus.";
+        if (!rule.Complete) return "In den Einstellungen fehlen Adresse oder Schlüssel des RustDesk-Servers.";
+        return row is { Removing: false } && (row.Wanted || row.Choice is not null || row.State == RustDeskState.Present) ? "RustDesk ist hier schon installiert." : null;
+    }
+
+    /// <summary>Merkt die Installation vor. Verbundene Geräte beginnen nach <see cref="PushAsync"/>, alle anderen beim nächsten Verbinden.</summary>
+    public static void Install(RustDeskDeviceEntity row) => (row.Wanted, row.Removing, row.State, row.Message) = (true, false, null, null);
+
+    /// <summary>Entfernt, was Bastion installiert hat. Das Passwort gilt danach nirgends mehr.</summary>
+    public static void Remove(RustDeskDeviceEntity row) => (row.Wanted, row.Removing, row.Secret, row.State, row.Message) = (false, true, null, null, null);
 
     /// <summary>Vorgabe für ein Gerät; null, wenn sein Agent RustDesk nicht kann. Erzeugt beim ersten unbeaufsichtigten Zugriff das Passwort.</summary>
     public async Task<RustDeskConfigDto?> ForAsync(BastionDbContext db, Guid agentId, CancellationToken ct)
@@ -78,7 +108,10 @@ public sealed class RustDeskService(IDataProtectionProvider dataProtection, Agen
         var row = await db.RustDeskDevices.AsNoTracking().FirstOrDefaultAsync(r => r.AgentId == agentId, ct);
         var rule = RuleFor(agent);
         var access = rule.AccessFor(agent, row?.Access);
-        var mode = ModeFor(rule, access, row?.Choice);
+        var mode = ModeFor(rule, access, row);
+        // Ausgeschaltet heißt entfernt. Beim Wiedereinschalten soll RustDesk nicht von selbst zurückkommen.
+        if (access == RustDeskRule.Off && row is { Wanted: true })
+            await db.RustDeskDevices.Where(r => r.AgentId == agentId).ExecuteUpdateAsync(s => s.SetProperty(r => r.Wanted, false).SetProperty(r => r.Removing, true), ct);
         if (mode != RustDeskMode.Managed) return new(mode);
         var unattended = access == RustDeskRule.Unattended;
         return new(mode, unattended, rule.Official ? null : rule.Host, rule.Official ? null : rule.Key, unattended ? await PasswordAsync(db, agentId, ct) : null,
@@ -106,7 +139,7 @@ public sealed class RustDeskService(IDataProtectionProvider dataProtection, Agen
     public static async Task<RustDeskDeviceEntity> RowAsync(BastionDbContext db, Guid agentId, CancellationToken ct)
     {
         // ON CONFLICT, weil Meldung des Agents und Klick in der Oberfläche zusammentreffen können.
-        await db.Database.ExecuteSqlAsync($"INSERT INTO rustdesk_devices (agent_id, own) VALUES ({agentId}, false) ON CONFLICT DO NOTHING", ct);
+        await db.Database.ExecuteSqlAsync($"INSERT INTO rustdesk_devices (agent_id, own, wanted, removing) VALUES ({agentId}, false, false, false) ON CONFLICT DO NOTHING", ct);
         return await db.RustDeskDevices.FirstAsync(r => r.AgentId == agentId, ct);
     }
 
@@ -118,13 +151,18 @@ public sealed class RustDeskService(IDataProtectionProvider dataProtection, Agen
             if (await ForAsync(db, id, ct) is { } config) await hub.Clients.Group(AgentHub.GroupFor(id)).ConfigureRustDesk(config);
     }
 
-    public static async Task ReportAsync(BastionDbContext db, Guid agentId, RustDeskStatusDto status, CancellationToken ct)
+    /// <summary>Speichert die Meldung eines Agents. true, wenn er danach eine neue Vorgabe braucht, weil er mit dem Zurücknehmen fertig ist.</summary>
+    public static async Task<bool> ReportAsync(BastionDbContext db, Guid agentId, RustDeskStatusDto status, CancellationToken ct)
     {
-        if (!RustDeskState.All.Contains(status.State)) return;
+        if (!RustDeskState.All.Contains(status.State)) return false;
         static string? Clip(string? s, int max) => string.IsNullOrWhiteSpace(s) ? null : s.Length <= max ? s : s[..max];
         // Auf Geräten ohne RustDesk entsteht so keine Zeile.
-        if (status.State == RustDeskState.Off && !await db.RustDeskDevices.AnyAsync(r => r.AgentId == agentId, ct)) return;
-        var row = await RowAsync(db, agentId, ct);
+        var row = await db.RustDeskDevices.FirstOrDefaultAsync(r => r.AgentId == agentId, ct);
+        status = Seen(row, status);
+        if (status.State == RustDeskState.Off && row is null) return false;
+        row ??= await RowAsync(db, agentId, ct);
+        var released = row.Removing && status.State == RustDeskState.Off;
+        if (released) row.Removing = false;
         row.State = status.State;
         row.Version = Clip(status.Version, 32);
         row.Own = status.Own;
@@ -133,6 +171,7 @@ public sealed class RustDeskService(IDataProtectionProvider dataProtection, Agen
         // Während der Installation und nach einem Fehler bleibt die zuletzt bekannte ID stehen.
         if (Id(status.Id) is { } id || status.State == RustDeskState.Off) row.RustDeskId = Id(status.Id);
         await db.SaveChangesAsync(ct);
+        return released;
     }
 
     private static string? Id(string? value) => value is { Length: > 0 and <= 32 } && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-') ? value : null;

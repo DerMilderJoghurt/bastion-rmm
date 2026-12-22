@@ -7,16 +7,19 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Pages.Devices;
 
-/// <summary>RustDesk am Gerät (ab 0.62.0): verbinden, Zugriff festlegen und über ein schon vorhandenes RustDesk entscheiden.</summary>
+/// <summary>RustDesk am Gerät (ab 0.62.0): installieren, verbinden, Zugriff festlegen und über ein schon vorhandenes RustDesk entscheiden.</summary>
 public sealed partial class DetailsModel
 {
     /// <param name="Own">Eigene Einstellung des Geräts, null = wie beim Kunden bzw. global.</param>
     /// <param name="Inherited">Was ohne eigene Einstellung gälte.</param>
     /// <param name="Blocked">Warum der Knopf gerade nicht geht, sonst null.</param>
+    /// <param name="InstallProblem">Warum sich RustDesk hier nicht installieren lässt, sonst null.</param>
     /// <param name="Foreign">RustDesk war schon vor Bastion da.</param>
-    public sealed record RustDeskView(string Access, string? Own, string Inherited, string? Choice, string? State, string? Id, string? Version, string? Message, bool Foreign, bool HasPassword, bool Connect, string? Blocked)
+    public sealed record RustDeskView(string Access, string? Own, string Inherited, string? Choice, string? State, string? Id, string? Version, string? Message, bool Foreign, bool HasPassword, bool Connect, string? Blocked, bool Wanted, bool Removing, string? InstallProblem)
     {
-        public bool ShowButton => Connect && Access != RustDeskRule.Off;
+        public bool ShowButton => Connect && Access != RustDeskRule.Off && !Removing && (Wanted || Foreign);
+        /// <summary>„RustDesk installieren“ im Menü.</summary>
+        public bool ShowInstall => Access != RustDeskRule.Off && !Wanted && !Foreign;
         /// <summary>Beim vorhandenen RustDesk zählt dessen eigene Einstellung, Bastion kennt nur das eingetragene Passwort.</summary>
         public bool Ask => Choice == RustDeskService.UseExisting ? !HasPassword : Access == RustDeskRule.Ask;
         public bool Undecided => Foreign && Choice is null && Access != RustDeskRule.Off;
@@ -32,7 +35,8 @@ public sealed partial class DetailsModel
         var row = await db.RustDeskDevices.AsNoTracking().FirstOrDefaultAsync(r => r.AgentId == agent.Id, ct);
         var rule = rustDesk.RuleFor(agent);
         RustDesk = new(rule.AccessFor(agent, row?.Access), row?.Access, rule.AccessFor(agent, null), row?.Choice, row?.State, row?.RustDeskId, row?.Version, row?.Message,
-            row?.Choice is not null || row?.State == RustDeskState.Present, row?.ExistingSecret is not null, access.Has(Permissions.RustDeskConnect, customer), BlockedReason(agent, rule, row));
+            row?.Choice is not null || row?.State == RustDeskState.Present, row?.ExistingSecret is not null, access.Has(Permissions.RustDeskConnect, customer), BlockedReason(agent, rule, row),
+            row?.Wanted == true, row?.Removing == true, rustDesk.InstallProblem(agent, row));
     }
 
     internal static string? BlockedReason(AgentEntity agent, RustDeskRule rule, RustDeskDeviceEntity? row)
@@ -40,13 +44,15 @@ public sealed partial class DetailsModel
         if (!RustDeskService.Supports(agent)) return $"Dafür braucht das Gerät mindestens Agent {RustDeskPackages.AgentMinVersion}.";
         if (row?.Choice == RustDeskService.Leave) return "RustDesk auf diesem Gerät bleibt unberührt, so hast du es ausgewählt.";
         if (row?.Choice != RustDeskService.UseExisting && !rule.Complete) return "In den Einstellungen fehlen Adresse oder Schlüssel des RustDesk-Servers.";
-        return row?.State switch
+        if (row?.Removing == true) return "RustDesk wird entfernt, sobald sich das Gerät meldet.";
+        if (row is null or { Wanted: false, Choice: null, State: not RustDeskState.Present }) return "RustDesk ist hier nicht installiert.";
+        return row.State switch
         {
             RustDeskState.Ready when row.RustDeskId is not null => null,
             RustDeskState.Present => "Bereits installiert. Unter „RustDesk einstellen“ legst du fest, wie es weitergeht.",
             RustDeskState.Installing => "RustDesk wird gerade installiert.",
             RustDeskState.Unsupported or RustDeskState.Failed or RustDeskState.Waiting => row.Message ?? "RustDesk ließ sich nicht einrichten.",
-            _ => "RustDesk wird eingerichtet, sobald sich das Gerät meldet.",
+            _ => "RustDesk wird installiert, sobald sich das Gerät meldet.",
         };
     }
 
@@ -75,6 +81,38 @@ public sealed partial class DetailsModel
         });
     }
 
+    public async Task<IActionResult> OnPostRustDeskInstallAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.RustDeskManage, track: false, ct);
+        if (agent is null) return denied!;
+        var row = await RustDeskService.RowAsync(db, id, ct);
+        if (rustDesk.InstallProblem(agent, row) is { } problem) Message = problem;
+        else
+        {
+            RustDeskService.Install(row);
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("rustdesk.install", agent, "", ct);
+            await rustDesk.PushAsync(db, db.Agents.Where(a => a.Id == id), ct);
+            Message = tracker.IsConnected(id) ? "RustDesk wird jetzt installiert. Das dauert meist ein bis zwei Minuten." : "RustDesk wird installiert, sobald das Gerät online ist.";
+        }
+        return RedirectToPage(new { id, tab = ReturnTab });
+    }
+
+    public async Task<IActionResult> OnPostRustDeskRemoveAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.RustDeskManage, track: false, ct);
+        if (agent is null) return denied!;
+        if (await db.RustDeskDevices.FirstOrDefaultAsync(r => r.AgentId == id && r.Wanted, ct) is { } row)
+        {
+            RustDeskService.Remove(row);
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("rustdesk.remove", agent, row.RustDeskId is null ? "" : $"ID {row.RustDeskId}", ct);
+            await rustDesk.PushAsync(db, db.Agents.Where(a => a.Id == id), ct);
+            Message = tracker.IsConnected(id) ? "RustDesk wird jetzt entfernt." : "RustDesk wird entfernt, sobald das Gerät online ist.";
+        }
+        return RedirectToPage(new { id, tab = ReturnTab });
+    }
+
     /// <summary>Speichert den Zugriff und, bei einem vorhandenen RustDesk, die Entscheidung dazu.</summary>
     public async Task<IActionResult> OnPostRustDeskSettingsAsync(Guid id, string? access, string? choice, string? password, bool renew, CancellationToken ct)
     {
@@ -92,6 +130,8 @@ public sealed partial class DetailsModel
         }
         if (row.Choice != choice)
         {
+            // Nach „Übernehmen“ erst Server und Passwort von Bastion zurücknehmen lassen.
+            row.Removing = row.Choice == RustDeskService.TakeOver && choice is null or RustDeskService.UseExisting;
             row.Choice = choice;
             log.Add((choice is null ? "rustdesk.reset" : "rustdesk." + choice, row.RustDeskId is null ? "" : $"ID {row.RustDeskId}"));
         }

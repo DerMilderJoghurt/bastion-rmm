@@ -9,6 +9,11 @@ public sealed class RustDeskDeviceEntity
     /// <summary>Entscheidung für ein schon vorhandenes RustDesk: takeover, existing oder leave; null = noch keine.</summary>
     public string? Choice { get; set; }
 
+    /// <summary>Jemand hat „RustDesk installieren“ gewählt (ab 0.64.0). Ohne das installiert Bastion nichts.</summary>
+    public bool Wanted { get; set; }
+    /// <summary>Der Agent soll zurücknehmen, was Bastion hier eingerichtet hat. Gilt, bis er das bestätigt.</summary>
+    public bool Removing { get; set; }
+
     // Vom Agent gemeldet, siehe RustDeskState.
     public string? State { get; set; }
     public string? RustDeskId { get; set; }

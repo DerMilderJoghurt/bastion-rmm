@@ -206,8 +206,55 @@ public class RustDeskTests : IDisposable
     [InlineData(RustDeskRule.Unattended, RustDeskService.UseExisting, RustDeskMode.Existing)]
     public void Mode_follows_access_and_choice(string access, string? choice, string mode)
     {
-        Assert.Equal(mode, RustDeskService.ModeFor(new() { Official = true }, access, choice));
-        if (mode == RustDeskMode.Managed) Assert.Equal(RustDeskMode.Off, RustDeskService.ModeFor(new(), access, choice)); // Server fehlt
+        var row = new RustDeskDeviceEntity { Choice = choice, Wanted = choice is null };
+        Assert.Equal(mode, RustDeskService.ModeFor(new() { Official = true }, access, row));
+        if (mode == RustDeskMode.Managed) Assert.Equal(RustDeskMode.Off, RustDeskService.ModeFor(new(), access, row)); // Server fehlt
+        row.Removing = true;
+        Assert.Equal(RustDeskMode.Off, RustDeskService.ModeFor(new() { Official = true }, access, row));
+    }
+
+    [Fact]
+    public async Task Without_request_the_agent_only_looks()
+    {
+        // Eingeschaltet, aber auf dem Gerät nicht angefordert (ab 0.64.0).
+        var rule = new RustDeskRule { Enabled = true, Official = true };
+        Assert.Equal(RustDeskMode.Existing, RustDeskService.ModeFor(rule, RustDeskRule.Unattended, null));
+        Assert.Equal(RustDeskMode.Existing, RustDeskService.ModeFor(rule, RustDeskRule.Ask, new()));
+        Assert.Equal(RustDeskMode.Off, RustDeskService.ModeFor(rule, RustDeskRule.Off, new()));
+
+        // Mit einem echten Agent ab 0.58.0: nichts da, nichts passiert.
+        var none = new FakeProgram();
+        var seen = RustDeskService.Seen(null, await Apply(Manager(none), new(RustDeskMode.Existing)));
+        Assert.Equal((RustDeskState.Off, null, false), (seen.State, seen.Message, none.Installed));
+        var foreign = new FakeProgram { Installed = true, Password = "alt" };
+        seen = RustDeskService.Seen(new(), await Apply(Manager(foreign), new(RustDeskMode.Existing)));
+        Assert.Equal((RustDeskState.Present, "123456789", "alt"), (seen.State, seen.Id, foreign.Password));
+        Assert.False(File.Exists(Path.Combine(_dir, "rustdesk.json")));
+
+        // Echte Meldungen bleiben, wie sie sind.
+        var failed = new RustDeskStatusDto(RustDeskState.Failed, Message: "Installation gescheitert");
+        Assert.Same(failed, RustDeskService.Seen(new() { Wanted = true }, failed));
+        Assert.Same(failed, RustDeskService.Seen(new() { Removing = true }, failed));
+        Assert.Same(failed, RustDeskService.Seen(new() { Choice = RustDeskService.UseExisting }, failed));
+    }
+
+    [Fact]
+    public void Install_and_remove_are_requests()
+    {
+        var service = new RustDeskService(new EphemeralDataProtectionProvider(), new AgentConnectionTracker(), null!);
+        var agent = new AgentEntity { OsPlatform = "windows", Architecture = "x64", AgentVersion = "0.58.0", Site = new() { Customer = new() { RustDeskJson = new RustDeskRule { Enabled = true, Official = true }.ToJson() } } };
+        var row = new RustDeskDeviceEntity { Secret = "x" };
+        Assert.Null(service.InstallProblem(agent, null));
+        Assert.Null(service.InstallProblem(agent, row));
+        RustDeskService.Install(row);
+        Assert.NotNull(service.InstallProblem(agent, row));
+        RustDeskService.Remove(row);
+        Assert.Equal((false, true, null), (row.Wanted, row.Removing, row.Secret));
+        Assert.Null(service.InstallProblem(agent, row)); // Meinung geändert, bevor das Gerät online war
+        Assert.NotNull(service.InstallProblem(agent, new() { State = RustDeskState.Present }));
+        Assert.NotNull(service.InstallProblem(agent, new() { Access = RustDeskRule.Off }));
+        agent.Site = null;
+        Assert.NotNull(service.InstallProblem(agent, null)); // global aus
     }
 
     [Fact]
@@ -239,8 +286,9 @@ public class RustDeskTests : IDisposable
     {
         var agent = new AgentEntity { OsPlatform = "windows", Architecture = "x64", AgentVersion = "0.58.0" };
         var rule = new RustDeskRule { Enabled = true, Official = true };
-        Assert.Null(DetailsModel.BlockedReason(agent, rule, new() { State = RustDeskState.Ready, RustDeskId = "123" }));
-        Assert.NotNull(DetailsModel.BlockedReason(agent, rule, null));
+        Assert.Null(DetailsModel.BlockedReason(agent, rule, new() { Wanted = true, State = RustDeskState.Ready, RustDeskId = "123" }));
+        Assert.Contains("nicht installiert", DetailsModel.BlockedReason(agent, rule, null));
+        Assert.Contains("entfernt", DetailsModel.BlockedReason(agent, rule, new() { Removing = true, State = RustDeskState.Ready, RustDeskId = "123" }));
         Assert.NotNull(DetailsModel.BlockedReason(agent, rule, new() { State = RustDeskState.Present, RustDeskId = "123" }));
         Assert.Contains("Schlüssel", DetailsModel.BlockedReason(agent, new() { Enabled = true }, new() { State = RustDeskState.Ready, RustDeskId = "123" }));
         agent.AgentVersion = "0.57.0";

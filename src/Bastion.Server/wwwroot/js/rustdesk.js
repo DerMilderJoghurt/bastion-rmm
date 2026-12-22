@@ -36,6 +36,12 @@
     }));
     dialog?.addEventListener('close', () => { current = null; });
 
+    const remove = document.querySelector('[data-rd-remove]');
+    remove?.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (await window.bastionConfirm('RustDesk wird auf dem Gerät deinstalliert. Die Fernwartung von Bastion bleibt.', { title: 'RustDesk entfernen?', ok: 'Entfernen', danger: true })) remove.submit();
+    });
+
     const form = document.querySelector('[data-rd-settings]');
     if (!form) return;
     const existing = form.querySelector('[data-rd-existing]');

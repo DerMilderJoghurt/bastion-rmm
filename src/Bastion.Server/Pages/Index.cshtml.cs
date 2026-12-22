@@ -131,6 +131,7 @@ public sealed partial class IndexModel(
             ["inventory"] = access.HasAny(Permissions.DevicesInventory),
             ["power"] = access.HasAny(Permissions.DevicesPower),
             ["agentupdate"] = access.HasAny(Permissions.AgentsUpdate),
+            ["rustdesk"] = access.HasAny(Permissions.RustDeskManage),
             ["unassign"] = access.HasGlobal(Permissions.DevicesEdit),
         };
 
@@ -250,6 +251,7 @@ public sealed partial class IndexModel(
             "inventory" => Permissions.DevicesInventory,
             "restart" or "shutdown" => Permissions.DevicesPower,
             "agentupdate" => Permissions.AgentsUpdate,
+            "rdinstall" or "rdremove" => Permissions.RustDeskManage,
             _ => null,
         };
         if (permission is null) return BadRequest();
@@ -368,6 +370,27 @@ public sealed partial class IndexModel(
                 what = op == "inventory" ? "inventarisieren" : "aktualisieren den Agent";
                 break;
             }
+            case "rdinstall" or "rdremove":
+            {
+                var chosen = allowed.Select(a => a.Id).ToList();
+                // Mit Kunde, denn dessen Regel entscheidet mit.
+                var devices = await db.Agents.Include(a => a.Site!.Customer).Where(a => chosen.Contains(a.Id)).ToListAsync(ct);
+                List<Guid> changed = [];
+                foreach (var a in devices)
+                {
+                    var row = await db.RustDeskDevices.FirstOrDefaultAsync(r => r.AgentId == a.Id, ct);
+                    if (op == "rdinstall" ? rustDesk.InstallProblem(a, row) is not null : row is not { Wanted: true }) { failed++; continue; }
+                    row ??= await RustDesk.RustDeskService.RowAsync(db, a.Id, ct);
+                    if (op == "rdinstall") RustDesk.RustDeskService.Install(row); else RustDesk.RustDeskService.Remove(row);
+                    changed.Add(a.Id);
+                }
+                await db.SaveChangesAsync(ct);
+                foreach (var a in devices.Where(a => changed.Contains(a.Id))) await audit.WriteAsync(op == "rdinstall" ? "rustdesk.install" : "rustdesk.remove", a, "", ct);
+                await rustDesk.PushAsync(db, db.Agents.Where(a => changed.Contains(a.Id)), ct);
+                done = changed.Count;
+                what = "";
+                break;
+            }
             default: // restart, shutdown
             {
                 var restart = op == "restart";
@@ -387,11 +410,13 @@ public sealed partial class IndexModel(
         {
             "inventory" => $"Inventar bei {n} angefordert.",
             "agentupdate" => $"Agent-Update bei {n} angefordert.",
+            "rdinstall" => $"RustDesk-Installation bei {n} gestartet. Offline-Geräte folgen beim nächsten Verbinden.",
+            "rdremove" => $"RustDesk-Entfernung bei {n} gestartet. Offline-Geräte folgen beim nächsten Verbinden.",
             "restart" => $"{n} {(done == 1 ? "startet" : "starten")} neu.",
             "shutdown" => $"{n} {(done == 1 ? "fährt" : "fahren")} herunter.",
             _ => $"{n} {what}.",
         };
-        if (failed > 0) msg += $" {failed} {(op == "agentupdate" ? "offline oder schon aktuell" : "offline")}.";
+        if (failed > 0) msg += $" {failed} {(op switch { "agentupdate" => "offline oder schon aktuell", "rdinstall" => "übersprungen, weil RustDesk dort schon da, aus oder nicht möglich ist", "rdremove" => "ohne RustDesk von Bastion übersprungen", _ => "offline" })}.";
         if (skipped > 0) msg += $" {skipped} ohne Recht übersprungen.";
         return Result(done > 0, msg);
     }

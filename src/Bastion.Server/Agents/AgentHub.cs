@@ -272,7 +272,11 @@ public sealed class AgentHub(
         await audit.WriteAsAsync(null, AuditLog.AgentActor, name, agent, $"Benutzer am Gerät: {Clip(account, 200)}{(details is { Length: > 0 } ? ", " + Clip(details, 300) : "")}", jobId: jobId);
     }
 
-    public Task ReportRustDesk(RustDeskStatusDto status) => RustDesk.RustDeskService.ReportAsync(db, AgentId, status, Context.ConnectionAborted);
+    public async Task ReportRustDesk(RustDeskStatusDto status)
+    {
+        if (await RustDesk.RustDeskService.ReportAsync(db, AgentId, status, Context.ConnectionAborted) && await rustDesk.ForAsync(db, AgentId, Context.ConnectionAborted) is { } next)
+            await Clients.Caller.ConfigureRustDesk(next);
+    }
 
     public async Task ReportPublicIp(string ip)
     {

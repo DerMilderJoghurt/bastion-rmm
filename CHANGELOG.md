@@ -3,6 +3,22 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.64.0] - 2026-12-22
+
+Agent-Version: 0.58.0, Bastion Connect: 1.3.1
+
+### Geändert
+- **RustDesk kommt nur noch auf Wunsch auf ein Gerät.** Das Einschalten in den Einstellungen legt nur noch Server und Zugriff fest und installiert nichts.
+
+### Neu
+- **„RustDesk installieren“ und „RustDesk entfernen“** im Menü „…“ am Gerät. Für mehrere Geräte gibt es beides in der Geräteliste unter „Ausführen“. Offline-Geräte folgen beim nächsten Verbinden.
+
+### Behoben
+- Das Menü „Ausführen“ in der Geräteliste war am Rand der Filterleiste abgeschnitten.
+
+### Hinweis zum Update
+- Wo Bastion RustDesk schon installiert hat, bleibt es. Ein neuer Agent ist nicht nötig.
+
 ## [0.63.0] - 2026-12-22
 
 Agent-Version: 0.58.0, Bastion Connect: 1.3.1

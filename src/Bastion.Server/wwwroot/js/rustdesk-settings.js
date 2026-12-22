@@ -10,6 +10,14 @@
     }
     document.querySelectorAll('[data-rd-form]').forEach(f => { f.addEventListener('change', () => refresh(f)); refresh(f); });
 
+    // Ausschalten entfernt RustDesk von Geräten, das soll nicht aus Versehen passieren.
+    document.querySelectorAll('[data-rd-form]').forEach(f => f.addEventListener('submit', async e => {
+        const own = f.elements.own && f.elements.own.value !== 'true';
+        if (own || f.elements.enabled.checked || !f.dataset.on) return;
+        e.preventDefault();
+        if (await window.bastionConfirm('RustDesk wird auf allen Geräten entfernt, für die diese Regel gilt und auf denen Bastion es installiert hat. Beim Wiedereinschalten musst du es dort neu installieren.', { title: 'RustDesk ausschalten?', ok: 'Ausschalten', danger: true })) f.submit();
+    }));
+
     function filterable(root, selectBox, matches, after) {
         const rows = [...root.querySelectorAll('[data-rd-row]')], search = root.querySelector('[data-rd-search]');
         const run = () => {
@@ -42,6 +50,7 @@
             form.querySelector('[data-rd-name]').textContent = tr.dataset.name;
             e.own.value = tr.dataset.own ? 'true' : 'false';
             e.enabled.checked = rule.enabled;
+            form.dataset.on = rule.enabled ? '1' : '';
             e.server.value = rule.official ? 'official' : 'own';
             e.host.value = rule.host;
             e.key.value = rule.key;

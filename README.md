@@ -65,7 +65,7 @@ Vorerst nur unter **Windows**. Unter Linux und macOS meldet die Sitzung, dass di
 
 ### RustDesk
 
-Zusätzlich zur eigenen Fernwartung richtet Bastion auf Wunsch [RustDesk](https://rustdesk.com) ein, zum Beispiel für Macs und Linux-Desktops oder als Ersatzweg. Nach der Installation ist es aus. Ein Klick auf „RustDesk“ neben „Fernwartung“ öffnet RustDesk auf dem eigenen PC mit ausgefüllter ID, Server und, falls nötig, Passwort. Auf dem eigenen PC muss RustDesk installiert sein, Einstellungen braucht es dort keine.
+Zusätzlich zur eigenen Fernwartung installiert Bastion auf Wunsch [RustDesk](https://rustdesk.com), zum Beispiel für Macs und Linux-Desktops oder als Ersatzweg. Nach der Installation ist es aus. Ein Klick auf „RustDesk“ neben „Fernwartung“ öffnet RustDesk auf dem eigenen PC mit ausgefüllter ID, Server und, falls nötig, Passwort. Auf dem eigenen PC muss RustDesk installiert sein, Einstellungen braucht es dort keine.
 
 **Eigener Server** (empfohlen):
 
@@ -73,13 +73,15 @@ Zusätzlich zur eigenen Fernwartung richtet Bastion auf Wunsch [RustDesk](https:
 2. In der Firewall TCP 21115 bis 21117 und UDP 21116 an den Docker-Host weiterleiten. Über einen Reverse Proxy wie Caddy geht das nicht, RustDesk spricht kein HTTP. Aus dem eigenen Netz muss der Name ebenfalls erreichbar sein (NAT-Reflection oder ein interner DNS-Eintrag).
 3. `cd rustdesk && RUSTDESK_HOST=rustdesk.example.com docker compose up -d`
 4. Schlüssel anzeigen: `docker compose logs hbbs | grep "Key:"`
-5. In Bastion unter Einstellungen → „RustDesk“ Adresse und Schlüssel eintragen und einschalten.
+5. In Bastion unter Einstellungen → „RustDesk“ Adresse und Schlüssel eintragen und einschalten. Das installiert noch nichts.
+6. RustDesk am Gerät über „…“ → „RustDesk installieren“ einrichten, für mehrere Geräte in der Geräteliste markieren und „Ausführen“ wählen. Offline-Geräte folgen beim nächsten Verbinden.
 
 Klappt keine direkte Verbindung, läuft das Bild über den eigenen Server und belegt dort Up- und Download. Der **offizielle Server** ist nur zum Ausprobieren gedacht: Man muss sich im RustDesk auf dem eigenen PC anmelden, und der Hersteller rät für die Arbeit davon ab.
 
 - **Zugriff**: „Mit Abfrage“ (Standard) verlangt, dass jemand am Gerät zustimmt. „Unbeaufsichtigt“ benutzt ein zufälliges Passwort je Gerät. Beides gibt es global, je Kunde (getrennt für Workstations und Server) und je Gerät im Menü „…“.
 - **Schon vorhandenes RustDesk** ändert Bastion nicht. Am Gerät oder für mehrere auf einmal wählt man „Übernehmen“, „Vorhandenes nutzen“ oder „So lassen“.
-- **Abschalten** oder das Entfernen des Agents deinstalliert RustDesk nur, wenn Bastion es installiert hat. Bei einem übernommenen kommen die alten Einstellungen zurück und das Passwort von Bastion wird ungültig. Das alte Passwort lässt sich nicht wiederherstellen.
+- **Entfernen** geht an derselben Stelle wie das Installieren.
+- **Abschalten** oder das Entfernen des Agents deinstalliert RustDesk nur, wenn Bastion es installiert hat. Nach dem Wiedereinschalten kommt es nicht von allein zurück. Bei einem übernommenen kommen die alten Einstellungen zurück und das Passwort von Bastion wird ungültig. Das alte Passwort lässt sich nicht wiederherstellen.
 - **Rechte**: `rustdesk.connect` zum Verbinden, `rustdesk.manage` für die Einstellung am Gerät. Jede geöffnete Verbindung steht im Activity Feed. Wer sich unbeaufsichtigt verbinden darf, bekommt dabei das Passwort des Geräts und könnte es sich merken. Nach einem Personalwechsel deshalb „Neues Passwort erzeugen“.
 - **Mac**: Bildschirmaufnahme und Bedienungshilfen muss jemand am Mac einmal selbst für RustDesk erlauben, das gibt macOS so vor.
 - **Linux**: nur mit grafischer Oberfläche und apt, dnf, yum oder zypper. Unter Wayland kann das System zusätzlich nach der Bildschirmfreigabe fragen.

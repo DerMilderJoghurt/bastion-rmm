@@ -228,7 +228,7 @@
         const run = $('[data-bulk-run]');
         run.classList.toggle('disabled', !n);
         if (!n) run.open = false;
-        run.querySelectorAll('[data-run]').forEach(b => b.disabled = !can[{ inventory: 'inventory', agentupdate: 'agentupdate', restart: 'power', shutdown: 'power' }[b.dataset.run]]);
+        run.querySelectorAll('[data-run]').forEach(b => b.disabled = !can[{ inventory: 'inventory', agentupdate: 'agentupdate', restart: 'power', shutdown: 'power', rdinstall: 'rustdesk', rdremove: 'rustdesk' }[b.dataset.run]]);
     }
 
     // Spaltenfilter: Werte der Spalte unter den übrigen Filtern, als Liste mit Kästchen.
@@ -492,8 +492,10 @@
         $('[data-bulk-run]').open = false;
         const op = b.dataset.run, n = selected.size;
         const q = { restart: `${n} ${n === 1 ? 'Gerät' : 'Geräte'} sofort neu starten? Angemeldete Benutzer verlieren nicht gespeicherte Daten.`,
-            shutdown: `${n} ${n === 1 ? 'Gerät' : 'Geräte'} sofort herunterfahren? Sie sind danach offline, bis jemand sie einschaltet.` }[op];
-        if (q && !await window.bastionConfirm(q, { danger: true, ok: op === 'restart' ? 'Neu starten' : 'Herunterfahren' })) return;
+            shutdown: `${n} ${n === 1 ? 'Gerät' : 'Geräte'} sofort herunterfahren? Sie sind danach offline, bis jemand sie einschaltet.`,
+            rdinstall: `RustDesk auf ${n === 1 ? 'dem markierten Gerät' : `${n} markierten Geräten`} installieren?`,
+            rdremove: `RustDesk von ${n === 1 ? 'dem markierten Gerät' : `${n} markierten Geräten`} entfernen? Betroffen ist nur, was Bastion installiert hat.` }[op];
+        if (q && !await window.bastionConfirm(q, { danger: op !== 'rdinstall', ok: { restart: 'Neu starten', shutdown: 'Herunterfahren', rdinstall: 'Installieren', rdremove: 'Entfernen' }[op] })) return;
         await bulk(op, {});
     }));
     $('[data-bulk-run] summary').addEventListener('click', e => { if (!selected.size) e.preventDefault(); });

@@ -46,13 +46,15 @@ public sealed class RustDeskModel(BastionDbContext db, RustDeskService rustDesk,
             _ when access == RustDeskRule.Off => ("Aus", "outline"),
             _ when !RustDeskService.Supports(agent) => ("Agent zu alt", "warn"),
             _ when row?.Choice == RustDeskService.Leave => ("Unberührt", "outline"),
-            RustDeskState.Ready when blocked is null => (row.Choice == RustDeskService.UseExisting ? "Vorhandenes in Nutzung" : "Bereit", "ok"),
+            _ when row is { Removing: true, State: not RustDeskState.Failed } => ("Wird entfernt", "info"),
+            _ when row is null or { Wanted: false, Removing: false, Choice: null, State: not RustDeskState.Present } => ("Nicht installiert", "outline"),
+            RustDeskState.Ready when blocked is null => (row!.Choice == RustDeskService.UseExisting ? "Vorhandenes in Nutzung" : "Bereit", "ok"),
             RustDeskState.Present => ("Bereits installiert", "info"),
             RustDeskState.Installing => ("Wird installiert", "info"),
             RustDeskState.Waiting => ("Wartet auf RustDesk", "warn"),
             RustDeskState.Unsupported => ("Nicht möglich", "warn"),
             RustDeskState.Failed => ("Fehler", "bad"),
-            _ => ("Offen", "outline"),
+            _ => ("Wartet auf Gerät", "outline"),
         };
         return new(agent.Id, agent.Hostname, agent.Site?.Customer?.Name ?? "Nicht zugeordnet", RustDeskRule.Label(access), row?.Access is not null, label, style, access == RustDeskRule.Off ? null : blocked, row?.RustDeskId,
             access != RustDeskRule.Off && (row?.State == RustDeskState.Present || row?.Choice is not null), tracker.IsConnected(agent.Id));
@@ -95,7 +97,7 @@ public sealed class RustDeskModel(BastionDbContext db, RustDeskService rustDesk,
     {
         if (choice is not (RustDeskService.TakeOver or RustDeskService.Leave)) return BadRequest();
         var rows = await db.RustDeskDevices.Where(r => ids.Contains(r.AgentId) && r.Choice != choice && (r.State == RustDeskState.Present || r.Choice != null)).ToListAsync(ct);
-        foreach (var row in rows) { row.Choice = choice; row.ExistingSecret = null; }
+        foreach (var row in rows) { row.Choice = choice; row.ExistingSecret = null; row.Removing = false; }
         await db.SaveChangesAsync(ct);
         var changed = rows.Select(r => r.AgentId).ToList();
         foreach (var agent in await db.Agents.AsNoTracking().Include(a => a.Site!.Customer).Where(a => changed.Contains(a.Id)).ToListAsync(ct))

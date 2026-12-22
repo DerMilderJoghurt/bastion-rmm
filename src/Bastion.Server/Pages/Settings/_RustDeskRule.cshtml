@@ -1,5 +1,5 @@
 @model Bastion.Server.RustDesk.RustDeskRule
-<label class="ui-switch"><span><strong>RustDesk benutzen</strong><span class="muted fine">Die Agents installieren RustDesk auf Windows, Macs und Linux mit grafischer Oberfläche. Beim Ausschalten deinstallieren sie es wieder, aber nur, wenn es von Bastion kam.</span></span>
+<label class="ui-switch"><span><strong>RustDesk benutzen</strong><span class="muted fine">Das Einschalten installiert noch nichts. RustDesk kommt erst auf ein Gerät, wenn du es dort im Menü „…“ installierst, oder für mehrere über „Ausführen“ in der Geräteliste. Beim Ausschalten wird es überall entfernt, wo Bastion es installiert hat.</span></span>
     <span class="asg-switch"><input type="checkbox" role="switch" name="enabled" value="true" checked="@Model.Enabled" data-rd-enabled /><span class="asg-switch-track"></span></span></label>
 <div data-rd-rest>
     <h3 class="ui-areas-title">Server</h3>

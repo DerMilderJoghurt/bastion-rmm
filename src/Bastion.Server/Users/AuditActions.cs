@@ -148,6 +148,8 @@ public static class AuditActions
         ["device.monitoring"] = "Überwachung geändert",
         ["settings.monitoring"] = "Einstellungen geändert",
         ["rustdesk.connect"] = "Mit RustDesk verbunden",
+        ["rustdesk.install"] = "RustDesk wird installiert",
+        ["rustdesk.remove"] = "RustDesk wird entfernt",
         ["rustdesk.access"] = "RustDesk-Zugriff geändert",
         ["rustdesk.takeover"] = "Vorhandenes RustDesk übernommen",
         ["rustdesk.existing"] = "Vorhandenes RustDesk wird genutzt",
