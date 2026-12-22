@@ -1,6 +1,7 @@
 @page "/groups/{id:guid}"
 @model Bastion.Server.Pages.Groups.DetailsModel
 @{
+    Layout = "_AdminLayout";
     ViewData["Title"] = Model.Group.Name;
     var dis = !Model.CanManage;
 }

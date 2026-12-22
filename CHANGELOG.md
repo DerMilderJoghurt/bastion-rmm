@@ -3,6 +3,13 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.37.0] - 2026-12-22
+
+### Geändert
+- Verwaltung mit Untermenü links: Eigene Felder, Benutzer, Gruppen & Rechte und Installations-Tokens teilen sich jetzt eine Seite „Verwaltung“ mit eigener Navigation. Es erscheinen nur Bereiche, für die das Recht besteht. Der Seitenkopf der Bereiche steht als Karte rechts daneben.
+- Profil oben rechts in der Kopfzeile: Initialen, Name und Rolle, Menü mit „Mein Konto“ und „Abmelden“. Unten in der Seitenleiste stehen nur noch „Agent installieren“ und die Version.
+- Seitenleiste größer und klarer gegliedert: breiter, größere Schrift und Symbole, Überpunkte mit farbigem Symbolfeld und Trennlinie, Unterpunkte eingerückt an einer Führungslinie.
+
 ## [0.36.0] - 2026-12-22
 
 ### Neu

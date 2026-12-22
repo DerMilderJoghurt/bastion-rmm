@@ -1650,3 +1650,57 @@ tbody tr.row-link button, tbody tr.row-link a, tbody tr.row-link input[type="che
 .cf-usage-scroll { max-height: 60vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
 .badge.cf-scope.customer { color: var(--brand-hi); }
 .badge.cf-scope.site { color: var(--warn, #d9a441); }
+
+/* ---------- 0.37.0: Profil oben rechts, Seitenleiste größer und klarer gegliedert, Verwaltung mit Untermenü ---------- */
+.profile-menu { margin-left: 4px; }
+.profile { display: flex; align-items: center; gap: 10px; padding: 4px 8px 4px 4px; border-radius: 10px; cursor: pointer; }
+.profile:hover, .profile-menu[open] .profile, .profile.active { background: var(--elevated); }
+.profile .avatar { width: 32px; height: 32px; border-radius: 8px; font-size: 12px; letter-spacing: .02em; }
+.profile .account-name { font-size: 13px; max-width: 180px; }
+.profile .account-role { font-size: 11px; }
+.profile-caret { width: 14px !important; height: 14px !important; color: var(--faint); }
+.profile-menu .menu-list { right: 0; left: auto; min-width: 200px; }
+.profile-menu form { margin: 0; }
+.profile-menu form .menu-item { width: 100%; }
+@media (max-width: 720px) { .profile .account-text, .profile-caret { display: none; } }
+
+html:not(.side-collapsed) .sidebar { width: 256px; }
+.side-nav { padding: 10px 12px 14px; }
+.nav-group { margin-bottom: 10px; }
+html:not(.side-collapsed) .nav-group + .nav-group { padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+button.nav-section {
+    height: 36px; font-size: 12px; font-weight: 700; letter-spacing: .06em; color: var(--muted); gap: 10px; margin-bottom: 4px;
+}
+button.nav-section:hover { color: var(--ink); background: color-mix(in srgb, var(--elevated) 50%, transparent); }
+.nav-section-icon { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--elevated); color: var(--brand-hi); }
+.nav-section-icon svg { width: 15px; height: 15px; }
+.nav-caret { width: 15px !important; height: 15px !important; }
+html:not(.side-collapsed) .nav-items { margin-left: 22px; padding-left: 10px; border-left: 1px solid var(--line); }
+.sidebar .side-nav a, .sidebar .nav-soon { height: 36px; font-size: 14px; gap: 11px; }
+.side-nav a, .nav-soon { padding-left: 12px; }
+.side-nav a svg, .nav-soon svg { width: 17px; height: 17px; }
+html:not(.side-collapsed) .side-nav a.active::before { left: -11px; height: 20px; }
+.recent-name { font-size: 13px; }
+.recent-sub { font-size: 11px; }
+.brand { height: 60px; }
+.brand-name { font-size: 15px; }
+.topbar { height: 60px; }
+.side-collapse { top: 68px; }
+
+.admin-title { margin: 0 0 16px; }
+.admin-grid { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 20px; align-items: start; }
+.admin-nav {
+    position: sticky; top: 80px; display: flex; flex-direction: column; gap: 2px; padding: 8px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow);
+}
+.admin-nav a { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 12px; border-radius: 8px; color: var(--muted); text-decoration: none; font-size: 13.5px; font-weight: 500; }
+.admin-nav a svg { width: 16px; height: 16px; color: var(--faint); }
+.admin-nav a:hover { color: var(--ink); background: color-mix(in srgb, var(--elevated) 60%, transparent); }
+.admin-nav a.active { color: var(--ink); background: var(--brand-soft); }
+.admin-nav a.active svg { color: var(--brand-hi); }
+.admin-main > .page-head { padding: 16px 18px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); align-items: center; }
+.admin-main > .page-head h1 { font-size: 20px; }
+@media (max-width: 900px) {
+    .admin-grid { grid-template-columns: 1fr; }
+    .admin-nav { position: static; flex-direction: row; flex-wrap: wrap; }
+}

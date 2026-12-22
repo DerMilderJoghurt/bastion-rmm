@@ -3,6 +3,13 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.37.0] - 2026-12-22
+
+### Changed
+- Administration with a submenu on the left: custom fields, users, groups & permissions and install tokens now share an "Administration" page with its own navigation. Only areas the user has permission for appear. The area header is shown as a card next to it.
+- Profile at the top right of the header: initials, name and role, with a menu for "My account" and "Sign out". The sidebar footer now only holds "Install agent" and the version.
+- Sidebar larger and more clearly structured: wider, larger text and icons, section headers with a coloured icon tile and divider, items indented along a guide line.
+
 ## [0.36.0] - 2026-12-22
 
 ### Added

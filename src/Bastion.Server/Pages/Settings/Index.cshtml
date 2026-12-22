@@ -2,15 +2,16 @@
 @model Bastion.Server.Pages.Settings.IndexModel
 @using Bastion.Server.CustomFields
 @{
-    ViewData["Title"] = "Einstellungen";
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Eigene Felder";
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
     string TargetText(Bastion.Server.Data.CustomFieldEntity f) => f.Target == "device" && f.Platform is not ("all" or "") ? CustomFieldRules.Platforms[f.Platform] : CustomFieldRules.Targets[f.Target];
 }
 
 <div class="page-head">
     <div>
-        <h1>Einstellungen</h1>
-        <p class="summary">Globale Einstellungen für alle Kunden und Geräte.</p>
+        <h1>Eigene Felder</h1>
+        <p class="summary">Globale Felder für Kunden, Standorte und Geräte.</p>
     </div>
     <div class="head-actions">
         <button type="button" class="button secondary" data-cat-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Kategorie</button>
@@ -18,9 +19,6 @@
     </div>
 </div>
 
-<nav class="tabs">
-    <a href="/settings" class="active">@Html.Raw(Ico("M4 6h16M4 12h16M4 18h10")) Eigene Felder</a>
-</nav>
 <p class="section-intro muted">Eigene Felder legst du hier global an, auf Wunsch mit Standardwert. Kunde, Standort oder Gerät können den Wert selbst festlegen; der genauere gewinnt: Gerät vor Standort vor Kunde vor Standardwert. Zuweisungs-Regeln filtern nach dem wirksamen Wert.</p>
 
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }

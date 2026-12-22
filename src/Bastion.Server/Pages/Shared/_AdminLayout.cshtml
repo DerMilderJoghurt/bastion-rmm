@@ -1,0 +1,32 @@
+@inject Bastion.Server.Users.UserAccess UserAccessService
+@using Bastion.Server.Users
+@{
+    // Verwaltung mit Untermenü links (ab 0.37.0). Nur Bereiche, die es in Bastion gibt.
+    Layout = "_Layout";
+    var access = await UserAccessService.GetAsync();
+    var path = Context.Request.Path.Value ?? "/";
+    string Active(params string[] prefixes) => prefixes.Any(p => path.StartsWith(p, StringComparison.OrdinalIgnoreCase)) ? "active" : "";
+    static string Icon(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    var items = new (string Title, string Href, string Icon, string Active, bool Show)[]
+    {
+        ("Eigene Felder", "/settings", "M4 6h16M4 12h16M4 18h10", Active("/settings"), access.HasGlobal(Permissions.CustomFieldsManage)),
+        ("Benutzer", "/users", "M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3", Active("/users"), access.HasGlobal(Permissions.UsersView)),
+        ("Gruppen & Rechte", "/groups", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z", Active("/groups"), access.HasGlobal(Permissions.UsersView)),
+        ("Installations-Tokens", "/install-tokens", "M21 2l-2 2M15.5 7.5l3 3L22 7l-3-3M11.4 11.6a5 5 0 1 1-7 7 5 5 0 0 1 7-7zM11.4 11.6L15.5 7.5", Active("/install-tokens"), access.HasAny(Permissions.TokensView)),
+    };
+}
+<div class="admin-shell">
+    <h1 class="admin-title">Verwaltung</h1>
+    <div class="admin-grid">
+        <nav class="admin-nav" aria-label="Verwaltung">
+            @foreach (var i in items.Where(i => i.Show))
+            {
+                <a class="@i.Active" href="@i.Href">@Html.Raw(Icon(i.Icon))<span>@i.Title</span></a>
+            }
+        </nav>
+        <div class="admin-main">
+            @RenderBody()
+        </div>
+    </div>
+</div>
+@section Head { @await RenderSectionAsync("Head", required: false) }
