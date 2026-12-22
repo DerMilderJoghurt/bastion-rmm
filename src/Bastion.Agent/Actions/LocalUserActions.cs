@@ -20,6 +20,10 @@ public static partial class LocalUserActions
     [GeneratedRegex(@"^[^""/\\\[\]:;|=,+*?<>@\x00-\x1f]{1,20}$")] private static partial Regex WindowsName();
     [GeneratedRegex(@"^[a-z_][a-z0-9_-]{0,31}$")] private static partial Regex UnixName();
     [GeneratedRegex(@"^[^""/\\\[\]:;|=,+*?<>@\x00-\x1f]{1,64}$")] private static partial Regex AdName();
+    // Proxmox-Benutzer: name@realm.
+    [GeneratedRegex(@"^[A-Za-z0-9._-]{1,64}@[A-Za-z0-9._-]{1,32}$")] private static partial Regex PveName();
+    public static readonly string[] PveOps = ["password", "enable", "disable", "delete"];
+    private const string Pvesh = "/usr/bin/pvesh";
 
     private const string AdList = """
         Import-Module ActiveDirectory
@@ -153,7 +157,17 @@ public static partial class LocalUserActions
             return Ok(new LocalUsersDto("local", null, raw.OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase).ToList()));
         }
         if (OperatingSystem.IsLinux())
-            return Ok(new LocalUsersDto("local", null, LinuxList(File.ReadAllLines("/etc/passwd"), SafeRead("/etc/group"), SafeRead("/etc/shadow"), LastLogins())));
+        {
+            var list = LinuxList(File.ReadAllLines("/etc/passwd"), SafeRead("/etc/group"), SafeRead("/etc/shadow"), LastLogins());
+            // Proxmox VE: zusätzlich die Benutzer der Proxmox-Oberfläche (pam, pve, ldap …).
+            if (File.Exists(Pvesh))
+            {
+                var (uc, users) = Run(Pvesh, ["get", "/access/users", "--output-format", "json"], null);
+                var (ac, acl) = Run(Pvesh, ["get", "/access/acl", "--output-format", "json"], null);
+                if (uc == 0) list.AddRange(PveList(users, ac == 0 ? acl : "[]"));
+            }
+            return Ok(new LocalUsersDto("local", null, list));
+        }
         return new AgentActionResult(false, "Lokale Benutzer gibt es bisher unter Windows und Linux.");
     }
 
@@ -182,7 +196,10 @@ public static partial class LocalUserActions
 
     private static string[] SafeRead(string path) { try { return File.ReadAllLines(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; } }
 
-    /// <summary>Linux: Benutzer mit UID ab 1000 (ohne nobody), Admin = Mitglied von sudo, wheel oder admin.</summary>
+    /// <summary>
+    /// Linux: root und Benutzer mit UID ab 1000 (ohne nobody), Admin = Mitglied von sudo, wheel oder admin.
+    /// root zählt als integriertes Konto (immer Admin, nicht löschbar). Auf Servern wie Proxmox ist es oft das einzige Konto.
+    /// </summary>
     internal static List<LocalUserDto> LinuxList(string[] passwd, string[] group, string[] shadow, IReadOnlyDictionary<string, DateTimeOffset> lastLogins)
     {
         var admins = new HashSet<string>(StringComparer.Ordinal);
@@ -199,17 +216,79 @@ public static partial class LocalUserActions
         foreach (var line in passwd)
         {
             var f = line.Split(':');
-            if (f.Length < 7 || !int.TryParse(f[2], out var uid) || uid < 1000 || uid >= 60000) continue;
+            if (f.Length < 7 || !int.TryParse(f[2], out var uid) || (uid != 0 && (uid < 1000 || uid >= 60000))) continue;
             shadows.TryGetValue(f[0], out var sh);
             var locked = sh is not null && sh[1].StartsWith('!');
             var noLogin = f[6].EndsWith("nologin", StringComparison.Ordinal) || f[6].EndsWith("/false", StringComparison.Ordinal);
             DateTimeOffset? changed = sh is not null && long.TryParse(sh[2], out var days) && days > 0 ? DateTimeOffset.UnixEpoch.AddDays(days) : null;
             var gecos = f[4].Split(',')[0];
-            list.Add(new LocalUserDto(f[0], gecos.Length > 0 ? gecos : null, !locked && !noLogin, admins.Contains(f[0]) || adminGids.Contains(f[3]),
-                false, changed, lastLogins.TryGetValue(f[0], out var ll) ? ll : null, null,
+            list.Add(new LocalUserDto(f[0], gecos.Length > 0 ? gecos : null, !locked && !noLogin, uid == 0 || admins.Contains(f[0]) || adminGids.Contains(f[3]),
+                uid == 0, changed, lastLogins.TryGetValue(f[0], out var ll) ? ll : null, null,
                 NeverExpires: sh is null || sh.Length < 5 || sh[4].Length == 0 || sh[4] == "-1" || (int.TryParse(sh[4], out var max) && max >= 99999)));
         }
         return list.OrderBy(u => u.Name, StringComparer.Ordinal).ToList();
+    }
+
+    private sealed record PveUser(string? Userid, JsonElement Enable, string? Firstname, string? Lastname, string? Comment, string? Groups, long Expire);
+    private sealed record PveAcl(string? Path, string? Roleid, string? Type, string? Ugid);
+
+    /// <summary>
+    /// Benutzer der Proxmox-Oberfläche aus „pvesh get /access/users“. Admin = Rolle Administrator auf „/“
+    /// (für den Benutzer selbst oder eine seiner Gruppen). root@pam ist das integrierte Konto.
+    /// </summary>
+    internal static List<LocalUserDto> PveList(string usersJson, string aclJson)
+    {
+        // Run liefert stdout und stderr zusammen: nur den JSON-Teil nehmen.
+        static string Json(string text) { var a = text.IndexOf('['); var b = text.LastIndexOf(']'); return a >= 0 && b > a ? text[a..(b + 1)] : "[]"; }
+        usersJson = Json(usersJson); aclJson = Json(aclJson);
+        List<PveUser> users; List<PveAcl> acl;
+        try
+        {
+            users = JsonSerializer.Deserialize<List<PveUser>>(usersJson, JsonSerializerOptions.Web) ?? [];
+            acl = JsonSerializer.Deserialize<List<PveAcl>>(aclJson, JsonSerializerOptions.Web) ?? [];
+        }
+        catch (JsonException) { return []; }
+        var adminUsers = acl.Where(a => a.Path == "/" && a.Roleid == "Administrator" && a.Type == "user").Select(a => a.Ugid).ToHashSet(StringComparer.Ordinal);
+        var adminGroups = acl.Where(a => a.Path == "/" && a.Roleid == "Administrator" && a.Type == "group").Select(a => a.Ugid).ToHashSet(StringComparer.Ordinal);
+        var list = new List<LocalUserDto>();
+        foreach (var u in users)
+        {
+            if (u.Userid is null || !PveName().IsMatch(u.Userid)) continue;
+            // enable fehlt = aktiv; Proxmox liefert 0/1 als Zahl (ältere Versionen auch als Text).
+            var enabled = u.Enable.ValueKind switch
+            {
+                JsonValueKind.Number => u.Enable.GetInt32() != 0,
+                JsonValueKind.String => u.Enable.GetString() != "0",
+                JsonValueKind.False => false,
+                _ => true,
+            };
+            var expired = u.Expire > 0 && DateTimeOffset.FromUnixTimeSeconds(u.Expire) < DateTimeOffset.UtcNow;
+            var full = $"{u.Firstname} {u.Lastname}".Trim();
+            var groups = (u.Groups ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
+            var root = u.Userid == "root@pam";
+            list.Add(new LocalUserDto(u.Userid, full.Length > 0 ? full : null, enabled && !expired,
+                root || adminUsers.Contains(u.Userid) || groups.Any(adminGroups.Contains), root, null, null,
+                string.IsNullOrWhiteSpace(u.Comment) ? null : u.Comment.Trim(), Source: "pve"));
+        }
+        return list.OrderBy(u => u.Name, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>Proxmox-Benutzer ändern. Kennwörter nur im Realm pve (pam = Linux-Konto, ldap/ad = Verzeichnis).</summary>
+    private static string? PveAction(Dictionary<string, string> env)
+    {
+        var name = env["name"];
+        string? Step(string[] a)
+        {
+            var (code, output) = Run(Pvesh, a, null);
+            return code == 0 ? null : $"pvesh meldet Fehler {code}: {output.Trim()}";
+        }
+        return env["op"] switch
+        {
+            "password" => Step(["set", "/access/password", "--userid", name, "--password", env["password"]]),
+            "enable" => Step(["set", $"/access/users/{name}", "--enable", "1"]),
+            "disable" => Step(["set", $"/access/users/{name}", "--enable", "0"]),
+            _ => Step(["delete", $"/access/users/{name}"]),
+        };
     }
 
     /// <summary>Letzte Anmeldung aus lastlog2 bzw. lastlog (falls vorhanden).</summary>
@@ -236,10 +315,29 @@ public static partial class LocalUserActions
         var op = Arg(args, "op");
         if (!(ad ? AdOps : Ops).Contains(op) || (op == "unlock" && !ad)) return ad ? "Diese Aktion gibt es für AD-Benutzer nicht." : "Unbekannte Aktion.";
         var name = Arg(args, "name").Trim();
+        if (!windows && !ad && name.Contains('@'))
+        {
+            if (!PveName().IsMatch(name)) return "Ungültiger Benutzername.";
+            if (!PveOps.Contains(op)) return "Diese Aktion gibt es für Proxmox-Benutzer nicht.";
+            if (name == "root@pam" && op is "delete" or "disable") return "root@pam lässt sich nicht löschen oder deaktivieren.";
+            if (op == "password" && !name.EndsWith("@pve", StringComparison.Ordinal))
+                return name.EndsWith("@pam", StringComparison.Ordinal)
+                    ? "Das Kennwort von pam-Benutzern ist das Kennwort des Linux-Kontos. Bitte dort zurücksetzen."
+                    : "Kennwörter lassen sich nur für Benutzer im Realm pve setzen.";
+            env["op"] = op; env["name"] = name; env["pve"] = "1";
+            if (op == "password")
+            {
+                var pw = Arg(args, "password");
+                if (pw.Length is < 5 or > MaxPassword || pw.Any(char.IsControl)) return "Das Kennwort muss 5 bis 127 Zeichen lang sein und darf keine Steuerzeichen enthalten.";
+                env["password"] = pw;
+            }
+            return null;
+        }
         var valid = ad ? AdName().IsMatch(name) : windows ? WindowsName().IsMatch(name) : UnixName().IsMatch(name);
         if (!valid || (windows && name.Trim('.', ' ').Length == 0)) return "Ungültiger Benutzername.";
         if (op == "delete" && (name.Equals("root", StringComparison.Ordinal) || name.Equals("Administrator", StringComparison.OrdinalIgnoreCase)))
             return "Dieses Konto lässt sich nicht löschen.";
+        if (!windows && !ad && op == "admin" && name.Equals("root", StringComparison.Ordinal)) return "root hat immer Admin-Rechte.";
         env["op"] = op; env["name"] = name;
         if (op is "create" or "password")
         {
@@ -274,7 +372,7 @@ public static partial class LocalUserActions
         }
         else
         {
-            var failed = LinuxAction(env);
+            var failed = env.ContainsKey("pve") ? PveAction(env) : LinuxAction(env);
             if (failed is not null) return new AgentActionResult(false, failed);
         }
         var name = env["name"];

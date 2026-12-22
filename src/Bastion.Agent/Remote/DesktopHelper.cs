@@ -415,6 +415,12 @@ internal sealed class HelperSession(
             case RemoteDesktopProtocol.TypeText:
                 input.TypeText(Text(m));
                 break;
+            case RemoteDesktopProtocol.TypeKeys:
+            {
+                var text = Text(m);
+                input.TypeKeys(text.Length > RemoteDesktopProtocol.MaxTypeKeysChars ? text[..RemoteDesktopProtocol.MaxTypeKeysChars] : text);
+                break;
+            }
             case RemoteDesktopProtocol.ClipboardSet when clipboard is not null:
                 clipboard.SetText(Text(m));
                 _clipboardSeq = clipboard.Sequence; // eigene Änderung nicht zurückschicken

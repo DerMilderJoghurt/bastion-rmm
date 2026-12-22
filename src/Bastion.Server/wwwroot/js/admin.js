@@ -77,6 +77,7 @@
             const tr = el('tr');
             const name = el('td');
             name.append(el('span', 'sw-name', u.name));
+            if (u.source === 'pve') name.append(' ', el('span', 'badge brand', 'Proxmox'));
             if (u.builtIn) name.append(' ', el('span', 'badge warn', 'Built-in'));
             if (u.neverExpires) name.append(' ', el('span', 'badge', 'Kennwort läuft nie ab'));
             if (u.description) name.title = u.description;
@@ -86,11 +87,12 @@
             const admin = el('td');
             if (u.admin) admin.append(el('span', 'badge brand', mode === 'ad' ? 'Domänen-Admin' : 'Admin')); else admin.textContent = '—';
             const act = el('td', 'live-actions');
-            if (can.password) act.append(iconButton('Kennwort zurücksetzen', Icons.key, () => openDialog('password', u)));
+            const pve = u.source === 'pve';
+            if (can.password && (!pve || u.name.endsWith('@pve'))) act.append(iconButton('Kennwort zurücksetzen', Icons.key, () => openDialog('password', u)));
             if (mode === 'ad' && can.password && u.locked) act.append(iconButton('Entsperren', Icons.unlock, () => userOp(u, 'unlock')));
-            if (mode === 'local' && can.manage)
+            if (mode === 'local' && can.manage && !pve && !(u.builtIn && os !== 'windows'))
                 act.append(iconButton(u.admin ? 'Admin-Rechte entziehen' : 'Admin-Rechte geben', Icons.crown, () => userOp(u, 'admin', { admin: u.admin ? 'false' : 'true' }), u.admin ? 'on' : ''));
-            if (can.manage || (mode === 'ad' && can.password))
+            if ((can.manage || (mode === 'ad' && can.password)) && !(pve && u.builtIn))
                 act.append(u.enabled ? iconButton('Deaktivieren', Icons.stop, () => userOp(u, 'disable'), 'danger') : iconButton('Aktivieren', Icons.start, () => userOp(u, 'enable')));
             if (mode === 'local' && can.manage && !u.builtIn) act.append(iconButton('Löschen', Icons.trash, () => userOp(u, 'delete'), 'danger'));
             tr.append(name, td(u.fullName, 'muted'));
@@ -102,7 +104,8 @@
     async function userOp(u, op, extra = {}) {
         const text = {
             disable: `„${u.name}“ deaktivieren? Der Benutzer kann sich danach nicht mehr anmelden.`,
-            delete: `Benutzer „${u.name}“ löschen? Das lässt sich nicht rückgängig machen. Der Benutzerordner bleibt erhalten.`,
+            delete: u.source === 'pve' ? `Proxmox-Benutzer „${u.name}“ löschen? Das lässt sich nicht rückgängig machen.`
+                : `Benutzer „${u.name}“ löschen? Das lässt sich nicht rückgängig machen. Der Benutzerordner bleibt erhalten.`,
             admin: u.admin ? `„${u.name}“ die Admin-Rechte entziehen?` : `„${u.name}“ Admin-Rechte geben?`,
         }[op];
         if (text && !await bastionConfirm(text)) return;
@@ -131,6 +134,10 @@
         dialog.querySelector('[data-user-name-field]').hidden = !create;
         dialog.querySelector('[data-user-full-field]').hidden = !create;
         dialog.querySelector('[data-user-admin-field]').hidden = !create;
+        // Proxmox-Benutzer kennen keinen Kennwortablauf.
+        const pve = u?.source === 'pve';
+        form.neverexpires.closest('label').hidden = pve;
+        form.mustchange.closest('label').hidden = pve;
         form.name.required = create;
         form.name.maxLength = os === 'windows' ? 20 : 32;
         dialog.querySelector('[data-user-submit]').textContent = create ? 'Benutzer anlegen' : 'Kennwort setzen';
@@ -170,7 +177,7 @@
             if (create) create.hidden = mode !== 'local' || !can.manage;
             $('[data-users-hint]').textContent = mode === 'ad'
                 ? `Domänencontroller: Benutzer der Domäne ${r.data.domain || ''}. Kennwörter zurücksetzen, Konten entsperren, aktivieren und deaktivieren.`
-                : os === 'windows' ? 'Lokale Benutzer des Geräts.' : 'Benutzer des Geräts mit UID ab 1000 (Systemkonten ausgeblendet).';
+                : os === 'windows' ? 'Lokale Benutzer des Geräts.' : (users.some(u => u.source === 'pve') ? 'root und Benutzer des Geräts mit UID ab 1000 (übrige Systemkonten ausgeblendet) sowie die Benutzer der Proxmox-Oberfläche.' : 'root und Benutzer des Geräts mit UID ab 1000 (übrige Systemkonten ausgeblendet).');
             if (r.online === false) {
                 const at = r.at ? new Date(r.at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '?';
                 setState(`Offline · Stand der Inventarisierung vom ${at}`, 'offline');

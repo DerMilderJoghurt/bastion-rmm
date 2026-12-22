@@ -98,6 +98,15 @@ public static class RemoteDesktopProtocol
     /// <summary>Gerät sperren (Windows: LockWorkStation, Win+L lässt sich nicht per Eingabe auslösen).</summary>
     public const byte LockScreen = 0x1F;
 
+    /// <summary>
+    /// Text als echte Tastenanschläge tippen (Scancodes nach dem Tastaturlayout des Geräts, mit Umschalt/AltGr):
+    /// UTF-8-Text. Für Fenster, die keine Unicode-Eingaben annehmen, z. B. eine Hyper-V-Konsole (vmconnect).
+    /// </summary>
+    public const byte TypeKeys = 0x20;
+
+    /// <summary>Höchstlänge für Text, der als Tastenanschläge getippt wird (Zeichen).</summary>
+    public const int MaxTypeKeysChars = 10_000;
+
     /// <summary>Höchstlänge für Zwischenablage und getippten Text (Zeichen).</summary>
     public const int MaxClipboardChars = 256 * 1024;
 

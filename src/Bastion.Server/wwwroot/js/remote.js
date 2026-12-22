@@ -11,7 +11,7 @@
         FrameAck: 0x10, MouseMove: 0x11, MouseButton: 0x12, MouseWheel: 0x13,
         Key: 0x14, CtrlAltDel: 0x15, Settings: 0x16, RefreshFull: 0x17,
         ClipboardSet: 0x18, TypeText: 0x19, SelectMonitor: 0x1A, SetResolution: 0x1B,
-        Declutter: 0x1C, SelectSession: 0x1D, ClipboardSync: 0x1E, LockScreen: 0x1F,
+        Declutter: 0x1C, SelectSession: 0x1D, ClipboardSync: 0x1E, LockScreen: 0x1F, TypeKeys: 0x20,
     };
     const MaxText = 256 * 1024;
 
@@ -608,6 +608,27 @@
             canvas.focus();
         });
     }
+    // ---- Zwischenablage als Tastenanschläge (z. B. Hyper-V-Konsole, die keine Unicode-Eingaben annimmt) ----
+    const MaxKeys = 10000;
+    function typeKeys(text) {
+        text = text.replace(/\r\n?/g, '\n');
+        if (text.length > MaxKeys) { toast(`Höchstens ${MaxKeys.toLocaleString('de-DE')} Zeichen`); return false; }
+        sendText(T.TypeKeys, text);
+        toast(`${text.length.toLocaleString('de-DE')} Zeichen werden als Tastenanschläge getippt`);
+        canvas.focus();
+        return true;
+    }
+    $('[data-remote-typekeys]')?.addEventListener('click', async () => {
+        const text = await localClipboard();
+        if (text) { typeKeys(text); return; }
+        // Ohne Leserecht auf die Zwischenablage (oder wenn sie leer ist) den Dialog zum Einfügen öffnen.
+        $('[data-remote-text]')?.click();
+    });
+    textDialog?.querySelector('[data-remote-text-keys]')?.addEventListener('click', () => {
+        const input = textDialog.querySelector('[data-remote-text-input]');
+        if (!input.value) return;
+        if (typeKeys(input.value)) textDialog.close();
+    });
     $('[data-remote-lock]')?.addEventListener('click', () => { simple(T.LockScreen); toast('Gerät wird gesperrt'); });
 
     // ---- Einstellungen ----

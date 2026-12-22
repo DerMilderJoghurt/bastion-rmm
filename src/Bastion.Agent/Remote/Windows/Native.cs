@@ -271,6 +271,22 @@ internal static class Native
 
     // ---- Tippen, Sperren ----
     public const uint KEYEVENTF_UNICODE = 0x0004;
+    public const uint MAPVK_VK_TO_VSC = 0, MAPVK_VK_TO_CHAR = 2;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern short VkKeyScanExW(char ch, IntPtr layout);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern uint MapVirtualKeyExW(uint code, uint mapType, IntPtr layout);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetKeyboardLayout(uint threadId);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
     public const ushort VK_RETURN = 0x0D, VK_TAB = 0x09;
     [DllImport("user32.dll", SetLastError = true)] public static extern bool LockWorkStation();
 

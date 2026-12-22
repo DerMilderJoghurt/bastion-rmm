@@ -3,6 +3,14 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.35.0] - 2026-12-22
+
+### Neu
+- Benutzer-Reiter unter Linux: root steht jetzt in der Liste (integriertes Konto, immer Admin, nicht löschbar). Bisher fehlten Server ohne Konto ab UID 1000 ganz.
+- Proxmox-Hosts zeigen zusätzlich die Benutzer der Proxmox-Oberfläche (z. B. name@pve, name@pam) mit Kennzeichen „Proxmox“. Admin = Rolle Administrator auf „/“ (direkt oder über eine Gruppe). Aktivieren, Deaktivieren und Löschen gehen per pvesh, das Kennwort lässt sich für Benutzer im Realm pve setzen. root@pam lässt sich weder löschen noch deaktivieren.
+- Fernwartung: neuer Knopf „Zwischenablage als Tastenanschläge tippen“ und im Dialog „Text senden“ die Schaltfläche „Als Tastenanschläge“. Der Agent drückt echte Tasten nach dem Tastaturlayout des Geräts (mit Umschalt und AltGr), damit der Text auch in einer Hyper-V-Konsole (vmconnect) ankommt. Höchstens 10.000 Zeichen.
+- Proxmox-VM-Konsole: derselbe Knopf tippt die Zwischenablage per VNC in die VM. Ohne Leserecht auf die Zwischenablage öffnet sich ein Feld zum Einfügen.
+
 ## [0.34.0] - 2026-12-22
 
 ### Neu

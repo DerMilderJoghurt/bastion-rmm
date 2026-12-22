@@ -30,6 +30,9 @@ public interface IInputInjector
     /// <summary>Tippt Text als Unicode-Zeichen (unabhängig vom Tastaturlayout).</summary>
     void TypeText(string text) { }
 
+    /// <summary>Tippt Text als echte Tastenanschläge nach dem Tastaturlayout des Geräts (z. B. für VM-Konsolen).</summary>
+    void TypeKeys(string text) => TypeText(text);
+
     /// <summary>Sperrt das Gerät. Liefert false, wenn das nicht geht.</summary>
     bool LockScreen() => false;
 }

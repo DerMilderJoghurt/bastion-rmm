@@ -258,9 +258,13 @@ public sealed record VmDetailDto(VmDto Vm, string? GuestOs, string? GuestName, i
     string? AutoStart, int Processors, long MemoryStartup, bool DynamicMemory, long MemoryMin, long MemoryMax,
     IReadOnlyList<VmNetworkDto> Network, IReadOnlyList<VmDiskDto> Disks, IReadOnlyList<VmCheckpointDto> Checkpoints);
 
-/// <summary>Lokaler Benutzer des Betriebssystems. Zeiten in UTC, null = unbekannt bzw. nie.</summary>
+/// <summary>
+/// Lokaler Benutzer des Betriebssystems. Zeiten in UTC, null = unbekannt bzw. nie.
+/// Source: null = Betriebssystem, "pve" = Benutzer der Proxmox-Oberfläche (Name mit Realm, z. B. max@pve; ab 0.35.0).
+/// </summary>
 public sealed record LocalUserDto(string Name, string? FullName, bool Enabled, bool Admin, bool BuiltIn, DateTimeOffset? PasswordChanged,
-    DateTimeOffset? LastLogon, string? Description, bool Locked = false, string? Container = null, bool NeverExpires = false);
+    DateTimeOffset? LastLogon, string? Description, bool Locked = false, string? Container = null, bool NeverExpires = false,
+    string? Source = null);
 
 /// <summary>Antwort auf <see cref="AgentActions.LocalUsers"/>. Mode: local oder ad (Domänencontroller: AD-Benutzer der Domäne).</summary>
 public sealed record LocalUsersDto(string Mode, string? Domain, IReadOnlyList<LocalUserDto> Users);

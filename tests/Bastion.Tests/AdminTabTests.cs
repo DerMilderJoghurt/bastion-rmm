@@ -23,7 +23,7 @@ public class AdminTabTests
     {
         Assert.NotNull(LocalUserActions.Validate(A(("op", "password"), ("name", "max"), ("password", "")), false, out _));
         Assert.NotNull(LocalUserActions.Validate(A(("op", "password"), ("name", "max"), ("password", "a\nb")), false, out _));
-        Assert.Null(LocalUserActions.Validate(A(("op", "create"), ("name", "max"), ("password", "Geheim-123"), ("admin", "1"), ("mustchange", "1")), false, out var env));
+        Assert.Null(LocalUserActions.Validate(A(("op", "create"), ("name", "max"), ("password", "Muster-Pass-1"), ("admin", "1"), ("mustchange", "1")), false, out var env));
         Assert.Equal("1", env["admin"]);
         Assert.Equal("1", env["mustchange"]);
         Assert.NotNull(LocalUserActions.Validate(A(("op", "create"), ("name", "max"), ("password", "x"), ("fullname", "a:b")), false, out _));
@@ -40,12 +40,49 @@ public class AdminTabTests
         var group = new[] { "sudo:x:27:max", "max:x:1000:" };
         var shadow = new[] { "max:$6$abc:20000:0:99999:7:::", "svc:!:19000::::::" };
         var list = LocalUserActions.LinuxList(passwd, group, shadow, new Dictionary<string, DateTimeOffset>());
-        Assert.Equal(["max", "svc"], list.Select(u => u.Name));
+        Assert.Equal(["max", "root", "svc"], list.Select(u => u.Name));
         Assert.True(list[0].Admin);
         Assert.True(list[0].Enabled);
+        Assert.False(list[0].BuiltIn);
         Assert.Equal("Max Muster", list[0].FullName);
         Assert.Equal(DateTimeOffset.UnixEpoch.AddDays(20000), list[0].PasswordChanged);
-        Assert.False(list[1].Enabled);
+        Assert.True(list[1].BuiltIn);
+        Assert.True(list[1].Admin);
+        Assert.False(list[2].Enabled);
+    }
+
+    [Fact]
+    public void Users_PveList()
+    {
+        var users = """
+            [{"userid":"root@pam","enable":1,"expire":0,"firstname":"","lastname":""},
+             {"userid":"max@pve","enable":1,"expire":0,"firstname":"Max","lastname":"Muster","groups":"admins","comment":"Technik"},
+             {"userid":"alt@pve","enable":0,"expire":0},
+             {"userid":"bad user@pve","enable":1}]
+            """;
+        var acl = """[{"path":"/","roleid":"Administrator","type":"group","ugid":"admins","propagate":1}]""";
+        var list = LocalUserActions.PveList("Warnung: irgendwas\n" + users, acl);
+        Assert.Equal(["alt@pve", "max@pve", "root@pam"], list.Select(u => u.Name));
+        Assert.All(list, u => Assert.Equal("pve", u.Source));
+        Assert.False(list[0].Enabled);
+        Assert.True(list[1].Admin);
+        Assert.Equal("Max Muster", list[1].FullName);
+        Assert.True(list[2].BuiltIn);
+        Assert.Empty(LocalUserActions.PveList("kaputt", "[]"));
+    }
+
+    [Theory]
+    [InlineData("max@pve", "password", true)]
+    [InlineData("max@pam", "password", false)]
+    [InlineData("max@pve", "admin", false)]
+    [InlineData("root@pam", "delete", false)]
+    [InlineData("root@pam", "disable", false)]
+    [InlineData("max@pve", "delete", true)]
+    [InlineData("root", "admin", false)]
+    public void Users_PveValidate(string name, string op, bool ok)
+    {
+        var args = new Dictionary<string, string> { ["op"] = op, ["name"] = name, ["password"] = "Muster-Pass-1" };
+        Assert.Equal(ok, LocalUserActions.Validate(args, windows: false, out _) is null);
     }
 
     [Fact]

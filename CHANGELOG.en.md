@@ -3,6 +3,14 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.35.0] - 2026-12-22
+
+### Added
+- Users tab on Linux: root is now listed (built-in account, always admin, cannot be deleted). Servers without accounts from UID 1000 used to show an empty list.
+- Proxmox hosts additionally list the users of the Proxmox web interface (e.g. name@pve, name@pam), marked "Proxmox". Admin = Administrator role on "/" (directly or via a group). Enable, disable and delete use pvesh; passwords can be set for users in the pve realm. root@pam cannot be deleted or disabled.
+- Remote control: new button "Type clipboard as keystrokes" and an "As keystrokes" option in the send-text dialog. The agent presses real keys according to the device's keyboard layout (with Shift and AltGr), so the text also reaches a Hyper-V console (vmconnect). Up to 10,000 characters.
+- Proxmox VM console: the same button types the clipboard into the VM via VNC. Without clipboard read permission a field opens to paste the text.
+
 ## [0.34.0] - 2026-12-22
 
 ### Added

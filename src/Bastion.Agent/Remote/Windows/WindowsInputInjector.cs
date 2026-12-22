@@ -72,6 +72,57 @@ public sealed class WindowsInputInjector : IInputInjector
         }
     }
 
+    /// <summary>
+    /// Tippt Text als Scancodes nach dem Layout des Vordergrundfensters, Umschalt/Strg/Alt (AltGr) werden mitgedrückt.
+    /// Programme wie vmconnect leiten nur solche Tastenanschläge an die VM weiter, Unicode-Eingaben kommen dort nicht an.
+    /// Zeichen, die das Layout nicht kennt, gehen als Unicode raus. Pausen zwischen den Zeichen, damit nichts verloren geht.
+    /// </summary>
+    public void TypeKeys(string text)
+    {
+        var thread = Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out _);
+        var layout = Native.GetKeyboardLayout(thread);
+        foreach (var c in text)
+        {
+            if (c == '\r') continue;
+            var inputs = new List<Native.INPUT>(10);
+            if (c is '\n' or '\t')
+                Press(inputs, Native.MapVirtualKeyExW(c == '\n' ? Native.VK_RETURN : Native.VK_TAB, Native.MAPVK_VK_TO_VSC, layout), []);
+            else
+            {
+                var r = Native.VkKeyScanExW(c, layout);
+                var vk = (uint)(r & 0xFF);
+                var scan = r == -1 ? 0 : Native.MapVirtualKeyExW(vk, Native.MAPVK_VK_TO_VSC, layout);
+                if (scan == 0)
+                {
+                    inputs.Add(KeyInput(0, c, Native.KEYEVENTF_UNICODE));
+                    inputs.Add(KeyInput(0, c, Native.KEYEVENTF_UNICODE | Native.KEYEVENTF_KEYUP));
+                }
+                else
+                {
+                    var shift = (r >> 8) & 0xFF;
+                    var mods = new List<ushort>(3);
+                    if ((shift & 2) != 0) mods.Add(0x1D); // Strg (bei AltGr zusammen mit Alt)
+                    if ((shift & 4) != 0) mods.Add(0x38); // Alt
+                    if ((shift & 1) != 0) mods.Add(0x2A); // Umschalt
+                    Press(inputs, scan, mods);
+                    // Tottasten (^, ´, `) brauchen ein Leerzeichen, damit das Zeichen selbst erscheint.
+                    if ((Native.MapVirtualKeyExW(vk, Native.MAPVK_VK_TO_CHAR, layout) & 0x80000000) != 0)
+                        Press(inputs, 0x39, []);
+                }
+            }
+            Native.SendInput((uint)inputs.Count, inputs.ToArray(), InputSize);
+            Thread.Sleep(8);
+        }
+    }
+
+    private static void Press(List<Native.INPUT> inputs, uint scan, IReadOnlyList<ushort> mods)
+    {
+        foreach (var m in mods) inputs.Add(KeyInput(0, m, Native.KEYEVENTF_SCANCODE));
+        inputs.Add(KeyInput(0, (ushort)scan, Native.KEYEVENTF_SCANCODE));
+        inputs.Add(KeyInput(0, (ushort)scan, Native.KEYEVENTF_SCANCODE | Native.KEYEVENTF_KEYUP));
+        for (var i = mods.Count - 1; i >= 0; i--) inputs.Add(KeyInput(0, mods[i], Native.KEYEVENTF_SCANCODE | Native.KEYEVENTF_KEYUP));
+    }
+
     public bool LockScreen() => Native.LockWorkStation();
 
     private static Native.INPUT KeyInput(ushort vk, ushort scan, uint flags) => new()

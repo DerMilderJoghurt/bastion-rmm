@@ -41,3 +41,43 @@ $('[data-vnc-close]').addEventListener('click', () => {
     if (rfb) rfb.disconnect(); else ws.close();
     if (window.opener && !window.opener.closed) window.close();
 });
+
+// Zwischenablage als Tastenanschläge tippen (ab 0.35.0). noVNC schickt Keysyms ohne Scancode, QEMU setzt sie nach dem
+// Tastaturlayout der VM (Proxmox-Option „Tastaturlayout“) in Tasten um. Zeilenumbruch = Enter, Tab = Tab.
+const MaxKeys = 10000;
+const keysym = c => c === '\n' ? 0xff0d : c === '\t' ? 0xff09 : (c.codePointAt(0) < 0x100 ? c.codePointAt(0) : 0x01000000 + c.codePointAt(0));
+let typing = false;
+async function typeKeys(text) {
+    text = text.replace(/\r\n?/g, '\n');
+    if (!rfb || typing || !text) return;
+    if (text.length > MaxKeys) { window.bastionToast?.(`Höchstens ${MaxKeys.toLocaleString('de-DE')} Zeichen`, 'error'); return; }
+    typing = true;
+    info.textContent = `Tippe ${text.length.toLocaleString('de-DE')} Zeichen …`;
+    try {
+        for (const c of text) {
+            if (!rfb) break;
+            const k = keysym(c);
+            rfb.sendKey(k, null, true);
+            rfb.sendKey(k, null, false);
+            await new Promise(r => setTimeout(r, 12));
+        }
+    } finally { typing = false; info.textContent = ''; rfb?.focus(); }
+}
+const textDialog = document.querySelector('[data-vnc-text-dialog]');
+const textInput = textDialog.querySelector('[data-vnc-text-input]');
+textDialog.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => textDialog.close()));
+textDialog.querySelector('[data-vnc-text-type]').addEventListener('click', () => {
+    const text = textInput.value;
+    if (!text) return;
+    textDialog.close();
+    typeKeys(text);
+});
+// Mit Leserecht auf die Zwischenablage sofort tippen, sonst den Dialog zum Einfügen öffnen.
+$('[data-vnc-typekeys]').addEventListener('click', async () => {
+    let text = null;
+    try { text = await navigator.clipboard.readText(); } catch { /* kein Leserecht */ }
+    if (text) { typeKeys(text); return; }
+    textInput.value = '';
+    textDialog.showModal();
+    textInput.focus();
+});
