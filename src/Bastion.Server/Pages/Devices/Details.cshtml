@@ -97,7 +97,7 @@
 }
 
 <div data-recent-device data-id="@d.Id" data-name="@d.Hostname" data-sub="@(Model.CurrentSite is { } rs ? rs.Label : "")" data-type="@d.EffectiveDeviceType" hidden></div>
-<section class="device-head card">
+<section class="device-head card" data-popup-device="@d.Id" data-popup-name="@d.Hostname">
     <div class="device-icon @(Model.Online ? "on" : "off")" title="@(typeLabel ?? "Gerät")">
         @switch (d.EffectiveDeviceType)
         {
@@ -1205,25 +1205,6 @@ else
             document.querySelector('[data-edit-notes]')?.addEventListener('click', () => { view.hidden = true; form.hidden = false; form.querySelector('textarea').focus(); });
             form.querySelector('[data-cancel-notes]').addEventListener('click', () => { form.hidden = true; view.hidden = false; });
         }
-        // Fernwartung im eigenen Fenster (Popup ohne Tabs und Menü). Blockiert der Browser Popups, öffnet sie sich als Tab.
-        document.querySelectorAll('form[data-popup]').forEach(f => f.addEventListener('submit', () => {
-            const [pw, ph] = (f.dataset.popup || '1440x900').split('x').map(Number);
-            const w = Math.min(screen.availWidth, pw || 1440), h = Math.min(screen.availHeight, ph || 900);
-            const left = Math.max(0, (screen.availWidth - w) / 2), top = Math.max(0, (screen.availHeight - h) / 2);
-            const win = window.open('', f.target, `popup=yes,width=${w},height=${h},left=${left},top=${top}`);
-            win?.focus();
-            f.closest('details.menu')?.removeAttribute('open');
-        }));
-        // Viewer (Ereignisanzeige, Registrierung) ebenso als Popup.
-        document.querySelectorAll('a[data-popup]').forEach(a => a.addEventListener('click', ev => {
-            ev.preventDefault();
-            if (a.classList.contains('disabled')) return;
-            const [pw, ph] = a.dataset.popup.split('x').map(Number);
-            const w = Math.min(screen.availWidth, pw), h = Math.min(screen.availHeight, ph);
-            const left = Math.max(0, (screen.availWidth - w) / 2), top = Math.max(0, (screen.availHeight - h) / 2);
-            window.open(a.href, a.target, `popup=yes,width=${w},height=${h},left=${left},top=${top}`)?.focus();
-            a.closest('details.menu')?.removeAttribute('open');
-        }));
         // ?open=<Dialog> (z. B. aus dem Rechtsklickmenü der Geräteliste) öffnet den Dialog gleich, sofern es den Knopf dafür gibt.
         const openParam = new URLSearchParams(location.search).get('open');
         if (openParam) {

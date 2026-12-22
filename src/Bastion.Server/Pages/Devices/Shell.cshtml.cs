@@ -74,10 +74,8 @@ public sealed class ShellModel(
         var (agent, denied) = await AuthorizeAsync(id, ct, ct2 is > 0);
         if (agent is null) return denied!;
         if (!tracker.IsConnected(id))
-        {
-            TempData["ActionError"] = "Das Gerät ist offline.";
-            return RedirectToPage("Details", new { id });
-        }
+            return Shared.OfflineView.Result(this, "Remote-Shell", agent.Hostname, id, Url.Page("Shell", new { id })!,
+                ("shell", shell), ("user", user?.ToString()), ("ct2", ct2?.ToString()), ("name", name));
         Device = agent;
         if (ct2 is > 0)
         {

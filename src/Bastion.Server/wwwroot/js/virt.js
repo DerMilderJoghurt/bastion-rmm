@@ -172,16 +172,8 @@
     function openConsole(g) {
         const lxc = g.type === 'lxc';
         const target = `bastion-console-${base.split('/').pop().replaceAll('-', '')}-${g.vmId}`;
-        const [pw, ph] = lxc ? [1100, 700] : [1280, 860];
-        const w = Math.min(screen.availWidth, pw), h = Math.min(screen.availHeight, ph);
-        window.open('', target, `popup=yes,width=${w},height=${h},left=${Math.max(0, (screen.availWidth - w) / 2)},top=${Math.max(0, (screen.availHeight - h) / 2)}`)?.focus();
-        const f = document.createElement('form');
-        f.method = 'post'; f.target = target; f.action = lxc ? `${base}/shell` : `${base}/console`; f.hidden = true;
         const fields = lxc ? { ct2: g.vmId, name: g.name } : { guest: g.id, node: g.node, name: g.name };
-        for (const [k, v] of Object.entries({ ...fields, __RequestVerificationToken: token })) {
-            const i = document.createElement('input'); i.type = 'hidden'; i.name = k; i.value = v; f.append(i);
-        }
-        document.body.append(f); f.submit(); f.remove();
+        bastionPopup.post(base.split('/').pop(), undefined, lxc ? `${base}/shell` : `${base}/console`, target, lxc ? '1100x700' : '1280x860', fields);
     }
     async function guestOp(g, op, extra = {}) {
         const text = {

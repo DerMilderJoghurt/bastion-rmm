@@ -3,6 +3,13 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.45.1] - 2026-12-22
+
+### Behoben
+- Fernwartung, Dateien, Shell, Konsole und Viewer bei einem Gerät, das offline ist: Es öffnet sich kein Fenster mit der Geräteseite mehr. Bastion fragt beim Klick den aktuellen Status ab und zeigt die Meldung auf der Seite, auf der man gerade ist.
+- Ist ein Fenster schon offen und das Gerät geht offline, zeigt es beim Neuladen einen Hinweis mit „Erneut versuchen“ statt der Geräteseite.
+- Die Meldung dazu ist jetzt rot statt grün.
+
 ## [0.45.0] - 2026-12-22
 
 ### Neu

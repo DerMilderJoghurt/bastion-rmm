@@ -26,7 +26,7 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.FilesView, track: false, ct);
         if (agent is null) return denied!;
-        if (!tracker.IsConnected(id)) return Done(id, new(false, "Das Gerät ist offline."));
+        if (!tracker.IsConnected(id)) return Shared.OfflineView.Result(this, "Dateibrowser", agent.Hostname, id, Url.Page("Details", "Files", new { id })!);
         var readOnly = !(await userAccess.GetAsync(ct)).Has(Permissions.FilesEdit, agent.Site?.CustomerId);
         var session = remoteSessions.Create(id, CurrentUser, userAccess.UserId, readOnly, RemoteChannelKinds.Files, agent.Hostname);
         await hub.Clients.Group(AgentHub.GroupFor(id)).StartChannel(new RemoteChannelRequest(session.Id, RemoteChannelKinds.Files, CurrentUser));

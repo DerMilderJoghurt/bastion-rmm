@@ -2,7 +2,6 @@
 // Gilt für Zeilen mit data-device (Id), data-device-name, data-device-platform, data-device-online (1/0) und data-device-acts (Aktionen mit Recht, durch Leerzeichen getrennt).
 (() => {
     'use strict';
-    const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
     const el = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e; };
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const ctx = el('div', 'ctx-menu');
@@ -17,18 +16,6 @@
         maint: 'M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z',
         open: 'M3 4h18v12H3zM8 20h8M12 16v4', tab: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
     };
-    function popupSize(spec) {
-        const [pw, ph] = spec.split('x').map(Number);
-        const w = Math.min(screen.availWidth, pw), h = Math.min(screen.availHeight, ph);
-        return `popup=yes,width=${w},height=${h},left=${Math.max(0, (screen.availWidth - w) / 2)},top=${Math.max(0, (screen.availHeight - h) / 2)}`;
-    }
-    // POST in ein eigenes Fenster (Fernwartung, Dateien, Shell), wie die Knöpfe auf der Geräteseite.
-    function postPopup(url, target, size, fields = {}) {
-        window.open('', target, popupSize(size))?.focus();
-        const f = el('form'); f.method = 'post'; f.action = url; f.target = target; f.hidden = true;
-        for (const [k, v] of Object.entries({ __RequestVerificationToken: token, ...fields })) { const i = el('input'); i.type = 'hidden'; i.name = k; i.value = v; f.append(i); }
-        document.body.append(f); f.submit(); f.remove();
-    }
     function openMenu(r, x, y) {
         const acts = new Set(r.acts || []);
         const win = r.platform === 'windows', on = r.online, n = r.id.replace(/-/g, '');
@@ -52,6 +39,7 @@
         sections.push(item('open', P.open, 'Gerät öffnen') + item('tab', P.tab, 'In neuem Tab öffnen'));
         ctx.innerHTML = `<div class="ctx-title">${esc(r.name)}</div>` + sections.join('<div class="menu-sep"></div>');
         ctx.dataset.id = r.id;
+        ctx.dataset.name = r.name;
         ctx.hidden = false;
         // Im Fenster halten.
         const w = ctx.offsetWidth, h = ctx.offsetHeight;
@@ -72,14 +60,14 @@
     ctx.addEventListener('click', e => {
         const b = e.target.closest('[data-ctx]');
         if (!b || b.disabled) return;
-        const id = ctx.dataset.id, n = ctx._n, act = b.dataset.ctx;
+        const id = ctx.dataset.id, name = ctx.dataset.name, n = ctx._n, act = b.dataset.ctx;
         closeMenu();
-        if (act === 'remote') postPopup(`/devices/${id}?handler=Remote`, 'bastion-remote-' + n, '1440x900');
-        else if (act === 'files') postPopup(`/devices/${id}?handler=Files`, 'bastion-files-' + n, '1200x800');
-        else if (act.startsWith('shell:')) postPopup(`/devices/${id}/shell`, 'bastion-shell-' + n, '1100x700', { shell: act.slice(6) });
-        else if (act === 'events') window.open(`/devices/${id}/events`, 'bastion-events-' + n, popupSize('1300x820'))?.focus();
-        else if (act === 'registry') window.open(`/devices/${id}/registry`, 'bastion-registry-' + n, popupSize('1300x820'))?.focus();
-        else if (act === 'tunnel') window.open(`/devices/${id}/tunnel`, 'bastion-tunnel-' + n, popupSize('1400x900'))?.focus();
+        if (act === 'remote') bastionPopup.post(id, name, `/devices/${id}?handler=Remote`, 'bastion-remote-' + n, '1440x900');
+        else if (act === 'files') bastionPopup.post(id, name, `/devices/${id}?handler=Files`, 'bastion-files-' + n, '1200x800');
+        else if (act.startsWith('shell:')) bastionPopup.post(id, name, `/devices/${id}/shell`, 'bastion-shell-' + n, '1100x700', { shell: act.slice(6) });
+        else if (act === 'events') bastionPopup.open(id, name, `/devices/${id}/events`, 'bastion-events-' + n, '1300x820');
+        else if (act === 'registry') bastionPopup.open(id, name, `/devices/${id}/registry`, 'bastion-registry-' + n, '1300x820');
+        else if (act === 'tunnel') bastionPopup.open(id, name, `/devices/${id}/tunnel`, 'bastion-tunnel-' + n, '1400x900');
         else if (act === 'wake') location.href = `/devices/${id}?open=wake-dialog`;
         else if (act === 'maint') location.href = `/devices/${id}?open=maintenance-dialog`;
         else if (act === 'open') location.href = `/devices/${id}`;

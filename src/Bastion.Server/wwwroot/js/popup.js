@@ -1,0 +1,74 @@
+// Eigene Fenster für Fernwartung, Dateien, Shell, Konsole und Viewer (ab 0.45.1 an einer Stelle).
+// Vor dem Öffnen wird kurz gefragt, ob das Gerät noch online ist: Die Seite kann älter sein als der letzte Statuswechsel.
+(() => {
+    'use strict';
+    function features(size) {
+        const [pw, ph] = (size || '1440x900').split('x').map(Number);
+        const w = Math.min(screen.availWidth, pw || 1440), h = Math.min(screen.availHeight, ph || 900);
+        return `popup=yes,width=${w},height=${h},left=${Math.max(0, (screen.availWidth - w) / 2)},top=${Math.max(0, (screen.availHeight - h) / 2)}`;
+    }
+    function showOffline(id, name) {
+        window.bastionToast?.('Das Gerät ist offline.', 'error', 8000, name ? { title: name } : {});
+        const set = s => { if (s) { s.className = 'status offline'; s.textContent = 'Offline'; } };
+        document.querySelectorAll(`tr[data-device="${CSS.escape(id)}"]`).forEach(tr => { tr.dataset.deviceOnline = '0'; set(tr.querySelector('.status.online')); });
+        const head = document.querySelector(`[data-popup-device="${CSS.escape(id)}"]`);
+        if (head) set(head.querySelector('.status.online'));
+    }
+    /** true = Fenster darf aufgehen. Antwortet der Server nicht rasch, entscheidet er beim Öffnen selbst. */
+    async function ready(id, name) {
+        let online = true;
+        try {
+            // Kurz halten: Browser erlauben ein neues Fenster nur unmittelbar nach dem Klick.
+            const r = await fetch(`/api/devices/${id}/online`, { cache: 'no-store', signal: AbortSignal.timeout(800) });
+            if (r.ok) online = (await r.json()).online !== false;
+        } catch { /* keine Antwort: trotzdem öffnen */ }
+        if (!online) showOffline(id, name);
+        return online;
+    }
+    /** Fenster öffnen und, falls angegeben, ein Formular hineinschicken. */
+    function openForm(form, submitter, size) {
+        window.open('', form.target, features(size))?.focus();
+        // form.submit() lässt den Wert des gedrückten Knopfs weg, daher als Feld mitgeben.
+        let extra = null;
+        if (submitter?.name) { extra = document.createElement('input'); extra.type = 'hidden'; extra.name = submitter.name; extra.value = submitter.value; form.append(extra); }
+        form.submit();
+        extra?.remove();
+    }
+    window.bastionPopup = {
+        features, ready,
+        async post(id, name, url, target, size, fields = {}) {
+            if (!await ready(id, name)) return;
+            const f = document.createElement('form');
+            f.method = 'post'; f.action = url; f.target = target; f.hidden = true;
+            const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
+            for (const [k, v] of Object.entries({ __RequestVerificationToken: token, ...fields })) {
+                const i = document.createElement('input'); i.type = 'hidden'; i.name = k; i.value = v; f.append(i);
+            }
+            document.body.append(f); openForm(f, null, size); f.remove();
+        },
+        async open(id, name, url, target, size) {
+            if (await ready(id, name)) window.open(url, target, features(size))?.focus();
+        },
+    };
+    // Knöpfe und Menüeinträge auf der Geräteseite.
+    const deviceOf = n => n.closest('[data-popup-device]')?.dataset;
+    document.addEventListener('submit', async e => {
+        const f = e.target;
+        if (!(f instanceof HTMLFormElement) || !f.matches('form[data-popup]')) return;
+        const d = deviceOf(f);
+        if (!d) return;
+        e.preventDefault();
+        f.closest('details.menu')?.removeAttribute('open');
+        const submitter = e.submitter;
+        if (await ready(d.popupDevice, d.popupName)) openForm(f, submitter, f.dataset.popup);
+    });
+    document.addEventListener('click', e => {
+        const a = e.target.closest?.('a[data-popup]');
+        if (!a) return;
+        e.preventDefault();
+        if (a.classList.contains('disabled')) return;
+        a.closest('details.menu')?.removeAttribute('open');
+        const d = deviceOf(a);
+        if (d) window.bastionPopup.open(d.popupDevice, d.popupName, a.href, a.target, a.dataset.popup);
+    });
+})();

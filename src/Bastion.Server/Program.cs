@@ -210,6 +210,7 @@ app.MapInstallScripts();
 app.MapSearch();
 app.MapRecentDevices();
 app.MapDeviceViews();
+app.MapDeviceStatus();
 app.MapRelayEndpoints();
 app.MapTunnelEndpoints();
 app.MapRazorPages();

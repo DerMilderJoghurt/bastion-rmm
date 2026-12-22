@@ -68,10 +68,8 @@ public sealed partial class ConsoleModel(
         var (agent, denied) = await AuthorizeAsync(id, ct);
         if (agent is null) return denied!;
         if (!tracker.IsConnected(id))
-        {
-            TempData["ActionError"] = "Das Gerät ist offline.";
-            return RedirectToPage("Details", new { id });
-        }
+            return Shared.OfflineView.Result(this, "Konsole", agent.Hostname, id, Url.Page("Console", new { id })!,
+                ("guest", guest), ("node", node), ("name", Clip(name)));
         var m = GuestPattern().Match(guest ?? "");
         if (!m.Success || node is null || !NodePattern().IsMatch(node)) return BadRequest();
         var user = User.Identity?.Name ?? "unbekannt";

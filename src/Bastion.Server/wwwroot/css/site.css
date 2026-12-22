@@ -1102,6 +1102,13 @@ section.card + section.card { margin-top: 12px; }
 .hw-hint { padding: 0 16px 12px; }
 
 /* ---- 0.21.0: Benachrichtigungen oben rechts (stapeln sich untereinander) ---- */
+/* Hinweis statt Werkzeug im eigenen Fenster (Gerät offline) */
+.window-note { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; }
+.window-note > svg { width: 56px; height: 56px; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.window-note h1 { margin: 6px 0 0; font-size: 20px; overflow-wrap: anywhere; }
+.window-note p { margin: 0; }
+.window-note form { display: flex; gap: 10px; margin-top: 12px; }
+
 .toast-stack { position: fixed; top: 16px; right: 16px; z-index: 2000; display: flex; flex-direction: column; gap: 10px; width: min(440px, calc(100vw - 32px)); pointer-events: none; }
 .toast { pointer-events: auto; display: flex; align-items: stretch; gap: 12px; padding: 12px 10px 12px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line);
     box-shadow: 0 10px 28px rgba(0, 0, 0, .4); font-size: 13px; line-height: 1.45; color: var(--text); animation: toast-in .22s cubic-bezier(.2, .8, .3, 1) both; }

@@ -205,9 +205,7 @@
     async function openVmConsole(vm) {
         const form = document.querySelector('form[data-popup][target^="bastion-remote-"]');
         if (!form) { toast('Für die Konsole fehlt das Recht „Fernwartung“.', false, root); return; }
-        const [pw, ph] = (form.dataset.popup || '1440x900').split('x').map(Number);
-        const w = Math.min(screen.availWidth, pw || 1440), h = Math.min(screen.availHeight, ph || 900);
-        const win = window.open('', form.target, `popup=yes,width=${w},height=${h},left=${Math.max(0, (screen.availWidth - w) / 2)},top=${Math.max(0, (screen.availHeight - h) / 2)}`);
+        const win = window.open('', form.target, bastionPopup.features(form.dataset.popup));
         setState(`${vm.name}: Konsole wird geöffnet …`, 'maint');
         const r = await post('Vm', { vm: vm.id, op: 'console', vmName: vm.name });
         toast(r.message, r.ok, root);

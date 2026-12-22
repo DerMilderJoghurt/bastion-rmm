@@ -3,6 +3,13 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.45.1] - 2026-12-22
+
+### Fixed
+- Remote control, files, shell, console and viewers for a device that is offline: no window with the device page opens any more. Bastion checks the current status on click and shows the message on the page you are on.
+- If a window is already open and the device goes offline, reloading it shows a note with "Erneut versuchen" (try again) instead of the device page.
+- The message is now red instead of green.
+
 ## [0.45.0] - 2026-12-22
 
 ### Added

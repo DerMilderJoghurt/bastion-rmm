@@ -224,10 +224,7 @@ public sealed partial class DetailsModel(
         var (agent, denied) = await AuthorizeAsync(id, Permissions.RemoteView, track: false, ct);
         if (agent is null) return denied!;
         if (!tracker.IsConnected(id))
-        {
-            Message = "Das Gerät ist offline, die Fernwartung ist nicht möglich.";
-            return RedirectToPage(new { id, tab = ReturnTab });
-        }
+            return Shared.OfflineView.Result(this, "Fernwartung", agent.Hostname, id, Url.Page("Details", "Remote", new { id })!, ("monitor", monitor?.ToString()));
 
         var user = User.Identity?.Name ?? "unbekannt";
         var viewOnly = !(await userAccess.GetAsync(ct)).Has(Permissions.RemoteControl, agent.Site?.CustomerId);
