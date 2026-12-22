@@ -3,6 +3,11 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.41.0] - 2026-12-22
+
+### Neu
+- Filter-Vorlagen der Geräteliste liegen jetzt im Benutzerprofil statt im Browser, also auf jedem Rechner gleich. Vorhandene Vorlagen aus dem Browser werden beim ersten Öffnen einmalig übernommen.
+
 ## [0.40.0] - 2026-12-22
 
 ### Neu

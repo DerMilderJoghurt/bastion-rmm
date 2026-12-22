@@ -120,6 +120,7 @@
     </div>
 </section>
 <script type="application/json" id="devices-data">@Html.Raw(json)</script>
+<script type="application/json" id="devices-views">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Views, System.Text.Json.JsonSerializerOptions.Web))</script>
 
 <dialog class="modal" id="bulk-maint-dialog" aria-labelledby="bulk-maint-title">
     <form method="dialog" class="modal-body" data-bulk-form="maintenance">

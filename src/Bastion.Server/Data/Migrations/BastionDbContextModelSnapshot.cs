@@ -986,6 +986,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_utc");
 
+                    b.Property<string>("DeviceViewsJson")
+                        .HasColumnType("text")
+                        .HasColumnName("device_views_json");
+
                     b.Property<bool>("Disabled")
                         .HasColumnType("boolean")
                         .HasColumnName("disabled");

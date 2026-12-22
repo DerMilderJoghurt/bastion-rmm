@@ -1,5 +1,5 @@
 // Geräteübersicht (ab 0.26.0): Schnellfilter, Spaltenfilter, Suche, Sortierung, Seiten, Auswahl und Massenaktionen.
-// Filter und Sortierung bleiben im Browser gespeichert, „Vorlagen“ speichern benannte Filter (ebenfalls im Browser).
+// Filter und Sortierung bleiben im Browser gespeichert, „Vorlagen“ speichern benannte Filter im Benutzerprofil (ab 0.41.0).
 (() => {
     const root = document.querySelector('[data-devices]');
     if (!root) return;
@@ -223,25 +223,32 @@
     });
     $('[data-dev-refresh]').addEventListener('click', () => refresh(true));
 
-    // Vorlagen = gespeicherte Filter.
+    // Vorlagen = gespeicherte Filter im Benutzerprofil (gleiche Liste auf jedem Rechner).
     const views = $('[data-dev-views-list]');
+    let viewList = JSON.parse($('#devices-views')?.textContent || '[]');
+    async function viewsApi(body) {
+        const r = await fetch('/api/me/device-views', {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'RequestVerificationToken': token }, body: JSON.stringify(body)
+        });
+        if (!r.ok) throw new Error(String(r.status));
+        viewList = await r.json();
+        renderViews();
+    }
     function renderViews() {
         views.textContent = '';
-        const list = load(ViewsKey) || [];
         const add = el('button', 'menu-item', '+ Aktuelle Filter speichern …'); add.type = 'button';
         add.addEventListener('click', async () => {
             $('[data-dev-views]').open = false;
             const name = await window.bastionPrompt('Name der Vorlage', '', { ok: 'Speichern' });
             if (!name) return;
-            const next = (load(ViewsKey) || []).filter(v => v.name !== name);
-            next.push({ name, state: { ...state, page: 1 }, scope: root.dataset.filter || '' });
-            try { localStorage.setItem(ViewsKey, JSON.stringify(next)); } catch { }
-            renderViews();
-            window.bastionToast(`Vorlage „${name}“ gespeichert.`, 'ok');
+            try {
+                await viewsApi({ op: 'save', name, state: { ...state, page: 1 }, scope: root.dataset.filter || '' });
+                window.bastionToast(`Vorlage „${name}“ gespeichert.`, 'ok');
+            } catch { window.bastionToast('Vorlage konnte nicht gespeichert werden.', 'error'); }
         });
         views.append(add);
-        if (list.length) views.append(el('div', 'menu-sep'));
-        for (const v of list) {
+        if (viewList.length) views.append(el('div', 'menu-sep'));
+        for (const v of viewList) {
             const line = el('div', 'view-line');
             const b = el('button', 'menu-item', v.name); b.type = 'button';
             b.addEventListener('click', () => {
@@ -258,14 +265,24 @@
             del.addEventListener('click', async e => {
                 e.stopPropagation();
                 if (!await window.bastionConfirm(`Vorlage „${v.name}“ löschen?`)) return;
-                try { localStorage.setItem(ViewsKey, JSON.stringify((load(ViewsKey) || []).filter(x => x.name !== v.name))); } catch { }
-                renderViews();
+                try { await viewsApi({ op: 'delete', name: v.name }); }
+                catch { window.bastionToast('Vorlage konnte nicht gelöscht werden.', 'error'); }
             });
             line.append(b, del); views.append(line);
         }
-        if (!list.length) views.append(el('div', 'menu-note muted', 'Noch keine Vorlagen. Sie liegen nur in diesem Browser.'));
+        if (!viewList.length) views.append(el('div', 'menu-note muted', 'Noch keine Vorlagen. Sie werden in deinem Profil gespeichert.'));
     }
     renderViews();
+    // Alte Vorlagen aus dem Browser einmalig ins Profil übernehmen (erst nach Erfolg im Browser löschen).
+    (async () => {
+        const legacy = load(ViewsKey);
+        if (!Array.isArray(legacy)) return;
+        if (!legacy.length || viewList.length) { try { localStorage.removeItem(ViewsKey); } catch { } return; }
+        try {
+            await viewsApi({ op: 'import', import: legacy.map(v => ({ name: String(v.name || ''), state: v.state || {}, scope: v.scope || '' })) });
+            localStorage.removeItem(ViewsKey);
+        } catch { }
+    })();
 
     // Massenaktionen.
     async function bulk(op, params) {

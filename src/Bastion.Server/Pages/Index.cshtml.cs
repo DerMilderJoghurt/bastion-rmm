@@ -55,6 +55,8 @@ public sealed class IndexModel(
     public IReadOnlyList<SiteOption> EditSites { get; private set; } = [];
 
     public string Filter { get; private set; } = "";
+    /// <summary>Filter-Vorlagen des Benutzers (Profil).</summary>
+    public IReadOnlyList<Recent.DeviceViews.View> Views { get; private set; } = [];
     public string? FilterLabel { get; private set; }
     public bool CanSeeUnassigned { get; private set; }
 
@@ -73,6 +75,7 @@ public sealed class IndexModel(
             return Redirect(target);
         }
         await LoadAsync(access, customer, site, ct);
+        if (userAccess.UserId is { } uid) Views = await Recent.DeviceViews.LoadAsync(db, uid, ct);
         return Page();
     }
 

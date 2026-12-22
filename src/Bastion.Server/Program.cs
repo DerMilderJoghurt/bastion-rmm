@@ -209,6 +209,7 @@ app.MapAgentEndpoints();
 app.MapInstallScripts();
 app.MapSearch();
 app.MapRecentDevices();
+app.MapDeviceViews();
 app.MapRelayEndpoints();
 app.MapTunnelEndpoints();
 app.MapRazorPages();

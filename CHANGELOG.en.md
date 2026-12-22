@@ -3,6 +3,11 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.41.0] - 2026-12-22
+
+### Added
+- Device list filter templates are now stored in the user profile instead of the browser, so they are the same on every computer. Existing browser templates are imported once on first visit.
+
 ## [0.40.0] - 2026-12-22
 
 ### Added

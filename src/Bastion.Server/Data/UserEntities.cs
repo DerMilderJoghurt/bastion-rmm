@@ -33,6 +33,8 @@ public sealed class UserEntity
     public DateTimeOffset PasswordChangedUtc { get; set; }
     /// <summary>Zuletzt verwendete Geräte (ab 0.39.0): JSON [{"id":…,"pinned":…}], neueste zuerst. Gilt auf jedem Rechner.</summary>
     public string? RecentDevicesJson { get; set; }
+    /// <summary>Filter-Vorlagen der Geräteliste (ab 0.41.0): JSON [{"name":…,"state":{…},"scope":…}].</summary>
+    public string? DeviceViewsJson { get; set; }
 
     public List<UserGroupEntity> Groups { get; set; } = [];
     public List<PasskeyEntity> Passkeys { get; set; } = [];
