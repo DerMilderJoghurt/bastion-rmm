@@ -83,7 +83,7 @@ Klappt keine direkte Verbindung, läuft das Bild über den eigenen Server und be
 - **Zugriff**: „Mit Abfrage“ (Standard) verlangt, dass jemand am Gerät zustimmt. „Unbeaufsichtigt“ benutzt ein zufälliges Passwort je Gerät. Beides gibt es global, je Kunde (getrennt für Workstations und Server) und je Gerät im Menü „…“.
 - **Schon vorhandenes RustDesk** ändert Bastion nicht. Am Gerät oder für mehrere auf einmal wählt man „Übernehmen“, „Vorhandenes nutzen“ oder „So lassen“.
 - **Deinstallieren** geht an derselben Stelle wie das Installieren, nach einer Rückfrage auch bei einem RustDesk, das nicht von Bastion ist.
-- **Updates**: Der Server sucht alle 6 Stunden auf `api.github.com` nach neuen stabilen Versionen und verteilt sie 3 Tage nach Erscheinen. Wartezeit, Abschalten, „Jetzt suchen“ und „Jetzt verteilen“ stehen unter Einstellungen → „RustDesk“. Ein Update wartet, solange jemand verbunden ist, und braucht am Gerät Agent 0.59.0. Betroffen ist nur, was Bastion installiert hat.
+- **Updates**: Der Server sucht alle 6 Stunden auf `api.github.com` nach neuen stabilen Versionen und verteilt sie 3 Tage nach Erscheinen. Wartezeit, Abschalten, „Jetzt suchen“ und „Jetzt verteilen“ stehen unter Einstellungen → „RustDesk“. Ein Update wartet, solange jemand verbunden ist, und braucht am Gerät Agent 0.60.0. Betroffen ist nur, was Bastion installiert hat.
 - **Alle IDs und Passwörter** stehen unter Infrastruktur → „RustDesk“. Jedes Anzeigen und Kopieren eines Passworts kommt in den Activity Feed. Von einem vorhandenen RustDesk kennt Bastion nur das Passwort, das jemand eingetragen hat.
 - **Abschalten** oder das Entfernen des Agents deinstalliert RustDesk nur, wenn Bastion es installiert hat. Nach dem Wiedereinschalten kommt es nicht von allein zurück. Bei einem übernommenen kommen die alten Einstellungen zurück und das Passwort von Bastion wird ungültig. Das alte Passwort lässt sich nicht wiederherstellen.
 - **Rechte**: `rustdesk.connect` zum Verbinden, `rustdesk.manage` für die Einstellung am Gerät, `rustdesk.passwords` für die Übersicht der Passwörter. Jede geöffnete Verbindung steht im Activity Feed. Wer sich unbeaufsichtigt verbinden darf, bekommt dabei das Passwort des Geräts und könnte es sich merken. Nach einem Personalwechsel deshalb „Neues Passwort erzeugen“.
@@ -111,7 +111,7 @@ Das Menü „VPN“ verbindet den PC des Technikers mit einem Gerät (SSH, RDP, 
 
 ### Agent-Fenster
 
-Unter Einstellungen → „Agent-Oberfläche“ schaltet man ein Fenster für die Benutzer am Gerät ein, global oder je Kunde (nur Windows x64, Standard: aus). Server und Terminalserver haben je einen eigenen Schalter. Der Agent-Dienst startet dafür `bastion-connect panel` in jeder angemeldeten Sitzung. Das Fenster fragt den Dienst über die Pipe `bastion-agent-ui` und läuft nur mit den Rechten des Benutzers. Was sichtbar und erlaubt ist, prüft der Dienst bei jeder Anfrage (`src/Bastion.Agent/Interface`). Ist auf dem PC auch Bastion Connect installiert, hält es sich zurück.
+Unter Einstellungen → „Agent-Oberfläche“ schaltet man ein Fenster für die Benutzer am Gerät ein, für Windows x64 und Mac (Standard: aus). Es gibt Regeln global, je Kunde, je Standort, je Gerät (Menü „…“) und über Zuweisungen. Die genauere gewinnt: Gerät, Zuweisung, Standort, Kunde, global. Server und Terminalserver haben je einen eigenen Schalter. Der Agent-Dienst startet dafür `bastion-connect panel` in jeder angemeldeten Sitzung. Das Fenster fragt den Dienst über die Pipe `bastion-agent-ui` und läuft nur mit den Rechten des Benutzers. Was sichtbar und erlaubt ist, prüft der Dienst bei jeder Anfrage (`src/Bastion.Agent/Interface`). Ist auf dem PC auch Bastion Connect installiert, hält es sich zurück. Auf dem Mac ist es dasselbe Programm mit Symbol in der Menüleiste, es fragt den Dienst über `/var/run/bastion-agent/ui.sock`. Der Bereich „Fernwartung“ fehlt dort noch.
 
 ### Aktionen auf der Geräteseite
 
@@ -221,7 +221,7 @@ Plugin `os-caddy`, Anleitung: [docs.opnsense.org: Caddy](https://docs.opnsense.o
 | `BASTION_HOSTNAME` | Zusätzliche Namen/IPs für das selbstsignierte Zertifikat |
 | `BASTION_AGENT_AUTO_UPDATE` | Agents aktualisieren sich auf die freigegebene Version (Standard `true`) |
 | `BASTION_SOURCE_URL` | Ziel des Links „Quellcode“ in der Weboberfläche. Wer Bastion ändert und anderen bereitstellt, trägt sein Repository ein |
-| `TZ` | Zeitzone für Anzeige und Logs |
+| `TZ` | Zeitzone für Anzeige und Logs, solange unter Einstellungen → „Allgemein“ keine gewählt ist |
 
 ## Agent installieren
 

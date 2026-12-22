@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"image/png"
 	"os"
 	"os/exec"
@@ -26,7 +27,12 @@ type macApp struct {
 	mu       sync.Mutex
 	last     time.Time
 	known    map[int]time.Time
+	shown    string // Stand von Menü und Hinweis
 	children sync.WaitGroup
+
+	panel        *macPanel
+	panelOffered bool // geschützt durch mu
+	program      os.FileInfo
 }
 
 var app *macApp
@@ -57,13 +63,18 @@ func runApp() {
 		{Cmd: sel("application:openURLs:"), Fn: func(self objc.ID, _ objc.SEL, application, urls objc.ID) { app.openURLs(urls) }},
 		{Cmd: sel("bastionClick:"), Fn: func(self objc.ID, _ objc.SEL, sender objc.ID) { app.click(objc.Send[int](sender, sel("tag"))) }},
 		{Cmd: sel("bastionRefresh:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { app.refresh() }},
+		{Cmd: sel("bastionPaint:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { app.panel.paint() }},
+		{Cmd: sel("bastionPosted:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { app.panel.posted() }},
+		{Cmd: sel("windowDidResize:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { app.panel.invalidate() }},
+		{Cmd: sel("windowDidChangeBackingProperties:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { app.panel.invalidate() }},
 		{Cmd: sel("bastionQuit:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
 			class("NSApplication").Send(sel("sharedApplication")).Send(sel("terminate:"), objc.ID(0))
 		}},
 	})
-	if err != nil {
+	if err != nil || registerPanelView() != nil {
 		return
 	}
+	app.program = programFile()
 	pool := class("NSAutoreleasePool").Send(sel("new"))
 	application := class("NSApplication").Send(sel("sharedApplication"))
 	objc.Send[bool](application, sel("setActivationPolicy:"), 1) // nur in der Menüleiste, nicht im Dock
@@ -71,8 +82,11 @@ func runApp() {
 	application.Send(sel("setDelegate:"), app.target)
 	app.addItem()
 	app.watcher = newWatcher(dialStatus, func() { app.later("bastionRefresh:") })
+	app.panel = newMacPanel(app)
+	app.panel.watch = app.watcher
 	app.refresh()
 	go app.watch()
+	go app.panel.follow()
 	pool.Send(sel("drain"))
 	application.Send(sel("run"))
 }
@@ -82,11 +96,26 @@ func (a *macApp) later(method string) {
 	a.target.Send(sel("performSelectorOnMainThread:withObject:waitUntilDone:"), sel(method), objc.ID(0), false)
 }
 
+// programFile ist die eigene Programmdatei, wie sie gerade auf der Platte liegt.
+func programFile() os.FileInfo {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil
+	}
+	info, _ := os.Stat(exe)
+	return info
+}
+
 func (a *macApp) watch() {
+	checked, replaced := time.Now(), false
 	for {
 		a.watcher.look()
 		a.mu.Lock()
-		if len(a.watcher.list()) > 0 {
+		if a.panelOffered && time.Since(checked) > 5*time.Second {
+			checked = time.Now()
+			replaced = !os.SameFile(a.program, programFile()) // Der Agent hat eine neue Version hingelegt und startet sie gleich.
+		}
+		if len(a.watcher.list()) > 0 || a.panelOffered && !replaced {
 			a.last = time.Now().Add(2 * time.Second)
 		}
 		over := time.Now().After(a.last)
@@ -145,8 +174,9 @@ func (a *macApp) addItem() {
 
 func (a *macApp) refresh() {
 	list := a.watcher.list()
-	a.item.Send(sel("setMenu:"), a.menu(trayMenu(list)))
-	a.item.Send(sel("button")).Send(sel("setToolTip:"), nsString(trayTip(list)))
+	a.panel.vpns = list
+	a.panel.invalidate()
+	a.showMenu()
 	now := map[int]time.Time{}
 	for _, s := range list {
 		if since, ok := a.known[s.Slot]; !ok || !since.Equal(s.Since) {
@@ -157,6 +187,19 @@ func (a *macApp) refresh() {
 		now[s.Slot] = s.Since
 	}
 	a.known = now
+}
+
+func (a *macApp) showMenu() {
+	list := a.watcher.list()
+	items, tip := trayMenu(list), trayTip(list)
+	if a.panel.offered {
+		items, tip = agentMenu(a.panel.Panel, list), a.panel.tip()
+	}
+	if shown := fmt.Sprint(items, tip); shown != a.shown { // sonst schlösse sich ein offenes Menü alle paar Sekunden
+		a.shown = shown
+		a.item.Send(sel("setMenu:"), a.menu(items))
+		a.item.Send(sel("button")).Send(sel("setToolTip:"), nsString(tip))
+	}
 }
 
 func (a *macApp) menu(items []MenuItem) objc.ID {
@@ -180,9 +223,9 @@ func (a *macApp) menu(items []MenuItem) objc.ID {
 }
 
 func (a *macApp) click(id int) {
-	go menuClick(id, a.watcher, func() {}, func(text string) {
-		cmd := exec.Command("/usr/bin/pbcopy")
-		cmd.Stdin = strings.NewReader(text)
-		_ = cmd.Run()
-	})
+	if id == menuShow {
+		a.panel.show()
+		return
+	}
+	go menuClick(id, a.watcher, func() {}, func(text string) { _ = pasteboard(text) })
 }

@@ -12,7 +12,7 @@ type MenuItem struct {
 }
 
 const (
-	menuShow, menuStopAll                = 1, 2
+	menuShow, menuStopAll, menuTitle     = 1, 2, 3
 	menuVPN, menuCopy, menuStop, menuNet = 100, 200, 300, 1000 // plus Platz des VPNs
 )
 
@@ -37,6 +37,19 @@ func trayMenu(list []OpenVPN) (out []MenuItem) {
 	}
 	if len(list) > 1 {
 		out = append(out, MenuItem{}, MenuItem{ID: menuStopAll, Label: "Alle trennen"})
+	}
+	return out
+}
+
+// agentMenu steht über den VPNs, solange der Agent auf diesem Mac sein Fenster anbietet. Ohne VPN gibt es sonst nichts zu sagen.
+func agentMenu(p *Panel, list []OpenVPN) []MenuItem {
+	title := "Bastion Agent"
+	if p.state != nil && p.state.Company != "" {
+		title = p.state.Company
+	}
+	out := []MenuItem{{ID: menuTitle, Label: title, Disabled: true}, {ID: menuShow, Label: p.t("Agent-Fenster öffnen")}}
+	if len(list) > 0 {
+		out = append(append(out, MenuItem{}), trayMenu(list)...)
 	}
 	return out
 }

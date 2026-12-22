@@ -20,7 +20,7 @@ public sealed partial class InstallJobs(ILogger logger)
         public required string Id, Op, Name, Package, Manager, RunAs;
         public string? Version;
         public string Status = "queued";
-        public readonly StringBuilder Output = new();
+        public readonly OutputLog Output = new(MaxOutput);
         public DateTimeOffset StartedUtc = DateTimeOffset.UtcNow;
         public DateTimeOffset? FinishedUtc;
         public int? ExitCode;
@@ -70,14 +70,7 @@ public sealed partial class InstallJobs(ILogger logger)
         return job.Id;
     }
 
-    private void Append(Job job, string text)
-    {
-        lock (_gate)
-        {
-            job.Output.Append(text);
-            if (job.Output.Length > MaxOutput) job.Output.Remove(0, job.Output.Length - MaxOutput);
-        }
-    }
+    private static void Append(Job job, string text) => job.Output.Add(text);
 
     private async Task RunAsync(Job job, string package)
     {
@@ -143,11 +136,11 @@ public sealed partial class InstallJobs(ILogger logger)
         return p.ExitCode;
     }
 
-    private async Task PumpAsync(Job job, StreamReader reader)
+    private static async Task PumpAsync(Job job, StreamReader reader)
     {
         var buffer = new char[4096];
         int n;
-        while ((n = await reader.ReadAsync(buffer)) > 0) Append(job, Clean(new string(buffer, 0, n)));
+        while ((n = await reader.ReadAsync(buffer)) > 0) Append(job, new string(buffer, 0, n));
     }
 
     /// <summary>winget als angemeldeter Benutzer in dessen Sitzung (Pseudo-Konsole, Ausgabe ohne Steuerzeichen).</summary>
@@ -161,7 +154,7 @@ public sealed partial class InstallJobs(ILogger logger)
         var buffer = new byte[8192];
         var pump = Task.Run(async () =>
         {
-            try { int n; while ((n = await term.Output.ReadAsync(buffer)) > 0) Append(job, Clean(Encoding.UTF8.GetString(buffer, 0, n))); }
+            try { int n; while ((n = await term.Output.ReadAsync(buffer)) > 0) Append(job, Encoding.UTF8.GetString(buffer, 0, n)); }
             catch (IOException) { }
         });
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(60));
@@ -172,16 +165,10 @@ public sealed partial class InstallJobs(ILogger logger)
 
     [GeneratedRegex(@"\x1B\[[0-9;?]*[ -/]*[@-~]|\x1B\][^\x07]*\x07|\x1B[()][A-Z0-9]|[\x00-\x08\x0B\x0C\x0E-\x1F]")] private static partial Regex Control();
 
-    /// <summary>Steuerzeichen und Fortschrittsanimationen (winget-Spinner mit \r und \b) entfernen.</summary>
-    internal static string Clean(string text)
-    {
-        text = Control().Replace(text.Replace("\b", ""), "");
-        // Zeilen mit \r: nur der letzte Stand zählt.
-        var lines = text.Split('\n').Select(l => l.Contains('\r') ? l.Split('\r').LastOrDefault(x => x.Trim().Length > 0) ?? "" : l);
-        return string.Join('\n', lines.Where((l, i) => !IsSpinner(l)));
-    }
+    /// <summary>Farben, Cursorbewegungen und andere Steuerzeichen entfernen; Zeilenende und Wagenrücklauf bleiben.</summary>
+    internal static string StripControl(string text) => Control().Replace(text.Replace("\b", ""), "");
 
-    private static bool IsSpinner(string line)
+    internal static bool IsSpinner(string line)
     {
         var t = line.Trim();
         return t.Length > 0 && t.Length <= 2 && t.All(c => c is '-' or '\\' or '|' or '/');

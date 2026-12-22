@@ -17,7 +17,8 @@ public sealed class DetailsModel(
     AuditLog audit,
     IOptions<BastionOptions> options,
     OfflineSettings offline,
-    RustDesk.RustDeskService rustDesk) : PageModel
+    RustDesk.RustDeskService rustDesk,
+    Agents.InterfaceSettings interfaces) : PageModel
 {
     public bool CanEdit { get; private set; }
     public bool CanDelete { get; private set; }
@@ -92,6 +93,8 @@ public sealed class DetailsModel(
     public IReadOnlyList<Maintenance.Entry> Maintenances { get; private set; } = [];
     public bool OwnMaintenance { get; private set; }
     public string? MaintenanceNote { get; private set; }
+    /// <summary>Eigene Regel für das Agent-Fenster, nur mit dem Recht für die Einstellungen (ab 0.64.0).</summary>
+    public Shared.InterfaceDialog? InterfaceDialog { get; private set; }
     public bool CanMaintenance { get; private set; }
     [TempData] public bool MessageBad { get; set; }
 
@@ -163,6 +166,8 @@ public sealed class DetailsModel(
         OwnMaintenance = Maintenance.Active(site, DateTimeOffset.UtcNow);
         MaintenanceNote = site.MaintenanceNote;
         CanMaintenance = access.Has(Permissions.DevicesMaintenance, site.CustomerId);
+        if (access.HasGlobal(Permissions.SettingsManage))
+            InterfaceDialog = new("site", site.Id, site.Name, Agents.InterfaceRule.Parse(site.AgentInterfaceJson), interfaces.ForSite(site, inherited: true), $"/sites/{site.Id}");
         var cutoff = DateTimeOffset.UtcNow - options.Value.OfflineAfter;
         var agents = CanSeeDevices ? await db.Agents.AsNoTracking().Where(a => a.SiteId == site.Id).ToListAsync(ct) : [];
         var usable = await rustDesk.UsableAsync(db, ct);

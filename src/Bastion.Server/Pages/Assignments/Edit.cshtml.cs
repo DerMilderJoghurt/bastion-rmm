@@ -12,7 +12,7 @@ namespace Bastion.Server.Pages.Assignments;
 
 /// <summary>Regel-Editor (ab 0.28.0): Name, Priorität, Typ, Kunden/Standorte, Filterbaum und Vorschau.</summary>
 [RequirePermission(Permissions.AssignmentsView)]
-public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditLog audit, Microsoft.Extensions.Caching.Memory.IMemoryCache cache, Updates.AgentRollout rollout) : PageModel
+public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditLog audit, Microsoft.Extensions.Caching.Memory.IMemoryCache cache, Updates.AgentRollout rollout, Agents.InterfaceSettings interfaces) : PageModel
 {
     public const int PreviewLimit = 5000;
     public const int AffectedShown = 8;
@@ -25,6 +25,9 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
     public int Matched { get; private set; }
     public IReadOnlyList<PreviewDevice> Affected { get; private set; } = [];
     public string DataJson { get; private set; } = "{}";
+
+    public Agents.InterfaceRule? Interface { get; private set; }
+    public bool CanSettings { get; private set; }
 
     public sealed record PreviewDevice(Guid Id, string Name, string? Customer, string? Site, string? Class);
 
@@ -40,6 +43,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
         var access = await userAccess.GetAsync(ct);
         CanEdit = access.HasGlobal(Permissions.AssignmentsEdit);
         (AgentStage, CanAgentVersion) = (rollout.StageOf(id), access.HasGlobal(Permissions.AgentsRelease));
+        (Interface, CanSettings) = (interfaces.Assignments.FirstOrDefault(a => a.RuleId == id)?.Rule, access.HasGlobal(Permissions.SettingsManage));
 
         var rules = await AssignmentLoader.RulesAsync(db, ct);
         var (matched, _, devices) = await EvaluateAsync(RuleDefinition.From(rule), rules, access, ct);
@@ -123,6 +127,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
         rule.UpdatedUtc = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
         await rollout.RefreshAsync(db, ct);
+        await interfaces.RefreshAssignedAsync(db, ct);
         await audit.WriteAsync("assignment.update", rule, changes, ct);
         return new JsonResult(new { ok = true, message = "Gespeichert." });
     }

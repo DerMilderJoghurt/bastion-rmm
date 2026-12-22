@@ -158,6 +158,42 @@ func TestPanelActions(t *testing.T) {
 	}
 }
 
+func TestPanelOnMac(t *testing.T) {
+	p, h := samplePanel(t)
+	p.mac = true
+	p.state.Sections = []string{"device", "hardware", "software", "tools", "updates"}
+	p.updates.Pending = nil
+	for _, s := range p.sections() {
+		p.section = s
+		img := p.render(1500, 1050, 1.5)
+		if out := os.Getenv("BASTION_UI_OUT"); out != "" {
+			f, _ := os.Create(filepath.Join(out, "mac-"+s+".png"))
+			_ = png.Encode(f, img)
+			f.Close()
+		}
+	}
+	p.section = "tools"
+	p.render(1000, 700, 1)
+	p.clickOn(t, "tool-Aktivitätsanzeige")
+	if h.launched != "Aktivitätsanzeige" {
+		t.Fatal(h.launched)
+	}
+	p.clickOn(t, "nav-updates")
+	if slices.ContainsFunc(p.hits, func(h hit) bool { return strings.HasPrefix(h.id, "install") || h.id == "scan" }) {
+		t.Fatal("Installieren gibt es am Mac nicht")
+	}
+	p.clickOn(t, "mac-updates")
+	if h.launched != "Softwareupdate" {
+		t.Fatal(h.launched)
+	}
+	if m := agentMenu(p, nil); len(m) != 2 || m[0].Label != "Beispiel GmbH" || m[1].ID != menuShow {
+		t.Fatal(m)
+	}
+	if m := agentMenu(p, someVPNs(1)); len(m) != 4 || m[2].ID != 0 {
+		t.Fatal(m)
+	}
+}
+
 func TestOpenVpnShowsWithoutItsSection(t *testing.T) {
 	p, _ := samplePanel(t)
 	p.state.Sections = []string{"device"}
@@ -185,7 +221,12 @@ func TestEveryPanelTextIsTranslated(t *testing.T) {
 	for _, m := range regexp.MustCompile(`(?:p\.t\(|p\.group\(|placeholder\(|\{)"([^"]+)"`).FindAllStringSubmatch(string(source), -1) {
 		texts = append(texts, m[1])
 	}
-	for _, g := range toolGroups {
+	for name := range macTools {
+		if !slices.ContainsFunc(macToolGroups, func(g toolGroup) bool { return slices.Contains(g.tools, name) }) {
+			t.Error("nirgends angeboten:", name)
+		}
+	}
+	for _, g := range slices.Concat(toolGroups, macToolGroups) {
 		texts = append(append(texts, g.title), g.tools...)
 		for _, tool := range g.tools {
 			if glyphs[tool] == "" {

@@ -30,6 +30,8 @@ public sealed partial class DetailsModel(
     OfflineSettings offline) : PageModel
 {
     // Rechte des Benutzers für dieses Gerät (Kunde des Standorts).
+    /// <summary>Eigene Regel für das Agent-Fenster, nur mit dem Recht für die Einstellungen (ab 0.64.0).</summary>
+    public Shared.InterfaceDialog? InterfaceDialog { get; private set; }
     public bool CanEdit { get; private set; }
     public bool CanRemove { get; private set; }
     public bool CanUninstall { get; private set; }
@@ -40,7 +42,6 @@ public sealed partial class DetailsModel(
     public bool IsWindows => Device.OsPlatform.Contains("Windows", StringComparison.OrdinalIgnoreCase);
     public bool CanControl { get; private set; }
     public bool CanSeeCustomers { get; private set; }
-    public bool CanUnassign { get; private set; }
 
     /// <summary>
     /// Lädt das Gerät und prüft das Recht für seinen Kunden. Ohne Leserecht gibt es das Gerät für den Benutzer
@@ -159,6 +160,12 @@ public sealed partial class DetailsModel(
         if (SiteId is not null && target is null)
         {
             Error = "Standort nicht gefunden.";
+            await LoadAsync(agent, ct);
+            return Page();
+        }
+        if (agent.Site is { } current && target?.CustomerId != current.CustomerId)
+        {
+            Error = "Hier wechselst du nur den Standort beim selben Kunden. Für einen anderen Kunden nimm im Menü „…“ den Punkt „Zu anderem Kunden verschieben“.";
             await LoadAsync(agent, ct);
             return Page();
         }
@@ -346,6 +353,7 @@ public sealed partial class DetailsModel(
         CanMessage = access.Has(Permissions.DevicesMessage, customer);
         CanConfigure = access.Has(Permissions.DevicesConfigure, customer);
         CanMaintenance = access.Has(Permissions.DevicesMaintenance, customer);
+        if (access.HasGlobal(Permissions.SettingsManage) && agent.OsPlatform is "windows" or "macos") InterfaceDialog = Shared.InterfaceDialog.ForDevice(agent, await interfaces.ResolveAsync(db, agent, ct, inherited: true));
         CanUpdateAgent = access.Has(Permissions.AgentsUpdate, customer);
         CanLog = access.Has(Permissions.AgentsLog, customer);
         CanShell = access.Has(Permissions.RemoteShell, customer);
@@ -397,9 +405,9 @@ public sealed partial class DetailsModel(
         CurrentSite = allSites.FirstOrDefault(s => s.SiteId == agent.SiteId);
         Maintenances = Maintenance.For(agent, agent.Site, agent.Site?.Customer, DateTimeOffset.UtcNow);
         State = DeviceState.For(agent, Online, Maintenances.Count > 0, DateTimeOffset.UtcNow, offline.Current);
-        // Zur Auswahl nur Standorte, bei deren Kunden der Benutzer Geräte bearbeiten darf.
-        SiteOptions = allSites.Where(s => access.Has(Permissions.DevicesEdit, s.CustomerId) || s.SiteId == agent.SiteId).ToList();
-        CanUnassign = access.HasGlobal(Permissions.DevicesEdit);
+        // Zugeordnete Geräte wechseln hier nur innerhalb ihres Kunden (ab 0.64.0), zu einem anderen führt „Zu anderem Kunden verschieben“.
+        // Ohne Zuordnung stehen alle Standorte zur Wahl, bei deren Kunden der Benutzer Geräte bearbeiten darf.
+        SiteOptions = allSites.Where(s => CurrentSite is { } site ? s.CustomerId == site.CustomerId : access.Has(Permissions.DevicesEdit, s.CustomerId)).ToList();
         if (CanRemove && agent.OsPlatform == "windows") StoredBitLockerKeys = await db.BitLockerKeys.CountAsync(k => k.AgentId == agent.Id && k.Secret != null, ct);
         if (agent.OsPlatform == "windows")
             SuspendedDrives = await db.BitLockerKeys.Where(k => k.AgentId == agent.Id && k.Current && k.State == BitLockerStates.Suspended).Select(k => k.Drive).Distinct().OrderBy(d => d).ToListAsync(ct);

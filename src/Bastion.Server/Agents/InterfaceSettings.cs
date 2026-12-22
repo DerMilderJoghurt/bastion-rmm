@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Bastion.Server.Assignments;
 using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.Updates;
@@ -8,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Agents;
 
-/// <summary>Regel für das Agent-Fenster, einmal global und wahlweise eigene je Kunde (ab 0.54.0). Ohne Regel ist es aus.</summary>
+/// <summary>Regel für das Agent-Fenster (ab 0.54.0). Es gilt die genaueste: Gerät, Zuweisung, Standort, Kunde, global. Ohne Regel ist es aus.</summary>
 public sealed record InterfaceRule
 {
     public bool Enabled { get; init; }
@@ -36,27 +37,116 @@ public sealed record InterfaceRule
     private static bool IsTerminal(AgentEntity agent) => HealthStore.Parse(agent.HealthJson)?.TerminalServer == true;
 }
 
+/// <summary>Regel für alle Geräte, die eine Zuweisung auswählt (ab 0.64.0).</summary>
+public sealed record InterfaceAssignment(Guid RuleId, InterfaceRule Rule);
+
+/// <summary>Die geltende Regel und woher sie kommt, für die Oberfläche in Worten.</summary>
+public sealed record InterfaceSource(InterfaceRule Rule, string From);
+
 public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTracker tracker, IHubContext<AgentHub, IAgentHubClient> hub)
 {
-    private const string Key = "agent.interface";
+    private const string Key = "agent.interface", AssignmentsKey = "agent.interface.assignments";
     private const int MaxLogo = 300 * 1024;
     private volatile InterfaceRule _global = new();
     public InterfaceRule Global => _global;
+    private volatile IReadOnlyList<InterfaceAssignment> _assignments = [];
+    public IReadOnlyList<InterfaceAssignment> Assignments => _assignments;
+    /// <summary>Welche Zuweisung zuletzt für welches Gerät galt. Ändert sich das, bekommt das Gerät seine neue Regel.</summary>
+    private Dictionary<Guid, Guid> _assigned = [];
 
     public async Task LoadAsync(BastionDbContext db, CancellationToken ct = default)
-        => _global = InterfaceRule.Parse(await db.Settings.AsNoTracking().Where(s => s.Key == Key).Select(s => s.Value).FirstOrDefaultAsync(ct)) ?? new();
+    {
+        var rows = await db.Settings.AsNoTracking().Where(s => s.Key == Key || s.Key == AssignmentsKey).ToDictionaryAsync(s => s.Key, s => s.Value, ct);
+        _global = InterfaceRule.Parse(rows.GetValueOrDefault(Key)) ?? new();
+        _assignments = ParseAssignments(rows.GetValueOrDefault(AssignmentsKey));
+        _assigned = await AssignedAsync(db, db.Agents, ct);
+    }
+
+    internal static IReadOnlyList<InterfaceAssignment> ParseAssignments(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return [];
+        try { return (JsonSerializer.Deserialize<List<InterfaceAssignment>>(json, JsonSerializerOptions.Web) ?? []).Where(a => a?.Rule is not null).Select(a => a with { Rule = a.Rule.Clean() }).ToList(); }
+        catch (JsonException) { return []; }
+    }
 
     public async Task SaveAsync(BastionDbContext db, InterfaceRule rule, CancellationToken ct)
     {
         rule = rule.Clean();
-        var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == Key, ct);
-        if (row is null) db.Settings.Add(row = new SettingEntity { Key = Key });
-        row.Value = rule.ToJson();
-        await db.SaveChangesAsync(ct);
+        await StoreAsync(db, Key, rule.ToJson(), ct);
         _global = rule;
     }
 
-    public static bool CanShow(AgentEntity a) => a.OsPlatform == "windows" && a.Architecture == "x64" && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.InterfaceMinVersion);
+    /// <summary>Setzt oder entfernt (null) die Regel einer Zuweisung und gibt sie an die Geräte weiter.</summary>
+    public async Task SaveAssignmentAsync(BastionDbContext db, Guid ruleId, InterfaceRule? rule, CancellationToken ct)
+    {
+        List<InterfaceAssignment> list = [.. _assignments.Where(a => a.RuleId != ruleId)];
+        if (rule is not null) list.Add(new(ruleId, rule.Clean()));
+        await StoreAsync(db, AssignmentsKey, JsonSerializer.Serialize(list, JsonSerializerOptions.Web), ct);
+        _assignments = list;
+        await RefreshAssignedAsync(db, ct, ruleId);
+    }
+
+    private static async Task StoreAsync(BastionDbContext db, string key, string value, CancellationToken ct)
+    {
+        var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == key, ct);
+        if (row is null) db.Settings.Add(row = new SettingEntity { Key = key });
+        row.Value = value;
+        await db.SaveChangesAsync(ct);
+    }
+
+    // ---- Zuweisungen ----
+    /// <summary>Geltende Zuweisung je Gerät. Treffen mehrere zu, gewinnt die höhere Priorität, bei gleicher die, die das Fenster ausschaltet.</summary>
+    internal async Task<Dictionary<Guid, Guid>> AssignedAsync(BastionDbContext db, IQueryable<AgentEntity> agents, CancellationToken ct)
+    {
+        var assignments = _assignments;
+        if (assignments.Count == 0) return [];
+        var entities = await db.AssignmentRules.AsNoTracking().ToListAsync(ct);
+        var definitions = entities.ToDictionary(r => r.Id, RuleDefinition.From);
+        var facts = await AssignmentLoader.DevicesAsync(db, agents, AssignmentLoader.UsedFields(definitions.Values), ct);
+        return Assign(facts, entities, assignments, new AssignmentEvaluator(definitions, await AssignmentLoader.CustomTypesAsync(db, ct)));
+    }
+
+    internal static Dictionary<Guid, Guid> Assign(IEnumerable<DeviceFacts> devices, IEnumerable<AssignmentRuleEntity> rules, IReadOnlyList<InterfaceAssignment> assignments, AssignmentEvaluator evaluator)
+    {
+        var ordered = rules.Where(r => r.Active).Join(assignments, r => r.Id, a => a.RuleId, (r, a) => (Entity: r, a.Rule, Definition: RuleDefinition.From(r)))
+            .OrderByDescending(x => x.Entity.Priority).ThenBy(x => x.Rule.Enabled).ThenBy(x => x.Entity.Name, StringComparer.Ordinal).ToList();
+        Dictionary<Guid, Guid> result = [];
+        foreach (var device in devices)
+            foreach (var (entity, _, definition) in ordered)
+                if (evaluator.Matches(definition, device)) { result[device.Id] = entity.Id; break; }
+        return result;
+    }
+
+    /// <summary>Wertet die Zuweisungen neu aus und benachrichtigt nur Geräte, für die sich etwas ändert.</summary>
+    /// <param name="changed">Zuweisung, deren Regel selbst geändert wurde.</param>
+    public async Task RefreshAssignedAsync(BastionDbContext db, CancellationToken ct, Guid? changed = null)
+    {
+        if (_assignments.Count == 0 && _assigned.Count == 0) return;
+        var before = _assigned;
+        var now = await AssignedAsync(db, db.Agents, ct);
+        _assigned = now;
+        static Guid? Of(Dictionary<Guid, Guid> map, Guid id) => map.TryGetValue(id, out var rule) ? rule : null;
+        var affected = before.Keys.Union(now.Keys).Where(id => Of(before, id) != Of(now, id) || changed is not null && Of(now, id) == changed).ToList();
+        if (affected.Count > 0) await PushAsync(db, db.Agents.Where(a => affected.Contains(a.Id)), ct);
+    }
+
+    /// <summary>Die geltende Regel. Das Gerät braucht dafür Standort und Kunde.</summary>
+    /// <param name="inherited">Ohne die eigene Regel des Geräts, also was es sonst erben würde.</param>
+    public async Task<InterfaceSource> ResolveAsync(BastionDbContext db, AgentEntity agent, CancellationToken ct, bool inherited = false)
+    {
+        if (!inherited && InterfaceRule.Parse(agent.AgentInterfaceJson) is { } own) return new(own, "eigene Regel");
+        if ((await AssignedAsync(db, db.Agents.Where(a => a.Id == agent.Id), ct)).TryGetValue(agent.Id, out var id) && _assignments.FirstOrDefault(a => a.RuleId == id) is { } hit)
+            return new(hit.Rule, $"Zuweisung „{await db.AssignmentRules.Where(r => r.Id == id).Select(r => r.Name).FirstOrDefaultAsync(ct)}“");
+        return agent.Site is { } site ? ForSite(site) : new(Global, "globaler Standard");
+    }
+
+    public InterfaceSource ForSite(SiteEntity site, bool inherited = false)
+        => !inherited && InterfaceRule.Parse(site.AgentInterfaceJson) is { } own ? new(own, $"Standort „{site.Name}“")
+            : InterfaceRule.Parse(site.Customer?.AgentInterfaceJson) is { } customer ? new(customer, $"Kunde „{site.Customer!.Name}“") : new(Global, "globaler Standard");
+
+    public static bool CanShow(AgentEntity a)
+        => a.OsPlatform == "windows" ? a.Architecture == "x64" && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.InterfaceMinVersion)
+            : a.OsPlatform == "macos" && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.InterfaceMacMinVersion);
 
     /// <summary>Was für dieses Gerät gilt; null, wenn sein Agent das Fenster nicht kann.</summary>
     public async Task<AgentInterfaceDto?> ForAsync(BastionDbContext db, Guid agentId, CancellationToken ct)
@@ -64,7 +154,7 @@ public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTra
         var agent = await db.Agents.AsNoTracking().Include(a => a.Site).ThenInclude(s => s!.Customer).FirstOrDefaultAsync(a => a.Id == agentId, ct);
         if (agent is null || !CanShow(agent)) return null;
         var customer = agent.Site?.Customer;
-        var rule = InterfaceRule.Parse(customer?.AgentInterfaceJson) ?? Global;
+        var rule = (await ResolveAsync(db, agent, ct)).Rule;
         var on = rule.AppliesTo(agent);
         string? logo = null;
         if (on && customer is not null)
@@ -81,13 +171,32 @@ public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTra
     /// <summary>Gibt eine geänderte Regel gleich an die verbundenen Agents weiter, alle anderen bekommen sie beim nächsten Verbinden.</summary>
     public async Task PushAsync(BastionDbContext db, IQueryable<AgentEntity> agents, CancellationToken ct)
     {
-        var ids = await agents.Where(a => a.OsPlatform == "windows").Select(a => a.Id).ToListAsync(ct);
-        foreach (var id in ids.Where(tracker.IsConnected))
+        var devices = await agents.Where(a => a.OsPlatform == "windows" || a.OsPlatform == "macos").Select(a => new { a.Id, a.OsPlatform, a.Architecture }).ToListAsync(ct);
+        foreach (var device in devices.Where(d => tracker.IsConnected(d.Id)))
         {
+            var id = device.Id;
             if (await ForAsync(db, id, ct) is not { } config) continue;
             var client = hub.Clients.Group(AgentHub.GroupFor(id));
             await client.ConfigureInterface(config);
-            if (config.Enabled && tools.Offer(AgentToolCatalog.Connect, "win-x64") is { } offer) await client.OfferTools([offer]);
+            if (config.Enabled && AgentPackageCatalog.RidOf(device.OsPlatform, device.Architecture) is { } rid && tools.Offer(AgentToolCatalog.Connect, rid) is { } offer) await client.OfferTools([offer]);
+        }
+    }
+}
+
+/// <summary>Zuweisungen können sich ändern, ohne dass sie jemand anfasst, zum Beispiel weil ein Gerät ein neues Programm hat.</summary>
+public sealed class InterfaceAssignmentService(IServiceScopeFactory scopes, InterfaceSettings interfaces, TimeProvider time, ILogger<InterfaceAssignmentService> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(10), time);
+        while (await timer.WaitForNextTickAsync(ct))
+        {
+            try
+            {
+                await using var scope = scopes.CreateAsyncScope();
+                await interfaces.RefreshAssignedAsync(scope.ServiceProvider.GetRequiredService<BastionDbContext>(), ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogWarning(ex, "Zuweisungen der Agent-Oberfläche nicht ausgewertet"); }
         }
     }
 }

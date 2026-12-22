@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"net"
 	"os"
@@ -68,22 +67,9 @@ func dialAgent() (net.Conn, error) {
 	return conn, nil
 }
 
-type panelLook struct {
-	English bool `json:"english"`
-	Light   bool `json:"light"`
-}
-
-func lookPath() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(dir, "Bastion", "agent-window.json")
-}
-
 // firstLook richtet sich nach Windows, bis der Benutzer selbst umschaltet.
 func firstLook() (l panelLook) {
-	if data, err := os.ReadFile(lookPath()); err == nil && json.Unmarshal(data, &l) == nil {
+	if l, ok := savedLook(); ok {
 		return l
 	}
 	language, _, _ := pUILanguage.Call()
@@ -210,12 +196,7 @@ func (w *panelWindow) copyText(text string) bool { return copyText(w.hwnd, text)
 
 func (w *panelWindow) saveLook(english, light bool) {
 	w.titleColor()
-	path := lookPath()
-	if path == "" || os.MkdirAll(filepath.Dir(path), 0o700) != nil {
-		return
-	}
-	data, _ := json.Marshal(panelLook{english, light})
-	_ = os.WriteFile(path, data, 0o600)
+	panelLook{english, light}.save()
 }
 
 // launch öffnet ein Werkzeug von Windows. Dieses Programm läuft mit den Rechten des Benutzers, das Werkzeug also auch. Braucht

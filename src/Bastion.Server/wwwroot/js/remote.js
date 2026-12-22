@@ -35,12 +35,26 @@
     let displayInfo = null;
     const pressed = new Set();
 
-    // ---- Einstellungen (im Browser gemerkt) ----
+    // ---- Einstellungen (ab 0.64.0 im Profil, vorher nur im Browser) ----
     const StoreKey = 'bastion-remote-settings';
-    const defaults = { size: '0', quality: '60', fps: '20', codec: 'auto', bitrate: '0', oneToOne: false, clipboard: true, hideCursor: false };
+    const defaults = { size: '0', quality: '60', fps: '20', codec: 'auto', bitrate: '0', oneToOne: false, clipboard: true, hideCursor: false, declutter: false };
     let prefs = { ...defaults };
-    try { prefs = { ...defaults, ...JSON.parse(localStorage.getItem(StoreKey) || '{}') }; } catch { }
-    function savePrefs() { try { localStorage.setItem(StoreKey, JSON.stringify(prefs)); } catch { } }
+    let saveTimer = 0;
+    function savePrefs() {
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(async () => {
+            const body = JSON.stringify(Object.fromEntries(Object.keys(defaults).map(k => [k, prefs[k]])));
+            const headers = { 'Content-Type': 'application/json', RequestVerificationToken: root.querySelector('input[name="__RequestVerificationToken"]').value };
+            try { if ((await fetch('/api/me/remote-settings', { method: 'POST', headers, body, keepalive: true })).ok) localStorage.removeItem(StoreKey); } catch { }
+        }, 400);
+    }
+    if (root.dataset.prefs) prefs = { ...defaults, ...JSON.parse(root.dataset.prefs) };
+    else {
+        // Einmalig übernehmen, was dieser Browser sich bisher gemerkt hat.
+        let old = null;
+        try { old = JSON.parse(localStorage.getItem(StoreKey)); } catch { }
+        if (old) { prefs = { ...defaults, ...old }; savePrefs(); }
+    }
     const settingNames = ['size', 'quality', 'fps', 'codec', 'bitrate'];
     for (const name of settingNames) {
         const el = set(name);
@@ -363,6 +377,7 @@
         if (set('declutter')) {
             set('declutter').checked = !!info.decluttered;
             row('declutter').hidden = !info.canDeclutter;
+            if (first && prefs.declutter && info.canDeclutter && !info.decluttered) sendDeclutter(true);
         }
         if (set('clipboard')) row('clipboard').hidden = !info.canClipboard;
         const lock = $('[data-remote-lock]');
@@ -697,11 +712,13 @@
         v.setUint16(5, hz, true);
         send(v.buffer);
     });
-    onSetting('declutter', () => {
+    function sendDeclutter(on) {
         const v = msg(T.Declutter, 1);
-        v.setUint8(1, set('declutter').checked ? 1 : 0);
+        v.setUint8(1, on ? 1 : 0);
         send(v.buffer);
-    });
+    }
+    // Gilt für diese Sitzung. Ob es bei jeder Verbindung passiert, steht im Profil.
+    onSetting('declutter', () => sendDeclutter(set('declutter').checked));
     // Offene Menüs bei Klick daneben schließen.
     document.addEventListener('click', ev => {
         root.querySelectorAll('details.remote-menu[open]').forEach(d => { if (!d.contains(ev.target)) d.removeAttribute('open'); });

@@ -1,24 +1,42 @@
 @page "/setup"
 @model SetupModel
+@using Bastion.Server.Users
 @{
     ViewData["Title"] = "Ersteinrichtung";
 }
 
-<form method="post" class="login">
+<form method="post" class="login setup" data-setup data-step="@Model.Step">
     <div class="login-brand">
         <img src="~/img/logo.svg" alt="" width="32" height="32" />
         <strong>Bastion RMM</strong>
     </div>
     <h1>Ersteinrichtung</h1>
-    <p class="muted">Lege den ersten Administrator an. Den Einrichtungscode findest du im Log des Servers.</p>
-    @if (Model.Error is not null)
-    {
-        <p class="error">@Model.Error</p>
-    }
-    <label>Einrichtungscode <input asp-for="Code" autocomplete="off" autofocus /></label>
-    <label>Benutzername <input asp-for="Username" autocomplete="username" /></label>
-    <label>Anzeigename <input asp-for="DisplayName" autocomplete="name" /></label>
-    <label>Passwort <input asp-for="Password" type="password" autocomplete="new-password" /></label>
-    <label>Passwort wiederholen <input asp-for="Password2" type="password" autocomplete="new-password" /></label>
-    <button type="submit">Anlegen und anmelden</button>
+    <ol class="setup-steps" data-setup-steps hidden><li>Code</li><li>Benutzer</li><li>Zeitzone</li></ol>
+    <p class="error" data-setup-error role="alert" hidden="@(Model.Error is null)">@Model.Error</p>
+
+    <fieldset data-setup-step="1">
+        <p class="muted">Willkommen! Zuerst der Einrichtungscode, damit niemand anders deinen Server einrichtet. Er steht im Log des Containers:</p>
+        <pre class="setup-command"><code>docker compose logs server | grep /setup</code></pre>
+        <label>Einrichtungscode <input asp-for="Code" autocomplete="off" spellcheck="false" autofocus /></label>
+    </fieldset>
+    <fieldset data-setup-step="2">
+        <p class="muted">Lege deinen Benutzer an. Er bekommt den vollen Zugriff, weitere Benutzer legst du danach unter „Benutzer“ an.</p>
+        <label>Benutzername <input asp-for="Username" autocomplete="username" /></label>
+        <label>Anzeigename <input asp-for="DisplayName" autocomplete="name" /></label>
+        <label>Passwort <input asp-for="Password" type="password" autocomplete="new-password" minlength="@PasswordPolicy.MinLength" /></label>
+        <label>Passwort wiederholen <input asp-for="Password2" type="password" autocomplete="new-password" /></label>
+        <p class="muted fine">Mindestens @PasswordPolicy.MinLength Zeichen.</p>
+    </fieldset>
+    <fieldset data-setup-step="3">
+        <p class="muted">In dieser Zeitzone zeigt Bastion alle Zeiten. Du kannst sie später unter Einstellungen, Allgemein ändern.</p>
+        <label>Zeitzone
+            <select name="TimeZone" class="select" data-setup-zone data-chosen="@(Model.Step == 3 ? "1" : "")">
+                @foreach (var tz in ServerTimeZone.Choices.Append(Model.TimeZone).Where(ServerTimeZone.IsValid).Distinct()) { <option value="@tz" selected="@(tz == Model.TimeZone)">@tz!.Replace('_', ' ')</option> }
+            </select></label>
+    </fieldset>
+    <div class="setup-actions">
+        <button type="button" class="button secondary" data-setup-back hidden>Zurück</button>
+        <button type="submit" data-setup-next>Anlegen und anmelden</button>
+    </div>
 </form>
+<script src="~/js/setup.js" asp-append-version="true"></script>

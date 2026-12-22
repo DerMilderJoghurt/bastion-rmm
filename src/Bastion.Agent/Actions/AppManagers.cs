@@ -143,7 +143,7 @@ public static partial class AppManagers
 
     public static Task<string?> InstallAsync(string id) => RunPackageAsync(id, "install");
     public static Task<string?> UninstallAsync(string id) => RunPackageAsync(id, "uninstall");
-    public static Task<string?> UpgradeAsync(string id) => RunPackageAsync(id, "upgrade");
+    public static Task<string?> UpgradeAsync(string id, OutputLog? log = null) => RunPackageAsync(id, "upgrade", log);
 
     /// <summary>Paket-Manager, die auf diesem Gerät fehlen und sich nachinstallieren lassen.</summary>
     public static List<string> Installable()
@@ -204,11 +204,13 @@ public static partial class AppManagers
     }
 
     /// <summary>Eine Anwendung aktualisieren; id = "winget:Paket.Id" oder "choco:paket". Gibt die Fehlermeldung zurück oder null.</summary>
-    private static async Task<string?> RunPackageAsync(string id, string verb)
+    private static async Task<string?> RunPackageAsync(string id, string verb, OutputLog? log = null)
     {
         var (cmd, error) = await CommandAsync(id, verb, null, false);
         if (cmd is null) return error;
-        var (code, output) = await RunAsync(cmd.File, cmd.Args, TimeSpan.FromMinutes(30), cmd.Env);
+        log?.Line($"[start] {cmd.Display}");
+        var (code, output) = await RunAsync(cmd.File, cmd.Args, TimeSpan.FromMinutes(30), cmd.Env, log);
+        log?.Line($"[ende] Exit-Code {code}");
         return cmd.IsOk(code) ? null : $"{cmd.Tool} meldet {code}: {LastLine(output)}";
     }
 
@@ -278,7 +280,7 @@ public static partial class AppManagers
 
     private static string LastLine(string s) => s.Replace("\r", "").Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "";
 
-    private static async Task<(int Code, string Output)> RunAsync(string file, string[] args, TimeSpan timeout, IReadOnlyDictionary<string, string>? env = null)
+    private static async Task<(int Code, string Output)> RunAsync(string file, string[] args, TimeSpan timeout, IReadOnlyDictionary<string, string>? env = null, OutputLog? log = null)
     {
         try
         {
@@ -289,6 +291,7 @@ public static partial class AppManagers
             };
             foreach (var a in args) psi.ArgumentList.Add(a);
             foreach (var (k, v) in env ?? new Dictionary<string, string>()) psi.Environment[k] = v;
+            if (log is not null) return await log.RunAsync(psi, timeout);
             using var p = Process.Start(psi)!;
             var stdout = p.StandardOutput.ReadToEndAsync();
             var stderr = p.StandardError.ReadToEndAsync();

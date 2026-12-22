@@ -315,6 +315,11 @@
                         <button type="button" class="menu-item" data-open-dialog="maintenance-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" /></svg> Wartungsmodus</button>
                     }
                 }
+                @if (Model.InterfaceDialog is not null)
+                {
+                    <div class="menu-sep"></div>
+                    <button type="button" class="menu-item" data-open-dialog="interface-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM3 9h18M7 7h.01" /></svg> Agent-Oberfläche</button>
+                }
                 @if (Model.CanRustDeskManage)
                 {
                     <div class="menu-sep"></div>
@@ -842,10 +847,7 @@ else
                 <form method="post" asp-page-handler="Assign" asp-route-tab="@Model.Tab">
                     @if (Model.Error is not null) { <p class="error">@Model.Error</p> }
                     <select name="SiteId" class="select" onchange="this.form.submit()" aria-label="Standort" disabled="@(!Model.CanEdit)">
-                        @if (Model.CanUnassign || Model.SiteId is null)
-                        {
-                            <option value="" selected="@(Model.SiteId is null)">– nicht zugeordnet –</option>
-                        }
+                        @if (Model.CurrentSite is null) { <option value="" selected>– nicht zugeordnet –</option> }
                         @foreach (var group in Model.SiteOptions.GroupBy(s => (s.CustomerId, s.CustomerName)))
                         {
                             <optgroup label="@group.Key.CustomerName">
@@ -1171,6 +1173,7 @@ else
 }
 
 <partial name="_RustDeskDialog" model="Model" />
+@if (Model.InterfaceDialog is { } interfaceDialog) { <partial name="_InterfaceDialog" model="interfaceDialog" /> }
 
 <dialog class="modal" id="remove-dialog" aria-labelledby="remove-title">
     <form method="post" asp-page-handler="Remove" asp-route-tab="@Model.Tab" class="modal-body" data-remove-form>

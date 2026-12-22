@@ -94,6 +94,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.ScheduledRestartMessage).HasMaxLength(500);
             e.Ignore(x => x.EffectiveDeviceType);
             e.HasIndex(x => x.ScheduledRestartUtc);
+            e.Property(x => x.AgentInterfaceJson).HasMaxLength(1000);
             e.Property(x => x.Notes).HasMaxLength(8000);
             e.HasIndex(x => x.Tags).HasMethod("gin");
             e.HasIndex(x => x.Hostname);
@@ -127,6 +128,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
         {
             e.ToTable("sites");
             e.HasKey(x => x.Id);
+            e.Property(x => x.AgentInterfaceJson).HasMaxLength(1000);
             e.Property(x => x.MaintenanceNote).HasMaxLength(500);
             e.Property(x => x.MaintenanceBy).HasMaxLength(255);
             e.Property(x => x.Name).HasMaxLength(200).IsRequired();

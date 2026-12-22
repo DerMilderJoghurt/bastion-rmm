@@ -29,10 +29,12 @@ public sealed class AgentActionService(
                                                 + (options.Value.AgentAutoUpdate ? "Das Update kommt von selbst." : "Bitte den Agent aktualisieren."));
         try
         {
-            return await hub.Clients.Client(connection)
+            var result = await hub.Clients.Client(connection)
                 .RunAction(new AgentActionRequest(kind, args, user))
                 // Nicht an die Anfrage gebunden: Schließt jemand den Tab, läuft der Auftrag auf dem Gerät weiter und gehört mit Ergebnis ins Protokoll.
                 .WaitAsync(Timeout, lifetime.ApplicationStopping);
+            if (result.Ok && (kind is AgentActions.Shutdown or AgentActions.Restart) && args.GetValueOrDefault("delay") is null or "0") await ExpectShutdownAsync(agentId, kind);
+            return result;
         }
         catch (TimeoutException)
         {
@@ -44,6 +46,18 @@ public sealed class AgentActionService(
             logger.LogWarning(ex, "Auftrag {Kind} an {AgentId} fehlgeschlagen", kind, agentId);
             return new AgentActionResult(false, "Der Agent konnte den Auftrag nicht annehmen. Bitte Agent aktualisieren.");
         }
+    }
+
+    /// <summary>
+    /// Agents vor 0.60.0 kündigen ein sofortiges Ausschalten auf dem Mac nicht an. Der bestätigte Auftrag reicht: Solange das Gerät online ist,
+    /// zählt der Eintrag nicht, und mit der nächsten Verbindung verschwindet er.
+    /// </summary>
+    private async Task ExpectShutdownAsync(Guid agentId, string kind)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var state = kind == AgentActions.Restart ? ShutdownKind.Restart : ShutdownKind.Shutdown;
+        await scope.ServiceProvider.GetRequiredService<BastionDbContext>().Agents.Where(a => a.Id == agentId && a.OsPlatform == "macos" && a.ShutdownKind == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.ShutdownKind, state).SetProperty(a => a.ShutdownUtc, DateTimeOffset.UtcNow));
     }
 
     private async Task<string?> VersionAsync(Guid agentId, CancellationToken ct)

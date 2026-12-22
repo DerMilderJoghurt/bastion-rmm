@@ -42,7 +42,7 @@
             ['publicIp', 'Öffentliche IP', true, 'ip'], ['domain', 'Domäne', true],
         ],
         rustdesk: [
-            ['customer', 'Kunde', true, 'customer'], ['site', 'Standort', true], ['id', 'RustDesk-ID', false, 'mono'], ['password', 'Passwort', true, 'secret'],
+            ['customer', 'Kunde', true, 'customer'], ['site', 'Standort', true], ['id', 'RustDesk-ID', false, 'copy'], ['password', 'Passwort', true, 'secret'],
             ['access', 'Zugriff', true], ['state', 'Stand', true, 'badge'], ['version', 'Version', true],
         ],
     }[section] || [];
@@ -297,6 +297,15 @@
         if (!d.ok) throw new Error(d.message);
         return d.password;
     }
+    async function toClipboard(text, done) {
+        if (!navigator.clipboard) { window.bastionToast('Kopieren geht nur über HTTPS.', 'error'); return; }
+        try { await navigator.clipboard.writeText(text); window.bastionToast(done, 'ok'); } catch { window.bastionToast('Kopieren hat nicht geklappt.', 'error'); }
+    }
+    function copyCell(v, td) {
+        const box = el('div', 'inf-copy'), copy = button('icon-button small', null, () => toClipboard(v, 'RustDesk-ID kopiert.'));
+        copy.innerHTML = Copy; copy.setAttribute('aria-label', copy.dataset.tip = 'RustDesk-ID kopieren');
+        box.append(el('span', 'mono', v), copy); td.append(box);
+    }
     function secretCell(r, td) {
         const dots = '••••••••••', box = el('div', 'inf-secret'), shown = el('span', 'mono', dots);
         let timer = 0, value = null;
@@ -313,7 +322,7 @@
             if (!navigator.clipboard) { window.bastionToast('Kopieren geht nur über HTTPS.', 'error'); return; }
             let text = value;
             try { text ??= await secret(r.id, true); } catch (e) { fail(e); return; }
-            try { await navigator.clipboard.writeText(text); window.bastionToast('Passwort kopiert.', 'ok'); } catch { window.bastionToast('Kopieren hat nicht geklappt.', 'error'); }
+            await toClipboard(text, 'Passwort kopiert.');
         });
         eye.innerHTML = Eye; copy.innerHTML = Copy;
         eye.setAttribute('aria-label', eye.dataset.tip = 'Passwort anzeigen'); copy.setAttribute('aria-label', copy.dataset.tip = 'Passwort kopieren');
@@ -332,6 +341,7 @@
                 for (const d of r.values.drives) { const b = el('span', 'badge ' + (Tone[d.protection] || ''), d.drive); b.title = [d.label, d.protection].filter(Boolean).join(' · '); box.append(b); }
                 td.append(box);
             }
+            else if (c.type === 'copy' && v !== '–') copyCell(v, td);
             else if (c.type === 'secret') { if (v === 'Hinterlegt' || v === 'Eingetragen') secretCell(r, td); else { td.className = 'muted'; td.textContent = v; } }
             else if (c.type === 'badge') td.append(el('span', 'badge ' + (Tone[v] || ''), v));
             else if (c.type === 'customer') { if (r.customerId) td.append(Object.assign(el('a', 'plain', v), { href: `/customers/${r.customerId}` })); else td.append(el('span', 'unassigned', 'nicht zugeordnet')); if (r.site && !columns.includes('site')) td.append(el('span', 'inf-below', r.site)); }

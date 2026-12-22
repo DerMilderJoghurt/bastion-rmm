@@ -16,6 +16,7 @@ public static class HardwareCollector
             return new HardwareDto(Safe(WindowsHardware.Firmware), Safe(Adapters), Safe(WindowsHardware.Memory), Safe(WindowsHardware.Monitors), Safe(WindowsHardware.Gpus));
         if (OperatingSystem.IsLinux())
             return new HardwareDto(Safe(LinuxHardware.Firmware), Safe(Adapters), Safe(LinuxHardware.Memory), Safe(LinuxHardware.Monitors), Safe(LinuxHardware.Gpus));
+        if (OperatingSystem.IsMacOS()) return MacHardware.Collect(Safe(Adapters));
         return null;
     }
 
@@ -34,6 +35,7 @@ public static class HardwareCollector
         foreach (var n in NetworkInterface.GetAllNetworkInterfaces())
         {
             if (n.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+            if (OperatingSystem.IsMacOS() && MacHardware.IsInternal(n.Name)) continue;
             if (OperatingSystem.IsLinux() && (n.Name.StartsWith("veth", StringComparison.Ordinal) || n.Name == "lo")) continue;
             IPInterfaceProperties ip;
             try { ip = n.GetIPProperties(); } catch (NetworkInformationException) { continue; }

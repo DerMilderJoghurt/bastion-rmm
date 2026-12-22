@@ -35,6 +35,11 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("ad_ou");
 
+                    b.Property<string>("AgentInterfaceJson")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("agent_interface_json");
+
                     b.Property<string>("AgentUpdateJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("agent_update_json");
@@ -1442,6 +1447,11 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("address");
 
+                    b.Property<string>("AgentInterfaceJson")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("agent_interface_json");
+
                     b.Property<DateTimeOffset>("CreatedUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_utc");
@@ -1684,6 +1694,10 @@ namespace Bastion.Server.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text[]")
                         .HasColumnName("recovery_code_hashes");
+
+                    b.Property<string>("RemotePrefsJson")
+                        .HasColumnType("text")
+                        .HasColumnName("remote_prefs_json");
 
                     b.Property<bool>("RequireTwoFactor")
                         .HasColumnType("boolean")

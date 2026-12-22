@@ -102,13 +102,18 @@ public sealed class HelperSession(Socket socket, string account) : UserSession
     }
 
     /// <summary>Wer am anderen Ende sitzt, sagt das Betriebssystem, nicht das Programm.</summary>
-    internal static async Task<string?> AccountOfAsync(Socket socket)
+    internal static uint? UserOf(Socket socket)
     {
         var buffer = new byte[128];
         var length = OperatingSystem.IsMacOS() ? socket.GetRawSocketOption(0, 1, buffer) : socket.GetRawSocketOption(1, 17, buffer); // LOCAL_PEERCRED, SO_PEERCRED
         if (length < 8) return null;
         var uid = BitConverter.ToUInt32(buffer, 4); // hinter Prozessnummer bzw. Version
-        if (uid != 0 && uid < (OperatingSystem.IsMacOS() ? 500 : 1000)) return null; // Dienstkonten
+        return uid != 0 && uid < (OperatingSystem.IsMacOS() ? 500 : 1000) ? null : uid; // Dienstkonten
+    }
+
+    internal static async Task<string?> AccountOfAsync(Socket socket)
+    {
+        if (UserOf(socket) is not { } uid) return null;
         using var id = Process.Start(new ProcessStartInfo("id", ["-un", uid.ToString()]) { RedirectStandardOutput = true, RedirectStandardError = true });
         if (id is null) return null;
         var name = (await id.StandardOutput.ReadToEndAsync()).Trim();

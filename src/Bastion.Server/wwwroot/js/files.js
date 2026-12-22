@@ -150,9 +150,22 @@
                 actions.append(action('Löschen', 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', () => remove([e]), 'danger'));
             }
             tr.append(check, name, size, date, actions);
-            // Markiert wird nur über das Kästchen vorne (Umschalt+Klick = Bereich), Doppelklick öffnet.
+            // Wie im Explorer: Strg+Klick markiert einzelne dazu, Umschalt+Klick einen Bereich. Ein einfacher Klick markiert nichts,
+            // er merkt sich nur den Anfang für den Bereich. Doppelklick öffnet.
+            tr.addEventListener('mousedown', ev => { if ((ev.ctrlKey || ev.metaKey || ev.shiftKey) && !ev.target.closest('button, input')) ev.preventDefault(); });
+            tr.addEventListener('click', ev => {
+                if (ev.button !== 0 || ev.target.closest('button, input')) return;
+                const mod = ev.ctrlKey || ev.metaKey;
+                if (ev.shiftKey) {
+                    if (!visibleList.some(x => x.name === anchor)) anchor = e.name;
+                    selectRange(e.name, mod);
+                    return; // Der Anfang bleibt, damit sich der Bereich mit dem nächsten Klick ändern lässt.
+                }
+                if (mod) toggle(e.name, !selected.has(e.name));
+                anchor = e.name;
+            });
             tr.addEventListener('dblclick', ev => {
-                if (ev.target.closest('button, input')) return;
+                if (ev.target.closest('button, input') || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
                 window.getSelection()?.removeAllRanges();
                 openEntry(e);
             });

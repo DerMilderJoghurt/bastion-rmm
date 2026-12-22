@@ -203,7 +203,7 @@
                 box.addEventListener('change', () => { if (box.checked) selected.add(u.id); else selected.delete(u.id); updateButtons(); });
                 c.append(box); tr.append(c);
             }
-            const title = el('td'); title.append(el('span', 'sw-name', u.title));
+            const title = el('td', 'upd-title'); title.append(el('span', 'sw-name', u.title));
             if (u.rebootRequired) title.append(' ', el('span', 'badge warn', 'Neustart'));
             if (u.newVersion) { const v = el('span', 'muted fine sw-path'); v.append(`Installiert: ${u.currentVersion || '?'} → `, el('span', 'badge info', u.newVersion)); title.append(v); }
             const sev = el('td'); if (u.severity) sev.append(el('span', 'badge ' + (SeverityCls[u.severity] ?? ''), SeverityText[u.severity] || u.severity)); else sev.textContent = '—';
@@ -234,9 +234,25 @@
             setState(state.job === 'scan' ? 'Suche läuft' : 'Installation läuft', 'maint');
         } else if (state.lastError) setState('Fehler: ' + state.lastError, 'bad');
         if (!state.supported) setState('Auf diesem System nicht unterstützt', '');
+        renderLog();
         updateButtons();
     }
     function emptyRow(cols, text) { const tr = el('tr'); const c = el('td', 'muted', text); c.colSpan = cols; tr.append(c); return tr; }
+    // Ausgabe der Installation (Agent ab 0.60.0): läuft live mit und klappt auf, sobald diese Seite einen Auftrag laufen sieht.
+    let logRunning = false;
+    function renderLog() {
+        const log = $('[data-upd-log]'), pre = $('[data-upd-output]'), text = state.output || '';
+        const running = !!state.job && !['scan', 'appscan'].includes(state.job);
+        log.hidden = !text;
+        if (!text) return;
+        if (running && !logRunning) log.open = true;
+        logRunning = running;
+        $('[data-upd-log-title]').textContent = running ? 'Ausgabe' : 'Ausgabe der letzten Aktualisierung';
+        if (pre.textContent === text) return;
+        const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+        pre.textContent = text;
+        if (atEnd) pre.scrollTop = pre.scrollHeight;
+    }
     function updateButtons() {
         const busy = !!state?.job || stand.offline;
         $('[data-upd-scan]').disabled = busy || !state?.supported;
@@ -260,7 +276,7 @@
             render();
         } catch (e) { setState(e.message, ''); }
         // Läuft gerade eine Suche oder Installation, bleibt der Reiter bis zu ihrem Ende live.
-        if (state?.job) timer = setTimeout(() => loadUpdates(true), 3000);
+        if (state?.job) timer = setTimeout(() => loadUpdates(true), logRunning ? 1500 : 3000);
     }
     async function updateOp(op, only = null, name = '') {
         const ids = only ?? [...selected].filter(id => state.available.some(u => u.id === id));

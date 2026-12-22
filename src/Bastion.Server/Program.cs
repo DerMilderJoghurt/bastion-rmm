@@ -152,6 +152,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<AgentSource>());
 builder.Services.AddSingleton<AgentUpdateOffers>();
 builder.Services.AddSingleton<AgentRollout>();
 builder.Services.AddHostedService<AgentScheduleService>();
+builder.Services.AddHostedService<InterfaceAssignmentService>();
 builder.Services.AddSingleton<AgentToolCatalog>();
 builder.Services.AddSingleton<ConnectLauncher>();
 builder.Services.AddHostedService<RemovalCleanupService>();
@@ -190,6 +191,7 @@ await app.Services.GetRequiredService<UpdateSigningKey>().InitializeAsync(app.Se
 await using (var scope = app.Services.CreateAsyncScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
+    await ServerTimeZone.LoadAsync(db);
     await AvailabilityLog.CloseDanglingAsync(db);
     await app.Services.GetRequiredService<OfflineSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<PublicIpSettings>().LoadAsync(db);
@@ -247,6 +249,7 @@ app.MapInstallScripts();
 app.MapSearch();
 app.MapRecentDevices();
 app.MapDeviceViews();
+RemotePrefs.Map(app);
 Bastion.Server.Infrastructure.InfraProfile.MapInfrastructure(app);
 Bastion.Server.Dashboard.CockpitLayout.Map(app);
 app.MapDeviceStatus();

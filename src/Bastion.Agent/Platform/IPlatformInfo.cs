@@ -78,7 +78,7 @@ public static class PlatformInfoFactory
     internal static long FallbackTotalMemory() => GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
 
     /// <summary>Startzeit aus der Laufzeit des Systems (gilt auf allen Plattformen).</summary>
-    internal static DateTimeOffset BootTime() => DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64);
+    internal static DateTimeOffset BootTime() => OperatingSystem.IsMacOS() && MacHardware.BootTime() is { } boot ? boot : DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64);
 
     internal static string TimeZoneLabel()
     {
@@ -86,7 +86,7 @@ public static class PlatformInfoFactory
         var offset = tz.GetUtcOffset(DateTime.UtcNow);
         var sign = offset < TimeSpan.Zero ? "-" : "+";
         var abs = offset.Duration();
-        return $"{tz.Id} (UTC{sign}{abs.Hours:00}:{abs.Minutes:00})";
+        return $"{(OperatingSystem.IsMacOS() ? MacHardware.TimeZoneName() : null) ?? tz.Id} (UTC{sign}{abs.Hours:00}:{abs.Minutes:00})";
     }
 
     internal static string? Clean(string? value)

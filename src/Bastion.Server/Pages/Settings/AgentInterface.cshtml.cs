@@ -8,20 +8,24 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Pages.Settings;
 
-/// <summary>Was das Agent-Fenster auf den Geräten zeigt, global und je Kunde (ab 0.54.0).</summary>
+/// <summary>Was das Agent-Fenster auf den Geräten zeigt, global, je Zuweisung, Kunde, Standort und Gerät (ab 0.54.0).</summary>
 [RequirePermission(Permissions.SettingsManage, global: true)]
 public sealed class AgentInterfaceModel(BastionDbContext db, InterfaceSettings interfaces, AuditLog audit) : PageModel
 {
-    public sealed record CustomerRow(Guid Id, string Name, string Number, string[] Tags, InterfaceRule? Own);
+    /// <param name="Scope">customer, site oder device.</param>
+    /// <param name="Rule">Geltende Regel dieser Ebene, eigene oder geerbte.</param>
+    /// <param name="From">Woher die geerbte Regel kommt.</param>
+    public sealed record ScopeRow(string Scope, Guid Id, string Name, string Sub, string Search, string[] Tags, bool Own, InterfaceRule Rule, string From);
+    public sealed record AssignmentRow(Guid Id, string Name, int Priority, bool Active, int Devices, InterfaceRule Rule);
 
     public static readonly IReadOnlyList<(string Key, string Label, string Hint)> Areas =
     [
         (InterfaceSections.Device, "Ihr Gerät", "System, Netzwerk und Agent, mit „Jetzt inventarisieren“"),
         (InterfaceSections.Hardware, "Hardware", "Prozessor, Arbeitsspeicher, Grafik und Laufwerke"),
         (InterfaceSections.Software, "Software", "Installierte Programme mit Suche"),
-        (InterfaceSections.Tools, "Tools", "Öffnet Werkzeuge von Windows mit den Rechten des Benutzers"),
-        (InterfaceSections.Updates, "Windows Updates", "Ausstehende Updates und Verlauf"),
-        (InterfaceSections.Remote, "Fernwartung", "Zeigt, wer den Bildschirm sieht, und kann das beenden"),
+        (InterfaceSections.Tools, "Tools", "Öffnet Werkzeuge von Windows oder macOS mit den Rechten des Benutzers"),
+        (InterfaceSections.Updates, "Updates", "Windows: ausstehende Updates und Verlauf. Mac: Verlauf und der Weg zur Softwareupdate-Seite"),
+        (InterfaceSections.Remote, "Fernwartung", "Zeigt, wer den Bildschirm sieht, und kann das beenden (nur Windows)"),
         (InterfaceSections.Vpn, "VPN", "Nur auf PCs, von denen aus schon eine Verbindung aufgebaut wurde, nie auf Terminalservern"),
     ];
 
@@ -29,16 +33,42 @@ public sealed class AgentInterfaceModel(BastionDbContext db, InterfaceSettings i
     public sealed record Switches(InterfaceRule Rule);
 
     public InterfaceRule Global => interfaces.Global;
-    public IReadOnlyList<CustomerRow> Customers { get; private set; } = [];
+    public IReadOnlyList<ScopeRow> Rows { get; private set; } = [];
+    public IReadOnlyList<AssignmentRow> Assigned { get; private set; } = [];
+    /// <summary>Zuweisungen, die sich noch hinzufügen lassen.</summary>
+    public IReadOnlyList<(Guid Id, string Name)> Available { get; private set; } = [];
     public IReadOnlyList<string> AllTags { get; private set; } = [];
     [TempData] public string? Message { get; set; }
 
     public async Task OnGetAsync(CancellationToken ct)
     {
-        var rows = await db.Customers.AsNoTracking().OrderBy(c => c.Name).Select(c => new { c.Id, c.Name, c.Number, c.Tags, c.AgentInterfaceJson }).ToListAsync(ct);
-        Customers = rows.Select(c => new CustomerRow(c.Id, c.Name, c.Number, c.Tags, InterfaceRule.Parse(c.AgentInterfaceJson))).ToList();
-        AllTags = rows.SelectMany(c => c.Tags).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
+        var customers = await db.Customers.AsNoTracking().OrderBy(c => c.Name).ToListAsync(ct);
+        var sites = await db.Sites.AsNoTracking().Include(s => s.Customer).OrderBy(s => s.Name).ToListAsync(ct);
+        var devices = await db.Agents.AsNoTracking().Include(a => a.Site).ThenInclude(s => s!.Customer).Where(a => a.AgentInterfaceJson != null && a.RemovalRequestedUtc == null).OrderBy(a => a.Hostname).ToListAsync(ct);
+        var assigned = await interfaces.AssignedAsync(db, db.Agents, ct);
+        var rules = await db.AssignmentRules.AsNoTracking().OrderBy(r => r.Name).Select(r => new { r.Id, r.Name, r.Type, r.Priority, r.Active }).ToListAsync(ct);
+
+        List<ScopeRow> rows = [];
+        foreach (var c in customers)
+            rows.Add(Row("customer", c.Id, c.Name, "", c.Number, c.Tags, c.AgentInterfaceJson, new(Global, "globaler Standard")));
+        foreach (var s in sites)
+            rows.Add(Row("site", s.Id, s.Name, s.Customer!.Name, s.Customer.Name + " " + s.Customer.Number, s.Customer.Tags, s.AgentInterfaceJson, interfaces.ForSite(s, inherited: true)));
+        foreach (var d in devices)
+        {
+            var inherited = assigned.TryGetValue(d.Id, out var rule) && interfaces.Assignments.FirstOrDefault(a => a.RuleId == rule) is { } hit
+                ? new InterfaceSource(hit.Rule, $"Zuweisung „{rules.FirstOrDefault(r => r.Id == rule)?.Name}“") : d.Site is { } site ? interfaces.ForSite(site) : new(Global, "globaler Standard");
+            var place = d.Site is { } at ? $"{at.Customer!.Name} · {at.Name}" : "Nicht zugeordnet";
+            rows.Add(Row("device", d.Id, d.Hostname, place, place, d.Site?.Customer?.Tags ?? [], d.AgentInterfaceJson, inherited));
+        }
+        Rows = rows;
+        Assigned = rules.Join(interfaces.Assignments, r => r.Id, a => a.RuleId, (r, a) => new AssignmentRow(r.Id, r.Name, r.Priority, r.Active, assigned.Values.Count(v => v == r.Id), a.Rule))
+            .OrderByDescending(r => r.Priority).ThenBy(r => r.Name).ToList();
+        Available = rules.Where(r => r.Type is "interface" or "all" && interfaces.Assignments.All(a => a.RuleId != r.Id)).Select(r => (r.Id, r.Name)).ToList();
+        AllTags = customers.SelectMany(c => c.Tags).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
     }
+
+    private static ScopeRow Row(string scope, Guid id, string name, string sub, string search, string[] tags, string? json, InterfaceSource inherited)
+        => new(scope, id, name, sub, search, tags, InterfaceRule.Parse(json) is not null, InterfaceRule.Parse(json) ?? inherited.Rule, $"{inherited.From}: {(inherited.Rule.Enabled ? "an" : "aus")}");
 
     public async Task<IActionResult> OnPostAsync(bool enabled, bool servers, bool terminals, bool userUpdates, string[]? sections, CancellationToken ct)
     {
@@ -47,27 +77,53 @@ public sealed class AgentInterfaceModel(BastionDbContext db, InterfaceSettings i
         {
             await interfaces.SaveAsync(db, rule, ct);
             await audit.WriteAsync("settings.interface", null, Describe(rule), ct);
-            // Kunden mit eigener Regel betrifft das nicht.
+            // Wo etwas Genaueres eingestellt ist, bleibt es dabei. Die Geräte bekommen dann nur noch einmal denselben Stand.
             await interfaces.PushAsync(db, db.Agents.Where(a => a.Site == null || a.Site.Customer!.AgentInterfaceJson == null), ct);
         }
         Message = "Globaler Standard gespeichert.";
         return RedirectToPage();
     }
 
-    public async Task<IActionResult> OnPostCustomerAsync(Guid id, bool own, bool enabled, bool servers, bool terminals, bool userUpdates, string[]? sections, CancellationToken ct)
+    /// <summary>Eigene Regel eines Kunden, Standorts, Geräts oder einer Zuweisung setzen oder entfernen.</summary>
+    public async Task<IActionResult> OnPostScopeAsync(string? scope, Guid id, bool own, bool enabled, bool servers, bool terminals, bool userUpdates, string[]? sections, string? back, CancellationToken ct)
     {
-        var customer = await db.Customers.FirstOrDefaultAsync(c => c.Id == id, ct);
-        if (customer is null) return NotFound();
         var rule = own ? Rule(enabled, servers, terminals, userUpdates, sections) : null;
-        if (customer.AgentInterfaceJson != rule?.ToJson())
+        var json = rule?.ToJson();
+        string name;
+        AuditTarget? target;
+        bool changed;
+        IQueryable<AgentEntity>? affected = null;
+        switch (scope)
         {
-            customer.AgentInterfaceJson = rule?.ToJson();
-            await db.SaveChangesAsync(ct);
-            await audit.WriteAsync("customer.interface", customer, rule is null ? "erbt global" : $"eigene Regel: {Describe(rule)}", ct);
-            await interfaces.PushAsync(db, db.Agents.Where(a => a.Site != null && a.Site.CustomerId == id), ct);
+            case "customer" when await db.Customers.FirstOrDefaultAsync(c => c.Id == id, ct) is { } c:
+                (name, target, changed) = (c.Name, c, c.AgentInterfaceJson != json);
+                c.AgentInterfaceJson = json;
+                affected = db.Agents.Where(a => a.Site != null && a.Site.CustomerId == id);
+                break;
+            case "site" when await db.Sites.Include(s => s.Customer).FirstOrDefaultAsync(s => s.Id == id, ct) is { } s:
+                (name, target, changed) = (s.Name, s, s.AgentInterfaceJson != json);
+                s.AgentInterfaceJson = json;
+                affected = db.Agents.Where(a => a.SiteId == id);
+                break;
+            case "device" when await db.Agents.FirstOrDefaultAsync(a => a.Id == id, ct) is { } d:
+                (name, target, changed) = (d.Hostname, d, d.AgentInterfaceJson != json);
+                d.AgentInterfaceJson = json;
+                affected = db.Agents.Where(a => a.Id == id);
+                break;
+            case "assignment" when await db.AssignmentRules.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct) is { } r:
+                (name, target, changed) = (r.Name, r, interfaces.Assignments.FirstOrDefault(a => a.RuleId == id)?.Rule.ToJson() != json);
+                break;
+            default: return NotFound();
         }
-        Message = rule is null ? $"„{customer.Name}“ erbt den globalen Standard." : $"Eigene Regel für „{customer.Name}“ gespeichert.";
-        return RedirectToPage();
+        if (changed)
+        {
+            if (affected is null) await interfaces.SaveAssignmentAsync(db, id, rule, ct);
+            else await db.SaveChangesAsync(ct);
+            await audit.WriteAsync(scope + ".interface", target, rule is null ? affected is null ? "entfernt" : "erbt" : $"eigene Regel: {Describe(rule)}", ct);
+            if (affected is not null) await interfaces.PushAsync(db, affected, ct);
+        }
+        Message = rule is not null ? $"Agent-Oberfläche für „{name}“ gespeichert." : affected is null ? $"Regel für die Zuweisung „{name}“ entfernt." : $"„{name}“ erbt die Agent-Oberfläche.";
+        return Url.IsLocalUrl(back) ? LocalRedirect(back!) : RedirectToPage();
     }
 
     private static InterfaceRule Rule(bool enabled, bool servers, bool terminals, bool userUpdates, string[]? sections)

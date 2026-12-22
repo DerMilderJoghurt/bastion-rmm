@@ -52,6 +52,9 @@ public sealed class UserEntity
     /// <summary>Gewählte Spalten der Hardware-Liste (ab 0.56.0), gleiche Form wie <see cref="DeviceColumnsJson"/>.</summary>
     public string? HardwareColumnsJson { get; set; }
 
+    /// <summary>Einstellungen der Fernwartung (ab 0.64.0), siehe RemotePrefs; null = noch nie geändert.</summary>
+    public string? RemotePrefsJson { get; set; }
+
     /// <summary>Genau eine Rolle je Benutzer (ab 0.46.0, vorher Gruppen); null = keine.</summary>
     public Guid? RoleId { get; set; }
     public RoleEntity? Role { get; set; }

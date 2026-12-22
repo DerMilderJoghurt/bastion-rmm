@@ -10,6 +10,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"math"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -105,6 +106,7 @@ type Panel struct {
 
 	section          string
 	english, light   bool
+	mac              bool
 	look             palette
 	search           map[string]string // je Bereich
 	typing           bool
@@ -127,7 +129,7 @@ type Panel struct {
 }
 
 func newPanel(host panelHost, client *agentClient) *Panel {
-	return &Panel{host: host, client: client, section: "device", search: map[string]string{}, scroll: map[string]float64{}, look: look(false, "")}
+	return &Panel{mac: runtime.GOOS == "darwin", host: host, client: client, section: "device", search: map[string]string{}, scroll: map[string]float64{}, look: look(false, "")}
 }
 
 // ---- Bedienung ----
@@ -484,7 +486,7 @@ func (p *Panel) render(width, height int, scale float64) *image.RGBA {
 }
 
 func (p *Panel) header() {
-	p.c.text(panelBar+panelPad, 38, p.t(sectionTitle(p.section)), true, 19, p.look.ink)
+	p.c.text(panelBar+panelPad, 38, p.t(p.sectionTitle(p.section)), true, 19, p.look.ink)
 	p.c.box(p.look.line, panelBar, panelHead-1, p.width-panelBar, 1, 0)
 
 	x := p.width - panelPad - 76
@@ -519,7 +521,7 @@ func (p *Panel) header() {
 		if !p.state.Online || !p.alive {
 			status, col = p.t("Getrennt"), p.look.muted
 		}
-		left := panelBar + panelPad + p.c.width(p.t(sectionTitle(p.section)), true, 19) + 24
+		left := panelBar + panelPad + p.c.width(p.t(p.sectionTitle(p.section)), true, 19) + 24
 		text := p.c.cut(p.state.Host+" · "+status, false, 13, x-left-44)
 		w := p.c.width(text, false, 13)
 		p.c.box(col, x-w-34, 27, 8, 8, 4)
@@ -534,7 +536,10 @@ func (p *Panel) color() string {
 	return p.state.Color
 }
 
-func sectionTitle(section string) string {
+func (p *Panel) sectionTitle(section string) string {
+	if p.mac && section == "updates" {
+		return "macOS-Updates"
+	}
 	return map[string]string{"device": "Ihr Gerät", "hardware": "Hardware", "software": "Software", "tools": "Tools", "updates": "Windows Updates", "remote": "Fernwartung", "vpn": "VPN"}[section]
 }
 
@@ -562,7 +567,7 @@ func (p *Panel) sidebar(sections []string) {
 		}
 		middle := y + (step-4)/2
 		p.c.glyph(s, (panelBar-22)/2, middle-21, 22, col)
-		label := p.t(sectionTitle(s))
+		label := p.t(p.sectionTitle(s))
 		if s == "updates" {
 			label = "Updates"
 		}
@@ -723,8 +728,10 @@ func (p *Panel) hardwareBody(x, y, w float64) float64 {
 		return y + 20
 	}
 	f := d.Hardware.Firmware
-	y = p.group("Mainboard", x, y, w)
-	y = p.rows("board", []Row{{"Hersteller", f.BoardVendor}, {"Modell", f.BoardModel}, {"Seriennummer", f.BoardSerial}, {"BIOS", joined(f.BiosVendor, f.BiosVersion, f.BiosDate)}}, x, y, w)
+	if !p.mac { // Der Mac hat kein eigenes Mainboard zum Benennen, Modell und Seriennummer stehen bei „Ihr Gerät“.
+		y = p.group("Mainboard", x, y, w)
+		y = p.rows("board", []Row{{"Hersteller", f.BoardVendor}, {"Modell", f.BoardModel}, {"Seriennummer", f.BoardSerial}, {"BIOS", joined(f.BiosVendor, f.BiosVersion, f.BiosDate)}}, x, y, w)
+	}
 	cores := ""
 	if f.PhysicalCores > 0 {
 		cores = fmt.Sprintf("%d (%d Threads)", f.PhysicalCores, f.LogicalCores)
@@ -893,23 +900,44 @@ var toolGroups = []toolGroup{
 	{"System", []string{"Systemsteuerung", "Dienste", "Registrierungs-Editor", "Eingabeaufforderung", "PowerShell"}},
 }
 
+// macTools sind die Dienstprogramme von macOS mit ihrer Kennung oder der Seite in den Systemeinstellungen.
+var macTools = map[string]string{
+	"Systeminformationen": "com.apple.SystemProfiler", "Aktivitätsanzeige": "com.apple.ActivityMonitor", "Konsole": "com.apple.Console",
+	"Softwareupdate": "x-apple.systempreferences:com.apple.Software-Update-Settings.extension", "App Store": "com.apple.AppStore",
+	"Festplattendienstprogramm": "com.apple.DiskUtility", "Drucker und Scanner": "x-apple.systempreferences:com.apple.Print-Scan-Settings.extension",
+	"Systemeinstellungen": "com.apple.systempreferences", "Terminal": "com.apple.Terminal",
+}
+
+var macToolGroups = []toolGroup{
+	{"Übersicht", []string{"Systeminformationen", "Aktivitätsanzeige", "Konsole"}},
+	{"Software", []string{"Softwareupdate", "App Store"}},
+	{"Hardware", []string{"Festplattendienstprogramm", "Drucker und Scanner"}},
+	{"System", []string{"Systemeinstellungen", "Terminal"}},
+}
+
+func (p *Panel) openTool(name string) {
+	if p.host.launch(name) != nil {
+		p.say(p.t("Das Werkzeug ließ sich nicht öffnen."))
+	}
+}
+
 func (p *Panel) toolsBody(x, y, w float64) float64 {
 	p.c.text(x, y+11, p.t("Die Werkzeuge öffnen sich mit Ihren eigenen Rechten."), false, 13, p.look.muted)
 	y += 30
 	const gap, height = 10.0, 50.0
 	columns := max(2, math.Floor((w+gap)/230))
 	tile := (w - gap*(columns-1)) / columns
-	for _, g := range toolGroups {
+	groups := toolGroups
+	if p.mac {
+		groups = macToolGroups
+	}
+	for _, g := range groups {
 		y = p.group(g.title, x, y, w)
 		for i, name := range g.tools {
 			column, line := math.Mod(float64(i), columns), math.Floor(float64(i)/columns)
 			tx, ty := x+column*(tile+gap), y+line*(height+gap)
 			col := p.look.card
-			if p.click("tool-"+name, tx, ty, tile, height, func() {
-				if p.host.launch(name) != nil {
-					p.say(p.t("Das Werkzeug ließ sich nicht öffnen."))
-				}
-			}) {
+			if p.click("tool-"+name, tx, ty, tile, height, func() { p.openTool(name) }) {
 				col = p.look.hover
 			}
 			p.c.framed(col, p.look.line, tx, ty, tile, height, 9, 1)
@@ -926,10 +954,13 @@ func (p *Panel) updatesBody(x, y, w float64) float64 {
 	if u == nil {
 		return y
 	}
-	if u.Reboot {
+	if u.Reboot && !p.mac {
 		p.c.box(mix(p.look.app, p.look.warn, .16), x, y, w, 36, 8)
 		p.c.text(x+14, y+22.6, p.t("Windows braucht einen Neustart, um Updates abzuschließen."), true, 12.5, p.look.warn)
 		y += 48
+	}
+	if p.mac {
+		return p.macUpdatesBody(x, y, w)
 	}
 	p.searchBox("Updates suchen", x, y, min(280, w*.4))
 	right := x + w
@@ -973,17 +1004,8 @@ func (p *Panel) updatesBody(x, y, w float64) float64 {
 	if lists == nil {
 		lists = &UpdateLists{}
 	}
-	query := p.search["updates"]
-	filter := func(all []Update, keep func(Update) bool) (out []Update) {
-		for _, x := range all {
-			if keep(x) && matches(query, x.Title, x.Kb, x.Category) {
-				out = append(out, x)
-			}
-		}
-		return out
-	}
 	y = p.group("Ausstehend", x, y, w)
-	pending := filter(lists.Pending, func(Update) bool { return true })
+	pending := p.filterUpdates(lists.Pending, func(Update) bool { return true })
 	switch {
 	case len(lists.Pending) == 0 && u.Scanned == nil:
 		p.c.text(x+10, y+14, p.t("Noch nicht nach Updates gesucht."), false, 13, p.look.muted)
@@ -1000,7 +1022,36 @@ func (p *Panel) updatesBody(x, y, w float64) float64 {
 			return []string{pending[r].Title, lists.Source, p.t(status)}[c], []color.RGBA{p.look.ink, p.look.muted, p.look.muted}[c]
 		}, x, y, w) + 10
 	}
+	return p.historyBody(lists, x, y, w)
+}
 
+// macUpdatesBody: Updates von macOS braucht der angemeldete Benutzer selbst zu bestätigen, das geht nur in den Systemeinstellungen.
+func (p *Panel) macUpdatesBody(x, y, w float64) float64 {
+	p.searchBox("Updates suchen", x, y, min(280, w*.4))
+	label := p.t("Softwareupdate öffnen")
+	p.button("mac-updates", label, x+w-p.c.width(label, true, 13)-32, y, true, true, func() { p.openTool("Softwareupdate") })
+	y += 50
+	for _, l := range p.c.wrap(p.t("Neue Versionen von macOS zeigt und installiert der Mac in den Systemeinstellungen."), false, 12.5, w) {
+		p.c.text(x, y+10, l, false, 12.5, p.look.muted)
+		y += 18
+	}
+	lists := p.updates
+	if lists == nil {
+		lists = &UpdateLists{}
+	}
+	return p.historyBody(&UpdateLists{Source: "macOS", History: lists.History}, x, y+14, w)
+}
+
+func (p *Panel) filterUpdates(all []Update, keep func(Update) bool) (out []Update) {
+	for _, x := range all {
+		if keep(x) && matches(p.search["updates"], x.Title, x.Kb, x.Category) {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+func (p *Panel) historyBody(lists *UpdateLists, x, y, w float64) float64 {
 	y = p.group("Verlauf", x, y, w)
 	tx := x
 	for _, f := range [][2]string{{"", "Alle"}, {"ok", "Erfolgreich"}, {"failed", "Fehlgeschlagen"}} {
@@ -1017,7 +1068,7 @@ func (p *Panel) updatesBody(x, y, w float64) float64 {
 		p.c.text(tx+12, y+18.4, label, true, 12, col)
 		tx += tw + 6
 	}
-	history := filter(lists.History, func(x Update) bool {
+	history := p.filterUpdates(lists.History, func(x Update) bool {
 		return p.history == "" || (p.history == "ok") == (x.Status == "installed") && (p.history != "failed" || x.Status == "failed")
 	})
 	return p.table([]string{"Name", "Datum", "Quelle", "Ergebnis"}, []float64{.5, .16, .16, .18}, len(history), func(r, c int) (string, color.RGBA) {

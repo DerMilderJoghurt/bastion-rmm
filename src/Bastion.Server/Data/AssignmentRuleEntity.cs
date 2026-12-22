@@ -10,7 +10,7 @@ public sealed class AssignmentRuleEntity
     public string Name { get; set; } = "";
     /// <summary>0–1000, Standard 100. Bei Konflikten gewinnt die höhere Priorität.</summary>
     public int Priority { get; set; } = 100;
-    /// <summary>patch, monitoring, job, antivirus oder all.</summary>
+    /// <summary>Schlüssel aus <see cref="Assignments.AssignmentFilter.Types"/>.</summary>
     public string Type { get; set; } = "all";
     public bool Active { get; set; } = true;
 

@@ -1,5 +1,6 @@
 @page "/account"
 @model Bastion.Server.Pages.Account.IndexModel
+@using Bastion.Server.Recent
 @{
     ViewData["Title"] = "Mein Konto";
     var me = Model.Me;
@@ -67,6 +68,40 @@ else if (Model.Required == "2fa")
         </form>
     </section>
 </div>
+
+<section class="panel" id="remote">
+    <h2>Fernwartung</h2>
+    <p class="muted">Damit startet jede Fernwartung, auf jedem Rechner. Was du dort in den Verbindungs-Einstellungen änderst, steht danach auch hier.</p>
+    <form method="post" asp-page-handler="Remote" class="form remote-prefs">
+        @{
+            var r = Model.Remote;
+            var picks = new (string Label, string Name, string Value, IReadOnlyList<(string Value, string Label)> List)[]
+            {
+                ("Übertragungsgröße", "Size", r.Size, RemotePrefs.Sizes), ("Qualität (JPEG)", "Quality", r.Quality, RemotePrefs.Qualities), ("Bildrate", "Fps", r.Fps, RemotePrefs.Rates),
+                ("Codec", "Codec", r.Codec, RemotePrefs.Codecs), ("Bitrate", "Bitrate", r.Bitrate, RemotePrefs.Bitrates),
+            };
+            var checks = new (string Label, string Hint, string Name, bool Value)[]
+            {
+                ("Entfernten Mauszeiger ausblenden", "Der Zeiger des Geräts wird nicht ins Bild gezeichnet.", "HideCursor", r.HideCursor),
+                ("Desktop entschlacken", "Hintergrundbild und Animationen aus, solange du verbunden bist. Nur bei Windows.", "Declutter", r.Declutter),
+                ("Zwischenablage synchronisieren", "", "Clipboard", r.Clipboard),
+                ("Originalgröße 1:1", "Das Bild wird nicht eingepasst.", "OneToOne", r.OneToOne),
+            };
+        }
+        <div class="remote-prefs-grid">
+            @foreach (var p in picks)
+            {
+                <label>@p.Label <select name="remote.@p.Name" class="select">@foreach (var (value, label) in p.List) { <option value="@value" selected="@(value == p.Value)">@label</option> }</select></label>
+            }
+        </div>
+        @foreach (var c in checks)
+        {
+            <label class="check"><input type="checkbox" name="remote.@c.Name" value="true" checked="@c.Value" /><input type="hidden" name="remote.@c.Name" value="false" />
+                <span>@c.Label @if (c.Hint.Length > 0) { <small class="muted">@c.Hint</small> }</span></label>
+        }
+        <button type="submit" class="button">Speichern</button>
+    </form>
+</section>
 
 <h2 class="section-title">Zwei-Faktor-Anmeldung</h2>
 <p class="muted section-intro">Nach dem Passwort fragt Bastion nach einem zweiten Faktor. Du kannst eine Authenticator-App,

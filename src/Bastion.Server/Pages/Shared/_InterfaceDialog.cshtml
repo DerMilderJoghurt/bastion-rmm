@@ -1,0 +1,28 @@
+@model Bastion.Server.Pages.Shared.InterfaceDialog
+@{
+    var rule = Model.Own ?? Model.Inherited.Rule;
+}
+<dialog class="modal ui-dialog" id="interface-dialog" data-ui-dialog aria-labelledby="ui-dialog-title">
+    <form method="post" action="/settings/agent-interface?handler=Scope" asp-antiforgery="true" class="modal-body" data-ui-form>
+        <div class="modal-head">
+            <h2 id="ui-dialog-title">Agent-Oberfläche: <span data-ui-name>@Model.Name</span></h2>
+            <button type="button" class="icon-button" data-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </div>
+        <input type="hidden" name="scope" value="@Model.Scope" />
+        <input type="hidden" name="id" value="@Model.Id" />
+        <input type="hidden" name="back" value="@Model.Back" />
+        @if (Model.Hint is not null) { <p class="muted">@Model.Hint</p> }
+        <div class="ui-mode" role="radiogroup" aria-label="Regel" data-ui-mode>
+            <label><input type="radio" name="own" value="false" checked="@(Model.Own is null)" /> <span>Erbt <span class="muted" data-ui-from>(@Model.Inherited.From: @(Model.Inherited.Rule.Enabled ? "an" : "aus"))</span></span></label>
+            <label><input type="radio" name="own" value="true" checked="@(Model.Own is not null)" /> Eigene Regel</label>
+        </div>
+        <fieldset class="ui-own" data-ui-own>
+            <partial name="~/Pages/Settings/_InterfaceRule.cshtml" model="new Bastion.Server.Pages.Settings.AgentInterfaceModel.Switches(rule)" />
+        </fieldset>
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-close>Abbrechen</button>
+            <button type="submit" class="button">Speichern</button>
+        </div>
+    </form>
+</dialog>
+<script src="~/js/agent-interface.js" asp-append-version="true"></script>

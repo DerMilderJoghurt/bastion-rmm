@@ -89,8 +89,11 @@ public class AgentInterfaceTests : IDisposable
     [InlineData("windows", "x64", "0.53.0", true)]
     [InlineData("windows", "x64", "0.52.0", false)]
     [InlineData("windows", "arm64", "0.53.0", false)]
-    [InlineData("linux", "x64", "0.53.0", false)]
-    public void Only_windows_x64_with_a_new_agent(string os, string arch, string version, bool expected)
+    [InlineData("linux", "x64", "0.60.0", false)]
+    [InlineData("macos", "arm64", "0.60.0", true)]
+    [InlineData("macos", "x64", "0.60.0", true)]
+    [InlineData("macos", "arm64", "0.59.0", false)]
+    public void Only_windows_x64_and_mac_with_a_new_agent(string os, string arch, string version, bool expected)
         => Assert.Equal(expected, InterfaceSettings.CanShow(new AgentEntity { OsPlatform = os, Architecture = arch, AgentVersion = version }));
 
     [Fact]

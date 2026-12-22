@@ -340,11 +340,11 @@ public sealed record UpdateDto(string Id, string Title, string? Kb, string? Cate
 /// <summary>Anwendung aus winget oder Chocolatey für den Abgleich mit der Software-Liste (ab 0.22.0). Available leer = aktuell.</summary>
 public sealed record AppVersionDto(string Name, string Id, string Version, string? Available, string Source, bool? Installed = null, string? Description = null);
 
-/// <summary>Stand der Updates. Job: null, scan oder install; Progress 0–100.</summary>
+/// <summary>Stand der Updates. Job: null, scan oder install; Progress 0–100. Output = Ausgabe der laufenden oder letzten Installation (ab 0.60.0).</summary>
 public sealed record UpdateStateDto(DateTimeOffset? ScannedUtc, string? Source, IReadOnlyList<UpdateDto> Available, IReadOnlyList<UpdateDto> History,
     string? Job, int Progress, string? JobMessage, string? LastError, bool RebootPending, bool Supported,
     IReadOnlyList<AppVersionDto>? Apps = null, IReadOnlyList<string>? Managers = null, IReadOnlyList<string>? Installable = null,
-    IReadOnlyList<InstallJobDto>? Installs = null);
+    IReadOnlyList<InstallJobDto>? Installs = null, string? Output = null);
 
 /// <summary>
 /// Eine Installation, Aktualisierung oder Deinstallation aus dem Dialog „Software installieren“ (ab 0.23.0).

@@ -5,27 +5,41 @@ English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
 ## [0.64.0] - 2026-12-22
 
-Agent-Version: 0.59.0, Bastion Connect: 1.4.0
+Agent-Version: 0.60.0, Bastion Connect: 1.5.0
 
 ### Geändert
 - **RustDesk kommt nur noch auf Wunsch auf ein Gerät.** Das Einschalten in den Einstellungen legt nur noch Server und Zugriff fest und installiert nichts.
+- **Standort am Gerät**: Die Auswahl zeigt nur noch die Standorte des eigenen Kunden. Zu einem anderen Kunden geht es weiter über „Zu anderem Kunden verschieben“ im Menü „…“.
+- **Fernwartung beim Mac**: Der Knopf „Fernwartung“ ist beim Mac vorerst ausgeblendet, weil der Agent dort noch kein Bild überträgt. RustDesk geht weiter.
 
 ### Neu
-- **Tastenkombinationen in der Fernwartung, auch im Fenster**: Mit dem neuen Knopf in der Leiste gehen Windows-Taste, Alt+Tab, Strg+W und Ähnliches an das Gerät, solange du im Bild arbeitest. Beim Klick daneben gehören sie sofort wieder deinem PC. Dafür braucht dein PC Windows und Bastion Connect 1.4.0. Mit einem Agent ab 0.59.0 holt er es sich selbst. Im Vollbild reicht Chrome oder Edge die Tasten ohne Programm durch. Strg+Alt+Entf und Windows+L behält Windows immer selbst, Strg+Alt+Entf gibt es weiter im Menü.
+- **Agent-Fenster auch auf dem Mac**: Das Symbol sitzt in der Menüleiste, das Fenster hat dieselben Bereiche wie unter Windows, noch ohne „Fernwartung“. Neue Versionen von macOS installiert der Benutzer weiter in den Systemeinstellungen, das Fenster öffnet sie dort.
+- **Agent-Oberfläche auf jeder Ebene**: global, je Kunde, je Standort, je Gerät und über Zuweisungen. Die genauere Regel gewinnt: Gerät, Zuweisung, Standort, Kunde, global. Treffen mehrere Zuweisungen zu, zählt die höhere Priorität.
+- **Ausgabe beim Aktualisieren**: Der Reiter „Updates“ am Gerät zeigt live, was die laufende Aktualisierung ausgibt, bei winget, Chocolatey, Homebrew und den Linux-Paketverwaltungen. Bei Windows Update steht dort jedes Update mit Ergebnis.
+- **Fernwartung im Profil einstellen**: Bildgröße, Qualität, Bildrate, Codec, entfernten Mauszeiger ausblenden, Desktop entschlacken, Zwischenablage und Originalgröße. Gilt auf jedem Rechner, an dem du dich anmeldest.
+- **Dateibrowser**: Strg+Klick markiert einzelne Einträge, Umschalt+Klick einen Bereich.
+- **Assistent bei der Ersteinrichtung** für Benutzer und Zeitzone. Er erscheint, wenn im Stack kein Admin-Passwort steht, und verlangt den Code aus dem Log des Servers. Werte im Stack gelten wie bisher.
+- **Einstellungen, Allgemein** mit der Zeitzone des Servers. Ohne Auswahl gilt weiter `TZ` aus dem Stack.
+- **Tastenkombinationen in der Fernwartung, auch im Fenster**: Mit dem neuen Knopf in der Leiste gehen Windows-Taste, Alt+Tab, Strg+W und Ähnliches an das Gerät, solange du im Bild arbeitest. Beim Klick daneben gehören sie sofort wieder deinem PC. Dafür braucht dein PC Windows und Bastion Connect ab 1.4.0. Mit einem Agent ab 0.60.0 holt er es sich selbst. Im Vollbild reicht Chrome oder Edge die Tasten ohne Programm durch. Strg+Alt+Entf und Windows+L behält Windows immer selbst, Strg+Alt+Entf gibt es weiter im Menü.
 - **„RustDesk installieren“ und „RustDesk deinstallieren“** im Menü „…“ am Gerät. Für mehrere Geräte gibt es beides in der Geräteliste unter „Ausführen“. Deinstallieren geht auch bei einem RustDesk, das schon vor Bastion da war, nach einer eigenen Rückfrage.
 - **„RustDesk“ im Rechtsklickmenü** der Gerätelisten startet die Verbindung.
 - **RustDesk-Updates**: Bastion sucht beim Hersteller nach neuen stabilen Versionen und verteilt sie, ohne andere Angabe 3 Tage nach Erscheinen. Ein Update wartet, solange jemand über RustDesk verbunden ist. Unter Einstellungen, RustDesk lässt es sich abschalten und von Hand starten. Es betrifft nur Geräte, auf denen Bastion RustDesk installiert hat.
-- **Übersicht „RustDesk“ in der Infrastruktur** mit Gerät, Kunde, Standort, ID, Passwort, Zugriff, Stand und Version. Passwörter sind verdeckt und lassen sich einzeln anzeigen oder kopieren, beides steht im Activity Feed. Dafür gibt es das neue Recht „RustDesk-Passwörter ansehen“, nach dem Update nur im Vollzugriff.
+- **Übersicht „RustDesk“ in der Infrastruktur** mit Gerät, Kunde, Standort, ID, Passwort, Zugriff, Stand und Version. Die ID hat einen Kopierknopf. Passwörter sind verdeckt und lassen sich einzeln anzeigen oder kopieren, beides steht im Activity Feed. Dafür gibt es das neue Recht „RustDesk-Passwörter ansehen“, nach dem Update nur im Vollzugriff.
 
 ### Behoben
 - Das Menü „Ausführen“ in der Geräteliste war am Rand der Filterleiste abgeschnitten.
+- **Mac**: In der Übersicht fehlten Gateway, DNS, Netzwerkkarten, Kerne, Grafik und mehr, die Zeitzone war falsch und neue MacBooks galten nicht als Notebook.
+- **Mac**: Nach „Sofort herunterfahren“ steht das Gerät als „Heruntergefahren“ da statt als „Offline“.
+- Fortschrittsanzeigen standen in der Ausgabe von Installationen mehrfach hintereinander.
 
 ### Sicherheit
 - Bastion Connect nutzt golang.org/x/net 0.65.0.
 
 ### Hinweis zum Update
 - Wo Bastion RustDesk schon installiert hat, bleibt es und wird künftig aktualisiert.
-- RustDesk-Updates und das Deinstallieren eines fremden RustDesk brauchen am Gerät Agent 0.59.0.
+- RustDesk-Updates und das Deinstallieren eines fremden RustDesk brauchen am Gerät Agent 0.60.0.
+- Agent 0.60.0 brauchen auch das Fenster und die vollständige Übersicht auf dem Mac sowie die Ausgabe im Reiter „Updates“.
+- Das Agent-Fenster bleibt, wie es eingestellt war. Wo es für einen Kunden schon an ist, erscheint es nach dem Agent-Update auch auf dessen Macs.
 
 ## [0.63.0] - 2026-12-22
 

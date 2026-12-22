@@ -10,6 +10,7 @@
     var items = new (string Title, string Href, string Icon, string Active, bool Show)[]
     {
         ("Eigene Felder", "/settings", "M4 6h16M4 12h16M4 18h10", path.Equals("/settings", StringComparison.OrdinalIgnoreCase) ? "active" : "", access.HasGlobal(Permissions.CustomFieldsManage)),
+        ("Allgemein", "/settings/general", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2", Active("/settings/general"), access.HasGlobal(Permissions.SettingsManage)),
         ("Überwachung", "/settings/monitoring", "M3 12h4l3-8 4 16 3-8h4", Active("/settings/monitoring"), access.HasGlobal(Permissions.SettingsManage)),
         ("Agent-Oberfläche", "/settings/agent-interface", "M3 5h18v14H3zM3 9h18M7 13h4M7 16h7", Active("/settings/agent-interface"), access.HasGlobal(Permissions.SettingsManage)),
         ("RustDesk", "/settings/rustdesk", "M3 4h18v12H3zM8 20h8M12 16v4M8 8l-2 2 2 2M16 8l2 2-2 2", Active("/settings/rustdesk"), access.HasGlobal(Permissions.SettingsManage)),

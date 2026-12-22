@@ -197,8 +197,8 @@
             row.querySelector('.swu-run-time').textContent = d.seconds != null ? (d.seconds < 60 ? `${d.seconds} s` : `${Math.floor(d.seconds / 60)} min ${d.seconds % 60} s`) : '';
             const text = d.output || d.message || (d.status === 'queued' ? 'Wartet, bis das Gerät mit dem Auftrag beginnt …' : d.status === 'offline' ? 'Das Gerät ist gerade nicht erreichbar. Der Auftrag läuft dort weiter, das Ergebnis kommt nach dem Verbinden.' : d.status === 'unknown' ? 'Das Gerät kennt den Auftrag nicht mehr, vermutlich wurde der Agent neu gestartet.' : 'Noch keine Ausgabe.');
             if (pre.textContent !== text) { const end = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20; pre.textContent = text; if (end) pre.scrollTop = pre.scrollHeight; }
-            // Bei einem Gerät ist die Ausgabe offen, bei mehreren nur die fehlgeschlagenen. Danach gilt, was der Benutzer wählt.
-            if (!d.toggled) row.open = run.devices.length === 1 || d.status === 'failed';
+            // Was gerade läuft oder fehlgeschlagen ist, zeigt die Ausgabe von selbst (ab 0.64.0). Danach gilt, was der Benutzer wählt.
+            if (!d.toggled) row.open = run.devices.length === 1 || d.status === 'running' || d.status === 'failed';
         }
     }
 

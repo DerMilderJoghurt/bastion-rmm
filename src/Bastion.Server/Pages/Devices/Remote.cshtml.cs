@@ -27,6 +27,8 @@ public sealed class RemoteModel(
     public Guid SessionId { get; private set; }
     /// <summary>Monitor, den dieses Fenster zeigen soll (eigenes Fenster pro Monitor), sonst null.</summary>
     public int? Monitor { get; private set; }
+    /// <summary>Einstellungen aus dem Profil, leer = noch nie geändert.</summary>
+    public string PrefsJson { get; private set; } = "";
     public bool CanFiles { get; private set; }
     public bool CanEditFiles { get; private set; }
 
@@ -48,6 +50,7 @@ public sealed class RemoteModel(
         Device = agent;
         SessionId = s.Id;
         ViewOnly = s.ViewOnly;
+        PrefsJson = Recent.RemotePrefs.Parse(await db.Users.Where(u => u.Id == access.UserId).Select(u => u.RemotePrefsJson).FirstOrDefaultAsync(ct))?.ToJson() ?? "";
         return Page();
     }
 

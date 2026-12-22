@@ -37,12 +37,13 @@
     <div class="device-actions">
         <a class="button secondary" href="/customers">@Html.Raw(Ico("M19 12H5M11 6l-6 6 6 6")) Zurück</a>
         @if (Model.CanMessage && Model.DeviceCount > 0) { <button type="button" class="button secondary" data-open-dialog="cust-message">@Html.Raw(Ico("M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4")) Nachricht an alle Geräte</button> }
-        @if (Model.CanDelete || Model.CanMaintenance)
+        @if (Model.CanDelete || Model.CanMaintenance || Model.InterfaceDialog is not null)
         {
             <details class="menu">
                 <summary class="button secondary icon-only" aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
                 <div class="menu-list">
                     @if (Model.CanMaintenance) { <button type="button" class="menu-item" data-open-dialog="cust-maint">@Html.Raw(Ico(Wrench)) Wartungsmodus</button> }
+                    @if (Model.InterfaceDialog is not null) { <button type="button" class="menu-item" data-open-dialog="interface-dialog">@Html.Raw(Ico("M3 5h18v14H3zM3 9h18M7 7h.01")) Agent-Oberfläche</button> }
                     @if (Model.CanDelete) {
                     <form method="post" asp-page-handler="Delete" asp-route-id="@c.Id" data-ask="Kunden „@c.Name“ löschen? Das geht nur ohne Standorte.">
                         <button type="submit" class="menu-item danger" disabled="@(Model.Sites.Count > 0)" title="@(Model.Sites.Count > 0 ? "Nur ohne Standorte möglich" : "")">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")) Löschen</button>
@@ -54,6 +55,7 @@
     </div>
     <partial name="_MaintenanceBox" model="Model.Maintenances" view-data='new ViewDataDictionary(ViewData) { ["CanEnd"] = Model.CanMaintenance, ["EndUrl"] = $"/customers/{c.Id}?handler=Maintenance" }' />
 </section>
+@if (Model.InterfaceDialog is { } interfaceDialog) { <partial name="_InterfaceDialog" model="interfaceDialog" /> }
 @if (Model.CanMaintenance)
 {
     <partial name="_MaintenanceDialog" model='new Bastion.Server.Pages.Shared.MaintenanceDialog("cust-maint", $"/customers/{c.Id}?handler=Maintenance",

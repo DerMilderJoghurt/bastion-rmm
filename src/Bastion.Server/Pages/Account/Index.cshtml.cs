@@ -1,5 +1,6 @@
 using Bastion.Server.Customers;
 using Bastion.Server.Data;
+using Bastion.Server.Recent;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -55,6 +56,22 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         if (changed.Count > 0) await audit.WriteAsync("account.profile", Me, string.Join(", ", changed), ct);
         Message = "Profil gespeichert. Der Anzeigename gilt ab der nächsten Anmeldung überall.";
         return RedirectToPage();
+    }
+
+    public RemotePrefs Remote => RemotePrefs.Parse(Me.RemotePrefsJson) ?? new();
+
+    public async Task<IActionResult> OnPostRemoteAsync(RemotePrefs remote, CancellationToken ct)
+    {
+        if (!await LoadAsync(ct)) return Forbid();
+        var json = remote.Clean().ToJson();
+        if (Me.RemotePrefsJson != json)
+        {
+            Me.RemotePrefsJson = json;
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("account.profile", Me, "Einstellungen der Fernwartung", ct);
+        }
+        Message = "Gespeichert. Gilt ab der nächsten Fernwartung.";
+        return RedirectToPage(null, null, "remote");
     }
 
     public async Task<IActionResult> OnPostPasswordAsync(string? current, string? password, string? password2, CancellationToken ct)

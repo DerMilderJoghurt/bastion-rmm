@@ -130,11 +130,13 @@ public class VirtAndPackagesTests
         if (!File.Exists("/usr/sbin/pct")) Assert.Throws<InvalidOperationException>(() => ShellChannel.Resolve("pct:101"));
     }
 
+    private static string Output(string text) { var log = new OutputLog(); log.Add(text); return log.ToString(); }
+
     [Fact]
     public void Winget_versions_and_console_cleanup()
     {
         Assert.Equal(["4.2.25", "4.2.24"], AppManagers.ParseWingetVersions("Gefunden Notepad2 [x.Notepad2]\nVersion\n-------\n4.2.25\n4.2.24\n"));
-        Assert.Equal("Fertig\nZeile 2", InstallJobs.Clean("\u001b[32mFertig\u001b[0m\n  \\ \r  - \rZeile 2"));
+        Assert.Equal("Fertig\nZeile 2", Output("\u001b[32mFertig\u001b[0m\n  \\ \r  - \rZeile 2"));
         Assert.True(AppManagers.ValidVersion("1.2.3-beta+4"));
         Assert.False(AppManagers.ValidVersion("1.0; calc"));
     }

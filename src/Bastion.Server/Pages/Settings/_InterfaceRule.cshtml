@@ -1,6 +1,6 @@
 @model Bastion.Server.Pages.Settings.AgentInterfaceModel.Switches
 @using Bastion.Server.Pages.Settings
-<label class="ui-switch"><span><strong>Agent-Fenster anzeigen</strong><span class="muted fine">Benutzer sehen ein Symbol neben der Uhr und können das Fenster öffnen.</span></span>
+<label class="ui-switch"><span><strong>Agent-Fenster anzeigen</strong><span class="muted fine">Benutzer sehen ein Symbol neben der Uhr, auf dem Mac in der Menüleiste, und können das Fenster öffnen.</span></span>
     <span class="asg-switch"><input type="checkbox" role="switch" name="enabled" value="true" checked="@Model.Rule.Enabled" data-ui-enabled /><span class="asg-switch-track"></span></span></label>
 <div data-ui-rest>
     <label class="ui-switch"><span><strong>Auch auf Servern</strong><span class="muted fine">Für Windows Server, die keine Terminalserver sind.</span></span>
@@ -14,6 +14,6 @@
             <label class="ui-area"><input type="checkbox" name="sections" value="@a.Key" checked="@Model.Rule.Sections.Contains(a.Key)" /><span><strong>@a.Label</strong><span class="muted fine">@a.Hint</span></span></label>
         }
     </div>
-    <label class="ui-switch"><span><strong>Benutzer dürfen Windows-Updates installieren</strong><span class="muted fine">Installiert alle ausstehenden Windows-Updates. Neu starten muss der Benutzer selbst, falls Windows das verlangt. Nur auf Workstations, nie auf Servern.</span></span>
+    <label class="ui-switch"><span><strong>Benutzer dürfen Windows-Updates installieren</strong><span class="muted fine">Installiert alle ausstehenden Windows-Updates. Neu starten muss der Benutzer selbst, falls Windows das verlangt. Nur auf Windows-Workstations, nie auf Servern.</span></span>
         <span class="asg-switch"><input type="checkbox" role="switch" name="userUpdates" value="true" checked="@Model.Rule.UserUpdates" /><span class="asg-switch-track"></span></span></label>
 </div>

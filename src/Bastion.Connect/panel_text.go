@@ -9,7 +9,7 @@ import (
 // Texte des Agent-Fensters. Es steht bei Kunden, deshalb „Sie“.
 
 var english = map[string]string{
-	"Ihr Gerät": "Your device", "Hardware": "Hardware", "Software": "Software", "Tools": "Tools", "Windows Updates": "Windows Updates", "Fernwartung": "Remote support", "VPN": "VPN",
+	"Ihr Gerät": "Your device", "Hardware": "Hardware", "Software": "Software", "Tools": "Tools", "Windows Updates": "Windows Updates", "macOS-Updates": "macOS updates", "Fernwartung": "Remote support", "VPN": "VPN",
 	"Hell": "Light", "Dunkel": "Dark", "Verbunden": "Connected", "Getrennt": "Disconnected",
 	"System": "System", "Netzwerk": "Network", "Agent": "Agent", "Computername": "Computer name", "Betriebssystem": "Operating system", "Angemeldet als": "Signed in as", "Hersteller": "Manufacturer",
 	"Modell": "Model", "Seriennummer": "Serial number", "Domäne": "Domain", "Letzter Start": "Last start", "IP-Adresse": "IP address", "Öffentliche IP": "Public IP", "MAC-Adresse": "MAC address",
@@ -22,7 +22,10 @@ var english = map[string]string{
 	"Energieoptionen": "Power options", "Datenträgerbereinigung": "Disk cleanup", "Systemsteuerung": "Control panel", "Dienste": "Services", "Registrierungs-Editor": "Registry editor",
 	"Eingabeaufforderung": "Command prompt", "PowerShell": "PowerShell", "Die Werkzeuge öffnen sich mit Ihren eigenen Rechten.": "The tools open with your own permissions.",
 	"Das Werkzeug ließ sich nicht öffnen.": "The tool could not be opened.",
-	"Ausstehend":                           "Pending", "Verlauf": "History", "Alle": "All", "Erfolgreich": "Successful", "Fehlgeschlagen": "Failed", "Datum": "Date", "Ergebnis": "Result", "Status": "Status", "Updates suchen": "Search updates",
+	"Aktivitätsanzeige":                    "Activity Monitor", "Konsole": "Console", "Softwareupdate": "Software Update", "App Store": "App Store", "Festplattendienstprogramm": "Disk Utility",
+	"Systemeinstellungen": "System Settings", "Terminal": "Terminal", "Softwareupdate öffnen": "Open Software Update",
+	"Neue Versionen von macOS zeigt und installiert der Mac in den Systemeinstellungen.": "Your Mac shows and installs new versions of macOS in System Settings.",
+	"Ausstehend": "Pending", "Verlauf": "History", "Alle": "All", "Erfolgreich": "Successful", "Fehlgeschlagen": "Failed", "Datum": "Date", "Ergebnis": "Result", "Status": "Status", "Updates suchen": "Search updates",
 	"Nach Updates suchen": "Check for updates", "Alle installieren": "Install all", "Jetzt installieren": "Install now", "Abbrechen": "Cancel", "Suche nach Updates …": "Checking for updates …",
 	"Updates werden installiert …": "Installing updates …", "Agent ist beschäftigt …": "Agent is busy …", "Es stehen keine Windows-Updates aus.": "No Windows updates are pending.",
 	"Noch nicht nach Updates gesucht.": "No update check yet.", "Heruntergeladen": "Downloaded", "Verfügbar": "Available", "Wartet auf Neustart": "Waiting for restart",

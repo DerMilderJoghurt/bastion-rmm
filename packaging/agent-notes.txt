@@ -1,1 +1,4 @@
-RustDesk: Updates warten auf das Ende einer laufenden Verbindung, scheitert eines, läuft die bisherige Version weiter. Auf Wunsch wird auch ein RustDesk deinstalliert, das schon vorher da war. Auf dem PC des Technikers startet der Agent Bastion Connect für die Tastenkombinationen in der Fernwartung.
+RustDesk: Updates warten auf das Ende einer laufenden Verbindung, scheitert eines, läuft die bisherige Version weiter. Auf Wunsch wird auch ein RustDesk deinstalliert, das schon vorher da war.
+Mac: Agent-Fenster mit Symbol in der Menüleiste, vollständige Übersicht, richtige Zeitzone, und nach „Sofort herunterfahren“ gilt das Gerät als heruntergefahren.
+Updates: Der Reiter „Updates“ zeigt live die Ausgabe der laufenden Aktualisierung.
+Auf dem PC des Technikers startet der Agent Bastion Connect für die Tastenkombinationen in der Fernwartung.

@@ -30,6 +30,8 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
     private static bool ClassicLinux => OperatingSystem.IsLinux() && UnixPackages.Managers() is ["apt"] or ["dnf"];
 
     private DateTimeOffset? _appsScanned;
+    /// <summary>Ausgabe der laufenden oder letzten Installation für den Reiter „Updates“ (ab 0.60.0).</summary>
+    private readonly OutputLog _output = new();
 
     private InstallJobs? _installs;
     /// <summary>Installationen aus dem Dialog mit Konsolenausgabe (ab 0.23.0).</summary>
@@ -132,7 +134,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
     {
         lock (_gate)
             return new UpdateStateDto(_scanned, _source, _available, _history, _job, _progress, _jobMessage, _lastError,
-                DeviceHealth.RebootReasons().Count > 0, Supported, _apps, _managers, AppManagers.Installable(), withInstalls ? Installs.Snapshot() : null);
+                DeviceHealth.RebootReasons().Count > 0, Supported, _apps, _managers, AppManagers.Installable(), withInstalls ? Installs.Snapshot() : null, withInstalls ? _output.ToString() : null);
     }
 
     public AgentActionResult Action(IReadOnlyDictionary<string, string> args)
@@ -199,6 +201,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
                 return;
             }
             _job = op; _progress = 0; _lastError = null;
+            if (op is not ("scan" or "appscan")) _output.Clear();
             _jobMessage = op switch
             {
                 "scan" => "Suche nach Updates …", "install" => "Updates werden heruntergeladen …", "appscan" => "Anwendungen werden geprüft …",
@@ -213,7 +216,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
                 string? failed = op switch
                 {
                     "appinstall" => await AppManagers.InstallAsync(ids[0]),
-                    "appupgrade" => await AppManagers.UpgradeAsync(ids[0]),
+                    "appupgrade" => await AppManagers.UpgradeAsync(ids[0], _output),
                     "appuninstall" => await AppManagers.UninstallAsync(ids[0]),
                     "chocoinstall" => await AppManagers.InstallChocolateyAsync(),
                     "wingetinstall" => await AppManagers.InstallWingetAsync(),
@@ -230,6 +233,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "Updates: {Op} fehlgeschlagen", op);
+                if (op == "install") _output.Line($"[fehler] {ex.Message}");
                 lock (_gate) _lastError = ex.Message;
                 if (jobId is not null) Complete(jobId, false, ex.Message);
             }
@@ -292,11 +296,26 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             }
         }
         if ($list.Count -eq 0) { 'none'; return }
-        [Console]::Out.WriteLine("progress 5 $($list.Count) Updates werden heruntergeladen")
-        $dl = $session.CreateUpdateDownloader(); $dl.Updates = $list; [void]$dl.Download()
-        [Console]::Out.WriteLine('progress 50 Updates werden installiert')
+        # Einzeln laden, damit der Fortschritt je Update sichtbar ist; installiert wird zusammen.
+        $n = 0
+        foreach ($u in $list) {
+            $n++
+            [Console]::Out.WriteLine("progress $(5 + [int](45 * ($n - 1) / $list.Count)) $($u.Title) wird heruntergeladen ($n von $($list.Count)) …")
+            if ($u.IsDownloaded) { continue }
+            $one = New-Object -ComObject Microsoft.Update.UpdateColl; [void]$one.Add($u)
+            $dl = $session.CreateUpdateDownloader(); $dl.Updates = $one
+            $d = $dl.Download()
+            if ($d.ResultCode -ge 4) { [Console]::Out.WriteLine("log Download fehlgeschlagen: 0x$($d.HResult.ToString('X8'))") }
+        }
+        [Console]::Out.WriteLine("progress 50 $($list.Count) $(if ($list.Count -eq 1) { 'Update wird' } else { 'Updates werden' }) installiert …")
         $inst = $session.CreateUpdateInstaller(); $inst.Updates = $list
         $r = $inst.Install()
+        for ($i = 0; $i -lt $list.Count; $i++) {
+            $one = $r.GetUpdateResult($i)
+            $text = switch ($one.ResultCode) { 2 { 'Installiert' } 3 { 'Installiert, mit Hinweisen' } default { "Fehlgeschlagen (0x$($one.HResult.ToString('X8')))" } }
+            [Console]::Out.WriteLine("log $($text): $($list.Item($i).Title)")
+        }
+        if ($r.RebootRequired) { [Console]::Out.WriteLine('log Neustart nötig, damit alle Updates fertig werden.') }
         [Console]::Out.WriteLine("result $($r.ResultCode) $([int]$r.RebootRequired)")
         """;
 
@@ -387,7 +406,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             {
                 var title = pending.FirstOrDefault(u => u.Id == todo[n])?.Title ?? todo[n];
                 Progress(5 + 90 * n / Math.Max(1, todo.Length), $"{title} wird aktualisiert ({n + 1} von {todo.Length}) …");
-                if (await AppManagers.UpgradeAsync(todo[n]) is { } err) errors.Add($"{title}: {err}");
+                if (await AppManagers.UpgradeAsync(todo[n], _output) is { } err) errors.Add($"{title}: {err}");
             }
             if (errors.Count > 0) throw new InvalidOperationException(string.Join("; ", errors));
             return;
@@ -404,7 +423,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             {
                 var title = available.FirstOrDefault(u => u.Id == apps[n])?.Title ?? apps[n];
                 Progress(5 + 40 * n / Math.Max(1, apps.Length), $"{title} wird aktualisiert ({n + 1} von {apps.Length}) …");
-                if (await AppManagers.UpgradeAsync(apps[n]) is { } err) failed.Add($"{title}: {err}");
+                if (await AppManagers.UpgradeAsync(apps[n], _output) is { } err) failed.Add($"{title}: {err}");
             }
             var windowsIds = ids.Except(apps).ToArray();
             var windowsUpdates = available.Count(u => u.Source is null or "windows");
@@ -414,7 +433,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
                 return;
             }
             ids = windowsIds;
-            var r = await PowerShellRunner.RunAsync(WindowsInstall, new Dictionary<string, string> { ["ids"] = string.Join(',', ids) }, TimeSpan.FromHours(3));
+            var r = await PowerShellRunner.RunAsync(WindowsInstall, new Dictionary<string, string> { ["ids"] = string.Join(',', ids) }, TimeSpan.FromHours(3), WindowsLine);
             if (r.ExitCode != 0) throw new InvalidOperationException(r.Error.Length > 0 ? r.Error : "Die Installation ist fehlgeschlagen.");
             var result = r.Output.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith("result ", StringComparison.Ordinal));
             if (result is not null && result.Split(' ') is [_, var code, _] && code is "4" or "5")
@@ -426,11 +445,20 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         var env = new Dictionary<string, string> { ["DEBIAN_FRONTEND"] = "noninteractive" };
         var (exit, output) = Which("apt-get")
             ? await RunAsync("apt-get", ids.Length == 0
-                ? ["-y", "-q", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "upgrade"]
-                : ["-y", "-q", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "install", "--only-upgrade", "--", .. ids],
-                TimeSpan.FromHours(2), env)
-            : await RunAsync("dnf", ids.Length == 0 ? ["-y", "upgrade"] : ["-y", "upgrade", "--", .. ids], TimeSpan.FromHours(2));
+                ? ["-y", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "upgrade"]
+                : ["-y", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "install", "--only-upgrade", "--", .. ids],
+                TimeSpan.FromHours(2), env, _output)
+            : await RunAsync("dnf", ids.Length == 0 ? ["-y", "upgrade"] : ["-y", "upgrade", "--", .. ids], TimeSpan.FromHours(2), null, _output);
         if (exit != 0) throw new InvalidOperationException($"Installation fehlgeschlagen (Code {exit}): {output.Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim()}");
+    }
+
+    /// <summary>Zeile aus <see cref="WindowsInstall"/>: „progress 50 Text“ setzt den Balken, „log Text“ steht nur in der Ausgabe.</summary>
+    private void WindowsLine(string line)
+    {
+        var f = line.Split(' ', 3);
+        if (f is ["progress", var percent, var text] && int.TryParse(percent, out var value)) { Progress(value, text); _output.Line(text); }
+        else if (line.StartsWith("log ", StringComparison.Ordinal)) _output.Line(line[4..]);
+        else if (line == "none") _output.Line("Windows Update findet diese Updates nicht mehr.");
     }
 
     // ---------- Linux-Ausgaben ----------
@@ -484,12 +512,19 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
     private static bool Which(string file)
         => (Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin").Split(':').Any(d => File.Exists(Path.Combine(d, file)));
 
-    private static async Task<(int Code, string Output)> RunAsync(string file, string[] args, TimeSpan timeout, Dictionary<string, string>? env = null)
+    private static async Task<(int Code, string Output)> RunAsync(string file, string[] args, TimeSpan timeout, Dictionary<string, string>? env = null, OutputLog? output = null)
     {
         var psi = new ProcessStartInfo(file) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         foreach (var a in args) psi.ArgumentList.Add(a);
         psi.Environment["LC_ALL"] = "C";
         foreach (var (k, v) in env ?? []) psi.Environment[k] = v;
+        if (output is not null)
+        {
+            output.Line($"[start] {file} {string.Join(' ', args)}");
+            var result = await output.RunAsync(psi, timeout);
+            output.Line($"[ende] Exit-Code {result.Code}");
+            return result;
+        }
         using var p = Process.Start(psi)!;
         var stdout = p.StandardOutput.ReadToEndAsync();
         var stderr = p.StandardError.ReadToEndAsync();

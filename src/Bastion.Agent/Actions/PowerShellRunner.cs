@@ -11,7 +11,7 @@ public static class PowerShellRunner
 {
     public sealed record Result(int ExitCode, string Output, string Error);
 
-    public static async Task<Result> RunAsync(string script, IReadOnlyDictionary<string, string>? args = null, TimeSpan? timeout = null)
+    public static async Task<Result> RunAsync(string script, IReadOnlyDictionary<string, string>? args = null, TimeSpan? timeout = null, Action<string>? onLine = null)
     {
         var exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
         // Fehler als Text auf stderr, Ausgabe als UTF-8 (sonst kommen Umlaute in der OEM-Codepage).
@@ -28,7 +28,7 @@ public static class PowerShellRunner
             psi.Environment["BASTION_ARG_" + key.ToUpperInvariant()] = value;
 
         using var p = Process.Start(psi) ?? throw new InvalidOperationException("PowerShell ließ sich nicht starten.");
-        var stdout = p.StandardOutput.ReadToEndAsync();
+        var stdout = onLine is null ? p.StandardOutput.ReadToEndAsync() : ReadLinesAsync(p.StandardOutput, onLine);
         var stderr = p.StandardError.ReadToEndAsync();
         using var cts = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(60));
         try { await p.WaitForExitAsync(cts.Token); }
@@ -38,6 +38,13 @@ public static class PowerShellRunner
             throw new TimeoutException("PowerShell hat nicht rechtzeitig geantwortet.");
         }
         return new Result(p.ExitCode, (await stdout).Trim(), CleanError(await stderr));
+    }
+
+    private static async Task<string> ReadLinesAsync(StreamReader reader, Action<string> onLine)
+    {
+        var all = new StringBuilder();
+        while (await reader.ReadLineAsync() is { } line) { all.Append(line).Append('\n'); onLine(line); }
+        return all.ToString();
     }
 
     /// <summary>Aus der PowerShell-Fehlerausgabe nur die eigentliche Meldung (ohne CategoryInfo/FullyQualifiedErrorId).</summary>

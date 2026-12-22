@@ -13,8 +13,14 @@ namespace Bastion.Agent.Platform;
 /// </summary>
 public sealed partial class MacShutdown(ILogger<MacShutdown> logger) : BackgroundService
 {
-    /// <summary>Wird das Ausschalten vom Agent selbst ausgelöst, ist die Art schon bekannt.</summary>
-    internal static volatile string? Requested;
+    /// <summary>Vom Agent selbst ausgelöstes Ausschalten: Art und Zeitpunkt sind schon bekannt.</summary>
+    internal sealed record Order(string Kind, DateTimeOffset At)
+    {
+        /// <summary>Endet der Agent um diese Zeit, liegt es am Ausschalten. shutdown rechnet in ganzen Minuten.</summary>
+        public bool IsDue(DateTimeOffset now) => now > At - TimeSpan.FromSeconds(75) && now < At + TimeSpan.FromMinutes(5);
+    }
+
+    internal static volatile Order? Requested;
 
     internal sealed class State
     {
@@ -72,8 +78,10 @@ public sealed partial class MacShutdown(ILogger<MacShutdown> logger) : Backgroun
     {
         try { Poll(); } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { }
         if (Signals.Kind is { } kind) return kind;
+        // Der Eintrag im Anmeldeprotokoll kommt bei „sofort“ zu spät, darum zählt der eigene Auftrag (ab 0.60.0).
+        if (Requested is { } order && order.IsDue(DateTimeOffset.UtcNow)) return order.Kind;
         var last = await run("/usr/bin/last", ["-5", "shutdown"]);
-        return IsShuttingDown(last, DateTime.Now, PlatformInfoFactory.BootTime().LocalDateTime) ? Requested ?? ShutdownKind.Shutdown : null;
+        return IsShuttingDown(last, DateTime.Now, PlatformInfoFactory.BootTime().LocalDateTime) ? ShutdownKind.Shutdown : null;
     }
 
     [GeneratedRegex(@"^shutdown\s+\S*\s+\w{3}\s+(\w{3})\s+(\d{1,2})\s+(\d{1,2}):(\d{2})")] private static partial Regex LastLine();

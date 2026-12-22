@@ -13,11 +13,12 @@ namespace Bastion.Agent.Channels;
 internal static class UnixLinks
 {
     private const string DesktopFile = "/usr/share/applications/bastion-agent-connect.desktop", LinuxProgram = "/usr/bin/bastion-connect";
-    private const string MacApp = "/Applications/Bastion Connect.app", MacSettings = "/Library/Application Support/Bastion Connect/config.json";
+    internal const string MacApp = "/Applications/Bastion Connect.app";
+    private const string MacSettings = "/Library/Application Support/Bastion Connect/config.json";
     private static readonly string MacMarker = Path.Combine(MacApp, "Contents/Resources/agent-version");
     private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(15);
 
-    private static string SocketPath => (OperatingSystem.IsMacOS() ? "/var/run" : "/run") + "/bastion-agent/link.sock";
+    private static string SocketFolder => (OperatingSystem.IsMacOS() ? "/var/run" : "/run") + "/bastion-agent";
 
     public static bool HasDesktop()
         => OperatingSystem.IsMacOS() || OperatingSystem.IsLinux() && (HasSessions("/usr/share/xsessions") || HasSessions("/usr/share/wayland-sessions"));
@@ -38,7 +39,7 @@ internal static class UnixLinks
         }
         try
         {
-            using var listener = Listen();
+            using var listener = Listen("link.sock");
             var registration = RegisterLoopAsync(logger, ct);
             while (!ct.IsCancellationRequested)
             {
@@ -53,14 +54,15 @@ internal static class UnixLinks
 
     /// <summary>Den Ordner legt der Agent an, er gehört root. So kann kein anderes Programm den Socket unterschieben.</summary>
     [UnsupportedOSPlatform("windows")]
-    private static Socket Listen()
+    internal static Socket Listen(string name)
     {
+        var path = Path.Combine(SocketFolder, name);
         const UnixFileMode folder = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
-        Directory.CreateDirectory(Path.GetDirectoryName(SocketPath)!, folder);
-        File.Delete(SocketPath);
+        Directory.CreateDirectory(SocketFolder, folder);
+        File.Delete(path);
         var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        socket.Bind(new UnixDomainSocketEndPoint(SocketPath));
-        File.SetUnixFileMode(SocketPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.OtherRead | UnixFileMode.OtherWrite);
+        socket.Bind(new UnixDomainSocketEndPoint(path));
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.OtherRead | UnixFileMode.OtherWrite);
         socket.Listen(4);
         return socket;
     }
@@ -129,6 +131,16 @@ internal static class UnixLinks
         await File.WriteAllTextAsync(MacMarker, version);
         await RunAsync("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", "-f", MacApp);
     }
+
+    /// <summary>Version des Programms, das auf dem Mac Links und Symbol übernimmt, egal wer es installiert hat.</summary>
+    internal static Version? MacAppVersion()
+    {
+        var info = Path.Combine(MacApp, "Contents/Info.plist");
+        return File.Exists(info) ? VersionOf(File.ReadAllText(info)) : null;
+    }
+
+    internal static Version? VersionOf(string plist)
+        => System.Text.RegularExpressions.Regex.Match(plist, @"<key>CFBundleShortVersionString</key>\s*<string>([\d.]+)</string>") is { Success: true } m && Version.TryParse(m.Groups[1].Value, out var v) ? v : null;
 
     /// <summary>Beim Deinstallieren des Agents aufräumen, aber nur, was er selbst angelegt hat.</summary>
     public static void Unregister()

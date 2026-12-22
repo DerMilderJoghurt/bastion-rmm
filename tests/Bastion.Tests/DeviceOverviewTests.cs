@@ -87,6 +87,7 @@ public class DeviceOverviewTests
     public void No_remote_desktop_for_linux()
     {
         Assert.False(AgentFeatures.HasRemoteDesktop("linux"));
+        Assert.False(AgentFeatures.HasRemoteDesktop("macos"));
         Assert.True(AgentFeatures.HasRemoteDesktop("windows"));
         var access = new EffectiveAccess([(Permissions.FullAccess, null)]);
         Assert.DoesNotContain("remote", IndexModel.ActsFor(access, null, "linux"));

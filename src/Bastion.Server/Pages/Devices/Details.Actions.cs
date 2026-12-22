@@ -62,7 +62,7 @@ public sealed partial class DetailsModel
 
     /// <summary>Zeitzone des Geräts als IANA-ID (Windows meldet Windows-IDs).</summary>
     public string? DeviceTimeZoneIana =>
-        Device.TimeZone is not { Length: > 0 } tz ? null
+        Device.TimeZone?.Split(" (UTC")[0] is not { Length: > 0 } tz ? null
         : TimeZones.Contains(tz) ? tz
         : TimeZoneInfo.TryConvertWindowsIdToIanaId(tz, out var iana) ? iana : null;
 

@@ -43,9 +43,9 @@ internal sealed class MacPlatformInfo : IPlatformInfo
             LastUser: user is null or "root" ? null : user,
             BootTimeUtc: PlatformInfoFactory.BootTime(),
             OsBuild: Run("sw_vers", "-buildVersion"),
-            OsDisplayVersion: null,
+            OsDisplayVersion: Run("sw_vers", "-productVersion"),
             TimeZone: PlatformInfoFactory.TimeZoneLabel(),
-            IsLaptop: model is null ? null : model.Contains("Book", StringComparison.OrdinalIgnoreCase));
+            IsLaptop: MacHardware.IsLaptop(model, Run("pmset", "-g", "batt")));
     }
 
     private static string? Run(string file, params string[] args)

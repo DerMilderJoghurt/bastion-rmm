@@ -13,7 +13,7 @@ namespace Bastion.Agent.Interface;
 
 /// <summary>
 /// Startet das Agent-Fenster (Symbol neben der Uhr) in jeder Sitzung, in der jemand arbeitet, und spricht mit ihm über eine
-/// Named Pipe (ab 0.53.0). Das Fenster ist Teil von Bastion Connect, damit es für VPN und Agent nur ein Symbol gibt.
+/// Named Pipe (ab 0.53.0), auf dem Mac in der Menüleiste und über einen Socket. Das Fenster ist Teil von Bastion Connect, damit es für VPN und Agent nur ein Symbol gibt.
 /// </summary>
 public sealed class InterfaceService(InterfaceRequests requests, ILogger<InterfaceService> logger) : BackgroundService
 {
@@ -30,11 +30,13 @@ public sealed class InterfaceService(InterfaceRequests requests, ILogger<Interfa
 #if DEBUG
         => true; // zum Prüfen unter Linux, ohne dass dort etwas gestartet wird
 #else
-        => OperatingSystem.IsWindows();
+        => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
 #endif
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
-        => Supported ? Task.WhenAll(ListenAsync(stoppingToken), OperatingSystem.IsWindows() ? KeepPanelsAsync(stoppingToken) : Task.CompletedTask) : Task.CompletedTask;
+        => !Supported ? Task.CompletedTask
+            : OperatingSystem.IsWindows() ? Task.WhenAll(ListenAsync(stoppingToken), KeepPanelsAsync(stoppingToken))
+            : Task.WhenAll(ListenUnixAsync(stoppingToken), OperatingSystem.IsMacOS() ? KeepMacPanelAsync(stoppingToken) : Task.CompletedTask);
 
     // ---- Symbol in jeder Sitzung ----
     [SupportedOSPlatform("windows")]
@@ -68,7 +70,79 @@ public sealed class InterfaceService(InterfaceRequests requests, ILogger<Interfa
     /// <summary>Meldet sich das Fenster nicht, folgt der nächste Versuch immer später, höchstens nach zehn Minuten.</summary>
     internal static TimeSpan Pause(int tries) => TimeSpan.FromSeconds(Math.Min(600, 20 * Math.Pow(2, Math.Min(tries, 6))));
 
+    // ---- Symbol in der Menüleiste vom Mac (ab 0.60.0) ----
+    private static readonly Version MacPanelVersion = new(1, 5, 0);
+
+    /// <summary>Läuft das Programm schon, etwa wegen eines VPNs, ändert „open“ nichts: Es fragt dann selbst beim Agent nach.</summary>
+    [SupportedOSPlatform("macos")]
+    private async Task KeepMacPanelAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                if (requests.Enabled && MacConsole.User() is { } uid && UnixLinks.MacAppVersion() is { } version && version >= MacPanelVersion) await StartMacPanelAsync(uid);
+            }
+            catch (Exception ex) { logger.LogDebug(ex, "Agent-Fenster nicht geprüft"); }
+            await Task.Delay(CheckInterval, ct).ContinueWith(_ => { }, CancellationToken.None);
+        }
+    }
+
+    [SupportedOSPlatform("macos")]
+    private async Task StartMacPanelAsync(uint uid)
+    {
+        foreach (var gone in _starts.Keys.Where(k => k != uid).ToList()) _starts.Remove(gone);
+        if (_connected.GetValueOrDefault(uid) > 0) { _starts.Remove(uid); return; }
+        var (tries, next) = _starts.GetValueOrDefault(uid);
+        if (DateTime.UtcNow < next) return;
+        _starts[uid] = (tries + 1, DateTime.UtcNow + Pause(tries));
+        if (await MacConsole.OpenAsync(uid, UnixLinks.MacApp) is { } problem) logger.LogInformation("Agent-Fenster nicht gestartet: {Message}", problem);
+    }
+
+    // ---- Socket unter macOS ----
+    [UnsupportedOSPlatform("windows")]
+    private async Task ListenUnixAsync(CancellationToken ct)
+    {
+        if (Environment.UserName != "root") return;
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                using var listener = UnixLinks.Listen("ui.sock");
+                while (true)
+                {
+                    var client = await listener.AcceptAsync(ct);
+                    if (Interlocked.Increment(ref _clients) > MaxClients) { Interlocked.Decrement(ref _clients); client.Dispose(); continue; }
+                    _ = ServeUnixAsync(client, ct);
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException or UnauthorizedAccessException)
+            {
+                logger.LogWarning("Agent-Fenster nicht erreichbar: {Message}", ex.Message);
+                await Task.Delay(TimeSpan.FromSeconds(30), ct).ContinueWith(_ => { }, CancellationToken.None);
+            }
+        }
+    }
+
+    private async Task ServeUnixAsync(System.Net.Sockets.Socket client, CancellationToken ct)
+    {
+        try
+        {
+            using (client)
+            {
+                if (HelperSession.UserOf(client) is not { } uid || await HelperSession.AccountOfAsync(client) is not { } account) return;
+                await using var stream = new System.Net.Sockets.NetworkStream(client);
+                await AnswerAsync(stream, new InterfaceCaller(uid, account), ct);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException or OperationCanceledException or ObjectDisposedException) { }
+        catch (Exception ex) { logger.LogWarning("Agent-Fenster: {Message}", ex.Message); }
+        finally { Interlocked.Decrement(ref _clients); }
+    }
+
     // ---- Pipe ----
+    [SupportedOSPlatform("windows")]
     private async Task ListenAsync(CancellationToken ct)
     {
         var first = true;
@@ -97,45 +171,42 @@ public sealed class InterfaceService(InterfaceRequests requests, ILogger<Interfa
         if (pipe is not null) await pipe.DisposeAsync();
     }
 
+    [SupportedOSPlatform("windows")]
     private async Task ServeAsync(NamedPipeServerStream pipe, CancellationToken ct)
     {
-        uint? session = null;
         try
         {
             await using var _ = pipe;
-            session = SessionOf(pipe);
-            if (OperatingSystem.IsWindows() && session is null) return;
-            var caller = new InterfaceCaller(session, AccountOf(session));
-            if (session is { } id) _connected.AddOrUpdate(id, 1, (_, n) => n + 1);
-            var reader = new LineReader(pipe, MaxRequest);
+            if (SessionOf(pipe) is { } session) await AnswerAsync(pipe, new InterfaceCaller(session, new WindowsUserSession(session).Account ?? ""), ct);
+        }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException) { }
+        catch (Exception ex) { logger.LogWarning("Agent-Fenster: {Message}", ex.Message); }
+        finally { Interlocked.Decrement(ref _clients); }
+    }
+
+    private async Task AnswerAsync(Stream stream, InterfaceCaller caller, CancellationToken ct)
+    {
+        var id = caller.Session!.Value;
+        _connected.AddOrUpdate(id, 1, (_, n) => n + 1);
+        try
+        {
+            var reader = new LineReader(stream, MaxRequest);
             while (await reader.ReadAsync(ct) is { } line)
             {
                 object answer;
                 try { answer = JsonSerializer.Deserialize<InterfaceRequest>(line, JsonSerializerOptions.Web) is { } r ? requests.Handle(r, caller) : new InterfaceResult(false, "denied"); }
                 catch (JsonException) { return; }
                 var bytes = JsonSerializer.SerializeToUtf8Bytes(answer, answer.GetType(), JsonSerializerOptions.Web);
-                await pipe.WriteAsync((byte[])[.. bytes, (byte)'\n'], ct);
+                await stream.WriteAsync((byte[])[.. bytes, (byte)'\n'], ct);
             }
         }
-        catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException) { }
-        catch (Exception ex) { logger.LogWarning("Agent-Fenster: {Message}", ex.Message); }
-        finally
-        {
-            if (session is { } id && _connected.ContainsKey(id)) _connected.AddOrUpdate(id, 0, (_, n) => Math.Max(0, n - 1));
-            Interlocked.Decrement(ref _clients);
-        }
-    }
-
-    private static NamedPipeServerStream Create(bool first)
-    {
-        var flags = PipeOptions.Asynchronous | (first ? PipeOptions.FirstPipeInstance : 0);
-        return OperatingSystem.IsWindows() ? CreateSecured(flags)
-            : new NamedPipeServerStream(PipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        finally { _connected.AddOrUpdate(id, 0, (_, n) => Math.Max(0, n - 1)); }
     }
 
     [SupportedOSPlatform("windows")]
-    private static NamedPipeServerStream CreateSecured(PipeOptions flags)
+    private static NamedPipeServerStream Create(bool first)
     {
+        var flags = PipeOptions.Asynchronous | (first ? PipeOptions.FirstPipeInstance : 0);
         var security = new PipeSecurity();
         security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), PipeAccessRights.FullControl, AccessControlType.Allow));
         // Über das Netz kommt hier niemand herein, das Verbot geht jeder Erlaubnis vor.
@@ -144,11 +215,9 @@ public sealed class InterfaceService(InterfaceRequests requests, ILogger<Interfa
         return NamedPipeServerStreamAcl.Create(PipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, flags, MaxRequest, 64 * 1024, security);
     }
 
+    [SupportedOSPlatform("windows")]
     private static uint? SessionOf(NamedPipeServerStream pipe)
-        => OperatingSystem.IsWindows() && GetNamedPipeClientSessionId(pipe.SafePipeHandle, out var id) && id != 0 ? id : null;
-
-    private static string AccountOf(uint? session)
-        => OperatingSystem.IsWindows() && session is { } id ? new WindowsUserSession(id).Account ?? "" : Environment.UserName;
+        => GetNamedPipeClientSessionId(pipe.SafePipeHandle, out var id) && id != 0 ? id : null;
 
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetNamedPipeClientSessionId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint session);
 }

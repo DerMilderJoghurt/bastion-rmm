@@ -68,9 +68,11 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
 
     public bool Enabled => Config is { Enabled: true } && !uninstaller.IsUninstalling;
 
-    private bool Shows(string section) => Enabled && Config!.Sections.Contains(section);
+    private bool Shows(string section) => Enabled && Config!.Sections.Contains(section) && Exists(section);
+    /// <summary>Den Bildschirm vom Mac überträgt der Agent noch nicht. Ein Bereich, der dort immer „niemand“ sagt, wäre irreführend.</summary>
+    private static bool Exists(string section) => !(OperatingSystem.IsMacOS() && section == InterfaceSections.Remote);
     /// <summary>Unabhängig vom Server: Auf einem Windows Server installiert hier niemand Updates.</summary>
-    private bool CanInstall => Shows(InterfaceSections.Updates) && Config!.UserUpdates && DeviceHealth.IsServer() != true;
+    private bool CanInstall => Shows(InterfaceSections.Updates) && Config!.UserUpdates && !OperatingSystem.IsMacOS() && DeviceHealth.IsServer() != true;
 
     public object Handle(InterfaceRequest request, InterfaceCaller caller) => request.Op switch
     {
@@ -97,10 +99,10 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
         if (inventory.Last is null) _ = Task.Run(inventory.Collect); // ohne Verbindung hat noch niemand gesammelt
         var config = Config!;
         var shared = DeviceHealth.TerminalServer() == true;
-        var sections = config.Sections.Where(s => s != InterfaceSections.Vpn
+        var sections = config.Sections.Where(Exists).Where(s => s != InterfaceSections.Vpn
             || !shared && ownComputer.Load().Any(l => string.Equals(l.Account, caller.Account, StringComparison.OrdinalIgnoreCase))).ToList();
         var u = updates.Peek();
-        return new InterfaceState(false, AgentToolPaths.Find("connect", OwnComputer.ProgramFile), sections, CanInstall, config.Company, config.Color, _logoId,
+        return new InterfaceState(false, OperatingSystem.IsWindows() ? AgentToolPaths.Find("connect", OwnComputer.ProgramFile) : null, sections, CanInstall, config.Company, config.Color, _logoId,
             InventoryCollector.AgentVersion, Environment.MachineName, Online, inventory.LastUtc, Volatile.Read(ref _inventoryRunning) == 1,
             Shows(InterfaceSections.Updates) ? new InterfaceUpdates(u.ScannedUtc, PendingUpdates.Windows(u.Available).Count, u.Job, u.Progress, u.LastError, u.RebootPending) : null,
             Shows(InterfaceSections.Remote) ? RemoteFor(caller).Select(e => new InterfaceRemote(e.Id, e.User, e.Since)).ToList() : null, shared);
