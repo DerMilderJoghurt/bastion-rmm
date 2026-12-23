@@ -92,6 +92,7 @@ public sealed record GpuDto(string Name, string? Driver, long? MemoryBytes);
 /// <param name="Office">Microsoft 365 bzw. Office auf Windows (ab Agent 0.67.0).</param>
 /// <param name="ProxmoxVersion">Version von Proxmox VE, z. B. 8.4.1 (ab Agent 0.67.0).</param>
 /// <param name="Extensions">Stand der Erweiterungen (ab Agent 0.69.0).</param>
+/// <param name="PackageTool">Chocolatey mit den Paketquellen aus Bastion (ab Agent 0.70.0), null = keine Quelle gilt.</param>
 public sealed record AgentHealthDto(
     string? WindowsUpdate,
     bool? RebootPending,
@@ -112,7 +113,8 @@ public sealed record AgentHealthDto(
     string? Firewall = null,
     OfficeDto? Office = null,
     string? ProxmoxVersion = null,
-    IReadOnlyList<ExtensionStatusDto>? Extensions = null);
+    IReadOnlyList<ExtensionStatusDto>? Extensions = null,
+    PackageToolDto? PackageTool = null);
 
 /// <summary>Virenschutz und Verschlüsselung (nur Windows; ab Agent 0.54.0).</summary>
 /// <param name="BitLocker">BitLocker schützt das Systemlaufwerk; null = unbekannt.</param>
@@ -184,8 +186,9 @@ public sealed record ExtensionStatusDto(string Id, string? Version, string? Tool
 /// <param name="Version">Neueste Version des Pakets.</param>
 /// <param name="Sure">Das Paket ist sicher dasselbe Programm.</param>
 /// <param name="Newer">Das Paket ist neuer als das installierte Programm.</param>
+/// <param name="Elsewhere">Andere Quelle, die das Programm schon aktuell hält, z. B. winget (ab Agent 0.70.0).</param>
 /// <param name="Managed">Schon über diese Paketquelle installiert.</param>
-public sealed record PackageMatchDto(string Source, string App, string Package, string Name, string? Installed, string Version, bool Sure, bool Newer, bool Managed = false, string? Title = null);
+public sealed record PackageMatchDto(string Source, string App, string Package, string Name, string? Installed, string Version, bool Sure, bool Newer, bool Managed = false, string? Title = null, string? Elsewhere = null);
 
 /// <summary>Auftrag, eine Fernwartungssitzung über das Relay aufzubauen.</summary>
 /// <param name="ViewOnly">Der Techniker sieht nur zu (ab 0.61.0 für den Text der Frage).</param>
@@ -334,6 +337,8 @@ public static class AgentActions
     public const string Updates = "updates.list";
     /// <summary>Updates steuern: Args op (scan, install; unter Windows auch appscan, appinstall, appupgrade, appuninstall mit id "winget:…", wingetinstall, sourceinstall), ids (durch Komma getrennt, leer = alle verfügbaren).</summary>
     public const string UpdateAction = "updates.action";
+    /// <summary>Paketquelle von diesem Gerät aus testen (ab 0.70.0): Args repository, JSON <see cref="PackageRepositoryDto"/>. Mit Zugangsdaten, nie ins Log.</summary>
+    public const string PackageTest = "packages.test";
 
     /// <summary>Suche in einer Paketquelle: Args manager (z. B. winget), q. Output: JSON-Liste von <see cref="AppVersionDto"/>.</summary>
     public const string AppSearch = "apps.search";

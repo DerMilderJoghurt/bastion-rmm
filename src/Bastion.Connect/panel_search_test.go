@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"testing"
 	"time"
@@ -140,5 +141,31 @@ func TestPanelSearchesFiles(t *testing.T) {
 			_ = png.Encode(f, p.render(2000, 1400, 2))
 			f.Close()
 		}
+	}
+}
+
+func TestPanelSortsFiles(t *testing.T) {
+	p, h := samplePanel(t)
+	day := func(d int) time.Time { return time.Date(2026, 1, d, 8, 0, 0, 0, time.UTC) }
+	p.section, p.search["search"] = "search", "datei"
+	p.files = fileSearch{query: "datei", found: []foundFile{{path: "/b/Datei-2.txt", size: 30, mod: day(3)}, {path: "/c/datei-1.txt", size: 20, mod: day(1)}, {path: "/a/Datei-3", dir: true, size: 4096, mod: day(2)}}}
+	p.render(1000, 700, 1)
+	order := func() (out string) {
+		for _, f := range p.files.found {
+			out += regexp.MustCompile(`\d`).FindString(filepath.Base(f.path))
+		}
+		return out
+	}
+	for _, c := range []struct{ click, want string }{{"name", "123"}, {"name", "321"}, {"folder", "321"}, {"size", "213"}, {"size", "312"}, {"date", "231"}, {"date", "132"}} {
+		if p.clickOn(t, "sort-"+c.click); order() != c.want {
+			t.Error(c, order())
+		}
+	}
+	if saved := savedOrder(); saved != (searchOrder{"date", false}) {
+		t.Fatal("Reihenfolge nicht gemerkt: ", saved)
+	}
+	p.clickOn(t, "copy-0")
+	if h.copied != "/c/datei-1.txt" || h.launched != "" {
+		t.Fatal(h.copied, h.launched)
 	}
 }

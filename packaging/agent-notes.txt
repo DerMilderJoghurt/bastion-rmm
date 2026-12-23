@@ -1,2 +1,2 @@
-Erweiterungen: Signierte Dateien fügen eine weitere Paketquelle für Windows hinzu, der Agent prüft die Signatur selbst.
-Chocolatey ist wegen der Nutzungsbedingungen nicht mehr dabei. Installierte Programme bleiben.
+Chocolatey mit eigener Paketquelle: Der Agent nutzt nur die Quellen, die in Bastion eingetragen sind.
+Agent-Fenster: Reihenfolge der Bereiche einstellbar, Dateisuche sortierbar, Eingabefelder mit Kopieren und Einfügen.

@@ -16,7 +16,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	xdraw "golang.org/x/image/draw"
 )
@@ -28,6 +27,7 @@ type panelHost interface {
 	invalidate()
 	post(func()) // auf dem Fensterthread ausführen
 	copyText(string) bool
+	pasteText(func(string)) // Inhalt der Zwischenablage, auf dem Fensterthread
 	launch(tool string) error
 	reveal(path string) error // im Dateimanager zeigen
 	saveLook(english, light bool)
@@ -112,6 +112,10 @@ type Panel struct {
 	tools            []toolGroup
 	look             palette
 	search           map[string]string // je Bereich
+	inputs           map[string]*textInput
+	menu             []menuItem // offenes Rechtsklickmenü
+	menuX, menuY     float64
+	order            searchOrder
 	typing           bool
 	files            fileSearch
 	places           func() (roots []string, skip func(path string) bool)
@@ -122,11 +126,16 @@ type Panel struct {
 	scroll           map[string]float64
 	hover, down, tab string
 	drag             float64
+	beam             bool // Maus über einem Eingabefeld
+	clicks, lastX    int
+	lastPress        time.Time
 
 	// vom letzten Zeichnen
 	hits          []hit
 	view, content float64 // sichtbare und ganze Höhe des Inhalts
 	thumb         image.Rectangle
+	fieldX        float64 // wo der Text des Eingabefelds beginnt
+	fieldY        int
 	width, height float64
 	scale         float64
 	c             *canvas
@@ -134,14 +143,14 @@ type Panel struct {
 }
 
 func newPanel(host panelHost, client *agentClient) *Panel {
-	return &Panel{places: searchRoots, mac: runtime.GOOS == "darwin", linux: runtime.GOOS == "linux", tools: platformTools(), host: host, client: client, section: "device", search: map[string]string{}, scroll: map[string]float64{}, look: look(false, "")}
+	return &Panel{places: searchRoots, mac: runtime.GOOS == "darwin", linux: runtime.GOOS == "linux", tools: platformTools(), host: host, client: client, section: "device", search: map[string]string{}, inputs: map[string]*textInput{}, order: savedOrder(), scroll: map[string]float64{}, look: look(false, "")}
 }
 
 // ---- Bedienung ----
 
 func (p *Panel) at(x, y int) *hit {
 	for i := len(p.hits) - 1; i >= 0; i-- {
-		if image.Pt(x, y).In(p.hits[i].r) {
+		if image.Pt(x, y).In(p.hits[i].r) && (p.menu == nil || strings.HasPrefix(p.hits[i].id, "menu-")) {
 			return &p.hits[i]
 		}
 	}
@@ -157,22 +166,46 @@ func (p *Panel) moved(x, y int) (hand bool) {
 		}
 		return false
 	}
+	if p.down == "search" {
+		p.input().caret = p.letterAt(x) // markieren
+		p.host.invalidate()
+		return false
+	}
 	id := ""
 	if h := p.at(x, y); h != nil {
 		id = h.id
 	}
+	p.beam = id == "search"
 	if id != p.hover {
 		p.hover = id
 		p.host.invalidate()
 	}
-	return id != ""
+	return id != "" && !p.beam
 }
 
-func (p *Panel) pressed(x, y int) {
+func (p *Panel) pressed(x, y int) { p.press(x, y, false) }
+
+// press: Mit der Umschalttaste reicht die Markierung bis hierher.
+func (p *Panel) press(x, y int, shift bool) {
+	h := p.at(x, y)
+	if p.menu != nil {
+		if p.host.invalidate(); h == nil {
+			p.menu = nil
+		} else {
+			p.down = h.id
+		}
+		return
+	}
+	if h != nil && h.id == "search" {
+		p.tab = ""
+		p.pressField(x, y, shift && p.typing)
+		p.host.invalidate()
+		return
+	}
 	p.tab, p.typing = "", false
 	if image.Pt(x, y).In(p.thumb) {
 		p.down, p.drag = "thumb", float64(y)/p.scale
-	} else if h := p.at(x, y); h != nil {
+	} else if h != nil {
 		p.down = h.id
 	}
 	p.host.invalidate()
@@ -181,34 +214,16 @@ func (p *Panel) pressed(x, y int) {
 func (p *Panel) released(x, y int) {
 	down := p.down
 	p.down = ""
-	if h := p.at(x, y); h != nil && h.id == down {
+	if h := p.at(x, y); h != nil && h.id == down && down != "search" {
 		h.act()
 	}
 	p.host.invalidate()
 }
 
 func (p *Panel) wheel(lines float64) {
+	p.menu = nil
 	p.scroll[p.section] -= lines * 20
 	p.host.invalidate()
-}
-
-func (p *Panel) typed(r rune) {
-	if !p.typing || unicode.IsControl(r) || len(p.search[p.section]) > 60 {
-		return
-	}
-	p.search[p.section] += string(r)
-	p.scroll[p.section] = 0
-	p.searchChanged()
-	p.host.invalidate()
-}
-
-func (p *Panel) backspace() {
-	if s := []rune(p.search[p.section]); p.typing && len(s) > 0 {
-		p.search[p.section] = string(s[:len(s)-1])
-		p.scroll[p.section] = 0
-		p.searchChanged()
-		p.host.invalidate()
-	}
 }
 
 func (p *Panel) searching() bool {
@@ -217,6 +232,8 @@ func (p *Panel) searching() bool {
 
 func (p *Panel) focusSearch() {
 	if p.searching() {
+		in := p.input()
+		in.anchor, in.caret = 0, len(in.text)
 		p.typing, p.tab = true, ""
 		p.host.invalidate()
 	}
@@ -231,7 +248,7 @@ func (p *Panel) next(step int) {
 	if i < 0 && step < 0 {
 		i = 0
 	}
-	p.typing = false
+	p.typing, p.menu = false, nil
 	p.tab = p.hits[(i+step+len(p.hits))%len(p.hits)].id
 	p.host.invalidate()
 }
@@ -247,7 +264,7 @@ func (p *Panel) enter() {
 }
 
 func (p *Panel) open(section string) {
-	p.section, p.confirm, p.typing = section, false, section == "search"
+	p.section, p.confirm, p.typing, p.menu = section, false, section == "search", nil
 	p.scroll[section] = 0
 	p.host.invalidate()
 	go p.load(section, false)
@@ -461,7 +478,7 @@ func (p *Panel) render(width, height int, scale float64) *image.RGBA {
 	// Der Inhalt zeichnet in einen Ausschnitt, dadurch bleibt Weggescrolltes unsichtbar.
 	p.view = p.height - top
 	clip := p.area(panelBar, top, p.width-panelBar, p.view).Intersect(p.image.Rect)
-	p.c = &canvas{p.image.SubImage(clip).(*image.RGBA), scale}
+	p.c = &canvas{sub(p.image, clip), scale}
 	p.scroll[p.section] = max(0, min(p.scroll[p.section], p.content-p.view))
 	start := top - p.scroll[p.section]
 	before := p.content
@@ -491,8 +508,11 @@ func (p *Panel) render(width, height int, scale float64) *image.RGBA {
 		p.c.box(p.look.ink, x, p.height-58, w, 38, 10)
 		p.c.text(x+18, p.height-34.4, text, true, 13, p.look.app)
 	}
+	p.drawMenu()
 	return p.image
 }
+
+func sub(img *image.RGBA, clip image.Rectangle) *image.RGBA { return img.SubImage(clip).(*image.RGBA) }
 
 func (p *Panel) header() {
 	p.c.text(panelBar+panelPad, 38, p.t(p.sectionTitle(p.section)), true, 19, p.look.ink)
@@ -817,33 +837,6 @@ func (p *Panel) hardwareBody(x, y, w float64) float64 {
 		y += 48
 	}
 	return y
-}
-
-func (p *Panel) searchBox(hint string, x, y, w float64) {
-	border := p.look.line
-	if p.typing {
-		border = p.look.brand
-	}
-	p.click("search", x, y, w, 34, func() { p.focusSearch() })
-	p.c.framed(p.look.card, border, x, y, w, 34, 8, 1)
-	p.c.glyph("search", x+10, y+9, 16, p.look.muted)
-	text := p.search[p.section]
-	if text == "" && !p.typing {
-		p.c.text(x+34, y+21.7, p.t(hint), false, 13, p.look.muted)
-		return
-	}
-	shown := text
-	for p.c.width(shown, false, 13) > w-70 {
-		shown = string([]rune(shown)[1:])
-	}
-	p.c.text(x+34, y+21.7, shown, false, 13, p.look.ink)
-	if p.typing {
-		p.c.box(p.look.brandText, x+35+p.c.width(shown, false, 13), y+9, 1.5, 16, 0)
-	}
-	if text != "" {
-		p.click("search-clear", x+w-32, y+3, 28, 28, func() { p.search[p.section] = ""; p.scroll[p.section] = 0; p.searchChanged() })
-		p.c.glyph("close", x+w-26, y+9, 16, p.look.muted)
-	}
 }
 
 // table zeichnet nur die sichtbaren Zeilen, Programmlisten sind lang.

@@ -152,6 +152,9 @@ public interface IAgentHubClient
     /// <summary>RustDesk einrichten oder entfernen (ab 0.58.0). Kommt nach jedem Inventar und bei jeder Änderung.</summary>
     Task ConfigureRustDesk(RustDeskConfigDto config);
 
+    /// <summary>Paketquellen für dieses Gerät (ab 0.70.0), nach jedem Inventar und bei jeder Änderung.</summary>
+    Task ConfigurePackages(PackageSetupDto setup);
+
     /// <summary>Aktion aus dem „…“-Menü ausführen (Neustart, Nachricht, Zeitzone, Wake-on-LAN, Log …).</summary>
     Task<AgentActionResult> RunAction(AgentActionRequest request);
 }

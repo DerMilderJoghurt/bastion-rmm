@@ -27,6 +27,7 @@ public sealed class AgentHub(
     BitLockerKeys bitLocker,
     OfficeVersions office,
     ExtensionCatalog extensions,
+    PackageRepositories packages,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
 {
     private const int MaxText = 255;
@@ -261,6 +262,7 @@ public sealed class AgentHub(
             // Erst nach einem Update: der neue Agent bekommt die Angebote beim nächsten Inventar.
             await Clients.Caller.OfferTools(tools);
         }
+        if (offer is null && PackageRepositories.Supports(inventory.OsPlatform, inventory.AgentVersion) && await packages.ForAsync(db, id, Context.ConnectionAborted) is { } setup) await packages.SendAsync(Clients.Caller, id, setup);
         var ui = await interfaces.ForAsync(db, id, Context.ConnectionAborted);
         if (offer is null && ui is not null) await Clients.Caller.ConfigureInterface(ui);
         // Nicht während eines Agent-Updates: Der Neustart würde eine Installation abbrechen.
@@ -380,6 +382,7 @@ public sealed class AgentHub(
     {
         if (string.IsNullOrEmpty(result.JobId) || result.JobId.Length > 64) return;
         await audit.CompleteJobAsync(AgentId, result.JobId, result.Ok, Clip(result.Message, 1000));
+        await PackageTakeovers.FinishAsync(db, AgentId, result.JobId, result.Ok, Clip(result.Message, 1000));
     }
 
     private static string? ClipOrNull(string? value, int max)

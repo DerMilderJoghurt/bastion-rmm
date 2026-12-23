@@ -168,7 +168,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             if (op is "appinstall" or "appupgrade" or "appuninstall" && !AppManagers.ValidId(id)) return new AgentActionResult(false, "Ungültige Paket-Kennung.");
             var source = op == "sourceinstall" ? PackageSources.Find(id) : null;
             if (op == "sourceinstall" && source is not { IsInstalled: false })
-                return new AgentActionResult(false, source is null ? "Diese Erweiterung ist auf dem Gerät nicht geladen." : $"{source.Manifest.Name} ist schon installiert.");
+                return new AgentActionResult(false, source is null ? "Für diese Paketverwaltung gilt auf dem Gerät keine Paketquelle." : $"{source.Manifest.Name} ist schon installiert.");
             if (op == "wingetinstall" && !AppManagers.Installable().Contains("winget"))
                 return new AgentActionResult(false, AppManagers.WingetPath() is not null ? "winget ist schon installiert." : "winget braucht Windows 10 1809, Windows Server 2019 oder neuer.");
             if (op is "appinstall" or "appupgrade" or "appuninstall")
@@ -486,6 +486,15 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
                 var (found, note) = await source.CompareAsync(apps);
                 matches.AddRange(found);
                 if (note is not null) notes.Add(note);
+                // Übernommene Programme aktualisiert nur noch ihre Paketverwaltung, winget böte sie sonst ein zweites Mal an.
+                var taken = found.Where(m => m.Managed).ToList();
+                lock (_gate)
+                {
+                    var twice = _apps.Where(a => a is { Source: "winget", Available: not null } && taken.Any(m => PackageSource.SameProgram(a, m.Name))).ToList();
+                    if (twice.Count == 0) continue;
+                    _apps = _apps.Select(a => twice.Contains(a) ? a with { Available = null } : a).ToList();
+                    _available = _available.Where(u => u.Source != "winget" || !twice.Any(a => u.Id == $"winget:{a.Id}")).ToList();
+                }
             }
             catch (Exception ex)
             {
@@ -520,7 +529,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
 
     private async Task<string?> SetupSourceAsync(string id)
     {
-        if (PackageSources.Find(id) is not { } source) return "Diese Erweiterung ist auf dem Gerät nicht geladen.";
+        if (PackageSources.Find(id) is not { } source) return "Für diese Paketverwaltung gilt auf dem Gerät keine Paketquelle.";
         source.Attach(_output, text => Progress(20, text));
         return await source.SetupAsync();
     }

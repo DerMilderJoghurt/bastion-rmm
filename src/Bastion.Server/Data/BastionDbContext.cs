@@ -21,6 +21,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<BitLockerKeyEntity> BitLockerKeys => Set<BitLockerKeyEntity>();
     public DbSet<RustDeskDeviceEntity> RustDeskDevices => Set<RustDeskDeviceEntity>();
     public DbSet<UpdateEventEntity> UpdateEvents => Set<UpdateEventEntity>();
+    public DbSet<PackageTakeoverEntity> PackageTakeovers => Set<PackageTakeoverEntity>();
+    public DbSet<PackageMappingEntity> PackageMappings => Set<PackageMappingEntity>();
     public DbSet<AgentSnapshotEntity> AgentSnapshots => Set<AgentSnapshotEntity>();
     public DbSet<PermissionGrantEntity> PermissionGrants => Set<PermissionGrantEntity>();
     public DbSet<PasskeyEntity> Passkeys => Set<PasskeyEntity>();
@@ -310,6 +312,31 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Version).HasMaxLength(32);
             e.Property(x => x.Message).HasMaxLength(500);
             e.HasOne<AgentEntity>().WithOne().HasForeignKey<RustDeskDeviceEntity>(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<PackageTakeoverEntity>(e =>
+        {
+            e.ToTable("package_takeovers");
+            e.HasKey(x => x.Id);
+            // Dasselbe Paket wartet auf einem Gerät höchstens einmal.
+            e.HasIndex(x => new { x.AgentId, x.Source, x.Package }).IsUnique().HasFilter("status IN ('waiting', 'running')");
+            e.HasIndex(x => x.CreatedUtc);
+            e.Property(x => x.Source).HasMaxLength(16);
+            e.Property(x => x.Package).HasMaxLength(128);
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.Status).HasMaxLength(16);
+            e.Property(x => x.Message).HasMaxLength(500);
+            e.Property(x => x.JobId).HasMaxLength(64);
+            e.Property(x => x.RequestedBy).HasMaxLength(64);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<PackageMappingEntity>(e =>
+        {
+            e.ToTable("package_mappings");
+            e.HasKey(x => new { x.Source, x.Program, x.Package });
+            e.Property(x => x.Source).HasMaxLength(16);
+            e.Property(x => x.Program).HasMaxLength(200);
+            e.Property(x => x.Package).HasMaxLength(128);
+            e.Property(x => x.DecidedBy).HasMaxLength(64);
         });
         modelBuilder.Entity<UpdateEventEntity>(e =>
         {

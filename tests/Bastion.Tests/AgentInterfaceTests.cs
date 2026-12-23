@@ -24,7 +24,7 @@ public class AgentInterfaceTests : IDisposable
         services.AddSingleton<Microsoft.Extensions.Hosting.IHostApplicationLifetime, NoLifetime>();
         services.Configure<AgentOptions>(o => o.DataDirectory = _dir);
         services.AddSingleton(Bastion.Agent.Platform.PlatformInfoFactory.Create());
-        services.AddSingleton<AgentStateStore>().AddSingleton<InventoryCollector>().AddSingleton<UpdateManager>().AddSingleton<OwnComputer>()
+        services.AddSingleton<AgentStateStore>().AddSingleton<InventoryCollector>().AddSingleton<UpdateManager>().AddSingleton<Bastion.Agent.Updates.PackageSetup>().AddSingleton<OwnComputer>()
             .AddSingleton<Bastion.Agent.Uninstall.AgentUninstaller>().AddSingleton(Bastion.Agent.RustDesk.RustDeskProgram.Create(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)).AddSingleton<Bastion.Agent.RustDesk.RustDeskManager>().AddSingleton<LogBuffer>().AddSingleton<Bastion.Agent.Updates.UpdateGuard>().AddSingleton<Bastion.Agent.Updates.AgentTrial>().AddSingleton<ServerCertificateValidator>().AddSingleton(remote ?? new()).AddSingleton<RemoteVisitors>().AddSingleton<InterfaceRequests>();
         return services.BuildServiceProvider().GetRequiredService<InterfaceRequests>();
     }
@@ -58,6 +58,18 @@ public class AgentInterfaceTests : IDisposable
         Assert.DoesNotContain(InterfaceSections.Search, InterfaceRule.Parse("""{"enabled":true,"sections":["device","hardware","software","tools","updates","remote","vpn"]}""")!.Sections);
         Assert.Empty(InterfaceRule.Parse("""{"enabled":true,"sections":null}""")!.Sections);
         Assert.True(new InterfaceRule { Enabled = true, Servers = true, UserUpdates = true }.ToJson().Length <= 1000);
+    }
+
+    [Fact]
+    public void Rule_keeps_its_own_order()
+    {
+        string[] order = ["vpn", "remote", "unbekannt", "vpn", "device"];
+        var rule = InterfaceRule.Parse(new InterfaceRule { Enabled = true, Sections = ["device", "vpn", "search"], Order = order }.ToJson())!;
+        Assert.Equal(["vpn", "device", "search"], rule.Sections);
+        // Bereiche, die es beim Speichern noch nicht gab, stehen am Ende.
+        Assert.Equal(["vpn", "remote", "device", .. InterfaceSections.All.Except(["vpn", "remote", "device"])], rule.Order!);
+        Assert.Equal(InterfaceSections.All, InterfaceRule.Parse("{}")!.Order!);
+        Assert.Equal(["device", "vpn"], InterfaceRule.Parse("""{"enabled":true,"sections":["device","vpn"]}""")!.Sections);
     }
 
     [Theory]

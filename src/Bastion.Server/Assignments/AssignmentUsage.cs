@@ -19,7 +19,7 @@ public sealed record AssignmentUse(Guid Target, string Name, string Note, string
 /// Wo Zuweisungen verwendet werden (ab 0.67.0): für die Seite der Zuweisung, die Liste und die Prüfung vor dem Löschen.
 /// Was künftig Zuweisungen verwendet, etwa Check-Pakete, kommt in <see cref="LoadAsync"/> dazu.
 /// </summary>
-public sealed class AssignmentUsage(BastionDbContext db, AgentRollout rollout, InterfaceSettings interfaces, RemoteRules remoteRules, UserAccess userAccess)
+public sealed class AssignmentUsage(BastionDbContext db, AgentRollout rollout, InterfaceSettings interfaces, RemoteRules remoteRules, PackageRepositories packages, UserAccess userAccess)
 {
     public async Task<ILookup<Guid, AssignmentUse>> LoadAsync(CancellationToken ct)
     {
@@ -32,6 +32,7 @@ public sealed class AssignmentUsage(BastionDbContext db, AgentRollout rollout, I
             .Select(a => new AssignmentUse(a.RuleId, "Agent-Oberfläche", a.Rule.Enabled ? "Agent-Fenster an" : "Agent-Fenster aus", settings ? "/settings/agent-interface" : null)));
         uses.AddRange(remoteRules.Assignments
             .Select(a => new AssignmentUse(a.RuleId, "Fernwartung", a.Rule.Summary, settings ? "/settings/remote" : null)));
+        uses.AddRange(packages.All.SelectMany(r => r.Rules ?? [], (r, rule) => new AssignmentUse(rule, "Paketquelle", r.Name, access.HasGlobal(Permissions.AgentsRelease) ? "/settings/package-sources" : null)));
         return uses.ToLookup(u => u.Target);
     }
 

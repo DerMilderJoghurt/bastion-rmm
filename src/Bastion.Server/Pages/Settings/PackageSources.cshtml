@@ -1,0 +1,130 @@
+@page "/settings/package-sources"
+@using Bastion.Server.Updates
+@using Bastion.Shared.Contracts
+@model Bastion.Server.Pages.Settings.PackageSourcesModel
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Paketquellen";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    const string close = "M6 6l12 12M18 6L6 18";
+    string RuleNames(PackageRepository r) => r.Rules is null ? "Alle Windows-Geräte" : string.Join(", ", r.Rules.Select(id => Model.Rules.FirstOrDefault(x => x.Id == id).Name ?? "gelöschte Zuweisung"));
+    var enabled = Model.All.Any(r => r.Enabled);
+    var own = Model.All.Count(r => r.Extension is null);
+    var missing = Model.Devices.Count(d => d.Missing);
+}
+<div class="page-head"><div><h1>Paketquellen</h1>
+    <p class="summary">Eigene Paketquellen für Chocolatey auf Windows-Geräten, zum Beispiel Nexus, ProGet oder ein Ordner im Netz.</p></div>
+    @if (own < PackageRepositories.Max) { <button type="button" class="button" data-pkg-open="pkg-new">Paketquelle hinzufügen</button> }</div>
+
+@if (Model.Message is not null) { <div class="notice @(Model.MessageBad ? "error-box" : "info")" data-toast="@(Model.MessageBad ? "error" : "ok")">@Model.Message</div> }
+
+<section class="card block">
+    @if (Model.All.Count == 0)
+    {
+        <div class="ext-empty">@Html.Raw(Ico("M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4"))
+            <strong>Chocolatey ist aus</strong>
+            <span class="muted">Sobald du eine eigene Paketquelle einträgst, kann Bastion darüber Software suchen, installieren und aktuell halten.</span></div>
+    }
+    else
+    {
+        <h2 class="block-title">Reihenfolge</h2>
+        <p class="muted">Hat eine Quelle das Paket, zählen die Quellen darunter für dieses Paket nicht.@(enabled ? "" : " Alle Quellen sind ausgeschaltet, damit ist Chocolatey aus.")</p>
+        <ul class="ext-repos pkg-list">
+            @for (var i = 0; i < Model.All.Count; i++)
+            {
+                var r = Model.All[i];
+                <li>
+                    <div class="pkg-order">
+                        <form method="post" asp-page-handler="Move"><input type="hidden" name="source" value="@r.Id" /><input type="hidden" name="up" value="true" /><button type="submit" class="icon-button" disabled="@(i == 0)" aria-label="@r.Name nach oben">@Html.Raw(Ico("M6 15l6-6 6 6"))</button></form>
+                        <form method="post" asp-page-handler="Move"><input type="hidden" name="source" value="@r.Id" /><input type="hidden" name="up" value="false" /><button type="submit" class="icon-button" disabled="@(i == Model.All.Count - 1)" aria-label="@r.Name nach unten">@Html.Raw(Ico("M6 9l6 6 6-6"))</button></form>
+                    </div>
+                    <div class="pkg-text">
+                        <strong>@r.Name</strong> <span class="badge @(r.Enabled ? "ok" : "outline")">@(r.Enabled ? "Ein" : "Aus")</span>
+                        @if (r.Extension is not null) { <span class="badge outline">Aus einer Erweiterung</span> }
+                        <p class="mono fine">@Model.AddressOf(r)</p>
+                        <p class="muted fine">@RuleNames(r)@(r.Extension is null ? r.User is null ? " · ohne Anmeldung" : $" · Benutzer {r.User}{(r.HasPassword ? "" : ", ohne Kennwort")}" : "")</p>
+                    </div>
+                    <div class="av-source-actions">
+                        <button type="button" class="button secondary" data-pkg-test="@r.Id" data-name="@r.Name">Testen</button>
+                        <button type="button" class="button secondary" data-pkg-open="pkg-@r.Id">Ändern</button>
+                        <form method="post" asp-page-handler="Switch"><input type="hidden" name="source" value="@r.Id" /><input type="hidden" name="on" value="@(r.Enabled ? "false" : "true")" /><button type="submit" class="button secondary">@(r.Enabled ? "Ausschalten" : "Einschalten")</button></form>
+                        @if (r.Extension is null) { <form method="post" asp-page-handler="Remove" data-ask="„@r.Name“ entfernen? Bastion nimmt die Quelle auch auf den Geräten heraus. Installierte Programme bleiben, bekommen von dort aber keine Updates mehr."><input type="hidden" name="source" value="@r.Id" /><button type="submit" class="button danger-outline">Entfernen</button></form> }
+                    </div>
+                </li>
+            }
+        </ul>
+    }
+    <p class="muted fine pkg-terms">Bastion nutzt auf den Geräten nur die Quellen aus dieser Liste und lässt von Hand eingetragene unberührt. Das öffentliche Verzeichnis von Chocolatey lässt sich nicht eintragen, denn nach dessen Bedingungen darf es nicht direkt genutzt werden, um Geräte zu verwalten. Übernimm die Pakete, die du brauchst, in deine eigene Quelle. <a href="@PackageAddress.TermsUrl" target="_blank" rel="noopener noreferrer">Bedingungen von Chocolatey</a></p>
+</section>
+
+@if (enabled)
+{
+    <section class="card tokens-card">
+        <div class="av-source pkg-devices-head">
+            <h2 class="block-title ui-customers-title">Geräte</h2>
+            <div class="av-source-actions">
+                <a class="button secondary" href="/software-takeover">Programme übernehmen</a>
+                @if (Model.CanSetup && missing > 0) { <form method="post" asp-page-handler="Setup" data-ask="Chocolatey auf @(missing == 1 ? "einem Gerät" : $"{missing} Geräten") einrichten? Es kommt aus der ersten Paketquelle, die das Paket „chocolatey“ hat. Was offline ist, holt es nach."><button type="submit" class="button">Auf @(missing == 1 ? "einem Gerät" : $"{missing} Geräten") einrichten</button></form> }
+            </div>
+        </div>
+        <div class="table-scroll"><table class="devices live-table">
+            <thead><tr><th>Gerät</th><th>Kunde</th><th>Paketquellen</th><th>Chocolatey</th><th>Status</th></tr></thead>
+            <tbody>
+                @foreach (var d in Model.Devices)
+                {
+                    <tr><td class="host"><a href="/devices/@d.Id"><strong>@d.Name</strong></a></td><td>@(d.Customer ?? "Nicht zugeordnet")</td><td>@d.Repositories</td><td class="mono">@(d.Version ?? "—")</td>
+                        <td><span class="badge @d.Style">@d.State</span>@if (d.Hint is not null) { <span class="inf-below">@d.Hint</span> }</td></tr>
+                }
+                @if (Model.Devices.Count == 0) { <tr><td colspan="5" class="muted">Keine Windows-Geräte vorhanden.</td></tr> }
+            </tbody>
+        </table></div>
+    </section>
+}
+
+@foreach (var r in Model.All.Select(r => (PackageRepository?)r).Append(null))
+{
+    var id = "pkg-" + (r?.Id ?? "new");
+    <dialog class="modal wide" id="@id" aria-labelledby="@id-title">
+        <form method="post" asp-page-handler="Save" class="modal-body" autocomplete="off">
+            <div class="modal-head"><h2 id="@id-title">@(r is null ? "Paketquelle hinzufügen" : $"{r.Name} ändern")</h2><button type="button" class="icon-button" data-close aria-label="Schließen">@Html.Raw(Ico(close))</button></div>
+            @if (r is not null) { <input type="hidden" name="source" value="@r.Id" /> }
+            @if (r?.Extension is null)
+            {
+                <label class="field">Name<input type="text" name="name" value="@r?.Name" maxlength="40" placeholder="Eigene Pakete" autocomplete="off" required /></label>
+                <label class="field">Adresse oder Ordner<input type="text" name="address" value="@r?.Address" maxlength="500" placeholder="https://pakete.example.com/repository/choco/" autocomplete="off" spellcheck="false" required /></label>
+                <div class="pkg-login">
+                    <label class="field">Benutzer<input type="text" name="user" value="@r?.User" maxlength="100" placeholder="Nur wenn nötig" autocomplete="off" spellcheck="false" /></label>
+                    <label class="field">Kennwort<input type="password" name="password" maxlength="200" autocomplete="new-password" placeholder="@(r?.HasPassword == true ? "Hinterlegt, leer lassen zum Behalten" : "")" /></label>
+                </div>
+                @if (r?.HasPassword == true) { <label class="check"><input type="checkbox" name="removePassword" value="true" /> Hinterlegtes Kennwort löschen</label> }
+                <p class="muted fine">Bastion speichert das Kennwort verschlüsselt und zeigt es nicht mehr an. Es geht nur an Geräte, für die die Quelle gilt.</p>
+            }
+            <fieldset class="pkg-scope">
+                <legend>Gilt für</legend>
+                <label class="check"><input type="radio" name="scope" value="all" checked="@(r?.Rules is null)" /> Alle Windows-Geräte</label>
+                <label class="check"><input type="radio" name="scope" value="rules" checked="@(r?.Rules is not null)" disabled="@(Model.Rules.Count == 0)" /> Nur Geräte aus diesen Zuweisungen</label>
+                @if (Model.Rules.Count > 0)
+                {
+                    <div class="pkg-rules">@foreach (var (rule, name) in Model.Rules) { <label class="check"><input type="checkbox" name="rules" value="@rule" checked="@(r?.Rules?.Contains(rule) == true)" /> @name</label> }</div>
+                }
+                <p class="muted fine">Auswählbar sind Zuweisungen vom Typ „Paketquellen“ oder „Alle“. <a href="/assignments">Zu den Zuweisungen</a></p>
+            </fieldset>
+            <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button">Speichern</button></div>
+        </form>
+    </dialog>
+}
+<dialog class="modal" data-pkg-test-dialog aria-labelledby="pkg-test-title">
+    <form class="modal-body">
+        <div class="modal-head"><h2 id="pkg-test-title">Paketquelle testen</h2><button type="button" class="icon-button" data-close aria-label="Schließen">@Html.Raw(Ico(close))</button></div>
+        @if (Model.Testers.Count == 0) { <p>Zum Testen muss ein Windows-Gerät mit Agent @Bastion.Server.Agents.AgentFeatures.PackageRepositoriesMinVersion oder neuer online sein.</p> }
+        else
+        {
+            <p class="muted">Das gewählte Gerät fragt die Quelle ab. Es zeigt also, ob sie von dort erreichbar ist.</p>
+            <label class="field">Gerät<select class="select" name="device">@foreach (var d in Model.Testers) { <option value="@d.Id">@d.Name@(d.Customer is { } c ? $", {c}" : "")</option> }</select></label>
+            <div class="notice" data-pkg-result role="status" hidden></div>
+        }
+        <div class="modal-actions"><button type="button" class="button secondary" data-close>Schließen</button>@if (Model.Testers.Count > 0) { <button type="submit" class="button">Testen</button> }</div>
+    </form>
+</dialog>
+@Html.AntiForgeryToken()
+<script src="~/js/package-sources.js" asp-append-version="true"></script>

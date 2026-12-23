@@ -5,14 +5,20 @@ using Bastion.Shared.Contracts;
 
 namespace Bastion.Agent.Actions;
 
-/// <summary>Paketquellen aus Erweiterungen, die gerade geladen sind (ab 0.69.0). Gefüllt von <see cref="Updates.ExtensionInstaller"/>.</summary>
+/// <summary>
+/// Paketverwaltungen neben winget: Chocolatey, sobald eine Paketquelle dafür gilt (<see cref="Updates.PackageSetup"/>), und die aus
+/// Erweiterungen (<see cref="Updates.ExtensionInstaller"/>).
+/// </summary>
 public static class PackageSources
 {
-    private static volatile IReadOnlyList<PackageSource> _active = [];
+    private static volatile IReadOnlyList<PackageSource> _extensions = [];
+    private static volatile PackageSource? _builtIn;
 
-    public static IReadOnlyList<PackageSource> Active { get => _active; internal set => _active = value; }
+    public static IReadOnlyList<PackageSource> Extensions { get => _extensions; internal set => _extensions = value; }
+    public static PackageSource? BuiltIn { get => _builtIn; internal set => _builtIn = value; }
+    public static IReadOnlyList<PackageSource> Active => _builtIn is { } own ? [own, .. _extensions.Where(s => s.Id != own.Id)] : _extensions;
 
-    public static PackageSource? Find(string? id) => _active.FirstOrDefault(s => s.Id == id);
+    public static PackageSource? Find(string? id) => Active.FirstOrDefault(s => s.Id == id);
 
     /// <summary>Kennung der Übernahme eines vorhandenen Programms: „takeover:quelle/paket“.</summary>
     public const string TakeoverPrefix = "takeover:";
@@ -24,7 +30,7 @@ public static class PackageSources
             && Find(source) is { } found && ExtensionPackage.IsPackage(package) ? (found, package) : null;
 
     public static IEnumerable<ExtraUpdateDto> Extras(IEnumerable<PackageMatchDto> matches)
-        => matches.Where(m => m is { Newer: true, Managed: false } && Find(m.Source) is not null).Select(m => new ExtraUpdateDto($"{TakeoverPrefix}{m.Source}/{m.Package}", m.Name, WithoutPrefix + m.Source,
+        => matches.Where(m => m is { Newer: true, Managed: false, Elsewhere: null } && Find(m.Source) is not null).Select(m => new ExtraUpdateDto($"{TakeoverPrefix}{m.Source}/{m.Package}", m.Name, WithoutPrefix + m.Source,
             m.Installed, m.Version, "takeover", $"Nicht über {Find(m.Source)!.Manifest.Name} installiert. Passendes Paket: {m.Package}.", App: m.App));
 }
 
@@ -56,7 +62,7 @@ public sealed class PackageSource
     internal static PackageSource Load(ExtensionPackage package, string directory)
     {
         var context = new AssemblyLoadContext("bastion-extension-" + package.Manifest.Id, isCollectible: true);
-        var type = context.LoadFromStream(new MemoryStream(package.Assembly)).GetType(package.Manifest.Entry);
+        var type = context.LoadFromStream(new MemoryStream(package.Assembly)).GetType(package.Manifest.Entry!);
         if (type is null || Activator.CreateInstance(type) is not IPackageSource source) throw new ExtensionException($"In der Erweiterung fehlt die Klasse {package.Manifest.Entry}.");
         return new PackageSource(package.Manifest, package.Sha256, source, directory);
     }
@@ -100,7 +106,7 @@ public sealed class PackageSource
     {
         _host.Others = apps.Where(a => a.Source != Id && a.Note is null).ToList();
         var result = await _source.CompareAsync(_host, Own(apps));
-        return (result.Matches.Where(m => ExtensionPackage.IsPackage(m.Package)).Select(m => new PackageMatchDto(Id, m.Program, m.Package, m.Name, m.Installed, m.Latest, m.Sure, m.Newer, m.Managed, m.Title)).ToList(), result.Note);
+        return (result.Matches.Where(m => ExtensionPackage.IsPackage(m.Package)).Select(m => new PackageMatchDto(Id, m.Program, m.Package, m.Name, m.Installed, m.Latest, m.Sure, m.Newer, m.Managed, m.Title, m.Managed ? null : _host.Others.FirstOrDefault(o => SameProgram(o, m.Name))?.Source)).ToList(), result.Note);
     }
 
     public Task<string?> AdoptAsync(string package, IReadOnlyList<AppVersionDto> apps)

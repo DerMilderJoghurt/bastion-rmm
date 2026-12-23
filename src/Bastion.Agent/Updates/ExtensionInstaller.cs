@@ -13,10 +13,12 @@ namespace Bastion.Agent.Updates;
 /// wird allein, was der Herausgeber signiert hat. Vor der ersten Nachricht des Servers bleibt alles aus.
 /// </summary>
 public sealed class ExtensionInstaller(IOptions<AgentOptions> options, AgentStateStore stateStore, ServerCertificateValidator certificateValidator,
-    UpdateManager updates, LogBuffer log, ILogger<ExtensionInstaller> logger)
+    UpdateManager updates, PackageSetup packages, LogBuffer log, ILogger<ExtensionInstaller> logger)
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private volatile IReadOnlyList<ExtensionStatusDto> _errors = [];
+    /// <summary>Geprüfte Erweiterungen, die nur eine Paketquelle mitbringen.</summary>
+    private volatile IReadOnlyList<ExtensionPackage> _repositories = [];
     private IReadOnlyList<ExtensionOfferDto> _wanted = [];
     private int _round;
 
@@ -25,7 +27,7 @@ public sealed class ExtensionInstaller(IOptions<AgentOptions> options, AgentStat
     /// <summary>Stand für das Inventar; null, solange es keine Erweiterung gibt.</summary>
     public IReadOnlyList<ExtensionStatusDto>? Status()
     {
-        List<ExtensionStatusDto> list = [.. PackageSources.Active.Select(s => s.Status), .. _errors];
+        List<ExtensionStatusDto> list = [.. PackageSources.Extensions.Select(s => s.Status), .. _repositories.Select(r => new ExtensionStatusDto(r.Manifest.Id, r.Manifest.Version, null)), .. _errors];
         return list.Count > 0 ? list : null;
     }
 
@@ -50,19 +52,22 @@ public sealed class ExtensionInstaller(IOptions<AgentOptions> options, AgentStat
     /// <returns>false, wenn etwas nicht geholt werden konnte.</returns>
     private async Task<bool> SyncAsync(IReadOnlyList<ExtensionOfferDto> offers, CancellationToken ct)
     {
-        var before = PackageSources.Active;
+        var before = PackageSources.Extensions;
         var active = new List<PackageSource>();
+        var repositories = new List<ExtensionPackage>();
         var errors = new List<ExtensionStatusDto>();
         var complete = true;
         foreach (var offer in offers.Where(o => ExtensionPackage.IsId(o.Id)).DistinctBy(o => o.Id))
         {
             if (before.FirstOrDefault(s => s.Id == offer.Id && s.Sha256 == offer.Sha256) is { } same) { active.Add(same); continue; }
+            if (_repositories.FirstOrDefault(r => r.Manifest.Id == offer.Id && r.Sha256 == offer.Sha256) is { } kept) { repositories.Add(kept); continue; }
             try
             {
                 if (UpdateSignature.CompareVersions(InventoryCollector.AgentVersion, offer.MinAgent) < 0) throw new ExtensionException($"Braucht mindestens Agent {offer.MinAgent}.");
                 var package = ExtensionPackage.Open(await FileAsync(offer, ct));
                 if (package.Manifest.Id != offer.Id) throw new ExtensionException("Der Server hat eine andere Erweiterung geschickt.");
-                active.Add(PackageSource.Load(package, Path.Combine(Root, offer.Id)));
+                if (package.Manifest.Kind == ExtensionPackage.RepositoryKind) repositories.Add(package);
+                else active.Add(PackageSource.Load(package, Path.Combine(Root, offer.Id)));
                 logger.LogInformation("Erweiterung {Name} {Version} geladen", package.Manifest.Name, package.Manifest.Version);
                 log.Resolve(nameof(ExtensionInstaller), offer.Id);
             }
@@ -75,9 +80,12 @@ public sealed class ExtensionInstaller(IOptions<AgentOptions> options, AgentStat
             }
         }
         var changed = !before.SequenceEqual(active) || !errors.SequenceEqual(_errors);
-        PackageSources.Active = active;
+        PackageSources.Extensions = active;
+        var added = !repositories.SequenceEqual(_repositories);
+        _repositories = repositories;
         _errors = errors;
         CleanUp(offers);
+        if (added) packages.Signed(repositories.ToDictionary(r => r.Manifest.Id, r => r.Manifest.Repository!));
         if (changed) updates.SourcesChanged();
         return complete;
     }

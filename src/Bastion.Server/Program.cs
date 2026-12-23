@@ -159,6 +159,10 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<OfficeVersions>())
 builder.Services.AddSingleton<AgentSource>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<AgentSource>());
 ExtensionSource.Register(builder.Services);
+builder.Services.AddSingleton<PackageRepositories>();
+builder.Services.AddHostedService<PackageRepositoryService>();
+builder.Services.AddSingleton<PackageTakeovers>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<PackageTakeovers>());
 builder.Services.AddSingleton<AgentUpdateOffers>();
 builder.Services.AddSingleton<AgentRollout>();
 builder.Services.AddHostedService<AgentScheduleService>();
@@ -214,6 +218,8 @@ await using (var scope = app.Services.CreateAsyncScope())
     await app.Services.GetRequiredService<AgentReleases>().InitializeAsync(db, app.Logger);
     await app.Services.GetRequiredService<AgentSource>().LoadAsync(db);
     await app.Services.GetRequiredService<ExtensionCatalog>().LoadAsync(db);
+    await app.Services.GetRequiredService<PackageRepositories>().LoadAsync(db);
+    await app.Services.GetRequiredService<PackageTakeovers>().LoadAsync(db);
     await app.Services.GetRequiredService<ExtensionSource>().LoadAsync(db);
     var rollout = app.Services.GetRequiredService<AgentRollout>();
     await rollout.LoadAsync(db);

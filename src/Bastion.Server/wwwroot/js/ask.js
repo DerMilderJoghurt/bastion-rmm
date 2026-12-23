@@ -3,7 +3,7 @@
 // Formulare mit data-ask="Frage" fragen vor dem Absenden nach.
 (() => {
     const Danger = /(löschen|entfernen|widerrufen|deinstallieren|beenden|ausschalten|stoppen|zurücksetzen|überschreiben|deaktivieren|entziehen)\b/i;
-    const Verbs = ['löschen', 'entfernen', 'widerrufen', 'deinstallieren', 'beenden', 'ausschalten', 'stoppen', 'zurücksetzen', 'überschreiben', 'deaktivieren', 'herunterfahren', 'neu starten', 'aktualisieren', 'installieren', 'erzeugen', 'anhalten', 'speichern'];
+    const Verbs = ['löschen', 'entfernen', 'widerrufen', 'deinstallieren', 'beenden', 'ausschalten', 'stoppen', 'zurücksetzen', 'überschreiben', 'deaktivieren', 'herunterfahren', 'neu starten', 'aktualisieren', 'installieren', 'erzeugen', 'einrichten', 'anhalten', 'speichern'];
     const queue = [];
     let busy = false;
 

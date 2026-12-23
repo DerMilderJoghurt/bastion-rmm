@@ -7,11 +7,17 @@
         <span class="asg-switch"><input type="checkbox" role="switch" name="servers" value="true" checked="@Model.Rule.Servers" /><span class="asg-switch-track"></span></span></label>
     <label class="ui-switch"><span><strong>Auf Terminalservern</strong><span class="muted fine">Jeder angemeldete Benutzer bekommt sein eigenes Symbol und Fenster. Hier zählt nur dieser Schalter, nicht der für Server.</span></span>
         <span class="asg-switch"><input type="checkbox" role="switch" name="terminals" value="true" checked="@Model.Rule.Terminals" /><span class="asg-switch-track"></span></span></label>
-    <h3 class="ui-areas-title">Sichtbare Bereiche</h3>
-    <div class="ui-areas">
-        @foreach (var a in AgentInterfaceModel.Areas)
+    <div class="ui-areas-head"><h3 class="ui-areas-title">Sichtbare Bereiche</h3>
+        <span class="muted fine">Zieh die Bereiche in die Reihenfolge, in der sie links im Fenster stehen sollen.</span>
+        <button type="button" class="button ghost small" data-ui-order-reset>Standardreihenfolge</button></div>
+    <div class="ui-areas" data-ui-order data-standard="@string.Join(' ', AgentInterfaceModel.Areas.Select(a => a.Key))">
+        @foreach (var a in Model.Rule.Clean().Order!.Select(key => AgentInterfaceModel.Areas.First(a => a.Key == key)))
         {
-            <label class="ui-area"><input type="checkbox" name="sections" value="@a.Key" checked="@Model.Rule.Sections.Contains(a.Key)" /><span><strong>@a.Label</strong><span class="muted fine">@a.Hint</span></span></label>
+            <div class="ui-area" data-ui-area="@a.Key">
+                <button type="button" class="ui-grip" data-ui-grip aria-label="@a.Label verschieben, mit den Pfeiltasten nach oben oder unten" title="Ziehen zum Verschieben"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" /></svg></button>
+                <input type="hidden" name="order" value="@a.Key" data-no-draft />
+                <label><input type="checkbox" name="sections" value="@a.Key" checked="@Model.Rule.Sections.Contains(a.Key)" /><span><strong>@a.Label</strong><span class="muted fine">@a.Hint</span></span></label>
+            </div>
         }
     </div>
     <label class="ui-switch"><span><strong>Benutzer dürfen System-Updates installieren</strong><span class="muted fine">Installiert alle ausstehenden Updates von Windows oder der Linux-Distribution. Neu starten muss der Benutzer selbst, falls das nötig ist. Nie auf Servern und nicht auf dem Mac, dort geht es über die Systemeinstellungen.</span></span>

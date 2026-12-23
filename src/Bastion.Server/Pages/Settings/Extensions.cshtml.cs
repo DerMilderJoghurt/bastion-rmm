@@ -13,23 +13,25 @@ namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Erweiterungen hochladen oder von GitHub holen, ein- und ausschalten und entfernen (ab 0.68.5).</summary>
 [RequirePermission(Permissions.AgentsRelease, global: true)]
-public sealed class ExtensionsModel(BastionDbContext db, ExtensionCatalog extensions, ExtensionSource source, AgentConnectionTracker tracker, AuditLog audit) : PageModel
+public sealed class ExtensionsModel(BastionDbContext db, ExtensionCatalog extensions, ExtensionSource sources, AgentConnectionTracker tracker, AuditLog audit) : PageModel
 {
     public sealed record DeviceRow(Guid Id, string Name, string? Customer, string Extension, string? Tool, string Style, string State, string? Hint);
 
     public IReadOnlyList<InstalledExtension> All => extensions.All;
-    public ExtensionSourceSettings? Source => source.Settings;
-    public FoundExtension? Offer => source.Offer;
+    public IReadOnlyList<ExtensionSourceSettings> Sources => sources.All;
+    public FoundExtension? Offer(ExtensionSourceSettings from) => sources.Offer(from);
+    public string? Newer(string extension) => sources.Newer(extension);
     public IReadOnlyDictionary<string, List<DeviceRow>> Devices { get; private set; } = new Dictionary<string, List<DeviceRow>>();
     [TempData] public string? Message { get; set; }
     [TempData] public bool MessageBad { get; set; }
 
     public async Task OnGetAsync(CancellationToken ct)
     {
-        if (!All.Any(e => e.Active)) return;
+        var managers = All.Where(e => e.Active && e.Package!.Manifest.Kind == ExtensionPackage.PackageSourceKind).ToList();
+        if (managers.Count == 0) return;
         var agents = await db.Agents.AsNoTracking().Where(a => a.OsPlatform == "windows" && a.RemovalRequestedUtc == null).OrderBy(a => a.Hostname)
             .Select(a => new { a.Id, a.Hostname, Customer = a.Site == null ? null : a.Site.Customer!.Name, a.AgentVersion, a.HealthJson }).ToListAsync(ct);
-        Devices = All.Where(e => e.Active).ToDictionary(e => e.State.Id, e => agents.Select(a =>
+        Devices = managers.ToDictionary(e => e.State.Id, e => agents.Select(a =>
         {
             var health = HealthStore.Parse(a.HealthJson);
             var outdated = e.Package!.Manifest.SelfPackage is { } self ? health?.AppUpdateList?.FirstOrDefault(x => x.Source == e.State.Id && x.Id.Equals(self, StringComparison.OrdinalIgnoreCase)) : null;
@@ -80,9 +82,9 @@ public sealed class ExtensionsModel(BastionDbContext db, ExtensionCatalog extens
         catch (ExtensionException ex) { return new JsonResult(new { ok = false, message = ex.Message }); }
     }
 
-    public async Task<IActionResult> OnPostInstallAsync(CancellationToken ct)
+    public async Task<IActionResult> OnPostInstallAsync(string? source, CancellationToken ct)
     {
-        try { return Done(await AddAsync(source.Settings?.Repository, () => source.InstallAsync(db, CurrentUser, ct), ct)); }
+        try { return Done(await AddAsync(sources.Find(source)?.Repository, () => sources.InstallAsync(db, source, CurrentUser, ct), ct)); }
         catch (ExtensionException ex) { return Back(ex.Message, bad: true); }
     }
 
@@ -116,35 +118,53 @@ public sealed class ExtensionsModel(BastionDbContext db, ExtensionCatalog extens
         return Back($"{removed.Name} ist entfernt. Was auf den Geräten installiert ist, bleibt dort.");
     }
 
-    public async Task<IActionResult> OnPostSourceAsync(string? repository, string? token, bool removeToken, int interval, CancellationToken ct)
+    /// <param name="source">Kennung des Repositorys, das geändert wird; leer = ein weiteres hinzufügen.</param>
+    public async Task<IActionResult> OnPostSourceAsync(string? source, string? repository, string? token, bool removeToken, int interval, CancellationToken ct)
     {
         if (AgentSource.NormalizeRepository(repository) is not { } repo) return Back("Nicht gespeichert: Bitte die Adresse des Repositorys auf GitHub angeben, zum Beispiel https://github.com/name/repository.", bad: true);
         token = token?.Trim() ?? "";
         if (token.Length > 0 && !ExtensionSource.IsToken(token)) return Back("Nicht gespeichert: Das ist kein Token von GitHub.", bad: true);
         if (!AgentSourceSettings.IsInterval(interval)) return Back("Nicht gespeichert: Bitte ein Intervall aus der Liste wählen.", bad: true);
-        await source.SaveAsync(db, repo, token, removeToken, interval, ct);
-        await audit.WriteAsync("extension.source", repo, token.Length > 0 ? "neuer Token hinterlegt" : source.Settings!.HasToken ? "mit Token" : "ohne Token", ct);
-        return await SearchAsync("Gespeichert. ", ct);
+        var old = string.IsNullOrEmpty(source) ? null : sources.Find(source)?.Repository;
+        ExtensionSourceSettings saved;
+        try { saved = await sources.SaveAsync(db, string.IsNullOrEmpty(source) ? null : source, repo, token, removeToken, interval, ct); }
+        catch (ExtensionException ex) { return Back($"Nicht gespeichert: {ex.Message}", bad: true); }
+        var change = old is null ? "hinzugefügt, " : old.Equals(repo, StringComparison.OrdinalIgnoreCase) ? "" : $"vorher {old}, ";
+        await audit.WriteAsync("extension.source", repo, change + (token.Length > 0 ? "neuer Token hinterlegt" : saved.HasToken ? "mit Token" : "ohne Token"), ct);
+        return await SearchAsync(saved.Id, "Gespeichert. ", ct);
     }
 
-    public async Task<IActionResult> OnPostRemoveSourceAsync(CancellationToken ct)
+    public async Task<IActionResult> OnPostRemoveSourceAsync(string? source, CancellationToken ct)
     {
-        if (source.Settings is not { } settings) return RedirectToPage();
-        await source.RemoveAsync(db, ct);
-        await audit.WriteAsync("extension.source", settings.Repository, "Adresse und Token entfernt", ct);
-        return Back("Adresse und Token entfernt. Vorhandene Erweiterungen bleiben.");
+        if (await sources.RemoveAsync(db, source, ct) is not { } removed) return Back("Dieses Repository ist nicht mehr hinterlegt.", bad: true);
+        await audit.WriteAsync("extension.source", removed.Repository, "Adresse und Token entfernt", ct);
+        return Back($"{removed.Repository} ist entfernt. Vorhandene Erweiterungen bleiben.");
     }
 
-    public Task<IActionResult> OnPostSearchAsync(CancellationToken ct) => SearchAsync("", ct);
+    public Task<IActionResult> OnPostSearchAsync(string? source, CancellationToken ct) => SearchAsync(source, "", ct);
 
-    private async Task<IActionResult> SearchAsync(string prefix, CancellationToken ct)
+    private async Task<IActionResult> SearchAsync(string? id, string prefix, CancellationToken ct)
     {
         try
         {
-            await source.CheckAsync(db, ct);
-            return Back(prefix + (source.Offer is { } offer ? $"{offer.Name} {offer.Version} ist verfügbar." : "Es gibt keine neuere Fassung."));
+            await sources.CheckAsync(db, id, ct);
+            return Back(prefix + (sources.Find(id) is { } settings && Offer(settings) is { } offer ? $"{offer.Name} {offer.Version} ist verfügbar." : "Es gibt keine neuere Fassung."));
         }
         catch (ExtensionException ex) { return Back(prefix + ex.Message, bad: true); }
+    }
+
+    /// <summary>Sucht in allen Repositorys. Ein Fehler in einem hält die anderen nicht auf, er steht danach in der Liste.</summary>
+    public async Task<IActionResult> OnPostSearchAllAsync(CancellationToken ct)
+    {
+        var failed = 0;
+        foreach (var s in Sources)
+        {
+            try { await sources.CheckAsync(db, s.Id, ct); }
+            catch (ExtensionException) { failed++; }
+        }
+        var offers = Sources.Select(Offer).OfType<FoundExtension>().Select(o => $"{o.Name} {o.Version}").Distinct().ToList();
+        return Back((offers.Count == 0 ? "Es gibt keine neuere Fassung." : $"Verfügbar: {string.Join(", ", offers)}.")
+            + (failed == 0 ? "" : failed == 1 ? " Ein Repository war nicht abrufbar, der Grund steht in der Liste." : $" {failed} Repositorys waren nicht abrufbar, die Gründe stehen in der Liste."), bad: failed > 0);
     }
 
     private string CurrentUser => User.Identity?.Name ?? "unbekannt";

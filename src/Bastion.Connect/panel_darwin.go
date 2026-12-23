@@ -114,6 +114,14 @@ func (m *macPanel) posted() {
 
 func (m *macPanel) copyText(text string) bool { return pasteboard(text) == nil }
 
+func (m *macPanel) pasteText(done func(string)) {
+	cmd := exec.Command("/usr/bin/pbpaste")
+	cmd.Env = append(os.Environ(), "LC_CTYPE=UTF-8")
+	if text, err := cmd.Output(); err == nil {
+		done(string(text))
+	}
+}
+
 func (m *macPanel) saveLook(english, light bool) {
 	m.titleColor()
 	m.app.showMenu()
@@ -158,13 +166,24 @@ func registerPanelView() error {
 		cursor := "arrowCursor"
 		if m.moved(at(m, event)) {
 			cursor = "pointingHandCursor"
+		} else if m.beam {
+			cursor = "IBeamCursor"
 		}
 		class("NSCursor").Send(sel(cursor)).Send(sel("set"))
 	})
 	_, err := objc.RegisterClass("BastionPanelView", objc.GetClass("NSImageView"), nil, nil, []objc.MethodDef{
 		{Cmd: sel("acceptsFirstResponder"), Fn: func(objc.ID, objc.SEL) bool { return true }},
 		{Cmd: sel("mouseDownCanMoveWindow"), Fn: func(objc.ID, objc.SEL) bool { return false }},
-		{Cmd: sel("mouseDown:"), Fn: with(func(m *macPanel, event objc.ID) { m.pressed(at(m, event)) })},
+		{Cmd: sel("mouseDown:"), Fn: with(func(m *macPanel, event objc.ID) {
+			x, y := at(m, event)
+			flags := objc.Send[uint](event, sel("modifierFlags"))
+			if flags&(1<<18) != 0 { // Ctrl und Klick ist auf dem Mac der Rechtsklick
+				m.rightPressed(x, y)
+				return
+			}
+			m.press(x, y, flags&(1<<17) != 0)
+		})},
+		{Cmd: sel("rightMouseDown:"), Fn: with(func(m *macPanel, event objc.ID) { m.rightPressed(at(m, event)) })},
 		{Cmd: sel("mouseUp:"), Fn: with(func(m *macPanel, event objc.ID) { m.released(at(m, event)) })},
 		{Cmd: sel("mouseMoved:"), Fn: move},
 		{Cmd: sel("mouseDragged:"), Fn: move},
@@ -261,13 +280,10 @@ func (m *macPanel) paint() {
 
 func (m *macPanel) keyDown(event objc.ID) {
 	flags := objc.Send[uint](event, sel("modifierFlags"))
-	shift, command := flags&(1<<17) != 0, flags&(1<<20) != 0
+	shift, command, option := flags&(1<<17) != 0, flags&(1<<20) != 0, flags&(1<<19) != 0
 	switch objc.Send[uint16](event, sel("keyCode")) {
 	case 53: // Esc
-		if m.typing {
-			m.typing = false
-			m.invalidate()
-		} else {
+		if !m.escape() {
 			m.window.Send(sel("orderOut:"), objc.ID(0))
 		}
 		return
@@ -287,7 +303,20 @@ func (m *macPanel) keyDown(event objc.ID) {
 			return
 		}
 	case 51:
-		m.backspace()
+		if command && m.typing { // bis zum Anfang löschen
+			m.edit("home", true, false)
+		}
+		m.edit("back", false, option)
+		return
+	case 117:
+		m.edit("delete", false, option)
+		return
+	case 123, 124, 115, 119:
+		op := map[uint16]string{123: "left", 124: "right", 115: "home", 119: "end"}[objc.Send[uint16](event, sel("keyCode"))]
+		if command {
+			op = map[string]string{"left": "home", "right": "end"}[op]
+		}
+		m.edit(op, shift, option)
 		return
 	case 126:
 		m.wheel(2)
@@ -309,6 +338,10 @@ func (m *macPanel) keyDown(event objc.ID) {
 			m.focusSearch()
 		case "w":
 			m.window.Send(sel("orderOut:"), objc.ID(0))
+		default:
+			for _, r := range text {
+				m.shortcut(r, shift)
+			}
 		}
 		return
 	}

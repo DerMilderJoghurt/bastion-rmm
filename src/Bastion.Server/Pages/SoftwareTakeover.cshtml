@@ -1,0 +1,52 @@
+@page "/software-takeover"
+@model SoftwareTakeoverModel
+@{
+    ViewData["Title"] = "Programme übernehmen";
+    var names = string.Join(" oder ", Model.Sources.Select(s => s.Name));
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+}
+<div class="page-head">
+    <div>
+        <h1>Programme übernehmen</h1>
+        <p class="summary">@(Model.Sources.Count == 0 ? "Hier stehen Programme, die sich in eine Paketverwaltung übernehmen lassen." : $"Programme auf allen Geräten, für die {names} ein passendes Paket hat. Nach der Übernahme kommen Updates von dort.")</p>
+    </div>
+    <a class="button secondary" href="/software-updates">Ausstehende Software-Updates</a>
+</div>
+@if (Model.Sources.Count == 0)
+{
+    <section class="card block"><div class="ext-empty">@Html.Raw(Ico("M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4"))
+        <strong>Keine Paketquelle eingerichtet</strong>
+        <span class="muted">Trag unter <a href="/settings/package-sources">Einstellungen → Paketquellen</a> eine eigene Paketquelle für Chocolatey ein.</span></div></section>
+}
+else
+{
+<section class="card tokens-card" data-take>
+    <div class="tokens-filter take-filter">
+        <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+            <input type="search" placeholder="Programm oder Paket suchen" data-take-search aria-label="Programm oder Paket suchen" /></label>
+        <label class="field-inline">Kunde <select class="select" data-take-customer><option value="">Alle Kunden</option></select></label>
+        <label class="field-inline">Zuordnung <select class="select" data-take-state>
+            <option value="">Alle</option><option value="sure">Sicher oder bestätigt</option><option value="unsure">Unsicher</option><option value="rejected">Abgelehnt</option></select></label>
+        <label class="check"><input type="checkbox" data-take-elsewhere /> Auch was Winget schon aktuell hält</label>
+        <span class="take-spacer"></span>
+        <button type="button" class="button secondary" data-take-cancel hidden>Wartende abbrechen</button>
+        <button type="button" class="button" data-take-run disabled>Übernehmen</button>
+    </div>
+    <div class="table-scroll"><table class="devices live-table take-table">
+        <thead><tr><th class="sel"><input type="checkbox" data-take-all aria-label="Alle sicheren Programme auswählen" /></th><th>Programm</th><th>Installiert</th><th>Neueste Version</th><th>Geräte</th><th>Zuordnung</th><th aria-label="Aktionen"></th></tr></thead>
+        <tbody data-take-rows></tbody>
+    </table></div>
+</section>
+<dialog class="modal wide" data-take-dialog aria-labelledby="take-title">
+    <div class="modal-body">
+        <div class="modal-head"><h2 id="take-title"></h2><button type="button" class="icon-button" data-take-close aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
+        <p data-take-text></p>
+        <div class="take-list" data-take-list></div>
+        <p class="muted fine" data-take-hint></p>
+        <div class="modal-actions"><button type="button" class="button secondary" data-take-close>Abbrechen</button><button type="button" class="button" data-take-ok>Übernehmen</button></div>
+    </div>
+</dialog>
+@Html.AntiForgeryToken()
+<script type="application/json" id="take-data">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Data, System.Text.Json.JsonSerializerOptions.Web))</script>
+<script src="~/js/takeover.js" asp-append-version="true"></script>
+}

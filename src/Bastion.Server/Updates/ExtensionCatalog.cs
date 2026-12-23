@@ -41,6 +41,12 @@ public sealed class ExtensionCatalog(IOptions<TlsOptions> tls, UpdateSigningKey 
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private volatile IReadOnlyList<InstalledExtension> _all = [];
+    /// <summary>Paketverwaltung, die Bastion selbst mitbringt, solange eine Paketquelle für sie an ist. Gesetzt von <see cref="PackageRepositories"/>.</summary>
+    internal SourceInfo? BuiltIn { get; set; }
+    /// <summary>Wendet an, was Benutzer zur Zuordnung entschieden haben; null = gehört nicht zusammen. Gesetzt von <see cref="PackageTakeovers"/>.</summary>
+    internal Func<PackageMatchDto, PackageMatchDto?>? Mapped { get; set; }
+    /// <summary>Eine Erweiterung wurde hinzugefügt, geschaltet oder entfernt.</summary>
+    internal Func<BastionDbContext, CancellationToken, Task>? Changed { get; set; }
 
     public IReadOnlyList<InstalledExtension> All => _all;
     /// <summary>Nur für Tests ein anderer Schlüssel.</summary>
@@ -50,15 +56,18 @@ public sealed class ExtensionCatalog(IOptions<TlsOptions> tls, UpdateSigningKey 
     private string FileOf(string id) => Path.Combine(Folder, id + ".bastion-addon");
 
     public IReadOnlyList<ExtensionOfferDto> Offers => _all.Where(e => e.Active).Select(e => new ExtensionOfferDto(e.State.Id, e.State.Version, e.Package!.Manifest.MinAgent, e.Package.Sha256)).ToList();
-    public IReadOnlyList<SourceInfo> Sources => _all.Where(e => e.Active).Select(e => e.Package!.Manifest).Select(m => new SourceInfo(m.Id, m.Name, m.Icon, m.Always ?? [], m.SetupHint)).ToList();
+    public IReadOnlyList<SourceInfo> Sources => [.. BuiltIn is { } own ? [own] : Array.Empty<SourceInfo>(), .. _all.Where(IsManager).Select(e => e.Package!.Manifest).Select(m => new SourceInfo(m.Id, m.Name, m.Icon, m.Always ?? [], m.SetupHint))];
+    /// <summary>Bringt eine eigene Paketverwaltung mit, nicht nur eine weitere Quelle für eine vorhandene.</summary>
+    private static bool IsManager(InstalledExtension e) => e.Active && e.Package!.Manifest.Kind == ExtensionPackage.PackageSourceKind;
     public ServerInfoDto ServerInfo => new(AppInfo.Version, updateKey.PublicKeyBase64, Offers);
 
     /// <summary>Datei für den Download durch einen Agent, nur eingeschaltete.</summary>
     public string? FileFor(string id) => _all.Any(e => e.Active && e.State.Id == id) ? FileOf(id) : null;
 
-    public bool IsSource(string? id) => _all.Any(e => e.Active && e.State.Id == id);
-    public string Label(string source) => _all.FirstOrDefault(e => e.State.Id == source)?.State.Name ?? source;
+    public bool IsSource(string? id) => id is not null && (BuiltIn?.Id == id || _all.Any(e => IsManager(e) && e.State.Id == id));
+    public string Label(string source) => BuiltIn is { } own && own.Id == source ? own.Name : _all.FirstOrDefault(e => e.State.Id == source)?.State.Name ?? source;
 
+    /// <summary>Danach räumt <see cref="PackageRepositories.LoadAsync"/> die gespeicherten Stände auf, erst dann sind alle Quellen bekannt.</summary>
     public async Task LoadAsync(BastionDbContext db, CancellationToken ct = default)
     {
         var json = await db.Settings.AsNoTracking().Where(s => s.Key == Key).Select(s => s.Value).FirstOrDefaultAsync(ct);
@@ -67,7 +76,6 @@ public sealed class ExtensionCatalog(IOptions<TlsOptions> tls, UpdateSigningKey 
         catch (JsonException) { logger.LogWarning("Die gespeicherten Erweiterungen sind nicht lesbar"); }
         _all = states.Select(Read).ToList();
         foreach (var e in _all.Where(e => e.Problem is not null)) logger.LogWarning("Erweiterung {Name} {Version} läuft nicht: {Problem}", e.State.Name, e.State.Version, e.Problem);
-        await CleanAsync(db, ct);
     }
 
     private InstalledExtension Read(ExtensionState state)
@@ -81,7 +89,9 @@ public sealed class ExtensionCatalog(IOptions<TlsOptions> tls, UpdateSigningKey 
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new InstalledExtension(state, null, "Die gespeicherte Datei fehlt oder ist nicht lesbar. Bitte die Erweiterung neu hinzufügen."); }
     }
 
-    private string? Misfit(ExtensionManifest m) => UpdateSignature.CompareVersions(ServerVersion, m.MinServer) < 0
+    private string? Misfit(ExtensionManifest m) => m.Kind == ExtensionPackage.PackageSourceKind && ExtensionPackage.Extensible.Contains(m.Id)
+        ? $"{m.Name} {m.Version} passt nicht mehr zu dieser Version von Bastion. Bitte eine neuere Fassung einspielen."
+        : UpdateSignature.CompareVersions(ServerVersion, m.MinServer) < 0
         ? $"{m.Name} {m.Version} braucht mindestens Bastion {m.MinServer}, hier läuft {ServerVersion}." : null;
 
     /// <summary>Prüft eine Datei, ohne etwas zu speichern.</summary>
@@ -159,10 +169,11 @@ public sealed class ExtensionCatalog(IOptions<TlsOptions> tls, UpdateSigningKey 
         row.Value = JsonSerializer.Serialize(list.Select(e => e.State));
         await db.SaveChangesAsync(ct);
         _all = list;
-        await CleanAsync(db, ct);
+        if (Changed is null) await CleanAsync(db, ct);
         // Wer offline ist, bekommt den Stand beim nächsten Verbinden.
         try { await hub.Clients.All.ServerInfo(ServerInfo); }
         catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogWarning("Änderung an den Erweiterungen nicht verteilt: {Message}", ex.Message); }
+        if (Changed is { } changed) await changed(db, ct);
     }
 
     internal static string NoticeHash(ExtensionManifest m) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(m.Notice))));
@@ -193,11 +204,11 @@ public sealed class ExtensionCatalog(IOptions<TlsOptions> tls, UpdateSigningKey 
         Installable = state.Installable?.Where(m => !Unknown(m)).ToList(),
         Extras = state.Extras?.Where(x => !Unknown(x.Source)).ToList(),
         Failures = state.Failures?.Where(f => !Unknown(f.Source)).ToList(),
-        Matches = state.Matches?.Where(m => IsSource(m.Source)).ToList(),
+        Matches = state.Matches?.Where(m => IsSource(m.Source)).Select(m => Mapped is { } mapped ? mapped(m) : m).OfType<PackageMatchDto>().ToList(),
     };
 
     /// <summary>Räumt gespeicherte Stände auf, damit Cockpit und Listen gleich stimmen und nicht erst nach dem nächsten Inventar.</summary>
-    private async Task CleanAsync(BastionDbContext db, CancellationToken ct)
+    internal async Task CleanAsync(BastionDbContext db, CancellationToken ct)
     {
         foreach (var a in await db.Agents.AsNoTracking().Where(a => a.HealthJson != null).Select(a => new { a.Id, a.HealthJson }).ToListAsync(ct))
         {

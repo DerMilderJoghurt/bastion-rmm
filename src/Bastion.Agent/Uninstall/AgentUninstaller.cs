@@ -15,6 +15,7 @@ public sealed class AgentUninstaller(
     IHostApplicationLifetime lifetime,
     Updates.UpdateGuard guard,
     RustDesk.RustDeskManager rustDesk,
+    Updates.PackageSetup packages,
     ILogger<AgentUninstaller> logger)
 {
     private int _started;
@@ -68,6 +69,9 @@ public sealed class AgentUninstaller(
             try { await rustDesk.ReleaseAsync(limit.Token); }
             catch (Exception ex) { logger.LogWarning("RustDesk nicht entfernt: {Message}", ex.Message); }
         }
+
+        try { await packages.ReleaseAsync(); }
+        catch (Exception ex) { logger.LogWarning("Paketquellen nicht entfernt: {Message}", ex.Message); }
 
         if (!isInstalled)
         {

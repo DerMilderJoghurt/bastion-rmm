@@ -20,6 +20,8 @@ public sealed record InterfaceRule
     /// <summary>Benutzer dürfen Windows-Updates installieren, nie auf Servern.</summary>
     public bool UserUpdates { get; init; }
     public IReadOnlyList<string> Sections { get; init; } = InterfaceSections.All;
+    /// <summary>Reihenfolge aller Bereiche, auch der ausgeblendeten (ab 0.68.6). null = Standard.</summary>
+    public IReadOnlyList<string>? Order { get; init; }
 
     public static InterfaceRule? Parse(string? json)
     {
@@ -28,8 +30,13 @@ public sealed record InterfaceRule
         catch (JsonException) { return null; }
     }
 
-    /// <summary>Nur bekannte Bereiche, in fester Reihenfolge.</summary>
-    public InterfaceRule Clean() => this with { Sections = InterfaceSections.All.Where(s => Sections?.Contains(s) == true).ToList() };
+    /// <summary>Nur bekannte Bereiche, in der eingestellten Reihenfolge. Was es beim Speichern noch nicht gab, kommt ans Ende.</summary>
+    public InterfaceRule Clean()
+    {
+        List<string> order = [.. (Order ?? []).Where(InterfaceSections.All.Contains).Distinct()];
+        order.AddRange(InterfaceSections.All.Except(order).ToList());
+        return this with { Order = order, Sections = order.Where(s => Sections?.Contains(s) == true).ToList() };
+    }
     public string ToJson() => JsonSerializer.Serialize(Clean(), JsonSerializerOptions.Web);
 
     public bool AppliesTo(AgentEntity agent) => Enabled && Sections.Count > 0 && (IsTerminal(agent) ? Terminals && AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.InterfaceTerminalMinVersion) : Servers || agent.EffectiveDeviceType != "Server");

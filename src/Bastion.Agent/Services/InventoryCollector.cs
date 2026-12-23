@@ -7,7 +7,8 @@ namespace Bastion.Agent.Services;
 
 /// <summary>Sammelt das Basis-Inventar des Geräts.</summary>
 public sealed class InventoryCollector(IPlatformInfo platform, ILogger<InventoryCollector> logger, Bastion.Agent.Actions.LogBuffer? log = null,
-    Bastion.Agent.Actions.UpdateManager? updates = null, Bastion.Agent.Updates.ExtensionInstaller? extensions = null)
+    Bastion.Agent.Actions.UpdateManager? updates = null, Bastion.Agent.Updates.ExtensionInstaller? extensions = null,
+    Bastion.Agent.Updates.PackageSetup? packages = null)
 {
     public static string AgentVersion { get; } =
         typeof(InventoryCollector).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
@@ -100,7 +101,8 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             Firewall: Safe(Bastion.Agent.Actions.FirewallActions.Kind, null),
             Office: Safe(Bastion.Agent.Actions.OfficeUpdate.Read, null, "Office"),
             ProxmoxVersion: Safe(DeviceHealth.ProxmoxVersion, null),
-            Extensions: extensions?.Status());
+            Extensions: extensions?.Status(),
+            PackageTool: packages is null ? null : Safe(packages.Status, null, "Paketquellen"));
     }
 
     private T Safe<T>(Func<T> query, T fallback, string name = "Grunddaten")

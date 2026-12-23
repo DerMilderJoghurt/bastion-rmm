@@ -24,6 +24,7 @@ public sealed class AgentConnectionService(
     AgentUpdater updater,
     AgentToolInstaller tools,
     ExtensionInstaller extensions,
+    PackageSetup packages,
     AgentUninstaller uninstaller,
     Bastion.Agent.Actions.AgentActionRunner actions,
     Bastion.Agent.Channels.RemoteChannelHost channels,
@@ -151,6 +152,7 @@ public sealed class AgentConnectionService(
         connection.On<RemoteChannelRequest>(nameof(IAgentHubClient.StartChannel), request => channels.Start(request, ct));
         connection.On<AgentActionRequest, AgentActionResult>(nameof(IAgentHubClient.RunAction), request => request.Kind == AgentActions.Rejoin ? Task.FromResult(Rejoin(request, closed)) : actions.RunAsync(request));
         connection.On<AgentInterfaceDto>(nameof(IAgentHubClient.ConfigureInterface), config => ui.Configure(config));
+        connection.On<PackageSetupDto>(nameof(IAgentHubClient.ConfigurePackages), setup => packages.Configure(setup));
         scanner.Finished = scan => connection.InvokeAsync(nameof(IAgentHubServer.ReportNetworkScan), scan, ct);
         connection.On<RustDeskConfigDto>(nameof(IAgentHubClient.ConfigureRustDesk), config => rustDesk.Configure(config, status => connection.InvokeAsync(nameof(IAgentHubServer.ReportRustDesk), status, ct), ct));
         connection.On(nameof(IAgentHubClient.FindPublicIp), () =>

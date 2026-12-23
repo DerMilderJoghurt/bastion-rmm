@@ -3,6 +3,27 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.68.6] - 2026-12-23
+
+Agent version: 0.70.0, Bastion Connect: 1.10.0. Bastion creates two new tables on first start.
+
+### Added
+- **Chocolatey with your own package source** (Settings → "Paketquellen"): enter your own NuGet feed (for example Nexus or ProGet) or a network folder, and Bastion installs and updates programs from it. Without a source, Chocolatey stays off.
+  - Several sources with an order, user name and password, for all devices or only for those matched by an assignment. "Testen" checks the source from a device.
+  - Bastion only uses the sources in this list and leaves manually added ones alone. The public Chocolatey repository cannot be entered because of its terms of use.
+  - Chocolatey itself comes from your own source, on all devices at once if you like, and keeps itself up to date from there.
+  - The password is stored encrypted and appears neither in the log nor in the activity feed.
+- **Take over programs** (Automation → "Übernahme"): a list of all programs on all devices for which your source has a package.
+  - Take over single devices or all customers at once, always after a confirmation. Offline devices catch up later, waiting ones can be cancelled.
+  - If a package only might match, you confirm it once. Bastion remembers that for all devices.
+  - Programs that Winget already keeps up to date are hidden and can be shown.
+- **Extensions from several GitHub repositories**: each has its own token and shows when Bastion last checked and what went wrong. The existing address is kept.
+- **Agent window, order of the sections**: under "Agent-Oberfläche" you drag the sections into the order you want, globally and in every rule of its own.
+- **File search in the agent window**: click a column to sort by name, folder, size or date modified, the window remembers your choice. Path, name and folder can be copied.
+
+### Fixed
+- **Input fields in the agent window**: selecting, copying, cutting, pasting and undo now work, with keyboard, mouse and right-click. On the Mac with the Command key.
+
 ## [0.68.5] - 2026-12-23
 
 Agent version: 0.69.0, Bastion Connect: 1.9.0 (unchanged)

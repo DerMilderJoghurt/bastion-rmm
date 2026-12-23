@@ -243,6 +243,7 @@ public static partial class AppManagers
             return (new PackageCommand(user ? "winget" : winget, args, "winget",
                 c => c is 0 or unchecked((int)0x8A150109) or unchecked((int)0x8A15010B) || verb == "install" && c == WingetUpgrade.NotApplicable), null);
         }
+        if (manager == Chocolatey.ChocoSource.Id && Chocolatey.ChocoSource.SetsSource(more)) return (null, "Paketquelle und Anmeldung legt Bastion fest, bitte diese Parameter weglassen.");
         if (PackageSources.Find(manager) is { } source)
             return !source.IsInstalled ? (null, $"{source.Manifest.Name} ist nicht installiert.")
                 : source.Command(verb, package, verb == "uninstall" || string.IsNullOrEmpty(version) ? null : version, more) is { } command ? (command, null) : (null, "Das unterstützt diese Paketquelle nicht.");

@@ -71,9 +71,9 @@ public sealed class AgentInterfaceModel(BastionDbContext db, InterfaceSettings i
     private static ScopeRow Row(string scope, Guid id, string name, string sub, string search, string[] tags, string? json, InterfaceSource inherited)
         => new(scope, id, name, sub, search, tags, InterfaceRule.Parse(json) is not null, InterfaceRule.Parse(json) ?? inherited.Rule, $"{inherited.From}: {(inherited.Rule.Enabled ? "an" : "aus")}");
 
-    public async Task<IActionResult> OnPostAsync(bool enabled, bool servers, bool terminals, bool userUpdates, string[]? sections, CancellationToken ct)
+    public async Task<IActionResult> OnPostAsync(bool enabled, bool servers, bool terminals, bool userUpdates, string[]? sections, string[]? order, CancellationToken ct)
     {
-        var rule = Rule(enabled, servers, terminals, userUpdates, sections);
+        var rule = Rule(enabled, servers, terminals, userUpdates, sections, order);
         if (rule.ToJson() != Global.ToJson())
         {
             await interfaces.SaveAsync(db, rule, ct);
@@ -86,9 +86,9 @@ public sealed class AgentInterfaceModel(BastionDbContext db, InterfaceSettings i
     }
 
     /// <summary>Eigene Regel eines Kunden, Standorts, Geräts oder einer Zuweisung setzen oder entfernen.</summary>
-    public async Task<IActionResult> OnPostScopeAsync(string? scope, Guid id, bool own, bool enabled, bool servers, bool terminals, bool userUpdates, string[]? sections, string? back, CancellationToken ct)
+    public async Task<IActionResult> OnPostScopeAsync(string? scope, Guid id, bool own, bool enabled, bool servers, bool terminals, bool userUpdates, string[]? sections, string[]? order, string? back, CancellationToken ct)
     {
-        var rule = own ? Rule(enabled, servers, terminals, userUpdates, sections) : null;
+        var rule = own ? Rule(enabled, servers, terminals, userUpdates, sections, order) : null;
         var json = rule?.ToJson();
         string name;
         AuditTarget? target;
@@ -127,10 +127,10 @@ public sealed class AgentInterfaceModel(BastionDbContext db, InterfaceSettings i
         return Url.IsLocalUrl(back) ? LocalRedirect(back!) : RedirectToPage();
     }
 
-    private static InterfaceRule Rule(bool enabled, bool servers, bool terminals, bool userUpdates, string[]? sections)
-        => new InterfaceRule { Enabled = enabled, Servers = servers, Terminals = terminals, UserUpdates = userUpdates, Sections = sections ?? [] }.Clean();
+    private static InterfaceRule Rule(bool enabled, bool servers, bool terminals, bool userUpdates, string[]? sections, string[]? order)
+        => new InterfaceRule { Enabled = enabled, Servers = servers, Terminals = terminals, UserUpdates = userUpdates, Sections = sections ?? [], Order = order }.Clean();
 
     internal static string Describe(InterfaceRule r)
         => $"{(r.Enabled ? "ein" : "aus")}, Server: {(r.Servers ? "ja" : "nein")}, Terminalserver: {(r.Terminals ? "ja" : "nein")}, Updates installieren: {(r.UserUpdates ? "ja" : "nein")}, Bereiche: "
-           + (r.Sections.Count == 0 ? "keine" : string.Join(", ", Areas.Where(a => r.Sections.Contains(a.Key)).Select(a => a.Label)));
+           + (r.Sections.Count == 0 ? "keine" : string.Join(", ", r.Sections.Select(s => Areas.First(a => a.Key == s).Label)));
 }

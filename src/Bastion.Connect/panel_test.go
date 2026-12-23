@@ -24,6 +24,7 @@ type fakeHost struct {
 func (h *fakeHost) invalidate()              {}
 func (h *fakeHost) post(f func())            { h.posts <- f }
 func (h *fakeHost) copyText(s string) bool   { h.copied = s; return true }
+func (h *fakeHost) pasteText(f func(string)) { f(h.copied) }
 func (h *fakeHost) launch(tool string) error { h.launched = tool; return nil }
 func (h *fakeHost) reveal(path string) error { h.launched = path; return nil }
 func (h *fakeHost) saveLook(bool, bool)      {}
@@ -42,6 +43,7 @@ const sampleDevice = `{"os":"Windows 11 Pro","osVersion":"10.0.26200","architect
 "drives":[{"name":"C:","label":"Windows","totalBytes":1022411550720,"freeBytes":857325404160},{"name":"D:","label":"Daten","totalBytes":2000398934016,"freeBytes":240047872081},{"name":"","kind":"efi","totalBytes":104857600,"freeBytes":70000000}]}`
 
 func samplePanel(t *testing.T) (*Panel, *fakeHost) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // die gemerkte Reihenfolge der Dateisuche
 	h := &fakeHost{posts: make(chan func(), 100)}
 	p := newPanel(h, &agentClient{dial: func() (net.Conn, error) { return nil, errors.New("aus") }})
 	p.mac, p.linux, p.tools = false, false, toolGroups

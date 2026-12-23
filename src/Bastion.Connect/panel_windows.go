@@ -21,7 +21,7 @@ const (
 	panelMutex = `Local\BastionAgentPanel`
 
 	wmSize, wmSetCursor, wmGetMinMax, wmChar, wmMouseWheel = 0x05, 0x20, 0x24, 0x102, 0x20a
-	wmPosted                                               = 0x8005
+	wmRButtonUp, wmPosted                                  = 0x205, 0x8005
 )
 
 var (
@@ -31,6 +31,8 @@ var (
 	pGetKeyState   = user32.NewProc("GetKeyState")
 	pGetClientRect = user32.NewProc("GetClientRect")
 	pIsVisible     = user32.NewProc("IsWindowVisible")
+	pGetClipData   = user32.NewProc("GetClipboardData")
+	pGlobalSize    = kernel32.NewProc("GlobalSize")
 	pIsIconic      = user32.NewProc("IsIconic")
 	pAdjustRectDpi = user32.NewProc("AdjustWindowRectExForDpi")
 )
@@ -194,6 +196,24 @@ func (w *panelWindow) post(f func()) {
 
 func (w *panelWindow) copyText(text string) bool { return copyText(w.hwnd, text) }
 
+func (w *panelWindow) pasteText(done func(string)) {
+	if ok, _, _ := pOpenClipboard.Call(uintptr(w.hwnd)); ok == 0 {
+		return
+	}
+	text := ""
+	if h, _, _ := pGetClipData.Call(13); h != 0 { // Unicode-Text
+		size, _, _ := pGlobalSize.Call(h)
+		if at, _, _ := pGlobalLock.Call(h); at != 0 && size >= 2 {
+			u := make([]uint16, min(size/2, 4096))
+			_ = windows.ReadProcessMemory(windows.CurrentProcess(), at, (*byte)(unsafe.Pointer(&u[0])), uintptr(len(u)*2), nil)
+			text = windows.UTF16ToString(u)
+			pGlobalUnlock.Call(h)
+		}
+	}
+	pCloseClipboard.Call()
+	done(text)
+}
+
 func (w *panelWindow) saveLook(english, light bool) {
 	w.titleColor()
 	panelLook{english, light}.save()
@@ -334,16 +354,14 @@ func held(key uintptr) bool {
 }
 
 func (w *panelWindow) keyDown(key uintptr) {
+	shift, control := held(0x10), held(0x11) && !held(0x12) // AltGr ist Strg und Alt zusammen
 	switch key {
 	case 0x1b: // Esc
-		if w.typing {
-			w.typing = false
-			w.invalidate()
-		} else {
+		if !w.escape() {
 			pShowWindow.Call(uintptr(w.hwnd), 0)
 		}
 	case 0x09:
-		if held(0x10) {
+		if shift {
 			w.next(-1)
 		} else {
 			w.next(1)
@@ -353,10 +371,36 @@ func (w *panelWindow) keyDown(key uintptr) {
 			w.enter()
 		}
 	case 0x08:
-		w.backspace()
+		w.edit("back", false, control)
+	case 0x25:
+		w.edit("left", shift, control)
+	case 0x27:
+		w.edit("right", shift, control)
+	case 0x24:
+		w.edit("home", shift, false)
+	case 0x23:
+		w.edit("end", shift, false)
+	case 0x2e:
+		if shift {
+			w.edit("cut", false, false)
+		} else {
+			w.edit("delete", false, control)
+		}
+	case 0x2d: // Einfg
+		if control {
+			w.edit("copy", false, false)
+		} else if shift {
+			w.edit("paste", false, false)
+		}
+	case 0x5d:
+		w.menuKey()
 	case 0x46: // Strg+F
-		if held(0x11) {
+		if control {
 			w.focusSearch()
+		}
+	case 'A', 'C', 'V', 'X', 'Y', 'Z':
+		if control {
+			w.shortcut(rune(key), shift)
 		}
 	case 0x26:
 		w.wheel(2)
@@ -419,6 +463,8 @@ func panelProc(hwnd windows.HWND, message uint32, wp, lp uintptr) uintptr {
 		shape := uintptr(32512)
 		if w.hand {
 			shape = 32649
+		} else if w.beam {
+			shape = 32513
 		}
 		cursor, _, _ := pLoadCursor.Call(0, shape)
 		pSetCursor.Call(cursor)
@@ -433,10 +479,12 @@ func panelProc(hwnd windows.HWND, message uint32, wp, lp uintptr) uintptr {
 		}
 	case wmLButtonDown:
 		pSetCapture.Call(uintptr(hwnd))
-		w.pressed(x, y)
+		w.press(x, y, held(0x10))
 	case wmLButtonUp:
 		pReleaseCapture.Call()
 		w.released(x, y)
+	case wmRButtonUp:
+		w.rightPressed(x, y)
 	case wmMouseWheel:
 		w.wheel(float64(int16(wp>>16)) / 120 * 3)
 	case wmKeyDown:

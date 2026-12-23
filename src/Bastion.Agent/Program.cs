@@ -39,6 +39,7 @@ builder.Services.AddSingleton(logBuffer);
 builder.Logging.AddProvider(new Bastion.Agent.Actions.LogBufferProvider(logBuffer));
 builder.Services.AddSingleton<Bastion.Agent.Actions.ProcessActions>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.UpdateManager>();
+builder.Services.AddSingleton<PackageSetup>();
 builder.Services.AddSingleton<ExtensionInstaller>();
 builder.Services.AddSingleton<Bastion.Agent.Channels.OwnComputer>();
 builder.Services.AddSingleton<Bastion.Agent.Discovery.NetworkScanner>();

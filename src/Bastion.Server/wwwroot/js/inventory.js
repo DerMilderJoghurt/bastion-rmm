@@ -89,8 +89,8 @@
         if (!windows) return apps.find(a => s.id === `${a.source}|${a.id}`) || (s.source === 'app' ? apps.find(a => a.source === 'mau' && a.name === s.name) : ['cask', 'agent'].includes(s.source) ? null : apps.find(a => a.id === s.name || a.name === s.name)) || null;
         const own = matches.get(s.id);
         if (own?.managed) return apps.find(a => a.source === own.source && a.id.toLowerCase() === own.package.toLowerCase()) || null;
-        // Kann Winget das Programm nicht aktualisieren, zählt der Vergleich der Erweiterung.
-        if (own) return null;
+        // Kann Winget das Programm nicht aktualisieren, zählt der Vergleich mit den Paketquellen.
+        if (own && !own.elsewhere) return null;
         return apps.find(a => { const an = norm(a.name.replace(/…$/, '')); return an === n || norm(a.id) === n || (an.length >= 8 && (n.startsWith(an) || an.startsWith(n) && n.length >= 8)); }) || null;
     }
     // Ohne Treffer aktuell: nur, was die Paketverwaltung auch kennt.
@@ -170,7 +170,7 @@
             return tr;
         }));
     }
-    // Nicht über die Paketquelle einer Erweiterung installiert, aber dort zu finden (Agent ab 0.69.0).
+    // Nicht über Chocolatey oder eine Erweiterung installiert, aber dort zu finden (Agent ab 0.69.0).
     function matchCell(c) {
         const box = el('span', 'inv-upd'), source = MgrName[c.source] || c.source;
         if (!c.sure) {

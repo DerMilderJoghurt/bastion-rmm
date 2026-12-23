@@ -12,7 +12,7 @@ namespace Bastion.Agent.Actions;
 /// <summary>Führt Aufträge aus dem „…“-Menü der Geräteseite aus. Alle Eingaben werden geprüft, nichts läuft über eine Shell.</summary>
 public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> logger, ProcessActions processes, UpdateManager updates,
     Bastion.Agent.Channels.OwnComputer ownComputer, Bastion.Agent.Discovery.NetworkScanner scanner, Bastion.Agent.Discovery.NetworkDevices networkDevices,
-    FirewallActions firewall)
+    FirewallActions firewall, Bastion.Agent.Updates.PackageSetup packages)
 {
     public const int MaxMessageChars = 1000;
     public const int MaxDelaySeconds = 24 * 3600;
@@ -68,6 +68,7 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.AppSearch => await AppManagers.SearchAsync(request.Args),
                 AgentActions.AppVersions => await AppManagers.VersionsAsync(request.Args),
                 AgentActions.UpdateAction => updates.Action(request.Args),
+                AgentActions.PackageTest => OperatingSystem.IsWindows() ? await packages.TestAsync(request.Args) : NotWindows,
                 AgentActions.NetScan => scanner.Action(request.Args),
                 AgentActions.NetDevice => await networkDevices.RunAsync(request.Args),
                 AgentActions.NetControl => await networkDevices.ControlAsync(request.Args),

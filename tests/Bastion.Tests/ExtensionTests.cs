@@ -145,6 +145,15 @@ public sealed class ExtensionTests : IDisposable
         Assert.Null(ExtensionSource.Newest([]));
     }
 
+    [Fact]
+    public void Jedes_Repository_hat_eine_eigene_Kennung()
+    {
+        Assert.Equal(ExtensionSourceSettings.IdOf("Name/Repository"), ExtensionSourceSettings.IdOf("name/repository"));
+        Assert.NotEqual(ExtensionSourceSettings.IdOf("name/eins"), ExtensionSourceSettings.IdOf("name/zwei"));
+        // Die Kennung steht im Dateinamen und im Namen der Einstellung.
+        Assert.Matches("^[0-9a-f]{16}$", ExtensionSourceSettings.IdOf("name/eins"));
+    }
+
     [Theory]
     [InlineData("github_pat_11ABCDEFG0123456789_abcdef", true)]
     [InlineData("kurz", false)]

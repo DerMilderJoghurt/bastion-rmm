@@ -137,11 +137,21 @@ Neben Windows Update, apt, dnf, zypper, pacman, winget und Homebrew kennt der Re
 - **Docker**: Der Agent vergleicht nur die Prüfsumme des Tags an der Registry und lädt kein Image. Private Registrys mit Anmeldung prüft er nicht.
 - **Mac**: Apps ohne Homebrew vergleicht der Agent mit dem Katalog auf `formulae.brew.sh`, Apps mit eigenem Updater (Sparkle) über deren Update-Liste, nur per https und nie ins interne Netz.
 
+### Chocolatey mit eigener Paketquelle
+
+Unter **Einstellungen → Paketquellen** trägst du eigene Quellen für Chocolatey auf Windows-Geräten ein (ab Agent 0.70.0): einen NuGet-Feed (v2 oder v3, zum Beispiel Nexus oder ProGet) oder einen Ordner im Netz. Ohne Quelle ist Chocolatey aus.
+
+- **Öffentliches Verzeichnis**: Nach den [Bedingungen von Chocolatey](https://chocolatey.org/terms) darf es nicht direkt genutzt werden, um Geräte zu verwalten. Server und Agent lehnen seine Adressen ab, auch als Ziel einer Weiterleitung (`Contracts/PackageRepositories.cs`). Übernimm die Pakete, die du brauchst, in deine eigene Quelle.
+- **Reihenfolge**: Hat eine Quelle das Paket, zählen die folgenden dafür nicht. Jeder Aufruf von `choco` nennt die Quellen ausdrücklich, was am Gerät von Hand eingetragen ist, bleibt unberührt und ungenutzt.
+- **Anmeldung**: Das Kennwort liegt verschlüsselt in der Datenbank und geht nur an Geräte, für die die Quelle gilt. Dort verschlüsselt es Chocolatey in der eigenen Konfiguration, der Agent speichert es nicht.
+- **Ordner im Netz**: Der Agent greift mit dem Computerkonto zu, die Freigabe muss es also zulassen.
+- **Programme übernehmen** (Automation → „Übernahme“): Bastion vergleicht die installierten Programme mit deinen Quellen und übernimmt sie nach einer Rückfrage in Chocolatey, höchstens auf fünf Geräten zugleich. Offline-Geräte holen es nach (`Updates/PackageTakeovers.cs`).
+
 ### Erweiterungen
 
-Eine Erweiterung fügt Bastion eine weitere Paketquelle für Windows hinzu (ab Agent 0.69.0). Sie besteht aus einer Datei `….bastion-addon` mit Manifest und kompilierter Bibliothek, die `IPackageSource` umsetzt (`src/Bastion.Shared/Extensions/`). Server und Agent prüfen beide die Ed25519-Signatur des Herausgebers und nehmen nichts anderes an.
+Eine Erweiterung fügt Bastion eine weitere Paketquelle für Windows hinzu (ab Agent 0.69.0). Sie besteht aus einer Datei `….bastion-addon` mit Manifest und kompilierter Bibliothek, die `IPackageSource` umsetzt (`src/Bastion.Shared/Extensions/`), oder nur aus einem Manifest mit der Adresse einer weiteren Paketquelle (ab 0.68.6). Server und Agent prüfen beide die Ed25519-Signatur des Herausgebers und nehmen nichts anderes an.
 
-- **Hinzufügen** unter **Einstellungen → Erweiterungen**, als Datei oder aus den Releases eines GitHub-Repositorys, auch eines privaten mit Lese-Token. Bastion sucht dort regelmäßig, spielt aber nur auf Klick etwas ein. Der Token liegt verschlüsselt in der Datenbank und geht nur an GitHub.
+- **Hinzufügen** unter **Einstellungen → Erweiterungen**, als Datei oder aus den Releases von GitHub-Repositorys, auch privaten mit je einem eigenen Lese-Token. Bastion sucht dort regelmäßig, spielt aber nur auf Klick etwas ein. Ein Token liegt verschlüsselt in der Datenbank und geht nur an GitHub.
 - **Verteilen**: Eingeschaltete Erweiterungen holen sich die Agents vom eigenen Server. Beim Ausschalten entladen und löschen sie die Datei wieder.
 - **Speicherort**: `extensions` im Datenverzeichnis, bleibt also bei einem neuen Image erhalten. Passt eine Erweiterung nicht zur Version von Bastion, läuft sie nicht und die Seite nennt den Grund.
 
@@ -171,7 +181,7 @@ Router mit TR-064 lassen sich auch steuern (`NetworkDevices/RouterControl.cs`, i
 
 ### Agent-Fenster
 
-Unter Einstellungen → „Agent-Oberfläche“ schaltet man ein Fenster für die Benutzer am Gerät ein, für Windows x64, Mac und Linux mit grafischer Oberfläche (Standard: aus). Es gibt Regeln global, je Kunde, je Standort, je Gerät (Menü „…“) und über Zuweisungen. Die genauere gewinnt: Gerät, Zuweisung, Standort, Kunde, global. Server und Terminalserver haben je einen eigenen Schalter. Der Agent-Dienst startet dafür `bastion-connect panel` in jeder angemeldeten Sitzung. Das Fenster fragt den Dienst über die Pipe `bastion-agent-ui` und läuft nur mit den Rechten des Benutzers. Was sichtbar und erlaubt ist, prüft der Dienst bei jeder Anfrage (`src/Bastion.Agent/Interface`). Ist auf dem PC auch Bastion Connect installiert, hält es sich zurück. Auf dem Mac ist es dasselbe Programm mit Symbol in der Menüleiste, unter Linux mit Symbol im Infobereich. Beide fragen den Dienst über einen Unix-Socket (`ui.sock`). Zeigt ein Linux-Desktop keine Symbole, zum Beispiel GNOME ohne Erweiterung, öffnet „Bastion Agent“ im Startmenü das Fenster. Die Dateisuche (ab Agent 0.66.0, `panel_search.go`) läuft im Fenster selbst, nicht im Dienst, und findet deshalb nur, was der Benutzer auch sonst öffnen darf.
+Unter Einstellungen → „Agent-Oberfläche“ schaltet man ein Fenster für die Benutzer am Gerät ein, für Windows x64, Mac und Linux mit grafischer Oberfläche (Standard: aus). Es gibt Regeln global, je Kunde, je Standort, je Gerät (Menü „…“) und über Zuweisungen. Die genauere gewinnt: Gerät, Zuweisung, Standort, Kunde, global. Server und Terminalserver haben je einen eigenen Schalter, die Reihenfolge der Bereiche lässt sich in jeder Regel ziehen. Der Agent-Dienst startet dafür `bastion-connect panel` in jeder angemeldeten Sitzung. Das Fenster fragt den Dienst über die Pipe `bastion-agent-ui` und läuft nur mit den Rechten des Benutzers. Was sichtbar und erlaubt ist, prüft der Dienst bei jeder Anfrage (`src/Bastion.Agent/Interface`). Ist auf dem PC auch Bastion Connect installiert, hält es sich zurück. Auf dem Mac ist es dasselbe Programm mit Symbol in der Menüleiste, unter Linux mit Symbol im Infobereich. Beide fragen den Dienst über einen Unix-Socket (`ui.sock`). Zeigt ein Linux-Desktop keine Symbole, zum Beispiel GNOME ohne Erweiterung, öffnet „Bastion Agent“ im Startmenü das Fenster. Die Dateisuche (ab Agent 0.66.0, `panel_search.go`) läuft im Fenster selbst, nicht im Dienst, und findet deshalb nur, was der Benutzer auch sonst öffnen darf.
 
 ### Aktionen auf der Geräteseite
 

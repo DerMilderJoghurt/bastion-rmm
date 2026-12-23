@@ -3,6 +3,27 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.68.6] - 2026-12-23
+
+Agent-Version: 0.70.0, Bastion Connect: 1.10.0. Beim ersten Start legt Bastion zwei neue Tabellen an.
+
+### Neu
+- **Chocolatey mit eigener Paketquelle** (Einstellungen → „Paketquellen“): Trag einen eigenen NuGet-Feed ein (zum Beispiel Nexus oder ProGet) oder einen Ordner im Netz, dann installiert und aktualisiert Bastion Programme darüber. Ohne Quelle bleibt Chocolatey aus.
+  - Mehrere Quellen mit Reihenfolge, Benutzer und Kennwort, für alle Geräte oder nur für die aus einer Zuweisung. „Testen“ prüft die Quelle von einem Gerät aus.
+  - Bastion nutzt nur die Quellen aus dieser Liste und lässt von Hand eingetragene unberührt. Das öffentliche Verzeichnis von Chocolatey lässt sich wegen der Nutzungsbedingungen nicht eintragen.
+  - Chocolatey selbst kommt aus der eigenen Quelle, auf Wunsch gleich auf allen Geräten, und hält sich von dort aktuell.
+  - Das Kennwort liegt verschlüsselt in der Datenbank und steht weder im Protokoll noch im Activity Feed.
+- **Programme übernehmen** (Automation → „Übernahme“): eine Liste aller Programme auf allen Geräten, für die es in deiner Quelle ein Paket gibt.
+  - Übernehmen geht für einzelne Geräte oder für alle Kunden auf einmal, immer erst nach einer Rückfrage. Was offline ist, holt es nach, Wartendes lässt sich abbrechen.
+  - Passt ein Paket nur vielleicht, bestätigst du es einmal. Bastion merkt sich das für alle Geräte.
+  - Was Winget schon aktuell hält, ist ausgeblendet und lässt sich dazuschalten.
+- **Erweiterungen aus mehreren GitHub-Repositorys**: Jedes hat einen eigenen Token und zeigt, wann Bastion zuletzt nachgesehen hat und was schiefging. Die bisherige Adresse bleibt erhalten.
+- **Agent-Fenster, Reihenfolge der Bereiche**: Unter „Agent-Oberfläche“ ziehst du die Bereiche in die gewünschte Reihenfolge, global und in jeder eigenen Regel.
+- **Dateisuche im Agent-Fenster**: Ein Klick auf eine Spalte sortiert nach Name, Ordner, Größe oder Änderungsdatum, das Fenster merkt sich die Wahl. Pfad, Name und Ordner lassen sich kopieren.
+
+### Behoben
+- **Eingabefelder im Agent-Fenster**: Markieren, Kopieren, Ausschneiden, Einfügen und Rückgängig gehen jetzt, mit Tastatur, Maus und Rechtsklick. Auf dem Mac mit der Command-Taste.
+
 ## [0.68.5] - 2026-12-23
 
 Agent-Version: 0.69.0, Bastion Connect: 1.9.0 (unverändert)

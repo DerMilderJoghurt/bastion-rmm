@@ -46,7 +46,9 @@ var english = map[string]string{
 	"Dateisuche": "File search", "Name oder Teil davon, zum Beispiel rechnung oder *.pdf": "Name or part of it, for example invoice or *.pdf", "Mehr als %d Treffer": "More than %d results",
 	"Sucht … %d Treffer": "Searching … %d results", "%d Treffer": "%d results", "Dateien auf diesem Computer finden": "Find files on this computer",
 	"Gesucht wird auf allen Laufwerken nach dem Namen, mindestens zwei Zeichen. Sie sehen nur, worauf Sie selbst Zugriff haben.": "Searches all drives by name, at least two characters. You only see what you can access yourself.",
-	"Ein Klick zeigt die Datei in ihrem Ordner.": "Click a file to show it in its folder.", "Der Ordner ließ sich nicht öffnen.": "The folder could not be opened.", "Ordner": "Folder",
+	"Ein Klick zeigt die Datei in ihrem Ordner, ein Rechtsklick kopiert den Pfad.":                                               "Click a file to show it in its folder, right-click to copy its path.", "Größe": "Size", "Geändert": "Modified",
+	"Rückgängig": "Undo", "Ausschneiden": "Cut", "Kopieren": "Copy", "Einfügen": "Paste", "Alles markieren": "Select all", "Pfad kopieren": "Copy path", "Namen kopieren": "Copy name", "Ordner kopieren": "Copy folder", "Im Ordner zeigen": "Show in folder",
+	"Der Ordner ließ sich nicht öffnen.": "The folder could not be opened.", "Ordner": "Folder",
 	"Aktiv": "Active", "Nicht verbunden": "Not connected", "Agent-Fenster öffnen": "Open agent window",
 }
 

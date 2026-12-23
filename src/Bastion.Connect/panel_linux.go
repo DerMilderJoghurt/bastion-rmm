@@ -52,9 +52,11 @@ type linuxPanel struct {
 	offered atomic.Bool // der Agent bietet sein Fenster hier an
 	waiting bool        // öffnen, sobald der Agent geantwortet hat
 	dirty   bool
-	hand    bool
 	plain   xproto.Cursor
 	finger  xproto.Cursor
+	beamed  xproto.Cursor
+	shape   xproto.Cursor // gerade gezeigt
+	paste   func(string)  // wartet auf die Zwischenablage
 	keys    *xproto.GetKeyboardMappingReply
 	first   xproto.Keycode
 	changed func() // Menü und Symbol neu
@@ -74,7 +76,7 @@ func newLinuxPanel(watch *Watcher, open bool, changed func()) *linuxPanel {
 	l := deviceLook()
 	m.english, m.light, m.look = l.English, l.Light, look(l.Light, "")
 	m.scale = screenScale(x.conn, x.screen)
-	m.plain, m.finger = m.cursor(68), m.cursor(60) // Nummern aus der Zeigerschrift von X11
+	m.plain, m.finger, m.beamed = m.cursor(68), m.cursor(60), m.cursor(152) // Nummern aus der Zeigerschrift von X11
 	m.x.words("_NET_WM_WINDOW_TYPE", "ATOM", uint32(m.x.atom("_NET_WM_WINDOW_TYPE_NORMAL")))
 	m.titleColor()
 	m.readKeys()
@@ -162,6 +164,28 @@ func (m *linuxPanel) post(f func()) { m.posts <- f }
 func (m *linuxPanel) copyText(text string) bool {
 	m.x.copyText(text)
 	return true
+}
+
+// pasteText fragt das Programm, dem die Zwischenablage gehört. Die Antwort kommt als Ereignis.
+func (m *linuxPanel) pasteText(done func(string)) {
+	if m.x.copied != "" {
+		done(m.x.copied)
+		return
+	}
+	m.paste = done
+	xproto.ConvertSelection(m.x.conn, m.x.id, m.x.atom("CLIPBOARD"), m.x.atom("UTF8_STRING"), m.x.atom("BASTION_PASTE"), xproto.TimeCurrentTime)
+}
+
+func (m *linuxPanel) pasted(e xproto.SelectionNotifyEvent) {
+	done := m.paste
+	m.paste = nil
+	if done == nil || e.Property == 0 {
+		return
+	}
+	answer, err := xproto.GetProperty(m.x.conn, true, m.x.id, e.Property, xproto.GetPropertyTypeAny, 0, 4096).Reply()
+	if err == nil && answer.Format == 8 { // sehr langer Text käme in Stücken, der passt hier ohnehin nicht hinein
+		done(strings.ToValidUTF8(string(answer.Value), ""))
+	}
 }
 
 func (m *linuxPanel) saveLook(english, light bool) {
@@ -279,7 +303,9 @@ func (m *linuxPanel) handle(event xgb.Event) {
 	case xproto.ButtonPressEvent:
 		switch e.Detail {
 		case 1:
-			m.pressed(int(e.EventX), int(e.EventY))
+			m.press(int(e.EventX), int(e.EventY), e.State&xproto.ModMaskShift != 0)
+		case 3:
+			m.rightPressed(int(e.EventX), int(e.EventY))
 		case 4:
 			m.wheel(3)
 		case 5:
@@ -299,36 +325,37 @@ func (m *linuxPanel) handle(event xgb.Event) {
 		}
 	case xproto.SelectionRequestEvent:
 		m.x.answerPaste(e)
+	case xproto.SelectionNotifyEvent:
+		m.pasted(e)
 	case xproto.SelectionClearEvent:
 		m.x.copied = ""
 	}
 }
 
 func (m *linuxPanel) point(x, y int) {
-	if hand := m.moved(x, y); hand != m.hand {
-		m.hand = hand
-		shape := m.plain
-		if hand {
-			shape = m.finger
-		}
+	shape := m.plain
+	if m.moved(x, y) {
+		shape = m.finger
+	} else if m.beam {
+		shape = m.beamed
+	}
+	if shape != m.shape {
+		m.shape = shape
 		xproto.ChangeWindowAttributes(m.x.conn, m.x.id, xproto.CwCursor, []uint32{uint32(shape)})
 	}
 }
 
 // keyDown: Tastennummern des Kernels plus 8, bei jeder Belegung gleich.
 func (m *linuxPanel) keyDown(code xproto.Keycode, state uint16) {
-	control := state&xproto.ModMaskControl != 0
+	control, shift := state&xproto.ModMaskControl != 0, state&xproto.ModMaskShift != 0
 	switch code {
 	case 9: // Esc
-		if m.typing {
-			m.typing = false
-			m.invalidate()
-		} else {
+		if !m.escape() {
 			m.hide()
 		}
 		return
 	case 23:
-		if state&xproto.ModMaskShift != 0 {
+		if shift {
 			m.next(-1)
 		} else {
 			m.next(1)
@@ -343,7 +370,36 @@ func (m *linuxPanel) keyDown(code xproto.Keycode, state uint16) {
 			return
 		}
 	case 22:
-		m.backspace()
+		m.edit("back", false, control)
+		return
+	case 113:
+		m.edit("left", shift, control)
+		return
+	case 114:
+		m.edit("right", shift, control)
+		return
+	case 110:
+		m.edit("home", shift, false)
+		return
+	case 115:
+		m.edit("end", shift, false)
+		return
+	case 119:
+		if shift {
+			m.edit("cut", false, false)
+		} else {
+			m.edit("delete", false, control)
+		}
+		return
+	case 118: // Einfg
+		if control {
+			m.edit("copy", false, false)
+		} else if shift {
+			m.edit("paste", false, false)
+		}
+		return
+	case 135:
+		m.menuKey()
 		return
 	case 111:
 		m.wheel(2)
@@ -364,7 +420,9 @@ func (m *linuxPanel) keyDown(code xproto.Keycode, state uint16) {
 		m.focusSearch()
 	case control && r == 'w':
 		m.hide()
-	case !control && r != 0:
+	case control:
+		m.shortcut(r, shift)
+	case r != 0:
 		m.typed(r)
 	}
 }
