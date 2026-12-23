@@ -353,15 +353,13 @@
                 @if (Model.CanRustDeskManage)
                 {
                     <div class="menu-sep"></div>
-                    @if (Model.RustDesk is { ShowInstall: true } rdInstall)
+                    @* Drei Schritte, die nicht voneinander abhängen. Was gerade nicht geht, bleibt mit Grund stehen. *@
+                    @if (Model.RustDesk is { } rdMenu)
                     {
-                        <form method="post" asp-page-handler="RustDeskInstall" asp-route-id="@d.Id" asp-route-tab="@Model.Tab"><button type="submit" class="menu-item" disabled="@(rdInstall.InstallProblem is not null)" title="@rdInstall.InstallProblem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></svg> RustDesk installieren</button></form>
+                        <form method="post" asp-page-handler="RustDeskInstall" asp-route-id="@d.Id" asp-route-tab="@Model.Tab"><button type="submit" class="menu-item" disabled="@(rdMenu.InstallProblem is not null)" title="@rdMenu.InstallProblem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></svg> RustDesk installieren</button></form>
+                        <button type="button" class="menu-item" data-open-dialog="rustdesk-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4M9 7.5L6.5 10 9 12.5M15 7.5l2.5 2.5-2.5 2.5" /></svg> RustDesk konfigurieren …</button>
+                        <form method="post" asp-page-handler="RustDeskRemove" asp-route-id="@d.Id" asp-route-tab="@Model.Tab" data-rd-remove="@(rdMenu.Wanted ? "" : "foreign")"><button type="submit" class="menu-item danger" disabled="@(rdMenu.RemoveProblem is not null)" title="@rdMenu.RemoveProblem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg> RustDesk deinstallieren …</button></form>
                     }
-                    else if (Model.RustDesk is { Access: not Bastion.Server.RustDesk.RustDeskRule.Off } rdRemove)
-                    {
-                        <form method="post" asp-page-handler="RustDeskRemove" asp-route-id="@d.Id" asp-route-tab="@Model.Tab" data-rd-remove="@(rdRemove.Wanted ? "" : "foreign")"><button type="submit" class="menu-item danger" disabled="@(rdRemove.RemoveProblem is not null)" title="@rdRemove.RemoveProblem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg> RustDesk deinstallieren …</button></form>
-                    }
-                    <button type="button" class="menu-item" data-open-dialog="rustdesk-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4M9 7.5L6.5 10 9 12.5M15 7.5l2.5 2.5-2.5 2.5" /></svg> RustDesk einstellen …</button>
                 }
                 @if (Model.CanBitLocker)
                 {

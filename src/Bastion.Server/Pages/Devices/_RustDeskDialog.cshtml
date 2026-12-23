@@ -14,7 +14,7 @@
 {
     var (stateText, stateStyle) = rd.State switch
     {
-        _ when rd.Access == RustDeskRule.Off => ("Aus", ""),
+        _ when rd.Access == RustDeskRule.Off && !rd.Removing => (rd.Wanted ? "Installiert, Zugriff aus" : "Aus", ""),
         _ when rd.Choice == RustDeskService.Leave => ("Unberührt", ""),
         _ when rd.Removing && rd.State != RustDeskState.Failed => ("Wird entfernt", "info"),
         _ when rd.ShowInstall && !rd.Removing => ("Nicht installiert", ""),
@@ -41,8 +41,9 @@
                 <option value="" selected="@(rd.Own is null)">Wie beim Kunden bzw. global (@RustDeskRule.Label(rd.Inherited))</option>
                 <option value="ask" selected="@(rd.Own == "ask")">Mit Abfrage: Jemand am Gerät muss zustimmen</option>
                 <option value="unattended" selected="@(rd.Own == "unattended")">Unbeaufsichtigt: Zugriff jederzeit ohne Rückfrage</option>
-                <option value="off" selected="@(rd.Own == "off")">Aus: kein RustDesk über Bastion, ein von Bastion installiertes wird entfernt</option>
+                <option value="off" selected="@(rd.Own == "off")">Aus: keine Verbindung über Bastion, RustDesk bleibt installiert</option>
             </select></label>
+        <p class="muted fine">Gilt auch, wenn RustDesk hier noch nicht installiert ist. Installieren und deinstallieren kannst du es im Menü „…“.</p>
         @if (rd.Foreign)
         {
             <fieldset class="rd-choice">

@@ -3,6 +3,22 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.68.3] - 2026-12-23
+
+Agent-Version: 0.67.1, Bastion Connect: 1.9.0 (unverändert)
+
+### Neu
+- **Fehlgeschlagene Updates**: Im Reiter „Updates“ gibt es nach „Verlauf“ die Ansicht „Fehlgeschlagen“ mit Quelle, Zeitpunkt und Grund. Steht das Update noch an, lässt es sich dort erneut versuchen. Hat es später geklappt, verschwindet der Eintrag.
+
+### Geändert
+- **RustDesk**: „Installieren“, „Konfigurieren“ und „Deinstallieren“ stehen im Menü des Geräts immer in dieser Reihenfolge und hängen nicht mehr voneinander ab. Den Zugriff legst du auch vor der Installation fest.
+- „Aus“ in der Konfiguration am Gerät sperrt nur noch die Verbindung über Bastion, RustDesk bleibt installiert. Global oder beim Kunden ausgeschaltet wird es wie bisher entfernt.
+
+### Behoben
+- **Office** ließ sich nicht aktualisieren, wenn auf dem Gerät sonst nichts offen war. Es kam nur die Meldung „Es sind keine Updates verfügbar“. Dafür braucht das Gerät den neuen Agent.
+- **Mac**: Der Reiter „Updates“ fehlte. Er ist jetzt immer da, auch vor der ersten Suche und ohne Homebrew. Scheitert die Suche in einer Quelle, erscheinen die übrigen trotzdem.
+- **Mac**: Apps ohne Homebrew standen im Reiter „Software“ auf „Nicht vergleichbar“, obwohl Bastion ihre neueste Version kennt. Jetzt steht dort „Aktuell“ oder die neue Version. Das gilt auch für Microsoft Edge.
+
 ## [0.68.2] - 2026-12-23
 
 Agent-Version: 0.67.0, Bastion Connect: 1.9.0

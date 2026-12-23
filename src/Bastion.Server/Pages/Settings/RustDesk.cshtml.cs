@@ -43,7 +43,8 @@ public sealed class RustDeskModel(BastionDbContext db, RustDeskService rustDesk,
         var blocked = Pages.Devices.DetailsModel.BlockedReason(agent, rule, row);
         var (label, style) = row?.State switch
         {
-            _ when access == RustDeskRule.Off => ("Aus", "outline"),
+            _ when row is { Access: RustDeskRule.Off, Removing: true, State: not RustDeskState.Failed } => ("Wird entfernt", "info"),
+            _ when access == RustDeskRule.Off => (row is { Wanted: true, Removing: false } ? "Installiert, Zugriff aus" : "Aus", "outline"),
             _ when !RustDeskService.Supports(agent) => ("Agent zu alt", "warn"),
             _ when row?.Choice == RustDeskService.Leave => ("Unberührt", "outline"),
             _ when row is { Removing: true, State: not RustDeskState.Failed } => ("Wird entfernt", "info"),

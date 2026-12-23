@@ -25,6 +25,9 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
     /// <summary>Weitere Quellen (ab 0.67.0): Docker, Firmware, macOS, Store, BIOS … Null, solange noch nicht gesucht wurde.</summary>
     private List<ExtraUpdateDto>? _extras;
     private List<string> _extraNotes = [];
+    /// <summary>Mac: Kennungen aus der Software-Liste, deren neueste Version bekannt ist (ab 0.67.1).</summary>
+    private List<string>? _compared;
+    private readonly UpdateFailures _failures = new(Path.Combine(AgentPaths.DefaultDataDirectory(), "update-failures.json"));
 
     /// <summary>Windows, Linux mit apt, dnf, zypper oder pacman, macOS (Homebrew, lässt sich nachinstallieren).</summary>
     public static bool Supported => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() || (OperatingSystem.IsLinux() && UnixPackages.Managers().Count > 0);
@@ -46,7 +49,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             {
                 if (_installs is null)
                 {
-                    _installs = new InstallJobs(logger) { Completed = Complete };
+                    _installs = new InstallJobs(logger) { Completed = Complete, Upgraded = (id, name, error) => Track(id, name, error) };
                     _installs.Finished = async () => { if (!_installs.Busy) { await AppScanAsync(); Interlocked.Increment(ref _revision); } };
                 }
                 return _installs;
@@ -139,7 +142,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         lock (_gate)
             return new UpdateStateDto(_scanned, _source, _available, _history, _job, _progress, _jobMessage, _lastError,
                 DeviceHealth.RebootReasons().Count > 0, Supported, _apps, _managers, AppManagers.Installable(), withInstalls ? Installs.Snapshot() : null, withInstalls ? _output.ToString() : null,
-                _extras, _extraNotes.Count > 0 ? _extraNotes : null, office);
+                _extras, _extraNotes.Count > 0 ? _extraNotes : null, office, _compared, _failures.List());
     }
 
     public AgentActionResult Action(IReadOnlyDictionary<string, string> args)
@@ -196,13 +199,17 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         if (ids.Any(id => !SafeId().IsMatch(id))) return new AgentActionResult(false, "Ungültige Update-Kennung.");
         lock (_gate)
         {
-            if (_job is not null) return new AgentActionResult(false, _job == "scan" ? "Es wird gerade nach Updates gesucht." : "Es werden gerade Updates installiert.");
-            if (op == "install" && _available.Count == 0) return new AgentActionResult(false, "Es sind keine Updates verfügbar.");
+            if (Refusal(op, _job, ids.Length, _available.Count) is { } refusal) return new AgentActionResult(false, refusal);
         }
         var jobNo = Guid.NewGuid().ToString("N")[..12];
         Start(op, ids, jobNo);
         return new AgentActionResult(true, op == "scan" ? "Suche nach Updates gestartet." : "Installation gestartet. Das kann eine Weile dauern.", AgentActions.JobPrefix + jobNo);
     }
+
+    /// <summary>Warum Suche oder Installation jetzt nicht beginnt. Office kennt nur der Server als veraltet, genannte Kennungen gelten deshalb auch bei leerer eigener Liste.</summary>
+    internal static string? Refusal(string op, string? running, int ids, int available)
+        => running is not null ? running == "scan" ? "Es wird gerade nach Updates gesucht." : "Es werden gerade Updates installiert."
+            : op == "install" && ids == 0 && available == 0 ? "Es sind keine Updates verfügbar." : null;
 
     // Windows: GUID (UpdateID) mit optionaler Revision; Linux: Paketname.
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9.+:_-]{0,127}$")] private static partial Regex SafeId();
@@ -240,11 +247,22 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
                     "extra" => await ExtraUpdates.RunAsync(ids[0], _output),
                     _ => null,
                 };
+                if (op == "extra") Track(ids[0], ids[0], failed);
                 if (op == "install") await InstallAsync(ids);
                 // Nach dem Einschalten anderer Microsoft-Produkte kommen neue Windows-Updates dazu, sonst reicht die eigene Liste.
-                if (op is "install" or "scan" || op == "extra" && failed is null && ids[0].StartsWith("msproducts:", StringComparison.Ordinal)) await ScanAsync();
+                if (op is "install" or "scan" || op == "extra" && failed is null && ids[0].StartsWith("msproducts:", StringComparison.Ordinal))
+                {
+                    // Scheitert die Hauptsuche, sollen die weiteren Quellen trotzdem erscheinen.
+                    try { await ScanAsync(); }
+                    catch (Exception ex) when (op == "scan")
+                    {
+                        logger.LogWarning(ex, "Suche nach Updates fehlgeschlagen");
+                        failed = ex.Message;
+                    }
+                }
                 else if (op != "extra" || ids[0].StartsWith("adopt:", StringComparison.Ordinal)) await AppScanAsync();
-                if (op is "install" or "scan" or "extra") await ExtraScanAsync();
+                // Auf dem Mac braucht der Reiter „Software“ den Vergleich der Apps, dort gehört er auch zur Suche nach Anwendungen.
+                if (op is "install" or "scan" or "extra" || op == "appscan" && OperatingSystem.IsMacOS()) await ExtraScanAsync();
                 Interlocked.Increment(ref _revision);
                 if (failed is not null) lock (_gate) _lastError = failed;
                 else log?.Resolve(nameof(UpdateManager), op);
@@ -297,6 +315,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
                     category = $null; severity = $null; sizeBytes = $null
                     status = switch ($h.ResultCode) { 2 { 'installed' } 3 { 'installed' } 4 { 'failed' } 5 { 'failed' } default { 'pending' } }
                     date = $h.Date.ToUniversalTime().ToString('o'); rebootRequired = $false
+                    reason = $(if ($h.ResultCode -ge 4) { '0x' + $h.HResult.ToString('X8') } else { $null })
                 }
             }
         }
@@ -395,8 +414,8 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         Progress(90, "Weitere Quellen werden geprüft …");
         List<AppVersionDto> apps;
         lock (_gate) apps = _apps;
-        var (items, notes) = await new ExtraUpdates(logger).ScanAsync(apps);
-        lock (_gate) { _extras = items; _extraNotes = notes; }
+        var (items, notes, compared) = await new ExtraUpdates(logger).ScanAsync(apps);
+        lock (_gate) { _extras = items; _extraNotes = notes; _compared = compared; }
     }
 
     /// <summary>Nur winget/Chocolatey neu einlesen und die Anwendungs-Updates in der Liste ersetzen.</summary>
@@ -418,6 +437,21 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         => apps.Where(a => !string.IsNullOrEmpty(a.Available))
             .Select(a => new UpdateDto($"{a.Source}:{a.Id}", a.Name, null, SourceLabel(a.Source), null, null, "available", null, false,
                 a.Source, a.Version, a.Available)).ToList();
+
+    /// <summary>Merkt sich, ob ein Update geklappt hat (error = null), für die Ansicht „Fehlgeschlagen“.</summary>
+    private void Track(string id, string title, string? error)
+    {
+        string? version, source;
+        lock (_gate)
+        {
+            var update = _available.FirstOrDefault(u => u.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            var extra = _extras?.FirstOrDefault(x => x.Id == id);
+            version = update?.NewVersion ?? extra?.Available;
+            source = extra?.Source ?? (id == AppManagers.OfficeId || id.Contains(':') && id != FailedUpdates.AllPackages ? id.Split(':')[0] : _source);
+            title = extra?.Name ?? title;
+        }
+        _failures.Record(id, title, source, version, error);
+    }
 
     /// <summary>Snap und Flatpak stehen unter Linux neben den Paketen von apt oder dnf und gehen über eigene Befehle.</summary>
     private static bool Additional(string id) => id.StartsWith("snap:", StringComparison.Ordinal) || id.StartsWith("flatpak:", StringComparison.Ordinal);
@@ -442,7 +476,9 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             {
                 var title = pending.FirstOrDefault(u => u.Id == todo[n])?.Title ?? todo[n];
                 Progress(5 + 90 * n / Math.Max(1, todo.Length), $"{title} wird aktualisiert ({n + 1} von {todo.Length}) …");
-                if (await AppManagers.UpgradeAsync(todo[n], _output) is { } err) errors.Add($"{title}: {err}");
+                var error = await AppManagers.UpgradeAsync(todo[n], _output);
+                Track(todo[n], title, error);
+                if (error is { } err) errors.Add($"{title}: {err}");
             }
             if (errors.Count > 0) throw new InvalidOperationException(string.Join("; ", errors));
             return;
@@ -459,7 +495,9 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             {
                 var title = available.FirstOrDefault(u => u.Id == apps[n])?.Title ?? (apps[n] == AppManagers.OfficeId ? "Microsoft 365 / Office" : apps[n]);
                 Progress(5 + 40 * n / Math.Max(1, apps.Length), $"{title} wird aktualisiert ({n + 1} von {apps.Length}) …");
-                if (await AppManagers.UpgradeAsync(apps[n], _output) is { } err) failed.Add($"{title}: {err}");
+                var error = await AppManagers.UpgradeAsync(apps[n], _output);
+                Track(apps[n], title, error);
+                if (error is { } err) failed.Add($"{title}: {err}");
             }
             var windowsIds = ids.Except(apps).ToArray();
             var windowsUpdates = available.Count(u => u.Source is null or "windows");
@@ -470,7 +508,10 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             }
             ids = windowsIds;
             var r = await PowerShellRunner.RunAsync(WindowsInstall, new Dictionary<string, string> { ["ids"] = string.Join(',', ids) }, TimeSpan.FromHours(3), WindowsLine);
-            if (r.ExitCode != 0) throw new InvalidOperationException(r.Error.Length > 0 ? r.Error : "Die Installation ist fehlgeschlagen.");
+            var problem = r.ExitCode == 0 ? null : r.Error.Length > 0 ? r.Error : "Die Installation ist fehlgeschlagen.";
+            // Einzelne Fehlschläge stehen im Verlauf von Windows Update. Bricht der Auftrag selbst ab, weiß der davon nichts.
+            foreach (var u in available.Where(u => u.Source is null or "windows" && (ids.Length == 0 || ids.Contains(u.Id)))) Track(u.Id, u.Title, problem);
+            if (problem is not null) throw new InvalidOperationException(string.Join("; ", [.. failed, problem]));
             var result = r.Output.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith("result ", StringComparison.Ordinal));
             if (result is not null && result.Split(' ') is [_, var code, _] && code is "4" or "5")
                 failed.Add("Windows Update meldet einen Fehler bei der Installation.");
@@ -490,13 +531,27 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         {
             var title = known.FirstOrDefault(u => u.Id == additional[n])?.Title ?? additional[n];
             Progress(5 + 40 * n / additional.Length, $"{title} wird aktualisiert ({n + 1} von {additional.Length}) …");
-            if (await AppManagers.UpgradeAsync(additional[n], _output) is { } err) failed.Add($"{title}: {err}");
+            var error = await AppManagers.UpgradeAsync(additional[n], _output);
+            Track(additional[n], title, error);
+            if (error is { } err) failed.Add($"{title}: {err}");
         }
         var packages = ids.Except(additional).ToArray();
         if (ids.Length == 0 ? known.Any(u => !Additional(u.Id)) : packages.Length > 0)
         {
+            string? error = null;
             try { await InstallPackagesAsync(packages); }
-            catch (InvalidOperationException ex) { failed.Add(ex.Message); }
+            catch (Exception ex) when (ex is InvalidOperationException or TimeoutException) { failed.Add(error = ex.Message); }
+            if (ids.Length == 0)
+            {
+                Track(FailedUpdates.AllPackages, "Alle Systempakete", error);
+                if (error is null) foreach (var u in known.Where(u => !Additional(u.Id))) Track(u.Id, u.Title, null);
+            }
+            else
+            {
+                foreach (var id in packages) Track(id, known.FirstOrDefault(u => u.Id == id)?.Title ?? id, error);
+                // Alle einzeln genannt und geklappt: Dann ist auch ein früherer Fehlschlag für alle zusammen erledigt.
+                if (error is null && known.All(u => Additional(u.Id) || packages.Contains(u.Id))) Track(FailedUpdates.AllPackages, "", null);
+            }
         }
         if (failed.Count > 0) throw new InvalidOperationException(string.Join("; ", failed));
     }

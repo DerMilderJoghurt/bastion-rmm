@@ -233,6 +233,7 @@
             tr.append(td(h.title), td(h.kb, 'mono fine'), td(h.category, 'muted'), td(fmtTime(h.date), 'muted'), st);
             return tr;
         }) : [emptyRow(5, 'Kein Verlauf vorhanden.')]));
+        renderFailed();
         const prog = $('[data-upd-progress]');
         prog.hidden = !state.job;
         if (state.job) {
@@ -267,7 +268,32 @@
         if (r.ok && restart) await post('Updates', { op: 'scan' });
         setTimeout(() => loadUpdates(true), 800);
     }
-    // Immer nur eine der drei Listen, so füllt sie das Fenster und endet an dessen unterem Rand (fit.js).
+    // Fehlgeschlagen und seither nicht nachgeholt (FailedUpdates auf dem Server). „Erneut versuchen“ nur, wenn das Update noch ansteht.
+    const FailedSource = { ...ExtraSource, winget: 'Winget', choco: 'Chocolatey', brew: 'Homebrew', cask: 'Homebrew (App)', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', adopt: 'Homebrew (Übernahme)', apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman' };
+    function retry(f) {
+        const extra = (state.extras || []).find(x => x.id === f.id && x.action);
+        if (extra) return runExtra(extra);
+        return updateOp('install', f.id === 'packages:all' ? state.available.filter(u => !u.source).map(u => u.id) : [f.id], f.title);
+    }
+    function renderFailed() {
+        const list = state.failures || [], text = `Fehlgeschlagen (${list.length})`;
+        $('[data-upd-view="failed"]').textContent = $('[data-upd-failed-title]').textContent = text;
+        $('[data-upd-failed]').replaceChildren(...(list.length ? list.map(f => {
+            const tr = el('tr'), name = el('td', 'upd-title'), act = el('td', 'live-actions');
+            name.append(el('span', 'sw-name', f.title));
+            if (f.version && !f.title.includes(f.version)) name.append(' ', el('span', 'badge info', f.version));
+            name.append(el('span', 'muted fine upd-note', f.reason || 'Das System nennt keinen Grund.'));
+            if (!f.open) act.append(el('span', 'muted fine', 'Nicht mehr offen'));
+            else if (can.install) {
+                const b = el('button', 'button secondary small', 'Erneut versuchen'); b.type = 'button'; b.disabled = !!state.job || stand.offline;
+                b.addEventListener('click', () => retry(f));
+                act.append(b);
+            }
+            tr.append(name, td(FailedSource[f.source] || f.source, 'muted'), td(fmtTime(f.date), 'muted'), act);
+            return tr;
+        }) : [emptyRow(4, 'Keine fehlgeschlagenen Updates.')]));
+    }
+    // Immer nur eine der vier Listen, so füllt sie das Fenster und endet an dessen unterem Rand (fit.js).
     let view = 'available';
     function showView(name) {
         view = name;
@@ -361,6 +387,8 @@
         $('[data-upd-all]')?.addEventListener('change', e => { selected = e.target.checked ? new Set(state.available.map(u => u.id)) : new Set(); render(); });
         $('[data-upd-history-filter]').addEventListener('input', render);
         for (const b of root.querySelectorAll('[data-upd-view]')) b.addEventListener('click', () => showView(b.dataset.updView));
+        // Aus dem Reiter „Software“ direkt zu „Weitere Quellen“.
+        if (new URLSearchParams(location.search).get('view') === 'extra') showView('extra');
         loadUpdates();
     }
 })();

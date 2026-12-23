@@ -14,6 +14,8 @@ public sealed partial class OfficeVersions(IHttpClientFactory http, ILogger<Offi
 {
     public const string HttpClientName = "office-versions", Url = "https://clients.config.office.net/releases/v1.0/OfficeReleases";
     private const string Id = "c2r", Source = "office";
+    /// <summary>Kennung in der Liste der Updates.</summary>
+    public const string UpdateId = Source + ":" + Id;
     private const int MaxBytes = 8 * 1024 * 1024;
     private static readonly TimeSpan Interval = TimeSpan.FromHours(12), Retry = TimeSpan.FromMinutes(30);
 

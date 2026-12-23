@@ -344,4 +344,60 @@ public class MoreUpdatesTests
         Assert.Null(OsSupport.For("macos", "macOS 26", "25A1", null, false, Today));
         Assert.Null(OsSupport.For("linux", "Debian GNU/Linux 12", "12", null, true, Today));
     }
+
+    // ---- Ab 0.68.3 ----
+    [Fact]
+    public void OfficeGehtAuchBeiLeererEigenerListe()
+    {
+        Assert.Null(UpdateManager.Refusal("install", null, ids: 1, available: 0));
+        Assert.NotNull(UpdateManager.Refusal("install", null, ids: 0, available: 0));
+        Assert.Null(UpdateManager.Refusal("scan", null, 0, 0));
+        Assert.NotNull(UpdateManager.Refusal("install", "scan", 1, 0));
+    }
+
+    private static readonly DateTimeOffset Now = new(2026, 12, 23, 12, 0, 0, TimeSpan.Zero);
+    private static UpdateDto Past(string id, string status, int daysAgo, string? kb = null, string? reason = null) => new(id, "Titel " + id, kb, null, null, null, status, Now.AddDays(-daysAgo), false, Reason: reason);
+
+    [Fact]
+    public void FehlgeschlagenNurWasSeitherNichtGeklapptHat()
+    {
+        var state = new UpdateStateDto(Now, "windows", [new("offen", "Offen", null, null, null, null, "available", null, false), new("winget:Muster.Editor", "Editor", null, null, null, null, "available", null, false, "winget")],
+            [Past("offen", "failed", 1, reason: "0x80070643"), Past("offen", "failed", 3), Past("geklappt", "failed", 5), Past("geklappt", "installed", 4),
+             Past("signatur-1", "failed", 6, "KB2267602"), Past("signatur-2", "installed", 5, "KB2267602"), Past("wieder", "installed", 9), Past("wieder", "failed", 8, reason: "0x8024ABCD"), Past("alt", "failed", 200)],
+            null, 0, null, null, false, true,
+            Failures: [new("winget:Muster.Editor", "Editor", "winget", "2.0", Now, "winget meldet 1"), new("adopt:beispiel", "Beispiel", "brewadopt", "2.0", Now.AddDays(-2), "Beispiel ist gerade geöffnet.")]);
+        var list = FailedUpdates.List(state, Now);
+        Assert.Equal(["winget:Muster.Editor", "offen", "adopt:beispiel", "wieder"], list.Select(f => f.Id));
+        Assert.Equal([true, true, false, false], list.Select(f => f.Open));
+        Assert.Contains("0x80070643", list[1].Reason);
+        Assert.Contains("0x8024ABCD", list[3].Reason);
+        // Nochmals angewendet (gespeicherter Stand) bleibt es dabei.
+        Assert.Equal(list, FailedUpdates.List(state with { Failures = list }, Now));
+    }
+
+    [Fact]
+    public void AgentMerktFehlschlaegeBisEsKlappt()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"bastion-{Guid.NewGuid():N}.json");
+        try
+        {
+            var store = new UpdateFailures(file);
+            store.Record("winget:Muster.Editor", "Editor", "winget", "2.0", null);
+            Assert.False(File.Exists(file));
+            store.Record("winget:Muster.Editor", "Editor", "winget", "2.0", "erster Fehler");
+            store.Record("winget:Muster.Editor", "Editor", "winget", "2.0", new string('x', 900));
+            var one = Assert.Single(new UpdateFailures(file).List());
+            Assert.True(one.Reason!.Length < 410);
+            store = new UpdateFailures(file);
+            store.Record("winget:muster.editor", "Editor", "winget", "2.0", null);
+            Assert.Empty(new UpdateFailures(file).List());
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Theory]
+    [InlineData("3.7", "3.7.0", true)]
+    [InlineData("2.1", "2.0b3", false)]
+    [InlineData("2.1", null, false)]
+    public void AktuellNurBeiLesbarenVersionen(string newest, string? installed, bool comparable) => Assert.Equal(comparable, LooseVersion.Comparable(newest, installed));
 }

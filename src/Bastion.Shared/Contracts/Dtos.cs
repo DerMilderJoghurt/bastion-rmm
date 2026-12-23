@@ -389,8 +389,9 @@ public sealed record LocalUserDto(string Name, string? FullName, bool Enabled, b
 public sealed record LocalUsersDto(string Mode, string? Domain, IReadOnlyList<LocalUserDto> Users);
 
 /// <summary>Ein Update. Status: available, downloaded, installed, failed, pending (wartet auf Neustart).</summary>
+/// <param name="Reason">Fehlernummer eines fehlgeschlagenen Eintrags im Verlauf (Windows, ab Agent 0.67.1).</param>
 public sealed record UpdateDto(string Id, string Title, string? Kb, string? Category, string? Severity, long? SizeBytes, string Status,
-    DateTimeOffset? Date, bool RebootRequired, string? Source = null, string? CurrentVersion = null, string? NewVersion = null);
+    DateTimeOffset? Date, bool RebootRequired, string? Source = null, string? CurrentVersion = null, string? NewVersion = null, string? Reason = null);
 
 /// <summary>Anwendung aus winget oder Chocolatey für den Abgleich mit der Software-Liste (ab 0.22.0). Available leer = aktuell.</summary>
 public sealed record AppVersionDto(string Name, string Id, string Version, string? Available, string Source, bool? Installed = null, string? Description = null, string? Note = null);
@@ -402,7 +403,8 @@ public sealed record AppVersionDto(string Name, string Id, string Version, strin
 /// <param name="Source">macos, brewadopt, sparkle, docker, firmware, service, msproducts, store oder vendor.</param>
 /// <param name="Action">Was per Klick geht: install, adopt, restart, enable, trigger, scan oder setup; null = nur anzeigen.</param>
 /// <param name="Note">Erklärung für den Techniker, z. B. warum es nur eine Anzeige ist.</param>
-public sealed record ExtraUpdateDto(string Id, string Name, string Source, string? Version, string? Available, string? Action = null, string? Note = null, bool RebootRequired = false);
+/// <param name="App">Kennung desselben Programms in der Software-Liste (Mac, ab Agent 0.67.1).</param>
+public sealed record ExtraUpdateDto(string Id, string Name, string Source, string? Version, string? Available, string? Action = null, string? Note = null, bool RebootRequired = false, string? App = null);
 
 /// <summary>Microsoft 365 bzw. Office als Klick-und-Los-Installation (nur Windows; ab Agent 0.67.0).</summary>
 /// <param name="Products">Produktkennungen, z. B. O365BusinessRetail.</param>
@@ -413,11 +415,14 @@ public sealed record OfficeDto(string Products, string Version, string? Channel,
 /// <summary>Stand der Updates. Job: null, scan oder install; Progress 0–100. Output = Ausgabe der laufenden oder letzten Installation (ab 0.60.0).</summary>
 /// <param name="Extras">Weitere Quellen (ab Agent 0.67.0), null = älterer Agent oder noch nicht gesucht.</param>
 /// <param name="ExtraNotes">Quellen, die sich nicht prüfen ließen, mit Grund.</param>
+/// <param name="Compared">Kennungen aus der Software-Liste, deren neueste Version bekannt ist: aktuell, wenn kein Update dazu genannt ist (Mac, ab Agent 0.67.1).</param>
+/// <param name="Failures">Fehlgeschlagene Updates, die der Agent selbst eingespielt hat; der Server ergänzt die aus dem Verlauf (<see cref="FailedUpdates"/>).</param>
 public sealed record UpdateStateDto(DateTimeOffset? ScannedUtc, string? Source, IReadOnlyList<UpdateDto> Available, IReadOnlyList<UpdateDto> History,
     string? Job, int Progress, string? JobMessage, string? LastError, bool RebootPending, bool Supported,
     IReadOnlyList<AppVersionDto>? Apps = null, IReadOnlyList<string>? Managers = null, IReadOnlyList<string>? Installable = null,
     IReadOnlyList<InstallJobDto>? Installs = null, string? Output = null,
-    IReadOnlyList<ExtraUpdateDto>? Extras = null, IReadOnlyList<string>? ExtraNotes = null, OfficeDto? Office = null);
+    IReadOnlyList<ExtraUpdateDto>? Extras = null, IReadOnlyList<string>? ExtraNotes = null, OfficeDto? Office = null, IReadOnlyList<string>? Compared = null,
+    IReadOnlyList<FailedUpdateDto>? Failures = null);
 
 /// <summary>
 /// Eine Installation, Aktualisierung oder Deinstallation aus dem Dialog „Software installieren“ (ab 0.23.0).

@@ -102,10 +102,11 @@ Klappt keine direkte Verbindung, läuft das Bild über den eigenen Server und be
 
 - **Zugriff**: „Mit Abfrage“ (Standard) verlangt, dass jemand am Gerät zustimmt. „Unbeaufsichtigt“ benutzt ein zufälliges Passwort je Gerät. Beides gibt es global, je Kunde (getrennt für Workstations und Server) und je Gerät im Menü „…“.
 - **Schon vorhandenes RustDesk** ändert Bastion nicht. Am Gerät oder für mehrere auf einmal wählt man „Übernehmen“, „Vorhandenes nutzen“ oder „So lassen“.
+- **Installieren, konfigurieren und deinstallieren** sind am Gerät drei unabhängige Einträge im Menü „…“. Den Zugriff kann man also schon vor der Installation festlegen. „Aus“ am Gerät sperrt nur die Verbindung über Bastion, RustDesk bleibt installiert.
 - **Deinstallieren** geht an derselben Stelle wie das Installieren, nach einer Rückfrage auch bei einem RustDesk, das nicht von Bastion ist.
 - **Updates**: Der Server sucht alle 6 Stunden auf `api.github.com` nach neuen stabilen Versionen und verteilt sie 3 Tage nach Erscheinen. Wartezeit, Abschalten, „Jetzt suchen“ und „Jetzt verteilen“ stehen unter Einstellungen → „RustDesk“. Ein Update wartet, solange jemand verbunden ist, und braucht am Gerät Agent 0.60.0. Betroffen ist nur, was Bastion installiert hat.
 - **Alle IDs und Passwörter** stehen unter Infrastruktur → „RustDesk“. Jedes Anzeigen und Kopieren eines Passworts kommt in den Activity Feed. Von einem vorhandenen RustDesk kennt Bastion nur das Passwort, das jemand eingetragen hat.
-- **Abschalten** oder das Entfernen des Agents deinstalliert RustDesk nur, wenn Bastion es installiert hat. Nach dem Wiedereinschalten kommt es nicht von allein zurück. Bei einem übernommenen kommen die alten Einstellungen zurück und das Passwort von Bastion wird ungültig. Das alte Passwort lässt sich nicht wiederherstellen.
+- **Abschalten** global oder beim Kunden oder das Entfernen des Agents deinstalliert RustDesk nur, wenn Bastion es installiert hat. Nach dem Wiedereinschalten kommt es nicht von allein zurück. Bei einem übernommenen kommen die alten Einstellungen zurück und das Passwort von Bastion wird ungültig. Das alte Passwort lässt sich nicht wiederherstellen.
 - **Rechte**: `rustdesk.connect` zum Verbinden, `rustdesk.manage` für die Einstellung am Gerät, `rustdesk.passwords` für die Übersicht der Passwörter. Jede geöffnete Verbindung steht im Activity Feed. Wer sich unbeaufsichtigt verbinden darf, bekommt dabei das Passwort des Geräts und könnte es sich merken. Nach einem Personalwechsel deshalb „Neues Passwort erzeugen“.
 - **Mac**: Bildschirmaufnahme und Bedienungshilfen muss jemand am Mac einmal selbst für RustDesk erlauben, das gibt macOS so vor.
 - **Linux**: nur mit grafischer Oberfläche und apt, dnf, yum oder zypper. Unter Wayland kann das System zusätzlich nach der Bildschirmfreigabe fragen.
@@ -128,7 +129,7 @@ Der Reiter „Firewall“ zeigt Zustand und Regeln (ab Agent 0.66.0): unter Wind
 
 ### Update-Quellen
 
-Neben Windows Update, apt, dnf, zypper, pacman, winget, Chocolatey und Homebrew kennt der Reiter „Updates“ (ab Agent 0.67.0) Snap, Flatpak, Microsoft AutoUpdate und Office. Unter „Weitere Quellen“ steht, was nur angezeigt oder einzeln per Klick ausgelöst wird (`Actions/ExtraUpdates.cs`).
+Neben Windows Update, apt, dnf, zypper, pacman, winget, Chocolatey und Homebrew kennt der Reiter „Updates“ (ab Agent 0.67.0) Snap, Flatpak, Microsoft AutoUpdate und Office. Unter „Weitere Quellen“ steht, was nur angezeigt oder einzeln per Klick ausgelöst wird (`Actions/ExtraUpdates.cs`). „Fehlgeschlagen“ zeigt 90 Tage lang, was seither nicht geklappt hat (`FailedUpdates.cs`).
 
 - **Office**: Der Server ruft zweimal am Tag die neuesten Versionen je Kanal von `clients.config.office.net` ab und schickt dabei nichts über die Geräte mit (`Updates/OfficeVersions.cs`). Ohne diese Verbindung gilt kein Office als veraltet.
 - **Ende der Unterstützung**: Die Daten stehen fest in `Updates/OsSupport.cs` und werden mit neuen Versionen gepflegt.

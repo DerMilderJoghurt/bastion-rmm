@@ -89,6 +89,9 @@ internal static class LooseVersion
     /// <summary>true, wenn candidate sicher neuer ist. Lässt sich eine der beiden nicht lesen, gilt sie nicht als neuer.</summary>
     public static bool IsNewer(string? candidate, string? installed) => Parts(candidate) is { } a && Parts(installed) is { } b && Compare(a, b) > 0;
 
+    /// <summary>Lassen sich beide Versionen lesen, also auch „aktuell“ sicher sagen?</summary>
+    public static bool Comparable(string? a, string? b) => Parts(a) is not null && Parts(b) is not null;
+
     private static int Compare(long[] a, long[] b)
     {
         for (var i = 0; i < Math.Max(a.Length, b.Length); i++)

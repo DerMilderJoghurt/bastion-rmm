@@ -65,7 +65,7 @@ public sealed partial class DetailsModel
         if (CanSessions && IsTerminalServer) yield return ("sessions", "Terminalserver");
         if (CanProxmox && HasProxmox) yield return ("proxmox", "Proxmox");
         if (CanDocker && HasDocker) yield return ("docker", "Docker");
-        if (CanUpdates && UsersSupported) yield return ("updates", "Updates");
+        if (CanUpdates && Device.OsPlatform is "windows" or "linux" or "macos") yield return ("updates", "Updates");
         if (CanLocalUsers && UsersSupported) yield return ("users", "Benutzer");
         yield return ("custom", "Eigene Felder");
     }
@@ -175,13 +175,14 @@ public sealed partial class DetailsModel
     private ContentResult StoredJson(string json, DateTimeOffset? at, bool live, string kind)
         => Content(new JsonObject
         {
-            ["ok"] = true, ["live"] = live, ["data"] = JsonNode.Parse(kind == AgentActions.Updates ? WithOffice(json) : json),
+            ["ok"] = true, ["live"] = live, ["data"] = JsonNode.Parse(kind == AgentActions.Updates ? Enriched(json) : json),
             ["at"] = at?.ToString("O"), ["online"] = tracker.IsConnected(Guid.Parse(RouteData.Values["id"]!.ToString()!)),
         }.ToJsonString(), "application/json; charset=utf-8");
 
     /// <summary>Office erst beim Anzeigen vergleichen: Ein gespeicherter Stand kann älter sein als die neueste Version.</summary>
-    private string WithOffice(string json)
-        => JsonSerializer.Deserialize<UpdateStateDto>(json, JsonSerializerOptions.Web) is { Office: not null, Available: not null } state ? JsonSerializer.Serialize(office.Apply(state), JsonSerializerOptions.Web) : json;
+    private string Enriched(string json)
+        => JsonSerializer.Deserialize<UpdateStateDto>(json, JsonSerializerOptions.Web) is { Available: not null } state
+            ? JsonSerializer.Serialize(FailedUpdates.Apply(office.Apply(state), DateTimeOffset.UtcNow), JsonSerializerOptions.Web) : json;
 
     public async Task<IActionResult> OnPostUninstallAsync(Guid id, string? app, string? name, CancellationToken ct)
     {
@@ -432,6 +433,9 @@ public sealed partial class DetailsModel
             return Json(run, null);
         }
         if ((ids ?? "").Length > 20_000) return BadRequest();
+        // Agent 0.67.0 lehnt Office ab, wenn sonst nichts offen ist, und sagt dann nur „keine Updates verfügbar“.
+        if (op == "install" && ids == Updates.OfficeVersions.UpdateId && !AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.UpdateFailuresMinVersion))
+            return new JsonResult(new { ok = false, message = $"Dafür braucht das Gerät mindestens Agent {AgentFeatures.UpdateFailuresMinVersion}, installiert ist {agent.AgentVersion}." });
         var result = await actions.RunAsync(agent.Id, AgentActions.UpdateAction, new Dictionary<string, string> { ["op"] = op, ["ids"] = ids ?? "" }, CurrentUser, ct);
         await audit.WriteAsync("updates." + op, agent, op == "scan" ? "" : string.IsNullOrEmpty(ids) ? "alle verfügbaren" : $"{count} ausgewählte", ct, result.Failure(), result.JobId());
         return Json(result, null);

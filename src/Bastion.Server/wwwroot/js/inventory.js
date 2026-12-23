@@ -78,33 +78,37 @@
     // Abgleich mit der Paketverwaltung (nur wenn das Gerät online ist; ab 0.22.0, Linux/macOS und „Aktualisieren“ ab 0.23.0).
     const appsWanted = root.dataset.apps === '1', windows = root.dataset.os === 'windows', canInstall = root.dataset.canInstall === '1';
     const MgrName = { winget: 'Winget', choco: 'Chocolatey', apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', brew: 'Homebrew', cask: 'Homebrew', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', office: 'Office' };
-    let apps = null;
+    let apps = null, extras = [], compared = new Set(), searching = false;
+    const takeApps = d => { apps = d.apps || []; extras = d.extras || []; compared = new Set(d.compared || []); searching = !!d.job; };
     const swFoot = kind === 'software' ? window.bastionPaging.footerAfter(root.querySelector('.table-scroll'), 'software', () => render()) : null;
     const norm = v => (v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     function appMatch(s) {
         if (!apps || s.scope === 'user') return null;
         const n = norm(s.name);
         // Linux/macOS: Software-Liste und Updates kommen aus derselben Paketdatenbank, der Name passt genau. Apps auf dem Mac tragen die Kennung aus Homebrew.
-        if (!windows) return apps.find(a => s.id === `${a.source}|${a.id}`) || (['app', 'cask', 'agent'].includes(s.source) ? null : apps.find(a => a.id === s.name || a.name === s.name)) || null;
+        if (!windows) return apps.find(a => s.id === `${a.source}|${a.id}`) || (s.source === 'app' ? apps.find(a => a.source === 'mau' && a.name === s.name) : ['cask', 'agent'].includes(s.source) ? null : apps.find(a => a.id === s.name || a.name === s.name)) || null;
         return apps.find(a => { const an = norm(a.name.replace(/…$/, '')); return an === n || norm(a.id) === n || (an.length >= 8 && (n.startsWith(an) || an.startsWith(n) && n.length >= 8)); }) || null;
     }
     // Ohne Treffer aktuell: nur, was die Paketverwaltung auch kennt.
-    const comparable = s => !windows && s.source !== 'app' && s.source !== 'agent';
+    const comparable = s => !windows && s.source !== 'agent' && (s.source !== 'app' || compared.has(s.id));
+    // Mac-Apps ohne Homebrew: die neuere Version steht unter „Weitere Quellen“ im Reiter „Updates“.
+    const extraFor = s => extras.find(x => x.app === s.id && x.available);
     async function loadApps() {
         try {
             const r = await get('Apps');
             if (r.ok) {
-                apps = r.data.apps || [];
-                if (r.data.job && !apps.length) { setTimeout(loadApps, 5000); return; }
+                takeApps(r.data);
+                if (searching) setTimeout(loadApps, 5000);
+                if (searching && !apps.length) { apps = null; return; }
                 render();
             }
         } catch { /* Spalte bleibt leer */ }
     }
     if (appsWanted && kind === 'software') loadApps();
     // Nach einer Installation im Dialog neu abgleichen.
-    document.addEventListener('bastion:apps', e => { if (appsWanted && kind === 'software' && e.detail?.apps) { apps = e.detail.apps; render(); } });
+    document.addEventListener('bastion:apps', e => { if (appsWanted && kind === 'software' && e.detail?.apps) { takeApps(e.detail); render(); } });
     function renderSoftware() {
-        if (apps) items.forEach(s => { const m = appMatch(s); s.update = m ? (m.available ? 'a' : 'b') : comparable(s) ? 'b' : 'c'; });
+        if (apps) items.forEach(s => { const m = appMatch(s); s.update = m ? (m.available ? 'a' : 'b') : extraFor(s) ? 'a' : comparable(s) ? 'b' : 'c'; });
         const q = filter.value.trim().toLowerCase(), scope = $('[data-inv-scope]').value;
         let list = items;
         if (q) list = list.filter(s => [s.name, s.publisher, s.version, s.user].some(v => (v || '').toLowerCase().includes(q)));
@@ -127,7 +131,17 @@
             if (appsWanted) {
                 const u = el('td');
                 if (!apps) u.textContent = '…';
-                else if (!m && !comparable(s)) u.append(el('span', 'badge outline', 'Nicht vergleichbar'));
+                else if (!m && extraFor(s)) {
+                    const x = extraFor(s), box = el('span', 'inv-upd'), tab = document.querySelector('.tabs a[href*="tab=updates"]');
+                    box.append(el('span', 'badge upd', `↑ ${x.available}`));
+                    if (tab) { const a = el('a', 'button small secondary', 'Ansehen'); a.href = `${tab.getAttribute('href')}&view=extra`; box.append(a); }
+                    u.append(box); if (x.note) u.title = x.note;
+                }
+                else if (s.source === 'agent' || s.id === 'app|rmm.bastion.connect') u.append(el('span', 'muted fine', 'Über Bastion'));
+                else if (!m && !comparable(s)) {
+                    if (searching) u.textContent = '…';
+                    else { u.append(el('span', 'badge outline', 'Nicht vergleichbar')); u.title = 'Für dieses Programm kennt keine der Quellen eine neueste Version.'; }
+                }
                 else if (m?.available) {
                     const box = el('span', 'inv-upd');
                     box.append(el('span', 'badge upd', `↑ ${m.available}`));

@@ -1,3 +1,3 @@
-Weitere Updates: Microsoft 365 und Office, Snap, Flatpak, Microsoft AutoUpdate auf dem Mac, macOS selbst und Apps ohne Homebrew.
-Windows: Microsoft Store anstoßen, Updates für andere Microsoft-Produkte einschalten, BIOS und Treiber von Dell, HP und Lenovo per Klick.
-Linux: neuere Docker-Images, Dienste mit altem Stand und Firmware anzeigen.
+Office lässt sich jetzt auch aktualisieren, wenn sonst kein Update offen ist.
+Fehlgeschlagene Updates werden mit Grund gemeldet und lassen sich erneut versuchen.
+Mac: Apps ohne Homebrew zeigen, ob sie aktuell sind. Scheitert eine Quelle, liefern die übrigen trotzdem.

@@ -73,6 +73,9 @@ public sealed class RustDeskService(IDataProtectionProvider dataProtection, Agen
 
     // ---- Vorgaben an die Agents ----
 
+    /// <summary>Am Gerät selbst ausgeschaltet, nicht über Kunde oder Global.</summary>
+    private static bool OwnOff(RustDeskDeviceEntity? row) => row?.Access == RustDeskRule.Off;
+
     /// <summary>
     /// Was für ein Gerät gilt, ohne Passwort. Hat dort niemand RustDesk installieren lassen, soll der Agent nur nachsehen, ob es schon da ist:
     /// Dafür dient Existing, denn dabei ändert er nichts und meldet ID und Version (<see cref="Seen"/>).
@@ -80,7 +83,10 @@ public sealed class RustDeskService(IDataProtectionProvider dataProtection, Agen
     internal static string ModeFor(RustDeskRule rule, string access, RustDeskDeviceEntity? row) => row?.Choice switch
     {
         _ when row is { Removing: true, Purge: true } => RustDeskMode.Remove,
-        _ when access == RustDeskRule.Off || row?.Removing == true => RustDeskMode.Off,
+        _ when row?.Removing == true => RustDeskMode.Off,
+        // Am Gerät ausgeschaltet: nur der Zugriff über Bastion. Deinstallieren ist ein eigener Schritt (ab 0.68.3).
+        null when OwnOff(row) && row!.Wanted && rule.Complete => RustDeskMode.Managed,
+        _ when access == RustDeskRule.Off => RustDeskMode.Off,
         Leave => RustDeskMode.Off,
         UseExisting => RustDeskMode.Existing,
         TakeOver => rule.Complete ? RustDeskMode.Managed : RustDeskMode.Off,
@@ -102,7 +108,7 @@ public sealed class RustDeskService(IDataProtectionProvider dataProtection, Agen
         var rule = RuleFor(agent);
         if (!RustDeskPackages.Exists(agent.OsPlatform, agent.Architecture)) return "Für dieses Gerät gibt es kein RustDesk.";
         if (!Supports(agent)) return $"Dafür braucht das Gerät mindestens Agent {RustDeskPackages.AgentMinVersion}.";
-        if (rule.AccessFor(agent, row?.Access) == RustDeskRule.Off) return "RustDesk ist für dieses Gerät aus.";
+        if (!OwnOff(row) && rule.AccessFor(agent, row?.Access) == RustDeskRule.Off) return "RustDesk ist in den Einstellungen ausgeschaltet.";
         if (!rule.Complete) return "In den Einstellungen fehlen Adresse oder Schlüssel des RustDesk-Servers.";
         return row is { Removing: false } && (row.Wanted || row.Choice is not null || row.State == RustDeskState.Present) ? "RustDesk ist hier schon installiert." : null;
     }
@@ -135,8 +141,8 @@ public sealed class RustDeskService(IDataProtectionProvider dataProtection, Agen
         var rule = RuleFor(agent);
         var access = rule.AccessFor(agent, row?.Access);
         var mode = ModeFor(rule, access, row);
-        // Ausgeschaltet heißt entfernt. Beim Wiedereinschalten soll RustDesk nicht von selbst zurückkommen.
-        if (access == RustDeskRule.Off && row is { Wanted: true })
+        // Global oder beim Kunden ausgeschaltet heißt entfernt. Beim Wiedereinschalten soll RustDesk nicht von selbst zurückkommen.
+        if (access == RustDeskRule.Off && !OwnOff(row) && row is { Wanted: true })
             await db.RustDeskDevices.Where(r => r.AgentId == agentId).ExecuteUpdateAsync(s => s.SetProperty(r => r.Wanted, false).SetProperty(r => r.Removing, true), ct);
         if (mode != RustDeskMode.Managed) return new(mode);
         var unattended = access == RustDeskRule.Unattended;

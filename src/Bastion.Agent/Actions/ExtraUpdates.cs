@@ -14,10 +14,11 @@ internal sealed partial class ExtraUpdates(ILogger logger)
     /// <summary>Nur Einträge, die ein Auftrag auslösen darf. Dienste startet der Weg für Dienste neu, mit dessen eigenem Recht.</summary>
     public static bool ValidId(string id) => Runnable().IsMatch(id);
 
-    public async Task<(List<ExtraUpdateDto> Items, List<string> Notes)> ScanAsync(IReadOnlyList<AppVersionDto> apps)
+    public async Task<(List<ExtraUpdateDto> Items, List<string> Notes, List<string> Compared)> ScanAsync(IReadOnlyList<AppVersionDto> apps)
     {
         var items = new List<ExtraUpdateDto>();
         var notes = new List<string>();
+        var compared = new HashSet<string>(StringComparer.Ordinal);
         async Task Source(string name, Func<Task<IEnumerable<ExtraUpdateDto>>> scan)
         {
             try { items.AddRange(await scan()); }
@@ -30,7 +31,7 @@ internal sealed partial class ExtraUpdates(ILogger logger)
         if (OperatingSystem.IsMacOS())
         {
             await Source("macOS", async () => (await MacUpdates.SystemAsync()).Select(MacUpdates.ToDto));
-            await Source("Apps ohne Homebrew", async () => await MacUpdates.AppsAsync(apps.Where(a => a.Source == "cask").Select(a => a.Id).ToHashSet(StringComparer.Ordinal), MicrosoftAutoUpdate.Installed, notes));
+            await Source("Apps ohne Homebrew", async () => await MacUpdates.AppsAsync(apps.Where(a => a.Source == "cask").Select(a => a.Id).ToHashSet(StringComparer.Ordinal), notes, compared));
         }
         else if (OperatingSystem.IsLinux())
         {
@@ -44,7 +45,7 @@ internal sealed partial class ExtraUpdates(ILogger logger)
             await Source("Microsoft Store", () => Task.FromResult<IEnumerable<ExtraUpdateDto>>(OperatingSystem.IsWindows() && WindowsProducts.Store() is { } s ? [s] : []));
             await Source("BIOS und Treiber", () => Task.FromResult<IEnumerable<ExtraUpdateDto>>(OperatingSystem.IsWindows() ? VendorUpdates.List() : []));
         }
-        return (items, notes);
+        return (items, notes, [.. compared]);
     }
 
     /// <summary>Führt einen Eintrag aus. Gibt die Fehlermeldung zurück oder null.</summary>

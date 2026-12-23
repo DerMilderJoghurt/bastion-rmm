@@ -302,6 +302,21 @@ public class RustDeskTests : IDisposable
     }
 
     [Fact]
+    public void Switched_off_at_the_device_stays_installed()
+    {
+        var rule = new RustDeskRule { Enabled = true, Official = true };
+        var row = new RustDeskDeviceEntity { Access = RustDeskRule.Off, Wanted = true };
+        Assert.Equal(RustDeskMode.Managed, RustDeskService.ModeFor(rule, RustDeskRule.Off, row));
+        row.Access = null; // global oder beim Kunden aus: wird entfernt
+        Assert.Equal(RustDeskMode.Off, RustDeskService.ModeFor(rule, RustDeskRule.Off, row));
+        row.Access = RustDeskRule.Off;
+        RustDeskService.Remove(row);
+        Assert.Equal(RustDeskMode.Off, RustDeskService.ModeFor(rule, RustDeskRule.Off, row));
+        RustDeskService.Install(row);
+        Assert.Equal(RustDeskMode.Managed, RustDeskService.ModeFor(rule, RustDeskRule.Off, row));
+    }
+
+    [Fact]
     public async Task Without_request_the_agent_only_looks()
     {
         // Eingeschaltet, aber auf dem Gerät nicht angefordert (ab 0.64.0).
@@ -340,7 +355,8 @@ public class RustDeskTests : IDisposable
         Assert.Equal((false, true, null), (row.Wanted, row.Removing, row.Secret));
         Assert.Null(service.InstallProblem(agent, row)); // Meinung geändert, bevor das Gerät online war
         Assert.NotNull(service.InstallProblem(agent, new() { State = RustDeskState.Present }));
-        Assert.NotNull(service.InstallProblem(agent, new() { Access = RustDeskRule.Off }));
+        // Der Zugriff am Gerät und die Installation hängen nicht zusammen (ab 0.68.3).
+        Assert.Null(service.InstallProblem(agent, new() { Access = RustDeskRule.Off }));
         agent.Site = null;
         Assert.NotNull(service.InstallProblem(agent, null)); // global aus
     }

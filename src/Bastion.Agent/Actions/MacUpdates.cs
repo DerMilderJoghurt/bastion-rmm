@@ -65,7 +65,7 @@ internal static partial class MacUpdates
     // ---------- Installierte Apps ----------
 
     /// <param name="Store">Aus dem App Store, der aktualisiert sie selbst.</param>
-    internal sealed record App(string Path, string Name, string? BundleId, string? Version, string? Build, string? Feed, bool Store, string? Cask);
+    internal sealed record App(string Path, string Name, string? BundleId, string? Version, string? Build, string? Feed, bool Store, string? Cask, string? SoftwareId = null);
 
     public static List<App> Apps()
         => MacSoftware.List().Where(s => s.Location is { } l && l.EndsWith(".app", StringComparison.OrdinalIgnoreCase)).Select(s =>
@@ -73,7 +73,7 @@ internal static partial class MacUpdates
             var info = PropertyList.ReadFile(Path.Combine(s.Location!, "Contents", "Info.plist"));
             string? Text(string key) => info?.GetValueOrDefault(key) as string;
             return new App(s.Location!, s.Name, Text("CFBundleIdentifier"), Text("CFBundleShortVersionString"), Text("CFBundleVersion"), Text("SUFeedURL"),
-                File.Exists(Path.Combine(s.Location!, "Contents", "_MASReceipt", "receipt")), s.Id.StartsWith("cask|", StringComparison.Ordinal) ? s.Id[5..] : null);
+                File.Exists(Path.Combine(s.Location!, "Contents", "_MASReceipt", "receipt")), s.Id.StartsWith("cask|", StringComparison.Ordinal) ? s.Id[5..] : null, s.Id);
         }).Where(a => a.BundleId?.StartsWith("com.apple.", StringComparison.Ordinal) != true).ToList();
 
     // ---------- Katalog von Homebrew ----------
@@ -157,14 +157,19 @@ internal static partial class MacUpdates
         return best;
     }
 
-    /// <param name="handled">Pfade der Apps, die schon eine andere Quelle meldet.</param>
-    public static async Task<List<ExtraUpdateDto>> AppsAsync(IReadOnlySet<string> brewOutdated, bool autoUpdate, List<string> notes)
+    /// <param name="compared">Bekommt die Kennungen aller Apps, deren neueste Version bekannt ist, auch der aktuellen.</param>
+    public static async Task<List<ExtraUpdateDto>> AppsAsync(IReadOnlySet<string> brewOutdated, List<string> notes, HashSet<string> compared)
     {
         var list = new List<ExtraUpdateDto>();
         using var http = new PublicFetch();
-        // Microsoft-Programme meldet Microsoft AutoUpdate, App-Store-Apps der App Store, was Homebrew schon als veraltet kennt, steht dort.
-        var apps = Apps().Where(a => !a.Store && !(autoUpdate && a.BundleId?.StartsWith("com.microsoft.", StringComparison.OrdinalIgnoreCase) == true)
-            && (a.Cask is null || !brewOutdated.Contains(a.Cask))).ToList();
+        // App-Store-Apps meldet der App Store, was Homebrew schon als veraltet kennt, steht dort.
+        var apps = Apps().Where(a => !a.Store && (a.Cask is null || !brewOutdated.Contains(a.Cask))).ToList();
+        // Word, Teams und Co. meldet Microsoft AutoUpdate. Edge gehört nicht dazu und wird wie jede andere App verglichen.
+        foreach (var app in apps.Where(a => MicrosoftAutoUpdate.Covers(a.Name)).ToList())
+        {
+            apps.Remove(app);
+            if (app.SoftwareId is { } id) compared.Add(id);
+        }
         ILookup<string, CatalogApp>? catalog = null;
         try { catalog = (await CatalogAsync(http)).ToLookup(c => c.File, StringComparer.OrdinalIgnoreCase); }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or IOException) { notes.Add("Der Katalog von Homebrew ist nicht erreichbar: " + ex.Message); }
@@ -174,10 +179,11 @@ internal static partial class MacUpdates
         {
             if (app.Cask is null && catalog is not null && Match(app, catalog) is { } entry)
             {
+                if (app.SoftwareId is { } id && LooseVersion.Comparable(entry.Version, app.Version)) compared.Add(id);
                 if (Outdated(app, entry))
                     list.Add(new ExtraUpdateDto("adopt:" + entry.Token, app.Name, "brewadopt", app.Version, entry.Version, brew && entry.Simple ? "adopt" : null,
                         !brew ? "Mit Homebrew ließe sich diese App über Bastion aktualisieren, es ist hier aber nicht installiert."
-                        : entry.Simple ? null : "Diese App bringt ein eigenes Installationsprogramm mit und lässt sich nicht übernehmen."));
+                        : entry.Simple ? null : "Diese App bringt ein eigenes Installationsprogramm mit und lässt sich nicht übernehmen.", App: app.SoftwareId));
                 continue;
             }
             if (app.Feed is not null) feeds.Add(app);
@@ -189,8 +195,10 @@ internal static partial class MacUpdates
             var app = feeds[i];
             try
             {
-                if (ParseAppcast(await http.GetAsync(app.Feed!, MaxFeed, TimeSpan.FromSeconds(15)), macos) is { } newest && LooseVersion.IsNewer(newest.Build, app.Build))
-                    found[i] = new ExtraUpdateDto("sparkle:" + app.BundleId, app.Name, "sparkle", app.Version ?? app.Build, newest.Shown, null, "Die App aktualisiert sich selbst, sobald sie am Mac geöffnet wird.");
+                if (ParseAppcast(await http.GetAsync(app.Feed!, MaxFeed, TimeSpan.FromSeconds(15)), macos) is not { } newest) return;
+                if (app.SoftwareId is { } id && LooseVersion.Comparable(newest.Build, app.Build)) lock (compared) compared.Add(id);
+                if (LooseVersion.IsNewer(newest.Build, app.Build))
+                    found[i] = new ExtraUpdateDto("sparkle:" + app.BundleId, app.Name, "sparkle", app.Version ?? app.Build, newest.Shown, null, "Die App aktualisiert sich selbst, sobald sie am Mac geöffnet wird.", App: app.SoftwareId);
             }
             // Eine einzelne App mit kaputter oder unerlaubter Adresse ist kein Fehler des Suchlaufs.
             catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or XmlException or IOException) { }
@@ -246,6 +254,12 @@ internal static partial class MicrosoftAutoUpdate
 
     public static bool Installed => OperatingSystem.IsMacOS() && File.Exists(Tool);
 
+    /// <summary>Hat die letzte Abfrage geklappt? Sonst ist über diese Programme nichts bekannt.</summary>
+    private static volatile bool _answered;
+
+    /// <summary>Meldet Microsoft AutoUpdate die Updates dieser App?</summary>
+    public static bool Covers(string app) => _answered && Installed && Known.Values.Any(k => k.File == app);
+
     [GeneratedRegex(@"\b\d+\.\d+(?:\.\d+)*\b")] private static partial Regex VersionText();
 
     /// <summary>
@@ -259,15 +273,18 @@ internal static partial class MicrosoftAutoUpdate
 
     public static async Task<List<AppVersionDto>> ScanAsync()
     {
+        _answered = false;
         if (!Installed) return [];
         var (file, args, _) = await CommandAsync(["--list"]);
         var (code, output) = await UnixPackages.RunAsync(file, args, TimeSpan.FromMinutes(3));
         if (code != 0) return [];
+        _answered = true;
         return Parse(output).Select(u =>
         {
             var (name, app) = Known[u.Id];
             var info = app is null ? null : PropertyList.ReadFile($"/Applications/{app}.app/Contents/Info.plist");
-            return new AppVersionDto(name, u.Id, info?.GetValueOrDefault("CFBundleShortVersionString") as string ?? "", u.Version ?? "neuere Version", "mau");
+            // Der Dateiname ist auch der Name in der Software-Liste, darüber findet sie das Update.
+            return new AppVersionDto(app ?? name, u.Id, info?.GetValueOrDefault("CFBundleShortVersionString") as string ?? "", u.Version ?? "neuere Version", "mau");
         }).ToList();
     }
 
