@@ -14,7 +14,7 @@ namespace Bastion.Agent.Remote.Windows;
 [SupportedOSPlatform("windows")]
 public sealed class WindowsSessionLauncher : IHelperLauncher
 {
-    public IHelperProcess Launch(string pipeName, uint? targetSession = null)
+    public IHelperProcess Launch(string pipeName, uint? targetSession = null, bool background = false)
     {
         var sessionId = targetSession ?? Native.WTSGetActiveConsoleSessionId();
         if (sessionId == Native.NoConsoleSession)
@@ -24,6 +24,7 @@ public sealed class WindowsSessionLauncher : IHelperLauncher
 
         var (file, prefix) = ChildProcessLauncher.SelfCommand();
         var args = prefix.Append(DesktopHelper.Command).Append("--pipe").Append(pipeName);
+        if (background) args = args.Append(DesktopHelper.BackgroundArgument);
         var commandLine = string.Join(' ', new[] { file }.Concat(args).Select(Quote));
 
         if (!Native.OpenProcessToken(Native.GetCurrentProcess(),
@@ -64,9 +65,10 @@ public sealed class WindowsSessionLauncher : IHelperLauncher
     }
 
     /// <summary>Ein Programm sichtbar als SYSTEM in der aktiven Konsolensitzung starten (z. B. vmconnect für die VM-Konsole).</summary>
-    public static void StartVisible(string file, string commandLine)
+    /// <param name="session">Andere Sitzung als die am Bildschirm des Geräts.</param>
+    public static void StartVisible(string file, string commandLine, uint? session = null, string desktop = @"winsta0\default")
     {
-        var sessionId = Native.WTSGetActiveConsoleSessionId();
+        var sessionId = session ?? Native.WTSGetActiveConsoleSessionId();
         if (sessionId == Native.NoConsoleSession)
             throw new InvalidOperationException("Keine aktive Konsolensitzung (kein Bildschirm angeschlossen?).");
         if (!Native.OpenProcessToken(Native.GetCurrentProcess(),
@@ -81,7 +83,7 @@ public sealed class WindowsSessionLauncher : IHelperLauncher
             {
                 if (!Native.SetTokenInformation(primary, Native.TokenSessionId, ref sessionId, sizeof(uint)))
                     throw new Win32Exception();
-                var startup = new Native.STARTUPINFO { cb = Marshal.SizeOf<Native.STARTUPINFO>(), lpDesktop = @"winsta0\default" };
+                var startup = new Native.STARTUPINFO { cb = Marshal.SizeOf<Native.STARTUPINFO>(), lpDesktop = desktop };
                 if (!Native.CreateProcessAsUser(primary, file, commandLine, IntPtr.Zero, IntPtr.Zero, false,
                         0, IntPtr.Zero, Path.GetDirectoryName(file), ref startup, out var info))
                     throw new Win32Exception();

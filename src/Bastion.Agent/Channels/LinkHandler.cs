@@ -4,6 +4,7 @@ using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
+using Bastion.Agent.Platform;
 using Bastion.Agent.Remote.Windows;
 using Microsoft.Win32;
 
@@ -74,7 +75,7 @@ public sealed class LinkHandler(OwnComputer ownComputer, ILogger<LinkHandler> lo
     {
         if (!OperatingSystem.IsWindows() || RuntimeInformation.OSArchitecture != Architecture.X64) return false;
         using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
-        return string.Equals(key?.GetValue("InstallationType") as string, "Client", StringComparison.OrdinalIgnoreCase);
+        return string.Equals(key?.Text("InstallationType"), "Client", StringComparison.OrdinalIgnoreCase);
     }
 
     internal static async Task<string?> ReadLinkAsync(Stream stream, CancellationToken ct)
@@ -163,7 +164,7 @@ public sealed class LinkHandler(OwnComputer ownComputer, ILogger<LinkHandler> lo
     private static string? CurrentCommand()
     {
         using var key = Registry.LocalMachine.OpenSubKey(SchemeKey + @"\shell\open\command");
-        return key?.GetValue("") as string is { Length: > 0 } s ? s : null;
+        return key?.Text("") is { Length: > 0 } s ? s : null;
     }
 
     internal static bool IsAgent(string command) => command.Contains(@"\bastion-agent.exe", StringComparison.OrdinalIgnoreCase);

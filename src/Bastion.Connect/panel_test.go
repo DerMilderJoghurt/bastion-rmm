@@ -28,6 +28,8 @@ func (h *fakeHost) pasteText(f func(string)) { f(h.copied) }
 func (h *fakeHost) launch(tool string) error { h.launched = tool; return nil }
 func (h *fakeHost) reveal(path string) error { h.launched = path; return nil }
 func (h *fakeHost) saveLook(bool, bool)      {}
+func (h *fakeHost) active() (bool, bool)     { return true, true }
+func (h *fakeHost) raise()                   {}
 
 const sampleState = `{"quit":false,"program":"x","sections":["device","hardware","software","search","tools","updates","remote","vpn"],"canInstall":true,"company":"Beispiel GmbH","color":"","version":"0.53.0",
 "host":"PC-01","online":true,"inventory":"2026-01-05T08:10:00Z","updates":{"scanned":"2026-01-05T07:00:00Z","pending":2,"job":null,"progress":0,"error":null,"reboot":true},

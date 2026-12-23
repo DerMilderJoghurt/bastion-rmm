@@ -33,6 +33,7 @@ type macApp struct {
 	panel        *macPanel
 	panelOffered bool // geschützt durch mu
 	program      os.FileInfo
+	only         bool // eigenes Fenster nur mit dem Chat, ohne Symbol in der Menüleiste
 }
 
 var app *macApp
@@ -61,11 +62,19 @@ func loadAppKit() bool {
 	return true
 }
 
-func runApp() {
+func runApp() { runMac(false) }
+
+// runChatWindow zeigt nur den Chat. Er gehört dem Benutzer und braucht kein eingeschaltetes Agent-Fenster.
+func runChatWindow() int {
+	runMac(true)
+	return 0
+}
+
+func runMac(only bool) {
 	if !loadAppKit() {
 		return
 	}
-	app = &macApp{known: map[int]time.Time{}, last: time.Now().Add(80 * time.Second)}
+	app = &macApp{only: only, known: map[int]time.Time{}, last: time.Now().Add(80 * time.Second)}
 	cls, err := objc.RegisterClass("BastionConnectApp", objc.GetClass("NSObject"), nil, nil, []objc.MethodDef{
 		{Cmd: sel("application:openURLs:"), Fn: func(self objc.ID, _ objc.SEL, application, urls objc.ID) { app.openURLs(urls) }},
 		{Cmd: sel("bastionClick:"), Fn: func(self objc.ID, _ objc.SEL, sender objc.ID) { app.click(objc.Send[int](sender, sel("tag"))) }},
@@ -74,6 +83,11 @@ func runApp() {
 		{Cmd: sel("bastionPosted:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { app.panel.posted() }},
 		{Cmd: sel("windowDidResize:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { app.panel.invalidate() }},
 		{Cmd: sel("windowDidChangeBackingProperties:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { app.panel.invalidate() }},
+		{Cmd: sel("windowWillClose:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
+			if app.only {
+				app.later("bastionQuit:")
+			}
+		}},
 		{Cmd: sel("bastionQuit:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
 			class("NSApplication").Send(sel("sharedApplication")).Send(sel("terminate:"), objc.ID(0))
 		}},
@@ -87,12 +101,18 @@ func runApp() {
 	objc.Send[bool](application, sel("setActivationPolicy:"), 1) // nur in der Menüleiste, nicht im Dock
 	app.target = objc.ID(cls).Send(sel("new"))
 	application.Send(sel("setDelegate:"), app.target)
-	app.addItem()
+	if !only {
+		app.addItem()
+	}
 	app.watcher = newWatcher(dialStatus, func() { app.later("bastionRefresh:") })
 	app.panel = newMacPanel(app)
 	app.panel.watch = app.watcher
-	app.refresh()
-	go app.watch()
+	if only {
+		app.panel.mode, app.panel.section = "chat", "chat"
+	} else {
+		app.refresh()
+		go app.watch()
+	}
 	go app.panel.follow()
 	pool.Send(sel("drain"))
 	application.Send(sel("run"))
@@ -197,6 +217,9 @@ func (a *macApp) refresh() {
 }
 
 func (a *macApp) showMenu() {
+	if a.only {
+		return
+	}
 	list := a.watcher.list()
 	items, tip := trayMenu(list), trayTip(list)
 	if a.panel.offered {

@@ -59,7 +59,7 @@ public static class ShutdownWatcher
     {
         var psi = new ProcessStartInfo(file) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         foreach (var a in args) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException($"{file} ließ sich nicht starten.");
+        using var p = Bastion.Agent.Actions.VerboseLog.Start(psi) ?? throw new InvalidOperationException($"{file} ließ sich nicht starten.");
         return await p.StandardOutput.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(3));
     }
 }

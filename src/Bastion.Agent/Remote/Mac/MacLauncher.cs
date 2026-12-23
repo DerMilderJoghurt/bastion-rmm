@@ -20,7 +20,7 @@ public sealed class MacLauncher(ILogger<MacLauncher> logger) : IHelperLauncher
     private readonly Lock _gate = new();
     private bool _unpacked;
 
-    public IHelperProcess Launch(string pipeName, uint? sessionId = null)
+    public IHelperProcess Launch(string pipeName, uint? sessionId = null, bool background = false)
     {
         if (MacConsole.User() is not { } uid) throw new NobodyThereException();
         lock (_gate) Prepare();

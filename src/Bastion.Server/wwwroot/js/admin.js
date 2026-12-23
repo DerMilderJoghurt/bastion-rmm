@@ -78,6 +78,9 @@
             const name = el('td');
             name.append(el('span', 'sw-name', u.name));
             if (u.source === 'pve') name.append(' ', el('span', 'badge brand', 'Proxmox'));
+            // Dieses Konto verwaltet Bastion. Ein Kennwort von Hand würde beim nächsten Wechsel ohnehin überschrieben.
+            const managed = mode === 'local' && window.bastionAdminAccount && u.name.toLowerCase() === window.bastionAdminAccount.toLowerCase();
+            if (managed) name.append(' ', el('span', 'badge brand', 'Bastion'));
             if (u.builtIn) name.append(' ', el('span', 'badge warn', 'Built-in'));
             if (u.neverExpires) name.append(' ', el('span', 'badge', 'Kennwort läuft nie ab'));
             if (u.description) name.title = u.description;
@@ -88,13 +91,15 @@
             if (u.admin) admin.append(el('span', 'badge brand', mode === 'ad' ? 'Domänen-Admin' : 'Admin')); else admin.textContent = '—';
             const act = el('td', 'live-actions');
             const pve = u.source === 'pve';
-            if (can.password && (!pve || u.name.endsWith('@pve'))) act.append(iconButton('Kennwort zurücksetzen', Icons.key, () => openDialog('password', u)));
-            if (mode === 'ad' && can.password && u.locked) act.append(iconButton('Entsperren', Icons.unlock, () => userOp(u, 'unlock')));
-            if (mode === 'local' && can.manage && !pve && !(u.builtIn && os !== 'windows'))
-                act.append(iconButton(u.admin ? 'Admin-Rechte entziehen' : 'Admin-Rechte geben', Icons.crown, () => userOp(u, 'admin', { admin: u.admin ? 'false' : 'true' }), u.admin ? 'on' : ''));
-            if ((can.manage || (mode === 'ad' && can.password)) && !(pve && u.builtIn))
-                act.append(u.enabled ? iconButton('Deaktivieren', Icons.stop, () => userOp(u, 'disable'), 'danger') : iconButton('Aktivieren', Icons.start, () => userOp(u, 'enable')));
-            if (mode === 'local' && can.manage && !u.builtIn) act.append(iconButton('Löschen', Icons.trash, () => userOp(u, 'delete'), 'danger'));
+            if (!managed) {
+                if (can.password && (!pve || u.name.endsWith('@pve'))) act.append(iconButton('Kennwort zurücksetzen', Icons.key, () => openDialog('password', u)));
+                if (mode === 'ad' && can.password && u.locked) act.append(iconButton('Entsperren', Icons.unlock, () => userOp(u, 'unlock')));
+                if (mode === 'local' && can.manage && !pve && !(u.builtIn && os !== 'windows'))
+                    act.append(iconButton(u.admin ? 'Admin-Rechte entziehen' : 'Admin-Rechte geben', Icons.crown, () => userOp(u, 'admin', { admin: u.admin ? 'false' : 'true' }), u.admin ? 'on' : ''));
+                if ((can.manage || (mode === 'ad' && can.password)) && !(pve && u.builtIn))
+                    act.append(u.enabled ? iconButton('Deaktivieren', Icons.stop, () => userOp(u, 'disable'), 'danger') : iconButton('Aktivieren', Icons.start, () => userOp(u, 'enable')));
+                if (mode === 'local' && can.manage && !u.builtIn) act.append(iconButton('Löschen', Icons.trash, () => userOp(u, 'delete'), 'danger'));
+            }
             tr.append(name, td(u.fullName, 'muted'));
             if (mode === 'ad') tr.append(td(u.container, 'muted fine'));
             tr.append(status, admin, td(fmtDate(u.passwordChanged), 'muted'), td(fmtTime(u.lastLogon), 'muted'), act);
@@ -387,6 +392,7 @@
     if (kind === 'users') {
         $('[data-live-filter]').addEventListener('input', render);
         $('[data-users-filter]').addEventListener('change', render);
+        document.addEventListener('bastion:admin-account', () => { if (users.length) render(); });
         loadUsers();
     } else {
         $('[data-upd-scan]').addEventListener('click', () => updateOp('scan'));

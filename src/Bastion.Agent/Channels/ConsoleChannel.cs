@@ -90,7 +90,7 @@ public sealed partial class ConsoleChannel(ChannelSocket socket, string? option,
         var psi = new ProcessStartInfo(Pvesh) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, StandardOutputEncoding = Encoding.UTF8 };
         foreach (var a in args) psi.ArgumentList.Add(a);
         psi.Environment["LC_ALL"] = "C";
-        using var p = Process.Start(psi)!;
+        using var p = Bastion.Agent.Actions.VerboseLog.Start(psi)!;
         var output = p.StandardOutput.ReadToEndAsync();
         var error = p.StandardError.ReadToEndAsync();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));

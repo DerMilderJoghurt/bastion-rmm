@@ -19,7 +19,7 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
     public static readonly IReadOnlyList<int> Choices = [1, 3, 6, 12, 24, 0];
     public const int DefaultHours = 6;
     /// <summary>So viele Monate zurück merkt sich Bastion die KB-Nummern von Microsoft. Ältere Lücken stehen in den übrigen Quellen.</summary>
-    internal const int MicrosoftMonths = 12;
+    internal const int MicrosoftMonths = 48;
     private const int FirstYear = 2002;
     private static readonly TimeSpan Check = TimeSpan.FromMinutes(10), Retry = TimeSpan.FromHours(1);
 

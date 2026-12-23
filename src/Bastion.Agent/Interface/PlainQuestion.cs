@@ -46,7 +46,7 @@ internal static class PlainQuestion
 
     private static async Task<(int Code, string Output)?> RunAsync(string file, string[] args, CancellationToken ct)
     {
-        using var p = Process.Start(new ProcessStartInfo(file, args) { RedirectStandardOutput = true, RedirectStandardError = true })!;
+        using var p = Bastion.Agent.Actions.VerboseLog.Start(new ProcessStartInfo(file, args) { RedirectStandardOutput = true, RedirectStandardError = true })!;
         _ = p.StandardError.ReadToEndAsync(CancellationToken.None);
         try
         {

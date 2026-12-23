@@ -42,6 +42,8 @@
     let connectedAt = 0;
     let displayInfo = null;
     const pressed = new Map();
+    /** Hintergrundmodus (background.js): gleiche Übertragung, aber eigene Leiste, Meldungen und eigenes Beenden. */
+    let background = null;
 
     // ---- Einstellungen (ab 0.64.0 im Profil, vorher nur im Browser) ----
     const StoreKey = 'bastion-remote-settings';
@@ -297,6 +299,7 @@
                 }
                 showOverlay('');
                 setState('Verbunden', 'online');
+                background?.connected();
                 if (!connectedAt) connectedAt = Date.now();
                 break;
             }
@@ -330,6 +333,8 @@
                 if (list) applySessions(list);
                 break;
             }
+            default:
+                background?.receive(view.getUint8(0), () => decodeText(data), () => decodeJson(data));
         }
     }
 
@@ -439,6 +444,7 @@
             shortcuts.update?.();
             connectedAt = 0;
             setState('Getrennt', '');
+            if (background) { showOverlay(''); if (!closedByUser) background.disconnected(ev.reason, Date.now() - lastStatus.at < 3000 ? lastStatus.text : ''); return; }
             // Hat das Gerät gerade noch gesagt, warum Schluss ist, bleibt das stehen.
             if (!closedByUser && Date.now() - lastStatus.at > 3000)
                 showOverlay(ev.reason ? `Verbindung beendet: ${ev.reason}` : 'Verbindung beendet. Über die Geräteseite neu starten.');
@@ -575,6 +581,18 @@
         if (!isPaste) ev.preventDefault();
         pressed.set(ev.code, code);
         const sync = set('clipboard')?.checked && displayInfo?.canClipboard;
+        if (isPaste && background) {
+            // Die Zwischenablage am Gerät gehört dem Benutzer dort. Deshalb wird der Text eingetippt, vorher Strg loslassen.
+            const got = new Promise(resolve => { pasteWaiter = resolve; setTimeout(() => resolve(null), 250); }).finally(() => { pasteWaiter = null; });
+            queue(async () => {
+                const clip = await got;
+                if (clip?.files) { background.files(clip.files); return; }
+                const text = clip ? clip.text : await localClipboard();
+                for (const c of ['ControlLeft', 'ControlRight', 'MetaLeft', 'MetaRight']) if (pressed.has(c)) key(pressed.get(c), false);
+                if (text) sendText(T.TypeText, text);
+            });
+            return;
+        }
         if (isPaste && (sync || window.bastionRemoteFiles?.canUpload)) {
             const got = new Promise(resolve => {
                 pasteWaiter = resolve;
@@ -640,7 +658,7 @@
             input.select();
         });
         textDialog.querySelector('[data-close]').addEventListener('click', () => textDialog.close());
-        textDialog.querySelector('[data-remote-text-clip]').addEventListener('click', () => {
+        textDialog.querySelector('[data-remote-text-clip]')?.addEventListener('click', () => {
             if (!input.value) return;
             sendText(T.ClipboardSet, input.value);
             textDialog.close();
@@ -758,7 +776,8 @@
         try { await window.top.navigator.keyboard?.lock?.(); } catch { }
         canvas.focus();
     });
-    $('[data-remote-close]').addEventListener('click', () => {
+    $('[data-remote-close]').addEventListener('click', async () => {
+        if (background && !await background.end()) return;
         closedByUser = true;
         ws?.close(1000, 'Vom Benutzer beendet');
         leave();
@@ -784,5 +803,10 @@
     // pagehide statt beforeunload: Bricht der Benutzer das Verlassen der Seite ab, läuft die Fernwartung weiter.
     window.addEventListener('pagehide', () => { closedByUser = true; ws?.close(1000); });
 
+    background = window.bastionBackground?.({
+        root, stage, canvas, toast, setState, showOverlay, send, simple, msg,
+        /** Seite neu verbinden: Die alte Sitzung ist damit zu Ende. */
+        restart(form) { closedByUser = true; ws?.close(1000); form.submit(); },
+    }) ?? null;
     connect();
 })();

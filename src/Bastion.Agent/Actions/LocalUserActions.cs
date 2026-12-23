@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Bastion.Agent.Platform;
 using Bastion.Shared.Contracts;
 
 namespace Bastion.Agent.Actions;
@@ -22,6 +23,7 @@ public static partial class LocalUserActions
     [GeneratedRegex(@"^[^""/\\\[\]:;|=,+*?<>@\x00-\x1f]{1,64}$")] private static partial Regex AdName();
     // Proxmox-Benutzer: name@realm.
     [GeneratedRegex(@"^[A-Za-z0-9._-]{1,64}@[A-Za-z0-9._-]{1,32}$")] private static partial Regex PveName();
+    internal static bool IsWindowsName(string name) => WindowsName().IsMatch(name) && name.Trim('.', ' ').Length > 0;
     public static readonly string[] PveOps = ["password", "enable", "disable", "delete"];
     private const string Pvesh = "/usr/bin/pvesh";
 
@@ -65,7 +67,7 @@ public static partial class LocalUserActions
     {
         if (!OperatingSystem.IsWindows()) return false;
         using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\ProductOptions");
-        return k?.GetValue("ProductType") is string t && t.Equals("LanmanNT", StringComparison.OrdinalIgnoreCase);
+        return k?.Text("ProductType") is string t && t.Equals("LanmanNT", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>„OU=Vertrieb,OU=Firma,DC=example,DC=local“ → „Firma/Vertrieb“ (ohne den Benutzer selbst).</summary>
@@ -432,7 +434,7 @@ public static partial class LocalUserActions
             var psi = new ProcessStartInfo(file) { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = input is not null, UseShellExecute = false };
             foreach (var a in args) psi.ArgumentList.Add(a);
             psi.Environment["LC_ALL"] = "C";
-            using var p = Process.Start(psi)!;
+            using var p = VerboseLog.Start(psi)!;
             if (input is not null) { p.StandardInput.Write(input); p.StandardInput.Close(); }
             var output = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
             p.WaitForExit(30_000);

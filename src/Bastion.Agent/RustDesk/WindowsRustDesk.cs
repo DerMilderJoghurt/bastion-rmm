@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Management;
 using System.Runtime.Versioning;
+using Bastion.Agent.Platform;
 using Microsoft.Win32;
 
 namespace Bastion.Agent.RustDesk;
@@ -27,7 +28,7 @@ public sealed class WindowsRustDesk(ILogger logger) : RustDeskProgram(logger)
     private static string? InstallLocation()
     {
         using var key = Registry.LocalMachine.OpenSubKey(UninstallKey);
-        return key?.GetValue("InstallLocation") as string;
+        return key?.Text("InstallLocation");
     }
 
     [SupportedOSPlatform("windows")]
@@ -50,7 +51,7 @@ public sealed class WindowsRustDesk(ILogger logger) : RustDeskProgram(logger)
     {
         using var searcher = new ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process WHERE Name = 'rustdesk.exe'");
         using var found = searcher.Get();
-        return found.Cast<ManagementObject>().Select(p => p["CommandLine"] as string).OfType<string>().ToList();
+        return found.Cast<ManagementObject>().Select(p => p.Text("CommandLine")).OfType<string>().ToList();
     }
 
     public override async Task InstallAsync(string file, CancellationToken ct)

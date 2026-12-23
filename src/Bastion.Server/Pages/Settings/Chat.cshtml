@@ -1,0 +1,80 @@
+@page "/settings/chat"
+@model Bastion.Server.Pages.Settings.ChatModel
+@using Bastion.Server.Agents
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Chat";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    var customerView = new ViewDataDictionary(ViewData) { ["ChatScope"] = "customer" };
+    var globalView = new ViewDataDictionary(ViewData) { ["WindowOff"] = Model.WindowOff };
+}
+<div class="page-head"><div><h1>Chat</h1>
+    <p class="summary">Schreiben mit den Benutzern am Gerät. Alles läuft über den Agent, ohne fremden Dienst.</p></div></div>
+
+@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+
+<section class="card block">
+    <h2 class="block-title">Globaler Standard</h2>
+    <form method="post" data-ui-form data-draft="regel" data-chat-form data-days="@Model.Global.Days">
+        <partial name="_ChatRule" model="Model.Global" view-data="globalView" />
+        <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
+    </form>
+</section>
+
+<section class="card block">
+    <h2 class="block-title">Kunden mit eigener Regel</h2>
+    @if (Model.Rows.Count > 0)
+    {
+        <div class="table-scroll">
+            <table class="devices dev-table" data-paged="chat-customers" data-sortable data-no-rowclick>
+                <thead><tr><th data-sort>Kunde</th><th data-sort>Chat</th><th data-sort>Benutzer schreiben selbst</th><th data-sort data-num>Aufbewahrung</th><th class="num" aria-label="Aktionen"></th></tr></thead>
+                <tbody>
+                @foreach (var c in Model.Rows)
+                {
+                    <tr data-ui-row data-scope="customer" data-id="@c.Id" data-name="@c.Name" data-own="1" data-rule="@c.Rule.Json()">
+                        <td data-filter="@c.Name"><button type="button" class="link-button" data-row-link data-ui-edit>@c.Name</button></td>
+                        <td data-filter="@(c.Rule.Enabled ? "An" : "Aus")"><span class="badge @(c.Rule.Enabled ? "ok" : "outline")">@(c.Rule.Enabled ? "An" : "Aus")</span></td>
+                        <td data-filter="@(c.Rule is { Enabled: true, SelfWrite: true } ? "Ja" : "Nein")">@if (c.Rule is { Enabled: true, SelfWrite: true }) { <span class="badge ok">Ja</span> } else { <span class="muted">Nein</span> }</td>
+                        <td data-value="@(c.Rule.Days == 0 ? 100000 : c.Rule.Days)" data-filter="@LogRetention.Text(c.Rule.Days)">@LogRetention.Text(c.Rule.Days)</td>
+                        <td class="num ui-row-actions">
+                            <button type="button" class="icon-button" data-ui-edit aria-label="Regel für @c.Name bearbeiten" data-tip="Bearbeiten">@Html.Raw(Ico("M4 20h4L19 9l-4-4L4 16zM14 6l4 4"))</button>
+                            <form method="post" asp-page-handler="Scope" data-ask="Eigene Regel von „@c.Name“ entfernen? Dann gilt dort der globale Standard, auch bei der Aufbewahrung.">
+                                <input type="hidden" name="id" value="@c.Id" /><input type="hidden" name="own" value="false" />
+                                <button type="submit" class="icon-button danger" aria-label="Regel für @c.Name entfernen" data-tip="Entfernen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button>
+                            </form>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+    else { <p class="muted">Kein Kunde weicht vom globalen Standard ab.</p> }
+    <div class="ui-add">
+        <select class="select" data-ui-add aria-label="Kunden hinzufügen" disabled="@(Model.Available.Count == 0)">
+            <option value="">Kunde hinzufügen …</option>
+            @foreach (var c in Model.Available) { <option value="@c.Id" data-scope="customer" data-id="@c.Id" data-name="@c.Name" data-own="1" data-rule="@((Model.Global with { Enabled = true }).Json())">@c.Name</option> }
+        </select>
+    </div>
+</section>
+
+<dialog class="modal ui-dialog" data-ui-dialog aria-labelledby="chat-rule-title">
+    <form method="post" asp-page-handler="Scope" class="modal-body" data-ui-form data-chat-form>
+        <div class="modal-head">
+            <h2 id="chat-rule-title">Chat: <span data-ui-name></span></h2>
+            <button type="button" class="icon-button" data-close aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button>
+        </div>
+        <input type="hidden" name="scope" value="customer" />
+        <input type="hidden" name="id" value="" />
+        <div hidden><div data-ui-mode><input type="radio" name="own" value="false" /><input type="radio" name="own" value="true" checked /><span data-ui-from></span></div></div>
+        <fieldset class="ui-own" data-ui-own>
+            <partial name="_ChatRule" model="Model.Global" view-data="customerView" />
+        </fieldset>
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-close>Abbrechen</button>
+            <button type="submit" class="button">Speichern</button>
+        </div>
+    </form>
+</dialog>
+<script src="~/js/agent-interface.js" asp-append-version="true"></script>
+<script src="~/js/chat-settings.js" asp-append-version="true"></script>

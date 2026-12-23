@@ -91,7 +91,7 @@ public static class PlatformInfoFactory
 
     internal static string? Clean(string? value)
     {
-        value = value?.Trim().Trim('\0').Trim();
+        value = CleanText.Of(value)?.Trim();
         if (string.IsNullOrEmpty(value)) return null;
         // Typische Platzhalter aus BIOS/DMI ignorieren.
         string[] junk = ["To Be Filled By O.E.M.", "Default string", "System Serial Number", "System Product Name", "None", "0", "Not Specified"];

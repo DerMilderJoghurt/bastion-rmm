@@ -4,6 +4,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Text.Json;
 using Bastion.Agent.Remote.Windows;
 using Bastion.Shared.Contracts;
 
@@ -13,17 +14,18 @@ namespace Bastion.Agent.Actions;
 public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> logger, ProcessActions processes, UpdateManager updates,
     Bastion.Agent.Channels.OwnComputer ownComputer, Bastion.Agent.Discovery.NetworkScanner scanner, Bastion.Agent.Discovery.NetworkDevices networkDevices,
     FirewallActions firewall, Bastion.Agent.Updates.PackageSetup packages, Bastion.Agent.Network.SpeedTest speedTest,
-    ProgramFinder programFinder)
+    ProgramFinder programFinder, Bastion.Agent.Remote.Background.BackgroundHost background, AdminAccountActions adminAccount)
 {
     public const int MaxMessageChars = 1000;
     public const int MaxDelaySeconds = 24 * 3600;
 
     public async Task<AgentActionResult> RunAsync(AgentActionRequest request)
     {
+        // Was eine offene Seite alle paar Sekunden abfragt, steht nur im ausführlichen Log.
+        var (level, what, clock) = (ActionLog.IsPolling(request) ? LogLevel.Trace : LogLevel.Information, ActionLog.Describe(request), Stopwatch.StartNew());
         try
         {
-            // Den Stand von BitLocker und Netzwerkscan fragt die offene Seite alle paar Sekunden ab, Netzwerkgeräte prüft der Server jede Minute.
-            logger.Log(request.Kind is AgentActions.BitLockerStatus or AgentActions.NetDevice || request.Kind is AgentActions.NetScan or AgentActions.SpeedTest or AgentActions.VulnScan && Arg(request.Args, "op") == "state" ? LogLevel.Trace : LogLevel.Information, "Auftrag {Kind} von {User}", request.Kind, request.RequestedBy);
+            logger.Log(level is LogLevel.Trace ? LogLevel.Trace : LogLevel.Debug, "Auftrag {What} von {User} beginnt", what, request.RequestedBy);
             var result = request.Kind switch
             {
                 AgentActions.Restart => await PowerAsync(restart: true, request.Args),
@@ -32,6 +34,7 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.TimeZone => await TimeZoneAsync(request.Args),
                 AgentActions.WakeOnLan => await WakeOnLanAsync(request.Args),
                 AgentActions.Log => Log(request.Args),
+                AgentActions.LogVerbose => Verbose(request),
                 AgentActions.EventLogs => OperatingSystem.IsWindows() ? EventLogActions.ListLogs() : NotWindows,
                 AgentActions.Events => OperatingSystem.IsWindows() ? EventLogActions.Query(request.Args) : NotWindows,
                 AgentActions.RegistryList => OperatingSystem.IsWindows() ? RegistryActions.List(Arg(request.Args, "path"), Arg(request.Args, "user")) : NotWindows,
@@ -52,11 +55,14 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.AutostartAction => await Autostart.AutostartActions.RunAsync(request.Args),
                 AgentActions.SpeedTest => speedTest.Action(request.Args),
                 AgentActions.VulnScan => programFinder.Action(request.Args),
+                AgentActions.AdminAccount => await adminAccount.RunAsync(request.Args),
+                AgentActions.BackgroundRun => await background.LaunchAsync(request.Args),
                 AgentActions.Roles => await RolesActions.ListAsync(),
                 AgentActions.HyperVList => await HyperVActions.ListAsync(),
                 AgentActions.HyperVDetail => await HyperVActions.DetailAsync(request.Args),
                 AgentActions.HyperVAction => await HyperVActions.ActionAsync(request.Args),
                 AgentActions.HyperVConsole => HyperVActions.Console(request.Args),
+                AgentActions.ChatPeople => new(true, "", JsonSerializer.Serialize(Bastion.Agent.Interface.SessionPeople.List(), JsonSerializerOptions.Web)),
                 AgentActions.TerminalSessions => OperatingSystem.IsWindows() ? TerminalSessionActions.List() : NotWindows,
                 AgentActions.TerminalLogoff => OperatingSystem.IsWindows() ? await TerminalSessionActions.LogoffAsync(request.Args) : NotWindows,
                 AgentActions.DockerList => await DockerActions.ListAsync(),
@@ -81,12 +87,13 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.ConnectOpen => await ownComputer.OpenAsync(request.Args),
                 _ => new AgentActionResult(false, "Diesen Auftrag kennt der Agent nicht. Ist er aktuell?"),
             };
+            logger.Log(result.Ok ? level : LogLevel.Information, "Auftrag {What} von {User}: {Result}, {Seconds:0.0} s", what, request.RequestedBy, ActionLog.Result(request, result), clock.Elapsed.TotalSeconds);
             if (result.Ok) log.Resolve(nameof(AgentActionRunner), request.Kind);
             return result;
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Auftrag {Kind} fehlgeschlagen", request.Kind);
+            logger.LogWarning(ex, "Auftrag {Kind} fehlgeschlagen ({What} von {User}, {Seconds:0.0} s)", request.Kind, what, request.RequestedBy, clock.Elapsed.TotalSeconds);
             return new AgentActionResult(false, $"Fehlgeschlagen: {ex.Message}");
         }
     }
@@ -147,7 +154,7 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
         {
             var psi = Tool("/usr/bin/wall");
             psi.RedirectStandardInput = true;
-            using var p = Process.Start(psi) ?? throw new InvalidOperationException("wall ließ sich nicht starten.");
+            using var p = VerboseLog.Start(psi) ?? throw new InvalidOperationException("wall ließ sich nicht starten.");
             await p.StandardInput.WriteAsync($"{title}\n\n{text}\n");
             p.StandardInput.Close();
             await p.WaitForExitAsync();
@@ -258,12 +265,29 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
     private AgentActionResult Log(IReadOnlyDictionary<string, string> args)
     {
         var lines = int.TryParse(Arg(args, "lines"), out var n) ? Math.Clamp(n, 10, LogBuffer.MaxLines) : 500;
+        // Ab 0.74.0: in Teilen, von hinten nach vorn, auf Wunsch nur Zeilen mit einem Suchwort.
+        if (Arg(args, "page") == "1")
+        {
+            var page = log.Page(lines, Arg(args, "level"), Arg(args, "q"), Arg(args, "cursor"), AgentActions.MaxLogChars);
+            return new AgentActionResult(true, "", System.Text.Json.JsonSerializer.Serialize(page, System.Text.Json.JsonSerializerOptions.Web));
+        }
         var tail = log.Tail(lines, Arg(args, "level"));
         var text = string.Join('\n', tail);
         // Antwort muss in eine SignalR-Nachricht passen: notfalls nur das Ende schicken.
-        var max = lines > LogBuffer.Capacity ? AgentActions.MaxLogChars : AgentActions.MaxOutputChars;
+        var max = lines > 2000 ? AgentActions.MaxLogChars : AgentActions.MaxOutputChars;
         if (text.Length > max) text = text[(text.IndexOf('\n', text.Length - max) + 1)..];
         return new AgentActionResult(true, tail.Count == 1 ? "1 Zeile." : $"{text.AsSpan().Count('\n') + (tail.Count > 0 ? 1 : 0)} Zeilen.", text);
+    }
+
+    private AgentActionResult Verbose(AgentActionRequest request)
+    {
+        if (Arg(request.Args, "on") is var on && on is ("1" or "0"))
+        {
+            VerboseLog.Set(on == "1");
+            if (VerboseLog.Until is { } until) logger.LogInformation("Ausführliches Log eingeschaltet von {User}, bis {Until:dd.MM.yyyy HH:mm}", request.RequestedBy, until.ToLocalTime());
+            else logger.LogInformation("Ausführliches Log ausgeschaltet von {User}", request.RequestedBy);
+        }
+        return new AgentActionResult(true, "", VerboseLog.Until?.ToString("O") ?? "");
     }
 
     // ---- Hilfen ----
@@ -277,7 +301,7 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
     private static async Task RunToolAsync(ProcessStartInfo psi)
     {
         if (!File.Exists(psi.FileName)) throw new InvalidOperationException($"{Path.GetFileName(psi.FileName)} fehlt auf dem Gerät.");
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException($"{psi.FileName} ließ sich nicht starten.");
+        using var p = VerboseLog.Start(psi) ?? throw new InvalidOperationException($"{psi.FileName} ließ sich nicht starten.");
         var stderr = p.StandardError.ReadToEndAsync();
         var stdout = p.StandardOutput.ReadToEndAsync();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));

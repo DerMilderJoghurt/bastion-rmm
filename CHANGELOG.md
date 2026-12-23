@@ -3,6 +3,40 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.70.0] - 2026-12-23
+
+Agent-Version: 0.74.0, Bastion Connect: 1.11.0. Beim ersten Start erweitert Bastion die Datenbank. Hintergrundmodus, Admin-Kennwörter und Chat brauchen Agent 0.74.0. Admin-Kennwörter und Chat sind nach dem Update ausgeschaltet.
+
+### Neu
+- **Hintergrundmodus für Windows** (Gerät → „Werkzeuge“): eine eigene, verborgene Arbeitsfläche, auf der du arbeitest, ohne den Benutzer zu stören. Alles läuft als SYSTEM.
+  - Unten steht eine Leiste mit den offenen Fenstern. Programme und eigene Dateien lassen sich direkt starten.
+  - Dazu 298 Werkzeuge von Sysinternals und NirSoft. Das Gerät lädt sie direkt vom Hersteller, vor jedem Start prüft der Agent Signatur oder Prüfsumme. Programme, die Kennwörter oder Zugangsdaten auslesen, sind nicht dabei.
+  - Liefert das Gerät kein Bild, steht der Grund da, mit „Neu starten“, „Normale Fernwartung“ und „Agent-Log“.
+  - Reißt die Verbindung ab, bleiben die Fenster 10 Minuten offen. Jeder Start steht im Activity Feed.
+- **Admin-Kennwörter**: Bastion setzt auf jedem Gerät ein eigenes, langes Kennwort für ein lokales Admin-Konto und wechselt es regelmäßig, auf Wunsch auch nach dem Ansehen.
+  - Einstellbar überall, je Kunde, Standort, Zuweisung und Gerät. Übersicht und Archiv stehen unter Infrastruktur.
+  - Domänencontroller und Geräte mit Windows LAPS bleiben ausgenommen.
+  - **Wichtig:** Der Schlüssel liegt als Datei `keys/admin-passwords.key` im Datenordner des Servers (Volume `server-data`), nicht in der Datenbank. Ohne diese Datei lassen sich die Kennwörter nicht mehr lesen. Sichere sie getrennt von der Datenbank.
+- **Chat mit Benutzern**: Du schreibst vom Gerät oder auf der Seite „Chat“, der Benutzer bekommt eine Meldung neben der Uhr und antwortet im Agent-Fenster. Das geht auch, wenn das Agent-Fenster ausgeschaltet ist.
+  - Jeder Benutzer sieht nur seine eigene Unterhaltung. Auf dem Sperrbildschirm steht nur, dass es eine Nachricht gibt.
+  - Einstellbar sind unter anderem, ob Benutzer selbst schreiben dürfen, der Name deiner Firma, eine automatische Antwort und die Aufbewahrung.
+- **Suche (Strg+K)** findet jetzt auch Ansprechpartner mit Telefon und E-Mail, einzelne Einstellungen mit ihrem Stand, Rechte und CVE-Nummern mit den betroffenen Geräten.
+- **Schwachstellen-Scan abbrechen**: für ein Gerät oder für alle. Wie viele Scans gleichzeitig laufen, ist einstellbar (Standard: 10).
+- **Rechte**: Die neuen Rechte für Hintergrundmodus, Admin-Kennwörter und Chat sind nach dem Update nur im Vollzugriff enthalten.
+
+### Geändert
+- **Schwachstellen-Scan durchsucht alle festen Laufwerke**, auch den Windows-Ordner. Er dauert dadurch länger als bisher.
+- **Schwachstellen-Ansicht**: Die Leiste rechts ist breiter und lässt sich ziehen. Sie zeigt das fehlende Update (KB), die Seite des Herstellers, zusammengehörende CVEs und einen ausführlicheren Nachweis. Beim Kunden gibt es die Schweregrade als Ring, und Geräte lassen sich aufklappen.
+- **Agent-Log**: zeigt Ergebnis und Dauer jedes Auftrags, springt zu einem Datum und blättert durch den ganzen Zeitraum. „Ausführliches Log“ schreibt 24 Stunden lang alles mit. Kennwörter, Skripte und Chat-Nachrichten stehen nie darin.
+- **Weniger Arbeitsspeicher**: Der Agent braucht im Leerlauf deutlich weniger und gibt nach Inventar, Scan und Fernwartung wieder frei, was er nicht mehr braucht. Gemessen unter Linux: 34 statt 138 MB, nach einem Scan 44 statt 268 MB. Auf der Platte belegt er dafür rund 50 MB mehr, der Download bleibt gleich groß.
+
+### Behoben
+- **Schwachstellen-Scan blieb bei „Scan startet gleich …“ stehen**, wenn ein Programm unsichtbare Zeichen in seinem Namen hatte. Danach startete auch auf anderen Geräten kein Scan mehr. Solche Zeichen entfernt Bastion jetzt überall, beim Auslesen am Gerät und vor dem Speichern.
+
+### Bekannte Grenzen
+- Hintergrundmodus: Moderne Apps wie die Windows-Einstellungen können dort schwarz bleiben. Virenscanner melden einige Werkzeuge von NirSoft.
+- Auf dem Mac entsperrt das Admin-Konto von Bastion keine FileVault-Festplatte beim Start.
+
 ## [0.69.0] - 2026-12-23
 
 Agent-Version: 0.73.0, Bastion Connect: 1.10.0 (unverändert). Beim ersten Start erweitert Bastion die Datenbank. Danach lädt der Server einmalig rund 1 GB an CVE-Daten, das dauert einige Minuten. Die Datenbank wächst dabei um etwa 700 MB, in dieser Zeit braucht der Server rund 1 GB Arbeitsspeicher.

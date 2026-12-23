@@ -1,0 +1,103 @@
+using System.Globalization;
+using Bastion.Server.AdminPasswords;
+using Bastion.Server.Agents;
+using Bastion.Server.Chat;
+using Bastion.Server.Remote;
+using Bastion.Server.RustDesk;
+using Bastion.Server.Updates;
+using Bastion.Server.Users;
+using Bastion.Server.Vulnerabilities;
+
+namespace Bastion.Server.Search;
+
+/// <summary>Ein einzelner Schalter in den Einstellungen (ab 0.70.0).</summary>
+/// <param name="Control">Name des Felds auf der Seite oder eine Überschrift dort, dahin springt der Treffer.</param>
+/// <param name="Words">Weitere Wörter, unter denen man danach sucht.</param>
+/// <param name="Value">Aktueller Stand: true/false als AN/AUS, sonst Text. null: nichts anzeigen.</param>
+public sealed record SettingEntry(string Title, string Page, string Path, string Control, string Permission, string Words = "", Func<object?>? Value = null)
+{
+    public string Href => $"{Path}#find={Uri.EscapeDataString(Control)}";
+    public string? State => Value?.Invoke() switch { true => "AN", false => "AUS", string text => text, _ => null };
+
+    /// <summary>Jedes Wort muss vorkommen, egal in welcher Reihenfolge.</summary>
+    public bool Matches(string text) => Matches($"{Title} {Page} {Words}", text);
+    public static bool Matches(string all, string text)
+        => text.Split(' ', StringSplitOptions.RemoveEmptyEntries) is { Length: > 0 } words && words.All(w => all.Contains(w, StringComparison.CurrentCultureIgnoreCase));
+}
+
+/// <summary>Alle Einstellungen, die die Suche kennt. Ein Test prüft, dass es die Ziele auf den Seiten gibt.</summary>
+public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inventory, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, VulnFeeds feeds, VulnScans scans,
+    InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout)
+{
+    private static string Minutes(TimeSpan time) => $"{(int)time.TotalMinutes} Minuten";
+    private static string Access(string value) => value switch { RemoteRule.Unattended => "Ohne Abfrage", RemoteRule.Ask => "Mit Abfrage", _ => "Aus" };
+    private static string Every(int days) => days == 0 ? "Nie" : days == 1 ? "Täglich" : string.Create(CultureInfo.InvariantCulture, $"Alle {days} Tage");
+
+    public IReadOnlyList<SettingEntry> All { get; } = Build(offline, inventory, publicIp, reboots, retention, feeds, scans, interfaces, passwords, chat, remote, rustDesk, rustDeskVersions, rollout);
+
+    private static List<SettingEntry> Build(OfflineSettings offline, InventorySettings inventory, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, VulnFeeds feeds, VulnScans scans,
+        InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout)
+    {
+        var list = new List<SettingEntry>();
+        void Page(string title, string path, string permission, params (string Title, string Control, string Words, Func<object?>? Value)[] entries)
+            => list.AddRange(entries.Select(e => new SettingEntry(e.Title, title, path, e.Control, permission, e.Words, e.Value)));
+
+        Page("Allgemein", "/settings/general", Permissions.SettingsManage,
+            ("Zeitzone", "timezone", "Uhrzeit Datum", () => ServerTimeZone.Current.Replace('_', ' ')),
+            ("Ports für den Netzwerkscan", "ports", "Netzwerk scannen", null));
+        Page("Überwachung", "/settings/monitoring", Permissions.SettingsManage,
+            ("Server offline: Warnung nach", "warn", "Alarm Frist", () => Minutes(offline.Current.WarnAfter)),
+            ("Server offline: Störung nach", "fault", "Alarm Frist", () => Minutes(offline.Current.FaultAfter)),
+            ("Inventar melden", "minutes", "Inventarisierung Intervall", () => InventorySettings.Text(inventory.Minutes)),
+            ("Öffentliche IP im Internet abfragen", "on", "Adresse", () => publicIp.Enabled),
+            ("Neustart ausstehend: was zählt", "reasons", "Reboot", () => $"{RebootRules.All.Count - reboots.Ignored.Count} von {RebootRules.All.Count}"));
+        Page("Daten & Aufbewahrung", "/settings/data", Permissions.SettingsManage,
+            [.. LogRetention.Areas.Select(a => ($"{a.Label} aufbewahren", $"days[{a.Key}]", "Aufbewahrung Frist löschen Verlauf", (Func<object?>?)(() => LogRetention.Text(retention.Days(a.Key))))),
+            ("Speicherplatz", "Speicherplatz", "Datenbank Volume Größe", null),
+            ("Schwachstellen-Daten laden", "on", "CVE Sicherheit", () => feeds.Enabled),
+            ("Nach neuen CVEs suchen", "hours", "Schwachstellen Sicherheit Intervall", () => VulnFeeds.HoursText(feeds.Hours)),
+            ("Geräte täglich auf Schwachstellen scannen", "daily", "Schwachstellenscan Sicherheit CVE", () => scans.Daily),
+            ("Programme ohne Installation und Setup-Dateien suchen", "files", "Schwachstellenscan Schwachstellen portable Ordner", () => scans.Files),
+            ("Gleichzeitige Scans", "parallel", "Schwachstellenscan Schwachstellen Anzahl", () => scans.Parallel.ToString(CultureInfo.InvariantCulture))]);
+        Page("Agent-Oberfläche", "/settings/agent-interface", Permissions.SettingsManage,
+            ("Agent-Fenster anzeigen", "enabled", "Symbol Taskleiste Benutzer", () => interfaces.Global.Enabled),
+            ("Agent-Fenster auch auf Servern", "servers", "", () => interfaces.Global.Servers),
+            ("Agent-Fenster auf Terminalservern", "terminals", "RDS", () => interfaces.Global.Terminals),
+            ("Benutzer dürfen System-Updates installieren", "userUpdates", "Windows Updates", () => interfaces.Global.UserUpdates),
+            ("Sichtbare Bereiche im Agent-Fenster", "sections", "Reihenfolge", () => $"{interfaces.Global.Sections.Count} von {Shared.Contracts.InterfaceSections.All.Count}"));
+        Page("Admin-Kennwörter", "/settings/admin-passwords", Permissions.SettingsManage,
+            ("Admin-Kennwörter verwalten", "enabled", "Passwort Passwörter LAPS lokaler Administrator", () => passwords.Global.Enabled),
+            ("Konto für Admin-Kennwörter", "mode", "Passwort bastion-admin Administrator", () => passwords.Global.Mode == PasswordRule.Existing ? passwords.Global.Account : "Eigenes Konto"),
+            ("Admin-Kennwörter regelmäßig wechseln", "days", "Passwort rotieren", () => Every(passwords.Global.Days)),
+            ("Admin-Kennwort nach dem Ansehen wechseln", "hours", "Passwort rotieren", () => passwords.Global.Hours switch { 0 => "Nie", 1 => "Nach 1 Stunde", var h => $"Nach {h} Stunden" }),
+            ("Länge der Admin-Kennwörter", "length", "Passwort Zeichen", () => $"{passwords.Global.Length} Zeichen"));
+        Page("Chat", "/settings/chat", Permissions.SettingsManage,
+            ("Chat verwenden", "enabled", "Nachrichten Benutzer schreiben", () => chat.Global.Enabled),
+            ("Benutzer dürfen selbst schreiben", "selfWrite", "Chat Nachrichten", () => chat.Global.SelfWrite),
+            ("Chat auf Terminalservern", "terminals", "RDS", () => chat.Global.Terminals),
+            ("Name des Technikers im Chat zeigen", "showName", "", () => chat.Global.ShowName),
+            ("Name deiner Firma im Chat", "provider", "Support Absender", () => chat.Global.Provider is { Length: > 0 } name ? name : "Support"),
+            ("Automatische Antwort im Chat", "reply", "Text", () => chat.Global.Reply.Length > 0));
+        Page("Fernwartung", "/settings/remote", Permissions.SettingsManage,
+            ("Zugriff wie bei RustDesk", "sameAsRustDesk", "", () => remote.SameAsRustDesk),
+            ("Fernwartung: Zugriff auf Workstations und Macs", "access", "Frage Zustimmung unbeaufsichtigt", () => Access(remote.Global.Access)),
+            ("Fernwartung: Zugriff auf Server", "serverAccess", "Frage Zustimmung unbeaufsichtigt", () => Access(remote.Global.ServerAccess)),
+            ("Wartezeit auf die Zustimmung", "seconds", "Frage Fernwartung", () => $"{remote.Global.Seconds} Sekunden"),
+            ("Ohne Abfrage verbinden, wenn niemand angemeldet ist", "nobody", "Fernwartung", () => remote.Global.Nobody),
+            ("Meldung am Gerät, solange jemand verbunden ist", "notice", "Fernwartung Hinweis", () => remote.Global.Notice));
+        Page("RustDesk", "/settings/rustdesk", Permissions.SettingsManage,
+            ("RustDesk benutzen", "enabled", "Fernwartung", () => rustDesk.Global.Enabled),
+            ("Server für RustDesk", "server", "Adresse Schlüssel eigener", () => rustDesk.Global.Official ? "Offizieller Server" : "Eigener Server"),
+            ("RustDesk: Zugriff auf Workstations und Macs", "access", "Kennwort Zustimmung", () => Access(rustDesk.Global.Access)),
+            ("RustDesk: Zugriff auf Server", "serverAccess", "Kennwort Zustimmung", () => Access(rustDesk.Global.ServerAccess)),
+            ("RustDesk automatisch aktualisieren", "auto", "Updates", () => rustDeskVersions.State.Auto));
+        Page("Agent-Version", "/settings/agent-version", Permissions.AgentsRelease,
+            ("Agent-Updates automatisch installieren", "automatic", "Freigabe verteilen", () => rollout.Settings.Automatic),
+            ("Reihenfolge der Agent-Updates", "Reihenfolge", "Testgeräte Wartezeit Stufen", null),
+            ("Paketquelle für Agent-Updates", "Paketquelle", "GitHub Repository", null));
+        Page("Erweiterungen", "/settings/extensions", Permissions.AgentsRelease, ("Erweiterungen von GitHub holen", "Von GitHub holen", "Addon Repository hochladen", null));
+        Page("Paketquellen", "/settings/package-sources", Permissions.AgentsRelease, ("Reihenfolge der Paketquellen", "Reihenfolge", "Software installieren Winget", null));
+        Page("Eigene Felder", "/settings", Permissions.CustomFieldsManage, ("Eigene Felder und Kategorien", "Felder", "Feld anlegen", null));
+        return list;
+    }
+}

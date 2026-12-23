@@ -1,6 +1,6 @@
-using Bastion.Agent.Platform;
 using System.Diagnostics;
 using System.Net;
+using Bastion.Agent.Platform;
 using Bastion.Agent.Remote;
 using Bastion.Agent.Uninstall;
 using Bastion.Agent.Updates;
@@ -21,6 +21,7 @@ public sealed class AgentConnectionService(
     InventoryCollector inventory,
     ServerCertificateValidator certificateValidator,
     RemoteDesktopHost remoteDesktop,
+    Bastion.Agent.Remote.Background.BackgroundHost background,
     AgentUpdater updater,
     AgentToolInstaller tools,
     ExtensionInstaller extensions,
@@ -35,6 +36,7 @@ public sealed class AgentConnectionService(
     Bastion.Agent.Channels.OwnComputer ownComputer,
     PublicIpLookup publicIp,
     Bastion.Agent.Interface.InterfaceRequests ui,
+    Bastion.Agent.Interface.ChatRooms chat,
     Bastion.Agent.RustDesk.RustDeskManager rustDesk,
     IHostApplicationLifetime lifetime,
     ILogger<AgentConnectionService> logger) : BackgroundService
@@ -133,6 +135,7 @@ public sealed class AgentConnectionService(
                 o.SkipNegotiation = true;
                 o.WebSocketConfiguration = ws => ws.RemoteCertificateValidationCallback = certificateValidator.Callback;
             })
+            .AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new CleanTextConverter()))
             // Kein automatisches Wiederverbinden von SignalR: Das übernimmt die äußere Schleife mit Backoff.
             // Nur sie erkennt, wenn der Server den Agent nicht mehr kennt (401), und meldet ihn dann neu an.
             .Build();
@@ -146,27 +149,32 @@ public sealed class AgentConnectionService(
             return Task.CompletedTask;
         };
 
+        void Received(string what) => logger.LogTrace("Vom Server: {What}", what);
         connection.On(nameof(IAgentHubClient.RequestInventory), async () =>
         {
+            Received("Inventar anfordern");
             await ReportInventoryAsync(connection, "auf Anforderung", ct);
         });
         connection.On<ServerInfoDto>(nameof(IAgentHubClient.ServerInfo), info =>
         {
+            Received("Angaben zum Server");
             updater.PinServerKey(info);
             extensions.Apply(info.Extensions, ct);
             var minutes = IntervalOf(info);
             if (Interlocked.Exchange(ref _inventoryMinutes, minutes) != minutes) logger.LogInformation("Inventar ab jetzt alle {Minutes} Minuten", minutes);
         });
-        connection.On<RemoteDesktopRequest>(nameof(IAgentHubClient.StartRemoteDesktop), request => remoteDesktop.Start(request, ct));
-        connection.On<UpdateOfferDto>(nameof(IAgentHubClient.OfferUpdate), offer => updater.Offer(offer));
-        connection.On<IReadOnlyList<ToolOfferDto>>(nameof(IAgentHubClient.OfferTools), offers => tools.Offer(offers));
+        connection.On<RemoteDesktopRequest>(nameof(IAgentHubClient.StartRemoteDesktop), request => { if (request.Background) background.Start(request, ct); else remoteDesktop.Start(request, ct); });
+        connection.On<UpdateOfferDto>(nameof(IAgentHubClient.OfferUpdate), offer => { Received($"Agent {offer.Version} angeboten"); updater.Offer(offer); });
+        connection.On<IReadOnlyList<ToolOfferDto>>(nameof(IAgentHubClient.OfferTools), offers => { Received($"Zusatzprogramme angeboten: {string.Join(", ", offers.Select(o => $"{o.Name} {o.Version}"))}"); tools.Offer(offers); });
         connection.On<RemoteChannelRequest>(nameof(IAgentHubClient.StartChannel), request => channels.Start(request, ct));
         connection.On<AgentActionRequest, AgentActionResult>(nameof(IAgentHubClient.RunAction), request => request.Kind == AgentActions.Rejoin ? Task.FromResult(Rejoin(request, closed)) : request.Kind == AgentActions.AgentRestart ? Task.FromResult(RestartService(request)) : actions.RunAsync(request));
-        connection.On<AgentInterfaceDto>(nameof(IAgentHubClient.ConfigureInterface), config => ui.Configure(config));
-        connection.On<PackageSetupDto>(nameof(IAgentHubClient.ConfigurePackages), setup => packages.Configure(setup));
+        connection.On<AgentInterfaceDto>(nameof(IAgentHubClient.ConfigureInterface), config => { Received("Einstellungen für das Agent-Fenster"); ui.Configure(config); });
+        connection.On<ChatConfigDto>(nameof(IAgentHubClient.ConfigureChat), config => { Received("Einstellungen für den Chat"); chat.Configure(config); });
+        connection.On<ChatRoomDto>(nameof(IAgentHubClient.ChatChanged), room => { Received("Neuer Stand im Chat"); chat.Changed(room); });
+        connection.On<PackageSetupDto>(nameof(IAgentHubClient.ConfigurePackages), setup => { Received("Paketquellen"); packages.Configure(setup); });
         speedTest.Finished = test => connection.InvokeAsync(nameof(IAgentHubServer.ReportSpeedTest), test, ct);
         scanner.Finished = scan => connection.InvokeAsync(nameof(IAgentHubServer.ReportNetworkScan), scan, ct);
-        connection.On<RustDeskConfigDto>(nameof(IAgentHubClient.ConfigureRustDesk), config => rustDesk.Configure(config, status => connection.InvokeAsync(nameof(IAgentHubServer.ReportRustDesk), status, ct), ct));
+        connection.On<RustDeskConfigDto>(nameof(IAgentHubClient.ConfigureRustDesk), config => { Received("Einstellungen für RustDesk"); rustDesk.Configure(config, status => connection.InvokeAsync(nameof(IAgentHubServer.ReportRustDesk), status, ct), ct); });
         connection.On(nameof(IAgentHubClient.FindPublicIp), () =>
         {
             _ = Task.Run(async () =>
@@ -217,8 +225,10 @@ public sealed class AgentConnectionService(
                 if (!await tick)
                     return;
 
+                var beat = System.Diagnostics.Stopwatch.StartNew();
                 await connection.InvokeAsync(nameof(IAgentHubServer.Heartbeat),
                     new HeartbeatDto(DateTimeOffset.UtcNow, _uptime.Elapsed), ct);
+                logger.LogTrace("Lebenszeichen beantwortet nach {Ms} ms, der Agent belegt {Memory} MB", beat.ElapsedMilliseconds, Environment.WorkingSet / 1_048_576);
 
                 while (updates.TryPeekResult(out var done))
                 {
@@ -281,6 +291,7 @@ public sealed class AgentConnectionService(
             logger.LogDebug("Inventar gemeldet ({Why}), gesammelt in {Collected:0.0} s, angenommen nach {Total:0.0} s", why, collected.TotalSeconds, watch.Elapsed.TotalSeconds);
         }
         catch (Microsoft.AspNetCore.SignalR.HubException ex) { logger.LogWarning("Server hat das Inventar nicht angenommen: {Message}", ex.Message); }
+        finally { MemoryRelief.Soon(); }
     }
 
     /// <summary>Fährt das Gerät herunter (ab 0.47.0) oder wird der Agent dort deinstalliert (ab 0.62.0), erfährt der Server es noch über die offene Verbindung.</summary>

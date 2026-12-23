@@ -52,7 +52,7 @@ public static class DeviceHealth
         {
             using var active = cn?.OpenSubKey("ActiveComputerName");
             using var pending = cn?.OpenSubKey("ComputerName");
-            if (active?.GetValue("ComputerName") is string a && pending?.GetValue("ComputerName") is string p
+            if (active?.Text("ComputerName") is string a && pending?.Text("ComputerName") is string p
                 && !string.Equals(a, p, StringComparison.OrdinalIgnoreCase)) reasons.Add("Umbenennung");
         }
     }
@@ -115,6 +115,6 @@ public static class DeviceHealth
     {
         if (!OperatingSystem.IsWindows()) return null;
         using var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\ProductOptions");
-        return k?.GetValue("ProductType") is string t && !string.Equals(t, "WinNT", StringComparison.OrdinalIgnoreCase);
+        return k?.Text("ProductType") is string t && !string.Equals(t, "WinNT", StringComparison.OrdinalIgnoreCase);
     }
 }

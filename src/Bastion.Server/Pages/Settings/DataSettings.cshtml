@@ -57,8 +57,10 @@
             <select name="hours">@foreach (var h in VulnFeeds.Choices) { <option value="@h" selected="@(h == Model.Vulnerabilities.Hours)">@VulnFeeds.HoursText(h)</option> }</select></label>
         <label class="ui-switch"><span><strong>Geräte täglich scannen</strong><span class="muted fine">Unabhängig davon vergleicht Bastion nach jedem neuen Inventar und nach neuen CVEs.</span></span>
             <span class="asg-switch"><input type="checkbox" role="switch" name="daily" value="true" checked="@Model.Scans.Daily" /><span class="asg-switch-track"></span></span></label>
-        <label class="ui-switch"><span><strong>Programme ohne Installation und Setup-Dateien suchen</strong><span class="muted fine">Durchsucht beim Scan die festen Laufwerke, zum Beispiel den Ordner „Downloads“.</span></span>
+        <label class="ui-switch"><span><strong>Programme ohne Installation und Setup-Dateien suchen</strong><span class="muted fine">Durchsucht beim Scan alle festen Laufwerke, auch den Windows-Ordner. Windows selbst prüft Bastion über Build und Updates.</span></span>
             <span class="asg-switch"><input type="checkbox" role="switch" name="files" value="true" checked="@Model.Scans.Files" /><span class="asg-switch-track"></span></span></label>
+        <label class="limit-row"><span><strong>Gleichzeitige Scans</strong><span class="muted fine">Standard: @VulnScans.DefaultParallel. Laufen viele VMs auf demselben Host, schont eine kleinere Zahl dessen Speicher.</span></span>
+            <input type="number" name="parallel" min="1" max="@VulnScans.MaxParallel" value="@Model.Scans.Parallel" required /></label>
         <div class="form-actions"><button type="button" class="button secondary" data-feeds-refresh>Jetzt aktualisieren</button><button type="submit" class="button">Speichern</button></div>
     </form>
     <partial name="_VulnFeeds" model="Model" />

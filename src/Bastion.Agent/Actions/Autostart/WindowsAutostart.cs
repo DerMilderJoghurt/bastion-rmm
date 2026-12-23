@@ -85,7 +85,7 @@ internal static class WindowsAutostart
                 using var key = current.OpenSubKey(sub);
                 foreach (var name in key?.GetValueNames() ?? [])
                 {
-                    if (name.Length == 0 || key!.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames)?.ToString() is not { Length: > 0 } command) continue;
+                    if (name.Length == 0 || CleanText.Of(key!.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames)?.ToString()) is not { Length: > 0 } command) continue;
                     var entry = new AutostartEntryDto($"{type}|{user?.Sid}|{location}|{name}", false, type, AutostartActions.Clip(name, 200),
                         type != "run" || IsOn(approved?.GetValue(name) as byte[]), AutostartActions.Text(command), user?.Name, $@"{location}\{sub}",
                         Schedule: type == "runonce" ? "Einmal bei der nächsten Anmeldung" : "Bei der Anmeldung",

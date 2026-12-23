@@ -37,6 +37,9 @@
             ['customer', 'Kunde', true, 'customer'], ['drive', 'Laufwerke', false, 'drives'], ['protection', 'Schutz', true, 'badge'], ['method', 'Verschlüsselung', true],
             ['key', 'Schlüssel', true, 'badge'], ['seen', 'Stand', false, 'date'],
         ],
+        passwords: [
+            ['customer', 'Kunde', true, 'customer'], ['account', 'Konto', true], ['state', 'Zustand', true, 'badge', r => r.values.note], ['changed', 'Letzter Wechsel', false, 'date'], ['viewed', 'Zuletzt angesehen', false, 'viewed'],
+        ],
         network: [
             ['customer', 'Kunde', true, 'customer'], ['ip', 'IP-Adresse', false, 'ip'], ['mac', 'MAC-Adresse', false, 'mono'], ['gateway', 'Gateway', true, 'ip'], ['dns', 'DNS-Server', true],
             ['publicIp', 'Öffentliche IP', true, 'ip'], ['domain', 'Domäne', true],
@@ -59,7 +62,7 @@
         const v = raw(r, k), type = Cols.get(k)?.type;
         if (type === 'seen' && r.online) return 'Online';
         if (v == null || v === '') return k === 'customer' ? 'Nicht zugeordnet' : type === 'seen' ? 'nie' : '–';
-        return type === 'bytes' ? bytes(v) : type === 'seen' || type === 'date' ? when(v) : String(v);
+        return type === 'bytes' ? bytes(v) : type === 'seen' || type === 'date' || type === 'viewed' ? when(v) : String(v);
     }
     function sortValue(r, k) {
         const v = raw(r, k), type = Cols.get(k)?.type;
@@ -127,7 +130,7 @@
             th.append(colFilter.button(k));
             head.append(th);
         }
-        if (section === 'bitlocker') head.append(el('th', 'inf-act'));
+        if (section === 'bitlocker' || section === 'passwords') head.append(el('th', 'inf-act'));
     }
     function marks() {
         head.querySelectorAll('th[data-col]').forEach(th => {
@@ -259,7 +262,7 @@
             if (!(v.ram >= from && v.ram < to)) return false;
         }
         if (f('gpu') && !has(v.gpu, f('gpu'))) return false;
-        for (const k of ['manufacturer', 'virtual', 'protection', 'key', 'access', 'password']) if (f(k) && v[k] !== f(k)) return false;
+        for (const k of ['manufacturer', 'virtual', 'protection', 'key', 'access', 'password', 'state']) if (f(k) && v[k] !== f(k)) return false;
         if (f('class') && (f('class') === 'Laptop' ? !r.laptop : v.class !== f('class'))) return false;
         return true;
     }
@@ -281,17 +284,35 @@
             maker.value = f('manufacturer');
         }
         marks();
+        passwordStats();
         // Spalten, die gerade nicht zu sehen sind, filtern auch nicht.
         for (const k of Object.keys(state.cols)) if (k !== 'name' && !columns.includes(k)) delete state.cols[k];
         const list = filtered(), size = Number(per.value);
         colFilter.draw(list.length, rows.filter(matches).length);
         page = Math.min(page, Math.max(1, Math.ceil(list.length / size)));
         const part = list.slice((page - 1) * size, page * size);
-        if (!part.length) message(rows.length ? 'Keine Geräte für diese Filter.' : section === 'bitlocker' ? 'Keine Windows-Geräte.' : section === 'rustdesk' ? 'Auf keinem Gerät ist RustDesk installiert.' : 'Keine Geräte.');
+        if (!part.length) message(rows.length ? 'Keine Geräte für diese Filter.' : section === 'bitlocker' ? 'Keine Windows-Geräte.' : section === 'rustdesk' ? 'Auf keinem Gerät ist RustDesk installiert.' : section === 'passwords' ? 'Bastion verwaltet noch kein Admin-Konto. Einschalten kannst du das unter Einstellungen → Admin-Kennwörter.' : 'Keine Geräte.');
         else body.replaceChildren(...part.map(row));
         footer(list.length, part.length);
     }
-    const Tone = { 'Geschützt': 'ok', 'Nicht geschützt': 'warn', 'Teilweise geschützt': 'info', 'Angehalten': 'bad', 'Wird verschlüsselt': 'info', 'Wird entschlüsselt': 'warn', 'Hinterlegt': 'ok', 'Fehlt': 'bad', 'Bereit': 'ok', 'Fehler': 'bad', 'Nicht entschieden': 'warn', 'Wartet': 'info', 'Wird installiert': 'info', 'Wird deinstalliert': 'warn' };
+    const Tone = { 'Geschützt': 'ok', 'Nicht geschützt': 'warn', 'Teilweise geschützt': 'info', 'Angehalten': 'bad', 'Wird verschlüsselt': 'info', 'Wird entschlüsselt': 'warn', 'Hinterlegt': 'ok', 'Fehlt': 'bad', 'Bereit': 'ok', 'Fehler': 'bad', 'Nicht entschieden': 'warn', 'Wartet': 'info', 'Wird installiert': 'info', 'Wird deinstalliert': 'warn',
+        'Aktuell': 'ok', 'Wechsel offen': 'warn', 'Wechsel vorgemerkt': 'info', 'Wartet auf Abmeldung': 'info', 'Fehlgeschlagen': 'bad', 'Agent zu alt': 'warn', 'Noch kein Kennwort': 'info', 'Domänencontroller': 'outline', 'Windows LAPS': 'outline', 'Nicht mehr verwaltet': 'outline' };
+
+    // ---- Admin-Kennwörter (ab 0.70.0) ----
+    function passwordStats() {
+        const box = $('[data-kw-stats]');
+        if (!box) return;
+        const n = (...states) => rows.filter(r => states.includes(r.values.state)).length;
+        box.replaceChildren(...[['Aktuell', n('Aktuell', 'Wechsel vorgemerkt', 'Wartet auf Abmeldung'), 'ok'], ['Wechsel offen', n('Wechsel offen'), 'warn'], ['Fehlgeschlagen', n('Fehlgeschlagen', 'Agent zu alt'), 'bad'], ['Ausgenommen', n('Domänencontroller', 'Windows LAPS'), 'off']].map(([label, value, tone]) => {
+            const s = el('div', 'stat' + (value ? ' ' + tone : '')); s.append(el('div', 'stat-label', label), el('div', 'stat-value', String(value))); return s;
+        }));
+    }
+    function passwordActions(r) {
+        const kw = window.bastionAdminPassword, act = el('td', 'inf-act'), tip = (b, d, t) => { b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" /></svg>`; b.setAttribute('aria-label', b.dataset.tip = t); act.append(b); };
+        if (r.manage && r.values.managed) { const b = button('icon-button small', null, () => kw.rotate({ id: r.id, name: r.name, account: r.values.account, online: r.online }, b, load)); tip(b, kw.icons.turn, 'Jetzt wechseln'); }
+        if (r.values.has) tip(button('icon-button small', null, () => kw.open(r.id, load)), kw.icons.eye, 'Kennwort ansehen');
+        return act;
+    }
 
     // ---- RustDesk-Passwörter ----
     // Kommen erst beim Klick, einzeln und protokolliert. Sie stehen nur in der Zelle, nie in rows, also auch nicht in Filter oder Export.
@@ -336,12 +357,12 @@
     }
     function row(r) {
         const tr = el('tr'), name = el('td', 'host'), a = el('a', 'host-link');
-        a.href = section === 'bitlocker' ? `/devices/${r.id}?open=bitlocker-dialog` : section === 'network' || section === 'rustdesk' ? `/devices/${r.id}` : `/devices/${r.id}?tab=hardware`;
+        a.href = section === 'bitlocker' ? `/devices/${r.id}?open=bitlocker-dialog` : section === 'passwords' ? `/devices/${r.id}?tab=users` : section === 'network' || section === 'rustdesk' ? `/devices/${r.id}` : `/devices/${r.id}?tab=hardware`;
         a.innerHTML = r.server ? Srv : Pc; a.append(r.name); name.append(a);
         if (r.laptop) name.append(' ', el('span', 'badge outline inf-laptop', 'Notebook'));
         tr.append(name);
         for (const k of columns) {
-            const c = Cols.get(k), v = text(r, k), td = el('td', v === '–' ? 'muted' : c.type === 'mono' || c.type === 'ip' || k === 'serial' ? 'mono' : '');
+            const c = Cols.get(k), v = text(r, k), td = el('td', v === '–' ? 'muted' : c.type === 'mono' || c.type === 'ip' || k === 'serial' ? 'mono' : k === 'account' ? 'nowrap' : '');
             if (c.type === 'drives' && r.values.drives) {
                 const box = el('div', 'inf-drives');
                 for (const d of r.values.drives) { const b = el('span', 'badge ' + (Tone[d.protection] || ''), d.drive); b.title = [d.label, d.protection].filter(Boolean).join(' · '); box.append(b); }
@@ -349,13 +370,15 @@
             }
             else if (c.type === 'copy' && v !== '–') copyCell(v, td);
             else if (c.type === 'secret') { if (v === 'Hinterlegt' || v === 'Eingetragen') secretCell(r, td); else { td.className = 'muted'; td.textContent = v; } }
-            else if (c.type === 'badge') td.append(el('span', 'badge ' + (Tone[v] || ''), v));
+            else if (c.type === 'badge') { td.append(el('span', 'badge nowrap ' + (Tone[v] || ''), v)); const b = c.below?.(r); if (b) td.append(el('span', 'inf-below', b)); }
+            else if (c.type === 'viewed' && v !== '–') { td.textContent = v; if (r.values.viewedBy) td.append(el('span', 'inf-below', r.values.viewedBy)); }
             else if (c.type === 'customer') { if (r.customerId) td.append(Object.assign(el('a', 'plain', v), { href: `/customers/${r.customerId}` })); else td.append(el('span', 'unassigned', 'nicht zugeordnet')); if (r.site && !columns.includes('site')) td.append(el('span', 'inf-below', r.site)); }
             else if (c.type === 'maker') { td.textContent = r.values.manufacturer || v; if (r.values.manufacturer && r.values.model) td.append(el('span', 'inf-below', r.values.model)); }
             else if (c.type === 'seen' && r.online) td.append(el('span', 'status online', 'Online'));
             else { td.textContent = v; const b = v !== '–' && c.below?.(r); if (b) td.append(el('span', 'inf-below', b)); }
             tr.append(td);
         }
+        if (section === 'passwords') tr.append(passwordActions(r));
         if (section === 'bitlocker') {
             // Dieselben Aktionen wie am Gerät, ohne die Liste zu verlassen (ab 0.58.0). Mit Strg oder Mittelklick öffnet sich das Gerät.
             const show = () => window.bastionBitLocker.open({ id: r.id, name: r.name, keys: true, manage: r.manage, online: r.online }, () => setTimeout(load, 1500));

@@ -120,7 +120,7 @@ var current *winSurface // je Prozess gibt es nur ein Fenster
 func showQuestion(first View, flow func(w *Window)) { showWindow(first, true, flow) }
 
 // showNotice zeigt die Meldung über allen Fenstern, ohne der laufenden Arbeit die Tastatur wegzunehmen.
-func showNotice(n *notice, flow func(w *Window)) {
+func showNotice(n noticeWindow, flow func(w *Window)) {
 	s := newWindow(View{Progress: -1}, windowStyle{tool: true, topmost: true, passive: true})
 	defer runtime.UnlockOSThread()
 	if s == nil {

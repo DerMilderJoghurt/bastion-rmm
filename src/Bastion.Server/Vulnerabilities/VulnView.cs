@@ -24,6 +24,9 @@ public sealed record VulnSoftwareRow(string Group, string Kind, string? Publishe
 public sealed record VulnProgramRow(VulnProgramEntity Program, VulnCounts Counts);
 
 /// <summary>Wertet die gefundenen Lücken aus (ab 0.69.0): für das Gerät, den Kunden und „Sicherheit“. Ignorierte und Fehlalarme zählen nie mit.</summary>
+/// <param name="Fixed">Behoben ab dieser Version, null = noch keine Korrektur.</param>
+public sealed record VulnAffected(Guid Agent, string Program, string Version, string? Fixed);
+
 public static class VulnView
 {
     // Ein Ausschnitt für diese Abfrage. Danach zählt jede Auswertung nur noch in dieser Tabelle.
@@ -107,6 +110,19 @@ public static class VulnView
                 return Task.CompletedTask;
             });
             return (total, devices, software);
+        }, ct);
+
+    /// <summary>Auf welchen Geräten eine Lücke in welchem Programm steckt, ohne Ignoriertes. Für die Suche.</summary>
+    public static Task<List<VulnAffected>> AffectedAsync(BastionDbContext db, IReadOnlyCollection<Guid> agents, long cve, CancellationToken ct)
+        => SliceAsync(db, agents, new VulnFilter(null, null, true, CveId.Text(cve)), async query =>
+        {
+            var list = new List<VulnAffected>();
+            await query("""
+                select x.agent_id, x.group_name, x.version, f.fixed_version from (select distinct agent_id, program_id, group_name, version, cve from vuln_slice) x
+                  join vuln_findings f on f.program_id = x.program_id and f.cve = x.cve
+                 order by x.group_name, x.version
+                """, r => { list.Add(new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3))); return Task.CompletedTask; });
+            return list;
         }, ct);
 
     /// <summary>Programme mit Lücken, für ein Gerät oder für ein Programm auf vielen Geräten.</summary>

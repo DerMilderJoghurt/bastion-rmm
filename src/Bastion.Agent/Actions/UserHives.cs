@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Principal;
 using System.Text.RegularExpressions;
+using Bastion.Agent.Platform;
 using Bastion.Agent.Remote.Windows;
 using Bastion.Shared.Contracts;
 using Microsoft.Win32;
@@ -142,7 +143,7 @@ public static partial class UserHives
         foreach (var sid in profiles.GetSubKeyNames().Where(IsPerson))
         {
             using var p = profiles.OpenSubKey(sid);
-            if (p?.GetValue("ProfileImagePath") is string dir) result.Add((sid, Environment.ExpandEnvironmentVariables(dir)));
+            if (p?.Text("ProfileImagePath") is string dir) result.Add((sid, Environment.ExpandEnvironmentVariables(dir)));
         }
         return result;
     }
@@ -183,7 +184,7 @@ public static partial class UserHives
             var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "reg.exe")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
             psi.ArgumentList.Add(op); psi.ArgumentList.Add(key);
             if (file is not null) psi.ArgumentList.Add(file);
-            using var p = Process.Start(psi)!;
+            using var p = VerboseLog.Start(psi)!;
             p.StandardOutput.ReadToEnd(); p.StandardError.ReadToEnd();
             if (!p.WaitForExit(15000)) { p.Kill(); return false; }
             return p.ExitCode == 0;

@@ -351,6 +351,9 @@ internal static partial class VulnParsers
             : ecosystem.StartsWith("openSUSE:Leap ", StringComparison.Ordinal) ? "opensuse:" + ecosystem[14..] : null;
 
     // ---- Microsoft ----
+    /// <summary>Hersteller und Produkt der Zeilen, die nur sagen, welches Update (KB) eine Version bringt, z. B. 6.0.25 bei .NET. Ob ein Programm betroffen ist, entscheiden sie nicht.</summary>
+    internal const string Kb = "kb";
+
     public static IEnumerable<VulnItem> Microsoft(Stream json)
     {
         var products = new Dictionary<string, string>();
@@ -366,11 +369,13 @@ internal static partial class VulnParsers
             var root = doc.RootElement;
             if (CveId.Parse(root.Str("CVE")) is not { } id) continue;
             var fixes = new Dictionary<(string Vendor, string Product), (string Build, string? Note)>();
+            var updates = new Dictionary<string, string>();
             foreach (var r in root.Arr("Remediations"))
             {
                 // Servicing-Stack-Updates zählen im Build nicht mit.
                 if (r.Str("FixedBuild") is not { Length: > 0 } build || r.Str("SubType") == "Servicing Stack Update" || !Plain().IsMatch(build)) continue;
                 var kb = r.Obj("Description").Str("Value") is { Length: >= 6 and <= 8 } k && k.All(char.IsAsciiDigit) ? "KB" + k : null;
+                var other = false;
                 foreach (var p in r.Arr("ProductID"))
                 {
                     if (p.GetString() is not { } pid || !products.TryGetValue(pid, out var name)) continue;
@@ -379,14 +384,16 @@ internal static partial class VulnParsers
                         : name.StartsWith("Microsoft Office LTSC 20", StringComparison.Ordinal) ? ("microsoft", "office_ltsc_" + name[22..26]) : ((string, string)?)null;
                     // Zu einem Build gibt es oft mehrere Updates (Hotpatch, außer der Reihe): Das kleinste schließt die Lücke bereits.
                     if (key is { } target && (!fixes.TryGetValue(target, out var known) || VersionOrder.Compare("", build, known.Build) < 0)) fixes[target] = (build, kb);
+                    other |= key is null;
                 }
+                if (other && kb is not null) updates.TryAdd(build, kb);
             }
-            if (fixes.Count == 0) continue;
+            if (fixes.Count == 0 && updates.Count == 0) continue;
             (float Score, string? Vector)? best = null;
             foreach (var s in root.Arr("CVSSScoreSets"))
                 if (s.TryGetProperty("BaseScore", out var b) && b.TryGetSingle(out var score) && score > (best?.Score ?? 0)) best = (score, s.Str("Vector"));
             yield return new VulnItem(new CveRow(id, best?.Score, best?.Vector, VulnNames.Clip(root.Obj("Title").Str("Value"), MaxText), null, null, best is null ? (short)0 : (short)2),
-                fixes.Select(f => new RangeRow(id, f.Key.Vendor, f.Key.Product, null, false, f.Value.Build, false, f.Value.Note)).ToList());
+                fixes.Select(f => new RangeRow(id, f.Key.Vendor, f.Key.Product, null, false, f.Value.Build, false, f.Value.Note)).Concat(updates.Select(u => new RangeRow(id, Kb, Kb, null, false, u.Key, false, u.Value))).ToList());
         }
     }
 }

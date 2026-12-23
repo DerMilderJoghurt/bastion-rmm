@@ -33,6 +33,7 @@ public sealed class AgentActionService(
                 .RunAction(new AgentActionRequest(kind, args, user))
                 // Nicht an die Anfrage gebunden: Schließt jemand den Tab, läuft der Auftrag auf dem Gerät weiter und gehört mit Ergebnis ins Protokoll.
                 .WaitAsync(Timeout, lifetime.ApplicationStopping);
+            result = result with { Output = CleanText.Json(result.Output) };
             if (result.Ok && (kind is AgentActions.Shutdown or AgentActions.Restart) && args.GetValueOrDefault("delay") is null or "0") await ExpectShutdownAsync(agentId, kind);
             return result;
         }

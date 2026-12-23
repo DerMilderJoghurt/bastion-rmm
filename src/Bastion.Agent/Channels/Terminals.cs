@@ -229,7 +229,7 @@ public sealed class ScriptPtyProcess(Process process) : ITerminalProcess
         psi.Environment["TERM"] = "xterm-256color";
         psi.Environment["COLUMNS"] = columns.ToString();
         psi.Environment["LINES"] = rows.ToString();
-        var p = Process.Start(psi) ?? throw new InvalidOperationException("Terminal ließ sich nicht starten.");
+        var p = Bastion.Agent.Actions.VerboseLog.Start(psi) ?? throw new InvalidOperationException("Terminal ließ sich nicht starten.");
         _ = p.StandardError.BaseStream.CopyToAsync(Stream.Null);
         return new ScriptPtyProcess(p);
     }

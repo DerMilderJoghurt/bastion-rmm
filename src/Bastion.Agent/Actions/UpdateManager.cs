@@ -753,7 +753,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             output.Line($"[ende] Exit-Code {result.Code}");
             return result;
         }
-        using var p = Process.Start(psi)!;
+        using var p = VerboseLog.Start(psi)!;
         var stdout = p.StandardOutput.ReadToEndAsync();
         var stderr = p.StandardError.ReadToEndAsync();
         using var cts = new CancellationTokenSource(timeout);

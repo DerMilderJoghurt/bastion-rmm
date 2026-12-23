@@ -31,7 +31,7 @@ public sealed class RemoteChannelHost(
         {
             try { await RunAsync(request, stoppingToken); }
             catch (Exception ex) { _logger.LogWarning("Kanal {Kind} {Session} fehlgeschlagen: {Message}", request.Kind, request.SessionId, ex.Message); }
-            finally { Interlocked.Decrement(ref _active); }
+            finally { Interlocked.Decrement(ref _active); Bastion.Agent.Platform.MemoryRelief.Soon(); }
         }, CancellationToken.None);
     }
 

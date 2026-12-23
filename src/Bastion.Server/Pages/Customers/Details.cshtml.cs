@@ -14,7 +14,7 @@ namespace Bastion.Server.Pages.Customers;
 /// Firmendaten, Standorte und Eigene Felder; ab 0.44.0 Ansprechpartner, Verknüpfungen und Updates (Details.Extras.cs).
 /// </summary>
 public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens, UserAccess userAccess, AuditLog audit, AgentConnectionTracker tracker,
-    AgentActionService actions, IOptions<BastionOptions> options, OfflineSettings offline, RebootRules reboots, RustDesk.RustDeskService rustDesk, InterfaceSettings interfaces, Bastion.Server.Remote.RemoteRules remoteRules) : PageModel
+    AgentActionService actions, IOptions<BastionOptions> options, OfflineSettings offline, RebootRules reboots, RustDesk.RustDeskService rustDesk, InterfaceSettings interfaces, Bastion.Server.Remote.RemoteRules remoteRules, AdminPasswords.PasswordRules passwordRules) : PageModel
 {
     public static readonly (string Key, string Title, string Icon)[] AllTabs =
     [
@@ -87,6 +87,8 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     public IReadOnlyList<Maintenance.Entry> Maintenances { get; private set; } = [];
     /// <summary>Eigene Regel für das Agent-Fenster, nur mit dem Recht für die Einstellungen (ab 0.64.0).</summary>
     public Shared.InterfaceDialog? InterfaceDialog { get; private set; }
+    /// <summary>Eigene Regel für Admin-Kennwörter (ab 0.70.0).</summary>
+    public Shared.PasswordRuleDialog? PasswordRuleDialog { get; private set; }
     public Shared.RemoteDialog? RemoteDialog { get; private set; }
     public bool CanMaintenance { get; private set; }
 
@@ -273,6 +275,8 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
             RemoteDialog = new("customer", customer.Id, customer.Name, Bastion.Server.Remote.RemoteRule.Parse(customer.RemoteRuleJson), new(remoteRules.Global, "globaler Standard"), $"/customers/{customer.Id}", remoteRules.SameAsRustDesk);
         if (access.HasGlobal(Permissions.SettingsManage))
             InterfaceDialog = new("customer", customer.Id, customer.Name, InterfaceRule.Parse(customer.AgentInterfaceJson), new(interfaces.Global, "globaler Standard"), $"/customers/{customer.Id}");
+        if (access.HasGlobal(Permissions.SettingsManage))
+            PasswordRuleDialog = new(AdminPasswords.PasswordRules.Customer, customer.Id, customer.Name, passwordRules.Own(AdminPasswords.PasswordRules.Customer, customer.Id), new(passwordRules.Global, "globaler Standard"), $"/customers/{customer.Id}");
         var usable = await rustDesk.UsableAsync(db, ct);
         var bitLocker = await Agents.BitLockerSupport.UsedAsync(db, ct);
         Devices = CanSeeDevices

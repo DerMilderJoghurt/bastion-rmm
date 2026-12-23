@@ -17,7 +17,7 @@ public static class TerminalSessionActions
         => new(true, "", JsonSerializer.Serialize(Sessions(), JsonSerializerOptions.Web));
 
     [SupportedOSPlatform("windows")]
-    private static List<TerminalSessionDto> Sessions()
+    internal static List<TerminalSessionDto> Sessions()
     {
         var result = new List<TerminalSessionDto>();
         if (!Native.WTSEnumerateSessions(IntPtr.Zero, 0, 1, out var buffer, out var count))

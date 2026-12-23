@@ -8,6 +8,10 @@ public sealed class RemoteSession(Guid id, Guid agentId, string requestedBy, Dat
     string kind = RemoteSession.DesktopKind)
 {
     public const string DesktopKind = "desktop";
+    /// <summary>Hintergrundmodus: gleiches Protokoll, aber eine verborgene Arbeitsfläche (ab 0.70.0).</summary>
+    public const string BackgroundKind = "background";
+    /// <summary>Option eines Dateikanals, der nur Dateien annimmt (Hintergrundmodus, „Datei ausführen“).</summary>
+    public const string UploadOnly = "upload-only";
 
     /// <summary>"desktop", "shell" oder "files" (<see cref="Bastion.Shared.Contracts.RemoteChannelKinds"/>).</summary>
     public string Kind { get; } = kind;

@@ -20,14 +20,14 @@ internal static class WindowsVolumes
         scope.Connect();
         var ssdDisks = new HashSet<uint>();
         foreach (var disk in Query(scope, "SELECT DeviceId, MediaType FROM MSFT_PhysicalDisk"))
-            if (Convert.ToUInt16(disk["MediaType"] ?? 0) == 4 && uint.TryParse(disk["DeviceId"] as string, out var n)) ssdDisks.Add(n);
+            if (Convert.ToUInt16(disk["MediaType"] ?? 0) == 4 && uint.TryParse(disk.Text("DeviceId"), out var n)) ssdDisks.Add(n);
 
         // Volume-Pfad (\\?\Volume{…}\) → Partition
         var partitions = new Dictionary<string, (uint Disk, string? Gpt, int Mbr, bool System, bool Boot)>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in Query(scope, "SELECT DiskNumber, AccessPaths, GptType, MbrType, IsSystem, IsBoot FROM MSFT_Partition"))
         {
             if (p["AccessPaths"] is not string[] paths) continue;
-            var info = (Convert.ToUInt32(p["DiskNumber"] ?? 0u), (p["GptType"] as string)?.ToLowerInvariant(), Convert.ToInt32(p["MbrType"] ?? 0),
+            var info = (Convert.ToUInt32(p["DiskNumber"] ?? 0u), p.Text("GptType")?.ToLowerInvariant(), Convert.ToInt32(p["MbrType"] ?? 0),
                 p["IsSystem"] is true, p["IsBoot"] is true);
             foreach (var path in paths.Where(x => x.StartsWith(@"\\?\Volume", StringComparison.OrdinalIgnoreCase))) partitions[path] = info;
         }
@@ -41,9 +41,9 @@ internal static class WindowsVolumes
             var letter = v["DriveLetter"] is char c && c != '\0' ? char.ToUpperInvariant(c) : (char?)null;
             var size = Convert.ToInt64(v["Size"] ?? 0L);
             var free = Convert.ToInt64(v["SizeRemaining"] ?? 0L);
-            var label = Clean(v["FileSystemLabel"] as string);
-            var format = Clean(v["FileSystem"] as string);
-            partitions.TryGetValue(v["Path"] as string ?? "", out var part);
+            var label = Clean(v.Text("FileSystemLabel"));
+            var format = Clean(v.Text("FileSystem"));
+            partitions.TryGetValue(v.Text("Path") ?? "", out var part);
             var kind = letter is not null ? null
                 : part.Gpt == EfiGpt || part.Mbr == 0xEF || (part.System && format is "FAT32" or "FAT") ? "efi"
                 : part.Gpt == RecoveryGpt || part.Mbr == 0x27 ? "recovery"
@@ -55,7 +55,7 @@ internal static class WindowsVolumes
                 TotalBytes: size,
                 FreeBytes: free,
                 IsSystem: letter == systemLetter || kind is "efi" or "recovery" || part.System,
-                Ssd: ssdDisks.Contains(part.Disk) && partitions.ContainsKey(v["Path"] as string ?? ""),
+                Ssd: ssdDisks.Contains(part.Disk) && partitions.ContainsKey(v.Text("Path") ?? ""),
                 Kind: kind));
         }
         if (result.Count == 0) return null;

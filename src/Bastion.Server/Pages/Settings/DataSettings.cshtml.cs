@@ -59,19 +59,20 @@ public sealed class DataSettingsModel(BastionDbContext db, LogRetention retentio
         return RedirectToPage();
     }
 
-    public async Task<IActionResult> OnPostVulnerabilitiesAsync(bool on, int hours, bool daily, bool files, CancellationToken ct)
+    public async Task<IActionResult> OnPostVulnerabilitiesAsync(bool on, int hours, bool daily, bool files, int parallel, CancellationToken ct)
     {
-        if (!VulnFeeds.Choices.Contains(hours)) return BadRequest();
+        if (!VulnFeeds.Choices.Contains(hours) || parallel is < 1 or > VulnScans.MaxParallel) return BadRequest();
         static string Yes(bool b) => b ? "ein" : "aus";
         var changes = new List<string>();
         if (feeds.Enabled != on) changes.Add($"Schwachstellen-Daten laden: {Yes(on)}");
         if (feeds.Hours != hours) changes.Add($"Schwachstellen-Daten: {VulnFeeds.HoursText(feeds.Hours)} → {VulnFeeds.HoursText(hours)}");
         if (scans.Daily != daily) changes.Add($"Täglicher Schwachstellen-Scan: {Yes(daily)}");
         if (scans.Files != files) changes.Add($"Programme ohne Installation und Setup-Dateien suchen: {Yes(files)}");
+        if (scans.Parallel != parallel) changes.Add($"Gleichzeitige Schwachstellen-Scans: {scans.Parallel} → {parallel}");
         if (changes.Count > 0)
         {
             await feeds.SaveAsync(db, on, hours, ct);
-            await scans.SaveAsync(db, daily, files, ct);
+            await scans.SaveAsync(db, daily, files, parallel, ct);
             await audit.WriteAsync("settings.data", null, string.Join(", ", changes), ct);
         }
         Message = "Einstellungen gespeichert.";

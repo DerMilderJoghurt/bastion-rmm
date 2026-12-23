@@ -25,6 +25,7 @@ public sealed partial class IndexModel(
     RebootRules reboots,
     InterfaceSettings interfaces,
     RustDesk.RustDeskService rustDesk,
+    Chat.ChatService chats,
     CertificateProvider certificates,
     UserAccess userAccess,
     AuditLog audit,
@@ -336,6 +337,7 @@ public sealed partial class IndexModel(
                 var moved = allowed.Select(a => a.Id).ToList();
                 await interfaces.PushAsync(db, db.Agents.Where(a => moved.Contains(a.Id)), ct);
                 await rustDesk.PushAsync(db, db.Agents.Where(a => moved.Contains(a.Id)), ct);
+                await chats.PushAsync(db, db.Agents.Where(a => moved.Contains(a.Id)), ct);
                 foreach (var a in allowed)
                     await audit.WriteAsync("device.site", a, target is null ? "nicht zugeordnet" : $"{target.Customer?.Name} · {target.Name}", ct);
                 await BulkNetworkAsync(op, network, [], [], owner, chosenSite, chosenSite is null ? $"{ownerName}" : $"{ownerName} · {target?.Name}", ct);

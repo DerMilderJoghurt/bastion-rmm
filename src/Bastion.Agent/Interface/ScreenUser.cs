@@ -25,7 +25,7 @@ public sealed record ScreenUser(uint Key, string Account)
 
     private static string NameOf(uint uid)
     {
-        using var id = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("id", ["-un", uid.ToString()]) { RedirectStandardOutput = true, RedirectStandardError = true })!;
+        using var id = Bastion.Agent.Actions.VerboseLog.Start(new System.Diagnostics.ProcessStartInfo("id", ["-un", uid.ToString()]) { RedirectStandardOutput = true, RedirectStandardError = true })!;
         var name = id.StandardOutput.ReadToEnd().Trim();
         id.WaitForExit();
         return name.Length > 0 ? name : uid.ToString();

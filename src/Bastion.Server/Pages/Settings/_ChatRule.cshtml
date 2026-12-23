@@ -1,0 +1,20 @@
+@model Bastion.Server.Chat.ChatRule
+@using Bastion.Server.Agents
+@using Bastion.Server.Chat
+@{ var here = ViewData["ChatScope"] as string == "customer" ? "" : "chat-"; }
+<label class="ui-switch" id="@(here)enabled"><span><strong>Chat verwenden</strong><span class="muted fine">Nach dem Update aus. Schreibst du zuerst, öffnet sich der Chat auch dort, wo das Agent-Fenster ausgeschaltet ist.</span></span>
+    <span class="asg-switch"><input type="checkbox" role="switch" name="enabled" value="true" checked="@Model.Enabled" data-ui-enabled /><span class="asg-switch-track"></span></span></label>
+<div data-ui-rest>
+    <label class="ui-switch" id="@(here)self"><span><strong>Benutzer dürfen selbst schreiben</strong><span class="muted fine">Zeigt „Chat“ im Agent-Fenster. Dafür muss das Agent-Fenster eingeschaltet sein.@(ViewData["WindowOff"] is true ? " Global ist es gerade aus." : "")</span></span>
+        <span class="asg-switch"><input type="checkbox" role="switch" name="selfWrite" value="true" checked="@Model.SelfWrite" /><span class="asg-switch-track"></span><input type="hidden" name="selfWrite" value="false" /></span></label>
+    <label class="ui-switch" id="@(here)terminals"><span><strong>Auf Terminalservern</strong><span class="muted fine">Jeder angemeldete Benutzer hat seinen eigenen Chat.</span></span>
+        <span class="asg-switch"><input type="checkbox" role="switch" name="terminals" value="true" checked="@Model.Terminals" /><span class="asg-switch-track"></span><input type="hidden" name="terminals" value="false" /></span></label>
+    <label class="ui-switch" id="@(here)name"><span><strong>Name des Technikers zeigen</strong><span class="muted fine">Ausgeschaltet steht dort nur der Name deiner Firma.</span></span>
+        <span class="asg-switch"><input type="checkbox" role="switch" name="showName" value="true" checked="@Model.ShowName" /><span class="asg-switch-track"></span><input type="hidden" name="showName" value="false" /></span></label>
+    <label class="ui-switch" id="@(here)provider"><span><strong>Name deiner Firma</strong><span class="muted fine">So sieht der Benutzer, wer ihm schreibt. Leer steht dort „Support“.</span></span>
+        <input type="text" name="provider" maxlength="@ChatRule.MaxProvider" value="@Model.Provider" placeholder="Support" autocomplete="off" /></label>
+    <label class="ui-switch" id="@(here)days"><span><strong>Aufbewahrung</strong><span class="muted fine">@(here.Length > 0 ? "Steht auch unter „Daten & Aufbewahrung“" : "Ältere Nachrichten dieses Kunden löscht Bastion von selbst")</span></span>
+        <select class="select" name="days">@foreach (var d in ChatRule.DayChoices) { <option value="@d" selected="@(d == Model.Days)">@LogRetention.Text(d)</option> }</select></label>
+    <label class="ui-switch chat-reply" id="@(here)reply"><span><strong>Automatische Antwort</strong><span class="muted fine">Kommt einmal, wenn ein Benutzer eine neue Unterhaltung beginnt. Leer lassen für keine.</span></span>
+        <input type="text" name="reply" maxlength="@ChatRule.MaxReply" value="@Model.Reply" autocomplete="off" /></label>
+</div>

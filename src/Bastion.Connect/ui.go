@@ -15,6 +15,7 @@ import (
 	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/font/sfnt"
 	"golang.org/x/image/math/fixed"
 	"golang.org/x/image/vector"
 )
@@ -154,8 +155,9 @@ func face(bold bool, size float64) font.Face {
 	if err != nil {
 		panic(err)
 	}
-	faces.Store(key, plainDigits{f})
-	return plainDigits{f}
+	wide := plainDigits{&wideFace{Face: f, own: parseFonts()[index], size: size, buf: &sfnt.Buffer{}, more: map[rune]font.Face{}, sub: map[*opentype.Font]font.Face{}}}
+	faces.Store(key, wide)
+	return wide
 }
 
 // plainDigits rückt Ziffern und Punkte nicht zusammen: In kleiner Schrift verschwände sonst der Punkt einer Adresse.

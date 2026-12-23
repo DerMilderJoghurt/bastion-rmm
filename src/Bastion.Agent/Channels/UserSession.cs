@@ -114,7 +114,7 @@ public sealed class HelperSession(Socket socket, string account) : UserSession
     internal static async Task<string?> AccountOfAsync(Socket socket)
     {
         if (UserOf(socket) is not { } uid) return null;
-        using var id = Process.Start(new ProcessStartInfo("id", ["-un", uid.ToString()]) { RedirectStandardOutput = true, RedirectStandardError = true });
+        using var id = Bastion.Agent.Actions.VerboseLog.Start(new ProcessStartInfo("id", ["-un", uid.ToString()]) { RedirectStandardOutput = true, RedirectStandardError = true });
         if (id is null) return null;
         var name = (await id.StandardOutput.ReadToEndAsync()).Trim();
         await id.WaitForExitAsync();

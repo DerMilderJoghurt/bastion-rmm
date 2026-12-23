@@ -55,6 +55,9 @@ public sealed class UserEntity
     /// <summary>Einstellungen der Fernwartung (ab 0.64.0), siehe RemotePrefs; null = noch nie geändert.</summary>
     public string? RemotePrefsJson { get; set; }
 
+    /// <summary>Wann der Benutzer der Lizenz der Sysinternals-Werkzeuge zugestimmt hat (ab 0.70.0); null = noch nicht.</summary>
+    public DateTimeOffset? SysinternalsAcceptedUtc { get; set; }
+
     /// <summary>Genau eine Rolle je Benutzer (ab 0.46.0, vorher Gruppen); null = keine.</summary>
     public Guid? RoleId { get; set; }
     public RoleEntity? Role { get; set; }

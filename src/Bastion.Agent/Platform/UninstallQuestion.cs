@@ -27,7 +27,7 @@ internal static class UninstallQuestion
         {
             try
             {
-                using var p = Process.Start(new ProcessStartInfo(tool, "confirm-uninstall") { UseShellExecute = false })!;
+                using var p = Bastion.Agent.Actions.VerboseLog.Start(new ProcessStartInfo(tool, "confirm-uninstall") { UseShellExecute = false })!;
                 p.WaitForExit();
                 if (p.ExitCode is Yes or No) return p.ExitCode == Yes;
             }

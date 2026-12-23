@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Bastion.Server.Data;
 using Bastion.Shared.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -6,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Vulnerabilities;
 
 /// <summary>Vergleicht, was auf einem Gerät installiert ist, mit den betroffenen Versionen aus der Datenbank.</summary>
-public static class VulnMatcher
+public static partial class VulnMatcher
 {
     /// <summary>Etwas auf dem Gerät, das betroffen sein kann.</summary>
     /// <param name="Compare">Version für den Vergleich.</param>
@@ -47,6 +48,7 @@ public static class VulnMatcher
             }
         }
 
+        var places = new List<(IReadOnlyList<KnownPrograms.Candidate> Candidates, string Version, string? Folder)>();
         foreach (var s in software)
         {
             var package = s.Source is "dpkg" or "rpm";
@@ -57,12 +59,30 @@ public static class VulnMatcher
             var brew = s.Source is "brew" or "cask";
             targets.Add(new Target(s.Id + (s.User is null ? "" : "|" + s.User), s.Name, KnownPrograms.Group(s.Name), known.Version, s.Publisher, "installed", s.File ?? s.Location, null, known.Version, "", null,
                 known.Candidates, known.Certain && !brew, platform));
+            if (!package) places.Add((known.Candidates, known.Version, Folder(s.Location) ?? Folder(s.File?[..Math.Max(0, s.File.LastIndexOfAny(['\\', '/']))])));
         }
         foreach (var f in found)
-            if (KnownPrograms.Find(f.Name, f.Version, f.Publisher) is { } known)
-                targets.Add(new Target($"file|{f.Path}", f.Name, KnownPrograms.Group(f.Name), known.Version, f.Publisher, f.Kind == "setup" ? "setup" : "portable", f.Path, f.Copies > 0 ? f.Copies.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
-                    known.Version, "", null, known.Candidates, known.Certain, platform));
+        {
+            if (KnownPrograms.Find(f.Name, f.Version, f.Publisher) is not { } known) continue;
+            // Der Agent sucht auch in den Ordnern installierter Programme (ab 0.74.0). Was davon schon als installiertes Programm zählt, käme sonst doppelt.
+            if (places.Any(p => p.Candidates.Any(known.Candidates.Contains) && (Inside(f.Path, p.Folder) || f.Kind != "setup" && SameVersion(p.Version, known.Version)))) continue;
+            targets.Add(new Target($"file|{f.Path}", f.Name, KnownPrograms.Group(f.Name), known.Version, f.Publisher, f.Kind == "setup" ? "setup" : "portable", f.Path, f.Copies > 0 ? f.Copies.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
+                known.Version, "", null, known.Candidates, known.Certain, platform));
+        }
         return targets.DistinctBy(t => t.Key).ToList();
+    }
+
+    [GeneratedRegex(@"^[A-Z]:\\?(Program Files( \(x86\))?|ProgramData|Windows|Users(\\[^\\]+(\\(Desktop|Downloads|Documents|AppData(\\(Local(\\Programs|\\Temp)?|LocalLow|Roaming))?))?)?)?$|^/(Users(/[^/]+(/(Applications|Desktop|Downloads|Documents))?)?|Applications|Library|opt)?$", RegexOptions.IgnoreCase)] private static partial Regex SharedFolders();
+    /// <summary>Ordner eines Programms. Manche Setups tragen „C:\Program Files“ oder den Benutzerordner ein, der gehört nicht ihnen allein.</summary>
+    internal static string? Folder(string? path) => path?.Trim(' ', '"').TrimEnd('\\', '/') is { Length: > 3 } p && !SharedFolders().IsMatch(p) ? p : null;
+    internal static bool Inside(string path, string? folder) => folder is not null && path.Length > folder.Length && (path[folder.Length] is '\\' or '/') && path.StartsWith(folder, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>24.08 und 24.8.0.0 sind dieselbe Version, 6.0.18 und 6.0.18.32519 auch: Was beide nennen, muss gleich sein.</summary>
+    internal static bool SameVersion(string a, string b)
+    {
+        var (x, y) = (a.Split('.'), b.Split('.'));
+        var n = Math.Min(x.Length, y.Length);
+        return n > 1 && VersionOrder.Compare("", string.Join('.', x.Take(n)), string.Join('.', y.Take(n))) == 0;
     }
 
     private static readonly HashSet<string> Foreign =
@@ -161,11 +181,28 @@ public static class VulnMatcher
             int Trust(short id) => id == feeds.GetValueOrDefault("msrc") ? 0 : id == feeds.GetValueOrDefault("nvd") ? 1 : 2;
             foreach (var target in part) if (Match(target, lookup, Trust) is { } hit) hits.Add(hit);
         }
+        await UpdatesAsync(db, hits, feeds.GetValueOrDefault("msrc"), ct);
         // Ohne Software-Liste (Agent eben erst verbunden, Abfrage gescheitert) sähe alles nach „behoben“ aus.
         if (software.Count == 0 && await db.VulnPrograms.AnyAsync(p => p.AgentId == agentId && (p.Kind == "installed" || p.Kind == "package"), ct)) return true;
         await SaveAsync(db, agent, targets, hits, now, ct);
         return true;
     }
+
+    /// <summary>Ergänzt bei Programmen von Microsoft die KB-Nummer des Updates, das die Lücke schließt.</summary>
+    private static async Task UpdatesAsync(BastionDbContext db, List<Hit> hits, short feed, CancellationToken ct)
+    {
+        var cves = hits.SelectMany(h => h.Ranges).Where(r => r is { Vendor: "microsoft", Note: null, To: not null }).Select(r => r.Cve).Distinct().ToArray();
+        if (cves.Length == 0 || feed == 0) return;
+        var known = (await db.VulnRanges.AsNoTracking().Where(r => r.Feed == feed && r.Product == VulnParsers.Kb && cves.Contains(r.Cve) && r.To != null && r.Note != null).Select(r => new { r.Cve, r.To, r.Note }).ToListAsync(ct)).ToLookup(r => r.Cve, r => (r.To!, r.Note!));
+        for (var i = 0; i < hits.Count; i++)
+            hits[i] = hits[i] with { Ranges = hits[i].Ranges.Select(r => r is { Vendor: "microsoft", Note: null } ? r with { Note = Update(r, hits[i].Target.Compare, known[r.Cve]) } : r).ToList() };
+    }
+
+    /// <summary>Das Update mit genau der Version, ab der die Lücke zu ist. Nennt die Quelle nur die letzte betroffene, zählt das nächste Update im selben Zweig.</summary>
+    internal static string? Update(Range range, string version, IEnumerable<(string Build, string Kb)> updates)
+        => range.To is not { } to ? null
+            : !range.ToInclusive ? updates.FirstOrDefault(u => VersionOrder.Compare("", u.Build, to) == 0).Kb
+            : updates.Where(u => VersionOrder.Compare("", u.Build, to) > 0 && u.Build.Split('.').Take(2).SequenceEqual(version.Split('.').Take(2))).OrderBy(u => u.Build, Comparer<string>.Create((a, b) => VersionOrder.Compare("", a, b))).FirstOrDefault().Kb;
 
     /// <summary>Warum eine Lücke weg ist: Programm aktualisiert oder nicht mehr da. null: Dieselbe Version ist noch da, nur die Quelle hat sich korrigiert; dann gab es die Lücke dort nie.</summary>
     internal static (string? Outcome, string? Version) Outcome(string old, IReadOnlyList<string>? installed)

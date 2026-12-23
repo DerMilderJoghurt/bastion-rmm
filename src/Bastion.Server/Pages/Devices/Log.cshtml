@@ -2,6 +2,7 @@
 @model Bastion.Server.Pages.Devices.LogModel
 @{
     ViewData["Title"] = $"Agent-Log · {Model.Device.Hostname}";
+    var query = $"lines={Model.Lines}&level={Model.Level}&q={Uri.EscapeDataString(Model.Search)}";
 }
 
 <div class="page-head">
@@ -9,8 +10,12 @@
         <a class="muted" href="/devices/@Model.Device.Id">← @Model.Device.Hostname</a>
         <h1>Agent-Log</h1>
     </div>
-    <form method="get" class="inline-form">
-        <input type="search" class="log-search" placeholder="Im Log suchen" aria-label="Im Log suchen" data-log-search />
+    <form method="get" class="inline-form" data-log-form>
+        <input type="search" name="@(Model.Pages ? "q" : null)" value="@Model.Search" class="log-search" placeholder="@(Model.Pages ? "Suchen, Enter: im ganzen Log" : "Im Log suchen")" aria-label="Im Log suchen" autocomplete="off" data-log-search />
+        @if (Model.Pages)
+        {
+            <label class="remote-select">Bis Tag <input type="date" name="day" class="log-day" value="@Model.Day?.ToString("yyyy-MM-dd")" min="@DateTime.Now.AddDays(-31).ToString("yyyy-MM-dd")" max="@DateTime.Now.AddDays(1).ToString("yyyy-MM-dd")" onchange="this.form.submit()" /></label>
+        }
         <label class="remote-select">Schwere
             <select name="level" onchange="this.form.submit()">
                 @foreach (var l in Bastion.Shared.Contracts.AgentLogLevels.All)
@@ -27,7 +32,7 @@
                 }
             </select>
         </label>
-        <a class="button secondary" href="?lines=@Model.Lines&level=@Model.Level">Neu laden</a>
+        <a class="button secondary" href="?@query&day=@Model.Day?.ToString("yyyy-MM-dd")">Neu laden</a>
         @if (Model.Result?.Ok == true)
         {
             <button type="button" class="button secondary" data-log-copy>Kopieren</button>
@@ -40,43 +45,19 @@
 {
     <div class="notice error">@failed.Message</div>
 }
-else if (Model.Result is { } r)
+else if (Model.Result is not null)
 {
-    <p class="muted">@(Model.Keeps ? "Das Log bleibt bei einem Neustart des Geräts oder des Agents erhalten. Der Agent hebt es 30 Tage auf, höchstens 50 MB." : $"Dieser Agent hält die letzten 2000 Zeilen nur im Speicher, ein Neustart leert sie. Ab Agent {Bastion.Server.Agents.AgentFeatures.LogFileMinVersion} bleiben sie erhalten.") <span data-log-count></span></p>
+    if (Model.Pages)
+    {
+        <form method="post" class="log-verbose" data-log-verbose data-until="@Model.VerboseUntil?.ToString("O")">
+            @Html.AntiForgeryToken()
+            <label class="check"><input type="checkbox" checked="@(Model.VerboseUntil is not null)" /> Ausführliches Log</label>
+            <span class="muted fine" data-log-until></span>
+        </form>
+    }
+    <p class="muted">@(Model.Keeps ? "Das Log bleibt bei einem Neustart des Geräts oder des Agents erhalten. Der Agent hebt es 30 Tage auf, höchstens 50 MB." : $"Dieser Agent hält die letzten 2000 Zeilen nur im Speicher, ein Neustart leert sie. Ab Agent {Bastion.Server.Agents.AgentFeatures.LogFileMinVersion} bleiben sie erhalten.") @if (Model.Search.Length > 0) { <text>Gesucht im ganzen Log nach „@Model.Search“, <a href="?lines=@Model.Lines&level=@Model.Level&day=@Model.Day?.ToString("yyyy-MM-dd")">Suche aufheben</a>.</text> } @if (Model.Day is { } day) { <text>Gezeigt bis @day.ToString("dd.MM.yyyy"), <a href="?@query">zum neuesten Eintrag</a>.</text> } <span data-log-count></span></p>
     <section class="card">
-        <pre class="log-view" data-log>@if (string.IsNullOrEmpty(r.Output)) { <text>(leer)</text> } else { foreach (var (text, style) in Model.Entries()) {<span class="@style">@text@("\n")</span>} }</pre>
+        <pre class="log-view" data-log data-query="@query" data-cursor="@Model.Cursor">@if (Model.Text.Count == 0) { <text>@(Model.Search.Length > 0 ? "Nichts gefunden." : "(leer)")</text> } else { foreach (var (text, style) in Model.Entries()) {<span class="@style">@text@("\n")</span>} }</pre>
     </section>
 }
-<script>
-    (() => {
-        const log = document.querySelector('[data-log]');
-        if (!log) return;
-        log.scrollTo(0, 1e9);
-        const search = document.querySelector('[data-log-search]'), count = document.querySelector('[data-log-count]'), rows = [...log.children];
-        const show = () => {
-            const word = search.value.trim().toLowerCase();
-            let hits = 0;
-            for (const row of rows) { row.hidden = !!word && !row.textContent.toLowerCase().includes(word); if (!row.hidden) hits++; }
-            count.textContent = rows.length === 0 ? '' : word ? `${hits} von ${rows.length} Zeilen.` : rows.length === 1 ? '1 Zeile.' : `${rows.length} Zeilen.`;
-        };
-        search.addEventListener('input', show);
-        search.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
-        show();
-        const lines = () => (rows.length ? rows.filter(r => !r.hidden).map(r => r.textContent).join('') : log.textContent).trimEnd() + '\n';
-        document.querySelector('[data-log-copy]').addEventListener('click', async () => {
-            let ok = false;
-            try { await navigator.clipboard.writeText(lines()); ok = true; }
-            catch { // ohne HTTPS: über die Markierung
-                getSelection().selectAllChildren(log); ok = document.execCommand('copy'); getSelection().removeAllRanges();
-            }
-            window.bastionToast?.(ok ? 'Log kopiert.' : 'Kopieren hat nicht geklappt.', ok ? 'ok' : 'error', 2500);
-        });
-        const save = document.querySelector('[data-log-save]');
-        save.addEventListener('click', () => {
-            const a = document.createElement('a'); // genau die angezeigten Zeilen, ohne das Gerät noch einmal zu fragen
-            a.href = URL.createObjectURL(new Blob([lines().replace(/\n/g, '\r\n')], { type: 'text/plain;charset=utf-8' }));
-            a.download = save.dataset.logSave; a.click();
-            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-        });
-    })();
-</script>
+<script src="~/js/agent-log.js" asp-append-version="true"></script>

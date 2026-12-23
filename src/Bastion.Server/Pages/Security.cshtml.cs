@@ -84,10 +84,14 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
             scanning = state.Values.Count(s => s.RequestedUtc != null && tracker.IsConnected(s.AgentId)),
             pending = state.Values.Count(s => s.RequestedUtc != null && !tracker.IsConnected(s.AgentId)),
             total = Counts(total),
+            everywhere = access.HasGlobal(Permissions.VulnerabilitiesManage),
             rows = rows.Select(r => (Row: r, Device: byId[r.Id], State: state.GetValueOrDefault(r.Id))).Select(x => new
             {
-                x.Row.Id, x.Device.Name, x.Device.Customer, x.Device.CustomerId, x.Device.Site, x.Device.Os, online = tracker.IsConnected(x.Row.Id), counts = Counts(x.Row.Counts), scanned = x.State?.ScannedUtc, @checked = x.State?.CheckedUtc,
+                x.Row.Id, x.Device.Name, x.Device.Customer, x.Device.CustomerId, x.Device.Site, x.Device.SiteId, x.Device.Os, online = tracker.IsConnected(x.Row.Id), counts = Counts(x.Row.Counts), scanned = x.State?.ScannedUtc, @checked = x.State?.CheckedUtc,
             }),
+            // Beim Kunden stehen auch die übrigen Geräte, sonst bleibt offen, ob dort nichts ist oder noch niemand nachgesehen hat.
+            others = customer is null || filter is not { Severity: null, Kind: null } || !string.IsNullOrWhiteSpace(filter.Query) ? [] : devices.ExceptBy(rows.Select(r => r.Id), d => d.Id).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(d => (Device: d, State: state.GetValueOrDefault(d.Id))).Select(x => new { x.Device.Id, x.Device.Name, x.Device.Site, x.Device.Os, online = tracker.IsConnected(x.Device.Id), scanned = x.State?.ScannedUtc, @checked = x.State?.CheckedUtc, requested = x.State?.RequestedUtc }),
             software = software.Select(s =>
             {
                 var fix = s.Kind == "installed" ? byGroup[s.Group].ToList() : [];
@@ -113,19 +117,20 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
             {
                 id = p.Program.AgentId, devices[p.Program.AgentId].Name, devices[p.Program.AgentId].Customer, p.Program.Version, p.Program.Path, counts = Counts(p.Counts),
             }),
-            cves = await CvesAsync(programs.Select(p => p.Program).ToList(), severity, unfixed, ct),
+            cves = await CvesAsync(programs.Select(p => p.Program).ToList(), Filter(severity, null, unfixed, null), ct),
         });
     }
 
     // ---- Lücken ----
-    private async Task<object> CvesAsync(IReadOnlyList<VulnProgramEntity> programs, int? severity, bool unfixed, CancellationToken ct)
+    private async Task<object> CvesAsync(IReadOnlyList<VulnProgramEntity> programs, VulnFilter filter, CancellationToken ct)
     {
+        var (severity, unfixed, cve) = (filter.Severity, filter.Unfixed, CveId.Parse(filter.Query?.Trim()));
         var ids = programs.Select(p => p.Id).ToArray();
         if (ids.Length == 0) return Array.Empty<object>();
         var kinds = programs.Select(p => p.Kind).ToHashSet();
         var labels = await db.VulnFeeds.AsNoTracking().ToDictionaryAsync(f => f.Id, f => f.Key, ct);
         var agents = programs.Select(p => p.AgentId).Distinct().ToArray();
-        var places = await db.Agents.AsNoTracking().Where(a => agents.Contains(a.Id)).Select(a => new { a.Id, a.SiteId, CustomerId = a.Site != null ? (Guid?)a.Site.CustomerId : null }).ToDictionaryAsync(a => a.Id, ct);
+        var places = await db.Agents.AsNoTracking().Where(a => agents.Contains(a.Id)).Select(a => new { a.Id, a.OsPlatform, a.SiteId, CustomerId = a.Site != null ? (Guid?)a.Site.CustomerId : null }).ToDictionaryAsync(a => a.Id, ct);
         var groups = programs.Select(p => p.Group).Distinct().ToArray();
         var hidden = (await db.VulnHidden.AsNoTracking().Where(h => groups.Contains(h.Group)).ToListAsync(ct)).ToLookup(h => (h.Group, h.Cve));
         var byId = programs.ToDictionary(p => p.Id);
@@ -133,7 +138,7 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
                           join c in db.VulnCves on f.Cve equals c.Id
                           join e in db.VulnExploited on f.Cve equals e.Cve into known
                           from e in known.DefaultIfEmpty()
-                          where ids.Contains(f.ProgramId) && (severity == null || severity == VulnFilter.Exploited || c.Severity >= severity) && (severity != VulnFilter.Exploited || e != null)
+                          where ids.Contains(f.ProgramId) && (cve == null || f.Cve == cve) && (severity == null || severity == VulnFilter.Exploited || c.Severity >= severity) && (severity != VulnFilter.Exploited || e != null)
                           select new { Finding = f, Cve = c, Exploited = e }).ToListAsync(ct);
         return rows.Where(r => unfixed || r.Finding.Fixed is not null || byId[r.Finding.ProgramId].Kind != "package")
             .Where(r => byId[r.Finding.ProgramId] is var p && !hidden[(p.Group, r.Finding.Cve)].Any(h => Covers(h, p.AgentId, places[p.AgentId].SiteId, places[p.AgentId].CustomerId)))
@@ -142,7 +147,7 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
             .Select(x => new
             {
                 id = CveId.Text(x.Row.Finding.Cve), severity = x.Row.Cve.Severity, x.Row.Cve.Score, x.Row.Cve.Vector, text = x.Row.Cve.Description, published = x.Row.Cve.PublishedUtc, modified = x.Row.Cve.ModifiedUtc,
-                x.Row.Finding.Fixed, x.Row.Finding.Last, x.Row.Finding.Note, since = x.Row.Finding.FirstSeenUtc, source = Source(labels.GetValueOrDefault(x.Row.Finding.Feed)), x.Devices,
+                x.Row.Finding.Fixed, x.Row.Finding.Last, x.Row.Finding.Note, link = byId[x.Row.Finding.ProgramId] is var on ? VulnLinks.Of(CveId.Text(x.Row.Finding.Cve), x.Row.Finding.Note, on.Match, labels.GetValueOrDefault(x.Row.Finding.Feed), places[on.AgentId].OsPlatform) : null, since = x.Row.Finding.FirstSeenUtc, source = Source(labels.GetValueOrDefault(x.Row.Finding.Feed)), x.Devices,
                 exploited = x.Row.Exploited is { } e ? new { added = e.Added, due = e.Due, overdue = e.Due < DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime), e.Ransomware } : null,
             }).ToList();
     }
@@ -159,18 +164,18 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
         return ((await DevicesAsync(access, permission, null, null, ct, [id])).FirstOrDefault(), access);
     }
 
-    public async Task<IActionResult> OnGetDeviceAsync(Guid id, bool unfixed, CancellationToken ct)
+    public async Task<IActionResult> OnGetDeviceAsync(Guid id, bool unfixed, int? severity, string? kind, string? q, CancellationToken ct)
     {
         var (device, access) = await OneAsync(id, Permissions.VulnerabilitiesView, ct);
         if (device is null) return NotFound();
-        var programs = await VulnView.ProgramsAsync(db, [id], new VulnFilter(Unfixed: unfixed), null, ct);
+        var programs = await VulnView.ProgramsAsync(db, [id], Filter(severity, kind, unfixed, q), null, ct);
         var fixes = await VulnView.FixesAsync(db, programs.Select(p => p.Program).ToList(), ct);
         var state = await db.VulnScans.AsNoTracking().Where(s => s.AgentId == id).Select(s => new { s.ScannedUtc, s.CheckedUtc, s.RequestedUtc, s.RequestedBy, s.Error, s.Unsupported }).FirstOrDefaultAsync(ct);
         // Lücken ohne Korrektur zählen nicht mit, sollen aber nicht unbemerkt fehlen.
         var open = unfixed ? 0 : await db.VulnFindings.CountAsync(f => f.Fixed == null && db.VulnPrograms.Any(p => p.Id == f.ProgramId && p.AgentId == id && p.Kind == "package"), ct);
         return new JsonResult(new
         {
-            feeds = await FeedStateAsync(ct), online = tracker.IsConnected(id), running = scans.IsRunning(id), files = scans.FilesOf(id), state, open,
+            feeds = await FeedStateAsync(ct), online = tracker.IsConnected(id), running = scans.IsRunning(id), files = scans.FilesOf(id), busy = scans.Busy, state, open,
             hidden = (await HiddenAsync(id, device.SiteId, device.CustomerId, ct)).Count,
             history = await db.VulnHistory.CountAsync(h => h.AgentId == id, ct),
             programs = programs.OrderByDescending(p => p.Counts.Exploited > 0).ThenByDescending(p => p.Counts.Critical).ThenByDescending(p => p.Counts.High).ThenByDescending(p => p.Counts.Medium).ThenBy(p => p.Program.Name).Select(p => new
@@ -182,11 +187,11 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
         });
     }
 
-    public async Task<IActionResult> OnGetProgramAsync(long program, bool unfixed, CancellationToken ct)
+    public async Task<IActionResult> OnGetProgramAsync(long program, bool unfixed, int? severity, string? q, CancellationToken ct)
     {
         var row = await db.VulnPrograms.AsNoTracking().FirstOrDefaultAsync(p => p.Id == program, ct);
         if (row is null || (await OneAsync(row.AgentId, Permissions.VulnerabilitiesView, ct)).Device is null) return NotFound();
-        return new JsonResult(await CvesAsync([row], null, unfixed, ct));
+        return new JsonResult(await CvesAsync([row], Filter(severity, null, unfixed, q), ct));
     }
 
     /// <summary>Lücken, die das Gerät einmal hatte.</summary>
@@ -340,9 +345,22 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
         return new JsonResult(new
         {
             ok = true,
-            message = devices.Count == 1 ? offline == 1 ? "Das Gerät ist offline. Der Scan startet, sobald es sich wieder meldet." : "Der Scan startet gleich."
+            message = devices.Count == 1 ? offline == 1 ? "Das Gerät ist offline. Der Scan startet, sobald es sich wieder meldet." : scans.Busy ? "Der Scan startet, sobald ein anderer fertig ist." : "Der Scan startet gleich."
                 : $"Scan für {devices.Count} Geräte vorgemerkt." + (offline > 0 ? $" {offline} davon {(offline == 1 ? "ist" : "sind")} offline und kommen dran, sobald sie sich melden." : ""),
         });
+    }
+
+    /// <summary>Bricht laufende und vorgemerkte Scans ab, an einem Gerät oder überall in der Ansicht.</summary>
+    public async Task<IActionResult> OnPostCancelAsync(Guid? device, Guid? customer, string[]? tags, CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (!access.HasAny(Permissions.VulnerabilitiesManage)) return Forbid();
+        var devices = await DevicesAsync(access, Permissions.VulnerabilitiesManage, customer, tags, ct, device is { } id ? [id] : null);
+        if (device is not null && devices.Count == 0) return NotFound();
+        var hits = await scans.CancelAsync(db, devices.Select(d => d.Id).ToList(), ct);
+        if (hits.Count == 0) return new JsonResult(new { ok = false, message = "Es läuft gerade kein Scan." });
+        await audit.WriteAsync("vuln.scan.cancel", device is not null ? await TargetAsync("device", device, ct) : customer is not null ? await TargetAsync("customer", customer, ct) : null, hits.Count == 1 ? "1 Gerät" : $"{hits.Count} Geräte", ct);
+        return new JsonResult(new { ok = true, message = hits.Count == 1 ? "Scan abgebrochen." : $"{hits.Count} Scans abgebrochen." });
     }
 
     // ---- Beheben ----

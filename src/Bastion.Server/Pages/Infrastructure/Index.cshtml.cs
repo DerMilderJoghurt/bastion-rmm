@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Bastion.Server.AdminPasswords;
+using Bastion.Server.Agents;
 using Bastion.Server.Data;
 using Bastion.Server.Infrastructure;
 using Bastion.Server.Recent;
@@ -63,6 +65,42 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Infra
         // Erst protokollieren, dann das Passwort herausgeben.
         await audit.WriteAsync("rustdesk.password.view", agent, $"ID {row.RustDeskId ?? "unbekannt"}, {(copy ? "kopiert" : "angezeigt")}", ct);
         return new JsonResult(new { ok = true, password });
+    }
+
+    // ---- Admin-Kennwörter (ab 0.70.0), auch für die Karte am Gerät ----
+    private async Task<(AgentEntity? Agent, bool View, bool Rotate)> AdminDeviceAsync(Guid id, CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        var agent = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView).Include(a => a.Site!.Customer).FirstOrDefaultAsync(a => a.Id == id, ct);
+        return (agent, access.Has(Permissions.AdminPasswordsView, agent?.Site?.CustomerId), access.Has(Permissions.AdminPasswordsRotate, agent?.Site?.CustomerId));
+    }
+
+    public async Task<IActionResult> OnGetPasswordStateAsync(Guid id, [FromServices] PasswordRules rules, [FromServices] AgentConnectionTracker tracker, CancellationToken ct)
+    {
+        var (agent, view, rotate) = await AdminDeviceAsync(id, ct);
+        if (agent is null) return NotFound();
+        if (!view && !rotate) return Forbid();
+        return new JsonResult(await AdminPasswordViews.ForAsync(db, rules, agent, tracker.IsConnected(id), view, rotate, ct));
+    }
+
+    public async Task<IActionResult> OnPostPasswordShowAsync(Guid id, Guid password, bool copy, [FromServices] PasswordVault vault, [FromServices] AuditLog audit, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var (agent, view, _) = await AdminDeviceAsync(id, ct);
+        if (agent is null) return NotFound();
+        if (!view) return Forbid();
+        return await AdminPasswordViews.RevealAsync(db, vault, audit, agent, password, copy, User.Identity?.Name ?? "", ct) is { } plain ? new JsonResult(new { ok = true, password = plain })
+            : new JsonResult(new { ok = false, message = vault.Problem ?? "Das Kennwort lässt sich nicht lesen. Der Schlüssel im Datenverzeichnis ist nicht mehr derselbe." });
+    }
+
+    public async Task<IActionResult> OnPostPasswordRotateAsync(Guid id, [FromServices] AdminPasswordService service, [FromServices] AuditLog audit, CancellationToken ct)
+    {
+        var (agent, _, rotate) = await AdminDeviceAsync(id, ct);
+        if (agent is null) return NotFound();
+        if (!rotate) return Forbid();
+        await audit.WriteAsync("adminpassword.rotate", agent, "", ct);
+        var (ok, message) = await service.RequestAsync(db, id, User.Identity?.Name ?? "", ct);
+        return new JsonResult(new { ok, message });
     }
 
     /// <summary>Eine Seite Programme, Dienste oder Rollen.</summary>

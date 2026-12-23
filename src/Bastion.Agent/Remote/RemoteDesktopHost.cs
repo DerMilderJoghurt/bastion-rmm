@@ -25,7 +25,8 @@ public interface IHelperProcess : IDisposable
 public interface IHelperLauncher
 {
     /// <param name="sessionId">Windows-Sitzung, <c>null</c> = aktive Konsole.</param>
-    IHelperProcess Launch(string pipeName, uint? sessionId = null);
+    /// <param name="background">Hintergrundmodus: verborgene Arbeitsfläche statt des Bildschirms.</param>
+    IHelperProcess Launch(string pipeName, uint? sessionId = null, bool background = false);
 }
 
 /// <summary>
@@ -61,7 +62,7 @@ public sealed class RemoteDesktopHost(
         {
             try { await RunAsync(request, stoppingToken); }
             catch (Exception ex) { logger.LogWarning("Fernwartung {Session} fehlgeschlagen: {Message}", request.SessionId, ex.Message); }
-            finally { Interlocked.Decrement(ref _active); }
+            finally { Interlocked.Decrement(ref _active); Bastion.Agent.Platform.MemoryRelief.Soon(); }
         }, CancellationToken.None);
     }
 
@@ -388,7 +389,7 @@ public sealed class ChildProcessLauncher : IHelperLauncher
 {
     public const int RestartCode = 75;
 
-    public IHelperProcess Launch(string pipeName, uint? sessionId = null)
+    public IHelperProcess Launch(string pipeName, uint? sessionId = null, bool background = false)
     {
         var (file, prefix) = SelfCommand();
         var psi = new ProcessStartInfo(file) { UseShellExecute = false };
@@ -396,6 +397,7 @@ public sealed class ChildProcessLauncher : IHelperLauncher
         psi.ArgumentList.Add(DesktopHelper.Command);
         psi.ArgumentList.Add("--pipe");
         psi.ArgumentList.Add(pipeName);
+        if (background) psi.ArgumentList.Add(DesktopHelper.BackgroundArgument);
         var process = Process.Start(psi) ?? throw new InvalidOperationException("Prozess startet nicht.");
         return new ChildHelper(process);
     }

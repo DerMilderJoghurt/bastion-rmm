@@ -28,6 +28,11 @@
 </div>
 
 @if (s.Key == "bitlocker") { <partial name="_BitLockerTabs" /> }
+@if (s.Key == "passwords")
+{
+    <partial name="_PasswordTabs" />
+    <div class="stats kw-stats" data-kw-stats></div>
+}
 <section class="card dev-filters inf-filters" data-infra="@s.Key" data-grouped="@(s.Grouped ? "1" : "0")">
     <div class="dev-row">
         <label class="dev-search">@Html.Raw(Ico("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5"))
@@ -59,6 +64,10 @@
                     <select class="select" data-f="protection"><option value="">Alle</option><option>Geschützt</option><option>Teilweise geschützt</option><option>Angehalten</option><option>Wird verschlüsselt</option><option>Wird entschlüsselt</option><option>Nicht geschützt</option><option>Unbekannt</option></select></label>
                 <label class="dev-field">Schlüssel
                     <select class="select" data-f="key"><option value="">Alle</option><option>Hinterlegt</option><option>Fehlt</option><option>Nicht nötig</option><option>Unbekannt</option></select></label>
+                break;
+            case "passwords":
+                <label class="dev-field">Zustand
+                    <select class="select" data-f="state"><option value="">Alle</option><option>Aktuell</option><option>Wechsel offen</option><option>Wechsel vorgemerkt</option><option>Wartet auf Abmeldung</option><option>Fehlgeschlagen</option><option>Agent zu alt</option><option>Noch kein Kennwort</option><option>Domänencontroller</option><option>Windows LAPS</option><option>Nicht mehr verwaltet</option></select></label>
                 break;
             case "rustdesk":
                 <label class="dev-field">Zugriff
@@ -118,5 +127,6 @@
 {
     <partial name="_BitLockerDialog" model='new BitLockerDialog(null, "", true, false, false)' />
 }
+@if (s.Key == "passwords") { <script src="~/js/admin-passwords.js" asp-append-version="true"></script> }
 <script src="~/js/views.js" asp-append-version="true"></script>
 <script src="~/js/infrastructure.js" asp-append-version="true"></script>

@@ -15,8 +15,8 @@ internal sealed class WindowsPlatformInfo : IPlatformInfo
     public string GetOsDescription()
     {
         using var key = Registry.LocalMachine.OpenSubKey(CurrentVersionKey);
-        var product = key?.GetValue("ProductName") as string ?? "Windows";
-        var displayVersion = key?.GetValue("DisplayVersion") as string;
+        var product = key?.Text("ProductName") ?? "Windows";
+        var displayVersion = key?.Text("DisplayVersion");
 
         // Windows 11 meldet in ProductName weiterhin "Windows 10"; Build-Nummer entscheidet.
         if (Environment.OSVersion.Version.Build >= 22000)
@@ -36,7 +36,7 @@ internal sealed class WindowsPlatformInfo : IPlatformInfo
     public string GetCpuModel()
     {
         using var key = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
-        return (key?.GetValue("ProcessorNameString") as string)?.Trim() ?? "Unbekannt";
+        return key?.Text("ProcessorNameString")?.Trim() ?? "Unbekannt";
     }
 
     public long GetTotalMemoryBytes() => PlatformInfoFactory.FallbackTotalMemory();
@@ -48,7 +48,7 @@ internal sealed class WindowsPlatformInfo : IPlatformInfo
     private static string? AdOrganizationalUnit()
     {
         using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Group Policy\State\Machine");
-        return PlatformInfoFactory.OuFromDistinguishedName(key?.GetValue("Distinguished-Name") as string);
+        return PlatformInfoFactory.OuFromDistinguishedName(key?.Text("Distinguished-Name"));
     }
 
     public SystemDetailsDto GetDetails()
@@ -58,24 +58,24 @@ internal sealed class WindowsPlatformInfo : IPlatformInfo
         var os = Wmi("SELECT ProductType FROM Win32_OperatingSystem");
 
         using var key = Registry.LocalMachine.OpenSubKey(CurrentVersionKey);
-        var build = key?.GetValue("CurrentBuild") as string;
+        var build = key?.Text("CurrentBuild");
         var ubr = key?.GetValue("UBR");
-        var displayVersion = key?.GetValue("DisplayVersion") as string;
+        var displayVersion = key?.Text("DisplayVersion");
 
         var productType = Convert.ToInt32(os?["ProductType"] ?? 1);
         var pcType = Convert.ToInt32(cs?["PCSystemType"] ?? 0);
         var deviceType = productType != 1 ? "Server" : "Workstation";
 
         var partOfDomain = cs?["PartOfDomain"] is true;
-        var domain = PlatformInfoFactory.Clean(cs?["Domain"] as string);
+        var domain = PlatformInfoFactory.Clean(cs?.Text("Domain"));
 
         return new SystemDetailsDto(
-            Manufacturer: PlatformInfoFactory.Clean(cs?["Manufacturer"] as string),
-            Model: PlatformInfoFactory.Clean(cs?["Model"] as string),
-            SerialNumber: PlatformInfoFactory.Clean(bios?["SerialNumber"] as string),
+            Manufacturer: PlatformInfoFactory.Clean(cs?.Text("Manufacturer")),
+            Model: PlatformInfoFactory.Clean(cs?.Text("Model")),
+            SerialNumber: PlatformInfoFactory.Clean(bios?.Text("SerialNumber")),
             Domain: domain is null ? null : partOfDomain ? domain : $"{domain} (Arbeitsgruppe)",
             DeviceType: deviceType,
-            LastUser: PlatformInfoFactory.Clean(cs?["UserName"] as string),
+            LastUser: PlatformInfoFactory.Clean(cs?.Text("UserName")),
             BootTimeUtc: PlatformInfoFactory.BootTime(),
             OsBuild: build is null ? null : ubr is int r ? $"{build}.{r}" : build,
             OsDisplayVersion: displayVersion,

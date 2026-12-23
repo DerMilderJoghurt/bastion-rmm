@@ -63,6 +63,7 @@ public static class RelayEndpoints
                 catch (System.Text.Json.JsonException) { return false; }
                 if (request is null) return false;
                 if (session.ViewOnly && !RemoteFilesProtocol.IsReadOnly(request.Op)) return false;
+                if (session.Option == RemoteSession.UploadOnly && request.Op != RemoteFilesProtocol.OpUpload) return false;
                 if (request.Op is RemoteFilesProtocol.OpRoots or RemoteFilesProtocol.OpList or RemoteFilesProtocol.OpHome
                     or RemoteFilesProtocol.OpUsage or RemoteFilesProtocol.OpProperties or RemoteFilesProtocol.OpSize or RemoteFilesProtocol.OpCleanup) return true;
                 var details = request.Op switch
@@ -137,7 +138,7 @@ public static class RelayEndpoints
     private static Task LogEndAsync(RemoteSession session, IServiceScopeFactory scopes, ILogger logger)
     {
         // Hat nie ein Browser verbunden (Fenster gleich wieder zu), gab es keine Sitzung.
-        if (!session.Viewer.Task.IsCompletedSuccessfully || !session.TryClaimEndLog()) return Task.CompletedTask;
+        if (session.Option == RemoteSession.UploadOnly || !session.Viewer.Task.IsCompletedSuccessfully || !session.TryClaimEndLog()) return Task.CompletedTask;
         var connected = session.Agent.Task.IsCompletedSuccessfully;
         return AuditAsync(scopes, session, EndAction(session.Kind, session.Option), connected ? $"Dauer {Duration(DateTimeOffset.UtcNow - session.CreatedUtc)}" : "", logger,
             connected ? null : "Das Gerät hat sich nicht gemeldet.");
@@ -151,6 +152,7 @@ public static class RelayEndpoints
         RemoteChannelKinds.Console => "proxmox.console.end",
         RemoteChannelKinds.Tunnel => "tunnel.close",
         RemoteChannelKinds.Net => "connect.end",
+        RemoteSession.BackgroundKind => "background.end",
         _ => "remote.end",
     };
 

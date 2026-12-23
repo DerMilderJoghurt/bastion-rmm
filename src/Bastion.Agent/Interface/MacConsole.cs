@@ -22,7 +22,7 @@ internal static class MacConsole
 
     private static (int Code, string Output) Run(string file, params string[] args)
     {
-        using var p = Process.Start(new ProcessStartInfo(file, args) { RedirectStandardOutput = true, RedirectStandardError = true })!;
+        using var p = Bastion.Agent.Actions.VerboseLog.Start(new ProcessStartInfo(file, args) { RedirectStandardOutput = true, RedirectStandardError = true })!;
         var output = p.StandardOutput.ReadToEndAsync();
         var error = p.StandardError.ReadToEndAsync();
         if (!p.WaitForExit(20000)) { p.Kill(); return (-1, "Zeitüberschreitung"); }

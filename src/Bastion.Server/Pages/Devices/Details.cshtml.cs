@@ -24,7 +24,9 @@ public sealed partial class DetailsModel(
     AgentActionService actions,
     InterfaceSettings interfaces,
     RustDesk.RustDeskService rustDesk,
+    Chat.ChatService chats,
     RemoteRules remoteRules,
+    AdminPasswords.PasswordRules passwordRules,
     AgentToolCatalog toolCatalog,
     IOptions<BastionOptions> options,
     AgentReleases releases,
@@ -41,6 +43,8 @@ public sealed partial class DetailsModel(
     // Rechte des Benutzers für dieses Gerät (Kunde des Standorts).
     /// <summary>Eigene Regel für das Agent-Fenster, nur mit dem Recht für die Einstellungen (ab 0.64.0).</summary>
     public Shared.InterfaceDialog? InterfaceDialog { get; private set; }
+    /// <summary>Eigene Regel für Admin-Kennwörter (ab 0.70.0).</summary>
+    public Shared.PasswordRuleDialog? PasswordRuleDialog { get; private set; }
     /// <summary>Eigene Regel für Frage und Meldung bei der Fernwartung (ab 0.65.0).</summary>
     public Shared.RemoteDialog? RemoteDialog { get; private set; }
     public bool CanEdit { get; private set; }
@@ -192,6 +196,7 @@ public sealed partial class DetailsModel(
         await db.SaveChangesAsync(ct);
         await interfaces.PushAsync(db, db.Agents.Where(a => a.Id == id), ct);
         await rustDesk.PushAsync(db, db.Agents.Where(a => a.Id == id), ct);
+        await chats.PushAsync(db, db.Agents.Where(a => a.Id == id), ct);
         await audit.WriteAsync("device.site", agent, target is null ? "nicht zugeordnet" : $"{target.Customer?.Name} · {target.Name}", ct);
         Message = SiteId is null ? "Zuordnung entfernt." : "Standort gespeichert.";
         return RedirectToPage(new { id, tab = ReturnTab });
@@ -389,6 +394,7 @@ public sealed partial class DetailsModel(
         if (access.HasGlobal(Permissions.SettingsManage) && (agent.OsPlatform is "windows" or "macos" || agent.OsPlatform == "linux" && AgentFeatures.HasDesktop(agent))) InterfaceDialog = Shared.InterfaceDialog.ForDevice(agent, await interfaces.ResolveAsync(db, agent, ct, inherited: true));
         CanUpdateAgent = access.Has(Permissions.AgentsUpdate, customer);
         CanLog = access.Has(Permissions.AgentsLog, customer);
+        CanBackground = agent.OsPlatform == "windows" && access.Has(Permissions.RemoteBackground, customer);
         CanShell = access.Has(Permissions.RemoteShell, customer);
         CanEvents = access.Has(Permissions.EventsView, customer);
         CanProcesses = access.Has(Permissions.ProcessesView, customer);
@@ -419,6 +425,10 @@ public sealed partial class DetailsModel(
         CanPveConsole = access.Has(Permissions.ProxmoxConsole, customer);
         CanHyperVConsole = access.Has(Permissions.HyperVConsole, customer);
         CanLocalUsers = access.Has(Permissions.LocalUsersView, customer);
+        CanAdminAccount = (access.Has(Permissions.AdminPasswordsView, customer) || access.Has(Permissions.AdminPasswordsRotate, customer))
+            && ((await passwordRules.ForAsync(db, agent.Id, ct)).Rule.Enabled || await db.AdminAccounts.AnyAsync(a => a.AgentId == agent.Id, ct));
+        if (access.HasGlobal(Permissions.SettingsManage))
+            PasswordRuleDialog = new(AdminPasswords.PasswordRules.Device, agent.Id, agent.Hostname, passwordRules.Own(AdminPasswords.PasswordRules.Device, agent.Id), await passwordRules.ForAsync(db, agent.Id, ct, inherited: true), $"/devices/{agent.Id}");
         CanUserPassword = access.Has(Permissions.LocalUsersPassword, customer);
         CanManageUsers = access.Has(Permissions.LocalUsersManage, customer);
         CanUpdates = access.Has(Permissions.UpdatesView, customer);
@@ -428,6 +438,7 @@ public sealed partial class DetailsModel(
         CanVpnNetwork = access.Has(Permissions.VpnNetwork, customer);
         CanRegistry = access.Has(Permissions.RegistryView, customer);
         CanFiles = access.Has(Permissions.FilesView, customer);
+        CanChat = access.Has(Permissions.ChatView, customer);
         CanEditFiles = access.Has(Permissions.FilesEdit, customer);
         try
         {

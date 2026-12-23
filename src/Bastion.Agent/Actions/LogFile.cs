@@ -84,6 +84,50 @@ public sealed class LogFile(string directory, long maxFile = 5 * 1024 * 1024, lo
         }
     }
 
+    /// <summary>
+    /// Ein Teil des Logs von hinten nach vorn (ab 0.74.0). Gelesen wird Datei für Datei, im Speicher steht nie mehr als der Teil selbst. <paramref name="cursor"/> ist
+    /// die Stelle aus dem vorigen Teil („Datei:Zeile“), ab der es weiter zurück geht.
+    /// </summary>
+    public AgentLogPage Page(int count, Func<string, bool>? keep, string? search, string? cursor, int maxChars)
+    {
+        var (from, before) = cursor?.Split(':') is [var name, var number] && int.TryParse(number, out var n) ? (name, n) : (null, int.MaxValue);
+        lock (_gate)
+        {
+            var parts = new List<List<(string At, string Line)>>();
+            var found = 0;
+            foreach (var path in Files().Reverse())
+            {
+                var file = Path.GetFileName(path);
+                if (from is not null && string.CompareOrdinal(file, from) > 0) continue;
+                if (found >= count) break;
+                var limit = file == from ? before : int.MaxValue;
+                var lines = new Queue<(string, string)>();
+                try
+                {
+                    using var stream = Retry(() => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+                    using var reader = new StreamReader(stream, Encoding.UTF8);
+                    var wanted = true;
+                    for (var i = 0; i < limit && reader.ReadLine() is { } line; i++)
+                    {
+                        // Eine Zeile ohne Zeitangabe gehört zur Meldung davor.
+                        if (AgentLogLevels.LevelOf(line) is not null) wanted = keep?.Invoke(line) != false && (string.IsNullOrEmpty(search) || line.Contains(search, StringComparison.OrdinalIgnoreCase));
+                        if (!wanted) continue;
+                        lines.Enqueue(($"{file}:{i}", line));
+                        if (lines.Count > count - found) lines.Dequeue();
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                parts.Insert(0, [.. lines]);
+                found += lines.Count;
+            }
+            var all = parts.SelectMany(p => p).ToList();
+            var (start, chars) = (all.Count, 0);
+            while (start > 0 && (chars += all[start - 1].Line.Length + 1) <= maxChars) start--;
+            var more = start > 0 || found >= count;
+            return new AgentLogPage(all.Skip(start).Select(l => l.Line).ToList(), more && start < all.Count ? all[start].At : null);
+        }
+    }
+
     private string PathOf(DateOnly day, int part) => Path.Combine(directory, string.Create(CultureInfo.InvariantCulture, $"agent-{day:yyyy-MM-dd}-{Math.Min(part, 999):000}.log"));
 
     private static DateOnly? DayOf(string path)

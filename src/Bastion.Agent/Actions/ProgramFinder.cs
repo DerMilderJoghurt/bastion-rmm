@@ -1,6 +1,9 @@
+using Bastion.Agent.Platform;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -9,18 +12,19 @@ using Bastion.Shared.Contracts;
 namespace Bastion.Agent.Actions;
 
 /// <summary>
-/// Teil des Schwachstellen-Scans (ab 0.73.0): sucht Programme, die ohne Installation auf dem Gerät liegen, und alte Setup-Dateien. Gelesen werden nur
+/// Teil des Schwachstellen-Scans (ab 0.73.0): sucht auf allen eigenen Laufwerken Programme, die ohne Installation da sind oder in anderen stecken, und alte Setup-Dateien. Gelesen werden nur
 /// Name und Version aus den Dateien, ausgeführt wird nichts.
 /// </summary>
 public sealed partial class ProgramFinder(ILogger<ProgramFinder> logger)
 {
-    private static readonly TimeSpan MaxTime = TimeSpan.FromMinutes(10);
-    private const int MaxDepth = 14;
+    private static readonly TimeSpan MaxTime = TimeSpan.FromMinutes(30);
+    private const int MaxDepth = 24;
 
     private readonly Lock _gate = new();
     private bool _running;
     private int _files;
     private VulnScanDto? _last;
+    private CancellationTokenSource? _stop;
 
     public AgentActionResult Action(IReadOnlyDictionary<string, string> args)
     {
@@ -32,11 +36,15 @@ public sealed partial class ProgramFinder(ILogger<ProgramFinder> logger)
                 lock (_gate)
                 {
                     if (_running) return new(true, "Der Scan läuft schon.");
-                    (_running, _files, _last) = (true, 0, null);
+                    (_running, _files, _last, _stop) = (true, 0, null, new CancellationTokenSource());
                 }
-                var files = args.GetValueOrDefault("files") == "1";
-                new Thread(() => Run(files)) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "Schwachstellen-Scan" }.Start();
+                var (files, stop) = (args.GetValueOrDefault("files") == "1", _stop.Token);
+                new Thread(() => Run(files, stop)) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "Schwachstellen-Scan" }.Start();
                 return new(true, "Scan gestartet.");
+            // Ab 0.74.0. Danach steht der Agent wieder wie vor dem Scan da, das Ergebnis bis hierhin zählt nicht.
+            case "cancel":
+                lock (_gate) { if (!_running) return new(true, "Es läuft kein Scan."); _stop!.Cancel(); }
+                return new(true, "Scan abgebrochen.");
             case "check":
                 try { return new(true, "", JsonSerializer.Serialize(ProgramCheck.Run(JsonSerializer.Deserialize<List<VulnCheckRequestDto>>(args.GetValueOrDefault("items") ?? "[]", JsonSerializerOptions.Web) ?? []), JsonSerializerOptions.Web)); }
                 catch (JsonException) { return new(false, "Unbekannter Auftrag."); }
@@ -45,68 +53,99 @@ public sealed partial class ProgramFinder(ILogger<ProgramFinder> logger)
         }
     }
 
-    private void Run(bool withFiles)
+    private void Run(bool withFiles, CancellationToken stop)
     {
         IReadOnlyList<SoftwareDto>? software = null;
         List<FoundProgramDto>? found = null;
         string? note = null;
+        var clock = Stopwatch.StartNew();
         try
         {
             software = SoftwareActions.Collect();
-            if (withFiles) found = Search(Roots(), software ?? [], MaxTime, n => { lock (_gate) _files = n; }, out note);
+            if (withFiles) found = Search(Roots(), software ?? [], MaxTime, n => { lock (_gate) _files = n; }, out note, stop);
         }
+        catch (OperationCanceledException) { }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Schwachstellen-Scan fehlgeschlagen");
             note = "Die Suche nach Programmen ohne Installation brach ab: " + ex.Message;
         }
+        if (stop.IsCancellationRequested) logger.LogInformation("Schwachstellen-Scan abgebrochen nach {Seconds} Sekunden", (int)clock.Elapsed.TotalSeconds);
+        else logger.LogInformation("Schwachstellen-Scan fertig: {Software} installierte Programme, {Files} Dateien geprüft, {Portable} Programme ohne Installation und {Setups} Setup-Dateien gefunden, Dauer {Duration:m\\:ss} Minuten",
+            software?.Count ?? 0, _files, found?.Count(f => f.Kind != "setup") ?? 0, found?.Count(f => f.Kind == "setup") ?? 0, clock.Elapsed);
         lock (_gate)
         {
-            _last = new VulnScanDto(false, _files, DateTimeOffset.UtcNow, software, found, note);
+            _last = stop.IsCancellationRequested ? null : new VulnScanDto(false, _files, DateTimeOffset.UtcNow, software, found, note);
             _running = false;
         }
+        MemoryRelief.Soon();
     }
 
     // ---- Wo gesucht wird ----
     private static List<string> Roots()
-    {
-        if (OperatingSystem.IsWindows())
-            return DriveInfo.GetDrives().Where(d => { try { return d.DriveType == DriveType.Fixed && d.IsReady; } catch (IOException) { return false; } }).Select(d => d.RootDirectory.FullName).ToList();
-        return (OperatingSystem.IsMacOS() ? ["/Users"] : new[] { "/home", "/root", "/opt", "/srv" }).Where(Directory.Exists).ToList();
-    }
+        => OperatingSystem.IsWindows() ? DriveInfo.GetDrives().Where(d => { try { return d.DriveType == DriveType.Fixed && d.IsReady; } catch (IOException) { return false; } }).Select(d => d.RootDirectory.FullName).ToList() : ["/"];
 
-    /// <summary>Windows selbst, installierte Programme und Zwischenspeicher: Dort liegt nichts, was jemand von Hand abgelegt hat.</summary>
+    /// <summary>Papierkorb und Zwischenspeicher. Dort liegt nichts, was jemand selbst abgelegt hat oder startet.</summary>
     private static readonly HashSet<string> SkipNames = new(StringComparer.OrdinalIgnoreCase)
     {
-        "$Recycle.Bin", "System Volume Information", "WindowsApps", "Package Cache", "node_modules", ".git", ".nuget", ".cache", "Temp", "INetCache", "Caches", "Trash", ".Trash", "$WinREAgent", "Windows.old", "Recovery", "Installer Cache",
+        "$Recycle.Bin", "System Volume Information", "WindowsApps", "Package Cache", ".git", ".cache", "INetCache", "Caches", "Trash", ".Trash", "$WinREAgent", "Windows.old", "Recovery", "Installer Cache",
     };
 
-    private static HashSet<string> SkipPaths(IEnumerable<SoftwareDto> software)
+    /// <summary>Dateisysteme auf eigenen Datenträgern. Alles andere (Netzlaufwerke, /proc, Speicher, Snap-Abbilder) lässt die Suche aus.</summary>
+    private static readonly HashSet<string> LocalFileSystems = ["ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs", "jfs", "reiserfs", "bcachefs", "vfat", "exfat", "ntfs", "ntfs3", "fuseblk"];
+
+    private static HashSet<string> SkipPaths()
     {
-        var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var skip = new HashSet<string>(OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
         void Add(string? path) { if (path?.TrimEnd('\\', '/', ' ', '"') is { Length: > 3 } p) skip.Add(p); }
         if (OperatingSystem.IsWindows())
         {
-            Add(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
-            Add(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
-            Add(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86));
-            Add(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData));
+            // Alte Fassungen, Zwischenspeicher der Updates und die Setups installierter Programme: Davon startet nichts, es gäbe nur Fehlalarme.
+            var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            foreach (var name in new[] { "WinSxS", "SoftwareDistribution", "servicing", "Installer", "assembly", "CbsTemp" }) Add(Path.Combine(windows, name));
         }
-        // Programme, die sich je Benutzer oder an anderer Stelle installiert haben, stehen schon in der Software-Liste.
-        foreach (var s in software) { if (s.Source is "dpkg" or "rpm") continue; Add(s.Location); Add(Path.GetDirectoryName(s.File)); }
+        else if (OperatingSystem.IsMacOS())
+            foreach (var path in new[] { "/System", "/Volumes", "/dev", "/cores", "/net", "/home", "/private/var/vm", "/private/var/folders", "/private/var/db" }) Add(path);
+        else
+        {
+            // Container haben ihre eigenen Programme, ihre Schichten gehören nicht zum Gerät. In /var/cache liegen die Pakete der Paketverwaltung.
+            foreach (var path in new[] { "/proc", "/sys", "/dev", "/run", "/snap", "/var/cache", "/var/lib/docker", "/var/lib/containerd", "/var/lib/containers", "/var/lib/lxc", "/var/lib/lxd", "/var/lib/snapd", "/var/lib/flatpak", "/var/lib/kubelet" }) skip.Add(path);
+            try { foreach (var path in ForeignMounts(File.ReadLines("/proc/self/mounts"))) skip.Add(path); }
+            catch (IOException) { }
+        }
         return skip;
     }
 
-    internal static List<FoundProgramDto> Search(IEnumerable<string> roots, IReadOnlyList<SoftwareDto> software, TimeSpan limit, Action<int> progress, out string? note)
+    /// <summary>Eingehängte Ordner, die nicht auf einem eigenen Datenträger liegen. „/“ zählt immer, auch wenn der Agent selbst in einem Container läuft.</summary>
+    internal static IEnumerable<string> ForeignMounts(IEnumerable<string> mounts)
+        => mounts.Select(l => l.Split(' ')).Where(f => f.Length > 2 && f[1] != "/" && !LocalFileSystems.Contains(f[2])).Select(f => Regex.Replace(f[1], @"\\([0-7]{3})", m => ((char)Convert.ToInt32(m.Groups[1].Value, 8)).ToString()));
+
+    [GeneratedRegex(@"\([^)]*\)|\b[vr]?\d+(\.\d+)+\S*|\b(x64|x86|64-bit|32-bit|64bit|32bit)\b", RegexOptions.IgnoreCase)] private static partial Regex NameExtras();
+    /// <summary>„7-Zip 24.08 (x64)“ → „7zip“, damit sich Ordner und Software-Einträge vergleichen lassen.</summary>
+    internal static string PlainName(string name) => string.Concat(NameExtras().Replace(name, "").Where(char.IsLetterOrDigit)).ToLowerInvariant();
+
+    /// <summary>Eigene Dateien von Windows gehören dem TrustedInstaller. Ihren Stand prüft der Server über die Build-Nummer.</summary>
+    [SupportedOSPlatform("windows")]
+    private static bool IsPartOfWindows(FileInfo file)
+    {
+        try { return file.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier))?.Value == "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SystemException) { return false; }
+    }
+
+    private static readonly string? WindowsFolder = OperatingSystem.IsWindows() ? Environment.GetFolderPath(Environment.SpecialFolder.Windows) + "\\" : null;
+
+    internal static List<FoundProgramDto> Search(IEnumerable<string> roots, IReadOnlyList<SoftwareDto> software, TimeSpan limit, Action<int> progress, out string? note, CancellationToken stop = default)
     {
         var clock = Stopwatch.StartNew();
-        var skip = SkipPaths(software);
+        var skip = SkipPaths();
+        var installed = software.Select(s => (PlainName(s.Name), s.Version ?? "")).ToHashSet();
         var found = new Dictionary<(string Kind, string Name, string Version), FoundProgramDto>();
         var files = 0;
         note = null;
         var folders = new Stack<(string Path, int Depth)>(roots.Reverse().Select(r => (r, 0)));
         while (folders.TryPop(out var folder))
         {
+            stop.ThrowIfCancellationRequested();
             if (clock.Elapsed > limit) { note = $"Die Suche nach Programmen ohne Installation endete nach {(int)limit.TotalMinutes} Minuten, bevor alle Ordner an der Reihe waren."; break; }
             IEnumerable<FileSystemInfo> entries;
             try { entries = new DirectoryInfo(folder.Path).EnumerateFileSystemInfos("*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Offline }).ToList(); }
@@ -121,6 +160,9 @@ public sealed partial class ProgramFinder(ILogger<ProgramFinder> logger)
                 files++;
                 if (files % 2000 == 0) progress(files);
                 if (Describe((FileInfo)entry) is not { } program) continue;
+                if (OperatingSystem.IsWindows() && entry.FullName.StartsWith(WindowsFolder!, StringComparison.OrdinalIgnoreCase) && IsPartOfWindows((FileInfo)entry)) continue;
+                // Dieselbe Fassung steht schon als installiertes Programm in der Liste.
+                if (program.Kind != "setup" && installed.Contains((PlainName(program.Name), program.Version))) continue;
                 var key = (program.Kind, program.Name, program.Version);
                 if (found.TryGetValue(key, out var known)) found[key] = known with { Copies = known.Copies + 1 };
                 else if (found.Count < VulnScanDto.MaxFound) found[key] = program;
@@ -141,7 +183,7 @@ public sealed partial class ProgramFinder(ILogger<ProgramFinder> logger)
     internal static string? VersionOf(FileVersionInfo info)
     {
         if (info.FileMajorPart > 0 || info.FileMinorPart > 0 || info.FileBuildPart > 0) return $"{info.FileMajorPart}.{info.FileMinorPart}.{info.FileBuildPart}.{info.FilePrivatePart}";
-        return Numbers().Match((info.ProductVersion ?? info.FileVersion ?? "").Replace(", ", ".").Replace(',', '.')) is { Success: true } m ? m.Value : null;
+        return Numbers().Match((CleanText.Of(info.ProductVersion ?? info.FileVersion) ?? "").Replace(", ", ".").Replace(',', '.')) is { Success: true } m ? m.Value : null;
     }
 
     internal static FoundProgramDto? Describe(FileInfo file)
@@ -162,17 +204,19 @@ public sealed partial class ProgramFinder(ILogger<ProgramFinder> logger)
     {
         var info = FileVersionInfo.GetVersionInfo(file.FullName);
         var stem = Path.GetFileNameWithoutExtension(file.Name);
-        var product = info.ProductName?.Trim() is { Length: > 1 } p ? p : info.FileDescription?.Trim();
+        // Teile von Windows, auch als Kopie in anderen Ordnern: Ihre Version ist die von Windows.
+        if (info.ProductName is { } system && system.Contains("Windows", StringComparison.Ordinal) && (system.Contains("Operating System", StringComparison.OrdinalIgnoreCase) || system.Contains("Betriebssystem", StringComparison.OrdinalIgnoreCase))) return null;
+        var product = CleanText.Of(info.ProductName)?.Trim() is { Length: > 1 } p ? p : CleanText.Of(info.FileDescription)?.Trim();
         var setup = IsSetupName(stem) || IsSetupName(info.FileDescription ?? "") || IsSetupName(info.OriginalFilename?.Split('.')[0] ?? "") || IsSetupName(info.InternalName ?? "") || (info.Comments ?? "").Contains("Inno Setup", StringComparison.OrdinalIgnoreCase);
         // Manche Setup-Dateien tragen die Version nur im Namen.
         var version = Clean(info.ProductVersion) ?? VersionOf(info);
         if (string.IsNullOrEmpty(product) || version is null || version.All(c => c is '0' or '.')) return FromName(file) is { } named ? named with { Kind = setup ? "setup" : "portable" } : null;
-        return new FoundProgramDto(setup ? "setup" : "portable", SetupSuffix().Replace(product, "").Trim(), version, info.CompanyName?.Trim() is { Length: > 0 } c ? c : null, file.FullName);
+        return new FoundProgramDto(setup ? "setup" : "portable", SetupSuffix().Replace(product, "").Trim(), version, CleanText.Of(info.CompanyName)?.Trim() is { Length: > 0 } c ? c : null, file.FullName);
     }
 
     [GeneratedRegex(@"[\s\-]+(setup|installer|installation|install)$", RegexOptions.IgnoreCase)] private static partial Regex SetupSuffix();
     [GeneratedRegex(@"^\d+(\.\d+)+$")] private static partial Regex Plain();
-    private static string? Clean(string? version) => version?.Trim() is { Length: > 0 and < 40 } v && Plain().IsMatch(v) ? v : null;
+    private static string? Clean(string? version) => CleanText.Of(version)?.Trim() is { Length: > 0 and < 40 } v && Plain().IsMatch(v) ? v : null;
 
     /// <summary>putty-0.78-installer.msi → putty 0.78; ohne Version im Namen gibt es nichts zu vergleichen.</summary>
     internal static FoundProgramDto? FromName(FileInfo file)

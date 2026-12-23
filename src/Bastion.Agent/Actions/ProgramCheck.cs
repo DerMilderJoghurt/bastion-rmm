@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
+using Bastion.Agent.Platform;
 using Bastion.Shared.Contracts;
 using Microsoft.Win32;
 
@@ -86,9 +87,13 @@ internal static partial class ProgramCheck
         using var hive = RegistryKey.OpenBaseKey(user ? RegistryHive.Users : RegistryHive.LocalMachine, RegistryView.Registry64);
         // Der Zweig eines abgemeldeten Benutzers ist nicht geladen, das sagt nichts über das Programm.
         if (user) { using var loaded = hive.OpenSubKey(root[4..]); if (loaded is null) { steps.Add("Benutzer ist abgemeldet, sein Eintrag ist gerade nicht lesbar"); return true; } }
-        using var key = hive.OpenSubKey((user ? root[4..] + @"\" : "") + @"SOFTWARE\" + (root == "HKLM32" ? @"WOW6432Node\" : "") + uninstall + sub);
-        if (key?.GetValue("DisplayName") is not string name) { steps.Add("Eintrag in der Registrierung gibt es nicht mehr"); return false; }
-        steps.Add($"Eintrag in der Registrierung ist da: „{name.Trim()}“" + (key.GetValue("DisplayVersion") is string v ? $", Version {v.Trim()}" : ""));
+        var path = (user ? root[4..] + @"\" : "") + @"SOFTWARE\" + (root == "HKLM32" ? @"WOW6432Node\" : "") + uninstall + sub;
+        using var key = hive.OpenSubKey(path);
+        path = (user ? @"HKU\" : @"HKLM\") + path;
+        if (SoftwareActions.TrimText(key?.Text("DisplayName")) is not { } name) { steps.Add($"Eintrag in der Registrierung gibt es nicht mehr: {path}"); return false; }
+        steps.Add($"Eintrag in der Registrierung ist da: {path}");
+        steps.Add($"DisplayName = „{name}“");
+        if (SoftwareActions.TrimText(key!.Text("DisplayVersion")) is { } v) steps.Add($"DisplayVersion = „{v}“");
         return true;
     }
 
@@ -138,7 +143,7 @@ internal static partial class ProgramCheck
         {
             using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
             var build = $"{key?.GetValue("CurrentBuild")}.{key?.GetValue("UBR")}";
-            var steps = new List<string> { $"Stand laut Registrierung: {build}" };
+            var steps = new List<string> { @"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion", $"CurrentBuild = „{key?.GetValue("CurrentBuild")}“, UBR = „{key?.GetValue("UBR")}“, also Stand {build}" };
             var kernel = Path.Combine(Environment.SystemDirectory, "ntoskrnl.exe");
             if (File.Exists(kernel) && ProgramFinder.VersionOf(global::System.Diagnostics.FileVersionInfo.GetVersionInfo(kernel)) is { } version) steps.Add($"{kernel} hat Version {version}");
             return new(item.Key, build.Length < 4 ? VulnCheckDto.Unknown : item.Version.EndsWith("." + build, StringComparison.Ordinal) ? VulnCheckDto.Confirmed : VulnCheckDto.Differs, steps);

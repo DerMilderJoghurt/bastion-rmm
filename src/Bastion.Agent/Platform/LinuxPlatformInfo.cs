@@ -71,7 +71,7 @@ internal sealed class LinuxPlatformInfo : IPlatformInfo
     {
         try
         {
-            using var p = Process.Start(new ProcessStartInfo("who") { RedirectStandardOutput = true, UseShellExecute = false });
+            using var p = Bastion.Agent.Actions.VerboseLog.Start(new ProcessStartInfo("who") { RedirectStandardOutput = true, UseShellExecute = false });
             if (p is null) return null;
             var first = p.StandardOutput.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
             p.WaitForExit(3000);

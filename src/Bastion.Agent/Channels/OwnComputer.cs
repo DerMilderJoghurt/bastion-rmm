@@ -146,7 +146,7 @@ public sealed class OwnComputer(IOptions<AgentOptions> options, AgentStateStore 
     private async Task StartVpnAsync(string tool, byte[] order, UserSession session)
     {
         var psi = new ProcessStartInfo(tool, "agent") { RedirectStandardInput = true, UseShellExecute = false, CreateNoWindow = true };
-        var vpn = Process.Start(psi) ?? throw new InvalidOperationException("Bastion Connect ließ sich nicht starten.");
+        var vpn = Bastion.Agent.Actions.VerboseLog.Start(psi) ?? throw new InvalidOperationException("Bastion Connect ließ sich nicht starten.");
         _vpns[vpn.Id] = vpn; // hält die Eingabe offen
         _ = vpn.WaitForExitAsync().ContinueWith(_ => { if (_vpns.TryRemove(vpn.Id, out var ended)) ended.Dispose(); }, TaskScheduler.Default);
         await vpn.StandardInput.BaseStream.WriteAsync(order);

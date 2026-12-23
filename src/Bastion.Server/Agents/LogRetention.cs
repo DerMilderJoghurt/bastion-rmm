@@ -10,7 +10,7 @@ public sealed record LogArea(string Key, string Label, string Description, strin
 /// <summary>Wie lange Verläufe aufbewahrt werden (ab 0.69.0, vorher fest). 0 = unbegrenzt.</summary>
 public sealed class LogRetention
 {
-    public const string Activity = "activity", Changes = "changes", Speed = "speedtests", Availability = "availability", Updates = "updates", Traffic = "traffic", Vulnerabilities = "vulnerabilities";
+    public const string Activity = "activity", Changes = "changes", Speed = "speedtests", Availability = "availability", Updates = "updates", Traffic = "traffic", Vulnerabilities = "vulnerabilities", Chat = "chat";
     // Cockpit und Geräteseite rechnen mit 30 Tagen, kürzer geht es deshalb nicht.
     private static readonly int[] Common = [30, 60, 90, 180, 365, 730, 1825, 0];
 
@@ -22,6 +22,7 @@ public sealed class LogRetention
         new(Availability, "Verfügbarkeit", "Wann Geräte online und offline waren", "agent_availability", 90, Common),
         new(Updates, "Update-Verlauf", "Installierte und fehlgeschlagene Updates", "update_events", 90, Common),
         new(Vulnerabilities, "Behobene Schwachstellen", "Schwachstellen, die ein Gerät einmal hatte", "vuln_history", 365, Common),
+        new(Chat, "Chats", "Nachrichten mit den Benutzern am Gerät. Kunden mit eigener Chat-Regel haben ihre eigene Frist.", "chat_messages", 90, Common),
         new(Traffic, "Netzwerkverkehr", "Verkehr an den Schnittstellen der Netzwerkgeräte", "network_device_samples", 30, [7, 14, 30, 60, 90, 180, 365]),
     ];
 
@@ -66,7 +67,7 @@ public sealed class LogRetention
     {
         var n = 0;
         foreach (var area in Areas) if (Limit(area.Key, now) is { } limit) n += await OlderAsync(db, area.Key, limit, delete: true, ct);
-        return n;
+        return n + await Server.Chat.ChatService.PruneAsync(db, now, ct);
     }
 
     /// <summary>Zählt oder löscht alles, was in einem Bereich älter ist als <paramref name="limit"/>.</summary>
@@ -82,6 +83,7 @@ public sealed class LogRetention
             Speed => Run(db.SpeedTests.Where(x => x.AtUtc < limit)),
             Traffic => Run(db.NetworkDeviceSamples.Where(x => x.AtUtc < limit)),
             Vulnerabilities => Run(db.VulnHistory.Where(x => x.GoneUtc < limit)),
+            Chat => Run(Server.Chat.ChatService.Inheriting(db).Where(x => x.AtUtc < limit)),
             _ => throw new ArgumentOutOfRangeException(nameof(area)),
         };
     }

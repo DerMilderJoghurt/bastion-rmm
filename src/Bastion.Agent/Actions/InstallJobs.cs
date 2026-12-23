@@ -144,7 +144,7 @@ public sealed partial class InstallJobs(ILogger logger)
         foreach (var a in cmd.Args) psi.ArgumentList.Add(a);
         if (!OperatingSystem.IsWindows()) { psi.Environment["LC_ALL"] = "C"; psi.Environment["LANG"] = "C"; }
         foreach (var (k, v) in cmd.Env ?? new Dictionary<string, string>()) psi.Environment[k] = v;
-        using var p = Process.Start(psi)!;
+        using var p = VerboseLog.Start(psi)!;
         p.StandardInput.Close();
         var outTask = PumpAsync(job, p.StandardOutput);
         var errTask = PumpAsync(job, p.StandardError);

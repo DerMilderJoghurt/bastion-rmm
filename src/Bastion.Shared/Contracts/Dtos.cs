@@ -194,7 +194,8 @@ public sealed record PackageMatchDto(string Source, string App, string Package, 
 /// <summary>Auftrag, eine Fernwartungssitzung über das Relay aufzubauen.</summary>
 /// <param name="ViewOnly">Der Techniker sieht nur zu (ab 0.61.0 für den Text der Frage).</param>
 /// <param name="User">Frage und Meldung am Gerät (ab Agent 0.61.0), null = beides nicht.</param>
-public sealed record RemoteDesktopRequest(Guid SessionId, string RequestedBy, bool ViewOnly = false, RemoteUserDto? User = null);
+/// <param name="Background">Hintergrundmodus statt des Bildschirms (ab Agent 0.74.0). Ältere Agents dürfen das nie bekommen, sie zeigten sonst den echten Bildschirm.</param>
+public sealed record RemoteDesktopRequest(Guid SessionId, string RequestedBy, bool ViewOnly = false, RemoteUserDto? User = null, bool Background = false);
 
 /// <summary>Was der Benutzer am Gerät von einer Fernwartung mitbekommt.</summary>
 /// <param name="Ask">Erst verbinden, wenn er zustimmt. Das setzt der Agent durch.</param>
@@ -243,6 +244,9 @@ public static class AgentActions
     /// <summary>So beginnt <see cref="AgentActionResult.Output"/>, wenn der Agent das Ergebnis später per ReportJobResult nachreicht.</summary>
     public const string JobPrefix = "job:";
 
+    /// <summary>Programm im Hintergrundmodus starten (ab Agent 0.74.0): Args session, launch (JSON <see cref="BackgroundLaunch"/>).</summary>
+    public const string BackgroundRun = "background.run";
+
     /// <summary>Verknüpfung aufheben: Args userId.</summary>
     public const string ConnectUnlink = "connect.unlink";
     /// <summary>SSH, RDP oder VPN von diesem Rechner aus öffnen: Args userId, mode, ticket.</summary>
@@ -276,8 +280,12 @@ public static class AgentActions
     public const string TimeZone = "timezone";
     /// <summary>Wake-on-LAN-Paket ins lokale Netz senden: Args macs (kommagetrennt).</summary>
     public const string WakeOnLan = "wol";
-    /// <summary>Letzte Zeilen des Agent-Logs: Args lines.</summary>
+    /// <summary>Letzte Zeilen des Agent-Logs: Args lines, level. Ab Agent 0.74.0 mit page=1 in Teilen (cursor, q), Output dann <see cref="AgentLogPage"/>.</summary>
     public const string Log = "log";
+    /// <summary>Ausführliches Log (ab Agent 0.74.0): Args on (1, 0; ohne nur abfragen). Output: Ende als Zeitpunkt, leer = aus.</summary>
+    public const string LogVerbose = "log.verbose";
+    /// <summary>Wer am Gerät angemeldet ist und chatten kann, als Liste von <see cref="ChatPersonDto"/> (ab Agent 0.74.0).</summary>
+    public const string ChatPeople = "chat.people";
     /// <summary>Windows-Ereignisprotokolle auflisten. Output: JSON-Liste von <see cref="EventLogInfo"/>.</summary>
     public const string EventLogs = "events.logs";
     /// <summary>Ereignisse lesen (neueste zuerst): Args log, levels (z. B. "1,2,3"), before (Datensatznummer), max, search, eventId.
@@ -385,6 +393,8 @@ public static class AgentActions
     public const string SpeedTest = "net.speed";
     /// <summary>Schwachstellen-Scan (ab Agent 0.73.0). op = start (files=1: auch Programme ohne Installation und Setup-Dateien suchen) oder state; Antwort VulnScanDto.</summary>
     public const string VulnScan = "vuln.scan";
+    /// <summary>Verwaltetes Admin-Konto (ab Agent 0.74.0). op = check oder set; account, existing, bei set dazu id, password und old. Antwort AdminAccountReply.</summary>
+    public const string AdminAccount = "admin.account";
 
     /// <summary>Höchstens so viel Text in einer Antwort (SignalR-Nachrichten sind auf 256 KB begrenzt).</summary>
     public const int MaxOutputChars = 200_000;
@@ -434,7 +444,7 @@ public sealed record FoundProgramDto(string Kind, string Name, string Version, s
 /// <param name="Note">Hinweis, z. B. dass die Suche an ihrer Zeitgrenze endete.</param>
 public sealed record VulnScanDto(bool Running, int Files, DateTimeOffset? FinishedUtc = null, IReadOnlyList<SoftwareDto>? Software = null, IReadOnlyList<FoundProgramDto>? Found = null, string? Note = null)
 {
-    public const int MaxFound = 2000;
+    public const int MaxFound = 5000;
 }
 
 /// <summary>Ein Treffer, den der Agent am Gerät nachprüfen soll (op „check“ von <see cref="AgentActions.VulnScan"/>, ab Agent 0.73.0).</summary>
@@ -579,6 +589,8 @@ public static class OwnComputerResults
 public static class InterfaceSections
 {
     public const string Device = "device", Hardware = "hardware", Software = "software", Search = "search", Tools = "tools", Updates = "updates", Remote = "remote", Vpn = "vpn";
+    /// <summary>Gehört zur Regel für den Chat, nicht zum Agent-Fenster (ab 0.70.0).</summary>
+    public const string Chat = "chat";
     public static readonly IReadOnlyList<string> All = [Device, Hardware, Software, Search, Tools, Updates, Remote, Vpn];
 }
 

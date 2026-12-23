@@ -52,6 +52,10 @@ public sealed partial class DetailsModel
     public bool HasProxmox => Health?.Proxmox == true;
 
     private static readonly string[] LiveTabs = ["processes", "services", "firewall", "software", "roles", "hyperv", "sessions", "docker", "proxmox", "users", "updates", "changes"];
+    /// <summary>Karte „Verwaltetes Admin-Konto“ (ab 0.70.0). Auf dem Mac steht im Reiter „Benutzer“ nur sie.</summary>
+    public bool CanAdminAccount { get; private set; }
+    /// <summary>Kann der Reiter „Benutzer“ die Konten des Geräts auflisten?</summary>
+    public bool ShowUserList => CanLocalUsers && UsersSupported;
     private bool UsersSupported => Device.OsPlatform is "windows" or "linux";
 
     /// <summary>Reiter, die es auf der Geräteseite gibt: Schlüssel, Titel, Recht.</summary>
@@ -70,7 +74,7 @@ public sealed partial class DetailsModel
         if (CanDocker && HasDocker) yield return ("docker", "Docker");
         if (CanUpdates && Device.OsPlatform is "windows" or "linux" or "macos") yield return ("updates", "Updates");
         if (CanVulnerabilities) yield return ("vulnerabilities", "Schwachstellen");
-        if (CanLocalUsers && UsersSupported) yield return ("users", "Benutzer");
+        if (CanLocalUsers && UsersSupported || CanAdminAccount) yield return ("users", "Benutzer");
         yield return ("changes", "Änderungen");
         yield return ("custom", "Eigene Felder");
     }

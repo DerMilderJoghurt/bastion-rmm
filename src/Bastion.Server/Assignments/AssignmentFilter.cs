@@ -191,6 +191,7 @@ public static class AssignmentFilter
         ["agent"] = ("Agent-Updates", "Legt fest, wann welche Geräte eine neue Agent-Version bekommen (Einstellungen → Agent-Version)."),
         ["packages"] = ("Paketquellen", "Legt fest, auf welchen Geräten eine Paketquelle gilt (Einstellungen → Paketquellen)."),
         ["interface"] = ("Agent-Oberfläche", "Legt fest, auf welchen Geräten das Symbol und das Agent-Fenster zu sehen sind (Einstellungen → Agent-Oberfläche)."),
+        ["passwords"] = ("Admin-Kennwörter", "Legt fest, auf welchen Geräten Bastion ein Admin-Konto verwaltet und wie oft sein Kennwort wechselt (Einstellungen → Admin-Kennwörter)."),
         ["remote"] = ("Fernwartung", "Legt fest, auf welchen Geräten der Benutzer die Fernwartung erlauben muss und die Meldung dazu sieht (Einstellungen → Fernwartung)."),
         ["all"] = ("Alle", "Eine Geräteauswahl für mehrere Bereiche gleichzeitig, z. B. für ein Check-Paket und eine Patch-Richtlinie."),
     };

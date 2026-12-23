@@ -27,7 +27,7 @@ public static class PowerShellRunner
         foreach (var (key, value) in args ?? new Dictionary<string, string>())
             psi.Environment["BASTION_ARG_" + key.ToUpperInvariant()] = value;
 
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("PowerShell ließ sich nicht starten.");
+        using var p = VerboseLog.Start(psi) ?? throw new InvalidOperationException("PowerShell ließ sich nicht starten.");
         var stdout = onLine is null ? p.StandardOutput.ReadToEndAsync() : ReadLinesAsync(p.StandardOutput, onLine);
         var stderr = p.StandardError.ReadToEndAsync();
         using var cts = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(60));

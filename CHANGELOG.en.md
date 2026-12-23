@@ -3,6 +3,40 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.70.0] - 2026-12-23
+
+Agent version: 0.74.0, Bastion Connect: 1.11.0. Bastion extends the database on first start. Background mode, admin passwords and chat need agent 0.74.0. Admin passwords and chat are switched off after the update.
+
+### Added
+- **Background mode for Windows** (device → "Werkzeuge"): a separate, hidden desktop where you work without disturbing the user. Everything runs as SYSTEM.
+  - A bar at the bottom lists the open windows. Programs and your own files can be started directly.
+  - It comes with 298 tools from Sysinternals and NirSoft. The device downloads them straight from the vendor, and the agent checks the signature or checksum before every start. Programs that read passwords or credentials are not included.
+  - If the device delivers no picture, you see the reason, with "Neu starten", "Normale Fernwartung" and "Agent-Log".
+  - If the connection drops, the windows stay open for 10 minutes. Every start is recorded in the activity feed.
+- **Admin passwords**: Bastion sets a separate long password for a local admin account on every device and changes it regularly, optionally also after somebody has viewed it.
+  - Can be set globally and per customer, site, assignment and device. Overview and archive are under "Infrastruktur".
+  - Domain controllers and devices with Windows LAPS are left out.
+  - **Important:** the key is a file, `keys/admin-passwords.key`, in the data folder of the server (volume `server-data`), not in the database. Without this file the passwords can no longer be read. Back it up separately from the database.
+- **Chat with users**: you write from the device or on the "Chat" page, the user gets a notice next to the clock and replies in the agent window. This also works while the agent window is switched off.
+  - Every user only sees their own conversation. The lock screen only says that there is a message.
+  - Settings include whether users may write first, the name of your company, an automatic reply and how long messages are kept.
+- **Search (Ctrl+K)** now also finds contacts with phone and e-mail, single settings with their current state, permissions, and CVE numbers with the affected devices.
+- **Cancel a vulnerability scan**: for one device or for all. The number of scans running at the same time can be set (default: 10).
+- **Permissions**: the new permissions for background mode, admin passwords and chat are only part of full access after the update.
+
+### Changed
+- **The vulnerability scan searches all fixed drives**, including the Windows folder. It therefore takes longer than before.
+- **Vulnerability view**: the side panel is wider and can be resized. It shows the missing update (KB), the vendor's page, related CVEs and more detailed evidence. Customers get the severities as a ring, and devices can be expanded.
+- **Agent log**: shows result and duration of every job, jumps to a date and pages through the whole period. "Ausführliches Log" records everything for 24 hours. Passwords, scripts and chat messages never appear in it.
+- **Less memory**: the agent needs far less when idle, and after inventory, scans and remote sessions it releases what it no longer needs. Measured on Linux: 34 instead of 138 MB, and 44 instead of 268 MB after a scan. In return it takes up about 50 MB more disk space, while the download stays the same size.
+
+### Fixed
+- **The vulnerability scan got stuck at "Scan startet gleich …"** if a program had invisible characters in its name. After that no scan started on other devices either. Bastion now removes such characters everywhere, when reading them on the device and before saving.
+
+### Known limits
+- Background mode: modern apps such as Windows Settings may stay black there. Antivirus software flags some of the NirSoft tools.
+- On a Mac, Bastion's admin account cannot unlock a FileVault disk at startup.
+
 ## [0.69.0] - 2026-12-23
 
 Agent version: 0.73.0, Bastion Connect: 1.10.0 (unchanged). Bastion extends the database on first start. After that the server downloads around 1 GB of CVE data once, which takes a few minutes. The database grows by about 700 MB, and the server needs around 1 GB of memory during that time.

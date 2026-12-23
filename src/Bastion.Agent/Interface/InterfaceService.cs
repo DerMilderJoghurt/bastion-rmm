@@ -19,7 +19,7 @@ namespace Bastion.Agent.Interface;
 public sealed class InterfaceService(InterfaceRequests requests, ILogger<InterfaceService> logger) : BackgroundService
 {
     public const string PipeName = "bastion-agent-ui";
-    private const int MaxClients = 512, MaxRequest = 1024;
+    private const int MaxClients = 512, MaxRequest = 16 * 1024; // eine Nachricht im Chat hat bis zu 2000 Zeichen
     private static readonly Version PanelVersion = new(1, 3, 1);
     private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(5);
 
@@ -117,7 +117,7 @@ public sealed class InterfaceService(InterfaceRequests requests, ILogger<Interfa
                 await UnixLinks.OfferPanelAsync(tool);
                 if (tool is not null && ScreenUser.At() is { } who && Due(who.Key) && UserPrograms.In(who) is { } session)
                 {
-                    var p = Process.Start(new ProcessStartInfo(session.File, [.. session.Args, tool, "tray"]) { UseShellExecute = false })!;
+                    var p = Bastion.Agent.Actions.VerboseLog.Start(new ProcessStartInfo(session.File, [.. session.Args, tool, "tray"]) { UseShellExecute = false })!;
                     _ = p.WaitForExitAsync(CancellationToken.None).ContinueWith(_ => p.Dispose(), CancellationToken.None);
                 }
             }
@@ -225,12 +225,12 @@ public sealed class InterfaceService(InterfaceRequests requests, ILogger<Interfa
                 try { r = JsonSerializer.Deserialize<InterfaceRequest>(line, JsonSerializerOptions.Web); }
                 catch (JsonException) { return; }
                 if (r?.Op == "remote") window = true;
-                if (!panel && r?.Op == "state")
+                if (!panel && r is { Op: "state", Id: not "chat" })
                 {
                     panel = true;
                     _connected.AddOrUpdate(id, 1, (_, n) => n + 1);
                 }
-                answer = r is not null ? requests.Handle(r, caller) : new InterfaceResult(false, "denied");
+                answer = r?.Op == "chatsend" ? await requests.SendChatAsync(r, caller, ct) : r is not null ? requests.Handle(r, caller) : new InterfaceResult(false, "denied");
                 var bytes = JsonSerializer.SerializeToUtf8Bytes(answer, answer.GetType(), JsonSerializerOptions.Web);
                 await stream.WriteAsync((byte[])[.. bytes, (byte)'\n'], ct);
             }

@@ -306,7 +306,7 @@ public sealed class AgentUpdater(
 
     private static async Task<string> RunVersionAsync(string exe, CancellationToken ct)
     {
-        using var process = Process.Start(new ProcessStartInfo(exe, [VersionCommand])
+        using var process = Bastion.Agent.Actions.VerboseLog.Start(new ProcessStartInfo(exe, [VersionCommand])
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,

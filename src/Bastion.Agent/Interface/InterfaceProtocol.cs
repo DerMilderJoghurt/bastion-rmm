@@ -5,18 +5,20 @@ namespace Bastion.Agent.Interface;
 /// <summary>Wer am anderen Ende der Pipe sitzt. Das sagt Windows, nicht das Fenster.</summary>
 public sealed record InterfaceCaller(uint? Session, string Account);
 
-/// <summary>Anfrage des Fensters, eine JSON-Zeile. Op: state, device, software, updates, inventory, scan, install, endremote, remote, remotelogo, answer.</summary>
-public sealed record InterfaceRequest(string? Op, string? Id = null);
+/// <summary>Anfrage des Fensters, eine JSON-Zeile. Op: state, device, software, updates, inventory, scan, install, endremote, remote, remotelogo, answer, chat, chatread, chatsend, chatnotice, chatlater, chatlock.</summary>
+/// <param name="Text">Nur bei chatsend.</param>
+public sealed record InterfaceRequest(string? Op, string? Id = null, string? Text = null);
 
 /// <summary>Antwort auf eine Aktion. Error: denied, offline, busy, wait, none oder ein Text.</summary>
 public sealed record InterfaceResult(bool Ok, string? Error = null);
 
 /// <param name="Quit">Das Fenster soll sich beenden: ausgeschaltet oder der Agent wird entfernt.</param>
 /// <param name="Shared">Terminalserver. Ein VPN gilt dort für alle Benutzer, deshalb zeigt das Fenster keins.</param>
+/// <param name="Unread">Ungelesene Nachrichten im Chat.</param>
 /// <param name="Program">Aktuelle Programmdatei. Läuft eine ältere, beendet sie sich und der Agent startet die neue.</param>
 public sealed record InterfaceState(bool Quit, string? Program = null, IReadOnlyList<string>? Sections = null, bool CanInstall = false, string Company = "", string Color = "",
     string LogoId = "", string Version = "", string Host = "", bool Online = false, DateTimeOffset? Inventory = null, bool InventoryRunning = false,
-    InterfaceUpdates? Updates = null, IReadOnlyList<InterfaceRemote>? Remote = null, bool Shared = false);
+    InterfaceUpdates? Updates = null, IReadOnlyList<InterfaceRemote>? Remote = null, bool Shared = false, int Unread = 0);
 
 /// <param name="Job">Laufender Auftrag wie in <see cref="UpdateStateDto"/>.</param>
 public sealed record InterfaceUpdates(DateTimeOffset? Scanned, int Pending, string? Job, int Progress, string? Error, bool Reboot);

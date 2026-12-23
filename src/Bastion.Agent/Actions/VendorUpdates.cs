@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
+using Bastion.Agent.Platform;
 using Bastion.Agent.Services;
 using Bastion.Shared.Contracts;
 using Microsoft.Win32;
@@ -45,7 +46,7 @@ internal static class VendorUpdates
     private static Vendor? Here()
     {
         using var bios = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS");
-        return Detect(bios?.GetValue("SystemManufacturer") as string, $"{bios?.GetValue("SystemProductName")} {bios?.GetValue("SystemFamily")}");
+        return Detect(bios?.Text("SystemManufacturer"), $"{bios?.Text("SystemProductName")} {bios?.Text("SystemFamily")}");
     }
 
     private static string ProgramFiles(bool x86) => Environment.GetFolderPath(x86 ? Environment.SpecialFolder.ProgramFilesX86 : Environment.SpecialFolder.ProgramFiles);

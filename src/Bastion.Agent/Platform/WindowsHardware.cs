@@ -65,11 +65,11 @@ internal static class WindowsHardware
     public static IReadOnlyList<MonitorDto> Monitors()
     {
         var connections = Query("SELECT InstanceName, VideoOutputTechnology FROM WmiMonitorConnectionParams", @"root\wmi")
-            .ToDictionary(o => o["InstanceName"]?.ToString() ?? "", o => L(o, "VideoOutputTechnology"));
+            .ToDictionary(o => o.Text("InstanceName") ?? "", o => L(o, "VideoOutputTechnology"));
         var list = new List<MonitorDto>();
         foreach (var m in Query("SELECT InstanceName, UserFriendlyName, ManufacturerName, SerialNumberID FROM WmiMonitorID WHERE Active = TRUE", @"root\wmi"))
         {
-            var instance = m["InstanceName"]?.ToString() ?? "";
+            var instance = m.Text("InstanceName") ?? "";
             var e = ReadEdid(instance);
             var conn = connections.TryGetValue(instance, out var t) ? Connection(t) : null;
             list.Add(new MonitorDto(e?.Name ?? Chars(m["UserFriendlyName"]) ?? "Monitor", e?.Width, e?.Height, e?.RefreshHz,

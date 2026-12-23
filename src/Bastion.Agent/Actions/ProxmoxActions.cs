@@ -28,7 +28,7 @@ public static partial class ProxmoxActions
         var psi = new ProcessStartInfo(Pvesh) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         foreach (var a in args) psi.ArgumentList.Add(a);
         psi.Environment["LC_ALL"] = "C";
-        using var p = Process.Start(psi)!;
+        using var p = VerboseLog.Start(psi)!;
         var output = p.StandardOutput.ReadToEndAsync();
         var error = p.StandardError.ReadToEndAsync();
         using var cts = new CancellationTokenSource(timeout);

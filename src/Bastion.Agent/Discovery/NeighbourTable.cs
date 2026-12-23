@@ -20,7 +20,7 @@ internal static partial class NeighbourTable
             if (OperatingSystem.IsWindows()) return Windows();
             if (OperatingSystem.IsLinux()) return ParseLinux(await File.ReadAllLinesAsync("/proc/net/arp"));
             var psi = new ProcessStartInfo("/usr/sbin/arp", "-an") { RedirectStandardOutput = true, UseShellExecute = false };
-            using var p = Process.Start(psi)!;
+            using var p = Bastion.Agent.Actions.VerboseLog.Start(psi)!;
             var text = await p.StandardOutput.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(10));
             return ParseMac(text.Split('\n'));
         }

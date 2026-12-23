@@ -15,7 +15,7 @@
         </nav>
         <span class="remote-spacer"></span>
         <span class="muted fine" data-v-state>Lade …</span>
-        @if (Model.CanManageVulnerabilities) { <button type="button" class="button secondary small" data-v-scan>@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5")) Jetzt scannen</button> }
+        @if (Model.CanManageVulnerabilities) { <button type="button" class="button secondary small" data-v-scan>@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5")) Jetzt scannen</button> <button type="button" class="button secondary small" data-v-stop hidden>@Html.Raw(Ico("M6 6h12v12H6z")) Scan abbrechen</button> }
     </div>
     <div class="notice info" data-v-notice hidden></div>
     <div class="vuln-line" data-v-line hidden></div>

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Principal;
+using Bastion.Agent.Platform;
 using Microsoft.Win32;
 
 namespace Bastion.Agent.Remote.Windows;
@@ -89,8 +90,8 @@ public sealed class WindowsDesktopTweaks : IDesktopTweaks
         var now = new DesktopEffects(Get(Native.SPI_GETDRAGFULLWINDOWS), Get(Native.SPI_GETCLIENTAREAANIMATION), Get(Native.SPI_GETMENUANIMATION), Get(Native.SPI_GETCOMBOBOXANIMATION));
         // Der Helfer läuft als SYSTEM, sein eigenes HKCU ist nicht das des Benutzers.
         using var profile = UserSid() is { } sid ? Registry.Users.OpenSubKey($@"{sid}\{ProfilePath}") : null;
-        var wanted = DesktopEffects.FromProfile(profile?.GetValue("DragFullWindows") as string, profile?.GetValue("UserPreferencesMask") as byte[]);
-        if (wallpaper.Length == 0) wallpaper = profile?.GetValue("WallPaper") as string ?? "";
+        var wanted = DesktopEffects.FromProfile(profile?.Text("DragFullWindows"), profile?.GetValue("UserPreferencesMask") as byte[]);
+        if (wallpaper.Length == 0) wallpaper = profile?.Text("WallPaper") ?? "";
         return new(DesktopEffects.Original(now, null, wanted, Native.GetSystemMetrics(Native.SM_REMOTESESSION) != 0), wallpaper, Environment.ProcessId);
     }
 
@@ -138,7 +139,7 @@ public sealed class WindowsDesktopTweaks : IDesktopTweaks
         // Dieselbe Sitzungsnummer kann inzwischen jemand anderem gehören.
         if (key?.GetValue("User") is not string user || user != (UserSid() ?? "")) return null;
         bool On(string name) => key.GetValue(name) is 1;
-        return new(new(On("DragFull"), On("ClientArea"), On("Menu"), On("Combo")), key.GetValue("Wallpaper") as string ?? "", key.GetValue("Process") as int? ?? 0);
+        return new(new(On("DragFull"), On("ClientArea"), On("Menu"), On("Combo")), key.Text("Wallpaper") ?? "", key.GetValue("Process") as int? ?? 0);
     }
 
     private void Save(Saved s)

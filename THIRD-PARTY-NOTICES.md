@@ -69,6 +69,8 @@ Diese Programme liegen nicht im Repository. Das Dockerfile lädt sie von den Her
 
 RustDesk liegt weder im Repository noch im Image. Ist es in Bastion eingeschaltet, laden die Agents es unverändert vom Hersteller. Es läuft als eigenes Programm. Der [RustDesk-Server](https://github.com/rustdesk/rustdesk-server) aus `rustdesk/docker-compose.yml` steht ebenfalls unter der AGPL-3.0 und kommt als Image des Herstellers.
 
+Die Werkzeuge von Sysinternals und NirSoft im Hintergrundmodus liegen ebenfalls weder im Repository noch im Image. Das Gerät lädt sie vom Hersteller, es gelten dessen Bedingungen. Adressen und Prüfsummen in `src/Bastion.Server/Background/tools.json` stammen aus den Listen [ScoopInstaller/Nirsoft](https://github.com/ScoopInstaller/Nirsoft) (MIT, Copyright (c) 2019-2022 MCOfficer, 2022-2024 Ross Smith II) und [niheaven/scoop-sysinternals](https://github.com/niheaven/scoop-sysinternals) (MIT, Copyright (c) Hsiao-nan Cheung).
+
 ## Zusätzliche Erlaubnis für Wintun
 
 Als zusätzliche Erlaubnis nach Abschnitt 7 der AGPL-3.0 darf Bastion Connect zusammen mit der unveränderten `wintun.dll` von WireGuard LLC weitergegeben werden, auch wenn deren Lizenz nicht mit der AGPL vereinbar ist. Für alle übrigen Teile gilt die AGPL-3.0 unverändert.

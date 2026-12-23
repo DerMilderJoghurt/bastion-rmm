@@ -10,7 +10,7 @@
         return `popup=yes,width=${w},height=${h},left=${Math.max(0, (screen.availWidth - w) / 2)},top=${Math.max(0, (screen.availHeight - h) / 2)}`;
     }
     /** Diese Werkzeuge gehen dort auf, wo es im Profil steht (ab 0.67.0). Alles andere bekommt ein Fenster. */
-    const Tools = { shell: 'shell', tunnel: 'tunnel', events: 'events', registry: 'registry', autostart: 'autostart', tasks: 'tasks', network: 'scan' }, Handlers = { Remote: 'remote', Files: 'files' };
+    const Tools = { shell: 'shell', tunnel: 'tunnel', events: 'events', registry: 'registry', autostart: 'autostart', tasks: 'tasks', network: 'scan', background: 'remote' }, Handlers = { Remote: 'remote', Files: 'files' };
     function kindOf(url) {
         const u = new URL(url, location.href);
         return Handlers[u.searchParams.get('handler')] ?? Tools[u.pathname.split('/').pop()] ?? null;

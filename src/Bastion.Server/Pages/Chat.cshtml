@@ -1,0 +1,17 @@
+@page "/chat"
+@model Bastion.Server.Pages.ChatModel
+@{ ViewData["Title"] = "Chat"; }
+@Html.AntiForgeryToken()
+<div class="page-head"><div><h1>Chat</h1><p class="summary">Unterhaltungen mit Benutzern aller Kunden, die du sehen darfst</p></div></div>
+<section class="card inbox" data-chat-inbox>
+    <div class="il">
+        <div class="ifl" role="tablist" data-chat-tabs>
+            <button type="button" role="tab" data-tab="open">Offen <span></span></button>
+            <button type="button" role="tab" data-tab="mine">Meine <span></span></button>
+            <button type="button" role="tab" data-tab="done">Erledigt</button>
+        </div>
+        <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg><input type="search" placeholder="Name, Gerät, Kunde oder Text suchen" maxlength="100" autocomplete="off" aria-label="Unterhaltungen durchsuchen" data-chat-search /></label>
+        <div class="ilist" data-chat-list></div>
+    </div>
+    <div class="ic" data-chat-pane></div>
+</section>

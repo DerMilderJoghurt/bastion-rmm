@@ -2,6 +2,7 @@ using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using Bastion.Agent.Platform;
 using Bastion.Shared.Contracts;
 using Microsoft.Win32;
 
@@ -67,7 +68,7 @@ internal sealed class WindowsFirewall : IFirewall
         if (key is null) yield break;
         var own = Environment.ProcessPath;
         foreach (var id in key.GetValueNames())
-            if (key.GetValue(id) is string text && WindowsFirewallRule.Parse(id, text, policy, resolve, own) is { } rule) yield return rule;
+            if (key.Text(id) is string text && WindowsFirewallRule.Parse(id, text, policy, resolve, own) is { } rule) yield return rule;
     }
 
     private static bool ServiceDisabled() => Number(@"SYSTEM\CurrentControlSet\Services\MpsSvc", "Start") == 4;

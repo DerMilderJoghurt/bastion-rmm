@@ -31,6 +31,7 @@ public sealed class AgentHub(
     SpeedTests speedTests,
     LogRetention retention,
     Vulnerabilities.VulnScans vulnScans,
+    Chat.ChatService chats,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
 {
     private const int MaxText = 255;
@@ -283,11 +284,13 @@ public sealed class AgentHub(
         if (offer is null && PackageRepositories.Supports(inventory.OsPlatform, inventory.AgentVersion) && await packages.ForAsync(db, id, Context.ConnectionAborted) is { } setup) await packages.SendAsync(Clients.Caller, id, setup);
         var ui = await interfaces.ForAsync(db, id, Context.ConnectionAborted);
         if (offer is null && ui is not null) await Clients.Caller.ConfigureInterface(ui);
+        var chat = offer is null && AgentFeatures.Supports(inventory.AgentVersion, AgentFeatures.ChatMinVersion) ? await chats.ConfigAsync(db, id, Context.ConnectionAborted) : null;
+        if (chat is not null) await Clients.Caller.ConfigureChat(chat);
         // Nicht während eines Agent-Updates: Der Neustart würde eine Installation abbrechen.
         if (offer is null && await rustDesk.ForAsync(db, id, Context.ConnectionAborted) is { } rd) await Clients.Caller.ConfigureRustDesk(rd);
 
         // Eigene PCs von Technikern und PCs mit Agent-Fenster oder mit Frage und Meldung zur Fernwartung halten „Bastion Connect“ aktuell, Linux und macOS legen es für den ersten Link bereit.
-        if (offer is null && (Bastion.Server.Remote.ConnectLauncher.NeedsProgramAhead(inventory.RuntimeIdentifier, inventory.AgentVersion) || ui is { Enabled: true } || await ShowsRemoteAsync(id) || await db.UserComputers.AnyAsync(c => c.AgentId == id)) && toolCatalog.Offer(AgentToolCatalog.Connect, inventory.RuntimeIdentifier) is { } tool)
+        if (offer is null && (Bastion.Server.Remote.ConnectLauncher.NeedsProgramAhead(inventory.RuntimeIdentifier, inventory.AgentVersion) || ui is { Enabled: true } || chat is { Enabled: true } || await ShowsRemoteAsync(id) || await db.UserComputers.AnyAsync(c => c.AgentId == id)) && toolCatalog.Offer(AgentToolCatalog.Connect, inventory.RuntimeIdentifier) is { } tool)
             await Clients.Caller.OfferTools([tool]);
 
         if (publicIp.Enabled && AgentFeatures.Supports(inventory.AgentVersion, AgentFeatures.PublicIpMinVersion)
@@ -313,6 +316,19 @@ public sealed class AgentHub(
         var id = AgentId;
         if (name is null || jobId?.Length > 64 || await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id) is not { } agent) return;
         await audit.WriteAsAsync(null, AuditLog.AgentActor, name, agent, $"Benutzer am Gerät: {Clip(account, 200)}{(details is { Length: > 0 } ? ", " + Clip(details, 300) : "")}", jobId: jobId);
+    }
+
+    public Task<ChatPageDto?> ChatMessages(string account, long after) => chats.PageAsync(db, AgentId, Clip(account, ChatLimits.Account), after, Context.ConnectionAborted);
+
+    public Task ChatSeen(string account, long id, bool read) => chats.SeenAsync(db, AgentId, Clip(account, ChatLimits.Account), id, read, Context.ConnectionAborted);
+
+    public async Task<ChatWriteResult> ChatWrite(string account, string name, Guid id, string text)
+    {
+        var agentId = AgentId;
+        if (await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId) is not { } agent) return new(false, "denied");
+        var (result, started) = await chats.UserWritesAsync(db, agent, Clip(account, ChatLimits.Account), name, id, text, Context.ConnectionAborted);
+        if (started) await audit.WriteAsAsync(null, AuditLog.AgentActor, "chat.start", agent, $"Benutzer am Gerät: {Clip(account, 200)}");
+        return result;
     }
 
     public async Task ReportRemoteAnswer(Guid sessionId, string answer, string account)

@@ -189,7 +189,7 @@ internal static class UnixLinks
     {
         try
         {
-            using var process = Process.Start(new ProcessStartInfo(file, args) { RedirectStandardOutput = true, RedirectStandardError = true });
+            using var process = Bastion.Agent.Actions.VerboseLog.Start(new ProcessStartInfo(file, args) { RedirectStandardOutput = true, RedirectStandardError = true });
             if (process is not null) await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or TimeoutException) { } // Hilfsprogramm fehlt, geht auch ohne

@@ -5,12 +5,14 @@
     if (!root) return;
     const $ = name => root.querySelector(`[data-v-${name}]`);
     const { device, customer } = root.dataset, manage = !!root.dataset.manage;
+    /** Gerät, zu dem eine Lücke gehört: am Gerät die Seite selbst, beim Kunden das aufgeklappte. */
+    const own = device ? { id: device, name: root.dataset.name, site: root.dataset.site, siteName: root.dataset.siteName, of: root.dataset.of, ofName: root.dataset.ofName, everywhere: !!root.dataset.global } : null;
     const token = () => document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
     const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k != null && k !== false)); return e; };
     const icon = d => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', d); s.append(p); return s; };
     const I = {
         flame: 'M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 1-3-1-5 1-9z', down: 'M6 9l6 6 6-6', up: 'M6 15l6-6 6 6', ext: 'M14 4h6v6M20 4l-9 9M18 14v5H5V6h5', x: 'M6 6l12 12M18 6L6 18',
-        update: 'M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5', shield: 'M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z', eye: 'M3 3l18 18M10 6a9 9 0 0 1 11 6 12 12 0 0 1-2 3M6 7a12 12 0 0 0-3 5 9 9 0 0 0 12 6',
+        open: 'M4 5h16v11H4zM9 20h6M12 16v4', update: 'M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5', shield: 'M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z', eye: 'M3 3l18 18M10 6a9 9 0 0 1 11 6 12 12 0 0 1-2 3M6 7a12 12 0 0 0-3 5 9 9 0 0 0 12 6',
     };
     const N = n => Number(n || 0).toLocaleString('de-DE'), many = (n, one, more) => `${N(n)} ${n === 1 ? one : more}`;
     const date = d => d ? new Date(d).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '–';
@@ -45,10 +47,12 @@
     }
     const failed = e => window.bastionToast(e.message || 'Das hat nicht geklappt.', 'error');
 
+    /** Zahlen in diesen Spalten stehen mittig unter ihrer Überschrift. */
+    const Middle = new Set(['Score', 'CVEs', 'Geräte']);
     // ---- Tabelle mit Filter im Spaltenkopf und Blättern ----
     function table(key, heads, items, row, empty) {
         const t = el('table', 'devices live-table'), body = el('tbody'), wrap = el('div', 'table-scroll', t);
-        t.append(el('thead', null, el('tr', null, ...heads.map(h => { const th = el('th', null, h); if (!h) th.dataset.filter = 'off'; return th; }))), body);
+        t.append(el('thead', null, el('tr', null, ...heads.map(h => { const th = el('th', Middle.has(h) ? 'mid' : null, h); if (!h) th.dataset.filter = 'off'; return th; }))), body);
         const box = el('div', null, wrap);
         const foot = window.bastionPaging.footerAfter(wrap, key, () => render());
         let list = items;
@@ -77,9 +81,9 @@
                 box.addEventListener('change', () => { box.checked ? picked.add(c.id) : picked.delete(c.id); sync(); });
                 const td = el('td', 'sel', box); td.addEventListener('click', e => e.stopPropagation()); tr.append(td);
             }
-            tr.append(el('td', null, badge(c.severity)), el('td', 'num', score(c.score)), el('td', null, nvd(c.id)), el('td', null, c.exploited ? flame() : null), ...(context.program ? [] : [el('td', 'num', N(c.devices))]),
+            tr.append(el('td', null, badge(c.severity)), el('td', 'mid', score(c.score)), el('td', null, nvd(c.id)), el('td', null, c.exploited ? flame() : null), ...(context.program ? [] : [el('td', 'mid', N(c.devices))]),
                 el('td', 'mono fine', c.fixed || (c.last ? 'nach ' + c.last : 'noch offen')), el('td', 'nowrap', date(c.published)), el('td', 'vuln-text', c.text || '–'));
-            tr.addEventListener('click', () => drawer(c, context));
+            tr.addEventListener('click', () => drawer(c, context, list));
             return tr;
         }, 'Keine Lücken.');
         const all = manage && list.length > 1 ? button('Alle auswählen', 'ghost', null, () => { list.forEach(c => picked.add(c.id)); view.set(list); sync(); }) : null;
@@ -95,33 +99,79 @@
     })[p.check] || ['Nur Version', 'outline', 'Bisher nur über die Version erkannt.'];
 
     // ---- Leiste rechts mit den Einzelheiten ----
-    function side(title, ...marks) {
+    /** Breite je Art der Leiste, in diesem Browser gemerkt. Schmaler als Min und breiter als das Fenster geht nicht. */
+    const Side = { cve: 760, software: 1080 }, SideMin = 420, sideMax = () => Math.max(SideMin, innerWidth - 60);
+    function grip(d, kind) {
+        const key = 'bastion.vuln.side.' + kind, h = el('div', 'vuln-grip');
+        let width = Side[kind];
+        try { width = Number(localStorage.getItem(key)) || width; } catch { }
+        const set = w => { width = Math.round(Math.min(sideMax(), Math.max(SideMin, w))); d.style.width = `min(${width}px, 100vw)`; h.setAttribute('aria-valuenow', width); };
+        const keep = () => { try { width === Side[kind] ? localStorage.removeItem(key) : localStorage.setItem(key, width); } catch { } };
+        h.tabIndex = 0; h.setAttribute('role', 'separator'); h.setAttribute('aria-orientation', 'vertical'); h.setAttribute('aria-label', 'Breite ändern'); h.title = 'Ziehen ändert die Breite, Doppelklick stellt sie zurück';
+        h.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); h.setPointerCapture(e.pointerId); d.classList.add('sizing'); });
+        h.addEventListener('pointermove', e => { if (h.hasPointerCapture(e.pointerId)) set(innerWidth - e.clientX); });
+        h.addEventListener('lostpointercapture', () => { d.classList.remove('sizing'); keep(); });
+        h.addEventListener('dblclick', () => { set(Side[kind]); keep(); });
+        h.addEventListener('keydown', e => { const by = { ArrowLeft: 40, ArrowRight: -40 }[e.key]; if (by) { e.preventDefault(); set(width + by); keep(); } });
+        set(width);
+        return h;
+    }
+    function side(kind, title, ...marks) {
         const d = el('dialog', 'vuln-drawer'), close = el('button', 'icon-button', icon(I.x)), body = el('div', 'vuln-drawer-body'), foot = el('footer');
         close.type = 'button'; close.setAttribute('aria-label', 'Schließen'); close.addEventListener('click', () => d.close());
-        d.append(el('header', null, el('strong', null, title), ...marks, close), body, foot);
-        d.addEventListener('click', e => { if (e.target === d) d.close(); });
+        d.append(grip(d, kind), el('header', null, el('strong', null, title), ...marks, close), body, foot);
+        // Nur ein Klick, der auf dem Hintergrund begonnen hat, schließt. Beim Ziehen endet die Maus oft dort.
+        let outside = false;
+        d.addEventListener('pointerdown', e => { outside = e.target === d; });
+        d.addEventListener('click', e => { if (outside && e.target === d) d.close(); });
         d.addEventListener('close', () => d.remove());
         document.body.append(d); d.showModal(); close.blur();
         return { d, body, foot };
     }
-    function drawer(c, context) {
-        const { body, foot, d } = side(c.id, badge(c.severity), c.score != null && el('span', 'badge', score(c.score)), c.exploited && flame());
-        const part = (title, ...kids) => body.append(el('h3', null, title), ...kids);
-        const p = context.program;
+    /** Vergleicht Versionen aus Zahlen und Punkten. null: anderes Schema, dann hilft nur Gleichheit. */
+    function older(a, b) {
+        const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
+        if ([...x, ...y].some(Number.isNaN)) return null;
+        for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+        return 0;
+    }
+    /** Was dasselbe Update noch schließt: dieselbe KB-Nummer oder eine Lücke, die schon mit einer früheren Version behoben war. */
+    const related = (c, list, p) => !p || !c.fixed ? [] : list.filter(o => o.id !== c.id && o.fixed && (o.fixed === c.fixed || c.note && o.note === c.note || p.kind !== 'package' && older(o.fixed, c.fixed) < 0));
+    function drawer(c, context, list = []) {
+        const { body, foot, d } = side('cve', c.id, badge(c.severity), c.score != null && el('span', 'badge', score(c.score)), c.exploited && flame());
+        const part = (title, ...kids) => { const s = el('section', null, el('h3', null, title), ...kids); body.append(s); return s; };
+        const p = context.program, dev = context.device;
+        const kb = /^KB\d+$/.test(c.note || '') ? c.note : null, missing = el('div', 'vuln-box vuln-missing');
+        missing.append(el('strong', null, kb ? `${kb} fehlt` : c.fixed ? `Version ${c.fixed} oder neuer fehlt` : c.last ? `Eine neuere Version als ${c.last} fehlt` : 'Es gibt noch kein Update'),
+            el('span', 'muted', [p && p.version && (c.fixed || c.last) ? `Installiert ist ${p.version}` : '', kb && c.fixed ? `das Update bringt ${c.fixed}` : '', c.note === 'esm' ? 'gibt es nur mit Ubuntu Pro' : '', p?.fix ? `${p.fix.source} bietet ${p.fix.version} an` : ''].filter(Boolean).join(', ')));
+        if (c.link) { const a = el('a', null, 'Seite des Herstellers', icon(I.ext)); a.href = c.link; a.target = '_blank'; a.rel = 'noopener noreferrer'; missing.append(a); }
+        part(c.fixed || c.last ? 'Fehlendes Update' : 'Update', missing);
         part('Beschreibung', el('div', 'vuln-box', c.text || 'Die Quelle nennt keine Beschreibung.'));
         if (c.exploited) part('Wird bereits ausgenutzt', el('div', 'vuln-box bad', `Seit ${date(c.exploited.added)} auf der Liste der US-Behörde CISA.` + (c.exploited.due ? ` Deren Frist zum Schließen: ${date(c.exploited.due)}${c.exploited.overdue ? ', überfällig' : ''}.` : '') + (c.exploited.ransomware ? ' Wird auch für Erpressungssoftware benutzt.' : '')));
+        const same = related(c, list, p);
+        if (same.length) {
+            const box = el('div', 'vuln-related');
+            const chips = items => items.map(o => { const b = el('button', 's' + o.severity, o.id); b.type = 'button'; b.title = level(o.severity)[2] + (o.score != null ? ' ' + score(o.score) : ''); b.addEventListener('click', () => { d.close(); drawer(o, context, list); }); return b; });
+            box.append(...chips(same.slice(0, 24)));
+            if (same.length > 24) box.append(button(`${N(same.length - 24)} weitere`, 'ghost', null, b => { b.remove(); box.append(...chips(same.slice(24))); }));
+            part(`Dasselbe Update schließt auch (${N(same.length)})`, box);
+        }
         if (p) {
-            const why = el('div', 'vuln-box mono'), line = (text, ...sub) => why.append(el('div', null, text), ...sub.filter(Boolean).map(s => el('div', 'muted', '│ ' + s)));
-            line(p.kind === 'os' ? 'System des Geräts' : p.kind === 'package' ? 'Paket ist installiert' : p.kind === 'portable' ? 'Programm ohne Installation gefunden' : p.kind === 'setup' ? 'Setup-Datei gefunden' : 'Programm ist installiert',
-                p.place, `Name: „${p.name}“`, `Version: ${p.version}`, p.path && `Pfad: ${p.path}`, p.packages && p.packages !== p.name && 'Installiert daraus: ' + p.packages, p.copies && `Noch ${p.copies} weitere Kopien`);
-            line('Version liegt im betroffenen Bereich', `Verglichen mit: ${c.source}`, c.fixed ? `${p.version} ist kleiner als ${c.fixed}` : c.last ? `Betroffen bis einschließlich ${c.last}` : 'Die Distribution hat noch keine Korrektur');
-            line('Zuordnung', p.match + (p.certain ? ' (fest hinterlegt)' : ' (nur am Namen erkannt, bitte prüfen)'));
-            part('Nachweis 1: Versionsvergleich', why);
+            const why = el('div', 'vuln-box mono'), step = (text, cls = '') => why.append(el('span', 'step ' + cls, text)), sub = (...texts) => texts.filter(Boolean).forEach(t => step(t, 'sub'));
+            step(p.kind === 'os' ? 'System des Geräts' : p.kind === 'package' ? 'Paket ist installiert' : p.kind === 'portable' ? 'Programm ohne Installation gefunden' : p.kind === 'setup' ? 'Setup-Datei gefunden' : 'Programm ist installiert');
+            const registry = /^HK/.test(p.place || '');
+            sub(p.place, registry ? `DisplayName = „${p.name}“` : `Name: „${p.name}“`, `Version: ${p.version}`, p.path && `Pfad: ${p.path}`, p.packages && p.packages !== p.name && 'Installiert daraus: ' + p.packages, p.copies && `Noch ${p.copies} weitere Kopien`);
+            step('Zuordnung');
+            sub(p.match + (p.certain ? ' (fest hinterlegt)' : ' (nur am Namen erkannt, bitte prüfen)'));
+            step('Regel laut ' + c.source);
+            step(c.fixed ? `Betroffen ist jede Version kleiner als ${c.fixed}` : c.last ? `Betroffen ist jede Version bis einschließlich ${c.last}` : 'Betroffen ist jede Version, die Distribution hat noch keine Korrektur', 'rule');
+            if (c.fixed || c.last) step(`${p.version} ${c.fixed ? 'ist kleiner als ' + c.fixed : 'liegt nicht über ' + c.last}: betroffen`, 'rule');
+            const proofs = el('div', 'vuln-proofs', part('Nachweis 1: Versionsvergleich', why));
             const check = checkOf(p), box = el('div', 'vuln-box mono', ...(p.steps ? p.steps.split('\n').map(s => el('div', null, s)) : [el('div', 'muted', p.check ? 'Keine Einzelheiten.' : 'Noch nicht geprüft. Der Agent prüft beim nächsten Scan nach, sobald das Gerät online ist.')]));
             if (p.checkedUtc) box.append(el('div', 'muted', '│ geprüft am ' + stamp(p.checkedUtc)));
-            part('Nachweis 2: Prüfung am Gerät', el('p', 'vuln-check', el('span', 'badge ' + check[1], check[0]), ' ', el('span', 'muted fine', check[2])), box);
+            proofs.append(part('Nachweis 2: Prüfung am Gerät', el('p', 'vuln-check', el('span', 'badge ' + check[1], check[0]), ' ', el('span', 'muted fine', check[2])), box));
+            body.append(proofs);
         }
-        part('Behebung', el('div', 'vuln-box', c.fixed ? `Behoben ab ${c.fixed}${/^KB/.test(c.note || '') ? ` (${c.note})` : ''}.` + (c.note === 'esm' ? ' Diese Korrektur gibt es nur mit Ubuntu Pro.' : '') + (p?.fix ? ` ${p.fix.source} bietet ${p.fix.version} an.` : '') : c.last ? `Eine neuere Version als ${c.last} installieren.` : 'Es gibt noch keine Korrektur.'));
         if (c.vector) part('Bewertung (CVSS-Vektor)', el('div', 'vuln-box mono fine', c.vector));
         const more = el('div', 'vuln-box vuln-links');
         for (const [text, href] of [['NVD', 'https://nvd.nist.gov/vuln/detail/'], ['CVE.org', 'https://www.cve.org/CVERecord?id='], ...(c.exploited ? [['CISA', 'https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=']] : [])]) {
@@ -129,7 +179,8 @@
         }
         part('Mehr dazu', more);
         part('Veröffentlichung', el('div', 'vuln-box', `Veröffentlicht am ${date(c.published)}` + (c.modified ? ` · zuletzt geändert am ${date(c.modified)}` : '') + ` · Version laut ${c.source}` + (p ? ` · auf dem Gerät gefunden am ${date(c.since)}` : '')));
-        if (p?.fix?.can) foot.append(button(`Auf ${p.fix.version} aktualisieren`, '', I.update, () => { d.close(); fixDialog(p.group, p.name); }));
+        if (p?.fix?.can) foot.append(button(`Auf ${p.fix.version} aktualisieren`, '', I.update, () => { d.close(); fixDialog(p.group, p.name, dev); }));
+        if (dev && !device) foot.append(button('Gerät öffnen', 'secondary', I.open, () => { location.href = `/devices/${dev.id}?tab=vulnerabilities`; }));
         if (manage) foot.append(button('Ignorieren oder Fehlalarm …', 'secondary', I.eye, () => { d.close(); hideDialog([c.id], context); }));
         foot.hidden = !foot.childElementCount;
     }
@@ -170,12 +221,12 @@
             kinds.append(el('label', null, r, el('span', null, el('strong', null, title), el('span', 'muted fine', text))));
         }
         let scope;
-        if (device) {
-            const x = root.dataset;
+        const x = context.device;
+        if (x) {
             scope = el('select', 'select');
-            scope.append(option('device:' + device, `Nur dieses Gerät (${x.name})`));
+            scope.append(option('device:' + x.id, `Nur dieses Gerät (${x.name})`));
             if (x.site) scope.append(option('site:' + x.site, `Ganzer Standort ${x.siteName}`), option('customer:' + x.of, `Ganzer Kunde ${x.ofName}`));
-            if (x.global) scope.append(option('all:', 'Alle Kunden'));
+            if (x.everywhere) scope.append(option('all:', 'Alle Kunden'));
         } else {
             try { const t = await loadTargets(); scope = targetSelect(t, !customer && t.all ? ['all:', 'Alle Kunden'] : null); if (customer) scope.value = 'customer:' + customer; }
             catch (e) { d.close(); failed(e); return; }
@@ -215,19 +266,19 @@
         });
     }
 
-    async function fixDialog(group, name) {
+    async function fixDialog(group, name, dev = own) {
         let plan;
-        try { plan = await get('Fix', { group, customer: customer || state.customer, tags: device ? [] : state.tags, device }); } catch (e) { failed(e); return; }
+        try { plan = await get('Fix', { group, customer: customer || state.customer, tags: dev ? [] : state.tags, device: dev?.id }); } catch (e) { failed(e); return; }
         if (!plan.length) { window.bastionToast('Dafür gibt es gerade kein passendes Update über Bastion.', 'warn'); return; }
         const versions = [...new Set(plan.map(p => p.to))], sources = [...new Set(plan.map(p => p.source))];
-        const { d, content, actions, cancel, ok } = dialog(device ? `${name} aktualisieren?` : `${name} überall beheben?`, 'wide vuln-fix');
+        const { d, content, actions, cancel, ok } = dialog(dev ? `${name} aktualisieren?` : `${name} überall beheben?`, 'wide vuln-fix');
         content.append(el('p', null, `Installiert ${versions.length === 1 ? versions[0] : 'das passende Update'} über ${sources.join(', ')} auf den gewählten Geräten. Danach prüft Bastion neu.`));
         const picked = new Set(plan.filter(p => p.can && !p.waiting).map(p => p.id));
         const sync = () => { const n = picked.size; ok.disabled = !n; ok.replaceChildren(icon(I.shield), n ? `Auf ${many(n, 'Gerät', 'Geräten')} installieren` : 'Geräte auswählen'); };
-        const view = table('vuln-fix', ['', 'Gerät', ...(customer || device ? [] : ['Kunde']), 'Version', 'Schließt', 'Ablauf'], plan, p => {
+        const view = table('vuln-fix', ['', 'Gerät', ...(customer || dev ? [] : ['Kunde']), 'Version', 'Schließt', 'Ablauf'], plan, p => {
             const box = el('input'); box.type = 'checkbox'; box.checked = picked.has(p.id); box.disabled = !p.can; box.setAttribute('aria-label', p.name + ' auswählen');
             box.addEventListener('change', () => { box.checked ? picked.add(p.id) : picked.delete(p.id); sync(); });
-            return el('tr', null, el('td', 'sel', box), el('td', null, el('strong', null, p.name)), ...(customer || device ? [] : [el('td', null, p.customer || 'Nicht zugeordnet')]), el('td', 'mono fine', `${p.version} → ${p.to}`), el('td', null, many(p.closes, 'Lücke', 'Lücken')),
+            return el('tr', null, el('td', 'sel', box), el('td', null, el('strong', null, p.name)), ...(customer || dev ? [] : [el('td', null, p.customer || 'Nicht zugeordnet')]), el('td', 'mono fine', `${p.version} → ${p.to}`), el('td', null, many(p.closes, 'Lücke', 'Lücken')),
                 el('td', 'muted', !p.can ? 'Dir fehlt das Recht dazu' : p.waiting ? 'Schon vorgemerkt' : p.online ? 'Sofort' : 'Offline, startet beim nächsten Verbinden'));
         }, 'Keine Geräte.');
         content.append(view.box);
@@ -274,6 +325,8 @@
     const Key = 'bastion.vuln.' + (device ? 'device' : customer ? 'customer' : 'all');
     const state = { view: '', q: '', customer: '', tags: [], severity: '', kind: '', unfixed: false, sort: 'severity' };
     try { Object.assign(state, JSON.parse(sessionStorage.getItem(Key) || '{}')); } catch { }
+    const from = new URLSearchParams(location.search);
+    if (from.has('q')) Object.assign(state, { q: from.get('q'), customer: '', tags: [], severity: '', kind: '', unfixed: from.get('unfixed') === 'true' }); // aus der Suche: nur diese Lücke, ohne alte Filter
     const save = () => { try { sessionStorage.setItem(Key, JSON.stringify(state)); } catch { } };
     const views = [...root.querySelectorAll('[data-view]')];
     if (!views.some(v => v.dataset.view === state.view)) state.view = views[0].dataset.view;
@@ -298,6 +351,7 @@
             const busy = notice(data.feeds);
             $('summary').textContent = `${many(data.total.total, 'Treffer', 'Treffer')} · ${N(data.rows.length)} von ${many(data.devices, 'Gerät', 'Geräten')} betroffen` + (data.feeds.updated ? ` · Datenstand ${stamp(data.feeds.updated)}` : '')
                 + (data.scanning ? ` · ${many(data.scanning, 'Scan läuft', 'Scans laufen')}` : '') + (data.pending ? ` · ${many(data.pending, 'Gerät wartet', 'Geräte warten')} auf Verbindung` : '');
+            if ($('stop')) $('stop').hidden = !(data.scanning + data.pending);
             render();
             if (busy || data.scanning) again(8000); else clearTimeout(timer);
         } catch (e) { if (mine === round && !quiet) { $('summary').textContent = e.message; } }
@@ -320,10 +374,27 @@
     const worst = c => badge(Levels.find(l => c[l[1]] > 0)?.[0] ?? 0);
     const target = f => f.versions.length === 1 ? f.versions[0] : 'je nach Gerät';
 
+    /** Ring mit der Gesamtzahl in der Mitte. Ein Klick auf einen Abschnitt filtert nach dem Schweregrad. */
+    function ring(used, t) {
+        const svg = (tag, attrs, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text != null) e.textContent = text; return e; };
+        const R = 48, C = 2 * Math.PI * R, gap = used.length > 1 ? 1.5 : 0;
+        const box = svg('svg', { viewBox: '0 0 120 120', class: 'donut', role: 'img', 'aria-label': `${N(t.total)} Schwachstellen: ` + used.map(l => `${N(t[l[1]])} ${l[2]}`).join(', ') });
+        box.append(svg('circle', { cx: 60, cy: 60, r: R, class: 'donut-track' }));
+        let at = 0;
+        for (const l of used) {
+            // Auch ein einzelner Treffer unter Tausenden bleibt sichtbar.
+            const len = C * t[l[1]] / t.total, part = svg('circle', { cx: 60, cy: 60, r: R, class: 'donut-seg sev-' + l[3], 'stroke-dasharray': `${Math.max(1, len - gap)} ${C}`, 'stroke-dashoffset': -at, transform: 'rotate(-90 60 60)' });
+            part.append(svg('title', {}, `${l[2]}: ${N(t[l[1]])}`));
+            box.append(part); at += len;
+        }
+        box.append(svg('text', { x: 60, y: 62, class: 'donut-num', 'text-anchor': 'middle' }, N(t.total)), svg('text', { x: 60, y: 74, class: 'donut-sub', 'text-anchor': 'middle' }, t.total === 1 ? 'Schwachstelle' : 'Schwachstellen'));
+        return box;
+    }
+
     function statsView() {
         const t = data.total, used = Levels.filter(l => t[l[1]] > 0);
-        const bar = el('div', 'sevbar', ...used.map(l => { const i = el('i', l[3]); i.style.flex = t[l[1]]; i.title = `${l[2]}: ${N(t[l[1]])}`; return i; }));
-        const legend = el('div', 'vuln-legend', ...Levels.map(l => el('span', null, el('i', l[3]), l[2], el('b', null, N(t[l[1]])))));
+        const legend = el('div', 'vuln-legend', ...Levels.map(l => el('span', null, el('i', l[3]), l[2], el('b', null, N(t[l[1]])), el('small', null, t.total ? `${(t[l[1]] / t.total * 100).toLocaleString('de-DE', { maximumFractionDigits: 0 })} %` : ''))),
+            el('span', 'sum', 'Gesamt', el('b', null, N(t.total)), el('small')));
         const item = (title, sub, ...right) => el('div', 'vuln-item', el('div', null, title, el('small', null, sub)), ...right);
         const none = text => el('p', 'empty flat', text);
         const devices = [...data.rows].sort((a, b) => heavier(a.counts, b.counts)).slice(0, 8);
@@ -332,7 +403,7 @@
         const force = s => (s.counts.exploited * 25 + s.counts.critical * 10 + s.counts.high * 4 + s.counts.medium) * s.devices;
         const levers = data.software.filter(s => s.kind === 'installed').sort((a, b) => !!b.fix - !!a.fix || force(b) - force(a)).slice(0, 10);
         return el('div', 'vuln-stats',
-            el('div', null, card('Schweregrade', null, t.total ? bar : none('Keine Schwachstellen gefunden.'), legend),
+            el('div', null, card('Schweregrade', null, t.total ? el('div', 'vuln-ring', ring(used, t), legend) : none('Keine Schwachstellen gefunden.')),
                 card('Top-Geräte nach CVEs', null, ...(devices.length ? devices.map(r => item(link(`/devices/${r.id}?tab=vulnerabilities`, r.name), [r.customer || 'Nicht zugeordnet', r.os].join(' · '), r.counts.exploited > 0 && flame(r.counts.exploited), el('span', 'num', N(r.counts.total)), worst(r.counts))) : [none('Kein Gerät betroffen.')]))),
             el('div', null, card('Größte Hebel', 'Ein Update, viele Lücken weniger', ...(levers.length ? levers.map(s => item(el('b', null, s.group), s.fix ? `→ ${target(s.fix)} · ${N(s.fix.devices)} von ${many(s.devices, 'Gerät', 'Geräten')} patchbar` : many(s.devices, 'Gerät', 'Geräte'), s.counts.exploited > 0 && flame(),
                 el('span', 'badge sv ' + level(Levels.find(l => s.counts[l[1]] > 0)?.[0] ?? 0)[3], s.fix ? `Behebt bis zu ${N(s.fix.closes)}` : many(s.counts.total, 'Lücke', 'Lücken')),
@@ -349,19 +420,78 @@
     const small = (b, text, n) => { b.dataset.tip = text; b.setAttribute('aria-label', `${N(n)} ${text}`); return b; };
     const marks = c => { const td = el('td', 'vuln-badges', ...[c.exploited > 0 && small(el('span', 'badge sv x', icon(I.flame), N(c.exploited)), 'Ausgenutzt', c.exploited), ...Levels.filter(l => c[l[1]] > 0).map(l => small(el('span', 'badge sv ' + l[3], N(c[l[1]])), l[2], c[l[1]]))]); td.dataset.filter = [c.exploited > 0 && 'Ausgenutzt', ...Levels.filter(l => c[l[1]] > 0).map(l => l[2])].filter(Boolean).join('\n'); return td; };
     function devicesView() {
+        if (customer) return deviceCards();
         const sorted = () => [...data.rows].sort(Sorts[state.sort] && state.sort !== 'devices' ? Sorts[state.sort] : Sorts.severity);
         const t = table('vuln-devices', ['Gerät', ...(customer ? [] : ['Kunde']), 'Standort', 'System', 'CVEs', 'Schweregrade', 'Letzter Scan', 'Status'], sorted(), r => {
             const tr = el('tr'); tr.dataset.href = `/devices/${r.id}?tab=vulnerabilities`;
-            tr.append(el('td', 'host', link(tr.dataset.href, r.name)), ...(customer ? [] : [el('td', null, r.customer || 'Nicht zugeordnet')]), el('td', 'muted', r.site || '–'), el('td', null, r.os.replace(/^Microsoft /, '')), el('td', 'num', N(r.counts.total)), marks(r.counts),
+            tr.append(el('td', 'host', link(tr.dataset.href, r.name)), ...(customer ? [] : [el('td', null, r.customer || 'Nicht zugeordnet')]), el('td', 'muted', r.site || '–'), el('td', null, r.os.replace(/^Microsoft /, '')), el('td', 'mid', N(r.counts.total)), marks(r.counts),
                 el('td', 'nowrap', r.scanned ? stamp(r.scanned) : '–'), el('td', null, el('span', 'status ' + (r.online ? 'online' : 'offline'), r.online ? 'Online' : 'Offline')));
             return tr;
         }, 'Kein Gerät mit Schwachstellen.');
         return el('section', 'card', el('div', 'card-head', el('h2', null, `Geräte (${N(data.rows.length)})`), sorter([['severity', 'Schweregrad'], ['cves', 'Anzahl CVEs'], ['name', 'Name']], () => t.set(sorted()))), t.box);
     }
+
+    // ---- Kunde: Geräte zum Aufklappen ----
+    const openDevices = new Set(), kept = new Map();
+    const query = () => ({ severity: state.severity, kind: state.kind, unfixed: state.unfixed, q: state.q.trim() });
+    function deviceCards() {
+        const list = el('div'), box = el('div', null, list), title = el('h2', null, `Geräte (${N(data.rows.length)} betroffen)`);
+        const rows = () => [...[...data.rows].sort(Sorts[state.sort] && state.sort !== 'devices' ? Sorts[state.sort] : Sorts.severity), ...data.others];
+        const foot = window.bastionPaging.footerAfter(list, 'vuln-device-cards', () => draw());
+        function draw() {
+            const part = foot.slice(rows());
+            list.replaceChildren(...part.map(deviceCard));
+            if (!part.length) list.append(el('p', 'empty flat', data.devices ? 'Nichts passt zum Filter.' : 'Hier gibt es noch keine Geräte.'));
+        }
+        box.prepend(el('div', 'vuln-cards-head', title, el('span', 'remote-spacer'), sorter([['severity', 'Schweregrad'], ['cves', 'Anzahl CVEs'], ['name', 'Name']], () => { foot.reset(); draw(); })));
+        draw();
+        return box;
+    }
+    /** Eine Karte bleibt dieselbe, solange sich am Gerät nichts ändert. So klappt beim Aktualisieren nichts zu, und die Seite springt nicht. */
+    function deviceCard(r) {
+        const same = JSON.stringify([r, query()]), old = kept.get(r.id);
+        if (old?.same === same) return old.card;
+        const c = r.counts, card = el('section', 'card vuln-card vuln-device' + (c ? '' : ' quiet')), caret = el('span', 'vuln-caret', icon(I.down));
+        const name = link(`/devices/${r.id}?tab=vulnerabilities`, r.name); name.addEventListener('click', e => e.stopPropagation());
+        const go = el('a', 'icon-button', icon(I.open)); go.href = name.href; go.dataset.tip = 'Gerät öffnen'; go.setAttribute('aria-label', r.name + ' öffnen'); go.addEventListener('click', e => e.stopPropagation());
+        const status = el('span', 'status ' + (r.online ? 'online' : 'offline'), r.online ? 'Online' : 'Offline');
+        const info = el('div', null, el('b', null, name), status, el('small', null, [r.site, r.os.replace(/^Microsoft /, '')].filter(Boolean).join(' · ')));
+        const right = c ? [el('span', 'vuln-count', el('b', null, N(c.total)), c.total === 1 ? ' CVE' : ' CVEs'), c.exploited > 0 && flame(c.exploited), worst(c), go, caret]
+            : [el('span', 'muted fine', r.requested ? r.online ? 'Scan läuft oder wartet' : 'Scan vorgemerkt, Gerät ist offline' : r.checked ? 'Keine bekannten Schwachstellen' : 'Noch nicht geprüft'), go];
+        const head = el('header', null, info, el('span', 'remote-spacer'), ...right.filter(Boolean));
+        card.append(head);
+        kept.set(r.id, { same, card });
+        if (!c) return card;
+        const dev = { id: r.id, name: r.name, site: r.siteId, siteName: r.site, of: r.customerId, ofName: r.customer, everywhere: data.everywhere };
+        folding(card, head, caret, openDevices, r.id, async box => {
+            const d = await get('Device', { id: r.id, ...query() });
+            const programs = el('div');
+            box.replaceChildren(el('p', 'vuln-device-line muted fine', [d.state?.scannedUtc ? `Zuletzt geprüft: ${stamp(d.state.scannedUtc)}` : d.state?.checkedUtc ? `Verglichen: ${stamp(d.state.checkedUtc)}, noch kein Scan am Gerät` : 'Noch nicht geprüft', many(d.programs.length, 'Programm', 'Programme'), many(c.total, 'CVE', 'CVEs')].join(' · ')), programs);
+            const foot = window.bastionPaging.footerAfter(programs, 'vuln-programs', () => draw());
+            const draw = () => programs.replaceChildren(...foot.slice(d.programs).map(p => program(p, dev)));
+            draw();
+        });
+        return card;
+    }
+    /** Karte auf- und zuklappen, Inhalt erst beim Öffnen laden. */
+    function folding(card, head, caret, set, id, fill) {
+        const toggle = async () => {
+            const on = card.classList.toggle('open');
+            head.setAttribute('aria-expanded', on); caret.replaceChildren(icon(on ? I.up : I.down));
+            if (!on) { set.delete(id); card.querySelector(':scope > .vuln-list')?.remove(); return; }
+            set.add(id);
+            const box = el('div', 'vuln-list', el('p', 'muted empty flat', 'Lade …')); card.append(box);
+            try { await fill(box); } catch (e) { box.replaceChildren(el('p', 'muted empty flat', e.message)); }
+        };
+        head.tabIndex = 0; head.setAttribute('role', 'button'); head.setAttribute('aria-expanded', 'false');
+        head.addEventListener('click', toggle);
+        head.addEventListener('keydown', e => { if (e.target === head && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle(); } });
+        if (set.has(id)) toggle();
+    }
     function softwareView() {
         const sorted = () => [...data.software].sort(Sorts[state.sort] || Sorts.severity);
         const t = table('vuln-software', ['Software', 'Versionen', 'Geräte', 'CVEs', 'Schweregrade', ''], sorted(), s => {
-            const tr = el('tr', 'vuln-row', el('td', null, el('div', 'sw-name', s.group), el('div', 'muted fine', [s.publisher, s.kind !== 'installed' && Kinds[s.kind]].filter(Boolean).join(' · '))), el('td', 'mono fine vuln-versions', s.versions.slice(0, 3).join(', ') + (s.versions.length > 3 ? ' …' : '')), el('td', 'num', N(s.devices)), el('td', 'num', N(s.counts.total)), marks(s.counts),
+            const tr = el('tr', 'vuln-row', el('td', null, el('div', 'sw-name', s.group), el('div', 'muted fine', [s.publisher, s.kind !== 'installed' && Kinds[s.kind]].filter(Boolean).join(' · '))), el('td', 'mono fine vuln-versions', s.versions.slice(0, 3).join(', ') + (s.versions.length > 3 ? ' …' : '')), el('td', 'mid', N(s.devices)), el('td', 'mid', N(s.counts.total)), marks(s.counts),
                 el('td', 'right', s.fix ? button('Beheben', '', I.shield, () => fixDialog(s.group, s.group)) : el('span', 'muted fine', s.kind === 'installed' ? 'Kein Update über Bastion' : '')));
             tr.addEventListener('click', () => softwareSide(s));
             return tr;
@@ -369,8 +499,7 @@
         return el('section', 'card', el('div', 'card-head', el('h2', null, `Software (${N(data.software.length)})`), sorter([['severity', 'Schweregrad'], ['devices', 'Anzahl Geräte'], ['cves', 'Anzahl CVEs'], ['name', 'Name']], () => t.set(sorted()))), t.box);
     }
     async function softwareSide(s) {
-        const { d, body, foot } = side(s.group, ...badges(s.counts));
-        d.classList.add('wide');
+        const { d, body, foot } = side('software', s.group, ...badges(s.counts));
         body.append(el('p', 'muted', 'Lade …'));
         foot.hidden = !s.fix;
         if (s.fix) foot.append(button('Überall beheben', '', I.shield, () => { d.close(); fixDialog(s.group, s.group); }));
@@ -378,7 +507,7 @@
             const r = await get('Software', { group: s.group, kind: s.kind, customer: customer || state.customer, tags: state.tags, severity: state.severity, unfixed: state.unfixed });
             body.replaceChildren(el('h3', null, `Geräte (${N(r.devices.length)})`), table('vuln-side', ['Gerät', ...(customer ? [] : ['Kunde']), 'Version', 'CVEs', 'Schweregrade'], r.devices, x => {
                 const name = el('td', 'host', link(`/devices/${x.id}?tab=vulnerabilities`, x.name)); if (x.path) name.append(el('div', 'muted fine vuln-path', x.path));
-                return el('tr', null, name, ...(customer ? [] : [el('td', null, x.customer || 'Nicht zugeordnet')]), el('td', 'mono fine', x.version), el('td', 'num', N(x.counts.total)), marks(x.counts));
+                return el('tr', null, name, ...(customer ? [] : [el('td', null, x.customer || 'Nicht zugeordnet')]), el('td', 'mono fine', x.version), el('td', 'mid', N(x.counts.total)), marks(x.counts));
             }, 'Keine Geräte.').box, el('h3', null, `Lücken (${N(r.cves.length)})`), cves(r.cves, { group: s.group, label: s.group }));
         } catch (e) { body.replaceChildren(el('p', 'muted', e.message)); }
     }
@@ -390,9 +519,9 @@
             data = await get('Device', { id: device, unfixed: state.unfixed });
             const s = data.state, waiting = s?.requestedUtc;
             const busy = notice(data.feeds, [s?.unsupported, s?.error].filter(Boolean));
-            $('state').textContent = data.running ? `Scan läuft … ${data.files ? N(data.files) + ' Dateien geprüft' : ''}` : waiting ? data.online ? 'Scan startet gleich …' : 'Scan vorgemerkt, startet beim nächsten Verbinden'
+            $('state').textContent = data.running ? `Scan läuft … ${data.files ? N(data.files) + ' Dateien geprüft' : ''}` : waiting ? data.online ? data.busy ? 'Scan wartet, bis ein anderer fertig ist …' : 'Scan startet gleich …' : 'Scan vorgemerkt, startet beim nächsten Verbinden'
                 : s?.scannedUtc ? `Letzter Scan: ${stamp(s.scannedUtc)}` : s?.checkedUtc ? `Verglichen: ${stamp(s.checkedUtc)}, noch kein Scan` : 'Noch nicht geprüft';
-            const scan = $('scan'); if (scan) scan.disabled = !!waiting;
+            const scan = $('scan'), stop = $('stop'); if (scan) { scan.hidden = !!waiting; stop.hidden = !waiting; }
             views.find(v => v.dataset.view === 'history').textContent = `Verlauf (${N(data.history)})`;
             views.find(v => v.dataset.view === 'hidden').textContent = `Ausgeblendet (${N(data.hidden)})`;
             if (!quiet || state.view === 'now') render();
@@ -416,39 +545,38 @@
         const of = p => p.kind === 'portable' || p.kind === 'setup' ? p.kind : 'installed';
         const list = data.programs.filter(p => !state.kind || of(p) === state.kind);
         if (!list.length) { body.replaceChildren(el('section', 'card', el('p', 'empty flat', data.programs.length ? 'Nichts passt zum Filter.' : data.state?.checkedUtc ? 'Keine bekannten Schwachstellen gefunden.' : 'Noch keine Ergebnisse. Bastion vergleicht das Gerät, sobald seine Software-Liste und die Daten da sind.'))); return; }
-        body.replaceChildren(...list.map(program));
+        body.replaceChildren(...list.map(p => program(p, own)));
     }
-    function program(p) {
+    function program(p, dev) {
         const c = el('section', 'card vuln-card'), caret = el('span', 'vuln-caret', icon(I.down));
         const of = p.kind === 'os' ? 'Betriebssystem' : p.kind === 'package' ? 'Paket' : p.kind === 'portable' ? 'Ohne Installation' : p.kind === 'setup' ? 'Setup-Datei' : null;
         const sub = el('small', null, [p.kind === 'os' ? 'Version ' + p.version : p.version, p.publisher].filter(Boolean).join(' · '));
         if (p.path && (p.kind === 'portable' || p.kind === 'setup')) sub.append(el('span', 'vuln-path', p.path));
-        const right = p.fix ? p.fix.can ? button(p.kind === 'os' ? 'Update installieren' : `Auf ${p.fix.version} aktualisieren`, '', I.update, () => fixDialog(p.group, p.name)) : el('span', 'muted fine', `${p.fix.version} verfügbar`)
+        const right = p.fix ? p.fix.can ? button(p.kind === 'os' ? 'Update installieren' : `Auf ${p.fix.version} aktualisieren`, '', I.update, () => fixDialog(p.group, p.name, dev)) : el('span', 'muted fine', `${p.fix.version} verfügbar`)
             : el('span', 'muted fine', p.kind === 'setup' ? 'Alte Datei löschen, wenn sie niemand mehr braucht' : 'Kein Update über Bastion');
         const head = el('header', null, el('div', null, el('b', null, p.name), of && el('span', 'badge outline', of), ' ', (() => { const k = checkOf(p), b = el('span', 'badge ' + k[1], k[0]); b.dataset.tip = k[2]; return b; })(), sub), el('span', 'remote-spacer'), ...badges(p.counts), right, caret);
-        head.tabIndex = 0; head.setAttribute('role', 'button');
         c.append(head);
-        const id = p.kind + p.group + p.version + p.path;
-        const toggle = async () => {
-            if (c.classList.toggle('open')) {
-                open.add(id); head.setAttribute('aria-expanded', 'true'); caret.replaceChildren(icon(I.up));
-                const box = el('div', 'vuln-list', el('p', 'muted empty flat', 'Lade …')); c.append(box);
-                try { box.replaceChildren(cves(await get('Program', { program: p.id, unfixed: state.unfixed }), { program: p, group: p.group, label: p.name })); } catch (e) { box.replaceChildren(el('p', 'muted empty flat', e.message)); }
-            } else { open.delete(id); head.setAttribute('aria-expanded', 'false'); caret.replaceChildren(icon(I.down)); c.querySelector('.vuln-list')?.remove(); }
-        };
-        head.addEventListener('click', toggle);
-        head.addEventListener('keydown', e => { if (e.target === head && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle(); } });
-        if (open.has(id)) toggle();
+        folding(c, head, caret, open, dev.id + p.kind + p.group + p.version + p.path, async box => {
+            const list = await get('Program', { program: p.id, unfixed: state.unfixed, ...(device ? {} : { severity: state.severity, q: state.q.trim() }) });
+            box.replaceChildren(cves(list, { program: p, group: p.group, label: p.name, device: dev }), el('p', 'vuln-hint muted fine', 'Zeile anklicken, um den Nachweis zu sehen.'));
+        });
         return c;
     }
     function historyView(rows) {
-        const t = table('vuln-history', ['Schweregrad', 'Score', 'CVE', 'Programm', 'Version', 'Behoben durch', 'Gefunden am', 'Behoben am'], rows, h => el('tr', null, el('td', null, badge(h.severity)), el('td', 'num', score(h.score)), el('td', null, nvd(h.id)), el('td', 'sw-name', h.name), el('td', 'mono fine', h.version),
+        const t = table('vuln-history', ['Schweregrad', 'Score', 'CVE', 'Programm', 'Version', 'Behoben durch', 'Gefunden am', 'Behoben am'], rows, h => el('tr', null, el('td', null, badge(h.severity)), el('td', 'mid', score(h.score)), el('td', null, nvd(h.id)), el('td', 'sw-name', h.name), el('td', 'mono fine', h.version),
             el('td', null, h.outcome === 'updated' ? `Update auf ${h.newVersion}` : 'Programm nicht mehr da'), el('td', 'nowrap', stamp(h.since)), el('td', 'nowrap', stamp(h.gone))), 'Noch nichts behoben. Hier steht künftig jede Lücke, die das Gerät einmal hatte.');
         $('body').replaceChildren(el('section', 'card', t.box));
     }
 
     // ---- Bedienung ----
     $('scan')?.addEventListener('click', async () => { if (!device) scanDialog(); else if (await window.bastionVulnScan('device', device)) load(); });
+    $('stop')?.addEventListener('click', async e => {
+        const b = e.currentTarget;
+        if (!device && !await window.bastionConfirm('Laufende und vorgemerkte Scans in dieser Ansicht abbrechen? Die Ergebnisse der letzten fertigen Scans bleiben erhalten.', { title: 'Scans abbrechen', ok: 'Scans abbrechen', cancel: 'Weiter scannen' })) return;
+        b.disabled = true;
+        try { const r = await post('Cancel', device ? { device } : { customer: customer || state.customer || null, tags: state.tags }); window.bastionToast(r.message, r.ok ? 'ok' : 'info'); await load(); } catch (x) { failed(x); }
+        b.disabled = false;
+    });
     if (!device) {
         $('hidden').addEventListener('click', hiddenDialog);
         let typing = 0;

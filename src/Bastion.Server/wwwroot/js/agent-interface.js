@@ -81,8 +81,12 @@
         for (const [key, value] of Object.entries(rule)) {
             if (key === 'order') arrange(form.querySelector('[data-ui-order]'), value);
             else if (Array.isArray(value)) form.querySelectorAll(`[name="${key}"]`).forEach(c => { c.checked = value.includes(c.value); });
-            else if (typeof value === 'boolean') form.elements[key].checked = value;
-            else { form.elements[key].value = value; form.elements[key].dispatchEvent(new Event('change', { bubbles: true })); }
+            else if (typeof value === 'boolean') form.querySelector(`[type="checkbox"][name="${key}"]`).checked = value;
+            else if (form.elements[key]) {
+                const field = form.elements[key];
+                field.value = value;
+                (field instanceof RadioNodeList ? field[0] : field).dispatchEvent(new Event('change', { bubbles: true }));
+            }
         }
         dim(form);
         modes.get(dialog)();

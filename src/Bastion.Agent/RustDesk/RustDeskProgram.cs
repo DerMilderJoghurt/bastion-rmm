@@ -92,7 +92,7 @@ public abstract partial class RustDeskProgram(ILogger logger) : IRustDeskProgram
         }
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(timeout);
-        using var process = Process.Start(psi) ?? throw new InvalidOperationException($"{Path.GetFileName(file)} ließ sich nicht starten.");
+        using var process = Bastion.Agent.Actions.VerboseLog.Start(psi) ?? throw new InvalidOperationException($"{Path.GetFileName(file)} ließ sich nicht starten.");
         try
         {
             var stdout = process.StandardOutput.ReadToEndAsync(limit.Token);

@@ -172,7 +172,7 @@ else if (signedIn)
     <dialog class="search-modal" data-search aria-label="Suche">
         <div class="search-box">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-            <input type="search" placeholder="Suchen – Kunden, Geräte, Benutzer, Bereiche …" autocomplete="off" spellcheck="false" maxlength="100" data-search-input aria-label="Suchbegriff" />
+            <input type="search" placeholder="Kunden, Geräte, Ansprechpartner, Einstellungen, CVE …" autocomplete="off" spellcheck="false" maxlength="100" data-search-input aria-label="Suchbegriff" />
             <kbd>Esc</kbd>
         </div>
         <div class="search-results" data-search-results>
@@ -181,6 +181,7 @@ else if (signedIn)
             {
                 <a class="search-item" href="@item.Href" data-search-jump>@Html.Raw(Icon(item.Icon))<span class="search-title">@item.Title</span></a>
             }
+            @if (Has(Bastion.Server.Users.Permissions.ChatView)) { <a class="search-item" href="/chat" data-search-jump>@Html.Raw(Icon("M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5"))<span class="search-title">Chat</span></a> }
             <a class="search-item" href="/account" data-search-jump>@Html.Raw(Icon("M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"))<span class="search-title">Mein Konto</span></a>
         </div>
     </dialog>
@@ -197,6 +198,10 @@ else if (signedIn)
             @if (Has(Bastion.Server.Users.Permissions.VpnDevice) && ConnectSetup.Available)
             {
                 <button type="button" class="connect-update" data-connect-update="@ConnectSetup.Version" hidden></button>
+            }
+            @if (Has(Bastion.Server.Users.Permissions.ChatView))
+            {
+                <a class="icon-button chat-top @ActiveAny("/chat")" href="/chat" aria-label="Chat" data-tip="Chat mit Benutzern" data-chat-count>@Html.Raw(Icon("M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5"))<b hidden></b></a>
             }
             <button type="button" class="icon-button" data-search-open aria-label="Suchen" data-tip="Suchen (Strg+K)">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
@@ -253,6 +258,7 @@ else
     {
         <script src="~/js/search.js" asp-append-version="true"></script>
         <script src="~/js/connect.js" asp-append-version="true"></script>
+        @if (Has(Bastion.Server.Users.Permissions.ChatView)) { <script src="~/js/chat.js" asp-append-version="true"></script> }
         <script src="~/js/network-device.js" asp-append-version="true"></script>
     }
     <script>

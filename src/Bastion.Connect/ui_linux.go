@@ -86,7 +86,7 @@ func newWindow(first View, topmost bool) *x11Surface {
 
 func showQuestion(first View, flow func(w *Window)) { showWindow(first, true, flow) }
 
-func showNotice(n *notice, flow func(w *Window)) {
+func showNotice(n noticeWindow, flow func(w *Window)) {
 	s := newWindow(View{Progress: -1}, true)
 	if s == nil {
 		time.Sleep(2 * time.Second) // Der Bildschirm kommt vielleicht gleich wieder.

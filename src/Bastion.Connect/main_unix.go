@@ -39,6 +39,14 @@ func platformMain(ctx context.Context, args []string) int {
 			return 1
 		}
 		return runRemote()
+	case (command == "chat" || command == "chat-window") && len(rest) == 0:
+		if command == "chat-window" {
+			return runChatWindow()
+		}
+		if !loadDesktop() {
+			return 1
+		}
+		return runChatNotice(false)
 	case command == "ask" && len(rest) == 1:
 		return ask(rest[0])
 	case command == "in-terminal" && len(rest) > 1:

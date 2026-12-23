@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Bastion.Server.AdminPasswords;
 using Bastion.Server.Agents;
 using Bastion.Server.Dashboard;
 using Bastion.Server.Data;
@@ -45,6 +46,7 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
         if (section.Key == "bitlocker") query = query.Where(a => a.OsPlatform == "windows");
         if (section.Key == "rustdesk")
             query = query.Where(a => db.RustDeskDevices.Any(r => r.AgentId == a.Id && (r.Wanted || r.Removing || r.Choice != null || r.State == RustDeskState.Present)));
+        if (section.Key == "passwords") query = query.Where(a => db.AdminAccounts.Any(x => x.AgentId == a.Id && (x.State != AccountStates.Off || db.AdminPasswords.Any(p => p.AgentId == a.Id))));
         bool hardware = section.Key == "hardware", bitLocker = section.Key == "bitlocker";
         // Ohne Software, Dienste und Benutzer, die den größten Teil des Inventars ausmachen.
         var found = await query.Select(a => new
@@ -68,6 +70,9 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
                 .ToLookup(k => k.AgentId, k => new Volume(k.Drive, k.Label, k.Protected, k.Method, k.HasKey, k.LastSeenUtc, k.State))
             : null;
         var remote = section.Key == "rustdesk" ? await db.RustDeskDevices.AsNoTracking().Where(r => ids.Contains(r.AgentId)).ToDictionaryAsync(r => r.AgentId, ct) : null;
+        var accounts = section.Key == "passwords" ? await db.AdminAccounts.AsNoTracking().Where(x => ids.Contains(x.AgentId)).ToDictionaryAsync(x => x.AgentId, ct) : null;
+        var passwords = accounts is null ? null : (await db.AdminPasswords.AsNoTracking().Where(x => ids.Contains(x.AgentId) && x.RemovedUtc == null && x.State != PasswordStates.Old)
+            .Select(x => new { x.AgentId, x.State, x.FromUtc }).ToListAsync(ct)).ToLookup(x => x.AgentId);
         var customerIds = found.Select(f => f.CustomerId).OfType<Guid>().Distinct().ToArray();
         var rules = remote is null ? null : (await db.Customers.AsNoTracking().Where(c => customerIds.Contains(c.Id) && c.RustDeskJson != null).Select(c => new { c.Id, c.RustDeskJson }).ToListAsync(ct))
             .ToDictionary(c => c.Id, c => RustDeskRule.Parse(c.RustDeskJson));
@@ -75,11 +80,12 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
         var rows = found.OrderBy(f => f.Agent.Hostname, StringComparer.OrdinalIgnoreCase).Select(f =>
         {
             var a = f.Agent;
-            var values = remote is not null
+            var values = accounts is not null ? Passwords(accounts[a.Id], passwords![a.Id].FirstOrDefault(x => x.State == PasswordStates.Current)?.FromUtc, passwords[a.Id].Any(x => x.State == PasswordStates.Pending))
+                : remote is not null
                 ? RustDesk(remote[a.Id], ((f.CustomerId is { } id ? rules!.GetValueOrDefault(id) : null) ?? rustDesk.Global).AccessFor(a, remote[a.Id].Access))
                 : volumes is not null ? BitLocker(a, volumes[a.Id]) : hardware ? Hardware(a, custom!.Values(a, f.CustomerId)) : Network(a);
             return new InfraRow(a.Id, a.Hostname, a.EffectiveDeviceType == "Server", a.IsLaptop, tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff,
-                f.Customer, f.CustomerId, f.Site, values, bitLocker && access.Has(Permissions.BitLockerManage, f.CustomerId));
+                f.Customer, f.CustomerId, f.Site, values, bitLocker && access.Has(Permissions.BitLockerManage, f.CustomerId) || accounts is not null && access.Has(Permissions.AdminPasswordsRotate, f.CustomerId));
         }).ToList();
         return (rows, custom?.Catalog ?? []);
     }
@@ -144,6 +150,20 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
         };
         Put(v, "id", row.RustDeskId);
         Put(v, "version", row.Version);
+        return v;
+    }
+
+    /// <summary>Stand des verwalteten Admin-Kontos (ab 0.70.0), ohne Kennwort.</summary>
+    internal static Dictionary<string, object> Passwords(AdminAccountEntity row, DateTimeOffset? changed, bool open)
+    {
+        var excluded = AdminPasswordViews.Excluded(row.State);
+        var v = new Dictionary<string, object> { ["state"] = AdminPasswordViews.Describe(row.State, open, row.RequestedBy is not null).Label };
+        if (!excluded) Put(v, "account", row.Account);
+        if (row.State is AccountStates.Failed or AccountStates.OldAgent) Put(v, "note", row.Message);
+        if (changed is { } at) v["changed"] = at.ToUnixTimeMilliseconds();
+        if (row.ViewedUtc is { } viewed) { v["viewed"] = viewed.ToUnixTimeMilliseconds(); Put(v, "viewedBy", row.ViewedBy); }
+        if (changed is not null || open) v["has"] = "1";
+        if (row.State != AccountStates.Off && !excluded) v["managed"] = "1";
         return v;
     }
 

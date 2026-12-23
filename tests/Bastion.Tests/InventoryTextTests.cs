@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Bastion.Server.Agents;
+using Bastion.Server.Data;
 using Bastion.Shared.Contracts;
 
 namespace Bastion.Tests;
@@ -26,6 +27,23 @@ public class InventoryTextTests
         Assert.Contains("Beispiel Player", stored);
     }
 
+    /// <summary>Der Scan schickt seine Listen als fertiges JSON in einer Antwort. Dort ist das Zeichen noch eine Escape-Folge (behoben in 0.70.0).</summary>
+    [Theory]
+    [InlineData("[{\"name\":\"Beispiel Player\\u0000\"}]", "[{\"name\":\"Beispiel Player\"}]")]
+    [InlineData("{\"path\":\"C:\\\\u0000\",\"x\":\"\\u0000a\\\\\\u0000\"}", "{\"path\":\"C:\\\\u0000\",\"x\":\"a\\\\\"}")]
+    [InlineData("Text mit \\u0000 und sonst nichts", "Text mit \\u0000 und sonst nichts")]
+    [InlineData(null, null)]
+    public void Null_characters_disappear_from_json_answers(string? sent, string? expected) => Assert.Equal(expected, CleanText.Json(sent));
+
+    [Fact]
+    public void Scan_answer_with_null_characters_can_be_stored()
+    {
+        var scan = new VulnScanDto(false, 1, DateTimeOffset.UtcNow, [new SoftwareDto("HKLM|x", "Beispiel Player\0", "1.0\0", "Beispiel\0", null, "exe", "machine", null, null, null, false)], null, null);
+        var read = JsonSerializer.Deserialize<VulnScanDto>(CleanText.Json(JsonSerializer.Serialize(scan, JsonSerializerOptions.Web))!, JsonSerializerOptions.Web)!;
+        Assert.DoesNotContain("\\u0000", SoftwareStore.Serialize(read.Software!));
+        Assert.Equal("Beispiel Player", read.Software![0].Name);
+    }
+
     [Fact]
     public void Status_names_the_parts_that_were_not_saved()
     {
@@ -36,5 +54,41 @@ public class InventoryTextTests
         Assert.Equal("Inventarisierung", AgentProblems.Area(list[0].Source));
         Assert.Equal(own, list[1]);
         Assert.Equal([own], AgentProblems.WithFailed([own], [], now));
+    }
+
+    /// <summary>Der Agent sendet schon sauber, der Server räumt trotzdem auf: Ältere Agents tun es nicht.</summary>
+    [Fact]
+    public void Both_ends_of_the_connection_clean_texts_and_json_inside_texts()
+    {
+        var result = new AgentActionResult(true, "Fertig\0", "[{\"name\":\"Beispiel Player\\u0000\"}]");
+        var sent = JsonSerializer.Serialize(result, CleanTextConverter.Web);
+        Assert.Equal(new AgentActionResult(true, "Fertig", "[{\"name\":\"Beispiel Player\"}]"), JsonSerializer.Deserialize<AgentActionResult>(sent, JsonSerializerOptions.Web));
+        var old = JsonSerializer.Serialize(result, JsonSerializerOptions.Web);
+        Assert.Equal(new AgentActionResult(true, "Fertig", "[{\"name\":\"Beispiel Player\"}]"), JsonSerializer.Deserialize<AgentActionResult>(old, CleanTextConverter.Web));
+    }
+
+    [Fact]
+    public void Database_never_gets_a_null_character()
+    {
+        using var command = new Npgsql.NpgsqlCommand();
+        command.Parameters.AddWithValue("PC\0");
+        command.Parameters.AddWithValue("[{\"name\":\"Beispiel Player\\u0000\"}]");
+        command.Parameters.AddWithValue(new[] { "a\0", "b" });
+        command.Parameters.AddWithValue(5);
+        CleanTextInterceptor.Clean(command);
+        Assert.Equal<object?>(["PC", "[{\"name\":\"Beispiel Player\"}]", new[] { "a", "b" }, 5], command.Parameters.Select(p => p.Value));
+    }
+
+    /// <summary>Wer etwas Neues ausliest, soll nicht daran denken müssen: Texte aus Registrierung und WMI kommen nur über CleanReads.</summary>
+    [Fact]
+    public void Agent_reads_registry_and_wmi_only_through_clean_reads()
+    {
+        var root = AppContext.BaseDirectory;
+        while (!Directory.Exists(Path.Combine(root, "src", "Bastion.Agent"))) root = Path.GetDirectoryName(root)!;
+        var raw = new System.Text.RegularExpressions.Regex("""(\.GetValue\([^()]*\)|\["[A-Za-z-]+"\]) (as|is) string\b(?!\[)|\["[A-Za-z-]+"\]\?\.ToString\(\)""");
+        var found = Directory.EnumerateFiles(Path.Combine(root, "src", "Bastion.Agent"), "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && Path.GetFileName(f) != "CleanReads.cs" && File.ReadAllText(f) is var t && (t.Contains("Microsoft.Win32") || t.Contains("System.Management")))
+            .SelectMany(f => File.ReadLines(f).Where(l => raw.IsMatch(l)).Select(l => Path.GetFileName(f) + ": " + l.Trim())).ToList();
+        Assert.Empty(found);
     }
 }

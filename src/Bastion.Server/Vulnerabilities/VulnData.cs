@@ -15,6 +15,25 @@ public static class CveId
             ? year * Year + number : null;
     }
 
+    /// <summary>Bereiche für eine angefangene Nummer wie „CVE-2025-80“, auch ohne „CVE-“. null, wenn der Text keine ist.</summary>
+    public static IReadOnlyList<(long From, long To)>? Range(string? text)
+    {
+        text = text?.Trim() ?? "";
+        var named = text.StartsWith("CVE-", StringComparison.OrdinalIgnoreCase);
+        if (named) text = text[4..];
+        if (text.Length is < 5 or > 12 || text[4] != '-' || !int.TryParse(text.AsSpan(0, 4), NumberStyles.None, CultureInfo.InvariantCulture, out var year) || year is < 1999 or > 2100) return null;
+        var digits = text[5..];
+        if (digits.Length == 0) return named ? [(year * Year, (year + 1) * Year)] : null;
+        if (!digits.All(char.IsAsciiDigit)) return null;
+        // Nummern sind mindestens vierstellig, mit Nullen davor nur bis dahin.
+        var number = long.Parse(digits, CultureInfo.InvariantCulture);
+        var list = new List<(long, long)>();
+        long step = 1;
+        for (var length = digits.Length; length <= 7; length++, step *= 10)
+            if (length == 4 || length > 4 && digits[0] != '0') list.Add((year * Year + number * step, year * Year + (number + 1) * step));
+        return list;
+    }
+
     public static string Text(long id) => string.Create(CultureInfo.InvariantCulture, $"CVE-{id / Year}-{id % Year:0000}");
 }
 

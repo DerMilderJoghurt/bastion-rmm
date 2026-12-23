@@ -123,6 +123,15 @@ public interface IAgentHubServer
 
     /// <summary>Stand von RustDesk, als Antwort auf <see cref="IAgentHubClient.ConfigureRustDesk"/> (ab 0.58.0).</summary>
     Task ReportRustDesk(RustDeskStatusDto status);
+
+    /// <summary>Nachrichten einer Unterhaltung nach <paramref name="after"/>, höchstens die letzten <see cref="ChatLimits.Page"/> (ab Agent 0.74.0).</summary>
+    Task<ChatPageDto?> ChatMessages(string account, long after);
+
+    /// <summary>Ein Benutzer am Gerät hat etwas geschrieben. Mit derselben <paramref name="id"/> kommt es nur einmal an.</summary>
+    Task<ChatWriteResult> ChatWrite(string account, string name, Guid id, string text);
+
+    /// <summary>Bis hier hat der Benutzer die Nachrichten bekommen bzw. gelesen.</summary>
+    Task ChatSeen(string account, long id, bool read);
 }
 
 /// <summary>Methoden, die der Server auf dem Agent aufruft (Rückkanal, später z. B. Skripte).</summary>
@@ -160,6 +169,12 @@ public interface IAgentHubClient
 
     /// <summary>Paketquellen für dieses Gerät (ab 0.70.0), nach jedem Inventar und bei jeder Änderung.</summary>
     Task ConfigurePackages(PackageSetupDto setup);
+
+    /// <summary>Chat mit den Benutzern am Gerät einrichten (ab Agent 0.74.0).</summary>
+    Task ConfigureChat(ChatConfigDto config);
+
+    /// <summary>In einer Unterhaltung gibt es Neues. Den Inhalt holt der Agent selbst, sobald ihn jemand sehen kann.</summary>
+    Task ChatChanged(ChatRoomDto room);
 
     /// <summary>Aktion aus dem „…“-Menü ausführen (Neustart, Nachricht, Zeitzone, Wake-on-LAN, Log …).</summary>
     Task<AgentActionResult> RunAction(AgentActionRequest request);

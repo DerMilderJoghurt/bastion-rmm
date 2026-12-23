@@ -151,7 +151,7 @@ public static class HardwareCollector
         {
             var psi = new ProcessStartInfo(file) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
             foreach (var a in args) psi.ArgumentList.Add(a);
-            using var p = Process.Start(psi);
+            using var p = Bastion.Agent.Actions.VerboseLog.Start(psi);
             if (p is null) return null;
             var output = p.StandardOutput.ReadToEndAsync();
             _ = p.StandardError.ReadToEndAsync();
@@ -163,7 +163,7 @@ public static class HardwareCollector
 
     internal static string? Clean(string? s)
     {
-        s = s?.Trim().TrimEnd('\0').Trim();
+        s = CleanText.Of(s)?.Trim();
         return string.IsNullOrEmpty(s) || s is "To Be Filled By O.E.M." or "Default string" or "Not Specified" or "Unknown" or "None" or "0" ? null : s;
     }
 }

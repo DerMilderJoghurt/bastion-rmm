@@ -84,7 +84,7 @@ internal sealed class WmiBitLockerVolume(ManagementObject volume, string drive) 
             foreach (var o in results)
             {
                 var found = (ManagementObject)o;
-                if (list.Count < 32 && found["DriveLetter"] is string { Length: 2 } letter) list.Add(new WmiBitLockerVolume(found, letter));
+                if (list.Count < 32 && found.Text("DriveLetter") is { Length: 2 } letter) list.Add(new WmiBitLockerVolume(found, letter));
                 else found.Dispose();
             }
             return list;
@@ -121,7 +121,7 @@ internal sealed class WmiBitLockerVolume(ManagementObject volume, string drive) 
     public string? RecoveryKey(string protectorId)
     {
         var (code, r) = Invoke("GetKeyProtectorNumericalPassword", ("VolumeKeyProtectorID", protectorId));
-        return code == 0 ? r["NumericalPassword"] as string : null;
+        return code == 0 ? r.Text("NumericalPassword") : null;
     }
 
     public string AddRecoveryKey() => Added(Call("ProtectKeyWithNumericalPassword"));

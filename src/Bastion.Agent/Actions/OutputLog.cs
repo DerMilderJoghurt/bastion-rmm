@@ -61,7 +61,7 @@ public sealed class OutputLog(int max = 24_000)
                 all.Add(text);
             }
         }
-        using var p = Process.Start(psi)!;
+        using var p = VerboseLog.Start(psi)!;
         p.StandardInput.Close();
         var pumps = Task.WhenAll(Pump(p.StandardOutput), Pump(p.StandardError));
         using var cts = new CancellationTokenSource(timeout);

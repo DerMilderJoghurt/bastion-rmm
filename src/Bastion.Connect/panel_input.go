@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,13 @@ import (
 // Markieren, Kopieren und Einfügen selbst können.
 
 const inputLimit = 200
+
+func (p *Panel) limit() int {
+	if p.section == "chat" {
+		return chatLimit
+	}
+	return inputLimit
+}
 
 type textState struct {
 	text          []rune
@@ -46,7 +54,7 @@ func (p *Panel) input() *textInput {
 func (p *Panel) replace(insert []rune, typing bool) {
 	in := p.input()
 	from, to := in.selection()
-	if room := inputLimit - len(in.text) + to - from; len(insert) > room {
+	if room := p.limit() - len(in.text) + to - from; len(insert) > room {
 		insert = insert[:max(0, room)]
 	}
 	if from == to && len(insert) == 0 {
@@ -63,7 +71,9 @@ func (p *Panel) replace(insert []rune, typing bool) {
 
 func (p *Panel) textChanged() {
 	p.search[p.section] = string(p.input0().text)
-	p.scroll[p.section] = 0
+	if p.section != "chat" {
+		p.scroll[p.section] = 0
+	}
 	p.searchChanged()
 	p.host.invalidate()
 }
@@ -220,15 +230,9 @@ func (p *Panel) escape() bool {
 func (p *Panel) letterAt(x int) int {
 	in, measure := p.input(), &canvas{scale: p.scale}
 	at := float64(x)/p.scale - p.fieldX + in.offset
-	left := 0.0
-	for i := range in.text {
-		right := measure.width(string(in.text[:i+1]), false, 13)
-		if at < (left+right)/2 {
-			return i
-		}
-		left = right
-	}
-	return len(in.text)
+	return sort.Search(len(in.text), func(i int) bool {
+		return at < (measure.width(string(in.text[:i]), false, 13)+measure.width(string(in.text[:i+1]), false, 13))/2
+	})
 }
 
 func (p *Panel) pressField(x, y int, extend bool) {
@@ -338,21 +342,28 @@ func (p *Panel) fileAt(id string) *foundFile {
 
 // ---- Zeichnen ----
 
-func (p *Panel) searchBox(hint string, x, y, w float64) {
+func (p *Panel) searchBox(hint string, x, y, w float64) { p.textField(hint, "search", x, y, w, 34) }
+
+// textField ist das Eingabefeld des Bereichs. Ohne Symbol hat es auch kein Kreuz zum Leeren.
+func (p *Panel) textField(hint, icon string, x, y, w, h float64) {
 	border := p.look.line
 	if p.typing {
 		border = p.look.brand
 	}
-	p.click("search", x, y, w, 34, func() { p.focusSearch() })
-	p.c.framed(p.look.card, border, x, y, w, 34, 8, 1)
-	p.c.glyph("search", x+10, y+9, 16, p.look.muted)
+	p.click("search", x, y, w, h, func() { p.focusSearch() })
+	p.c.framed(p.look.card, border, x, y, w, h, 8, 1)
+	left, right, middle := 14.0, 14.0, y+h/2
+	if icon != "" {
+		p.c.glyph(icon, x+10, middle-8, 16, p.look.muted)
+		left, right = 34, 36
+	}
 	in := p.input()
-	p.fieldX, p.fieldY = x+34, int((y+34)*p.scale)
+	p.fieldX, p.fieldY = x+left, int((y+h)*p.scale)
 	if len(in.text) == 0 && !p.typing {
-		p.c.text(x+34, y+21.7, p.t(hint), false, 13, p.look.muted)
+		p.c.text(x+left, middle+4.7, p.t(hint), false, 13, p.look.muted)
 		return
 	}
-	room := w - 70
+	room := w - left - right
 	at := func(i int) float64 { return p.c.width(string(in.text[:i]), false, 13) }
 	caret := at(in.caret)
 	in.offset = max(0, min(in.offset, at(len(in.text))-room), caret-room)
@@ -361,19 +372,19 @@ func (p *Panel) searchBox(hint string, x, y, w float64) {
 		in.offset = 0
 	}
 	whole := p.c
-	if clip := p.area(x+33, y+2, room+4, 30).Intersect(p.c.img.Bounds()); !clip.Empty() {
+	if clip := p.area(x+left-1, y+2, room+4, h-4).Intersect(p.c.img.Bounds()); !clip.Empty() {
 		p.c = &canvas{sub(p.c.img, clip), p.scale}
-		left := x + 34 - in.offset
+		start := x + left - in.offset
 		if from, to := in.selection(); p.typing && from != to {
-			p.c.box(mix(p.look.card, p.look.brand, .4), left+at(from), y+7, at(to)-at(from), 20, 2)
+			p.c.box(mix(p.look.card, p.look.brand, .4), start+at(from), middle-10, at(to)-at(from), 20, 2)
 		}
-		p.c.text(left, y+21.7, string(in.text), false, 13, p.look.ink)
+		p.c.text(start, middle+4.7, string(in.text), false, 13, p.look.ink)
 		if p.typing {
-			p.c.box(p.look.brandText, left+caret, y+9, 1.5, 16, 0)
+			p.c.box(p.look.brandText, start+caret, middle-8, 1.5, 16, 0)
 		}
 		p.c = whole
 	}
-	if len(in.text) > 0 {
+	if len(in.text) > 0 && icon != "" {
 		p.click("search-clear", x+w-32, y+3, 28, 28, func() {
 			in := p.input()
 			in.anchor, in.caret = 0, len(in.text)

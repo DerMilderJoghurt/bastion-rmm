@@ -32,6 +32,7 @@ public static class Permissions
     public const string RustDeskPasswords = "rustdesk.passwords";
     public const string RemoteView = "remote.view";
     public const string RemoteControl = "remote.control";
+    public const string RemoteBackground = "remote.background";
     public const string RemoteShell = "remote.shell";
     public const string FilesView = "files.view";
     public const string FilesEdit = "files.edit";
@@ -72,6 +73,10 @@ public static class Permissions
     public const string LocalUsersView = "localusers.view";
     public const string LocalUsersPassword = "localusers.password";
     public const string LocalUsersManage = "localusers.manage";
+    public const string AdminPasswordsView = "adminpasswords.view";
+    public const string AdminPasswordsRotate = "adminpasswords.rotate";
+    public const string ChatView = "chat.view";
+    public const string ChatWrite = "chat.write";
     public const string UpdatesView = "updates.view";
     public const string UpdatesInstall = "updates.install";
     public const string CustomersView = "customers.view";
@@ -109,6 +114,7 @@ public static class Permissions
         new(RustDeskConnect, "Fernzugriff", "Mit RustDesk verbinden", "Gerät mit RustDesk sehen und steuern. Bei unbeaufsichtigtem Zugriff bekommt der Benutzer dafür das Passwort des Geräts. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(RustDeskManage, "Fernzugriff", "RustDesk am Gerät einstellen", "RustDesk installieren und entfernen, Abfrage oder unbeaufsichtigten Zugriff für ein Gerät festlegen und ein schon vorhandenes RustDesk übernehmen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(RustDeskPasswords, "Fernzugriff", "RustDesk-Passwörter ansehen", "Übersicht aller RustDesk-IDs in der Infrastruktur, Passwörter einzeln anzeigen und kopieren. Damit lässt sich ein Gerät auch ohne Bastion steuern, deshalb hat es nach dem Update nur der Vollzugriff.", true, [DevicesView]),
+        new(RemoteBackground, "Fernzugriff", "Hintergrundmodus", "Programme als SYSTEM auf einer verborgenen Arbeitsfläche starten und bedienen, der Benutzer am Gerät sieht davon nichts. Gibt volle Kontrolle über das Gerät. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(RemoteShell, "Fernzugriff", "Remote-Shell", "PowerShell, cmd oder bash auf dem Gerät als SYSTEM bzw. root. Gibt volle Kontrolle über das Gerät.", true, [DevicesView]),
         new(FilesView, "Fernzugriff", "Dateien ansehen", "Dateibrowser öffnen, Ordner durchsuchen und Dateien herunterladen.", true, [DevicesView]),
         new(FilesEdit, "Fernzugriff", "Dateien bearbeiten", "Dateien hochladen, Ordner anlegen, umbenennen und löschen.", true, [FilesView, DevicesView]),
@@ -149,6 +155,10 @@ public static class Permissions
         new(LocalUsersView, "Benutzer auf Geräten", "Benutzer ansehen", "Lokale Benutzer eines Geräts bzw. AD-Benutzer auf Domänencontrollern ansehen.", true, [DevicesView]),
         new(LocalUsersPassword, "Benutzer auf Geräten", "Kennwörter zurücksetzen", "Kennwörter lokaler Benutzer bzw. von AD-Benutzern setzen und Konten entsperren.", true, [LocalUsersView, DevicesView]),
         new(LocalUsersManage, "Benutzer auf Geräten", "Benutzer verwalten", "Lokale Benutzer anlegen, Admin-Rechte geben oder entziehen, Benutzer aktivieren und deaktivieren.", true, [LocalUsersView, DevicesView]),
+        new(AdminPasswordsView, "Benutzer auf Geräten", "Admin-Kennwörter ansehen", "Kennwörter der von Bastion verwalteten Admin-Konten einzeln anzeigen und kopieren, auch frühere und die entfernter Geräte. Damit lässt sich alles auf dem Gerät ändern, deshalb hat es nach dem Update nur der Vollzugriff.", true, [DevicesView]),
+        new(AdminPasswordsRotate, "Benutzer auf Geräten", "Admin-Kennwörter wechseln", "Kennwort eines verwalteten Admin-Kontos sofort wechseln, ohne es zu sehen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
+        new(ChatView, "Benutzer auf Geräten", "Chats lesen", "Unterhaltungen mit den Benutzern am Gerät lesen, auch die von anderen Technikern. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
+        new(ChatWrite, "Benutzer auf Geräten", "Mit Benutzern chatten", "Nachrichten an Benutzer schreiben, Unterhaltungen übernehmen und als erledigt markieren. Nach dem Update nur im Vollzugriff enthalten.", true, [ChatView, DevicesView]),
         new(UpdatesView, "Software & Updates", "Updates ansehen", "Verfügbare und installierte Updates ansehen und nach Updates suchen.", true, [DevicesView]),
         new(UpdatesInstall, "Software & Updates", "Updates installieren", "Updates auf dem Gerät installieren.", true, [UpdatesView, DevicesView]),
         new(CustomersView, "Kunden & Standorte", "Kunden ansehen", "Kunden und Standorte anzeigen.", true, []),

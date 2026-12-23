@@ -472,7 +472,7 @@ public static partial class UnixPackages
             psi.Environment["LC_ALL"] = "C";
             psi.Environment["LANG"] = "C";
             foreach (var (k, v) in env ?? []) psi.Environment[k] = v;
-            using var p = Process.Start(psi)!;
+            using var p = VerboseLog.Start(psi)!;
             var stdout = p.StandardOutput.ReadToEndAsync();
             var stderr = p.StandardError.ReadToEndAsync();
             using var cts = new CancellationTokenSource(timeout);

@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	xdraw "golang.org/x/image/draw"
@@ -31,6 +32,8 @@ type panelHost interface {
 	launch(tool string) error
 	reveal(path string) error // im Dateimanager zeigen
 	saveLook(english, light bool)
+	active() (shown, front bool) // zu sehen und im Vordergrund
+	raise()                      // nach vorn holen
 }
 
 type palette struct {
@@ -118,6 +121,9 @@ type Panel struct {
 	order            searchOrder
 	typing           bool
 	files            fileSearch
+	chat             chatPane
+	chatGate         sync.Mutex // eine Abfrage nach der anderen
+	mode             string     // „chat“: nur der Chat in einem eigenen Fenster
 	places           func() (roots []string, skip func(path string) bool)
 	history          string // Filter im Verlauf: "", ok, failed
 	confirm          bool
@@ -162,6 +168,7 @@ func (p *Panel) moved(x, y int) (hand bool) {
 		if track := p.view - float64(p.thumb.Dy())/p.scale; track > 0 {
 			p.scroll[p.section] += (float64(y)/p.scale - p.drag) / track * (p.content - p.view)
 			p.drag = float64(y) / p.scale
+			p.scrolled()
 			p.host.invalidate()
 		}
 		return false
@@ -202,7 +209,7 @@ func (p *Panel) press(x, y int, shift bool) {
 		p.host.invalidate()
 		return
 	}
-	p.tab, p.typing = "", false
+	p.tab, p.typing = "", p.typing && p.section == "chat" // im Chat schreibt man nach jedem Klick einfach weiter
 	if image.Pt(x, y).In(p.thumb) {
 		p.down, p.drag = "thumb", float64(y)/p.scale
 	} else if h != nil {
@@ -223,11 +230,19 @@ func (p *Panel) released(x, y int) {
 func (p *Panel) wheel(lines float64) {
 	p.menu = nil
 	p.scroll[p.section] -= lines * 20
+	p.scrolled()
 	p.host.invalidate()
 }
 
+// scrolled: Wer im Chat hochscrollt, bleibt dort, auch wenn etwas Neues kommt.
+func (p *Panel) scrolled() {
+	if p.section == "chat" {
+		p.chat.away = p.scroll["chat"] < p.content-p.view-4
+	}
+}
+
 func (p *Panel) searching() bool {
-	return p.section == "software" || p.section == "updates" || p.section == "search"
+	return p.section == "chat" || p.section == "software" || p.section == "updates" || p.section == "search"
 }
 
 func (p *Panel) focusSearch() {
@@ -254,6 +269,10 @@ func (p *Panel) next(step int) {
 }
 
 func (p *Panel) enter() {
+	if p.typing && p.section == "chat" {
+		p.sendChat()
+		return
+	}
 	for _, h := range p.hits {
 		if h.id == p.tab {
 			h.act()
@@ -264,8 +283,8 @@ func (p *Panel) enter() {
 }
 
 func (p *Panel) open(section string) {
-	p.section, p.confirm, p.typing, p.menu = section, false, section == "search", nil
-	p.scroll[section] = 0
+	p.section, p.confirm, p.typing, p.menu = section, false, section == "search" || section == "chat", nil
+	p.scroll[section], p.chat.away = 0, false
 	p.host.invalidate()
 	go p.load(section, false)
 }
@@ -304,7 +323,7 @@ func (p *Panel) ask(op, id, done string) {
 
 // refresh holt den Stand. false: Der Agent antwortet nicht.
 func (p *Panel) refresh() (state AgentState, ok bool) {
-	if err := p.client.call("state", "", &state); err != nil {
+	if err := p.client.call("state", p.mode, &state); err != nil {
 		p.host.post(func() {
 			if p.alive {
 				p.alive = false
@@ -330,6 +349,11 @@ func (p *Panel) refresh() (state AgentState, ok bool) {
 		if stale {
 			go p.load(p.section, true)
 		}
+		if p.section == "chat" {
+			if shown, front := p.host.active(); shown {
+				go p.loadChat(front)
+			}
+		}
 		p.host.invalidate()
 	})
 	return state, true
@@ -338,7 +362,7 @@ func (p *Panel) refresh() (state AgentState, ok bool) {
 func (p *Panel) loadLogo(id string) {
 	var answer struct{ Data string }
 	var logo image.Image
-	if id != "" && p.client.call("logo", "", &answer) == nil {
+	if id != "" && p.client.call("logo", p.mode, &answer) == nil {
 		logo = decodeLogo(answer.Data)
 	}
 	p.host.post(func() { p.logo = logo; p.host.invalidate() })
@@ -373,6 +397,12 @@ func (p *Panel) load(section string, again bool) {
 			slices.SortFunc(apps, func(a, b Program) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
 			p.host.post(func() { p.apps = apps; p.host.invalidate() })
 		}
+	case "chat":
+		p.host.post(func() {
+			if shown, front := p.host.active(); shown {
+				go p.loadChat(front)
+			}
+		})
 	case "updates":
 		var u UpdateLists
 		if p.client.call("updates", "", &u) == nil {
@@ -386,7 +416,7 @@ func (p *Panel) sections() (out []string) {
 	if p.state != nil {
 		out = slices.Clone(p.state.Sections)
 	}
-	if len(p.vpns) > 0 && !slices.Contains(out, "vpn") {
+	if p.mode == "" && len(p.vpns) > 0 && !slices.Contains(out, "vpn") {
 		out = append(out, "vpn")
 	}
 	return out
@@ -476,7 +506,12 @@ func (p *Panel) render(width, height int, scale float64) *image.RGBA {
 	}
 
 	// Der Inhalt zeichnet in einen Ausschnitt, dadurch bleibt Weggescrolltes unsichtbar.
+	frame := top
 	p.view = p.height - top
+	if p.section == "chat" && p.state != nil && slices.Contains(sections, "chat") {
+		top += chatPartner
+		p.view = max(40, p.height-top-chatFoot)
+	}
 	clip := p.area(panelBar, top, p.width-panelBar, p.view).Intersect(p.image.Rect)
 	p.c = &canvas{sub(p.image, clip), scale}
 	p.scroll[p.section] = max(0, min(p.scroll[p.section], p.content-p.view))
@@ -489,6 +524,10 @@ func (p *Panel) render(width, height int, scale float64) *image.RGBA {
 		end = p.body(panelBar+panelPad, start+20, p.width-panelBar-2*panelPad)
 	}
 	p.content = end - start + 24
+	if bottom := max(0, p.content-p.view); p.section == "chat" && !p.chat.away && math.Abs(p.scroll["chat"]-bottom) > .5 {
+		p.scroll["chat"] = bottom
+		return p.render(width, height, scale)
+	}
 	if p.content != before && p.scroll[p.section] > max(0, p.content-p.view) {
 		return p.render(width, height, scale) // kürzer als beim letzten Mal, etwa nach einer Suche
 	}
@@ -499,6 +538,9 @@ func (p *Panel) render(width, height int, scale float64) *image.RGBA {
 		p.c.box(mix(p.look.app, p.look.muted, .5), p.width-9, y+2, 5, length-4, 2.5)
 	}
 	p.c = whole
+	if top > frame {
+		p.chatFrame(frame)
+	}
 	p.header()
 	p.sidebar(sections)
 	if p.toast != "" {
@@ -572,7 +614,7 @@ func (p *Panel) sectionTitle(section string) string {
 	if p.mac && section == "updates" {
 		return "macOS-Updates"
 	}
-	return map[string]string{"device": "Ihr Gerät", "hardware": "Hardware", "software": "Software", "search": "Dateisuche", "tools": "Tools", "updates": "Windows Updates", "remote": "Fernwartung", "vpn": "VPN"}[section]
+	return map[string]string{"device": "Ihr Gerät", "hardware": "Hardware", "software": "Software", "search": "Dateisuche", "tools": "Tools", "updates": "Windows Updates", "remote": "Fernwartung", "chat": "Chat", "vpn": "VPN"}[section]
 }
 
 func (p *Panel) sidebar(sections []string) {
@@ -631,6 +673,8 @@ func (p *Panel) badge(section string) string {
 		n = len(p.state.Remote)
 	case section == "vpn":
 		n = len(p.vpns)
+	case section == "chat" && p.section != "chat":
+		n = p.state.Unread
 	}
 	if n == 0 {
 		return ""
@@ -669,6 +713,8 @@ func (p *Panel) body(x, y, w float64) (end float64) {
 		return p.remoteBody(x, y, w)
 	case "vpn":
 		return p.vpnBody(x, y, w)
+	case "chat":
+		return p.chatBody(x, y, w)
 	}
 	return y
 }

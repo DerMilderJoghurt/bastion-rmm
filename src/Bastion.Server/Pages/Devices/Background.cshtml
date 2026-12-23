@@ -1,0 +1,236 @@
+@page "/devices/{id:guid}/background"
+@model Bastion.Server.Pages.Devices.BackgroundModel
+@using Bastion.Server.Background
+@{
+    ViewData["Title"] = $"Hintergrundmodus · {Model.Device.Hostname}";
+    ViewData["Bare"] = true;
+    var host = Model.Device.Hostname;
+}
+@functions {
+    static string Icon(string key) => key switch
+    {
+        "cmd" => "M4 5h16v14H4zM7 9l3 3-3 3M12 15h5",
+        "chart" or "Prozesse" => "M3 4h18v16H3zM7 16v-4M11 16V8M15 16v-6",
+        "registry" or "Registrierung" => "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 16.5h7M16.5 13v7",
+        "service" => "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1",
+        "events" or "Ereignisse" => "M4 4h16v16H4zM8 9h8M8 13h8M8 17h5",
+        "server" or "PsTools" => "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01",
+        "Netzwerk" => "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4",
+        "Sicherheit" => "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
+        "Active Directory" => "M12 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM5 15a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM19 15a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM12 10v3M12 13l-5 3M12 13l5 3",
+        "Dateien" => "M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+        "Geräte" => "M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3",
+        "Browser" => "M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18",
+        "Outlook" => "M3 6h18v12H3zM3 7l9 6 9-6",
+        "Entwicklung" => "M8 7l-5 5 5 5M16 7l5 5-5 5",
+        _ => "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4",
+    };
+}
+@{
+    (string Vendor, string Title, string Icon, string Hint)[] vendors =
+    [
+        (ToolCatalog.Sysinternals, "Sysinternals", "M9 4h2a1.5 1.5 0 0 1 3 0h5v5a1.5 1.5 0 0 1 0 3v7h-6a1.5 1.5 0 0 0-3 0H4v-6a1.5 1.5 0 0 0 0-3V4z",
+            "Das Gerät lädt sie direkt bei Microsoft und prüft vor jedem Start die Signatur."),
+        (ToolCatalog.NirSoft, "NirSoft", "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M14 4v4M8 10v4M16 16v4",
+            "Das Gerät lädt sie direkt von nirsoft.net und prüft vor jedem Start die Prüfsumme. Mancher Virenschutz schlägt trotzdem an."),
+    ];
+}
+
+<div class="remote background-mode" data-remote data-background data-session="@Model.SessionId.ToString("N")" data-back="/devices/@Model.Device.Id" data-view-only="0"
+     data-platform="windows" data-monitor="" data-device="@Model.Device.Id" data-prefs="@Model.PrefsJson" data-license="@(Model.LicenseAccepted ? "1" : "0")">
+    @Html.AntiForgeryToken()
+    <div class="remote-bar">
+        <a class="icon-button" href="/devices/@Model.Device.Id" title="Zurück zum Gerät" aria-label="Zurück zum Gerät" data-remote-back data-overlay-hide>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+        </a>
+        <strong class="remote-host">@host</strong>
+        <span class="badge brand" data-tip="Läuft als SYSTEM. Der Benutzer am Gerät sieht davon nichts und arbeitet weiter.">Hintergrund</span>
+        <span class="status" data-remote-state>Verbinde …</span>
+        <span class="bg-sep" aria-hidden="true"></span>
+
+        <details class="remote-menu bg-menu" data-bg-menu>
+            <summary class="button secondary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" /></svg><span>Werkzeuge</span><svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
+            <div class="remote-popover bg-popover">
+                @foreach (var (key, name, icon) in Bastion.Server.Pages.Devices.BackgroundModel.BuiltIn)
+                {
+                    <button type="button" class="menu-item" data-bg-run="builtin" data-target="@key" data-name="@name"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@Icon(icon)" /></svg>@name</button>
+                }
+            </div>
+        </details>
+        @foreach (var v in vendors)
+        {
+            <details class="remote-menu bg-menu" data-bg-menu>
+                <summary class="button secondary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@v.Icon" /></svg><span>@v.Title</span><svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
+                <div class="remote-popover bg-popover bg-tools" data-bg-tools>
+                    <input type="search" placeholder="@v.Title durchsuchen" aria-label="@v.Title durchsuchen" data-bg-search autocomplete="off" spellcheck="false" />
+                    <div class="bg-tool-list">
+                        @foreach (var group in ToolCatalog.Groups(v.Vendor))
+                        {
+                            <section data-bg-group>
+                                <div class="menu-head">@group.Key</div>
+                                @foreach (var t in group)
+                                {
+                                    <button type="button" class="menu-item" data-bg-run="tool" data-target="@t.Id" data-name="@t.Name" data-vendor="@t.Vendor" data-exe="@t.Exe">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="@Icon(t.Console ? "cmd" : group.Key)" /></svg>
+                                        <span class="bg-tool-text"><strong>@t.Name</strong><span>@t.Text</span></span>
+                                        <small class="muted" data-bg-loaded hidden>geladen</small>
+                                    </button>
+                                }
+                            </section>
+                        }
+                        <p class="muted bg-none" data-bg-none hidden>Kein Werkzeug gefunden.</p>
+                    </div>
+                    <p class="muted bg-hint">@v.Hint</p>
+                </div>
+            </details>
+        }
+        <details class="remote-menu bg-menu" data-bg-menu>
+            <summary class="button secondary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@Icon("cmd")" /></svg><span>Programm ausführen</span><svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
+            <form class="remote-popover bg-popover bg-form" data-bg-command>
+                <label class="bg-field">Programm oder Befehl
+                    <input class="mono" name="target" maxlength="2000" autocomplete="off" spellcheck="false" placeholder="mmc.exe printmanagement.msc" required />
+                </label>
+                <div class="bg-right"><button type="submit" class="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>Ausführen</button></div>
+                <div data-bg-recent hidden><div class="menu-head">Zuletzt</div><div data-bg-recent-list></div></div>
+                <p class="muted bg-hint">Der Befehl steht danach im Activity Feed, also keine Kennwörter hineinschreiben.</p>
+            </form>
+        </details>
+        <details class="remote-menu bg-menu" data-bg-menu data-bg-file-menu>
+            <summary class="button secondary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@Icon("Dateien")" /></svg><span>Datei ausführen</span><svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
+            <form class="remote-popover bg-popover bg-form" data-bg-file>
+                <div class="bg-seg" role="radiogroup" aria-label="Woher kommt die Datei?">
+                    <label><input type="radio" name="from" value="pc" checked /><span>Von meinem PC</span></label>
+                    <label><input type="radio" name="from" value="device" /><span>Auf dem Gerät</span></label>
+                </div>
+                <label class="bg-drop" data-bg-from="pc" data-bg-drop>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16" /></svg>
+                    <strong data-bg-file-name>Datei wählen</strong>
+                    <span class="muted" data-bg-file-info>oder hierher ziehen</span>
+                    <input type="file" accept=".exe,.msi,.msc,.bat,.cmd,.ps1" data-bg-file-input />
+                </label>
+                <label class="bg-field" data-bg-from="device" hidden>Pfad auf dem Gerät
+                    <input class="mono" name="path" maxlength="2000" autocomplete="off" spellcheck="false" placeholder="C:\Install\setup.exe" />
+                </label>
+                <label class="bg-field">Argumente
+                    <input class="mono" name="arguments" maxlength="2000" autocomplete="off" spellcheck="false" placeholder="/S /quiet" />
+                </label>
+                <label class="check" data-bg-from="pc"><input type="checkbox" name="delete" checked /> Datei danach vom Gerät löschen</label>
+                <div class="bg-progress" data-bg-upload hidden><span class="meter small"><span></span></span><small class="muted"></small></div>
+                <div class="bg-right"><button type="submit" class="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>Ausführen</button></div>
+                <p class="muted bg-hint">EXE, MSI, MSC, BAT, CMD und PS1. Von deinem PC kopiert Bastion die Datei zuerst auf das Gerät.</p>
+            </form>
+        </details>
+
+        <span class="remote-spacer"></span>
+        <span class="remote-stats mono" data-remote-info></span>
+        <span class="remote-timer mono" data-remote-timer data-tip="Dauer der Sitzung"></span>
+        <details class="remote-menu">
+            <summary class="icon-button" data-tip="Tastenkombination senden" aria-label="Tastenkombination senden">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></svg>
+            </summary>
+            <div class="remote-popover menu-list remote-keys">
+                <button type="button" class="menu-item" data-combo="AltLeft">Alt (Menüleiste)</button>
+                <button type="button" class="menu-item" data-combo="AltLeft+F4">Alt+F4</button>
+                <button type="button" class="menu-item" data-combo="ControlLeft+KeyC">Strg+C (im Terminal abbrechen)</button>
+                <button type="button" class="menu-item" data-combo="ControlLeft+KeyA">Strg+A</button>
+                <button type="button" class="menu-item" data-combo="ControlLeft+KeyS">Strg+S</button>
+                <button type="button" class="menu-item" data-combo="ControlLeft+KeyF">Strg+F</button>
+                <button type="button" class="menu-item" data-combo="ShiftLeft+F10">Umschalt+F10 (Kontextmenü)</button>
+                <button type="button" class="menu-item" data-combo="F5">F5</button>
+                <button type="button" class="menu-item" data-combo="Escape">Esc</button>
+            </div>
+        </details>
+        <button type="button" class="icon-button" data-remote-text data-tip="Text eintippen lassen" aria-label="Text eintippen lassen">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="12" height="17" rx="2" /><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3" /></svg>
+        </button>
+        <partial name="_RemoteSettings" model="false" />
+        <button type="button" class="icon-button" data-remote-tab data-tip="In eigenem Tab öffnen. Die Programme laufen weiter." aria-label="In eigenem Tab öffnen" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
+        </button>
+        <button type="button" class="icon-button" data-remote-fullscreen data-tip="Vollbild" aria-label="Vollbild">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
+        </button>
+        <button type="button" class="button danger" data-remote-close>Beenden</button>
+    </div>
+
+    <div class="remote-main">
+        <div class="remote-stage fit" data-remote-stage>
+            <canvas tabindex="0" data-remote-canvas width="0" height="0" aria-label="Verborgene Arbeitsfläche"></canvas>
+            <div class="remote-overlay" data-remote-overlay>Warte auf das Gerät …</div>
+            <div class="remote-toast" data-remote-toast hidden></div>
+            <div class="bg-error" data-bg-error hidden>
+                <div class="bg-error-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17h.01" /></svg></div>
+                <h2 data-bg-error-title>Das Gerät liefert kein Bild</h2>
+                <p data-bg-error-text></p>
+                <div class="bg-reason" data-bg-error-box><span>Grund vom Gerät</span><code data-bg-error-reason></code></div>
+                <div class="bg-error-actions">
+                    <form method="post" asp-page="Background" asp-route-id="@Model.Device.Id" data-bg-restart>
+                        <button type="submit" class="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg><span data-bg-restart-label>Neu starten</span></button>
+                    </form>
+                    @if (Model.CanRemote)
+                    {
+                        <form method="post" asp-page="Details" asp-page-handler="Remote" asp-route-id="@Model.Device.Id">
+                            <button type="submit" class="button secondary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4" /></svg>Normale Fernwartung</button>
+                        </form>
+                    }
+                    @if (Model.CanLog)
+                    {
+                        <a class="button secondary" href="/devices/@Model.Device.Id/log" target="_blank" rel="noopener">Agent-Log</a>
+                    }
+                </div>
+                <small data-bg-error-hint></small>
+            </div>
+        </div>
+    </div>
+
+    <div class="bg-taskbar">
+        <div class="bg-windows" data-bg-windows role="toolbar" aria-label="Offene Fenster"><span class="muted">Noch kein Fenster offen</span></div>
+        <span class="bg-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18zM12 11v5M12 8h.01" /></svg>Läuft als SYSTEM. Der Benutzer am Gerät sieht davon nichts und arbeitet weiter.</span>
+    </div>
+
+    <dialog class="modal" data-bg-license aria-labelledby="bg-license-title">
+        <form class="modal-body">
+            <div class="modal-head">
+                <h2 id="bg-license-title">Lizenz von Microsoft</h2>
+                <button type="button" class="icon-button" data-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+            </div>
+            <p>Die Sysinternals-Werkzeuge gehören Microsoft und haben eigene Lizenzbedingungen. Du darfst sie auf deinen Geräten nutzen und auf denen, die du betreust.</p>
+            <p><a href="https://learn.microsoft.com/sysinternals/license-terms" target="_blank" rel="noopener noreferrer">Lizenzbedingungen bei Microsoft öffnen</a></p>
+            <label class="check"><input type="checkbox" data-bg-license-check /> Ich habe die Bedingungen gelesen und stimme zu</label>
+            <div class="modal-actions">
+                <button type="button" class="button secondary" data-close>Abbrechen</button>
+                <button type="submit" class="button" disabled>Zustimmen und starten</button>
+            </div>
+        </form>
+    </dialog>
+    <dialog class="modal" data-bg-end aria-labelledby="bg-end-title">
+        <form method="dialog" class="modal-body">
+            <div class="modal-head">
+                <h2 id="bg-end-title">Hintergrundmodus beenden?</h2>
+                <button type="submit" value="" class="icon-button" aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+            </div>
+            <p>Diese Programme laufen noch und werden geschlossen. Nicht gespeicherte Änderungen darin gehen verloren.</p>
+            <ul class="bg-open-list" data-bg-end-list></ul>
+            <p>Programme des Benutzers am Gerät sind nicht betroffen.</p>
+            <div class="modal-actions">
+                <button type="submit" value="" class="button secondary">Zurück</button>
+                <button type="submit" value="end" class="button danger-solid">Alle schließen und beenden</button>
+            </div>
+        </form>
+    </dialog>
+    <dialog class="modal" data-remote-text-dialog aria-labelledby="remote-text-title">
+        <form method="dialog" class="modal-body">
+            <div class="modal-head">
+                <h2 id="remote-text-title">Text eintippen lassen</h2>
+                <button type="button" class="icon-button" data-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+            </div>
+            <textarea rows="6" data-remote-text-input placeholder="Text, z. B. ein Befehl" spellcheck="false"></textarea>
+            <p class="muted">Der Text erscheint dort, wo im vorderen Fenster der Cursor steht. Die Zwischenablage am Gerät gehört dem Benutzer dort und bleibt unberührt, deshalb tippt auch Strg+V den Text ein.</p>
+            <div class="modal-actions"><button type="button" class="button" data-remote-text-type>Eintippen</button></div>
+        </form>
+    </dialog>
+</div>
+
+<script src="~/js/remote-keys.js" asp-append-version="true"></script>
+<script src="~/js/background.js" asp-append-version="true"></script>
+<script src="~/js/remote.js" asp-append-version="true"></script>

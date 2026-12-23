@@ -317,7 +317,7 @@ public static partial class AppManagers
             foreach (var a in args) psi.ArgumentList.Add(a);
             foreach (var (k, v) in env ?? new Dictionary<string, string>()) psi.Environment[k] = v;
             if (log is not null) return await log.RunAsync(psi, timeout);
-            using var p = Process.Start(psi)!;
+            using var p = VerboseLog.Start(psi)!;
             var stdout = p.StandardOutput.ReadToEndAsync();
             var stderr = p.StandardError.ReadToEndAsync();
             using var cts = new CancellationTokenSource(timeout);

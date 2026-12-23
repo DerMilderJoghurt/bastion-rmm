@@ -7,10 +7,19 @@
     var eye = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z\" /><circle cx=\"12\" cy=\"12\" r=\"3\" /></svg>";
     var dice = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"" + refresh + "\" /></svg>";
 }
-<div class="live-tab" data-admin="@Model.Tab" data-base="/devices/@d.Id" data-os="@d.OsPlatform"
+<div class="live-tab" data-admin="@(users && !Model.ShowUserList ? "none" : Model.Tab)" data-base="/devices/@d.Id" data-os="@d.OsPlatform"
      data-can-password="@(Model.CanUserPassword ? "1" : "0")" data-can-manage="@(Model.CanManageUsers ? "1" : "0")" data-can-install="@(Model.CanInstallUpdates ? "1" : "0")" data-can-software="@(Model.CanInstallSoftware ? "1" : "0")" data-can-restart="@(Model.CanControlServices ? "1" : "0")" data-online="@(Model.Online ? "1" : "0")">
     @Html.AntiForgeryToken()
-    @if (users)
+    @if (users && Model.CanAdminAccount)
+    {
+        <section class="card block kw" data-admin-account="@d.Id" hidden></section>
+        <script src="~/js/admin-passwords.js" asp-append-version="true" defer></script>
+    }
+    @if (users && !Model.ShowUserList)
+    {
+        <p class="muted fine">Die Benutzer dieses Geräts kann Bastion hier nicht auflisten.</p>
+    }
+    else if (users)
     {
         <div class="admin-bar">
             <p class="muted fine" data-users-hint>Vom Agent gemeldete Benutzer des Betriebssystems.</p>

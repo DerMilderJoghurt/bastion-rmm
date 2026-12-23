@@ -60,7 +60,7 @@ builder.WebHost.ConfigureKestrel(kestrel =>
 });
 
 var connectionString = DatabaseConnection.Build(builder.Configuration);
-builder.Services.AddDbContext<BastionDbContext>(o => o.UseNpgsql(connectionString).UseSnakeCaseNamingConvention());
+builder.Services.AddDbContext<BastionDbContext>(o => o.UseNpgsql(connectionString).UseSnakeCaseNamingConvention().AddInterceptors(new CleanTextInterceptor()));
 
 builder.Services.AddDataProtection()
     .SetApplicationName("BastionRMM")
@@ -124,9 +124,10 @@ builder.Services.AddSignalR(o =>
     o.ClientTimeoutInterval = TimeSpan.FromSeconds(45);
     // Inventar mit Software-Liste (Linux: oft über 1000 Pakete) passt so in eine Nachricht.
     o.MaximumReceiveMessageSize = 4 * 1024 * 1024;
-}).AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new CleanTextConverter()));
+}).AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new Bastion.Shared.Contracts.CleanTextConverter()));
 builder.Services.AddSingleton<AgentConnectionTracker>();
 builder.Services.AddSingleton<OfflineSettings>();
+builder.Services.AddSingleton<Bastion.Server.Search.SettingsIndex>();
 builder.Services.AddSingleton<RebootRules>();
 builder.Services.AddSingleton<InventorySettings>();
 builder.Services.AddSingleton<LogRetention>();
@@ -134,6 +135,12 @@ builder.Services.AddSingleton<PublicIpSettings>();
 builder.Services.AddSingleton<BitLockerKeys>();
 builder.Services.AddSingleton<BitLockerControl>();
 builder.Services.AddSingleton<InterfaceSettings>();
+builder.Services.AddSingleton<Bastion.Server.Chat.ChatRules>();
+builder.Services.AddSingleton<Bastion.Server.Chat.ChatService>();
+builder.Services.AddSingleton<Bastion.Server.AdminPasswords.PasswordRules>();
+builder.Services.AddSingleton<Bastion.Server.AdminPasswords.PasswordVault>();
+builder.Services.AddSingleton<Bastion.Server.AdminPasswords.AdminPasswordService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.AdminPasswords.AdminPasswordService>());
 builder.Services.AddSingleton<Bastion.Server.Remote.RemoteRules>();
 builder.Services.AddSingleton<Bastion.Server.RustDesk.RustDeskVersions>();
 builder.Services.AddSingleton<Bastion.Server.RustDesk.RustDeskService>();
@@ -160,6 +167,8 @@ builder.Services.AddSingleton<AgentImport>();
 builder.Services.AddHttpClient(AgentSource.HttpClientName, AgentSource.Configure);
 builder.Services.AddHttpClient(OfficeVersions.HttpClientName, OfficeVersions.Configure);
 builder.Services.AddSingleton<OfficeVersions>();
+builder.Services.AddHttpClient(Bastion.Server.Background.ToolCatalog.HttpClientName, Bastion.Server.Background.ToolCatalog.Configure);
+builder.Services.AddSingleton<Bastion.Server.Background.ToolCatalog>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<OfficeVersions>());
 builder.Services.AddHttpClient(Bastion.Server.Vulnerabilities.VulnFeeds.HttpClientName, Bastion.Server.Vulnerabilities.VulnFeeds.Configure);
 builder.Services.AddSingleton<Bastion.Server.Vulnerabilities.VulnFeeds>();
@@ -230,6 +239,8 @@ await using (var scope = app.Services.CreateAsyncScope())
     await app.Services.GetRequiredService<Bastion.Server.Vulnerabilities.VulnScans>().LoadAsync(db);
     await app.Services.GetRequiredService<LogRetention>().LoadAsync(db);
     await app.Services.GetRequiredService<InterfaceSettings>().LoadAsync(db);
+    await app.Services.GetRequiredService<Bastion.Server.Chat.ChatRules>().LoadAsync(db);
+    await app.Services.GetRequiredService<Bastion.Server.AdminPasswords.PasswordRules>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Remote.RemoteRules>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.RustDesk.RustDeskService>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.RustDesk.RustDeskVersions>().LoadAsync(db);
@@ -291,6 +302,7 @@ app.MapUninstallScripts();
 app.MapSearch();
 app.MapRecentDevices();
 app.MapDeviceViews();
+Bastion.Server.Chat.ChatEndpoints.MapChat(app);
 RemotePrefs.Map(app);
 Bastion.Server.Infrastructure.InfraProfile.MapInfrastructure(app);
 Bastion.Server.Dashboard.CockpitLayout.Map(app);

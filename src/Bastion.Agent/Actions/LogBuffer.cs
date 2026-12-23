@@ -11,7 +11,7 @@ public sealed class LogBuffer(LogFile? file = null)
 {
     /// <summary>So viele Zeilen gehen höchstens an den Server.</summary>
     public const int MaxLines = 10_000;
-    public const int Capacity = 2000;
+    public const int Capacity = 300;
     private readonly ConcurrentQueue<string> _lines = new();
 
     public void Add(string line)
@@ -27,6 +27,16 @@ public sealed class LogBuffer(LogFile? file = null)
         bool Keep(string line) => AgentLogLevels.Includes(level, line);
         if (file?.Tail(count, Keep) is { Count: > 0 } stored) return stored;
         return _lines.Where(Keep).TakeLast(count).ToList();
+    }
+
+    /// <inheritdoc cref="LogFile.Page"/>
+    public AgentLogPage Page(int count, string? level, string? search, string? cursor, int maxChars)
+    {
+        bool Keep(string line) => AgentLogLevels.Includes(level, line);
+        var page = file?.Page(count, Keep, search, cursor, maxChars);
+        // Ohne Datei bleibt nur, was im Speicher steht.
+        return page is { Lines.Count: 0, Cursor: null } or null && string.IsNullOrEmpty(cursor)
+            ? new AgentLogPage(_lines.Where(Keep).Where(l => string.IsNullOrEmpty(search) || l.Contains(search, StringComparison.OrdinalIgnoreCase)).TakeLast(count).ToList(), null) : page ?? new AgentLogPage([], null);
     }
 
     // ---- Wiederkehrende Warnungen und Fehler für die Geräteseite ----
@@ -106,7 +116,7 @@ public sealed class LogBuffer(LogFile? file = null)
 [ProviderAlias("Buffer")]
 public sealed class LogBufferProvider(LogBuffer buffer) : ILoggerProvider
 {
-    public ILogger CreateLogger(string categoryName) => new BufferLogger(buffer, ShortName(categoryName));
+    public ILogger CreateLogger(string categoryName) => new BufferLogger(buffer, ShortName(categoryName), categoryName.StartsWith("Bastion", StringComparison.Ordinal), categoryName.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal));
     public void Dispose() { }
 
     private static string ShortName(string category)
@@ -115,16 +125,19 @@ public sealed class LogBufferProvider(LogBuffer buffer) : ILoggerProvider
         return dot >= 0 ? category[(dot + 1)..] : category;
     }
 
-    private sealed class BufferLogger(LogBuffer buffer, string category) : ILogger
+    /// <param name="own">Vom Agent selbst.</param>
+    /// <param name="quiet">Die Verbindung zum Server (SignalR) schreibt nur im ausführlichen Log Einzelheiten.</param>
+    private sealed class BufferLogger(LogBuffer buffer, string category, bool own, bool quiet) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => logLevel is >= LogLevel.Debug and < LogLevel.None;
+        public bool IsEnabled(LogLevel logLevel) => logLevel < LogLevel.None && (VerboseLog.On ? own || logLevel >= LogLevel.Debug : logLevel >= (own ? LogLevel.Debug : quiet ? LogLevel.Warning : LogLevel.Information));
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
             if (!IsEnabled(logLevel)) return;
             var level = logLevel switch
             {
+                LogLevel.Trace => "TRACE",
                 LogLevel.Debug => "DEBUG",
                 LogLevel.Information => "INFO ",
                 LogLevel.Warning => "WARN ",

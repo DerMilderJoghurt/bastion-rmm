@@ -69,6 +69,12 @@ func platformMain(ctx context.Context, args []string) int {
 		return runTray()
 	case args[0] == "remote" && len(args) == 1:
 		return runRemote()
+	case args[0] == "chat" && len(args) == 1:
+		return runChatNotice(false)
+	case args[0] == "chatlock" && len(args) == 1: // vom Dienst auf dem Sperrbildschirm
+		return runChatNotice(true)
+	case args[0] == "chat-window" && len(args) == 1:
+		return runChatWindow()
 	case args[0] == "panel" && len(args) == 1:
 		return runPanel()
 	case args[0] == "keys" && len(args) == 2:

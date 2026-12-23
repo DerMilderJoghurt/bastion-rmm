@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -97,13 +98,21 @@ type panelWindow struct {
 	high     uint16 // erste Hälfte eines Zeichens aus zwei Teilen
 	known    map[int]time.Time
 	watcher  *Watcher
+	only     bool // eigenes Fenster nur mit dem Chat, ohne Symbol
 }
 
 var panelCurrent *panelWindow
 
 // runPanel zeigt das Symbol des Agents, solange er es will. Das Fenster dazu öffnet sich auf Klick.
-func runPanel() int {
-	name, _ := windows.UTF16PtrFromString(panelMutex)
+func runPanel() int { return panel(panelMutex, false) }
+
+// runChatWindow zeigt nur den Chat. Er gehört dem Benutzer und braucht kein eingeschaltetes Agent-Fenster.
+func runChatWindow() int { return panel(`Local\BastionAgentChat`, true) }
+
+func startForUser(call []string) error { return exec.Command(call[0], call[1:]...).Start() }
+
+func panel(mutexName string, only bool) int {
+	name, _ := windows.UTF16PtrFromString(mutexName)
 	mutex, err := windows.CreateMutex(nil, false, name)
 	if mutex == 0 || errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
 		return 0
@@ -111,16 +120,23 @@ func runPanel() int {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	_ = windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED) // für die Einstellungen von Windows
-	w := &panelWindow{posts: make(chan func(), 256), known: map[int]time.Time{}}
+	w := &panelWindow{posts: make(chan func(), 256), known: map[int]time.Time{}, only: only}
 	w.Panel = newPanel(w, &agentClient{dial: dialAgent})
 	l := deviceLook()
 	w.english, w.light, w.look = l.English, l.Light, look(l.Light, "")
 	if !w.create() {
 		return 1
 	}
-	w.icon = newTrayIcon(w.hwnd)
+	if only {
+		w.mode, w.section = "chat", "chat"
+	} else {
+		w.icon = newTrayIcon(w.hwnd)
+	}
 	w.watcher = newWatcher(dialStatus, func() { w.post(w.vpnChanged) })
 	w.watch = w.watcher
+	if only {
+		w.show()
+	}
 	go w.follow()
 	var m winMsg
 	for {
@@ -130,7 +146,9 @@ func runPanel() int {
 		pTranslate.Call(uintptr(unsafe.Pointer(&m)))
 		pDispatch.Call(uintptr(unsafe.Pointer(&m)))
 	}
-	w.icon.remove()
+	if !only {
+		w.icon.remove()
+	}
 	_ = windows.CloseHandle(mutex)
 	if len(w.vpns) > 0 {
 		startTray() // offene VPNs behalten ihr Symbol
@@ -152,11 +170,13 @@ func (w *panelWindow) follow() {
 			if state.Quit || (state.Program != "" && !strings.EqualFold(filepath.Clean(state.Program), filepath.Clean(exe))) {
 				break
 			}
-			w.post(func() { w.icon.show(w.tip(), "", "") })
-		} else if time.Since(last) > 30*time.Second {
+			if !w.only {
+				w.post(func() { w.icon.show(w.tip(), "", "") })
+			}
+		} else if away := time.Since(last); away > 5*time.Minute || away > 30*time.Second && !w.only { // ein offener Chat übersteht ein Agent-Update
 			break
 		}
-		if !shared {
+		if !shared && !w.only {
 			w.watcher.look()
 		}
 		pause := 4 * time.Second
@@ -192,6 +212,24 @@ func (w *panelWindow) invalidate() {
 func (w *panelWindow) post(f func()) {
 	w.posts <- f
 	pPostMessage.Call(uintptr(w.hwnd), wmPosted, 0, 0)
+}
+
+func (w *panelWindow) active() (shown, front bool) {
+	visible, _, _ := pIsVisible.Call(uintptr(w.hwnd))
+	iconic, _, _ := pIsIconic.Call(uintptr(w.hwnd))
+	foreground, _, _ := pForeground.Call()
+	return visible != 0 && iconic == 0, foreground == uintptr(w.hwnd)
+}
+
+func (w *panelWindow) raise() { w.show() }
+
+// hide: Mit Symbol bleibt das Programm da, der Chat allein ist dann zu.
+func (w *panelWindow) hide() {
+	if w.only {
+		pPostMessage.Call(uintptr(w.hwnd), wmQuit, 0, 0)
+		return
+	}
+	pShowWindow.Call(uintptr(w.hwnd), 0)
 }
 
 func (w *panelWindow) copyText(text string) bool { return copyText(w.hwnd, text) }
@@ -358,7 +396,7 @@ func (w *panelWindow) keyDown(key uintptr) {
 	switch key {
 	case 0x1b: // Esc
 		if !w.escape() {
-			pShowWindow.Call(uintptr(w.hwnd), 0)
+			w.hide()
 		}
 	case 0x09:
 		if shift {
@@ -367,7 +405,7 @@ func (w *panelWindow) keyDown(key uintptr) {
 			w.next(1)
 		}
 	case 0x0d, 0x20:
-		if !w.typing {
+		if !w.typing || key == 0x0d && w.section == "chat" {
 			w.enter()
 		}
 	case 0x08:
@@ -492,13 +530,16 @@ func panelProc(hwnd windows.HWND, message uint32, wp, lp uintptr) uintptr {
 	case wmChar:
 		w.char(uint16(wp))
 	case wmClose:
-		pShowWindow.Call(uintptr(hwnd), 0) // das Symbol bleibt
+		w.hide()
 	case wmTray:
 		switch uint32(lp) & 0xffff {
 		case ninSelect, ninKeySelect, wmContextMenu:
 			w.show()
 		}
 	case w.restart:
+		if w.only {
+			return 0
+		}
 		w.icon.added = false
 		w.icon.show(w.tip(), "", "")
 	case wmPosted:

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Management;
 using System.Runtime.Versioning;
 using System.Text.Json;
+using Bastion.Agent.Platform;
 using Bastion.Shared.Contracts;
 
 namespace Bastion.Agent.Actions;
@@ -84,7 +85,7 @@ public static class ServiceActions
     {
         var psi = new ProcessStartInfo(file) { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
         foreach (var a in args) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException($"{file} ließ sich nicht starten.");
+        using var p = VerboseLog.Start(psi) ?? throw new InvalidOperationException($"{file} ließ sich nicht starten.");
         var stderr = p.StandardError.ReadToEndAsync();
         var stdout = p.StandardOutput.ReadToEndAsync();
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -102,7 +103,7 @@ public static class ServiceActions
         var list = new List<ServiceDto>();
         foreach (var s in searcher.Get())
         {
-            var start = (s["StartMode"] as string ?? "").ToLowerInvariant() switch
+            var start = (s.Text("StartMode") ?? "").ToLowerInvariant() switch
             {
                 "auto" => s["DelayedAutoStart"] is true ? "delayed" : "auto",
                 "manual" => "manual",
@@ -111,7 +112,7 @@ public static class ServiceActions
                 "system" => "system",
                 var other => other,
             };
-            var state = (s["State"] as string ?? "").ToLowerInvariant() switch
+            var state = (s.Text("State") ?? "").ToLowerInvariant() switch
             {
                 "running" => "running",
                 "stopped" => "stopped",
@@ -120,8 +121,8 @@ public static class ServiceActions
                 "paused" => "paused",
                 var other => other.Replace(' ', '-'),
             };
-            list.Add(new ServiceDto(s["Name"] as string ?? "", s["DisplayName"] as string ?? "", state, start,
-                Convert.ToInt32(s["ProcessId"] ?? 0), Clip(s["Description"] as string)));
+            list.Add(new ServiceDto(s.Text("Name") ?? "", s.Text("DisplayName") ?? "", state, start,
+                Convert.ToInt32(s["ProcessId"] ?? 0), Clip(s.Text("Description"))));
         }
         return list.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
@@ -132,10 +133,10 @@ public static class ServiceActions
         // Steuerung über die WMI-Methoden: kommt ohne weiteres Paket aus und liefert klare Fehlercodes.
         using var service = new ManagementObject($"Win32_Service.Name='{name.Replace("'", "")}'");
         service.Get();
-        var display = service["DisplayName"] as string ?? name;
+        var display = service.Text("DisplayName") ?? name;
         if (op is "stop" or "restart")
         {
-            if ((service["State"] as string) != "Stopped")
+            if (service.Text("State") != "Stopped")
             {
                 var code = Convert.ToUInt32(service.InvokeMethod("StopService", null));
                 if (code is not (0 or 5)) return new AgentActionResult(false, $"Stoppen von „{display}“ fehlgeschlagen: {WmiError(code)}");
@@ -155,7 +156,7 @@ public static class ServiceActions
         for (var i = 0; i < 60; i++)
         {
             service.Get();
-            if ((service["State"] as string) == state) return true;
+            if (service.Text("State") == state) return true;
             await Task.Delay(500);
         }
         return false;
@@ -211,7 +212,7 @@ public static class ServiceActions
         var psi = new ProcessStartInfo("systemctl") { RedirectStandardError = true, RedirectStandardOutput = true };
         psi.ArgumentList.Add(op);
         psi.ArgumentList.Add(name);
-        using var p = Process.Start(psi)!;
+        using var p = VerboseLog.Start(psi)!;
         var err = await p.StandardError.ReadToEndAsync();
         if (!p.WaitForExit(60_000)) { p.Kill(); return new AgentActionResult(false, "systemctl hat nicht rechtzeitig geantwortet."); }
         return p.ExitCode == 0
@@ -223,7 +224,7 @@ public static class ServiceActions
     {
         try
         {
-            using var p = Process.Start(new ProcessStartInfo(file, args) { RedirectStandardOutput = true, RedirectStandardError = true })!;
+            using var p = VerboseLog.Start(new ProcessStartInfo(file, args) { RedirectStandardOutput = true, RedirectStandardError = true })!;
             var output = p.StandardOutput.ReadToEnd();
             p.WaitForExit(15_000);
             return output;

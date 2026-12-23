@@ -25,7 +25,7 @@ public class AgentInterfaceTests : IDisposable
         services.Configure<AgentOptions>(o => o.DataDirectory = _dir);
         services.AddSingleton(Bastion.Agent.Platform.PlatformInfoFactory.Create());
         services.AddSingleton<AgentStateStore>().AddSingleton<InventoryCollector>().AddSingleton<UpdateManager>().AddSingleton<Bastion.Agent.Updates.PackageSetup>().AddSingleton<OwnComputer>()
-            .AddSingleton<Bastion.Agent.Uninstall.AgentUninstaller>().AddSingleton(Bastion.Agent.RustDesk.RustDeskProgram.Create(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)).AddSingleton<Bastion.Agent.RustDesk.RustDeskManager>().AddSingleton<LogBuffer>().AddSingleton<Bastion.Agent.Updates.UpdateGuard>().AddSingleton<Bastion.Agent.Updates.AgentTrial>().AddSingleton<ServerCertificateValidator>().AddSingleton(remote ?? new()).AddSingleton<RemoteVisitors>().AddSingleton<InterfaceRequests>();
+            .AddSingleton<Bastion.Agent.Uninstall.AgentUninstaller>().AddSingleton(Bastion.Agent.RustDesk.RustDeskProgram.Create(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)).AddSingleton<Bastion.Agent.RustDesk.RustDeskManager>().AddSingleton<LogBuffer>().AddSingleton<Bastion.Agent.Updates.UpdateGuard>().AddSingleton<Bastion.Agent.Updates.AgentTrial>().AddSingleton<ServerCertificateValidator>().AddSingleton(remote ?? new()).AddSingleton<RemoteVisitors>().AddSingleton<ChatRooms>().AddSingleton<InterfaceRequests>();
         return services.BuildServiceProvider().GetRequiredService<InterfaceRequests>();
     }
 

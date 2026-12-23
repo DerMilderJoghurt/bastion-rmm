@@ -66,15 +66,25 @@ func (m *macPanel) follow() {
 		if ok {
 			last = time.Now()
 		}
-		if ok || time.Since(last) > 30*time.Second {
+		away := time.Since(last)
+		if ok || away > 5*time.Minute || away > 30*time.Second && !m.app.only { // ein offener Chat übersteht ein Agent-Update
 			offered := ok && !state.Quit
 			m.post(func() { m.offer(offered) })
 		}
-		time.Sleep(3 * time.Second)
+		time.Sleep(map[bool]time.Duration{true: 1500 * time.Millisecond, false: 3 * time.Second}[m.app.only])
 	}
 }
 
 func (m *macPanel) offer(on bool) {
+	if m.app.only {
+		if !on {
+			m.app.later("bastionQuit:")
+		} else if !m.offered {
+			m.offered = true
+			m.show()
+		}
+		return
+	}
 	if m.offered != on {
 		m.offered = on
 		if !on && m.window != 0 {
@@ -111,6 +121,14 @@ func (m *macPanel) posted() {
 		}
 	}
 }
+
+func (m *macPanel) active() (shown, front bool) {
+	return m.window != 0 && objc.Send[bool](m.window, sel("isVisible")), m.window != 0 && objc.Send[bool](m.window, sel("isKeyWindow"))
+}
+
+func (m *macPanel) raise() { m.show() }
+
+func startForUser(call []string) error { return exec.Command(call[0], call[1:]...).Start() }
 
 func (m *macPanel) copyText(text string) bool { return pasteboard(text) == nil }
 
@@ -258,6 +276,14 @@ func (m *macPanel) show() {
 	m.invalidate()
 }
 
+func (m *macPanel) close() {
+	if m.app.only {
+		m.app.later("bastionQuit:")
+		return
+	}
+	m.window.Send(sel("orderOut:"), objc.ID(0))
+}
+
 func (m *macPanel) paint() {
 	m.planned = false
 	size, scale := m.size(), m.dpi()
@@ -284,7 +310,7 @@ func (m *macPanel) keyDown(event objc.ID) {
 	switch objc.Send[uint16](event, sel("keyCode")) {
 	case 53: // Esc
 		if !m.escape() {
-			m.window.Send(sel("orderOut:"), objc.ID(0))
+			m.close()
 		}
 		return
 	case 48:
@@ -337,7 +363,7 @@ func (m *macPanel) keyDown(event objc.ID) {
 		case "f":
 			m.focusSearch()
 		case "w":
-			m.window.Send(sel("orderOut:"), objc.ID(0))
+			m.close()
 		default:
 			for _, r := range text {
 				m.shortcut(r, shift)

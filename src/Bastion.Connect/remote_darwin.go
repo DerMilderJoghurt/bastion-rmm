@@ -90,7 +90,7 @@ func showQuestion(first View, flow func(w *Window)) {
 	s.run(flow)
 }
 
-func showNotice(n *notice, flow func(w *Window)) {
+func showNotice(n noticeWindow, flow func(w *Window)) {
 	s := newMacSurface(View{Progress: -1})
 	if s == nil {
 		time.Sleep(2 * time.Second)

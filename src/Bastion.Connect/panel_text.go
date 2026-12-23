@@ -49,6 +49,11 @@ var english = map[string]string{
 	"Ein Klick zeigt die Datei in ihrem Ordner, ein Rechtsklick kopiert den Pfad.":                                               "Click a file to show it in its folder, right-click to copy its path.", "Größe": "Size", "Geändert": "Modified",
 	"Rückgängig": "Undo", "Ausschneiden": "Cut", "Kopieren": "Copy", "Einfügen": "Paste", "Alles markieren": "Select all", "Pfad kopieren": "Copy path", "Namen kopieren": "Copy name", "Ordner kopieren": "Copy folder", "Im Ordner zeigen": "Show in folder",
 	"Der Ordner ließ sich nicht öffnen.": "The folder could not be opened.", "Ordner": "Folder",
+	"Chat": "Chat", "Senden": "Send", "Nachricht schreiben …": "Write a message …", "gelesen": "read", "gesendet": "sent", "Heute": "Today", "Gestern": "Yesterday", "Automatische Antwort": "Automatic reply",
+	"Wir fragen hier nie nach Ihrem Kennwort. Schreiben Sie es bitte auch nicht von sich aus.":           "We never ask for your password here. Please do not send it on your own either.",
+	"Diese Unterhaltung ist beendet. Zum Antworten muss Ihnen zuerst jemand schreiben.":                  "This conversation has ended. You can reply once somebody writes to you.",
+	"Gerade besteht keine Verbindung zum Server. Ihre Nachrichten erscheinen, sobald sie wieder da ist.": "There is no connection to the server right now. Your messages appear once it is back.",
+	"Hier erreichen Sie Ihre IT-Betreuung. Schreiben Sie einfach, worum es geht.":                        "This is where you reach your IT support. Just write what it is about.",
 	"Aktiv": "Active", "Nicht verbunden": "Not connected", "Agent-Fenster öffnen": "Open agent window",
 }
 

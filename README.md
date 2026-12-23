@@ -75,6 +75,12 @@ Auf der Geräteseite startet **Fernwartung** eine Sitzung im Browser (Bild, Maus
 
 Zum Entwickeln zeigt `BASTION_REMOTE_TESTPATTERN=1` ein bewegtes Testbild.
 
+### Hintergrundmodus
+
+Ab Agent 0.74.0, nur Windows, Recht `remote.background`. Der Agent legt in der Konsolensitzung einen verborgenen Desktop an und startet dort Programme als SYSTEM (`Remote/Background/HiddenDesktop*.cs`). Weil Windows so einen Desktop nicht selbst zeichnet, holt der Agent jedes Fenster einzeln und setzt das Bild zusammen. Eingaben schickt er als Fensternachrichten. Ohne Windows zeigt `TestDesktop.cs` ein Testbild, `BASTION_BACKGROUND_FAIL=<Grund>` die Fehleranzeige.
+
+Die Werkzeuge stehen in `src/Bastion.Server/Background/tools.json`: Name, Adresse und Prüfsumme. Die Programme selbst liegen weder im Repository noch im Image, denn weitergeben darf Bastion sie nicht. Das Gerät lädt sie vom Hersteller, dafür braucht es ausgehend HTTPS zu `download.sysinternals.com` und `www.nirsoft.net`. Programme, die Kennwörter oder andere Zugangsdaten auslesen, gehören nicht in die Liste.
+
 ### Abfrage und Meldung beim Benutzer
 
 Unter Einstellungen → „Fernwartung“ steht, was der Benutzer von einer Verbindung mitbekommt (ab Agent 0.61.0):
@@ -212,11 +218,25 @@ Dienste liest der Agent aus den Dateien in `LaunchDaemons` und gleicht sie mit `
 
 Der Server hält eine eigene CVE-Datenbank (`Vulnerabilities/VulnFeeds.cs`) und vergleicht sie mit der Software-Liste der Geräte (`VulnMatcher.cs`). Linux-Pakete prüft er nur gegen die Liste ihrer Distribution, alles andere gegen Microsoft, NVD und CVE.org, in dieser Reihenfolge. Welches Programm zu welchem Eintrag gehört, steht in `KnownPrograms.cs`; ein neues Programm ist dort eine Zeile.
 
-Beim Scan (Auftrag `vuln.scan`, ab Agent 0.73.0) liest der Agent die Software neu ein, sucht Programme ohne Installation (`Actions/ProgramFinder.cs`) und prüft danach jeden Treffer am Gerät nach (`Actions/ProgramCheck.cs`). Er liest dabei nur und führt nichts aus. Einen Scan löst `VulnScans.RequestAsync` aus.
+Beim Scan (Auftrag `vuln.scan`, ab Agent 0.73.0) liest der Agent die Software neu ein, durchsucht alle festen Laufwerke nach Programmen ohne Installation (`Actions/ProgramFinder.cs`) und prüft danach jeden Treffer am Gerät nach (`Actions/ProgramCheck.cs`). Er liest dabei nur und führt nichts aus. Einen Scan löst `VulnScans.RequestAsync` aus.
 
 Der Server braucht ausgehend HTTPS zu `nvd.nist.gov`, `github.com`, `raw.githubusercontent.com`, `api.msrc.microsoft.com` und je nach Geräten `security-tracker.debian.org`, `security-metadata.canonical.com` und `storage.googleapis.com`. Downloads von GitHub kommen von `release-assets.githubusercontent.com`.
 
 Dieses Produkt nutzt Daten der NVD, wird aber nicht von der NVD unterstützt oder zertifiziert.
+
+### Admin-Kennwörter
+
+Bastion verwaltet je Gerät ein lokales Admin-Konto (`AdminPasswords/`, im Agent `Actions/AdminAccountActions.cs`). Ein neues Kennwort speichert der Server zuerst als offen, der Agent setzt es und bestätigt. Bleibt die Bestätigung aus, zeigt Bastion beide und schickt später dasselbe noch einmal. Domänencontroller und Geräte mit Windows LAPS lehnt der Agent selbst ab.
+
+Der Schlüssel liegt außerhalb der Datenbank in `/data/keys/admin-passwords.key` (Volume `server-data`). **Sichere diese Datei getrennt von der Datenbank.** Fehlt sie, sind alle gespeicherten Kennwörter verloren.
+
+### Chat mit Benutzern
+
+Unterhaltungen gehören zu Gerät und Benutzer (`Chat/`, im Agent `Interface/ChatRooms.cs`). Die Nachrichten liegen auf dem Server, am Gerät nur im Arbeitsspeicher. Wer am Gerät fragt, sagt dem Agent das Betriebssystem, nicht das Fenster. Fenster und Meldung zeigt Bastion Connect ab 1.11.0 (`chat.go`).
+
+### Suche
+
+Strg+K fragt `/api/search` (`Search/SearchEndpoint.cs`) und liefert nur, was der Benutzer sehen darf. Einzelne Einstellungen stehen in `Search/SettingsIndex.cs`. Eine neue Einstellung ist dort eine Zeile, ein Test prüft, dass es das Ziel auf der Seite gibt.
 
 ### Daten und Aufbewahrung
 

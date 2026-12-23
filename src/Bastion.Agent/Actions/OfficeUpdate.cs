@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
+using Bastion.Agent.Platform;
 using Bastion.Shared.Contracts;
 using Microsoft.Win32;
 
@@ -35,7 +36,7 @@ internal static partial class OfficeUpdate
     {
         using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
         using var config = machine.OpenSubKey(Root + @"\Configuration");
-        string? Text(string name) => (config?.GetValue(name) as string)?.Trim() is { Length: > 0 } t ? t : null;
+        string? Text(string name) => config?.Text(name)?.Trim() is { Length: > 0 } t ? t : null;
         if (Text("VersionToReport") is not { } version || Text("ProductReleaseIds") is not { } products) return null;
         using var policy = machine.OpenSubKey(Policy);
         var blocked = policy?.GetValue("enableautomaticupdates") is 0 ? "policy" : Text("UpdatesEnabled")?.Equals("False", StringComparison.OrdinalIgnoreCase) == true ? "off" : null;
@@ -51,7 +52,7 @@ internal static partial class OfficeUpdate
         var tool = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFiles), "microsoft shared", "ClickToRun", "OfficeC2RClient.exe");
         if (!File.Exists(tool)) return "Das Update-Programm von Office (OfficeC2RClient.exe) fehlt.";
         log($"Installiert: {before.Version}. Office sucht und lädt das Update im Hintergrund …");
-        using (var p = Process.Start(new ProcessStartInfo(tool) { UseShellExecute = false, CreateNoWindow = true, ArgumentList = { "/update", "user", "updatepromptuser=false", "forceappshutdown=false", "displaylevel=false" } }))
+        using (var p = VerboseLog.Start(new ProcessStartInfo(tool) { UseShellExecute = false, CreateNoWindow = true, ArgumentList = { "/update", "user", "updatepromptuser=false", "forceappshutdown=false", "displaylevel=false" } }))
         {
             using var start = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             // Das Programm gibt den Auftrag nur an den Office-Dienst weiter; ob es noch läuft, sagt nichts über das Update.
@@ -76,7 +77,7 @@ internal static partial class OfficeUpdate
     {
         using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
         using var updates = machine.OpenSubKey(Root + @"\Updates");
-        return updates?.GetValue("UpdatesReadyToApply") is string { Length: > 0 };
+        return updates?.Text("UpdatesReadyToApply") is string { Length: > 0 };
     }
 
     private static List<string> Open()

@@ -18,7 +18,7 @@ namespace Bastion.Agent.Interface;
 /// Ob ein Bereich sichtbar und eine Aktion erlaubt ist, entscheidet sich hier bei jeder Anfrage neu.
 /// </summary>
 public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryCollector inventory, UpdateManager updates, ActiveRemoteSessions remote,
-    OwnComputer ownComputer, AgentUninstaller uninstaller, RemoteVisitors visitors, ILogger<InterfaceRequests> logger)
+    OwnComputer ownComputer, AgentUninstaller uninstaller, RemoteVisitors visitors, ChatRooms chat, ILogger<InterfaceRequests> logger)
 {
     private static readonly TimeSpan ActionPause = TimeSpan.FromMinutes(1);
     private readonly object _gate = new();
@@ -76,8 +76,9 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
 
     public object Handle(InterfaceRequest request, InterfaceCaller caller) => request.Op switch
     {
-        "state" => State(caller),
-        "logo" => new { data = Enabled ? Config!.Logo : null },
+        // „chat“ fragt das eigene Chat-Fenster, das gibt es auch ohne Agent-Fenster.
+        "state" => request.Id == "chat" ? ChatState(caller) : State(caller),
+        "logo" => new { data = request.Id == "chat" ? chat.Logo : Enabled ? Config!.Logo : null },
         "device" when Shows(InterfaceSections.Device) || Shows(InterfaceSections.Hardware) => Device(caller),
         "software" when Shows(InterfaceSections.Software) => (inventory.Last?.Software ?? []).Where(s => s.User is null || SameUser(s.User, caller.Account))
             .Select(s => new InterfaceSoftware(s.Name, s.Version, s.Publisher, s.Source)).ToList(),
@@ -90,8 +91,31 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
         "remote" => visitors.StateFor(caller),
         "remotelogo" => new { data = visitors.LogoFor(caller) },
         "answer" => visitors.Answer(request.Id, caller),
+        "chat" when chat.View(caller, Number(request.Id), Enabled, request.Text == "active") is { } view => view,
+        "chatread" => ChatSeen(caller, Number(request.Id)),
+        "chatnotice" => chat.Notice(caller),
+        "chatopen" => chat.Open(caller),
+        "chatlater" => chat.Later(caller, Number(request.Id)),
+        "chatlock" => chat.LockNotice(caller),
         _ => new InterfaceResult(false, "denied"),
     };
+
+    private static long Number(string? id) => long.TryParse(id, out var n) && n > 0 ? n : 0;
+
+    public Task<InterfaceResult> SendChatAsync(InterfaceRequest request, InterfaceCaller caller, CancellationToken ct) => chat.SendAsync(caller, request.Id, request.Text, Enabled, ct);
+
+    private InterfaceResult ChatSeen(InterfaceCaller caller, long id)
+    {
+        chat.Seen(caller, id, read: true);
+        return new(true);
+    }
+
+    private InterfaceState ChatState(InterfaceCaller caller)
+    {
+        if (!chat.Shows(caller.Account, Enabled) || uninstaller.IsUninstalling) return new(Quit: true);
+        var (company, color, logo) = chat.Look;
+        return new(false, null, [InterfaceSections.Chat], Company: company, Color: color, LogoId: logo, Version: InventoryCollector.AgentVersion, Host: Environment.MachineName, Online: Online, Unread: chat.Unread(caller.Account));
+    }
 
     /// <summary>Programme, die nur für ein anderes Konto installiert sind, gehen diesen Benutzer nichts an.</summary>
     internal static bool SameUser(string owner, string account)
@@ -105,12 +129,13 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
         var shared = DeviceHealth.TerminalServer() == true;
         var sections = config.Sections.Where(s => s != InterfaceSections.Vpn
             || !shared && ownComputer.Load().Any(l => string.Equals(l.Account, caller.Account, StringComparison.OrdinalIgnoreCase))).ToList();
+        if (chat.Shows(caller.Account, window: true) && OwnComputer.IsAtLeast(AgentToolPaths.CurrentVersion("connect"), ChatWindowService.ProgramVersion)) sections.Add(InterfaceSections.Chat);
         var u = updates.Peek();
         return new InterfaceState(false, !OperatingSystem.IsMacOS() ? AgentToolPaths.Find("connect", OwnComputer.ProgramFile) : null, sections, CanInstall, config.Company, config.Color, _logoId,
             InventoryCollector.AgentVersion, Environment.MachineName, Online, inventory.LastUtc, Volatile.Read(ref _inventoryRunning) == 1,
             Shows(InterfaceSections.Updates) ? new InterfaceUpdates(u.ScannedUtc, PendingUpdates.Windows(u.Available).Count, u.Job, u.Progress, u.LastError,
                 u.RebootPending && DeviceHealth.RebootReasons().Any(r => config.QuietReboots?.Contains(r) != true)) : null,
-            Shows(InterfaceSections.Remote) ? RemoteFor(caller).Select(e => new InterfaceRemote(e.Id, e.User, e.Since)).ToList() : null, shared);
+            Shows(InterfaceSections.Remote) ? RemoteFor(caller).Select(e => new InterfaceRemote(e.Id, e.User, e.Since)).ToList() : null, shared, chat.Unread(caller.Account));
     }
 
     private object Device(InterfaceCaller caller)

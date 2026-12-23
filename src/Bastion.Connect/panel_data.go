@@ -34,6 +34,7 @@ type AgentState struct {
 		Reboot   bool       `json:"reboot"`
 	} `json:"updates"`
 	Remote []RemoteSession `json:"remote"`
+	Unread int             `json:"unread"` // im Chat
 }
 
 type RemoteSession struct {
@@ -112,7 +113,9 @@ type agentClient struct {
 	in   *bufio.Reader
 }
 
-func (c *agentClient) call(op, id string, out any) error {
+func (c *agentClient) call(op, id string, out any) error { return c.send(op, id, "", out) }
+
+func (c *agentClient) send(op, id, text string, out any) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.conn == nil {
@@ -129,9 +132,10 @@ func (c *agentClient) call(op, id string, out any) error {
 	}
 	_ = c.conn.SetDeadline(time.Now().Add(15 * time.Second))
 	request, _ := json.Marshal(struct {
-		Op string `json:"op"`
-		ID string `json:"id,omitempty"`
-	}{op, id})
+		Op   string `json:"op"`
+		ID   string `json:"id,omitempty"`
+		Text string `json:"text,omitempty"`
+	}{op, id, text})
 	if _, err := c.conn.Write(append(request, '\n')); err != nil {
 		return fail(err)
 	}

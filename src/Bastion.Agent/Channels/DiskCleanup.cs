@@ -95,7 +95,7 @@ internal static class DiskCleanup
         return (list?.GetSubKeyNames() ?? []).Where(n => n.StartsWith("S-1-5-21-", StringComparison.Ordinal) || n.StartsWith("S-1-12-1-", StringComparison.Ordinal)).Select(n =>
         {
             using var profile = list!.OpenSubKey(n);
-            return profile?.GetValue("ProfileImagePath") as string;
+            return profile?.Text("ProfileImagePath");
         }).OfType<string>().Where(p => Path.IsPathFullyQualified(p) && !p.StartsWith(@"\\", StringComparison.Ordinal)).ToList();
     }
 
@@ -143,7 +143,7 @@ internal static class DiskCleanup
     {
         var drive = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!);
         var before = drive.AvailableFreeSpace;
-        using var dism = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "Dism.exe"), ["/Online", "/Cleanup-Image", "/StartComponentCleanup", "/Quiet", "/NoRestart"])
+        using var dism = Bastion.Agent.Actions.VerboseLog.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "Dism.exe"), ["/Online", "/Cleanup-Image", "/StartComponentCleanup", "/Quiet", "/NoRestart"])
         {
             UseShellExecute = false, CreateNoWindow = true,
         }) ?? throw new InvalidOperationException("Der Befehl von Windows startet nicht.");
@@ -194,7 +194,7 @@ internal static class DiskCleanup
     {
         List<string> call = ["find", .. FindArguments(target, delete)];
         if (target.User is { } user && user != "root") call = OperatingSystem.IsMacOS() ? ["/usr/bin/sudo", "-n", "-u", user, "--", .. call] : ["runuser", "-u", user, "--", .. call];
-        using var process = Process.Start(new ProcessStartInfo(call[0], call.Skip(1)) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, WorkingDirectory = "/" })
+        using var process = Bastion.Agent.Actions.VerboseLog.Start(new ProcessStartInfo(call[0], call.Skip(1)) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, WorkingDirectory = "/" })
                             ?? throw new InvalidOperationException("find startet nicht.");
         using var stop = ct.Register(() => { try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } });
         var errors = process.StandardError.ReadToEndAsync(CancellationToken.None);
@@ -244,7 +244,7 @@ internal static class DiskCleanup
         {
             var cache = PackageCache() ?? throw new InvalidOperationException("Unbekannter Bereich.");
             var before = Packages(cache.Folder, ct);
-            using var clean = Process.Start(new ProcessStartInfo(cache.Command, cache.Args) { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false })!;
+            using var clean = Bastion.Agent.Actions.VerboseLog.Start(new ProcessStartInfo(cache.Command, cache.Args) { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false })!;
             var output = clean.StandardOutput.ReadToEndAsync(CancellationToken.None);
             var error = clean.StandardError.ReadToEnd().Trim();
             clean.WaitForExit();

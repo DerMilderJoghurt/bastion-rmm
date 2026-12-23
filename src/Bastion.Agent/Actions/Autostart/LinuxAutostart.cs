@@ -143,7 +143,7 @@ internal static partial class LinuxAutostart
     private static async Task<string> RunAsync(ProcessStartInfo psi)
     {
         (psi.UseShellExecute, psi.RedirectStandardOutput, psi.RedirectStandardError) = (false, true, true);
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException($"{psi.FileName} ließ sich nicht starten.");
+        using var p = VerboseLog.Start(psi) ?? throw new InvalidOperationException($"{psi.FileName} ließ sich nicht starten.");
         var output = p.StandardOutput.ReadToEndAsync();
         var error = p.StandardError.ReadToEndAsync();
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -265,7 +265,7 @@ internal static partial class LinuxAutostart
         var direct = new ProcessStartInfo("runuser") { UseShellExecute = false, WorkingDirectory = Directory.Exists(home) ? home : "/" };
         foreach (var a in new[] { "-u", user, "--" }.Concat(command)) direct.ArgumentList.Add(a);
         foreach (var (key, value) in env) direct.Environment[key] = value;
-        using var p = Process.Start(direct) ?? throw new Win32Exception("runuser ließ sich nicht starten.");
+        using var p = VerboseLog.Start(direct) ?? throw new Win32Exception("runuser ließ sich nicht starten.");
     }
 
     private static List<(string Name, int Uid, string Home)> People()

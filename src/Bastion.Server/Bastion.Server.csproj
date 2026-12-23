@@ -4,7 +4,7 @@
 
   <PropertyGroup>
     <!-- Version des Webdienstes und damit des Releases. Der Agent hat seine eigene in AgentVersion.props. -->
-    <Version>0.69.0</Version>
+    <Version>0.70.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -37,6 +37,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Bastion.Tests" />
     <EmbeddedResource Include="Discovery\vendors.txt.gz" LogicalName="vendors.txt.gz" />
+    <EmbeddedResource Include="Background/tools.json" LogicalName="background-tools" />
     <EmbeddedResource Include="../../packaging/windows/uninstall.ps1" LogicalName="uninstall-windows" />
     <EmbeddedResource Include="../../packaging/linux/uninstall.sh" LogicalName="uninstall-linux" />
     <EmbeddedResource Include="../../packaging/macos/uninstall.sh" LogicalName="uninstall-macos" />

@@ -120,7 +120,7 @@ internal static class VulnStore
         db.ChangeTracker.Clear();
     }
 
-    private static string? Clean(string? text) => text?.Replace("\0", "");
+    private static string? Clean(string? text) => Bastion.Shared.Contracts.CleanText.Of(text);
 
     private static async Task CopyCvesAsync(NpgsqlConnection connection, IEnumerable<CveRow> rows, CancellationToken ct)
     {

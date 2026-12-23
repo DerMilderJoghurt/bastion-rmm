@@ -59,7 +59,7 @@ public static class SecurityCollector
         return Query(@"\\.\root\SecurityCenter2", "SELECT displayName, productState FROM AntiVirusProduct", o =>
         {
             var (active, outdated) = ProductState(Convert.ToUInt32(o["productState"] ?? 0u));
-            return new AntivirusDto((o["displayName"] as string)?.Trim() ?? "Unbekannt", active, outdated, null);
+            return new AntivirusDto(o.Text("displayName")?.Trim() ?? "Unbekannt", active, outdated, null);
         }).DistinctBy(p => p.Name).ToList();
     }
 
@@ -70,7 +70,7 @@ public static class SecurityCollector
                 Time(o["FullScanEndTime"]))).FirstOrDefault();
 
     [SupportedOSPlatform("windows")]
-    private static string ServiceName(ManagementBaseObject o) => o["DisplayName"] as string ?? o["Name"] as string ?? "";
+    private static string ServiceName(ManagementBaseObject o) => o.Text("DisplayName") ?? o.Text("Name") ?? "";
 
     /// <summary>Ob BitLocker das Systemlaufwerk gerade schützt. Fehlt die Funktion (z. B. auf Servern), ist es nicht geschützt.</summary>
     [SupportedOSPlatform("windows")]
@@ -97,7 +97,7 @@ public static class SecurityCollector
         if (!OperatingSystem.IsLinux() || !Directory.Exists("/run/systemd/system")) return null;
         var psi = new System.Diagnostics.ProcessStartInfo("systemctl") { RedirectStandardOutput = true, UseShellExecute = false };
         foreach (var a in new[] { "list-units", "--type=service", "--state=failed", "--plain", "--no-legend", "--no-pager" }) psi.ArgumentList.Add(a);
-        using var p = System.Diagnostics.Process.Start(psi)!;
+        using var p = Bastion.Agent.Actions.VerboseLog.Start(psi)!;
         var output = p.StandardOutput.ReadToEndAsync();
         if (!p.WaitForExit(15_000)) { p.Kill(true); return null; }
         return p.ExitCode == 0 ? ParseFailedUnits(output.GetAwaiter().GetResult()) : null;

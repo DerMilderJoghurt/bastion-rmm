@@ -14,7 +14,8 @@
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained Condition="'$(RuntimeIdentifier)' != ''">true</SelfContained>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <!-- Nicht gepackt (ab 0.74.0): Gepackt liegt das ganze Programm entpackt im Arbeitsspeicher, rund 70 MB mehr. Der Download bleibt gleich groß, er ist selbst gepackt. -->
+    <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
     <!-- Für die schnelle Übergabe der Bildpuffer an den JPEG-Kodierer. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>

@@ -36,6 +36,7 @@ builder.Configuration
 // Log für „Agent-Log abrufen“.
 var logDirectory = Path.Combine(builder.Configuration[$"{AgentOptions.SectionName}:{nameof(AgentOptions.DataDirectory)}"] is { Length: > 0 } configured ? configured : dataDirectory, "log");
 var logBuffer = new Bastion.Agent.Actions.LogBuffer(new Bastion.Agent.Actions.LogFile(logDirectory));
+Bastion.Agent.Actions.VerboseLog.Use(Path.GetDirectoryName(logDirectory)!, logBuffer);
 builder.Services.AddSingleton(logBuffer);
 // Am Mac landet die Konsole in einer Datei ohne Obergrenze. Dort bleibt nur der Hinweis, wo das Log jetzt steht.
 if (OperatingSystem.IsMacOS() && Console.IsOutputRedirected && args.Length == 0)
@@ -46,7 +47,9 @@ if (OperatingSystem.IsMacOS() && Console.IsOutputRedirected && args.Length == 0)
 }
 builder.Logging.AddProvider(new Bastion.Agent.Actions.LogBufferProvider(logBuffer));
 // Einzelheiten nur in dieses Log, nicht in Ereignisanzeige, Journal oder Konsole.
-builder.Logging.AddFilter<Bastion.Agent.Actions.LogBufferProvider>("Bastion", LogLevel.Debug);
+builder.Logging.AddFilter<Bastion.Agent.Actions.LogBufferProvider>("Bastion", LogLevel.Trace);
+// SignalR schreibt nur bei „Ausführliches Log“ mit.
+builder.Logging.AddFilter<Bastion.Agent.Actions.LogBufferProvider>("Microsoft.AspNetCore", LogLevel.Debug);
 AppDomain.CurrentDomain.UnhandledException += (_, e) => logBuffer.Add($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} CRIT  Program: Der Agent ist abgestürzt: {e.ExceptionObject}");
 builder.Services.AddSingleton<Bastion.Agent.Actions.ProcessActions>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.UpdateManager>();
@@ -58,6 +61,7 @@ builder.Services.AddSingleton<Bastion.Agent.Discovery.NetworkDevices>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.AgentActionRunner>();
 builder.Services.AddSingleton<Bastion.Agent.Interface.ActiveRemoteSessions>();
 builder.Services.AddSingleton<Bastion.Agent.Interface.RemoteVisitors>();
+builder.Services.AddSingleton<Bastion.Agent.Interface.ChatRooms>();
 builder.Services.AddSingleton<Bastion.Agent.Interface.InterfaceRequests>();
 
 builder.Services.AddWindowsService(o => o.ServiceName = "BastionAgent");
@@ -88,12 +92,15 @@ builder.Services.AddSingleton<AgentTrial>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.FirewallActions>();
 builder.Services.AddSingleton<Bastion.Agent.Network.SpeedTest>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.ProgramFinder>();
+builder.Services.AddSingleton<Bastion.Agent.Actions.AdminAccountActions>();
 builder.Services.AddSingleton<UpdateGuard>();
 builder.Services.AddSingleton<AgentToolInstaller>();
 builder.Services.AddSingleton(sp => Bastion.Agent.RustDesk.RustDeskProgram.Create(sp.GetRequiredService<ILoggerFactory>().CreateLogger("RustDesk")));
 builder.Services.AddSingleton<Bastion.Agent.RustDesk.RustDeskManager>();
 builder.Services.AddSingleton<Bastion.Agent.Uninstall.AgentUninstaller>();
 builder.Services.AddSingleton<RemoteDesktopHost>();
+builder.Services.AddSingleton<Bastion.Agent.Remote.Background.BackgroundTools>();
+builder.Services.AddSingleton<Bastion.Agent.Remote.Background.BackgroundHost>();
 builder.Services.AddSingleton<Bastion.Agent.Channels.RemoteChannelHost>();
 if (OperatingSystem.IsWindows())
     builder.Services.AddSingleton<IHelperLauncher, Bastion.Agent.Remote.Windows.WindowsSessionLauncher>();
@@ -109,6 +116,7 @@ if (OperatingSystem.IsMacOS()) builder.Services.AddHostedService<MacShutdown>();
 builder.Services.AddHostedService<Bastion.Agent.Channels.LinkHandler>();
 builder.Services.AddHostedService<Bastion.Agent.Interface.InterfaceService>();
 builder.Services.AddHostedService<Bastion.Agent.Interface.RemoteWindowService>();
+builder.Services.AddHostedService<Bastion.Agent.Interface.ChatWindowService>();
 
 var host = builder.Build();
 switch (args.FirstOrDefault())

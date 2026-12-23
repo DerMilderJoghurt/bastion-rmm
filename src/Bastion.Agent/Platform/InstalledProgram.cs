@@ -73,7 +73,7 @@ public static class InstalledProgram
         if (!quiet && Process.GetCurrentProcess().SessionId != 0 && !UninstallQuestion.Ask()) return 1;
         if (!Environment.IsPrivilegedProcess)
         {
-            try { using var p = Process.Start(new ProcessStartInfo(exe, $"{UninstallCommand} {QuietSwitch}") { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden }); return 0; }
+            try { using var p = Bastion.Agent.Actions.VerboseLog.Start(new ProcessStartInfo(exe, $"{UninstallCommand} {QuietSwitch}") { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden }); return 0; }
             catch (System.ComponentModel.Win32Exception) { return 1; } // Rückfrage abgelehnt
         }
         try { Channels.LinkHandler.Unregister(); } catch (Exception ex) { Console.Error.WriteLine(ex.Message); }

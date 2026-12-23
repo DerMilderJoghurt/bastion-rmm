@@ -39,6 +39,11 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<CustomFieldCategoryEntity> CustomFieldCategories => Set<CustomFieldCategoryEntity>();
     public DbSet<CustomFieldValueEntity> CustomFieldValues => Set<CustomFieldValueEntity>();
 
+    public DbSet<Assignments.ScopeRuleEntity> ScopeRules => Set<Assignments.ScopeRuleEntity>();
+    public DbSet<AdminAccountEntity> AdminAccounts => Set<AdminAccountEntity>();
+    public DbSet<AdminPasswordEntity> AdminPasswords => Set<AdminPasswordEntity>();
+    public DbSet<ChatEntity> Chats => Set<ChatEntity>();
+    public DbSet<ChatMessageEntity> ChatMessages => Set<ChatMessageEntity>();
     public DbSet<VulnCveEntity> VulnCves => Set<VulnCveEntity>();
     public DbSet<VulnRangeEntity> VulnRanges => Set<VulnRangeEntity>();
     public DbSet<VulnFeedEntity> VulnFeeds => Set<VulnFeedEntity>();
@@ -569,6 +574,54 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.ArgsJson).HasColumnType("jsonb");
             e.HasIndex(x => x.AgentId);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<Assignments.ScopeRuleEntity>(e =>
+        {
+            e.ToTable("scope_rules");
+            e.HasKey(x => new { x.Kind, x.Scope, x.Target });
+            e.Property(x => x.Kind).HasMaxLength(16);
+            e.Property(x => x.Scope).HasMaxLength(16);
+            e.Property(x => x.Json).HasColumnType("jsonb");
+        });
+        modelBuilder.Entity<AdminAccountEntity>(e =>
+        {
+            e.ToTable("admin_accounts");
+            e.HasKey(x => x.AgentId);
+            e.Property(x => x.Account).HasMaxLength(64);
+            e.Property(x => x.State).HasMaxLength(16);
+            e.HasOne<AgentEntity>().WithOne().HasForeignKey<AdminAccountEntity>(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<AdminPasswordEntity>(e =>
+        {
+            e.ToTable("admin_passwords");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Account).HasMaxLength(64);
+            e.Property(x => x.State).HasMaxLength(16);
+            e.HasIndex(x => x.AgentId);
+            // Je Gerät gibt es höchstens ein geltendes und ein offenes Kennwort.
+            e.HasIndex(x => new { x.AgentId, x.State }).IsUnique().HasFilter("state <> 'old' AND removed_utc IS NULL");
+        });
+        modelBuilder.Entity<ChatEntity>(e =>
+        {
+            e.ToTable("chats");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.AccountKey).HasMaxLength(200);
+            e.Property(x => x.Account).HasMaxLength(200);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.OwnerName).HasMaxLength(100);
+            e.HasIndex(x => new { x.AgentId, x.AccountKey }).IsUnique();
+            e.HasOne(x => x.Agent).WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<ChatMessageEntity>(e =>
+        {
+            e.ToTable("chat_messages");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Kind).HasMaxLength(8);
+            e.Property(x => x.Author).HasMaxLength(100);
+            e.HasIndex(x => new { x.ChatId, x.Id });
+            e.HasIndex(x => x.AtUtc);
+            e.HasIndex(x => new { x.ChatId, x.ClientId }).IsUnique();
+            e.HasOne(x => x.Chat).WithMany().HasForeignKey(x => x.ChatId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<DataProtectionKey>().ToTable("data_protection_keys");
     }

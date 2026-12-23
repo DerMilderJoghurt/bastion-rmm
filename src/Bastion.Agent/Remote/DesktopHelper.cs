@@ -38,6 +38,8 @@ public static class DesktopHelper
         using var pipe = Connect(pipeName);
         var framed = new FramedStream(pipe);
 
+        if (args.Contains(BackgroundArgument)) return RunBackground(framed);
+
         void Tell(string text) => framed.WriteAsync(FrameEncoder.StatusMessage(text), CancellationToken.None).GetAwaiter().GetResult();
         void Notice(string text) => framed.WriteAsync(HelperSession.TextMessage(RemoteDesktopProtocol.Notice, text), CancellationToken.None).GetAwaiter().GetResult();
         var (capture, input, unavailable) = CreateBackend(Tell, Notice);
@@ -53,6 +55,25 @@ public static class DesktopHelper
             }
             if (code != 0 && OperatingSystem.IsMacOS()) framed.WriteAsync(new[] { RestartMessage }, CancellationToken.None).GetAwaiter().GetResult();
             return code;
+        }
+    }
+
+    /// <summary>Hintergrundmodus: verborgene Arbeitsfläche statt des Bildschirms (ab 0.74.0).</summary>
+    public const string BackgroundArgument = "--background";
+
+    private static int RunBackground(FramedStream framed)
+    {
+        try
+        {
+            using Background.IBackgroundDesktop desktop = OperatingSystem.IsWindows() ? new Background.HiddenDesktop()
+                : TestPatternCapture.Enabled ? new Background.TestDesktop() : throw new PlatformNotSupportedException("Den Hintergrundmodus gibt es nur unter Windows.");
+            new HelperSession(framed, desktop, desktop, background: desktop).Run();
+            return 0;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException)
+        {
+            framed.WriteAsync(HelperSession.TextMessage(BackgroundProtocol.Failed, ex.Message), CancellationToken.None).GetAwaiter().GetResult();
+            return 1;
         }
     }
 
@@ -166,7 +187,8 @@ internal sealed class HelperSession(
     IInputInjector input,
     IDisplayControl? display = null,
     IDesktopTweaks? tweaks = null,
-    IClipboardAccess? clipboard = null)
+    IClipboardAccess? clipboard = null,
+    Background.IBackgroundDesktop? background = null)
 {
     /// <summary>So viele Bilder dürfen unbestätigt unterwegs sein. Verhindert Stau bei langsamer Leitung.</summary>
     private const int MaxInFlight = 2;
@@ -202,6 +224,8 @@ internal sealed class HelperSession(
     private bool _clipboardSync;
     private long _clipboardSeq;
     private bool _displayInfoDirty = true;
+    private volatile bool _attached;
+    private string? _windows;
 
     public void Run()
     {
@@ -245,6 +269,11 @@ internal sealed class HelperSession(
                     case RemoteDesktopProtocol.RefreshFull:
                         _refresh = true;
                         break;
+                    case Background.BackgroundPipe.Attach when background is not null:
+                        // Der vorige Betrachter hat seine letzten Bilder nicht mehr bestätigt.
+                        Interlocked.Exchange(ref _inFlight, 0);
+                        _attached = true;
+                        break;
                     default:
                         _inputQueue.Enqueue(msg);
                         break;
@@ -265,6 +294,7 @@ internal sealed class HelperSession(
         var lastFrame = Stopwatch.StartNew();
         var lastClipboard = Stopwatch.StartNew();
         var lastMonitors = Stopwatch.StartNew();
+        var lastWindows = Stopwatch.StartNew();
         var lastError = "";
         int width = 0, height = 0;
         try
@@ -297,6 +327,20 @@ internal sealed class HelperSession(
                     else if (display is null && _displayInfoDirty)
                     {
                         SendDisplayInfo();
+                    }
+
+                    if (_attached)
+                    {
+                        _attached = false;
+                        width = height = 0;
+                        _windows = null;
+                        _refresh = _displayInfoDirty = true;
+                    }
+                    if (background is not null && lastWindows.Elapsed > TimeSpan.FromMilliseconds(300))
+                    {
+                        lastWindows.Restart();
+                        var windows = JsonSerializer.Serialize(background.Windows(), JsonOptions);
+                        if (windows != _windows) Send(TextMessage(BackgroundProtocol.Windows, _windows = windows));
                     }
 
                     if (_clipboardSync && clipboard is not null && lastClipboard.Elapsed > TimeSpan.FromMilliseconds(400))
@@ -540,7 +584,22 @@ internal sealed class HelperSession(
                 _refresh = true;
                 _displayInfoDirty = true;
                 break;
-            case RemoteDesktopProtocol.LockScreen:
+            case BackgroundProtocol.ActivateWindow when m.Length >= 9:
+                background?.Activate(BinaryPrimitives.ReadUInt64LittleEndian(s[1..]));
+                break;
+            case BackgroundProtocol.CloseWindow when m.Length >= 9:
+                background?.Close(BinaryPrimitives.ReadUInt64LittleEndian(s[1..]));
+                break;
+            case Background.BackgroundPipe.Start when background is not null:
+            {
+                var start = JsonSerializer.Deserialize<Background.BackgroundStart>(s[1..])!;
+                string? error = null;
+                try { background.Start(start); }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException) { error = ex.Message; }
+                Send(TextMessage(Background.BackgroundPipe.Started, JsonSerializer.Serialize(new Background.BackgroundStarted(start.Id, error))));
+                break;
+            }
+            case RemoteDesktopProtocol.LockScreen when background is null:
                 if (!input.LockScreen()) TrySend(FrameEncoder.StatusMessage("Das Gerät ließ sich nicht sperren."));
                 break;
         }
@@ -568,7 +627,7 @@ internal sealed class HelperSession(
             display?.CanChangeResolution == true,
             tweaks is not null, tweaks?.Active == true,
             clipboard is not null,
-            OperatingSystem.IsWindows() || !TestPatternCapture.Enabled,
+            background is null && (OperatingSystem.IsWindows() || !TestPatternCapture.Enabled),
             ["jpeg", .. VideoEncoders.Available.Where(c => !_failedCodecs.Contains(c)).Select(RemoteVideoCodec.Name)],
             RemoteVideoCodec.Name(_activeCodec),
             _video is null ? 0 : _video.Options.BitrateKbps);

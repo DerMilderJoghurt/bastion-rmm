@@ -60,10 +60,12 @@ type linuxPanel struct {
 	keys    *xproto.GetKeyboardMappingReply
 	first   xproto.Keycode
 	changed func() // Menü und Symbol neu
+	front   atomic.Bool
+	only    bool // eigenes Fenster nur mit dem Chat, ohne Symbol
 }
 
 const panelEvents = xproto.EventMaskExposure | xproto.EventMaskKeyPress | xproto.EventMaskButtonPress | xproto.EventMaskButtonRelease |
-	xproto.EventMaskPointerMotion | xproto.EventMaskLeaveWindow | xproto.EventMaskStructureNotify
+	xproto.EventMaskPointerMotion | xproto.EventMaskLeaveWindow | xproto.EventMaskStructureNotify | xproto.EventMaskFocusChange
 
 func newLinuxPanel(watch *Watcher, open bool, changed func()) *linuxPanel {
 	x := openX11("Bastion Agent", "bastion-agent", panelEvents)
@@ -90,6 +92,18 @@ func (m *linuxPanel) cursor(shape uint16) xproto.Cursor {
 	xproto.CreateGlyphCursor(m.x.conn, id, font, font, shape, shape+1, 0, 0, 0, 0xffff, 0xffff, 0xffff)
 	xproto.CloseFont(m.x.conn, font)
 	return id
+}
+
+// runChatWindow zeigt nur den Chat. Er gehört dem Benutzer und braucht kein eingeschaltetes Agent-Fenster.
+func runChatWindow() int {
+	m := newLinuxPanel(newWatcher(dialStatus, func() {}), true, func() {})
+	if m == nil {
+		return 1
+	}
+	m.only, m.mode, m.section = true, "chat", "chat"
+	go m.follow()
+	m.loop()
+	return 0
 }
 
 // loop ist der Fensterthread. Nur er fasst Panel und Fenster an.
@@ -130,7 +144,8 @@ func (m *linuxPanel) follow() {
 		if ok {
 			last = time.Now()
 		}
-		if ok || time.Since(last) > 30*time.Second {
+		away := time.Since(last)
+		if ok || away > 5*time.Minute || away > 30*time.Second && !m.only { // ein offener Chat übersteht ein Agent-Update
 			offered := ok && !state.Quit
 			// Der Agent hat eine neuere Version davon: Platz machen, sobald niemand mehr etwas davon braucht. Er startet sie dann.
 			if offered && state.Program != "" && filepath.Clean(state.Program) != exe && !m.visible.Load() && len(m.watch.list()) == 0 {
@@ -147,7 +162,7 @@ func (m *linuxPanel) follow() {
 }
 
 func (m *linuxPanel) offer(on bool) {
-	if m.offered.Swap(on) != on && !on {
+	if m.offered.Swap(on) != on && !on || m.only && !on {
 		m.hide()
 	}
 	if on && m.waiting {
@@ -159,8 +174,10 @@ func (m *linuxPanel) offer(on bool) {
 
 // ---- panelHost ----
 
-func (m *linuxPanel) invalidate()   { m.dirty = m.visible.Load() }
-func (m *linuxPanel) post(f func()) { m.posts <- f }
+func (m *linuxPanel) invalidate()                 { m.dirty = m.visible.Load() }
+func (m *linuxPanel) post(f func())               { m.posts <- f }
+func (m *linuxPanel) active() (shown, front bool) { return m.visible.Load(), m.front.Load() }
+func (m *linuxPanel) raise()                      { m.show() }
 func (m *linuxPanel) copyText(text string) bool {
 	m.x.copyText(text)
 	return true
@@ -267,6 +284,9 @@ func (m *linuxPanel) show() {
 }
 
 func (m *linuxPanel) hide() {
+	if m.only { // ohne Symbol gibt es nichts, was bleiben müsste
+		os.Exit(0)
+	}
 	if m.visible.Swap(false) {
 		// Auch der Fenstermanager muss es erfahren, wenn das Fenster gerade abgelegt ist.
 		xproto.UnmapWindow(m.x.conn, m.x.id)
@@ -294,6 +314,10 @@ func (m *linuxPanel) handle(event xgb.Event) {
 			m.size = size
 			m.invalidate()
 		}
+	case xproto.FocusInEvent:
+		m.front.Store(true)
+	case xproto.FocusOutEvent:
+		m.front.Store(false)
 	case xproto.MotionNotifyEvent:
 		m.point(int(e.EventX), int(e.EventY))
 	case xproto.LeaveNotifyEvent:

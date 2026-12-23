@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.Versioning;
 using System.Text.Json;
+using Bastion.Agent.Platform;
 using Bastion.Shared.Contracts;
 using Microsoft.Win32;
 
@@ -72,21 +73,21 @@ public static class SoftwareActions
             try
             {
                 using var app = key.OpenSubKey(sub);
-                if (app?.GetValue("DisplayName") is not string name || string.IsNullOrWhiteSpace(name)) continue;
+                if (app is null || Text(app, "DisplayName") is not { } name) continue;
                 // Updates und Systemkomponenten blendet auch „Programme und Features“ aus.
                 if (app.GetValue("SystemComponent") is int sc && sc == 1) continue;
-                if (app.GetValue("ParentKeyName") is string || app.GetValue("ReleaseType") is "Update" or "Hotfix" or "Security Update") continue;
+                if (app.Text("ParentKeyName") is string || app.Text("ReleaseType") is "Update" or "Hotfix" or "Security Update") continue;
                 var msi = app.GetValue("WindowsInstaller") is int wi && wi == 1;
-                var quiet = app.GetValue("QuietUninstallString") as string;
-                var installed = app.GetValue("InstallDate") is string d && DateOnly.TryParseExact(d, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : (DateOnly?)null;
-                var file = ProgramFile(app.GetValue("DisplayIcon") as string);
+                var quiet = Text(app, "QuietUninstallString");
+                var installed = app.Text("InstallDate") is string d && DateOnly.TryParseExact(d, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : (DateOnly?)null;
+                var file = ProgramFile(Text(app, "DisplayIcon"));
                 long? size = app.GetValue("EstimatedSize") is int kb && kb > 0 ? kb * 1024L : null;
                 list.Add(new SoftwareDto(
                     Id: prefix + "|" + sub,
-                    Name: name.Trim(),
-                    Version: (app.GetValue("DisplayVersion") as string)?.Trim(),
-                    Publisher: (app.GetValue("Publisher") as string)?.Trim(),
-                    Location: (app.GetValue("InstallLocation") as string)?.Trim() is { Length: > 0 } loc ? loc : null,
+                    Name: name,
+                    Version: Text(app, "DisplayVersion"),
+                    Publisher: Text(app, "Publisher"),
+                    Location: Text(app, "InstallLocation"),
                     Source: (msi ? "msi" : "exe") + (wow32 ? "32" : ""),
                     Scope: scope,
                     User: user,
@@ -99,6 +100,11 @@ public static class SoftwareActions
             catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
         }
     }
+
+    /// <summary>Text aus der Registrierung. Manche Installer schreiben Nullzeichen hinein, die gehören nicht zum Namen.</summary>
+    [SupportedOSPlatform("windows")]
+    private static string? Text(RegistryKey key, string name) => TrimText(key.Text(name));
+    internal static string? TrimText(string? text) => CleanText.Of(text)?.Trim() is { Length: > 0 } clean ? clean : null;
 
     /// <summary>Programmdatei aus dem Symbol des Eintrags samt ihrer Version. Nur lokale .exe-Dateien, die weder Setup noch Deinstallation sind.</summary>
     [SupportedOSPlatform("windows")]
@@ -167,14 +173,14 @@ public static class SoftwareActions
                 psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "msiexec.exe"));
                 foreach (var a in new[] { "/x", sub, "/qn", "/norestart" }) psi.ArgumentList.Add(a);
             }
-            else if (app.GetValue("QuietUninstallString") is string quiet && !string.IsNullOrWhiteSpace(quiet))
+            else if (app.Text("QuietUninstallString") is string quiet && !string.IsNullOrWhiteSpace(quiet))
             {
                 // Die Zeile stammt vom Hersteller aus der Registrierung (nur Administratoren können sie setzen).
                 psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe")) { Arguments = "/d /s /c \"" + quiet + "\"" };
             }
             else return new AgentActionResult(false, $"„{name}“ bietet keine stille Deinstallation. Bitte über Fernwartung deinstallieren.");
             psi.UseShellExecute = false; psi.CreateNoWindow = true;
-            var p = Process.Start(psi)!;
+            var p = VerboseLog.Start(psi)!;
             // Der Server wartet höchstens 45 Sekunden. Dauert es länger, läuft die Deinstallation im Hintergrund weiter.
             var exit = p.WaitForExitAsync();
             if (await Task.WhenAny(exit, Task.Delay(TimeSpan.FromSeconds(35))) != exit)
@@ -251,7 +257,7 @@ public static class SoftwareActions
     {
         try
         {
-            using var p = Process.Start(new ProcessStartInfo(file, args) { RedirectStandardOutput = true, RedirectStandardError = true })!;
+            using var p = VerboseLog.Start(new ProcessStartInfo(file, args) { RedirectStandardOutput = true, RedirectStandardError = true })!;
             var output = p.StandardOutput.ReadToEnd();
             p.WaitForExit(30_000);
             return output;

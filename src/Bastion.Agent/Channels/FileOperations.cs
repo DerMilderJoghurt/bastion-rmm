@@ -344,7 +344,7 @@ public static class FileOperations
         {
             var psi = new ProcessStartInfo(file) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
             foreach (var a in args) psi.ArgumentList.Add(a);
-            using var p = Process.Start(psi);
+            using var p = Bastion.Agent.Actions.VerboseLog.Start(psi);
             if (p is null) return null;
             var output = p.StandardOutput.ReadToEnd();
             if (!p.WaitForExit(5000)) { try { p.Kill(); } catch (Exception) { } return null; }

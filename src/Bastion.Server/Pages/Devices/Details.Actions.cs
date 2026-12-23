@@ -19,8 +19,10 @@ public sealed partial class DetailsModel
     public bool CanMaintenance { get; private set; }
     public bool CanUpdateAgent { get; private set; }
     public bool CanLog { get; private set; }
+    public bool CanBackground { get; private set; }
     public bool CanShell { get; private set; }
     public bool CanFiles { get; private set; }
+    public bool CanChat { get; private set; }
     public bool CanEditFiles { get; private set; }
 
     /// <summary>Öffnet den Dateibrowser im eigenen Fenster (ohne „Dateien bearbeiten“ nur lesend).</summary>
@@ -254,6 +256,7 @@ public sealed partial class DetailsModel
         await db.SaveChangesAsync(ct);
         await interfaces.PushAsync(db, db.Agents.Where(a => a.Id == id), ct);
         await rustDesk.PushAsync(db, db.Agents.Where(a => a.Id == id), ct);
+        await chats.PushAsync(db, db.Agents.Where(a => a.Id == id), ct);
         await audit.WriteAsync("device.type", agent, agent.DeviceTypeOverride ?? "automatisch", ct);
         return Done(id, new(true, "Gerätetyp gespeichert."));
     }
