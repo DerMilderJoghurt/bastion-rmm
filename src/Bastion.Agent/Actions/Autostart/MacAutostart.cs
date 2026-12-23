@@ -41,7 +41,13 @@ internal static partial class MacAutostart
             e = e with { Enabled = !disabled, Note = person is null || !present ? "Lässt sich nur ändern, solange der Benutzer am Mac angemeldet ist." : null };
             items.Add(person is null || !present ? new(e) : new(e,
                 on => FirewallActions.RunAsync(Launchctl, on ? "enable" : "disable", $"gui/{person.Uid}/{label}"),
-                disabled ? null : () => FirewallActions.RunAsync(Launchctl, "kickstart", $"gui/{person.Uid}/{label}")));
+                disabled ? null : () => FirewallActions.RunAsync(Launchctl, "kickstart", $"gui/{person.Uid}/{label}"),
+                // Ob er in der Sitzung geladen ist, sagt launchctl nur dort. Ein Fehler beim Beenden heißt: nicht geladen.
+                async () =>
+                {
+                    try { await FirewallActions.RunAsync(Launchctl, "bootout", $"gui/{person.Uid}/{label}"); } catch (InvalidOperationException) { }
+                    await DeleteAsync(file, null, false, user);
+                }));
         }
     }
 
@@ -51,10 +57,12 @@ internal static partial class MacAutostart
         var on = off.TryGetValue(label, out var disabled) ? !disabled : e.Enabled;
         e = e with { Enabled = on, Running = loaded.GetValueOrDefault(label) > 0 };
         if (Protected.Contains(label)) return new(e with { Note = "Der Bastion-Agent selbst ist geschützt." });
+        var plan = ReadPlan(file, label);
+        if (plan is not null) e = e with { Name = plan.Name, Command = AutostartActions.Text(plan.Command) };
         return new(e, value => FirewallActions.RunAsync(Launchctl, value ? "enable" : "disable", $"system/{label}"), !on ? null : async () =>
         {
             foreach (var command in MacServices.Commands("start", label, file, loaded.ContainsKey(label))) await FirewallActions.RunAsync(Launchctl, command);
-        });
+        }, () => DeleteAsync(file, $"system/{label}", loaded.ContainsKey(label), null), plan is null ? null : () => Task.FromResult(plan), plan is null ? null : next => EditAsync(file, label, plan, next, loaded.ContainsKey(label), on));
     }
 
     private static string Label(AutostartEntryDto e) => e.Name;

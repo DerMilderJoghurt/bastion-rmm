@@ -27,8 +27,9 @@ public sealed partial class IndexModel
         private Dictionary<Guid, string> _numbers = [];
         private Dictionary<Guid, string> _contacts = [];
         private Dictionary<Guid, Guid> _siteCustomer = [];
+        private RebootRules _reboots = new();
 
-        public static async Task<ExtraColumns> LoadAsync(BastionDbContext db, List<AgentEntity> agents, CancellationToken ct, IReadOnlyCollection<NetworkDeviceEntity>? network = null)
+        public static async Task<ExtraColumns> LoadAsync(BastionDbContext db, List<AgentEntity> agents, CancellationToken ct, RebootRules reboots, IReadOnlyCollection<NetworkDeviceEntity>? network = null)
         {
             var fields = await db.CustomFields.AsNoTracking().Where(f => f.Type != "password").ToListAsync(ct);
             var categories = await db.CustomFieldCategories.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.Name, ct);
@@ -55,11 +56,11 @@ public sealed partial class IndexModel
                     .Select(f => new CustomColumn("cf:" + f.Id, f.Name, f.CategoryId is { } c ? categories.GetValueOrDefault(c, "Standard") : "Standard", f.Target))
                     .ToList(),
                 _fields = fields.ToDictionary(f => f.Id),
-                _values = values, _numbers = numbers, _contacts = contacts, _siteCustomer = siteCustomer,
+                _values = values, _numbers = numbers, _contacts = contacts, _siteCustomer = siteCustomer, _reboots = reboots,
             };
         }
 
-        public IReadOnlyDictionary<string, string> Values(AgentEntity a, Guid? customerId)
+        public IReadOnlyDictionary<string, string> Values(AgentEntity a, Guid? customerId, bool online = false)
         {
             var x = new Dictionary<string, string>();
             void Put(string key, string? value) { if (!string.IsNullOrWhiteSpace(value)) x[key] = value.Trim(); }
@@ -80,8 +81,18 @@ public sealed partial class IndexModel
             Date("boot", a.BootTimeUtc);
             Date("schedRestart", a.ScheduledRestartUtc);
             var health = Health(a.HealthJson);
-            if (health?.RebootPending is { } reboot) x["reboot"] = reboot ? "Ja" : "Nein";
+            if (_reboots.Pending(health) is { } reboot)
+            {
+                x["reboot"] = reboot ? "Ja" : "Nein";
+                Put("rebootWhy", reboot ? _reboots.Counting(health) is { Count: > 0 } why ? "Grund: " + string.Join(", ", why) : "Das Gerät nennt keinen Grund."
+                    : _reboots.Hidden(health) is { Count: > 0 } hidden ? $"Ausgeblendet: {string.Join(", ", hidden)}" : null);
+            }
             if (health is not null) x["health"] = AgentProblems.Current(health, DateTimeOffset.UtcNow) is { Count: > 0 } p ? $"{p.Count} Problem{(p.Count == 1 ? "" : "e")}" : "OK";
+            if (online && Updates.AgentUpdateStatus.BlockedFor(a.AgentUpdateJson, a.AgentVersion, DateTimeOffset.UtcNow) is { } blocked)
+            {
+                x["health"] = x.TryGetValue("health", out var other) && other != "OK" ? $"Update hängt, {other}" : "Update hängt";
+                x["updateStuck"] = $"Das Update auf {blocked.Version} hängt seit {blocked.Utc.ToLocalTime():dd.MM. HH:mm}. Ein Neustart des Agents hat nicht geholfen.";
+            }
             if (a.Tags.Count > 0) x["tags"] = string.Join(", ", a.Tags);
             Put("notes", a.Notes.Length > 300 ? a.Notes[..300] + " …" : a.Notes);
             var customer = a.SiteId is { } sid && _siteCustomer.TryGetValue(sid, out var c) ? c : (Guid?)null;

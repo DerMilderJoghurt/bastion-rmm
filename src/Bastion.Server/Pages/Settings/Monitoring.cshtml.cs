@@ -1,14 +1,16 @@
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
+using Bastion.Server.Updates;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Globale Einstellung: ab wann ein fehlender Server als Warnung und als Störung gilt (ab 0.47.0).</summary>
 [RequirePermission(Permissions.SettingsManage, global: true)]
-public sealed class MonitoringModel(BastionDbContext db, OfflineSettings offline, PublicIpSettings publicIp, AuditLog audit) : PageModel
+public sealed class MonitoringModel(BastionDbContext db, OfflineSettings offline, RebootRules reboots, InterfaceSettings interfaces, PublicIpSettings publicIp, InventorySettings inventory, ExtensionCatalog agents, AuditLog audit) : PageModel
 {
     public int Warn { get; private set; }
     public int Fault { get; private set; }
@@ -16,13 +18,24 @@ public sealed class MonitoringModel(BastionDbContext db, OfflineSettings offline
     public string? Error { get; private set; }
     [TempData] public string? Message { get; set; }
 
-    public void OnGet() => (Warn, Fault) = Saved();
+    public Task OnGetAsync(CancellationToken ct)
+    {
+        (Warn, Fault) = Saved();
+        return CountAsync(ct);
+    }
+
+    private async Task CountAsync(CancellationToken ct)
+        => OldAgents = (await db.Agents.Select(a => a.AgentVersion).ToListAsync(ct)).Count(v => !AgentFeatures.Supports(v, AgentFeatures.InventoryIntervalMinVersion));
 
     public async Task<IActionResult> OnPostAsync(int warn, int fault, CancellationToken ct)
     {
         (Warn, Fault) = (warn, fault);
         Error = ModelState.IsValid ? OfflineSettings.Validate(warn, fault) : "Bitte ganze Minuten angeben.";
-        if (Error is not null) return Page();
+        if (Error is not null)
+        {
+            await CountAsync(ct);
+            return Page();
+        }
         var old = Saved();
         if (old != (warn, fault))
         {
@@ -41,6 +54,39 @@ public sealed class MonitoringModel(BastionDbContext db, OfflineSettings offline
             await audit.WriteAsync("settings.monitoring", null, $"Öffentliche IP im Internet abfragen: {(on ? "ein" : "aus")}", ct);
         }
         Message = on ? "Die öffentliche IP kommt mit der nächsten Inventarisierung." : "Die Abfrage ist ausgeschaltet.";
+        return RedirectToPage();
+    }
+
+    public int InventoryMinutes => inventory.Minutes;
+    /// <summary>Geräte, deren Agent die Einstellung noch nicht kennt.</summary>
+    public int OldAgents { get; private set; }
+
+    public async Task<IActionResult> OnPostInventoryAsync(int minutes, CancellationToken ct)
+    {
+        if (!InventorySettings.Choices.Contains(minutes)) return BadRequest();
+        if (inventory.Minutes is var old && old != minutes)
+        {
+            await inventory.SaveAsync(db, minutes, ct);
+            await audit.WriteAsync("settings.monitoring", null, $"Inventarisierung: {InventorySettings.Text(old)} → {InventorySettings.Text(minutes)}", ct);
+            await agents.PushAsync();
+        }
+        Message = "Einstellungen gespeichert.";
+        return RedirectToPage();
+    }
+
+    public bool Counts(RebootRules.Reason reason) => !reboots.Ignored.Contains(reason.Name);
+
+    public async Task<IActionResult> OnPostRebootAsync(string[]? reasons, CancellationToken ct)
+    {
+        var ignored = RebootRules.All.Where(r => reasons?.Contains(r.Name) != true).ToList();
+        if (!reboots.Ignored.SetEquals(ignored.Select(r => r.Name)))
+        {
+            await reboots.SaveAsync(db, ignored.Select(r => r.Name), ct);
+            await audit.WriteAsync("settings.monitoring", null, "Neustart ausstehend, ausgeblendete Gründe: " + (ignored.Count > 0 ? string.Join(", ", ignored.Select(r => r.Label)) : "keine"), ct);
+            // Auch das Agent-Fenster zeigt den Hinweis.
+            await interfaces.PushAsync(db, db.Agents, ct);
+        }
+        Message = "Einstellungen gespeichert.";
         return RedirectToPage();
     }
 

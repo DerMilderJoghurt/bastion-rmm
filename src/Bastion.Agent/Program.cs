@@ -33,10 +33,21 @@ builder.Configuration
     .AddEnvironmentVariables("BASTION_")
     .AddCommandLine(args);
 
-// Letzte Log-Zeilen im Speicher für „Agent-Log abrufen“.
-var logBuffer = new Bastion.Agent.Actions.LogBuffer();
+// Log für „Agent-Log abrufen“.
+var logDirectory = Path.Combine(builder.Configuration[$"{AgentOptions.SectionName}:{nameof(AgentOptions.DataDirectory)}"] is { Length: > 0 } configured ? configured : dataDirectory, "log");
+var logBuffer = new Bastion.Agent.Actions.LogBuffer(new Bastion.Agent.Actions.LogFile(logDirectory));
 builder.Services.AddSingleton(logBuffer);
+// Am Mac landet die Konsole in einer Datei ohne Obergrenze. Dort bleibt nur der Hinweis, wo das Log jetzt steht.
+if (OperatingSystem.IsMacOS() && Console.IsOutputRedirected && args.Length == 0)
+{
+    Bastion.Agent.Actions.LogFile.Trim("/Library/Logs/BastionRMM/agent.log");
+    builder.Logging.ClearProviders();
+    Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} Bastion Agent {InventoryCollector.AgentVersion} startet. Das Log steht in {logDirectory}");
+}
 builder.Logging.AddProvider(new Bastion.Agent.Actions.LogBufferProvider(logBuffer));
+// Einzelheiten nur in dieses Log, nicht in Ereignisanzeige, Journal oder Konsole.
+builder.Logging.AddFilter<Bastion.Agent.Actions.LogBufferProvider>("Bastion", LogLevel.Debug);
+AppDomain.CurrentDomain.UnhandledException += (_, e) => logBuffer.Add($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} CRIT  Program: Der Agent ist abgestürzt: {e.ExceptionObject}");
 builder.Services.AddSingleton<Bastion.Agent.Actions.ProcessActions>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.UpdateManager>();
 builder.Services.AddSingleton<PackageSetup>();
@@ -90,6 +101,8 @@ else if (OperatingSystem.IsMacOS())
 else
     builder.Services.AddSingleton<IHelperLauncher, ChildProcessLauncher>();
 builder.Services.AddHostedService<AgentConnectionService>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddHostedService<SleepWatch>();
 if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<WindowsShutdownEvents>();
 if (OperatingSystem.IsMacOS()) builder.Services.AddHostedService<MacShutdown>();
 builder.Services.AddHostedService<Bastion.Agent.Channels.LinkHandler>();

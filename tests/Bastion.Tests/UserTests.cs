@@ -273,6 +273,32 @@ public class WebAuthnTests
         Assert.Equal(0, Try(c => ClientData("webauthn.get", c), AuthData(RpId, 0x01, 0), stored: 0)); // Gerät ohne Zähler
     }
 
+    /// <summary>Anmeldung nur mit Passkey (ab 0.68.8): eigene Anfrage, und die Prüfung der Person kommt aus der signierten Antwort.</summary>
+    [Fact]
+    public void LoginWithoutPasswordReportsUserVerificationAndKeepsRequestsApart()
+    {
+        var webAuthn = new WebAuthn(new FixedTime());
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var cose = CoseEs256(key);
+        (long, bool)? Try(byte flags, string? useId = null)
+        {
+            var (id, options) = webAuthn.BeginLogin(RpId)!.Value;
+            var json = System.Text.Json.JsonSerializer.Serialize(options);
+            Assert.Contains("\"userVerification\":\"required\"", json);
+            Assert.Contains("\"allowCredentials\":[]", json);
+            var cd = ClientData("webauthn.get", Challenge(options));
+            var authData = AuthData(RpId, flags, 6);
+            var sig = key.SignData(authData.Concat(SHA256.HashData(cd)).ToArray(), HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+            return webAuthn.FinishLogin(useId ?? id, cose, 5, WebAuthn.B64(cd), WebAuthn.B64(authData), WebAuthn.B64(sig), OriginOk);
+        }
+        Assert.Equal((6, true), Try(0x05));
+        Assert.Equal((6, false), Try(0x01));
+        Assert.Null(Try(0x04));
+        // Eine Anfrage für den zweiten Faktor zählt hier nicht und umgekehrt.
+        Assert.Null(Try(0x05, webAuthn.BeginAssertion(Guid.NewGuid(), [[1]], RpId).RequestId));
+        Assert.Null(webAuthn.FinishAssertion(webAuthn.BeginLogin(RpId)!.Value.RequestId, Guid.Empty, cose, 0, "", "", "", OriginOk));
+    }
+
     [Fact]
     public void OriginCheckRequiresSameHostAndHttps()
     {

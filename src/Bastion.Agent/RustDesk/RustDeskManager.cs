@@ -234,11 +234,8 @@ public sealed class RustDeskManager(IOptions<AgentOptions> options, IRustDeskPro
         if (!package.Url.StartsWith(DownloadPrefix, StringComparison.Ordinal)) throw new InvalidDataException("Die Adresse gehört nicht zum Hersteller.");
         using var http = handler is null ? new HttpClient() : new HttpClient(handler);
         http.Timeout = TimeSpan.FromMinutes(30);
-        using var response = await http.GetAsync(package.Url, HttpCompletionOption.ResponseHeadersRead, ct);
-        response.EnsureSuccessStatusCode();
-        await using (var target = File.Create(file))
-        await using (var body = await response.Content.ReadAsStreamAsync(ct))
-            await body.CopyToAsync(target, ct);
+        using var request = new HttpRequestMessage(HttpMethod.Get, package.Url);
+        await Platform.Download.SaveAsync(http, request, file, TimeSpan.FromMinutes(60), ct);
         await using var check = File.OpenRead(file);
         if (!string.Equals(Convert.ToHexStringLower(await SHA256.HashDataAsync(check, ct)), package.Sha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Die Prüfsumme der Datei stimmt nicht.");

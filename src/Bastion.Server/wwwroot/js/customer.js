@@ -170,14 +170,16 @@
         const search = wrap.querySelector('[data-st-search]');
         let key = 'name', dir = 1;
         const foot = window.bastionPaging.footerAfter(wrap.querySelector('.table-scroll'), 'customer-devices', () => apply());
+        const matches = () => { const q = (search?.value ?? '').trim().toLowerCase(); return rows.filter(r => !q || r.textContent.toLowerCase().includes(q)); };
+        const cf = window.bastionFilter.attach(wrap.querySelector('table'), { items: matches, change: () => { foot.reset(); apply(); } });
         const apply = () => {
-            const q = (search?.value ?? '').trim().toLowerCase();
+            const hits = new Set(cf.apply(matches()));
             const sorted = [...rows].sort((a, b) => {
                 const x = a.dataset[key] ?? '', y = b.dataset[key] ?? '';
                 if (!x !== !y) return x ? -1 : 1;
                 return x.localeCompare(y, 'de', { numeric: true, sensitivity: 'base' }) * dir;
             });
-            const page = new Set(foot.slice(sorted.filter(r => !q || r.textContent.toLowerCase().includes(q))));
+            const page = new Set(foot.slice(sorted.filter(r => hits.has(r))));
             for (const r of sorted) {
                 r.hidden = !page.has(r);
                 body.append(r);

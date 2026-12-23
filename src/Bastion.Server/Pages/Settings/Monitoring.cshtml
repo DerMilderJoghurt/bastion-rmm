@@ -23,9 +23,33 @@
 </section>
 
 <section class="card block">
+    <h2 class="block-title">Inventarisierung</h2>
+    <p class="muted">Wie oft die Agents Hardware, Software, Updates und Zustand von selbst melden. Beim Verbinden, nach einer Suche nach Updates und mit „Jetzt inventarisieren“ kommt das Inventar weiterhin sofort. Bei einem langen Abstand bemerkt Bastion Änderungen am Gerät entsprechend später, und auch neue Agent-Versionen kommen später an.</p>
+    <form method="post" asp-page-handler="Inventory" class="limit-form" data-draft="inventar">
+        <label class="limit-row"><span><strong>Inventar melden</strong><span class="muted fine">Standard: @InventorySettings.Text(InventorySettings.Default)</span></span>
+            <select name="minutes">@foreach (var m in InventorySettings.Choices) { <option value="@m" selected="@(m == Model.InventoryMinutes)">@InventorySettings.Text(m)</option> }</select></label>
+        @if (Model.OldAgents > 0) { <p class="muted fine">@(Model.OldAgents == 1 ? "1 Gerät hat" : $"{Model.OldAgents} Geräte haben") noch einen Agent vor @AgentFeatures.InventoryIntervalMinVersion und @(Model.OldAgents == 1 ? "bleibt" : "bleiben") bis zu dessen Update bei einer Stunde.</p> }
+        <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
+    </form>
+</section>
+
+<section class="card block">
     <h2 class="block-title">Öffentliche IP</h2>
     <p class="muted">Steht ein Gerät im selben Netz wie Bastion, sieht Bastion nur seine private Adresse. Dann fragt der Agent bei ident.me nach der öffentlichen, ersatzweise bei api.ipify.org und icanhazip.com. Die Dienste erfahren dabei nur diese Adresse, keine Gerätedaten.</p>
     <form method="post" asp-page-handler="PublicIp">
         <label class="asg-switch"><input type="checkbox" name="on" value="true" checked="@Model.PublicIpLookup" onchange="this.form.requestSubmit()" /><span class="asg-switch-track"></span> Öffentliche IP im Internet abfragen</label>
+    </form>
+</section>
+
+<section class="card block">
+    <h2 class="block-title">Neustart ausstehend</h2>
+    <p class="muted">Bei welchen Gründen Bastion „Neustart ausstehend“ zeigt. Das gilt überall: am Gerät, in den Listen, im Cockpit, beim Kunden und im Agent-Fenster. Was du ausschaltest, steht am Gerät weiterhin als Hinweis unter „Neustart-Status“.</p>
+    <form method="post" asp-page-handler="Reboot" class="limit-form" data-draft="neustart">
+        @foreach (var r in RebootRules.All)
+        {
+            <label class="ui-switch"><span><strong>@r.Label</strong><span class="muted fine">@r.Hint</span></span>
+                <span class="asg-switch"><input type="checkbox" role="switch" name="reasons" value="@r.Name" checked="@Model.Counts(r)" /><span class="asg-switch-track"></span></span></label>
+        }
+        <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
     </form>
 </section>

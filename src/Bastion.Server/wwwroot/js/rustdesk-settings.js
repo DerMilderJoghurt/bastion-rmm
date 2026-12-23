@@ -80,7 +80,7 @@
     const devices = document.querySelector('[data-rd-devices]'), bulk = devices.querySelector('[data-rd-bulk]');
     if (!bulk) return;
     const picks = [...bulk.querySelectorAll('[data-rd-pick]')], all = bulk.querySelector('[data-rd-all]'), buttons = [...bulk.querySelectorAll('[data-rd-choice]')];
-    const visible = () => picks.filter(p => !p.closest('tr').hidden);
+    const visible = () => picks.filter(p => !p.closest('tr').matches('[hidden], .cf-out'));
     function update() {
         // Ausgeblendete Zeilen sollen nicht unbemerkt mitgehen.
         picks.forEach(p => { if (p.closest('tr').hidden) p.checked = false; });

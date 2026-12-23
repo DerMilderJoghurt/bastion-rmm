@@ -23,6 +23,9 @@ $dataDir     = Join-Path $env:ProgramData 'BastionRMM'
 if (Get-Service $serviceName -ErrorAction SilentlyContinue) {
     Stop-Service $serviceName -Force -ErrorAction SilentlyContinue
 }
+# Ohne Dienst sind das Reste einer früheren Deinstallation.
+else { Remove-Item $installDir, $dataDir -Recurse -Force -ErrorAction SilentlyContinue }
+Remove-Item (Join-Path $dataDir 'previous.json') -Force -ErrorAction SilentlyContinue
 
 New-Item -ItemType Directory -Force -Path $installDir | Out-Null
 Copy-Item (Join-Path $PSScriptRoot 'bastion-agent.exe') $installDir -Force

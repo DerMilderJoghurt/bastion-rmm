@@ -33,7 +33,10 @@ public sealed record AutostartDto(IReadOnlyList<AutostartEntryDto> Items, IReadO
 /// <param name="System">Gehört zum Betriebssystem.</param>
 /// <param name="CanToggle">Lässt sich ein- und ausschalten.</param>
 /// <param name="CanRun">Lässt sich von Hand starten.</param>
+/// <param name="CanDelete">Lässt sich löschen (ab 0.72.0).</param>
+/// <param name="CanEdit">Lässt sich bearbeiten (ab 0.72.0), siehe <see cref="TaskPlanDto"/>.</param>
 /// <param name="Note">Warum etwas nicht geht.</param>
 public sealed record AutostartEntryDto(string Id, bool Task, string Type, string Name, bool Enabled, string? Command = null, string? User = null,
     string? Location = null, string? Schedule = null, DateTimeOffset? Next = null, DateTimeOffset? Last = null, string? Result = null, bool Failed = false,
-    bool Running = false, bool System = false, bool CanToggle = false, bool CanRun = false, string? Note = null, string? Description = null);
+    bool Running = false, bool System = false, bool CanToggle = false, bool CanRun = false, string? Note = null, string? Description = null,
+    bool CanDelete = false, bool CanEdit = false);

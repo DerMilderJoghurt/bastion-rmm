@@ -113,7 +113,33 @@
     dialog.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => dialog.close()));
     dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
 
+    // Reiter „Deinstallieren“: dieselbe Wahl des Betriebssystems, aber ohne Token und Standort.
+    const views = q('[data-install-views]'), quiet = q('[data-remove-quiet]');
+    function showView(name) {
+        views.querySelectorAll('button').forEach(b => { const on = b.dataset.view === name; b.classList.toggle('active', on); b.setAttribute('aria-selected', on); });
+        dialog.querySelectorAll('[data-install-only]').forEach(x => x.hidden = name !== 'install');
+        dialog.querySelectorAll('[data-remove-only]').forEach(x => x.hidden = name === 'install');
+        q('#install-title').textContent = name === 'install' ? 'Agent installieren' : 'Agent deinstallieren';
+        showError('');
+    }
+    function updateRemove() {
+        const u = options?.uninstall?.[os()];
+        if (!u) return;
+        q('[data-remove-command]').textContent = quiet.checked ? u.quiet : u.command;
+        q('[data-remove-hint]').textContent = os() === 'windows' ? 'In einer PowerShell auf dem Gerät ausführen, die als Administrator läuft.' : 'Im Terminal auf dem Gerät ausführen, sudo fragt nach dem Kennwort.';
+        const file = q('[data-remove-file]');
+        file.href = u.url.replace(/^https?:\/\/[^/]+/, '') + '?download=true'; file.setAttribute('download', u.fileName);
+    }
+    views.addEventListener('click', e => { const b = e.target.closest('button'); if (b) showView(b.dataset.view); });
+    quiet.addEventListener('change', updateRemove);
+    q('[data-remove-copy]').addEventListener('click', async e => {
+        const b = e.currentTarget;
+        try { await navigator.clipboard.writeText(q('[data-remove-command]').textContent); b.classList.add('copied'); setTimeout(() => b.classList.remove('copied'), 1200); }
+        catch { showError('Kopieren ging nicht. Bitte den Text markieren und mit Strg+C kopieren.'); }
+    });
+
     function updateArch() {
+        updateRemove();
         const pk = (options?.packages || []).filter(p => p.os === os());
         const box = q('[data-install-arch]');
         box.className = 'install-note' + (pk.length ? '' : ' warn');
@@ -150,6 +176,7 @@
     }
     const openDialog = async e => {
         const siteId = e?.currentTarget?.dataset?.installSiteId || e?.siteId || '';
+        showView('install');
         dialog.showModal();
         if (options) { preselect(siteId); return; }
         try {

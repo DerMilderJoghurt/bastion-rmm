@@ -181,7 +181,7 @@
             const same = r.path === current;
             current = r.path; entries = r.entries || [];
             pathInput.value = current;
-            if (!same) { filter.value = ''; selected = new Set(); anchor = null; }
+            if (!same) { filter.value = ''; cf.clear(); selected = new Set(); anchor = null; }
             if (keep) selected = new Set(keep);
             selected = new Set([...selected].filter(n => entries.some(e => e.name === n)));
             render(); showPlace();
@@ -197,71 +197,77 @@
     }
     const refresh = keep => navigate(current, keep);
 
-    function render() {
+    function matches() {
         const q = filter.value.trim().toLowerCase();
+        return entries.filter(e => (showHidden || !e.hidden) && (!q || e.name.toLowerCase().includes(q)));
+    }
+    // Der Filter gilt für den Ordner, den man gerade sieht, und steht deshalb nicht in der Adresse.
+    const cf = window.bastionFilter.attach(rows.closest('table'), { items: matches, row: fileRow, change: () => render(), url: false });
+    function fileRow(e) {
+        const tr = document.createElement('tr');
+        tr.dataset.name = e.name;
+        if (e.hidden) tr.classList.add('is-hidden');
+        const check = document.createElement('td');
+        check.className = 'files-check';
+        const box = Object.assign(document.createElement('input'), { type: 'checkbox' });
+        box.setAttribute('aria-label', `${e.name} auswählen`);
+        box.addEventListener('click', ev => {
+            ev.stopPropagation();
+            if (ev.shiftKey && anchor) selectRange(e.name, true); else toggle(e.name, box.checked);
+            anchor = e.name;
+        });
+        check.append(box);
+        const name = document.createElement('td');
+        name.className = 'files-name';
+        name.innerHTML = e.dir ? Icons.dir : Icons.file;
+        name.append(e.name);
+        const size = Object.assign(document.createElement('td'), { className: 'num', textContent: e.dir ? '' : fmtSize(e.size) });
+        const date = Object.assign(document.createElement('td'), { textContent: fmtDate(e.modified) });
+        const actions = document.createElement('td');
+        actions.className = 'files-actions';
+        const full = join(current, e.name);
+        if (!e.dir) actions.append(action('Herunterladen', Down, () => download(full, e.name, e.size)));
+        else actions.append(action('Speicheranalyse', Pie, () => analyze(full)));
+        if (!readOnly) {
+            actions.append(action('Umbenennen', 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', () => rename(full, e.name)));
+            actions.append(action('Löschen', Bin, () => remove([e]), 'danger'));
+        }
+        tr.append(check, name, size, date, actions);
+        // Wie im Explorer: Strg+Klick markiert einzelne dazu, Umschalt+Klick einen Bereich. Ein einfacher Klick markiert nichts,
+        // er merkt sich nur den Anfang für den Bereich. Doppelklick öffnet.
+        tr.addEventListener('mousedown', ev => { if ((ev.ctrlKey || ev.metaKey || ev.shiftKey) && !ev.target.closest('button, input')) ev.preventDefault(); });
+        tr.addEventListener('click', ev => {
+            if (ev.button !== 0 || ev.target.closest('button, input')) return;
+            const mod = ev.ctrlKey || ev.metaKey;
+            if (ev.shiftKey) {
+                if (!visibleList.some(x => x.name === anchor)) anchor = e.name;
+                selectRange(e.name, mod);
+                return; // Der Anfang bleibt, damit sich der Bereich mit dem nächsten Klick ändern lässt.
+            }
+            if (mod) toggle(e.name, !selected.has(e.name));
+            anchor = e.name;
+        });
+        tr.addEventListener('dblclick', ev => {
+            if (ev.target.closest('button, input') || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+            window.getSelection()?.removeAllRanges();
+            openEntry(e);
+        });
+        // Rechtsklick auf eine markierte Zeile gilt für die ganze Auswahl, sonst nur für diese Zeile (ohne sie zu markieren).
+        tr.addEventListener('contextmenu', ev => {
+            ev.preventDefault();
+            showContext(ev.clientX, ev.clientY, selected.has(e.name) ? selectedEntries() : [e]);
+        });
+        return tr;
+    }
+    function render() {
         const visible = showHidden ? entries : entries.filter(e => !e.hidden);
         const hiddenCount = entries.length - visible.length;
         hiddenNote.hidden = hiddenCount === 0;
         hiddenNote.textContent = hiddenCount === 1
             ? '1 versteckte oder Systemdatei ausgeblendet – anzeigen'
             : `${hiddenCount} versteckte oder Systemdateien ausgeblendet – anzeigen`;
-        visibleList = q ? visible.filter(e => e.name.toLowerCase().includes(q)) : visible;
-        rows.replaceChildren(...visibleList.map(e => {
-            const tr = document.createElement('tr');
-            tr.dataset.name = e.name;
-            if (e.hidden) tr.classList.add('is-hidden');
-            const check = document.createElement('td');
-            check.className = 'files-check';
-            const box = Object.assign(document.createElement('input'), { type: 'checkbox' });
-            box.setAttribute('aria-label', `${e.name} auswählen`);
-            box.addEventListener('click', ev => {
-                ev.stopPropagation();
-                if (ev.shiftKey && anchor) selectRange(e.name, true); else toggle(e.name, box.checked);
-                anchor = e.name;
-            });
-            check.append(box);
-            const name = document.createElement('td');
-            name.className = 'files-name';
-            name.innerHTML = e.dir ? Icons.dir : Icons.file;
-            name.append(e.name);
-            const size = Object.assign(document.createElement('td'), { className: 'num', textContent: e.dir ? '' : fmtSize(e.size) });
-            const date = Object.assign(document.createElement('td'), { textContent: fmtDate(e.modified) });
-            const actions = document.createElement('td');
-            actions.className = 'files-actions';
-            const full = join(current, e.name);
-            if (!e.dir) actions.append(action('Herunterladen', Down, () => download(full, e.name, e.size)));
-            else actions.append(action('Speicheranalyse', Pie, () => analyze(full)));
-            if (!readOnly) {
-                actions.append(action('Umbenennen', 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', () => rename(full, e.name)));
-                actions.append(action('Löschen', Bin, () => remove([e]), 'danger'));
-            }
-            tr.append(check, name, size, date, actions);
-            // Wie im Explorer: Strg+Klick markiert einzelne dazu, Umschalt+Klick einen Bereich. Ein einfacher Klick markiert nichts,
-            // er merkt sich nur den Anfang für den Bereich. Doppelklick öffnet.
-            tr.addEventListener('mousedown', ev => { if ((ev.ctrlKey || ev.metaKey || ev.shiftKey) && !ev.target.closest('button, input')) ev.preventDefault(); });
-            tr.addEventListener('click', ev => {
-                if (ev.button !== 0 || ev.target.closest('button, input')) return;
-                const mod = ev.ctrlKey || ev.metaKey;
-                if (ev.shiftKey) {
-                    if (!visibleList.some(x => x.name === anchor)) anchor = e.name;
-                    selectRange(e.name, mod);
-                    return; // Der Anfang bleibt, damit sich der Bereich mit dem nächsten Klick ändern lässt.
-                }
-                if (mod) toggle(e.name, !selected.has(e.name));
-                anchor = e.name;
-            });
-            tr.addEventListener('dblclick', ev => {
-                if (ev.target.closest('button, input') || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
-                window.getSelection()?.removeAllRanges();
-                openEntry(e);
-            });
-            // Rechtsklick auf eine markierte Zeile gilt für die ganze Auswahl, sonst nur für diese Zeile (ohne sie zu markieren).
-            tr.addEventListener('contextmenu', ev => {
-                ev.preventDefault();
-                showContext(ev.clientX, ev.clientY, selected.has(e.name) ? selectedEntries() : [e]);
-            });
-            return tr;
-        }));
+        visibleList = cf.apply(matches());
+        rows.replaceChildren(...visibleList.map(fileRow));
         $('[data-files-empty]').hidden = visibleList.length > 0;
         updateSelection();
     }

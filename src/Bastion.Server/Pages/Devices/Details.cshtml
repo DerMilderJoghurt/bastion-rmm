@@ -139,9 +139,9 @@
             @if (typeLabel is not null) { <span class="badge">@typeLabel</span> }
             @if (d.RemovalRequestedUtc is not null) { <span class="status removing">Wird entfernt</span> }
             @if (Model.Maintenances.Count > 0) { <span class="status maint">Wartung</span> }
-            @if (Model.Health?.RebootPending == true)
+            @if (Model.RebootPending)
             {
-                var why = Model.Health.RebootReasons is { Count: > 0 } r ? "Grund: " + string.Join(", ", r) : "Das Gerät meldet einen ausstehenden Neustart.";
+                var why = Model.RebootReasons is { Count: > 0 } r ? "Grund: " + string.Join(", ", r) : "Das Gerät meldet einen ausstehenden Neustart.";
                 <span class="badge reboot-badge" data-tip="@why"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0" /></svg> Neustart ausstehend</span>
             }
         </div>
@@ -183,13 +183,14 @@
                 </button>
             </span>
         }
-        @if (Model.CanShell || Model.CanEvents || Model.CanRegistry || Model.CanTunnel)
+        @if (Model.CanShell || Model.CanEvents || Model.CanRegistry || Model.CanAutostart || Model.CanTunnel || Model.CanVpnNetwork || Model.CanSpeedTest)
         {
             var win = Model.IsWindows;
-            <details class="menu shell-menu @offClass" data-needs-online data-tip="@offTip">
-                <summary class="button secondary" tabindex="@(Model.Online ? 0 : -1)" title="Shell, Ereignisanzeige, Registrierung oder Webseiten im Netz des Geräts öffnen">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M12 15h5" /></svg>
-                    Shell starten
+            @* Bleibt auch offline offen: Autostart, Aufgaben und Speedtest zeigen dann den letzten Stand (data-offline-ok). *@
+            <details class="menu shell-menu" data-online-items>
+                <summary class="button secondary" title="Shell, Ereignisanzeige, Autostart, geplante Aufgaben, Netzwerkscan, Speedtest und mehr">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" /></svg>
+                    Werkzeuge
                     <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
                 </summary>
                 <div class="menu-list shell-menu-list">
@@ -207,25 +208,49 @@
                             }
                         </form>
                     }
-                    @if (win && (Model.CanEvents || Model.CanRegistry))
+                    @if (win && (Model.CanEvents || Model.CanRegistry) || Model.CanAutostart)
                     {
                         <div class="menu-head">Viewer</div>
-                        @if (Model.CanEvents)
+                        @if (win && Model.CanEvents)
                         {
                             <a class="menu-item@(Model.Online ? "" : " disabled")" asp-page="Events" asp-route-id="@d.Id" target="bastion-events-@d.Id.ToString("N")" data-popup="1300x820">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5" /></svg>Ereignisanzeige
                             </a>
                         }
-                        @if (Model.CanRegistry)
+                        @if (win && Model.CanRegistry)
                         {
                             <a class="menu-item@(Model.Online ? "" : " disabled")" asp-page="Registry" asp-route-id="@d.Id" target="bastion-registry-@d.Id.ToString("N")" data-popup="1300x820">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 16.5h7M16.5 13v7" /></svg>Registrierungs-Editor
                             </a>
                         }
+                        @if (Model.CanAutostart)
+                        {
+                            <a class="menu-item" data-offline-ok asp-page="Autostart" asp-route-id="@d.Id" asp-route-view="autostart" target="bastion-autostart-@d.Id.ToString("N")" data-popup="1300x820">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v7M7.5 5.8a8 8 0 1 0 9 0" /></svg>Autostart
+                            </a>
+                            <a class="menu-item" data-offline-ok asp-page="Autostart" asp-route-id="@d.Id" asp-route-view="tasks" target="bastion-tasks-@d.Id.ToString("N")" data-popup="1400x820">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 3M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z" /></svg>Geplante Aufgaben
+                            </a>
+                        }
+                    }
+                    @if (Model.CanTunnel || Model.CanVpnNetwork || Model.CanSpeedTest)
+                    {
+                        <div class="menu-head">Netzwerk</div>
+                    }
+                    @if (Model.CanVpnNetwork)
+                    {
+                        <a class="menu-item@(Model.Online ? "" : " disabled")" asp-page="Network" asp-route-id="@d.Id" target="bastion-scan-@d.Id.ToString("N")" data-popup="1500x900">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12l6-6M4.9 4.9a10 10 0 1 0 14.2 0M8 8a5.7 5.7 0 1 0 8 0" /></svg>Netzwerkscan
+                        </a>
+                    }
+                    @if (Model.CanSpeedTest)
+                    {
+                        <button type="button" class="menu-item" data-offline-ok data-open-dialog="speedtest-dialog">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 18a9 9 0 1 1 15 0M12 14l4-5M12 14h.01" /></svg>Speedtest
+                        </button>
                     }
                     @if (Model.CanTunnel)
                     {
-                        <div class="menu-head">Remote</div>
                         <a class="menu-item@(Model.Online ? "" : " disabled")" asp-page="Tunnel" asp-route-id="@d.Id" target="bastion-tunnel-@d.Id.ToString("N")" data-popup="1400x900">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg>URL im Agentennetz öffnen
                         </a>
@@ -258,9 +283,6 @@
                         <button type="button" class="menu-item" data-connect="network" disabled="@(!Model.Online)">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4" /></svg>VPN ins Agent-Netzwerk
                         </button>
-                        <a class="menu-item@(Model.Online ? "" : " disabled")" asp-page="Network" asp-route-id="@d.Id" target="bastion-scan-@d.Id.ToString("N")" data-popup="1500x900">
-                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12l6-6M4.9 4.9a10 10 0 1 0 14.2 0M8 8a5.7 5.7 0 1 0 8 0" /></svg>Netzwerkscan
-                        </a>
                     }
                     <label class="menu-item menu-switch" data-tip="Dein PC fragt Namen aus dem Netz des Kunden dann beim DNS-Server ab, der am Gerät eingetragen ist. Gilt auch für offene VPNs.">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M4 12h16M4 18h7M17 4v4M14 16v4" /></svg><span>Namen beim Kunden nachschlagen (DNS)</span>
@@ -297,10 +319,6 @@
                 {
                     <button type="button" class="menu-item" data-apps-open disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></svg> Software installieren</button>
                 }
-                @if (Model.CanSpeedTest)
-                {
-                    <button type="button" class="menu-item" data-open-dialog="speedtest-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 18a9 9 0 1 1 15 0M12 14l4-5M12 14h.01" /></svg> Speedtest</button>
-                }
                 @if (Model.CanPower)
                 {
                     <div class="menu-sep"></div>
@@ -323,6 +341,7 @@
                     @if (Model.CanUpdateAgent)
                     {
                         <form method="post" asp-page-handler="AgentUpdate" asp-route-tab="@Model.Tab"><button type="submit" class="menu-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V8M7 13l5-5 5 5M4 4h16" /></svg> Agent jetzt aktualisieren</button></form>
+                        <form method="post" asp-page-handler="AgentRestart" asp-route-tab="@Model.Tab" data-ask="Den Agent auf „@d.Hostname“ neu starten? Das Gerät selbst läuft weiter. Offene Fernwartungen, Shells und Übertragungen dorthin brechen ab." data-ask-ok="Neu starten"><button type="submit" class="menu-item" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Agent neu starten</button></form>
                     }
                     @if (Model.CanLog)
                     {
@@ -405,9 +424,6 @@
                 case "services":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1" /></svg>
                     break;
-                case "autostart":
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v7M7.5 5.8a8 8 0 1 0 9 0" /></svg>
-                    break;
                 case "changes":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8M12 7.5V12l3 2" /></svg>
                     break;
@@ -454,10 +470,6 @@
 else if (Model.Tab == "firewall")
 {
     <partial name="_FirewallTab" model="Model" />
-}
-else if (Model.Tab == "autostart")
-{
-    <partial name="_AutostartTab" model="Model" />
 }
 else if (Model.Tab == "changes")
 {
@@ -792,7 +804,8 @@ else
             @{
                 var problems = Bastion.Server.Agents.AgentProblems.Current(Model.Health, DateTimeOffset.UtcNow);
                 var severe = problems.Any(Bastion.Server.Agents.AgentProblems.IsSevere);
-                var stateClass = !Model.Online ? "off" : problems.Count == 0 ? "ok" : severe ? "bad" : "warn";
+                var blocked = Model.BlockedUpdate;
+                var stateClass = !Model.Online ? "off" : problems.Count == 0 ? blocked is null ? "ok" : "warn" : severe ? "bad" : "warn";
                 var hourly = Bastion.Server.Agents.AgentFeatures.Supports(d.AgentVersion, Bastion.Server.Agents.AgentProblems.HourlyVersion);
                 var wu = Bastion.Server.Pages.Devices.DetailsModel.WindowsUpdateText(Model.Health?.WindowsUpdate);
             }
@@ -803,7 +816,7 @@ else
                     <strong>@(Model.State.Key switch { "down" => "Gerät ist heruntergefahren", "restarting" => "Gerät startet neu", "removed" => "Agent wurde am Gerät deinstalliert", _ => "Agent nicht verbunden" })</strong>
                     <span class="muted fine">@Model.State.Hint</span>
                 }
-                else if (problems.Count > 0)
+                else if (problems.Count > 0 || blocked is not null)
                 {
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 16H3z" /><path d="M12 10v4M12 17h.01" /></svg>
                     <strong>@(severe ? "Agent gestört" : "Agent beeinträchtigt")</strong>
@@ -815,6 +828,17 @@ else
                 }
                 @if (d.LastInventoryUtc is not null) { <span class="muted fine" title="Zeitpunkt des letzten Statusberichts">gemeldet @Local(d.LastInventoryUtc, "dd.MM.yyyy HH:mm:ss")</span> }
             </div>
+            @if (blocked is not null)
+            {
+                <div class="agent-stuck">
+                    <strong>Das Agent-Update hängt</strong>
+                    <p>Seit @Local(blocked.Utc, "dd.MM. HH:mm"), von <span class="mono">@d.AgentVersion</span> auf <span class="mono">@blocked.Version</span>. Bastion hat den Agent am @Local(blocked.RestartUtc, "dd.MM. 'um' HH:mm") neu gestartet, das hat nicht geholfen.@(Model.CanPower ? " Ein Neustart des Geräts löst das meistens." : "")</p>
+                    <div class="agent-stuck-actions">
+                        @if (Model.CanUpdateAgent) { <form method="post" asp-page-handler="AgentUpdate" asp-route-tab="@Model.Tab"><button type="submit" class="button secondary small">Noch einmal versuchen</button></form> }
+                        @if (Model.CanPower) { <button type="button" class="button secondary small" data-open-dialog="power-dialog" data-power="restart">Gerät neu starten …</button> }
+                    </div>
+                </div>
+            }
             @if (Model.Health is null)
             {
                 <p class="muted fine">Der Agent meldet seinen Zustand ab Version 0.17.0.</p>
@@ -847,7 +871,7 @@ else
                         @{ var (inventoryStyle, inventoryText) = Model.InventoryOverdue ? ("warn", "Überfällig") : ("ok", "Bereit"); }
                         <span class="badge @(Model.InventoryRunning ? "info" : inventoryStyle)" data-inventory-badge="@inventoryStyle" data-text="@inventoryText" data-state-url="/devices/@d.Id?handler=InventoryState" data-at="@d.LastInventoryUtc?.ToString("O")" data-running="@(Model.InventoryRunning ? "1" : "0")">@(Model.InventoryRunning ? "Läuft" : inventoryText)</span></h3>
                     <p class="muted fine" data-inventory-last title="@Bastion.Server.Pages.Devices.DetailsModel.Ago(d.LastInventoryUtc)">Letzter Lauf @Local(d.LastInventoryUtc, "dd.MM.yyyy HH:mm:ss")</p>
-                    <p class="muted fine">Stündlich und bei jeder Verbindung</p>
+                    <p class="muted fine">@Model.InventoryEvery und bei jeder Verbindung</p>
                 </div>
             </div>
             @if (Model.MissingFeatures is { Count: > 0 } missing)
@@ -874,10 +898,14 @@ else
 
         <section class="card tile">
             <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 7a8 8 0 1 0 11.4 0" /></svg> Neustart-Status</h2>
-            @if (Model.Health?.RebootPending == true)
+            @if (Model.RebootPending)
             {
                 <p class="reboot-pending"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 16H3z" /><path d="M12 10v4M12 17h.01" /></svg>
-                    Neustart ausstehend@(Model.Health.RebootReasons is { Count: > 0 } why ? $" ({string.Join(", ", why)})" : "")</p>
+                    Neustart ausstehend@(Model.RebootReasons is { Count: > 0 } why ? $" ({string.Join(", ", why)})" : "")</p>
+            }
+            @if (Model.HiddenRebootReasons is { Count: > 0 } quiet)
+            {
+                <p class="muted fine">Das Gerät meldet außerdem: @string.Join(", ", quiet). In den Einstellungen unter „Überwachung“ zählt das nicht als ausstehender Neustart.</p>
             }
             @if (d.ScheduledRestartUtc is { } nextRestart)
             {
@@ -1243,7 +1271,7 @@ else
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
             </button>
         </div>
-        <p><strong>@d.Hostname</strong> verschwindet aus Bastion RMM. Das lässt sich nicht rückgängig machen.@(Model.StoredBitLockerKeys > 0 ? " Gespeicherte BitLocker-Schlüssel werden mit gelöscht, sichere sie vorher, falls ein Laufwerk noch gebraucht wird." : "")</p>
+        <p><strong>@d.Hostname</strong> verschwindet aus Bastion RMM. Das lässt sich nicht rückgängig machen.@(Model.StoredBitLockerKeys > 0 ? " Gespeicherte BitLocker-Schlüssel bleiben im Archiv unter Infrastruktur, BitLocker, bis sie dort jemand löscht." : "")</p>
         <div class="modal-explain">
             <strong>Mit Deinstallation</strong>
             <ul>

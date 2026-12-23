@@ -22,7 +22,7 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
         try
         {
             // Den Stand von BitLocker und Netzwerkscan fragt die offene Seite alle paar Sekunden ab, Netzwerkgeräte prüft der Server jede Minute.
-            logger.Log(request.Kind is AgentActions.BitLockerStatus or AgentActions.NetDevice || request.Kind is AgentActions.NetScan or AgentActions.SpeedTest && Arg(request.Args, "op") == "state" ? LogLevel.Debug : LogLevel.Information, "Auftrag {Kind} von {User}", request.Kind, request.RequestedBy);
+            logger.Log(request.Kind is AgentActions.BitLockerStatus or AgentActions.NetDevice || request.Kind is AgentActions.NetScan or AgentActions.SpeedTest && Arg(request.Args, "op") == "state" ? LogLevel.Trace : LogLevel.Information, "Auftrag {Kind} von {User}", request.Kind, request.RequestedBy);
             var result = request.Kind switch
             {
                 AgentActions.Restart => await PowerAsync(restart: true, request.Args),
@@ -255,12 +255,13 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
     // ---- Log ----
     private AgentActionResult Log(IReadOnlyDictionary<string, string> args)
     {
-        var lines = int.TryParse(Arg(args, "lines"), out var n) ? Math.Clamp(n, 10, LogBuffer.Capacity) : 500;
-        var tail = log.Tail(lines);
+        var lines = int.TryParse(Arg(args, "lines"), out var n) ? Math.Clamp(n, 10, LogBuffer.MaxLines) : 500;
+        var tail = log.Tail(lines, Arg(args, "level"));
         var text = string.Join('\n', tail);
         // Antwort muss in eine SignalR-Nachricht passen: notfalls nur das Ende schicken.
-        if (text.Length > AgentActions.MaxOutputChars) text = text[^AgentActions.MaxOutputChars..];
-        return new AgentActionResult(true, $"{tail.Count} Zeilen seit dem letzten Start des Agents.", text);
+        var max = lines > LogBuffer.Capacity ? AgentActions.MaxLogChars : AgentActions.MaxOutputChars;
+        if (text.Length > max) text = text[(text.IndexOf('\n', text.Length - max) + 1)..];
+        return new AgentActionResult(true, tail.Count == 1 ? "1 Zeile." : $"{text.AsSpan().Count('\n') + (tail.Count > 0 ? 1 : 0)} Zeilen.", text);
     }
 
     // ---- Hilfen ----

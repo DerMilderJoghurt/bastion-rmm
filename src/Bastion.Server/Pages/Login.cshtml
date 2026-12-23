@@ -12,9 +12,40 @@
     <h1>Anmelden</h1>
     @if (Model.Error is not null)
     {
-        <p class="error">@Model.Error</p>
+        <p class="error" id="login-error">@Model.Error</p>
+    }
+    else
+    {
+        <p class="error" id="login-error" hidden></p>
     }
     <label>Benutzername <input asp-for="Username" autocomplete="username" autofocus /></label>
     <label>Passwort <input asp-for="Password" type="password" autocomplete="current-password" /></label>
     <button type="submit">Anmelden</button>
+    <div class="login-passkey" id="passkey-area" hidden>
+        <div class="login-or">oder</div>
+        <button type="button" id="passkey-login" class="passkey-button secondary">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="9" r="4" /><path d="M2 21v-1a6 6 0 0 1 9-5.2M16 11a3 3 0 1 1 3 2.8V21l-1.5-1.5L19 18l-1.5-1.5L19 15" /></svg>
+            Mit Passkey anmelden
+        </button>
+    </div>
 </form>
+
+<script src="~/js/webauthn.js" asp-append-version="true"></script>
+<script>
+    // Passkeys gibt es nur über HTTPS. Ohne sie bleibt alles wie bisher.
+    document.getElementById('passkey-area').hidden = !window.PublicKeyCredential;
+    document.getElementById('passkey-login').addEventListener('click', async e => {
+        const err = document.getElementById('login-error'), button = e.currentTarget;
+        err.hidden = true; button.disabled = true;
+        try {
+            const res = await BastionWebAuthn.login('/login?handler=PasskeyOptions', '/login?handler=Passkey', @Json.Serialize(Model.ReturnUrl));
+            if (res.ok) { location.href = res.redirect; return; }
+            err.textContent = res.error;
+        } catch (e) {
+            err.textContent = e?.name === 'NotAllowedError'
+                ? 'Abgebrochen, oder hier gibt es keinen passenden Passkey. Melde dich sonst mit Benutzername und Passwort an. Einen älteren Passkey kannst du in deinem Konto entfernen und neu anlegen, falls er hier nicht erscheint.'
+                : BastionWebAuthn.message(e);
+        }
+        err.hidden = false; button.disabled = false;
+    });
+</script>

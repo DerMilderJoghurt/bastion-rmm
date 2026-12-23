@@ -29,7 +29,10 @@ public sealed partial class DetailsModel(
     IOptions<BastionOptions> options,
     AgentReleases releases,
     AgentUpdateOffers offers,
+    AgentRestarts restarts,
     OfflineSettings offline,
+    RebootRules reboots,
+    InventorySettings inventorySettings,
     DeviceReturn deviceReturn,
     OfficeVersions office,
     ExtensionCatalog extensions,
@@ -104,14 +107,18 @@ public sealed partial class DetailsModel(
     public IReadOnlyList<DriveDto> Drives { get; private set; } = [];
     /// <summary>Zustand aus dem letzten Inventar (Windows-Update, Neustart, wiederkehrende Fehler).</summary>
     public AgentHealthDto? Health { get; private set; }
+    public bool RebootPending => reboots.Pending(Health) == true;
+    public IReadOnlyList<string> RebootReasons => reboots.Counting(Health);
+    /// <summary>Gemeldet, aber in den Einstellungen ausgeblendet.</summary>
+    public IReadOnlyList<string> HiddenRebootReasons => reboots.Hidden(Health);
     /// <summary>Mögliche Ansprechpartner: aktive Bastion-Benutzer.</summary>
     public IReadOnlyList<(Guid Id, string Name)> ContactOptions { get; private set; } = [];
     public string? ContactName { get; private set; }
 
-    /// <summary>Inventar gilt als überfällig, wenn es länger als zwei Intervalle her ist.</summary>
     /// <summary>Gerade wird inventarisiert, von Hand angestoßen oder nach dem Verbinden (ab 0.58.0).</summary>
     public bool InventoryRunning => tracker.IsInventorying(Device.Id, DateTimeOffset.UtcNow);
-    public bool InventoryOverdue => Device.LastInventoryUtc is not { } last || DateTimeOffset.UtcNow - last > 2 * Bastion.Shared.Contracts.AgentProtocol.InventoryInterval + TimeSpan.FromMinutes(5);
+    public bool InventoryOverdue => inventorySettings.Overdue(Device.LastInventoryUtc, Device.AgentVersion, DateTimeOffset.UtcNow);
+    public string InventoryEvery => InventorySettings.Text((int)inventorySettings.For(Device.AgentVersion).TotalMinutes);
 
     /// <summary>Anzeigename eines Laufwerks oder einer Partition ohne Buchstaben.</summary>
     public static string DriveTitle(DriveDto d) => d.Kind switch
@@ -295,6 +302,8 @@ public sealed partial class DetailsModel(
 
     /// <summary>Meldung des Agents zu einem gescheiterten Update auf die angebotene Version (ab 0.59.0).</summary>
     public AgentUpdateStatus? FailedUpdate => AgentUpdateStatus.Parse(Device.AgentUpdateJson) is { Failed: true } last && last.Version == PendingUpdate ? last : null;
+    /// <summary>Hängendes Update, das auch ein Neustart des Agents nicht gelöst hat (ab 0.68.8).</summary>
+    public AgentUpdateStatus? BlockedUpdate => Online ? AgentUpdateStatus.BlockedFor(Device.AgentUpdateJson, Device.AgentVersion, DateTimeOffset.UtcNow) : null;
 
     public async Task<IActionResult> OnPostContactAsync(Guid id, Guid? contact, CancellationToken ct)
     {
@@ -370,8 +379,9 @@ public sealed partial class DetailsModel(
         CanSeeCustomers = access.HasAny(Permissions.CustomersView);
         CanInventory = access.Has(Permissions.DevicesInventory, customer);
         CanPower = access.Has(Permissions.DevicesPower, customer);
-        CanBitLockerKeys = agent.OsPlatform == "windows" && access.Has(Permissions.BitLockerView, customer);
-        CanBitLockerManage = agent.OsPlatform == "windows" && access.Has(Permissions.BitLockerManage, customer);
+        var bitLocker = agent.OsPlatform == "windows" && BitLockerSupport.Possible(agent, await BitLockerSupport.UsedAsync(db, ct, agent.Id));
+        CanBitLockerKeys = bitLocker && access.Has(Permissions.BitLockerView, customer);
+        CanBitLockerManage = bitLocker && access.Has(Permissions.BitLockerManage, customer);
         CanMessage = access.Has(Permissions.DevicesMessage, customer);
         CanConfigure = access.Has(Permissions.DevicesConfigure, customer);
         CanMaintenance = access.Has(Permissions.DevicesMaintenance, customer);
@@ -386,7 +396,6 @@ public sealed partial class DetailsModel(
         CanServices = access.Has(Permissions.ServicesView, customer);
         CanControlServices = access.Has(Permissions.ServicesControl, customer);
         CanAutostart = access.Has(Permissions.AutostartView, customer);
-        CanManageAutostart = access.Has(Permissions.AutostartManage, customer);
         CanSpeedTest = access.Has(Permissions.DevicesSpeedTest, customer);
         CanFirewall = access.Has(Permissions.FirewallView, customer);
         CanManageFirewall = access.Has(Permissions.FirewallManage, customer);

@@ -13,6 +13,7 @@
                 const val = r => { const c = r.cells[col]; return num ? Number(c.dataset.value ?? 0) : c.textContent.trim(); };
                 [...body.rows].sort((a, b) => (num ? val(a) - val(b) : val(a).localeCompare(val(b), 'de', { numeric: true, sensitivity: 'base' })) * dir)
                     .forEach(r => body.append(r));
+                table.dispatchEvent(new CustomEvent('bastion:sort'));
             });
         });
     });

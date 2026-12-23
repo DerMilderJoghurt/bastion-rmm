@@ -165,7 +165,7 @@ public sealed class ExtensionTests : IDisposable
     [Fact]
     public void Unbekannte_Quellen_verschwinden_aus_dem_Stand()
     {
-        var catalog = new ExtensionCatalog(null!, null!, null!, null!);
+        var catalog = new ExtensionCatalog(null!, null!, null!, new Bastion.Server.Agents.InventorySettings(), null!);
         AppVersionDto a = new("A", "a", "1", "2", "winget"), b = new("B", "b", "1", "2", "muster");
         var health = catalog.Known(new AgentHealthDto(null, null, null, null) { AppUpdateList = [a, b], AppUpdates = 2 });
         Assert.Equal((1, "winget"), (health.AppUpdates, Assert.Single(health.AppUpdateList!).Source));

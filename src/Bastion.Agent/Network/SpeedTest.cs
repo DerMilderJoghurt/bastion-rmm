@@ -41,7 +41,7 @@ public sealed class SpeedTest(AgentStateStore store, ServerCertificateValidator 
                 lock (_gate)
                 {
                     if (_last is { FinishedUtc: null }) return new(false, "Auf diesem Gerät läuft schon ein Speedtest.");
-                    _last = started = new(Guid.NewGuid().ToString("N"), target!, DateTimeOffset.UtcNow);
+                    _last = started = new(Guid.NewGuid().ToString("N"), target!, DateTimeOffset.UtcNow, Streams: args.GetValueOrDefault("single") == "1" ? 1 : SpeedTestTargets.Streams);
                 }
                 _ = Task.Run(() => RunAsync(started));
                 return new(true, "Speedtest gestartet.", JsonSerializer.Serialize(started));
@@ -60,8 +60,8 @@ public sealed class SpeedTest(AgentStateStore store, ServerCertificateValidator 
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         try
         {
-            if (test.Target == SpeedTestTargets.MLab) await new Ndt7Client().RunAsync(progress, limit.Token);
-            else await OwnServerAsync(progress, limit.Token);
+            if (test.Target == SpeedTestTargets.MLab) await new MLabClient().RunAsync(progress, test.Streams, limit.Token);
+            else await OwnServerAsync(progress, test.Streams, limit.Token);
         }
         catch (OperationCanceledException) { error = "Die Messung hat zu lange gedauert."; }
         catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException or System.Net.WebSockets.WebSocketException or JsonException or System.Net.Sockets.SocketException)
@@ -83,27 +83,25 @@ public sealed class SpeedTest(AgentStateStore store, ServerCertificateValidator 
     private static SpeedTestDto With(SpeedTestDto test, SpeedProgress p)
         => test with { Phase = p.Phase, Percent = p.Percent, Down = p.Down, Up = p.Up, LatencyMs = p.LatencyMs, BytesDown = Interlocked.Read(ref p.BytesDown), BytesUp = Interlocked.Read(ref p.BytesUp), Place = p.Place };
 
-    private async Task OwnServerAsync(SpeedProgress progress, CancellationToken ct)
+    private async Task OwnServerAsync(SpeedProgress progress, int streams, CancellationToken ct)
     {
         var state = store.Load() ?? throw new InvalidOperationException("Der Agent ist nicht angemeldet.");
         using var http = new HttpClient(certificates.CreateHandler()) { BaseAddress = new Uri(state.ServerUrl), Timeout = Timeout.InfiniteTimeSpan };
         http.DefaultRequestHeaders.Add(AgentProtocol.AgentIdHeader, state.AgentId.ToString());
         http.DefaultRequestHeaders.Add(AgentProtocol.AgentSecretHeader, state.AgentSecret);
-        await MeasureAsync(http, progress, SpeedTestTargets.Duration, ct);
+        await MeasureAsync(http, progress, streams, SpeedTestTargets.Duration, ct);
     }
 
-    /// <summary>Mehrere Verbindungen nebeneinander, weil eine einzelne schnelle Leitungen selten ausfüllt.</summary>
-    private const int Streams = 4;
-
-    internal static async Task MeasureAsync(HttpClient http, SpeedProgress progress, TimeSpan duration, CancellationToken ct)
+    /// <param name="streams">Mehrere Verbindungen nebeneinander, weil eine einzelne schnelle Leitungen selten ausfüllt.</param>
+    internal static async Task MeasureAsync(HttpClient http, SpeedProgress progress, int streams, TimeSpan duration, CancellationToken ct)
     {
         progress.LatencyMs = await LatencyAsync(http, ct);
         progress.Phase = "download";
         progress.Report();
-        await DownloadAsync(http, progress, duration, ct);
+        await DownloadAsync(http, progress, streams, duration, ct);
         progress.Phase = "upload";
         progress.Report();
-        await UploadAsync(http, progress, duration, ct);
+        await UploadAsync(http, progress, streams, duration, ct);
     }
 
     /// <summary>Kleinster Wert aus zehn Anfragen über eine schon offene Verbindung.</summary>
@@ -121,11 +119,11 @@ public sealed class SpeedTest(AgentStateStore store, ServerCertificateValidator 
         return Math.Round(best, 1);
     }
 
-    private static async Task DownloadAsync(HttpClient http, SpeedProgress progress, TimeSpan duration, CancellationToken ct)
+    private static async Task DownloadAsync(HttpClient http, SpeedProgress progress, int streams, TimeSpan duration, CancellationToken ct)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var watch = Stopwatch.StartNew();
-        var workers = Enumerable.Range(0, Streams).Select(_ => Task.Run(async () =>
+        var workers = Enumerable.Range(0, streams).Select(_ => Task.Run(async () =>
         {
             var buffer = new byte[128 * 1024];
             try
@@ -155,10 +153,10 @@ public sealed class SpeedTest(AgentStateStore store, ServerCertificateValidator 
         await all;
     }
 
-    private static async Task UploadAsync(HttpClient http, SpeedProgress progress, TimeSpan duration, CancellationToken ct)
+    private static async Task UploadAsync(HttpClient http, SpeedProgress progress, int streams, TimeSpan duration, CancellationToken ct)
     {
         var watch = Stopwatch.StartNew();
-        var workers = Enumerable.Range(0, Streams).Select(_ => Task.Run(async () =>
+        var workers = Enumerable.Range(0, streams).Select(_ => Task.Run(async () =>
         {
             using var body = new RandomContent(duration, n => Interlocked.Add(ref progress.BytesUp, n));
             using var answer = await http.PostAsync(AgentProtocol.SpeedTestPath + "/up", body, ct);

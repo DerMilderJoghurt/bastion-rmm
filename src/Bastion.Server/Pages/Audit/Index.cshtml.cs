@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Linq.Expressions;
 using System.Text;
 using Bastion.Server.Data;
 using Bastion.Server.Recent;
@@ -33,10 +34,16 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : PageMod
     [BindProperty(SupportsGet = true, Name = "type")] public string[] Types { get; set; } = [];
     [BindProperty(SupportsGet = true, Name = "action")] public string[] Actions { get; set; } = [];
     [BindProperty(SupportsGet = true, Name = "result")] public string[] Results { get; set; } = [];
+    /// <summary>Tage (yyyy-MM-dd) aus dem Filter der Spalte „Zeitpunkt“, ab 0.68.8.</summary>
+    [BindProperty(SupportsGet = true, Name = "day")] public string[] Days { get; set; } = [];
+    /// <summary>Reiter aus der Spalte „Kontext“, „-“ steht für Einträge ohne Kontext.</summary>
+    [BindProperty(SupportsGet = true, Name = "area")] public string[] Areas { get; set; } = [];
     [BindProperty(SupportsGet = true, Name = "sort")] public string? Sort { get; set; }
     [BindProperty(SupportsGet = true, Name = "dir")] public string? Dir { get; set; }
     [BindProperty(SupportsGet = true, Name = "per")] public int Per { get; set; }
     [BindProperty(SupportsGet = true, Name = "p")] public int PageNo { get; set; } = 1;
+
+    public bool HasColumnFilter => Actors.Length + Types.Length + Actions.Length + Results.Length + Days.Length + Areas.Length > 0;
 
     public static readonly string[] SortKeys = ["time", "actor", "target", "action", "result", "context"];
 
@@ -48,10 +55,8 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : PageMod
     public IReadOnlyList<(Guid Id, string Name)> Customers { get; private set; } = [];
     public IReadOnlyList<(Guid Id, string Name)> Devices { get; private set; } = [];
     public IReadOnlyList<string> UserNames { get; private set; } = [];
-    public IReadOnlyList<string> ActorNames { get; private set; } = [];
     public IReadOnlyList<string> CustomerTags { get; private set; } = [];
     public IReadOnlyList<string> DeviceTags { get; private set; } = [];
-    public IReadOnlyList<(string Key, string Label)> UsedActions { get; private set; } = [];
     public IReadOnlyList<DeviceViews.View> Views { get; private set; } = [];
     /// <summary>Ziele der gezeigten Einträge, die es noch gibt; nur sie werden verlinkt.</summary>
     private readonly HashSet<Guid> _alive = [];
@@ -70,14 +75,52 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : PageMod
         Customers = (await db.Customers.AsNoTracking().OrderBy(c => c.Name).Select(c => new { c.Id, c.Name }).ToListAsync(ct)).Select(c => (c.Id, c.Name)).ToList();
         Devices = (await db.Agents.AsNoTracking().OrderBy(a => a.Hostname).Select(a => new { a.Id, a.Hostname, Customer = a.Site != null ? a.Site.Customer!.Name : null }).ToListAsync(ct))
             .Select(a => (a.Id, a.Customer is null ? a.Hostname : $"{a.Hostname} · {a.Customer}")).ToList();
-        ActorNames = await db.AuditLog.AsNoTracking().Select(a => a.UserName).Where(n => n != "").Distinct().OrderBy(n => n).Take(500).ToListAsync(ct);
-        UserNames = ActorNames.Where(n => n is not (AuditLog.AgentActor or AuditLog.SystemActor)).ToList();
-        UsedActions = (await db.AuditLog.AsNoTracking().Select(a => a.Action).Distinct().ToListAsync(ct))
-            .Select(a => (a, AuditActions.Describe(a))).OrderBy(a => a.Item2, StringComparer.CurrentCultureIgnoreCase).ToList();
+        UserNames = await db.AuditLog.AsNoTracking().Select(a => a.UserName).Where(n => n != "" && n != AuditLog.AgentActor && n != AuditLog.SystemActor).Distinct().OrderBy(n => n).Take(500).ToListAsync(ct);
         CustomerTags = (await db.Customers.AsNoTracking().Select(c => c.Tags).ToListAsync(ct)).SelectMany(t => t).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
         DeviceTags = (await db.Agents.AsNoTracking().Select(a => a.Tags).ToListAsync(ct)).SelectMany(t => t).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
         if (access.UserId is { } uid)
             Views = DeviceViews.Parse(await db.Users.AsNoTracking().Where(u => u.Id == uid).Select(u => u.AuditViewsJson).FirstOrDefaultAsync(ct));
+    }
+
+    /// <summary>Werte für den Filter im Spaltenkopf als [Wert, Anzahl, Beschriftung], unter allen Filtern außer dem der Spalte selbst.</summary>
+    public async Task<IActionResult> OnGetValuesAsync(string? col, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        IEnumerable<(string Value, int Count, string Label)> values;
+        switch (col)
+        {
+            case "actor":
+                Actors = [];
+                values = (await Filtered().GroupBy(a => a.UserName).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct)).Select(g => g.Key.Length > 0 ? (g.Key, g.Count, g.Key) : ("-", g.Count, "(leer)"));
+                break;
+            case "type":
+                Types = [];
+                values = (await Filtered().GroupBy(a => a.TargetType).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct)).Select(g => g.Key.Length > 0 ? (g.Key, g.Count, AuditActions.TypeLabel(g.Key)) : ("-", g.Count, "(leer)"));
+                break;
+            case "action":
+                Actions = [];
+                values = (await Filtered().GroupBy(a => a.Action).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct)).Select(g => (g.Key, g.Count, AuditActions.Describe(g.Key)));
+                break;
+            case "result":
+                Results = [];
+                values = (await Filtered().GroupBy(a => a.Success).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct))
+                    .Select(g => g.Key switch { true => ("ok", g.Count, "Erfolgreich"), false => ("failed", g.Count, "Fehlgeschlagen"), _ => ("running", g.Count, "Läuft oder unbekannt") });
+                break;
+            case "area":
+                Areas = [];
+                values = (await Filtered().GroupBy(a => new { a.Action, Device = a.AgentId != null && db.Agents.Any(d => d.Id == a.AgentId) }).Select(g => new { g.Key.Action, g.Key.Device, Count = g.Count() }).ToListAsync(ct))
+                    .GroupBy(g => g.Device ? AuditActions.DeviceTab(g.Action) ?? "-" : "-").Select(g => (g.Key, g.Sum(x => x.Count), g.Key == "-" ? "(leer)" : TabLabel(g.Key)));
+                break;
+            case "day":
+                Days = [];
+                // Die Datenbank zählt je Stunde in UTC, der Tag richtet sich nach der Zeitzone des Servers wie in der Spalte.
+                values = (await Filtered().GroupBy(a => new { a.TimeUtc.Year, a.TimeUtc.Month, a.TimeUtc.Day, a.TimeUtc.Hour }).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct))
+                    .GroupBy(g => new DateTimeOffset(g.Key.Year, g.Key.Month, g.Key.Day, g.Key.Hour, 0, 0, TimeSpan.Zero).ToLocalTime().Date)
+                    .Select(g => (g.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), g.Sum(x => x.Count), g.Key.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)));
+                break;
+            default: return BadRequest();
+        }
+        return new JsonResult(values.Select(v => new object[] { v.Value, v.Count, v.Label }));
     }
 
     /// <summary>Alle Treffer der aktuellen Filter als CSV (höchstens <see cref="MaxExport"/> Zeilen).</summary>
@@ -119,13 +162,22 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : PageMod
         if (!string.IsNullOrEmpty(UserFilter)) query = query.Where(a => a.UserName == UserFilter);
         if (!string.IsNullOrEmpty(CustomerTag)) query = query.Where(a => db.Customers.Any(c => c.Id == a.CustomerId && c.Tags.Contains(CustomerTag)));
         if (!string.IsNullOrEmpty(DeviceTag)) query = query.Where(a => db.Agents.Any(d => d.Id == a.AgentId && d.Tags.Contains(DeviceTag)));
-        if (Actors.Length > 0) query = query.Where(a => Actors.Contains(a.UserName));
-        if (Types.Length > 0) query = query.Where(a => Types.Contains(a.TargetType));
+        if (Actors.Length > 0) query = query.Where(a => Actors.Contains(a.UserName == "" ? "-" : a.UserName));
+        if (Types.Length > 0) query = query.Where(a => Types.Contains(a.TargetType == "" ? "-" : a.TargetType));
         if (Actions.Length > 0) query = query.Where(a => Actions.Contains(a.Action));
         if (Results.Length > 0)
         {
             bool ok = Results.Contains("ok"), failed = Results.Contains("failed"), running = Results.Contains("running");
             query = query.Where(a => (ok && a.Success == true) || (failed && a.Success == false) || (running && a.Success == null));
+        }
+        if (Days.Length > 0) query = query.Where(OnDays(Days));
+        if (Areas.Length > 0)
+        {
+            bool none = Areas.Contains("-");
+            var known = AuditActions.TabPrefixes.Select(p => p.Prefix + ".").ToArray();
+            var wanted = AuditActions.TabPrefixes.Where(p => Areas.Contains(p.Tab)).Select(p => p.Prefix + ".").ToArray();
+            query = query.Where(a => (wanted.Any(p => a.Action.StartsWith(p)) && db.Agents.Any(d => d.Id == a.AgentId))
+                || (none && (!known.Any(p => a.Action.StartsWith(p)) || !db.Agents.Any(d => d.Id == a.AgentId))));
         }
         if (Q?.Trim() is { Length: > 0 } q)
         {
@@ -135,6 +187,30 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : PageMod
                 || EF.Functions.ILike(a.Details, pattern) || EF.Functions.ILike(a.Error, pattern) || EF.Functions.ILike(a.Ip, pattern));
         }
         return query;
+    }
+
+    /// <summary>Einträge an diesen Tagen in der Zeitzone des Servers. Aufeinanderfolgende Tage werden ein Zeitraum.</summary>
+    internal static Expression<Func<AuditEntity, bool>> OnDays(IEnumerable<string> days)
+    {
+        var a = Expression.Parameter(typeof(AuditEntity), "a");
+        var time = Expression.Property(a, nameof(AuditEntity.TimeUtc));
+        Expression body = Expression.Constant(false);
+        DateOnly? from = null, to = null;
+        void Add()
+        {
+            if (from is not { } first || to is not { } last) return;
+            DateTimeOffset start = Midnight(first), end = Midnight(last.AddDays(1));
+            body = Expression.OrElse(body, Expression.AndAlso(Expression.GreaterThanOrEqual(time, Expression.Constant(start)), Expression.LessThan(time, Expression.Constant(end))));
+        }
+        foreach (var day in days.Select(d => DateOnly.TryParseExact(d, "yyyy-MM-dd", out var p) && p.Year is > 1970 and < 9999 ? p : (DateOnly?)null).OfType<DateOnly>().Distinct().Order().Take(400))
+        {
+            if (to is { } last && day == last.AddDays(1)) { to = day; continue; }
+            Add();
+            (from, to) = (day, day);
+        }
+        Add();
+        return Expression.Lambda<Func<AuditEntity, bool>>(body, a);
+        static DateTimeOffset Midnight(DateOnly day) => new DateTimeOffset(DateTime.SpecifyKind(day.ToDateTime(TimeOnly.MinValue), DateTimeKind.Local)).ToUniversalTime();
     }
 
     private IOrderedQueryable<AuditEntity> Ordered(IQueryable<AuditEntity> q) => (Sort switch
@@ -192,7 +268,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : PageMod
 
     private static string TabLabel(string tab) => tab switch
     {
-        "processes" => "Taskmanager", "services" => "Dienste", "autostart" => "Autostart", "firewall" => "Firewall", "software" => "Software", "updates" => "Updates", "users" => "Benutzer",
+        "processes" => "Taskmanager", "services" => "Dienste", "firewall" => "Firewall", "software" => "Software", "updates" => "Updates", "users" => "Benutzer",
         "docker" => "Docker", "proxmox" => "Proxmox", "hyperv" => "Hyper-V", "sessions" => "Terminalserver", "custom" => "Eigene Felder", _ => tab,
     };
 

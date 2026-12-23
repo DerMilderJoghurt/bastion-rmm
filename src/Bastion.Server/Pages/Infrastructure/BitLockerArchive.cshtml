@@ -1,0 +1,43 @@
+@page "/infrastructure/bitlocker/archive"
+@model Bastion.Server.Pages.Infrastructure.BitLockerArchiveModel
+@{
+    Layout = "_InfrastructureLayout";
+    ViewData["Title"] = "BitLocker-Archiv";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    static string Local(DateTimeOffset t) => t.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
+}
+<div class="page-head">
+    <div><h1>BitLocker-Archiv</h1><p class="summary">Wiederherstellungsschlüssel entfernter Geräte. Sie bleiben hier, bis sie jemand löscht oder das Laufwerk wieder an einem Gerät auftaucht.</p></div>
+</div>
+<partial name="_BitLockerTabs" />
+<div class="notice"><strong>Vertraulich.</strong> Mit einem Wiederherstellungsschlüssel lässt sich das Laufwerk ohne Kennwort öffnen. Jedes Anzeigen und Kopieren steht mit deinem Namen im Activity Feed.</div>
+<section class="card dev-table-card" data-bl-archive>
+    @Html.AntiForgeryToken()
+    <div class="table-scroll">
+        <table class="devices dev-table" data-paged="bitlocker-archive" data-sortable data-no-rowclick>
+            <thead><tr><th data-sort>Gerät</th><th data-sort>Kunde</th><th data-sort>Laufwerk</th><th data-sort>Schlüssel-ID und Schlüssel</th><th data-sort data-num>Zuletzt gemeldet</th><th data-sort data-num>Entfernt am</th><th aria-label="Aktionen"></th></tr></thead>
+            <tbody>
+                @foreach (var r in Model.Rows)
+                {
+                    <tr data-id="@r.Id">
+                        <td data-filter="@r.Hostname"><span class="sw-name">@r.Hostname</span>@if (!string.IsNullOrWhiteSpace(r.Serial)) { <span class="inf-below">Seriennummer @r.Serial</span> }</td>
+                        <td data-filter="@(r.Customer ?? "Nicht zugeordnet")">@if (r.Customer is null) { <span class="unassigned">nicht zugeordnet</span> } else { @r.Customer <span class="inf-below">@r.Site</span> }</td>
+                        <td data-filter="@r.Drive">@r.Drive @if (!r.Current) { <span class="badge">Früherer Schlüssel</span> } @if (!string.IsNullOrWhiteSpace(r.Label)) { <span class="inf-below">@r.Label</span> }</td>
+                        <td data-filter="@r.KeyId" data-value="@r.KeyId"><span class="mono fine">@r.KeyId</span><div class="inf-secret"><span class="mono fine" data-secret>••••••-••••••</span>
+                            <button type="button" class="icon-button small" data-show aria-label="Schlüssel anzeigen" data-tip="Schlüssel anzeigen">@Html.Raw(Ico("M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"))</button>
+                            <button type="button" class="icon-button small" data-copy aria-label="Schlüssel kopieren" data-tip="Schlüssel kopieren">@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1"))</button></div></td>
+                        <td class="nowrap" data-value="@r.LastSeenUtc.ToUnixTimeSeconds()">@Local(r.LastSeenUtc)</td>
+                        <td class="nowrap" data-value="@r.RemovedUtc.ToUnixTimeSeconds()">@Local(r.RemovedUtc)</td>
+                        <td class="live-actions">@if (r.CanDelete) { <button type="button" class="button small danger" data-delete>Löschen</button> }</td>
+                    </tr>
+                }
+                @if (Model.Rows.Count == 0)
+                {
+                    <tr><td colspan="7" class="empty-row">Das Archiv ist leer. Entfernst du ein Gerät, landen seine BitLocker-Schlüssel hier.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+<script src="~/js/hardware.js" asp-append-version="true"></script>
+<script src="~/js/bitlocker-archive.js" asp-append-version="true"></script>

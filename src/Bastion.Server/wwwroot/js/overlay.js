@@ -44,7 +44,7 @@
     const Icons = {
         max: 'M5 5h14v14H5z', restore: 'M8 8V4h12v12h-4M4 8h12v12H4z', close: 'M6 6l12 12M18 6L6 18',
     };
-    const Labels = { remote: 'Fernwartung', shell: 'Shell', files: 'Dateien', events: 'Ereignisanzeige', registry: 'Registrierungs-Editor', scan: 'Netzwerkscan', tunnel: 'URL im Agentennetz' };
+    const Labels = { remote: 'Fernwartung', shell: 'Shell', files: 'Dateien', events: 'Ereignisanzeige', registry: 'Registrierungs-Editor', autostart: 'Autostart', tasks: 'Geplante Aufgaben', scan: 'Netzwerkscan', tunnel: 'URL im Agentennetz' };
     const setIcon = (b, icon, tip) => { b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${Icons[icon]}" /></svg>`; b.dataset.tip = tip; b.setAttribute('aria-label', tip); };
 
     /** Größe und Platz je Art merkt sich der Browser. */

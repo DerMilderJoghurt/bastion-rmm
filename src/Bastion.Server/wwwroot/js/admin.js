@@ -198,7 +198,8 @@
         const avail = sortBy(state.available);
         $('[data-live-title]').textContent = `Verfügbare Updates (${avail.length})`;
         $('[data-upd-meta]').textContent = [state.source ? `Quelle: ${[...new Set([state.source, ...(state.managers || []).map(m => ({ ...sourceNames, snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate' })[m] || m)])].join(', ')}` : '', state.scannedUtc ? `zuletzt gesucht ${fmtTime(state.scannedUtc)}` : 'noch nicht gesucht'].filter(Boolean).join(' · ');
-        $('[data-upd-reboot]').hidden = !state.rebootPending;
+        // data-quiet: Alle Gründe sind in den Einstellungen ausgeblendet.
+        $('[data-upd-reboot]').hidden = !state.rebootPending || !!$('[data-upd-reboot]').dataset.quiet;
         const cols = can.install ? 8 : 7;
         rows.replaceChildren(...(avail.length ? avail.map(u => {
             const tr = el('tr');
@@ -227,7 +228,7 @@
         const q = ($('[data-upd-history-filter]').value || '').toLowerCase();
         const hist = state.history.filter(h => !q || h.title.toLowerCase().includes(q) || (h.kb || '').toLowerCase().includes(q));
         root.querySelector('[data-upd-history-title]').textContent = `Verlauf (${hist.length})`;
-        root.querySelector('[data-upd-history]').replaceChildren(...(hist.length ? hist.slice(0, 300).map(h => {
+        root.querySelector('[data-upd-history]').replaceChildren(...(hist.length ? hist.slice(0, 2000).map(h => {
             const tr = el('tr');
             const st = el('td'); st.append(el('span', 'badge ' + (StatusCls[h.status] || ''), StatusText[h.status] || h.status));
             tr.append(td(h.title), td(h.kb, 'mono fine'), td(h.category, 'muted'), td(fmtTime(h.date), 'muted'), st);
@@ -354,7 +355,8 @@
             $('[data-upd-install-label]').textContent = ids.length ? `${ids.length} installieren` : 'Alle installieren';
         }
         const all = $('[data-upd-all]');
-        if (all && state) all.checked = state.available.length > 0 && state.available.every(u => selected.has(u.id));
+        const shown = [...rows.querySelectorAll('tr:not(.cf-out) > td.sel input')];
+        if (all && state) all.checked = shown.length > 0 && shown.every(b => b.checked);
     }
     async function loadUpdates(refresh = false) {
         clearTimeout(timer);
@@ -389,7 +391,10 @@
     } else {
         $('[data-upd-scan]').addEventListener('click', () => updateOp('scan'));
         $('[data-upd-install]')?.addEventListener('click', () => updateOp('install'));
-        $('[data-upd-all]')?.addEventListener('change', e => { selected = e.target.checked ? new Set(state.available.map(u => u.id)) : new Set(); render(); });
+        $('[data-upd-all]')?.addEventListener('change', e => {
+            // Nur, was der Filter in den Spaltenköpfen zeigt.
+            for (const box of rows.querySelectorAll('tr:not(.cf-out) > td.sel input')) if (box.checked !== e.target.checked) box.click();
+        });
         $('[data-upd-history-filter]').addEventListener('input', render);
         for (const b of root.querySelectorAll('[data-upd-view]')) b.addEventListener('click', () => showView(b.dataset.updView));
         // Aus dem Reiter „Software“ direkt zu „Weitere Quellen“.

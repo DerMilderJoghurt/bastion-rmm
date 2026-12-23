@@ -6,7 +6,11 @@
             <h2 id="install-title">Agent installieren</h2>
             <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
         </div>
-        <p>Betriebssystem, Kunde und Standort wählen. Bastion erzeugt dazu ein Installations-Skript mit einem neuen, befristeten Token. Du kannst es herunterladen oder den Einzeiler kopieren.</p>
+        <div class="upd-views install-views" role="tablist" data-install-views>
+            <button type="button" role="tab" class="active" aria-selected="true" data-view="install">Installieren</button>
+            <button type="button" role="tab" aria-selected="false" data-view="remove">Deinstallieren</button>
+        </div>
+        <p data-install-only>Betriebssystem, Kunde und Standort wählen. Bastion erzeugt dazu ein Installations-Skript mit einem neuen, befristeten Token. Du kannst es herunterladen oder den Einzeiler kopieren.</p>
 
         <div class="install-section">
             <h3>Betriebssystem</h3>
@@ -18,9 +22,10 @@
                 <label><input type="radio" name="os" value="linux" />
                     <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c-2 0-3 1.8-3 4 0 1.5-.5 2.5-1.5 4S5 14.5 5 16.5C5 19 7 21 12 21s7-2 7-4.5c0-2-1.5-4-2.5-5.5S15 8.5 15 7c0-2.2-1-4-3-4zM10.5 8h.01M13.5 8h.01M10.5 10.5c1 .7 2 .7 3 0" /></svg>Linux</span></label>
             </div>
-            <div class="install-note" data-install-arch></div>
+            <div class="install-note" data-install-only data-install-arch></div>
         </div>
 
+        <div data-install-only class="install-pane">
         <div class="install-section">
             <h3>Kunde und Standort</h3>
             <select class="select" data-install-customer aria-label="Kunde" required><option value="">Kunde wählen …</option></select>
@@ -48,8 +53,21 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg> Skript anzeigen
             </button>
         </div>
+        </div>
+        <div data-remove-only class="install-pane" hidden>
+            <p>Entfernt den Agent restlos: Dienst, Programm, Daten, Logs, Zusatzprogramme und Einträge im System. Das geht auch, wenn der Agent kaputt ist, nicht mehr startet oder Reste einer früheren Deinstallation übrig sind.</p>
+            <div class="install-box">
+                <h4>Einzeiler</h4>
+                <p class="fine" data-remove-hint></p>
+                <div class="install-field"><span>Befehl</span><code data-remove-command></code><button type="button" class="icon-button" data-remove-copy aria-label="Kopieren" data-tip="Kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg></button></div>
+                <label class="check"><input type="checkbox" data-remove-quiet /> Ohne Rückfrage am Gerät, für unbeaufsichtigte Läufe</label>
+            </div>
+            <div><a class="button secondary install-file" data-remove-file href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></svg> Skript herunterladen</a></div>
+            <p class="fine">Das Skript enthält keine Zugangsdaten. Ein RustDesk, das Bastion installiert hat, geht mit. Aufgaben, die du mit Bastion angelegt hast, bleiben am Gerät. Der Eintrag in Bastion bleibt stehen, bis du ihn mit „Gerät entfernen“ löschst.</p>
+        </div>
         <div class="notice error-box" data-install-error hidden></div>
 
+        <div data-install-only>
         <div class="install-result" data-install-result hidden>
             <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg> Installations-Skript erzeugt <span class="muted fine" data-install-expires></span></h3>
             <p class="fine">Das Skript lädt den Agent, prüft dessen Prüfsumme, meldet das Gerät mit dem Token an und richtet den Dienst ein.</p>
@@ -73,6 +91,7 @@
                 <pre class="install-script" data-install-script></pre>
             </details>
             <p class="fine"><a href="/install-tokens">Alle Installations-Tokens</a></p>
+        </div>
         </div>
     </form>
 </dialog>

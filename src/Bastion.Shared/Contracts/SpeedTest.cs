@@ -10,6 +10,9 @@ public static class SpeedTestTargets
 
     public static bool IsKnown(string? target) => target is Server or MLab;
 
+    /// <summary>Verbindungen bei „Mehrfach“. „Einzeln“ zeigt, was ein einzelner Download schafft, „Mehrfach“, was die ganze Leitung hergibt.</summary>
+    public const int Streams = 4;
+
     /// <summary>So lange läuft jede Richtung höchstens.</summary>
     public static readonly TimeSpan Duration = TimeSpan.FromSeconds(10);
 }
@@ -19,9 +22,10 @@ public static class SpeedTestTargets
 /// <param name="Phase">connect, download oder upload.</param>
 /// <param name="Down">Bit pro Sekunde, während der Messung der bisherige Schnitt.</param>
 /// <param name="BytesDown">Was die Messung wirklich verbraucht hat.</param>
+/// <param name="Streams">Verbindungen zugleich, 1 = einzeln (ab Agent 0.72.0).</param>
 /// <param name="Place">Ort des Messservers, z. B. „Frankfurt, DE“.</param>
 public sealed record SpeedTestDto(string Id, string Target, DateTimeOffset StartedUtc, DateTimeOffset? FinishedUtc = null, string Phase = "connect", int Percent = 0,
-    long? Down = null, long? Up = null, double? LatencyMs = null, long BytesDown = 0, long BytesUp = 0, string? Place = null, string? Error = null);
+    long? Down = null, long? Up = null, double? LatencyMs = null, long BytesDown = 0, long BytesUp = 0, string? Place = null, string? Error = null, int Streams = 0);
 
 /// <summary>Was der Server beim Hochladen gezählt hat.</summary>
 public sealed record SpeedTestUploadDto(long Bytes, double Seconds);

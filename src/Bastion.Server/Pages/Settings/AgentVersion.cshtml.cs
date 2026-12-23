@@ -80,7 +80,7 @@ public sealed class AgentVersionModel(
             var rid = AgentPackageCatalog.RidOf(a.OsPlatform, a.Architecture);
             var target = releases.PendingFor(a.Id, a.AgentVersion, rid);
             var online = tracker.IsConnected(a.Id);
-            var (style, state, hint) = AgentUpdateStatus.Show(target, AgentUpdateStatus.Parse(a.AgentUpdateJson), online, now);
+            var (style, state, hint) = AgentUpdateStatus.Show(target, AgentUpdateStatus.Parse(a.AgentUpdateJson), online, now, AgentUpdateStatus.StuckFor(a.AgentUpdateJson, a.AgentVersion, now) is not null);
             var platform = AgentPackageCatalog.FindPlatform(rid);
             string? planned = null;
             if (target is null && releases.PlannedFor(a.Id, a.AgentVersion, rid) is { } plan)

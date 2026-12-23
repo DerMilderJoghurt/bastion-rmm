@@ -176,6 +176,16 @@ public static class RelayEndpoints
 
         using var socket = await http.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext { KeepAliveInterval = TimeSpan.FromSeconds(15) });
         session.Agent.TrySetResult(socket);
+        if (session.Handler is { } handler)
+        {
+            try { await handler(socket); }
+            finally
+            {
+                store.Remove(session);
+                await CloseQuietlyAsync(socket, WebSocketCloseStatus.NormalClosure, "Fertig");
+            }
+            return;
+        }
         if (session.Kind == RemoteChannelKinds.Tunnel)
         {
             // Tunnel: Gegenseite ist der Server selbst (TunnelProxy), kein Browser-WebSocket.

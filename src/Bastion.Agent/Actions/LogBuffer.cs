@@ -4,24 +4,29 @@ using Bastion.Shared.Contracts;
 namespace Bastion.Agent.Actions;
 
 /// <summary>
-/// Hält die letzten Log-Einträge des Agents im Speicher, damit sie sich über „Agent-Log abrufen“ ansehen lassen,
-/// ohne Datei-Logging oder Zugriff auf die Ereignisanzeige.
+/// Log des Agents für „Agent-Log abrufen“. Die Einträge stehen in einer Datei (ab 0.72.0, <see cref="LogFile"/>), die letzten zusätzlich im Speicher,
+/// falls sie sich nicht schreiben lässt.
 /// </summary>
-public sealed class LogBuffer
+public sealed class LogBuffer(LogFile? file = null)
 {
+    /// <summary>So viele Zeilen gehen höchstens an den Server.</summary>
+    public const int MaxLines = 10_000;
     public const int Capacity = 2000;
     private readonly ConcurrentQueue<string> _lines = new();
 
     public void Add(string line)
     {
+        file?.Add(line);
         _lines.Enqueue(line);
         while (_lines.Count > Capacity && _lines.TryDequeue(out _)) { }
     }
 
-    public IReadOnlyList<string> Tail(int count)
+    /// <param name="level">Nur ab dieser Schwere, siehe <see cref="AgentLogLevels"/>.</param>
+    public IReadOnlyList<string> Tail(int count, string? level = null)
     {
-        var all = _lines.ToArray();
-        return all.Length <= count ? all : all[^count..];
+        bool Keep(string line) => AgentLogLevels.Includes(level, line);
+        if (file?.Tail(count, Keep) is { Count: > 0 } stored) return stored;
+        return _lines.Where(Keep).TakeLast(count).ToList();
     }
 
     // ---- Wiederkehrende Warnungen und Fehler für die Geräteseite ----
@@ -29,7 +34,7 @@ public sealed class LogBuffer
     public static readonly TimeSpan ProblemWindow = AgentProblemDto.CurrentFor;
     /// <summary>Ab so vielen Vorkommen im Fenster gilt eine Meldung als wiederkehrend.</summary>
     public const int ProblemThreshold = 3;
-    /// <summary>Das Inventar läuft nur stündlich und fängt jedes Mal neu an: Hier zählt schon ein Fehler.</summary>
+    /// <summary>Das Inventar läuft nur in großen Abständen und fängt jedes Mal neu an: Hier zählt schon ein Fehler.</summary>
     private static int ThresholdFor(string source) => source == "InventoryCollector" ? 1 : ProblemThreshold;
     private const int MaxProblemKeys = 200;
     private readonly Lock _problemLock = new();
@@ -113,13 +118,14 @@ public sealed class LogBufferProvider(LogBuffer buffer) : ILoggerProvider
     private sealed class BufferLogger(LogBuffer buffer, string category) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
+        public bool IsEnabled(LogLevel logLevel) => logLevel is >= LogLevel.Debug and < LogLevel.None;
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
             if (!IsEnabled(logLevel)) return;
             var level = logLevel switch
             {
+                LogLevel.Debug => "DEBUG",
                 LogLevel.Information => "INFO ",
                 LogLevel.Warning => "WARN ",
                 LogLevel.Error => "ERROR",

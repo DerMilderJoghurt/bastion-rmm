@@ -18,7 +18,7 @@ public sealed partial class DetailsModel
     public bool CanBitLocker => CanBitLockerKeys || CanBitLockerManage;
     /// <summary>Laufwerke, deren Schutz angehalten ist.</summary>
     public IReadOnlyList<string> SuspendedDrives { get; private set; } = [];
-    /// <summary>Für den Hinweis beim Entfernen: Mit dem Gerät verschwinden auch seine Schlüssel.</summary>
+    /// <summary>Für den Hinweis beim Entfernen: Diese Schlüssel kommen ins Archiv.</summary>
     public int StoredBitLockerKeys { get; private set; }
 
     public async Task<IActionResult> OnGetBitLockerAsync(Guid id, CancellationToken ct)
@@ -27,8 +27,11 @@ public sealed partial class DetailsModel
         if (agent is null) return denied!;
         Response.Headers.CacheControl = "no-store";
         var rows = await db.BitLockerKeys.AsNoTracking().Where(k => k.AgentId == id).ToListAsync(ct);
+        var history = await db.DeviceChanges.AsNoTracking().Where(c => c.AgentId == id && c.Area == DeviceChanges.BitLocker).OrderByDescending(c => c.Id).Take(200)
+            .Select(c => new { at = c.AtUtc, kind = c.Kind, name = c.Name, before = c.Before, after = c.After }).ToListAsync(ct);
         return new JsonResult(new
         {
+            history,
             minVersion = AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.BitLockerMinVersion) ? null : AgentFeatures.BitLockerMinVersion,
             controlMinVersion = AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.BitLockerControlMinVersion) ? null : AgentFeatures.BitLockerControlMinVersion,
             // Ein Schlüssel zählt als alt, sobald ihn das Laufwerk nicht mehr hat.
@@ -94,5 +97,20 @@ public sealed partial class DetailsModel
         // Erst protokollieren, dann herausgeben.
         await audit.WriteAsync(copy ? "device.bitlocker.copy" : "device.bitlocker.reveal", agent, $"Laufwerk {row.Drive}, Schlüssel-ID {row.KeyId}", ct);
         return new JsonResult(new { ok = true, key = plain });
+    }
+
+    /// <summary>Löscht einen früheren Schlüssel, den kein Laufwerk mehr hat (ab 0.68.8). Aktuelle kämen mit dem nächsten Inventar zurück.</summary>
+    public async Task<IActionResult> OnPostBitLockerForgetAsync(Guid id, Guid key, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.BitLockerView, track: false, ct);
+        if (agent is null) return denied!;
+        if (!(await userAccess.GetAsync(ct)).Has(Permissions.BitLockerManage, agent.Site?.CustomerId)) return Forbid();
+        var row = await db.BitLockerKeys.FirstOrDefaultAsync(k => k.Id == key && k.AgentId == id, ct);
+        if (row is null) return new JsonResult(new { ok = false, message = "Den Schlüssel gibt es nicht mehr." });
+        if (row.Current) return new JsonResult(new { ok = false, message = "Das Laufwerk hat diesen Schlüssel noch, deshalb bleibt er gespeichert." });
+        db.BitLockerKeys.Remove(row);
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("device.bitlocker.delete", agent, $"Laufwerk {row.Drive}, Schlüssel-ID {row.KeyId}", ct);
+        return new JsonResult(new { ok = true, message = "Schlüssel gelöscht." });
     }
 }

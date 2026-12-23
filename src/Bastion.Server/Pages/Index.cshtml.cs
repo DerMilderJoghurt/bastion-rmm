@@ -22,6 +22,7 @@ public sealed partial class IndexModel(
     AgentConnectionTracker tracker,
     IOptions<BastionOptions> options,
     OfflineSettings offline,
+    RebootRules reboots,
     InterfaceSettings interfaces,
     RustDesk.RustDeskService rustDesk,
     CertificateProvider certificates,
@@ -30,6 +31,7 @@ public sealed partial class IndexModel(
     AgentActionService actions,
     AgentReleases releases,
     AgentUpdateOffers offers,
+    AgentRestarts restarts,
     NetworkDevices.NetworkDeviceService networkDevices,
     IHubContext<AgentHub, IAgentHubClient> hub) : PageModel
 {
@@ -49,14 +51,14 @@ public sealed partial class IndexModel(
     private static readonly (string Key, string Permission)[] RowActions =
     [
         ("remote", Permissions.RemoteView), ("rustdesk", Permissions.RustDeskConnect), ("files", Permissions.FilesView), ("shell", Permissions.RemoteShell),
-        ("events", Permissions.EventsView), ("registry", Permissions.RegistryView), ("tunnel", Permissions.RemoteTunnel),
+        ("events", Permissions.EventsView), ("registry", Permissions.RegistryView), ("autostart", Permissions.AutostartView), ("speedtest", Permissions.DevicesSpeedTest), ("tunnel", Permissions.RemoteTunnel),
         ("vpn", Permissions.VpnDevice), ("vpnnet", Permissions.VpnNetwork),
         ("power", Permissions.DevicesPower), ("maintenance", Permissions.DevicesMaintenance), ("edit", Permissions.DevicesEdit), ("bitlocker", Permissions.BitLockerView), ("bitlocker", Permissions.BitLockerManage),
     ];
 
     /// <summary>Aktionen, die der Benutzer im Rechtsklickmenü für Geräte dieses Kunden sieht.</summary>
-    internal static IReadOnlyList<string> ActsFor(EffectiveAccess access, Guid? customerId, AgentEntity agent, bool rustDesk = false)
-        => RowActions.Where(x => access.Has(x.Permission, customerId) && (x.Key != "remote" || AgentFeatures.HasRemoteDesktop(agent)) && (x.Key != "bitlocker" || agent.OsPlatform == "windows") && (x.Key != "rustdesk" || rustDesk)).Select(x => x.Key).Distinct().ToList();
+    internal static IReadOnlyList<string> ActsFor(EffectiveAccess access, Guid? customerId, AgentEntity agent, bool rustDesk = false, bool bitLocker = false)
+        => RowActions.Where(x => access.Has(x.Permission, customerId) && (x.Key != "remote" || AgentFeatures.HasRemoteDesktop(agent)) && (x.Key != "bitlocker" || bitLocker) && (x.Key != "rustdesk" || rustDesk)).Select(x => x.Key).Distinct().ToList();
 
     [TempData] public string? Message { get; set; }
 
@@ -164,12 +166,13 @@ public sealed partial class IndexModel(
 
         var agents = await query.ToListAsync(ct);
         var withoutAgent = await network.ToListAsync(ct);
-        var extras = await ExtraColumns.LoadAsync(db, agents, ct, withoutAgent);
+        var extras = await ExtraColumns.LoadAsync(db, agents, ct, reboots, withoutAgent);
         CustomColumns = extras.Catalog;
         var now = DateTimeOffset.UtcNow;
         var cutoff = now - options.Value.OfflineAfter;
         var inherited = await Maintenance.SitesAsync(db, now, ct);
         var usable = await rustDesk.UsableAsync(db, ct);
+        var bitLocker = await Agents.BitLockerSupport.UsedAsync(db, ct);
         Devices = agents
             .Select(a =>
             {
@@ -180,10 +183,10 @@ public sealed partial class IndexModel(
                     a.Id, a.Hostname, a.Tags, s?.CustomerName, s?.CustomerId, s?.SiteName, s?.SiteId,
                     string.IsNullOrEmpty(a.LastUser) ? null : a.LastUser, a.EffectiveDeviceType,
                     online, maintenance, a.RemovalRequestedUtc != null,
-                    a.OsDescription, LanIp(a.NetworkJson), DeviceOverview.PublicIpOf(a) ?? a.LastRemoteIp, a.AgentVersion, PendingVersion(a.Id, a.AgentVersion, a.OsPlatform, a.Architecture) is not null, ProblemCount(a.HealthJson),
+                    a.OsDescription, LanIp(a.NetworkJson), DeviceOverview.PublicIpOf(a) ?? a.LastRemoteIp, a.AgentVersion, PendingVersion(a.Id, a.AgentVersion, a.OsPlatform, a.Architecture) is not null, ProblemCount(a.HealthJson) + (online && AgentUpdateStatus.BlockedFor(a.AgentUpdateJson, a.AgentVersion, now) is not null ? 1 : 0),
                     a.LastSeenUtc, UpdateCount(a.HealthJson), a.OsPlatform,
-                    ActsFor(access, s?.CustomerId, a, usable.Contains(a.Id)),
-                    extras.Values(a, s?.CustomerId),
+                    ActsFor(access, s?.CustomerId, a, usable.Contains(a.Id), Agents.BitLockerSupport.Possible(a, bitLocker)),
+                    extras.Values(a, s?.CustomerId, online),
                     DeviceState.For(a, online, maintenance, now, offline.Current));
             })
             .Concat(withoutAgent.Select(d => NetworkRow(d, access, extras)))
@@ -380,7 +383,8 @@ public sealed partial class IndexModel(
                         await audit.WriteAsync(op == "inventory" ? "device.inventory" : "agent.update", a, ct: ct, error: "Das Gerät ist offline.");
                         continue;
                     }
-                    if (op == "inventory" || !await offers.PushAsync(a)) await hub.RequestInventoryAsync(tracker, a.Id);
+                    if (op == "agentupdate" && AgentUpdateStatus.StuckFor(a, DateTimeOffset.UtcNow) is not null) restarts.Start(a, userAccess.UserId, User.Identity?.Name ?? "", HttpContext.Connection.RemoteIpAddress?.ToString());
+                    else if (op == "inventory" || !await offers.PushAsync(a)) await hub.RequestInventoryAsync(tracker, a.Id);
                     await audit.WriteAsync(op == "inventory" ? "device.inventory" : "agent.update", a,
                         op == "inventory" ? "" : $"{a.AgentVersion} → {pending}", ct);
                     done++;

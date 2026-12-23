@@ -41,6 +41,13 @@
     <InternalsVisibleTo Include="Bastion.Tests" />
   </ItemGroup>
 
+  <!-- Dieselben Skripte liegen den Paketen bei. -->
+  <ItemGroup>
+    <EmbeddedResource Include="../../packaging/windows/uninstall.ps1" LogicalName="uninstall-windows" />
+    <EmbeddedResource Include="../../packaging/linux/uninstall.sh" LogicalName="uninstall-linux" />
+    <EmbeddedResource Include="../../packaging/macos/uninstall.sh" LogicalName="uninstall-macos" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Bastion.Shared\Bastion.Shared.csproj" />
   </ItemGroup>

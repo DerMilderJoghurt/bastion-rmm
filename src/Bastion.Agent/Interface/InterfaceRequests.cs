@@ -108,7 +108,8 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
         var u = updates.Peek();
         return new InterfaceState(false, !OperatingSystem.IsMacOS() ? AgentToolPaths.Find("connect", OwnComputer.ProgramFile) : null, sections, CanInstall, config.Company, config.Color, _logoId,
             InventoryCollector.AgentVersion, Environment.MachineName, Online, inventory.LastUtc, Volatile.Read(ref _inventoryRunning) == 1,
-            Shows(InterfaceSections.Updates) ? new InterfaceUpdates(u.ScannedUtc, PendingUpdates.Windows(u.Available).Count, u.Job, u.Progress, u.LastError, u.RebootPending) : null,
+            Shows(InterfaceSections.Updates) ? new InterfaceUpdates(u.ScannedUtc, PendingUpdates.Windows(u.Available).Count, u.Job, u.Progress, u.LastError,
+                u.RebootPending && DeviceHealth.RebootReasons().Any(r => config.QuietReboots?.Contains(r) != true)) : null,
             Shows(InterfaceSections.Remote) ? RemoteFor(caller).Select(e => new InterfaceRemote(e.Id, e.User, e.Since)).ToList() : null, shared);
     }
 

@@ -15,9 +15,15 @@
         <p class="muted fine" data-st-info role="status">Lade …</p>
         <fieldset class="st-targets">
             <legend>Messen mit</legend>
-            <label><input type="radio" name="target" value="server" checked /><span><b>Eigener Bastion-Server</b><span class="muted fine">Misst die Strecke vom Gerät bis zu deinem Server. Mehr als dessen Anschluss hergibt, zeigt der Test nicht. Die Daten bleiben bei dir.</span></span></label>
-            <label><input type="radio" name="target" value="mlab" /><span><b>Internet (M-Lab)</b><span class="muted fine">Misst bis zum nächsten freien Messserver von Measurement Lab. M-Lab veröffentlicht jede Messung mit der <strong>öffentlichen IP-Adresse</strong> des Geräts und der Uhrzeit. <a href="https://www.measurementlab.net/privacy/" target="_blank" rel="noopener noreferrer">Datenschutz bei M-Lab</a></span></span></label>
+            <label><input type="radio" name="target" value="mlab" checked /><span><b>Internet (M-Lab)</b><span class="muted fine">Misst die Internetverbindung des Geräts bis zum nächsten öffentlichen Messserver von Measurement Lab. Dein Bastion-Server ist nicht beteiligt.</span></span></label>
+            <label><input type="radio" name="target" value="server" /><span><b>Eigener Bastion-Server</b><span class="muted fine">Misst nur die Strecke bis zu deinem Server. Steht er zu Hause, begrenzt dessen Anschluss das Ergebnis. Die Daten bleiben bei dir.</span></span></label>
         </fieldset>
+        <fieldset class="st-targets">
+            <legend>Verbindungen</legend>
+            <label><input type="radio" name="single" value="false" checked /><span><b>Mehrfach</b><span class="muted fine">Vier Verbindungen zugleich. Zeigt, was die Leitung insgesamt schafft.</span></span></label>
+            <label><input type="radio" name="single" value="true" /><span><b>Einzeln</b><span class="muted fine">Eine Verbindung. Zeigt, wie schnell ein einzelner Download läuft.</span></span></label>
+        </fieldset>
+        <div class="notice info" data-st-public><div>M-Lab <strong>veröffentlicht jede Messung mit der öffentlichen IP-Adresse</strong> des Geräts und der Uhrzeit. Mit dem Start stimmst du dem zu, bei Geräten von Kunden brauchst du deren Einverständnis. <a href="https://www.measurementlab.net/privacy/" target="_blank" rel="noopener noreferrer">Datenschutz bei M-Lab</a></div></div>
         <div class="notice" data-st-usage></div>
         <div class="modal-actions">
             <button type="button" class="button secondary" data-close-dialog>Schließen</button>
@@ -26,7 +32,7 @@
         <div data-st-history hidden>
             <h3>Bisherige Tests</h3>
             <div class="st-scroll"><table class="devices st-table">
-                <thead><tr><th>Zeit</th><th>Gegenstelle</th><th class="num">Laden</th><th class="num">Senden</th><th class="num">Antwort</th><th class="num">Daten</th><th>Von</th></tr></thead>
+                <thead><tr><th>Zeit</th><th>Gegenstelle</th><th>Verbindungen</th><th class="num">Laden</th><th class="num">Senden</th><th class="num">Antwort</th><th class="num">Daten</th><th>Von</th></tr></thead>
                 <tbody data-st-rows></tbody>
             </table></div>
         </div>

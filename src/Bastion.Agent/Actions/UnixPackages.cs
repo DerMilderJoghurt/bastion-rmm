@@ -437,8 +437,8 @@ public static partial class UnixPackages
                 .FirstOrDefault(u => u is not null && u.EndsWith(".pkg", StringComparison.OrdinalIgnoreCase) && u.StartsWith("https://github.com/Homebrew/brew/releases/", StringComparison.Ordinal));
             if (url is null) return "Im Homebrew-Release fehlt das Installationspaket.";
             var pkg = Path.Combine(dir, "Homebrew.pkg");
-            await using (var file = File.Create(pkg))
-                await (await http.GetStreamAsync(url)).CopyToAsync(file);
+            using (var request = new HttpRequestMessage(HttpMethod.Get, url))
+                await Platform.Download.SaveAsync(http, request, pkg, TimeSpan.FromMinutes(30), CancellationToken.None);
             // Signatur des Pakets prüfen (Apple-Notarisierung), bevor installer es als root ausführt.
             var (check, checkOut) = await RunAsync("/usr/sbin/pkgutil", ["--check-signature", pkg], TimeSpan.FromMinutes(1));
             if (check != 0) return "Die Signatur des Homebrew-Pakets ist ungültig: " + LastLine(checkOut);
@@ -447,7 +447,7 @@ public static partial class UnixPackages
             var (code, output) = await RunAsync("/usr/sbin/installer", ["-pkg", pkg, "-target", "/"], TimeSpan.FromMinutes(20));
             return code == 0 && BrewPath() is not null ? null : $"Homebrew ließ sich nicht installieren ({code}): {LastLine(output)}";
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or JsonException or KeyNotFoundException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or TimeoutException or IOException or JsonException or KeyNotFoundException)
         {
             return "Homebrew ließ sich nicht herunterladen: " + ex.Message;
         }

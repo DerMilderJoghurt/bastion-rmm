@@ -28,32 +28,45 @@ public class RemovalTests
     public void DangerousDirectoriesAreRefused(string dir)
         => Assert.Throws<InvalidOperationException>(() => AgentUninstaller.RequireSafe(dir));
 
+    private static readonly string Install = OperatingSystem.IsWindows() ? @"C:\Program Files\BastionRMM" : "/c/Program Files/BastionRMM", Data = OperatingSystem.IsWindows() ? @"C:\ProgramData\BastionRMM" : "/c/ProgramData/BastionRMM";
+
     [Fact]
-    public void LinuxScriptStopsServiceLast()
+    public void AgentRunsThePackagedScriptAndThenRemovesItsFolders()
     {
-        var script = AgentUninstaller.LinuxScript("/opt/bastion-agent", "/var/lib/bastion-agent");
-        Assert.Contains("rm -rf '/opt/bastion-agent' '/var/lib/bastion-agent'", script);
-        Assert.True(script.IndexOf("systemctl stop", StringComparison.Ordinal) > script.IndexOf("rm -rf", StringComparison.Ordinal));
-        Assert.EndsWith("systemctl stop bastion-agent >/dev/null 2>&1 || true", script.TrimEnd());
+        var unix = AgentUninstaller.UnixScript("/opt/bastion-agent", "/var/lib/bastion-agent", "/tmp/bastion-uninstall-1.sh");
+        Assert.True(unix.IndexOf("'/tmp/bastion-uninstall-1.sh' --from-agent", StringComparison.Ordinal) is > 0 and var run && run < unix.IndexOf("rm -rf '/opt/bastion-agent' '/var/lib/bastion-agent'", StringComparison.Ordinal));
+        var windows = AgentUninstaller.WindowsScript(Install, Data, @"C:\Windows\Temp\bastion-uninstall-1.ps1");
+        Assert.DoesNotContain("\n", windows.Replace("\r\n", ""));
+        var order = new[] { "bastion-uninstall-1.ps1\" -Quiet", "net stop BastionAgent", "sc.exe delete BastionAgent", $"rmdir /s /q \"{Install}\"", $"rmdir /s /q \"{Data}\"" }.Select(x => windows.IndexOf(x, StringComparison.Ordinal)).ToList();
+        Assert.DoesNotContain(-1, order);
+        Assert.Equal(order.Order(), order);
+    }
+
+    [Theory]
+    [InlineData("windows", "BastionAgent", @"Uninstall\BastionRMM Agent", "BastionAgentRestart", "bastion-connect", "rustdesk.json", "agent-window.json", ".net")]
+    [InlineData("linux", "bastion-agent.service", "/opt/bastion-agent", "/var/lib/bastion-agent", "/run/bastion-agent", "bastion-agent-connect.desktop", "bastion-agent-window.desktop", "rustdesk.json", "agent-window.json", ".net/bastion-agent")]
+    [InlineData("macos", "de.bastion-rmm.agent.plist", "/usr/local/bastion-agent", "/Library/Application Support/BastionRMM", "/Library/Logs/BastionRMM", "/var/run/bastion-agent", "Bastion Connect.app", "rustdesk.json", "agent-window.json")]
+    public void EveryWayRemovesEverything(string os, params string[] parts)
+    {
+        // Agent und Server haben dasselbe Skript dabei, auch in der gebauten Fassung.
+        var script = Bastion.Server.Agents.UninstallScripts.Script(os);
+        Assert.Equal(script, new StreamReader(new MemoryStream(AgentUninstaller.PackagedScript(os))).ReadToEnd());
+        Assert.All(parts, p => Assert.Contains(p, script));
+        Assert.DoesNotContain("previous.json", script);
     }
 
     [Fact]
-    public void MacScriptUnloadsLast()
-    {
-        var script = AgentUninstaller.MacScript("/usr/local/bastion-agent", "/Library/Application Support/BastionRMM");
-        Assert.Contains("'/Library/Application Support/BastionRMM'", script);
-        Assert.EndsWith("launchctl bootout system/de.bastion-rmm.agent >/dev/null 2>&1 || true", script.TrimEnd());
-    }
+    public void WindowsScriptKeepsItsByteOrderMark() => Assert.Equal<byte>([0xEF, 0xBB, 0xBF], AgentUninstaller.PackagedScript("windows")[..3]);
 
     [Fact]
-    public void WindowsScriptStopsServiceFirst()
+    public void UninstallCommands()
     {
-        var install = OperatingSystem.IsWindows() ? @"C:\Program Files\BastionRMM" : "/c/Program Files/BastionRMM";
-        var data = OperatingSystem.IsWindows() ? @"C:\ProgramData\BastionRMM" : "/c/ProgramData/BastionRMM";
-        var script = AgentUninstaller.WindowsScript(install, data);
-        Assert.Contains("\r\n", script);
-        Assert.True(script.IndexOf("net stop BastionAgent", StringComparison.Ordinal) < script.IndexOf("rmdir", StringComparison.Ordinal));
-        Assert.Contains($"rmdir /s /q \"{install}\"", script);
+        var url = Bastion.Server.Agents.UninstallScripts.Url("https://rmm.example.com", "linux");
+        Assert.Equal("https://rmm.example.com/uninstall/linux.sh", url);
+        Assert.Equal("curl -fsSL 'https://rmm.example.com/uninstall/linux.sh' | sudo sh", Bastion.Server.Agents.UninstallScripts.OneLiner("linux", url, false));
+        Assert.EndsWith("| sudo sh -s -- --yes", Bastion.Server.Agents.UninstallScripts.OneLiner("macos", url, true));
+        Assert.EndsWith("| iex", Bastion.Server.Agents.UninstallScripts.OneLiner("windows", "https://rmm.example.com/uninstall/windows.ps1", false));
+        Assert.EndsWith("-Quiet", Bastion.Server.Agents.UninstallScripts.OneLiner("windows", "https://rmm.example.com/uninstall/windows.ps1", true));
     }
 
     [Fact]

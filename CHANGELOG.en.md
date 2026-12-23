@@ -3,6 +3,33 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.68.8] - 2026-12-23
+
+Agent version: 0.72.0, Bastion Connect: 1.10.0 (unchanged). Bastion extends the database on first start. All users have to sign in again afterwards.
+
+### Added
+- **"Werkzeuge" (tools) menu** on the device page (formerly "Shell starten"): now also holds autostart and tasks, the network scan and the speed test. The "Autostart" tab is gone.
+- **Autostart and tasks**: entries can be deleted, scheduled tasks can be created and edited. This has its own permission, which is only part of full access after the update.
+- **Filters in every table**: the funnel in the column header lists all values with their count, and you can tick several. The selection is kept in the address and survives a reload.
+- **BitLocker archive** (Infrastruktur → "BitLocker"): keys of removed devices are kept until you delete them by hand. If a key changes, the old one stays under "Frühere Schlüssel".
+- **Sign in with a passkey**: directly on the sign-in page, without user name and password.
+- **Restart pending**: choose which reasons count under Einstellungen → "Überwachung". The hint is now coloured in tables.
+- **Inventory**: interval adjustable from 15 minutes to once a day.
+- **Restart agent** (menu "…"): restarts only the agent service, not the device.
+- **Uninstall scripts** for Windows, Linux and Mac: under "Agent installieren" → "Deinstallieren" and attached to the agent releases on GitHub.
+
+### Changed
+- **Speed test**: now uses the public M-Lab servers by default, so it measures the device's internet connection instead of the line your Bastion server is on. Choose between several connections and a single one. It needs agent 0.72.0.
+  - M-Lab publishes every measurement with the public IP address of the device. The dialog says so before the start.
+- **Agent log**: kept for 30 days (50 MB at most) and across restarts. It is more detailed and can be searched and filtered by level.
+- **Uninstalling** removes the agent completely in every way, including the old credentials. A reinstalled device is therefore no longer recognised automatically, but Bastion still suggests taking over the old entry.
+- **RustDesk**: the button stays active for devices that are offline.
+- **BitLocker** only appears in the "…" menu where it is possible.
+- **Sign-in**: after a restart or update of the server all users have to sign in again.
+
+### Fixed
+- **Agent update got stuck**: if the connection broke during the download, for example during sleep, the agent accepted no further update until it was restarted. It now gives up after 60 seconds without data and tries again. The server restarts older agents that are stuck by itself, otherwise a hint appears under "Agent-Status".
+
 ## [0.68.7] - 2026-12-23
 
 Agent version: 0.71.0, Bastion Connect: 1.10.0 (unchanged). Bastion creates two new tables on first start.

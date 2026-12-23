@@ -35,7 +35,7 @@ public sealed record SourceInfo(string Id, string Name, string? Icon, IReadOnlyL
 /// Erweiterungen (ab 0.68.5): signierte Dateien, die Bastion eine weitere Paketquelle hinzufügen. Sie liegen im Datenverzeichnis, überstehen
 /// also ein neues Image, und gehen beim Verbinden und nach jeder Änderung an die Agents. Server und Agent prüfen beide die Signatur.
 /// </summary>
-public sealed class ExtensionCatalog(IOptions<TlsOptions> tls, UpdateSigningKey updateKey, IHubContext<AgentHub, IAgentHubClient> hub, ILogger<ExtensionCatalog> logger)
+public sealed class ExtensionCatalog(IOptions<TlsOptions> tls, UpdateSigningKey updateKey, IHubContext<AgentHub, IAgentHubClient> hub, InventorySettings inventory, ILogger<ExtensionCatalog> logger)
 {
     /// <summary>Die Einstellung fasst 4000 Zeichen.</summary>
     public const int Max = 6;
@@ -61,7 +61,7 @@ public sealed class ExtensionCatalog(IOptions<TlsOptions> tls, UpdateSigningKey 
     public IReadOnlyList<SourceInfo> Sources => [.. BuiltIn is { } own ? [own] : Array.Empty<SourceInfo>(), .. _all.Where(IsManager).Select(e => e.Package!.Manifest).Select(m => new SourceInfo(m.Id, m.Name, m.Icon, m.Always ?? [], m.SetupHint))];
     /// <summary>Bringt eine eigene Paketverwaltung mit, nicht nur eine weitere Quelle für eine vorhandene.</summary>
     private static bool IsManager(InstalledExtension e) => e.Active && e.Package!.Manifest.Kind == ExtensionPackage.PackageSourceKind;
-    public ServerInfoDto ServerInfo => new(AppInfo.Version, updateKey.PublicKeyBase64, Offers);
+    public ServerInfoDto ServerInfo => new(AppInfo.Version, updateKey.PublicKeyBase64, Offers, inventory.Minutes);
 
     /// <summary>Datei für den Download durch einen Agent, nur eingeschaltete.</summary>
     public string? FileFor(string id) => _all.Any(e => e.Active && e.State.Id == id) ? FileOf(id) : null;
@@ -162,6 +162,13 @@ public sealed class ExtensionCatalog(IOptions<TlsOptions> tls, UpdateSigningKey 
         finally { _gate.Release(); }
     }
 
+    /// <summary>Schickt die Eckdaten an alle verbundenen Agents. Wer offline ist, bekommt sie beim nächsten Verbinden.</summary>
+    public async Task PushAsync()
+    {
+        try { await hub.Clients.All.ServerInfo(ServerInfo); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogWarning("Eckdaten nicht an die Agents verteilt: {Message}", ex.Message); }
+    }
+
     private async Task SaveAsync(BastionDbContext db, IReadOnlyList<InstalledExtension> list, CancellationToken ct)
     {
         var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == Key, ct);
@@ -170,9 +177,7 @@ public sealed class ExtensionCatalog(IOptions<TlsOptions> tls, UpdateSigningKey 
         await db.SaveChangesAsync(ct);
         _all = list;
         if (Changed is null) await CleanAsync(db, ct);
-        // Wer offline ist, bekommt den Stand beim nächsten Verbinden.
-        try { await hub.Clients.All.ServerInfo(ServerInfo); }
-        catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogWarning("Änderung an den Erweiterungen nicht verteilt: {Message}", ex.Message); }
+        await PushAsync();
         if (Changed is { } changed) await changed(db, ct);
     }
 

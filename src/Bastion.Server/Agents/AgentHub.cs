@@ -262,7 +262,10 @@ public sealed class AgentHub(
         await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.LastInventoryUtc, now));
         tracker.InventoryFinished(id);
 
-        var offer = updateOffers.For(id, inventory.AgentVersion, inventory.RuntimeIdentifier);
+        // Kommt der Agent nach einem Neustart wegen eines hängenden Updates zurück, soll er es gleich noch einmal versuchen statt erst nach seiner Pause.
+        var lastUpdate = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.AgentUpdateJson).FirstOrDefaultAsync();
+        var retry = AgentUpdateStatus.StuckFor(lastUpdate, inventory.AgentVersion, now) is { RestartUtc: { } restarted } && now - restarted < TimeSpan.FromMinutes(30);
+        var offer = updateOffers.For(id, inventory.AgentVersion, inventory.RuntimeIdentifier, retry);
         if (offer is not null)
         {
             logger.LogInformation("Agent {AgentId}: Update von {Old} auf {New} angeboten", id, inventory.AgentVersion, offer.Version);
@@ -346,6 +349,8 @@ public sealed class AgentHub(
         if (!AgentUpdateStage.All.Contains(report.Stage) || !UpdateSignature.IsValidVersion(report.Version) || report.Version.Length > 64) return;
         var id = AgentId;
         var status = new AgentUpdateStatus(report.Version, report.Stage, ClipOrNull(report.Message, 500), DateTimeOffset.UtcNow);
+        var before = AgentUpdateStatus.Parse(await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.AgentUpdateJson).FirstOrDefaultAsync());
+        if (before?.Version == report.Version) status = status with { RestartUtc = before.RestartUtc };
         var json = status.ToJson();
         await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.AgentUpdateJson, json));
         logger.LogInformation("Agent {AgentId}: Update auf {Version}, Schritt {Stage}", id, report.Version, report.Stage);

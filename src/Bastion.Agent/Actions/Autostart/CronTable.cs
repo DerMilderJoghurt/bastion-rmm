@@ -57,6 +57,16 @@ internal static partial class CronTable
         return null;
     }
 
+    /// <summary>Ersetzt genau diese Zeile oder entfernt sie (null). Eine ausgeschaltete bleibt ausgeschaltet. null, wenn sie nicht mehr in der Datei steht.</summary>
+    public static string? Replace(string text, string job, bool enabled, string? next)
+    {
+        var lines = text.Split('\n').ToList();
+        var i = lines.FindIndex(l => l.TrimEnd('\r').Trim() is var line && (enabled ? line == job : line.StartsWith(Off, StringComparison.Ordinal) && line[Off.Length..].Trim() == job));
+        if (i < 0) return null;
+        if (next is null) lines.RemoveAt(i); else lines[i] = enabled ? next : Off + next;
+        return string.Join('\n', lines);
+    }
+
     /// <summary>Was die Shell bekommt. Nach einem % käme bei cron die Eingabe des Befehls, solche Zeilen startet Bastion nicht (null).</summary>
     public static string? ShellCommand(string command)
     {

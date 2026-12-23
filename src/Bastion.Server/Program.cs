@@ -78,6 +78,8 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         o.ExpireTimeSpan = TimeSpan.FromHours(12);
         o.SlidingExpiration = true;
         o.Events.OnValidatePrincipal = UserService.ValidateAsync;
+        // Die Nachfrage offener Seiten hält eine Anmeldung nicht am Leben.
+        o.Events.OnCheckSlidingExpiration = c => { if (c.Request.Path == "/api/session") c.ShouldRenew = false; return Task.CompletedTask; };
     })
     // Zwischenschritt nach richtigem Passwort, bis der zweite Faktor bestätigt ist.
     .AddCookie(UserService.TwoFactorScheme, o =>
@@ -125,6 +127,8 @@ builder.Services.AddSignalR(o =>
 }).AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new CleanTextConverter()));
 builder.Services.AddSingleton<AgentConnectionTracker>();
 builder.Services.AddSingleton<OfflineSettings>();
+builder.Services.AddSingleton<RebootRules>();
+builder.Services.AddSingleton<InventorySettings>();
 builder.Services.AddSingleton<PublicIpSettings>();
 builder.Services.AddSingleton<BitLockerKeys>();
 builder.Services.AddSingleton<BitLockerControl>();
@@ -166,6 +170,8 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<PackageTakeovers>(
 builder.Services.AddSingleton<AgentUpdateOffers>();
 builder.Services.AddSingleton<AgentRollout>();
 builder.Services.AddHostedService<AgentScheduleService>();
+builder.Services.AddSingleton<AgentRestarts>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<AgentRestarts>());
 builder.Services.AddHostedService<InterfaceAssignmentService>();
 builder.Services.AddSingleton<AgentToolCatalog>();
 builder.Services.AddSingleton<ConnectLauncher>();
@@ -211,6 +217,8 @@ await using (var scope = app.Services.CreateAsyncScope())
     await ServerTimeZone.LoadAsync(db);
     await AvailabilityLog.CloseDanglingAsync(db);
     await app.Services.GetRequiredService<OfflineSettings>().LoadAsync(db);
+    await app.Services.GetRequiredService<RebootRules>().LoadAsync(db);
+    await app.Services.GetRequiredService<InventorySettings>().LoadAsync(db);
     await app.Services.GetRequiredService<PublicIpSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<InterfaceSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Remote.RemoteRules>().LoadAsync(db);
@@ -266,8 +274,11 @@ app.Use(async (ctx, next) =>
 });
 
 app.MapHealthChecks("/healthz").AllowAnonymous();
+// Offene Seiten fragen hier, ob ihre Anmeldung noch gilt (session.js).
+app.MapGet("/api/session", (HttpContext http) => http.User.Identity?.IsAuthenticated == true ? Results.NoContent() : Results.StatusCode(StatusCodes.Status401Unauthorized)).AllowAnonymous();
 app.MapAgentEndpoints();
 app.MapInstallScripts();
+app.MapUninstallScripts();
 app.MapSearch();
 app.MapRecentDevices();
 app.MapDeviceViews();

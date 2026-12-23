@@ -13,7 +13,7 @@
             @foreach (var s in InfraSection.All.Where(s => s.Allowed(access)))
             {
                 var href = $"/infrastructure/{s.Key}";
-                <a class="@(path.Equals(href, StringComparison.OrdinalIgnoreCase) ? "active" : "")" href="@href"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@s.Icon" /></svg><span>@s.Title</span></a>
+                <a class="@((path.Equals(href, StringComparison.OrdinalIgnoreCase) || path.StartsWith(href + "/", StringComparison.OrdinalIgnoreCase)) ? "active" : "")" href="@href"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@s.Icon" /></svg><span>@s.Title</span></a>
             }
         </nav>
         <div class="admin-main">

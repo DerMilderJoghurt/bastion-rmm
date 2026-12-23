@@ -42,6 +42,7 @@ public sealed class BitLockerControl(AgentActionService actions, BitLockerKeys k
             key => InScopeAsync(async db =>
             {
                 db.BitLockerKeys.RemoveRange(db.BitLockerKeys.Where(k => k.AgentId == agentId && k.Drive == drive && k.KeyId == key.Id));
+                DeviceChanges.Queue(db, agentId, [new(DeviceChanges.BitLocker, DeviceChanges.Removed, $"Laufwerk {drive}, Schlüssel", key.Id)], DateTimeOffset.UtcNow);
                 return await db.SaveChangesAsync();
             }),
             full, test, logger);

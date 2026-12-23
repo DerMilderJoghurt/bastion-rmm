@@ -35,37 +35,41 @@
         if (all) { all.checked = picked > 0 && picked === free; all.indeterminate = picked > 0 && picked < free; all.disabled = free === 0; }
         if (run) { run.textContent = `Ausgewählte installieren (${count})`; run.disabled = count === 0; }
     }
-    function render() {
+    const cf = window.bastionFilter.attach(root.querySelector('table'), { items: matches, row, change: restart });
+    function matches() {
         const q = $('[data-wu-search]').value.trim().toLowerCase(), cls = $('[data-wu-class]').value, dev = $('[data-wu-device]').value, cat = $('[data-wu-category]').value;
-        shown = rows.filter(u => (!cls || u.class === cls) && (!dev || u.deviceId === dev) && (!cat || u.category === cat)
-            && (!q || [u.title, u.kb, u.device].some(v => (v || '').toLowerCase().includes(q)))).sort(compare);
+        return rows.filter(u => (!cls || u.class === cls) && (!dev || u.deviceId === dev) && (!cat || u.category === cat)
+            && (!q || [u.title, u.kb, u.device].some(v => (v || '').toLowerCase().includes(q))));
+    }
+    function row(u) {
+        const tr = el('tr'), sel = el('td', 'sel');
+        tr.dataset.href = `/devices/${u.deviceId}?tab=updates`;
+        if (canInstall) {
+            const cb = el('input');
+            cb.type = 'checkbox'; cb.checked = checked.has(u.key); cb.disabled = !u.online;
+            cb.setAttribute('aria-label', `${u.title} auf ${u.device} auswählen`);
+            if (!u.online) cb.title = 'Gerät ist offline';
+            cb.addEventListener('change', () => { cb.checked ? checked.add(u.key) : checked.delete(u.key); sync(); });
+            sel.append(cb);
+        }
+        const host = el('td', 'host'), link = el('a', null, u.device);
+        link.href = tr.dataset.href; host.append(link);
+        const title = el('td', 'wu-title', u.title); title.title = u.title;
+        const sev = el('td'), s = Severity[u.severity];
+        sev.append(s ? el('span', 'badge ' + s[2], s[0]) : '–');
+        const reboot = el('td');
+        reboot.append(u.reboot ? el('span', 'badge warn', 'Möglich') : '–');
+        tr.append(sel, host, el('td', null, u.class), title, el('td', 'mono', u.kb || '–'), sev, el('td', null, u.category || '–'), el('td', null, bytes(u.size)), reboot);
+        return tr;
+    }
+    function render() {
+        shown = cf.apply(matches()).sort(compare);
         page = foot.slice(shown);
         // Weggefiltertes wird abgewählt. Auswahl auf anderen Seiten bleibt und zählt am Knopf mit.
         const keys = new Set(shown.map(u => u.key));
         for (const k of [...checked]) if (!keys.has(k)) checked.delete(k);
         const body = $('[data-wu-rows]');
-        body.textContent = '';
-        for (const u of page) {
-            const tr = el('tr'), sel = el('td', 'sel');
-            tr.dataset.href = `/devices/${u.deviceId}?tab=updates`;
-            if (canInstall) {
-                const cb = el('input');
-                cb.type = 'checkbox'; cb.checked = checked.has(u.key); cb.disabled = !u.online;
-                cb.setAttribute('aria-label', `${u.title} auf ${u.device} auswählen`);
-                if (!u.online) cb.title = 'Gerät ist offline';
-                cb.addEventListener('change', () => { cb.checked ? checked.add(u.key) : checked.delete(u.key); sync(); });
-                sel.append(cb);
-            }
-            const host = el('td', 'host'), link = el('a', null, u.device);
-            link.href = tr.dataset.href; host.append(link);
-            const title = el('td', 'wu-title', u.title); title.title = u.title;
-            const sev = el('td'), s = Severity[u.severity];
-            sev.append(s ? el('span', 'badge ' + s[2], s[0]) : '–');
-            const reboot = el('td');
-            reboot.append(u.reboot ? el('span', 'badge warn', 'Möglich') : '–');
-            tr.append(sel, host, el('td', null, u.class), title, el('td', 'mono', u.kb || '–'), sev, el('td', null, u.category || '–'), el('td', null, bytes(u.size)), reboot);
-            body.append(tr);
-        }
+        body.replaceChildren(...page.map(row));
         if (!shown.length) {
             const tr = el('tr'), td = el('td', 'empty-row', rows.length ? 'Keine Treffer für diese Filter.' : 'Keine ausstehenden Windows-Updates gemeldet.');
             td.colSpan = 9; tr.append(td); body.append(tr);

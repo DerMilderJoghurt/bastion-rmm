@@ -40,7 +40,7 @@ public static class AgentProtocol
     /// <summary>Wie oft der Agent einen Heartbeat sendet.</summary>
     public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(30);
 
-    /// <summary>Wie oft der Agent sein Inventar erneut meldet.</summary>
+    /// <summary>Wie oft der Agent sein Inventar erneut meldet, solange der Server nichts anderes vorgibt (<see cref="ServerInfoDto.InventoryMinutes"/>).</summary>
     public static readonly TimeSpan InventoryInterval = TimeSpan.FromHours(1);
 }
 

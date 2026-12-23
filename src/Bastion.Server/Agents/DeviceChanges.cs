@@ -19,9 +19,9 @@ public sealed record SystemFacts(string Platform, string Description, string Ver
 /// </summary>
 public static class DeviceChanges
 {
-    public const string Software = "software", Hardware = "hardware", Users = "users", Ip = "ip", Os = "os";
+    public const string Software = "software", Hardware = "hardware", Users = "users", Ip = "ip", Os = "os", BitLocker = "bitlocker";
     public const string Added = "add", Removed = "remove", Changed = "change";
-    public static readonly IReadOnlyList<(string Key, string Label)> Areas = [(Software, "Software"), (Hardware, "Hardware"), (Users, "Benutzer"), (Ip, "IP-Adresse"), (Os, "Betriebssystem")];
+    public static readonly IReadOnlyList<(string Key, string Label)> Areas = [(Software, "Software"), (Hardware, "Hardware"), (Users, "Benutzer"), (Ip, "IP-Adresse"), (Os, "Betriebssystem"), (BitLocker, "BitLocker")];
 
     public static readonly TimeSpan Retention = TimeSpan.FromDays(365);
     /// <summary>Mehr auf einmal gibt es nur bei einem Wechsel des Betriebssystems. Der Rest steht als Anzahl dabei.</summary>
@@ -213,16 +213,21 @@ public static class DeviceChanges
     {
         if (changes.Count == 0 || agentUpdated && changes.Count > SuspiciousAfterUpdate) return;
         if (changes.Count > MaxAtOnce) changes = [.. changes.Take(MaxAtOnce), new(changes[0].Area, Changed, $"und {changes.Count - MaxAtOnce} weitere Änderungen")];
-        db.DeviceChanges.AddRange(changes.Select(c => new DeviceChangeEntity
-        {
-            AgentId = agentId, AtUtc = at, Area = c.Area, Kind = c.Kind, Name = Clip(c.Name)!, Before = Clip(c.Before), After = Clip(c.After),
-        }));
+        Queue(db, agentId, changes, at);
         await db.SaveChangesAsync(ct);
         db.ChangeTracker.Clear();
     }
 
+    /// <summary>Merkt Änderungen zum Speichern vor, damit sie zusammen mit dem neuen Stand in die Datenbank kommen.</summary>
+    internal static void Queue(BastionDbContext db, Guid agentId, IReadOnlyList<DeviceChange> changes, DateTimeOffset at)
+        => db.DeviceChanges.AddRange(changes.Select(c => new DeviceChangeEntity
+        {
+            AgentId = agentId, AtUtc = at, Area = c.Area, Kind = c.Kind, Name = Clip(c.Name)!, Before = Clip(c.Before), After = Clip(c.After),
+        }));
+
+    /// <summary>Was mit den BitLocker-Schlüsseln war, zählt auch nach Jahren noch.</summary>
     public static Task<int> PruneAsync(BastionDbContext db, DateTimeOffset now)
-        => db.DeviceChanges.Where(c => c.AtUtc < now - Retention).ExecuteDeleteAsync();
+        => db.DeviceChanges.Where(c => c.AtUtc < now - Retention && c.Area != BitLocker).ExecuteDeleteAsync();
 
     private static string? Text(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
     private static string? Join(params string?[] parts) => Text(string.Join(' ', parts.Select(Text).OfType<string>()));

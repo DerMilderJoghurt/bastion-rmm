@@ -23,11 +23,13 @@
 
     // Was Winget schon aktuell hält, steht nur auf Wunsch in der Liste. Ein laufender Auftrag bleibt immer sichtbar.
     const shown = r => r.devices.filter(d => (!customer.value || d.customerId === customer.value) && (elsewhere.checked || !d.elsewhere || d.status));
-    const rows = () => {
+    const matches = () => {
         const q = search.value.trim().toLowerCase();
         return view.rows.filter(r => (state.value === '' ? r.state !== 'rejected' : state.value === 'sure' ? usable(r) : r.state === state.value)
             && (!q || r.name.toLowerCase().includes(q) || r.package.includes(q)) && shown(r).length);
     };
+    // Auswahl und „Übernehmen“ gelten nur für das, was der Filter zeigt.
+    const rows = () => matches().filter(cf.pass);
     const picked = r => shown(r).filter(d => free(d) && chosen.get(id(r))?.has(d.id));
     function pick(r, list, on) {
         const set = chosen.get(id(r)) || new Set();
@@ -35,8 +37,10 @@
         chosen.set(id(r), set);
     }
 
+    const cf = window.bastionFilter.attach($('[data-take-rows]').closest('table'), { items: matches, row: line, change: () => render() });
     function render() {
-        const list = rows(), body = $('[data-take-rows]'), pos = body.closest('.table-scroll').scrollTop;
+        cf.refresh();
+        const list = cf.apply(matches()), body = $('[data-take-rows]'), pos = body.closest('.table-scroll').scrollTop;
         body.replaceChildren(...list.flatMap(r => expanded.has(id(r)) ? [line(r), detail(r)] : [line(r)]));
         if (!list.length) {
             const td = el('td', 'muted', view.rows.length ? 'Keine Treffer für diese Filter.' : 'Noch nichts zum Übernehmen. Die Geräte vergleichen ihre Programme alle 12 Stunden. Chocolatey muss dafür auf dem Gerät eingerichtet sein.');
@@ -87,6 +91,7 @@
             else act.append(button('Zurücknehmen', 'button ghost small', () => decide(r, null)));
         }
         const shownVersions = el('td', 'mono fine', versions.slice(0, 3).join(', ') + (versions.length > 3 ? ` und ${versions.length - 3} weitere` : ''));
+        name.dataset.filter = r.name; count.dataset.filter = devices(list.length); shownVersions.dataset.filter = versions.join('\n');
         tr.append(sel, name, shownVersions, el('td', 'mono fine', r.latest || '–'), count, fit, act);
         return tr;
     }

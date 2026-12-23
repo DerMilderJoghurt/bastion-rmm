@@ -66,10 +66,34 @@
     }
     const oldKey = v => {
         const box = el('section', 'bl-volume'), head = el('div', 'bl-head');
-        head.append(el('strong', null, v.drive), el('span', 'muted', v.label || ''), el('span', 'badge', 'Älterer Schlüssel'));
+        head.append(el('strong', null, v.drive), el('span', 'muted', v.label || ''), el('span', 'badge', 'Früherer Schlüssel'));
+        if (can.manage) {
+            const b = el('button', 'button ghost small danger', 'Löschen'); b.type = 'button';
+            b.addEventListener('click', async () => {
+                if (!await window.bastionConfirm(`Laufwerk ${v.drive}, Schlüssel-ID ${v.keyId}. Lässt sich mit diesem Schlüssel noch etwas entsperren, zum Beispiel ein altes Image oder eine ausgebaute Festplatte, ist das danach nicht mehr möglich. Das Löschen lässt sich nicht rückgängig machen.`, { title: 'Früheren Schlüssel löschen?', ok: 'Löschen', danger: true })) return;
+                try { toast((await post('BitLockerForget', { key: v.id })).message, 'ok'); await stored(run); } catch (e) { toast(e.message, 'error'); }
+            });
+            head.append(b);
+        }
         box.append(head, keyLine(v));
         return box;
     };
+
+    // ---- Verlauf ----
+    // Nennt nur die Kennung, nie den Schlüssel.
+    function history(items) {
+        const Kinds = { add: ['Neu', 'ok'], remove: ['Entfernt', 'bad'], change: ['Geändert', 'info'] };
+        const wrap = el('div', 'table-scroll bl-history'), table = el('table', 'devices live-table'), head = el('tr'), body = el('tbody'), thead = el('thead');
+        head.append(...['Bemerkt', 'Was', 'Laufwerk', 'Vorher', 'Nachher'].map(t => el('th', null, t)));
+        for (const h of items) {
+            const tr = el('tr'), what = el('td'), [label, tone] = Kinds[h.kind] ?? [h.kind, ''];
+            what.append(el('span', 'badge ' + tone, label));
+            tr.append(el('td', 'nowrap', date(h.at)), what, el('td', null, h.name.replace(/^Laufwerk /, '')), el('td', 'muted mono fine', h.before || '–'), el('td', 'mono fine', h.after || '–'));
+            body.append(tr);
+        }
+        thead.append(head); table.append(thead, body); wrap.append(table);
+        return wrap;
+    }
 
     // ---- Laufwerk ----
     // Schlüssel, Stand und Rückfrage sind getrennte Teile: Die laufende Abfrage erneuert nur den Stand.
@@ -217,9 +241,11 @@
             if (before !== JSON.stringify(rows.map(r => [r.id, r.hasKey])) || !c.rows.length) c.setKeys(rows);
             c.show(c.live);
         }
-        list.querySelector('.bl-old')?.remove();
+        const opened = [...list.querySelectorAll('.bl-old[open]')].map(d => d.dataset.part);
+        list.querySelectorAll('.bl-old').forEach(d => d.remove());
         const old = can.keys ? data.volumes.filter(v => !v.current && v.hasKey) : [];
-        if (old.length) { const d = el('details', 'bl-old'); d.append(el('summary', null, `Ältere Schlüssel (${old.length})`), ...old.map(oldKey)); list.append(d); }
+        if (old.length) { const d = el('details', 'bl-old'); d.dataset.part = 'keys'; d.open = opened.includes('keys'); d.append(el('summary', null, `Frühere Schlüssel (${old.length})`), ...old.map(oldKey)); list.append(d); }
+        if (data.history.length) { const d = el('details', 'bl-old'); d.dataset.part = 'history'; d.open = opened.includes('history'); d.append(el('summary', null, `Verlauf (${data.history.length})`), history(data.history)); list.append(d); }
         return data;
     }
     async function live(mine) {

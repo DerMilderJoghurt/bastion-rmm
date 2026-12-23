@@ -9,13 +9,14 @@ using System.Text.Json;
 namespace Bastion.Server.Users;
 
 /// <summary>
-/// Schlanke WebAuthn-Prüfung (Passkeys und Sicherheitsschlüssel) für den zweiten Faktor. Attestierung wird
+/// Schlanke WebAuthn-Prüfung (Passkeys und Sicherheitsschlüssel) für den zweiten Faktor und für die Anmeldung ohne Kennwort. Attestierung wird
 /// nicht ausgewertet („none“): Bastion vertraut dem Schlüssel, den der angemeldete Benutzer selbst hinzufügt.
 /// Unterstützt ES256, EdDSA und RS256.
 /// </summary>
 public sealed class WebAuthn(TimeProvider time)
 {
     public const string RpName = "Bastion RMM";
+    private const int MaxPending = 20_000;
     private static readonly TimeSpan ChallengeLifetime = TimeSpan.FromMinutes(3);
 
     private sealed record Pending(byte[] Challenge, Guid UserId, string Kind, string RpId, DateTimeOffset ExpiresUtc);
@@ -55,6 +56,15 @@ public sealed class WebAuthn(TimeProvider time)
         return (requestId, options);
     }
 
+    /// <summary>Anmeldung nur mit Passkey (ab 0.68.8): Wer es ist, sagt erst die Antwort. Der Passkey ersetzt Kennwort und zweiten Faktor und muss die Person deshalb selbst prüfen.</summary>
+    public (string RequestId, object Options)? BeginLogin(string rpId)
+    {
+        // Das darf jeder ohne Anmeldung, deshalb wächst die Liste nicht unbegrenzt.
+        if (_pending.Count >= MaxPending) return null;
+        var (requestId, challenge) = Start(Guid.Empty, "login", rpId);
+        return (requestId, new { challenge = B64(challenge), rpId, timeout = (int)ChallengeLifetime.TotalMilliseconds, userVerification = "required", allowCredentials = Array.Empty<object>() });
+    }
+
     /// <summary>Prüft die Antwort von <c>navigator.credentials.create</c>.</summary>
     public Registered? FinishRegistration(string? requestId, Guid userId, string? clientDataJson, string? attestationObject, Func<string, bool> originAllowed)
     {
@@ -81,9 +91,16 @@ public sealed class WebAuthn(TimeProvider time)
     /// <summary>Prüft die Antwort von <c>navigator.credentials.get</c>. Gibt den neuen Zählerstand zurück.</summary>
     public long? FinishAssertion(string? requestId, Guid userId, byte[] publicKey, long storedSignCount,
         string? clientDataJson, string? authenticatorData, string? signature, Func<string, bool> originAllowed)
+        => Take(requestId, userId, "assert") is { } pending ? Verify(pending, publicKey, storedSignCount, clientDataJson, authenticatorData, signature, originAllowed)?.SignCount : null;
+
+    /// <summary>Prüft eine Anmeldung nur mit Passkey. <c>Verified</c> = der Passkey hat die Person selbst geprüft (PIN, Fingerabdruck, Gesicht); ohne das darf niemand hinein.</summary>
+    public (long SignCount, bool Verified)? FinishLogin(string? requestId, byte[] publicKey, long storedSignCount,
+        string? clientDataJson, string? authenticatorData, string? signature, Func<string, bool> originAllowed)
+        => Take(requestId, Guid.Empty, "login") is { } pending ? Verify(pending, publicKey, storedSignCount, clientDataJson, authenticatorData, signature, originAllowed) : null;
+
+    private static (long SignCount, bool Verified)? Verify(Pending pending, byte[] publicKey, long storedSignCount,
+        string? clientDataJson, string? authenticatorData, string? signature, Func<string, bool> originAllowed)
     {
-        var pending = Take(requestId, userId, "assert");
-        if (pending is null) return null;
         try
         {
             var clientData = FromB64(clientDataJson);
@@ -99,7 +116,7 @@ public sealed class WebAuthn(TimeProvider time)
             // Zähler, der nicht steigt, deutet auf einen geklonten Schlüssel hin (0 = Gerät zählt nicht).
             if (parsed.SignCount != 0 || storedSignCount != 0)
                 if (parsed.SignCount <= storedSignCount) return null;
-            return parsed.SignCount;
+            return (parsed.SignCount, parsed.UserVerified);
         }
         catch (Exception ex) when (ex is FormatException or CborContentException or InvalidOperationException or JsonException or ArgumentException or CryptographicException)
         {

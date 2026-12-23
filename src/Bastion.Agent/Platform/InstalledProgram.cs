@@ -63,7 +63,7 @@ public static class InstalledProgram
     }
 
     /// <summary>
-    /// „Deinstallieren“ in den Windows-Einstellungen: fragt nach, holt bei Bedarf Administratorrechte und entfernt Dienst und Daten.
+    /// „Deinstallieren“ in den Windows-Einstellungen: fragt nach, holt bei Bedarf Administratorrechte und entfernt den Agent restlos.
     /// Ohne Bildschirm (Dienst, Skript als SYSTEM) entfällt die Rückfrage, dort könnte niemand antworten.
     /// </summary>
     public static int RunUninstall(string dataDirectory, bool quiet = false)
@@ -81,7 +81,7 @@ public static class InstalledProgram
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Console.Error.WriteLine(ex.Message); }
         // In den Temp-Ordner von Windows, nicht in den des Benutzers: Dort könnte ein anderes Programm das Skript vor dem Start austauschen.
         var temp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp");
-        Uninstall.AgentUninstaller.StartWindowsScript(Path.GetDirectoryName(exe)!, dataDirectory, temp, keepIdentity: true);
+        Uninstall.AgentUninstaller.StartWindowsScript(Path.GetDirectoryName(exe)!, dataDirectory, temp);
         return 0;
     }
 }

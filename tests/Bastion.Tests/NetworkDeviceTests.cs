@@ -268,7 +268,7 @@ public class NetworkDeviceTests
     {
         var root = AppContext.BaseDirectory;
         while (!Directory.Exists(Path.Combine(root, "packaging"))) root = Path.GetDirectoryName(root) ?? throw new DirectoryNotFoundException("packaging");
-        foreach (var (file, stop) in new[] { ("linux/uninstall.sh", "systemctl disable"), ("macos/uninstall.sh", "launchctl bootout"), ("windows/uninstall.ps1", "Stop-Service") })
+        foreach (var (file, stop) in new[] { ("linux/uninstall.sh", "\n    stop_service"), ("macos/uninstall.sh", "\n    stop_service"), ("windows/uninstall.ps1", "sc.exe stop") })
         {
             var script = File.ReadAllText(Path.Combine(root, "packaging", file));
             var marker = script.IndexOf(AgentUninstaller.LocalMarker + "'", StringComparison.Ordinal) is >= 0 and var a ? a : script.IndexOf("/" + AgentUninstaller.LocalMarker, StringComparison.Ordinal);

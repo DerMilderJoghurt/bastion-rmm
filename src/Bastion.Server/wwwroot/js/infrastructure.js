@@ -77,11 +77,13 @@
         if (s && typeof s === 'object') {
             if (s.f && typeof s.f === 'object') next.f = { ...s.f };
             if (typeof s.sort === 'string' && (grouped ? Group.some(g => g[0] === s.sort) : Cols.has(s.sort) || s.sort.startsWith('cf:'))) { next.sort = s.sort; next.desc = !!s.desc; }
-            if (s.cols && typeof s.cols === 'object') for (const [k, v] of Object.entries(s.cols)) if (Array.isArray(v) && v.length) next.cols[k] = v;
+            if (s.cols && typeof s.cols === 'object') for (const [k, v] of Object.entries(s.cols)) if (Array.isArray(v) && v.length) { if (!grouped || Group.some(g => g[0] === k)) next.cols[k] = v; }
         }
         state = next;
     }
     try { take(JSON.parse(localStorage.getItem(StateKey))); } catch { }
+    const link = bastionFilter.shared(state.cols);
+    if (link) take({ cols: link });
     const save = () => { try { localStorage.setItem(StateKey, JSON.stringify(state)); } catch { } };
     const fields = [...root.querySelectorAll('[data-f]')];
     function fillForm() {
@@ -95,13 +97,20 @@
     const f = k => state.f[k] || '';
     const query = extra => new URLSearchParams(Object.entries({ customer: f('customer'), tag: f('tag'), ...(grouped ? { platform: f('platform') } : {}), ...extra }).filter(([, v]) => v !== '' && v != null));
     const get = async (handler, params) => {
-        const r = await fetch(`/infrastructure/${section}?handler=${handler}&${params}`, { headers: { Accept: 'application/json' } });
+        // Viele gewählte Werte passen nicht in eine Adresse.
+        const long = String(params).length > 2000, headers = { Accept: 'application/json' };
+        const r = await fetch(`/infrastructure/${section}?handler=${handler}${long ? '' : '&' + params}`, long ? { method: 'POST', headers: { ...headers, RequestVerificationToken: token }, body: params } : { headers });
         if (!r.ok) throw new Error(String(r.status));
         return r.json();
     };
 
     // ---- Tabelle ----
-    const head = $('[data-inf-head]'), body = $('[data-inf-rows]'), pop = $('[data-col-filter]');
+    const head = $('[data-inf-head]'), body = $('[data-inf-rows]');
+    const colFilter = bastionFilter.columns({
+        table: head.closest('table'), cols: () => state.cols, items: () => rows.filter(matches), label: k => grouped ? Group.find(g => g[0] === k)[1] : Cols.get(k).label,
+        value: text, change: () => { page = 1; save(); grouped ? load() : render(); },
+        load: grouped ? async k => (await get('Values', groupQuery({ col: k }))).map(([v, n]) => [v === '' ? bastionFilter.Empty : v, n, k === 'kind' ? KindText[v] || v : undefined]) : null,
+    });
     const width = () => head.children.length;
     function buildHead() {
         head.textContent = '';
@@ -115,12 +124,7 @@
             b.append(el('span', null, label));
             b.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10l4-4 4 4M8 14l4 4 4-4" /></svg>');
             th.append(b);
-            if (!grouped && Cols.get(k).filter) {
-                const flt = button('th-filter', null, e => { e.stopPropagation(); columnFilter(th, k); });
-                flt.setAttribute('aria-label', `${label} filtern`); flt.dataset.tip = 'Filtern';
-                flt.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8z" /></svg>';
-                th.append(flt);
-            }
+            th.append(colFilter.button(k));
             head.append(th);
         }
         if (section === 'bitlocker') head.append(el('th', 'inf-act'));
@@ -130,7 +134,6 @@
             const on = th.dataset.col === state.sort;
             th.classList.toggle('sorted', on); th.dataset.dir = state.desc ? 'desc' : 'asc';
             if (on) th.setAttribute('aria-sort', state.desc ? 'descending' : 'ascending'); else th.removeAttribute('aria-sort');
-            th.classList.toggle('filtered', !!state.cols[th.dataset.col]?.length);
         });
     }
     function message(t) { const tr = el('tr'), td = el('td', 'empty-row', t); td.colSpan = width(); tr.append(td); body.replaceChildren(tr); }
@@ -147,7 +150,7 @@
     }
 
     // ---- Programme, Dienste, Rollen ----
-    const groupQuery = extra => query({ q: f('q'), sub: f('sub'), sort: state.sort, desc: state.desc, ...extra });
+    const groupQuery = extra => query({ q: f('q'), sub: f('sub'), sort: state.sort, desc: state.desc, cols: Object.keys(state.cols).length ? JSON.stringify(state.cols) : '', ...extra });
     const idOf = g => (g.key + '\n' + (section === 'software' ? g.sub : '')).toLowerCase();
     let run = 0;
     async function load() {
@@ -167,9 +170,10 @@
             if (!data.items.length && page > 1) { page = 1; return load(); }
         } catch { if (mine === run) { message('Die Liste konnte nicht geladen werden.'); footer(0, 0); } return; }
         finally { if (mine === run) body.classList.remove('inf-busy'); }
-        if (!data.items.length) message(f('q') || f('sub') || f('customer') || f('tag') || f('platform') ? 'Nichts gefunden für diese Filter.' : 'Noch nichts im Inventar.');
+        if (!data.items.length) message(f('q') || f('sub') || f('customer') || f('tag') || f('platform') || Object.keys(state.cols).length ? 'Nichts gefunden für diese Filter.' : 'Noch nichts im Inventar.');
         else body.replaceChildren(...data.items.flatMap(groupRow));
         footer(data.total, data.items.length);
+        colFilter.draw(data.total, null);
     }
     function groupRow(g) {
         const tr = el('tr', 'inf-group'), id = idOf(g);
@@ -218,17 +222,17 @@
         const thead = el('thead'), hr = el('tr'); hr.append(...titles.map(t => el('th', null, t))); thead.append(hr);
         table.append(thead, tbody); box.append(table); cell.replaceChildren(box);
         const foot = window.bastionPaging.footerAfter(table, 'infra-devices', () => render());
-        function render() {
-            tbody.replaceChildren(...foot.slice(version == null ? list : list.filter(d => d.text === version)).map(d => {
-                const tr = el('tr'), a = el('a', 'plain', d.name), first = el('td'); a.href = `/devices/${d.id}`; first.append(a); tr.append(first);
-                if (section === 'software') tr.append(el('td', d.customer ? '' : 'muted', d.customer || 'Nicht zugeordnet'), el('td', d.site ? '' : 'muted', d.site || '–'), el('td', 'mono', d.text || '–'), el('td', d.more ? '' : 'muted', day(d.more)));
-                else tr.append(el('td', null, place(d)));
-                if (section === 'services') {
-                    const st = el('td'); st.append(el('span', 'badge ' + ({ running: 'ok', failed: 'bad' }[d.text] || ''), StatusText[d.text] || d.text || '–'));
-                    tr.append(st, el('td', null, StartText[d.more] || d.more || '–'));
-                }
-                return tr;
-            }));
+        const cf = window.bastionFilter.attach(table, { items: () => version == null ? list : list.filter(d => d.text === version), row: line, change: () => { foot.reset(); render(); } });
+        function render() { tbody.replaceChildren(...foot.slice(cf.apply(version == null ? list : list.filter(d => d.text === version))).map(line)); }
+        function line(d) {
+            const tr = el('tr'), a = el('a', 'plain', d.name), first = el('td'); a.href = `/devices/${d.id}`; first.append(a); tr.append(first);
+            if (section === 'software') tr.append(el('td', d.customer ? '' : 'muted', d.customer || 'Nicht zugeordnet'), el('td', d.site ? '' : 'muted', d.site || '–'), el('td', 'mono', d.text || '–'), el('td', d.more ? '' : 'muted', day(d.more)));
+            else tr.append(el('td', null, place(d)));
+            if (section === 'services') {
+                const st = el('td'); st.append(el('span', 'badge ' + ({ running: 'ok', failed: 'bad' }[d.text] || ''), StatusText[d.text] || d.text || '–'));
+                tr.append(st, el('td', null, StartText[d.more] || d.more || '–'));
+            }
+            return tr;
         }
         render();
     }
@@ -246,7 +250,7 @@
         buildHead();
     }
     const has = (value, q) => String(value ?? '').toLowerCase().includes(q.trim().toLowerCase());
-    function passes(r, skip) {
+    function matches(r) {
         const v = r.values;
         if (f('q') && ![r.name, ...(section === 'hardware' ? [v.serial] : section === 'network' ? [v.ip, v.mac, v.publicIp] : section === 'rustdesk' ? [v.id, String(v.id ?? '').replace(/\s/g, '')] : [])].some(x => has(x, f('q')))) return false;
         if (f('ram')) {
@@ -257,12 +261,11 @@
         if (f('gpu') && !has(v.gpu, f('gpu'))) return false;
         for (const k of ['manufacturer', 'virtual', 'protection', 'key', 'access', 'password']) if (f(k) && v[k] !== f(k)) return false;
         if (f('class') && (f('class') === 'Laptop' ? !r.laptop : v.class !== f('class'))) return false;
-        for (const [k, values] of Object.entries(state.cols)) if (k !== skip && columns.includes(k) && !values.includes(text(r, k))) return false;
         return true;
     }
     function filtered() {
         const k = state.sort, dir = state.desc ? -1 : 1;
-        return rows.filter(r => passes(r)).sort((a, b) => {
+        return rows.filter(r => matches(r) && colFilter.pass(r)).sort((a, b) => {
             const x = sortValue(a, k), y = sortValue(b, k);
             // Fehlende Angaben stehen immer unten.
             const c = x == null || y == null ? (x == null) - (y == null) : (typeof x === 'string' ? x.localeCompare(y, 'de', { numeric: true }) : x - y || 0) * dir;
@@ -278,7 +281,10 @@
             maker.value = f('manufacturer');
         }
         marks();
+        // Spalten, die gerade nicht zu sehen sind, filtern auch nicht.
+        for (const k of Object.keys(state.cols)) if (k !== 'name' && !columns.includes(k)) delete state.cols[k];
         const list = filtered(), size = Number(per.value);
+        colFilter.draw(list.length, rows.filter(matches).length);
         page = Math.min(page, Math.max(1, Math.ceil(list.length / size)));
         const part = list.slice((page - 1) * size, page * size);
         if (!part.length) message(rows.length ? 'Keine Geräte für diese Filter.' : section === 'bitlocker' ? 'Keine Windows-Geräte.' : section === 'rustdesk' ? 'Auf keinem Gerät ist RustDesk installiert.' : 'Keine Geräte.');
@@ -361,32 +367,6 @@
         }
         return tr;
     }
-    function columnFilter(th, k) {
-        if (!pop.hidden && pop.dataset.col === k) { pop.hidden = true; return; }
-        const counts = new Map();
-        for (const r of rows.filter(r => passes(r, k))) { const v = text(r, k); counts.set(v, (counts.get(v) || 0) + 1); }
-        const chosen = new Set(state.cols[k] || []);
-        for (const v of chosen) if (!counts.has(v)) counts.set(v, 0);
-        const search = el('input', 'col-filter-q'); search.type = 'search'; search.placeholder = 'Werte filtern';
-        const list = el('div', 'col-filter-list');
-        const set = () => { if (chosen.size) state.cols[k] = [...chosen]; else delete state.cols[k]; page = 1; save(); render(); };
-        for (const v of [...counts.keys()].sort((a, b) => a.localeCompare(b, 'de', { numeric: true }))) {
-            const l = el('label', 'check'), cb = el('input'); cb.type = 'checkbox'; cb.checked = chosen.has(v);
-            cb.addEventListener('change', () => { cb.checked ? chosen.add(v) : chosen.delete(v); set(); });
-            l.append(cb, el('span', null, v), el('span', 'muted', String(counts.get(v)))); list.append(l);
-        }
-        search.addEventListener('input', () => list.querySelectorAll('label').forEach(l => l.hidden = !has(l.textContent, search.value)));
-        const foot = el('div', 'col-filter-foot');
-        foot.append(button('button ghost small', 'Zurücksetzen', () => { chosen.clear(); set(); pop.hidden = true; }));
-        pop.replaceChildren(search, list, foot); pop.dataset.col = k;
-        const box = th.getBoundingClientRect();
-        pop.style.left = Math.max(8, Math.min(box.left + scrollX, scrollX + innerWidth - 270)) + 'px';
-        pop.style.top = box.bottom + scrollY + 4 + 'px';
-        pop.hidden = false; search.focus();
-    }
-    document.addEventListener('click', e => { if (!pop.hidden && !pop.contains(e.target) && !e.target.closest('.th-filter')) pop.hidden = true; });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') pop.hidden = true; });
-
     // ---- Filter und Vorlagen ----
     // Kunde und Tag schränkt immer der Server ein, alles andere bei Hardware, BitLocker und Netzwerk der Browser.
     const changed = k => { page = 1; save(); grouped || k === 'customer' || k === 'tag' ? load() : render(); };

@@ -97,6 +97,11 @@ jobs:
             echo
             echo "Bastion holt diese Version selbst ab und zeigt sie unter Einstellungen, Agent-Version. Dort erst an Testgeräten ausprobieren, dann freigeben."
           } > notes.md
+          # Skripte, die den Agent restlos entfernen, auch ohne erreichbaren Server.
+          cp packaging/windows/uninstall.ps1 out/bastion-uninstall-windows.ps1
+          cp packaging/linux/uninstall.sh out/bastion-uninstall-linux.sh
+          cp packaging/macos/uninstall.sh out/bastion-uninstall-macos.sh
           # Nicht „latest“: Das bleibt das Release des Servers.
           gh release create "agent-v$VERSION" "out/bastion-agent-$VERSION.zip" "out/bastion-agent-$VERSION.json" \
+            out/bastion-uninstall-windows.ps1 out/bastion-uninstall-linux.sh out/bastion-uninstall-macos.sh \
             --target "$GITHUB_SHA" --title "Agent $VERSION" --notes-file notes.md --latest=false

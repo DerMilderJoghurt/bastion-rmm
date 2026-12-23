@@ -28,6 +28,9 @@ public sealed class RemoteSession(Guid id, Guid agentId, string requestedBy, Dat
     internal TaskCompletionSource<WebSocket> Viewer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal TaskCompletionSource<WebSocket> Agent { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    /// <summary>Statt eines Browsers spricht der Server selbst mit dem Agent (ab 0.68.8, <see cref="Updates.AgentRestarts"/>).</summary>
+    internal Func<WebSocket, Task>? Handler { get; set; }
+
     /// <summary>Wird ausgelöst, sobald eine Seite die Verbindung beendet. Dann endet auch die andere.</summary>
     internal CancellationTokenSource Ended { get; } = new();
 
@@ -76,6 +79,13 @@ public sealed class RemoteSessionStore(TimeProvider time)
     {
         _sessions.TryRemove(new KeyValuePair<Guid, RemoteSession>(session.Id, session));
         try { session.Ended.Cancel(); } catch (ObjectDisposedException) { }
+    }
+
+    /// <summary>Arbeitet gerade jemand über Fernwartung, Shell, Dateien oder Tunnel auf dem Gerät?</summary>
+    public bool HasActive(Guid agentId)
+    {
+        Cleanup();
+        return _sessions.Values.Any(s => s.AgentId == agentId);
     }
 
     public int Count => _sessions.Count;

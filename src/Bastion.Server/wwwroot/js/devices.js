@@ -11,6 +11,8 @@
     const selected = new Set();
     const Default = () => ({ quick: [], q: '', tag: '', sort: 'status', dir: 1, page: 1, cols: {} });
     let state = Object.assign(Default(), load(StateKey) || {});
+    const link = bastionFilter.shared(state.cols);
+    if (link) state = Object.assign(Default(), { cols: link });
     let tile = null; // Geräte hinter einer Kachel im Cockpit, siehe unten
 
     function load(key) { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } }
@@ -69,6 +71,8 @@
         workstation: r => r.class === 'Workstation', server: r => r.class === 'Server', network: r => !!r.net, online: r => r.online,
         fault: r => !!r.state?.fault, warning: r => !!r.state?.warning, problems: problem, maintenance: r => r.maintenance, updates: r => r.updates > 0, offline: r => !r.online && r.state?.key !== 'unknown',
     };
+    // Ein eigenes Feld, das es nicht mehr gibt, darf nicht unsichtbar weiterfiltern.
+    for (const k of Object.keys(state.cols)) if (!text[k]) delete state.cols[k];
     const Classes = ['workstation', 'server', 'network'];
     // Sprung aus dem Cockpit: /?quick=server,offline setzt nur diese Schnellfilter.
     const fromUrl = new URLSearchParams(location.search).get('quick');
@@ -84,17 +88,18 @@
     if (tile) state = Default();
     const dropTile = () => { tile = null; history.replaceState(null, '', location.pathname); };
 
-    function passes(r, skipCol) {
+    const colFilter = bastionFilter.columns({
+        table: $('[data-dev-head]').closest('table'), cols: () => state.cols, items: () => rows.filter(matches), label: k => k === 'name' ? 'Name' : Cols.get(k).label,
+        value: (r, k) => k === 'tags' ? r.tags.length ? r.tags : '' : text[k]?.(r), change: () => { state.page = 1; save(); render(); },
+    });
+    /** Alles außer den Filtern in den Spaltenköpfen. */
+    function matches(r) {
         if (tile && !tile.ids.has(r.id)) return false;
         // Mehrere Klassen gelten zusammen als „eine davon“, alle anderen Filter müssen zutreffen.
         const classes = Classes.filter(q => state.quick.includes(q));
         if (classes.length && !classes.some(q => Quick[q](r))) return false;
         for (const q of state.quick) if (!Classes.includes(q) && Object.hasOwn(Quick, q) && !Quick[q](r)) return false;
         if (state.tag && !r.tags.some(t => t.toLowerCase() === state.tag.toLowerCase())) return false;
-        for (const [col, values] of Object.entries(state.cols)) {
-            if (col === skipCol || !values?.length) continue;
-            if (text[col] && !values.includes(text[col](r))) return false;
-        }
         if (state.q) {
             const q = state.q.toLowerCase();
             const hay = [r.name, ...r.tags, r.publicIp, r.net?.kind, ...columns.map(k => text[k]?.(r))].filter(Boolean).join(' ').toLowerCase();
@@ -104,7 +109,7 @@
     }
     function filtered() {
         const key = sortKey[state.sort] || (r => (text[state.sort] || text.name)(r).toLowerCase());
-        return rows.filter(r => passes(r)).sort((a, b) => {
+        return rows.filter(r => matches(r) && colFilter.pass(r)).sort((a, b) => {
             const x = key(a), y = key(b);
             return (x < y ? -1 : x > y ? 1 : a.name.localeCompare(b.name, 'de', { sensitivity: 'base' })) * state.dir;
         });
@@ -133,8 +138,8 @@
         document.querySelectorAll('th[data-col]').forEach(th => {
             th.classList.toggle('sorted', th.dataset.col === state.sort);
             th.dataset.dir = state.dir > 0 ? 'asc' : 'desc';
-            th.classList.toggle('filtered', !!state.cols[th.dataset.col]?.length);
         });
+        colFilter.draw(list.length, rows.filter(matches).length);
         const per = perPage();
         const pages = Math.max(1, Math.ceil(list.length / per));
         state.page = Math.min(Math.max(1, state.page), pages);
@@ -201,7 +206,15 @@
                 const td = el('td'); const av = el('span', 'badge mono' + (r.outdated ? ' warn' : ''), r.agent || '–');
                 if (r.outdated) av.dataset.tip = 'Agent veraltet'; td.append(av);
                 if (r.updates > 0) { const u = el('span', 'badge upd', `↑ ${r.updates}`); u.dataset.tip = `${r.updates} Update${r.updates === 1 ? '' : 's'} ausstehend`; td.append(' ', u); }
-                if (r.problems > 0) { const p = el('span', 'badge bad', `${r.problems} Problem${r.problems === 1 ? '' : 'e'}`); p.dataset.tip = 'Wiederholte Fehler im Agent, Details auf der Geräteseite'; td.append(' ', p); }
+                if (r.x?.updateStuck) { const s = el('span', 'badge bad', 'Update hängt'); s.dataset.tip = r.x.updateStuck; td.append(' ', s); }
+                const problems = r.problems - (r.x?.updateStuck ? 1 : 0);
+                if (problems > 0) { const p = el('span', 'badge bad', `${problems} Problem${problems === 1 ? '' : 'e'}`); p.dataset.tip = 'Wiederholte Fehler im Agent, Details auf der Geräteseite'; td.append(' ', p); }
+                return td;
+            }
+            case 'reboot': {
+                const v = text.reboot(r), td = el('td', v === 'Ja' ? '' : 'muted', v === 'Ja' ? null : v);
+                if (v === 'Ja') td.append(el('span', 'badge reboot-badge', 'Ja'));
+                if (r.x?.rebootWhy) (td.firstElementChild || td).dataset.tip = r.x.rebootWhy;
                 return td;
             }
             case 'seen': return el('td', 'nowrap', text.seen(r));
@@ -236,58 +249,22 @@
         run.querySelectorAll('[data-run]').forEach(b => b.disabled = !can[{ inventory: 'inventory', agentupdate: 'agentupdate', restart: 'power', shutdown: 'power', rdinstall: 'rustdesk', rdremove: 'rustdesk' }[b.dataset.run]]);
     }
 
-    // Spaltenfilter: Werte der Spalte unter den übrigen Filtern, als Liste mit Kästchen.
-    const pop = $('[data-col-filter]');
-    function openColFilter(th) {
-        const col = th.dataset.col;
-        if (!pop.hidden && pop.dataset.col === col) { pop.hidden = true; return; }
-        const counts = new Map();
-        for (const r of rows.filter(r => passes(r, col))) { const v = text[col](r); counts.set(v, (counts.get(v) || 0) + 1); }
-        const current = new Set(state.cols[col] || []);
-        pop.textContent = ''; pop.dataset.col = col;
-        const search = el('input'); search.type = 'search'; search.placeholder = 'Werte filtern'; search.className = 'col-filter-q';
-        const list = el('div', 'col-filter-list');
-        const values = [...counts.keys()].sort((a, b) => a.localeCompare(b, 'de', { numeric: true }));
-        for (const v of values) {
-            const l = el('label', 'check'); const cb = el('input'); cb.type = 'checkbox'; cb.value = v; cb.checked = current.has(v);
-            cb.addEventListener('change', () => { cb.checked ? current.add(v) : current.delete(v); state.cols[col] = [...current]; state.page = 1; save(); render(); });
-            l.append(cb, el('span', null, v), el('span', 'muted', String(counts.get(v)))); list.append(l);
-        }
-        search.addEventListener('input', () => list.querySelectorAll('label').forEach(l => l.hidden = !l.textContent.toLowerCase().includes(search.value.toLowerCase())));
-        const foot = el('div', 'col-filter-foot');
-        const clear = el('button', 'button ghost small', 'Zurücksetzen'); clear.type = 'button';
-        clear.addEventListener('click', () => { delete state.cols[col]; save(); render(); pop.hidden = true; });
-        foot.append(clear);
-        pop.append(search, list, foot);
-        const rect = th.getBoundingClientRect();
-        pop.style.left = Math.min(rect.left + scrollX, scrollX + innerWidth - 270) + 'px';
-        pop.style.top = rect.bottom + scrollY + 4 + 'px';
-        pop.hidden = false;
-        search.focus();
-    }
     function buildHead() {
         const tr = $('[data-dev-head]');
         tr.querySelectorAll('th[data-col]').forEach(th => th.remove());
         for (const k of ['name', ...columns]) {
-            const c = k === 'name' ? { label: 'Name', filter: false } : Cols.get(k);
+            const c = k === 'name' ? { label: 'Name' } : Cols.get(k);
             const th = el('th'); th.dataset.col = k;
             const label = el('button', 'th-sort'); label.type = 'button';
             label.append(el('span', null, c.label));
             label.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10l4-4 4 4M8 14l4 4 4-4" /></svg>');
             label.addEventListener('click', () => { if (state.sort === k) state.dir = -state.dir; else { state.sort = k; state.dir = 1; } save(); render(); });
             th.append(label);
-            if (c.filter) {
-                const f = el('button', 'th-filter'); f.type = 'button'; f.setAttribute('aria-label', 'Spalte filtern'); f.dataset.tip = 'Filtern';
-                f.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8z" /></svg>';
-                f.addEventListener('click', e => { e.stopPropagation(); openColFilter(th); });
-                th.append(f);
-            }
+            th.append(colFilter.button(k));
             tr.append(th);
         }
     }
     buildHead();
-    document.addEventListener('click', e => { if (!pop.hidden && !pop.contains(e.target) && !e.target.closest('.th-filter')) pop.hidden = true; });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') pop.hidden = true; });
 
     document.querySelectorAll('[data-quick]').forEach(b => b.addEventListener('click', () => {
         const q = b.dataset.quick;
@@ -507,7 +484,7 @@
 
     // Alle 15 Sekunden nachladen, außer bei offenem Dialog, Menü oder Filter.
     async function refresh(force) {
-        if (!force && (document.hidden || document.querySelector('dialog[open], details[open]') || !pop.hidden)) return;
+        if (!force && (document.hidden || document.querySelector('dialog[open], details[open]') || document.querySelector('.col-filter'))) return;
         try {
             const res = await fetch(location.pathname + (location.search ? location.search + '&' : '?') + 'handler=Rows', { headers: { Accept: 'application/json' } });
             if (res.ok) { rows = await res.json(); render(); }

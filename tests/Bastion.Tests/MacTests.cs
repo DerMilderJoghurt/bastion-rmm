@@ -175,7 +175,7 @@ public sealed class MacTests : IDisposable
         Assert.Equal("\"C:\\Program Files\\BastionRMM\\bastion-agent.exe\" uninstall", v["UninstallString"]);
         Assert.DoesNotContain("QuietUninstallString", v.Keys); // sonst ließe er sich über die Software-Liste ohne das Recht dafür entfernen
         Assert.False(InstalledProgram.Entry().CanUninstall);
-        Assert.Contains(@"Uninstall\BastionRMM Agent", Bastion.Agent.Uninstall.AgentUninstaller.WindowsScript(@"C:\Program Files\BastionRMM", @"C:\ProgramData\BastionRMM"));
+        Assert.Contains(@"Uninstall\BastionRMM Agent", Bastion.Agent.Uninstall.AgentUninstaller.WindowsScript(@"C:\Program Files\BastionRMM", @"C:\ProgramData\BastionRMM", "x.ps1"));
     }
 
     // ---- Server ----

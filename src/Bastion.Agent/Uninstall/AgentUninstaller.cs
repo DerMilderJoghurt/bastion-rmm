@@ -6,8 +6,8 @@ using Microsoft.Extensions.Options;
 namespace Bastion.Agent.Uninstall;
 
 /// <summary>
-/// Deinstalliert den Agent, nachdem das Gerät im RMM entfernt wurde. Ein kleines Skript im Temp-Ordner
-/// stoppt den Dienst und löscht Dienst, Programm, Konfiguration und Zugangsdaten.
+/// Deinstalliert den Agent, nachdem das Gerät im RMM entfernt wurde. Das Skript aus packaging/ läuft dazu im Temp-Ordner
+/// weiter, stoppt den Dienst und löscht alles, was der Agent angelegt hat.
 /// </summary>
 public sealed class AgentUninstaller(
     IOptions<AgentOptions> options,
@@ -84,85 +84,76 @@ public sealed class AgentUninstaller(
         var dataDir = options.Value.DataDirectory;
         logger.LogInformation("Starte Deinstallation");
         if (OperatingSystem.IsWindows()) StartWindowsScript(installDir, dataDir, Path.GetTempPath());
-        else Start(OperatingSystem.IsMacOS() ? MacScript(installDir, dataDir) : LinuxScript(installDir, dataDir), Path.GetTempPath(), ".sh", new UTF8Encoding(false), "/bin/sh");
+        else StartUnixScript(installDir, dataDir, Path.GetTempPath());
         await Task.CompletedTask;
-        // Das Skript stoppt den Dienst selbst; unter Windows überlebt es das, unter Linux/macOS stoppt es ihn zuletzt.
+        // Das Skript stoppt den Dienst selbst.
     }
 
-    internal static void StartWindowsScript(string installDir, string dataDir, string temp, bool keepIdentity = false)
-        => Start(WindowsScript(installDir, dataDir, keepIdentity), temp, ".cmd", Encoding.ASCII, "cmd.exe", "/d", "/c");
-
-    private static void Start(string script, string temp, string extension, Encoding encoding, string shell, params string[] args)
+    /// <summary>Das Skript aus packaging/. Der Agent hat es dabei, damit jeder Weg dasselbe entfernt (ab 0.72.0).</summary>
+    internal static byte[] PackagedScript(string os)
     {
-        var path = Path.Combine(temp, $"bastion-uninstall-{Guid.NewGuid():N}{extension}");
-        File.WriteAllText(path, script, encoding);
-        Process.Start(new ProcessStartInfo(shell, [.. args, path]) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = temp })?.Dispose();
+        using var stream = typeof(AgentUninstaller).Assembly.GetManifestResourceStream($"uninstall-{os}") ?? throw new InvalidOperationException("Das Skript zum Deinstallieren fehlt.");
+        using var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        return copy.ToArray();
     }
 
-    /// <summary>Windows: Kindprozesse überleben das Stoppen des Dienstes, daher erst stoppen, dann löschen.</summary>
-    /// <param name="keepIdentity">
-    /// Am Gerät selbst deinstalliert: Die Zugangsdaten bleiben als previous.json im geschützten Datenordner, damit eine
-    /// Neuinstallation ihren Eintrag wiederbekommt (ab 0.65.0). Wer das Gerät in Bastion entfernt, behält nichts.
-    /// </param>
-    internal static string WindowsScript(string installDir, string dataDir, bool keepIdentity = false)
+    private static string NewScript(string temp, string extension) => Path.Combine(temp, $"bastion-uninstall-{Guid.NewGuid():N}{extension}");
+
+    internal static void StartWindowsScript(string installDir, string dataDir, string temp)
+    {
+        var (packaged, own) = (NewScript(temp, ".ps1"), NewScript(temp, ".cmd"));
+        var script = WindowsScript(installDir, dataDir, packaged); // prüft die Ordner, bevor etwas geschrieben wird
+        File.WriteAllBytes(packaged, PackagedScript("windows"));
+        File.WriteAllText(own, script, Encoding.ASCII);
+        Process.Start(new ProcessStartInfo("cmd.exe", ["/d", "/c", own]) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = temp })?.Dispose();
+    }
+
+    private static void StartUnixScript(string installDir, string dataDir, string temp)
+    {
+        var (packaged, own) = (NewScript(temp, ".sh"), NewScript(temp, ".sh"));
+        var script = UnixScript(installDir, dataDir, packaged);
+        File.WriteAllBytes(packaged, PackagedScript(OperatingSystem.IsMacOS() ? "macos" : "linux"));
+        File.WriteAllText(own, script, new UTF8Encoding(false));
+        // „set -m“ gibt dem Skript eine eigene Prozessgruppe, launchd beendet mit dem Dienst nur dessen Gruppe.
+        Process.Start(new ProcessStartInfo("/bin/sh", ["-c", "set -m 2>/dev/null; /bin/sh \"$0\" </dev/null >/dev/null 2>&1 &", own]) { UseShellExecute = false, WorkingDirectory = temp })?.Dispose();
+    }
+
+    /// <summary>
+    /// Windows: Kindprozesse überleben das Stoppen des Dienstes. Die Zeilen nach dem PowerShell-Skript greifen,
+    /// wenn eine Richtlinie es sperrt, und bei einem abweichenden Ordner.
+    /// </summary>
+    internal static string WindowsScript(string installDir, string dataDir, string packaged)
     {
         RequireSafe(installDir, dataDir);
-        // rmdir ohne /s am Ende löscht den Ordner nur, wenn nichts zurückgeblieben ist.
-        var data = keepIdentity
-            ? $"""
-              if exist "{dataDir}\state.json" move /y "{dataDir}\state.json" "{dataDir}\previous.json" >nul
-              for /d %%i in ("{dataDir}\*") do rmdir /s /q "%%i"
-              for %%i in ("{dataDir}\*") do if /i not "%%~nxi"=="previous.json" del /f /q "%%i"
-              rmdir "{dataDir}" 2>nul
-              """
-            : $"rmdir /s /q \"{dataDir}\"";
         return $"""
             @echo off
             rem Bastion Agent entfernen (vom Agent selbst gestartet)
             timeout /t 3 /nobreak >nul
+            powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{packaged}" -Quiet >nul 2>&1
             net stop BastionAgent >nul 2>&1
             sc.exe delete BastionAgent >nul 2>&1
             reg.exe delete "HKLM\{Platform.InstalledProgram.RegistryPath}" /f /reg:64 >nul 2>&1
-            timeout /t 3 /nobreak >nul
-            rmdir /s /q "{installDir}"
-            {data}
+            if exist "{installDir}" timeout /t 3 /nobreak >nul
+            if exist "{installDir}" rmdir /s /q "{installDir}"
+            if exist "{dataDir}" rmdir /s /q "{dataDir}"
+            del "{packaged}"
             del "%~f0"
             """.ReplaceLineEndings("\r\n");
     }
 
-    /// <summary>
-    /// Linux: systemd beendet beim Stoppen alle Prozesse des Dienstes, auch dieses Skript.
-    /// Darum zuerst alles löschen und den Dienst ganz am Ende stoppen.
-    /// </summary>
-    internal static string LinuxScript(string installDir, string dataDir)
+    /// <summary>Linux und macOS: Die eigenen Ordner zusätzlich, falls sie vom üblichen Platz abweichen.</summary>
+    internal static string UnixScript(string installDir, string dataDir, string packaged)
     {
         RequireSafe(installDir, dataDir);
         return $"""
             #!/bin/sh
             # Bastion Agent entfernen (vom Agent selbst gestartet)
             sleep 2
-            systemctl disable bastion-agent >/dev/null 2>&1 || true
-            rm -f /etc/systemd/system/bastion-agent.service
-            systemctl daemon-reload >/dev/null 2>&1 || true
+            rm -f "$0"
+            /bin/sh '{packaged}' --from-agent
             rm -rf '{installDir}' '{dataDir}'
-            rm -f "$0"
-            systemctl stop bastion-agent >/dev/null 2>&1 || true
-            """;
-    }
-
-    /// <summary>macOS: wie Linux, launchd beendet beim Entladen auch dieses Skript, also zuletzt.</summary>
-    internal static string MacScript(string installDir, string dataDir)
-    {
-        RequireSafe(installDir, dataDir);
-        return $"""
-            #!/bin/sh
-            # Bastion Agent entfernen (vom Agent selbst gestartet)
-            sleep 2
-            PLIST=/Library/LaunchDaemons/de.bastion-rmm.agent.plist
-            rm -f "$PLIST"
-            rm -rf '{installDir}' '{dataDir}' /Library/Logs/BastionRMM
-            rm -f "$0"
-            launchctl bootout system/de.bastion-rmm.agent >/dev/null 2>&1 || true
+            rm -f '{packaged}'
             """;
     }
 

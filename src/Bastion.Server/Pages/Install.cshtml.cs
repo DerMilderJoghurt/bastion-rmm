@@ -41,7 +41,13 @@ public sealed class InstallModel(
         });
         var packages = AgentPackageCatalog.Platforms.Where(p => releases.InstallPackage(p) is not null)
             .Select(p => new { rid = p.Rid, os = OsKey(p.Os), arch = p.Architecture });
-        return new JsonResult(new { customers, packages, maxDays = InstallTokens.MaxDays });
+        var serverUrl = PublicServerUrl.Resolve(options, Request).Url;
+        var uninstall = UninstallScripts.Systems.ToDictionary(o => o, o =>
+        {
+            var url = UninstallScripts.Url(serverUrl, o);
+            return new { url, command = UninstallScripts.OneLiner(o, url, quiet: false), quiet = UninstallScripts.OneLiner(o, url, quiet: true), fileName = UninstallScripts.FileName(o) };
+        });
+        return new JsonResult(new { customers, packages, maxDays = InstallTokens.MaxDays, uninstall });
     }
 
     /// <summary>Legt ein befristetes Token für einen Standort an und liefert Einzeiler, Skript-Adresse und Skript.</summary>

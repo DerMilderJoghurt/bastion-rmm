@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Bastion.Server.Agents;
 using Bastion.Server.Assignments;
 using Bastion.Server.Data;
+using Bastion.Server.Updates;
 using Bastion.Server.Pages;
 using Bastion.Server.Remote;
 using Bastion.Server.Users;
@@ -30,7 +31,7 @@ public sealed record CockpitDevice(Guid Id, string Name, Guid? CustomerId, strin
 }
 
 /// <summary>Berechnet die Kacheln des Cockpits (ab 0.55.0), aber nur die, die jemand sehen will: Manche lesen die ganze Software-Liste.</summary>
-public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options, OfflineSettings offline, Updates.AgentReleases releases)
+public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options, OfflineSettings offline, RebootRules reboots, Updates.AgentReleases releases)
 {
     private static readonly CultureInfo De = CultureInfo.GetCultureInfo("de-DE");
     private static readonly TimeSpan Month = TimeSpan.FromDays(30), Week = TimeSpan.FromDays(7);
@@ -43,7 +44,7 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
             .Select(a => new
             {
                 a.Id, a.Hostname, a.SiteId, CustomerId = a.Site == null ? (Guid?)null : a.Site.CustomerId, a.OsPlatform, a.DeviceType, a.DeviceTypeOverride, a.LastSeenUtc, a.CreatedUtc,
-                a.MaintenanceUntilUtc, a.HealthJson, a.AgentVersion, a.ShutdownKind, a.ShutdownUtc, a.RemovalRequestedUtc, a.OfflineMonitoring, a.Domain, a.SerialNumber, a.Manufacturer,
+                a.MaintenanceUntilUtc, a.HealthJson, a.AgentVersion, a.AgentUpdateJson, a.ShutdownKind, a.ShutdownUtc, a.RemovalRequestedUtc, a.OfflineMonitoring, a.Domain, a.SerialNumber, a.Manufacturer,
                 a.Model, a.ScheduledRestartUtc, a.Architecture,
             }).ToListAsync(ct);
         var inherited = await Customers.Maintenance.SitesAsync(db, _now, ct);
@@ -57,7 +58,7 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
                 ShutdownUtc = a.ShutdownUtc, RemovalRequestedUtc = a.RemovalRequestedUtc, OfflineMonitoring = a.OfflineMonitoring,
             };
             return new CockpitDevice(a.Id, a.Hostname, a.CustomerId, a.OsPlatform, entity.EffectiveDeviceType, online, DeviceState.For(entity, online, maintenance, _now, offline.Current), maintenance,
-                a.LastSeenUtc, a.CreatedUtc, HealthStore.Parse(a.HealthJson), IndexModel.ProblemCount(a.HealthJson), releases.PendingFor(a.Id, a.AgentVersion, AgentPackageCatalog.RidOf(a.OsPlatform, a.Architecture)) is not null, a.Domain, a.SerialNumber,
+                a.LastSeenUtc, a.CreatedUtc, HealthStore.Parse(a.HealthJson), IndexModel.ProblemCount(a.HealthJson) + (online && AgentUpdateStatus.BlockedFor(a.AgentUpdateJson, a.AgentVersion, _now) is not null ? 1 : 0), releases.PendingFor(a.Id, a.AgentVersion, AgentPackageCatalog.RidOf(a.OsPlatform, a.Architecture)) is not null, a.Domain, a.SerialNumber,
                 AssignmentEvaluator.LooksVirtual(a.Manufacturer, a.Model), a.ScheduledRestartUtc);
         }).ToList();
     }
@@ -97,7 +98,7 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
             case "impaired":
             {
                 int count = all.Count(d => d.Problems > 0), old = all.Count(d => d.Outdated);
-                return new(N(count), count > 0 ? "warn" : "ok", "Wiederholte Fehler im Agent" + (old > 0 ? $" · {old} mit veraltetem Agent" : ""), "/?quick=problems");
+                return new(N(count), count > 0 ? "warn" : "ok", "Wiederholte Fehler oder hängendes Update" + (old > 0 ? $" · {old} mit veraltetem Agent" : ""), "/?quick=problems");
             }
 
             // ---- Geräte & Verfügbarkeit ----
@@ -164,7 +165,7 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
                 var age = _now - oldest.Update.Date!.Value;
                 return new(Span(age), age > Month ? "bad" : age > Week ? "warn" : "ok", $"{oldest.Update.Kb ?? "Update"} auf {oldest.Device.Name}", $"/devices/{oldest.Device.Id}?tab=updates");
             }
-            case "reboot": return Devices(all.Where(d => d.Health?.RebootPending == true), "warn", "ok");
+            case "reboot": return Devices(all.Where(d => reboots.Pending(d.Health) == true), "warn", "ok");
             case "patch-installed": return Events(await s.EventsAsync(ct), e => e is { Source: "windows", Ok: true } && e.AtUtc > _now - Week, "ok");
             case "patch-failed": return Events(await s.EventsAsync(ct), e => e is { Source: "windows", Ok: false } && e.AtUtc > _now - Week, "bad", "ok");
             case "patch-days":

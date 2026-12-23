@@ -37,7 +37,7 @@
             const run = runs[p.package];
             if (run) { const c = counts(run); meta.append(el('span', 'badge swu-run ' + (c.done < c.total ? 'info' : c.failed ? 'bad' : 'ok'), `${c.done} / ${c.total}`)); }
             b.append(meta);
-            b.addEventListener('click', () => { state.selected = p.package; if (runs[p.package]) runs[p.package].hidden = false; checked.clear(); save(); renderList(); renderMain(); });
+            b.addEventListener('click', () => { state.selected = p.package; if (runs[p.package]) runs[p.package].hidden = false; checked.clear(); window.bastionFilter.url.write({}); save(); renderList(); renderMain(); });
             list.append(b);
         }
         if (!rows.length) list.append(el('p', 'muted swu-none', programs.length ? 'Keine Treffer für diese Filter.' : 'Keine ausstehenden Software-Updates. Die Geräte suchen alle 12 Stunden und melden das Ergebnis gleich danach.'));
@@ -63,6 +63,7 @@
         const installable = devs.filter(d => d.online && d.canInstall);
         const wrap = el('div', 'table-scroll');
         const table = el('table', 'devices live-table');
+        table.dataset.filterKey = 'f';
         const thead = el('thead'); const hr = el('tr');
         const all = el('input'); all.type = 'checkbox'; all.setAttribute('aria-label', 'Alle auswählbaren Geräte wählen');
         const th0 = el('th', 'sel'); th0.append(all); hr.append(th0);
@@ -87,16 +88,19 @@
         table.append(tbody); wrap.append(table); main.append(wrap);
         if (!installable.length) main.append(el('p', 'muted fine swu-note', 'Aktualisieren geht nur auf Geräten, die online sind und für die du „Software installieren“ darfst.'));
 
+        // Was der Filter in den Spaltenköpfen ausblendet, zählt nicht mit.
+        const shown = () => boxes.filter(([cb]) => !cb.disabled && !cb.closest('tr').classList.contains('cf-out'));
+        table.addEventListener('bastion:filter', () => sync());
         function sync() {
             const n = installable.filter(d => checked.has(d.id)).length;
             run.textContent = n ? `${n} ${n === 1 ? 'Gerät' : 'Geräte'} aktualisieren` : 'Geräte auswählen';
             run.disabled = n === 0;
-            all.checked = n > 0 && n === installable.length; all.indeterminate = n > 0 && n < installable.length;
-            all.disabled = installable.length === 0;
+            const free = shown().length;
+            all.checked = n > 0 && n === free; all.indeterminate = n > 0 && n < free;
+            all.disabled = free === 0;
         }
         all.addEventListener('change', () => {
-            for (const d of installable) all.checked ? checked.add(d.id) : checked.delete(d.id);
-            for (const [cb, d] of boxes) cb.checked = checked.has(d.id);
+            for (const [cb, d] of shown()) { all.checked ? checked.add(d.id) : checked.delete(d.id); cb.checked = all.checked; }
             sync();
         });
         run.addEventListener('click', async () => {

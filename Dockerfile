@@ -15,6 +15,7 @@ RUN dotnet restore src/Bastion.Server/Bastion.Server.csproj -a $TARGETARCH
 
 COPY src/Bastion.Shared/ src/Bastion.Shared/
 COPY src/Bastion.Server/ src/Bastion.Server/
+COPY packaging/ packaging/
 RUN dotnet publish src/Bastion.Server/Bastion.Server.csproj -c Release -a $TARGETARCH \
       --no-restore -o /app ${VERSION:+-p:Version=$VERSION} -p:UseAppHost=false
 

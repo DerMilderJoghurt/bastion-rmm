@@ -53,6 +53,9 @@ public static class AuditActions
         ["files.delete"] = "Dateien gelöscht",
         ["autostart.toggle"] = "Autostart ein- oder ausgeschaltet",
         ["autostart.run"] = "Aufgabe von Hand gestartet",
+        ["autostart.create"] = "Geplante Aufgabe angelegt",
+        ["autostart.edit"] = "Geplante Aufgabe bearbeitet",
+        ["autostart.delete"] = "Autostart oder Aufgabe gelöscht",
         ["device.speedtest"] = "Speedtest gestartet",
         ["firewall.profile"] = "Firewall ein- oder ausgeschaltet",
         ["firewall.rule"] = "Firewall-Regel ein- oder ausgeschaltet",
@@ -94,6 +97,7 @@ public static class AuditActions
         ["customfield.category"] = "Kategorie eigener Felder",
         ["device.bitlocker.reveal"] = "BitLocker-Schlüssel angezeigt",
         ["device.bitlocker.copy"] = "BitLocker-Schlüssel kopiert",
+        ["device.bitlocker.delete"] = "BitLocker-Schlüssel gelöscht",
         ["device.bitlocker.encrypt"] = "BitLocker-Verschlüsselung gestartet",
         ["device.bitlocker.suspend"] = "BitLocker-Schutz angehalten",
         ["device.bitlocker.resume"] = "BitLocker-Schutz fortgesetzt",
@@ -204,6 +208,7 @@ public static class AuditActions
         ["site.maintenance"] = "Wartungsmodus des Standorts geändert",
         ["customer.maintenance"] = "Wartungsmodus des Kunden geändert",
         ["agent.update"] = "Agent-Update angefordert",
+        ["agent.restart"] = "Agent neu gestartet",
         ["agent.update.failed"] = "Agent-Update fehlgeschlagen",
         ["agent.update.rollback"] = "Agent-Update zurückgesetzt",
         ["extension.add"] = "Erweiterung hinzugefügt",
@@ -295,20 +300,12 @@ public static class AuditActions
     public static string TypeLabel(string type) => Types.FirstOrDefault(t => t.Key == type).Label ?? type;
 
     /// <summary>Reiter der Geräteseite, der zur Aktion passt; null = Übersicht.</summary>
-    public static string? DeviceTab(string action) => action.Split('.')[0] switch
-    {
-        "process" => "processes",
-        "service" => "services",
-        "autostart" => "autostart",
-        "firewall" => "firewall",
-        "software" or "apps" => "software",
-        "updates" => "updates",
-        "localuser" => "users",
-        "docker" => "docker",
-        "proxmox" => "proxmox",
-        "hyperv" => "hyperv",
-        "terminal" => "sessions",
-        "customfield" => "custom",
-        _ => null,
-    };
+    public static string? DeviceTab(string action) => action.IndexOf('.') is > 0 and var dot ? TabPrefixes.FirstOrDefault(p => p.Prefix == action[..dot]).Tab : null;
+
+    /// <summary>Anfang der Aktion und der Reiter am Gerät, auf den sie sich bezieht.</summary>
+    public static readonly (string Prefix, string Tab)[] TabPrefixes =
+    [
+        ("process", "processes"), ("service", "services"), ("firewall", "firewall"), ("software", "software"), ("apps", "software"), ("updates", "updates"), ("localuser", "users"),
+        ("docker", "docker"), ("proxmox", "proxmox"), ("hyperv", "hyperv"), ("terminal", "sessions"), ("customfield", "custom"),
+    ];
 }

@@ -44,7 +44,7 @@ public sealed partial class DetailsModel
     public HardwareDto? Hardware { get; private set; }
 
     /// <summary>Gibt es überhaupt etwas im „…“-Menü?</summary>
-    public bool HasMenu => CanRemove || CanSpeedTest || CanInventory || CanPower || CanMessage || CanConfigure || CanMaintenance || CanUpdateAgent || CanLog || CanEdit || CanBitLocker || CanRustDeskManage;
+    public bool HasMenu => CanRemove || CanInventory || CanPower || CanMessage || CanConfigure || CanMaintenance || CanUpdateAgent || CanLog || CanEdit || CanBitLocker || CanRustDeskManage;
 
     public static readonly (string Value, string Label)[] DeviceTypes =
         [("", "Automatisch erkennen"), ("Workstation", "Workstation"), ("Server", "Server")];
@@ -222,10 +222,27 @@ public sealed partial class DetailsModel
         if (!options.Value.AgentAutoUpdate) return Done(id, new(false, "Agent-Updates sind auf dem Server abgeschaltet (BASTION_AGENT_AUTO_UPDATE)."));
         if (PendingUpdate is null) return Done(id, new(true, $"Der Agent ist aktuell ({agent.AgentVersion})."));
         if (!tracker.IsConnected(id)) return await FailedAsync("agent.update", agent, "Das Gerät ist offline. Es aktualisiert sich beim nächsten Verbinden von selbst.", ct);
+        // Ein hängender Agent nimmt kein Angebot an. Nach dem Neustart bekommt er es von selbst.
+        if (AgentUpdateStatus.StuckFor(agent, DateTimeOffset.UtcNow) is not null)
+        {
+            await audit.WriteAsync("agent.update", agent, $"{agent.AgentVersion} → {PendingUpdate}", ct);
+            restarts.Start(agent, userAccess.UserId, CurrentUser, HttpContext.Connection.RemoteIpAddress?.ToString());
+            return Done(id, new(true, $"Das letzte Update hängt. Bastion startet den Agent neu, danach versucht er es mit {PendingUpdate} noch einmal."));
+        }
         // Ohne passendes Paket löst das nächste Inventar das Angebot aus.
         if (!await offers.PushAsync(agent)) await hub.RequestInventoryAsync(tracker, id);
         await audit.WriteAsync("agent.update", agent, $"{agent.AgentVersion} → {PendingUpdate}", ct);
         return Done(id, new(true, $"Update auf {PendingUpdate} angefordert. Der Agent testet die neue Version neben der alten, startet danach neu und ist kurz offline."));
+    }
+
+    /// <summary>„Agent neu starten“ (ab 0.68.8): nur der Dienst, nicht das Gerät.</summary>
+    public async Task<IActionResult> OnPostAgentRestartAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.AgentsUpdate, track: false, ct);
+        if (agent is null) return denied!;
+        if (!tracker.IsConnected(id)) return await FailedAsync("agent.restart", agent, "Das Gerät ist offline.", ct);
+        return Done(id, restarts.Start(agent, userAccess.UserId, CurrentUser, HttpContext.Connection.RemoteIpAddress?.ToString())
+            ? new(true, "Der Agent startet neu und ist gleich wieder da. Das Ergebnis steht im Activity Feed.") : new(false, "Der Agent startet gerade schon neu."));
     }
 
     public async Task<IActionResult> OnPostDeviceTypeAsync(Guid id, string? type, CancellationToken ct)

@@ -7,7 +7,7 @@ public sealed class DeviceChangeEntity
     public Guid AgentId { get; set; }
     /// <summary>Wann Bastion es bemerkt hat, nicht wann es geschah.</summary>
     public DateTimeOffset AtUtc { get; set; }
-    /// <summary>software, hardware, users, ip oder os.</summary>
+    /// <summary>software, hardware, users, ip, os oder bitlocker.</summary>
     public string Area { get; set; } = "";
     /// <summary>add, remove oder change.</summary>
     public string Kind { get; set; } = "";
@@ -25,6 +25,8 @@ public sealed class SpeedTestEntity
     public DateTimeOffset AtUtc { get; set; }
     /// <summary>Siehe <see cref="Bastion.Shared.Contracts.SpeedTestTargets"/>.</summary>
     public string Target { get; set; } = "";
+    /// <summary>Verbindungen zugleich, 1 = einzeln, 0 = nicht bekannt (Tests vor 0.68.8).</summary>
+    public int Streams { get; set; }
     /// <summary>Bit pro Sekunde.</summary>
     public long? Down { get; set; }
     public long? Up { get; set; }

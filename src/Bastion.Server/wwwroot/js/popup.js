@@ -10,7 +10,7 @@
         return `popup=yes,width=${w},height=${h},left=${Math.max(0, (screen.availWidth - w) / 2)},top=${Math.max(0, (screen.availHeight - h) / 2)}`;
     }
     /** Diese Werkzeuge gehen dort auf, wo es im Profil steht (ab 0.67.0). Alles andere bekommt ein Fenster. */
-    const Tools = { shell: 'shell', tunnel: 'tunnel', events: 'events', registry: 'registry', network: 'scan' }, Handlers = { Remote: 'remote', Files: 'files' };
+    const Tools = { shell: 'shell', tunnel: 'tunnel', events: 'events', registry: 'registry', autostart: 'autostart', tasks: 'tasks', network: 'scan' }, Handlers = { Remote: 'remote', Files: 'files' };
     function kindOf(url) {
         const u = new URL(url, location.href);
         return Handlers[u.searchParams.get('handler')] ?? Tools[u.pathname.split('/').pop()] ?? null;
@@ -48,6 +48,7 @@
             n.querySelectorAll('a.menu-item').forEach(a => a.classList.toggle('disabled', !online));
             const s = n.querySelector('summary'); if (s) s.tabIndex = online ? 0 : -1;
         });
+        head.querySelectorAll('[data-online-items] .menu-item:not([data-offline-ok])').forEach(i => { if (i.matches('button')) i.disabled = !online; else i.classList.toggle('disabled', !online); });
     }
     /** true = Fenster darf aufgehen. Antwortet der Server nicht rasch, entscheidet er beim Öffnen selbst. */
     async function ready(id, name) {
@@ -81,8 +82,9 @@
             }
             document.body.append(f); openForm(f, null, size, name); f.remove();
         },
-        async open(id, name, url, target, size) {
-            if (await ready(id, name)) prepare(url, target, size, name, url);
+        /** offline = das Fenster zeigt auch ohne Verbindung etwas, nämlich den letzten Stand. */
+        async open(id, name, url, target, size, offline = false) {
+            if (offline || await ready(id, name)) prepare(url, target, size, name, url);
         },
         /** Steht diese Seite in einem eigenen Fenster oder Overlay, also nicht in einem Tab? */
         floating: () => !!window.bastionOverlay.self || !!window.opener && !window.toolbar.visible,
@@ -130,6 +132,6 @@
         if (a.classList.contains('disabled')) return;
         a.closest('details.menu')?.removeAttribute('open');
         const d = deviceOf(a);
-        if (d) window.bastionPopup.open(d.popupDevice, d.popupName, a.href, a.target, a.dataset.popup);
+        if (d) window.bastionPopup.open(d.popupDevice, d.popupName, a.href, a.target, a.dataset.popup, 'offlineOk' in a.dataset);
     });
 })();

@@ -4,9 +4,8 @@
     const form = document.querySelector('[data-audit-form]');
     if (!form) return;
     const Fields = ['from', 'to', 'customer', 'device', 'class', 'user', 'ctag', 'dtag', 'q'];
-    const Multi = ['actor', 'type', 'action', 'result'];
+    const Multi = ['actor', 'type', 'action', 'result', 'day', 'area'];
     const list = () => document.querySelector('[data-audit-list]');
-    const pop = document.querySelector('[data-col-filter]');
     let params = new URLSearchParams(location.search);
     const combos = [...form.querySelectorAll('select')].map(s => window.bastionCombo(s));
 
@@ -20,7 +19,7 @@
             const r = await fetch(location.pathname + (query ? '?' + query : ''), { cache: 'no-store' });
             if (!r.ok || r.redirected) { location.reload(); return; }
             const next = new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('[data-audit-list]');
-            if (mine === running && next) list().replaceWith(next);
+            if (mine === running && next) { list().replaceWith(next); filters(); }
         } catch {
             if (mine === running && !quiet) window.bastionToast('Der Activity Feed konnte nicht geladen werden.', 'error');
         } finally { list().classList.remove('loading'); }
@@ -50,43 +49,39 @@
 
     document.addEventListener('click', e => {
         const t = e.target;
-        const sort = t.closest('[data-sort]'), page = t.closest('[data-audit-list] [data-page]'), filter = t.closest('[data-audit-list] [data-filter]');
+        const sort = t.closest('[data-sort]'), page = t.closest('[data-audit-list] [data-page]'), clear = t.closest('[data-audit-clear]');
         if (sort) {
             const th = sort.closest('th');
             // Zeit und neue Spalten beginnen dort, wo man es erwartet: Zeit absteigend, Text aufsteigend.
             const dir = th.classList.contains('sorted') ? (th.dataset.dir === 'desc' ? 'asc' : 'desc') : sort.dataset.sort === 'time' ? 'desc' : 'asc';
             set('sort', sort.dataset.sort); set('dir', dir); load();
         } else if (page) { params.set('p', page.dataset.page); load().then(() => list().scrollIntoView({ block: 'nearest' })); }
-        else if (filter) openFilter(filter);
-        else if (!pop.hidden && !pop.contains(t)) pop.hidden = true;
+        else if (clear) { for (const name of Multi) set(name, []); load(); }
     });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') pop.hidden = true; });
     document.addEventListener('change', e => { if (e.target.matches('[data-audit-per]')) { set('per', e.target.value); load(); } });
 
-    function openFilter(button) {
-        const name = button.dataset.filter;
-        if (!pop.hidden && pop.dataset.col === name) { pop.hidden = true; return; }
-        const chosen = new Set(params.getAll(name));
-        pop.textContent = ''; pop.dataset.col = name;
-        const search = document.createElement('input'); search.type = 'search'; search.placeholder = 'Werte filtern'; search.className = 'col-filter-q';
-        const box = document.createElement('div'); box.className = 'col-filter-list';
-        for (const [value, text] of JSON.parse(button.dataset.options)) {
-            const l = document.createElement('label'); l.className = 'check';
-            const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = chosen.has(value);
-            const span = document.createElement('span'); span.textContent = text;
-            cb.addEventListener('change', () => { cb.checked ? chosen.add(value) : chosen.delete(value); set(name, [...chosen]); load(); });
-            l.append(cb, span); box.append(l);
+    // Filter im Spaltenkopf. Die Knöpfe ziehen beim Tausch der Tabelle um, damit eine offene Auswahl offen bleibt.
+    const buttons = new Map();
+    function filters() {
+        for (const th of list().querySelectorAll('th[data-col-filter]')) {
+            const name = th.dataset.colFilter, label = th.dataset.label;
+            if (!buttons.has(name)) buttons.set(name, bastionFilter.button(label, b => {
+                const chosen = new Set(params.getAll(name));
+                bastionFilter.popup(b, {
+                    label, chosen, change: () => { set(name, [...chosen]); load(); },
+                    async load() {
+                        const q = new URLSearchParams(params); q.delete('p'); q.set('handler', 'Values'); q.set('col', name);
+                        const r = await fetch(location.pathname + '?' + q, { cache: 'no-store' });
+                        if (!r.ok || r.redirected) throw new Error();
+                        return r.json();
+                    },
+                });
+            }));
+            th.append(buttons.get(name));
+            buttons.get(name).mark(params.getAll(name).length);
         }
-        search.addEventListener('input', () => box.querySelectorAll('label').forEach(l => l.hidden = !l.textContent.toLowerCase().includes(search.value.toLowerCase())));
-        const foot = document.createElement('div'); foot.className = 'col-filter-foot';
-        const clear = document.createElement('button'); clear.type = 'button'; clear.className = 'button ghost small'; clear.textContent = 'Zurücksetzen';
-        clear.addEventListener('click', () => { set(name, []); pop.hidden = true; load(); });
-        foot.append(clear); pop.append(search, box, foot);
-        const rect = button.closest('th').getBoundingClientRect();
-        pop.style.left = Math.max(8, Math.min(rect.left + scrollX, scrollX + innerWidth - 270)) + 'px';
-        pop.style.top = rect.bottom + scrollY + 4 + 'px';
-        pop.hidden = false; search.focus();
     }
+    filters();
 
     const menu = document.querySelector('[data-audit-views]');
     window.bastionViews({
@@ -101,5 +96,5 @@
     });
 
     // Laufende Installationen: Ergebnis selbst nachladen.
-    setInterval(() => { if (!document.hidden && pop.hidden && list().querySelector('[data-running]')) load({ push: false, quiet: true }); }, 15000);
+    setInterval(() => { if (!document.hidden && !document.querySelector('.col-filter') && list().querySelector('[data-running]')) load({ push: false, quiet: true }); }, 15000);
 })();

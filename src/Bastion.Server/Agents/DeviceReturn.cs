@@ -12,7 +12,7 @@ namespace Bastion.Server.Agents;
 /// kann jeder angeben, der ein Installations-Token hat, und geklonte VMs teilen sie sich. Damit schlägt Bastion einen früheren
 /// Eintrag nur vor, übernehmen muss ihn ein Benutzer.
 /// </summary>
-public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tracker, AgentActionService actions)
+public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tracker, AgentActionService actions, BitLockerKeys bitLocker)
 {
     /// <param name="Reasons">Was übereinstimmt, zum Anzeigen.</param>
     public sealed record Candidate(Guid Id, string Hostname, DateTimeOffset? LastSeenUtc, IReadOnlyList<string> Reasons);
@@ -113,6 +113,7 @@ public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tra
         var result = await actions.RunAsync(agent.Id, AgentActions.Rejoin, new Dictionary<string, string> { ["id"] = previousId.ToString(), ["secret"] = secret }, user, CancellationToken.None);
         if (!result.Ok) return result;
         await MergeAsync(db, agent.Id, previousId);
+        await bitLocker.RebindAsync(db, agent.Id, previousId);
         tracker.Abort(agent.Id);
         return result;
     }
@@ -138,6 +139,7 @@ public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tra
                 AND NOT EXISTS (SELECT 1 FROM user_computers x WHERE x.user_id = c.user_id AND x.agent_id = {to});
             UPDATE bitlocker_keys k SET agent_id = {to} WHERE k.agent_id = {from}
                 AND NOT EXISTS (SELECT 1 FROM bitlocker_keys x WHERE x.agent_id = {to} AND x.drive = k.drive AND x.key_id = k.key_id);
+            DELETE FROM bitlocker_keys WHERE agent_id = {from};
             DELETE FROM agents WHERE id = {from};
             """);
         await transaction.CommitAsync();

@@ -28,7 +28,7 @@ public static class CockpitCatalog
         new("servers", Overview, "Server offline", "Server ohne Verbindung, auch kontrolliert heruntergefahrene", Server),
         new("clients", Overview, "Clients offline", "Notebooks und Desktops ohne Verbindung", Laptop),
         new("customers", Overview, "Kunden", "Kunden, die du sehen darfst", House, Permissions.CustomersView),
-        new("impaired", Overview, "Agent beeinträchtigt", "Geräte, deren Agent wiederholt Fehler meldet", Pulse),
+        new("impaired", Overview, "Agent beeinträchtigt", "Geräte, deren Agent wiederholt Fehler meldet oder beim Update hängt", Pulse),
 
         new("offline-1d", Fleet, "Länger als 1 Tag offline", "Geräte, die sich seit über 24 Stunden nicht gemeldet haben", Clock),
         new("offline-7d", Fleet, "Länger als 7 Tage offline", "Geräte, die sich seit über einer Woche nicht gemeldet haben", Clock),

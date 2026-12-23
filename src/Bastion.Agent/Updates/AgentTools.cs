@@ -157,11 +157,7 @@ public sealed class AgentToolInstaller(
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Add(AgentProtocol.AgentIdHeader, state.AgentId.ToString());
         request.Headers.Add(AgentProtocol.AgentSecretHeader, state.AgentSecret);
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-        response.EnsureSuccessStatusCode();
-        await using (var file = File.Create(target))
-        await using (var body = await response.Content.ReadAsStreamAsync(ct))
-            await body.CopyToAsync(file, ct);
+        await Platform.Download.SaveAsync(http, request, target, TimeSpan.FromMinutes(60), ct);
 
         await using var check = File.OpenRead(target);
         var hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(check, ct));

@@ -107,7 +107,7 @@
 
 <section class="card dev-table-card">
     <div class="table-scroll">
-        <table class="devices dev-table">
+        <table class="devices dev-table" data-filter="own">
             <thead>
                 <tr data-dev-head>
                     <th class="sel"><input type="checkbox" data-sel-all aria-label="Alle auf dieser Seite markieren" /></th>
@@ -177,7 +177,6 @@
         <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button danger-solid" disabled data-remove-submit>Endgültig entfernen</button></div>
     </form>
 </dialog>
-<div class="col-filter" data-col-filter hidden></div>
 @Html.AntiForgeryToken()
 <script src="~/js/devices.js" asp-append-version="true"></script>
 <partial name="_RustDeskOpen" />

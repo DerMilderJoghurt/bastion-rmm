@@ -47,6 +47,8 @@ public sealed partial class DetailsModel
         if (row?.Choice != RustDeskService.UseExisting && !rule.Complete) return "In den Einstellungen fehlen Adresse oder Schlüssel des RustDesk-Servers.";
         if (row?.Removing == true) return "RustDesk wird entfernt, sobald sich das Gerät meldet.";
         if (row is null or { Wanted: false, Choice: null, State: not RustDeskState.Present }) return "RustDesk ist hier nicht installiert.";
+        // Mit bekannter ID geht es immer, auch wenn der Agent fehlt oder zuletzt etwas nicht geklappt hat: RustDesk läuft unabhängig von Bastion (ab 0.68.8).
+        if (row.RustDeskId is not null && (row.Wanted || row.Choice == RustDeskService.UseExisting)) return null;
         return row.State switch
         {
             RustDeskState.Ready when row.RustDeskId is not null => null,

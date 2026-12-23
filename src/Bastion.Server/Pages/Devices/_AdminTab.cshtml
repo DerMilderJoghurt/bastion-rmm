@@ -94,7 +94,7 @@
                 @support.Text
             </div>
         }
-        <div class="notice warn-box admin-note" data-upd-reboot hidden>
+        <div class="notice warn-box admin-note" data-upd-reboot data-quiet="@(Model.Health?.RebootPending == true && !Model.RebootPending ? "1" : null)" hidden>
             <strong>Neustart ausstehend.</strong> Einige Updates werden erst nach einem Neustart wirksam. Den Neustart findest du im „…“-Menü oben.
         </div>
         @* Ein Auftrag kann aus jeder Ansicht kommen, deshalb steht sein Fortschritt darüber. *@

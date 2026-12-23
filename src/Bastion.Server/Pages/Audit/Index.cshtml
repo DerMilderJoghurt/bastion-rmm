@@ -6,16 +6,8 @@
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
     var columns = new[]
     {
-        (Key: "time", Label: "Zeitpunkt", Filter: ""), (Key: "actor", Label: "Akteur", Filter: "actor"), (Key: "target", Label: "Ziel", Filter: "type"),
-        (Key: "action", Label: "Aktion", Filter: "action"), (Key: "result", Label: "Ergebnis", Filter: "result"), (Key: "context", Label: "Kontext", Filter: ""),
-    };
-    var active = new Dictionary<string, string[]> { ["actor"] = Model.Actors, ["type"] = Model.Types, ["action"] = Model.Actions, ["result"] = Model.Results };
-    var options = new Dictionary<string, IEnumerable<string[]>>
-    {
-        ["actor"] = Model.ActorNames.Select(n => new[] { n, n }),
-        ["type"] = AuditActions.Types.Select(t => new[] { t.Key, t.Label }),
-        ["action"] = Model.UsedActions.Select(a => new[] { a.Key, a.Label }),
-        ["result"] = [["ok", "Erfolgreich"], ["failed", "Fehlgeschlagen"], ["running", "Läuft oder unbekannt"]],
+        (Key: "time", Label: "Zeitpunkt", Filter: "day"), (Key: "actor", Label: "Akteur", Filter: "actor"), (Key: "target", Label: "Ziel", Filter: "type"),
+        (Key: "action", Label: "Aktion", Filter: "action"), (Key: "result", Label: "Ergebnis", Filter: "result"), (Key: "context", Label: "Kontext", Filter: "area"),
     };
     int first = Model.Total == 0 ? 0 : (Model.PageNo - 1) * Model.Per + 1, last = Math.Min(Model.Total, Model.PageNo * Model.Per);
 }
@@ -92,20 +84,20 @@
 </form>
 
 <section class="card dev-table-card" data-audit-list>
+    @if (Model.HasColumnFilter)
+    {
+        <div class="filter-bar"><span>@Model.Total.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("de-DE")) @(Model.Total == 1 ? "Eintrag passt" : "Einträge passen") zum Filter</span>
+            <button type="button" class="button ghost small" data-audit-clear>Filter zurücksetzen</button></div>
+    }
     <div class="table-scroll">
-        <table class="devices audit">
+        <table class="devices audit" data-filter="own">
             <thead>
                 <tr>
                 @foreach (var c in columns)
                 {
                     var sorted = Model.Sort == c.Key;
-                    <th class="@(sorted ? "sorted" : "")" data-dir="@(sorted ? (Model.Descending ? "desc" : "asc") : null)" aria-sort="@(sorted ? (Model.Descending ? "descending" : "ascending") : null)">
+                    <th class="@(sorted ? "sorted" : "")" data-col-filter="@c.Filter" data-label="@c.Label" data-dir="@(sorted ? (Model.Descending ? "desc" : "asc") : null)" aria-sort="@(sorted ? (Model.Descending ? "descending" : "ascending") : null)">
                         <button type="button" class="th-sort" data-sort="@c.Key"><span>@c.Label</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10l4-4 4 4M8 14l4 4 4-4" /></svg></button>
-                        @if (c.Filter.Length > 0)
-                        {
-                            <button type="button" class="th-filter @(active[c.Filter].Length > 0 ? "on" : "")" data-filter="@c.Filter" aria-label="@c.Label filtern" data-tip="Filtern"
-                                    data-options="@JsonSerializer.Serialize(options[c.Filter])" data-chosen="@JsonSerializer.Serialize(active[c.Filter])"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8z" /></svg></button>
-                        }
                     </th>
                 }
                 </tr>
@@ -159,7 +151,6 @@
         </nav>
     </div>
 </section>
-<div class="col-filter" data-col-filter hidden></div>
 <script type="application/json" id="audit-views">@Html.Raw(JsonSerializer.Serialize(Model.Views, JsonSerializerOptions.Web))</script>
 <script src="~/js/views.js" asp-append-version="true"></script>
 <script src="~/js/audit.js" asp-append-version="true"></script>

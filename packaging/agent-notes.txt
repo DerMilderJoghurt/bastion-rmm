@@ -1,2 +1,3 @@
-Autostart und geplante Aufgaben ansehen, ein- und ausschalten und Aufgaben von Hand starten.
-Speedtest auf Anforderung, mit dem eigenen Bastion-Server oder mit M-Lab.
+Updates bleiben nicht mehr hängen, wenn beim Herunterladen die Verbindung abreißt.
+Agent-Log für 30 Tage, auch über Neustarts hinweg. Geplante Aufgaben anlegen und bearbeiten, Autostart-Einträge löschen.
+Speedtest über öffentliche Server, Abstand der Inventarisierung einstellbar, Deinstallation ohne Reste.

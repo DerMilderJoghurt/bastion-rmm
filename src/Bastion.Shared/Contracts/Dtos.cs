@@ -169,7 +169,8 @@ public sealed record DriveDto(string Name, string? Label, string? Format, long T
 /// <summary>Eckdaten des Servers, die der Agent beim Verbinden erhält.</summary>
 /// <param name="UpdatePublicKey">Öffentlicher Ed25519-Schlüssel (Base64), mit dem der Server Updates signiert.</param>
 /// <param name="Extensions">Eingeschaltete Erweiterungen (ab 0.68.5). Kommt bei jeder Änderung neu, null = Server ohne Erweiterungen.</param>
-public sealed record ServerInfoDto(string ServerVersion, string UpdatePublicKey, IReadOnlyList<ExtensionOfferDto>? Extensions = null);
+/// <param name="InventoryMinutes">Abstand der Inventarisierung (ab 0.68.8), null = <see cref="AgentProtocol.InventoryInterval"/>.</param>
+public sealed record ServerInfoDto(string ServerVersion, string UpdatePublicKey, IReadOnlyList<ExtensionOfferDto>? Extensions = null, int? InventoryMinutes = null);
 
 /// <summary>Erweiterung, die der Agent beim Server holen und laden soll. Was hier fehlt, entfernt er wieder.</summary>
 public sealed record ExtensionOfferDto(string Id, string Version, string MinAgent, string Sha256);
@@ -261,6 +262,9 @@ public static class AgentActions
     /// damit neu. Das Geheimnis steht in den Args, sie gehören nie ins Log.
     /// </summary>
     public const string Rejoin = "agent.rejoin";
+
+    /// <summary>Nur den Dienst des Agents neu starten (ab Agent 0.72.0).</summary>
+    public const string AgentRestart = "agent.restart";
 
     /// <summary>Neustart: Args delay (Sekunden), message (optional).</summary>
     public const string Restart = "restart";
@@ -372,13 +376,18 @@ public static class AgentActions
 
     /// <summary>Autostart und geplante Aufgaben (ab 0.71.0). Output: <see cref="AutostartDto"/>, gepackt mit <see cref="AutostartDto.Pack"/>.</summary>
     public const string Autostart = "auto.list";
-    /// <summary>Args op (toggle mit on, run) und id. Output wie <see cref="Autostart"/> mit dem neuen Stand.</summary>
+    /// <summary>
+    /// Args op (toggle mit on, run; ab 0.72.0 delete, edit und create mit plan, plan) und id. Output wie <see cref="Autostart"/> mit dem neuen Stand,
+    /// bei „plan“ die Aufgabe zum Bearbeiten als <see cref="TaskPlanDto"/>.
+    /// </summary>
     public const string AutostartAction = "auto.action";
     /// <summary>Speedtest (ab 0.71.0): Args op (start, state), bei start target (<see cref="SpeedTestTargets"/>). Output: JSON <see cref="SpeedTestDto"/>.</summary>
     public const string SpeedTest = "net.speed";
 
     /// <summary>Höchstens so viel Text in einer Antwort (SignalR-Nachrichten sind auf 256 KB begrenzt).</summary>
     public const int MaxOutputChars = 200_000;
+    /// <summary>Das Agent-Log darf länger sein (ab 0.72.0), muss aber in eine Nachricht an den Server passen.</summary>
+    public const int MaxLogChars = 1_500_000;
 }
 
 public sealed record EventLogInfo(string Name, long? Records);
@@ -534,7 +543,7 @@ public static class InterfaceSections
 /// <param name="Color">Firmenfarbe als #rrggbb, leer = Farbe von Bastion.</param>
 /// <param name="Logo">Bild als Base64 (PNG oder JPEG), null = Logo von Bastion.</param>
 public sealed record AgentInterfaceDto(bool Enabled, IReadOnlyList<string> Sections, bool UserUpdates, string Company = "", string Color = "",
-    string? Logo = null, string? PublicIp = null);
+    string? Logo = null, string? PublicIp = null, IReadOnlyList<string>? QuietReboots = null);
 
 /// <summary>Was jemand im Agent-Fenster auslösen kann.</summary>
 public static class InterfaceActions

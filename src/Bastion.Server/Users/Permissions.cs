@@ -48,6 +48,7 @@ public static class Permissions
     public const string ServicesControl = "services.control";
     public const string AutostartView = "autostart.view";
     public const string AutostartManage = "autostart.manage";
+    public const string AutostartEdit = "autostart.edit";
     public const string FirewallView = "firewall.view";
     public const string FirewallManage = "firewall.manage";
     public const string SoftwareView = "software.view";
@@ -122,6 +123,7 @@ public static class Permissions
         new(ServicesControl, "Taskmanager & Dienste", "Dienste steuern", "Dienste starten, stoppen und neu starten.", true, [ServicesView, DevicesView]),
         new(AutostartView, "Taskmanager & Dienste", "Autostart und Aufgaben ansehen", "Programme im Autostart und geplante Aufgaben mit Befehl, Zeitplan und letztem Ergebnis ansehen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(AutostartManage, "Taskmanager & Dienste", "Autostart und Aufgaben ändern", "Einträge ein- und ausschalten und Aufgaben von Hand starten. Nach dem Update nur im Vollzugriff enthalten.", true, [AutostartView, DevicesView]),
+        new(AutostartEdit, "Taskmanager & Dienste", "Autostart löschen, Aufgaben anlegen und bearbeiten", "Einträge löschen und geplante Aufgaben anlegen und bearbeiten. Eine Aufgabe kann jeden Befehl als SYSTEM bzw. root ausführen und gibt damit volle Kontrolle über das Gerät. Nach dem Update nur im Vollzugriff enthalten.", true, [AutostartManage, AutostartView, DevicesView]),
         new(FirewallView, "Taskmanager & Dienste", "Firewall ansehen", "Zustand der Firewall und ihre Regeln ansehen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(FirewallManage, "Taskmanager & Dienste", "Firewall ändern", "Firewall ein- und ausschalten, Regeln anlegen, ändern und löschen. Kann ein Gerät für andere im Netz öffnen. Nach dem Update nur im Vollzugriff enthalten.", true, [FirewallView, DevicesView]),
         new(SoftwareView, "Software & Updates", "Software ansehen", "Installierte Anwendungen eines Geräts ansehen.", true, [DevicesView]),

@@ -42,7 +42,7 @@ public sealed class RustDeskService(IDataProtectionProvider dataProtection, Agen
     /// <summary>Geräte, zu denen sich gleich eine Verbindung öffnen lässt, für das Rechtsklickmenü der Gerätelisten.</summary>
     public async Task<IReadOnlySet<Guid>> UsableAsync(BastionDbContext db, CancellationToken ct)
     {
-        var rows = await db.RustDeskDevices.AsNoTracking().Where(r => r.State == RustDeskState.Ready && r.RustDeskId != null).ToDictionaryAsync(r => r.AgentId, ct);
+        var rows = await db.RustDeskDevices.AsNoTracking().Where(r => r.RustDeskId != null).ToDictionaryAsync(r => r.AgentId, ct);
         if (rows.Count == 0) return new HashSet<Guid>();
         var agents = await db.Agents.AsNoTracking().Include(a => a.Site!.Customer).Where(a => rows.Keys.Contains(a.Id)).ToListAsync(ct);
         return agents.Where(a => RuleFor(a) is var rule && rule.AccessFor(a, rows[a.Id].Access) != RustDeskRule.Off && Pages.Devices.DetailsModel.BlockedReason(a, rule, rows[a.Id]) is null).Select(a => a.Id).ToHashSet();

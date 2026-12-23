@@ -105,6 +105,13 @@ public sealed class UserService(BastionDbContext db, IDataProtectionProvider dat
 
     // ---------------------------------------------------------------- Anmeldung
 
+    /// <summary>
+    /// Dieser Start von Bastion (ab 0.68.8). Steht in jedem Login-Cookie, deshalb muss sich nach einem Neustart oder Update des Containers jeder neu anmelden.
+    /// Die Schlüssel der Data Protection bleiben davon unberührt, Agents melden sich mit ihrem eigenen Schlüssel an.
+    /// </summary>
+    internal static readonly string Run = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+    internal const string RunClaim = "bastion:run";
+
     public static ClaimsPrincipal Principal(UserEntity user, string scheme)
         => new(new ClaimsIdentity(
         [
@@ -112,6 +119,7 @@ public sealed class UserService(BastionDbContext db, IDataProtectionProvider dat
             new Claim(UserAccess.UserIdClaim, user.Id.ToString()),
             new Claim(UserAccess.StampClaim, user.SecurityStamp),
             new Claim("bastion:display", user.Label),
+            new Claim(RunClaim, Run),
         ], scheme));
 
     public async Task SignInAsync(HttpContext http, UserEntity user, CancellationToken ct)
@@ -126,10 +134,16 @@ public sealed class UserService(BastionDbContext db, IDataProtectionProvider dat
 
     /// <summary>
     /// Wird bei jeder Anfrage mit Login-Cookie aufgerufen: Benutzer muss existieren, aktiv sein und der
-    /// Sicherheitsstempel muss passen (sonst sind Passwort, Sperre oder 2FA inzwischen geändert).
+    /// Cookie aus diesem Start von Bastion stammen und der Sicherheitsstempel passen (sonst sind Passwort, Sperre oder 2FA inzwischen geändert).
     /// </summary>
     public static async Task ValidateAsync(CookieValidatePrincipalContext context)
     {
+        if (context.Principal?.FindFirst(RunClaim)?.Value != Run)
+        {
+            context.RejectPrincipal();
+            await context.HttpContext.SignOutAsync(context.Scheme.Name);
+            return;
+        }
         var id = UserAccess.GetUserId(context.Principal);
         var stamp = context.Principal?.FindFirst(UserAccess.StampClaim)?.Value;
         var db = context.HttpContext.RequestServices.GetRequiredService<BastionDbContext>();

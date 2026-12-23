@@ -394,6 +394,14 @@ public class RustDeskTests : IDisposable
         var agent = new AgentEntity { OsPlatform = "windows", Architecture = "x64", AgentVersion = "0.58.0" };
         var rule = new RustDeskRule { Enabled = true, Official = true };
         Assert.Null(DetailsModel.BlockedReason(agent, rule, new() { Wanted = true, State = RustDeskState.Ready, RustDeskId = "123" }));
+        // Mit bekannter ID bleibt der Knopf an, auch nach einem gescheiterten Update oder während einer Installation.
+        foreach (var state in new[] { RustDeskState.Failed, RustDeskState.Waiting, RustDeskState.Installing, null })
+        {
+            Assert.Null(DetailsModel.BlockedReason(agent, rule, new() { Wanted = true, State = state, RustDeskId = "123" }));
+            Assert.NotNull(DetailsModel.BlockedReason(agent, rule, new() { Wanted = true, State = state }));
+        }
+        Assert.Null(DetailsModel.BlockedReason(agent, rule, new() { Choice = RustDeskService.UseExisting, State = RustDeskState.Failed, RustDeskId = "123" }));
+        Assert.NotNull(DetailsModel.BlockedReason(agent, rule, new() { Choice = RustDeskService.Leave, State = RustDeskState.Ready, RustDeskId = "123" }));
         Assert.Contains("nicht installiert", DetailsModel.BlockedReason(agent, rule, null));
         Assert.Contains("entfernt", DetailsModel.BlockedReason(agent, rule, new() { Removing = true, State = RustDeskState.Ready, RustDeskId = "123" }));
         Assert.NotNull(DetailsModel.BlockedReason(agent, rule, new() { State = RustDeskState.Present, RustDeskId = "123" }));

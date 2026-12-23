@@ -35,7 +35,31 @@ public sealed class AgentUpdater(
     /// <summary>Pause vor dem nächsten Versuch mit derselben Version, damit ein kaputtes Paket keine Neustart-Schleife auslöst.</summary>
     internal static TimeSpan RetryAfter(int attempts) => attempts switch { <= 1 => TimeSpan.FromHours(1), 2 => TimeSpan.FromHours(6), _ => TimeSpan.FromHours(24) };
 
-    private int _running;
+    /// <summary>Nach einem Abbruch der Übertragung lag es nicht am Paket.</summary>
+    internal static readonly TimeSpan RetryTransfer = TimeSpan.FromMinutes(10);
+    /// <summary>So lange dürfen Laden und Testen zusammen dauern.</summary>
+    private static readonly TimeSpan PrepareLimit = TimeSpan.FromMinutes(30);
+
+    /// <summary>Ein laufendes Update. <paramref name="Since"/> ist Uhrzeit, der Ruhezustand zählt also mit.</summary>
+    private sealed class Run(string version, DateTimeOffset since)
+    {
+        public readonly string Version = version;
+        public readonly DateTimeOffset Since = since;
+        public readonly CancellationTokenSource Cancel = new();
+        public Task Task = Task.CompletedTask;
+        /// <summary>Ab hier wird getauscht, das lässt sich nicht mehr abbrechen.</summary>
+        public volatile bool Installing;
+        public volatile bool Replaced;
+    }
+
+    private readonly Lock _gate = new();
+    private Run? _run;
+
+    /// <summary>
+    /// Darf ein neues Angebot das laufende Update ablösen? Von Hand nach zwei Minuten, sonst erst, wenn es viel zu lange dauert. Bis 0.71.0 blockierte ein
+    /// hängender Download jedes weitere Update bis zum Neustart des Geräts.
+    /// </summary>
+    internal static bool Replaces(bool now, bool installing, TimeSpan running) => !installing && running > (now ? TimeSpan.FromMinutes(2) : PrepareLimit + TimeSpan.FromMinutes(5));
 
     /// <summary>Aktuelle Verbindung für Meldungen an den Server.</summary>
     public HubConnection? Server { private get; set; }
@@ -71,17 +95,45 @@ public sealed class AgentUpdater(
 
     public void Offer(UpdateOfferDto offer)
     {
-        if (Interlocked.Exchange(ref _running, 1) == 1) return;
-        _ = Task.Run(async () =>
+        lock (_gate)
         {
-            try { await ApplyAsync(offer, lifetime.ApplicationStopping); }
-            catch (Exception ex)
+            var before = _run;
+            if (before is not null)
             {
-                logger.LogWarning("Update auf {Version} fehlgeschlagen: {Message}", offer.Version, ex.Message);
-                await ReportAsync(offer.Version, AgentUpdateStage.Failed, ex.Message);
+                var running = DateTimeOffset.UtcNow - before.Since;
+                if (!Replaces(offer.Now, before.Installing, running))
+                {
+                    logger.LogInformation("Angebot für {Version} übergangen: Das Update auf {Running} läuft schon seit {Minutes} Minuten", offer.Version, before.Version, (int)running.TotalMinutes);
+                    return;
+                }
+                logger.LogWarning("Das Update auf {Running} läuft seit {Minutes} Minuten ohne Ergebnis und wird abgebrochen", before.Version, (int)running.TotalMinutes);
+                before.Replaced = true;
+                before.Cancel.Cancel();
             }
-            finally { Interlocked.Exchange(ref _running, 0); }
-        });
+            var run = _run = new Run(offer.Version, DateTimeOffset.UtcNow);
+            run.Task = Task.Run(() => RunAsync(offer, run, before?.Task));
+        }
+    }
+
+    private async Task RunAsync(UpdateOfferDto offer, Run run, Task? before)
+    {
+        try
+        {
+            if (before is not null) await before.WaitAsync(TimeSpan.FromMinutes(1));
+            await ApplyAsync(offer, run, lifetime.ApplicationStopping);
+        }
+        catch (Exception) when (run.Replaced) { }
+        catch (OperationCanceledException) when (lifetime.ApplicationStopping.IsCancellationRequested) { logger.LogInformation("Update auf {Version} abgebrochen, weil der Agent endet", offer.Version); }
+        catch (Exception ex)
+        {
+            var message = ex is OperationCanceledException ? $"Laden und Testen dauerten länger als {PrepareLimit.TotalMinutes:0} Minuten." : ex.Message;
+            logger.LogWarning("Update auf {Version} fehlgeschlagen: {Message}", offer.Version, message);
+            await ReportAsync(offer.Version, AgentUpdateStage.Failed, message);
+        }
+        finally
+        {
+            lock (_gate) if (_run == run) _run = null;
+        }
     }
 
     internal static bool VerifyOffer(UpdateOfferDto offer, string? publicKeyBase64)
@@ -99,8 +151,11 @@ public sealed class AgentUpdater(
         }
     }
 
-    private async Task ApplyAsync(UpdateOfferDto offer, CancellationToken ct)
+    private async Task ApplyAsync(UpdateOfferDto offer, Run run, CancellationToken stopping)
     {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(stopping, run.Cancel.Token);
+        limit.CancelAfter(PrepareLimit);
+        var ct = limit.Token;
         var current = InventoryCollector.AgentVersion;
         if (!options.Value.AutoUpdate)
         {
@@ -135,7 +190,12 @@ public sealed class AgentUpdater(
         await ReportAsync(offer.Version, AgentUpdateStage.Downloading);
         Directory.CreateDirectory(UpdateDirectory);
         var package = Path.Combine(UpdateDirectory, "package");
-        await DownloadAsync(state, offer, package, ct);
+        try { await DownloadAsync(state, offer, package, ct); }
+        catch (Exception ex) when (ex is TimeoutException or HttpRequestException or IOException or OperationCanceledException)
+        {
+            RememberAttempt(offer.Version, transfer: true);
+            throw;
+        }
 
         var installDir = Path.GetDirectoryName(installed)!;
         var staged = Path.Combine(installDir, exeName + ".new");
@@ -150,13 +210,22 @@ public sealed class AgentUpdater(
             File.Delete(staged);
             throw new InvalidOperationException($"Neue Programmdatei meldet Version '{reported}' statt {offer.Version}.");
         }
+        logger.LogInformation("Neue Version {Version} startet, teste ihre Verbindung zum Server", reported);
         if (await AgentTrial.RunOtherAsync(staged, ct) is { } error)
         {
             File.Delete(staged);
             throw new InvalidOperationException($"Test neben der laufenden Version nicht bestanden: {error}");
         }
 
+        logger.LogInformation("Probeverbindung von {Version} bestanden, tausche die Programmdatei", offer.Version);
         await ReportAsync(offer.Version, AgentUpdateStage.Installing);
+        // Wer das Update ablösen will, muss sich vorher entscheiden: Der Tausch läuft zu Ende.
+        lock (_gate)
+        {
+            ct.ThrowIfCancellationRequested();
+            run.Installing = true;
+        }
+        ct = stopping;
         // Der Tausch kommt zuletzt: .NET lädt Teile der Programmdatei bei Bedarf nach und fände danach die neue an ihrer Stelle.
         // Der Wächter läuft aus demselben Grund aus einer eigenen Kopie.
         var previous = UpdateGuard.PreviousOf(installed);
@@ -195,12 +264,9 @@ public sealed class AgentUpdater(
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Add(AgentProtocol.AgentIdHeader, state.AgentId.ToString());
         request.Headers.Add(AgentProtocol.AgentSecretHeader, state.AgentSecret);
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-        response.EnsureSuccessStatusCode();
-
-        await using (var file = File.Create(target))
-        await using (var body = await response.Content.ReadAsStreamAsync(ct))
-            await body.CopyToAsync(file, ct);
+        var watch = Stopwatch.StartNew();
+        var bytes = await Platform.Download.SaveAsync(http, request, target, TimeSpan.FromMinutes(20), ct);
+        logger.LogInformation("Paket {Version} geladen, {Size:0.0} MB in {Seconds:0} Sekunden", offer.Version, bytes / 1_048_576.0, watch.Elapsed.TotalSeconds);
 
         await using var check = File.OpenRead(target);
         var hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(check, ct));
@@ -248,12 +314,21 @@ public sealed class AgentUpdater(
         }) ?? throw new InvalidOperationException("Neue Programmdatei startet nicht.");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(60));
-        var output = await process.StandardOutput.ReadToEndAsync(timeout.Token);
-        await process.WaitForExitAsync(timeout.Token);
-        return output.Trim();
+        try
+        {
+            var output = await process.StandardOutput.ReadToEndAsync(timeout.Token);
+            await process.WaitForExitAsync(timeout.Token);
+            return output.Trim();
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException("Die neue Programmdatei antwortet nicht."); }
+        finally
+        {
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        }
     }
 
-    private sealed record Attempt(string Version, DateTimeOffset Utc, int Count = 1);
+    private sealed record Attempt(string Version, DateTimeOffset Utc, int Count = 1, bool Transfer = false);
 
     private string AttemptFile => Path.Combine(UpdateDirectory, "attempt.json");
 
@@ -269,15 +344,18 @@ public sealed class AgentUpdater(
 
     private bool RecentlyAttempted(string version)
     {
-        if (LastAttempt(version) is not { } attempt || DateTimeOffset.UtcNow - attempt.Utc >= RetryAfter(attempt.Count)) return false;
-        logger.LogInformation("Update auf {Version} wurde vor Kurzem schon versucht, nächster Versuch später", version);
+        if (LastAttempt(version) is not { } attempt) return false;
+        var next = attempt.Utc + (attempt.Transfer ? RetryTransfer : RetryAfter(attempt.Count));
+        if (DateTimeOffset.UtcNow >= next) return false;
+        logger.LogInformation("Update auf {Version} wurde um {At} schon versucht, nächster Versuch frühestens {Next}", version, attempt.Utc.ToLocalTime().ToString("HH:mm"), next.ToLocalTime().ToString("dd.MM. HH:mm"));
         return true;
     }
 
-    private void RememberAttempt(string version)
+    /// <param name="transfer">Der eben gezählte Versuch scheiterte schon beim Laden und zählt nicht als Versuch mit diesem Paket.</param>
+    private void RememberAttempt(string version, bool transfer = false)
     {
         Directory.CreateDirectory(UpdateDirectory);
-        File.WriteAllText(AttemptFile, JsonSerializer.Serialize(new Attempt(version, DateTimeOffset.UtcNow, (LastAttempt(version)?.Count ?? 0) + 1)));
+        File.WriteAllText(AttemptFile, JsonSerializer.Serialize(new Attempt(version, DateTimeOffset.UtcNow, Math.Max(0, (LastAttempt(version)?.Count ?? 0) + (transfer ? -1 : 1)), transfer)));
     }
 
     /// <summary>Beim Start: Reste früherer Updates entfernen. Ist diese Version noch auf Probe, muss der Wächter laufen (z. B. nach einem Neustart des Geräts).</summary>

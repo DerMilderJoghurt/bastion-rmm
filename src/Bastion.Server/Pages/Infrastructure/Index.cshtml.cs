@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Bastion.Server.Data;
 using Bastion.Server.Infrastructure;
 using Bastion.Server.Recent;
@@ -65,14 +66,45 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Infra
     }
 
     /// <summary>Eine Seite Programme, Dienste oder Rollen.</summary>
-    public async Task<IActionResult> OnGetGroupsAsync(string? section, string? customer, string? tag, string? platform, string? q, string? sub, string? sort, bool desc, int p, int per, CancellationToken ct)
+    public async Task<IActionResult> OnGetGroupsAsync(string? section, string? customer, string? tag, string? platform, string? q, string? sub, string? sort, bool desc, int p, int per, string? cols, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
         if (InfraSection.Find(section) is not { Grouped: true } found) return NotFound();
         if (!found.Allowed(access)) return Forbid();
         var ids = await devices.IdsAsync(access, found, new(customer, tag, platform), ct);
-        var list = await groups.ListAsync(found.Key, ids, new(Short(q), Short(sub), sort, desc, p, per), ct);
+        var list = await groups.ListAsync(found.Key, ids, new(Short(q), Short(sub), sort, desc, p, per, ColumnValues(cols)), ct);
         return new JsonResult(new { total = list.FirstOrDefault()?.Total ?? 0, items = list.Select(g => new { g.Key, g.Title, g.Sub, g.Kind, g.Extra, g.Devices }) });
+    }
+
+    /// <summary>Mit vielen gewählten Werten passt die Anfrage nicht mehr in eine Adresse.</summary>
+    public Task<IActionResult> OnPostGroupsAsync(string? section, string? customer, string? tag, string? platform, string? q, string? sub, string? sort, bool desc, int p, int per, string? cols, CancellationToken ct)
+        => OnGetGroupsAsync(section, customer, tag, platform, q, sub, sort, desc, p, per, cols, ct);
+
+    /// <summary>Werte für den Filter im Spaltenkopf als [Wert, Anzahl].</summary>
+    public async Task<IActionResult> OnGetValuesAsync(string? section, string? customer, string? tag, string? platform, string? q, string? sub, string? col, string? cols, CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (InfraSection.Find(section) is not { Grouped: true } found) return NotFound();
+        if (!found.Allowed(access)) return Forbid();
+        if (!InfraGroups.CanFilter(col)) return BadRequest();
+        var ids = await devices.IdsAsync(access, found, new(customer, tag, platform), ct);
+        var values = await groups.ValuesAsync(found.Key, ids, col!, new(Short(q), Short(sub), Columns: ColumnValues(cols)), ct);
+        return new JsonResult(values.Select(v => new object[] { v.Text, v.Count }));
+    }
+
+    public Task<IActionResult> OnPostValuesAsync(string? section, string? customer, string? tag, string? platform, string? q, string? sub, string? col, string? cols, CancellationToken ct)
+        => OnGetValuesAsync(section, customer, tag, platform, q, sub, col, cols, ct);
+
+    /// <summary>Gewählte Werte je Spalte aus dem Browser. „(leer)“ steht dort für „ohne Angabe“.</summary>
+    internal static IReadOnlyDictionary<string, string[]>? ColumnValues(string? json)
+    {
+        if (string.IsNullOrEmpty(json)) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<Dictionary<string, string[]?>>(json)?.Where(c => InfraGroups.CanFilter(c.Key) && c.Value is { Length: > 0 })
+                .ToDictionary(c => c.Key, c => c.Value!.Where(v => v is not null && !v.Contains('\0')).Select(v => v == "(leer)" ? "" : v).ToArray());
+        }
+        catch (JsonException) { return null; }
     }
 
     /// <summary>Geräte hinter einem Programm, einem Dienst oder einer Rolle.</summary>

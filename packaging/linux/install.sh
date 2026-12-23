@@ -14,6 +14,10 @@ SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
 INSTALL_DIR=/opt/bastion-agent
 DATA_DIR=/var/lib/bastion-agent
 
+# Ohne Dienst sind das Reste einer früheren Deinstallation.
+if [ ! -e /etc/systemd/system/bastion-agent.service ]; then rm -rf "$INSTALL_DIR" "$DATA_DIR"; fi
+rm -f "$DATA_DIR/previous.json"
+
 install -d -m 0755 "$INSTALL_DIR"
 install -m 0755 "$SRC_DIR/bastion-agent" "$INSTALL_DIR/bastion-agent"
 [ -f "$SRC_DIR/appsettings.json" ] && install -m 0644 "$SRC_DIR/appsettings.json" "$INSTALL_DIR/appsettings.json"

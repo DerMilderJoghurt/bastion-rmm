@@ -6,12 +6,15 @@ namespace Bastion.Agent.Actions.Autostart;
 /// <summary>Ein Eintrag mit dem, was sich damit machen lässt. Ohne Aktion lässt er sich nur ansehen.</summary>
 /// <param name="Toggle">Ein- oder ausschalten.</param>
 /// <param name="Run">Jetzt starten, ohne auf das Ende zu warten.</param>
-internal sealed record AutostartItem(AutostartEntryDto Entry, Func<bool, Task>? Toggle = null, Func<Task>? Run = null)
+/// <param name="Delete">Endgültig entfernen.</param>
+/// <param name="Plan">Aufgabe zum Bearbeiten lesen.</param>
+/// <param name="Edit">Geänderte Aufgabe speichern. Liefert die neue Kennung.</param>
+internal sealed record AutostartItem(AutostartEntryDto Entry, Func<bool, Task>? Toggle = null, Func<Task>? Run = null, Func<Task>? Delete = null, Func<Task<TaskPlanDto>>? Plan = null, Func<TaskPlanDto, Task>? Edit = null)
 {
-    public AutostartEntryDto ToDto() => Entry with { CanToggle = Toggle is not null, CanRun = Run is not null };
+    public AutostartEntryDto ToDto() => Entry with { CanToggle = Toggle is not null, CanRun = Run is not null, CanDelete = Delete is not null, CanEdit = Edit is not null };
 }
 
-/// <summary>Autostart und geplante Aufgaben ansehen, ein- und ausschalten und von Hand starten (ab 0.71.0).</summary>
+/// <summary>Autostart und geplante Aufgaben ansehen, ein- und ausschalten und von Hand starten (ab 0.71.0), löschen, anlegen und bearbeiten (ab 0.72.0).</summary>
 public static class AutostartActions
 {
     private static readonly SemaphoreSlim One = new(1, 1);
@@ -40,6 +43,12 @@ public static class AutostartActions
         if (!await One.WaitAsync(TimeSpan.FromSeconds(1))) return new(false, "Am Autostart läuft gerade schon eine Änderung.");
         try
         {
+            if (args.GetValueOrDefault("op") == "create")
+            {
+                if (Checked(args, existing: false) is var (plan, problem) && plan is null) return new(false, problem!);
+                await (OperatingSystem.IsWindows() ? WindowsAutostart.CreateAsync(plan) : OperatingSystem.IsLinux() ? LinuxAutostart.CreateAsync(plan) : MacAutostart.CreateAsync(plan));
+                return Result(await ReadAsync(), $"„{plan.Name}“ angelegt.");
+            }
             var item = (await ReadAsync()).Items.FirstOrDefault(i => i.Entry.Id == args.GetValueOrDefault("id"));
             if (item is null) return new(false, "Diesen Eintrag gibt es am Gerät nicht mehr. Bitte neu abfragen.");
             var name = item.Entry.Name;
@@ -58,6 +67,18 @@ public static class AutostartActions
                     if (item.Run is not { } run) return new(false, item.Entry.Note ?? "Dieser Eintrag lässt sich hier nicht starten.");
                     await run();
                     return Result(await ReadAsync(), $"„{name}“ gestartet.");
+                case "delete":
+                    if (item.Delete is not { } delete) return new(false, item.Entry.Note ?? "Dieser Eintrag lässt sich hier nicht löschen.");
+                    await delete();
+                    var left = await ReadAsync();
+                    return left.Items.Any(i => i.Entry.Id == item.Entry.Id) ? new(false, $"„{name}“ ist noch da, das System hat das Löschen nicht übernommen.") : Result(left, $"„{name}“ gelöscht.");
+                case "plan":
+                    return item.Plan is { } read && item.Edit is not null ? new(true, "", (await read()).ToJson()) : new(false, item.Entry.Note ?? "Dieser Eintrag lässt sich hier nicht bearbeiten.");
+                case "edit":
+                    if (item.Edit is not { } edit) return new(false, item.Entry.Note ?? "Dieser Eintrag lässt sich hier nicht bearbeiten.");
+                    if (Checked(args, existing: true) is var (changed, wrong) && changed is null) return new(false, wrong!);
+                    await edit(changed);
+                    return Result(await ReadAsync(), $"„{name}“ gespeichert.");
                 default:
                     return new(false, "Unbekannte Aktion.");
             }
@@ -67,6 +88,21 @@ public static class AutostartActions
             return new(false, ex.Message);
         }
         finally { One.Release(); }
+    }
+
+    private static (TaskPlanDto? Plan, string? Problem) Checked(IReadOnlyDictionary<string, string> args, bool existing)
+    {
+        if (TaskPlanDto.Parse(args.GetValueOrDefault("plan"))?.Clean() is not { } plan) return (null, "Die Angaben zur Aufgabe sind unlesbar.");
+        var problem = plan.Problem(OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsLinux() ? "linux" : "macos", existing);
+        return problem is null ? (plan, null) : (null, problem);
+    }
+
+    /// <summary>Teil eines Dateinamens aus dem Namen der Aufgabe.</summary>
+    internal static string Slug(string name)
+    {
+        var text = name.ToLowerInvariant().Replace("ä", "ae").Replace("ö", "oe").Replace("ü", "ue").Replace("ß", "ss");
+        var slug = System.Text.RegularExpressions.Regex.Replace(text, "[^a-z0-9]+", "-").Trim('-');
+        return slug.Length == 0 ? "aufgabe" : slug.Length > 60 ? slug[..60].TrimEnd('-') : slug;
     }
 
     /// <summary>Liest einen Teil. Klappt das nicht, fehlt nur dieser, und die Seite nennt den Grund.</summary>

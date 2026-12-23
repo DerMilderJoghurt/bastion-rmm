@@ -19,6 +19,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<UserEntity> Users => Set<UserEntity>();
     public DbSet<RoleEntity> Roles => Set<RoleEntity>();
     public DbSet<BitLockerKeyEntity> BitLockerKeys => Set<BitLockerKeyEntity>();
+    public DbSet<BitLockerArchiveEntity> BitLockerArchive => Set<BitLockerArchiveEntity>();
     public DbSet<RustDeskDeviceEntity> RustDeskDevices => Set<RustDeskDeviceEntity>();
     public DbSet<UpdateEventEntity> UpdateEvents => Set<UpdateEventEntity>();
     public DbSet<DeviceChangeEntity> DeviceChanges => Set<DeviceChangeEntity>();
@@ -301,6 +302,15 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Method).HasMaxLength(32);
             e.Property(x => x.State).HasMaxLength(16);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<BitLockerArchiveEntity>(e =>
+        {
+            e.ToTable("bitlocker_archive");
+            e.HasIndex(x => x.KeyId);
+            e.HasIndex(x => x.AgentId);
+            e.Property(x => x.Drive).HasMaxLength(8);
+            e.Property(x => x.KeyId).HasMaxLength(40);
+            e.Property(x => x.Label).HasMaxLength(64);
         });
         modelBuilder.Entity<RustDeskDeviceEntity>(e =>
         {

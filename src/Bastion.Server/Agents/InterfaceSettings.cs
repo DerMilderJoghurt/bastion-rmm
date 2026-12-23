@@ -50,7 +50,7 @@ public sealed record InterfaceAssignment(Guid RuleId, InterfaceRule Rule);
 /// <summary>Die geltende Regel und woher sie kommt, für die Oberfläche in Worten.</summary>
 public sealed record InterfaceSource(InterfaceRule Rule, string From);
 
-public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTracker tracker, IHubContext<AgentHub, IAgentHubClient> hub)
+public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTracker tracker, IHubContext<AgentHub, IAgentHubClient> hub, RebootRules reboots)
 {
     private const string Key = "agent.interface", AssignmentsKey = "agent.interface.assignments";
     private const int MaxLogo = 300 * 1024;
@@ -162,7 +162,7 @@ public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTra
         // Ältere Agents kennen die Dateisuche nicht und zeigten einen leeren Bereich.
         IReadOnlyList<string> sections = AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.StorageMinVersion) ? rule.Sections : [.. rule.Sections.Where(s => s != InterfaceSections.Search)];
         return new AgentInterfaceDto(on, sections, rule.AllowsUpdates(agent), company.LegalName is { Length: > 0 } legal ? legal : customer?.Name ?? "", company.BrandColor, logo,
-            DeviceOverview.PublicIpOf(agent.LastRemoteIp) ?? agent.PublicIp);
+            DeviceOverview.PublicIpOf(agent.LastRemoteIp) ?? agent.PublicIp, [.. reboots.Ignored]);
     }
 
     /// <summary>Gibt eine geänderte Regel gleich an die verbundenen Agents weiter, alle anderen bekommen sie beim nächsten Verbinden.</summary>

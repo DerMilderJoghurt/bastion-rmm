@@ -100,7 +100,7 @@
             const s = await fetch(badge.dataset.stateUrl, { headers: { Accept: 'application/json' }, cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
             if (!s) return false;
             if (s.at && Date.parse(s.at) > Date.parse(badge.dataset.at || 0)) {
-                // Ein stündlicher Lauf kann kürzer sein als der Abstand der Abfragen. Dann steht „Läuft“ trotzdem kurz da.
+                // Ein Lauf von selbst kann kürzer sein als der Abstand der Abfragen. Dann steht „Läuft“ trotzdem kurz da.
                 if (!own && !s.running && badge.textContent !== 'Läuft') { show(true); await new Promise(ok => setTimeout(ok, 2000)); }
                 badge.dataset.at = s.at; badge.dataset.text = 'Bereit'; badge.dataset.inventoryBadge = 'ok';
                 const last = document.querySelector('[data-inventory-last]');

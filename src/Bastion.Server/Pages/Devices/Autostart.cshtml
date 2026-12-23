@@ -1,0 +1,133 @@
+@page "/devices/{id:guid}/{view:regex(^(autostart|tasks)$)}"
+@using Bastion.Server.Agents
+@model Bastion.Server.Pages.Devices.AutostartModel
+@{
+    var title = Model.Tasks ? "Geplante Aufgaben" : "Autostart";
+    var platform = Model.Device.OsPlatform;
+    ViewData["Title"] = $"{title} · {Model.Device.Hostname}";
+    ViewData["Bare"] = true;
+    var days = new[] { "Mo", "Di", "Mi", "Do", "Fr", "Sa", "So" };
+}
+
+<div class="tool" data-autostart data-view="@(Model.Tasks ? "task" : "start")" data-os="@platform" data-base="/devices/@Model.Device.Id" data-can-act="@(Model.CanManage ? "1" : "0")" data-can-edit="@(Model.CanEdit && Model.Supported ? "1" : "0")">
+    @Html.AntiForgeryToken()
+    <div class="remote-bar">
+        <svg class="term-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="@(Model.Tasks ? "M12 7v5l3 3M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z" : "M12 3v7M7.5 5.8a8 8 0 1 0 9 0")" /></svg>
+        <strong class="remote-host">@Model.Device.Hostname</strong>
+        <span class="badge">@title</span>
+        <span class="status" data-as-state>Lade …</span>
+        <span class="remote-spacer"></span>
+        <button type="button" class="icon-button" data-tool-tab data-tip="In eigenem Tab öffnen" aria-label="In eigenem Tab öffnen" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
+        </button>
+        <button type="button" class="button danger" data-tool-close data-overlay-close>Schließen</button>
+    </div>
+    <div class="notice" data-as-note hidden></div>
+    @if (Model.CanEdit && !Model.Supported)
+    {
+        <div class="notice info">Löschen, Anlegen und Bearbeiten geht ab Agent @AgentFeatures.TaskEditMinVersion. Auf dem Gerät läuft @Model.Device.AgentVersion.</div>
+    }
+    <section class="card as-card">
+        <div class="card-head live-head">
+            <h2 data-as-title>@title</h2>
+            <span class="remote-spacer"></span>
+            <label class="as-system"><input type="checkbox" data-as-system /> <span data-as-system-label>Einträge des Systems</span></label>
+            <input type="search" class="live-filter" placeholder="Name, Befehl oder Benutzer …" data-as-filter aria-label="Suchen" />
+            <button type="button" class="button secondary small" data-live-refresh disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Live abfragen</button>
+            @if (Model.Tasks && Model.CanEdit && Model.Supported)
+            {
+                <button type="button" class="button small" data-as-add disabled>Aufgabe anlegen</button>
+            }
+        </div>
+        <div class="table-scroll">
+            <table class="devices live-table as-table">
+                <thead><tr data-as-head></tr></thead>
+                <tbody data-as-rows></tbody>
+            </table>
+        </div>
+    </section>
+
+    @if (Model.Tasks && Model.CanEdit && Model.Supported)
+    {
+        <dialog class="modal wide" data-as-dialog aria-labelledby="as-dialog-title">
+            <form class="modal-body" data-as-form novalidate>
+                <div class="modal-head">
+                    <h2 id="as-dialog-title">Aufgabe anlegen</h2>
+                    <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+                </div>
+                <div class="notice error-box" data-as-error role="alert" hidden></div>
+                <div class="notice" data-as-hint hidden></div>
+                <div class="fw-form">
+                    <label class="field full">Name<input name="name" maxlength="120" autocomplete="off" /></label>
+                    @if (platform == "windows")
+                    {
+                        <label class="field full" data-as-field="command">Programm<input name="command" class="mono" maxlength="4000" autocomplete="off" spellcheck="false" placeholder="powershell.exe" /></label>
+                        <label class="field" data-as-field="command">Argumente<input name="arguments" class="mono" maxlength="4000" autocomplete="off" spellcheck="false" placeholder="-File C:\Skripte\sicherung.ps1" /></label>
+                        <label class="field" data-as-field="command">Starten in (Ordner)<input name="folder" class="mono" maxlength="400" autocomplete="off" spellcheck="false" /></label>
+                    }
+                    else
+                    {
+                        <label class="field full" data-as-field="command">Befehl<input name="command" class="mono" maxlength="4000" autocomplete="off" spellcheck="false" placeholder="/usr/local/bin/sicherung.sh" /></label>
+                    }
+                    <label class="field">Zeitplan
+                        <select name="kind">
+                            <option value="daily">Täglich</option><option value="weekly">Wöchentlich</option><option value="monthly">Monatlich</option><option value="interval">Regelmäßig</option>
+                            @if (platform != "macos")
+                            {
+                                <option value="once">Einmalig</option>
+                            }
+                            <option value="boot">Beim Start des Geräts</option>
+                            @if (platform == "windows")
+                            {
+                                <option value="logon">Bei jeder Anmeldung</option><option value="manual">Nur von Hand</option>
+                            }
+                            <option value="cron" hidden>Eigene Angabe (cron)</option><option value="keep" hidden>Unverändert</option>
+                        </select>
+                    </label>
+                    <label class="field" data-as-kind="daily weekly monthly once">Uhrzeit am Gerät<input name="time" type="time" value="03:00" /></label>
+                    <label class="field" data-as-kind="interval">Abstand
+                        <select name="minutes">
+                            @foreach (var m in new[] { 1, 5, 10, 15, 20, 30 })
+                            {
+                                <option value="@m">@(m == 1 ? "Jede Minute" : $"Alle {m} Minuten")</option>
+                            }
+                            @foreach (var h in new[] { 1, 2, 3, 4, 6, 8, 12 })
+                            {
+                                <option value="@(h * 60)" selected="@(h == 1)">@(h == 1 ? "Jede Stunde" : $"Alle {h} Stunden")</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="field" data-as-kind="once">Tag<input name="date" type="date" /></label>
+                    <label class="field" data-as-kind="monthly">Tage im Monat<input name="days" autocomplete="off" placeholder="1, 15" /></label>
+                    <label class="field" data-as-kind="cron">Zeitplan (cron)<input name="cron" class="mono" maxlength="200" autocomplete="off" spellcheck="false" /></label>
+                    <div class="field full" data-as-kind="weekly">Wochentage
+                        <div class="fw-choice as-days">
+                            @for (var i = 0; i < days.Length; i++)
+                            {
+                                <label><input type="checkbox" name="weekday" value="@(i + 1)" /> @days[i]</label>
+                            }
+                        </div>
+                    </div>
+                    <label class="field" data-as-field="user">Läuft als
+                        <select name="user">
+                            <option value="system">@(platform == "windows" ? "System (volle Rechte)" : "root (volle Rechte)")</option>
+                            @if (platform == "windows")
+                            {
+                                <option value="users">Wer gerade angemeldet ist</option>
+                            }
+                            <option value="named">@(platform == "windows" ? "Bestimmter Benutzer, wenn angemeldet" : "Bestimmter Benutzer")</option>
+                            <option value="keep" hidden>Unverändert</option>
+                        </select>
+                    </label>
+                    <label class="field" data-as-named>Benutzer<input name="person" maxlength="120" autocomplete="off" spellcheck="false" placeholder="@(platform == "windows" ? @"FIRMA\benutzer" : "benutzer")" /></label>
+                </div>
+                <div class="modal-actions">
+                    <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
+                    <button type="submit" class="button" data-as-save>Aufgabe anlegen</button>
+                </div>
+            </form>
+        </dialog>
+    }
+</div>
+<script src="~/js/stand.js" asp-append-version="true"></script>
+<script src="~/js/autostart.js" asp-append-version="true"></script>

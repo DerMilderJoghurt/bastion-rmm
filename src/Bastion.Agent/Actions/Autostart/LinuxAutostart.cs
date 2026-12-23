@@ -85,13 +85,15 @@ internal static partial class LinuxAutostart
         var failed = service is not null && times?.Last is not null && result.Length > 0 && result != "success";
         var path = timer.GetValueOrDefault("FragmentPath");
         var fixedState = file is not ("enabled" or "enabled-runtime" or "disabled");
-        var entry = new AutostartEntryDto("timer|" + unit, true, "timer", unit[..^".timer".Length], active || !fixedState && file != "disabled",
-            AutostartActions.Text(Argv(service?.GetValueOrDefault("ExecStart")) ?? target), AutostartActions.Text(service?.GetValueOrDefault("User"), 64) ?? "root", AutostartActions.Text(path), Schedule(timer),
+        var plan = ReadPlan(unit, path);
+        var entry = new AutostartEntryDto("timer|" + unit, true, "timer", plan?.Name ?? unit[..^".timer".Length], active || !fixedState && file != "disabled",
+            AutostartActions.Text(plan?.Command ?? Argv(service?.GetValueOrDefault("ExecStart")) ?? target), AutostartActions.Text(service?.GetValueOrDefault("User"), 64) ?? "root", AutostartActions.Text(path), Schedule(timer),
             times?.Next, times?.Last, times?.Last is null ? null : failed ? $"Fehlgeschlagen ({result}{(service!.GetValueOrDefault("ExecMainStatus") is { Length: > 0 } c and not "0" ? $", Code {c}" : "")})" : result == "success" ? "Erfolgreich" : null, failed,
             service?.GetValueOrDefault("ActiveState") is "active" or "activating", System: path?.StartsWith("/etc/", StringComparison.Ordinal) != true,
-            Note: file == "masked" ? "Dieser Timer ist gesperrt (masked)." : fixedState ? "Dieser Timer lässt sich nicht einzeln ein- oder ausschalten." : null, Description: AutostartActions.Text(timer.GetValueOrDefault("Description")));
+            Note: file == "masked" ? "Dieser Timer ist gesperrt (masked)." : fixedState ? "Dieser Timer lässt sich nicht einzeln ein- oder ausschalten." : plan is null && path == $"{UnitFolder}/{unit}" ? "Bearbeiten geht nur bei Timern, die Bastion angelegt hat." : null, Description: AutostartActions.Text(timer.GetValueOrDefault("Description")));
         return new(entry, fixedState ? null : async on => await SystemctlAsync(on ? "enable" : "disable", "--now", "--", unit),
-            file == "masked" ? null : async () => await SystemctlAsync("start", "--no-block", "--", target));
+            file == "masked" ? null : async () => await SystemctlAsync("start", "--no-block", "--", target),
+            DeleteTimer(unit, path, plan is not null), plan is null ? null : () => Task.FromResult(plan), plan is null ? null : next => EditTimerAsync(unit, plan, next, entry.Enabled));
     }
 
     [GeneratedRegex(@"argv\[\]=(.*?) ;")] private static partial Regex ArgvPattern();
@@ -104,7 +106,7 @@ internal static partial class LinuxAutostart
         var rules = Rule().Matches((timer.GetValueOrDefault("TimersCalendar") ?? "") + "\n" + (timer.GetValueOrDefault("TimersMonotonic") ?? "")).Select(m => m.Groups[1].Value switch
         {
             "OnCalendar" => Calendar(m.Groups[2].Value),
-            "OnBootUSec" or "OnStartupUSec" => $"{Span(m.Groups[2].Value)} nach dem Start",
+            "OnBootUSec" or "OnStartupUSec" or "OnActiveUSec" => $"{Span(m.Groups[2].Value)} nach dem Start",
             "OnUnitActiveUSec" or "OnUnitInactiveUSec" => $"Alle {Span(m.Groups[2].Value)}",
             _ => m.Groups[2].Value,
         }).Distinct().ToList();
@@ -113,16 +115,21 @@ internal static partial class LinuxAutostart
 
     private static string Span(string text) => Regex.Replace(text, @"(\d+)([a-z]+)", m => $"{m.Groups[1].Value} {m.Groups[2].Value switch { "min" => "min", "s" => "s", "h" => "h", "d" => m.Groups[1].Value == "1" ? "Tag" : "Tage", "w" => m.Groups[1].Value == "1" ? "Woche" : "Wochen", var x => x }}");
 
-    [GeneratedRegex(@"^(?:([A-Z][a-z]{2}) )?\*-\*-(\*|\d{2}) (\*|\d{2}(?:,\d{2})*):(\d{2}):\d{2}$")] private static partial Regex Simple();
+    [GeneratedRegex(@"^(?:([A-Z][a-z]{2}(?:(?:,|\.\.)[A-Z][a-z]{2})*) )?\*-\*-(\*|\d{2}(?:,\d{2})*) (\*|\d{2}(?:,\d{2})*|00/\d+):(\d{2}(?:/\d+)?):00$")] private static partial Regex Simple();
     private static readonly Dictionary<string, string> Days = new() { ["Mon"] = "Mo", ["Tue"] = "Di", ["Wed"] = "Mi", ["Thu"] = "Do", ["Fri"] = "Fr", ["Sat"] = "Sa", ["Sun"] = "So" };
 
     internal static string Calendar(string text)
     {
         if (Simple().Match(text) is not { Success: true } m) return text;
         var (day, date, hour, minute) = (m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value, m.Groups[4].Value);
-        if (hour == "*") return day.Length > 0 || date != "*" ? text : minute == "00" ? "Stündlich" : $"Stündlich, Minute {int.Parse(minute)}";
+        var plain = day.Length == 0 && date == "*";
+        if (minute.StartsWith("00/", StringComparison.Ordinal)) return hour == "*" && plain ? minute == "00/1" ? "Jede Minute" : $"Alle {minute[3..]} Minuten" : text;
+        if (hour == "*") return !plain || minute.Contains('/') ? text : minute == "00" ? "Stündlich" : $"Stündlich, Minute {int.Parse(minute)}";
+        if (hour.StartsWith("00/", StringComparison.Ordinal)) return !plain || minute.Contains('/') ? text : hour == "00/1" ? "Stündlich" : $"Alle {hour[3..]} Stunden" + (minute == "00" ? "" : $", Minute {int.Parse(minute)}");
+        if (minute.Contains('/')) return text;
         var time = "um " + string.Join(", ", hour.Split(',').Select(h => $"{h}:{minute}"));
-        return day.Length > 0 ? date == "*" ? $"Wöchentlich: {Days.GetValueOrDefault(day, day)} {time}" : text : date == "*" ? $"Täglich {time}" : $"Monatlich am {int.Parse(date)}. {time}";
+        if (day.Length > 0) return date != "*" ? text : day is "Mon..Fri" ? $"Mo–Fr {time}" : $"Wöchentlich: {string.Join(", ", day.Split(',').Select(d => string.Join("–", d.Split("..").Select(x => Days.GetValueOrDefault(x, x)))))} {time}";
+        return date == "*" ? $"Täglich {time}" : $"Monatlich am {string.Join(", ", date.Split(',').Select(d => $"{int.Parse(d)}."))} {time}";
     }
 
     private static async Task<string> SystemctlAsync(params string[] args)
@@ -164,7 +171,7 @@ internal static partial class LinuxAutostart
                 if (name.Contains('.')) continue;
                 var on = (File.GetUnixFileMode(file) & UnixFileMode.UserExecute) != 0;
                 items.Add(new(new AutostartEntryDto($"crondir|{file}", true, "crondir", name, on, file, "root", $"/etc/cron.{dir}", when, System: true),
-                    value => { SetExecutable(file, value); return Task.CompletedTask; }, on ? () => StartAsync("root", [file], null) : null));
+                    value => { SetExecutable(file, value); return Task.CompletedTask; }, on ? () => StartAsync("root", [file], null) : null, () => { File.Delete(file); return Task.CompletedTask; }));
             }
     }
 
@@ -193,14 +200,16 @@ internal static partial class LinuxAutostart
             text = File.ReadAllText(file);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { notes.Add($"{file}: {ex.Message}"); return; }
+        var given = CronName(file, text);
         foreach (var job in CronTable.Parse(text, withUser: owner is null).DistinctBy(j => j.Line))
         {
             var user = owner ?? job.User!;
             var command = CronTable.ShellCommand(job.Command);
             var system = owner is null && !file.StartsWith("/etc/cron.d/", StringComparison.Ordinal) && job.Command.Contains("run-parts", StringComparison.Ordinal);
-            items.Add(new(new AutostartEntryDto($"cron|{file}|{job.Line}", true, "cron", AutostartActions.Clip(Title(job.Command), 120), job.Enabled, AutostartActions.Text(job.Command), user, file, CronTable.Describe(job.When),
+            items.Add(new(new AutostartEntryDto($"cron|{file}|{job.Line}", true, "cron", given ?? AutostartActions.Clip(Title(job.Command), 120), job.Enabled, AutostartActions.Text(job.Command), user, file, CronTable.Describe(job.When),
                     System: system, Note: command is null ? "Der Befehl bekommt seine Eingabe aus der Cron-Zeile (%), Bastion startet ihn deshalb nicht." : null),
-                on => SwitchAsync(file, owner, job.Line, on), command is null || !UserName().IsMatch(user) ? null : () => StartAsync(user, ["/bin/sh", "-c", command], job.Environment)));
+                on => SwitchAsync(file, owner, job.Line, on), command is null || !UserName().IsMatch(user) ? null : () => StartAsync(user, ["/bin/sh", "-c", command], job.Environment),
+                () => DeleteCronAsync(file, owner, job), command is null ? null : () => Task.FromResult(CronPlan(given ?? Title(job.Command), job.When, command, user)), command is null ? null : plan => EditCronAsync(file, owner, job, plan)));
         }
     }
 
@@ -214,20 +223,15 @@ internal static partial class LinuxAutostart
         return name is "sh" or "bash" or "python3" or "python" or "perl" or "php" or "node" && words.Skip(1).FirstOrDefault(w => w[0] != '-') is { } script ? $"{name} {Path.GetFileName(script)}" : name.Length > 0 ? name : command;
     }
 
-    private static async Task SwitchAsync(string file, string? owner, string line, bool on)
+    private static Task SwitchAsync(string file, string? owner, string line, bool on) => ChangeCronAsync(file, owner, text => CronTable.Switch(text, line, on));
+
+    /// <param name="change">Liefert den neuen Inhalt oder null, wenn die Zeile fehlt.</param>
+    private static async Task ChangeCronAsync(string file, string? owner, Func<string, string?> change)
     {
         if (!OperatingSystem.IsLinux()) return;
         if (new FileInfo(file).LinkTarget is not null) throw new InvalidOperationException($"{file} ist eine Verknüpfung, Bastion ändert sie nicht.");
-        var text = CronTable.Switch(await File.ReadAllTextAsync(file), line, on) ?? throw new InvalidOperationException("Die Zeile hat sich inzwischen geändert. Bitte neu abfragen.");
-        if (owner is null)
-        {
-            // Dateien mit Punkt übergeht cron, die halbfertige Datei läuft also nie.
-            var next = Path.Combine(Path.GetDirectoryName(file)!, $".{Path.GetFileName(file)}.bastion");
-            await File.WriteAllTextAsync(next, text);
-            File.SetUnixFileMode(next, File.GetUnixFileMode(file));
-            File.Move(next, file, overwrite: true);
-            return;
-        }
+        var text = change(await File.ReadAllTextAsync(file)) ?? throw new InvalidOperationException("Die Zeile hat sich inzwischen geändert. Bitte neu abfragen.");
+        if (owner is null) { await ReplaceAsync(file, text); return; }
         // Tabellen von Benutzern nur über crontab: Es prüft den Inhalt, setzt die Rechte und sagt cron Bescheid.
         var folder = Directory.CreateTempSubdirectory("bastion-cron-");
         try
@@ -287,7 +291,7 @@ internal static partial class LinuxAutostart
             var name = values.GetValueOrDefault("Name[de]") ?? values.GetValueOrDefault("Name") ?? Path.GetFileNameWithoutExtension(file);
             items.Add(new(new AutostartEntryDto($"desktop|{file}", false, "desktop", AutostartActions.Clip(name, 200), values.GetValueOrDefault("Hidden") != "true" && values.GetValueOrDefault("X-GNOME-Autostart-enabled") != "false",
                 AutostartActions.Text(command), user, AutostartActions.Text(file), "Bei der Anmeldung", System: user is null, Description: AutostartActions.Text(values.GetValueOrDefault("Comment[de]") ?? values.GetValueOrDefault("Comment"))),
-                on => SetHiddenAsync(file, user, !on)));
+                on => SetHiddenAsync(file, user, !on), Delete: () => DeleteDesktopAsync(file, user)));
         }
     }
 

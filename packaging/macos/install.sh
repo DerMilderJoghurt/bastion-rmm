@@ -15,6 +15,10 @@ INSTALL_DIR=/usr/local/bastion-agent
 DATA_DIR="/Library/Application Support/BastionRMM"
 PLIST=/Library/LaunchDaemons/de.bastion-rmm.agent.plist
 
+# Ohne Dienst sind das Reste einer früheren Deinstallation.
+if [ ! -e "$PLIST" ]; then rm -rf "$INSTALL_DIR" "$DATA_DIR" /Library/Logs/BastionRMM; fi
+rm -f "$DATA_DIR/previous.json"
+
 launchctl bootout system "$PLIST" 2>/dev/null || true
 
 mkdir -p "$INSTALL_DIR" /Library/Logs/BastionRMM

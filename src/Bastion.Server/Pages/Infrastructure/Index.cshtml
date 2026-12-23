@@ -27,6 +27,7 @@
     </div>
 </div>
 
+@if (s.Key == "bitlocker") { <partial name="_BitLockerTabs" /> }
 <section class="card dev-filters inf-filters" data-infra="@s.Key" data-grouped="@(s.Grouped ? "1" : "0")">
     <div class="dev-row">
         <label class="dev-search">@Html.Raw(Ico("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5"))
@@ -83,7 +84,7 @@
 
 <section class="card dev-table-card">
     <div class="table-scroll" data-inf-scroll>
-        <table class="devices dev-table inf-table" data-section="@s.Key"><thead><tr data-inf-head></tr></thead><tbody data-inf-rows @(s.Grouped ? "data-no-rowclick" : "")></tbody></table>
+        <table class="devices dev-table inf-table" data-filter="own" data-section="@s.Key"><thead><tr data-inf-head></tr></thead><tbody data-inf-rows @(s.Grouped ? "data-no-rowclick" : "")></tbody></table>
     </div>
     <div class="dev-foot">
         <label class="dev-per">pro Seite <select class="select" data-inf-per></select></label>
@@ -91,7 +92,6 @@
         <div class="pager" data-inf-pager></div>
     </div>
 </section>
-<div class="col-filter" data-col-filter hidden></div>
 @Html.AntiForgeryToken()
 <script type="application/json" id="inf-views">@Html.Raw(JsonSerializer.Serialize(Model.Views, JsonSerializerOptions.Web))</script>
 <script type="application/json" id="inf-columns">@Html.Raw(JsonSerializer.Serialize(Model.Columns))</script>

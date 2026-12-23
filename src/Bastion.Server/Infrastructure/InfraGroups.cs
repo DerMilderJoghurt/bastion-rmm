@@ -22,7 +22,15 @@ public sealed class InfraGroups(BastionDbContext db)
     /// <param name="More">Software: Installationsdatum. Dienste: Starttyp.</param>
     public sealed record Entry(Guid Id, string Text, string More);
 
-    public sealed record Filter(string? Search = null, string? Sub = null, string? Sort = null, bool Descending = false, int Page = 1, int PerPage = 50);
+    /// <param name="Columns">Gewählte Werte je Spalte (title, sub, kind, extra, devices), ab 0.68.8. Ein leerer Wert heißt „ohne Angabe“.</param>
+    public sealed record Filter(string? Search = null, string? Sub = null, string? Sort = null, bool Descending = false, int Page = 1, int PerPage = 50,
+        IReadOnlyDictionary<string, string[]>? Columns = null);
+
+    public sealed record Value(string Text, int Count);
+
+    // Spalten der Übersicht mit ihrem Ausdruck; {5} bis {9} sind die gewählten Werte in dieser Reihenfolge.
+    private static readonly (string Key, string Sql)[] Filterable =
+        [("title", "g.\"Title\""), ("sub", "g.\"Sub\""), ("kind", "g.\"Kind\""), ("extra", "g.\"Extra\"::text"), ("devices", "g.\"Devices\"::text")];
 
     // {0} = Geräte. Jede Quelle liefert id, key, title, sub, kind, text und more.
     private const string Software = """
@@ -73,19 +81,48 @@ public sealed class InfraGroups(BastionDbContext db)
             "devices" => $"g.\"Devices\" {direction}, ",
             _ => $"lower(g.\"Title\") {direction}, ",
         };
-        var extra = section == "software" ? "count(DISTINCT text)" : "count(DISTINCT id) FILTER (WHERE text = 'running')";
+        // Werte gehen nur als Parameter hinein; zusammengesetzt sind allein die festen Bausteine.
         var sql = $"""
-            SELECT g.*, (count(*) OVER ())::int AS "Total" FROM (
+            SELECT g.*, (count(*) OVER ())::int AS "Total" FROM ({GroupSql(section)}) g
+             WHERE {ColumnSql(null)} ORDER BY {order}lower(g."Title"), g."Key", g."Sub" LIMIT {"{3}"} OFFSET {"{4}"}
+            """;
+        return await db.Database.SqlQueryRaw<Group>(sql, Arguments(section, devices, filter, per, skip)).ToListAsync(ct);
+    }
+
+    /// <summary>Werte einer Spalte mit Anzahl, unter allen Filtern außer dem der Spalte selbst.</summary>
+    public async Task<IReadOnlyList<Value>> ValuesAsync(string section, Guid[] devices, string column, Filter filter, CancellationToken ct)
+    {
+        var expression = Filterable.First(c => c.Key == column).Sql;
+        var sql = $"""
+            SELECT {expression} AS "Text", count(*)::int AS "Count" FROM ({GroupSql(section)}) g
+             WHERE {ColumnSql(column)} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT {"{3}"} OFFSET {"{4}"}
+            """;
+        return await db.Database.SqlQueryRaw<Value>(sql, Arguments(section, devices, filter, MaxPerPage, 0)).ToListAsync(ct);
+    }
+
+    public static bool CanFilter(string? column) => Filterable.Any(c => c.Key == column);
+
+    /// <summary>Filter der Spalten; die übersprungene wird nur auf ihren Parameter geprüft, damit alle Platzhalter vorkommen.</summary>
+    private static string ColumnSql(string? except)
+        => string.Join(" AND ", Filterable.Select((c, i) => $"(cardinality({{{i + 5}}}) = 0 OR {(c.Key == except ? "true" : $"{c.Sql} = ANY({{{i + 5}}})")})"));
+
+    private static object[] Arguments(string section, Guid[] devices, Filter filter, int per, long skip)
+    {
+        var sub = filter.Sub?.Trim() ?? "";
+        return [devices, Like(filter.Search), section == "roles" || sub.Length == 0 ? sub : Like(sub), per, skip,
+            .. Filterable.Select(c => filter.Columns?.GetValueOrDefault(c.Key) ?? [])];
+    }
+
+    private static string GroupSql(string section)
+    {
+        var extra = section == "software" ? "count(DISTINCT text)" : "count(DISTINCT id) FILTER (WHERE text = 'running')";
+        return $"""
                 SELECT min(key) AS "Key", mode() WITHIN GROUP (ORDER BY title) AS "Title", mode() WITHIN GROUP (ORDER BY sub) AS "Sub", min(kind) AS "Kind",
                        ({extra})::int AS "Extra", count(DISTINCT id)::int AS "Devices"
                   FROM ({SourceOf(section)}) i
                  GROUP BY {GroupKey(section)}
                 HAVING bool_or(title ILIKE {"{1}"} OR key ILIKE {"{1}"}) AND ({"{2}"} = '' OR {(section == "roles" ? "min(kind) = {2}" : "min(sub) ILIKE {2}")})
-            ) g ORDER BY {order}lower(g."Title"), g."Key", g."Sub" LIMIT {"{3}"} OFFSET {"{4}"}
             """;
-        // Werte gehen nur als Parameter hinein; zusammengesetzt sind allein die festen Bausteine von oben.
-        var sub = filter.Sub?.Trim() ?? "";
-        return await db.Database.SqlQueryRaw<Group>(sql, devices, Like(filter.Search), section == "roles" || sub.Length == 0 ? sub : Like(sub), per, skip).ToListAsync(ct);
     }
 
     /// <summary>Geräte mit diesem Eintrag. Ein Gerät steht mehrfach da, wenn es mehrere Versionen hat.</summary>

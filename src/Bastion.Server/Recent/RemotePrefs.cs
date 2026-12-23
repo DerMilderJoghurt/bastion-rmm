@@ -42,6 +42,8 @@ public sealed record RemotePrefs
     public string OpenFiles { get; init; } = "window";
     public string OpenEvents { get; init; } = "window";
     public string OpenRegistry { get; init; } = "window";
+    /// <summary>Autostart und geplante Aufgaben (ab 0.68.8).</summary>
+    public string OpenAutostart { get; init; } = "window";
     public string OpenScan { get; init; } = "window";
     public string OpenTunnel { get; init; } = "window";
 
@@ -53,7 +55,7 @@ public sealed record RemotePrefs
     public RemotePrefs WithPlaces(RemotePrefs from) => this with
     {
         OpenRemote = from.OpenRemote, OpenShell = from.OpenShell, OpenFiles = from.OpenFiles,
-        OpenEvents = from.OpenEvents, OpenRegistry = from.OpenRegistry, OpenScan = from.OpenScan, OpenTunnel = from.OpenTunnel,
+        OpenEvents = from.OpenEvents, OpenRegistry = from.OpenRegistry, OpenAutostart = from.OpenAutostart, OpenScan = from.OpenScan, OpenTunnel = from.OpenTunnel,
     };
 
     public static async Task<bool> VpnNamesAsync(BastionDbContext db, Guid user, CancellationToken ct)
@@ -83,7 +85,7 @@ public sealed record RemotePrefs
             Size = Known(Sizes, Size, standard.Size), Quality = Known(Qualities, Quality, standard.Quality), Fps = Known(Rates, Fps, standard.Fps),
             Codec = Known(Codecs, Codec, standard.Codec), Bitrate = Known(Bitrates, Bitrate, standard.Bitrate),
             OpenRemote = Known(Places, OpenRemote, standard.OpenRemote), OpenShell = Known(Places, OpenShell, standard.OpenShell), OpenFiles = Known(Places, OpenFiles, standard.OpenFiles),
-            OpenEvents = Known(Places, OpenEvents, standard.OpenEvents), OpenRegistry = Known(Places, OpenRegistry, standard.OpenRegistry),
+            OpenEvents = Known(Places, OpenEvents, standard.OpenEvents), OpenRegistry = Known(Places, OpenRegistry, standard.OpenRegistry), OpenAutostart = Known(Places, OpenAutostart, standard.OpenAutostart),
             OpenScan = Known(Places, OpenScan, standard.OpenScan), OpenTunnel = Known(Places, OpenTunnel, standard.OpenTunnel),
         };
     }

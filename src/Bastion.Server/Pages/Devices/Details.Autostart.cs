@@ -8,11 +8,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Pages.Devices;
 
-/// <summary>Reiter „Autostart“ und „Änderungen“ und der Speedtest (ab 0.68.7).</summary>
+/// <summary>Reiter „Änderungen“, der Speedtest (ab 0.68.7) und die Daten für die Fenster „Autostart“ und „Geplante Aufgaben“ (Autostart.cshtml).</summary>
 public sealed partial class DetailsModel
 {
     public bool CanAutostart { get; private set; }
-    public bool CanManageAutostart { get; private set; }
     public bool CanSpeedTest { get; private set; }
 
     public async Task<IActionResult> OnGetAutostartAsync(Guid id, CancellationToken ct)
@@ -22,19 +21,48 @@ public sealed partial class DetailsModel
         return await TabAsync(agent, AgentActions.Autostart, ct);
     }
 
-    public async Task<IActionResult> OnPostAutostartAsync(Guid id, string? op, string? entry, bool on, CancellationToken ct)
+    /// <summary>Eine geplante Aufgabe zum Bearbeiten, immer frisch vom Gerät (ab 0.68.8).</summary>
+    public async Task<IActionResult> OnGetTaskPlanAsync(Guid id, string? entry, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.AutostartManage, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.AutostartEdit, track: false, ct);
         if (agent is null) return denied!;
-        if (op is not ("toggle" or "run") || string.IsNullOrEmpty(entry) || entry.Length > 1000) return BadRequest();
-        var args = new Dictionary<string, string> { ["op"] = op, ["id"] = entry };
+        if (string.IsNullOrEmpty(entry) || entry.Length > MaxEntry) return BadRequest();
+        var result = await actions.RunAsync(agent.Id, AgentActions.AutostartAction, new Dictionary<string, string> { ["op"] = "plan", ["id"] = entry }, CurrentUser, ct);
+        var plan = TaskPlanDto.Parse(result.Output);
+        return new JsonResult(new { ok = result.Ok && plan is not null, message = result.Ok && plan is null ? "Antwort des Geräts unlesbar." : result.Message, plan });
+    }
+
+    private const int MaxEntry = 5000;
+
+    public async Task<IActionResult> OnPostAutostartAsync(Guid id, string? op, string? entry, bool on, string? plan, CancellationToken ct)
+    {
+        var edits = op is "delete" or "create" or "edit";
+        var (agent, denied) = await AuthorizeAsync(id, edits ? Permissions.AutostartEdit : Permissions.AutostartManage, track: false, ct);
+        if (agent is null) return denied!;
+        if (!edits && op is not ("toggle" or "run") || op != "create" && string.IsNullOrEmpty(entry) || entry?.Length > MaxEntry) return BadRequest();
+        if (edits && !AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.TaskEditMinVersion))
+            return Json(new AgentActionResult(false, $"Dafür braucht das Gerät den Agent {AgentFeatures.TaskEditMinVersion} oder neuer."), null);
+        var args = new Dictionary<string, string> { ["op"] = op!, ["id"] = entry ?? "" };
         if (op == "toggle") args["on"] = on ? "1" : "0";
+        TaskPlanDto? task = null;
+        if (op is "create" or "edit")
+        {
+            if ((task = TaskPlanDto.Parse(plan)?.Clean()) is null) return BadRequest();
+            if (task.Problem(agent.OsPlatform, existing: op == "edit") is { } problem) return Json(new AgentActionResult(false, problem), null);
+            args["plan"] = task.ToJson();
+        }
         // Der Name im Protokoll kommt aus dem gespeicherten Stand, nicht vom Browser.
-        var before = AutostartDto.Parse((await SnapshotStore.LoadAsync(db, agent, AgentActions.Autostart, ct)).Json)?.Items.FirstOrDefault(i => i.Id == entry);
+        var before = entry is null ? null : AutostartDto.Parse((await SnapshotStore.LoadAsync(db, agent, AgentActions.Autostart, ct)).Json)?.Items.FirstOrDefault(i => i.Id == entry);
         var result = await actions.RunAsync(agent.Id, AgentActions.AutostartAction, args, CurrentUser, ct);
-        var name = Short(before?.Name ?? entry) + (before?.User is { } user ? $" ({Short(user)})" : "");
-        await audit.WriteAsync("autostart." + op, agent, op == "toggle" ? $"{name}: {(on ? "ein" : "aus")}" : name, ct, result.Failure());
-        // Die Antwort enthält den neuen Stand, der Reiter zeigt ihn danach ohne neue Abfrage.
+        var name = op == "create" ? Short(task!.Name) : Short(before?.Name ?? entry) + (before?.User is { } user ? $" ({Short(user)})" : "");
+        await audit.WriteAsync("autostart." + op, agent, op switch
+        {
+            "toggle" => $"{name}: {(on ? "ein" : "aus")}",
+            "delete" => before?.Command is { } gone ? $"{name}: {Short(gone)}" : name,
+            "create" or "edit" => $"{name}: {Short($"{task!.Command} {task.Arguments}".Trim() is { Length: > 0 } command ? command : "nur Zeitplan")}",
+            _ => name,
+        }, ct, result.Failure());
+        // Die Antwort enthält den neuen Stand, das Fenster zeigt ihn danach ohne neue Abfrage.
         if (result.Ok) await StoreAsync(agent, AgentActions.Autostart, result.Output, ct);
         return Json(result with { Output = null }, null);
     }
@@ -51,6 +79,7 @@ public sealed partial class DetailsModel
         var hidden = new List<string>();
         if (!access.Has(Permissions.SoftwareView, agent.Site?.CustomerId)) hidden.Add(DeviceChanges.Software);
         if (!access.Has(Permissions.LocalUsersView, agent.Site?.CustomerId)) hidden.Add(DeviceChanges.Users);
+        if (!access.Has(Permissions.BitLockerView, agent.Site?.CustomerId) && !access.Has(Permissions.BitLockerManage, agent.Site?.CustomerId)) hidden.Add(DeviceChanges.BitLocker);
         var items = await db.DeviceChanges.AsNoTracking().Where(c => c.AgentId == id && !hidden.Contains(c.Area)).OrderByDescending(c => c.Id).Take(MaxChanges + 1)
             .Select(c => new { at = c.AtUtc, area = c.Area, kind = c.Kind, name = c.Name, before = c.Before, after = c.After }).ToListAsync(ct);
         return new JsonResult(new { more = items.Count > MaxChanges, items = items.Take(MaxChanges) });
@@ -71,16 +100,16 @@ public sealed partial class DetailsModel
             if (test is { FinishedUtc: not null }) await speedTests.SaveAsync(db, id, test, ct);
         }
         var history = await db.SpeedTests.AsNoTracking().Where(t => t.AgentId == id).OrderByDescending(t => t.AtUtc).Take(100)
-            .Select(t => new { id = t.Id, at = t.AtUtc, target = t.Target, down = t.Down, up = t.Up, latency = t.LatencyMs, bytesDown = t.BytesDown, bytesUp = t.BytesUp, place = t.Place, error = t.Error, by = t.RequestedBy }).ToListAsync(ct);
+            .Select(t => new { id = t.Id, at = t.AtUtc, target = t.Target, streams = t.Streams, down = t.Down, up = t.Up, latency = t.LatencyMs, bytesDown = t.BytesDown, bytesUp = t.BytesUp, place = t.Place, error = t.Error, by = t.RequestedBy }).ToListAsync(ct);
         return new JsonResult(new
         {
             online,
-            running = test is { FinishedUtc: null } ? new { id = test.Id, target = test.Target, phase = test.Phase, percent = test.Percent, down = test.Down, up = test.Up, latency = test.LatencyMs } : null,
+            running = test is { FinishedUtc: null } ? new { id = test.Id, target = test.Target, streams = test.Streams, phase = test.Phase, percent = test.Percent, down = test.Down, up = test.Up, latency = test.LatencyMs } : null,
             history,
         });
     }
 
-    public async Task<IActionResult> OnPostSpeedTestAsync(Guid id, string? target, CancellationToken ct)
+    public async Task<IActionResult> OnPostSpeedTestAsync(Guid id, string? target, bool single, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesSpeedTest, track: false, ct);
         if (agent is null) return denied!;
@@ -92,10 +121,10 @@ public sealed partial class DetailsModel
         var reserved = speedTests.IsReserved(id);
         if (target == SpeedTestTargets.Server && !speedTests.TryReserve(id))
             return Json(new AgentActionResult(false, "Gerade misst ein anderes Gerät mit dem Bastion-Server. Bitte in einer Minute noch einmal versuchen."), null);
-        var result = await actions.RunAsync(id, AgentActions.SpeedTest, new Dictionary<string, string> { ["op"] = "start", ["target"] = target! }, CurrentUser, ct);
+        var result = await actions.RunAsync(id, AgentActions.SpeedTest, new Dictionary<string, string> { ["op"] = "start", ["target"] = target!, ["single"] = single ? "1" : "0" }, CurrentUser, ct);
         if (result.Ok && SpeedTests.Read(result.Output) is { } started) speedTests.Started(started.Id, CurrentUser);
         else if (!result.Ok && !reserved) speedTests.Release(id);
-        await audit.WriteAsync("device.speedtest", agent, target == SpeedTestTargets.MLab ? "Internet (M-Lab)" : "Bastion-Server", ct, result.Failure());
+        await audit.WriteAsync("device.speedtest", agent, (target == SpeedTestTargets.MLab ? "Internet (M-Lab)" : "Bastion-Server") + (single ? ", einzeln" : ", mehrfach"), ct, result.Failure());
         return Json(result with { Output = null }, null);
     }
 }

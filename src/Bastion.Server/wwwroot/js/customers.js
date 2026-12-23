@@ -18,8 +18,9 @@
         return all.filter(tr => (!q || ['name', 'number', 'matchcode', 'email', 'phone', 'city', 'tags'].some(k => (tr.dataset[k] || '').toLowerCase().includes(q)))
             && (!tag || (tr.dataset.tags || '').split('\n').includes(tag)));
     }
+    const cf = window.bastionFilter.attach(root.querySelector('table'), { items: visible, change: () => { page = 1; render(); } });
     function render() {
-        const list = visible().sort((a, b) => {
+        const list = cf.apply(visible()).sort((a, b) => {
             const x = val(a, sort.key), y = val(b, sort.key);
             // Leere Werte immer ans Ende.
             if (x === '' && y !== '') return 1;

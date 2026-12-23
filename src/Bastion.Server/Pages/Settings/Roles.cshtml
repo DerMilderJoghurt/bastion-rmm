@@ -45,7 +45,8 @@
 <section class="card role-matrix" data-matrix data-can-manage="@(Model.CanManage ? "1" : "0")">
     @Html.AntiForgeryToken()
     <div class="table-scroll">
-        <table class="devices">
+        @* Kein Filter in den Spalten: eine Tafel aus Rechten und Rollen, die Bereiche klappen selbst auf. *@
+        <table class="devices" data-filter="off">
             <thead><tr>
                 <th class="matrix-area">Bereich</th>
                 @foreach (var r in Model.Roles)

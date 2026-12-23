@@ -81,9 +81,13 @@
         try { const s = JSON.parse(sessionStorage.getItem(key) || '{}'); q.value = s.q || ''; type.value = s.type || ''; } catch { }
 
         const foot = window.bastionPaging.footerAfter(table.closest('.table-scroll'), 'assignments', () => apply());
-        function apply() {
+        const matches = () => {
             const text = q.value.trim().toLowerCase();
-            const hits = rows.filter(tr => (!text || tr.dataset.name.toLowerCase().includes(text)) && (!type.value || tr.dataset.type === type.value));
+            return rows.filter(tr => (!text || tr.dataset.name.toLowerCase().includes(text)) && (!type.value || tr.dataset.type === type.value));
+        };
+        const cf = window.bastionFilter.attach(table, { items: matches, change: () => { foot.reset(); apply(); } });
+        function apply() {
+            const hits = cf.apply(matches());
             const shown = hits.length, page = new Set(foot.slice(hits));
             for (const tr of rows) tr.hidden = !page.has(tr);
             if (empty && rows.length) {

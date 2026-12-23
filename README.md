@@ -4,7 +4,7 @@ Eigenes Remote Monitoring & Management: ein .NET-Agent für Windows, Linux und m
 
 *Self-hosted remote monitoring and management: a .NET agent for Windows, Linux and macOS and a server that runs as two Docker containers. The user interface is in German. Release notes are available in [English](CHANGELOG.en.md).*
 
-- Geräte, Kunden, Standorte und Inventar (Hardware, Software, Dienste, Rollen, Netzwerk) mit Suche, Filtern, Zuweisungen und eigenen Feldern
+- Geräte, Kunden, Standorte und Inventar (Hardware, Software, Dienste, Rollen, Netzwerk) mit Suche, Filtern in jeder Tabelle, Zuweisungen und eigenen Feldern
 - Fernwartung im Browser (Windows, Linux mit Desktop, Mac), auf Wunsch mit Abfrage beim Benutzer, Shell, Dateibrowser, Ereignisanzeige, Registrierung, SSH, RDP und VPN zu Geräten und ihrem Netz, Netzwerkscan
 - Netzwerkgeräte ohne Agent wie Switches, NAS und Drucker über Ping, SNMP und TR-064, überwacht von einem Gerät mit Agent
 - RustDesk als zweite Fernwartung, mit eigenem Server, wahlweise mit Abfrage beim Benutzer oder unbeaufsichtigt
@@ -47,7 +47,7 @@ packaging/          Installationsskripte je Betriebssystem
 
 1. **Registrierung** (einmalig): `POST /api/agent/register` mit dem Enrollment-Token. Der Server legt das Gerät an und gibt eine Agent-ID und ein zufälliges Agent-Geheimnis (256 Bit) zurück. Der Server speichert nur den SHA-256-Hash des Geheimnisses.
 2. **Verbindung**: Der Agent baut eine **ausgehende** WebSocket-Verbindung (SignalR) zu `/hubs/agent` auf und meldet sich mit ID und Geheimnis in HTTP-Headern an. Es muss also nur der Server von außen erreichbar sein (Port 443), beim Kunden ist keine Portfreigabe nötig.
-3. **Betrieb**: Heartbeat alle 30 Sekunden, Inventar beim Verbinden und einmal pro Stunde. Über dieselbe Verbindung kann der Server den Agent später direkt ansprechen (Skripte, Fernwartung).
+3. **Betrieb**: Heartbeat alle 30 Sekunden, Inventar beim Verbinden und einmal pro Stunde (ab Agent 0.72.0 einstellbar von 15 Minuten bis einmal am Tag, Einstellungen → „Überwachung“). Über dieselbe Verbindung kann der Server den Agent später direkt ansprechen (Skripte, Fernwartung).
 4. Bricht die Verbindung ab, verbindet sich der Agent mit wachsendem Abstand und etwas Zufall neu. Kennt der Server den Agent nicht mehr (Gerät gelöscht), verwirft der Agent seine Zugangsdaten und registriert sich mit dem Enrollment-Token neu.
 
 ### Bildschirm-Fernwartung
@@ -105,6 +105,7 @@ Klappt keine direkte Verbindung, läuft das Bild über den eigenen Server und be
 - **Installieren, konfigurieren und deinstallieren** sind am Gerät drei unabhängige Einträge im Menü „…“. Den Zugriff kann man also schon vor der Installation festlegen. „Aus“ am Gerät sperrt nur die Verbindung über Bastion, RustDesk bleibt installiert.
 - **Deinstallieren** geht an derselben Stelle wie das Installieren, nach einer Rückfrage auch bei einem RustDesk, das nicht von Bastion ist.
 - **Updates**: Der Server sucht alle 6 Stunden auf `api.github.com` nach neuen stabilen Versionen und verteilt sie 3 Tage nach Erscheinen. Wartezeit, Abschalten, „Jetzt suchen“ und „Jetzt verteilen“ stehen unter Einstellungen → „RustDesk“. Ein Update wartet, solange jemand verbunden ist, und braucht am Gerät Agent 0.60.0. Betroffen ist nur, was Bastion installiert hat.
+- **Offline**: Der Knopf „RustDesk“ bleibt aktiv, auch wenn der Agent nicht verbunden ist. So kommst du auf ein Gerät, dessen Agent nicht läuft.
 - **Alle IDs und Passwörter** stehen unter Infrastruktur → „RustDesk“. Jedes Anzeigen und Kopieren eines Passworts kommt in den Activity Feed. Von einem vorhandenen RustDesk kennt Bastion nur das Passwort, das jemand eingetragen hat.
 - **Abschalten** global oder beim Kunden oder das Entfernen des Agents deinstalliert RustDesk nur, wenn Bastion es installiert hat. Nach dem Wiedereinschalten kommt es nicht von allein zurück. Bei einem übernommenen kommen die alten Einstellungen zurück und das Passwort von Bastion wird ungültig. Das alte Passwort lässt sich nicht wiederherstellen.
 - **Rechte**: `rustdesk.connect` zum Verbinden, `rustdesk.manage` für die Einstellung am Gerät, `rustdesk.passwords` für die Übersicht der Passwörter. Jede geöffnete Verbindung steht im Activity Feed. Wer sich unbeaufsichtigt verbinden darf, bekommt dabei das Passwort des Geräts und könnte es sich merken. Nach einem Personalwechsel deshalb „Neues Passwort erzeugen“.
@@ -115,7 +116,7 @@ Die Agents laden RustDesk direkt aus den Releases des Herstellers und vergleiche
 
 ### Remote-Shell, Dateibrowser, Ereignisanzeige und Registrierung
 
-Alles öffnet sich von der Geräteseite („Shell starten“ bzw. „Dateien“) in einem eigenen Fenster. Für Fernwartung, Shells, Dateien, Ereignisanzeige, Registrierungs-Editor, Netzwerkscan und „URL im Agentennetz“ stellt jeder Benutzer unter „Mein Konto“ ein, ob sie in einem Fenster, einem Tab oder als Overlay auf der Seite aufgehen (`wwwroot/js/overlay.js`). Shell und Dateibrowser laufen über dasselbe Relay wie die Fernwartung, der Agent-Dienst bedient sie selbst. Die Shell ist ein echtes Terminal: unter Windows eine Pseudo-Konsole (ConPTY, ab Windows 10 1809 / Server 2019), unter Linux/macOS über das Werkzeug `script`, im Browser xterm.js (MIT-Lizenz, liegt unter `wwwroot/lib/xterm`). Unter Windows läuft sie als SYSTEM oder, über das Zahnrad, als angemeldeter Benutzer einer Sitzung. Der Server prüft beim Dateibrowser jede Anfrage: ohne „Dateien bearbeiten“ gehen nur Auflisten und Herunterladen durch, schreibende Aktionen und Downloads landen im Protokoll. Ereignisanzeige und Registrierungs-Editor (nur Windows) holen ihre Daten über `RunAction`; Änderungen an der Registrierung brauchen ein eigenes Recht und werden protokolliert. `HKEY_CURRENT_USER` zeigt den ausgewählten Benutzer (ab Agent 0.68.0); ist er nicht angemeldet, hängt der Agent dessen `NTUSER.DAT` nur für den einzelnen Zugriff ein (`Actions/UserHives.cs`). Der Dateibrowser kopiert, verschiebt und packt direkt auf dem Gerät (Rechtsklick-Menü, Mehrfachauswahl, Eigenschaften).
+Alles öffnet sich von der Geräteseite (Menü „Werkzeuge“ bzw. „Dateien“) in einem eigenen Fenster. Für Fernwartung, Shells, Dateien, Ereignisanzeige, Registrierungs-Editor, Autostart, Netzwerkscan und „URL im Agentennetz“ stellt jeder Benutzer unter „Mein Konto“ ein, ob sie in einem Fenster, einem Tab oder als Overlay auf der Seite aufgehen (`wwwroot/js/overlay.js`). Shell und Dateibrowser laufen über dasselbe Relay wie die Fernwartung, der Agent-Dienst bedient sie selbst. Die Shell ist ein echtes Terminal: unter Windows eine Pseudo-Konsole (ConPTY, ab Windows 10 1809 / Server 2019), unter Linux/macOS über das Werkzeug `script`, im Browser xterm.js (MIT-Lizenz, liegt unter `wwwroot/lib/xterm`). Unter Windows läuft sie als SYSTEM oder, über das Zahnrad, als angemeldeter Benutzer einer Sitzung. Der Server prüft beim Dateibrowser jede Anfrage: ohne „Dateien bearbeiten“ gehen nur Auflisten und Herunterladen durch, schreibende Aktionen und Downloads landen im Protokoll. Ereignisanzeige und Registrierungs-Editor (nur Windows) holen ihre Daten über `RunAction`; Änderungen an der Registrierung brauchen ein eigenes Recht und werden protokolliert. `HKEY_CURRENT_USER` zeigt den ausgewählten Benutzer (ab Agent 0.68.0); ist er nicht angemeldet, hängt der Agent dessen `NTUSER.DAT` nur für den einzelnen Zugriff ein (`Actions/UserHives.cs`). Der Dateibrowser kopiert, verschiebt und packt direkt auf dem Gerät (Rechtsklick-Menü, Mehrfachauswahl, Eigenschaften).
 
 Er beginnt mit einer Übersicht der Laufwerke. Ab Agent 0.66.0 gibt es dazu:
 
@@ -129,11 +130,14 @@ Der Reiter „Firewall“ zeigt Zustand und Regeln (ab Agent 0.66.0): unter Wind
 
 ### Autostart, Änderungen und Speedtest
 
-- **Autostart** (ab Agent 0.71.0): Programme, die mit dem System oder bei der Anmeldung starten, und geplante Aufgaben. Unter Windows Registrierung, Autostart-Ordner und Aufgabenplanung, unter Linux systemd-Timer, cron und der Autostart der Oberfläche, auf dem Mac LaunchAgents und LaunchDaemons (`Actions/Autostart`). Der Stand kommt mit jeder Inventarisierung. Ausschalten lässt sich immer rückgängig machen: Windows merkt sich den Zustand wie im Task-Manager, eine Cron-Zeile wird mit der Markierung `#bastion-aus#` auskommentiert. Ansehen und Ändern sind eigene Rechte.
+- **Autostart und geplante Aufgaben** (Menü „Werkzeuge“, ab Agent 0.71.0): Programme, die mit dem System oder bei der Anmeldung starten, und geplante Aufgaben. Unter Windows Registrierung, Autostart-Ordner und Aufgabenplanung, unter Linux systemd-Timer, cron und der Autostart der Oberfläche, auf dem Mac LaunchAgents und LaunchDaemons (`Actions/Autostart`). Der Stand kommt mit jeder Inventarisierung. Ausschalten lässt sich immer rückgängig machen: Windows merkt sich den Zustand wie im Task-Manager, eine Cron-Zeile wird mit der Markierung `#bastion-aus#` auskommentiert.
+  - Ab Agent 0.72.0 lassen sich Einträge löschen und Aufgaben anlegen und bearbeiten: in der Aufgabenplanung, als Timer von systemd (ohne systemd in cron) oder als LaunchDaemon (`Contracts/TaskPlan.cs`).
+  - Ansehen, Schalten und Bearbeiten sind drei Rechte. Eine Aufgabe kann jeden Befehl als SYSTEM oder root ausführen, das Recht zum Bearbeiten gehört also nur in vertraute Hände.
 - **Änderungen**: Bastion vergleicht jedes neue Inventar mit dem vorigen und hält fest, was sich an Software, Hardware, Benutzern, IP-Adressen und Betriebssystem geändert hat (`Agents/DeviceChanges.cs`). Die Zeit ist die des Inventars, nicht die der Änderung. Einträge bleiben ein Jahr. Software und Benutzer sieht nur, wer auch die Reiter dazu sehen darf.
-- **Speedtest** (Menü „…“, ab Agent 0.71.0): startet nur per Klick und läuft etwa 10 Sekunden je Richtung.
-  - Mit dem **eigenen Bastion-Server** bleibt alles bei dir, gemessen wird die Strecke bis dorthin. Es misst immer nur ein Gerät zugleich. Ein Reverse Proxy darf große Anfragen an `/api/agent/speedtest` nicht begrenzen oder zwischenspeichern, Caddy braucht dafür keine Einstellung.
-  - Mit [Measurement Lab](https://www.measurementlab.net/) misst das Gerät bis zum nächsten freien Messserver im Internet, höchstens 10-mal in 24 Stunden. M-Lab veröffentlicht jede Messung samt öffentlicher IP-Adresse ([Datenschutz](https://www.measurementlab.net/privacy/), [Nutzungsbedingungen](https://www.measurementlab.net/aup/)). Hol dir bei Geräten von Kunden vorher deren Einverständnis.
+- **Speedtest** (Menü „Werkzeuge“, ab Agent 0.72.0): startet nur per Klick und läuft etwa 10 Sekunden je Richtung. „Mehrfach“ misst mit vier Verbindungen, was die Leitung insgesamt schafft, „Einzeln“ mit einer.
+  - Voreingestellt ist [Measurement Lab](https://www.measurementlab.net/) (M-Lab): Das Gerät misst direkt bis zum nächsten öffentlichen Messserver, höchstens 10-mal in 24 Stunden. Der Bastion-Server ist daran nicht beteiligt.
+  - **Datenschutz bei M-Lab**: Das Gerät schickt beim Test nur Zufallsdaten und den Programmnamen mit der Agent-Version. M-Lab speichert und veröffentlicht jede Messung samt öffentlicher IP-Adresse und Uhrzeit ([Datenschutz](https://www.measurementlab.net/privacy/), [Nutzungsbedingungen](https://www.measurementlab.net/aup/)). Bastion speichert das Ergebnis ein Jahr lang. Hol dir bei Geräten von Kunden vorher deren Einverständnis. Für den gewerblichen Einsatz verlangt M-Lab eine Absprache.
+  - Mit dem **eigenen Bastion-Server** bleibt alles bei dir, gemessen wird aber nur die Strecke bis dorthin. Es misst immer nur ein Gerät zugleich. Ein Reverse Proxy darf große Anfragen an `/api/agent/speedtest` nicht begrenzen oder zwischenspeichern, Caddy braucht dafür keine Einstellung.
 
 ### Update-Quellen
 
@@ -179,7 +183,7 @@ Das Menü „VPN“ verbindet den PC des Technikers mit einem Gerät (SSH, RDP, 
 
 ### Netzwerkscan
 
-Das Menü „VPN“, „Netzwerkscan“ sucht vom Gerät aus nach anderen Geräten in dessen Netz (`src/Bastion.Agent/Discovery`). Der Agent pingt die Adressen an, liest die ARP-Tabelle, fragt Namen per DNS und NetBIOS ab und prüft die TCP-Ports aus Einstellungen, Allgemein. Durchsucht werden Netze bis /22 oder eigene IP-Bereiche mit zusammen höchstens 2048 Adressen. Den Hersteller bestimmt der Server aus der MAC-Adresse (`src/Bastion.Server/Discovery`). Gespeichert wird je Gerät der letzte Scan. Er startet nie von allein und braucht das Recht „VPN ins Agent-Netzwerk und Netzwerkscan“.
+„Netzwerkscan“ im Menü „Werkzeuge“ sucht vom Gerät aus nach anderen Geräten in dessen Netz (`src/Bastion.Agent/Discovery`). Der Agent pingt die Adressen an, liest die ARP-Tabelle, fragt Namen per DNS und NetBIOS ab und prüft die TCP-Ports aus Einstellungen, Allgemein. Durchsucht werden Netze bis /22 oder eigene IP-Bereiche mit zusammen höchstens 2048 Adressen. Den Hersteller bestimmt der Server aus der MAC-Adresse (`src/Bastion.Server/Discovery`). Gespeichert wird je Gerät der letzte Scan. Er startet nie von allein und braucht das Recht „VPN ins Agent-Netzwerk und Netzwerkscan“.
 
 ### Netzwerkgeräte
 
@@ -193,7 +197,7 @@ Unter Einstellungen → „Agent-Oberfläche“ schaltet man ein Fenster für di
 
 ### Aktionen auf der Geräteseite
 
-Das „…“-Menü bündelt Aktionen für ein Gerät: Inventar anfordern, neu starten oder herunterfahren (sofort, verzögert oder geplant), Wake-on-LAN über ein anderes Gerät am Standort, Benachrichtigung an angemeldete Benutzer, Agent aktualisieren, Agent-Log ansehen, Gerätetyp und Zeitzone setzen, Standort wechseln, Wartungsmodus und Entfernen. Jede Aktion hat ein eigenes Recht und landet im Protokoll. Der Server schickt sie über den Hub (`RunAction`) und wartet bis 45 Sekunden auf die Antwort des Agents; der Agent führt nur fest eingebaute Befehle mit geprüften Parametern aus, keine Shell.
+Das „…“-Menü bündelt Aktionen für ein Gerät: Inventar anfordern, neu starten oder herunterfahren (sofort, verzögert oder geplant), Wake-on-LAN über ein anderes Gerät am Standort, Benachrichtigung an angemeldete Benutzer, Agent aktualisieren oder neu starten, Agent-Log abrufen, Gerätetyp und Zeitzone setzen, Standort wechseln, Wartungsmodus und Entfernen. Jede Aktion hat ein eigenes Recht und landet im Protokoll. Der Server schickt sie über den Hub (`RunAction`) und wartet bis 45 Sekunden auf die Antwort des Agents; der Agent führt nur fest eingebaute Befehle mit geprüften Parametern aus, keine Shell.
 
 ### Infrastruktur
 
@@ -208,6 +212,8 @@ Dienste liest der Agent aus den Dateien in `LaunchDaemons` und gleicht sie mit `
 Der Agent liest die Wiederherstellungsschlüssel per WMI und schickt sie mit dem Inventar. Der Server verschlüsselt sie mit denselben Schlüsseln wie Passwortfelder (ASP.NET Data Protection) und gibt sie nur einzeln heraus, mit dem Recht `bitlocker.view` und einem Eintrag im Activity Feed. Die Data-Protection-Schlüssel liegen in derselben Datenbank: Die Verschlüsselung schützt vor zufälligem Mitlesen, nicht vor jemandem, der eine vollständige Sicherung der Datenbank hat. Sicherungen deshalb wie Passwörter behandeln.
 
 Zum Steuern (Recht `bitlocker.manage`) schickt der Server die Aufträge `bl.status` und `bl.action`. Beim Verschlüsseln legt der Agent zuerst nur den Wiederherstellungsschlüssel an. Der Server speichert ihn, liest ihn über eine eigene Verbindung zurück und startet erst dann mit dessen Kennung die Verschlüsselung; ohne passende Kennung lehnt der Agent ab. Die Regeln stehen im Agent in `Actions/BitLockerControl.cs` und kennen Windows nur über `IBitLockerVolume`, die WMI-Aufrufe liegen in `Platform/BitLockerVolume.cs`. So lassen sie sich ohne Windows testen.
+
+Ändert sich ein Schlüssel, bleibt der alte unter „Frühere Schlüssel“ stehen. Entfernst du ein Gerät, wandern seine Schlüssel ins Archiv (Infrastruktur → „BitLocker“ → „Archiv entfernter Geräte“, `Data/BitLockerArchiveEntity.cs`) und bleiben dort, bis sie jemand mit dem Recht `bitlocker.manage` löscht. Das Archivieren erledigt ein Trigger in der Datenbank, damit es auf keinem Weg vergessen wird. Im Menü „…“ steht BitLocker nur, wo es möglich ist oder Schlüssel gespeichert sind.
 
 ### Agent-Versionen
 
@@ -230,13 +236,19 @@ Du gibst eine neue Version zuerst an Testgeräte und danach für alle frei, bei 
 3. Die alte Programmdatei wird aufgehoben, die neue eingesetzt, der Dienst startet neu.
 4. Ein Wächter wartet 10 Minuten auf die Verbindung der neuen Version. Bleibt sie aus und der Server ist erreichbar, setzt er die alte wieder ein. Danach steht am Gerät „Zurückgesetzt“ mit dem Grund.
 
+**Hängt ein Update**: Bis Agent 0.71.0 konnte ein abgerissener Download jedes weitere Update blockieren. Der Server erkennt das und startet den Agent-Dienst über die Shell neu (`Updates/AgentRestarts.cs`). Klappt das nicht, steht der Hinweis in der Karte „Agent-Status“. Von Hand geht es über „…“ → „Agent neu starten“.
+
 Nach einem Fehler versucht der Agent dieselbe Version nach 1, 6 und dann alle 24 Stunden wieder. Abschalten: am Server `BASTION_AGENT_AUTO_UPDATE=false`, an einem Gerät `"AutoUpdate": false` in dessen `config.json`.
+
+### Agent-Log
+
+„…“ → „Agent-Log abrufen“ zeigt das Log mit Suche und Filter nach Stufe. Ab Agent 0.72.0 liegt es im Datenordner unter `log`, übersteht Neustarts und bleibt 30 Tage, höchstens 50 MB (`Actions/LogFile.cs`).
 
 ### Geräte entfernen
 
 Auf der Geräteseite unter **Gerät entfernen**. Mit Deinstallation bestätigt der Agent den Auftrag, der Server löscht das Gerät und der Agent startet ein kleines Skript, das Dienst, Programm und Daten entfernt. Offline-Geräte bleiben als „Wird entfernt“ stehen, bis sie sich melden, höchstens 7 Tage (`Bastion__RemovalGracePeriod`). Danach wird nur der Eintrag gelöscht.
 
-Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzte Heartbeat höchstens 90 Sekunden alt ist. Fährt es kontrolliert herunter, meldet der Agent das vorher und es steht als **heruntergefahren** da. Ein Server, der ohne diese Meldung fehlt oder nach einem Neustart nicht zurückkommt, zeigt nach 5 Minuten eine **Warnung** und nach 10 Minuten eine **Störung**. Beide Zeiten stehen unter Einstellungen, Überwachung. Im Wartungsmodus und bei ausgeschalteter Überwachung am Server gibt es beides nicht.
+Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzte Heartbeat höchstens 90 Sekunden alt ist. Fährt es kontrolliert herunter, meldet der Agent das vorher und es steht als **heruntergefahren** da. Ein Server, der ohne diese Meldung fehlt oder nach einem Neustart nicht zurückkommt, zeigt nach 5 Minuten eine **Warnung** und nach 10 Minuten eine **Störung**. Beide Zeiten stehen unter Einstellungen, Überwachung, ebenso die Gründe, bei denen „Neustart ausstehend“ erscheint (`Agents/RebootRules.cs`). Im Wartungsmodus und bei ausgeschalteter Überwachung am Server gibt es beides nicht.
 
 ### Benutzer, Rechte und Zwei-Faktor-Anmeldung
 
@@ -244,7 +256,8 @@ Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzt
 - **Rollen** (`/settings/roles`) bündeln Rechte. Jeder Benutzer hat genau eine Rolle; Rechte direkt am Benutzer kommen dazu. Rechte addieren sich, Verbote gibt es nicht. Die Rolle „Administrator“ hat immer alle Rechte und lässt sich nicht ändern.
 - **Rechte** gibt es je Funktion (Geräte ansehen, bearbeiten, entfernen, Agent deinstallieren, Bildschirm ansehen, Gerät steuern, Kunden ansehen, bearbeiten, anlegen, löschen, Agent installieren, Tokens erneuern, Benutzer ansehen und verwalten, Protokoll). „Vollzugriff“ umfasst alles, auch künftige Funktionen.
 - Fast alle Rechte lassen sich **auf einzelne Kunden beschränken**. Geräte ohne Standort sieht nur, wer das Recht für alle Kunden hat.
-- **Zwei-Faktor-Anmeldung**: Authenticator-App (TOTP) und/oder Passkeys (WebAuthn, z. B. Windows Hello, Face ID, YubiKey), dazu 10 Wiederherstellungscodes. Admins können 2FA pro Benutzer zur Pflicht machen. Passkeys brauchen HTTPS mit Domainnamen.
+- **Zwei-Faktor-Anmeldung**: Authenticator-App (TOTP) und/oder Passkeys (WebAuthn, z. B. Windows Hello, Face ID, YubiKey), dazu 10 Wiederherstellungscodes. Admins können 2FA pro Benutzer zur Pflicht machen. Passkeys brauchen HTTPS mit Domainnamen. „Mit Passkey anmelden“ auf der Anmeldeseite ersetzt Benutzername, Passwort und zweiten Faktor, der Schlüssel muss dafür PIN, Finger oder Gesicht prüfen.
+- **Neustart**: Startet der Server-Container neu, auch durch ein Update, müssen sich alle Benutzer neu anmelden. Agents verbinden sich von allein.
 - Bastion verhindert, dass der letzte aktive Benutzer mit Vollzugriff verschwindet. Für den Notfall gibt es `BASTION_ADMIN_RECOVER`.
 - Das **Protokoll** (`/audit`) zeigt Anmeldungen, Fehlversuche und Änderungen an Benutzern, Rechten, Geräten und Kunden (12 Monate).
 
@@ -328,9 +341,21 @@ Pfade:
 | Linux | `/opt/bastion-agent` | `/var/lib/bastion-agent` (nur root) |
 | macOS | `/usr/local/bastion-agent` | `/Library/Application Support/BastionRMM` (nur root) |
 
-Deinstallation jeweils mit `uninstall.ps1` / `uninstall.sh`, unter Windows auch über „Installierte Apps“. Dort fragt ab Agent 0.65.0 ein Fenster nach, `bastion-agent.exe uninstall --quiet` und die Skripte laufen ohne Rückfrage. Der Agent meldet sich dabei ab (ab 0.62.0): Am Gerät steht dann „Agent deinstalliert“. Aus der Liste nimmt man es mit „Gerät entfernen“.
+### Agent deinstallieren
 
-Ab Agent 0.65.0 bleibt dabei im Datenordner nur `previous.json` mit den alten Zugangsdaten zurück. Eine Neuinstallation für denselben Kunden bekommt damit ihren bisherigen Eintrag wieder. Wer das nicht will, löscht den Datenordner. Fehlt die Datei, zum Beispiel nach einer Neuinstallation des Betriebssystems, schlägt die Geräteseite passende alte Einträge zum Übernehmen vor. Vor dem Klonen einer VM den Datenordner löschen, sonst bekommt der erste Klon den Eintrag der Vorlage.
+Der Agent verschwindet auf jedem Weg restlos, mit Dienst, Programm, Daten, Log, Zugangsdaten und Verknüpfungen (ab Agent 0.72.0):
+
+- **In Bastion**: „Gerät entfernen“, siehe [Geräte entfernen](#geräte-entfernen).
+- **Unter Windows** über „Installierte Apps“.
+- **Mit dem Skript**, auch wenn der Agent nicht mehr startet oder der Server ihn nicht mehr kennt. Den Befehl zeigt **Agent installieren** → „Deinstallieren“. Der Server liefert die Skripte ohne Anmeldung unter `/uninstall/windows.ps1`, `/uninstall/linux.sh` und `/uninstall/macos.sh`, außerdem liegen sie in `packaging/`, in jedem Agent-Paket und an den Agent-Releases auf GitHub.
+
+Das Skript fragt einmal nach, mit `-Quiet` (Windows) oder `--yes` (Linux, Mac) nicht. Ist der Agent erreichbar, meldet er sich ab, und am Gerät steht „Agent deinstalliert“. Aus der Liste nimmst du es mit „Gerät entfernen“.
+
+- RustDesk wird nur entfernt, wenn Bastion es installiert hat.
+- Aufgaben, die du mit Bastion angelegt hast, gehören zum Gerät und bleiben. Das Skript nennt sie am Ende.
+- Nach einer Neuinstallation legt Bastion das Gerät neu an. Passt ein alter Eintrag dazu, schlägt die Geräteseite ihn zum Übernehmen vor.
+
+Vor dem Klonen einer VM den Datenordner löschen, sonst melden sich alle Klone mit denselben Zugangsdaten.
 
 ## Entwicklung
 

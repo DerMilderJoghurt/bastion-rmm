@@ -63,7 +63,7 @@ public sealed partial class DetailsModel
         switch (Tab)
         {
             case "overview":
-                RebootCount = agents.Count(a => HealthStore.Parse(a.HealthJson)?.RebootPending == true);
+                RebootCount = agents.Count(a => reboots.Pending(HealthStore.Parse(a.HealthJson)) == true);
                 UpdateCount = agents.Sum(a => Bastion.Server.Pages.IndexModel.UpdateCount(a.HealthJson) ?? 0);
                 break;
             case "contacts":

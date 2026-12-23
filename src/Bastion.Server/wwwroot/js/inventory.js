@@ -116,59 +116,64 @@
     if (appsWanted && kind === 'software') loadApps();
     // Nach einer Installation im Dialog neu abgleichen.
     document.addEventListener('bastion:apps', e => { if (appsWanted && kind === 'software' && e.detail?.apps) { takeApps(e.detail); render(); } });
+    function softwareMatches() {
+        const q = filter.value.trim().toLowerCase(), scope = $('[data-inv-scope]').value;
+        return items.filter(s => (!q || [s.name, s.publisher, s.version, s.user].some(v => (v || '').toLowerCase().includes(q))) && (!scope || s.scope === scope));
+    }
+    const swFilter = swFoot && window.bastionFilter.attach(rows.closest('table'), { items: softwareMatches, row: softwareRow, change: () => { swFoot.reset(); render(); } });
     function renderSoftware() {
         if (apps) items.forEach(s => { const m = appMatch(s); s.update = m ? (m.available ? 'a' : 'b') : extraFor(s) ? 'a' : matches.get(s.id)?.sure ? 'b' : comparable(s) ? 'b' : 'c'; });
-        const q = filter.value.trim().toLowerCase(), scope = $('[data-inv-scope]').value;
-        let list = items;
-        if (q) list = list.filter(s => [s.name, s.publisher, s.version, s.user].some(v => (v || '').toLowerCase().includes(q)));
-        if (scope) list = list.filter(s => s.scope === scope);
+        // Die Spalte „Update“ füllt sich nach und nach, ohne dass die Einträge neu kommen.
+        swFilter.refresh();
+        const list = swFilter.apply(softwareMatches());
         title('Software', list.length);
-        rows.replaceChildren(...swFoot.slice(sortBy(list)).map(s => {
-            const tr = el('tr');
-            const name = el('td');
-            name.append(el('span', 'sw-name', s.name));
-            if (s.location) name.append(el('span', 'muted fine sw-path', s.location));
-            const area = el('td');
-            area.append(s.scope === 'user' ? el('span', 'badge info', s.user ? `Benutzer ${s.user}` : 'Benutzer') : el('span', 'badge', 'Maschine'));
-            const act = el('td', 'live-actions');
-            if (can.uninstall && s.canUninstall && !stand.offline) act.append(iconButton('Deinstallieren', Icons.uninstall, () => uninstall(s), 'danger'));
-            const m = appsWanted ? appMatch(s) : null;
-            const src = td(SourceText[s.source] || s.source, 'muted fine');
-            // Über eine Paketverwaltung erkannt: Badge statt Installationsart.
-            if (m && windows) { src.replaceChildren(el('span', 'badge brand', (MgrName[m.source] || m.source).toUpperCase())); src.title = `${MgrName[m.source] || m.source}: ${m.id} · ${SourceText[s.source] || s.source || ''}`; }
-            tr.append(name, td(s.version, 'muted'), td(s.publisher), area, td(fmtDate(s.installed), 'muted'), td(s.sizeBytes ? fmtBytes(s.sizeBytes) : '—', 'num'), src);
-            if (appsWanted) {
-                const u = el('td');
-                if (!apps) u.textContent = '…';
-                else if (!m && matches.get(s.id)) u.append(matchCell(matches.get(s.id)));
-                else if (!m && extraFor(s)) {
-                    const x = extraFor(s), box = el('span', 'inv-upd'), tab = document.querySelector('.tabs a[href*="tab=updates"]');
-                    box.append(el('span', 'badge upd', `↑ ${x.available}`));
-                    if (tab) { const a = el('a', 'button small secondary', 'Ansehen'); a.href = `${tab.getAttribute('href')}&view=extra`; box.append(a); }
-                    u.append(box); if (x.note) u.title = x.note;
-                }
-                else if (s.source === 'agent' || s.id === 'app|rmm.bastion.connect') u.append(el('span', 'muted fine', 'Über Bastion'));
-                else if (!m && !comparable(s)) {
-                    if (searching) u.textContent = '…';
-                    else { u.append(el('span', 'badge outline', 'Nicht vergleichbar')); u.title = 'Für dieses Programm kennt keine der Quellen eine neueste Version.'; }
-                }
-                else if (m?.available) {
-                    const box = el('span', 'inv-upd');
-                    box.append(el('span', 'badge upd', `↑ ${m.available}`));
-                    if (canInstall && window.bastionApps) {
-                        const b = el('button', 'button small secondary', 'Aktualisieren'); b.type = 'button';
-                        b.addEventListener('click', () => { b.disabled = true; window.bastionApps.upgrade(m.source, m.id, s.name); });
-                        box.append(b);
-                    }
-                    u.append(box); u.title = `${MgrName[m.source] || m.source}: ${m.id}`;
-                }
-                else if (m?.note) { u.append(el('span', 'badge outline', 'Über Windows')); u.title = m.note; }
-                else { u.append(el('span', 'muted fine', 'Aktuell')); if (m) u.title = `${MgrName[m.source] || m.source}: ${m.id}`; }
-                tr.append(u);
+        rows.replaceChildren(...swFoot.slice(sortBy(list)).map(softwareRow));
+    }
+    function softwareRow(s) {
+        const tr = el('tr');
+        const name = el('td');
+        name.append(el('span', 'sw-name', s.name));
+        if (s.location) name.append(el('span', 'muted fine sw-path', s.location));
+        const area = el('td');
+        area.append(s.scope === 'user' ? el('span', 'badge info', s.user ? `Benutzer ${s.user}` : 'Benutzer') : el('span', 'badge', 'Maschine'));
+        const act = el('td', 'live-actions');
+        if (can.uninstall && s.canUninstall && !stand.offline) act.append(iconButton('Deinstallieren', Icons.uninstall, () => uninstall(s), 'danger'));
+        const m = appsWanted ? appMatch(s) : null;
+        const src = td(SourceText[s.source] || s.source, 'muted fine');
+        // Über eine Paketverwaltung erkannt: Badge statt Installationsart.
+        if (m && windows) { src.replaceChildren(el('span', 'badge brand', (MgrName[m.source] || m.source).toUpperCase())); src.title = `${MgrName[m.source] || m.source}: ${m.id} · ${SourceText[s.source] || s.source || ''}`; }
+        tr.append(name, td(s.version, 'muted'), td(s.publisher), area, td(fmtDate(s.installed), 'muted'), td(s.sizeBytes ? fmtBytes(s.sizeBytes) : '—', 'num'), src);
+        if (appsWanted) {
+            const u = el('td');
+            if (!apps) u.textContent = '…';
+            else if (!m && matches.get(s.id)) u.append(matchCell(matches.get(s.id)));
+            else if (!m && extraFor(s)) {
+                const x = extraFor(s), box = el('span', 'inv-upd'), tab = document.querySelector('.tabs a[href*="tab=updates"]');
+                box.append(el('span', 'badge upd', `↑ ${x.available}`));
+                if (tab) { const a = el('a', 'button small secondary', 'Ansehen'); a.href = `${tab.getAttribute('href')}&view=extra`; box.append(a); }
+                u.append(box); if (x.note) u.title = x.note;
             }
-            tr.append(act);
-            return tr;
-        }));
+            else if (s.source === 'agent' || s.id === 'app|rmm.bastion.connect') u.append(el('span', 'muted fine', 'Über Bastion'));
+            else if (!m && !comparable(s)) {
+                if (searching) u.textContent = '…';
+                else { u.append(el('span', 'badge outline', 'Nicht vergleichbar')); u.title = 'Für dieses Programm kennt keine der Quellen eine neueste Version.'; }
+            }
+            else if (m?.available) {
+                const box = el('span', 'inv-upd');
+                box.append(el('span', 'badge upd', `↑ ${m.available}`));
+                if (canInstall && window.bastionApps) {
+                    const b = el('button', 'button small secondary', 'Aktualisieren'); b.type = 'button';
+                    b.addEventListener('click', () => { b.disabled = true; window.bastionApps.upgrade(m.source, m.id, s.name); });
+                    box.append(b);
+                }
+                u.append(box); u.title = `${MgrName[m.source] || m.source}: ${m.id}`;
+            }
+            else if (m?.note) { u.append(el('span', 'badge outline', 'Über Windows')); u.title = m.note; }
+            else { u.append(el('span', 'muted fine', 'Aktuell')); if (m) u.title = `${MgrName[m.source] || m.source}: ${m.id}`; }
+            tr.append(u);
+        }
+        tr.append(act);
+        return tr;
     }
     // Nicht über Chocolatey oder eine Erweiterung installiert, aber dort zu finden (Agent ab 0.69.0).
     function matchCell(c) {

@@ -14,25 +14,25 @@
     const Columns = [
         { key: 'name', label: 'Name', text: r => r.name + (r.username !== r.name ? ` (${r.username})` : '') },
         { key: 'email', label: 'E-Mail', text: r => r.email },
-        { key: 'role', label: 'Rolle', text: r => r.role || NoRole, filter: true },
-        { key: 'status', label: 'Status', text: r => Status[r.status], filter: true },
+        { key: 'role', label: 'Rolle', text: r => r.role || NoRole },
+        { key: 'status', label: 'Status', text: r => Status[r.status] },
         { key: 'twoFactor', label: '2FA', text: r => r.twoFactor ? 'Aktiv' : 'Aus' },
         { key: 'lastLogin', label: 'Letzter Login', text: r => stamp(r.lastLogin) || 'nie', sort: r => r.lastLogin ? Date.parse(r.lastLogin) : 0, desc: true },
         { key: 'created', label: 'Erstellt', text: r => new Date(r.created).toLocaleDateString('de-DE'), sort: r => Date.parse(r.created), desc: true },
     ];
     const column = key => Columns.find(c => c.key === key);
     const Default = () => ({ q: '', cols: {}, sort: 'lastLogin', dir: -1 });
-    let state = Default(), page = 1;
+    let state = Object.assign(Default(), { cols: bastionFilter.shared({}) || {} }), page = 1;
     function stamp(v) { return v ? new Date(v).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''; }
 
-    const passes = (r, except) => {
-        const q = state.q.toLowerCase();
-        if (q && ![r.name, r.username, r.email, r.role || NoRole].some(v => (v || '').toLowerCase().includes(q))) return false;
-        return Object.entries(state.cols).every(([k, list]) => k === except || !list.length || list.includes(column(k).text(r)));
-    };
+    const matches = r => { const q = state.q.toLowerCase(); return !q || [r.name, r.username, r.email, r.role || NoRole].some(v => (v || '').toLowerCase().includes(q)); };
+    const colFilter = bastionFilter.columns({
+        table: $('[data-users-head]').closest('table'), cols: () => state.cols, items: () => rows.filter(matches), label: k => column(k).label,
+        value: (r, k) => column(k)?.text(r), change: () => { page = 1; render(); },
+    });
     function filtered() {
         const c = column(state.sort);
-        return rows.filter(r => passes(r)).sort((a, b) => (c.sort ? c.sort(a) - c.sort(b) : c.text(a).localeCompare(c.text(b), 'de', { sensitivity: 'base', numeric: true })) * state.dir
+        return rows.filter(r => matches(r) && colFilter.pass(r)).sort((a, b) => (c.sort ? c.sort(a) - c.sort(b) : c.text(a).localeCompare(c.text(b), 'de', { sensitivity: 'base', numeric: true })) * state.dir
             || a.name.localeCompare(b.name, 'de'));
     }
 
@@ -45,12 +45,7 @@
         b.insertAdjacentHTML('beforeend', ico('M8 10l4-4 4 4M8 14l4 4 4-4'));
         b.addEventListener('click', () => { if (state.sort === c.key) state.dir = -state.dir; else { state.sort = c.key; state.dir = c.desc ? -1 : 1; } page = 1; render(); });
         th.append(b);
-        if (c.filter) {
-            const f = el('button', 'th-filter'); f.type = 'button'; f.setAttribute('aria-label', `${c.label} filtern`); f.dataset.tip = 'Filtern';
-            f.innerHTML = ico('M4 5h16l-6 7v6l-4 2v-8z');
-            f.addEventListener('click', () => openFilter(c, th));
-            th.append(f);
-        }
+        th.append(colFilter.button(c.key));
         head.append(th);
     }
     head.append(el('th'));
@@ -95,8 +90,8 @@
         const from = (page - 1) * size, part = list.slice(from, from + size);
         head.querySelectorAll('th[data-col]').forEach(th => {
             th.classList.toggle('sorted', th.dataset.col === state.sort); th.dataset.dir = state.dir > 0 ? 'asc' : 'desc';
-            th.classList.toggle('filtered', !!state.cols[th.dataset.col]?.length);
         });
+        colFilter.draw(list.length, rows.filter(matches).length);
         if (part.length) body.replaceChildren(...part.map(row));
         else { const tr = el('tr'), td = el('td', 'empty-row', 'Kein Benutzer passt zu Suche und Filtern.'); td.colSpan = Columns.length + 1; tr.append(td); body.replaceChildren(tr); }
         $('[data-users-range]').textContent = list.length ? `${from + 1}–${from + part.length} von ${list.length}` : '0 von 0';
@@ -105,29 +100,6 @@
         pager.replaceChildren(btn('«', 1, page === 1, 'Erste Seite'), btn('‹', page - 1, page === 1, 'Vorherige Seite'),
             ...pageNumbers(page, pages).map(n => n ? btn(String(n), n, false) : el('span', 'muted', '…')),
             btn('›', page + 1, page === pages, 'Nächste Seite'), btn('»', pages, page === pages, 'Letzte Seite'));
-    }
-
-    // ---- Spaltenfilter ----
-    const pop = $('[data-col-filter]');
-    function openFilter(c, th) {
-        if (!pop.hidden && pop.dataset.col === c.key) { pop.hidden = true; return; }
-        const counts = new Map();
-        for (const r of rows.filter(r => passes(r, c.key))) counts.set(c.text(r), (counts.get(c.text(r)) || 0) + 1);
-        const chosen = new Set(state.cols[c.key] || []);
-        const box = el('div', 'col-filter-list');
-        for (const v of [...counts.keys()].sort((a, b) => a.localeCompare(b, 'de'))) {
-            const l = el('label', 'check'), cb = el('input'); cb.type = 'checkbox'; cb.checked = chosen.has(v);
-            cb.addEventListener('change', () => { cb.checked ? chosen.add(v) : chosen.delete(v); state.cols[c.key] = [...chosen]; page = 1; render(); });
-            l.append(cb, el('span', null, v), el('span', 'muted', String(counts.get(v)))); box.append(l);
-        }
-        const foot = el('div', 'col-filter-foot'), clear = el('button', 'button ghost small', 'Zurücksetzen'); clear.type = 'button';
-        clear.addEventListener('click', () => { delete state.cols[c.key]; pop.hidden = true; render(); });
-        foot.append(clear);
-        pop.replaceChildren(box, foot); pop.dataset.col = c.key;
-        const rect = th.getBoundingClientRect();
-        pop.style.left = Math.max(8, Math.min(rect.left + scrollX, scrollX + innerWidth - 270)) + 'px';
-        pop.style.top = rect.bottom + scrollY + 4 + 'px';
-        pop.hidden = false;
     }
 
     // ---- Aktionen ----
@@ -181,9 +153,8 @@
     }
     document.addEventListener('click', e => {
         if (!menu.hidden && !menu.contains(e.target)) menu.hidden = true;
-        if (!pop.hidden && !pop.contains(e.target) && !e.target.closest('.th-filter')) pop.hidden = true;
     });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') { menu.hidden = true; pop.hidden = true; } });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') menu.hidden = true; });
     addEventListener('scroll', () => { menu.hidden = true; }, true);
 
     // ---- Leiste ----
@@ -210,7 +181,7 @@
             state = Default();
             if (typeof s?.q === 'string') state.q = s.q;
             if (column(s?.sort)) { state.sort = s.sort; state.dir = s.dir > 0 ? 1 : -1; }
-            for (const c of Columns.filter(c => c.filter)) if (Array.isArray(s?.cols?.[c.key])) state.cols[c.key] = s.cols[c.key].map(String);
+            for (const c of Columns) if (Array.isArray(s?.cols?.[c.key])) state.cols[c.key] = s.cols[c.key].map(String);
             search.value = state.q; page = 1; render();
         },
     });

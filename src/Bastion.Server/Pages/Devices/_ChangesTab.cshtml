@@ -8,7 +8,7 @@
             <span class="remote-spacer"></span>
             <select class="select live-select" data-ch-area aria-label="Bereich">
                 <option value="">Alle Bereiche</option>
-                @foreach (var (key, label) in DeviceChanges.Areas.Where(a => (a.Key != DeviceChanges.Software || Model.CanSoftware) && (a.Key != DeviceChanges.Users || Model.CanLocalUsers)))
+                @foreach (var (key, label) in DeviceChanges.Areas.Where(a => (a.Key != DeviceChanges.Software || Model.CanSoftware) && (a.Key != DeviceChanges.Users || Model.CanLocalUsers) && (a.Key != DeviceChanges.BitLocker || Model.CanBitLocker)))
                 {
                     <option value="@key">@label</option>
                 }

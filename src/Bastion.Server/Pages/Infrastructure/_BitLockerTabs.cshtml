@@ -1,0 +1,5 @@
+@{ var archive = Context.Request.Path.Value?.EndsWith("/archive", StringComparison.OrdinalIgnoreCase) == true; }
+<nav class="tabs" aria-label="BitLocker">
+    <a href="/infrastructure/bitlocker" class="@(archive ? "" : "active")">Geräte</a>
+    <a href="/infrastructure/bitlocker/archive" class="@(archive ? "active" : "")">Archiv entfernter Geräte</a>
+</nav>

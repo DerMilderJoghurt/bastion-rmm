@@ -61,6 +61,8 @@ internal sealed class MacPlatformInfo : IPlatformInfo
             foreach (var a in args) psi.ArgumentList.Add(a);
             using var p = Process.Start(psi);
             if (p is null) return null;
+            // Ein hängendes Hilfsprogramm darf das Inventar nicht aufhalten.
+            using var limit = new Timer(_ => { try { p.Kill(); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { } }, null, 20_000, Timeout.Infinite);
             var output = p.StandardOutput.ReadToEnd().Trim();
             p.WaitForExit(5000);
             return p.ExitCode == 0 && output.Length > 0 ? output : null;

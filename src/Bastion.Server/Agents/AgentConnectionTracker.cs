@@ -12,7 +12,14 @@ public sealed class AgentConnectionTracker
     private readonly ConcurrentDictionary<Guid, ConcurrentDictionary<string, HubCallerContext>> _connections = new();
 
     public void Connected(Guid agentId, HubCallerContext context)
-        => _connections.GetOrAdd(agentId, _ => new())[context.ConnectionId] = context;
+    {
+        _connections.GetOrAdd(agentId, _ => new())[context.ConnectionId] = context;
+        _since[agentId] = DateTimeOffset.UtcNow;
+    }
+
+    private readonly ConcurrentDictionary<Guid, DateTimeOffset> _since = new();
+    /// <summary>Seit wann die jetzige Verbindung steht; null, wenn keine besteht.</summary>
+    public DateTimeOffset? ConnectedSince(Guid agentId) => IsConnected(agentId) && _since.TryGetValue(agentId, out var since) ? since : null;
 
     public void Disconnected(Guid agentId, string connectionId)
     {

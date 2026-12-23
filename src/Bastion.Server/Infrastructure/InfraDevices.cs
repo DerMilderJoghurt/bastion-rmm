@@ -15,7 +15,7 @@ namespace Bastion.Server.Infrastructure;
 public sealed record InfraRow(Guid Id, string Name, bool Server, bool? Laptop, bool Online, string? Customer, Guid? CustomerId, string? Site, IReadOnlyDictionary<string, object> Values, bool Manage = false);
 
 /// <summary>Die Geräte, die ein Benutzer in einem Bereich der Infrastruktur sehen darf, und ihre Zeilen (ab 0.56.0).</summary>
-public sealed class InfraDevices(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options, RustDeskService rustDesk)
+public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, AgentConnectionTracker tracker, IOptions<BastionOptions> options, RustDeskService rustDesk)
 {
     /// <summary>„none“ steht für Geräte ohne Kunde.</summary>
     public const string Unassigned = "none";
@@ -60,7 +60,7 @@ public sealed class InfraDevices(BastionDbContext db, AgentConnectionTracker tra
             Site = a.Site == null ? null : a.Site.Name, CustomerId = a.Site == null ? (Guid?)null : a.Site.CustomerId, Customer = a.Site == null ? null : a.Site.Customer!.Name,
         }).ToListAsync(ct);
 
-        var custom = hardware ? await IndexModel.ExtraColumns.LoadAsync(db, found.Select(f => f.Agent).ToList(), ct) : null;
+        var custom = hardware ? await IndexModel.ExtraColumns.LoadAsync(db, found.Select(f => f.Agent).ToList(), ct, reboots) : null;
         var ids = found.Select(f => f.Agent.Id).ToArray();
         var volumes = bitLocker
             ? (await db.BitLockerKeys.AsNoTracking().Where(k => k.Current && ids.Contains(k.AgentId))

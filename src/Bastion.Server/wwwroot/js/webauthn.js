@@ -15,6 +15,7 @@
             body: JSON.stringify(body ?? {}),
             credentials: 'same-origin',
         });
+        if (res.status === 429) throw new Error('Zu viele Versuche. Bitte in einer Minute noch einmal.');
         if (!res.ok) throw new Error('Server antwortet mit ' + res.status);
         return res.json();
     }
@@ -48,6 +49,7 @@
         return post(finishUrl, {
             requestId,
             id: toB64(cred.rawId),
+            userHandle: cred.response.userHandle ? toB64(cred.response.userHandle) : null,
             clientDataJson: toB64(cred.response.clientDataJSON),
             authenticatorData: toB64(cred.response.authenticatorData),
             signature: toB64(cred.response.signature),

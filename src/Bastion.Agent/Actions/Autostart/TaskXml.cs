@@ -4,8 +4,8 @@ using System.Xml.Linq;
 
 namespace Bastion.Agent.Actions.Autostart;
 
-/// <summary>Liest aus der Beschreibung einer Windows-Aufgabe, was sie wann startet.</summary>
-internal static class TaskXml
+/// <summary>Beschreibung einer Windows-Aufgabe: liest daraus, was sie wann startet, legt neue an und ändert vorhandene.</summary>
+internal static partial class TaskXml
 {
     internal sealed record Info(string? Command, string? Schedule, string? User, string? Description);
 

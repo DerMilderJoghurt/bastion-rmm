@@ -36,6 +36,7 @@ public sealed class AgentConnectionService(
     PublicIpLookup publicIp,
     Bastion.Agent.Interface.InterfaceRequests ui,
     Bastion.Agent.RustDesk.RustDeskManager rustDesk,
+    IHostApplicationLifetime lifetime,
     ILogger<AgentConnectionService> logger) : BackgroundService
 {
     private static readonly TimeSpan[] RetryDelays =
@@ -45,7 +46,7 @@ public sealed class AgentConnectionService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        logger.LogInformation("Bastion Agent {Version} startet ({Os})", InventoryCollector.AgentVersion, Environment.OSVersion);
+        logger.LogInformation("Bastion Agent {Version} startet ({Os}, Prozess {Pid}, Gerät läuft seit {Boot})", InventoryCollector.AgentVersion, Environment.OSVersion, Environment.ProcessId, PlatformInfoFactory.BootTime().ToLocalTime().ToString("dd.MM.yyyy HH:mm"));
         updater.AfterStart();
         uninstaller.ForgetLocal();
 
@@ -80,8 +81,10 @@ public sealed class AgentConnectionService(
             var delay = RetryDelays[Math.Min(attempt++, RetryDelays.Length - 1)];
             // Etwas Zufall, damit nach einem Server-Neustart nicht alle Agents gleichzeitig kommen.
             delay += TimeSpan.FromMilliseconds(Random.Shared.Next(0, 3000));
+            if (!stoppingToken.IsCancellationRequested) logger.LogDebug("Nächster Verbindungsversuch in {Seconds:0} Sekunden", delay.TotalSeconds);
             await Task.Delay(delay, stoppingToken).ContinueWith(_ => { }, CancellationToken.None);
         }
+        logger.LogInformation("Bastion Agent {Version} endet nach {Hours:0.0} Stunden", InventoryCollector.AgentVersion, _uptime.Elapsed.TotalHours);
         if (uninstaller.IsLocalUninstall) uninstaller.FinishLocal();
     }
 
@@ -102,15 +105,18 @@ public sealed class AgentConnectionService(
             Environment.MachineName,
             inventory.Collect().OsPlatform,
             InventoryCollector.AgentVersion,
-            AgentProtocol.Version,
-            stateStore.LoadPrevious(serverUrl)), ct);
+            AgentProtocol.Version), ct);
 
         var state = new AgentState(response.AgentId, response.AgentSecret, serverUrl.ToString());
         stateStore.Save(state);
-        stateStore.ForgetPrevious();
         logger.LogInformation("Registrierung erfolgreich, Agent-ID {AgentId}", state.AgentId);
         return state;
     }
+
+    private int _inventoryMinutes = IntervalOf(null);
+
+    /// <summary>Vorgabe des Servers für den Abstand der Inventarisierung (ab 0.72.0), in Grenzen gehalten.</summary>
+    internal static int IntervalOf(ServerInfoDto? info) => Math.Clamp(info?.InventoryMinutes ?? (int)AgentProtocol.InventoryInterval.TotalMinutes, 5, 24 * 60);
 
     private async Task RunConnectionAsync(AgentState state, Action connected, CancellationToken ct)
     {
@@ -132,26 +138,30 @@ public sealed class AgentConnectionService(
             .Build();
 
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        connection.Closed += _ =>
+        Exception? reason = null;
+        connection.Closed += ex =>
         {
+            reason = ex;
             closed.TrySetResult();
             return Task.CompletedTask;
         };
 
         connection.On(nameof(IAgentHubClient.RequestInventory), async () =>
         {
-            await ReportInventoryAsync(connection, ct);
+            await ReportInventoryAsync(connection, "auf Anforderung", ct);
         });
         connection.On<ServerInfoDto>(nameof(IAgentHubClient.ServerInfo), info =>
         {
             updater.PinServerKey(info);
             extensions.Apply(info.Extensions, ct);
+            var minutes = IntervalOf(info);
+            if (Interlocked.Exchange(ref _inventoryMinutes, minutes) != minutes) logger.LogInformation("Inventar ab jetzt alle {Minutes} Minuten", minutes);
         });
         connection.On<RemoteDesktopRequest>(nameof(IAgentHubClient.StartRemoteDesktop), request => remoteDesktop.Start(request, ct));
         connection.On<UpdateOfferDto>(nameof(IAgentHubClient.OfferUpdate), offer => updater.Offer(offer));
         connection.On<IReadOnlyList<ToolOfferDto>>(nameof(IAgentHubClient.OfferTools), offers => tools.Offer(offers));
         connection.On<RemoteChannelRequest>(nameof(IAgentHubClient.StartChannel), request => channels.Start(request, ct));
-        connection.On<AgentActionRequest, AgentActionResult>(nameof(IAgentHubClient.RunAction), request => request.Kind == AgentActions.Rejoin ? Task.FromResult(Rejoin(request, closed)) : actions.RunAsync(request));
+        connection.On<AgentActionRequest, AgentActionResult>(nameof(IAgentHubClient.RunAction), request => request.Kind == AgentActions.Rejoin ? Task.FromResult(Rejoin(request, closed)) : request.Kind == AgentActions.AgentRestart ? Task.FromResult(RestartService(request)) : actions.RunAsync(request));
         connection.On<AgentInterfaceDto>(nameof(IAgentHubClient.ConfigureInterface), config => ui.Configure(config));
         connection.On<PackageSetupDto>(nameof(IAgentHubClient.ConfigurePackages), setup => packages.Configure(setup));
         speedTest.Finished = test => connection.InvokeAsync(nameof(IAgentHubServer.ReportSpeedTest), test, ct);
@@ -187,22 +197,23 @@ public sealed class AgentConnectionService(
         logger.LogInformation("Verbunden mit {Hub}", hubUrl);
         connected();
         ownComputer.Server = connection;
-        ui.ReportInventory = () => ReportInventoryAsync(connection, ct);
+        ui.ReportInventory = () => ReportInventoryAsync(connection, "aus dem Agent-Fenster", ct);
         log.Resolve(nameof(AgentConnectionService)); // steht die Verbindung, sind frühere Verbindungsfehler erledigt
         var revision = updates.Revision;
         updater.Server = connection;
-        await ReportInventoryAsync(connection, ct);
+        await ReportInventoryAsync(connection, "nach dem Verbinden", ct);
         await updater.ConnectedAsync(ct); // ab hier gilt eine frisch installierte Version als übernommen
 
         try
         {
             var lastInventory = DateTime.UtcNow;
+            var since = DateTime.UtcNow;
             using var timer = new PeriodicTimer(AgentProtocol.HeartbeatInterval);
             while (true)
             {
                 var tick = timer.WaitForNextTickAsync(ct).AsTask();
                 if (await Task.WhenAny(tick, closed.Task) == closed.Task || connection.State != HubConnectionState.Connected)
-                    throw new InvalidOperationException("Verbindung getrennt, verbinde neu.");
+                    throw new InvalidOperationException($"Verbindung nach {(DateTime.UtcNow - since).TotalMinutes:0} Minuten getrennt, verbinde neu.{(reason is null ? "" : $" Grund: {reason.Message}")}");
                 if (!await tick)
                     return;
 
@@ -216,12 +227,13 @@ public sealed class AgentConnectionService(
                     updates.DropResult();
                 }
 
-                // Fertiger Update-Suchlauf: Ergebnis gleich melden, sonst fehlt es im Cockpit bis zum nächsten stündlichen Inventar.
+                // Fertiger Update-Suchlauf: Ergebnis gleich melden, sonst fehlt es im Cockpit bis zum nächsten Inventar.
                 var current = updates.Revision;
-                if (current != revision || DateTime.UtcNow - lastInventory >= AgentProtocol.InventoryInterval)
+                if (current != revision || DateTime.UtcNow - lastInventory >= TimeSpan.FromMinutes(Volatile.Read(ref _inventoryMinutes)))
                 {
+                    var why = current != revision ? "nach der Suche nach Updates" : "nach Zeitplan";
                     revision = current;
-                    await ReportInventoryAsync(connection, ct);
+                    await ReportInventoryAsync(connection, why, ct);
                     lastInventory = DateTime.UtcNow;
                 }
             }
@@ -231,6 +243,15 @@ public sealed class AgentConnectionService(
             await AnnounceShutdownAsync(connection);
             throw;
         }
+    }
+
+    private AgentActionResult RestartService(AgentActionRequest request)
+    {
+        logger.LogInformation("Neustart des Agents angefordert von {User}", request.RequestedBy);
+        try { if (ServiceRestart.Prepare() is { } reason) return new AgentActionResult(false, reason); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return new AgentActionResult(false, $"Der Neustart ließ sich nicht vorbereiten: {ex.Message}"); }
+        _ = Task.Delay(TimeSpan.FromSeconds(1)).ContinueWith(_ => lifetime.StopApplication(), TaskScheduler.Default);
+        return new AgentActionResult(true, "Der Agent startet neu.");
     }
 
     /// <summary>Führt auf Wunsch des Administrators den früheren Eintrag dieses Geräts weiter (ab 0.65.0).</summary>
@@ -247,11 +268,18 @@ public sealed class AgentConnectionService(
     }
 
     /// <summary>Lehnt der Server das Inventar ab, bleibt die Verbindung trotzdem stehen (ab 0.52.0). Der nächste Versuch folgt mit dem nächsten Inventar.</summary>
-    private async Task ReportInventoryAsync(HubConnection connection, CancellationToken ct)
+    private async Task ReportInventoryAsync(HubConnection connection, string why, CancellationToken ct)
     {
+        var watch = Stopwatch.StartNew();
         // Ohne auf Antwort zu warten: Ein Server vor 0.65.0 kennt die Meldung nicht und übergeht sie.
         await connection.SendAsync(nameof(IAgentHubServer.ReportInventoryStarted), ct);
-        try { await connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), inventory.Collect(), ct); }
+        try
+        {
+            var data = inventory.Collect();
+            var collected = watch.Elapsed;
+            await connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), data, ct);
+            logger.LogDebug("Inventar gemeldet ({Why}), gesammelt in {Collected:0.0} s, angenommen nach {Total:0.0} s", why, collected.TotalSeconds, watch.Elapsed.TotalSeconds);
+        }
         catch (Microsoft.AspNetCore.SignalR.HubException ex) { logger.LogWarning("Server hat das Inventar nicht angenommen: {Message}", ex.Message); }
     }
 
