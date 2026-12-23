@@ -75,8 +75,10 @@ public class DeviceStateTests
     [Theory]
     [InlineData("  12 reboot.target start waiting\n  40 cron.service stop running", ShutdownKind.Restart)]
     [InlineData("  12 poweroff.target start waiting\n  40 cron.service stop running", ShutdownKind.Shutdown)]
-    [InlineData("", ShutdownKind.Shutdown)]
-    public void Systemd_Auftraege(string jobs, string kind) => Assert.Equal(kind, ShutdownWatcher.KindOfJobs(jobs));
+    [InlineData("  12 halt.target start waiting", ShutdownKind.Shutdown)]
+    [InlineData("  40 cron.service stop running", null)]
+    [InlineData("", null)]
+    public void Systemd_Auftraege(string jobs, string? kind) => Assert.Equal(kind, ShutdownWatcher.KindOfJobs(jobs));
 
     [Theory]
     [InlineData("Neustart", true)]
@@ -86,4 +88,20 @@ public class DeviceStateTests
     [InlineData("power off", false)]
     [InlineData(null, false)]
     public void Ereignis_1074(string? text, bool restart) => Assert.Equal(restart, ShutdownWatcher.IsRestartText(text));
+
+    [Theory]
+    [InlineData(1074, "Neustart", ShutdownKind.Restart)]
+    [InlineData(1074, "Ausschalten", ShutdownKind.Shutdown)]
+    [InlineData(1074, "", null)]
+    [InlineData(1075, "Neustart", null)] // abgebrochen
+    public void Ohne_klare_Angabe_wird_nichts_gemeldet(int id, string? type, string? kind) => Assert.Equal(kind, ShutdownWatcher.KindOfEvent(id, type));
+
+    [Theory]
+    [InlineData("/sbin/launchd\nshutdown: -r now\n", false)]
+    [InlineData("/sbin/launchd\n/sbin/shutdown -r now\n", true)]
+    [InlineData("reboot\n", true)]
+    [InlineData("sudo reboot\n/sbin/reboot -q\n", true)]
+    [InlineData("/sbin/shutdown -h now\n", false)]
+    [InlineData("vi /tmp/reboot\n/usr/bin/reboot-check\n", false)]
+    public void Mac_Neustart_per_Befehl(string processes, bool restart) => Assert.Equal(restart, MacShutdown.IsRestartCommand(processes));
 }

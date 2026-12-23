@@ -75,8 +75,14 @@ public interface IAgentHubServer
     Task Heartbeat(HeartbeatDto heartbeat);
     Task ReportInventory(InventoryDto inventory);
 
+    /// <summary>Der Agent fängt an zu inventarisieren, egal wer es ausgelöst hat (ab 0.61.2). Anzeige „Läuft“ am Gerät.</summary>
+    Task ReportInventoryStarted();
+
     /// <summary>Agent bestätigt den Deinstallationsauftrag, der Server löscht daraufhin das Gerät.</summary>
     Task ConfirmUninstall();
+
+    /// <summary>Ein Netzwerkscan ist fertig (ab 0.61.2).</summary>
+    Task ReportNetworkScan(NetScanDto scan);
 
     /// <summary>Ergebnis eines Auftrags, der länger lief als die Antwort auf RunAction (ab 0.46.0).</summary>
     Task ReportJobResult(JobResultDto result);

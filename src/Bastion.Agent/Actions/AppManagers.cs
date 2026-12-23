@@ -222,10 +222,12 @@ public static partial class AppManagers
     /// Befehl für install, upgrade oder uninstall. version = bestimmte Version (sonst die neueste),
     /// user = winget als angemeldeter Benutzer (Benutzerinstallation) statt maschinenweit.
     /// </summary>
-    public static async Task<(PackageCommand? Command, string? Error)> CommandAsync(string id, string verb, string? version, bool user)
+    public static async Task<(PackageCommand? Command, string? Error)> CommandAsync(string id, string verb, string? version, bool user, string? extra = null)
     {
         var (manager, package) = id.Split(':', 2) is [var m, var p] ? (m, p) : ("", "");
         if (!ValidVersion(version)) return (null, "Ungültige Version.");
+        if (SplitArguments(extra) is not { } more) return (null, "Die weiteren Parameter enthalten unerlaubte Zeichen oder ein offenes Anführungszeichen.");
+        if (more.Length > 0 && (verb != "install" || manager is not ("winget" or "choco"))) return (null, "Weitere Parameter gibt es nur beim Installieren mit winget und Chocolatey.");
         if (UnixPackages.Names.Contains(manager)) return await UnixPackages.CommandAsync(manager, package, verb, version);
         if (!PackageId().IsMatch(package)) return (null, "Ungültige Kennung.");
         var ver = string.IsNullOrEmpty(version) || verb == "uninstall" ? [] : new[] { "--version", version };
@@ -234,7 +236,7 @@ public static partial class AppManagers
             if (WingetPath() is not { } winget) return (null, "winget ist nicht installiert.");
             string[] args = verb == "uninstall"
                 ? ["uninstall", "--id", package, "--exact", "--silent", "--accept-source-agreements", "--disable-interactivity"]
-                : [verb, "--id", package, "--exact", .. ver, "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity", "--scope", user ? "user" : "machine"];
+                : WingetInstall(verb, package, ver, user, more);
             // 0 = ok; 0x8A15002B = kein Update nötig; 0x8A15010D/0x8A150109 = Neustart nötig.
             return (new PackageCommand(user ? "winget" : winget, args, "winget",
                 c => c is 0 or unchecked((int)0x8A15002B) or unchecked((int)0x8A15010D) or unchecked((int)0x8A150109)), null);
@@ -242,9 +244,39 @@ public static partial class AppManagers
         if (manager == "choco")
         {
             if (ChocoPath() is not { } choco) return (null, "Chocolatey ist nicht installiert.");
-            return (new PackageCommand(choco, [verb, package, .. ver, "-y", "--no-progress"], "choco", c => c is 0 or 1641 or 3010), null);
+            return (new PackageCommand(choco, ChocoInstall(verb, package, ver, more), "choco", c => c is 0 or 1641 or 3010), null);
         }
         return (null, "Unbekannte Quelle.");
+    }
+
+    // Diese Parameter stehen auch als Hinweis im Dialog „Software installieren“ (apps.js, Always). Doppelt lehnt winget sie ab.
+    private static readonly string[] WingetAlways = ["--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"], ChocoAlways = ["-y", "--no-progress"];
+
+    internal static string[] WingetInstall(string verb, string package, string[] version, bool user, string[] extra)
+    {
+        string[] scope = extra.Any(a => a == "--scope" || a.StartsWith("--scope=", StringComparison.Ordinal)) ? [] : ["--scope", user ? "user" : "machine"];
+        return [verb, "--id", package, "--exact", .. version, .. WingetAlways, .. scope, .. extra.Where(a => a is not "-h" && !WingetAlways.Contains(a))];
+    }
+
+    internal static string[] ChocoInstall(string verb, string package, string[] version, string[] extra)
+        => [verb, package, .. version, .. ChocoAlways, .. extra.Where(a => a is not ("--yes" or "--confirm") && !ChocoAlways.Contains(a))];
+
+    /// <summary>Teilt an Leerzeichen, "…" hält zusammen. null bei Zeichen, die cmd auswertet (winget läuft beim Benutzer über cmd), oder offenem Anführungszeichen.</summary>
+    internal static string[]? SplitArguments(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return [];
+        if (text.Any(c => char.IsControl(c) || "&|<>^%!".Contains(c))) return null;
+        var list = new List<string>();
+        var current = new StringBuilder();
+        bool quoted = false, any = false;
+        foreach (var c in text)
+        {
+            if (c == '"') { quoted = !quoted; any = true; }
+            else if (c == ' ' && !quoted) { if (any) list.Add(current.ToString()); current.Clear(); any = false; }
+            else { current.Append(c); any = true; }
+        }
+        if (any) list.Add(current.ToString());
+        return quoted ? null : [.. list];
     }
 
     /// <summary>Verfügbare Versionen (neueste zuerst, höchstens 50).</summary>

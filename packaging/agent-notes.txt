@@ -1,3 +1,5 @@
 Fernwartung auch für Linux mit grafischer Oberfläche (X11 und Wayland) und für den Mac. Am Mac muss jemand „Bastion Fernwartung“ einmal zwei Freigaben geben, die Anleitung steht in der Fernwartung und passt zur Version von macOS.
 Auf Wunsch fragt das Gerät den Benutzer vor jeder Verbindung. Eine Meldung am Gerät zeigt, wer verbunden ist, mit einem Knopf zum Beenden.
 Agent-Fenster mit Symbol auch unter Linux, der Bereich „Fernwartung“ auch auf Mac und Linux, „Jetzt inventarisieren“ steht oben.
+Netzwerkscan vom Gerät aus, auch für eigene IP-Bereiche, Namen aus dem Kundennetz im VPN, weitere Parameter für winget und Chocolatey.
+„Desktop entschlacken“ stellt wieder alle Windows-Effekte her, ein Neustart wird nicht mehr als Herunterfahren gemeldet.

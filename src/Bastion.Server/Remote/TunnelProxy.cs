@@ -395,12 +395,18 @@ public static partial class TunnelProxy
     private static partial Regex MetaRefresh();
     [GeneratedRegex("""(content\s*=\s*["']\s*\d+\s*;\s*url\s*=\s*["']?)((?:https?:)?//[^\s"'<>]+)""", RegexOptions.IgnoreCase)]
     private static partial Regex MetaRefreshAbsolute();
+    [GeneratedRegex("""<meta\s[^>]*http-equiv\s*=\s*["']?content-security-policy(?:"[^"]*"|'[^']*'|[^'">])*>""", RegexOptions.IgnoreCase)]
+    private static partial Regex MetaPolicy();
+    [GeneratedRegex("""(<(?:link|script)\s[^>]*?)\sintegrity\s*=\s*(?:"[^"]*"|'[^']*')""", RegexOptions.IgnoreCase)]
+    private static partial Regex Integrity();
     [GeneratedRegex("""<head(\s[^>]*)?>""", RegexOptions.IgnoreCase)]
     private static partial Regex HeadTag();
 
     internal static string RewriteHtml(string html, TunnelView view, string cookies = "")
     {
         var p = view.Prefix;
+        // 'self' passt in der Sandbox auf nichts, die Seite würde sich damit selbst aussperren. Prüfsummen passen nach dem Umschreiben nicht mehr.
+        html = Integrity().Replace(MetaPolicy().Replace(html, ""), "$1");
         html = ReplaceAbsolute(html, view);
         html = AbsoluteAttr().Replace(html, m => m.Groups[1].Value + RewriteUrl(m.Groups[2].Value, view));
         html = MetaRefreshAbsolute().Replace(html, m => m.Groups[1].Value + RewriteUrl(m.Groups[2].Value, view));
@@ -408,10 +414,20 @@ public static partial class TunnelProxy
         html = MetaRefresh().Replace(html, m => html.AsSpan(m.Index + m.Length).StartsWith(view.Base[1..] + "/") ? m.Value : m.Groups[1].Value + p + "/");
         html = RewriteCss(html, view);
         var script = "<script>" + Shim.Replace("__P__", JsonSerializer.Serialize(p)).Replace("__B__", JsonSerializer.Serialize(view.Base))
-            .Replace("__M__", JsonSerializer.Serialize(Origin(view.Main))).Replace("__C__", JsonSerializer.Serialize(Origin(view.Target))).Replace("__K__", JsonSerializer.Serialize(cookies)) + "</script>";
+            .Replace("__M__", JsonSerializer.Serialize(Origin(view.Main))).Replace("__C__", JsonSerializer.Serialize(Origin(view.Target))).Replace("__K__", JsonSerializer.Serialize(cookies)) + "</script>" + ImportMap(view);
         var head = HeadTag().Match(html);
         return head.Success ? html.Insert(head.Index + head.Length, script) : script + html;
     }
+
+    /// <summary>
+    /// Module holen sich weitere Skripte mit <c>import … from "/js/x.js"</c> (FRITZ!Box). Das löst der Browser ohne den Umweg über den Shim auf und
+    /// landet bei Bastion selbst. Eine Import Map lenkt solche Pfade in den Tunnel, auch aus nachgeladenen Dateien. Pfade, die schon
+    /// im Tunnel liegen, bleiben: Es gilt immer der längste passende Eintrag.
+    /// </summary>
+    private static string ImportMap(TunnelView view) => "<script type=\"importmap\">" + JsonSerializer.Serialize(new
+    {
+        imports = new Dictionary<string, string> { ["/"] = view.Prefix + "/", [view.Base + "/"] = view.Base + "/", [Origin(view.Target) + "/"] = view.Prefix + "/" },
+    }) + "</script>";
 
     private static string Origin(Uri u) => u.GetLeftPart(UriPartial.Authority).ToLowerInvariant();
 
@@ -442,13 +458,25 @@ public static partial class TunnelProxy
     /// erhalten, Cookies über <see cref="CookieEndpoint"/> als echte Cookies gesetzt.
     /// </summary>
     private const string Shim = """
-        (function(){var P=__P__,B=__B__,M=__M__,C=__C__;function f(u){try{if(typeof u!=='string'&&u&&u.href)u=u.href;if(typeof u!=='string')return u;
+        (function(){var P=__P__,B=__B__,M=__M__,C=__C__,L=location.protocol+'//'+location.host.toLowerCase();function f(u){try{if(typeof u!=='string'&&u&&u.href)u=u.href;if(typeof u!=='string')return u;
         if(u.charAt(0)==='/'&&u.charAt(1)!=='/'){return u.indexOf(B+'/')===0?u:P+u}
         var m=/^(https?:)?\/\/([^\/?#]+)(.*)$/i.exec(u);if(!m)return u;var s=(m[1]||(C.split(':')[0]+':')).toLowerCase(),o=s+'//'+m[2].toLowerCase(),r=m[3]||'/';
-        if(r.charAt(0)!=='/')r='/'+r;if(o===C)return P+r;if(o===M)return B+r;return B+'/~/'+s.slice(0,-1)+'/'+m[2]+r}catch(e){return u}}
-        var F=window.fetch;if(F)window.fetch=function(i,o){if(typeof i==='string'||i instanceof URL)i=f(String(i));o=Object.assign({credentials:'include'},o||{});return F.call(this,i,o)};
+        if(r.charAt(0)!=='/')r='/'+r;if(o===L)return r.indexOf(B+'/')===0?r:P+r;if(o===C)return P+r;if(o===M)return B+r;return B+'/~/'+s.slice(0,-1)+'/'+m[2]+r}catch(e){return u}}
+        var F=window.fetch;if(F)window.fetch=function(i,o){if(typeof i==='string'||i instanceof URL)i=f(String(i));else if(i instanceof Request){var n=f(i.url);if(n!==i.url&&new URL(n,L).href!==i.url)i=new Request(n,i)}o=Object.assign({credentials:'include'},o||{});return F.call(this,i,o)};
         var X=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){arguments[1]=f(u);var r=X.apply(this,arguments);try{this.withCredentials=true}catch(e){}return r};
         var W=window.open;window.open=function(u){if(arguments.length)arguments[0]=f(u);return W.apply(this,arguments)};
+        var E=window.EventSource;if(E){window.EventSource=function(u,o){return new E(f(u),Object.assign({withCredentials:true},o||{}))};window.EventSource.prototype=E.prototype}
+        var N=navigator.sendBeacon;if(N)navigator.sendBeacon=function(u,d){return N.call(navigator,f(u),d)};
+        ['pushState','replaceState'].forEach(function(n){var h=history[n];history[n]=function(s,t,u){try{return u==null?h.call(history,s,t):h.call(history,s,t,f(String(u)))}catch(e){try{return h.call(history,s,t)}catch(e2){}}}});
+        try{navigator.serviceWorker}catch(e){try{Object.defineProperty(navigator,'serviceWorker',{configurable:true,value:{controller:null,ready:new Promise(function(){}),
+        register:function(){return Promise.reject(new Error('Im Tunnel nicht verfügbar'))},getRegistrations:function(){return Promise.resolve([])},getRegistration:function(){return Promise.resolve()},addEventListener:function(){},removeEventListener:function(){}}})}catch(e2){}}
+        var T={script:'src',img:'src',iframe:'src',frame:'src',source:'src',audio:'src',video:'src',embed:'src',input:'src',track:'src',link:'href',a:'href',area:'href',form:'action',object:'data'};
+        function ab(u){return typeof u==='string'&&/^\s*(\/|https?:)/i.test(u)?f(u.trim()):u}
+        [['HTMLScriptElement','src'],['HTMLImageElement','src'],['HTMLIFrameElement','src'],['HTMLSourceElement','src'],['HTMLMediaElement','src'],['HTMLEmbedElement','src'],['HTMLInputElement','src'],['HTMLLinkElement','href'],['HTMLAnchorElement','href'],['HTMLFormElement','action'],['HTMLObjectElement','data']].forEach(function(x){
+        var c=window[x[0]],d=c&&Object.getOwnPropertyDescriptor(c.prototype,x[1]);if(d&&d.set)Object.defineProperty(c.prototype,x[1],{configurable:true,enumerable:d.enumerable,get:d.get,set:function(v){d.set.call(this,ab(String(v)))}})});
+        var A=Element.prototype.setAttribute;Element.prototype.setAttribute=function(n,v){return A.call(this,n,T[this.localName]===String(n).toLowerCase()?ab(String(v)):v)};
+        function fx(e){var n=T[e.localName],v=n&&e.getAttribute(n);if(v){var w=ab(v);if(w!==v)A.call(e,n,w)}}
+        new MutationObserver(function(l){l.forEach(function(m){m.addedNodes.forEach(function(e){if(e.nodeType!==1)return;fx(e);if(e.firstElementChild)e.querySelectorAll('[src],[href],[action],[data]').forEach(fx)})})}).observe(document,{childList:true,subtree:true});
         var H=Object.prototype.hasOwnProperty,J={};__K__.split(/;\s*/).forEach(function(c){if(!c)return;var i=c.indexOf('=');J[i<0?c:c.slice(0,i)]=i<0?'':c.slice(i+1)});
         try{document.cookie}catch(e){try{Object.defineProperty(document,'cookie',{configurable:true,get:function(){return Object.keys(J).map(function(k){return k+'='+J[k]}).join('; ')},
         set:function(v){v=String(v);var kv=v.split(';')[0],i=kv.indexOf('='),n=(i<0?kv:kv.slice(0,i)).trim(),x=/;\s*expires\s*=\s*([^;]+)/i.exec(v);

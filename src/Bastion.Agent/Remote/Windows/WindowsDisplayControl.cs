@@ -108,47 +108,6 @@ public sealed class WindowsDisplayControl : IDisplayControl
     };
 }
 
-/// <summary>Hintergrundbild, Fensterinhalt beim Ziehen und Animationen abschalten, am Ende zurückstellen.</summary>
-[SupportedOSPlatform("windows")]
-public sealed class WindowsDesktopTweaks : IDesktopTweaks
-{
-    private string? _wallpaper;
-    private int _dragFull, _clientAnim, _menuAnim, _comboAnim;
-
-    public bool Active { get; private set; }
-
-    public bool Declutter()
-    {
-        if (Active) return true;
-        var buffer = new System.Text.StringBuilder(520);
-        _wallpaper = Native.SystemParametersInfo(Native.SPI_GETDESKWALLPAPER, (uint)buffer.Capacity, buffer, 0) ? buffer.ToString() : null;
-        Native.SystemParametersInfo(Native.SPI_GETDRAGFULLWINDOWS, 0, ref _dragFull, 0);
-        Native.SystemParametersInfo(Native.SPI_GETCLIENTAREAANIMATION, 0, ref _clientAnim, 0);
-        Native.SystemParametersInfo(Native.SPI_GETMENUANIMATION, 0, ref _menuAnim, 0);
-        Native.SystemParametersInfo(Native.SPI_GETCOMBOBOXANIMATION, 0, ref _comboAnim, 0);
-
-        // Ohne SPIF_UPDATEINIFILE: gilt nur jetzt, nicht dauerhaft im Profil.
-        var ok = Native.SystemParametersInfo(Native.SPI_SETDESKWALLPAPER, 0, "", Native.SPIF_SENDCHANGE);
-        Native.SystemParametersInfo(Native.SPI_SETDRAGFULLWINDOWS, 0, IntPtr.Zero, Native.SPIF_SENDCHANGE);
-        Native.SystemParametersInfo(Native.SPI_SETCLIENTAREAANIMATION, 0, IntPtr.Zero, Native.SPIF_SENDCHANGE);
-        Native.SystemParametersInfo(Native.SPI_SETMENUANIMATION, 0, IntPtr.Zero, Native.SPIF_SENDCHANGE);
-        Native.SystemParametersInfo(Native.SPI_SETCOMBOBOXANIMATION, 0, IntPtr.Zero, Native.SPIF_SENDCHANGE);
-        Active = true;
-        return ok;
-    }
-
-    public void Restore()
-    {
-        if (!Active) return;
-        Native.SystemParametersInfo(Native.SPI_SETDESKWALLPAPER, 0, _wallpaper ?? "", Native.SPIF_SENDCHANGE);
-        Native.SystemParametersInfo(Native.SPI_SETDRAGFULLWINDOWS, (uint)_dragFull, IntPtr.Zero, Native.SPIF_SENDCHANGE);
-        Native.SystemParametersInfo(Native.SPI_SETCLIENTAREAANIMATION, 0, (IntPtr)_clientAnim, Native.SPIF_SENDCHANGE);
-        Native.SystemParametersInfo(Native.SPI_SETMENUANIMATION, 0, (IntPtr)_menuAnim, Native.SPIF_SENDCHANGE);
-        Native.SystemParametersInfo(Native.SPI_SETCOMBOBOXANIMATION, 0, (IntPtr)_comboAnim, Native.SPIF_SENDCHANGE);
-        Active = false;
-    }
-}
-
 /// <summary>Text-Zwischenablage (CF_UNICODETEXT).</summary>
 [SupportedOSPlatform("windows")]
 public sealed class WindowsClipboard : IClipboardAccess

@@ -79,7 +79,7 @@ func openTun(plan Plan, slot int) (tun.Device, error) {
 		return nil, err
 	}
 	cmds := [][]string{{"addr", "add", ownAddress(slot).String() + "/32", "dev", name}, {"link", "set", name, "up"}}
-	for _, p := range plan.Prefixes() {
+	for _, p := range append(plan.Prefixes(), netip.PrefixFrom(dnsAddress(slot), 32)) {
 		cmds = append(cmds, []string{"route", "add", p.String(), "dev", name})
 	}
 	for _, c := range cmds {

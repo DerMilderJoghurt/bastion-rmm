@@ -14,7 +14,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
+	"sync"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.zx2c4.com/wireguard/tun"
@@ -183,20 +184,21 @@ func openTun(plan Plan, slot int) (tun.Device, error) {
 		return nil, err
 	}
 	luid := winipcfg.LUID(dev.(*tun.NativeTun).LUID())
-	if err := configure(luid, plan, ownAddress(slot)); err != nil {
+	if err := configure(luid, plan, slot); err != nil {
 		dev.Close()
 		return nil, err
 	}
 	return dev, nil
 }
 
-func configure(luid winipcfg.LUID, plan Plan, own netip.Addr) error {
+func configure(luid winipcfg.LUID, plan Plan, slot int) error {
+	own := ownAddress(slot)
 	v4 := winipcfg.AddressFamily(windows.AF_INET)
 	if err := luid.SetIPAddressesForFamily(v4, []netip.Prefix{netip.PrefixFrom(own, 32)}); err != nil {
 		return fmt.Errorf("Adresse: %w", err)
 	}
 	var routes []*winipcfg.RouteData
-	for _, p := range plan.Prefixes() {
+	for _, p := range append(plan.Prefixes(), netip.PrefixFrom(dnsAddress(slot), 32)) {
 		routes = append(routes, &winipcfg.RouteData{Destination: p, NextHop: netip.IPv4Unspecified(), Metric: 0})
 	}
 	if err := luid.SetRoutesForFamily(v4, routes); err != nil {
@@ -221,20 +223,63 @@ func launch(ctx context.Context, c Config, addr *net.TCPAddr) error {
 	if err != nil {
 		return err
 	}
-	var cmd *exec.Cmd
 	if c.Mode == "rdp" {
-		cmd = exec.CommandContext(ctx, filepath.Join(system, "mstsc.exe"), "/v:"+addr.String())
-	} else {
-		ssh := filepath.Join(system, "OpenSSH", "ssh.exe")
-		if _, err := os.Stat(ssh); err != nil {
-			return errors.New("Auf diesem PC fehlt der SSH-Client von Windows (Einstellungen, Optionale Features, OpenSSH-Client).")
+		cmd := exec.CommandContext(ctx, filepath.Join(system, "mstsc.exe"), "/v:"+addr.String())
+		if err := cmd.Start(); err != nil {
+			return err
 		}
-		cmd = exec.CommandContext(ctx, ssh, sshArgs(c, addr)...)
-		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_CONSOLE}
+		_ = cmd.Wait()
+		return nil
 	}
-	if err := cmd.Start(); err != nil {
+	ssh := filepath.Join(system, "OpenSSH", "ssh.exe")
+	if _, err := os.Stat(ssh); err != nil {
+		return errors.New("Auf diesem PC fehlt der SSH-Client von Windows (Einstellungen, Optionale Features, OpenSSH-Client).")
+	}
+	return runInConsole(ctx, filepath.Join(system, "cmd.exe"), consoleLine(append([]string{ssh}, sshArgs(c, addr)...)))
+}
+
+// consoleLine: Bei einem Fehler von ssh (255) bleibt das Fenster offen, damit er sich lesen lässt.
+// Die Werte in args enthalten keine Sonderzeichen von cmd: Der Benutzer ist geprüft, der Rest kommt von diesem Programm.
+func consoleLine(args []string) string {
+	return `cmd.exe /d /s /c "` + windows.ComposeCommandLine(args) + ` & if errorlevel 255 (echo. & echo ` + sshHint + ` & pause)"`
+}
+
+// runInConsole startet ein Konsolenprogramm im eigenen Fenster und wartet auf sein Ende. exec.Cmd geht dafür nicht: Es gibt
+// immer Ein- und Ausgabe vor, ohne Angabe NUL. ssh fragt dann zwar das Kennwort ab, beendet sich nach der Anmeldung aber sofort.
+func runInConsole(ctx context.Context, program, line string) error {
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
 		return err
 	}
-	_ = cmd.Wait()
-	return nil
+	closeJob := sync.OnceFunc(func() { _ = windows.CloseHandle(job) })
+	defer closeJob()
+	limit := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE}}
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limit)), uint32(unsafe.Sizeof(limit))); err != nil {
+		return err
+	}
+	name, err := windows.UTF16PtrFromString(program)
+	if err != nil {
+		return err
+	}
+	command, err := windows.UTF16PtrFromString(line)
+	if err != nil {
+		return err
+	}
+	start := windows.StartupInfo{Cb: uint32(unsafe.Sizeof(windows.StartupInfo{}))}
+	var p windows.ProcessInformation
+	if err := windows.CreateProcess(name, command, nil, nil, false, windows.CREATE_NEW_CONSOLE|windows.CREATE_SUSPENDED, nil, nil, &start, &p); err != nil {
+		return err
+	}
+	defer windows.CloseHandle(p.Process)
+	defer windows.CloseHandle(p.Thread)
+	if err := windows.AssignProcessToJobObject(job, p.Process); err != nil {
+		_ = windows.TerminateProcess(p.Process, 1)
+		return err
+	}
+	if _, err := windows.ResumeThread(p.Thread); err != nil {
+		return err
+	}
+	defer context.AfterFunc(ctx, closeJob)() // In Bastion getrennt: Fenster samt ssh schließen
+	_, err = windows.WaitForSingleObject(p.Process, windows.INFINITE)
+	return err
 }

@@ -160,7 +160,7 @@
             const sum = el('summary'), name = el('a', 'swu-run-name', d.name);
             name.href = '/devices/' + d.id + '?tab=software';
             sum.append(name, ...(single || !d.customer ? [] : [el('span', 'muted fine', d.customer)]), el('span', 'remote-spacer'), el('span', 'muted fine swu-run-time'), el('span', 'badge'));
-            row.append(sum, el('pre', 'apps-output'));
+            row.append(sum, el('div', 'apps-output'));
             sum.addEventListener('click', e => { if (!e.target.closest('a')) d.toggled = true; });
             list.append(row);
         }
@@ -192,11 +192,11 @@
         bar.children[0].style.width = c.ok / c.total * 100 + '%'; bar.children[1].style.width = c.failed / c.total * 100 + '%';
         for (const d of run.devices) {
             const row = main.querySelector(`.swu-run-row[data-id="${d.id}"]`);
-            const badge = row.querySelector('.badge'), pre = row.querySelector('pre');
+            const badge = row.querySelector('.badge');
             badge.className = 'badge ' + (StatusStyle[d.status] || ''); badge.textContent = StatusText[d.status] || d.status;
             row.querySelector('.swu-run-time').textContent = d.seconds != null ? (d.seconds < 60 ? `${d.seconds} s` : `${Math.floor(d.seconds / 60)} min ${d.seconds % 60} s`) : '';
-            const text = d.output || d.message || (d.status === 'queued' ? 'Wartet, bis das Gerät mit dem Auftrag beginnt …' : d.status === 'offline' ? 'Das Gerät ist gerade nicht erreichbar. Der Auftrag läuft dort weiter, das Ergebnis kommt nach dem Verbinden.' : d.status === 'unknown' ? 'Das Gerät kennt den Auftrag nicht mehr, vermutlich wurde der Agent neu gestartet.' : 'Noch keine Ausgabe.');
-            if (pre.textContent !== text) { const end = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20; pre.textContent = text; if (end) pre.scrollTop = pre.scrollHeight; }
+            const empty = d.message || (d.status === 'queued' ? 'Wartet, bis das Gerät mit dem Auftrag beginnt …' : d.status === 'offline' ? 'Das Gerät ist gerade nicht erreichbar. Der Auftrag läuft dort weiter, das Ergebnis kommt nach dem Verbinden.' : d.status === 'unknown' ? 'Das Gerät kennt den Auftrag nicht mehr, vermutlich wurde der Agent neu gestartet.' : 'Noch keine Ausgabe.');
+            window.bastionOutput.show(row.querySelector('.apps-output'), d.output, { running: d.status === 'running', empty });
             // Was gerade läuft oder fehlgeschlagen ist, zeigt die Ausgabe von selbst (ab 0.64.0). Danach gilt, was der Benutzer wählt.
             if (!d.toggled) row.open = run.devices.length === 1 || d.status === 'running' || d.status === 'failed';
         }

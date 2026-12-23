@@ -11,7 +11,7 @@ namespace Bastion.Agent.Actions;
 
 /// <summary>Führt Aufträge aus dem „…“-Menü der Geräteseite aus. Alle Eingaben werden geprüft, nichts läuft über eine Shell.</summary>
 public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> logger, ProcessActions processes, UpdateManager updates,
-    Bastion.Agent.Channels.OwnComputer ownComputer)
+    Bastion.Agent.Channels.OwnComputer ownComputer, Bastion.Agent.Discovery.NetworkScanner scanner)
 {
     public const int MaxMessageChars = 1000;
     public const int MaxDelaySeconds = 24 * 3600;
@@ -20,8 +20,8 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
     {
         try
         {
-            // Den BitLocker-Stand fragt der offene Dialog alle paar Sekunden ab.
-            logger.Log(request.Kind == AgentActions.BitLockerStatus ? LogLevel.Debug : LogLevel.Information, "Auftrag {Kind} von {User}", request.Kind, request.RequestedBy);
+            // Den Stand von BitLocker und Netzwerkscan fragt die offene Seite alle paar Sekunden ab.
+            logger.Log(request.Kind == AgentActions.BitLockerStatus || request.Kind == AgentActions.NetScan && Arg(request.Args, "op") == "state" ? LogLevel.Debug : LogLevel.Information, "Auftrag {Kind} von {User}", request.Kind, request.RequestedBy);
             var result = request.Kind switch
             {
                 AgentActions.Restart => await PowerAsync(restart: true, request.Args),
@@ -63,6 +63,7 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.AppSearch => await AppManagers.SearchAsync(request.Args),
                 AgentActions.AppVersions => await AppManagers.VersionsAsync(request.Args),
                 AgentActions.UpdateAction => updates.Action(request.Args),
+                AgentActions.NetScan => scanner.Action(request.Args),
                 AgentActions.ConnectUnlink => ownComputer.Unlink(request.Args),
                 AgentActions.ConnectOpen => await ownComputer.OpenAsync(request.Args),
                 _ => new AgentActionResult(false, "Diesen Auftrag kennt der Agent nicht. Ist er aktuell?"),

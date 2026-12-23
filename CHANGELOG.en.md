@@ -5,25 +5,38 @@ Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
 ## [0.65.0] - 2026-12-23
 
-Agent version: 0.61.1, Bastion Connect: 1.6.0
+Agent version: 0.61.3, Bastion Connect: 1.6.1
 
 ### Added
 - **Remote control for Linux** with picture, mouse, keyboard and clipboard, for devices with a graphical desktop. It works with X11 and Wayland, also with several monitors.
 - **Remote control for the Mac**, the "Fernwartung" button is back there. Once, somebody at the Mac has to give "Bastion Fernwartung" two permissions, one for the picture and one for mouse and keyboard. If one is missing, the remote control window shows what to do, matching the macOS version. An option in the toolbar makes Ctrl act as ⌘.
 - **Asking the user**: under settings, "Fernwartung" (remote control) you choose "Mit Abfrage" (ask) or "Unbeaufsichtigt" (unattended), separately for workstations and servers. The user accepts or declines the connection at the device. Without an answer it is declined after 30 seconds, waiting time and behaviour can be changed. If nobody is signed in, Bastion connects without asking, which can be switched off too.
 - **Rules on every level**: globally, per customer, per site, per device and via assignments. They are independent of RustDesk, with "Zugriff wie bei RustDesk" its setting applies here as well. Every answer is listed in the activity feed.
-- **Notice for the user**: at the bottom right, on the Mac at the top right, the user sees who has been connected since when, with a button to end the connection. Users can collapse it, only Bastion can switch it off.
+- **Notice for the user**: at the bottom right, on the Mac at the top right, the user sees who has been connected since when and for how long, with a button to end the connection. Users can collapse it, only Bastion can switch it off.
 - **Agent window on Linux too** with an icon in the system tray. If the desktop shows no icons, "Bastion Agent" in the start menu opens the window. The same settings apply as for Windows and Mac.
 - **"Fernwartung" section in the agent window** on Mac and Linux too.
 - **Sending key combinations to the device** can be switched on permanently in the profile.
+- **Network scan** ("Netzwerkscan") in the "VPN" menu of a device: the device searches its network for printers, NAS, routers and PCs and shows name, IP, MAC, vendor and open ports. From there you can open the web interface or connect by SSH, RDP or VPN. Devices that are new since the last scan are marked. It only runs when somebody starts it. The ports to check are listed under settings, "Allgemein" (general).
+- **Own IP ranges in the network scan**, for example for a second network behind a router: 192.0.2.0/24, 192.0.2.10-50 or single addresses, several separated by commas, 2048 addresses at most in total. Bastion remembers them per device. If the field stays empty, the network of the device is searched as before.
+- **Additional ports in the network scan** can be entered right in the scan window. They are added to the ports from the settings, Bastion remembers them per device.
+- **Names in the VPN**: with "VPN ins Agent-Netzwerk" your PC asks the DNS server configured on the device and so finds the names of the customer's network. Devices with an agent also get names such as `pc-01.muster-gmbh.bastion.internal`. The switch "Namen beim Kunden nachschlagen (DNS)" also works while the VPN is running, and the last choice is remembered.
+- **Additional parameters for winget and Chocolatey** when installing. This needs the permission for the shell.
 - **Drafts**: if you leave a page with unsaved input, the browser keeps it and offers it the next time you open the page. Passwords are never included.
 
 ### Changed
 - **Remote control starts as large as the screen**, also from the context menu and if the window was already open.
+- **The remote picture fills the window**, even if the remote screen is smaller. "Originalgröße" (original size) still shows it 1:1.
+- **"Läuft" (running) is shown at the inventory for the hourly inventory too**, and when the user starts it in the agent window.
+- **Output of updates** is easier to read, without repeated progress lines.
 - "Jetzt inventarisieren" (take inventory now) is at the top of "Ihr Gerät" in the agent window.
 - Questions always appear as a dialog of Bastion, never as a message of the browser.
 
 ### Fixed
+- **"URL im Agentennetz öffnen"** only showed an empty page for the FRITZ!Box and other newer web interfaces, because scripts loaded later did not go through the tunnel. The pages stay separated from your Bastion login.
+- **SSH on Windows** did not accept the password.
+- **"Desktop entschlacken" (declutter desktop)** now restores all Windows effects after the session and when switched off, not only the wallpaper.
+- While restarting, a device was shown as shut down. It now says "Startet neu" (restarting).
+- The public key of RustDesk is hidden in the settings and can be revealed.
 - Long hints in the remote control window ran over the edge. They now also stay long enough to be read.
 
 ### Security
@@ -31,6 +44,9 @@ Agent version: 0.61.1, Bastion Connect: 1.6.0
 
 ### Upgrade notes
 - Remote control for Linux and Mac, asking, the notice and the agent window on Linux need agent 0.61.0 on the device. If you choose "Mit Abfrage", devices with an older agent cannot be reached until it is updated, because it cannot ask.
+- Network scan, names in the VPN, additional parameters, "Läuft" for the hourly inventory, "Startet neu" and restoring the Windows effects need agent 0.61.2, own IP ranges in the network scan need 0.61.3. Names in the VPN and SSH need Bastion Connect 1.6.1 on your PC.
+- If a Windows device still lacks effects, switch "Desktop entschlacken" on and off once in a remote session with the new agent.
+- The network scan may trigger a message of the firewall or antivirus software at the customer.
 - Access stays unattended after the update. New is that users see the notice while somebody is connected.
 - With Wayland the login and lock screens cannot be shown, on the Mac the login window.
 - The agent window stays as it was set. Where it is already on, it also appears on Linux devices with a graphical desktop after the agent update.

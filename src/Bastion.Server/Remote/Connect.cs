@@ -22,8 +22,9 @@ public static class ConnectModes
     public static string AuditAction(string mode) => "connect." + mode;
 
     /// <summary>Auftrag an den Agent: Er lässt nur zu, was hier steht, egal was der PC verlangt.</summary>
-    public static string Scope(string mode, int port) => mode switch
+    public static string Scope(string mode, int port, string? host = null) => mode switch
     {
+        Ssh or Rdp when host is not null => $"{RemoteNetProtocol.ScopeHost}{host}:{port}",
         Device => RemoteNetProtocol.ScopeDevice,
         Network => RemoteNetProtocol.ScopeNetwork,
         _ => RemoteNetProtocol.ScopePort + port,
@@ -35,14 +36,17 @@ public static class ConnectModes
 /// <param name="Address">Adresse, unter der das Gerät vom PC aus erreichbar ist.</param>
 /// <param name="Routes">Netze hinter dem Agent und unter welchen Adressen der PC sie erreicht.</param>
 /// <param name="Skipped">Netze, die sich nicht einbinden ließen.</param>
+/// <param name="Domains">Namen darunter löst der PC jetzt über das VPN auf (ab 0.65.0).</param>
 public sealed record ConnectClientState(string State, string? Message = null, string? Address = null,
-    IReadOnlyList<ConnectRoute>? Routes = null, IReadOnlyList<string>? Skipped = null);
+    IReadOnlyList<ConnectRoute>? Routes = null, IReadOnlyList<string>? Skipped = null, IReadOnlyList<string>? Domains = null);
 
 /// <param name="Local">Abweichend, wenn der PC selbst im gleichen Adressbereich hängt.</param>
 public sealed record ConnectRoute(string Remote, string Local);
 
 /// <summary>Auftrag an das Programm, erste Nachricht über den WebSocket.</summary>
-public sealed record ConnectConfig(string Mode, string Device, string DeviceId, int Port, string? User);
+/// <param name="Zone">Eigene Namen der Geräte im VPN, siehe <see cref="ConnectNames"/>.</param>
+public sealed record ConnectConfig(string Mode, string Device, string DeviceId, int Port, string? User,
+    string? Zone = null, IReadOnlyDictionary<string, IReadOnlyList<string>>? Names = null, bool NamesOff = false);
 
 /// <param name="Remember">Danach geht es ohne Link. Unter Linux und macOS nicht: Dort erreicht der Agent die Sitzung des Benutzers nur über den Link.</param>
 public sealed record ConnectComputer(Guid Id, string Name, bool Allowed, bool Remember = true);
@@ -60,15 +64,36 @@ public sealed partial class ConnectSession
     public required Guid UserId { get; init; }
     public required string UserName { get; init; }
     public required DateTimeOffset CreatedUtc { get; init; }
+    /// <summary>SSH und RDP zu einem anderen Gerät im Netz des Agents: dessen IPv4-Adresse (Netzwerkscan, ab 0.65.0).</summary>
+    public string? Host { get; init; }
+    public string Permission => Host is null ? ConnectModes.Permission(Mode) : Permissions.VpnNetwork;
+    /// <summary>Wohin die Verbindung geht, für Programm und Webseite.</summary>
+    public string Target => Host ?? DeviceName;
 
     /// <summary>waiting (Programm noch nicht da), connecting, connected, error, ended.</summary>
     public string State { get; private set; } = "waiting";
     public ConnectClientState? Client { get; private set; }
+    /// <summary>Voller Name des Geräts im VPN.</summary>
+    public string? HostName { get; internal set; }
     public string? Message { get; private set; }
     public DateTimeOffset? FinishedUtc { get; private set; }
 
     /// <summary>PC mit Agent, auf dem der Link aufging (ab 0.51.0). Allowed: Dort wurde zugestimmt, jetzt oder früher.</summary>
     public ConnectComputer? Computer { get; private set; }
+
+    /// <summary>Ab dieser Version leitet Bastion Connect Namen um.</summary>
+    internal static readonly Version NamesMinVersion = new(1, 6, 1);
+    /// <summary>Der PC soll Namen beim Kunden nachschlagen. Lässt sich im laufenden VPN umschalten.</summary>
+    public bool NamesOn { get; private set; } = true;
+    public bool CanSwitchNames => ConnectModes.IsVpn(Mode) && ClientVersion >= NamesMinVersion;
+    /// <summary>Schickt die Wahl zum PC, sobald die Verbindung steht.</summary>
+    internal Func<bool, Task>? SendNames { get; set; }
+
+    internal Task SwitchNamesAsync(bool on)
+    {
+        NamesOn = on;
+        return SendNames?.Invoke(on) ?? Task.CompletedTask;
+    }
 
     /// <summary>Der erste PC gewinnt, danach nimmt die Verbindung keinen anderen mehr an.</summary>
     internal bool TryOpenOn(Guid computer, string name, bool remember = true)
@@ -119,7 +144,8 @@ public sealed partial class ConnectSession
         catch (JsonException) { return; }
         if (s is null || Finished || s.State is not ("connected" or "error" or "ended")) return;
         Message = s.Message is { Length: > 300 } m ? m[..300] : s.Message;
-        Client = s with { Message = null, Routes = s.Routes?.Take(32).ToList(), Skipped = s.Skipped?.Take(32).ToList() };
+        Client = s with { Message = null, Routes = s.Routes?.Take(32).ToList(), Skipped = s.Skipped?.Take(32).ToList(),
+            Domains = s.Domains?.Where(d => d is { Length: > 0 and <= 253 }).Take(32).ToList() };
         if (s.State == "connected") State = "connected"; else Finish(s.State, Message);
     }
 
@@ -142,13 +168,13 @@ public sealed class ConnectStore(TimeProvider time)
     public static readonly TimeSpan TicketLifetime = TimeSpan.FromMinutes(2), MaxLifetime = TimeSpan.FromHours(12), KeepFinished = TimeSpan.FromMinutes(5);
     private readonly ConcurrentDictionary<Guid, ConnectSession> _sessions = new();
 
-    public ConnectSession Create(string mode, int port, string? sshUser, Guid agentId, Guid? customerId, string deviceName, Guid userId, string userName)
+    public ConnectSession Create(string mode, int port, string? sshUser, Guid agentId, Guid? customerId, string deviceName, Guid userId, string userName, string? host = null)
     {
         Cleanup();
         var session = new ConnectSession
         {
             Id = Guid.NewGuid(), Ticket = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)), Mode = mode, Port = port, SshUser = sshUser,
-            AgentId = agentId, CustomerId = customerId, DeviceName = deviceName, UserId = userId, UserName = userName, CreatedUtc = time.GetUtcNow(),
+            AgentId = agentId, CustomerId = customerId, DeviceName = deviceName, UserId = userId, UserName = userName, CreatedUtc = time.GetUtcNow(), Host = host,
         };
         _sessions[session.Id] = session;
         return session;

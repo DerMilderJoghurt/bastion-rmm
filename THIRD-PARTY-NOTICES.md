@@ -21,6 +21,7 @@ Bastion RMM steht unter der [AGPL-3.0](LICENSE). Die folgenden Teile stammen von
 | noVNC | MPL-2.0 | `src/Bastion.Server/wwwroot/lib/novnc/LICENSE.txt` |
 | pako (in noVNC) | MIT, Zlib | `src/Bastion.Server/wwwroot/lib/novnc/vendor/pako/LICENSE` |
 | xterm.js | MIT | `src/Bastion.Server/wwwroot/lib/xterm/LICENSE.txt` |
+| Herstellerliste zu MAC-Adressen aus [oui-data](https://github.com/silverwind/oui-data) | BSD-2-Clause | `src/Bastion.Server/Discovery/vendors-LICENSE.txt` |
 
 ## Bastion Connect (Go)
 

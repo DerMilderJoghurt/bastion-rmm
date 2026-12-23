@@ -147,6 +147,7 @@ public sealed partial class DetailsModel(
         if (!VisibleTabs().Any(t => t.Key == Tab)) Tab = "overview";
         // Zuletzt verwendete Geräte im Profil merken (ab 0.39.0, auf jedem Rechner gleich).
         if (Bastion.Server.Users.UserAccess.GetUserId(User) is { } uid) await Bastion.Server.Recent.RecentDevices.RecordVisitAsync(db, uid, agent.Id, ct);
+        if (CanVpnDevice && Bastion.Server.Users.UserAccess.GetUserId(User) is { } me) VpnNames = await Bastion.Server.Recent.RemotePrefs.VpnNamesAsync(db, me, ct);
         if (Tab == "custom")
         {
             var customer = agent.SiteId is { } sid ? await db.Sites.Where(s => s.Id == sid).Select(s => (Guid?)s.CustomerId).FirstOrDefaultAsync(ct) : null;

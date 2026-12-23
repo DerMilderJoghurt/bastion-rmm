@@ -243,7 +243,10 @@ internal static class Native
     public const uint SPI_GETMENUANIMATION = 0x1002, SPI_SETMENUANIMATION = 0x1003;
     public const uint SPI_GETCOMBOBOXANIMATION = 0x1004, SPI_SETCOMBOBOXANIMATION = 0x1005;
     public const uint SPIF_SENDCHANGE = 0x02;
+    public const int SM_REMOTESESSION = 0x1000;
 
+    [DllImport("wtsapi32.dll", SetLastError = true)]
+    public static extern bool WTSQueryUserToken(uint sessionId, out IntPtr token);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SystemParametersInfoW", SetLastError = true)]
     public static extern bool SystemParametersInfo(uint action, uint param, System.Text.StringBuilder value, uint winIni);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SystemParametersInfoW", SetLastError = true)]

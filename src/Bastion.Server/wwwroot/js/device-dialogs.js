@@ -100,6 +100,8 @@
             const s = await fetch(badge.dataset.stateUrl, { headers: { Accept: 'application/json' }, cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
             if (!s) return false;
             if (s.at && Date.parse(s.at) > Date.parse(badge.dataset.at || 0)) {
+                // Ein stündlicher Lauf kann kürzer sein als der Abstand der Abfragen. Dann steht „Läuft“ trotzdem kurz da.
+                if (!own && !s.running && badge.textContent !== 'Läuft') { show(true); await new Promise(ok => setTimeout(ok, 2000)); }
                 badge.dataset.at = s.at; badge.dataset.text = 'Bereit'; badge.dataset.inventoryBadge = 'ok';
                 const last = document.querySelector('[data-inventory-last]');
                 if (last) { last.textContent = 'Letzter Lauf ' + new Date(s.at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }).replace(',', ''); last.title = 'gerade eben'; }
@@ -109,7 +111,7 @@
         };
         document.addEventListener('bastion:inventory', e => { own = !e.detail.done; own ? show(true) : check(); });
         const loop = async running => {
-            await new Promise(ok => setTimeout(ok, running ? 2000 : 15000));
+            await new Promise(ok => setTimeout(ok, running ? 2000 : 4000));
             loop(document.hidden ? running : await check());
         };
         loop(badge.dataset.running === '1');

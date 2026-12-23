@@ -164,7 +164,9 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
                     return new AgentActionResult(false, "Als angemeldeter Benutzer geht es nur mit winget unter Windows.");
                 var name = (args.GetValueOrDefault("name") ?? "").Trim();
                 if (name.Length > 120 || name.Any(char.IsControl)) name = "";
-                var jobId = Installs.Enqueue(op, id, name, version, asUser);
+                var extra = args.GetValueOrDefault("extra");
+                if (AppManagers.SplitArguments(extra) is null) return new AgentActionResult(false, "Die weiteren Parameter enthalten unerlaubte Zeichen (& | < > ^ % !) oder ein offenes Anführungszeichen.");
+                var jobId = Installs.Enqueue(op, id, name, version, asUser, extra);
                 return new AgentActionResult(true, op switch { "appinstall" => "Installation gestartet.", "appupgrade" => "Aktualisierung gestartet.", _ => "Deinstallation gestartet." }, AgentActions.JobPrefix + jobId);
             }
             lock (_gate) if (_job is not null) return new AgentActionResult(false, "Es läuft gerade ein anderer Auftrag. Bitte kurz warten.");

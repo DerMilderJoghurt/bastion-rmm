@@ -38,6 +38,14 @@ func TestQuestionSaysWhatHappens(t *testing.T) {
 	}
 }
 
+func TestDuration(t *testing.T) {
+	for d, want := range map[time.Duration]string{-time.Second: "0:00 min", 9 * time.Second: "0:09 min", 754 * time.Second: "12:34 min", 3847 * time.Second: "1:04:07 h"} {
+		if got := duration(d); got != want {
+			t.Error(d, got, want)
+		}
+	}
+}
+
 func TestNoticeStates(t *testing.T) {
 	since := time.Date(2026, 1, 1, 9, 30, 0, 0, time.Local)
 	n := &notice{u: &remoteUser{light: true}, state: remoteState{Company: "Beispiel GmbH", Color: "#1f6feb", Visits: []remoteVisit{

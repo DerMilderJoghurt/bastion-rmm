@@ -2314,3 +2314,63 @@ section.block > .block-title { margin-bottom: 10px; }
 .ui-fields .field input { font: inherit; font-size: 13.5px; color: var(--ink); background: var(--app); border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; height: 34px; box-sizing: border-box; }
 .ui-fields > p { margin: 8px 0 0; }
 @media (max-width: 640px) { .ui-fields .form-row { grid-template-columns: 1fr; } }
+
+/* Verdeckte Angabe mit Auge und Kopierknopf (ab 0.65.0). Kein Passwortfeld, sonst bietet der Browser an, sie als Kennwort zu speichern. */
+.secret-field { display: flex; align-items: center; gap: 6px; }
+.secret-field input { flex: 1; min-width: 0; }
+.secret-mask:not(:placeholder-shown) { -webkit-text-security: disc; }
+.secret-field [aria-pressed="true"] { color: var(--brand-hi); }
+
+/* Ausgabe von Installationen und Updates (ab 0.65.0, js/output.js) */
+.apps-output.out { position: relative; max-height: none; overflow: visible; padding: 0; white-space: normal; }
+.out-body { max-height: 260px; overflow: auto; padding: 10px 12px; border-radius: 6px; }
+.out-body:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.out-copy { position: absolute; top: 6px; right: 14px; background: #141a20; color: #c9d4dc; opacity: .75; }
+.out-copy:hover, .out-copy:focus-visible { opacity: 1; }
+.out-start { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; margin: 0 0 8px; padding: 0 44px 8px 0; border-bottom: 1px solid #232c34; color: #eef3f6; }
+.out-start:not(:first-child) { margin-top: 14px; }
+.out-command { flex: 1 1 240px; padding-left: 14px; text-indent: -14px; }
+.out-command::before { content: '› '; color: #35c7a6; font-weight: 700; }
+.out-start .badge { font-family: inherit; }
+.out-line { white-space: pre-wrap; border-left: 2px solid transparent; padding-left: 8px; }
+.out-line.ok { color: #7fdc9f; border-color: #2f9e5b; }
+.out-line.warn { color: #f0c36a; border-color: #c98a1d; }
+.out-line.bad { color: #ff9a94; border-color: #d9534f; }
+.out-line.muted { color: #8b99a5; }
+.out-line.strong { font-weight: 600; }
+.out-progress { display: flex; align-items: center; gap: 10px; padding: 3px 0 3px 10px; color: #8b99a5; }
+.out-bar { width: 160px; height: 5px; border-radius: 3px; background: #232c34; overflow: hidden; }
+.out-bar > span { display: block; height: 100%; background: #35c7a6; }
+.out-end { display: flex; justify-content: space-between; gap: 12px; margin: 8px 0; padding: 6px 10px; border-radius: 5px; background: #10251a; color: #7fdc9f; }
+.out-end.bad { background: #2c1516; color: #ff9a94; }
+.out-end span { opacity: .75; }
+.out-running { padding-left: 10px; color: #8b99a5; animation: out-pulse 1.4s ease-in-out infinite; }
+@keyframes out-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .out-running { animation: none; } }
+[data-apps-fixed] code { white-space: nowrap; }
+
+/* Netzwerkscan und DNS im VPN (ab 0.65.0) */
+.scan-where { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); }
+.scan-where a { color: var(--brand-hi); }
+.scan-main { flex: 1; }
+.scan-table td, .scan-table th { padding-top: 7px; padding-bottom: 7px; vertical-align: middle; white-space: nowrap; }
+.scan-table td:first-child small { display: block; font-size: 11.5px; }
+.scan-table .scan-ports { white-space: normal; min-width: 200px; }
+.scan-ports .badge { margin: 1px 4px 1px 0; font-family: ui-monospace, Consolas, monospace; }
+.scan-ports button.badge { cursor: pointer; }
+.scan-ports button.badge:hover, .scan-ports button.badge:focus-visible { border-color: var(--brand); color: var(--brand-hi); }
+.scan-go .button { margin-right: 6px; }
+.scan-ranges > label { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.scan-ranges input[name=extra] { width: 190px; }
+.scan-ranges input[name=ranges] { flex: 1; min-width: 260px; }
+.scan-ranges input.mono {
+    font-size: 13px; color: var(--ink); background: var(--app);
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px;
+}
+.scan-progress { height: 4px; background: var(--elevated); overflow: hidden; }
+.scan-progress > span { display: block; height: 100%; background: var(--brand); transition: width .4s; }
+.menu-switch > span:not(.asg-switch) { flex: 1; }
+.menu-switch .asg-switch { height: 22px; }
+.connect-names { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--ink); }
+.connect-row .connect-names { gap: 6px; font-size: 12px; color: var(--muted); }
+.scan-vendor { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }

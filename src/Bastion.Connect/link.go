@@ -26,6 +26,7 @@ type Link struct {
 	cancel context.CancelFunc
 	Config Config
 	Hello  Hello
+	names  chan bool // der Server schaltet die Namen im VPN um
 
 	mu      sync.Mutex
 	nextID  uint32
@@ -53,7 +54,7 @@ func Dial(parent context.Context, server Server, ticket string) (*Link, error) {
 	}
 	ws.SetReadLimit(256 * 1024)
 
-	l := &Link{ws: ws, streams: map[uint32]*Stream{}, pings: map[uint32]func(){}}
+	l := &Link{ws: ws, streams: map[uint32]*Stream{}, pings: map[uint32]func(){}, names: make(chan bool, 1)}
 	l.ctx, l.cancel = context.WithCancel(parent)
 	if err := l.expect(ctx, frameConfig, &l.Config); err == nil {
 		err = l.expect(ctx, frameHello, &l.Hello)
@@ -173,6 +174,14 @@ func (l *Link) readLoop() {
 			if reply != nil {
 				reply()
 			}
+			continue
+		}
+		if msg[0] == frameNames && len(body) == 1 {
+			select { // nur die letzte Wahl zählt
+			case <-l.names:
+			default:
+			}
+			l.names <- body[0] != 0
 			continue
 		}
 		l.mu.Lock()

@@ -59,6 +59,7 @@ public static class AuditActions
         ["connect.unlink"] = "Verknüpfung mit eigenem PC aufgehoben",
         ["connect.end"] = "SSH-, RDP- oder VPN-Verbindung beendet",
         ["tunnel.open"] = "URL im Agentennetz geöffnet",
+        ["network.scan"] = "Netzwerkscan gestartet",
         ["events.view"] = "Ereignisanzeige geöffnet",
         ["registry.view"] = "Registrierungs-Editor geöffnet",
         ["registry.set"] = "Registrierungswert gesetzt",

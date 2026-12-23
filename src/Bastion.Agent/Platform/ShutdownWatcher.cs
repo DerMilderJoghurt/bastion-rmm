@@ -16,44 +16,42 @@ public static class ShutdownWatcher
     /// <summary>Windows: gesetzt, wenn die Dienststeuerung das Herunterfahren des Systems meldet.</summary>
     internal static volatile bool SystemIsShuttingDown;
 
-    /// <summary><see cref="ShutdownKind"/> oder null, wenn nur der Agent endet. Muss schnell sein: Windows wartet wenige Sekunden auf Dienste.</summary>
+    /// <summary>Windows: Art des zuletzt ausgelösten Vorgangs, laufend mitgelesen (<see cref="WindowsShutdownEvents"/>).</summary>
+    internal static volatile string? Announced;
+
+    /// <summary>
+    /// <see cref="ShutdownKind"/> oder null, wenn nur der Agent endet oder die Art nicht feststeht. Muss schnell sein: Windows wartet wenige
+    /// Sekunden auf Dienste. Geraten wird nicht: Ein falsches „Heruntergefahren“ würde einen Ausfall verdecken.
+    /// </summary>
     public static async Task<string?> DetectAsync()
     {
         try
         {
             if (OperatingSystem.IsWindows())
-                return !SystemIsShuttingDown ? null : await Task.Run(WindowsIsRestarting).WaitAsync(TimeSpan.FromSeconds(1.5)) ? ShutdownKind.Restart : ShutdownKind.Shutdown;
+                return !SystemIsShuttingDown ? null : Announced ?? await Task.Run(WindowsShutdownEvents.ReadLatest).WaitAsync(TimeSpan.FromSeconds(1.5));
             if (OperatingSystem.IsLinux())
                 return (await SystemctlAsync("is-system-running")).Trim() != "stopping" ? null : KindOfJobs(await SystemctlAsync("list-jobs", "--no-legend", "--no-pager"));
             if (OperatingSystem.IsMacOS())
                 return await MacShutdown.DetectAsync(RunAsync);
         }
-        catch (TimeoutException) { return OperatingSystem.IsWindows() ? ShutdownKind.Shutdown : null; }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
         return null;
     }
 
     /// <summary>Während des Herunterfahrens steht das Ziel in der Auftragsliste von systemd.</summary>
-    internal static string KindOfJobs(string jobs)
-        => new[] { "reboot.target", "kexec.target", "soft-reboot.target" }.Any(t => jobs.Contains(t, StringComparison.Ordinal)) ? ShutdownKind.Restart : ShutdownKind.Shutdown;
+    internal static string? KindOfJobs(string jobs)
+    {
+        bool Has(params string[] targets) => targets.Any(t => jobs.Contains(t, StringComparison.Ordinal));
+        return Has("reboot.target", "kexec.target") ? ShutdownKind.Restart : Has("poweroff.target", "halt.target") ? ShutdownKind.Shutdown : null;
+    }
 
     /// <summary>Vorgangstyp aus Ereignis 1074 („Neustart“, „restart“ …); der Text hängt von der Sprache des Systems ab.</summary>
     internal static bool IsRestartText(string? type)
         => new[] { "restart", "reboot", "neustart", "neu start", "redémar", "reinici", "riavvi" }.Any(t => (type ?? "").Contains(t, StringComparison.OrdinalIgnoreCase));
 
-    [SupportedOSPlatform("windows")]
-    private static bool WindowsIsRestarting()
-    {
-        try
-        {
-            // User32 schreibt beim Auslösen Ereignis 1074 mit dem Vorgangstyp (Neustart oder Herunterfahren).
-            var query = new EventLogQuery("System", PathType.LogName, "*[System[Provider[@Name='User32'] and (EventID=1074) and TimeCreated[timediff(@SystemTime) <= 900000]]]") { ReverseDirection = true };
-            using var reader = new EventLogReader(query);
-            using var record = reader.ReadEvent();
-            return record is not null && IsRestartText(record.Properties.ElementAtOrDefault(4)?.Value as string);
-        }
-        catch (Exception ex) when (ex is EventLogException or UnauthorizedAccessException) { return false; }
-    }
+    /// <summary>Ereignis von User32: 1074 = ausgelöst (Vorgangstyp an fünfter Stelle), 1075 = abgebrochen.</summary>
+    internal static string? KindOfEvent(int id, string? type)
+        => id != 1074 || string.IsNullOrWhiteSpace(type) ? null : IsRestartText(type) ? ShutdownKind.Restart : ShutdownKind.Shutdown;
 
     private static Task<string> SystemctlAsync(params string[] args) => RunAsync("systemctl", args);
 
@@ -64,6 +62,57 @@ public static class ShutdownWatcher
         using var p = Process.Start(psi) ?? throw new InvalidOperationException($"{file} ließ sich nicht starten.");
         return await p.StandardOutput.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(3));
     }
+}
+
+/// <summary>
+/// Liest unter Windows mit, wenn jemand einen Neustart oder das Herunterfahren auslöst (ab 0.65.0). Erst beim Beenden nachzusehen
+/// ist zu spät: Die Ereignisanzeige beendet sich gleichzeitig mit dem Agent und antwortet dann nicht mehr.
+/// </summary>
+[SupportedOSPlatform("windows")]
+internal sealed class WindowsShutdownEvents(ILogger<WindowsShutdownEvents> logger) : IHostedService, IDisposable
+{
+    private EventLogWatcher? _watcher;
+
+    /// <summary>Nur seit dem Start des Systems, der Neustart davor zählt nicht mehr.</summary>
+    private static EventLogQuery Query() => new("System", PathType.LogName,
+        $"*[System[Provider[@Name='User32'] and (EventID=1074 or EventID=1075) and TimeCreated[timediff(@SystemTime) <= {Environment.TickCount64}]]]");
+
+    public Task StartAsync(CancellationToken ct)
+    {
+        try
+        {
+            // Auch schon vorhandene Ereignisse: Ein geplanter Neustart kann vor dem Start des Agents ausgelöst worden sein.
+            _watcher = new EventLogWatcher(Query(), null, true);
+            _watcher.EventRecordWritten += (_, e) =>
+            {
+                using var record = e.EventRecord;
+                if (record is null) { logger.LogDebug("Ereignis nicht lesbar: {Message}", e.EventException?.Message); return; }
+                ShutdownWatcher.Announced = KindOf(record);
+            };
+            _watcher.Enabled = true;
+        }
+        catch (Exception ex) when (ex is EventLogException or UnauthorizedAccessException) { logger.LogWarning("Neustarts lassen sich nicht mitlesen: {Message}", ex.Message); }
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken ct) => Task.CompletedTask;
+
+    public void Dispose() => _watcher?.Dispose();
+
+    internal static string? ReadLatest()
+    {
+        try
+        {
+            var query = Query();
+            query.ReverseDirection = true;
+            using var reader = new EventLogReader(query);
+            using var record = reader.ReadEvent();
+            return record is null ? null : KindOf(record);
+        }
+        catch (Exception ex) when (ex is EventLogException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static string? KindOf(EventRecord record) => ShutdownWatcher.KindOfEvent(record.Id, record.Properties.ElementAtOrDefault(4)?.Value as string);
 }
 
 /// <summary>Windows-Dienst, der sich merkt, ob das System herunterfährt oder nur der Dienst gestoppt wird.</summary>

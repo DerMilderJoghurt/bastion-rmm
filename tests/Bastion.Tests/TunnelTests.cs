@@ -98,4 +98,26 @@ public class TunnelTests
         public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
         public override DateTimeOffset GetUtcNow() => Now;
     }
+
+    [Fact]
+    public void ModulesWithAbsolutePathsStayInTheTunnel()
+    {
+        // Wie die Anmeldeseite der FRITZ!Box: Module laden weitere Skripte über Pfade ab „/“.
+        var view = new TunnelProxy.TunnelView("/tunnel/t", new Uri("http://192.0.2.1/"), "/tunnel/t", new Uri("http://192.0.2.1/"));
+        var html = TunnelProxy.RewriteHtml("""<html><head><script type="module" src="/js/a.js"></script></head></html>""", view);
+        var map = html.IndexOf("""<script type="importmap">{"imports":{"/":"/tunnel/t/","/tunnel/t/":"/tunnel/t/","http://192.0.2.1/":"/tunnel/t/"}}</script>""", StringComparison.Ordinal);
+        Assert.InRange(map, 0, html.IndexOf("""src="/tunnel/t/js/a.js""", StringComparison.Ordinal));
+        var other = TunnelProxy.RewriteHtml("<head></head>", TunnelProxy.ForOrigin(view, new Uri("https://nas.example:5001/")));
+        Assert.Contains("\"/\":\"/tunnel/t/~/https/nas.example:5001/\"", other);
+    }
+
+    [Fact]
+    public void PolicyAndChecksumsOfThePageAreRemoved()
+    {
+        var view = new TunnelProxy.TunnelView("/tunnel/t", new Uri("http://192.0.2.1/"), "/tunnel/t", new Uri("http://192.0.2.1/"));
+        var html = TunnelProxy.RewriteHtml("""<head><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src > 'none'"><meta charset="utf-8"><link rel="stylesheet" href="/a.css" integrity="sha256-abc=" media="all"></head>""", view);
+        Assert.DoesNotContain("default-src", html);
+        Assert.DoesNotContain("integrity=", html);
+        Assert.Contains("""<meta charset="utf-8"><link rel="stylesheet" href="/tunnel/t/a.css" media="all">""", html);
+    }
 }

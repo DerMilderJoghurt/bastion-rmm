@@ -22,6 +22,7 @@ const (
 	framePong        = 0xB6
 
 	frameConfig = 0xC0
+	frameNames  = 0xC1
 
 	protoTCP = 6
 	protoUDP = 17
@@ -37,12 +38,19 @@ type Config struct {
 	DeviceID string `json:"deviceId"`
 	Port     int    `json:"port"`
 	User     string `json:"user"`
+	// Eigene Namen der Geräte beim Kunden: Zone, darin je Gerät seine Adressen (ab Server 0.65.0).
+	Zone  string              `json:"zone"`
+	Names map[string][]string `json:"names"`
+	// Namen erst einmal nicht umleiten. Mit frameNames schaltet der Server es im laufenden VPN um.
+	NamesOff bool `json:"namesOff"`
 }
 
 // Hello schickt der Agent, sobald er bereit ist.
 type Hello struct {
 	Address  string   `json:"address"`
 	Networks []string `json:"networks"`
+	DNS      []string `json:"dns"`     // am Gerät eingetragene DNS-Server (ab Agent 0.61.2)
+	Domains  []string `json:"domains"` // Domänen, die er kennt
 }
 
 // Route nennt ein Netz hinter dem Agent und unter welchen Adressen dieser PC es erreicht.
@@ -58,6 +66,7 @@ type State struct {
 	Address string   `json:"address,omitempty"`
 	Routes  []Route  `json:"routes,omitempty"`
 	Skipped []string `json:"skipped,omitempty"`
+	Domains []string `json:"domains,omitempty"` // Namen darunter gehen durch das VPN
 }
 
 func toJSON(v any) []byte {

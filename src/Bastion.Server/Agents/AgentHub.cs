@@ -80,6 +80,12 @@ public sealed class AgentHub(
             .ExecuteUpdateAsync(s => s.SetProperty(a => a.LastSeenUtc, DateTimeOffset.UtcNow));
     }
 
+    public Task ReportInventoryStarted()
+    {
+        tracker.InventoryStarted(AgentId, DateTimeOffset.UtcNow);
+        return Task.CompletedTask;
+    }
+
     public async Task ReportInventory(InventoryDto inventory)
     {
         var id = AgentId;
@@ -358,6 +364,8 @@ public sealed class AgentHub(
         logger.LogInformation("Agent {AgentId} deinstalliert sich, Gerät entfernt", id);
         if (agent is not null) await audit.WriteAsAsync(null, AuditLog.AgentActor, "device.uninstalled", agent);
     }
+
+    public Task ReportNetworkScan(NetScanDto scan) => Discovery.NetworkScans.SaveAsync(db, AgentId, scan, Context.ConnectionAborted);
 
     /// <summary>Ergebnis eines Auftrags, der im Hintergrund lief (Installation, Updates): im Activity Feed nachtragen.</summary>
     public async Task ReportJobResult(JobResultDto result)

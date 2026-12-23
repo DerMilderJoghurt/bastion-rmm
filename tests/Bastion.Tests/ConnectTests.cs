@@ -209,7 +209,7 @@ public sealed class ConnectTests
             ["Open"] = RemoteNetProtocol.Open, ["ClientData"] = RemoteNetProtocol.ClientData, ["ClientEOF"] = RemoteNetProtocol.ClientEof, ["ClientClose"] = RemoteNetProtocol.ClientClose,
             ["ClientWindow"] = RemoteNetProtocol.ClientWindow, ["Ping"] = RemoteNetProtocol.Ping, ["State"] = RemoteNetProtocol.ClientState, ["Hello"] = RemoteNetProtocol.Hello,
             ["Opened"] = RemoteNetProtocol.Opened, ["AgentData"] = RemoteNetProtocol.AgentData, ["AgentEOF"] = RemoteNetProtocol.AgentEof, ["AgentClose"] = RemoteNetProtocol.AgentClose,
-            ["AgentWindow"] = RemoteNetProtocol.AgentWindow, ["Pong"] = RemoteNetProtocol.Pong, ["Config"] = RemoteNetProtocol.Config,
+            ["AgentWindow"] = RemoteNetProtocol.AgentWindow, ["Pong"] = RemoteNetProtocol.Pong, ["Config"] = RemoteNetProtocol.Config, ["Names"] = RemoteNetProtocol.Names,
         };
         Assert.Equal(expected.OrderBy(x => x.Key), go.OrderBy(x => x.Key));
     }

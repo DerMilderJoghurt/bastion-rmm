@@ -5,7 +5,7 @@ Eigenes Remote Monitoring & Management: ein .NET-Agent für Windows, Linux und m
 *Self-hosted remote monitoring and management: a .NET agent for Windows, Linux and macOS and a server that runs as two Docker containers. The user interface is in German. Release notes are available in [English](CHANGELOG.en.md).*
 
 - Geräte, Kunden, Standorte und Inventar (Hardware, Software, Dienste, Rollen, Netzwerk) mit Suche, Filtern, Zuweisungen und eigenen Feldern
-- Fernwartung im Browser (Windows, Linux mit Desktop, Mac), auf Wunsch mit Abfrage beim Benutzer, Shell, Dateibrowser, Ereignisanzeige, Registrierung, SSH, RDP und VPN zu Geräten und ihrem Netz
+- Fernwartung im Browser (Windows, Linux mit Desktop, Mac), auf Wunsch mit Abfrage beim Benutzer, Shell, Dateibrowser, Ereignisanzeige, Registrierung, SSH, RDP und VPN zu Geräten und ihrem Netz, Netzwerkscan
 - RustDesk als zweite Fernwartung, mit eigenem Server, wahlweise mit Abfrage beim Benutzer oder unbeaufsichtigt
 - System- und Software-Updates, Dienste, BitLocker, Hyper-V, Terminalserver
 - Benutzer, Rollen, Rechte je Kunde, Zwei-Faktor-Anmeldung und ein Protokoll über alles
@@ -78,7 +78,7 @@ Zum Entwickeln zeigt `BASTION_REMOTE_TESTPATTERN=1` ein bewegtes Testbild.
 Unter Einstellungen → „Fernwartung“ steht, was der Benutzer von einer Verbindung mitbekommt (ab Agent 0.61.0):
 
 - **Zugriff**: „Unbeaufsichtigt“ (Standard) verbindet sofort. Bei „Mit Abfrage“ nimmt der Benutzer am Gerät an oder lehnt ab. Antwortet er nicht, wird nach der Wartezeit (Standard 30 Sekunden) abgelehnt oder verbunden. Ist niemand angemeldet, verbindet Bastion ohne Abfrage, das lässt sich abschalten.
-- **Meldung**: Unten rechts, auf dem Mac oben rechts, steht, wer seit wann verbunden ist, mit einem Knopf zum Beenden. Der Benutzer kann sie einklappen, abschalten lässt sie sich nur in Bastion.
+- **Meldung**: Unten rechts, auf dem Mac oben rechts, steht, wer seit wann und wie lange verbunden ist, mit einem Knopf zum Beenden. Der Benutzer kann sie einklappen, abschalten lässt sie sich nur in Bastion.
 - Regeln gibt es global, je Kunde, je Standort, je Gerät (Menü „…“) und über Zuweisungen. Die genauere gewinnt: Gerät, Zuweisung, Standort, Kunde, global.
 - Das alles ist unabhängig von RustDesk. Mit „Zugriff wie bei RustDesk“ übernimmt Bastion dessen Einstellung.
 
@@ -125,8 +125,13 @@ Das Menü „VPN“ verbindet den PC des Technikers mit einem Gerät (SSH, RDP, 
 
 - Auf dem PC arbeitet **Bastion Connect** (`src/Bastion.Connect`, Go, für Windows x64, Linux und macOS, eigene Version in `VERSION`). Ist dort ein Agent installiert, holt er sich das Programm als Zusatzprogramm und startet es selbst. Vorher muss der PC mit dem Bastion-Benutzer verknüpft und das am Bildschirm bestätigt werden. Ohne Agent installiert man das Setup (`/api/connect/setup`), der Server trägt beim Herunterladen seine Adresse ein. Für Linux baut er daraus ein .deb, für macOS ein Installationsskript mit signiertem Link (`Remote/ConnectPackages.cs`). Das Programm verbindet sich nur mit Servern, deren Setup ausgeführt wurde.
 - Jede Verbindung braucht ein Ticket: einmal gültig, zwei Minuten lang, 256 Bit. Der Server prüft das Recht beim Aufbau und danach alle 30 Sekunden. Der Agent lässt nur zu, was der Auftrag nennt (ein Port, das Gerät oder seine Netze). Nach 12 Stunden endet jede Verbindung.
-- Das VPN nutzt den Treiber [Wintun](https://www.wintun.net/) von WireGuard LLC und beendet TCP und UDP auf dem PC mit gVisor. Adressen auf dem PC liegen in `198.18.0.0/15`. Netze, die sich mit denen des PCs überschneiden, werden 1:1 dorthin abgebildet. Netze größer als /16, IPv6 und Namensauflösung sind nicht dabei.
+- Das VPN nutzt den Treiber [Wintun](https://www.wintun.net/) von WireGuard LLC und beendet TCP und UDP auf dem PC mit gVisor. Adressen auf dem PC liegen in `198.18.0.0/15`. Netze, die sich mit denen des PCs überschneiden, werden 1:1 dorthin abgebildet. Netze größer als /16 und IPv6 sind nicht dabei.
+- **Namen** (ab Agent 0.61.2 und Bastion Connect 1.6.1): Beim VPN ins Agent-Netzwerk richtet das Programm auf dem PC eine Namensauflösung nur für die Domänen des Kunden und für `<kunde>.bastion.internal` ein, alle anderen Namen fragt der PC wie gewohnt ab. Fragen zu den Domänen des Kunden gehen durch das VPN an den DNS-Server, der am Gerät eingetragen ist. `bastion.internal` beantwortet das Programm selbst mit den Geräten des Kunden (`Remote/ConnectNames.cs`). Abschalten lässt es sich im Menü „VPN“, auch während der Verbindung.
 - Das Protokoll steht in `src/Bastion.Shared/Contracts/RemoteNetProtocol.cs`. Beim Bau des Images lädt die Dockerfile-Stufe `connect` Wintun und prüft die Prüfsummen. Tests ohne Windows: `go test .` und `bastion-connect open <Link>` unter Linux (als root, braucht `ip`).
+
+### Netzwerkscan
+
+Das Menü „VPN“, „Netzwerkscan“ sucht vom Gerät aus nach anderen Geräten in dessen Netz (`src/Bastion.Agent/Discovery`). Der Agent pingt die Adressen an, liest die ARP-Tabelle, fragt Namen per DNS und NetBIOS ab und prüft die TCP-Ports aus Einstellungen, Allgemein. Durchsucht werden Netze bis /22 oder eigene IP-Bereiche mit zusammen höchstens 2048 Adressen. Den Hersteller bestimmt der Server aus der MAC-Adresse (`src/Bastion.Server/Discovery`). Gespeichert wird je Gerät der letzte Scan. Er startet nie von allein und braucht das Recht „VPN ins Agent-Netzwerk und Netzwerkscan“.
 
 ### Agent-Fenster
 

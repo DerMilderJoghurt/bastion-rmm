@@ -1,4 +1,7 @@
+using System.Net;
+using System.Net.Sockets;
 using Bastion.Server.Agents;
+using Bastion.Server.Recent;
 using Bastion.Server.Remote;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
@@ -11,20 +14,25 @@ public sealed partial class DetailsModel
 {
     public bool CanVpnDevice { get; private set; }
     public bool CanVpnNetwork { get; private set; }
+    /// <summary>Letzte Wahl des Benutzers, siehe <see cref="RemotePrefs.VpnNames"/>.</summary>
+    public bool VpnNames { get; private set; } = true;
 
     /// <summary>Stellt ein Ticket aus. Der Link damit öffnet auf dem PC den Agent oder „Bastion Connect“, je nachdem, was dort ist. Kennt der Browser den Agent schon, bekommt der es mit <paramref name="via"/> direkt.</summary>
-    public async Task<IActionResult> OnPostConnectAsync(Guid id, string? mode, string? user, int? port, Guid? via, CancellationToken ct)
+    public async Task<IActionResult> OnPostConnectAsync(Guid id, string? mode, string? user, int? port, string? host, Guid? via, CancellationToken ct)
     {
         if (!ConnectModes.IsValid(mode)) return BadRequest();
-        var (agent, denied) = await AuthorizeAsync(id, ConnectModes.Permission(mode!), track: false, ct);
+        // Ziel aus dem Netzwerkscan. Ob es wirklich im Netz des Geräts liegt, prüft der Agent.
+        if (host is not null && (ConnectModes.IsVpn(mode!) || !IPAddress.TryParse(host, out var ip) || ip.AddressFamily != AddressFamily.InterNetwork || ip.ToString() != host)) return BadRequest();
+        var (agent, denied) = await AuthorizeAsync(id, host is null ? ConnectModes.Permission(mode!) : Permissions.VpnNetwork, track: false, ct);
         if (agent is null) return denied!;
         var target = port ?? ConnectModes.DefaultPort(mode!);
         user = user?.Trim();
+        var needed = host is null ? AgentFeatures.ConnectMinVersion : AgentFeatures.NetScanMinVersion;
         var error = target is < 1 or > 65535 ? "Bitte einen Port von 1 bis 65535 angeben."
             : mode == ConnectModes.Ssh && (string.IsNullOrEmpty(user) || !ConnectSession.IsValidUser(user)) ? "Bitte einen gültigen Benutzernamen angeben."
             : !tracker.IsConnected(id) ? "Das Gerät ist offline."
-            : !AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.ConnectMinVersion)
-                ? $"Dafür braucht das Gerät mindestens Agent {AgentFeatures.ConnectMinVersion}, installiert ist {agent.AgentVersion}." : null;
+            : !AgentFeatures.Supports(agent.AgentVersion, needed)
+                ? $"Dafür braucht das Gerät mindestens Agent {needed}, installiert ist {agent.AgentVersion}." : null;
         if (error is not null || userAccess.UserId is not { } uid) return new JsonResult(new { ok = false, message = error ?? "Bitte neu anmelden." });
 
         if (via is { } computer)
@@ -36,7 +44,8 @@ public sealed partial class DetailsModel
         }
 
         var store = HttpContext.RequestServices.GetRequiredService<ConnectStore>();
-        var session = store.Create(mode!, target, mode == ConnectModes.Ssh ? user : null, id, agent.Site?.CustomerId, agent.Hostname, uid, CurrentUser);
+        var session = store.Create(mode!, target, mode == ConnectModes.Ssh ? user : null, id, agent.Site?.CustomerId, agent.Hostname, uid, CurrentUser, host);
+        await session.SwitchNamesAsync(await RemotePrefs.VpnNamesAsync(db, uid, ct));
         if (via is { } pc)
         {
             HttpContext.RequestServices.GetRequiredService<ConnectLauncher>().Start(session, pc);

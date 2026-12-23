@@ -32,6 +32,11 @@
             <label class="field"><span>Version</span><select class="select" data-apps-version></select></label>
             <label class="field"><span>Ausführen als</span><select class="select" data-apps-runas></select></label>
             <p class="muted fine apps-runas-hint" data-apps-runas-hint></p>
+            <div class="apps-args" data-apps-args hidden>
+                <label class="field" hidden="@(!Model.CanShell)"><span>Weitere Parameter (optional)</span><input type="text" class="mono" data-apps-extra-args maxlength="300" autocomplete="off" spellcheck="false" placeholder="z. B. --override &quot;/S /L=1031&quot;" /></label>
+                <p class="muted fine" data-apps-fixed></p>
+                @if (Model.CanShell) { <p class="muted fine">Die Parameter stehen in der Ausgabe, darum keine Kennwörter eintragen.</p> }
+            </div>
             <div class="apps-detail-foot">
                 <button type="button" class="link-button" data-apps-back>← Abbrechen</button>
                 <button type="button" class="button" data-apps-do-install><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></svg> Installieren</button>

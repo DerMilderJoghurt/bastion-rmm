@@ -385,7 +385,7 @@ internal sealed class HelperSession(
             _video?.Dispose();
             // Änderungen am Gerät immer zurücknehmen, auch wenn der Browser einfach weg ist.
             try { display?.RestoreModes(); } catch (Exception) { }
-            try { tweaks?.Restore(); } catch (Exception) { }
+            try { if (tweaks?.Active == true) tweaks.Restore(); } catch (Exception) { }
             (input as IDisposable)?.Dispose();
             (clipboard as IDisposable)?.Dispose();
         }

@@ -172,19 +172,14 @@
     function layout() {
         const cw = canvas.width, ch = canvas.height;
         if (!cw || !ch) return;
-        if (set('oneToOne').checked) {
-            // Ein Gerätepixel = ein Bildschirmpixel dieses Computers.
-            const dpr = window.devicePixelRatio || 1;
-            canvas.style.width = `${cw / dpr}px`;
-            canvas.style.height = `${ch / dpr}px`;
-            stage.classList.remove('fit');
-        } else {
-            const sw = stage.clientWidth, sh = stage.clientHeight;
-            const scale = Math.min(sw / cw, sh / ch);
-            canvas.style.width = `${Math.floor(cw * scale)}px`;
-            canvas.style.height = `${Math.floor(ch * scale)}px`;
-            stage.classList.add('fit');
-        }
+        const sw = stage.clientWidth, sh = stage.clientHeight;
+        const fit = Math.min(sw / cw, sh / ch);
+        // 1:1: ein Gerätepixel = ein Bildschirmpixel dieses Computers. Ist das Fenster größer, füllt das Bild es trotzdem (ab 0.65.0).
+        const actual = 1 / (window.devicePixelRatio || 1);
+        const scroll = set('oneToOne').checked && actual > fit;
+        canvas.style.width = scroll ? `${cw * actual}px` : `${Math.floor(cw * fit)}px`;
+        canvas.style.height = scroll ? `${ch * actual}px` : `${Math.floor(ch * fit)}px`;
+        stage.classList.toggle('fit', !scroll);
     }
     new ResizeObserver(layout).observe(stage);
 

@@ -81,8 +81,15 @@ public sealed partial class MacShutdown(ILogger<MacShutdown> logger) : Backgroun
         // Der Eintrag im Anmeldeprotokoll kommt bei „sofort“ zu spät, darum zählt der eigene Auftrag (ab 0.60.0).
         if (Requested is { } order && order.IsDue(DateTimeOffset.UtcNow)) return order.Kind;
         var last = await run("/usr/bin/last", ["-5", "shutdown"]);
-        return IsShuttingDown(last, DateTime.Now, PlatformInfoFactory.BootTime().LocalDateTime) ? ShutdownKind.Shutdown : null;
+        if (!IsShuttingDown(last, DateTime.Now, PlatformInfoFactory.BootTime().LocalDateTime)) return null;
+        // Der Eintrag sieht bei Neustart und Ausschalten gleich aus. Welcher Befehl es war, zeigt die Prozessliste (ab 0.65.0).
+        return IsRestartCommand(await run("/bin/ps", ["-axo", "command="])) ? ShutdownKind.Restart : ShutdownKind.Shutdown;
     }
+
+    /// <summary>Läuft gerade „reboot“ oder „shutdown -r“?</summary>
+    internal static bool IsRestartCommand(string processes) => RestartCommand().IsMatch(processes);
+
+    [GeneratedRegex(@"^(?:\S*/)?(?:reboot(?:\s|$)|shutdown\s+(?:-\w+\s+)*-\w*r)", RegexOptions.Multiline)] private static partial Regex RestartCommand();
 
     [GeneratedRegex(@"^shutdown\s+\S*\s+\w{3}\s+(\w{3})\s+(\d{1,2})\s+(\d{1,2}):(\d{2})")] private static partial Regex LastLine();
 

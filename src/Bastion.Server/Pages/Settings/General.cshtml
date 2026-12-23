@@ -8,6 +8,7 @@
 <div class="page-head"><div><h1>Allgemein</h1></div></div>
 
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+@if (Model.Error is not null) { <div class="notice error-box">@Model.Error</div> }
 
 <section class="card block">
     <h2 class="block-title">Zeitzone</h2>
@@ -17,5 +18,17 @@
             @foreach (var tz in ServerTimeZone.Choices) { <option value="@tz" selected="@(tz == ServerTimeZone.Current)">@tz.Replace('_', ' ')</option> }
         </select></label>
         <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
+    </form>
+</section>
+
+<section class="card block">
+    <h2 class="block-title">Netzwerkscan</h2>
+    <p class="muted">Diese TCP-Ports prüft der Scan bei jedem gefundenen Gerät. Du startest ihn am Gerät im Menü „VPN“. Höchstens @Bastion.Server.Discovery.ScanPorts.Max Ports, durch Komma getrennt.</p>
+    <form method="post" asp-page-handler="Ports" class="company-form" data-draft="ports">
+        <label class="field">Ports<input name="ports" class="mono" value="@Model.Ports" autocomplete="off" spellcheck="false" required /></label>
+        <div class="form-actions ui-actions">
+            <button type="submit" class="button secondary" name="standard" value="true" formnovalidate>Standard wiederherstellen</button>
+            <button type="submit" class="button">Speichern</button>
+        </div>
     </form>
 </section>

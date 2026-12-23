@@ -10,6 +10,21 @@
     }
     document.querySelectorAll('[data-rd-form]').forEach(f => { f.addEventListener('change', () => refresh(f)); refresh(f); });
 
+    // Der Schlüssel steht verdeckt da, bis jemand ihn sehen will.
+    function reveal(box, on) {
+        const b = box.querySelector('[data-secret-show]'), label = on ? 'Schlüssel verstecken' : 'Schlüssel anzeigen';
+        box.querySelector('[data-secret-input]').classList.toggle('secret-mask', !on);
+        b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', label); b.dataset.tip = label;
+    }
+    document.querySelectorAll('.secret-field').forEach(box => {
+        const input = box.querySelector('[data-secret-input]');
+        box.querySelector('[data-secret-show]').addEventListener('click', e => reveal(box, e.currentTarget.getAttribute('aria-pressed') !== 'true'));
+        box.querySelector('[data-secret-copy]').addEventListener('click', async () => {
+            if (!input.value) return;
+            try { await navigator.clipboard.writeText(input.value); window.bastionToast('Kopiert.', 'ok'); } catch { window.bastionToast('Kopieren hat nicht geklappt.', 'error'); }
+        });
+    });
+
     // Ausschalten entfernt RustDesk von Geräten, das soll nicht aus Versehen passieren.
     document.querySelectorAll('[data-rd-form]').forEach(f => f.addEventListener('submit', async e => {
         const own = f.elements.own && f.elements.own.value !== 'true';
@@ -54,6 +69,7 @@
             e.server.value = rule.official ? 'official' : 'own';
             e.host.value = rule.host;
             e.key.value = rule.key;
+            reveal(form.querySelector('.secret-field'), false);
             for (const name of ['access', 'serverAccess']) { e[name].value = rule[name]; e[name].dispatchEvent(new Event('change', { bubbles: true })); }
             refresh(form);
             mode();

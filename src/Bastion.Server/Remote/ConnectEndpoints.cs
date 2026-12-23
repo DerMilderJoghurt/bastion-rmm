@@ -2,6 +2,7 @@ using System.Net.WebSockets;
 using System.Text.Json;
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
+using Bastion.Server.Recent;
 using Bastion.Server.Tls;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
@@ -36,6 +37,21 @@ public static class ConnectEndpoints
             s.Finish("ended", "Getrennt.");
             return Results.NoContent();
         });
+        // Die letzte Wahl gilt auch für das nächste VPN.
+        api.MapPost("/names", async (bool on, HttpContext http, BastionDbContext db, CancellationToken ct) =>
+        {
+            if (!RelayEndpoints.IsSameOrigin(http)) return Results.StatusCode(403);
+            await RemotePrefs.SaveVpnNamesAsync(db, UserAccess.GetUserId(http.User), on, ct);
+            return Results.NoContent();
+        });
+        api.MapPost("/{id:guid}/names", async (Guid id, bool on, HttpContext http, ConnectStore store, BastionDbContext db, CancellationToken ct) =>
+        {
+            if (!RelayEndpoints.IsSameOrigin(http)) return Results.StatusCode(403);
+            if (store.Find(id, UserAccess.GetUserId(http.User)) is not { CanSwitchNames: true } s) return Results.NotFound();
+            await s.SwitchNamesAsync(on);
+            await RemotePrefs.SaveVpnNamesAsync(db, s.UserId, on, ct);
+            return Results.NoContent();
+        });
         api.MapGet("/setup", SetupAsync);
         api.MapGet("/computers", ComputersAsync);
         api.MapPost("/computers/{id:guid}/unlink", UnlinkAsync);
@@ -44,8 +60,10 @@ public static class ConnectEndpoints
 
     private static object View(ConnectSession s, ConnectSetup setup) => new
     {
-        s.Id, s.Mode, label = ConnectModes.Label(s.Mode), device = s.DeviceName, deviceId = s.AgentId, state = s.State, message = s.Message,
-        computer = s.Computer, address = s.Client?.Address, routes = s.Client?.Routes ?? [], skipped = s.Client?.Skipped ?? [], update = setup.UpdateFor(s),
+        s.Id, s.Mode, label = ConnectModes.Label(s.Mode), device = s.Target, deviceId = s.AgentId, state = s.State, message = s.Message,
+        computer = s.Computer, address = s.Client?.Address, routes = s.Client?.Routes ?? [], skipped = s.Client?.Skipped ?? [],
+        domains = s.Client?.Domains ?? [], name = s.Client?.Domains?.Any(d => s.HostName?.EndsWith("." + d, StringComparison.Ordinal) == true) == true ? s.HostName : null,
+        names = s.CanSwitchNames ? s.NamesOn : (bool?)null, update = setup.UpdateFor(s),
     };
 
     /// <summary>PCs, von denen aus sich der Benutzer schon verbunden hat, und ob es das Setup gibt.</summary>
@@ -126,7 +144,7 @@ public static class ConnectEndpoints
         var ip = http.Connection.RemoteIpAddress?.ToString() ?? "";
         var details = session.Mode switch
         {
-            ConnectModes.Ssh or ConnectModes.Rdp => $"Port {session.Port}",
+            ConnectModes.Ssh or ConnectModes.Rdp => session.Host is { } host ? $"{host}, Port {session.Port}" : $"Port {session.Port}",
             _ => "",
         };
         string? refused = !await MayAsync(scopes, session) ? "Dafür fehlt dir das Recht."
@@ -136,7 +154,7 @@ public static class ConnectEndpoints
         session.Identify(ip, http.Request.Headers.UserAgent.ToString());
         store.ReplaceOlder(session);
 
-        using var socket = await http.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext { KeepAliveInterval = TimeSpan.FromSeconds(15) });
+        using var socket = new SharedWebSocket(await http.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext { KeepAliveInterval = TimeSpan.FromSeconds(15) }));
         var relay = relays.Create(session.AgentId, session.UserName, session.UserId, kind: RemoteChannelKinds.Net, deviceName: session.DeviceName);
         relay.TryClaimViewer();
         // Endet die Verbindung an einer Stelle (Seite, Rechte, Zeit, Agent), endet sie überall.
@@ -146,12 +164,19 @@ public static class ConnectEndpoints
         var watch = WatchAsync(scopes, session, relay.Ended.Token);
         try
         {
-            var config = JsonSerializer.SerializeToUtf8Bytes(new ConnectConfig(session.Mode, session.DeviceName, session.AgentId.ToString(), session.Port, session.SshUser), JsonSerializerOptions.Web);
+            var names = ConnectModes.IsVpn(session.Mode) ? await NamesAsync(scopes, session, http.RequestAborted) : null;
+            session.HostName = names?.Own;
+            var config = JsonSerializer.SerializeToUtf8Bytes(new ConnectConfig(session.Mode, session.Target, session.Host is null ? session.AgentId.ToString() : $"{session.AgentId}-{session.Host}", session.Port, session.SshUser, names?.Zone, names?.Hosts, !session.NamesOn), JsonSerializerOptions.Web);
             byte[] frame = [RemoteNetProtocol.Config, 0, 0, 0, 0, .. config];
             await socket.SendAsync(frame, WebSocketMessageType.Binary, true, http.RequestAborted);
+            session.SendNames = async on =>
+            {
+                try { await socket.SendWholeAsync(new byte[] { RemoteNetProtocol.Names, 0, 0, 0, 0, on ? (byte)1 : (byte)0 }, session.Ended.Token); }
+                catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or ObjectDisposedException) { }
+            };
             relay.Viewer.TrySetResult(socket);
             await hub.Clients.Group(AgentHub.GroupFor(session.AgentId)).StartChannel(
-                new RemoteChannelRequest(relay.Id, RemoteChannelKinds.Net, session.UserName, ConnectModes.Scope(session.Mode, session.Port)));
+                new RemoteChannelRequest(relay.Id, RemoteChannelKinds.Net, session.UserName, ConnectModes.Scope(session.Mode, session.Port, session.Host)));
             await RelayEndpoints.RunAsync(relay, socket, relay.Agent.Task, "Bastion Connect", relays, scopes, logger, message =>
             {
                 if (message[0] == RemoteNetProtocol.ClientState && message.Count > 5) session.Report(message.AsSpan(5));
@@ -165,6 +190,12 @@ public static class ConnectEndpoints
                 relay.Agent.Task.IsCompletedSuccessfully ? "Die Verbindung wurde beendet." : "Das Gerät hat sich nicht gemeldet.");
             await watch;
         }
+    }
+
+    private static async Task<ConnectNames?> NamesAsync(IServiceScopeFactory scopes, ConnectSession session, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        return await ConnectNames.LoadAsync(scope.ServiceProvider.GetRequiredService<BastionDbContext>(), session.AgentId, session.Mode == ConnectModes.Network, ct);
     }
 
     private static async Task WatchAsync(IServiceScopeFactory scopes, ConnectSession session, CancellationToken ct)
@@ -186,7 +217,7 @@ public static class ConnectEndpoints
         if (!await db.Users.AnyAsync(u => u.Id == session.UserId && !u.Disabled)) return false;
         var device = await db.Agents.AsNoTracking().Where(a => a.Id == session.AgentId).Select(a => new { Customer = a.Site != null ? (Guid?)a.Site.CustomerId : null }).FirstOrDefaultAsync();
         return device is not null && new EffectiveAccess(await UserAccess.LoadGrantsAsync(db, session.UserId, CancellationToken.None))
-            .Has(ConnectModes.Permission(session.Mode), device.Customer);
+            .Has(session.Permission, device.Customer);
     }
 
     private static async Task AuditAsync(IServiceScopeFactory scopes, ConnectSession session, string action, string details, string ip, string? error, ILogger logger)

@@ -262,7 +262,7 @@ public sealed partial class DetailsModel
         return await LiveAsync(agent.Id, AgentActions.AppSearch, new() { ["manager"] = manager, ["q"] = q.Trim() }, ct);
     }
 
-    public async Task<IActionResult> OnPostAppsAsync(Guid id, string? op, string? package, string? name, string? version, string? runAs, string? job, CancellationToken ct)
+    public async Task<IActionResult> OnPostAppsAsync(Guid id, string? op, string? package, string? name, string? version, string? runAs, string? job, string? extra, CancellationToken ct)
     {
         var permission = op switch
         {
@@ -274,16 +274,27 @@ public sealed partial class DetailsModel
         if (permission is null || (package ?? "").Length > 140 || (version ?? "").Length > 64 || runAs is not (null or "" or "system" or "user")) return BadRequest();
         var (agent, denied) = await AuthorizeAsync(id, permission, track: false, ct);
         if (agent is null) return denied!;
+        var parameters = (extra ?? "").Trim();
+        if (parameters.Length > 0)
+        {
+            // Über die Parameter lässt sich jedes Programm als SYSTEM starten, das ist so viel wie eine Remote-Shell.
+            if (op != "appinstall" || parameters.Length > 300) return BadRequest();
+            if ((await AuthorizeAsync(id, Permissions.RemoteShell, track: false, ct)).Denied is { } noShell) return noShell;
+            if (!AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.PackageArgsMinVersion))
+                return new JsonResult(new { ok = false, message = $"Weitere Parameter brauchen am Gerät mindestens Agent {AgentFeatures.PackageArgsMinVersion}, installiert ist {agent.AgentVersion}." });
+        }
         var args = new Dictionary<string, string> { ["op"] = op!, ["id"] = op == "appdismiss" ? job ?? "" : package ?? "", ["name"] = (name ?? "").Trim() };
         if (!string.IsNullOrWhiteSpace(version)) args["version"] = version.Trim();
         if (runAs == "user") args["runAs"] = "user";
+        if (parameters.Length > 0) args["extra"] = parameters;
         var result = await actions.RunAsync(agent.Id, AgentActions.UpdateAction, args, CurrentUser, ct);
         if (op != "appdismiss")
         {
             var what = op switch
             {
                 "chocoinstall" => "Chocolatey", "wingetinstall" => "winget", "brewinstall" => "Homebrew", "appscan" => "",
-                _ => $"{Short(name)} ({Short(package)})" + (string.IsNullOrWhiteSpace(version) ? "" : $", Version {Short(version)}") + (runAs == "user" ? ", als angemeldeter Benutzer" : ""),
+                _ => $"{Short(name)} ({Short(package)})" + (string.IsNullOrWhiteSpace(version) ? "" : $", Version {Short(version)}") + (runAs == "user" ? ", als angemeldeter Benutzer" : "")
+                    + (parameters.Length > 0 ? ", mit weiteren Parametern" : ""), // ohne die Werte, es könnten Lizenzschlüssel sein
             };
             await audit.WriteAsync("apps." + op, agent, what, ct, result.Failure(), result.JobId());
         }

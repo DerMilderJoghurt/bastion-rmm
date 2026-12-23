@@ -245,17 +245,14 @@
     // Ausgabe der Installation (Agent ab 0.60.0): läuft live mit und klappt auf, sobald diese Seite einen Auftrag laufen sieht.
     let logRunning = false;
     function renderLog() {
-        const log = $('[data-upd-log]'), pre = $('[data-upd-output]'), text = state.output || '';
+        const log = $('[data-upd-log]'), box = $('[data-upd-output]'), text = state.output || '';
         const running = !!state.job && !['scan', 'appscan'].includes(state.job);
         log.hidden = !text;
         if (!text) return;
         if (running && !logRunning) log.open = true;
         logRunning = running;
         $('[data-upd-log-title]').textContent = running ? 'Ausgabe' : 'Ausgabe der letzten Aktualisierung';
-        if (pre.textContent === text) return;
-        const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
-        pre.textContent = text;
-        if (atEnd) pre.scrollTop = pre.scrollHeight;
+        window.bastionOutput.show(box, text, { running });
     }
     function updateButtons() {
         const busy = !!state?.job || stand.offline;

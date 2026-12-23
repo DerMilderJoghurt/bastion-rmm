@@ -211,6 +211,9 @@ public static class AgentActions
     /// <summary>SSH, RDP oder VPN von diesem Rechner aus öffnen: Args userId, mode, ticket.</summary>
     public const string ConnectOpen = "connect.open";
 
+    /// <summary>Netz des Geräts durchsuchen (ab 0.61.2): Args op (start, state), bei start ports (kommagetrennt), ranges (ab 0.61.3, siehe <see cref="ScanRanges"/>, leer = Netz des Geräts) und local (1 = dessen Netz zusätzlich). Output: JSON <see cref="NetScanDto"/>.</summary>
+    public const string NetScan = "net.scan";
+
     /// <summary>Neustart: Args delay (Sekunden), message (optional).</summary>
     public const string Restart = "restart";
     /// <summary>Herunterfahren: Args wie <see cref="Restart"/>.</summary>

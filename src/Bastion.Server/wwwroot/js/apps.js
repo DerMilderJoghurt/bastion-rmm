@@ -85,7 +85,7 @@
                 del.addEventListener('click', async () => { const r = await post({ op: 'appdismiss', job: j.id }); if (!r.ok) toast(r.message, false); load(); });
                 act.append(tog, del);
                 head.append(icon, info, act);
-                card.append(head, el('pre', 'apps-output'));
+                card.append(head, el('div', 'apps-output'));
                 list.append(card);
             }
             if (list.children[i] !== card) list.insertBefore(card, list.children[i]);
@@ -99,18 +99,15 @@
             const statusText = { queued: 'Wartet …', running: `${OpTitle[j.op] || 'Installation'} läuft …`, ok: 'Erfolgreich', failed: 'Fehlgeschlagen' }[j.status];
             badges.replaceChildren(el('span', 'badge brand', (Names[j.manager] || j.manager).toUpperCase()),
                 el('span', 'badge ' + (j.status === 'ok' ? 'ok' : j.status === 'failed' ? 'bad' : 'warn'), statusText),
-                ...(j.runAs === 'user' ? [el('span', 'badge info', 'Benutzer')] : []));
+                ...(j.runAs === 'user' ? [el('span', 'badge info', 'Benutzer')] : []),
+                ...(j.finishedUtc ? [el('span', 'muted fine', duration(new Date(j.finishedUtc) - new Date(j.startedUtc)))] : []));
             card.querySelector('[data-del]').hidden = running;
-            const pre = card.querySelector('.apps-output');
-            const show = isOpen(j.id, j.status);
-            pre.hidden = !show;
-            if (show) {
-                const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
-                const text = j.output || (j.status === 'queued' ? 'Wartet, bis der vorige Auftrag fertig ist …' : '');
-                if (pre.textContent !== text) { pre.textContent = text; if (atEnd || running) pre.scrollTop = pre.scrollHeight; }
-            }
+            const box = card.querySelector('.apps-output');
+            box.hidden = !isOpen(j.id, j.status);
+            if (!box.hidden) window.bastionOutput.show(box, j.output, { running: j.status === 'running', empty: j.status === 'queued' ? 'Wartet, bis der vorige Auftrag fertig ist …' : 'Noch keine Ausgabe.' });
         });
     }
+    const duration = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };
     // Laufende Aufträge sind aufgeklappt, fertige behalten, was der Benutzer gewählt hat.
     const isOpen = (id, status) => open.has(id) ? open.get(id) : status === 'running' || status === 'failed' || seen.has(id);
 
@@ -132,6 +129,15 @@
         system: 'Läuft im Dienstkonto mit vollen Rechten. Standard, passt für die meisten Pakete (winget und Chocolatey installieren maschinenweit).',
         user: 'Läuft als der am Bildschirm angemeldete Benutzer und installiert nur für ihn (winget „--scope user“). Nötig für Pakete, die es nur pro Benutzer gibt.',
     };
+    // Was der Agent bei jedem Aufruf selbst setzt (AppManagers.CommandAsync).
+    const Always = {
+        winget: user => ['--silent', '--accept-source-agreements', '--accept-package-agreements', '--disable-interactivity', `--scope ${user ? 'user' : 'machine'}`],
+        choco: () => ['-y', '--no-progress'],
+    };
+    function fixedHint() {
+        const list = Always[detail.manager]($('[data-apps-runas]').value === 'user');
+        $('[data-apps-fixed]').replaceChildren(`${Names[detail.manager]} bekommt immer: `, ...list.flatMap((x, i) => [i ? ' ' : '', el('code', '', x)]), '. Diese nicht erneut angeben.');
+    }
     async function openDetail(a) {
         detail = { ...a, manager: tab };
         $('[data-apps-detail-name]').textContent = a.name;
@@ -145,6 +151,10 @@
         if (tab === 'winget') runAs.append(new Option('Angemeldeter Benutzer', 'user'));
         runAs.value = 'system';
         $('[data-apps-runas-hint]').textContent = RunAsHint.system;
+        $('[data-apps-extra-args]').value = '';
+        const always = Always[tab];
+        $('[data-apps-args]').hidden = !always;
+        if (always) fixedHint();
         showDetail(true);
         const r = await get('AppVersions', { manager: tab, package: a.id });
         if (detail?.id !== a.id) return;
@@ -157,8 +167,8 @@
             if (on) $(s).dataset.wasHidden = $(s).hidden ? '1' : '', $(s).hidden = true; else if ($(s).dataset.wasHidden !== undefined) { $(s).hidden = $(s).dataset.wasHidden === '1'; delete $(s).dataset.wasHidden; }
         if (!on) { detail = null; render(); }
     }
-    async function enqueue(op, manager, a, version = '', runAs = 'system') {
-        const r = await post({ op, package: `${manager}:${a.id}`, name: a.name || a.id, version, runAs });
+    async function enqueue(op, manager, a, version = '', runAs = 'system', extra = '') {
+        const r = await post({ op, package: `${manager}:${a.id}`, name: a.name || a.id, version, runAs, extra });
         if (!r.ok) { toast(r.message, false); return; }
         if (r.output) { seen.set(r.output, 'queued'); open.set(r.output, true); }
         load();
@@ -281,13 +291,13 @@
     dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
     dialog.addEventListener('close', () => { if (detail) showDetail(false); if (!(state?.installs || []).some(j => j.status === 'running' || j.status === 'queued')) clearTimeout(timer); });
     dialog.querySelectorAll('[data-apps-back]').forEach(b => b.addEventListener('click', () => showDetail(false)));
-    $('[data-apps-runas]').addEventListener('change', e => { $('[data-apps-runas-hint]').textContent = RunAsHint[e.target.value] || ''; });
+    $('[data-apps-runas]').addEventListener('change', e => { $('[data-apps-runas-hint]').textContent = RunAsHint[e.target.value] || ''; if (detail && Always[detail.manager]) fixedHint(); });
     $('[data-apps-do-install]').addEventListener('click', async () => {
         if (!detail) return;
-        const d = detail;
+        const d = detail, extra = Always[d.manager] ? $('[data-apps-extra-args]').value.trim() : '';
         showDetail(false);
         $('[data-apps-q]').focus();
-        await enqueue('appinstall', d.manager, d, $('[data-apps-version]').value, $('[data-apps-runas]').value);
+        await enqueue('appinstall', d.manager, d, $('[data-apps-version]').value, $('[data-apps-runas]').value, extra);
     });
     // Für den Reiter „Software“: Update direkt aus der Tabelle installieren, Ausgabe im Dialog.
     window.bastionApps = {

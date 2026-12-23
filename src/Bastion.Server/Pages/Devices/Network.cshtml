@@ -1,0 +1,50 @@
+@page "/devices/{id:guid}/network"
+@model Bastion.Server.Pages.Devices.NetworkModel
+@using Bastion.Server.Discovery
+@using Bastion.Shared.Contracts
+@{
+    ViewData["Title"] = $"Netzwerkscan · {Model.Device.Hostname}";
+    ViewData["Bare"] = true;
+    var ports = System.Text.Json.JsonSerializer.Serialize(new { names = ScanPorts.Names, insecure = ScanPorts.Insecure, web = ScanPorts.Web.Select(w => new { port = w.Port, scheme = w.Scheme }) });
+}
+<div class="tool" data-scan data-base="@Url.Page("Network", new { id = Model.Device.Id })" data-device="@Model.Device.Id" data-name="@Model.Device.Hostname" data-web="@(Model.CanWeb ? 1 : 0)" data-ports="@ports">
+    @Html.AntiForgeryToken()
+    <div class="remote-bar">
+        <svg class="term-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4" /></svg>
+        <strong class="remote-host">Netzwerkscan</strong>
+        <span class="scan-where">
+            @if (Model.Customer is not null) { <span>@Model.Customer · @Model.Site</span> }
+            <span data-scan-networks class="mono"></span>
+            <span>über <a href="/devices/@Model.Device.Id" target="_blank">@Model.Device.Hostname</a></span>
+        </span>
+        <span class="remote-spacer"></span>
+        <span class="muted" data-scan-info aria-live="polite">Lade …</span>
+        <button type="button" class="button danger" data-scan-close>Schließen</button>
+    </div>
+    <section class="card tool-main scan-main">
+        <div class="tool-filter">
+            <input type="search" placeholder="Name, IP, MAC, Hersteller oder Port suchen" data-scan-search aria-label="Suchen" />
+            <label class="check"><input type="checkbox" data-scan-new /> Nur neue</label>
+            <label class="check"><input type="checkbox" data-scan-noagent /> Nur ohne Agent</label>
+        </div>
+        <form class="tool-filter scan-ranges" data-scan-form>
+            <label for="scan-ranges">IP-Bereiche <span class="hint" data-tip="Leer lassen für das Netz des Geräts. Mehrere mit Komma trennen, zusammen höchstens @ScanRanges.MaxAddresses Adressen. Bastion merkt sich die Bereiche für dieses Gerät.">i</span></label>
+            <input class="mono" id="scan-ranges" name="ranges" value="@Model.Choice.Text" maxlength="1000" spellcheck="false" autocomplete="off" data-scan-ranges
+                   placeholder="Netz des Geräts, oder z. B. 192.0.2.0/24, 192.0.2.10-50, 192.0.2.7" />
+            <label class="check"><input type="checkbox" name="local" value="true" checked="@Model.Choice.Local" data-scan-local /> Netz des Geräts auch durchsuchen</label>
+            <label for="scan-ports">Zusätzliche Ports <span class="hint" data-tip="Werden zu den Ports aus Einstellungen, Allgemein dazugenommen. Mehrere mit Komma trennen, höchstens @ScanPorts.MaxExtra. Bastion merkt sie sich für dieses Gerät.">i</span></label>
+            <input class="mono" id="scan-ports" name="extra" value="@Model.Choice.Ports" maxlength="250" spellcheck="false" autocomplete="off" inputmode="numeric" data-scan-extra placeholder="z. B. 8081, 9443" />
+            <button type="submit" class="button" data-scan-start disabled>Neu scannen</button>
+        </form>
+        <div class="scan-progress" data-scan-progress hidden role="progressbar" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+        <div class="tool-list">
+            <table class="devices scan-table" hidden>
+                <thead><tr><th>Name</th><th>IP-Adresse</th><th>MAC-Adresse</th><th>Hersteller</th><th>Offene Ports</th><th>Agent</th><th>Verbinden</th></tr></thead>
+                <tbody data-scan-rows></tbody>
+            </table>
+            <div class="tool-empty muted" data-scan-empty hidden></div>
+        </div>
+    </section>
+</div>
+<script src="~/js/connect.js" asp-append-version="true"></script>
+<script src="~/js/scan.js" asp-append-version="true"></script>

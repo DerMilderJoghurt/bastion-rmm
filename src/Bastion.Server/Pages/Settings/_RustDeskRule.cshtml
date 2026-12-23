@@ -9,7 +9,9 @@
     </div>
     <div class="form-row rd-own" data-rd-own>
         <label class="field">Adresse<input type="text" name="host" value="@Model.Host" autocomplete="off" spellcheck="false" maxlength="260" placeholder="rustdesk.example.com" /></label>
-        <label class="field">Öffentlicher Schlüssel (id_ed25519.pub)<input type="text" class="mono" name="key" value="@Model.Key" autocomplete="off" spellcheck="false" maxlength="64" placeholder="44 Zeichen" /></label>
+        <label class="field">Öffentlicher Schlüssel (id_ed25519.pub)<span class="secret-field"><input type="text" class="mono secret-mask" name="key" value="@Model.Key" autocomplete="off" spellcheck="false" maxlength="64" placeholder="44 Zeichen" data-secret-input />
+            <button type="button" class="icon-button" data-secret-show aria-pressed="false" aria-label="Schlüssel anzeigen" data-tip="Schlüssel anzeigen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg></button>
+            <button type="button" class="icon-button" data-secret-copy aria-label="Schlüssel kopieren" data-tip="Schlüssel kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a1 1 0 0 1 1-1h9" /></svg></button></span></label>
     </div>
     <h3 class="ui-areas-title">Zugriff</h3>
     <div class="form-row">

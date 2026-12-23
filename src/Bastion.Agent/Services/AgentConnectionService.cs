@@ -27,6 +27,7 @@ public sealed class AgentConnectionService(
     Bastion.Agent.Actions.AgentActionRunner actions,
     Bastion.Agent.Channels.RemoteChannelHost channels,
     Bastion.Agent.Actions.UpdateManager updates,
+    Bastion.Agent.Discovery.NetworkScanner scanner,
     Bastion.Agent.Actions.LogBuffer log,
     Bastion.Agent.Channels.OwnComputer ownComputer,
     PublicIpLookup publicIp,
@@ -141,6 +142,7 @@ public sealed class AgentConnectionService(
         connection.On<RemoteChannelRequest>(nameof(IAgentHubClient.StartChannel), request => channels.Start(request, ct));
         connection.On<AgentActionRequest, AgentActionResult>(nameof(IAgentHubClient.RunAction), request => actions.RunAsync(request));
         connection.On<AgentInterfaceDto>(nameof(IAgentHubClient.ConfigureInterface), config => ui.Configure(config));
+        scanner.Finished = scan => connection.InvokeAsync(nameof(IAgentHubServer.ReportNetworkScan), scan, ct);
         connection.On<RustDeskConfigDto>(nameof(IAgentHubClient.ConfigureRustDesk), config => rustDesk.Configure(config, status => connection.InvokeAsync(nameof(IAgentHubServer.ReportRustDesk), status, ct), ct));
         connection.On(nameof(IAgentHubClient.FindPublicIp), () =>
         {
@@ -221,6 +223,8 @@ public sealed class AgentConnectionService(
     /// <summary>Lehnt der Server das Inventar ab, bleibt die Verbindung trotzdem stehen (ab 0.52.0). Der nächste Versuch folgt mit dem nächsten Inventar.</summary>
     private async Task ReportInventoryAsync(HubConnection connection, CancellationToken ct)
     {
+        // Ohne auf Antwort zu warten: Ein Server vor 0.65.0 kennt die Meldung nicht und übergeht sie.
+        await connection.SendAsync(nameof(IAgentHubServer.ReportInventoryStarted), ct);
         try { await connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), inventory.Collect(), ct); }
         catch (Microsoft.AspNetCore.SignalR.HubException ex) { logger.LogWarning("Server hat das Inventar nicht angenommen: {Message}", ex.Message); }
     }

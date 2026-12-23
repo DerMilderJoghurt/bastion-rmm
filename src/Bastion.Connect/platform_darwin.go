@@ -123,7 +123,7 @@ func openTun(plan Plan, slot int) (tun.Device, error) {
 	}
 	own := ownAddress(slot).String()
 	cmds := [][]string{{"/sbin/ifconfig", name, "inet", own, own, "netmask", "255.255.255.255", "up"}}
-	for _, p := range plan.Prefixes() {
+	for _, p := range append(plan.Prefixes(), netip.PrefixFrom(dnsAddress(slot), 32)) {
 		cmds = append(cmds, []string{"/sbin/route", "-q", "-n", "add", "-inet", p.String(), "-interface", name})
 	}
 	for _, c := range cmds {

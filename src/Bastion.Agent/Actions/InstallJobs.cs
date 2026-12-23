@@ -18,7 +18,7 @@ public sealed partial class InstallJobs(ILogger logger)
     private sealed class Job
     {
         public required string Id, Op, Name, Package, Manager, RunAs;
-        public string? Version;
+        public string? Version, Extra;
         public string Status = "queued";
         public readonly OutputLog Output = new(MaxOutput);
         public DateTimeOffset StartedUtc = DateTimeOffset.UtcNow;
@@ -52,13 +52,13 @@ public sealed partial class InstallJobs(ILogger logger)
     }
 
     /// <summary>op = appinstall, appupgrade oder appuninstall; package = "manager:id".</summary>
-    public string Enqueue(string op, string package, string name, string? version, bool asUser)
+    public string Enqueue(string op, string package, string name, string? version, bool asUser, string? extra = null)
     {
         var (manager, id) = package.Split(':', 2) is [var m, var p] ? (m, p) : ("", package);
         var job = new Job
         {
             Id = Guid.NewGuid().ToString("N")[..12], Op = op, Name = name.Length > 0 ? name : id, Package = id, Manager = manager,
-            Version = string.IsNullOrEmpty(version) ? null : version, RunAs = asUser ? "user" : "system",
+            Version = string.IsNullOrEmpty(version) ? null : version, RunAs = asUser ? "user" : "system", Extra = extra,
         };
         lock (_gate)
         {
@@ -79,7 +79,7 @@ public sealed partial class InstallJobs(ILogger logger)
         {
             lock (_gate) { job.Status = "running"; job.StartedUtc = DateTimeOffset.UtcNow; }
             var verb = job.Op switch { "appupgrade" => "upgrade", "appuninstall" => "uninstall", _ => "install" };
-            var (cmd, error) = await AppManagers.CommandAsync(package, verb, job.Version, job.RunAs == "user");
+            var (cmd, error) = await AppManagers.CommandAsync(package, verb, job.Version, job.RunAs == "user", job.Extra);
             if (cmd is null) { Done(job, false, null, error); return; }
             Append(job, $"[start] {cmd.Display} runAs={(job.RunAs == "user" ? "Benutzer" : "System")}\n");
             int code;

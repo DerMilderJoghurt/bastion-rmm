@@ -46,6 +46,13 @@ func runInTerminal(ctx context.Context, args []string) error {
 	return nil
 }
 
+func hintFor(program string) string {
+	if filepath.Base(program) == "ssh" {
+		return sshHint + "\n"
+	}
+	return ""
+}
+
 func inTerminal(path string, args []string) int {
 	conn, err := net.Dial("unix", path)
 	if err != nil {
@@ -64,7 +71,7 @@ func inTerminal(path string, args []string) int {
 	if err := cmd.Wait(); err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && exit.ExitCode() == 255 { // Fehler von ssh lesen können, bevor das Fenster zugeht
-			_, _ = io.WriteString(os.Stdout, "\nEingabetaste zum Schließen ")
+			_, _ = io.WriteString(os.Stdout, "\n"+hintFor(args[0])+"Eingabetaste zum Schließen ")
 			_, _ = os.Stdin.Read(make([]byte, 1))
 		}
 	}

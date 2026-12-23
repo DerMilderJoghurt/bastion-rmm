@@ -65,7 +65,8 @@ public sealed class NetChannel(ChannelSocket socket, NetScope scope, ILogger<Net
         logger.LogInformation("Netzverbindung geöffnet ({Scope})", scope);
         try
         {
-            var hello = JsonSerializer.SerializeToUtf8Bytes(new NetHello(scope.Address?.ToString(), scope.Networks.Select(n => n.ToString()).ToList()), JsonSerializerOptions.Web);
+            var hello = JsonSerializer.SerializeToUtf8Bytes(new NetHello(scope.Address?.ToString(), scope.Networks.Select(n => n.ToString()).ToList(),
+                scope.Dns?.Select(d => d.ToString()).ToList(), scope.Domains), JsonSerializerOptions.Web);
             await socket.SendAsync(RemoteNetProtocol.Hello, hello, session.Token, 0);
             while (await socket.ReceiveAsync(RemoteNetProtocol.ChunkSize * 4, session.Token) is { } msg)
             {
@@ -261,23 +262,33 @@ public sealed class NetChannel(ChannelSocket socket, NetScope scope, ILogger<Net
     }
 }
 
-/// <summary>Was eine Netzverbindung erreichen darf: einen Port des Geräts, das ganze Gerät oder auch seine Netze.</summary>
-/// <param name="Port">Nur dieser TCP-Port des Geräts; null = alle.</param>
-public sealed record NetScope(IPAddress? Address, IReadOnlyList<NetPrefix> Networks, int? Port)
+/// <summary>Was eine Netzverbindung erreichen darf: einen Port des Geräts, das ganze Gerät, auch seine Netze oder einen Port eines Geräts darin.</summary>
+/// <param name="Port">Nur dieser TCP-Port; null = alle.</param>
+/// <param name="Host">Statt des Geräts selbst ein anderes in seinem Netz.</param>
+/// <param name="Dns">Am Gerät eingetragene DNS-Server. Sie sind auf Port 53 erreichbar, auch wenn sie außerhalb der Netze stehen.</param>
+public sealed record NetScope(IPAddress? Address, IReadOnlyList<NetPrefix> Networks, int? Port, IPAddress? Host = null,
+    IReadOnlyList<IPAddress>? Dns = null, IReadOnlyList<string>? Domains = null)
 {
-    public const int MinBits = 16, MaxNetworks = 16;
+    private const int DnsPort = 53;
 
-    /// <summary>Virtuelle Netze auf dem Gerät selbst (Container, VMs mit NAT, andere VPNs) gehören nicht zum Kundennetz.</summary>
-    private static readonly string[] Virtual = ["docker", "br-", "veth", "virbr", "vethernet (default switch)", "vethernet (wsl", "vethernet (nat", "cni", "flannel", "lxc", "tun", "tap", "wg", "tailscale", "zt", "bastion"];
+    public static NetScope? Parse(string? option) => Parse(option, LocalNetwork.Read);
 
-    public static NetScope? Parse(string? option)
+    internal static NetScope? Parse(string? option, Func<LocalNetwork> read)
     {
-        if (option is not null && option.StartsWith(RemoteNetProtocol.ScopePort, StringComparison.Ordinal))
-            return int.TryParse(option[RemoteNetProtocol.ScopePort.Length..], out var port) && port is > 0 and <= 65535 ? new(Local().Address, [], port) : null;
+        static int? PortOf(string text) => int.TryParse(text, System.Globalization.NumberStyles.None, null, out var p) && p is > 0 and <= 65535 ? p : null;
+        if (option is null) return null;
+        if (option.StartsWith(RemoteNetProtocol.ScopePort, StringComparison.Ordinal))
+            return PortOf(option[RemoteNetProtocol.ScopePort.Length..]) is { } port ? new(read().Address, [], port) : null;
+        if (option.StartsWith(RemoteNetProtocol.ScopeHost, StringComparison.Ordinal))
+        {
+            if (option[RemoteNetProtocol.ScopeHost.Length..].Split(':') is not [var ip, var number] || PortOf(number) is not { } port
+                || !IPAddress.TryParse(ip, out var host) || host.AddressFamily != AddressFamily.InterNetwork) return null;
+            return read().Networks.Any(n => n.ContainsHost(host)) ? new(host, [], port, host) : null;
+        }
         return option switch
         {
-            RemoteNetProtocol.ScopeDevice => new(Local().Address, [], null),
-            RemoteNetProtocol.ScopeNetwork => Local() is var l ? new(l.Address, l.Networks, null) : null,
+            RemoteNetProtocol.ScopeDevice => new(read().Address, [], null),
+            RemoteNetProtocol.ScopeNetwork => read() is var l ? new(l.Address, l.Networks, null, Dns: l.Dns, Domains: l.Domains) : null,
             _ => null,
         };
     }
@@ -286,34 +297,12 @@ public sealed record NetScope(IPAddress? Address, IReadOnlyList<NetPrefix> Netwo
     public IReadOnlyList<IPAddress> Targets(IPAddress address, int port, byte protocol)
     {
         if (Port is { } only && (port != only || protocol != RemoteNetProtocol.Tcp)) return [];
+        if (Host is not null) return address.Equals(IPAddress.Any) || address.Equals(Host) ? [Host] : [];
         if (address.Equals(IPAddress.Any) || address.Equals(Address))
             return Address is null ? [IPAddress.Loopback] : [Address, IPAddress.Loopback];
+        if (port == DnsPort && (protocol is RemoteNetProtocol.Tcp or RemoteNetProtocol.Udp) && Dns?.Contains(address) == true) return [address];
         return Networks.Any(n => n.ContainsHost(address)) ? [address] : [];
     }
 
-    public override string ToString() => Port is { } p ? $"Port {p}" : Networks.Count > 0 ? string.Join(", ", Networks) : "nur das Gerät";
-
-    private static (IPAddress? Address, IReadOnlyList<NetPrefix> Networks) Local()
-    {
-        var found = new List<(IPAddress Ip, int Bits, bool Gateway)>();
-        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
-        {
-            if (nic.OperationalStatus != OperationalStatus.Up || nic.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
-            if (Virtual.Any(v => nic.Name.StartsWith(v, StringComparison.OrdinalIgnoreCase))) continue;
-            var props = nic.GetIPProperties();
-            var gateway = props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any));
-            foreach (var a in props.UnicastAddresses)
-                if (a.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a.Address) && a.Address.GetAddressBytes() is not [169, 254, ..])
-                    found.Add((a.Address, a.PrefixLength, gateway));
-        }
-        return Choose(found);
-    }
-
-    /// <summary>Adresse mit Gateway zuerst. Zu große Netze werden auf das /16 um die eigene Adresse begrenzt.</summary>
-    internal static (IPAddress? Address, IReadOnlyList<NetPrefix> Networks) Choose(IEnumerable<(IPAddress Ip, int Bits, bool Gateway)> found)
-    {
-        var ordered = found.OrderByDescending(f => f.Gateway).ToList();
-        return (ordered.Select(f => f.Ip).FirstOrDefault(),
-            ordered.Where(f => f.Bits is > 0 and <= 30).Select(f => NetPrefix.Of(f.Ip, Math.Max(f.Bits, MinBits))).Distinct().Take(MaxNetworks).ToList());
-    }
+    public override string ToString() => Host is not null ? $"{Host}, Port {Port}" : Port is { } p ? $"Port {p}" : Networks.Count > 0 ? string.Join(", ", Networks) : "nur das Gerät";
 }

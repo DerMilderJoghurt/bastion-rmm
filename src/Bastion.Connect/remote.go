@@ -166,6 +166,7 @@ type notice struct {
 
 const (
 	noticeWidth                = 316.0
+	noticeRow                  = 40.0
 	noticeTabWidth, noticeTabH = 30.0, 72.0
 )
 
@@ -181,7 +182,7 @@ func (n *notice) draw(p Pointer, scale float64, border bool) Picture {
 	case n.ended:
 		height = 96
 	default:
-		height = 82 + 24*float64(len(names)) + 58
+		height = 82 + noticeRow*float64(len(names)) + 58
 	}
 	c := &canvas{image.NewRGBA(image.Rect(0, 0, int(math.Round(width*scale)), int(math.Round(height*scale)))), scale}
 	c.box(l.line, 0, 0, width, height, 0)
@@ -233,12 +234,14 @@ func (n *notice) draw(p Pointer, scale float64, border bool) Picture {
 	for _, v := range names {
 		since := fmt.Sprintf(n.u.t("seit %s", "since %s"), v.Since.Local().Format("15:04"))
 		if v.ViewOnly {
-			since = n.u.t("sieht zu, ", "viewing, ") + since
+			since = n.u.t("sieht nur zu, ", "viewing only, ") + since
 		}
-		sw := c.width(since, false, 12.5)
-		c.text(pad, y+16, c.clip(v.User, width-2*pad-sw-12, true, 13.5), true, 13.5, l.ink)
-		c.text(width-pad-sw, y+16, since, false, 12.5, l.muted)
-		y += 24
+		lasts := duration(time.Since(v.Since))
+		w := c.width(lasts, true, 13.5)
+		c.text(pad, y+16, c.clip(v.User, width-2*pad-w-12, true, 13.5), true, 13.5, l.ink)
+		c.text(width-pad-w, y+16, lasts, true, 13.5, l.ink)
+		c.text(pad, y+32, since, false, 12, l.muted)
+		y += noticeRow
 	}
 	label := n.u.t("Beenden", "End")
 	y += 12
@@ -250,6 +253,15 @@ func (n *notice) draw(p Pointer, scale float64, border bool) Picture {
 	c.text((width-c.width(label, true, 13.5))/2, y+22, label, true, 13.5, text)
 	pic.Buttons = []image.Rectangle{area(pad, y, width-2*pad, 34)}
 	return pic
+}
+
+// duration zeigt, wie lange es schon dauert: 4:07 min, ab einer Stunde 1:04:07 h.
+func duration(d time.Duration) string {
+	seconds := max(0, int(d.Seconds())) // Die Uhr am Gerät kann gestellt worden sein.
+	if seconds < 3600 {
+		return fmt.Sprintf("%d:%02d min", seconds/60, seconds%60)
+	}
+	return fmt.Sprintf("%d:%02d:%02d h", seconds/3600, seconds/60%60, seconds%60)
 }
 
 // clip kürzt mit Auslassungspunkten.
@@ -317,8 +329,9 @@ func (u *remoteUser) notice(state remoteState) (ok bool) {
 				n.folded = false // Ein weiterer Techniker soll nicht unbemerkt dazukommen.
 			}
 			n.state, n.ended = now, over
+			clock := !n.folded // die Dauer läuft mit
 			n.mu.Unlock()
-			if changed {
+			if changed || clock {
 				w.surface.wake()
 			}
 			if over {

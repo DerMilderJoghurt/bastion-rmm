@@ -31,6 +31,19 @@ public sealed record RemotePrefs
     /// <summary>Tasten wie die Windows-Taste oder Alt+Tab auch im Fenster an das Gerät schicken (ab 0.65.0), siehe remote-keys.js.</summary>
     public bool Shortcuts { get; init; }
 
+    /// <summary>Im VPN Namen beim Kunden nachschlagen: die letzte Wahl des Benutzers (ab 0.65.0).</summary>
+    public bool VpnNames { get; init; } = true;
+
+    public static async Task<bool> VpnNamesAsync(BastionDbContext db, Guid user, CancellationToken ct)
+        => Parse(await db.Users.Where(u => u.Id == user).Select(u => u.RemotePrefsJson).FirstOrDefaultAsync(ct))?.VpnNames ?? true;
+
+    public static async Task SaveVpnNamesAsync(BastionDbContext db, Guid? user, bool on, CancellationToken ct)
+    {
+        if (await db.Users.FirstOrDefaultAsync(u => u.Id == user, ct) is not { } me) return;
+        me.RemotePrefsJson = ((Parse(me.RemotePrefsJson) ?? new()) with { VpnNames = on }).ToJson();
+        await db.SaveChangesAsync(ct);
+    }
+
     public static RemotePrefs? Parse(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
@@ -59,7 +72,7 @@ public sealed record RemotePrefs
             try { await antiforgery.ValidateRequestAsync(http); }
             catch (AntiforgeryValidationException) { return Results.BadRequest(); }
             if (users.UserId is not { } uid) return Results.Unauthorized();
-            var json = prefs.Clean().ToJson();
+            var json = (prefs.Clean() with { VpnNames = await VpnNamesAsync(db, uid, ct) }).ToJson(); // kommt aus dem Menü „VPN“, nicht aus der Fernwartung
             await db.Users.Where(u => u.Id == uid).ExecuteUpdateAsync(s => s.SetProperty(u => u.RemotePrefsJson, json), ct);
             return Results.NoContent();
         }).RequireAuthorization();

@@ -5,25 +5,38 @@ English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
 ## [0.65.0] - 2026-12-23
 
-Agent-Version: 0.61.1, Bastion Connect: 1.6.0
+Agent-Version: 0.61.3, Bastion Connect: 1.6.1
 
 ### Neu
 - **Fernwartung für Linux** mit Bild, Maus, Tastatur und Zwischenablage, für Geräte mit grafischer Oberfläche. Sie läuft unter X11 und Wayland, auch mit mehreren Monitoren.
 - **Fernwartung für den Mac**, der Knopf „Fernwartung“ ist dort wieder da. Einmalig muss jemand am Mac „Bastion Fernwartung“ zwei Freigaben geben, eine für das Bild und eine für Maus und Tastatur. Fehlt eine, steht die Anleitung in der Fernwartung, passend zur Version von macOS. In der Leiste lässt sich einstellen, dass Strg wie ⌘ wirkt.
 - **Abfrage beim Benutzer**: Unter Einstellungen, Fernwartung stellst du „Mit Abfrage“ oder „Unbeaufsichtigt“ ein, getrennt für Workstations und Server. Der Benutzer nimmt die Verbindung am Gerät an oder lehnt sie ab. Ohne Antwort wird nach 30 Sekunden abgelehnt, Wartezeit und Verhalten sind einstellbar. Ist niemand angemeldet, verbindet Bastion ohne Abfrage, auch das ist abschaltbar.
 - **Die Regeln gibt es auf jeder Ebene**: global, je Kunde, je Standort, je Gerät und über Zuweisungen. Sie sind unabhängig von RustDesk, mit „Zugriff wie bei RustDesk“ gilt dessen Einstellung mit. Jede Antwort steht im Activity Feed.
-- **Meldung beim Benutzer**: Unten rechts, auf dem Mac oben rechts, steht, wer seit wann verbunden ist, mit einem Knopf zum Beenden. Der Benutzer kann sie einklappen, abschalten lässt sie sich nur in Bastion.
+- **Meldung beim Benutzer**: Unten rechts, auf dem Mac oben rechts, steht, wer seit wann und wie lange verbunden ist, mit einem Knopf zum Beenden. Der Benutzer kann sie einklappen, abschalten lässt sie sich nur in Bastion.
 - **Agent-Fenster auch unter Linux** mit Symbol im Infobereich. Zeigt der Desktop keine Symbole, öffnet „Bastion Agent“ im Startmenü das Fenster. Es gelten dieselben Einstellungen wie für Windows und Mac.
 - **Bereich „Fernwartung“ im Agent-Fenster** auch auf Mac und Linux.
 - **Tastenkombinationen an das Gerät schicken** lässt sich im Profil dauerhaft einschalten.
+- **Netzwerkscan** im Menü „VPN“ am Gerät: Das Gerät sucht in seinem Netz nach Druckern, NAS, Routern und PCs und zeigt Name, IP, MAC, Hersteller und offene Ports. Von dort geht es direkt zur Weboberfläche, per SSH, RDP oder VPN weiter. Neue Geräte seit dem letzten Scan sind markiert. Er läuft nur, wenn ihn jemand startet. Die geprüften Ports stehen unter Einstellungen, Allgemein.
+- **Eigene IP-Bereiche im Netzwerkscan**, zum Beispiel für ein zweites Netz hinter einem Router: 192.0.2.0/24, 192.0.2.10-50 oder einzelne Adressen, mehrere mit Komma getrennt, zusammen höchstens 2048 Adressen. Bastion merkt sie sich je Gerät. Bleibt das Feld leer, wird wie bisher das Netz des Geräts durchsucht.
+- **Zusätzliche Ports im Netzwerkscan** lassen sich direkt im Scanfenster angeben. Sie kommen zu den Ports aus den Einstellungen dazu, Bastion merkt sie sich je Gerät.
+- **Namen im VPN**: Beim „VPN ins Agent-Netzwerk“ fragt dein PC den DNS-Server, der am Gerät eingetragen ist, und findet damit die Namen aus dem Netz des Kunden. Dazu haben Geräte mit Agent eigene Namen wie `pc-01.muster-gmbh.bastion.internal`. Der Schalter „Namen beim Kunden nachschlagen (DNS)“ geht auch bei laufendem VPN, die letzte Wahl bleibt gemerkt.
+- **Weitere Parameter für winget und Chocolatey** beim Installieren. Dafür ist das Recht für die Shell nötig.
 - **Entwürfe**: Verlässt du eine Seite mit ungespeicherten Eingaben, merkt sich der Browser sie und bietet sie beim nächsten Öffnen wieder an. Passwörter gehören nie dazu.
 
 ### Geändert
 - **Fernwartung startet so groß wie der Bildschirm**, auch aus dem Rechtsklickmenü und wenn das Fenster schon offen war.
+- **Das Bild der Fernwartung füllt das Fenster**, auch wenn der entfernte Bildschirm kleiner ist. „Originalgröße“ zeigt es weiter 1:1.
+- **„Läuft“ steht am Inventar auch bei der stündlichen Inventarisierung** und wenn der Benutzer sie im Agent-Fenster startet.
+- **Ausgabe beim Aktualisieren** ist übersichtlicher, ohne wiederholte Fortschrittszeilen.
 - „Jetzt inventarisieren“ steht im Agent-Fenster oben unter „Ihr Gerät“.
 - Rückfragen erscheinen überall als Dialog von Bastion, nie mehr als Meldung des Browsers.
 
 ### Behoben
+- **SSH unter Windows** nahm das Kennwort nicht an.
+- **„Desktop entschlacken“** stellt nach der Fernwartung und beim Ausschalten wieder alle Windows-Effekte her, nicht nur das Hintergrundbild.
+- **„URL im Agentennetz öffnen“** zeigte bei der FRITZ!Box und anderen neueren Oberflächen nur eine leere Seite, weil nachgeladene Skripte nicht durch den Tunnel gingen. Die Seiten bleiben dabei von deiner Anmeldung an Bastion getrennt.
+- Beim Neustart stand ein Gerät als „Heruntergefahren“ da. Jetzt steht dort „Startet neu“.
+- Der öffentliche Schlüssel von RustDesk ist in den Einstellungen verdeckt und lässt sich einblenden.
 - Lange Hinweistexte in der Fernwartung liefen über den Rand hinaus. Sie bleiben jetzt auch lange genug zum Lesen stehen.
 
 ### Sicherheit
@@ -31,6 +44,9 @@ Agent-Version: 0.61.1, Bastion Connect: 1.6.0
 
 ### Hinweis zum Update
 - Fernwartung für Linux und Mac, Abfrage, Meldung und das Agent-Fenster unter Linux brauchen am Gerät Agent 0.61.0. Stellst du „Mit Abfrage“ ein, sind Geräte mit älterem Agent bis zu dessen Update nicht erreichbar, denn er kann nicht fragen.
+- Netzwerkscan, Namen im VPN, weitere Parameter, „Läuft“ beim stündlichen Inventar, „Startet neu“ und das Zurückstellen der Windows-Effekte brauchen Agent 0.61.2, eigene IP-Bereiche im Netzwerkscan 0.61.3. Namen im VPN und SSH brauchen auf deinem PC Bastion Connect 1.6.1.
+- Fehlen einem Windows-Gerät noch Effekte, schalte in der Fernwartung „Desktop entschlacken“ mit dem neuen Agent einmal ein und wieder aus.
+- Der Netzwerkscan kann beim Kunden eine Meldung der Firewall oder des Virenschutzes auslösen.
 - Der Zugriff bleibt nach dem Update unbeaufsichtigt. Neu ist, dass Benutzer die Meldung sehen, solange jemand verbunden ist.
 - Unter Wayland sind Anmelde- und Sperrbildschirm nicht zu sehen, auf dem Mac das Anmeldefenster.
 - Das Agent-Fenster bleibt, wie es eingestellt war. Wo es schon an ist, erscheint es nach dem Agent-Update auch auf Linux-Geräten mit grafischer Oberfläche.

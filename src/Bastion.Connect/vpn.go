@@ -36,7 +36,8 @@ func runVPN(ctx context.Context, link *Link, server Server) error {
 	if err != nil {
 		return err
 	}
-	v, err := newVPN(link, plan, ownAddress(slot), dev)
+	names := newResolver(link, plan, server, slot)
+	v, err := newVPN(link, plan, ownAddress(slot), dev, names)
 	if err != nil {
 		dev.Close()
 		return err
@@ -51,7 +52,18 @@ func runVPN(ctx context.Context, link *Link, server Server) error {
 			state.Address = local.String()
 		}
 	}
-	link.Report(state)
+	// Geht es hier nicht, etwa unter Linux ohne systemd-resolved, läuft das VPN mit Adressen weiter.
+	forget := func() {}
+	defer func() { forget() }()
+	switchNames := func(on bool) {
+		forget()
+		state.Domains, forget = nil, func() {}
+		if on {
+			state.Domains, forget = useNames(dev, slot, names.address, names.wanted())
+		}
+		link.Report(state)
+	}
+	switchNames(!link.Config.NamesOff)
 
 	stopped := make(chan struct{})
 	if listener, err := listenStatus(slot); err == nil { // ohne läuft das VPN auch, nur ohne Symbol neben der Uhr
@@ -61,14 +73,20 @@ func runVPN(ctx context.Context, link *Link, server Server) error {
 		go shareStatus(statusCtx, listener, VpnStatus{Device: link.Config.Device, Mode: link.Config.Mode, Address: state.Address,
 			Routes: state.Routes, Since: time.Now()}, sync.OnceFunc(func() { close(stopped) }))
 	}
-	select {
-	case <-stopped:
-	case <-ctx.Done():
-	case <-link.Done():
-	case <-v.broken:
-		return errors.New("Die virtuelle Netzwerkkarte ist ausgefallen.")
+	for {
+		select {
+		case on := <-link.names:
+			switchNames(on)
+		case <-stopped:
+			return nil
+		case <-ctx.Done():
+			return nil
+		case <-link.Done():
+			return nil
+		case <-v.broken:
+			return errors.New("Die virtuelle Netzwerkkarte ist ausgefallen.")
+		}
 	}
-	return nil
 }
 
 // setupTun plant die Adressen und legt die Karte an. Beides geschieht unter einer Sperre für den ganzen PC: Mehrere VPNs,
@@ -140,6 +158,7 @@ type vpn struct {
 	link   *Link
 	plan   Plan
 	own    netip.Addr
+	names  *resolver
 	dev    tun.Device
 	stack  *stack.Stack
 	ep     *channel.Endpoint
@@ -148,8 +167,8 @@ type vpn struct {
 	broken chan struct{}
 }
 
-func newVPN(link *Link, plan Plan, own netip.Addr, dev tun.Device) (*vpn, error) {
-	v := &vpn{link: link, plan: plan, own: own, dev: dev, broken: make(chan struct{})}
+func newVPN(link *Link, plan Plan, own netip.Addr, dev tun.Device, names *resolver) (*vpn, error) {
+	v := &vpn{link: link, plan: plan, own: own, dev: dev, names: names, broken: make(chan struct{})}
 	v.ctx, v.cancel = context.WithCancel(context.Background())
 	v.stack = stack.New(stack.Options{
 		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol},
@@ -213,7 +232,7 @@ func (v *vpn) handle(packet []byte) {
 	}
 	dst := netip.AddrFrom4(ip.DestinationAddress().As4())
 	remote, ok := v.plan.Remote(dst)
-	if !ok {
+	if dns := dst == v.names.address; !ok && !dns || dns && ip.TransportProtocol() == header.ICMPv4ProtocolNumber {
 		return
 	}
 	if ip.TransportProtocol() == header.ICMPv4ProtocolNumber {
@@ -270,6 +289,14 @@ func (v *vpn) toTun() {
 
 func (v *vpn) onTCP(r *tcp.ForwarderRequest) {
 	id := r.ID()
+	if id.Local.Port() == dnsPort && id.Local.Addr().Unmap() == v.names.address {
+		var wq waiter.Queue
+		if ep, err := r.CreateEndpoint(&wq); err == nil {
+			go v.names.serveTCP(v.ctx, gonet.NewTCPConn(&wq, ep))
+		}
+		r.Complete(false)
+		return
+	}
 	remote, ok := v.plan.Remote(id.Local.Addr().Unmap())
 	if !ok {
 		r.Complete(true)
@@ -299,6 +326,13 @@ const udpIdle = 2 * time.Minute
 
 func (v *vpn) onUDP(r *udp.ForwarderRequest) bool {
 	id := r.ID()
+	if id.Local.Port() == dnsPort && id.Local.Addr().Unmap() == v.names.address {
+		var wq waiter.Queue
+		if ep, err := r.CreateEndpoint(&wq); err == nil {
+			go v.names.serveUDP(v.ctx, gonet.NewUDPConn(&wq, ep))
+		}
+		return true
+	}
 	remote, ok := v.plan.Remote(id.Local.Addr().Unmap())
 	if !ok {
 		return true

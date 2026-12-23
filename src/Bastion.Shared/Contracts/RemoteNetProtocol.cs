@@ -37,6 +37,8 @@ public static class RemoteNetProtocol
     // Server → PC
     /// <summary>Auftrag als JSON, kommt vor allem anderen.</summary>
     public const byte Config = 0xC0;
+    /// <summary>u8: Namen des Kundennetzes umleiten (1) oder nicht (0). Kommt nur, wenn es im laufenden VPN umgeschaltet wird.</summary>
+    public const byte Names = 0xC1;
 
     public const byte Tcp = 6, Udp = 17;
     public const int ChunkSize = 32 * 1024;
@@ -45,13 +47,17 @@ public static class RemoteNetProtocol
     public const int MaxFlows = 1024;
 
     public const string ScopeDevice = "device", ScopeNetwork = "network", ScopePort = "port:";
+    /// <summary>„host:192.0.2.5:22“: ein TCP-Port eines anderen Geräts im Netz des Agents (Netzwerkscan, ab Agent 0.61.2).</summary>
+    public const string ScopeHost = "host:";
 
     public static bool IsFromClient(byte type) => type is >= Open and <= Ping;
 }
 
 /// <param name="Address">Eigene LAN-Adresse des Geräts.</param>
 /// <param name="Networks">Netze hinter dem Agent in der Form 192.0.2.0/24, nur beim VPN ins Agent-Netzwerk.</param>
-public sealed record NetHello(string? Address, IReadOnlyList<string> Networks);
+/// <param name="Dns">Am Gerät eingetragene DNS-Server, nur beim VPN ins Agent-Netzwerk (ab Agent 0.61.2).</param>
+/// <param name="Domains">DNS-Domänen, die das Gerät kennt.</param>
+public sealed record NetHello(string? Address, IReadOnlyList<string> Networks, IReadOnlyList<string>? Dns = null, IReadOnlyList<string>? Domains = null);
 
 /// <summary>IPv4-Netz mit Länge, z. B. 192.0.2.0/24.</summary>
 public readonly record struct NetPrefix(uint Network, int Bits)
@@ -67,6 +73,15 @@ public readonly record struct NetPrefix(uint Network, int Bits)
         var n = ToNumber(ip);
         return (n & Mask) == Network && (Bits >= 31 || (n != Network && n != (Network | ~Mask)));
     }
+
+    /// <summary>Alle Rechneradressen, höchstens <paramref name="max"/>.</summary>
+    public IEnumerable<IPAddress> Hosts(int max)
+    {
+        var (first, last) = Bits >= 31 ? (Network, Network | ~Mask) : (Network + 1, (Network | ~Mask) - 1);
+        for (long n = first; n <= last && max-- > 0; n++) yield return FromNumber((uint)n);
+    }
+
+    public static IPAddress FromNumber(uint n) => new([(byte)(n >> 24), (byte)(n >> 16), (byte)(n >> 8), (byte)n]);
 
     public override string ToString() => $"{Network >> 24}.{Network >> 16 & 255}.{Network >> 8 & 255}.{Network & 255}/{Bits}";
 }

@@ -144,6 +144,9 @@ func loopbackFor(n uint32) string {
 	return fmt.Sprintf("127.%d.%d.%d", 1+n%254, 1+n/254%254, 1+n/254/254%254)
 }
 
+// sshHint steht nach einem Fehler im SSH-Fenster. Ohne Umlaute, weil cmd sie je nach Codepage verstümmelt.
+const sshHint = "Kennwort abgelehnt? Viele Linux-Server lassen root nicht mit Kennwort zu, dann einen anderen Benutzer nehmen."
+
 // sshArgs: Der Schlüssel des Geräts wird unter seiner Bastion-Nummer gemerkt, nicht unter der lokalen Adresse.
 func sshArgs(c Config, addr *net.TCPAddr) []string {
 	return []string{"-p", fmt.Sprint(addr.Port), "-o", "HostKeyAlias=bastion-" + c.DeviceID, "-o", "ServerAliveInterval=30", "-l", c.User, addr.IP.String()}

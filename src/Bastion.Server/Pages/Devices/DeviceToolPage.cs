@@ -16,6 +16,8 @@ public abstract class DeviceToolPage(BastionDbContext db, UserAccess userAccess,
     public AgentEntity Device { get; private set; } = new();
     public bool Windows => Device.OsPlatform.Contains("Windows", StringComparison.OrdinalIgnoreCase);
     protected UserAccess Access => userAccess;
+    protected BastionDbContext Db => db;
+    protected AgentActionService Actions => actions;
 
     /// <summary>Lädt das Gerät und prüft das Recht. Null = erlaubt, sonst die Fehlerantwort.</summary>
     protected async Task<IActionResult?> AuthorizeAsync(Guid id, string permission, CancellationToken ct)

@@ -40,6 +40,7 @@ builder.Logging.AddProvider(new Bastion.Agent.Actions.LogBufferProvider(logBuffe
 builder.Services.AddSingleton<Bastion.Agent.Actions.ProcessActions>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.UpdateManager>();
 builder.Services.AddSingleton<Bastion.Agent.Channels.OwnComputer>();
+builder.Services.AddSingleton<Bastion.Agent.Discovery.NetworkScanner>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.AgentActionRunner>();
 builder.Services.AddSingleton<Bastion.Agent.Interface.ActiveRemoteSessions>();
 builder.Services.AddSingleton<Bastion.Agent.Interface.RemoteVisitors>();
@@ -84,6 +85,7 @@ else if (OperatingSystem.IsMacOS())
 else
     builder.Services.AddSingleton<IHelperLauncher, ChildProcessLauncher>();
 builder.Services.AddHostedService<AgentConnectionService>();
+if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<WindowsShutdownEvents>();
 if (OperatingSystem.IsMacOS()) builder.Services.AddHostedService<MacShutdown>();
 builder.Services.AddHostedService<Bastion.Agent.Channels.LinkHandler>();
 builder.Services.AddHostedService<Bastion.Agent.Interface.InterfaceService>();

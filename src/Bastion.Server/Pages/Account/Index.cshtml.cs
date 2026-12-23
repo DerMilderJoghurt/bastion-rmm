@@ -63,7 +63,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
     public async Task<IActionResult> OnPostRemoteAsync(RemotePrefs remote, CancellationToken ct)
     {
         if (!await LoadAsync(ct)) return Forbid();
-        var json = remote.Clean().ToJson();
+        var json = (remote.Clean() with { VpnNames = Remote.VpnNames }).ToJson(); // steht im Menü „VPN“
         if (Me.RemotePrefsJson != json)
         {
             Me.RemotePrefsJson = json;

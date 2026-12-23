@@ -9,6 +9,20 @@
     const read = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
     const store = (key, value) => { try { value == null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); } catch { /* privates Fenster */ } };
     const getJson = async url => { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok || r.redirected) throw new Error(`Fehler ${r.status}`); return r.json(); };
+    /** DNS im VPN an oder aus. Mit id gilt es sofort für dieses VPN, sonst nur für die nächsten. */
+    const setNames = async (on, id) => {
+        const r = await fetch(`/api/connect/${id ? id + '/' : ''}names?on=${on}`, { method: 'POST' }).catch(() => null);
+        if (!r?.ok) window.bastionToast?.('DNS ließ sich nicht umschalten.', 'error');
+        else document.querySelectorAll('[data-connect-names]').forEach(i => { i.checked = on; });
+        return r?.ok;
+    };
+    const namesSwitch = (s, label) => {
+        const l = el('label', 'connect-names', label), sw = el('span', 'asg-switch'), i = el('input');
+        Object.assign(i, { type: 'checkbox', checked: s.names }); i.setAttribute('role', 'switch');
+        i.addEventListener('change', async () => { i.disabled = true; if (!await setNames(i.checked, s.id)) i.checked = !i.checked; i.disabled = false; refresh(); });
+        sw.append(i, el('span', 'asg-switch-track')); l.append(sw);
+        return l;
+    };
     const stop = id => fetch(`/api/connect/${id}/stop`, { method: 'POST' });
 
     let dialog, body, actions, title, job = 0;
@@ -60,13 +74,14 @@
     }
     const cancel = (label = 'Abbrechen') => button(label, 'secondary', () => dialog.close());
 
+    /** options.host: SSH oder RDP zu einem anderen Gerät im Netz des Agents. */
     async function start(id, name, mode, options = {}) {
-        if (!await window.bastionPopup.ready(id, name)) return;
-        if (mode === 'ssh') askSsh({ id, name, mode }); else choose({ id, name, mode, ...options });
+        if (!await window.bastionPopup.ready(id, options.host ? null : name)) return;
+        if (mode === 'ssh') askSsh({ id, name, mode, ...options }); else choose({ id, name, mode, ...options });
     }
 
     function askSsh(target) {
-        const saved = read(SshKey + target.id) || {};
+        const key = SshKey + target.id + (target.host ? '-' + target.host : ''), saved = read(key) || {};
         const form = el('form', 'connect-form');
         const field = (label, attrs) => { const l = el('label', 'field', label), i = el('input'); Object.assign(i, attrs); l.append(i); form.append(l); return i; };
         const user = field('Benutzer', { value: saved.user || '', required: true, maxLength: 64, autocomplete: 'off', spellcheck: false, pattern: '[A-Za-z0-9_][A-Za-z0-9._@\\\\\\-]*' });
@@ -75,11 +90,12 @@
         form.addEventListener('submit', e => {
             e.preventDefault();
             const values = { user: user.value.trim(), port: +port.value };
-            store(SshKey + target.id, values);
+            store(key, values);
             choose({ ...target, ...values });
         });
         const ok = el('button', 'button', 'Verbinden'); ok.type = 'submit'; ok.setAttribute('form', form.id);
-        show(`SSH zu ${target.name}`, [form, text('Kennwort oder Schlüssel fragt danach das SSH-Fenster auf deinem PC ab.')], [cancel(), ok]);
+        show(`SSH zu ${target.name}`, [form, text('Das Kennwort fragt danach das SSH-Fenster auf deinem PC ab, beim Tippen bleibt es unsichtbar.'),
+            text('Viele Linux-Server lassen root nicht mit Kennwort zu. Nimm dann einen anderen Benutzer oder einen Schlüssel.')], [cancel(), ok]);
         user.focus();
     }
 
@@ -128,6 +144,7 @@
         const fields = new URLSearchParams({ mode: target.mode, __RequestVerificationToken: token });
         if (target.user) fields.set('user', target.user);
         if (target.port) fields.set('port', target.port);
+        if (target.host) fields.set('host', target.host);
         if (way) fields.set('via', way.agent);
         let r;
         try {
@@ -151,7 +168,7 @@
             try { s = await getJson(`/api/connect/${r.id}`); } catch { continue; }
             if (view !== job) break;
             if (s.computer?.allowed && s.computer.remember && !way) { way = { agent: s.computer.id, name: s.computer.name }; store(WayKey, way); updateWayLabels(); }
-            if (s.state === 'connected') { refresh(); render('connected', connected(s), [button('Trennen', 'secondary', async () => { await stop(r.id); dialog.close(); refresh(); }), cancel('Schließen')]); }
+            if (s.state === 'connected') { refresh(); render('connected' + s.names + s.domains, connected(s), [button('Trennen', 'secondary', async () => { await stop(r.id); dialog.close(); refresh(); }), cancel('Schließen')]); }
             else if (s.state === 'error') { render('error', [text(s.message || 'Die Verbindung ist fehlgeschlagen.', 'error'), ...updateHint(s)], [...(way ? [] : [setupLink('secondary')]), retry(), cancel('Schließen')]); return; }
             else if (s.state === 'ended') { refresh(); render('ended', [text(s.message || 'Getrennt.')], [retry(), cancel('Schließen')]); return; }
             else if (s.state === 'waiting' && s.computer && !s.computer.allowed)
@@ -166,7 +183,7 @@
             }
         }
         // Dialog vorher geschlossen: Was noch nicht steht, wird abgebrochen. Eine stehende Verbindung läuft weiter.
-        if (shown !== 'connected') stop(r.id);
+        if (!shown.startsWith('connected')) stop(r.id);
     }
     /** Neuere Version von Bastion Connect: einfach darüber installieren. */
     function updateHint(s) {
@@ -181,6 +198,7 @@
         if (s.mode === 'ssh' || s.mode === 'rdp') { out.push(text('Das Fenster ist auf deinem PC geöffnet. Schließt du es dort, endet auch die Verbindung.'), ...updateHint(s)); return out; }
         if (s.address) {
             const a = el('p', 'connect-address'); a.append(`${s.device} erreichst du unter `, copy(s.address)); out.push(a);
+            if (s.name) a.append(' oder ', copy(s.name));
         }
         if (s.routes.length) {
             const t = el('table', 'connect-routes'), h = el('tr'); h.append(el('th', '', 'Netz beim Agent'), el('th', '', 'Von deinem PC aus')); t.append(h);
@@ -188,6 +206,13 @@
             out.push(t);
             const moved = s.routes.find(r => r.remote !== r.local);
             if (moved) out.push(text(`Achtung: ${moved.remote} überschneidet sich mit einem Netz, in dem dein PC schon hängt, oder mit einem anderen offenen VPN. Damit nichts verwechselt wird, gilt dort die Ersatzadresse. Der hintere Teil der Adresse bleibt gleich.`, 'connect-warn'));
+        }
+        if (s.names != null) out.push(namesSwitch(s, 'Namen beim Kunden nachschlagen (DNS)'));
+        if (s.names && !s.domains.length) out.push(text('Auf diesem PC lassen sich keine Namen umleiten, die Adressen gehen trotzdem.', 'muted'));
+        if (s.names && s.domains.length) {
+            const d = el('p', 'connect-address'); d.append('Namen, die dein PC jetzt beim Kunden nachschlägt: ');
+            s.domains.forEach((name, i) => d.append(i ? ', ' : '', el('span', 'mono', '*.' + name)));
+            out.push(d);
         }
         if (s.skipped.length) out.push(text('Nicht eingebunden: ' + s.skipped.join(', '), 'muted'));
         out.push(text(`Du kannst dieses Fenster schließen, das VPN bleibt aktiv. Trennen kannst du es jederzeit oben in der Leiste oder am Symbol ${system === 'macos' ? 'in der Menüleiste' : 'neben der Uhr'}. Weitere VPNs kannst du dazu öffnen.`, 'muted'), ...updateHint(s));
@@ -212,7 +237,8 @@
         bar.querySelector('[data-connect-list]').replaceChildren(...list.map(s => {
             const row = el('div', 'connect-row'), info = el('div');
             info.append(el('strong', '', s.device), el('small', '', [s.label, s.mode === 'device' || s.mode === 'network' ? s.address : null].filter(Boolean).join(' · ')));
-            row.append(info, button('Trennen', 'secondary small', async e => { e.target.disabled = true; await stop(s.id); refresh(); }));
+            if (s.names != null) row.append(info, namesSwitch(s, 'DNS')); else row.append(info);
+            row.append(button('Trennen', 'secondary small', async e => { e.target.disabled = true; await stop(s.id); refresh(); }));
             return row;
         }));
     }
@@ -223,6 +249,14 @@
         document.querySelectorAll('[data-connect-way]').forEach(n => { n.textContent = way?.agent ? `Von ${way.name} aus` : 'Bastion Connect'; });
     };
     updateWayLabels();
+    // Schalter im Menü „VPN“: gilt für das nächste VPN und für alle, die gerade offen sind.
+    document.addEventListener('change', async e => {
+        if (!e.target.matches?.('[data-connect-names]')) return;
+        const on = e.target.checked;
+        if (!await setNames(on)) { e.target.checked = !on; return; }
+        try { for (const s of await getJson('/api/connect/')) if (s.names != null && s.names !== on) await setNames(on, s.id); } catch { /* keine offen */ }
+        refresh();
+    });
     document.addEventListener('click', e => {
         const b = e.target.closest?.('[data-connect], [data-connect-pick]');
         if (!b || b.disabled) return;
