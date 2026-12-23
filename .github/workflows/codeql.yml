@@ -1,0 +1,65 @@
+name: CodeQL
+
+# Prüft den eigenen Programmcode. Ersetzt das „Default setup“ aus den Einstellungen, weil das bei Go nur die Dateien für
+# Linux sieht. Hier wird Bastion Connect für alle drei Systeme gebaut, damit auch der Code für Windows und Mac dabei ist.
+# Das Default setup muss dafür aus sein, sonst lehnt GitHub die Ergebnisse ab.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "41 4 * * 1" # montags, Uhrzeit in UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyse (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+          - language: csharp
+            build-mode: none
+          - language: javascript-typescript
+            build-mode: none
+          - language: go
+            build-mode: manual
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        if: matrix.language == 'go'
+        with:
+          go-version-file: src/Bastion.Connect/go.mod
+          cache-dependency-path: src/Bastion.Connect/go.sum
+
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Bastion Connect für Linux, Windows und Mac bauen
+        if: matrix.language == 'go'
+        working-directory: src/Bastion.Connect
+        # Wintun lädt erst das Dockerfile. Für die Prüfung unter Windows reichen leere Dateien.
+        run: |
+          touch assets/wintun.dll assets/wintun-LICENSE.txt
+          for os in linux windows darwin; do
+            CGO_ENABLED=0 GOOS=$os go build -o /dev/null .
+          done
+          CGO_ENABLED=0 GOOS=darwin go build -o /dev/null ./macos/remote
+
+      - uses: github/codeql-action/analyze@v4
+        with:
+          # Gleiche Bezeichnung wie beim Default setup, damit geschlossene Funde geschlossen bleiben.
+          category: /language:${{ matrix.language }}
