@@ -3,6 +3,17 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.68.5] - 2026-12-23
+
+Agent-Version: 0.69.0, Bastion Connect: 1.9.0 (unverändert)
+
+### Neu
+- **Erweiterungen** (Einstellungen → „Erweiterungen“): Eine signierte Datei fügt Bastion eine weitere Paketquelle für Windows hinzu. Server und Agent prüfen beide die Signatur, fremde oder veränderte Dateien lehnen sie ab. Erweiterungen bleiben bei einem Update von Bastion erhalten und lassen sich jederzeit ausschalten oder entfernen.
+- **Erweiterungen von GitHub**: Mit der Adresse eines Repositorys sucht Bastion dort nach neuen Fassungen, auch in einem privaten mit Lese-Token. Eingespielt wird erst nach einem Klick. Der Token wird verschlüsselt gespeichert und nicht mehr angezeigt.
+
+### Entfernt
+- **Chocolatey** ist wegen der Nutzungsbedingungen nicht mehr Teil von Bastion. Bereits installierte Programme bleiben auf den Geräten.
+
 ## [0.68.4] - 2026-12-23
 
 Agent-Version: 0.68.0, Bastion Connect: 1.9.0 (unverändert)

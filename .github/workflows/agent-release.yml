@@ -84,7 +84,7 @@ jobs:
           key="$RUNNER_TEMP/agent-release.pem"
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$AGENT_RELEASE_KEY" > "$key"
-          expected=$(sed -n 's:.*DefaultPublicKey = "\(.*\)";.*:\1:p' src/Bastion.Server/Updates/AgentSource.cs)
+          expected=$(sed -n 's:.*Base64 = "\(.*\)";.*:\1:p' src/Bastion.Shared/Extensions/ExtensionPackage.cs)
           ./scripts/sign-agent-package.sh "out/bastion-agent-$VERSION.zip" "$key" "$expected" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "signed=true" >> "$GITHUB_OUTPUT"
       - name: Release anlegen

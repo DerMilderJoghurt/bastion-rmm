@@ -23,6 +23,7 @@ public sealed class AgentConnectionService(
     RemoteDesktopHost remoteDesktop,
     AgentUpdater updater,
     AgentToolInstaller tools,
+    ExtensionInstaller extensions,
     AgentUninstaller uninstaller,
     Bastion.Agent.Actions.AgentActionRunner actions,
     Bastion.Agent.Channels.RemoteChannelHost channels,
@@ -139,7 +140,11 @@ public sealed class AgentConnectionService(
         {
             await ReportInventoryAsync(connection, ct);
         });
-        connection.On<ServerInfoDto>(nameof(IAgentHubClient.ServerInfo), info => updater.PinServerKey(info));
+        connection.On<ServerInfoDto>(nameof(IAgentHubClient.ServerInfo), info =>
+        {
+            updater.PinServerKey(info);
+            extensions.Apply(info.Extensions, ct);
+        });
         connection.On<RemoteDesktopRequest>(nameof(IAgentHubClient.StartRemoteDesktop), request => remoteDesktop.Start(request, ct));
         connection.On<UpdateOfferDto>(nameof(IAgentHubClient.OfferUpdate), offer => updater.Offer(offer));
         connection.On<IReadOnlyList<ToolOfferDto>>(nameof(IAgentHubClient.OfferTools), offers => tools.Offer(offers));

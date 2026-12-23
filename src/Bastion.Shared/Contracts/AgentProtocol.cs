@@ -31,6 +31,8 @@ public static class AgentProtocol
 
     /// <summary>Download eines Zusatzprogramms (<c>{0}</c> = Name, <c>{1}</c> = Runtime-ID).</summary>
     public const string ToolDownloadPathFormat = "/api/agent/tools/{0}/{1}";
+    /// <summary>Datei einer eingeschalteten Erweiterung, siehe <see cref="ExtensionOfferDto"/>.</summary>
+    public const string ExtensionDownloadPathFormat = "/api/agent/extensions/{0}";
 
     /// <summary>Wie oft der Agent einen Heartbeat sendet.</summary>
     public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(30);

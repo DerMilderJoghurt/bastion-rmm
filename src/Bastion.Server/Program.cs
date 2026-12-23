@@ -158,6 +158,7 @@ builder.Services.AddSingleton<OfficeVersions>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<OfficeVersions>());
 builder.Services.AddSingleton<AgentSource>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<AgentSource>());
+ExtensionSource.Register(builder.Services);
 builder.Services.AddSingleton<AgentUpdateOffers>();
 builder.Services.AddSingleton<AgentRollout>();
 builder.Services.AddHostedService<AgentScheduleService>();
@@ -212,6 +213,8 @@ await using (var scope = app.Services.CreateAsyncScope())
     await app.Services.GetRequiredService<Bastion.Server.RustDesk.RustDeskVersions>().LoadAsync(db);
     await app.Services.GetRequiredService<AgentReleases>().InitializeAsync(db, app.Logger);
     await app.Services.GetRequiredService<AgentSource>().LoadAsync(db);
+    await app.Services.GetRequiredService<ExtensionCatalog>().LoadAsync(db);
+    await app.Services.GetRequiredService<ExtensionSource>().LoadAsync(db);
     var rollout = app.Services.GetRequiredService<AgentRollout>();
     await rollout.LoadAsync(db);
     await rollout.ApplyAsync(db, scope.ServiceProvider.GetRequiredService<AuditLog>(), CancellationToken.None); // neuer Agent aus einem neuen Image

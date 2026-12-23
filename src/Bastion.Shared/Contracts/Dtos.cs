@@ -83,7 +83,7 @@ public sealed record GpuDto(string Name, string? Driver, long? MemoryBytes);
 /// <param name="Server">Windows Server (Rollen und Features abfragbar; ab 0.19.0).</param>
 /// <param name="Docker">Docker läuft (Socket /var/run/docker.sock vorhanden; ab 0.22.0).</param>
 /// <param name="Proxmox">Proxmox VE Host (pvesh vorhanden; ab 0.22.0).</param>
-/// <param name="AppUpdateList">Ausstehende Software-Updates aus winget, Chocolatey und Homebrew (ohne Windows-/Linux-System-Updates; ab 0.42.0).</param>
+/// <param name="AppUpdateList">Ausstehende Software-Updates aus winget, Homebrew und Erweiterungen (ohne Windows-/Linux-System-Updates; ab 0.42.0).</param>
 /// <param name="OsUpdateList">Ausstehende Windows-Updates (nur Windows; ab 0.44.0), null = noch nicht gesucht.</param>
 /// <param name="TerminalServer">Rolle „Remotedesktop-Sitzungshost“ installiert (ab 0.46.0).</param>
 /// <param name="FailedServices">Dienste mit Autostart, die mit einem Fehler beendet sind (ab Agent 0.54.0).</param>
@@ -91,6 +91,7 @@ public sealed record GpuDto(string Name, string? Driver, long? MemoryBytes);
 /// <param name="Firewall">Welche Firewall das System hat (<see cref="FirewallDto.Kind"/>, ab Agent 0.66.0), null = keine erkannt.</param>
 /// <param name="Office">Microsoft 365 bzw. Office auf Windows (ab Agent 0.67.0).</param>
 /// <param name="ProxmoxVersion">Version von Proxmox VE, z. B. 8.4.1 (ab Agent 0.67.0).</param>
+/// <param name="Extensions">Stand der Erweiterungen (ab Agent 0.69.0).</param>
 public sealed record AgentHealthDto(
     string? WindowsUpdate,
     bool? RebootPending,
@@ -110,7 +111,8 @@ public sealed record AgentHealthDto(
     bool? Desktop = null,
     string? Firewall = null,
     OfficeDto? Office = null,
-    string? ProxmoxVersion = null);
+    string? ProxmoxVersion = null,
+    IReadOnlyList<ExtensionStatusDto>? Extensions = null);
 
 /// <summary>Virenschutz und Verschlüsselung (nur Windows; ab Agent 0.54.0).</summary>
 /// <param name="BitLocker">BitLocker schützt das Systemlaufwerk; null = unbekannt.</param>
@@ -164,7 +166,26 @@ public sealed record DriveDto(string Name, string? Label, string? Format, long T
 
 /// <summary>Eckdaten des Servers, die der Agent beim Verbinden erhält.</summary>
 /// <param name="UpdatePublicKey">Öffentlicher Ed25519-Schlüssel (Base64), mit dem der Server Updates signiert.</param>
-public sealed record ServerInfoDto(string ServerVersion, string UpdatePublicKey);
+/// <param name="Extensions">Eingeschaltete Erweiterungen (ab 0.68.5). Kommt bei jeder Änderung neu, null = Server ohne Erweiterungen.</param>
+public sealed record ServerInfoDto(string ServerVersion, string UpdatePublicKey, IReadOnlyList<ExtensionOfferDto>? Extensions = null);
+
+/// <summary>Erweiterung, die der Agent beim Server holen und laden soll. Was hier fehlt, entfernt er wieder.</summary>
+public sealed record ExtensionOfferDto(string Id, string Version, string MinAgent, string Sha256);
+
+/// <summary>Stand einer Erweiterung auf dem Gerät.</summary>
+/// <param name="Version">Geladene Version der Erweiterung, null = nicht geladen, <paramref name="Error"/> nennt den Grund.</param>
+/// <param name="ToolVersion">Version der Paketverwaltung auf dem Gerät, null = nicht installiert.</param>
+/// <param name="SelfUpdatedUtc">Wann der Agent die Paketverwaltung zuletzt von sich aus aktualisiert hat.</param>
+public sealed record ExtensionStatusDto(string Id, string? Version, string? ToolVersion, string? Error = null, DateTimeOffset? SelfUpdatedUtc = null, string? SelfUpdatedFrom = null);
+
+/// <summary>Programm, zu dem eine Erweiterung ein Paket kennt.</summary>
+/// <param name="Source">Kurzname der Paketquelle.</param>
+/// <param name="App">Kennung des Programms in der Software-Liste.</param>
+/// <param name="Version">Neueste Version des Pakets.</param>
+/// <param name="Sure">Das Paket ist sicher dasselbe Programm.</param>
+/// <param name="Newer">Das Paket ist neuer als das installierte Programm.</param>
+/// <param name="Managed">Schon über diese Paketquelle installiert.</param>
+public sealed record PackageMatchDto(string Source, string App, string Package, string Name, string? Installed, string Version, bool Sure, bool Newer, bool Managed = false, string? Title = null);
 
 /// <summary>Auftrag, eine Fernwartungssitzung über das Relay aufzubauen.</summary>
 /// <param name="ViewOnly">Der Techniker sieht nur zu (ab 0.61.0 für den Text der Frage).</param>
@@ -311,10 +332,10 @@ public static class AgentActions
     public const string LocalUserAction = "users.action";
     /// <summary>Updates: zuletzt gesuchter Stand und laufender Auftrag. Output: JSON <see cref="UpdateStateDto"/>.</summary>
     public const string Updates = "updates.list";
-    /// <summary>Updates steuern: Args op (scan, install; unter Windows auch appscan, appinstall, appupgrade, appuninstall mit id "winget:…"/"choco:…", chocoinstall), ids (durch Komma getrennt, leer = alle verfügbaren).</summary>
+    /// <summary>Updates steuern: Args op (scan, install; unter Windows auch appscan, appinstall, appupgrade, appuninstall mit id "winget:…", wingetinstall, sourceinstall), ids (durch Komma getrennt, leer = alle verfügbaren).</summary>
     public const string UpdateAction = "updates.action";
 
-    /// <summary>Suche in winget bzw. Chocolatey: Args manager (winget, choco), q. Output: JSON-Liste von <see cref="AppVersionDto"/>.</summary>
+    /// <summary>Suche in einer Paketquelle: Args manager (z. B. winget), q. Output: JSON-Liste von <see cref="AppVersionDto"/>.</summary>
     public const string AppSearch = "apps.search";
     /// <summary>Verfügbare Versionen eines Pakets (ab 0.23.0). Args: manager, id.</summary>
     public const string AppVersions = "apps.versions";
@@ -403,15 +424,15 @@ public sealed record LocalUsersDto(string Mode, string? Domain, IReadOnlyList<Lo
 public sealed record UpdateDto(string Id, string Title, string? Kb, string? Category, string? Severity, long? SizeBytes, string Status,
     DateTimeOffset? Date, bool RebootRequired, string? Source = null, string? CurrentVersion = null, string? NewVersion = null, string? Reason = null);
 
-/// <summary>Anwendung aus winget oder Chocolatey für den Abgleich mit der Software-Liste (ab 0.22.0). Available leer = aktuell.</summary>
+/// <summary>Anwendung aus einer Paketquelle für den Abgleich mit der Software-Liste (ab 0.22.0). Available leer = aktuell.</summary>
 public sealed record AppVersionDto(string Name, string Id, string Version, string? Available, string Source, bool? Installed = null, string? Description = null, string? Note = null);
 
 /// <summary>
 /// Eintrag aus einer weiteren Update-Quelle (ab Agent 0.67.0): Docker-Images, Firmware, Dienste mit altem Stand, macOS, Apps ohne
 /// Homebrew, Store-Apps, BIOS und Treiber. Gehört nie zu „Alle installieren“.
 /// </summary>
-/// <param name="Source">macos, brewadopt, sparkle, docker, firmware, service, msproducts, store oder vendor.</param>
-/// <param name="Action">Was per Klick geht: install, adopt, restart, enable, trigger, scan oder setup; null = nur anzeigen.</param>
+/// <param name="Source">macos, brewadopt, sparkle, docker, firmware, service, msproducts, store, vendor oder without:… (Paketquelle aus einer Erweiterung).</param>
+/// <param name="Action">Was per Klick geht: install, adopt, takeover, restart, enable, trigger, scan oder setup; null = nur anzeigen.</param>
 /// <param name="Note">Erklärung für den Techniker, z. B. warum es nur eine Anzeige ist.</param>
 /// <param name="App">Kennung desselben Programms in der Software-Liste (Mac, ab Agent 0.67.1).</param>
 public sealed record ExtraUpdateDto(string Id, string Name, string Source, string? Version, string? Available, string? Action = null, string? Note = null, bool RebootRequired = false, string? App = null);
@@ -426,13 +447,14 @@ public sealed record OfficeDto(string Products, string Version, string? Channel,
 /// <param name="Extras">Weitere Quellen (ab Agent 0.67.0), null = älterer Agent oder noch nicht gesucht.</param>
 /// <param name="ExtraNotes">Quellen, die sich nicht prüfen ließen, mit Grund.</param>
 /// <param name="Compared">Kennungen aus der Software-Liste, deren neueste Version bekannt ist: aktuell, wenn kein Update dazu genannt ist (Mac, ab Agent 0.67.1).</param>
+/// <param name="Matches">Programme mit passendem Paket in einer Erweiterung (ab Agent 0.69.0).</param>
 /// <param name="Failures">Fehlgeschlagene Updates, die der Agent selbst eingespielt hat; der Server ergänzt die aus dem Verlauf (<see cref="FailedUpdates"/>).</param>
 public sealed record UpdateStateDto(DateTimeOffset? ScannedUtc, string? Source, IReadOnlyList<UpdateDto> Available, IReadOnlyList<UpdateDto> History,
     string? Job, int Progress, string? JobMessage, string? LastError, bool RebootPending, bool Supported,
     IReadOnlyList<AppVersionDto>? Apps = null, IReadOnlyList<string>? Managers = null, IReadOnlyList<string>? Installable = null,
     IReadOnlyList<InstallJobDto>? Installs = null, string? Output = null,
     IReadOnlyList<ExtraUpdateDto>? Extras = null, IReadOnlyList<string>? ExtraNotes = null, OfficeDto? Office = null, IReadOnlyList<string>? Compared = null,
-    IReadOnlyList<FailedUpdateDto>? Failures = null);
+    IReadOnlyList<FailedUpdateDto>? Failures = null, IReadOnlyList<PackageMatchDto>? Matches = null);
 
 /// <summary>
 /// Eine Installation, Aktualisierung oder Deinstallation aus dem Dialog „Software installieren“ (ab 0.23.0).

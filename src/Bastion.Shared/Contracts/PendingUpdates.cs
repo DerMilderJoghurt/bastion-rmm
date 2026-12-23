@@ -11,9 +11,9 @@ public static class PendingUpdates
     /// <summary>Höchstens so viele Windows-Updates gehen ins Inventar.</summary>
     public const int MaxSystem = 200;
 
-    /// <summary>Programme aus winget, Chocolatey, Homebrew, Snap, Flatpak und Microsoft AutoUpdate sowie Office mit neuerer Version, ohne Paketverwaltung des Systems.</summary>
+    /// <summary>Programme aus winget, Homebrew, Erweiterungen, Snap, Flatpak und Microsoft AutoUpdate sowie Office mit neuerer Version, ohne Paketverwaltung des Systems.</summary>
     public static List<AppVersionDto> Software(IEnumerable<AppVersionDto> apps)
-        => apps.Where(a => a.Source is "winget" or "choco" or "brew" or "cask" or "mau" or "snap" or "flatpak" or "office" && !string.IsNullOrEmpty(a.Available) && a.Available != a.Version)
+        => apps.Where(a => (a.Source is "winget" or "brew" or "cask" or "mau" or "snap" or "flatpak" or "office" || Extensions.ExtensionPackage.IsId(a.Source)) && !string.IsNullOrEmpty(a.Available) && a.Available != a.Version)
             .Select(a => a with { Description = null, Installed = null })
             .Take(MaxSoftware).ToList();
 

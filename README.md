@@ -129,13 +129,21 @@ Der Reiter „Firewall“ zeigt Zustand und Regeln (ab Agent 0.66.0): unter Wind
 
 ### Update-Quellen
 
-Neben Windows Update, apt, dnf, zypper, pacman, winget, Chocolatey und Homebrew kennt der Reiter „Updates“ (ab Agent 0.67.0) Snap, Flatpak, Microsoft AutoUpdate und Office. Unter „Weitere Quellen“ steht, was nur angezeigt oder einzeln per Klick ausgelöst wird (`Actions/ExtraUpdates.cs`). „Fehlgeschlagen“ zeigt 90 Tage lang, was seither nicht geklappt hat (`FailedUpdates.cs`).
+Neben Windows Update, apt, dnf, zypper, pacman, winget und Homebrew kennt der Reiter „Updates“ (ab Agent 0.67.0) Snap, Flatpak, Microsoft AutoUpdate und Office. Unter „Weitere Quellen“ steht, was nur angezeigt oder einzeln per Klick ausgelöst wird (`Actions/ExtraUpdates.cs`). „Fehlgeschlagen“ zeigt 90 Tage lang, was seither nicht geklappt hat (`FailedUpdates.cs`).
 
 - **Office**: Der Server ruft zweimal am Tag die neuesten Versionen je Kanal von `clients.config.office.net` ab und schickt dabei nichts über die Geräte mit (`Updates/OfficeVersions.cs`). Ohne diese Verbindung gilt kein Office als veraltet.
 - **Ende der Unterstützung**: Die Daten stehen fest in `Updates/OsSupport.cs` und werden mit neuen Versionen gepflegt.
 - **BIOS und Treiber**: Bastion liefert kein Herstellerwerkzeug mit. Dell Command | Update und HP Image Assistant lädt winget nach einem Klick auf „Einrichten“ direkt vom Hersteller, dessen Nutzungsbedingungen gelten. Für Lenovo lädt der Agent das freie Modul [LSUClient](https://github.com/jantari/LSUClient) (MIT) in einer festen, per Prüfsumme geprüften Fassung.
 - **Docker**: Der Agent vergleicht nur die Prüfsumme des Tags an der Registry und lädt kein Image. Private Registrys mit Anmeldung prüft er nicht.
 - **Mac**: Apps ohne Homebrew vergleicht der Agent mit dem Katalog auf `formulae.brew.sh`, Apps mit eigenem Updater (Sparkle) über deren Update-Liste, nur per https und nie ins interne Netz.
+
+### Erweiterungen
+
+Eine Erweiterung fügt Bastion eine weitere Paketquelle für Windows hinzu (ab Agent 0.69.0). Sie besteht aus einer Datei `….bastion-addon` mit Manifest und kompilierter Bibliothek, die `IPackageSource` umsetzt (`src/Bastion.Shared/Extensions/`). Server und Agent prüfen beide die Ed25519-Signatur des Herausgebers und nehmen nichts anderes an.
+
+- **Hinzufügen** unter **Einstellungen → Erweiterungen**, als Datei oder aus den Releases eines GitHub-Repositorys, auch eines privaten mit Lese-Token. Bastion sucht dort regelmäßig, spielt aber nur auf Klick etwas ein. Der Token liegt verschlüsselt in der Datenbank und geht nur an GitHub.
+- **Verteilen**: Eingeschaltete Erweiterungen holen sich die Agents vom eigenen Server. Beim Ausschalten entladen und löschen sie die Datei wieder.
+- **Speicherort**: `extensions` im Datenverzeichnis, bleibt also bei einem neuen Image erhalten. Passt eine Erweiterung nicht zur Version von Bastion, läuft sie nicht und die Seite nennt den Grund.
 
 ### URL im Agentennetz öffnen
 
@@ -370,7 +378,7 @@ openssl pkey -in agent-release.pem -pubout -outform DER | tail -c 32 | base64   
 
 1. Im Repository unter **Settings → Environments** die Umgebung `agent-release` anlegen, **Required reviewers** mit dem eigenen Konto einschalten und unter **Deployment branches** nur `main` erlauben.
 2. In dieser Umgebung das Secret `AGENT_RELEASE_KEY` mit dem ganzen Inhalt von `agent-release.pem` anlegen.
-3. Den öffentlichen Schlüssel als `DefaultPublicKey` in `src/Bastion.Server/Updates/AgentSource.cs` eintragen oder unter **Einstellungen → Agent-Version → Einstellen** hinterlegen.
+3. Den öffentlichen Schlüssel als `PublisherKey.Base64` in `src/Bastion.Shared/Extensions/ExtensionPackage.cs` eintragen oder unter **Einstellungen → Agent-Version → Einstellen** hinterlegen.
 4. `agent-release.pem` offline aufheben und vom Rechner löschen. Wer die Datei hat, kann Agents für alle Server anbieten, die dem Schlüssel vertrauen. Geht sie verloren, muss jeder Betreiber einen neuen öffentlichen Schlüssel eintragen.
 
 ## Lizenz

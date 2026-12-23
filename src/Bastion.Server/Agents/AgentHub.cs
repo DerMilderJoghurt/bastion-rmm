@@ -15,7 +15,6 @@ namespace Bastion.Server.Agents;
 public sealed class AgentHub(
     BastionDbContext db,
     AgentConnectionTracker tracker,
-    UpdateSigningKey updateKey,
     AgentUpdateOffers updateOffers,
     AgentToolCatalog toolCatalog,
     AuditLog audit,
@@ -27,6 +26,7 @@ public sealed class AgentHub(
     Bastion.Server.Remote.RemoteSessionStore remoteSessions,
     BitLockerKeys bitLocker,
     OfficeVersions office,
+    ExtensionCatalog extensions,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
 {
     private const int MaxText = 255;
@@ -52,7 +52,7 @@ public sealed class AgentHub(
             .SetProperty(a => a.ShutdownUtc, (DateTimeOffset?)null));
 
         logger.LogInformation("Agent {AgentId} verbunden von {Ip}", id, ip);
-        await Clients.Caller.ServerInfo(new ServerInfoDto(AppInfo.Version, updateKey.PublicKeyBase64));
+        await Clients.Caller.ServerInfo(extensions.ServerInfo);
 
         // Gerät wurde zum Entfernen vorgemerkt, während es offline war: jetzt deinstallieren.
         if (await db.Agents.AnyAsync(a => a.Id == id && a.RemovalRequestedUtc != null))
@@ -218,7 +218,7 @@ public sealed class AgentHub(
         // Zuletzt, damit der Agent-Status auch zeigt, was hier nicht zu speichern war.
         if (inventory.Health is { } health) await Part("Zustand", async () =>
         {
-            health = office.Apply(health);
+            health = office.Apply(extensions.Known(health));
             var stored = health.AppUpdateList is not null && health.OsUpdates is not null ? null
                 : await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.HealthJson).FirstOrDefaultAsync();
             health = PendingUpdates.KeepLast(health, HealthStore.Parse(stored));
@@ -228,6 +228,10 @@ public sealed class AgentHub(
                 RebootReasons = health.RebootReasons?.Take(8).Select(r => Clip(r, 64)).ToList(),
                 FailedServices = health.FailedServices?.Take(50).Select(s => Clip(s, 256)).ToList(),
                 Office = health.Office is { } o ? o with { Products = Clip(o.Products, 300), Version = Clip(o.Version, 32), Channel = ClipOrNull(o.Channel, 64), Architecture = ClipOrNull(o.Architecture, 8), Blocked = ClipOrNull(o.Blocked, 16) } : null,
+                Extensions = health.Extensions?.Take(ExtensionCatalog.Max).Select(e => e with
+                {
+                    Id = Clip(e.Id, 16), Version = ClipOrNull(e.Version, 16), ToolVersion = ClipOrNull(e.ToolVersion, 32), Error = ClipOrNull(e.Error, 300), SelfUpdatedFrom = ClipOrNull(e.SelfUpdatedFrom, 32),
+                }).ToList(),
                 ProxmoxVersion = ClipOrNull(health.ProxmoxVersion, 32),
                 Security = health.Security is { } sec ? sec with { Antivirus = (sec.Antivirus ?? []).Take(8).Select(a => a with { Name = Clip(a.Name, 100) }).ToList() } : null,
                 Problems = AgentProblems.WithFailed(health.Problems, failed, now).Take(10).Select(p => p with

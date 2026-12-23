@@ -31,7 +31,8 @@ public sealed partial class DetailsModel(
     AgentUpdateOffers offers,
     OfflineSettings offline,
     DeviceReturn deviceReturn,
-    OfficeVersions office) : PageModel
+    OfficeVersions office,
+    ExtensionCatalog extensions) : PageModel
 {
     // Rechte des Benutzers für dieses Gerät (Kunde des Standorts).
     /// <summary>Eigene Regel für das Agent-Fenster, nur mit dem Recht für die Einstellungen (ab 0.64.0).</summary>
@@ -512,6 +513,9 @@ public sealed partial class DetailsModel(
     }
 
     /// <summary>Tagesdetails als JSON für den Dialog beim Klick auf einen Tagesbalken.</summary>
+    /// <summary>Eingeschaltete Paketquellen aus Erweiterungen für die Skripte der Reiter „Software“ und „Updates“.</summary>
+    public string SourcesJson => System.Text.Json.JsonSerializer.Serialize(extensions.Sources, System.Text.Json.JsonSerializerOptions.Web);
+
     public string DayDetailsJson()
     {
         static string F(double v) => v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);

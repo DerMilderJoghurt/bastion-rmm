@@ -11,14 +11,15 @@ using Microsoft.Extensions.Options;
 namespace Bastion.Server.Pages;
 
 /// <summary>
-/// Ausstehende Software-Updates (ab 0.42.0): Programme aus winget, Chocolatey, Homebrew, Snap, Flatpak und Microsoft AutoUpdate sowie Office mit neuerer Version, über alle Geräte,
+/// Ausstehende Software-Updates (ab 0.42.0): Programme aus winget, Homebrew, Erweiterungen, Snap, Flatpak und Microsoft AutoUpdate sowie Office mit neuerer Version, über alle Geräte,
 /// die der Benutzer sehen darf. Die Liste kommt aus dem letzten Inventar der Geräte; installiert wird live über den Agent.
 /// Windows- und Linux-System-Updates gehören nicht dazu.
 /// </summary>
 public sealed partial class SoftwareUpdatesModel(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options,
-    UserAccess userAccess, AgentActionService actions, AuditLog audit) : PageModel
+    UserAccess userAccess, AgentActionService actions, AuditLog audit, Updates.ExtensionCatalog extensions) : PageModel
 {
     public const int MaxDevicesPerRun = 200;
+    public Updates.ExtensionCatalog Extensions => extensions;
 
     public IReadOnlyList<SoftwareUpdateList.Program> Programs { get; private set; } = [];
     public IReadOnlyList<(Guid Id, string Name)> CustomerList { get; private set; } = [];
@@ -35,15 +36,18 @@ public sealed partial class SoftwareUpdatesModel(BastionDbContext db, AgentConne
         return Page();
     }
 
-    [GeneratedRegex(@"^(winget|choco|brew|cask|snap|flatpak|mau|office):[A-Za-z0-9][A-Za-z0-9._+\-@/]{0,127}$")]
+    [GeneratedRegex(@"^([a-z][a-z0-9]{1,15}):[A-Za-z0-9][A-Za-z0-9._+\-@/]{0,127}$")]
     private static partial Regex PackagePattern();
+
+    private bool IsPackage(string? package) => package is not null && PackagePattern().Match(package) is { Success: true } m
+        && (m.Groups[1].Value is "winget" or "brew" or "cask" or "snap" or "flatpak" or "mau" or "office" || extensions.IsSource(m.Groups[1].Value));
 
     public sealed record RunResult(Guid Id, string Name, bool Ok, string Message, string? JobId = null);
 
     /// <summary>Startet die Aktualisierung eines Programms auf den gewählten Geräten (nur online und mit Recht software.install).</summary>
     public async Task<IActionResult> OnPostUpgradeAsync(string? package, string? name, string? ids, CancellationToken ct)
     {
-        if (package is null || !PackagePattern().IsMatch(package)) return BadRequest();
+        if (package is null || !IsPackage(package)) return BadRequest();
         var wanted = (ids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).Distinct().ToList();
         if (wanted.Count == 0 || wanted.Count > MaxDevicesPerRun) return BadRequest();
@@ -89,7 +93,7 @@ public sealed partial class SoftwareUpdatesModel(BastionDbContext db, AgentConne
     /// </summary>
     public async Task<IActionResult> OnGetProgressAsync(string? package, string? jobs, CancellationToken ct)
     {
-        if (package is null || !PackagePattern().IsMatch(package)) return BadRequest();
+        if (package is null || !IsPackage(package)) return BadRequest();
         var wanted = new Dictionary<Guid, string>();
         foreach (var part in (jobs ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
         {

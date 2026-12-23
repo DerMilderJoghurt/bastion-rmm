@@ -1,13 +1,14 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
+using Bastion.Extensions;
 using Bastion.Shared.Contracts;
 using Microsoft.Extensions.Logging;
 
 namespace Bastion.Agent.Actions;
 
 /// <summary>
-/// Anwendungs-Updates unter Windows über winget und Chocolatey (ab 0.22.0); Linux und macOS siehe <see cref="UnixPackages"/>.
+/// Anwendungs-Updates unter Windows über winget (ab 0.22.0) und Erweiterungen (<see cref="PackageSources"/>, ab 0.69.0); Linux und macOS siehe <see cref="UnixPackages"/>.
 /// Der Agent läuft als SYSTEM: winget wird direkt aus dem App-Installer-Paket gestartet und sieht nur maschinenweite Installationen.
 /// </summary>
 /// <summary>Ein Paket-Befehl: Programm, Argumente, Werkzeugname für Meldungen und welche Exit-Codes Erfolg bedeuten.</summary>
@@ -37,14 +38,6 @@ public static partial class AppManagers
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    public static string? ChocoPath()
-    {
-        if (!OperatingSystem.IsWindows()) return null;
-        var root = Environment.GetEnvironmentVariable("ChocolateyInstall") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "chocolatey");
-        var exe = Path.Combine(root, "bin", "choco.exe");
-        return File.Exists(exe) ? exe : null;
-    }
-
     /// <summary>Updates, die winget zeigt, aber nicht einspielen kann.</summary>
     internal static UpdateNotes Notes { get; } = new(Path.Combine(AgentPaths.DefaultDataDirectory(), "winget-notes.json"));
 
@@ -60,12 +53,11 @@ public static partial class AppManagers
             if (code == 0 || output.Contains("---")) apps.AddRange(Notes.Apply(ParseWingetTable(output).Where(a => a.Source == "winget")));
             else logger.LogInformation("winget list meldet {Code}", code);
         }
-        if (ChocoPath() is { } choco)
+        foreach (var source in PackageSources.Active.Where(s => s.IsInstalled))
         {
-            managers.Add("choco");
-            var (_, installed) = await RunAsync(choco, ["list", "-r", "--no-progress"], TimeSpan.FromMinutes(3));
-            var (_, outdated) = await RunAsync(choco, ["outdated", "-r", "--no-progress"], TimeSpan.FromMinutes(5));
-            apps.AddRange(ParseChoco(installed, outdated));
+            managers.Add(source.Id);
+            try { apps.AddRange(await source.ListAsync()); }
+            catch (Exception ex) { logger.LogWarning("{Source}: Pakete nicht gelesen: {Message}", source.Manifest.Name, ex.Message); }
         }
         return (apps, managers);
     }
@@ -106,23 +98,13 @@ public static partial class AppManagers
         return list;
     }
 
-    /// <summary>„choco list -r“ (name|version) und „choco outdated -r“ (name|aktuell|verfügbar|angeheftet).</summary>
-    internal static List<AppVersionDto> ParseChoco(string installed, string outdated)
-    {
-        var upd = outdated.Replace("\r", "").Split('\n').Select(l => l.Split('|')).Where(f => f.Length >= 3 && PackageId().IsMatch(f[0]))
-            .GroupBy(f => f[0], StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First()[2], StringComparer.OrdinalIgnoreCase);
-        return installed.Replace("\r", "").Split('\n').Select(l => l.Split('|')).Where(f => f.Length >= 2 && PackageId().IsMatch(f[0]))
-            .Where(f => !f[0].Equals("chocolatey", StringComparison.OrdinalIgnoreCase) || upd.ContainsKey(f[0]))
-            .Select(f => new AppVersionDto(f[0], f[0], f[1], upd.GetValueOrDefault(f[0]), "choco")).ToList();
-    }
-
     /// <summary>Microsoft 365 bzw. Office (ab 0.67.0). Ob es veraltet ist, entscheidet der Server, der die neuesten Versionen je Kanal kennt.</summary>
     public const string OfficeId = "office:c2r";
 
     public static bool ValidId(string id) => id == OfficeId || id.Split(':', 2) is [var m, var p]
-        && (m is "winget" or "choco" && PackageId().IsMatch(p) || UnixPackages.Names.Contains(m) && UnixPackages.ValidName(p));
+        && (m == "winget" && PackageId().IsMatch(p) || PackageSources.Find(m) is not null && ExtensionPackage.IsPackage(p) || UnixPackages.Names.Contains(m) && UnixPackages.ValidName(p));
 
-    /// <summary>Suche in winget bzw. Chocolatey (höchstens 40 Treffer).</summary>
+    /// <summary>Suche in winget bzw. einer Erweiterung (höchstens 40 Treffer).</summary>
     public static async Task<AgentActionResult> SearchAsync(IReadOnlyDictionary<string, string> args)
     {
         var manager = args.GetValueOrDefault("manager") ?? "";
@@ -136,12 +118,10 @@ public static partial class AppManagers
             var (_, output) = await RunAsync(winget, ["search", q, "--source", "winget", "--count", "40", "--accept-source-agreements", "--disable-interactivity"], TimeSpan.FromSeconds(38));
             hits = ParseWingetTable(output).Select(a => a with { Available = null, Source = "winget" }).ToList();
         }
-        else if (manager == "choco")
+        else if (PackageSources.Find(manager) is { } source)
         {
-            if (ChocoPath() is not { } choco) return new AgentActionResult(false, "Chocolatey ist auf diesem Gerät nicht installiert.");
-            var (_, output) = await RunAsync(choco, ["search", q, "-r", "--page-size", "40", "--no-progress"], TimeSpan.FromSeconds(38));
-            hits = output.Replace("\r", "").Split('\n').Select(l => l.Split('|')).Where(f => f.Length >= 2 && PackageId().IsMatch(f[0]))
-                .Take(40).Select(f => new AppVersionDto(f[0], f[0], f[1], null, "choco")).ToList();
+            if (!source.IsInstalled) return new AgentActionResult(false, $"{source.Manifest.Name} ist auf diesem Gerät nicht installiert.");
+            hits = await source.SearchAsync(q);
         }
         else return new AgentActionResult(false, "Unbekannte Quelle.");
         return new AgentActionResult(true, $"{hits.Count} Treffer", System.Text.Json.JsonSerializer.Serialize(hits, System.Text.Json.JsonSerializerOptions.Web));
@@ -156,7 +136,7 @@ public static partial class AppManagers
     {
         if (!OperatingSystem.IsWindows()) return UnixPackages.Installable();
         var list = new List<string>();
-        if (ChocoPath() is null) list.Add("choco");
+        list.AddRange(PackageSources.Active.Where(s => !s.IsInstalled).Select(s => s.Id));
         // winget (App Installer) läuft ab Windows 10 1809 bzw. Server 2019 (Build 17763).
         if (WingetPath() is null && Environment.OSVersion.Version.Build >= 17763) list.Add("winget");
         return list;
@@ -197,19 +177,7 @@ public static partial class AppManagers
         return r.ExitCode == 0 && WingetPath() is not null ? null : "winget ließ sich nicht installieren: " + (r.Error.Length > 0 ? r.Error : LastLine(r.Output));
     }
 
-    /// <summary>Chocolatey über das offizielle Installationsskript einrichten.</summary>
-    public static async Task<string?> InstallChocolateyAsync()
-    {
-        const string script = """
-            Set-ExecutionPolicy Bypass -Scope Process -Force
-            [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072
-            Invoke-Expression ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
-            """;
-        var r = await PowerShellRunner.RunAsync(script, timeout: TimeSpan.FromMinutes(15));
-        return r.ExitCode == 0 && ChocoPath() is not null ? null : "Chocolatey ließ sich nicht installieren: " + (r.Error.Length > 0 ? r.Error : LastLine(r.Output));
-    }
-
-    /// <summary>Eine Anwendung aktualisieren; id = "winget:Paket.Id" oder "choco:paket". Gibt die Fehlermeldung zurück oder null.</summary>
+    /// <summary>Eine Anwendung aktualisieren; id = "winget:Paket.Id". Gibt die Fehlermeldung zurück oder null.</summary>
     private static async Task<string?> RunPackageAsync(string id, string verb, OutputLog? log = null)
     {
         if (id == OfficeId) return verb == "upgrade" ? await OfficeUpdate.RunAsync(line => log?.Line(line)) : "Office kann Bastion nur aktualisieren.";
@@ -261,7 +229,7 @@ public static partial class AppManagers
         var (manager, package) = id.Split(':', 2) is [var m, var p] ? (m, p) : ("", "");
         if (!ValidVersion(version)) return (null, "Ungültige Version.");
         if (SplitArguments(extra) is not { } more) return (null, "Die weiteren Parameter enthalten unerlaubte Zeichen oder ein offenes Anführungszeichen.");
-        if (more.Length > 0 && (verb != "install" || manager is not ("winget" or "choco"))) return (null, "Weitere Parameter gibt es nur beim Installieren mit winget und Chocolatey.");
+        if (more.Length > 0 && (verb != "install" || manager != "winget" && PackageSources.Find(manager) is null)) return (null, "Weitere Parameter gibt es nur beim Installieren unter Windows.");
         if (UnixPackages.Names.Contains(manager)) return await UnixPackages.CommandAsync(manager, package, verb, version);
         if (!PackageId().IsMatch(package)) return (null, "Ungültige Kennung.");
         var ver = string.IsNullOrEmpty(version) || verb == "uninstall" ? [] : new[] { "--version", version };
@@ -275,25 +243,20 @@ public static partial class AppManagers
             return (new PackageCommand(user ? "winget" : winget, args, "winget",
                 c => c is 0 or unchecked((int)0x8A150109) or unchecked((int)0x8A15010B) || verb == "install" && c == WingetUpgrade.NotApplicable), null);
         }
-        if (manager == "choco")
-        {
-            if (ChocoPath() is not { } choco) return (null, "Chocolatey ist nicht installiert.");
-            return (new PackageCommand(choco, ChocoInstall(verb, package, ver, more), "choco", c => c is 0 or 1641 or 3010), null);
-        }
+        if (PackageSources.Find(manager) is { } source)
+            return !source.IsInstalled ? (null, $"{source.Manifest.Name} ist nicht installiert.")
+                : source.Command(verb, package, verb == "uninstall" || string.IsNullOrEmpty(version) ? null : version, more) is { } command ? (command, null) : (null, "Das unterstützt diese Paketquelle nicht.");
         return (null, "Unbekannte Quelle.");
     }
 
     // Diese Parameter stehen auch als Hinweis im Dialog „Software installieren“ (apps.js, Always). Doppelt lehnt winget sie ab.
-    private static readonly string[] WingetAlways = ["--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"], ChocoAlways = ["-y", "--no-progress"];
+    private static readonly string[] WingetAlways = ["--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"];
 
     internal static string[] WingetInstall(string verb, string package, string[] version, bool user, string[] extra)
     {
         string[] scope = extra.Any(a => a == "--scope" || a.StartsWith("--scope=", StringComparison.Ordinal)) ? [] : ["--scope", user ? "user" : "machine"];
         return [verb, "--id", package, "--exact", .. version, .. WingetAlways, .. scope, .. extra.Where(a => a is not "-h" && !WingetAlways.Contains(a))];
     }
-
-    internal static string[] ChocoInstall(string verb, string package, string[] version, string[] extra)
-        => [verb, package, .. version, .. ChocoAlways, .. extra.Where(a => a is not ("--yes" or "--confirm") && !ChocoAlways.Contains(a))];
 
     /// <summary>Teilt an Leerzeichen, "…" hält zusammen. null bei Zeichen, die cmd auswertet (winget läuft beim Benutzer über cmd), oder offenem Anführungszeichen.</summary>
     internal static string[]? SplitArguments(string? text)
@@ -325,12 +288,7 @@ public static partial class AppManagers
             var (_, output) = await RunAsync(winget, ["show", "--id", id, "--exact", "--versions", "--accept-source-agreements", "--disable-interactivity"], TimeSpan.FromSeconds(38));
             list = ParseWingetVersions(output);
         }
-        else if (manager == "choco" && ChocoPath() is { } choco)
-        {
-            var (_, output) = await RunAsync(choco, ["search", id, "--exact", "--all-versions", "-r"], TimeSpan.FromSeconds(38));
-            list = output.Replace("\r", "").Split('\n').Select(l => l.Split('|')).Where(f => f.Length >= 2 && f[0].Equals(id, StringComparison.OrdinalIgnoreCase) && VersionPattern().IsMatch(f[1]))
-                .Select(f => f[1]).ToList();
-        }
+        else if (PackageSources.Find(manager) is { IsInstalled: true } source) list = [.. (await source.VersionsAsync(id)).Where(v => VersionPattern().IsMatch(v))];
         else if (UnixPackages.Names.Contains(manager)) list = await UnixPackages.VersionsAsync(manager, id);
         list = list.Distinct().Take(50).ToList();
         return new AgentActionResult(true, $"{list.Count} Versionen", System.Text.Json.JsonSerializer.Serialize(list));
@@ -346,7 +304,7 @@ public static partial class AppManagers
 
     private static string LastLine(string s) => s.Replace("\r", "").Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "";
 
-    private static async Task<(int Code, string Output)> RunAsync(string file, string[] args, TimeSpan timeout, IReadOnlyDictionary<string, string>? env = null, OutputLog? log = null)
+    internal static async Task<(int Code, string Output)> RunAsync(string file, string[] args, TimeSpan timeout, IReadOnlyDictionary<string, string>? env = null, OutputLog? log = null)
     {
         try
         {

@@ -1,0 +1,151 @@
+@page "/settings/extensions"
+@using Bastion.Server.Updates
+@model Bastion.Server.Pages.Settings.ExtensionsModel
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Erweiterungen";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    string Time(DateTimeOffset t) => t.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
+    const string close = "M6 6l12 12M18 6L6 18", box = "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5";
+    var source = Model.Source;
+}
+<div class="page-head"><div><h1>Erweiterungen</h1>
+    <p class="summary">Eine Erweiterung fügt Bastion eine weitere Paketquelle hinzu. Angenommen wird nur, was der Herausgeber von Bastion signiert hat.</p></div>
+    <button type="button" class="button" data-ext-upload>@Html.Raw(Ico("M12 19V7M7 12l5-5 5 5M4 21h16")) Erweiterung hochladen</button></div>
+
+@if (Model.Message is not null) { <div class="notice @(Model.MessageBad ? "error-box" : "info")" data-toast="@(Model.MessageBad ? "error" : "ok")">@Model.Message</div> }
+
+@if (Model.All.Count == 0)
+{
+    <section class="card block"><div class="ext-empty">@Html.Raw(Ico("M9 4h6v4a2 2 0 1 0 0 4v0h5v8H4v-8h3a2 2 0 1 0 2-4z"))
+        <strong>Keine Erweiterung vorhanden</strong>
+        <span class="muted">Bastion arbeitet ohne Erweiterung mit Windows Update, Winget und den übrigen Quellen.</span></div></section>
+}
+@foreach (var e in Model.All)
+{
+    var m = e.Package?.Manifest;
+    var (style, state) = e.Problem is not null ? ("bad", "Läuft nicht") : e.State.Enabled ? ("ok", "Ein") : ("outline", "Aus");
+    <section class="card block">
+        <div class="ext-card">
+            <div class="ext-icon">@Html.Raw(Ico(m?.Icon ?? box))</div>
+            <div class="ext-body">
+                <h2 class="block-title">@e.State.Name <span class="badge @style">@state</span></h2>
+                @if (e.Problem is not null) { <div class="notice error-box"><strong>Diese Erweiterung läuft gerade nicht.</strong> @e.Problem Die Geräte nutzen sie so lange nicht.</div> }
+                @if (m is not null) { <p class="muted">@m.Description</p> }
+                <dl class="ext-facts">
+                    <dt>Version</dt><dd>@e.State.Version@if (Model.Offer is { } newer && newer.Id == e.State.Id) { <text> <span class="badge info">@newer.Version verfügbar</span></text> }</dd>
+                    <dt>Signatur</dt><dd>@if (m is not null) { <span class="badge ok">Gültig</span> } else { <span class="badge bad">Nicht geprüft</span> }</dd>
+                    <dt>@(e.State.Repository is null ? "Hochgeladen" : "Eingespielt")</dt><dd>@Time(e.State.AddedUtc)@(e.State.AddedBy is { } by ? $", {by}" : "")@(e.State.Repository is { } from ? $", von {from}" : "")</dd>
+                    @if (m?.Notice is { } n && (e.State.ConfirmedUtc is not null || n.Links is { Count: > 0 }))
+                    {
+                        <dt>Bedingungen</dt><dd>@(e.State.ConfirmedUtc is { } at ? $"Bestätigt am {Time(at)} von {e.State.ConfirmedBy}" : "Noch nicht bestätigt")@foreach (var l in n.Links ?? []) { <text> · <a href="@l.Url" target="_blank" rel="noopener noreferrer">@l.Text</a></text> }</dd>
+                    }
+                </dl>
+            </div>
+            <div class="ext-actions">
+                @if (e.State.Enabled)
+                {
+                    <form method="post" asp-page-handler="Switch" data-ask="@e.State.Name ausschalten? Die Geräte bieten die Paketquelle dann nicht mehr an. Was darüber installiert wurde, bleibt." data-ask-ok="Ausschalten"><input type="hidden" name="extension" value="@e.State.Id" /><input type="hidden" name="on" value="false" /><button type="submit" class="button secondary">Ausschalten</button></form>
+                }
+                else if (m?.Notice is not null && e.Problem is null)
+                {
+                    <button type="button" class="button" data-ext-open="notice-@e.State.Id">Einschalten …</button>
+                }
+                else if (e.Problem is null)
+                {
+                    <form method="post" asp-page-handler="Switch"><input type="hidden" name="extension" value="@e.State.Id" /><input type="hidden" name="on" value="true" /><button type="submit" class="button">Einschalten</button></form>
+                }
+                <form method="post" asp-page-handler="Remove" data-ask="@e.State.Name aus Bastion entfernen? Was auf den Geräten installiert ist, bleibt dort." data-ask-ok="Entfernen" data-ask-danger><input type="hidden" name="extension" value="@e.State.Id" /><button type="submit" class="button danger-outline">Entfernen</button></form>
+            </div>
+        </div>
+    </section>
+    @if (m?.Notice is { } notice && !e.State.Enabled)
+    {
+        <dialog class="modal wide" id="notice-@e.State.Id" aria-labelledby="notice-title-@e.State.Id">
+            <form method="post" asp-page-handler="Switch" class="modal-body">
+                <div class="modal-head"><h2 id="notice-title-@e.State.Id">@e.State.Name einschalten?</h2><button type="button" class="icon-button" data-close aria-label="Schließen">@Html.Raw(Ico(close))</button></div>
+                <div class="notice warn-box"><strong>@notice.Title</strong> @notice.Text</div>
+                @if (notice.More is not null) { <p>@notice.More</p> }
+                @if (notice.Links is { Count: > 0 } links) { <p>@for (var i = 0; i < links.Count; i++) { <text>@(i > 0 ? " · " : "")<a href="@links[i].Url" target="_blank" rel="noopener noreferrer">@links[i].Text</a></text> }</p> }
+                <input type="hidden" name="extension" value="@e.State.Id" /><input type="hidden" name="on" value="true" />
+                <label class="check"><input type="checkbox" name="confirmed" value="true" required /> @notice.Confirm</label>
+                <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button">Einschalten</button></div>
+            </form>
+        </dialog>
+    }
+}
+
+<section class="card block av-source">
+    <div>
+        <h2 class="block-title">Von GitHub holen @if (source is not null) { <span class="badge @(source.LastError is null ? "ok" : "bad")">@(source.LastError is null ? "An" : "Fehler")</span> }</h2>
+        @if (source is null)
+        {
+            <p class="muted">Hinterleg die Adresse eines GitHub-Repositorys, dann sucht Bastion dort nach der Erweiterung und nach neuen Fassungen. Eingespielt wird nur, wenn du es anklickst. Das Repository darf auch privat sein.</p>
+        }
+        else
+        {
+            <p class="muted">Bastion sucht @(char.ToLower(AgentSourceSettings.Intervals.First(i => i.Hours == source.IntervalHours).Label[0]) + AgentSourceSettings.Intervals.First(i => i.Hours == source.IntervalHours).Label[1..]) in den Releases von <a href="https://github.com/@source.Repository/releases" target="_blank" rel="noopener noreferrer">github.com/@source.Repository</a>@(source.HasToken ? " mit dem hinterlegten Token" : "") und spielt nichts von selbst ein.</p>
+            @if (source.LastError is not null) { <p class="av-error">@source.LastError</p> }
+            @if (Model.Offer is { } offer) { <p><strong>@offer.Name @offer.Version</strong> ist verfügbar@(Model.All.FirstOrDefault(x => x.State.Id == offer.Id) is { } current ? $", vorhanden ist {current.State.Version}" : "").</p> }
+            else if (source.LastError is null && source.LastCheckUtc is not null) { <p>Keine neuere Fassung verfügbar.</p> }
+            @if (source.LastCheckUtc is { } last) { <p class="muted fine">Zuletzt gesucht @Time(last)</p> }
+        }
+    </div>
+    <div class="av-source-actions">
+        @if (Model.Offer is { } install) { <form method="post" asp-page-handler="Install"><button type="submit" class="button">@install.Version einspielen</button></form> }
+        <button type="button" class="button secondary" data-ext-open="ext-source">@(source is null ? "Adresse hinterlegen" : "Einstellen")</button>
+        @if (source is not null) { <form method="post" asp-page-handler="Search"><button type="submit" class="button secondary">Jetzt suchen</button></form> }
+    </div>
+</section>
+
+@foreach (var e in Model.All.Where(e => e.Active))
+{
+    var rows = Model.Devices[e.State.Id];
+    <section class="card tokens-card">
+        <h2 class="block-title ui-customers-title">Geräte mit @e.State.Name</h2>
+        <div class="table-scroll"><table class="devices live-table">
+            <thead><tr><th>Gerät</th><th>Kunde</th><th>Erweiterung</th><th>@e.State.Name</th><th>Selbst-Update</th></tr></thead>
+            <tbody>
+                @foreach (var d in rows)
+                {
+                    <tr><td class="host"><a href="/devices/@d.Id"><strong>@d.Name</strong></a></td><td>@(d.Customer ?? "Nicht zugeordnet")</td>
+                        <td class="@(char.IsDigit(d.Extension[0]) ? "mono" : "muted")">@d.Extension</td><td class="mono">@(d.Tool ?? "—")</td>
+                        <td><span class="badge @d.Style">@d.State</span>@if (d.Hint is not null) { <span class="inf-below">@d.Hint</span> }</td></tr>
+                }
+                @if (rows.Count == 0) { <tr><td colspan="5" class="muted">Keine Windows-Geräte vorhanden.</td></tr> }
+            </tbody>
+        </table></div>
+    </section>
+}
+
+<dialog class="modal wide" id="ext-source" aria-labelledby="ext-source-title">
+    <form method="post" asp-page-handler="Source" class="modal-body" autocomplete="off">
+        <div class="modal-head"><h2 id="ext-source-title">Von GitHub holen</h2><button type="button" class="icon-button" data-close aria-label="Schließen">@Html.Raw(Ico(close))</button></div>
+        <label class="field">Adresse des Repositorys<input type="text" name="repository" value="@(source is null ? "" : "https://github.com/" + source.Repository)" placeholder="https://github.com/name/repository" autocomplete="off" spellcheck="false" required /></label>
+        <label class="field">Zugriffstoken (nur bei einem privaten Repository)<input type="password" name="token" autocomplete="new-password" spellcheck="false" placeholder="@(source?.HasToken == true ? "Hinterlegt, leer lassen zum Behalten" : "github_pat_…")" /></label>
+        @if (source?.HasToken == true) { <label class="check"><input type="checkbox" name="removeToken" value="true" /> Hinterlegten Token löschen</label> }
+        <p class="muted fine">Am besten ein „Fine-grained token“ nur für dieses Repository mit dem Recht „Contents: Read-only“. Bastion speichert ihn verschlüsselt, zeigt ihn nicht mehr an und schickt ihn nur an GitHub.</p>
+        <label class="field">Suchen<select name="interval">
+            @foreach (var (hours, label) in AgentSourceSettings.Intervals) { <option value="@hours" selected="@(hours == (source?.IntervalHours ?? 24))">@label</option> }
+        </select></label>
+        <div class="modal-actions">
+            @if (source is not null) { <button type="submit" class="button danger-outline" form="ext-source-remove">Adresse entfernen</button> }
+            <button type="button" class="button secondary" data-close>Abbrechen</button>
+            <button type="submit" class="button">Speichern und suchen</button>
+        </div>
+    </form>
+</dialog>
+@if (source is not null) { <form method="post" asp-page-handler="RemoveSource" id="ext-source-remove"></form> }
+
+<dialog class="modal wide" data-ext-upload-dialog aria-labelledby="ext-upload-title">
+    <form class="modal-body" data-ext-upload-form>
+        <div class="modal-head"><h2 id="ext-upload-title">Erweiterung hochladen</h2><button type="button" class="icon-button" data-close aria-label="Schließen">@Html.Raw(Ico(close))</button></div>
+        <label class="field">Datei (….bastion-addon)<input type="file" name="file" accept=".bastion-addon" required /></label>
+        <ul class="ext-check" data-ext-result hidden></ul>
+        <p data-ext-about hidden></p>
+        <div class="notice error-box" data-ext-refused role="alert" hidden>Bastion hat die Datei abgelehnt. Es wurde nichts gespeichert und nichts an die Geräte geschickt.</div>
+        <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button" disabled>Hinzufügen</button></div>
+    </form>
+</dialog>
+@Html.AntiForgeryToken()
+<script src="~/js/extensions.js" asp-append-version="true"></script>

@@ -13,7 +13,7 @@ public sealed record CockpitLayout(IReadOnlyList<string> Tiles, IReadOnlyList<st
     public static readonly IReadOnlyList<(string Key, string Title, string Description)> AllSections =
     [
         ("updates", "Leiste „Updates ausstehend“", "Offene System- und Anwendungs-Updates, ganz oben"),
-        ("software-updates", "Leiste „Software-Updates ausstehend“", "Offene Updates aus winget, Chocolatey und Homebrew, ganz oben"),
+        ("software-updates", "Leiste „Software-Updates ausstehend“", "Offene Updates aus winget, Homebrew und weiteren Paketquellen, ganz oben"),
         ("heartbeats", "Verlauf der Online-Geräte", "Diagramm der letzten 24 Stunden"),
         ("status", "Status-Verteilung", "Ring mit online, offline und heruntergefahren"),
     ];

@@ -8,7 +8,9 @@
     const $ = s => dialog.querySelector(s);
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; };
     const toast = (text, ok) => window.bastionToast(text, ok ? 'ok' : 'error', ok ? 5000 : 8000);
-    const Names = { winget: 'Winget', choco: 'Chocolatey', apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', brew: 'Homebrew', cask: 'Homebrew-Apps', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', office: 'Office' };
+    // Paketquellen aus Erweiterungen (ab 0.68.5).
+    const Sources = window.bastionSources || [];
+    const Names = { winget: 'Winget', ...Object.fromEntries(Sources.map(s => [s.id, s.name])), apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', brew: 'Homebrew', cask: 'Homebrew-Apps', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', office: 'Office' };
     let state = null, tab = null, timer = null, searchTimer = null, searchSeq = 0, lastError = null, detail = null;
     const host = dialog.dataset.host || '';
     const seen = new Map();      // Installations-ID → zuletzt gesehener Status (für die Benachrichtigung am Ende)
@@ -47,7 +49,7 @@
         const busy = !!state.job;
         const q = $('[data-apps-q]');
         q.disabled = !tab;
-        q.placeholder = tab ? `${Names[tab]} durchsuchen … (mindestens 2 Zeichen)` : 'Weder winget noch Chocolatey ist auf dem Gerät vorhanden.';
+        q.placeholder = tab ? `${Names[tab]} durchsuchen … (mindestens 2 Zeichen)` : 'Auf dem Gerät ist keine Paketverwaltung vorhanden.';
         $('[data-apps-hint]').hidden = !tab;
         renderInstallable(managers, busy);
         const job = $('[data-apps-job]');
@@ -129,13 +131,13 @@
 
     // ---- Detailansicht vor dem Installieren: Version und Konto ----
     const RunAsHint = {
-        system: 'Läuft im Dienstkonto mit vollen Rechten. Standard, passt für die meisten Pakete (winget und Chocolatey installieren maschinenweit).',
+        system: 'Läuft im Dienstkonto mit vollen Rechten. Standard, passt für die meisten Pakete (sie werden maschinenweit installiert).',
         user: 'Läuft als der am Bildschirm angemeldete Benutzer und installiert nur für ihn (winget „--scope user“). Nötig für Pakete, die es nur pro Benutzer gibt.',
     };
     // Was der Agent bei jedem Aufruf selbst setzt (AppManagers.CommandAsync).
     const Always = {
         winget: user => ['--silent', '--accept-source-agreements', '--accept-package-agreements', '--disable-interactivity', `--scope ${user ? 'user' : 'machine'}`],
-        choco: () => ['-y', '--no-progress'],
+        ...Object.fromEntries(Sources.filter(s => s.always.length).map(s => [s.id, () => s.always])),
     };
     function fixedHint() {
         const list = Always[detail.manager]($('[data-apps-runas]').value === 'user');
@@ -180,8 +182,7 @@
     const ManagerInfo = {
         winget: ['wingetinstall', 'Paketverwaltung von Microsoft (App Installer), wird aus dem offiziellen Release auf GitHub installiert.',
             'winget auf diesem Gerät installieren? Das Paket kommt aus dem offiziellen Release von microsoft/winget-cli auf GitHub.'],
-        choco: ['chocoinstall', 'Wird über das offizielle Skript von community.chocolatey.org installiert.',
-            'Chocolatey auf diesem Gerät installieren? Das Skript kommt von community.chocolatey.org.'],
+        ...Object.fromEntries(Sources.map(s => [s.id, ['sourceinstall', s.setupHint || 'Paketquelle aus einer Erweiterung.', `${s.name} auf diesem Gerät installieren? ${s.setupHint || ''}`]])),
         brew: ['brewinstall', 'Paketverwaltung für macOS, wird über das offizielle Installationspaket (.pkg) von GitHub installiert. Besitzer wird der angemeldete Benutzer.',
             'Homebrew auf diesem Mac installieren? Das Paket kommt aus dem offiziellen Release von Homebrew/brew auf GitHub.'],
     };
@@ -193,7 +194,7 @@
         b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>';
         b.append(small ? ' ' + Names[m] : ' Jetzt installieren');
         b.disabled = busy;
-        b.addEventListener('click', () => run(op, null, question));
+        b.addEventListener('click', () => run(op, null, question, m));
         return b;
     }
     function renderInstallable(managers, busy) {
@@ -201,7 +202,7 @@
         const missing = $('[data-apps-missing]');
         missing.hidden = !(managers.length === 0 && state.supported && !(busy && state.job === 'appscan'));
         if (!missing.hidden) {
-            const need = os === 'windows' ? 'winget oder Chocolatey' : os === 'macos' || os === 'osx' ? 'Homebrew' : 'apt, dnf, zypper oder pacman';
+            const need = os === 'windows' ? ['winget', ...Sources.map(s => s.name)].join(' oder ') : os === 'macos' || os === 'osx' ? 'Homebrew' : 'apt, dnf, zypper oder pacman';
             $('[data-apps-missing-text]').textContent = `Damit Bastion Software installieren und aktualisieren kann, braucht das Gerät ${need}. `
                 + (installable.length ? 'Folgendes lässt sich hier nachinstallieren:' : 'Auf diesem Gerät lässt sich gerade nichts davon nachinstallieren.');
             $('[data-apps-missing-list]').replaceChildren(...installable.map(m => {
@@ -250,9 +251,9 @@
         r.append(act);
         return r;
     }
-    async function run(op, a, question) {
+    async function run(op, a, question, manager = '') {
         if (question && !await bastionConfirm(question)) return;
-        const r = await post({ op, package: a ? `${tab}:${a.id}` : '', name: a?.name || '' });
+        const r = await post({ op, package: a ? `${tab}:${a.id}` : manager, name: a?.name || '' });
         toast(r.message, r.ok);
         if (r.ok) { $('[data-apps-q]').value = ''; $('[data-apps-results]').hidden = true; }
         setTimeout(load, 800);

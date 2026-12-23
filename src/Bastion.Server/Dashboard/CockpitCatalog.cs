@@ -60,8 +60,6 @@ public static class CockpitCatalog
 
         new("winget-ok", Programs, "winget installiert (7 Tage)", "Über Bastion installiert oder aktualisiert", Box),
         new("winget-failed", Programs, "winget fehlgeschlagen (7 Tage)", "Über Bastion gestartet und fehlgeschlagen", Cross),
-        new("choco-ok", Programs, "Chocolatey installiert (7 Tage)", "Über Bastion installiert oder aktualisiert", Box),
-        new("choco-failed", Programs, "Chocolatey fehlgeschlagen (7 Tage)", "Über Bastion gestartet und fehlgeschlagen", Cross),
         new("brew-ok", Programs, "Homebrew installiert (7 Tage)", "Über Bastion installiert oder aktualisiert", Box),
         new("brew-failed", Programs, "Homebrew fehlgeschlagen (7 Tage)", "Über Bastion gestartet und fehlgeschlagen", Cross),
         new("apt-ok", Programs, "apt installiert (7 Tage)", "Pakete laut Protokoll von apt, auch ohne Bastion", Box),

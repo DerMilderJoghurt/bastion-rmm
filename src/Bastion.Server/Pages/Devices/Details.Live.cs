@@ -182,7 +182,11 @@ public sealed partial class DetailsModel
     /// <summary>Office erst beim Anzeigen vergleichen: Ein gespeicherter Stand kann älter sein als die neueste Version.</summary>
     private string Enriched(string json)
         => JsonSerializer.Deserialize<UpdateStateDto>(json, JsonSerializerOptions.Web) is { Available: not null } state
-            ? JsonSerializer.Serialize(FailedUpdates.Apply(office.Apply(state), DateTimeOffset.UtcNow), JsonSerializerOptions.Web) : json;
+            ? JsonSerializer.Serialize(FailedUpdates.Apply(office.Apply(extensions.Known(state)), DateTimeOffset.UtcNow), JsonSerializerOptions.Web) : json;
+
+    /// <summary>Live-Antwort ohne Paketquellen, die Bastion nicht kennt.</summary>
+    private string WithoutUnknown(string json)
+        => JsonSerializer.Deserialize<UpdateStateDto>(json, JsonSerializerOptions.Web) is { } state ? JsonSerializer.Serialize(extensions.Known(state), JsonSerializerOptions.Web) : json;
 
     public async Task<IActionResult> OnPostUninstallAsync(Guid id, string? app, string? name, CancellationToken ct)
     {
@@ -255,7 +259,7 @@ public sealed partial class DetailsModel
         return Json(result, null);
     }
 
-    // ---- Software installieren über winget/Chocolatey (ab 0.22.0) ----
+    // ---- Software installieren über eine Paketverwaltung (ab 0.22.0) ----
     public async Task<IActionResult> OnGetAppsAsync(Guid id, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.SoftwareView, track: false, ct);
@@ -267,7 +271,7 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.SoftwareInstall, track: false, ct);
         if (agent is null) return denied!;
-        if (manager is not ("winget" or "choco" or "apt" or "dnf" or "zypper" or "pacman" or "brew" or "cask") || string.IsNullOrWhiteSpace(q) || q.Length > 64) return BadRequest();
+        if (manager is not ("winget" or "apt" or "dnf" or "zypper" or "pacman" or "brew" or "cask") && (manager is null || !extensions.IsSource(manager)) || string.IsNullOrWhiteSpace(q) || q.Length > 64) return BadRequest();
         return await LiveAsync(agent.Id, AgentActions.AppSearch, new() { ["manager"] = manager, ["q"] = q.Trim() }, ct);
     }
 
@@ -276,13 +280,14 @@ public sealed partial class DetailsModel
         var permission = op switch
         {
             "appscan" or "appdismiss" => Permissions.SoftwareView,
-            "appinstall" or "appupgrade" or "chocoinstall" or "wingetinstall" or "brewinstall" => Permissions.SoftwareInstall,
+            "appinstall" or "appupgrade" or "sourceinstall" or "wingetinstall" or "brewinstall" => Permissions.SoftwareInstall,
             "appuninstall" => Permissions.SoftwareUninstall,
             _ => null,
         };
         if (permission is null || (package ?? "").Length > 140 || (version ?? "").Length > 64 || runAs is not (null or "" or "system" or "user")) return BadRequest();
         var (agent, denied) = await AuthorizeAsync(id, permission, track: false, ct);
         if (agent is null) return denied!;
+        if (op == "sourceinstall" && !extensions.IsSource(package)) return BadRequest();
         var parameters = (extra ?? "").Trim();
         if (parameters.Length > 0)
         {
@@ -301,7 +306,7 @@ public sealed partial class DetailsModel
         {
             var what = op switch
             {
-                "chocoinstall" => "Chocolatey", "wingetinstall" => "winget", "brewinstall" => "Homebrew", "appscan" => "",
+                "sourceinstall" => extensions.Label(package!), "wingetinstall" => "winget", "brewinstall" => "Homebrew", "appscan" => "",
                 _ => $"{Short(name)} ({Short(package)})" + (string.IsNullOrWhiteSpace(version) ? "" : $", Version {Short(version)}") + (runAs == "user" ? ", als angemeldeter Benutzer" : "")
                     + (parameters.Length > 0 ? ", mit weiteren Parametern" : ""), // ohne die Werte, es könnten Lizenzschlüssel sein
             };
@@ -439,7 +444,9 @@ public sealed partial class DetailsModel
     {
         if (op is not ("scan" or "install" or "extra")) return BadRequest();
         // Auch die Suche nach BIOS und Treibern startet Programme des Herstellers, deshalb dasselbe Recht wie zum Installieren.
-        var (agent, denied) = await AuthorizeAsync(id, op == "scan" ? Permissions.UpdatesView : Permissions.UpdatesInstall, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, op == "scan" ? Permissions.UpdatesView
+            // Die Übernahme installiert ein Paket, wie der Dialog „Software installieren“.
+            : op == "extra" && extra?.StartsWith("takeover:", StringComparison.Ordinal) == true ? Permissions.SoftwareInstall : Permissions.UpdatesInstall, track: false, ct);
         if (agent is null) return denied!;
         if (op == "extra")
         {
@@ -463,7 +470,7 @@ public sealed partial class DetailsModel
         UpdateStateDto? state;
         try { state = JsonSerializer.Deserialize<UpdateStateDto>(output, JsonSerializerOptions.Web); }
         catch (JsonException) { return; }
-        if (state?.Available is null || PendingUpdates.Merge(HealthStore.Parse(agent.HealthJson), office.Apply(state), agent.OsPlatform == "windows") is not { } health) return;
+        if (state?.Available is null || PendingUpdates.Merge(HealthStore.Parse(agent.HealthJson), office.Apply(extensions.Known(state)), agent.OsPlatform == "windows") is not { } health) return;
         var json = HealthStore.Serialize(health);
         await db.Agents.Where(a => a.Id == agent.Id).ExecuteUpdateAsync(s => s.SetProperty(a => a.HealthJson, json), ct);
     }
@@ -476,7 +483,7 @@ public sealed partial class DetailsModel
         if (result.Ok && !string.IsNullOrEmpty(result.Output))
         {
             if (store is not null) await store(result.Output);
-            try { data = JsonNode.Parse(result.Output); } catch (JsonException) { data = result.Output; }
+            try { data = JsonNode.Parse(kind == AgentActions.Updates ? WithoutUnknown(result.Output) : result.Output); } catch (JsonException) { data = result.Output; }
         }
         return Json(result, data);
     }

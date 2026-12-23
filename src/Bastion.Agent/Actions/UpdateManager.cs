@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Bastion.Agent.Platform;
+using Bastion.Extensions;
 using Bastion.Shared.Contracts;
 
 namespace Bastion.Agent.Actions;
@@ -27,6 +28,9 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
     private List<string> _extraNotes = [];
     /// <summary>Mac: Kennungen aus der Software-Liste, deren neueste Version bekannt ist (ab 0.67.1).</summary>
     private List<string>? _compared;
+    /// <summary>Programme mit passendem Paket in einer Erweiterung (ab 0.69.0), null = es gibt keine Erweiterung.</summary>
+    private List<PackageMatchDto>? _matches;
+    private List<string> _matchNotes = [];
     private readonly UpdateFailures _failures = new(Path.Combine(AgentPaths.DefaultDataDirectory(), "update-failures.json"));
 
     /// <summary>Windows, Linux mit apt, dnf, zypper oder pacman, macOS (Homebrew, lässt sich nachinstallieren).</summary>
@@ -84,7 +88,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
     }
 
     /// <summary>
-    /// Ausstehende Software-Updates aus winget, Chocolatey und Homebrew für das Inventar (Seite „Ausstehende Software-Updates“);
+    /// Ausstehende Software-Updates aus winget, Homebrew und Erweiterungen für das Inventar (Seite „Ausstehende Software-Updates“);
     /// null, solange noch nicht gesucht wurde. System-Updates (Windows Update, apt, dnf …) zählen nicht dazu.
     /// </summary>
     public IReadOnlyList<AppVersionDto>? AppUpdateList()
@@ -136,30 +140,35 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
 
     private AgentActionResult Current(bool withInstalls) => new(true, "", JsonSerializer.Serialize(Dto(withInstalls), JsonSerializerOptions.Web));
 
+    /// <summary>Weitere Quellen samt Programmen, die eine Erweiterung übernehmen kann. Nur unter _gate aufrufen.</summary>
+    private List<ExtraUpdateDto>? AllExtras() => _matches is null ? _extras : [.. _extras ?? [], .. PackageSources.Extras(_matches)];
+
     private UpdateStateDto Dto(bool withInstalls)
     {
         var office = OfficeUpdate.Read();
         lock (_gate)
             return new UpdateStateDto(_scanned, _source, _available, _history, _job, _progress, _jobMessage, _lastError,
                 DeviceHealth.RebootReasons().Count > 0, Supported, _apps, _managers, AppManagers.Installable(), withInstalls ? Installs.Snapshot() : null, withInstalls ? _output.ToString() : null,
-                _extras, _extraNotes.Count > 0 ? _extraNotes : null, office, _compared, _failures.List());
+                AllExtras(), _extraNotes.Count + _matchNotes.Count > 0 ? [.. _extraNotes, .. _matchNotes] : null, office, _compared, _failures.List(), _matches);
     }
 
     public AgentActionResult Action(IReadOnlyDictionary<string, string> args)
     {
         if (!Supported) return new AgentActionResult(false, "Auf diesem Gerät gibt es keine bekannte Paketverwaltung (apt, dnf, zypper, pacman).");
         var op = args.TryGetValue("op", out var o) ? o : "";
-        if (op is not ("scan" or "install" or "appscan" or "appinstall" or "appupgrade" or "appuninstall" or "chocoinstall" or "wingetinstall" or "brewinstall" or "appdismiss" or "extra")) return new AgentActionResult(false, "Unbekannte Aktion.");
+        if (op is not ("scan" or "install" or "appscan" or "appinstall" or "appupgrade" or "appuninstall" or "sourceinstall" or "wingetinstall" or "brewinstall" or "appdismiss" or "extra")) return new AgentActionResult(false, "Unbekannte Aktion.");
         if (op == "appdismiss")
             return Installs.Dismiss(args.GetValueOrDefault("id") ?? "") ? new AgentActionResult(true, "Eintrag entfernt.") : new AgentActionResult(false, "Der Eintrag läuft noch oder ist schon weg.");
-        if (op.StartsWith("app", StringComparison.Ordinal) || op is "chocoinstall" or "wingetinstall" or "brewinstall")
+        if (op.StartsWith("app", StringComparison.Ordinal) || op is "sourceinstall" or "wingetinstall" or "brewinstall")
         {
-            if (op is "chocoinstall" or "wingetinstall" && !OperatingSystem.IsWindows()) return new AgentActionResult(false, "winget und Chocolatey gibt es nur unter Windows.");
+            if (op == "wingetinstall" && !OperatingSystem.IsWindows()) return new AgentActionResult(false, "winget gibt es nur unter Windows.");
             if (op == "brewinstall" && !UnixPackages.Installable().Contains("brew"))
                 return new AgentActionResult(false, OperatingSystem.IsMacOS() ? "Homebrew ist schon installiert." : "Homebrew gibt es hier nur auf dem Mac.");
             var id = args.TryGetValue("id", out var x) ? x : "";
             if (op is "appinstall" or "appupgrade" or "appuninstall" && !AppManagers.ValidId(id)) return new AgentActionResult(false, "Ungültige Paket-Kennung.");
-            if (op == "chocoinstall" && AppManagers.ChocoPath() is not null) return new AgentActionResult(false, "Chocolatey ist schon installiert.");
+            var source = op == "sourceinstall" ? PackageSources.Find(id) : null;
+            if (op == "sourceinstall" && source is not { IsInstalled: false })
+                return new AgentActionResult(false, source is null ? "Diese Erweiterung ist auf dem Gerät nicht geladen." : $"{source.Manifest.Name} ist schon installiert.");
             if (op == "wingetinstall" && !AppManagers.Installable().Contains("winget"))
                 return new AgentActionResult(false, AppManagers.WingetPath() is not null ? "winget ist schon installiert." : "winget braucht Windows 10 1809, Windows Server 2019 oder neuer.");
             if (op is "appinstall" or "appupgrade" or "appuninstall")
@@ -179,17 +188,20 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             }
             lock (_gate) if (_job is not null) return new AgentActionResult(false, "Es läuft gerade ein anderer Auftrag. Bitte kurz warten.");
             var job = Guid.NewGuid().ToString("N")[..12];
-            Start(op, op is "appscan" or "chocoinstall" or "wingetinstall" or "brewinstall" ? [] : [id], job);
+            Start(op, op is "appscan" or "wingetinstall" or "brewinstall" ? [] : [id], job);
             return new AgentActionResult(true, op switch
             {
                 "appscan" => "Anwendungen werden geprüft.", "appinstall" => "Installation gestartet.", "appupgrade" => "Aktualisierung gestartet.",
-                "appuninstall" => "Deinstallation gestartet.", "wingetinstall" => "winget wird installiert.", "brewinstall" => "Homebrew wird installiert.", _ => "Chocolatey wird installiert.",
+                "appuninstall" => "Deinstallation gestartet.", "wingetinstall" => "winget wird installiert.", "brewinstall" => "Homebrew wird installiert.", _ => $"{source?.Manifest.Name} wird installiert.",
             }, AgentActions.JobPrefix + job);
         }
         if (op == "extra")
         {
             var extra = args.GetValueOrDefault("id") ?? "";
-            if (!ExtraUpdates.ValidId(extra)) return new AgentActionResult(false, "Unbekannter Eintrag.");
+            var takeover = PackageSources.Takeover(extra);
+            if (takeover is null && !ExtraUpdates.ValidId(extra)) return new AgentActionResult(false, "Unbekannter Eintrag.");
+            if (takeover is { Source.IsInstalled: false } missing) return new AgentActionResult(false, $"{missing.Source.Manifest.Name} ist auf diesem Gerät nicht installiert.");
+            if (takeover is not null && Installs.Busy) return new AgentActionResult(false, "Es läuft gerade eine andere Installation. Bitte kurz warten.");
             lock (_gate) if (_job is not null) return new AgentActionResult(false, "Es läuft gerade ein anderer Auftrag. Bitte kurz warten.");
             var number = Guid.NewGuid().ToString("N")[..12];
             Start(op, [extra], number);
@@ -229,7 +241,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             {
                 "scan" => "Suche nach Updates …", "install" => "Updates werden heruntergeladen …", "extra" => "Auftrag läuft …", "appscan" => "Anwendungen werden geprüft …",
                 "appinstall" => $"{ids[0]} wird installiert …", "appupgrade" => $"{ids[0]} wird aktualisiert …", "appuninstall" => $"{ids[0]} wird deinstalliert …",
-                _ => "Chocolatey wird installiert …",
+                "sourceinstall" => $"{PackageSources.Find(ids[0])?.Manifest.Name} wird installiert …", "brewinstall" => "Homebrew wird installiert …", _ => "winget wird installiert …",
             };
         }
         _ = Task.Run(async () =>
@@ -241,9 +253,10 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
                     "appinstall" => await AppManagers.InstallAsync(ids[0]),
                     "appupgrade" => await AppManagers.UpgradeAsync(ids[0], _output),
                     "appuninstall" => await AppManagers.UninstallAsync(ids[0]),
-                    "chocoinstall" => await AppManagers.InstallChocolateyAsync(),
+                    "sourceinstall" => await SetupSourceAsync(ids[0]),
                     "wingetinstall" => await AppManagers.InstallWingetAsync(),
                     "brewinstall" => await UnixPackages.InstallBrewAsync(),
+                    "extra" when PackageSources.Takeover(ids[0]) is { } takeover => await TakeoverAsync(takeover.Source, takeover.Package),
                     "extra" => await ExtraUpdates.RunAsync(ids[0], _output),
                     _ => null,
                 };
@@ -259,8 +272,9 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
                         logger.LogWarning(ex, "Suche nach Updates fehlgeschlagen");
                         failed = ex.Message;
                     }
+                    await CheckSourcesAsync();
                 }
-                else if (op != "extra" || ids[0].StartsWith("adopt:", StringComparison.Ordinal)) await AppScanAsync();
+                else if (op != "extra" || ids[0].StartsWith("adopt:", StringComparison.Ordinal) || ids[0].StartsWith(PackageSources.TakeoverPrefix, StringComparison.Ordinal)) await AppScanAsync();
                 // Auf dem Mac braucht der Reiter „Software“ den Vergleich der Apps, dort gehört er auch zur Suche nach Anwendungen.
                 if (op is "install" or "scan" or "extra" || op == "appscan" && OperatingSystem.IsMacOS()) await ExtraScanAsync();
                 Interlocked.Increment(ref _revision);
@@ -365,7 +379,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             var r = await PowerShellRunner.RunAsync(WindowsScan, timeout: TimeSpan.FromMinutes(20));
             if (r.ExitCode != 0) throw new InvalidOperationException(r.Error.Length > 0 ? r.Error : "Die Suche nach Updates ist fehlgeschlagen.");
             var raw = JsonSerializer.Deserialize<RawScan>(r.Output, JsonSerializerOptions.Web);
-            // Anwendungen über winget und Chocolatey (falls installiert).
+            // Anwendungen über winget und Erweiterungen (falls vorhanden).
             Progress(70, "Anwendungen werden geprüft …");
             var (apps, managers) = await AppManagers.ScanAsync(logger);
             var appUpdates = AppUpdates(apps);
@@ -418,7 +432,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         lock (_gate) { _extras = items; _extraNotes = notes; _compared = compared; }
     }
 
-    /// <summary>Nur winget/Chocolatey neu einlesen und die Anwendungs-Updates in der Liste ersetzen.</summary>
+    /// <summary>Nur winget und die übrigen Paketquellen neu einlesen und die Anwendungs-Updates in der Liste ersetzen.</summary>
     private async Task AppScanAsync()
     {
         var (apps, managers) = await AppManagers.ScanAsync(logger);
@@ -429,8 +443,94 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             // apt/dnf: die Updates-Liste kommt aus dem eigenen Suchlauf und bleibt, nur Snap und Flatpak werden ersetzt.
             if (ClassicLinux) _available = [.. _available.Where(u => !Additional(u.Id)), .. appUpdates.Where(u => Additional(u.Id))];
             else
-                _available = [.. _available.Where(u => u.Source is not ("winget" or "choco") && !UnixPackages.Names.Contains(u.Source ?? "")), .. appUpdates];
+                _available = [.. _available.Where(u => u.Source != "winget" && !ExtensionPackage.IsId(u.Source) && !UnixPackages.Names.Contains(u.Source ?? "")), .. appUpdates];
         }
+        await CheckSourcesAsync();
+    }
+
+    // ---------- Erweiterungen (ab 0.69.0) ----------
+
+    /// <summary>Eine Erweiterung kam dazu, wurde ersetzt oder ging weg.</summary>
+    public void SourcesChanged()
+    {
+        var scan = false;
+        lock (_gate)
+        {
+            bool Gone(string? source) => ExtensionPackage.IsId(source) && PackageSources.Find(source) is null;
+            _apps = _apps.Where(a => !Gone(a.Source)).ToList();
+            _available = _available.Where(u => !Gone(u.Source)).ToList();
+            _managers = _managers.Where(m => !Gone(m)).ToList();
+            _matches = PackageSources.Active.Count == 0 ? null : _matches?.Where(m => !Gone(m.Source)).ToList();
+            _matchNotes = [];
+            // Vor dem ersten Suchlauf ist nichts nachzuholen. Läuft gerade einer, folgt der nächste mit dem nächsten Inventar.
+            if (PackageSources.Active.Count > 0 && _scanned is not null) { scan = _job is null; if (!scan) _appsScanned = null; }
+        }
+        Interlocked.Increment(ref _revision);
+        if (scan) Start("appscan", []);
+    }
+
+    /// <summary>Hält die Paketverwaltungen selbst aktuell und vergleicht die Programme, die sie nicht verwalten.</summary>
+    private async Task CheckSourcesAsync()
+    {
+        if (PackageSources.Active is not { Count: > 0 } sources) return;
+        var matches = new List<PackageMatchDto>();
+        var notes = new List<string>();
+        foreach (var source in sources.Where(s => s.IsInstalled))
+        {
+            source.Attach(_output, text => Progress(85, text));
+            try
+            {
+                await UpdateSourceAsync(source);
+                List<AppVersionDto> apps;
+                lock (_gate) apps = _apps;
+                var (found, note) = await source.CompareAsync(apps);
+                matches.AddRange(found);
+                if (note is not null) notes.Add(note);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "{Source}: Abgleich fehlgeschlagen", source.Manifest.Name);
+                notes.Add($"{source.Manifest.Name}: {ex.Message}");
+            }
+        }
+        // Wurde die Quelle währenddessen ausgeschaltet, ist auch ihr Ergebnis hinfällig.
+        lock (_gate) if (PackageSources.Active.Count > 0) (_matches, _matchNotes) = (matches.Where(m => PackageSources.Find(m.Source) is not null).DistinctBy(m => m.App).ToList(), notes);
+    }
+
+    private async Task UpdateSourceAsync(PackageSource source)
+    {
+        AppVersionDto? outdated;
+        lock (_gate) outdated = _apps.FirstOrDefault(a => a.Source == source.Id && a.Available is { Length: > 0 } && source.IsSelf(a.Id));
+        if (outdated is null) return;
+        var id = $"{source.Id}:{outdated.Id}";
+        // Während einer Installation ist die Paketverwaltung womöglich in Benutzung. Ein Fehlschlag wird frühestens nach einem Tag wiederholt.
+        if (Installs.Busy || _failures.List().Any(f => f.Id.Equals(id, StringComparison.OrdinalIgnoreCase) && f.Date > DateTimeOffset.UtcNow.AddDays(-1))) return;
+        Progress(80, $"{source.Manifest.Name} wird aktualisiert …");
+        var error = await AppManagers.UpgradeAsync(id);
+        Track(id, source.Manifest.Name, error);
+        if (error is not null) { logger.LogWarning("{Source} ließ sich nicht aktualisieren: {Message}", source.Manifest.Name, error); return; }
+        source.SelfUpdated(outdated.Version);
+        logger.LogInformation("{Source} aktualisiert: {Old} → {New}", source.Manifest.Name, outdated.Version, outdated.Available);
+        lock (_gate)
+        {
+            _apps = _apps.Where(a => a != outdated).ToList();
+            _available = _available.Where(u => !u.Id.Equals(id, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+    }
+
+    private async Task<string?> SetupSourceAsync(string id)
+    {
+        if (PackageSources.Find(id) is not { } source) return "Diese Erweiterung ist auf dem Gerät nicht geladen.";
+        source.Attach(_output, text => Progress(20, text));
+        return await source.SetupAsync();
+    }
+
+    private async Task<string?> TakeoverAsync(PackageSource source, string package)
+    {
+        List<AppVersionDto> apps;
+        lock (_gate) { apps = _apps; _jobMessage = $"{package} wird in {source.Manifest.Name} übernommen …"; }
+        source.Attach(_output, text => Progress(20, text));
+        return await source.AdoptAsync(package, apps);
     }
 
     private static List<UpdateDto> AppUpdates(List<AppVersionDto> apps)
@@ -441,12 +541,14 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
     /// <summary>Merkt sich, ob ein Update geklappt hat (error = null), für die Ansicht „Fehlgeschlagen“.</summary>
     private void Track(string id, string title, string? error)
     {
-        string? version, source;
+        string? version = null, source;
         lock (_gate)
         {
             var update = _available.FirstOrDefault(u => u.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
-            var extra = _extras?.FirstOrDefault(x => x.Id == id);
-            version = update?.NewVersion ?? extra?.Available;
+            var extra = AllExtras()?.FirstOrDefault(x => x.Id == id);
+            if (PackageSources.Takeover(id) is { } takeover && _matches?.FirstOrDefault(m => m.Source == takeover.Source.Id && m.Package == takeover.Package) is { } match)
+                (title, version) = (match.Name, match.Version);
+            version = update?.NewVersion ?? extra?.Available ?? version;
             source = extra?.Source ?? (id == AppManagers.OfficeId || id.Contains(':') && id != FailedUpdates.AllPackages ? id.Split(':')[0] : _source);
             title = extra?.Name ?? title;
         }
@@ -459,7 +561,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
     private static string SourceLabel(string source) => source switch
     {
         "snap" => "Snap", "flatpak" => "Flatpak", "mau" => "Microsoft AutoUpdate",
-        "winget" => "winget", "choco" => "Chocolatey", "brew" => "Homebrew", "cask" => "Homebrew (Apps)", _ => source,
+        "winget" => "winget", "brew" => "Homebrew", "cask" => "Homebrew (Apps)", _ => PackageSources.Find(source)?.Manifest.Name ?? source,
     };
 
     private async Task InstallAsync(string[] ids)
@@ -485,11 +587,11 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         }
         if (OperatingSystem.IsWindows())
         {
-            // Anwendungs-Updates (winget:…, choco:…) einzeln, danach die Windows-Updates.
-            var apps = ids.Where(i => i.StartsWith("winget:", StringComparison.Ordinal) || i.StartsWith("choco:", StringComparison.Ordinal) || i == AppManagers.OfficeId).ToArray();
+            // Anwendungs-Updates (winget:…, Erweiterungen) einzeln, danach die Windows-Updates.
+            var apps = ids.Where(i => i.StartsWith("winget:", StringComparison.Ordinal) || i.Contains(':') && ExtensionPackage.IsId(i.Split(':')[0]) || i == AppManagers.OfficeId).ToArray();
             List<UpdateDto> available;
             lock (_gate) available = [.. _available];
-            if (ids.Length == 0) apps = available.Where(u => u.Source is "winget" or "choco").Select(u => u.Id).ToArray();
+            if (ids.Length == 0) apps = available.Where(u => u.Source == "winget" || PackageSources.Find(u.Source) is not null).Select(u => u.Id).ToArray();
             var failed = new List<string>();
             for (var n = 0; n < apps.Length; n++)
             {

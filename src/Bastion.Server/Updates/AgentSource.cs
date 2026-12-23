@@ -67,7 +67,7 @@ public sealed partial class AgentSource(
 {
     public const string DefaultRepository = "DerMilderJoghurt/bastion-rmm";
     /// <summary>Öffentlicher Schlüssel, mit dem die Releases in <see cref="DefaultRepository"/> signiert sind (.github/workflows/agent-release.yml).</summary>
-    public const string DefaultPublicKey = "eSng9lcgUYAwCz6DIEfzlGcamtwSnAeStmFmTnLUhT4=";
+    public const string DefaultPublicKey = Bastion.Extensions.PublisherKey.Base64;
     public const string TagPrefix = "agent-v";
     public const string HttpClientName = "agent-source";
     private const string Key = "agent.source";

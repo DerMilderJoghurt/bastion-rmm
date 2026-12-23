@@ -197,7 +197,7 @@
         if (!state) return;
         const avail = sortBy(state.available);
         $('[data-live-title]').textContent = `Verfügbare Updates (${avail.length})`;
-        $('[data-upd-meta]').textContent = [state.source ? `Quelle: ${[...new Set([state.source, ...(state.managers || []).map(m => ({ choco: 'Chocolatey', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate' })[m] || m)])].join(', ')}` : '', state.scannedUtc ? `zuletzt gesucht ${fmtTime(state.scannedUtc)}` : 'noch nicht gesucht'].filter(Boolean).join(' · ');
+        $('[data-upd-meta]').textContent = [state.source ? `Quelle: ${[...new Set([state.source, ...(state.managers || []).map(m => ({ ...sourceNames, snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate' })[m] || m)])].join(', ')}` : '', state.scannedUtc ? `zuletzt gesucht ${fmtTime(state.scannedUtc)}` : 'noch nicht gesucht'].filter(Boolean).join(' · ');
         $('[data-upd-reboot]').hidden = !state.rebootPending;
         const cols = can.install ? 8 : 7;
         rows.replaceChildren(...(avail.length ? avail.map(u => {
@@ -246,13 +246,18 @@
         updateButtons();
     }
     // Weitere Quellen (Agent ab 0.67.0): jede Zeile für sich, nichts davon läuft über „Alle installieren“.
-    const ExtraSource = { macos: 'macOS', brewadopt: 'Ohne Homebrew', sparkle: 'Eigener Updater', docker: 'Docker-Image', firmware: 'Firmware', service: 'Dienst mit altem Stand', msproducts: 'Windows Update', store: 'Microsoft Store', vendor: 'BIOS und Treiber', office: 'Microsoft 365 / Office' };
+    const sources = window.bastionSources || [], sourceNames = Object.fromEntries(sources.map(s => [s.id, s.name]));
+    const ExtraSource = { ...Object.fromEntries(sources.map(s => [`without:${s.id}`, `Ohne ${s.name}`])), macos: 'macOS', brewadopt: 'Ohne Homebrew', sparkle: 'Eigener Updater', docker: 'Docker-Image', firmware: 'Firmware', service: 'Dienst mit altem Stand', msproducts: 'Windows Update', store: 'Microsoft Store', vendor: 'BIOS und Treiber', office: 'Microsoft 365 / Office' };
     const ExtraAction = { install: 'Installieren', adopt: 'Übernehmen', restart: 'Neu starten', enable: 'Einschalten', trigger: 'Aktualisieren', scan: 'Suchen', setup: 'Einrichten' };
     function extraQuestion(x) {
         if (x.id === 'vendor:bios') return `BIOS-Update „${x.name}“ einspielen? Das Gerät muss am Netzteil hängen. BitLocker wird bis zum nächsten Neustart angehalten. Bastion startet nicht neu, das BIOS wird erst beim nächsten Neustart beschrieben. Dabei darf das Gerät nicht ausgeschaltet werden.`;
         if (x.id === 'vendor:driver') return `${x.name}? ${x.note || ''} Bastion startet nicht neu.`;
         if (x.action === 'setup') return `${x.name} einrichten? ${x.note || ''}`;
         if (x.action === 'adopt') return `„${x.name}“ mit Homebrew übernehmen? Homebrew ersetzt das Programm durch Version ${x.available} und hält es künftig aktuell. Einstellungen und Daten bleiben. Die App muss dafür geschlossen sein.`;
+        if (x.action === 'takeover') {
+            const [source, id] = x.id.slice('takeover:'.length).split('/');
+            return window.bastionTakeoverQuestion({ source, package: id, name: x.name, version: x.available, installed: x.version, sure: true, newer: true });
+        }
         if (x.action === 'enable') return `„${x.name}“ einschalten? Windows Update bietet danach auch Updates für andere Produkte von Microsoft an, die auf dem Gerät installiert sind.`;
         if (x.action === 'trigger') return 'Microsoft Store jetzt nach Updates suchen und sie laden lassen?';
         if (x.action === 'restart') return `Dienst „${x.name}“ neu starten? ${x.note || ''}`;
@@ -269,7 +274,7 @@
         setTimeout(() => loadUpdates(true), 800);
     }
     // Fehlgeschlagen und seither nicht nachgeholt (FailedUpdates auf dem Server). „Erneut versuchen“ nur, wenn das Update noch ansteht.
-    const FailedSource = { ...ExtraSource, winget: 'Winget', choco: 'Chocolatey', brew: 'Homebrew', cask: 'Homebrew (App)', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', adopt: 'Homebrew (Übernahme)', apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman' };
+    const FailedSource = { ...ExtraSource, winget: 'Winget', ...sourceNames, brew: 'Homebrew', cask: 'Homebrew (App)', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', adopt: 'Homebrew (Übernahme)', apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman' };
     function retry(f) {
         const extra = (state.extras || []).find(x => x.id === f.id && x.action);
         if (extra) return runExtra(extra);
@@ -313,9 +318,9 @@
             if (x.note) name.append(el('span', 'muted fine upd-note', x.note));
             const next = el('td'); if (x.available) next.append(el('span', 'badge info', x.available)); else next.textContent = '—';
             const act = el('td', 'live-actions');
-            const allowed = x.action === 'restart' ? root.dataset.canRestart === '1' : can.install;
+            const allowed = x.action === 'restart' ? root.dataset.canRestart === '1' : x.action === 'takeover' ? root.dataset.canSoftware === '1' : can.install;
             if (x.action && allowed) {
-                const b = el('button', 'button secondary small', ExtraAction[x.action] || x.action); b.type = 'button'; b.disabled = !!state.job || stand.offline;
+                const b = el('button', 'button secondary small', x.action === 'takeover' ? `In ${sourceNames[x.source.slice('without:'.length)] || 'Paketquelle'} übernehmen` : ExtraAction[x.action] || x.action); b.type = 'button'; b.disabled = !!state.job || stand.offline;
                 b.addEventListener('click', () => runExtra(x));
                 act.append(b);
             } else if (!x.action) act.append(el('span', 'muted fine', 'Nur Anzeige'));

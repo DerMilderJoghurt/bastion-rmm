@@ -25,6 +25,13 @@ public static class AgentEndpoints
         // Auto-Update: nur für angemeldete Agents, die Datei ist zusätzlich signiert.
         app.MapGet("/api/agent/update/{rid}", UpdateDownload)
             .RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { AuthenticationSchemes = AgentAuthenticationHandler.SchemeName });
+        app.MapGet("/api/agent/extensions/{id}", (string id, HttpContext http, Bastion.Server.Updates.ExtensionCatalog extensions) =>
+            {
+                if (extensions.FileFor(id) is not { } file) return Results.NotFound();
+                http.Response.Headers.CacheControl = "no-store";
+                return Results.File(file, "application/octet-stream");
+            })
+            .RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { AuthenticationSchemes = AgentAuthenticationHandler.SchemeName });
         app.MapGet("/api/agent/tools/{name}/{rid}", ToolDownload)
             .RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { AuthenticationSchemes = AgentAuthenticationHandler.SchemeName });
         return app;

@@ -197,8 +197,8 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
             case "patch-dnf": return Events(await s.EventsAsync(ct), e => e is { Source: "dnf", Ok: true }, "ok");
 
             // ---- Programme & Pakete ----
-            case "winget-ok" or "choco-ok" or "brew-ok": return Jobs(await s.AppJobsAsync(ct), key.Split('-')[0], true);
-            case "winget-failed" or "choco-failed" or "brew-failed": return Jobs(await s.AppJobsAsync(ct), key.Split('-')[0], false);
+            case "winget-ok" or "brew-ok": return Jobs(await s.AppJobsAsync(ct), key.Split('-')[0], true);
+            case "winget-failed" or "brew-failed": return Jobs(await s.AppJobsAsync(ct), key.Split('-')[0], false);
             case "apt-ok": return Events(await s.EventsAsync(ct), e => e is { Source: "apt", Ok: true } && e.AtUtc > _now - Week, "ok");
             case "apt-failed": return Events(await s.EventsAsync(ct), e => e is { Source: "apt", Ok: false } && e.AtUtc > _now - Week, "bad", "ok");
 
@@ -428,7 +428,7 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
 
     /// <summary>Paketverwaltung aus „Name (winget:Paket)“ im Activity Feed.</summary>
     internal static string ManagerOf(string details) => Manager().Match(details) is { Success: true } m ? m.Groups[1].Value : "";
-    [GeneratedRegex(@"\b(winget|choco|brew):", RegexOptions.CultureInvariant)] private static partial Regex Manager();
+    [GeneratedRegex(@"\b(winget|brew):", RegexOptions.CultureInvariant)] private static partial Regex Manager();
 }
 
 /// <summary>Zeitraum mit Verbindung.</summary>

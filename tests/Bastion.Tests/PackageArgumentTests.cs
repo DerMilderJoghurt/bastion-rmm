@@ -2,7 +2,7 @@ using Bastion.Agent.Actions;
 
 namespace Bastion.Tests;
 
-/// <summary>Feste und weitere Parameter für winget und Chocolatey.</summary>
+/// <summary>Feste und weitere Parameter für winget.</summary>
 public sealed class PackageArgumentTests
 {
     [Theory]
@@ -28,10 +28,6 @@ public sealed class PackageArgumentTests
         Assert.Equal(["--scope", "user"], AppManagers.WingetInstall("install", "Foo.Bar", [], true, [])[^2..]);
         Assert.Single(AppManagers.WingetInstall("install", "Foo.Bar", [], false, ["--scope", "user"]), a => a == "--scope");
     }
-
-    [Fact]
-    public void Chocolatey_setzt_die_festen_Parameter_genau_einmal()
-        => Assert.Equal("install foo -y --no-progress --ignore-checksums", string.Join(' ', AppManagers.ChocoInstall("install", "foo", [], ["-y", "--yes", "--ignore-checksums"])));
 
     [Fact]
     public async Task Weitere_Parameter_nur_beim_Installieren()

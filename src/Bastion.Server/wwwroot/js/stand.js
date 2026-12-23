@@ -34,3 +34,13 @@ window.bastionStand = ({ root, setState, load, every = 0 }) => {
     if (every) setInterval(() => { if (stand.live && !document.hidden && !document.querySelector('dialog[open]')) load(true); }, every);
     return stand;
 };
+
+// Rückfrage vor der Übernahme in eine Paketquelle aus einer Erweiterung, gleich in den Reitern „Software“ und „Updates“.
+window.bastionTakeoverQuestion = c => {
+    const source = (window.bastionSources || []).find(s => s.id === c.source)?.name || c.source;
+    return `„${c.name}“ in ${source} übernehmen? Paket: ${c.package}, Version ${c.version}. Installiert ist ${c.installed || 'eine unbekannte Version'}. `
+        + (c.sure ? '' : `Bastion ist sich nicht sicher, ob das Paket${c.title ? ` „${c.title}“` : ''} dasselbe Programm ist. Bitte vorher prüfen. `)
+        + (c.sure && !c.newer ? `${source} trägt das Programm nur ein. `
+            : `${source} installiert sein Paket einmal über das vorhandene Programm, das dafür geschlossen sein sollte. Passt die Ausgabe nicht (32 oder 64 Bit, Sprache), kann das Programm danach doppelt da sein. `)
+        + `Künftige Updates kommen über ${source}.`;
+};

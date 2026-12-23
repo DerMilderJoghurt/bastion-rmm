@@ -8,7 +8,7 @@ public sealed record FailedUpdateDto(string Id, string Title, string? Source, st
 
 /// <summary>
 /// Fehlgeschlagene Updates aus zwei Quellen: dem Verlauf des Systems (Windows Update, apt) und dem, was der Agent beim Einspielen
-/// selbst gemerkt hat (ab Agent 0.67.1), denn winget, Chocolatey und Homebrew führen kein Protokoll. Hat es später geklappt, zählt der Fehler nicht mehr.
+/// selbst gemerkt hat (ab Agent 0.67.1), denn winget und Homebrew führen kein Protokoll. Hat es später geklappt, zählt der Fehler nicht mehr.
 /// </summary>
 public static class FailedUpdates
 {

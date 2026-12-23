@@ -79,14 +79,11 @@ public class VirtAndPackagesTests
     }
 
     [Fact]
-    public void Chocolatey_lists_merge_outdated()
+    public void Package_ids_are_checked()
     {
-        var list = AppManagers.ParseChoco("chocolatey|2.2.2\ngit|2.40.0\n7zip|23.1.0\n", "git|2.40.0|2.43.0|false\n");
-        Assert.Equal(["git", "7zip"], list.Select(a => a.Id));
-        Assert.Equal("2.43.0", list[0].Available);
         Assert.True(AppManagers.ValidId("winget:Mozilla.Firefox"));
         Assert.True(AppManagers.ValidId("apt:libc6-dev"));
-        Assert.False(AppManagers.ValidId("choco:git & calc"));
+        Assert.False(AppManagers.ValidId("winget:git & calc"));
         Assert.False(AppManagers.ValidId("rpm:git"));
     }
 

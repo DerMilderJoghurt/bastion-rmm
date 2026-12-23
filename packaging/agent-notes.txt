@@ -1,2 +1,2 @@
-Registrierungs-Editor: HKEY_CURRENT_USER zeigt die Einträge des gewählten Benutzers, auch wenn er nicht angemeldet ist.
-Proxmox und Docker: Einzelheiten zu VMs und Containern, etwa IP-Adressen, Festplatten, Ports und Volumes.
+Erweiterungen: Signierte Dateien fügen eine weitere Paketquelle für Windows hinzu, der Agent prüft die Signatur selbst.
+Chocolatey ist wegen der Nutzungsbedingungen nicht mehr dabei. Installierte Programme bleiben.

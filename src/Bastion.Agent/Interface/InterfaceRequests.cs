@@ -152,7 +152,7 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
         return Start(new() { ["op"] = "scan" }, InterfaceActions.ScanUpdates, caller, "");
     }
 
-    /// <summary>Alle ausstehenden Windows-Updates, keine Programme aus winget oder Chocolatey. Neu gestartet wird nie von selbst.</summary>
+    /// <summary>Alle ausstehenden Windows-Updates, keine Programme aus winget oder anderen Paketquellen. Neu gestartet wird nie von selbst.</summary>
     private InterfaceResult Install(InterfaceCaller caller)
     {
         var pending = updates.OsUpdateList() ?? [];

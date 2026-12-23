@@ -30,7 +30,7 @@ public sealed class CockpitModel(BastionDbContext db, UserAccess userAccess, Coc
     public int AppUpdates { get; private set; }
     public int UpdateDevices { get; private set; }
     public bool UpdatesKnown { get; private set; }
-    /// <summary>Software-Updates aus winget, Chocolatey und Homebrew (ab 0.42.0); null ohne Recht software.view.</summary>
+    /// <summary>Software-Updates aus winget, Homebrew und weiteren Paketquellen (ab 0.42.0); null ohne Recht software.view.</summary>
     public int? SoftwareUpdates { get; private set; }
     public int SoftwarePrograms { get; private set; }
     public int SoftwareDevices { get; private set; }

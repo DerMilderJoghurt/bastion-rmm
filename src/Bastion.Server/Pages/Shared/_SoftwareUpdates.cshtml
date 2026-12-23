@@ -1,8 +1,10 @@
 @model Bastion.Server.Pages.SoftwareUpdateList
+@inject Bastion.Server.Updates.ExtensionCatalog Extensions
 @{
+    string Label(string source) => SoftwareUpdateList.SourceLabel(Extensions.Label(source));
     var data = System.Text.Json.JsonSerializer.Serialize(Model.Programs.Select(p => new
     {
-        p.Package, p.Name, p.Id, kind = p.Source, source = SoftwareUpdateList.SourceLabel(p.Source),
+        p.Package, p.Name, p.Id, kind = p.Source, source = Label(p.Source),
         devices = p.Devices.Select(d => new { d.Id, d.Name, d.Customer, d.CustomerId, d.Site, d.Version, d.Available, d.Online, d.CanInstall }),
     }), System.Text.Json.JsonSerializerOptions.Web);
     var sources = Model.Programs.Select(p => p.Source).Distinct().Order().ToList();
@@ -21,7 +23,7 @@
                 <input type="search" placeholder="Software suchen …" data-swu-search aria-label="Software suchen" /></label>
             <select class="select" data-swu-source aria-label="Software-Typ">
                 <option value="">Alle Software-Typen</option>
-                @foreach (var s in sources) { <option value="@s">@SoftwareUpdateList.SourceLabel(s)</option> }
+                @foreach (var s in sources) { <option value="@s">@Label(s)</option> }
             </select>
             <label class="check"><input type="checkbox" data-swu-online /> Nur Online-Geräte</label>
         </div>

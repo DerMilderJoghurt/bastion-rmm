@@ -77,9 +77,9 @@
     const SourceText = { msi: 'MSI', msi32: 'MSI (32 Bit)', exe: 'Setup', exe32: 'Setup (32 Bit)', dpkg: 'dpkg', rpm: 'rpm', app: 'App', brew: 'Homebrew', cask: 'Homebrew (App)', agent: 'Bastion' };
     // Abgleich mit der Paketverwaltung (nur wenn das Gerät online ist; ab 0.22.0, Linux/macOS und „Aktualisieren“ ab 0.23.0).
     const appsWanted = root.dataset.apps === '1', windows = root.dataset.os === 'windows', canInstall = root.dataset.canInstall === '1';
-    const MgrName = { winget: 'Winget', choco: 'Chocolatey', apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', brew: 'Homebrew', cask: 'Homebrew', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', office: 'Office' };
-    let apps = null, extras = [], compared = new Set(), searching = false;
-    const takeApps = d => { apps = d.apps || []; extras = d.extras || []; compared = new Set(d.compared || []); searching = !!d.job; };
+    const MgrName = { winget: 'Winget', ...Object.fromEntries((window.bastionSources || []).map(s => [s.id, s.name])), apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', brew: 'Homebrew', cask: 'Homebrew', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', office: 'Office' };
+    let apps = null, extras = [], matches = new Map(), adopting = null, compared = new Set(), searching = false;
+    const takeApps = d => { apps = d.apps || []; extras = d.extras || []; compared = new Set(d.compared || []); searching = !!d.job; matches = new Map((d.matches || []).map(c => [c.app, c])); };
     const swFoot = kind === 'software' ? window.bastionPaging.footerAfter(root.querySelector('.table-scroll'), 'software', () => render()) : null;
     const norm = v => (v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     function appMatch(s) {
@@ -87,6 +87,10 @@
         const n = norm(s.name);
         // Linux/macOS: Software-Liste und Updates kommen aus derselben Paketdatenbank, der Name passt genau. Apps auf dem Mac tragen die Kennung aus Homebrew.
         if (!windows) return apps.find(a => s.id === `${a.source}|${a.id}`) || (s.source === 'app' ? apps.find(a => a.source === 'mau' && a.name === s.name) : ['cask', 'agent'].includes(s.source) ? null : apps.find(a => a.id === s.name || a.name === s.name)) || null;
+        const own = matches.get(s.id);
+        if (own?.managed) return apps.find(a => a.source === own.source && a.id.toLowerCase() === own.package.toLowerCase()) || null;
+        // Kann Winget das Programm nicht aktualisieren, zählt der Vergleich der Erweiterung.
+        if (own) return null;
         return apps.find(a => { const an = norm(a.name.replace(/…$/, '')); return an === n || norm(a.id) === n || (an.length >= 8 && (n.startsWith(an) || an.startsWith(n) && n.length >= 8)); }) || null;
     }
     // Ohne Treffer aktuell: nur, was die Paketverwaltung auch kennt.
@@ -99,6 +103,11 @@
             if (r.ok) {
                 takeApps(r.data);
                 if (searching) setTimeout(loadApps, 5000);
+                if (adopting && !searching) {
+                    const failed = (r.data.failures || []).find(f => f.id === `takeover:${adopting.source}/${adopting.package}`);
+                    toast(failed ? `${adopting.name}: ${failed.reason}` : `${adopting.name} läuft jetzt über ${MgrName[adopting.source]}.`, !failed);
+                    adopting = null; load(true);
+                }
                 if (searching && !apps.length) { apps = null; return; }
                 render();
             }
@@ -108,7 +117,7 @@
     // Nach einer Installation im Dialog neu abgleichen.
     document.addEventListener('bastion:apps', e => { if (appsWanted && kind === 'software' && e.detail?.apps) { takeApps(e.detail); render(); } });
     function renderSoftware() {
-        if (apps) items.forEach(s => { const m = appMatch(s); s.update = m ? (m.available ? 'a' : 'b') : extraFor(s) ? 'a' : comparable(s) ? 'b' : 'c'; });
+        if (apps) items.forEach(s => { const m = appMatch(s); s.update = m ? (m.available ? 'a' : 'b') : extraFor(s) ? 'a' : matches.get(s.id)?.sure ? 'b' : comparable(s) ? 'b' : 'c'; });
         const q = filter.value.trim().toLowerCase(), scope = $('[data-inv-scope]').value;
         let list = items;
         if (q) list = list.filter(s => [s.name, s.publisher, s.version, s.user].some(v => (v || '').toLowerCase().includes(q)));
@@ -125,12 +134,13 @@
             if (can.uninstall && s.canUninstall && !stand.offline) act.append(iconButton('Deinstallieren', Icons.uninstall, () => uninstall(s), 'danger'));
             const m = appsWanted ? appMatch(s) : null;
             const src = td(SourceText[s.source] || s.source, 'muted fine');
-            // Über winget/Chocolatey erkannt: Badge statt Installationsart.
+            // Über eine Paketverwaltung erkannt: Badge statt Installationsart.
             if (m && windows) { src.replaceChildren(el('span', 'badge brand', (MgrName[m.source] || m.source).toUpperCase())); src.title = `${MgrName[m.source] || m.source}: ${m.id} · ${SourceText[s.source] || s.source || ''}`; }
             tr.append(name, td(s.version, 'muted'), td(s.publisher), area, td(fmtDate(s.installed), 'muted'), td(s.sizeBytes ? fmtBytes(s.sizeBytes) : '—', 'num'), src);
             if (appsWanted) {
                 const u = el('td');
                 if (!apps) u.textContent = '…';
+                else if (!m && matches.get(s.id)) u.append(matchCell(matches.get(s.id)));
                 else if (!m && extraFor(s)) {
                     const x = extraFor(s), box = el('span', 'inv-upd'), tab = document.querySelector('.tabs a[href*="tab=updates"]');
                     box.append(el('span', 'badge upd', `↑ ${x.available}`));
@@ -159,6 +169,32 @@
             tr.append(act);
             return tr;
         }));
+    }
+    // Nicht über die Paketquelle einer Erweiterung installiert, aber dort zu finden (Agent ab 0.69.0).
+    function matchCell(c) {
+        const box = el('span', 'inv-upd'), source = MgrName[c.source] || c.source;
+        if (!c.sure) {
+            const text = el('span', 'inv-unsure');
+            text.append(el('span', 'badge outline', 'Zuordnung unsicher'), el('span', 'muted fine', `vielleicht „${c.title || c.package}“ ${c.version}`));
+            box.append(text); box.title = `Aus ${source}. Bastion ist sich nicht sicher, ob es dasselbe Programm ist, und meldet deshalb kein Update.`;
+        }
+        else if (c.newer) { box.append(el('span', 'badge upd', `↑ ${c.version}`)); box.title = `${source}: ${c.package}`; }
+        else { box.append(el('span', 'muted fine', 'Aktuell')); box.title = `Verglichen mit ${c.package} ${c.version} aus ${source}`; }
+        if (canInstall && !stand.offline) {
+            const b = el('button', 'button small secondary', `In ${source} übernehmen`); b.type = 'button'; b.disabled = searching || !!adopting;
+            b.addEventListener('click', () => adopt(c, b));
+            box.append(b);
+        }
+        return box;
+    }
+    async function adopt(c, b) {
+        if (!await bastionConfirm(window.bastionTakeoverQuestion(c))) return;
+        b.disabled = true;
+        const r = await post('Updates', { op: 'extra', extra: `takeover:${c.source}/${c.package}`, name: c.name });
+        toast(r.message, r.ok);
+        if (!r.ok) { b.disabled = false; return; }
+        adopting = c;
+        setTimeout(loadApps, 1500);
     }
     async function uninstall(s) {
         if (!await bastionConfirm(`„${s.name}“ still deinstallieren? Das Gerät meldet sich erst, wenn die Deinstallation fertig ist (bis zu 10 Minuten).`)) return;
