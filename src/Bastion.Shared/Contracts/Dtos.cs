@@ -370,6 +370,13 @@ public static class AgentActions
     /// </summary>
     public const string FirewallAction = "fw.action";
 
+    /// <summary>Autostart und geplante Aufgaben (ab 0.71.0). Output: <see cref="AutostartDto"/>, gepackt mit <see cref="AutostartDto.Pack"/>.</summary>
+    public const string Autostart = "auto.list";
+    /// <summary>Args op (toggle mit on, run) und id. Output wie <see cref="Autostart"/> mit dem neuen Stand.</summary>
+    public const string AutostartAction = "auto.action";
+    /// <summary>Speedtest (ab 0.71.0): Args op (start, state), bei start target (<see cref="SpeedTestTargets"/>). Output: JSON <see cref="SpeedTestDto"/>.</summary>
+    public const string SpeedTest = "net.speed";
+
     /// <summary>Höchstens so viel Text in einer Antwort (SignalR-Nachrichten sind auf 256 KB begrenzt).</summary>
     public const int MaxOutputChars = 200_000;
 }

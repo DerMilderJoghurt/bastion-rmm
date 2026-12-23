@@ -192,7 +192,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : PageMod
 
     private static string TabLabel(string tab) => tab switch
     {
-        "processes" => "Taskmanager", "services" => "Dienste", "firewall" => "Firewall", "software" => "Software", "updates" => "Updates", "users" => "Benutzer",
+        "processes" => "Taskmanager", "services" => "Dienste", "autostart" => "Autostart", "firewall" => "Firewall", "software" => "Software", "updates" => "Updates", "users" => "Benutzer",
         "docker" => "Docker", "proxmox" => "Proxmox", "hyperv" => "Hyper-V", "sessions" => "Terminalserver", "custom" => "Eigene Felder", _ => tab,
     };
 

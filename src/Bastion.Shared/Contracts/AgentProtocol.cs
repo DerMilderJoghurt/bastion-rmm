@@ -34,6 +34,9 @@ public static class AgentProtocol
     /// <summary>Datei einer eingeschalteten Erweiterung, siehe <see cref="ExtensionOfferDto"/>.</summary>
     public const string ExtensionDownloadPathFormat = "/api/agent/extensions/{0}";
 
+    /// <summary>Speedtest mit dem eigenen Server (ab Agent 0.71.0): GET misst die Antwortzeit, dazu /down und /up.</summary>
+    public const string SpeedTestPath = "/api/agent/speedtest";
+
     /// <summary>Wie oft der Agent einen Heartbeat sendet.</summary>
     public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(30);
 
@@ -87,6 +90,9 @@ public interface IAgentHubServer
 
     /// <summary>Ein Netzwerkscan ist fertig (ab 0.61.2).</summary>
     Task ReportNetworkScan(NetScanDto scan);
+
+    /// <summary>Ein Speedtest ist fertig (ab Agent 0.71.0).</summary>
+    Task ReportSpeedTest(SpeedTestDto test);
 
     /// <summary>Ergebnis eines Auftrags, der länger lief als die Antwort auf RunAction (ab 0.46.0).</summary>
     Task ReportJobResult(JobResultDto result);

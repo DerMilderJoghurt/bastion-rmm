@@ -30,6 +30,7 @@ public sealed class AgentConnectionService(
     Bastion.Agent.Channels.RemoteChannelHost channels,
     Bastion.Agent.Actions.UpdateManager updates,
     Bastion.Agent.Discovery.NetworkScanner scanner,
+    Bastion.Agent.Network.SpeedTest speedTest,
     Bastion.Agent.Actions.LogBuffer log,
     Bastion.Agent.Channels.OwnComputer ownComputer,
     PublicIpLookup publicIp,
@@ -153,6 +154,7 @@ public sealed class AgentConnectionService(
         connection.On<AgentActionRequest, AgentActionResult>(nameof(IAgentHubClient.RunAction), request => request.Kind == AgentActions.Rejoin ? Task.FromResult(Rejoin(request, closed)) : actions.RunAsync(request));
         connection.On<AgentInterfaceDto>(nameof(IAgentHubClient.ConfigureInterface), config => ui.Configure(config));
         connection.On<PackageSetupDto>(nameof(IAgentHubClient.ConfigurePackages), setup => packages.Configure(setup));
+        speedTest.Finished = test => connection.InvokeAsync(nameof(IAgentHubServer.ReportSpeedTest), test, ct);
         scanner.Finished = scan => connection.InvokeAsync(nameof(IAgentHubServer.ReportNetworkScan), scan, ct);
         connection.On<RustDeskConfigDto>(nameof(IAgentHubClient.ConfigureRustDesk), config => rustDesk.Configure(config, status => connection.InvokeAsync(nameof(IAgentHubServer.ReportRustDesk), status, ct), ct));
         connection.On(nameof(IAgentHubClient.FindPublicIp), () =>

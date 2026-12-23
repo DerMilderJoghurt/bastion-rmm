@@ -30,6 +30,7 @@ public static class SnapshotStore
                 AgentActions.TerminalSessions => List<TerminalSessionDto>(json, 2000),
                 AgentActions.DockerList => List<ContainerDto>(json, 2000),
                 AgentActions.ProxmoxList => List<PveGuestDto>(json, 5000),
+                AgentActions.Autostart => AutostartDto.Unpack(json) is { } auto ? (auto with { Items = auto.Items.Take(AutostartDto.MaxItems).ToList() }).ToJson() : null,
                 // Laufende Installationen mit ihrer Ausgabe gehören nicht in den gespeicherten Stand.
                 AgentActions.Firewall => FirewallDto.Unpack(json)?.ToJson(),
                 AgentActions.Updates => Write(Read<UpdateStateDto>(json) with { Installs = null }),
@@ -39,19 +40,21 @@ public static class SnapshotStore
         catch (JsonException) { return null; }
     }
 
-    public static async Task SaveAsync(BastionDbContext db, Guid agentId, string kind, string json, DateTimeOffset at, CancellationToken ct = default)
+    public static async Task SaveAsync(BastionDbContext db, Guid agentId, string kind, string json, DateTimeOffset at, CancellationToken ct = default, bool agentUpdated = false)
     {
         var agent = db.Agents.Where(a => a.Id == agentId);
         switch (kind)
         {
             case AgentActions.Software:
-                await agent.ExecuteUpdateAsync(s => s.SetProperty(a => a.SoftwareJson, json).SetProperty(a => a.SoftwareUtc, at), ct);
+                await DeviceChanges.ReplaceAsync(db, agentId, "software_json", () => agent.ExecuteUpdateAsync(s => s.SetProperty(a => a.SoftwareJson, json).SetProperty(a => a.SoftwareUtc, at), ct),
+                    Read<List<SoftwareDto>>(json), DeviceChanges.CompareSoftware, agentUpdated, at, ct);
                 break;
             case AgentActions.Services:
                 await agent.ExecuteUpdateAsync(s => s.SetProperty(a => a.ServicesJson, json).SetProperty(a => a.ServicesUtc, at), ct);
                 break;
             case AgentActions.LocalUsers:
-                await agent.ExecuteUpdateAsync(s => s.SetProperty(a => a.UsersJson, json).SetProperty(a => a.UsersUtc, at), ct);
+                await DeviceChanges.ReplaceAsync(db, agentId, "users_json", () => agent.ExecuteUpdateAsync(s => s.SetProperty(a => a.UsersJson, json).SetProperty(a => a.UsersUtc, at), ct),
+                    Read<LocalUsersDto>(json), DeviceChanges.CompareUsers, agentUpdated, at, ct);
                 break;
             case AgentActions.Roles:
                 await agent.ExecuteUpdateAsync(s => s.SetProperty(a => a.RolesJson, json).SetProperty(a => a.RolesUtc, at), ct);

@@ -48,7 +48,7 @@ public sealed partial class DetailsModel
     public bool HasFirewall => Health?.Firewall is not null;
     public bool HasProxmox => Health?.Proxmox == true;
 
-    private static readonly string[] LiveTabs = ["processes", "services", "firewall", "software", "roles", "hyperv", "sessions", "docker", "proxmox", "users", "updates"];
+    private static readonly string[] LiveTabs = ["processes", "services", "autostart", "firewall", "software", "roles", "hyperv", "sessions", "docker", "proxmox", "users", "updates", "changes"];
     private bool UsersSupported => Device.OsPlatform is "windows" or "linux";
 
     /// <summary>Reiter, die es auf der Geräteseite gibt: Schlüssel, Titel, Recht.</summary>
@@ -58,6 +58,7 @@ public sealed partial class DetailsModel
         yield return ("hardware", "Hardware");
         if (CanProcesses) yield return ("processes", "Taskmanager");
         if (CanServices) yield return ("services", "Dienste");
+        if (CanAutostart && Device.OsPlatform is "windows" or "linux" or "macos") yield return ("autostart", "Autostart");
         if (CanFirewall && HasFirewall) yield return ("firewall", "Firewall");
         if (CanSoftware) yield return ("software", "Software");
         if (CanRoles && IsWindowsServer) yield return ("roles", "Rollen");
@@ -67,6 +68,7 @@ public sealed partial class DetailsModel
         if (CanDocker && HasDocker) yield return ("docker", "Docker");
         if (CanUpdates && Device.OsPlatform is "windows" or "linux" or "macos") yield return ("updates", "Updates");
         if (CanLocalUsers && UsersSupported) yield return ("users", "Benutzer");
+        yield return ("changes", "Änderungen");
         yield return ("custom", "Eigene Felder");
     }
 

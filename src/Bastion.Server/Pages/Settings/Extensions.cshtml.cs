@@ -96,15 +96,20 @@ public sealed class ExtensionsModel(BastionDbContext db, ExtensionCatalog extens
         var label = $"{added.State.Name} {added.State.Version}";
         await audit.WriteAsync(old is null ? "extension.add" : "extension.update", label, (repository is null ? "hochgeladen" : $"von GitHub, {repository}") + (old is null ? "" : $", vorher {old.Version}"), ct);
         return old is null ? $"{label} hinzugefügt. Die Erweiterung ist noch ausgeschaltet."
-            : added.State.Enabled ? $"{label} eingespielt. Die Geräte holen sich die neue Fassung jetzt."
-            : old.Enabled ? $"{label} eingespielt. Die Bedingungen haben sich geändert, bitte lies sie und schalte die Erweiterung wieder ein." : $"{label} eingespielt. Die Erweiterung ist ausgeschaltet.";
+            : added.State.Enabled ? $"{label} eingespielt und weiter eingeschaltet. Die Geräte holen sich die neue Fassung jetzt." : $"{label} eingespielt. Die Erweiterung ist ausgeschaltet.";
     }
 
     public async Task<IActionResult> OnPostSwitchAsync(string? extension, bool on, bool confirmed, CancellationToken ct)
     {
         try
         {
+            var before = All.FirstOrDefault(e => e.State.Id == extension)?.State.Enabled == true;
             if (await extensions.SwitchAsync(db, extension ?? "", on, confirmed, CurrentUser, ct) is not { } changed) return Back("Diese Erweiterung gibt es nicht mehr.", bad: true);
+            if (on && before)
+            {
+                await audit.WriteAsync("extension.on", $"{changed.State.Name} {changed.State.Version}", "Geänderte Bedingungen bestätigt", ct);
+                return Back("Gemerkt.");
+            }
             await audit.WriteAsync(on ? "extension.on" : "extension.off", $"{changed.State.Name} {changed.State.Version}", on && changed.State.ConfirmedUtc is not null ? "Bedingungen bestätigt" : "", ct);
             return Back(on ? $"{changed.State.Name} ist eingeschaltet. Verbundene Geräte holen sich die Erweiterung jetzt, alle anderen beim nächsten Verbinden." : $"{changed.State.Name} ist ausgeschaltet. Was auf den Geräten installiert ist, bleibt dort.");
         }

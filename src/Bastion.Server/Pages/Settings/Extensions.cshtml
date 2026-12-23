@@ -33,6 +33,11 @@
                 <h2 class="block-title">@e.State.Name <span class="badge @style">@state</span></h2>
                 @if (e.Problem is not null) { <div class="notice error-box"><strong>Diese Erweiterung läuft gerade nicht.</strong> @e.Problem Die Geräte nutzen sie so lange nicht.</div> }
                 @if (m is not null) { <p class="muted">@m.Description</p> }
+                @if (e.NoticeChanged)
+                {
+                    <div class="notice info ext-changed"><div><strong>Mit dieser Fassung haben sich die Hinweise geändert.</strong> @m!.Notice!.Text @m.Notice.More</div>
+                        <form method="post" asp-page-handler="Switch"><input type="hidden" name="extension" value="@e.State.Id" /><input type="hidden" name="on" value="true" /><input type="hidden" name="confirmed" value="true" /><button type="submit" class="button secondary small">Gelesen</button></form></div>
+                }
                 @if (e.Active && m!.Kind == Bastion.Extensions.ExtensionPackage.RepositoryKind) { <p>Reihenfolge und Geräte stellst du unter <a href="/settings/package-sources">Paketquellen</a> ein.</p> }
                 <dl class="ext-facts">
                     <dt>Version</dt><dd>@e.State.Version@if (Model.Newer(e.State.Id) is { } newer) { <text> <span class="badge info">@newer verfügbar</span></text> }</dd>

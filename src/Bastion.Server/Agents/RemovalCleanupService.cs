@@ -44,6 +44,8 @@ public sealed class RemovalCleanupService(
         await AvailabilityLog.PruneAsync(db, time.GetUtcNow());
         await AuditLog.PruneAsync(db, time.GetUtcNow());
         await UpdateEvents.PruneAsync(db, time.GetUtcNow());
+        await DeviceChanges.PruneAsync(db, time.GetUtcNow());
+        await SpeedTests.PruneAsync(db, time.GetUtcNow());
         // Werte eigener Felder an Geräten, die es nicht mehr gibt (Geräte werden an mehreren Stellen gelöscht).
         await db.CustomFieldValues.Where(v => v.Scope == "device" && !db.Agents.Any(a => a.Id == v.TargetId) && !db.NetworkDevices.Any(d => d.Id == v.TargetId)).ExecuteDeleteAsync(ct);
         if (deleted > 0)

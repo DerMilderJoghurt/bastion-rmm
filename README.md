@@ -127,6 +127,14 @@ Er beginnt mit einer Übersicht der Laufwerke. Ab Agent 0.66.0 gibt es dazu:
 
 Der Reiter „Firewall“ zeigt Zustand und Regeln (ab Agent 0.66.0): unter Windows je Profil, unter Linux mit ufw oder firewalld, auf dem Mac die Programm-Firewall. Der Stand kommt mit jeder Inventarisierung und bleibt sichtbar, wenn das Gerät offline ist. Ansehen und Ändern sind eigene Rechte, jede Änderung steht im Protokoll. Nach einer Änderung baut der Agent eine neue Verbindung zum Server auf. Gelingt das nicht, nimmt er die Änderung zurück (`Actions/FirewallActions.cs`). Was eine Gruppenrichtlinie oder MDM vorgibt, lässt sich nur ansehen.
 
+### Autostart, Änderungen und Speedtest
+
+- **Autostart** (ab Agent 0.71.0): Programme, die mit dem System oder bei der Anmeldung starten, und geplante Aufgaben. Unter Windows Registrierung, Autostart-Ordner und Aufgabenplanung, unter Linux systemd-Timer, cron und der Autostart der Oberfläche, auf dem Mac LaunchAgents und LaunchDaemons (`Actions/Autostart`). Der Stand kommt mit jeder Inventarisierung. Ausschalten lässt sich immer rückgängig machen: Windows merkt sich den Zustand wie im Task-Manager, eine Cron-Zeile wird mit der Markierung `#bastion-aus#` auskommentiert. Ansehen und Ändern sind eigene Rechte.
+- **Änderungen**: Bastion vergleicht jedes neue Inventar mit dem vorigen und hält fest, was sich an Software, Hardware, Benutzern, IP-Adressen und Betriebssystem geändert hat (`Agents/DeviceChanges.cs`). Die Zeit ist die des Inventars, nicht die der Änderung. Einträge bleiben ein Jahr. Software und Benutzer sieht nur, wer auch die Reiter dazu sehen darf.
+- **Speedtest** (Menü „…“, ab Agent 0.71.0): startet nur per Klick und läuft etwa 10 Sekunden je Richtung.
+  - Mit dem **eigenen Bastion-Server** bleibt alles bei dir, gemessen wird die Strecke bis dorthin. Es misst immer nur ein Gerät zugleich. Ein Reverse Proxy darf große Anfragen an `/api/agent/speedtest` nicht begrenzen oder zwischenspeichern, Caddy braucht dafür keine Einstellung.
+  - Mit [Measurement Lab](https://www.measurementlab.net/) misst das Gerät bis zum nächsten freien Messserver im Internet, höchstens 10-mal in 24 Stunden. M-Lab veröffentlicht jede Messung samt öffentlicher IP-Adresse ([Datenschutz](https://www.measurementlab.net/privacy/), [Nutzungsbedingungen](https://www.measurementlab.net/aup/)). Hol dir bei Geräten von Kunden vorher deren Einverständnis.
+
 ### Update-Quellen
 
 Neben Windows Update, apt, dnf, zypper, pacman, winget und Homebrew kennt der Reiter „Updates“ (ab Agent 0.67.0) Snap, Flatpak, Microsoft AutoUpdate und Office. Unter „Weitere Quellen“ steht, was nur angezeigt oder einzeln per Klick ausgelöst wird (`Actions/ExtraUpdates.cs`). „Fehlgeschlagen“ zeigt 90 Tage lang, was seither nicht geklappt hat (`FailedUpdates.cs`).

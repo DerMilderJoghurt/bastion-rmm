@@ -1,0 +1,30 @@
+@model Bastion.Server.Pages.Devices.DetailsModel
+<div class="live-tab" data-autostart data-base="/devices/@Model.Device.Id" data-can-act="@(Model.CanManageAutostart ? "1" : "0")">
+    @Html.AntiForgeryToken()
+    <div class="notice" data-as-note hidden></div>
+    <section class="card">
+        <div class="card-head live-head">
+            <h2 data-as-title>Autostart</h2>
+            <span class="status" data-as-state>Lade …</span>
+            <span class="remote-spacer"></span>
+            <span class="fw-dir" role="group" aria-label="Ansicht" data-as-view>
+                <button type="button" data-view="start" aria-pressed="true">Autostart</button>
+                <button type="button" data-view="task" aria-pressed="false">Geplante Aufgaben</button>
+            </span>
+            <select class="select live-select" data-as-enabled aria-label="Zustand">
+                <option value="">Ein- und ausgeschaltete</option><option value="1">Nur eingeschaltete</option><option value="0">Nur ausgeschaltete</option><option value="failed">Nur mit Fehler</option>
+            </select>
+            <label class="as-system"><input type="checkbox" data-as-system /> <span data-as-system-label>Einträge des Systems</span></label>
+            <input type="search" class="live-filter" placeholder="Name, Befehl oder Benutzer …" data-as-filter aria-label="Suchen" />
+            <button type="button" class="button secondary small" data-live-refresh disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Live abfragen</button>
+        </div>
+        <div class="table-scroll live-scroll">
+            <table class="devices live-table as-table">
+                <thead><tr data-as-head></tr></thead>
+                <tbody data-as-rows></tbody>
+            </table>
+        </div>
+    </section>
+</div>
+<script src="~/js/stand.js" asp-append-version="true"></script>
+<script src="~/js/autostart.js" asp-append-version="true"></script>

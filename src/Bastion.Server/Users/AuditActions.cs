@@ -51,6 +51,9 @@ public static class AuditActions
         ["files.zip"] = "Als ZIP gepackt",
         ["files.downloadzip"] = "Als ZIP heruntergeladen",
         ["files.delete"] = "Dateien gelöscht",
+        ["autostart.toggle"] = "Autostart ein- oder ausgeschaltet",
+        ["autostart.run"] = "Aufgabe von Hand gestartet",
+        ["device.speedtest"] = "Speedtest gestartet",
         ["firewall.profile"] = "Firewall ein- oder ausgeschaltet",
         ["firewall.rule"] = "Firewall-Regel ein- oder ausgeschaltet",
         ["firewall.add"] = "Firewall-Regel angelegt",
@@ -296,6 +299,7 @@ public static class AuditActions
     {
         "process" => "processes",
         "service" => "services",
+        "autostart" => "autostart",
         "firewall" => "firewall",
         "software" or "apps" => "software",
         "updates" => "updates",

@@ -3,6 +3,23 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.68.7] - 2026-12-23
+
+Agent version: 0.71.0, Bastion Connect: 1.10.0 (unchanged). Bastion creates two new tables on first start.
+
+### Added
+- **Autostart and scheduled tasks** (new tab "Autostart"): shows what starts with the system, at sign-in or on a schedule, with command, user, next and last run and result.
+  - Entries can be switched on and off, tasks can be started by hand. Bastion asks before switching off entries that belong to the operating system.
+  - Windows: registry, startup folders and Task Scheduler. Linux: systemd timers, cron and desktop autostart. Mac: LaunchAgents and LaunchDaemons.
+- **Change history** (new tab "Änderungen"): keeps for one year what changed in software, hardware, users, IP addresses and operating system, with the value before and after. It fills up from this update on.
+- **Speed test** (device menu "…"): measures download, upload and response time, either to your own Bastion server or to the internet via M-Lab. It only starts on click, states the data usage beforehand and shows earlier results.
+  - M-Lab publishes every measurement with the public IP address of the device. The dialog says so, and your own server is preselected.
+- **Permissions**: viewing autostart and tasks, changing them, and the speed test are only part of full access after the update.
+
+### Changed
+- **Extensions** stay switched on after the extension is updated. You only confirm when switching one on for the first time. If the notices changed, Bastion shows them but switches nothing off.
+- **Device page**: if the tabs do not fit side by side, they wrap into several rows instead of disappearing at the edge.
+
 ## [0.68.6] - 2026-12-23
 
 Agent version: 0.70.0, Bastion Connect: 1.10.0. Bastion creates two new tables on first start.

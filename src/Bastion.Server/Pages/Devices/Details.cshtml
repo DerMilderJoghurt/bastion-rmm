@@ -297,6 +297,10 @@
                 {
                     <button type="button" class="menu-item" data-apps-open disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></svg> Software installieren</button>
                 }
+                @if (Model.CanSpeedTest)
+                {
+                    <button type="button" class="menu-item" data-open-dialog="speedtest-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 18a9 9 0 1 1 15 0M12 14l4-5M12 14h.01" /></svg> Speedtest</button>
+                }
                 @if (Model.CanPower)
                 {
                     <div class="menu-sep"></div>
@@ -383,7 +387,7 @@
     <partial name="_MaintenanceBox" model="Model.Maintenances" view-data='new ViewDataDictionary(ViewData) { ["CanEnd"] = Model.CanMaintenance, ["EndUrl"] = $"/devices/{d.Id}?handler=Maintenance&tab={Model.Tab}" }' />
 </section>
 
-<nav class="tabs">
+<nav class="tabs wrap">
     @foreach (var (key, title) in Model.VisibleTabs())
     {
         <a class="@(Model.Tab == key ? "active" : "")" href="/devices/@d.Id@(key == "overview" ? "" : "?tab=" + key)">
@@ -400,6 +404,12 @@
                     break;
                 case "services":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1" /></svg>
+                    break;
+                case "autostart":
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v7M7.5 5.8a8 8 0 1 0 9 0" /></svg>
+                    break;
+                case "changes":
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8M12 7.5V12l3 2" /></svg>
                     break;
                 case "firewall":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" /></svg>
@@ -444,6 +454,14 @@
 else if (Model.Tab == "firewall")
 {
     <partial name="_FirewallTab" model="Model" />
+}
+else if (Model.Tab == "autostart")
+{
+    <partial name="_AutostartTab" model="Model" />
+}
+else if (Model.Tab == "changes")
+{
+    <partial name="_ChangesTab" model="Model" />
 }
 else if (Model.Tab is "software" or "roles" or "hyperv" or "sessions")
 {
@@ -1209,6 +1227,10 @@ else
 }
 
 <partial name="_RustDeskDialog" model="Model" />
+@if (Model.CanSpeedTest)
+{
+    <partial name="_SpeedTestDialog" model="Model" />
+}
 @if (Model.RemoteDialog is { } remoteDialog) { <partial name="_RemoteDialog" model="remoteDialog" /> }
 @if (Model.InterfaceDialog is { } interfaceDialog) { <partial name="_InterfaceDialog" model="interfaceDialog" /> }
 

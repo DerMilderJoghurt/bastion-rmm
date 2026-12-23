@@ -1,0 +1,101 @@
+using System.Text.Json;
+using Bastion.Server.Agents;
+using Bastion.Server.Data;
+using Bastion.Server.Users;
+using Bastion.Shared.Contracts;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.Pages.Devices;
+
+/// <summary>Reiter „Autostart“ und „Änderungen“ und der Speedtest (ab 0.68.7).</summary>
+public sealed partial class DetailsModel
+{
+    public bool CanAutostart { get; private set; }
+    public bool CanManageAutostart { get; private set; }
+    public bool CanSpeedTest { get; private set; }
+
+    public async Task<IActionResult> OnGetAutostartAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.AutostartView, track: false, ct);
+        if (agent is null) return denied!;
+        return await TabAsync(agent, AgentActions.Autostart, ct);
+    }
+
+    public async Task<IActionResult> OnPostAutostartAsync(Guid id, string? op, string? entry, bool on, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.AutostartManage, track: false, ct);
+        if (agent is null) return denied!;
+        if (op is not ("toggle" or "run") || string.IsNullOrEmpty(entry) || entry.Length > 1000) return BadRequest();
+        var args = new Dictionary<string, string> { ["op"] = op, ["id"] = entry };
+        if (op == "toggle") args["on"] = on ? "1" : "0";
+        // Der Name im Protokoll kommt aus dem gespeicherten Stand, nicht vom Browser.
+        var before = AutostartDto.Parse((await SnapshotStore.LoadAsync(db, agent, AgentActions.Autostart, ct)).Json)?.Items.FirstOrDefault(i => i.Id == entry);
+        var result = await actions.RunAsync(agent.Id, AgentActions.AutostartAction, args, CurrentUser, ct);
+        var name = Short(before?.Name ?? entry) + (before?.User is { } user ? $" ({Short(user)})" : "");
+        await audit.WriteAsync("autostart." + op, agent, op == "toggle" ? $"{name}: {(on ? "ein" : "aus")}" : name, ct, result.Failure());
+        // Die Antwort enthält den neuen Stand, der Reiter zeigt ihn danach ohne neue Abfrage.
+        if (result.Ok) await StoreAsync(agent, AgentActions.Autostart, result.Output, ct);
+        return Json(result with { Output = null }, null);
+    }
+
+    // ---- Änderungen ----
+    private const int MaxChanges = 5000;
+
+    public async Task<IActionResult> OnGetChangesAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesView, track: false, ct);
+        if (agent is null) return denied!;
+        // Der Verlauf zeigt nicht mehr als die Reiter, aus denen er stammt.
+        var access = await userAccess.GetAsync(ct);
+        var hidden = new List<string>();
+        if (!access.Has(Permissions.SoftwareView, agent.Site?.CustomerId)) hidden.Add(DeviceChanges.Software);
+        if (!access.Has(Permissions.LocalUsersView, agent.Site?.CustomerId)) hidden.Add(DeviceChanges.Users);
+        var items = await db.DeviceChanges.AsNoTracking().Where(c => c.AgentId == id && !hidden.Contains(c.Area)).OrderByDescending(c => c.Id).Take(MaxChanges + 1)
+            .Select(c => new { at = c.AtUtc, area = c.Area, kind = c.Kind, name = c.Name, before = c.Before, after = c.After }).ToListAsync(ct);
+        return new JsonResult(new { more = items.Count > MaxChanges, items = items.Take(MaxChanges) });
+    }
+
+    // ---- Speedtest ----
+    public async Task<IActionResult> OnGetSpeedTestAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesSpeedTest, track: false, ct);
+        if (agent is null) return denied!;
+        var online = tracker.IsConnected(id);
+        SpeedTestDto? test = null;
+        if (online && AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.SpeedTestMinVersion))
+        {
+            var state = await actions.RunAsync(id, AgentActions.SpeedTest, new Dictionary<string, string> { ["op"] = "state" }, CurrentUser, ct);
+            test = state.Ok ? SpeedTests.Read(state.Output) : null;
+            // Kam das Ergebnis nicht von selbst an, etwa weil die Verbindung kurz weg war, wird es hier nachgeholt.
+            if (test is { FinishedUtc: not null }) await speedTests.SaveAsync(db, id, test, ct);
+        }
+        var history = await db.SpeedTests.AsNoTracking().Where(t => t.AgentId == id).OrderByDescending(t => t.AtUtc).Take(100)
+            .Select(t => new { id = t.Id, at = t.AtUtc, target = t.Target, down = t.Down, up = t.Up, latency = t.LatencyMs, bytesDown = t.BytesDown, bytesUp = t.BytesUp, place = t.Place, error = t.Error, by = t.RequestedBy }).ToListAsync(ct);
+        return new JsonResult(new
+        {
+            online,
+            running = test is { FinishedUtc: null } ? new { id = test.Id, target = test.Target, phase = test.Phase, percent = test.Percent, down = test.Down, up = test.Up, latency = test.LatencyMs } : null,
+            history,
+        });
+    }
+
+    public async Task<IActionResult> OnPostSpeedTestAsync(Guid id, string? target, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesSpeedTest, track: false, ct);
+        if (agent is null) return denied!;
+        if (!SpeedTestTargets.IsKnown(target)) return BadRequest();
+        if (!tracker.IsConnected(id)) return Json(new AgentActionResult(false, "Das Gerät ist offline."), null);
+        var since = DateTimeOffset.UtcNow.AddDays(-1);
+        if (target == SpeedTestTargets.MLab && await db.SpeedTests.CountAsync(t => t.AgentId == id && t.Target == target && t.AtUtc > since, ct) >= SpeedTests.MaxMLabPerDay)
+            return Json(new AgentActionResult(false, $"Mit M-Lab sind je Gerät {SpeedTests.MaxMLabPerDay} Messungen in 24 Stunden möglich, damit die freien Messserver für alle reichen. Zum eigenen Server geht es weiter."), null);
+        var reserved = speedTests.IsReserved(id);
+        if (target == SpeedTestTargets.Server && !speedTests.TryReserve(id))
+            return Json(new AgentActionResult(false, "Gerade misst ein anderes Gerät mit dem Bastion-Server. Bitte in einer Minute noch einmal versuchen."), null);
+        var result = await actions.RunAsync(id, AgentActions.SpeedTest, new Dictionary<string, string> { ["op"] = "start", ["target"] = target! }, CurrentUser, ct);
+        if (result.Ok && SpeedTests.Read(result.Output) is { } started) speedTests.Started(started.Id, CurrentUser);
+        else if (!result.Ok && !reserved) speedTests.Release(id);
+        await audit.WriteAsync("device.speedtest", agent, target == SpeedTestTargets.MLab ? "Internet (M-Lab)" : "Bastion-Server", ct, result.Failure());
+        return Json(result with { Output = null }, null);
+    }
+}

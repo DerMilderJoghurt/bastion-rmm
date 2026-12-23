@@ -1,0 +1,35 @@
+@model Bastion.Server.Pages.Devices.DetailsModel
+<dialog class="modal wide st-dialog" id="speedtest-dialog" aria-labelledby="st-title" data-speedtest data-base="/devices/@Model.Device.Id">
+    <form class="modal-body" data-st-form>
+        @Html.AntiForgeryToken()
+        <div class="modal-head">
+            <h2 id="st-title">Speedtest · @Model.Device.Hostname</h2>
+            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </div>
+        <div class="st-values">
+            <div><span class="muted">Herunterladen</span><b data-st-down>–</b></div>
+            <div><span class="muted">Hochladen</span><b data-st-up>–</b></div>
+            <div><span class="muted">Antwortzeit</span><b data-st-latency>–</b></div>
+        </div>
+        <div class="scan-progress" data-st-progress role="progressbar" aria-label="Fortschritt" aria-valuemin="0" aria-valuemax="100" hidden><span></span></div>
+        <p class="muted fine" data-st-info role="status">Lade …</p>
+        <fieldset class="st-targets">
+            <legend>Messen mit</legend>
+            <label><input type="radio" name="target" value="server" checked /><span><b>Eigener Bastion-Server</b><span class="muted fine">Misst die Strecke vom Gerät bis zu deinem Server. Mehr als dessen Anschluss hergibt, zeigt der Test nicht. Die Daten bleiben bei dir.</span></span></label>
+            <label><input type="radio" name="target" value="mlab" /><span><b>Internet (M-Lab)</b><span class="muted fine">Misst bis zum nächsten freien Messserver von Measurement Lab. M-Lab veröffentlicht jede Messung mit der <strong>öffentlichen IP-Adresse</strong> des Geräts und der Uhrzeit. <a href="https://www.measurementlab.net/privacy/" target="_blank" rel="noopener noreferrer">Datenschutz bei M-Lab</a></span></span></label>
+        </fieldset>
+        <div class="notice" data-st-usage></div>
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-close-dialog>Schließen</button>
+            <button type="submit" class="button" data-st-start disabled>Test starten</button>
+        </div>
+        <div data-st-history hidden>
+            <h3>Bisherige Tests</h3>
+            <div class="st-scroll"><table class="devices st-table">
+                <thead><tr><th>Zeit</th><th>Gegenstelle</th><th class="num">Laden</th><th class="num">Senden</th><th class="num">Antwort</th><th class="num">Daten</th><th>Von</th></tr></thead>
+                <tbody data-st-rows></tbody>
+            </table></div>
+        </div>
+    </form>
+</dialog>
+<script src="~/js/speedtest.js" asp-append-version="true"></script>

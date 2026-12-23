@@ -34,6 +34,7 @@ public static class AgentEndpoints
             .RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { AuthenticationSchemes = AgentAuthenticationHandler.SchemeName });
         app.MapGet("/api/agent/tools/{name}/{rid}", ToolDownload)
             .RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { AuthenticationSchemes = AgentAuthenticationHandler.SchemeName });
+        SpeedTests.Map(app);
         return app;
     }
 

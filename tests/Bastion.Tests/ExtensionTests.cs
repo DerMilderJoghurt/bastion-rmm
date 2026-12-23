@@ -185,7 +185,7 @@ public sealed class ExtensionTests : IDisposable
     }
 
     [Fact]
-    public void Geaenderte_Bedingungen_brauchen_eine_neue_Bestaetigung()
+    public void Erkennt_geaenderte_Bedingungen()
     {
         Assert.Equal(ExtensionCatalog.NoticeHash(Manifest), ExtensionCatalog.NoticeHash(Manifest with { Version = "2.0.0" }));
         Assert.NotEqual(ExtensionCatalog.NoticeHash(Manifest), ExtensionCatalog.NoticeHash(Manifest with { Notice = Manifest.Notice! with { Text = "Neu." } }));

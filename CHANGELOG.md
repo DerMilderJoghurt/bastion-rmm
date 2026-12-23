@@ -3,6 +3,23 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.68.7] - 2026-12-23
+
+Agent-Version: 0.71.0, Bastion Connect: 1.10.0 (unverändert). Beim ersten Start legt Bastion zwei neue Tabellen an.
+
+### Neu
+- **Autostart und geplante Aufgaben** (neuer Reiter „Autostart“): zeigt, was mit dem System, bei der Anmeldung oder nach Zeitplan startet, mit Befehl, Benutzer, nächstem und letztem Lauf und Ergebnis.
+  - Einträge lassen sich ein- und ausschalten, Aufgaben von Hand starten. Vor dem Ausschalten von Einträgen des Betriebssystems fragt Bastion nach.
+  - Windows: Registrierung, Autostart-Ordner und Aufgabenplanung. Linux: systemd-Timer, cron und der Autostart der Oberfläche. Mac: LaunchAgents und LaunchDaemons.
+- **Änderungsverlauf** (neuer Reiter „Änderungen“): hält ein Jahr lang fest, was sich an Software, Hardware, Benutzern, IP-Adressen und Betriebssystem geändert hat, mit Wert vorher und nachher. Er füllt sich ab dem Update.
+- **Speedtest** (Menü „…“ am Gerät): misst Herunterladen, Hochladen und Antwortzeit, wahlweise bis zum eigenen Bastion-Server oder ins Internet über M-Lab. Er startet nur per Klick, nennt vorher den Datenverbrauch und zeigt frühere Ergebnisse.
+  - M-Lab veröffentlicht jede Messung mit der öffentlichen IP-Adresse des Geräts. Das steht auch im Dialog, voreingestellt ist der eigene Server.
+- **Rechte**: „Autostart und Aufgaben ansehen“, „Autostart und Aufgaben ändern“ und „Speedtest“ sind nach dem Update nur im Vollzugriff enthalten.
+
+### Geändert
+- **Erweiterungen** bleiben nach einem Update der Erweiterung eingeschaltet. Bestätigen musst du nur noch beim ersten Einschalten. Haben sich die Hinweise geändert, zeigt Bastion sie an, schaltet aber nichts ab.
+- **Geräteseite**: Passen nicht alle Reiter nebeneinander, stehen sie in mehreren Zeilen statt am Rand zu verschwinden.
+
 ## [0.68.6] - 2026-12-23
 
 Agent-Version: 0.70.0, Bastion Connect: 1.10.0. Beim ersten Start legt Bastion zwei neue Tabellen an.

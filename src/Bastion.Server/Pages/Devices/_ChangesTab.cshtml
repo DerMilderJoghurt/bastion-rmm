@@ -1,0 +1,29 @@
+@model Bastion.Server.Pages.Devices.DetailsModel
+@using Bastion.Server.Agents
+<div class="live-tab" data-changes data-base="/devices/@Model.Device.Id">
+    <section class="card">
+        <div class="card-head live-head">
+            <h2 data-ch-title>Änderungen</h2>
+            <span class="muted fine" data-ch-state>Lade …</span>
+            <span class="remote-spacer"></span>
+            <select class="select live-select" data-ch-area aria-label="Bereich">
+                <option value="">Alle Bereiche</option>
+                @foreach (var (key, label) in DeviceChanges.Areas.Where(a => (a.Key != DeviceChanges.Software || Model.CanSoftware) && (a.Key != DeviceChanges.Users || Model.CanLocalUsers)))
+                {
+                    <option value="@key">@label</option>
+                }
+            </select>
+            <select class="select live-select" data-ch-kind aria-label="Art">
+                <option value="">Alle Änderungen</option><option value="add">Hinzugefügt</option><option value="remove">Entfernt</option><option value="change">Geändert</option>
+            </select>
+            <input type="search" class="live-filter" placeholder="Name oder Version …" data-ch-filter aria-label="Suchen" />
+        </div>
+        <div class="table-scroll live-scroll">
+            <table class="devices live-table ch-table">
+                <thead><tr><th>Bemerkt</th><th>Bereich</th><th>Was</th><th>Name</th><th>Vorher</th><th>Nachher</th></tr></thead>
+                <tbody data-ch-rows></tbody>
+            </table>
+        </div>
+    </section>
+</div>
+<script src="~/js/changes.js" asp-append-version="true"></script>

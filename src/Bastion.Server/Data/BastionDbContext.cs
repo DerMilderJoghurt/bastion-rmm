@@ -21,6 +21,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<BitLockerKeyEntity> BitLockerKeys => Set<BitLockerKeyEntity>();
     public DbSet<RustDeskDeviceEntity> RustDeskDevices => Set<RustDeskDeviceEntity>();
     public DbSet<UpdateEventEntity> UpdateEvents => Set<UpdateEventEntity>();
+    public DbSet<DeviceChangeEntity> DeviceChanges => Set<DeviceChangeEntity>();
+    public DbSet<SpeedTestEntity> SpeedTests => Set<SpeedTestEntity>();
     public DbSet<PackageTakeoverEntity> PackageTakeovers => Set<PackageTakeoverEntity>();
     public DbSet<PackageMappingEntity> PackageMappings => Set<PackageMappingEntity>();
     public DbSet<AgentSnapshotEntity> AgentSnapshots => Set<AgentSnapshotEntity>();
@@ -326,6 +328,31 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Status).HasMaxLength(16);
             e.Property(x => x.Message).HasMaxLength(500);
             e.Property(x => x.JobId).HasMaxLength(64);
+            e.Property(x => x.RequestedBy).HasMaxLength(64);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<DeviceChangeEntity>(e =>
+        {
+            e.ToTable("device_changes");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.AgentId, x.Id });
+            e.HasIndex(x => x.AtUtc);
+            e.Property(x => x.Area).HasMaxLength(16);
+            e.Property(x => x.Kind).HasMaxLength(8);
+            e.Property(x => x.Name).HasMaxLength(300);
+            e.Property(x => x.Before).HasMaxLength(300);
+            e.Property(x => x.After).HasMaxLength(300);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<SpeedTestEntity>(e =>
+        {
+            e.ToTable("speed_tests");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.AgentId, x.AtUtc });
+            e.Property(x => x.Id).HasMaxLength(64);
+            e.Property(x => x.Target).HasMaxLength(16);
+            e.Property(x => x.Place).HasMaxLength(100);
+            e.Property(x => x.Error).HasMaxLength(500);
             e.Property(x => x.RequestedBy).HasMaxLength(64);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });

@@ -32,7 +32,8 @@ public sealed partial class DetailsModel(
     OfflineSettings offline,
     DeviceReturn deviceReturn,
     OfficeVersions office,
-    ExtensionCatalog extensions) : PageModel
+    ExtensionCatalog extensions,
+    SpeedTests speedTests) : PageModel
 {
     // Rechte des Benutzers für dieses Gerät (Kunde des Standorts).
     /// <summary>Eigene Regel für das Agent-Fenster, nur mit dem Recht für die Einstellungen (ab 0.64.0).</summary>
@@ -384,6 +385,9 @@ public sealed partial class DetailsModel(
         CanKill = access.Has(Permissions.ProcessesKill, customer);
         CanServices = access.Has(Permissions.ServicesView, customer);
         CanControlServices = access.Has(Permissions.ServicesControl, customer);
+        CanAutostart = access.Has(Permissions.AutostartView, customer);
+        CanManageAutostart = access.Has(Permissions.AutostartManage, customer);
+        CanSpeedTest = access.Has(Permissions.DevicesSpeedTest, customer);
         CanFirewall = access.Has(Permissions.FirewallView, customer);
         CanManageFirewall = access.Has(Permissions.FirewallManage, customer);
         CanSoftware = access.Has(Permissions.SoftwareView, customer);

@@ -1,6 +1,4 @@
-using System.IO.Compression;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace Bastion.Shared.Contracts;
 
@@ -13,41 +11,16 @@ namespace Bastion.Shared.Contracts;
 public sealed record FirewallDto(string Kind, IReadOnlyList<FirewallProfileDto> Profiles, IReadOnlyList<FirewallRuleDto> Rules,
     IReadOnlyList<string>? Scopes = null, int More = 0, string? Note = null)
 {
-    private const int MaxJsonBytes = 8 * 1024 * 1024;
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault };
+    public string ToJson() => JsonSerializer.Serialize(this, Packed.Json);
 
-    public string ToJson() => JsonSerializer.Serialize(this, Json);
-
-    /// <summary>Windows hat leicht 600 Regeln. Ungepackt wären sie zu groß für eine Nachricht.</summary>
-    public string Pack()
-    {
-        using var buffer = new MemoryStream();
-        using (var packed = new BrotliStream(buffer, CompressionLevel.Optimal, leaveOpen: true)) JsonSerializer.Serialize(packed, this, Json);
-        return Convert.ToBase64String(buffer.GetBuffer(), 0, (int)buffer.Length);
-    }
+    public string Pack() => Packed.Write(this);
 
     /// <summary>null, wenn der Text nicht lesbar oder ausgepackt zu groß ist.</summary>
-    public static FirewallDto? Unpack(string? text)
-    {
-        if (string.IsNullOrEmpty(text)) return null;
-        try
-        {
-            using var packed = new BrotliStream(new MemoryStream(Convert.FromBase64String(text)), CompressionMode.Decompress);
-            using var json = new MemoryStream();
-            var part = new byte[64 * 1024];
-            for (int n; (n = packed.Read(part)) > 0;)
-            {
-                if (json.Length + n > MaxJsonBytes) return null;
-                json.Write(part, 0, n);
-            }
-            return Valid(JsonSerializer.Deserialize<FirewallDto>(json.GetBuffer().AsSpan(0, (int)json.Length), Json));
-        }
-        catch (Exception ex) when (ex is FormatException or InvalidDataException or InvalidOperationException or JsonException or IOException) { return null; }
-    }
+    public static FirewallDto? Unpack(string? text) => Valid(Packed.Read<FirewallDto>(text));
 
     public static FirewallDto? Parse(string? json)
     {
-        try { return string.IsNullOrEmpty(json) ? null : Valid(JsonSerializer.Deserialize<FirewallDto>(json, Json)); }
+        try { return string.IsNullOrEmpty(json) ? null : Valid(JsonSerializer.Deserialize<FirewallDto>(json, Packed.Json)); }
         catch (JsonException) { return null; }
     }
 

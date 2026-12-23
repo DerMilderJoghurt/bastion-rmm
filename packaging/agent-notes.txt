@@ -1,2 +1,2 @@
-Chocolatey mit eigener Paketquelle: Der Agent nutzt nur die Quellen, die in Bastion eingetragen sind.
-Agent-Fenster: Reihenfolge der Bereiche einstellbar, Dateisuche sortierbar, Eingabefelder mit Kopieren und Einfügen.
+Autostart und geplante Aufgaben ansehen, ein- und ausschalten und Aufgaben von Hand starten.
+Speedtest auf Anforderung, mit dem eigenen Bastion-Server oder mit M-Lab.

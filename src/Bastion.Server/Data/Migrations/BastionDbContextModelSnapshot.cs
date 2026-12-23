@@ -1131,6 +1131,63 @@ namespace Bastion.Server.Data.Migrations
                     b.ToTable("customer_logos", (string)null);
                 });
 
+            modelBuilder.Entity("Bastion.Server.Data.DeviceChangeEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("After")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("after");
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<string>("Area")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("area");
+
+                    b.Property<DateTimeOffset>("AtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at_utc");
+
+                    b.Property<string>("Before")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("before");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("name");
+
+                    b.HasKey("Id")
+                        .HasName("pk_device_changes");
+
+                    b.HasIndex("AtUtc")
+                        .HasDatabaseName("ix_device_changes_at_utc");
+
+                    b.HasIndex("AgentId", "Id")
+                        .HasDatabaseName("ix_device_changes_agent_id_id");
+
+                    b.ToTable("device_changes", (string)null);
+                });
+
             modelBuilder.Entity("Bastion.Server.Data.InstallTokenEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1871,6 +1928,71 @@ namespace Bastion.Server.Data.Migrations
                     b.ToTable("sites", (string)null);
                 });
 
+            modelBuilder.Entity("Bastion.Server.Data.SpeedTestEntity", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<DateTimeOffset>("AtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at_utc");
+
+                    b.Property<long>("BytesDown")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bytes_down");
+
+                    b.Property<long>("BytesUp")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bytes_up");
+
+                    b.Property<long?>("Down")
+                        .HasColumnType("bigint")
+                        .HasColumnName("down");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("error");
+
+                    b.Property<double?>("LatencyMs")
+                        .HasColumnType("double precision")
+                        .HasColumnName("latency_ms");
+
+                    b.Property<string>("Place")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("place");
+
+                    b.Property<string>("RequestedBy")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("requested_by");
+
+                    b.Property<string>("Target")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("target");
+
+                    b.Property<long?>("Up")
+                        .HasColumnType("bigint")
+                        .HasColumnName("up");
+
+                    b.HasKey("Id")
+                        .HasName("pk_speed_tests");
+
+                    b.HasIndex("AgentId", "AtUtc")
+                        .HasDatabaseName("ix_speed_tests_agent_id_at_utc");
+
+                    b.ToTable("speed_tests", (string)null);
+                });
+
             modelBuilder.Entity("Bastion.Server.Data.UpdateEventEntity", b =>
                 {
                     b.Property<Guid>("AgentId")
@@ -2229,6 +2351,16 @@ namespace Bastion.Server.Data.Migrations
                         .HasConstraintName("fk_customer_logos_customers_customer_id");
                 });
 
+            modelBuilder.Entity("Bastion.Server.Data.DeviceChangeEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.AgentEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_device_changes_agents_agent_id");
+                });
+
             modelBuilder.Entity("Bastion.Server.Data.InstallTokenEntity", b =>
                 {
                     b.HasOne("Bastion.Server.Data.SiteEntity", "Site")
@@ -2340,6 +2472,16 @@ namespace Bastion.Server.Data.Migrations
                         .HasConstraintName("fk_sites_customers_customer_id");
 
                     b.Navigation("Customer");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.SpeedTestEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.AgentEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_speed_tests_agents_agent_id");
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.UpdateEventEntity", b =>

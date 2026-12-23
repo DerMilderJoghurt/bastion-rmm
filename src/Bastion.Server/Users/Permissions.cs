@@ -24,6 +24,7 @@ public static class Permissions
     /// <summary>Pakete hochladen und freigeben. Alle Agents führen sie als SYSTEM bzw. root aus.</summary>
     public const string AgentsRelease = "agents.release";
     public const string AgentsLog = "agents.log";
+    public const string DevicesSpeedTest = "devices.speedtest";
     public const string BitLockerView = "bitlocker.view";
     public const string BitLockerManage = "bitlocker.manage";
     public const string RustDeskConnect = "rustdesk.connect";
@@ -45,6 +46,8 @@ public static class Permissions
     public const string ProcessesKill = "processes.kill";
     public const string ServicesView = "services.view";
     public const string ServicesControl = "services.control";
+    public const string AutostartView = "autostart.view";
+    public const string AutostartManage = "autostart.manage";
     public const string FirewallView = "firewall.view";
     public const string FirewallManage = "firewall.manage";
     public const string SoftwareView = "software.view";
@@ -95,6 +98,7 @@ public static class Permissions
         new(DevicesMaintenance, "Geräte", "Wartungsmodus", "Wartungsmodus ein- und ausschalten.", true, [DevicesView]),
         new(AgentsUpdate, "Geräte", "Agent aktualisieren", "Agent sofort auf die freigegebene Version bringen.", true, [DevicesView]),
         new(AgentsLog, "Geräte", "Agent-Log abrufen", "Die letzten Log-Zeilen des Agents ansehen und herunterladen.", true, [DevicesView]),
+        new(DevicesSpeedTest, "Geräte", "Speedtest", "Geschwindigkeit der Internetverbindung vom Gerät aus messen und frühere Ergebnisse ansehen. Lastet die Leitung kurz aus und verbraucht Daten. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(BitLockerView, "Geräte", "BitLocker-Schlüssel ansehen", "Wiederherstellungsschlüssel der Laufwerke anzeigen und kopieren. Damit lässt sich ein verschlüsseltes Laufwerk öffnen, deshalb hat es nach dem Update nur der Vollzugriff.", true, [DevicesView]),
         new(BitLockerManage, "Geräte", "BitLocker steuern", "Laufwerke verschlüsseln und entschlüsseln, den Schutz anhalten und fortsetzen. Zeigt keine Schlüssel. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(RemoteView, "Fernzugriff", "Bildschirm ansehen", "Fernwartung starten, nur zusehen.", true, [DevicesView]),
@@ -116,6 +120,8 @@ public static class Permissions
         new(ProcessesKill, "Taskmanager & Dienste", "Prozesse beenden", "Prozesse im Taskmanager beenden.", true, [ProcessesView, DevicesView]),
         new(ServicesView, "Taskmanager & Dienste", "Dienste ansehen", "Dienste mit Status und Starttyp ansehen.", true, [DevicesView]),
         new(ServicesControl, "Taskmanager & Dienste", "Dienste steuern", "Dienste starten, stoppen und neu starten.", true, [ServicesView, DevicesView]),
+        new(AutostartView, "Taskmanager & Dienste", "Autostart und Aufgaben ansehen", "Programme im Autostart und geplante Aufgaben mit Befehl, Zeitplan und letztem Ergebnis ansehen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
+        new(AutostartManage, "Taskmanager & Dienste", "Autostart und Aufgaben ändern", "Einträge ein- und ausschalten und Aufgaben von Hand starten. Nach dem Update nur im Vollzugriff enthalten.", true, [AutostartView, DevicesView]),
         new(FirewallView, "Taskmanager & Dienste", "Firewall ansehen", "Zustand der Firewall und ihre Regeln ansehen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(FirewallManage, "Taskmanager & Dienste", "Firewall ändern", "Firewall ein- und ausschalten, Regeln anlegen, ändern und löschen. Kann ein Gerät für andere im Netz öffnen. Nach dem Update nur im Vollzugriff enthalten.", true, [FirewallView, DevicesView]),
         new(SoftwareView, "Software & Updates", "Software ansehen", "Installierte Anwendungen eines Geräts ansehen.", true, [DevicesView]),

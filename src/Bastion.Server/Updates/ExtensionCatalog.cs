@@ -15,7 +15,7 @@ namespace Bastion.Server.Updates;
 /// <summary>Was Bastion sich zu einer Erweiterung merkt. Die Datei selbst liegt im Datenverzeichnis.</summary>
 /// <param name="AddedBy">Wer sie hochgeladen oder das Einspielen von GitHub angeklickt hat.</param>
 /// <param name="Repository">GitHub-Repository, aus dem sie kam; null = von Hand hochgeladen.</param>
-/// <param name="Notice">Prüfsumme der bestätigten Hinweise. Ändern sie sich, ist eine neue Bestätigung nötig.</param>
+/// <param name="Notice">Prüfsumme der bestätigten Hinweise. Ändern sie sich mit einer neuen Fassung, zeigt die Seite das an.</param>
 public sealed record ExtensionState(string Id, string Name, string Version, bool Enabled, DateTimeOffset AddedUtc, string? AddedBy, string? Repository = null,
     DateTimeOffset? ConfirmedUtc = null, string? ConfirmedBy = null, string? Notice = null);
 
@@ -24,6 +24,8 @@ public sealed record ExtensionState(string Id, string Name, string Version, bool
 public sealed record InstalledExtension(ExtensionState State, ExtensionPackage? Package, string? Problem)
 {
     public bool Active => State.Enabled && Package is not null && Problem is null;
+    /// <summary>Seit der Bestätigung haben sich die Hinweise geändert.</summary>
+    public bool NoticeChanged => State is { Enabled: true, Notice: not null } && Package?.Manifest is { Notice: not null } m && ExtensionCatalog.NoticeHash(m) != State.Notice;
 }
 
 /// <summary>Name und Hinweise einer eingeschalteten Paketquelle für die Oberfläche.</summary>
@@ -102,7 +104,7 @@ public sealed class ExtensionCatalog(IOptions<TlsOptions> tls, UpdateSigningKey 
         return Misfit(package.Manifest) is { } problem ? throw new ExtensionException(problem) : package;
     }
 
-    /// <summary>Fügt eine Erweiterung hinzu oder ersetzt sie. Neue sind ausgeschaltet, ersetzte bleiben an, solange ihre Hinweise gleich sind.</summary>
+    /// <summary>Fügt eine Erweiterung hinzu oder ersetzt sie. Neue sind ausgeschaltet, ersetzte bleiben, wie sie waren.</summary>
     public async Task<InstalledExtension> AddAsync(BastionDbContext db, byte[] file, string? user, string? repository, CancellationToken ct)
     {
         var package = Check(file);
@@ -112,9 +114,7 @@ public sealed class ExtensionCatalog(IOptions<TlsOptions> tls, UpdateSigningKey 
         {
             var old = _all.FirstOrDefault(e => e.State.Id == m.Id)?.State;
             if (old is null && _all.Count >= Max) throw new ExtensionException($"Es sind schon {Max} Erweiterungen vorhanden. Bitte zuerst eine entfernen.");
-            var confirmed = old is not null && old.Notice == NoticeHash(m);
-            var state = new ExtensionState(m.Id, m.Name, m.Version, confirmed && old!.Enabled, DateTimeOffset.UtcNow, user, repository,
-                confirmed ? old!.ConfirmedUtc : null, confirmed ? old!.ConfirmedBy : null, confirmed ? old!.Notice : null);
+            var state = new ExtensionState(m.Id, m.Name, m.Version, old?.Enabled == true, DateTimeOffset.UtcNow, user, repository, old?.ConfirmedUtc, old?.ConfirmedBy, old?.Notice);
             Directory.CreateDirectory(Folder);
             var temp = FileOf(m.Id) + ".neu";
             await File.WriteAllBytesAsync(temp, file, ct);
@@ -156,7 +156,7 @@ public sealed class ExtensionCatalog(IOptions<TlsOptions> tls, UpdateSigningKey 
             if (_all.FirstOrDefault(e => e.State.Id == id)?.State is not { } state) return null;
             await SaveAsync(db, _all.Where(e => e.State.Id != id).ToList(), ct);
             try { File.Delete(FileOf(id)); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { logger.LogWarning("Datei der Erweiterung {Id} nicht gelöscht: {Message}", id, ex.Message); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { logger.LogWarning("Datei der Erweiterung {Id} nicht gelöscht: {Message}", state.Id, ex.Message); }
             return state;
         }
         finally { _gate.Release(); }

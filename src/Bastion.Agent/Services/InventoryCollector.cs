@@ -73,6 +73,7 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
         if (OperatingSystem.IsWindows())
             Add(AgentActions.TerminalSessions, Safe(DeviceHealth.TerminalServer, null), Bastion.Agent.Actions.TerminalSessionActions.List);
         Add(AgentActions.Firewall, Safe(Bastion.Agent.Actions.FirewallActions.Kind, null) is not null, Bastion.Agent.Actions.FirewallActions.List);
+        Add(AgentActions.Autostart, true, () => Bastion.Agent.Actions.Autostart.AutostartActions.ListAsync().GetAwaiter().GetResult());
         Add(AgentActions.Updates, updates is not null, () => updates!.Snapshot());
         return result;
     }

@@ -171,6 +171,7 @@ builder.Services.AddSingleton<AgentToolCatalog>();
 builder.Services.AddSingleton<ConnectLauncher>();
 builder.Services.AddHostedService<RemovalCleanupService>();
 builder.Services.AddSingleton<AgentActionService>();
+builder.Services.AddSingleton<SpeedTests>();
 builder.Services.AddScoped<DeviceReturn>();
 builder.Services.AddScoped<Bastion.Server.Assignments.AssignmentUsage>();
 builder.Services.AddHostedService<ScheduledRestartService>();

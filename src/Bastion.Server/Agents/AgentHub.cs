@@ -28,6 +28,7 @@ public sealed class AgentHub(
     OfficeVersions office,
     ExtensionCatalog extensions,
     PackageRepositories packages,
+    SpeedTests speedTests,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
 {
     private const int MaxText = 255;
@@ -106,6 +107,11 @@ public sealed class AgentHub(
             }
         }
 
+        // Für den Änderungsverlauf: der Stand vor diesem Inventar.
+        var facts = await FactsAsync(id);
+        var known = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.AgentVersion).FirstOrDefaultAsync();
+        var agentUpdated = known != Clip(inventory.AgentVersion, 64);
+
         await Part("Grunddaten", async () =>
         {
             var before = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => new { a.Hostname, a.AgentVersion, a.SiteId }).FirstOrDefaultAsync();
@@ -152,11 +158,12 @@ public sealed class AgentHub(
         });
         if (inventory.Drives is { } drives) await Part("Laufwerke", async () =>
         {
-            var json = System.Text.Json.JsonSerializer.Serialize(drives.Take(32).Select(x => x with
+            var list = drives.Take(32).Select(x => x with
             {
                 Name = Clip(x.Name, 128), Label = ClipOrNull(x.Label, 128), Format = ClipOrNull(x.Format, 32),
-            }));
-            await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.DrivesJson, json));
+            }).ToList();
+            var json = System.Text.Json.JsonSerializer.Serialize(list);
+            await DeviceChanges.ReplaceAsync(db, id, "drives_json", () => db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.DrivesJson, json)), list, DeviceChanges.CompareDrives, agentUpdated, now, default);
         });
 
         if (inventory.Network is { } network) await Part("Netzwerkkarten", async () =>
@@ -168,11 +175,16 @@ public sealed class AgentHub(
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.NetworkJson, json));
         });
 
+        await Part("Änderungsverlauf", async () =>
+        {
+            if (facts is not null && await FactsAsync(id) is { } current) await DeviceChanges.AddAsync(db, id, DeviceChanges.CompareSystem(facts, current), agentUpdated: false, now, default);
+            var stored = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.PublicIp).FirstOrDefaultAsync();
+            await DeviceChanges.AddressesAsync(db, id, inventory.Network ?? [], DeviceOverview.PublicIpOf(Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString()) ?? stored, now, default);
+        });
+
         if (inventory.Software is { } software) await Part("Software", async () =>
         {
-            var json = SoftwareStore.Serialize(software);
-            var at = DateTimeOffset.UtcNow;
-            await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.SoftwareJson, json).SetProperty(a => a.SoftwareUtc, at));
+            await SnapshotStore.SaveAsync(db, id, AgentActions.Software, SoftwareStore.Serialize(software), DateTimeOffset.UtcNow, agentUpdated: agentUpdated);
         });
         if (inventory.Services is { } services) await Part("Dienste", async () =>
         {
@@ -183,9 +195,7 @@ public sealed class AgentHub(
 
         if (inventory.Users is { } localUsers) await Part("Benutzer", async () =>
         {
-            var json = SoftwareStore.Serialize(localUsers);
-            var at = DateTimeOffset.UtcNow;
-            await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.UsersJson, json).SetProperty(a => a.UsersUtc, at));
+            await SnapshotStore.SaveAsync(db, id, AgentActions.LocalUsers, SoftwareStore.Serialize(localUsers), DateTimeOffset.UtcNow, agentUpdated: agentUpdated);
         });
 
         if (inventory.Roles is { } roles) await Part("Rollen", async () =>
@@ -213,7 +223,8 @@ public sealed class AgentHub(
         {
             var json = SoftwareStore.Serialize(hardware);
             var at = DateTimeOffset.UtcNow;
-            await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.HardwareJson, json).SetProperty(a => a.HardwareUtc, at));
+            await DeviceChanges.ReplaceAsync(db, id, "hardware_json", () => db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.HardwareJson, json).SetProperty(a => a.HardwareUtc, at)),
+                System.Text.Json.JsonSerializer.Deserialize<HardwareDto>(json, System.Text.Json.JsonSerializerOptions.Web)!, DeviceChanges.CompareHardware, agentUpdated, at, default);
         });
 
         // Zuletzt, damit der Agent-Status auch zeigt, was hier nicht zu speichern war.
@@ -276,6 +287,9 @@ public sealed class AgentHub(
             && DeviceOverview.PublicIpOf(Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString()) is null)
             await Clients.Caller.FindPublicIp();
     }
+
+    private Task<SystemFacts?> FactsAsync(Guid id)
+        => db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => new SystemFacts(a.OsPlatform, a.OsDescription, a.OsVersion, a.OsDisplayVersion, a.OsBuild, a.Hostname, a.Domain, a.CpuCores)).FirstOrDefaultAsync();
 
     private async Task<bool> ShowsRemoteAsync(Guid id)
         => await db.Agents.AsNoTracking().Include(a => a.Site!.Customer).FirstOrDefaultAsync(a => a.Id == id) is { } agent && AgentFeatures.HasRemoteDesktop(agent)
@@ -376,6 +390,8 @@ public sealed class AgentHub(
     }
 
     public Task ReportNetworkScan(NetScanDto scan) => Discovery.NetworkScans.SaveAsync(db, AgentId, scan, Context.ConnectionAborted);
+
+    public Task ReportSpeedTest(SpeedTestDto test) => speedTests.SaveAsync(db, AgentId, test, Context.ConnectionAborted);
 
     /// <summary>Ergebnis eines Auftrags, der im Hintergrund lief (Installation, Updates): im Activity Feed nachtragen.</summary>
     public async Task ReportJobResult(JobResultDto result)

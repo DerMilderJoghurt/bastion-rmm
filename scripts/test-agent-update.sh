@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # Der älteste veröffentlichte, der sich selbst aktualisieren kann, und spätere. 0.2.0 und älter konnten das noch nicht.
-[ $# -gt 0 ] || set -- v0.59.1:0.57.0 v0.65.0:0.61.3 v0.67.0:0.65.0
+[ $# -gt 0 ] || set -- v0.59.1:0.57.0 v0.65.0:0.61.3 v0.67.0:0.65.0 v0.68.6:0.70.0
 db="${BASTION_TEST_DB:?Verbindung zur Datenbank fehlt}"
 repo="${BASTION_TEST_REPO:-DerMilderJoghurt/bastion-rmm}" port="${BASTION_TEST_PORT:-8099}" limit="${BASTION_TEST_SECONDS:-240}"
 version="$(sed -n 's:.*<AgentVersion>\(.*\)</AgentVersion>.*:\1:p' AgentVersion.props)"
