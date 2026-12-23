@@ -81,6 +81,7 @@ public sealed record GpuDto(string Name, string? Driver, long? MemoryBytes);
 /// <param name="OsUpdateList">Ausstehende Windows-Updates (nur Windows; ab 0.44.0), null = noch nicht gesucht.</param>
 /// <param name="TerminalServer">Rolle „Remotedesktop-Sitzungshost“ installiert (ab 0.46.0).</param>
 /// <param name="FailedServices">Dienste mit Autostart, die mit einem Fehler beendet sind (ab Agent 0.54.0).</param>
+/// <param name="Desktop">Grafische Oberfläche installiert (nur Linux; ab Agent 0.61.0). Nur dann gibt es dort Fernwartung und Agent-Fenster.</param>
 public sealed record AgentHealthDto(
     string? WindowsUpdate,
     bool? RebootPending,
@@ -96,7 +97,8 @@ public sealed record AgentHealthDto(
     IReadOnlyList<UpdateDto>? OsUpdateList = null,
     bool? TerminalServer = null,
     SecurityStatusDto? Security = null,
-    IReadOnlyList<string>? FailedServices = null);
+    IReadOnlyList<string>? FailedServices = null,
+    bool? Desktop = null);
 
 /// <summary>Virenschutz und Verschlüsselung (nur Windows; ab Agent 0.54.0).</summary>
 /// <param name="BitLocker">BitLocker schützt das Systemlaufwerk; null = unbekannt.</param>
@@ -153,7 +155,25 @@ public sealed record DriveDto(string Name, string? Label, string? Format, long T
 public sealed record ServerInfoDto(string ServerVersion, string UpdatePublicKey);
 
 /// <summary>Auftrag, eine Fernwartungssitzung über das Relay aufzubauen.</summary>
-public sealed record RemoteDesktopRequest(Guid SessionId, string RequestedBy);
+/// <param name="ViewOnly">Der Techniker sieht nur zu (ab 0.61.0 für den Text der Frage).</param>
+/// <param name="User">Frage und Meldung am Gerät (ab Agent 0.61.0), null = beides nicht.</param>
+public sealed record RemoteDesktopRequest(Guid SessionId, string RequestedBy, bool ViewOnly = false, RemoteUserDto? User = null);
+
+/// <summary>Was der Benutzer am Gerät von einer Fernwartung mitbekommt.</summary>
+/// <param name="Ask">Erst verbinden, wenn er zustimmt. Das setzt der Agent durch.</param>
+/// <param name="Seconds">Wartezeit der Frage.</param>
+/// <param name="ConnectAfter">Ohne Antwort verbinden statt ablehnen.</param>
+/// <param name="Nobody">Ist niemand angemeldet, ohne Frage verbinden.</param>
+/// <param name="Notice">Meldung zeigen, solange jemand verbunden ist.</param>
+/// <param name="Logo">Bild als Base64 (PNG oder JPEG), null = Logo von Bastion.</param>
+public sealed record RemoteUserDto(bool Ask, int Seconds, bool ConnectAfter, bool Nobody, bool Notice, string Company = "", string Color = "", string? Logo = null);
+
+/// <summary>Ausgang der Frage am Gerät.</summary>
+public static class RemoteAnswers
+{
+    public const string Accepted = "accepted", Declined = "declined", TimeoutConnected = "timeout.connected", TimeoutDeclined = "timeout.declined",
+        NobodyConnected = "nobody.connected", NobodyDeclined = "nobody.declined", Failed = "failed";
+}
 
 /// <summary>Angebot einer neuen Agent-Version. Die Signatur deckt Plattform, Version und SHA-256 des Pakets ab.</summary>
 /// <param name="Now">Von Hand angestoßen: Die Wartezeit nach einem gescheiterten Versuch entfällt (ab 0.59.0).</param>

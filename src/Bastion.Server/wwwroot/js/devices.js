@@ -87,7 +87,7 @@
         if (tile && !tile.ids.has(r.id)) return false;
         if (state.quick.includes('workstation') && state.quick.includes('server')) { if (!(Quick.workstation(r) || Quick.server(r))) return false; }
         else for (const q of state.quick) if (q === 'workstation' || q === 'server') { if (!Quick[q](r)) return false; }
-        for (const q of state.quick) if (q !== 'workstation' && q !== 'server' && Quick[q] && !Quick[q](r)) return false;
+        for (const q of state.quick) if (q !== 'workstation' && q !== 'server' && Object.hasOwn(Quick, q) && !Quick[q](r)) return false;
         if (state.tag && !r.tags.some(t => t.toLowerCase() === state.tag.toLowerCase())) return false;
         for (const [col, values] of Object.entries(state.cols)) {
             if (col === skipCol || !values?.length) continue;

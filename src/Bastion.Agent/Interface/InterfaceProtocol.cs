@@ -5,7 +5,7 @@ namespace Bastion.Agent.Interface;
 /// <summary>Wer am anderen Ende der Pipe sitzt. Das sagt Windows, nicht das Fenster.</summary>
 public sealed record InterfaceCaller(uint? Session, string Account);
 
-/// <summary>Anfrage des Fensters, eine JSON-Zeile. Op: state, device, software, updates, inventory, scan, install, endremote.</summary>
+/// <summary>Anfrage des Fensters, eine JSON-Zeile. Op: state, device, software, updates, inventory, scan, install, endremote, remote, remotelogo, answer.</summary>
 public sealed record InterfaceRequest(string? Op, string? Id = null);
 
 /// <summary>Antwort auf eine Aktion. Error: denied, offline, busy, wait, none oder ein Text.</summary>

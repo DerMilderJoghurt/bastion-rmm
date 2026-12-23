@@ -2,33 +2,41 @@
 // Windows-Taste, Alt+Tab oder Strg+W bekommt eine Webseite nur im Vollbild. Im Fenster hilft „Bastion Connect“ auf dem
 // eigenen PC: Es benennt diese Tasten um, solange die Fernwartung die Tastatur hat, und der Browser reicht sie dann durch.
 // Ob sie die Tastatur hat, zeigt ein unsichtbares Kennzeichen im Fenstertitel, siehe src/Bastion.Connect/keys.go.
+// Ein oder aus steht im Profil (prefs.shortcuts), im Browser nur, was diesen PC betrifft.
 // Mit der Taste F24 meldet sich das Programm zurück. Eine andere Verbindung zwischen beiden gibt es nicht.
-window.bastionRemoteKeys = (root, canvas, isOpen) => {
+window.bastionRemoteKeys = (root, canvas, isOpen, prefs, savePrefs, toast) => {
     'use strict';
     const button = root.querySelector('[data-remote-shortcuts]');
     const system = `${navigator.userAgentData?.platform || ''} ${navigator.platform || ''}`;
     if (!button || !/win/i.test(system) || /darwin/i.test(system)) return { hello: () => false };
 
-    const StoreKey = 'bastion-remote-keys', Answer = 1000, Patience = 20000;
+    const StoreKey = 'bastion-remote-keys', Answer = 1000, Patience = 20000, Pause = 24 * 3600 * 1000;
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem(StoreKey)) || {}; } catch { }
     if (!/^[0-9a-f]{8}$/.test(saved.code || '')) saved.code = [...crypto.getRandomValues(new Uint8Array(4))].map(b => b.toString(16).padStart(2, '0')).join('');
+    // Bis 0.64.0 stand der Schalter im Browser.
+    if (saved.on && !prefs.shortcuts) { prefs.shortcuts = true; savePrefs(); }
+    delete saved.on;
     const save = () => { try { localStorage.setItem(StoreKey, JSON.stringify(saved)); } catch { } };
+    save();
     const marker = [...saved.code].map(c => parseInt(c, 16).toString(2).padStart(4, '0')).join('').replace(/0/g, '\u200b').replace(/1/g, '\u200c');
     const title = document.title;
-    let marked = false, active = false, timer = 0, opened = false, askUntil = 0;
+    let marked = false, active = false, timer = 0, opened = false, asked = false, askUntil = 0;
+    /** Auf diesem PC hat zuletzt kein Programm geantwortet. Einen Tag lang nicht von allein erneut versuchen. */
+    const lacking = () => Date.now() - (saved.failed || 0) < Pause;
 
     function show() {
-        button.setAttribute('aria-pressed', String(!!saved.on));
-        button.classList.toggle('on', !!saved.on && active);
-        button.dataset.tip = !saved.on ? 'Windows-Taste, Alt+Tab, Strg+W und Ähnliches an das Gerät schicken, auch im Fenster'
-            : active ? 'Tastenkombinationen gehen an das Gerät, solange du im Bild arbeitest. Klicken zum Ausschalten'
-            : 'Tastenkombinationen sind eingeschaltet und gelten, sobald du ins Bild klickst. Klicken zum Ausschalten';
+        button.setAttribute('aria-pressed', String(!!prefs.shortcuts));
+        button.classList.toggle('on', !!prefs.shortcuts && active);
+        button.dataset.tip = !prefs.shortcuts ? 'Tasten an das Gerät schicken\nWindows-Taste, Alt+Tab, Strg+W und Ähnliches, auch im Fenster'
+            : active ? 'Tasten gehen an das Gerät\nSolange du im Bild arbeitest. Klicken zum Ausschalten'
+            : lacking() ? 'Bastion Connect fehlt auf diesem PC\nTasten wie die Windows-Taste gehen deshalb nur im Vollbild an das Gerät. Klicken für Hilfe'
+            : 'Tasten an das Gerät schicken ist an\nGilt, sobald du ins Bild klickst. Klicken zum Ausschalten';
     }
     /** Im Vollbild übernimmt das der Browser selbst. */
     const lockedByBrowser = () => !!document.fullscreenElement && !!navigator.keyboard?.lock;
     function update() {
-        const want = !!saved.on && isOpen() && document.hasFocus() && document.activeElement === canvas && !lockedByBrowser();
+        const want = !!prefs.shortcuts && isOpen() && document.hasFocus() && document.activeElement === canvas && !lockedByBrowser();
         if (want === marked) return;
         marked = want;
         document.title = want ? title + marker : title;
@@ -50,23 +58,36 @@ window.bastionRemoteKeys = (root, canvas, isOpen) => {
     /** Keine Antwort: Das Programm läuft noch nicht oder fehlt. */
     function silent() {
         if (!marked || active) return;
-        if (saved.known && !opened) { open(); timer = setTimeout(silent, Answer); return; }
+        if (!opened && !lacking()) { open(); timer = setTimeout(silent, Answer); return; }
         if (Date.now() < askUntil) { timer = setTimeout(silent, Answer); return; }
-        if (askUntil) { askUntil = 0; saved.known = false; save(); missing(); }
+        if (!askUntil) return;
+        askUntil = 0;
+        saved.failed = Date.now();
+        save();
+        show();
+        // Den Dialog nur, wenn der Knopf gerade gedrückt wurde. Kommt die Einstellung aus dem Profil, reicht ein Hinweis am Tag.
+        if (asked) missing();
+        else toast('Bastion Connect hat sich nicht gemeldet. Tasten wie die Windows-Taste gehen nur im Vollbild.', 8000);
     }
     const dialog = root.querySelector('[data-remote-shortcuts-dialog]');
     function missing() { if (!dialog.open) dialog.showModal(); }
     dialog.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { dialog.close(); canvas.focus(); }));
-    dialog.querySelector('[data-again]').addEventListener('click', () => { dialog.close(); open(); canvas.focus(); });
+    dialog.querySelector('[data-again]').addEventListener('click', () => { dialog.close(); asked = true; open(); canvas.focus(); });
+    dialog.querySelector('[data-off]').addEventListener('click', () => { dialog.close(); set(false); });
 
     button.addEventListener('click', () => {
-        saved.on = !saved.on;
-        save();
-        if (saved.on) open();
+        if (prefs.shortcuts && !active && lacking()) missing();
+        else set(!prefs.shortcuts);
+    });
+    function set(on) {
+        prefs.shortcuts = on;
+        savePrefs();
+        asked = on;
+        if (on) open();
         canvas.focus();
         update();
         show();
-    });
+    }
     canvas.addEventListener('focus', update);
     canvas.addEventListener('blur', update);
     window.addEventListener('focus', update);
@@ -79,12 +100,12 @@ window.bastionRemoteKeys = (root, canvas, isOpen) => {
         update,
         /** Meldung des Programms? Sie geht nicht an das Gerät. */
         hello(ev) {
-            if (!saved.on || ev.code !== 'F24') return false;
+            if (!prefs.shortcuts || ev.code !== 'F24') return false;
             if (ev.type === 'keydown' && marked && !active) {
                 active = true;
                 askUntil = 0;
                 clearTimeout(timer);
-                if (!saved.known) { saved.known = true; save(); }
+                if (saved.failed) { delete saved.failed; save(); }
                 if (dialog.open) dialog.close();
                 show();
             }

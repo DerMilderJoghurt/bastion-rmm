@@ -120,7 +120,21 @@
     const customers = data.customers;
     const SuggestFields = new Set(['name', 'os', 'manufacturer', 'model', 'domain', 'ou', 'tags', 'customer', 'site', 'software', 'softwareVersion', 'service', 'role', 'ruleName', 'custom']);
     let seq = 0;
-    let dirty = false;
+    let dirty = false, draft = null;
+    // Entwurf: „Wiederherstellen“ lädt die Seite neu und baut sie aus dem Entwurf statt aus dem gespeicherten Stand auf.
+    const DraftKey = location.pathname, RestoreKey = 'bastion-restore:' + DraftKey;
+    const plain = n => n.items ? { op: n.op === 'or' ? 'or' : 'and', items: n.items.filter(c => c && (c.items || fields[c.field])).map(plain) } : strip(n);
+    const draftBase = { name: rule.name, priority: rule.priority, type: rule.type, active: rule.active, allCustomers: rule.allCustomers, customerIds: rule.customerIds || [], siteIds: rule.siteIds || [], filter: plain(rule.filter?.items ? rule.filter : { items: [] }) };
+    let restored = false;
+    function restoreDraft(d) { try { sessionStorage.setItem(RestoreKey, JSON.stringify(d)); } catch { return; } location.reload(); }
+    try {
+        const d = JSON.parse(sessionStorage.getItem(RestoreKey));
+        sessionStorage.removeItem(RestoreKey);
+        if (canEdit && d?.filter?.items && data.types.some(t => t.key === d.type)) {
+            Object.assign(rule, d, { filter: plain(d.filter) });
+            restored = true;
+        }
+    } catch { }
 
     // Jeder Knoten bekommt eine Kennung für Drag & Drop; beim Speichern fällt sie weg.
     function prepare(node) {
@@ -159,19 +173,19 @@
 
     nameIn.value = rule.name;
     prioIn.value = rule.priority;
-    typeSel.innerHTML = data.types.map(t => `<option value="${t.key}">${esc(t.label)}</option>`).join('');
+    typeSel.innerHTML = data.types.map(t => `<option value="${esc(t.key)}">${esc(t.label)}</option>`).join('');
     typeSel.value = rule.type;
     // Typ-Auswahl als eigene Liste: farbige Beschriftung plus Beschreibung je Eintrag.
     const typeDd = document.createElement('div');
     typeDd.className = 'asg-dd';
     typeSel.hidden = true;
     typeSel.after(typeDd);
-    const typeBadge = key => { const t = data.types.find(x => x.key === key); return `<span class="badge asg-type-${key}">${esc(t ? t.label : key)}</span>`; };
+    const typeBadge = key => { const t = data.types.find(x => x.key === key); return `<span class="badge asg-type-${esc(key)}">${esc(t ? t.label : key)}</span>`; };
     function renderTypeDd(open) {
         typeDd.innerHTML = `<button type="button" class="asg-dd-field" ${canEdit ? '' : 'disabled'} aria-haspopup="listbox">${typeBadge(typeSel.value)}
                 <span class="asg-picker-caret">${ico(Icons.caret)}</span></button>
             <div class="asg-dd-menu" role="listbox" ${open ? '' : 'hidden'}>${data.types.map(t => `
-                <button type="button" class="asg-dd-opt ${t.key === typeSel.value ? 'on' : ''}" data-type="${t.key}" role="option">
+                <button type="button" class="asg-dd-opt ${t.key === typeSel.value ? 'on' : ''}" data-type="${esc(t.key)}" role="option">
                     <span class="asg-dd-check">${t.key === typeSel.value ? ico(Icons.check) : ''}</span>
                     <span>${typeBadge(t.key)}<span class="asg-dd-desc">${esc(t.description)}</span></span>
                 </button>`).join('')}</div>`;
@@ -220,6 +234,7 @@
     }
     function changed(preview = true) {
         dirty = true;
+        draft?.changed();
         head();
         if (preview) schedulePreview();
     }
@@ -243,7 +258,7 @@
         box._q = box._q || '';
         box.innerHTML = `
             <div class="asg-picker-field">
-                ${chips.map(c => `<span class="tag">${esc(c.name)}${off ? '' : `<button type="button" data-remove="${c.id}" aria-label="${esc(c.name)} entfernen">×</button>`}</span>`).join('')}
+                ${chips.map(c => `<span class="tag">${esc(c.name)}${off ? '' : `<button type="button" data-remove="${esc(c.id)}" aria-label="${esc(c.name)} entfernen">×</button>`}</span>`).join('')}
                 <input type="text" class="asg-picker-input" placeholder="${esc(chips.length ? '' : opts.placeholder)}" value="${esc(box._q)}" autocomplete="off" ${off ? 'disabled' : ''} />
                 ${chips.length && !off ? `<button type="button" class="asg-picker-clear" data-clear aria-label="Auswahl leeren" data-tip="Auswahl leeren">×</button>` : ''}
                 <span class="asg-picker-caret">${ico(Icons.caret)}</span>
@@ -260,7 +275,7 @@
             const shown = items.filter(i => !t || i.name.toLowerCase().includes(t));
             active = Math.min(active, Math.max(0, shown.length - 1));
             listEl.innerHTML = shown.length
-                ? shown.map((i, n) => `<button type="button" class="asg-picker-opt ${selected.has(i.id) ? 'on' : ''} ${n === active ? 'active' : ''}" data-id="${i.id}" role="option">
+                ? shown.map((i, n) => `<button type="button" class="asg-picker-opt ${selected.has(i.id) ? 'on' : ''} ${n === active ? 'active' : ''}" data-id="${esc(i.id)}" role="option">
                     <span class="asg-dd-check">${selected.has(i.id) ? ico(Icons.check) : ''}</span>${esc(i.name)}</button>`).join('')
                 : '<p class="muted fine">Nichts gefunden.</p>';
         }
@@ -329,7 +344,7 @@
     renderScope();
 
     // --- Filterbaum ---
-    const fieldOptions = data.catalog.fields.map(f => `<option value="${f.key}">${esc(f.label)}</option>`).join('');
+    const fieldOptions = data.catalog.fields.map(f => `<option value="${esc(f.key)}">${esc(f.label)}</option>`).join('');
     const customFields = data.customFields || [];
     const CustomKinds = { number: 'number', bool: 'bool', list: 'choice', date: 'date' };
     const customOf = node => customFields.find(c => c.id === node.key);
@@ -370,7 +385,7 @@
             return `<select class="select asg-in" data-k="value" ${dis}><option value="true" ${node.value !== 'false' ? 'selected' : ''}>Ja</option><option value="false" ${node.value === 'false' ? 'selected' : ''}>Nein</option></select>`;
         }
         if (f.kind === 'rule') {
-            const opts = data.rules.map(r => `<option value="${r.id}" ${r.id === node.value ? 'selected' : ''}>${esc(r.name)}</option>`).join('');
+            const opts = data.rules.map(r => `<option value="${esc(r.id)}" ${r.id === node.value ? 'selected' : ''}>${esc(r.name)}</option>`).join('');
             const missing = node.value && !data.rules.some(r => r.id === node.value) ? '<option value="" selected>(gelöschte Regel)</option>' : '';
             return `<select class="select asg-in" data-k="value" ${dis}><option value="">Regel wählen</option>${missing}${opts}</select>`;
         }
@@ -411,12 +426,12 @@
 
     function renderCondition(node) {
         const dis = canEdit ? '' : 'disabled';
-        const opOptions = opsFor(node).map(o => `<option value="${o.key}" ${o.key === node.cmp ? 'selected' : ''}>${esc(o.label)}</option>`).join('');
+        const opOptions = opsFor(node).map(o => `<option value="${esc(o.key)}" ${o.key === node.cmp ? 'selected' : ''}>${esc(o.label)}</option>`).join('');
         return `<div class="asg-cond" data-node="${node._id}">
             ${canEdit ? `<span class="asg-grip" data-grip title="Ziehen zum Verschieben">${ico(Icons.grip)}</span>` : ''}
-            <select class="select asg-in" data-k="field" ${dis}>${fieldOptions.replace(`value="${node.field}"`, `value="${node.field}" selected`)}</select>
+            <select class="select asg-in" data-k="field" ${dis}>${fieldOptions.replace(`value="${esc(node.field)}"`, m => m + ' selected')}</select>
             ${node.field === 'custom' ? (customFields.length
-                ? `<select class="select asg-in" data-k="key" ${dis}>${customOf(node) ? '' : '<option value="" selected>Feld wählen</option>'}${customFields.map(c => `<option value="${c.id}" ${c.id === node.key ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`
+                ? `<select class="select asg-in" data-k="key" ${dis}>${customOf(node) ? '' : '<option value="" selected>Feld wählen</option>'}${customFields.map(c => `<option value="${esc(c.id)}" ${c.id === node.key ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`
                 : '<span class="asg-in asg-novalue muted fine">Noch keine eigenen Felder angelegt (Einstellungen).</span>') : ''}
             <select class="select asg-in" data-k="cmp" ${dis}>${opOptions}</select>
             ${valueInput(node)}
@@ -768,7 +783,7 @@
         page = Math.min(page, pages - 1);
         const slice = shown.slice(page * PerPage, page * PerPage + PerPage);
         pvList.innerHTML = slice.length
-            ? slice.map(d => `<li><span class="asg-dev-ico">${ico(Icons.device)}</span><a href="/devices/${d.id}">${esc(d.name)}</a>
+            ? slice.map(d => `<li><span class="asg-dev-ico">${ico(Icons.device)}</span><a href="/devices/${esc(d.id)}">${esc(d.name)}</a>
                 <span class="muted">${d.customer ? esc(d.customer) + ' · ' + esc(d.site) : 'nicht zugeordnet'}</span>
                 ${d.class ? `<span class="badge">${esc(d.class)}</span>` : ''}</li>`).join('')
             : `<li class="muted">${hits.length ? 'Kein Treffer passt zur Suche.' : 'Kein Gerät trifft auf diese Regel zu. Prüfe Filter, Kunden- oder Standortwahl.'}</li>`;
@@ -792,6 +807,7 @@
         save.disabled = false;
         if (r.ok) {
             dirty = false;
+            draft.saved(payload());
             toast(r.message, 'ok');
             $('[data-asg-crumb]').textContent = nameIn.value.trim();
             document.title = nameIn.value.trim() + ' · Zuweisungen';
@@ -800,5 +816,8 @@
     document.addEventListener('keydown', e => {
         if ((e.ctrlKey || e.metaKey) && e.key === 's' && save) { e.preventDefault(); save.click(); }
     });
-    window.addEventListener('beforeunload', e => { if (dirty && canEdit) { e.preventDefault(); e.returnValue = ''; } });
+    if (canEdit) {
+        draft = window.bastionDraft({ key: DraftKey, base: draftBase, isDirty: () => dirty, read: payload, before: editor, apply(d) { restoreDraft(d); } });
+        if (restored) changed(false); else draft.offer();
+    }
 })();

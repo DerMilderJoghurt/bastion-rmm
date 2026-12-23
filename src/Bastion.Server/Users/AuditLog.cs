@@ -46,13 +46,13 @@ public sealed class AuditLog(BastionDbContext db, IHttpContextAccessor http, Tim
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Protokolleintrag {Action} konnte nicht gespeichert werden", action);
+            logger.LogWarning(ex, "Protokolleintrag {Action} konnte nicht gespeichert werden", OneLine(action));
         }
         finally
         {
             db.Entry(entry).State = EntityState.Detached;
         }
-        logger.LogInformation("Protokoll: {User} {Action} {Target} {Details} {Error}", userName, action, target.Name, details, error ?? "");
+        logger.LogInformation("Protokoll: {User} {Action} {Target} {Details} {Error}", OneLine(userName), OneLine(action), OneLine(target.Name), OneLine(details), OneLine(error));
     }
 
     private readonly Dictionary<Guid, string> _customerNames = [];
@@ -83,6 +83,8 @@ public sealed class AuditLog(BastionDbContext db, IHttpContextAccessor http, Tim
     public static Task<int> PruneAsync(BastionDbContext db, DateTimeOffset now)
         => db.AuditLog.Where(a => a.TimeUtc < now - Retention).ExecuteDeleteAsync();
 
+    /// <summary>Ein Zeilenumbruch in einer Eingabe soll im Container-Log nicht wie ein eigener Eintrag aussehen.</summary>
+    internal static string OneLine(string? value) => (value ?? "").Replace('\r', ' ').Replace('\n', ' ');
     private static string Clip(string value, int max) => value.Length <= max ? value : value[..max];
 }
 

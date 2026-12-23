@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
+using Bastion.Agent.Interface;
 using Bastion.Agent.Remote.Windows;
 using Bastion.Agent.Services;
 using Bastion.Shared.Contracts;
@@ -16,6 +17,8 @@ public interface IHelperProcess : IDisposable
     void Kill();
     /// <summary>Wartet, bis der Helfer von selbst endet. False, wenn die Zeit abläuft.</summary>
     Task<bool> WaitForExitAsync(TimeSpan timeout);
+    /// <summary>Der Helfer endete, weil der Bildschirm gewechselt hat (Linux: abgemeldet oder Benutzerwechsel), und soll neu starten.</summary>
+    bool WantsRestart => false;
 }
 
 /// <summary>Startet den Sitzungs-Helfer im richtigen Kontext (Windows: Konsolensitzung).</summary>
@@ -36,6 +39,7 @@ public sealed class RemoteDesktopHost(
     ServerCertificateValidator certificateValidator,
     IHelperLauncher launcher,
     Bastion.Agent.Interface.ActiveRemoteSessions active,
+    Bastion.Agent.Interface.RemoteVisitors visitors,
     ILogger<RemoteDesktopHost> logger)
 {
     public const string PipePrefix = "bastion-rd-";
@@ -81,7 +85,13 @@ public sealed class RemoteDesktopHost(
         var ct = session.Token;
         var link = new HelperLink();
         // Der Benutzer am Gerät kann die Fernwartung im Agent-Fenster beenden (ab 0.53.0).
-        using var listed = active.Add(request.SessionId, request.RequestedBy, () => link.TargetSession, () => _ = EndByUserAsync(ws, session));
+        ActiveRemoteSessions.Entry? entry = null;
+        entry = active.Add(new(request.SessionId, request.RequestedBy, DateTimeOffset.UtcNow, () => link.TargetSession, () =>
+        {
+            entry!.EndedByUser = true;
+            entry.Shown = false;
+            _ = EndByUserAsync(ws, session);
+        }, request.ViewOnly, request.User) { Shown = false });
         // Ein Leser für den Browser über alle Helfer hinweg: Beim Sitzungswechsel startet nur der Helfer neu.
         var fromViewer = SocketToHelperAsync(ws, link, ct);
         try
@@ -89,6 +99,9 @@ public sealed class RemoteDesktopHost(
             while (!ct.IsCancellationRequested && !fromViewer.IsCompleted)
             {
                 link.Restart = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                // Vor jedem Start, auch beim Wechsel in die Sitzung eines anderen Benutzers.
+                if (!await AllowedAsync(entry, ws, fromViewer, ct)) break;
+                entry.Shown = true;
                 if (!await RunHelperAsync(request, ws, link, fromViewer, ct)) break;
                 if (!link.Restart.Task.IsCompleted) break; // Helfer beendet, nicht wegen Sitzungswechsel
             }
@@ -97,8 +110,26 @@ public sealed class RemoteDesktopHost(
         finally
         {
             session.Cancel();
+            active.Remove(entry);
+            visitors.Ended(entry);
             await CloseAsync(ws);
         }
+    }
+
+    /// <summary>Fragt den Benutzer am Gerät, falls es der Server verlangt. Schließt der Techniker vorher die Seite, verschwindet die Frage.</summary>
+    private async Task<bool> AllowedAsync(ActiveRemoteSessions.Entry entry, ClientWebSocket ws, Task fromViewer, CancellationToken ct)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var asking = visitors.AllowAsync(entry, text => SendAsync(ws, FrameEncoder.StatusMessage(text), ct), stop.Token);
+        if (await Task.WhenAny(asking, fromViewer) != asking)
+        {
+            await stop.CancelAsync();
+            try { await asking; } catch (OperationCanceledException) { }
+            return false;
+        }
+        if (await asking is not { } reason) return true;
+        await SendAsync(ws, FrameEncoder.StatusMessage(reason), ct);
+        return false;
     }
 
     private static async Task EndByUserAsync(ClientWebSocket ws, CancellationTokenSource session)
@@ -124,8 +155,7 @@ public sealed class RemoteDesktopHost(
     private async Task<bool> RunHelperAsync(RemoteDesktopRequest request, ClientWebSocket ws, HelperLink link, Task fromViewer, CancellationToken ct)
     {
         var pipeName = PipePrefix + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
-        await using var pipe = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1,
-            PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        await using var pipe = HelperDoor.Open(pipeName);
 
         IHelperProcess helper;
         try
@@ -135,8 +165,13 @@ public sealed class RemoteDesktopHost(
         catch (Exception ex)
         {
             logger.LogWarning("Sitzungs-Helfer ließ sich nicht starten: {Message}", ex.Message);
-            await SendAsync(ws, FrameEncoder.StatusMessage($"Fernwartung konnte nicht gestartet werden: {ex.Message}"), ct);
+            await SendAsync(ws, FrameEncoder.StatusMessage(ex is Mac.NobodyThereException ? ex.Message : $"Fernwartung konnte nicht gestartet werden: {ex.Message}"), ct);
             await SendSessionsAsync(ws, link, ct);
+            if (OperatingSystem.IsMacOS() && ex is Mac.NobodyThereException)
+            {
+                while (!fromViewer.IsCompleted && MacConsole.User() is null) await Task.WhenAny(Task.Delay(TimeSpan.FromSeconds(3), ct), fromViewer);
+                return !fromViewer.IsCompleted && link.Restart.TrySetResult();
+            }
             // Offen bleiben, damit der Browser eine andere Sitzung wählen kann.
             await Task.WhenAny(link.Restart.Task, fromViewer);
             return link.Restart.Task.IsCompleted;
@@ -148,17 +183,20 @@ public sealed class RemoteDesktopHost(
             {
                 using (var acceptTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
-                    acceptTimeout.CancelAfter(TimeSpan.FromSeconds(20));
-                    await pipe.WaitForConnectionAsync(acceptTimeout.Token);
+                    acceptTimeout.CancelAfter(TimeSpan.FromSeconds(OperatingSystem.IsMacOS() ? 40 : 20)); // der erste Start prüft dort die Signatur
+                    await pipe.WaitAsync(helper, acceptTimeout.Token);
                 }
-                // Nur genau der eben gestartete Prozess darf an der Pipe hängen.
-                if (OperatingSystem.IsWindows() && WindowsSessionLauncher.ClientProcessId(pipe) != helper.ProcessId)
-                    throw new InvalidOperationException("Unerwarteter Prozess an der Pipe.");
 
-                var framed = new FramedStream(pipe);
+                var framed = new FramedStream(pipe.Stream);
                 link.Pipe = framed;
                 await SendSessionsAsync(ws, link, ct);
-                await Task.WhenAny(PipeToSocketAsync(framed, ws, ct), fromViewer, link.Restart.Task);
+                await Task.WhenAny(PipeToSocketAsync(framed, ws, helper, ct), fromViewer, link.Restart.Task);
+                if (!fromViewer.IsCompleted && !link.Restart.Task.IsCompleted && await helper.WaitForExitAsync(TimeSpan.FromSeconds(2)) && helper.WantsRestart)
+                {
+                    await SendAsync(ws, FrameEncoder.StatusMessage("Der Bildschirm wechselt, einen Moment …"), ct);
+                    await Task.WhenAny(Task.Delay(TimeSpan.FromSeconds(2), ct), fromViewer);
+                    link.Restart.TrySetResult();
+                }
                 return true;
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -190,12 +228,15 @@ public sealed class RemoteDesktopHost(
         catch (Exception) { }
     }
 
-    private static async Task PipeToSocketAsync(FramedStream pipe, ClientWebSocket ws, CancellationToken ct)
+    private static async Task PipeToSocketAsync(FramedStream pipe, ClientWebSocket ws, IHelperProcess helper, CancellationToken ct)
     {
         try
         {
             while (await pipe.ReadAsync(ct) is { } message)
+            {
+                if (OperatingSystem.IsMacOS() && helper is Mac.MacHelper mac && message is [DesktopHelper.RestartMessage]) { mac.WantsRestart = true; return; }
                 await ws.SendAsync(message, WebSocketMessageType.Binary, true, ct);
+            }
         }
         catch (Exception ex) when (ex is IOException or WebSocketException or OperationCanceledException) { }
     }
@@ -286,9 +327,67 @@ public sealed class RemoteDesktopHost(
     }
 }
 
-/// <summary>Helfer als normaler Kindprozess (Linux/macOS; dort folgt die Bildaufnahme später).</summary>
+/// <summary>Eingang für genau einen Helfer: eine Named Pipe, auf dem Mac ein Socket, weil der Helfer dort dem Benutzer gehört.</summary>
+internal abstract class HelperDoor : IAsyncDisposable
+{
+    public abstract Stream Stream { get; }
+    /// <summary>Wartet auf den Helfer. Nur genau der eben gestartete Prozess darf hier hängen.</summary>
+    public abstract Task WaitAsync(IHelperProcess helper, CancellationToken ct);
+    public abstract ValueTask DisposeAsync();
+
+    public static HelperDoor Open(string name) => OperatingSystem.IsMacOS() ? new MacDoor(name) : new PipeDoor(name);
+
+    private sealed class PipeDoor(string name) : HelperDoor
+    {
+        private readonly NamedPipeServerStream _pipe = new(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        public override Stream Stream => _pipe;
+        public override async Task WaitAsync(IHelperProcess helper, CancellationToken ct)
+        {
+            await _pipe.WaitForConnectionAsync(ct);
+            if (OperatingSystem.IsWindows() && WindowsSessionLauncher.ClientProcessId(_pipe) != helper.ProcessId)
+                throw new InvalidOperationException("Unerwarteter Prozess an der Pipe.");
+        }
+        public override ValueTask DisposeAsync() => _pipe.DisposeAsync();
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("macos")]
+    private sealed class MacDoor(string name) : HelperDoor
+    {
+        private readonly uint? _user = MacConsole.User();
+        private readonly System.Net.Sockets.Socket? _listener = MacConsole.User() is { } uid ? Mac.MacLauncher.Listen(name, uid) : null; // vor dem Start da
+        private Stream? _stream;
+        public override Stream Stream => _stream ?? throw new InvalidOperationException("Noch kein Helfer verbunden.");
+
+        public override async Task WaitAsync(IHelperProcess helper, CancellationToken ct)
+        {
+            while (_listener is not null && _user is { } uid)
+            {
+                var client = await _listener.AcceptAsync(ct);
+                if (Mac.MacLauncher.HelperAt(client, uid) is { } pid)
+                {
+                    if (helper is Mac.MacHelper mac) mac.ProcessId = pid;
+                    _stream = new System.Net.Sockets.NetworkStream(client, ownsSocket: true);
+                    return;
+                }
+                client.Dispose(); // ein fremdes Programm des Benutzers
+            }
+            throw new Mac.NobodyThereException();
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            _listener?.Dispose();
+            File.Delete(Bastion.Agent.Channels.UnixLinks.PathOf(name + ".sock"));
+            if (_stream is not null) await _stream.DisposeAsync();
+        }
+    }
+}
+
+/// <summary>Helfer als normaler Kindprozess (Linux). Er sucht sich den sichtbaren Bildschirm selbst.</summary>
 public sealed class ChildProcessLauncher : IHelperLauncher
 {
+    public const int RestartCode = 75;
+
     public IHelperProcess Launch(string pipeName, uint? sessionId = null)
     {
         var (file, prefix) = SelfCommand();
@@ -314,6 +413,7 @@ public sealed class ChildProcessLauncher : IHelperLauncher
     private sealed class ChildHelper(Process process) : IHelperProcess
     {
         public int ProcessId => process.Id;
+        public bool WantsRestart { get { try { return process.HasExited && process.ExitCode == RestartCode; } catch (InvalidOperationException) { return false; } } }
         public void Kill() { try { if (!process.HasExited) process.Kill(); } catch (Exception) { } }
         public async Task<bool> WaitForExitAsync(TimeSpan timeout)
         {

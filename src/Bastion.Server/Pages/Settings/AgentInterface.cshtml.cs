@@ -23,9 +23,9 @@ public sealed class AgentInterfaceModel(BastionDbContext db, InterfaceSettings i
         (InterfaceSections.Device, "Ihr Gerät", "System, Netzwerk und Agent, mit „Jetzt inventarisieren“"),
         (InterfaceSections.Hardware, "Hardware", "Prozessor, Arbeitsspeicher, Grafik und Laufwerke"),
         (InterfaceSections.Software, "Software", "Installierte Programme mit Suche"),
-        (InterfaceSections.Tools, "Tools", "Öffnet Werkzeuge von Windows oder macOS mit den Rechten des Benutzers"),
-        (InterfaceSections.Updates, "Updates", "Windows: ausstehende Updates und Verlauf. Mac: Verlauf und der Weg zur Softwareupdate-Seite"),
-        (InterfaceSections.Remote, "Fernwartung", "Zeigt, wer den Bildschirm sieht, und kann das beenden (nur Windows)"),
+        (InterfaceSections.Tools, "Tools", "Öffnet Werkzeuge des Systems mit den Rechten des Benutzers"),
+        (InterfaceSections.Updates, "Updates", "Windows und Linux: ausstehende Updates und Verlauf. Mac: Verlauf und der Weg zur Softwareupdate-Seite"),
+        (InterfaceSections.Remote, "Fernwartung", "Zeigt, wer den Bildschirm sieht, und kann das beenden"),
         (InterfaceSections.Vpn, "VPN", "Nur auf PCs, von denen aus schon eine Verbindung aufgebaut wurde, nie auf Terminalservern"),
     ];
 

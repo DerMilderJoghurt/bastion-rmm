@@ -33,6 +33,8 @@ public sealed class CustomerEntity : Customers.IMaintainable
 
     /// <summary>Eigene Regel für das Agent-Fenster als JSON (<see cref="Agents.InterfaceRule"/>; ab 0.54.0), null = erbt global.</summary>
     public string? AgentInterfaceJson { get; set; }
+    /// <summary>Eigene Regel für die Fernwartung als JSON (<see cref="Remote.RemoteRule"/>; ab 0.65.0), null = erbt.</summary>
+    public string? RemoteRuleJson { get; set; }
     /// <summary>Eigene Regel für RustDesk als JSON (<see cref="RustDesk.RustDeskRule"/>; ab 0.62.0), null = erbt global.</summary>
     public string? RustDeskJson { get; set; }
     public List<SiteEntity> Sites { get; set; } = [];

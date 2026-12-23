@@ -19,8 +19,12 @@ public static class DesktopHelper
 {
     public const string Command = "remote-helper";
 
+    /// <summary>Nachricht an den Dienst statt an den Browser: Der Bildschirm wechselt, bitte neu starten (Mac, dort kommt der Rückgabewert nicht an).</summary>
+    internal const byte RestartMessage = 0xFF;
+
     public static int Run(string[] args)
     {
+        if (OperatingSystem.IsMacOS() && args.Contains(Mac.MacPermissions.CheckArgument)) return Mac.MacPermissions.Missing(false) is null ? 0 : 1;
         var pipeName = ArgValue(args, "--pipe");
         if (string.IsNullOrEmpty(pipeName) || !pipeName.StartsWith(RemoteDesktopHost.PipePrefix, StringComparison.Ordinal))
         {
@@ -31,42 +35,118 @@ public static class DesktopHelper
         if (OperatingSystem.IsWindows())
             WindowsDesktop.MakeDpiAware();
 
-        using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-        pipe.Connect(15_000);
+        using var pipe = Connect(pipeName);
         var framed = new FramedStream(pipe);
 
-        var (capture, input, unavailable) = CreateBackend();
+        void Tell(string text) => framed.WriteAsync(FrameEncoder.StatusMessage(text), CancellationToken.None).GetAwaiter().GetResult();
+        void Notice(string text) => framed.WriteAsync(HelperSession.TextMessage(RemoteDesktopProtocol.Notice, text), CancellationToken.None).GetAwaiter().GetResult();
+        var (capture, input, unavailable) = CreateBackend(Tell, Notice);
         using (capture)
         {
-            if (capture is null || input is null)
+            var code = 0;
+            if (capture is null || input is null) code = WaitForScreen(framed, unavailable!, Tell);
+            else
             {
-                framed.WriteAsync(FrameEncoder.StatusMessage(unavailable!), CancellationToken.None).GetAwaiter().GetResult();
-                // Offen bleiben, bis der Browser trennt, damit die Meldung sichtbar bleibt.
-                while (framed.ReadAsync(CancellationToken.None).GetAwaiter().GetResult() is not null) { }
-                return 0;
+                var (display, tweaks, clipboard) = CreateExtras(capture, input);
+                try { new HelperSession(framed, capture, input, display, tweaks, clipboard).Run(); }
+                catch (Mac.ScreenGoneException) { code = ChildProcessLauncher.RestartCode; }
             }
-            var (display, tweaks, clipboard) = CreateExtras(capture, input);
-            new HelperSession(framed, capture, input, display, tweaks, clipboard).Run();
+            if (code != 0 && OperatingSystem.IsMacOS()) framed.WriteAsync(new[] { RestartMessage }, CancellationToken.None).GetAwaiter().GetResult();
+            return code;
+        }
+    }
+
+    private static Stream Connect(string pipeName)
+    {
+        if (OperatingSystem.IsMacOS()) return Mac.MacLauncher.Connect(pipeName);
+        var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        pipe.Connect(15_000);
+        return pipe;
+    }
+
+    /// <summary>
+    /// Zeigt, warum es kein Bild gibt, und bleibt offen, bis der Browser trennt. Kommt der Bildschirm inzwischen (jemand
+    /// meldet sich an, eine Freigabe wurde erteilt), startet der Dienst den Helfer neu.
+    /// </summary>
+    private static int WaitForScreen(FramedStream framed, string reason, Action<string> tell)
+    {
+        tell(reason);
+        var closed = Task.Run(async () => { while (await framed.ReadAsync(CancellationToken.None) is not null) { } });
+        while (!closed.Wait(TimeSpan.FromSeconds(3)))
+        {
+            if (OperatingSystem.IsMacOS() && !TestPatternCapture.Enabled)
+            {
+                if (!Mac.MacNative.OnConsole() || Mac.MacPermissions.GrantedMeanwhile()) return ChildProcessLauncher.RestartCode;
+                continue;
+            }
+            var (capture, input, now) = CreateBackend(tell, tell);
+            (input as IDisposable)?.Dispose();
+            capture?.Dispose();
+            if (capture is not null && input is not null) return ChildProcessLauncher.RestartCode;
+            if (now is null || now == reason) continue;
+            tell(reason = now);
         }
         return 0;
     }
 
-    private static (IScreenCapture? Capture, IInputInjector? Input, string? Reason) CreateBackend()
+    private static (IScreenCapture? Capture, IInputInjector? Input, string? Reason) CreateBackend(Action<string> tell, Action<string> notice)
     {
         if (OperatingSystem.IsWindows())
             return (new WindowsScreenCapture(), new WindowsInputInjector(), null);
+        if (OperatingSystem.IsLinux() && !TestPatternCapture.Enabled)
+            return CreateLinuxBackend(tell);
         if (TestPatternCapture.Enabled)
         {
             var pattern = new TestPatternCapture();
             return (pattern, new TestPatternInput(pattern), null);
         }
-        return (null, null, "Bildschirm-Fernwartung gibt es vorerst nur für Windows. Linux und macOS folgen.");
+        if (OperatingSystem.IsMacOS()) return CreateMacBackend(tell, notice);
+        return (null, null, "Bildschirm-Fernwartung gibt es auf diesem System nicht.");
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("macos")]
+    private static (IScreenCapture?, IInputInjector?, string?) CreateMacBackend(Action<string> tell, Action<string> notice)
+    {
+        try
+        {
+            if (Mac.MacPermissions.Missing(true) is { } missing) return (null, null, missing);
+            var screen = new Mac.MacScreen();
+            var input = new Mac.MacInput(screen, notice);
+            input.Check();
+            return (screen, input, null);
+        }
+        catch (InvalidOperationException ex) { return (null, null, ex.Message); }
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    private static (IScreenCapture?, IInputInjector?, string?) CreateLinuxBackend(Action<string> tell)
+    {
+        try
+        {
+            if (Linux.WaylandUser.Active() is { } user)
+            {
+                var wayland = Linux.WaylandScreen.Open(user, tell);
+                return (wayland, wayland, null);
+            }
+            if (Linux.UserRights.Current != 0) Linux.X11.Leave(); // vorher lief Wayland, für X11 braucht es wieder root
+            if (Linux.LinuxDesktop.ActiveX() is not { } server) return (null, null, "Auf dem Gerät läuft gerade keine grafische Oberfläche.");
+            var screen = new Linux.X11Screen(server);
+            return (screen, new Linux.X11Input(screen), null);
+        }
+        catch (DllNotFoundException ex) { return (null, null, $"Dem Gerät fehlt eine Bibliothek: {ex.Message.Split('\n')[0]}"); }
+        catch (InvalidOperationException ex) { return (null, null, ex.Message); }
     }
 
     private static (IDisplayControl?, IDesktopTweaks?, IClipboardAccess?) CreateExtras(IScreenCapture capture, IInputInjector input)
     {
         if (OperatingSystem.IsWindows())
             return (new WindowsDisplayControl(), new WindowsDesktopTweaks(), new WindowsClipboard());
+        if (OperatingSystem.IsLinux() && capture is Linux.X11Screen screen)
+            return (screen, null, new Linux.X11Clipboard(screen.Server.Display));
+        if (OperatingSystem.IsLinux() && capture is Linux.WaylandScreen wayland)
+            return (wayland, null, wayland.Clipboard);
+        if (OperatingSystem.IsMacOS() && capture is Mac.MacScreen mac)
+            return (mac, null, new Mac.MacClipboard());
         if (capture is TestPatternCapture pattern)
             return (pattern, pattern, pattern);
         return (null, null, null);
@@ -103,6 +183,7 @@ internal sealed class HelperSession(
     private volatile int _requestedCodec = RemoteVideoCodec.Jpeg;
     private volatile int _bitrateKbps;
     private int _settingsVersion;
+    private bool _screenGone;
 
     // Video (nur vom Aufnahme-Thread benutzt).
     private IVideoEncoder? _video;
@@ -129,6 +210,7 @@ internal sealed class HelperSession(
         var thread = new Thread(Loop) { IsBackground = true, Name = "Fernwartung" };
         thread.Start();
         thread.Join();
+        if (_screenGone) throw new Mac.ScreenGoneException();
         reader.Wait(TimeSpan.FromSeconds(2));
     }
 
@@ -279,6 +361,11 @@ internal sealed class HelperSession(
                     var wait = interval - lastFrame.Elapsed;
                     _wake.WaitOne(wait > TimeSpan.Zero ? wait : TimeSpan.FromMilliseconds(5));
                 }
+                catch (Mac.ScreenGoneException)
+                {
+                    _screenGone = true;
+                    break;
+                }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
                     if (_stop.IsCancellationRequested) break;
@@ -299,6 +386,8 @@ internal sealed class HelperSession(
             // Änderungen am Gerät immer zurücknehmen, auch wenn der Browser einfach weg ist.
             try { display?.RestoreModes(); } catch (Exception) { }
             try { tweaks?.Restore(); } catch (Exception) { }
+            (input as IDisposable)?.Dispose();
+            (clipboard as IDisposable)?.Dispose();
         }
     }
 
@@ -479,7 +568,7 @@ internal sealed class HelperSession(
             display?.CanChangeResolution == true,
             tweaks is not null, tweaks?.Active == true,
             clipboard is not null,
-            OperatingSystem.IsWindows(),
+            OperatingSystem.IsWindows() || !TestPatternCapture.Enabled,
             ["jpeg", .. VideoEncoders.Available.Where(c => !_failedCodecs.Contains(c)).Select(RemoteVideoCodec.Name)],
             RemoteVideoCodec.Name(_activeCodec),
             _video is null ? 0 : _video.Options.BitrateKbps);

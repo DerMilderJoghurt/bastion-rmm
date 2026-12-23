@@ -25,7 +25,7 @@ public class AgentInterfaceTests : IDisposable
         services.Configure<AgentOptions>(o => o.DataDirectory = _dir);
         services.AddSingleton(Bastion.Agent.Platform.PlatformInfoFactory.Create());
         services.AddSingleton<AgentStateStore>().AddSingleton<InventoryCollector>().AddSingleton<UpdateManager>().AddSingleton<OwnComputer>()
-            .AddSingleton<Bastion.Agent.Uninstall.AgentUninstaller>().AddSingleton(Bastion.Agent.RustDesk.RustDeskProgram.Create(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)).AddSingleton<Bastion.Agent.RustDesk.RustDeskManager>().AddSingleton<LogBuffer>().AddSingleton<Bastion.Agent.Updates.UpdateGuard>().AddSingleton<Bastion.Agent.Updates.AgentTrial>().AddSingleton<ServerCertificateValidator>().AddSingleton(remote ?? new()).AddSingleton<InterfaceRequests>();
+            .AddSingleton<Bastion.Agent.Uninstall.AgentUninstaller>().AddSingleton(Bastion.Agent.RustDesk.RustDeskProgram.Create(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)).AddSingleton<Bastion.Agent.RustDesk.RustDeskManager>().AddSingleton<LogBuffer>().AddSingleton<Bastion.Agent.Updates.UpdateGuard>().AddSingleton<Bastion.Agent.Updates.AgentTrial>().AddSingleton<ServerCertificateValidator>().AddSingleton(remote ?? new()).AddSingleton<RemoteVisitors>().AddSingleton<InterfaceRequests>();
         return services.BuildServiceProvider().GetRequiredService<InterfaceRequests>();
     }
 
@@ -132,12 +132,12 @@ public class AgentInterfaceTests : IDisposable
     {
         var remote = new ActiveRemoteSessions();
         Guid console = Guid.NewGuid(), other = Guid.NewGuid();
-        using var a = remote.Add(console, "Technik", () => null, () => { });
-        var b = remote.Add(other, "Technik", () => 5, () => { });
+        remote.Add(new(console, "Technik", default, () => null, () => { }));
+        var b = remote.Add(new(other, "Technik", default, () => 5, () => { }));
         Assert.Equal([console], remote.For(1, 1).Select(e => e.Id));
         Assert.Equal([other], remote.For(5, 1).Select(e => e.Id));
         Assert.Empty(remote.For(7, 1));
-        b.Dispose();
+        remote.Remove(b);
         Assert.Empty(remote.For(5, 1));
     }
 
@@ -147,8 +147,8 @@ public class AgentInterfaceTests : IDisposable
         var remote = new ActiveRemoteSessions();
         Guid own = Guid.NewGuid(), other = Guid.NewGuid();
         var ended = new List<Guid>();
-        remote.Add(own, "Technik", () => 2, () => ended.Add(own));
-        remote.Add(other, "Technik", () => 5, () => ended.Add(other));
+        remote.Add(new(own, "Technik", default, () => 2, () => ended.Add(own)));
+        remote.Add(new(other, "Technik", default, () => 5, () => ended.Add(other)));
         var requests = Requests(remote);
         requests.Configure(Config(true, false, InterfaceSections.Remote));
         Assert.Equal("none", ErrorOf(requests.Handle(new("endremote", other.ToString()), Anna)));

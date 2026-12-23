@@ -84,14 +84,20 @@ public class DeviceOverviewTests
     public void Linux_domain(string host, string resolv, string? expected) => Assert.Equal(expected, PlatformInfoFactory.LinuxDomain(host, resolv.Split('\n')));
 
     [Fact]
-    public void No_remote_desktop_for_linux()
+    public void Remote_desktop_for_linux_only_with_a_desktop()
     {
-        Assert.False(AgentFeatures.HasRemoteDesktop("linux"));
-        Assert.False(AgentFeatures.HasRemoteDesktop("macos"));
-        Assert.True(AgentFeatures.HasRemoteDesktop("windows"));
+        static AgentEntity Agent(string os, string version, bool? desktop = null)
+            => new() { OsPlatform = os, AgentVersion = version, HealthJson = HealthStore.Serialize(new AgentHealthDto(null, null, null, null, Desktop: desktop)) };
+        AgentEntity server = Agent("linux", "0.61.0", false), pc = Agent("linux", "0.61.0", true), windows = Agent("windows", "0.40.0");
+        Assert.False(AgentFeatures.HasRemoteDesktop(server));
+        Assert.True(AgentFeatures.HasRemoteDesktop(pc));
+        Assert.False(AgentFeatures.HasRemoteDesktop(Agent("linux", "0.60.0")));
+        Assert.False(AgentFeatures.HasRemoteDesktop(Agent("macos", "0.60.0")));
+        Assert.True(AgentFeatures.HasRemoteDesktop(Agent("macos", "0.61.0")));
+        Assert.True(AgentFeatures.HasRemoteDesktop(windows));
         var access = new EffectiveAccess([(Permissions.FullAccess, null)]);
-        Assert.DoesNotContain("remote", IndexModel.ActsFor(access, null, "linux"));
-        Assert.Contains("remote", IndexModel.ActsFor(access, null, "windows"));
-        Assert.Contains("shell", IndexModel.ActsFor(access, null, "linux"));
+        Assert.DoesNotContain("remote", IndexModel.ActsFor(access, null, server));
+        Assert.Contains("remote", IndexModel.ActsFor(access, null, windows));
+        Assert.Contains("shell", IndexModel.ActsFor(access, null, server));
     }
 }

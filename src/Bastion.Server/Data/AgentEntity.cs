@@ -109,6 +109,8 @@ public sealed class AgentEntity : Customers.IMaintainable
 
     /// <summary>Eigene Regel für das Agent-Fenster als JSON (InterfaceRule; ab 0.64.0), null = erbt.</summary>
     public string? AgentInterfaceJson { get; set; }
+    /// <summary>Eigene Regel für die Fernwartung als JSON (<see cref="Remote.RemoteRule"/>; ab 0.65.0), null = erbt.</summary>
+    public string? RemoteRuleJson { get; set; }
     /// <summary>Letzte Meldung zum eigenen Update als JSON (AgentUpdateStatus; ab 0.59.0).</summary>
     public string? AgentUpdateJson { get; set; }
 

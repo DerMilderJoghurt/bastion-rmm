@@ -7,7 +7,7 @@
 }
 
 <div class="remote" data-remote data-session="@Model.SessionId.ToString("N")" data-back="/devices/@Model.Device.Id" data-view-only="@(Model.ViewOnly ? "1" : "0")"
-     data-monitor="@(Model.Monitor?.ToString() ?? "")" data-device="@Model.Device.Id" data-server="@Model.ServerUrl" data-prefs="@Model.PrefsJson">
+     data-platform="@Model.Device.OsPlatform" data-monitor="@(Model.Monitor?.ToString() ?? "")" data-device="@Model.Device.Id" data-server="@Model.ServerUrl" data-prefs="@Model.PrefsJson">
     @Html.AntiForgeryToken()
     <div class="remote-bar">
         <a class="icon-button" href="/devices/@Model.Device.Id" title="Zurück zum Gerät" aria-label="Zurück zum Gerät" data-remote-back>
@@ -31,18 +31,45 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></svg>
                 </summary>
                 <div class="remote-popover menu-list remote-keys">
-                    <button type="button" class="menu-item" data-combo="cad">Strg+Alt+Entf</button>
-                    <button type="button" class="menu-item" data-combo="ControlLeft+ShiftLeft+Escape">Strg+Umschalt+Esc (Task-Manager)</button>
-                    <button type="button" class="menu-item" data-combo="MetaLeft">Windows-Taste</button>
-                    <button type="button" class="menu-item" data-combo="MetaLeft+KeyR">Win+R (Ausführen)</button>
-                    <button type="button" class="menu-item" data-combo="MetaLeft+KeyE">Win+E (Explorer)</button>
-                    <button type="button" class="menu-item" data-combo="MetaLeft+KeyD">Win+D (Desktop)</button>
-                    <button type="button" class="menu-item" data-combo="MetaLeft+KeyX">Win+X (Schnellmenü)</button>
-                    <button type="button" class="menu-item" data-combo="AltLeft+Tab">Alt+Tab</button>
-                    <button type="button" class="menu-item" data-combo="AltLeft+F4">Alt+F4</button>
-                    <button type="button" class="menu-item" data-combo="ControlLeft+Escape">Strg+Esc (Start)</button>
-                    <button type="button" class="menu-item" data-combo="PrintScreen">Druck</button>
-                    <button type="button" class="menu-item" data-combo="MetaLeft+ShiftLeft+KeyS">Win+Umschalt+S (Ausschnitt)</button>
+                    @if (Model.Device.OsPlatform == "macos")
+                    {
+                        <button type="button" class="menu-item" data-combo="MetaLeft+KeyC">⌘C (Kopieren)</button>
+                        <button type="button" class="menu-item" data-combo="MetaLeft+KeyV">⌘V (Einsetzen)</button>
+                        <button type="button" class="menu-item" data-combo="MetaLeft+Tab">⌘Tab (Programm wechseln)</button>
+                        <button type="button" class="menu-item" data-combo="MetaLeft+Space">⌘Leertaste (Spotlight)</button>
+                        <button type="button" class="menu-item" data-combo="MetaLeft+KeyQ">⌘Q (Programm beenden)</button>
+                        <button type="button" class="menu-item" data-combo="MetaLeft+KeyW">⌘W (Fenster schließen)</button>
+                        <button type="button" class="menu-item" data-combo="MetaLeft+AltLeft+Escape">⌥⌘Esc (Sofort beenden)</button>
+                        <button type="button" class="menu-item" data-combo="ControlLeft+ArrowUp">⌃↑ (Mission Control)</button>
+                        <button type="button" class="menu-item" data-combo="ControlLeft+KeyC">⌃C (im Terminal abbrechen)</button>
+                        <button type="button" class="menu-item" data-combo="MetaLeft+ShiftLeft+Digit4">⇧⌘4 (Ausschnitt)</button>
+                        <label class="menu-item remote-check"><input type="checkbox" data-remote-command /> <span>Strg wirkt als ⌘<span class="muted fine">Strg+C und Strg+V wie gewohnt. Die Windows-Taste ist immer ⌘.</span></span></label>
+                    }
+                    else if (Model.Device.OsPlatform == "linux")
+                    {
+                        <button type="button" class="menu-item" data-combo="MetaLeft">Super-Taste (Übersicht)</button>
+                        <button type="button" class="menu-item" data-combo="AltLeft+Tab">Alt+Tab</button>
+                        <button type="button" class="menu-item" data-combo="AltLeft+F4">Alt+F4</button>
+                        <button type="button" class="menu-item" data-combo="AltLeft+F2">Alt+F2 (Ausführen)</button>
+                        <button type="button" class="menu-item" data-combo="ControlLeft+AltLeft+KeyT">Strg+Alt+T (Terminal)</button>
+                        <button type="button" class="menu-item" data-combo="ControlLeft+AltLeft+Delete">Strg+Alt+Entf</button>
+                        <button type="button" class="menu-item" data-combo="PrintScreen">Druck</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="menu-item" data-combo="cad">Strg+Alt+Entf</button>
+                        <button type="button" class="menu-item" data-combo="ControlLeft+ShiftLeft+Escape">Strg+Umschalt+Esc (Task-Manager)</button>
+                        <button type="button" class="menu-item" data-combo="MetaLeft">Windows-Taste</button>
+                        <button type="button" class="menu-item" data-combo="MetaLeft+KeyR">Win+R (Ausführen)</button>
+                        <button type="button" class="menu-item" data-combo="MetaLeft+KeyE">Win+E (Explorer)</button>
+                        <button type="button" class="menu-item" data-combo="MetaLeft+KeyD">Win+D (Desktop)</button>
+                        <button type="button" class="menu-item" data-combo="MetaLeft+KeyX">Win+X (Schnellmenü)</button>
+                        <button type="button" class="menu-item" data-combo="AltLeft+Tab">Alt+Tab</button>
+                        <button type="button" class="menu-item" data-combo="AltLeft+F4">Alt+F4</button>
+                        <button type="button" class="menu-item" data-combo="ControlLeft+Escape">Strg+Esc (Start)</button>
+                        <button type="button" class="menu-item" data-combo="PrintScreen">Druck</button>
+                        <button type="button" class="menu-item" data-combo="MetaLeft+ShiftLeft+KeyS">Win+Umschalt+S (Ausschnitt)</button>
+                    }
                 </div>
             </details>
             <button type="button" class="icon-button" data-remote-shortcuts aria-pressed="false" aria-label="Tastenkombinationen an das Gerät schicken" hidden>
@@ -196,10 +223,10 @@
                     </button>
                 </div>
                 <p>Tasten wie die Windows-Taste gibt der Browser nur im Vollbild her. Im Fenster reicht sie <strong>Bastion Connect</strong> (ab 1.4.0) durch. Es hat sich auf deinem PC nicht gemeldet.</p>
-                <p class="muted">Fragt der Browser nach, ob er Bastion Connect öffnen darf, bestätige das. Ist auf deinem PC der Bastion-Agent ab 0.60.0 installiert, holt er sich das Programm selbst, sonst nimm das Setup. Hat es Windows mit einer Warnung gestoppt: „Weitere Informationen“, dann „Trotzdem ausführen“.</p>
+                <p class="muted">Fragt der Browser nach, ob er Bastion Connect öffnen darf, bestätige das. Ist auf deinem PC der Bastion-Agent installiert, holt er sich das Programm selbst, sonst nimm das Setup. Hat es Windows mit einer Warnung gestoppt: „Weitere Informationen“, dann „Trotzdem ausführen“.</p>
                 <p class="muted">Ohne das Programm gehen alle Tasten im Vollbild.</p>
                 <div class="modal-actions">
-                    <button type="button" class="button secondary" data-close>Schließen</button>
+                    <button type="button" class="button secondary" data-off>Ausschalten</button>
                     <button type="button" class="button secondary" data-again>Noch einmal</button>
                     <a class="button" href="/api/connect/setup" download>Setup herunterladen</a>
                 </div>

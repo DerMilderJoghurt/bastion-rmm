@@ -13,8 +13,8 @@
 <body class="bare">
     <main class="window-note">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4M9.5 7.5l5 5M14.5 7.5l-5 5" /></svg>
-        <h1>@Model.Hostname ist offline</h1>
-        <p class="muted">„@Model.Tool“ lässt sich öffnen, sobald das Gerät wieder verbunden ist.</p>
+        <h1>@(Model.Problem is null ? $"{Model.Hostname} ist offline" : $"„{Model.Tool}“ geht gerade nicht")</h1>
+        <p class="muted">@(Model.Problem ?? $"„{Model.Tool}“ lässt sich öffnen, sobald das Gerät wieder verbunden ist.")</p>
         <form method="post" action="@Model.Action">
             @Html.AntiForgeryToken()
             @foreach (var (name, value) in Model.Fields)

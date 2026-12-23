@@ -5,7 +5,7 @@ Eigenes Remote Monitoring & Management: ein .NET-Agent für Windows, Linux und m
 *Self-hosted remote monitoring and management: a .NET agent for Windows, Linux and macOS and a server that runs as two Docker containers. The user interface is in German. Release notes are available in [English](CHANGELOG.en.md).*
 
 - Geräte, Kunden, Standorte und Inventar (Hardware, Software, Dienste, Rollen, Netzwerk) mit Suche, Filtern, Zuweisungen und eigenen Feldern
-- Fernwartung im Browser (Windows), Shell, Dateibrowser, Ereignisanzeige, Registrierung, SSH, RDP und VPN zu Geräten und ihrem Netz
+- Fernwartung im Browser (Windows, Linux mit Desktop, Mac), auf Wunsch mit Abfrage beim Benutzer, Shell, Dateibrowser, Ereignisanzeige, Registrierung, SSH, RDP und VPN zu Geräten und ihrem Netz
 - RustDesk als zweite Fernwartung, mit eigenem Server, wahlweise mit Abfrage beim Benutzer oder unbeaufsichtigt
 - System- und Software-Updates, Dienste, BitLocker, Hyper-V, Terminalserver
 - Benutzer, Rollen, Rechte je Kunde, Zwei-Faktor-Anmeldung und ein Protokoll über alles
@@ -63,7 +63,26 @@ Auf der Geräteseite startet **Fernwartung** eine Sitzung im Browser (Bild, Maus
 
 **Tastenkombinationen direkt drücken**: Mit dem Knopf „Tastenkombinationen an das Gerät schicken“ in der Leiste gehen Windows-Taste, Alt+Tab, Strg+W und Ähnliches an das Gerät, solange das Bild die Tastatur hat. Im Vollbild (Knopf in der Leiste, nicht F11) machen das Chrome und Edge selbst, dafür muss Bastion über HTTPS laufen. Im Fenster hilft Bastion Connect ab 1.4.0 auf dem eigenen Windows-PC: Es benennt nur diese Tasten um, während ein unsichtbares Kennzeichen im Fenstertitel steht, und zeichnet nichts auf (`src/Bastion.Connect/keys.go`). Es ist nicht signiert, ein Virenscanner kann bei Programmen mit Tastaturzugriff nachfragen. Strg+Alt+Entf und Windows+L gibt Windows nicht her, dafür gibt es das Menü.
 
-Vorerst nur unter **Windows**. Unter Linux und macOS meldet die Sitzung, dass die Bildaufnahme noch fehlt. Zum Entwickeln zeigt `BASTION_REMOTE_TESTPATTERN=1` dort ein bewegtes Testbild.
+**Linux** (ab Agent 0.61.0): Nur Geräte mit grafischer Oberfläche zeigen den Knopf „Fernwartung“.
+
+- Unter **X11** geht alles, auch der Anmeldebildschirm.
+- Unter **Wayland** kommt das Bild über PipeWire, bei GNOME direkt vom Desktop, sonst über die Bildschirmfreigabe des Systems (zum Beispiel KDE Plasma). Dort fragt der Desktop beim ersten Mal selbst nach. Anmelde- und Sperrbildschirm gibt Wayland nicht heraus. Beim Eintippen von Text fehlen Zeichen, die es auf der Tastatur des Geräts nicht gibt, über die Zwischenablage kommen sie an.
+- Code: `src/Bastion.Agent/Remote/Linux`.
+
+**Mac** (ab Agent 0.61.0): macOS verlangt einmalig zwei Freigaben, die nur jemand mit Administrator-Kennwort am Mac selbst geben kann. Unter Systemeinstellungen → „Datenschutz & Sicherheit“ braucht **„Bastion Fernwartung“** „Bildschirmaufnahme“ für das Bild und für Maus und Tastatur „Bedienungshilfen“. Ab macOS 27.3 heißt die zweite Freigabe „System- und App-Schutz außer Kraft setzen“: auf + klicken, „Bastion Fernwartung“ wählen (notfalls über ⌘⇧G im Ordner `/usr/local/bastion-agent`) und den ganzen Schutz außer Kraft setzen, nicht einzelne Apps auswählen. Fehlt eine Freigabe, steht die Anleitung in der Fernwartung, und das Bild erscheint danach von allein. Damit die Freigaben Updates überstehen, gehören sie einem kleinen Startprogramm (`src/Bastion.Connect/macos/remote`), das sich mit neuen Agents nicht ändert. Das Anmeldefenster des Macs lässt sich nicht übertragen, es muss jemand angemeldet sein. In der Leiste lässt sich einstellen, dass Strg wie ⌘ wirkt. Code: `src/Bastion.Agent/Remote/Mac`.
+
+Zum Entwickeln zeigt `BASTION_REMOTE_TESTPATTERN=1` ein bewegtes Testbild.
+
+### Abfrage und Meldung beim Benutzer
+
+Unter Einstellungen → „Fernwartung“ steht, was der Benutzer von einer Verbindung mitbekommt (ab Agent 0.61.0):
+
+- **Zugriff**: „Unbeaufsichtigt“ (Standard) verbindet sofort. Bei „Mit Abfrage“ nimmt der Benutzer am Gerät an oder lehnt ab. Antwortet er nicht, wird nach der Wartezeit (Standard 30 Sekunden) abgelehnt oder verbunden. Ist niemand angemeldet, verbindet Bastion ohne Abfrage, das lässt sich abschalten.
+- **Meldung**: Unten rechts, auf dem Mac oben rechts, steht, wer seit wann verbunden ist, mit einem Knopf zum Beenden. Der Benutzer kann sie einklappen, abschalten lässt sie sich nur in Bastion.
+- Regeln gibt es global, je Kunde, je Standort, je Gerät (Menü „…“) und über Zuweisungen. Die genauere gewinnt: Gerät, Zuweisung, Standort, Kunde, global.
+- Das alles ist unabhängig von RustDesk. Mit „Zugriff wie bei RustDesk“ übernimmt Bastion dessen Einstellung.
+
+Der Server gibt nur die Regel vor, durchgesetzt wird sie vom Agent-Dienst: Vor der Zustimmung startet er keine Übertragung (`src/Bastion.Agent/Interface/RemoteVisitors.cs`). Ältere Agents können nicht fragen, mit „Mit Abfrage“ lehnt der Server die Verbindung zu ihnen deshalb ab. Jede Antwort steht im Activity Feed.
 
 ### RustDesk
 
@@ -111,7 +130,7 @@ Das Menü „VPN“ verbindet den PC des Technikers mit einem Gerät (SSH, RDP, 
 
 ### Agent-Fenster
 
-Unter Einstellungen → „Agent-Oberfläche“ schaltet man ein Fenster für die Benutzer am Gerät ein, für Windows x64 und Mac (Standard: aus). Es gibt Regeln global, je Kunde, je Standort, je Gerät (Menü „…“) und über Zuweisungen. Die genauere gewinnt: Gerät, Zuweisung, Standort, Kunde, global. Server und Terminalserver haben je einen eigenen Schalter. Der Agent-Dienst startet dafür `bastion-connect panel` in jeder angemeldeten Sitzung. Das Fenster fragt den Dienst über die Pipe `bastion-agent-ui` und läuft nur mit den Rechten des Benutzers. Was sichtbar und erlaubt ist, prüft der Dienst bei jeder Anfrage (`src/Bastion.Agent/Interface`). Ist auf dem PC auch Bastion Connect installiert, hält es sich zurück. Auf dem Mac ist es dasselbe Programm mit Symbol in der Menüleiste, es fragt den Dienst über `/var/run/bastion-agent/ui.sock`. Der Bereich „Fernwartung“ fehlt dort noch.
+Unter Einstellungen → „Agent-Oberfläche“ schaltet man ein Fenster für die Benutzer am Gerät ein, für Windows x64, Mac und Linux mit grafischer Oberfläche (Standard: aus). Es gibt Regeln global, je Kunde, je Standort, je Gerät (Menü „…“) und über Zuweisungen. Die genauere gewinnt: Gerät, Zuweisung, Standort, Kunde, global. Server und Terminalserver haben je einen eigenen Schalter. Der Agent-Dienst startet dafür `bastion-connect panel` in jeder angemeldeten Sitzung. Das Fenster fragt den Dienst über die Pipe `bastion-agent-ui` und läuft nur mit den Rechten des Benutzers. Was sichtbar und erlaubt ist, prüft der Dienst bei jeder Anfrage (`src/Bastion.Agent/Interface`). Ist auf dem PC auch Bastion Connect installiert, hält es sich zurück. Auf dem Mac ist es dasselbe Programm mit Symbol in der Menüleiste, unter Linux mit Symbol im Infobereich. Beide fragen den Dienst über einen Unix-Socket (`ui.sock`). Zeigt ein Linux-Desktop keine Symbole, zum Beispiel GNOME ohne Erweiterung, öffnet „Bastion Agent“ im Startmenü das Fenster.
 
 ### Aktionen auf der Geräteseite
 
@@ -325,6 +344,6 @@ Es gibt keine Gewährleistung. Teile von anderen und ihre Lizenzen stehen in [TH
 
 ## Geplant
 
-- Fernwartung: Bildaufnahme für Linux und macOS, schnellere Aufnahme (DXGI), Hardware-Videoencoder, virtuelles Display
+- Fernwartung: schnellere Aufnahme unter Windows (DXGI), Hardware-Videoencoder, virtuelles Display
 - Überwachung mit Checks und Alarmen, Skripte, Aufgaben, Patchmanagement
 - Signierte Skripte (Ed25519)

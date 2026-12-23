@@ -10,6 +10,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"math"
+	"os/exec"
 	"runtime"
 	"slices"
 	"strconv"
@@ -106,7 +107,8 @@ type Panel struct {
 
 	section          string
 	english, light   bool
-	mac              bool
+	mac, linux       bool
+	tools            []toolGroup
 	look             palette
 	search           map[string]string // je Bereich
 	typing           bool
@@ -129,7 +131,7 @@ type Panel struct {
 }
 
 func newPanel(host panelHost, client *agentClient) *Panel {
-	return &Panel{mac: runtime.GOOS == "darwin", host: host, client: client, section: "device", search: map[string]string{}, scroll: map[string]float64{}, look: look(false, "")}
+	return &Panel{mac: runtime.GOOS == "darwin", linux: runtime.GOOS == "linux", tools: platformTools(), host: host, client: client, section: "device", search: map[string]string{}, scroll: map[string]float64{}, look: look(false, "")}
 }
 
 // ---- Bedienung ----
@@ -537,6 +539,9 @@ func (p *Panel) color() string {
 }
 
 func (p *Panel) sectionTitle(section string) string {
+	if p.linux && section == "updates" {
+		return "Updates"
+	}
 	if p.mac && section == "updates" {
 		return "macOS-Updates"
 	}
@@ -684,7 +689,16 @@ func (p *Panel) deviceBody(x, y, w float64) float64 {
 	if d == nil || d.OS == "" {
 		d = &DeviceInfo{}
 	}
-	y = p.group("System", x, y, w)
+	if p.state.InventoryRunning {
+		p.button("inventory", p.t("Inventarisierung läuft …"), x, y, false, false, nil)
+	} else {
+		p.button("inventory", p.t("Jetzt inventarisieren"), x, y, true, p.state.Online && p.alive, func() { p.ask("inventory", "", "Inventarisierung gestartet.") })
+	}
+	if at := p.time(p.state.Inventory); at != "" {
+		label := p.t("Letzte Inventarisierung") + ": " + at
+		p.c.text(x+w-p.c.width(label, false, 12), y+21, label, false, 12, p.look.muted)
+	}
+	y = p.group("System", x, y+50, w)
 	version := d.Details.OsDisplayVersion
 	if d.Details.OsBuild != "" {
 		version = joined(version, "(Build "+d.Details.OsBuild+")")
@@ -712,13 +726,8 @@ func (p *Panel) deviceBody(x, y, w float64) float64 {
 		status = p.t("Verbunden")
 	}
 	y = p.group("Agent", x, y, w)
-	y = p.rows("agent", []Row{{"Version", p.state.Version}, {"Verbindung", status}, {"Letzte Inventarisierung", p.time(p.state.Inventory)}}, x, y, w) - 6
-	if p.state.InventoryRunning {
-		p.button("inventory", p.t("Inventarisierung läuft …"), x+10, y, false, false, nil)
-	} else {
-		p.button("inventory", p.t("Jetzt inventarisieren"), x+10, y, true, p.state.Online && p.alive, func() { p.ask("inventory", "", "Inventarisierung gestartet.") })
-	}
-	return y + 34
+	y = p.rows("agent", []Row{{"Version", p.state.Version}, {"Verbindung", status}}, x, y, w)
+	return y
 }
 
 func (p *Panel) hardwareBody(x, y, w float64) float64 {
@@ -915,6 +924,63 @@ var macToolGroups = []toolGroup{
 	{"System", []string{"Systemeinstellungen", "Terminal"}},
 }
 
+// linuxTools nennt zu jedem Werkzeug die Programme der verschiedenen Desktops. Gezeigt wird nur, was da ist.
+var linuxTools = map[string][][]string{
+	"Systeminformationen": {{"kinfocenter"}, {"gnome-control-center", "info-overview"}, {"gnome-control-center", "system"}, {"cinnamon-settings", "info"}, {"hardinfo2"}, {"hardinfo"}, {"mate-system-monitor", "-s"}},
+	"Systemüberwachung":   {{"gnome-system-monitor"}, {"resources"}, {"plasma-systemmonitor"}, {"ksysguard"}, {"xfce4-taskmanager"}, {"mate-system-monitor"}, {"lxtask"}, {"qps"}},
+	"Protokolle":          {{"gnome-logs"}, {"ksystemlog"}},
+	"Softwareverwaltung":  {{"mintinstall"}, {"plasma-discover"}, {"gnome-software"}, {"snap-store"}, {"synaptic-pkexec"}},
+	"Aktualisierungen":    {{"mintupdate"}, {"update-manager"}, {"plasma-discover", "--mode", "update"}, {"gnome-software", "--mode=updates"}},
+	"Laufwerke verwalten": {{"gnome-disks"}, {"partitionmanager"}, {"gparted"}},
+	"Festplattenbelegung": {{"baobab"}, {"filelight"}, {"mate-disk-usage-analyzer"}},
+	"Drucker":             {{"system-config-printer"}, {"gnome-control-center", "printers"}, {"systemsettings", "kcm_printer_manager"}},
+	"Systemeinstellungen": {{"cinnamon-settings"}, {"systemsettings"}, {"systemsettings5"}, {"xfce4-settings-manager"}, {"mate-control-center"}, {"budgie-control-center"}, {"gnome-control-center"}, {"lxqt-config"}},
+	"Dateien":             {{"nautilus"}, {"dolphin"}, {"nemo"}, {"thunar"}, {"caja"}, {"pcmanfm-qt"}, {"pcmanfm"}},
+	"Terminal":            {{"xdg-terminal-exec"}, {"ptyxis", "--new-window"}, {"gnome-terminal"}, {"kgx"}, {"konsole"}, {"xfce4-terminal"}, {"mate-terminal"}, {"lxterminal"}, {"qterminal"}, {"xterm"}},
+}
+
+var linuxToolGroups = []toolGroup{
+	{"Übersicht", []string{"Systeminformationen", "Systemüberwachung", "Protokolle"}},
+	{"Software", []string{"Softwareverwaltung", "Aktualisierungen"}},
+	{"Hardware", []string{"Laufwerke verwalten", "Festplattenbelegung", "Drucker"}},
+	{"System", []string{"Systemeinstellungen", "Dateien", "Terminal"}},
+}
+
+// firstTool ist das erste vorhandene Programm zu einem Werkzeug.
+func firstTool(name string, find func(string) (string, error)) []string {
+	for _, call := range linuxTools[name] {
+		if path, err := find(call[0]); err == nil {
+			return append([]string{path}, call[1:]...)
+		}
+	}
+	return nil
+}
+
+func availableTools(find func(string) (string, error)) (out []toolGroup) {
+	for _, g := range linuxToolGroups {
+		var tools []string
+		for _, name := range g.tools {
+			if firstTool(name, find) != nil {
+				tools = append(tools, name)
+			}
+		}
+		if len(tools) > 0 {
+			out = append(out, toolGroup{g.title, tools})
+		}
+	}
+	return out
+}
+
+func platformTools() []toolGroup {
+	switch runtime.GOOS {
+	case "darwin":
+		return macToolGroups
+	case "linux":
+		return availableTools(exec.LookPath)
+	}
+	return toolGroups
+}
+
 func (p *Panel) openTool(name string) {
 	if p.host.launch(name) != nil {
 		p.say(p.t("Das Werkzeug ließ sich nicht öffnen."))
@@ -927,11 +993,7 @@ func (p *Panel) toolsBody(x, y, w float64) float64 {
 	const gap, height = 10.0, 50.0
 	columns := max(2, math.Floor((w+gap)/230))
 	tile := (w - gap*(columns-1)) / columns
-	groups := toolGroups
-	if p.mac {
-		groups = macToolGroups
-	}
-	for _, g := range groups {
+	for _, g := range p.tools {
 		y = p.group(g.title, x, y, w)
 		for i, name := range g.tools {
 			column, line := math.Mod(float64(i), columns), math.Floor(float64(i)/columns)
@@ -956,7 +1018,7 @@ func (p *Panel) updatesBody(x, y, w float64) float64 {
 	}
 	if u.Reboot && !p.mac {
 		p.c.box(mix(p.look.app, p.look.warn, .16), x, y, w, 36, 8)
-		p.c.text(x+14, y+22.6, p.t("Windows braucht einen Neustart, um Updates abzuschließen."), true, 12.5, p.look.warn)
+		p.c.text(x+14, y+22.6, p.t(p.ours("Windows braucht einen Neustart, um Updates abzuschließen.", "Der Computer braucht einen Neustart, um Updates abzuschließen.")), true, 12.5, p.look.warn)
 		y += 48
 	}
 	if p.mac {
@@ -1011,7 +1073,7 @@ func (p *Panel) updatesBody(x, y, w float64) float64 {
 		p.c.text(x+10, y+14, p.t("Noch nicht nach Updates gesucht."), false, 13, p.look.muted)
 		y += 36
 	case len(lists.Pending) == 0:
-		p.c.text(x+10, y+14, p.t("Es stehen keine Windows-Updates aus.")+" "+p.t("Stand")+": "+p.time(u.Scanned), false, 13, p.look.muted)
+		p.c.text(x+10, y+14, p.t(p.ours("Es stehen keine Windows-Updates aus.", "Es stehen keine Updates aus."))+" "+p.t("Stand")+": "+p.time(u.Scanned), false, 13, p.look.muted)
 		y += 36
 	default:
 		y = p.table([]string{"Name", "Quelle", "Status"}, []float64{.68, .16, .16}, len(pending), func(r, c int) (string, color.RGBA) {
@@ -1019,13 +1081,21 @@ func (p *Panel) updatesBody(x, y, w float64) float64 {
 			if pending[r].Status == "downloaded" {
 				status = "Heruntergeladen"
 			}
-			return []string{pending[r].Title, lists.Source, p.t(status)}[c], []color.RGBA{p.look.ink, p.look.muted, p.look.muted}[c]
+			return []string{strings.ReplaceAll(pending[r].Title, "→", p.t("auf")), lists.Source, p.t(status)}[c], []color.RGBA{p.look.ink, p.look.muted, p.look.muted}[c]
 		}, x, y, w) + 10
 	}
 	return p.historyBody(lists, x, y, w)
 }
 
 // macUpdatesBody: Updates von macOS braucht der angemeldete Benutzer selbst zu bestätigen, das geht nur in den Systemeinstellungen.
+// ours wählt den Text für Linux, sonst den für Windows.
+func (p *Panel) ours(windows, linux string) string {
+	if p.linux {
+		return linux
+	}
+	return windows
+}
+
 func (p *Panel) macUpdatesBody(x, y, w float64) float64 {
 	p.searchBox("Updates suchen", x, y, min(280, w*.4))
 	label := p.t("Softwareupdate öffnen")

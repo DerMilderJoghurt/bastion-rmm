@@ -2,7 +2,9 @@
 // Vor dem Öffnen wird kurz gefragt, ob das Gerät noch online ist: Die Seite kann älter sein als der letzte Statuswechsel.
 (() => {
     'use strict';
+    /** size „max“ füllt den Bildschirm, auf dem die Seite gerade ist. */
     function features(size) {
+        if (size === 'max') return `popup=yes,width=${screen.availWidth},height=${screen.availHeight},left=${screen.availLeft ?? 0},top=${screen.availTop ?? 0}`;
         const [pw, ph] = (size || '1440x900').split('x').map(Number);
         const w = Math.min(screen.availWidth, pw || 1440), h = Math.min(screen.availHeight, ph || 900);
         return `popup=yes,width=${w},height=${h},left=${Math.max(0, (screen.availWidth - w) / 2)},top=${Math.max(0, (screen.availHeight - h) / 2)}`;

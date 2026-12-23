@@ -3,6 +3,38 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.65.0] - 2026-12-23
+
+Agent-Version: 0.61.1, Bastion Connect: 1.6.0
+
+### Neu
+- **Fernwartung für Linux** mit Bild, Maus, Tastatur und Zwischenablage, für Geräte mit grafischer Oberfläche. Sie läuft unter X11 und Wayland, auch mit mehreren Monitoren.
+- **Fernwartung für den Mac**, der Knopf „Fernwartung“ ist dort wieder da. Einmalig muss jemand am Mac „Bastion Fernwartung“ zwei Freigaben geben, eine für das Bild und eine für Maus und Tastatur. Fehlt eine, steht die Anleitung in der Fernwartung, passend zur Version von macOS. In der Leiste lässt sich einstellen, dass Strg wie ⌘ wirkt.
+- **Abfrage beim Benutzer**: Unter Einstellungen, Fernwartung stellst du „Mit Abfrage“ oder „Unbeaufsichtigt“ ein, getrennt für Workstations und Server. Der Benutzer nimmt die Verbindung am Gerät an oder lehnt sie ab. Ohne Antwort wird nach 30 Sekunden abgelehnt, Wartezeit und Verhalten sind einstellbar. Ist niemand angemeldet, verbindet Bastion ohne Abfrage, auch das ist abschaltbar.
+- **Die Regeln gibt es auf jeder Ebene**: global, je Kunde, je Standort, je Gerät und über Zuweisungen. Sie sind unabhängig von RustDesk, mit „Zugriff wie bei RustDesk“ gilt dessen Einstellung mit. Jede Antwort steht im Activity Feed.
+- **Meldung beim Benutzer**: Unten rechts, auf dem Mac oben rechts, steht, wer seit wann verbunden ist, mit einem Knopf zum Beenden. Der Benutzer kann sie einklappen, abschalten lässt sie sich nur in Bastion.
+- **Agent-Fenster auch unter Linux** mit Symbol im Infobereich. Zeigt der Desktop keine Symbole, öffnet „Bastion Agent“ im Startmenü das Fenster. Es gelten dieselben Einstellungen wie für Windows und Mac.
+- **Bereich „Fernwartung“ im Agent-Fenster** auch auf Mac und Linux.
+- **Tastenkombinationen an das Gerät schicken** lässt sich im Profil dauerhaft einschalten.
+- **Entwürfe**: Verlässt du eine Seite mit ungespeicherten Eingaben, merkt sich der Browser sie und bietet sie beim nächsten Öffnen wieder an. Passwörter gehören nie dazu.
+
+### Geändert
+- **Fernwartung startet so groß wie der Bildschirm**, auch aus dem Rechtsklickmenü und wenn das Fenster schon offen war.
+- „Jetzt inventarisieren“ steht im Agent-Fenster oben unter „Ihr Gerät“.
+- Rückfragen erscheinen überall als Dialog von Bastion, nie mehr als Meldung des Browsers.
+
+### Behoben
+- Lange Hinweistexte in der Fernwartung liefen über den Rand hinaus. Sie bleiben jetzt auch lange genug zum Lesen stehen.
+
+### Sicherheit
+- Funde aus dem Code Scanning von GitHub durchgegangen: Werte in den Zuweisungen und in Dialogen werden zusätzlich maskiert, Zeilenumbrüche kommen nicht mehr ins Server-Log, und Bastion Connect begrenzt die Größe von Antworten.
+
+### Hinweis zum Update
+- Fernwartung für Linux und Mac, Abfrage, Meldung und das Agent-Fenster unter Linux brauchen am Gerät Agent 0.61.0. Stellst du „Mit Abfrage“ ein, sind Geräte mit älterem Agent bis zu dessen Update nicht erreichbar, denn er kann nicht fragen.
+- Der Zugriff bleibt nach dem Update unbeaufsichtigt. Neu ist, dass Benutzer die Meldung sehen, solange jemand verbunden ist.
+- Unter Wayland sind Anmelde- und Sperrbildschirm nicht zu sehen, auf dem Mac das Anmeldefenster.
+- Das Agent-Fenster bleibt, wie es eingestellt war. Wo es schon an ist, erscheint es nach dem Agent-Update auch auf Linux-Geräten mit grafischer Oberfläche.
+
 ## [0.64.0] - 2026-12-22
 
 Agent-Version: 0.60.0, Bastion Connect: 1.5.0

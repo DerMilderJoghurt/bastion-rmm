@@ -4,6 +4,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -52,9 +54,11 @@ type linuxTray struct {
 	props   *prop.Properties
 	window  sync.Mutex // höchstens ein Fenster mit der Liste
 	clip    *x11Surface
+	panel   *linuxPanel // nil ohne Bildschirm
 
 	mu       sync.Mutex
 	menu     []MenuItem
+	tip      [2]string
 	revision uint32
 	known    map[int]time.Time
 	notes    map[uint32]bool
@@ -94,23 +98,43 @@ func onlyOne() bool {
 
 var trayLock *os.File // bis zum Ende des Programms
 
-func runTray() int {
-	if !onlyOne() {
-		return 0
-	}
+// trayName findet das laufende Programm, damit der Eintrag im Startmenü dessen Fenster öffnet.
+const trayName = "org.bastion.AgentWindow"
+
+// runTray zeigt das Symbol, solange ein VPN offen ist oder der Agent sein Fenster anbietet.
+func runTray() int { return tray(false) }
+
+// runPanel kommt aus dem Startmenü und zeigt das Fenster gleich.
+func runPanel() int { return tray(true) }
+
+func tray(open bool) int {
 	conn, err := dbus.ConnectSessionBus()
 	if err != nil {
 		return 1
 	}
 	defer conn.Close()
+	if open && conn.Object(trayName, sniPath).Call(sniName+".Activate", dbus.FlagNoAutoStart, int32(0), int32(0)).Err == nil {
+		return 0
+	}
+	if !onlyOne() {
+		return 0
+	}
 	t := &linuxTray{conn: conn, known: map[int]time.Time{}, notes: map[uint32]bool{}, revision: 1}
 	if t.clip = newWindow(View{Progress: -1, Cancel: -1}, false); t.clip != nil { // unsichtbar, nur für die Zwischenablage
 		go t.clip.loop()
 	}
 	t.watcher = newWatcher(dialStatus, t.change)
 	t.menu = trayMenu(nil)
+	t.panel = newLinuxPanel(t.watcher, open, t.redraw)
 	if t.export() != nil {
 		return 1
+	}
+	_, _ = conn.RequestName(trayName, dbus.NameFlagDoNotQueue)
+	gone := make(chan struct{})
+	if t.panel != nil {
+		gone = t.panel.gone
+		go t.panel.loop()
+		go t.panel.follow()
 	}
 	signals := make(chan *dbus.Signal, 16)
 	conn.Signal(signals)
@@ -122,7 +146,7 @@ func runTray() int {
 	defer look.Stop()
 	for {
 		t.watcher.look()
-		if len(t.watcher.list()) > 0 {
+		if len(t.watcher.list()) > 0 || t.offered() {
 			last = time.Now().Add(2 * time.Second)
 			if !registered {
 				registered = true
@@ -133,6 +157,8 @@ func runTray() int {
 		}
 		select {
 		case <-look.C:
+		case <-gone:
+			return 0 // Bildschirm weg
 		case s, ok := <-signals:
 			if !ok {
 				return 0 // abgemeldet
@@ -170,7 +196,7 @@ func (t *linuxTray) export() error {
 	fixed := func(v any) *prop.Prop { return &prop.Prop{Value: v, Emit: prop.EmitConst} }
 	var err error
 	t.props, err = prop.Export(t.conn, sniPath, prop.Map{sniName: {
-		"Category": fixed("Communications"), "Id": fixed("bastion-connect"), "Title": fixed("Bastion VPN"), "Status": fixed("Active"),
+		"Category": fixed("Communications"), "Id": fixed("bastion-connect"), "Title": {Value: "Bastion VPN", Emit: prop.EmitTrue}, "Status": fixed("Active"),
 		"WindowId": fixed(int32(0)), "IconName": fixed(""), "IconThemePath": fixed(""), "IconPixmap": fixed(icons), "OverlayIconName": fixed(""),
 		"OverlayIconPixmap": fixed([]pixmap{}), "AttentionIconName": fixed(""), "AttentionIconPixmap": fixed([]pixmap{}), "AttentionMovieName": fixed(""),
 		"ToolTip": {Value: toolTip{Title: "Bastion VPN"}, Emit: prop.EmitTrue}, "ItemIsMenu": fixed(false), "Menu": fixed(menuPath),
@@ -199,16 +225,21 @@ func sniPixmap(size int) pixmap {
 	return pixmap{int32(size), int32(size), data}
 }
 
+func (t *linuxTray) offered() bool { return t.panel != nil && t.panel.offered.Load() }
+
+// change: Bei den VPNs hat sich etwas getan.
 func (t *linuxTray) change() {
 	list := t.watcher.list()
-	menu := trayMenu(list)
-	if len(list) > 0 {
-		menu = append(menu, MenuItem{}, MenuItem{ID: menuShow, Label: "Verbindungen anzeigen"})
+	if t.panel != nil {
+		t.panel.post(func() {
+			t.panel.vpns = list
+			t.redraw()
+			t.panel.invalidate()
+		})
+	} else {
+		t.present(list, trayMenu(list), "Bastion VPN", trayTip(list))
 	}
 	t.mu.Lock()
-	t.menu = menu
-	t.revision++
-	revision := t.revision
 	var fresh []OpenVPN
 	now := map[int]time.Time{}
 	for _, s := range list {
@@ -219,13 +250,43 @@ func (t *linuxTray) change() {
 	}
 	t.known = now
 	t.mu.Unlock()
-	_ = t.conn.Emit(menuPath, menuName+".LayoutUpdated", revision, int32(0))
-	if len(list) > 0 {
-		t.props.SetMust(sniName, "ToolTip", toolTip{Title: "Bastion VPN", Text: trayTip(list)})
-		_ = t.conn.Emit(sniPath, sniName+".NewToolTip")
-	}
 	for _, s := range fresh {
 		t.notify(s)
+	}
+}
+
+// redraw läuft auf dem Fensterthread des Agent-Fensters.
+func (t *linuxTray) redraw() {
+	p := t.panel
+	if p.offered.Load() {
+		title, text, _ := strings.Cut(p.tip(), "\n")
+		t.present(p.vpns, agentMenu(p.Panel, p.vpns), title, text)
+	} else {
+		t.present(p.vpns, trayMenu(p.vpns), "Bastion VPN", trayTip(p.vpns))
+	}
+}
+
+func (t *linuxTray) present(list []OpenVPN, menu []MenuItem, title, text string) {
+	if len(list) > 0 && !t.offered() {
+		menu = append(menu, MenuItem{}, MenuItem{ID: menuShow, Label: "Verbindungen anzeigen"})
+	}
+	tip := toolTip{Title: title, Text: text}
+	t.mu.Lock()
+	sameMenu, sameTip := reflect.DeepEqual(menu, t.menu), tip.Title == t.tip[0] && tip.Text == t.tip[1]
+	t.menu, t.tip = menu, [2]string{title, text}
+	if !sameMenu {
+		t.revision++
+	}
+	revision := t.revision
+	t.mu.Unlock()
+	if !sameMenu {
+		_ = t.conn.Emit(menuPath, menuName+".LayoutUpdated", revision, int32(0))
+	}
+	if !sameTip {
+		t.props.SetMust(sniName, "Title", title)
+		t.props.SetMust(sniName, "ToolTip", tip)
+		_ = t.conn.Emit(sniPath, sniName+".NewTitle")
+		_ = t.conn.Emit(sniPath, sniName+".NewToolTip")
 	}
 }
 
@@ -249,6 +310,10 @@ func (t *linuxTray) notify(s OpenVPN) {
 }
 
 func (t *linuxTray) show() {
+	if t.offered() {
+		t.panel.post(t.panel.show)
+		return
+	}
 	if t.window.TryLock() {
 		defer t.window.Unlock()
 		showList(t.watcher, t.copy)

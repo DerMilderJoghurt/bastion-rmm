@@ -14,7 +14,7 @@ namespace Bastion.Server.Pages.Customers;
 /// Firmendaten, Standorte und Eigene Felder; ab 0.44.0 Ansprechpartner, Verknüpfungen und Updates (Details.Extras.cs).
 /// </summary>
 public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens, UserAccess userAccess, AuditLog audit, AgentConnectionTracker tracker,
-    AgentActionService actions, IOptions<BastionOptions> options, OfflineSettings offline, RustDesk.RustDeskService rustDesk, InterfaceSettings interfaces) : PageModel
+    AgentActionService actions, IOptions<BastionOptions> options, OfflineSettings offline, RustDesk.RustDeskService rustDesk, InterfaceSettings interfaces, Bastion.Server.Remote.RemoteRules remoteRules) : PageModel
 {
     public static readonly (string Key, string Title, string Icon)[] AllTabs =
     [
@@ -76,6 +76,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     public IReadOnlyList<Maintenance.Entry> Maintenances { get; private set; } = [];
     /// <summary>Eigene Regel für das Agent-Fenster, nur mit dem Recht für die Einstellungen (ab 0.64.0).</summary>
     public Shared.InterfaceDialog? InterfaceDialog { get; private set; }
+    public Shared.RemoteDialog? RemoteDialog { get; private set; }
     public bool CanMaintenance { get; private set; }
 
     /// <summary>Wartungsmodus für den ganzen Kunden, gilt für alle Geräte darunter (ab 0.46.0).</summary>
@@ -251,10 +252,12 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         Maintenances = Maintenance.For(null, null, customer, now);
         CanMaintenance = access.Has(Permissions.DevicesMaintenance, customer.Id);
         if (access.HasGlobal(Permissions.SettingsManage))
+            RemoteDialog = new("customer", customer.Id, customer.Name, Bastion.Server.Remote.RemoteRule.Parse(customer.RemoteRuleJson), new(remoteRules.Global, "globaler Standard"), $"/customers/{customer.Id}", remoteRules.SameAsRustDesk);
+        if (access.HasGlobal(Permissions.SettingsManage))
             InterfaceDialog = new("customer", customer.Id, customer.Name, InterfaceRule.Parse(customer.AgentInterfaceJson), new(interfaces.Global, "globaler Standard"), $"/customers/{customer.Id}");
         var usable = await rustDesk.UsableAsync(db, ct);
         Devices = CanSeeDevices
-            ? agents.Select(a => ToRow(a, siteNames.GetValueOrDefault(a.SiteId!.Value, ""), IsOnline(a), now, Bastion.Server.Pages.IndexModel.ActsFor(access, customer.Id, a.OsPlatform, usable.Contains(a.Id)), inherited.Contains(a.SiteId!.Value), offline.Current)).ToList()
+            ? agents.Select(a => ToRow(a, siteNames.GetValueOrDefault(a.SiteId!.Value, ""), IsOnline(a), now, Bastion.Server.Pages.IndexModel.ActsFor(access, customer.Id, a, usable.Contains(a.Id)), inherited.Contains(a.SiteId!.Value), offline.Current)).ToList()
             : [];
         // Zähler (Übersicht) auch ohne Geräterecht, nur Anzahlen.
         DeviceCount = agents.Count;

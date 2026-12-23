@@ -14,6 +14,8 @@ public sealed record InterfaceDialog(string Scope, Guid Id, string Name, Interfa
             {
                 "macos" => $"Auf diesem Mac braucht das Fenster Agent {AgentFeatures.InterfaceMacMinVersion}.",
                 "windows" when device.Architecture == "x64" => $"Auf diesem Gerät braucht das Fenster Agent {AgentFeatures.InterfaceMinVersion}.",
-                _ => "Das Agent-Fenster gibt es für Windows (x64) und Mac, auf diesem Gerät also nicht.",
+                "linux" when AgentFeatures.Supports(device.AgentVersion, AgentFeatures.InterfaceLinuxMinVersion) => "Auf diesem Gerät gibt es keine grafische Oberfläche, das Fenster hätte dort nichts zu zeigen.",
+                "linux" => $"Unter Linux braucht das Fenster Agent {AgentFeatures.InterfaceLinuxMinVersion} und eine grafische Oberfläche.",
+                _ => "Das Agent-Fenster gibt es für Windows (x64), Mac und Linux mit grafischer Oberfläche, auf diesem Gerät also nicht.",
             });
 }

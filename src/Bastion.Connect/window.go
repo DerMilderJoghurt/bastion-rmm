@@ -32,6 +32,7 @@ type Window struct {
 	scale   float64
 	pressed int
 	border  bool
+	corner  bool // unten rechts statt in der Mitte, ohne die Tastatur an sich zu ziehen
 }
 
 type key int
@@ -167,6 +168,18 @@ func (w *Window) update() {
 	w.next = nil
 	w.mu.Unlock()
 	if next == nil {
+		if w.draw != nil {
+			w.redraw()
+			w.surface.place(false)
+		}
+		return
+	}
+	if next.Heading == w.view.Heading && len(next.Buttons) == len(w.view.Buttons) { // nur die Zeit läuft weiter
+		w.view = *next
+		w.redraw()
+		if next.Progress >= 0 {
+			w.surface.animate()
+		}
 		return
 	}
 	if next.Progress < 0 || w.view.Progress < 0 {

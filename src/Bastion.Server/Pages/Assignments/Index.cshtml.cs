@@ -10,7 +10,7 @@ namespace Bastion.Server.Pages.Assignments;
 
 /// <summary>Zuweisungen (ab 0.28.0): Liste der Regeln und Reiter Check-Pakete.</summary>
 [RequirePermission(Permissions.AssignmentsView)]
-public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, AuditLog audit, Updates.AgentRollout rollout, Agents.InterfaceSettings interfaces) : PageModel
+public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, AuditLog audit, Updates.AgentRollout rollout, Agents.InterfaceSettings interfaces, Bastion.Server.Remote.RemoteRules remoteRules) : PageModel
 {
     public sealed record Row(Guid Id, string Name, int Priority, string Type, bool Active, int Uses);
 
@@ -22,7 +22,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
     {
         Section = section == "packages" ? "packages" : "rules";
         CanEdit = (await userAccess.GetAsync(ct)).HasGlobal(Permissions.AssignmentsEdit);
-        var used = (rollout.Settings.Stages ?? []).Where(s => s.RuleId is not null).Select(s => s.RuleId!.Value).Concat(interfaces.Assignments.Select(a => a.RuleId)).CountBy(id => id).ToDictionary();
+        var used = (rollout.Settings.Stages ?? []).Where(s => s.RuleId is not null).Select(s => s.RuleId!.Value).Concat(interfaces.Assignments.Select(a => a.RuleId)).Concat(remoteRules.Assignments.Select(a => a.RuleId)).CountBy(id => id).ToDictionary();
         Rules = (await db.AssignmentRules.AsNoTracking()
             .OrderBy(r => r.Name)
             // Verwendung: Reihenfolge der Agent-Updates und Agent-Oberfläche. Check-Pakete, Jobs und Richtlinien kommen später.
@@ -87,6 +87,8 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
             return Result(false, $"„{inUse.Name}“ wird noch in der Reihenfolge der Agent-Updates verwendet (Einstellungen → Agent-Version).");
         if (doomed.FirstOrDefault(r => interfaces.Assignments.Any(a => a.RuleId == r.Id)) is { } shown)
             return Result(false, $"„{shown.Name}“ wird noch für die Agent-Oberfläche verwendet (Einstellungen → Agent-Oberfläche).");
+        if (doomed.FirstOrDefault(r => remoteRules.Assignments.Any(a => a.RuleId == r.Id)) is { } asked)
+            return Result(false, $"„{asked.Name}“ wird noch für die Fernwartung verwendet (Einstellungen → Fernwartung).");
         db.AssignmentRules.RemoveRange(doomed);
         await db.SaveChangesAsync(ct);
         foreach (var r in doomed) await audit.WriteAsync("assignment.delete", r, ct: ct);

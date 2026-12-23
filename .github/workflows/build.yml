@@ -48,7 +48,7 @@ jobs:
         # Wintun lädt erst das Dockerfile. Für die Prüfung unter Windows reichen leere Dateien.
         run: |
           touch assets/wintun.dll assets/wintun-LICENSE.txt
-          go vet . && GOOS=windows go vet . && GOOS=darwin go vet . && go test .
+          go vet . && GOOS=windows go vet . && GOOS=darwin go vet ./... && go test .
       - run: dotnet restore BastionRmm.slnx
       - run: dotnet build BastionRmm.slnx -c Release --no-restore
       - run: dotnet test BastionRmm.slnx -c Release --no-build

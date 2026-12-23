@@ -36,8 +36,12 @@
             {
                 <p>@if (Model.CanSettings) { <a href="/settings/agent-interface">Agent-Oberfläche</a> } else { <text>Agent-Oberfläche</text> } <span class="muted">@(ui.Enabled ? "Agent-Fenster an" : "Agent-Fenster aus")</span></p>
             }
-            @if (Model.AgentStage is not null || Model.Interface is not null) { if (!Model.Rule.Active) { <p class="muted">Die Regel ist inaktiv und zählt dort gerade nicht.</p> } }
-            else { <p>Diese Regel wird aktuell nirgends verwendet. Check-Pakete, Jobs und Patch-Richtlinien können sie verwenden, sobald es sie in Bastion gibt. Die Reihenfolge der Agent-Updates stellst du unter Einstellungen, „Agent-Version“ ein, das Agent-Fenster unter „Agent-Oberfläche“.</p> }
+            @if (Model.RemoteDesktop is { } remote)
+            {
+                <p>@if (Model.CanSettings) { <a href="/settings/remote">Fernwartung</a> } else { <text>Fernwartung</text> } <span class="muted">@remote.Summary</span></p>
+            }
+            @if (Model.AgentStage is not null || Model.Interface is not null || Model.RemoteDesktop is not null) { if (!Model.Rule.Active) { <p class="muted">Die Regel ist inaktiv und zählt dort gerade nicht.</p> } }
+            else { <p>Diese Regel wird aktuell nirgends verwendet. Check-Pakete, Jobs und Patch-Richtlinien können sie verwenden, sobald es sie in Bastion gibt. Die Reihenfolge der Agent-Updates stellst du unter Einstellungen, „Agent-Version“ ein, das Agent-Fenster unter „Agent-Oberfläche“, die Abfrage beim Benutzer unter „Fernwartung“.</p> }
         </div>
     </section>
     <section class="card asg-panel">
@@ -131,7 +135,7 @@
 </section>
 
 <div class="asg-savebar">
-    <a class="button secondary" href="/assignments">@(Model.CanEdit ? "Abbrechen" : "Zurück")</a>
+    <a class="button secondary" href="/assignments" data-draft-discard>@(Model.CanEdit ? "Abbrechen" : "Zurück")</a>
     @if (Model.CanEdit) { <button type="button" class="button" data-asg-save>@Html.Raw(Ico("M5 3h11l3 3v15H5zM8 3v5h8M8 21v-7h8v7")) Speichern</button> }
 </div>
 

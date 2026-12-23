@@ -1,29 +1,30 @@
 using System.Collections.Concurrent;
+using Bastion.Shared.Contracts;
 
 namespace Bastion.Agent.Interface;
 
 /// <summary>Laufende Fernwartungen, damit der Benutzer am Gerät sie sehen und beenden kann (ab 0.53.0).</summary>
 public sealed class ActiveRemoteSessions
 {
-    /// <param name="Screen">Windows-Sitzung, die gerade übertragen wird; null = Bildschirm am Gerät.</param>
-    public sealed record Entry(Guid Id, string User, DateTimeOffset Since, Func<uint?> Screen, Action End);
+    /// <param name="Screen">Sitzung (Windows) oder Benutzer (Mac, Linux), dessen Bildschirm übertragen wird; null = der am Gerät.</param>
+    /// <param name="Rules">Vorgaben des Servers für Frage und Meldung, null bei älteren Servern.</param>
+    public sealed record Entry(Guid Id, string User, DateTimeOffset Since, Func<uint?> Screen, Action End, bool ViewOnly = false, RemoteUserDto? Rules = null)
+    {
+        /// <summary>Erst wenn die Verbindung erlaubt ist, steht sie in der Liste.</summary>
+        public volatile bool Shown = true;
+        public volatile bool EndedByUser;
+    }
 
     private readonly ConcurrentDictionary<Guid, Entry> _entries = new();
 
-    public IDisposable Add(Guid id, string user, Func<uint?> screen, Action end)
-    {
-        _entries[id] = new Entry(id, user, DateTimeOffset.UtcNow, screen, end);
-        return new Registration(() => _entries.TryRemove(id, out _));
-    }
+    public Entry Add(Entry entry) => _entries[entry.Id] = entry;
+    public void Remove(Entry entry) => _entries.TryRemove(entry.Id, out _);
+
+    public IReadOnlyList<Entry> All => _entries.Values.Where(e => e.Shown).OrderBy(e => e.Since).ToList();
 
     /// <summary>Auf Terminalservern sieht jeder nur, wer den eigenen Bildschirm betrachtet.</summary>
     /// <param name="session">Sitzung des Benutzers, null = keine Unterscheidung.</param>
     /// <param name="console">Sitzung am Bildschirm des Geräts.</param>
     public IReadOnlyList<Entry> For(uint? session, uint? console)
-        => _entries.Values.Where(e => session is null || (e.Screen() ?? console) == session).OrderBy(e => e.Since).ToList();
-
-    private sealed class Registration(Action remove) : IDisposable
-    {
-        public void Dispose() => remove();
-    }
+        => All.Where(e => session is null || (e.Screen() ?? console) == session).ToList();
 }

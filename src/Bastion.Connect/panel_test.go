@@ -43,6 +43,7 @@ const sampleDevice = `{"os":"Windows 11 Pro","osVersion":"10.0.26200","architect
 func samplePanel(t *testing.T) (*Panel, *fakeHost) {
 	h := &fakeHost{posts: make(chan func(), 100)}
 	p := newPanel(h, &agentClient{dial: func() (net.Conn, error) { return nil, errors.New("aus") }})
+	p.mac, p.linux, p.tools = false, false, toolGroups
 	p.state, p.alive, p.device = &AgentState{}, true, &DeviceInfo{}
 	if err := json.Unmarshal([]byte(sampleState), p.state); err != nil {
 		t.Fatal(err)
@@ -160,7 +161,7 @@ func TestPanelActions(t *testing.T) {
 
 func TestPanelOnMac(t *testing.T) {
 	p, h := samplePanel(t)
-	p.mac = true
+	p.mac, p.linux, p.tools = true, false, macToolGroups
 	p.state.Sections = []string{"device", "hardware", "software", "tools", "updates"}
 	p.updates.Pending = nil
 	for _, s := range p.sections() {
@@ -191,6 +192,43 @@ func TestPanelOnMac(t *testing.T) {
 	}
 	if m := agentMenu(p, someVPNs(1)); len(m) != 4 || m[2].ID != 0 {
 		t.Fatal(m)
+	}
+}
+
+func TestPanelOnLinux(t *testing.T) {
+	p, h := samplePanel(t)
+	p.linux = true
+	installed := map[string]bool{"gnome-system-monitor": true, "gnome-control-center": true, "gnome-software": true, "gnome-disks": true, "baobab": true, "nautilus": true, "gnome-terminal": true}
+	find := func(name string) (string, error) {
+		if installed[name] {
+			return "/usr/bin/" + name, nil
+		}
+		return "", os.ErrNotExist
+	}
+	p.tools = availableTools(find)
+	if got := firstTool("Drucker", find); !slices.Equal(got, []string{"/usr/bin/gnome-control-center", "printers"}) {
+		t.Fatal(got)
+	}
+	if firstTool("Protokolle", find) != nil || p.sectionTitle("updates") != "Updates" {
+		t.Fatal("falsch für Linux")
+	}
+	for _, s := range p.sections() {
+		p.section = s
+		img := p.render(1500, 1050, 1.5)
+		if out := os.Getenv("BASTION_UI_OUT"); out != "" {
+			f, _ := os.Create(filepath.Join(out, "linux-"+s+".png"))
+			_ = png.Encode(f, img)
+			f.Close()
+		}
+	}
+	p.section = "tools"
+	p.render(1000, 700, 1)
+	p.clickOn(t, "tool-Laufwerke verwalten")
+	if h.launched != "Laufwerke verwalten" || slices.ContainsFunc(p.hits, func(h hit) bool { return h.id == "tool-Protokolle" }) {
+		t.Fatal(h.launched)
+	}
+	if len(availableTools(func(string) (string, error) { return "", os.ErrNotExist })) != 0 {
+		t.Fatal("ohne Programme keine Werkzeuge")
 	}
 }
 
@@ -226,7 +264,12 @@ func TestEveryPanelTextIsTranslated(t *testing.T) {
 			t.Error("nirgends angeboten:", name)
 		}
 	}
-	for _, g := range slices.Concat(toolGroups, macToolGroups) {
+	for name := range linuxTools {
+		if !slices.ContainsFunc(linuxToolGroups, func(g toolGroup) bool { return slices.Contains(g.tools, name) }) {
+			t.Error("nirgends angeboten:", name)
+		}
+	}
+	for _, g := range slices.Concat(toolGroups, macToolGroups, linuxToolGroups) {
 		texts = append(append(texts, g.title), g.tools...)
 		for _, tool := range g.tools {
 			if glyphs[tool] == "" {

@@ -80,7 +80,9 @@
     <meta name="theme-color" content="#0d9488" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>
-<body class="@(bare ? "bare" : signedIn ? "app" : "public")" data-page-size="@pageSize">
+<body class="@(bare ? "bare" : signedIn ? "app" : "public")" data-page-size="@pageSize" data-user="@(signedIn ? UserAccessService.UserId : null)">
+@* Vor dem Inhalt, weil die Skripte der Seiten es schon beim Laden brauchen. *@
+@if (signedIn && !bare) { <script src="~/js/drafts.js" asp-append-version="true"></script> }
 @if (bare)
 {
     <main class="bare-main">

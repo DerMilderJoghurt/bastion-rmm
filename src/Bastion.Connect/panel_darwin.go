@@ -41,15 +41,21 @@ type macPanel struct {
 func newMacPanel(a *macApp) *macPanel {
 	m := &macPanel{app: a, posts: make(chan func(), 256)}
 	m.Panel = newPanel(m, &agentClient{dial: dialAgent})
+	l := deviceLook()
+	m.english, m.light, m.look = l.English, l.Light, look(l.Light, "")
+	return m
+}
+
+// deviceLook richtet sich nach macOS, bis der Benutzer selbst umschaltet.
+func deviceLook() panelLook {
 	l, ok := savedLook()
-	if !ok { // richtet sich nach macOS, bis der Benutzer selbst umschaltet
+	if !ok {
 		languages := class("NSLocale").Send(sel("preferredLanguages"))
 		l.English = objc.Send[int](languages, sel("count")) > 0 && !strings.HasPrefix(goString(languages.Send(sel("objectAtIndex:"), 0)), "de")
 		style := class("NSUserDefaults").Send(sel("standardUserDefaults")).Send(sel("stringForKey:"), nsString("AppleInterfaceStyle"))
 		l.Light = goString(style) != "Dark"
 	}
-	m.english, m.light, m.look = l.English, l.Light, look(l.Light, "")
-	return m
+	return l
 }
 
 // follow fragt den Agent, bis das Programm endet. Bietet er das Fenster nicht mehr an, verschwindet es.

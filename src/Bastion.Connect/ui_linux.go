@@ -15,23 +15,31 @@ import (
 
 // Fenster unter Linux über X11. Unter Wayland übernimmt das XWayland, das GNOME, KDE und die anderen mitbringen.
 
+// x11Window ist, was jedes Fenster braucht: Verbindung, Eigenschaften, Bild und Zwischenablage.
+type x11Window struct {
+	conn       *xgb.Conn
+	screen     *xproto.ScreenInfo
+	id         xproto.Window
+	gc         xproto.Gcontext
+	atoms      map[string]xproto.Atom
+	pixels     []byte
+	pixelWidth int
+	copied     string // Inhalt der Zwischenablage, solange sie diesem Fenster gehört
+}
+
 type x11Surface struct {
 	*Window
-	conn   *xgb.Conn
-	screen *xproto.ScreenInfo
-	id     xproto.Window
-	gc     xproto.Gcontext
-	atoms  map[string]xproto.Atom
+	*x11Window
 	events chan func() // läuft auf dem Fensterthread
 	done   chan struct{}
 	ticker *time.Ticker
-	pixels []byte
 	shown  bool
-	copied string // Inhalt der Zwischenablage, solange sie diesem Fenster gehört
 	closed bool
+	edge   func() bool
 }
 
-func newWindow(first View, topmost bool) *x11Surface {
+// openX11 legt ein noch unsichtbares Fenster an; nil, wenn es keinen Bildschirm gibt.
+func openX11(title, class string, events uint32) *x11Window {
 	if os.Getenv("DISPLAY") == "" {
 		return nil
 	}
@@ -40,28 +48,33 @@ func newWindow(first View, topmost bool) *x11Surface {
 	if err != nil {
 		return nil
 	}
-	s := &x11Surface{Window: startWindow(first), conn: conn, atoms: map[string]xproto.Atom{}, events: make(chan func(), 64), done: make(chan struct{})}
-	s.screen = xproto.Setup(conn).DefaultScreen(conn)
-	s.scale = screenScale(conn, s.screen)
-	s.ticker = time.NewTicker(time.Hour)
-	s.ticker.Stop()
-
+	s := &x11Window{conn: conn, atoms: map[string]xproto.Atom{}, screen: xproto.Setup(conn).DefaultScreen(conn)}
 	s.id, _ = xproto.NewWindowId(conn)
-	const events = xproto.EventMaskExposure | xproto.EventMaskKeyPress | xproto.EventMaskButtonPress | xproto.EventMaskButtonRelease |
-		xproto.EventMaskPointerMotion | xproto.EventMaskLeaveWindow | xproto.EventMaskStructureNotify
 	xproto.CreateWindow(conn, s.screen.RootDepth, s.id, s.screen.Root, 0, 0, 100, 100, 0, xproto.WindowClassInputOutput, s.screen.RootVisual,
 		xproto.CwBackPixel|xproto.CwEventMask, []uint32{uint32(colApp.R)<<16 | uint32(colApp.G)<<8 | uint32(colApp.B), events})
 	s.gc, _ = xproto.NewGcontextId(conn)
 	xproto.CreateGC(conn, s.gc, xproto.Drawable(s.id), 0, nil)
-
-	s.text("WM_NAME", "STRING", appName)
-	s.text("_NET_WM_NAME", "UTF8_STRING", appName)
-	s.text("WM_CLASS", "STRING", "bastion-connect\x00bastion-connect\x00")
+	s.text("WM_NAME", "STRING", title)
+	s.text("_NET_WM_NAME", "UTF8_STRING", title)
+	s.text("WM_CLASS", "STRING", class+"\x00"+class+"\x00")
 	s.words("WM_PROTOCOLS", "ATOM", uint32(s.atom("WM_DELETE_WINDOW")))
-	s.words("_MOTIF_WM_HINTS", "_MOTIF_WM_HINTS", 2, 0, 0, 0, 0) // ohne Titelleiste, die zeichnet das Fenster selbst
-	s.words("_NET_WM_WINDOW_TYPE", "ATOM", uint32(s.atom("_NET_WM_WINDOW_TYPE_DIALOG")))
 	s.words("_NET_WM_PID", "CARDINAL", uint32(os.Getpid()))
 	s.words("_NET_WM_ICON", "CARDINAL", iconWords(48)...)
+	return s
+}
+
+func newWindow(first View, topmost bool) *x11Surface {
+	x := openX11(appName, "bastion-connect", xproto.EventMaskExposure|xproto.EventMaskKeyPress|xproto.EventMaskButtonPress|xproto.EventMaskButtonRelease|
+		xproto.EventMaskPointerMotion|xproto.EventMaskLeaveWindow|xproto.EventMaskStructureNotify)
+	if x == nil {
+		return nil
+	}
+	s := &x11Surface{Window: startWindow(first), x11Window: x, events: make(chan func(), 64), done: make(chan struct{})}
+	s.scale = screenScale(x.conn, x.screen)
+	s.ticker = time.NewTicker(time.Hour)
+	s.ticker.Stop()
+	s.words("_MOTIF_WM_HINTS", "_MOTIF_WM_HINTS", 2, 0, 0, 0, 0) // ohne Titelleiste, die zeichnet das Fenster selbst
+	s.words("_NET_WM_WINDOW_TYPE", "ATOM", uint32(s.atom("_NET_WM_WINDOW_TYPE_DIALOG")))
 	if topmost {
 		s.words("_NET_WM_STATE", "ATOM", uint32(s.atom("_NET_WM_STATE_ABOVE")))
 	}
@@ -69,6 +82,30 @@ func newWindow(first View, topmost bool) *x11Surface {
 	s.redraw()
 	s.place(true)
 	return s
+}
+
+func showQuestion(first View, flow func(w *Window)) { showWindow(first, true, flow) }
+
+func showNotice(n *notice, flow func(w *Window)) {
+	s := newWindow(View{Progress: -1}, true)
+	if s == nil {
+		time.Sleep(2 * time.Second) // Der Bildschirm kommt vielleicht gleich wieder.
+		return
+	}
+	s.corner, s.edge = true, n.atEdge
+	s.draw, s.act = n.draw, func(button int) { n.act(s.Window, button) }
+	// Kein Fenstermanager soll sie verschieben, einrahmen oder ihr die Tastatur geben.
+	xproto.ChangeWindowAttributes(s.conn, s.id, xproto.CwOverrideRedirect, []uint32{1})
+	s.words("_NET_WM_WINDOW_TYPE", "ATOM", uint32(s.atom("_NET_WM_WINDOW_TYPE_NOTIFICATION")))
+	s.redraw()
+	s.place(true)
+	xproto.MapWindow(s.conn, s.id)
+	s.shown = true
+	go func() {
+		flow(s.Window)
+		s.run(func() { s.closed = true })
+	}()
+	s.loop()
 }
 
 func showWindow(first View, topmost bool, flow func(w *Window)) {
@@ -197,23 +234,30 @@ func (s *x11Surface) front() {
 }
 
 func (s *x11Surface) invalidate() {
-	src := s.pic.Image.Pix
-	if len(s.pixels) != len(src) {
-		s.pixels = make([]byte, len(src))
-	}
-	toBGRA(s.pixels, src)
+	s.picture(s.pic.Image)
 	if s.shown {
 		s.paint()
 	}
 }
 
-func (s *x11Surface) paint() {
-	b := s.pic.Image.Bounds()
-	stride := b.Dx() * 4
+func (s *x11Window) picture(img *image.RGBA) {
+	if len(s.pixels) != len(img.Pix) {
+		s.pixels = make([]byte, len(img.Pix))
+	}
+	s.pixelWidth = img.Rect.Dx()
+	toBGRA(s.pixels, img.Pix)
+}
+
+func (s *x11Window) paint() {
+	if s.pixelWidth == 0 {
+		return
+	}
+	stride := s.pixelWidth * 4
 	rows := max(1, 200_000/stride) // eine Nachricht an X11 fasst höchstens 256 KB
-	for y := 0; y < b.Dy(); y += rows {
-		n := min(rows, b.Dy()-y)
-		xproto.PutImage(s.conn, xproto.ImageFormatZPixmap, xproto.Drawable(s.id), s.gc, uint16(b.Dx()), uint16(n), 0, int16(y), 0, s.screen.RootDepth, s.pixels[y*stride:(y+n)*stride])
+	height := len(s.pixels) / stride
+	for y := 0; y < height; y += rows {
+		n := min(rows, height-y)
+		xproto.PutImage(s.conn, xproto.ImageFormatZPixmap, xproto.Drawable(s.id), s.gc, uint16(s.pixelWidth), uint16(n), 0, int16(y), 0, s.screen.RootDepth, s.pixels[y*stride:(y+n)*stride])
 	}
 }
 
@@ -224,6 +268,16 @@ func (s *x11Surface) place(center bool) {
 	hints := make([]uint32, 18)
 	hints[0] = size | fixedSize
 	hints[3], hints[4], hints[5], hints[6], hints[7], hints[8] = width, height, width, height, width, height
+	if s.corner {
+		area, gap := s.workArea(), int(16*s.scale)
+		x, y := area.Max.X-b.Dx()-gap, area.Max.Y-b.Dy()-gap
+		if s.edge() {
+			x = area.Max.X - b.Dx()
+		}
+		xproto.ConfigureWindow(s.conn, s.id, xproto.ConfigWindowX|xproto.ConfigWindowY|xproto.ConfigWindowWidth|xproto.ConfigWindowHeight|xproto.ConfigWindowStackMode,
+			[]uint32{uint32(x), uint32(y), width, height, xproto.StackModeAbove})
+		return
+	}
 	if center { // Wo das Fenster hinkommt, entscheidet sonst der Desktop.
 		area := s.workArea()
 		x, y := area.Min.X+(area.Dx()-b.Dx())/2, area.Min.Y+(area.Dy()-b.Dy())/2
@@ -238,7 +292,7 @@ func (s *x11Surface) place(center bool) {
 }
 
 // workArea ist der Bildschirm mit der Maus, ersatzweise die ganze Fläche.
-func (s *x11Surface) workArea() image.Rectangle {
+func (s *x11Window) workArea() image.Rectangle {
 	whole := image.Rect(0, 0, int(s.screen.WidthInPixels), int(s.screen.HeightInPixels))
 	pointer, err := xproto.QueryPointer(s.conn, s.screen.Root).Reply()
 	if err != nil {
@@ -246,13 +300,21 @@ func (s *x11Surface) workArea() image.Rectangle {
 	}
 	for _, m := range monitors(s.conn, s.screen.Root) {
 		if image.Pt(int(pointer.RootX), int(pointer.RootY)).In(m) {
-			return m
+			whole = m
+			break
+		}
+	}
+	// Leisten des Desktops aussparen.
+	if r, err := xproto.GetProperty(s.conn, false, s.screen.Root, s.atom("_NET_WORKAREA"), xproto.AtomCardinal, 0, 4).Reply(); err == nil && len(r.Value) == 16 {
+		v := func(i int) int { return int(binary.LittleEndian.Uint32(r.Value[4*i:])) }
+		if free := whole.Intersect(image.Rect(v(0), v(1), v(0)+v(2), v(1)+v(3))); free.Dx() > whole.Dx()/2 && free.Dy() > whole.Dy()/2 {
+			return free
 		}
 	}
 	return whole
 }
 
-func (s *x11Surface) atom(name string) xproto.Atom {
+func (s *x11Window) atom(name string) xproto.Atom {
 	if a, ok := s.atoms[name]; ok {
 		return a
 	}
@@ -264,11 +326,11 @@ func (s *x11Surface) atom(name string) xproto.Atom {
 	return r.Atom
 }
 
-func (s *x11Surface) text(property, kind, value string) {
+func (s *x11Window) text(property, kind, value string) {
 	xproto.ChangeProperty(s.conn, xproto.PropModeReplace, s.id, s.atom(property), s.atom(kind), 8, uint32(len(value)), []byte(value))
 }
 
-func (s *x11Surface) words(property, kind string, values ...uint32) {
+func (s *x11Window) words(property, kind string, values ...uint32) {
 	data := make([]byte, 0, 4*len(values))
 	for _, v := range values {
 		data = binary.LittleEndian.AppendUint32(data, v)
@@ -277,7 +339,7 @@ func (s *x11Surface) words(property, kind string, values ...uint32) {
 }
 
 // tell bittet den Fenstermanager um etwas.
-func (s *x11Surface) tell(message string, values ...uint32) {
+func (s *x11Window) tell(message string, values ...uint32) {
 	data := make([]uint32, 5)
 	copy(data, values)
 	event := xproto.ClientMessageEvent{Format: 32, Window: s.id, Type: s.atom(message), Data: xproto.ClientMessageDataUnionData32New(data)}
@@ -285,12 +347,12 @@ func (s *x11Surface) tell(message string, values ...uint32) {
 }
 
 // ---- Zwischenablage: Unter X11 liefert sie das Programm selbst, solange es läuft. ----
-func (s *x11Surface) copyText(text string) {
+func (s *x11Window) copyText(text string) {
 	s.copied = text
 	xproto.SetSelectionOwner(s.conn, s.id, s.atom("CLIPBOARD"), xproto.TimeCurrentTime)
 }
 
-func (s *x11Surface) answerPaste(e xproto.SelectionRequestEvent) {
+func (s *x11Window) answerPaste(e xproto.SelectionRequestEvent) {
 	property := e.Property
 	if property == 0 {
 		property = e.Target

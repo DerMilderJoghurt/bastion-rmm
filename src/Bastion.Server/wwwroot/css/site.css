@@ -294,8 +294,8 @@ body.public {
 .remote-stage.fit { overflow: hidden; }
 .remote-stage:fullscreen { height: 100vh; border: none; border-radius: 0; }
 .remote-overlay {
-    position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center;
-    color: #cfd8dc; font-size: 14px; background: rgba(0, 0, 0, .55);
+    position: absolute; inset: 0; display: grid; place-items: center; padding: 24px max(24px, calc(50% - 320px)); text-align: center;
+    color: #cfd8dc; font-size: 14px; line-height: 1.55; background: rgba(0, 0, 0, .55);
 }
 .remote-overlay[hidden] { display: none; }
 .remote-hint { margin: 0; }
@@ -324,7 +324,8 @@ body.public {
 .remote-settings small { font-size: 11.5px; }
 .remote-toast {
     position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 5;
-    padding: 8px 14px; border-radius: 999px; background: rgba(17, 24, 39, .9); color: #f9fafb; font-size: 13px;
+    padding: 8px 14px; border-radius: 16px; background: rgba(17, 24, 39, .9); color: #f9fafb; font-size: 13px; line-height: 1.5;
+    width: max-content; max-width: min(720px, calc(100% - 32px)); box-sizing: border-box; text-align: center;
 }
 .remote-toast[hidden] { display: none; }
 [data-remote-text-dialog] textarea {
@@ -628,10 +629,10 @@ body.bare { display: block; }
 
 /* Hinweise beim Darüberfahren (data-tip, wwwroot/js/tips.js) */
 .tip {
-    position: fixed; z-index: 1000; pointer-events: none; max-width: 340px;
+    position: fixed; z-index: 1000; pointer-events: none; width: max-content; max-width: min(340px, calc(100vw - 12px));
     padding: 6px 10px; border-radius: 8px; font-size: 12.5px; line-height: 1.4;
     background: #eef1f4; color: #111827; box-shadow: 0 4px 16px rgba(0, 0, 0, .35);
-    display: flex; flex-direction: column; white-space: nowrap;
+    display: flex; flex-direction: column; overflow-wrap: anywhere;
 }
 .tip[hidden] { display: none; }
 .tip strong { font-weight: 500; }
@@ -646,6 +647,8 @@ body.bare { display: block; }
 [data-theme="light"] .tip.below::after { border-top-color: transparent; border-bottom-color: #1f2937; }
 .timeline .seg[data-tip]:hover { filter: brightness(1.15); }
 .remote-keys { min-width: 260px; z-index: 50; }
+.remote-check { align-items: flex-start; white-space: normal; border-top: 1px solid var(--line); margin-top: 4px; }
+.remote-check .fine { display: block; }
 .log-view {
     margin: 0; padding: 14px 16px; max-height: calc(100vh - 230px); overflow: auto; font: 12px/1.5 ui-monospace, monospace;
     white-space: pre-wrap; word-break: break-word; color: var(--ink);
@@ -2302,3 +2305,12 @@ section.block > .block-title { margin-bottom: 10px; }
 .setup-steps li[aria-current] { color: var(--ink); font-weight: 600; }
 .setup-actions { display: flex; gap: 8px; }
 .setup-actions [data-setup-next] { flex: 1; }
+/* Entwurf: nicht gespeicherte Änderungen vom letzten Mal (0.65.0) */
+.draft-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.draft-bar > span { flex: 1 1 260px; }
+/* Wahlfelder einer Regel auf Seite und im Dialog */
+.ui-fields .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ui-fields .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); margin-top: 12px; }
+.ui-fields .field input { font: inherit; font-size: 13.5px; color: var(--ink); background: var(--app); border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; height: 34px; box-sizing: border-box; }
+.ui-fields > p { margin: 8px 0 0; }
+@media (max-width: 640px) { .ui-fields .form-row { grid-template-columns: 1fr; } }

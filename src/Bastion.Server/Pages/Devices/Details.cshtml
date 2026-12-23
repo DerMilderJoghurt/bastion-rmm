@@ -147,7 +147,7 @@
     <div class="device-actions">
         @if (Model.CanRemote)
         {
-            <form method="post" asp-page-handler="Remote" data-needs-online data-tip="@offTip" class="@offClass" target="bastion-remote-@d.Id.ToString("N")" data-popup>
+            <form method="post" asp-page-handler="Remote" data-needs-online data-tip="@offTip" class="@offClass" target="bastion-remote-@d.Id.ToString("N")" data-popup="max">
                 <button type="submit" class="button" disabled="@(!Model.Online)" title="@(Model.CanControl ? "Bildschirm im Browser sehen und steuern" : "Bildschirm im Browser ansehen (ohne Steuerung)")">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4M10 8l4 2-4 2z" /></svg>
                     Fernwartung
@@ -315,9 +315,13 @@
                         <button type="button" class="menu-item" data-open-dialog="maintenance-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" /></svg> Wartungsmodus</button>
                     }
                 }
+                @if (Model.RemoteDialog is not null || Model.InterfaceDialog is not null) { <div class="menu-sep"></div> }
+                @if (Model.RemoteDialog is not null)
+                {
+                    <button type="button" class="menu-item" data-open-dialog="remote-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4M8.5 10l2.5 2.5 4.5-4.5" /></svg> Fernwartung einstellen …</button>
+                }
                 @if (Model.InterfaceDialog is not null)
                 {
-                    <div class="menu-sep"></div>
                     <button type="button" class="menu-item" data-open-dialog="interface-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM3 9h18M7 7h.01" /></svg> Agent-Oberfläche</button>
                 }
                 @if (Model.CanRustDeskManage)
@@ -1173,6 +1177,7 @@ else
 }
 
 <partial name="_RustDeskDialog" model="Model" />
+@if (Model.RemoteDialog is { } remoteDialog) { <partial name="_RemoteDialog" model="remoteDialog" /> }
 @if (Model.InterfaceDialog is { } interfaceDialog) { <partial name="_InterfaceDialog" model="interfaceDialog" /> }
 
 <dialog class="modal" id="remove-dialog" aria-labelledby="remove-title">

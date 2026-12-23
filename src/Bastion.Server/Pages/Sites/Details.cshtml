@@ -12,6 +12,7 @@
     </div>
     <div class="head-actions">
     @if (Model.CanMaintenance) { <button type="button" class="button secondary" data-open-dialog="site-maint">Wartungsmodus</button> }
+    @if (Model.RemoteDialog is not null) { <button type="button" class="button secondary" data-open-dialog="remote-dialog">Fernwartung</button> }
     @if (Model.InterfaceDialog is not null) { <button type="button" class="button secondary" data-open-dialog="interface-dialog">Agent-Oberfläche</button> }
     @if (Model.CanSeeToken)
     {
@@ -25,6 +26,7 @@
 
 @if (Model.Message is not null) { <div class="notice info" data-toast="@(Model.MessageBad ? "error" : "ok")">@Model.Message</div> }
 
+@if (Model.RemoteDialog is { } remoteDialog) { <partial name="_RemoteDialog" model="remoteDialog" /> }
 @if (Model.InterfaceDialog is { } interfaceDialog) { <partial name="_InterfaceDialog" model="interfaceDialog" /> }
 <partial name="_MaintenanceBox" model="Model.Maintenances" view-data='new ViewDataDictionary(ViewData) { ["CanEnd"] = Model.CanMaintenance, ["EndUrl"] = $"/sites/{Model.Id}?handler=Maintenance" }' />
 @if (Model.CanMaintenance)
@@ -79,7 +81,7 @@
 
     <section class="panel">
         <h2>Standort bearbeiten</h2>
-        <form method="post" asp-page-handler="Save" class="form">
+        <form method="post" asp-page-handler="Save" class="form" data-draft="standort">
             @if (Model.Error is not null) { <p class="error">@Model.Error</p> }
             <label>Name <input asp-for="Name" maxlength="200" required autocomplete="off" disabled="@(!Model.CanEdit)" /></label>
             <label>Kunde

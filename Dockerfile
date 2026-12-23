@@ -90,6 +90,7 @@ RUN set -eu; \
     for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
         CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go build -trimpath -ldflags "-s -w" -o "/connect/${target%/*}-${target#*/}/bastion-connect" .; \
     done; \
+    for arch in amd64 arm64; do CGO_ENABLED=0 GOOS=darwin GOARCH=$arch go build -trimpath -ldflags "-s -w" -o "/tmp/remote-$arch" ./macos/remote; done; \
     cp -r VERSION linux macos assets/inter-LICENSE.txt /connect/; cp winres/icon256.png /connect/icon.png; \
     tool() { echo "$(cat VERSION)-$(sha256sum "$2" | cut -c1-12)" > "/tools/connect-$1.version"; }; \
     for arch in amd64 arm64; do \
@@ -100,7 +101,9 @@ RUN set -eu; \
         tool linux-$rid /connect/linux-$arch/bastion-connect; \
         cp /connect/darwin-$arch/bastion-connect "$app/MacOS/"; cp macos/icon.icns "$app/Resources/"; \
         sed "s/@VERSION@/$(cat VERSION)/" macos/Info.plist > "$app/Info.plist"; \
-        (cd /tmp/mac && zip -q9r /tools/connect-osx-$rid.zip "Bastion Connect.app"); \
+        app="/tmp/mac/Bastion Fernwartung.app/Contents"; mkdir -p "$app/MacOS" "$app/Resources"; \
+        cp "/tmp/remote-$arch" "$app/MacOS/bastion-remote"; cp macos/icon.icns "$app/Resources/"; cp macos/remote/Info.plist "$app/"; \
+        (cd /tmp/mac && zip -q9r /tools/connect-osx-$rid.zip "Bastion Connect.app" "Bastion Fernwartung.app"); \
         tool osx-$rid /connect/darwin-$arch/bastion-connect; \
     done; \
     (cd /connect && zip -q9 /tools/connect-win-x64.zip bastion-connect.exe); \

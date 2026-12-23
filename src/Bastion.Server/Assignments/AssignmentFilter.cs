@@ -188,6 +188,7 @@ public static class AssignmentFilter
         ["maintenance"] = ("Wartungsmodus", "Legt fest, für welche Geräte geplante Wartungsfenster gelten (keine Alarme in der Zeit)."),
         ["agent"] = ("Agent-Updates", "Legt fest, wann welche Geräte eine neue Agent-Version bekommen (Einstellungen → Agent-Version)."),
         ["interface"] = ("Agent-Oberfläche", "Legt fest, auf welchen Geräten das Symbol und das Agent-Fenster zu sehen sind (Einstellungen → Agent-Oberfläche)."),
+        ["remote"] = ("Fernwartung", "Legt fest, auf welchen Geräten der Benutzer die Fernwartung erlauben muss und die Meldung dazu sieht (Einstellungen → Fernwartung)."),
         ["all"] = ("Alle", "Eine Geräteauswahl für mehrere Bereiche gleichzeitig, z. B. für ein Check-Paket und eine Patch-Richtlinie."),
     };
 }

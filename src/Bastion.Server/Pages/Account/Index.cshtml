@@ -41,7 +41,7 @@ else if (Model.Required == "2fa")
 <div class="account-grid">
     <section class="panel">
         <h2>Profil</h2>
-        <form method="post" asp-page-handler="Profile" class="form">
+        <form method="post" asp-page-handler="Profile" class="form" data-draft="profil">
             <label>Benutzername <input value="@me.Username" disabled /></label>
             <label>Anzeigename <input asp-for="DisplayName" maxlength="200" autocomplete="name" /></label>
             <label>E-Mail <input asp-for="Email" type="email" maxlength="254" autocomplete="email" /></label>
@@ -83,6 +83,7 @@ else if (Model.Required == "2fa")
             var checks = new (string Label, string Hint, string Name, bool Value)[]
             {
                 ("Entfernten Mauszeiger ausblenden", "Der Zeiger des Geräts wird nicht ins Bild gezeichnet.", "HideCursor", r.HideCursor),
+                ("Tasten an das Gerät schicken", "Windows-Taste, Alt+Tab, Strg+W und Ähnliches, auch im Fenster. Dein PC braucht dafür Windows und Bastion Connect.", "Shortcuts", r.Shortcuts),
                 ("Desktop entschlacken", "Hintergrundbild und Animationen aus, solange du verbunden bist. Nur bei Windows.", "Declutter", r.Declutter),
                 ("Zwischenablage synchronisieren", "", "Clipboard", r.Clipboard),
                 ("Originalgröße 1:1", "Das Bild wird nicht eingepasst.", "OneToOne", r.OneToOne),

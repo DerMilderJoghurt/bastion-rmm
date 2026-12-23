@@ -12,7 +12,7 @@ namespace Bastion.Server.Pages.Assignments;
 
 /// <summary>Regel-Editor (ab 0.28.0): Name, Priorität, Typ, Kunden/Standorte, Filterbaum und Vorschau.</summary>
 [RequirePermission(Permissions.AssignmentsView)]
-public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditLog audit, Microsoft.Extensions.Caching.Memory.IMemoryCache cache, Updates.AgentRollout rollout, Agents.InterfaceSettings interfaces) : PageModel
+public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditLog audit, Microsoft.Extensions.Caching.Memory.IMemoryCache cache, Updates.AgentRollout rollout, Agents.InterfaceSettings interfaces, Bastion.Server.Remote.RemoteRules remoteRules) : PageModel
 {
     public const int PreviewLimit = 5000;
     public const int AffectedShown = 8;
@@ -27,6 +27,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
     public string DataJson { get; private set; } = "{}";
 
     public Agents.InterfaceRule? Interface { get; private set; }
+    public Remote.RemoteRule? RemoteDesktop { get; private set; }
     public bool CanSettings { get; private set; }
 
     public sealed record PreviewDevice(Guid Id, string Name, string? Customer, string? Site, string? Class);
@@ -44,6 +45,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
         CanEdit = access.HasGlobal(Permissions.AssignmentsEdit);
         (AgentStage, CanAgentVersion) = (rollout.StageOf(id), access.HasGlobal(Permissions.AgentsRelease));
         (Interface, CanSettings) = (interfaces.Assignments.FirstOrDefault(a => a.RuleId == id)?.Rule, access.HasGlobal(Permissions.SettingsManage));
+        RemoteDesktop = remoteRules.Assignments.FirstOrDefault(a => a.RuleId == id)?.Rule;
 
         var rules = await AssignmentLoader.RulesAsync(db, ct);
         var (matched, _, devices) = await EvaluateAsync(RuleDefinition.From(rule), rules, access, ct);

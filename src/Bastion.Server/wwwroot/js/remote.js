@@ -27,17 +27,25 @@
     const set = name => root.querySelector(`[data-set="${name}"]`);
     const row = name => root.querySelector(`[data-row="${name}"]`);
 
+    // Immer so groß wie der Bildschirm starten, auch wenn der Browser die Größe beim Öffnen anders gewählt hat oder das
+    // Fenster schon offen war. In einem gewöhnlichen Tab lässt der Browser das nicht zu. Die Fenster für weitere Monitore
+    // behalten ihren Platz, sonst lägen alle übereinander.
+    if (window.opener && !new URLSearchParams(location.search).has('monitor')) {
+        window.moveTo(screen.availLeft ?? 0, screen.availTop ?? 0);
+        window.resizeTo(screen.availWidth, screen.availHeight);
+    }
+
     let ws = null;
     let open = false;
     let closedByUser = false;
     let frames = 0, bytes = 0;
     let connectedAt = 0;
     let displayInfo = null;
-    const pressed = new Set();
+    const pressed = new Map();
 
     // ---- Einstellungen (ab 0.64.0 im Profil, vorher nur im Browser) ----
     const StoreKey = 'bastion-remote-settings';
-    const defaults = { size: '0', quality: '60', fps: '20', codec: 'auto', bitrate: '0', oneToOne: false, clipboard: true, hideCursor: false, declutter: false };
+    const defaults = { size: '0', quality: '60', fps: '20', codec: 'auto', bitrate: '0', oneToOne: false, clipboard: true, hideCursor: false, declutter: false, shortcuts: false };
     let prefs = { ...defaults };
     let saveTimer = 0;
     function savePrefs() {
@@ -73,11 +81,11 @@
         overlay.hidden = !text;
     }
     let toastTimer = 0;
-    function toast(text) {
+    function toast(text, ms = 2500) {
         toastEl.textContent = text;
         toastEl.hidden = false;
         clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => toastEl.hidden = true, 2500);
+        toastTimer = setTimeout(() => toastEl.hidden = true, ms);
     }
 
     // Nur zusehen (Recht „Bildschirm ansehen“): keine Eingaben schicken. Der Server filtert sie ohnehin.
@@ -308,7 +316,7 @@
                 drawing = drawing.then(() => onVideo(data)).catch(err => console.warn('Videobild fehlerhaft', err));
                 break;
             case T.Notice:
-                toast(decodeText(data));
+                { const text = decodeText(data); toast(text, Math.max(2500, text.length * 80)); } // lange Anleitungen länger zeigen
                 break;
             case T.Status:
                 lastStatus = { text: decodeText(data), at: Date.now() };
@@ -533,6 +541,25 @@
         for (let i = 0; i < code.length; i++) v.setUint8(3 + i, code.charCodeAt(i) & 0x7f);
         send(v.buffer);
     }
+    // Am Mac heißt Strg+C ⌘C. Wer vor einem PC sitzt, soll nicht umdenken müssen (abschaltbar im Menü der Tasten).
+    const isMac = root.dataset.platform === 'macos';
+    const command = root.querySelector('[data-remote-command]');
+    const CommandKey = 'bastion-remote-mac-command';
+    if (command) {
+        command.checked = (localStorage.getItem(CommandKey) ?? (/Mac/.test(navigator.platform) ? '0' : '1')) === '1';
+        command.addEventListener('change', () => localStorage.setItem(CommandKey, command.checked ? '1' : '0'));
+    }
+    const target = code => command?.checked ? { ControlLeft: 'MetaLeft', ControlRight: 'MetaRight' }[code] ?? code : code;
+    // Mit AltGr liegen die Zeichen am Mac auf anderen Tasten, deshalb geht dort das Zeichen selbst auf die Reise.
+    const typed = new Set();
+    function macCharacter(ev) {
+        if (!isMac || !ev.getModifierState('AltGraph')) return false;
+        if (ev.code === 'AltRight') queue(() => ['ControlLeft', 'MetaLeft'].forEach(c => key(c, false))); // Windows drückt bei AltGr auch Strg
+        else if ([...ev.key].length === 1) queue(() => sendText(T.TypeText, ev.key));
+        else return false;
+        typed.add(ev.code);
+        return true;
+    }
     // Tasten in Reihenfolge senden; Strg+V wartet kurz, bis die lokale Zwischenablage gelesen ist.
     let keyChain = Promise.resolve();
     const queue = fn => { keyChain = keyChain.then(fn).catch(() => { }); };
@@ -544,13 +571,14 @@
         const files = [...(ev.clipboardData?.files || [])];
         pasteWaiter(files.length ? { files } : { text: ev.clipboardData?.getData('text/plain') ?? '' });
     });
-    const shortcuts = window.bastionRemoteKeys(root, canvas, () => open);
+    const shortcuts = window.bastionRemoteKeys(root, canvas, () => open, prefs, savePrefs, toast);
     canvas.addEventListener('keydown', ev => {
-        if (shortcuts.hello(ev)) { ev.preventDefault(); return; }
+        if (shortcuts.hello(ev) || macCharacter(ev)) { ev.preventDefault(); return; }
+        const code = target(ev.code);
         const isPaste = ev.code === 'KeyV' && (ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.repeat;
         // Strg+V nicht abfangen, damit der Browser das Paste-Ereignis auslöst.
         if (!isPaste) ev.preventDefault();
-        pressed.add(ev.code);
+        pressed.set(ev.code, code);
         const sync = set('clipboard')?.checked && displayInfo?.canClipboard;
         if (isPaste && (sync || window.bastionRemoteFiles?.canUpload)) {
             const got = new Promise(resolve => {
@@ -568,22 +596,24 @@
                     const text = clip ? clip.text : await localClipboard();
                     if (text) sendText(T.ClipboardSet, text);
                 }
-                key(ev.code, true);
+                key(code, true);
             });
         } else {
             if (isPaste) ev.preventDefault();
-            queue(() => key(ev.code, true));
+            queue(() => key(code, true));
         }
     });
     canvas.addEventListener('keyup', ev => {
         ev.preventDefault();
         if (shortcuts.hello(ev)) return;
+        if (typed.delete(ev.code)) return;
+        const code = pressed.get(ev.code) ?? target(ev.code);
         pressed.delete(ev.code);
-        queue(() => key(ev.code, false));
+        queue(() => key(code, false));
     });
     // Fokus weg (z. B. Alt+Tab im eigenen System): gedrückte Tasten lösen, sonst "klemmen" sie auf dem Gerät.
     canvas.addEventListener('blur', () => {
-        const codes = [...pressed];
+        const codes = [...pressed.values()];
         pressed.clear();
         queue(() => codes.forEach(c => key(c, false)));
     });

@@ -7,14 +7,14 @@
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
 }
 <div class="page-head"><div><h1>Agent-Oberfläche</h1>
-    <p class="summary">Das Fenster des Agents mit Symbol neben der Uhr, auf dem Mac in der Menüleiste. Für Windows (x64) und Mac.</p></div></div>
+    <p class="summary">Das Fenster des Agents mit Symbol neben der Uhr, auf dem Mac in der Menüleiste. Für Windows (x64), Mac und Linux mit grafischer Oberfläche. Zeigt ein Linux-Desktop keine Symbole, steht „Bastion Agent“ im Startmenü.</p></div></div>
 
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 
 <section class="card block">
     <h2 class="block-title">Globaler Standard</h2>
     <p class="muted">Gilt überall, wo nichts Genaueres eingestellt ist. Die genauere Regel gewinnt: Gerät, dann Zuweisung, Standort, Kunde und zuletzt dieser Standard. Verbundene Geräte übernehmen Änderungen sofort. Name, Farbe und Logo kommen aus den Firmendaten des Kunden.</p>
-    <form method="post" data-ui-form>
+    <form method="post" data-ui-form data-draft="regel">
         <partial name="_InterfaceRule" model="new AgentInterfaceModel.Switches(Model.Global)" />
         <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
     </form>

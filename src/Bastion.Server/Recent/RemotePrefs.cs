@@ -28,6 +28,9 @@ public sealed record RemotePrefs
     /// <summary>Desktop bei jeder Verbindung entschlacken. Beim Trennen stellt das Gerät ihn zurück.</summary>
     public bool Declutter { get; init; }
 
+    /// <summary>Tasten wie die Windows-Taste oder Alt+Tab auch im Fenster an das Gerät schicken (ab 0.65.0), siehe remote-keys.js.</summary>
+    public bool Shortcuts { get; init; }
+
     public static RemotePrefs? Parse(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;

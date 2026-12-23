@@ -96,26 +96,13 @@ public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTra
 
     // ---- Zuweisungen ----
     /// <summary>Geltende Zuweisung je Gerät. Treffen mehrere zu, gewinnt die höhere Priorität, bei gleicher die, die das Fenster ausschaltet.</summary>
-    internal async Task<Dictionary<Guid, Guid>> AssignedAsync(BastionDbContext db, IQueryable<AgentEntity> agents, CancellationToken ct)
-    {
-        var assignments = _assignments;
-        if (assignments.Count == 0) return [];
-        var entities = await db.AssignmentRules.AsNoTracking().ToListAsync(ct);
-        var definitions = entities.ToDictionary(r => r.Id, RuleDefinition.From);
-        var facts = await AssignmentLoader.DevicesAsync(db, agents, AssignmentLoader.UsedFields(definitions.Values), ct);
-        return Assign(facts, entities, assignments, new AssignmentEvaluator(definitions, await AssignmentLoader.CustomTypesAsync(db, ct)));
-    }
+    internal Task<Dictionary<Guid, Guid>> AssignedAsync(BastionDbContext db, IQueryable<AgentEntity> agents, CancellationToken ct)
+        => AssignmentPick.EvaluateAsync(db, agents, Pairs(_assignments), r => r.Enabled, ct);
 
     internal static Dictionary<Guid, Guid> Assign(IEnumerable<DeviceFacts> devices, IEnumerable<AssignmentRuleEntity> rules, IReadOnlyList<InterfaceAssignment> assignments, AssignmentEvaluator evaluator)
-    {
-        var ordered = rules.Where(r => r.Active).Join(assignments, r => r.Id, a => a.RuleId, (r, a) => (Entity: r, a.Rule, Definition: RuleDefinition.From(r)))
-            .OrderByDescending(x => x.Entity.Priority).ThenBy(x => x.Rule.Enabled).ThenBy(x => x.Entity.Name, StringComparer.Ordinal).ToList();
-        Dictionary<Guid, Guid> result = [];
-        foreach (var device in devices)
-            foreach (var (entity, _, definition) in ordered)
-                if (evaluator.Matches(definition, device)) { result[device.Id] = entity.Id; break; }
-        return result;
-    }
+        => AssignmentPick.Pick(devices, rules, Pairs(assignments), r => r.Enabled, evaluator);
+
+    private static List<(Guid, InterfaceRule)> Pairs(IReadOnlyList<InterfaceAssignment> assignments) => assignments.Select(a => (a.RuleId, a.Rule)).ToList();
 
     /// <summary>Wertet die Zuweisungen neu aus und benachrichtigt nur Geräte, für die sich etwas ändert.</summary>
     /// <param name="changed">Zuweisung, deren Regel selbst geändert wurde.</param>
@@ -146,7 +133,8 @@ public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTra
 
     public static bool CanShow(AgentEntity a)
         => a.OsPlatform == "windows" ? a.Architecture == "x64" && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.InterfaceMinVersion)
-            : a.OsPlatform == "macos" && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.InterfaceMacMinVersion);
+            : a.OsPlatform == "macos" ? AgentFeatures.Supports(a.AgentVersion, AgentFeatures.InterfaceMacMinVersion)
+            : a.OsPlatform == "linux" && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.InterfaceLinuxMinVersion) && AgentFeatures.HasDesktop(a);
 
     /// <summary>Was für dieses Gerät gilt; null, wenn sein Agent das Fenster nicht kann.</summary>
     public async Task<AgentInterfaceDto?> ForAsync(BastionDbContext db, Guid agentId, CancellationToken ct)
@@ -171,7 +159,7 @@ public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTra
     /// <summary>Gibt eine geänderte Regel gleich an die verbundenen Agents weiter, alle anderen bekommen sie beim nächsten Verbinden.</summary>
     public async Task PushAsync(BastionDbContext db, IQueryable<AgentEntity> agents, CancellationToken ct)
     {
-        var devices = await agents.Where(a => a.OsPlatform == "windows" || a.OsPlatform == "macos").Select(a => new { a.Id, a.OsPlatform, a.Architecture }).ToListAsync(ct);
+        var devices = await agents.Select(a => new { a.Id, a.OsPlatform, a.Architecture }).ToListAsync(ct);
         foreach (var device in devices.Where(d => tracker.IsConnected(d.Id)))
         {
             var id = device.Id;

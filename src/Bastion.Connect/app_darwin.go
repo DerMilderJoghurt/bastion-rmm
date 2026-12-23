@@ -52,11 +52,18 @@ func goString(s objc.ID) string {
 	return objc.Send[string](s, sel("UTF8String"))
 }
 
-func runApp() {
+func loadAppKit() bool {
 	for _, name := range []string{"Foundation", "AppKit"} {
 		if _, err := purego.Dlopen("/System/Library/Frameworks/"+name+".framework/"+name, purego.RTLD_GLOBAL|purego.RTLD_LAZY); err != nil {
-			return
+			return false
 		}
+	}
+	return true
+}
+
+func runApp() {
+	if !loadAppKit() {
+		return
 	}
 	app = &macApp{known: map[int]time.Time{}, last: time.Now().Add(80 * time.Second)}
 	cls, err := objc.RegisterClass("BastionConnectApp", objc.GetClass("NSObject"), nil, nil, []objc.MethodDef{

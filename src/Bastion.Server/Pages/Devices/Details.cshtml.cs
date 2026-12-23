@@ -24,6 +24,8 @@ public sealed partial class DetailsModel(
     AgentActionService actions,
     InterfaceSettings interfaces,
     RustDesk.RustDeskService rustDesk,
+    RemoteRules remoteRules,
+    AgentToolCatalog toolCatalog,
     IOptions<BastionOptions> options,
     AgentReleases releases,
     AgentUpdateOffers offers,
@@ -32,6 +34,8 @@ public sealed partial class DetailsModel(
     // Rechte des Benutzers für dieses Gerät (Kunde des Standorts).
     /// <summary>Eigene Regel für das Agent-Fenster, nur mit dem Recht für die Einstellungen (ab 0.64.0).</summary>
     public Shared.InterfaceDialog? InterfaceDialog { get; private set; }
+    /// <summary>Eigene Regel für Frage und Meldung bei der Fernwartung (ab 0.65.0).</summary>
+    public Shared.RemoteDialog? RemoteDialog { get; private set; }
     public bool CanEdit { get; private set; }
     public bool CanRemove { get; private set; }
     public bool CanUninstall { get; private set; }
@@ -243,18 +247,30 @@ public sealed partial class DetailsModel(
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.RemoteView, track: false, ct);
         if (agent is null) return denied!;
-        if (!AgentFeatures.HasRemoteDesktop(agent.OsPlatform)) return NotFound();
+        if (!AgentFeatures.HasRemoteDesktop(agent)) return NotFound();
         if (!tracker.IsConnected(id))
         {
             await audit.WriteAsync("remote.start", agent, ct: ct, error: "Das Gerät ist offline.");
             return Shared.OfflineView.Result(this, "Fernwartung", agent.Hostname, id, Url.Page("Details", "Remote", new { id })!, ("monitor", monitor?.ToString()));
         }
 
+        var rule = await remoteRules.AccessAsync(db, agent, ct);
+        if (rule.Ask && !RemoteRules.Supports(agent))
+        {
+            var problem = $"Hier muss der Benutzer am Gerät zustimmen. Fragen kann erst Agent {AgentFeatures.RemoteUnixMinVersion}, installiert ist {agent.AgentVersion}.";
+            await audit.WriteAsync("remote.start", agent, ct: ct, error: problem);
+            return Shared.OfflineView.Blocked(this, "Fernwartung", agent.Hostname, id, Url.Page("Details", "Remote", new { id })!, problem, ("monitor", monitor?.ToString()));
+        }
+
         var user = User.Identity?.Name ?? "unbekannt";
         var viewOnly = !(await userAccess.GetAsync(ct)).Has(Permissions.RemoteControl, agent.Site?.CustomerId);
         var session = remoteSessions.Create(id, user, userAccess.UserId, viewOnly, deviceName: agent.Hostname);
-        await hub.Clients.Group(AgentHub.GroupFor(id)).StartRemoteDesktop(new RemoteDesktopRequest(session.Id, user));
-        await audit.WriteAsync("remote.start", agent, viewOnly ? "nur ansehen" : "mit Steuerung", ct);
+        var client = hub.Clients.Group(AgentHub.GroupFor(id));
+        // Für Frage und Meldung braucht das Gerät „Bastion Connect“. Hat es das schon, ändert das Angebot nichts.
+        if ((rule.Ask || rule.Rule.Notice) && RemoteRules.Supports(agent) && AgentPackageCatalog.RidOf(agent.OsPlatform, agent.Architecture) is { } rid && toolCatalog.Offer(AgentToolCatalog.Connect, rid) is { } tool)
+            await client.OfferTools([tool]);
+        await client.StartRemoteDesktop(new RemoteDesktopRequest(session.Id, user, viewOnly, await RemoteRules.ForUserAsync(db, agent, rule, ct)));
+        await audit.WriteAsync("remote.start", agent, (viewOnly ? "nur ansehen" : "mit Steuerung") + (rule.Ask ? ", mit Abfrage" : ""), ct);
         logger.LogInformation("Fernwartung {Session} für {Host} ({AgentId}) gestartet von {User}", session.Id, agent.Hostname, id, user);
         return RedirectToPage("Remote", new { id, session = session.Id, monitor = monitor is >= -1 and < 16 ? monitor : null });
     }
@@ -342,7 +358,7 @@ public sealed partial class DetailsModel(
         CanEdit = access.Has(Permissions.DevicesEdit, customer);
         CanRemove = access.Has(Permissions.DevicesRemove, customer);
         CanUninstall = access.Has(Permissions.AgentsUninstall, customer);
-        CanRemote = AgentFeatures.HasRemoteDesktop(agent.OsPlatform) && access.Has(Permissions.RemoteView, customer);
+        CanRemote = AgentFeatures.HasRemoteDesktop(agent) && access.Has(Permissions.RemoteView, customer);
         CanControl = access.Has(Permissions.RemoteControl, customer);
         await LoadRustDeskAsync(agent, access, customer, ct);
         CanSeeCustomers = access.HasAny(Permissions.CustomersView);
@@ -353,7 +369,8 @@ public sealed partial class DetailsModel(
         CanMessage = access.Has(Permissions.DevicesMessage, customer);
         CanConfigure = access.Has(Permissions.DevicesConfigure, customer);
         CanMaintenance = access.Has(Permissions.DevicesMaintenance, customer);
-        if (access.HasGlobal(Permissions.SettingsManage) && agent.OsPlatform is "windows" or "macos") InterfaceDialog = Shared.InterfaceDialog.ForDevice(agent, await interfaces.ResolveAsync(db, agent, ct, inherited: true));
+        if (access.HasGlobal(Permissions.SettingsManage) && AgentFeatures.HasRemoteDesktop(agent)) RemoteDialog = Shared.RemoteDialog.ForDevice(agent, await remoteRules.ResolveAsync(db, agent, ct, inherited: true), remoteRules.SameAsRustDesk);
+        if (access.HasGlobal(Permissions.SettingsManage) && (agent.OsPlatform is "windows" or "macos" || agent.OsPlatform == "linux" && AgentFeatures.HasDesktop(agent))) InterfaceDialog = Shared.InterfaceDialog.ForDevice(agent, await interfaces.ResolveAsync(db, agent, ct, inherited: true));
         CanUpdateAgent = access.Has(Permissions.AgentsUpdate, customer);
         CanLog = access.Has(Permissions.AgentsLog, customer);
         CanShell = access.Has(Permissions.RemoteShell, customer);

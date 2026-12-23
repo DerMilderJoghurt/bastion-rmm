@@ -1,0 +1,29 @@
+@model Bastion.Server.Pages.Settings.RemoteModel.Fields
+@{
+    var r = Model.Rule;
+}
+<div class="ui-fields">
+<div class="form-row">
+    <label class="field">Zugriff auf Workstations und Macs<select name="access" disabled="@Model.SameAsRustDesk" data-ui-synced>
+        <option value="unattended" selected="@(r.Access == "unattended")">Unbeaufsichtigt</option>
+        <option value="ask" selected="@(r.Access == "ask")">Mit Abfrage</option>
+    </select></label>
+    <label class="field">Zugriff auf Server<select name="serverAccess" disabled="@Model.SameAsRustDesk" data-ui-synced>
+        <option value="unattended" selected="@(r.ServerAccess == "unattended")">Unbeaufsichtigt</option>
+        <option value="ask" selected="@(r.ServerAccess == "ask")">Mit Abfrage</option>
+    </select></label>
+</div>
+<p class="muted fine" data-ui-synced-hint hidden="@(!Model.SameAsRustDesk)">Diese beiden Angaben kommen gerade von RustDesk, auf allen Ebenen.</p>
+<p class="muted fine">Mit Abfrage: Der Benutzer am Gerät nimmt jede Verbindung an oder lehnt sie ab. Unbeaufsichtigt: Die Verbindung steht sofort.</p>
+<div class="form-row">
+    <label class="field">Wartezeit in Sekunden<input type="number" name="seconds" min="10" max="300" step="1" required value="@r.Seconds" /></label>
+    <label class="field">Danach<select name="timeout">
+        <option value="deny" selected="@(r.Timeout == "deny")">Ablehnen</option>
+        <option value="connect" selected="@(r.Timeout == "connect")">Verbinden</option>
+    </select></label>
+</div>
+</div>
+<label class="ui-switch"><span><strong>Ohne Abfrage verbinden, wenn niemand angemeldet ist</strong><span class="muted fine">Sonst wird die Verbindung in diesem Fall abgelehnt. Ein gesperrter Bildschirm zählt als angemeldet.</span></span>
+    <span class="asg-switch"><input type="checkbox" role="switch" name="nobody" value="true" checked="@r.Nobody" /><span class="asg-switch-track"></span></span></label>
+<label class="ui-switch"><span><strong>Meldung am Gerät, solange jemand verbunden ist</strong><span class="muted fine">Unten rechts, auf dem Mac oben rechts: wer verbunden ist, seit wann und ein Knopf zum Beenden. Der Benutzer kann sie einklappen, aber nicht abschalten.</span></span>
+    <span class="asg-switch"><input type="checkbox" role="switch" name="notice" value="true" checked="@r.Notice" /><span class="asg-switch-track"></span></span></label>

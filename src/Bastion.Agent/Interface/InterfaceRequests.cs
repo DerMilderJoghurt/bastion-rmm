@@ -18,7 +18,7 @@ namespace Bastion.Agent.Interface;
 /// Ob ein Bereich sichtbar und eine Aktion erlaubt ist, entscheidet sich hier bei jeder Anfrage neu.
 /// </summary>
 public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryCollector inventory, UpdateManager updates, ActiveRemoteSessions remote,
-    OwnComputer ownComputer, AgentUninstaller uninstaller, ILogger<InterfaceRequests> logger)
+    OwnComputer ownComputer, AgentUninstaller uninstaller, RemoteVisitors visitors, ILogger<InterfaceRequests> logger)
 {
     private static readonly TimeSpan ActionPause = TimeSpan.FromMinutes(1);
     private readonly object _gate = new();
@@ -50,6 +50,8 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
         }
     }
 
+    public void WindowClosed(InterfaceCaller caller) => visitors.WindowClosed(caller);
+
     public void Configure(AgentInterfaceDto config)
     {
         lock (_gate)
@@ -68,9 +70,7 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
 
     public bool Enabled => Config is { Enabled: true } && !uninstaller.IsUninstalling;
 
-    private bool Shows(string section) => Enabled && Config!.Sections.Contains(section) && Exists(section);
-    /// <summary>Den Bildschirm vom Mac überträgt der Agent noch nicht. Ein Bereich, der dort immer „niemand“ sagt, wäre irreführend.</summary>
-    private static bool Exists(string section) => !(OperatingSystem.IsMacOS() && section == InterfaceSections.Remote);
+    private bool Shows(string section) => Enabled && Config!.Sections.Contains(section);
     /// <summary>Unabhängig vom Server: Auf einem Windows Server installiert hier niemand Updates.</summary>
     private bool CanInstall => Shows(InterfaceSections.Updates) && Config!.UserUpdates && !OperatingSystem.IsMacOS() && DeviceHealth.IsServer() != true;
 
@@ -85,7 +85,11 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
         "inventory" when Shows(InterfaceSections.Device) => Inventory(caller),
         "scan" when Shows(InterfaceSections.Updates) => Scan(caller),
         "install" when CanInstall => Install(caller),
-        "endremote" when Shows(InterfaceSections.Remote) => EndRemote(request.Id, caller),
+        "endremote" when Shows(InterfaceSections.Remote) || visitors.NoticeOf(request.Id, caller) is not null => EndRemote(request.Id, caller),
+        // Frage und Meldung zur Fernwartung gibt es unabhängig vom Agent-Fenster.
+        "remote" => visitors.StateFor(caller),
+        "remotelogo" => new { data = visitors.LogoFor(caller) },
+        "answer" => visitors.Answer(request.Id, caller),
         _ => new InterfaceResult(false, "denied"),
     };
 
@@ -99,10 +103,10 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
         if (inventory.Last is null) _ = Task.Run(inventory.Collect); // ohne Verbindung hat noch niemand gesammelt
         var config = Config!;
         var shared = DeviceHealth.TerminalServer() == true;
-        var sections = config.Sections.Where(Exists).Where(s => s != InterfaceSections.Vpn
+        var sections = config.Sections.Where(s => s != InterfaceSections.Vpn
             || !shared && ownComputer.Load().Any(l => string.Equals(l.Account, caller.Account, StringComparison.OrdinalIgnoreCase))).ToList();
         var u = updates.Peek();
-        return new InterfaceState(false, OperatingSystem.IsWindows() ? AgentToolPaths.Find("connect", OwnComputer.ProgramFile) : null, sections, CanInstall, config.Company, config.Color, _logoId,
+        return new InterfaceState(false, !OperatingSystem.IsMacOS() ? AgentToolPaths.Find("connect", OwnComputer.ProgramFile) : null, sections, CanInstall, config.Company, config.Color, _logoId,
             InventoryCollector.AgentVersion, Environment.MachineName, Online, inventory.LastUtc, Volatile.Read(ref _inventoryRunning) == 1,
             Shows(InterfaceSections.Updates) ? new InterfaceUpdates(u.ScannedUtc, PendingUpdates.Windows(u.Available).Count, u.Job, u.Progress, u.LastError, u.RebootPending) : null,
             Shows(InterfaceSections.Remote) ? RemoteFor(caller).Select(e => new InterfaceRemote(e.Id, e.User, e.Since)).ToList() : null, shared);
@@ -153,7 +157,7 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
     {
         var pending = updates.OsUpdateList() ?? [];
         if (pending.Count == 0) return new(false, "none");
-        return Start(new() { ["op"] = "install", ["ids"] = string.Join(',', pending.Select(p => p.Id)) }, InterfaceActions.InstallUpdates, caller, $"{pending.Count} Windows-Updates");
+        return Start(new() { ["op"] = "install", ["ids"] = string.Join(',', pending.Select(p => p.Id)) }, InterfaceActions.InstallUpdates, caller, OperatingSystem.IsWindows() ? $"{pending.Count} Windows-Updates" : $"{pending.Count} Updates");
     }
 
     private InterfaceResult Start(Dictionary<string, string> args, string action, InterfaceCaller caller, string details)
@@ -165,11 +169,11 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
     }
 
     private IReadOnlyList<ActiveRemoteSessions.Entry> RemoteFor(InterfaceCaller caller)
-        => remote.For(caller.Session, OperatingSystem.IsWindows() ? Native.WTSGetActiveConsoleSessionId() : null);
+        => remote.All.Count == 0 ? [] : remote.For(caller.Session, ScreenUser.At()?.Key);
 
     private InterfaceResult EndRemote(string? id, InterfaceCaller caller)
     {
-        if (RemoteFor(caller).FirstOrDefault(e => e.Id.ToString() == id) is not { } session) return new(false, "none");
+        if ((RemoteFor(caller).FirstOrDefault(e => e.Id.ToString() == id) ?? visitors.NoticeOf(id, caller)) is not { } session) return new(false, "none");
         logger.LogInformation("Fernwartung {Session} am Gerät beendet von {Account}", session.Id, caller.Account);
         session.End();
         Tell(InterfaceActions.EndRemote, caller, $"Fernwartung von {session.User}");

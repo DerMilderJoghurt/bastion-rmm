@@ -162,6 +162,9 @@ func openTerminal(dir string, args []string) error {
 // startTray öffnet das Programm in der Menüleiste oder lässt es offen.
 func startTray() { _ = exec.Command("/usr/bin/open", "-g", appBundle).Run() }
 
+// runPanel: Auf dem Mac öffnet das Programm selbst sein Fenster.
+func runPanel() int { return runTray() }
+
 func runTray() int {
 	startTray()
 	return 0

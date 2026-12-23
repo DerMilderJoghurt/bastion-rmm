@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -13,7 +14,7 @@ namespace Bastion.Agent.Interface;
 
 /// <summary>
 /// Startet das Agent-Fenster (Symbol neben der Uhr) in jeder Sitzung, in der jemand arbeitet, und spricht mit ihm über eine
-/// Named Pipe (ab 0.53.0), auf dem Mac in der Menüleiste und über einen Socket. Das Fenster ist Teil von Bastion Connect, damit es für VPN und Agent nur ein Symbol gibt.
+/// Named Pipe (ab 0.53.0), auf dem Mac in der Menüleiste und unter Linux in der Leiste des Desktops, dort über einen Socket. Das Fenster ist Teil von Bastion Connect, damit es für VPN und Agent nur ein Symbol gibt.
 /// </summary>
 public sealed class InterfaceService(InterfaceRequests requests, ILogger<InterfaceService> logger) : BackgroundService
 {
@@ -27,16 +28,12 @@ public sealed class InterfaceService(InterfaceRequests requests, ILogger<Interfa
     private int _clients;
 
     private static bool Supported
-#if DEBUG
-        => true; // zum Prüfen unter Linux, ohne dass dort etwas gestartet wird
-#else
-        => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
-#endif
+        => OperatingSystem.IsWindows() || UnixLinks.HasDesktop();
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
         => !Supported ? Task.CompletedTask
             : OperatingSystem.IsWindows() ? Task.WhenAll(ListenAsync(stoppingToken), KeepPanelsAsync(stoppingToken))
-            : Task.WhenAll(ListenUnixAsync(stoppingToken), OperatingSystem.IsMacOS() ? KeepMacPanelAsync(stoppingToken) : Task.CompletedTask);
+            : Task.WhenAll(ListenUnixAsync(stoppingToken), OperatingSystem.IsMacOS() ? KeepMacPanelAsync(stoppingToken) : OperatingSystem.IsLinux() ? KeepLinuxPanelAsync(stoppingToken) : Task.CompletedTask);
 
     // ---- Symbol in jeder Sitzung ----
     [SupportedOSPlatform("windows")]
@@ -88,18 +85,48 @@ public sealed class InterfaceService(InterfaceRequests requests, ILogger<Interfa
         }
     }
 
+    /// <summary>Soll jetzt ein Versuch laufen? Zählt ihn gleich mit.</summary>
+    private bool Due(uint uid)
+    {
+        foreach (var gone in _starts.Keys.Where(k => k != uid).ToList()) _starts.Remove(gone);
+        if (_connected.GetValueOrDefault(uid) > 0) { _starts.Remove(uid); return false; }
+        var (tries, next) = _starts.GetValueOrDefault(uid);
+        if (DateTime.UtcNow < next) return false;
+        _starts[uid] = (tries + 1, DateTime.UtcNow + Pause(tries));
+        return true;
+    }
+
     [SupportedOSPlatform("macos")]
     private async Task StartMacPanelAsync(uint uid)
     {
-        foreach (var gone in _starts.Keys.Where(k => k != uid).ToList()) _starts.Remove(gone);
-        if (_connected.GetValueOrDefault(uid) > 0) { _starts.Remove(uid); return; }
-        var (tries, next) = _starts.GetValueOrDefault(uid);
-        if (DateTime.UtcNow < next) return;
-        _starts[uid] = (tries + 1, DateTime.UtcNow + Pause(tries));
-        if (await MacConsole.OpenAsync(uid, UnixLinks.MacApp) is { } problem) logger.LogInformation("Agent-Fenster nicht gestartet: {Message}", problem);
+        if (Due(uid) && await MacConsole.OpenAsync(uid, UnixLinks.MacApp) is { } problem) logger.LogInformation("Agent-Fenster nicht gestartet: {Message}", problem);
     }
 
-    // ---- Socket unter macOS ----
+    // ---- Symbol in der Leiste unter Linux (ab 0.61.0) ----
+    private static readonly Version LinuxPanelVersion = new(1, 6, 0);
+
+    /// <summary>Nicht jeder Desktop zeigt Symbole (GNOME nur mit einer Erweiterung), darum steht das Fenster auch im Startmenü.</summary>
+    [SupportedOSPlatform("linux")]
+    private async Task KeepLinuxPanelAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                var tool = requests.Enabled && OwnComputer.IsAtLeast(AgentToolPaths.CurrentVersion("connect"), LinuxPanelVersion) ? AgentToolPaths.Find("connect", OwnComputer.ProgramFile) : null;
+                await UnixLinks.OfferPanelAsync(tool);
+                if (tool is not null && ScreenUser.At() is { } who && Due(who.Key) && UserPrograms.In(who) is { } session)
+                {
+                    var p = Process.Start(new ProcessStartInfo(session.File, [.. session.Args, tool, "tray"]) { UseShellExecute = false })!;
+                    _ = p.WaitForExitAsync(CancellationToken.None).ContinueWith(_ => p.Dispose(), CancellationToken.None);
+                }
+            }
+            catch (Exception ex) { logger.LogDebug(ex, "Agent-Fenster nicht geprüft"); }
+            await Task.Delay(CheckInterval, ct).ContinueWith(_ => { }, CancellationToken.None);
+        }
+    }
+
+    // ---- Socket unter macOS und Linux ----
     [UnsupportedOSPlatform("windows")]
     private async Task ListenUnixAsync(CancellationToken ct)
     {
@@ -187,20 +214,32 @@ public sealed class InterfaceService(InterfaceRequests requests, ILogger<Interfa
     private async Task AnswerAsync(Stream stream, InterfaceCaller caller, CancellationToken ct)
     {
         var id = caller.Session!.Value;
-        _connected.AddOrUpdate(id, 1, (_, n) => n + 1);
+        bool panel = false, window = false; // Frage und Meldung zur Fernwartung kommen aus einem eigenen Prozess
         try
         {
             var reader = new LineReader(stream, MaxRequest);
             while (await reader.ReadAsync(ct) is { } line)
             {
                 object answer;
-                try { answer = JsonSerializer.Deserialize<InterfaceRequest>(line, JsonSerializerOptions.Web) is { } r ? requests.Handle(r, caller) : new InterfaceResult(false, "denied"); }
+                InterfaceRequest? r;
+                try { r = JsonSerializer.Deserialize<InterfaceRequest>(line, JsonSerializerOptions.Web); }
                 catch (JsonException) { return; }
+                if (r?.Op == "remote") window = true;
+                if (!panel && r?.Op == "state")
+                {
+                    panel = true;
+                    _connected.AddOrUpdate(id, 1, (_, n) => n + 1);
+                }
+                answer = r is not null ? requests.Handle(r, caller) : new InterfaceResult(false, "denied");
                 var bytes = JsonSerializer.SerializeToUtf8Bytes(answer, answer.GetType(), JsonSerializerOptions.Web);
                 await stream.WriteAsync((byte[])[.. bytes, (byte)'\n'], ct);
             }
         }
-        finally { _connected.AddOrUpdate(id, 0, (_, n) => Math.Max(0, n - 1)); }
+        finally
+        {
+            if (window) requests.WindowClosed(caller);
+            if (panel) _connected.AddOrUpdate(id, 0, (_, n) => Math.Max(0, n - 1));
+        }
     }
 
     [SupportedOSPlatform("windows")]

@@ -42,6 +42,7 @@ builder.Services.AddSingleton<Bastion.Agent.Actions.UpdateManager>();
 builder.Services.AddSingleton<Bastion.Agent.Channels.OwnComputer>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.AgentActionRunner>();
 builder.Services.AddSingleton<Bastion.Agent.Interface.ActiveRemoteSessions>();
+builder.Services.AddSingleton<Bastion.Agent.Interface.RemoteVisitors>();
 builder.Services.AddSingleton<Bastion.Agent.Interface.InterfaceRequests>();
 
 builder.Services.AddWindowsService(o => o.ServiceName = "BastionAgent");
@@ -78,12 +79,15 @@ builder.Services.AddSingleton<RemoteDesktopHost>();
 builder.Services.AddSingleton<Bastion.Agent.Channels.RemoteChannelHost>();
 if (OperatingSystem.IsWindows())
     builder.Services.AddSingleton<IHelperLauncher, Bastion.Agent.Remote.Windows.WindowsSessionLauncher>();
+else if (OperatingSystem.IsMacOS())
+    builder.Services.AddSingleton<IHelperLauncher, Bastion.Agent.Remote.Mac.MacLauncher>();
 else
     builder.Services.AddSingleton<IHelperLauncher, ChildProcessLauncher>();
 builder.Services.AddHostedService<AgentConnectionService>();
 if (OperatingSystem.IsMacOS()) builder.Services.AddHostedService<MacShutdown>();
 builder.Services.AddHostedService<Bastion.Agent.Channels.LinkHandler>();
 builder.Services.AddHostedService<Bastion.Agent.Interface.InterfaceService>();
+builder.Services.AddHostedService<Bastion.Agent.Interface.RemoteWindowService>();
 
 var host = builder.Build();
 switch (args.FirstOrDefault())

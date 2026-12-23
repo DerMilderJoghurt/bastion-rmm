@@ -61,7 +61,7 @@ public sealed class InterfaceLevelTests
 
     [Theory]
     [InlineData("macos", "arm64", "0.59.0", "Agent 0.60.0")]
-    [InlineData("windows", "arm64", "0.60.0", "Windows (x64) und Mac")]
+    [InlineData("windows", "arm64", "0.60.0", "Windows (x64), Mac und Linux")]
     [InlineData("macos", "arm64", "0.60.0", null)]
     public void Dialog_says_when_the_device_cannot_show_the_window(string os, string arch, string version, string? expected)
     {

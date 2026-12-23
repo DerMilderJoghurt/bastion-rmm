@@ -94,7 +94,8 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             AppUpdateList: updates is null ? null : Safe(updates.AppUpdateList, (IReadOnlyList<AppVersionDto>?)null),
             OsUpdateList: updates is null ? null : Safe(updates.OsUpdateList, (IReadOnlyList<UpdateDto>?)null),
             Security: Safe(() => SecurityCollector.Collect(services), null, "Virenschutz"),
-            FailedServices: Safe(SecurityCollector.FailedServices, null, "Fehlgeschlagene Dienste"));
+            FailedServices: Safe(SecurityCollector.FailedServices, null, "Fehlgeschlagene Dienste"),
+            Desktop: OperatingSystem.IsLinux() ? Channels.UnixLinks.HasDesktop() : null);
     }
 
     private T Safe<T>(Func<T> query, T fallback, string name = "Grunddaten")

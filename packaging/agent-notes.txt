@@ -1,4 +1,3 @@
-RustDesk: Updates warten auf das Ende einer laufenden Verbindung, scheitert eines, läuft die bisherige Version weiter. Auf Wunsch wird auch ein RustDesk deinstalliert, das schon vorher da war.
-Mac: Agent-Fenster mit Symbol in der Menüleiste, vollständige Übersicht, richtige Zeitzone, und nach „Sofort herunterfahren“ gilt das Gerät als heruntergefahren.
-Updates: Der Reiter „Updates“ zeigt live die Ausgabe der laufenden Aktualisierung.
-Auf dem PC des Technikers startet der Agent Bastion Connect für die Tastenkombinationen in der Fernwartung.
+Fernwartung auch für Linux mit grafischer Oberfläche (X11 und Wayland) und für den Mac. Am Mac muss jemand „Bastion Fernwartung“ einmal zwei Freigaben geben, die Anleitung steht in der Fernwartung und passt zur Version von macOS.
+Auf Wunsch fragt das Gerät den Benutzer vor jeder Verbindung. Eine Meldung am Gerät zeigt, wer verbunden ist, mit einem Knopf zum Beenden.
+Agent-Fenster mit Symbol auch unter Linux, der Bereich „Fernwartung“ auch auf Mac und Linux, „Jetzt inventarisieren“ steht oben.

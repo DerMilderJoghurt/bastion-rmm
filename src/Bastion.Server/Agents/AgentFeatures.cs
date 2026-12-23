@@ -15,10 +15,14 @@ public static class AgentFeatures
     /// <param name="Applies">Geräte, bei denen es die Funktion gibt; null = alle.</param>
     public sealed record Feature(string Label, string MinVersion, string[] Kinds, string[]? Ops = null, Func<AgentEntity, bool>? Applies = null);
 
-    public const string ConnectMinVersion = "0.48.0", ConnectUnixMinVersion = "0.52.0", PublicIpMinVersion = "0.50.0", InterfaceMinVersion = "0.53.0", BitLockerMinVersion = "0.54.0", InterfaceTerminalMinVersion = "0.54.0", BitLockerControlMinVersion = "0.55.0", MacInventoryMinVersion = "0.56.0", InterfaceMacMinVersion = "0.60.0";
+    public const string ConnectMinVersion = "0.48.0", ConnectUnixMinVersion = "0.52.0", PublicIpMinVersion = "0.50.0", InterfaceMinVersion = "0.53.0", BitLockerMinVersion = "0.54.0", InterfaceTerminalMinVersion = "0.54.0", BitLockerControlMinVersion = "0.55.0", MacInventoryMinVersion = "0.56.0", InterfaceMacMinVersion = "0.60.0", InterfaceLinuxMinVersion = "0.61.0", RemoteUnixMinVersion = "0.61.0";
 
-    /// <summary>Für Linux gibt es keine Bildschirmübertragung, deshalb wird die Fernwartung dort nicht angeboten (ab 0.50.0).</summary>
-    public static bool HasRemoteDesktop(string? platform) => platform == "windows"; // Mac und Linux folgen mit 0.65.0
+    /// <summary>Kann die Fernwartung den Bildschirm zeigen? Mac und Linux ab 0.65.0, Linux nur mit grafischer Oberfläche.</summary>
+    public static bool HasRemoteDesktop(AgentEntity a)
+        => Windows(a) || Supports(a.AgentVersion, RemoteUnixMinVersion) && (Mac(a) || Linux(a) && HasDesktop(a));
+
+    /// <summary>Linux mit grafischer Oberfläche, so wie der Agent es ab 0.61.0 meldet.</summary>
+    public static bool HasDesktop(AgentEntity a) => HealthStore.Parse(a.HealthJson)?.Desktop == true;
 
     private static bool Windows(AgentEntity a) => a.OsPlatform == "windows";
     private static bool Linux(AgentEntity a) => a.OsPlatform == "linux";
@@ -57,6 +61,9 @@ public static class AgentFeatures
         new("Dienste und Software auf dem Mac", MacInventoryMinVersion, [], Applies: Mac),
         new("Herunterfahren am Mac ankündigen", MacInventoryMinVersion, [], Applies: Mac),
         new("RustDesk einrichten", RustDesk.RustDeskPackages.AgentMinVersion, []),
+        new("Fernwartung", RemoteUnixMinVersion, [], Applies: Mac),
+        new("Fernwartung und Agent-Fenster (nur mit Desktop)", RemoteUnixMinVersion, [], Applies: Linux),
+        new("Abfrage und Meldung bei der Fernwartung", RemoteUnixMinVersion, [], Applies: a => Windows(a) || Mac(a)),
         new("Fehlgeschlagene Dienste melden", BitLockerMinVersion, [], Applies: a => Windows(a) || Linux(a)),
     ];
 

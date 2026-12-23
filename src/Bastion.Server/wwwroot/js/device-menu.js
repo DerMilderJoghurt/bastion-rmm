@@ -70,7 +70,7 @@
         if (!b || b.disabled) return;
         const id = ctx.dataset.id, name = ctx.dataset.name, n = ctx._n, act = b.dataset.ctx;
         closeMenu();
-        if (act === 'remote') bastionPopup.post(id, name, `/devices/${id}?handler=Remote`, 'bastion-remote-' + n, '1440x900');
+        if (act === 'remote') bastionPopup.post(id, name, `/devices/${id}?handler=Remote`, 'bastion-remote-' + n, 'max');
         else if (act === 'rustdesk') bastionRustDesk(id);
         else if (act === 'files') bastionPopup.post(id, name, `/devices/${id}?handler=Files`, 'bastion-files-' + n, '1200x800');
         else if (act.startsWith('shell:')) bastionPopup.post(id, name, `/devices/${id}/shell`, 'bastion-shell-' + n, '1100x700', { shell: act.slice(6) });

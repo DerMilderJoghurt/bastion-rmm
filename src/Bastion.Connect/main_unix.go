@@ -29,6 +29,16 @@ func platformMain(ctx context.Context, args []string) int {
 		return 0
 	case command == "tray" && len(rest) == 0:
 		return runTray()
+	case command == "panel" && len(rest) == 0:
+		if !loadDesktop() {
+			return 1
+		}
+		return runPanel()
+	case command == "remote" && len(rest) == 0:
+		if !loadDesktop() {
+			return 1
+		}
+		return runRemote()
 	case command == "ask" && len(rest) == 1:
 		return ask(rest[0])
 	case command == "in-terminal" && len(rest) > 1:

@@ -102,6 +102,9 @@ public interface IAgentHubServer
     /// <summary>Jemand hat im Agent-Fenster an diesem Gerät etwas ausgelöst (<see cref="InterfaceActions"/>; ab 0.53.0).</summary>
     Task ReportInterfaceAction(string action, string account, string details, string? jobId);
 
+    /// <summary>Was der Benutzer am Gerät auf die Frage zur Fernwartung geantwortet hat (<see cref="RemoteAnswers"/>; ab 0.61.0).</summary>
+    Task ReportRemoteAnswer(Guid sessionId, string answer, string account);
+
     /// <summary>Stand von RustDesk, als Antwort auf <see cref="IAgentHubClient.ConfigureRustDesk"/> (ab 0.58.0).</summary>
     Task ReportRustDesk(RustDeskStatusDto status);
 }

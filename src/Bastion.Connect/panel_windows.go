@@ -67,8 +67,8 @@ func dialAgent() (net.Conn, error) {
 	return conn, nil
 }
 
-// firstLook richtet sich nach Windows, bis der Benutzer selbst umschaltet.
-func firstLook() (l panelLook) {
+// deviceLook richtet sich nach Windows, bis der Benutzer selbst umschaltet.
+func deviceLook() (l panelLook) {
 	if l, ok := savedLook(); ok {
 		return l
 	}
@@ -111,7 +111,7 @@ func runPanel() int {
 	_ = windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED) // für die Einstellungen von Windows
 	w := &panelWindow{posts: make(chan func(), 256), known: map[int]time.Time{}}
 	w.Panel = newPanel(w, &agentClient{dial: dialAgent})
-	l := firstLook()
+	l := deviceLook()
 	w.english, w.light, w.look = l.English, l.Light, look(l.Light, "")
 	if !w.create() {
 		return 1

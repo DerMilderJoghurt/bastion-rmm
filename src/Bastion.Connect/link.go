@@ -97,7 +97,13 @@ func (l *Link) expect(ctx context.Context, kind byte, into any) error {
 	return json.Unmarshal(msg[5:], into)
 }
 
+// maxPayload ist weit mehr, als eine einzelne Nachricht je enthält.
+const maxPayload = 16 << 20
+
 func (l *Link) send(kind byte, id uint32, payload []byte) error {
+	if len(payload) > maxPayload {
+		return errors.New("Nachricht zu groß")
+	}
 	msg := make([]byte, 5+len(payload))
 	msg[0] = kind
 	binary.LittleEndian.PutUint32(msg[1:], id)

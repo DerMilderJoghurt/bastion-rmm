@@ -12,7 +12,7 @@ namespace Bastion.Agent.Channels;
 /// </summary>
 internal static class UnixLinks
 {
-    private const string DesktopFile = "/usr/share/applications/bastion-agent-connect.desktop", LinuxProgram = "/usr/bin/bastion-connect";
+    private const string DesktopFile = "/usr/share/applications/bastion-agent-connect.desktop", PanelFile = "/usr/share/applications/bastion-agent-window.desktop", LinuxProgram = "/usr/bin/bastion-connect";
     internal const string MacApp = "/Applications/Bastion Connect.app";
     private const string MacSettings = "/Library/Application Support/Bastion Connect/config.json";
     private static readonly string MacMarker = Path.Combine(MacApp, "Contents/Resources/agent-version");
@@ -53,10 +53,12 @@ internal static class UnixLinks
     }
 
     /// <summary>Den Ordner legt der Agent an, er gehört root. So kann kein anderes Programm den Socket unterschieben.</summary>
+    internal static string PathOf(string name) => Path.Combine(SocketFolder, name);
+
     [UnsupportedOSPlatform("windows")]
     internal static Socket Listen(string name)
     {
-        var path = Path.Combine(SocketFolder, name);
+        var path = PathOf(name);
         const UnixFileMode folder = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
         Directory.CreateDirectory(SocketFolder, folder);
         File.Delete(path);
@@ -119,6 +121,33 @@ internal static class UnixLinks
 
         """.ReplaceLineEndings("\n");
 
+    /// <summary>Eintrag „Bastion Agent“ im Startmenü (ab 0.61.0).</summary>
+    /// <param name="program">null = das Fenster ist ausgeschaltet, der Eintrag verschwindet.</param>
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    public static async Task OfferPanelAsync(string? program)
+    {
+        if (program is null) { File.Delete(PanelFile); return; }
+        var entry = PanelEntry(program);
+        if (File.Exists(PanelFile) && await File.ReadAllTextAsync(PanelFile) == entry) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(PanelFile)!);
+        await File.WriteAllTextAsync(PanelFile, entry);
+    }
+
+    internal static string PanelEntry(string program) => $"""
+        [Desktop Entry]
+        Type=Application
+        Name=Bastion Agent
+        Comment=Dieser Computer in Bastion: Hardware, Software, Updates und Fernwartung
+        Comment[en]=This computer in Bastion: hardware, software, updates and remote support
+        Exec="{program}" panel
+        Icon={Path.Combine(Path.GetDirectoryName(program)!, "icon.png")}
+        Terminal=false
+        Categories=System;
+        StartupNotify=false
+        StartupWMClass=bastion-agent
+
+        """.ReplaceLineEndings("\n");
+
     /// <summary>macOS öffnet Links nur mit Programmen, die als Paket im Programme-Ordner liegen.</summary>
     private static async Task RegisterMacAsync(string program)
     {
@@ -146,6 +175,7 @@ internal static class UnixLinks
     public static void Unregister()
     {
         if (File.Exists(DesktopFile)) RemoveDesktopFileAsync().GetAwaiter().GetResult();
+        File.Delete(PanelFile);
         if (OperatingSystem.IsMacOS() && File.Exists(MacMarker) && !File.Exists(MacSettings)) Directory.Delete(MacApp, true);
     }
 

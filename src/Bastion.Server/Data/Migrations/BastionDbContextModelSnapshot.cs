@@ -216,6 +216,11 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(45)")
                         .HasColumnName("public_ip");
 
+                    b.Property<string>("RemoteRuleJson")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("remote_rule_json");
+
                     b.Property<DateTimeOffset?>("RemovalRequestedUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("removal_requested_utc");
@@ -1004,6 +1009,11 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("phone");
 
+                    b.Property<string>("RemoteRuleJson")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("remote_rule_json");
+
                     b.Property<string>("RustDeskJson")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
@@ -1503,6 +1513,11 @@ namespace Bastion.Server.Data.Migrations
                         .HasMaxLength(4000)
                         .HasColumnType("character varying(4000)")
                         .HasColumnName("notes");
+
+                    b.Property<string>("RemoteRuleJson")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("remote_rule_json");
 
                     b.HasKey("Id")
                         .HasName("pk_sites");

@@ -18,7 +18,7 @@ public sealed class DetailsModel(
     IOptions<BastionOptions> options,
     OfflineSettings offline,
     RustDesk.RustDeskService rustDesk,
-    Agents.InterfaceSettings interfaces) : PageModel
+    Agents.InterfaceSettings interfaces, Bastion.Server.Remote.RemoteRules remoteRules) : PageModel
 {
     public bool CanEdit { get; private set; }
     public bool CanDelete { get; private set; }
@@ -95,6 +95,7 @@ public sealed class DetailsModel(
     public string? MaintenanceNote { get; private set; }
     /// <summary>Eigene Regel für das Agent-Fenster, nur mit dem Recht für die Einstellungen (ab 0.64.0).</summary>
     public Shared.InterfaceDialog? InterfaceDialog { get; private set; }
+    public Shared.RemoteDialog? RemoteDialog { get; private set; }
     public bool CanMaintenance { get; private set; }
     [TempData] public bool MessageBad { get; set; }
 
@@ -167,12 +168,14 @@ public sealed class DetailsModel(
         MaintenanceNote = site.MaintenanceNote;
         CanMaintenance = access.Has(Permissions.DevicesMaintenance, site.CustomerId);
         if (access.HasGlobal(Permissions.SettingsManage))
+            RemoteDialog = new("site", site.Id, site.Name, Bastion.Server.Remote.RemoteRule.Parse(site.RemoteRuleJson), remoteRules.ForSite(site, inherited: true), $"/sites/{site.Id}", remoteRules.SameAsRustDesk);
+        if (access.HasGlobal(Permissions.SettingsManage))
             InterfaceDialog = new("site", site.Id, site.Name, Agents.InterfaceRule.Parse(site.AgentInterfaceJson), interfaces.ForSite(site, inherited: true), $"/sites/{site.Id}");
         var cutoff = DateTimeOffset.UtcNow - options.Value.OfflineAfter;
         var agents = CanSeeDevices ? await db.Agents.AsNoTracking().Where(a => a.SiteId == site.Id).ToListAsync(ct) : [];
         var usable = await rustDesk.UsableAsync(db, ct);
         Devices = agents
-            .Select(a => Customers.DetailsModel.ToRow(a, "", tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, DateTimeOffset.UtcNow, Bastion.Server.Pages.IndexModel.ActsFor(access, site.CustomerId, a.OsPlatform, usable.Contains(a.Id)), Maintenances.Count > 0, offline.Current))
+            .Select(a => Customers.DetailsModel.ToRow(a, "", tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, DateTimeOffset.UtcNow, Bastion.Server.Pages.IndexModel.ActsFor(access, site.CustomerId, a, usable.Contains(a.Id)), Maintenances.Count > 0, offline.Current))
             .OrderByDescending(d => d.Online).ThenBy(d => d.Hostname, StringComparer.OrdinalIgnoreCase)
             .ToList();
         CustomerOptions = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersEdit).OrderBy(c => c.Name)

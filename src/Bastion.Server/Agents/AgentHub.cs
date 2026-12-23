@@ -23,6 +23,8 @@ public sealed class AgentHub(
     PublicIpSettings publicIp,
     InterfaceSettings interfaces,
     RustDesk.RustDeskService rustDesk,
+    Bastion.Server.Remote.RemoteRules remoteRules,
+    Bastion.Server.Remote.RemoteSessionStore remoteSessions,
     BitLockerKeys bitLocker,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
 {
@@ -250,14 +252,18 @@ public sealed class AgentHub(
         // Nicht während eines Agent-Updates: Der Neustart würde eine Installation abbrechen.
         if (offer is null && await rustDesk.ForAsync(db, id, Context.ConnectionAborted) is { } rd) await Clients.Caller.ConfigureRustDesk(rd);
 
-        // Eigene PCs von Technikern und PCs mit Agent-Fenster halten „Bastion Connect“ aktuell, Linux und macOS legen es für den ersten Link bereit.
-        if (offer is null && (Bastion.Server.Remote.ConnectLauncher.NeedsProgramAhead(inventory.RuntimeIdentifier, inventory.AgentVersion) || ui is { Enabled: true } || await db.UserComputers.AnyAsync(c => c.AgentId == id)) && toolCatalog.Offer(AgentToolCatalog.Connect, inventory.RuntimeIdentifier) is { } tool)
+        // Eigene PCs von Technikern und PCs mit Agent-Fenster oder mit Frage und Meldung zur Fernwartung halten „Bastion Connect“ aktuell, Linux und macOS legen es für den ersten Link bereit.
+        if (offer is null && (Bastion.Server.Remote.ConnectLauncher.NeedsProgramAhead(inventory.RuntimeIdentifier, inventory.AgentVersion) || ui is { Enabled: true } || await ShowsRemoteAsync(id) || await db.UserComputers.AnyAsync(c => c.AgentId == id)) && toolCatalog.Offer(AgentToolCatalog.Connect, inventory.RuntimeIdentifier) is { } tool)
             await Clients.Caller.OfferTools([tool]);
 
         if (publicIp.Enabled && AgentFeatures.Supports(inventory.AgentVersion, AgentFeatures.PublicIpMinVersion)
             && DeviceOverview.PublicIpOf(Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString()) is null)
             await Clients.Caller.FindPublicIp();
     }
+
+    private async Task<bool> ShowsRemoteAsync(Guid id)
+        => await db.Agents.AsNoTracking().Include(a => a.Site!.Customer).FirstOrDefaultAsync(a => a.Id == id) is { } agent && AgentFeatures.HasRemoteDesktop(agent)
+           && Bastion.Server.Remote.RemoteRules.Supports(agent) && await remoteRules.AccessAsync(db, agent, Context.ConnectionAborted) is var access && (access.Ask || access.Rule.Notice);
 
     /// <summary>Was Benutzer im Agent-Fenster auslösen, steht im Activity Feed (ab 0.54.0). Erlaubt hat es der Agent nach der Regel von hier.</summary>
     public async Task ReportInterfaceAction(string action, string account, string details, string? jobId)
@@ -270,6 +276,25 @@ public sealed class AgentHub(
         var id = AgentId;
         if (name is null || jobId?.Length > 64 || await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id) is not { } agent) return;
         await audit.WriteAsAsync(null, AuditLog.AgentActor, name, agent, $"Benutzer am Gerät: {Clip(account, 200)}{(details is { Length: > 0 } ? ", " + Clip(details, 300) : "")}", jobId: jobId);
+    }
+
+    public async Task ReportRemoteAnswer(Guid sessionId, string answer, string account)
+    {
+        var id = AgentId;
+        var (action, text) = answer switch
+        {
+            RemoteAnswers.Accepted => ("remote.accepted", $"von {Clip(account, 200)}"),
+            RemoteAnswers.Declined => ("remote.declined", $"von {Clip(account, 200)}"),
+            RemoteAnswers.TimeoutConnected => ("remote.accepted", $"keine Antwort von {Clip(account, 200)}, nach Ablauf der Zeit verbunden"),
+            RemoteAnswers.TimeoutDeclined => ("remote.declined", $"keine Antwort von {Clip(account, 200)}"),
+            RemoteAnswers.NobodyConnected => ("remote.accepted", "niemand angemeldet, ohne Frage verbunden"),
+            RemoteAnswers.NobodyDeclined => ("remote.declined", "niemand angemeldet"),
+            RemoteAnswers.Failed => ("remote.declined", "die Frage ließ sich nicht anzeigen"),
+            _ => ("", ""),
+        };
+        // Nur für eine eigene, laufende Sitzung, sonst könnte ein Gerät beliebige Einträge schreiben.
+        if (action.Length == 0 || remoteSessions.Find(sessionId) is not { } session || session.AgentId != id || await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id) is not { } agent) return;
+        await audit.WriteAsAsync(null, AuditLog.AgentActor, action, agent, $"Techniker: {session.RequestedBy}, {text}");
     }
 
     public async Task ReportRustDesk(RustDeskStatusDto status)

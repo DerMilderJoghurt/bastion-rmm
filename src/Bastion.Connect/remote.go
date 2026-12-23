@@ -1,0 +1,331 @@
+package main
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+	"math"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Was der Benutzer am Gerät von einer Fernwartung sieht: die Frage, ob er sie erlaubt, und solange jemand verbunden ist, eine
+// Meldung unten rechts. Der Agent startet dieses Programm in der Sitzung des Benutzers und entscheidet, was gilt. Hier wird
+// nur angezeigt und geantwortet. Das hängt nicht davon ab, ob das Agent-Fenster eingeschaltet ist.
+
+// remoteState ist die Antwort des Agents auf „remote“.
+type remoteState struct {
+	Ask     *remoteQuestion `json:"ask"`
+	Visits  []remoteVisit   `json:"visits"`
+	Company string          `json:"company"`
+	Color   string          `json:"color"`
+	LogoID  string          `json:"logoId"`
+}
+
+type remoteQuestion struct {
+	ID       string `json:"id"`
+	User     string `json:"user"`
+	ViewOnly bool   `json:"viewOnly"`
+	Left     int    `json:"left"`  // Millisekunden
+	Total    int    `json:"total"` // Millisekunden
+	Connect  bool   `json:"connect"`
+}
+
+type remoteVisit struct {
+	ID       string    `json:"id"`
+	User     string    `json:"user"`
+	Since    time.Time `json:"since"`
+	ViewOnly bool      `json:"viewOnly"`
+}
+
+type remoteUser struct {
+	client  *agentClient
+	english bool
+	light   bool
+	logoID  string
+	logo    image.Image
+}
+
+func (u *remoteUser) t(german, english string) string {
+	if u.english {
+		return english
+	}
+	return german
+}
+
+func (u *remoteUser) look() (state remoteState, err error) {
+	if err = u.client.call("remote", "", &state); err != nil {
+		return
+	}
+	if state.LogoID != u.logoID {
+		u.logoID, u.logo = state.LogoID, nil
+		var answer struct {
+			Data string `json:"data"`
+		}
+		if state.LogoID != "" && u.client.call("remotelogo", "", &answer) == nil {
+			u.logo = decodeLogo(answer.Data)
+		}
+	}
+	return
+}
+
+func runRemote() int {
+	look := deviceLook()
+	u := &remoteUser{client: &agentClient{dial: dialAgent}, english: look.English, light: look.Light}
+	for {
+		state, err := u.look()
+		switch {
+		case err != nil:
+			return 1
+		case state.Ask != nil:
+			if !u.ask(state) {
+				return 1
+			}
+		case len(state.Visits) > 0:
+			if !u.notice(state) {
+				return 1
+			}
+		default:
+			return 0
+		}
+	}
+}
+
+// ---- Die Frage ----
+
+func (u *remoteUser) question(state remoteState, left time.Duration) View {
+	q := state.Ask
+	l := look(u.light, state.Color)
+	seconds := max(1, int(math.Ceil(left.Seconds())))
+	step := fmt.Sprintf(u.t("Wird in %d Sekunden automatisch abgelehnt", "Will be declined automatically in %d seconds"), seconds)
+	if q.Connect {
+		step = fmt.Sprintf(u.t("Wird in %d Sekunden automatisch verbunden", "Will connect automatically in %d seconds"), seconds)
+	}
+	if seconds == 1 {
+		step = strings.NewReplacer("Sekunden", "Sekunde", "seconds", "second").Replace(step)
+	}
+	what := u.t("Nach dem Annehmen kann %s Ihren Bildschirm sehen und Maus und Tastatur bedienen. Sie können die Verbindung jederzeit beenden.",
+		"Once you accept, %s can see your screen and use the mouse and keyboard. You can end the connection at any time.")
+	if q.ViewOnly {
+		what = u.t("Nach dem Annehmen kann %s Ihren Bildschirm sehen, aber nichts bedienen. Sie können die Verbindung jederzeit beenden.",
+			"Once you accept, %s can see your screen but not control anything. You can end the connection at any time.")
+	}
+	return View{Icon: "ask", Heading: u.t("Fernwartung erlauben?", "Allow remote support?"), Title: state.Company, Logo: u.logo, Look: &l, Small: true,
+		Text:     fmt.Sprintf(u.t("%s möchte sich mit diesem Computer verbinden.", "%s would like to connect to this computer."), q.User),
+		Note:     fmt.Sprintf(what, q.User),
+		Progress: min(1, max(0, left.Seconds()*1000/float64(max(1, q.Total)))), Step: step,
+		Buttons: []Button{{u.t("Ablehnen", "Decline"), false}, {u.t("Annehmen", "Accept"), true}}}
+}
+
+func (u *remoteUser) ask(state remoteState) (ok bool) {
+	id := state.Ask.ID
+	ok = true
+	until := time.Now().Add(time.Duration(state.Ask.Left) * time.Millisecond)
+	showQuestion(u.question(state, time.Until(until)), func(w *Window) {
+		tick := time.NewTicker(250 * time.Millisecond)
+		defer tick.Stop()
+		for n := 1; ; n++ {
+			select {
+			case button := <-w.clicks:
+				answer := ":no"
+				if button == 1 {
+					answer = ":yes"
+				}
+				ok = u.client.act("answer", id+answer) == nil
+				return
+			case <-tick.C:
+			}
+			if n%4 == 0 { // Zieht der Techniker zurück oder ist die Zeit um, sagt es der Agent.
+				now, err := u.look()
+				if err != nil {
+					ok = false
+					return
+				}
+				if now.Ask == nil || now.Ask.ID != id {
+					return
+				}
+			}
+			w.Show(u.question(state, time.Until(until)))
+		}
+	})
+	return
+}
+
+// ---- Die Meldung ----
+
+type notice struct {
+	u *remoteUser
+
+	mu     sync.Mutex
+	state  remoteState
+	ended  bool
+	folded bool
+}
+
+const (
+	noticeWidth                = 316.0
+	noticeTabWidth, noticeTabH = 30.0, 72.0
+)
+
+func (n *notice) draw(p Pointer, scale float64, border bool) Picture {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	l := look(n.u.light, n.state.Color)
+	width, height := noticeWidth, 0.0
+	names := slices.Clone(n.state.Visits)
+	switch {
+	case n.folded && !n.ended:
+		width, height = noticeTabWidth, noticeTabH
+	case n.ended:
+		height = 96
+	default:
+		height = 82 + 24*float64(len(names)) + 58
+	}
+	c := &canvas{image.NewRGBA(image.Rect(0, 0, int(math.Round(width*scale)), int(math.Round(height*scale)))), scale}
+	c.box(l.line, 0, 0, width, height, 0)
+	back := l.app
+	if n.folded && !n.ended && p.Hover == 0 {
+		back = l.hover
+	}
+	c.box(back, 1, 1, width-2, height-2, 0)
+	area := func(x, y, w, h float64) image.Rectangle {
+		return image.Rect(int(x*scale), int(y*scale), int((x+w)*scale), int((y+h)*scale))
+	}
+	pic := Picture{Image: c.img}
+	if n.folded && !n.ended {
+		c.box(l.ok, width/2-4, 14, 8, 8, 4)
+		if len(names) > 1 {
+			t := fmt.Sprint(len(names))
+			c.text((width-c.width(t, true, 12))/2, 40, t, true, 12, l.ink)
+		}
+		c.stroke(l.muted, 1.8, [2]float64{width/2 + 2.5, 49}, [2]float64{width/2 - 2.5, 54}, [2]float64{width/2 + 2.5, 59})
+		pic.Buttons = []image.Rectangle{area(0, 0, width, height)}
+		return pic
+	}
+	const pad = 16.0
+	title := n.state.Company
+	if title == "" {
+		title = appName
+	}
+	c.companyLogo(n.u.logo, pad, 13, 18)
+	c.text(pad+26, 26.5, c.clip(title, width-pad-26-52, false, 12.5), false, 12.5, l.muted)
+	dot, heading := l.ok, n.u.t("Fernwartung aktiv", "Remote support active")
+	if n.ended {
+		dot, heading = l.muted, n.u.t("Fernwartung beendet", "Remote support ended")
+	}
+	c.box(dot, pad, 53, 8, 8, 4)
+	c.text(pad+17, 62, heading, true, 15, l.ink)
+	if n.ended {
+		return pic
+	}
+	const w, h = 30.0, 26.0 // minimieren
+	pic.Close = area(width-w-9, 9, w, h)
+	col := l.muted
+	if p.Hover == hitClose {
+		c.box(l.hover, width-w-9, 9, w, h, 7)
+		col = l.ink
+	}
+	c.stroke(col, 1.6, [2]float64{width - 9 - w/2 - 5, 25}, [2]float64{width - 9 - w/2 + 5, 25})
+
+	y := 76.0
+	for _, v := range names {
+		since := fmt.Sprintf(n.u.t("seit %s", "since %s"), v.Since.Local().Format("15:04"))
+		if v.ViewOnly {
+			since = n.u.t("sieht zu, ", "viewing, ") + since
+		}
+		sw := c.width(since, false, 12.5)
+		c.text(pad, y+16, c.clip(v.User, width-2*pad-sw-12, true, 13.5), true, 13.5, l.ink)
+		c.text(width-pad-sw, y+16, since, false, 12.5, l.muted)
+		y += 24
+	}
+	label := n.u.t("Beenden", "End")
+	y += 12
+	fill, text := l.card, l.bad
+	if p.Hover == 0 {
+		fill, text = l.bad, color.RGBA{0xff, 0xff, 0xff, 0xff}
+	}
+	c.framed(fill, l.line, pad, y, width-2*pad, 34, 9, 1)
+	c.text((width-c.width(label, true, 13.5))/2, y+22, label, true, 13.5, text)
+	pic.Buttons = []image.Rectangle{area(pad, y, width-2*pad, 34)}
+	return pic
+}
+
+// clip kürzt mit Auslassungspunkten.
+func (c *canvas) clip(text string, width float64, bold bool, size float64) string {
+	if c.width(text, bold, size) <= width {
+		return text
+	}
+	r := []rune(text)
+	for len(r) > 1 && c.width(string(r)+"…", bold, size) > width {
+		r = r[:len(r)-1]
+	}
+	return strings.TrimSpace(string(r)) + "…"
+}
+
+// atEdge: Eingeklappt liegt die Meldung als schmaler Reiter direkt am Bildschirmrand.
+func (n *notice) atEdge() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.folded && !n.ended
+}
+
+func (n *notice) act(w *Window, button int) {
+	n.mu.Lock()
+	folded, visits := n.folded, slices.Clone(n.state.Visits)
+	if n.ended {
+		n.mu.Unlock()
+		return
+	}
+	if button == hitClose {
+		n.folded = true
+	} else if button == 0 && folded {
+		n.folded = false
+	}
+	n.mu.Unlock()
+	if button == 0 && !folded {
+		go func() {
+			for _, v := range visits {
+				_ = n.u.client.act("endremote", v.ID)
+			}
+		}()
+		return
+	}
+	w.pointer.Hover = hitNone
+	w.surface.wake()
+}
+
+func (u *remoteUser) notice(state remoteState) (ok bool) {
+	n := &notice{u: u, state: state}
+	ok = true
+	showNotice(n, func(w *Window) {
+		for {
+			time.Sleep(time.Second)
+			now, err := u.look()
+			if err != nil {
+				ok = false
+				return
+			}
+			if now.Ask != nil {
+				return // Erst die Frage, danach kommt die Meldung wieder.
+			}
+			n.mu.Lock()
+			over := len(now.Visits) == 0
+			changed := over || !slices.EqualFunc(now.Visits, n.state.Visits, func(a, b remoteVisit) bool { return a.ID == b.ID })
+			if len(now.Visits) > len(n.state.Visits) {
+				n.folded = false // Ein weiterer Techniker soll nicht unbemerkt dazukommen.
+			}
+			n.state, n.ended = now, over
+			n.mu.Unlock()
+			if changed {
+				w.surface.wake()
+			}
+			if over {
+				time.Sleep(4 * time.Second)
+				return
+			}
+		}
+	})
+	return
+}

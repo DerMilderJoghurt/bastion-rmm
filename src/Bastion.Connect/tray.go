@@ -114,7 +114,7 @@ func renderTray(list []OpenVPN, copied int, p Pointer, scale float64, border, wi
 	if window {
 		pic.Bar = int(48 * scale)
 		pic.Close = area(trayWidth-42, 10, 32, 28)
-		c.cross(trayWidth-42, 10, 32, 28, p.Hover == hitClose)
+		c.cross(darkLook, trayWidth-42, 10, 32, 28, p.Hover == hitClose)
 	}
 	if len(list) == 0 {
 		c.text(trayPad, 70, "Gerade ist kein VPN offen.", false, 13, colInk)

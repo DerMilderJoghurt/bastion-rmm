@@ -12,7 +12,7 @@
 <section class="card block">
     <h2 class="block-title">Zeitzone</h2>
     <p class="muted">Gilt für alle Zeiten in Bastion und für die Uhrzeiten der Agent-Updates. Jetzt ist es @DateTimeOffset.Now.ToString("dd.MM.yyyy HH:mm") Uhr. Eine Auswahl hier geht der Variable TZ im Stack vor.</p>
-    <form method="post" class="company-form">
+    <form method="post" class="company-form" data-draft="zeit">
         <label class="field">Zeitzone<select name="timezone" class="select">
             @foreach (var tz in ServerTimeZone.Choices) { <option value="@tz" selected="@(tz == ServerTimeZone.Current)">@tz.Replace('_', ' ')</option> }
         </select></label>

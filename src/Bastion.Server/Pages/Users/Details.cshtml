@@ -43,7 +43,7 @@
     <div>
         <section class="panel">
             <h2>Benutzer</h2>
-            <form method="post" asp-page-handler="Save" class="form">
+            <form method="post" asp-page-handler="Save" class="form" data-draft="benutzer">
                 <label>Anzeigename <input asp-for="DisplayName" maxlength="200" disabled="@dis" /></label>
                 <label>E-Mail <input asp-for="Email" type="email" maxlength="254" disabled="@dis" /></label>
                 <label class="check"><input type="checkbox" asp-for="RequireTwoFactor" disabled="@dis" /> 2FA ist Pflicht</label>

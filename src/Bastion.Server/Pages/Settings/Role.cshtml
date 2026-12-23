@@ -16,7 +16,7 @@
     <div>
         <section class="panel">
             <h2>Rolle</h2>
-            <form method="post" asp-page-handler="Save" class="form">
+            <form method="post" asp-page-handler="Save" class="form" data-draft="rolle">
                 <label>Name <input name="name" value="@Model.Role.Name" maxlength="100" required disabled="@(!Model.CanManage)" /></label>
                 <label>Beschreibung <textarea name="description" rows="3" maxlength="1000" disabled="@(!Model.CanManage)">@Model.Role.Description</textarea></label>
                 @if (Model.CanManage) { <button type="submit" class="button">Speichern</button> }

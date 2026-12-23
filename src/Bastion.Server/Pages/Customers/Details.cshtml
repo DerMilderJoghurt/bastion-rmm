@@ -43,6 +43,7 @@
                 <summary class="button secondary icon-only" aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
                 <div class="menu-list">
                     @if (Model.CanMaintenance) { <button type="button" class="menu-item" data-open-dialog="cust-maint">@Html.Raw(Ico(Wrench)) Wartungsmodus</button> }
+                    @if (Model.RemoteDialog is not null) { <button type="button" class="menu-item" data-open-dialog="remote-dialog">@Html.Raw(Ico("M3 4h18v12H3zM8 20h8M12 16v4M8.5 10l2.5 2.5 4.5-4.5")) Fernwartung</button> }
                     @if (Model.InterfaceDialog is not null) { <button type="button" class="menu-item" data-open-dialog="interface-dialog">@Html.Raw(Ico("M3 5h18v14H3zM3 9h18M7 7h.01")) Agent-Oberfläche</button> }
                     @if (Model.CanDelete) {
                     <form method="post" asp-page-handler="Delete" asp-route-id="@c.Id" data-ask="Kunden „@c.Name“ löschen? Das geht nur ohne Standorte.">
@@ -55,6 +56,7 @@
     </div>
     <partial name="_MaintenanceBox" model="Model.Maintenances" view-data='new ViewDataDictionary(ViewData) { ["CanEnd"] = Model.CanMaintenance, ["EndUrl"] = $"/customers/{c.Id}?handler=Maintenance" }' />
 </section>
+@if (Model.RemoteDialog is { } remoteDialog) { <partial name="_RemoteDialog" model="remoteDialog" /> }
 @if (Model.InterfaceDialog is { } interfaceDialog) { <partial name="_InterfaceDialog" model="interfaceDialog" /> }
 @if (Model.CanMaintenance)
 {
@@ -197,7 +199,7 @@
         break;
 
     case "company":
-        <form method="post" asp-page-handler="Company" asp-route-id="@c.Id" class="company-form">
+        <form method="post" asp-page-handler="Company" asp-route-id="@c.Id" class="company-form" data-draft="firma">
             <fieldset disabled="@(!Model.CanEdit)">
             <section class="card pad">
                 <h2 class="block-title"><span class="block-icon">@Html.Raw(Ico("M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16"))</span>Firmierung</h2>

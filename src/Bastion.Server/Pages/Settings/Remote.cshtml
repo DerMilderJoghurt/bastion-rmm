@@ -1,0 +1,99 @@
+@page "/settings/remote"
+@model Bastion.Server.Pages.Settings.RemoteModel
+@using Bastion.Server.Pages.Settings
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Fernwartung";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+}
+<div class="page-head"><div><h1>Fernwartung</h1>
+    <p class="summary">Ob der Benutzer am Gerät zustimmen muss und was er von der Verbindung sieht. Für die Fernwartung von Bastion, nicht für RustDesk.</p></div></div>
+
+@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+
+<section class="card block">
+    <h2 class="block-title">Globaler Standard</h2>
+    <p class="muted">Gilt überall, wo nichts Genaueres eingestellt ist. Die genauere Regel gewinnt: Gerät, dann Zuweisung, Standort, Kunde und zuletzt dieser Standard. Änderungen gelten ab der nächsten Verbindung. Name, Farbe und Logo in der Frage kommen aus den Firmendaten des Kunden.</p>
+    <form method="post" data-ui-form data-draft="regel">
+        <label class="ui-switch"><span><strong>Zugriff wie bei RustDesk</strong><span class="muted fine">„Mit Abfrage“ oder „Unbeaufsichtigt“ kommt dann überall aus den Einstellungen von RustDesk, auch je Kunde und Gerät. Alles andere stellst du weiter hier ein.</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="sameAsRustDesk" value="true" checked="@Model.SameAsRustDesk" data-ui-sync /><span class="asg-switch-track"></span></span></label>
+        <partial name="_RemoteRule" model="new RemoteModel.Fields(Model.Global, Model.SameAsRustDesk)" />
+        <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
+    </form>
+</section>
+
+<section class="card block">
+    <h2 class="block-title">Zuweisungen</h2>
+    <p class="muted">Eine Zuweisung gilt für alle Geräte, auf die ihr Filter passt, und geht den Regeln von Standort und Kunde vor. Treffen mehrere zu, gilt die mit der höheren Priorität, bei gleicher Priorität die mit Abfrage.</p>
+    @if (Model.Assigned.Count > 0)
+    {
+        <div class="table-scroll">
+            <table class="devices live-table">
+                <thead><tr><th>Zuweisung</th><th>Priorität</th><th>Geräte</th><th>Zugriff</th><th>Meldung</th><th class="num" aria-label="Aktionen"></th></tr></thead>
+                <tbody>
+                @foreach (var a in Model.Assigned)
+                {
+                    <tr data-ui-row data-scope="assignment" data-id="@a.Id" data-name="@a.Name" data-rule="@a.Rule.ToJson()">
+                        <td class="host"><button type="button" class="link-button" data-row-link data-ui-edit>@a.Name</button> @if (!a.Active) { <span class="badge outline">Inaktiv</span> }</td>
+                        <td>@a.Priority</td>
+                        <td>@a.Devices</td>
+                        <td>@a.Rule.Summary</td>
+                        <td>@if (a.Rule.Notice) { <span class="badge ok">An</span> } else { <span class="muted">Aus</span> }</td>
+                        <td class="num ui-row-actions">
+                            <a class="icon-button" href="/assignments/@a.Id" aria-label="Filter von @a.Name öffnen" data-tip="Filter öffnen">@Html.Raw(Ico("M4 5h16l-6 8v6l-4-2v-4z"))</a>
+                            <button type="button" class="icon-button" data-ui-edit aria-label="Regel für @a.Name bearbeiten" data-tip="Bearbeiten">@Html.Raw(Ico("M4 20h4L19 9l-4-4L4 16zM14 6l4 4"))</button>
+                            <form method="post" asp-page-handler="Scope" data-ask="Regel für die Zuweisung „@a.Name“ entfernen? Die Geräte bekommen dann die Regel von Standort oder Kunde.">
+                                <input type="hidden" name="scope" value="assignment" /><input type="hidden" name="id" value="@a.Id" /><input type="hidden" name="own" value="false" />
+                                <button type="submit" class="icon-button danger" aria-label="@a.Name entfernen" data-tip="Entfernen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button>
+                            </form>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+    <div class="ui-add">
+        <select class="select" data-ui-add aria-label="Zuweisung hinzufügen" disabled="@(Model.Available.Count == 0)">
+            <option value="">Zuweisung hinzufügen …</option>
+            @foreach (var r in Model.Available) { <option value="@r.Id" data-scope="assignment" data-id="@r.Id" data-name="@r.Name" data-rule="@((Model.Global with { Access = "ask", ServerAccess = "ask" }).ToJson())">@r.Name</option> }
+        </select>
+        <span class="muted fine">Auswählbar sind Zuweisungen vom Typ „Fernwartung“ oder „Alle“. <a href="/assignments">Zu den Zuweisungen</a></span>
+    </div>
+</section>
+
+<section class="card tokens-card" data-ui-list>
+    <h2 class="block-title ui-customers-title">Kunden, Standorte und Geräte</h2>
+    <div class="tokens-filter cust-filter">
+        <label class="field-inline">Zeigen
+            <select class="select" data-ui-level><option value="customer">Kunden</option><option value="site">Standorte</option><option value="device">Geräte mit eigener Regel</option></select></label>
+        <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+            <input type="search" placeholder="Suchen" data-ui-search aria-label="Kunden, Standorte und Geräte suchen" /></label>
+        <label class="field-inline">Kunden-Tag
+            <select class="select" data-ui-tag><option value="">Alle Tags</option>@foreach (var t in Model.AllTags) { <option value="@t">@t</option> }</select>
+        </label>
+    </div>
+    <p class="muted fine ui-devices-hint" data-ui-devices-hint hidden>Eine eigene Regel legst du am Gerät im Menü „…“ unter „Fernwartung einstellen“ an.</p>
+    <div class="table-scroll">
+        <table class="devices live-table">
+            <thead><tr><th>Name</th><th>Status</th><th>Zugriff</th><th>Meldung</th><th class="num" aria-label="Bearbeiten"></th></tr></thead>
+            <tbody>
+            @foreach (var c in Model.Rows)
+            {
+                <tr hidden="@(c.Scope != "customer")" data-ui-row data-scope="@c.Scope" data-id="@c.Id" data-name="@c.Name" data-search="@c.Search" data-tags="@string.Join("\n", c.Tags)" data-own="@(c.Own ? "1" : "")" data-rule="@c.Rule.ToJson()" data-from="@c.From">
+                    <td class="host"><button type="button" class="link-button" data-row-link data-ui-edit>@c.Name</button>
+                        @if (c.Sub.Length > 0) { <div class="muted fine">@c.Sub</div> }
+                        @if (c.Scope == "customer" && c.Tags.Length > 0) { <div class="cust-tags">@foreach (var t in c.Tags) { <span class="tag">@t</span> }</div> }</td>
+                    <td>@if (!c.Own) { <span class="badge outline" title="@c.From">Erbt</span> } else { <span class="badge brand">Eigene Regel</span> }</td>
+                    <td>@c.Rule.Summary</td>
+                    <td>@if (c.Rule.Notice) { <span class="badge ok">An</span> } else { <span class="muted">Aus</span> }</td>
+                    <td class="num"><button type="button" class="icon-button" data-ui-edit aria-label="Regel für @c.Name bearbeiten" data-tip="Bearbeiten">@Html.Raw(Ico("M4 20h4L19 9l-4-4L4 16zM14 6l4 4"))</button></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+    <div class="tokens-foot"><span class="muted fine" data-ui-empty hidden></span></div>
+</section>
+
+<partial name="_RemoteDialog" model='new Bastion.Server.Pages.Shared.RemoteDialog("customer", Guid.Empty, "", null, new(Model.Global, "globaler Standard"), "/settings/remote", Model.SameAsRustDesk)' />

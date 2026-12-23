@@ -2,6 +2,7 @@ package main
 
 import (
 	"runtime"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -101,7 +102,8 @@ type monitorInfo struct {
 }
 
 // windowStyle: tool ist die Liste am Symbol neben der Uhr, sie steht nicht in der Taskleiste und bleibt erst unsichtbar.
-type windowStyle struct{ tool, topmost bool }
+// passive bekommt nie die Tastatur.
+type windowStyle struct{ tool, topmost, passive bool }
 
 type winSurface struct {
 	*Window
@@ -109,10 +111,33 @@ type winSurface struct {
 	pixels   []byte
 	tracking bool
 	work     rect
+	edge     func() bool
 	message  func(message uint32, wp, lp uintptr) (uintptr, bool) // zusätzliche Nachrichten
 }
 
 var current *winSurface // je Prozess gibt es nur ein Fenster
+
+func showQuestion(first View, flow func(w *Window)) { showWindow(first, true, flow) }
+
+// showNotice zeigt die Meldung über allen Fenstern, ohne der laufenden Arbeit die Tastatur wegzunehmen.
+func showNotice(n *notice, flow func(w *Window)) {
+	s := newWindow(View{Progress: -1}, windowStyle{tool: true, topmost: true, passive: true})
+	defer runtime.UnlockOSThread()
+	if s == nil {
+		time.Sleep(2 * time.Second)
+		return
+	}
+	s.corner, s.edge = true, n.atEdge
+	s.draw, s.act = n.draw, func(button int) { n.act(s.Window, button) }
+	s.redraw()
+	s.place(true)
+	pShowWindow.Call(uintptr(s.hwnd), 4) // zeigen, ohne es zu aktivieren
+	go func() {
+		flow(s.Window)
+		s.post(wmQuit)
+	}()
+	s.loop()
+}
 
 // showWindow öffnet das Fenster und führt daneben flow aus. Kehrt flow zurück, schließt es sich.
 func showWindow(first View, topmost bool, flow func(w *Window)) {
@@ -158,6 +183,9 @@ func newWindow(first View, style windowStyle) *winSurface {
 	}
 	if style.topmost {
 		ex |= 0x8
+	}
+	if style.passive {
+		ex |= 0x8000000
 	}
 	// Erst auf den Bildschirm mit der Maus, dann ist die Vergrößerung bekannt.
 	var mouse point
@@ -215,6 +243,16 @@ func (s *winSurface) invalidate() {
 // place passt die Größe an. Die Mitte bleibt, wo sie ist, am Anfang ist es die des Bildschirms.
 func (s *winSurface) place(center bool) {
 	b := s.pic.Image.Bounds()
+	if s.corner {
+		gap := int32(16 * s.scale)
+		x, y := s.work.Right-int32(b.Dx())-gap, s.work.Bottom-int32(b.Dy())-gap
+		if s.edge() {
+			x = s.work.Right - int32(b.Dx())
+		}
+		const topmost = ^uintptr(0) // -1
+		pSetWindowPos.Call(uintptr(s.hwnd), topmost, uintptr(x), uintptr(y), uintptr(b.Dx()), uintptr(b.Dy()), 0x10)
+		return
+	}
 	r := s.work
 	if !center {
 		pGetWindowRect.Call(uintptr(s.hwnd), uintptr(unsafe.Pointer(&r)))

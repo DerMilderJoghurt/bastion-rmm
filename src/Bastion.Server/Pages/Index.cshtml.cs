@@ -54,8 +54,8 @@ public sealed partial class IndexModel(
     ];
 
     /// <summary>Aktionen, die der Benutzer im Rechtsklickmenü für Geräte dieses Kunden sieht.</summary>
-    internal static IReadOnlyList<string> ActsFor(EffectiveAccess access, Guid? customerId, string platform, bool rustDesk = false)
-        => RowActions.Where(x => access.Has(x.Permission, customerId) && (x.Key != "remote" || AgentFeatures.HasRemoteDesktop(platform)) && (x.Key != "bitlocker" || platform == "windows") && (x.Key != "rustdesk" || rustDesk)).Select(x => x.Key).Distinct().ToList();
+    internal static IReadOnlyList<string> ActsFor(EffectiveAccess access, Guid? customerId, AgentEntity agent, bool rustDesk = false)
+        => RowActions.Where(x => access.Has(x.Permission, customerId) && (x.Key != "remote" || AgentFeatures.HasRemoteDesktop(agent)) && (x.Key != "bitlocker" || agent.OsPlatform == "windows") && (x.Key != "rustdesk" || rustDesk)).Select(x => x.Key).Distinct().ToList();
 
     [TempData] public string? Message { get; set; }
 
@@ -176,7 +176,7 @@ public sealed partial class IndexModel(
                     online, maintenance, a.RemovalRequestedUtc != null,
                     a.OsDescription, LanIp(a.NetworkJson), DeviceOverview.PublicIpOf(a) ?? a.LastRemoteIp, a.AgentVersion, PendingVersion(a.Id, a.AgentVersion, a.OsPlatform, a.Architecture) is not null, ProblemCount(a.HealthJson),
                     a.LastSeenUtc, UpdateCount(a.HealthJson), a.OsPlatform,
-                    ActsFor(access, s?.CustomerId, a.OsPlatform, usable.Contains(a.Id)),
+                    ActsFor(access, s?.CustomerId, a, usable.Contains(a.Id)),
                     extras.Values(a, s?.CustomerId),
                     DeviceState.For(a, online, maintenance, now, offline.Current));
             })

@@ -116,10 +116,14 @@
     }
     function randomPassword() {
         const sets = ['ABCDEFGHJKLMNPQRSTUVWXYZ', 'abcdefghijkmnopqrstuvwxyz', '23456789', '!#%+-_=?'];
-        const all = sets.join(''), buf = new Uint32Array(16);
-        crypto.getRandomValues(buf);
-        const chars = [...buf].map((n, i) => (i < 4 ? sets[i] : all)[n % (i < 4 ? sets[i] : all).length]);
-        for (let i = chars.length - 1; i > 0; i--) { const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1); [chars[i], chars[j]] = [chars[j], chars[i]]; }
+        // Gleichmäßig verteilt: Werte aus dem angebrochenen Rest am oberen Ende werden neu gezogen.
+        const below = n => {
+            const limit = 2 ** 32 - 2 ** 32 % n, buf = new Uint32Array(1);
+            do crypto.getRandomValues(buf); while (buf[0] >= limit);
+            return buf[0] % n;
+        };
+        const all = sets.join(''), chars = Array.from({ length: 16 }, (_, i) => { const set = sets[i] ?? all; return set[below(set.length)]; });
+        for (let i = chars.length - 1; i > 0; i--) { const j = below(i + 1); [chars[i], chars[j]] = [chars[j], chars[i]]; }
         return chars.join('');
     }
     let dialogOp = 'create', dialogUser = null;

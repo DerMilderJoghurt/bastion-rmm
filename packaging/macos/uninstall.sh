@@ -7,5 +7,5 @@ rm -f "$PLIST"
 # Bastion Connect nur, wenn der Agent es angelegt hat und es nicht selbst installiert ist.
 app="/Applications/Bastion Connect.app"
 [ -f "$app/Contents/Resources/agent-version" ] && [ ! -f "/Library/Application Support/Bastion Connect/config.json" ] && rm -rf "$app"
-rm -rf /usr/local/bastion-agent "/Library/Application Support/BastionRMM"
+rm -rf /var/run/bastion-agent /usr/local/bastion-agent "/Library/Application Support/BastionRMM"
 echo "Bastion Agent entfernt."

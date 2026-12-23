@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
@@ -64,6 +65,21 @@ type View struct {
 	Buttons  []Button
 	Focus    int // Knopf für die Eingabetaste
 	Cancel   int // Knopf für Esc und das Kreuz, negativ = Fenster bleibt offen
+
+	// Nur wenn das Fenster im Namen der Firma fragt.
+	Title string // statt „Bastion Connect“
+	Logo  image.Image
+	Look  *palette
+	Small bool // nur so hoch wie nötig
+}
+
+func (v View) look() palette {
+	if v.Look != nil {
+		return *v.Look
+	}
+	l := darkLook
+	l.onBrand = colOnBrand
+	return l
 }
 
 const (
@@ -307,12 +323,26 @@ func (c *canvas) icon(kind string, x, y float64) {
 	}
 }
 
+// companyLogo zeichnet das Firmenlogo auf Weiß, damit auch dunkle Logos zu sehen sind, sonst das von Bastion.
+func (c *canvas) companyLogo(logo image.Image, x, y, size float64) {
+	if logo == nil {
+		c.logo(x, y, size)
+		return
+	}
+	c.box(color.RGBA{0xff, 0xff, 0xff, 0xff}, x, y, size, size, size/6)
+	b, room := logo.Bounds(), size*.84
+	f := min(room/float64(b.Dx()), room/float64(b.Dy()))
+	w, h := f*float64(b.Dx()), f*float64(b.Dy())
+	left, top := x+(size-w)/2, y+(size-h)/2
+	xdraw.CatmullRom.Scale(c.img, image.Rect(int(left*c.scale), int(top*c.scale), int((left+w)*c.scale), int((top+h)*c.scale)), logo, b, xdraw.Over, nil)
+}
+
 // cross ist der Knopf zum Schließen.
-func (c *canvas) cross(x, y, w, h float64, hover bool) {
-	col := colMuted
+func (c *canvas) cross(l palette, x, y, w, h float64, hover bool) {
+	col := l.muted
 	if hover {
-		c.box(colHover, x, y, w, h, 7)
-		col = colInk
+		c.box(l.hover, x, y, w, h, 7)
+		col = l.ink
 	}
 	mx, my := x+w/2, y+h/2
 	c.stroke(col, 1.4, [2]float64{mx - 4.5, my - 4.5}, [2]float64{mx + 4.5, my + 4.5})
@@ -322,6 +352,11 @@ func (c *canvas) cross(x, y, w, h float64, hover bool) {
 // render zeichnet das Fenster in der Vergrößerung des Bildschirms.
 func render(v View, p Pointer, scale float64, border bool) Picture {
 	const inner = uiWidth - 2*uiPad
+	l := v.look()
+	brandHi, brandLow := mix(l.brand, color.RGBA{0xff, 0xff, 0xff, 0xff}, .15), mix(l.brand, color.RGBA{0, 0, 0, 0xff}, .15)
+	if v.Look == nil {
+		brandHi, brandLow = colBrandHi, colLogo
+	}
 	measure := &canvas{scale: scale}
 	textX := uiPad + 48 + 16
 	heading := measure.wrap(v.Heading, true, 19, uiWidth-uiPad-textX)
@@ -366,62 +401,73 @@ func render(v View, p Pointer, scale float64, border bool) Picture {
 	if len(v.Buttons) > 0 {
 		y += 36 + 12
 	}
-	height := max(y+uiPad-12, uiMinHeight)
+	height := y + uiPad - 12
+	if !v.Small {
+		height = max(height, uiMinHeight)
+	}
 
 	c := &canvas{image.NewRGBA(image.Rect(0, 0, int(math.Round(uiWidth*scale)), int(math.Round(height*scale)))), scale}
-	draw.Draw(c.img, c.img.Bounds(), image.NewUniform(colApp), image.Point{}, draw.Src)
+	draw.Draw(c.img, c.img.Bounds(), image.NewUniform(l.app), image.Point{}, draw.Src)
 	if border {
-		draw.Draw(c.img, c.img.Bounds(), image.NewUniform(colLine), image.Point{}, draw.Src)
-		draw.Draw(c.img, c.img.Bounds().Inset(1), image.NewUniform(colApp), image.Point{}, draw.Src)
+		draw.Draw(c.img, c.img.Bounds(), image.NewUniform(l.line), image.Point{}, draw.Src)
+		draw.Draw(c.img, c.img.Bounds().Inset(1), image.NewUniform(l.app), image.Point{}, draw.Src)
 	}
 	area := func(x, y, w, h float64) image.Rectangle {
 		return image.Rect(int(x*scale), int(y*scale), int((x+w)*scale), int((y+h)*scale))
 	}
 	pic := Picture{Image: c.img, Bar: int(uiBar * scale)}
 
-	c.logo(16, 13, 18)
-	c.text(42, 26.5, appName, false, 12.5, colMuted)
+	title := appName
+	if v.Title != "" {
+		title = v.Title
+	}
+	c.companyLogo(v.Logo, 16, 13, 18)
+	c.text(42, 26.5, title, false, 12.5, l.muted)
 	if v.Cancel >= 0 {
 		const w, h = 34.0, 28.0
 		x, top := uiWidth-w-8, 8.0
 		pic.Close = area(x, top, w, h)
-		c.cross(x, top, w, h, p.Hover == hitClose)
+		c.cross(l, x, top, w, h, p.Hover == hitClose)
 	}
 
-	c.icon(v.Icon, uiPad, headingTop)
+	if v.Logo != nil {
+		c.companyLogo(v.Logo, uiPad, headingTop, 48)
+	} else {
+		c.icon(v.Icon, uiPad, headingTop)
+	}
 	first := headingTop + 24 - 13*float64(len(heading)) + 20
 	if len(heading) > 1 {
 		first = headingTop + 19
 	}
-	for i, l := range heading {
-		c.text(textX, first+26*float64(i), l, true, 19, colInk)
+	for i, line := range heading {
+		c.text(textX, first+26*float64(i), line, true, 19, l.ink)
 	}
-	for i, l := range body {
-		c.text(uiPad, bodyTop+14+21*float64(i), l, false, 13.5, colMuted)
+	for i, line := range body {
+		c.text(uiPad, bodyTop+14+21*float64(i), line, false, 13.5, l.muted)
 	}
 	if len(v.Rows) > 0 {
-		c.framed(colCard, colLine, uiPad, rowsTop, inner, rowsHeight, 10, 1)
+		c.framed(l.card, l.line, uiPad, rowsTop, inner, rowsHeight, 10, 1)
 		top := rowsTop
 		for i, r := range v.Rows {
 			if i > 0 {
-				c.box(colLine, uiPad+1, top, inner-2, 1, 0)
+				c.box(l.line, uiPad+1, top, inner-2, 1, 0)
 			}
-			c.text(uiPad+16, top+23.5, r.Label, false, 13, colMuted)
-			for j, l := range values[i] {
-				c.text(uiPad+16+labelWidth+20, top+23.5+18*float64(j), l, true, 13, colInk)
+			c.text(uiPad+16, top+23.5, r.Label, false, 13, l.muted)
+			for j, line := range values[i] {
+				c.text(uiPad+16+labelWidth+20, top+23.5+18*float64(j), line, true, 13, l.ink)
 			}
 			top += 22 + 18*float64(len(values[i])-1) + 16
 		}
 	}
 	if v.Progress >= 0 {
-		c.text(uiPad, barTop+11, v.Step, false, 12.5, colMuted)
-		c.box(colLine, uiPad, barTop+22, inner, 6, 3)
+		c.text(uiPad, barTop+11, v.Step, false, 12.5, l.muted)
+		c.box(l.line, uiPad, barTop+22, inner, 6, 3)
 		if done := inner * min(1, p.Progress); done >= 1 {
-			c.box(colBrand, uiPad, barTop+22, max(6, done), 6, 3)
+			c.box(l.brand, uiPad, barTop+22, max(6, done), 6, 3)
 		}
 	}
-	for i, l := range note {
-		c.text(uiPad, noteTop+12+18*float64(i), l, false, 12, colMuted)
+	for i, line := range note {
+		c.text(uiPad, noteTop+12+18*float64(i), line, false, 12, l.muted)
 	}
 
 	right := uiWidth - uiPad
@@ -432,25 +478,25 @@ func render(v View, p Pointer, scale float64, border bool) Picture {
 		w := max(96, measure.width(b.Label, true, 13.5)+36)
 		x := right - w
 		if p.Keyboard && p.Focus == i {
-			c.framed(colApp, colBrandHi, x-3.5, top-3.5, w+7, 43, 12, 1.5)
+			c.framed(l.app, brandHi, x-3.5, top-3.5, w+7, 43, 12, 1.5)
 		}
 		hover, down := p.Hover == i, p.Hover == i && p.Pressed
 		if b.Primary {
-			col := colBrand
+			col := l.brand
 			if down {
-				col = colLogo
+				col = brandLow
 			} else if hover {
-				col = colBrandHi
+				col = brandHi
 			}
 			c.box(col, x, top, w, 36, 9)
-			c.text(x+(w-measure.width(b.Label, true, 13.5))/2, top+23, b.Label, true, 13.5, colOnBrand)
+			c.text(x+(w-measure.width(b.Label, true, 13.5))/2, top+23, b.Label, true, 13.5, l.onBrand)
 		} else {
-			col := colCard
+			col := l.card
 			if hover && !down {
-				col = colHover
+				col = l.hover
 			}
-			c.framed(col, colLine, x, top, w, 36, 9, 1)
-			c.text(x+(w-measure.width(b.Label, true, 13.5))/2, top+23, b.Label, true, 13.5, colInk)
+			c.framed(col, l.line, x, top, w, 36, 9, 1)
+			c.text(x+(w-measure.width(b.Label, true, 13.5))/2, top+23, b.Label, true, 13.5, l.ink)
 		}
 		pic.Buttons[i] = area(x, top, w, 36)
 		right = x - 10

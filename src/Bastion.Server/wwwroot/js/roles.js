@@ -16,6 +16,7 @@
         return { id: th.dataset.role, name: th.dataset.name, system: 'system' in th.dataset, boxes, saved: new Set(boxes.filter(b => b.checked).map(b => b.dataset.perm)) };
     });
     const checked = r => r.boxes.filter(b => b.checked).map(b => b.dataset.perm);
+    let ready = false;
     const changed = r => { const now = checked(r); return now.length !== r.saved.size || now.some(p => !r.saved.has(p)); };
 
     function set(role, box, on) {
@@ -33,6 +34,7 @@
             });
         }
         const dirty = roles.filter(changed);
+        if (ready) draft.changed();
         $('[data-matrix-save]').hidden = !dirty.length;
         $('[data-matrix-text]').textContent = `Nicht gespeichert: ${dirty.map(r => r.name).join(', ')}`;
     }
@@ -90,8 +92,17 @@
         } catch { r = { ok: false, message: 'Der Server antwortet nicht.' }; }
         button.disabled = false;
         window.bastionToast(r.message, r.ok ? 'ok' : 'error', r.ok ? 5000 : 8000);
-        if (r.ok) { dirty.forEach(x => { x.saved = new Set(checked(x)); }); sync(); }
+        if (r.ok) { dirty.forEach(x => { x.saved = new Set(checked(x)); }); draft.saved(roles.map(x => [x.id, [...x.saved]])); sync(); }
     });
-    addEventListener('beforeunload', e => { if (roles.some(changed)) e.preventDefault(); });
+    const draft = window.bastionDraft({
+        key: '/settings/roles#rechte', base: roles.map(r => [r.id, checked(r)]), isDirty: () => roles.some(changed), before: root,
+        read: () => Object.fromEntries(roles.filter(changed).map(r => [r.id, checked(r)])),
+        apply(data) {
+            roles.forEach(r => { if (Array.isArray(data[r.id])) r.boxes.forEach(b => { if (!b.disabled) b.checked = data[r.id].includes(b.dataset.perm); }); });
+            sync();
+        },
+    });
     sync();
+    draft.offer();
+    ready = true;
 })();
