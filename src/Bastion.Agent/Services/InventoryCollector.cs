@@ -71,6 +71,7 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
         Add(AgentActions.ProxmoxList, Safe(DeviceHealth.Proxmox, null), () => Bastion.Agent.Actions.ProxmoxActions.ListAsync().GetAwaiter().GetResult());
         if (OperatingSystem.IsWindows())
             Add(AgentActions.TerminalSessions, Safe(DeviceHealth.TerminalServer, null), Bastion.Agent.Actions.TerminalSessionActions.List);
+        Add(AgentActions.Firewall, Safe(Bastion.Agent.Actions.FirewallActions.Kind, null) is not null, Bastion.Agent.Actions.FirewallActions.List);
         Add(AgentActions.Updates, updates is not null, () => updates!.Snapshot());
         return result;
     }
@@ -95,7 +96,8 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             OsUpdateList: updates is null ? null : Safe(updates.OsUpdateList, (IReadOnlyList<UpdateDto>?)null),
             Security: Safe(() => SecurityCollector.Collect(services), null, "Virenschutz"),
             FailedServices: Safe(SecurityCollector.FailedServices, null, "Fehlgeschlagene Dienste"),
-            Desktop: OperatingSystem.IsLinux() ? Channels.UnixLinks.HasDesktop() : null);
+            Desktop: OperatingSystem.IsLinux() ? Channels.UnixLinks.HasDesktop() : null,
+            Firewall: Safe(Bastion.Agent.Actions.FirewallActions.Kind, null));
     }
 
     private T Safe<T>(Func<T> query, T fallback, string name = "Grunddaten")

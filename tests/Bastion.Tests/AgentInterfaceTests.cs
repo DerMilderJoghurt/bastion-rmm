@@ -54,6 +54,8 @@ public class AgentInterfaceTests : IDisposable
         var rule = InterfaceRule.Parse(new InterfaceRule { Enabled = true, UserUpdates = true, Sections = ["vpn", "unbekannt", "device"] }.ToJson())!;
         Assert.Equal(["device", "vpn"], rule.Sections);
         Assert.True(rule is { Enabled: true, UserUpdates: true, Servers: false });
+        // Eine Regel von vor 0.68.0 zeigt die Dateisuche nicht von selbst.
+        Assert.DoesNotContain(InterfaceSections.Search, InterfaceRule.Parse("""{"enabled":true,"sections":["device","hardware","software","tools","updates","remote","vpn"]}""")!.Sections);
         Assert.Empty(InterfaceRule.Parse("""{"enabled":true,"sections":null}""")!.Sections);
         Assert.True(new InterfaceRule { Enabled = true, Servers = true, UserUpdates = true }.ToJson().Length <= 1000);
     }

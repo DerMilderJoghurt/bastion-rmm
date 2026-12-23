@@ -402,6 +402,9 @@
                 case "services":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1" /></svg>
                     break;
+                case "firewall":
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" /></svg>
+                    break;
                 case "software":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M4 7.5l8 4.5 8-4.5M12 12v9" /></svg>
                     break;
@@ -438,6 +441,10 @@
 @if (Model.Tab is "processes" or "services")
 {
     <partial name="_LiveTab" model="Model" />
+}
+else if (Model.Tab == "firewall")
+{
+    <partial name="_FirewallTab" model="Model" />
 }
 else if (Model.Tab is "software" or "roles" or "hyperv" or "sessions")
 {

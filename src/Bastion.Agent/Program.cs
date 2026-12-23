@@ -72,6 +72,7 @@ builder.Services.AddHttpClient<RegistrationClient>()
     .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<ServerCertificateValidator>().CreateHandler());
 builder.Services.AddSingleton<AgentUpdater>();
 builder.Services.AddSingleton<AgentTrial>();
+builder.Services.AddSingleton<Bastion.Agent.Actions.FirewallActions>();
 builder.Services.AddSingleton<UpdateGuard>();
 builder.Services.AddSingleton<AgentToolInstaller>();
 builder.Services.AddSingleton(sp => Bastion.Agent.RustDesk.RustDeskProgram.Create(sp.GetRequiredService<ILoggerFactory>().CreateLogger("RustDesk")));

@@ -114,6 +114,9 @@ RUN set -eu; \
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 COPY --from=build /app ./
+# Sicherheitsupdates für das Basis-Image, das oft einige Tage hinterherhinkt. Steht hinter COPY, damit Docker den Schritt
+# bei jeder neuen Version wiederholt statt ihn aus dem Cache zu nehmen.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 COPY LICENSE THIRD-PARTY-NOTICES.md ./
 COPY --from=agents /packages ./agents
 COPY --from=tools /tools ./tools

@@ -16,6 +16,8 @@ public sealed partial class DetailsModel
     public bool CanKill { get; private set; }
     public bool CanServices { get; private set; }
     public bool CanControlServices { get; private set; }
+    public bool CanFirewall { get; private set; }
+    public bool CanManageFirewall { get; private set; }
     public bool CanSoftware { get; private set; }
     public bool CanUninstallSoftware { get; private set; }
     public bool CanRoles { get; private set; }
@@ -43,9 +45,10 @@ public sealed partial class DetailsModel
     public bool HasHyperV => Health?.HyperV == true;
     public bool IsTerminalServer => Health?.TerminalServer == true;
     public bool HasDocker => Health?.Docker == true;
+    public bool HasFirewall => Health?.Firewall is not null;
     public bool HasProxmox => Health?.Proxmox == true;
 
-    private static readonly string[] LiveTabs = ["processes", "services", "software", "roles", "hyperv", "sessions", "docker", "proxmox", "users", "updates"];
+    private static readonly string[] LiveTabs = ["processes", "services", "firewall", "software", "roles", "hyperv", "sessions", "docker", "proxmox", "users", "updates"];
     private bool UsersSupported => Device.OsPlatform is "windows" or "linux";
 
     /// <summary>Reiter, die es auf der Geräteseite gibt: Schlüssel, Titel, Recht.</summary>
@@ -55,6 +58,7 @@ public sealed partial class DetailsModel
         yield return ("hardware", "Hardware");
         if (CanProcesses) yield return ("processes", "Taskmanager");
         if (CanServices) yield return ("services", "Dienste");
+        if (CanFirewall && HasFirewall) yield return ("firewall", "Firewall");
         if (CanSoftware) yield return ("software", "Software");
         if (CanRoles && IsWindowsServer) yield return ("roles", "Rollen");
         if (CanHyperV && HasHyperV) yield return ("hyperv", "Hyper-V");

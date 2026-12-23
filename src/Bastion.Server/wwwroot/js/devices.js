@@ -73,7 +73,7 @@
     // Sprung aus dem Cockpit: /?quick=server,offline setzt nur diese Schnellfilter.
     const fromUrl = new URLSearchParams(location.search).get('quick');
     if (fromUrl) {
-        state = Object.assign(Default(), { quick: fromUrl.split(',').filter(q => q in Quick) });
+        state = Object.assign(Default(), { quick: fromUrl.split(',').filter(q => Object.hasOwn(Quick, q)) });
         save();
         history.replaceState(null, '', location.pathname + location.search.replace(/[?&]quick=[^&]*/, '').replace(/^&/, '?'));
     }
@@ -87,7 +87,7 @@
     function passes(r, skipCol) {
         if (tile && !tile.ids.has(r.id)) return false;
         // Mehrere Klassen gelten zusammen als „eine davon“, alle anderen Filter müssen zutreffen.
-        const classes = state.quick.filter(q => Classes.includes(q));
+        const classes = Classes.filter(q => state.quick.includes(q));
         if (classes.length && !classes.some(q => Quick[q](r))) return false;
         for (const q of state.quick) if (!Classes.includes(q) && Object.hasOwn(Quick, q) && !Quick[q](r)) return false;
         if (state.tag && !r.tags.some(t => t.toLowerCase() === state.tag.toLowerCase())) return false;

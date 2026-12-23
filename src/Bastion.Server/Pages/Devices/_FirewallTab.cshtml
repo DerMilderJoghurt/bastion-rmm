@@ -1,0 +1,78 @@
+@model Bastion.Server.Pages.Devices.DetailsModel
+<div class="live-tab" data-firewall data-base="/devices/@Model.Device.Id" data-can-act="@(Model.CanManageFirewall ? "1" : "0")">
+    @Html.AntiForgeryToken()
+    <div class="notice" data-fw-note hidden></div>
+    <div class="fw-profiles" data-fw-profiles></div>
+    <section class="card">
+        <div class="card-head live-head">
+            <h2 data-fw-title>Regeln</h2>
+            <span class="status" data-fw-state>Lade …</span>
+            <span class="remote-spacer"></span>
+            <span class="fw-dir" role="group" aria-label="Richtung" data-fw-dir>
+                <button type="button" data-dir="in" aria-pressed="true">Eingehend</button>
+                <button type="button" data-dir="out" aria-pressed="false">Ausgehend</button>
+            </span>
+            <select class="select live-select" data-fw-scope aria-label="Profil"></select>
+            <select class="select live-select" data-fw-enabled aria-label="Zustand">
+                <option value="">Aktive und inaktive</option><option value="1">Nur aktive</option><option value="0">Nur inaktive</option>
+            </select>
+            <input type="search" class="live-filter" placeholder="Name, Programm oder Port …" data-fw-filter aria-label="Suchen" />
+            <button type="button" class="button secondary small" data-live-refresh disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Live abfragen</button>
+            @if (Model.CanManageFirewall)
+            {
+                <button type="button" class="button small" data-fw-add disabled>Regel anlegen</button>
+            }
+        </div>
+        <div class="table-scroll live-scroll">
+            <table class="devices live-table fw-table">
+                <thead><tr>
+                    <th data-sort="enabled">Aktiv</th><th data-sort="name">Name</th><th data-sort="allow">Aktion</th><th data-sort="scopeText">Profile</th><th data-sort="protocol">Protokoll</th><th data-sort="port">Port</th><th data-sort="remote">Gegenstelle</th><th data-sort="origin">Herkunft</th><th></th>
+                </tr></thead>
+                <tbody data-fw-rows></tbody>
+            </table>
+        </div>
+    </section>
+
+    @if (Model.CanManageFirewall)
+    {
+        <dialog class="modal wide" data-fw-dialog aria-labelledby="fw-dialog-title">
+            <form class="modal-body" data-fw-form novalidate>
+                <div class="modal-head">
+                    <h2 id="fw-dialog-title">Regel anlegen</h2>
+                    <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+                </div>
+                <div class="notice error-box" data-fw-error role="alert" hidden></div>
+                <p data-fw-hint hidden></p>
+                <div class="fw-form">
+                    <label class="field full" data-fw-field="name">Name<input name="name" maxlength="200" autocomplete="off" /></label>
+                    <div class="field" data-fw-field="dir">Richtung
+                        <div class="fw-choice">
+                            <label><input type="radio" name="dir" value="in" checked /> Eingehend</label>
+                            <label><input type="radio" name="dir" value="out" /> Ausgehend</label>
+                        </div>
+                    </div>
+                    <div class="field" data-fw-field="action">Aktion
+                        <div class="fw-choice">
+                            <label><input type="radio" name="action" value="allow" checked /> Zulassen</label>
+                            <label><input type="radio" name="action" value="block" /> Blockieren</label>
+                        </div>
+                    </div>
+                    <div class="field full" data-fw-field="scopes"><span data-fw-scopes-label>Profile</span>
+                        <div class="fw-choice" data-fw-scopes></div>
+                    </div>
+                    <label class="field" data-fw-field="protocol">Protokoll<select name="protocol"></select></label>
+                    <label class="field" data-fw-field="port"><span data-fw-port-label>Port am Gerät</span><input name="port" class="mono" maxlength="1000" autocomplete="off" spellcheck="false" placeholder="leer = alle, sonst 443 oder 80, 9000-9010" /></label>
+                    <label class="field full" data-fw-field="program"><span data-fw-program-label>Programm (leer = jedes)</span><input name="program" class="mono" maxlength="400" autocomplete="off" spellcheck="false" /></label>
+                    <label class="field full" data-fw-field="remote">Gegenstelle (leer = alle)<input name="remote" class="mono" maxlength="2000" autocomplete="off" spellcheck="false" placeholder="192.0.2.10 oder 192.0.2.0/24" /></label>
+                </div>
+                <div class="modal-actions">
+                    <button type="button" class="button danger fw-delete" data-fw-delete hidden>Löschen</button>
+                    <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
+                    <button type="submit" class="button" data-fw-save>Regel anlegen</button>
+                </div>
+            </form>
+        </dialog>
+    }
+</div>
+<script src="~/js/stand.js" asp-append-version="true"></script>
+<script src="~/js/firewall.js" asp-append-version="true"></script>

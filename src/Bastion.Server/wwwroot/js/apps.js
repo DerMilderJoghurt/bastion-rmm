@@ -60,6 +60,9 @@
         if (!tab) { box.replaceChildren(el('p', 'muted', state.job ? 'Wird geprüft …' : 'Keine Paketverwaltung vorhanden.')); return; }
         if (!(state.apps || []).length && busy) { box.replaceChildren(el('p', 'muted', 'Wird geprüft …')); return; }
         box.replaceChildren(...(list.length ? list.map(a => row(a, true)) : [el('p', 'muted', 'Alle Anwendungen sind aktuell.')]));
+        // Updates, die winget zeigt, aber nicht einspielen kann (ab Agent 0.66.0).
+        const other = (state.apps || []).filter(a => a.source === tab && a.note);
+        if (other.length) box.append(el('h4', 'apps-other', `Nicht über ${Names[tab]} (${other.length})`), ...other.map(a => row(a, false)));
         box.querySelectorAll('button').forEach(b => b.disabled = busy);
     }
 
@@ -221,6 +224,7 @@
         info.append(el('strong', '', a.name));
         const sub = el('span', 'muted fine');
         if (update) { sub.append(`Installiert: ${a.version} → `, el('span', 'badge info', a.available)); }
+        else if (a.note) sub.append(`Installiert: ${a.version}. ${a.note}`);
         else sub.append([a.id !== a.name ? a.id : '', a.version, a.description].filter(Boolean).join(' · '));
         info.append(sub);
         r.append(info);
@@ -229,7 +233,7 @@
             const b = el('button', 'button small'); b.type = 'button'; b.innerHTML = refresh + ' Aktualisieren';
             b.addEventListener('click', () => enqueue('appupgrade', tab, a));
             act.append(b);
-        } else {
+        } else if (!a.note) {
             const installed = a.installed || (state.apps || []).find(x => x.source === tab && x.id.toLowerCase() === a.id.toLowerCase());
             if (installed) act.append(el('span', 'badge ok', 'Installiert'));
             else {

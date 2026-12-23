@@ -11,7 +11,8 @@ namespace Bastion.Agent.Actions;
 
 /// <summary>Führt Aufträge aus dem „…“-Menü der Geräteseite aus. Alle Eingaben werden geprüft, nichts läuft über eine Shell.</summary>
 public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> logger, ProcessActions processes, UpdateManager updates,
-    Bastion.Agent.Channels.OwnComputer ownComputer, Bastion.Agent.Discovery.NetworkScanner scanner, Bastion.Agent.Discovery.NetworkDevices networkDevices)
+    Bastion.Agent.Channels.OwnComputer ownComputer, Bastion.Agent.Discovery.NetworkScanner scanner, Bastion.Agent.Discovery.NetworkDevices networkDevices,
+    FirewallActions firewall)
 {
     public const int MaxMessageChars = 1000;
     public const int MaxDelaySeconds = 24 * 3600;
@@ -44,6 +45,8 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.SoftwareUninstall => await SoftwareActions.UninstallAsync(request.Args),
                 AgentActions.BitLockerStatus => OperatingSystem.IsWindows() ? await BitLockerActions.StatusAsync() : NotWindows,
                 AgentActions.BitLockerAction => OperatingSystem.IsWindows() ? await BitLockerActions.RunAsync(request.Args) : NotWindows,
+                AgentActions.Firewall => FirewallActions.List(),
+                AgentActions.FirewallAction => await firewall.RunAsync(request.Args),
                 AgentActions.Roles => await RolesActions.ListAsync(),
                 AgentActions.HyperVList => await HyperVActions.ListAsync(),
                 AgentActions.HyperVDetail => await HyperVActions.DetailAsync(request.Args),

@@ -15,7 +15,7 @@ public static class AgentFeatures
     /// <param name="Applies">Geräte, bei denen es die Funktion gibt; null = alle.</param>
     public sealed record Feature(string Label, string MinVersion, string[] Kinds, string[]? Ops = null, Func<AgentEntity, bool>? Applies = null);
 
-    public const string ConnectMinVersion = "0.48.0", ConnectUnixMinVersion = "0.52.0", PublicIpMinVersion = "0.50.0", InterfaceMinVersion = "0.53.0", BitLockerMinVersion = "0.54.0", InterfaceTerminalMinVersion = "0.54.0", BitLockerControlMinVersion = "0.55.0", MacInventoryMinVersion = "0.56.0", InterfaceMacMinVersion = "0.60.0", InterfaceLinuxMinVersion = "0.61.0", RemoteUnixMinVersion = "0.61.0", PackageArgsMinVersion = "0.61.2", NetScanMinVersion = "0.61.2", NetScanRangesMinVersion = "0.61.3", VpnNamesMinVersion = "0.61.2", NetDeviceMinVersion = "0.62.0", NetControlMinVersion = "0.63.0", NetControlRangeMinVersion = "0.64.0", RejoinMinVersion = "0.65.0", UninstallQuestionMinVersion = "0.65.0";
+    public const string ConnectMinVersion = "0.48.0", ConnectUnixMinVersion = "0.52.0", PublicIpMinVersion = "0.50.0", InterfaceMinVersion = "0.53.0", BitLockerMinVersion = "0.54.0", InterfaceTerminalMinVersion = "0.54.0", BitLockerControlMinVersion = "0.55.0", MacInventoryMinVersion = "0.56.0", InterfaceMacMinVersion = "0.60.0", InterfaceLinuxMinVersion = "0.61.0", RemoteUnixMinVersion = "0.61.0", PackageArgsMinVersion = "0.61.2", NetScanMinVersion = "0.61.2", NetScanRangesMinVersion = "0.61.3", VpnNamesMinVersion = "0.61.2", NetDeviceMinVersion = "0.62.0", NetControlMinVersion = "0.63.0", NetControlRangeMinVersion = "0.64.0", RejoinMinVersion = "0.65.0", UninstallQuestionMinVersion = "0.65.0", StorageMinVersion = "0.66.0", FirewallMinVersion = "0.66.0";
 
     /// <summary>Kann die Fernwartung den Bildschirm zeigen? Mac und Linux ab 0.65.0, Linux nur mit grafischer Oberfläche.</summary>
     public static bool HasRemoteDesktop(AgentEntity a)
@@ -72,6 +72,8 @@ public static class AgentFeatures
         new("Router über TR-064 steuern", NetControlMinVersion, [AgentActions.NetControl]),
         new("Portbereiche am Router freigeben", NetControlRangeMinVersion, []),
         new("Nach Neuinstallation wiedererkennen", RejoinMinVersion, [AgentActions.Rejoin]),
+        new("Dateisuche, Aufräumen und schnelle Speicheranalyse", StorageMinVersion, []),
+        new("Firewall ansehen und ändern", FirewallMinVersion, [AgentActions.Firewall, AgentActions.FirewallAction]),
         new("Deinstallation am Gerät melden", NetDeviceMinVersion, []),
         new("Namen aus dem Kundennetz im VPN", VpnNamesMinVersion, []),
         new("Fehlgeschlagene Dienste melden", BitLockerMinVersion, [], Applies: a => Windows(a) || Linux(a)),

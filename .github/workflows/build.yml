@@ -53,9 +53,34 @@ jobs:
       - run: dotnet build BastionRmm.slnx -c Release --no-restore
       - run: dotnet test BastionRmm.slnx -c Release --no-build
 
+  agent-update:
+    name: Alte Agents aktualisieren sich
+    needs: version
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: bastion_update
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: test
+      PGDATABASE: bastion_update
+      BASTION_TEST_DB: Host=localhost;Database=bastion_update;Username=postgres;Password=test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: ./scripts/test-agent-update.sh
+
   server-image:
     name: Server-Image (ghcr.io)
-    needs: [version, build]
+    needs: [version, build, agent-update]
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.version.outputs.version }}

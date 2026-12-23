@@ -88,6 +88,7 @@ public sealed record GpuDto(string Name, string? Driver, long? MemoryBytes);
 /// <param name="TerminalServer">Rolle „Remotedesktop-Sitzungshost“ installiert (ab 0.46.0).</param>
 /// <param name="FailedServices">Dienste mit Autostart, die mit einem Fehler beendet sind (ab Agent 0.54.0).</param>
 /// <param name="Desktop">Grafische Oberfläche installiert (nur Linux; ab Agent 0.61.0). Nur dann gibt es dort Fernwartung und Agent-Fenster.</param>
+/// <param name="Firewall">Welche Firewall das System hat (<see cref="FirewallDto.Kind"/>, ab Agent 0.66.0), null = keine erkannt.</param>
 public sealed record AgentHealthDto(
     string? WindowsUpdate,
     bool? RebootPending,
@@ -104,7 +105,8 @@ public sealed record AgentHealthDto(
     bool? TerminalServer = null,
     SecurityStatusDto? Security = null,
     IReadOnlyList<string>? FailedServices = null,
-    bool? Desktop = null);
+    bool? Desktop = null,
+    string? Firewall = null);
 
 /// <summary>Virenschutz und Verschlüsselung (nur Windows; ab Agent 0.54.0).</summary>
 /// <param name="BitLocker">BitLocker schützt das Systemlaufwerk; null = unbekannt.</param>
@@ -326,6 +328,14 @@ public static class AgentActions
     /// <summary>Gast steuern: Args id, node, op (start, shutdown, stop, reboot, suspend, resume, snapshot, rollback, delsnapshot), name, description.</summary>
     public const string ProxmoxAction = "pve.action";
 
+    /// <summary>Firewall mit Profilen und Regeln (ab 0.66.0). Output: <see cref="FirewallDto"/>, gepackt mit <see cref="FirewallDto.Pack"/>.</summary>
+    public const string Firewall = "fw.list";
+    /// <summary>
+    /// Firewall ändern (ab 0.66.0): Args op. profile (profile, on), rule (id, on), delete (id), add und edit (id bei edit; name, dir in/out,
+    /// action allow/block, scopes, protocol, port, program, remote). Output wie <see cref="Firewall"/> mit dem neuen Stand.
+    /// </summary>
+    public const string FirewallAction = "fw.action";
+
     /// <summary>Höchstens so viel Text in einer Antwort (SignalR-Nachrichten sind auf 256 KB begrenzt).</summary>
     public const int MaxOutputChars = 200_000;
 }
@@ -379,7 +389,7 @@ public sealed record UpdateDto(string Id, string Title, string? Kb, string? Cate
     DateTimeOffset? Date, bool RebootRequired, string? Source = null, string? CurrentVersion = null, string? NewVersion = null);
 
 /// <summary>Anwendung aus winget oder Chocolatey für den Abgleich mit der Software-Liste (ab 0.22.0). Available leer = aktuell.</summary>
-public sealed record AppVersionDto(string Name, string Id, string Version, string? Available, string Source, bool? Installed = null, string? Description = null);
+public sealed record AppVersionDto(string Name, string Id, string Version, string? Available, string Source, bool? Installed = null, string? Description = null, string? Note = null);
 
 /// <summary>Stand der Updates. Job: null, scan oder install; Progress 0–100. Output = Ausgabe der laufenden oder letzten Installation (ab 0.60.0).</summary>
 public sealed record UpdateStateDto(DateTimeOffset? ScannedUtc, string? Source, IReadOnlyList<UpdateDto> Available, IReadOnlyList<UpdateDto> History,
@@ -425,8 +435,8 @@ public static class OwnComputerResults
 /// <summary>Bereiche des Agent-Fensters (ab 0.53.0), in der Reihenfolge der Leiste.</summary>
 public static class InterfaceSections
 {
-    public const string Device = "device", Hardware = "hardware", Software = "software", Tools = "tools", Updates = "updates", Remote = "remote", Vpn = "vpn";
-    public static readonly IReadOnlyList<string> All = [Device, Hardware, Software, Tools, Updates, Remote, Vpn];
+    public const string Device = "device", Hardware = "hardware", Software = "software", Search = "search", Tools = "tools", Updates = "updates", Remote = "remote", Vpn = "vpn";
+    public static readonly IReadOnlyList<string> All = [Device, Hardware, Software, Search, Tools, Updates, Remote, Vpn];
 }
 
 /// <summary>Regel für das Agent-Fenster samt Firmenangaben, vom Server für genau dieses Gerät berechnet (ab 0.53.0).</summary>

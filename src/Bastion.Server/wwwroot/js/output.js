@@ -30,9 +30,11 @@ window.bastionOutput = (() => {
             let m;
             if ((m = /^\[start\] (.*?)(?: runAs=(\S+))?$/.exec(line))) { out.push({ type: 'start', text: m[1], account: m[2] }); continue; }
             if ((m = /^\[ende\] Exit-Code (-?\d+)/.exec(line))) { out.push({ type: 'end', code: +m[1] }); continue; }
-            if ((m = /^\[fehler\] (.*)$/.exec(line))) {
-                for (let i = out.length - 1; i >= 0 && out[i].type !== 'start'; i--) if (out[i].type === 'end') { out[i].failed = true; break; }
-                out.push({ type: 'line', kind: 'bad', text: m[1], strong: true }); continue;
+            // Nach einem Hinweis folgt ein neuer Versuch, nach einem Fehler keiner mehr.
+            if ((m = /^\[(fehler|hinweis)\] (.*)$/.exec(line))) {
+                const bad = m[1] === 'fehler';
+                for (let i = out.length - 1; i >= 0 && out[i].type !== 'start'; i--) if (out[i].type === 'end') { out[i].failed = bad ? 'Fehlgeschlagen' : 'Ohne Treffer'; break; }
+                out.push({ type: 'line', kind: bad ? 'bad' : '', text: m[2], strong: true }); continue;
             }
             const part = progress(line);
             if (part !== null) {
@@ -56,7 +58,7 @@ window.bastionOutput = (() => {
         }
         if (x.type === 'end') {
             const e = el('div', 'out-end ' + (x.failed ? 'bad' : 'ok'));
-            e.append(el('strong', '', x.failed ? 'Fehlgeschlagen' : EndText[x.code] || 'Fertig'), el('span', '', `Exit-Code ${x.code}`));
+            e.append(el('strong', '', x.failed || EndText[x.code] || 'Fertig'), el('span', '', `Exit-Code ${x.code}`));
             return e;
         }
         if (x.type === 'bar') {

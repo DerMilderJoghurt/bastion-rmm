@@ -64,7 +64,7 @@ public static class RelayEndpoints
                 if (request is null) return false;
                 if (session.ViewOnly && !RemoteFilesProtocol.IsReadOnly(request.Op)) return false;
                 if (request.Op is RemoteFilesProtocol.OpRoots or RemoteFilesProtocol.OpList or RemoteFilesProtocol.OpHome
-                    or RemoteFilesProtocol.OpUsage or RemoteFilesProtocol.OpProperties or RemoteFilesProtocol.OpSize) return true;
+                    or RemoteFilesProtocol.OpUsage or RemoteFilesProtocol.OpProperties or RemoteFilesProtocol.OpSize or RemoteFilesProtocol.OpCleanup) return true;
                 var details = request.Op switch
                 {
                     RemoteFilesProtocol.OpUpload or RemoteFilesProtocol.OpMkdir => $"{request.Path} → {request.Name}",
@@ -73,6 +73,8 @@ public static class RelayEndpoints
                     RemoteFilesProtocol.OpZip => $"{Join(request.Paths)} → {request.Target} ({request.Name})",
                     RemoteFilesProtocol.OpDownloadZip => Join(request.Paths),
                     RemoteFilesProtocol.OpAttributes => $"{request.Path}: {string.Join(", ", new[] { request.ReadOnly is { } ro ? (ro ? "schreibgeschützt" : "beschreibbar") : null, request.Hidden is { } h ? (h ? "versteckt" : "sichtbar") : null }.Where(x => x is not null))}",
+                    RemoteFilesProtocol.OpSearch => SearchDetails(request),
+                    RemoteFilesProtocol.OpCleanupRun => string.Join(", ", (request.Paths ?? []).Take(10).Select(CleanupName)),
                     _ => request.Path ?? "",
                 };
                 _ = AuditAsync(scopes, session, "files." + request.Op, details, logger);
@@ -84,6 +86,33 @@ public static class RelayEndpoints
             default:
                 return false;
         }
+    };
+
+    internal static string SearchDetails(FileRequest request)
+    {
+        var search = request.Search ?? new FileSearch();
+        static string Megabytes(long bytes) => $"{bytes / 1048576d:0.##} MB";
+        var filters = new[]
+        {
+            search.Text is { Length: > 0 } text ? $"„{(text.Length > 200 ? text[..200] + " …" : text)}“" : null,
+            search.Extensions is { Count: > 0 } extensions ? string.Join(", ", extensions.Take(20)) + (extensions.Count > 20 ? " …" : "") : null,
+            search.MinSize is { } min ? $"ab {Megabytes(min)}" : null,
+            search.MaxSize is { } max ? $"bis {Megabytes(max)}" : null,
+            search.After is { } after ? $"geändert ab {after:dd.MM.yyyy}" : null,
+            search.Before is { } before ? $"geändert vor {before:dd.MM.yyyy}" : null,
+            search.Folders == true ? "nur Ordner" : null,
+        };
+        return $"{string.Join(", ", filters.Where(f => f is not null))} in {request.Path ?? "allen Laufwerken"}";
+    }
+
+    internal static string CleanupName(string key) => key switch
+    {
+        CleanupKeys.Temp => "Temporäre Dateien",
+        CleanupKeys.Trash => "Papierkorb",
+        CleanupKeys.UpdateDownloads => "Heruntergeladene Updates",
+        CleanupKeys.UpdateComponents => "Alte Systemdateien nach Updates",
+        CleanupKeys.Packages => "Heruntergeladene Pakete",
+        _ => key,
     };
 
     private static string Join(IReadOnlyList<string>? paths)

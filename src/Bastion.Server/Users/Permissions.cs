@@ -45,6 +45,8 @@ public static class Permissions
     public const string ProcessesKill = "processes.kill";
     public const string ServicesView = "services.view";
     public const string ServicesControl = "services.control";
+    public const string FirewallView = "firewall.view";
+    public const string FirewallManage = "firewall.manage";
     public const string SoftwareView = "software.view";
     public const string SoftwareUninstall = "software.uninstall";
     public const string SoftwareInstall = "software.install";
@@ -114,6 +116,8 @@ public static class Permissions
         new(ProcessesKill, "Taskmanager & Dienste", "Prozesse beenden", "Prozesse im Taskmanager beenden.", true, [ProcessesView, DevicesView]),
         new(ServicesView, "Taskmanager & Dienste", "Dienste ansehen", "Dienste mit Status und Starttyp ansehen.", true, [DevicesView]),
         new(ServicesControl, "Taskmanager & Dienste", "Dienste steuern", "Dienste starten, stoppen und neu starten.", true, [ServicesView, DevicesView]),
+        new(FirewallView, "Taskmanager & Dienste", "Firewall ansehen", "Zustand der Firewall und ihre Regeln ansehen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
+        new(FirewallManage, "Taskmanager & Dienste", "Firewall ändern", "Firewall ein- und ausschalten, Regeln anlegen, ändern und löschen. Kann ein Gerät für andere im Netz öffnen. Nach dem Update nur im Vollzugriff enthalten.", true, [FirewallView, DevicesView]),
         new(SoftwareView, "Software & Updates", "Software ansehen", "Installierte Anwendungen eines Geräts ansehen.", true, [DevicesView]),
         new(SoftwareUninstall, "Software & Updates", "Software deinstallieren", "Anwendungen still deinstallieren.", true, [SoftwareView, DevicesView]),
         new(SoftwareInstall, "Software & Updates", "Software installieren", "Anwendungen über winget und Chocolatey suchen, installieren und aktualisieren, Chocolatey einrichten.", true, [SoftwareView, DevicesView]),

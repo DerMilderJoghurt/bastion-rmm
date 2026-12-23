@@ -104,8 +104,22 @@ public static class RemoteFilesProtocol
     /// <summary>Attribute setzen (ab 0.27.0): ReadOnly, Hidden (nur Windows).</summary>
     public const string OpAttributes = "attrs";
 
+    /// <summary>Dateien und Ordner nach Namen, Endung, Größe und Datum suchen (ab Agent 0.66.0). Ohne Path in allen Laufwerken.
+    /// Treffer kommen laufend mit Done = false.</summary>
+    public const string OpSearch = "search";
+    /// <summary>Zeigt, was sich aufräumen lässt (ab Agent 0.66.0).</summary>
+    public const string OpCleanup = "cleanup";
+    /// <summary>Räumt die in Paths genannten Bereiche auf (<see cref="CleanupKeys"/>), ab Agent 0.66.0. Pfade nimmt der Agent hier nicht an.</summary>
+    public const string OpCleanupRun = "cleanuprun";
+
     /// <summary>Operationen, die nur lesen (Recht „Dateien ansehen“).</summary>
-    public static bool IsReadOnly(string? op) => op is OpRoots or OpList or OpDownload or OpHome or OpDownloadZip or OpUsage or OpProperties or OpSize;
+    public static bool IsReadOnly(string? op) => op is OpRoots or OpList or OpDownload or OpHome or OpDownloadZip or OpUsage or OpProperties or OpSize or OpSearch or OpCleanup;
+}
+
+/// <summary>Bereiche beim Aufräumen.</summary>
+public static class CleanupKeys
+{
+    public const string Temp = "temp", Trash = "trash", UpdateDownloads = "updates", UpdateComponents = "components", Packages = "packages";
 }
 
 /// <param name="Path">Ordner oder Datei. Bei upload/mkdir der Zielordner.</param>
@@ -113,8 +127,17 @@ public static class RemoteFilesProtocol
 /// <param name="Size">Dateigröße beim Hochladen.</param>
 /// <param name="Paths">Mehrere Quellen (copy, move, zip, downloadzip).</param>
 /// <param name="Target">Zielordner (copy, move, zip).</param>
+/// <param name="Refresh">Speicheranalyse neu berechnen, statt das gemerkte Ergebnis zu nehmen (ab Agent 0.66.0).</param>
 public sealed record FileRequest(uint Id, string Op, string? Path = null, string? Name = null, long Size = 0, bool Overwrite = false,
-    IReadOnlyList<string>? Paths = null, string? Target = null, bool? ReadOnly = null, bool? Hidden = null);
+    IReadOnlyList<string>? Paths = null, string? Target = null, bool? ReadOnly = null, bool? Hidden = null,
+    FileSearch? Search = null, bool Refresh = false);
+
+/// <summary>Suche im Dateibrowser. Alle Angaben gelten zusammen, leere zählen nicht.</summary>
+/// <param name="Text">Wörter, die alle im Namen stehen müssen. Ein Wort mit * oder ? muss auf den ganzen Namen passen.</param>
+/// <param name="Extensions">Endungen ohne Punkt, eine davon muss passen.</param>
+/// <param name="Folders">true = nur Ordner, false = nur Dateien, null = beides.</param>
+public sealed record FileSearch(string? Text = null, IReadOnlyList<string>? Extensions = null, long? MinSize = null, long? MaxSize = null,
+    DateTimeOffset? After = null, DateTimeOffset? Before = null, bool? Folders = null);
 
 /// <summary>Eigenschaften einer Datei oder eines Ordners (bei Ordnern Inhalt rekursiv gezählt).</summary>
 public sealed record FileProperties(string Path, bool Dir, long Size, long Files, long Folders, DateTimeOffset? Created,
@@ -125,11 +148,25 @@ public sealed record FileProperties(string Path, bool Dir, long Size, long Files
 /// <summary>Ein Eintrag der Berechtigungen (ab 0.27.0). Windows: ACL-Eintrag; Linux/macOS: Besitzer, Gruppe, Andere bzw. POSIX-ACL.</summary>
 public sealed record FileAccessEntry(string Account, string Rights, bool Allow, bool Inherited = false);
 
-public sealed record FileEntry(string Name, bool Dir, long Size, DateTimeOffset? Modified, bool Hidden = false);
+/// <param name="Path">Ganzer Pfad, nur bei Treffern der Suche.</param>
+/// <param name="Mount">Anderes Laufwerk, das in diesem Ordner hängt. Die Speicheranalyse zählt es nicht mit.</param>
+public sealed record FileEntry(string Name, bool Dir, long Size, DateTimeOffset? Modified, bool Hidden = false, string? Path = null, bool Mount = false);
+
+/// <summary>Umfang einer Speicheranalyse oder Suche (ab Agent 0.66.0), auch als Zwischenstand.</summary>
+/// <param name="Unreadable">Ordner, die sich nicht lesen ließen.</param>
+/// <param name="More">Einträge, die wegen der Menge nicht einzeln in der Antwort stehen, zusammen <paramref name="MoreSize"/> Bytes.</param>
+public sealed record FileScan(long Files, long Folders, long Unreadable = 0, long More = 0, long MoreSize = 0, DateTimeOffset? At = null, string? Current = null);
+
+/// <param name="Key">Siehe <see cref="CleanupKeys"/>.</param>
+/// <param name="Size">Belegter Platz, nach dem Aufräumen der freigewordene. null = vorher nicht bekannt.</param>
+/// <param name="Failed">Dateien, die sich nicht löschen ließen, meist weil sie in Benutzung sind.</param>
+public sealed record CleanupItem(string Key, long? Size, long Files, long Failed = 0, string? Error = null);
 
 /// <param name="Done">Bei Downloads: true im letzten Paket (nach allen Stücken).</param>
+/// <param name="Drives">Bei roots (ab Agent 0.66.0): dieselben Laufwerke mit Bezeichnung, Dateisystem und freiem Platz.</param>
 public sealed record FileResponse(uint Id, bool Ok, string? Error = null, string? Path = null, IReadOnlyList<FileEntry>? Entries = null,
-    long Size = 0, bool Done = true, string? User = null, FileProperties? Properties = null);
+    long Size = 0, bool Done = true, string? User = null, FileProperties? Properties = null, IReadOnlyList<DriveDto>? Drives = null,
+    FileScan? Scan = null, IReadOnlyList<CleanupItem>? Cleanup = null);
 
 /// <summary>
 /// Tunnel „URL im Agentennetz öffnen“: Der Server schickt HTTP-Anfragen über den Relay-WebSocket, der Agent stellt sie

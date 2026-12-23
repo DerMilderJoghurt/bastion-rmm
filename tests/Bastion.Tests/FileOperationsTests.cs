@@ -83,19 +83,6 @@ public sealed class FileOperationsTests : IDisposable
     }
 
     [Fact]
-    public void UsageSortsBySizeAndSumsFolders()
-    {
-        File("u/klein.txt", "1");
-        File("u/gross/x.bin", new string('x', 5000));
-        File("u/gross/tief/y.bin", new string('y', 5000));
-        var (entries, total, incomplete) = FileOperations.Usage(Path.Combine(_root, "u"), TimeSpan.FromSeconds(10), default);
-        Assert.False(incomplete);
-        Assert.Equal(10001, total);
-        Assert.Equal("gross", entries[0].Name);
-        Assert.Equal(10000, entries[0].Size);
-    }
-
-    [Fact]
     public void PropertiesCountContent()
     {
         File("p/a.txt", "12345");

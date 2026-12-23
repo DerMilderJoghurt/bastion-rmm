@@ -153,37 +153,6 @@ public static class FileOperations
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    /// <summary>Speicheranalyse: Größe jedes Eintrags im Ordner (Unterordner rekursiv), größte zuerst.</summary>
-    public static (List<FileEntry> Entries, long Total, bool Incomplete) Usage(string dir, TimeSpan budget, CancellationToken ct)
-    {
-        var info = new DirectoryInfo(dir);
-        if (!info.Exists) throw new IOException("Ordner nicht gefunden.");
-        var watch = Stopwatch.StartNew();
-        var incomplete = false;
-        var result = new List<FileEntry>();
-        foreach (var e in info.EnumerateFileSystemInfos("*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0 }))
-        {
-            ct.ThrowIfCancellationRequested();
-            var hidden = (e.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0 || e.Name.StartsWith('.');
-            if (e is FileInfo f)
-            {
-                result.Add(new FileEntry(f.Name, false, f.Length, f.LastWriteTimeUtc, hidden));
-                continue;
-            }
-            long size = 0;
-            if ((e.Attributes & FileAttributes.ReparsePoint) == 0 && !incomplete)
-            {
-                foreach (var file in ((DirectoryInfo)e).EnumerateFiles("*", Walk))
-                {
-                    try { size += file.Length; } catch (Exception) { }
-                    if (watch.Elapsed > budget) { incomplete = true; break; }
-                }
-            }
-            result.Add(new FileEntry(e.Name, true, size, e.LastWriteTimeUtc, hidden));
-        }
-        return (result.OrderByDescending(e => e.Size).ToList(), result.Sum(e => e.Size), incomplete);
-    }
-
     public static FileProperties Properties(string path, TimeSpan budget, CancellationToken ct, bool computeSize = true)
     {
         FileSystemInfo info = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);

@@ -114,7 +114,17 @@ Die Agents laden RustDesk direkt aus den Releases des Herstellers und vergleiche
 
 ### Remote-Shell, Dateibrowser, Ereignisanzeige und Registrierung
 
-Alles öffnet sich von der Geräteseite („Shell starten“ bzw. „Dateien“) in einem eigenen Fenster. Für Fernwartung, Shells, Dateien, Ereignisanzeige, Registrierungs-Editor, Netzwerkscan und „URL im Agentennetz“ stellt jeder Benutzer unter „Mein Konto“ ein, ob sie in einem Fenster, einem Tab oder als Overlay auf der Seite aufgehen (`wwwroot/js/overlay.js`). Shell und Dateibrowser laufen über dasselbe Relay wie die Fernwartung, der Agent-Dienst bedient sie selbst. Die Shell ist ein echtes Terminal: unter Windows eine Pseudo-Konsole (ConPTY, ab Windows 10 1809 / Server 2019), unter Linux/macOS über das Werkzeug `script`, im Browser xterm.js (MIT-Lizenz, liegt unter `wwwroot/lib/xterm`). Unter Windows läuft sie als SYSTEM oder, über das Zahnrad, als angemeldeter Benutzer einer Sitzung. Der Server prüft beim Dateibrowser jede Anfrage: ohne „Dateien bearbeiten“ gehen nur Auflisten und Herunterladen durch, schreibende Aktionen und Downloads landen im Protokoll. Ereignisanzeige und Registrierungs-Editor (nur Windows) holen ihre Daten über `RunAction`; Änderungen an der Registrierung brauchen ein eigenes Recht und werden protokolliert. Der Dateibrowser kopiert, verschiebt und packt direkt auf dem Gerät (Rechtsklick-Menü, Mehrfachauswahl, Speicheranalyse, Eigenschaften).
+Alles öffnet sich von der Geräteseite („Shell starten“ bzw. „Dateien“) in einem eigenen Fenster. Für Fernwartung, Shells, Dateien, Ereignisanzeige, Registrierungs-Editor, Netzwerkscan und „URL im Agentennetz“ stellt jeder Benutzer unter „Mein Konto“ ein, ob sie in einem Fenster, einem Tab oder als Overlay auf der Seite aufgehen (`wwwroot/js/overlay.js`). Shell und Dateibrowser laufen über dasselbe Relay wie die Fernwartung, der Agent-Dienst bedient sie selbst. Die Shell ist ein echtes Terminal: unter Windows eine Pseudo-Konsole (ConPTY, ab Windows 10 1809 / Server 2019), unter Linux/macOS über das Werkzeug `script`, im Browser xterm.js (MIT-Lizenz, liegt unter `wwwroot/lib/xterm`). Unter Windows läuft sie als SYSTEM oder, über das Zahnrad, als angemeldeter Benutzer einer Sitzung. Der Server prüft beim Dateibrowser jede Anfrage: ohne „Dateien bearbeiten“ gehen nur Auflisten und Herunterladen durch, schreibende Aktionen und Downloads landen im Protokoll. Ereignisanzeige und Registrierungs-Editor (nur Windows) holen ihre Daten über `RunAction`; Änderungen an der Registrierung brauchen ein eigenes Recht und werden protokolliert. Der Dateibrowser kopiert, verschiebt und packt direkt auf dem Gerät (Rechtsklick-Menü, Mehrfachauswahl, Eigenschaften).
+
+Er beginnt mit einer Übersicht der Laufwerke. Ab Agent 0.66.0 gibt es dazu:
+
+- **Speicheranalyse** (`Channels/SpaceAnalysis.cs`): Der Agent geht den Ordner einmal durch und merkt sich die Größen, solange der Dateibrowser offen ist. Verknüpfungen und andere eingehängte Dateisysteme zählt er nicht mit.
+- **Dateisuche** (`Channels/FileSearcher.cs`): auf NTFS liest der Agent das Verzeichnis des Laufwerks direkt (`Platform/NtfsNames.cs`), sonst geht er die Ordner durch. Einen dauerhaften Index gibt es nicht. Beide Aktionen lesen nur, die Suche steht im Protokoll.
+- **Aufräumen** (`Channels/DiskCleanup.cs`): löscht an festen Orten temporäre Dateien, Papierkörbe und Reste von Updates. Der Server nennt nur die Art, nie einen Pfad, und braucht dafür das Recht „Dateien bearbeiten“.
+
+### Firewall
+
+Der Reiter „Firewall“ zeigt Zustand und Regeln (ab Agent 0.66.0): unter Windows je Profil, unter Linux mit ufw oder firewalld, auf dem Mac die Programm-Firewall. Der Stand kommt mit jeder Inventarisierung und bleibt sichtbar, wenn das Gerät offline ist. Ansehen und Ändern sind eigene Rechte, jede Änderung steht im Protokoll. Nach einer Änderung baut der Agent eine neue Verbindung zum Server auf. Gelingt das nicht, nimmt er die Änderung zurück (`Actions/FirewallActions.cs`). Was eine Gruppenrichtlinie oder MDM vorgibt, lässt sich nur ansehen.
 
 ### URL im Agentennetz öffnen
 
@@ -142,7 +152,7 @@ Router mit TR-064 lassen sich auch steuern (`NetworkDevices/RouterControl.cs`, i
 
 ### Agent-Fenster
 
-Unter Einstellungen → „Agent-Oberfläche“ schaltet man ein Fenster für die Benutzer am Gerät ein, für Windows x64, Mac und Linux mit grafischer Oberfläche (Standard: aus). Es gibt Regeln global, je Kunde, je Standort, je Gerät (Menü „…“) und über Zuweisungen. Die genauere gewinnt: Gerät, Zuweisung, Standort, Kunde, global. Server und Terminalserver haben je einen eigenen Schalter. Der Agent-Dienst startet dafür `bastion-connect panel` in jeder angemeldeten Sitzung. Das Fenster fragt den Dienst über die Pipe `bastion-agent-ui` und läuft nur mit den Rechten des Benutzers. Was sichtbar und erlaubt ist, prüft der Dienst bei jeder Anfrage (`src/Bastion.Agent/Interface`). Ist auf dem PC auch Bastion Connect installiert, hält es sich zurück. Auf dem Mac ist es dasselbe Programm mit Symbol in der Menüleiste, unter Linux mit Symbol im Infobereich. Beide fragen den Dienst über einen Unix-Socket (`ui.sock`). Zeigt ein Linux-Desktop keine Symbole, zum Beispiel GNOME ohne Erweiterung, öffnet „Bastion Agent“ im Startmenü das Fenster.
+Unter Einstellungen → „Agent-Oberfläche“ schaltet man ein Fenster für die Benutzer am Gerät ein, für Windows x64, Mac und Linux mit grafischer Oberfläche (Standard: aus). Es gibt Regeln global, je Kunde, je Standort, je Gerät (Menü „…“) und über Zuweisungen. Die genauere gewinnt: Gerät, Zuweisung, Standort, Kunde, global. Server und Terminalserver haben je einen eigenen Schalter. Der Agent-Dienst startet dafür `bastion-connect panel` in jeder angemeldeten Sitzung. Das Fenster fragt den Dienst über die Pipe `bastion-agent-ui` und läuft nur mit den Rechten des Benutzers. Was sichtbar und erlaubt ist, prüft der Dienst bei jeder Anfrage (`src/Bastion.Agent/Interface`). Ist auf dem PC auch Bastion Connect installiert, hält es sich zurück. Auf dem Mac ist es dasselbe Programm mit Symbol in der Menüleiste, unter Linux mit Symbol im Infobereich. Beide fragen den Dienst über einen Unix-Socket (`ui.sock`). Zeigt ein Linux-Desktop keine Symbole, zum Beispiel GNOME ohne Erweiterung, öffnet „Bastion Agent“ im Startmenü das Fenster. Die Dateisuche (ab Agent 0.66.0, `panel_search.go`) läuft im Fenster selbst, nicht im Dienst, und findet deshalb nur, was der Benutzer auch sonst öffnen darf.
 
 ### Aktionen auf der Geräteseite
 
@@ -304,6 +314,8 @@ BASTION_DATA_DIR=/tmp/bastion-agent dotnet run --project src/Bastion.Agent -- \
 # Tests
 dotnet test
 ```
+
+`scripts/test-agent-update.sh` prüft unter Linux, ob sich veröffentlichte ältere Agents am Server aus diesem Stand noch selbst aktualisieren. GitHub führt das bei jedem Build aus, bevor das Image entsteht.
 
 Neue Datenbank-Migration:
 

@@ -81,13 +81,22 @@ public sealed partial class InstallJobs(ILogger logger)
             var verb = job.Op switch { "appupgrade" => "upgrade", "appuninstall" => "uninstall", _ => "install" };
             var (cmd, error) = await AppManagers.CommandAsync(package, verb, job.Version, job.RunAs == "user", job.Extra);
             if (cmd is null) { Done(job, false, null, error); return; }
-            Append(job, $"[start] {cmd.Display} runAs={(job.RunAs == "user" ? "Benutzer" : "System")}\n");
-            int code;
-            if (job.RunAs == "user" && OperatingSystem.IsWindows()) code = await RunAsUserAsync(job, cmd);
-            else code = await RunProcessAsync(job, cmd);
-            var ok = cmd.IsOk(code);
-            Append(job, $"[ende] Exit-Code {code}\n");
-            Done(job, ok, code, ok ? null : $"{cmd.Tool} meldet {code}: {LastLine(job)}");
+            async Task<int> Run(PackageCommand command, bool asUser)
+            {
+                job.Output.Line($"[start] {command.Display} runAs={(asUser ? "Benutzer" : "System")}");
+                var exit = asUser && OperatingSystem.IsWindows() ? await RunAsUserAsync(job.Output, command) : await RunProcessAsync(job, command);
+                job.Output.Line($"[ende] Exit-Code {exit}");
+                return exit;
+            }
+            if (verb == "upgrade" && cmd.Tool == "winget")
+            {
+                var result = await AppManagers.UpgradeWingetAsync(package, cmd, job.RunAs == "user", Run, job.Output.Line);
+                Done(job, result.Error is null, result.Code, result.Error);
+                return;
+            }
+            var code = await Run(cmd, job.RunAs == "user");
+            var failure = AppManagers.Failure(cmd, code, LastLine(job));
+            Done(job, failure is null, code, failure);
         }
         catch (Exception ex)
         {
@@ -145,7 +154,7 @@ public sealed partial class InstallJobs(ILogger logger)
 
     /// <summary>winget als angemeldeter Benutzer in dessen Sitzung (Pseudo-Konsole, Ausgabe ohne Steuerzeichen).</summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    private async Task<int> RunAsUserAsync(Job job, PackageCommand cmd)
+    internal static async Task<int> RunAsUserAsync(OutputLog output, PackageCommand cmd)
     {
         var session = Remote.Windows.Native.WTSGetActiveConsoleSessionId();
         if (session == Remote.Windows.Native.NoConsoleSession) throw new InvalidOperationException("Es ist niemand am Bildschirm angemeldet.");
@@ -154,7 +163,7 @@ public sealed partial class InstallJobs(ILogger logger)
         var buffer = new byte[8192];
         var pump = Task.Run(async () =>
         {
-            try { int n; while ((n = await term.Output.ReadAsync(buffer)) > 0) Append(job, Encoding.UTF8.GetString(buffer, 0, n)); }
+            try { int n; while ((n = await term.Output.ReadAsync(buffer)) > 0) output.Add(Encoding.UTF8.GetString(buffer, 0, n)); }
             catch (IOException) { }
         });
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(60));

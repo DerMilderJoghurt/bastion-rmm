@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Text.Json;
+using Bastion.Agent.Platform;
 using Bastion.Shared.Contracts;
 
 namespace Bastion.Agent.Channels;
@@ -13,8 +14,10 @@ public sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> log
 {
     public const long MaxUpload = 4L * 1024 * 1024 * 1024;
     private const string UploadSuffix = ".bastion-upload";
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
+    /// <summary>Letzte Speicheranalyse dieser Sitzung.</summary>
+    private volatile SpaceAnalysis? _analysis;
     private readonly ConcurrentDictionary<uint, CancellationTokenSource> _downloads = new();
     private readonly Dictionary<uint, Upload> _uploads = new();
 
@@ -70,7 +73,8 @@ public sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> log
             switch (r.Op)
             {
                 case RemoteFilesProtocol.OpRoots:
-                    await ReplyAsync(new FileResponse(r.Id, true, Entries: Roots()), ct);
+                    var drives = Drives();
+                    await ReplyAsync(new FileResponse(r.Id, true, Entries: drives.Select(d => new FileEntry(d.Name, true, d.TotalBytes, null)).ToList(), Drives: drives), ct);
                     break;
                 case RemoteFilesProtocol.OpHome:
                     var home = UserDesktop();
@@ -104,9 +108,16 @@ public sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> log
                 case RemoteFilesProtocol.OpDelete:
                     var target = Full(r.Path);
                     if (Path.GetPathRoot(target) == target) throw new InvalidOperationException("Ein Laufwerk lässt sich nicht löschen.");
-                    if (Directory.Exists(target)) Directory.Delete(target, recursive: true); else File.Delete(target);
-                    logger.LogInformation("Dateibrowser: gelöscht {Path}", target);
-                    await ReplyAsync(new FileResponse(r.Id, true), ct);
+                    Background(r.Id, ct, _ =>
+                    {
+                        var analysis = _analysis;
+                        var size = analysis?.SizeOf(target) ?? 0;
+                        try { if (Directory.Exists(target)) Directory.Delete(target, recursive: true); else File.Delete(target); }
+                        catch { _analysis = null; throw; } // vielleicht fehlt schon ein Teil
+                        analysis?.Removed(target, size);
+                        logger.LogInformation("Dateibrowser: gelöscht {Path}", target);
+                        return new FileResponse(r.Id, true);
+                    });
                     break;
                 case RemoteFilesProtocol.OpCopy or RemoteFilesProtocol.OpMove:
                 {
@@ -154,9 +165,42 @@ public sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> log
                     var usageDir = Full(r.Path);
                     Background(r.Id, ct, token =>
                     {
-                        var (entries, total, incomplete) = FileOperations.Usage(usageDir, TimeSpan.FromMinutes(2), token);
-                        return new FileResponse(r.Id, true, incomplete ? "Abgebrochen nach 2 Minuten, Werte unvollständig." : null,
-                            Path: usageDir, Entries: entries, Size: total);
+                        var analysis = _analysis;
+                        if (r.Refresh || analysis?.Show(usageDir) is not { } shown)
+                        {
+                            analysis = SpaceAnalysis.Run(usageDir, TimeSpan.FromMinutes(30),
+                                (scan, size) => Progress(new FileResponse(r.Id, true, Path: usageDir, Size: size, Done: false, Scan: scan), token), token);
+                            shown = analysis.Show(usageDir)!.Value;
+                            _analysis = analysis;
+                        }
+                        return new FileResponse(r.Id, true, analysis!.Incomplete ? "Nach 30 Minuten beendet, Werte unvollständig." : null,
+                            Path: usageDir, Entries: shown.Entries, Size: shown.Total, Scan: shown.Scan);
+                    });
+                    break;
+                }
+                case RemoteFilesProtocol.OpSearch:
+                {
+                    var search = r.Search ?? new FileSearch();
+                    var roots = r.Path is null ? Drives().Select(d => d.Name).ToList() : [Full(r.Path)];
+                    Background(r.Id, ct, token =>
+                    {
+                        var scan = new FileSearcher(search, (hits, at) => Progress(new FileResponse(r.Id, true, Entries: hits, Done: false, Scan: at), token), token).Run(roots);
+                        return new FileResponse(r.Id, true, Scan: scan);
+                    });
+                    break;
+                }
+                case RemoteFilesProtocol.OpCleanup:
+                    Background(r.Id, ct, token => new FileResponse(r.Id, true, Cleanup: DiskCleanup.Measure(token)));
+                    break;
+                case RemoteFilesProtocol.OpCleanupRun:
+                {
+                    var areas = r.Paths ?? [];
+                    Background(r.Id, ct, token =>
+                    {
+                        _analysis = null;
+                        var done = DiskCleanup.Run(areas, key => Progress(new FileResponse(r.Id, true, Path: key, Done: false), token), token);
+                        logger.LogInformation("Dateibrowser: aufgeräumt {Areas}, {Size} Bytes frei", string.Join(", ", areas), done.Sum(d => d.Size ?? 0));
+                        return new FileResponse(r.Id, true, Cleanup: done);
                     });
                     break;
                 }
@@ -202,6 +246,8 @@ public sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> log
         return list;
     }
 
+    private void Progress(FileResponse response, CancellationToken ct) => ReplyAsync(response, ct).GetAwaiter().GetResult();
+
     /// <summary>Länger laufende Aufgaben im Hintergrund, damit der Dateibrowser weiter bedienbar bleibt. Abbrechbar wie Downloads.</summary>
     private void Background(uint id, CancellationToken ct, Func<CancellationToken, FileResponse> work)
     {
@@ -211,7 +257,7 @@ public sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> log
         {
             try { await ReplyAsync(work(cts.Token), ct); }
             catch (OperationCanceledException) { }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NotSupportedException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NotSupportedException or System.ComponentModel.Win32Exception)
             {
                 try { await ReplyAsync(new FileResponse(id, false, ex.Message), ct); } catch (Exception) { }
             }
@@ -329,12 +375,27 @@ public sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> log
         return (Directory.Exists(home) ? home : "/tmp", "");
     }
 
-    private static List<FileEntry> Roots()
+    /// <summary>Laufwerke, in denen der Dateibrowser anfangen kann. Partitionen ohne Buchstaben gehören nicht dazu.</summary>
+    internal static List<DriveDto> Drives()
     {
-        if (!OperatingSystem.IsWindows()) return [new FileEntry("/", true, 0, null)];
-        return DriveInfo.GetDrives().Where(d => d.IsReady && d.DriveType is DriveType.Fixed or DriveType.Removable)
-            .Select(d => new FileEntry(d.Name, true, d.TotalSize, null)).ToList();
+        if (!OperatingSystem.IsWindows())
+        {
+            var mounted = DriveCollector.Collect().OrderBy(d => d.Name, StringComparer.Ordinal).ToList();
+            if (mounted.All(d => d.Name != "/")) mounted.Insert(0, Describe(new DriveInfo("/"), true));
+            return mounted;
+        }
+        var system = Path.GetPathRoot(Environment.SystemDirectory);
+        var result = new List<DriveDto>();
+        foreach (var d in DriveInfo.GetDrives())
+        {
+            try { if (d.DriveType is DriveType.Fixed or DriveType.Removable && d.IsReady) result.Add(Describe(d, d.Name.Equals(system, StringComparison.OrdinalIgnoreCase))); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return result;
     }
+
+    private static DriveDto Describe(DriveInfo d, bool system)
+        => new(d.Name, OperatingSystem.IsWindows() ? d.VolumeLabel : null, d.DriveFormat, d.TotalSize, d.AvailableFreeSpace, system, Kind: d.DriveType == DriveType.Removable ? "removable" : null);
 
     private static List<FileEntry> List(string dir)
     {

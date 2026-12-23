@@ -45,6 +45,9 @@ public static partial class AppManagers
         return File.Exists(exe) ? exe : null;
     }
 
+    /// <summary>Updates, die winget zeigt, aber nicht einspielen kann.</summary>
+    internal static UpdateNotes Notes { get; } = new(Path.Combine(AgentPaths.DefaultDataDirectory(), "winget-notes.json"));
+
     public static async Task<(List<AppVersionDto> Apps, List<string> Managers)> ScanAsync(ILogger logger)
     {
         if (!OperatingSystem.IsWindows()) return (await UnixPackages.ScanAsync(), UnixPackages.Managers());
@@ -54,7 +57,7 @@ public static partial class AppManagers
         {
             managers.Add("winget");
             var (code, output) = await RunAsync(winget, ["list", "--accept-source-agreements", "--disable-interactivity"], TimeSpan.FromMinutes(5));
-            if (code == 0 || output.Contains("---")) apps.AddRange(ParseWingetTable(output).Where(a => a.Source == "winget"));
+            if (code == 0 || output.Contains("---")) apps.AddRange(Notes.Apply(ParseWingetTable(output).Where(a => a.Source == "winget")));
             else logger.LogInformation("winget list meldet {Code}", code);
         }
         if (ChocoPath() is { } choco)
@@ -208,10 +211,37 @@ public static partial class AppManagers
     {
         var (cmd, error) = await CommandAsync(id, verb, null, false);
         if (cmd is null) return error;
-        log?.Line($"[start] {cmd.Display}");
-        var (code, output) = await RunAsync(cmd.File, cmd.Args, TimeSpan.FromMinutes(30), cmd.Env, log);
-        log?.Line($"[ende] Exit-Code {code}");
-        return cmd.IsOk(code) ? null : $"{cmd.Tool} meldet {code}: {LastLine(output)}";
+        var output = "";
+        async Task<int> Run(PackageCommand command, bool asUser)
+        {
+            log?.Line($"[start] {command.Display}{(asUser ? " runAs=Benutzer" : "")}");
+            int code;
+            if (asUser && OperatingSystem.IsWindows())
+            {
+                var user = log ?? new OutputLog();
+                code = await InstallJobs.RunAsUserAsync(user, command);
+                output = user.ToString();
+            }
+            else (code, output) = await RunAsync(command.File, command.Args, TimeSpan.FromMinutes(30), command.Env, log);
+            log?.Line($"[ende] Exit-Code {code}");
+            return code;
+        }
+        if (verb == "upgrade" && cmd.Tool == "winget") return (await UpgradeWingetAsync(id, cmd, false, Run, line => log?.Line(line))).Error;
+        var exit = await Run(cmd, false);
+        return Failure(cmd, exit, LastLine(output));
+    }
+
+    /// <summary>Fehlermeldung zu einem Exit-Code, null = in Ordnung.</summary>
+    internal static string? Failure(PackageCommand cmd, int code, string lastLine)
+        => cmd.IsOk(code) ? null : (cmd.Tool == "winget" ? WingetUpgrade.Explain(code) : null) ?? $"{cmd.Tool} meldet {code}: {lastLine}";
+
+    /// <summary>Aktualisiert mit winget und merkt sich, wenn es dafür auf keinem Weg ein Update gibt.</summary>
+    internal static async Task<WingetUpgrade.Result> UpgradeWingetAsync(string id, PackageCommand cmd, bool asUser, Func<PackageCommand, bool, Task<int>> run, Action<string> note)
+    {
+        var result = await WingetUpgrade.RunAsync(cmd, asUser, run, note);
+        // Eine von Hand gewählte Version sagt nichts darüber, ob sich das Programm sonst aktualisieren lässt.
+        if (result.Elsewhere && !cmd.Args.Contains("--version")) Notes.Add(id[(id.IndexOf(':') + 1)..]);
+        return result;
     }
 
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9.+:~_-]{0,63}$")] private static partial Regex VersionPattern();
@@ -237,9 +267,9 @@ public static partial class AppManagers
             string[] args = verb == "uninstall"
                 ? ["uninstall", "--id", package, "--exact", "--silent", "--accept-source-agreements", "--disable-interactivity"]
                 : WingetInstall(verb, package, ver, user, more);
-            // 0 = ok; 0x8A15002B = kein Update nötig; 0x8A15010D/0x8A150109 = Neustart nötig.
+            // 0 = ok; 0x8A150109/0x8A15010B = fertig nach einem Neustart; 0x8A15002B beim Installieren = schon auf dem neuesten Stand.
             return (new PackageCommand(user ? "winget" : winget, args, "winget",
-                c => c is 0 or unchecked((int)0x8A15002B) or unchecked((int)0x8A15010D) or unchecked((int)0x8A150109)), null);
+                c => c is 0 or unchecked((int)0x8A150109) or unchecked((int)0x8A15010B) || verb == "install" && c == WingetUpgrade.NotApplicable), null);
         }
         if (manager == "choco")
         {

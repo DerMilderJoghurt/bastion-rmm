@@ -3,6 +3,33 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.68.0] - 2026-12-23
+
+Agent-Version: 0.66.0, Bastion Connect: 1.8.0
+
+### Neu
+- **Laufwerke im Dateibrowser**: Er beginnt jetzt mit einer Übersicht aller Laufwerke als Karten, mit Belegung, freiem Platz und Dateisystem. „Laufwerke“ oben links führt immer dorthin zurück.
+- **Speicheranalyse** in jedem Ordner und auf jeder Laufwerkskarte. Der Agent zählt einmal, danach geht es ohne Warten in die Unterordner. Während er zählt, siehst du den Fortschritt und kannst abbrechen. Das frühere Limit von 2 Minuten gibt es nicht mehr.
+- **Dateisuche** über alle Laufwerke oder nur im aktuellen Ordner, mit Filtern für Größe, Datum und Dateityp, zum Beispiel alle Videos über 1 GB. Treffer erscheinen laufend. Auf Windows-Laufwerken mit NTFS liest der Agent das Dateiverzeichnis direkt, das ist deutlich schneller.
+- **Aus Analyse und Suche heraus** löschen, herunterladen und den Ordner öffnen.
+- **Aufräumen**: Zeigt, wie viel Platz temporäre Dateien, Papierkorb und Reste von Updates belegen, und löscht nach einer Rückfrage, was du auswählst. Temporäre Dateien erst, wenn sie älter als 7 Tage sind. Dafür braucht es das Recht „Dateien bearbeiten“.
+- **Reiter „Firewall“** am Gerät: Unter Windows siehst und schaltest du die Firewall für Domäne, Privat und Öffentlich und kannst eingehende und ausgehende Regeln ansehen, anlegen, ändern, schalten und löschen. Unter Linux geht das mit ufw und firewalld, auf dem Mac mit der Firewall des Systems, jeweils soweit das System es zulässt. Ohne bekannte Firewall fehlt der Reiter.
+- **Firewall offline und live**: Jede Inventarisierung speichert den Stand, er bleibt sichtbar, wenn das Gerät offline ist. „Live abfragen“ holt ihn sofort.
+- **Schutz vor dem Aussperren**: Nach jeder Änderung an der Firewall prüft der Agent, ob er den Server noch erreicht, und nimmt sie sonst zurück. Was eine Gruppenrichtlinie oder die Geräteverwaltung vorgibt, ist gekennzeichnet und gesperrt.
+- **Rechte „Firewall ansehen“ und „Firewall ändern“**: Nach dem Update hat sie nur der Vollzugriff. Jede Änderung steht im Activity Feed.
+- **Dateisuche im Agent-Fenster**: Benutzer finden Dateien nach dem Namen und öffnen den Ordner dazu. Die Suche läuft mit ihren eigenen Rechten, Dateien aus Ordnern anderer Benutzer tauchen nicht auf. Der Bereich ist in bestehenden Regeln aus und lässt sich unter Einstellungen → „Agent-Oberfläche“ einschalten.
+- **Automatischer Test mit alten Agents**: Vor jedem neuen Image prüft GitHub, ob sich veröffentlichte Agents ab 0.57.0 am neuen Server anmelden und selbst aktualisieren.
+
+### Geändert
+- Software-Updates zählen Programme nicht mehr mit, die winget zwar anzeigt, aber nicht einspielen kann. Sie stehen im Dialog „Software installieren“ unter „Nicht über Winget“ mit dem Grund. Erscheint eine neuere Version, zählt das Update wieder.
+- Dateigrößen im Dateibrowser stehen mit Komma und ab 1.024 GB in TB.
+
+### Behoben
+- **Winget-Updates**, die mit „No applicable upgrade found“ oder „No installed package found“ endeten: Bastion suchte nur nach maschinenweiten Installationen. Jetzt folgt ein Versuch ohne diese Einschränkung und danach einer im Konto des angemeldeten Benutzers.
+- Bei Fehlern von winget steht eine Erklärung auf Deutsch statt der Fehlernummer.
+- Ein Update, das winget gar nicht eingespielt hatte, meldete Bastion als erfolgreich.
+- Das Server-Image enthält jetzt auch Sicherheitsupdates von Ubuntu, die im Basis-Image noch fehlen, zurzeit für Perl.
+
 ## [0.67.0] - 2026-12-23
 
 Agent-Version: 0.65.0, Bastion Connect: 1.7.0

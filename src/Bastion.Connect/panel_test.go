@@ -25,9 +25,10 @@ func (h *fakeHost) invalidate()              {}
 func (h *fakeHost) post(f func())            { h.posts <- f }
 func (h *fakeHost) copyText(s string) bool   { h.copied = s; return true }
 func (h *fakeHost) launch(tool string) error { h.launched = tool; return nil }
+func (h *fakeHost) reveal(path string) error { h.launched = path; return nil }
 func (h *fakeHost) saveLook(bool, bool)      {}
 
-const sampleState = `{"quit":false,"program":"x","sections":["device","hardware","software","tools","updates","remote","vpn"],"canInstall":true,"company":"Beispiel GmbH","color":"","version":"0.53.0",
+const sampleState = `{"quit":false,"program":"x","sections":["device","hardware","software","search","tools","updates","remote","vpn"],"canInstall":true,"company":"Beispiel GmbH","color":"","version":"0.53.0",
 "host":"PC-01","online":true,"inventory":"2026-01-05T08:10:00Z","updates":{"scanned":"2026-01-05T07:00:00Z","pending":2,"job":null,"progress":0,"error":null,"reboot":true},
 "remote":[{"id":"a","user":"techniker","since":"2026-01-05T09:12:00Z"}]}`
 

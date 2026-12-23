@@ -31,6 +31,7 @@ public static class SnapshotStore
                 AgentActions.DockerList => List<ContainerDto>(json, 2000),
                 AgentActions.ProxmoxList => List<PveGuestDto>(json, 5000),
                 // Laufende Installationen mit ihrer Ausgabe gehören nicht in den gespeicherten Stand.
+                AgentActions.Firewall => FirewallDto.Unpack(json)?.ToJson(),
                 AgentActions.Updates => Write(Read<UpdateStateDto>(json) with { Installs = null }),
                 _ => null,
             };

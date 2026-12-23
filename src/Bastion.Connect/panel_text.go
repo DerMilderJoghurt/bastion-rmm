@@ -42,8 +42,12 @@ var english = map[string]string{
 	"Dazu fehlt die Verbindung zum Server.": "There is no connection to the server.", "Es läuft gerade schon etwas. Bitte kurz warten.": "Something is already running. Please wait a moment.",
 	"Bitte eine Minute warten.": "Please wait a minute.", "Das ist hier nicht erlaubt.": "This is not allowed here.", "Das hat sich schon erledigt.": "This is already done.",
 	"Inventarisierung gestartet.": "Inventory started.", "Suche gestartet.": "Check started.", "Installation gestartet.": "Installation started.", "frei von": "free of", "Netzwerkkarten": "Network adapters",
-	"hier als": "here as",
-	"Aktiv":    "Active", "Nicht verbunden": "Not connected", "Agent-Fenster öffnen": "Open agent window",
+	"hier als":   "here as",
+	"Dateisuche": "File search", "Name oder Teil davon, zum Beispiel rechnung oder *.pdf": "Name or part of it, for example invoice or *.pdf", "Mehr als %d Treffer": "More than %d results",
+	"Sucht … %d Treffer": "Searching … %d results", "%d Treffer": "%d results", "Dateien auf diesem Computer finden": "Find files on this computer",
+	"Gesucht wird auf allen Laufwerken nach dem Namen, mindestens zwei Zeichen. Sie sehen nur, worauf Sie selbst Zugriff haben.": "Searches all drives by name, at least two characters. You only see what you can access yourself.",
+	"Ein Klick zeigt die Datei in ihrem Ordner.": "Click a file to show it in its folder.", "Der Ordner ließ sich nicht öffnen.": "The folder could not be opened.", "Ordner": "Folder",
+	"Aktiv": "Active", "Nicht verbunden": "Not connected", "Agent-Fenster öffnen": "Open agent window",
 }
 
 func (p *Panel) t(text string) string {

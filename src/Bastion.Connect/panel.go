@@ -29,6 +29,7 @@ type panelHost interface {
 	post(func()) // auf dem Fensterthread ausführen
 	copyText(string) bool
 	launch(tool string) error
+	reveal(path string) error // im Dateimanager zeigen
 	saveLook(english, light bool)
 }
 
@@ -112,6 +113,8 @@ type Panel struct {
 	look             palette
 	search           map[string]string // je Bereich
 	typing           bool
+	files            fileSearch
+	places           func() (roots []string, skip func(path string) bool)
 	history          string // Filter im Verlauf: "", ok, failed
 	confirm          bool
 	toast            string
@@ -131,7 +134,7 @@ type Panel struct {
 }
 
 func newPanel(host panelHost, client *agentClient) *Panel {
-	return &Panel{mac: runtime.GOOS == "darwin", linux: runtime.GOOS == "linux", tools: platformTools(), host: host, client: client, section: "device", search: map[string]string{}, scroll: map[string]float64{}, look: look(false, "")}
+	return &Panel{places: searchRoots, mac: runtime.GOOS == "darwin", linux: runtime.GOOS == "linux", tools: platformTools(), host: host, client: client, section: "device", search: map[string]string{}, scroll: map[string]float64{}, look: look(false, "")}
 }
 
 // ---- Bedienung ----
@@ -195,6 +198,7 @@ func (p *Panel) typed(r rune) {
 	}
 	p.search[p.section] += string(r)
 	p.scroll[p.section] = 0
+	p.searchChanged()
 	p.host.invalidate()
 }
 
@@ -202,11 +206,14 @@ func (p *Panel) backspace() {
 	if s := []rune(p.search[p.section]); p.typing && len(s) > 0 {
 		p.search[p.section] = string(s[:len(s)-1])
 		p.scroll[p.section] = 0
+		p.searchChanged()
 		p.host.invalidate()
 	}
 }
 
-func (p *Panel) searching() bool { return p.section == "software" || p.section == "updates" }
+func (p *Panel) searching() bool {
+	return p.section == "software" || p.section == "updates" || p.section == "search"
+}
 
 func (p *Panel) focusSearch() {
 	if p.searching() {
@@ -240,7 +247,7 @@ func (p *Panel) enter() {
 }
 
 func (p *Panel) open(section string) {
-	p.section, p.confirm, p.typing = section, false, false
+	p.section, p.confirm, p.typing = section, false, section == "search"
 	p.scroll[section] = 0
 	p.host.invalidate()
 	go p.load(section, false)
@@ -545,7 +552,7 @@ func (p *Panel) sectionTitle(section string) string {
 	if p.mac && section == "updates" {
 		return "macOS-Updates"
 	}
-	return map[string]string{"device": "Ihr Gerät", "hardware": "Hardware", "software": "Software", "tools": "Tools", "updates": "Windows Updates", "remote": "Fernwartung", "vpn": "VPN"}[section]
+	return map[string]string{"device": "Ihr Gerät", "hardware": "Hardware", "software": "Software", "search": "Dateisuche", "tools": "Tools", "updates": "Windows Updates", "remote": "Fernwartung", "vpn": "VPN"}[section]
 }
 
 func (p *Panel) sidebar(sections []string) {
@@ -632,6 +639,8 @@ func (p *Panel) body(x, y, w float64) (end float64) {
 		return p.hardwareBody(x, y, w)
 	case "software":
 		return p.softwareBody(x, y, w)
+	case "search":
+		return p.searchBody(x, y, w)
 	case "tools":
 		return p.toolsBody(x, y, w)
 	case "updates":
@@ -832,7 +841,7 @@ func (p *Panel) searchBox(hint string, x, y, w float64) {
 		p.c.box(p.look.brandText, x+35+p.c.width(shown, false, 13), y+9, 1.5, 16, 0)
 	}
 	if text != "" {
-		p.click("search-clear", x+w-32, y+3, 28, 28, func() { p.search[p.section] = "" })
+		p.click("search-clear", x+w-32, y+3, 28, 28, func() { p.search[p.section] = ""; p.scroll[p.section] = 0; p.searchChanged() })
 		p.c.glyph("close", x+w-26, y+9, 16, p.look.muted)
 	}
 }

@@ -152,7 +152,9 @@ public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTra
             if (image is not null) logo = Convert.ToBase64String(image);
         }
         var company = CompanyData.Parse(customer?.CompanyJson);
-        return new AgentInterfaceDto(on, rule.Sections, rule.AllowsUpdates(agent), company.LegalName is { Length: > 0 } legal ? legal : customer?.Name ?? "", company.BrandColor, logo,
+        // Ältere Agents kennen die Dateisuche nicht und zeigten einen leeren Bereich.
+        IReadOnlyList<string> sections = AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.StorageMinVersion) ? rule.Sections : [.. rule.Sections.Where(s => s != InterfaceSections.Search)];
+        return new AgentInterfaceDto(on, sections, rule.AllowsUpdates(agent), company.LegalName is { Length: > 0 } legal ? legal : customer?.Name ?? "", company.BrandColor, logo,
             DeviceOverview.PublicIpOf(agent.LastRemoteIp) ?? agent.PublicIp);
     }
 

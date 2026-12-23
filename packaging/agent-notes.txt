@@ -1,3 +1,3 @@
-Nach einer Neuinstallation des Agents bekommt das Gerät seinen bisherigen Eintrag in Bastion zurück.
-Beim Deinstallieren am Gerät bleiben dafür nur die alten Zugangsdaten zurück, lesbar nur für Administratoren.
-Symbol in der Programmliste von Windows und Rückfrage vor dem Deinstallieren.
+Dateibrowser: Übersicht der Laufwerke, Speicheranalyse ohne Zeitlimit, Dateisuche über alle Laufwerke und Aufräumen.
+Firewall: Zustand und Regeln ansehen, anlegen und schalten. Sperrt eine Änderung den Agent aus, nimmt er sie zurück.
+Winget-Updates, die nicht maschinenweit installiert sind, laufen jetzt oder werden verständlich erklärt.

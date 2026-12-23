@@ -1,3 +1,4 @@
+using Bastion.Server.Agents;
 using Bastion.Server.Data;
 using Bastion.Server.Remote;
 using Bastion.Server.Users;
@@ -14,6 +15,9 @@ public sealed class FilesModel(BastionDbContext db, RemoteSessionStore sessions,
     public AgentEntity Device { get; private set; } = new();
     public Guid SessionId { get; private set; }
     public bool ReadOnly { get; private set; }
+    /// <summary>Kennt der Agent Suche und Aufräumen?</summary>
+    public bool Storage => AgentFeatures.Supports(Device.AgentVersion, AgentFeatures.StorageMinVersion);
+    public string? StorageHint => Storage ? null : $"Braucht mindestens Agent {AgentFeatures.StorageMinVersion}.";
     public bool Windows => Device.OsPlatform.Contains("Windows", StringComparison.OrdinalIgnoreCase);
 
     public async Task<IActionResult> OnGetAsync(Guid id, Guid session, CancellationToken ct)

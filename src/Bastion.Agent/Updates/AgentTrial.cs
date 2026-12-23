@@ -26,7 +26,8 @@ public sealed class AgentTrial(IOptions<AgentOptions> options, AgentStateStore s
     }
 
     /// <summary>null, wenn die Verbindung steht und der Server der richtige ist, sonst der Grund.</summary>
-    public async Task<string?> ConnectAsync()
+    /// <param name="within">Wie lange der Server Zeit hat, sonst <see cref="Limit"/>.</param>
+    public async Task<string?> ConnectAsync(TimeSpan? within = null)
     {
         try
         {
@@ -34,7 +35,7 @@ public sealed class AgentTrial(IOptions<AgentOptions> options, AgentStateStore s
             if (!Uri.TryCreate(state.ServerUrl, UriKind.Absolute, out var server)
                 || server.Scheme != Uri.UriSchemeHttps && !(server.Scheme == Uri.UriSchemeHttp && options.Value.AllowInsecureHttp))
                 throw new InvalidOperationException("Ungültige Server-Adresse.");
-            using var limit = new CancellationTokenSource(Limit);
+            using var limit = new CancellationTokenSource(within ?? Limit);
             await using var connection = new HubConnectionBuilder().WithUrl(new Uri(server, AgentProtocol.TrialHubPath), o =>
             {
                 o.Headers[AgentProtocol.AgentIdHeader] = state.AgentId.ToString();

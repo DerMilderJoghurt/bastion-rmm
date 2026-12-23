@@ -3,6 +3,33 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.68.0] - 2026-12-23
+
+Agent version: 0.66.0, Bastion Connect: 1.8.0
+
+### Added
+- **Drives in the file browser**: it now starts with an overview of all drives as cards, with usage, free space and file system. "Laufwerke" (drives) at the top left always leads back there.
+- **Storage analysis** ("Speicheranalyse") in every folder and on every drive card. The agent counts once, after that you move into subfolders without waiting. While it counts you see the progress and can cancel. The former limit of 2 minutes is gone.
+- **File search** across all drives or only in the current folder, with filters for size, date and file type, for example all videos over 1 GB. Results appear as they are found. On Windows drives with NTFS the agent reads the file table directly, which is much faster.
+- **From analysis and search** you can delete, download and open the folder.
+- **Clean up** ("Aufräumen"): shows how much space temporary files, the recycle bin and update leftovers take, and deletes what you select after a confirmation. Temporary files only once they are older than 7 days. This needs the permission "Dateien bearbeiten" (edit files).
+- **"Firewall" tab** on the device: on Windows you see and switch the firewall for domain, private and public, and can view, create, change, switch and delete inbound and outbound rules. On Linux this works with ufw and firewalld, on the Mac with the system firewall, each as far as the system allows. Without a known firewall there is no tab.
+- **Firewall offline and live**: every inventory stores the state, so it stays visible when the device is offline. "Live abfragen" (query live) fetches it right away.
+- **Protection against locking yourself out**: after every change to the firewall the agent checks that it still reaches the server and otherwise reverts the change. Whatever a group policy or device management dictates is marked and locked.
+- **Permissions "Firewall ansehen" (view) and "Firewall ändern" (change)**: after the update only full access has them. Every change is in the activity feed.
+- **File search in the agent window**: users find files by name and open the folder. The search runs with their own permissions, files from other users' folders do not appear. The section is off in existing rules and can be switched on under Settings → "Agent-Oberfläche" (agent interface).
+- **Automatic test with old agents**: before every new image GitHub checks that published agents from 0.57.0 on can sign in to the new server and update themselves.
+
+### Changed
+- The count of software updates no longer includes programs that winget lists but cannot update. They are in the dialog "Software installieren" (install software) under "Nicht über Winget" (not through winget) with the reason. Once a newer version appears, the update counts again.
+- File sizes in the file browser use a decimal comma, and TB from 1,024 GB.
+
+### Fixed
+- **Winget updates** that ended with "No applicable upgrade found" or "No installed package found": Bastion only looked for machine-wide installations. Now it tries again without that restriction and then in the account of the signed-in user.
+- Winget errors show an explanation in German instead of the error number.
+- Bastion reported an update as successful that winget had not installed at all.
+- The server image now also contains security updates from Ubuntu that are still missing in the base image, currently for Perl.
+
 ## [0.67.0] - 2026-12-23
 
 Agent version: 0.65.0, Bastion Connect: 1.7.0

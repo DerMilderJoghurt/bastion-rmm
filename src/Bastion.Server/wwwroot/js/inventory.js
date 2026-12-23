@@ -138,6 +138,7 @@
                     }
                     u.append(box); u.title = `${MgrName[m.source] || m.source}: ${m.id}`;
                 }
+                else if (m?.note) { u.append(el('span', 'badge outline', 'Über Windows')); u.title = m.note; }
                 else { u.append(el('span', 'muted fine', 'Aktuell')); if (m) u.title = `${MgrName[m.source] || m.source}: ${m.id}`; }
                 tr.append(u);
             }

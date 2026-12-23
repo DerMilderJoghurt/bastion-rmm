@@ -23,6 +23,7 @@ public sealed class AgentInterfaceModel(BastionDbContext db, InterfaceSettings i
         (InterfaceSections.Device, "Ihr Gerät", "System, Netzwerk und Agent, mit „Jetzt inventarisieren“"),
         (InterfaceSections.Hardware, "Hardware", "Prozessor, Arbeitsspeicher, Grafik und Laufwerke"),
         (InterfaceSections.Software, "Software", "Installierte Programme mit Suche"),
+        (InterfaceSections.Search, "Dateisuche", "Findet Dateien nach dem Namen, nur dort, wo der Benutzer selbst Zugriff hat (ab Agent 0.66.0)"),
         (InterfaceSections.Tools, "Tools", "Öffnet Werkzeuge des Systems mit den Rechten des Benutzers"),
         (InterfaceSections.Updates, "Updates", "Windows und Linux: ausstehende Updates und Verlauf. Mac: Verlauf und der Weg zur Softwareupdate-Seite"),
         (InterfaceSections.Remote, "Fernwartung", "Zeigt, wer den Bildschirm sieht, und kann das beenden"),

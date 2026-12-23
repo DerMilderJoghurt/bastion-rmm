@@ -382,6 +382,8 @@ public sealed partial class DetailsModel(
         CanKill = access.Has(Permissions.ProcessesKill, customer);
         CanServices = access.Has(Permissions.ServicesView, customer);
         CanControlServices = access.Has(Permissions.ServicesControl, customer);
+        CanFirewall = access.Has(Permissions.FirewallView, customer);
+        CanManageFirewall = access.Has(Permissions.FirewallManage, customer);
         CanSoftware = access.Has(Permissions.SoftwareView, customer);
         CanUninstallSoftware = access.Has(Permissions.SoftwareUninstall, customer);
         CanInstallSoftware = access.Has(Permissions.SoftwareInstall, customer);
