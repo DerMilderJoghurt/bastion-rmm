@@ -8,7 +8,7 @@
 <div class="page-head">
     <div>
         <h1 class="with-icon">@Html.Raw(Ico("M7 18a5 5 0 0 1-.6-10A7 7 0 0 1 19.5 9 4.5 4.5 0 0 1 18 18M12 12v7M9 16l3 3 3-3")) Ausstehende Software-Updates</h1>
-        <p class="summary">@Model.Programs.Sum(p => p.Devices.Count) Updates · @Model.Programs.Count Programme · @Model.DeviceCount Geräte. Nur winget, Chocolatey und Homebrew, ohne Windows- und Linux-System-Updates.</p>
+        <p class="summary">@Model.Programs.Sum(p => p.Devices.Count) Updates · @Model.Programs.Count Programme · @Model.DeviceCount Geräte. Aus winget, Chocolatey, Homebrew, Snap, Flatpak, Microsoft AutoUpdate und Office, ohne Windows- und Linux-System-Updates.</p>
     </div>
 </div>
 

@@ -97,7 +97,9 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             Security: Safe(() => SecurityCollector.Collect(services), null, "Virenschutz"),
             FailedServices: Safe(SecurityCollector.FailedServices, null, "Fehlgeschlagene Dienste"),
             Desktop: OperatingSystem.IsLinux() ? Channels.UnixLinks.HasDesktop() : null,
-            Firewall: Safe(Bastion.Agent.Actions.FirewallActions.Kind, null));
+            Firewall: Safe(Bastion.Agent.Actions.FirewallActions.Kind, null),
+            Office: Safe(Bastion.Agent.Actions.OfficeUpdate.Read, null, "Office"),
+            ProxmoxVersion: Safe(DeviceHealth.ProxmoxVersion, null));
     }
 
     private T Safe<T>(Func<T> query, T fallback, string name = "Grunddaten")

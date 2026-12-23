@@ -3,6 +3,25 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.68.2] - 2026-12-23
+
+Agent-Version: 0.67.0, Bastion Connect: 1.9.0
+
+### Neu
+- **Bastion Connect per Skript installieren**: Der Dialog zeigt wie beim Agent einen Befehl für Windows, Linux und Mac. Oben steht die aktuelle Version neben der auf deinem PC installierten.
+- **Microsoft 365 und Office**: Der Agent meldet Version und Update-Kanal, der Server kennt die neueste Version je Kanal. Veraltetes Office steht im Reiter „Updates“, zählt bei „Software-Updates“ mit und lässt sich im Hintergrund aktualisieren, ohne offene Programme zu schließen. Als aktualisiert gilt es erst, wenn die Version danach wirklich neuer ist.
+- **Ende der Unterstützung**: Ein Hinweis am Gerät und eine Spalte in der Geräteliste zeigen, wie lange Windows, Windows Server, Debian, Ubuntu und Proxmox VE noch Updates bekommen und ob es eine neue Hauptversion gibt.
+- **Ansicht „Weitere Quellen“** im Reiter „Updates“. Nichts davon läuft über „Alle installieren“, jede Zeile hat ihren eigenen Knopf.
+  - **Windows**: Updates für andere Microsoft-Produkte einschalten, Apps aus dem Microsoft Store anstoßen, BIOS und Treiber von Dell, HP und Lenovo suchen und einspielen. Ein BIOS-Update geht nur am Netzteil, BitLocker hält Bastion dafür bis zum nächsten Neustart an. Bastion startet nie selbst neu.
+  - **Mac**: Updates von macOS selbst (mit Neustart nur als Anzeige), Apps ohne Homebrew mit neuerer Version samt Übernahme in Homebrew, Apps mit eigenem Updater.
+  - **Linux**: neuere Images für laufende Docker-Container, Dienste, die nach einem Update noch mit alten Dateien laufen, und Firmware über fwupd. Bei den Diensten gibt es einen Knopf zum Neustarten, der Rest ist nur Anzeige.
+- **Snap, Flatpak und Microsoft AutoUpdate** (Word, Excel, Teams und weitere auf dem Mac) stehen bei den übrigen Software-Updates und lassen sich dort einspielen.
+
+### Geändert
+- **Lange Listen** enden auf allen Seiten am unteren Rand des Fensters. Es scrollt nur noch die Liste und nicht zusätzlich die Seite. Ist das Fenster dafür zu niedrig, scrollt nur die Seite.
+- Im Reiter „Updates“ wechselst du zwischen „Verfügbar“, „Weitere Quellen“ und „Verlauf“, statt an der ersten Liste vorbeizuscrollen.
+- „RustDesk deinstallieren“ ist im Menü rot wie „Gerät entfernen“.
+
 ## [0.68.1] - 2026-12-23
 
 Agent-Version: 0.66.0 (unverändert), Bastion Connect: 1.8.0 (unverändert)

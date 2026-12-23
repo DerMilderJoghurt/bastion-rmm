@@ -4,6 +4,7 @@ using Bastion.Server.Agents;
 using Bastion.Server.Data;
 using Bastion.Server.Recent;
 using Bastion.Server.Tls;
+using Bastion.Server.Updates;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.SignalR;
@@ -24,7 +25,7 @@ public static class ConnectEndpoints
     {
         // Ohne Cookie: Das Ticket ist die Anmeldung, einmal gültig und 256 Bit lang.
         app.Map("/connect/ws", SocketAsync).AllowAnonymous();
-        app.MapGet(MacPath + "{token}/{file}", MacAsync).AllowAnonymous().RequireRateLimiting(RateLimits.Download);
+        app.MapGet(SetupPath + "{token}/{file}", ScriptFileAsync).AllowAnonymous().RequireRateLimiting(RateLimits.Download);
 
         var api = app.MapGroup("/api/connect").RequireAuthorization();
         api.MapGet("/", (HttpContext http, ConnectStore store, ConnectSetup setup) => Results.Json(store.Active(UserAccess.GetUserId(http.User)).Select(s => View(s, setup))));
@@ -68,17 +69,25 @@ public static class ConnectEndpoints
     };
 
     /// <summary>PCs, von denen aus sich der Benutzer schon verbunden hat, und ob es das Setup gibt.</summary>
-    private static async Task<IResult> ComputersAsync(UserAccess users, BastionDbContext db, AgentConnectionTracker tracker, ConnectSetup setup, CancellationToken ct)
+    private static async Task<IResult> ComputersAsync(UserAccess users, BastionDbContext db, AgentConnectionTracker tracker, ConnectSetup setup, AgentReleases releases,
+        CertificateProvider certificates, AgentDownloadLinks links, Microsoft.Extensions.Options.IOptions<BastionOptions> options, HttpContext http, CancellationToken ct)
     {
         var access = await users.GetAsync(ct);
         if (users.UserId is not { } uid || !access.HasAny(Permissions.VpnDevice)) return Results.Forbid();
         var linked = await db.UserComputers.AsNoTracking().Where(c => c.UserId == uid).OrderBy(c => c.Agent.Hostname)
-            .Select(c => new { c.AgentId, c.Agent.Hostname, Customer = c.Agent.Site == null ? null : c.Agent.Site.Customer!.Name, c.Account }).ToListAsync(ct);
+            .Select(c => new { c.AgentId, c.Agent.Hostname, Customer = c.Agent.Site == null ? null : c.Agent.Site.Customer!.Name, c.Account, c.Agent.AgentVersion, c.Agent.OsPlatform, c.Agent.Architecture }).ToListAsync(ct);
+        var setups = new Dictionary<string, bool>
+        {
+            ["windows"] = setup.Available, ["linux"] = setup.AvailableFor("linux", "amd64"), ["macos"] = setup.AvailableFor("macos", "arm64"),
+        };
+        var (url, token) = (ServerUrl(http, options.Value), links.CreateToken(SetupLink));
+        http.Response.Headers.CacheControl = "no-store"; // die Links in den Befehlen gelten nur 24 Stunden
         return Results.Json(new
         {
-            setup = setup.Available,
-            setups = new { windows = setup.Available, linux = setup.AvailableFor("linux", "amd64"), macos = setup.AvailableFor("macos", "arm64") },
-            computers = linked.Select(c => new { id = c.AgentId, name = c.Hostname, customer = c.Customer, account = c.Account, online = tracker.IsConnected(c.AgentId) }),
+            setup = setup.Available, version = setup.Version, setups,
+            commands = setups.Where(s => s.Value).ToDictionary(s => s.Key, s => Command(s.Key, url, token, certificates)),
+            computers = linked.Select(c => new { id = c.AgentId, name = c.Hostname, customer = c.Customer, account = c.Account, online = tracker.IsConnected(c.AgentId),
+                version = c.AgentVersion, latest = releases.PendingFor(c.AgentId, c.AgentVersion, AgentPackageCatalog.RidOf(c.OsPlatform, c.Architecture)) }),
         });
     }
 
@@ -93,9 +102,14 @@ public static class ConnectEndpoints
         return Results.NoContent();
     }
 
-    private const string MacPath = "/connect/setup/";
+    private const string WindowsFile = "Bastion-Connect-Setup.exe";
+    private const string SetupPath = "/connect/setup/";
     /// <summary>Zweck im signierten Link, siehe <see cref="AgentDownloadLinks"/>.</summary>
-    internal const string MacLink = "connect-macos";
+    internal const string SetupLink = "connect-setup";
+
+    /// <summary>Befehl, der Bastion Connect ohne Rückfragen installiert oder aktualisiert. Der Link darin gilt 24 Stunden.</summary>
+    private static string Command(string os, string url, string token, CertificateProvider certificates)
+        => ConnectPackages.Command(os, $"{url}{SetupPath}{token}/{(os == "windows" ? "install.ps1" : $"install-{os}.sh")}", Pin(certificates));
 
     private static async Task<IResult> SetupAsync(string? os, string? arch, HttpContext http, UserAccess users, ConnectSetup setup, CertificateProvider certificates,
         AgentDownloadLinks links, Microsoft.Extensions.Options.IOptions<BastionOptions> options, CancellationToken ct)
@@ -107,10 +121,10 @@ public static class ConnectEndpoints
         var url = ServerUrl(http, options.Value);
         var thumbprint = certificates.IsSelfSigned ? certificates.Thumbprint : null;
         if (os == "linux") return Results.File(setup.Deb(arch, url, thumbprint), "application/vnd.debian.binary-package", $"bastion-connect_{setup.Version}_{arch}.deb");
-        if (os == "windows") return Results.File(await setup.BuildAsync(url, thumbprint, ct), "application/vnd.microsoft.portable-executable", "Bastion-Connect-Setup.exe");
+        if (os == "windows") return Results.File(await setup.BuildAsync(url, thumbprint, ct), "application/vnd.microsoft.portable-executable", WindowsFile);
         // macOS sperrt unsignierte Programme aus dem Browser, über das Terminal geladene nicht.
         http.Response.Headers.CacheControl = "no-store";
-        return Results.Json(new { command = $"curl -fsSL {Pin(certificates)}'{url}{MacPath}{links.CreateToken(MacLink)}/install.sh' | sudo sh" });
+        return Results.Json(new { command = Command(os, url, links.CreateToken(SetupLink), certificates) });
     }
 
     /// <summary>Selbstsigniert: curl nimmt dann genau diesen Schlüssel und keinen anderen.</summary>
@@ -118,16 +132,27 @@ public static class ConnectEndpoints
         ? $"-k --pinnedpubkey 'sha256//{Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(certificates.GetCertificate().PublicKey.ExportSubjectPublicKeyInfo()))}' " : "";
 
     /// <summary>Ohne Anmeldung, dafür nur mit einem signierten Link, der 24 Stunden gilt.</summary>
-    private static IResult MacAsync(string token, string file, HttpContext http, ConnectSetup setup, CertificateProvider certificates,
-        AgentDownloadLinks links, Microsoft.Extensions.Options.IOptions<BastionOptions> options)
+    private static async Task<IResult> ScriptFileAsync(string token, string file, HttpContext http, ConnectSetup setup, CertificateProvider certificates,
+        AgentDownloadLinks links, Microsoft.Extensions.Options.IOptions<BastionOptions> options, CancellationToken ct)
     {
-        if (!links.IsValid(token, MacLink)) return Results.NotFound();
+        if (!links.IsValid(token, SetupLink)) return Results.NotFound();
         var url = ServerUrl(http, options.Value);
+        var thumbprint = certificates.IsSelfSigned ? certificates.Thumbprint : null;
+        var folder = $"{url}{SetupPath}{token}";
         http.Response.Headers.CacheControl = "no-store";
-        if (file == "install.sh" && setup.AvailableFor("macos", "arm64")) return Results.Text(setup.MacScript($"{url}{MacPath}{token}", Pin(certificates)), "text/plain; charset=utf-8");
-        return ConnectPackages.Architectures.FirstOrDefault(a => file == $"macos-{a}.tar.gz") is { } arch && setup.AvailableFor("macos", arch)
-            ? Results.File(setup.MacApp(arch, url, certificates.IsSelfSigned ? certificates.Thumbprint : null), "application/gzip")
-            : Results.NotFound();
+        IResult Script(string text) => Results.Text(text, "text/plain; charset=utf-8");
+        bool For(string os, string arch, string name) => file == name && setup.AvailableFor(os, arch);
+
+        if (For("windows", "amd64", "install.ps1")) return Script(setup.WindowsScript($"{folder}/{WindowsFile}", Pin(certificates), await setup.BuildAsync(url, thumbprint, ct)));
+        if (For("windows", "amd64", WindowsFile)) return Results.File(await setup.BuildAsync(url, thumbprint, ct), "application/vnd.microsoft.portable-executable");
+        if (For("linux", "amd64", "install-linux.sh")) return Script(setup.Script("linux", folder, Pin(certificates)));
+        if (For("macos", "arm64", "install-macos.sh")) return Script(setup.Script("macos", folder, Pin(certificates)));
+        foreach (var arch in ConnectPackages.Architectures)
+        {
+            if (For("linux", arch, $"linux-{arch}.deb")) return Results.File(setup.Deb(arch, url, thumbprint), "application/vnd.debian.binary-package");
+            if (For("macos", arch, $"macos-{arch}.tar.gz")) return Results.File(setup.MacApp(arch, url, thumbprint), "application/gzip");
+        }
+        return Results.NotFound();
     }
 
     /// <summary>Adresse, unter der das Programm Bastion erreicht: die öffentliche, sonst die aus der Anfrage.</summary>

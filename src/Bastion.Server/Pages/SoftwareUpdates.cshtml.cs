@@ -11,7 +11,7 @@ using Microsoft.Extensions.Options;
 namespace Bastion.Server.Pages;
 
 /// <summary>
-/// Ausstehende Software-Updates (ab 0.42.0): Programme aus winget, Chocolatey und Homebrew mit neuerer Version, über alle Geräte,
+/// Ausstehende Software-Updates (ab 0.42.0): Programme aus winget, Chocolatey, Homebrew, Snap, Flatpak und Microsoft AutoUpdate sowie Office mit neuerer Version, über alle Geräte,
 /// die der Benutzer sehen darf. Die Liste kommt aus dem letzten Inventar der Geräte; installiert wird live über den Agent.
 /// Windows- und Linux-System-Updates gehören nicht dazu.
 /// </summary>
@@ -35,7 +35,7 @@ public sealed partial class SoftwareUpdatesModel(BastionDbContext db, AgentConne
         return Page();
     }
 
-    [GeneratedRegex(@"^(winget|choco|brew|cask):[A-Za-z0-9][A-Za-z0-9._+\-@/]{0,127}$")]
+    [GeneratedRegex(@"^(winget|choco|brew|cask|snap|flatpak|mau|office):[A-Za-z0-9][A-Za-z0-9._+\-@/]{0,127}$")]
     private static partial Regex PackagePattern();
 
     public sealed record RunResult(Guid Id, string Name, bool Ok, string Message, string? JobId = null);

@@ -49,6 +49,8 @@ func platformMain(ctx context.Context, args []string) int {
 	switch {
 	case len(args) == 0:
 		err = setup()
+	case args[0] == "install" && len(args) == 2 && args[1] == "--quiet":
+		return installQuiet()
 	case args[0] == "install" && len(args) == 2:
 		err = installFor(args[1])
 	case args[0] == "uninstall" && len(args) == 1:

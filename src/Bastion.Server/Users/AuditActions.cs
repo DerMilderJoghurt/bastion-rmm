@@ -119,6 +119,7 @@ public static class AuditActions
         ["localuser.delete"] = "Benutzer am Gerät gelöscht",
         ["updates.scan"] = "Nach Updates gesucht",
         ["updates.install"] = "Updates installiert",
+        ["updates.extra"] = "Weitere Update-Quelle verwendet",
         ["install.token.revoke"] = "Installations-Token widerrufen",
         ["install.token.delete"] = "Installations-Token entfernt",
         ["install.token.purge"] = "Ungültige Installations-Tokens entfernt",

@@ -8,7 +8,7 @@
     const $ = s => dialog.querySelector(s);
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; };
     const toast = (text, ok) => window.bastionToast(text, ok ? 'ok' : 'error', ok ? 5000 : 8000);
-    const Names = { winget: 'Winget', choco: 'Chocolatey', apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', brew: 'Homebrew', cask: 'Homebrew-Apps' };
+    const Names = { winget: 'Winget', choco: 'Chocolatey', apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', brew: 'Homebrew', cask: 'Homebrew-Apps', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', office: 'Office' };
     let state = null, tab = null, timer = null, searchTimer = null, searchSeq = 0, lastError = null, detail = null;
     const host = dialog.dataset.host || '';
     const seen = new Map();      // Installations-ID → zuletzt gesehener Status (für die Benachrichtigung am Ende)

@@ -8,7 +8,7 @@
     var dice = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"" + refresh + "\" /></svg>";
 }
 <div class="live-tab" data-admin="@Model.Tab" data-base="/devices/@d.Id" data-os="@d.OsPlatform"
-     data-can-password="@(Model.CanUserPassword ? "1" : "0")" data-can-manage="@(Model.CanManageUsers ? "1" : "0")" data-can-install="@(Model.CanInstallUpdates ? "1" : "0")" data-online="@(Model.Online ? "1" : "0")">
+     data-can-password="@(Model.CanUserPassword ? "1" : "0")" data-can-manage="@(Model.CanManageUsers ? "1" : "0")" data-can-install="@(Model.CanInstallUpdates ? "1" : "0")" data-can-restart="@(Model.CanControlServices ? "1" : "0")" data-online="@(Model.Online ? "1" : "0")">
     @Html.AntiForgeryToken()
     @if (users)
     {
@@ -87,10 +87,27 @@
                 })
             </div>
         }
+        @if (Bastion.Server.Updates.OsSupport.For(d) is { Level: not "ok" } support)
+        {
+            <div class="notice @(support.Level switch { "bad" => "error-box", "warn" => "warn-box", _ => "info" }) admin-note">
+                <strong>@(support.Level switch { "bad" => "Betriebssystem ohne Updates.", "warn" => "Unterstützung endet bald.", _ => "Neue Hauptversion verfügbar." })</strong>
+                @support.Text
+            </div>
+        }
         <div class="notice warn-box admin-note" data-upd-reboot hidden>
             <strong>Neustart ausstehend.</strong> Einige Updates werden erst nach einem Neustart wirksam. Den Neustart findest du im „…“-Menü oben.
         </div>
-        <section class="card">
+        @* Ein Auftrag kann aus jeder Ansicht kommen, deshalb steht sein Fortschritt darüber. *@
+        <section class="card upd-run">
+            <div class="upd-progress" data-upd-progress hidden><div class="upd-bar"><span data-upd-bar></span></div><span class="fine" data-upd-job></span></div>
+            <details class="upd-log" data-upd-log hidden><summary data-upd-log-title>Ausgabe</summary><div class="apps-output" data-upd-output></div></details>
+        </section>
+        <div class="upd-views" role="tablist" aria-label="Ansicht">
+            <button type="button" role="tab" data-upd-view="available" aria-selected="true">Verfügbar</button>
+            <button type="button" role="tab" data-upd-view="extra" aria-selected="false" hidden>Weitere Quellen</button>
+            <button type="button" role="tab" data-upd-view="history" aria-selected="false">Verlauf</button>
+        </div>
+        <section class="card" data-upd-card="available">
             <div class="card-head live-head">
                 <h2 data-live-title>Verfügbare Updates</h2>
                 <span class="status" data-live-state>Lade …</span>
@@ -103,9 +120,7 @@
                     <button type="button" class="button small" data-upd-install disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></svg> <span data-upd-install-label>Alle installieren</span></button>
                 }
             </div>
-            <div class="upd-progress" data-upd-progress hidden><div class="upd-bar"><span data-upd-bar></span></div><span class="fine" data-upd-job></span></div>
-            <details class="upd-log" data-upd-log hidden><summary data-upd-log-title>Ausgabe</summary><div class="apps-output" data-upd-output></div></details>
-            <div class="table-scroll live-scroll short">
+            <div class="table-scroll live-scroll">
                 <table class="devices live-table">
                     <thead><tr>
                         @if (Model.CanInstallUpdates) { <th class="sel"><input type="checkbox" data-upd-all aria-label="Alle auswählen" /></th> }
@@ -116,13 +131,26 @@
                 </table>
             </div>
         </section>
-        <section class="card">
+        <section class="card" data-upd-card="extra" hidden>
+            <div class="card-head live-head">
+                <h2 data-upd-extra-title>Weitere Quellen</h2>
+                <span class="muted fine">Nicht in „Alle installieren“ enthalten</span>
+            </div>
+            <div class="table-scroll live-scroll">
+                <table class="devices live-table upd-extra">
+                    <thead><tr><th>Name</th><th>Quelle</th><th>Installiert</th><th>Verfügbar</th><th></th></tr></thead>
+                    <tbody data-upd-extra-rows></tbody>
+                </table>
+            </div>
+            <ul class="upd-extra-notes muted fine" data-upd-extra-notes hidden></ul>
+        </section>
+        <section class="card" data-upd-card="history" hidden>
             <div class="card-head live-head">
                 <h2 data-upd-history-title>Verlauf</h2>
                 <span class="remote-spacer"></span>
                 <input type="search" class="live-filter" placeholder="Verlauf durchsuchen …" data-upd-history-filter aria-label="Verlauf durchsuchen" />
             </div>
-            <div class="table-scroll live-scroll short">
+            <div class="table-scroll live-scroll">
                 <table class="devices live-table">
                     <thead><tr><th>Update</th><th>KB</th><th>Art</th><th>Datum</th><th>Ergebnis</th></tr></thead>
                     <tbody data-upd-history></tbody>

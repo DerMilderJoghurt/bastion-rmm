@@ -156,12 +156,12 @@ public sealed partial class DetailsModel
         {
             var live = await actions.RunAsync(agent.Id, kind, new Dictionary<string, string>(), CurrentUser, ct);
             if (!live.Ok) return Json(live, null);
-            return await StoreAsync(agent, kind, live.Output, ct) is { } stored ? StoredJson(stored, DateTimeOffset.UtcNow, live: true)
+            return await StoreAsync(agent, kind, live.Output, ct) is { } stored ? StoredJson(stored, DateTimeOffset.UtcNow, live: true, kind)
                 : Json(new AgentActionResult(false, "Antwort des Geräts unlesbar."), null);
         }
         return json is null
             ? Json(new AgentActionResult(false, "Noch nichts gespeichert, kommt mit der nächsten Inventarisierung"), null)
-            : StoredJson(json, at, live: false);
+            : StoredJson(json, at, live: false, kind);
     }
 
     private async Task<string?> StoreAsync(AgentEntity agent, string kind, string? output, CancellationToken ct)
@@ -172,12 +172,16 @@ public sealed partial class DetailsModel
         return json;
     }
 
-    private ContentResult StoredJson(string json, DateTimeOffset? at, bool live)
+    private ContentResult StoredJson(string json, DateTimeOffset? at, bool live, string kind)
         => Content(new JsonObject
         {
-            ["ok"] = true, ["live"] = live, ["data"] = JsonNode.Parse(json),
+            ["ok"] = true, ["live"] = live, ["data"] = JsonNode.Parse(kind == AgentActions.Updates ? WithOffice(json) : json),
             ["at"] = at?.ToString("O"), ["online"] = tracker.IsConnected(Guid.Parse(RouteData.Values["id"]!.ToString()!)),
         }.ToJsonString(), "application/json; charset=utf-8");
+
+    /// <summary>Office erst beim Anzeigen vergleichen: Ein gespeicherter Stand kann älter sein als die neueste Version.</summary>
+    private string WithOffice(string json)
+        => JsonSerializer.Deserialize<UpdateStateDto>(json, JsonSerializerOptions.Web) is { Office: not null, Available: not null } state ? JsonSerializer.Serialize(office.Apply(state), JsonSerializerOptions.Web) : json;
 
     public async Task<IActionResult> OnPostUninstallAsync(Guid id, string? app, string? name, CancellationToken ct)
     {
@@ -414,11 +418,19 @@ public sealed partial class DetailsModel
         return await TabAsync(agent, AgentActions.Updates, ct);
     }
 
-    public async Task<IActionResult> OnPostUpdatesAsync(Guid id, string? op, string? ids, int count, CancellationToken ct)
+    public async Task<IActionResult> OnPostUpdatesAsync(Guid id, string? op, string? ids, int count, string? extra, string? name, CancellationToken ct)
     {
-        if (op is not ("scan" or "install")) return BadRequest();
-        var (agent, denied) = await AuthorizeAsync(id, op == "install" ? Permissions.UpdatesInstall : Permissions.UpdatesView, track: false, ct);
+        if (op is not ("scan" or "install" or "extra")) return BadRequest();
+        // Auch die Suche nach BIOS und Treibern startet Programme des Herstellers, deshalb dasselbe Recht wie zum Installieren.
+        var (agent, denied) = await AuthorizeAsync(id, op == "scan" ? Permissions.UpdatesView : Permissions.UpdatesInstall, track: false, ct);
         if (agent is null) return denied!;
+        if (op == "extra")
+        {
+            if (string.IsNullOrEmpty(extra) || extra.Length > 200) return BadRequest();
+            var run = await actions.RunAsync(agent.Id, AgentActions.UpdateAction, new Dictionary<string, string> { ["op"] = op, ["id"] = extra }, CurrentUser, ct);
+            await audit.WriteAsync("updates.extra", agent, $"{Short(name)} ({Short(extra)})", ct, run.Failure(), run.JobId());
+            return Json(run, null);
+        }
         if ((ids ?? "").Length > 20_000) return BadRequest();
         var result = await actions.RunAsync(agent.Id, AgentActions.UpdateAction, new Dictionary<string, string> { ["op"] = op, ["ids"] = ids ?? "" }, CurrentUser, ct);
         await audit.WriteAsync("updates." + op, agent, op == "scan" ? "" : string.IsNullOrEmpty(ids) ? "alle verfügbaren" : $"{count} ausgewählte", ct, result.Failure(), result.JobId());
@@ -431,7 +443,7 @@ public sealed partial class DetailsModel
         UpdateStateDto? state;
         try { state = JsonSerializer.Deserialize<UpdateStateDto>(output, JsonSerializerOptions.Web); }
         catch (JsonException) { return; }
-        if (state?.Available is null || PendingUpdates.Merge(HealthStore.Parse(agent.HealthJson), state, agent.OsPlatform == "windows") is not { } health) return;
+        if (state?.Available is null || PendingUpdates.Merge(HealthStore.Parse(agent.HealthJson), office.Apply(state), agent.OsPlatform == "windows") is not { } health) return;
         var json = HealthStore.Serialize(health);
         await db.Agents.Where(a => a.Id == agent.Id).ExecuteUpdateAsync(s => s.SetProperty(a => a.HealthJson, json), ct);
     }

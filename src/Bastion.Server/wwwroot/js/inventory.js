@@ -77,7 +77,7 @@
     const SourceText = { msi: 'MSI', msi32: 'MSI (32 Bit)', exe: 'Setup', exe32: 'Setup (32 Bit)', dpkg: 'dpkg', rpm: 'rpm', app: 'App', brew: 'Homebrew', cask: 'Homebrew (App)', agent: 'Bastion' };
     // Abgleich mit der Paketverwaltung (nur wenn das Gerät online ist; ab 0.22.0, Linux/macOS und „Aktualisieren“ ab 0.23.0).
     const appsWanted = root.dataset.apps === '1', windows = root.dataset.os === 'windows', canInstall = root.dataset.canInstall === '1';
-    const MgrName = { winget: 'Winget', choco: 'Chocolatey', apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', brew: 'Homebrew', cask: 'Homebrew' };
+    const MgrName = { winget: 'Winget', choco: 'Chocolatey', apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', brew: 'Homebrew', cask: 'Homebrew', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', office: 'Office' };
     let apps = null;
     const swFoot = kind === 'software' ? window.bastionPaging.footerAfter(root.querySelector('.table-scroll'), 'software', () => render()) : null;
     const norm = v => (v || '').toLowerCase().replace(/[^a-z0-9]/g, '');

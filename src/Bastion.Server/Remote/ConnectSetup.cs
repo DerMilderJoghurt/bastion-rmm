@@ -27,7 +27,9 @@ public sealed class ConnectSetup(IOptions<BastionOptions> options, IWebHostEnvir
 
     public byte[] Deb(string arch, string serverUrl, string? thumbprint) => ConnectPackages.Deb(Directory, Version!, arch, ConnectPackages.ServerJson(serverUrl, thumbprint));
     public byte[] MacApp(string arch, string serverUrl, string? thumbprint) => ConnectPackages.MacApp(Directory, Version!, arch, ConnectPackages.ServerJson(serverUrl, thumbprint));
-    public string MacScript(string baseUrl, string curlOptions) => ConnectPackages.MacScript(Directory, baseUrl, curlOptions);
+    /// <summary>Installationsskript für Linux und macOS.</summary>
+    public string Script(string system, string baseUrl, string curlOptions) => ConnectPackages.Script(Directory, system, baseUrl, curlOptions);
+    public string WindowsScript(string setupUrl, string curlOptions, byte[] setup) => ConnectPackages.WindowsScript(Directory, Version ?? "", setupUrl, curlOptions, setup);
 
     public bool Available => File.Exists(Path.Combine(Directory, FileName));
 

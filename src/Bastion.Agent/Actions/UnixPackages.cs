@@ -12,8 +12,18 @@ namespace Bastion.Agent.Actions;
 /// </summary>
 public static partial class UnixPackages
 {
-    /// <summary>Paketquellen, die der Dialog „Software installieren“ kennt (cask = Homebrew-Apps).</summary>
-    public static readonly string[] Names = ["apt", "dnf", "zypper", "pacman", "brew", "cask"];
+    /// <summary>Paketquellen unter Linux und macOS (cask = Homebrew-Apps). Der Dialog „Software installieren“ kennt nur die aus <see cref="Managers"/>.</summary>
+    public static readonly string[] Names = ["apt", "dnf", "zypper", "pacman", "brew", "cask", "snap", "flatpak", "mau"];
+
+    /// <summary>Quellen neben der Paketverwaltung (ab 0.67.0): nur aktualisieren, nicht installieren. mau = Microsoft AutoUpdate.</summary>
+    public static List<string> AdditionalManagers()
+    {
+        var list = new List<string>();
+        if (OperatingSystem.IsLinux() && File.Exists("/usr/bin/snap") && File.Exists("/run/snapd.socket")) list.Add("snap");
+        if (OperatingSystem.IsLinux() && File.Exists("/usr/bin/flatpak")) list.Add("flatpak");
+        if (MicrosoftAutoUpdate.Installed) list.Add("mau");
+        return list;
+    }
 
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9.+_@-]{0,127}$")] private static partial Regex PackageName();
 
@@ -41,6 +51,53 @@ public static partial class UnixPackages
     // ---------- Updates einlesen ----------
 
     public static async Task<List<AppVersionDto>> ScanAsync()
+        => [.. await ScanMainAsync(), .. await ScanAdditionalAsync()];
+
+    /// <summary>Snap, Flatpak und Microsoft AutoUpdate. Antwortet eine Quelle nicht, bleiben die anderen.</summary>
+    public static async Task<List<AppVersionDto>> ScanAdditionalAsync()
+    {
+        var list = new List<AppVersionDto>();
+        foreach (var manager in AdditionalManagers())
+        {
+            switch (manager)
+            {
+                case "snap":
+                    var (_, refresh) = await RunAsync("/usr/bin/snap", ["refresh", "--list"], TimeSpan.FromMinutes(2), stdoutOnly: true);
+                    var pending = ParseSnaps(refresh);
+                    var installed = pending.Count == 0 ? [] : ParseSnaps((await RunAsync("/usr/bin/snap", ["list"], TimeSpan.FromSeconds(30), stdoutOnly: true)).Output);
+                    list.AddRange(pending.Select(p => new AppVersionDto(p.Key, p.Key, installed.GetValueOrDefault(p.Key, ""), p.Value, "snap")));
+                    break;
+                case "flatpak":
+                    var (_, remote) = await RunAsync("/usr/bin/flatpak", ["remote-ls", "--system", "--updates", "--columns=application,version,name"], TimeSpan.FromMinutes(3), stdoutOnly: true);
+                    var updates = ParseFlatpaks(remote);
+                    var local = updates.Count == 0 ? [] : ParseFlatpaks((await RunAsync("/usr/bin/flatpak", ["list", "--system", "--columns=application,version,name"], TimeSpan.FromSeconds(30), stdoutOnly: true)).Output);
+                    list.AddRange(updates.Select(u => new AppVersionDto(u.Value.Name, u.Key, local.GetValueOrDefault(u.Key).Version ?? "", NewFlatpak(u.Value.Version, local.GetValueOrDefault(u.Key).Version), "flatpak")));
+                    break;
+                case "mau":
+                    list.AddRange(await MicrosoftAutoUpdate.ScanAsync());
+                    break;
+            }
+        }
+        return list;
+    }
+
+    /// <summary>Laufzeiten bekommen neue Stände oft ohne neue Versionsnummer.</summary>
+    private static string NewFlatpak(string version, string? installed) => version.Length == 0 || version == installed ? "neuer Stand" : version;
+
+    /// <summary>Tabelle von „snap list“ und „snap refresh --list“: Name und Version stehen in den ersten beiden Spalten.</summary>
+    internal static Dictionary<string, string> ParseSnaps(string output)
+    {
+        var lines = output.Split('\n').Select(l => l.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToList();
+        var head = lines.FindIndex(f => f.Length >= 4 && f[0] == "Name" && f[1] == "Version");
+        return head < 0 ? [] : lines.Skip(head + 1).Where(f => f.Length >= 4 && ValidName(f[0])).GroupBy(f => f[0]).ToDictionary(g => g.Key, g => g.First()[1]);
+    }
+
+    /// <summary>„Kennung, Version, Name“, durch Tabulatoren getrennt; die Version fehlt bei manchen.</summary>
+    internal static Dictionary<string, (string Version, string Name)> ParseFlatpaks(string output)
+        => output.Split('\n').Select(l => l.TrimEnd('\r').Split('\t')).Where(f => f.Length >= 1 && f[0].Contains('.') && ValidName(f[0].Trim()))
+            .GroupBy(f => f[0].Trim()).ToDictionary(g => g.Key, g => (g.First().ElementAtOrDefault(1)?.Trim() ?? "", g.First().ElementAtOrDefault(2)?.Trim() is { Length: > 0 } n ? n : g.Key));
+
+    private static async Task<List<AppVersionDto>> ScanMainAsync()
     {
         var managers = Managers();
         if (managers.Count == 0) return [];
@@ -242,6 +299,16 @@ public static partial class UnixPackages
     public static async Task<(PackageCommand? Command, string? Error)> CommandAsync(string manager, string package, string verb, string? version)
     {
         if (!ValidName(package)) return (null, "Ungültiger Paketname.");
+        if (AdditionalManagers().Contains(manager))
+        {
+            if (verb != "upgrade") return (null, "Über diese Quelle kann Bastion nur aktualisieren.");
+            return manager switch
+            {
+                "snap" => (new PackageCommand("/usr/bin/snap", ["refresh", package], "snap", c => c == 0), null),
+                "flatpak" => (new PackageCommand("/usr/bin/flatpak", ["update", "--system", "-y", "--noninteractive", package], "flatpak", c => c == 0), null),
+                _ => await MicrosoftAutoUpdate.UpgradeAsync(package),
+            };
+        }
         if (!Managers().Contains(manager)) return (null, "Diese Paketquelle gibt es auf dem Gerät nicht.");
         var pinned = string.IsNullOrEmpty(version) || verb == "uninstall" ? null : version;
         static bool Zero(int c) => c == 0;
@@ -325,6 +392,29 @@ public static partial class UnixPackages
         return await RunAsync("/usr/bin/sudo", ["-u", user, "-H", "/usr/bin/env", .. BrewEnv, brew, .. args], timeout, stdoutOnly: stdoutOnly);
     }
 
+    /// <summary>Am Mac angemeldeter Benutzer, null = niemand.</summary>
+    internal static async Task<string?> ConsoleUserAsync()
+    {
+        var (_, output) = await RunAsync("/usr/bin/stat", ["-f", "%Su", "/dev/console"], TimeSpan.FromSeconds(5));
+        var user = output.Trim();
+        return user is "" or "root" or "loginwindow" || !Regex.IsMatch(user, @"^[A-Za-z0-9._-]+$") ? null : user;
+    }
+
+    /// <summary>App, die ohne Homebrew installiert wurde, durch die aktuelle Fassung aus Homebrew ersetzen (ab 0.67.0).</summary>
+    internal static async Task<string?> AdoptCaskAsync(string token, string bundle, OutputLog log)
+    {
+        if (!ValidName(token)) return "Ungültiger Paketname.";
+        if (BrewPath() is not { } brew) return "Homebrew ist nicht installiert.";
+        if (await BrewOwnerAsync(brew) is not { } user) return "Der Besitzer der Homebrew-Installation ließ sich nicht ermitteln.";
+        // Homebrew ersetzt die App als dieser Benutzer und kann dabei kein Kennwort eingeben: Sie muss ihm gehören.
+        var (code, output) = await RunAsync("/usr/sbin/chown", ["-R", user, bundle], TimeSpan.FromMinutes(2));
+        if (code != 0) return "Die App lässt sich nicht ersetzen: " + LastLine(output);
+        var psi = new ProcessStartInfo("/usr/bin/sudo") { WorkingDirectory = "/tmp" };
+        foreach (var a in (string[])["-u", user, "-H", "/usr/bin/env", .. BrewEnv, brew, "install", "--cask", "--force", token]) psi.ArgumentList.Add(a);
+        (code, output) = await log.RunAsync(psi, TimeSpan.FromMinutes(60));
+        return code == 0 ? null : $"brew meldet {code}: {LastLine(output)}";
+    }
+
     /// <summary>
     /// Homebrew über das offizielle Installationspaket (.pkg aus dem neuesten Release von Homebrew/brew) einrichten.
     /// Besitzer wird der gerade am Mac angemeldete Benutzer (HOMEBREW_PKG_USER).
@@ -333,9 +423,7 @@ public static partial class UnixPackages
     {
         if (!OperatingSystem.IsMacOS()) return "Homebrew gibt es nur auf dem Mac.";
         if (BrewPath() is not null) return "Homebrew ist schon installiert.";
-        var (_, console) = await RunAsync("/usr/bin/stat", ["-f", "%Su", "/dev/console"], TimeSpan.FromSeconds(5));
-        var user = console.Trim();
-        if (user.Length == 0 || user == "root" || !Regex.IsMatch(user, @"^[A-Za-z0-9._-]+$"))
+        if (await ConsoleUserAsync() is not { } user)
             return "Es ist niemand am Mac angemeldet. Homebrew braucht einen angemeldeten Benutzer als Besitzer.";
         var dir = Path.Combine(Path.GetTempPath(), "bastion-brew-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -371,7 +459,7 @@ public static partial class UnixPackages
 
     private static string LastLine(string s) => s.Replace("\r", "").Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "";
 
-    private static async Task<(int Code, string Output)> RunAsync(string file, string[] args, TimeSpan timeout, Dictionary<string, string>? env = null, bool stdoutOnly = false)
+    internal static async Task<(int Code, string Output)> RunAsync(string file, string[] args, TimeSpan timeout, Dictionary<string, string>? env = null, bool stdoutOnly = false)
     {
         try
         {

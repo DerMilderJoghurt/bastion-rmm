@@ -116,7 +116,10 @@ public static partial class AppManagers
             .Select(f => new AppVersionDto(f[0], f[0], f[1], upd.GetValueOrDefault(f[0]), "choco")).ToList();
     }
 
-    public static bool ValidId(string id) => id.Split(':', 2) is [var m, var p]
+    /// <summary>Microsoft 365 bzw. Office (ab 0.67.0). Ob es veraltet ist, entscheidet der Server, der die neuesten Versionen je Kanal kennt.</summary>
+    public const string OfficeId = "office:c2r";
+
+    public static bool ValidId(string id) => id == OfficeId || id.Split(':', 2) is [var m, var p]
         && (m is "winget" or "choco" && PackageId().IsMatch(p) || UnixPackages.Names.Contains(m) && UnixPackages.ValidName(p));
 
     /// <summary>Suche in winget bzw. Chocolatey (höchstens 40 Treffer).</summary>
@@ -144,7 +147,7 @@ public static partial class AppManagers
         return new AgentActionResult(true, $"{hits.Count} Treffer", System.Text.Json.JsonSerializer.Serialize(hits, System.Text.Json.JsonSerializerOptions.Web));
     }
 
-    public static Task<string?> InstallAsync(string id) => RunPackageAsync(id, "install");
+    public static Task<string?> InstallAsync(string id, OutputLog? log = null) => RunPackageAsync(id, "install", log);
     public static Task<string?> UninstallAsync(string id) => RunPackageAsync(id, "uninstall");
     public static Task<string?> UpgradeAsync(string id, OutputLog? log = null) => RunPackageAsync(id, "upgrade", log);
 
@@ -209,6 +212,7 @@ public static partial class AppManagers
     /// <summary>Eine Anwendung aktualisieren; id = "winget:Paket.Id" oder "choco:paket". Gibt die Fehlermeldung zurück oder null.</summary>
     private static async Task<string?> RunPackageAsync(string id, string verb, OutputLog? log = null)
     {
+        if (id == OfficeId) return verb == "upgrade" ? await OfficeUpdate.RunAsync(line => log?.Line(line)) : "Office kann Bastion nur aktualisieren.";
         var (cmd, error) = await CommandAsync(id, verb, null, false);
         if (cmd is null) return error;
         var output = "";

@@ -89,8 +89,25 @@ public static class ConnectPackages
     }
 
     /// <summary>Installationsskript für macOS. Der Befehl läuft als root, deshalb gilt der Link nur kurz.</summary>
-    public static string MacScript(string files, string baseUrl, string curlOptions)
-        => File.ReadAllText(Path.Combine(files, "macos", "install.sh")).ReplaceLineEndings("\n").Replace("@CURL@ ", curlOptions).Replace("@URL@", baseUrl);
+    /// <param name="system">Ordner unter connect/: linux oder macos.</param>
+    public static string Script(string files, string system, string baseUrl, string curlOptions)
+        => File.ReadAllText(Path.Combine(files, system, "install.sh")).ReplaceLineEndings("\n").Replace("@CURL@ ", curlOptions).Replace("@URL@", baseUrl);
+
+    /// <param name="setup">Das Setup, wie es unter <paramref name="setupUrl"/> liegt. Das Skript nimmt nur genau diese Datei.</param>
+    public static string WindowsScript(string files, string version, string setupUrl, string curlOptions, byte[] setup)
+        => File.ReadAllText(Path.Combine(files, "windows", "install.ps1")).ReplaceLineEndings("\r\n").Replace("@VERSION@", version)
+            .Replace("@SHA256@", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(setup)))
+            .Replace("@DOWNLOAD@", curlOptions == "" ? $"Invoke-WebRequest -UseBasicParsing -Uri '{setupUrl}' -OutFile $bastionSetup"
+                : $"& curl.exe -fsSL {curlOptions}-o $bastionSetup '{setupUrl}'");
+
+    /// <summary>Einzeiler für die Konsole auf dem PC.</summary>
+    /// <param name="curlOptions">Nur bei einem selbstsignierten Zertifikat gefüllt. Invoke-WebRequest kann es nicht prüfen, das curl aus Windows schon.</param>
+    public static string Command(string system, string scriptUrl, string curlOptions) => system switch
+    {
+        "windows" when curlOptions == "" => Agents.InstallScripts.OneLiner("windows", scriptUrl),
+        "windows" => $"curl.exe -fsSL {curlOptions}'{scriptUrl}' | Out-String | iex",
+        _ => $"curl -fsSL {curlOptions}'{scriptUrl}' | sudo sh",
+    };
 
     private static byte[] Tar(Action<TarBuilder> fill)
     {

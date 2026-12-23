@@ -26,6 +26,7 @@ public sealed class AgentHub(
     Bastion.Server.Remote.RemoteRules remoteRules,
     Bastion.Server.Remote.RemoteSessionStore remoteSessions,
     BitLockerKeys bitLocker,
+    OfficeVersions office,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
 {
     private const int MaxText = 255;
@@ -217,6 +218,7 @@ public sealed class AgentHub(
         // Zuletzt, damit der Agent-Status auch zeigt, was hier nicht zu speichern war.
         if (inventory.Health is { } health) await Part("Zustand", async () =>
         {
+            health = office.Apply(health);
             var stored = health.AppUpdateList is not null && health.OsUpdates is not null ? null
                 : await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.HealthJson).FirstOrDefaultAsync();
             health = PendingUpdates.KeepLast(health, HealthStore.Parse(stored));
@@ -225,6 +227,8 @@ public sealed class AgentHub(
                 WindowsUpdate = ClipOrNull(health.WindowsUpdate, 32),
                 RebootReasons = health.RebootReasons?.Take(8).Select(r => Clip(r, 64)).ToList(),
                 FailedServices = health.FailedServices?.Take(50).Select(s => Clip(s, 256)).ToList(),
+                Office = health.Office is { } o ? o with { Products = Clip(o.Products, 300), Version = Clip(o.Version, 32), Channel = ClipOrNull(o.Channel, 64), Architecture = ClipOrNull(o.Architecture, 8), Blocked = ClipOrNull(o.Blocked, 16) } : null,
+                ProxmoxVersion = ClipOrNull(health.ProxmoxVersion, 32),
                 Security = health.Security is { } sec ? sec with { Antivirus = (sec.Antivirus ?? []).Take(8).Select(a => a with { Name = Clip(a.Name, 100) }).ToList() } : null,
                 Problems = AgentProblems.WithFailed(health.Problems, failed, now).Take(10).Select(p => p with
                 {

@@ -22,6 +22,9 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
     private int _progress;
     private List<AppVersionDto> _apps = [];
     private List<string> _managers = [];
+    /// <summary>Weitere Quellen (ab 0.67.0): Docker, Firmware, macOS, Store, BIOS … Null, solange noch nicht gesucht wurde.</summary>
+    private List<ExtraUpdateDto>? _extras;
+    private List<string> _extraNotes = [];
 
     /// <summary>Windows, Linux mit apt, dnf, zypper oder pacman, macOS (Homebrew, lässt sich nachinstallieren).</summary>
     public static bool Supported => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() || (OperatingSystem.IsLinux() && UnixPackages.Managers().Count > 0);
@@ -132,16 +135,18 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
 
     private UpdateStateDto Dto(bool withInstalls)
     {
+        var office = OfficeUpdate.Read();
         lock (_gate)
             return new UpdateStateDto(_scanned, _source, _available, _history, _job, _progress, _jobMessage, _lastError,
-                DeviceHealth.RebootReasons().Count > 0, Supported, _apps, _managers, AppManagers.Installable(), withInstalls ? Installs.Snapshot() : null, withInstalls ? _output.ToString() : null);
+                DeviceHealth.RebootReasons().Count > 0, Supported, _apps, _managers, AppManagers.Installable(), withInstalls ? Installs.Snapshot() : null, withInstalls ? _output.ToString() : null,
+                _extras, _extraNotes.Count > 0 ? _extraNotes : null, office);
     }
 
     public AgentActionResult Action(IReadOnlyDictionary<string, string> args)
     {
         if (!Supported) return new AgentActionResult(false, "Auf diesem Gerät gibt es keine bekannte Paketverwaltung (apt, dnf, zypper, pacman).");
         var op = args.TryGetValue("op", out var o) ? o : "";
-        if (op is not ("scan" or "install" or "appscan" or "appinstall" or "appupgrade" or "appuninstall" or "chocoinstall" or "wingetinstall" or "brewinstall" or "appdismiss")) return new AgentActionResult(false, "Unbekannte Aktion.");
+        if (op is not ("scan" or "install" or "appscan" or "appinstall" or "appupgrade" or "appuninstall" or "chocoinstall" or "wingetinstall" or "brewinstall" or "appdismiss" or "extra")) return new AgentActionResult(false, "Unbekannte Aktion.");
         if (op == "appdismiss")
             return Installs.Dismiss(args.GetValueOrDefault("id") ?? "") ? new AgentActionResult(true, "Eintrag entfernt.") : new AgentActionResult(false, "Der Eintrag läuft noch oder ist schon weg.");
         if (op.StartsWith("app", StringComparison.Ordinal) || op is "chocoinstall" or "wingetinstall" or "brewinstall")
@@ -178,6 +183,15 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
                 "appuninstall" => "Deinstallation gestartet.", "wingetinstall" => "winget wird installiert.", "brewinstall" => "Homebrew wird installiert.", _ => "Chocolatey wird installiert.",
             }, AgentActions.JobPrefix + job);
         }
+        if (op == "extra")
+        {
+            var extra = args.GetValueOrDefault("id") ?? "";
+            if (!ExtraUpdates.ValidId(extra)) return new AgentActionResult(false, "Unbekannter Eintrag.");
+            lock (_gate) if (_job is not null) return new AgentActionResult(false, "Es läuft gerade ein anderer Auftrag. Bitte kurz warten.");
+            var number = Guid.NewGuid().ToString("N")[..12];
+            Start(op, [extra], number);
+            return new AgentActionResult(true, "Gestartet. Das kann eine Weile dauern.", AgentActions.JobPrefix + number);
+        }
         var ids = (args.TryGetValue("ids", out var i) ? i : "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (ids.Any(id => !SafeId().IsMatch(id))) return new AgentActionResult(false, "Ungültige Update-Kennung.");
         lock (_gate)
@@ -206,7 +220,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             if (op is not ("scan" or "appscan")) _output.Clear();
             _jobMessage = op switch
             {
-                "scan" => "Suche nach Updates …", "install" => "Updates werden heruntergeladen …", "appscan" => "Anwendungen werden geprüft …",
+                "scan" => "Suche nach Updates …", "install" => "Updates werden heruntergeladen …", "extra" => "Auftrag läuft …", "appscan" => "Anwendungen werden geprüft …",
                 "appinstall" => $"{ids[0]} wird installiert …", "appupgrade" => $"{ids[0]} wird aktualisiert …", "appuninstall" => $"{ids[0]} wird deinstalliert …",
                 _ => "Chocolatey wird installiert …",
             };
@@ -223,10 +237,14 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
                     "chocoinstall" => await AppManagers.InstallChocolateyAsync(),
                     "wingetinstall" => await AppManagers.InstallWingetAsync(),
                     "brewinstall" => await UnixPackages.InstallBrewAsync(),
+                    "extra" => await ExtraUpdates.RunAsync(ids[0], _output),
                     _ => null,
                 };
                 if (op == "install") await InstallAsync(ids);
-                if (op == "install" || op == "scan") await ScanAsync(); else await AppScanAsync();
+                // Nach dem Einschalten anderer Microsoft-Produkte kommen neue Windows-Updates dazu, sonst reicht die eigene Liste.
+                if (op is "install" or "scan" || op == "extra" && failed is null && ids[0].StartsWith("msproducts:", StringComparison.Ordinal)) await ScanAsync();
+                else if (op != "extra" || ids[0].StartsWith("adopt:", StringComparison.Ordinal)) await AppScanAsync();
+                if (op is "install" or "scan" or "extra") await ExtraScanAsync();
                 Interlocked.Increment(ref _revision);
                 if (failed is not null) lock (_gate) _lastError = failed;
                 else log?.Resolve(nameof(UpdateManager), op);
@@ -361,13 +379,24 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             await RunAsync("apt-get", ["update", "-q"], TimeSpan.FromMinutes(10));
             var (_, list) = await RunAsync("apt", ["list", "--upgradable"], TimeSpan.FromMinutes(2));
             var history = File.Exists("/var/log/apt/history.log") ? ParseAptHistory(await File.ReadAllTextAsync("/var/log/apt/history.log")) : [];
-            lock (_gate) { _source = "apt"; _available = ParseAptUpgradable(list); _history = history; _scanned = DateTimeOffset.UtcNow; }
+            var more = AppUpdates(await UnixPackages.ScanAdditionalAsync());
+            lock (_gate) { _source = "apt"; _available = [.. ParseAptUpgradable(list), .. more]; _history = history; _scanned = DateTimeOffset.UtcNow; }
             return;
         }
         var (code, output) = await RunAsync("dnf", ["-q", "check-update"], TimeSpan.FromMinutes(10));
         if (code is not (0 or 100)) throw new InvalidOperationException($"dnf check-update meldet Fehler {code}.");
         var rpm = Which("rpm") ? UpdateHistory.ParseRpm((await RunAsync("rpm", UpdateHistory.RpmArgs, TimeSpan.FromMinutes(2))).Output) : [];
-        lock (_gate) { _source = "dnf"; _available = ParseDnf(output); _history = rpm; _scanned = DateTimeOffset.UtcNow; }
+        var additional = AppUpdates(await UnixPackages.ScanAdditionalAsync());
+        lock (_gate) { _source = "dnf"; _available = [.. ParseDnf(output), .. additional]; _history = rpm; _scanned = DateTimeOffset.UtcNow; }
+    }
+
+    private async Task ExtraScanAsync()
+    {
+        Progress(90, "Weitere Quellen werden geprüft …");
+        List<AppVersionDto> apps;
+        lock (_gate) apps = _apps;
+        var (items, notes) = await new ExtraUpdates(logger).ScanAsync(apps);
+        lock (_gate) { _extras = items; _extraNotes = notes; }
     }
 
     /// <summary>Nur winget/Chocolatey neu einlesen und die Anwendungs-Updates in der Liste ersetzen.</summary>
@@ -378,8 +407,9 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         lock (_gate)
         {
             _apps = apps; _managers = managers; _appsScanned = DateTimeOffset.UtcNow;
-            // apt/dnf: die Updates-Liste kommt aus dem eigenen Suchlauf und bleibt.
-            if (!ClassicLinux)
+            // apt/dnf: die Updates-Liste kommt aus dem eigenen Suchlauf und bleibt, nur Snap und Flatpak werden ersetzt.
+            if (ClassicLinux) _available = [.. _available.Where(u => !Additional(u.Id)), .. appUpdates.Where(u => Additional(u.Id))];
+            else
                 _available = [.. _available.Where(u => u.Source is not ("winget" or "choco") && !UnixPackages.Names.Contains(u.Source ?? "")), .. appUpdates];
         }
     }
@@ -389,8 +419,12 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             .Select(a => new UpdateDto($"{a.Source}:{a.Id}", a.Name, null, SourceLabel(a.Source), null, null, "available", null, false,
                 a.Source, a.Version, a.Available)).ToList();
 
+    /// <summary>Snap und Flatpak stehen unter Linux neben den Paketen von apt oder dnf und gehen über eigene Befehle.</summary>
+    private static bool Additional(string id) => id.StartsWith("snap:", StringComparison.Ordinal) || id.StartsWith("flatpak:", StringComparison.Ordinal);
+
     private static string SourceLabel(string source) => source switch
     {
+        "snap" => "Snap", "flatpak" => "Flatpak", "mau" => "Microsoft AutoUpdate",
         "winget" => "winget", "choco" => "Chocolatey", "brew" => "Homebrew", "cask" => "Homebrew (Apps)", _ => source,
     };
 
@@ -416,14 +450,14 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         if (OperatingSystem.IsWindows())
         {
             // Anwendungs-Updates (winget:…, choco:…) einzeln, danach die Windows-Updates.
-            var apps = ids.Where(i => i.StartsWith("winget:", StringComparison.Ordinal) || i.StartsWith("choco:", StringComparison.Ordinal)).ToArray();
+            var apps = ids.Where(i => i.StartsWith("winget:", StringComparison.Ordinal) || i.StartsWith("choco:", StringComparison.Ordinal) || i == AppManagers.OfficeId).ToArray();
             List<UpdateDto> available;
             lock (_gate) available = [.. _available];
             if (ids.Length == 0) apps = available.Where(u => u.Source is "winget" or "choco").Select(u => u.Id).ToArray();
             var failed = new List<string>();
             for (var n = 0; n < apps.Length; n++)
             {
-                var title = available.FirstOrDefault(u => u.Id == apps[n])?.Title ?? apps[n];
+                var title = available.FirstOrDefault(u => u.Id == apps[n])?.Title ?? (apps[n] == AppManagers.OfficeId ? "Microsoft 365 / Office" : apps[n]);
                 Progress(5 + 40 * n / Math.Max(1, apps.Length), $"{title} wird aktualisiert ({n + 1} von {apps.Length}) …");
                 if (await AppManagers.UpgradeAsync(apps[n], _output) is { } err) failed.Add($"{title}: {err}");
             }
@@ -443,7 +477,33 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             if (failed.Count > 0) throw new InvalidOperationException(string.Join("; ", failed));
             return;
         }
-        Progress(10, "Updates werden installiert …");
+        await InstallClassicAsync(ids);
+    }
+
+    private async Task InstallClassicAsync(string[] ids)
+    {
+        List<UpdateDto> known;
+        lock (_gate) known = [.. _available];
+        var additional = (ids.Length == 0 ? known.Select(u => u.Id) : ids).Where(Additional).ToArray();
+        var failed = new List<string>();
+        for (var n = 0; n < additional.Length; n++)
+        {
+            var title = known.FirstOrDefault(u => u.Id == additional[n])?.Title ?? additional[n];
+            Progress(5 + 40 * n / additional.Length, $"{title} wird aktualisiert ({n + 1} von {additional.Length}) …");
+            if (await AppManagers.UpgradeAsync(additional[n], _output) is { } err) failed.Add($"{title}: {err}");
+        }
+        var packages = ids.Except(additional).ToArray();
+        if (ids.Length == 0 ? known.Any(u => !Additional(u.Id)) : packages.Length > 0)
+        {
+            try { await InstallPackagesAsync(packages); }
+            catch (InvalidOperationException ex) { failed.Add(ex.Message); }
+        }
+        if (failed.Count > 0) throw new InvalidOperationException(string.Join("; ", failed));
+    }
+
+    private async Task InstallPackagesAsync(string[] ids)
+    {
+        Progress(50, "Updates werden installiert …");
         var env = new Dictionary<string, string> { ["DEBIAN_FRONTEND"] = "noninteractive" };
         var (exit, output) = Which("apt-get")
             ? await RunAsync("apt-get", ids.Length == 0

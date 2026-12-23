@@ -79,6 +79,12 @@ public sealed partial class InstallJobs(ILogger logger)
         {
             lock (_gate) { job.Status = "running"; job.StartedUtc = DateTimeOffset.UtcNow; }
             var verb = job.Op switch { "appupgrade" => "upgrade", "appuninstall" => "uninstall", _ => "install" };
+            if (package == AppManagers.OfficeId)
+            {
+                var problem = verb == "upgrade" ? await OfficeUpdate.RunAsync(job.Output.Line) : "Office kann Bastion nur aktualisieren.";
+                Done(job, problem is null, null, problem);
+                return;
+            }
             var (cmd, error) = await AppManagers.CommandAsync(package, verb, job.Version, job.RunAs == "user", job.Extra);
             if (cmd is null) { Done(job, false, null, error); return; }
             async Task<int> Run(PackageCommand command, bool asUser)

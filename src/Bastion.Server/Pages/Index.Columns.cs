@@ -71,6 +71,7 @@ public sealed partial class IndexModel
             Put("model", a.Model);
             Put("serial", a.SerialNumber);
             Put("osVersion", string.Join(" ", new[] { a.OsDisplayVersion, a.OsBuild ?? a.OsVersion }.Where(v => !string.IsNullOrEmpty(v))));
+            Put("osSupport", Updates.OsSupport.For(a)?.Short);
             Put("cpu", a.CpuModel);
             if (a.TotalMemoryBytes > 0) x["ram"] = a.TotalMemoryBytes.ToString(CultureInfo.InvariantCulture);
             Put("mac", FirstMac(a.NetworkJson));

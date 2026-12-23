@@ -99,6 +99,17 @@ public static class DeviceHealth
     /// <summary>Proxmox VE Host: pvesh und /etc/pve vorhanden (nur Linux).</summary>
     public static bool? Proxmox() => OperatingSystem.IsLinux() ? File.Exists("/usr/bin/pvesh") && Directory.Exists("/etc/pve") : null;
 
+    /// <summary>Version von Proxmox VE aus „pve-manager/8.4.1/… (running kernel: …)“, null auf anderen Geräten (ab 0.67.0).</summary>
+    public static string? ProxmoxVersion()
+    {
+        if (Proxmox() != true) return null;
+        var (code, output) = Actions.UnixPackages.RunAsync("/usr/bin/pveversion", [], TimeSpan.FromSeconds(15), stdoutOnly: true).GetAwaiter().GetResult();
+        return code == 0 ? ParseProxmoxVersion(output) : null;
+    }
+
+    internal static string? ParseProxmoxVersion(string output)
+        => output.Split('/') is ["pve-manager", var version, ..] && Version.TryParse(version.Split('-')[0], out _) ? version : null;
+
     /// <summary>Windows Server (ProductType ServerNT oder LanmanNT); null außerhalb von Windows.</summary>
     public static bool? IsServer()
     {

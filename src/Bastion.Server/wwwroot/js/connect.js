@@ -96,6 +96,27 @@
         linux: 'Lade das Paket für Debian und Ubuntu herunter und öffne es, oder installiere es im Terminal: sudo apt install ./bastion-connect_*.deb',
         macos: 'Die Installation läuft über einen Befehl im Terminal. Sie gilt für Macs mit Apple-Chip und Intel.',
     };
+    const Shells = {
+        windows: 'Als Administrator in PowerShell einfügen.',
+        linux: 'Im Terminal einfügen, für Debian und Ubuntu.',
+        macos: 'Im Terminal einfügen und mit deinem Kennwort bestätigen.',
+    };
+    /** Installation mit einem Befehl, je Betriebssystem einer. */
+    function script(commands, offered) {
+        const box = el('div', 'connect-program'), tabs = el('div', 'fw-dir'), command = el('div', 'connect-command'), hint = text('', 'muted fine');
+        const pick = os => {
+            for (const b of tabs.children) b.setAttribute('aria-pressed', b.dataset.os === os);
+            command.replaceChildren(copy(commands[os]));
+            hint.textContent = `${Shells[os]} Installiert ohne Rückfragen, ersetzt eine ältere Version und gilt 24 Stunden.`;
+        };
+        tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', 'Betriebssystem');
+        for (const os of offered) { const b = el('button', '', Systems[os]); b.type = 'button'; b.dataset.os = os; b.addEventListener('click', () => pick(os)); tabs.append(b); }
+        const head = el('div', 'connect-script-head'); head.append(el('strong', '', 'Per Skript installieren'), tabs);
+        const row = button('Befehl kopieren', 'secondary small', () => command.querySelector('.connect-copy').click());
+        box.append(head, command, hint, row);
+        pick(offered[0]);
+        return box;
+    }
     async function macSetup() {
         const mine = show('Bastion Connect für den Mac', [busy('Befehl wird erstellt …')], [cancel()]);
         let command;
@@ -151,7 +172,13 @@
             for (const c of list.computers) {
                 const r = el('div', 'connect-pc'), info = el('div');
                 info.append(el('strong', '', c.name), el('small', '', [c.customer, c.account, c.online ? null : 'offline'].filter(Boolean).join(' · ')));
-                r.append(info, button('Entfernen', 'secondary small', async () => {
+                r.append(info);
+                if (c.version) {
+                    const v = el('span', 'badge mono' + (c.latest ? ' warn' : ''), 'Agent ' + c.version);
+                    v.dataset.tip = c.latest ? `Agent veraltet, freigegeben ist ${c.latest}` : 'Der Agent ist aktuell und hält Bastion Connect selbst auf dem neuesten Stand.';
+                    r.append(v);
+                }
+                r.append(button('Entfernen', 'secondary small', async () => {
                     const res = await fetch(`/api/connect/computers/${c.id}/unlink`, { method: 'POST' }).catch(() => null);
                     if (read(WayKey)?.agent === c.id) { store(WayKey, null); updateWayLabels(); }
                     manage(res?.ok ? null : 'Der PC ließ sich nicht entfernen.');
@@ -169,7 +196,10 @@
         for (const os of offered) buttons.append(setupLink('secondary small', os, 'Für ' + Systems[os]));
         program.append(offered.length ? buttons : text('Das Setup fehlt in diesem Server-Image.', 'muted'));
         content.push(program);
+        const commands = offered.filter(os => list.commands?.[os]);
+        if (commands.length) content.push(script(list.commands, commands));
         show(heading, content, [cancel('Schließen')]);
+        if (list.version) { const v = el('span', 'badge', 'Version ' + list.version); v.dataset.tip = 'Aktuelle Version von Bastion Connect auf diesem Server'; title.append(' ', v); }
     }
 
     // ---- Verbinden ----

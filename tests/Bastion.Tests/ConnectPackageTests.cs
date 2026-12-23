@@ -16,7 +16,7 @@ public class ConnectPackageTests : IDisposable
     public ConnectPackageTests()
     {
         var source = Path.Combine(Root(), "src", "Bastion.Connect");
-        foreach (var system in (string[])["linux", "macos"])
+        foreach (var system in (string[])["linux", "macos", "windows"])
             foreach (var file in Directory.GetFiles(Path.Combine(source, system))) Copy(file, system, Path.GetFileName(file));
         Copy(Path.Combine(source, "assets", "inter-LICENSE.txt"), "inter-LICENSE.txt");
         Copy(Path.Combine(source, "winres", "icon256.png"), "icon.png");
@@ -112,7 +112,7 @@ public class ConnectPackageTests : IDisposable
     [InlineData("-k --pinnedpubkey 'sha256//abc=' ", "curl -fsSL -k --pinnedpubkey 'sha256//abc=' -o ")]
     public void Mac_script_is_filled_in(string options, string expected)
     {
-        var script = ConnectPackages.MacScript(_files, "https://rmm.example.org/connect/setup/x", options);
+        var script = ConnectPackages.Script(_files, "macos", "https://rmm.example.org/connect/setup/x", options);
         Assert.Contains(expected, script);
         Assert.Contains("\"https://rmm.example.org/connect/setup/x/macos-$arch.tar.gz\"", script);
         Assert.DoesNotContain("@URL@", script);
@@ -135,5 +135,24 @@ public class ConnectPackageTests : IDisposable
         Assert.StartsWith("[Desktop Entry]\n", entry);
         Assert.Contains("\nExec=\"/opt/bastion-agent/tools/connect/1.2.0-ab/bastion-connect\" agent-link %u\n", entry);
         Assert.Contains("\nMimeType=x-scheme-handler/bastion-connect;\n", entry);
+    }
+
+    [Fact]
+    public void SkriptFuerWindowsNimmtNurDiesesSetup()
+    {
+        var script = ConnectPackages.WindowsScript(_files, "1.9.0", "https://rmm.example.org/setup", "", "setup"u8.ToArray());
+        Assert.DoesNotContain("@VERSION@", script);
+        Assert.DoesNotContain("@DOWNLOAD@", script);
+        Assert.Contains(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData("setup"u8)), script);
+        Assert.Contains("Invoke-WebRequest -UseBasicParsing -Uri 'https://rmm.example.org/setup'", script);
+        Assert.Contains("curl.exe -fsSL -k ", ConnectPackages.WindowsScript(_files, "1.9.0", "https://rmm.example.org/setup", "-k ", []));
+    }
+
+    [Fact]
+    public void BefehlJeSystem()
+    {
+        Assert.Equal("curl -fsSL 'https://rmm.example.org/x' | sudo sh", ConnectPackages.Command("linux", "https://rmm.example.org/x", ""));
+        Assert.Contains("https://rmm.example.org/x", ConnectPackages.Command("windows", "https://rmm.example.org/x", ""));
+        Assert.StartsWith("curl.exe -fsSL -k ", ConnectPackages.Command("windows", "https://rmm.example.org/x", "-k "));
     }
 }

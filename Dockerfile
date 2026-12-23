@@ -91,7 +91,7 @@ RUN set -eu; \
         CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go build -trimpath -ldflags "-s -w" -o "/connect/${target%/*}-${target#*/}/bastion-connect" .; \
     done; \
     for arch in amd64 arm64; do CGO_ENABLED=0 GOOS=darwin GOARCH=$arch go build -trimpath -ldflags "-s -w" -o "/tmp/remote-$arch" ./macos/remote; done; \
-    cp -r VERSION linux macos assets/inter-LICENSE.txt /connect/; cp winres/icon256.png /connect/icon.png; \
+    cp -r VERSION linux macos windows assets/inter-LICENSE.txt /connect/; cp winres/icon256.png /connect/icon.png; \
     tool() { echo "$(cat VERSION)-$(sha256sum "$2" | cut -c1-12)" > "/tools/connect-$1.version"; }; \
     for arch in amd64 arm64; do \
         rid=$(echo $arch | sed s/amd64/x64/); \

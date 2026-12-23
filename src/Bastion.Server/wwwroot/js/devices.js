@@ -37,7 +37,7 @@
     ];
     const Extra = [
         ['dns', 'DNS-Hostname', false], ['custNo', 'Kundennummer', true], ['contact', 'Ansprechpartner', true], ['manufacturer', 'Hersteller', true],
-        ['kind', 'Netzwerkgerät-Kategorie', true], ['model', 'Modell', true], ['serial', 'Seriennummer', false], ['osVersion', 'OS-Version', true], ['cpu', 'CPU', true], ['ram', 'RAM', true, 'bytes'],
+        ['kind', 'Netzwerkgerät-Kategorie', true], ['model', 'Modell', true], ['serial', 'Seriennummer', false], ['osVersion', 'OS-Version', true], ['osSupport', 'Ende der Unterstützung', true], ['cpu', 'CPU', true], ['ram', 'RAM', true, 'bytes'],
         ['mac', 'MAC-Adresse', false], ['domain', 'Domäne', true], ['created', 'Angelegt am', false, 'date'], ['boot', 'Systemstartzeit', false, 'date'],
         ['uptime', 'Betriebszeit', false, 'uptime'], ['reboot', 'Neustart benötigt', true], ['schedRestart', 'Geplanter Neustart', false, 'date'],
         ['health', 'Agent-Zustand', true], ['tags', 'Tags', true], ['notes', 'Notizen', false],

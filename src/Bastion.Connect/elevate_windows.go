@@ -132,6 +132,19 @@ func installFor(pipe string) error {
 	return nil
 }
 
+// installQuiet installiert ohne Fenster und Rückfragen, für das Skript aus Bastion. Ein Fehler steht in der Ausgabe.
+func installQuiet() int {
+	err := errDeclined
+	if windows.GetCurrentProcessToken().IsElevated() {
+		err = install(func(float64, string) {})
+	}
+	if err != nil {
+		fmt.Println(err)
+		return 1
+	}
+	return 0
+}
+
 func report(conn net.Conn, err error) {
 	if err == nil {
 		_, _ = io.WriteString(conn, "ok\n")

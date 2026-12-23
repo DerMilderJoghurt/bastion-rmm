@@ -1,3 +1,3 @@
-Dateibrowser: Übersicht der Laufwerke, Speicheranalyse ohne Zeitlimit, Dateisuche über alle Laufwerke und Aufräumen.
-Firewall: Zustand und Regeln ansehen, anlegen und schalten. Sperrt eine Änderung den Agent aus, nimmt er sie zurück.
-Winget-Updates, die nicht maschinenweit installiert sind, laufen jetzt oder werden verständlich erklärt.
+Weitere Updates: Microsoft 365 und Office, Snap, Flatpak, Microsoft AutoUpdate auf dem Mac, macOS selbst und Apps ohne Homebrew.
+Windows: Microsoft Store anstoßen, Updates für andere Microsoft-Produkte einschalten, BIOS und Treiber von Dell, HP und Lenovo per Klick.
+Linux: neuere Docker-Images, Dienste mit altem Stand und Firmware anzeigen.

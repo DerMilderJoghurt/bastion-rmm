@@ -30,7 +30,8 @@ public sealed partial class DetailsModel(
     AgentReleases releases,
     AgentUpdateOffers offers,
     OfflineSettings offline,
-    DeviceReturn deviceReturn) : PageModel
+    DeviceReturn deviceReturn,
+    OfficeVersions office) : PageModel
 {
     // Rechte des Benutzers für dieses Gerät (Kunde des Standorts).
     /// <summary>Eigene Regel für das Agent-Fenster, nur mit dem Recht für die Einstellungen (ab 0.64.0).</summary>

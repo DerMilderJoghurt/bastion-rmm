@@ -197,7 +197,7 @@
         if (!state) return;
         const avail = sortBy(state.available);
         $('[data-live-title]').textContent = `Verfügbare Updates (${avail.length})`;
-        $('[data-upd-meta]').textContent = [state.source ? `Quelle: ${[state.source, ...(state.managers || []).map(m => m === 'choco' ? 'Chocolatey' : m)].join(', ')}` : '', state.scannedUtc ? `zuletzt gesucht ${fmtTime(state.scannedUtc)}` : 'noch nicht gesucht'].filter(Boolean).join(' · ');
+        $('[data-upd-meta]').textContent = [state.source ? `Quelle: ${[...new Set([state.source, ...(state.managers || []).map(m => ({ choco: 'Chocolatey', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate' })[m] || m)])].join(', ')}` : '', state.scannedUtc ? `zuletzt gesucht ${fmtTime(state.scannedUtc)}` : 'noch nicht gesucht'].filter(Boolean).join(' · ');
         $('[data-upd-reboot]').hidden = !state.rebootPending;
         const cols = can.install ? 8 : 7;
         rows.replaceChildren(...(avail.length ? avail.map(u => {
@@ -221,6 +221,9 @@
             tr.append(title, td(u.kb, 'mono fine'), td(u.category, 'muted'), sev, td(fmtBytes(u.sizeBytes), 'num'), st, act);
             return tr;
         }) : [emptyRow(cols, state.scannedUtc ? 'Keine Updates verfügbar. Das Gerät ist aktuell.' : 'Noch nicht gesucht.')]));
+        renderExtras();
+        $('[data-upd-view="available"]').textContent = `Verfügbar (${avail.length})`;
+        $('[data-upd-view="history"]').textContent = `Verlauf (${state.history.length})`;
         const q = ($('[data-upd-history-filter]').value || '').toLowerCase();
         const hist = state.history.filter(h => !q || h.title.toLowerCase().includes(q) || (h.kb || '').toLowerCase().includes(q));
         root.querySelector('[data-upd-history-title]').textContent = `Verlauf (${hist.length})`;
@@ -240,6 +243,62 @@
         if (!state.supported) setState('Auf diesem System nicht unterstützt', '');
         renderLog();
         updateButtons();
+    }
+    // Weitere Quellen (Agent ab 0.67.0): jede Zeile für sich, nichts davon läuft über „Alle installieren“.
+    const ExtraSource = { macos: 'macOS', brewadopt: 'Ohne Homebrew', sparkle: 'Eigener Updater', docker: 'Docker-Image', firmware: 'Firmware', service: 'Dienst mit altem Stand', msproducts: 'Windows Update', store: 'Microsoft Store', vendor: 'BIOS und Treiber', office: 'Microsoft 365 / Office' };
+    const ExtraAction = { install: 'Installieren', adopt: 'Übernehmen', restart: 'Neu starten', enable: 'Einschalten', trigger: 'Aktualisieren', scan: 'Suchen', setup: 'Einrichten' };
+    function extraQuestion(x) {
+        if (x.id === 'vendor:bios') return `BIOS-Update „${x.name}“ einspielen? Das Gerät muss am Netzteil hängen. BitLocker wird bis zum nächsten Neustart angehalten. Bastion startet nicht neu, das BIOS wird erst beim nächsten Neustart beschrieben. Dabei darf das Gerät nicht ausgeschaltet werden.`;
+        if (x.id === 'vendor:driver') return `${x.name}? ${x.note || ''} Bastion startet nicht neu.`;
+        if (x.action === 'setup') return `${x.name} einrichten? ${x.note || ''}`;
+        if (x.action === 'adopt') return `„${x.name}“ mit Homebrew übernehmen? Homebrew ersetzt das Programm durch Version ${x.available} und hält es künftig aktuell. Einstellungen und Daten bleiben. Die App muss dafür geschlossen sein.`;
+        if (x.action === 'enable') return `„${x.name}“ einschalten? Windows Update bietet danach auch Updates für andere Produkte von Microsoft an, die auf dem Gerät installiert sind.`;
+        if (x.action === 'trigger') return 'Microsoft Store jetzt nach Updates suchen und sie laden lassen?';
+        if (x.action === 'restart') return `Dienst „${x.name}“ neu starten? ${x.note || ''}`;
+        return x.action === 'scan' ? null : `„${x.name}“ installieren?`;
+    }
+    async function runExtra(x) {
+        const question = extraQuestion(x);
+        if (question && !await bastionConfirm(question)) return;
+        const restart = x.action === 'restart';
+        const r = restart ? await post('Service', { name: x.id.slice('service:'.length), op: 'restart' }) : await post('Updates', { op: 'extra', extra: x.id, name: x.name });
+        toast(r.message, r.ok);
+        // Nach dem Neustart eines Dienstes neu suchen, damit die Zeile verschwindet.
+        if (r.ok && restart) await post('Updates', { op: 'scan' });
+        setTimeout(() => loadUpdates(true), 800);
+    }
+    // Immer nur eine der drei Listen, so füllt sie das Fenster und endet an dessen unterem Rand (fit.js).
+    let view = 'available';
+    function showView(name) {
+        view = name;
+        for (const b of root.querySelectorAll('[data-upd-view]')) b.setAttribute('aria-selected', b.dataset.updView === name);
+        for (const c of root.querySelectorAll('[data-upd-card]')) c.hidden = c.dataset.updCard !== name;
+    }
+    function renderExtras() {
+        const tab = $('[data-upd-view="extra"]'), list = state.extras || [], notes = state.extraNotes || [];
+        tab.hidden = !list.length && !notes.length;
+        tab.textContent = `Weitere Quellen (${list.length})`;
+        if (tab.hidden && view === 'extra') showView('available');
+        $('[data-upd-extra-title]').textContent = `Weitere Quellen (${list.length})`;
+        $('[data-upd-extra-rows]').replaceChildren(...(list.length ? list.map(x => {
+            const tr = el('tr'), name = el('td', 'upd-title');
+            name.append(el('span', 'sw-name', x.name));
+            if (x.rebootRequired) name.append(' ', el('span', 'badge warn', 'Neustart'));
+            if (x.note) name.append(el('span', 'muted fine upd-note', x.note));
+            const next = el('td'); if (x.available) next.append(el('span', 'badge info', x.available)); else next.textContent = '—';
+            const act = el('td', 'live-actions');
+            const allowed = x.action === 'restart' ? root.dataset.canRestart === '1' : can.install;
+            if (x.action && allowed) {
+                const b = el('button', 'button secondary small', ExtraAction[x.action] || x.action); b.type = 'button'; b.disabled = !!state.job || stand.offline;
+                b.addEventListener('click', () => runExtra(x));
+                act.append(b);
+            } else if (!x.action) act.append(el('span', 'muted fine', 'Nur Anzeige'));
+            tr.append(name, td(ExtraSource[x.source] || x.source, 'muted'), td(x.version || null, 'mono fine'), next, act);
+            return tr;
+        }) : [emptyRow(5, 'Keine weiteren Updates gefunden.')]));
+        const box = $('[data-upd-extra-notes]');
+        box.hidden = !notes.length;
+        box.replaceChildren(...notes.map(n => el('li', null, n)));
     }
     function emptyRow(cols, text) { const tr = el('tr'); const c = el('td', 'muted', text); c.colSpan = cols; tr.append(c); return tr; }
     // Ausgabe der Installation (Agent ab 0.60.0): läuft live mit und klappt auf, sobald diese Seite einen Auftrag laufen sieht.
@@ -282,7 +341,9 @@
     async function updateOp(op, only = null, name = '') {
         const ids = only ?? [...selected].filter(id => state.available.some(u => u.id === id));
         if (op === 'install' && !await bastionConfirm(only ? `„${name}“ aktualisieren?` : ids.length ? `${ids.length} Updates installieren?` : `Alle ${state.available.length} verfügbaren Updates installieren?`)) return;
-        const r = await post('Updates', { op, ids: ids.join(','), count: ids.length });
+        // Office kennt nur der Server als veraltet, der Agent würde es bei „alle“ auslassen. Dann jede Kennung nennen.
+        const send = op === 'install' && !ids.length && state.available.some(u => u.source === 'office') ? state.available.map(u => u.id) : ids;
+        const r = await post('Updates', { op, ids: send.join(','), count: send.length });
         toast(r.message, r.ok);
         if (r.ok && !only) selected.clear();
         setTimeout(() => loadUpdates(true), 800);
@@ -299,6 +360,7 @@
         $('[data-upd-install]')?.addEventListener('click', () => updateOp('install'));
         $('[data-upd-all]')?.addEventListener('change', e => { selected = e.target.checked ? new Set(state.available.map(u => u.id)) : new Set(); render(); });
         $('[data-upd-history-filter]').addEventListener('input', render);
+        for (const b of root.querySelectorAll('[data-upd-view]')) b.addEventListener('click', () => showView(b.dataset.updView));
         loadUpdates();
     }
 })();

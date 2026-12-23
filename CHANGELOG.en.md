@@ -3,6 +3,25 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.68.2] - 2026-12-23
+
+Agent version: 0.67.0, Bastion Connect: 1.9.0
+
+### Added
+- **Install Bastion Connect by script**: like for the agent, the dialog shows a command for Windows, Linux and Mac. At the top it shows the current version next to the one installed on your PC.
+- **Microsoft 365 and Office**: the agent reports version and update channel, the server knows the latest version of each channel. Outdated Office appears in the "Updates" tab, counts under "Software-Updates" (software updates) and can be updated in the background without closing open programs. It only counts as updated if the version afterwards really is newer.
+- **End of support**: a notice on the device and a column in the device list show how long Windows, Windows Server, Debian, Ubuntu and Proxmox VE still receive updates and whether there is a new major version.
+- **"Weitere Quellen" (more sources) view** in the "Updates" tab. None of it runs with "Alle installieren" (install all), every row has its own button.
+  - **Windows**: switch on updates for other Microsoft products, trigger apps from the Microsoft Store, search for and install BIOS and drivers from Dell, HP and Lenovo. A BIOS update only works on mains power, and Bastion suspends BitLocker until the next restart for it. Bastion never restarts on its own.
+  - **Mac**: updates of macOS itself (display only if they need a restart), apps without Homebrew that have a newer version including handing them over to Homebrew, apps with their own updater.
+  - **Linux**: newer images for running Docker containers, services that still run with old files after an update, and firmware through fwupd. Services have a restart button, the rest is display only.
+- **Snap, Flatpak and Microsoft AutoUpdate** (Word, Excel, Teams and others on the Mac) are listed with the other software updates and can be installed there.
+
+### Changed
+- **Long lists** end at the bottom edge of the window on all pages. Only the list scrolls, no longer the page as well. If the window is too low for that, only the page scrolls.
+- In the "Updates" tab you switch between "Verfügbar" (available), "Weitere Quellen" (more sources) and "Verlauf" (history) instead of scrolling past the first list.
+- "RustDesk deinstallieren" (uninstall RustDesk) is red in the menu like "Gerät entfernen" (remove device).
+
 ## [0.68.1] - 2026-12-23
 
 Agent version: 0.66.0 (unchanged), Bastion Connect: 1.8.0 (unchanged)

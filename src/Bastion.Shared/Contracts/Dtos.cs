@@ -89,6 +89,8 @@ public sealed record GpuDto(string Name, string? Driver, long? MemoryBytes);
 /// <param name="FailedServices">Dienste mit Autostart, die mit einem Fehler beendet sind (ab Agent 0.54.0).</param>
 /// <param name="Desktop">Grafische Oberfläche installiert (nur Linux; ab Agent 0.61.0). Nur dann gibt es dort Fernwartung und Agent-Fenster.</param>
 /// <param name="Firewall">Welche Firewall das System hat (<see cref="FirewallDto.Kind"/>, ab Agent 0.66.0), null = keine erkannt.</param>
+/// <param name="Office">Microsoft 365 bzw. Office auf Windows (ab Agent 0.67.0).</param>
+/// <param name="ProxmoxVersion">Version von Proxmox VE, z. B. 8.4.1 (ab Agent 0.67.0).</param>
 public sealed record AgentHealthDto(
     string? WindowsUpdate,
     bool? RebootPending,
@@ -106,7 +108,9 @@ public sealed record AgentHealthDto(
     SecurityStatusDto? Security = null,
     IReadOnlyList<string>? FailedServices = null,
     bool? Desktop = null,
-    string? Firewall = null);
+    string? Firewall = null,
+    OfficeDto? Office = null,
+    string? ProxmoxVersion = null);
 
 /// <summary>Virenschutz und Verschlüsselung (nur Windows; ab Agent 0.54.0).</summary>
 /// <param name="BitLocker">BitLocker schützt das Systemlaufwerk; null = unbekannt.</param>
@@ -391,11 +395,29 @@ public sealed record UpdateDto(string Id, string Title, string? Kb, string? Cate
 /// <summary>Anwendung aus winget oder Chocolatey für den Abgleich mit der Software-Liste (ab 0.22.0). Available leer = aktuell.</summary>
 public sealed record AppVersionDto(string Name, string Id, string Version, string? Available, string Source, bool? Installed = null, string? Description = null, string? Note = null);
 
+/// <summary>
+/// Eintrag aus einer weiteren Update-Quelle (ab Agent 0.67.0): Docker-Images, Firmware, Dienste mit altem Stand, macOS, Apps ohne
+/// Homebrew, Store-Apps, BIOS und Treiber. Gehört nie zu „Alle installieren“.
+/// </summary>
+/// <param name="Source">macos, brewadopt, sparkle, docker, firmware, service, msproducts, store oder vendor.</param>
+/// <param name="Action">Was per Klick geht: install, adopt, restart, enable, trigger, scan oder setup; null = nur anzeigen.</param>
+/// <param name="Note">Erklärung für den Techniker, z. B. warum es nur eine Anzeige ist.</param>
+public sealed record ExtraUpdateDto(string Id, string Name, string Source, string? Version, string? Available, string? Action = null, string? Note = null, bool RebootRequired = false);
+
+/// <summary>Microsoft 365 bzw. Office als Klick-und-Los-Installation (nur Windows; ab Agent 0.67.0).</summary>
+/// <param name="Products">Produktkennungen, z. B. O365BusinessRetail.</param>
+/// <param name="Channel">GUID des Update-Kanals aus der Adresse in UpdateChannel.</param>
+/// <param name="Blocked">Warum Office sich nicht aktualisieren lässt: policy (Gruppenrichtlinie), off (in Office abgeschaltet); null = geht.</param>
+public sealed record OfficeDto(string Products, string Version, string? Channel, string? Architecture, string? Blocked = null);
+
 /// <summary>Stand der Updates. Job: null, scan oder install; Progress 0–100. Output = Ausgabe der laufenden oder letzten Installation (ab 0.60.0).</summary>
+/// <param name="Extras">Weitere Quellen (ab Agent 0.67.0), null = älterer Agent oder noch nicht gesucht.</param>
+/// <param name="ExtraNotes">Quellen, die sich nicht prüfen ließen, mit Grund.</param>
 public sealed record UpdateStateDto(DateTimeOffset? ScannedUtc, string? Source, IReadOnlyList<UpdateDto> Available, IReadOnlyList<UpdateDto> History,
     string? Job, int Progress, string? JobMessage, string? LastError, bool RebootPending, bool Supported,
     IReadOnlyList<AppVersionDto>? Apps = null, IReadOnlyList<string>? Managers = null, IReadOnlyList<string>? Installable = null,
-    IReadOnlyList<InstallJobDto>? Installs = null, string? Output = null);
+    IReadOnlyList<InstallJobDto>? Installs = null, string? Output = null,
+    IReadOnlyList<ExtraUpdateDto>? Extras = null, IReadOnlyList<string>? ExtraNotes = null, OfficeDto? Office = null);
 
 /// <summary>
 /// Eine Installation, Aktualisierung oder Deinstallation aus dem Dialog „Software installieren“ (ab 0.23.0).

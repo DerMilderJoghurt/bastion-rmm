@@ -16,9 +16,9 @@ public static partial class DockerActions
     [GeneratedRegex("^[0-9a-f]{12,64}$")]
     private static partial Regex IdPattern();
 
-    private static string? Socket() => File.Exists("/var/run/docker.sock") ? "/var/run/docker.sock" : File.Exists("/run/docker.sock") ? "/run/docker.sock" : null;
+    internal static string? Socket() => File.Exists("/var/run/docker.sock") ? "/var/run/docker.sock" : File.Exists("/run/docker.sock") ? "/run/docker.sock" : null;
 
-    private static HttpClient Client(string socket, TimeSpan timeout)
+    internal static HttpClient Client(string socket, TimeSpan timeout)
     {
         var handler = new SocketsHttpHandler
         {
