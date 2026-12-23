@@ -58,6 +58,8 @@ public sealed class IndexModel(BastionDbContext db, AuditLog audit, UserAccess u
         var devices = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView).Where(a => ids.Contains(a.Id))
             .Select(a => new { a.Id, a.Hostname, Site = a.Site == null ? null : a.Site.Name, Customer = a.Site == null ? null : a.Site.Customer!.Name })
             .ToDictionaryAsync(a => a.Id, ct);
+        var network = await NetworkDevices.NetworkDeviceService.Filter(db.NetworkDevices.AsNoTracking().Include(d => d.Customer).Include(d => d.Site), access)
+            .Where(d => ids.Contains(d.Id)).ToDictionaryAsync(d => d.Id, ct);
         string Show(string v) => field.Type == "password" ? "••••••••" : CustomFieldRules.Display(field, v);
         var rows = new List<object>();
         foreach (var v in values)
@@ -72,6 +74,9 @@ public sealed class IndexModel(BastionDbContext db, AuditLog audit, UserAccess u
                     break;
                 case "device" when devices.TryGetValue(v.TargetId, out var d):
                     rows.Add(new { scope = "device", name = d.Hostname, context = d.Customer is null ? "nicht zugeordnet" : $"{d.Customer} · {d.Site}", href = $"/devices/{v.TargetId}", value = Show(v.Value), updated = v.UpdatedUtc });
+                    break;
+                case "device" when network.TryGetValue(v.TargetId, out var n):
+                    rows.Add(new { scope = "device", name = n.Name, context = $"{n.Customer!.Name}{(n.Site is null ? "" : " · " + n.Site.Name)}", href = $"/network-devices/{v.TargetId}", value = Show(v.Value), updated = v.UpdatedUtc });
                     break;
             }
         }

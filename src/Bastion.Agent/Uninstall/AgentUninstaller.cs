@@ -22,6 +22,27 @@ public sealed class AgentUninstaller(
     /// <summary>Läuft die Deinstallation, darf sich der Agent nicht neu verbinden oder neu registrieren.</summary>
     public bool IsUninstalling => Volatile.Read(ref _started) == 1;
 
+    /// <summary>
+    /// Merker im Datenordner, den Systemsteuerung, uninstall.ps1 und uninstall.sh vor dem Stoppen des Dienstes anlegen.
+    /// Der endende Dienst erkennt daran die Deinstallation und meldet sie dem Server (ab 0.62.0).
+    /// </summary>
+    internal const string LocalMarker = "uninstalling";
+
+    internal static void MarkLocal(string dataDirectory) => File.WriteAllText(Path.Combine(dataDirectory, LocalMarker), "");
+
+    public bool IsLocalUninstall => File.Exists(Path.Combine(options.Value.DataDirectory, LocalMarker));
+
+    /// <summary>Läuft der Dienst wieder, wurde eine frühere Deinstallation nicht zu Ende geführt oder der Agent neu installiert.</summary>
+    public void ForgetLocal()
+    {
+        if (!IsLocalUninstall) return;
+        try { File.Delete(Path.Combine(options.Value.DataDirectory, LocalMarker)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { logger.LogWarning("Merker der Deinstallation nicht gelöscht: {Message}", ex.Message); }
+    }
+
+    /// <summary>Der Wächter eines eben installierten Updates darf den Agent nach der Deinstallation nicht zurückholen.</summary>
+    public void FinishLocal() => guard.Confirm();
+
     /// <summary>Bestätigt dem Server (der dann das Gerät löscht) und startet die Deinstallation.</summary>
     public async Task RunAsync(Func<Task> confirmToServer)
     {
@@ -64,8 +85,8 @@ public sealed class AgentUninstaller(
         // Das Skript stoppt den Dienst selbst; unter Windows überlebt es das, unter Linux/macOS stoppt es ihn zuletzt.
     }
 
-    internal static void StartWindowsScript(string installDir, string dataDir, string temp)
-        => Start(WindowsScript(installDir, dataDir), temp, ".cmd", Encoding.ASCII, "cmd.exe", "/d", "/c");
+    internal static void StartWindowsScript(string installDir, string dataDir, string temp, bool keepIdentity = false)
+        => Start(WindowsScript(installDir, dataDir, keepIdentity), temp, ".cmd", Encoding.ASCII, "cmd.exe", "/d", "/c");
 
     private static void Start(string script, string temp, string extension, Encoding encoding, string shell, params string[] args)
     {
@@ -75,9 +96,22 @@ public sealed class AgentUninstaller(
     }
 
     /// <summary>Windows: Kindprozesse überleben das Stoppen des Dienstes, daher erst stoppen, dann löschen.</summary>
-    internal static string WindowsScript(string installDir, string dataDir)
+    /// <param name="keepIdentity">
+    /// Am Gerät selbst deinstalliert: Die Zugangsdaten bleiben als previous.json im geschützten Datenordner, damit eine
+    /// Neuinstallation ihren Eintrag wiederbekommt (ab 0.65.0). Wer das Gerät in Bastion entfernt, behält nichts.
+    /// </param>
+    internal static string WindowsScript(string installDir, string dataDir, bool keepIdentity = false)
     {
         RequireSafe(installDir, dataDir);
+        // rmdir ohne /s am Ende löscht den Ordner nur, wenn nichts zurückgeblieben ist.
+        var data = keepIdentity
+            ? $"""
+              if exist "{dataDir}\state.json" move /y "{dataDir}\state.json" "{dataDir}\previous.json" >nul
+              for /d %%i in ("{dataDir}\*") do rmdir /s /q "%%i"
+              for %%i in ("{dataDir}\*") do if /i not "%%~nxi"=="previous.json" del /f /q "%%i"
+              rmdir "{dataDir}" 2>nul
+              """
+            : $"rmdir /s /q \"{dataDir}\"";
         return $"""
             @echo off
             rem Bastion Agent entfernen (vom Agent selbst gestartet)
@@ -87,9 +121,9 @@ public sealed class AgentUninstaller(
             reg.exe delete "HKLM\{Platform.InstalledProgram.RegistryPath}" /f /reg:64 >nul 2>&1
             timeout /t 3 /nobreak >nul
             rmdir /s /q "{installDir}"
-            rmdir /s /q "{dataDir}"
+            {data}
             del "%~f0"
-            """.Replace("\n", "\r\n");
+            """.ReplaceLineEndings("\r\n");
     }
 
     /// <summary>

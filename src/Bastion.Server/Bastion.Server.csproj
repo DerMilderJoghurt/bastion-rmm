@@ -4,7 +4,7 @@
 
   <PropertyGroup>
     <!-- Version des Webdienstes und damit des Releases. Der Agent hat seine eigene in AgentVersion.props. -->
-    <Version>0.65.0</Version>
+    <Version>0.67.0</Version>
   </PropertyGroup>
 
   <ItemGroup>

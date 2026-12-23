@@ -330,17 +330,17 @@ public sealed class AgentHub(
                 $"{agent.AgentVersion} → {report.Version}", error: status.Message ?? "Unbekannter Fehler");
     }
 
-    /// <summary>Das Gerät fährt kontrolliert herunter oder startet neu: kein Ausfall (ab 0.47.0).</summary>
+    /// <summary>Das Gerät fährt kontrolliert herunter, startet neu (ab 0.47.0) oder der Agent wird dort deinstalliert (ab 0.66.0): kein Ausfall.</summary>
     public async Task ReportShutdown(string kind)
     {
-        if (kind is not (ShutdownKind.Shutdown or ShutdownKind.Restart)) return;
+        if (kind is not (ShutdownKind.Shutdown or ShutdownKind.Restart or ShutdownKind.Removed)) return;
         var id = AgentId;
         var now = DateTimeOffset.UtcNow;
         await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s
             .SetProperty(a => a.ShutdownKind, kind).SetProperty(a => a.ShutdownUtc, now).SetProperty(a => a.LastSeenUtc, now));
         logger.LogInformation("Agent {AgentId} kündigt an: {Kind}", id, kind);
         if (await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id) is { } agent)
-            await audit.WriteAsAsync(null, AuditLog.AgentActor, kind == ShutdownKind.Restart ? "agent.restarting" : "agent.shutdown", agent);
+            await audit.WriteAsAsync(null, AuditLog.AgentActor, kind switch { ShutdownKind.Restart => "agent.restarting", ShutdownKind.Removed => "agent.uninstalled", _ => "agent.shutdown" }, agent);
     }
 
     public async Task ConnectProgramWanted()

@@ -3,7 +3,7 @@
 (() => {
     'use strict';
     const Labels = { ssh: 'SSH', rdp: 'RDP', device: 'VPN zum Gerät', network: 'VPN ins Agent-Netzwerk' };
-    const WayKey = 'bastion-connect-way', SshKey = 'bastion-connect-ssh-';
+    const WayKey = 'bastion-connect-way', SshKey = 'bastion-connect-ssh-', InstalledKey = 'bastion-connect-installed';
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
     const button = (text, cls, onClick) => { const b = el('button', 'button' + (cls ? ' ' + cls : ''), text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
     const read = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
@@ -53,10 +53,44 @@
     const download = (label, cls, query) => { const a = el('a', 'button ' + cls, label); a.href = '/api/connect/setup' + query; a.setAttribute('download', ''); return a; };
     /** Windows und Linux laden eine Datei. Für den Mac gibt es einen Befehl, weil macOS unsignierte Programme aus dem Browser sperrt. */
     function setupLink(cls = '', os = system || 'windows', label = 'Setup herunterladen') {
+        const link = setupFor(cls, os, label);
+        if (os === system) link.addEventListener('click', () => { const i = read(InstalledKey); if (i) { store(InstalledKey, { ...i, loaded: latest }); showUpdate(); } });
+        return link;
+    }
+    function setupFor(cls, os, label) {
         if (os === 'macos') return button(label === 'Setup herunterladen' ? 'Installieren' : label, cls, macSetup);
         if (os === 'linux') return download(label, cls, `?os=linux&arch=${/aarch64|arm64/i.test(agent) ? 'arm64' : 'amd64'}`);
         return download(label, cls, '');
     }
+    // ---- Neuere Version (ab 0.66.0) ----
+    // Das Programm nennt seine Version nur beim Verbinden. Der Browser auf demselben PC merkt sie sich, damit der Hinweis auch ohne Verbindung da ist.
+    const pill = document.querySelector('[data-connect-update]'), latest = pill?.dataset.connectUpdate;
+    const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+    /** Version auf diesem PC, wenn es eine neuere gibt. Mit Agent auf dem PC nie: Der lädt Bastion Connect selbst. */
+    function outdated() {
+        const i = read(InstalledKey);
+        return latest && i?.version && !read(WayKey)?.agent && newer(latest, i.version) ? i : null;
+    }
+    function showUpdate() {
+        if (!pill) return;
+        const old = outdated();
+        // Nach dem Herunterladen ist Ruhe. Meldet sich beim nächsten Verbinden noch die alte Version, kommt der Hinweis wieder.
+        pill.hidden = !old || old.loaded === latest;
+        pill.textContent = `Bastion Connect ${latest} verfügbar`;
+        if (old) pill.dataset.tip = `Auf diesem PC ist ${old.version} installiert`;
+    }
+    function remember(s) {
+        if (s.computer) store(InstalledKey, null); else if (s.client) store(InstalledKey, { version: s.client }); else return;
+        showUpdate();
+    }
+    const versions = old => { const p = el('p'); p.append('Auf diesem PC: ', el('strong', 'mono', old.version), ', neu: ', el('strong', 'mono', latest)); return p; };
+    pill?.addEventListener('click', () => {
+        const old = outdated();
+        if (old) show('Neue Version von Bastion Connect', [versions(old), text(Steps[system || 'windows'], 'muted'), text('Installiere sie einfach über die alte Version. Offene Verbindungen enden dabei.')], [cancel('Später'), setupLink()]);
+    });
+    // Ein anderer Tab hat gerade verbunden oder heruntergeladen.
+    window.addEventListener('storage', e => { if (e.key === InstalledKey || e.key === WayKey) showUpdate(); });
+
     const Steps = {
         windows: 'Lade das Setup herunter und führe es aus. Es fragt einmal nach Administratorrechten. Das Programm ist noch nicht signiert, deshalb zeigt Windows eine Warnung: „Weitere Informationen“, dann „Trotzdem ausführen“.',
         linux: 'Lade das Paket für Debian und Ubuntu herunter und öffne es, oder installiere es im Terminal: sudo apt install ./bastion-connect_*.deb',
@@ -74,7 +108,7 @@
     }
     const cancel = (label = 'Abbrechen') => button(label, 'secondary', () => dialog.close());
 
-    /** options.host: SSH oder RDP zu einem anderen Gerät im Netz des Agents. */
+    /** options.host: SSH oder RDP zu einem anderen Gerät im Netz des Agents. options.web: Seite, die nach dem Aufbau des VPN zum Öffnen angeboten wird. */
     async function start(id, name, mode, options = {}) {
         if (!await window.bastionPopup.ready(id, options.host ? null : name)) return;
         if (mode === 'ssh') askSsh({ id, name, mode, ...options }); else choose({ id, name, mode, ...options });
@@ -126,6 +160,8 @@
             }
             content.push(el('strong', '', 'Deine PCs mit Agent'), rows);
         }
+        const old = outdated();
+        if (old) { const u = el('div', 'connect-program'); u.append(el('strong', '', `Bastion Connect ${latest} ist da`), versions(old), setupLink('secondary small')); content.push(u); }
         const program = el('div', 'connect-program');
         program.append(el('strong', '', 'Kein Agent auf deinem PC?'), text('Dann übernimmt das kleine Programm „Bastion Connect“ die Verbindung.'));
         const offered = Object.keys(Systems).filter(os => list.setups[os]).sort((a, b) => (b === system) - (a === system)); // der eigene PC zuerst
@@ -160,7 +196,7 @@
         }
         if (r.url) location.href = r.url;
         const began = Date.now();
-        let offered = false, shown = '', view = mine;
+        let offered = false, shown = '', view = mine, told = '';
         const render = (key, content, buttons) => { if (key !== shown) { shown = key; view = show(heading, content, buttons); } };
         while (view === job) {
             await new Promise(ok => setTimeout(ok, 700));
@@ -168,7 +204,9 @@
             try { s = await getJson(`/api/connect/${r.id}`); } catch { continue; }
             if (view !== job) break;
             if (s.computer?.allowed && s.computer.remember && !way) { way = { agent: s.computer.id, name: s.computer.name }; store(WayKey, way); updateWayLabels(); }
-            if (s.state === 'connected') { refresh(); render('connected' + s.names + s.domains, connected(s), [button('Trennen', 'secondary', async () => { await stop(r.id); dialog.close(); refresh(); }), cancel('Schließen')]); }
+            const from = s.computer?.id ?? s.client;
+            if (from && from !== told) { told = from; remember(s); }
+            if (s.state === 'connected') { refresh(); render('connected' + s.names + s.domains, connected(s, target), [button('Trennen', 'secondary', async () => { await stop(r.id); dialog.close(); refresh(); }), cancel('Schließen')]); }
             else if (s.state === 'error') { render('error', [text(s.message || 'Die Verbindung ist fehlgeschlagen.', 'error'), ...updateHint(s)], [...(way ? [] : [setupLink('secondary')]), retry(), cancel('Schließen')]); return; }
             else if (s.state === 'ended') { refresh(); render('ended', [text(s.message || 'Getrennt.')], [retry(), cancel('Schließen')]); return; }
             else if (s.state === 'waiting' && s.computer && !s.computer.allowed)
@@ -192,10 +230,31 @@
         p.append(el('strong', '', `Bastion Connect ${s.update} ist da`), text('Installiere sie einfach über die alte Version. Offene Verbindungen enden dabei.'), setupLink('secondary small'));
         return [p];
     }
-    function connected(s) {
+    const number = ip => ip.split('.').reduce((n, p) => n * 256 + +p, 0);
+    /** Adresse aus dem Netz des Agents, wie sie von diesem PC aus gilt (Ersatzadresse, wenn sich Netze überschneiden). null = nicht im VPN. */
+    function viaVpn(ip, routes) {
+        for (const r of routes) {
+            const [base, bits] = r.remote.split('/'), size = 2 ** (32 - bits), offset = number(ip) - number(base);
+            if (offset < 0 || offset >= size) continue;
+            const n = number(r.local.split('/')[0]) + offset;
+            return [24, 16, 8, 0].map(shift => Math.floor(n / 2 ** shift) % 256).join('.');
+        }
+        return null;
+    }
+    function webLink(s, target) {
+        const url = new URL(target.web), ip = /^[\d.]+$/.test(url.hostname) ? viaVpn(url.hostname, s.routes) : url.hostname;
+        if (!ip) return [text(`${url.hostname} liegt in keinem Netz, das dieses VPN einbindet. Nimm stattdessen „URL im Agentennetz“.`, 'connect-warn')];
+        url.hostname = ip;
+        const a = el('a', 'button', `${target.webName} öffnen`), p = el('p', 'connect-web');
+        Object.assign(a, { href: url.href, target: '_blank', rel: 'noopener noreferrer' });
+        p.append(a, el('span', 'mono muted', url.href.replace(/\/$/, '')));
+        return [p];
+    }
+    function connected(s, target) {
         const out = [];
         const ok = el('p', 'connect-ok'); ok.append(el('span', 'status online', 'Verbunden')); out.push(ok);
         if (s.mode === 'ssh' || s.mode === 'rdp') { out.push(text('Das Fenster ist auf deinem PC geöffnet. Schließt du es dort, endet auch die Verbindung.'), ...updateHint(s)); return out; }
+        if (target.web) out.push(...webLink(s, target));
         if (s.address) {
             const a = el('p', 'connect-address'); a.append(`${s.device} erreichst du unter `, copy(s.address)); out.push(a);
             if (s.name) a.append(' oder ', copy(s.name));
@@ -249,6 +308,7 @@
         document.querySelectorAll('[data-connect-way]').forEach(n => { n.textContent = way?.agent ? `Von ${way.name} aus` : 'Bastion Connect'; });
     };
     updateWayLabels();
+    showUpdate();
     // Schalter im Menü „VPN“: gilt für das nächste VPN und für alle, die gerade offen sind.
     document.addEventListener('change', async e => {
         if (!e.target.matches?.('[data-connect-names]')) return;

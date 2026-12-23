@@ -10,7 +10,7 @@
      data-platform="@Model.Device.OsPlatform" data-monitor="@(Model.Monitor?.ToString() ?? "")" data-device="@Model.Device.Id" data-server="@Model.ServerUrl" data-prefs="@Model.PrefsJson">
     @Html.AntiForgeryToken()
     <div class="remote-bar">
-        <a class="icon-button" href="/devices/@Model.Device.Id" title="Zurück zum Gerät" aria-label="Zurück zum Gerät" data-remote-back>
+        <a class="icon-button" href="/devices/@Model.Device.Id" title="Zurück zum Gerät" aria-label="Zurück zum Gerät" data-remote-back data-overlay-hide>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
         </a>
         <strong class="remote-host">@Model.Device.Hostname</strong>
@@ -164,10 +164,13 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M12 10v6M9 13l3-3 3 3" /></svg>
             </button>
         }
+        <button type="button" class="icon-button" data-remote-tab data-tip="In eigenem Tab öffnen. Die Verbindung wird dabei neu aufgebaut." aria-label="In eigenem Tab öffnen" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
+        </button>
         <button type="button" class="icon-button" data-remote-fullscreen data-tip="Vollbild" aria-label="Vollbild">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
         </button>
-        <button type="button" class="button danger" data-remote-close>Trennen</button>
+        <button type="button" class="button danger" data-remote-close data-overlay-close>Trennen</button>
     </div>
     <div class="remote-main">
     <div class="remote-stage fit" data-remote-stage>

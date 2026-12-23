@@ -1,4 +1,4 @@
-// Bastion RMM – Registrierungs-Editor im eigenen Fenster. Daten per JSON (Pages/Devices/Registry.cshtml.cs).
+// Bastion RMM – Registrierungs-Editor in Fenster, Tab oder Overlay. Daten per JSON (Pages/Devices/Registry.cshtml.cs).
 (() => {
     'use strict';
     const root = document.querySelector('[data-registry]');
@@ -6,7 +6,8 @@
     const $ = s => root.querySelector(s);
     const base = root.dataset.base, canEdit = root.dataset.canEdit === '1';
     const stateEl = $('[data-reg-state]');
-    document.querySelector('[data-tool-close]')?.addEventListener('click', () => window.opener ? window.close() : history.back());
+    $('[data-tool-close]').addEventListener('click', () => bastionPopup.leave(() => history.back()));
+    bastionPopup.tabButton($('[data-tool-tab]'), () => `${base}#${encodeURIComponent(current)}`);
     const rows = $('[data-reg-rows]'), tree = $('[data-reg-tree]'), pathInput = $('[data-reg-path]');
     if (!rows) { stateEl.textContent = 'Nicht verfügbar'; return; }
     const token = root.querySelector('input[name="__RequestVerificationToken"]')?.value ?? '';
@@ -206,7 +207,10 @@
             tree.replaceChildren(computer, ul);
             await open('HKEY_LOCAL_MACHINE');
             const hklm = [...tree.querySelectorAll('li')].find(l => l.dataset.path === 'HKEY_LOCAL_MACHINE');
-            if (hklm) toggle(hklm, true);
+            if (hklm) await toggle(hklm, true);
+            // Beim Umzug in einen Tab steht der Schlüssel hinter dem #.
+            const start = decodeURIComponent(location.hash.slice(1));
+            if (start) open(start, true);
         } catch (e) { setState(e.message, 'offline'); tree.textContent = e.message; }
     })();
 })();

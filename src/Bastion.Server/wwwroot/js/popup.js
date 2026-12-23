@@ -1,4 +1,4 @@
-// Eigene Fenster für Fernwartung, Dateien, Shell, Konsole und Viewer (ab 0.45.1 an einer Stelle).
+// Eigene Fenster, Tabs und Overlays für Fernwartung, Dateien, Shell, Konsole und Viewer (ab 0.45.1 an einer Stelle).
 // Vor dem Öffnen wird kurz gefragt, ob das Gerät noch online ist: Die Seite kann älter sein als der letzte Statuswechsel.
 (() => {
     'use strict';
@@ -8,6 +8,20 @@
         const [pw, ph] = (size || '1440x900').split('x').map(Number);
         const w = Math.min(screen.availWidth, pw || 1440), h = Math.min(screen.availHeight, ph || 900);
         return `popup=yes,width=${w},height=${h},left=${Math.max(0, (screen.availWidth - w) / 2)},top=${Math.max(0, (screen.availHeight - h) / 2)}`;
+    }
+    /** Diese Werkzeuge gehen dort auf, wo es im Profil steht (ab 0.67.0). Alles andere bekommt ein Fenster. */
+    const Tools = { shell: 'shell', tunnel: 'tunnel', events: 'events', registry: 'registry', network: 'scan' }, Handlers = { Remote: 'remote', Files: 'files' };
+    function kindOf(url) {
+        const u = new URL(url, location.href);
+        return Handlers[u.searchParams.get('handler')] ?? Tools[u.pathname.split('/').pop()] ?? null;
+    }
+    /** Fenster, Tab oder Overlay mit dem Namen target bereitstellen. Danach lässt sich ein Formular dorthin schicken. */
+    function prepare(url, target, size, title, address = '') {
+        const kind = kindOf(url), place = kind && document.body.dataset['open' + kind[0].toUpperCase() + kind.slice(1)];
+        if (place === 'overlay') return window.bastionOverlay.open({ kind, target, title, size, address });
+        const win = place === 'tab' ? window.open(address, target) : window.open(address, target, features(size));
+        win?.focus();
+        return win;
     }
     function showOffline(id, name, state) {
         window.bastionToast?.('Das Gerät ist offline.', 'error', 8000, name ? { title: name } : {});
@@ -47,8 +61,8 @@
         return online;
     }
     /** Fenster öffnen und, falls angegeben, ein Formular hineinschicken. */
-    function openForm(form, submitter, size) {
-        window.open('', form.target, features(size))?.focus();
+    function openForm(form, submitter, size, title) {
+        prepare(form.action, form.target, size, title);
         // form.submit() lässt den Wert des gedrückten Knopfs weg, daher als Feld mitgeben.
         let extra = null;
         if (submitter?.name) { extra = document.createElement('input'); extra.type = 'hidden'; extra.name = submitter.name; extra.value = submitter.value; form.append(extra); }
@@ -56,7 +70,7 @@
         extra?.remove();
     }
     window.bastionPopup = {
-        features, ready,
+        prepare, ready,
         async post(id, name, url, target, size, fields = {}) {
             if (!await ready(id, name)) return;
             const f = document.createElement('form');
@@ -65,10 +79,27 @@
             for (const [k, v] of Object.entries({ __RequestVerificationToken: token, ...fields })) {
                 const i = document.createElement('input'); i.type = 'hidden'; i.name = k; i.value = v; f.append(i);
             }
-            document.body.append(f); openForm(f, null, size); f.remove();
+            document.body.append(f); openForm(f, null, size, name); f.remove();
         },
         async open(id, name, url, target, size) {
-            if (await ready(id, name)) window.open(url, target, features(size))?.focus();
+            if (await ready(id, name)) prepare(url, target, size, name, url);
+        },
+        /** Steht diese Seite in einem eigenen Fenster oder Overlay, also nicht in einem Tab? */
+        floating: () => !!window.bastionOverlay.self || !!window.opener && !window.toolbar.visible,
+        /** Fenster, Tab oder Overlay schließen. otherwise läuft, wenn der Benutzer die Seite selbst aufgerufen hat. */
+        leave(otherwise) {
+            if (window.bastionOverlay.self) window.bastionOverlay.self.remove();
+            else if (window.opener) window.close();
+            else otherwise();
+        },
+        /** Knopf „In eigenem Tab öffnen“: address() liefert die Adresse für den Tab, before() darf mit false abbrechen. */
+        tabButton(button, address, before) {
+            button.hidden = !this.floating();
+            button.addEventListener('click', async () => {
+                if (before && !await before()) return;
+                if (window.open(address(), '_blank')) this.leave(() => { });
+                else window.bastionToast?.('Der Browser hat den neuen Tab blockiert', 'error');
+            });
         },
     };
     // Geräteseite: alle 30 Sekunden nachsehen, ob das Gerät inzwischen on- oder offline ist.
@@ -90,7 +121,7 @@
         e.preventDefault();
         f.closest('details.menu')?.removeAttribute('open');
         const submitter = e.submitter;
-        if (await ready(d.popupDevice, d.popupName)) openForm(f, submitter, f.dataset.popup);
+        if (await ready(d.popupDevice, d.popupName)) openForm(f, submitter, f.dataset.popup, d.popupName);
     });
     document.addEventListener('click', e => {
         const a = e.target.closest?.('a[data-popup]');

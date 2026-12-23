@@ -21,6 +21,7 @@ public sealed class FieldValueModel(BastionDbContext db, UserAccess userAccess, 
             case "device":
                 var agent = await db.Agents.AsNoTracking().Where(a => a.Id == targetId)
                     .Select(a => new { a.Hostname, a.SiteId, Customer = a.Site != null ? (Guid?)a.Site.CustomerId : null }).FirstOrDefaultAsync(ct);
+                if (agent is null && await db.NetworkDevices.AsNoTracking().FirstOrDefaultAsync(d => d.Id == targetId, ct) is { } net) return (net, access.Has(Permissions.DevicesEdit, net.CustomerId));
                 return (agent is null ? null : AuditTarget.Device(targetId, agent.Hostname, agent.SiteId), agent is not null && access.Has(Permissions.DevicesEdit, agent.Customer));
             case "site":
                 var site = await db.Sites.AsNoTracking().Where(s => s.Id == targetId).Select(s => new { s.Name, s.CustomerId }).FirstOrDefaultAsync(ct);

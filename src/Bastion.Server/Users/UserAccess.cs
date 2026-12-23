@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Bastion.Server.Data;
+using Bastion.Server.Recent;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Users;
@@ -26,13 +27,22 @@ public sealed class UserAccess(IHttpContextAccessor http, BastionDbContext db)
         return _access;
     }
 
-    private int? _pageSize;
+    private (int PageSize, RemotePrefs Prefs)? _profile;
+
+    private async Task<(int PageSize, RemotePrefs Prefs)> GetProfileAsync(CancellationToken ct)
+    {
+        if (_profile is { } known) return known;
+        var row = UserId is { } id ? await db.Users.AsNoTracking().Where(u => u.Id == id).Select(u => new { u.PageSize, u.RemotePrefsJson }).FirstOrDefaultAsync(ct) : null;
+        var profile = (row is null ? PageSizes.Default : PageSizes.Clean(row.PageSize), RemotePrefs.Parse(row?.RemotePrefsJson) ?? new());
+        _profile = profile;
+        return profile;
+    }
 
     /// <summary>Einträge pro Seite aus dem Profil (ab 0.45.0).</summary>
-    public async Task<int> GetPageSizeAsync(CancellationToken ct = default)
-        => _pageSize ??= UserId is { } id
-            ? PageSizes.Clean(await db.Users.AsNoTracking().Where(u => u.Id == id).Select(u => u.PageSize).FirstOrDefaultAsync(ct))
-            : PageSizes.Default;
+    public async Task<int> GetPageSizeAsync(CancellationToken ct = default) => (await GetProfileAsync(ct)).PageSize;
+
+    /// <summary>Einstellungen der Fernwartung aus dem Profil, auch wo Fernwartung, Shell und „URL im Agentennetz“ aufgehen (ab 0.67.0).</summary>
+    public async Task<RemotePrefs> GetRemotePrefsAsync(CancellationToken ct = default) => (await GetProfileAsync(ct)).Prefs;
 
     public static async Task<List<(string, Guid?)>> LoadGrantsAsync(BastionDbContext db, Guid userId, CancellationToken ct)
     {

@@ -44,13 +44,20 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     }
 
     public sealed record DeviceRow(Guid Id, string Hostname, Guid? SiteId, string Site, string? LastUser, string Class, bool Online, bool Maintenance,
-        string Os, string? Ip, string AgentVersion, DateTimeOffset? LastSeenUtc, string Platform, string Acts, DeviceState State);
+        string Os, string? Ip, string AgentVersion, DateTimeOffset? LastSeenUtc, string Platform, string Acts, DeviceState State, NetworkDevices.NetworkDeviceLink? Net = null);
 
     /// <summary>Zeile für die Gerätetabelle (_CustomerDevices), auch auf der Standortseite. IP ist die LAN-Adresse, sonst die öffentliche.</summary>
     internal static DeviceRow ToRow(AgentEntity a, string site, bool online, DateTimeOffset now, IReadOnlyList<string> acts, bool inherited, OfflineRules rules)
         => new(a.Id, a.Hostname, a.SiteId, site, a.LastUser, a.EffectiveDeviceType ?? "–", online, inherited || Maintenance.Active(a, now),
             a.OsDescription, Bastion.Server.Pages.IndexModel.LanIp(a.NetworkJson) ?? a.LastRemoteIp, a.AgentVersion, a.LastSeenUtc, a.OsPlatform, string.Join(' ', acts),
             DeviceState.For(a, online, inherited || Maintenance.Active(a, now), now, rules));
+
+    internal static DeviceRow ToRow(NetworkDeviceEntity d, NetworkDevices.NetworkDeviceLink link)
+    {
+        var state = NetworkDevices.NetworkDeviceState.For(d, link);
+        return new(d.Id, d.Name, d.SiteId, d.Site?.Name ?? "", null, NetworkDevices.NetworkDeviceKinds.Class, state.Key == "online", false, "–", d.Ip ?? d.Host, "", d.LastSeenUtc,
+            NetworkDevices.NetworkDeviceKinds.Platform, string.Join(' ', link.Acts), state, link);
+    }
 
     private bool IsOnline(AgentEntity a) => tracker.IsConnected(a.Id) && a.LastSeenUtc >= DateTimeOffset.UtcNow - options.Value.OfflineAfter;
 
@@ -221,6 +228,11 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
             Message = "Der Kunde hat noch Standorte. Erst die Standorte löschen.";
             return RedirectToPage(new { id, tab = "sites" });
         }
+        if (await db.NetworkDevices.AnyAsync(d => d.CustomerId == id, ct))
+        {
+            Message = "Der Kunde hat noch Netzwerkgeräte. Erst die Netzwerkgeräte entfernen oder verschieben.";
+            return RedirectToPage(new { id, tab = "devices" });
+        }
         db.Customers.Remove(customer);
         await db.SaveChangesAsync(ct);
         await db.CustomFieldValues.Where(v => v.TargetId == customer.Id).ExecuteDeleteAsync(ct);
@@ -237,6 +249,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         CanDelete = access.Has(Permissions.CustomersDelete, customer.Id);
         CanInstall = access.Has(Permissions.TokensView, customer.Id);
         CanSeeDevices = access.Has(Permissions.DevicesView, customer.Id);
+        CanAddNetwork = CanSeeDevices && access.Has(Permissions.DevicesEdit, customer.Id);
         Tab = AllTabs.Any(t => t.Key == tab) ? tab! : CanSeeDevices ? "devices" : "overview";
         SetExtraRights(access, customer.Id);
         if (!TabVisible(Tab)) Tab = "overview";
@@ -259,15 +272,19 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         Devices = CanSeeDevices
             ? agents.Select(a => ToRow(a, siteNames.GetValueOrDefault(a.SiteId!.Value, ""), IsOnline(a), now, Bastion.Server.Pages.IndexModel.ActsFor(access, customer.Id, a, usable.Contains(a.Id)), inherited.Contains(a.SiteId!.Value), offline.Current)).ToList()
             : [];
+        var network = (await NetworkDevices.NetworkDeviceLink.WithDetails(db.NetworkDevices.AsNoTracking()).Where(d => d.CustomerId == customer.Id).OrderBy(d => d.Name).ToListAsync(ct))
+            .Select(d => ToRow(d, NetworkDevices.NetworkDeviceLink.For(d, access, tracker))).ToList();
+        if (CanSeeDevices) Devices = [.. Devices, .. network];
         // Zähler (Übersicht) auch ohne Geräterecht, nur Anzahlen.
-        DeviceCount = agents.Count;
+        (AgentCount, NetworkCount, DeviceCount) = (agents.Count, network.Count, agents.Count + network.Count);
         ServerCount = agents.Count(a => a.EffectiveDeviceType == "Server");
-        OfflineCount = agents.Count(a => !IsOnline(a));
+        AgentsOffline = agents.Count(a => !IsOnline(a));
+        OfflineCount = AgentsOffline + network.Count(d => d.State.Key == "offline");
         var states = agents.Select(a => DeviceState.For(a, IsOnline(a), Maintenance.Active(a, now) || inherited.Contains(a.SiteId!.Value), now, offline.Current)).ToList();
         FaultCount = states.Count(x => x.Fault);
         WarningCount = states.Count(x => x.Warning);
         Sites = sites.Select(s => new SiteRow(s.Id, s.Name, s.Address, s.IsHeadquarters, Devices.Where(d => d.SiteId == s.Id).ToList(), s.MaintenanceUntilUtc > now, s.MaintenanceNote)).ToList();
-        SiteDeviceCounts = agents.GroupBy(a => a.SiteId!.Value).ToDictionary(g => g.Key, g => g.Count());
+        SiteDeviceCounts = agents.Select(a => a.SiteId!.Value).Concat(network.Select(d => d.SiteId).OfType<Guid>()).GroupBy(id => id).ToDictionary(g => g.Key, g => g.Count());
         await LoadExtrasAsync(customer.Id, agents, siteNames, access, ct);
         if (Tab == "fields")
             Fields = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.CustomFields.CustomFieldService>()
@@ -279,6 +296,11 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
 
     public int DeviceCount { get; private set; }
     public int ServerCount { get; private set; }
+    public bool CanAddNetwork { get; private set; }
+    public int NetworkCount { get; private set; }
+    /// <summary>Geräte mit Agent, nur sie können Nachrichten zeigen.</summary>
+    public int AgentCount { get; private set; }
+    public int AgentsOffline { get; private set; }
     public int OfflineCount { get; private set; }
     /// <summary>Server, die ohne Ankündigung nicht erreichbar sind (ab 0.47.0).</summary>
     public int FaultCount { get; private set; }

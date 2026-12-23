@@ -63,7 +63,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
     public async Task<IActionResult> OnPostRemoteAsync(RemotePrefs remote, CancellationToken ct)
     {
         if (!await LoadAsync(ct)) return Forbid();
-        var json = (remote.Clean() with { VpnNames = Remote.VpnNames }).ToJson(); // steht im Menü „VPN“
+        var json = remote.Clean().KeepOthers(Remote).ToJson();
         if (Me.RemotePrefsJson != json)
         {
             Me.RemotePrefsJson = json;
@@ -72,6 +72,21 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         }
         Message = "Gespeichert. Gilt ab der nächsten Fernwartung.";
         return RedirectToPage(null, null, "remote");
+    }
+
+    /// <summary>Wo Fernwartung, Shell, Dateien und die anderen Werkzeuge aufgehen (ab 0.67.0).</summary>
+    public async Task<IActionResult> OnPostOpenAsync(RemotePrefs places, CancellationToken ct)
+    {
+        if (!await LoadAsync(ct)) return Forbid();
+        var json = Remote.WithPlaces(places).Clean().ToJson();
+        if (Me.RemotePrefsJson != json)
+        {
+            Me.RemotePrefsJson = json;
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("account.profile", Me, "Tab, Fenster oder Overlay", ct);
+        }
+        Message = "Gespeichert. Schon offene Seiten übernehmen es beim nächsten Laden.";
+        return RedirectToPage(null, null, "open");
     }
 
     public async Task<IActionResult> OnPostPasswordAsync(string? current, string? password, string? password2, CancellationToken ct)

@@ -69,6 +69,28 @@ else if (Model.Required == "2fa")
     </section>
 </div>
 
+<section class="panel" id="open">
+    <h2>Tab, Fenster oder Overlay</h2>
+    <p class="muted">Ein Overlay schwebt auf der Seite, von der aus du es öffnest. Du kannst es verschieben, in der Größe ändern und in einen Tab umziehen. Es bleibt offen, während du in Bastion weiterklickst.</p>
+    <form method="post" asp-page-handler="Open" class="form remote-prefs">
+        <div class="remote-prefs-grid">
+            @{
+                var places = new[]
+                {
+                    ("Fernwartung", "openRemote", Model.Remote.OpenRemote), ("Shells", "openShell", Model.Remote.OpenShell), ("Dateien", "openFiles", Model.Remote.OpenFiles),
+                    ("Ereignisanzeige", "openEvents", Model.Remote.OpenEvents), ("Registrierungs-Editor", "openRegistry", Model.Remote.OpenRegistry), ("Netzwerkscan", "openScan", Model.Remote.OpenScan),
+                    ("URL im Agentennetz", "openTunnel", Model.Remote.OpenTunnel),
+                };
+            }
+            @foreach (var (label, name, value) in places)
+            {
+                <label>@label <select name="@name" class="select">@foreach (var (v, text) in RemotePrefs.Places) { <option value="@v" selected="@(v == value)">@text</option> }</select></label>
+            }
+        </div>
+        <button type="submit" class="button">Speichern</button>
+    </form>
+</section>
+
 <section class="panel" id="remote">
     <h2>Fernwartung</h2>
     <p class="muted">Damit startet jede Fernwartung, auf jedem Rechner. Was du dort in den Verbindungs-Einstellungen änderst, steht danach auch hier.</p>

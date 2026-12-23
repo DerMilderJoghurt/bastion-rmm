@@ -142,9 +142,20 @@
     $('[data-shell-restart]').addEventListener('click', () => { exited = false; send(T.Restart); term.focus(); });
     $('[data-shell-close]').addEventListener('click', () => {
         closedByUser = true; ws?.close(1000);
-        if (window.opener && !window.opener.closed) window.close(); else history.back();
+        bastionPopup.leave(() => history.back());
     });
-    window.addEventListener('beforeunload', () => { closedByUser = true; ws?.close(1000); });
+    // In einen Tab umziehen: Ohne Sitzung in der Adresse startet die Seite dort eine neue Shell derselben Art.
+    const toTab = $('[data-shell-tab]');
+    toTab.hidden = !bastionPopup.floating();
+    toTab.addEventListener('click', () => {
+        const query = new URLSearchParams(location.search);
+        query.delete('session');
+        if (!window.open(`${location.pathname}?${query}`, '_blank')) { window.bastionToast?.('Der Browser hat den neuen Tab blockiert', 'error'); return; }
+        closedByUser = true; ws?.close(1000);
+        bastionPopup.leave(() => { });
+    });
+    // pagehide statt beforeunload: Bricht der Benutzer das Verlassen der Seite ab, läuft die Shell weiter.
+    window.addEventListener('pagehide', () => { closedByUser = true; ws?.close(1000); });
     refit();
     connect();
 })();

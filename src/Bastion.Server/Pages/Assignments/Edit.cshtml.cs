@@ -12,25 +12,22 @@ namespace Bastion.Server.Pages.Assignments;
 
 /// <summary>Regel-Editor (ab 0.28.0): Name, Priorität, Typ, Kunden/Standorte, Filterbaum und Vorschau.</summary>
 [RequirePermission(Permissions.AssignmentsView)]
-public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditLog audit, Microsoft.Extensions.Caching.Memory.IMemoryCache cache, Updates.AgentRollout rollout, Agents.InterfaceSettings interfaces, Bastion.Server.Remote.RemoteRules remoteRules) : PageModel
+public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditLog audit, Microsoft.Extensions.Caching.Memory.IMemoryCache cache, Updates.AgentRollout rollout, Agents.InterfaceSettings interfaces, AssignmentUsage usage) : PageModel
 {
     public const int PreviewLimit = 5000;
     public const int AffectedShown = 8;
 
     public AssignmentRuleEntity Rule { get; private set; } = new();
     public bool CanEdit { get; private set; }
-    /// <summary>Stufe in der Reihenfolge der Agent-Updates, die diese Regel verwendet.</summary>
-    public Updates.AgentStage? AgentStage { get; private set; }
-    public bool CanAgentVersion { get; private set; }
+    /// <summary>Einstellungen und andere Regeln, die diese Regel verwenden.</summary>
+    public IReadOnlyList<AssignmentUse> Uses { get; private set; } = [];
+    /// <summary>Regeln, die diese Regel selbst in ihrem Filter verwendet.</summary>
+    public IReadOnlyList<AssignmentUse> Used { get; private set; } = [];
     public int Matched { get; private set; }
     public IReadOnlyList<PreviewDevice> Affected { get; private set; } = [];
     public string DataJson { get; private set; } = "{}";
 
-    public Agents.InterfaceRule? Interface { get; private set; }
-    public Remote.RemoteRule? RemoteDesktop { get; private set; }
-    public bool CanSettings { get; private set; }
-
-    public sealed record PreviewDevice(Guid Id, string Name, string? Customer, string? Site, string? Class);
+    public sealed record PreviewDevice(Guid Id, string Name, string? Customer, string? Site, string? Class, string Href);
 
     /// <summary>Stand des Editors, wie ihn der Browser schickt.</summary>
     public sealed record RuleInput(string? Name, int Priority, string? Type, bool Active, bool AllCustomers,
@@ -43,9 +40,8 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
         Rule = rule;
         var access = await userAccess.GetAsync(ct);
         CanEdit = access.HasGlobal(Permissions.AssignmentsEdit);
-        (AgentStage, CanAgentVersion) = (rollout.StageOf(id), access.HasGlobal(Permissions.AgentsRelease));
-        (Interface, CanSettings) = (interfaces.Assignments.FirstOrDefault(a => a.RuleId == id)?.Rule, access.HasGlobal(Permissions.SettingsManage));
-        RemoteDesktop = remoteRules.Assignments.FirstOrDefault(a => a.RuleId == id)?.Rule;
+        Uses = (await usage.LoadAsync(ct))[id].ToList();
+        Used = await usage.UsedByAsync(id, ct);
 
         var rules = await AssignmentLoader.RulesAsync(db, ct);
         var (matched, _, devices) = await EvaluateAsync(RuleDefinition.From(rule), rules, access, ct);
@@ -160,10 +156,11 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
         rules[rule.Id] = rule;
         var fields = AssignmentLoader.UsedFields(rules.Values);
         var devices = await AssignmentLoader.DevicesAsync(db, UserAccess.FilterDevices(db.Agents, access, Permissions.DevicesView), fields, ct);
+        devices.AddRange(await AssignmentLoader.NetworkAsync(db, Bastion.Server.NetworkDevices.NetworkDeviceService.Filter(db.NetworkDevices, access), fields, ct));
         var evaluator = new AssignmentEvaluator(rules, await AssignmentLoader.CustomTypesAsync(db, ct));
         var hits = devices.Where(d => evaluator.Matches(rule, d))
             .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(d => new PreviewDevice(d.Id, d.Name, d.Customer, d.Site, string.Join(", ", d.Classes))).ToList();
+            .Select(d => new PreviewDevice(d.Id, d.Name, d.Customer, d.Site, string.Join(", ", d.Classes), d.Category is null ? $"/devices/{d.Id}" : Bastion.Server.NetworkDevices.NetworkDeviceLink.HrefOf(d.Id))).ToList();
         return (hits.Count, devices.Count, hits);
     }
 
@@ -218,6 +215,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
         }
         var agents = UserAccess.FilterDevices(db.Agents, access, Permissions.DevicesView);
         var devices = await AssignmentLoader.DevicesAsync(db, agents, new HashSet<string> { field }, ct);
+        devices.AddRange(await AssignmentLoader.NetworkAsync(db, Bastion.Server.NetworkDevices.NetworkDeviceService.Filter(db.NetworkDevices, access), new HashSet<string> { field }, ct));
         return field switch
         {
             "name" => D(devices.Select(d => d.Name)),

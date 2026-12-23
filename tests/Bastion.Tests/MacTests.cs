@@ -170,6 +170,7 @@ public sealed class MacTests : IDisposable
         var v = InstalledProgram.Values(@"C:\Program Files\BastionRMM\bastion-agent.exe", "0.56.0", new DateTime(2026, 12, 22), 80 * 1024 * 1024);
         Assert.Equal(@"C:\Program Files\BastionRMM", v["InstallLocation"]);
         Assert.Equal("20261222", v["InstallDate"]);
+        Assert.Equal(@"C:\Program Files\BastionRMM\bastion-agent.exe,0", v["DisplayIcon"]);
         Assert.Equal(81920, v["EstimatedSize"]);
         Assert.Equal("\"C:\\Program Files\\BastionRMM\\bastion-agent.exe\" uninstall", v["UninstallString"]);
         Assert.DoesNotContain("QuietUninstallString", v.Keys); // sonst ließe er sich über die Software-Liste ohne das Recht dafür entfernen

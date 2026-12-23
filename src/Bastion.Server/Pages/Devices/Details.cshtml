@@ -78,6 +78,25 @@
         <strong>RustDesk ist hier bereits installiert</strong>@(foreign.Id is null ? "" : $" (ID {foreign.Id})"). Bastion hat nichts daran geändert. Du entscheidest, wie es weitergeht.
     </div>
 }
+@foreach (var old in Model.Predecessors)
+{
+    <div class="notice info predecessor">
+        <div>
+            <strong>Gab es dieses Gerät schon?</strong>
+            <a href="/devices/@old.Id">@old.Hostname</a>, zuletzt online @Local(old.LastSeenUtc), passt dazu: @string.Join(", ", old.Reasons).
+            Beim Übernehmen bekommt dieses Gerät den alten Eintrag mit Notizen, Tags und Verlauf zurück, der neue verschwindet.
+        </div>
+        <div class="predecessor-actions">
+            <form method="post" asp-page-handler="Adopt" asp-route-tab="@Model.Tab" data-ask="Alten Eintrag „@old.Hostname“ übernehmen? Tu das nur, wenn es wirklich dasselbe Gerät ist. Es bekommt dann auch die Einstellungen und Zugänge des alten Eintrags.">
+                <input type="hidden" name="previous" value="@old.Id" />
+                <button type="submit" class="button" disabled="@(!Model.Online)" data-tip="@(Model.Online ? null : "Dafür muss das Gerät online sein")">Übernehmen</button>
+            </form>
+            <form method="post" asp-page-handler="DismissPredecessor" asp-route-tab="@Model.Tab">
+                <button type="submit" class="button secondary">Anderes Gerät</button>
+            </form>
+        </div>
+    </div>
+}
 @if (d.RemovalRequestedUtc is { } requested)
 {
     <div class="notice warn-box">
@@ -757,7 +776,7 @@ else
                 @if (!Model.Online)
                 {
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9 9l6 6M15 9l-6 6" /></svg>
-                    <strong>@(Model.State.Key switch { "down" => "Gerät ist heruntergefahren", "restarting" => "Gerät startet neu", _ => "Agent nicht verbunden" })</strong>
+                    <strong>@(Model.State.Key switch { "down" => "Gerät ist heruntergefahren", "restarting" => "Gerät startet neu", "removed" => "Agent wurde am Gerät deinstalliert", _ => "Agent nicht verbunden" })</strong>
                     <span class="muted fine">@Model.State.Hint</span>
                 }
                 else if (problems.Count > 0)

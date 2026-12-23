@@ -5,7 +5,13 @@ public sealed record RegisterRequest(
     string Hostname,
     string OsPlatform,
     string AgentVersion,
-    int ProtocolVersion);
+    int ProtocolVersion,
+    PreviousRegistration? Previous = null);
+
+/// <summary>
+/// Zugangsdaten von vor der letzten Deinstallation (ab Agent 0.65.0). Wer sie hat, war dieses Gerät und bekommt seinen Eintrag zurück.
+/// </summary>
+public sealed record PreviousRegistration(Guid AgentId, string AgentSecret);
 
 public sealed record RegisterResponse(Guid AgentId, string AgentSecret);
 
@@ -213,6 +219,18 @@ public static class AgentActions
 
     /// <summary>Netz des Geräts durchsuchen (ab 0.61.2): Args op (start, state), bei start ports (kommagetrennt), ranges (ab 0.61.3, siehe <see cref="ScanRanges"/>, leer = Netz des Geräts) und local (1 = dessen Netz zusätzlich). Output: JSON <see cref="NetScanDto"/>.</summary>
     public const string NetScan = "net.scan";
+    /// <summary>
+    /// Geräte ohne Agent abfragen (ab 0.62.0): Args targets, JSON-Liste von <see cref="NetDeviceTarget"/>. Output: JSON-Liste von <see cref="NetDeviceResult"/>.
+    /// Die Args enthalten Zugangsdaten und dürfen nie ins Log.
+    /// </summary>
+    public const string NetDevice = "net.device";
+    /// <summary>Router über TR-064 steuern (ab 0.63.0): Args command, JSON <see cref="Tr064Command"/>. Output: JSON <see cref="Tr064Answer"/>. Auch hier nie die Args ins Log.</summary>
+    public const string NetControl = "net.control";
+    /// <summary>
+    /// Der Agent soll einen früheren Eintrag desselben Geräts weiterführen (ab 0.65.0): Args id, secret. Er speichert sie und verbindet sich
+    /// damit neu. Das Geheimnis steht in den Args, sie gehören nie ins Log.
+    /// </summary>
+    public const string Rejoin = "agent.rejoin";
 
     /// <summary>Neustart: Args delay (Sekunden), message (optional).</summary>
     public const string Restart = "restart";

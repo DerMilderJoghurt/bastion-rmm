@@ -79,3 +79,14 @@ func ask(arg string) int {
 	})
 	return answer
 }
+
+// confirmUninstall fragt, ob der Agent wirklich weg soll. Hier hat jemand selbst geklickt, darum wartet das Fenster ohne Frist.
+func confirmUninstall() int {
+	answer := answerNo
+	showWindow(agentRemoveView(), true, func(w *Window) {
+		if <-w.clicks == 1 {
+			answer = answerYes
+		}
+	})
+	return answer
+}

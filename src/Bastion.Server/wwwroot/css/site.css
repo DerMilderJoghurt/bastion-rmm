@@ -340,6 +340,9 @@ body.public {
 .status.removing { background: var(--bad-soft); color: var(--bad); margin-left: 4px; }
 .notice.warn-box { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 40%, transparent); overflow: hidden; }
 .notice-action { float: right; margin: 0 0 6px 12px; }
+.notice.predecessor { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.notice.predecessor > :first-child { flex: 1 1 320px; }
+.predecessor-actions { display: flex; gap: 8px; }
 .notice:has(> button.notice-action) { display: flow-root; line-height: 34px; }
 .button.danger-solid { background: var(--bad); color: #fff; border: 1px solid transparent; }
 .button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); }
@@ -788,6 +791,10 @@ label.button input[hidden] { display: none; }
 .tunnel-frame { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--line); border-radius: 10px; background: #fff; padding: 0; }
 .tool .notice { margin: 0; }
 .tool-empty p { margin: 0 0 8px; max-width: 640px; margin-left: auto; margin-right: auto; line-height: 1.55; }
+.tunnel-open { padding: 16px 20px; }
+.tunnel-open p { margin: 4px 0 10px; }
+.tunnel-open-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.tunnel-open-row .mono { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* Fernwartung: Dateiübertragung und Monitor-Fenster */
 .remote-main { display: flex; gap: 10px; flex: 1; min-height: 0; }
 .remote-main > .remote-stage { flex: 1; min-width: 0; }
@@ -1389,8 +1396,9 @@ a.ctile:hover { border-color: var(--tone); }
 .legend-dot.online { background: var(--ok); }
 .legend-dot.offline { background: var(--bad); }
 .legend-dot.down { background: var(--tone-slate); }
+.legend-dot.removed { background: #8b5cf6; }
 .legend-dot.never { background: var(--tone-never); }
-.chart-table { padding: 8px 16px 0; font-size: 12px; }
+.chart-table { padding: 8px 16px 10px; font-size: 12px; }
 .chart-table summary { cursor: pointer; color: var(--muted); }
 .chart-table table { margin-top: 6px; }
 .donut-wrap { display: flex; align-items: center; justify-content: center; gap: 28px; flex-wrap: wrap; padding: 24px 16px; }
@@ -1400,6 +1408,7 @@ a.ctile:hover { border-color: var(--tone); }
 .donut-seg.online { stroke: var(--ok); }
 .donut-seg.offline { stroke: var(--bad); }
 .donut-seg.down { stroke: var(--tone-slate); }
+.donut-seg.removed { stroke: #8b5cf6; }
 .donut-seg.never { stroke: var(--tone-never); }
 .donut-num { fill: var(--ink); font-size: 24px; font-weight: 650; }
 .donut-sub { fill: var(--muted); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
@@ -1494,7 +1503,9 @@ a.ctile:hover { border-color: var(--tone); }
 [data-theme="light"] .badge.asg-type-job { color: #c2410c; }
 
 .asg-top { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
-.asg-top > section.card.asg-panel { margin: 0; }
+.asg-top section.card.asg-panel { margin: 0; }
+.asg-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.asg-stack > :last-child { flex: 1; }
 @media (max-width: 900px) { .asg-top { grid-template-columns: 1fr; } }
 .asg-panel .card-head h2, .asg-preview .card-head h2 { display: flex; align-items: center; gap: 8px; }
 .asg-panel .card-head h2 svg, .asg-preview .card-head h2 svg { width: 16px; height: 16px; color: var(--brand-hi); }
@@ -1509,6 +1520,12 @@ a.ctile:hover { border-color: var(--tone); }
 
 .asg-form { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
 .asg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+/* Zuweisungen, die eine andere verwenden (ab 0.67.0) */
+.asg-refs-head { margin: 12px 0 0; font-size: 13px; }
+.asg-devlist.asg-refs li { flex-wrap: wrap; }
+.asg-devlist.asg-refs li .badge { margin-left: 0; }
+.asg-remove-text { margin: 0; }
+.asg-remove-list { max-height: 45vh; overflow: auto; }
 .asg-type-row { grid-template-columns: 1fr auto; align-items: end; }
 @media (max-width: 900px) { .asg-grid { grid-template-columns: 1fr; } }
 .asg-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -2097,6 +2114,7 @@ section.block > .block-title { margin-bottom: 10px; }
 
 /* Heruntergefahren, Neustart und Störung (ab 0.47.0) */
 .status.down { background: color-mix(in srgb, #3b82f6 14%, transparent); color: color-mix(in srgb, #3b82f6 80%, var(--ink)); }
+.status.removed { background: color-mix(in srgb, #8b5cf6 14%, transparent); color: color-mix(in srgb, #8b5cf6 75%, var(--ink)); }
 .status.restarting { background: var(--warn-soft); color: var(--warn); }
 .status.fault { background: var(--bad-soft); color: var(--bad); }
 .status-cell { white-space: nowrap; }
@@ -2135,6 +2153,13 @@ section.block > .block-title { margin-bottom: 10px; }
 .modal-body p.connect-warn { background: var(--warn-soft); color: var(--ink); border-radius: 8px; padding: 9px 11px; font-size: 13px; }
 .connect-bar > summary { list-style: none; cursor: pointer; padding: 4px 11px 4px 9px; }
 .connect-bar .menu-list { min-width: 290px; }
+.connect-update {
+    padding: 4px 11px; border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: 999px; cursor: pointer;
+    background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--warn); font: inherit; font-size: 12.5px; white-space: nowrap;
+}
+.connect-update:hover { background: color-mix(in srgb, var(--warn) 22%, transparent); }
+.connect-update[hidden] { display: none; }
+@media (max-width: 700px) { .connect-update { display: none; } }
 .menu-item.connect-way { color: var(--muted); font-size: 12px; }
 .connect-setups { display: flex; flex-wrap: wrap; gap: 8px; }
 .connect-command { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
@@ -2374,3 +2399,95 @@ section.block > .block-title { margin-bottom: 10px; }
 .connect-names { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--ink); }
 .connect-row .connect-names { gap: 6px; font-size: 12px; color: var(--muted); }
 .scan-vendor { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+
+/* Netzwerkgeräte (ab 0.66.0) */
+.status.unknown { background: var(--elevated); color: var(--muted); }
+.modal.nd-modal { width: min(720px, calc(100vw - 32px)); }
+.nd-modal .modal-body { max-height: calc(100vh - 60px); overflow: auto; }
+.nd-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; align-items: end; }
+.nd-grid .field[hidden], .nd-part[hidden] { display: none; }
+.nd-part { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 0; padding: 10px 14px 14px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.nd-part > .nd-grid, .nd-part > p, .nd-part > .nd-refresh { flex: 1 0 100%; min-width: 0; }
+.nd-part legend { padding: 0 6px; font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.nd-refresh { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.nd-refresh input[type=number] {
+    width: 84px; font: inherit; font-size: 13px; color: var(--ink); background: var(--app);
+    border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px;
+}
+.nd-result { display: grid; gap: 6px; padding: 10px 14px; border-radius: 10px; background: var(--app); border: 1px solid var(--line); font-size: 13px; }
+.nd-result[hidden] { display: none; }
+.nd-line { display: flex; gap: 8px; align-items: baseline; }
+.nd-line strong { min-width: 58px; }
+.nd-mark { width: 14px; text-align: center; font-weight: 700; color: var(--muted); }
+.nd-line.ok .nd-mark { color: var(--ok); }
+.nd-line.bad .nd-mark { color: var(--bad); }
+.dev-kind { display: block; font-size: 11.5px; color: var(--muted); }
+.connect-web { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+@media (max-width: 640px) { .nd-grid { grid-template-columns: 1fr; } }
+.net-title { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.net-title > svg { width: 22px; height: 22px; color: var(--brand-hi); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.net-title .status { font-size: 12.5px; font-weight: 600; }
+.net-wrap { overflow-wrap: anywhere; white-space: normal; }
+.net-hint { margin: 0; }
+.net-traffic-head { flex-wrap: wrap; }
+.net-traffic-head h2 { margin-right: auto; }
+.net-table, .net-hosts { max-height: 420px; overflow: auto; }
+.router-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.router-actions:not(:empty) { margin-top: 14px; }
+.row-actions .button + .button { margin-left: 6px; }
+.devices td.row-actions { text-align: right; }
+:root { --series-in: #3987e5; --series-out: #d95926; }
+:root[data-theme=light] { --series-in: #2a78d6; --series-out: #eb6834; }
+.legend-dot.net-in { background: var(--series-in); }
+.legend-dot.net-out { background: var(--series-out); margin-left: 12px; }
+.chart-tip .legend-dot { margin-left: 0; }
+.net-chart .line { stroke-width: 2; }
+.net-chart .line.net-in { stroke: var(--series-in); }
+.net-chart .line.net-out { stroke: var(--series-out); }
+.net-chart .dot.net-in { fill: var(--series-in); }
+.net-chart .dot.net-out { fill: var(--series-out); }
+
+/* ---- 0.67.0: Overlay für Fernwartung, Shell, Dateien und andere Werkzeuge (overlay.js) ---- */
+.overlay {
+    position: fixed; z-index: 900; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden;
+    border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: 0 18px 50px rgba(0, 0, 0, .45);
+}
+.overlay.max { left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; border: 0; border-radius: 0; }
+.overlay-head { flex: none; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 84px 0 12px; font-size: 13px; cursor: move; user-select: none; touch-action: none; }
+.overlay-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.overlay.merged .overlay-head { display: none; }
+.overlay-buttons { position: absolute; z-index: 2; top: 5px; right: 8px; display: flex; gap: 4px; }
+.overlay-buttons .icon-button { width: 30px; height: 30px; }
+.overlay-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--app); }
+.overlay-grip { position: absolute; z-index: 3; touch-action: none; }
+.overlay-grip.n, .overlay-grip.s { left: 10px; right: 10px; height: 5px; cursor: ns-resize; }
+.overlay-grip.e, .overlay-grip.w { top: 10px; bottom: 10px; width: 5px; cursor: ew-resize; }
+.overlay-grip.ne, .overlay-grip.se, .overlay-grip.sw, .overlay-grip.nw { width: 18px; height: 18px; }
+.overlay-grip[class*=" n"] { top: 0; }
+.overlay-grip[class*=" s"] { bottom: 0; }
+.overlay-grip.e, .overlay-grip.ne, .overlay-grip.se { right: 0; }
+.overlay-grip.w, .overlay-grip.nw, .overlay-grip.sw { left: 0; }
+.overlay-grip.ne, .overlay-grip.sw { cursor: nesw-resize; }
+.overlay-grip.nw, .overlay-grip.se { cursor: nwse-resize; }
+.overlay.max .overlay-grip { display: none; }
+/* Beim Ziehen darf kein Rahmen die Maus schlucken. */
+.overlay-drag iframe { pointer-events: none; }
+/* Im Overlay ist die Leiste der Seite die Titelleiste, rechts bleibt Platz für Maximieren und Schließen. */
+.in-overlay .bare-main, .in-overlay .bare-main:has(.remote) { padding: 0; }
+.in-overlay .remote, .in-overlay .term, .in-overlay .tool, .in-overlay .files { height: 100vh; gap: 0; }
+.in-overlay .remote-bar, .in-overlay .remote .remote-bar { min-height: 40px; box-sizing: border-box; padding: 4px 84px 4px 12px; border-width: 0 0 1px; border-radius: 0; box-shadow: none; cursor: move; user-select: none; touch-action: none; }
+.in-overlay .remote-stage, .in-overlay .term-screen, .in-overlay .tunnel-frame { border: 0; border-radius: 0; }
+.in-overlay .term-status { padding: 5px 12px; border-top: 1px solid var(--line); }
+.in-overlay .tool-path { border-width: 0 0 1px; border-radius: 0; }
+.in-overlay .tool-body, .in-overlay .files-body { padding: 10px; }
+.in-overlay .files-transfers { margin: 0 10px 10px; }
+.in-overlay [data-overlay-close], .in-overlay [data-overlay-hide] { display: none; }
+/* Seite, die bei offenen Overlays im Rahmen weiterläuft. */
+.page-frame { position: fixed; inset: 0; z-index: 1; width: 100%; height: 100%; border: 0; visibility: hidden; }
+.paged > .page-frame { visibility: visible; }
+.paged > .sidebar, .paged > .shell, .paged > .scrim, .paged > .bare-main { display: none; }
+@media (max-width: 760px) {
+    .overlay { left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; border: 0; border-radius: 0; }
+    .overlay-grip { display: none; }
+}
+.overlay-head .badge[hidden] { display: none; }

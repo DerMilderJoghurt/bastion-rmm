@@ -1,5 +1,6 @@
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
+using Bastion.Server.NetworkDevices;
 using Bastion.Server.Users;
 using Microsoft.EntityFrameworkCore;
 
@@ -39,6 +40,12 @@ public static class SearchEndpoint
                 hits.AddRange(devices.Select(d => new Hit("device", d.Hostname,
                     string.Join(" · ", new[] { d.Customer ?? "Nicht zugeordnet", d.Site, d.OsDescription }.Where(s => !string.IsNullOrEmpty(s))),
                     $"/devices/{d.Id}", tracker.IsConnected(d.Id))));
+                var network = await NetworkDeviceService.Filter(db.NetworkDevices.AsNoTracking(), access)
+                    .Where(d => EF.Functions.ILike(d.Name, like, "\\") || EF.Functions.ILike(d.Host, like, "\\") || (d.Ip != null && EF.Functions.ILike(d.Ip, like, "\\")) || (d.Mac != null && EF.Functions.ILike(d.Mac, like, "\\")))
+                    .OrderBy(d => d.Name).Take(PerKind).Select(d => new { Device = d, Customer = d.Customer!.Name, Site = d.Site != null ? d.Site.Name : null }).ToListAsync(ct);
+                hits.AddRange(network.Select(d => new Hit("device", d.Device.Name,
+                    string.Join(" · ", new[] { d.Customer, d.Site, NetworkDeviceKinds.Find(d.Device.Kind).Label, d.Device.Host }.Where(s => !string.IsNullOrEmpty(s))),
+                    $"/network-devices/{d.Device.Id}", d.Device.Online == true && d.Device.MonitorId is { } m && tracker.IsConnected(m))));
             }
             if (access.HasAny(Permissions.CustomersView))
             {

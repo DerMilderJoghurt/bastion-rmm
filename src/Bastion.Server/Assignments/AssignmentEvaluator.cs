@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Bastion.Server.Data;
+using Bastion.Server.NetworkDevices;
 using Bastion.Shared.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,7 +12,7 @@ public sealed record DeviceFacts(
     IReadOnlyList<string> Tags, Guid? CustomerId, string? Customer, Guid? SiteId, string? Site,
     IReadOnlyList<(string Name, string? Version)> Software, IReadOnlyList<string> Services, IReadOnlyList<string>? Roles = null,
     bool? IsLaptop = null, string? AdOu = null, IReadOnlyDictionary<Guid, string>? Custom = null,
-    string? CustomerNumber = null, IReadOnlyList<string>? CustomerTags = null)
+    string? CustomerNumber = null, IReadOnlyList<string>? CustomerTags = null, string? Category = null)
 {
     public bool IsVirtual => AssignmentEvaluator.LooksVirtual(Manufacturer, Model);
 }
@@ -59,6 +60,8 @@ public sealed class AssignmentEvaluator(IReadOnlyDictionary<Guid, RuleDefinition
         {
             "name" => Text(d.Name, cmp, value),
             "class" => List(d.Classes, cmp, value),
+            // Geräte mit Agent haben keine Kategorie. „ist nicht gleich“ trifft darum auch sie.
+            "category" => Text(d.Category, cmp, value),
             "os" => Text(d.Os, cmp, value),
             "manufacturer" => Text(d.Manufacturer, cmp, value),
             "model" => Text(d.Model, cmp, value),
@@ -105,16 +108,19 @@ public sealed class AssignmentEvaluator(IReadOnlyDictionary<Guid, RuleDefinition
     /// </summary>
     private bool RuleName(DeviceFacts d, string cmp, string value, HashSet<Guid> stack)
     {
-        var (positive, negate) = cmp switch
-        {
-            "neq" => ("eq", true), "notin" => ("in", true), "notcontains" => ("contains", true),
-            "notstarts" => ("starts", true), "notends" => ("ends", true),
-            "empty" => ("notempty", true), _ => (cmp, false),
-        };
+        var (positive, negate) = Positive(cmp);
         var any = rules.Values.Where(r => !stack.Contains(r.Id) && Text(r.Name, positive, value))
             .Any(r => Member(d, "eq", r.Id.ToString(), stack));
         return negate ? !any : any;
     }
+
+    /// <summary>Verneinten Vergleich in sein Gegenteil zerlegen.</summary>
+    internal static (string Cmp, bool Negated) Positive(string cmp) => cmp switch
+    {
+        "neq" => ("eq", true), "notin" => ("in", true), "notcontains" => ("contains", true),
+        "notstarts" => ("starts", true), "notends" => ("ends", true),
+        "empty" => ("notempty", true), _ => (cmp, false),
+    };
 
     private bool Custom(DeviceFacts d, string? key, string cmp, string value)
     {
@@ -255,7 +261,6 @@ public static class AssignmentLoader
         var software = fields.Contains("software") || fields.Contains("softwareVersion");
         var services = fields.Contains("service");
         var roles = fields.Contains("role");
-        var custom = fields.Contains("custom");
         var rows = await agents.AsNoTracking()
             .Where(a => a.RemovalRequestedUtc == null)
             .Select(a => new
@@ -270,44 +275,59 @@ public static class AssignmentLoader
                 RolesJson = roles ? a.RolesJson : null,
             })
             .ToListAsync(ct);
-        // Eigene Felder: Werte am Gerät, an seinem Kunden und an seinem Standort.
-        Dictionary<Guid, List<(Guid Field, string Value)>> values = [];
-        Dictionary<Guid, string> defaults = [];
-        Dictionary<Guid, string> platformOnly = [];
-        if (custom)
-        {
-            var targets = rows.Select(r => r.Id).Concat(rows.Where(r => r.CustomerId != null).Select(r => r.CustomerId!.Value))
-                .Concat(rows.Where(r => r.SiteId != null).Select(r => r.SiteId!.Value)).ToHashSet();
-            defaults = await db.CustomFields.AsNoTracking().Where(f => f.DefaultValue != "").Select(f => new { f.Id, f.DefaultValue })
-                .ToDictionaryAsync(f => f.Id, f => f.DefaultValue, ct);
-            // Gerätefelder nur für eine Plattform gelten auf anderen Plattformen nicht (wie nicht festgelegt).
-            platformOnly = await db.CustomFields.AsNoTracking().Where(f => f.Target == "device" && f.Platform != "all" && f.Platform != "")
-                .ToDictionaryAsync(f => f.Id, f => f.Platform, ct);
-            var targetList = targets.ToList();
-            var all = await db.CustomFieldValues.AsNoTracking().Where(v => targetList.Contains(v.TargetId))
-                .Select(v => new { v.FieldId, v.TargetId, v.Value }).ToListAsync(ct);
-            values = all.GroupBy(v => v.TargetId)
-                .ToDictionary(g => g.Key, g => g.Select(v => (v.FieldId, v.Value)).ToList());
-        }
-        IReadOnlyDictionary<Guid, string>? CustomOf(Guid id, Guid? customer, Guid? site, string os)
-        {
-            if (!custom) return null;
-            // Standardwert, dann Kunde, Standort, Gerät: der genauere Wert gewinnt.
-            var map = new Dictionary<Guid, string>(defaults);
-            foreach (var target in new[] { customer, site, id })
-                if (target is { } t && values.TryGetValue(t, out var list))
-                    foreach (var (f, v) in list) map[f] = v;
-            foreach (var (f, platform) in platformOnly)
-                if (!string.Equals(platform, os, StringComparison.OrdinalIgnoreCase)) map.Remove(f);
-            return map;
-        }
+        var own = fields.Contains("custom") ? await CustomValues.LoadAsync(db, rows.SelectMany(r => new[] { r.Id, r.CustomerId, r.SiteId }), ct) : null;
         return rows.Select(a => new DeviceFacts(
             a.Id, a.Hostname,
             ClassesOf(a.OsPlatform, a.DeviceType, a.DeviceTypeOverride),
             a.OsDescription, a.Manufacturer, a.Model, a.Domain, a.Tags, a.CustomerId, a.Customer, a.SiteId, a.Site,
             ParseSoftware(a.SoftwareJson), ParseServices(a.ServicesJson), ParseRoles(a.RolesJson),
-            a.IsLaptop, a.AdOu, CustomOf(a.Id, a.CustomerId, a.SiteId, a.OsPlatform),
+            a.IsLaptop, a.AdOu, own?.Of(a.Id, a.CustomerId, a.SiteId, a.OsPlatform),
             a.CustomerNumber, a.CustomerTags)).ToList();
+    }
+
+    /// <summary>Netzwerkgeräte als <see cref="DeviceFacts"/> (ab 0.66.0). Nur für die Vorschau der Regeln: Was einen Agent braucht, bekommt sie nie zu sehen.</summary>
+    public static async Task<List<DeviceFacts>> NetworkAsync(BastionDbContext db, IQueryable<NetworkDeviceEntity> devices, ISet<string> fields, CancellationToken ct)
+    {
+        var rows = await devices.AsNoTracking().Include(d => d.Customer).Include(d => d.Site).ToListAsync(ct);
+        var own = fields.Contains("custom") ? await CustomValues.LoadAsync(db, rows.SelectMany(r => new[] { r.Id, r.CustomerId, r.SiteId }), ct) : null;
+        return rows.Select(d =>
+        {
+            var router = NetworkDeviceData.Parse(d.DataJson)?.Tr064;
+            return new DeviceFacts(d.Id, d.Name, [NetworkDeviceKinds.Class], "", router?.Manufacturer, router?.Model, null, d.Tags, d.CustomerId, d.Customer?.Name, d.SiteId, d.Site?.Name,
+                [], [], null, d.Kind == "notebook", null, own?.Of(d.Id, d.CustomerId, d.SiteId, NetworkDeviceKinds.Platform), d.Customer?.Number, d.Customer?.Tags, NetworkDeviceKinds.Find(d.Kind).Label);
+        }).ToList();
+    }
+
+    /// <summary>Eigene Felder: Werte am Gerät, an seinem Kunden und an seinem Standort.</summary>
+    private sealed class CustomValues
+    {
+        private Dictionary<Guid, string> _defaults = [], _platformOnly = [];
+        private Dictionary<Guid, List<(Guid Field, string Value)>> _values = [];
+
+        public static async Task<CustomValues> LoadAsync(BastionDbContext db, IEnumerable<Guid?> targets, CancellationToken ct)
+        {
+            var ids = targets.OfType<Guid>().Distinct().ToList();
+            var all = await db.CustomFieldValues.AsNoTracking().Where(v => ids.Contains(v.TargetId)).Select(v => new { v.FieldId, v.TargetId, v.Value }).ToListAsync(ct);
+            return new()
+            {
+                _defaults = await db.CustomFields.AsNoTracking().Where(f => f.DefaultValue != "").ToDictionaryAsync(f => f.Id, f => f.DefaultValue, ct),
+                // Gerätefelder nur für eine Plattform gelten auf anderen Plattformen nicht (wie nicht festgelegt).
+                _platformOnly = await db.CustomFields.AsNoTracking().Where(f => f.Target == "device" && f.Platform != "all" && f.Platform != "").ToDictionaryAsync(f => f.Id, f => f.Platform, ct),
+                _values = all.GroupBy(v => v.TargetId).ToDictionary(g => g.Key, g => g.Select(v => (v.FieldId, v.Value)).ToList()),
+            };
+        }
+
+        /// <summary>Standardwert, dann Kunde, Standort, Gerät: der genauere Wert gewinnt.</summary>
+        public IReadOnlyDictionary<Guid, string> Of(Guid id, Guid? customer, Guid? site, string platform)
+        {
+            var map = new Dictionary<Guid, string>(_defaults);
+            foreach (var target in new[] { customer, site, id })
+                if (target is { } t && _values.TryGetValue(t, out var list))
+                    foreach (var (f, v) in list) map[f] = v;
+            foreach (var (f, only) in _platformOnly)
+                if (!string.Equals(only, platform, StringComparison.OrdinalIgnoreCase)) map.Remove(f);
+            return map;
+        }
     }
 
     internal static IReadOnlyList<(string, string?)> ParseSoftware(string? json)

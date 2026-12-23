@@ -15,7 +15,7 @@ switch (args.FirstOrDefault())
         Console.WriteLine(InventoryCollector.AgentVersion);
         return 0;
     case InstalledProgram.UninstallCommand:
-        return InstalledProgram.RunUninstall(AgentPaths.DefaultDataDirectory());
+        return InstalledProgram.RunUninstall(AgentPaths.DefaultDataDirectory(), args.Contains(InstalledProgram.QuietSwitch));
     case AgentUpdater.RestartServiceCommand:
         return AgentUpdater.RestartWindowsService(args.ElementAtOrDefault(1) ?? AgentUpdater.WindowsServiceName);
 }
@@ -41,6 +41,7 @@ builder.Services.AddSingleton<Bastion.Agent.Actions.ProcessActions>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.UpdateManager>();
 builder.Services.AddSingleton<Bastion.Agent.Channels.OwnComputer>();
 builder.Services.AddSingleton<Bastion.Agent.Discovery.NetworkScanner>();
+builder.Services.AddSingleton<Bastion.Agent.Discovery.NetworkDevices>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.AgentActionRunner>();
 builder.Services.AddSingleton<Bastion.Agent.Interface.ActiveRemoteSessions>();
 builder.Services.AddSingleton<Bastion.Agent.Interface.RemoteVisitors>();

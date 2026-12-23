@@ -13,6 +13,8 @@ namespace Bastion.Agent.Platform;
 public static class InstalledProgram
 {
     public const string UninstallCommand = "uninstall";
+    /// <summary>Ohne Rückfrage deinstallieren (ab 0.65.0): nach der Antwort im Fenster und für Skripte.</summary>
+    public const string QuietSwitch = "--quiet";
     public const string DisplayName = "Bastion RMM Agent", Publisher = "Bastion RMM";
     public const string RegistryPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\BastionRMM Agent";
 
@@ -25,7 +27,7 @@ public static class InstalledProgram
         ["DisplayName"] = DisplayName,
         ["DisplayVersion"] = version,
         ["Publisher"] = Publisher,
-        ["DisplayIcon"] = exe,
+        ["DisplayIcon"] = $"{exe},0", // mit Index, damit Windows das leere Symbol älterer Versionen nicht aus dem Zwischenspeicher nimmt
         ["InstallLocation"] = exe[..Math.Max(0, exe.LastIndexOf('\\'))],
         ["InstallDate"] = installed.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture),
         ["EstimatedSize"] = (int)Math.Min(int.MaxValue, bytes / 1024),
@@ -60,20 +62,26 @@ public static class InstalledProgram
             dir is null ? null : DateOnly.FromDateTime(Directory.GetCreationTime(dir)), null, false);
     }
 
-    /// <summary>„Deinstallieren“ in den Windows-Einstellungen: fragt bei Bedarf nach Administratorrechten und entfernt Dienst und Daten.</summary>
-    public static int RunUninstall(string dataDirectory)
+    /// <summary>
+    /// „Deinstallieren“ in den Windows-Einstellungen: fragt nach, holt bei Bedarf Administratorrechte und entfernt Dienst und Daten.
+    /// Ohne Bildschirm (Dienst, Skript als SYSTEM) entfällt die Rückfrage, dort könnte niemand antworten.
+    /// </summary>
+    public static int RunUninstall(string dataDirectory, bool quiet = false)
     {
         if (!OperatingSystem.IsWindows()) { Console.Error.WriteLine("Bitte das Skript uninstall.sh verwenden."); return 1; }
         var exe = Environment.ProcessPath!;
+        if (!quiet && Process.GetCurrentProcess().SessionId != 0 && !UninstallQuestion.Ask()) return 1;
         if (!Environment.IsPrivilegedProcess)
         {
-            try { using var p = Process.Start(new ProcessStartInfo(exe, UninstallCommand) { UseShellExecute = true, Verb = "runas" }); return 0; }
+            try { using var p = Process.Start(new ProcessStartInfo(exe, $"{UninstallCommand} {QuietSwitch}") { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden }); return 0; }
             catch (System.ComponentModel.Win32Exception) { return 1; } // Rückfrage abgelehnt
         }
         try { Channels.LinkHandler.Unregister(); } catch (Exception ex) { Console.Error.WriteLine(ex.Message); }
+        try { Uninstall.AgentUninstaller.MarkLocal(dataDirectory); } // damit der Dienst sich beim Beenden abmeldet
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Console.Error.WriteLine(ex.Message); }
         // In den Temp-Ordner von Windows, nicht in den des Benutzers: Dort könnte ein anderes Programm das Skript vor dem Start austauschen.
         var temp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp");
-        Uninstall.AgentUninstaller.StartWindowsScript(Path.GetDirectoryName(exe)!, dataDirectory, temp);
+        Uninstall.AgentUninstaller.StartWindowsScript(Path.GetDirectoryName(exe)!, dataDirectory, temp, keepIdentity: true);
         return 0;
     }
 }

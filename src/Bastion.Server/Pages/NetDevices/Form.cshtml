@@ -1,0 +1,84 @@
+@page "/network-devices/form"
+@model Bastion.Server.Pages.NetDevices.FormModel
+@using Bastion.Server.NetworkDevices
+@using Bastion.Shared.Contracts
+@{
+    Layout = null;
+    var d = Model.Device;
+    var s = Model.Stored;
+    string Kept(string? value) => value is null ? "" : "Gespeichert, leer lassen zum Behalten";
+    var customers = System.Text.Json.JsonSerializer.Serialize(Model.Customers, System.Text.Json.JsonSerializerOptions.Web);
+}
+<dialog class="modal nd-modal" aria-labelledby="nd-title" data-nd-dialog data-customers="@customers" data-site="@d.SiteId" data-monitor="@d.MonitorId">
+    <form class="modal-body" method="post" autocomplete="off" data-nd-form data-id="@(Model.IsNew ? "" : d.Id)">
+        @Html.AntiForgeryToken()
+        <div class="modal-head"><h2 id="nd-title">@(Model.IsNew ? "Netzwerkgerät hinzufügen" : "Netzwerkgerät bearbeiten")</h2>
+            <button type="button" class="icon-button" data-nd-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div>
+        <div class="nd-grid">
+            <label class="field">Kunde *
+                <select name="Customer" data-nd-customer><option value="">Kunde wählen …</option>
+                    @foreach (var c in Model.Customers) { <option value="@c.Id" selected="@(c.Id == d.CustomerId)">@c.Name</option> }
+                </select></label>
+            <label class="field">Standort (optional) <select name="Site" data-nd-site></select></label>
+            <label class="field">Name * <input name="Name" value="@d.Name" maxlength="255" required spellcheck="false" /></label>
+            <label class="field">IP oder Hostname * <input class="mono" name="Host" value="@d.Host" maxlength="253" required spellcheck="false" placeholder="192.0.2.10" /></label>
+            <label class="field"><span>Überwachungsgerät * <span class="hint" data-tip="Ein Gerät mit Agent beim selben Kunden, das dieses hier im Netz erreicht. Am besten ein Server, der immer läuft.">i</span></span>
+                <select name="Monitor" data-nd-monitor></select></label>
+            <label class="field">Gerätetyp
+                <select name="Kind">@foreach (var k in NetworkDeviceKinds.All) { <option value="@k.Key" selected="@(k.Key == d.Kind)">@k.Label</option> }</select></label>
+            <label class="field">Web-UI-Port <input type="number" name="WebPort" value="@d.WebPort" min="1" max="65535" /></label>
+            <label class="field">Web-UI-Protokoll
+                <select name="WebScheme"><option value="auto" selected="@(d.WebScheme == "auto")">Automatisch (80 und 8080 http, sonst https)</option>
+                    <option value="http" selected="@(d.WebScheme == "http")">http</option><option value="https" selected="@(d.WebScheme == "https")">https</option></select></label>
+        </div>
+
+        <fieldset class="nd-part"><legend>Online-Prüfung</legend>
+            <label class="check"><input type="checkbox" name="Ping" value="true" checked="@d.Ping" /> Ping</label>
+            <label class="check"><input type="checkbox" name="Snmp" value="true" checked="@d.Snmp" data-nd-toggle="snmp" /> SNMP</label>
+            <label class="check"><input type="checkbox" name="Tr064" value="true" checked="@d.Tr064" data-nd-toggle="tr064" /> TR-064 <span class="hint" data-tip="Schnittstelle der FRITZ!Box und mancher anderer Router. Liefert Modell, Version, Internetverbindung und angemeldete Geräte und lässt den Router steuern.">i</span></label>
+        </fieldset>
+
+        <fieldset class="nd-part" data-nd-part="snmp"><legend>SNMP</legend>
+            <div class="nd-grid">
+                <label class="field">Version
+                    <select name="SnmpVersion" data-nd-version>@foreach (var v in SnmpOptions.Versions) { <option value="@v" selected="@(v == d.SnmpVersion)">v@(v)</option> }</select></label>
+                <label class="field">Port <input type="number" name="SnmpPort" value="@d.SnmpPort" min="1" max="65535" /></label>
+                <label class="field" data-nd-v2>Community * <input type="password" name="Community" maxlength="256" autocomplete="new-password" placeholder="@Kept(s.Community)" data-stored="@(s.Community is null ? null : "1")" /></label>
+                <label class="field" data-nd-v3>Benutzer * <input name="SnmpUser" value="@d.SnmpUser" maxlength="64" spellcheck="false" autocomplete="off" /></label>
+                <label class="field" data-nd-v3>Sicherheitsstufe
+                    <select name="SnmpLevel" data-nd-level>
+                        <option value="@SnmpOptions.AuthPriv" selected="@(d.SnmpLevel == SnmpOptions.AuthPriv)">Anmeldung und Verschlüsselung</option>
+                        <option value="@SnmpOptions.AuthOnly" selected="@(d.SnmpLevel == SnmpOptions.AuthOnly)">Nur Anmeldung</option>
+                        <option value="@SnmpOptions.NoAuth" selected="@(d.SnmpLevel == SnmpOptions.NoAuth)">Ohne Anmeldung</option>
+                    </select></label>
+                <label class="field" data-nd-auth>Anmeldung mit
+                    <select name="SnmpAuth" data-nd-weak>@foreach (var a in SnmpOptions.AuthMethods) { <option value="@a" selected="@(a == d.SnmpAuth)">@a</option> }</select></label>
+                <label class="field" data-nd-auth>Passwort für die Anmeldung * <input type="password" name="AuthPassword" maxlength="256" autocomplete="new-password" placeholder="@Kept(s.AuthPassword)" data-stored="@(s.AuthPassword is null ? null : "1")" /></label>
+                <label class="field" data-nd-priv>Verschlüsselung mit
+                    <select name="SnmpPrivacy" data-nd-weak>@foreach (var a in SnmpOptions.PrivacyMethods) { <option value="@a" selected="@(a == d.SnmpPrivacy)">@a</option> }</select></label>
+                <label class="field" data-nd-priv>Passwort für die Verschlüsselung * <input type="password" name="PrivacyPassword" maxlength="256" autocomplete="new-password" placeholder="@Kept(s.PrivacyPassword)" data-stored="@(s.PrivacyPassword is null ? null : "1")" /></label>
+            </div>
+            <p class="connect-warn" data-nd-weak-note hidden>MD5 und DES gelten als unsicher. Nimm sie nur, wenn das Gerät nichts Besseres kann.</p>
+            <div class="nd-refresh">
+                <label class="check"><input type="checkbox" name="AutoRefresh" value="true" checked="@d.AutoRefresh" data-nd-auto /> Automatisch aktualisieren</label>
+                <label class="field-inline" data-nd-interval>alle <input type="number" name="RefreshMinutes" value="@d.RefreshMinutes" min="@NetworkDeviceInput.MinRefresh" max="@NetworkDeviceInput.MaxRefresh" /> Minuten</label>
+            </div>
+        </fieldset>
+
+        <fieldset class="nd-part" data-nd-part="tr064"><legend>TR-064 (FRITZ!Box und andere Router)</legend>
+            <div class="nd-grid">
+                <label class="field">Benutzer am Router <input name="Tr064User" value="@d.Tr064User" maxlength="64" spellcheck="false" autocomplete="off" /></label>
+                <label class="field">Passwort <input type="password" name="Tr064Password" maxlength="256" autocomplete="new-password" placeholder="@Kept(s.Tr064Password)" data-stored="@(s.Tr064Password is null ? null : "1")" /></label>
+            </div>
+            <p class="fine">Ohne Passwort gibt es nur Modell und Version. Kennt der Router keinen Benutzer, lass das Feld leer. In der FRITZ!Box muss unter Heimnetz, Netzwerk, Netzwerkeinstellungen „Zugriff für Anwendungen zulassen“ an sein, und der Benutzer braucht das Recht „FRITZ!Box Einstellungen“, für Steckdosen auch „Smart Home“. Bastion ändert am Router nur etwas, wenn es jemand auf der Geräteseite auslöst.</p>
+        </fieldset>
+
+        <div class="nd-result" data-nd-result aria-live="polite" hidden></div>
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-nd-test>Verbindung testen</button>
+            <span class="remote-spacer"></span>
+            <button type="button" class="button secondary" data-nd-close>Abbrechen</button>
+            <button type="submit" class="button" data-nd-save>@(Model.IsNew ? "Hinzufügen" : "Speichern")</button>
+        </div>
+    </form>
+</dialog>

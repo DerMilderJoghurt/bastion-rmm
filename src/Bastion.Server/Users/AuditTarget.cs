@@ -18,6 +18,7 @@ public sealed record AuditTarget(string Type, string Name)
 
     public static implicit operator AuditTarget(string name) => new("", name);
     public static implicit operator AuditTarget(AgentEntity a) => Device(a.Id, a.Hostname, a.SiteId);
+    public static implicit operator AuditTarget(NetworkDeviceEntity d) => new("network", d.Name) { Id = d.Id, SiteId = d.SiteId, CustomerId = d.CustomerId };
     public static implicit operator AuditTarget(CustomerEntity c) => new("customer", c.Name) { Id = c.Id, CustomerId = c.Id };
     public static implicit operator AuditTarget(SiteEntity s) => new("site", s.Name) { Id = s.Id, SiteId = s.Id, CustomerId = s.CustomerId };
     public static implicit operator AuditTarget(UserEntity u) => new("user", u.Username) { Id = u.Id };

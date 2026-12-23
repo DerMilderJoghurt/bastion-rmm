@@ -9,8 +9,9 @@
     var status = System.Text.Json.JsonSerializer.Serialize(new[]
     {
         new { key = "online", label = "Online", value = Model.Online },
-        new { key = "offline", label = "Offline", value = offline - Model.NeverSeen - Model.Down },
+        new { key = "offline", label = "Offline", value = offline - Model.NeverSeen - Model.Down - Model.Removed },
         new { key = "down", label = "Heruntergefahren", value = Model.Down },
+        new { key = "removed", label = "Agent deinstalliert", value = Model.Removed },
         new { key = "never", label = "Nie verbunden", value = Model.NeverSeen },
     });
     var updates = Model.OsUpdates + Model.AppUpdates;

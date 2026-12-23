@@ -1,0 +1,84 @@
+using System.Text.Json;
+using Bastion.Server.Agents;
+using Bastion.Server.Data;
+using Bastion.Shared.Contracts;
+
+namespace Bastion.Server.NetworkDevices;
+
+/// <summary>Letztes vollständiges Ergebnis, wie es am Netzwerkgerät gespeichert ist.</summary>
+public sealed record NetworkDeviceData(SnmpSystemDto? System, IReadOnlyList<SnmpInterfaceDto> Interfaces, Tr064Dto? Tr064)
+{
+    public static NetworkDeviceData? Parse(string? json)
+    {
+        try { return string.IsNullOrEmpty(json) ? null : JsonSerializer.Deserialize<NetworkDeviceData>(json); }
+        catch (JsonException) { return null; }
+    }
+}
+
+/// <summary>Verkehr einer Schnittstelle in Bit pro Sekunde.</summary>
+public readonly record struct TrafficRate(int Index, long In, long Out);
+
+public static class NetworkTraffic
+{
+    /// <summary>So lange bleibt der Verlauf gespeichert.</summary>
+    public static readonly TimeSpan Retention = TimeSpan.FromDays(30);
+
+    /// <summary>
+    /// Durchschnitt zwischen zwei Abfragen. Nichts, wenn das Gerät dazwischen neu gestartet hat, denn dann beginnen seine Zähler von vorn.
+    /// Zähler mit 32 Bit laufen nach 4 GB über, das wird einmal ausgeglichen und verworfen, wenn mehr herauskommt, als die Leitung kann.
+    /// </summary>
+    public static IReadOnlyList<TrafficRate> Between(NetworkDeviceData? before, NetworkDeviceData now)
+    {
+        if (before?.System is not { } a || now.System is not { } b) return [];
+        var seconds = (b.MeasuredUtc - a.MeasuredUtc).TotalSeconds;
+        if (seconds < 1 || b.UptimeSeconds is { } up && a.UptimeSeconds is { } was && up < was) return [];
+        var old = before.Interfaces.ToDictionary(i => i.Index);
+        var rates = new List<TrafficRate>();
+        foreach (var i in now.Interfaces)
+        {
+            if (!old.TryGetValue(i.Index, out var o) || o.Wide != i.Wide || o.Name != i.Name) continue;
+            if (Rate(o.InBytes, i.InBytes, i, seconds) is { } input && Rate(o.OutBytes, i.OutBytes, i, seconds) is { } output) rates.Add(new(i.Index, input, output));
+        }
+        return rates;
+    }
+
+    private static long? Rate(ulong? before, ulong? now, SnmpInterfaceDto i, double seconds)
+    {
+        if (before is not { } a || now is not { } b) return null;
+        double bytes;
+        if (b >= a) bytes = b - a;
+        else if (!i.Wide) bytes = b + 4294967296.0 - a;
+        else return null;
+        var bits = bytes * 8 / seconds;
+        // Etwas Luft, weil Gerät und Uhr nicht auf die Sekunde genau sind.
+        return i.Speed > 0 && bits > i.Speed * 1.2 || bits > long.MaxValue / 2.0 ? null : (long)Math.Round(bits);
+    }
+
+    public static string Serialize(IEnumerable<TrafficRate> rates) => JsonSerializer.Serialize(rates.Select(r => new[] { r.Index, r.In, r.Out }));
+
+    public static IReadOnlyList<TrafficRate> Parse(string json)
+    {
+        try { return (JsonSerializer.Deserialize<List<long[]>>(json) ?? []).Where(r => r.Length == 3).Select(r => new TrafficRate((int)r[0], r[1], r[2])).ToList(); }
+        catch (JsonException) { return []; }
+    }
+}
+
+/// <summary>Status eines Netzwerkgeräts. „Unbekannt“ heißt: Gerade kann niemand nachsehen.</summary>
+public static class NetworkDeviceState
+{
+    public static DeviceState For(NetworkDeviceEntity d, NetworkDeviceLink link)
+    {
+        if (link.Monitor is null) return Unknown("Nicht geprüft", "Es ist kein Gerät ausgewählt, das dieses hier überwacht.");
+        if (!d.Ping && !d.Snmp && !d.Tr064) return Unknown("Nicht geprüft", "Ping, SNMP und TR-064 sind ausgeschaltet.");
+        if (!link.MonitorOnline) return Unknown("Unbekannt", "Das überwachende Gerät ist offline." + (d.LastSeenUtc is { } seen ? $" Letzte Antwort {Time(seen)}" : ""));
+        return d.Online switch
+        {
+            true => new("online", "Online", OfflineLevel.None, d.LastSeenUtc, d.PingMs is { } ms ? $"Ping {NetworkDeviceFormat.Ms(ms)}" : null),
+            false => new("offline", "Offline", OfflineLevel.None, d.LastSeenUtc, d.LastSeenUtc is { } last ? $"Letzte Antwort {Time(last)}" : "Hat noch nie geantwortet."),
+            _ => Unknown("Nicht geprüft", d.Problem ?? "Die erste Prüfung kommt in der nächsten Minute."),
+        };
+    }
+
+    private static DeviceState Unknown(string label, string note) => new("unknown", label, OfflineLevel.None, null, note);
+    private static string Time(DateTimeOffset t) => t.ToLocalTime().ToString("dd.MM.yyyy, HH:mm");
+}

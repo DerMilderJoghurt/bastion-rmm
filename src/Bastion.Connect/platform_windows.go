@@ -61,6 +61,8 @@ func platformMain(ctx context.Context, args []string) int {
 		return 0
 	case args[0] == "ask" && len(args) == 2:
 		return ask(args[1])
+	case args[0] == "confirm-uninstall" && len(args) == 1:
+		return confirmUninstall()
 	case args[0] == "tray" && len(args) == 1:
 		return runTray()
 	case args[0] == "remote" && len(args) == 1:

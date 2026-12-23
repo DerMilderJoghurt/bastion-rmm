@@ -754,7 +754,8 @@
         if (document.fullscreenElement) { await document.exitFullscreen(); return; }
         await stage.requestFullscreen();
         // Im Vollbild lassen sich Tasten wie Esc oder Alt+Tab (soweit der Browser es erlaubt) mitnehmen.
-        try { await navigator.keyboard?.lock?.(); } catch { }
+        // Das darf nur die oberste Seite, im Overlay also die Seite darunter.
+        try { await window.top.navigator.keyboard?.lock?.(); } catch { }
         canvas.focus();
     });
     $('[data-remote-close]').addEventListener('click', () => {
@@ -763,17 +764,25 @@
         leave();
     });
     // Im Popup-Fenster: Fenster schließen. Sonst zurück zur Geräteseite.
-    const inPopup = () => window.opener && !window.opener.closed;
-    function leave() {
-        if (inPopup()) window.close();
-        else location.href = root.dataset.back;
-    }
+    const inPopup = () => window.bastionOverlay.self || window.opener && !window.opener.closed;
+    const leave = () => bastionPopup.leave(() => { location.href = root.dataset.back; });
     const back = $('[data-remote-back]');
     if (back && inPopup()) back.hidden = true;
     back?.addEventListener('click', ev => {
-        if (inPopup()) { ev.preventDefault(); closedByUser = true; ws?.close(1000); window.close(); }
+        if (inPopup()) { ev.preventDefault(); closedByUser = true; ws?.close(1000); leave(); }
     });
-    window.addEventListener('beforeunload', () => { closedByUser = true; ws?.close(1000); });
+    // Aus dem eigenen Fenster oder Overlay in einen Tab umziehen. Ohne Sitzung in der Adresse baut die Seite dort selbst eine neue auf.
+    const toTab = $('[data-remote-tab]');
+    toTab.hidden = !bastionPopup.floating();
+    toTab.addEventListener('click', () => {
+        const monitor = displayInfo?.monitor ?? new URLSearchParams(location.search).get('monitor');
+        if (!window.open(location.pathname + (monitor == null || monitor === '' ? '' : `?monitor=${monitor}`), '_blank')) { toast('Der Browser hat den neuen Tab blockiert'); return; }
+        closedByUser = true;
+        ws?.close(1000, 'In Tab verschoben');
+        bastionPopup.leave(() => { });
+    });
+    // pagehide statt beforeunload: Bricht der Benutzer das Verlassen der Seite ab, läuft die Fernwartung weiter.
+    window.addEventListener('pagehide', () => { closedByUser = true; ws?.close(1000); });
 
     connect();
 })();

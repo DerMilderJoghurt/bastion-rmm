@@ -60,6 +60,12 @@ public static class AuditActions
         ["connect.end"] = "SSH-, RDP- oder VPN-Verbindung beendet",
         ["tunnel.open"] = "URL im Agentennetz geöffnet",
         ["network.scan"] = "Netzwerkscan gestartet",
+        ["netdevice.add"] = "Netzwerkgerät hinzugefügt",
+        ["netdevice.update"] = "Netzwerkgerät geändert",
+        ["netdevice.remove"] = "Netzwerkgerät entfernt",
+        ["netdevice.test"] = "Verbindung zu Netzwerkgerät getestet",
+        ["netdevice.refresh"] = "Netzwerkgerät abgefragt",
+        ["netdevice.control"] = "Router gesteuert",
         ["events.view"] = "Ereignisanzeige geöffnet",
         ["registry.view"] = "Registrierungs-Editor geöffnet",
         ["registry.set"] = "Registrierungswert gesetzt",
@@ -87,6 +93,8 @@ public static class AuditActions
         ["assignment.duplicate"] = "Zuweisung dupliziert",
         ["assignment.delete"] = "Zuweisung gelöscht",
         ["assignment.active"] = "Zuweisung ein-/ausgeschaltet",
+        ["device.adopt"] = "Früheren Eintrag übernommen",
+        ["device.adopt.dismiss"] = "Früheren Eintrag nicht übernommen",
         ["device.contact"] = "Ansprechpartner geändert",
         ["process.kill"] = "Prozess beendet",
         ["service.start"] = "Dienst gestartet",
@@ -211,10 +219,12 @@ public static class AuditActions
         ["account.profile"] = "Eigenes Profil geändert",
         ["device.notes"] = "Gerätenotiz geändert",
         ["device.register"] = "Gerät registriert",
+        ["device.return"] = "Agent neu installiert, Eintrag weiterverwendet",
         ["device.rename"] = "Gerätename geändert",
         ["device.uninstalled"] = "Agent deinstalliert, Gerät entfernt",
         ["device.remove.expired"] = "Gerät nach Ablauf der Frist entfernt",
         ["agent.shutdown"] = "Gerät fährt herunter",
+        ["agent.uninstalled"] = "Agent am Gerät deinstalliert",
         ["agent.restarting"] = "Gerät startet neu",
         ["agent.updated"] = "Agent aktualisiert",
         ["site.headquarters"] = "Hauptsitz geändert",
@@ -244,13 +254,14 @@ public static class AuditActions
         "assignment" => "assignment",
         "customfield" => "customfield",
         "install" => "token",
+        "netdevice" => "network",
         "access" => "page",
         _ => "device",
     };
 
     public static readonly (string Key, string Label)[] Types =
     [
-        ("device", "Gerät"), ("customer", "Kunde"), ("site", "Standort"), ("user", "Benutzer"), ("role", "Rolle"),
+        ("device", "Gerät"), ("network", "Netzwerkgerät"), ("customer", "Kunde"), ("site", "Standort"), ("user", "Benutzer"), ("role", "Rolle"),
         ("assignment", "Zuweisung"), ("customfield", "Eigenes Feld"), ("token", "Token"), ("page", "Seite"),
     ];
 

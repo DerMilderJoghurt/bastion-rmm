@@ -32,7 +32,7 @@ public sealed class UpdateGuard(IOptions<AgentOptions> options, AgentTrial trial
 
     public UpdateProbation? Probation => Read<UpdateProbation>(ProbationFile);
     public void Begin(UpdateProbation probation) => Write(ProbationFile, probation);
-    public void Confirm() => File.Delete(ProbationFile);
+    public void Confirm() { if (File.Exists(ProbationFile)) File.Delete(ProbationFile); } // der Ordner fehlt vor dem ersten Update
 
     /// <summary>Ergebnis, das der wieder laufende alte Agent dem Server noch melden muss.</summary>
     public AgentUpdateReportDto? Result => Read<AgentUpdateReportDto>(ResultFile);

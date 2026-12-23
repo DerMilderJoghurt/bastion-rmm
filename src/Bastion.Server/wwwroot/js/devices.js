@@ -37,7 +37,7 @@
     ];
     const Extra = [
         ['dns', 'DNS-Hostname', false], ['custNo', 'Kundennummer', true], ['contact', 'Ansprechpartner', true], ['manufacturer', 'Hersteller', true],
-        ['model', 'Modell', true], ['serial', 'Seriennummer', false], ['osVersion', 'OS-Version', true], ['cpu', 'CPU', true], ['ram', 'RAM', true, 'bytes'],
+        ['kind', 'Netzwerkgerät-Kategorie', true], ['model', 'Modell', true], ['serial', 'Seriennummer', false], ['osVersion', 'OS-Version', true], ['cpu', 'CPU', true], ['ram', 'RAM', true, 'bytes'],
         ['mac', 'MAC-Adresse', false], ['domain', 'Domäne', true], ['created', 'Angelegt am', false, 'date'], ['boot', 'Systemstartzeit', false, 'date'],
         ['uptime', 'Betriebszeit', false, 'uptime'], ['reboot', 'Neustart benötigt', true], ['schedRestart', 'Geplanter Neustart', false, 'date'],
         ['health', 'Agent-Zustand', true], ['tags', 'Tags', true], ['notes', 'Notizen', false],
@@ -66,9 +66,10 @@
     }
     const problem = r => r.outdated || r.problems > 0 || r.removing;
     const Quick = {
-        workstation: r => r.class === 'Workstation', server: r => r.class === 'Server', online: r => r.online,
-        fault: r => !!r.state?.fault, warning: r => !!r.state?.warning, problems: problem, maintenance: r => r.maintenance, updates: r => r.updates > 0, offline: r => !r.online,
+        workstation: r => r.class === 'Workstation', server: r => r.class === 'Server', network: r => !!r.net, online: r => r.online,
+        fault: r => !!r.state?.fault, warning: r => !!r.state?.warning, problems: problem, maintenance: r => r.maintenance, updates: r => r.updates > 0, offline: r => !r.online && r.state?.key !== 'unknown',
     };
+    const Classes = ['workstation', 'server', 'network'];
     // Sprung aus dem Cockpit: /?quick=server,offline setzt nur diese Schnellfilter.
     const fromUrl = new URLSearchParams(location.search).get('quick');
     if (fromUrl) {
@@ -85,9 +86,10 @@
 
     function passes(r, skipCol) {
         if (tile && !tile.ids.has(r.id)) return false;
-        if (state.quick.includes('workstation') && state.quick.includes('server')) { if (!(Quick.workstation(r) || Quick.server(r))) return false; }
-        else for (const q of state.quick) if (q === 'workstation' || q === 'server') { if (!Quick[q](r)) return false; }
-        for (const q of state.quick) if (q !== 'workstation' && q !== 'server' && Object.hasOwn(Quick, q) && !Quick[q](r)) return false;
+        // Mehrere Klassen gelten zusammen als „eine davon“, alle anderen Filter müssen zutreffen.
+        const classes = state.quick.filter(q => Classes.includes(q));
+        if (classes.length && !classes.some(q => Quick[q](r))) return false;
+        for (const q of state.quick) if (!Classes.includes(q) && Object.hasOwn(Quick, q) && !Quick[q](r)) return false;
         if (state.tag && !r.tags.some(t => t.toLowerCase() === state.tag.toLowerCase())) return false;
         for (const [col, values] of Object.entries(state.cols)) {
             if (col === skipCol || !values?.length) continue;
@@ -95,7 +97,7 @@
         }
         if (state.q) {
             const q = state.q.toLowerCase();
-            const hay = [r.name, ...r.tags, r.publicIp, ...columns.map(k => text[k]?.(r))].filter(Boolean).join(' ').toLowerCase();
+            const hay = [r.name, ...r.tags, r.publicIp, r.net?.kind, ...columns.map(k => text[k]?.(r))].filter(Boolean).join(' ').toLowerCase();
             if (!q.split(/\s+/).every(part => hay.includes(part))) return false;
         }
         return true;
@@ -119,6 +121,7 @@
             const q = b.dataset.quick;
             b.classList.toggle('active', state.quick.includes(q));
             if (q === 'offline') b.hidden = !state.quick.includes(q);
+            if (q === 'network') b.hidden = !state.quick.includes(q) && !rows.some(Quick.network);
             if (q === 'warning') b.hidden = !state.quick.includes(q) && !rows.some(Quick.warning);
             b.querySelector('[data-count]').textContent = `(${rows.filter(Quick[q]).length})`;
         });
@@ -155,19 +158,20 @@
         const on = rows.filter(r => r.online).length;
         const label = $('[data-dev-summary]').textContent.split(' · ').slice(1).join(' · ');
         $('[data-dev-summary]').textContent = `${on} von ${rows.length} online` + (list.length !== rows.length ? ` · ${list.length} angezeigt` : '') + (label && !label.includes('angezeigt') ? ` · ${label}` : '');
-        try { sessionStorage.setItem('bastion.devices.order', JSON.stringify(list.map(r => r.id).slice(0, 2000))); } catch { }
+        try { sessionStorage.setItem('bastion.devices.order', JSON.stringify(list.filter(r => !r.net).map(r => r.id).slice(0, 2000))); } catch { }
     }
     function row(r) {
         const tr = el('tr');
         tr.dataset.id = r.id;
         Object.assign(tr.dataset, { device: r.id, deviceName: r.name, deviceSite: r.site || '', devicePlatform: r.platform, deviceOnline: r.online ? '1' : '0', deviceActs: (r.acts || []).join(' ') });
+        if (r.net) tr.dataset.deviceNet = JSON.stringify(r.net);
         if (selected.has(r.id)) tr.classList.add('selected');
         const sel = el('td', 'sel'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = selected.has(r.id); cb.setAttribute('aria-label', `${r.name} markieren`);
         cb.addEventListener('change', () => { cb.checked ? selected.add(r.id) : selected.delete(r.id); tr.classList.toggle('selected', cb.checked); render(); });
         sel.append(cb); tr.append(sel);
         const name = el('td', 'host');
-        const a = el('a', 'host-link'); a.href = `/devices/${r.id}`;
-        a.innerHTML = r.class === 'Server'
+        const a = el('a', 'host-link'); a.href = r.net?.href ?? `/devices/${r.id}`;
+        a.innerHTML = r.net ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${esc(r.net.icon)}" /></svg>` : r.class === 'Server'
             ? '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="7" rx="1.5" /><rect x="4" y="13" width="16" height="7" rx="1.5" /></svg>'
             : '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></svg>';
         a.append(document.createTextNode(r.name)); name.append(a);
@@ -181,7 +185,7 @@
             case 'customer': { const td = el('td'); if (r.customerId) { const l = el('a', 'plain', r.customer); l.href = `/customers/${r.customerId}`; td.append(l); } else td.append(el('span', 'unassigned', 'nicht zugeordnet')); return td; }
             case 'site': { const td = el('td'); if (r.siteId) { const l = el('a', 'plain', r.site); l.href = `/sites/${r.siteId}`; td.append(l); } else td.append(el('span', 'muted', '–')); return td; }
             case 'user': return el('td', r.user ? '' : 'muted', r.user || '–');
-            case 'class': return el('td', r.class ? '' : 'muted', r.class || '–');
+            case 'class': if (r.net) { const td = el('td', null, r.class); td.append(el('small', 'dev-kind', r.net.kind)); return td; } return el('td', r.class ? '' : 'muted', r.class || '–');
             case 'status': {
                 const td = el('td', 'status-cell'), plain = r.removing || r.maintenance;
                 const badge = el('span', 'status ' + (r.removing ? 'removing' : r.maintenance ? 'maint' : r.state?.key ?? (r.online ? 'online' : 'offline')), plain ? statusOf(r) : r.state?.label ?? statusOf(r));
@@ -193,6 +197,7 @@
             case 'os': return el('td', null, r.os || '–');
             case 'ip': { const td = el('td', 'mono', r.ip || r.publicIp || '–'); if (r.publicIp && r.ip) td.dataset.tip = `Öffentliche IP: ${r.publicIp}`; return td; }
             case 'agent': {
+                if (r.net) { const td = el('td', 'muted', '–'); td.dataset.tip = r.net.monitorName ? `Ohne Agent, überwacht durch ${r.net.monitorName}` : 'Ohne Agent, wird nicht überwacht'; return td; }
                 const td = el('td'); const av = el('span', 'badge mono' + (r.outdated ? ' warn' : ''), r.agent || '–');
                 if (r.outdated) av.dataset.tip = 'Agent veraltet'; td.append(av);
                 if (r.updates > 0) { const u = el('span', 'badge upd', `↑ ${r.updates}`); u.dataset.tip = `${r.updates} Update${r.updates === 1 ? '' : 's'} ausstehend`; td.append(' ', u); }

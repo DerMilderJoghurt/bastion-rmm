@@ -39,11 +39,13 @@ public static class AgentProtocol
     public static readonly TimeSpan InventoryInterval = TimeSpan.FromHours(1);
 }
 
-/// <summary>Art eines angekündigten Herunterfahrens.</summary>
+/// <summary>Warum sich ein Agent angekündigt abmeldet.</summary>
 public static class ShutdownKind
 {
     public const string Shutdown = "shutdown";
     public const string Restart = "restart";
+    /// <summary>Der Agent wird am Gerät selbst deinstalliert (ab Agent 0.62.0).</summary>
+    public const string Removed = "removed";
 }
 
 /// <summary>Schritte eines Agent-Updates, wie der Agent sie meldet (ab Agent 0.57.0).</summary>

@@ -24,6 +24,7 @@ public sealed class CockpitModel(BastionDbContext db, UserAccess userAccess, Coc
     public int Total { get; private set; }
     public int Online { get; private set; }
     public int Down { get; private set; }
+    public int Removed { get; private set; }
     public int NeverSeen { get; private set; }
     public int OsUpdates { get; private set; }
     public int AppUpdates { get; private set; }
@@ -54,6 +55,7 @@ public sealed class CockpitModel(BastionDbContext db, UserAccess userAccess, Coc
         Total = devices.Count;
         Online = devices.Count(d => d.Online);
         Down = devices.Count(d => d.State.Key == "down");
+        Removed = devices.Count(d => d.State.Key == "removed");
         NeverSeen = devices.Count(d => d.LastSeen is null);
         foreach (var h in devices.Select(d => d.Health).Where(h => h?.OsUpdates is not null || h?.AppUpdates is not null))
         {

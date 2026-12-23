@@ -91,6 +91,7 @@ public static class AgentEndpoints
         IOptions<BastionOptions> options,
         HttpContext http,
         InstallTokens installTokens,
+        AgentConnectionTracker tracker,
         AuditLog audit,
         ILogger<AgentHub> logger,
         CancellationToken ct)
@@ -127,6 +128,14 @@ public static class AgentEndpoints
             return Results.Problem($"Protokollversion {request.ProtocolVersion} wird nicht unterstützt.", statusCode: 400);
 
         var secret = SecretHasher.NewSecret();
+        if (await DeviceReturn.ReclaimAsync(db, tracker, request.Previous, siteId, SecretHasher.Hash(secret), ct) is { } returned)
+        {
+            await db.SaveChangesAsync(ct); // Zähler des Installations-Tokens
+            logger.LogInformation("Agent {AgentId} ({Hostname}) neu installiert, Eintrag weiterverwendet", returned.Id, returned.Hostname);
+            await audit.WriteAsAsync(null, AuditLog.AgentActor, "device.return", returned, $"Agent {Truncate(request.AgentVersion, 64)}", ct);
+            return Results.Ok(new RegisterResponse(returned.Id, secret));
+        }
+
         var agent = new AgentEntity
         {
             Id = Guid.CreateVersion7(),

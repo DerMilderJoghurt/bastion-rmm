@@ -20,11 +20,11 @@
         <span class="remote-spacer"></span>
         @if (Model.Tunnel is not null)
         {
-            <a class="icon-button" href="@(Model.Tunnel.Prefix)@path" target="_blank" rel="noopener" data-tunnel-newtab data-tip="In eigenem Tab öffnen" aria-label="In eigenem Tab öffnen">
+            <a class="icon-button" href="@(Model.Tunnel.Prefix)@path" target="_blank" rel="noopener" data-tunnel-newtab data-tip="In eigenem Tab öffnen. Hier schließt es sich, der Tunnel bleibt offen." aria-label="In eigenem Tab öffnen">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
             </a>
         }
-        <button type="button" class="button danger" data-tunnel-close>Schließen</button>
+        <button type="button" class="button danger" data-tunnel-close data-overlay-close>Schließen</button>
     </div>
     <form method="post" class="tool-path" data-tunnel-form>
         @if (Model.Tunnel is not null)
@@ -58,6 +58,21 @@
                 <p class="muted">Das Gerät ist gerade offline.</p>
             }
         </div>
+        @if (Model.Open is { Count: > 0 } open)
+        {
+            <div class="card tunnel-open" data-tunnel-open>
+                <strong>Offene Tunnel</strong>
+                <p class="muted">Auch die Seiten in eigenen Tabs. Ohne Nutzung schließen sie nach 15 Minuten.</p>
+                @foreach (var o in open)
+                {
+                    <div class="tunnel-open-row" data-tunnel-open-row>
+                        <span class="mono">@o.Target.GetLeftPart(UriPartial.Authority)</span>
+                        <a class="button" href="/devices/@Model.Device.Id/tunnel?t=@o.Token">Anzeigen</a>
+                        <button type="button" class="button danger" data-tunnel-end="@o.Token">Beenden</button>
+                    </div>
+                }
+            </div>
+        }
     }
 </div>
 

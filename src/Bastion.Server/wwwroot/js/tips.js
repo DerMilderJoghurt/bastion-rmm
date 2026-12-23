@@ -7,10 +7,12 @@
     tip.setAttribute('role', 'tooltip');
     tip.hidden = true;
     let target = null;
+    // Ein leeres data-tip zählt nicht: Razor schreibt data-tip="" auch dann, wenn es keinen Hinweis gibt.
+    const find = node => node?.closest?.('[data-tip]:not([data-tip=""])') ?? null;
 
     function show(el, x) {
         const lines = (el.dataset.tip || '').split('\n');
-        if (!lines[0]) return;
+        if (!lines[0]) { hide(); return; }
         // Im modalen Dialog (oberste Ebene) muss der Hinweis im Dialog liegen, sonst ist er verdeckt.
         const host = el.closest('dialog[open]') || document.body;
         if (tip.parentElement !== host) host.append(tip);
@@ -38,15 +40,21 @@
     function hide() { tip.hidden = true; target = null; }
 
     document.addEventListener('pointerover', ev => {
-        const el = ev.target.closest?.('[data-tip]');
-        if (el && el !== target) show(el, ev.clientX);
-        else if (!el && target) hide();
+        const el = find(ev.target);
+        if (!el) hide();
+        else if (el !== target) show(el, ev.clientX);
     });
-    document.addEventListener('pointermove', ev => { if (target) place(ev.clientX); });
-    document.addEventListener('focusin', ev => { const el = ev.target.closest?.('[data-tip]'); if (el) show(el); });
+    document.addEventListener('pointermove', ev => {
+        if (!target) return;
+        if (target.contains(ev.target)) place(ev.clientX); else hide();
+    });
+    // Nur bei Bedienung per Tastatur, sonst bliebe der Hinweis nach einem Klick oder dem Schließen eines Dialogs stehen.
+    document.addEventListener('focusin', ev => { const el = find(ev.target); if (el && ev.target.matches(':focus-visible')) show(el); });
     document.addEventListener('focusout', hide);
     document.addEventListener('scroll', hide, true);
     document.addEventListener('pointerdown', hide);
+    document.documentElement.addEventListener('pointerleave', hide);
+    window.addEventListener('blur', hide);
 })();
 
 // Einklappbare Karten (data-collapse="<name>"); der Zustand bleibt im Browser gespeichert.

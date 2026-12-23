@@ -1,0 +1,154 @@
+using Bastion.Server.Agents;
+using Bastion.Server.CustomFields;
+using Bastion.Server.Data;
+using Bastion.Server.NetworkDevices;
+using Bastion.Server.Recent;
+using Bastion.Server.Users;
+using Bastion.Shared.Contracts;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.Pages.NetDevices;
+
+/// <summary>Seite eines Netzwerkgeräts (ab 0.66.0).</summary>
+public sealed class DetailsModel(BastionDbContext db, UserAccess userAccess, AgentConnectionTracker tracker, NetworkDeviceMonitor monitor, NetworkDeviceService service, RouterControl router,
+    CustomFieldService customFields, AuditLog audit) : PageModel
+{
+    private const int MaxPoints = 360;
+
+    public NetworkDeviceEntity Device { get; private set; } = new();
+    public NetworkDeviceLink Link { get; private set; } = null!;
+    public DeviceState State { get; private set; } = null!;
+    public NetworkDeviceData? Data { get; private set; }
+    /// <summary>Verkehr seit der letzten Abfrage je Schnittstelle.</summary>
+    public IReadOnlyDictionary<int, TrafficRate> Rates { get; private set; } = new Dictionary<int, TrafficRate>();
+    public CustomFieldPanel Fields { get; private set; } = null!;
+    public bool CanEdit { get; private set; }
+    public bool CanRemove { get; private set; }
+    public bool CanSeeCustomer { get; private set; }
+    public bool CanControl { get; private set; }
+    /// <summary>Warum sich der Router nicht steuern lässt, obwohl der Benutzer es dürfte.</summary>
+    public string? ControlHint { get; private set; }
+    /// <summary>Geräte, an die eine neue Portfreigabe gehen kann.</summary>
+    public IReadOnlyList<ForwardTarget> Targets { get; private set; } = [];
+
+    private async Task<IActionResult?> AuthorizeAsync(Guid id, string permission, bool track, CancellationToken ct)
+    {
+        var query = track ? db.NetworkDevices : db.NetworkDevices.AsNoTracking();
+        var device = await NetworkDeviceLink.WithDetails(query).FirstOrDefaultAsync(d => d.Id == id, ct);
+        var access = await userAccess.GetAsync(ct);
+        if (device is null || !access.Has(Permissions.DevicesView, device.CustomerId)) return NotFound();
+        if (!access.Has(permission, device.CustomerId)) return Forbid();
+        Device = device;
+        return null;
+    }
+
+    public async Task<IActionResult> OnGetAsync(Guid id, bool? live, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.DevicesView, false, ct) is { } denied) return denied;
+        var access = await userAccess.GetAsync(ct);
+        CanEdit = access.Has(Permissions.DevicesEdit, Device.CustomerId);
+        CanRemove = access.Has(Permissions.DevicesRemove, Device.CustomerId);
+        CanSeeCustomer = access.Has(Permissions.CustomersView, Device.CustomerId);
+        Link = NetworkDeviceLink.For(Device, access, tracker);
+        State = NetworkDeviceState.For(Device, Link);
+        Data = NetworkDeviceData.Parse(Device.DataJson);
+        CanControl = Device.Tr064 && access.Has(Permissions.RoutersControl, Device.CustomerId);
+        if (CanControl && Data?.Tr064 is { Notice: null, Features: null })
+            ControlHint = !AgentFeatures.Supports(Device.Monitor?.AgentVersion, AgentFeatures.NetControlMinVersion) ? $"Zum Steuern braucht das überwachende Gerät mindestens Agent {AgentFeatures.NetControlMinVersion}."
+                : Data.Tr064.UptimeSeconds is null ? "Zum Steuern braucht Bastion Benutzer und Kennwort des Routers." : null;
+        var last = await db.NetworkDeviceSamples.AsNoTracking().Where(s => s.DeviceId == id).OrderByDescending(s => s.AtUtc).FirstOrDefaultAsync(ct);
+        if (CanControl && Data?.Tr064?.Features?.Actions.Contains(Tr064Actions.ForwardAdd) == true) Targets = await PortForwards.TargetsAsync(db, tracker, Device, Data.Tr064, null, ct);
+        // Nur, wenn der Wert zur angezeigten Abfrage gehört, sonst steht dort ein alter.
+        if (last is not null && last.AtUtc == Device.DataUtc) Rates = NetworkTraffic.Parse(last.RatesJson).DistinctBy(r => r.Index).ToDictionary(r => r.Index);
+        Fields = await customFields.PanelAsync("device", id, Device.CustomerId, Device.SiteId, CanEdit, ct, NetworkDeviceKinds.Platform);
+        // Das Nachladen der offenen Seite ist kein neuer Besuch.
+        if (live != true && userAccess.UserId is { } user) await RecentDevices.RecordVisitAsync(db, user, id, ct);
+        return Page();
+    }
+
+    /// <summary>Verkehr einer Schnittstelle als [Zeit in ms, eingehend, ausgehend] in Bit pro Sekunde.</summary>
+    public async Task<IActionResult> OnGetTrafficAsync(Guid id, int index, int hours, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.DevicesView, false, ct) is { } denied) return denied;
+        hours = Math.Clamp(hours, 1, (int)NetworkTraffic.Retention.TotalHours);
+        var to = DateTimeOffset.UtcNow;
+        var from = to.AddHours(-hours);
+        var samples = await db.NetworkDeviceSamples.AsNoTracking().Where(s => s.DeviceId == id && s.AtUtc >= from).OrderBy(s => s.AtUtc).ToListAsync(ct);
+        var points = samples.SelectMany(s => NetworkTraffic.Parse(s.RatesJson).Where(r => r.Index == index).Take(1).Select(r => (s.AtUtc, r.In, r.Out))).ToList();
+        // Lange Zeiträume zusammenfassen, feiner kann das Diagramm sie nicht zeigen.
+        var step = TimeSpan.FromHours(hours).Ticks / MaxPoints;
+        var shown = points.GroupBy(p => p.AtUtc.UtcTicks / step).Select(g => new[] { g.Last().AtUtc.ToUnixTimeMilliseconds(), (long)g.Average(p => p.In), (long)g.Average(p => p.Out) });
+        return new JsonResult(new { from = from.ToUnixTimeMilliseconds(), to = to.ToUnixTimeMilliseconds(), every = Math.Max(Device.RefreshMinutes * 60_000L, step / TimeSpan.TicksPerMillisecond), points = shown });
+    }
+
+    public async Task<IActionResult> OnPostRefreshAsync(Guid id, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.DevicesView, false, ct) is { } denied) return denied;
+        var error = await monitor.RefreshAsync(Device, ct);
+        await audit.WriteAsync("netdevice.refresh", Device, Device.Host, CancellationToken.None, error);
+        return new JsonResult(new { ok = error is null, message = error ?? "Aktualisiert." });
+    }
+
+    /// <summary>Router steuern (ab 0.66.0).</summary>
+    public async Task<IActionResult> OnPostControlAsync(Guid id, [FromForm] RouterInput input, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.RoutersControl, false, ct) is { } denied) return denied;
+        return await AnswerAsync(await router.RunAsync(Device, input, userAccess.UserId, User.Identity?.Name ?? "", ct));
+    }
+
+    /// <summary>Die Seite fragt nach, solange jemand am Router bestätigen muss.</summary>
+    public async Task<IActionResult> OnPostConfirmAsync(Guid id, Guid pending, bool cancel, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.RoutersControl, false, ct) is { } denied) return denied;
+        return await AnswerAsync(await router.ConfirmAsync(Device, pending, cancel, userAccess.UserId, User.Identity?.Name ?? "", ct));
+    }
+
+    private async Task<IActionResult> AnswerAsync(RouterResult result)
+    {
+        if (result is { Finished: true, What: not null })
+            await audit.WriteAsync("netdevice.control", Device, result.What, CancellationToken.None, result.State == Tr064Answer.Done ? null : result.Message);
+        Response.Headers.CacheControl = "no-store";
+        if (result.File is { } file) return File(file, "application/octet-stream", $"{FileName(Device.Name)}_{DateTimeOffset.Now:yyyy-MM-dd_HHmm}.export");
+        return new JsonResult(new { state = result.State, message = result.Message, pending = result.Pending, methods = result.Methods });
+    }
+
+    private static string FileName(string name) => string.Concat(name.Select(c => char.IsLetterOrDigit(c) || c is '-' or '.' ? c : '_'));
+
+    public Task<IActionResult> OnPostAddTagAsync(Guid id, string? tag, CancellationToken ct) => TagsAsync(id, tags => IndexModel.MergeTags(tags, Devices.DetailsModel.ParseTags(tag).ToList(), []), ct);
+
+    public Task<IActionResult> OnPostRemoveTagAsync(Guid id, string? tag, CancellationToken ct) => TagsAsync(id, tags => IndexModel.MergeTags(tags, [], [tag ?? ""]), ct);
+
+    private async Task<IActionResult> TagsAsync(Guid id, Func<List<string>, List<string>> change, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.DevicesEdit, true, ct) is { } denied) return denied;
+        var before = Device.Tags;
+        Device.Tags = change(before);
+        await db.SaveChangesAsync(ct);
+        var changes = IndexModel.TagChange(Device.Tags.Except(before).ToList(), before.Except(Device.Tags).ToList());
+        if (changes.Length > 0) await audit.WriteAsync("device.tags", Device, changes, ct);
+        return RedirectToPage(new { id });
+    }
+
+    public async Task<IActionResult> OnPostNotesAsync(Guid id, string? notes, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.DevicesEdit, true, ct) is { } denied) return denied;
+        var text = (notes ?? "").Trim();
+        if (text.Length > 8000) text = text[..8000];
+        var changed = text != Device.Notes;
+        Device.Notes = text;
+        await db.SaveChangesAsync(ct);
+        if (changed) await audit.WriteAsync("device.notes", Device, text.Length == 0 ? "geleert" : "", ct);
+        return RedirectToPage(new { id });
+    }
+
+    public async Task<IActionResult> OnPostRemoveAsync(Guid id, string? confirm, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.DevicesRemove, false, ct) is { } denied) return denied;
+        if (!string.Equals(confirm?.Trim(), Devices.DetailsModel.ConfirmWord, StringComparison.OrdinalIgnoreCase)) return RedirectToPage(new { id });
+        await service.RemoveAsync([Device], ct);
+        TempData["Message"] = $"„{Device.Name}“ wurde entfernt.";
+        return RedirectToPage("/Index");
+    }
+}

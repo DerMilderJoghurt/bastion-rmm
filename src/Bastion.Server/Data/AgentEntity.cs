@@ -39,6 +39,9 @@ public sealed class AgentEntity : Customers.IMaintainable
     /// </summary>
     public DateTimeOffset? RemovalRequestedUtc { get; set; }
 
+    /// <summary>Jemand hat die Frage „Gab es dieses Gerät schon?“ verneint (ab 0.67.0).</summary>
+    public bool PredecessorDismissed { get; set; }
+
     // ---- Erweitertes Inventar (ab 0.6.0) ----
     public string? Manufacturer { get; set; }
     public string? Model { get; set; }

@@ -28,20 +28,21 @@ public sealed partial class IndexModel
         private Dictionary<Guid, string> _contacts = [];
         private Dictionary<Guid, Guid> _siteCustomer = [];
 
-        public static async Task<ExtraColumns> LoadAsync(BastionDbContext db, List<AgentEntity> agents, CancellationToken ct)
+        public static async Task<ExtraColumns> LoadAsync(BastionDbContext db, List<AgentEntity> agents, CancellationToken ct, IReadOnlyCollection<NetworkDeviceEntity>? network = null)
         {
             var fields = await db.CustomFields.AsNoTracking().Where(f => f.Type != "password").ToListAsync(ct);
             var categories = await db.CustomFieldCategories.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.Name, ct);
-            var siteIds = agents.Where(a => a.SiteId != null).Select(a => a.SiteId!.Value).Distinct().ToList();
+            network ??= [];
+            var siteIds = agents.Select(a => a.SiteId).Concat(network.Select(d => d.SiteId)).OfType<Guid>().Distinct().ToList();
             var siteCustomer = await db.Sites.AsNoTracking().Where(s => siteIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.CustomerId, ct);
-            var customerIds = siteCustomer.Values.Distinct().ToList();
+            var customerIds = siteCustomer.Values.Concat(network.Select(d => d.CustomerId)).Distinct().ToList();
             var numbers = await db.Customers.AsNoTracking().Where(c => customerIds.Contains(c.Id) && c.Number != "")
                 .ToDictionaryAsync(c => c.Id, c => c.Number, ct);
             var contactIds = agents.Where(a => a.ContactUserId != null).Select(a => a.ContactUserId!.Value).Distinct().ToList();
             var contacts = await db.Users.AsNoTracking().Where(u => contactIds.Contains(u.Id))
                 .ToDictionaryAsync(u => u.Id, u => u.DisplayName.Length > 0 ? u.DisplayName : u.Username, ct);
             var fieldIds = fields.Select(f => f.Id).ToList();
-            var targets = agents.Select(a => a.Id).Concat(siteIds).Concat(customerIds).ToList();
+            var targets = agents.Select(a => a.Id).Concat(network.Select(d => d.Id)).Concat(siteIds).Concat(customerIds).ToList();
             var values = fieldIds.Count == 0 ? [] : (await db.CustomFieldValues.AsNoTracking()
                     .Where(v => fieldIds.Contains(v.FieldId) && targets.Contains(v.TargetId))
                     .Select(v => new { v.TargetId, v.FieldId, v.Value }).ToListAsync(ct))
@@ -82,23 +83,48 @@ public sealed partial class IndexModel
             if (health is not null) x["health"] = AgentProblems.Current(health, DateTimeOffset.UtcNow) is { Count: > 0 } p ? $"{p.Count} Problem{(p.Count == 1 ? "" : "e")}" : "OK";
             if (a.Tags.Count > 0) x["tags"] = string.Join(", ", a.Tags);
             Put("notes", a.Notes.Length > 300 ? a.Notes[..300] + " …" : a.Notes);
-            if (_fields.Count > 0)
-            {
-                var map = new Dictionary<Guid, string>();
-                foreach (var f in _fields.Values) if (f.DefaultValue.Length > 0) map[f.Id] = f.DefaultValue;
-                var site = a.SiteId;
-                var customer = site is { } sid && _siteCustomer.TryGetValue(sid, out var c) ? c : (Guid?)null;
-                foreach (var target in new[] { customer, site, a.Id })
-                    if (target is { } t && _values.TryGetValue(t, out var list))
-                        foreach (var (f, v) in list) map[f] = v;
-                foreach (var (id, value) in map)
-                {
-                    var f = _fields[id];
-                    if (f.Target == "device" && f.Platform is not ("all" or "") && !string.Equals(f.Platform, a.OsPlatform, StringComparison.OrdinalIgnoreCase)) continue;
-                    if (value.Length > 0) x["cf:" + id] = CustomFieldRules.Display(f, value);
-                }
-            }
+            var customer = a.SiteId is { } sid && _siteCustomer.TryGetValue(sid, out var c) ? c : (Guid?)null;
+            AddFields(x, customer, a.SiteId, a.Id, a.OsPlatform);
             return x;
+        }
+
+        /// <summary>Netzwerkgerät ohne Agent.</summary>
+        public IReadOnlyDictionary<string, string> Values(NetworkDeviceEntity d)
+        {
+            var x = new Dictionary<string, string>();
+            void Put(string key, string? value) { if (!string.IsNullOrWhiteSpace(value)) x[key] = value.Trim(); }
+            var data = NetworkDevices.NetworkDeviceData.Parse(d.DataJson);
+            if (d.Host != d.Ip && !System.Net.IPAddress.TryParse(d.Host, out _)) x["dns"] = d.Host;
+            Put("custNo", _numbers.GetValueOrDefault(d.CustomerId));
+            Put("manufacturer", data?.Tr064?.Manufacturer);
+            Put("model", data?.Tr064?.Model);
+            Put("serial", data?.Tr064?.Serial);
+            Put("osVersion", NetworkDevices.NetworkDeviceFormat.Firmware(data?.Tr064));
+            Put("mac", d.Mac);
+            Put("kind", NetworkDevices.NetworkDeviceKinds.Find(d.Kind).Label);
+            x["created"] = d.CreatedUtc.ToString("o", CultureInfo.InvariantCulture);
+            if (d.DataUtc is { } at && (data?.System?.UptimeSeconds ?? data?.Tr064?.UptimeSeconds) is { } up and > 0)
+                x["boot"] = (at - TimeSpan.FromSeconds(up)).ToString("o", CultureInfo.InvariantCulture);
+            if (d.Tags.Count > 0) x["tags"] = string.Join(", ", d.Tags);
+            Put("notes", d.Notes.Length > 300 ? d.Notes[..300] + " …" : d.Notes);
+            AddFields(x, d.CustomerId, d.SiteId, d.Id, NetworkDevices.NetworkDeviceKinds.Platform);
+            return x;
+        }
+
+        /// <summary>Eigene Felder: Standard, dann Kunde, Standort, Gerät. Der genauere Wert gewinnt.</summary>
+        private void AddFields(Dictionary<string, string> x, Guid? customer, Guid? site, Guid device, string platform)
+        {
+            var map = new Dictionary<Guid, string>();
+            foreach (var f in _fields.Values) if (f.DefaultValue.Length > 0) map[f.Id] = f.DefaultValue;
+            foreach (var target in new[] { customer, site, device })
+                if (target is { } t && _values.TryGetValue(t, out var list))
+                    foreach (var (f, v) in list) map[f] = v;
+            foreach (var (id, value) in map)
+            {
+                var f = _fields[id];
+                if (f.Target == "device" && f.Platform is not ("all" or "") && !string.Equals(f.Platform, platform, StringComparison.OrdinalIgnoreCase)) continue;
+                if (value.Length > 0) x["cf:" + id] = CustomFieldRules.Display(f, value);
+            }
         }
 
         private static string? FirstMac(string? json)

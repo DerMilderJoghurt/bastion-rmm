@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Bastion.Shared.Contracts;
 using Microsoft.Extensions.Options;
 
 namespace Bastion.Agent.Services;
@@ -17,17 +18,47 @@ public sealed class AgentStateStore(IOptions<AgentOptions> options, ILogger<Agen
 
     private string StatePath => AgentPaths.StateFile(options.Value.DataDirectory);
 
-    public AgentState? Load()
+    private string PreviousPath => AgentPaths.PreviousStateFile(options.Value.DataDirectory);
+
+    public AgentState? Load() => Read(StatePath);
+
+    /// <summary>
+    /// Zugangsdaten von vor der letzten Deinstallation, aber nur für denselben Server: Ein anderer darf das Geheimnis nicht erfahren.
+    /// </summary>
+    public PreviousRegistration? LoadPrevious(Uri serverUrl)
     {
-        if (!File.Exists(StatePath))
+        try
+        {
+            return Read(PreviousPath) is { AgentSecret.Length: > 0 } state
+                   && Uri.TryCreate(state.ServerUrl, UriKind.Absolute, out var before)
+                   && Uri.Compare(before, serverUrl, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0
+                ? new PreviousRegistration(state.AgentId, state.AgentSecret) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("Frühere Zugangsdaten nicht lesbar: {Message}", ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>Nach der Registrierung gelten nur noch die neuen Zugangsdaten.</summary>
+    public void ForgetPrevious()
+    {
+        try { File.Delete(PreviousPath); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { logger.LogWarning("Frühere Zugangsdaten nicht gelöscht: {Message}", ex.Message); }
+    }
+
+    private AgentState? Read(string path)
+    {
+        if (!File.Exists(path))
             return null;
         try
         {
-            return JsonSerializer.Deserialize<AgentState>(File.ReadAllText(StatePath), JsonOptions);
+            return JsonSerializer.Deserialize<AgentState>(File.ReadAllText(path), JsonOptions);
         }
         catch (JsonException ex)
         {
-            logger.LogError(ex, "state.json ist beschädigt und wird ignoriert");
+            logger.LogError(ex, "{File} ist beschädigt und wird ignoriert", Path.GetFileName(path));
             return null;
         }
     }

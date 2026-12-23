@@ -34,6 +34,28 @@ public sealed record RemotePrefs
     /// <summary>Im VPN Namen beim Kunden nachschlagen: die letzte Wahl des Benutzers (ab 0.65.0).</summary>
     public bool VpnNames { get; init; } = true;
 
+    /// <summary>Wo Fernwartung, Shell, Dateien und die anderen Werkzeuge aufgehen (ab 0.67.0), siehe popup.js und overlay.js.</summary>
+    public static readonly IReadOnlyList<(string Value, string Label)> Places = [("window", "Eigenes Fenster"), ("tab", "Neuer Tab"), ("overlay", "Overlay auf der Seite")];
+
+    public string OpenRemote { get; init; } = "window";
+    public string OpenShell { get; init; } = "window";
+    public string OpenFiles { get; init; } = "window";
+    public string OpenEvents { get; init; } = "window";
+    public string OpenRegistry { get; init; } = "window";
+    public string OpenScan { get; init; } = "window";
+    public string OpenTunnel { get; init; } = "window";
+
+    /// <summary>Werte, die nicht im Formular der Fernwartung stehen, aus dem bisherigen Stand übernehmen.</summary>
+    public RemotePrefs KeepOthers(RemotePrefs? saved) => saved is null ? this
+        : WithPlaces(saved) with { VpnNames = saved.VpnNames };
+
+    /// <summary>Nur übernehmen, wo die Werkzeuge aufgehen.</summary>
+    public RemotePrefs WithPlaces(RemotePrefs from) => this with
+    {
+        OpenRemote = from.OpenRemote, OpenShell = from.OpenShell, OpenFiles = from.OpenFiles,
+        OpenEvents = from.OpenEvents, OpenRegistry = from.OpenRegistry, OpenScan = from.OpenScan, OpenTunnel = from.OpenTunnel,
+    };
+
     public static async Task<bool> VpnNamesAsync(BastionDbContext db, Guid user, CancellationToken ct)
         => Parse(await db.Users.Where(u => u.Id == user).Select(u => u.RemotePrefsJson).FirstOrDefaultAsync(ct))?.VpnNames ?? true;
 
@@ -60,6 +82,9 @@ public sealed record RemotePrefs
         {
             Size = Known(Sizes, Size, standard.Size), Quality = Known(Qualities, Quality, standard.Quality), Fps = Known(Rates, Fps, standard.Fps),
             Codec = Known(Codecs, Codec, standard.Codec), Bitrate = Known(Bitrates, Bitrate, standard.Bitrate),
+            OpenRemote = Known(Places, OpenRemote, standard.OpenRemote), OpenShell = Known(Places, OpenShell, standard.OpenShell), OpenFiles = Known(Places, OpenFiles, standard.OpenFiles),
+            OpenEvents = Known(Places, OpenEvents, standard.OpenEvents), OpenRegistry = Known(Places, OpenRegistry, standard.OpenRegistry),
+            OpenScan = Known(Places, OpenScan, standard.OpenScan), OpenTunnel = Known(Places, OpenTunnel, standard.OpenTunnel),
         };
     }
 
@@ -72,7 +97,8 @@ public sealed record RemotePrefs
             try { await antiforgery.ValidateRequestAsync(http); }
             catch (AntiforgeryValidationException) { return Results.BadRequest(); }
             if (users.UserId is not { } uid) return Results.Unauthorized();
-            var json = (prefs.Clean() with { VpnNames = await VpnNamesAsync(db, uid, ct) }).ToJson(); // kommt aus dem Menü „VPN“, nicht aus der Fernwartung
+            var saved = Parse(await db.Users.Where(u => u.Id == uid).Select(u => u.RemotePrefsJson).FirstOrDefaultAsync(ct));
+            var json = prefs.Clean().KeepOthers(saved ?? new()).ToJson();
             await db.Users.Where(u => u.Id == uid).ExecuteUpdateAsync(s => s.SetProperty(u => u.RemotePrefsJson, json), ct);
             return Results.NoContent();
         }).RequireAuthorization();

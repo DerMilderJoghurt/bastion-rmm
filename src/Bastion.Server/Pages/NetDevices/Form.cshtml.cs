@@ -1,0 +1,85 @@
+using Bastion.Server.Data;
+using Bastion.Server.NetworkDevices;
+using Bastion.Server.Users;
+using Bastion.Shared.Contracts;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.Pages.NetDevices;
+
+/// <summary>Dialog „Netzwerkgerät hinzufügen“ und „bearbeiten“ (ab 0.66.0). js/network-device.js holt ihn dorthin, wo er gebraucht wird.</summary>
+public sealed class FormModel(BastionDbContext db, UserAccess userAccess, NetworkDeviceService service, NetworkDeviceMonitor monitor, NetworkDeviceSecrets secrets) : PageModel
+{
+    public NetworkDeviceEntity Device { get; private set; } = Default();
+    public DeviceSecrets Stored { get; private set; } = new();
+    public IReadOnlyList<NetworkDeviceService.CustomerOption> Customers { get; private set; } = [];
+    public bool IsNew => Device.Id == Guid.Empty;
+
+    private static NetworkDeviceEntity Default() => new()
+    {
+        Kind = NetworkDeviceKinds.Other, WebPort = NetworkDeviceInput.DefaultWebPort, Ping = true, AutoRefresh = true, RefreshMinutes = NetworkDeviceInput.DefaultRefresh,
+        SnmpVersion = SnmpOptions.V2, SnmpPort = SnmpOptions.DefaultPort, SnmpLevel = SnmpOptions.AuthPriv, SnmpAuth = SnmpOptions.AuthMethods[0], SnmpPrivacy = SnmpOptions.PrivacyMethods[0],
+    };
+
+    /// <summary>Gerät zum Ändern laden; ohne Id ein neues.</summary>
+    private async Task<IActionResult?> LoadAsync(Guid? id, EffectiveAccess access, CancellationToken ct)
+    {
+        if (!access.HasAny(Permissions.DevicesEdit)) return Forbid();
+        if (id is not { } known) return null;
+        var device = await db.NetworkDevices.FirstOrDefaultAsync(d => d.Id == known, ct);
+        if (device is null || !access.Has(Permissions.DevicesView, device.CustomerId)) return NotFound();
+        if (!access.Has(Permissions.DevicesEdit, device.CustomerId)) return Forbid();
+        Device = device;
+        return null;
+    }
+
+    /// <summary>Ohne <paramref name="id"/> füllen die übrigen Angaben den Dialog vor, zum Beispiel aus dem Netzwerkscan.</summary>
+    public async Task<IActionResult> OnGetAsync(Guid? id, Guid? customer, Guid? site, Guid? monitorId, string? name, string? host, string? kind, int? webPort, string? webScheme, CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (await LoadAsync(id, access, ct) is { } denied) return denied;
+        Customers = await service.OptionsAsync(access, ct);
+        if (IsNew)
+        {
+            if (Customers.FirstOrDefault(c => c.Id == customer || c.Monitors.Any(m => m.Id == monitorId)) is { } c) (Device.CustomerId, Device.MonitorId) = (c.Id, monitorId);
+            else if (Customers.Count == 1) Device.CustomerId = Customers[0].Id;
+            Device.SiteId = site;
+            (Device.Name, Device.Host, Device.Kind) = (name ?? "", host ?? "", NetworkDeviceKinds.Find(kind).Key);
+            (Device.WebPort, Device.WebScheme) = (webPort is > 0 and <= 65535 ? webPort.Value : NetworkDeviceInput.DefaultWebPort, webScheme is "http" or "https" ? webScheme : "auto");
+        }
+        else Stored = secrets.Read(Device);
+        Response.Headers.CacheControl = "no-store";
+        return Page();
+    }
+
+    public async Task<IActionResult> OnPostSaveAsync(Guid? id, [FromForm] NetworkDeviceInput input, CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (await LoadAsync(id, access, ct) is { } denied) return denied;
+        if (await service.SaveAsync(Device, input, access, ct) is { } error) return new JsonResult(new { ok = false, message = error });
+        // Erste Abfrage gleich, damit die Geräteseite nicht leer bleibt. Dauert sie länger, holt die Seite das Ergebnis nach.
+        var first = monitor.RefreshAsync(Device, CancellationToken.None);
+        await Task.WhenAny(first, Task.Delay(TimeSpan.FromSeconds(1), ct));
+        return new JsonResult(new { ok = true, message = $"„{Device.Name}“ gespeichert.", id = Device.Id, href = $"/network-devices/{Device.Id}" });
+    }
+
+    public async Task<IActionResult> OnPostTestAsync(Guid? id, [FromForm] NetworkDeviceInput input, CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (await LoadAsync(id, access, ct) is { } denied) return denied;
+        // Nur prüfen: Nichts davon darf in der Datenbank landen.
+        db.Entry(Device).State = EntityState.Detached;
+        var (r, error) = await service.TestAsync(Device, input, access, ct);
+        if (r is null) return new JsonResult(new { ok = false, message = error ?? "Das überwachende Gerät hat nichts zurückgemeldet." });
+        var lines = new List<object>();
+        if (r.Error is not null) lines.Add(new { ok = false, label = "Adresse", text = r.Error });
+        else
+        {
+            if (input.Ping) lines.Add(new { ok = r.PingMs is not null, label = "Ping", text = r.PingMs is { } ms ? $"{NetworkDeviceFormat.Ms(ms)}{(r.Ip is null || r.Ip == Device.Host ? "" : $", {r.Ip}")}" : "Keine Antwort" });
+            if (input.Snmp) lines.Add(new { ok = r.SnmpOk, label = "SNMP", text = r.SnmpOk ? r.System is { } s ? string.Join(", ", new[] { s.Name, r.Interfaces is { } i ? $"{i.Count} Schnittstellen" : null }.Where(x => !string.IsNullOrEmpty(x))) : "Antwortet" : r.SnmpError ?? "Keine Antwort" });
+            if (input.Tr064) lines.Add(new { ok = r.Tr064Ok && r.Tr064?.Notice is null, label = "TR-064", text = r.Tr064Ok ? string.Join(", ", new[] { r.Tr064?.Model, r.Tr064?.Notice }.Where(x => !string.IsNullOrEmpty(x))) is { Length: > 0 } t ? t : "Antwortet" : r.Tr064Error ?? "Keine Antwort" });
+        }
+        return new JsonResult(new { ok = true, lines });
+    }
+}

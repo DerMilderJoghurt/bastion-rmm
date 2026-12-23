@@ -199,16 +199,16 @@
         await load(true);
         if (onDone) await onDone();
     }
-    // Hyper-V-Konsole: vmconnect auf dem Host öffnen, dann die Fernwartung. Das Fenster öffnet sich sofort (sonst blockt der Browser),
+    // Hyper-V-Konsole: vmconnect auf dem Host öffnen, dann die Fernwartung. Fenster, Tab oder Overlay gehen sofort auf (sonst blockt der Browser),
     // die Fernwartung startet erst, wenn vmconnect läuft.
     async function openVmConsole(vm) {
         const form = document.querySelector('form[data-popup][target^="bastion-remote-"]');
         if (!form) { toast('Für die Konsole fehlt das Recht „Fernwartung“.', false, root); return; }
-        const win = window.open('', form.target, bastionPopup.features(form.dataset.popup));
+        const win = bastionPopup.prepare(form.action, form.target, form.dataset.popup, form.closest('[data-popup-device]')?.dataset.popupName);
         setState(`${vm.name}: Konsole wird geöffnet …`, 'maint');
         const r = await post('Vm', { vm: vm.id, op: 'console', vmName: vm.name });
         toast(r.message, r.ok, root);
-        if (r.ok) form.submit(); else win?.close();
+        if (r.ok) form.submit(); else win?.remove ? win.remove() : win?.close();
         load(true);
     }
     function renderVms() {

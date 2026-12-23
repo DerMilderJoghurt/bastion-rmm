@@ -7,7 +7,7 @@
     ViewData["Bare"] = true;
     var ports = System.Text.Json.JsonSerializer.Serialize(new { names = ScanPorts.Names, insecure = ScanPorts.Insecure, web = ScanPorts.Web.Select(w => new { port = w.Port, scheme = w.Scheme }) });
 }
-<div class="tool" data-scan data-base="@Url.Page("Network", new { id = Model.Device.Id })" data-device="@Model.Device.Id" data-name="@Model.Device.Hostname" data-web="@(Model.CanWeb ? 1 : 0)" data-ports="@ports">
+<div class="tool" data-scan data-base="@Url.Page("Network", new { id = Model.Device.Id })" data-device="@Model.Device.Id" data-name="@Model.Device.Hostname" data-web="@(Model.CanWeb ? 1 : 0)" data-adopt="@(Model.CanAdopt ? 1 : 0)" data-customer="@Model.Device.Site?.CustomerId" data-site="@Model.Device.SiteId" data-ports="@ports">
     @Html.AntiForgeryToken()
     <div class="remote-bar">
         <svg class="term-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4" /></svg>
@@ -19,7 +19,10 @@
         </span>
         <span class="remote-spacer"></span>
         <span class="muted" data-scan-info aria-live="polite">Lade …</span>
-        <button type="button" class="button danger" data-scan-close>Schließen</button>
+        <button type="button" class="icon-button" data-tool-tab data-tip="In eigenem Tab öffnen" aria-label="In eigenem Tab öffnen" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
+        </button>
+        <button type="button" class="button danger" data-scan-close data-overlay-close>Schließen</button>
     </div>
     <section class="card tool-main scan-main">
         <div class="tool-filter">
@@ -39,7 +42,7 @@
         <div class="scan-progress" data-scan-progress hidden role="progressbar" aria-valuemin="0" aria-valuemax="100"><span></span></div>
         <div class="tool-list">
             <table class="devices scan-table" hidden>
-                <thead><tr><th>Name</th><th>IP-Adresse</th><th>MAC-Adresse</th><th>Hersteller</th><th>Offene Ports</th><th>Agent</th><th>Verbinden</th></tr></thead>
+                <thead><tr><th>Name</th><th>IP-Adresse</th><th>MAC-Adresse</th><th>Hersteller</th><th>Offene Ports</th><th>In Bastion</th><th>Verbinden</th></tr></thead>
                 <tbody data-scan-rows></tbody>
             </table>
             <div class="tool-empty muted" data-scan-empty hidden></div>
@@ -47,4 +50,5 @@
     </section>
 </div>
 <script src="~/js/connect.js" asp-append-version="true"></script>
+<script src="~/js/network-device.js" asp-append-version="true"></script>
 <script src="~/js/scan.js" asp-append-version="true"></script>

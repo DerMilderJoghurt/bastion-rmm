@@ -12,6 +12,7 @@ Bastion RMM steht unter der [AGPL-3.0](LICENSE). Die folgenden Teile stammen von
 | BouncyCastle.Cryptography | MIT |
 | QRCoder | MIT |
 | Tmds.DBus.Protocol | MIT |
+| Lextm.SharpSnmpLib | MIT |
 | SkiaSharp (enthält Skia) | MIT, Skia BSD-3-Clause |
 
 ## Weboberfläche

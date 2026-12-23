@@ -37,6 +37,7 @@ public static class Permissions
     public const string RemoteTunnel = "remote.tunnel";
     public const string VpnDevice = "vpn.device";
     public const string VpnNetwork = "vpn.network";
+    public const string RoutersControl = "routers.control";
     public const string EventsView = "events.view";
     public const string RegistryView = "registry.view";
     public const string RegistryEdit = "registry.edit";
@@ -105,6 +106,7 @@ public static class Permissions
         new(VpnDevice, "Fernzugriff", "SSH, RDP und VPN zum Gerät", "Vom eigenen PC aus alle Ports des Geräts erreichen, mit dem Programm Bastion Connect.", true, [DevicesView]),
         new(VpnNetwork, "Fernzugriff", "VPN ins Agent-Netzwerk und Netzwerkscan", "Vom eigenen PC aus alle Geräte im Netz des Agents erreichen, auch solche ohne Agent, und das Netz danach durchsuchen (Netzwerkscan).", true, [DevicesView, VpnDevice]),
         new(RemoteTunnel, "Fernzugriff", "URL im Agentennetz öffnen", "Webseiten von Geräten im Netz des Agents (Router, Drucker, NAS) über den Agent im Browser öffnen.", true, [DevicesView]),
+        new(RoutersControl, "Fernzugriff", "Router steuern", "FRITZ!Box und andere Router über TR-064 steuern: neu starten, Internet neu verbinden, WLAN und Steckdosen schalten, Geräte wecken und sperren, Updates installieren, Portfreigaben ändern, Einstellungen sichern. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(EventsView, "Fernzugriff", "Ereignisanzeige", "Windows-Ereignisprotokolle des Geräts lesen.", true, [DevicesView]),
         new(RegistryView, "Fernzugriff", "Registrierung ansehen", "Registrierungs-Editor öffnen, Schlüssel und Werte lesen.", true, [DevicesView]),
         new(RegistryEdit, "Fernzugriff", "Registrierung bearbeiten", "Werte und Schlüssel anlegen, ändern und löschen.", true, [RegistryView, DevicesView]),

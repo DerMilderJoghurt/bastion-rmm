@@ -44,6 +44,7 @@ public sealed class AgentConnectionService(
     {
         logger.LogInformation("Bastion Agent {Version} startet ({Os})", InventoryCollector.AgentVersion, Environment.OSVersion);
         updater.AfterStart();
+        uninstaller.ForgetLocal();
 
         var attempt = 0;
         while (!stoppingToken.IsCancellationRequested)
@@ -78,6 +79,7 @@ public sealed class AgentConnectionService(
             delay += TimeSpan.FromMilliseconds(Random.Shared.Next(0, 3000));
             await Task.Delay(delay, stoppingToken).ContinueWith(_ => { }, CancellationToken.None);
         }
+        if (uninstaller.IsLocalUninstall) uninstaller.FinishLocal();
     }
 
     private async Task<AgentState> EnsureRegisteredAsync(CancellationToken ct)
@@ -97,10 +99,12 @@ public sealed class AgentConnectionService(
             Environment.MachineName,
             inventory.Collect().OsPlatform,
             InventoryCollector.AgentVersion,
-            AgentProtocol.Version), ct);
+            AgentProtocol.Version,
+            stateStore.LoadPrevious(serverUrl)), ct);
 
         var state = new AgentState(response.AgentId, response.AgentSecret, serverUrl.ToString());
         stateStore.Save(state);
+        stateStore.ForgetPrevious();
         logger.LogInformation("Registrierung erfolgreich, Agent-ID {AgentId}", state.AgentId);
         return state;
     }
@@ -140,7 +144,7 @@ public sealed class AgentConnectionService(
         connection.On<UpdateOfferDto>(nameof(IAgentHubClient.OfferUpdate), offer => updater.Offer(offer));
         connection.On<IReadOnlyList<ToolOfferDto>>(nameof(IAgentHubClient.OfferTools), offers => tools.Offer(offers));
         connection.On<RemoteChannelRequest>(nameof(IAgentHubClient.StartChannel), request => channels.Start(request, ct));
-        connection.On<AgentActionRequest, AgentActionResult>(nameof(IAgentHubClient.RunAction), request => actions.RunAsync(request));
+        connection.On<AgentActionRequest, AgentActionResult>(nameof(IAgentHubClient.RunAction), request => request.Kind == AgentActions.Rejoin ? Task.FromResult(Rejoin(request, closed)) : actions.RunAsync(request));
         connection.On<AgentInterfaceDto>(nameof(IAgentHubClient.ConfigureInterface), config => ui.Configure(config));
         scanner.Finished = scan => connection.InvokeAsync(nameof(IAgentHubServer.ReportNetworkScan), scan, ct);
         connection.On<RustDeskConfigDto>(nameof(IAgentHubClient.ConfigureRustDesk), config => rustDesk.Configure(config, status => connection.InvokeAsync(nameof(IAgentHubServer.ReportRustDesk), status, ct), ct));
@@ -220,6 +224,19 @@ public sealed class AgentConnectionService(
         }
     }
 
+    /// <summary>Führt auf Wunsch des Administrators den früheren Eintrag dieses Geräts weiter (ab 0.65.0).</summary>
+    private AgentActionResult Rejoin(AgentActionRequest request, TaskCompletionSource closed)
+    {
+        if (!Guid.TryParse(request.Args.GetValueOrDefault("id"), out var id) || request.Args.GetValueOrDefault("secret") is not { Length: > 0 } secret || stateStore.Load() is not { } state)
+            return new AgentActionResult(false, "Der Auftrag ist unvollständig.");
+        try { stateStore.Save(state with { AgentId = id, AgentSecret = secret }); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new AgentActionResult(false, $"Die Zugangsdaten ließen sich nicht speichern: {ex.Message}"); }
+        logger.LogInformation("Führe den früheren Eintrag {AgentId} weiter und verbinde neu", id);
+        // Erst die Antwort hinausgehen lassen, dann mit den neuen Zugangsdaten verbinden.
+        _ = Task.Delay(TimeSpan.FromSeconds(1)).ContinueWith(_ => closed.TrySetResult(), TaskScheduler.Default);
+        return new AgentActionResult(true, "Der Agent verbindet sich neu.");
+    }
+
     /// <summary>Lehnt der Server das Inventar ab, bleibt die Verbindung trotzdem stehen (ab 0.52.0). Der nächste Versuch folgt mit dem nächsten Inventar.</summary>
     private async Task ReportInventoryAsync(HubConnection connection, CancellationToken ct)
     {
@@ -229,17 +246,18 @@ public sealed class AgentConnectionService(
         catch (Microsoft.AspNetCore.SignalR.HubException ex) { logger.LogWarning("Server hat das Inventar nicht angenommen: {Message}", ex.Message); }
     }
 
-    /// <summary>Fährt das Gerät herunter, erfährt der Server es noch über die offene Verbindung (ab 0.47.0).</summary>
+    /// <summary>Fährt das Gerät herunter (ab 0.47.0) oder wird der Agent dort deinstalliert (ab 0.62.0), erfährt der Server es noch über die offene Verbindung.</summary>
     private async Task AnnounceShutdownAsync(HubConnection connection)
     {
         try
         {
-            if (await ShutdownWatcher.DetectAsync() is not { } kind) return;
-            logger.LogInformation("Gerät fährt herunter ({Kind}), melde es dem Server", kind);
+            var kind = uninstaller.IsLocalUninstall ? ShutdownKind.Removed : await ShutdownWatcher.DetectAsync();
+            if (kind is null) return;
+            logger.LogInformation("Melde dem Server: {Kind}", kind);
             using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(3));
             await connection.InvokeAsync(nameof(IAgentHubServer.ReportShutdown), kind, limit.Token);
         }
-        catch (Exception ex) { logger.LogWarning("Herunterfahren nicht gemeldet: {Message}", ex.Message); }
+        catch (Exception ex) { logger.LogWarning("Abmeldung nicht gemeldet: {Message}", ex.Message); }
     }
 
     private Uri ValidateServerUrl(string value)

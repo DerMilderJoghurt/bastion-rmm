@@ -14,8 +14,8 @@
         check: 'M5 12l5 5L20 7',
     };
 
-    async function post(handler, data, json) {
-        const url = location.pathname + '?handler=' + handler;
+    async function post(handler, data, json, path = location.pathname) {
+        const url = path + '?handler=' + handler;
         const res = await fetch(url, {
             method: 'POST',
             headers: json
@@ -26,6 +26,34 @@
         if (res.status === 403) return { ok: false, message: 'Dafür fehlt dir das Recht.' };
         if (!res.ok) return { ok: false, message: 'Fehler ' + res.status };
         return res.json();
+    }
+
+    /** Dialog vor dem Löschen. Er zeigt, wo die Regeln verwendet werden. true = gelöscht. */
+    async function remove(ids, name) {
+        const uses = await fetch('/assignments?handler=Uses&ids=' + ids, { cache: 'no-store', headers: { Accept: 'application/json' } }).then(r => r.ok && !r.redirected ? r.json() : null, () => null);
+        if (!uses) { toast('Bastion konnte nicht prüfen, wo die Regel verwendet wird. Bitte noch einmal versuchen.', 'error'); return false; }
+        const one = !ids.includes(','), fixed = uses.filter(u => !u.loose), blocked = fixed.length > 0;
+        const what = one ? `„${name}“` : name;
+        const items = (blocked ? fixed : uses).map(u => `<li>${u.href ? `<a href="${esc(u.href)}">${esc(u.name)}</a>` : `<strong>${esc(u.name)}</strong>`}
+            <span class="badge">${u.rule ? 'Regel' : 'Einstellung'}</span> <span class="muted">${esc(u.note)}${one ? '' : ` · verwendet „${esc(u.target)}“`}</span></li>`).join('');
+        const text = blocked ? 'Diese Stellen würden sonst unbemerkt mehr oder weniger Geräte treffen. Nimm die Regel zuerst dort heraus.'
+            : uses.length ? 'Diese Regeln hängen von allen Zuweisungen ab. Nach dem Löschen können sie andere Geräte treffen.'
+            : 'Keine andere Stelle verwendet sie. Das Löschen lässt sich nicht rückgängig machen.';
+        const d = document.createElement('dialog');
+        d.className = 'modal wide';
+        d.innerHTML = `<form method="dialog" class="modal-body">
+            <div class="modal-head"><h2>${esc(blocked ? (one ? `${what} wird noch verwendet` : 'Markierte Regeln werden noch verwendet') : `${what} löschen?`)}</h2></div>
+            <p class="asg-remove-text">${text}</p>${items ? `<ul class="asg-devlist asg-refs asg-remove-list">${items}</ul>` : ''}
+            <div class="modal-actions"><button type="submit" class="button secondary" value="">${blocked ? 'Schließen' : 'Abbrechen'}</button>
+            ${blocked ? '' : '<button type="submit" class="button danger" value="ok">Löschen</button>'}</div></form>`;
+        document.body.append(d);
+        d.showModal();
+        await new Promise(done => d.addEventListener('close', done, { once: true }));
+        d.remove();
+        if (d.returnValue !== 'ok') return false;
+        const r = await post('Delete', { ids, confirmed: uses.length > 0 }, false, '/assignments').catch(() => ({ ok: false, message: 'Keine Verbindung zum Server.' }));
+        if (!r.ok) toast(r.message, 'error');
+        return r.ok;
     }
 
     // ---------------- Liste ----------------
@@ -87,9 +115,7 @@
                 const r = await post('Duplicate', { id: tr.dataset.id });
                 if (r.ok) location.href = '/assignments/' + r.extra.id; else toast(r.message, 'error');
             } else if (e.target.closest('[data-asg-del]')) {
-                if (!await bastionConfirm(`„${tr.dataset.name}“ löschen? Die Regel lässt sich nicht wiederherstellen.`)) return;
-                const r = await post('Delete', { ids: tr.dataset.id });
-                if (r.ok) { tr.remove(); rows.splice(rows.indexOf(tr), 1); apply(); toast(r.message, 'ok'); } else toast(r.message, 'error');
+                if (await remove(tr.dataset.id, tr.dataset.name)) location.reload();
             }
         });
         bulk?.addEventListener('click', async e => {
@@ -98,9 +124,7 @@
             const s = selected();
             const ids = s.map(tr => tr.dataset.id).join(',');
             if (op === 'delete') {
-                if (!await bastionConfirm(`${s.length === 1 ? '1 Regel' : s.length + ' Regeln'} löschen? Das lässt sich nicht rückgängig machen.`)) return;
-                const r = await post('Delete', { ids });
-                if (r.ok) location.reload(); else toast(r.message, 'error');
+                if (await remove(ids, s.length === 1 ? s[0].dataset.name : `${s.length} Regeln`)) location.reload();
             } else {
                 const r = await post('Active', { ids, active: op === 'on' });
                 if (r.ok) location.reload(); else toast(r.message, 'error');
@@ -205,8 +229,8 @@
     typeDd.addEventListener('keydown', e => { if (e.key === 'Escape') renderTypeDd(false); });
     document.addEventListener('click', e => { if (e.target.isConnected && !typeDd.contains(e.target) && !typeDd.querySelector('.asg-dd-menu').hidden) renderTypeDd(false); });
     // „Ausgewertet von“: welche Bereiche diese Regel auswerten (Typ „Alle“ = alle Bereiche).
-    const usedBy = document.querySelector('[data-asg-usedby]');
     function renderUsedBy() {
+        const usedBy = $('[data-asg-usedby]');
         if (!usedBy) return;
         const keys = typeSel.value === 'all' ? data.types.filter(t => t.key !== 'all').map(t => t.key) : [typeSel.value];
         usedBy.innerHTML = keys.map(typeBadge).join(' ');
@@ -783,8 +807,8 @@
         page = Math.min(page, pages - 1);
         const slice = shown.slice(page * PerPage, page * PerPage + PerPage);
         pvList.innerHTML = slice.length
-            ? slice.map(d => `<li><span class="asg-dev-ico">${ico(Icons.device)}</span><a href="/devices/${esc(d.id)}">${esc(d.name)}</a>
-                <span class="muted">${d.customer ? esc(d.customer) + ' · ' + esc(d.site) : 'nicht zugeordnet'}</span>
+            ? slice.map(d => `<li><span class="asg-dev-ico">${ico(Icons.device)}</span><a href="${esc(d.href)}">${esc(d.name)}</a>
+                <span class="muted">${d.customer ? esc([d.customer, d.site].filter(Boolean).join(' · ')) : 'nicht zugeordnet'}</span>
                 ${d.class ? `<span class="badge">${esc(d.class)}</span>` : ''}</li>`).join('')
             : `<li class="muted">${hits.length ? 'Kein Treffer passt zur Suche.' : 'Kein Gerät trifft auf diese Regel zu. Prüfe Filter, Kunden- oder Standortwahl.'}</li>`;
         pvFoot.innerHTML = shown.length > PerPage
@@ -800,6 +824,14 @@
     preview();
 
     // --- Speichern ---
+    /** Verwendung und betroffene Geräte zeigen den gespeicherten Stand, also nach dem Speichern neu holen. */
+    async function refreshTop() {
+        try {
+            const r = await fetch(location.pathname, { cache: 'no-store' });
+            const top = r.ok && !r.redirected && new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('[data-asg-top]');
+            if (top) { $('[data-asg-top]').replaceWith(top); renderUsedBy(); }
+        } catch { /* bleibt bis zum nächsten Laden */ }
+    }
     const save = document.querySelector('[data-asg-save]');
     save?.addEventListener('click', async () => {
         save.disabled = true;
@@ -811,6 +843,7 @@
             toast(r.message, 'ok');
             $('[data-asg-crumb]').textContent = nameIn.value.trim();
             document.title = nameIn.value.trim() + ' · Zuweisungen';
+            refreshTop();
         } else toast(r.message, 'error');
     });
     document.addEventListener('keydown', e => {
@@ -819,5 +852,16 @@
     if (canEdit) {
         draft = window.bastionDraft({ key: DraftKey, base: draftBase, isDirty: () => dirty, read: payload, before: editor, apply(d) { restoreDraft(d); } });
         if (restored) changed(false); else draft.offer();
+        $('[data-asg-copy]').addEventListener('click', async () => {
+            if (dirty && !await bastionConfirm('Kopiert wird der gespeicherte Stand. Was du hier noch nicht gespeichert hast, bleibt als Entwurf bei dieser Regel.', { title: 'Ohne deine Änderungen duplizieren?', ok: 'Duplizieren' })) return;
+            const r = await post('Duplicate', { id: rule.id }, false, '/assignments').catch(() => ({ ok: false, message: 'Keine Verbindung zum Server.' }));
+            if (r.ok) location.href = '/assignments/' + r.extra.id; else toast(r.message, 'error');
+        });
+        $('[data-asg-remove]').addEventListener('click', async () => {
+            if (!await remove(rule.id, $('[data-asg-crumb]').textContent)) return;
+            dirty = false;
+            draft.saved();
+            location.replace('/assignments');
+        });
     }
 })();

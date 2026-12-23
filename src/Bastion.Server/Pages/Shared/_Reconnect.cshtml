@@ -18,6 +18,11 @@
         <span class="muted">Verbinde neu …</span>
         <noscript><button type="submit" class="button">Neu verbinden</button></noscript>
     </form>
-    <script>document.querySelector('[data-reconnect]').submit();</script>
+    <script>
+        // Der Teil hinter dem # (Ordner im Dateibrowser) bleibt über die Weiterleitung erhalten.
+        const form = document.querySelector('[data-reconnect]');
+        form.action += location.hash;
+        form.submit();
+    </script>
 </body>
 </html>

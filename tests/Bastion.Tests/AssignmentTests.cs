@@ -1,4 +1,5 @@
 using Bastion.Server.Assignments;
+using Bastion.Server.Data;
 
 namespace Bastion.Tests;
 
@@ -177,5 +178,33 @@ public class AssignmentTests
         Assert.Equal("lx-srv,win-srv", Hits("and", "Server"));
         Assert.Equal("mac", Hits("and", "Mac"));
         Assert.Equal("", Hits("and", "Mac", "Workstation"));
+    }
+
+    [Fact]
+    public void References_find_members_and_names_but_not_the_rule_itself()
+    {
+        static AssignmentRuleEntity Entity(string name, params FilterNode[] items) => new() { Id = Guid.NewGuid(), Name = name, FilterJson = AssignmentFilter.Serialize(Group("and", items)) };
+        var target = Entity("Ohne Überwachung", Cond("ruleName", "contains", "Überwachung"));
+        AssignmentRuleEntity[] rules =
+        [
+            target,
+            Entity("A", Group("or", Cond("rule", "neq", target.Id.ToString()), Cond("rule", "eq", Guid.NewGuid().ToString()))),
+            Entity("B", Cond("ruleName", "notcontains", "überwachung")),
+            Entity("C", Cond("ruleName", "notin", "Andere, Ohne Überwachung"), Cond("ruleName", "empty")),
+            Entity("D", Cond("ruleName", "empty")),
+            Entity("E", Cond("ruleName", "eq", "Ohne"), Cond("name", "eq", "Ohne Überwachung")),
+        ];
+        var uses = AssignmentUsage.References(rules).Where(u => u.Target == target.Id).ToList();
+        Assert.Equal(["A", "B", "C", "D"], uses.Select(u => u.Name));
+        Assert.Equal(["D"], uses.Where(u => u.Loose).Select(u => u.Name));
+        Assert.Equal("ist nicht Mitglied von", uses[0].Note);
+        Assert.Equal("Name der Zuweisung enthält nicht „überwachung“", uses[1].Note);
+        Assert.Equal($"/assignments/{rules[1].Id}", uses[0].Href);
+
+        // Andere Richtung, auch aus einer verschachtelten Gruppe.
+        var used = Assert.Single(AssignmentUsage.UsedBy(rules, rules[1].Id));
+        Assert.Equal((target.Name, $"/assignments/{target.Id}", "ist nicht Mitglied von"), (used.Name, used.Href, used.Note));
+        Assert.Empty(AssignmentUsage.UsedBy(rules, target.Id));
+        Assert.All(AssignmentUsage.UsedBy(rules, rules[4].Id), u => Assert.True(u.Loose));
     }
 }

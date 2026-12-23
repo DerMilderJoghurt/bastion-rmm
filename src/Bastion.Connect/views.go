@@ -42,6 +42,14 @@ func removeView() View {
 		Text: "Offene Verbindungen werden dabei getrennt. SSH, RDP und VPN aus Bastion gehen von diesem PC aus danach nur noch, wenn hier ein Bastion-Agent läuft."}
 }
 
+// agentRemoveView fragt nach, bevor sich der Bastion-Agent über die Programmliste von Windows entfernt.
+func agentRemoveView() View {
+	return View{Icon: "logo", Title: agentName, Heading: agentName + " deinstallieren?", Progress: -1, Focus: 0,
+		Buttons: []Button{{"Abbrechen", false}, {"Deinstallieren", true}},
+		Text:    "Überwachung, Fernwartung und Updates über Bastion gehen auf diesem Gerät danach nicht mehr.",
+		Note:    "Windows kann danach noch nach Administratorrechten fragen."}
+}
+
 func removedView() View {
 	return View{Icon: "ok", Heading: appName + " wurde entfernt", Progress: -1, Buttons: []Button{{"Fertig", true}},
 		Text: "Das Setup kannst du jederzeit wieder in Bastion herunterladen."}

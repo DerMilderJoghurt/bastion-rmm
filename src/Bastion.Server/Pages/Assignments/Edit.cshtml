@@ -7,6 +7,22 @@
     const string RuleIcon = "M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2";
     var typeLabel = AssignmentFilter.Types.TryGetValue(Model.Rule.Type, out var t) ? t.Label : Model.Rule.Type;
     var dis = Model.CanEdit ? null : "disabled";
+    var settings = Model.Uses.Where(u => u.Type is null).ToList();
+    var references = Model.Uses.Where(u => u.Type is not null && !u.Loose).ToList();
+    var loose = Model.Uses.Where(u => u.Loose).ToList();
+    var used = Model.Used.Where(u => !u.Loose).ToList();
+}
+@functions {
+    void RefList(IEnumerable<AssignmentUse> uses)
+    {
+        <ul class="asg-devlist asg-refs">
+            @foreach (var use in uses)
+            {
+                <li><a href="@use.Href">@use.Name</a> <span class="badge asg-type-@use.Type">@(AssignmentFilter.Types.TryGetValue(use.Type!, out var type) ? type.Label : use.Type)</span>
+                    @if (!use.Active) { <span class="badge">Inaktiv</span> } <span class="muted">@use.Note</span></li>
+            }
+        </ul>
+    }
 }
 @Html.AntiForgeryToken()
 
@@ -20,30 +36,52 @@
         <span class="badge @(Model.Rule.Active ? "ok" : "")" data-asg-head-active>@(Model.Rule.Active ? "Aktiv" : "Inaktiv")</span>
         <span class="badge prio" data-asg-head-prio>Priorität: @Model.Rule.Priority</span>
     </div>
+    @if (Model.CanEdit)
+    {
+        <div class="head-actions">
+            <button type="button" class="button secondary" data-asg-copy>@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1")) Duplizieren</button>
+            <button type="button" class="button secondary danger-text" data-asg-remove>@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")) Löschen</button>
+        </div>
+    }
 </div>
 
-<div class="asg-top">
+<div class="asg-top" data-asg-top>
+    <div class="asg-stack">
     <section class="card asg-panel">
-        <div class="card-head"><h2>@Html.Raw(Ico(RuleIcon)) Wird verwendet in <span class="count-badge">@((Model.AgentStage is null ? 0 : 1) + (Model.Interface is null ? 0 : 1))</span></h2></div>
+        <div class="card-head"><h2>@Html.Raw(Ico(RuleIcon)) Wird verwendet in <span class="count-badge">@(settings.Count + references.Count)</span></h2></div>
         <div class="asg-panel-body">
             <p class="muted">Orte, an denen diese Regel eingesetzt wird.</p>
             <p class="asg-usedby"><span class="muted">Ausgewertet von:</span> <span data-asg-usedby></span></p>
-            @if (Model.AgentStage is { } stage)
+            @foreach (var use in settings)
             {
-                <p>@if (Model.CanAgentVersion) { <a href="/settings/agent-version">Agent-Updates</a> } else { <text>Agent-Updates</text> } <span class="muted">@stage.Label</span></p>
+                <p>@if (use.Href is null) { @use.Name } else { <a href="@use.Href">@use.Name</a> } <span class="muted">@use.Note</span></p>
             }
-            @if (Model.Interface is { } ui)
+            @if (settings.Count > 0 && !Model.Rule.Active) { <p class="muted">Die Regel ist inaktiv und zählt dort gerade nicht.</p> }
+            @if (references.Count > 0)
             {
-                <p>@if (Model.CanSettings) { <a href="/settings/agent-interface">Agent-Oberfläche</a> } else { <text>Agent-Oberfläche</text> } <span class="muted">@(ui.Enabled ? "Agent-Fenster an" : "Agent-Fenster aus")</span></p>
+                <h3 class="asg-refs-head">Referenzierende Regeln (@references.Count)</h3>
+                RefList(references);
             }
-            @if (Model.RemoteDesktop is { } remote)
+            @if (settings.Count + references.Count == 0) { <p>Diese Regel wird aktuell nirgends verwendet. Check-Pakete, Jobs und Patch-Richtlinien können sie verwenden, sobald es sie in Bastion gibt. Die Reihenfolge der Agent-Updates stellst du unter Einstellungen, „Agent-Version“ ein, das Agent-Fenster unter „Agent-Oberfläche“, die Abfrage beim Benutzer unter „Fernwartung“.</p> }
+            @if (loose.Count > 0)
             {
-                <p>@if (Model.CanSettings) { <a href="/settings/remote">Fernwartung</a> } else { <text>Fernwartung</text> } <span class="muted">@remote.Summary</span></p>
+                <h3 class="asg-refs-head">Regeln, die von allen Zuweisungen abhängen (@loose.Count)</h3>
+                RefList(loose);
             }
-            @if (Model.AgentStage is not null || Model.Interface is not null || Model.RemoteDesktop is not null) { if (!Model.Rule.Active) { <p class="muted">Die Regel ist inaktiv und zählt dort gerade nicht.</p> } }
-            else { <p>Diese Regel wird aktuell nirgends verwendet. Check-Pakete, Jobs und Patch-Richtlinien können sie verwenden, sobald es sie in Bastion gibt. Die Reihenfolge der Agent-Updates stellst du unter Einstellungen, „Agent-Version“ ein, das Agent-Fenster unter „Agent-Oberfläche“, die Abfrage beim Benutzer unter „Fernwartung“.</p> }
         </div>
     </section>
+    @if (Model.Used.Count > 0)
+    {
+        <section class="card asg-panel">
+            <div class="card-head"><h2>@Html.Raw(Ico("M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1")) Verwendet selbst <span class="count-badge">@used.Count</span></h2></div>
+            <div class="asg-panel-body">
+                <p class="muted">Andere Regeln, nach denen diese Regel in ihrem Filter fragt.</p>
+                @{ RefList(used); }
+                @if (used.Count < Model.Used.Count) { <p class="muted">Der Filter fragt außerdem, ob ein Gerät in irgendeiner anderen Regel ist. Damit hängt diese Regel von allen Zuweisungen ab.</p> }
+            </div>
+        </section>
+    }
+    </div>
     <section class="card asg-panel">
         <div class="card-head"><h2>@Html.Raw(Ico("M3 4h18v12H3zM8 20h8M12 16v4")) Betroffene Geräte <span class="count-badge">@Model.Matched</span></h2></div>
         <div class="asg-panel-body">
@@ -57,7 +95,7 @@
                 <ul class="asg-devlist">
                     @foreach (var d in Model.Affected)
                     {
-                        <li><a href="/devices/@d.Id">@d.Name</a> <span class="muted">@(d.Customer is null ? "nicht zugeordnet" : $"{d.Customer} · {d.Site}")</span></li>
+                        <li><a href="@d.Href">@d.Name</a> <span class="muted">@(d.Customer is null ? "nicht zugeordnet" : string.Join(" · ", new[] { d.Customer, d.Site }.Where(x => x is not null)))</span></li>
                     }
                 </ul>
                 @if (Model.Matched > Model.Affected.Count) { <p class="muted fine">+@(Model.Matched - Model.Affected.Count) weitere</p> }

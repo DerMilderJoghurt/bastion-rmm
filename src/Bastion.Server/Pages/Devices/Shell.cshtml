@@ -22,6 +22,9 @@
         <button type="button" class="icon-button" data-shell-restart data-tip="Shell neu starten" aria-label="Shell neu starten">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg>
         </button>
+        <button type="button" class="icon-button" data-shell-tab data-tip="In eigenem Tab öffnen. Dort startet eine neue Shell, diese hier endet." aria-label="In eigenem Tab öffnen" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
+        </button>
         <details class="remote-menu" data-shell-menu>
             <summary class="icon-button" data-tip="Shell und Benutzer wählen" aria-label="Shell und Benutzer wählen">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
@@ -55,7 +58,7 @@
                 </div>
             </div>
         </details>
-        <button type="button" class="button danger" data-shell-close>Trennen</button>
+        <button type="button" class="button danger" data-shell-close data-overlay-close>Trennen</button>
     </div>
     <div class="term-screen" data-shell-screen></div>
     <div class="term-status"><span class="status" data-shell-state>Verbinde …</span><span class="muted" data-shell-info></span></div>

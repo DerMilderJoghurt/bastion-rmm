@@ -16,9 +16,10 @@ public sealed record OfflineRules(TimeSpan WarnAfter, TimeSpan FaultAfter, DateT
 /// Verbindungsstatus eines Geräts für die Anzeige (ab 0.47.0). Kontrolliert heruntergefahrene Geräte sind in Ordnung,
 /// ein überwachter Server ohne diese Ankündigung ist nach den Fristen in <see cref="OfflineRules"/> eine Warnung bzw. Störung.
 /// </summary>
-/// <param name="Key">online, offline, down oder restarting; zugleich die CSS-Klasse.</param>
+/// <param name="Key">online, offline, down, restarting, removed oder unknown (nur Netzwerkgeräte); zugleich die CSS-Klasse.</param>
 /// <param name="Since">Letzter Kontakt bzw. Zeitpunkt der Ankündigung.</param>
-public sealed record DeviceState(string Key, string Label, OfflineLevel Level, DateTimeOffset? Since)
+/// <param name="Note">Eigene Erklärung statt der üblichen.</param>
+public sealed record DeviceState(string Key, string Label, OfflineLevel Level, DateTimeOffset? Since, string? Note = null)
 {
     public bool Fault => Level == OfflineLevel.Fault;
     public bool Warning => Level == OfflineLevel.Warning;
@@ -29,6 +30,7 @@ public sealed record DeviceState(string Key, string Label, OfflineLevel Level, D
     public static DeviceState For(AgentEntity a, bool online, bool maintenance, DateTimeOffset now, OfflineRules rules)
     {
         if (online) return new("online", "Online", OfflineLevel.None, a.LastSeenUtc);
+        if (a.ShutdownKind == ShutdownKind.Removed) return new("removed", "Agent deinstalliert", OfflineLevel.None, a.ShutdownUtc);
         if (a.ShutdownKind == ShutdownKind.Shutdown) return new("down", "Heruntergefahren", OfflineLevel.None, a.ShutdownUtc);
         if (a.ShutdownKind == ShutdownKind.Restart && now - a.ShutdownUtc < rules.WarnAfter) return new("restarting", "Startet neu", OfflineLevel.None, a.ShutdownUtc);
         var level = OfflineLevel.None;
@@ -41,14 +43,15 @@ public sealed record DeviceState(string Key, string Label, OfflineLevel Level, D
     }
 
     /// <summary>Erklärung für den Hinweis am Status; null, wenn der Status für sich spricht.</summary>
-    public string? Hint => Since is not { } since ? null : Key switch
+    public string? Hint => Note ?? (Since is not { } since ? null : Key switch
     {
         "down" => $"Kontrolliert heruntergefahren am {Time(since)}",
+        "removed" => $"Agent am Gerät deinstalliert am {Time(since)}",
         "restarting" => $"Neustart angekündigt am {Time(since)}",
         "offline" when Level != OfflineLevel.None => $"Ohne Ankündigung nicht mehr erreichbar, letzter Kontakt {Time(since)}",
         "offline" => $"Letzter Kontakt {Time(since)}",
         _ => null,
-    };
+    });
 
     private static string Time(DateTimeOffset t) => t.ToLocalTime().ToString("dd.MM.yyyy, HH:mm");
 }

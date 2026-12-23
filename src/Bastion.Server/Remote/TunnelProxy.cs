@@ -22,6 +22,9 @@ public static partial class TunnelProxy
 
     /// <summary>Pfad im Tunnel, über den der Shim Cookies aus <c>document.cookie</c> setzt.</summary>
     internal const string CookieEndpoint = "~cookie";
+
+    /// <summary>Antwortkopf mit neuen Cookies des Geräts für <c>document.cookie</c> im Shim. Set-Cookie selbst darf JavaScript nie lesen.</summary>
+    internal const string CookieHeader = "X-Bastion-Cookies";
     private const int MaxRewriteBytes = 8 * 1024 * 1024;
 
     private static readonly HashSet<string> SkipRequest = new(StringComparer.OrdinalIgnoreCase)
@@ -95,7 +98,6 @@ public static partial class TunnelProxy
         {
             http.Response.Headers.AccessControlAllowOrigin = "null";
             http.Response.Headers.AccessControlAllowCredentials = "true";
-            http.Response.Headers.AccessControlExposeHeaders = "*";
             if (HttpMethods.IsOptions(req.Method) && req.Headers.AccessControlRequestMethod.Count > 0)
             {
                 http.Response.Headers.AccessControlAllowMethods = req.Headers.AccessControlRequestMethod.ToString();
@@ -151,8 +153,11 @@ public static partial class TunnelProxy
             headers.Add(["Referer", original]);
 
         var hasBody = req.ContentLength > 0 || req.Headers.TransferEncoding.Count > 0;
-        var (id, reader) = tunnel.Begin();
-        using var abort = ct.Register(() => _ = tunnel.SendAsync(RemoteTunnelProtocol.Cancel, id, ReadOnlyMemory<byte>.Empty, CancellationToken.None));
+        uint id;
+        System.Threading.Channels.ChannelReader<(byte Type, byte[] Data)> reader;
+        try { (id, reader) = await tunnel.BeginAsync(ct); }
+        catch (OperationCanceledException) { return; }
+        var finished = false;
         try
         {
             var head = JsonSerializer.SerializeToUtf8Bytes(new TunnelRequestHead(req.Method, path, headers, hasBody,
@@ -175,6 +180,7 @@ public static partial class TunnelProxy
             }
             if (first.Type == RemoteTunnelProtocol.Error)
             {
+                finished = true;
                 await ErrorAsync(http, 502, "Ziel nicht erreichbar", Encoding.UTF8.GetString(first.Data));
                 return;
             }
@@ -186,6 +192,7 @@ public static partial class TunnelProxy
             string? contentType = null;
             long? contentLength = null;
             var secure = req.IsHttps || IsLocalhost(req.Host.Host);
+            var newCookies = ScriptCookies(response.Headers, tunnel.HttpOnlyCookies);
             foreach (var h in response.Headers)
             {
                 if (h.Length != 2) continue;
@@ -195,6 +202,15 @@ public static partial class TunnelProxy
                 if (name.Equals("Location", StringComparison.OrdinalIgnoreCase)) res.Headers.Append("Location", RewriteUrl(value, view));
                 else if (name.Equals("Set-Cookie", StringComparison.OrdinalIgnoreCase)) res.Headers.Append("Set-Cookie", RewriteCookie(value, view, secure));
                 else if (!SkipResponse.Contains(name)) res.Headers.Append(name, value);
+            }
+            // Die CORS-Freigabe gibt es nur für Anfragen mit Origin. Ohne diesen Hinweis nimmt der Browser für fetch eine Antwort ohne Freigabe aus dem Cache.
+            res.Headers.Append("Vary", "Origin");
+            if (fromSandbox)
+            {
+                // „*“ gilt bei Anfragen mit Cookies nicht, deshalb jeden Namen nennen. Oberflächen lesen daraus z. B. ihr Anmelde-Token.
+                if (newCookies.Count > 0) res.Headers[CookieHeader] = Uri.EscapeDataString(JsonSerializer.Serialize(newCookies));
+                res.Headers.AccessControlExposeHeaders = string.Join(", ", res.Headers.Select(h => h.Key)
+                    .Where(n => !n.StartsWith("Access-Control-", StringComparison.OrdinalIgnoreCase) && !n.Equals("Set-Cookie", StringComparison.OrdinalIgnoreCase)));
             }
             res.Headers.ContentSecurityPolicy = SandboxPolicy;
             res.Headers["Referrer-Policy"] = "strict-origin";
@@ -206,16 +222,18 @@ public static partial class TunnelProxy
                 MaxAge = TunnelStore.IdleTimeout,
             });
 
-            var kind = RewriteKind(contentType);
+            // Antworten ohne Inhalt (204, 304) dürfen keinen bekommen, sonst bricht der Server sie mit einem Fehler ab.
+            var kind = response.Status is 204 or 304 || !IsRewritten(req.Headers["Sec-Fetch-Dest"].ToString(), req.Headers.Accept.ToString()) ? null : RewriteKind(contentType);
             if (kind is null && contentLength is not null && req.Method != "HEAD") res.ContentLength = contentLength;
             if (kind is not null && req.Method != "HEAD")
             {
                 var body = await CollectAsync(reader, MaxRewriteBytes, ct);
                 if (body.Complete)
                 {
+                    finished = true;
                     var encoding = EncodingOf(contentType);
                     var text = encoding.GetString(body.Data);
-                    text = kind == "html" ? RewriteHtml(text, view, deviceCookies) : RewriteCss(text, view);
+                    text = kind == "html" ? RewriteHtml(text, view, WithoutHttpOnly(deviceCookies, tunnel.HttpOnlyCookies), newCookies) : RewriteCss(text, view);
                     var bytes = encoding.GetBytes(text);
                     res.ContentLength = bytes.Length;
                     await res.Body.WriteAsync(bytes, ct);
@@ -229,7 +247,7 @@ public static partial class TunnelProxy
                 while (reader.TryRead(out var part))
                 {
                     if (part.Type == RemoteTunnelProtocol.ResponseBody) await res.Body.WriteAsync(part.Data, ct);
-                    else if (part.Type is RemoteTunnelProtocol.ResponseEnd or RemoteTunnelProtocol.Error) return;
+                    else if (part.Type is RemoteTunnelProtocol.ResponseEnd or RemoteTunnelProtocol.Error) { finished = true; return; }
                 }
             }
         }
@@ -245,6 +263,8 @@ public static partial class TunnelProxy
         }
         finally
         {
+            // Erst abbrechen, dann den Platz freigeben: Sonst zählt der Agent beim Neuladen alte und neue Anfragen zusammen.
+            if (!finished) await tunnel.CancelAsync(id);
             tunnel.End(id);
         }
     }
@@ -278,6 +298,37 @@ public static partial class TunnelProxy
             });
         return string.Join("; ", parts);
     }
+
+    /// <summary>Neue Cookies, die Skripte sehen dürfen (Set-Cookie ohne HttpOnly). Merkt sich die Namen der anderen.</summary>
+    internal static List<string> ScriptCookies(IEnumerable<string[]> headers, System.Collections.Concurrent.ConcurrentDictionary<string, byte> httpOnly)
+    {
+        var result = new List<string>();
+        foreach (var h in headers)
+        {
+            if (h.Length != 2 || !h[0].Equals("Set-Cookie", StringComparison.OrdinalIgnoreCase)) continue;
+            var parts = h[1].Split(';', StringSplitOptions.TrimEntries);
+            var name = parts[0].Split('=', 2)[0].Trim();
+            if (parts.Skip(1).Any(p => p.Equals("HttpOnly", StringComparison.OrdinalIgnoreCase))) httpOnly[name] = 0;
+            else
+            {
+                httpOnly.TryRemove(name, out _);
+                if (h[1].Length <= 4096) result.Add(h[1]);
+            }
+        }
+        return result;
+    }
+
+    private static string WithoutHttpOnly(string cookies, System.Collections.Concurrent.ConcurrentDictionary<string, byte> httpOnly)
+        => string.Join("; ", cookies.Split("; ").Where(c => !httpOnly.ContainsKey(c.Split('=', 2)[0])));
+
+    /// <summary>
+    /// Umgeschrieben wird nur, was der Browser selbst anzeigt oder als Stylesheet lädt. Was ein Skript per fetch oder XMLHttpRequest holt, sind Daten:
+    /// Manche Geräte schicken sie als text/html (DrayTek), ein eingefügtes Skript macht sie unlesbar.
+    /// </summary>
+    internal static bool IsRewritten(string fetchDest, string accept)
+        => fetchDest.Length > 0 ? fetchDest is "document" or "iframe" or "frame" or "embed" or "object" or "style"
+            // Ohne HTTPS schicken Browser kein Sec-Fetch-Dest. Seitenaufrufe und Stylesheets nennen ihren Typ, Skripte fragen meist nach */*.
+            : accept.Contains("text/html", StringComparison.OrdinalIgnoreCase) || accept.Contains("text/css", StringComparison.OrdinalIgnoreCase);
 
     internal static string? RewriteKind(string? contentType)
     {
@@ -402,7 +453,10 @@ public static partial class TunnelProxy
     [GeneratedRegex("""<head(\s[^>]*)?>""", RegexOptions.IgnoreCase)]
     private static partial Regex HeadTag();
 
-    internal static string RewriteHtml(string html, TunnelView view, string cookies = "")
+    [GeneratedRegex("""<link\b(?![^>]*\scrossorigin)(?=[^>]*\srel\s*=\s*["']?[^"'>]*\bstylesheet\b)""", RegexOptions.IgnoreCase)]
+    private static partial Regex StylesheetTag();
+
+    internal static string RewriteHtml(string html, TunnelView view, string cookies = "", IReadOnlyList<string>? newCookies = null)
     {
         var p = view.Prefix;
         // 'self' passt in der Sandbox auf nichts, die Seite würde sich damit selbst aussperren. Prüfsummen passen nach dem Umschreiben nicht mehr.
@@ -413,8 +467,11 @@ public static partial class TunnelProxy
         html = RootAttr().Replace(html, m => html.AsSpan(m.Index + m.Length).StartsWith(view.Base[1..] + "/") ? m.Value : m.Groups[1].Value + p + "/");
         html = MetaRefresh().Replace(html, m => html.AsSpan(m.Index + m.Length).StartsWith(view.Base[1..] + "/") ? m.Value : m.Groups[1].Value + p + "/");
         html = RewriteCss(html, view);
+        // In der Sandbox gilt jedes Stylesheet als fremd. Nur mit CORS dürfen die Skripte der Seite Regeln lesen und ergänzen.
+        html = StylesheetTag().Replace(html, "<link crossorigin=\"use-credentials\"");
         var script = "<script>" + Shim.Replace("__P__", JsonSerializer.Serialize(p)).Replace("__B__", JsonSerializer.Serialize(view.Base))
-            .Replace("__M__", JsonSerializer.Serialize(Origin(view.Main))).Replace("__C__", JsonSerializer.Serialize(Origin(view.Target))).Replace("__K__", JsonSerializer.Serialize(cookies)) + "</script>" + ImportMap(view);
+            .Replace("__M__", JsonSerializer.Serialize(Origin(view.Main))).Replace("__C__", JsonSerializer.Serialize(Origin(view.Target)))
+            .Replace("__N__", JsonSerializer.Serialize(newCookies ?? [])).Replace("__K__", JsonSerializer.Serialize(cookies)) + "</script>" + ImportMap(view);
         var head = HeadTag().Match(html);
         return head.Success ? html.Insert(head.Index + head.Length, script) : script + html;
     }
@@ -456,14 +513,21 @@ public static partial class TunnelProxy
     /// In der Sandbox werfen document.cookie, localStorage und sessionStorage einen Fehler, an dem viele
     /// Oberflächen (z. B. Synology DSM) mit weißer Seite scheitern: Ersatz im Speicher, Speicher über window.name
     /// erhalten, Cookies über <see cref="CookieEndpoint"/> als echte Cookies gesetzt.
+    /// Beim Zurücklesen (getAttribute, link.href, Selektoren wie [href="/a.css"]) sieht die Seite ihre eigenen Adressen ohne Tunnel-Präfix.
+    /// Oberflächen wie die der FRITZ!Box vergleichen damit, welche Stylesheets schon geladen sind.
+    /// Adressen aus location.host ('//' + location.host + '/x.css', ebenfalls FRITZ!Box) nennen den Host von Bastion und meinen das Gerät,
+    /// egal mit welchem Protokoll.
     /// </summary>
     private const string Shim = """
         (function(){var P=__P__,B=__B__,M=__M__,C=__C__,L=location.protocol+'//'+location.host.toLowerCase();function f(u){try{if(typeof u!=='string'&&u&&u.href)u=u.href;if(typeof u!=='string')return u;
         if(u.charAt(0)==='/'&&u.charAt(1)!=='/'){return u.indexOf(B+'/')===0?u:P+u}
         var m=/^(https?:)?\/\/([^\/?#]+)(.*)$/i.exec(u);if(!m)return u;var s=(m[1]||(C.split(':')[0]+':')).toLowerCase(),o=s+'//'+m[2].toLowerCase(),r=m[3]||'/';
-        if(r.charAt(0)!=='/')r='/'+r;if(o===L)return r.indexOf(B+'/')===0?r:P+r;if(o===C)return P+r;if(o===M)return B+r;return B+'/~/'+s.slice(0,-1)+'/'+m[2]+r}catch(e){return u}}
-        var F=window.fetch;if(F)window.fetch=function(i,o){if(typeof i==='string'||i instanceof URL)i=f(String(i));else if(i instanceof Request){var n=f(i.url);if(n!==i.url&&new URL(n,L).href!==i.url)i=new Request(n,i)}o=Object.assign({credentials:'include'},o||{});return F.call(this,i,o)};
-        var X=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){arguments[1]=f(u);var r=X.apply(this,arguments);try{this.withCredentials=true}catch(e){}return r};
+        if(r.charAt(0)!=='/')r='/'+r;if(o===L||(m[2].toLowerCase()===location.host.toLowerCase()&&o!==C&&o!==M))return r.indexOf(B+'/')===0?r:P+r;if(o===C)return P+r;if(o===M)return B+r;return B+'/~/'+s.slice(0,-1)+'/'+m[2]+r}catch(e){return u}}
+        var CH='x-bastion-cookies',XS=new WeakSet();
+        function nc(u,h){if(h&&u&&u.indexOf(L+P+'/')===0&&u.indexOf(L+P+'/~/')!==0)try{JSON.parse(decodeURIComponent(h)).forEach(jc)}catch(e){}}
+        var F=window.fetch;if(F)window.fetch=function(i,o){if(typeof i==='string'||i instanceof URL)i=f(String(i));else if(i instanceof Request){var n=f(i.url);if(n!==i.url&&new URL(n,L).href!==i.url)i=new Request(n,i)}o=Object.assign({credentials:'include'},o||{});return F.call(this,i,o).then(function(r){nc(r.url,r.headers.get(CH));return r})};
+        var X=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){arguments[1]=f(u);var r=X.apply(this,arguments);try{this.withCredentials=true}catch(e){}
+        if(!XS.has(this)){XS.add(this);this.addEventListener('readystatechange',function(){if(this.readyState===2)try{nc(this.responseURL,this.getAllResponseHeaders().indexOf(CH)<0?null:this.getResponseHeader(CH))}catch(e){}})}return r};
         var W=window.open;window.open=function(u){if(arguments.length)arguments[0]=f(u);return W.apply(this,arguments)};
         var E=window.EventSource;if(E){window.EventSource=function(u,o){return new E(f(u),Object.assign({withCredentials:true},o||{}))};window.EventSource.prototype=E.prototype}
         var N=navigator.sendBeacon;if(N)navigator.sendBeacon=function(u,d){return N.call(navigator,f(u),d)};
@@ -472,24 +536,56 @@ public static partial class TunnelProxy
         register:function(){return Promise.reject(new Error('Im Tunnel nicht verfügbar'))},getRegistrations:function(){return Promise.resolve([])},getRegistration:function(){return Promise.resolve()},addEventListener:function(){},removeEventListener:function(){}}})}catch(e2){}}
         var T={script:'src',img:'src',iframe:'src',frame:'src',source:'src',audio:'src',video:'src',embed:'src',input:'src',track:'src',link:'href',a:'href',area:'href',form:'action',object:'data'};
         function ab(u){return typeof u==='string'&&/^\s*(\/|https?:)/i.test(u)?f(u.trim()):u}
+        var GA=Element.prototype.getAttribute;
+        function co(e,v){if(e.localName==='link'&&v.indexOf(P+'/')===0&&!e.hasAttribute('crossorigin'))A.call(e,'crossorigin','use-credentials')}
+        function um(v){var b=typeof v!=='string'?null:v.indexOf(P+'/')===0?P:v.indexOf(L+P+'/')===0?L+P:null;return b&&v.indexOf(b+'/~/')!==0?(b===P?'':L)+v.slice(b.length):v}
+        Element.prototype.getAttribute=function(n){var v=GA.call(this,n);return v&&T[this.localName]===String(n).toLowerCase()?um(v):v};
+        [['HTMLLinkElement'],['StyleSheet'],['CSSImportRule']].forEach(function(x){var c=window[x[0]],d=c&&Object.getOwnPropertyDescriptor(c.prototype,'href');
+        if(d&&d.get)Object.defineProperty(c.prototype,'href',{configurable:true,enumerable:d.enumerable,get:function(){return um(d.get.call(this))},set:d.set})});
+        var CR=window.CSSStyleSheet&&Object.getOwnPropertyDescriptor(CSSStyleSheet.prototype,'cssRules'),SC=new WeakMap(),SK=[],SD;
+        function rs(u,o){var q=new XMLHttpRequest();q.open('GET',u,false);q.send();if(q.status!==200)return null;SD=SD||document.implementation.createHTMLDocument('');
+        var y=SD.createElement('style');y.textContent=q.responseText;SD.head.appendChild(y);var s=y.sheet,l=CR.get.call(s);SK.push(l);
+        Object.defineProperties(s,{href:{value:u},ownerRule:{value:o||null}});[].forEach.call(l,function(r){if(r.type!==3)return;SK.push(r);var c;
+        Object.defineProperty(r,'styleSheet',{get:function(){if(c===undefined){var w=new URL(r.href,u).href;for(var x=s;x;x=x.ownerRule&&x.ownerRule.parentStyleSheet)if(x.href===w)return null;c=rs(w,r)}return c}})});return s}
+        if(CR)Object.defineProperty(CSSStyleSheet.prototype,'cssRules',{configurable:true,enumerable:CR.enumerable,get:function(){try{return CR.get.call(this)}catch(e){
+        if(e.name!=='SecurityError'||!this.href)throw e;var c=SC.get(this);if(!c){c=rs(this.href,this.ownerRule);if(!c)throw e;SC.set(this,c)}return CR.get.call(c)}}});
+        function sl(s){return typeof s!=='string'||s.indexOf('/')<0?s:s.replace(/\[\s*(href|src|action|data)\s*(\^?=)\s*(["'])(\/(?!\/).*?)\3\s*(i?)\s*\]/gi,function(m,n,o,q,v,i){
+        return v.indexOf(B+'/')===0?m:':is('+m+',['+n+o+q+P+v+q+(i?' i':'')+'])'})}
+        [[Document,['querySelector','querySelectorAll']],[DocumentFragment,['querySelector','querySelectorAll']],[Element,['querySelector','querySelectorAll','matches','closest']]].forEach(function(x){
+        x[1].forEach(function(n){var o=x[0].prototype[n];x[0].prototype[n]=function(s){if(arguments.length)arguments[0]=sl(s);return o.apply(this,arguments)}})});
         [['HTMLScriptElement','src'],['HTMLImageElement','src'],['HTMLIFrameElement','src'],['HTMLSourceElement','src'],['HTMLMediaElement','src'],['HTMLEmbedElement','src'],['HTMLInputElement','src'],['HTMLLinkElement','href'],['HTMLAnchorElement','href'],['HTMLFormElement','action'],['HTMLObjectElement','data']].forEach(function(x){
-        var c=window[x[0]],d=c&&Object.getOwnPropertyDescriptor(c.prototype,x[1]);if(d&&d.set)Object.defineProperty(c.prototype,x[1],{configurable:true,enumerable:d.enumerable,get:d.get,set:function(v){d.set.call(this,ab(String(v)))}})});
-        var A=Element.prototype.setAttribute;Element.prototype.setAttribute=function(n,v){return A.call(this,n,T[this.localName]===String(n).toLowerCase()?ab(String(v)):v)};
-        function fx(e){var n=T[e.localName],v=n&&e.getAttribute(n);if(v){var w=ab(v);if(w!==v)A.call(e,n,w)}}
+        var c=window[x[0]],d=c&&Object.getOwnPropertyDescriptor(c.prototype,x[1]);if(d&&d.set)Object.defineProperty(c.prototype,x[1],{configurable:true,enumerable:d.enumerable,get:d.get,set:function(v){v=ab(String(v));if(x[1]==='href')co(this,v);d.set.call(this,v)}})});
+        var A=Element.prototype.setAttribute;Element.prototype.setAttribute=function(n,v){if(T[this.localName]===String(n).toLowerCase()){v=ab(String(v));co(this,v)}return A.call(this,n,v)};
+        function fx(e){var n=T[e.localName],v=n&&GA.call(e,n);if(v){var w=ab(v);if(w!==v){co(e,w);A.call(e,n,w)}}}
         new MutationObserver(function(l){l.forEach(function(m){m.addedNodes.forEach(function(e){if(e.nodeType!==1)return;fx(e);if(e.firstElementChild)e.querySelectorAll('[src],[href],[action],[data]').forEach(fx)})})}).observe(document,{childList:true,subtree:true});
         var H=Object.prototype.hasOwnProperty,J={};__K__.split(/;\s*/).forEach(function(c){if(!c)return;var i=c.indexOf('=');J[i<0?c:c.slice(0,i)]=i<0?'':c.slice(i+1)});
+        function jc(v){v=String(v);var kv=v.split(';')[0],i=kv.indexOf('='),n=(i<0?kv:kv.slice(0,i)).trim(),x=/;\s*expires\s*=\s*([^;]+)/i.exec(v),p=/;\s*path\s*=\s*(\/[^;]*)/i.exec(v);
+        if(p&&location.pathname.slice(P.length).indexOf(p[1].trim())!==0)return;
+        if(/;\s*max-age\s*=\s*(-|0\b)/i.test(v)||(x&&Date.parse(x[1])<Date.now()))delete J[n];else J[n]=i<0?'':kv.slice(i+1).trim()}
+        __N__.forEach(jc);
         try{document.cookie}catch(e){try{Object.defineProperty(document,'cookie',{configurable:true,get:function(){return Object.keys(J).map(function(k){return k+'='+J[k]}).join('; ')},
-        set:function(v){v=String(v);var kv=v.split(';')[0],i=kv.indexOf('='),n=(i<0?kv:kv.slice(0,i)).trim(),x=/;\s*expires\s*=\s*([^;]+)/i.exec(v);
-        if(/;\s*max-age\s*=\s*(-|0\b)/i.test(v)||(x&&Date.parse(x[1])<Date.now()))delete J[n];else J[n]=i<0?'':kv.slice(i+1).trim();
+        set:function(v){v=String(v);jc(v);
         try{var q=new XMLHttpRequest();X.call(q,'POST',P+'/~cookie',false);q.withCredentials=true;q.send(v)}catch(e){}}})}catch(e){}}
         var NS='bastion-tunnel:',S={l:{},s:{}};try{if(window.name.indexOf(NS)===0)S=JSON.parse(window.name.slice(NS.length))}catch(e){}
         function sv(){try{window.name=NS+JSON.stringify(S)}catch(e){}}
-        function st(d){var a={getItem:function(k){k=String(k);return H.call(S[d],k)?S[d][k]:null},setItem:function(k,v){S[d][String(k)]=String(v);sv()},
-        removeItem:function(k){delete S[d][String(k)];sv()},clear:function(){S[d]={};sv()},key:function(i){var k=Object.keys(S[d]);return i<k.length?k[i]:null}};
-        return new Proxy(a,{get:function(t,p){if(p==='length')return Object.keys(S[d]).length;if(p in t)return t[p];if(typeof p!=='string')return undefined;var v=t.getItem(p);return v===null?undefined:v},
+        var SP=window.Storage&&Storage.prototype,SV=new WeakMap();
+        function st(d){var a=Object.assign(Object.create(SP||null),{getItem:function(k){k=String(k);return H.call(S[d],k)?S[d][k]:null},setItem:function(k,v){S[d][String(k)]=String(v);sv()},
+        removeItem:function(k){delete S[d][String(k)];sv()},clear:function(){S[d]={};sv()},key:function(i){var k=Object.keys(S[d]);return i<k.length?k[i]:null}});
+        var px=new Proxy(a,{get:function(t,p){if(p==='length')return Object.keys(S[d]).length;if(p in t)return t[p];if(typeof p!=='string')return undefined;var v=t.getItem(p);return v===null?undefined:v},
         set:function(t,p,v){t.setItem(p,v);return true},deleteProperty:function(t,p){t.removeItem(p);return true},has:function(t,p){return p in t||H.call(S[d],p)},
-        ownKeys:function(){return Object.keys(S[d])},getOwnPropertyDescriptor:function(t,p){if(H.call(S[d],p))return{value:S[d][p],enumerable:true,configurable:true,writable:true}}})}
-        ['localStorage','sessionStorage'].forEach(function(n,i){try{window[n].length}catch(e){try{Object.defineProperty(window,n,{configurable:true,value:st(i?'s':'l')})}catch(e2){}}});})();
+        ownKeys:function(){return Object.keys(S[d])},getOwnPropertyDescriptor:function(t,p){if(H.call(S[d],p))return{value:S[d][p],enumerable:true,configurable:true,writable:true}}});SV.set(px,a);return px}
+        if(SP)['getItem','setItem','removeItem','clear','key'].forEach(function(n){var o=SP[n];SP[n]=function(){var a=SV.get(this);return(a?a[n]:o).apply(a||this,arguments)}});
+        ['localStorage','sessionStorage'].forEach(function(n,i){try{window[n].length}catch(e){try{Object.defineProperty(window,n,{configurable:true,value:st(i?'s':'l')})}catch(e2){}}});
+        if(!document.domain)try{Object.defineProperty(document,'domain',{configurable:true,get:function(){return new URL(C).hostname},set:function(){}})}catch(e){}
+        var I=window.IDBFactory&&IDBFactory.prototype;if(I)['open','deleteDatabase'].forEach(function(n){var o=I[n];I[n]=function(){try{return o.apply(this,arguments)}catch(e){if(e.name!=='SecurityError')throw e;
+        var q=new EventTarget();q.error=e;q.readyState='done';q.onerror=null;setTimeout(function(){var v=new Event('error',{cancelable:true});if(q.onerror)q.onerror(v);q.dispatchEvent(v)});return q}}});
+        var K=window.Worker;if(K){window.Worker=function(u,o){var a=new URL(f(String(u)),document.baseURI).href;if(a.indexOf('http')!==0)return new K(u,o);
+        var s='('+wk+')('+JSON.stringify([a,P,B])+');'+(o&&o.type==='module'?'import('+JSON.stringify(a)+')':'importScripts('+JSON.stringify(a)+')');
+        return new K(URL.createObjectURL(new Blob([s],{type:'text/javascript'})),Object.assign({},o,{type:'classic'}))};window.Worker.prototype=K.prototype}
+        function wk(c){function g(u){u=String(u&&u.url||u);var h=new URL(c[0]);u=new URL(u.replace(/^(https?:)?\/\/(?=\/)/i,''),h);if(u.host===h.host&&/^http/.test(u.protocol)&&u.pathname.indexOf(c[2]+'/')!==0)u=new URL(c[1]+u.pathname+u.search,h);return u.href}
+        var i=self.importScripts;self.importScripts=function(){return i.apply(self,[].map.call(arguments,g))};
+        var F=self.fetch;self.fetch=function(u,o){return F.call(self,typeof u==='string'||u instanceof URL?g(u):u,Object.assign({credentials:'include'},o||{}))};
+        var X=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){arguments[1]=g(u);var r=X.apply(this,arguments);try{this.withCredentials=true}catch(e){}return r}}})();
         """;
 
     private static async Task ErrorAsync(HttpContext http, int status, string title, string text)

@@ -64,6 +64,7 @@ public static class ConnectEndpoints
         computer = s.Computer, address = s.Client?.Address, routes = s.Client?.Routes ?? [], skipped = s.Client?.Skipped ?? [],
         domains = s.Client?.Domains ?? [], name = s.Client?.Domains?.Any(d => s.HostName?.EndsWith("." + d, StringComparison.Ordinal) == true) == true ? s.HostName : null,
         names = s.CanSwitchNames ? s.NamesOn : (bool?)null, update = setup.UpdateFor(s),
+        client = s.OnAgent is null ? s.ClientVersion?.ToString() : null,
     };
 
     /// <summary>PCs, von denen aus sich der Benutzer schon verbunden hat, und ob es das Setup gibt.</summary>

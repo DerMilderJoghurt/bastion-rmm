@@ -25,7 +25,13 @@
         }
     });
     root.querySelector('[data-tunnel-reload]')?.addEventListener('click', () => { frame.src = frame.src; });
-    root.querySelector('[data-tunnel-back]')?.addEventListener('click', () => history.back());
+    // Umzug in den Tab: Das eigene Fenster wird nicht mehr gebraucht. Kurz warten, damit der Browser den Link noch öffnet.
+    root.querySelector('[data-tunnel-newtab]')?.addEventListener('click', () => {
+        if (bastionPopup.floating()) setTimeout(() => bastionPopup.leave(() => { }), 300);
+    });
+    // Im Overlay teilt sich der Verlauf mit der Seite darunter: nicht weiter zurück, als hier geblättert wurde.
+    const before = history.length;
+    root.querySelector('[data-tunnel-back]')?.addEventListener('click', () => { if (!window.bastionOverlay.self || history.length > before) history.back(); });
 
     const csrf = root.querySelector('input[name="__RequestVerificationToken"]')?.value ?? '';
     const close = () => {
@@ -33,8 +39,17 @@
         const body = new URLSearchParams({ t: token, __RequestVerificationToken: csrf });
         navigator.sendBeacon?.(`/devices/${device}/tunnel?handler=Close`, body);
     };
+    root.querySelectorAll('[data-tunnel-end]').forEach(b => b.addEventListener('click', async () => {
+        b.disabled = true;
+        const body = new URLSearchParams({ t: b.dataset.tunnelEnd, __RequestVerificationToken: csrf });
+        const ok = await fetch(`/devices/${device}/tunnel?handler=Close`, { method: 'POST', body }).then(r => r.ok, () => false);
+        if (!ok) { b.disabled = false; return; }
+        const list = b.closest('[data-tunnel-open]');
+        b.closest('[data-tunnel-open-row]').remove();
+        if (!list.querySelector('[data-tunnel-open-row]')) list.remove();
+    }));
     root.querySelector('[data-tunnel-close]').addEventListener('click', () => {
         close();
-        if (window.opener && !window.opener.closed) window.close(); else location.href = `/devices/${device}`;
+        bastionPopup.leave(() => { location.href = `/devices/${device}`; });
     });
 })();

@@ -1,0 +1,102 @@
+using Bastion.Server.Agents;
+using Bastion.Server.Data;
+using Bastion.Server.Users;
+using Bastion.Shared.Contracts;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.NetworkDevices;
+
+/// <summary>Netzwerkgeräte anlegen, ändern und entfernen. Es gelten die Geräterechte des Kunden.</summary>
+public sealed class NetworkDeviceService(BastionDbContext db, NetworkDeviceSecrets secrets, NetworkDeviceMonitor monitor, AgentConnectionTracker tracker, AuditLog audit, TimeProvider time)
+{
+    /// <summary>Gerät mit Agent, das abfragen darf, samt Hinweis, wenn es das gerade nicht kann.</summary>
+    public sealed record MonitorOption(Guid Id, string Name, string Site, bool Online, string? Note);
+    public sealed record SiteOption(Guid Id, string Name);
+    public sealed record CustomerOption(Guid Id, string Name, IReadOnlyList<SiteOption> Sites, IReadOnlyList<MonitorOption> Monitors);
+
+    public static IQueryable<NetworkDeviceEntity> Filter(IQueryable<NetworkDeviceEntity> query, EffectiveAccess access, string permission = Permissions.DevicesView)
+    {
+        if (access.CustomerIds(permission) is not { } allowed) return query;
+        var ids = allowed.ToList();
+        return query.Where(d => ids.Contains(d.CustomerId));
+    }
+
+    /// <summary>Kunden, bei denen der Benutzer Geräte ändern darf, mit Standorten und möglichen überwachenden Geräten.</summary>
+    public async Task<IReadOnlyList<CustomerOption>> OptionsAsync(EffectiveAccess access, CancellationToken ct)
+    {
+        var customers = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.DevicesEdit).OrderBy(c => c.Name)
+            .Select(c => new { c.Id, c.Name, Sites = c.Sites.OrderByDescending(s => s.IsHeadquarters).ThenBy(s => s.Name).Select(s => new SiteOption(s.Id, s.Name)).ToList() }).ToListAsync(ct);
+        var ids = customers.Select(c => c.Id).ToList();
+        var agents = (await db.Agents.AsNoTracking().Where(a => a.Site != null && ids.Contains(a.Site.CustomerId) && a.RemovalRequestedUtc == null)
+            .Select(a => new { a.Id, a.Hostname, a.AgentVersion, Site = a.Site!.Name, a.Site.CustomerId }).ToListAsync(ct)).ToLookup(a => a.CustomerId);
+        return customers.Select(c => new CustomerOption(c.Id, c.Name, c.Sites, agents[c.Id]
+            .Select(a => (Agent: a, Online: tracker.IsConnected(a.Id), Old: !AgentFeatures.Supports(a.AgentVersion, AgentFeatures.NetDeviceMinVersion)))
+            .OrderBy(a => a.Old).ThenByDescending(a => a.Online).ThenBy(a => a.Agent.Hostname, StringComparer.OrdinalIgnoreCase)
+            .Select(a => new MonitorOption(a.Agent.Id, a.Agent.Hostname, a.Agent.Site, a.Online, a.Old ? "Agent zu alt" : a.Online ? null : "offline")).ToList())).ToList();
+    }
+
+    /// <summary>Prüft Kunde, Standort und überwachendes Gerät gegen die Rechte und trägt die Eingaben in <paramref name="device"/> ein.</summary>
+    private async Task<(string? Error, DeviceSecrets Secrets)> FillAsync(NetworkDeviceEntity device, NetworkDeviceInput input, EffectiveAccess access, CancellationToken ct)
+    {
+        if (input.Customer is not { } customer || !access.Has(Permissions.DevicesEdit, customer)) return ("Bitte einen Kunden wählen, bei dem du Geräte ändern darfst.", new());
+        if (input.Site is { } site && !await db.Sites.AnyAsync(s => s.Id == site && s.CustomerId == customer, ct)) return ("Der Standort gehört nicht zu diesem Kunden.", new());
+        if (input.Monitor is not { } agent || !await db.Agents.AnyAsync(a => a.Id == agent && a.Site != null && a.Site.CustomerId == customer, ct))
+            return ("Bitte ein Überwachungsgerät dieses Kunden wählen.", new());
+        if (input.Apply(device, secrets.Read(device), out var plain) is { } error) return (error, plain);
+        (device.CustomerId, device.SiteId, device.MonitorId) = (customer, input.Site, agent);
+        return (null, plain);
+    }
+
+    /// <param name="device">Neu oder zum Ändern geladen.</param>
+    /// <returns>Fehlertext oder null.</returns>
+    public async Task<string?> SaveAsync(NetworkDeviceEntity device, NetworkDeviceInput input, EffectiveAccess access, CancellationToken ct)
+    {
+        var isNew = device.Id == Guid.Empty;
+        var (error, plain) = await FillAsync(device, input, access, ct);
+        if (error is not null) return error;
+        if (isNew)
+        {
+            (device.Id, device.CreatedUtc) = (Guid.NewGuid(), time.GetUtcNow());
+            db.NetworkDevices.Add(device);
+        }
+        secrets.Write(device, plain);
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync(isNew ? "netdevice.add" : "netdevice.update", device, $"{NetworkDeviceKinds.Find(device.Kind).Label}, {device.Host}", ct);
+        return null;
+    }
+
+    /// <summary>„Verbindung testen“ mit den Eingaben aus dem Dialog. Gespeichert wird nichts.</summary>
+    public async Task<(NetDeviceResult? Result, string? Error)> TestAsync(NetworkDeviceEntity device, NetworkDeviceInput input, EffectiveAccess access, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(input.Name)) input.Name = input.Host;
+        var (error, plain) = await FillAsync(device, input, access, ct);
+        if (error is not null) return (null, error);
+        if (!device.Ping && !device.Snmp && !device.Tr064) return (null, "Schalte zuerst Ping, SNMP oder TR-064 ein.");
+        var (result, failed) = await monitor.TestAsync(device.MonitorId!.Value, NetworkDeviceSecrets.Target(device, plain, full: true), ct);
+        await audit.WriteAsync("netdevice.test", device.Id == Guid.Empty ? new AuditTarget("network", device.Name) { CustomerId = device.CustomerId, SiteId = device.SiteId } : device, device.Host, ct, failed);
+        return (result, failed);
+    }
+
+    /// <summary>Geräte zu einem anderen Kunden oder Standort verschieben. Beim neuen Kunden fragt niemand mehr mit den alten Zugangsdaten ab.</summary>
+    public static void Move(NetworkDeviceEntity device, Guid customer, Guid? site)
+    {
+        if (device.CustomerId != customer) (device.MonitorId, device.Secrets, device.Online) = (null, null, null);
+        (device.CustomerId, device.SiteId) = (customer, site);
+    }
+
+    /// <summary>Zieht ein Standort zu einem anderen Kunden um, gehen seine Netzwerkgeräte mit. Speichern muss der Aufrufer.</summary>
+    public static async Task MoveSiteAsync(BastionDbContext db, Guid site, Guid customer, CancellationToken ct)
+    {
+        foreach (var d in await db.NetworkDevices.Include(d => d.Monitor).Where(d => d.SiteId == site && d.CustomerId != customer).ToListAsync(ct))
+            // Zieht das überwachende Gerät mit um, bleibt alles, wie es ist.
+            if (d.Monitor?.SiteId == site) d.CustomerId = customer; else Move(d, customer, site);
+    }
+
+    public async Task RemoveAsync(IReadOnlyCollection<NetworkDeviceEntity> devices, CancellationToken ct)
+    {
+        var ids = devices.Select(d => d.Id).ToList();
+        await db.CustomFieldValues.Where(v => v.Scope == "device" && ids.Contains(v.TargetId)).ExecuteDeleteAsync(ct);
+        await db.NetworkDevices.Where(d => ids.Contains(d.Id)).ExecuteDeleteAsync(ct);
+        foreach (var d in devices) await audit.WriteAsync("netdevice.remove", d, $"{NetworkDeviceKinds.Find(d.Kind).Label}, {d.Host}", ct);
+    }
+}

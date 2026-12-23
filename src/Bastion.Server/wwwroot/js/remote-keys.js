@@ -20,7 +20,8 @@ window.bastionRemoteKeys = (root, canvas, isOpen, prefs, savePrefs, toast) => {
     const save = () => { try { localStorage.setItem(StoreKey, JSON.stringify(saved)); } catch { } };
     save();
     const marker = [...saved.code].map(c => parseInt(c, 16).toString(2).padStart(4, '0')).join('').replace(/0/g, '\u200b').replace(/1/g, '\u200c');
-    const title = document.title;
+    // Im Overlay zählt der Titel der Seite darunter, nur der steht im Fenstertitel.
+    const page = window.bastionOverlay?.self ? window.top.document : document;
     let marked = false, active = false, timer = 0, opened = false, asked = false, askUntil = 0;
     /** Auf diesem PC hat zuletzt kein Programm geantwortet. Einen Tag lang nicht von allein erneut versuchen. */
     const lacking = () => Date.now() - (saved.failed || 0) < Pause;
@@ -39,7 +40,7 @@ window.bastionRemoteKeys = (root, canvas, isOpen, prefs, savePrefs, toast) => {
         const want = !!prefs.shortcuts && isOpen() && document.hasFocus() && document.activeElement === canvas && !lockedByBrowser();
         if (want === marked) return;
         marked = want;
-        document.title = want ? title + marker : title;
+        page.title = page.title.replaceAll(marker, '') + (want ? marker : '');
         clearTimeout(timer);
         if (!want) active = false;
         else timer = setTimeout(silent, Answer);
@@ -93,6 +94,7 @@ window.bastionRemoteKeys = (root, canvas, isOpen, prefs, savePrefs, toast) => {
     window.addEventListener('focus', update);
     window.addEventListener('blur', update);
     document.addEventListener('visibilitychange', update);
+    window.addEventListener('pagehide', () => { page.title = page.title.replaceAll(marker, ''); });
     document.addEventListener('fullscreenchange', update);
     button.hidden = false;
     show();

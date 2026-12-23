@@ -1,6 +1,7 @@
 @inject Bastion.Server.Users.UserAccess UserAccessService
 @inject Bastion.Server.Data.BastionDbContext Db
 @inject Bastion.Server.Updates.AgentReleases AgentReleases
+@inject Bastion.Server.Remote.ConnectSetup ConnectSetup
 @inject Microsoft.Extensions.Options.IOptions<Bastion.Server.BastionOptions> BastionConfig
 @{
     var signedIn = User.Identity?.IsAuthenticated == true;
@@ -23,6 +24,7 @@
     var recentDevices = signedIn && !bare && devices && UserAccessService.UserId is { } recentUid
         ? await Bastion.Server.Recent.RecentDevices.LoadAsync(Db, recentUid, access, Context.RequestAborted) : [];
     var pageSize = signedIn && !bare ? await UserAccessService.GetPageSizeAsync(Context.RequestAborted) : Bastion.Server.Users.PageSizes.Default;
+    var open = signedIn ? await UserAccessService.GetRemotePrefsAsync(Context.RequestAborted) : null;
     // Seitenleiste: Href null = Seite folgt noch (sichtbar, aber nicht anklickbar).
     var navGroups = new[]
     {
@@ -71,6 +73,7 @@
     <script src="~/js/paging.js" asp-append-version="true"></script>
     <script src="~/js/combo.js" asp-append-version="true"></script>
     <script src="~/js/device-dialogs.js" asp-append-version="true"></script>
+    <script src="~/js/overlay.js" asp-append-version="true"></script>
     <script src="~/js/popup.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Head", required: false)
     <title>@ViewData["Title"] · Bastion RMM</title>
@@ -80,7 +83,7 @@
     <meta name="theme-color" content="#0d9488" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>
-<body class="@(bare ? "bare" : signedIn ? "app" : "public")" data-page-size="@pageSize" data-user="@(signedIn ? UserAccessService.UserId : null)">
+<body class="@(bare ? "bare" : signedIn ? "app" : "public")" data-page-size="@pageSize" data-open-remote="@open?.OpenRemote" data-open-shell="@open?.OpenShell" data-open-files="@open?.OpenFiles" data-open-events="@open?.OpenEvents" data-open-registry="@open?.OpenRegistry" data-open-scan="@open?.OpenScan" data-open-tunnel="@open?.OpenTunnel" data-user="@(signedIn ? UserAccessService.UserId : null)">
 @* Vor dem Inhalt, weil die Skripte der Seiten es schon beim Laden brauchen. *@
 @if (signedIn && !bare) { <script src="~/js/drafts.js" asp-append-version="true"></script> }
 @if (bare)
@@ -188,6 +191,10 @@ else if (signedIn)
                 <summary class="status online" aria-label="Aktive Verbindungen von deinem PC"><span data-connect-count></span></summary>
                 <div class="menu-list"><div class="menu-head">Von deinem PC aus verbunden</div><div data-connect-list></div></div>
             </details>
+            @if (Has(Bastion.Server.Users.Permissions.VpnDevice) && ConnectSetup.Available)
+            {
+                <button type="button" class="connect-update" data-connect-update="@ConnectSetup.Version" hidden></button>
+            }
             <button type="button" class="icon-button" data-search-open aria-label="Suchen" data-tip="Suchen (Strg+K)">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
             </button>
@@ -240,6 +247,7 @@ else
     {
         <script src="~/js/search.js" asp-append-version="true"></script>
         <script src="~/js/connect.js" asp-append-version="true"></script>
+        <script src="~/js/network-device.js" asp-append-version="true"></script>
     }
     <script>
         document.querySelectorAll('[data-toggle-theme]').forEach(b => b.addEventListener('click', () => {

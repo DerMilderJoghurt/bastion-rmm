@@ -29,7 +29,8 @@ public sealed partial class DetailsModel(
     IOptions<BastionOptions> options,
     AgentReleases releases,
     AgentUpdateOffers offers,
-    OfflineSettings offline) : PageModel
+    OfflineSettings offline,
+    DeviceReturn deviceReturn) : PageModel
 {
     // Rechte des Benutzers für dieses Gerät (Kunde des Standorts).
     /// <summary>Eigene Regel für das Agent-Fenster, nur mit dem Recht für die Einstellungen (ab 0.64.0).</summary>
@@ -145,6 +146,7 @@ public sealed partial class DetailsModel(
         SiteId = agent.SiteId;
         await LoadAsync(agent, ct);
         if (!VisibleTabs().Any(t => t.Key == Tab)) Tab = "overview";
+        if (CanAdopt) Predecessors = await deviceReturn.FindAsync(agent, ct);
         // Zuletzt verwendete Geräte im Profil merken (ab 0.39.0, auf jedem Rechner gleich).
         if (Bastion.Server.Users.UserAccess.GetUserId(User) is { } uid) await Bastion.Server.Recent.RecentDevices.RecordVisitAsync(db, uid, agent.Id, ct);
         if (CanVpnDevice && Bastion.Server.Users.UserAccess.GetUserId(User) is { } me) VpnNames = await Bastion.Server.Recent.RemotePrefs.VpnNamesAsync(db, me, ct);

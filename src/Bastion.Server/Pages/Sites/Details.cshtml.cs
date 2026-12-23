@@ -83,6 +83,7 @@ public sealed class DetailsModel(
         site.Name = name;
         site.Address = Validation.Clean(Address, 500);
         site.Notes = Validation.Clean(Notes, 4000);
+        if (site.CustomerId != CustomerId) await NetworkDevices.NetworkDeviceService.MoveSiteAsync(db, id, CustomerId, ct);
         site.CustomerId = CustomerId;
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("site.update", site, ct: ct);
@@ -130,7 +131,7 @@ public sealed class DetailsModel(
     {
         var (site, denied) = await AuthorizeAsync(id, Permissions.CustomersDelete, true, ct);
         if (site is null) return denied!;
-        if (await db.Agents.AnyAsync(a => a.SiteId == id, ct))
+        if (await db.Agents.AnyAsync(a => a.SiteId == id, ct) || await db.NetworkDevices.AnyAsync(d => d.SiteId == id, ct))
         {
             Message = "Am Standort sind noch Geräte. Erst die Geräte einem anderen Standort zuordnen.";
             return RedirectToPage(new { id });
@@ -173,15 +174,17 @@ public sealed class DetailsModel(
             InterfaceDialog = new("site", site.Id, site.Name, Agents.InterfaceRule.Parse(site.AgentInterfaceJson), interfaces.ForSite(site, inherited: true), $"/sites/{site.Id}");
         var cutoff = DateTimeOffset.UtcNow - options.Value.OfflineAfter;
         var agents = CanSeeDevices ? await db.Agents.AsNoTracking().Where(a => a.SiteId == site.Id).ToListAsync(ct) : [];
+        List<NetworkDeviceEntity> network = CanSeeDevices ? await NetworkDevices.NetworkDeviceLink.WithDetails(db.NetworkDevices.AsNoTracking()).Where(d => d.SiteId == site.Id).ToListAsync(ct) : [];
         var usable = await rustDesk.UsableAsync(db, ct);
         Devices = agents
             .Select(a => Customers.DetailsModel.ToRow(a, "", tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, DateTimeOffset.UtcNow, Bastion.Server.Pages.IndexModel.ActsFor(access, site.CustomerId, a, usable.Contains(a.Id)), Maintenances.Count > 0, offline.Current))
+            .Concat(network.Select(d => Customers.DetailsModel.ToRow(d, NetworkDevices.NetworkDeviceLink.For(d, access, tracker))))
             .OrderByDescending(d => d.Online).ThenBy(d => d.Hostname, StringComparer.OrdinalIgnoreCase)
             .ToList();
         CustomerOptions = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersEdit).OrderBy(c => c.Name)
             .Select(c => new CustomerOption(c.Id, c.Name)).ToListAsync(ct);
         if (CustomerOptions.All(c => c.Id != site.CustomerId))
             CustomerOptions = [new CustomerOption(site.CustomerId, CustomerName), .. CustomerOptions];
-        DeviceCount = await db.Agents.CountAsync(a => a.SiteId == site.Id, ct);
+        DeviceCount = await db.Agents.CountAsync(a => a.SiteId == site.Id, ct) + await db.NetworkDevices.CountAsync(d => d.SiteId == site.Id, ct);
     }
 }

@@ -16,7 +16,7 @@ public sealed record StoredScan(NetScanDto Scan, Dictionary<string, DateTimeOffs
 
 /// <summary>Zeile der Seite „Netzwerkscan“.</summary>
 public sealed record ScanRow(string Ip, string? Mac, string? Name, string? Vendor, bool RandomMac, string? Kind, IReadOnlyList<int> Ports,
-    bool Self, bool Gateway, bool New, Guid? AgentId, string? AgentName);
+    bool Self, bool Gateway, bool New, Guid? AgentId, string? AgentName, string DeviceKind = "", Guid? NetworkId = null, string? NetworkName = null);
 
 /// <summary>Netzwerkscans am Gerät (ab 0.65.0): speichern, was der Agent gefunden hat, und um Hersteller, Art und bekannte Geräte ergänzen.</summary>
 public static partial class NetworkScans
@@ -100,7 +100,13 @@ public static partial class NetworkScans
         var byMac = new Dictionary<string, (Guid Id, string Name)>();
         foreach (var a in agents)
             foreach (var mac in MacsOf(a.NetworkJson)) byMac[mac] = (a.Id, a.Hostname);
-        return Rows(stored, byMac, (device.Id, device.Hostname));
+        // Schon als Netzwerkgerät angelegt: gleiche MAC-Adresse oder gleiche IP.
+        var network = customer is null ? [] : await db.NetworkDevices.AsNoTracking().Where(d => d.CustomerId == customer).Select(d => new { d.Id, d.Name, d.Host, d.Ip, d.Mac }).ToListAsync(ct);
+        return Rows(stored, byMac, (device.Id, device.Hostname)).Select(r =>
+        {
+            var own = network.FirstOrDefault(d => d.Mac is not null && d.Mac == r.Mac) ?? network.FirstOrDefault(d => (d.Ip ?? d.Host) == r.Ip && (d.Mac is null || r.Mac is null));
+            return r with { DeviceKind = NetworkDevices.NetworkDeviceKinds.FromScan(r.Kind), NetworkId = own?.Id, NetworkName = own?.Name };
+        }).ToList();
     }
 
     internal static IReadOnlyList<ScanRow> Rows(StoredScan stored, IReadOnlyDictionary<string, (Guid Id, string Name)> byMac, (Guid Id, string Name) self)

@@ -23,10 +23,12 @@ public sealed class ConnectLauncher(AgentActionService actions, AgentToolCatalog
         _ => false,
     };
 
-    /// <summary>Linux und macOS brauchen das Programm schon, bevor der erste Link kommt: Es nimmt ihn entgegen. Ohne Oberfläche lädt der Agent es nicht.</summary>
+    /// <summary>Linux und macOS brauchen das Programm schon, bevor der erste Link kommt: Es nimmt ihn entgegen. Ohne Oberfläche lädt der Agent es nicht.
+    /// Windows zeigt damit ab Agent 0.65.0 die Rückfrage beim Deinstallieren.</summary>
     public static bool NeedsProgramAhead(string? runtimeIdentifier, string? agentVersion)
         => runtimeIdentifier is not null && (runtimeIdentifier.StartsWith("linux-", StringComparison.Ordinal) || runtimeIdentifier.StartsWith("osx-", StringComparison.Ordinal))
-           && AgentFeatures.Supports(agentVersion, AgentFeatures.ConnectUnixMinVersion);
+           && AgentFeatures.Supports(agentVersion, AgentFeatures.ConnectUnixMinVersion)
+           || runtimeIdentifier == "win-x64" && AgentFeatures.Supports(agentVersion, AgentFeatures.UninstallQuestionMinVersion);
 
     /// <summary>Unter Linux und macOS kommt das Angebot schon mit dem Inventar.</summary>
     private async Task OfferToolAsync(Guid agentId, string? platform = "windows")

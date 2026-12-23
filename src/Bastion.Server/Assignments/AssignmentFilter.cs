@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Bastion.Server.NetworkDevices;
 
 namespace Bastion.Server.Assignments;
 
@@ -49,7 +50,8 @@ public static class AssignmentFilter
     public static readonly IReadOnlyList<FilterField> Fields =
     [
         new("name", "Gerätename", FieldKind.Text, "Gerätename"),
-        new("class", "Geräteklasse", FieldKind.Enum, "", ["Mac", "Linux", "Workstation", "Server"]),
+        new("class", "Geräteklasse", FieldKind.Enum, "", ["Mac", "Linux", "Workstation", "Server", NetworkDeviceKinds.Class]),
+        new("category", "Netzwerkgerät-Kategorie", FieldKind.Enum, "", NetworkDeviceKinds.All.Select(k => k.Label).ToArray()),
         new("os", "Betriebssystem", FieldKind.Text, "z. B. Windows Server 2022"),
         new("manufacturer", "Hersteller", FieldKind.Text, "Hersteller"),
         new("model", "Modell", FieldKind.Text, "Modell"),

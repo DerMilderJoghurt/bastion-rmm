@@ -15,7 +15,7 @@
     string? Web(string url) => Bastion.Server.Pages.Customers.DetailsModel.NormalizeUrl(url);
     Microsoft.AspNetCore.Html.IHtmlContent Copy(string value) => new Microsoft.AspNetCore.Html.HtmlString(
         $"<button type=\"button\" class=\"copy-mini\" data-copy=\"{System.Net.WebUtility.HtmlEncode(value)}\" aria-label=\"Kopieren\" data-tip=\"Kopieren\">{Ico("M9 9h11v11H9zM5 15H4V4h11v1")}</button>");
-    var workstations = Model.DeviceCount - Model.ServerCount;
+    var workstations = Model.AgentCount - Model.ServerCount;
 }
 
 <nav class="breadcrumb"><a href="/customers">Kunden</a> / <span>@c.Name</span></nav>
@@ -36,7 +36,7 @@
     </div>
     <div class="device-actions">
         <a class="button secondary" href="/customers">@Html.Raw(Ico("M19 12H5M11 6l-6 6 6 6")) Zurück</a>
-        @if (Model.CanMessage && Model.DeviceCount > 0) { <button type="button" class="button secondary" data-open-dialog="cust-message">@Html.Raw(Ico("M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4")) Nachricht an alle Geräte</button> }
+        @if (Model.CanMessage && Model.AgentCount > 0) { <button type="button" class="button secondary" data-open-dialog="cust-message">@Html.Raw(Ico("M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4")) Nachricht an alle Geräte</button> }
         @if (Model.CanDelete || Model.CanMaintenance || Model.InterfaceDialog is not null)
         {
             <details class="menu">
@@ -84,6 +84,7 @@
                 <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
                     <input type="search" placeholder="Geräte suchen" data-st-search aria-label="Suchen" /></label>
                 <span class="remote-spacer"></span>
+                @if (Model.CanAddNetwork) { <button type="button" class="button secondary small" data-network-device="@Json(new { customer = c.Id })">@Html.Raw(Ico("M12 5v14M5 12h14")) Netzwerkgerät</button> }
                 <a class="button secondary small" href="/?customer=@c.Id">@Html.Raw(Ico("M3 4h18v12H3zM8 20h8M12 16v4")) In der Geräteliste öffnen</a>
             </div>
             <partial name="_CustomerDevices" model="Model.Devices" view-data='new ViewDataDictionary(ViewData) { ["ShowSite"] = true }' />
@@ -138,7 +139,7 @@
                     <dl class="facts right">
                         <dt>Standorte</dt><dd>@Model.Sites.Count</dd>
                         <dt>Geräte</dt><dd>@Model.DeviceCount</dd>
-                        <dt>Geräteklassen</dt><dd>@workstations Workstations / @Model.ServerCount Server</dd>
+                        <dt>Geräteklassen</dt><dd>@workstations Workstations / @Model.ServerCount Server@(Model.NetworkCount > 0 ? $" / {Model.NetworkCount} Netzwerkgeräte" : "")</dd>
                         <dt>Ansprechpartner</dt><dd>@Model.ContactCount</dd>
                         <dt>Angelegt</dt><dd>@c.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy")</dd>
                         <dt>Zuletzt geändert</dt><dd>@Local(c.UpdatedUtc)</dd>
@@ -297,6 +298,7 @@
             {
                 var n = Model.SiteDeviceCounts.GetValueOrDefault(s.Id);
                 var srv = s.Devices.Count(d => d.Class == "Server");
+                var net = s.Devices.Count(d => d.Net is not null);
                 <div class="site-block" data-site-block="@s.Id">
                     <div class="site-actions">
                         <a class="icon-button" href="/sites/@s.Id" data-tip="Standort öffnen" aria-label="Standort öffnen">@Html.Raw(Ico("M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"))</a>
@@ -334,7 +336,7 @@
                             <span class="site-text">
                                 <span class="site-name">@s.Name @if (s.Headquarters) { <span class="badge brand">Hauptsitz</span> } @if (s.Maintenance) { <span class="status maint" data-tip="@(s.MaintenanceNote ?? "Der ganze Standort ist in Wartung")">Wartung</span> }</span>
                                 <span class="muted">@(s.Address.Length > 0 ? s.Address : "Keine Anschrift hinterlegt.")</span>
-                                <span class="muted fine">@n @(n == 1 ? "Gerät" : "Geräte")@(Model.CanSeeDevices && n > 0 ? $" · {srv} Server / {s.Devices.Count - srv} Workstations" : "")</span>
+                                <span class="muted fine">@n @(n == 1 ? "Gerät" : "Geräte")@(Model.CanSeeDevices && n > 0 ? $" · {srv} Server / {s.Devices.Count - srv - net} Workstations{(net > 0 ? $" / {net} Netzwerkgeräte" : "")}" : "")</span>
                             </span>
                         </summary>
                         @if (Model.CanSeeDevices)
@@ -474,13 +476,13 @@
         else { <partial name="_WindowsUpdates" model="Model" /> }
         break;
 }
-@if (Model.CanMessage && Model.DeviceCount > 0)
+@if (Model.CanMessage && Model.AgentCount > 0)
 {
-    var onlineCount = Model.DeviceCount - Model.OfflineCount;
+    var onlineCount = Model.AgentCount - Model.AgentsOffline;
     <dialog class="modal" id="cust-message" aria-labelledby="cust-message-title">
         <form method="post" asp-page-handler="MessageAll" asp-route-id="@c.Id" class="modal-body">
             <div class="modal-head"><h2 id="cust-message-title">Nachricht an alle Geräte</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
-            <p>Erscheint bei allen angemeldeten Benutzern. Gerade online: @onlineCount von @Model.DeviceCount Geräten. Geräte, die offline sind, bekommen die Nachricht nicht.</p>
+            <p>Erscheint bei allen angemeldeten Benutzern. Gerade online: @onlineCount von @Model.AgentCount Geräten. Geräte, die offline sind, bekommen die Nachricht nicht.</p>
             <input type="hidden" name="tab" value="@Model.Tab" />
             <div class="form-row">
                 <label class="field">Standort <select name="siteId"><option value="">Alle Standorte</option>@foreach (var s in Model.Sites) { <option value="@s.Id">@s.Name</option> }</select></label>

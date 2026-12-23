@@ -30,6 +30,7 @@ public sealed partial class IndexModel(
     AgentActionService actions,
     AgentReleases releases,
     AgentUpdateOffers offers,
+    NetworkDevices.NetworkDeviceService networkDevices,
     IHubContext<AgentHub, IAgentHubClient> hub) : PageModel
 {
     public const int MaxBulk = 500;
@@ -42,7 +43,7 @@ public sealed partial class IndexModel(
         Guid Id, string Name, IReadOnlyList<string> Tags, string? Customer, Guid? CustomerId, string? Site, Guid? SiteId,
         string? User, string? Class, bool Online, bool Maintenance, bool Removing, string Os, string? Ip, string? PublicIp,
         string Agent, bool Outdated, int Problems, DateTimeOffset? Seen, int? Updates = null,
-        string Platform = "", IReadOnlyList<string>? Acts = null, IReadOnlyDictionary<string, string>? X = null, DeviceState? State = null);
+        string Platform = "", IReadOnlyList<string>? Acts = null, IReadOnlyDictionary<string, string>? X = null, DeviceState? State = null, NetworkDevices.NetworkDeviceLink? Net = null);
 
     /// <summary>Aktionen im Rechtsklickmenü und das Recht dafür (pro Kunde geprüft).</summary>
     private static readonly (string Key, string Permission)[] RowActions =
@@ -136,21 +137,25 @@ public sealed partial class IndexModel(
         };
 
         var query = UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView);
+        var network = NetworkDevices.NetworkDeviceService.Filter(NetworkDevices.NetworkDeviceLink.WithDetails(db.NetworkDevices.AsNoTracking()), access);
         if (site == "none")
         {
             query = query.Where(a => a.SiteId == null);
+            network = network.Where(d => false);
             Filter = "none";
             FilterLabel = "Nicht zugeordnet";
         }
         else if (Guid.TryParse(site, out var siteId))
         {
             query = query.Where(a => a.SiteId == siteId);
+            network = network.Where(d => d.SiteId == siteId);
             Filter = $"s:{siteId}";
             FilterLabel = sitesById.TryGetValue(siteId, out var s) ? s.Label : "Unbekannter Standort";
         }
         else if (customer is { } customerId)
         {
             query = query.Where(a => a.Site != null && a.Site.CustomerId == customerId);
+            network = network.Where(d => d.CustomerId == customerId);
             Filter = $"c:{customerId}";
             FilterLabel = SiteOptions.FirstOrDefault(s => s.CustomerId == customerId)?.CustomerName
                           ?? await db.Customers.Where(c => c.Id == customerId).Select(c => c.Name).FirstOrDefaultAsync(ct)
@@ -158,7 +163,8 @@ public sealed partial class IndexModel(
         }
 
         var agents = await query.ToListAsync(ct);
-        var extras = await ExtraColumns.LoadAsync(db, agents, ct);
+        var withoutAgent = await network.ToListAsync(ct);
+        var extras = await ExtraColumns.LoadAsync(db, agents, ct, withoutAgent);
         CustomColumns = extras.Catalog;
         var now = DateTimeOffset.UtcNow;
         var cutoff = now - options.Value.OfflineAfter;
@@ -180,6 +186,7 @@ public sealed partial class IndexModel(
                     extras.Values(a, s?.CustomerId),
                     DeviceState.For(a, online, maintenance, now, offline.Current));
             })
+            .Concat(withoutAgent.Select(d => NetworkRow(d, access, extras)))
             .OrderByDescending(d => d.Online).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
@@ -259,8 +266,14 @@ public sealed partial class IndexModel(
         var access = await userAccess.GetAsync(ct);
         var agents = await db.Agents.Include(a => a.Site).Where(a => idList.Contains(a.Id)).ToListAsync(ct);
         var allowed = agents.Where(a => access.Has(Permissions.DevicesView, a.Site?.CustomerId) && access.Has(permission, a.Site?.CustomerId)).ToList();
-        var skipped = idList.Count - allowed.Count;
-        if (allowed.Count == 0) return Result(false, "Für die markierten Geräte fehlt das Recht.");
+        // Netzwerkgeräte haben keinen Agent: Nur Tags, Verschieben und Entfernen gelten auch für sie.
+        var found = await db.NetworkDevices.Where(d => idList.Contains(d.Id)).ToListAsync(ct);
+        var forNetwork = op is "tags" or "site" or "remove";
+        var network = found.Where(d => forNetwork && access.Has(Permissions.DevicesView, d.CustomerId) && access.Has(op == "remove" ? Permissions.DevicesRemove : permission, d.CustomerId)).ToList();
+        var noAgent = forNetwork ? 0 : found.Count;
+        var skipped = idList.Count - allowed.Count - network.Count - noAgent;
+        if (noAgent > 0 && allowed.Count == 0 && skipped == 0) return Result(false, "Das geht nur bei Geräten mit Agent.");
+        if (allowed.Count == 0 && network.Count == 0) return Result(false, "Für die markierten Geräte fehlt das Recht.");
         var user = User.Identity?.Name ?? "unbekannt";
         int done = 0, failed = 0;
         string what;
@@ -288,24 +301,22 @@ public sealed partial class IndexModel(
                 var plus = Devices_ParseTags(add).ToList();
                 var minus = Devices_ParseTags(remove).ToList();
                 if (plus.Count == 0 && minus.Count == 0) return Result(false, "Keine Tags angegeben.");
-                foreach (var a in allowed)
-                {
-                    var list = a.Tags.Where(t => !minus.Contains(t, StringComparer.OrdinalIgnoreCase)).ToList();
-                    foreach (var t in plus)
-                        if (list.Count < Pages.Devices.DetailsModel.MaxTags && !list.Contains(t, StringComparer.OrdinalIgnoreCase)) list.Add(t);
-                    a.Tags = list;
-                }
+                foreach (var a in allowed) a.Tags = MergeTags(a.Tags, plus, minus);
                 await db.SaveChangesAsync(ct);
                 foreach (var a in allowed)
-                    await audit.WriteAsync("device.tags", a, string.Join(", ", plus.Select(t => "+" + t).Concat(minus.Select(t => "−" + t))), ct);
-                done = allowed.Count;
+                    await audit.WriteAsync("device.tags", a, TagChange(plus, minus), ct);
+                await BulkNetworkAsync(op, network, plus, minus, null, null, "", ct);
+                done = allowed.Count + network.Count;
                 what = "Tags geändert";
                 break;
             }
             case "site":
             {
                 Guid? siteId = site is null or "" or "none" ? null : Guid.TryParse(site, out var g) ? g : throw new BadHttpRequestException("site");
-                if (siteId is null && customer is { } cid)
+                var chosenSite = siteId;
+                if (siteId is null && customer is null && network.Count > 0) return Result(false, NoCustomer);
+                // Netzwerkgeräte dürfen auch ohne Standort beim Kunden stehen.
+                if (siteId is null && customer is { } cid && allowed.Count > 0)
                 {
                     // Ohne Ziel-Standort landet das Gerät am Hauptsitz des Kunden.
                     siteId = await DefaultSiteAsync(db, cid, ct);
@@ -313,7 +324,10 @@ public sealed partial class IndexModel(
                 }
                 var target = siteId is { } sid ? await db.Sites.AsNoTracking().Include(s => s.Customer).FirstOrDefaultAsync(s => s.Id == sid, ct) : null;
                 if (siteId is not null && target is null) return Result(false, "Standort nicht gefunden.");
-                if (!access.Has(Permissions.DevicesEdit, target?.CustomerId)) return Result(false, "Für den Ziel-Standort fehlt das Recht.");
+                var owner = target?.CustomerId ?? customer;
+                if (!access.Has(Permissions.DevicesEdit, owner)) return Result(false, "Für den Ziel-Standort fehlt das Recht.");
+                var ownerName = target?.Customer?.Name ?? (owner is { } o ? await db.Customers.Where(c => c.Id == o).Select(c => c.Name).FirstOrDefaultAsync(ct) : null);
+                if (owner is not null && ownerName is null) return Result(false, "Kunde nicht gefunden.");
                 foreach (var a in allowed) a.SiteId = siteId;
                 await db.SaveChangesAsync(ct);
                 var moved = allowed.Select(a => a.Id).ToList();
@@ -321,8 +335,9 @@ public sealed partial class IndexModel(
                 await rustDesk.PushAsync(db, db.Agents.Where(a => moved.Contains(a.Id)), ct);
                 foreach (var a in allowed)
                     await audit.WriteAsync("device.site", a, target is null ? "nicht zugeordnet" : $"{target.Customer?.Name} · {target.Name}", ct);
-                done = allowed.Count;
-                what = target is null ? "nicht mehr zugeordnet" : $"nach {target.Customer?.Name} · {target.Name} verschoben";
+                await BulkNetworkAsync(op, network, [], [], owner, chosenSite, chosenSite is null ? $"{ownerName}" : $"{ownerName} · {target?.Name}", ct);
+                done = allowed.Count + network.Count;
+                what = target is not null ? $"nach {ownerName} · {target.Name} verschoben" : ownerName is not null ? $"zu {ownerName} verschoben" : "nicht mehr zugeordnet";
                 break;
             }
             case "remove":
@@ -348,7 +363,9 @@ public sealed partial class IndexModel(
                     }
                     done++;
                 }
-                what = uninstall ? "zum Deinstallieren vorgemerkt" : "entfernt";
+                await BulkNetworkAsync("remove", network, [], [], null, null, "", ct);
+                done += network.Count;
+                what = !uninstall || allowed.Count == 0 ? "entfernt" : network.Count == 0 ? "zum Deinstallieren vorgemerkt" : "entfernt oder zum Deinstallieren vorgemerkt";
                 break;
             }
             case "inventory" or "agentupdate":
@@ -418,6 +435,7 @@ public sealed partial class IndexModel(
             _ => $"{n} {what}.",
         };
         if (failed > 0) msg += $" {failed} {(op switch { "agentupdate" => "offline oder schon aktuell", "rdinstall" => "übersprungen, weil RustDesk dort schon da, aus oder nicht möglich ist", "rdremove" => "ohne RustDesk von Bastion übersprungen", _ => "offline" })}.";
+        if (noAgent > 0) msg += $" {noAgent} ohne Agent übersprungen.";
         if (skipped > 0) msg += $" {skipped} ohne Recht übersprungen.";
         return Result(done > 0, msg);
     }

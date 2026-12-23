@@ -19,7 +19,7 @@ func allViews() map[string]View {
 	return map[string]View{
 		"start": startView(s, ""), "update": startView(s, "0.9.0"), "repair": startView(s, version),
 		"progress": progressView(appName+" wird installiert", .6, "Links werden eingerichtet"), "installed": installedView(s),
-		"remove": removeView(), "removed": removedView(), "error": errorView("Verbindung nicht möglich", errors.New(strings.Repeat("Ein langer Grund. ", 12))),
+		"remove": removeView(), "removed": removedView(), "agent-remove": agentRemoveView(), "error": errorView("Verbindung nicht möglich", errors.New(strings.Repeat("Ein langer Grund. ", 12))),
 		"ask":  Question{"technik", "VPN ins Agent-Netzwerk", "SRV-01"}.view(),
 		"long": Question{strings.Repeat("x", 90), "RDP", strings.Repeat("LANGER-NAME-", 9)}.view(),
 	}
@@ -68,6 +68,12 @@ func TestQuestionNeedsAUser(t *testing.T) {
 	// Ohne Hinsehen mit Eingabe oder Esc bestätigt niemand.
 	if v := (Question{User: "x"}).view(); v.Buttons[v.Focus].Primary || v.Buttons[v.Cancel].Primary {
 		t.Fatal("Vorgabe muss „Nicht erlauben“ sein")
+	}
+}
+
+func TestRemovingTheAgentNeedsAClick(t *testing.T) {
+	if v := agentRemoveView(); v.Buttons[v.Focus].Primary || v.Buttons[v.Cancel].Primary || !v.Buttons[1].Primary {
+		t.Fatal("Vorgabe muss „Abbrechen“ sein")
 	}
 }
 

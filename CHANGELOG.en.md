@@ -3,6 +3,60 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.67.0] - 2026-12-23
+
+Agent version: 0.65.0, Bastion Connect: 1.7.0
+
+### Added
+- **Tab, window or overlay**: under "Mein Konto" (my account) you choose separately where remote control, shells, files, event viewer, registry editor, network scan and "URL im Agentennetz" (URL in the agent network) open. Without a choice they keep opening in their own window.
+- **Overlay**: a window floating on the page. You can move, resize and maximise it or move it to its own tab, and several can be open at once. It stays open and connected while you click through Bastion. The browser remembers size and position. Bastion asks before the browser tab is closed.
+- **"In eigenem Tab öffnen"** (open in its own tab) is now also in the bar of shell, files, event viewer, registry editor and network scan. The folder, log or key you had open stays selected, for the shell a new one starts.
+- **Delete and duplicate an assignment**: both now also work on the page of the assignment. The copy opens right away and starts inactive. Before deleting, Bastion shows which rules and settings use the assignment. As long as there are any, it cannot be deleted.
+- **Referencing rules**: on the page of an assignment, "Wird verwendet in" (used in) lists every rule that uses it through "Mitglied von Regel" (member of rule) or "Name der Zuweisung" (name of the assignment), each as a link. Below it, "Verwendet selbst" (uses itself) lists the rules this assignment asks for in its own filter.
+- **Recognise a device after reinstalling**: if the agent is uninstalled on the device and installed again later, the device gets its previous entry back, with notes, tags, custom fields and history. This applies to uninstalls from agent 0.65.0 on, as long as the device is still in Bastion. If the token belongs to another site of the same customer, the device moves there.
+- **"Gab es dieses Gerät schon?"** (did this device exist before?): after reinstalling the operating system, or if an older agent was removed, the device page suggests matching old entries of the same customer, found by serial number, MAC address or name. "Übernehmen" (take over) continues the old entry, "Anderes Gerät" (different device) keeps both apart. This needs the permissions to edit and to remove devices.
+- **Confirmation before uninstalling**: removing the agent from the Windows app list now asks first, in a window that looks like Bastion Connect. "Gerät entfernen" (remove device) in Bastion and the scripts still run without a question. If Bastion Connect 1.7.0 is missing on the device, Windows asks with a plain dialog.
+
+### Changed
+- Uninstalling on the device leaves one file with the old credentials behind, readable only by administrators and the system. Only a device that has it gets its entry back automatically, an installation token alone is not enough. A device that is still connected is never taken over. "Gerät entfernen" (remove device) in Bastion leaves nothing behind.
+
+### Fixed
+- **"URL im Agentennetz"** (URL in the agent network) now shows the content area of the FRITZ!Box with its styling. The box loads its styles from an address without a protocol, and with Bastion behind HTTPS this request went to the wrong target.
+- An assignment could be deleted although another one used it through "Name der Zuweisung" (name of the assignment). With negated conditions the other one then matched more devices.
+- "Verwendung" (usage) in the list of assignments did not count references from other rules.
+- "Wird verwendet in" (used in) and "Betroffene Geräte" (affected devices) show the new state right after saving.
+- Under "Geräte am Router" (devices at the router) the router itself no longer has a "Sperren" (block) button, and the server refuses to block it.
+- The "Bastion RMM Agent" had no icon in the Windows app list. Installed agents get it with the update.
+
+## [0.66.0] - 2026-12-23
+
+Agent version: 0.64.0, Bastion Connect: 1.6.1
+
+### Added
+- **Network devices without an agent**: add switches, NAS, printers, firewalls and other devices with "Netzwerkgerät hinzufügen" (add network device) in the device list. A device with an agent at the same customer monitors them via ping, SNMP or TR-064 and needs agent 0.62.0 for it.
+- **SNMP** versions v1, v2c and v3 with system information, interfaces and a history of the network traffic for up to 30 days. New devices with v3 use SHA-256 and AES-128, older methods can be chosen and come with a warning.
+- **TR-064 for FRITZ!Box and similar routers**: model, version, internet connection, public IP and the devices in the network. If the interface is not at the usual port, Bastion asks the router for it.
+- **Control routers via TR-064** on the page of the network device: restart, reconnect the internet, switch the Wi-Fi and change port forwardings. With a FRITZ!Box also the guest Wi-Fi, waking devices in the network, blocking and allowing their internet access, searching for and installing updates, switching FRITZ!DECT sockets and saving the settings as a file. Bastion only offers what the router itself reports as a function.
+- **Port forwardings with target and range**: choose the target from the devices at the router or enter its IP address. Ranges like 5000-5010 work too, up to 64 ports at once. TR-064 only knows single ports, so the router gets one entry for each. Bastion shows the range as one row and removes it as a whole. Ranges need agent 0.64.0.
+- **Port forwardings with a FRITZ!Box**: according to AVM it only accepts them from the device they are for. If the target runs an agent, Bastion therefore adds them through that agent. It receives the router's credentials for this and does not store them.
+- **Confirmation at the FRITZ!Box**: if it asks for a key press or a phone call, Bastion shows what to do on site and then continues by itself.
+- **Permission "Router steuern"** (control routers): after the update only full access includes it. Every action is listed in the activity feed. The monitoring device needs agent 0.63.0 for it.
+- **"Verbindung testen"** (test connection) in the dialog shows before saving whether ping, SNMP and TR-064 work, and what is wrong if they do not.
+- **Open the web interface** via the VPN or as "URL im Agentennetz" (URL in the agent's network), also from the context menu.
+- **"Übernehmen"** (adopt) in the network scan adds a found device with the dialog already filled in. The column "In Bastion" shows what is already there: "Mit Agent" (with agent), "Netzwerkgerät" (network device) or "Nein" (no).
+- **Class "Netzwerkgerät"** (network device) in the device list and in assignments, plus the network device category as a condition. There are 25 categories to choose from, among them router, modem, phone system, video recorder (NVR), virtualization host and smart home. Tags, custom fields and notes work here too. Customer and site pages count these devices.
+- **Remote control in a tab**: "In eigenem Tab öffnen" (open in its own tab) in the bar moves the remote control from its window to a browser tab.
+- **"URL im Agentennetz" (URL in the agent network) in a tab**: "In eigenem Tab öffnen" (open in its own tab) closes the window while the tunnel stays open. Open tunnels are listed the next time you use it on the device and can be ended there. Without use they close after 15 minutes.
+- **Hint about a new Bastion Connect**: if an older version is installed on your PC, the top bar says so, with both versions and the download. Bastion knows the installed version once you have connected from there. PCs with an agent update themselves and show nothing.
+- **"Agent deinstalliert"** (agent uninstalled): if somebody removes the agent at the device itself, via the control panel or with the script, the device shows this with the time instead of "Offline". Servers then raise no warning and no fault.
+
+### Fixed
+- Removing a device in Bastion aborted the uninstallation at the device if the agent there had never been updated.
+- The description of the switch "Namen beim Kunden nachschlagen (DNS)" (look up names at the customer) in the "VPN" menu stayed when the mouse moved up and covered the entries above. Hints now disappear everywhere as soon as the mouse leaves the element, also after a click or a closed dialog.
+- **"URL im Agentennetz öffnen"** (open URL in the agent network) often showed only a blank page for interfaces with many files, for example a Synology NAS. When the browser requests very many files at once, they now wait instead of failing. No new agent is needed for this.
+- **"URL im Agentennetz öffnen"** stayed at the loading symbol with some devices, for example DrayTek modems, because Bastion also treated plain data like a web page and changed it. The interfaces can now also read new cookies and custom headers of the device and start background scripts (workers).
+- **"URL im Agentennetz öffnen"** shows pages that are loaded later with their styling. Interfaces like that of the FRITZ!Box check which stylesheets are already loaded and saw other addresses than expected.
+
 ## [0.65.0] - 2026-12-23
 
 Agent version: 0.61.3, Bastion Connect: 1.6.1

@@ -21,6 +21,7 @@ var version = strings.TrimSpace(versionFile)
 
 const (
 	appName     = "Bastion Connect"
+	agentName   = "Bastion RMM Agent"
 	adapterName = "Bastion VPN"
 	urlScheme   = "bastion-connect"
 )

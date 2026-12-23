@@ -12,7 +12,10 @@
         <span class="badge">Ereignisanzeige</span>
         <span class="status" data-events-state>Lade …</span>
         <span class="remote-spacer"></span>
-        <button type="button" class="button danger" data-tool-close>Schließen</button>
+        <button type="button" class="icon-button" data-tool-tab data-tip="In eigenem Tab öffnen" aria-label="In eigenem Tab öffnen" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
+        </button>
+        <button type="button" class="button danger" data-tool-close data-overlay-close>Schließen</button>
     </div>
     @if (!Model.Windows)
     {

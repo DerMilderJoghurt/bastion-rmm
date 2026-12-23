@@ -14,6 +14,7 @@
         <p class="summary" data-dev-summary>@Model.Devices.Count(d => d.Online) von @Model.Devices.Count online@(Model.FilterLabel is null ? "" : $" · {Model.FilterLabel}")</p>
     </div>
     <div class="head-actions">
+        @if (Model.Can["edit"]) { <button type="button" class="button secondary" data-network-device="@Model.NetworkDefaults">@Html.Raw(Ico("M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4")) Netzwerkgerät hinzufügen</button> }
         <button type="button" class="button ghost" data-dev-reset>@Html.Raw(Ico("M3 5h18l-7 8v6l-4 2v-8zM16 3l5 5M21 3l-5 5")) Filter zurücksetzen</button>
         <details class="menu" data-dev-views>
             <summary class="button secondary">@Html.Raw(Ico("M6 3h12v18l-6-4-6 4z")) Vorlagen <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
@@ -45,6 +46,7 @@
         <button type="button" class="chip active" data-tile-chip hidden data-tip="Auswahl aus dem Cockpit, Klick hebt sie auf"><span data-tile-name></span> <span data-tile-count></span> ✕</button>
         <button type="button" class="chip" data-quick="workstation">Nur Workstations <span data-count></span></button>
         <button type="button" class="chip" data-quick="server">Nur Server <span data-count></span></button>
+        <button type="button" class="chip" data-quick="network" hidden>Nur Netzwerkgeräte <span data-count></span></button>
         <button type="button" class="chip" data-quick="online">Nur Online <span data-count></span></button>
         <button type="button" class="chip" data-quick="fault" data-tip="Server, die ohne Ankündigung nicht mehr erreichbar sind">Störung <span data-count></span></button>
         <button type="button" class="chip" data-quick="warning" hidden>Warnung <span data-count></span></button>
@@ -168,7 +170,7 @@
         {
             <label class="check"><input type="checkbox" name="uninstall" value="true" checked /> Agent auf den Geräten deinstallieren</label>
         }
-        <p class="fine muted">Ohne Deinstallation bleibt der Agent installiert und meldet sich neu an, solange er läuft.</p>
+        <p class="fine muted">Ohne Deinstallation bleibt der Agent installiert und meldet sich neu an, solange er läuft. Netzwerkgeräte haben keinen Agent und werden nur aus Bastion entfernt.</p>
         <label class="confirm">Zum Bestätigen „@Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord“ eintippen
             <input name="confirm" autocomplete="off" spellcheck="false" placeholder="@Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord" data-confirm-word="@Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord" />
         </label>

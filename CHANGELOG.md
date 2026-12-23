@@ -3,6 +3,60 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.67.0] - 2026-12-23
+
+Agent-Version: 0.65.0, Bastion Connect: 1.7.0
+
+### Neu
+- **Tab, Fenster oder Overlay**: Unter „Mein Konto“ stellst du getrennt ein, wo Fernwartung, Shells, Dateien, Ereignisanzeige, Registrierungs-Editor, Netzwerkscan und „URL im Agentennetz“ aufgehen. Ohne Auswahl bleibt es beim eigenen Fenster.
+- **Overlay**: ein Fenster, das auf der Seite schwebt. Es lässt sich verschieben, in der Größe ändern, maximieren und in einen eigenen Tab umziehen, mehrere gehen gleichzeitig. Klickst du in Bastion weiter, bleibt es offen und die Verbindung bestehen. Größe und Platz merkt sich der Browser. Beim Schließen des Browser-Tabs fragt Bastion vorher nach.
+- **„In eigenem Tab öffnen“** steht jetzt auch in der Leiste von Shell, Dateien, Ereignisanzeige, Registrierungs-Editor und Netzwerkscan. Ordner, Protokoll und Schlüssel bleiben dabei gewählt, bei der Shell startet eine neue.
+- **Zuweisung löschen und duplizieren**: Beides geht jetzt auch auf der Seite der Zuweisung. Die Kopie öffnet sich gleich und ist zuerst inaktiv. Vor dem Löschen zeigt Bastion, welche Regeln und Einstellungen die Zuweisung verwenden. Solange es welche gibt, lässt sie sich nicht löschen.
+- **Referenzierende Regeln**: „Wird verwendet in“ listet auf der Seite der Zuweisung alle Regeln, die sie über „Mitglied von Regel“ oder „Name der Zuweisung“ verwenden, jede als Link. Darunter steht unter „Verwendet selbst“, nach welchen Regeln diese Zuweisung in ihrem Filter fragt.
+- **Gerät nach Neuinstallation wiedererkennen**: Wird der Agent am Gerät deinstalliert und später neu installiert, bekommt das Gerät seinen bisherigen Eintrag zurück, mit Notizen, Tags, eigenen Feldern und Verlauf. Das gilt für Deinstallationen ab Agent 0.65.0, solange das Gerät noch in Bastion steht. Nennt das Token einen anderen Standort beim selben Kunden, zieht das Gerät dorthin um.
+- **„Gab es dieses Gerät schon?“**: Nach einer Neuinstallation des Betriebssystems oder wenn ein älterer Agent entfernt wurde, schlägt die Geräteseite passende alte Einträge beim selben Kunden vor, erkannt an Seriennummer, MAC-Adresse oder Name. Mit „Übernehmen“ führt das Gerät den alten Eintrag weiter, mit „Anderes Gerät“ bleiben beide getrennt. Dafür braucht es die Rechte zum Bearbeiten und Entfernen von Geräten.
+- **Rückfrage beim Deinstallieren**: Wer den Agent über die Programmliste von Windows entfernt, bestätigt das vorher in einem Fenster im Aussehen von Bastion Connect. „Gerät entfernen“ in Bastion und die Skripte laufen weiter ohne Rückfrage. Fehlt Bastion Connect 1.7.0 auf dem Gerät, fragt Windows mit einem einfachen Fenster.
+
+### Geändert
+- Beim Deinstallieren am Gerät bleibt eine Datei mit den alten Zugangsdaten zurück, lesbar nur für Administratoren und das System. Nur wer sie hat, bekommt den Eintrag von selbst zurück, ein Installationstoken allein genügt nicht. Ein Gerät, das noch verbunden ist, wird nie übernommen. Bei „Gerät entfernen“ in Bastion bleibt nichts zurück.
+
+### Behoben
+- **„URL im Agentennetz“** zeigt den Inhaltsbereich der FRITZ!Box jetzt mit Gestaltung. Die Box lädt ihre Stile über eine Adresse ohne Protokoll, und bei Bastion hinter HTTPS ging diese Anfrage an das falsche Ziel.
+- Eine Zuweisung ließ sich löschen, obwohl eine andere sie über „Name der Zuweisung“ verwendete. Bei verneinten Bedingungen traf die andere danach mehr Geräte.
+- „Verwendung“ in der Liste der Zuweisungen zählte Verweise aus anderen Regeln nicht mit.
+- „Wird verwendet in“ und „Betroffene Geräte“ zeigen nach dem Speichern sofort den neuen Stand.
+- Unter „Geräte am Router“ steht beim Router selbst kein Knopf „Sperren“ mehr, und der Server lehnt diese Sperre ab.
+- In der Programmliste von Windows fehlte das Symbol beim „Bastion RMM Agent“. Installierte Agents bekommen es mit dem Update.
+
+## [0.66.0] - 2026-12-23
+
+Agent-Version: 0.64.0, Bastion Connect: 1.6.1
+
+### Neu
+- **Netzwerkgeräte ohne Agent**: Switches, NAS, Drucker, Firewalls und andere Geräte legst du mit „Netzwerkgerät hinzufügen“ in der Geräteliste an. Ein Gerät mit Agent beim selben Kunden überwacht sie per Ping, SNMP oder TR-064 und braucht dafür Agent 0.62.0.
+- **SNMP** in den Versionen v1, v2c und v3 mit Systeminformationen, Schnittstellen und einem Verlauf des Netzwerkverkehrs über bis zu 30 Tage. Neue Geräte mit v3 nutzen SHA-256 und AES-128, ältere Verfahren sind mit Hinweis wählbar.
+- **TR-064 für FRITZ!Box und ähnliche Router**: Modell, Version, Internetverbindung, öffentliche IP und die Geräte im Netz. Liegt die Schnittstelle nicht am üblichen Port, fragt Bastion den Router danach.
+- **Router über TR-064 steuern**, auf der Seite des Netzwerkgeräts: neu starten, Internet neu verbinden, WLAN schalten und Portfreigaben ändern. Bei der FRITZ!Box dazu Gast-WLAN, Geräte im Netz wecken, ihr Internet sperren und freigeben, Updates suchen und installieren, FRITZ!DECT-Steckdosen schalten und die Einstellungen als Datei sichern. Angeboten wird nur, was der Router selbst als Funktion meldet.
+- **Portfreigaben mit Ziel und Bereich**: Das Ziel wählst du aus den Geräten am Router oder gibst seine IP-Adresse ein. Bereiche wie 5000-5010 gehen auch, höchstens 64 Ports auf einmal. TR-064 kennt nur einzelne Ports, darum bekommt der Router für jeden einen Eintrag. In Bastion steht der Bereich als eine Zeile und lässt sich zusammen entfernen. Bereiche brauchen Agent 0.64.0.
+- **Portfreigaben bei der FRITZ!Box**: Sie nimmt Freigaben laut AVM nur von dem Gerät an, für das sie gelten. Läuft auf dem Ziel ein Agent, trägt Bastion sie deshalb über ihn ein. Er bekommt dafür die Zugangsdaten des Routers und speichert sie nicht.
+- **Bestätigung an der FRITZ!Box**: Verlangt sie einen Tastendruck oder einen Anruf, zeigt Bastion, was vor Ort zu tun ist, und macht danach von selbst weiter.
+- **Recht „Router steuern“**: Nach dem Update hat es nur der Vollzugriff. Jede Aktion steht im Activity Feed. Zum Steuern braucht das überwachende Gerät Agent 0.63.0.
+- **„Verbindung testen“** im Dialog zeigt vor dem Speichern, ob Ping, SNMP und TR-064 gehen und woran es sonst liegt.
+- **Weboberfläche öffnen** über das VPN oder als „URL im Agentennetz“, auch per Rechtsklick.
+- **„Übernehmen“ im Netzwerkscan** legt ein gefundenes Gerät mit ausgefülltem Dialog an. Die Spalte „In Bastion“ zeigt, was schon da ist: „Mit Agent“, „Netzwerkgerät“ oder „Nein“.
+- **Klasse „Netzwerkgerät“** in Geräteliste und Zuweisungen, dazu die Netzwerkgerät-Kategorie als Bedingung. Zur Wahl stehen 25 Kategorien, darunter Router, Modem, Telefonanlage, Videorekorder (NVR), Virtualisierungs-Host und Smart Home. Tags, eigene Felder und Notizen gehen auch hier. Kunden- und Standortseiten zählen sie mit.
+- **Fernwartung in einem Tab**: Mit „In eigenem Tab öffnen“ in der Leiste zieht die Fernwartung aus ihrem Fenster in einen Browser-Tab um.
+- **„URL im Agentennetz“ in einem Tab**: Mit „In eigenem Tab öffnen“ schließt sich das Fenster, der Tunnel bleibt offen. Offene Tunnel stehen beim nächsten Öffnen am Gerät und lassen sich dort beenden, ohne Nutzung schließen sie nach 15 Minuten.
+- **Hinweis auf ein neues Bastion Connect**: Ist auf deinem PC eine ältere Version installiert, steht das oben in der Leiste, mit beiden Versionen und dem Download. Bastion kennt die installierte Version, sobald du dich von dort einmal verbunden hast. PCs mit Agent aktualisieren sich selbst und zeigen nichts an.
+- **„Agent deinstalliert“**: Entfernt jemand den Agent am Gerät selbst, über die Systemsteuerung oder mit dem Skript, steht das mit Uhrzeit am Gerät statt „Offline“. Bei Servern gibt es dann keine Warnung und keine Störung.
+
+### Behoben
+- Beim Entfernen eines Geräts in Bastion brach die Deinstallation am Gerät ab, wenn der Agent dort noch nie aktualisiert worden war.
+- Die Beschreibung am Schalter „Namen beim Kunden nachschlagen (DNS)“ im Menü „VPN“ blieb stehen, wenn die Maus nach oben wanderte, und verdeckte die Einträge darüber. Hinweise verschwinden jetzt überall, sobald die Maus das Element verlässt, auch nach einem Klick oder einem geschlossenen Dialog.
+- **„URL im Agentennetz öffnen“** zeigte bei Oberflächen mit vielen Dateien, zum Beispiel einem Synology-NAS, oft nur eine weiße Seite. Fordert der Browser sehr viele Dateien auf einmal an, warten sie jetzt, statt mit einem Fehler zu enden. Ein neuer Agent ist dafür nicht nötig.
+- **„URL im Agentennetz öffnen“** blieb bei manchen Geräten, zum Beispiel DrayTek-Modems, am Ladesymbol stehen, weil Bastion auch reine Daten wie eine Webseite behandelt und damit verändert hat. Außerdem können die Oberflächen jetzt neue Cookies und eigene Kopfzeilen des Geräts lesen und Hintergrundskripte (Worker) starten.
+- **„URL im Agentennetz öffnen“** zeigt nachgeladene Seiten mit ihrer Gestaltung an. Oberflächen wie die der FRITZ!Box prüfen, welche Stylesheets schon geladen sind, und sahen dabei bisher andere Adressen als erwartet.
+
 ## [0.65.0] - 2026-12-23
 
 Agent-Version: 0.61.3, Bastion Connect: 1.6.1

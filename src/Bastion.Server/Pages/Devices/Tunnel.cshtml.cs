@@ -21,6 +21,8 @@ public sealed class TunnelModel(
 {
     public TunnelSession? Tunnel { get; private set; }
     public string? Error { get; private set; }
+    /// <summary>Schon offene Tunnel zu diesem Gerät, z. B. in eigenen Tabs.</summary>
+    public IReadOnlyList<TunnelSession> Open => tunnels.ForUser(Access.UserId, Device.Id);
     public string Address { get; private set; } = "";
     public bool Online { get; private set; }
 

@@ -93,10 +93,78 @@ public class TunnelTests
         Assert.Null(store.Find(t.Token));
     }
 
+    [Fact]
+    public void ListsOnlyOwnOpenTunnelsOfTheDevice()
+    {
+        var store = new TunnelStore(TimeProvider.System);
+        Guid user = Guid.NewGuid(), agent = Guid.NewGuid();
+        TunnelSession Open(Guid u, Guid a)
+        {
+            var t = store.Create(Guid.NewGuid(), a, u, "u", "pc", new Uri("http://192.0.2.1"));
+            t.Agent.SetResult(null!);
+            return t;
+        }
+        var mine = Open(user, agent);
+        Open(Guid.NewGuid(), agent);
+        Open(user, Guid.NewGuid());
+        store.Create(Guid.NewGuid(), agent, user, "u", "pc", new Uri("http://192.0.2.1")); // Agent noch nicht verbunden
+        Assert.Equal(mine.Token, Assert.Single(store.ForUser(user, agent)).Token);
+        store.Close(mine);
+        Assert.Empty(store.ForUser(user, agent));
+    }
+
     private sealed class ManualTime : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
         public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
+    public async Task TooManyRequestsWaitInsteadOfFailing()
+    {
+        // Synology DSM lädt weit über 32 Dateien auf einmal, mehr nimmt der Agent nicht an.
+        Assert.True(TunnelSession.MaxActive < RemoteTunnelProtocol.MaxConcurrent);
+        var tunnel = Tunnel();
+        var running = new List<uint>();
+        for (var i = 0; i < TunnelSession.MaxActive; i++) running.Add((await tunnel.BeginAsync(CancellationToken.None)).Id);
+        var next = tunnel.BeginAsync(CancellationToken.None);
+        using var gone = new CancellationTokenSource();
+        var aborted = tunnel.BeginAsync(gone.Token);
+        Assert.False(next.IsCompleted);
+        gone.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => aborted);
+        tunnel.End(running[0]);
+        Assert.DoesNotContain((await next.WaitAsync(TimeSpan.FromSeconds(5))).Id, running);
+    }
+
+    [Theory]
+    [InlineData("<link rel='stylesheet' href='a.css'>", true)]
+    [InlineData("<link href=a.css rel=stylesheet>", true)]
+    [InlineData("<link rel=stylesheet crossorigin href=a.css>", false)]
+    [InlineData("<link rel=\"icon\" href=\"a.png\">", false)]
+    public void StylesheetsAreReadableForScripts(string tag, bool added)
+        => Assert.Equal(added, TunnelProxy.RewriteHtml("<head></head>" + tag, Tunnel()).Contains("<link crossorigin=\"use-credentials\""));
+
+    [Theory]
+    [InlineData("document", "text/html,*/*;q=0.8", true)]
+    [InlineData("iframe", "text/html,*/*;q=0.8", true)]
+    [InlineData("style", "text/css,*/*;q=0.1", true)]
+    [InlineData("empty", "text/html", false)]
+    [InlineData("empty", "*/*", false)]
+    [InlineData("", "text/html,application/xhtml+xml", true)]
+    [InlineData("", "application/json, text/plain, */*", false)]
+    public void DataForScriptsStaysUnchanged(string dest, string accept, bool rewritten) => Assert.Equal(rewritten, TunnelProxy.IsRewritten(dest, accept));
+
+    [Fact]
+    public void ScriptsSeeNewCookiesButNotHttpOnly()
+    {
+        var hidden = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>();
+        var cookies = TunnelProxy.ScriptCookies([["Set-Cookie", "lang=de; Path=/"], ["set-cookie", "sid=1; Path=/; httponly"], ["Content-Type", "text/html"]], hidden);
+        Assert.Equal(["lang=de; Path=/"], cookies);
+        Assert.Equal(["sid"], hidden.Keys);
+        var html = TunnelProxy.RewriteHtml("<head></head>", TunnelProxy.View(Tunnel()), "a=1", cookies);
+        Assert.Contains("""["lang=de; Path=/"].forEach(jc)""", html);
+        Assert.DoesNotContain("__N__", html);
     }
 
     [Fact]
@@ -118,6 +186,6 @@ public class TunnelTests
         var html = TunnelProxy.RewriteHtml("""<head><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src > 'none'"><meta charset="utf-8"><link rel="stylesheet" href="/a.css" integrity="sha256-abc=" media="all"></head>""", view);
         Assert.DoesNotContain("default-src", html);
         Assert.DoesNotContain("integrity=", html);
-        Assert.Contains("""<meta charset="utf-8"><link rel="stylesheet" href="/tunnel/t/a.css" media="all">""", html);
+        Assert.Contains("""<meta charset="utf-8"><link crossorigin="use-credentials" rel="stylesheet" href="/tunnel/t/a.css" media="all">""", html);
     }
 }

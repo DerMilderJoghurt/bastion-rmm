@@ -21,4 +21,7 @@ public static class AgentPaths
 
     /// <summary>Vom Agent selbst verwaltete Zugangsdaten nach der Registrierung.</summary>
     public static string StateFile(string dataDirectory) => Path.Combine(dataDirectory, "state.json");
+
+    /// <summary>Bleibt nach einer Deinstallation am Gerät als Einziges zurück: die letzte state.json, für das Wiedererkennen (ab 0.65.0).</summary>
+    public static string PreviousStateFile(string dataDirectory) => Path.Combine(dataDirectory, "previous.json");
 }

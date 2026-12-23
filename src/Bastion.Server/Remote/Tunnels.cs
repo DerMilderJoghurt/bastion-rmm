@@ -30,6 +30,17 @@ public sealed class TunnelSession
     private readonly ConcurrentDictionary<uint, Channel<(byte Type, byte[] Data)>> _responses = new();
     private int _nextId;
 
+    /// <summary>Namen der Cookies, die das Gerät mit HttpOnly gesetzt hat. Skripte der Seite sollen sie auch im Tunnel nicht sehen.</summary>
+    internal ConcurrentDictionary<string, byte> HttpOnlyCookies { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Der Agent weist Anfragen über <see cref="RemoteTunnelProtocol.MaxConcurrent"/> sofort ab. Browser schicken über HTTP/2 aber leicht
+    /// hundert auf einmal (Synology DSM), deshalb warten überzählige hier. Etwas Abstand zur Grenze: Der Agent zählt eine Anfrage
+    /// noch kurz mit, nachdem ihr Ende hier angekommen ist.
+    /// </summary>
+    internal const int MaxActive = RemoteTunnelProtocol.MaxConcurrent - 8;
+    private readonly SemaphoreSlim _active = new(MaxActive, MaxActive);
+
     public bool Connected => Agent.Task.IsCompletedSuccessfully && !Ended.IsCancellationRequested;
     public string Prefix => $"/tunnel/{Token}";
 
@@ -45,9 +56,13 @@ public sealed class TunnelSession
         finally { _send.Release(); }
     }
 
-    /// <summary>Neue Anfrage: liefert Nummer und den Kanal, auf dem die Antwortteile ankommen.</summary>
-    internal (uint Id, ChannelReader<(byte Type, byte[] Data)> Reader) Begin()
+    /// <summary>
+    /// Neue Anfrage: liefert Nummer und den Kanal, auf dem die Antwortteile ankommen. Wartet, solange zu viele laufen.
+    /// Jede Anfrage muss mit <see cref="End"/> enden.
+    /// </summary>
+    internal async Task<(uint Id, ChannelReader<(byte Type, byte[] Data)> Reader)> BeginAsync(CancellationToken ct)
     {
+        await _active.WaitAsync(ct);
         var id = (uint)Interlocked.Increment(ref _nextId);
         // Begrenzt: ein langsamer Browser bremst den Agent (bis ca. 4 MB Puffer pro Anfrage).
         var channel = Channel.CreateBounded<(byte, byte[])>(new BoundedChannelOptions(64) { SingleReader = true, SingleWriter = true });
@@ -55,7 +70,19 @@ public sealed class TunnelSession
         return (id, channel.Reader);
     }
 
-    internal void End(uint id) => _responses.TryRemove(id, out _);
+    internal void End(uint id)
+    {
+        _responses.TryRemove(id, out _);
+        _active.Release();
+    }
+
+    /// <summary>Dem Agent sagen, dass die Antwort nicht mehr gebraucht wird.</summary>
+    internal async Task CancelAsync(uint id)
+    {
+        if (!Connected) return;
+        try { await SendAsync(RemoteTunnelProtocol.Cancel, id, ReadOnlyMemory<byte>.Empty, CancellationToken.None); }
+        catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
+    }
 
     /// <summary>Liest die Antworten des Agents und verteilt sie auf die wartenden Anfragen, bis die Verbindung endet.</summary>
     internal async Task RunAsync(WebSocket socket, ILogger logger)
@@ -105,11 +132,22 @@ public sealed class TunnelSession
 }
 
 /// <summary>Offene Tunnel im Speicher. Ungenutzte Tunnel schließen nach 15 Minuten, jeder spätestens nach 8 Stunden.</summary>
-public sealed class TunnelStore(TimeProvider time)
+public sealed class TunnelStore : IDisposable
 {
     public static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan MaxLifetime = TimeSpan.FromHours(8);
     private readonly ConcurrentDictionary<string, TunnelSession> _tunnels = new(StringComparer.Ordinal);
+    private readonly TimeProvider time;
+    private readonly ITimer _cleanup;
+
+    /// <summary>Räumt auch von selbst auf: Nach „In eigenem Tab öffnen“ ist kein Fenster mehr da, das den Tunnel schließt.</summary>
+    public TunnelStore(TimeProvider time)
+    {
+        this.time = time;
+        _cleanup = time.CreateTimer(_ => Cleanup(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+    }
+
+    public void Dispose() => _cleanup.Dispose();
 
     public TunnelSession Create(Guid relaySessionId, Guid agentId, Guid? userId, string userName, string deviceName, Uri target)
     {
@@ -142,7 +180,12 @@ public sealed class TunnelStore(TimeProvider time)
         try { tunnel.Ended.Cancel(); } catch (ObjectDisposedException) { }
     }
 
-    public IReadOnlyList<TunnelSession> ForUser(Guid? userId) => _tunnels.Values.Where(t => t.UserId == userId).ToList();
+    /// <summary>Offene Tunnel eines Benutzers zu einem Gerät, der neueste zuerst.</summary>
+    public IReadOnlyList<TunnelSession> ForUser(Guid? userId, Guid agentId)
+    {
+        Cleanup();
+        return _tunnels.Values.Where(t => t.UserId == userId && t.AgentId == agentId && t.Connected).OrderByDescending(t => t.CreatedUtc).ToList();
+    }
 
     private void Cleanup()
     {

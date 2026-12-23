@@ -18,7 +18,7 @@ public static class RecentDevices
     public const int MaxTotal = 20;
 
     public sealed record Entry(Guid Id, bool Pinned);
-    public sealed record View(Guid Id, string Name, string Sub, string Type, bool Pinned);
+    public sealed record View(Guid Id, string Name, string Sub, string Type, bool Pinned, string? Href = null, string? Icon = null);
 
     public static List<Entry> Parse(string? json)
     {
@@ -66,8 +66,13 @@ public static class RecentDevices
             .Select(a => new { a.Id, a.Hostname, Customer = a.Site != null ? a.Site.Customer!.Name : null, Site = a.Site != null ? a.Site.Name : null, Agent = a })
             .ToListAsync(ct);
         var byId = devices.ToDictionary(d => d.Id);
-        return list.Where(e => byId.ContainsKey(e.Id)).Select(e =>
+        var network = await NetworkDevices.NetworkDeviceService.Filter(db.NetworkDevices.AsNoTracking(), access).Where(d => ids.Contains(d.Id))
+            .Select(d => new { d.Id, d.Name, d.Kind, Customer = d.Customer!.Name, Site = d.Site != null ? d.Site.Name : null }).ToDictionaryAsync(d => d.Id, ct);
+        return list.Where(e => byId.ContainsKey(e.Id) || network.ContainsKey(e.Id)).Select(e =>
         {
+            if (network.TryGetValue(e.Id, out var n))
+                return new View(e.Id, n.Name, n.Site is null ? n.Customer : $"{n.Customer} · {n.Site}", NetworkDevices.NetworkDeviceKinds.Class, e.Pinned,
+                    NetworkDevices.NetworkDeviceLink.HrefOf(e.Id), NetworkDevices.NetworkDeviceKinds.Find(n.Kind).Icon);
             var d = byId[e.Id];
             var sub = d.Customer is null ? "nicht zugeordnet" : $"{d.Customer} · {d.Site}";
             return new View(e.Id, d.Hostname, sub, d.Agent.EffectiveDeviceType ?? "", e.Pinned);

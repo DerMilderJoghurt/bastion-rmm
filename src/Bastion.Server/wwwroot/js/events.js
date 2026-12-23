@@ -1,4 +1,4 @@
-// Bastion RMM – Ereignisanzeige im eigenen Fenster. Daten kommen per JSON (Pages/Devices/Events.cshtml.cs).
+// Bastion RMM – Ereignisanzeige in Fenster, Tab oder Overlay. Daten kommen per JSON (Pages/Devices/Events.cshtml.cs).
 (() => {
     'use strict';
     const root = document.querySelector('[data-events]');
@@ -6,11 +6,13 @@
     const $ = s => root.querySelector(s);
     const base = root.dataset.base;
     const stateEl = $('[data-events-state]');
-    document.querySelector('[data-tool-close]')?.addEventListener('click', () => window.opener ? window.close() : history.back());
+    $('[data-tool-close]').addEventListener('click', () => bastionPopup.leave(() => history.back()));
+    bastionPopup.tabButton($('[data-tool-tab]'), () => `${base}#${encodeURIComponent(log)}`);
     const rows = $('[data-events-rows]');
     if (!rows) { stateEl.textContent = 'Nicht verfügbar'; return; }
     const detail = $('[data-events-detail]'), more = $('[data-events-more]');
-    let log = 'System', entries = [], before = 0, loading = false;
+    // Beim Umzug in einen Tab steht das Protokoll hinter dem #.
+    let log = decodeURIComponent(location.hash.slice(1)) || 'System', entries = [], before = 0, loading = false;
 
     const setState = (text, kind) => { stateEl.textContent = text; stateEl.className = 'status' + (kind ? ' ' + kind : ''); };
     const fmt = s => s ? new Date(s).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'medium' }) : '';

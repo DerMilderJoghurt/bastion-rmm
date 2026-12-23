@@ -9,7 +9,7 @@
     if (!root) return;
     const $ = s => root.querySelector(s);
     const all = [...root.querySelectorAll('[data-cust-rows] tr')];
-    const numeric = new Set(['servers', 'workstations']);
+    const numeric = new Set(['servers', 'workstations', 'network']);
     let sort = { key: 'name', dir: 1 }, page = 1;
     const size = () => Number($('[data-cust-size]').value);
     const val = (tr, k) => numeric.has(k) ? Number(tr.dataset[k]) : (tr.dataset[k] || '');

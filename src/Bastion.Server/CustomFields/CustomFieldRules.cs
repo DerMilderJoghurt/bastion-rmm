@@ -29,7 +29,7 @@ public static partial class CustomFieldRules
 
     public static readonly IReadOnlyDictionary<string, string> Platforms = new Dictionary<string, string>
     {
-        ["all"] = "Alle Plattformen", ["windows"] = "Windows", ["linux"] = "Linux", ["macos"] = "macOS",
+        ["all"] = "Alle Plattformen", ["windows"] = "Windows", ["linux"] = "Linux", ["macos"] = "macOS", [NetworkDevices.NetworkDeviceKinds.Platform] = NetworkDevices.NetworkDeviceKinds.Class,
     };
 
     private static int Level(string scope) => scope switch { "customer" => 1, "site" => 2, "device" => 3, _ => 0 };

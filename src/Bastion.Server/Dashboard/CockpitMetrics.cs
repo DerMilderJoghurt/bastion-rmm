@@ -89,8 +89,8 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
             }
             case "servers":
             {
-                int off = all.Count(d => d.IsServer && !d.Online), down = all.Count(d => d.IsServer && d.State.Key == "down");
-                return new(N(off), off > down ? "bad" : off > 0 ? "" : "ok", down > 0 ? $"davon {down} kontrolliert heruntergefahren" : "Klick öffnet die Server-Liste", "/?quick=server,offline");
+                int off = all.Count(d => d.IsServer && !d.Online), down = all.Count(d => d.IsServer && d.State.Key == "down"), removed = all.Count(d => d.IsServer && d.State.Key == "removed");
+                return new(N(off), off > down + removed ? "bad" : off > 0 ? "" : "ok", down + removed > 0 ? "davon " + string.Join(", ", new[] { down > 0 ? $"{down} kontrolliert heruntergefahren" : null, removed > 0 ? $"{removed} ohne Agent (deinstalliert)" : null }.OfType<string>()) : "Klick öffnet die Server-Liste", "/?quick=server,offline");
             }
             case "clients": return new(N(all.Count(d => !d.IsServer && !d.Online)), "", "Notebooks und Desktops, Klick öffnet die Liste", "/?quick=workstation,offline");
             case "customers": return new(N(await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), s.Access, Permissions.CustomersView).CountAsync(ct)), "info", Href: "/customers");

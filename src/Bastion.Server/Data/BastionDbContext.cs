@@ -7,6 +7,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     : DbContext(options), IDataProtectionKeyContext
 {
     public DbSet<AgentEntity> Agents => Set<AgentEntity>();
+    public DbSet<NetworkDeviceEntity> NetworkDevices => Set<NetworkDeviceEntity>();
+    public DbSet<NetworkDeviceSampleEntity> NetworkDeviceSamples => Set<NetworkDeviceSampleEntity>();
     public DbSet<CustomerEntity> Customers => Set<CustomerEntity>();
     public DbSet<SiteEntity> Sites => Set<SiteEntity>();
     public DbSet<CustomerContactEntity> CustomerContacts => Set<CustomerContactEntity>();
@@ -102,6 +104,41 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasIndex(x => x.SiteId);
             // Standort mit Geräten lässt sich nicht löschen, die Geräte müssen erst umziehen.
             e.HasOne(x => x.Site).WithMany(s => s.Agents).HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<NetworkDeviceEntity>(e =>
+        {
+            e.ToTable("network_devices");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(255).IsRequired();
+            e.Property(x => x.Host).HasMaxLength(253).IsRequired();
+            e.Property(x => x.Kind).HasMaxLength(32);
+            e.Property(x => x.WebScheme).HasMaxLength(8);
+            e.Property(x => x.SnmpVersion).HasMaxLength(8);
+            e.Property(x => x.SnmpUser).HasMaxLength(64);
+            e.Property(x => x.SnmpLevel).HasMaxLength(16);
+            e.Property(x => x.SnmpAuth).HasMaxLength(16);
+            e.Property(x => x.SnmpPrivacy).HasMaxLength(16);
+            e.Property(x => x.Tr064User).HasMaxLength(64);
+            e.Property(x => x.Secrets).HasMaxLength(4000);
+            e.Property(x => x.Problem).HasMaxLength(500);
+            e.Property(x => x.Ip).HasMaxLength(45);
+            e.Property(x => x.Mac).HasMaxLength(17);
+            e.Property(x => x.DataJson).HasColumnType("jsonb");
+            e.Property(x => x.Notes).HasMaxLength(8000);
+            e.HasIndex(x => x.Tags).HasMethod("gin");
+            e.HasIndex(x => x.Name);
+            // Wie bei Geräten mit Agent: Ein Kunde oder Standort mit Netzwerkgeräten lässt sich nicht löschen.
+            e.HasOne(x => x.Customer).WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Site).WithMany().HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Monitor).WithMany().HasForeignKey(x => x.MonitorId).OnDelete(DeleteBehavior.SetNull);
+        });
+        modelBuilder.Entity<NetworkDeviceSampleEntity>(e =>
+        {
+            e.ToTable("network_device_samples");
+            e.HasKey(x => new { x.DeviceId, x.AtUtc });
+            e.HasIndex(x => x.AtUtc);
+            e.Property(x => x.RatesJson).HasColumnType("jsonb");
+            e.HasOne<NetworkDeviceEntity>().WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<CustomerEntity>(e =>
         {

@@ -6,6 +6,7 @@ Eigenes Remote Monitoring & Management: ein .NET-Agent für Windows, Linux und m
 
 - Geräte, Kunden, Standorte und Inventar (Hardware, Software, Dienste, Rollen, Netzwerk) mit Suche, Filtern, Zuweisungen und eigenen Feldern
 - Fernwartung im Browser (Windows, Linux mit Desktop, Mac), auf Wunsch mit Abfrage beim Benutzer, Shell, Dateibrowser, Ereignisanzeige, Registrierung, SSH, RDP und VPN zu Geräten und ihrem Netz, Netzwerkscan
+- Netzwerkgeräte ohne Agent wie Switches, NAS und Drucker über Ping, SNMP und TR-064, überwacht von einem Gerät mit Agent
 - RustDesk als zweite Fernwartung, mit eigenem Server, wahlweise mit Abfrage beim Benutzer oder unbeaufsichtigt
 - System- und Software-Updates, Dienste, BitLocker, Hyper-V, Terminalserver
 - Benutzer, Rollen, Rechte je Kunde, Zwei-Faktor-Anmeldung und ein Protokoll über alles
@@ -113,7 +114,7 @@ Die Agents laden RustDesk direkt aus den Releases des Herstellers und vergleiche
 
 ### Remote-Shell, Dateibrowser, Ereignisanzeige und Registrierung
 
-Alles öffnet sich von der Geräteseite („Shell starten“ bzw. „Dateien“) in einem eigenen Fenster. Shell und Dateibrowser laufen über dasselbe Relay wie die Fernwartung, der Agent-Dienst bedient sie selbst. Die Shell ist ein echtes Terminal: unter Windows eine Pseudo-Konsole (ConPTY, ab Windows 10 1809 / Server 2019), unter Linux/macOS über das Werkzeug `script`, im Browser xterm.js (MIT-Lizenz, liegt unter `wwwroot/lib/xterm`). Unter Windows läuft sie als SYSTEM oder, über das Zahnrad, als angemeldeter Benutzer einer Sitzung. Der Server prüft beim Dateibrowser jede Anfrage: ohne „Dateien bearbeiten“ gehen nur Auflisten und Herunterladen durch, schreibende Aktionen und Downloads landen im Protokoll. Ereignisanzeige und Registrierungs-Editor (nur Windows) holen ihre Daten über `RunAction`; Änderungen an der Registrierung brauchen ein eigenes Recht und werden protokolliert. Der Dateibrowser kopiert, verschiebt und packt direkt auf dem Gerät (Rechtsklick-Menü, Mehrfachauswahl, Speicheranalyse, Eigenschaften).
+Alles öffnet sich von der Geräteseite („Shell starten“ bzw. „Dateien“) in einem eigenen Fenster. Für Fernwartung, Shells, Dateien, Ereignisanzeige, Registrierungs-Editor, Netzwerkscan und „URL im Agentennetz“ stellt jeder Benutzer unter „Mein Konto“ ein, ob sie in einem Fenster, einem Tab oder als Overlay auf der Seite aufgehen (`wwwroot/js/overlay.js`). Shell und Dateibrowser laufen über dasselbe Relay wie die Fernwartung, der Agent-Dienst bedient sie selbst. Die Shell ist ein echtes Terminal: unter Windows eine Pseudo-Konsole (ConPTY, ab Windows 10 1809 / Server 2019), unter Linux/macOS über das Werkzeug `script`, im Browser xterm.js (MIT-Lizenz, liegt unter `wwwroot/lib/xterm`). Unter Windows läuft sie als SYSTEM oder, über das Zahnrad, als angemeldeter Benutzer einer Sitzung. Der Server prüft beim Dateibrowser jede Anfrage: ohne „Dateien bearbeiten“ gehen nur Auflisten und Herunterladen durch, schreibende Aktionen und Downloads landen im Protokoll. Ereignisanzeige und Registrierungs-Editor (nur Windows) holen ihre Daten über `RunAction`; Änderungen an der Registrierung brauchen ein eigenes Recht und werden protokolliert. Der Dateibrowser kopiert, verschiebt und packt direkt auf dem Gerät (Rechtsklick-Menü, Mehrfachauswahl, Speicheranalyse, Eigenschaften).
 
 ### URL im Agentennetz öffnen
 
@@ -132,6 +133,12 @@ Das Menü „VPN“ verbindet den PC des Technikers mit einem Gerät (SSH, RDP, 
 ### Netzwerkscan
 
 Das Menü „VPN“, „Netzwerkscan“ sucht vom Gerät aus nach anderen Geräten in dessen Netz (`src/Bastion.Agent/Discovery`). Der Agent pingt die Adressen an, liest die ARP-Tabelle, fragt Namen per DNS und NetBIOS ab und prüft die TCP-Ports aus Einstellungen, Allgemein. Durchsucht werden Netze bis /22 oder eigene IP-Bereiche mit zusammen höchstens 2048 Adressen. Den Hersteller bestimmt der Server aus der MAC-Adresse (`src/Bastion.Server/Discovery`). Gespeichert wird je Gerät der letzte Scan. Er startet nie von allein und braucht das Recht „VPN ins Agent-Netzwerk und Netzwerkscan“.
+
+### Netzwerkgeräte
+
+Geräte ohne Agent stehen in einer eigenen Tabelle (`Data/NetworkDeviceEntity.cs`) und erscheinen in der Geräteliste mit der Klasse „Netzwerkgerät“. Ein Gerät mit Agent beim selben Kunden prüft sie jede Minute per Ping, SNMP (v1, v2c, v3) oder TR-064 und liest Systeminformationen und Schnittstellen alle 5 bis 1440 Minuten (`NetworkDevices/NetworkDeviceMonitor.cs`, im Agent `Discovery/SnmpClient.cs` und `Discovery/Tr064Client.cs`). Diese Abfragen lesen nur. Community und Passwörter liegen verschlüsselt in der Datenbank, gehen nur an den überwachenden Agent und werden im Browser nie wieder angezeigt. Ändert sich Adresse oder Kunde, müssen sie neu eingegeben werden. Den Netzwerkverkehr hält Bastion 30 Tage.
+
+Router mit TR-064 lassen sich auch steuern (`NetworkDevices/RouterControl.cs`, im Agent `Discovery/Tr064Client.Control.cs`, ab Agent 0.63.0). Welche Aktionen es gibt, liest der Agent aus der Beschreibung des Routers. Neustart, Neuverbinden, WLAN und Portfreigaben gehören zum Standard, alles andere sind Erweiterungen der FRITZ!Box. Der Server lässt nur zu, was der Router angeboten hat, und nur mit Geräten, die er kennt. Dafür gibt es das eigene Recht „Router steuern“. Bietet der Router TLS an, laufen die Aufträge verschlüsselt, die Sicherung der Einstellungen geht nur so. Sein selbst ausgestelltes Zertifikat prüft der Agent nicht. Portfreigaben nimmt die FRITZ!Box nur von dem Gerät an, für das sie gelten. Läuft auf dem Ziel ein Agent desselben Kunden, führt deshalb er den Auftrag aus und bekommt dafür die Zugangsdaten des Routers, ohne sie zu speichern. Einen Portbereich trägt der Agent Port für Port ein (ab 0.64.0, höchstens 64). Scheitert einer, entfernt er die anderen wieder. Verlangt eine FRITZ!Box eine Bestätigung vor Ort, wartet der Server bis zu fünf Minuten darauf.
 
 ### Agent-Fenster
 
@@ -274,7 +281,9 @@ Pfade:
 | Linux | `/opt/bastion-agent` | `/var/lib/bastion-agent` (nur root) |
 | macOS | `/usr/local/bastion-agent` | `/Library/Application Support/BastionRMM` (nur root) |
 
-Deinstallation jeweils mit `uninstall.ps1` / `uninstall.sh`.
+Deinstallation jeweils mit `uninstall.ps1` / `uninstall.sh`, unter Windows auch über „Installierte Apps“. Dort fragt ab Agent 0.65.0 ein Fenster nach, `bastion-agent.exe uninstall --quiet` und die Skripte laufen ohne Rückfrage. Der Agent meldet sich dabei ab (ab 0.62.0): Am Gerät steht dann „Agent deinstalliert“. Aus der Liste nimmt man es mit „Gerät entfernen“.
+
+Ab Agent 0.65.0 bleibt dabei im Datenordner nur `previous.json` mit den alten Zugangsdaten zurück. Eine Neuinstallation für denselben Kunden bekommt damit ihren bisherigen Eintrag wieder. Wer das nicht will, löscht den Datenordner. Fehlt die Datei, zum Beispiel nach einer Neuinstallation des Betriebssystems, schlägt die Geräteseite passende alte Einträge zum Übernehmen vor. Vor dem Klonen einer VM den Datenordner löschen, sonst bekommt der erste Klon den Eintrag der Vorlage.
 
 ## Entwicklung
 

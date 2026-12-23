@@ -40,7 +40,7 @@ public class AgentActionTests
     {
         var buffer = new LogBuffer();
         for (var i = 0; i < 30; i++) buffer.Add($"Zeile {i}");
-        var runner = new AgentActionRunner(buffer, Microsoft.Extensions.Logging.Abstractions.NullLogger<AgentActionRunner>.Instance, new ProcessActions(), new UpdateManager(Microsoft.Extensions.Logging.Abstractions.NullLogger<UpdateManager>.Instance), null!, null!);
+        var runner = new AgentActionRunner(buffer, Microsoft.Extensions.Logging.Abstractions.NullLogger<AgentActionRunner>.Instance, new ProcessActions(), new UpdateManager(Microsoft.Extensions.Logging.Abstractions.NullLogger<UpdateManager>.Instance), null!, null!, new Bastion.Agent.Discovery.NetworkDevices(Microsoft.Extensions.Logging.Abstractions.NullLogger<Bastion.Agent.Discovery.NetworkDevices>.Instance));
         var r = await runner.RunAsync(new(Bastion.Shared.Contracts.AgentActions.Log, new Dictionary<string, string> { ["lines"] = "10" }, "test"));
         Assert.True(r.Ok);
         Assert.Equal(10, r.Output!.Split('\n').Length);
@@ -50,7 +50,7 @@ public class AgentActionTests
     [Fact]
     public async Task UnknownAndInvalidAreRejected()
     {
-        var runner = new AgentActionRunner(new LogBuffer(), Microsoft.Extensions.Logging.Abstractions.NullLogger<AgentActionRunner>.Instance, new ProcessActions(), new UpdateManager(Microsoft.Extensions.Logging.Abstractions.NullLogger<UpdateManager>.Instance), null!, null!);
+        var runner = new AgentActionRunner(new LogBuffer(), Microsoft.Extensions.Logging.Abstractions.NullLogger<AgentActionRunner>.Instance, new ProcessActions(), new UpdateManager(Microsoft.Extensions.Logging.Abstractions.NullLogger<UpdateManager>.Instance), null!, null!, new Bastion.Agent.Discovery.NetworkDevices(Microsoft.Extensions.Logging.Abstractions.NullLogger<Bastion.Agent.Discovery.NetworkDevices>.Instance));
         Assert.False((await runner.RunAsync(new("rm -rf", new Dictionary<string, string>(), "test"))).Ok);
         Assert.False((await runner.RunAsync(new(Bastion.Shared.Contracts.AgentActions.TimeZone, new Dictionary<string, string> { ["timezone"] = "Europe/Berlin; reboot" }, "test"))).Ok);
         Assert.False((await runner.RunAsync(new(Bastion.Shared.Contracts.AgentActions.WakeOnLan, new Dictionary<string, string> { ["macs"] = "nonsense" }, "test"))).Ok);

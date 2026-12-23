@@ -309,7 +309,9 @@
     }
 
     // ---- Übertragungen ----
+    let running = 0;
     function transferRow(label, busy) {
+        running++;
         transfers.hidden = false;
         const row = document.createElement('div');
         row.className = 'transfer';
@@ -324,6 +326,7 @@
                 else { bar.style.width = '35%'; bar.classList.add('busy'); st.textContent = `${fmtSize(done)} …`; }
             },
             finish(text, ok = true) {
+                running--;
                 bar.className = ok ? '' : 'bad'; bar.style.width = '100%'; st.textContent = text;
                 setTimeout(() => { row.remove(); transfers.hidden = !transfers.children.length; }, ok ? 8000 : 20000);
             },
@@ -662,9 +665,13 @@
     });
     $('[data-files-close]').addEventListener('click', () => {
         closedByUser = true; ws?.close(1000);
-        if (window.opener && !window.opener.closed) window.close(); else history.back();
+        bastionPopup.leave(() => history.back());
     });
-    window.addEventListener('beforeunload', () => { closedByUser = true; ws?.close(1000); });
+    // In einen Tab umziehen: Dort startet eine neue Sitzung im selben Ordner.
+    bastionPopup.tabButton($('[data-files-tab]'), () => `${location.pathname}#${encodeURIComponent(current ?? '')}`,
+        () => !running || bastionConfirm('Es läuft noch eine Übertragung. Sie bricht ab, wenn du in einen Tab wechselst.', { ok: 'Trotzdem wechseln' }));
+    // pagehide statt beforeunload: Bricht der Benutzer das Verlassen der Seite ab, bleibt die Verbindung bestehen.
+    window.addEventListener('pagehide', () => { closedByUser = true; ws?.close(1000); });
 
     // ---- Verbindung ----
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -676,7 +683,9 @@
         try {
             const roots = await showRoots();
             setState('Verbunden', 'online');
-            if (roots.length) navigate(roots[0].name);
+            const start = decodeURIComponent(location.hash.slice(1));
+            if (start) await navigate(start);
+            if (current === null && roots.length) navigate(roots[0].name);
         } catch (e) { setState('Fehler', ''); alertBox(e.message); }
     };
     ws.onclose = ev => {

@@ -14,7 +14,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
     public bool CanCreate { get; private set; }
 
     public sealed record Row(Guid Id, string Name, string Number, string Matchcode, string Email, string Phone, string City,
-        string[] Tags, int Sites, int Servers, int Workstations, DateTimeOffset CreatedUtc);
+        string[] Tags, int Sites, int Servers, int Workstations, int Network, DateTimeOffset CreatedUtc);
 
     public IReadOnlyList<Row> Customers { get; private set; } = [];
     public IReadOnlyList<string> AllTags { get; private set; } = [];
@@ -71,10 +71,11 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
             var servers = g.Count(a => AgentEntity.Normalize(a.DeviceTypeOverride ?? (a.OsPlatform == "linux" ? "Server" : a.DeviceType)) == "Server");
             return (Servers: servers, Workstations: g.Count() - servers);
         });
+        var network = await db.NetworkDevices.Where(d => ids.Contains(d.CustomerId)).GroupBy(d => d.CustomerId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
         Customers = customers.Select(c =>
         {
             var n = counts.GetValueOrDefault(c.Id);
-            return new Row(c.Id, c.Name, c.Number, c.Matchcode, c.Email, c.Phone, c.City, c.Tags, c.Sites, n.Servers, n.Workstations, c.CreatedUtc);
+            return new Row(c.Id, c.Name, c.Number, c.Matchcode, c.Email, c.Phone, c.City, c.Tags, c.Sites, n.Servers, n.Workstations, network.GetValueOrDefault(c.Id), c.CreatedUtc);
         }).ToList();
         AllTags = Customers.SelectMany(c => c.Tags).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
         UnassignedDevices = access.HasGlobal(Permissions.DevicesView) ? await db.Agents.CountAsync(a => a.SiteId == null, ct) : 0;

@@ -23,6 +23,7 @@ public class DeviceStateTests
     [InlineData("Server", 10, null, "offline", OfflineLevel.Fault)]
     [InlineData("Laptop", 60, null, "offline", OfflineLevel.None)]
     [InlineData("Server", 600, ShutdownKind.Shutdown, "down", OfflineLevel.None)]
+    [InlineData("Server", 600, ShutdownKind.Removed, "removed", OfflineLevel.None)]
     [InlineData("Server", 2, ShutdownKind.Restart, "restarting", OfflineLevel.None)]
     [InlineData("Server", 5, ShutdownKind.Restart, "offline", OfflineLevel.Warning)]
     [InlineData("Server", 10, ShutdownKind.Restart, "offline", OfflineLevel.Fault)]

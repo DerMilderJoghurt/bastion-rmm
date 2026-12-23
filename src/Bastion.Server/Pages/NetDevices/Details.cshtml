@@ -1,0 +1,381 @@
+@page "/network-devices/{id:guid}"
+@model Bastion.Server.Pages.NetDevices.DetailsModel
+@using Bastion.Server.NetworkDevices
+@using Bastion.Shared.Contracts
+@{
+    ViewData["Title"] = Model.Device.Name;
+    var d = Model.Device;
+    var link = Model.Link;
+    var system = Model.Data?.System;
+    var router = Model.Data?.Tr064;
+    var interfaces = Model.Data?.Interfaces ?? [];
+    var kind = NetworkDeviceKinds.Find(d.Kind);
+    var confirm = Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord;
+    string Local(DateTimeOffset? t) => t?.ToLocalTime().ToString("dd.MM.yyyy, HH:mm") ?? "–";
+    string V(string? v) => string.IsNullOrWhiteSpace(v) ? "–" : v;
+    Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
+    const string Globe = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18", Shield = "M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z", Cross = "M6 6l12 12M18 6L6 18";
+    // Am meisten Verkehr zuerst zeigen, sonst die erste verbundene Schnittstelle.
+    var first = interfaces.OrderByDescending(i => Model.Rates.TryGetValue(i.Index, out var r) ? r.In + r.Out : -1).ThenByDescending(i => i.Status == "up" && i.Type != 24).FirstOrDefault();
+    var features = router?.Features;
+    bool Can(string action) => Model.CanControl && features?.Actions.Contains(action) == true;
+    // Knopf, der den Router steuert (network-page.js). Mit ask fragt er vorher nach.
+    Microsoft.AspNetCore.Html.IHtmlContent Act(string label, object args, string? ask = null, string css = "button secondary small", bool danger = false)
+    {
+        var b = new Microsoft.AspNetCore.Mvc.Rendering.TagBuilder("button");
+        b.Attributes["type"] = "button"; b.Attributes["class"] = css;
+        b.Attributes["data-router-act"] = System.Text.Json.JsonSerializer.Serialize(args);
+        if (ask is not null) b.Attributes["data-router-ask"] = ask;
+        if (danger) b.Attributes["data-router-danger"] = "1";
+        b.InnerHtml.Append(label);
+        return b;
+    }
+    var checks = string.Join(", ", new[] { d.Ping ? "Ping" : null, d.Snmp ? $"SNMP v{d.SnmpVersion}" : null, d.Tr064 ? "TR-064" : null }.Where(x => x is not null));
+}
+<div data-net-page data-id="@d.Id">
+<nav class="breadcrumb"><a href="/">Geräte</a> / @if (Model.CanSeeCustomer) { <a href="/customers/@d.CustomerId">@d.Customer?.Name</a> } else { <span>@d.Customer?.Name</span> } / <span>@d.Name</span></nav>
+
+<div class="page-head">
+    <div>
+        <h1 class="net-title">@Ico(kind.Icon) @d.Name <span data-live="status"><span class="status @Model.State.Key" data-tip="@Model.State.Hint">@Model.State.Label</span></span></h1>
+        <p class="summary">@NetworkDeviceKinds.Class · @kind.Label · <span class="mono">@d.Host</span></p>
+    </div>
+    <div class="head-actions" data-network-link="@System.Text.Json.JsonSerializer.Serialize(link, System.Text.Json.JsonSerializerOptions.Web)" data-id="@d.Id" data-name="@d.Name">
+        @if (link.Acts.Contains("web") || link.Acts.Contains("vpnnet"))
+        {
+            <details class="menu">
+                <summary class="button">@Ico(Globe) Weboberfläche öffnen <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
+                <div class="menu-list right">
+                    @if (link.Acts.Contains("web")) { <button type="button" class="menu-item" data-network-open="tunnel">@Ico(Globe) URL im Agentennetz</button> }
+                    @if (link.Acts.Contains("vpnnet")) { <button type="button" class="menu-item" data-network-open="vpn">@Ico(Shield) Über VPN</button> }
+                    @if (link.Acts.Contains("vpnnet"))
+                    {
+                        <div class="menu-sep"></div>
+                        <button type="button" class="menu-item" data-network-open="ssh">@Ico("M5 8l4 4-4 4M11 16h8") SSH</button>
+                        <button type="button" class="menu-item" data-network-open="rdp">@Ico("M3 4h18v12H3zM8 20h8M12 16v4") RDP</button>
+                    }
+                </div>
+            </details>
+        }
+        <button type="button" class="button secondary" data-net-refresh>@Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5") Jetzt aktualisieren</button>
+        @if (Model.CanEdit) { <button type="button" class="button secondary" data-network-device="@System.Text.Json.JsonSerializer.Serialize(new { id = d.Id })">@Ico("M4 20h4L19 9l-4-4L4 16z") Bearbeiten</button> }
+        @if (Model.CanRemove) { <button type="button" class="button secondary danger-text" data-net-remove>@Ico("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13") Entfernen</button> }
+    </div>
+</div>
+
+<div data-live="problem">
+    @if (link.Monitor is null)
+    {
+        <div class="notice warn-box"><strong>Kein Überwachungsgerät.</strong> Das Gerät mit Agent, das dieses hier abgefragt hat, gibt es nicht mehr oder es gehört zu einem anderen Kunden. Wähle unter „Bearbeiten“ ein neues.</div>
+    }
+    else if (d.Problem is not null) { <div class="notice warn-box"><strong>Letzte Abfrage:</strong> @d.Problem</div> }
+</div>
+
+<div class="device-grid">
+    <div class="device-main">
+        @if (d.Snmp || system is not null)
+        {
+            <section class="card block">
+                <div class="block-head"><h2 class="block-title"><span class="block-icon">@Ico("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01")</span>Systeminformationen</h2></div>
+                <dl class="facts right" data-live="system">
+                    <dt>Name</dt><dd>@V(system?.Name)</dd>
+                    <dt>Beschreibung</dt><dd class="net-wrap">@V(system?.Description)</dd>
+                    <dt>Betriebszeit</dt><dd>@(system?.UptimeSeconds is { } up ? NetworkDeviceFormat.Duration(up) : "–")</dd>
+                    <dt>Kontakt</dt><dd>@V(system?.Contact)</dd>
+                    <dt>Standort laut Gerät</dt><dd>@V(system?.Location)</dd>
+                </dl>
+            </section>
+        }
+        @if (d.Tr064 || router is not null)
+        {
+            <section class="card block">
+                <div class="block-head"><h2 class="block-title"><span class="block-icon">@Ico("M4 13h16v6H4zM7 16h.01M10 16h.01M7 13l-2-8M17 13l2-8")</span>Router (TR-064)</h2></div>
+                <div data-live="router">
+                    @if (Model.ControlHint is { } hint) { <p class="muted fine">@hint</p> }
+                    @if (router?.Notice is { } notice) { <p class="connect-warn">@notice</p> }
+                    <dl class="facts right">
+                        <dt>Modell</dt><dd>@V(router?.Model)</dd>
+                        <dt>Software</dt><dd>@V(NetworkDeviceFormat.Firmware(router))</dd>
+                        @if (router?.Serial is { } serial) { <dt>Seriennummer</dt><dd class="mono">@serial</dd> }
+                        @if (router?.UptimeSeconds is { } running) { <dt>Betriebszeit</dt><dd>@NetworkDeviceFormat.Duration(running)</dd> }
+                        @if (router?.Connected is { } connected)
+                        {
+                            <dt>Internet</dt><dd><span class="status @(connected ? "online" : "offline")">@(connected ? "Verbunden" : "Getrennt")</span>@(router.ConnectedSeconds is > 0 and { } since ? $" seit {NetworkDeviceFormat.Duration(since)}" : "")</dd>
+                            <dt>Öffentliche IP</dt><dd class="mono">@V(router.ExternalIp)</dd>
+                        }
+                        @if (router?.Down > 0) { <dt>Geschwindigkeit</dt><dd>↓ @NetworkDeviceFormat.Rate(router.Down.Value) · ↑ @NetworkDeviceFormat.Rate(router.Up ?? 0)</dd> }
+                        @if (features?.Update is { } update) { <dt>Updates</dt><dd>@if (update.Available) { <span class="badge upd">@(NetworkDeviceFormat.Firmware(router! with { Firmware = update.Version }) ?? "Neue Version") verfügbar</span> } else { <span>@(update.State == "NoUpdate" ? "Aktuell" : "Kein Update bekannt")</span> }</dd> }
+                    </dl>
+                    <div class="router-actions">
+                        @if (Can(Tr064Actions.Reconnect)) { @Act("Internet neu verbinden", new { action = Tr064Actions.Reconnect }, "Internet neu verbinden? Das Netz beim Kunden ist kurz ohne Internet, Telefonate und Verbindungen brechen ab. Oft ändert sich dabei die öffentliche IP.") }
+                        @if (Can(Tr064Actions.UpdateSearch)) { @Act("Nach Updates suchen", new { action = Tr064Actions.UpdateSearch }) }
+                        @if (Can(Tr064Actions.UpdateInstall) && features?.Update?.Available == true) { @Act("Update installieren", new { action = Tr064Actions.UpdateInstall }, "Update installieren? Der Router startet dabei neu. Das Netz beim Kunden ist etwa zehn Minuten ohne Internet und Telefon.") }
+                        @if (Can(Tr064Actions.Backup)) { <button type="button" class="button secondary small" data-router-dialog="backup">Einstellungen sichern</button> }
+                        @if (Can(Tr064Actions.Reboot)) { @Act("Neu starten", new { action = Tr064Actions.Reboot }, "Router neu starten? Das Netz beim Kunden ist einige Minuten ohne Internet und Telefon.", "button secondary small danger-text", true) }
+                    </div>
+                </div>
+            </section>
+        }
+        @if (d.Snmp || interfaces.Count > 0)
+        {
+            <section class="card" data-net-traffic hidden="@(interfaces.Count == 0)">
+                <div class="card-head net-traffic-head"><h2>Netzwerkverkehr</h2>
+                    <select class="select" data-net-interface aria-label="Schnittstelle">
+                        @foreach (var i in interfaces) { <option value="@i.Index" selected="@(i.Index == first?.Index)">@i.Name@(i.Alias is null || i.Alias == i.Name ? "" : $" ({i.Alias})")</option> }
+                    </select>
+                    <select class="select" data-net-hours aria-label="Zeitraum"><option value="24">24 Stunden</option><option value="168">7 Tage</option><option value="720">30 Tage</option></select>
+                </div>
+                <div class="chart-wrap" data-net-chart><svg class="area-chart net-chart" role="img" aria-label="Netzwerkverkehr im gewählten Zeitraum"></svg><div class="chart-tip" hidden></div></div>
+                <p class="empty flat" data-net-empty hidden></p>
+                <div class="chart-foot"><span class="legend-dot net-in"></span> Eingehend <span class="legend-dot net-out"></span> Ausgehend <span class="spacer"></span><span class="muted" data-net-peak></span></div>
+                <details class="chart-table"><summary>Als Tabelle</summary><div class="net-table"><table class="devices"><thead><tr><th>Zeit</th><th>Eingehend</th><th>Ausgehend</th></tr></thead><tbody data-net-rows></tbody></table></div></details>
+            </section>
+            <section class="card">
+                <div class="card-head"><h2>Schnittstellen</h2></div>
+                <div data-live="interfaces">
+                    @if (interfaces.Count == 0) { <p class="empty flat">Noch keine Schnittstellen gelesen.</p> }
+                    else
+                    {
+                        <div class="table-scroll"><table class="devices net-interfaces">
+                            <thead><tr><th>Name</th><th>Status</th><th>Art</th><th>Geschwindigkeit</th><th>Eingehend</th><th>Ausgehend</th><th data-tip="Seit dem letzten Start des Geräts, eingehend und ausgehend">Fehler</th><th>MAC-Adresse</th></tr></thead>
+                            <tbody>
+                            @foreach (var i in interfaces)
+                            {
+                                var (key, label) = NetworkDeviceFormat.Status(i);
+                                var rate = Model.Rates.TryGetValue(i.Index, out var r) ? r : (TrafficRate?)null;
+                                var errors = i.InErrors + i.OutErrors;
+                                <tr>
+                                    <td>@i.Name@if (i.Alias is not null && i.Alias != i.Name) { <small class="dev-kind">@i.Alias</small> }</td>
+                                    <td><span class="status @key">@label</span></td>
+                                    <td>@NetworkDeviceFormat.InterfaceType(i.Type)</td>
+                                    <td class="nowrap">@(i.Speed > 0 ? NetworkDeviceFormat.Rate(i.Speed) : "–")</td>
+                                    <td class="nowrap">@(rate is null ? "–" : NetworkDeviceFormat.Rate(rate.Value.In))</td>
+                                    <td class="nowrap">@(rate is null ? "–" : NetworkDeviceFormat.Rate(rate.Value.Out))</td>
+                                    <td data-tip="Fehler: @i.InErrors eingehend, @i.OutErrors ausgehend. Verworfen: @i.InDiscards eingehend, @i.OutDiscards ausgehend.">@if (errors > 0) { <span class="badge warn">@errors</span> } else { <span class="muted">0</span> }</td>
+                                    <td class="mono nowrap">@(i.Mac ?? "–")</td>
+                                </tr>
+                            }
+                            </tbody>
+                        </table></div>
+                    }
+                </div>
+            </section>
+        }
+        @if (features?.Wlans is { Count: > 0 } wlans)
+        {
+            <section class="card">
+                <div class="card-head"><h2>WLAN</h2></div>
+                <div data-live="wlans"><div class="table-scroll"><table class="devices">
+                    <thead><tr><th>Name</th><th>Art</th><th>Frequenz</th><th>Status</th>@if (Can(Tr064Actions.Wlan)) { <th></th> }</tr></thead>
+                    <tbody>
+                    @foreach (var w in wlans)
+                    {
+                        <tr><td>@V(w.Name)</td><td>@(w.Guest ? "Gastnetz" : "Heimnetz")</td>
+                            <td>@V(NetworkDeviceFormat.Band(w.Band))@(w.Enabled && w.Channel is not (null or "0") ? $", Kanal {w.Channel}" : "")</td>
+                            <td><span class="status @(w.Enabled ? "online" : "unknown")">@(w.Enabled ? "Eingeschaltet" : "Ausgeschaltet")</span></td>
+                            @if (Can(Tr064Actions.Wlan)) { <td class="row-actions">@Act(w.Enabled ? "Ausschalten" : "Einschalten", new { action = Tr064Actions.Wlan, index = w.Index, on = !w.Enabled }, w.Enabled ? $"WLAN „{w.Name}“ ausschalten? Geräte, die nur darüber verbunden sind, verlieren das Netz." : null)</td> }</tr>
+                    }
+                    </tbody>
+                </table></div></div>
+            </section>
+        }
+        @if (features?.Plugs is { Count: > 0 } plugs)
+        {
+            <section class="card">
+                <div class="card-head"><h2>Steckdosen</h2></div>
+                <div data-live="plugs"><div class="table-scroll"><table class="devices">
+                    <thead><tr><th>Name</th><th>Kennung</th><th>Leistung</th><th>Status</th>@if (Can(Tr064Actions.Plug)) { <th></th> }</tr></thead>
+                    <tbody>
+                    @foreach (var p in plugs)
+                    {
+                        <tr><td>@V(p.Name)</td><td class="mono">@p.Id</td><td>@(p.Present && p.Watts is { } watts ? NetworkDeviceFormat.Watts(watts) : "–")</td>
+                            <td>@if (!p.Present) { <span class="status offline">Nicht erreichbar</span> } else { <span class="status @(p.On == true ? "online" : "unknown")">@(p.On switch { true => "An", false => "Aus", _ => "Unbekannt" })</span> }</td>
+                            @if (Can(Tr064Actions.Plug)) { <td class="row-actions">@if (p.Present) { @Act(p.On == true ? "Ausschalten" : "Einschalten", new { action = Tr064Actions.Plug, plug = p.Id, on = p.On != true }, p.On == true ? $"Steckdose „{p.Name}“ ausschalten? Was daran hängt, verliert sofort den Strom." : null) }</td> }</tr>
+                    }
+                    </tbody>
+                </table></div></div>
+            </section>
+        }
+        @if (features?.Forwards is { } forwards)
+        {
+            <section class="card">
+                <div class="card-head"><h2>Portfreigaben</h2>@if (Can(Tr064Actions.ForwardAdd)) { <button type="button" class="button secondary small" data-router-dialog="forward">Hinzufügen</button> }</div>
+                <div data-live="forwards">
+                    @if (forwards.Count == 0) { <p class="empty flat">Der Router meldet keine Portfreigaben.</p> }
+                    else
+                    {
+                        <div class="table-scroll"><table class="devices">
+                            <thead><tr><th>Bezeichnung</th><th>Port außen</th><th>Ziel</th><th>Status</th>@if (Can(Tr064Actions.ForwardRemove)) { <th></th> }</tr></thead>
+                            <tbody>
+                            @foreach (var range in PortForwards.Group(forwards))
+                            {
+                                var f = range.First;
+                                <tr><td>@V(f.Description)</td><td class="mono">@f.Protocol @range.External</td><td class="mono">@f.Client:@range.Internal</td>
+                                    <td><span class="status @(f.Enabled ? "online" : "unknown")">@(f.Enabled ? "Aktiv" : "Aus")</span></td>
+                                    @if (Can(Tr064Actions.ForwardRemove)) { <td class="row-actions">@Act("Entfernen", new { action = Tr064Actions.ForwardRemove, external = f.ExternalPort, count = range.Count, protocol = f.Protocol, remote = f.RemoteHost }, $"Portfreigabe {f.Protocol} {range.External} entfernen? Von außen ist {f.Client} darüber nicht mehr erreichbar.", "button secondary small danger-text", true)</td> }</tr>
+                            }
+                            </tbody>
+                        </table></div>
+                    }
+                </div>
+            </section>
+        }
+        @if (router?.Hosts is { Count: > 0 } hosts)
+        {
+            var hostActs = Can(Tr064Actions.Wake) || Can(Tr064Actions.Block);
+            <section class="card">
+                <div class="card-head"><h2>Geräte am Router</h2></div>
+                <div data-live="hosts"><div class="table-scroll net-hosts"><table class="devices">
+                    <thead><tr><th>Name</th><th>Adresse</th><th>Verbindung</th><th>Status</th>@if (hostActs) { <th></th> }</tr></thead>
+                    <tbody>
+                    @foreach (var h in hosts.OrderByDescending(h => h.Active).ThenBy(h => h.Name, StringComparer.OrdinalIgnoreCase))
+                    {
+                        <tr><td>@V(h.Name)</td><td class="mono">@V(h.Ip)@if (h.Mac is not null) { <small class="dev-kind">@h.Mac</small> }</td><td>@(h.Link switch { "Ethernet" => "LAN", "802.11" => "WLAN", var other => V(other) })</td>
+                            <td><span class="status @(h.Active ? "online" : "unknown")">@(h.Active ? "Verbunden" : "Nicht verbunden")</span>@if (h.Blocked == true) { <small class="dev-kind">Internet gesperrt</small> }</td>
+                            @if (hostActs)
+                            {
+                                <td class="row-actions">
+                                    @if (!h.Active && h.Mac is not null && Can(Tr064Actions.Wake)) { @Act("Wecken", new { action = Tr064Actions.Wake, mac = h.Mac }) }
+                                    @if (h.Ip is not null && h.Blocked is { } blocked && Can(Tr064Actions.Block) && (blocked || !RouterControl.IsSelf(d, h))) { @Act(blocked ? "Freigeben" : "Sperren", new { action = Tr064Actions.Block, ip = h.Ip, on = !blocked }, blocked ? null : $"Internet für „{h.Name ?? h.Ip}“ sperren? Im Netz beim Kunden bleibt das Gerät erreichbar. Läuft darauf ein Agent, verliert Bastion die Verbindung zu ihm.") }
+                                </td>
+                            }
+                        </tr>
+                    }
+                    </tbody>
+                </table></div></div>
+            </section>
+        }
+        @if (!d.Snmp && !d.Tr064)
+        {
+            <section class="card block"><p class="muted net-hint">Mehr als die Erreichbarkeit zeigt Bastion mit SNMP (Switch, NAS, Drucker) oder TR-064 (FRITZ!Box). @(Model.CanEdit ? "Einschalten kannst du beides unter „Bearbeiten“." : "")</p></section>
+        }
+        <partial name="_CustomFields" model="Model.Fields" />
+    </div>
+
+    <div class="device-side">
+        <section class="card tile">
+            <h2 class="with-icon">@Ico("M4 4h16v16H4zM8 9h8M8 13h8M8 17h5") Details</h2>
+            <dl class="facts right" data-live="facts">
+                <dt>Kunde</dt><dd>@d.Customer?.Name</dd>
+                <dt>Standort</dt><dd>@if (d.Site is { } site) { <a href="/sites/@site.Id">@site.Name</a> } else { <span>–</span> }</dd>
+                <dt>Adresse</dt><dd class="mono">@d.Host</dd>
+                @if (d.Ip is not null && d.Ip != d.Host) { <dt>IP-Adresse</dt><dd class="mono">@d.Ip</dd> }
+                <dt>MAC-Adresse</dt><dd class="mono">@(d.Mac ?? "–")</dd>
+                <dt>Weboberfläche</dt><dd class="mono net-wrap">@link.Web</dd>
+            </dl>
+        </section>
+        <section class="card tile">
+            <h2 class="with-icon">@Ico("M3 12h4l3-8 4 16 3-8h4") Überwachung</h2>
+            <dl class="facts right" data-live="monitoring">
+                <dt>Überwacht durch</dt><dd>@if (link.Monitor is { } m) { <a href="/devices/@m">@link.MonitorName</a> @if (!link.MonitorOnline) { <span class="status offline">Offline</span> } } else { <span>–</span> }</dd>
+                <dt>Prüfung</dt><dd>@(checks.Length > 0 ? checks + ", jede Minute" : "aus")</dd>
+                <dt>Ping</dt><dd>@(d.PingMs is { } ms ? NetworkDeviceFormat.Ms(ms) : "–")</dd>
+                <dt>Letzte Antwort</dt><dd>@Local(d.LastSeenUtc)</dd>
+                @if (d.Snmp || d.Tr064)
+                {
+                    <dt>Automatisch aktualisieren</dt><dd>@(!d.Snmp ? "alle 15 Minuten" : d.AutoRefresh ? $"alle {d.RefreshMinutes} Minuten" : "aus")</dd>
+                    <dt>Letzte Aktualisierung</dt><dd>@Local(d.DataUtc)</dd>
+                }
+            </dl>
+        </section>
+        <section class="card tile">
+            <h2 class="with-icon">@Ico("M3 12V4h8l10 10-8 8zM7.5 7.5h.01") Tags</h2>
+            <div class="tags">
+                @foreach (var tag in d.Tags)
+                {
+                    <form method="post" asp-page-handler="RemoveTag" class="tag"><span>@tag</span>
+                        @if (Model.CanEdit) { <input type="hidden" name="tag" value="@tag" /> <button type="submit" title="Tag entfernen" aria-label="Tag @tag entfernen">×</button> }
+                    </form>
+                }
+            </div>
+            @if (Model.CanEdit && d.Tags.Count < Bastion.Server.Pages.Devices.DetailsModel.MaxTags)
+            {
+                <form method="post" asp-page-handler="AddTag" class="tag-add"><input name="tag" maxlength="200" placeholder="Tag eingeben, Enter zum Hinzufügen" autocomplete="off" /></form>
+                <p class="muted fine">Mehrere Tags mit Komma trennen.</p>
+            }
+            else if (d.Tags.Count == 0) { <p class="muted fine">Keine Tags.</p> }
+        </section>
+        <section class="card tile">
+            <div class="tile-head"><h2 class="with-icon">@Ico("M5 4h10l4 4v12H5zM14 4v5h5M8 13h8M8 17h5") Notizen</h2>
+                @if (Model.CanEdit) { <button type="button" class="icon-button" title="Notizen bearbeiten" aria-label="Notizen bearbeiten" data-edit-notes>@Ico("M4 20h4L19 9l-4-4L4 16z")</button> }</div>
+            <div data-notes-view>
+                @if (string.IsNullOrWhiteSpace(d.Notes)) { <p class="muted"><em>Keine Notizen.@(Model.CanEdit ? " Mit dem Stift eintragen." : "")</em></p> }
+                else { <p class="notes">@d.Notes</p> }
+            </div>
+            <form method="post" asp-page-handler="Notes" class="form" data-notes-form hidden>
+                <textarea name="notes" rows="6" maxlength="8000">@d.Notes</textarea>
+                <div class="modal-actions"><button type="button" class="button secondary" data-cancel-notes>Abbrechen</button><button type="submit" class="button">Speichern</button></div>
+            </form>
+        </section>
+    </div>
+</div>
+
+@if (Model.CanRemove)
+{
+    <dialog class="modal" data-net-remove-dialog aria-labelledby="net-remove-title">
+        <form method="post" asp-page-handler="Remove" class="modal-body">
+            <div class="modal-head"><h2 id="net-remove-title">Netzwerkgerät entfernen</h2><button type="button" class="icon-button" data-net-close aria-label="Schließen">@Ico(Cross)</button></div>
+            <p><strong>@d.Name</strong> verschwindet samt Verlauf, Notizen und Zugangsdaten aus Bastion. Am Gerät selbst ändert sich nichts.</p>
+            <label class="confirm">Zum Bestätigen „@confirm“ eintippen <input name="confirm" autocomplete="off" spellcheck="false" placeholder="@confirm" data-net-word="@confirm" /></label>
+            <div class="modal-actions"><button type="button" class="button secondary" data-net-close>Abbrechen</button><button type="submit" class="button danger-solid" disabled>Endgültig entfernen</button></div>
+        </form>
+    </dialog>
+}
+@if (Model.CanControl)
+{
+    <dialog class="modal" data-router-form="backup" aria-labelledby="router-backup-title">
+        <form class="modal-body form" autocomplete="off">
+            <div class="modal-head"><h2 id="router-backup-title">Einstellungen sichern</h2><button type="button" class="icon-button" data-net-close aria-label="Schließen">@Ico(Cross)</button></div>
+            <p>Der Router verschlüsselt die Datei mit diesem Kennwort. Du brauchst es, um sie wiederherzustellen. Bastion speichert weder Datei noch Kennwort.</p>
+            <label class="field">Kennwort <input type="password" name="password" minlength="@RouterControl.MinBackupPassword" maxlength="@RouterControl.MaxBackupPassword" required autocomplete="new-password" /></label>
+            <label class="field">Kennwort wiederholen <input type="password" name="repeat" maxlength="@RouterControl.MaxBackupPassword" required autocomplete="new-password" /></label>
+            <p class="connect-warn" data-router-error hidden></p>
+            <div class="modal-actions"><button type="button" class="button secondary" data-net-close>Abbrechen</button><button type="submit" class="button">Sichern und herunterladen</button></div>
+        </form>
+    </dialog>
+    <dialog class="modal" data-router-form="forward" aria-labelledby="router-forward-title">
+        <form class="modal-body form" autocomplete="off">
+            <div class="modal-head"><h2 id="router-forward-title">Portfreigabe hinzufügen</h2><button type="button" class="icon-button" data-net-close aria-label="Schließen">@Ico(Cross)</button></div>
+            <p>Was du hier freigibst, ist danach aus dem ganzen Internet erreichbar.</p>
+            <div class="nd-grid">
+                <label class="field">Protokoll <select name="protocol"><option>TCP</option><option>UDP</option></select></label>
+                <label class="field">Bezeichnung <input name="description" maxlength="60" /></label>
+                <label class="field">Port außen <input class="mono" name="ports" required maxlength="11" pattern="\s*[0-9]{1,5}(\s*[\-–]\s*[0-9]{1,5})?\s*" title="Ein Port oder ein Bereich wie 5000-5010" placeholder="443 oder 5000-5010" /></label>
+                <label class="field">Port am Ziel <input class="mono" type="number" name="internal" min="1" max="65535" placeholder="Wie außen" /></label>
+                <label class="field">Ziel <select name="client" data-forward-target data-live="targets">
+                    <option value="">@(link.MonitorName is null ? "Überwachendes Gerät" : $"{link.MonitorName} (überwacht)")</option>
+                    @if (Model.Targets.Any(t => t.Agent is not null && !t.Monitor))
+                    {
+                        <optgroup label="Mit Bastion-Agent">
+                            @foreach (var t in Model.Targets.Where(t => t.Agent is not null && !t.Monitor)) { <option value="@t.Ip" disabled="@(!t.Online && features?.OwnForwardsOnly == true)">@t.Name (@t.Ip)@(t.Online ? "" : ", offline")</option> }
+                        </optgroup>
+                    }
+                    @if (Model.Targets.Any(t => t.Agent is null))
+                    {
+                        <optgroup label="Ohne Agent">
+                            @foreach (var t in Model.Targets.Where(t => t.Agent is null)) { <option value="@t.Ip">@(t.Name is null ? t.Ip : $"{t.Name} ({t.Ip})")</option> }
+                        </optgroup>
+                    }
+                    <option value="other">Andere IP-Adresse …</option>
+                </select></label>
+                <label class="field" data-forward-ip hidden>IP-Adresse des Ziels <input class="mono" name="address" maxlength="15" inputmode="decimal" placeholder="192.0.2.20" disabled required /></label>
+            </div>
+            <p class="muted fine">Bei einem Bereich bekommt der Router je Port einen Eintrag, höchstens @Tr064Actions.MaxRange auf einmal. „Port am Ziel“ ist dann der erste.</p>
+            @if (features?.OwnForwardsOnly == true) { <p class="muted fine">Die FRITZ!Box nimmt Freigaben laut AVM nur von dem Gerät an, für das sie gelten. Bei Zielen mit Bastion-Agent trägt deshalb deren Agent sie ein und bekommt dafür die Zugangsdaten des Routers. Ohne Agent versucht es Bastion auch, die Box lehnt das aber vermutlich ab.</p> }
+            <p class="connect-warn" data-router-error hidden></p>
+            <div class="modal-actions"><button type="button" class="button secondary" data-net-close>Abbrechen</button><button type="submit" class="button">Freigeben</button></div>
+        </form>
+    </dialog>
+    <dialog class="modal" data-router-confirm aria-labelledby="router-confirm-title">
+        <div class="modal-body">
+            <div class="modal-head"><h2 id="router-confirm-title">Am Router bestätigen</h2></div>
+            <p>Der Router führt das erst aus, wenn es jemand vor Ort bestätigt:</p>
+            <ul data-router-methods></ul>
+            <p class="muted" aria-live="polite">Wartet auf die Bestätigung …</p>
+            <div class="modal-actions"><button type="button" class="button secondary" data-router-cancel>Abbrechen</button></div>
+        </div>
+    </dialog>
+}
+@Html.AntiForgeryToken()
+</div>
+<script src="~/js/network-page.js" asp-append-version="true"></script>

@@ -16,6 +16,18 @@ public class ProfileAndSetupTests
         Assert.Null(RemotePrefs.Parse("kein JSON"));
     }
 
+    [Fact]
+    public void Places_AreKept_WhenTheRemoteSettingsAreSaved()
+    {
+        var saved = RemotePrefs.Parse("""{"openRemote":"overlay","openShell":"tab","openFiles":"overlay","openEvents":"tab","openRegistry":"overlay","openScan":"tab","openTunnel":"<b>","vpnNames":false}""")!;
+        Assert.Equal(("overlay", "tab", "window"), (saved.OpenRemote, saved.OpenShell, saved.OpenTunnel));
+        var after = new RemotePrefs { Fps = "30" }.Clean().KeepOthers(saved);
+        Assert.Equal(("30", "overlay", "tab", false), (after.Fps, after.OpenRemote, after.OpenShell, after.VpnNames));
+        Assert.Equal(("overlay", "tab", "overlay", "tab", "window"), (after.OpenFiles, after.OpenEvents, after.OpenRegistry, after.OpenScan, after.OpenTunnel));
+        var fresh = new RemotePrefs();
+        Assert.All([fresh.OpenRemote, fresh.OpenShell, fresh.OpenFiles, fresh.OpenEvents, fresh.OpenRegistry, fresh.OpenScan, fresh.OpenTunnel], p => Assert.Equal("window", p));
+    }
+
     [Theory]
     [InlineData("Europe/Berlin", true)] [InlineData("UTC", true)] [InlineData("America/Argentina/Buenos_Aires", true)]
     [InlineData("Europe/Nirgendwo", false)] [InlineData("../../etc/passwd", false)] [InlineData("", false)] [InlineData(null, false)]

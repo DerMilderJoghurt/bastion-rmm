@@ -71,11 +71,11 @@
         const sorted = [...recent.filter(r => r.pinned), ...recent.filter(r => !r.pinned)];
         recentBox.hidden = sorted.length === 0;
         list.replaceChildren(...sorted.map(r => {
-            const row = el('div', 'recent-item' + (r.pinned ? ' pinned' : '') + (location.pathname.toLowerCase() === `/devices/${r.id}` ? ' active' : ''));
+            const row = el('div', 'recent-item' + (r.pinned ? ' pinned' : '') + (location.pathname.toLowerCase() === (r.href ?? `/devices/${r.id}`) ? ' active' : ''));
             const a = el('a', 'recent-link');
-            a.href = `/devices/${r.id}`;
+            a.href = r.href ?? `/devices/${r.id}`;
             a.dataset.tipSide = r.name;
-            a.innerHTML = r.type === 'Server'
+            a.innerHTML = r.icon ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${r.icon}"/></svg>` : r.type === 'Server'
                 ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01"/></svg>'
                 : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4"/></svg>';
             const text = el('span', 'nav-label recent-text');

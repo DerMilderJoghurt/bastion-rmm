@@ -159,6 +159,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : PageMod
         if (ids.Count == 0) return;
         _alive.UnionWith(await db.Customers.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
         _alive.UnionWith(await db.Sites.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
+        _alive.UnionWith(await db.NetworkDevices.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
         _alive.UnionWith(await db.Users.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
         _alive.UnionWith(await db.Roles.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
         _alive.UnionWith(await db.AssignmentRules.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
@@ -172,6 +173,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : PageMod
         {
             "customer" => $"/customers/{t}",
             "site" => $"/sites/{t}",
+            "network" => $"/network-devices/{t}",
             "user" => $"/users/{t}",
             "role" => $"/settings/roles/{t}",
             "assignment" => $"/assignments/{t}",
