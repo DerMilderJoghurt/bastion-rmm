@@ -21,6 +21,9 @@ public static partial class ProxmoxActions
     private const string Pvesh = "/usr/bin/pvesh";
 
     private static async Task<(int Code, string Output, string Error)> RunAsync(params string[] args)
+        => await RunAsync(TimeSpan.FromSeconds(38), args);
+
+    private static async Task<(int Code, string Output, string Error)> RunAsync(TimeSpan timeout, string[] args)
     {
         var psi = new ProcessStartInfo(Pvesh) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         foreach (var a in args) psi.ArgumentList.Add(a);
@@ -28,7 +31,7 @@ public static partial class ProxmoxActions
         using var p = Process.Start(psi)!;
         var output = p.StandardOutput.ReadToEndAsync();
         var error = p.StandardError.ReadToEndAsync();
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(38));
+        using var cts = new CancellationTokenSource(timeout);
         try { await p.WaitForExitAsync(cts.Token); }
         catch (OperationCanceledException) { try { p.Kill(true); } catch (InvalidOperationException) { } return (-1, "", "pvesh hat nicht rechtzeitig geantwortet."); }
         return (p.ExitCode, await output, (await error).Trim());

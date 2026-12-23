@@ -37,6 +37,14 @@
         <form class="tool-path" data-reg-path-form>
             <span class="muted">Computer\</span>
             <input class="mono" data-reg-path spellcheck="false" aria-label="Pfad" placeholder="HKEY_LOCAL_MACHINE\SOFTWARE" />
+            @if (Model.Users)
+            {
+                <select class="select" data-reg-user aria-label="Benutzer für HKEY_CURRENT_USER" data-tip="Wessen Einträge unter HKEY_CURRENT_USER stehen" hidden></select>
+            }
+            else
+            {
+                <span class="badge" data-reg-system data-tip="Hier stehen die Einträge von SYSTEM, nicht die des angemeldeten Benutzers. Die Auswahl des Benutzers braucht mindestens Agent @Bastion.Server.Agents.AgentFeatures.RegistryUsersMinVersion." hidden>Benutzer: SYSTEM</span>
+            }
             <button type="submit" class="icon-button" data-tip="Öffnen oder neu laden" aria-label="Öffnen">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg>
             </button>

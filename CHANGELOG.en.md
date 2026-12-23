@@ -3,6 +3,20 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.68.4] - 2026-12-23
+
+Agent version: 0.68.0, Bastion Connect: 1.9.0 (unchanged)
+
+### Added
+- **Proxmox and Docker**: clicking a row opens the details.
+  - Proxmox (VMs and LXC): system, processor, memory, network with IP addresses and VLAN, disks with used space, plus a "Snapshots" tab. Operating system, host name and IP addresses of a VM come from the QEMU guest agent.
+  - Docker: image, uptime, restart policy, usage and limits, networks, ports and volumes. Only the names of environment variables are shown, the values never leave the device.
+- **Registry editor per user**: under `HKEY_CURRENT_USER` you choose whose entries you view and change. The signed-in user is preselected. Users who are not signed in can be opened too, the agent loads their entries only for the single access. Under `HKEY_USERS` the name is shown next to the SID, and the audit log records the user.
+
+### Fixed
+- **Hyper-V**: in the dialog of a VM, the tabs "Übersicht" and "Prüfpunkte" were squashed on smaller screens and long values under "System" were cut off. "Prüfpunkte" now also shows the count.
+- **Registry editor**: `HKEY_CURRENT_USER` showed the entries of SYSTEM without saying so. With older agents this is now stated.
+
 ## [0.68.3] - 2026-12-23
 
 Agent version: 0.67.1, Bastion Connect: 1.9.0 (unchanged)

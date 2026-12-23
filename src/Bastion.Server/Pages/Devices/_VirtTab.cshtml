@@ -44,6 +44,31 @@
 
     @if (docker)
     {
+        <dialog class="modal vm-modal" data-detail-dialog aria-labelledby="detail-title">
+            <div class="modal-body">
+                <div class="modal-head">
+                    <h2 id="detail-title" data-detail-title>Container</h2>
+                    <span class="badge" data-detail-state></span>
+                    <button type="button" class="icon-button" data-detail-refresh data-tip="Neu laden" aria-label="Neu laden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@refresh" /></svg></button>
+                    <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@close" /></svg></button>
+                </div>
+                <div class="vm-actions" data-detail-actions></div>
+                <p class="muted" data-detail-loading>Lade …</p>
+                <div class="vm-grid" data-detail-overview hidden>
+                    <section class="vm-box"><h3>Container</h3><dl class="facts right" data-detail-system></dl></section>
+                    <section class="vm-box"><h3>Laufzeit</h3><dl class="facts right" data-detail-run></dl></section>
+                    <section class="vm-box"><h3>Auslastung</h3><dl class="facts right" data-detail-cpu></dl></section>
+                    <section class="vm-box wide"><h3>Netzwerk</h3>
+                        <table class="devices"><thead><tr><th>Netzwerk</th><th>IP-Adressen</th><th>Gateway</th><th>MAC</th></tr></thead><tbody data-detail-net></tbody></table>
+                        <dl class="facts"><dt>Ports</dt><dd class="mono fine" data-detail-ports></dd></dl>
+                    </section>
+                    <section class="vm-box wide"><h3>Volumes</h3>
+                        <table class="devices"><thead><tr><th>Quelle</th><th>Im Container</th><th>Typ</th><th>Zugriff</th></tr></thead><tbody data-detail-mounts></tbody></table>
+                    </section>
+                    <section class="vm-box wide"><h3>Umgebungsvariablen</h3><p class="vm-env mono fine" data-detail-env></p></section>
+                </div>
+            </div>
+        </dialog>
         <dialog class="modal vm-modal" data-logs-dialog aria-labelledby="logs-title">
             <div class="modal-body">
                 <div class="modal-head">
@@ -64,10 +89,31 @@
         <dialog class="modal vm-modal" data-snap-dialog aria-labelledby="snap-title">
             <div class="modal-body">
                 <div class="modal-head">
-                    <h2 id="snap-title" data-snap-title>Snapshots</h2>
+                    <h2 id="snap-title" data-snap-title>Gast</h2>
+                    <span class="badge" data-detail-state></span>
                     <button type="button" class="icon-button" data-snap-refresh data-tip="Neu laden" aria-label="Neu laden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@refresh" /></svg></button>
                     <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@close" /></svg></button>
                 </div>
+                <div class="vm-actions" data-detail-actions></div>
+                <nav class="tabs vm-tabs">
+                    <a href="#" class="active" data-detail-tab="overview">Übersicht</a>
+                    <a href="#" data-detail-tab="snapshots">Snapshots</a>
+                </nav>
+                <div class="vm-pane" data-detail-pane="overview">
+                    <p class="muted" data-detail-loading>Lade …</p>
+                    <div class="vm-grid" data-detail-overview hidden>
+                        <section class="vm-box"><h3>System</h3><dl class="facts right" data-detail-system></dl></section>
+                        <section class="vm-box"><h3>Prozessor</h3><dl class="facts right" data-detail-cpu></dl></section>
+                        <section class="vm-box"><h3>Arbeitsspeicher</h3><dl class="facts right" data-detail-mem></dl></section>
+                        <section class="vm-box wide"><h3>Netzwerk</h3>
+                            <table class="devices"><thead><tr><th>Adapter</th><th>Bridge</th><th>IP-Adressen</th><th>MAC</th><th>VLAN</th></tr></thead><tbody data-detail-net></tbody></table>
+                        </section>
+                        <section class="vm-box wide"><h3>Festplatten</h3>
+                            <table class="devices"><thead><tr><th>Datenträger</th><th>Anschluss</th><th>Typ</th><th class="num">Größe</th><th class="num">Belegt</th></tr></thead><tbody data-detail-disks></tbody></table>
+                        </section>
+                    </div>
+                </div>
+                <div class="vm-pane" data-detail-pane="snapshots" hidden>
                 @if (Model.CanPveSnapshots)
                 {
                     <form class="vm-checkpoint-new" data-snap-form>
@@ -77,6 +123,7 @@
                     </form>
                 }
                 <table class="devices"><thead><tr><th>Name</th><th>Erstellt</th><th>Beschreibung</th><th>RAM</th><th></th></tr></thead><tbody data-snap-rows></tbody></table>
+                </div>
             </div>
         </dialog>
     }

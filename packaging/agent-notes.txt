@@ -1,3 +1,2 @@
-Office lässt sich jetzt auch aktualisieren, wenn sonst kein Update offen ist.
-Fehlgeschlagene Updates werden mit Grund gemeldet und lassen sich erneut versuchen.
-Mac: Apps ohne Homebrew zeigen, ob sie aktuell sind. Scheitert eine Quelle, liefern die übrigen trotzdem.
+Registrierungs-Editor: HKEY_CURRENT_USER zeigt die Einträge des gewählten Benutzers, auch wenn er nicht angemeldet ist.
+Proxmox und Docker: Einzelheiten zu VMs und Containern, etwa IP-Adressen, Festplatten, Ports und Volumes.

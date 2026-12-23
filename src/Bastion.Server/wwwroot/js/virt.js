@@ -64,6 +64,39 @@
     filter.addEventListener('input', () => render());
     $('[data-virt-status]').addEventListener('change', () => render());
 
+    // ---------- Dialog mit Einzelheiten (Agent ab 0.68.0) ----------
+    const facts = (target, pairs) => target.replaceChildren(...pairs.filter(p => p[1] !== undefined).flatMap(([k, v]) => [el('dt', '', k), el('dd', '', v ?? '—')]));
+    const lines = (list, cls = 'mono fine lines') => { const c = el('td', cls); if (list.length) c.append(...list.map(t => el('span', '', t))); else c.textContent = '—'; return c; };
+    const fill = (target, list, cols, empty, row) => target.replaceChildren(...(list.length ? list.map(x => { const tr = el('tr'); tr.append(...row(x)); return tr; })
+        : [Object.assign(el('tr'), {})].map(tr => { tr.append(Object.assign(td(empty, 'muted'), { colSpan: cols })); return tr; })));
+    const percent = n => `${n.toFixed(1).replace('.', ',')} %`;
+    // Die Knöpfe der Zeile noch einmal, mit Beschriftung.
+    const labeled = buttons => buttons.map(b => { b.classList.add('labeled'); b.append(el('span', '', b.dataset.tip)); return b; });
+    const detail = root.querySelector(docker ? '[data-detail-dialog]' : '[data-snap-dialog]'), D = s => detail.querySelector(`[data-detail-${s}]`);
+    let shown = null;
+    function openDetail(item) {
+        shown = item;
+        D('overview').hidden = true; D('loading').hidden = false;
+        if (!detail.open) detail.showModal();
+        loadDetail();
+    }
+    async function loadDetail() {
+        const item = shown;
+        if (!item) return;
+        D('loading').textContent = 'Lade …';
+        let r;
+        try { r = docker ? await get('Container', { container: item.id }) : await get('Guest', { guest: item.id, node: item.node }); } catch (e) { r = { ok: false, message: e.message }; }
+        if (shown !== item) return;
+        D('loading').textContent = r.message; D('loading').hidden = r.ok; D('overview').hidden = !r.ok;
+        if (r.ok) (docker ? showContainer : showGuest)(r.data);
+    }
+    function rowOpens(tr, act, item, open) {
+        tr.classList.add('clickable');
+        // Auch ein gesperrter Knopf soll die Zeile nicht öffnen.
+        act.addEventListener('click', e => e.stopPropagation());
+        tr.addEventListener('click', () => { if (!getSelection().toString()) open(item); });
+    }
+
     // ---------- Docker ----------
     const CState = { running: ['Läuft', 'ok'], exited: ['Beendet', ''], paused: ['Angehalten', 'warn'], restarting: ['Startet neu', 'warn'], created: ['Angelegt', ''], dead: ['Tot', 'bad'], removing: ['Wird entfernt', 'warn'] };
     const HealthText = { healthy: ['gesund', 'ok'], unhealthy: ['ungesund', 'bad'], starting: ['prüft …', 'warn'] };
@@ -80,6 +113,31 @@
         const logsButton = iconButton('Logs', Icons.logs, () => openLogs(c)); logsButton.disabled = stand.offline; list.push(logsButton);
         return list;
     }
+    const Restart = { no: 'Nie', always: 'Immer', 'unless-stopped': 'Immer, außer von Hand gestoppt', 'on-failure': 'Bei Fehler' };
+    const Mount = { volume: 'Volume', bind: 'Ordner', tmpfs: 'Arbeitsspeicher' };
+    function openContainer(c) {
+        detail.querySelector('[data-detail-title]').textContent = c.name;
+        containerHead(c); openDetail(c);
+    }
+    function containerHead(c) {
+        const [label, cls] = CState[c.state] || [c.state, ''];
+        D('state').className = 'badge ' + cls; D('state').textContent = label;
+        D('actions').replaceChildren(...labeled(containerButtons(c)));
+    }
+    function showContainer(x) {
+        const run = x.state === 'running', since = t => fmtUptime((Date.now() - new Date(t)) / 1000);
+        facts(D('system'), [['Image', x.image], ['Image-ID', x.imageId], ['Container-ID', x.id], ['Rechnername', x.hostName], ['Compose-Projekt', x.project ?? undefined], ['Compose-Dienst', x.service ?? undefined], ['Erstellt', fmtTime(x.created)], ['Privilegiert', x.privileged ? 'Ja' : 'Nein']]);
+        facts(D('run'), [['Zustand', x.health && HealthText[x.health] ? HealthText[x.health][0] : undefined], ['Laufzeit', run && x.started ? since(x.started) : '—'], ['Gestartet', fmtTime(x.started)],
+            ['Beendet', run ? undefined : fmtTime(x.finished)], ['Exit-Code', run || !x.finished ? undefined : `${x.exitCode}${x.outOfMemory ? ' (Arbeitsspeicher voll)' : ''}`],
+            ['Neustartregel', (Restart[x.restart] || x.restart) + (x.restart === 'on-failure' && x.restartMax ? `, höchstens ${x.restartMax}×` : '')], ['Neustarts', String(x.restarts)]]);
+        facts(D('cpu'), [['CPU', x.cpuPercent != null ? percent(x.cpuPercent) : '—'], ['CPU-Grenze', x.cpuLimit ? `${String(x.cpuLimit).replace('.', ',')} Kerne` : 'Keine'],
+            ['Arbeitsspeicher', x.memoryBytes != null ? fmtBytes(x.memoryBytes) : '—'], ['Verfügbar', x.memoryLimit ? fmtBytes(x.memoryLimit) : 'Unbegrenzt']]);
+        fill(D('net'), x.networks, 4, x.networkMode === 'host' ? 'Nutzt das Netzwerk des Geräts direkt' : 'Kein Netzwerk', n => [td(n.name), lines([n.ip, n.ip6].filter(Boolean)), td(n.gateway, 'mono fine'), td(n.mac, 'mono fine')]);
+        D('ports').textContent = x.ports.join(', ') || '—';
+        fill(D('mounts'), x.mounts, 4, 'Keine Volumes', m => [td(m.source || null, 'mono fine sw-path'), td(m.target, 'mono fine sw-path'), td(Mount[m.type] || m.type), td(m.writable ? 'Lesen und schreiben' : 'Nur lesen')]);
+        D('env').textContent = x.env.length ? `${x.env.join(', ')}. Werte zeigt Bastion nicht, sie enthalten oft Kennwörter.` : 'Keine';
+        D('env').classList.toggle('muted', !x.env.length);
+    }
     async function containerOp(c, op) {
         const text = { stop: `Container „${c.name}“ stoppen?`, restart: `Container „${c.name}“ neu starten?`, pause: `Container „${c.name}“ anhalten?` }[op];
         if (text && !await bastionConfirm(text)) return;
@@ -87,6 +145,16 @@
         const r = await post('Container', { container: c.id, op, name: c.name });
         toast(r.message, r.ok);
         await load(true);
+        refreshDetail();
+    }
+    // Nach einer Aktion im Dialog: Knöpfe und Angaben auf den neuen Stand bringen.
+    function refreshDetail() {
+        if (!detail.open || !shown) return;
+        const now = items.find(i => i.id === shown.id && i.node === shown.node);
+        if (!now) { detail.close(); return; }
+        shown = now;
+        if (docker) containerHead(now); else guestHead(now);
+        loadDetail();
     }
     function renderContainers() {
         const q = filter.value.trim().toLowerCase(), st = $('[data-virt-status]').value;
@@ -109,10 +177,17 @@
             const mem = c.memoryBytes != null ? fmtBytes(c.memoryBytes) + (c.memoryLimit ? ` / ${fmtBytes(c.memoryLimit)}` : '') : '—';
             const act = el('td', 'live-actions');
             act.append(...containerButtons(c));
+            rowOpens(tr, act, c, openContainer);
             tr.append(name, st, td(c.image, 'mono fine'), ports, td(c.cpuPercent != null ? `${c.cpuPercent.toFixed(1).replace('.', ',')} %` : '—', 'num'),
                 td(mem, 'num'), td(fmtTime(c.created), 'muted'), act);
             return tr;
         }));
+    }
+    if (docker) {
+        detail.querySelector('[data-close-dialog]').addEventListener('click', () => detail.close());
+        detail.addEventListener('click', e => { if (e.target === detail) detail.close(); });
+        detail.addEventListener('close', () => { shown = null; });
+        detail.querySelector('[data-detail-refresh]').addEventListener('click', loadDetail);
     }
     // Logs
     const logs = root.querySelector('[data-logs-dialog]');
@@ -164,7 +239,6 @@
             b.disabled = g.status !== 'running' || stand.offline;
             list.push(b);
         }
-        const snapButton = iconButton('Snapshots', Icons.snap, () => openSnapshots(g)); snapButton.disabled = stand.offline; list.push(snapButton);
         return list;
     }
     // Konsole im eigenen Fenster: VMs über noVNC, Container (LXC) als Terminal (pct enter).
@@ -186,7 +260,7 @@
         if (GOp[op]) setState(`${g.name}: ${GOp[op]} …`, 'maint');
         const r = await post('Guest', { guest: g.id, node: g.node, op, guestName: g.name, ...extra });
         toast(r.message, r.ok);
-        load(true);
+        load(true).then(refreshDetail);
         return r;
     }
     function renderGuests() {
@@ -207,7 +281,9 @@
             const type = el('td'); type.append(el('span', 'badge ' + (g.type === 'qemu' ? 'brand' : 'dark'), g.type === 'qemu' ? 'VM' : 'LXC'));
             const run = g.status === 'running';
             const act = el('td', 'live-actions');
-            act.append(...guestButtons(g));
+            const snapButton = iconButton('Snapshots', Icons.snap, () => openGuest(g, 'snapshots')); snapButton.disabled = stand.offline;
+            act.append(...guestButtons(g), snapButton);
+            rowOpens(tr, act, g, x => openGuest(x, 'overview'));
             tr.append(td(String(g.vmId), 'num mono'), name, type, td(g.node, 'muted'), st,
                 td(run ? `${g.cpu.toFixed(1).replace('.', ',')} % von ${g.cpus}` : `${g.cpus} vCPU`, 'num'),
                 td(run ? `${fmtBytes(g.mem)} / ${fmtBytes(g.maxMem)}` : fmtBytes(g.maxMem), 'num'),
@@ -219,10 +295,12 @@
     const snaps = root.querySelector('[data-snap-dialog]');
     let snapOf = null;
     async function loadSnapshots() {
-        const body = snaps.querySelector('[data-snap-rows]');
+        const body = snaps.querySelector('[data-snap-rows]'), of = snapOf;
         body.replaceChildren(Object.assign(el('tr'), { innerHTML: '<td colspan="5" class="muted">Lade …</td>' }));
         let r;
         try { r = await get('Snapshots', { guest: snapOf.id, node: snapOf.node }); } catch (e) { r = { ok: false, message: e.message }; }
+        if (snapOf !== of && snapOf?.id !== of.id) return;
+        detail.querySelector('[data-detail-tab=snapshots]').textContent = r.ok ? `Snapshots (${(r.data || []).length})` : 'Snapshots';
         if (!r.ok) { body.replaceChildren(Object.assign(el('tr'), { innerHTML: '' })); body.firstChild.append(Object.assign(td(r.message, 'muted'), { colSpan: 5 })); return; }
         const list = r.data || [];
         if (!list.length) { const tr = el('tr'); tr.append(Object.assign(td('Keine Snapshots.', 'muted'), { colSpan: 5 })); body.replaceChildren(tr); return; }
@@ -237,16 +315,37 @@
             return tr;
         }));
     }
-    function openSnapshots(g) {
+    function showPane(name) {
+        snaps.querySelectorAll('[data-detail-tab]').forEach(a => a.classList.toggle('active', a.dataset.detailTab === name));
+        snaps.querySelectorAll('[data-detail-pane]').forEach(p => p.hidden = p.dataset.detailPane !== name);
+    }
+    function openGuest(g, pane) {
         snapOf = g;
-        snaps.querySelector('[data-snap-title]').textContent = `Snapshots: ${g.name} (${g.vmId})`;
-        snaps.showModal();
-        loadSnapshots();
+        snaps.querySelector('[data-snap-title]').textContent = `${g.name} (${g.vmId})`;
+        guestHead(g); showPane(pane); openDetail(g); loadSnapshots();
+    }
+    function guestHead(g) {
+        const [label, cls] = GState[g.status] || [g.status, ''];
+        D('state').className = 'badge ' + cls; D('state').textContent = label;
+        D('actions').replaceChildren(...labeled(guestButtons(g)));
+    }
+    function showGuest(x) {
+        const run = x.status === 'running', vm = shown.type === 'qemu';
+        facts(D('system'), [['Betriebssystem', x.os], ['Rechnername', x.hostName], ['Art', vm ? 'Virtuelle Maschine' : x.unprivileged ? 'Container (LXC)' : 'Container (LXC), privilegiert'], ['Knoten', shown.node],
+            ['Laufzeit', run ? fmtUptime(x.uptime) : '—'], ['Maschinentyp', vm ? x.machine : undefined], ['Firmware', vm ? x.bios : undefined],
+            ['Gast-Agent', vm ? { on: 'Eingeschaltet', off: 'Aus', silent: 'Antwortet nicht' }[x.guestAgent] : undefined], ['Startet mit dem Host', x.autoStart ? 'Ja' : 'Nein']]);
+        facts(D('cpu'), [['Virtuelle Prozessoren', String(x.cpus)], ['Aufteilung', x.cpuLayout ?? undefined], ['Typ', x.cpuType ?? undefined], ['Auslastung', run ? percent(x.cpu) : '—']]);
+        facts(D('mem'), [['Zugewiesen', fmtBytes(x.maxMem)], ['Belegt', run ? fmtBytes(x.mem) : '—'],
+            ['Dynamisch (Ballooning)', !vm ? undefined : x.memoryMin === 0 ? 'Aus' : x.memoryMin && x.memoryMin < x.maxMem ? `Ab ${fmtBytes(x.memoryMin)}` : 'Fester Wert'], ['Swap', vm ? undefined : fmtBytes(x.swap)]]);
+        fill(D('net'), x.network, 5, 'Keine Netzwerkkarten', n => [td(n.name), td(n.switch), lines(n.addresses), td(n.mac, 'mono fine'), td(n.vlan != null ? String(n.vlan) : '—')]);
+        fill(D('disks'), x.disks, 5, 'Keine Festplatten', d => [td(d.path, 'mono fine sw-path'), td(d.controller), td([d.format, d.type].filter(Boolean).join(' · ') || '—'), td(d.size ? fmtBytes(d.size) : '—', 'num'), td(d.used ? fmtBytes(d.used) : '—', 'num')]);
     }
     if (snaps) {
         snaps.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => snaps.close()));
         snaps.addEventListener('click', e => { if (e.target === snaps) snaps.close(); });
-        snaps.querySelector('[data-snap-refresh]').addEventListener('click', loadSnapshots);
+        snaps.querySelector('[data-snap-refresh]').addEventListener('click', () => { loadDetail(); loadSnapshots(); });
+        snaps.addEventListener('close', () => { shown = null; });
+        snaps.querySelectorAll('[data-detail-tab]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); showPane(a.dataset.detailTab); }));
         snaps.querySelector('[data-snap-form]')?.addEventListener('submit', async e => {
             e.preventDefault();
             const btn = e.target.querySelector('button'); btn.disabled = true;

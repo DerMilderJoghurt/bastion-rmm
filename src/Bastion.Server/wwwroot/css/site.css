@@ -1035,7 +1035,8 @@ p.with-icon svg, .reboot-pending svg { width: 15px; height: 15px; flex: none; }
 .vm-box { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .vm-box.wide { grid-column: 1 / -1; }
 .vm-box h3 { margin: 0; padding: 10px 16px; font-size: 13px; border-bottom: 1px solid var(--line); background: var(--elevated); }
-.vm-box .facts dt, .vm-box .facts dd { padding: 7px 14px; }
+.vm-box .facts { grid-template-columns: minmax(0, auto) minmax(0, 1fr); }
+.vm-box .facts dt, .vm-box .facts dd { padding: 7px 14px; min-width: 0; overflow-wrap: anywhere; }
 .vm-box table td, .vm-box table th { padding: 7px 14px; font-size: 12.5px; }
 .vm-checkpoint-new { display: flex; gap: 8px; margin-bottom: 12px; }
 .vm-checkpoint-new input { flex: 1; background: var(--elevated); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; height: 34px; padding: 0 10px; font: inherit; font-size: 13px; }
@@ -2619,3 +2620,8 @@ section.block > .block-title { margin-bottom: 10px; }
 .fw-delete { margin-right: auto; }
 @media (max-width: 900px) { .fw-profiles { grid-template-columns: 1fr; } }
 @media (max-width: 560px) { .fw-form { grid-template-columns: 1fr; } }
+.vm-env { margin: 0; padding: 10px 14px; overflow-wrap: anywhere; }
+.vm-box .sw-path { white-space: normal; overflow-wrap: anywhere; max-width: 380px; }
+.vm-box .lines span { display: block; }
+/* Der Dialog scrollt als Ganzes, sonst drückt eine lange Übersicht die Reiter zusammen. */
+.vm-modal .modal-body > * { flex-shrink: 0; }

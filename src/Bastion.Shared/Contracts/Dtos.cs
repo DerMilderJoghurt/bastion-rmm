@@ -255,7 +255,7 @@ public static class AgentActions
     /// <summary>Ereignisse lesen (neueste zuerst): Args log, levels (z. B. "1,2,3"), before (Datensatznummer), max, search, eventId.
     /// Output: JSON <see cref="EventPage"/>.</summary>
     public const string Events = "events.query";
-    /// <summary>Registrierung lesen: Args path ("" = Hauptschlüssel). Output: JSON <see cref="RegistryKeyDto"/>.</summary>
+    /// <summary>Registrierung lesen: Args path ("" = Hauptschlüssel), user (SID für HKEY_CURRENT_USER, auch bei den übrigen Aufträgen, ab Agent 0.68.0). Output: JSON <see cref="RegistryKeyDto"/>.</summary>
     public const string RegistryList = "reg.list";
     /// <summary>Wert setzen: Args path, name, type (REG_SZ …), data.</summary>
     public const string RegistrySet = "reg.set";
@@ -325,10 +325,14 @@ public static class AgentActions
     public const string DockerAction = "docker.action";
     /// <summary>Letzte Log-Zeilen eines Containers: Args id, tail. Output: Text.</summary>
     public const string DockerLogs = "docker.logs";
+    /// <summary>Einzelheiten zu einem Container (ab 0.68.0): Args id. Output: JSON <see cref="ContainerDetailDto"/>.</summary>
+    public const string DockerDetail = "docker.detail";
     /// <summary>Proxmox: VMs und Container (LXC). Output: JSON-Liste von <see cref="PveGuestDto"/>.</summary>
     public const string ProxmoxList = "pve.list";
     /// <summary>Snapshots eines Gasts: Args id (z. B. qemu/100), node. Output: JSON-Liste von <see cref="PveSnapshotDto"/>.</summary>
     public const string ProxmoxSnapshots = "pve.snapshots";
+    /// <summary>Einzelheiten zu einem Gast (ab 0.68.0): Args id, node. Output: JSON <see cref="PveDetailDto"/>.</summary>
+    public const string ProxmoxDetail = "pve.detail";
     /// <summary>Gast steuern: Args id, node, op (start, shutdown, stop, reboot, suspend, resume, snapshot, rollback, delsnapshot), name, description.</summary>
     public const string ProxmoxAction = "pve.action";
 
@@ -354,7 +358,13 @@ public sealed record EventPage(string Log, IReadOnlyList<EventEntryDto> Entries,
 
 public sealed record RegistryValueDto(string Name, string Type, string Display, string Data);
 
-public sealed record RegistryKeyDto(string Path, IReadOnlyList<string> SubKeys, IReadOnlyList<RegistryValueDto> Values);
+public sealed record RegistryKeyDto(string Path, IReadOnlyList<string> SubKeys, IReadOnlyList<RegistryValueDto> Values,
+    IReadOnlyList<RegistryUserDto>? Users = null);
+
+/// <summary>Benutzer für die Auswahl unter HKEY_CURRENT_USER.</summary>
+/// <param name="Active">Sitzt gerade am Gerät, wird vorausgewählt.</param>
+/// <param name="Loaded">Angemeldet, sein Zweig ist unter HKEY_USERS geladen.</param>
+public sealed record RegistryUserDto(string Sid, string Name, bool Active, bool Loaded);
 
 /// <summary>Ein laufender Prozess. Cpu in Prozent der Gesamtleistung aller Kerne.</summary>
 public sealed record ProcessDto(int Pid, string Name, double Cpu, long Memory, string? User, int Session);
@@ -446,6 +456,25 @@ public sealed record ContainerDto(string Id, string Name, string Image, string S
 /// <summary>Proxmox-Gast (ab 0.22.0). Id = "qemu/100" bzw. "lxc/101"; Status: running, stopped, paused.</summary>
 public sealed record PveGuestDto(string Id, int VmId, string Type, string Name, string Node, string Status, double Cpu, int Cpus,
     long Mem, long MaxMem, long MaxDisk, long Uptime, bool Template, string? Lock, string? Tags);
+
+/// <summary>Einzelheiten zu einem Proxmox-Gast (ab Agent 0.68.0). Speicher in Bytes, null = gibt es bei dieser Art nicht.</summary>
+/// <param name="GuestAgent">QEMU-Gast-Agent: on, off oder silent (eingeschaltet, antwortet aber nicht).</param>
+/// <param name="MemoryMin">Untergrenze beim Ballooning, 0 = aus.</param>
+public sealed record PveDetailDto(string Status, string? Os, string? HostName, long Uptime, bool AutoStart, string? GuestAgent, string? Machine, string? Bios, bool? Unprivileged,
+    int Cpus, string? CpuLayout, string? CpuType, double Cpu, long Mem, long MaxMem, long? MemoryMin, long? Swap,
+    IReadOnlyList<VmNetworkDto> Network, IReadOnlyList<VmDiskDto> Disks);
+
+/// <summary>Einzelheiten zu einem Docker-Container (ab Agent 0.68.0).</summary>
+/// <param name="CpuLimit">Kerne, null = unbegrenzt.</param>
+/// <param name="Env">Nur die Namen, die Werte sind oft Kennwörter.</param>
+public sealed record ContainerDetailDto(string Id, string Name, string Image, string? ImageId, string State, string? Health,
+    DateTimeOffset? Created, DateTimeOffset? Started, DateTimeOffset? Finished, int ExitCode, bool OutOfMemory, string Restart, int RestartMax, int Restarts,
+    string? HostName, string? Project, string? Service, bool Privileged, string? NetworkMode, double? CpuLimit, double? CpuPercent, long? MemoryBytes, long? MemoryLimit,
+    IReadOnlyList<string> Ports, IReadOnlyList<ContainerNetworkDto> Networks, IReadOnlyList<ContainerMountDto> Mounts, IReadOnlyList<string> Env);
+
+public sealed record ContainerNetworkDto(string Name, string? Ip, string? Ip6, string? Gateway, string? Mac);
+/// <param name="Type">volume, bind oder tmpfs.</param>
+public sealed record ContainerMountDto(string Type, string Source, string Target, bool Writable);
 
 public sealed record PveSnapshotDto(string Name, string? Description, DateTimeOffset? Time, string? Parent, bool VmState);
 

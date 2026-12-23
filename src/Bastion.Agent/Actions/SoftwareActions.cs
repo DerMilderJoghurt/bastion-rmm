@@ -50,20 +50,12 @@ public static class SoftwareActions
             // Nicht angemeldete Benutzer: ihr Zweig ist nicht geladen. NTUSER.DAT kurz einhängen, lesen, wieder aushängen.
             var loaded = users.GetSubKeyNames().ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var (sid, file) in OfflineProfiles(loaded))
-            {
-                var mount = "BastionInv_" + sid;
-                if (!RegTool("load", @"HKU\" + mount, file)) continue;
-                try
+                UserHives.Mounted(sid, file, users, hive =>
                 {
-                    using var hive = users.OpenSubKey(mount);
-                    if (hive is not null) Read(hive, UninstallKey, "HKU:" + sid, false, "user", UserName(sid), list);
-                }
-                finally
-                {
-                    GC.Collect(); GC.WaitForPendingFinalizers();
-                    RegTool("unload", @"HKU\" + mount, null);
-                }
-            }
+                    using var root = hive(false);
+                    Read(root, UninstallKey, "HKU:" + sid, false, "user", UserName(sid), list);
+                    return true;
+                });
         }
         // Gleiche Anwendung aus 32- und 64-Bit-Zweig nur einmal.
         return list.GroupBy(s => (s.Name, s.Version, s.Scope, s.User)).Select(g => g.First())
@@ -108,37 +100,8 @@ public static class SoftwareActions
     [SupportedOSPlatform("windows")]
     private static List<(string Sid, string File)> OfflineProfiles(HashSet<string> loaded)
     {
-        var result = new List<(string, string)>();
-        using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
-        using var profiles = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList");
-        if (profiles is null) return result;
-        foreach (var sid in profiles.GetSubKeyNames())
-        {
-            if (!sid.StartsWith("S-1-5-21-", StringComparison.Ordinal) || sid.Length > 100 || loaded.Contains(sid)) continue;
-            if (!System.Text.RegularExpressions.Regex.IsMatch(sid, @"^S-1-5-21(-\d+)+$")) continue;
-            using var p = profiles.OpenSubKey(sid);
-            if (p?.GetValue("ProfileImagePath") is not string dir) continue;
-            var file = Path.Combine(Environment.ExpandEnvironmentVariables(dir), "NTUSER.DAT");
-            if (File.Exists(file)) result.Add((sid, file));
-        }
-        return result.Take(50).ToList();
-    }
-
-    /// <summary>reg.exe load/unload (setzt die nötigen Privilegien selbst).</summary>
-    [SupportedOSPlatform("windows")]
-    private static bool RegTool(string op, string key, string? file)
-    {
-        try
-        {
-            var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "reg.exe")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-            psi.ArgumentList.Add(op); psi.ArgumentList.Add(key);
-            if (file is not null) psi.ArgumentList.Add(file);
-            using var p = Process.Start(psi)!;
-            p.StandardOutput.ReadToEnd(); p.StandardError.ReadToEnd();
-            if (!p.WaitForExit(15000)) { p.Kill(); return false; }
-            return p.ExitCode == 0;
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; }
+        return UserHives.Profiles().Where(p => p.Sid.StartsWith("S-1-5-21-", StringComparison.Ordinal) && !loaded.Contains(p.Sid))
+            .Select(p => (p.Sid, File: Path.Combine(p.Directory, "NTUSER.DAT"))).Where(p => File.Exists(p.File)).Take(50).ToList();
     }
 
     [SupportedOSPlatform("windows")]

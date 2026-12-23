@@ -7,18 +7,31 @@
     const base = root.dataset.base, canEdit = root.dataset.canEdit === '1';
     const stateEl = $('[data-reg-state]');
     $('[data-tool-close]').addEventListener('click', () => bastionPopup.leave(() => history.back()));
-    bastionPopup.tabButton($('[data-tool-tab]'), () => `${base}#${encodeURIComponent(current)}`);
+    bastionPopup.tabButton($('[data-tool-tab]'), () => `${base}#${encodeURIComponent(current)}${user ? `&user=${user}` : ''}`);
     const rows = $('[data-reg-rows]'), tree = $('[data-reg-tree]'), pathInput = $('[data-reg-path]');
     if (!rows) { stateEl.textContent = 'Nicht verfügbar'; return; }
     const token = root.querySelector('input[name="__RequestVerificationToken"]')?.value ?? '';
     const dialog = document.querySelector('[data-reg-dialog]'), form = document.querySelector('[data-reg-form]');
-    let current = '', editing = null;
+    const userSelect = $('[data-reg-user]');
+    // user: SID, deren Einträge HKEY_CURRENT_USER zeigt. Der Agent selbst läuft als SYSTEM.
+    let current = '', editing = null, users = [], user = '', wanted = '', turn = 0;
     const F = { name: form.elements.namedItem('name'), type: form.elements.namedItem('type'), data: form.elements.namedItem('data') };
 
     const setState = (text, kind) => { stateEl.textContent = text; stateEl.className = 'status' + (kind ? ' ' + kind : ''); };
+    const isHkcu = p => /^(HKEY_CURRENT_USER|HKCU)(\\|$)/i.test(p);
+    const userName = sid => users.find(u => u.sid === sid)?.name;
+    const ofUser = () => isHkcu(current) && user ? ` von ${userName(user) || user}` : '';
+    const wellKnown = { '.DEFAULT': 'SYSTEM', 'S-1-5-18': 'SYSTEM', 'S-1-5-19': 'Lokaler Dienst', 'S-1-5-20': 'Netzwerkdienst' };
+    const hint = path => {
+        if (path === 'HKEY_CURRENT_USER') return user ? userName(user) || user : '';
+        const sid = /^HKEY_USERS\\([^\\]+)$/.exec(path)?.[1];
+        const name = sid && (wellKnown[sid] || userName(sid.replace(/_Classes$/i, '')));
+        return name && name !== sid ? name : '';
+    };
     const join = (p, n) => p ? `${p}\\${n}` : n;
 
     async function call(handler, params, post) {
+        if (user) params = { ...params, user };
         const url = new URL(base, location.origin);
         url.searchParams.set('handler', handler);
         let init = { headers: { Accept: 'application/json' } };
@@ -33,7 +46,21 @@
         if (!body.ok) throw new Error(body.message || 'Fehler');
         return body;
     }
-    const list = path => call('List', { path }).then(b => b.data);
+    const list = path => call('List', { path }).then(b => { if (b.data.users) setUsers(b.data.users); return b.data; });
+    function setUsers(found) {
+        users = found;
+        if (!userSelect) return;
+        if (!users.some(u => u.sid === user)) user = users[0]?.sid ?? '';
+        userSelect.replaceChildren(...users.map(u => new Option(u.sid === 'S-1-5-18' ? u.name : `${u.name} (${u.loaded ? 'angemeldet' : 'nicht angemeldet'})`, u.sid)));
+        userSelect.value = user;
+    }
+    userSelect?.addEventListener('change', async () => {
+        user = userSelect.value;
+        const old = [...tree.querySelectorAll('li')].find(l => l.dataset.path === 'HKEY_CURRENT_USER');
+        old?.replaceWith(node('HKEY_CURRENT_USER', 'HKEY_CURRENT_USER'));
+        // Denselben Schlüssel beim anderen Benutzer zeigen, sonst ganz oben anfangen.
+        if (!await open(wanted, true)) await open('HKEY_CURRENT_USER', true);
+    });
 
     // ---- Baum (wird beim Aufklappen nachgeladen) ----
     function node(path, name) {
@@ -44,6 +71,11 @@
         const twisty = Object.assign(document.createElement('button'), { type: 'button', className: 'tree-twisty', textContent: '▸' });
         twisty.setAttribute('aria-label', 'Aufklappen');
         const label = Object.assign(document.createElement('span'), { className: 'tree-label', textContent: name });
+        const who = hint(path), small = text => Object.assign(document.createElement('small'), { className: 'muted', textContent: text });
+        // Eine SID füllt die Spalte, der Name steht deshalb davor.
+        if (who && name.startsWith('S-1-')) label.replaceChildren(who + (/_Classes$/i.test(name) ? ', Classes' : ''), small(` ${name}`));
+        else if (who) label.append(small(` (${who})`));
+        label.title = name;
         row.append(twisty, label);
         li.append(row);
         twisty.addEventListener('click', ev => { ev.stopPropagation(); toggle(li); });
@@ -87,16 +119,25 @@
     // ---- Werte ----
     async function open(path, fromInput) {
         setState('Lade …', 'connecting');
+        // Nur die letzte Anfrage zählt, sonst stünden nach einem schnellen Wechsel die Werte des vorigen Benutzers da.
+        const mine = ++turn;
+        wanted = path;
         try {
             const data = await list(path);
+            if (mine !== turn) return true;
             current = data.path;
             pathInput.value = current;
+            const own = userSelect ?? $('[data-reg-system]');
+            if (own) own.hidden = !isHkcu(current);
             render(data);
             setState(`${data.subKeys.length} Unterschlüssel, ${data.values.filter(v => v.type !== 'REG_SZ' || v.name || v.data || v.display !== '(Wert nicht festgelegt)').length} Werte`, 'online');
             if (!markSelected(current) || fromInput) reveal(current);
+            return true;
         } catch (e) {
+            if (mine !== turn) return true;
             setState(e.message, 'offline');
-            pathInput.value = current;
+            pathInput.value = wanted = current;
+            return false;
         }
     }
     function render(data) {
@@ -166,7 +207,7 @@
     });
     document.querySelectorAll('[data-reg-cancel]').forEach(b => b.addEventListener('click', () => dialog.close()));
     async function removeValue(v) {
-        if (!await bastionConfirm(`Wert „${v.name || '(Standard)'}“ löschen?`)) return;
+        if (!await bastionConfirm(`Wert „${v.name || '(Standard)'}“${ofUser()} löschen?`)) return;
         try { const b = await call('Delete', { path: current, name: v.name }, true); setState(b.message, 'online'); open(current); }
         catch (e) { setState(e.message, 'offline'); }
     }
@@ -184,7 +225,7 @@
     });
     $('[data-reg-delkey]')?.addEventListener('click', async () => {
         if (!current.includes('\\')) return;
-        if (!await bastionConfirm(`Schlüssel „${current}“ mit allen Unterschlüsseln und Werten löschen?`)) return;
+        if (!await bastionConfirm(`Schlüssel „${current}“${ofUser()} mit allen Unterschlüsseln und Werten löschen?`)) return;
         try {
             const b = await call('Delete', { path: current, key: 'true' }, true);
             setState(b.message, 'online');
@@ -209,7 +250,8 @@
             const hklm = [...tree.querySelectorAll('li')].find(l => l.dataset.path === 'HKEY_LOCAL_MACHINE');
             if (hklm) await toggle(hklm, true);
             // Beim Umzug in einen Tab steht der Schlüssel hinter dem #.
-            const start = decodeURIComponent(location.hash.slice(1));
+            const [start, sid] = location.hash.slice(1).split('&user=').map(decodeURIComponent);
+            if (sid && userSelect && users.some(u => u.sid === sid) && sid !== user) { userSelect.value = user = sid; tree.querySelector('li[data-path="HKEY_CURRENT_USER"]')?.replaceWith(node('HKEY_CURRENT_USER', 'HKEY_CURRENT_USER')); }
             if (start) open(start, true);
         } catch (e) { setState(e.message, 'offline'); tree.textContent = e.message; }
     })();

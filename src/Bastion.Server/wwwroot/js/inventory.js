@@ -277,6 +277,7 @@
         dialog.querySelector('[data-vm-loading]').hidden = false;
         dialog.querySelector('[data-vm-loading]').textContent = 'Lade …';
         dialog.querySelector('[data-vm-checkpoints]').replaceChildren();
+        dialog.querySelector('[data-vm-tab=checkpoints]').textContent = 'Prüfpunkte';
         showPane('overview');
         renderVmHead(v);
         if (!dialog.open) dialog.showModal();
@@ -331,6 +332,7 @@
     function emptyRow(cols, text) { const tr = el('tr'); const c = el('td', 'muted', text); c.colSpan = cols; tr.append(c); return tr; }
     function renderCheckpoints(list) {
         const body = dialog.querySelector('[data-vm-checkpoints]');
+        dialog.querySelector('[data-vm-tab=checkpoints]').textContent = `Prüfpunkte (${list.length})`;
         body.replaceChildren(...(list.length ? list.slice().reverse().map(c => {
             const tr = el('tr');
             const act = el('td', 'live-actions');

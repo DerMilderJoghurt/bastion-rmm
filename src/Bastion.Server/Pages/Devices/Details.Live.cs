@@ -336,6 +336,14 @@ public sealed partial class DetailsModel
         return await LiveAsync(agent.Id, AgentActions.DockerLogs, new() { ["id"] = container, ["tail"] = Math.Clamp(tail, 10, 2000).ToString() }, ct);
     }
 
+    public async Task<IActionResult> OnGetContainerAsync(Guid id, string? container, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DockerView, track: false, ct);
+        if (agent is null) return denied!;
+        if (string.IsNullOrEmpty(container) || container.Length > 64) return BadRequest();
+        return await LiveAsync(agent.Id, AgentActions.DockerDetail, new() { ["id"] = container }, ct);
+    }
+
     public async Task<IActionResult> OnPostContainerAsync(Guid id, string? container, string? op, string? name, CancellationToken ct)
     {
         if (!ContainerOps.Contains(op) || string.IsNullOrEmpty(container) || container.Length > 64) return BadRequest();
@@ -363,6 +371,14 @@ public sealed partial class DetailsModel
         if (agent is null) return denied!;
         if (string.IsNullOrEmpty(guest) || string.IsNullOrEmpty(node) || guest.Length > 20 || node.Length > 64) return BadRequest();
         return await LiveAsync(agent.Id, AgentActions.ProxmoxSnapshots, new() { ["id"] = guest, ["node"] = node }, ct);
+    }
+
+    public async Task<IActionResult> OnGetGuestAsync(Guid id, string? guest, string? node, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ProxmoxView, track: false, ct);
+        if (agent is null) return denied!;
+        if (string.IsNullOrEmpty(guest) || string.IsNullOrEmpty(node) || guest.Length > 20 || node.Length > 64) return BadRequest();
+        return await LiveAsync(agent.Id, AgentActions.ProxmoxDetail, new() { ["id"] = guest, ["node"] = node }, ct);
     }
 
     public async Task<IActionResult> OnPostGuestAsync(Guid id, string? guest, string? node, string? op, string? guestName, string? name, string? description, CancellationToken ct)

@@ -43,31 +43,36 @@ public static class RegistryActions
         return null;
     }
 
-    private static RegistryKey Open(string path, bool writable, out string normalized)
+    /// <summary>Öffnet den Schlüssel für <paramref name="action"/>. HKEY_CURRENT_USER meint den Benutzer mit der SID <paramref name="user"/>; ohne Angabe (Server bis 0.68.3) ist es SYSTEM.</summary>
+    private static T With<T>(string path, string? user, bool writable, Func<RegistryKey, string, T> action)
     {
         var split = Split(path) ?? throw new ArgumentException("Unbekannter Hauptschlüssel. Erlaubt: HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER, HKEY_USERS, HKEY_CLASSES_ROOT, HKEY_CURRENT_CONFIG.");
-        normalized = split.SubPath.Length == 0 ? split.HiveName : $"{split.HiveName}\\{split.SubPath}";
-        var root = RegistryKey.OpenBaseKey(split.Hive, RegistryView.Registry64);
-        if (split.SubPath.Length == 0) return root;
-        try
-        {
-            return root.OpenSubKey(split.SubPath, writable) ?? throw new ArgumentException("Schlüssel nicht gefunden.");
-        }
-        finally
-        {
-            root.Dispose();
-        }
+        var normalized = split.SubPath.Length == 0 ? split.HiveName : $"{split.HiveName}\\{split.SubPath}";
+        if (split.Hive == RegistryHive.CurrentUser && !string.IsNullOrEmpty(user))
+            return UserHives.Use(user, split.SubPath, writable, key => action(key ?? throw NotFound(), normalized));
+        using var root = RegistryKey.OpenBaseKey(split.Hive, RegistryView.Registry64);
+        if (split.SubPath.Length == 0) return action(root, normalized);
+        using var opened = root.OpenSubKey(split.SubPath, writable) ?? throw NotFound();
+        return action(opened, normalized);
     }
 
-    public static AgentActionResult List(string path)
+    private static ArgumentException NotFound() => new("Schlüssel nicht gefunden.");
+
+    public static AgentActionResult List(string path, string? user = null)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
-            var top = new RegistryKeyDto("", Hives.Select(h => h.Name).ToList(), []);
+            var top = new RegistryKeyDto("", Hives.Select(h => h.Name).ToList(), [], UserHives.List());
             return new AgentActionResult(true, "Computer", JsonSerializer.Serialize(top, EventLogActions.Json));
         }
-        using var key = Open(path, writable: false, out var normalized);
-        var subKeys = key.GetSubKeyNames().Order(StringComparer.OrdinalIgnoreCase).Take(MaxEntries).ToList();
+        return With(path, user, writable: false, (key, normalized) => Read(key, normalized, user));
+    }
+
+    private static AgentActionResult Read(RegistryKey key, string normalized, string? user)
+    {
+        var subKeys = key.GetSubKeyNames().Where(n => normalized != "HKEY_USERS" || !UserHives.IsMount(n)).Order(StringComparer.OrdinalIgnoreCase).Take(MaxEntries).ToList();
+        // Software\Classes ist bei nicht angemeldeten Benutzern eine eigene Datei und fehlt deshalb in der Liste.
+        if (!string.IsNullOrEmpty(user) && normalized.Equals(@"HKEY_CURRENT_USER\Software", StringComparison.OrdinalIgnoreCase) && !subKeys.Contains("Classes", StringComparer.OrdinalIgnoreCase)) subKeys.Insert(0, "Classes");
         var values = new List<RegistryValueDto>();
         var size = subKeys.Sum(k => k.Length + 4);
         var names = key.GetValueNames();
@@ -80,7 +85,7 @@ public static class RegistryActions
             size += dto.Name.Length + dto.Display.Length + dto.Data.Length + 40;
         }
         if (!names.Contains("")) values.Insert(0, new RegistryValueDto("", "REG_SZ", "(Wert nicht festgelegt)", ""));
-        var result = new RegistryKeyDto(normalized, subKeys, values);
+        var result = new RegistryKeyDto(normalized, subKeys, values, normalized == "HKEY_USERS" ? UserHives.List() : null);
         return new AgentActionResult(true, normalized, JsonSerializer.Serialize(result, EventLogActions.Json));
     }
 
@@ -162,35 +167,44 @@ public static class RegistryActions
     {
         var name = args.GetValueOrDefault("name") ?? "";
         var (value, kind) = Parse(args.GetValueOrDefault("type") ?? "REG_SZ", args.GetValueOrDefault("data") ?? "");
-        using var key = Open(args.GetValueOrDefault("path") ?? "", writable: true, out var normalized);
-        key.SetValue(name, value, kind);
-        return new AgentActionResult(true, $"{(name.Length == 0 ? "(Standard)" : name)} in {normalized} gespeichert.");
+        return With(args.GetValueOrDefault("path") ?? "", args.GetValueOrDefault("user"), writable: true, (key, normalized) =>
+        {
+            key.SetValue(name, value, kind);
+            return new AgentActionResult(true, $"{(name.Length == 0 ? "(Standard)" : name)} in {normalized} gespeichert.");
+        });
     }
 
     public static AgentActionResult Delete(IReadOnlyDictionary<string, string> args)
     {
         var path = args.GetValueOrDefault("path") ?? "";
+        var user = args.GetValueOrDefault("user");
         if (args.TryGetValue("name", out var name))
-        {
-            using var key = Open(path, writable: true, out var normalized);
-            key.DeleteValue(name, throwOnMissingValue: true);
-            return new AgentActionResult(true, $"Wert {(name.Length == 0 ? "(Standard)" : name)} in {normalized} gelöscht.");
-        }
+            return With(path, user, writable: true, (key, normalized) =>
+            {
+                key.DeleteValue(name, throwOnMissingValue: true);
+                return new AgentActionResult(true, $"Wert {(name.Length == 0 ? "(Standard)" : name)} in {normalized} gelöscht.");
+            });
         var split = Split(path) ?? throw new ArgumentException("Unbekannter Hauptschlüssel.");
         if (split.SubPath.Length == 0) return new AgentActionResult(false, "Hauptschlüssel lassen sich nicht löschen.");
+        if (split.Hive == RegistryHive.CurrentUser && !string.IsNullOrEmpty(user) && UserHives.Locate(split.SubPath) is (true, ""))
+            return new AgentActionResult(false, "Diesen Schlüssel verwaltet Windows selbst. Lösche die Unterschlüssel einzeln.");
         var parentPath = split.SubPath.Contains('\\') ? split.SubPath[..split.SubPath.LastIndexOf('\\')] : "";
         var leaf = split.SubPath[(split.SubPath.LastIndexOf('\\') + 1)..];
-        using var parent = Open(parentPath.Length == 0 ? split.HiveName : $"{split.HiveName}\\{parentPath}", writable: true, out _);
-        parent.DeleteSubKeyTree(leaf, throwOnMissingSubKey: true);
-        return new AgentActionResult(true, $"Schlüssel {split.HiveName}\\{split.SubPath} gelöscht.");
+        return With(parentPath.Length == 0 ? split.HiveName : $"{split.HiveName}\\{parentPath}", user, writable: true, (parent, _) =>
+        {
+            parent.DeleteSubKeyTree(leaf, throwOnMissingSubKey: true);
+            return new AgentActionResult(true, $"Schlüssel {split.HiveName}\\{split.SubPath} gelöscht.");
+        });
     }
 
     public static AgentActionResult CreateKey(IReadOnlyDictionary<string, string> args)
     {
         var name = (args.GetValueOrDefault("name") ?? "").Trim();
         if (name.Length == 0 || name.Length > 255 || name.Contains('\\')) return new AgentActionResult(false, "Ungültiger Schlüsselname.");
-        using var key = Open(args.GetValueOrDefault("path") ?? "", writable: true, out var normalized);
-        using var created = key.CreateSubKey(name, writable: false);
-        return new AgentActionResult(true, $"Schlüssel {normalized}\\{name} angelegt.");
+        return With(args.GetValueOrDefault("path") ?? "", args.GetValueOrDefault("user"), writable: true, (key, normalized) =>
+        {
+            using var created = key.CreateSubKey(name, writable: false);
+            return new AgentActionResult(true, $"Schlüssel {normalized}\\{name} angelegt.");
+        });
     }
 }
