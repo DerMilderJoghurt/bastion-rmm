@@ -3,6 +3,13 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.68.1] - 2026-12-23
+
+Agent version: 0.66.0 (unchanged), Bastion Connect: 1.8.0 (unchanged)
+
+### Fixed
+- **Firewall**: with many rules the page could be scrolled far beyond its end next to the list, so the sidebar and the list stopped in the middle of the screen.
+
 ## [0.68.0] - 2026-12-23
 
 Agent version: 0.66.0, Bastion Connect: 1.8.0

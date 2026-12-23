@@ -1610,7 +1610,8 @@ a.ctile:hover { border-color: var(--tone); }
 .asg-field > input:disabled, .asg-in:disabled { opacity: .7; }
 .asg-field .select, .asg-cond .select { height: 36px; width: 100%; }
 
-.asg-switch { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink); cursor: pointer; user-select: none; height: 36px; }
+/* relative: Sonst liegt das unsichtbare Häkchen außerhalb einer scrollenden Liste und macht die ganze Seite so lang wie die Liste. */
+.asg-switch { position: relative; display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink); cursor: pointer; user-select: none; height: 36px; }
 .asg-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .asg-switch-track { position: relative; width: 38px; height: 22px; border-radius: 999px; background: var(--elevated); border: 1px solid var(--line); transition: background .15s; flex: none; }
 .asg-switch-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); transition: transform .15s, background .15s; }
