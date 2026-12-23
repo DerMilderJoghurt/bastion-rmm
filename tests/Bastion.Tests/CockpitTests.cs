@@ -94,7 +94,7 @@ public class CockpitTests
     {
         UpdateDto U(string id, string status, string? kb = null, string? severity = null, DateTimeOffset? date = null) => new(id, id, kb, "Update", severity, null, status, date ?? T0, false);
         var state = new UpdateStateDto(null, "windows", [], [U("a", "installed"), U("b", "failed"), U("sig", "installed", "KB2267602"), U("old", "installed", date: T0.AddDays(-200))], null, 0, null, null, false, true);
-        var events = UpdateEvents.From(Guid.NewGuid(), "windows", state, [U("A", "available", severity: "Critical", date: T0.AddDays(-3))], T0.AddHours(1));
+        var events = UpdateEvents.From(Guid.NewGuid(), "windows", state, [U("A", "available", severity: "Critical", date: T0.AddDays(-3))], T0.AddHours(1), T0.AddDays(-90));
         Assert.Equal(["a", "b"], events.Select(e => e.UpdateId));
         Assert.Equal(("Critical", T0.AddDays(-3), true), (events[0].Severity, events[0].ReleasedUtc!.Value, events[0].Ok));
         Assert.False(events[1].Ok);

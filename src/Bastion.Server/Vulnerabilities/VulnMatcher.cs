@@ -1,0 +1,246 @@
+using System.Text.Json;
+using Bastion.Server.Data;
+using Bastion.Shared.Contracts;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.Vulnerabilities;
+
+/// <summary>Vergleicht, was auf einem Gerät installiert ist, mit den betroffenen Versionen aus der Datenbank.</summary>
+public static class VulnMatcher
+{
+    /// <summary>Etwas auf dem Gerät, das betroffen sein kann.</summary>
+    /// <param name="Compare">Version für den Vergleich.</param>
+    /// <param name="Feeds">Nur diese Quellen gelten; null = NVD, CVE.org und Microsoft.</param>
+    internal sealed record Target(string Key, string Name, string Group, string Version, string? Publisher, string Kind, string? Path, string? Packages, string Compare, string Scheme,
+        string? Feed, IReadOnlyList<KnownPrograms.Candidate> Candidates, bool Certain, short Platform);
+
+    internal sealed record Range(short Feed, long Cve, string Vendor, string Product, string? From, bool FromExclusive, string? To, bool ToInclusive, string? Note, short Platforms);
+
+    internal sealed record Hit(Target Target, string Match, bool Certain, IReadOnlyList<Range> Ranges);
+
+    // ---- Was ist auf dem Gerät? ----
+    internal static List<Target> Targets(AgentEntity agent, IReadOnlyList<SoftwareDto> software, IReadOnlyList<FoundProgramDto> found)
+    {
+        var targets = new List<Target>();
+        var platform = agent.OsPlatform switch { "windows" => VulnNames.Windows, "macos" => VulnNames.Mac, _ => VulnNames.Linux };
+        var system = DistroFeeds.Of(agent.OsPlatform, agent.OsDescription);
+        if (agent.OsPlatform == "windows" && VulnNames.BuildOf(agent.OsVersion) is { } build)
+            targets.Add(new Target("os", agent.OsDescription, agent.OsDescription, agent.OsVersion, "Microsoft", "os", null, null, agent.OsVersion, "", null,
+                [new("", VulnNames.WindowsBuild(build, agent.OsDescription.Contains("Server", StringComparison.OrdinalIgnoreCase)))], true, platform));
+        if (agent.OsPlatform == "macos" && agent.OsVersion.Length > 0)
+            targets.Add(new Target("os", agent.OsDescription, "macOS " + agent.OsVersion.Split('.')[0], agent.OsVersion, "Apple", "os", null, null, agent.OsVersion, "", null, [new("apple", "macos"), new("apple", "mac_os_x")], true, platform));
+
+        var distro = agent.OsPlatform == "linux" ? system : null;
+        if (distro is not null)
+        {
+            var dpkg = distro.StartsWith("debian:", StringComparison.Ordinal) || distro.StartsWith("ubuntu:", StringComparison.Ordinal);
+            var scheme = dpkg ? VersionOrder.Dpkg : VersionOrder.Rpm;
+            // Die Listen von Red Hat und seinen Abkömmlingen nennen die einzelnen Pakete, alle anderen das Quellpaket.
+            var bySource = dpkg || distro.StartsWith("opensuse:", StringComparison.Ordinal);
+            foreach (var group in software.Where(s => s.Source == (dpkg ? "dpkg" : "rpm") && s.FromSource != "-" && s.Version is not null)
+                .GroupBy(s => (Package: Unsigned(bySource ? s.FromSource ?? s.Name : s.Name), Version: s.SourceVersion ?? s.Version!)))
+            {
+                var first = group.First();
+                var packages = string.Join(' ', group.Select(s => s.Name).Distinct().Order(StringComparer.Ordinal));
+                targets.Add(new Target("pkg|" + group.Key.Package + "|" + group.Key.Version, group.Key.Package, $"{group.Key.Package} ({VulnFeeds.Label(distro)})", group.Key.Version, first.Publisher, "package", null, packages.Length > 4000 ? packages[..4000] : packages,
+                    group.Key.Version, scheme, distro, [new("", group.Key.Package)], true, platform));
+            }
+        }
+
+        foreach (var s in software)
+        {
+            var package = s.Source is "dpkg" or "rpm";
+            // Pakete aus fremden Quellen (Chrome, Edge, Docker) kennt die Distribution nicht. Nur fest hinterlegte Namen, sonst träfe es auch deren eigene Pakete.
+            if (package && !Foreign.Contains(s.Name)) continue;
+            var version = package ? Upstream(s.Version) : Newest(s.Version, s.FileVersion, s.Name);
+            if (KnownPrograms.Find(s.Name, version, s.Publisher) is not { } known) continue;
+            var brew = s.Source is "brew" or "cask";
+            targets.Add(new Target(s.Id + (s.User is null ? "" : "|" + s.User), s.Name, KnownPrograms.Group(s.Name), known.Version, s.Publisher, "installed", s.File ?? s.Location, null, known.Version, "", null,
+                known.Candidates, known.Certain && !brew, platform));
+        }
+        foreach (var f in found)
+            if (KnownPrograms.Find(f.Name, f.Version, f.Publisher) is { } known)
+                targets.Add(new Target($"file|{f.Path}", f.Name, KnownPrograms.Group(f.Name), known.Version, f.Publisher, f.Kind == "setup" ? "setup" : "portable", f.Path, f.Copies > 0 ? f.Copies.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
+                    known.Version, "", null, known.Candidates, known.Certain, platform));
+        return targets.DistinctBy(t => t.Key).ToList();
+    }
+
+    private static readonly HashSet<string> Foreign =
+    [
+        "google-chrome-stable", "microsoft-edge-stable", "brave-browser", "opera-stable", "vivaldi-stable", "teamviewer", "teamviewer-host", "anydesk", "rustdesk", "docker-ce", "code", "powershell", "grafana", "zoom", "slack-desktop", "signal-desktop",
+    ];
+
+    /// <summary>linux-signed-hwe-6.8 → linux-hwe-6.8: Die signierten Kernel tragen einen eigenen Namen, gemeint ist derselbe.</summary>
+    private static string Unsigned(string package)
+        => package.StartsWith("linux-signed", StringComparison.Ordinal) ? "linux" + package[12..].Replace("-amd64", "").Replace("-arm64", "") : package;
+
+    /// <summary>5:28.1.1-1~debian.13~trixie → 28.1.1</summary>
+    private static string? Upstream(string? version)
+    {
+        if (version is null) return null;
+        var v = version[(version.IndexOf(':') + 1)..];
+        var dash = v.LastIndexOf('-');
+        return dash > 0 ? v[..dash] : v;
+    }
+
+    /// <summary>Die Programmdatei zählt nur, wenn sie zum selben Versionsschema gehört: 131.0.1 im Eintrag, 131.0.2 in der Datei.</summary>
+    internal static string? Newest(string? version, string? file, string name)
+    {
+        if (string.IsNullOrWhiteSpace(version)) return file;
+        if (string.IsNullOrWhiteSpace(file) || file.Split('.')[0] != version.TrimStart('v', 'V').Split('.')[0]) return version;
+        return VersionOrder.Compare("", file, version) > 0 ? file : version;
+    }
+
+    // ---- Treffer ----
+    internal static bool Affected(Range range, string version, string scheme)
+    {
+        if (range.From is { } from && VersionOrder.Compare(scheme, version, from) is var a && (a < 0 || a == 0 && range.FromExclusive)) return false;
+        return range.To is not { } to || VersionOrder.Compare(scheme, version, to) is var b && (b < 0 || b == 0 && range.ToInclusive);
+    }
+
+    /// <param name="ranges">Alle Bereiche zu den Produkten des Geräts, nach Produkt.</param>
+    /// <param name="trust">Je Quelle, welche bei Widerspruch gilt: die kleinste Zahl.</param>
+    internal static Hit? Match(Target target, ILookup<string, Range> ranges, Func<short, int> trust)
+    {
+        var rows = new List<Range>();
+        foreach (var c in target.Candidates)
+            rows.AddRange(ranges[c.Product].Where(r => (c.Vendor is null ? KnownPrograms.SameVendor(r.Vendor, target.Publisher, r.Product) : c.Vendor == r.Vendor) && (r.Platforms == 0 || (r.Platforms & target.Platform) != 0)));
+        // Das SDK von .NET zählt ab 100 (10.0.403), die Laufzeit darunter (10.0.16). Seine Lücken gelten nicht für die Laufzeit.
+        if (target.Candidates.Any(c => c is { Vendor: "microsoft", Product: ".net" }) && Patch(target.Compare) < 100) rows = rows.Where(r => r.To is null || Patch(r.To) < 100).ToList();
+        if (rows.Count == 0) return null;
+        // Paketströme von Red Hat (nodejs:18, nodejs:20): Nur der Strom des installierten Pakets zählt.
+        if (target.Scheme == VersionOrder.Rpm)
+            rows = rows.Where(r => r.To is null || r.To.Contains(".module") == target.Compare.Contains(".module") && (!r.To.Contains(".module") || Stream(r.To) == Stream(target.Compare))).ToList();
+        var hits = new List<Range>();
+        foreach (var cve in rows.GroupBy(r => r.Cve))
+        {
+            var best = cve.Min(r => trust(r.Feed));
+            var mine = cve.Where(r => trust(r.Feed) == best);
+            var affected = mine.Where(r => Affected(r, target.Compare, target.Scheme)).ToList();
+            // Bei rpm gibt es zu einer Lücke oft mehrere Updates. Ist eines davon schon drauf, ist sie zu.
+            if (affected.Count == 0 || target.Scheme == VersionOrder.Rpm && affected.Count < mine.Count()) continue;
+            hits.Add(affected.Aggregate((x, y) => x.To is null || y.To is not null && VersionOrder.Compare(target.Scheme, y.To, x.To) < 0 ? y : x));
+        }
+        if (hits.Count == 0) return null;
+        var top = hits.GroupBy(h => (h.Vendor, h.Product)).MaxBy(g => g.Count())!.Key;
+        return new Hit(target, top.Vendor.Length > 0 ? $"{top.Vendor}:{top.Product}" : top.Product, target.Certain, hits);
+    }
+
+    private static int Patch(string version) => version.Split('.') is [_, _, var patch, ..] && int.TryParse(patch, out var n) ? n : 0;
+
+    private static string Stream(string version)
+    {
+        var v = version[(version.IndexOf(':') + 1)..].Split('.');
+        return v[0];
+    }
+
+    // ---- Ein Gerät vergleichen und speichern ----
+    private static readonly string[] General = ["nvd", "cve", "msrc"];
+
+    /// <returns>false, wenn es das Gerät nicht mehr gibt.</returns>
+    public static async Task<bool> CheckAsync(BastionDbContext db, Guid agentId, DateTimeOffset now, CancellationToken ct)
+    {
+        var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct);
+        if (agent is null) return false;
+        var scan = await db.VulnScans.AsNoTracking().FirstOrDefaultAsync(s => s.AgentId == agentId, ct);
+        var software = Read<List<SoftwareDto>>(agent.SoftwareJson) ?? [];
+        var found = Read<List<FoundProgramDto>>(scan?.FilesJson) ?? [];
+        var targets = Targets(agent, software, found);
+        var feeds = await db.VulnFeeds.AsNoTracking().ToDictionaryAsync(f => f.Key, f => f.Id, ct);
+
+        var hits = new List<Hit>();
+        foreach (var part in targets.GroupBy(t => t.Feed))
+        {
+            var ids = part.Key is { } feed ? feeds.TryGetValue(feed, out var one) ? [one] : [] : General.Where(feeds.ContainsKey).Select(k => feeds[k]).ToArray();
+            if (ids.Length == 0) continue;
+            var products = part.SelectMany(t => t.Candidates).Select(c => c.Product).Distinct().ToArray();
+            var rows = await db.VulnRanges.AsNoTracking().Where(r => products.Contains(r.Product) && ids.Contains(r.Feed))
+                .Select(r => new Range(r.Feed, r.Cve, r.Vendor, r.Product, r.From, r.FromExclusive, r.To, r.ToInclusive, r.Note, r.Platforms)).ToListAsync(ct);
+            var lookup = rows.ToLookup(r => r.Product);
+            // Microsoft nennt für Windows und Edge die KB-Nummer dazu, die NVD prüft Bereiche nach, CVE.org ist am schnellsten.
+            int Trust(short id) => id == feeds.GetValueOrDefault("msrc") ? 0 : id == feeds.GetValueOrDefault("nvd") ? 1 : 2;
+            foreach (var target in part) if (Match(target, lookup, Trust) is { } hit) hits.Add(hit);
+        }
+        // Ohne Software-Liste (Agent eben erst verbunden, Abfrage gescheitert) sähe alles nach „behoben“ aus.
+        if (software.Count == 0 && await db.VulnPrograms.AnyAsync(p => p.AgentId == agentId && (p.Kind == "installed" || p.Kind == "package"), ct)) return true;
+        await SaveAsync(db, agent, targets, hits, now, ct);
+        return true;
+    }
+
+    /// <summary>Warum eine Lücke weg ist: Programm aktualisiert oder nicht mehr da. null: Dieselbe Version ist noch da, nur die Quelle hat sich korrigiert; dann gab es die Lücke dort nie.</summary>
+    internal static (string? Outcome, string? Version) Outcome(string old, IReadOnlyList<string>? installed)
+        => installed is null or [] ? ("removed", null) : installed.Contains(old) ? (null, null)
+            // Liegen mehrere Zweige nebeneinander (.NET 8 und 9), ist der Nachfolger der mit dem ähnlichsten Anfang.
+            : ("updated", installed.MaxBy(v => old.Split('.').Zip(v.Split('.')).TakeWhile(x => x.First == x.Second).Count()));
+
+    /// <summary>Wo der Agent das Programm gefunden hat, z. B. der Schlüssel in der Registrierung.</summary>
+    internal static string? Place(string kind, string key)
+    {
+        if (kind == "package") return "Paketdatenbank des Systems";
+        if (kind != "installed" || key.Split('|') is not [var root, var sub, ..]) return null;
+        const string uninstall = @"Microsoft\Windows\CurrentVersion\Uninstall\";
+        return root == "HKLM64" ? @"HKLM\SOFTWARE\" + uninstall + sub : root == "HKLM32" ? @"HKLM\SOFTWARE\WOW6432Node\" + uninstall + sub
+            : root.StartsWith("HKU:", StringComparison.Ordinal) ? $@"HKU\{root[4..]}\SOFTWARE\" + uninstall + sub : null;
+    }
+
+    private static T? Read<T>(string? json) where T : class
+    {
+        try { return string.IsNullOrEmpty(json) ? null : JsonSerializer.Deserialize<T>(json, JsonSerializerOptions.Web); }
+        catch (JsonException) { return null; }
+    }
+
+    private static async Task SaveAsync(BastionDbContext db, AgentEntity agent, List<Target> targets, List<Hit> hits, DateTimeOffset now, CancellationToken ct)
+    {
+        db.ChangeTracker.Clear();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var old = await db.VulnFindings.AsNoTracking().Join(db.VulnPrograms.Where(p => p.AgentId == agent.Id), f => f.ProgramId, p => p.Id, (f, p) => new { p.Group, p.Name, p.Version, f.Cve, f.FirstSeenUtc }).ToListAsync(ct);
+        var seen = old.GroupBy(o => (o.Group, o.Cve)).ToDictionary(g => g.Key, g => g.Min(o => o.FirstSeenUtc));
+        // Die Prüfung am Gerät gilt weiter, solange dieselbe Version da ist. Der nächste Scan prüft sie neu.
+        var checks = await db.VulnPrograms.AsNoTracking().Where(p => p.AgentId == agent.Id && p.CheckState != null).ToDictionaryAsync(p => (p.Key, p.Version), ct);
+        await db.VulnPrograms.Where(p => p.AgentId == agent.Id).ExecuteDeleteAsync(ct);
+        var programs = hits.Select(h => (Hit: h, Row: new VulnProgramEntity
+        {
+            AgentId = agent.Id, Key = h.Target.Key, Name = h.Target.Name, Group = h.Target.Group, Version = h.Target.Version, Publisher = h.Target.Publisher, Kind = h.Target.Kind, Path = h.Target.Path, Packages = h.Target.Packages,
+            Match = h.Match, Certain = h.Certain,
+        })).ToList();
+        foreach (var (_, row) in programs)
+            if (checks.TryGetValue((row.Key, row.Version), out var check)) (row.CheckState, row.CheckSteps, row.CheckedUtc) = (check.CheckState, check.CheckSteps, check.CheckedUtc);
+        db.VulnPrograms.AddRange(programs.Select(p => p.Row));
+        await db.SaveChangesAsync(ct);
+        // Eine Lücke, die es in der Tabelle der Lücken nicht gibt, ließe sich nicht anzeigen.
+        var wanted = hits.SelectMany(h => h.Ranges).Select(r => r.Cve).Distinct().ToArray();
+        var known = (await db.VulnCves.Where(c => wanted.Contains(c.Id)).Select(c => c.Id).ToListAsync(ct)).ToHashSet();
+        var still = hits.SelectMany(h => h.Ranges.Where(r => known.Contains(r.Cve)).Select(r => (h.Target.Group, r.Cve))).ToHashSet();
+        var installed = targets.GroupBy(t => t.Group).ToDictionary(g => g.Key, g => g.Select(t => t.Version).ToList());
+        db.VulnHistory.AddRange(old.Where(o => !still.Contains((o.Group, o.Cve))).DistinctBy(o => (o.Group, o.Cve))
+            .Select(o => (Old: o, Now: Outcome(o.Version, installed.GetValueOrDefault(o.Group)))).Where(x => x.Now.Outcome is not null).Select(x =>
+        {
+            var (o, (outcome, version)) = x;
+            return new VulnHistoryEntity { AgentId = agent.Id, Cve = o.Cve, Name = o.Name, Group = o.Group, Version = o.Version, NewVersion = version, Outcome = outcome!, FirstSeenUtc = seen[(o.Group, o.Cve)], GoneUtc = now };
+        }));
+        await db.SaveChangesAsync(ct);
+        var connection = (Npgsql.NpgsqlConnection)db.Database.GetDbConnection();
+        await using (var writer = await connection.BeginBinaryImportAsync("copy vuln_findings (program_id, cve, feed, fixed_version, last_version, note, first_seen_utc) from stdin (format binary)", ct))
+        {
+            foreach (var (hit, row) in programs)
+                foreach (var r in hit.Ranges.Where(r => known.Contains(r.Cve)))
+                {
+                    await writer.StartRowAsync(ct);
+                    await writer.WriteAsync(row.Id, NpgsqlTypes.NpgsqlDbType.Bigint, ct);
+                    await writer.WriteAsync(r.Cve, NpgsqlTypes.NpgsqlDbType.Bigint, ct);
+                    await writer.WriteAsync(r.Feed, NpgsqlTypes.NpgsqlDbType.Smallint, ct);
+                    foreach (var text in new[] { r.ToInclusive ? null : r.To, r.ToInclusive ? r.To : null, r.Note })
+                        if (text is null) await writer.WriteNullAsync(ct); else await writer.WriteAsync(text, NpgsqlTypes.NpgsqlDbType.Text, ct);
+                    await writer.WriteAsync(seen.TryGetValue((row.Group, r.Cve), out var first) ? first.ToUniversalTime() : now, NpgsqlTypes.NpgsqlDbType.TimestampTz, ct);
+                }
+            await writer.CompleteAsync(ct);
+        }
+        var unsupported = DistroFeeds.Of(agent.OsPlatform, agent.OsDescription) is null ? $"Für „{agent.OsDescription}“ kennt Bastion keine Liste der Schwachstellen. Geprüft werden nur bekannte Programme aus fremden Quellen." : null;
+        await db.Database.ExecuteSqlAsync($"""
+            insert into vuln_scans (agent_id, checked_utc, unsupported) values ({agent.Id}, {now}, {unsupported})
+            on conflict (agent_id) do update set checked_utc = excluded.checked_utc, unsupported = excluded.unsupported
+            """, ct);
+        await transaction.CommitAsync(ct);
+        db.ChangeTracker.Clear();
+    }
+}

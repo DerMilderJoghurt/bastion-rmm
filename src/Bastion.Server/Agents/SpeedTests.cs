@@ -17,7 +17,6 @@ public sealed class SpeedTests(TimeProvider time)
 {
     /// <summary>M-Lab erlaubt 40 am Tag je Anschluss. Dahinter können aber mehrere Geräte und andere Programme stehen.</summary>
     public const int MaxMLabPerDay = 10;
-    public static readonly TimeSpan Retention = TimeSpan.FromDays(365);
     private static readonly TimeSpan Reserved = TimeSpan.FromSeconds(70);
 
     private readonly Lock _gate = new();
@@ -66,8 +65,6 @@ public sealed class SpeedTests(TimeProvider time)
             ON CONFLICT (id) DO NOTHING
             """, ct);
     }
-
-    public static Task<int> PruneAsync(BastionDbContext db, DateTimeOffset now) => db.SpeedTests.Where(t => t.AtUtc < now - Retention).ExecuteDeleteAsync();
 
     // ---- Gegenstelle ----
     private static readonly TimeSpan Longest = SpeedTestTargets.Duration + TimeSpan.FromSeconds(3), LongestUpload = SpeedTestTargets.Duration + TimeSpan.FromSeconds(15);

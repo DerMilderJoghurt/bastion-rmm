@@ -13,9 +13,12 @@ namespace Bastion.Server.Pages.NetDevices;
 
 /// <summary>Seite eines Netzwerkgeräts (ab 0.66.0).</summary>
 public sealed class DetailsModel(BastionDbContext db, UserAccess userAccess, AgentConnectionTracker tracker, NetworkDeviceMonitor monitor, NetworkDeviceService service, RouterControl router,
-    CustomFieldService customFields, AuditLog audit) : PageModel
+    CustomFieldService customFields, LogRetention retention, AuditLog audit) : PageModel
 {
     private const int MaxPoints = 360;
+
+    /// <summary>Zeiträume im Diagramm in Tagen, nicht länger als der Verlauf reicht.</summary>
+    public IEnumerable<int> TrafficDays => new[] { 1, 7, 30, 90, 365 }.Where(d => d <= retention.Days(LogRetention.Traffic));
 
     public NetworkDeviceEntity Device { get; private set; } = new();
     public NetworkDeviceLink Link { get; private set; } = null!;
@@ -72,7 +75,7 @@ public sealed class DetailsModel(BastionDbContext db, UserAccess userAccess, Age
     public async Task<IActionResult> OnGetTrafficAsync(Guid id, int index, int hours, CancellationToken ct)
     {
         if (await AuthorizeAsync(id, Permissions.DevicesView, false, ct) is { } denied) return denied;
-        hours = Math.Clamp(hours, 1, (int)NetworkTraffic.Retention.TotalHours);
+        hours = Math.Clamp(hours, 1, 24 * retention.Days(LogRetention.Traffic));
         var to = DateTimeOffset.UtcNow;
         var from = to.AddHours(-hours);
         var samples = await db.NetworkDeviceSamples.AsNoTracking().Where(s => s.DeviceId == id && s.AtUtc >= from).OrderBy(s => s.AtUtc).ToListAsync(ct);

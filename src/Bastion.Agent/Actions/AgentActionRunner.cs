@@ -12,7 +12,8 @@ namespace Bastion.Agent.Actions;
 /// <summary>Führt Aufträge aus dem „…“-Menü der Geräteseite aus. Alle Eingaben werden geprüft, nichts läuft über eine Shell.</summary>
 public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> logger, ProcessActions processes, UpdateManager updates,
     Bastion.Agent.Channels.OwnComputer ownComputer, Bastion.Agent.Discovery.NetworkScanner scanner, Bastion.Agent.Discovery.NetworkDevices networkDevices,
-    FirewallActions firewall, Bastion.Agent.Updates.PackageSetup packages, Bastion.Agent.Network.SpeedTest speedTest)
+    FirewallActions firewall, Bastion.Agent.Updates.PackageSetup packages, Bastion.Agent.Network.SpeedTest speedTest,
+    ProgramFinder programFinder)
 {
     public const int MaxMessageChars = 1000;
     public const int MaxDelaySeconds = 24 * 3600;
@@ -22,7 +23,7 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
         try
         {
             // Den Stand von BitLocker und Netzwerkscan fragt die offene Seite alle paar Sekunden ab, Netzwerkgeräte prüft der Server jede Minute.
-            logger.Log(request.Kind is AgentActions.BitLockerStatus or AgentActions.NetDevice || request.Kind is AgentActions.NetScan or AgentActions.SpeedTest && Arg(request.Args, "op") == "state" ? LogLevel.Trace : LogLevel.Information, "Auftrag {Kind} von {User}", request.Kind, request.RequestedBy);
+            logger.Log(request.Kind is AgentActions.BitLockerStatus or AgentActions.NetDevice || request.Kind is AgentActions.NetScan or AgentActions.SpeedTest or AgentActions.VulnScan && Arg(request.Args, "op") == "state" ? LogLevel.Trace : LogLevel.Information, "Auftrag {Kind} von {User}", request.Kind, request.RequestedBy);
             var result = request.Kind switch
             {
                 AgentActions.Restart => await PowerAsync(restart: true, request.Args),
@@ -50,6 +51,7 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.Autostart => await Autostart.AutostartActions.ListAsync(),
                 AgentActions.AutostartAction => await Autostart.AutostartActions.RunAsync(request.Args),
                 AgentActions.SpeedTest => speedTest.Action(request.Args),
+                AgentActions.VulnScan => programFinder.Action(request.Args),
                 AgentActions.Roles => await RolesActions.ListAsync(),
                 AgentActions.HyperVList => await HyperVActions.ListAsync(),
                 AgentActions.HyperVDetail => await HyperVActions.DetailAsync(request.Args),

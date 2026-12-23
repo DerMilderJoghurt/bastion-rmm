@@ -24,6 +24,20 @@ Bastion RMM steht unter der [AGPL-3.0](LICENSE). Die folgenden Teile stammen von
 | xterm.js | MIT | `src/Bastion.Server/wwwroot/lib/xterm/LICENSE.txt` |
 | Herstellerliste zu MAC-Adressen aus [oui-data](https://github.com/silverwind/oui-data) | BSD-2-Clause | `src/Bastion.Server/Discovery/vendors-LICENSE.txt` |
 
+## Daten zu Schwachstellen
+
+Bastion liefert diese Daten nicht mit, der Server lädt sie im Betrieb direkt bei der Quelle. Es gelten deren Bedingungen.
+
+| Quelle | Anbieter |
+|---|---|
+| [National Vulnerability Database](https://nvd.nist.gov/) | NIST. Dieses Produkt nutzt Daten der NVD, wird aber nicht von der NVD unterstützt oder zertifiziert. |
+| [CVE List](https://github.com/CVEProject/cvelistV5) | CVE Program, [Nutzungsbedingungen](https://www.cve.org/Legal/TermsOfUse) |
+| [Known Exploited Vulnerabilities](https://github.com/cisagov/kev-data) | CISA, CC0 |
+| [Security Update Guide](https://msrc.microsoft.com/update-guide) | Microsoft |
+| [Debian Security Tracker](https://security-tracker.debian.org/) | Debian |
+| [Ubuntu OVAL](https://security-metadata.canonical.com/oval/) | Canonical |
+| [OSV](https://osv.dev/) für Red Hat, AlmaLinux, Rocky Linux und openSUSE | die jeweilige Distribution |
+
 ## Bastion Connect (Go)
 
 | Modul | Lizenz |

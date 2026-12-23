@@ -3,6 +3,29 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.69.0] - 2026-12-23
+
+Agent version: 0.73.0, Bastion Connect: 1.10.0 (unchanged). Bastion extends the database on first start. After that the server downloads around 1 GB of CVE data once, which takes a few minutes. The database grows by about 700 MB, and the server needs around 1 GB of memory during that time.
+
+### Added
+- **Vulnerabilities** ("Sicherheit" in the menu, plus a tab on every device and customer): shows known security flaws in Windows, macOS, Linux packages and applications, with severity, fixed version and whether the flaw is already being exploited. Clicking a CVE opens its page at the NVD.
+  - The server downloads the public lists from CVE.org, NVD, CISA, Microsoft, Debian, Ubuntu, Red Hat, AlmaLinux, Rocky Linux and openSUSE and does the comparison itself. No information about your devices leaves the server.
+- **Second check on the device**: for every match the agent looks whether the program is really there and in which version. The evidence shows both checks and where the program was found, for example the registry key or the file path.
+- **Portable programs and old setup files**: the scan also finds programs that merely lie on the device as a file, for example in "Downloads". Can be switched off in the settings.
+- **Scanning**: automatically once a day, and by hand for a device, a site, a customer or an assignment. Offline devices follow as soon as they connect.
+- **Fixing**: "Größte Hebel" shows which update closes the most flaws. "Überall beheben" starts it on all affected devices after a confirmation that lists them. The button only appears if Bastion knows a matching update.
+- **Ignore and false positive**: for a device, a site, a customer or everywhere, with a reason, and reversible at any time.
+- **History** on the device: which flaws it once had, when they were found, and when and how they were fixed.
+- **Data and retention** (Einstellungen → "Daten & Aufbewahrung"): how long Bastion keeps its logs, per area. The previous periods are the defaults. Bastion asks before shortening a period deletes anything. BitLocker keys are never deleted automatically.
+  - It also shows the size of the database and of the server and database volumes.
+  - CVE data can be refreshed by hand, and the interval can be set from hourly to manual only (default: every 6 hours).
+- **Permissions**: viewing and managing vulnerabilities is only part of full access after the update.
+
+### Known limits
+- The subscription edition of Office (Microsoft 365) cannot be matched, LTSC 2021 and 2024 can.
+- Flaws without a fix from the Linux distribution only count with the switch "Auch ohne Korrektur der Distribution".
+- Programs recognised by name only are marked as such in the evidence.
+
 ## [0.68.8] - 2026-12-23
 
 Agent version: 0.72.0, Bastion Connect: 1.10.0 (unchanged). Bastion extends the database on first start. All users have to sign in again afterwards.

@@ -6,9 +6,6 @@ namespace Bastion.Server.Agents;
 /// <summary>Schreibt die Verbindungszeiträume der Agents mit, Grundlage für die Verfügbarkeit.</summary>
 public static class AvailabilityLog
 {
-    /// <summary>So lange bleibt der Verlauf erhalten.</summary>
-    public static readonly TimeSpan Retention = TimeSpan.FromDays(90);
-
     public static async Task OpenAsync(BastionDbContext db, Guid agentId, DateTimeOffset now)
     {
         if (await db.Availability.AnyAsync(a => a.AgentId == agentId && a.EndUtc == null))
@@ -32,10 +29,4 @@ public static class AvailabilityLog
               FROM agents a
              WHERE a.id = v.agent_id AND v.end_utc IS NULL
             """);
-
-    public static Task<int> PruneAsync(BastionDbContext db, DateTimeOffset now)
-    {
-        var limit = now - Retention;
-        return db.Availability.Where(a => a.EndUtc != null && a.EndUtc < limit).ExecuteDeleteAsync();
-    }
 }

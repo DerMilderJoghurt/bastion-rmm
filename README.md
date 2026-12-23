@@ -9,6 +9,7 @@ Eigenes Remote Monitoring & Management: ein .NET-Agent für Windows, Linux und m
 - Netzwerkgeräte ohne Agent wie Switches, NAS und Drucker über Ping, SNMP und TR-064, überwacht von einem Gerät mit Agent
 - RustDesk als zweite Fernwartung, mit eigenem Server, wahlweise mit Abfrage beim Benutzer oder unbeaufsichtigt
 - System- und Software-Updates, Dienste, BitLocker, Hyper-V, Terminalserver
+- Schwachstellen (CVEs) erkennen und beheben, mit Prüfung am Gerät
 - Benutzer, Rollen, Rechte je Kunde, Zwei-Faktor-Anmeldung und ein Protokoll über alles
 
 > **Stand:** Bastion ist jung und ändert sich schnell. Überwachung mit Checks und Alarmen, Skripte und Patchmanagement fehlen noch, in der Oberfläche steht dort „Folgt“. Die Programme sind nicht mit einem Zertifikat von Microsoft oder Apple signiert, Windows und macOS warnen deshalb beim Installieren von Hand. Der Agent läuft mit vollen Rechten: Probiere ihn erst an Testgeräten aus.
@@ -206,6 +207,20 @@ Die Seite „Infrastruktur“ zeigt das gespeicherte Inventar über alle Kunden.
 ### Mac
 
 Dienste liest der Agent aus den Dateien in `LaunchDaemons` und gleicht sie mit `launchctl` ab (`Actions/MacServices.cs`), Programme aus den Programmordnern und den Ordnern von Homebrew (`Actions/MacSoftware.cs`). Das Dateiformat `.plist` liest `Platform/PropertyList.cs` selbst. Ob der Mac herunterfährt oder nur der Dienst endet, entscheidet `Platform/MacShutdown.cs` anhand der Meldungen des Anmeldefensters und des Anmeldeprotokolls (`last`).
+
+### Schwachstellen
+
+Der Server hält eine eigene CVE-Datenbank (`Vulnerabilities/VulnFeeds.cs`) und vergleicht sie mit der Software-Liste der Geräte (`VulnMatcher.cs`). Linux-Pakete prüft er nur gegen die Liste ihrer Distribution, alles andere gegen Microsoft, NVD und CVE.org, in dieser Reihenfolge. Welches Programm zu welchem Eintrag gehört, steht in `KnownPrograms.cs`; ein neues Programm ist dort eine Zeile.
+
+Beim Scan (Auftrag `vuln.scan`, ab Agent 0.73.0) liest der Agent die Software neu ein, sucht Programme ohne Installation (`Actions/ProgramFinder.cs`) und prüft danach jeden Treffer am Gerät nach (`Actions/ProgramCheck.cs`). Er liest dabei nur und führt nichts aus. Einen Scan löst `VulnScans.RequestAsync` aus.
+
+Der Server braucht ausgehend HTTPS zu `nvd.nist.gov`, `github.com`, `raw.githubusercontent.com`, `api.msrc.microsoft.com` und je nach Geräten `security-tracker.debian.org`, `security-metadata.canonical.com` und `storage.googleapis.com`. Downloads von GitHub kommen von `release-assets.githubusercontent.com`.
+
+Dieses Produkt nutzt Daten der NVD, wird aber nicht von der NVD unterstützt oder zertifiziert.
+
+### Daten und Aufbewahrung
+
+Fristen der Verläufe stehen in `Agents/LogRetention.cs`, ein neuer Bereich ist dort ein Eintrag. Die Größen kommen aus PostgreSQL und dem Datenordner des Servers (`Data/StorageReport.cs`), Bastion braucht dafür keinen Zugriff auf Docker.
 
 ### BitLocker
 

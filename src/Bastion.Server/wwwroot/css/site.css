@@ -2753,3 +2753,112 @@ div.ui-area { cursor: default; padding: 8px 12px 8px 6px; gap: 6px; }
 .session-bar .button { flex: none; }
 .login-passkey { display: flex; flex-direction: column; gap: 12px; }
 .login-passkey[hidden] { display: none; }
+
+/* Schwachstellen (ab 0.69.0) */
+.badge.sv { white-space: nowrap; border-color: transparent; font-variant-numeric: tabular-nums; }
+.sv.k { background: color-mix(in srgb, #ef4444 24%, transparent); color: color-mix(in srgb, #ef4444 62%, var(--ink)); }
+.sv.h { background: color-mix(in srgb, #f97316 22%, transparent); color: color-mix(in srgb, #f97316 62%, var(--ink)); }
+.sv.m { background: var(--warn-soft); color: var(--warn); }
+.sv.n { background: color-mix(in srgb, #3b82f6 18%, transparent); color: color-mix(in srgb, #3b82f6 65%, var(--ink)); }
+.sv.o { background: var(--elevated); color: var(--muted); }
+.sv.x { background: #dc2626; color: #fff; display: inline-flex; align-items: center; gap: 4px; }
+.sv.x svg { width: 11px; height: 11px; stroke-width: 2.4; }
+.vuln-head { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; flex-wrap: wrap; }
+.vuln-head .summary { margin: 0; }
+.vuln-head .tabs { margin: 0; }
+.vuln .button svg, .vuln-drawer .button svg, .vuln-fix .button svg { width: 15px; height: 15px; }
+.vuln .button.small, .vuln-drawer .button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.vuln-line { display: flex; align-items: center; gap: 8px; margin: 0 2px 12px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+.vuln-line[hidden] { display: none; }
+.vuln .check { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); }
+.vuln input[type=checkbox], .vuln-drawer input[type=checkbox], .vuln-fix input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--brand); }
+.vuln-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.vuln-tiles .stat { text-align: left; font: inherit; color: inherit; cursor: pointer; padding: 12px 14px; }
+.vuln-tiles .stat:hover, .vuln-tiles .stat[aria-pressed=true] { border-color: var(--brand); }
+.vuln-tiles .stat.hot { border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
+.vuln-tiles small { color: var(--muted); font-size: 12px; }
+.vuln-tiles small.bad { color: var(--bad); }
+.vuln .dev-filters { margin-bottom: 14px; padding: 12px 14px; }
+.vuln .devices th, .vuln .devices td, .vuln-drawer .devices th, .vuln-drawer .devices td { padding-left: 9px; padding-right: 9px; }
+.vuln .devices tr > :first-child { padding-left: 16px; }
+.vuln .dev-row { align-items: flex-end; }
+.vuln .dev-search { flex-basis: 200px; }
+.vuln .dev-field .select { min-width: 0; width: 142px; }
+.vuln-open { height: 36px; }
+.vuln-tags > summary { display: flex; align-items: center; height: 36px; box-sizing: border-box; min-width: 160px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.vuln-tags .menu-list { left: 0; right: auto; max-height: 320px; overflow: auto; padding: 10px 12px; }
+.vuln-tags .menu-list .check { display: flex; padding: 5px 0; color: var(--ink); }
+.vuln-stats { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); gap: 14px; align-items: start; }
+.vuln-stats > div { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.vuln-stats .card { margin: 0; }
+.sevbar { display: flex; height: 12px; gap: 2px; border-radius: 6px; overflow: hidden; margin: 14px 16px 12px; }
+.sevbar i, .vuln-legend i { min-width: 3px; }
+.sevbar .k, .vuln-legend .k { background: #ef4444; } .sevbar .h, .vuln-legend .h { background: #f97316; } .sevbar .m, .vuln-legend .m { background: #f5b942; } .sevbar .n, .vuln-legend .n { background: #3b82f6; } .sevbar .o, .vuln-legend .o { background: var(--faint); }
+.vuln-legend { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; padding: 0 16px 14px; font-size: 13px; }
+.vuln-legend span { display: flex; align-items: center; gap: 8px; }
+.vuln-legend i { width: 10px; height: 10px; border-radius: 3px; }
+.vuln-legend b { margin-left: auto; font-variant-numeric: tabular-nums; }
+.vuln-item { display: flex; align-items: center; gap: 10px; padding: 9px 16px; border-top: 1px solid var(--line); }
+.card-head + .vuln-item { border-top: 0; }
+.vuln-item > div:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.vuln-item b, .vuln-item a, .vuln-item .link-button { font-size: 13.5px; font-weight: 600; }
+.vuln-item small { display: block; color: var(--muted); font-size: 12px; }
+.vuln .num { font-variant-numeric: tabular-nums; }
+.vuln-item .num { font-weight: 600; }
+.vuln-sort { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.vuln-badges { white-space: nowrap; }
+.vuln-badges .badge { margin: 1px 4px 1px 0; }
+.vuln-versions { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+.vuln-card { margin-bottom: 10px; }
+.vuln-card > header { display: flex; align-items: center; gap: 8px; padding: 11px 16px; cursor: pointer; flex-wrap: wrap; }
+.vuln-card > header:hover { background: var(--elevated); }
+.vuln-card.open > header { border-bottom: 1px solid var(--line); }
+.vuln-card header > div { min-width: 0; }
+.vuln-card header b { font-size: 14px; margin-right: 8px; }
+.vuln-card header small { display: block; color: var(--muted); font-size: 12px; }
+.vuln-path { display: block; overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }
+.vuln-caret svg { width: 18px; height: 18px; color: var(--faint); display: block; }
+.vuln-row { cursor: pointer; }
+.vuln-cve, .devices td a.vuln-cve { color: var(--brand-hi); font-weight: 550; white-space: nowrap; text-decoration: none; }
+.vuln-cve:hover { text-decoration: underline; }
+.vuln-cve svg { width: 12px; height: 12px; margin-left: 4px; vertical-align: -1px; opacity: .7; }
+.vuln-text { color: var(--muted); width: 45%; max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vuln-reason { max-width: 320px; overflow-wrap: anywhere; }
+.vuln-pick, .vuln-all { display: flex; align-items: center; gap: 10px; padding: 8px 16px; font-size: 13px; }
+.vuln-all { justify-content: flex-end; padding-bottom: 0; }
+.vuln-pick { background: var(--brand-soft); }
+.vuln-pick[hidden] { display: none; }
+.vuln-sources { margin-top: 12px; }
+.vuln-drawer { position: fixed; inset: 0 0 0 auto; width: min(560px, 100vw); height: 100vh; max-height: none; max-width: none; margin: 0; padding: 0; border: 0; border-left: 1px solid var(--line); background: var(--card); color: var(--ink); }
+.vuln-drawer.wide { width: min(1080px, 94vw); }
+.vuln-drawer[open] { display: flex; flex-direction: column; }
+.vuln-drawer::backdrop { background: rgba(0, 0, 0, .55); }
+.vuln-drawer > header { display: flex; align-items: center; gap: 8px; padding: 14px 18px; border-bottom: 1px solid var(--line); font-size: 15px; flex-wrap: wrap; }
+.vuln-drawer > header .icon-button { margin-left: auto; }
+.vuln-drawer-body { flex: 1; overflow: auto; padding: 16px 18px; }
+.vuln-drawer h3 { font-size: 12.5px; margin: 16px 0 6px; font-weight: 650; }
+.vuln-drawer h3:first-child { margin-top: 0; }
+.vuln-drawer > footer { display: flex; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.vuln-drawer > footer[hidden] { display: none; }
+.vuln-box { background: var(--app); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.vuln-box.mono { font-size: 12px; line-height: 1.65; }
+.vuln-box.bad { border-color: color-mix(in srgb, var(--bad) 45%, transparent); background: var(--bad-soft); }
+.vuln-links a { color: var(--brand-hi); margin-right: 18px; text-decoration: none; }
+.vuln-links svg { width: 12px; height: 12px; margin-left: 4px; vertical-align: -1px; }
+.vuln-form { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.vuln-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.vuln-choice label { display: flex; gap: 9px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; cursor: pointer; }
+.vuln-choice label:has(:checked) { border-color: var(--brand); background: var(--brand-soft); }
+.vuln-choice input { accent-color: var(--brand); }
+.vuln-choice label > span > * { display: block; }
+.modal.vuln-fix { width: min(820px, calc(100vw - 32px)); }
+.modal.vuln-wide { width: min(1100px, calc(100vw - 32px)); }
+.modal.vuln-fix .table-scroll, .modal.vuln-wide .table-scroll { max-height: 50vh; overflow: auto; }
+@media (max-width: 1100px) { .vuln-stats { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) { .vuln-tiles { grid-template-columns: 1fr 1fr; } .vuln-choice { grid-template-columns: 1fr; } }
+.data-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+@media (max-width: 900px) { .data-tiles { grid-template-columns: 1fr; } }
+.limit-row > span > .fine + .fine { display: block; }
+.form-actions > .button.secondary { margin-right: 8px; }
+.vuln-check { margin: 0 0 6px; }
+@media (min-width: 1000px) { .vuln-card > header { flex-wrap: nowrap; } .vuln-card > header .badge, .vuln-card > header .button { flex: none; } }

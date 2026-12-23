@@ -1,0 +1,67 @@
+@page "/settings/data"
+@model Bastion.Server.Pages.Settings.DataSettingsModel
+@using Bastion.Server.Agents
+@using Bastion.Server.Data
+@using Bastion.Server.Vulnerabilities
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Daten & Aufbewahrung";
+    var s = Model.Storage;
+    string T(long? n) => n is { } x ? StorageReport.Text(x) : "nicht messbar";
+    var logs = LogRetention.Areas.Sum(a => s.Of(a.Table));
+    var parts = new (string Name, long Size)[]
+    {
+        ("Schwachstellen-Daten (CVEs)", s.Of(Pages.Settings.DataSettingsModel.VulnTables)), ("Geräte und Inventar", s.Of("agents", "agent_snapshots", "network_devices")), ("Verläufe", logs),
+        ("Gefundene Schwachstellen", s.Of(Pages.Settings.DataSettingsModel.ResultTables)),
+    }.OrderByDescending(p => p.Size).ToList();
+    parts.Add(("Alles Übrige", Math.Max(0, s.Database - parts.Sum(p => p.Size))));
+}
+<div class="page-head"><div><h1>Daten &amp; Aufbewahrung</h1></div></div>
+@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+
+<section class="card block">
+    <h2 class="block-title">Speicherplatz</h2>
+    <div class="data-tiles">
+        <div class="stat"><div class="stat-label">Datenbank von Bastion</div><div class="stat-value">@T(s.Database)</div></div>
+        <div class="stat"><div class="stat-label">Volume der Datenbank</div><div class="stat-value">@(s.Volume is null ? "–" : "≈ " + T(s.Volume))</div>
+            <span class="muted fine">@(s.Volume is null ? "Dieser Benutzer darf die Größe nicht abfragen" : s.Wal is null ? "Alle Datenbanken, ohne das Protokoll (WAL)" : $"Alle Datenbanken und {T(s.Wal)} Protokoll (WAL)")</span></div>
+        <div class="stat"><div class="stat-label">Volume des Servers</div><div class="stat-value">@T(s.Files)</div>
+            <span class="muted fine">@s.Folder@(s.Free is null ? "" : $", {T(s.Free)} von {T(s.Total)} frei")</span></div>
+    </div>
+    <p class="muted fine">Das Volume der Datenbank sieht Bastion nicht direkt, die Größe ist aus den Angaben von PostgreSQL gerechnet. Wie viel dort noch frei ist, lässt sich von hier aus nicht messen. Liegen beide Volumes auf demselben Datenträger, gilt der freie Platz des Servers auch für die Datenbank.</p>
+    <div class="table-scroll" data-no-fit><table class="devices"><thead><tr><th>Bereich in der Datenbank</th><th class="num">Größe</th></tr></thead><tbody>
+        @foreach (var p in parts) { <tr><td>@p.Name</td><td class="num">@T(p.Size)</td></tr> }
+    </tbody></table></div>
+</section>
+
+<section class="card block">
+    <h2 class="block-title">Aufbewahrung der Verläufe</h2>
+    <p class="muted">Ältere Einträge löscht Bastion stündlich von selbst. BitLocker-Schlüssel, ihr Verlauf und das Archiv entfernter Geräte werden nie automatisch gelöscht.</p>
+    <form method="post" asp-page-handler="Retention" class="limit-form" data-draft="aufbewahrung" data-retention>
+        @foreach (var a in LogRetention.Areas)
+        {
+            <label class="limit-row"><span><strong>@a.Label</strong><span class="muted fine">@a.Description</span><span class="muted fine">Standard: @LogRetention.Text(a.Default) · belegt @T(s.Of(a.Table))</span></span>
+                <select name="days[@a.Key]">@foreach (var d in a.Choices) { <option value="@d" selected="@(d == Model.Retention.Days(a.Key))">@LogRetention.Text(d)</option> }</select></label>
+        }
+        <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
+    </form>
+</section>
+
+<section class="card block" id="schwachstellen">
+    <h2 class="block-title">Schwachstellen</h2>
+    <p class="muted">Bastion lädt die öffentlichen Listen von CVE.org, NVD, CISA, Microsoft und den Linux-Distributionen und vergleicht sie hier auf dem Server mit deinen Geräten. Angaben über deine Geräte gehen dabei nicht nach außen. Der erste Abruf umfasst ungefähr 1 GB, danach kommen nur noch Änderungen.</p>
+    <form method="post" asp-page-handler="Vulnerabilities" class="limit-form" data-draft="schwachstellen">
+        <label class="ui-switch"><span><strong>Schwachstellen-Daten laden</strong><span class="muted fine">Ausgeschaltet bleiben die vorhandenen Ergebnisse auf dem letzten Stand.</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="on" value="true" checked="@Model.Vulnerabilities.Enabled" /><span class="asg-switch-track"></span></span></label>
+        <label class="limit-row"><span><strong>Nach neuen CVEs suchen</strong><span class="muted fine">Standard: @VulnFeeds.HoursText(VulnFeeds.DefaultHours)</span></span>
+            <select name="hours">@foreach (var h in VulnFeeds.Choices) { <option value="@h" selected="@(h == Model.Vulnerabilities.Hours)">@VulnFeeds.HoursText(h)</option> }</select></label>
+        <label class="ui-switch"><span><strong>Geräte täglich scannen</strong><span class="muted fine">Unabhängig davon vergleicht Bastion nach jedem neuen Inventar und nach neuen CVEs.</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="daily" value="true" checked="@Model.Scans.Daily" /><span class="asg-switch-track"></span></span></label>
+        <label class="ui-switch"><span><strong>Programme ohne Installation und Setup-Dateien suchen</strong><span class="muted fine">Durchsucht beim Scan die festen Laufwerke, zum Beispiel den Ordner „Downloads“.</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="files" value="true" checked="@Model.Scans.Files" /><span class="asg-switch-track"></span></span></label>
+        <div class="form-actions"><button type="button" class="button secondary" data-feeds-refresh>Jetzt aktualisieren</button><button type="submit" class="button">Speichern</button></div>
+    </form>
+    <partial name="_VulnFeeds" model="Model" />
+    <p class="muted fine">Dieses Produkt nutzt Daten der NVD, wird aber nicht von der NVD unterstützt oder zertifiziert.</p>
+</section>
+<script src="~/js/data-settings.js" asp-append-version="true"></script>

@@ -19,6 +19,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
 
     public AssignmentRuleEntity Rule { get; private set; } = new();
     public bool CanEdit { get; private set; }
+    public bool CanScan { get; private set; }
     /// <summary>Einstellungen und andere Regeln, die diese Regel verwenden.</summary>
     public IReadOnlyList<AssignmentUse> Uses { get; private set; } = [];
     /// <summary>Regeln, die diese Regel selbst in ihrem Filter verwendet.</summary>
@@ -40,6 +41,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
         Rule = rule;
         var access = await userAccess.GetAsync(ct);
         CanEdit = access.HasGlobal(Permissions.AssignmentsEdit);
+        CanScan = access.HasAny(Permissions.VulnerabilitiesManage);
         Uses = (await usage.LoadAsync(ct))[id].ToList();
         Used = await usage.UsedByAsync(id, ct);
 

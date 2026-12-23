@@ -13,6 +13,14 @@ public static class SoftwareStore
         {
             Id = Clip(s.Id, 300)!, Name = Clip(s.Name, 200)!, Version = Clip(s.Version, 64), Publisher = Clip(s.Publisher, 200),
             Location = Clip(s.Location, 260), Source = Clip(s.Source, 8)!, Scope = Clip(s.Scope, 8)!, User = Clip(s.User, 64),
+            FromSource = Clip(s.FromSource, 200), SourceVersion = Clip(s.SourceVersion, 80), File = Clip(s.File, 260), FileVersion = Clip(s.FileVersion, 64),
+        }).ToList(), JsonSerializerOptions.Web);
+
+    /// <summary>Funde des Schwachstellen-Scans (ab 0.69.0), gekürzt.</summary>
+    public static string Serialize(IEnumerable<FoundProgramDto> list)
+        => JsonSerializer.Serialize(list.Where(f => f is { Name: not null, Version: not null, Path: not null }).Take(VulnScanDto.MaxFound).Select(f => f with
+        {
+            Kind = f.Kind == "setup" ? "setup" : "portable", Name = Clip(f.Name, 200)!, Version = Clip(f.Version, 64)!, Publisher = Clip(f.Publisher, 200), Path = Clip(f.Path, 400)!, Copies = Math.Max(0, f.Copies),
         }).ToList(), JsonSerializerOptions.Web);
 
     public static string Serialize(IEnumerable<ServiceDto> list)

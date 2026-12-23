@@ -46,8 +46,6 @@ public sealed partial class NetworkDeviceMonitor(IServiceScopeFactory scopes, Ag
             // Wurde das überwachende Gerät zu einem anderen Kunden verschoben, fragt es dieses hier nicht mehr ab.
             devices = await db.NetworkDevices.AsNoTracking().Where(d => d.MonitorId != null && (d.Ping || d.Snmp || d.Tr064)
                 && d.Monitor!.Site != null && d.Monitor.Site.CustomerId == d.CustomerId).ToListAsync(ct);
-            var limit = time.GetUtcNow() - NetworkTraffic.Retention;
-            await db.NetworkDeviceSamples.Where(s => s.AtUtc < limit).ExecuteDeleteAsync(ct);
         }
         var now = time.GetUtcNow();
         var agents = devices.Where(d => tracker.IsConnected(d.MonitorId!.Value)).GroupBy(d => d.MonitorId!.Value).ToList();

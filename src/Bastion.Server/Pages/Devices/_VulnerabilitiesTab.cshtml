@@ -1,0 +1,25 @@
+@model Bastion.Server.Pages.Devices.DetailsModel
+@inject Bastion.Server.Data.BastionDbContext Db
+@using Microsoft.EntityFrameworkCore
+@{
+    var site = Model.Device.SiteId is { } id ? await Db.Sites.AsNoTracking().Where(s => s.Id == id).Select(s => new { s.Id, s.Name, s.CustomerId, Customer = s.Customer!.Name }).FirstOrDefaultAsync() : null;
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+}
+<div class="vuln" data-vuln data-device="@Model.Device.Id" data-name="@Model.Device.Hostname" data-site="@site?.Id" data-site-name="@site?.Name" data-of="@site?.CustomerId" data-of-name="@site?.Customer"
+     data-manage="@(Model.CanManageVulnerabilities ? "1" : "")" data-global="@(Model.CanHideEverywhere ? "1" : "")">
+    <div class="vuln-head">
+        <nav class="tabs sub" data-v-tabs>
+            <a href="#aktuell" data-view="now">Aktuell</a>
+            <a href="#verlauf" data-view="history">Verlauf</a>
+            <a href="#ausgeblendet" data-view="hidden">Ausgeblendet</a>
+        </nav>
+        <span class="remote-spacer"></span>
+        <span class="muted fine" data-v-state>Lade …</span>
+        @if (Model.CanManageVulnerabilities) { <button type="button" class="button secondary small" data-v-scan>@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5")) Jetzt scannen</button> }
+    </div>
+    <div class="notice info" data-v-notice hidden></div>
+    <div class="vuln-line" data-v-line hidden></div>
+    <div data-v-body></div>
+</div>
+@Html.AntiForgeryToken()
+<script src="~/js/vulnerabilities.js" asp-append-version="true"></script>

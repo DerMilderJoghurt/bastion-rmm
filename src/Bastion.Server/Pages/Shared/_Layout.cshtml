@@ -48,7 +48,7 @@
             new("Bibliothek", null, "M5 4h4v16H5zM10 4h4v16h-4zM15.5 4.5l3.8 1 -3.6 15-3.8-1", "", devices),
             new("Übernahme", "/software-takeover", "M12 3v10M8 9l4 4 4-4M4 15v5h16v-5", ActiveAny("/software-takeover"), Extensions.Sources.Count > 0 && Has(Bastion.Server.Users.Permissions.SoftwareView)),
             new("Patchmanagement", null, "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM9 12l2 2 4-4", "", devices),
-            new("Sicherheit", null, "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z", "", devices),
+            new("Sicherheit", "/security", "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z", ActiveAny("/security"), Has(Bastion.Server.Users.Permissions.VulnerabilitiesView)),
         ]),
         new NavGroup("admin", "Verwaltung", "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z", [
             new("Benutzer", "/users", "M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3", ActiveAny("/users"), Global(Bastion.Server.Users.Permissions.UsersView)),
@@ -241,6 +241,7 @@ else
     <div class="version public-version">Bastion RMM · Version @AppInfo.Version</div>
 }
     <script src="~/js/toast.js" asp-append-version="true"></script>
+    <script src="~/js/vuln-scan.js" asp-append-version="true"></script>
     <script src="~/js/fit.js" asp-append-version="true"></script>
     <script src="~/js/ask.js" asp-append-version="true"></script>
     <script src="~/js/output.js" asp-append-version="true"></script>

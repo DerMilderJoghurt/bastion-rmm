@@ -34,7 +34,7 @@
         if (!items) return;
         const list = cf.apply(matches());
         $('title').textContent = `Änderungen (${list.length === items.length ? items.length : `${list.length} von ${items.length}`})`;
-        $('state').textContent = more ? 'Nur die neuesten 5.000' : 'Aus dem Vergleich der Inventare, ein Jahr lang (BitLocker unbegrenzt)';
+        $('state').textContent = more ? 'Nur die neuesten 5.000' : 'Aus dem Vergleich der Inventare';
         const rows = foot.slice(list).map(row);
         if (!rows.length) {
             const tr = el('tr'), td = el('td', 'muted', items.length ? 'Nichts passt zum Filter.' : 'Noch keine Änderungen. Bastion vergleicht ab jetzt jedes neue Inventar mit dem vorigen.');

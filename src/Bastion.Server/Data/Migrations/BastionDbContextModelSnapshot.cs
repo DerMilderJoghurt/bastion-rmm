@@ -2310,6 +2310,509 @@ namespace Bastion.Server.Data.Migrations
                     b.ToTable("users", (string)null);
                 });
 
+            modelBuilder.Entity("Bastion.Server.Data.VulnCveEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<DateTimeOffset?>("ModifiedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("modified_utc");
+
+                    b.Property<DateTimeOffset?>("PublishedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("published_utc");
+
+                    b.Property<short>("Rank")
+                        .HasColumnType("smallint")
+                        .HasColumnName("rank");
+
+                    b.Property<float?>("Score")
+                        .HasColumnType("real")
+                        .HasColumnName("score");
+
+                    b.Property<short>("Severity")
+                        .HasColumnType("smallint")
+                        .HasColumnName("severity");
+
+                    b.Property<string>("Vector")
+                        .HasColumnType("text")
+                        .HasColumnName("vector");
+
+                    b.HasKey("Id")
+                        .HasName("pk_vuln_cves");
+
+                    b.ToTable("vuln_cves", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.VulnExploitedEntity", b =>
+                {
+                    b.Property<long>("Cve")
+                        .HasColumnType("bigint")
+                        .HasColumnName("cve");
+
+                    b.Property<DateOnly>("Added")
+                        .HasColumnType("date")
+                        .HasColumnName("added");
+
+                    b.Property<DateOnly?>("Due")
+                        .HasColumnType("date")
+                        .HasColumnName("due");
+
+                    b.Property<bool>("Ransomware")
+                        .HasColumnType("boolean")
+                        .HasColumnName("ransomware");
+
+                    b.HasKey("Cve")
+                        .HasName("pk_vuln_exploited");
+
+                    b.ToTable("vuln_exploited", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.VulnFeedEntity", b =>
+                {
+                    b.Property<short>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<short>("Id"));
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("error");
+
+                    b.Property<DateTimeOffset?>("FetchedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fetched_utc");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("key");
+
+                    b.Property<string>("State")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("state");
+
+                    b.Property<DateTimeOffset?>("TriedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("tried_utc");
+
+                    b.HasKey("Id")
+                        .HasName("pk_vuln_feeds");
+
+                    b.HasIndex("Key")
+                        .IsUnique()
+                        .HasDatabaseName("ix_vuln_feeds_key");
+
+                    b.ToTable("vuln_feeds", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.VulnFindingEntity", b =>
+                {
+                    b.Property<long>("ProgramId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("program_id");
+
+                    b.Property<long>("Cve")
+                        .HasColumnType("bigint")
+                        .HasColumnName("cve");
+
+                    b.Property<short>("Feed")
+                        .HasColumnType("smallint")
+                        .HasColumnName("feed");
+
+                    b.Property<DateTimeOffset>("FirstSeenUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_seen_utc");
+
+                    b.Property<string>("Fixed")
+                        .HasColumnType("text")
+                        .HasColumnName("fixed_version");
+
+                    b.Property<string>("Last")
+                        .HasColumnType("text")
+                        .HasColumnName("last_version");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("text")
+                        .HasColumnName("note");
+
+                    b.HasKey("ProgramId", "Cve")
+                        .HasName("pk_vuln_findings");
+
+                    b.ToTable("vuln_findings", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.VulnFixEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<string>("ArgsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("args_json");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("RequestedBy")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("requested_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_vuln_fixes");
+
+                    b.HasIndex("AgentId")
+                        .HasDatabaseName("ix_vuln_fixes_agent_id");
+
+                    b.ToTable("vuln_fixes", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.VulnHiddenEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid?>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_utc");
+
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<long>("Cve")
+                        .HasColumnType("bigint")
+                        .HasColumnName("cve");
+
+                    b.Property<bool>("FalsePositive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("false_positive");
+
+                    b.Property<string>("Group")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("group_name");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid?>("SiteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("site_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_vuln_hidden");
+
+                    b.HasIndex("AgentId")
+                        .HasDatabaseName("ix_vuln_hidden_agent_id");
+
+                    b.HasIndex("CustomerId")
+                        .HasDatabaseName("ix_vuln_hidden_customer_id");
+
+                    b.HasIndex("SiteId")
+                        .HasDatabaseName("ix_vuln_hidden_site_id");
+
+                    b.HasIndex("Cve", "Group")
+                        .HasDatabaseName("ix_vuln_hidden_cve_group_name");
+
+                    b.ToTable("vuln_hidden", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.VulnHistoryEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<long>("Cve")
+                        .HasColumnType("bigint")
+                        .HasColumnName("cve");
+
+                    b.Property<DateTimeOffset>("FirstSeenUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_seen_utc");
+
+                    b.Property<DateTimeOffset>("GoneUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("gone_utc");
+
+                    b.Property<string>("Group")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("group_name");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<string>("NewVersion")
+                        .HasColumnType("text")
+                        .HasColumnName("new_version");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("outcome");
+
+                    b.Property<string>("Version")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_vuln_history");
+
+                    b.HasIndex("GoneUtc")
+                        .HasDatabaseName("ix_vuln_history_gone_utc");
+
+                    b.HasIndex("AgentId", "GoneUtc")
+                        .HasDatabaseName("ix_vuln_history_agent_id_gone_utc");
+
+                    b.ToTable("vuln_history", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.VulnProgramEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<bool>("Certain")
+                        .HasColumnType("boolean")
+                        .HasColumnName("certain");
+
+                    b.Property<string>("CheckState")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("check_state");
+
+                    b.Property<string>("CheckSteps")
+                        .HasColumnType("text")
+                        .HasColumnName("check_steps");
+
+                    b.Property<DateTimeOffset?>("CheckedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("checked_utc");
+
+                    b.Property<string>("Group")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("group_name");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("key");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Match")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("match");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Packages")
+                        .HasColumnType("text")
+                        .HasColumnName("packages");
+
+                    b.Property<string>("Path")
+                        .HasColumnType("text")
+                        .HasColumnName("path");
+
+                    b.Property<string>("Publisher")
+                        .HasColumnType("text")
+                        .HasColumnName("publisher");
+
+                    b.Property<string>("Version")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_vuln_programs");
+
+                    b.HasIndex("AgentId")
+                        .HasDatabaseName("ix_vuln_programs_agent_id");
+
+                    b.ToTable("vuln_programs", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.VulnRangeEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("Cve")
+                        .HasColumnType("bigint")
+                        .HasColumnName("cve");
+
+                    b.Property<short>("Feed")
+                        .HasColumnType("smallint")
+                        .HasColumnName("feed");
+
+                    b.Property<string>("From")
+                        .HasColumnType("text")
+                        .HasColumnName("version_from");
+
+                    b.Property<bool>("FromExclusive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("from_exclusive");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("text")
+                        .HasColumnName("note");
+
+                    b.Property<short>("Platforms")
+                        .HasColumnType("smallint")
+                        .HasColumnName("platforms");
+
+                    b.Property<string>("Product")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("product");
+
+                    b.Property<string>("To")
+                        .HasColumnType("text")
+                        .HasColumnName("version_to");
+
+                    b.Property<bool>("ToInclusive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("to_inclusive");
+
+                    b.Property<string>("Vendor")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("vendor");
+
+                    b.HasKey("Id")
+                        .HasName("pk_vuln_ranges");
+
+                    b.HasIndex("Cve", "Feed")
+                        .HasDatabaseName("ix_vuln_ranges_cve_feed");
+
+                    b.HasIndex("Product", "Feed")
+                        .HasDatabaseName("ix_vuln_ranges_product_feed");
+
+                    b.ToTable("vuln_ranges", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.VulnScanEntity", b =>
+                {
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<DateTimeOffset?>("CheckedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("checked_utc");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("error");
+
+                    b.Property<string>("FilesJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("files_json");
+
+                    b.Property<string>("RequestedBy")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("requested_by");
+
+                    b.Property<DateTimeOffset?>("RequestedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_utc");
+
+                    b.Property<DateTimeOffset?>("ScannedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("scanned_utc");
+
+                    b.Property<string>("Unsupported")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("unsupported");
+
+                    b.HasKey("AgentId")
+                        .HasName("pk_vuln_scans");
+
+                    b.ToTable("vuln_scans", (string)null);
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey", b =>
                 {
                     b.Property<int>("Id")
@@ -2610,6 +3113,77 @@ namespace Bastion.Server.Data.Migrations
                         .HasConstraintName("fk_users_roles_role_id");
 
                     b.Navigation("Role");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.VulnFindingEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.VulnProgramEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ProgramId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_vuln_findings_vuln_programs_program_id");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.VulnFixEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.AgentEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_vuln_fixes_agents_agent_id");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.VulnHiddenEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.AgentEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_vuln_hidden_agents_agent_id");
+
+                    b.HasOne("Bastion.Server.Data.CustomerEntity", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_vuln_hidden_customers_customer_id");
+
+                    b.HasOne("Bastion.Server.Data.SiteEntity", null)
+                        .WithMany()
+                        .HasForeignKey("SiteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_vuln_hidden_sites_site_id");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.VulnHistoryEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.AgentEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_vuln_history_agents_agent_id");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.VulnProgramEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.AgentEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_vuln_programs_agents_agent_id");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.VulnScanEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.AgentEntity", null)
+                        .WithOne()
+                        .HasForeignKey("Bastion.Server.Data.VulnScanEntity", "AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_vuln_scans_agents_agent_id");
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.CustomerEntity", b =>

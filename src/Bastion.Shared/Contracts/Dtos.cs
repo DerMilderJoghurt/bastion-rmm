@@ -383,6 +383,8 @@ public static class AgentActions
     public const string AutostartAction = "auto.action";
     /// <summary>Speedtest (ab 0.71.0): Args op (start, state), bei start target (<see cref="SpeedTestTargets"/>). Output: JSON <see cref="SpeedTestDto"/>.</summary>
     public const string SpeedTest = "net.speed";
+    /// <summary>Schwachstellen-Scan (ab Agent 0.73.0). op = start (files=1: auch Programme ohne Installation und Setup-Dateien suchen) oder state; Antwort VulnScanDto.</summary>
+    public const string VulnScan = "vuln.scan";
 
     /// <summary>Höchstens so viel Text in einer Antwort (SignalR-Nachrichten sind auf 256 KB begrenzt).</summary>
     public const int MaxOutputChars = 200_000;
@@ -412,8 +414,50 @@ public sealed record RegistryUserDto(string Sid, string Name, bool Active, bool 
 public sealed record ProcessDto(int Pid, string Name, double Cpu, long Memory, string? User, int Session);
 
 /// <summary>Installierte Anwendung. Source: msi, msi32, exe, exe32, dpkg, rpm. Scope: machine oder user.</summary>
+/// <param name="FromSource">Quellpaket (dpkg, rpm; ab Agent 0.73.0). Die Distributionen führen Schwachstellen je Quellpaket. „-“: gehört nicht dazu, z. B. ein Kernel, der gerade nicht läuft.</param>
+/// <param name="SourceVersion">Version des Quellpakets, bei rpm mit Epoche.</param>
+/// <param name="File">Programmdatei und ihre eigene Version (Windows, ab Agent 0.73.0). Manche Programme aktualisieren sich, ohne den Eintrag in der Registrierung zu ändern.</param>
 public sealed record SoftwareDto(string Id, string Name, string? Version, string? Publisher, string? Location, string Source, string Scope,
-    string? User, DateOnly? Installed, long? SizeBytes, bool CanUninstall);
+    string? User, DateOnly? Installed, long? SizeBytes, bool CanUninstall,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? FromSource = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? SourceVersion = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? File = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? FileVersion = null);
+
+/// <summary>Programm ohne Installation oder Setup-Datei, gefunden beim Schwachstellen-Scan (ab Agent 0.73.0).</summary>
+/// <param name="Kind">portable oder setup.</param>
+/// <param name="Copies">Wie oft dieselbe Version noch vorkommt.</param>
+public sealed record FoundProgramDto(string Kind, string Name, string Version, string? Publisher, string Path, int Copies = 0);
+
+/// <summary>Antwort auf <see cref="AgentActions.VulnScan"/>.</summary>
+/// <param name="Running">Die Suche läuft noch.</param>
+/// <param name="Note">Hinweis, z. B. dass die Suche an ihrer Zeitgrenze endete.</param>
+public sealed record VulnScanDto(bool Running, int Files, DateTimeOffset? FinishedUtc = null, IReadOnlyList<SoftwareDto>? Software = null, IReadOnlyList<FoundProgramDto>? Found = null, string? Note = null)
+{
+    public const int MaxFound = 2000;
+}
+
+/// <summary>Ein Treffer, den der Agent am Gerät nachprüfen soll (op „check“ von <see cref="AgentActions.VulnScan"/>, ab Agent 0.73.0).</summary>
+/// <param name="Kind">os, installed, package, portable oder setup.</param>
+/// <param name="Packages">Paketnamen (Linux), durch Leerzeichen getrennt.</param>
+public sealed record VulnCheckRequestDto(string Key, string Kind, string Name, string Version, string? Path = null, string? Packages = null);
+
+/// <summary>Ergebnis der Nachprüfung.</summary>
+/// <param name="State"><see cref="Confirmed"/>, <see cref="Differs"/>, <see cref="Missing"/> oder <see cref="Unknown"/>.</param>
+/// <param name="Steps">Was geprüft wurde und was dabei herauskam, je Zeile ein Schritt.</param>
+public sealed record VulnCheckDto(string Key, string State, IReadOnlyList<string> Steps)
+{
+    /// <summary>Programm ist da, die Version passt.</summary>
+    public const string Confirmed = "confirmed";
+    /// <summary>Programm ist da, aber in einer anderen Version.</summary>
+    public const string Differs = "differs";
+    /// <summary>Es gibt nur noch den Eintrag, nicht mehr das Programm.</summary>
+    public const string Missing = "missing";
+    /// <summary>Am Gerät ließ sich nichts Eindeutiges feststellen.</summary>
+    public const string Unknown = "unknown";
+    /// <summary>So viele Treffer gehen auf einmal an den Agent.</summary>
+    public const int Batch = 60;
+}
 
 /// <summary>Rolle, Rollendienst oder Feature (Windows Server) bzw. optionales Windows-Feature. Type: role, roleservice, feature.</summary>
 public sealed record RoleDto(string Name, string DisplayName, string Type, string? Parent);

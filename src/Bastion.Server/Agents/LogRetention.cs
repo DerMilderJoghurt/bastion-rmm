@@ -1,0 +1,88 @@
+using System.Globalization;
+using Bastion.Server.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.Agents;
+
+/// <param name="Table">Tabelle in der Datenbank, für die Anzeige der Größe.</param>
+public sealed record LogArea(string Key, string Label, string Description, string Table, int Default, IReadOnlyList<int> Choices);
+
+/// <summary>Wie lange Verläufe aufbewahrt werden (ab 0.69.0, vorher fest). 0 = unbegrenzt.</summary>
+public sealed class LogRetention
+{
+    public const string Activity = "activity", Changes = "changes", Speed = "speedtests", Availability = "availability", Updates = "updates", Traffic = "traffic", Vulnerabilities = "vulnerabilities";
+    // Cockpit und Geräteseite rechnen mit 30 Tagen, kürzer geht es deshalb nicht.
+    private static readonly int[] Common = [30, 60, 90, 180, 365, 730, 1825, 0];
+
+    public static readonly IReadOnlyList<LogArea> Areas =
+    [
+        new(Activity, "Activity Feed", "Wer wann was getan hat, samt Anmeldungen", "audit_log", 365, Common),
+        new(Changes, "Änderungen", "Änderungen an Software, Hardware und System. Einträge zu BitLocker bleiben immer erhalten.", "device_changes", 365, Common),
+        new(Speed, "Speedtests", "Ergebnisse der Speedtests", "speed_tests", 365, Common),
+        new(Availability, "Verfügbarkeit", "Wann Geräte online und offline waren", "agent_availability", 90, Common),
+        new(Updates, "Update-Verlauf", "Installierte und fehlgeschlagene Updates", "update_events", 90, Common),
+        new(Vulnerabilities, "Behobene Schwachstellen", "Schwachstellen, die ein Gerät einmal hatte", "vuln_history", 365, Common),
+        new(Traffic, "Netzwerkverkehr", "Verkehr an den Schnittstellen der Netzwerkgeräte", "network_device_samples", 30, [7, 14, 30, 60, 90, 180, 365]),
+    ];
+
+    private volatile IReadOnlyDictionary<string, int> _days = Areas.ToDictionary(a => a.Key, a => a.Default);
+
+    public int Days(string area) => _days[area];
+    /// <summary>Älteres wird gelöscht; null = nichts löschen.</summary>
+    public DateTimeOffset? Limit(string area, DateTimeOffset now) => _days[area] is > 0 and var days ? now.AddDays(-days) : null;
+
+    public static string Text(int days) => days switch
+    {
+        0 => "Unbegrenzt", 365 => "1 Jahr", > 365 when days % 365 == 0 => $"{days / 365} Jahre", _ => $"{days} Tage",
+    };
+
+    /// <summary>Kürzer als bisher heißt: Vorhandenes wird gelöscht.</summary>
+    public static bool Shorter(int from, int to) => to > 0 && (from == 0 || to < from);
+
+    public async Task LoadAsync(BastionDbContext db, CancellationToken ct = default)
+    {
+        var values = await db.Settings.AsNoTracking().Where(s => s.Key.StartsWith("retention.")).ToDictionaryAsync(s => s.Key, s => s.Value, ct);
+        Set(Areas.ToDictionary(a => a.Key, a => int.TryParse(values.GetValueOrDefault("retention." + a.Key), out var days) ? days : a.Default));
+    }
+
+    public async Task SaveAsync(BastionDbContext db, IReadOnlyDictionary<string, int> days, CancellationToken ct)
+    {
+        foreach (var area in Areas)
+        {
+            var key = "retention." + area.Key;
+            var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == key, ct);
+            if (row is null) db.Settings.Add(row = new SettingEntity { Key = key });
+            row.Value = days[area.Key].ToString(CultureInfo.InvariantCulture);
+        }
+        await db.SaveChangesAsync(ct);
+        Set(days);
+    }
+
+    internal void Set(IReadOnlyDictionary<string, int> days)
+        => _days = Areas.ToDictionary(a => a.Key, a => days.TryGetValue(a.Key, out var n) && a.Choices.Contains(n) ? n : a.Default);
+
+    /// <summary>Löscht, was über der Frist liegt. Das BitLocker-Archiv und der Verlauf der Schlüssel sind nie dabei.</summary>
+    public async Task<int> PruneAsync(BastionDbContext db, DateTimeOffset now, CancellationToken ct = default)
+    {
+        var n = 0;
+        foreach (var area in Areas) if (Limit(area.Key, now) is { } limit) n += await OlderAsync(db, area.Key, limit, delete: true, ct);
+        return n;
+    }
+
+    /// <summary>Zählt oder löscht alles, was in einem Bereich älter ist als <paramref name="limit"/>.</summary>
+    public static Task<int> OlderAsync(BastionDbContext db, string area, DateTimeOffset limit, bool delete, CancellationToken ct)
+    {
+        Task<int> Run<T>(IQueryable<T> old) where T : class => delete ? old.ExecuteDeleteAsync(ct) : old.CountAsync(ct);
+        return area switch
+        {
+            Availability => Run(db.Availability.Where(x => x.EndUtc != null && x.EndUtc < limit)),
+            Activity => Run(db.AuditLog.Where(x => x.TimeUtc < limit)),
+            Updates => Run(db.UpdateEvents.Where(x => x.AtUtc < limit)),
+            Changes => Run(db.DeviceChanges.Where(x => x.AtUtc < limit && x.Area != DeviceChanges.BitLocker)),
+            Speed => Run(db.SpeedTests.Where(x => x.AtUtc < limit)),
+            Traffic => Run(db.NetworkDeviceSamples.Where(x => x.AtUtc < limit)),
+            Vulnerabilities => Run(db.VulnHistory.Where(x => x.GoneUtc < limit)),
+            _ => throw new ArgumentOutOfRangeException(nameof(area)),
+        };
+    }
+}

@@ -39,6 +39,17 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<CustomFieldCategoryEntity> CustomFieldCategories => Set<CustomFieldCategoryEntity>();
     public DbSet<CustomFieldValueEntity> CustomFieldValues => Set<CustomFieldValueEntity>();
 
+    public DbSet<VulnCveEntity> VulnCves => Set<VulnCveEntity>();
+    public DbSet<VulnRangeEntity> VulnRanges => Set<VulnRangeEntity>();
+    public DbSet<VulnFeedEntity> VulnFeeds => Set<VulnFeedEntity>();
+    public DbSet<VulnExploitedEntity> VulnExploited => Set<VulnExploitedEntity>();
+    public DbSet<VulnProgramEntity> VulnPrograms => Set<VulnProgramEntity>();
+    public DbSet<VulnFindingEntity> VulnFindings => Set<VulnFindingEntity>();
+    public DbSet<VulnScanEntity> VulnScans => Set<VulnScanEntity>();
+    public DbSet<VulnHiddenEntity> VulnHidden => Set<VulnHiddenEntity>();
+    public DbSet<VulnHistoryEntity> VulnHistory => Set<VulnHistoryEntity>();
+    public DbSet<VulnFixEntity> VulnFixes => Set<VulnFixEntity>();
+
     /// <summary>Schlüssel für Login-Cookies, damit Sitzungen einen Container-Neustart überleben.</summary>
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
@@ -468,6 +479,96 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasIndex(x => x.TargetId);
             // Feld gelöscht = Werte weg.
             e.HasOne<CustomFieldEntity>().WithMany().HasForeignKey(x => x.FieldId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<VulnCveEntity>(e =>
+        {
+            e.ToTable("vuln_cves");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+        });
+        modelBuilder.Entity<VulnRangeEntity>(e =>
+        {
+            e.ToTable("vuln_ranges");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.From).HasColumnName("version_from");
+            e.Property(x => x.To).HasColumnName("version_to");
+            e.HasIndex(x => new { x.Product, x.Feed });
+            e.HasIndex(x => new { x.Cve, x.Feed });
+        });
+        modelBuilder.Entity<VulnFeedEntity>(e =>
+        {
+            e.ToTable("vuln_feeds");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Key).HasMaxLength(64).IsRequired();
+            e.Property(x => x.State).HasMaxLength(300);
+            e.Property(x => x.Error).HasMaxLength(500);
+            e.HasIndex(x => x.Key).IsUnique();
+        });
+        modelBuilder.Entity<VulnExploitedEntity>(e =>
+        {
+            e.ToTable("vuln_exploited");
+            e.HasKey(x => x.Cve);
+            e.Property(x => x.Cve).ValueGeneratedNever();
+        });
+        modelBuilder.Entity<VulnProgramEntity>(e =>
+        {
+            e.ToTable("vuln_programs");
+            e.Property(x => x.CheckState).HasMaxLength(16);
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.AgentId);
+            e.Property(x => x.Group).HasColumnName("group_name");
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<VulnFindingEntity>(e =>
+        {
+            e.ToTable("vuln_findings");
+            e.HasKey(x => new { x.ProgramId, x.Cve });
+            e.Property(x => x.Fixed).HasColumnName("fixed_version");
+            e.Property(x => x.Last).HasColumnName("last_version");
+            e.HasOne<VulnProgramEntity>().WithMany().HasForeignKey(x => x.ProgramId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<VulnScanEntity>(e =>
+        {
+            e.ToTable("vuln_scans");
+            e.HasKey(x => x.AgentId);
+            e.Property(x => x.AgentId).ValueGeneratedNever();
+            e.Property(x => x.RequestedBy).HasMaxLength(64);
+            e.Property(x => x.Error).HasMaxLength(500);
+            e.Property(x => x.Unsupported).HasMaxLength(500);
+            e.Property(x => x.FilesJson).HasColumnType("jsonb");
+            e.HasOne<AgentEntity>().WithOne().HasForeignKey<VulnScanEntity>(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<VulnHiddenEntity>(e =>
+        {
+            e.ToTable("vuln_hidden");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Group).HasColumnName("group_name");
+            e.Property(x => x.Reason).HasMaxLength(500);
+            e.Property(x => x.CreatedBy).HasMaxLength(64);
+            e.HasIndex(x => new { x.Cve, x.Group });
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<SiteEntity>().WithMany().HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<CustomerEntity>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<VulnHistoryEntity>(e =>
+        {
+            e.ToTable("vuln_history");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Group).HasColumnName("group_name");
+            e.Property(x => x.Outcome).HasMaxLength(16);
+            e.HasIndex(x => new { x.AgentId, x.GoneUtc });
+            e.HasIndex(x => x.GoneUtc);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<VulnFixEntity>(e =>
+        {
+            e.ToTable("vuln_fixes");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.RequestedBy).HasMaxLength(64);
+            e.Property(x => x.ArgsJson).HasColumnType("jsonb");
+            e.HasIndex(x => x.AgentId);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<DataProtectionKey>().ToTable("data_protection_keys");
     }

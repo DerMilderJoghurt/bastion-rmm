@@ -11,8 +11,6 @@ namespace Bastion.Server.Agents;
 /// </summary>
 public static class UpdateEvents
 {
-    public static readonly TimeSpan Retention = TimeSpan.FromDays(90);
-
     /// <summary>Virensignaturen kommen mehrmals am Tag und würden jede Zahl überdecken.</summary>
     internal static bool IsSignature(UpdateDto u) => u.Kb is "KB2267602" or "KB915597" || u.Title.Contains("KB2267602", StringComparison.OrdinalIgnoreCase);
 
@@ -24,11 +22,11 @@ public static class UpdateEvents
         _ => null,
     };
 
-    internal static List<UpdateEventEntity> From(Guid agentId, string platform, UpdateStateDto state, IReadOnlyList<UpdateDto>? pendingBefore, DateTimeOffset now)
+    internal static List<UpdateEventEntity> From(Guid agentId, string platform, UpdateStateDto state, IReadOnlyList<UpdateDto>? pendingBefore, DateTimeOffset now, DateTimeOffset? oldest = null)
     {
         if (SourceOf(platform, state.Source) is not { } source) return [];
         var before = (pendingBefore ?? []).GroupBy(p => p.Id, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-        return (state.History ?? []).Where(h => h.Status is "installed" or "failed" && h.Date > now - Retention && h.Date <= now.AddDays(1) && h.Id is { Length: > 0 } && !IsSignature(h))
+        return (state.History ?? []).Where(h => h.Status is "installed" or "failed" && h.Date > (oldest ?? DateTimeOffset.UnixEpoch) && h.Date <= now.AddDays(1) && h.Id is { Length: > 0 } && !IsSignature(h))
             .Select(h =>
             {
                 var known = before.GetValueOrDefault(h.Id);
@@ -40,10 +38,10 @@ public static class UpdateEvents
             }).DistinctBy(e => (e.UpdateId, e.AtUtc)).Take(300).ToList();
     }
 
-    public static async Task RecordAsync(BastionDbContext db, Guid agentId, string platform, string updatesJson, IReadOnlyList<UpdateDto>? pendingBefore, DateTimeOffset now, CancellationToken ct = default)
+    public static async Task RecordAsync(BastionDbContext db, Guid agentId, string platform, string updatesJson, IReadOnlyList<UpdateDto>? pendingBefore, DateTimeOffset now, DateTimeOffset? oldest, CancellationToken ct = default)
     {
         if (JsonSerializer.Deserialize<UpdateStateDto>(updatesJson, JsonSerializerOptions.Web) is not { } state) return;
-        var events = From(agentId, platform, state, pendingBefore, now);
+        var events = From(agentId, platform, state, pendingBefore, now, oldest);
         if (events.Count == 0) return;
         var since = events.Min(e => e.AtUtc).AddMilliseconds(-1);
         var known = (await db.UpdateEvents.AsNoTracking().Where(e => e.AgentId == agentId && e.AtUtc >= since).Select(e => new { e.UpdateId, e.AtUtc }).ToListAsync(ct))
@@ -52,9 +50,6 @@ public static class UpdateEvents
         db.UpdateEvents.AddRange(events.Where(e => !known.Contains((e.UpdateId, e.AtUtc.AddTicks(-(e.AtUtc.Ticks % TimeSpan.TicksPerMicrosecond))))));
         await db.SaveChangesAsync(ct);
     }
-
-    public static Task<int> PruneAsync(BastionDbContext db, DateTimeOffset now)
-        => db.UpdateEvents.Where(e => e.AtUtc < now - Retention).ExecuteDeleteAsync();
 
     private static string Clip(string s, int max) => s.Length <= max ? s : s[..max];
 }

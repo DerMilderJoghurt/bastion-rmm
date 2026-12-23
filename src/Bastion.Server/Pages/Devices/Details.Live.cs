@@ -17,6 +17,9 @@ public sealed partial class DetailsModel
     public bool CanServices { get; private set; }
     public bool CanControlServices { get; private set; }
     public bool CanFirewall { get; private set; }
+    public bool CanVulnerabilities { get; private set; }
+    public bool CanManageVulnerabilities { get; private set; }
+    public bool CanHideEverywhere { get; private set; }
     public bool CanManageFirewall { get; private set; }
     public bool CanSoftware { get; private set; }
     public bool CanUninstallSoftware { get; private set; }
@@ -66,12 +69,13 @@ public sealed partial class DetailsModel
         if (CanProxmox && HasProxmox) yield return ("proxmox", "Proxmox");
         if (CanDocker && HasDocker) yield return ("docker", "Docker");
         if (CanUpdates && Device.OsPlatform is "windows" or "linux" or "macos") yield return ("updates", "Updates");
+        if (CanVulnerabilities) yield return ("vulnerabilities", "Schwachstellen");
         if (CanLocalUsers && UsersSupported) yield return ("users", "Benutzer");
         yield return ("changes", "Änderungen");
         yield return ("custom", "Eigene Felder");
     }
 
-    internal static string NormalizeTab(string? tab) => tab is "hardware" or "custom" || LiveTabs.Contains(tab) ? tab! : "overview";
+    internal static string NormalizeTab(string? tab) => tab is "hardware" or "custom" or "vulnerabilities" || LiveTabs.Contains(tab) ? tab! : "overview";
     /// <summary>Reiter, aus dem eine Aktion kam (ab 0.44.0): dorthin geht es danach zurück. Null = Übersicht.</summary>
     private string? ReturnTab => NormalizeTab(Request.Query["tab"]) is var t && t != "overview" ? t : null;
     public bool IsLiveTab => LiveTabs.Contains(Tab);

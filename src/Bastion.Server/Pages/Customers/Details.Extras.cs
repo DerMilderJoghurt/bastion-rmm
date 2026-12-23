@@ -46,12 +46,15 @@ public sealed partial class DetailsModel
         CanMessage = access.Has(Permissions.DevicesMessage, customer);
         CanSeeSoftwareUpdates = access.Has(Permissions.SoftwareView, customer);
         CanSeeWindowsUpdates = access.Has(Permissions.UpdatesView, customer);
+        CanScan = access.Has(Permissions.VulnerabilitiesManage, customer);
+        CanVulnerabilities = access.Has(Permissions.VulnerabilitiesView, customer);
         CanInstallWindowsUpdates = access.Has(Permissions.UpdatesInstall, customer);
     }
 
     public bool TabVisible(string key) => key switch
     {
         "devices" => CanSeeDevices,
+        "vulnerabilities" => CanVulnerabilities,
         "updates" => CanSeeSoftwareUpdates || CanSeeWindowsUpdates,
         _ => true,
     };

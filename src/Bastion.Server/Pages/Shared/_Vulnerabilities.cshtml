@@ -1,0 +1,41 @@
+@model Bastion.Server.Pages.VulnerabilityPage
+@{ string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>"; }
+<div class="vuln" data-vuln data-customer="@Model.CustomerId" data-manage="@(Model.CanManage ? "1" : "")">
+    <div class="vuln-head">
+        <p class="summary" data-v-summary>Lade …</p>
+        <span class="remote-spacer"></span>
+        <button type="button" class="button ghost small" data-v-hidden>@Html.Raw(Ico("M3 3l18 18M10 6a9 9 0 0 1 11 6 12 12 0 0 1-2 3M6 7a12 12 0 0 0-3 5 9 9 0 0 0 12 6")) Ausgeblendet</button>
+        @if (Model.CanManage) { <button type="button" class="button secondary small" data-v-scan>@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5")) Scannen …</button> }
+    </div>
+    <div class="notice info" data-v-notice hidden></div>
+    <div class="vuln-tiles" data-v-tiles></div>
+    <nav class="tabs" data-v-tabs>
+        <a href="#statistik" data-view="stats">@Html.Raw(Ico("M4 20V10M10 20V4M16 20v-7M22 20H2")) Statistik</a>
+        <a href="#geraete" data-view="devices">@Html.Raw(Ico("M3 4h18v12H3zM8 20h8M12 16v4")) Geräte</a>
+        <a href="#software" data-view="software">@Html.Raw(Ico("M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9")) Software</a>
+    </nav>
+    <section class="card dev-filters"><div class="dev-row">
+        <label class="dev-search">@Html.Raw(Ico("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5"))
+            <input type="search" placeholder="@(Model.CustomerId is null ? "Gerät, Kunde, Software oder CVE …" : "Gerät, Software oder CVE …")" autocomplete="off" spellcheck="false" data-v-q aria-label="Suchen" /></label>
+        @if (Model.CustomerId is null)
+        {
+            <label class="dev-field">Kunde
+                <select class="select" data-v-customer><option value="">Alle Kunden</option>@foreach (var (id, name) in Model.Customers) { <option value="@id">@name</option> }</select></label>
+        }
+        <div class="dev-field">Tags (mind. einer)
+            <details class="menu vuln-tags" data-v-tags><summary class="select">Beliebig</summary>
+                <div class="menu-list">
+                    @foreach (var t in Model.Tags) { <label class="check"><input type="checkbox" value="@t" /> @t</label> }
+                    @if (Model.Tags.Count == 0) { <span class="muted fine">Keine Tags vorhanden</span> }
+                </div></details></div>
+        <label class="dev-field">Schweregrad
+            <select class="select" data-v-severity><option value="">Alle</option><option value="9">Nur ausgenutzte</option><option value="4">Kritisch</option><option value="3">Ab hoch</option><option value="2">Ab mittel</option><option value="1">Ab niedrig</option></select></label>
+        <label class="dev-field">Art
+            <select class="select" data-v-kind><option value="">Alle Arten</option><option value="installed">Installiert</option><option value="portable">Ohne Installation</option><option value="setup">Setup-Datei</option></select></label>
+        <label class="check vuln-open"><input type="checkbox" data-v-unfixed /> Auch ohne Korrektur der Distribution</label>
+    </div></section>
+    <div data-v-body></div>
+    <p class="muted fine vuln-sources">Quellen: CVE.org, NVD, CISA KEV, Microsoft und die Listen der Linux-Distributionen. Dieses Produkt nutzt Daten der NVD, wird aber nicht von der NVD unterstützt oder zertifiziert.</p>
+</div>
+@Html.AntiForgeryToken()
+<script src="~/js/vulnerabilities.js" asp-append-version="true"></script>

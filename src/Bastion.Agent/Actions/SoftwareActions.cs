@@ -79,6 +79,7 @@ public static class SoftwareActions
                 var msi = app.GetValue("WindowsInstaller") is int wi && wi == 1;
                 var quiet = app.GetValue("QuietUninstallString") as string;
                 var installed = app.GetValue("InstallDate") is string d && DateOnly.TryParseExact(d, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : (DateOnly?)null;
+                var file = ProgramFile(app.GetValue("DisplayIcon") as string);
                 long? size = app.GetValue("EstimatedSize") is int kb && kb > 0 ? kb * 1024L : null;
                 list.Add(new SoftwareDto(
                     Id: prefix + "|" + sub,
@@ -91,10 +92,26 @@ public static class SoftwareActions
                     User: user,
                     Installed: installed,
                     SizeBytes: size,
-                    CanUninstall: (msi && IsGuid(sub)) || !string.IsNullOrWhiteSpace(quiet)));
+                    CanUninstall: (msi && IsGuid(sub)) || !string.IsNullOrWhiteSpace(quiet),
+                    File: file?.Path,
+                    FileVersion: file?.Version));
             }
             catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
         }
+    }
+
+    /// <summary>Programmdatei aus dem Symbol des Eintrags samt ihrer Version. Nur lokale .exe-Dateien, die weder Setup noch Deinstallation sind.</summary>
+    [SupportedOSPlatform("windows")]
+    private static (string Path, string Version)? ProgramFile(string? icon)
+    {
+        var path = Environment.ExpandEnvironmentVariables(icon ?? "").Trim();
+        var comma = path.LastIndexOf(',');
+        if (comma > 2) path = path[..comma];
+        path = path.Trim('"', ' ');
+        if (path.Length is < 8 or > 260 || path[1] != ':' || !path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return null;
+        if (ProgramFinder.IsSetupName(Path.GetFileNameWithoutExtension(path)) || path.Contains(@"\Package Cache\", StringComparison.OrdinalIgnoreCase)) return null;
+        try { return File.Exists(path) && ProgramFinder.VersionOf(FileVersionInfo.GetVersionInfo(path)) is { } version ? (path, version) : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
     }
 
     [SupportedOSPlatform("windows")]
@@ -181,31 +198,56 @@ public static class SoftwareActions
     private static List<SoftwareDto> LinuxList()
     {
         var list = new List<SoftwareDto>();
-        var dpkg = Run("dpkg-query", "-W -f=${Package}\\t${Version}\\t${Maintainer}\\t${Installed-Size}\\t${db:Status-Abbrev}\\n");
+        var dpkg = Run("dpkg-query", "-W -f=${Package}\\t${Version}\\t${Maintainer}\\t${Installed-Size}\\t${db:Status-Abbrev}\\t${source:Package}\\t${source:Version}\\n");
+        var kernel = RunningKernel();
         foreach (var line in dpkg.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             var f = line.Split('\t');
             if (f.Length < 5 || !f[4].StartsWith("ii")) continue;
             list.Add(new SoftwareDto("dpkg|" + f[0], f[0], f[1], Maintainer(f[2]), null, "dpkg", "machine", null, null,
-                long.TryParse(f[3], out var kb) ? kb * 1024 : null, false));
+                long.TryParse(f[3], out var kb) ? kb * 1024 : null, false,
+                FromSource: f.Length > 5 ? IdleKernel(f[0], f[5], kernel) ? "-" : f[5] : null, SourceVersion: f.Length > 6 ? f[6] : null));
         }
         if (list.Count == 0)
         {
-            var rpm = Run("rpm", "-qa --qf %{NAME}\\t%{VERSION}-%{RELEASE}\\t%{VENDOR}\\t%{SIZE}\\n");
+            var rpm = Run("rpm", "-qa --qf %{NAME}\\t%{VERSION}-%{RELEASE}\\t%{VENDOR}\\t%{SIZE}\\t%{SOURCERPM}\\t%{EPOCH}\\t%{ARCH}\\n");
             foreach (var line in rpm.Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {
                 var f = line.Split('\t');
                 if (f.Length < 4) continue;
                 list.Add(new SoftwareDto("rpm|" + f[0], f[0], f[1], f[2] == "(none)" ? null : f[2], null, "rpm", "machine", null, null,
-                    long.TryParse(f[3], out var b) ? b : null, false));
+                    long.TryParse(f[3], out var b) ? b : null, false,
+                    FromSource: f.Length < 7 ? null : f[0].StartsWith("kernel", StringComparison.Ordinal) && !IsRunning(f[0], f[1] + "." + f[6], kernel) ? "-" : SourceOfRpm(f[4]),
+                    SourceVersion: f.Length < 6 ? null : (f[5] is "(none)" or "" ? "0" : f[5]) + ":" + f[1]));
             }
         }
         return list.OrderBy(s => s.Name, StringComparer.Ordinal).ToList();
 
+        static bool IsRunning(string name, string version, string running) => name is "kernel" or "kernel-core" or "kernel-default" or "kernel-modules" or "kernel-modules-core" && running.StartsWith(version, StringComparison.Ordinal);
         static string? Maintainer(string m) { var i = m.IndexOf('<'); var s = (i > 0 ? m[..i] : m).Trim(); return s.Length > 0 ? s : null; }
     }
 
-    private static string Run(string file, string args)
+    private static string RunningKernel()
+    {
+        try { return File.ReadAllText("/proc/sys/kernel/osrelease").Trim(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; }
+    }
+
+    /// <summary>
+    /// Alte Kernel bleiben installiert, laufen aber nicht. Für Schwachstellen zählt nur der laufende, und von dessen Paketen nur das eigentliche Abbild.
+    /// </summary>
+    internal static bool IdleKernel(string package, string source, string running)
+        => (source == "linux" || source.StartsWith("linux-", StringComparison.Ordinal)) && System.Text.RegularExpressions.Regex.IsMatch(package, @"^linux-(image|headers|modules|libc-dev|tools|kbuild|compiler|hwe|aws|azure|gcp|oracle|generic|virtual|source|doc|cloud-tools|buildinfo|base)\b")
+           && package != "linux-image-" + running && package != "linux-image-unsigned-" + running;
+
+    /// <summary>openssl-3.2.2-6.el9.src.rpm → openssl</summary>
+    internal static string? SourceOfRpm(string file)
+    {
+        var parts = file.Split('-');
+        return parts.Length < 3 ? null : string.Join('-', parts[..^2]);
+    }
+
+    internal static string Run(string file, string args)
     {
         try
         {

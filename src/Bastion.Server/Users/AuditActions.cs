@@ -56,6 +56,13 @@ public static class AuditActions
         ["autostart.create"] = "Geplante Aufgabe angelegt",
         ["autostart.edit"] = "Geplante Aufgabe bearbeitet",
         ["autostart.delete"] = "Autostart oder Aufgabe gelöscht",
+        ["vuln.scan"] = "Schwachstellen-Scan gestartet",
+        ["vuln.ignore"] = "Schwachstelle ignoriert",
+        ["vuln.falsepositive"] = "Schwachstelle als Fehlalarm markiert",
+        ["vuln.show"] = "Schwachstelle zählt wieder",
+        ["vuln.fix"] = "Vorgemerktes Update gestartet",
+        ["vuln.fix.wait"] = "Update vorgemerkt, Gerät offline",
+        ["settings.data"] = "Daten und Aufbewahrung geändert",
         ["device.speedtest"] = "Speedtest gestartet",
         ["firewall.profile"] = "Firewall ein- oder ausgeschaltet",
         ["firewall.rule"] = "Firewall-Regel ein- oder ausgeschaltet",
@@ -306,6 +313,6 @@ public static class AuditActions
     public static readonly (string Prefix, string Tab)[] TabPrefixes =
     [
         ("process", "processes"), ("service", "services"), ("firewall", "firewall"), ("software", "software"), ("apps", "software"), ("updates", "updates"), ("localuser", "users"),
-        ("docker", "docker"), ("proxmox", "proxmox"), ("hyperv", "hyperv"), ("terminal", "sessions"), ("customfield", "custom"),
+        ("docker", "docker"), ("vuln", "vulnerabilities"), ("proxmox", "proxmox"), ("hyperv", "hyperv"), ("terminal", "sessions"), ("customfield", "custom"),
     ];
 }

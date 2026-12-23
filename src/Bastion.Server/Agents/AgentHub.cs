@@ -29,6 +29,8 @@ public sealed class AgentHub(
     ExtensionCatalog extensions,
     PackageRepositories packages,
     SpeedTests speedTests,
+    LogRetention retention,
+    Vulnerabilities.VulnScans vulnScans,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
 {
     private const int MaxText = 255;
@@ -184,7 +186,9 @@ public sealed class AgentHub(
 
         if (inventory.Software is { } software) await Part("Software", async () =>
         {
-            await SnapshotStore.SaveAsync(db, id, AgentActions.Software, SoftwareStore.Serialize(software), DateTimeOffset.UtcNow, agentUpdated: agentUpdated);
+            var json = SoftwareStore.Serialize(software);
+            await SnapshotStore.SaveAsync(db, id, AgentActions.Software, json, DateTimeOffset.UtcNow, agentUpdated: agentUpdated);
+            vulnScans.InventoryChanged(id, inventory.OsDescription + inventory.OsVersion, json);
         });
         if (inventory.Services is { } services) await Part("Dienste", async () =>
         {
@@ -214,7 +218,7 @@ public sealed class AgentHub(
                 if (kind != AgentActions.Updates) return;
                 // Der Zustand unten ist noch nicht überschrieben: Er nennt Schweregrad und Datum der eben installierten Updates.
                 var before = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.HealthJson).FirstOrDefaultAsync();
-                await UpdateEvents.RecordAsync(db, id, inventory.OsPlatform, snapshot, HealthStore.Parse(before)?.OsUpdateList, now);
+                await UpdateEvents.RecordAsync(db, id, inventory.OsPlatform, snapshot, HealthStore.Parse(before)?.OsUpdateList, now, retention.Limit(LogRetention.Updates, now));
             });
 
         if (inventory.BitLocker is { } volumes) await Part("BitLocker", () => bitLocker.SaveAsync(db, id, volumes, now));

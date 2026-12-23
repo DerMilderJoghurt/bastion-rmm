@@ -123,7 +123,7 @@
                     <select class="select" data-net-interface aria-label="Schnittstelle">
                         @foreach (var i in interfaces) { <option value="@i.Index" selected="@(i.Index == first?.Index)">@i.Name@(i.Alias is null || i.Alias == i.Name ? "" : $" ({i.Alias})")</option> }
                     </select>
-                    <select class="select" data-net-hours aria-label="Zeitraum"><option value="24">24 Stunden</option><option value="168">7 Tage</option><option value="720">30 Tage</option></select>
+                    <select class="select" data-net-hours aria-label="Zeitraum">@foreach (var days in Model.TrafficDays) { <option value="@(days * 24)">@(days == 1 ? "24 Stunden" : Bastion.Server.Agents.LogRetention.Text(days))</option> }</select>
                 </div>
                 <div class="chart-wrap" data-net-chart><svg class="area-chart net-chart" role="img" aria-label="Netzwerkverkehr im gewählten Zeitraum"></svg><div class="chart-tip" hidden></div></div>
                 <p class="empty flat" data-net-empty hidden></p>

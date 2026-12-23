@@ -7,7 +7,6 @@ namespace Bastion.Server.Users;
 /// <summary>Schreibt ins Protokoll (Activity Feed). Wer und von wo kommt aus der aktuellen Anfrage. Kennwörter gehören nie hinein.</summary>
 public sealed class AuditLog(BastionDbContext db, IHttpContextAccessor http, TimeProvider time, ILogger<AuditLog> logger)
 {
-    public static readonly TimeSpan Retention = TimeSpan.FromDays(365);
     /// <summary>Akteur für alles, was ein Agent von sich aus meldet, und für Aufgaben des Servers.</summary>
     public const string AgentActor = "Agent", SystemActor = "System";
 
@@ -79,9 +78,6 @@ public sealed class AuditLog(BastionDbContext db, IHttpContextAccessor http, Tim
         return await db.AuditLog.Where(a => a.AgentId == agentId && a.JobId == jobId && a.Success == null)
             .ExecuteUpdateAsync(s => s.SetProperty(a => a.Success, ok).SetProperty(a => a.Error, error)) > 0;
     }
-
-    public static Task<int> PruneAsync(BastionDbContext db, DateTimeOffset now)
-        => db.AuditLog.Where(a => a.TimeUtc < now - Retention).ExecuteDeleteAsync();
 
     /// <summary>Ein Zeilenumbruch in einer Eingabe soll im Container-Log nicht wie ein eigener Eintrag aussehen.</summary>
     internal static string OneLine(string? value) => (value ?? "").Replace('\r', ' ').Replace('\n', ' ');

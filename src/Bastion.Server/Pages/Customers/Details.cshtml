@@ -37,12 +37,13 @@
     <div class="device-actions">
         <a class="button secondary" href="/customers">@Html.Raw(Ico("M19 12H5M11 6l-6 6 6 6")) Zurück</a>
         @if (Model.CanMessage && Model.AgentCount > 0) { <button type="button" class="button secondary" data-open-dialog="cust-message">@Html.Raw(Ico("M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4")) Nachricht an alle Geräte</button> }
-        @if (Model.CanDelete || Model.CanMaintenance || Model.InterfaceDialog is not null)
+        @if (Model.CanScan || Model.CanDelete || Model.CanMaintenance || Model.InterfaceDialog is not null)
         {
             <details class="menu">
                 <summary class="button secondary icon-only" aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
                 <div class="menu-list">
                     @if (Model.CanMaintenance) { <button type="button" class="menu-item" data-open-dialog="cust-maint">@Html.Raw(Ico(Wrench)) Wartungsmodus</button> }
+                    @if (Model.CanScan) { <button type="button" class="menu-item" data-vuln-scan="customer" data-target="@c.Id">@Html.Raw(Ico("M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v5M12 16.5h.01")) Nach Schwachstellen scannen</button> }
                     @if (Model.RemoteDialog is not null) { <button type="button" class="menu-item" data-open-dialog="remote-dialog">@Html.Raw(Ico("M3 4h18v12H3zM8 20h8M12 16v4M8.5 10l2.5 2.5 4.5-4.5")) Fernwartung</button> }
                     @if (Model.InterfaceDialog is not null) { <button type="button" class="menu-item" data-open-dialog="interface-dialog">@Html.Raw(Ico("M3 5h18v14H3zM3 9h18M7 7h.01")) Agent-Oberfläche</button> }
                     @if (Model.CanDelete) {
@@ -66,6 +67,7 @@
 
 @if (Model.Message is not null) { <div class="notice info" data-toast="@(Model.MessageBad ? "error" : "ok")">@Model.Message</div> }
 
+@if (Model.CanScan) { @Html.AntiForgeryToken() }
 <nav class="tabs wrap">
     @foreach (var (key, title, icon) in Bastion.Server.Pages.Customers.DetailsModel.AllTabs)
     {
@@ -315,6 +317,7 @@
                                     </form>
                                 }
                                 @if (Model.CanMaintenance) { <button type="button" class="menu-item" data-open-dialog="site-maint-@s.Id">@Html.Raw(Ico(Wrench)) Wartungsmodus</button> }
+                                @if (Model.CanScan) { <button type="button" class="menu-item" data-vuln-scan="site" data-target="@s.Id">@Html.Raw(Ico("M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v5M12 16.5h.01")) Nach Schwachstellen scannen</button> }
                                 @if (Model.CanDelete)
                                 {
                                     <form method="post" asp-page="/Sites/Details" asp-page-handler="Delete" asp-route-id="@s.Id" data-ask="Standort „@s.Name“ löschen?">
@@ -465,6 +468,10 @@
                 </form>
             </dialog>
         }
+        break;
+
+    case "vulnerabilities":
+        <partial name="_Vulnerabilities" model="Model.Vulnerabilities!" />
         break;
 
     case "updates":

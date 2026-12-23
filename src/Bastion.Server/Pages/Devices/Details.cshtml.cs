@@ -398,6 +398,9 @@ public sealed partial class DetailsModel(
         CanAutostart = access.Has(Permissions.AutostartView, customer);
         CanSpeedTest = access.Has(Permissions.DevicesSpeedTest, customer);
         CanFirewall = access.Has(Permissions.FirewallView, customer);
+        CanVulnerabilities = access.Has(Permissions.VulnerabilitiesView, customer);
+        CanManageVulnerabilities = access.Has(Permissions.VulnerabilitiesManage, customer);
+        CanHideEverywhere = access.HasGlobal(Permissions.VulnerabilitiesManage);
         CanManageFirewall = access.Has(Permissions.FirewallManage, customer);
         CanSoftware = access.Has(Permissions.SoftwareView, customer);
         CanUninstallSoftware = access.Has(Permissions.SoftwareUninstall, customer);

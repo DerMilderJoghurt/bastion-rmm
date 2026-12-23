@@ -26,7 +26,11 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         ("fields", "Eigene Felder", "M4 6h16M4 12h16M4 18h10"),
         ("links", "Verknüpfungen", "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"),
         ("updates", "Updates", "M7 18a5 5 0 0 1-.6-10A7 7 0 0 1 19.5 9 4.5 4.5 0 0 1 18 18M12 12v7M9 16l3 3 3-3"),
+        ("vulnerabilities", "Schwachstellen", "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v5M12 16.5h.01"),
     ];
+    public VulnerabilityPage? Vulnerabilities { get; private set; }
+    public bool CanVulnerabilities { get; private set; }
+    public bool CanScan { get; private set; }
 
     public bool CanEdit { get; private set; }
     public bool CanDelete { get; private set; }
@@ -253,6 +257,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         Tab = AllTabs.Any(t => t.Key == tab) ? tab! : CanSeeDevices ? "devices" : "overview";
         SetExtraRights(access, customer.Id);
         if (!TabVisible(Tab)) Tab = "overview";
+        if (Tab == "vulnerabilities") Vulnerabilities = await SecurityModel.PageAsync(db, access, customer.Id, ct);
 
         var sites = await db.Sites.AsNoTracking().Where(s => s.CustomerId == customer.Id)
             .OrderByDescending(s => s.IsHeadquarters).ThenBy(s => s.Name)

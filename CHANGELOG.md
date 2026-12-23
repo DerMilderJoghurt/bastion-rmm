@@ -3,6 +3,29 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.69.0] - 2026-12-23
+
+Agent-Version: 0.73.0, Bastion Connect: 1.10.0 (unverändert). Beim ersten Start erweitert Bastion die Datenbank. Danach lädt der Server einmalig rund 1 GB an CVE-Daten, das dauert einige Minuten. Die Datenbank wächst dabei um etwa 700 MB, in dieser Zeit braucht der Server rund 1 GB Arbeitsspeicher.
+
+### Neu
+- **Schwachstellen** (Menüpunkt „Sicherheit“, dazu ein Reiter an jedem Gerät und Kunden): zeigt bekannte Sicherheitslücken in Windows, macOS, Linux-Paketen und Programmen, mit Schweregrad, behobener Version und Hinweis, ob die Lücke schon ausgenutzt wird. Ein Klick auf die CVE öffnet die Seite bei der NVD.
+  - Der Server lädt die öffentlichen Listen von CVE.org, NVD, CISA, Microsoft, Debian, Ubuntu, Red Hat, AlmaLinux, Rocky Linux und openSUSE und vergleicht selbst. Angaben über deine Geräte gehen nicht nach außen.
+- **Zweite Prüfung am Gerät**: Zu jedem Treffer sieht der Agent nach, ob das Programm wirklich da ist und in welcher Version. Der Nachweis zeigt beide Prüfungen mit Fundstelle, zum Beispiel dem Schlüssel in der Registrierung oder dem Dateipfad.
+- **Programme ohne Installation und alte Setup-Dateien**: Der Scan findet auch Programme, die nur als Datei auf dem Gerät liegen, etwa unter „Downloads“. Abschaltbar in den Einstellungen.
+- **Scannen**: einmal am Tag von selbst und von Hand für ein Gerät, einen Standort, einen Kunden oder eine Zuweisung. Geräte, die offline sind, kommen beim nächsten Verbinden dran.
+- **Beheben**: „Größte Hebel“ zeigt, welches Update die meisten Lücken schließt. „Überall beheben“ startet es nach einer Rückfrage mit Geräteliste auf allen betroffenen Geräten. Den Knopf gibt es nur, wenn Bastion ein passendes Update kennt.
+- **Ignorieren und Fehlalarm**: für ein Gerät, einen Standort, einen Kunden oder überall, mit Begründung und jederzeit rücknehmbar.
+- **Verlauf** am Gerät: welche Lücken es einmal hatte, wann sie gefunden und wann und wodurch sie behoben wurden.
+- **Daten & Aufbewahrung** (Einstellungen): wie lange Bastion die Verläufe aufhebt, je Bereich. Voreingestellt sind die bisherigen Fristen. Bevor beim Kürzen etwas gelöscht wird, fragt Bastion nach. BitLocker-Schlüssel werden nie automatisch gelöscht.
+  - Dort steht auch, wie groß die Datenbank und die Volumes von Server und Datenbank sind.
+  - CVE-Daten lassen sich von Hand aktualisieren, der Abstand ist einstellbar von stündlich bis „nur von Hand“ (Standard: alle 6 Stunden).
+- **Rechte**: „Schwachstellen ansehen“ und „Schwachstellen scannen und ausblenden“ sind nach dem Update nur im Vollzugriff enthalten.
+
+### Bekannte Grenzen
+- Office in der Abo-Fassung (Microsoft 365) lässt sich nicht abgleichen, die Fassungen LTSC 2021 und 2024 schon.
+- Lücken, für die eine Linux-Distribution noch keine Korrektur hat, zählen erst mit dem Schalter „Auch ohne Korrektur der Distribution“.
+- Programme, die nur am Namen erkannt werden, sind im Nachweis so gekennzeichnet.
+
 ## [0.68.8] - 2026-12-23
 
 Agent-Version: 0.72.0, Bastion Connect: 1.10.0 (unverändert). Beim ersten Start erweitert Bastion die Datenbank. Danach müssen sich alle Benutzer neu anmelden.

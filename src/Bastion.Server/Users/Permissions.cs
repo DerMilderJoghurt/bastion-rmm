@@ -51,6 +51,8 @@ public static class Permissions
     public const string AutostartEdit = "autostart.edit";
     public const string FirewallView = "firewall.view";
     public const string FirewallManage = "firewall.manage";
+    public const string VulnerabilitiesView = "vulnerabilities.view";
+    public const string VulnerabilitiesManage = "vulnerabilities.manage";
     public const string SoftwareView = "software.view";
     public const string SoftwareUninstall = "software.uninstall";
     public const string SoftwareInstall = "software.install";
@@ -126,6 +128,8 @@ public static class Permissions
         new(AutostartEdit, "Taskmanager & Dienste", "Autostart löschen, Aufgaben anlegen und bearbeiten", "Einträge löschen und geplante Aufgaben anlegen und bearbeiten. Eine Aufgabe kann jeden Befehl als SYSTEM bzw. root ausführen und gibt damit volle Kontrolle über das Gerät. Nach dem Update nur im Vollzugriff enthalten.", true, [AutostartManage, AutostartView, DevicesView]),
         new(FirewallView, "Taskmanager & Dienste", "Firewall ansehen", "Zustand der Firewall und ihre Regeln ansehen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(FirewallManage, "Taskmanager & Dienste", "Firewall ändern", "Firewall ein- und ausschalten, Regeln anlegen, ändern und löschen. Kann ein Gerät für andere im Netz öffnen. Nach dem Update nur im Vollzugriff enthalten.", true, [FirewallView, DevicesView]),
+        new(VulnerabilitiesView, "Sicherheit", "Schwachstellen ansehen", "Bekannte Sicherheitslücken in Programmen und Systemen ansehen, am Gerät, beim Kunden und unter „Sicherheit“. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
+        new(VulnerabilitiesManage, "Sicherheit", "Schwachstellen scannen und ausblenden", "Scans von Hand starten und Schwachstellen mit Begründung ausblenden. Zum Beheben braucht es zusätzlich die Rechte für Updates. Nach dem Update nur im Vollzugriff enthalten.", true, [VulnerabilitiesView, DevicesView]),
         new(SoftwareView, "Software & Updates", "Software ansehen", "Installierte Anwendungen eines Geräts ansehen.", true, [DevicesView]),
         new(SoftwareUninstall, "Software & Updates", "Software deinstallieren", "Anwendungen still deinstallieren.", true, [SoftwareView, DevicesView]),
         new(SoftwareInstall, "Software & Updates", "Software installieren", "Anwendungen über winget und andere Paketquellen suchen, installieren und aktualisieren, fehlende Paketverwaltungen einrichten.", true, [SoftwareView, DevicesView]),

@@ -36,11 +36,14 @@
         <span class="badge @(Model.Rule.Active ? "ok" : "")" data-asg-head-active>@(Model.Rule.Active ? "Aktiv" : "Inaktiv")</span>
         <span class="badge prio" data-asg-head-prio>Priorität: @Model.Rule.Priority</span>
     </div>
-    @if (Model.CanEdit)
+    @if (Model.CanEdit || Model.CanScan)
     {
         <div class="head-actions">
+            @if (Model.CanScan) { <button type="button" class="button secondary" data-vuln-scan="rule" data-target="@Model.Rule.Id" data-tip="Alle Geräte dieser Zuweisung, so wie sie gespeichert ist">@Html.Raw(Ico("M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v5M12 16.5h.01")) Schwachstellen-Scan</button> }
+            @if (Model.CanEdit) {
             <button type="button" class="button secondary" data-asg-copy>@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1")) Duplizieren</button>
             <button type="button" class="button secondary danger-text" data-asg-remove>@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")) Löschen</button>
+        }
         </div>
     }
 </div>

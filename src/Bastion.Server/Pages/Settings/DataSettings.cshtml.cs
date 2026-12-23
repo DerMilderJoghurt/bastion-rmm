@@ -1,0 +1,94 @@
+using Bastion.Server.Agents;
+using Bastion.Server.Data;
+using Bastion.Server.Tls;
+using Bastion.Server.Users;
+using Bastion.Server.Vulnerabilities;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.Pages.Settings;
+
+/// <summary>Einstellungen „Daten und Aufbewahrung“ (ab 0.69.0): Speicherplatz, Fristen der Verläufe und Schwachstellen-Daten.</summary>
+[RequirePermission(Permissions.SettingsManage, global: true)]
+public sealed class DataSettingsModel(BastionDbContext db, LogRetention retention, VulnFeeds feeds, VulnScans scans, IConfiguration configuration, AuditLog audit, TimeProvider time) : PageModel
+{
+    public static readonly string[] VulnTables = ["vuln_cves", "vuln_ranges", "vuln_exploited", "vuln_feeds"];
+    public static readonly string[] ResultTables = ["vuln_programs", "vuln_findings", "vuln_scans", "vuln_hidden", "vuln_fixes"];
+
+    public StorageReport Storage { get; private set; } = null!;
+    public IReadOnlyList<VulnFeedEntity> Feeds { get; private set; } = [];
+    public int CveCount { get; private set; }
+    [TempData] public string? Message { get; set; }
+
+    public LogRetention Retention => retention;
+    public VulnFeeds Vulnerabilities => feeds;
+    public VulnScans Scans => scans;
+
+    public async Task OnGetAsync(CancellationToken ct)
+    {
+        Storage = await StorageReport.LoadAsync(db, configuration.GetSection(TlsOptions.SectionName).Get<TlsOptions>() ?? new TlsOptions(), ct);
+        Feeds = await db.VulnFeeds.AsNoTracking().OrderBy(f => f.Id).ToListAsync(ct);
+        CveCount = await db.VulnCves.CountAsync(ct);
+    }
+
+    private Dictionary<string, int>? Read(Dictionary<string, int>? days)
+        => days is not null && LogRetention.Areas.All(a => days.TryGetValue(a.Key, out var n) && a.Choices.Contains(n)) ? days : null;
+
+    /// <summary>Was die neuen Fristen löschen würden.</summary>
+    public async Task<IActionResult> OnGetPreviewAsync([FromQuery] Dictionary<string, int>? days, CancellationToken ct)
+    {
+        if (Read(days) is not { } wanted) return BadRequest();
+        var now = time.GetUtcNow();
+        var list = new List<object>();
+        foreach (var a in LogRetention.Areas.Where(a => LogRetention.Shorter(retention.Days(a.Key), wanted[a.Key])))
+            list.Add(new { a.Label, to = LogRetention.Text(wanted[a.Key]), count = await LogRetention.OlderAsync(db, a.Key, now.AddDays(-wanted[a.Key]), delete: false, ct) });
+        return new JsonResult(list);
+    }
+
+    public async Task<IActionResult> OnPostRetentionAsync(Dictionary<string, int>? days, CancellationToken ct)
+    {
+        if (Read(days) is not { } wanted) return BadRequest();
+        var changes = LogRetention.Areas.Where(a => retention.Days(a.Key) != wanted[a.Key]).Select(a => $"{a.Label}: {LogRetention.Text(retention.Days(a.Key))} → {LogRetention.Text(wanted[a.Key])}").ToList();
+        Message = "Einstellungen gespeichert.";
+        if (changes.Count == 0) return RedirectToPage();
+        await retention.SaveAsync(db, wanted, ct);
+        var deleted = await retention.PruneAsync(db, time.GetUtcNow(), ct);
+        await audit.WriteAsync("settings.data", null, "Aufbewahrung, " + string.Join(", ", changes) + (deleted > 0 ? $"; {deleted} alte Einträge gelöscht" : ""), ct);
+        if (deleted > 0) Message = $"Gespeichert, {deleted} alte Einträge gelöscht. Den Platz verwendet die Datenbank für neue Einträge wieder.";
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostVulnerabilitiesAsync(bool on, int hours, bool daily, bool files, CancellationToken ct)
+    {
+        if (!VulnFeeds.Choices.Contains(hours)) return BadRequest();
+        static string Yes(bool b) => b ? "ein" : "aus";
+        var changes = new List<string>();
+        if (feeds.Enabled != on) changes.Add($"Schwachstellen-Daten laden: {Yes(on)}");
+        if (feeds.Hours != hours) changes.Add($"Schwachstellen-Daten: {VulnFeeds.HoursText(feeds.Hours)} → {VulnFeeds.HoursText(hours)}");
+        if (scans.Daily != daily) changes.Add($"Täglicher Schwachstellen-Scan: {Yes(daily)}");
+        if (scans.Files != files) changes.Add($"Programme ohne Installation und Setup-Dateien suchen: {Yes(files)}");
+        if (changes.Count > 0)
+        {
+            await feeds.SaveAsync(db, on, hours, ct);
+            await scans.SaveAsync(db, daily, files, ct);
+            await audit.WriteAsync("settings.data", null, string.Join(", ", changes), ct);
+        }
+        Message = "Einstellungen gespeichert.";
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostRefreshAsync(CancellationToken ct)
+    {
+        if (!feeds.Enabled) return new JsonResult(new { ok = false, message = "Das Laden der Daten ist ausgeschaltet." });
+        if (feeds.Running is null) feeds.Refresh();
+        await audit.WriteAsync("settings.data", null, "Schwachstellen-Daten von Hand aktualisiert", ct);
+        return new JsonResult(new { ok = true, message = "Bastion lädt jetzt alle neuen und geänderten CVEs." });
+    }
+
+    public async Task<IActionResult> OnGetFeedsAsync(CancellationToken ct)
+    {
+        await OnGetAsync(ct);
+        return Partial("_VulnFeeds", this);
+    }
+}

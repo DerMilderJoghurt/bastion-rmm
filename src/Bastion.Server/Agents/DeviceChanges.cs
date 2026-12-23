@@ -23,7 +23,6 @@ public static class DeviceChanges
     public const string Added = "add", Removed = "remove", Changed = "change";
     public static readonly IReadOnlyList<(string Key, string Label)> Areas = [(Software, "Software"), (Hardware, "Hardware"), (Users, "Benutzer"), (Ip, "IP-Adresse"), (Os, "Betriebssystem"), (BitLocker, "BitLocker")];
 
-    public static readonly TimeSpan Retention = TimeSpan.FromDays(365);
     /// <summary>Mehr auf einmal gibt es nur bei einem Wechsel des Betriebssystems. Der Rest steht als Anzahl dabei.</summary>
     internal const int MaxAtOnce = 500;
     /// <summary>So viel auf einmal direkt nach einem Agent-Update heißt: Der neue Agent zählt anders, am Gerät ist nichts passiert.</summary>
@@ -225,9 +224,6 @@ public static class DeviceChanges
             AgentId = agentId, AtUtc = at, Area = c.Area, Kind = c.Kind, Name = Clip(c.Name)!, Before = Clip(c.Before), After = Clip(c.After),
         }));
 
-    /// <summary>Was mit den BitLocker-Schlüsseln war, zählt auch nach Jahren noch.</summary>
-    public static Task<int> PruneAsync(BastionDbContext db, DateTimeOffset now)
-        => db.DeviceChanges.Where(c => c.AtUtc < now - Retention && c.Area != BitLocker).ExecuteDeleteAsync();
 
     private static string? Text(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
     private static string? Join(params string?[] parts) => Text(string.Join(' ', parts.Select(Text).OfType<string>()));

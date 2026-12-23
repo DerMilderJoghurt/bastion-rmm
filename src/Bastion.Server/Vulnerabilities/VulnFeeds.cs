@@ -1,0 +1,407 @@
+using System.Globalization;
+using System.IO.Compression;
+using System.Net;
+using System.Text.Json;
+using Bastion.Server.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.Vulnerabilities;
+
+/// <summary>
+/// Hält die Liste der bekannten Sicherheitslücken aktuell (ab 0.69.0). Geladen werden nur öffentliche Dateien, Angaben über die Geräte gehen nie nach
+/// außen. Listen einzelner Distributionen und von Microsoft lädt der Server erst, wenn es ein passendes Gerät gibt.
+/// </summary>
+public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory http, TimeProvider time, ILogger<VulnFeeds> logger) : BackgroundService
+{
+    public const string HttpClientName = "vuln-feeds";
+    private const string EnabledKey = "vuln.enabled", HoursKey = "vuln.hours";
+    /// <summary>Wie oft Bastion nach neuen Lücken sieht, in Stunden; 0 = nur von Hand.</summary>
+    public static readonly IReadOnlyList<int> Choices = [1, 3, 6, 12, 24, 0];
+    public const int DefaultHours = 6;
+    /// <summary>So viele Monate zurück merkt sich Bastion die KB-Nummern von Microsoft. Ältere Lücken stehen in den übrigen Quellen.</summary>
+    internal const int MicrosoftMonths = 12;
+    private const int FirstYear = 2002;
+    private static readonly TimeSpan Check = TimeSpan.FromMinutes(10), Retry = TimeSpan.FromHours(1);
+
+    private readonly SemaphoreSlim _wake = new(0, 1);
+    private volatile bool _enabled = true;
+    private volatile string? _running;
+    private volatile bool _force;
+    private volatile int _hours = DefaultHours;
+
+    public bool Enabled => _enabled;
+    public int Hours => _hours;
+    public static string HoursText(int hours) => hours switch { 0 => "Nur von Hand", 1 => "Jede Stunde", 24 => "Einmal am Tag", _ => $"Alle {hours} Stunden" };
+    /// <summary>Was gerade geladen wird, null = nichts.</summary>
+    public string? Running => _running;
+    /// <summary>Neue Daten sind da, die Geräte müssen neu verglichen werden.</summary>
+    public event Action? Changed;
+
+    public static void Configure(HttpClient client)
+    {
+        client.Timeout = TimeSpan.FromMinutes(60);
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("Bastion-Server");
+    }
+
+    public async Task LoadAsync(BastionDbContext db)
+    {
+        var values = await db.Settings.AsNoTracking().Where(s => s.Key == EnabledKey || s.Key == HoursKey).ToDictionaryAsync(s => s.Key, s => s.Value);
+        _enabled = values.GetValueOrDefault(EnabledKey) != "0";
+        _hours = int.TryParse(values.GetValueOrDefault(HoursKey), out var hours) && Choices.Contains(hours) ? hours : DefaultHours;
+    }
+
+    public async Task SaveAsync(BastionDbContext db, bool on, int hours, CancellationToken ct)
+    {
+        foreach (var (key, value) in new[] { (EnabledKey, on ? "1" : "0"), (HoursKey, hours.ToString(CultureInfo.InvariantCulture)) })
+        {
+            var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == key, ct);
+            if (row is null) db.Settings.Add(row = new SettingEntity { Key = key });
+            row.Value = value;
+        }
+        await db.SaveChangesAsync(ct);
+        (_enabled, _hours) = (on, hours);
+        if (on) Wake();
+    }
+
+    /// <summary>Sofort nach neuen Daten sehen.</summary>
+    public void Refresh() { _force = true; Wake(); }
+
+    /// <summary>Prüft, ob es für ein neues Gerät noch Daten zu laden gibt.</summary>
+    public void Wake() { try { _wake.Release(); } catch (SemaphoreFullException) { } }
+
+    /// <summary>Beschriftung einer Quelle für die Oberfläche.</summary>
+    public static string Label(string key)
+    {
+        var (kind, rest) = key.Split(':', 2) is { Length: 2 } p ? (p[0], p[1]) : (key, "");
+        return kind switch
+        {
+            "nvd" => rest.Length > 0 ? "NVD " + rest : "NVD", "cve" => "CVE.org", "kev" => "CISA KEV", "msrc" => "Microsoft " + rest, "debian" => "Debian " + rest, "ubuntu" => "Ubuntu " + rest,
+            "almalinux" => "AlmaLinux " + rest, "rocky" => "Rocky Linux " + rest, "redhat" => "Red Hat Enterprise Linux " + rest, "opensuse" => "openSUSE Leap " + rest, _ => key,
+        };
+    }
+
+    private sealed record Job(string Key, TimeSpan Every, Func<BastionDbContext, VulnFeedEntity, CancellationToken, Task<bool>> Run);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(20), time, stoppingToken);
+            while (true)
+            {
+                if (_enabled && (_hours > 0 || _force)) await RoundAsync(stoppingToken);
+                await _wake.WaitAsync(Check, stoppingToken);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    internal async Task RoundAsync(CancellationToken ct)
+    {
+        var force = _force;
+        _force = false;
+        var changed = false;
+        List<Job> jobs;
+        try { jobs = await JobsAsync(ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogWarning(ex, "Quellen für Schwachstellen nicht bestimmt"); return; }
+        foreach (var job in jobs)
+        {
+            if (!_enabled) break;
+            await using var scope = scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
+            var feed = await FeedAsync(db, job.Key, ct);
+            var now = time.GetUtcNow();
+            var due = feed.FetchedUtc is null || now - feed.FetchedUtc >= job.Every || force && job.Every <= TimeSpan.FromDays(1) && now - feed.FetchedUtc > TimeSpan.FromMinutes(1);
+            // Die großen Bestände brauchen beim ersten Mal lange. Was bis dahin da ist, zeigt Bastion schon.
+            if (due && changed && job.Key == "cve") { changed = false; Changed?.Invoke(); }
+            if (!due || !force && feed.Error is not null && now - feed.TriedUtc < Retry) continue;
+            _running = Label(job.Key);
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            string? error = null;
+            var (updated, state) = (false, feed.State);
+            try
+            {
+                updated = await job.Run(db, feed, ct);
+                state = feed.State;
+                if (updated) logger.LogInformation("Schwachstellen: {Feed} eingelesen ({Seconds} s)", Label(job.Key), (int)started.Elapsed.TotalSeconds);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                // Bei CVE.org ist der Stand der letzte übernommene Tag und gilt auch, wenn ein späterer fehlt.
+                if (job.Key == "cve") state = feed.State;
+                error = ex is HttpRequestException { StatusCode: { } code } ? $"Der Server der Quelle antwortet mit Fehler {(int)code}." : ex is HttpRequestException or TaskCanceledException ? "Die Quelle ist nicht erreichbar." : ex is HttpIOException ? "Die Verbindung zur Quelle brach ab." : ex.Message;
+                logger.LogWarning("Schwachstellen: {Feed} nicht geladen: {Message}", Label(job.Key), ex.Message);
+            }
+            finally { _running = null; }
+            error = error is { Length: > 500 } ? error[..500] : error;
+            var done = time.GetUtcNow();
+            await using var after = scopes.CreateAsyncScope();
+            await after.ServiceProvider.GetRequiredService<BastionDbContext>().VulnFeeds.Where(f => f.Id == feed.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(f => f.TriedUtc, done).SetProperty(f => f.Error, error).SetProperty(f => f.FetchedUtc, f => error == null ? done : f.FetchedUtc).SetProperty(f => f.State, state), ct);
+            changed |= updated;
+            if (updated && job.Key == "cve") { changed = false; Changed?.Invoke(); }
+        }
+        if (changed) Changed?.Invoke();
+    }
+
+    private static async Task<VulnFeedEntity> FeedAsync(BastionDbContext db, string key, CancellationToken ct)
+    {
+        var feed = await db.VulnFeeds.AsNoTracking().FirstOrDefaultAsync(f => f.Key == key, ct);
+        if (feed is not null) return feed;
+        // NVD und CVE.org teilen sich je eine Nummer, ihre Bereiche werden je Lücke ersetzt.
+        var row = new VulnFeedEntity { Id = (short)((await db.VulnFeeds.MaxAsync(f => (short?)f.Id, ct) ?? 0) + 1), Key = key };
+        db.VulnFeeds.Add(row);
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+        return row;
+    }
+
+    /// <summary>Welche Quellen die vorhandenen Geräte brauchen. Das Wichtigste zuerst, damit früh Ergebnisse da sind.</summary>
+    private async Task<List<Job>> JobsAsync(CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
+        var systems = (await db.Agents.AsNoTracking().Where(a => a.RemovalRequestedUtc == null).Select(a => new { a.OsPlatform, a.OsDescription }).Distinct().ToListAsync(ct))
+            .Select(a => DistroFeeds.Of(a.OsPlatform, a.OsDescription)).ToList();
+        if (systems.Count == 0) return [];
+        var now = time.GetUtcNow();
+        var every = TimeSpan.FromHours(_hours > 0 ? _hours : DefaultHours) - TimeSpan.FromMinutes(1);
+        var jobs = new List<Job> { new("kev", every, ExploitedAsync) };
+        var distros = systems.OfType<string>().Distinct().Order().ToList();
+        foreach (var name in distros.Where(d => d.StartsWith("debian:", StringComparison.Ordinal))) jobs.Add(new(name, every, (d, f, t) => DebianAsync(d, f, name[7..], t)));
+        foreach (var name in distros.Where(d => d.StartsWith("ubuntu:", StringComparison.Ordinal))) jobs.Add(new(name, every, (d, f, t) => UbuntuAsync(d, f, name[7..], t)));
+        foreach (var name in distros.Where(d => OsvArchive(d) is not null)) jobs.Add(new(name, every, (d, f, t) => OsvAsync(d, f, name, t)));
+        if (systems.Contains("windows"))
+            for (var i = 0; i < MicrosoftMonths; i++)
+            {
+                var month = now.AddMonths(-i).ToString("yyyy-MMM", CultureInfo.InvariantCulture);
+                var early = i == 0 && now.Day < 14; // Vor dem Patchday gibt es das Dokument oft noch nicht.
+                jobs.Add(new("msrc:" + month, i < 2 ? every : TimeSpan.FromDays(30), (d, f, t) => MicrosoftAsync(d, f, month, early, t)));
+            }
+        jobs.Add(new("cve", every, CveOrgAsync));
+        for (var year = now.Year; year >= FirstYear; year--)
+        {
+            var y = year;
+            jobs.Add(new("nvd:" + y, TimeSpan.FromDays(3650), (d, f, t) => NvdAsync(d, f, y.ToString(CultureInfo.InvariantCulture), t)));
+        }
+        jobs.Add(new("nvd", every, (d, f, t) => NvdAsync(d, f, "modified", t)));
+        return jobs;
+    }
+
+    // ---- Laden ----
+    /// <summary>Lädt nur, was sich geändert hat; null = unverändert.</summary>
+    private async Task<(HttpResponseMessage Response, Stream Body)?> GetAsync(string url, VulnFeedEntity feed, CancellationToken ct, string? accept = null)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            if (accept is not null) request.Headers.Accept.ParseAdd(accept);
+            if (feed is { FetchedUtc: not null, State: { Length: > 2 } tag }) request.Headers.TryAddWithoutValidation("If-None-Match", tag);
+            var response = await http.CreateClient(HttpClientName).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (response.StatusCode == HttpStatusCode.NotModified) { response.Dispose(); return null; }
+            // Erst ganz herunterladen, dann einlesen: Wartet die Leitung auf die Datenbank, legt die Quelle irgendwann auf.
+            FileStream? file = null;
+            try
+            {
+                response.EnsureSuccessStatusCode();
+                file = await TempAsync(await response.Content.ReadAsStreamAsync(ct), ct);
+                feed.State = response.Headers.ETag?.ToString() is { Length: <= 300 } e ? e : null;
+                return (response, file);
+            }
+            catch (Exception ex)
+            {
+                if (file is not null) await file.DisposeAsync();
+                response.Dispose();
+                if (attempt >= 3 || ex is not (IOException or HttpRequestException { StatusCode: null })) throw;
+            }
+            await Task.Delay(TimeSpan.FromSeconds(5 * attempt), time, ct);
+        }
+    }
+
+    private async Task<bool> ExploitedAsync(BastionDbContext db, VulnFeedEntity feed, CancellationToken ct)
+    {
+        if (await GetAsync("https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json", feed, ct) is not { } r) return false;
+        using var _ = r.Response;
+        await using var body = r.Body;
+        var rows = VulnParsers.Exploited(r.Body);
+        if (rows.Count == 0) throw new InvalidDataException("Die Liste ist leer.");
+        await VulnStore.ReplaceExploitedAsync(db, rows, ct);
+        return true;
+    }
+
+    private async Task<bool> NvdAsync(BastionDbContext db, VulnFeedEntity feed, string name, CancellationToken ct)
+    {
+        // „modified“ reicht acht Tage zurück. War der Server länger aus, müssen alle Jahre noch einmal geladen werden.
+        if (name == "modified" && feed.FetchedUtc is { } last && time.GetUtcNow() - last > TimeSpan.FromDays(7))
+            await db.VulnFeeds.Where(f => f.Key.StartsWith("nvd:")).ExecuteUpdateAsync(s => s.SetProperty(f => f.FetchedUtc, (DateTimeOffset?)null), ct);
+        if (await GetAsync($"https://nvd.nist.gov/feeds/json/cve/2.0/nvdcve-2.0-{name}.json.gz", feed, ct) is not { } r) return false;
+        using var _ = r.Response;
+        var id = (await FeedAsync(db, "nvd", ct)).Id;
+        await using var gzip = new GZipStream(r.Body, CompressionMode.Decompress);
+        await BatchesAsync(db, id, VulnParsers.Nvd(gzip), ct);
+        return true;
+    }
+
+    private static async Task BatchesAsync(BastionDbContext db, short feed, IEnumerable<VulnItem> items, CancellationToken ct)
+    {
+        var batch = new Dictionary<long, VulnItem>();
+        foreach (var item in items)
+        {
+            ct.ThrowIfCancellationRequested();
+            batch[item.Cve.Id] = item;
+            if (batch.Count < VulnStore.Batch) continue;
+            await VulnStore.ReplaceAsync(db, feed, batch.Values, ct);
+            batch.Clear();
+        }
+        await VulnStore.ReplaceAsync(db, feed, batch.Values, ct);
+    }
+
+    private async Task<bool> DebianAsync(BastionDbContext db, VulnFeedEntity feed, string release, CancellationToken ct)
+    {
+        if (await GetAsync("https://security-tracker.debian.org/tracker/data/json", feed, ct) is not { } r) return false;
+        using var _ = r.Response;
+        await using var body = r.Body;
+        await VulnStore.ReplaceAllAsync(db, feed.Id, VulnParsers.Debian(r.Body, new HashSet<string> { release }).Select(x => x.Item), ct);
+        return true;
+    }
+
+    private async Task<bool> UbuntuAsync(BastionDbContext db, VulnFeedEntity feed, string release, CancellationToken ct)
+    {
+        if (await GetAsync($"https://security-metadata.canonical.com/oval/com.ubuntu.{release}.cve.oval.xml.bz2", feed, ct) is not { } r) return false;
+        using var _ = r.Response;
+        await using var xml = new BufferedStream(new BZip2Reader(r.Body), 1 << 16);
+        await VulnStore.ReplaceAllAsync(db, feed.Id, VulnParsers.Ubuntu(xml), ct);
+        return true;
+    }
+
+    private static string? OsvArchive(string distro) => distro.Split(':')[0] switch { "almalinux" => "AlmaLinux", "rocky" => "Rocky Linux", "redhat" => "Red Hat", "opensuse" => "openSUSE", _ => null };
+
+    private async Task<bool> OsvAsync(BastionDbContext db, VulnFeedEntity feed, string distro, CancellationToken ct)
+    {
+        if (await GetAsync($"https://storage.googleapis.com/osv-vulnerabilities/{Uri.EscapeDataString(OsvArchive(distro)!)}/all.zip", feed, ct) is not { } r) return false;
+        using var _ = r.Response;
+        await using var file = r.Body;
+        using var zip = new ZipArchive(file, ZipArchiveMode.Read);
+        var systems = new HashSet<string> { distro };
+        IEnumerable<VulnItem> Items()
+        {
+            foreach (var entry in zip.Entries.Where(e => e.Name.EndsWith(".json", StringComparison.Ordinal)))
+            {
+                using var stream = entry.Open();
+                using var doc = JsonDocument.Parse(stream);
+                foreach (var (_, item) in VulnParsers.Osv(doc.RootElement, systems)) yield return item;
+            }
+        }
+        await VulnStore.ReplaceAllAsync(db, feed.Id, Items(), ct);
+        return true;
+    }
+
+    private async Task<bool> MicrosoftAsync(BastionDbContext db, VulnFeedEntity feed, string month, bool early, CancellationToken ct)
+    {
+        (HttpResponseMessage Response, Stream Body)? r;
+        try { r = await GetAsync($"https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/{month}", feed, ct, "application/json"); }
+        catch (HttpRequestException ex) when (early && ex.StatusCode == HttpStatusCode.NotFound) { return false; }
+        if (r is not { } found) return false;
+        using var _ = found.Response;
+        await using var body = found.Body;
+        var id = (await FeedAsync(db, "msrc", ct)).Id;
+        await BatchesAsync(db, id, VulnParsers.Microsoft(found.Body), ct);
+        return true;
+    }
+
+    // ---- CVE.org: einmal alles, danach die Änderungen je Tag und Stunde ----
+    private const string Releases = "https://github.com/CVEProject/cvelistV5/releases/download/";
+
+    /// <summary>Stand ist der letzte vollständig übernommene Tag, z. B. 2026-12-22.</summary>
+    private async Task<bool> CveOrgAsync(BastionDbContext db, VulnFeedEntity feed, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        static string Day(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (!DateOnly.TryParseExact(feed.State, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var last) || today.DayNumber - last.DayNumber > 20)
+        {
+            // Die Datei trägt das Datum des Tages, an dessen Beginn sie entstand, und enthält alles bis zum Vortag.
+            await FullAsync(db, feed.Id, [Day(today), Day(today.AddDays(-1))], ct);
+            last = today.AddDays(-1);
+            feed.State = Day(last);
+        }
+        for (var day = last.AddDays(1); day < today; day = day.AddDays(1))
+        {
+            if (!await DeltaAsync(db, feed.Id, $"cve_{Day(day)}_at_end_of_day/{Day(day)}_delta_CVEs_at_end_of_day.zip", ct))
+            {
+                // Kurz nach Mitternacht fehlt die Datei noch. Fehlt sie länger, muss der ganze Bestand her.
+                if (day == today.AddDays(-1) && now.Hour < 6) return true;
+                feed.State = null;
+                throw new InvalidDataException($"Die Änderungen vom {day:dd.MM.yyyy} fehlen, beim nächsten Versuch lädt Bastion den ganzen Bestand.");
+            }
+            feed.State = Day(day);
+        }
+        for (var hour = now.Hour; hour > Math.Max(0, now.Hour - 6); hour--)
+            if (await DeltaAsync(db, feed.Id, $"cve_{Day(today)}_{hour:00}00Z/{Day(today)}_delta_CVEs_at_{hour:00}00Z.zip", ct)) break;
+        return true;
+    }
+
+    private async Task<bool> DeltaAsync(BastionDbContext db, short feed, string path, CancellationToken ct)
+    {
+        using var response = await http.CreateClient(HttpClientName).GetAsync(Releases + path, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (response.StatusCode == HttpStatusCode.NotFound) return false;
+        response.EnsureSuccessStatusCode();
+        await using var file = await TempAsync(await response.Content.ReadAsStreamAsync(ct), ct);
+        await ZipAsync(db, feed, file, ct);
+        return true;
+    }
+
+    private async Task FullAsync(BastionDbContext db, short feed, string[] days, CancellationToken ct)
+    {
+        HttpResponseMessage? response = null;
+        foreach (var day in days)
+        {
+            response?.Dispose();
+            response = await http.CreateClient(HttpClientName).GetAsync($"{Releases}cve_{day}_0000Z/{day}_all_CVEs_at_midnight.zip.zip", HttpCompletionOption.ResponseHeadersRead, ct);
+            if (response.StatusCode != HttpStatusCode.NotFound) break;
+        }
+        using var found = response!;
+        found.EnsureSuccessStatusCode();
+        await using var outer = await TempAsync(await found.Content.ReadAsStreamAsync(ct), ct);
+        FileStream inner;
+        using (var wrapper = new ZipArchive(outer, ZipArchiveMode.Read))
+        {
+            var entry = wrapper.Entries.FirstOrDefault(e => e.Name.EndsWith(".zip", StringComparison.Ordinal)) ?? throw new InvalidDataException("Die Datei hat einen unbekannten Aufbau.");
+            await using var stream = entry.Open();
+            inner = await TempAsync(stream, ct);
+        }
+        await using var _ = inner;
+        await outer.DisposeAsync();
+        await ZipAsync(db, feed, inner, ct);
+    }
+
+    private static async Task ZipAsync(BastionDbContext db, short feed, Stream file, CancellationToken ct)
+    {
+        using var zip = new ZipArchive(file, ZipArchiveMode.Read);
+        IEnumerable<VulnItem> Items()
+        {
+            foreach (var entry in zip.Entries)
+            {
+                if (!entry.Name.StartsWith("CVE-", StringComparison.Ordinal)) continue;
+                using var stream = entry.Open();
+                using var doc = JsonDocument.Parse(stream);
+                if (VulnParsers.CveOrg(doc.RootElement) is { } item) yield return item;
+            }
+        }
+        await BatchesAsync(db, feed, Items(), ct);
+    }
+
+    /// <summary>Zwischendatei, die von selbst verschwindet, auch wenn der Server mittendrin beendet wird.</summary>
+    private static async Task<FileStream> TempAsync(Stream source, CancellationToken ct)
+    {
+        var file = new FileStream(Path.Combine(Path.GetTempPath(), "bastion-vuln-" + Guid.NewGuid().ToString("N")), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.DeleteOnClose | FileOptions.Asynchronous);
+        try
+        {
+            await source.CopyToAsync(file, 1 << 20, ct);
+            file.Position = 0;
+            return file;
+        }
+        catch { await file.DisposeAsync(); throw; }
+    }
+}

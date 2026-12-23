@@ -20,9 +20,6 @@ public readonly record struct TrafficRate(int Index, long In, long Out);
 
 public static class NetworkTraffic
 {
-    /// <summary>So lange bleibt der Verlauf gespeichert.</summary>
-    public static readonly TimeSpan Retention = TimeSpan.FromDays(30);
-
     /// <summary>
     /// Durchschnitt zwischen zwei Abfragen. Nichts, wenn das Gerät dazwischen neu gestartet hat, denn dann beginnen seine Zähler von vorn.
     /// Zähler mit 32 Bit laufen nach 4 GB über, das wird einmal ausgeglichen und verworfen, wenn mehr herauskommt, als die Leitung kann.
