@@ -130,7 +130,7 @@
         const nameOf = e => e.kind === 'tag' ? e.tag : items[e.kind].find(x => x.id === e.id)?.name || '(gelöscht)';
         const sub = e => e.kind === 'rule' && items.rule.find(x => x.id === e.id)?.active === false ? `<span class="badge warn" data-tip="${W.off}">Inaktiv</span>` : esc(items[e.kind].find(x => x.id === e.id)?.sub || '');
         const line = (e, global) => `<li data-ex="${esc(keyOf(e))}" class="${global ? 'global' : ''}">${canEdit ? global ? '<span class="asg-ex-sel"></span>' : `<input type="checkbox" class="asg-ex-sel" data-ex-sel ${marked.has(keyOf(e)) ? 'checked' : ''} aria-label="${esc(nameOf(e))} markieren" />` : ''}<span class="asg-dev-ico" data-tip="${Kinds[e.kind][0]}">${ico(Icons[e.kind])}</span>
-            <span class="asg-ex-name"><strong>${esc(nameOf(e))}</strong> <span class="muted fine">${[Kinds[e.kind][0], sub(e)].filter(Boolean).join(' · ')}</span></span>
+            <span class="asg-ex-name">${e.kind === 'tag' ? `<span class="tag tag-chip" data-tag-name="${esc(e.tag)}">${esc(e.tag)}</span>` : `<strong>${esc(nameOf(e))}</strong>`} <span class="muted fine">${[Kinds[e.kind][0], sub(e)].filter(Boolean).join(' · ')}</span></span>
             ${global ? `<span class="muted asg-ex-note">${esc(e.note || '')}</span><a class="badge brand" href="/settings/assignments" data-tip="Gilt für alle Zuweisungen, ändern kannst du es in den Einstellungen">Global</a>`
             : `${notes ? `<input type="text" class="asg-ex-note" maxlength="300" value="${esc(e.note || '')}" placeholder="Notiz, zum Beispiel warum" aria-label="Notiz" ${canEdit ? '' : 'disabled'} />
             <span class="muted fine asg-ex-by">${e.by ? esc(`${e.by}${e.at ? ', ' + new Date(e.at).toLocaleDateString('de-DE') : ''}`) : 'neu'}</span>` : ''}

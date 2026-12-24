@@ -24,6 +24,8 @@
         roles: [['title', 'Rolle / Feature'], ['kind', 'Art'], ['sub', 'Gehört zu'], ['devices', 'Server']],
     }[section];
     const Names = { software: ['Programm', 'Programme'], services: ['Dienst', 'Dienste'], roles: ['Eintrag', 'Einträge'] }[section] || ['Zeile', 'Zeilen'];
+    // Bereiche aus SystemAreas (ab 0.71.0) beschreibt der Server, die Knöpfe an den Zeilen kommen aus area-actions.js.
+    const area = JSON.parse($('#inf-area')?.textContent || 'null'), kind = area?.kind || { shares: 'sys.shares', printers: 'sys.printers' }[section], A = kind && window.bastionAreas, acts = A?.find(kind);
     // key, Titel, Filter in der Spalte, Art der Werte, zweite Zeile
     const Defs = {
         hardware: [
@@ -44,6 +46,9 @@
             ['customer', 'Kunde', true, 'customer'], ['ip', 'IP-Adresse', false, 'ip'], ['mac', 'MAC-Adresse', false, 'mono'], ['gateway', 'Gateway', true, 'ip'], ['dns', 'DNS-Server', true],
             ['publicIp', 'Öffentliche IP', true, 'ip'], ['domain', 'Domäne', true],
         ],
+        support: [
+            ['customer', 'Kunde', true, 'customer'], ['os', 'Betriebssystem', true, 'text', r => r.values.release === r.values.os ? '' : r.values.release], ['state', 'Updates', true, 'badge', r => r.values.note], ['end', 'Ende', false, 'dayOnly'], ['newer', 'Neue Version', true],
+        ],
         certificates: [
             ['customer', 'Kunde', true, 'customer'], ['subject', 'Ausgestellt für', true, 'text', r => r.values.names], ['expires', 'Läuft ab', false, 'date'], ['state', 'Zustand', true, 'badge', r => r.values.note],
             ['issuer', 'Aussteller', true], ['store', 'Speicherort', true], ['key', 'Schlüssel', true],
@@ -54,7 +59,7 @@
             ['customer', 'Kunde', true, 'customer'], ['site', 'Standort', true], ['id', 'RustDesk-ID', false, 'copy'], ['password', 'Passwort', true, 'secret'],
             ['access', 'Zugriff', true], ['state', 'Stand', true, 'badge'], ['version', 'Version', true],
         ],
-    }[section] || [];
+    }[section] || (area ? [['customer', 'Kunde', true, 'customer'], ...area.columns.filter(c => c.type !== 'hidden' && !c.detail).map(c => [c.key, c.title, c.type !== 'bytes', c.type === 'num' ? 'number' : c.type === 'bytes' ? 'size' : c.type === 'badge' ? 'tone' : c.type])] : []);
     const Cols = new Map([['name', { key: 'name', label: 'Gerät' }]]);
     for (const [key, label, filter, type, below] of Defs) Cols.set(key, { key, label, filter, type, below, group: 'Standard' });
     const DefaultCols = Defs.slice(0, section === 'hardware' ? 10 : Defs.length).map(d => d[0]);
@@ -63,12 +68,13 @@
 
     const raw = (r, k) => k === 'name' ? r.name : k === 'customer' ? r.customer : k === 'site' ? r.site
         : k === 'maker' ? [r.values.manufacturer, r.values.model].filter(Boolean).join(' ') : r.values[k];
+    const onlyDay = v => new Date(v).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
     const when = v => new Date(v).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
     function text(r, k) {
         const v = raw(r, k), type = Cols.get(k)?.type;
         if (type === 'seen' && r.online) return 'Online';
         if (v == null || v === '') return k === 'customer' ? 'Nicht zugeordnet' : type === 'seen' ? 'nie' : '–';
-        return type === 'bytes' ? bytes(v) : type === 'seen' || type === 'date' || type === 'viewed' ? when(v) : String(v);
+        return type === 'size' ? A.size(v) : type === 'day' ? A.format('day', v) : type === 'dayOnly' ? onlyDay(v) : type === 'bytes' ? bytes(v) : type === 'seen' || type === 'date' || type === 'viewed' ? when(v) : String(v);
     }
     function sortValue(r, k) {
         const v = raw(r, k), type = Cols.get(k)?.type;
@@ -114,6 +120,9 @@
     try { take(JSON.parse(localStorage.getItem(StateKey))); } catch { }
     const link = bastionFilter.shared(state.cols);
     if (link) take({ cols: link });
+    // Aus der Suche über das ganze Inventar: nur nach diesem Wort suchen, ohne die gemerkten Filter.
+    const asked = new URLSearchParams(location.search).get('q');
+    if (asked) take({ f: { q: asked.slice(0, 200) } });
     const save = () => { try { localStorage.setItem(StateKey, JSON.stringify(state)); } catch { } };
     const fields = [...root.querySelectorAll('[data-f]')];
     function fillForm() {
@@ -153,6 +162,7 @@
     function buildHead() {
         head.textContent = '';
         if (grouped) head.append(el('th', 'inf-caret'));
+        if (canDrop()) head.append(el('th', 'sel'));
         for (const [k, label] of grouped ? Group : ['name', ...columns].map(k => [k, Cols.get(k).label])) {
             const th = el('th'); th.dataset.col = k;
             const b = button('th-sort', null, () => {
@@ -165,8 +175,42 @@
             th.append(colFilter.button(k));
             head.append(th);
         }
-        if (section === 'bitlocker' || section === 'passwords') head.append(el('th', 'inf-act'));
+        if (section === 'bitlocker' || section === 'passwords' || acts?.row) head.append(el('th', 'inf-act'));
         widths?.head();
+    }
+    /** Kästchen gibt es, wenn sich etwas entfernen lässt, zumindest bei einem Kunden. */
+    const canDrop = () => !!acts?.bulk && rows.some(r => acts.bulk(ctx(r)));
+    let bulk = null;
+    /** Gerät einer Zeile, wie es area-actions.js braucht. Nach einer Änderung liegt der neue Stand schon beim Server. */
+    const ctx = r => ({ id: r.id, name: r.name, platform: r.platform, computer: r.computer || r.name, online: r.online, can: op => (r.ops || []).includes(op), done: () => load(), reload: () => load() });
+    const item = r => { const v = r.values; return section === 'shares' ? { ...v, name: v.share, hidden: v.hidden === 'Ja' } : section === 'printers' ? { ...v, name: v.printer, default: v.standard === 'Ja', shared: v.shared === 'Ja', paused: v.paused === 'Ja' } : v; };
+    const actionsOf = r => acts?.row?.(item(r), ctx(r)) || [];
+    function openMenu(r, x, y) {
+        const all = actionsOf(r), Icons = { edit: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', drop: 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3' };
+        if (!all.length) return false;
+        window.bastionMenu(x, y, r.name, [all.filter(a => !a.danger), all.filter(a => a.danger)].filter(g => g.length).map(g => g.map(a => window.bastionMenu.item(a.key, a.key === 'edit' ? Icons.edit : a.danger ? Icons.drop : a.icon || '', a.label, '', a.danger ? 'danger-text' : '')).join('')), key => all.find(a => a.key === key)?.run());
+        return true;
+    }
+    /** „Neue Freigabe …“ und Ähnliches: erst das Gerät, dann dasselbe Fenster wie dort. */
+    async function setupCreate() {
+        const box = $('[data-inf-create]');
+        if (!acts?.create || !box) return;
+        const offer = acts.create({ can: () => true });
+        let devices;
+        try { devices = await get('AreaDevices', new URLSearchParams()); } catch { return; }
+        box.hidden = !devices.length;
+        if (!devices.length) return;
+        box.replaceChildren(button('button', offer.label, () => {
+            const w = window.bastionDialog(offer.label.replace(' …', ''), 'lg-pick'), search = window.bastionDom.input('', { placeholder: 'Gerät suchen', label: 'Gerät suchen' }), list = el('div', 'browse-list');
+            w.d.dataset.noDraft = ''; w.ok.remove();
+            const draw = () => {
+                const q = search.value.toLowerCase().split(/\s+/).filter(Boolean), hits = devices.filter(d => q.every(x => `${d.name} ${d.customer || ''} ${d.site || ''}`.toLowerCase().includes(x)));
+                list.replaceChildren(...hits.slice(0, 200).map(d => { const b = el('button', 'browse-row area-device', null); b.type = 'button'; const n = el('span', null, d.name); n.append(el('small', 'muted block', place(d))); b.append(n, el('span', 'status' + (d.online ? ' online' : ''), d.online ? 'Online' : 'Offline')); b.addEventListener('click', () => { w.d.close(); acts.create(ctx(d)).run(); }); return b; }));
+                if (!hits.length) list.append(el('p', 'muted browse-empty', 'Kein Gerät passt zur Suche.'));
+            };
+            search.addEventListener('input', draw); draw();
+            w.content.append(window.bastionDom.field('Auf welchem Gerät?', search), list); search.focus();
+        }));
     }
     function marks() {
         head.querySelectorAll('th[data-col]').forEach(th => {
@@ -202,7 +246,14 @@
             if (!grouped) {
                 data = await get('Rows', query({}));
                 if (mine !== run) return;
-                rows = data.rows; custom(data.custom); render(); return;
+                rows = data.rows; custom(data.custom);
+                if (!bulk && canDrop()) {
+                    if (!head.querySelector('th.sel')) buildHead();
+                    const b = acts.bulk(ctx(rows.find(r => acts.bulk(ctx(r)))));
+                    bulk = window.bastionBulk(head.closest('table'), { one: b.one, many: b.many, verb: b.verb, final: b.final, text: list => b.text(list.map(item)), remove: b.send && (r => acts.bulk(ctx(r)).send(item(r))), done: load,
+                        actions: b.actions?.map(a => ({ label: a.label, run: list => a.run(list.map(r => ({ ctx: ctx(r), row: item(r) })), load) })) });
+                }
+                render(); missing(data.missing); return;
             }
             data = await get('Groups', groupQuery({ p: page, per: per.value }));
             if (mine !== run) return;
@@ -213,6 +264,31 @@
         else body.replaceChildren(...data.items.flatMap(groupRow));
         footer(data.total, data.items.length);
         colFilter.draw(data.total, null);
+    }
+    // ---- Geräte, die zu einem Bereich nichts gemeldet haben (ab 0.71.0) ----
+    function missing(list) {
+        const box = $('[data-inf-missing]');
+        box.hidden = !list?.length;
+        if (box.hidden) return;
+        const show = button('button secondary small notice-action', 'Anzeigen', () => {
+            const d = el('dialog', 'modal inf-missing'), inner = el('div', 'modal-body'), head = el('div', 'modal-head'), close = button('icon-button', null, () => d.close()), scroll = el('div', 'table-scroll');
+            const table = el('table', 'devices'), top = el('tr'), rows = el('tbody'), actions = el('div', 'modal-actions');
+            close.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>'; close.setAttribute('aria-label', 'Schließen');
+            head.append(el('h2', null, 'Geräte ohne aktuellen Stand'), close);
+            table.dataset.cols = table.dataset.filterKey = 'infra-missing';
+            top.append(...['Gerät', 'Kunde', 'Verbindung', 'Grund'].map(t => el('th', null, t)));
+            for (const m of list) {
+                const tr = el('tr'), name = el('td', 'host'), a = el('a', 'host-link'), link = el('td'), why = el('td', null, m.reason);
+                a.href = `/devices/${m.id}`; a.innerHTML = m.server ? Srv : Pc; a.append(m.name); name.append(a); link.append(el('span', 'status' + (m.online ? ' online' : ''), m.online ? 'Online' : 'Offline'));
+                tr.append(name, el('td', null, place(m)), link, why); rows.append(tr);
+            }
+            const thead = el('thead'); thead.append(top); table.append(thead, rows); scroll.append(table);
+            actions.append(button('button secondary', 'Schließen', () => d.close()));
+            inner.append(head, el('p', 'muted', 'Zu alte Agents aktualisiert Bastion unter Einstellungen → „Agent-Version“. Bei den übrigen holt „Jetzt inventarisieren“ am Gerät den Stand sofort.'), scroll, actions);
+            d.append(inner); d.addEventListener('close', () => d.remove());
+            document.body.append(d); d.showModal();
+        });
+        box.replaceChildren(show, `${count(list.length, 'Gerät hat', 'Geräte haben')} zu diesem Bereich noch nichts oder nichts Aktuelles gemeldet.`);
     }
     function groupRow(g) {
         const tr = el('tr', 'inf-group'), id = idOf(g);
@@ -266,6 +342,7 @@
         function render() { tbody.replaceChildren(...foot.slice(cf.apply(version == null ? list : list.filter(d => d.text === version))).map(line)); }
         function line(d) {
             const tr = el('tr'), a = el('a', 'plain', d.name), first = el('td'); a.href = `/devices/${d.id}`; first.append(a); tr.append(first);
+            onRow(tr, () => fromServer(d, g.title, { key: g.key, sub: section === 'software' ? g.sub : '', text: section === 'software' ? d.text : '' }));
             if (section === 'software') tr.append(el('td', d.customer ? '' : 'muted', d.customer || 'Nicht zugeordnet'), el('td', d.site ? '' : 'muted', d.site || '–'), el('td', 'mono', d.text || '–'), el('td', d.more ? '' : 'muted', day(d.more)));
             else tr.append(el('td', null, place(d)));
             if (section === 'services') {
@@ -275,6 +352,32 @@
             return tr;
         }
         render();
+    }
+
+    // ---- Fenster mit Einzelheiten (ab 0.71.0): Der Klick auf die Zeile zeigt mehr, zum Gerät führt nur der Name ----
+    function onRow(tr, show) {
+        tr.dataset.rowDetails = '';
+        tr.addEventListener('click', e => { if (e.button === 0 && !String(getSelection()) && !e.target.closest('a, button, input, label')) show(); });
+    }
+    const showDetails = (d, title, blocks, actions) => window.bastionDetails(title, blocks.map(b => ({ ...b, facts: b.facts.map(f => ({ ...f, badge: f.badge ? area ? f.badge : Tone[f.badge] || 'plain' : '' })) })), { device: { ...d, place: place(d) }, actions });
+    async function fromServer(d, title, extra) {
+        let blocks;
+        try { blocks = await get('Detail', new URLSearchParams({ id: d.id, ...extra })); } catch { window.bastionToast('Die Einzelheiten konnten nicht geladen werden.', 'error'); return; }
+        showDetails(d, title, blocks);
+    }
+    /** Zertifikate, Freigaben, Drucker und Konten ohne Kennwort: Alles Bekannte steht schon in der Zeile. */
+    function rowDetails(r) {
+        if (area) { showDetails(r, A.format(area.columns[0].type, r.values[area.columns[0].key]) || r.name, [{ title: '', facts: A.facts(area.columns, r.values) }], actionsOf(r)); return; }
+        const v = r.values, date = n => n == null ? null : when(n);
+        const facts = {
+            certificates: [['Ausgestellt für', v.subject], ['Weitere Namen', v.names], ['Aussteller', v.issuer], ['Gültig ab', date(v.from)], ['Läuft ab', date(v.expires)], ['Zustand', v.state && [v.state, v.note].filter(Boolean).join(', '), 0, v.state],
+                ['Privater Schlüssel', v.key === 'Vorhanden' ? 'Liegt auf dem Gerät' : v.key], ['Fingerabdruck', v.thumbprint, 1], ['Speicherort', v.store, 1]],
+            support: [['Betriebssystem', v.os], ['Ausgabe', v.release], ['Updates', v.state && [v.state, v.note].filter(Boolean).join(', '), 0, v.state], ['Ende', v.end && onlyDay(v.end)], ['Neue Version', v.newer], ['Hinweis', v.text]],
+            shares: [['Freigabe', v.share], ['Netzwerkpfad', v.type === 'SMB' && (r.computer || r.name) ? `\\\\${r.computer || r.name}\\${v.share}` : null, 1], ['Ordner', v.path, 1], ['Art', v.type], ['Versteckt', v.hidden], ['Beschreibung', v.description]],
+            printers: [['Drucker', v.printer], ['Treiber', v.driver], ['Adresse', v.address, 1], ['Anschluss', v.port, 1], ['Standarddrucker', v.standard], ['Freigegeben', v.shareName ? `Ja, als ${v.shareName}` : v.shared], ['Status', v.status, 0, v.status], ['Aufträge', v.jobs], ['Standort', v.location], ['Kommentar', v.comment]],
+            passwords: [['Konto', v.account], ['Zustand', v.state, 0, v.state], ['Hinweis', v.note], ['Letzter Wechsel', date(v.changed)], ['Zuletzt angesehen', date(v.viewed) && [date(v.viewed), v.viewedBy].filter(Boolean).join(', ')]],
+        }[section].filter(x => x[1]).map(([name, value, mono, badge]) => ({ name, value: String(value), mono: !!mono, badge }));
+        showDetails(r, { certificates: v.subject, shares: v.share, printers: v.printer, support: 'Support-Ende' }[section] || 'Admin-Konto', [{ title: '', facts }], actionsOf(r));
     }
 
     // ---- Hardware, BitLocker, Netzwerk ----
@@ -292,7 +395,7 @@
     const has = (value, q) => String(value ?? '').toLowerCase().includes(q.trim().toLowerCase());
     function matches(r) {
         const v = r.values;
-        if (f('q') && ![r.name, r.computer, ...(section === 'hardware' ? [v.serial] : section === 'network' ? [v.ip, v.mac, v.publicIp] : ['certificates', 'shares', 'printers'].includes(section) ? Object.values(v).filter(x => typeof x === 'string') : section === 'rustdesk' ? [v.id, String(v.id ?? '').replace(/\s/g, '')] : [])].some(x => has(x, f('q')))) return false;
+        if (f('q') && ![r.name, r.computer, ...(section === 'hardware' ? [v.serial] : section === 'network' ? [v.ip, v.mac, v.publicIp] : kind || section === 'certificates' || section === 'support' ? Object.values(v).filter(x => typeof x === 'string') : section === 'rustdesk' ? [v.id, String(v.id ?? '').replace(/\s/g, '')] : [])].some(x => has(x, f('q')))) return false;
         if (f('ram')) {
             // Ein Teil des Speichers ist oft reserviert, 16 GB melden sich dann als 15,8 oder 15,3.
             const [from, to] = f('ram').split('-').map(n => n ? Number(n) * 0.9 * 1073741824 : Infinity);
@@ -333,7 +436,7 @@
         widths?.apply();
         footer(list.length, part.length);
     }
-    const Tone = { 'Abgelaufen': 'bad', 'Läuft bald ab': 'warn', 'Gültig': 'ok', 'Druckt': 'ok', 'Offline': 'bad', 'Angehalten': 'bad', 'Geschützt': 'ok', 'Nicht geschützt': 'warn', 'Teilweise geschützt': 'info', 'Wird verschlüsselt': 'info', 'Wird entschlüsselt': 'warn', 'Hinterlegt': 'ok', 'Fehlt': 'bad', 'Bereit': 'ok', 'Fehler': 'bad', 'Nicht entschieden': 'warn', 'Wartet': 'info', 'Wird installiert': 'info', 'Wird deinstalliert': 'warn',
+    const Tone = { 'Abgelaufen': 'bad', 'Endet bald': 'warn', 'Unterstützt': 'ok', 'Läuft bald ab': 'warn', 'Gültig': 'ok', 'Druckt': 'ok', 'Offline': 'bad', 'Angehalten': 'bad', 'Geschützt': 'ok', 'Nicht geschützt': 'warn', 'Teilweise geschützt': 'info', 'Wird verschlüsselt': 'info', 'Wird entschlüsselt': 'warn', 'Hinterlegt': 'ok', 'Fehlt': 'bad', 'Bereit': 'ok', 'Fehler': 'bad', 'Nicht entschieden': 'warn', 'Wartet': 'info', 'Wird installiert': 'info', 'Wird deinstalliert': 'warn',
         'Aktuell': 'ok', 'Wechsel offen': 'warn', 'Wechsel vorgemerkt': 'info', 'Wartet auf Abmeldung': 'info', 'Fehlgeschlagen': 'bad', 'Agent zu alt': 'warn', 'Noch kein Kennwort': 'info', 'Domänencontroller': 'outline', 'Windows LAPS': 'outline', 'Nicht mehr verwaltet': 'outline' };
 
     // ---- Admin-Kennwörter (ab 0.70.0) ----
@@ -395,10 +498,11 @@
     }
     function row(r) {
         const tr = el('tr'), name = el('td', 'host'), a = el('a', 'host-link');
-        const area = { certificates: 'certs', shares: 'shares', printers: 'printers' }[section];
-        a.href = area ? `/devices/${r.id}?tab=system#${area}` : section === 'bitlocker' ? `/devices/${r.id}?open=bitlocker-dialog` : section === 'passwords' ? `/devices/${r.id}?tab=users` : section === 'network' || section === 'rustdesk' ? `/devices/${r.id}` : `/devices/${r.id}?tab=hardware`;
+        const at = area ? section : { certificates: 'certs', shares: 'shares', printers: 'printers' }[section];
+        a.href = at ? `/devices/${r.id}?tab=system#${at}` : section === 'passwords' ? `/devices/${r.id}?tab=users` : ['bitlocker', 'network', 'rustdesk'].includes(section) ? `/devices/${r.id}` : `/devices/${r.id}?tab=hardware`;
         a.innerHTML = r.server ? Srv : Pc; a.append(r.name); if (r.computer) a.dataset.tip = `Computername: ${r.computer}`; name.append(a);
         if (r.laptop) name.append(' ', el('span', 'badge outline inf-laptop', 'Notebook'));
+        if (bulk) { const b = acts.bulk(ctx(r)), x = item(r); tr.append(b && !b.locked(x) ? bulk.cell(`${r.id}|${b.name(x)}|${x.path || x.port || x.id || ''}`, `${r.name}: ${b.name(x)}`, r) : bulk.cell()); }
         tr.append(name);
         for (const k of columns) {
             const c = Cols.get(k), v = text(r, k), td = el('td', v === '–' ? 'muted' : c.type === 'mono' || c.type === 'ip' || k === 'serial' ? 'mono' : k === 'account' ? 'nowrap' : '');
@@ -412,6 +516,8 @@
             else if (c.type === 'cpu' && v !== '–') { const s = el('span', 'cut', shortCpu(v)), b = c.below(r); if (s.textContent !== v) s.dataset.tip = v; td.dataset.full = v; td.append(s); if (b) td.append(el('span', 'inf-below', b)); }
             else if (c.type === 'gpu' && v !== '–') { td.dataset.full = (r.values.gpus || [v]).join('\n'); for (const g of r.values.gpus || [v]) { const s = el('span', 'cut', shortGpu(g)); if (s.textContent !== g) s.dataset.tip = g; td.append(s); } }
             else if (c.type === 'secret') { if (v === 'Hinterlegt' || v === 'Eingetragen') secretCell(r, td); else { td.className = 'muted'; td.textContent = v; } }
+            else if (c.type === 'tone' && v !== '–') td.append(el('span', 'badge nowrap ' + (r.values.tone || ''), v));
+            else if (c.type === 'lines' && v !== '–') { const all = v.split('\n'); td.className = 'lines'; td.dataset.filter = v; td.append(...all.slice(0, 3).map(l => el('span', 'line-row', l))); if (all.length > 3) td.append(el('span', 'inf-below', `und ${all.length - 3} weitere`)); }
             else if (c.type === 'badge') { td.append(el('span', 'badge nowrap ' + (Tone[v] || ''), v)); const b = c.below?.(r); if (b) td.append(el('span', 'inf-below', b)); }
             else if (c.type === 'viewed' && v !== '–') { td.textContent = v; if (r.values.viewedBy) td.append(el('span', 'inf-below', r.values.viewedBy)); }
             else if (c.type === 'customer') { if (r.customerId) td.append(Object.assign(el('a', 'plain', v), { href: `/customers/${r.customerId}` })); else td.append(el('span', 'unassigned', 'nicht zugeordnet')); if (r.site && !columns.includes('site')) td.append(el('span', 'inf-below', r.site)); }
@@ -422,13 +528,22 @@
         }
         if (section === 'passwords') tr.append(passwordActions(r));
         if (section === 'bitlocker') {
-            // Dieselben Aktionen wie am Gerät, ohne die Liste zu verlassen (ab 0.58.0). Mit Strg oder Mittelklick öffnet sich das Gerät.
+            // Dieselben Aktionen wie am Gerät, ohne die Liste zu verlassen (ab 0.58.0).
             const show = () => window.bastionBitLocker.open({ id: r.id, name: r.name, keys: true, manage: r.manage, online: r.online }, () => setTimeout(load, 1500));
             const act = el('td', 'inf-act'); act.append(button('button small secondary', 'Anzeigen', show)); tr.append(act);
-            tr.addEventListener('click', e => {
-                if (e.ctrlKey || e.metaKey || e.shiftKey || String(getSelection()) || e.target.closest('button, a:not(.host-link)')) return;
-                e.preventDefault(); show();
-            });
+            onRow(tr, show);
+        }
+        else if (section === 'rustdesk') onRow(tr, () => window.bastionRustDeskSecret(r.id));
+        else if (section === 'passwords' && r.values.has) onRow(tr, () => window.bastionAdminPassword.open(r.id, load));
+        else if (section === 'hardware' || section === 'network') onRow(tr, () => fromServer(r, r.name, {}));
+        else onRow(tr, () => rowDetails(r));
+        if (acts?.row) {
+            const act = el('td', 'inf-act');
+            if (actionsOf(r).length) {
+                act.append(window.bastionDom.iconButton('M5 12h.01M12 12h.01M19 12h.01', 'Aktionen', b => { const q = b.getBoundingClientRect(); openMenu(r, q.left, q.bottom + 4); }, 'small'));
+                tr.addEventListener('contextmenu', e => { if (!e.shiftKey && openMenu(r, e.clientX, e.clientY)) e.preventDefault(); });
+            }
+            tr.append(act);
         }
         return tr;
     }
@@ -496,6 +611,7 @@
     }
 
     fillForm();
+    setupCreate();
     buildHead();
     load();
 })();

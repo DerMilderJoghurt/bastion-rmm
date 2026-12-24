@@ -67,7 +67,7 @@ public sealed class FolderPattern
         if (text.IndexOf(':', windows ? 2 : 0) >= 0 && (windows || text[0] != '/')) { error = "Ein Doppelpunkt geht nur beim Laufwerk."; return null; }
         var parts = text.Split('\\', '/').Skip(windows || text[0] == '/' ? 1 : 0).Where(p => p.Length > 0).ToList();
         if (parts.Any(p => p is "." or "..")) { error = "Bitte den Pfad ohne . und .. angeben."; return null; }
-        if (parts.Count == 0) { warning = $"„{text}“ ist das ganze Laufwerk. Dort findet Bastion dann keine Programme ohne Installation mehr."; return text; }
+        if (parts.Count == 0) { warning = $"„{text}“ ist das ganze Laufwerk. Dann verschwinden alle Funde darauf, die zu keinem installierten Programm gehören, auch gefährliche."; return text; }
         if (parts.All(p => p.All(c => c is '*' or '?')))
         {
             if (!windows && text[0] != '/') { error = "Nur Platzhalter würden jeden Ordner treffen."; return null; }

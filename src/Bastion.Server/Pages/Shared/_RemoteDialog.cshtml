@@ -17,7 +17,7 @@
             <label><input type="radio" name="own" value="true" checked="@(Model.Own is not null)" /> Eigene Regel</label>
         </div>
         <fieldset class="ui-own" data-ui-own>
-            <partial name="~/Pages/Settings/_RemoteRule.cshtml" model="new Bastion.Server.Pages.Settings.RemoteModel.Fields(rule, Model.SameAsRustDesk, Model.Inherited, Model.Groups)" />
+            <partial name="~/Pages/Settings/_RemoteRule.cshtml" model="new Bastion.Server.Pages.Settings.RemoteModel.Fields(rule, Model.Inherited, Model.Groups)" />
         </fieldset>
         <div class="modal-actions">
             <button type="button" class="button secondary" data-close>Abbrechen</button>

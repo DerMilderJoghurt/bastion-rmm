@@ -157,6 +157,42 @@
         return chars.join('');
     }
     let dialogOp = 'create', dialogUser = null;
+    // ---- Gruppen beim Anlegen (ab 0.71.0), Vorgabe „Benutzer“ ----
+    let groupData = null, picked = new Set();
+    const part = name => dialog.querySelector(`[data-user-groups${name}]`);
+    async function loadGroups() {
+        groupData = null; picked = new Set(); part('').replaceChildren(el('li', 'muted', 'Lädt …')); part('-search').value = ''; syncGroups();
+        try { groupData = await get('UserGroups'); } catch (e) { part('').replaceChildren(el('li', 'muted', e.message)); return; }
+        groupData.groups.filter(g => g.standard).forEach(g => picked.add(g.id));
+        drawGroups();
+    }
+    function drawGroups() {
+        if (!groupData) return;
+        const q = part('-search').value.trim().toLocaleLowerCase('de'), few = groupData.groups.length < 8;
+        part('-search').hidden = few;
+        const list = groupData.groups.filter(g => !q || `${g.name} ${g.comment || ''}`.toLocaleLowerCase('de').includes(q));
+        part('').replaceChildren(...list.map(g => {
+            const li = el('li'), label = el('label', 'check'), box = el('input'), text = el('span', 'lg-name', g.name);
+            box.type = 'checkbox'; box.checked = picked.has(g.id); box.dataset.noDraft = '';
+            // Agents vor der 0.79.0 nehmen jedes neue Konto in „Benutzer“ auf.
+            box.disabled = groupData.old && g.standard;
+            box.addEventListener('change', () => { box.checked ? picked.add(g.id) : picked.delete(g.id); syncGroups(); });
+            if (g.comment) text.append(el('small', 'muted', g.comment));
+            label.append(box, text); li.append(label);
+            return li;
+        }));
+        if (!list.length) part('').append(el('li', 'muted', 'Keine Gruppe passt zur Suche.'));
+        syncGroups();
+    }
+    function syncGroups() {
+        const chosen = (groupData?.groups || []).filter(g => picked.has(g.id)), admin = chosen.find(g => g.admin), ruled = chosen.find(g => g.ruled);
+        part('-count').textContent = chosen.length ? chosen.map(g => g.name).join(', ') : groupData ? 'keine' : '';
+        part('-admin').hidden = !admin;
+        part('-admin').textContent = admin ? `Wer in „${admin.name}“ steht, darf auf dem Gerät alles: Programme installieren, Einstellungen ändern und fremde Dateien lesen.` : '';
+        const notes = [ruled && `Für „${ruled.name}“ gleicht eine Regel die Mitglieder ab. Steht das Konto dort nicht, entfernt Bastion es wieder.`,
+            groupData?.old ? 'Weitere Gruppen gibt es ab Agent 0.79.0.' : groupData && !groupData.all && os === 'windows' && 'Weitere Gruppen erscheinen, sobald sie gelesen sind und du lokale Gruppen verwalten darfst.'].filter(Boolean);
+        part('-note').hidden = !notes.length; part('-note').textContent = notes.join(' ');
+    }
     function openDialog(op, u) {
         dialogOp = op; dialogUser = u;
         const form = dialog.querySelector('[data-user-form]');
@@ -174,6 +210,7 @@
         form.mustchange.closest('label').hidden = pve;
         form.name.required = create;
         form.name.maxLength = os === 'windows' ? 20 : 32;
+        if (create) loadGroups();
         dialog.querySelector('[data-user-submit]').textContent = create ? 'Benutzer anlegen' : 'Kennwort setzen';
         dialog.showModal();
         (create ? form.name : form.password).focus();
@@ -186,12 +223,14 @@
         form.neverexpires.addEventListener('change', () => { if (form.neverexpires.checked) form.mustchange.checked = false; });
         form.mustchange.addEventListener('change', () => { if (form.mustchange.checked) form.neverexpires.checked = false; });
         dialog.querySelector('[data-pw-generate]').addEventListener('click', () => { form.password.value = randomPassword(); form.password.type = 'text'; });
+        part('-search').addEventListener('input', drawGroups);
+        part('-search').addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
         form.addEventListener('submit', async e => {
             e.preventDefault();
             const btn = dialog.querySelector('[data-user-submit]'), err = dialog.querySelector('[data-user-error]');
             btn.disabled = true;
             const params = { op: dialogOp, name: dialogOp === 'create' ? form.name.value.trim() : dialogUser.name, password: form.password.value, mustchange: form.mustchange.checked ? 'true' : 'false', neverexpires: form.neverexpires.checked ? 'true' : 'false' };
-            if (dialogOp === 'create') Object.assign(params, { fullname: form.fullname.value.trim(), admin: form.admin.checked ? 'true' : 'false' });
+            if (dialogOp === 'create') Object.assign(params, { fullname: form.fullname.value.trim(), picked: groupData ? 'true' : 'false', groups: [...picked].join(',') });
             const r = await post('User', params);
             btn.disabled = false;
             if (!r.ok) { err.textContent = r.message; err.hidden = false; return; }

@@ -61,6 +61,11 @@ public static class RemoteShellProtocol
 /// </summary>
 public static class RemoteFilesProtocol
 {
+    /// <summary>Option des Kanals, mit der der Dateibrowser als angemeldeter Benutzer läuft (ab 0.79.0): „user:MUSTER\erika“. Ohne sie läuft er als Dienst.</summary>
+    private const string AsUser = "user:";
+    public static string UserOption(string account) => AsUser + account;
+    public static string? AccountOf(string? option) => option?.StartsWith(AsUser, StringComparison.Ordinal) == true && option.Length > AsUser.Length ? option[AsUser.Length..] : null;
+
     // Browser → Agent
     /// <summary>Anfrage als UTF-8-JSON (<see cref="FileRequest"/>).</summary>
     public const byte Request = 0x40;

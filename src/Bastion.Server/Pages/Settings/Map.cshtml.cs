@@ -14,14 +14,14 @@ public sealed class MapModel(BastionDbContext db, GeoData geo, AuditLog audit) :
     public IReadOnlyList<GeoSource> Sources => geo.Sources;
     [TempData] public string? Message { get; set; }
 
-    public async Task<IActionResult> OnPostAsync(bool address, bool ip, bool roaming, bool streets, CancellationToken ct)
+    public async Task<IActionResult> OnPostAsync(bool address, bool ip, bool roaming, bool streets, bool provider, CancellationToken ct)
     {
-        var next = new GeoRules(address, ip, roaming, streets);
+        var next = new GeoRules(address, ip, roaming, streets, provider);
         if (next != geo.Rules)
         {
             static string On(bool on) => on ? "an" : "aus";
             await geo.SaveAsync(db, next, ct);
-            await audit.WriteAsync("settings.map", "Weltkarte", $"Adresse {On(address)}, öffentliche IP {On(ip)}, Notebooks unterwegs {On(roaming)}, Straßenkarte {On(streets)}", ct);
+            await audit.WriteAsync("settings.map", "Weltkarte", $"Adresse {On(address)}, öffentliche IP {On(ip)}, Notebooks unterwegs {On(roaming)}, Straßenkarte {On(streets)}, Internetanbieter {On(provider)}", ct);
         }
         Message = "Gespeichert.";
         return RedirectToPage();

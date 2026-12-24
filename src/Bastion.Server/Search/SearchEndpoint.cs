@@ -102,7 +102,7 @@ public static class SearchEndpoint
         {
             var kind = NetworkDeviceKinds.ForAgent(d.DeviceTypeOverride ?? d.DeviceType, d.IsLaptop);
             string?[] seen = [d.SystemHostname, d.Customer ?? "Nicht zugeordnet", d.Site, d.OsDescription];
-            return new Hit("device", d.Hostname, Sub(seen.Concat(Why(words, d.Id, [d.Hostname, .. seen], d.Tags, d.Notes, kind.Label, ("Benutzer", d.LastUser), ("Seriennummer", d.SerialNumber)))),
+            return new Hit("device", d.Hostname, Sub(seen.Concat(Why(words, d.Id, [d.Hostname, .. seen], d.Tags, d.Notes, kind.Label, ("Benutzer", string.IsNullOrEmpty(d.LastUser) ? null : DeviceSessions.Full(d.LastUser, d.SystemHostname ?? d.Hostname)), ("Seriennummer", d.SerialNumber)))),
                 $"/devices/{d.Id}", tracker.IsConnected(d.Id), Look: kind.View);
         }).ToList();
         var others = await network.OrderByDescending(d => likes.All(l => EF.Functions.ILike(d.Name, l, "\\"))).ThenByDescending(d => likes.Any(l => EF.Functions.ILike(d.Name, l, "\\"))).ThenBy(d => d.Name).Take(PerKind)

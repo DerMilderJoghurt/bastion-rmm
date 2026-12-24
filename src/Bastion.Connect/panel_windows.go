@@ -101,6 +101,7 @@ type panelWindow struct {
 	known    map[int]time.Time
 	watcher  *Watcher
 	only     bool // eigenes Fenster nur mit dem Chat, ohne Symbol
+	popup    *popupWindow
 
 	bastion  windows.Handle    // das eigene Symbol des Programms
 	drawn    [3]windows.Handle // Symbole aus dem Branding: Taskleiste, Fenster klein und groß
@@ -229,9 +230,7 @@ func (w *panelWindow) follow() {
 					}
 					w.icon.show(w.tip(), "", "")
 				})
-				if state.Pinned {
-					pinIcon(exe)
-				}
+				pinIcon(exe, state.Pinned)
 			}
 		} else if away := time.Since(last); away > 5*time.Minute || away > 30*time.Second && !w.only { // ein offener Chat übersteht ein Agent-Update
 			break
@@ -248,29 +247,56 @@ func (w *panelWindow) follow() {
 	pPostMessage.Call(uintptr(w.hwnd), wmQuit, 0, 0)
 }
 
-// pinIcon holt das Symbol hinter dem Pfeil hervor, so wie es der Benutzer in den Einstellungen der Taskleiste könnte (ab 1.13.0).
+const (
+	trayIcons = `Control Panel\NotifyIconSettings`
+	trayMemo  = `Software\Bastion RMM\Tray`
+)
+
+// pinIcon holt das Symbol hinter dem Pfeil hervor, so wie es der Benutzer in den Einstellungen der Taskleiste könnte (ab 1.13.0),
+// und legt es nach dem Ausschalten wieder dorthin, wo es vorher war (ab 1.16.0, siehe pinStep).
 // Windows legt den Eintrag beim ersten Anzeigen an, je Benutzer und Programmpfad. Vor Windows 11 22H2 gibt es ihn nicht.
-func pinIcon(exe string) {
-	const settings = `Control Panel\NotifyIconSettings`
+func pinIcon(exe string, pinned bool) {
 	if windows.RtlGetVersion().BuildNumber < 22621 {
 		return
 	}
-	list, err := registry.OpenKey(registry.CURRENT_USER, settings, registry.ENUMERATE_SUB_KEYS)
+	list, err := registry.OpenKey(registry.CURRENT_USER, trayIcons, registry.ENUMERATE_SUB_KEYS)
 	if err != nil {
 		return
 	}
 	defer list.Close()
+	memo, _, err := registry.CreateKey(registry.CURRENT_USER, trayMemo, registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer memo.Close()
+	number := func(k registry.Key, name string) int {
+		if n, _, err := k.GetIntegerValue(name); err == nil {
+			return int(n)
+		}
+		return -1
+	}
 	names, _ := list.ReadSubKeyNames(-1)
 	for _, name := range names {
-		key, err := registry.OpenKey(registry.CURRENT_USER, settings+`\`+name, registry.QUERY_VALUE|registry.SET_VALUE)
+		key, err := registry.OpenKey(registry.CURRENT_USER, trayIcons+`\`+name, registry.QUERY_VALUE|registry.SET_VALUE)
 		if err != nil {
 			continue
 		}
-		path, _, _ := key.GetStringValue("ExecutablePath")
-		if on, _, err := key.GetIntegerValue("IsPromoted"); samePath(path, exe) && (err != nil || on != 1) {
-			_ = key.SetDWordValue("IsPromoted", 1)
+		if path, _, _ := key.GetStringValue("ExecutablePath"); samePath(path, exe) {
+			set, keep := pinStep(pinned, number(key, "IsPromoted"), number(memo, name), number(memo, "Seen") == 1)
+			// Erst merken, dann ändern: Bricht es dazwischen ab, ist nichts verloren.
+			if keep >= 0 {
+				_ = memo.SetDWordValue(name, uint32(keep))
+			}
+			if set < 0 || key.SetDWordValue("IsPromoted", uint32(set)) == nil {
+				if keep == pinForget {
+					_ = memo.DeleteValue(name)
+				}
+			}
 		}
 		key.Close()
+	}
+	if !pinned && number(memo, "Seen") != 1 {
+		_ = memo.SetDWordValue("Seen", 1)
 	}
 }
 
@@ -293,6 +319,9 @@ func (w *panelWindow) vpnChanged() {
 func (w *panelWindow) invalidate() {
 	w.dirty = true
 	pInvalidate.Call(uintptr(w.hwnd), 0, 0)
+	if w.popup != nil {
+		w.popup.redraw()
+	}
 }
 
 func (w *panelWindow) post(f func()) {
@@ -308,6 +337,14 @@ func (w *panelWindow) active() (shown, front bool) {
 }
 
 func (w *panelWindow) raise() { w.show() }
+
+func (w *panelWindow) notify(title, text string) {
+	if w.only {
+		w.say(text)
+		return
+	}
+	w.icon.show(w.tip(), title, text)
+}
 
 // hide: Mit Symbol bleibt das Programm da, der Chat allein ist dann zu.
 func (w *panelWindow) hide() {
@@ -636,20 +673,30 @@ var (
 	pDestroyMenu = user32.NewProc("DestroyMenu")
 )
 
-// iconMenu ist das Menü am Symbol neben der Uhr: die Bereiche des Fensters, darunter offene VPNs.
-func (w *panelWindow) iconMenu() {
+// iconMenu ist das Menü am Symbol neben der Uhr: die Bereiche des Fensters, darunter offene VPNs. at ist der Platz des Symbols
+// oder der Maus darauf.
+func (w *panelWindow) iconMenu(at point) {
+	if !screenReader() && w.openPopup(at) {
+		return
+	}
 	menu := popupMenu(agentMenu(w.Panel, w.vpns))
 	if menu == 0 {
 		return
 	}
-	defer pDestroyMenu.Call(menu) // samt Untermenüs
-	var mouse point
-	pGetCursorPos.Call(uintptr(unsafe.Pointer(&mouse)))
+	defer pDestroyMenu.Call(menu)        // samt Untermenüs
 	pSetForeground.Call(uintptr(w.hwnd)) // sonst bliebe das Menü bei einem Klick daneben offen
-	id, _, _ := pTrackPopup.Call(menu, 0x100|0x80|0x2, uintptr(mouse.X), uintptr(mouse.Y), 0, uintptr(w.hwnd), 0)
+	id, _, _ := pTrackPopup.Call(menu, 0x100|0x80|0x2, uintptr(at.X), uintptr(at.Y), 0, uintptr(w.hwnd), 0)
 	pPostMessage.Call(uintptr(w.hwnd), 0, 0, 0)
-	if id != 0 {
-		menuClick(int(id), w.watcher, w.jump, func(text string) { w.copyText(text) })
+	w.menuPick(int(id))
+}
+
+func (w *panelWindow) menuPick(id int) {
+	switch id {
+	case 0:
+	case menuInventory:
+		w.takeInventory()
+	default:
+		menuClick(id, w.watcher, w.jump, func(text string) { w.copyText(text) })
 	}
 }
 
@@ -671,7 +718,7 @@ func popupMenu(items []MenuItem) uintptr {
 				flags, id = flags|0x10, sub
 			}
 		}
-		label, err := windows.UTF16PtrFromString(strings.ReplaceAll(i.Label, "&", "&&")) // ein einzelnes & markiert eine Taste
+		label, err := windows.UTF16PtrFromString(strings.ReplaceAll(i.text(), "&", "&&")) // ein einzelnes & markiert eine Taste
 		if err != nil {
 			continue
 		}
@@ -853,7 +900,7 @@ func panelProc(hwnd windows.HWND, message uint32, wp, lp uintptr) uintptr {
 		case ninSelect, ninKeySelect:
 			w.show()
 		case wmContextMenu:
-			w.iconMenu()
+			w.iconMenu(point{int32(int16(wp)), int32(int16(wp >> 16))})
 		}
 	case w.wanted:
 		w.show()

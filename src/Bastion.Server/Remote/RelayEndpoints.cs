@@ -126,6 +126,8 @@ public static class RelayEndpoints
 
     private static async Task AuditAsync(IServiceScopeFactory scopes, RemoteSession session, string action, string details, ILogger logger, string? error = null)
     {
+        // In wessen Sitzung der Dateibrowser läuft, steht in jeder Zeile, auch ohne die vom Öffnen daneben.
+        if (session.Kind == RemoteChannelKinds.Files && RemoteFilesProtocol.AccountOf(session.Option) is { } account && action != "files.end") details += (details.Length > 0 ? " · " : "") + $"als {account}";
         try
         {
             using var scope = scopes.CreateScope();

@@ -3,6 +3,58 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.71.0] - 2026-12-24
+
+Agent version: 0.79.0, Bastion Connect: 1.16.0. Bastion extends the database on first start. The new inventory areas, changing shares, printers and power settings, backups and the new registry editor need agent 0.79.0. **After the update the new permissions are only part of full access**, give them to other roles under Settings → “Rollen & Rechte”.
+
+### Added
+- **35 new inventory areas**, on the device in the “System” tab and across all customers:
+  - **Programs**: browser extensions, other remote support tools, Store apps, Office licence, default apps, containers.
+  - **Device**: connected devices, RAM slots, mobile broadband, power, backup, time sync, Windows 11 readiness with the reason, and end of support for Windows and Linux.
+  - **Security**: Defender exclusions, SSH keys, Mac protection, management profiles.
+  - **Users**: user profiles with size and last use, network drives, OneDrive, Outlook files, Entra ID & Intune, group policies.
+  - **Network**: Wi-Fi profiles (names only), VPN connections.
+  - **Server**: SQL Server, IIS, DHCP, DNS, Exchange, domain controllers, unused accounts, licences, cron jobs and timers.
+- **Search the whole inventory**: one term across all areas, showing where it was found, with CSV export.
+- **Backup**: Veeam Backup & Replication, Veeam Agent and Windows backup with last run, result and history. Jobs can be started and show their progress.
+- **Shares**: create, change and remove them, including the permissions on the folder. Bastion saves the previous permissions and restores them on request. On Linux with Samba, on the Mac with file sharing.
+- **Printers**: rename, share, move to another IP address, pause and delete, print a test page and clear the queue.
+- **Power**: change the power plan, times, buttons, lid action and fast startup, also for several devices at once.
+- **Registry editor**: context menu, rename, export as .reg, view permissions, and search the whole registry with filters and CSV.
+- **Delete services**: asks first and keeps a backup for restoring. System services and the Bastion agent are blocked.
+- **Users and groups**: choose the groups while creating a user. Create, rename, fill and delete local groups.
+- **Cron jobs**: create and edit them on Linux and the Mac.
+- **Delete user profiles** (Windows), only while the user is not signed in.
+- **Set default apps** (Windows): for web pages, mail links, PDF and other files. Bastion does not overwrite an existing policy from elsewhere.
+- **File browser as the signed-in user** (Windows): with their permissions and network drives.
+- **Fields & tags** (settings): all tags and where they are used; create, assign, rename, colour and delete them.
+- **Agent icon**: new context menu on Windows with icons and counters, plus “Run inventory now” on all systems.
+- **Internet provider** on the device below the public IP and as a column in the device list. Bastion looks it up on your own server.
+- **Network devices**: set the limit for reading all SNMP values and the vendor OIDs on the device, raw data as JSON, matching MIB files on the device.
+- **Chat**: the user gets a note when a conversation is marked as done. The text can be changed or switched off.
+
+### Changed
+- **Inventory**: clicking a row shows its details, the name takes you to the device. Choose under “Mein Konto” whether they open in the middle or on the right.
+- **Tags** have three levels: only here, here and inherit, inherit only. The choice stays when you enter several tags.
+- **RustDesk** can take over access from remote support, no longer the other way round. What applied before stays the same after the update.
+- **Assignments**: conditions with identifiers such as the customer number show the matching name. Customers and devices can be found by name.
+- **Last user** is shown as “device\user” or “domain\user” everywhere.
+- **Hidden files**: an eye shows them in every file browser and folder picker (default: off).
+- Buttons for removing and deleting are red everywhere. Excluding a whole drive from the vulnerability scan shows a warning.
+- On narrow screens you pick the inventory area from a list.
+
+### Fixed
+- When a device could not read part of the inventory, it looked as if there was nothing. Now the devices without data are listed with the reason.
+- After switching off “always visible” the agent icon stayed next to the clock. It now returns to its previous place.
+- Backups from the same millisecond could be listed in the wrong order.
+
+### Known limits
+- Not yet tested on real devices: everything new on Windows and macOS, including Veeam, Exchange and the server roles. It has been tested on Linux.
+- Veeam Backup & Replication: the agent runs as SYSTEM and needs the “Veeam Backup Administrator” role in Veeam. From version 13, PowerShell 7 is required on the server.
+- With several Veeam Agent jobs on Windows, starting one needs the job ID. Bastion does not read the Veeam Agent for Linux and Mac.
+- Default apps apply from the next sign-in in a domain or with Entra ID, otherwise only to users signing in for the first time.
+- End of support for macOS stays “unknown” because Apple gives no date. The Windows 11 check does not cover graphics.
+
 ## [0.70.4] - 2026-12-24
 
 Agent version: 0.78.0, Bastion Connect: 1.15.0. Bastion extends the database on first start. Queued actions, more inventory, sessions, Flatpak and Snap, tool updates and SNMP values need agent 0.78.0. For the world map the server needs outgoing HTTPS to `download.db-ip.com` and `download.geonames.org`.

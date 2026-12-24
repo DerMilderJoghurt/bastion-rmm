@@ -121,13 +121,18 @@ public class SessionWatchTests
     {
         var device = new AgentEntity { AgentVersion = "0.78.0", LastUser = "MUSTER\\david", SessionsJson = System.Text.Json.JsonSerializer.Serialize(new DeviceSessionsDto([User("MUSTER\\admin", "active"), User("MUSTER\\ben", "locked", Now)], null)) };
         var view = DeviceSessions.View(device, online: true);
-        Assert.Equal(("active", null, "admin"), (view.Kind, view.Last, view.Users[0].Name));
+        Assert.Equal(("active", null, "MUSTER\\admin"), (view.Kind, view.Last, view.Users[0].User));
         Assert.Equal((null, "MUSTER\\david"), (DeviceSessions.View(device, online: false).Kind, DeviceSessions.View(device, online: false).Last));
         device.SessionsJson = System.Text.Json.JsonSerializer.Serialize(new DeviceSessionsDto([], Now));
         Assert.Equal(("empty", (DateTimeOffset?)Now), (DeviceSessions.View(device, true).Kind, DeviceSessions.View(device, true).Since));
         device.AgentVersion = "0.77.0";
         Assert.Null(DeviceSessions.View(device, true).Kind);
-        Assert.Equal("anna", DeviceSessions.Short("anna@firma.example"));
+        // Ohne Domäne steht der Computername davor, nicht der eigene Name aus Bastion.
+        var linux = new AgentEntity { Hostname = "Empfang", SystemHostname = "pc-empfang", LastUser = "anna" };
+        Assert.Equal("pc-empfang\\anna", DeviceSessions.Last(linux));
+        Assert.Equal("PC-1\\anna", DeviceSessions.Full(".\\anna", "PC-1"));
+        Assert.Equal("anna@firma.example", DeviceSessions.Full("anna@firma.example", "PC-1"));
+        Assert.Null(DeviceSessions.Last(new()));
     }
 
     [Fact]

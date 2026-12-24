@@ -23,11 +23,16 @@
         <h2 class="block-title">Straßenkarte</h2>
         <label class="ui-switch"><span><strong>Beim Hineinzoomen Straßen von OpenStreetMap zeigen</strong><span class="muted fine">Dein Browser lädt dann Kartenbilder von openstreetmap.org. Dort sind deine IP, die Adresse deines Bastion-Servers und der Kartenausschnitt sichtbar, aber keine Geräte und keine Kunden.</span></span>
             <span class="asg-switch"><input type="checkbox" role="switch" name="streets" value="true" checked="@Model.Rules.Streets" /><span class="asg-switch-track"></span></span></label>
+    </section>
+    <section class="card block">
+        <h2 class="block-title">Internetanbieter</h2>
+        <label class="ui-switch"><span><strong>Anbieter zur öffentlichen IP zeigen</strong><span class="muted fine">Am Gerät unter „Öffentliche IP“ und als Spalte „Internetanbieter“ in der Geräteliste. Bastion schlägt nur in seiner eigenen Datenbank nach.</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="provider" value="true" checked="@Model.Rules.Provider" /><span class="asg-switch-track"></span></span></label>
         <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
     </section>
 </form>
 <section class="card block" data-geo data-running="@(Model.Sources.Any(s => s.Loading) ? "1" : "")">
-    <h2 class="block-title">Ortsdatenbank</h2>
+    <h2 class="block-title">Ortsdatenbank und Internetanbieter</h2>
     <p class="muted">Bastion lädt die Daten einmal im Monat selbst und sucht nur auf deinem Server. Keine IP-Adresse geht an einen fremden Dienst.</p>
     <div class="table-scroll" data-no-fit>
         <table class="devices" data-cols="off"><thead><tr><th>Daten</th><th>Stand</th><th>Quelle</th><th>Zustand</th></tr></thead><tbody>

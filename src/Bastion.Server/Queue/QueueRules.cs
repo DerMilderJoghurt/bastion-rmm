@@ -17,12 +17,13 @@ public static class QueueRules
         return kind switch
         {
             AgentActions.LocalUserAction => op is "create" or "password" or "unlock" or "admin" or "enable" or "disable" or "delete",
-            AgentActions.LocalGroups => op == "member",
-            AgentActions.ServiceControl => op is "start" or "stop" or "restart" or "starttype",
+            AgentActions.LocalGroups => op is "member" or "create" or "edit" or "delete",
+            AgentActions.ServiceControl => op is "start" or "stop" or "restart" or "starttype" or "delete",
             AgentActions.AutostartAction => op is "toggle" or "run" or "delete" or "create" or "edit",
             AgentActions.FirewallAction => op is "rule" or "delete" or "add" or "edit",
             AgentActions.UpdateAction => op is "scan" or "install" or "extra" or "appinstall" or "appupgrade" or "appuninstall" or "sourceinstall" or "wingetinstall" or "brewinstall",
             AgentActions.SoftwareUninstall or AgentActions.TimeZone or AgentActions.Restart => true,
+            AgentActions.SystemAction => SystemOps.Find(args)?.Queue == true,
             _ => false,
         };
     }
@@ -48,7 +49,7 @@ public static class QueueRules
             return kind switch
             {
                 AgentActions.LocalUserAction => Read<LocalUsersDto>(json)?.Users.FirstOrDefault(u => string.Equals(u.Name, name, StringComparison.OrdinalIgnoreCase)) is { } u ? Write(new LocalUserDto(u.Name, null, u.Enabled, u.Admin, u.BuiltIn, null, null, null)) : null,
-                AgentActions.ServiceControl => Read<List<ServiceDto>>(json)?.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)) is { } s ? Write(s with { Pid = 0, Description = null, DisplayName = "" }) : null,
+                AgentActions.ServiceControl => Read<List<ServiceDto>>(json)?.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)) is { } s ? Write(s with { Pid = 0, Description = null, DisplayName = "", Own = null }) : null,
                 AgentActions.AutostartAction => AutostartDto.Parse(json)?.Items.FirstOrDefault(i => i.Id == id) is { } i ? Write(i with { Next = null, Last = null, Result = null, Failed = false, Running = false, Note = null }) : null,
                 AgentActions.FirewallAction => FirewallDto.Parse(json)?.Rules.FirstOrDefault(r => r.Id == id) is { } r ? Write(r) : null,
                 AgentActions.SoftwareUninstall => Read<List<SoftwareDto>>(json)?.FirstOrDefault(p => p.Id == id) is { } p ? Write(new { p.Id, p.Name }) : null,
@@ -88,7 +89,7 @@ public static class QueueRules
                     _ => Verdict.Run,
                 };
             case AgentActions.ServiceControl:
-                if (now is null || Read<ServiceDto>(now) is not { } service) return Verdict.Refuse("Den Dienst gibt es dort nicht mehr.");
+                if (now is null || Read<ServiceDto>(now) is not { } service) return op == "delete" ? Verdict.Already("Der Dienst war schon gelöscht.") : Verdict.Refuse("Den Dienst gibt es dort nicht mehr.");
                 return op switch
                 {
                     "start" when service.Status == "running" => Verdict.Already("Der Dienst lief schon."),

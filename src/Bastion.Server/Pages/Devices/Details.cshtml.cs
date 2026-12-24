@@ -43,6 +43,7 @@ public sealed partial class DetailsModel(
     OfficeVersions office,
     ExtensionCatalog extensions,
     Queue.DeviceActions deviceActions,
+    LocalGroups.GroupRules groupRules,
     Queue.ActionQueue queue,
     Notices.NoticeService notices,
     SpeedTests speedTests) : PageModel
@@ -433,7 +434,7 @@ public sealed partial class DetailsModel(
         CanMessage = access.Has(Permissions.DevicesMessage, customer);
         CanConfigure = access.Has(Permissions.DevicesConfigure, customer);
         CanMaintenance = access.Has(Permissions.DevicesMaintenance, customer);
-        if (access.HasGlobal(Permissions.SettingsManage)) RemoteDialog = Shared.RemoteDialog.ForDevice(agent, await remoteRules.ResolveAsync(db, agent, ct, inherited: true), remoteRules.SameAsRustDesk);
+        if (access.HasGlobal(Permissions.SettingsManage)) RemoteDialog = Shared.RemoteDialog.ForDevice(agent, await remoteRules.ResolveAsync(db, agent, ct, inherited: true));
         if (access.HasGlobal(Permissions.SettingsManage) && (agent.OsPlatform is "windows" or "macos" || agent.OsPlatform == "linux" && AgentFeatures.HasDesktop(agent))) InterfaceDialog = Shared.InterfaceDialog.ForDevice(agent, await interfaces.ResolveAsync(db, agent, ct, inherited: true));
         CanUpdateAgent = access.Has(Permissions.AgentsUpdate, customer);
         CanLog = access.Has(Permissions.AgentsLog, customer);
@@ -444,6 +445,8 @@ public sealed partial class DetailsModel(
         CanKill = access.Has(Permissions.ProcessesKill, customer);
         CanServices = access.Has(Permissions.ServicesView, customer);
         CanControlServices = access.Has(Permissions.ServicesControl, customer) && Lock(RemoteFunctions.Services) is null;
+        CanDeleteServices = access.Has(Permissions.ServicesDelete, customer) && Lock(RemoteFunctions.Services) is null;
+        SystemRights = string.Join(' ', Bastion.Server.Queue.SystemOps.All.Select(o => o.Area).Append("sys.drives").Distinct().SelectMany(a => Bastion.Server.Queue.SystemOps.Allowed(a, p => access.Has(p, customer)).Select(op => $"{a}:{op}")));
         CanAutostart = access.Has(Permissions.AutostartView, customer);
         CanSpeedTest = access.Has(Permissions.DevicesSpeedTest, customer);
         CanFirewall = access.Has(Permissions.FirewallView, customer);

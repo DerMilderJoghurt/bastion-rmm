@@ -8,9 +8,9 @@ namespace Bastion.Agent.Channels;
 
 /// <summary>
 /// Dateibrowser: Laufwerke und Ordner auflisten, Dateien herunter- und hochladen, Ordner anlegen, umbenennen, löschen.
-/// Läuft mit den Rechten des Dienstes. Hochgeladene Dateien landen erst unter einem temporären Namen.
+/// Läuft mit den Rechten des Dienstes, mit <c>user</c> mit denen eines angemeldeten Benutzers. Hochgeladene Dateien landen erst unter einem temporären Namen.
 /// </summary>
-public sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> logger)
+internal sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> logger, UserFiles? user = null, string? problem = null)
 {
     public const long MaxUpload = 4L * 1024 * 1024 * 1024;
     private const string UploadSuffix = ".bastion-upload";
@@ -70,14 +70,19 @@ public sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> log
     {
         try
         {
+            if (problem is not null) throw new InvalidOperationException(problem);
             switch (r.Op)
             {
                 case RemoteFilesProtocol.OpRoots:
-                    var drives = Drives();
-                    await ReplyAsync(new FileResponse(r.Id, true, Entries: drives.Select(d => new FileEntry(d.Name, true, d.TotalBytes, null)).ToList(), Drives: drives), ct);
+                    Background(r.Id, ct, _ =>
+                    {
+                        var drives = Drives();
+                        if (user is not null && OperatingSystem.IsWindows()) drives.AddRange(user.Network());
+                        return new FileResponse(r.Id, true, Entries: drives.Select(d => new FileEntry(d.Name, true, d.TotalBytes, null)).ToList(), Drives: drives);
+                    });
                     break;
                 case RemoteFilesProtocol.OpHome:
-                    var home = UserDesktop();
+                    var home = user is not null && OperatingSystem.IsWindows() ? user.Desktop() : UserDesktop();
                     await ReplyAsync(new FileResponse(r.Id, true, Path: home.Path, User: home.User), ct);
                     break;
                 case RemoteFilesProtocol.OpList:
@@ -189,6 +194,8 @@ public sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> log
                     });
                     break;
                 }
+                case RemoteFilesProtocol.OpCleanup or RemoteFilesProtocol.OpCleanupRun when user is not null:
+                    throw new InvalidOperationException("Aufräumen geht nur mit den Rechten des Dienstes.");
                 case RemoteFilesProtocol.OpCleanup:
                     Background(r.Id, ct, token => new FileResponse(r.Id, true, Cleanup: DiskCleanup.Measure(token)));
                     break;

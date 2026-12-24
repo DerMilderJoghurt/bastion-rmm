@@ -18,25 +18,10 @@
     // Auswahl (Namen im aktuellen Ordner), zuletzt angeklickt für Umschalt+Klick, interne Zwischenablage.
     let selected = new Set(), anchor = null, visibleList = [];
     let clip = null; // { mode: 'copy' | 'cut', paths: [] }
-    // Versteckte und Systemdateien sind standardmäßig aus; die Wahl merkt sich der Browser.
-    let showHidden = localStorage.getItem('bastion-files-hidden') === '1';
-    const hiddenBtn = $('[data-files-hidden]'), hiddenNote = $('[data-files-hidden-note]');
-    function applyHidden() {
-        hiddenBtn.setAttribute('aria-pressed', showHidden ? 'true' : 'false');
-        hiddenBtn.classList.toggle('active', showHidden);
-        hiddenBtn.querySelector('[data-eye-on]').hidden = !showHidden;
-        hiddenBtn.querySelector('[data-eye-off]').hidden = showHidden;
-        const tip = showHidden ? 'Versteckte und Systemdateien ausblenden' : 'Versteckte und Systemdateien einblenden';
-        hiddenBtn.dataset.tip = tip; hiddenBtn.setAttribute('aria-label', tip);
-    }
-    function setShowHidden(v) {
-        showHidden = v;
-        localStorage.setItem('bastion-files-hidden', v ? '1' : '0');
-        applyHidden(); render();
-    }
-    hiddenBtn.addEventListener('click', () => setShowHidden(!showHidden));
-    hiddenNote.addEventListener('click', () => setShowHidden(true));
-    applyHidden();
+    // Versteckte und Systemdateien zeigt das Auge, siehe hidden-files.js.
+    const hiddenFiles = window.bastionHidden, hiddenNote = $('[data-files-hidden-note]');
+    hiddenNote.addEventListener('click', () => hiddenFiles.set(true));
+    hiddenFiles.changed(() => { render(); if (usageShown) usageDraw(usageShown); showHits(); if (picker.open) pickerDraw(); });
     const pending = new Map();
 
     const setState = (text, kind) => { stateEl.textContent = text; stateEl.className = 'status' + (kind ? ' ' + kind : ''); };
@@ -164,6 +149,8 @@
         if (d.format) foot.append(line('badge mono', d.format));
         if (d.isSystem) foot.append(badge('System', 'info'));
         if (d.kind === 'removable') foot.append(badge('Wechseldatenträger', 'dark'));
+        if (d.kind === 'network') foot.append(badge('Netzlaufwerk', 'dark'));
+        if (d.kind === 'unreachable') foot.append(badge('Nicht erreichbar', 'warn'));
         const analyse = Object.assign(document.createElement('button'), { type: 'button', className: 'button secondary small', textContent: 'Speicheranalyse' });
         analyse.addEventListener('click', () => analyze(d.name));
         foot.append(analyse);
@@ -191,7 +178,7 @@
     // Zeigt einen Fund an seinem Platz: Ordner öffnen, bei Dateien den Ordner darum herum.
     async function reveal(e) {
         if (e.dir) return navigate(e.path);
-        if (e.hidden && !showHidden) setShowHidden(true);
+        if (e.hidden) hiddenFiles.set(true);
         await navigate(parent(e.path), [e.name]);
         rows.querySelector('.selected')?.scrollIntoView({ block: 'center' });
     }
@@ -199,7 +186,7 @@
 
     function matches() {
         const q = filter.value.trim().toLowerCase();
-        return entries.filter(e => (showHidden || !e.hidden) && (!q || e.name.toLowerCase().includes(q)));
+        return hiddenFiles.filter(entries).filter(e => (!q || e.name.toLowerCase().includes(q)));
     }
     // Der Filter gilt für den Ordner, den man gerade sieht, und steht deshalb nicht in der Adresse.
     const cf = window.bastionFilter.attach(rows.closest('table'), { items: matches, row: fileRow, change: () => render(), url: false });
@@ -260,7 +247,7 @@
         return tr;
     }
     function render() {
-        const visible = showHidden ? entries : entries.filter(e => !e.hidden);
+        const visible = hiddenFiles.filter(entries);
         const hiddenCount = entries.length - visible.length;
         hiddenNote.hidden = hiddenCount === 0;
         hiddenNote.textContent = hiddenCount === 1
@@ -496,24 +483,30 @@
 
     // ---- Zielordner wählen (Kopieren nach / Verschieben nach) ----
     const picker = $('[data-files-picker]');
-    let pickerPath = null;
+    let pickerPath = null, pickerDirs = [];
     async function pickerShow(path) {
-        const list = picker.querySelector('[data-picker-list]');
         try {
             const r = path ? await request('list', { path }) : await request('roots');
             pickerPath = path ? r.path : null;
             picker.querySelector('[data-picker-path]').value = pickerPath ?? '';
-            const dirs = (r.entries || []).filter(e => e.dir && (showHidden || !e.hidden));
-            list.replaceChildren(...dirs.map(e => {
-                const b = document.createElement('button');
-                b.type = 'button'; b.className = 'menu-item';
-                b.innerHTML = Icons.dir;
-                b.append(e.name);
-                b.addEventListener('click', () => pickerShow(path ? join(pickerPath, e.name) : e.name));
-                return b;
-            }));
-            if (!dirs.length) list.replaceChildren(Object.assign(document.createElement('p'), { className: 'muted', textContent: 'Keine Unterordner.' }));
+            pickerDirs = (r.entries || []).filter(e => e.dir);
+            pickerDraw();
         } catch (e) { alertBox(e.message); }
+    }
+    function pickerDraw() {
+        const list = picker.querySelector('[data-picker-list]'), path = pickerPath, dirs = hiddenFiles.filter(pickerDirs), away = pickerDirs.length - dirs.length;
+        list.replaceChildren(...dirs.map(e => {
+            const b = document.createElement('button');
+            b.type = 'button'; b.className = 'menu-item';
+            if (e.hidden) b.classList.add('is-hidden');
+            b.innerHTML = Icons.dir;
+            b.append(e.name);
+            b.addEventListener('click', () => pickerShow(path ? join(pickerPath, e.name) : e.name));
+            return b;
+        }));
+        if (!dirs.length) list.replaceChildren(Object.assign(document.createElement('p'), { className: 'muted', textContent: 'Keine Unterordner.' }));
+        const note = hiddenFiles.note(away, 'versteckter Ordner', 'versteckte Ordner');
+        if (note) list.append(note);
     }
     function pick(op, list) {
         if (readOnly || !list.length) return;
@@ -591,7 +584,9 @@
             state.textContent = e.message;
         }
     }
-    function showUsage(r) {
+    let usageShown = null;
+    function showUsage(r) { usageShown = r; usageDraw(r); usagePart('list').scrollTop = 0; }
+    function usageDraw(r) {
         const total = r.size || 0, scan = r.scan;
         usagePath = r.path;
         usagePart('path').textContent = r.path;
@@ -600,9 +595,10 @@
         if (scan?.unreadable) text.push(`${plural(scan.unreadable, 'Ordner war', 'Ordner waren')} nicht lesbar`);
         if (r.error) text.push(r.error);
         usagePart('state').textContent = text.join(' · ');
-        // Ältere Agents zählen versteckte Dateien mit, ohne sie in der Summe zu trennen: immer alles zeigen.
-        const shown = r.entries || [];
-        const max = Math.max(1, ...shown.map(e => e.size), scan?.moreSize || 0);
+        // Versteckte zählen in der Summe mit; ausgeblendet stehen sie zusammen in einer Zeile.
+        const all = r.entries || [], shown = hiddenFiles.filter(all), away = all.filter(e => e.hidden && !e.mount);
+        const awaySize = hiddenFiles.shown() ? 0 : away.reduce((s, e) => s + e.size, 0);
+        const max = Math.max(1, ...shown.map(e => e.size), awaySize, scan?.moreSize || 0);
         const row = (e, name) => {
             const el = document.createElement('div');
             el.className = 'usage-row' + (e.dir && !e.mount ? ' dir' : '') + (e.hidden ? ' is-hidden' : '');
@@ -625,10 +621,16 @@
             el.append(foundActions(found, usage, () => analyze(r.path)));
             return el;
         });
+        if (away.length && !hiddenFiles.shown()) {
+            const el = row({ size: awaySize, hidden: true }, plural(away.length, 'versteckter Eintrag, zum Einblenden anklicken', 'versteckte Einträge, zum Einblenden anklicken'));
+            el.classList.add('dir'); el.tabIndex = 0;
+            el.addEventListener('click', () => hiddenFiles.set(true));
+            el.addEventListener('keydown', ev => { if (ev.key === 'Enter') hiddenFiles.set(true); });
+            list.push(el);
+        }
         if (scan?.more) list.push(row({ size: scan.moreSize }, plural(scan.more, 'weiterer Eintrag', 'weitere Einträge')));
         if (!list.length) list.push(Object.assign(document.createElement('p'), { className: 'files-empty', textContent: 'Ordner ist leer.' }));
         usagePart('list').replaceChildren(...list);
-        usagePart('list').scrollTop = 0;
     }
     usage.addEventListener('close', () => { usageStop?.abort(); });
     usagePart('up').addEventListener('click', () => { const p = usagePath && parent(usagePath); if (p) analyze(p); });
@@ -707,13 +709,16 @@
     search.addEventListener('close', () => searchStop?.abort());
     function showHits() {
         const compare = new Intl.Collator('de', { numeric: true, sensitivity: 'base' }).compare;
-        const list = sort ? [...hits].sort((a, b) => sort.dir * (sort.key === 'size' ? a.size - b.size : compare(a[sort.key] || '', b[sort.key] || ''))) : hits;
+        const visible = hiddenFiles.filter(hits), note = hiddenFiles.note(hits.length - visible.length, 'versteckter Treffer', 'versteckte Treffer');
+        find('hidden').replaceChildren(...[note].filter(Boolean));
+        const list = sort ? [...visible].sort((a, b) => sort.dir * (sort.key === 'size' ? a.size - b.size : compare(a[sort.key] || '', b[sort.key] || ''))) : visible;
         search.querySelectorAll('[data-search-sort]').forEach(b => {
             const on = sort?.key === b.dataset.searchSort;
             b.closest('th').setAttribute('aria-sort', on ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none');
         });
         find('rows').replaceChildren(...list.map(e => {
             const tr = document.createElement('tr');
+            if (e.hidden) tr.classList.add('is-hidden');
             const cell = (cls, text) => Object.assign(document.createElement('td'), { className: cls, textContent: text });
             const name = cell('files-name', '');
             name.innerHTML = e.dir ? Icons.dir : Icons.file;
@@ -785,7 +790,7 @@
             }));
             sum();
         }
-        $('[data-files-cleanup-open]').addEventListener('click', async () => {
+        $('[data-files-cleanup-open]')?.addEventListener('click', async () => {
             openTool(cleanup);
             if (working) return;
             stop?.abort();
@@ -1019,8 +1024,27 @@
         bastionPopup.leave(() => history.back());
     });
     // In einen Tab umziehen: Dort startet eine neue Sitzung im selben Ordner.
-    bastionPopup.tabButton($('[data-files-tab]'), () => `${location.pathname}#${encodeURIComponent(current ?? '')}`,
+    bastionPopup.tabButton($('[data-files-tab]'), () => `${location.pathname}${root.dataset.account ? '?account=' + encodeURIComponent(root.dataset.account) : ''}#${encodeURIComponent(current ?? '')}`,
         () => !running || bastionConfirm('Es läuft noch eine Übertragung. Sie bricht ab, wenn du in einen Tab wechselst.', { ok: 'Trotzdem wechseln' }));
+    // In der Sitzung eines angemeldeten Benutzers weitermachen (ab 0.71.0).
+    $('[data-files-as]')?.addEventListener('click', async ev => {
+        const b = ev.currentTarget, at = b.getBoundingClientRect(), { item } = window.bastionMenu, account = root.dataset.account || '';
+        b.disabled = true;
+        let a;
+        try { a = await (await fetch(`${location.pathname}?handler=People`, { headers: { Accept: 'application/json' }, cache: 'no-store' })).json(); } catch { a = { ok: false, message: 'Der Server ist nicht erreichbar.' }; }
+        b.disabled = false;
+        if (!a.ok) { alertBox(a.message); return; }
+        const States = { active: 'angemeldet', locked: 'gesperrt', disconnected: 'getrennt' }, who = 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0', people = a.people || [];
+        const now = on => on ? 'disabled data-tip="Darin arbeitest du gerade"' : '';
+        window.bastionMenu(at.left, at.bottom + 4, 'Mit den Rechten von', [item('', 'M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z', 'SYSTEM (Dienst)', now(!account)),
+            people.length ? people.map((p, i) => item(String(i), who, `${p.account}${p.name ? ` (${p.name})` : ''}, ${States[p.state] || p.state}`, now(p.account.toLowerCase() === account.toLowerCase()))).join('') : '<p class="muted menu-note">Gerade ist niemand angemeldet.</p>'], async act => {
+            if (running && !await bastionConfirm('Es läuft noch eine Übertragung. Sie bricht ab, wenn du wechselst.', { ok: 'Trotzdem wechseln' })) return;
+            const f = document.createElement('form');
+            f.method = 'post'; f.action = `/devices/${root.dataset.device}?handler=Files`; f.hidden = true;
+            for (const [k, v] of [['__RequestVerificationToken', root.querySelector('input[name="__RequestVerificationToken"]').value], ['account', act === '' ? '' : people[Number(act)].account]]) { const i = document.createElement('input'); i.type = 'hidden'; i.name = k; i.value = v; f.append(i); }
+            document.body.append(f); f.submit();
+        });
+    });
     // pagehide statt beforeunload: Bricht der Benutzer das Verlassen der Seite ab, bleibt die Verbindung bestehen.
     window.addEventListener('pagehide', () => { closedByUser = true; ws?.close(1000); });
 

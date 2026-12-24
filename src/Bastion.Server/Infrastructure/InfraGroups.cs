@@ -136,6 +136,28 @@ public sealed class InfraGroups(BastionDbContext db)
         return await db.Database.SqlQueryRaw<Entry>(sql, devices, key, sub).ToListAsync(ct);
     }
 
+    public sealed record Found(Guid Id, string Key, string Title, string Sub, string Text, int Total);
+
+    /// <summary>Einzelne Einträge für die Suche über das ganze Inventar (ab 0.71.0), einer je Gerät und Version.</summary>
+    /// <param name="atDevice">Für jedes Wort die Geräte, deren Name, Kunde oder Standort es schon enthält.</param>
+    public async Task<IReadOnlyList<Found>> SearchAsync(string section, Guid[] devices, string[] words, Guid[][] atDevice, int limit, CancellationToken ct)
+    {
+        var sql = $"""
+            SELECT i.id AS "Id", i.key AS "Key", i.title AS "Title", i.sub AS "Sub", i.text AS "Text", (count(*) OVER ())::int AS "Total"
+              FROM (SELECT DISTINCT id, key, title, sub, {(section == "software" ? "text" : "'' AS text")} FROM ({SourceOf(section)}) x) i
+             WHERE {WordSql(words.Length, 2, "concat_ws(chr(10), i.title, i.key, i.sub, i.text)", "i.id")}
+             ORDER BY lower(i.title), i.id LIMIT {"{1}"}
+            """;
+        return await db.Database.SqlQueryRaw<Found>(sql, [devices, limit, .. words.Select(Like), .. atDevice]).ToListAsync(ct);
+    }
+
+    /// <summary>Jedes Wort steht am Eintrag oder am Gerät, mindestens eines am Eintrag. Ab {first} kommen erst alle Muster, dann alle Gerätelisten.</summary>
+    internal static string WordSql(int count, int first, string hay, string device)
+    {
+        var here = Enumerable.Range(first, count).Select(i => $"{hay} ILIKE {{{i}}}").ToList();
+        return $"({string.Join(" OR ", here)}) AND {string.Join(" AND ", here.Select((h, i) => $"({h} OR {device} = ANY({{{first + count + i}}}))"))}";
+    }
+
     /// <summary>Muster für ILIKE, in dem Eingaben wie % und _ nur für sich selbst stehen.</summary>
     internal static string Like(string? text) => $"%{(text ?? "").Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
 }

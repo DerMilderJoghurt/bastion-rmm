@@ -7,16 +7,41 @@
     var path = Context.Request.Path.Value ?? "";
 }
 <div class="admin-shell">
-    <h1 class="admin-title">Inventar</h1>
+    <div class="inf-top">
+        <h1 class="admin-title">Inventar</h1>
+        <form class="dev-search inf-search" action="/infrastructure/search" method="get" role="search" data-no-draft>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5" /></svg>
+            <input type="search" name="q" value="@(path == "/infrastructure/search" ? Context.Request.Query["q"].ToString() : "")" maxlength="200" placeholder="Im ganzen Inventar suchen …" aria-label="Im ganzen Inventar suchen" autocomplete="off" spellcheck="false" data-inv-search />
+        </form>
+    </div>
     <div class="admin-grid inf-grid">
-        <nav class="admin-nav" aria-label="Inventar">
-            @foreach (var s in InfraSection.All.Where(s => s.Allowed(access)))
+        <nav class="admin-nav inf-nav" aria-label="Inventar">
+            @foreach (var group in InfraSection.All.Where(s => s.Allowed(access)).GroupBy(s => s.Group))
             {
+                <h3>@group.Key</h3>
+                @foreach (var s in group)
+                {
                 var href = $"/infrastructure/{s.Key}";
                 <a class="@((path.Equals(href, StringComparison.OrdinalIgnoreCase) || path.StartsWith(href + "/", StringComparison.OrdinalIgnoreCase)) ? "active" : "")" href="@href"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@s.Icon" /></svg><span>@s.Title</span></a>
+                }
             }
         </nav>
         <div class="admin-main">
+            <div class="inf-pick">
+                <select class="select" data-inf-pick aria-label="Bereich">
+                    @if (path == "/infrastructure/search") { <option value="/infrastructure/search">Suche im Inventar</option> }
+                    @foreach (var group in InfraSection.All.Where(s => s.Allowed(access)).GroupBy(s => s.Group))
+                    {
+                        <optgroup label="@group.Key">
+                            @foreach (var s in group)
+                            {
+                                var href = $"/infrastructure/{s.Key}";
+                                <option value="@href" selected="@(path.Equals(href, StringComparison.OrdinalIgnoreCase) || path.StartsWith(href + "/", StringComparison.OrdinalIgnoreCase))">@s.Title</option>
+                            }
+                        </optgroup>
+                    }
+                </select>
+            </div>
             @RenderBody()
         </div>
     </div>

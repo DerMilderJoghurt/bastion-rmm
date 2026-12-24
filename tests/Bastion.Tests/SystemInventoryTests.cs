@@ -2,6 +2,8 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Bastion.Agent.Platform.Inventory;
+using Bastion.Server.Agents;
+using Bastion.Server.Infrastructure;
 using Bastion.Shared.Contracts;
 
 namespace Bastion.Tests;
@@ -103,4 +105,51 @@ public class SystemInventoryTests
 #pragma warning disable CA1416 // reine Textprüfung, braucht kein Windows
     [Theory, InlineData("192.0.2.0/24", true), InlineData("0.0.0.0/0", true), InlineData("192.0.2.255/32", false), InlineData("127.0.0.0/8", false), InlineData("ff00::/8", false), InlineData("fe80::/64", false)]
     public void Windows_routes_without_noise(string target, bool useful) => Assert.Equal(useful, WindowsSystem.IsUseful(target));
+
+    [Theory]
+    [InlineData("Daten", 0L, true, false)]
+    [InlineData("C$", 2147483648L, true, true)]
+    [InlineData("IPC$", 2147483651L, true, true)]
+    [InlineData("Empfang", 1L, false, false)]
+    public void Windows_shares_without_printers(string name, long type, bool listed, bool hidden)
+    {
+        var share = WindowsSystem.Share(name, "", null, type);
+        Assert.Equal(listed, share is not null);
+        if (listed) Assert.Equal(hidden, share!.Hidden);
+    }
+
+    /// <summary>Aufbau von SHARE_INFO_2 aus lmshare.h auf 64 Bit.</summary>
+    [Fact]
+    public void Windows_share_structure()
+    {
+        Assert.Equal(56, System.Runtime.InteropServices.Marshal.SizeOf<WindowsShares.ShareInfo2>());
+        Assert.Equal(40, (int)System.Runtime.InteropServices.Marshal.OffsetOf<WindowsShares.ShareInfo2>("Path"));
+    }
+
+    [Fact]
+    public void Devices_that_did_not_report_have_a_reason()
+    {
+        const string Now = "0.79.0";
+        Assert.Null(InfraDevices.MissingReason(AgentFeatures.SystemMinVersion, Now, null, has: true, any: true));
+        // Den Bereich gibt es dort nicht, z. B. Drucker unter Linux ohne CUPS.
+        Assert.Null(InfraDevices.MissingReason(AgentFeatures.SystemMinVersion, Now, null, has: false, any: true));
+        Assert.Contains("zu alt", InfraDevices.MissingReason(AgentFeatures.SystemMinVersion, "0.77.0", null, has: false, any: false));
+        Assert.Equal("Noch keine Inventarisierung mit dem neuen Agent", InfraDevices.MissingReason(AgentFeatures.SystemMinVersion, Now, null, has: false, any: false));
+        Assert.StartsWith("Nicht lesbar: Zugriff verweigert", InfraDevices.MissingReason(AgentFeatures.SystemMinVersion, Now, "Zugriff verweigert", has: false, any: true));
+        Assert.EndsWith("Stand davor.", InfraDevices.MissingReason(AgentFeatures.SystemMinVersion, Now, "Zugriff verweigert.", has: true, any: true));
+    }
+
+    [Fact]
+    public void Errors_of_areas_are_stored_without_null_characters()
+    {
+        Assert.Null(SnapshotStore.Errors(null));
+        Assert.Null(SnapshotStore.Errors(new Dictionary<string, string>()));
+        var stored = SnapshotStore.ParseErrors(SnapshotStore.Errors(new Dictionary<string, string> { [AgentActions.SystemShares] = "Zugriff\0 verweigert" + new string('x', 900) }));
+        Assert.StartsWith("Zugriff verweigert", stored[AgentActions.SystemShares]);
+        Assert.Equal(400, stored[AgentActions.SystemShares].Length);
+        Assert.Empty(SnapshotStore.ParseErrors(null));
+    }
+
+    [Fact]
+    public void Every_area_has_a_title() => Assert.All(AgentActions.SystemKinds, k => Assert.NotNull(AgentActions.SystemTitle(k)));
 }

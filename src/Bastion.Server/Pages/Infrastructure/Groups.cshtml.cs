@@ -50,7 +50,7 @@ public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, Grou
 
     private static object Group(DeviceState d, LocalGroupDto g) => new
     {
-        g.Sid, title = LocalGroupService.Title(g), g.Comment, check = d.Rule.Rule.Wishes().Any(w => d.Rule.Rule.Enabled && w.Group == g.Sid), drift = d.DriftIn(g.Sid),
+        g.Sid, title = LocalGroupService.Title(g), g.Name, g.Comment, own = GroupPolicy.BuiltIn(d.Platform ?? "", g.Sid, g.Name) is null, check = d.Rule.Rule.Wishes().Any(w => d.Rule.Rule.Enabled && w.Group == g.Sid), drift = d.DriftIn(g.Sid),
         members = g.Members.Select(m => (Member: m, Step: d.Steps.FirstOrDefault(s => s.Group == g.Sid && s.Sid == m.Sid))).Select(x => new
         {
             sid = (string?)x.Member.Sid, name = x.Member.Name ?? x.Member.Sid, x.Member.Source, x.Member.Kind, x.Member.Enabled, verdict = x.Step?.Verdict, text = x.Step is null ? null : LocalGroupService.VerdictText(x.Step.Verdict), x.Step?.Why, x.Step?.Error,
@@ -286,6 +286,40 @@ public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, Grou
         service.Wake();
         var what = leaves is null ? "aufgenommen" : "entfernt";
         return new JsonResult(new { ok = failed.Count == 0, message = failed.Count > 0 ? string.Join(" ", failed) : done == 1 ? $"„{(entries[0].Name.StartsWith(@".\", StringComparison.Ordinal) ? entries[0].Short : entries[0].Name)}“ {what}." : $"{done} Konten {what}." });
+    }
+
+    /// <summary>Eine Gruppe anlegen, umbenennen oder löschen (ab 0.71.0).</summary>
+    /// <param name="members">Nur beim Anlegen: wer gleich hineinkommt.</param>
+    public async Task<IActionResult> OnPostGroupAsync(Guid device, string? op, string? group, string? name, string? comment, string[]? members, CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (await Readable(access).FirstOrDefaultAsync(a => a.Id == device, ct) is not { } agent) return NotFound();
+        if (op is not ("create" or "edit" or "delete")) return BadRequest();
+        (name, comment) = (name?.Trim() ?? "", comment?.Trim() ?? "");
+        LocalGroupDto? known = null;
+        if (op != "create")
+        {
+            known = LocalGroupService.Groups(await db.LocalGroupStates.AsNoTracking().FirstOrDefaultAsync(s => s.AgentId == device, ct)).FirstOrDefault(g => g.Sid == group);
+            if (known is null) return NotFound();
+            if (GroupPolicy.BuiltIn(agent.OsPlatform, known.Sid, known.Name) is { } fix) return No(fix);
+        }
+        if (op != "delete" && GroupPolicy.NameError(agent.OsPlatform, name) is { } bad) return No(bad);
+        if (comment.Length > GroupPolicy.MaxComment) return No("Die Beschreibung ist zu lang.");
+        var windows = agent.OsPlatform == "windows";
+        var list = op != "create" ? [] : (members ?? []).Select(n => n?.Trim() ?? "").Where(n => n.Length is > 0 and <= 256 && !n.Any(char.IsControl)).Distinct(StringComparer.OrdinalIgnoreCase).Take(GroupPolicy.MaxEntries).ToList();
+        var args = new Dictionary<string, string> { ["op"] = op, ["group"] = known?.Sid ?? "", ["name"] = name, ["comment"] = comment,
+            ["members"] = string.Join('\n', list.Select(n => windows && !n.Contains('\\') && !n.Contains('@') ? @".\" + n : n)) };
+        var detail = op switch { "create" => name + (list.Count > 0 ? $", Mitglieder: {string.Join(", ", list)}" : ""), "delete" => known!.Name, _ => known!.Name == name ? $"{name}: Beschreibung" : $"{known.Name} → {name}" };
+        if (!tracker.IsConnected(device))
+        {
+            var answer = await queue.AddAsync(db, audit, agent, Right, AgentActions.LocalGroups, args, "localgroup." + op, detail, userAccess, ct);
+            return new JsonResult(new { ok = answer.Ok, message = answer.Message });
+        }
+        var (ok, message) = await service.SendAsync(db, agent, args, User.Identity?.Name ?? "?", ct);
+        await audit.WriteAsync("localgroup." + op, agent, detail, CancellationToken.None, message);
+        return new JsonResult(new { ok, warn = ok && message is not null, message = message ?? op switch { "create" => $"Gruppe „{name}“ angelegt.", "edit" => $"Gruppe „{name}“ gespeichert.", _ => $"Gruppe „{known!.Name}“ gelöscht." } });
+
+        JsonResult No(string text) => new(new { ok = false, message = text });
     }
 
     public async Task<IActionResult> OnPostCheckAsync(Guid device, CancellationToken ct)

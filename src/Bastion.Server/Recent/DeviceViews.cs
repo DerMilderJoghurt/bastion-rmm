@@ -68,6 +68,8 @@ public static class DeviceViews
     {
         ColumnLayouts.Map(app, "/api/me/device-columns", (u, json) => u.DeviceColumnsJson = json);
         TableLayouts.Map(app);
+        TableLayouts.MapHiddenFiles(app);
+        Customers.TagEndpoints.Map(app);
 
         // save, delete; „import“ übernimmt einmalig die alten Vorlagen aus dem Browser, wenn das Profil noch keine hat.
         app.MapPost("/api/me/device-views", async (ChangeRequest req, HttpContext http, IAntiforgery antiforgery, UserAccess users, BastionDbContext db, CancellationToken ct) =>

@@ -20,7 +20,10 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         var changed = Bastion.Server.Users.AuditChanges.Collect(ChangeTracker);
+        var tags = Bastion.Server.Customers.TagStore.Collect(ChangeTracker);
         var count = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        // Ein Tag bleibt bekannt, auch wenn es später niemand mehr hat.
+        await Bastion.Server.Customers.TagStore.RememberAsync(this, tags, cancellationToken);
         Changed.AddRange(changed);
         return count;
     }
@@ -57,6 +60,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<AssignmentRuleEntity> AssignmentRules => Set<AssignmentRuleEntity>();
     public DbSet<UserComputerEntity> UserComputers => Set<UserComputerEntity>();
     public DbSet<AgentReleaseEntity> AgentReleases => Set<AgentReleaseEntity>();
+    public DbSet<TagEntity> Tags => Set<TagEntity>();
     public DbSet<SettingEntity> Settings => Set<SettingEntity>();
     public DbSet<MibEntity> Mibs => Set<MibEntity>();
     public DbSet<SnmpWalkEntity> SnmpWalks => Set<SnmpWalkEntity>();
@@ -170,6 +174,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.HealthJson).HasColumnType("jsonb");
             e.Property(x => x.BitLockerIssueJson).HasColumnType("jsonb");
             e.Property(x => x.InventorySumsJson).HasColumnType("jsonb");
+            e.Property(x => x.InventoryErrorsJson).HasColumnType("jsonb");
             e.Property(x => x.SessionsJson).HasColumnType("jsonb");
             e.Property(x => x.AgentUpdateJson).HasColumnType("jsonb");
             e.Property(x => x.ShutdownKind).HasMaxLength(16);
@@ -209,6 +214,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.SnmpLevel).HasMaxLength(16);
             e.Property(x => x.SnmpAuth).HasMaxLength(16);
             e.Property(x => x.SnmpPrivacy).HasMaxLength(16);
+            e.Property(x => x.SnmpWalkMax).HasDefaultValue(Bastion.Shared.Contracts.SnmpTypes.DefaultCount).ValueGeneratedNever();
+            e.Property(x => x.SnmpWalkVendor).HasDefaultValue(true).ValueGeneratedNever();
             e.Property(x => x.Tr064User).HasMaxLength(64);
             e.Property(x => x.Secrets).HasMaxLength(4000);
             e.Property(x => x.Problem).HasMaxLength(500);
@@ -831,6 +838,14 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasOne(x => x.Agent).WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
             // Ohne die Unterhaltung bleibt die Rückmeldung stehen.
             e.HasOne<ChatEntity>().WithMany().HasForeignKey(x => x.ChatId).OnDelete(DeleteBehavior.SetNull);
+        });
+        modelBuilder.Entity<TagEntity>(e =>
+        {
+            e.ToTable("tags");
+            e.HasKey(x => x.Key);
+            e.Property(x => x.Key).HasMaxLength(200);
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.Color).HasMaxLength(7);
         });
         modelBuilder.Entity<DataProtectionKey>().ToTable("data_protection_keys");
     }

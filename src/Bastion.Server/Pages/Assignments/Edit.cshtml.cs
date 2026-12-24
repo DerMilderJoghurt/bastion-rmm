@@ -58,9 +58,11 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, IMemor
             PilotDevices = [.. pilot.PilotDevices.Select(d => devices.FirstOrDefault(x => x.id == d)?.name ?? "(gelöscht)").Order(StringComparer.CurrentCultureIgnoreCase)];
         }
 
-        var customers = await db.Customers.AsNoTracking().OrderBy(c => c.Name)
-            .Select(c => new { id = c.Id, name = c.Name, sites = c.Sites.OrderBy(s => s.Name).Select(s => new { id = s.Id, name = s.Name }).ToList() })
-            .ToListAsync(ct);
+        var customers = (await db.Customers.AsNoTracking().OrderBy(c => c.Name)
+            .Select(c => new { id = c.Id, name = c.Name, number = (string?)c.Number, sites = c.Sites.OrderBy(s => s.Name).Select(s => new { id = s.Id, name = s.Name }).ToList() })
+            .ToListAsync(ct))
+            // Die Nummer gehört zu den Kundendaten.
+            .Select(c => c with { number = access.Has(Permissions.CustomersView, c.id) ? c.number : null }).ToList();
         var customFields = await db.CustomFields.AsNoTracking().Where(f => f.Type != "password").OrderBy(f => f.Name)
             .Select(f => new { id = f.Id, name = f.Name, type = f.Type, options = f.Options }).ToListAsync(ct);
         var globals = await GlobalExceptions.LoadAsync(db, ct);
@@ -78,7 +80,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, IMemor
             rules = await db.AssignmentRules.AsNoTracking().Where(r => r.Id != id && r.PilotOf == null).OrderBy(r => r.Name).Select(r => new { id = r.Id, name = r.Name, active = r.Active }).ToListAsync(ct),
             customFields,
             tags = await Bastion.Server.Customers.TagInheritance.NamesAsync(db, visible, NetworkDeviceService.Filter(db.NetworkDevices, access).AsNoTracking(), ct),
-            ownTags = (await db.AssignmentRules.AsNoTracking().Select(r => r.Tags).ToListAsync(ct)).SelectMany(t => t).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase),
+            ownTags = (await db.AssignmentRules.AsNoTracking().Select(r => new { r.Tags, r.InheritedTags }).ToListAsync(ct)).SelectMany(r => r.Tags.Concat(r.InheritedTags)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase),
             globals = globals.Select(e => new { kind = e.Kind, id = e.Id, tag = e.Tag, note = e.Note }),
             // Diese Zuweisung ist selbst eine globale Ausnahme, für sie gelten die anderen nicht.
             isGlobal = IsGlobal,

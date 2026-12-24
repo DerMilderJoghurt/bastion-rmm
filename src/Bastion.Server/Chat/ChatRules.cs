@@ -9,6 +9,7 @@ public sealed record ChatRule : IScopedRule<ChatRule>
 {
     public const int MaxReply = 500, MaxProvider = 60, DefaultDays = 90, DefaultReplyMinutes = 30, DefaultFileMb = 25;
     public const string DefaultReply = "Danke für Ihre Nachricht. Wir melden uns so schnell wie möglich.";
+    public const string DefaultDoneText = "Wir haben Ihre Anfrage als erledigt markiert. Ist noch etwas offen, melden Sie sich einfach wieder.";
 
     public bool Enabled { get; init; }
     public bool SelfWrite { get; init; } = true;
@@ -21,6 +22,9 @@ public sealed record ChatRule : IScopedRule<ChatRule>
     public string Reply { get; init; } = DefaultReply;
     /// <summary>In einer offenen Unterhaltung kommt die automatische Antwort, wenn so lange kein Techniker geschrieben hat (ab 0.70.1). 0 = nur am Anfang.</summary>
     public int ReplyMinutes { get; init; } = DefaultReplyMinutes;
+    /// <summary>Der Benutzer erfährt, dass seine Unterhaltung auf „Erledigt“ steht (ab 0.71.0).</summary>
+    public bool DoneNotice { get; init; } = true;
+    public string DoneText { get; init; } = DefaultDoneText;
     /// <summary>Dürfen Benutzer Bilder und Dateien schicken (ab 0.70.1)? Techniker dürfen es immer.</summary>
     public bool UserFiles { get; init; } = true;
     /// <summary>Höchstgröße einer Datei, für beide Seiten.</summary>
@@ -39,7 +43,7 @@ public sealed record ChatRule : IScopedRule<ChatRule>
             var clean = string.Concat((text ?? "").Select(c => char.IsControl(c) ? ' ' : c)).Trim();
             return clean.Length > max ? clean[..max].TrimEnd() : clean;
         }
-        return this with { Days = Area.Allows(Days) ? Days : DefaultDays, Reply = Line(Reply, MaxReply), Provider = Line(Provider, MaxProvider),
+        return this with { Days = Area.Allows(Days) ? Days : DefaultDays, Reply = Line(Reply, MaxReply), DoneText = Line(DoneText, MaxReply) is { Length: > 0 } done ? done : DefaultDoneText, Provider = Line(Provider, MaxProvider),
             ReplyMinutes = ReplyChoices.Contains(ReplyMinutes) ? ReplyMinutes : DefaultReplyMinutes, FileMb = FileChoices.Contains(FileMb) ? FileMb : DefaultFileMb };
     }
 

@@ -17,6 +17,8 @@ public sealed class RustDeskModel(BastionDbContext db, RustDeskService rustDesk,
     public sealed record DeviceRow(Guid Id, string Name, string Customer, string Access, bool OwnAccess, string Label, string Style, string? Hint, string? RustDeskId, string? Version, bool Foreign, bool Online);
 
     public RustDeskRule Global => rustDesk.Global;
+    public bool SameAsRemote => rustDesk.SameAsRemote;
+    public string AccessText(RustDeskRule rule, string access) => !rule.Enabled ? "–" : SameAsRemote ? "Wie Fernwartung" : RustDeskRule.Label(access);
     public IReadOnlyList<CustomerRow> Customers { get; private set; } = [];
     public IReadOnlyList<string> AllTags { get; private set; } = [];
     public IReadOnlyList<DeviceRow> Devices { get; private set; } = [];
@@ -31,14 +33,15 @@ public sealed class RustDeskModel(BastionDbContext db, RustDeskService rustDesk,
 
         var states = await db.RustDeskDevices.AsNoTracking().ToDictionaryAsync(r => r.AgentId, ct);
         var agents = await db.Agents.AsNoTracking().Include(a => a.Site!.Customer).OrderBy(a => a.Hostname).ToListAsync(ct);
-        Devices = agents.Select(a => Row(a, states.GetValueOrDefault(a.Id))).OfType<DeviceRow>().ToList();
+        var remote = await rustDesk.RemoteAsync(db, agents, ct);
+        Devices = agents.Select(a => Row(a, states.GetValueOrDefault(a.Id), remote?[a.Id])).OfType<DeviceRow>().ToList();
     }
 
-    private DeviceRow? Row(AgentEntity agent, RustDeskDeviceEntity? row)
+    private DeviceRow? Row(AgentEntity agent, RustDeskDeviceEntity? row, string? remote)
     {
         if (!RustDeskPackages.Exists(agent.OsPlatform, agent.Architecture)) return null;
         var rule = rustDesk.RuleFor(agent);
-        var access = rule.AccessFor(agent, row?.Access);
+        var access = RustDeskService.Effective(rule, agent, row?.Access, remote);
         if (access == RustDeskRule.Off && row?.Access is null) return null; // dort spielt RustDesk keine Rolle
         var blocked = Pages.Devices.DetailsModel.BlockedReason(agent, rule, row);
         var (label, style) = row?.State switch
@@ -57,21 +60,22 @@ public sealed class RustDeskModel(BastionDbContext db, RustDeskService rustDesk,
             RustDeskState.Failed => ("Fehler", "bad"),
             _ => ("Wartet auf Gerät", "outline"),
         };
-        return new(agent.Id, agent.Hostname, agent.Site?.Customer?.Name ?? "Nicht zugeordnet", RustDeskRule.Label(access), row?.Access is not null, label, style, access == RustDeskRule.Off ? null : blocked ?? row?.Message, row?.RustDeskId, row?.Version,
+        return new(agent.Id, agent.Hostname, agent.Site?.Customer?.Name ?? "Nicht zugeordnet", RustDeskRule.Label(access), row?.Access is not null && (remote is null || access == RustDeskRule.Off), label, style, access == RustDeskRule.Off ? null : blocked ?? row?.Message, row?.RustDeskId, row?.Version,
             access != RustDeskRule.Off && (row?.State == RustDeskState.Present || row?.Choice is not null), tracker.IsConnected(agent.Id));
     }
 
-    public async Task<IActionResult> OnPostAsync(bool enabled, string? server, string? host, string? key, string? access, string? serverAccess, CancellationToken ct)
+    public async Task<IActionResult> OnPostAsync(bool enabled, string? server, string? host, string? key, string? access, string? serverAccess, bool sameAsRemote, CancellationToken ct)
     {
-        var rule = Rule(enabled, server, host, key, access, serverAccess);
+        var rule = Rule(Global, enabled, server, host, key, access, serverAccess);
         if (Problem(rule) is { } problem) { Error = problem; return RedirectToPage(); }
-        if (rule.ToJson() != Global.ToJson())
+        if (rule.ToJson() != Global.ToJson() || sameAsRemote != SameAsRemote)
         {
-            var before = Global.Describe();
-            await rustDesk.SaveAsync(db, rule, ct);
-            await audit.Compare("Globaler Standard", before, rule.Describe()).WriteAsync("settings.rustdesk", null, rule.Describe(), ct);
-            // Kunden mit eigener Regel betrifft das nicht.
-            await rustDesk.PushAsync(db, db.Agents.Where(a => a.Site == null || a.Site.Customer!.RustDeskJson == null), ct);
+            string Text() => (SameAsRemote ? "Zugriff wie bei der Fernwartung, sonst " : "") + Global.Describe();
+            var (before, all) = (Text(), sameAsRemote != SameAsRemote);
+            await rustDesk.SaveAsync(db, rule, sameAsRemote, ct);
+            await audit.Compare("Globaler Standard", before, Text()).WriteAsync("settings.rustdesk", null, Text(), ct);
+            // Kunden mit eigener Regel betrifft nur der Schalter „Zugriff wie bei der Fernwartung“.
+            await rustDesk.PushAsync(db, db.Agents.Where(a => all || a.Site == null || a.Site.Customer!.RustDeskJson == null), ct);
         }
         Message = "Globaler Standard gespeichert.";
         return RedirectToPage();
@@ -110,7 +114,7 @@ public sealed class RustDeskModel(BastionDbContext db, RustDeskService rustDesk,
     {
         var customer = await db.Customers.FirstOrDefaultAsync(c => c.Id == id, ct);
         if (customer is null) return NotFound();
-        var rule = own ? Rule(enabled, server, host, key, access, serverAccess) : null;
+        var rule = own ? Rule(RustDeskRule.Parse(customer.RustDeskJson) ?? Global, enabled, server, host, key, access, serverAccess) : null;
         if (rule is not null && Problem(rule) is { } problem) { Error = $"„{customer.Name}“: {problem}"; return RedirectToPage(); }
         if (customer.RustDeskJson != rule?.ToJson())
         {
@@ -138,8 +142,9 @@ public sealed class RustDeskModel(BastionDbContext db, RustDeskService rustDesk,
         return RedirectToPage();
     }
 
-    private static RustDeskRule Rule(bool enabled, string? server, string? host, string? key, string? access, string? serverAccess)
-        => new RustDeskRule { Enabled = enabled, Official = server == "official", Host = host ?? "", Key = key ?? "", Access = access ?? "", ServerAccess = serverAccess ?? "" }.Clean();
+    /// <param name="before">Kommt der Zugriff von der Fernwartung, sind die Felder aus und behalten ihren Wert.</param>
+    private static RustDeskRule Rule(RustDeskRule before, bool enabled, string? server, string? host, string? key, string? access, string? serverAccess)
+        => new RustDeskRule { Enabled = enabled, Official = server == "official", Host = host ?? "", Key = key ?? "", Access = access ?? before.Access, ServerAccess = serverAccess ?? before.ServerAccess }.Clean();
 
     /// <summary>Halb ausgefüllt darf nur bleiben, was aus ist. Falsche Werte fallen immer auf.</summary>
     internal static string? Problem(RustDeskRule rule)

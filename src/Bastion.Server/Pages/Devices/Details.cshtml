@@ -1,5 +1,6 @@
 @page "/devices/{id:guid}"
 @model Bastion.Server.Pages.Devices.DetailsModel
+@inject Bastion.Server.Geo.GeoData Geo
 @using Bastion.Server.Agents
 @{
     ViewData["Title"] = Model.Device.Hostname;
@@ -163,7 +164,7 @@
         @{ var session = Bastion.Server.Agents.DeviceSessions.View(d, Model.Online); }
         <div class="user-chip" data-sess-device="@d.Id" data-sess="@System.Text.Json.JsonSerializer.Serialize(session, System.Text.Json.JsonSerializerOptions.Web)" hidden="@(session.Kind is null && session.Last is null)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
-            <span data-sess-text>@(session.Last is { } last ? "zuletzt: " + Bastion.Server.Agents.DeviceSessions.Short(last) : "")</span>
+            <span data-sess-text>@(session.Last is { } last ? "zuletzt: " + last : "")</span>
         </div>
     </div>
     <div class="device-actions">
@@ -836,9 +837,16 @@ else
                 @Fact("Domäne", ov.Domain)
                 @Fact("AD-Organisationseinheit", d.AdOu)
                 @Fact("DNS-Hostname", ov.DnsName)
-                @Fact("Letzter Benutzer", d.LastUser)
+                @Fact("Letzter Benutzer", Bastion.Server.Agents.DeviceSessions.Last(d))
                 @Fact("Private IP", ov.PrivateIp, mono: true, copy: true)
                 @Fact("Öffentliche IP", ov.PublicIp, mono: true, copy: true)
+                @if (Geo.Rules.Provider)
+                {
+                    var isp = Geo.ProviderOf(ov.PublicIp);
+                    <dt>Internetanbieter</dt>
+                    @if (isp is null) { <dd class="muted" data-tip="@Geo.NoProvider(ov.PublicIp)">—</dd> }
+                    else { <dd><span data-tip="@(isp.Asn > 0 ? $"Netz AS{isp.Asn}" : null)">@isp.Name</span> <a class="muted fine" href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a></dd> }
+                }
                 @Fact("MAC-Adresse", ov.Mac, mono: true, copy: true)
                 @Fact("Gateway", ov.Gateway, mono: true, copy: true)
                 @Fact("DNS-Server", ov.DnsServers, mono: true, copy: true)
@@ -1028,13 +1036,10 @@ else
             <div class="tags">
                 @foreach (var tag in d.Tags)
                 {
-                    <form method="post" asp-page-handler="RemoveTag" asp-route-tab="@Model.Tab" class="tag" data-ask="Tag „@tag“ entfernen?">
-                        <span>@tag</span>
-                        @if (Model.CanEdit)
-                        {
-                            <input type="hidden" name="tag" value="@tag" />
-                            <button type="submit" title="Tag entfernen" aria-label="Tag @tag entfernen">×</button>
-                        }
+                    if (!Model.CanEdit) { <span class="tag tag-chip" data-tag-name="@tag">@tag</span> continue; }
+                    <form method="post" asp-page-handler="RemoveTag" asp-route-tab="@Model.Tab" data-ask="Tag „@tag“ entfernen?">
+                        <input type="hidden" name="tag" value="@tag" />
+                        <button type="button" class="tag tag-chip" data-tag-menu data-tag-name="@tag" aria-haspopup="dialog" aria-expanded="false">@tag</button>
                     </form>
                 }
             </div>

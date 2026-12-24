@@ -44,7 +44,13 @@ public static class RegistryActions
     }
 
     /// <summary>Öffnet den Schlüssel für <paramref name="action"/>. HKEY_CURRENT_USER meint den Benutzer mit der SID <paramref name="user"/>; ohne Angabe (Server bis 0.68.3) ist es SYSTEM.</summary>
-    private static T With<T>(string path, string? user, bool writable, Func<RegistryKey, string, T> action)
+    internal static T With<T>(string path, string? user, bool writable, Func<RegistryKey, string, T> action)
+    {
+        try { return Open(path, user, writable, action); }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException) { throw new UnauthorizedAccessException(Reason(ex), ex); }
+    }
+
+    private static T Open<T>(string path, string? user, bool writable, Func<RegistryKey, string, T> action)
     {
         var split = Split(path) ?? throw new ArgumentException("Unbekannter Hauptschlüssel. Erlaubt: HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER, HKEY_USERS, HKEY_CLASSES_ROOT, HKEY_CURRENT_CONFIG.");
         var normalized = split.SubPath.Length == 0 ? split.HiveName : $"{split.HiveName}\\{split.SubPath}";
@@ -55,6 +61,29 @@ public static class RegistryActions
         using var opened = root.OpenSubKey(split.SubPath, writable) ?? throw NotFound();
         return action(opened, normalized);
     }
+
+    /// <summary>Hauptschlüssel und was direkt darunter liegt, ist für Windows eine eigene Datei. Löschen oder Umbenennen machte das Gerät unbrauchbar.</summary>
+    /// <returns>Warum es nicht geht oder null.</returns>
+    public static string? Fixed(string path, string? user)
+    {
+        if (Split(path) is not { } split) return "Unbekannter Hauptschlüssel.";
+        if (split.SubPath.Length == 0) return "Hauptschlüssel lassen sich weder löschen noch umbenennen.";
+        var direct = !split.SubPath.Contains('\\');
+        if (direct && split.Hive is RegistryHive.LocalMachine or RegistryHive.Users) return $"„{split.SubPath}“ gehört fest zu Windows, ohne diesen Schlüssel startet das Gerät oder der Benutzer nicht mehr. Bitte nur Schlüssel darunter ändern.";
+        if (split.Hive == RegistryHive.CurrentUser && (split.SubPath.Equals("Software", StringComparison.OrdinalIgnoreCase) || !string.IsNullOrEmpty(user) && UserHives.Locate(split.SubPath) is (true, "")))
+            return "Diesen Schlüssel verwaltet Windows selbst. Lösche die Unterschlüssel einzeln.";
+        return null;
+    }
+
+    public static string? KeyNameError(string name)
+        => name.Length == 0 ? "Bitte einen Namen eingeben." : name.Length > 255 ? "Der Name ist länger als 255 Zeichen." : name.Contains('\\') || name.Any(char.IsControl) ? "Im Namen darf kein \\ stehen." : null;
+
+    /// <summary>Grund in Worten. Ohne Text käme bei verweigertem Zugriff nur ein englischer Satz an.</summary>
+    internal static string Reason(Exception ex) => ex switch
+    {
+        UnauthorizedAccessException or System.Security.SecurityException => "Windows verweigert den Zugriff, auch für SYSTEM. Der Schlüssel gehört meist TrustedInstaller oder einem Schutzprogramm.",
+        _ => ex.Message,
+    };
 
     private static ArgumentException NotFound() => new("Schlüssel nicht gefunden.");
 
@@ -169,6 +198,8 @@ public static class RegistryActions
         var (value, kind) = Parse(args.GetValueOrDefault("type") ?? "REG_SZ", args.GetValueOrDefault("data") ?? "");
         return With(args.GetValueOrDefault("path") ?? "", args.GetValueOrDefault("user"), writable: true, (key, normalized) =>
         {
+            // „new“ schickt der Dialog für einen neuen Wert: Dann darf er keinen vorhandenen überschreiben.
+            if (args.ContainsKey("new") && key.GetValueNames().Contains(name, StringComparer.OrdinalIgnoreCase)) return new AgentActionResult(false, $"Einen Wert „{(name.Length == 0 ? "(Standard)" : name)}“ gibt es hier schon.");
             key.SetValue(name, value, kind);
             return new AgentActionResult(true, $"{(name.Length == 0 ? "(Standard)" : name)} in {normalized} gespeichert.");
         });
@@ -184,10 +215,8 @@ public static class RegistryActions
                 key.DeleteValue(name, throwOnMissingValue: true);
                 return new AgentActionResult(true, $"Wert {(name.Length == 0 ? "(Standard)" : name)} in {normalized} gelöscht.");
             });
-        var split = Split(path) ?? throw new ArgumentException("Unbekannter Hauptschlüssel.");
-        if (split.SubPath.Length == 0) return new AgentActionResult(false, "Hauptschlüssel lassen sich nicht löschen.");
-        if (split.Hive == RegistryHive.CurrentUser && !string.IsNullOrEmpty(user) && UserHives.Locate(split.SubPath) is (true, ""))
-            return new AgentActionResult(false, "Diesen Schlüssel verwaltet Windows selbst. Lösche die Unterschlüssel einzeln.");
+        if (Fixed(path, user) is { } no) return new AgentActionResult(false, no);
+        var split = Split(path)!.Value;
         var parentPath = split.SubPath.Contains('\\') ? split.SubPath[..split.SubPath.LastIndexOf('\\')] : "";
         var leaf = split.SubPath[(split.SubPath.LastIndexOf('\\') + 1)..];
         return With(parentPath.Length == 0 ? split.HiveName : $"{split.HiveName}\\{parentPath}", user, writable: true, (parent, _) =>
@@ -200,9 +229,10 @@ public static class RegistryActions
     public static AgentActionResult CreateKey(IReadOnlyDictionary<string, string> args)
     {
         var name = (args.GetValueOrDefault("name") ?? "").Trim();
-        if (name.Length == 0 || name.Length > 255 || name.Contains('\\')) return new AgentActionResult(false, "Ungültiger Schlüsselname.");
+        if (KeyNameError(name) is { } wrong) return new AgentActionResult(false, wrong);
         return With(args.GetValueOrDefault("path") ?? "", args.GetValueOrDefault("user"), writable: true, (key, normalized) =>
         {
+            if (key.GetSubKeyNames().Contains(name, StringComparer.OrdinalIgnoreCase)) return new AgentActionResult(false, $"Einen Schlüssel „{name}“ gibt es hier schon.");
             using var created = key.CreateSubKey(name, writable: false);
             return new AgentActionResult(true, $"Schlüssel {normalized}\\{name} angelegt.");
         });

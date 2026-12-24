@@ -152,12 +152,12 @@ public class CustomFieldTests
     }
 
     [Fact]
-    public void Tags_vererben_nur_was_es_auch_gibt()
+    public void Tags_gelten_hier_vererbt_oder_nur_vererbt()
     {
         var (tags, passing) = TagBox.Parse("Wartung, Intern, wartung", "WARTUNG, Fremd");
         Assert.Equal(["Wartung", "Intern"], tags);
-        Assert.Equal(["Wartung"], passing);
-        Assert.Equal("Tags: Wartung (vererbt), Intern", TagBox.Describe(tags, passing));
+        Assert.Equal(["Wartung", "Fremd"], passing);
+        Assert.Equal("Tags: Wartung (vererbt), Intern, Fremd (nur vererbt)", TagBox.Describe(tags, passing));
         Assert.Equal("Tags: –", TagBox.Describe([], []));
         Assert.Equal(["a", "B"], TagInheritance.Join(["a"], null, ["A", "B"]));
         var site = new InheritedTag("Lager", "site", Guid.Empty, "Zentrale");

@@ -126,6 +126,9 @@ public class OwnerRuleTests
         public bool DomainController { get; init; }
         public IReadOnlyList<LocalGroupDto> Read() => [Group([.. Members])];
         public GroupMemberDto? Resolve(GroupEntry entry) => new[] { Erika, Mine with { Enabled = true } }.FirstOrDefault(m => GroupPolicy.Matches(entry, m));
+        public string? Create(string name, string comment) => throw new NotSupportedException();
+        public string? Edit(string oldName, string name, string comment) => throw new NotSupportedException();
+        public string? Delete(string name) => throw new NotSupportedException();
         public string? Change(string group, string sid, bool add)
         {
             Log.Add((add ? "+" : "-") + sid);

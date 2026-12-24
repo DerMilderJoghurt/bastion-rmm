@@ -118,8 +118,9 @@ public sealed class AssignmentStore(BastionDbContext db, AssignmentActions actio
         var exceptions = await CleanAsync(input.Exceptions, by, ct, coming);
         if (exceptions.Any(e => e.Kind == "rule" && e.Id == id)) return (null, "Eine Zuweisung kann nicht ihre eigene Ausnahme sein.");
         if (await RingAsync(id, rules, exceptions, ct) is { } ring) return (null, ring);
-        var tags = (input.Tags ?? []).Select(x => Validation.Clean(x, 40)).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(30).ToList();
-        var passing = tags.Where(t => input.InheritedTags?.Contains(t, StringComparer.OrdinalIgnoreCase) == true).ToList();
+        List<string> CleanTags(IEnumerable<string>? list) => (list ?? []).Select(x => Validation.Clean(x, 40)).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(30).ToList();
+        var tags = CleanTags(input.Tags);
+        List<string> passing = [.. TagBox.Match(tags, CleanTags(input.InheritedTags))];
         return (new(name, input.Priority, input.Type is { } t && AssignmentFilter.Types.ContainsKey(t) ? t : "all", input.Active, input.AllCustomers, customers, sites, rules, other, exceptions, tags, input.SkipGlobals, passing), null);
     }
 
@@ -164,7 +165,7 @@ public sealed class AssignmentStore(BastionDbContext db, AssignmentActions actio
         new AssignmentBranches([.. (state.Rules ?? []).Select(r => new AssignmentBranch(r.Id, r.Name, r.Filter ?? FilterNode.EmptyGroup(), r.Off, r.Until))], state.Else?.Id).Store(rule);
         rule.ExceptionsJson = AssignmentException.Serialize(state.Exceptions ?? []);
         rule.Tags = [.. state.Tags ?? []];
-        rule.InheritedTags = [.. (state.InheritedTags ?? []).Where(rule.Tags.Contains)];
+        rule.InheritedTags = [.. state.InheritedTags ?? []];
         rule.SkipGlobals = state.SkipGlobals;
         return rule;
     }

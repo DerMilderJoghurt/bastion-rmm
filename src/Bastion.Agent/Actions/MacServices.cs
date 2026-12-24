@@ -51,12 +51,14 @@ public static partial class MacServices
             var pid = loaded.GetValueOrDefault(j.Label);
             var off = disabled.TryGetValue(j.Label, out var d) ? d : j.DisabledInFile;
             return new ServiceDto(j.Label, j.Program is null ? j.Label : j.Program.Split('/').Last(), pid > 0 ? "running" : "stopped",
-                off ? "disabled" : j.Auto ? "auto" : "manual", pid, j.Program);
+                off ? "disabled" : j.Auto ? "auto" : "manual", pid, j.Program, ServiceRemoval.LockedFile(j.Path) is null ? true : null);
         }).OrderBy(s => s.Name.StartsWith("com.apple.", StringComparison.Ordinal)).ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToList();
 
     private static List<Job> Jobs()
         => Folders.Where(Directory.Exists).SelectMany(f => Directory.EnumerateFiles(f, "*.plist"))
             .Select(f => FromPlist(f, PropertyList.ReadFile(f))).OfType<Job>().ToList();
+
+    internal static Job? Find(string label) => Jobs().FirstOrDefault(j => j.Label == label);
 
     public static List<ServiceDto> List()
         => Build(Jobs(), ParseList(ServiceActions.Run(Launchctl, "list")), ParseDisabled(ServiceActions.Run(Launchctl, "print-disabled system")));

@@ -8,6 +8,7 @@
         hours: [[1, 'Stunden', 'Stunde'], [24, 'Tage', 'Tag']],
         days: [[1, 'Tage', 'Tag'], [7, 'Wochen', 'Woche'], [365, 'Jahre', 'Jahr']],
         chars: [[1, 'Zeichen', 'Zeichen']],
+        values: [[1, 'Werte', 'Wert']],
     };
     const known = new WeakSet();
 

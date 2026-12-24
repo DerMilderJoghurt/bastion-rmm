@@ -77,6 +77,6 @@ public sealed class ChatModel(BastionDbContext db, ChatRules rules, ChatService 
     }
 
     internal static string Describe(ChatRule r)
-        => !r.Enabled ? "aus" : $"ein, Benutzer schreiben selbst: {Yes(r.SelfWrite)}, Terminalserver: {Yes(r.Terminals)}, Name des Technikers: {Yes(r.ShowName)}, Firma: {(r.Provider.Length > 0 ? r.Provider : "Support")}, Aufbewahrung: {LogRetention.Text(r.Days)}, automatische Antwort: {(r.Reply.Length > 0 ? $"ein ({ChatRule.ReplyText(r.ReplyMinutes)})" : "aus")}, Dateien von Benutzern: {Yes(r.UserFiles)}, höchstens {r.FileMb} MB";
+        => !r.Enabled ? "aus" : $"ein, Benutzer schreiben selbst: {Yes(r.SelfWrite)}, Terminalserver: {Yes(r.Terminals)}, Name des Technikers: {Yes(r.ShowName)}, Firma: {(r.Provider.Length > 0 ? r.Provider : "Support")}, Aufbewahrung: {LogRetention.Text(r.Days)}, automatische Antwort: {(r.Reply.Length > 0 ? $"ein ({ChatRule.ReplyText(r.ReplyMinutes)})" : "aus")}, Rückmeldung bei „Erledigt“: {Yes(r.DoneNotice)}, Dateien von Benutzern: {Yes(r.UserFiles)}, höchstens {r.FileMb} MB";
     private static string Yes(bool b) => b ? "ja" : "nein";
 }

@@ -63,7 +63,7 @@ public sealed partial class IndexModel
             };
         }
 
-        public IReadOnlyDictionary<string, string> Values(AgentEntity a, Guid? customerId, bool online = false)
+        public IReadOnlyDictionary<string, string> Values(AgentEntity a, Guid? customerId, bool online = false, string? provider = null)
         {
             var x = new Dictionary<string, string>();
             void Put(string key, string? value) { if (!string.IsNullOrWhiteSpace(value)) x[key] = value.Trim(); }
@@ -81,6 +81,7 @@ public sealed partial class IndexModel
             if (a.TotalMemoryBytes > 0) x["ram"] = a.TotalMemoryBytes.ToString(CultureInfo.InvariantCulture);
             Put("mac", FirstMac(a.NetworkJson));
             Put("domain", a.Domain);
+            Put("provider", provider);
             Date("created", a.CreatedUtc);
             Date("boot", a.BootTimeUtc);
             Date("schedRestart", a.ScheduledRestartUtc);

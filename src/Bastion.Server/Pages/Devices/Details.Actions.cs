@@ -26,19 +26,28 @@ public sealed partial class DetailsModel
     public bool CanEditFiles { get; private set; }
 
     /// <summary>Öffnet den Dateibrowser im eigenen Fenster (ohne „Dateien bearbeiten“ nur lesend).</summary>
-    public async Task<IActionResult> OnPostFilesAsync(Guid id, CancellationToken ct)
+    /// <param name="account">Angemeldeter Benutzer, mit dessen Rechten er läuft (nur Windows). Leer = Dienst.</param>
+    public async Task<IActionResult> OnPostFilesAsync(Guid id, string? account, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.FilesView, track: false, ct);
         if (agent is null) return denied!;
+        account = account?.Trim() is { Length: > 0 and <= 256 } name ? name : null;
+        if (account is not null)
+        {
+            if (!(await userAccess.GetAsync(ct)).Has(Permissions.FilesSession, agent.Site?.CustomerId)) return Forbid();
+            if (!FilesModel.HasSessions(agent)) return BadRequest();
+        }
+        var details = account is null ? "" : $"als {account}";
         if (!tracker.IsConnected(id))
         {
-            await audit.WriteAsync("files.start", agent, ct: ct, error: "Das Gerät ist offline.");
-            return Shared.OfflineView.Result(this, "Dateibrowser", agent.Hostname, id, Url.Page("Details", "Files", new { id })!);
+            await audit.WriteAsync("files.start", agent, details, ct, "Das Gerät ist offline.");
+            return Shared.OfflineView.Result(this, "Dateibrowser", agent.Hostname, id, Url.Page("Details", "Files", new { id })!, ("account", account));
         }
         var readOnly = !(await userAccess.GetAsync(ct)).Has(Permissions.FilesEdit, agent.Site?.CustomerId);
-        var session = remoteSessions.Create(id, CurrentUser, userAccess.UserId, readOnly, RemoteChannelKinds.Files, agent.Hostname);
-        await hub.Clients.Group(AgentHub.GroupFor(id)).StartChannel(new RemoteChannelRequest(session.Id, RemoteChannelKinds.Files, CurrentUser));
-        await audit.WriteAsync("files.start", agent, readOnly ? "nur lesen" : "", ct);
+        var option = account is null ? null : RemoteFilesProtocol.UserOption(account);
+        var session = remoteSessions.Create(id, CurrentUser, userAccess.UserId, readOnly, RemoteChannelKinds.Files, agent.Hostname, option);
+        await hub.Clients.Group(AgentHub.GroupFor(id)).StartChannel(new RemoteChannelRequest(session.Id, RemoteChannelKinds.Files, CurrentUser, option));
+        await audit.WriteAsync("files.start", agent, string.Join(", ", new[] { details, readOnly ? "nur lesen" : "" }.Where(d => d.Length > 0)), ct);
         return RedirectToPage("Files", new { id, session = session.Id });
     }
     public IReadOnlyList<NetworkAdapterDto> Network { get; private set; } = [];

@@ -4,12 +4,12 @@ Eigenes Remote Monitoring & Management: ein .NET-Agent für Windows, Linux und m
 
 *Self-hosted remote monitoring and management: a .NET agent for Windows, Linux and macOS and a server that runs as two Docker containers. The user interface is in German. Release notes are available in [English](CHANGELOG.en.md).*
 
-- Geräte, Kunden, Standorte und Inventar (Hardware, Software, Dienste, Rollen, Netzwerk) mit Suche, Filtern in jeder Tabelle, Zuweisungen und eigenen Feldern
+- Geräte, Kunden, Standorte und Inventar (Hardware, Software, Dienste, Netzwerk, Benutzerprofile, Serverrollen, Datensicherung und mehr) mit Suche über alles, Filtern in jeder Tabelle, Zuweisungen und eigenen Feldern
 - Weltkarte und Topologie aus den Angaben der Agents, Aufträge für Offline-Geräte vormerken
 - Fernwartung im Browser (Windows, Linux mit Desktop, Mac), auf Wunsch mit Abfrage beim Benutzer, Shell, Dateibrowser, Ereignisanzeige, Registrierung, SSH, RDP und VPN zu Geräten und ihrem Netz, Netzwerkscan
 - Netzwerkgeräte ohne Agent wie Switches, NAS und Drucker über Ping, SNMP (auch mit eigenen MIBs) und TR-064, überwacht von einem Gerät mit Agent
 - RustDesk als zweite Fernwartung, mit eigenem Server, wahlweise mit Abfrage beim Benutzer oder unbeaufsichtigt
-- System- und Software-Updates, Dienste, BitLocker, Hyper-V, Terminalserver
+- System- und Software-Updates, Dienste, Freigaben, Drucker, Energie, BitLocker, Hyper-V, Terminalserver
 - Schwachstellen (CVEs) erkennen und beheben, mit Prüfung am Gerät
 - Benutzer, Rollen, Rechte je Kunde, Zwei-Faktor-Anmeldung und ein Protokoll über alles
 
@@ -89,7 +89,7 @@ Unter Einstellungen → „Fernwartung“ steht, was der Benutzer von einer Verb
 - **Zugriff**: „Unbeaufsichtigt“ (Standard) verbindet sofort. Bei „Mit Abfrage“ nimmt der Benutzer am Gerät an oder lehnt ab. Antwortet er nicht, wird nach der Wartezeit (Standard 30 Sekunden) abgelehnt oder verbunden. Ist niemand angemeldet, verbindet Bastion ohne Abfrage, das lässt sich abschalten.
 - **Meldung**: Unten rechts, auf dem Mac oben rechts, steht, wer seit wann und wie lange verbunden ist, mit einem Knopf zum Beenden. Der Benutzer kann sie einklappen, abschalten lässt sie sich nur in Bastion.
 - Regeln gibt es global, je Kunde, je Standort, je Gerät (Menü „…“) und über Zuweisungen. Die genauere gewinnt: Gerät, Zuweisung, Standort, Kunde, global.
-- Das alles ist unabhängig von RustDesk. Mit „Zugriff wie bei RustDesk“ übernimmt Bastion dessen Einstellung.
+- Das alles ist unabhängig von RustDesk. Mit „Zugriff wie bei der Fernwartung“ (Einstellungen → „RustDesk“) übernimmt RustDesk die Angaben von hier.
 
 Der Server gibt nur die Regel vor, durchgesetzt wird sie vom Agent-Dienst: Vor der Zustimmung startet er keine Übertragung (`src/Bastion.Agent/Interface/RemoteVisitors.cs`). Ältere Agents können nicht fragen, mit „Mit Abfrage“ lehnt der Server die Verbindung zu ihnen deshalb ab. Jede Antwort steht im Activity Feed.
 
@@ -219,7 +219,11 @@ Ab Agent 0.75.0 zeigt Bastion Connect (`message.go`) die Nachricht in der Sitzun
 
 ### Inventar
 
-Die Seite „Inventar“ zeigt das gespeicherte Inventar über alle Kunden. Programme, Dienste und Rollen gruppiert und blättert die Datenbank (`Infrastructure/InfraGroups.cs`), Hardware, BitLocker und Netzwerk haben eine Zeile je Gerät (`Infrastructure/InfraDevices.cs`). Ein neuer Bereich ist ein Eintrag in `Infrastructure/InfraSection.cs`.
+Die Seite „Inventar“ zeigt das gespeicherte Inventar über alle Kunden. Programme, Dienste und Rollen gruppiert und blättert die Datenbank (`Infrastructure/InfraGroups.cs`), Hardware, BitLocker und Netzwerk haben eine Zeile je Gerät (`Infrastructure/InfraDevices.cs`). Ein neuer Bereich ist ein Eintrag in `SystemAreas` (`Bastion.Shared/Contracts/SystemAreas.cs`), der Agent meldet dazu die Zeilen. Reiter „System“, Inventar, Einzelheiten, Suche und Export bauen sich daraus. Bereiche mit eigener Form stehen in `Infrastructure/InfraSection.cs`.
+
+**Datensicherung** (ab Agent 0.79.0, `Contracts/Backup.cs`, im Agent `Actions/BackupActions.cs`): Veeam Backup & Replication liest der Agent über das PowerShell-Modul von Veeam, ab Version 13 braucht das PowerShell 7 auf dem Server. Der Agent läuft als SYSTEM. Dieses Konto braucht in Veeam unter „Users and Roles“ die Rolle „Veeam Backup Administrator“. Zugangsdaten speichert Bastion dafür keine. Reicht der Zugriff nicht, steht der Grund am Gerät.
+
+Die Rechte zum Ändern und Löschen am Gerät (Freigaben, Drucker, Profile, Energie, Standardprogramme, Datensicherung starten) enthält nach dem Update nur der Vollzugriff.
 
 Spalten, ihre Reihenfolge und Breite speichert Bastion je Benutzer (`Recent/ColumnLayout.cs`, `wwwroot/js/colwidth.js`). In allen übrigen Tabellen erledigt das `wwwroot/js/columns.js`: Eine Tabelle bekommt dafür nur einen Namen (`data-cols="name"`), gespeichert wird in `Recent/TableLayouts.cs`. Ein Test prüft, dass jede Tabelle einen Namen hat oder mit `data-cols="off"` ausdrücklich ausgenommen ist.
 

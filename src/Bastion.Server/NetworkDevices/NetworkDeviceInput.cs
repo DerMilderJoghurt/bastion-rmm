@@ -36,6 +36,8 @@ public sealed partial class NetworkDeviceInput
     public string? Tr064Password { get; set; }
     public bool AutoRefresh { get; set; }
     public int? RefreshMinutes { get; set; }
+    public int? SnmpWalkMax { get; set; }
+    public bool SnmpWalkVendor { get; set; }
 
     [GeneratedRegex(@"^(?=.{1,253}$)[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?)*\.?$", RegexOptions.IgnoreCase)]
     private static partial Regex HostName();
@@ -75,6 +77,7 @@ public sealed partial class NetworkDeviceInput
             else if (level != SnmpOptions.NoAuth && (auth?.Length ?? 0) < MinPassword) return $"Das Passwort für die Anmeldung braucht bei SNMP v3 mindestens {MinPassword} Zeichen.";
             else if (level == SnmpOptions.AuthPriv && (privacy?.Length ?? 0) < MinPassword) return $"Das Passwort für die Verschlüsselung braucht bei SNMP v3 mindestens {MinPassword} Zeichen.";
             if (AutoRefresh && (RefreshMinutes ?? DefaultRefresh) is < MinRefresh or > MaxRefresh) return $"Das Intervall muss zwischen {MinRefresh} und {MaxRefresh} Minuten liegen.";
+            if ((SnmpWalkMax ?? SnmpTypes.DefaultCount) is < SnmpTypes.MinCount or > SnmpTypes.MaxCount) return $"Die Walk-Grenze muss zwischen {Numbers.De(SnmpTypes.MinCount)} und {Numbers.De(SnmpTypes.MaxCount)} Werten liegen.";
         }
         if (new[] { community, auth, privacy, router }.Any(x => x?.Length > 256)) return "Kennwörter dürfen höchstens 256 Zeichen lang sein.";
 
@@ -92,6 +95,7 @@ public sealed partial class NetworkDeviceInput
         d.SnmpPrivacy = SnmpOptions.PrivacyMethods.Contains(SnmpPrivacy) ? SnmpPrivacy! : SnmpOptions.PrivacyMethods[0];
         d.Tr064User = Validation.Clean(Tr064User, 64);
         (d.AutoRefresh, d.RefreshMinutes) = (AutoRefresh, Math.Clamp(RefreshMinutes ?? DefaultRefresh, MinRefresh, MaxRefresh));
+        (d.SnmpWalkMax, d.SnmpWalkVendor) = (Math.Clamp(SnmpWalkMax ?? SnmpTypes.DefaultCount, SnmpTypes.MinCount, SnmpTypes.MaxCount), SnmpWalkVendor);
         // Nach einer Änderung gleich neu lesen.
         (d.Problem, d.RefreshedUtc) = (null, null);
         // Was nicht mehr gebraucht wird, bleibt auch nicht gespeichert.

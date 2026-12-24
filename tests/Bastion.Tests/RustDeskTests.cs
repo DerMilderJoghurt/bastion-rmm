@@ -344,7 +344,7 @@ public class RustDeskTests : IDisposable
     [Fact]
     public void Install_and_remove_are_requests()
     {
-        var service = new RustDeskService(new EphemeralDataProtectionProvider(), new AgentConnectionTracker(), null!, new());
+        var service = new RustDeskService(new EphemeralDataProtectionProvider(), new AgentConnectionTracker(), null!, new(), null!);
         var agent = new AgentEntity { OsPlatform = "windows", Architecture = "x64", AgentVersion = "0.58.0", Site = new() { Customer = new() { RustDeskJson = new RustDeskRule { Enabled = true, Official = true }.ToJson() } } };
         var row = new RustDeskDeviceEntity { Secret = "x" };
         Assert.Null(service.InstallProblem(agent, null));
@@ -374,7 +374,7 @@ public class RustDeskTests : IDisposable
     [Fact]
     public void Passwords_are_encrypted_per_device()
     {
-        var service = new RustDeskService(new EphemeralDataProtectionProvider(), new AgentConnectionTracker(), null!, new());
+        var service = new RustDeskService(new EphemeralDataProtectionProvider(), new AgentConnectionTracker(), null!, new(), null!);
         var row = new RustDeskDeviceEntity { AgentId = Guid.NewGuid() };
         service.SetExistingPassword(row, "geheim");
         Assert.DoesNotContain("geheim", row.ExistingSecret);

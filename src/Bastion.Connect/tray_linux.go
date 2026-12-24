@@ -128,6 +128,9 @@ func tray(open bool) int {
 	t.watcher = newWatcher(dialStatus, t.change)
 	t.menu = trayMenu(nil)
 	t.panel = newLinuxPanel(t.watcher, open, t.redraw)
+	if t.panel != nil {
+		t.panel.tell = func(title, text string) { t.tell(title, text, "Agent-Fenster öffnen") }
+	}
 	if t.export() != nil {
 		return 1
 	}
@@ -308,6 +311,10 @@ func (t *linuxTray) present(list []OpenVPN, menu []MenuItem, title, text string)
 }
 
 func (t *linuxTray) notify(s OpenVPN) {
+	t.tell("VPN verbunden", connectedText(s), "Verbindungen anzeigen")
+}
+
+func (t *linuxTray) tell(title, text, button string) {
 	var id uint32
 	img := logoImage(64)
 	image := struct {
@@ -317,8 +324,8 @@ func (t *linuxTray) notify(s OpenVPN) {
 		Data                  []byte
 	}{64, 64, 64 * 4, true, 8, 4, img.Pix}
 	hints := map[string]dbus.Variant{"image-data": dbus.MakeVariant(image), "desktop-entry": dbus.MakeVariant("bastion-connect")}
-	call := t.conn.Object(notifyName, notifyPath).Call(notifyName+".Notify", 0, appName, uint32(0), "", "VPN verbunden", connectedText(s),
-		[]string{"default", "Verbindungen anzeigen"}, hints, int32(-1))
+	call := t.conn.Object(notifyName, notifyPath).Call(notifyName+".Notify", 0, appName, uint32(0), "", title, text,
+		[]string{"default", button}, hints, int32(-1))
 	if call.Store(&id) == nil {
 		t.mu.Lock()
 		t.notes[id] = true
@@ -433,7 +440,7 @@ func itemProperties(i MenuItem) map[string]dbus.Variant {
 	if i.ID == 0 {
 		return map[string]dbus.Variant{"type": dbus.MakeVariant("separator")}
 	}
-	p := map[string]dbus.Variant{"label": dbus.MakeVariant(menuLabel(i.Label)), "enabled": dbus.MakeVariant(!i.Disabled), "visible": dbus.MakeVariant(true)}
+	p := map[string]dbus.Variant{"label": dbus.MakeVariant(menuLabel(i.text())), "enabled": dbus.MakeVariant(!i.Disabled), "visible": dbus.MakeVariant(true)}
 	if len(i.Children) > 0 {
 		p["children-display"] = dbus.MakeVariant("submenu")
 	}
@@ -525,6 +532,13 @@ func (m menuMethods) GetProperty(id int32, name string) (dbus.Variant, *dbus.Err
 }
 
 func (m menuMethods) Event(id int32, event string, data dbus.Variant, timestamp uint32) *dbus.Error {
+	if event == "clicked" && id == menuInventory && m.t.offered() {
+		m.t.panel.post(func() {
+			m.t.panel.takeInventory()
+			m.t.redraw()
+		})
+		return nil
+	}
 	if event == "clicked" {
 		go menuClick(int(id), m.t.watcher, m.t.jump, m.t.copy)
 	}

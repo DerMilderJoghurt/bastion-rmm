@@ -38,6 +38,14 @@ public sealed class SnmpReading
     public int Named => _values.Count(v => IsNamed(v.Oid));
     private bool IsNamed(string oid) => _index.Find(oid).Node is { Kind: MibKind.Scalar or MibKind.Column };
 
+    /// <summary>Wie viele Werte jedes Modul benennt. So zeigt die Geräteseite nur die MIBs, die hier etwas bringen.</summary>
+    public IReadOnlyDictionary<string, int> PerModule => _modules ??= _values.Select(v => _index.Find(v.Oid).Node).Where(n => n is { Kind: MibKind.Scalar or MibKind.Column, Module: not null })
+        .GroupBy(n => n!.Module!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+    private IReadOnlyDictionary<string, int>? _modules;
+
+    /// <summary>So, wie das Gerät sie gemeldet hat, nur mit Namen dazu.</summary>
+    public IEnumerable<object> Raw() => _values.Select(v => (object)new { oid = v.Oid, name = Row(v).Name is { Length: > 0 } name ? name : null, type = v.Type, value = v.Value });
+
     // ---- Speichern ----
     public static byte[] Pack(IReadOnlyList<SnmpValueDto> values)
     {

@@ -38,8 +38,15 @@
         <label class="field">Zugriff auf dieses Gerät
             <select name="access">
                 <option value="" selected="@(rd.Own is null)">Wie beim Kunden bzw. global (@RustDeskRule.Label(rd.Inherited))</option>
-                <option value="ask" selected="@(rd.Own == "ask")">Mit Abfrage: Jemand am Gerät muss zustimmen</option>
-                <option value="unattended" selected="@(rd.Own == "unattended")">Unbeaufsichtigt: Zugriff jederzeit ohne Rückfrage</option>
+                @if (rd.Remote is { } fromRemote)
+                {
+                    <option value="@(rd.Own == "unattended" ? "unattended" : "ask")" selected="@(rd.Own is "ask" or "unattended")">An, Zugriff wie bei der Fernwartung (@RustDeskRule.Label(fromRemote))</option>
+                }
+                else
+                {
+                    <option value="ask" selected="@(rd.Own == "ask")">Mit Abfrage: Jemand am Gerät muss zustimmen</option>
+                    <option value="unattended" selected="@(rd.Own == "unattended")">Unbeaufsichtigt: Zugriff jederzeit ohne Rückfrage</option>
+                }
                 <option value="off" selected="@(rd.Own == "off")">Aus: keine Verbindung über Bastion, RustDesk bleibt installiert</option>
             </select></label>
         <p class="muted fine">Gilt auch, wenn RustDesk hier noch nicht installiert ist. Installieren und deinstallieren kannst du es im Menü „…“.</p>

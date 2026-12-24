@@ -61,6 +61,23 @@ public sealed class RemoteChannelHost(
                     await new ShellChannel(channel, request.Option, loggers.CreateLogger<ShellChannel>()).RunAsync(stoppingToken);
                     break;
                 case RemoteChannelKinds.Files:
+                    if (RemoteFilesProtocol.AccountOf(request.Option) is { } account)
+                    {
+                        UserFiles? user = null;
+                        var problem = "Dateien in der Sitzung eines Benutzers gibt es nur unter Windows.";
+                        try { if (OperatingSystem.IsWindows()) user = UserFiles.Open(account); } catch (InvalidOperationException ex) { problem = ex.Message; }
+                        if (user is null || !OperatingSystem.IsWindows())
+                        {
+                            // Der Grund kommt als Antwort im Browser an, sonst stünde dort nur „Verbindung beendet“.
+                            _logger.LogWarning("Dateibrowser {Session} als {Account}: {Problem}", request.SessionId, account, problem);
+                            await new FilesChannel(channel, loggers.CreateLogger<FilesChannel>(), problem: problem).RunAsync(stoppingToken);
+                            break;
+                        }
+                        using var own = user;
+                        _logger.LogInformation("Dateibrowser {Session} läuft mit den Rechten von {Account}", request.SessionId, user.Account);
+                        await user.RunAsync(ct => new FilesChannel(channel, new ServiceLogger<FilesChannel>(loggers.CreateLogger<FilesChannel>()), user).RunAsync(ct), stoppingToken);
+                        break;
+                    }
                     await new FilesChannel(channel, loggers.CreateLogger<FilesChannel>()).RunAsync(stoppingToken);
                     break;
                 case RemoteChannelKinds.Tunnel:

@@ -1,4 +1,5 @@
 @model Bastion.Server.RustDesk.RustDeskRule
+@{ var same = ViewData["SameAsRemote"] is true; }
 <label class="ui-switch"><span><strong>RustDesk benutzen</strong><span class="muted fine">Das Einschalten installiert noch nichts. RustDesk kommt erst auf ein Gerät, wenn du es dort im Menü „…“ installierst, oder für mehrere über „Ausführen“ in der Geräteliste. Beim Ausschalten wird es überall entfernt, wo Bastion es installiert hat.</span></span>
     <span class="asg-switch"><input type="checkbox" role="switch" name="enabled" value="true" checked="@Model.Enabled" data-rd-enabled /><span class="asg-switch-track"></span></span></label>
 <div data-rd-rest>
@@ -14,15 +15,21 @@
             <button type="button" class="icon-button" data-secret-copy aria-label="Schlüssel kopieren" data-tip="Schlüssel kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a1 1 0 0 1 1-1h9" /></svg></button></span></label>
     </div>
     <h3 class="ui-areas-title">Zugriff</h3>
+    @if (ViewData["Switch"] is true)
+    {
+        <label class="ui-switch"><span><strong>Zugriff wie bei der Fernwartung</strong><span class="muted fine">„Mit Abfrage“ oder „Unbeaufsichtigt“ kommt dann überall aus <a href="/settings/remote">Einstellungen → „Fernwartung“</a>, auch je Kunde, Standort, Gerät und Zuweisung. Fragen und Wartezeit bestimmt weiter RustDesk selbst.</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="sameAsRemote" value="true" checked="@same" data-rd-sync /><span class="asg-switch-track"></span></span></label>
+    }
     <div class="form-row">
-        <label class="field">Auf Workstations und Macs<select name="access">
+        <label class="field">Auf Workstations und Macs<select name="access" disabled="@same" data-rd-synced>
             <option value="ask" selected="@(Model.Access == "ask")">Mit Abfrage</option>
             <option value="unattended" selected="@(Model.Access == "unattended")">Unbeaufsichtigt</option>
         </select></label>
-        <label class="field">Auf Servern<select name="serverAccess">
+        <label class="field">Auf Servern<select name="serverAccess" disabled="@same" data-rd-synced>
             <option value="ask" selected="@(Model.ServerAccess == "ask")">Mit Abfrage</option>
             <option value="unattended" selected="@(Model.ServerAccess == "unattended")">Unbeaufsichtigt</option>
         </select></label>
     </div>
+    <p class="muted fine" data-rd-synced-hint hidden="@(!same)">Diese beiden Angaben kommen gerade von der Fernwartung.</p>
     <p class="muted fine">Mit Abfrage: Jemand am Gerät muss jede Verbindung erlauben, ist niemand da, gibt es keinen Zugriff. Unbeaufsichtigt: Bastion hinterlegt je Gerät ein eigenes Passwort, die Verbindung steht sofort. Für ein einzelnes Gerät lässt sich das auf seiner Seite ändern.</p>
 </div>

@@ -80,7 +80,7 @@
                 <tr hidden="@(c.Scope != "customer")" data-ui-row data-scope="@c.Scope" data-id="@c.Id" data-name="@c.Name" data-search="@c.Search" data-tags="@string.Join("\n", c.Tags)" data-own="@(c.Own ? "1" : "")" data-rule="@c.Rule.ToJson()" data-from="@c.From">
                     <td class="host"><button type="button" class="link-button" data-row-link data-ui-edit>@c.Name</button>
                         @if (c.Sub.Length > 0) { <div class="muted fine">@c.Sub</div> }
-                        @if (c.Scope == "customer" && c.Tags.Length > 0) { <div class="cust-tags">@foreach (var t in c.Tags) { <span class="tag">@t</span> }</div> }</td>
+                        @if (c.Scope == "customer" && c.Tags.Length > 0) { <div class="cust-tags">@foreach (var t in c.Tags) { <span class="tag" data-tag-name="@t">@t</span> }</div> }</td>
                     <td>@if (!c.Own) { <span class="badge outline" title="@c.From">Erbt</span> } else { <span class="badge brand">Eigene Regel</span> }</td>
                     <td>@if (c.Rule.Enabled) { <span class="badge ok">An</span> } else { <span class="muted">Aus</span> }</td>
                     <td class="num"><button type="button" class="icon-button" data-ui-edit aria-label="Regel für @c.Name bearbeiten" data-tip="Bearbeiten">@Html.Raw(Ico("M4 20h4L19 9l-4-4L4 16zM14 6l4 4"))</button></td>

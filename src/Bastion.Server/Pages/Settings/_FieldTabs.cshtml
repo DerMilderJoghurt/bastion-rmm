@@ -1,0 +1,12 @@
+@model string
+@inject Bastion.Server.Users.UserAccess UserAccessService
+@using Bastion.Server.Users
+@{
+    // „Felder & Tags“ (ab 0.71.0): zwei Reiter, jeder mit seinem eigenen Recht.
+    var access = await UserAccessService.GetAsync();
+}
+<h1>Felder &amp; Tags</h1>
+<nav class="tabs">
+    @if (access.HasGlobal(Permissions.CustomFieldsManage)) { <a class="@(Model == "fields" ? "active" : "")" href="/settings">Eigene Felder</a> }
+    @if (access.HasGlobal(Permissions.TagsManage)) { <a class="@(Model == "tags" ? "active" : "")" href="/settings/tags">Tags</a> }
+</nav>

@@ -93,6 +93,7 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
         log?.Resolve(nameof(InventoryCollector));
         var bitLocker = Safe<(IReadOnlyList<BitLockerVolumeDto>? Volumes, BitLockerIssueDto? Issue)>(BitLockerCollector.Collect, default, "BitLocker");
         if (bitLocker.Issue is { Kind: BitLockerIssueDto.Error } issue) logger.LogWarning("BitLocker nicht ausgelesen: {Message}", issue.Text);
+        var snapshots = Safe<(IReadOnlyDictionary<string, string>? Found, IReadOnlyDictionary<string, string>? Failed)>(() => Snapshots(), default);
         var result = Basics() with
         {
             Drives = Safe<IReadOnlyList<DriveDto>?>(DriveCollector.Collect, null, "Laufwerke"),
@@ -102,7 +103,8 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             Hardware = Safe(HardwareCollector.Collect, null, "Hardware"),
             Users = Safe(Bastion.Agent.Actions.LocalUserActions.Collect, null, "Benutzer"),
             Roles = Safe(Bastion.Agent.Actions.RolesActions.Collect, null, "Rollen"),
-            Snapshots = Safe<IReadOnlyDictionary<string, string>?>(Snapshots, null),
+            Snapshots = snapshots.Found,
+            SnapshotErrors = snapshots.Failed,
             BitLocker = bitLocker.Volumes,
             BitLockerIssue = bitLocker.Issue,
         };
@@ -111,14 +113,26 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
     }
 
     /// <summary>Stand der Reiter, die es nur auf manchen Geräten gibt (ab 0.46.0), damit der Server sie auch offline zeigen kann.</summary>
-    private Dictionary<string, string> Snapshots()
+    private (IReadOnlyDictionary<string, string> Found, IReadOnlyDictionary<string, string> Failed) Snapshots()
     {
+        Platform.Inventory.SystemInventory.Again = kind => _again[kind] = true;
+        Platform.Inventory.SystemInventory.Fresh = (kind, json) => { if (_slow.ContainsKey(kind)) _slow[kind] = (DateTime.UtcNow, new(true, "", json)); };
+        Platform.Inventory.SystemInventory.Notice = (what, why) => logger.LogWarning("{Name} nicht abgefragt: {Message}", what, why);
+        var failed = new Dictionary<string, string>();
         var result = new Dictionary<string, string>();
         void Add(string kind, bool? present, Func<AgentActionResult?> query)
         {
             if (present != true) return;
-            var name = kind.Split('.')[0];
-            var r = Safe(query, null, name);
+            var name = AgentActions.SystemTitle(kind) ?? kind.Split('.')[0];
+            AgentActionResult? r = null;
+            try { r = query(); }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "{Name} nicht abgefragt", name);
+                failed[kind] = Reason(ex.Message);
+            }
+            if (r is { Ok: false }) failed[kind] = Reason(r.Message);
+            if (r is { Ok: true, Output.Length: > AgentActions.MaxSnapshotChars }) failed[kind] = "Es sind zu viele Einträge, um sie zu speichern.";
             if (r is { Ok: false }) logger.LogWarning("{Name} nicht abgefragt: {Message}", name, r.Message);
             if (r is { Ok: true, Output: { Length: > 0 and <= AgentActions.MaxSnapshotChars } output }) result[kind] = output;
         }
@@ -132,7 +146,7 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
         Add(AgentActions.Updates, updates is not null, () => updates!.Snapshot());
         // Reiter „System“ (ab 0.78.0).
         foreach (var kind in AgentActions.SystemKinds)
-            Add(kind, true, () => Slow(kind, kind is AgentActions.SystemDrivers ? 12 : kind is AgentActions.SystemEvents or AgentActions.SystemCertificates ? 1 : 0, () => Platform.Inventory.SystemInventory.Collect(kind) is { } json ? new(true, "", json) : null));
+            Add(kind, true, () => Slow(kind, kind is AgentActions.SystemDrivers ? 12 : kind is AgentActions.SystemEvents or AgentActions.SystemCertificates ? 1 : SystemAreas.Find(kind)?.Hours ?? 0, () => Platform.Inventory.SystemInventory.Collect(kind) is { } json ? new(true, "", json) : null));
         // Einzelheiten zu jeder VM und jedem Container: bei vielen eine Abfrage je Eintrag, deshalb nicht jede Stunde.
         Details(AgentActions.HyperVList, AgentActions.HyperVDetails, (VmDto v) => (v.Id, new() { ["id"] = v.Id }), Bastion.Agent.Actions.HyperVActions.DetailAsync);
         Details(AgentActions.DockerList, AgentActions.DockerDetails, (ContainerDto c) => (c.Id, new() { ["id"] = c.Id }), Bastion.Agent.Actions.DockerActions.DetailAsync);
@@ -154,19 +168,23 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
                 return new(true, "", JsonSerializer.Serialize(all, JsonSerializerOptions.Web));
             }));
         }
-        return result;
+        return (result, failed);
     }
+
+    private static string Reason(string message) => CleanText.Of(message.ReplaceLineEndings(" ")) is { } text ? text.Length > 300 ? text[..300] + "…" : text : "";
 
     private static readonly TimeSpan MaxDetailTime = TimeSpan.FromSeconds(90);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime At, AgentActionResult? Result)> _slow = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _again = new();
 
     /// <summary>Was lange dauert oder sich selten ändert, liest der Agent höchstens alle <paramref name="hours"/> Stunden neu, auf Knopfdruck und beim Start sofort.</summary>
     private AgentActionResult? Slow(string kind, int hours, Func<AgentActionResult?> query)
     {
         // Etwas kürzer als volle Stunden, sonst rutscht es bei stündlichem Inventar immer um einen Lauf weiter.
         if (hours > 0 && _slow.TryGetValue(kind, out var known) && DateTime.UtcNow - known.At < TimeSpan.FromHours(hours) - TimeSpan.FromMinutes(5)) return known.Result;
+        _again.TryRemove(kind, out _);
         var result = query();
-        if (hours > 0) _slow[kind] = (DateTime.UtcNow, result);
+        if (hours > 0 && !_again.ContainsKey(kind)) _slow[kind] = (DateTime.UtcNow, result);
         return result;
     }
 

@@ -231,6 +231,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Que
 builder.Services.AddScoped<Bastion.Server.Queue.DeviceActions>();
 builder.Services.AddScoped<DeviceReturn>();
 builder.Services.AddScoped<Bastion.Server.Assignments.AssignmentUsage>();
+builder.Services.AddScoped<Bastion.Server.Customers.TagStore>();
 builder.Services.AddScoped<Bastion.Server.Assignments.AssignmentStore>();
 builder.Services.AddScoped<Bastion.Server.Assignments.AssignmentReview>();
 builder.Services.AddScoped<Bastion.Server.Assignments.AssignmentTransfer>();
@@ -242,6 +243,7 @@ builder.Services.AddScoped<UserAccess>();
 builder.Services.AddScoped<Bastion.Server.Dashboard.CockpitMetrics>();
 builder.Services.AddScoped<Bastion.Server.Infrastructure.InfraDevices>();
 builder.Services.AddScoped<Bastion.Server.Infrastructure.InfraGroups>();
+builder.Services.AddScoped<Bastion.Server.Infrastructure.InfraSearch>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<UserAdmin>();
 builder.Services.AddScoped<AuditLog>();
@@ -304,6 +306,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     await zones.RefreshAsync(db, CancellationToken.None);
     await app.Services.GetRequiredService<Bastion.Server.Remote.RemoteRules>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.RustDesk.RustDeskService>().LoadAsync(db);
+    await Bastion.Server.Remote.RemoteAccessUpgrade.RunAsync(db, app.Services.GetRequiredService<Bastion.Server.Remote.RemoteRules>(), app.Services.GetRequiredService<Bastion.Server.RustDesk.RustDeskService>(), CancellationToken.None);
     await app.Services.GetRequiredService<Bastion.Server.RustDesk.RustDeskVersions>().LoadAsync(db);
     await app.Services.GetRequiredService<AgentReleases>().InitializeAsync(db, app.Logger);
     await app.Services.GetRequiredService<AgentSource>().LoadAsync(db);
@@ -380,6 +383,9 @@ Bastion.Server.Chat.ChatEndpoints.MapChat(app);
 Bastion.Server.Chat.ChatEndpoints.MapChatFiles(app);
 Bastion.Server.Notices.NoticeEndpoints.MapNotices(app);
 RemotePrefs.Map(app);
+// Vorschau für Cron-Ausdrücke, damit Fenster und Agent dieselben Regeln benutzen (ab 0.71.0).
+app.MapGet("/api/cron", (string when) => when.Length > 120 ? Results.BadRequest() : Results.Json(Bastion.Shared.Contracts.CronExpression.Error(when) is { } error ? new { error = (string?)error, text = "", runs = Array.Empty<string>() }
+    : new { error = (string?)null, text = Bastion.Shared.Contracts.CronExpression.Describe(System.Text.RegularExpressions.Regex.Replace(when.Trim(), @"\s+", " ")), runs = Bastion.Shared.Contracts.CronExpression.Parse(when)?.NextRuns(DateTime.Now, 4).Select(d => d.ToString("ddd, dd.MM.yyyy HH:mm", System.Globalization.CultureInfo.GetCultureInfo("de-DE"))).ToArray() ?? [] })).RequireAuthorization();
 Bastion.Server.Infrastructure.InfraProfile.MapInfrastructure(app);
 Bastion.Server.Dashboard.CockpitLayout.Map(app);
 app.MapDeviceStatus();

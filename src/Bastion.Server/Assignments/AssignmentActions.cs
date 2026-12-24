@@ -115,7 +115,7 @@ internal sealed class InterfaceAction(InterfaceSettings settings) : AssignmentAc
     protected override Task SaveAsync(BastionDbContext db, Guid target, InterfaceRule? rule, CancellationToken ct) => settings.SaveAssignmentAsync(db, target, rule, ct);
 }
 
-internal sealed class RemoteAction(RemoteRules settings) : AssignmentAction<RemoteRule>("remote", "Fernwartung", "Welche Funktionen erlaubt sind, ob der Benutzer gefragt wird und was er sieht", "remote", Permissions.SettingsManage, "/settings/remote")
+internal sealed class RemoteAction(RemoteRules settings, Bastion.Server.RustDesk.RustDeskService rustDesk) : AssignmentAction<RemoteRule>("remote", "Fernwartung", "Welche Funktionen erlaubt sind, ob der Benutzer gefragt wird und was er sieht", "remote", Permissions.SettingsManage, "/settings/remote")
 {
     public override string Partial => "/Pages/Settings/_RemoteRule.cshtml";
     protected override IEnumerable<(Guid, RemoteRule)> Rules => settings.Assignments.Select(a => (a.RuleId, a.Rule));
@@ -124,11 +124,15 @@ internal sealed class RemoteAction(RemoteRules settings) : AssignmentAction<Remo
     public override bool Adds => true;
     protected override RemoteRule Clean(RemoteRule rule) => rule.Clean();
     protected override int Rank(RemoteRule rule) => RemoteRules.Loose(rule) ? 1 : 0;
-    protected override object View(RemoteRule rule) => new RemoteModel.Fields(rule, settings.SameAsRustDesk, settings.ForGlobal);
+    protected override object View(RemoteRule rule) => new RemoteModel.Fields(rule, settings.ForGlobal);
     protected override string Text(RemoteRule rule) => rule.OwnSummary;
     protected override string? Problem(RemoteRule rule) => rule.SaysNothing ? "Die Fernwartung erbt noch alles. Leg mindestens eine Funktion oder Einstellung fest." : null;
     protected override RemoteRule Read(IFormCollection form, RemoteRule before) => RemoteModel.Read(form, before, global: false);
-    protected override Task SaveAsync(BastionDbContext db, Guid target, RemoteRule? rule, CancellationToken ct) => settings.SaveAssignmentAsync(db, target, rule, ct);
+    protected override async Task SaveAsync(BastionDbContext db, Guid target, RemoteRule? rule, CancellationToken ct)
+    {
+        await settings.SaveAssignmentAsync(db, target, rule, ct);
+        await rustDesk.RemoteChangedAsync(db, ct);
+    }
 }
 
 internal sealed class PasswordAction(PasswordRules settings, AdminPasswordService service) : AssignmentAction<PasswordRule>("passwords", "Admin-Kennwörter", "Eigenes Admin-Konto mit wechselndem Kennwort", "passwords", Permissions.SettingsManage, "/settings/admin-passwords")
@@ -202,12 +206,12 @@ public sealed class PackageAction(PackageRepositories packages) : AssignmentActi
 }
 
 /// <summary>Alles, was eine Zuweisung auslösen kann.</summary>
-public sealed class AssignmentActions(InterfaceSettings interfaces, RemoteRules remote, PasswordRules passwords, AdminPasswordService passwordService, AgentRollout rollout, PackageRepositories packages,
+public sealed class AssignmentActions(InterfaceSettings interfaces, RemoteRules remote, Bastion.Server.RustDesk.RustDeskService rustDesk, PasswordRules passwords, AdminPasswordService passwordService, AgentRollout rollout, PackageRepositories packages,
     GroupRules groups, LocalGroupService groupService, ScanPlans plans, ScanFolders folders)
 {
     public IReadOnlyList<AssignmentAction> Kinds { get; } =
     [
-        new InterfaceAction(interfaces), new RemoteAction(remote), new PasswordAction(passwords, passwordService), new UpdateAction(rollout), new PackageAction(packages),
+        new InterfaceAction(interfaces), new RemoteAction(remote, rustDesk), new PasswordAction(passwords, passwordService), new UpdateAction(rollout), new PackageAction(packages),
         new ScopedAction<GroupRule>("groups", "Lokale Gruppen", "all", Permissions.LocalGroupsManage, "/infrastructure/groups", groups, r => r.ModeText, r => r.Enabled ? 1 : 0),
         new ScopedAction<ScanPlan>("scan", "Schwachstellen-Scan", "all", Permissions.VulnerabilitiesManage, "/security#vorgaben", plans, r => r.Text, r => r.Enabled ? 1 : 0),
         new ScopedAction<ScanFolderList>("folders", "Ignorierte Ordner beim Schwachstellen-Scan", "all", Permissions.VulnerabilitiesManage, "/security#vorgaben", folders, r => r.Folders.Count == 1 ? "1 Ordner" : $"{r.Folders.Count} Ordner", _ => 0, adds: true),

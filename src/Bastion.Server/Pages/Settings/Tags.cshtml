@@ -1,0 +1,40 @@
+@page "/settings/tags"
+@model Bastion.Server.Pages.Settings.TagsModel
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Tags";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+}
+<div class="page-head">
+    <div>
+        <partial name="_FieldTabs" model='"tags"' />
+        <p class="summary">Alle Tags mit ihrer Farbe und wo sie verwendet werden. Ein Klick auf die Zeile zeigt Kunden, Standorte, Geräte und Zuweisungen. Ändern wirkt überall zugleich.</p>
+    </div>
+    <div class="head-actions"><button type="button" class="button" data-tag-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neues Tag</button></div>
+</div>
+@Html.AntiForgeryToken()
+<section class="card">
+    <div class="card-head"><h2>Alle Tags</h2></div>
+    <div class="table-scroll">
+        <table class="devices" data-cols="tags" data-tags-table>
+            <thead><tr><th class="sel"></th><th>Tag</th><th class="num">Kunden</th><th class="num">Standorte</th><th class="num">Geräte</th><th class="num">Zuweisungen</th><th>Wird gebraucht von</th><th data-filter="off" class="live-actions"></th></tr></thead>
+            <tbody></tbody>
+        </table>
+    </div>
+</section>
+
+<dialog class="modal tag-dialog" data-tag-dialog aria-labelledby="tag-dialog-title">
+    <form class="modal-body form" novalidate>
+        <div class="modal-head"><h2 id="tag-dialog-title"></h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
+        <label class="field"><span>Name</span><input type="text" name="name" maxlength="@Bastion.Server.Customers.TagStore.MaxName" autocomplete="off" required /></label>
+        <div class="field"><span>Farbe</span><div data-tag-swatches></div></div>
+        <div class="field"><span>Gleich vergeben an</span><div class="asg-ex" data-tag-targets></div></div>
+        <label class="field" data-tag-mode-field hidden><span>Bei Kunden, Standorten und Zuweisungen</span>
+            <select class="select" name="mode"><option value="here">Nur hier</option><option value="both">Hier und vererben</option><option value="pass">Nur vererben</option></select>
+        </label>
+        <p class="error" data-error hidden></p>
+        <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button">Speichern</button></div>
+    </form>
+</dialog>
+<script src="~/js/assignments.js" asp-append-version="true"></script>
+<script src="~/js/tags.js" asp-append-version="true"></script>

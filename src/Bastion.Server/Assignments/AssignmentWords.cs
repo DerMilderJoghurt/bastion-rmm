@@ -44,6 +44,8 @@ public sealed class AssignmentWords(IReadOnlyDictionary<Guid, string> names)
             FieldKind.Time => [TimeWindow.Parse(node.Value)?.Text ?? "?"],
             FieldKind.Version => [node.Version ?? ""],
             _ when field.Key == "category" => [NetworkDeviceKinds.Find(node.Value).Label],
+            // Eine Geräte-ID sagt für sich nichts (ab 0.71.0).
+            _ when field.Key == "id" => [.. (op?.MultiValue == true ? AssignmentFilter.SplitValues(node.Value) : [node.Value ?? ""]).Select(v => Guid.TryParse(v, out var g) && names.TryGetValue(g, out var name) ? name : v)],
             _ when op?.MultiValue == true => [.. AssignmentFilter.SplitValues(node.Value)],
             _ => [node.Value is "true" ? "Ja" : node.Value is "false" ? "Nein" : node.Value ?? ""],
         };

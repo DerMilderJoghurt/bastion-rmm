@@ -29,7 +29,7 @@ public sealed class AssignmentRuleEntity
     public string? RulesJson { get; set; }
     /// <summary>Tags der Zuweisung selbst, zum Ordnen der Liste (ab 0.70.2).</summary>
     public List<string> Tags { get; set; } = [];
-    /// <summary>Die Tags davon, die auch alle betroffenen Geräte bekommen, siehe <see cref="Customers.TagInheritance"/>.</summary>
+    /// <summary>Tags, die alle betroffenen Geräte bekommen (ab 0.71.0 auch solche, die nicht in Tags stehen: „Nur vererben“), siehe <see cref="Customers.TagInheritance"/>.</summary>
     public List<string> InheritedTags { get; set; } = [];
     /// <summary>Ausnahmen als JSON (<see cref="Assignments.AssignmentException"/>, ab 0.70.2).</summary>
     public string? ExceptionsJson { get; set; }

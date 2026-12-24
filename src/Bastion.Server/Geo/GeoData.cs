@@ -14,7 +14,12 @@ namespace Bastion.Server.Geo;
 /// <summary>Wie Bastion den Ort eines Geräts bestimmt (Einstellungen, Weltkarte). Von Hand gesetzt gilt immer.</summary>
 /// <param name="Roaming">Notebooks an einem anderen Anschluss dort zeigen, wo sie gerade sind.</param>
 /// <param name="Streets">Der Browser lädt beim Hineinzoomen Bilder von openstreetmap.org.</param>
-public sealed record GeoRules(bool Address = true, bool Ip = true, bool Roaming = false, bool Streets = false);
+/// <param name="Provider">Zu öffentlichen Adressen den Internetanbieter zeigen (ab 0.71.0).</param>
+public sealed record GeoRules(bool Address = true, bool Ip = true, bool Roaming = false, bool Streets = false, bool Provider = true);
+
+/// <param name="Name">Wem das Netz gehört, zum Beispiel „Deutsche Telekom AG“.</param>
+/// <param name="Asn">Nummer des Netzes im Internet.</param>
+public sealed record IpProvider(string Name, long Asn);
 
 /// <param name="Month">Stand der Daten, null = noch nicht geladen.</param>
 public sealed record GeoSource(string Label, string From, string Url, DateOnly? Month, string? Error, bool Loading, bool On);
@@ -35,12 +40,13 @@ public sealed class GeoData(IServiceScopeFactory scopes, IHttpClientFactory http
     private readonly SemaphoreSlim _wake = new(0, 1);
     private readonly ConcurrentDictionary<string, PostalCodes> _zips = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, GeoPoint?> _ips = new(), _addresses = new();
+    private readonly ConcurrentDictionary<string, IpProvider?> _providers = new();
     private readonly Lazy<IReadOnlyList<City>> _cities = new(() => Cities(Path.Combine(web.WebRootPath ?? "wwwroot", "lib", "naturalearth", "places.json")));
-    private volatile Reader? _reader;
+    private volatile Reader? _reader, _asnReader;
     private volatile GeoRules _rules = new();
-    private volatile string? _running, _ipError, _zipError;
+    private volatile string? _running, _ipError, _zipError, _asnError;
     private volatile bool _force;
-    private DateOnly? _ipMonth;
+    private DateOnly? _ipMonth, _asnMonth;
 
     public GeoRules Rules => _rules;
     public bool Running => _running is not null;
@@ -79,6 +85,7 @@ public sealed class GeoData(IServiceScopeFactory scopes, IHttpClientFactory http
     public IReadOnlyList<GeoSource> Sources =>
     [
         new("IP-Adressen und Orte", "DB-IP City Lite", "https://db-ip.com", _ipMonth, _ipError, _running == "ip", _rules.Ip),
+        new("Internetanbieter", "DB-IP ASN Lite", "https://db-ip.com", _asnMonth, _asnError, _running == "asn", _rules.Provider),
         new("Postleitzahlen", "GeoNames", "https://www.geonames.org", ZipMonth(), _zipError, _running == "zip", true),
     ];
 
@@ -100,6 +107,27 @@ public sealed class GeoData(IServiceScopeFactory scopes, IHttpClientFactory http
             catch (Exception ex) when (ex is InvalidDatabaseException or ArgumentException) { return null; }
         });
     }
+
+    /// <summary>Internetanbieter einer öffentlichen Adresse, null = nicht bekannt.</summary>
+    public IpProvider? ProviderOf(string? address)
+    {
+        if (address is null || !_rules.Provider || _asnReader is not { } reader || !IPAddress.TryParse(address, out var ip)) return null;
+        if (_providers.Count > 20000) _providers.Clear();
+        return _providers.GetOrAdd(address, _ =>
+        {
+            try { return reader.Find<Dictionary<string, object>>(ip) is { } found ? ParseProvider(found) : null; }
+            catch (Exception ex) when (ex is InvalidDatabaseException or ArgumentException) { return null; }
+        });
+    }
+
+    internal static IpProvider? ParseProvider(Dictionary<string, object> found)
+        => found.GetValueOrDefault("autonomous_system_organization") is string { Length: > 0 } name
+            ? new(Bastion.Shared.Contracts.CleanText.Of(name) ?? name, found.GetValueOrDefault("autonomous_system_number") is { } n && long.TryParse(Convert.ToString(n, CultureInfo.InvariantCulture), out var asn) ? asn : 0) : null;
+
+    /// <summary>Warum bei dieser Adresse kein Anbieter steht.</summary>
+    public string NoProvider(string? address)
+        => address is null ? "Ohne öffentliche IP lässt sich der Anbieter nicht bestimmen." : _asnReader is not null ? "Zu dieser Adresse kennt die Datenbank keinen Anbieter."
+            : _asnError is { } error ? $"Die Datenbank der Anbieter ließ sich nicht laden: {error} Bastion versucht es alle {Retry.TotalHours:0} Stunden wieder." : "Bastion lädt die Datenbank der Anbieter gerade, das dauert nach dem Start etwa eine Minute.";
 
     /// <summary>Versteht den Aufbau von DB-IP und MaxMind (verschachtelt) und den flachen aus einem Nachbau.</summary>
     internal GeoPoint? Parse(Dictionary<string, object> found)
@@ -189,7 +217,7 @@ public sealed class GeoData(IServiceScopeFactory scopes, IHttpClientFactory http
             {
                 var force = _force;
                 _force = false;
-                if (force || time.GetUtcNow() >= retry || _ipError is null && _zipError is null)
+                if (force || time.GetUtcNow() >= retry || _ipError is null && _zipError is null && _asnError is null)
                 {
                     await RoundAsync(force, stoppingToken);
                     retry = time.GetUtcNow() + Retry;
@@ -207,6 +235,9 @@ public sealed class GeoData(IServiceScopeFactory scopes, IHttpClientFactory http
         foreach (var file in Directory.GetFiles(Folder, "dbip-*.mmdb").OrderDescending())
             try { UseIp(file); break; }
             catch (Exception ex) when (ex is InvalidDatabaseException or IOException or UnauthorizedAccessException) { logger.LogWarning("Ortsdatenbank {File} nicht lesbar: {Message}", Path.GetFileName(file), ex.Message); }
+        foreach (var file in Directory.GetFiles(Folder, "asn-*.mmdb").OrderDescending())
+            try { UseAsn(file); break; }
+            catch (Exception ex) when (ex is InvalidDatabaseException or IOException or UnauthorizedAccessException) { logger.LogWarning("Datenbank der Internetanbieter {File} nicht lesbar: {Message}", Path.GetFileName(file), ex.Message); }
         foreach (var file in Directory.GetFiles(Folder, "zip-??.txt"))
             try { UseZip(file); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { logger.LogWarning("Postleitzahlen {File} nicht lesbar: {Message}", Path.GetFileName(file), ex.Message); }
@@ -219,8 +250,19 @@ public sealed class GeoData(IServiceScopeFactory scopes, IHttpClientFactory http
         // Eine laufende Abfrage kann den alten Leser noch benutzen, ihn räumt die Speicherverwaltung weg.
         _reader = reader;
         _ips.Clear();
-        _ipMonth = DateOnly.TryParseExact(Path.GetFileNameWithoutExtension(file)[5..] + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var month) ? month : null;
+        _ipMonth = MonthOf(file);
     }
+
+    private void UseAsn(string file)
+    {
+        _asnReader = new Reader(file, FileAccessMode.MemoryMapped);
+        _providers.Clear();
+        _asnMonth = MonthOf(file);
+    }
+
+    /// <summary>„dbip-2026-01.mmdb“ und „asn-2026-01.mmdb“.</summary>
+    private static DateOnly? MonthOf(string file)
+        => Path.GetFileNameWithoutExtension(file) is { Length: > 7 } name && DateOnly.TryParseExact(name[^7..] + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var month) ? month : null;
 
     private void UseZip(string file)
     {
@@ -232,8 +274,8 @@ public sealed class GeoData(IServiceScopeFactory scopes, IHttpClientFactory http
 
     internal async Task RoundAsync(bool force, CancellationToken ct)
     {
-        if (_rules.Ip) _ipError = await TryAsync("ip", () => LoadIpAsync(ct), ct);
-        else _ipError = null;
+        _ipError = !_rules.Ip ? null : await TryAsync("ip", () => LoadMonthAsync("city", "dbip", _ipMonth, r => Parse(r) is not null, UseIp, ct), ct);
+        _asnError = !_rules.Provider ? null : await TryAsync("asn", () => LoadMonthAsync("asn", "asn", _asnMonth, r => ParseProvider(r) is not null, UseAsn, ct), ct);
         _zipError = await TryAsync("zip", () => LoadZipsAsync(force, ct), ct);
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
@@ -254,28 +296,30 @@ public sealed class GeoData(IServiceScopeFactory scopes, IHttpClientFactory http
         finally { _running = null; }
     }
 
-    private async Task LoadIpAsync(CancellationToken ct)
+    /// <param name="what">Name der Datenbank bei DB-IP.</param>
+    /// <param name="prefix">Anfang des Dateinamens im Datenverzeichnis.</param>
+    private async Task LoadMonthAsync(string what, string prefix, DateOnly? have, Func<Dictionary<string, object>, bool> valid, Action<string> use, CancellationToken ct)
     {
         var now = time.GetUtcNow();
         var month = new DateOnly(now.Year, now.Month, 1);
-        if (_ipMonth >= month) return;
+        if (have >= month) return;
         // In den ersten Tagen fehlt der neue Monat noch, dann genügt der vorige.
         foreach (var m in new[] { month, month.AddMonths(-1) })
         {
-            if (_ipMonth >= m) return;
+            if (have >= m) return;
             var stamp = m.ToString("yyyy-MM", CultureInfo.InvariantCulture);
-            using var response = await http.CreateClient(HttpClientName).GetAsync($"https://download.db-ip.com/free/dbip-city-lite-{stamp}.mmdb.gz", HttpCompletionOption.ResponseHeadersRead, ct);
+            using var response = await http.CreateClient(HttpClientName).GetAsync($"https://download.db-ip.com/free/dbip-{what}-lite-{stamp}.mmdb.gz", HttpCompletionOption.ResponseHeadersRead, ct);
             if (response.StatusCode == HttpStatusCode.NotFound && m == month) continue;
             response.EnsureSuccessStatusCode();
-            var (file, temp) = (Path.Combine(Folder, $"dbip-{stamp}.mmdb"), Path.Combine(Folder, "dbip.tmp"));
+            var (file, temp) = (Path.Combine(Folder, $"{prefix}-{stamp}.mmdb"), Path.Combine(Folder, $"{prefix}.tmp"));
             await using (var packed = await response.Content.ReadAsStreamAsync(ct)) await using (var plain = new GZipStream(packed, CompressionMode.Decompress)) await SaveAsync(plain, temp, ct);
             // Erst austauschen, wenn sich die neue lesen lässt und eine bekannte Adresse findet.
             using (var reader = new Reader(temp, FileAccessMode.MemoryMapped))
-                if (reader.Find<Dictionary<string, object>>(IPAddress.Parse("8.8.8.8")) is not { } probe || Parse(probe) is null) throw new InvalidDataException("Die Datei enthält keine Orte.");
+                if (reader.Find<Dictionary<string, object>>(IPAddress.Parse("8.8.8.8")) is not { } probe || !valid(probe)) throw new InvalidDataException("Die Datei enthält nicht das Erwartete.");
             File.Move(temp, file, overwrite: true);
-            UseIp(file);
-            foreach (var old in Directory.GetFiles(Folder, "dbip-*.mmdb").Where(f => f != file)) File.Delete(old);
-            logger.LogInformation("Ortsdatenbank für IP-Adressen geladen, Stand {Month}", stamp);
+            use(file);
+            foreach (var old in Directory.GetFiles(Folder, $"{prefix}-*.mmdb").Where(f => f != file)) File.Delete(old);
+            logger.LogInformation("DB-IP {What} geladen, Stand {Month}", what, stamp);
             return;
         }
     }

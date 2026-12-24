@@ -83,8 +83,17 @@
     </div>
     <div class="asg-field">
         <span class="asg-label">Tags der Zuweisung</span>
-        <div class="asg-picker" data-asg-tags></div>
-        <div class="asg-pass" data-asg-pass hidden></div>
+        <div class="tag-box" data-asg-tags data-no-draft>
+            <ul class="tag-chips" data-tag-rows></ul>
+            @if (Model.CanEdit)
+            {
+                <div class="tag-new">
+                    <input type="text" list="asg-tags-known" maxlength="40" placeholder="Tag eingeben, Enter zum Hinzufügen" aria-label="Neues Tag" autocomplete="off" data-tag-input />
+                    <select class="select" data-tag-mode aria-label="Wo das neue Tag gilt"></select>
+                </div>
+                <datalist id="asg-tags-known"></datalist>
+            }
+        </div>
     </div>
     <div class="asg-grid asg-type-row">
         <div class="asg-field">
@@ -181,4 +190,5 @@
 <script src="~/js/assignments.js" asp-append-version="true"></script>
 <script src="~/js/agent-interface.js" asp-append-version="true"></script>
 <script src="~/js/assignment-why.js" asp-append-version="true"></script>
+<script src="~/js/tagbox.js" asp-append-version="true"></script>
 <script src="~/js/assignment-editor.js" asp-append-version="true"></script>

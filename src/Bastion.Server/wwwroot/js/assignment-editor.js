@@ -23,7 +23,19 @@
     const PickItems = { devicePick: data.devices, customerPick: customers, sitePick: sites };
     const names = new Map([...data.devices, ...customers, ...sites, ...data.rules, ...(data.customFields || [])].map(x => [x.id, x.name]));
     const nameOf = id => names.get(id) || '(gelöscht)';
-    const SuggestFields = new Set(['name', 'os', 'manufacturer', 'model', 'domain', 'ou', 'tags', 'customer', 'customerNumber', 'customerTags', 'site', 'software', 'softwareVersion', 'service', 'role', 'ruleName', 'custom']);
+    const SuggestFields = new Set(['id', 'name', 'os', 'manufacturer', 'model', 'domain', 'ou', 'tags', 'customer', 'customerNumber', 'customerTags', 'site', 'software', 'softwareVersion', 'service', 'role', 'ruleName', 'custom']);
+    /** Felder, deren Wert für sich nichts sagt (ab 0.71.0): Suchen geht nach dem Namen, unter dem Feld steht, wofür der Wert steht. */
+    const Known = {
+        id: { what: 'Gerät', items: data.devices.map(d => ({ value: d.id, name: d.name, sub: d.sub })) },
+        customerNumber: { what: 'Kunde', items: customers.map(c => ({ value: c.number || '', name: c.name, sub: c.number ? null : 'keine Kundennummer hinterlegt' })) },
+    };
+    const meaning = (field, value) => { const v = (value || '').trim().toLowerCase(); return v ? Known[field].items.filter(i => i.value.toLowerCase() === v).map(i => field === 'id' && i.sub ? `${i.name} (${i.sub})` : i.name).join(', ') : ''; };
+    function meaningText(node) {
+        const value = (node.value || '').trim();
+        if (!value) return `${Known[node.field].what} nach dem Namen suchen oder den Wert eintippen`;
+        const name = meaning(node.field, value);
+        return name ? `— ${name}` : ['eq', 'neq'].includes(node.cmp) ? `Kein ${Known[node.field].what} mit diesem Wert` : '';
+    }
     /** crypto.randomUUID gibt es nur mit HTTPS. */
     function uuid() {
         const b = crypto.getRandomValues(new Uint8Array(16));
@@ -58,7 +70,7 @@
     const known = n => n.items ? { ...n, items: n.items.filter(c => c && (c.items || fields[c.field])).map(known) } : n;
     let rules = [], other = null, exceptions = [];
     const newRule = (r = {}) => ({ id: r.id || uuid(), name: r.name || '', off: !!r.off, until: r.until || '', root: prepare(known(r.filter?.items ? structuredClone(r.filter) : emptyGroup())), actions: structuredClone(r.actions || {}), closed: false });
-    const state = { customerIds: new Set(), siteIds: new Set(), tags: new Set(), pass: new Set() };
+    const state = { customerIds: new Set(), siteIds: new Set(), tags: [], pass: [] };
     const labelOf = r => r.name.trim() || `Regel ${rules.indexOf(r) + 1}`;
 
     function find(id) {
@@ -131,7 +143,7 @@
         nameIn.value = s.name; prioIn.value = s.priority; typeSel.value = data.types.some(t => t.key === s.type) ? s.type : 'all'; activeIn.checked = s.active; allCust.checked = s.allCustomers;
         state.customerIds = new Set(s.customerIds || []); state.siteIds = new Set(s.siteIds || []);
         allSites.checked = state.siteIds.size === 0;
-        state.tags = new Set(s.tags || []); state.pass = new Set(s.inheritedTags || []); globalsIn.checked = !s.skipGlobals;
+        state.tags = [...s.tags || []]; state.pass = [...s.inheritedTags || []]; globalsIn.checked = !s.skipGlobals;
         const closed = new Set(rules.filter(r => r.closed).map(r => r.id));
         rules = (s.rules?.length ? s.rules : [{}]).map(newRule);
         rules.forEach(r => { r.closed = closed.has(r.id); });
@@ -145,7 +157,7 @@
             name: nameIn.value, priority: parseInt(prioIn.value, 10) || 0, type: typeSel.value, active: activeIn.checked,
             allCustomers: allCust.checked, customerIds: [...state.customerIds], siteIds: allSites.checked ? [] : [...state.siteIds],
             rules: rules.map(r => ({ id: r.id, name: r.name.trim() || null, off: r.off, until: r.until || null, filter: strip(r.root), actions: json(r.actions) })),
-            else: other ? { id: other.id, actions: json(other.actions) } : null, exceptions, tags: [...state.tags], inheritedTags: [...state.pass].filter(t => state.tags.has(t)), skipGlobals: !globalsIn.checked,
+            else: other ? { id: other.id, actions: json(other.actions) } : null, exceptions, tags: [...state.tags], inheritedTags: [...state.pass], skipGlobals: !globalsIn.checked,
         };
     }
 
@@ -183,14 +195,13 @@
         if (focused) focused.querySelector('.asg-picker-input:not(:disabled)')?.focus();
     }
 
-    const passBox = $('[data-asg-pass]');
-    passBox.addEventListener('change', e => { e.target.checked ? state.pass.add(e.target.value) : state.pass.delete(e.target.value); changed(false); });
-    /** Je Tag ein Schalter, ob es auch an den betroffenen Geräten steht. */
-    function renderPass() {
-        passBox.hidden = !state.tags.size;
-        passBox.innerHTML = `<span class="muted fine">An alle betroffenen Geräte vererben:</span>${[...state.tags].map(t => `<label class="asg-switch"><input type="checkbox" role="switch" value="${esc(t)}" ${state.pass.has(t) ? 'checked' : ''} ${canEdit ? '' : 'disabled'} /><span class="asg-switch-track"></span>${esc(t)}</label>`).join('')}`;
-    }
-    const renderTags = () => { renderPass(); picker(tagBox, tagItems(data.ownTags), state.tags, { free: true, placeholder: 'Tag wählen oder eintippen …', onChange() { renderTags(); tagBox.querySelector('.asg-picker-input').focus(); changed(false); } }); };
+    // Drei Stufen je Tag: nur die Zuweisung, sie und alle betroffenen Geräte, oder nur die Geräte.
+    document.getElementById('asg-tags-known')?.replaceChildren(...data.ownTags.map(t => new Option('', t)));
+    const tags = window.bastionTagBox(tagBox, {
+        data: { tags: [], inherited: [] }, canEdit, here: 'die Zuweisung', below: 'alle betroffenen Geräte',
+        save(next) { state.tags = next.tags; state.pass = next.inherited; changed(false); return next; },
+    });
+    const renderTags = () => tags.set({ tags: state.tags, inherited: state.pass });
 
     // ---------------- Bedingungen ----------------
     const fieldOptions = data.catalog.fields.map(f => `<option value="${esc(f.key)}">${esc(f.label)}</option>`).join('');
@@ -258,27 +269,29 @@
         if (op && op.multi) {
             // Mehrere Werte: Chips mit ×, Eingabe dahinter, Vorschläge darunter.
             const values = splitValues(node.value);
-            return `<div class="asg-chips ${canEdit ? '' : 'disabled'}" data-chips>
-                ${values.map(chipHtml).join('')}
+            return `<div class="asg-chips ${canEdit ? '' : 'disabled'}" data-chips ${TagFields.has(node.field) ? 'data-tags' : ''} ${Known[node.field] ? `data-known="${node.field}"` : ''}>
+                ${values.map(v => chipHtml(v, TagFields.has(node.field), node.field)).join('')}
                 <input type="text" class="asg-chip-input" placeholder="${esc(f.label)} tippen zum Filtern …" ${SuggestFields.has(node.field) ? 'data-suggest' : ''} ${dis} autocomplete="off" />
                 <input type="hidden" class="asg-in" data-k="value" value="${esc(values.join(', '))}" />
             </div>`;
         }
         const ph = f.placeholder ? f.placeholder + ' …' : '';
-        return `<input type="text" class="asg-in" data-k="value" value="${esc(node.value)}" placeholder="${esc(ph)}" ${SuggestFields.has(node.field) ? 'data-suggest' : ''} ${dis} autocomplete="off" />`;
+        const input = `<input type="text" class="asg-in" data-k="value" value="${esc(node.value)}" placeholder="${esc(ph)}" ${SuggestFields.has(node.field) ? 'data-suggest' : ''} ${dis} autocomplete="off" />`;
+        return Known[node.field] ? `<div class="asg-known">${input}<small data-known-as>${esc(meaningText(node))}</small></div>` : input;
     }
 
+    const TagFields = new Set(['tags', 'customerTags']);
     function splitValues(v) {
         const seen = new Set();
         return String(v ?? '').split(/[,;]/).map(x => x.trim()).filter(x => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()));
     }
-    function chipHtml(v) { return `<span class="tag" data-chip="${esc(v)}">${esc(v)}${canEdit ? `<button type="button" data-chip-remove aria-label="${esc(v)} entfernen">×</button>` : ''}</span>`; }
+    function chipHtml(v, tag, field) { const name = Known[field] && meaning(field, v); return `<span class="tag" ${tag ? `data-tag-name="${esc(v)}"` : ''} ${name ? `title="${esc(v)}"` : ''} data-chip="${esc(v)}">${name ? `${field === 'id' ? '' : `${esc(v)} `}<b>${esc(name)}</b>` : esc(v)}${canEdit ? `<button type="button" data-chip-remove aria-label="${esc(v)} entfernen">×</button>` : ''}</span>`; }
     // Werte eines Chip-Felds setzen und wie eine normale Eingabe melden.
     function setChips(box, values) {
         const hidden = box.querySelector('input.asg-in');
         hidden.value = values.join(', ');
         box.querySelectorAll('[data-chip]').forEach(c => c.remove());
-        box.querySelector('.asg-chip-input').insertAdjacentHTML('beforebegin', values.map(chipHtml).join(''));
+        box.querySelector('.asg-chip-input').insertAdjacentHTML('beforebegin', values.map(v => chipHtml(v, box.hasAttribute('data-tags'), box.dataset.known)).join(''));
         hidden.dispatchEvent(new Event('change', { bubbles: true }));
     }
     function addChip(input, v) {
@@ -480,6 +493,8 @@
         }
         const was = node[k];
         node[k] = input.value;
+        const known = k === 'value' && input.closest('.asg-known')?.querySelector('[data-known-as]');
+        if (known) known.textContent = meaningText(node);
         if (k === 'field' || k === 'key') {
             // Neues Feld: ersten passenden Vergleich wählen, Wert leeren.
             if (k === 'field') node.key = node.field === 'custom' ? customFields[0]?.id : undefined;
@@ -644,6 +659,7 @@
         if (f.kind === 'pick') values = splitValues(n.value).map(nameOf);
         else if (f.kind === 'rule') values = n.value ? [nameOf(n.value)] : [];
         else if (kindOf(n) === 'bool') return `${label}: ${n.value === 'false' ? 'Nein' : 'Ja'}`;
+        else if (Known[n.field]) values = (op?.multi ? splitValues(n.value) : [n.value]).filter(v => v).map(v => { const name = meaning(n.field, v); return name ? n.field === 'id' ? name : `${v} (${name})` : v; });
         else values = (op?.multi ? splitValues(n.value) : [n.value]).filter(v => v).map(v => f.choices?.find(c => c.value === v)?.label || v);
         return `${label} ${op?.label || ''} ${values.length ? values.slice(0, 4).map(v => `„${v}“`).join(', ') + (values.length > 4 ? ` und ${values.length - 4} weitere` : '') : '…'}`;
     }
@@ -698,9 +714,10 @@
         if (!sgInput || !sgItems.length) { sg.hidden = true; return; }
         const q = sgQuery(sgInput).toLowerCase();
         sg.innerHTML = sgItems.map((v, n) => {
-            const i = q ? v.toLowerCase().indexOf(q) : -1;
-            const text = i < 0 ? esc(v) : esc(v.slice(0, i)) + '<mark>' + esc(v.slice(i, i + q.length)) + '</mark>' + esc(v.slice(i + q.length));
-            return `<button type="button" class="${n === sgActive ? 'active' : ''}" data-n="${n}" role="option">${text}</button>`;
+            const mark = t => { const i = q ? t.toLowerCase().indexOf(q) : -1; return i < 0 ? esc(t) : esc(t.slice(0, i)) + '<mark>' + esc(t.slice(i, i + q.length)) + '</mark>' + esc(t.slice(i + q.length)); };
+            // Bei Kennungen steht der Name vorn, eingetragen wird der Wert.
+            const text = v.name ? `${mark(v.name)}<small>${[v.value, v.sub].filter(Boolean).map(mark).join(' · ')}</small>` : mark(v);
+            return `<button type="button" class="${n === sgActive ? 'active' : ''}" data-n="${n}" role="option" ${v.name && !v.value ? 'disabled' : ''}>${text}</button>`;
         }).join('');
         sgPlace();
         sg.hidden = false;
@@ -716,6 +733,13 @@
         const node = find(+input.closest('[data-node]').dataset.node)?.node;
         if (!node) return;
         const mine = ++sgRun;
+        if (Known[node.field]) {
+            const words = sgQuery(input).toLowerCase().split(/\s+/).filter(Boolean), taken = new Set(splitValues(input.closest('[data-chips]')?.querySelector('input.asg-in').value).map(x => x.toLowerCase()));
+            const exact = !input.closest('[data-chips]') && !!meaning(node.field, input.value);
+            // Steht schon ein bekannter Wert im Feld, zeigt der Klick alle zur Auswahl.
+            sgItems = Known[node.field].items.filter(i => (exact || words.every(w => `${i.name} ${i.sub || ''} ${i.value}`.toLowerCase().includes(w))) && !taken.has(i.value.toLowerCase())).slice(0, 50);
+            sgActive = -1; sgDraw(); return;
+        }
         const params = new URLSearchParams({ handler: 'Suggest', field: node.field, q: input.value });
         if (node.key) params.set('key', node.key);
         const res = await fetch(location.pathname + '?' + params, { headers: { Accept: 'application/json' } }).catch(() => null);
@@ -728,8 +752,8 @@
         sgDraw();
     }
     function sgPick(n) {
-        const input = sgInput, v = sgItems[n];
-        if (!input || v == null) return;
+        const input = sgInput, v = sgItems[n]?.name ? sgItems[n].value : sgItems[n];
+        if (!input || v == null || v === '') return;
         if (input.closest('[data-chips]')) {
             sgClose();
             addChip(input, v);

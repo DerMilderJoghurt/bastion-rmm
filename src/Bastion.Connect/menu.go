@@ -6,17 +6,28 @@ import (
 	"strings"
 )
 
-// Menü am Symbol. Zeichnen übernimmt das Betriebssystem.
+// Menü am Symbol. Zeichnen übernimmt das Betriebssystem, unter Windows für das Agent-Fenster popup.go.
 
 type MenuItem struct {
 	ID       int // 0 = Trennlinie
 	Label    string
 	Disabled bool
 	Children []MenuItem
+	Icon     string // aus glyphs
+	Badge    string // Anzahl als kleines Schild
+}
+
+// text ist die Beschriftung, wo es keine Schilder gibt.
+func (i MenuItem) text() string {
+	if i.Badge == "" {
+		return i.Label
+	}
+	return i.Label + " (" + i.Badge + ")"
 }
 
 const (
 	menuShow, menuStopAll, menuTitle     = 1, 2, 3
+	menuInventory                        = 4
 	menuSection                          = 20                  // plus Platz in menuSections
 	menuVPN, menuCopy, menuStop, menuNet = 100, 200, 300, 1000 // plus Platz des VPNs
 )
@@ -44,15 +55,15 @@ func trayMenu(list []OpenVPN) (out []MenuItem) {
 		}
 		children = append(children, MenuItem{})
 		if s.Address != "" {
-			children = append(children, MenuItem{ID: menuCopy + s.Slot, Label: "IP-Adresse kopieren"})
+			children = append(children, MenuItem{ID: menuCopy + s.Slot, Label: "IP-Adresse kopieren", Icon: "copy"})
 		}
-		out = append(out, MenuItem{ID: menuVPN + s.Slot, Label: label, Children: append(children, MenuItem{ID: menuStop + s.Slot, Label: "Trennen"})})
+		out = append(out, MenuItem{ID: menuVPN + s.Slot, Label: label, Icon: "vpn", Children: append(children, MenuItem{ID: menuStop + s.Slot, Label: "Trennen", Icon: "unplug"})})
 	}
 	if len(list) == 0 {
 		out = append(out, MenuItem{ID: menuVPN, Label: "Gerade ist kein VPN offen", Disabled: true})
 	}
 	if len(list) > 1 {
-		out = append(out, MenuItem{}, MenuItem{ID: menuStopAll, Label: "Alle trennen"})
+		out = append(out, MenuItem{}, MenuItem{ID: menuStopAll, Label: "Alle trennen", Icon: "unplug"})
 	}
 	return out
 }
@@ -60,19 +71,23 @@ func trayMenu(list []OpenVPN) (out []MenuItem) {
 // agentMenu steht über den VPNs, solange der Agent hier sein Fenster anbietet: dieselben Bereiche wie im Fenster (ab 1.13.0).
 // Ohne VPN gibt es sonst nichts zu sagen.
 func agentMenu(p *Panel, list []OpenVPN) []MenuItem {
-	out := []MenuItem{{ID: menuTitle, Label: p.name(), Disabled: true}, {ID: menuShow, Label: p.t("Agent-Fenster öffnen")}}
-	if sections := p.sections(); len(sections) > 0 {
+	out := []MenuItem{{ID: menuTitle, Label: p.name(), Disabled: true}, {ID: menuShow, Label: p.t("Agent-Fenster öffnen"), Icon: "window"}}
+	sections := p.sections()
+	if slices.Contains(sections, "device") { // dort steht derselbe Knopf, ohne den Bereich lehnt ihn der Agent ab
+		take := MenuItem{ID: menuInventory, Label: p.t("Jetzt inventarisieren"), Icon: "inventory", Disabled: !p.state.Online || !p.alive}
+		if p.state.InventoryRunning {
+			take.Label, take.Disabled = p.t("Inventarisierung läuft …"), true
+		}
+		out = append(out, take)
+	}
+	if len(sections) > 0 {
 		out = append(out, MenuItem{})
 		for _, s := range sections {
 			i := slices.Index(menuSections, s)
 			if i < 0 {
 				continue // kennt erst ein neueres Fenster
 			}
-			label := p.t(p.sectionTitle(s))
-			if n := p.badge(s); n != "" {
-				label += " (" + n + ")"
-			}
-			out = append(out, MenuItem{ID: menuSection + i, Label: label})
+			out = append(out, MenuItem{ID: menuSection + i, Label: p.t(p.sectionTitle(s)), Icon: s, Badge: p.badge(s)})
 		}
 	}
 	if len(list) > 0 {

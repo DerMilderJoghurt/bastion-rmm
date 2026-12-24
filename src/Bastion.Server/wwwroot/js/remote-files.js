@@ -79,14 +79,16 @@
     async function navigate(path) {
         try {
             const r = await request('list', { path });
-            current = r.path; entries = (r.entries || []).filter(e => !e.hidden);
+            current = r.path; entries = r.entries || [];
             pathInput.value = current;
             render();
         } catch (e) { note(e.message, false); pathInput.value = current; }
     }
     function render() {
-        list.replaceChildren(...entries.map(e => {
+        const visible = window.bastionHidden.filter(entries), note = window.bastionHidden.note(entries.length - visible.length, 'versteckter Eintrag', 'versteckte Einträge');
+        list.replaceChildren(...visible.map(e => {
             const li = document.createElement('li');
+            if (e.hidden) li.className = 'is-hidden';
             li.innerHTML = e.dir
                 ? '<svg class="dir" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>'
                 : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h9l4 4v14H6z"/></svg>';
@@ -96,7 +98,9 @@
             return li;
         }));
         if (!entries.length) list.innerHTML = '<li class="muted">Ordner ist leer.</li>';
+        if (note) { const li = document.createElement('li'); li.append(note); list.append(li); }
     }
+    window.bastionHidden.changed(() => { if (current) render(); });
 
     // ---- Übertragungen ----
     function row(label) {

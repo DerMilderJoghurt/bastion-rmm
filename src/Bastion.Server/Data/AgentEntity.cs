@@ -119,6 +119,8 @@ public sealed class AgentEntity : Customers.IMaintainable
 
     /// <summary>Prüfsummen der gespeicherten Bereiche des Inventars (JSON; ab 0.70.4), siehe <see cref="Bastion.Server.Agents.InventorySync"/>.</summary>
     public string? InventorySumsJson { get; set; }
+    /// <summary>Bereiche, die das Gerät beim letzten Inventar nicht lesen konnte (JSON, Art → Grund; ab 0.71.0), null = keine.</summary>
+    public string? InventoryErrorsJson { get; set; }
     /// <summary>Letzter voller Abgleich, bei dem alle Bereiche kamen.</summary>
     public DateTimeOffset? FullInventoryUtc { get; set; }
 

@@ -373,6 +373,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("hostname");
 
+                    b.Property<string>("InventoryErrorsJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("inventory_errors_json");
+
                     b.Property<string>("InventorySumsJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("inventory_sums_json");
@@ -2374,6 +2378,16 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(8)")
                         .HasColumnName("snmp_version");
 
+                    b.Property<int>("SnmpWalkMax")
+                        .HasColumnType("integer")
+                        .HasDefaultValue(5000)
+                        .HasColumnName("snmp_walk_max");
+
+                    b.Property<bool>("SnmpWalkVendor")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("snmp_walk_vendor");
+
                     b.PrimitiveCollection<List<string>>("Tags")
                         .IsRequired()
                         .HasColumnType("text[]")
@@ -3248,6 +3262,34 @@ namespace Bastion.Server.Data.Migrations
                     b.ToTable("speed_tests", (string)null);
                 });
 
+            modelBuilder.Entity("Bastion.Server.Data.TagEntity", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("key");
+
+                    b.Property<string>("Color")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasColumnName("color");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.HasKey("Key")
+                        .HasName("pk_tags");
+
+                    b.ToTable("tags", (string)null);
+                });
+
             modelBuilder.Entity("Bastion.Server.Data.ToolHashEntity", b =>
                 {
                     b.Property<string>("ToolId")
@@ -3465,6 +3507,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("security_stamp");
+
+                    b.Property<bool>("ShowHiddenFiles")
+                        .HasColumnType("boolean")
+                        .HasColumnName("show_hidden_files");
 
                     b.Property<string>("SignOutJson")
                         .HasColumnType("text")

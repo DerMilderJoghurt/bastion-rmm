@@ -1,0 +1,86 @@
+// Bastion RMM – Farben für Tags (ab 0.71.0). Ein Tag hat überall dieselbe Farbe. Jedes Schild trägt nur data-tag-name, die Farben selbst kommen aus
+// /tags/colors.css. Deshalb stimmen auch Schilder, die erst im Browser entstehen, und eine neue Farbe gilt sofort auf der ganzen Seite.
+(() => {
+    'use strict';
+    const sheet = document.querySelector('[data-tag-colors]');
+    if (!sheet) return;
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const palette = JSON.parse(sheet.dataset.palette), canColor = sheet.dataset.canColor === '1';
+    const token = () => document.getElementById('table-layouts')?.dataset.token ?? document.querySelector('input[name="__RequestVerificationToken"]')?.value ?? '';
+
+    /** „#rrggbb“ oder leer. */
+    function colorOf(name) {
+        const probe = el('i');
+        probe.dataset.tagName = name; probe.hidden = true;
+        document.body.append(probe);
+        const color = getComputedStyle(probe).getPropertyValue('--tag').trim();
+        probe.remove();
+        return color;
+    }
+    function reload() {
+        const link = document.querySelector('[data-tag-colors]'), next = link.cloneNode();
+        next.href = '/tags/colors.css?t=' + Date.now();
+        return new Promise(done => { next.onload = next.onerror = () => { link.remove(); done(); }; link.after(next); });
+    }
+    async function setColor(name, color) {
+        const r = await fetch('/api/tags/color', { method: 'POST', headers: { 'Content-Type': 'application/json', RequestVerificationToken: token() }, body: JSON.stringify({ name, color }) }).catch(() => null);
+        if (!r?.ok) { window.bastionToast('Die Farbe ließ sich nicht speichern.', 'error'); return false; }
+        await reload();
+        return true;
+    }
+    /** Reihe mit Farben zum Anklicken, dazu eine eigene. pick(color) bekommt „#rrggbb“ oder leer. */
+    function swatches(current, pick) {
+        const box = el('div', 'dc-colors tag-colors'), own = el('input'), custom = el('label', 'tag-own');
+        box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', 'Farbe'); box.dataset.noDraft = '';
+        const mark = color => {
+            box.querySelectorAll('.dc-dot').forEach(b => b.setAttribute('aria-checked', String(b.dataset.color === color)));
+            const mine = !!color && !palette.some(p => p.color === color);
+            custom.classList.toggle('on', mine); custom.style.setProperty('--kc', mine ? color : 'transparent');
+            own.value = color || '#14b8a6';
+        };
+        for (const p of [{ color: '', label: 'Ohne Farbe' }, ...palette]) {
+            const b = el('button', 'dc-dot' + (p.color ? '' : ' none'));
+            b.type = 'button'; b.dataset.color = p.color; b.title = p.label; b.setAttribute('role', 'radio'); b.setAttribute('aria-label', p.label);
+            if (p.color) b.style.setProperty('--kc', p.color);
+            b.addEventListener('click', () => { mark(p.color); pick(p.color); });
+            box.append(b);
+        }
+        own.type = 'color'; own.setAttribute('aria-label', 'Eigene Farbe'); custom.title = 'Eigene Farbe';
+        own.addEventListener('change', () => { mark(own.value.toLowerCase()); pick(own.value.toLowerCase()); });
+        custom.append(own, el('span', null, '+'));
+        box.append(custom);
+        mark(current || '');
+        return box;
+    }
+    /** Farbwahl für ein bestimmtes Tag, speichert sofort. null, wenn der Benutzer keine Tags vergeben darf. */
+    const picker = name => !canColor ? null : swatches(colorOf(name), async color => { if (await setColor(name, color)) window.bastionToast(color ? `„${name}“ hat jetzt überall diese Farbe.` : `„${name}“ hat keine Farbe mehr.`, 'ok'); });
+
+    // ---- Menü an Schildern, die eine Seite selbst schreibt (Gerät und Netzwerkgerät): <button data-tag-menu data-tag-name="…"> ----
+    const menu = el('div', 'ctx-menu tag-menu');
+    let opener = null;
+    menu.hidden = true; menu.setAttribute('role', 'dialog');
+    const close = focus => { if (menu.hidden) return; menu.hidden = true; opener?.setAttribute('aria-expanded', 'false'); if (focus) opener?.focus(); opener = null; };
+    function open(chip) {
+        const again = opener === chip, name = chip.dataset.tagName, form = chip.closest('form');
+        close();
+        if (again) return;
+        const parts = [el('div', 'ctx-title', name)], colors = picker(name);
+        if (colors) parts.push(colors, el('div', 'menu-sep'));
+        const drop = el('button', 'menu-item danger', 'Entfernen');
+        drop.type = 'button'; drop.addEventListener('click', () => { close(); form.requestSubmit(); });
+        menu.setAttribute('aria-label', `Tag ${name}`);
+        menu.replaceChildren(...parts, drop);
+        (chip.closest('dialog') || document.body).append(menu);
+        menu.hidden = false; opener = chip; chip.setAttribute('aria-expanded', 'true');
+        const r = chip.getBoundingClientRect(), below = r.bottom + 4 + menu.offsetHeight < innerHeight;
+        menu.style.left = Math.max(4, Math.min(r.left, innerWidth - menu.offsetWidth - 4)) + 'px';
+        menu.style.top = Math.max(4, below ? r.bottom + 4 : r.top - menu.offsetHeight - 4) + 'px';
+        menu.querySelector('button').focus();
+    }
+    document.addEventListener('click', e => { const chip = e.target.closest?.('[data-tag-menu]'); if (chip) open(chip); });
+    document.addEventListener('mousedown', e => { if (!menu.contains(e.target) && !opener?.contains(e.target)) close(); });
+    document.addEventListener('scroll', e => { if (!menu.contains(e.target)) close(); }, true);
+    menu.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(true); } });
+
+    window.bastionTags = { colorOf, swatches, picker, reload };
+})();

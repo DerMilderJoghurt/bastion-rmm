@@ -154,7 +154,7 @@
                 <section class="card block">
                     <h2 class="block-title"><span class="block-icon">@Html.Raw(Ico("M3 12V4h8l10 10-8 8zM7.5 7.5h.01"))</span>Tags</h2>
                     <partial name="_TagBox" model='new Bastion.Server.Customers.TagBox($"/customers/{c.Id}?handler=Tags", c.Tags, c.InheritedTags, [], Model.KnownTags, Model.CanEdit,
-                        "In den Zuweisungen als „Kunden-Tags“ nutzbar. Mit „Vererben“ steht ein Tag auch an allen Standorten und Geräten dieses Kunden.", "an alle Standorte, Geräte und Netzwerkgeräte dieses Kunden", false)' />
+                        "In den Zuweisungen als „Kunden-Tags“ nutzbar. Vererbte Tags stehen auch an allen Standorten und Geräten dieses Kunden.", "der Kunde", "alle seine Standorte, Geräte und Netzwerkgeräte", false)' />
                 </section>
                 <section class="card block">
                     <div class="block-head"><h2 class="block-title"><span class="block-icon">@Html.Raw(Ico("M5 4h11l3 3v13H5zM9 9h6M9 13h6M9 17h3"))</span>Notiz</h2>
@@ -342,7 +342,7 @@
                             <span class="site-text">
                                 <span class="site-name">@s.Name @if (s.Headquarters) { <span class="badge brand">Hauptsitz</span> } @if (s.Maintenance) { <span class="status maint" data-tip="@(s.MaintenanceNote ?? "Der ganze Standort ist in Wartung")">Wartung</span> }</span>
                                 <span class="muted">@(s.Address.Length > 0 ? s.Address : "Keine Anschrift hinterlegt.")</span>
-                                @if (s.Tags.Count > 0) { <span class="cust-tags">@foreach (var t in s.Tags) { <span class="tag@(t.From is null ? "" : " inherited")" data-tip="@t.From">@t.Name</span> }</span> }
+                                @if (s.Tags.Count > 0) { <span class="cust-tags">@foreach (var t in s.Tags) { <span class="tag@(t.From is null ? "" : " inherited")" data-tip="@t.From" data-tag-name="@t.Name">@t.Name</span> }</span> }
                                 <span class="muted fine">@n @(n == 1 ? "Gerät" : "Geräte")@(Model.CanSeeDevices && n > 0 ? $" · {srv} Server / {s.Devices.Count - srv - net} Workstations{(net > 0 ? $" / {net} Netzwerkgeräte" : "")}" : "")</span>
                             </span>
                         </summary>

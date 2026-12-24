@@ -3,7 +3,7 @@
     var d = Model.Device;
     var processes = Model.Tab == "processes";
 }
-<div class="live-tab" data-live="@Model.Tab" data-os="@d.OsPlatform" data-base="/devices/@d.Id" data-can-act="@((processes ? Model.CanKill : Model.CanControlServices) ? "1" : "0")">
+<div class="live-tab" data-live="@Model.Tab" data-os="@d.OsPlatform" data-base="/devices/@d.Id" data-can-act="@((processes ? Model.CanKill : Model.CanControlServices) ? "1" : "0")" data-can-delete="@(!processes && Model.CanDeleteServices ? "1" : "0")">
     @Html.AntiForgeryToken()
     @if (!Model.Online && processes)
     {
@@ -50,11 +50,16 @@
                     <option value="">Alle Starttypen</option><option value="auto">Automatisch</option><option value="delayed">Automatisch (verzögert)</option><option value="manual">Manuell</option><option value="disabled">Deaktiviert</option>
                 </select>
                 <input type="search" class="live-filter" placeholder="Dienst suchen …" data-live-filter aria-label="Suchen" />
+                @if (Model.CanDeleteServices)
+                {
+                    <button type="button" class="button secondary small" data-svc-deleted disabled="@(!Model.Online)" data-tip="Dienste, die Bastion hier gelöscht hat, wiederherstellen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5" /></svg> Gelöschte Dienste</button>
+                }
                 <button type="button" class="button secondary small" data-live-refresh disabled="@(!Model.Online)" data-tip="Aktuellen Stand direkt beim Gerät abfragen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Live abfragen</button>
             </div>
             <div class="table-scroll live-scroll">
                 <table class="devices live-table" data-cols="services">
                     <thead><tr>
+                        @if (Model.CanDeleteServices) { <th class="sel" aria-label="Auswahl"></th> }
                         <th data-sort="name">Dienst</th><th data-sort="status">Status</th><th data-sort="startType">Starttyp</th><th data-sort="pid" class="num">PID</th><th></th>
                     </tr></thead>
                     <tbody data-live-rows></tbody>

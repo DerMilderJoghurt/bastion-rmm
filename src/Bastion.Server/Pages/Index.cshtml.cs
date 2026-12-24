@@ -23,6 +23,7 @@ public sealed partial class IndexModel(
     IOptions<BastionOptions> options,
     OfflineSettings offline,
     RebootRules reboots,
+    Geo.GeoData geo,
     InterfaceSettings interfaces,
     RustDesk.RustDeskService rustDesk,
     Chat.ChatService chats,
@@ -191,12 +192,12 @@ public sealed partial class IndexModel(
                 var tags = extras.TagsOf(a.Id, a.Tags);
                 return new DeviceRow(
                     a.Id, a.Hostname, tags.Tags, s?.CustomerName, s?.CustomerId, s?.SiteName, s?.SiteId,
-                    string.IsNullOrEmpty(a.LastUser) ? null : a.LastUser, a.EffectiveDeviceType,
+                    DeviceSessions.Last(a), a.EffectiveDeviceType,
                     online, maintenance, a.RemovalRequestedUtc != null,
                     a.OsDescription, LanIp(a.NetworkJson), DeviceOverview.PublicIpOf(a) ?? a.LastRemoteIp, a.AgentVersion, PendingVersion(a.Id, a.AgentVersion, a.OsPlatform, a.Architecture) is not null, ProblemCount(a.HealthJson) + (online && AgentUpdateStatus.BlockedFor(a.AgentUpdateJson, a.AgentVersion, now) is not null ? 1 : 0),
                     a.LastSeenUtc, updates.Total, a.OsPlatform,
                     ActsFor(access, s?.CustomerId, a, locks[a.Id], usable.Contains(a.Id)),
-                    extras.Values(a, s?.CustomerId, online),
+                    extras.Values(a, s?.CustomerId, online, geo.ProviderOf(DeviceOverview.PublicIpOf(a) ?? a.LastRemoteIp)?.Name),
                     DeviceState.For(a, online, maintenance, now, offline.Current), SystemUpdates: updates.System, Look: NetworkDevices.NetworkDeviceKinds.ForAgent(a).View, Computer: a.SystemHostname, TagFrom: tags.From, Session: DeviceSessions.View(a, online));
             })
             .Concat(withoutAgent.Select(d => NetworkRow(d, access, extras, networkLocks[d.Id])))

@@ -11,7 +11,7 @@ namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Erlaubte Funktionen, Frage und Meldung bei der Fernwartung, global, je Zuweisung, Kunde, Standort und Gerät (ab 0.65.0).</summary>
 [RequirePermission(Permissions.SettingsManage, global: true)]
-public sealed class RemoteModel(BastionDbContext db, RemoteRules remoteRules, Background.ToolSettings tools, AuditLog audit) : PageModel
+public sealed class RemoteModel(BastionDbContext db, RemoteRules remoteRules, Bastion.Server.RustDesk.RustDeskService rustDesk, Background.ToolSettings tools, AuditLog audit) : PageModel
 {
     /// <param name="Scope">customer, site, device oder network.</param>
     /// <param name="Groups">Gerätearten, um die es hier geht, siehe <see cref="RemoteFunctions.Groups"/>.</param>
@@ -23,13 +23,12 @@ public sealed class RemoteModel(BastionDbContext db, RemoteRules remoteRules, Ba
 
     /// <summary>Die Felder einer Regel, für das globale Formular und den Dialog.</summary>
     /// <param name="Inherited">Was eine Ebene darüber gilt. null = globaler Standard, dort gibt es nichts zu erben.</param>
-    public sealed record Fields(RemoteRule Rule, bool SameAsRustDesk, RemoteSource? Inherited = null, string Groups = "wsn");
+    public sealed record Fields(RemoteRule Rule, RemoteSource? Inherited = null, string Groups = "wsn");
 
     /// <summary>Geerbtes für den Dialog in den Einstellungen (js/agent-interface.js).</summary>
     public static string Above(RemoteSource source) => System.Text.Json.JsonSerializer.Serialize(new { locks = source.Locks ?? new Dictionary<string, string>(), source.Rule.Declutter, source.Rule.LockServer, source.Rule.ShowDuration, access = $"{source.From}: {source.Rule.Summary}" }, System.Text.Json.JsonSerializerOptions.Web);
 
     public int ToolDays => tools.Days;
-    public bool SameAsRustDesk => remoteRules.SameAsRustDesk;
     public RemoteRule Global => remoteRules.Global;
     public IReadOnlyDictionary<string, string>? GlobalLocks => remoteRules.ForGlobal.Locks;
     public IReadOnlyList<ScopeRow> Rows { get; private set; } = [];
@@ -72,7 +71,7 @@ public sealed class RemoteModel(BastionDbContext db, RemoteRules remoteRules, Ba
         AllTags = customers.SelectMany(c => c.Tags).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
-    /// <summary>Liest das Formular aus _RemoteRule.cshtml. Was fehlt, weil es ausgegraut ist oder von RustDesk kommt, behält seinen bisherigen Wert.</summary>
+    /// <summary>Liest das Formular aus _RemoteRule.cshtml. Was fehlt, weil es ausgegraut ist, behält seinen bisherigen Wert.</summary>
     /// <param name="global">Globaler Standard: Schalter statt „Erbt“.</param>
     internal static RemoteRule Read(IFormCollection form, RemoteRule before, bool global)
     {
@@ -96,14 +95,15 @@ public sealed class RemoteModel(BastionDbContext db, RemoteRules remoteRules, Ba
         return (rule with { Allow = allow, Declutter = known ? Own("declutter", before.Declutter) : before.Declutter, LockServer = known ? Own("lockServer", before.LockServer) : before.LockServer, ShowDuration = known ? Own("showDuration", before.ShowDuration) : before.ShowDuration }).Clean();
     }
 
-    public async Task<IActionResult> OnPostAsync(bool sameAsRustDesk, CancellationToken ct)
+    public async Task<IActionResult> OnPostAsync(CancellationToken ct)
     {
         var rule = Read(await Request.ReadFormAsync(ct), Global, global: true).AsGlobal();
-        if (rule.ToJson() != Global.ToJson() || sameAsRustDesk != SameAsRustDesk)
+        if (rule.ToJson() != Global.ToJson())
         {
             var before = Global.Describe();
-            await remoteRules.SaveAsync(db, rule, sameAsRustDesk, ct);
-            await audit.Compare("Globaler Standard", before, rule.Describe()).WriteAsync("settings.remote", null, (sameAsRustDesk ? "Zugriff wie bei RustDesk, sonst " : "") + rule.Describe(), ct);
+            await remoteRules.SaveAsync(db, rule, ct);
+            await rustDesk.RemoteChangedAsync(db, ct);
+            await audit.Compare("Globaler Standard", before, rule.Describe()).WriteAsync("settings.remote", null, rule.Describe(), ct);
         }
         Message = "Globaler Standard gespeichert.";
         return RedirectToPage();
@@ -160,6 +160,7 @@ public sealed class RemoteModel(BastionDbContext db, RemoteRules remoteRules, Ba
                 store(rule?.ToJson());
                 await db.SaveChangesAsync(ct);
             }
+            await rustDesk.RemoteChangedAsync(db, ct);
             await audit.WriteAsync((scope == "network" ? "netdevice" : scope) + ".remote", target, rule is null ? store is null ? "entfernt" : "erbt" : $"eigene Regel: {rule.Describe()}", ct);
         }
         Message = rule is not null ? $"Fernwartung für „{name}“ gespeichert." : store is null ? $"Regel für die Zuweisung „{name}“ entfernt." : $"„{name}“ erbt die Einstellungen der Fernwartung.";

@@ -14,7 +14,8 @@ namespace Bastion.Agent.Platform.Inventory;
 [SupportedOSPlatform("windows")]
 internal static class WindowsSystem
 {
-    private static List<T> Query<T>(string scope, string wql, Func<ManagementBaseObject, T?> map) where T : class
+    /// <summary>Scheitert die Abfrage, scheitert der ganze Bereich: „Keine Freigaben“ wäre sonst nicht von einem Fehler zu unterscheiden.</summary>
+    internal static List<T> Query<T>(string scope, string wql, Func<ManagementBaseObject, T?> map) where T : class
     {
         try
         {
@@ -24,12 +25,24 @@ internal static class WindowsSystem
             foreach (var o in results) using (o) if (map(o) is { } row) list.Add(row);
             return list;
         }
-        catch (Exception ex) when (ex is ManagementException or COMException or UnauthorizedAccessException) { return []; }
+        catch (ManagementException ex) { throw new InvalidOperationException($"Windows hat die Abfrage (WMI) abgelehnt: {ex.Message.Trim()} ({ex.ErrorCode})", ex); }
+        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException) { throw new InvalidOperationException($"Windows hat die Abfrage (WMI) abgelehnt: {ex.Message.Trim()} (0x{ex.HResult:X8})", ex); }
     }
 
-    private const string Cim = @"\\.\root\CIMV2";
-    private static string? Text(ManagementBaseObject o, string name) => o.Text(name)?.Trim() is { Length: > 0 } s ? s : null;
-    private static long Number(ManagementBaseObject o, string name) => long.TryParse(o.Text(name), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : 0;
+    /// <summary>Für einzelne Angaben in einem Bereich: Die übrigen kommen trotzdem, der Fehler steht im Log. Was es auf diesem Windows nicht gibt, ist keiner.</summary>
+    internal static List<T> TryQuery<T>(string what, string scope, string wql, Func<ManagementBaseObject, T?> map) where T : class
+    {
+        try { return Query(scope, wql, map); }
+        catch (InvalidOperationException ex)
+        {
+            if (ex.InnerException is not ManagementException { ErrorCode: ManagementStatus.InvalidNamespace or ManagementStatus.InvalidClass or ManagementStatus.NotFound }) SystemInventory.Notice?.Invoke(what, ex.Message);
+            return [];
+        }
+    }
+
+    internal const string Cim = @"\\.\root\CIMV2";
+    internal static string? Text(ManagementBaseObject o, string name) => o.Text(name)?.Trim() is { Length: > 0 } s ? s : null;
+    internal static long Number(ManagementBaseObject o, string name) => long.TryParse(o.Text(name), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : 0;
     private static int? Value(string path, string name)
     {
         using var key = Registry.LocalMachine.OpenSubKey(path);
@@ -46,11 +59,11 @@ internal static class WindowsSystem
         var uefi = Value(@"SYSTEM\CurrentControlSet\Control", "PEFirmwareType") is { } type ? type == 2 : secure is not null;
         list.Add(new("Startart", uefi ? "UEFI" : "BIOS"));
         list.Add(secure == 1 ? new("Secure Boot", "An", "ok") : uefi ? new("Secure Boot", "Aus", "warn") : new("Secure Boot", "Nicht möglich ohne UEFI"));
-        var tpm = Query(@"\\.\root\CIMV2\Security\MicrosoftTpm", "SELECT * FROM Win32_Tpm", o => new Tuple<bool, string?>(Text(o, "IsEnabled_InitialValue") == "True" && Text(o, "IsActivated_InitialValue") == "True", Text(o, "SpecVersion")?.Split(',')[0].Trim())).FirstOrDefault();
+        var tpm = TryQuery("TPM", @"\\.\root\CIMV2\Security\MicrosoftTpm", "SELECT * FROM Win32_Tpm", o => new Tuple<bool, string?>(Text(o, "IsEnabled_InitialValue") == "True" && Text(o, "IsActivated_InitialValue") == "True", Text(o, "SpecVersion")?.Split(',')[0].Trim())).FirstOrDefault();
         list.Add(tpm is null ? new("TPM", "Nicht vorhanden oder im BIOS aus", "warn") : new("TPM", $"{(tpm.Item1 ? "Aktiv" : "Vorhanden, aber nicht aktiv")}{(tpm.Item2 is { } v ? $", Version {v}" : "")}", tpm.Item1 ? "ok" : "warn"));
         if (Activation() is { } activation) list.Add(activation);
         // Bit 2 = Speicherintegrität, 1 = Credential Guard.
-        if (Query(@"\\.\root\Microsoft\Windows\DeviceGuard", "SELECT SecurityServicesRunning FROM Win32_DeviceGuard", o => o["SecurityServicesRunning"] as uint[]).FirstOrDefault() is { } running)
+        if (TryQuery("Speicherintegrität", @"\\.\root\Microsoft\Windows\DeviceGuard", "SELECT SecurityServicesRunning FROM Win32_DeviceGuard", o => o["SecurityServicesRunning"] as uint[]).FirstOrDefault() is { } running)
         {
             list.Add(running.Contains(2u) ? new("Speicherintegrität", "An", "ok") : new("Speicherintegrität", "Aus"));
             list.Add(running.Contains(1u) ? new("Credential Guard", "An", "ok") : new("Credential Guard", "Aus"));
@@ -71,7 +84,7 @@ internal static class WindowsSystem
     private static SystemFactDto? Activation()
     {
         if (DateTime.UtcNow - _activation.At < TimeSpan.FromHours(12)) return _activation.Fact;
-        var status = Query(Cim, "SELECT LicenseStatus, GracePeriodRemaining, Description FROM SoftwareLicensingProduct WHERE ApplicationID = '55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL",
+        var status = TryQuery("Windows-Aktivierung", Cim, "SELECT LicenseStatus, GracePeriodRemaining, Description FROM SoftwareLicensingProduct WHERE ApplicationID = '55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL",
             o => new Tuple<long, long, string?>(Number(o, "LicenseStatus"), Number(o, "GracePeriodRemaining"), Text(o, "Description"))).MaxBy(p => p.Item1 == 1);
         SystemFactDto? fact = status is null ? null : new("Windows-Aktivierung", status.Item1 switch
         {
@@ -81,12 +94,18 @@ internal static class WindowsSystem
         return fact;
     }
 
+    internal sealed record License(string Name, int Status, long GraceMinutes, string? Channel, string? Key, string? Description);
+    /// <summary>Lizenzen mit Schlüssel aus der Lizenzverwaltung von Windows, für Windows selbst oder für Office. Vom Schlüssel nennt Windows nur die letzten fünf Zeichen.</summary>
+    internal static List<License> Licenses(string application)
+        => Query(Cim, $"SELECT Name, LicenseStatus, GracePeriodRemaining, Description, PartialProductKey FROM SoftwareLicensingProduct WHERE ApplicationID = '{application}' AND PartialProductKey IS NOT NULL",
+            o => new License(Text(o, "Name") ?? "", (int)Number(o, "LicenseStatus"), Number(o, "GracePeriodRemaining"), Channel(Text(o, "Description")).Trim(' ', '(', ')') is { Length: > 0 } c ? c : null, Text(o, "PartialProductKey"), Text(o, "Description")));
+
     internal static string Channel(string? description)
         => description is null ? "" : description.Contains("VOLUME_KMS", StringComparison.Ordinal) ? " (KMS)" : description.Contains("VOLUME_MAK", StringComparison.Ordinal) ? " (MAK)" : description.Contains("OEM", StringComparison.Ordinal) ? " (OEM)" : description.Contains("RETAIL", StringComparison.Ordinal) ? " (Retail)" : "";
 
     // ---- Netzwerk ----
     public static List<RouteDto> Routes()
-        => Query(@"\\.\root\StandardCimv2", "SELECT DestinationPrefix, NextHop, InterfaceAlias, RouteMetric FROM MSFT_NetRoute WHERE Store = 1",
+        => TryQuery("Routen", @"\\.\root\StandardCimv2", "SELECT DestinationPrefix, NextHop, InterfaceAlias, RouteMetric FROM MSFT_NetRoute WHERE Store = 1",
             o => Text(o, "DestinationPrefix") is not { } target || !IsUseful(target) ? null : new RouteDto(target, Text(o, "NextHop") is { } hop && hop is not ("0.0.0.0" or "::") ? hop : null, Text(o, "InterfaceAlias"), (int)Number(o, "RouteMetric")));
 
     /// <summary>Einträge für eigene Adressen, Broadcast und Multicast legt Windows für jeden Adapter an.</summary>
@@ -105,13 +124,62 @@ internal static class WindowsSystem
 
     // ---- Freigaben, Drucker, Treiber ----
     public static List<ShareDto> Shares()
-        => Query(Cim, "SELECT Name, Path, Description, Type FROM Win32_Share", o => Text(o, "Name") is not { } name || (Number(o, "Type") & 3) == 1 ? null
-            : new ShareDto(name, Text(o, "Path"), "SMB", Text(o, "Description"), name.EndsWith('$')));
+    {
+        try { return Query(Cim, "SELECT Name, Path, Description, Type FROM Win32_Share", o => Share(Text(o, "Name"), Text(o, "Path"), Text(o, "Description"), Number(o, "Type"))); }
+        catch (InvalidOperationException ex)
+        {
+            // WMI ist auf manchen Geräten beschädigt. Dieselbe Liste gibt Windows auch ohne WMI heraus.
+            if (WindowsShares.List() is not { } list) throw;
+            SystemInventory.Notice?.Invoke("Freigaben", $"{ex.Message}. Die Freigaben kommen stattdessen direkt vom Serverdienst");
+            return list;
+        }
+    }
+
+    /// <summary>Die unteren zwei Bits der Art: 0 = Ordner, 1 = Drucker, 2 = Gerät, 3 = IPC$. Verwaltungsfreigaben wie C$ haben zusätzlich das oberste Bit. Drucker stehen im eigenen Bereich.</summary>
+    internal static ShareDto? Share(string? name, string? path, string? description, long type)
+        => name is null || (type & 3) == 1 ? null : new ShareDto(name, path, "SMB", description, name.EndsWith('$'));
 
     public static List<PrinterDto> Printers()
-        => Query(Cim, "SELECT Name, DriverName, PortName, Default, Shared, WorkOffline, PrinterStatus, DetectedErrorState FROM Win32_Printer", o => Text(o, "Name") is not { } name ? null
-            : new PrinterDto(name, Text(o, "DriverName"), Text(o, "PortName"), Text(o, "Default") == "True", Text(o, "Shared") == "True",
-                Text(o, "WorkOffline") == "True" ? "Offline" : Number(o, "DetectedErrorState") switch { 4 => "Kein Papier", 5 => "Wenig Toner", 6 => "Kein Toner", 7 => "Klappe offen", 8 => "Papierstau", 9 => "Offline", 10 => "Wartung nötig", 11 => "Ausgabefach voll", _ => Number(o, "PrinterStatus") switch { 4 => "Druckt", 7 => "Offline", 6 => "Angehalten", _ => "Bereit" } }));
+    {
+        var defaults = DefaultPrinters();
+        var jobs = TryQuery("Druckaufträge", @"\\.\root\StandardCimv2", "SELECT Name, JobCount FROM MSFT_Printer", o => Text(o, "Name") is { } n ? new Tuple<string, int>(n, (int)Number(o, "JobCount")) : null)
+            .GroupBy(j => j.Item1, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Item2, StringComparer.OrdinalIgnoreCase);
+        return Query(Cim, "SELECT Name, DriverName, PortName, Shared, ShareName, Location, Comment, WorkOffline, PrinterStatus, PrinterState, DetectedErrorState FROM Win32_Printer", o =>
+        {
+            if (Text(o, "Name") is not { } name) return null;
+            var (port, driver, paused) = (Text(o, "PortName"), Text(o, "DriverName"), (Number(o, "PrinterState") & 1) != 0);
+            var people = defaults.Where(d => d.Printer.Equals(name, StringComparison.OrdinalIgnoreCase)).Select(d => d.User).Distinct().Order(StringComparer.CurrentCultureIgnoreCase).ToList();
+            return new PrinterDto(name, driver, port, people.Count > 0, Text(o, "Shared") == "True",
+                paused ? "Angehalten" : Text(o, "WorkOffline") == "True" ? "Offline" : Number(o, "DetectedErrorState") switch { 4 => "Kein Papier", 5 => "Wenig Toner", 6 => "Kein Toner", 7 => "Klappe offen", 8 => "Papierstau", 9 => "Offline", 10 => "Wartung nötig", 11 => "Ausgabefach voll", _ => Number(o, "PrinterStatus") switch { 4 => "Druckt", 7 => "Offline", 6 => "Angehalten", _ => "Bereit" } },
+                people.Count > 0 ? string.Join(", ", people) : null, Text(o, "ShareName"), port is null ? null : PrinterAddress(port), Text(o, "Location"), Text(o, "Comment"), jobs.TryGetValue(name, out var n) ? n : null, paused ? true : null,
+                name.StartsWith(@"\\", StringComparison.Ordinal) ? "Dieser Drucker gehört einem anderen Computer. Ändern lässt er sich nur dort." : port?.StartsWith("TS0", StringComparison.Ordinal) == true || driver == "Remote Desktop Easy Print" ? "Dieser Drucker kommt aus einer Remotedesktop-Sitzung und verschwindet mit ihr." : null);
+        });
+    }
+
+    /// <summary>Adresse hinter einem TCP/IP-Anschluss.</summary>
+    internal static string? PrinterAddress(string port)
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Control\Print\Monitors\Standard TCP/IP Port\Ports\{port}");
+            return key?.Text("HostName") is { Length: > 0 } host ? host : key?.Text("IPAddress") is { Length: > 0 } ip ? ip : null;
+        }
+        catch (Exception ex) when (ex is IOException or System.Security.SecurityException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>Den Standarddrucker merkt sich Windows je Benutzer: „Name,winspool,Ne01:“. Gelesen wird nur bei Angemeldeten, deren Registrierung geladen ist.</summary>
+    private static List<(string User, string Printer)> DefaultPrinters()
+    {
+        var list = new List<(string, string)>();
+        foreach (var sid in Registry.Users.GetSubKeyNames().Where(Bastion.Agent.Actions.UserHives.IsPerson))
+            try
+            {
+                using var key = Registry.Users.OpenSubKey($@"{sid}\Software\Microsoft\Windows NT\CurrentVersion\Windows");
+                if (key?.Text("Device") is { Length: > 0 } device && device.Split(',')[0].Trim() is { Length: > 0 } printer) list.Add((Bastion.Agent.Actions.UserHives.AccountName(sid), printer));
+            }
+            catch (Exception ex) when (ex is IOException or System.Security.SecurityException or UnauthorizedAccessException) { }
+        return list;
+    }
 
     /// <summary>Treiber anderer Hersteller. Die von Windows selbst kommen und gehen mit dem System.</summary>
     public static List<DriverDto> Drivers()
@@ -156,6 +224,7 @@ internal static class WindowsSystem
     public static List<SystemEventDto> Events()
     {
         var list = new List<SystemEventDto>();
+        var failed = new List<Exception>();
         foreach (var log in new[] { "System", "Application" })
             try
             {
@@ -176,9 +245,47 @@ internal static class WindowsSystem
                         list.Add(new(new DateTimeOffset(at).ToUniversalTime(), record.Level switch { 1 => "critical", 2 => "error", _ => "warning" }, log == "System" ? "System" : "Anwendung", record.ProviderName ?? "Unbekannt", record.Id.ToString(CultureInfo.InvariantCulture), message, 1));
                     }
             }
-            catch (Exception ex) when (ex is EventLogException or UnauthorizedAccessException) { }
+            catch (Exception ex) when (ex is EventLogException or UnauthorizedAccessException) { failed.Add(ex); }
+        if (failed.Count == 2) throw new InvalidOperationException($"Das Ereignisprotokoll lässt sich nicht lesen: {failed[0].Message}", failed[0]);
+        if (failed.Count == 1) SystemInventory.Notice?.Invoke("Ereignisprotokoll", failed[0].Message);
         return list;
     }
+}
+
+/// <summary>Freigaben direkt vom Serverdienst, wenn WMI nicht antwortet.</summary>
+[SupportedOSPlatform("windows")]
+internal static class WindowsShares
+{
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct ShareInfo2 { public IntPtr Name; public uint Type; public IntPtr Remark; public uint Permissions, MaxUses, CurrentUses; public IntPtr Path, Password; }
+
+    /// <returns>null = auch so nicht zu lesen, z. B. weil der Serverdienst aus ist.</returns>
+    public static List<ShareDto>? List()
+    {
+        var list = new List<ShareDto>();
+        uint resume = 0;
+        for (var round = 0; round < 100; round++)
+        {
+            // 0 = fertig, 234 = es gibt noch mehr. -1 = Windows wählt die Größe selbst.
+            var result = NetShareEnum(null, 2, out var buffer, uint.MaxValue, out var read, out _, ref resume);
+            try
+            {
+                if (result is not (0 or 234)) return null;
+                for (var i = 0; i < read; i++)
+                {
+                    var share = Marshal.PtrToStructure<ShareInfo2>(buffer + i * Marshal.SizeOf<ShareInfo2>());
+                    if (WindowsSystem.Share(Text(share.Name), Text(share.Path), Text(share.Remark), share.Type) is { } row) list.Add(row);
+                }
+                if (result == 0) return list;
+            }
+            finally { if (buffer != IntPtr.Zero) _ = NetApiBufferFree(buffer); }
+        }
+        return list;
+        static string? Text(IntPtr text) => CleanText.Of(Marshal.PtrToStringUni(text))?.Trim() is { Length: > 0 } s ? s : null;
+    }
+
+    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)] private static extern int NetShareEnum(string? server, int level, out IntPtr buffer, uint max, out uint read, out uint total, ref uint resume);
+    [DllImport("netapi32.dll")] private static extern int NetApiBufferFree(IntPtr buffer);
 }
 
 /// <summary>Offene Ports mit dem Programm, das sie geöffnet hat.</summary>

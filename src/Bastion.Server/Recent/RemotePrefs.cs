@@ -47,15 +47,21 @@ public sealed record RemotePrefs
     public string OpenScan { get; init; } = "window";
     public string OpenTunnel { get; init; } = "window";
 
+    /// <summary>Einzelheiten im Inventar als Fenster in der Mitte oder als Leiste rechts (ab 0.71.0).</summary>
+    public static readonly IReadOnlyList<(string Value, string Label)> DetailPlaces = [("center", "Fenster in der Mitte"), ("right", "Leiste rechts")];
+    public string Details { get; init; } = "center";
+    /// <summary>Gezogene Breite der Leiste in Pixeln, 0 = wie ab Werk.</summary>
+    public int DetailsWidth { get; init; }
+
     /// <summary>Werte, die nicht im Formular der Fernwartung stehen, aus dem bisherigen Stand übernehmen.</summary>
     public RemotePrefs KeepOthers(RemotePrefs? saved) => saved is null ? this
-        : WithPlaces(saved) with { VpnNames = saved.VpnNames };
+        : WithPlaces(saved) with { VpnNames = saved.VpnNames, DetailsWidth = saved.DetailsWidth };
 
     /// <summary>Nur übernehmen, wo die Werkzeuge aufgehen.</summary>
     public RemotePrefs WithPlaces(RemotePrefs from) => this with
     {
         OpenRemote = from.OpenRemote, OpenShell = from.OpenShell, OpenFiles = from.OpenFiles,
-        OpenEvents = from.OpenEvents, OpenRegistry = from.OpenRegistry, OpenAutostart = from.OpenAutostart, OpenScan = from.OpenScan, OpenTunnel = from.OpenTunnel,
+        OpenEvents = from.OpenEvents, OpenRegistry = from.OpenRegistry, OpenAutostart = from.OpenAutostart, OpenScan = from.OpenScan, OpenTunnel = from.OpenTunnel, Details = from.Details,
     };
 
     public static async Task<bool> VpnNamesAsync(BastionDbContext db, Guid user, CancellationToken ct)
@@ -87,8 +93,11 @@ public sealed record RemotePrefs
             OpenRemote = Known(Places, OpenRemote, standard.OpenRemote), OpenShell = Known(Places, OpenShell, standard.OpenShell), OpenFiles = Known(Places, OpenFiles, standard.OpenFiles),
             OpenEvents = Known(Places, OpenEvents, standard.OpenEvents), OpenRegistry = Known(Places, OpenRegistry, standard.OpenRegistry), OpenAutostart = Known(Places, OpenAutostart, standard.OpenAutostart),
             OpenScan = Known(Places, OpenScan, standard.OpenScan), OpenTunnel = Known(Places, OpenTunnel, standard.OpenTunnel),
+            Details = Known(DetailPlaces, Details, standard.Details), DetailsWidth = DetailsWidth is >= 420 and <= 8000 ? DetailsWidth : 0,
         };
     }
+
+    public sealed record WidthRequest(int Width);
 
     public string ToJson() => JsonSerializer.Serialize(this, JsonSerializerOptions.Web);
 
@@ -102,6 +111,15 @@ public sealed record RemotePrefs
             var saved = Parse(await db.Users.Where(u => u.Id == uid).Select(u => u.RemotePrefsJson).FirstOrDefaultAsync(ct));
             var json = prefs.Clean().KeepOthers(saved ?? new()).ToJson();
             await db.Users.Where(u => u.Id == uid).ExecuteUpdateAsync(s => s.SetProperty(u => u.RemotePrefsJson, json), ct);
+            return Results.NoContent();
+        }).RequireAuthorization();
+        app.MapPost("/api/me/details-width", async (WidthRequest req, HttpContext http, IAntiforgery antiforgery, UserAccess users, BastionDbContext db, CancellationToken ct) =>
+        {
+            try { await antiforgery.ValidateRequestAsync(http); }
+            catch (AntiforgeryValidationException) { return Results.BadRequest(); }
+            if (await db.Users.FirstOrDefaultAsync(u => u.Id == users.UserId, ct) is not { } me) return Results.Unauthorized();
+            me.RemotePrefsJson = ((Parse(me.RemotePrefsJson) ?? new()) with { DetailsWidth = req.Width }).Clean().ToJson();
+            await db.SaveChangesAsync(ct);
             return Results.NoContent();
         }).RequireAuthorization();
         return app;

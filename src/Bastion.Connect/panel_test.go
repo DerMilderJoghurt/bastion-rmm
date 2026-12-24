@@ -20,6 +20,7 @@ type fakeHost struct {
 	copied, launched string
 	raised           bool
 	brands           int
+	told             []string
 	files            []string
 	picture          []byte
 	posts            chan func()
@@ -35,6 +36,7 @@ func (h *fakeHost) saveLook(bool, bool)                 {}
 func (h *fakeHost) active() (bool, bool)                { return true, true }
 func (h *fakeHost) raise()                              { h.raised = true }
 func (h *fakeHost) branded()                            { h.brands++ }
+func (h *fakeHost) notify(title, text string)           { h.told = append(h.told, text) }
 func (h *fakeHost) pickFiles(f func([]string))          { f(h.files) }
 func (h *fakeHost) pasteFiles(f func([]string, []byte)) { f(h.files, h.picture) }
 
@@ -201,15 +203,15 @@ func TestPanelOnMac(t *testing.T) {
 	}
 	sections := len(p.sections())
 	m := agentMenu(p, nil)
-	if len(m) != 3+sections || m[0].Label != "Beispiel GmbH" || m[1].ID != menuShow {
+	if len(m) != 4+sections || m[2].ID != menuInventory || m[0].Label != "Beispiel GmbH" || m[1].ID != menuShow {
 		t.Fatal(m)
 	}
 	for i, s := range p.sections() {
-		if sectionOf(m[3+i].ID) != s {
-			t.Fatal(s, m[3+i])
+		if sectionOf(m[4+i].ID) != s {
+			t.Fatal(s, m[4+i])
 		}
 	}
-	if m := agentMenu(p, someVPNs(1)); len(m) != 5+sections || m[3+sections].ID != 0 {
+	if m := agentMenu(p, someVPNs(1)); len(m) != 6+sections || m[4+sections].ID != 0 {
 		t.Fatal(m)
 	}
 }

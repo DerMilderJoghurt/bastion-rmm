@@ -80,7 +80,7 @@ public sealed class DetailsModel(BastionDbContext db, UserAccess userAccess, Age
         CanControl = Device.Tr064 && access.Has(Permissions.RoutersControl, Device.CustomerId);
         var remote = await gate.SourceAsync(Device, ct);
         if (CanControl && remote.Lock(RemoteFunctions.NetworkDevice, RemoteFunctions.Router) is { } why) (CanControl, RouterLock) = (false, why);
-        if (access.HasGlobal(Permissions.SettingsManage)) RemoteDialog = Shared.RemoteDialog.ForNetworkDevice(Device, (await remoteRules.ResolveAsync(db, [Device], ct, inherited: true))[id], remoteRules.SameAsRustDesk);
+        if (access.HasGlobal(Permissions.SettingsManage)) RemoteDialog = Shared.RemoteDialog.ForNetworkDevice(Device, (await remoteRules.ResolveAsync(db, [Device], ct, inherited: true))[id]);
         if (CanControl && Data?.Tr064 is { Notice: null, Features: null })
             ControlHint = !AgentFeatures.Supports(Device.Monitor?.AgentVersion, AgentFeatures.NetControlMinVersion) ? $"Zum Steuern braucht das überwachende Gerät mindestens Agent {AgentFeatures.NetControlMinVersion}."
                 : Data.Tr064.UptimeSeconds is null ? "Zum Steuern braucht Bastion Benutzer und Kennwort des Routers." : null;
@@ -138,6 +138,33 @@ public sealed class DetailsModel(BastionDbContext db, UserAccess userAccess, Age
         if (await AuthorizeAsync(id, Permissions.DevicesView, false, ct) is { } denied) return denied;
         var reading = await walks.ReadingAsync(db, id, mibs.Index, ct);
         return new JsonResult(reading?.List().Select(b => new[] { b.Name, b.Oid, b.Text, b.Type ?? "", b.Module ?? "" }) ?? []);
+    }
+
+    private static readonly System.Text.Json.JsonSerializerOptions RawJson = new(System.Text.Json.JsonSerializerDefaults.Web)
+    {
+        WriteIndented = true, DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    /// <summary>Alles, was über SNMP gekommen ist, als JSON (ab 0.71.0): die regelmäßig gelesenen Angaben und die Werte aus „Alle Werte lesen“.</summary>
+    public async Task<IActionResult> OnGetSnmpRawAsync(Guid id, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.DevicesView, false, ct) is { } denied) return denied;
+        var data = NetworkDeviceData.Parse(Device.DataJson);
+        var reading = await walks.ReadingAsync(db, id, mibs.Index, ct);
+        return Content(System.Text.Json.JsonSerializer.Serialize(new { system = data?.System, interfaces = data?.Interfaces, count = reading?.Count, values = reading?.Raw() }, RawJson), "text/plain; charset=utf-8");
+    }
+
+    /// <summary>Hochgeladene MIBs, die mindestens einen Wert dieses Geräts benennen.</summary>
+    public async Task<IActionResult> OnGetMibsAsync(Guid id, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.DevicesView, false, ct) is { } denied) return denied;
+        var used = (await walks.ReadingAsync(db, id, mibs.Index, ct))?.PerModule;
+        var all = await db.Mibs.AsNoTracking().OrderBy(m => m.FileName).Select(m => new { m.Module, m.FileName, m.UploadedUtc, m.UploadedBy }).ToListAsync(ct);
+        var here = all.Where(m => used?.ContainsKey(m.Module) == true).Select(m => new
+        {
+            m.Module, file = m.FileName, known = used![m.Module], symbols = mibs.Index.Modules.GetValueOrDefault(m.Module)?.Symbols ?? 0, at = m.UploadedUtc.ToUnixTimeMilliseconds(), date = m.UploadedUtc.ToLocalTime().ToString("dd.MM.yyyy, HH:mm"), by = m.UploadedBy,
+        }).ToList();
+        return new JsonResult(new { items = here, others = all.Count - here.Count });
     }
 
     public async Task<IActionResult> OnPostSnmpStartAsync(Guid id, int max, bool vendor, CancellationToken ct)

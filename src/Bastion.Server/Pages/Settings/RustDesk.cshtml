@@ -16,7 +16,7 @@
     <h2 class="block-title">Globaler Standard</h2>
     <p class="muted">Gilt für alle Kunden ohne eigene Regel. Verbundene Geräte übernehmen Änderungen sofort.</p>
     <form method="post" class="company-form" data-draft="regel" data-rd-form data-on="@(Model.Global.Enabled ? "1" : "")">
-        <partial name="_RustDeskRule" model="Model.Global" />
+        <partial name="_RustDeskRule" model="Model.Global" view-data='new ViewDataDictionary(ViewData) { ["SameAsRemote"] = Model.SameAsRemote, ["Switch"] = true }' />
         <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
     </form>
 </section>
@@ -65,11 +65,11 @@
                 var rule = c.Own ?? Model.Global;
                 <tr data-rd-row="@c.Id" data-name="@c.Name" data-search="@c.Name @c.Number" data-tags="@string.Join("\n", c.Tags)" data-own="@(c.Own is null ? "" : "1")" data-rule="@rule.ToJson()">
                     <td class="host"><button type="button" class="link-button" data-row-link data-rd-edit>@c.Name</button>
-                        @if (c.Tags.Length > 0) { <div class="cust-tags">@foreach (var t in c.Tags) { <span class="tag">@t</span> }</div> }</td>
+                        @if (c.Tags.Length > 0) { <div class="cust-tags">@foreach (var t in c.Tags) { <span class="tag" data-tag-name="@t">@t</span> }</div> }</td>
                     <td>@if (c.Own is null) { <span class="badge outline">Erbt global</span> } else { <span class="badge brand">Eigene Regel</span> }</td>
                     <td>@if (rule.Enabled) { <span class="badge ok">An</span> } else { <span class="muted">Aus</span> }</td>
-                    <td>@(rule.Enabled ? Bastion.Server.RustDesk.RustDeskRule.Label(rule.Access) : "–")</td>
-                    <td>@(rule.Enabled ? Bastion.Server.RustDesk.RustDeskRule.Label(rule.ServerAccess) : "–")</td>
+                    <td>@Model.AccessText(rule, rule.Access)</td>
+                    <td>@Model.AccessText(rule, rule.ServerAccess)</td>
                     <td class="num"><button type="button" class="icon-button" data-rd-edit aria-label="Regel für @c.Name bearbeiten" data-tip="Bearbeiten">@Html.Raw(Ico("M4 20h4L19 9l-4-4L4 16zM14 6l4 4"))</button></td>
                 </tr>
             }
@@ -137,7 +137,7 @@
             <label><input type="radio" name="own" value="true" /> Eigene Regel</label>
         </div>
         <fieldset class="ui-own" data-rd-fields>
-            <partial name="_RustDeskRule" model="Model.Global" />
+            <partial name="_RustDeskRule" model="Model.Global" view-data='new ViewDataDictionary(ViewData) { ["SameAsRemote"] = Model.SameAsRemote }' />
         </fieldset>
         <div class="modal-actions">
             <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>

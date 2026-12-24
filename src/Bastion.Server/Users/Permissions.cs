@@ -36,6 +36,7 @@ public static class Permissions
     public const string RemoteShell = "remote.shell";
     public const string FilesView = "files.view";
     public const string FilesEdit = "files.edit";
+    public const string FilesSession = "files.session";
     public const string RemoteTunnel = "remote.tunnel";
     public const string VpnDevice = "vpn.device";
     public const string VpnNetwork = "vpn.network";
@@ -47,6 +48,13 @@ public static class Permissions
     public const string ProcessesKill = "processes.kill";
     public const string ServicesView = "services.view";
     public const string ServicesControl = "services.control";
+    public const string ServicesDelete = "services.delete";
+    public const string SharesManage = "shares.manage";
+    public const string PrintersManage = "printers.manage";
+    public const string ProfilesDelete = "profiles.delete";
+    public const string BackupStart = "backup.start";
+    public const string DefaultAppsManage = "defaultapps.manage";
+    public const string PowerManage = "power.manage";
     public const string AutostartView = "autostart.view";
     public const string AutostartManage = "autostart.manage";
     public const string AutostartEdit = "autostart.edit";
@@ -94,6 +102,7 @@ public static class Permissions
     public const string SettingsManage = "settings.manage";
     /// <summary>Skripte an eigenen Feldern: Sie laufen auf allen passenden Geräten als SYSTEM bzw. root.</summary>
     public const string CustomFieldsScripts = "customfields.scripts";
+    public const string TagsManage = "tags.manage";
     public const string CustomFieldsManage = "customfields.manage";
 
     public static readonly IReadOnlyList<PermissionInfo> All =
@@ -121,6 +130,7 @@ public static class Permissions
         new(RemoteShell, "Fernzugriff", "Remote-Shell", "PowerShell, cmd oder bash auf dem Gerät als SYSTEM bzw. root. Gibt volle Kontrolle über das Gerät.", true, [DevicesView]),
         new(FilesView, "Fernzugriff", "Dateien ansehen", "Dateibrowser öffnen, Ordner durchsuchen und Dateien herunterladen.", true, [DevicesView]),
         new(FilesEdit, "Fernzugriff", "Dateien bearbeiten", "Dateien hochladen, Ordner anlegen, umbenennen und löschen.", true, [FilesView, DevicesView]),
+        new(FilesSession, "Fernzugriff", "Dateien als angemeldeter Benutzer", "Den Dateibrowser unter Windows mit den Rechten eines angemeldeten Benutzers öffnen, samt seinen Netzlaufwerken. Nach dem Update nur im Vollzugriff enthalten.", true, [FilesView, DevicesView]),
         new(VpnDevice, "Fernzugriff", "SSH, RDP und VPN zum Gerät", "Vom eigenen PC aus alle Ports des Geräts erreichen, mit dem Programm Bastion Connect.", true, [DevicesView]),
         new(VpnNetwork, "Fernzugriff", "VPN ins Agent-Netzwerk und Netzwerkscan", "Vom eigenen PC aus alle Geräte im Netz des Agents erreichen, auch solche ohne Agent, und das Netz danach durchsuchen (Netzwerkscan).", true, [DevicesView, VpnDevice]),
         new(RemoteTunnel, "Fernzugriff", "URL im Agentennetz öffnen", "Webseiten von Geräten im Netz des Agents (Router, Drucker, NAS) über den Agent im Browser öffnen.", true, [DevicesView]),
@@ -132,6 +142,13 @@ public static class Permissions
         new(ProcessesKill, "Taskmanager & Dienste", "Prozesse beenden", "Prozesse im Taskmanager beenden.", true, [ProcessesView, DevicesView]),
         new(ServicesView, "Taskmanager & Dienste", "Dienste ansehen", "Dienste mit Status und Starttyp ansehen.", true, [DevicesView]),
         new(ServicesControl, "Taskmanager & Dienste", "Dienste steuern", "Dienste starten, stoppen und neu starten.", true, [ServicesView, DevicesView]),
+        new(ServicesDelete, "Taskmanager & Dienste", "Dienste löschen", "Dienste löschen, die nicht zum Betriebssystem gehören, und gelöschte wiederherstellen. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
+        new(SharesManage, "System am Gerät", "Freigaben ändern", "Ordner freigeben, Freigaben ändern und entfernen, dazu die Rechte an diesen Ordnern setzen. Damit lassen sich Daten eines Geräts für andere öffnen. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
+        new(ProfilesDelete, "System am Gerät", "Benutzerprofile löschen", "Unter Windows das Profil eines nicht angemeldeten Benutzers samt allen Dateien endgültig löschen. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
+        new(PrintersManage, "System am Gerät", "Drucker ändern", "Drucker umbenennen, freigeben, auf eine andere IP-Adresse umstellen, anhalten und löschen, Warteschlange leeren. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
+        new(BackupStart, "System am Gerät", "Datensicherung starten", "Sicherungen von Veeam und Windows von Hand starten, auch als Vollbackup. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
+        new(DefaultAppsManage, "System am Gerät", "Standardprogramme vorgeben", "Unter Windows festlegen, womit Webseiten, E-Mail-Links, PDF- und andere Dateien aufgehen. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
+        new(PowerManage, "System am Gerät", "Energieeinstellungen ändern", "Energiesparplan, Zeiten für Bildschirm und Energiesparmodus, Netzschalter, Zuklappen, Schnellstart und Energiemenü ändern. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
         new(AutostartView, "Taskmanager & Dienste", "Autostart und Aufgaben ansehen", "Programme im Autostart und geplante Aufgaben mit Befehl, Zeitplan und letztem Ergebnis ansehen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(AutostartManage, "Taskmanager & Dienste", "Autostart und Aufgaben ändern", "Einträge ein- und ausschalten und Aufgaben von Hand starten. Nach dem Update nur im Vollzugriff enthalten.", true, [AutostartView, DevicesView]),
         new(AutostartEdit, "Taskmanager & Dienste", "Autostart löschen, Aufgaben anlegen und bearbeiten", "Einträge löschen und geplante Aufgaben anlegen und bearbeiten. Eine Aufgabe kann jeden Befehl als SYSTEM bzw. root ausführen und gibt damit volle Kontrolle über das Gerät. Nach dem Update nur im Vollzugriff enthalten.", true, [AutostartManage, AutostartView, DevicesView]),
@@ -176,6 +193,7 @@ public static class Permissions
         new(SettingsManage, "Verwaltung", "Globale Einstellungen ändern", "Einstellungen, die für ganz Bastion gelten, zum Beispiel ab wann ein Server als Störung gilt.", false, []),
         new(AgentsRelease, "Verwaltung", "Agent-Versionen verteilen", "Agent-Pakete hochladen, an Testgeräte geben und für alle Geräte freigeben, Erweiterungen verwalten. Der Agent läuft mit vollen Rechten auf jedem Gerät, deshalb hat es nach dem Update nur der Vollzugriff.", false, []),
         new(CustomFieldsManage, "Verwaltung", "Eigene Felder verwalten", "Eigene Felder für Geräte, Kunden und Standorte anlegen, ändern und löschen. Werte setzt, wer das Gerät bzw. den Kunden bearbeiten darf.", false, []),
+        new(TagsManage, "Verwaltung", "Tags verwalten", "Alle Tags mit ihrer Verwendung sehen, anlegen, umbenennen und löschen. Das wirkt bei allen Kunden und Geräten zugleich. Tags eintragen und färben kann, wer das Gerät, den Kunden oder die Zuweisung bearbeiten darf.", false, []),
         new(CustomFieldsScripts, "Verwaltung", "Skripte für eigene Felder", "Skripte an eigenen Feldern anlegen, ändern und auf einem Gerät testen. Sie laufen bei jeder Inventarisierung mit vollen Rechten auf allen passenden Geräten, deshalb hat es nach dem Update nur der Vollzugriff.", false, [CustomFieldsManage]),
         new(UsersView, "Verwaltung", "Benutzer ansehen", "Benutzer, Rollen und deren Rechte anzeigen.", false, []),
         new(UsersManage, "Verwaltung", "Benutzer verwalten", "Benutzer und Rollen anlegen, ändern, löschen und Rechte vergeben.", false, [UsersView]),

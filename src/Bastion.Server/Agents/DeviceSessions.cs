@@ -11,19 +11,19 @@ namespace Bastion.Server.Agents;
 /// <param name="Users">Alle Angemeldeten, die wichtigsten zuerst.</param>
 /// <param name="Last">Zuletzt angemeldeter Benutzer, wenn gerade niemand da ist oder es nicht bekannt ist.</param>
 public sealed record SessionView(string? Kind, DateTimeOffset? Since, IReadOnlyList<SessionUserView> Users, string? Last, string? Note = null);
-/// <param name="Name">Ohne Domäne, für die Spalte.</param>
-public sealed record SessionUserView(string User, string Name, string State, DateTimeOffset? Since);
+/// <param name="User">Mit Domäne oder Gerätename davor, siehe <see cref="DeviceSessions.Full(string, string)"/>.</param>
+public sealed record SessionUserView(string User, string State, DateTimeOffset? Since);
 
 /// <summary>Speichert nur den aktuellen Stand, keinen Verlauf.</summary>
 public static class DeviceSessions
 {
     public static SessionView View(AgentEntity a, bool online)
     {
-        var last = string.IsNullOrEmpty(a.LastUser) ? null : a.LastUser;
+        var last = Last(a);
         if (!online) return new(null, null, [], last);
         if (!AgentFeatures.Supports(a.AgentVersion, AgentFeatures.SessionsMinVersion)) return new(null, null, [], last, $"Braucht am Gerät mindestens Agent {AgentFeatures.SessionsMinVersion}");
         if (Parse(a.SessionsJson) is not { } now) return new(null, null, [], last, "Noch nicht gemeldet");
-        var users = now.Users.Select(u => new SessionUserView(u.User, Short(u.User), u.State, u.State == SessionStates.Active ? null : u.Since)).ToList();
+        var users = now.Users.Select(u => new SessionUserView(Full(u.User, a.ComputerName), u.State, u.State == SessionStates.Active ? null : u.Since)).ToList();
         return users.Count > 0 ? new(users[0].State, users[0].Since, users, null) : new("empty", now.EmptySince, [], last);
     }
 
@@ -33,8 +33,14 @@ public static class DeviceSessions
         catch (JsonException) { return null; }
     }
 
-    /// <summary>„FIRMA\anna“ und „anna@firma.example“ → „anna“.</summary>
-    public static string Short(string account) => account.Split('\\')[^1].Split('@')[0] is { Length: > 0 } name ? name : account;
+    /// <summary>
+    /// Überall gleich geschrieben (ab 0.71.0): „DOMÄNE\anna“ bei Domänenkonten, sonst „GERÄT\anna“. Linux und Mac melden nur „anna“.
+    /// „anna@firma.example“ bleibt, wie es ist, die Domäne steht schon darin.
+    /// </summary>
+    public static string Full(string account, string computer)
+        => account.StartsWith(".\\", StringComparison.Ordinal) ? $"{computer}\\{account[2..]}" : account.Contains('\\') || account.Contains('@') ? account : $"{computer}\\{account}";
+
+    public static string? Last(AgentEntity a) => string.IsNullOrEmpty(a.LastUser) ? null : Full(a.LastUser, a.ComputerName);
 
     public static async Task SaveAsync(BastionDbContext db, Guid id, DeviceSessionsDto? report, DateTimeOffset now, CancellationToken ct)
     {

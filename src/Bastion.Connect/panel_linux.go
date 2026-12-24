@@ -65,6 +65,7 @@ type linuxPanel struct {
 	keys    *xproto.GetKeyboardMappingReply
 	first   xproto.Keycode
 	changed func() // Menü und Symbol neu
+	tell    func(title, text string)
 	front   atomic.Bool
 	only    bool // eigenes Fenster nur mit dem Chat, ohne Symbol
 }
@@ -184,6 +185,11 @@ func (m *linuxPanel) invalidate()                 { m.dirty = m.visible.Load() }
 func (m *linuxPanel) post(f func())               { m.posts <- f }
 func (m *linuxPanel) active() (shown, front bool) { return m.visible.Load(), m.front.Load() }
 func (m *linuxPanel) raise()                      { m.show() }
+func (m *linuxPanel) notify(title, text string) {
+	if m.tell != nil {
+		go m.tell(title, text)
+	}
+}
 func (m *linuxPanel) copyText(text string) bool {
 	m.x.copyText(text)
 	return true

@@ -19,11 +19,13 @@ public class ProfileAndSetupTests
     [Fact]
     public void Places_AreKept_WhenTheRemoteSettingsAreSaved()
     {
-        var saved = RemotePrefs.Parse("""{"openRemote":"overlay","openShell":"tab","openFiles":"overlay","openEvents":"tab","openRegistry":"overlay","openScan":"tab","openTunnel":"<b>","vpnNames":false}""")!;
+        var saved = RemotePrefs.Parse("""{"openRemote":"overlay","openShell":"tab","openFiles":"overlay","openEvents":"tab","openRegistry":"overlay","openScan":"tab","openTunnel":"<b>","vpnNames":false,"details":"right","detailsWidth":700}""")!;
         Assert.Equal(("overlay", "tab", "window"), (saved.OpenRemote, saved.OpenShell, saved.OpenTunnel));
         var after = new RemotePrefs { Fps = "30" }.Clean().KeepOthers(saved);
         Assert.Equal(("30", "overlay", "tab", false), (after.Fps, after.OpenRemote, after.OpenShell, after.VpnNames));
         Assert.Equal(("overlay", "tab", "overlay", "tab", "window"), (after.OpenFiles, after.OpenEvents, after.OpenRegistry, after.OpenScan, after.OpenTunnel));
+        Assert.Equal(("right", 700), (after.Details, after.DetailsWidth));
+        Assert.Equal(("center", 0), (new RemotePrefs { Details = "<b>", DetailsWidth = 5 }.Clean().Details, new RemotePrefs { DetailsWidth = 5 }.Clean().DetailsWidth));
         var fresh = new RemotePrefs();
         Assert.All([fresh.OpenRemote, fresh.OpenShell, fresh.OpenFiles, fresh.OpenEvents, fresh.OpenRegistry, fresh.OpenScan, fresh.OpenTunnel], p => Assert.Equal("window", p));
     }

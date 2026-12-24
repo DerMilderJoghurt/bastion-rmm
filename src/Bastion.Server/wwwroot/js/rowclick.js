@@ -1,11 +1,12 @@
 // Klick auf eine freie Stelle einer Tabellenzeile öffnet den Eintrag (ab 0.28.0), überall in der Oberfläche.
 // Ziel: tr[data-href] oder der Hauptlink der Zeile (td.host a bzw. a[data-row-link]).
 // Hat die Zeile keinen Eintrag, aber einen Knopf mit data-row-toggle, klappt der Klick sie auf oder zu (ab 0.70.1).
+// Zeigt die Zeile selbst ein Fenster mit Einzelheiten (data-row-details, ab 0.71.0), führt nur noch der Name zum Eintrag.
 // Links, Knöpfe, Eingabefelder und Schalter behalten ihre eigene Funktion; Strg/Cmd- oder Mittelklick öffnet einen neuen Tab.
 (() => {
     const Interactive = 'a, button, input, select, textarea, label, summary, details, [contenteditable], [data-no-rowclick], [role="button"], [role="switch"]';
     function target(tr) {
-        if (!tr || tr.closest('thead, tfoot, [data-no-rowclick]')) return null;
+        if (!tr || tr.closest('thead, tfoot, [data-no-rowclick]') || 'rowDetails' in tr.dataset) return null;
         if (tr.dataset.href) return tr.dataset.href;
         const a = tr.querySelector('a[data-row-link], td.host a[href]');
         return a ? a.getAttribute('href') : null;
@@ -29,7 +30,7 @@
     document.addEventListener('auxclick', e => { if (e.button === 1) handle(e, true); });
     document.addEventListener('mouseover', e => {
         const tr = e.target.closest?.('tbody tr');
-        if (tr && !tr.classList.contains('row-link') && (target(tr) || toggle(tr))) tr.classList.add('row-link');
+        if (tr && !tr.classList.contains('row-link') && (target(tr) || toggle(tr) || 'rowDetails' in tr.dataset)) tr.classList.add('row-link');
     });
 })();
 

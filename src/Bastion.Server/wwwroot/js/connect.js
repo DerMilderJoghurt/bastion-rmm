@@ -178,7 +178,7 @@
                     v.dataset.tip = c.latest ? `Agent veraltet, freigegeben ist ${c.latest}` : 'Der Agent ist aktuell und hält Bastion Connect selbst auf dem neuesten Stand.';
                     r.append(v);
                 }
-                r.append(button('Entfernen', 'secondary small', async () => {
+                r.append(button('Entfernen', 'danger small', async () => {
                     if (!await window.bastionConfirm(`${c.name || 'Diesen PC'} entfernen? Verbindungen starten dort dann nicht mehr von selbst.`)) return;
                     const res = await fetch(`/api/connect/computers/${c.id}/unlink`, { method: 'POST' }).catch(() => null);
                     if (read(WayKey)?.agent === c.id) { store(WayKey, null); updateWayLabels(); }

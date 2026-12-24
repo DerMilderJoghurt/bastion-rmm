@@ -17,6 +17,8 @@ public sealed class AgentActionService(
 {
     public const string Offline = "Das Gerät ist offline.";
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(45);
+    /// <summary>Rechte an einem großen Ordner zu setzen dauert.</summary>
+    public static readonly TimeSpan LongTimeout = TimeSpan.FromMinutes(4);
 
     /// <param name="ct">Bricht nur ab, was noch nicht zum Gerät unterwegs ist.</param>
     public async Task<AgentActionResult> RunAsync(Guid agentId, string kind, IReadOnlyDictionary<string, string> args, string user, CancellationToken ct)
@@ -33,7 +35,7 @@ public sealed class AgentActionService(
             var result = await hub.Clients.Client(connection)
                 .RunAction(new AgentActionRequest(kind, args, user))
                 // Nicht an die Anfrage gebunden: Schließt jemand den Tab, läuft der Auftrag auf dem Gerät weiter und gehört mit Ergebnis ins Protokoll.
-                .WaitAsync(Timeout, lifetime.ApplicationStopping);
+                .WaitAsync(kind == AgentActions.SystemAction ? LongTimeout : Timeout, lifetime.ApplicationStopping);
             result = result with { Output = CleanText.Json(result.Output) };
             if (result.Ok && (kind is AgentActions.Shutdown or AgentActions.Restart) && args.GetValueOrDefault("delay") is null or "0") await ExpectShutdownAsync(agentId, kind);
             return result;

@@ -13,7 +13,7 @@ using Microsoft.Extensions.Options;
 namespace Bastion.Server.Infrastructure;
 
 /// <summary>Eine Zeile in Hardware, BitLocker, Netzwerk oder RustDesk. Values sind Zahlen oder Texte, fehlende Angaben fehlen auch hier.</summary>
-public sealed record InfraRow(Guid Id, string Name, bool Server, bool? Laptop, bool Online, string? Customer, Guid? CustomerId, string? Site, IReadOnlyDictionary<string, object> Values, bool Manage = false, string? Computer = null);
+public sealed record InfraRow(Guid Id, string Name, bool Server, bool? Laptop, bool Online, string? Customer, Guid? CustomerId, string? Site, IReadOnlyDictionary<string, object> Values, bool Manage = false, string? Computer = null, string? Platform = null, IReadOnlyList<string>? Ops = null);
 
 /// <summary>Die Geräte, die ein Benutzer in einem Bereich des Inventars sehen darf, und ihre Zeilen (ab 0.56.0).</summary>
 public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, AgentConnectionTracker tracker, IOptions<BastionOptions> options, RustDeskService rustDesk)
@@ -43,7 +43,7 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
     public async Task<(IReadOnlyList<InfraRow> Rows, IReadOnlyList<IndexModel.CustomColumn> Custom)> RowsAsync(EffectiveAccess access, InfraSection section, Scope scope, CancellationToken ct)
     {
         var query = Query(db, access, section, scope);
-        if (SystemKinds.TryGetValue(section.Key, out var kind)) return (await SystemAsync(query, section.Key, kind, ct), []);
+        if (KindOf(section) is { } kind) return (await SystemAsync(access, query, section, kind, ct), []);
         if (section.Key == "bitlocker") query = query.Where(a => a.OsPlatform == "windows");
         if (section.Key == "rustdesk")
             query = query.Where(a => db.RustDeskDevices.Any(r => r.AgentId == a.Id && (r.Wanted || r.Removing || r.Choice != null || r.State == RustDeskState.Present)));
@@ -57,8 +57,8 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
                 Id = a.Id, SiteId = a.SiteId, Hostname = a.Hostname, SystemHostname = a.SystemHostname, OsPlatform = a.OsPlatform, OsDescription = a.OsDescription, OsVersion = a.OsVersion, OsBuild = a.OsBuild,
                 OsDisplayVersion = a.OsDisplayVersion, CpuModel = a.CpuModel, CpuCores = a.CpuCores, TotalMemoryBytes = a.TotalMemoryBytes, Manufacturer = a.Manufacturer, Model = a.Model,
                 SerialNumber = a.SerialNumber, Domain = a.Domain, DeviceType = a.DeviceType, DeviceTypeOverride = a.DeviceTypeOverride, IsLaptop = a.IsLaptop, LastSeenUtc = a.LastSeenUtc,
-                LastRemoteIp = a.LastRemoteIp, PublicIp = a.PublicIp, NetworkJson = a.NetworkJson, HardwareJson = a.HardwareJson, DrivesJson = hardware ? a.DrivesJson : null,
-                HealthJson = bitLocker ? a.HealthJson : null, BitLockerIssueJson = bitLocker ? a.BitLockerIssueJson : null,
+                RemoteRuleJson = a.RemoteRuleJson, LastRemoteIp = a.LastRemoteIp, PublicIp = a.PublicIp, NetworkJson = a.NetworkJson, HardwareJson = a.HardwareJson, DrivesJson = hardware ? a.DrivesJson : null,
+                HealthJson = bitLocker || section.Key == "support" ? a.HealthJson : null, BitLockerIssueJson = bitLocker ? a.BitLockerIssueJson : null,
             },
             Site = a.Site == null ? null : a.Site.Name, CustomerId = a.Site == null ? (Guid?)null : a.Site.CustomerId, Customer = a.Site == null ? null : a.Site.Customer!.Name,
         }).ToListAsync(ct);
@@ -77,14 +77,15 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
         var customerIds = found.Select(f => f.CustomerId).OfType<Guid>().Distinct().ToArray();
         var rules = remote is null ? null : (await db.Customers.AsNoTracking().Where(c => customerIds.Contains(c.Id) && c.RustDeskJson != null).Select(c => new { c.Id, c.RustDeskJson }).ToListAsync(ct))
             .ToDictionary(c => c.Id, c => RustDeskRule.Parse(c.RustDeskJson));
+        var asked = remote is null ? null : await rustDesk.RemoteAsync(db, found.Select(f => f.Agent).ToList(), ct);
         var cutoff = DateTimeOffset.UtcNow - options.Value.OfflineAfter;
         var rows = found.OrderBy(f => f.Agent.Hostname, StringComparer.OrdinalIgnoreCase).Select(f =>
         {
             var a = f.Agent;
             var values = accounts is not null ? Passwords(accounts[a.Id], passwords![a.Id].FirstOrDefault(x => x.State == PasswordStates.Current)?.FromUtc, passwords[a.Id].Any(x => x.State == PasswordStates.Pending))
                 : remote is not null
-                ? RustDesk(remote[a.Id], ((f.CustomerId is { } id ? rules!.GetValueOrDefault(id) : null) ?? rustDesk.Global).AccessFor(a, remote[a.Id].Access))
-                : volumes is not null ? BitLocker(a, volumes[a.Id]) : hardware ? Hardware(a, custom!.Values(a, f.CustomerId)) : Network(a);
+                ? RustDesk(remote[a.Id], RustDeskService.Effective((f.CustomerId is { } id ? rules!.GetValueOrDefault(id) : null) ?? rustDesk.Global, a, remote[a.Id].Access, asked?[a.Id]))
+                : volumes is not null ? BitLocker(a, volumes[a.Id]) : hardware ? Hardware(a, custom!.Values(a, f.CustomerId)) : section.Key == "support" ? Support(a, DateOnly.FromDateTime(DateTime.UtcNow)) : Network(a);
             return new InfraRow(a.Id, a.Hostname, a.EffectiveDeviceType == "Server", a.IsLaptop, tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff,
                 f.Customer, f.CustomerId, f.Site, values, bitLocker && access.Has(Permissions.BitLockerManage, f.CustomerId) || accounts is not null && access.Has(Permissions.AdminPasswordsRotate, f.CustomerId), a.SystemHostname);
         }).ToList();
@@ -94,15 +95,60 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
     /// <summary>Bereiche aus dem Reiter „System“ (ab 0.70.4), eine Zeile je Eintrag.</summary>
     private static readonly Dictionary<string, string> SystemKinds = new() { ["certificates"] = AgentActions.SystemCertificates, ["shares"] = AgentActions.SystemShares, ["printers"] = AgentActions.SystemPrinters };
 
-    private async Task<IReadOnlyList<InfraRow>> SystemAsync(IQueryable<AgentEntity> query, string section, string kind, CancellationToken ct)
+    /// <summary>Art des gespeicherten Stands, null = der Bereich kommt nicht aus dem Reiter „System“.</summary>
+    internal static string? KindOf(InfraSection section) => section.Area?.Kind ?? SystemKinds.GetValueOrDefault(section.Key);
+
+    private async Task<IReadOnlyList<InfraRow>> SystemAsync(EffectiveAccess access, IQueryable<AgentEntity> query, InfraSection section, string kind, CancellationToken ct)
     {
         var found = await (from a in query
                            join s in db.AgentSnapshots.AsNoTracking().Where(s => s.Kind == kind && s.DataJson != "[]") on a.Id equals s.AgentId
-                           select new { a.Id, a.Hostname, a.SystemHostname, Type = a.DeviceTypeOverride ?? a.DeviceType, a.IsLaptop, a.LastSeenUtc, Site = a.Site == null ? null : a.Site.Name, CustomerId = a.Site == null ? (Guid?)null : a.Site.CustomerId, Customer = a.Site == null ? null : a.Site.Customer!.Name, s.DataJson }).ToListAsync(ct);
+                           select new { a.Id, a.Hostname, a.SystemHostname, a.OsPlatform, Type = a.DeviceTypeOverride ?? a.DeviceType, a.IsLaptop, a.LastSeenUtc, Site = a.Site == null ? null : a.Site.Name, CustomerId = a.Site == null ? (Guid?)null : a.Site.CustomerId, Customer = a.Site == null ? null : a.Site.Customer!.Name, s.DataJson }).ToListAsync(ct);
         var (now, cutoff) = (DateTimeOffset.UtcNow, DateTimeOffset.UtcNow - options.Value.OfflineAfter);
-        return found.OrderBy(f => f.Hostname, StringComparer.OrdinalIgnoreCase).SelectMany(f => SystemValues(section, f.DataJson, now)
-            .Select(v => new InfraRow(f.Id, f.Hostname, f.Type == "Server", f.IsLaptop, tracker.IsConnected(f.Id) && f.LastSeenUtc >= cutoff, f.Customer, f.CustomerId, f.Site, v, Computer: f.SystemHostname))).ToList();
+        // Was der Benutzer in diesem Bereich tun darf, je Kunde gleich.
+        var ops = found.Select(f => f.CustomerId ?? Guid.Empty).Distinct().ToDictionary(c => c, c => (IReadOnlyList<string>)[.. Queue.SystemOps.Allowed(kind, p => access.Has(p, c == Guid.Empty ? null : c))]);
+        return found.OrderBy(f => f.Hostname, StringComparer.OrdinalIgnoreCase).SelectMany(f => (section.Area is null ? SystemValues(section.Key, f.DataJson, now) : AreaRows.Read(f.DataJson))
+            .Select(v => new InfraRow(f.Id, f.Hostname, f.Type == "Server", f.IsLaptop, tracker.IsConnected(f.Id) && f.LastSeenUtc >= cutoff, f.Customer, f.CustomerId, f.Site, v, Computer: f.SystemHostname, Platform: f.OsPlatform, Ops: ops[f.CustomerId ?? Guid.Empty]))).ToList();
     }
+
+    public sealed record Target(Guid Id, string Name, string Platform, string? Computer, string? Customer, string? Site, bool Online, IReadOnlyList<string> Ops);
+
+    /// <summary>Geräte mit gespeichertem Stand zu diesem Bereich, auf denen der Benutzer „save“ darf.</summary>
+    public async Task<IReadOnlyList<Target>> TargetsAsync(EffectiveAccess access, InfraSection section, string kind, CancellationToken ct)
+    {
+        var found = await Query(db, access, section, new()).Where(a => db.AgentSnapshots.Any(s => s.AgentId == a.Id && s.Kind == kind))
+            .Select(a => new { a.Id, a.Hostname, a.OsPlatform, a.SystemHostname, a.AgentVersion, CustomerId = a.Site == null ? (Guid?)null : a.Site.CustomerId, Customer = a.Site == null ? null : a.Site.Customer!.Name, Site = a.Site == null ? null : a.Site.Name }).ToListAsync(ct);
+        return [.. found.Where(f => AgentFeatures.Supports(f.AgentVersion, AgentFeatures.ManageMinVersion))
+            .Select(f => new Target(f.Id, f.Hostname, f.OsPlatform, f.SystemHostname, f.Customer, f.Site, tracker.IsConnected(f.Id), [.. Queue.SystemOps.Allowed(kind, p => access.Has(p, f.CustomerId))]))
+            .Where(t => t.Ops.Contains("save")).OrderByDescending(t => t.Online).ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <param name="Reason">Warum das Gerät in der Liste fehlt.</param>
+    public sealed record Missing(Guid Id, string Name, bool Server, string? Customer, string? Site, bool Online, string Reason);
+
+    /// <summary>Geräte, von denen zu einem Bereich aus dem Reiter „System“ nichts oder nur ein alter Stand da ist (ab 0.71.0). Leer bei allen anderen Listen.</summary>
+    public async Task<IReadOnlyList<Missing>> MissingAsync(EffectiveAccess access, InfraSection section, Scope scope, CancellationToken ct)
+    {
+        if (KindOf(section) is not { } kind) return [];
+        var found = await Query(db, access, section, scope).Select(a => new
+        {
+            a.Id, a.Hostname, a.AgentVersion, a.InventoryErrorsJson, a.LastSeenUtc, Type = a.DeviceTypeOverride ?? a.DeviceType, Site = a.Site == null ? null : a.Site.Name, Customer = a.Site == null ? null : a.Site.Customer!.Name,
+            Has = db.AgentSnapshots.Any(s => s.AgentId == a.Id && s.Kind == kind), Any = db.AgentSnapshots.Any(s => s.AgentId == a.Id && AgentActions.SystemKinds.Contains(s.Kind)),
+        }).ToListAsync(ct);
+        var cutoff = DateTimeOffset.UtcNow - options.Value.OfflineAfter;
+        return found.Select(f => (Row: f, Reason: MissingReason(section.Area is not null && !AgentFeatures.Supports(f.AgentVersion, AgentFeatures.ManageMinVersion) ? AgentFeatures.ManageMinVersion : AgentFeatures.SystemMinVersion, f.AgentVersion, SnapshotStore.ParseErrors(f.InventoryErrorsJson).GetValueOrDefault(kind), f.Has, f.Any))).Where(f => f.Reason is not null)
+            .OrderBy(f => f.Row.Hostname, StringComparer.OrdinalIgnoreCase)
+            .Select(f => new Missing(f.Row.Id, f.Row.Hostname, f.Row.Type == "Server", f.Row.Customer, f.Row.Site, tracker.IsConnected(f.Row.Id) && f.Row.LastSeenUtc >= cutoff, f.Reason!)).ToList();
+    }
+
+    /// <param name="needed">So neu muss der Agent für diesen Bereich sein.</param>
+    /// <param name="has">Zu diesem Bereich ist ein Stand gespeichert.</param>
+    /// <param name="any">Zu irgendeinem Bereich ist einer gespeichert: Fehlt dieser dann ohne Fehler, gibt es ihn auf dem Gerät nicht.</param>
+    internal static string? MissingReason(string needed, string agentVersion, string? error, bool has, bool any)
+        => !string.IsNullOrEmpty(error) ? $"Nicht lesbar: {error}{(has ? " Die Liste zeigt den Stand davor." : "")}"
+            : has ? null
+            : !AgentFeatures.Supports(agentVersion, needed) ? $"Agent {agentVersion} ist zu alt, nötig ist {needed}"
+            : any ? null
+            : "Noch keine Inventarisierung mit dem neuen Agent";
 
     internal static IEnumerable<Dictionary<string, object>> SystemValues(string section, string json, DateTimeOffset now)
     {
@@ -112,11 +158,12 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
             "certificates" => (Json<List<CertificateDto>>(json, JsonSerializerOptions.Web) ?? []).Select(c =>
             {
                 var days = (int)Math.Floor((c.To - now).TotalDays);
-                return Of(("subject", c.Subject), ("names", c.Names), ("expires", c.To.ToUnixTimeMilliseconds()), ("state", days < 0 ? "Abgelaufen" : days < 45 ? "Läuft bald ab" : "Gültig"),
+                return Of(("subject", c.Subject), ("names", c.Names), ("from", c.From.ToUnixTimeMilliseconds()), ("thumbprint", c.Thumbprint), ("expires", c.To.ToUnixTimeMilliseconds()), ("state", days < 0 ? "Abgelaufen" : days < 45 ? "Läuft bald ab" : "Gültig"),
                     ("note", days < 0 ? null : days == 1 ? "noch 1 Tag" : $"noch {days} Tage"), ("issuer", c.Issuer == c.Subject ? "Selbst ausgestellt" : c.Issuer), ("store", c.Store), ("key", c.HasKey switch { true => "Vorhanden", false => "Nein", _ => null }));
             }),
             "shares" => (Json<List<ShareDto>>(json, JsonSerializerOptions.Web) ?? []).Select(s => Of(("share", s.Name), ("path", s.Path), ("type", s.Type), ("hidden", s.Hidden ? "Ja" : "Nein"), ("description", s.Description))),
-            _ => (Json<List<PrinterDto>>(json, JsonSerializerOptions.Web) ?? []).Select(p => Of(("printer", p.Name), ("driver", p.Driver), ("port", p.Port), ("standard", p.Default ? "Ja" : "Nein"), ("shared", p.Shared ? "Ja" : "Nein"), ("status", p.Status))),
+            _ => (Json<List<PrinterDto>>(json, JsonSerializerOptions.Web) ?? []).Select(p => Of(("printer", p.Name), ("driver", p.Driver), ("port", p.Port), ("standard", p.Default ? "Ja" : "Nein"), ("shared", p.Shared ? "Ja" : "Nein"), ("status", p.Status),
+                ("address", p.Address), ("shareName", p.ShareName), ("location", p.Location), ("comment", p.Comment), ("jobs", p.Jobs), ("paused", p.Paused == true ? "Ja" : null), ("locked", p.Locked))),
         };
     }
 
@@ -144,6 +191,28 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
         if (a.IsLaptop is { } laptop) v["laptop"] = laptop ? "Ja" : "Nein";
         if (a.LastSeenUtc is { } seen) v["seen"] = seen.ToUnixTimeMilliseconds();
         foreach (var (key, value) in extra) if (key.StartsWith("cf:", StringComparison.Ordinal)) v[key] = value;
+        return v;
+    }
+
+    /// <summary>Ende der Updates (ab 0.71.0). Kennt Bastion die Ausgabe nicht, steht dort „Unbekannt“ und kein geschätztes Datum.</summary>
+    internal static Dictionary<string, object> Support(AgentEntity a, DateOnly today)
+    {
+        var v = new Dictionary<string, object>();
+        Put(v, "os", a.OsDescription);
+        if (Updates.OsSupport.For(a) is not { } s)
+        {
+            v["state"] = "Unbekannt";
+            v["text"] = a.OsPlatform == "macos" ? "Apple veröffentlicht kein festes Ende für macOS." : "Zu dieser Ausgabe kennt Bastion kein Datum.";
+            return v;
+        }
+        v["state"] = s.Level switch { "bad" => "Abgelaufen", "warn" => "Endet bald", _ => "Unterstützt" };
+        v["text"] = s.Text;
+        v["release"] = s.Name;
+        Put(v, "newer", s.Newer);
+        if (s.End is not { } end) return v;
+        v["end"] = new DateTimeOffset(end.ToDateTime(new TimeOnly(12, 0)), TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var days = end.DayNumber - today.DayNumber;
+        v["note"] = days < 0 ? $"seit {(days == -1 ? "1 Tag" : $"{Numbers.De(-days)} Tagen")}" : days == 1 ? "noch 1 Tag" : $"noch {Numbers.De(days)} Tage";
         return v;
     }
 

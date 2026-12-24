@@ -176,15 +176,15 @@ public static class ChatEndpoints
             await audit.WriteAsync("chat.take", agent, $"mit {ChatViews.NameOf(chat)}{(before is null ? "" : $", vorher {before}")}", ct);
         }, ct));
 
-        api.MapPost("/{id:guid}/done", (Guid id, UserAccess users, BastionDbContext db, ChatService chats, AuditLog audit, CancellationToken ct) => ChangeAsync(id, users, db, async (chat, agent) =>
+        api.MapPost("/{id:guid}/done", (Guid id, UserAccess users, BastionDbContext db, ChatService chats, AuditLog audit, HttpContext http, CancellationToken ct) => ChangeAsync(id, users, db, async (chat, agent) =>
         {
-            await chats.DoneAsync(db, chat, true, ct);
-            await audit.WriteAsync("chat.done", agent, $"mit {ChatViews.NameOf(chat)}", ct);
+            var told = await chats.DoneAsync(db, chat, agent, users.UserId!.Value, Author(http, users), ct);
+            await audit.WriteAsync("chat.done", agent, $"mit {ChatViews.NameOf(chat)}{(told ? ", Rückmeldung geschickt" : "")}", ct);
         }, ct));
 
         api.MapPost("/{id:guid}/reopen", (Guid id, UserAccess users, BastionDbContext db, ChatService chats, AuditLog audit, CancellationToken ct) => ChangeAsync(id, users, db, async (chat, agent) =>
         {
-            await chats.DoneAsync(db, chat, false, ct);
+            await chats.ReopenAsync(db, chat, ct);
             await audit.WriteAsync("chat.reopen", agent, $"mit {ChatViews.NameOf(chat)}", ct);
         }, ct));
         return app;

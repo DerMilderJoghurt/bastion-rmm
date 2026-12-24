@@ -37,6 +37,7 @@ type panelHost interface {
 	active() (shown, front bool) // zu sehen und im Vordergrund
 	raise()                      // nach vorn holen
 	branded()                    // Titel oder Symbol sind neu
+	notify(title, text string)   // Meldung am Symbol
 }
 
 type palette struct {
@@ -118,6 +119,7 @@ type Panel struct {
 	tools            []toolGroup
 	look             palette
 	brand            brand
+	asked            *inventoryAsk     // aus dem Menü am Symbol gestartet
 	search           map[string]string // je Bereich
 	inputs           map[string]*textInput
 	menu             []menuItem // offenes Rechtsklickmenü
@@ -329,6 +331,8 @@ func (p *Panel) ask(op, id, done string) {
 	}()
 }
 
+func differs(a, b *time.Time) bool { return (a == nil) != (b == nil) || (a != nil && !a.Equal(*b)) }
+
 // ---- Daten, außerhalb des Fensterthreads ----
 
 // refresh holt den Stand. false: Der Agent antwortet nicht.
@@ -354,9 +358,9 @@ func (p *Panel) refresh() (state AgentState, ok bool) {
 			go p.loadLogo(state.LogoID)
 		}
 		p.rebrand()
-		moved := func(a, b *time.Time) bool { return (a == nil) != (b == nil) || (a != nil && !a.Equal(*b)) }
-		stale := old == nil || moved(old.Inventory, state.Inventory) || (old.Updates == nil) != (state.Updates == nil) ||
-			(old.Updates != nil && (moved(old.Updates.Scanned, state.Updates.Scanned) || old.Updates.Job != state.Updates.Job))
+		p.inventoryDone()
+		stale := old == nil || differs(old.Inventory, state.Inventory) || (old.Updates == nil) != (state.Updates == nil) ||
+			(old.Updates != nil && (differs(old.Updates.Scanned, state.Updates.Scanned) || old.Updates.Job != state.Updates.Job))
 		if stale {
 			go p.load(p.section, true)
 		}

@@ -3,6 +3,58 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.71.0] - 2026-12-24
+
+Agent-Version: 0.79.0, Bastion Connect: 1.16.0. Beim ersten Start erweitert Bastion die Datenbank. Neue Inventar-Bereiche, das Ändern von Freigaben, Druckern und Energie, die Datensicherung und der neue Registrierungs-Editor brauchen Agent 0.79.0. **Die neuen Rechte sind nach dem Update nur im Vollzugriff enthalten**, andere Rollen bekommen sie unter Einstellungen → „Rollen & Rechte“.
+
+### Neu
+- **35 neue Bereiche im Inventar**, am Gerät im Reiter „System“ und über alle Kunden:
+  - **Programme**: Browser-Erweiterungen, andere Fernwartungsprogramme, Store-Apps, Office-Lizenz, Standardprogramme, Container.
+  - **Gerät**: angeschlossene Geräte, RAM-Steckplätze, Mobilfunk, Energie, Datensicherung, Zeitabgleich, Windows-11-Eignung mit Grund und Support-Ende von Windows und Linux.
+  - **Sicherheit**: Defender-Ausnahmen, SSH-Schlüssel, Schutz des Mac, Verwaltungsprofile.
+  - **Benutzer**: Benutzerprofile mit Größe und letzter Nutzung, Netzlaufwerke, OneDrive, Outlook-Dateien, Entra ID & Intune, Gruppenrichtlinien.
+  - **Netzwerk**: WLAN-Profile (nur Namen), VPN-Verbindungen.
+  - **Server**: SQL-Server, IIS, DHCP, DNS, Exchange, Domänencontroller, ungenutzte Konten, Lizenzen, Cronjobs und Timer.
+- **Suche im ganzen Inventar**: ein Begriff über alle Bereiche, mit Fundstelle und CSV-Export.
+- **Datensicherung**: Veeam Backup & Replication, Veeam Agent und Windows-Sicherung mit letztem Lauf, Ergebnis und Verlauf. Aufträge lassen sich starten, der Fortschritt läuft mit.
+- **Freigaben** anlegen, ändern und entfernen, samt den Rechten am Ordner. Vorher gesetzte Rechte sichert Bastion und stellt sie auf Wunsch wieder her. Unter Linux mit Samba, auf dem Mac mit der Dateifreigabe.
+- **Drucker** umbenennen, freigeben, auf eine andere IP-Adresse umstellen, anhalten und löschen, Testseite drucken und die Warteschlange leeren.
+- **Energie**: Energiesparplan, Zeiten, Tasten, Zuklappen und Schnellstart ändern, auch für mehrere Geräte auf einmal.
+- **Registrierungs-Editor**: Rechtsklickmenü, Umbenennen, Export als .reg, Berechtigungen ansehen und Suche in der ganzen Registrierung mit Filtern und CSV.
+- **Dienste löschen**: mit Rückfrage und Sicherung zum Wiederherstellen. Systemdienste und der Bastion-Agent sind gesperrt.
+- **Benutzer und Gruppen**: beim Anlegen eines Benutzers gleich die Gruppen wählen. Lokale Gruppen anlegen, umbenennen, füllen und löschen.
+- **Cronjobs** unter Linux und auf dem Mac anlegen und bearbeiten.
+- **Benutzerprofile löschen** (Windows), nur wenn der Benutzer nicht angemeldet ist.
+- **Standardprogramme vorgeben** (Windows): für Webseiten, E-Mail-Links, PDF und andere Dateien. Eine vorhandene fremde Richtlinie überschreibt Bastion nicht.
+- **Dateibrowser als angemeldeter Benutzer** (Windows): mit seinen Rechten und Netzlaufwerken.
+- **Felder & Tags** (Einstellungen): alle Tags mit ihrer Verwendung, anlegen, zuweisen, umbenennen, färben und löschen.
+- **Agent-Symbol**: neues Rechtsklickmenü unter Windows mit Symbolen und Zahlen, dazu „Jetzt inventarisieren“ auf allen Systemen.
+- **Internetanbieter** am Gerät unter der öffentlichen IP und als Spalte in der Geräteliste. Bastion sucht ihn auf dem eigenen Server.
+- **Netzwerkgeräte**: Grenze beim Lesen aller SNMP-Werte und Hersteller-OIDs direkt am Gerät einstellen, Rohdaten als JSON, passende MIB-Dateien am Gerät.
+- **Chat**: Wird eine Unterhaltung erledigt, bekommt der Benutzer eine Rückmeldung. Text einstellbar und abschaltbar.
+
+### Geändert
+- **Inventar**: Ein Klick auf eine Zeile zeigt die Einzelheiten, zum Gerät geht es über den Namen. Ob sie in der Mitte oder rechts stehen, wählst du unter „Mein Konto“.
+- **Tags** haben drei Stufen: „Nur hier“, „Hier und vererben“ und „Nur vererben“. Beim Eintragen mehrerer Tags bleibt die Wahl stehen.
+- **RustDesk** kann den Zugriff von der Fernwartung übernehmen, nicht mehr umgekehrt. Was bisher galt, bleibt nach dem Update gleich.
+- **Zuweisungen**: Bedingungen mit Kennungen wie der Kundennummer zeigen den Namen dazu. Kunden und Geräte lassen sich über den Namen suchen.
+- **Letzter Benutzer** steht überall als „Gerät\Benutzer“ oder „Domäne\Benutzer“.
+- **Versteckte Dateien** blendet ein Auge in jedem Dateibrowser und jeder Ordnerauswahl ein (Standard: aus).
+- Knöpfe zum Entfernen und Löschen sind überall rot. Wer ein ganzes Laufwerk vom Schwachstellen-Scan ausnimmt, bekommt eine Warnung.
+- Auf schmalen Bildschirmen wählst du den Bereich im Inventar aus einer Liste.
+
+### Behoben
+- Konnte ein Gerät einen Teil des Inventars nicht lesen, sah es so aus, als gäbe es nichts. Jetzt stehen dort die Geräte ohne Stand und der Grund.
+- Nach dem Abschalten von „immer sichtbar“ blieb das Agent-Symbol neben der Uhr. Es geht jetzt an seinen vorherigen Platz zurück.
+- Sicherungen aus derselben Millisekunde konnten in falscher Reihenfolge stehen.
+
+### Bekannte Grenzen
+- Noch nicht auf echten Geräten geprüft: alles Neue unter Windows und macOS, darunter Veeam, Exchange und die Serverrollen. Unter Linux ist es geprüft.
+- Veeam Backup & Replication: Der Agent läuft als SYSTEM und braucht in Veeam die Rolle „Veeam Backup Administrator“. Ab Version 13 ist PowerShell 7 auf dem Server nötig.
+- Beim Veeam Agent unter Windows braucht der Start die Kennung des Auftrags, wenn es mehrere gibt. Den Veeam Agent für Linux und Mac liest Bastion nicht aus.
+- Standardprogramme gelten in einer Domäne oder mit Entra ID ab der nächsten Anmeldung, sonst nur für Benutzer, die sich zum ersten Mal anmelden.
+- Das Ende der Unterstützung für macOS bleibt „Unbekannt“, Apple nennt kein Datum. Bei der Windows-11-Eignung prüft Bastion die Grafik nicht.
+
 ## [0.70.4] - 2026-12-24
 
 Agent-Version: 0.78.0, Bastion Connect: 1.15.0. Beim ersten Start erweitert Bastion die Datenbank. Vormerken, mehr Inventar, Sitzungen, Flatpak und Snap, Tool-Updates und SNMP-Werte brauchen Agent 0.78.0. Für die Weltkarte braucht der Server ausgehend HTTPS zu `download.db-ip.com` und `download.geonames.org`.

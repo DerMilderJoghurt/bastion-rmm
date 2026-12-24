@@ -246,6 +246,12 @@ public sealed class AgentHub(
                 await UpdateEvents.RecordAsync(db, id, inventory.OsPlatform, snapshot, HealthStore.Parse(before)?.OsUpdateList, now, retention.Limit(LogRetention.Updates, now));
             }, kind);
 
+        if (!partial) await Part("Nicht gelesene Bereiche", () =>
+        {
+            var errors = SnapshotStore.Errors(inventory.SnapshotErrors);
+            return db.Agents.Where(a => a.Id == id && (errors != null || a.InventoryErrorsJson != null)).ExecuteUpdateAsync(s => s.SetProperty(a => a.InventoryErrorsJson, errors));
+        });
+
         if (inventory.BitLocker is { } volumes) await Part("BitLocker", () => bitLocker.SaveAsync(db, id, volumes, now));
         if (!partial) await Part("BitLocker-Hinweis", () =>
         {

@@ -31,7 +31,12 @@ public sealed record SystemNetworkDto(IReadOnlyList<string> Dns, IReadOnlyList<s
 public sealed record OpenPortDto(string Protocol, int Port, string Address, bool Local, string? Process);
 /// <param name="Type">SMB, NFS oder AFP.</param>
 public sealed record ShareDto(string Name, string? Path, string Type, string? Description, bool Hidden);
-public sealed record PrinterDto(string Name, string? Driver, string? Port, bool Default, bool Shared, string? Status);
+/// <param name="DefaultFor">Benutzer, für die er der Standarddrucker ist (ab 0.79.0). Windows merkt sich das je Benutzer.</param>
+/// <param name="Address">IP-Adresse oder Name des Druckers im Netz (ab 0.79.0).</param>
+/// <param name="Jobs">Aufträge in der Warteschlange (ab 0.79.0).</param>
+/// <param name="Locked">Warum sich der Drucker nicht ändern lässt (ab 0.79.0).</param>
+public sealed record PrinterDto(string Name, string? Driver, string? Port, bool Default, bool Shared, string? Status, string? DefaultFor = null, string? ShareName = null, string? Address = null,
+    string? Location = null, string? Comment = null, int? Jobs = null, bool? Paused = null, string? Locked = null);
 public sealed record DriverDto(string Name, string? Provider, string? Version, string? Date, string? Class);
 /// <summary>Nur das öffentliche Zertifikat, nie der private Schlüssel.</summary>
 /// <param name="HasKey">Der private Schlüssel liegt auf dem Gerät. null = unbekannt.</param>

@@ -62,7 +62,7 @@ internal static partial class LinuxAutostart
         return units;
     }
 
-    private static async Task<List<AutostartItem>> TimersAsync()
+    internal static async Task<List<AutostartItem>> TimersAsync()
     {
         var known = ParseTimers(await SystemctlAsync("list-timers", "--all", "--no-pager", "--no-legend")).ToDictionary(t => t.Unit, StringComparer.Ordinal);
         // Ausgeschaltete Timer sind nicht geladen und stehen nur unter den Dateien.
@@ -154,7 +154,7 @@ internal static partial class LinuxAutostart
     }
 
     // ---- cron ----
-    private static readonly string[] Spools = ["/var/spool/cron/crontabs", "/var/spool/cron", "/var/spool/cron/tabs"];
+    internal static readonly string[] Spools = ["/var/spool/cron/crontabs", "/var/spool/cron", "/var/spool/cron/tabs"];
 
     private static void Cron(List<AutostartItem> items, List<string> notes)
     {
@@ -175,7 +175,7 @@ internal static partial class LinuxAutostart
             }
     }
 
-    private static IEnumerable<string> Files(string dir)
+    internal static IEnumerable<string> Files(string dir)
     {
         if (!Directory.Exists(dir)) return [];
         try { return Directory.GetFiles(dir).Where(f => Path.GetFileName(f)[0] != '.' && !f.EndsWith(".placeholder", StringComparison.Ordinal)).Order(StringComparer.Ordinal); }
@@ -223,21 +223,22 @@ internal static partial class LinuxAutostart
         return name is "sh" or "bash" or "python3" or "python" or "perl" or "php" or "node" && words.Skip(1).FirstOrDefault(w => w[0] != '-') is { } script ? $"{name} {Path.GetFileName(script)}" : name.Length > 0 ? name : command;
     }
 
-    private static Task SwitchAsync(string file, string? owner, string line, bool on) => ChangeCronAsync(file, owner, text => CronTable.Switch(text, line, on));
+    internal static Task SwitchAsync(string file, string? owner, string line, bool on) => ChangeCronAsync(file, owner, text => CronTable.Switch(text, line, on));
 
     /// <param name="change">Liefert den neuen Inhalt oder null, wenn die Zeile fehlt.</param>
-    private static async Task ChangeCronAsync(string file, string? owner, Func<string, string?> change)
+    internal static async Task ChangeCronAsync(string file, string? owner, Func<string, string?> change)
     {
-        if (!OperatingSystem.IsLinux()) return;
+        // Auf dem Mac gibt es nur die Tabellen der Benutzer.
+        if (OperatingSystem.IsWindows() || !OperatingSystem.IsLinux() && owner is null) return;
         if (new FileInfo(file).LinkTarget is not null) throw new InvalidOperationException($"{file} ist eine Verknüpfung, Bastion ändert sie nicht.");
-        var text = change(await File.ReadAllTextAsync(file)) ?? throw new InvalidOperationException("Die Zeile hat sich inzwischen geändert. Bitte neu abfragen.");
+        var text = change(File.Exists(file) ? await File.ReadAllTextAsync(file) : "") ?? throw new InvalidOperationException("Die Zeile hat sich inzwischen geändert. Bitte neu abfragen.");
         if (owner is null) { await ReplaceAsync(file, text); return; }
         // Tabellen von Benutzern nur über crontab: Es prüft den Inhalt, setzt die Rechte und sagt cron Bescheid.
         var folder = Directory.CreateTempSubdirectory("bastion-cron-");
         try
         {
             var draft = Path.Combine(folder.FullName, "crontab");
-            await File.WriteAllTextAsync(draft, text);
+            await File.WriteAllTextAsync(draft, CronTable.WithoutHead(text));
             var psi = new ProcessStartInfo("crontab");
             foreach (var a in new[] { "-u", owner, draft }) psi.ArgumentList.Add(a);
             await RunAsync(psi);
@@ -246,7 +247,7 @@ internal static partial class LinuxAutostart
     }
 
     /// <summary>Als eigene Einheit von systemd, damit der Befehl einen Neustart des Agents überlebt. Ohne systemd als Prozess daneben.</summary>
-    private static async Task StartAsync(string user, string[] command, IReadOnlyDictionary<string, string>? environment)
+    internal static async Task StartAsync(string user, string[] command, IReadOnlyDictionary<string, string>? environment)
     {
         var home = Home(user);
         var env = new Dictionary<string, string> { ["PATH"] = "/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin", ["HOME"] = home, ["LOGNAME"] = user, ["USER"] = user, ["SHELL"] = "/bin/sh" };
@@ -268,7 +269,7 @@ internal static partial class LinuxAutostart
         using var p = VerboseLog.Start(direct) ?? throw new Win32Exception("runuser ließ sich nicht starten.");
     }
 
-    private static List<(string Name, int Uid, string Home)> People()
+    internal static List<(string Name, int Uid, string Home)> People()
         => File.ReadLines("/etc/passwd").Select(l => l.Split(':')).Where(f => f.Length >= 7 && int.TryParse(f[2], out _) && UserName().IsMatch(f[0])).Select(f => (f[0], int.Parse(f[2]), f[5])).ToList();
 
     private static string Home(string user) => People().FirstOrDefault(p => p.Name == user).Home is { Length: > 0 } home && Directory.Exists(home) ? home : "/";

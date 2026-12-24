@@ -42,7 +42,7 @@ public sealed class RemoteUserTests
     [Fact]
     public void Site_wins_over_customer()
     {
-        var rules = new RemoteRules(null!, null!);
+        var rules = new RemoteRules(null!);
         var site = new SiteEntity { Name = "Zentrale", Customer = new CustomerEntity { Name = "Beispiel GmbH" } };
         Assert.Equal("globaler Standard", rules.ForSite(site).From);
         site.Customer.RemoteRuleJson = new RemoteRule { Access = RemoteRule.Ask }.ToJson();
@@ -67,14 +67,39 @@ public sealed class RemoteUserTests
         Assert.Equal(ask.Id, hit[device]);
     }
 
+    /// <summary>Bis 0.70.4 kam der Zugriff von RustDesk, auch wenn RustDesk selbst aus war.</summary>
     [Fact]
-    public void Rustdesk_setting_counts_even_while_rustdesk_is_off()
+    public void Access_from_rustdesk_moves_into_the_rules()
     {
-        var rule = new RustDeskRule { Enabled = false, Access = RustDeskRule.Ask, ServerAccess = RustDeskRule.Unattended };
-        Assert.Equal(RustDeskRule.Ask, RemoteRules.RustDeskAccess(rule, Agent(), null));
-        Assert.Equal(RustDeskRule.Unattended, RemoteRules.RustDeskAccess(rule, Agent("Server"), null));
-        Assert.Equal(RustDeskRule.Unattended, RemoteRules.RustDeskAccess(rule, Agent(), RustDeskRule.Unattended));
-        Assert.Equal(RustDeskRule.Ask, RemoteRules.RustDeskAccess(rule, Agent(), RustDeskRule.Off));
+        var global = new RustDeskRule { Enabled = false, Access = RustDeskRule.Ask, ServerAccess = RustDeskRule.Unattended };
+        Assert.Equal(RustDeskRule.Ask, RemoteAccessUpgrade.Before(global, Agent(), null));
+        Assert.Equal(RustDeskRule.Unattended, RemoteAccessUpgrade.Before(global, Agent("Server"), null));
+        Assert.Equal(RustDeskRule.Unattended, RemoteAccessUpgrade.Before(global, Agent(), RustDeskRule.Unattended));
+        Assert.Equal(RustDeskRule.Ask, RemoteAccessUpgrade.Before(global, Agent(), RustDeskRule.Off));
+
+        var standard = new RemoteRule { Access = RemoteRule.Ask, Seconds = 60, Notice = false }.AsGlobal();
+        // Ohne eigenes RustDesk und ohne eigene Fernwartung erbt der Kunde weiter.
+        Assert.Null(RemoteAccessUpgrade.ForCustomer(null, null, global, standard));
+        Assert.Null(RemoteAccessUpgrade.ForCustomer(null, global, global, standard));
+        var customer = RemoteAccessUpgrade.ForCustomer(null, new() { Access = RustDeskRule.Unattended }, global, standard)!;
+        Assert.True(customer is { InheritAccess: false, Access: RemoteRule.Unattended, ServerAccess: RemoteRule.Ask, Seconds: 60, Notice: false });
+        // Eine eigene Regel behält alles außer dem Zugriff.
+        Assert.True(RemoteAccessUpgrade.ForCustomer(new() { Access = RemoteRule.Unattended, Seconds = 45 }, null, global, standard) is { Access: RemoteRule.Ask, ServerAccess: RemoteRule.Unattended, Seconds: 45 });
+
+        Assert.Null(RemoteAccessUpgrade.ForDevice(Agent(), standard, RemoteRule.Ask));
+        Assert.True(RemoteAccessUpgrade.ForDevice(Agent(), standard, RemoteRule.Unattended) is { InheritAccess: false, Access: RemoteRule.Unattended, Seconds: 60 });
+    }
+
+    [Fact]
+    public void Rustdesk_follows_the_remote_rule_only_while_it_is_on()
+    {
+        var on = new RustDeskRule { Enabled = true };
+        Assert.Equal(RustDeskRule.Unattended, RustDeskService.Effective(on, Agent(), null, RemoteRule.Unattended));
+        Assert.Equal(RustDeskRule.Ask, RustDeskService.Effective(on, Agent(), RustDeskRule.Unattended, RemoteRule.Ask));
+        Assert.Equal(RustDeskRule.Off, RustDeskService.Effective(on, Agent(), RustDeskRule.Off, RemoteRule.Unattended));
+        Assert.Equal(RustDeskRule.Off, RustDeskService.Effective(new(), Agent(), null, RemoteRule.Unattended));
+        // Ohne den Schalter gilt die eigene Einstellung.
+        Assert.Equal(RustDeskRule.Ask, RustDeskService.Effective(on, Agent(), null, null));
     }
 
     // ---- Durchsetzung am Gerät ----

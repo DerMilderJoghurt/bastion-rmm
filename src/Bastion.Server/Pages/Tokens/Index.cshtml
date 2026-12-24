@@ -18,7 +18,7 @@
         @if (Model.InvalidCount > 0)
         {
             <form method="post" asp-page-handler="Purge" data-ask="Alle abgelaufenen, aufgebrauchten und widerrufenen Tokens entfernen?">
-                <button type="submit" class="button secondary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg> Ungültige entfernen (@Model.InvalidCount)</button>
+                <button type="submit" class="button secondary danger-text"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg> Ungültige entfernen (@Model.InvalidCount)</button>
             </form>
         }
         <button type="button" class="button" data-new-token><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> Token anlegen</button>
@@ -37,7 +37,7 @@
         <div class="tok-bulk" data-tok-bulk hidden>
             <span class="fine" data-tok-sel-count></span>
             <button type="button" class="button secondary small danger-text" data-tok-bulk-op="revoke"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M5.6 5.6l12.8 12.8" /></svg> <span>Widerrufen</span></button>
-            <button type="button" class="button secondary small" data-tok-bulk-op="delete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg> <span>Entfernen</span></button>
+            <button type="button" class="button secondary small danger-text" data-tok-bulk-op="delete"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg> <span>Entfernen</span></button>
             <button type="button" class="link-button" data-tok-sel-clear>Auswahl aufheben</button>
         </div>
     </div>

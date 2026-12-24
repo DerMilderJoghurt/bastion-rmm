@@ -5,7 +5,7 @@
     ViewData["Bare"] = true;
 }
 
-<div class="tool" data-registry data-work="@Model.WorkId" data-base="@Url.Page("Registry", new { id = Model.Device.Id })" data-can-edit="@(Model.CanEdit ? "1" : "0")">
+<div class="tool" data-registry data-work="@Model.WorkId" data-base="@Url.Page("Registry", new { id = Model.Device.Id })" data-can-edit="@(Model.CanEdit ? "1" : "0")" data-tools="@(Model.Tools ? "1" : "0")" data-tools-version="@Bastion.Server.Agents.AgentFeatures.ManageMinVersion" data-device="@Model.Device.Hostname">
     @Html.AntiForgeryToken()
     <div class="remote-bar">
         <svg class="term-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 16.5h7M16.5 13v7" /></svg>
@@ -17,6 +17,10 @@
         }
         <span class="status" data-reg-state>Lade …</span>
         <span class="remote-spacer"></span>
+        @if (Model.Windows)
+        {
+            <button type="button" class="button secondary" data-reg-find disabled="@(!Model.Tools)" data-tip="@(Model.Tools ? null : $"Braucht mindestens Agent {Bastion.Server.Agents.AgentFeatures.ManageMinVersion}")">Suchen</button>
+        }
         @if (Model.CanEdit)
         {
             <button type="button" class="button secondary" data-reg-newkey>Neuer Schlüssel</button>
@@ -92,4 +96,5 @@
 </dialog>
 
 <script src="~/js/worktime.js" asp-append-version="true"></script>
+<script src="~/js/registry-tools.js" asp-append-version="true"></script>
 <script src="~/js/registry.js" asp-append-version="true"></script>

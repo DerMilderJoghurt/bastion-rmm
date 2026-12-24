@@ -16,6 +16,15 @@ public static class SystemInventory
     /// <summary>So lange zurück und so viele Einträge liest Bastion aus dem Ereignisprotokoll.</summary>
     internal const int EventDays = 7, EventLimit = 1000, EventGroups = 100;
 
+    /// <summary>Eine Angabe ließ sich nicht lesen, der Bereich kommt trotzdem (Name, Grund).</summary>
+    internal static Action<string, string>? Notice { get; set; }
+
+    /// <summary>Ein Bereich ist noch nicht fertig, z. B. weil Ordner noch gezählt werden: Das nächste Inventar liest ihn wieder.</summary>
+    internal static Action<string>? Again { get; set; }
+
+    /// <summary>Ein Bereich wurde außerhalb des Inventars frisch gelesen (Art, JSON): Das nächste Inventar soll keinen älteren Stand schicken.</summary>
+    internal static Action<string, string>? Fresh { get; set; }
+
     /// <summary>Alles auf einmal für „Live abfragen“, sonst nur eine Art.</summary>
     public static AgentActionResult List(string? kind)
     {
@@ -24,7 +33,7 @@ public static class SystemInventory
         var result = new Dictionary<string, JsonElement>();
         string? error = null;
         foreach (var k in wanted)
-            try { if (Collect(k) is { } json) result[k] = JsonDocument.Parse(json).RootElement; }
+            try { if (Collect(k) is { } json) { result[k] = JsonDocument.Parse(json).RootElement; Fresh?.Invoke(k, json); } }
             catch (Exception ex) when (ex is not OutOfMemoryException) { error = ex.Message; }
         return result.Count == 0 ? new(false, error ?? "Das gibt es auf diesem Gerät nicht.") : new(true, "", JsonSerializer.Serialize(result, JsonSerializerOptions.Web));
     }
@@ -40,6 +49,7 @@ public static class SystemInventory
         AgentActions.SystemDrivers => Rows(OperatingSystem.IsWindows() ? WindowsSystem.Drivers() : OperatingSystem.IsMacOS() ? MacSystem.Drivers() : null, d => d.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Version, StringComparer.Ordinal)),
         AgentActions.SystemCertificates => Rows(OperatingSystem.IsWindows() ? WindowsSystem.Certificates() : OperatingSystem.IsLinux() ? LinuxSystem.Certificates() : OperatingSystem.IsMacOS() ? MacSystem.Certificates() : null,
             c => c.DistinctBy(x => (x.Thumbprint, x.Store)).OrderBy(x => x.To).ThenBy(x => x.Thumbprint, StringComparer.Ordinal)),
+        _ when SystemAreas.Find(kind) is not null => Areas.Collect(kind),
         AgentActions.SystemEvents => Rows(OperatingSystem.IsWindows() ? WindowsSystem.Events() : OperatingSystem.IsLinux() ? LinuxSystem.Events() : OperatingSystem.IsMacOS() ? MacSystem.Events() : null, Group),
         _ => null,
     };
@@ -127,7 +137,23 @@ public static class SystemInventory
 internal static class Cups
 {
     public static IReadOnlyList<PrinterDto>? Printers()
-        => File.Exists("/usr/bin/lpstat") ? Parse(SystemTool.Run("/usr/bin/lpstat", "-p"), SystemTool.Run("/usr/bin/lpstat", "-v"), SystemTool.Run("/usr/bin/lpstat", "-d")) : null;
+    {
+        if (!File.Exists("/usr/bin/lpstat")) return null;
+        var list = Parse(SystemTool.Run("/usr/bin/lpstat", "-p"), SystemTool.Run("/usr/bin/lpstat", "-v"), SystemTool.Run("/usr/bin/lpstat", "-d"));
+        var jobs = SystemTool.Run("/usr/bin/lpstat", "-o").Split('\n').Select(l => l.Split(' ')[0]).Where(j => j.Contains('-')).GroupBy(j => j[..j.LastIndexOf('-')]).ToDictionary(g => g.Key, g => g.Count());
+        return list.Select(p => With(p, SystemTool.Run("/usr/bin/lpoptions", "-p", p.Name)) with { Jobs = jobs.GetValueOrDefault(p.Name) }).ToList();
+    }
+
+    /// <summary>Ergänzt Treiber, Standort, Beschreibung und Freigabe aus „lpoptions“: printer-info='Empfang vorne' printer-is-shared=true …</summary>
+    internal static PrinterDto With(PrinterDto p, string options)
+    {
+        var values = new Dictionary<string, string>();
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(options, """([\w-]+)=(?:'((?:[^'\\]|\\.)*)'|((?:[^\s\\]|\\.)*))"""))
+            values[m.Groups[1].Value] = System.Text.RegularExpressions.Regex.Replace(m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value, @"\\(.)", "$1");
+        string? Of(string key) => values.GetValueOrDefault(key)?.Trim() is { Length: > 0 } v ? v : null;
+        var shared = Of("printer-is-shared") == "true";
+        return p with { Driver = Of("printer-make-and-model"), Shared = shared, ShareName = shared ? p.Name : null, Location = Of("printer-location"), Comment = Of("printer-info"), Address = Bastion.Agent.Actions.PrinterActions.Host(p.Port), Paused = p.Status == "Angehalten" ? true : null };
+    }
 
     internal static List<PrinterDto> Parse(string printers, string devices, string standard)
     {

@@ -181,17 +181,17 @@ public sealed class DetailsModel(
         Fields = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.CustomFields.CustomFieldService>()
             .PanelAsync("site", site.Id, "site", CanEdit, ct);
 
-        var known = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersView).Select(c => new { c.Tags, Sites = c.Sites.Select(s => s.Tags).ToList() }).ToListAsync(ct);
+        var known = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersView).Select(c => new { c.Tags, c.InheritedTags, Sites = c.Sites.Select(s => s.Tags).ToList(), Passing = c.Sites.Select(s => s.InheritedTags).ToList() }).ToListAsync(ct);
         Tags = new($"/sites/{site.Id}?handler=Tags", site.Tags, site.InheritedTags, [.. (await TagInheritance.LoadAsync(db, "site", [site.Id], ct))[site.Id]],
-            [.. known.SelectMany(c => c.Tags.Concat(c.Sites.SelectMany(t => t))).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase)], CanEdit,
-            "Mit „Vererben“ steht ein Tag auch an allen Geräten dieses Standorts.", "an alle Geräte und Netzwerkgeräte dieses Standorts", true);
+            [.. known.SelectMany(c => c.Tags.Concat(c.InheritedTags).Concat(c.Sites.Concat(c.Passing).SelectMany(t => t))).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase)], CanEdit,
+            "Vererbte Tags stehen auch an allen Geräten dieses Standorts.", "der Standort", "alle seine Geräte und Netzwerkgeräte", true);
 
         Maintenances = Maintenance.For(null, site, site.Customer, DateTimeOffset.UtcNow);
         OwnMaintenance = Maintenance.Active(site, DateTimeOffset.UtcNow);
         MaintenanceNote = site.MaintenanceNote;
         CanMaintenance = access.Has(Permissions.DevicesMaintenance, site.CustomerId);
         if (access.HasGlobal(Permissions.SettingsManage))
-            RemoteDialog = new("site", site.Id, site.Name, Bastion.Server.Remote.RemoteRule.Parse(site.RemoteRuleJson), remoteRules.ForSite(site, inherited: true), $"/sites/{site.Id}", remoteRules.SameAsRustDesk);
+            RemoteDialog = new("site", site.Id, site.Name, Bastion.Server.Remote.RemoteRule.Parse(site.RemoteRuleJson), remoteRules.ForSite(site, inherited: true), $"/sites/{site.Id}");
         if (access.HasGlobal(Permissions.SettingsManage))
             InterfaceDialog = new("site", site.Id, site.Name, Agents.InterfaceRule.Parse(site.AgentInterfaceJson), interfaces.ForSite(site, inherited: true), $"/sites/{site.Id}");
         var cutoff = DateTimeOffset.UtcNow - options.Value.OfflineAfter;

@@ -103,7 +103,7 @@ public static class ChatViews
         var rule = await chats.RuleAsync(db, agent.Id, ct);
         if (open && access.Has(Permissions.ChatWrite, customer)) live.Views(id, user);
         var off = !ChatRule.Supports(agent) ? Unsupported(agent) : !rule.AppliesTo(agent) ? "Der Chat ist für dieses Gerät ausgeschaltet." : null;
-        return new(chat.Id, NameOf(chat), chat.Account, agent.Id, agent.Hostname, agent.Site?.Customer?.Name, agent.Site?.Name, tracker.IsConnected(agent.Id), chat.Done, chat.OwnerId is null ? null : chat.OwnerName, chat.OwnerId == user,
+        return new(chat.Id, NameOf(chat), DeviceSessions.Full(chat.Account, agent.ComputerName), agent.Id, agent.Hostname, agent.Site?.Customer?.Name, agent.Site?.Name, tracker.IsConnected(agent.Id), chat.Done, chat.OwnerId is null ? null : chat.OwnerName, chat.OwnerId == user,
             access.Has(Permissions.ChatWrite, customer), access.Has(Permissions.RemoteView, customer), off, chat.DeliveredId, chat.ReadId, more,
             list.Select(m => new ChatLine(m.Id, m.Kind, m.Kind == ChatKinds.User ? NameOf(chat) : m.Author, m.Text, m.AtUtc.ToUnixTimeMilliseconds(), m.FileId is { } file ? new(file, m.FileSize, m.FileImage.Length > 0) : null)).ToList(), events,
             live.Names(id, staff: false, null), live.Names(id, staff: true, user), rule.FileMb);

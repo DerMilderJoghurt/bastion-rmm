@@ -46,10 +46,20 @@ public static class SnapshotStore
                 AgentActions.ProxmoxDetails => Write(Read<Dictionary<string, PveDetailDto>>(json)),
                 AgentActions.ProxmoxAllSnapshots => Write(Read<Dictionary<string, List<PveSnapshotDto>>>(json)),
                 AgentActions.DockerDetails => Write(Read<Dictionary<string, ContainerDetailDto>>(json)),
-                _ => null,
+                _ => SystemAreas.Find(kind) is { } area ? AreaRows.Normalize(area, json) : null,
             };
         }
         catch (JsonException) { return null; }
+    }
+
+    /// <summary>Bereiche, die das Gerät nicht lesen konnte, für <see cref="AgentEntity.InventoryErrorsJson"/>; null = alles gelesen.</summary>
+    public static string? Errors(IReadOnlyDictionary<string, string>? errors)
+        => errors?.Where(e => e.Key.Length <= 32).Take(100).ToDictionary(e => CleanText.Of(e.Key)!, e => CleanText.Of(e.Value) is { } text ? text.Length > 400 ? text[..400] : text : "") is { Count: > 0 } known ? Write(known) : null;
+
+    public static IReadOnlyDictionary<string, string> ParseErrors(string? json)
+    {
+        try { return json is null ? new Dictionary<string, string>() : Read<Dictionary<string, string>>(json); }
+        catch (JsonException) { return new Dictionary<string, string>(); }
     }
 
     public static async Task SaveAsync(BastionDbContext db, Guid agentId, string kind, string json, DateTimeOffset at, CancellationToken ct = default, bool agentUpdated = false)
@@ -57,6 +67,7 @@ public static class SnapshotStore
         var agent = db.Agents.Where(a => a.Id == agentId);
         // Der Stand weicht jetzt womöglich vom letzten Inventar ab, also beim nächsten wieder ganz schicken lassen.
         await db.Database.ExecuteSqlAsync($"UPDATE agents SET inventory_sums_json = inventory_sums_json - {kind} WHERE id = {agentId} AND jsonb_exists(inventory_sums_json, {kind})", ct);
+        await db.Database.ExecuteSqlAsync($"UPDATE agents SET inventory_errors_json = inventory_errors_json - {kind} WHERE id = {agentId} AND jsonb_exists(inventory_errors_json, {kind})", ct);
         switch (kind)
         {
             case AgentActions.Software:
@@ -74,6 +85,7 @@ public static class SnapshotStore
                 await agent.ExecuteUpdateAsync(s => s.SetProperty(a => a.RolesJson, json).SetProperty(a => a.RolesUtc, at), ct);
                 break;
             default:
+                if (kind == BackupAreas.Runs) json = AreaRows.KeepRuns(await db.AgentSnapshots.AsNoTracking().Where(s => s.AgentId == agentId && s.Kind == kind).Select(s => s.DataJson).FirstOrDefaultAsync(ct), json, at);
                 // In einem Befehl, weil Inventar und Live-Abfrage gleichzeitig schreiben können.
                 await db.Database.ExecuteSqlAsync($"""
                     INSERT INTO agent_snapshots (agent_id, kind, data_json, at_utc) VALUES ({agentId}, {kind}, {json}::jsonb, {at})

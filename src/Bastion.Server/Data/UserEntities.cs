@@ -60,6 +60,9 @@ public sealed class UserEntity
     /// <summary>Spalten und Breiten der übrigen Tabellen (ab 0.70.1), siehe TableLayouts; null = alle wie ab Werk.</summary>
     public string? TableLayoutsJson { get; set; }
 
+    /// <summary>Das Auge in allen Dateibrowsern (ab 0.71.0): versteckte Dateien und Ordner zeigen.</summary>
+    public bool ShowHiddenFiles { get; set; }
+
     /// <summary>Selbst verschobene Kästen der Topologie (ab 0.70.4), siehe TopologyMoves; null = keine.</summary>
     public string? TopologyJson { get; set; }
 

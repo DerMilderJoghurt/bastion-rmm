@@ -17,9 +17,7 @@
     <h2 class="block-title">Globaler Standard</h2>
     <p class="muted">Gilt überall, wo nichts Genaueres eingestellt ist. Die genauere Regel gewinnt, für jede Funktion einzeln: Gerät, dann Zuweisung, Standort, Kunde und zuletzt dieser Standard. Änderungen gelten ab der nächsten Verbindung. Name, Farbe und Logo in der Frage kommen aus den Firmendaten des Kunden.</p>
     <form method="post" data-ui-form data-draft="regel">
-        <label class="ui-switch"><span><strong>Zugriff wie bei RustDesk</strong><span class="muted fine">„Mit Abfrage“ oder „Unbeaufsichtigt“ kommt dann überall aus den Einstellungen von RustDesk, auch je Kunde und Gerät. Alles andere stellst du weiter hier ein. Abfrage und Meldung gelten nur für die Fernwartung von Bastion, RustDesk fragt selbst.</span></span>
-            <span class="asg-switch"><input type="checkbox" role="switch" name="sameAsRustDesk" value="true" checked="@Model.SameAsRustDesk" data-ui-sync /><span class="asg-switch-track"></span></span></label>
-        <partial name="_RemoteRule" model="new RemoteModel.Fields(Model.Global, Model.SameAsRustDesk)" />
+        <partial name="_RemoteRule" model="new RemoteModel.Fields(Model.Global)" />
         <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
     </form>
 </section>
@@ -94,7 +92,7 @@
                 <tr hidden="@(c.Scope != "customer")" data-ui-row data-scope="@c.Scope" data-id="@c.Id" data-name="@c.Name" data-search="@c.Search" data-tags="@string.Join("\n", c.Tags)" data-own="@(c.Own is null ? "" : "1")" data-rule="@((c.Own ?? c.Above.Rule.AsNew()).ToJson())" data-from="@($"{c.Above.From}: {c.Above.Rule.Summary}")" data-groups="@c.Groups" data-above="@RemoteModel.Above(c.Above)">
                     <td class="host"><button type="button" class="link-button" data-row-link data-ui-edit>@c.Name</button>
                         @if (c.Sub.Length > 0) { <div class="muted fine">@c.Sub</div> }
-                        @if (c.Scope == "customer" && c.Tags.Length > 0) { <div class="cust-tags">@foreach (var t in c.Tags) { <span class="tag">@t</span> }</div> }</td>
+                        @if (c.Scope == "customer" && c.Tags.Length > 0) { <div class="cust-tags">@foreach (var t in c.Tags) { <span class="tag" data-tag-name="@t">@t</span> }</div> }</td>
                     <td>@if (c.Own is null) { <span class="badge outline">Erbt</span> } else { <span class="badge brand">Eigene Regel</span> }</td>
                     @foreach (var g in RemoteFunctions.Groups)
                     {
@@ -111,4 +109,4 @@
     <div class="tokens-foot"><span class="muted fine" data-ui-empty hidden></span></div>
 </section>
 
-<partial name="_RemoteDialog" model='new Bastion.Server.Pages.Shared.RemoteDialog("customer", Guid.Empty, "", null, new(Model.Global, "globaler Standard", Model.GlobalLocks), "/settings/remote", Model.SameAsRustDesk)' />
+<partial name="_RemoteDialog" model='new Bastion.Server.Pages.Shared.RemoteDialog("customer", Guid.Empty, "", null, new(Model.Global, "globaler Standard", Model.GlobalLocks), "/settings/remote")' />

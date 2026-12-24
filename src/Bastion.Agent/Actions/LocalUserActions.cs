@@ -21,6 +21,8 @@ public static partial class LocalUserActions
     [GeneratedRegex(@"^[^""/\\\[\]:;|=,+*?<>@\x00-\x1f]{1,20}$")] private static partial Regex WindowsName();
     [GeneratedRegex(@"^[a-z_][a-z0-9_-]{0,31}$")] private static partial Regex UnixName();
     [GeneratedRegex(@"^[^""/\\\[\]:;|=,+*?<>@\x00-\x1f]{1,64}$")] private static partial Regex AdName();
+    // Kennungen der Gruppen: S-1-5-32-545 unter Windows, gid:27 unter Linux.
+    [GeneratedRegex(@"^(S-1-5-[0-9-]{1,80}|gid:[0-9]{1,10})$")] private static partial Regex GroupId();
     // Proxmox-Benutzer: name@realm.
     [GeneratedRegex(@"^[A-Za-z0-9._-]{1,64}@[A-Za-z0-9._-]{1,32}$")] private static partial Regex PveName();
     internal static bool IsWindowsName(string name) => WindowsName().IsMatch(name) && name.Trim('.', ' ').Length > 0;
@@ -114,10 +116,17 @@ public static partial class LocalUserActions
                 $p = @{ Name = $name; Password = $pw }
                 if ($env:BASTION_ARG_FULLNAME) { $p.FullName = $env:BASTION_ARG_FULLNAME }
                 New-LocalUser @p | Out-Null
-                Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $name -ErrorAction SilentlyContinue
-                if ($env:BASTION_ARG_ADMIN -eq '1') { Add-LocalGroupMember -Group $adminGroup -Member $name }
                 if ($env:BASTION_ARG_NEVEREXPIRES -eq '1') { Set-LocalUser -Name $name -PasswordNeverExpires $true }
                 elseif ($env:BASTION_ARG_MUSTCHANGE -eq '1') { Set-MustChange $name }
+                if ($env:BASTION_ARG_PICKED -eq '1') {
+                    $failed = @(foreach ($sid in ($env:BASTION_ARG_GROUPS -split ',' | Where-Object { $_ })) {
+                        try { Add-LocalGroupMember -SID $sid -Member $name -ErrorAction Stop } catch { $_.Exception.Message }
+                    })
+                    if ($failed) { throw "Der Benutzer ist angelegt, steht aber nicht in allen Gruppen: $($failed -join ' ')" }
+                } else {
+                    Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $name -ErrorAction SilentlyContinue
+                    if ($env:BASTION_ARG_ADMIN -eq '1') { Add-LocalGroupMember -Group $adminGroup -Member $name }
+                }
             }
             'password' {
                 $pw = ConvertTo-SecureString $env:BASTION_ARG_PASSWORD -AsPlainText -Force
@@ -355,6 +364,11 @@ public static partial class LocalUserActions
             var full = Arg(args, "fullname").Trim();
             if (full.Length > 64 || full.Any(char.IsControl) || (!windows && (full.Contains(':') || full.Contains(',')))) return "Ungültiger Anzeigename.";
             env["fullname"] = full;
+            // Ab 0.79.0 kommen die Gruppen einzeln mit, dann gilt genau diese Auswahl.
+            var groups = Arg(args, "groups").Split(',', StringSplitOptions.RemoveEmptyEntries);
+            if (groups.Length > GroupPolicy.MaxEntries || groups.Any(g => !GroupId().IsMatch(g) || g.StartsWith("gid:", StringComparison.Ordinal) == windows)) return "Ungültige Gruppe.";
+            env["picked"] = Arg(args, "picked") == "1" ? "1" : "0";
+            env["groups"] = string.Join(',', groups);
         }
         if (op is "create" or "admin") env["admin"] = Arg(args, "admin") == "1" ? "1" : "0";
         return null;
@@ -407,10 +421,14 @@ public static partial class LocalUserActions
                 var create = new List<string> { "-m", "-s", "/bin/bash" };
                 if (env["fullname"].Length > 0) { create.Add("-c"); create.Add(env["fullname"]); }
                 create.Add("--"); create.Add(name);
+                // Eine Gruppe, die es nicht mehr gibt, soll auffallen, bevor das Konto entsteht.
+                var known = UnixGroups.Read();
+                var picked = env["groups"].Split(',', StringSplitOptions.RemoveEmptyEntries).Select(id => known.FirstOrDefault(g => g.Sid == id)?.Name).ToList();
+                if (picked.Contains(null)) return "Eine der gewählten Gruppen gibt es auf dem Gerät nicht mehr.";
                 return Step("useradd", [.. create])
                     ?? Step("chpasswd", [], $"{name}:{env["password"]}\n")
                     ?? Expiry()
-                    ?? (env["admin"] == "1" ? Step("usermod", ["-aG", adminGroup, "--", name]) : null);
+                    ?? (env["picked"] == "1" ? picked.Count == 0 ? null : Step("usermod", ["-aG", string.Join(',', picked), "--", name]) : env["admin"] == "1" ? Step("usermod", ["-aG", adminGroup, "--", name]) : null);
             case "password":
                 return Step("chpasswd", [], $"{name}:{env["password"]}\n") ?? Expiry();
             case "delete":

@@ -4,16 +4,16 @@ using System.Text;
 namespace Bastion.Agent.Actions;
 
 /// <summary>
-/// Führt ein festes PowerShell-Skript des Agents aus (Windows PowerShell 5.1, immer vorhanden). Werte aus dem Browser
+/// Führt ein festes PowerShell-Skript des Agents aus (Windows PowerShell 5.1, immer vorhanden, mit <c>program</c> auch PowerShell 7). Werte aus dem Browser
 /// kommen nie in den Skripttext, sondern als Umgebungsvariablen <c>BASTION_ARG_*</c>; das Skript liest sie mit $env:.
 /// </summary>
 public static class PowerShellRunner
 {
     public sealed record Result(int ExitCode, string Output, string Error);
 
-    public static async Task<Result> RunAsync(string script, IReadOnlyDictionary<string, string>? args = null, TimeSpan? timeout = null, Action<string>? onLine = null)
+    public static async Task<Result> RunAsync(string script, IReadOnlyDictionary<string, string>? args = null, TimeSpan? timeout = null, Action<string>? onLine = null, string? program = null)
     {
-        var exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
+        var exe = program ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
         // Fehler als Text auf stderr, Ausgabe als UTF-8 (sonst kommen Umlaute in der OEM-Codepage).
         var full = "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8\n" + script;
         var psi = new ProcessStartInfo(exe)

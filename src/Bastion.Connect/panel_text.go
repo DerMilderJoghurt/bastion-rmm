@@ -61,6 +61,7 @@ var english = map[string]string{
 	"Gerade besteht keine Verbindung zum Server. Ihre Nachrichten erscheinen, sobald sie wieder da ist.": "There is no connection to the server right now. Your messages appear once it is back.",
 	"Hier erreichen Sie Ihre IT-Betreuung. Schreiben Sie einfach, worum es geht.":                        "This is where you reach your IT support. Just write what it is about.",
 	"Aktiv": "Active", "Nicht verbunden": "Not connected", "Agent-Fenster öffnen": "Open agent window",
+	"Die Inventarisierung ist fertig.": "The inventory is complete.", "Die Inventarisierung hat nicht geklappt.": "The inventory did not work.",
 }
 
 func (p *Panel) t(text string) string {

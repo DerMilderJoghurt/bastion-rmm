@@ -249,10 +249,36 @@ public sealed class ChatService(ChatRules rules, LogRetention retention, AgentCo
         await TellAsync(chat);
     }
 
-    public async Task DoneAsync(BastionDbContext db, ChatEntity chat, bool done, CancellationToken ct)
+    /// <summary>
+    /// Auf „Erledigt“ setzen. Der Benutzer bekommt dazu eine Nachricht wie von einem Techniker, damit sie sich am Gerät auch meldet, und kann darauf
+    /// antworten: Dann ist die Unterhaltung wieder offen.
+    /// </summary>
+    /// <returns>Hat der Benutzer eine Rückmeldung bekommen?</returns>
+    public async Task<bool> DoneAsync(BastionDbContext db, ChatEntity chat, AgentEntity agent, Guid userId, string author, CancellationToken ct)
     {
-        chat.Done = done;
-        if (done) chat.StaffReadId = Math.Max(chat.StaffReadId, chat.LastUserId);
+        if (chat.Done) return false;
+        chat.Done = true;
+        chat.StaffReadId = Math.Max(chat.StaffReadId, chat.LastUserId);
+        var rule = await RuleAsync(db, agent.Id, ct);
+        // Wieder geöffnet und gleich noch einmal erledigt: Das braucht keine zweite Nachricht.
+        var last = await db.ChatMessages.AsNoTracking().Where(m => m.ChatId == chat.Id).OrderByDescending(m => m.Id).Select(m => new { m.Kind, m.Text }).FirstOrDefaultAsync(ct);
+        var tell = rule.DoneNotice && rule.AppliesTo(agent) && last is not null && !(last.Kind == ChatKinds.Staff && last.Text == rule.DoneText);
+        if (tell)
+        {
+            var now = time.GetUtcNow();
+            var message = new ChatMessageEntity { ChatId = chat.Id, Kind = ChatKinds.Staff, UserId = userId, Author = Clip(author, 100), Text = rule.DoneText, AtUtc = now, ClientId = Guid.NewGuid() };
+            db.ChatMessages.Add(message);
+            await db.SaveChangesAsync(ct);
+            (chat.LastId, chat.LastStaffId, chat.LastUtc) = (message.Id, message.Id, now);
+        }
+        await db.SaveChangesAsync(ct);
+        await TellAsync(chat);
+        return tell;
+    }
+
+    public async Task ReopenAsync(BastionDbContext db, ChatEntity chat, CancellationToken ct)
+    {
+        chat.Done = false;
         await db.SaveChangesAsync(ct);
         await TellAsync(chat);
     }

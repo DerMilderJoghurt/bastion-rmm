@@ -9,6 +9,12 @@
         for (const name of ['host', 'key']) form.elements[name].required = form.elements.enabled.checked && !official;
     }
     document.querySelectorAll('[data-rd-form]').forEach(f => { f.addEventListener('change', () => refresh(f)); refresh(f); });
+    // „Zugriff wie bei der Fernwartung“ gilt erst nach dem Speichern, die Felder zeigen es gleich.
+    document.querySelector('[data-rd-sync]')?.addEventListener('change', e => {
+        const f = e.target.form;
+        f.querySelectorAll('[data-rd-synced]').forEach(s => { s.disabled = e.target.checked; s.dispatchEvent(new Event('change', { bubbles: true })); });
+        f.querySelector('[data-rd-synced-hint]').hidden = !e.target.checked;
+    });
 
     // Der Schlüssel steht verdeckt da, bis jemand ihn sehen will.
     function reveal(box, on) {

@@ -23,30 +23,38 @@ public static class ServiceActions
         return new AgentActionResult(true, $"{list.Count} Dienste", JsonSerializer.Serialize(list, JsonSerializerOptions.Web));
     }
 
-    public static async Task<AgentActionResult> ControlAsync(IReadOnlyDictionary<string, string> args)
+    public static async Task<AgentActionResult> ControlAsync(IReadOnlyDictionary<string, string> args, string by = "")
     {
         var name = args.TryGetValue("name", out var n) ? n.Trim() : "";
         var op = args.TryGetValue("op", out var o) ? o : "";
+        if (op is "deleted" or "restore")
+        {
+            try { return await ServiceRemoval.RunAsync(op, "", args.GetValueOrDefault("id") ?? "", by); }
+            catch (Exception ex) when (Known(ex)) { return new AgentActionResult(false, $"Fehlgeschlagen: {(ex.InnerException ?? ex).Message}"); }
+        }
         if (name.Length is 0 or > 256 || name[0] == '-' || name.Any(c => char.IsControl(c) || c is '"' or '\'' or ';' or '&' or '|' or '`' or '$'))
             return new AgentActionResult(false, "Ungültiger Dienstname.");
         if (op == "starttype") return await StartTypeAsync(name, args.GetValueOrDefault("type") ?? "");
-        if (op is not ("start" or "stop" or "restart")) return new AgentActionResult(false, "Unbekannte Aktion.");
-        if (op != "start" && IsProtected(name))
+        if (op is not ("start" or "stop" or "restart" or "inspect" or "delete")) return new AgentActionResult(false, "Unbekannte Aktion.");
+        if (op is "stop" or "restart" && IsProtected(name))
             return new AgentActionResult(false, "Den Bastion-Agent selbst kann man hier nicht stoppen. Neustart geht über „Agent aktualisieren“ bzw. das Gerät.");
         try
         {
+            if (op is "inspect" or "delete") return await ServiceRemoval.RunAsync(op, name, "", by);
             if (OperatingSystem.IsWindows()) return await WindowsControlAsync(name, op);
             if (OperatingSystem.IsLinux()) return await LinuxControlAsync(name, op);
             if (OperatingSystem.IsMacOS()) return await MacServices.ControlAsync(name, op);
             return new AgentActionResult(false, "Nicht unterstützt.");
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or TimeoutException or ManagementException)
-        {
-            return new AgentActionResult(false, $"Fehlgeschlagen: {(ex.InnerException ?? ex).Message}");
-        }
+        catch (Exception ex) when (Known(ex)) { return new AgentActionResult(false, $"Fehlgeschlagen: {(ex.InnerException ?? ex).Message}"); }
     }
 
-    private static bool IsProtected(string name) => Protected.Any(p => p.Equals(name.Replace(".service", ""), StringComparison.OrdinalIgnoreCase));
+    private static bool Known(Exception ex) => ex is InvalidOperationException or System.ComponentModel.Win32Exception or TimeoutException or ManagementException or IOException or UnauthorizedAccessException or System.Security.SecurityException;
+
+    internal static Task<AgentActionResult> StopAsync(string name)
+        => OperatingSystem.IsWindows() ? WindowsControlAsync(name, "stop") : OperatingSystem.IsMacOS() ? MacServices.ControlAsync(name, "stop") : LinuxControlAsync(name, "stop");
+
+    internal static bool IsProtected(string name) => Protected.Any(p => p.Equals(name.Replace(".service", ""), StringComparison.OrdinalIgnoreCase));
 
     // ---- Starttyp (ab 0.46.0) ----
     /// <summary>Befehl für den neuen Starttyp; null, wenn es ihn auf dem System nicht gibt. Unter Linux nur Autostart an (auto) oder aus (manual).</summary>
@@ -99,7 +107,7 @@ public static class ServiceActions
     [SupportedOSPlatform("windows")]
     private static List<ServiceDto> WindowsList()
     {
-        using var searcher = new ManagementObjectSearcher("SELECT Name, DisplayName, State, StartMode, DelayedAutoStart, ProcessId, Description FROM Win32_Service");
+        using var searcher = new ManagementObjectSearcher("SELECT Name, DisplayName, State, StartMode, DelayedAutoStart, ProcessId, Description, PathName FROM Win32_Service");
         var list = new List<ServiceDto>();
         foreach (var s in searcher.Get())
         {
@@ -122,7 +130,7 @@ public static class ServiceActions
                 var other => other.Replace(' ', '-'),
             };
             list.Add(new ServiceDto(s.Text("Name") ?? "", s.Text("DisplayName") ?? "", state, start,
-                Convert.ToInt32(s["ProcessId"] ?? 0), Clip(s.Text("Description"))));
+                Convert.ToInt32(s["ProcessId"] ?? 0), Clip(s.Text("Description")), ServiceRemoval.LockedWindows(s) is null ? true : null));
         }
         return list.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
@@ -195,7 +203,7 @@ public static class ServiceActions
         foreach (var (unit, state) in files)
             if (!list.ContainsKey(unit) && !unit.Contains('@'))
                 list[unit] = new ServiceDto(unit, unit, "stopped", StartType(state), 0, null);
-        return list.Values.OrderBy(x => x.Name, StringComparer.Ordinal).ToList();
+        return list.Values.Select(s => ServiceRemoval.LockedFile("/etc/systemd/system/" + s.Name) is null ? s with { Own = true } : s).OrderBy(x => x.Name, StringComparer.Ordinal).ToList();
 
         static string StartType(string? state) => state switch
         {

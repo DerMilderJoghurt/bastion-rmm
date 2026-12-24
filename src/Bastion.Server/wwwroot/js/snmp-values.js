@@ -36,7 +36,10 @@
         saved = a.saved;
         running(a.run);
         $('empty').hidden = !!saved;
-        $('bar').hidden = $('csv').hidden = !saved;
+        $('bar').hidden = $('csv').hidden = $('copy').hidden = !saved;
+        raw.text = null;
+        if (raw.box.open) raw.load();
+        mibs.load();
         $('info').textContent = saved ? `${num(saved.count)} Werte, gelesen ${saved.today ? 'heute um ' + saved.at.split(', ')[1] : 'am ' + saved.at}, ${num(saved.named)} mit Namen` : '';
         if (readButton) readButton.lastChild.textContent = saved ? ' Neu lesen' : ' Alle Werte lesen';
         const warn = [];
@@ -194,6 +197,84 @@
         setTimeout(() => URL.revokeObjectURL(a.href), 2000);
         window.bastionToast(`${num(rows.length)} ${rows.length === 1 ? 'Wert' : 'Werte'} exportiert.`, 'ok');
     });
+
+    async function copy(text, done) {
+        if (!navigator.clipboard) { window.bastionToast('Kopieren geht nur über HTTPS.', 'error'); return; }
+        try { await navigator.clipboard.writeText(text); window.bastionToast(done, 'ok'); } catch { window.bastionToast('Kopieren hat nicht geklappt.', 'error'); }
+    }
+    $('copy').addEventListener('click', async () => {
+        if (!await need()) return;
+        const rows = view === 'list' ? filter.apply(found()) : found();
+        // Mit Tabulatoren landet jede Angabe in ihrer eigenen Spalte.
+        await copy([['Name', 'OID', 'Wert', 'Typ', 'Modul'], ...rows].map(r => r.map(v => String(v ?? '').replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n'), `${num(rows.length)} ${rows.length === 1 ? 'Wert' : 'Werte'} kopiert.`);
+    });
+
+    // ---- Rohdaten ----
+    const raw = {
+        box: $('raw'), text: null, Shown: 300_000,
+        async load() {
+            if (raw.text !== null) return true;
+            $('raw-info').textContent = 'Wird geladen …';
+            try {
+                const r = await fetch(`${base}?handler=SnmpRaw`, { cache: 'no-store' });
+                if (!r.ok || r.redirected) throw 0;
+                raw.text = await r.text();
+            } catch { $('raw-info').textContent = 'Die Rohdaten lassen sich gerade nicht laden.'; return false; }
+            // Zehntausende Zeilen auf einmal machen die Seite zäh, kopiert wird trotzdem alles.
+            const cut = raw.text.length > raw.Shown ? raw.text.lastIndexOf('\n', raw.Shown) : -1;
+            $('raw-text').textContent = cut < 0 ? raw.text : raw.text.slice(0, cut);
+            $('raw-info').textContent = cut < 0 ? '' : `Zu sehen ist der Anfang, „Kopieren“ nimmt alles (${num(Math.ceil(raw.text.length / 1024))} KB).`;
+            return true;
+        },
+    };
+    raw.box.addEventListener('toggle', () => { if (raw.box.open) raw.load(); });
+    $('raw-copy').addEventListener('click', async () => { if (await raw.load()) await copy(raw.text, 'Rohdaten kopiert.'); });
+
+    // ---- MIB-Dateien, die zu diesen Werten passen ----
+    const mibs = (() => {
+        const box = document.querySelector('[data-device-mibs]'), mtable = box.querySelector('table'), manage = !!box.dataset.canManage, hint = box.querySelector('[data-mibs-empty]');
+        const Trash = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>', Everywhere = 'MIBs gelten für alle Geräte. Ohne sie stehen die Werte überall wieder nur als Nummer da.';
+        let items = [];
+        async function remove(m) {
+            const body = new URLSearchParams({ module: m.module, __RequestVerificationToken: document.querySelector('input[name="__RequestVerificationToken"]').value });
+            try { const r = await fetch('/settings/mibs?handler=Delete', { method: 'POST', body }); return r.ok ? { ok: true } : { ok: false, message: r.status === 404 ? `${m.module} gibt es nicht mehr.` : `Fehler ${r.status}` }; }
+            catch { return { ok: false, message: 'Bastion ist nicht erreichbar.' }; }
+        }
+        const bulk = manage && window.bastionBulk(mtable, { one: 'MIB', many: 'MIBs', text: () => Everywhere, remove, done: () => load() });
+        function mrow(m) {
+            const tr = el('tr'), file = el('td'), at = el('td', 'nowrap', m.date);
+            file.append(el('strong', null, m.file));
+            at.dataset.sort = m.at;
+            if (m.by) at.dataset.tip = `Hochgeladen von ${m.by}`;
+            if (manage) tr.append(bulk.cell(m.module, m.module, m));
+            tr.append(file, el('td', 'mono', m.module), el('td', null, `${num(m.known)} von ${num(m.symbols)}`), at);
+            if (manage) {
+                const td = el('td', 'live-actions'), b = el('button', 'icon-button danger');
+                b.type = 'button'; b.innerHTML = Trash; b.dataset.tip = 'Löschen'; b.setAttribute('aria-label', `${m.module} löschen`);
+                b.addEventListener('click', async () => {
+                    if (!await window.bastionConfirm(Everywhere, { title: `${m.module} löschen?`, ok: 'Löschen', danger: true })) return;
+                    const a = await remove(m);
+                    window.bastionToast(a.ok ? `${m.module} gelöscht.` : a.message, a.ok ? 'ok' : 'error');
+                    window.dispatchEvent(new Event('bastion:mibs'));
+                });
+                td.append(b); tr.append(td);
+            }
+            return tr;
+        }
+        const mfilter = window.bastionFilter.attach(mtable, { items: () => items, row: mrow, change: () => draw() });
+        const draw = () => mtable.tBodies[0].replaceChildren(...mfilter.apply(items).map(mrow));
+        async function load() {
+            let a;
+            try { a = await get('Mibs'); } catch { return; }
+            items = a.items;
+            mtable.closest('.table-scroll').hidden = !items.length;
+            hint.hidden = !!items.length;
+            hint.textContent = !saved ? 'Welche MIBs hier passen, zeigt sich nach „Alle Werte lesen“.' : a.others ? 'Keine der hochgeladenen MIBs passt zu den Werten dieses Geräts.' : 'Noch keine MIBs hochgeladen. Mit denen des Herstellers bekommen auch seine eigenen Werte Namen.';
+            box.querySelector('[data-mibs-info]').textContent = items.length && a.others ? `${num(a.others)} weitere passen nicht zu diesem Gerät` : '';
+            draw();
+        }
+        return { load };
+    })();
 
     // ---- Lesen ----
     const dialog = document.querySelector('[data-snmp-dialog]');

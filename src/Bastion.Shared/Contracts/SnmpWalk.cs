@@ -21,5 +21,6 @@ public static class SnmpTypes
     /// <summary>Längere Werte werden gekürzt und enden mit „…“.</summary>
     public const int MaxValue = 1000, MaxOid = 512;
     public const int DefaultCount = 5000, MinCount = 100, MaxCount = 50_000;
+    public static readonly int[] Counts = [DefaultCount, 10_000, 25_000, MaxCount];
     public static readonly TimeSpan MaxDuration = TimeSpan.FromMinutes(10);
 }

@@ -49,7 +49,16 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Infra
         if (InfraSection.Find(section) is not { Grouped: false } found) return NotFound();
         if (!found.Allowed(access)) return Forbid();
         var (rows, custom) = await devices.RowsAsync(access, found, new(customer, tag), ct);
-        return new JsonResult(new { rows, custom });
+        return new JsonResult(new { rows, custom, missing = await devices.MissingAsync(access, found, new(customer, tag), ct) });
+    }
+
+    /// <summary>Geräte, auf denen der Benutzer in diesem Bereich etwas anlegen darf (ab 0.71.0), etwa eine Freigabe.</summary>
+    public async Task<IActionResult> OnGetAreaDevicesAsync(string? section, CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (InfraSection.Find(section) is not { } found || InfraDevices.KindOf(found) is not { } kind) return NotFound();
+        if (!found.Allowed(access)) return Forbid();
+        return new JsonResult(await devices.TargetsAsync(access, found, kind, ct));
     }
 
     /// <summary>Für „RustDesk-Zugangsdaten anzeigen“ (ab 0.70.2): die ID und ob es ein Passwort gibt, das Passwort selbst nicht.</summary>
@@ -59,7 +68,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Infra
         if (await RustDeskDeviceAsync(id, ct) is not { } agent) return NotFound();
         if (await gate.DenyAsync(agent, ct, Bastion.Server.Remote.RemoteFunctions.RustDesk) is { } locked) return new JsonResult(new { ok = false, message = locked });
         if (await db.RustDeskDevices.AsNoTracking().FirstOrDefaultAsync(r => r.AgentId == id, ct) is not { } row) return NotFound();
-        var access = rustDesk.RuleFor(agent).AccessFor(agent, row.Access);
+        var access = await rustDesk.AccessAsync(db, agent, row.Access, ct);
         var known = rustDesk.UsablePasswordOf(row, access) is not null;
         return new JsonResult(new { name = agent.Hostname, id = row.RustDeskId, password = known, why = known ? null : RustDeskService.NoPassword(row, access) });
     }
@@ -75,7 +84,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Infra
         if (agent is null) return NotFound();
         if (await gate.DenyAsync(agent, ct, Bastion.Server.Remote.RemoteFunctions.RustDesk) is { } locked) return new JsonResult(new { ok = false, message = locked });
         var row = await db.RustDeskDevices.AsNoTracking().FirstOrDefaultAsync(r => r.AgentId == id, ct);
-        if (row is null || rustDesk.UsablePasswordOf(row, rustDesk.RuleFor(agent).AccessFor(agent, row.Access)) is not { } password)
+        if (row is null || rustDesk.UsablePasswordOf(row, await rustDesk.AccessAsync(db, agent, row.Access, ct)) is not { } password)
             return new JsonResult(new { ok = false, message = "Für dieses Gerät ist kein Passwort hinterlegt." });
         // Erst protokollieren, dann das Passwort herausgeben.
         await audit.WriteAsync("rustdesk.password.view", agent, $"ID {row.RustDeskId ?? "unbekannt"}, {(copy ? "kopiert" : "angezeigt")}", ct);
@@ -203,6 +212,15 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Infra
         {
             e.Id, name = names[e.Id].Hostname, customer = names[e.Id].Customer, site = names[e.Id].Site, e.Text, e.More,
         }));
+    }
+
+    /// <summary>Einzelheiten für das Fenster beim Klick auf eine Zeile (ab 0.71.0).</summary>
+    public async Task<IActionResult> OnGetDetailAsync(string? section, Guid id, string? key, string? sub, string? text, CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (InfraSection.Find(section) is not { } found) return NotFound();
+        if (!found.Allowed(access)) return Forbid();
+        return await InfraDevices.Query(db, access, found, new()).FirstOrDefaultAsync(a => a.Id == id, ct) is { } agent ? new JsonResult(InfraDetails.Of(found.Key, agent, key, sub, text)) : NotFound();
     }
 
     private static string? Short(string? s) => s is { Length: > 200 } ? s[..200] : s;

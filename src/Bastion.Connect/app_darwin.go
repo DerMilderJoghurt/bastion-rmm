@@ -224,6 +224,12 @@ func (a *macApp) setIcon(picture image.Image) {
 	a.item.Send(sel("button")).Send(sel("setImage:"), icon)
 }
 
+func macNotify(title, text string) {
+	go func() {
+		_ = exec.Command("/usr/bin/osascript", "-e", "on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv)\nend run", title, text).Run()
+	}()
+}
+
 func (a *macApp) refresh() {
 	list := a.watcher.list()
 	a.panel.vpns = list
@@ -232,9 +238,7 @@ func (a *macApp) refresh() {
 	now := map[int]time.Time{}
 	for _, s := range list {
 		if since, ok := a.known[s.Slot]; !ok || !since.Equal(s.Since) {
-			go func() {
-				_ = exec.Command("/usr/bin/osascript", "-e", "on run argv\ndisplay notification (item 1 of argv) with title \"VPN verbunden\"\nend run", connectedText(s)).Run()
-			}()
+			macNotify("VPN verbunden", connectedText(s))
 		}
 		now[s.Slot] = s.Since
 	}
@@ -265,7 +269,7 @@ func (a *macApp) menu(items []MenuItem) objc.ID {
 			menu.Send(sel("addItem:"), class("NSMenuItem").Send(sel("separatorItem")))
 			continue
 		}
-		item := class("NSMenuItem").Send(sel("alloc")).Send(sel("initWithTitle:action:keyEquivalent:"), nsString(i.Label), sel("bastionClick:"), nsString("")).Send(sel("autorelease"))
+		item := class("NSMenuItem").Send(sel("alloc")).Send(sel("initWithTitle:action:keyEquivalent:"), nsString(i.text()), sel("bastionClick:"), nsString("")).Send(sel("autorelease"))
 		item.Send(sel("setTarget:"), a.target)
 		item.Send(sel("setTag:"), i.ID)
 		item.Send(sel("setEnabled:"), !i.Disabled)
@@ -278,6 +282,11 @@ func (a *macApp) menu(items []MenuItem) objc.ID {
 }
 
 func (a *macApp) click(id int) {
+	if id == menuInventory {
+		a.panel.takeInventory()
+		a.showMenu()
+		return
+	}
 	if section := sectionOf(id); id == menuShow || section != "" {
 		a.panel.jump(section)
 		return

@@ -7,7 +7,7 @@
     var s = Model.Section;
     ViewData["Title"] = s.Title;
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
-    var search = s.Key switch { "software" => "Programm suchen …", "services" => "Dienst suchen …", "roles" => "Rolle oder Feature suchen …", "hardware" => "Hostname oder Seriennummer …", "network" => "Hostname, IP oder MAC …", "rustdesk" => "Hostname oder RustDesk-ID …", "certificates" => "Hostname, Name oder Aussteller …", "shares" => "Hostname, Freigabe oder Ordner …", "printers" => "Hostname, Drucker oder Treiber …", _ => "Hostname suchen …" };
+    var search = s.Key switch { "software" => "Programm suchen …", "services" => "Dienst suchen …", "roles" => "Rolle oder Feature suchen …", "hardware" => "Hostname oder Seriennummer …", "network" => "Hostname, IP oder MAC …", "rustdesk" => "Hostname oder RustDesk-ID …", "certificates" => "Hostname, Name oder Aussteller …", "shares" => "Hostname, Freigabe oder Ordner …", "support" => "Hostname oder Betriebssystem …", "printers" => "Hostname, Drucker oder Treiber …", _ => s.Area is null ? "Hostname suchen …" : "Hostname oder Inhalt suchen …" };
 }
 <div class="page-head">
     <div><h1>@s.Title</h1><p class="summary">@s.Text</p></div>
@@ -17,6 +17,7 @@
             <summary class="button secondary">@Html.Raw(Ico("M6 3h12v18l-6-4-6 4z")) Vorlagen <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
             <div class="menu-list right" data-inf-views-list></div>
         </details>
+        <span data-inf-create hidden></span>
         <details class="menu" data-inf-more>
             <summary class="icon-button" aria-label="Weitere Aktionen" data-tip="@(s.Key == "hardware" ? "Spalten und Export" : "Export")">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
             <div class="menu-list right">
@@ -91,6 +92,7 @@
     </div>
 </section>
 
+<div class="notice" data-inf-missing hidden></div>
 <section class="card dev-table-card">
     <div class="table-scroll" data-inf-scroll>
         <table class="devices dev-table inf-table" data-cols="@(s.Key == "hardware" ? "own" : "infra-" + s.Key)" data-filter="own" data-section="@s.Key"><thead><tr data-inf-head></tr></thead><tbody data-inf-rows @(s.Grouped ? "data-no-rowclick" : "")></tbody></table>
@@ -108,6 +110,16 @@
 @if (s.Key == "bitlocker")
 {
     <partial name="_BitLockerDialog" model='new BitLockerDialog(null, "", true, false, false)' />
+}
+@if (s.Area is { } area) { <script type="application/json" id="inf-area">@Html.Raw(JsonSerializer.Serialize(new { area.Kind, Columns = area.Columns.Select(SystemMenu.Column) }, JsonSerializerOptions.Web))</script> }
+@if (InfraDevices.KindOf(s) is not null)
+{
+    <script src="~/js/folder-picker.js" asp-append-version="true"></script>
+    <script src="~/js/suggest.js" asp-append-version="true"></script>
+    <script src="~/js/area-actions.js" asp-append-version="true"></script>
+    <script src="~/js/area-cron.js" asp-append-version="true"></script>
+    <script src="~/js/area-power.js" asp-append-version="true"></script>
+    <script src="~/js/area-backup.js" asp-append-version="true"></script>
 }
 @if (s.Key == "passwords") { <script src="~/js/admin-passwords.js" asp-append-version="true"></script> }
 <script src="~/js/views.js" asp-append-version="true"></script>

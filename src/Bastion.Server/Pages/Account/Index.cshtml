@@ -86,6 +86,7 @@ else if (Model.Required == "2fa")
             {
                 <label>@label <select name="@name" class="select">@foreach (var (v, text) in RemotePrefs.Places) { <option value="@v" selected="@(v == value)">@text</option> }</select></label>
             }
+            <label data-tip="Was ein Klick auf eine Zeile im Inventar zeigt. RustDesk, BitLocker und Admin-Kennwörter öffnen immer ein Fenster in der Mitte.">Einzelheiten im Inventar <select name="details" class="select">@foreach (var (v, text) in RemotePrefs.DetailPlaces) { <option value="@v" selected="@(v == Model.Remote.Details)">@text</option> }</select></label>
         </div>
         <button type="submit" class="button">Speichern</button>
     </form>

@@ -47,6 +47,19 @@ public static class TableLayouts
         return all.Count == 0 ? null : JsonSerializer.Serialize(all, JsonSerializerOptions.Web);
     }
 
+    public sealed record HiddenFilesRequest(bool Show);
+
+    /// <summary>Das Auge in den Dateibrowsern (ab 0.71.0).</summary>
+    public static void MapHiddenFiles(IEndpointRouteBuilder app) => app.MapPost("/api/me/hidden-files",
+        async (HiddenFilesRequest req, HttpContext http, IAntiforgery antiforgery, UserAccess users, BastionDbContext db, CancellationToken ct) =>
+        {
+            try { await antiforgery.ValidateRequestAsync(http); }
+            catch (AntiforgeryValidationException) { return Results.BadRequest(); }
+            if (users.UserId is not { } uid) return Results.Unauthorized();
+            await db.Users.Where(u => u.Id == uid).ExecuteUpdateAsync(s => s.SetProperty(u => u.ShowHiddenFiles, req.Show), ct);
+            return Results.NoContent();
+        }).RequireAuthorization();
+
     public static void Map(IEndpointRouteBuilder app) => app.MapPost("/api/me/table-columns",
         async (ChangeRequest req, HttpContext http, IAntiforgery antiforgery, UserAccess users, BastionDbContext db, CancellationToken ct) =>
         {

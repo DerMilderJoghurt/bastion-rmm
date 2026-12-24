@@ -21,12 +21,20 @@ public class InfrastructureTests
         EffectiveAccess Access(params string[] permissions) => new([.. permissions.Select(p => (p, (Guid?)Customer))]);
         string[] Visible(EffectiveAccess a) => InfraSection.All.Where(s => s.Allowed(a)).Select(s => s.Key).ToArray();
 
-        Assert.Equal(["software", "hardware", "bitlocker", "passwords", "groups", "services", "network", "certificates", "shares", "printers", "roles", "rustdesk"], InfraSection.All.Select(s => s.Key));
-        Assert.Equal(["hardware", "network"], Visible(Access(Permissions.DevicesView)));
-        Assert.Equal(["software", "hardware", "network"], Visible(Access(Permissions.DevicesView, Permissions.SoftwareView)));
-        Assert.Equal(["hardware", "bitlocker", "network"], Visible(Access(Permissions.DevicesView, Permissions.BitLockerView)));
-        Assert.Equal(["hardware", "passwords", "network"], Visible(Access(Permissions.DevicesView, Permissions.AdminPasswordsView)));
-        Assert.Equal(["hardware", "network", "rustdesk"], Visible(Access(Permissions.DevicesView, Permissions.RustDeskPasswords)));
+        string[] own = ["software", "services", "rustdesk", "hardware", "support", "printers", "bitlocker", "passwords", "groups", "network", "certificates", "shares", "roles"];
+        Assert.Equal(own.Order(), InfraSection.All.Where(s => s.Area is null).Select(s => s.Key).Order());
+        // Die Gruppen des Menüs stehen zusammen und in ihrer Reihenfolge.
+        Assert.Equal(SystemAreas.Groups, InfraSection.All.Select(s => s.Group).Distinct());
+        // Alles, was aus dem Reiter „System“ kommt, braucht dessen Recht.
+        Assert.All(InfraSection.All.Where(s => s.Area is not null), s => Assert.Equal(Permissions.ServicesView, s.Permission));
+        string[] always = ["hardware", "support", "network"];
+        string[] With(string key) => [.. always.Append(key).Order()];
+        string[] Sorted(params string[] permissions) => [.. Visible(Access([Permissions.DevicesView, .. permissions])).Order()];
+        Assert.Equal(always.Order(), Sorted());
+        Assert.Equal(With("software"), Sorted(Permissions.SoftwareView));
+        Assert.Equal(With("bitlocker"), Sorted(Permissions.BitLockerView));
+        Assert.Equal(With("passwords"), Sorted(Permissions.AdminPasswordsView));
+        Assert.Equal(With("rustdesk"), Sorted(Permissions.RustDeskPasswords));
         Assert.Empty(Visible(EffectiveAccess.None));
         Assert.Null(InfraSection.Find("terminals"));
     }

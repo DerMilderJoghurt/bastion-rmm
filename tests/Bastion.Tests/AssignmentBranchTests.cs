@@ -209,7 +209,7 @@ public class AssignmentBranchTests
         var back = AssignmentState.Parse(state.ToJson())!;
         Assert.Equal(state.ToJson(), back.ToJson());
         var rule = AssignmentStore.Apply(new() { Id = Guid.NewGuid() }, back);
-        Assert.Equal(["Büro"], rule.InheritedTags);
+        Assert.Equal(["Büro", "Fremd"], rule.InheritedTags);
         Assert.Equal("wegen Test", AssignmentException.Parse(rule.ExceptionsJson).Single().Note);
         Assert.Equal(2, AssignmentTargets.Of(rule).Count());
         Assert.Null(AssignmentState.Parse("kaputt"));

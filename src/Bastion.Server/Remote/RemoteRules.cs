@@ -139,35 +139,30 @@ public sealed record NetworkLocks(RemoteSource Own, RemoteSource? Via, char ViaG
     public IEnumerable<string> Acts => new[] { RemoteFunctions.Web, RemoteFunctions.Network, RemoteFunctions.Ssh, RemoteFunctions.Rdp }.Select(f => (f, Why: For(f))).Where(x => x.Why is not null).Select(x => $"{x.f}={x.Why}");
 }
 
-/// <summary>Was für eine Verbindung gilt. <paramref name="Ask"/> berücksichtigt auch den Abgleich mit RustDesk.</summary>
+/// <summary>Was für eine Verbindung gilt.</summary>
 public sealed record RemoteAccess(bool Ask, RemoteRule Rule, string From);
 
-public sealed class RemoteRules(RustDeskService rustDesk, Bastion.Server.Branding.BrandSettings brand)
+public sealed class RemoteRules(Bastion.Server.Branding.BrandSettings brand)
 {
-    private const string Key = "remote.access", AssignmentsKey = "remote.access.assignments", SyncKey = "remote.access.rustdesk";
+    private const string Key = "remote.access", AssignmentsKey = "remote.access.assignments";
     private volatile RemoteRule _global = new RemoteRule().AsGlobal();
     private volatile IReadOnlyList<RemoteAssignment> _assignments = [];
-    private volatile bool _sync;
     public RemoteRule Global => _global;
     public IReadOnlyList<RemoteAssignment> Assignments => _assignments;
-    /// <summary>„Mit Abfrage“ oder „Unbeaufsichtigt“ kommt von RustDesk, alles andere bleibt eigen.</summary>
-    public bool SameAsRustDesk => _sync;
 
     public async Task LoadAsync(BastionDbContext db, CancellationToken ct = default)
     {
-        var rows = await db.Settings.AsNoTracking().Where(s => s.Key == Key || s.Key == AssignmentsKey || s.Key == SyncKey).ToDictionaryAsync(s => s.Key, s => s.Value, ct);
+        var rows = await db.Settings.AsNoTracking().Where(s => s.Key == Key || s.Key == AssignmentsKey).ToDictionaryAsync(s => s.Key, s => s.Value, ct);
         _global = (RemoteRule.Parse(rows.GetValueOrDefault(Key)) ?? new()).AsGlobal();
-        _sync = rows.GetValueOrDefault(SyncKey) == "1";
         try { _assignments = (JsonSerializer.Deserialize<List<RemoteAssignment>>(rows.GetValueOrDefault(AssignmentsKey) ?? "[]", JsonSerializerOptions.Web) ?? []).Where(a => a?.Rule is not null).Select(a => a with { Rule = a.Rule.Clean() }).ToList(); }
         catch (JsonException) { _assignments = []; }
     }
 
-    public async Task SaveAsync(BastionDbContext db, RemoteRule rule, bool sameAsRustDesk, CancellationToken ct)
+    public async Task SaveAsync(BastionDbContext db, RemoteRule rule, CancellationToken ct)
     {
         rule = rule.AsGlobal();
         await StoreAsync(db, Key, rule.ToJson(), ct);
-        await StoreAsync(db, SyncKey, sameAsRustDesk ? "1" : "0", ct);
-        (_global, _sync) = (rule, sameAsRustDesk);
+        _global = rule;
     }
 
     /// <summary>Setzt oder entfernt (null) die Regel einer Zuweisung.</summary>
@@ -306,14 +301,8 @@ public sealed class RemoteRules(RustDeskService rustDesk, Bastion.Server.Brandin
     public async Task<RemoteAccess> AccessAsync(BastionDbContext db, AgentEntity agent, CancellationToken ct)
     {
         var (rule, from, _) = await ResolveAsync(db, agent, ct);
-        if (!SameAsRustDesk) return new(rule.AccessFor(agent) == RemoteRule.Ask, rule, from);
-        var own = await db.RustDeskDevices.AsNoTracking().Where(r => r.AgentId == agent.Id).Select(r => r.Access).FirstOrDefaultAsync(ct);
-        return new(RustDeskAccess(rustDesk.RuleFor(agent), agent, own) == RemoteRule.Ask, rule, "RustDesk");
+        return new(rule.AccessFor(agent) == RemoteRule.Ask, rule, from);
     }
-
-    /// <summary>Die Einstellung von RustDesk, auch wenn RustDesk selbst ausgeschaltet ist.</summary>
-    internal static string RustDeskAccess(RustDeskRule rule, AgentEntity agent, string? own)
-        => (rule with { Enabled = true }).AccessFor(agent, own == RustDeskRule.Off ? null : own);
 
     /// <summary>Kann der Agent selbst fragen und die Meldung zeigen? Ältere verbinden immer gleich.</summary>
     public static bool Supports(AgentEntity agent) => AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.RemoteUnixMinVersion);

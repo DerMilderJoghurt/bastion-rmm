@@ -1,5 +1,6 @@
 @page "/network-devices/{id:guid}"
 @model Bastion.Server.Pages.NetDevices.DetailsModel
+@inject Bastion.Server.Geo.GeoData Geo
 @using Bastion.Server.NetworkDevices
 @using Bastion.Shared.Contracts
 @{
@@ -117,6 +118,7 @@
                         {
                             <dt>Internet</dt><dd><span class="status @(connected ? "online" : "offline")">@(connected ? "Verbunden" : "Getrennt")</span>@(router.ConnectedSeconds is > 0 and { } since ? $" seit {NetworkDeviceFormat.Duration(since)}" : "")</dd>
                             <dt>Öffentliche IP</dt><dd class="mono">@V(router.ExternalIp)</dd>
+                            @if (Geo.ProviderOf(router.ExternalIp) is { } isp) { <dt>Internetanbieter</dt><dd><span data-tip="@(isp.Asn > 0 ? $"Netz AS{isp.Asn}" : null)">@isp.Name</span> <a class="muted fine" href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a></dd> }
                         }
                         @if (router?.Down > 0) { <dt>Geschwindigkeit</dt><dd>↓ @NetworkDeviceFormat.Rate(router.Down.Value) · ↑ @NetworkDeviceFormat.Rate(router.Up ?? 0)</dd> }
                         @if (features?.Update is { } update) { <dt>Updates</dt><dd>@if (update.Available) { <span class="badge upd">@(NetworkDeviceFormat.Firmware(router! with { Firmware = update.Version }) ?? "Neue Version") verfügbar</span> } else { <span>@(update.State == "NoUpdate" ? "Aktuell" : "Kein Update bekannt")</span> }</dd> }
@@ -180,6 +182,7 @@
         {
             <section class="card snmp-card" data-snmp data-can-read="@(Model.CanWalk ? "1" : "")" data-can-mibs="@(Model.CanMibs ? "1" : "")">
                 <div class="card-head"><h2>SNMP-Werte</h2><span class="muted fine" data-snmp-info></span><span class="spacer"></span>
+                    <button type="button" class="button secondary small" data-snmp-copy hidden data-tip="Kopiert Name, OID, Wert, Typ und Modul. Steht etwas in der Suche, nur die Treffer.">@Ico("M9 9h11v11H9zM5 15H4V4h11v1") Alle kopieren</button>
                     <button type="button" class="button secondary small" data-snmp-csv hidden>@Ico("M12 4v12M7 11l5 5 5-5M5 20h14") CSV</button>
                     @if (Model.CanWalk) { <button type="button" class="button secondary small" data-snmp-read>@Ico("M4 6h16M4 12h10M4 18h7M17 13v7M14 17l3 3 3-3") Alle Werte lesen</button> }
                 </div>
@@ -193,6 +196,19 @@
                 <div data-snmp-list hidden><div class="table-scroll" data-no-fit><table class="devices" data-cols="snmp-values"><thead><tr><th>Name</th><th>OID</th><th>Wert</th><th>Typ</th><th>Modul</th></tr></thead><tbody></tbody></table></div></div>
                 <div class="snmp-detail" data-snmp-detail hidden></div>
                 <p class="empty flat" data-snmp-empty hidden>Noch nichts gelesen. Bastion fragt sonst nur die wichtigsten Werte ab, hier siehst du alles, was das Gerät meldet.</p>
+                <details class="snmp-raw" data-snmp-raw>
+                    <summary>Rohdaten (JSON)</summary>
+                    <div class="snmp-raw-bar"><span class="muted fine" data-snmp-raw-info></span><button type="button" class="button secondary small" data-snmp-raw-copy>@Ico("M9 9h11v11H9zM5 15H4V4h11v1") Kopieren</button></div>
+                    <pre class="mono" tabindex="0" aria-label="SNMP-Rohdaten" data-snmp-raw-text></pre>
+                </details>
+            </section>
+            <section class="card" data-device-mibs data-can-manage="@(Model.CanMibs ? "1" : "")">
+                <div class="card-head"><h2>MIB-Dateien</h2><span class="muted fine" data-mibs-info></span><span class="spacer"></span>
+                    @if (Model.CanMibs) { <button type="button" class="button secondary small" data-mib-upload>@Ico("M12 16V4M7 9l5-5 5 5M5 20h14") Hochladen</button> }
+                </div>
+                <div class="table-scroll" data-no-fit hidden><table class="devices" data-cols="device-mibs">
+                    <thead><tr>@if (Model.CanMibs) { <th class="sel"></th> }<th>Datei</th><th>Modul</th><th>Erkannte OIDs</th><th>Hochgeladen</th>@if (Model.CanMibs) { <th data-filter="off"></th> }</tr></thead><tbody></tbody></table></div>
+                <p class="empty flat" data-mibs-empty></p>
             </section>
         }
         @if (features?.Wlans is { Count: > 0 } wlans)
@@ -309,6 +325,7 @@
                 @if (d.Snmp || d.Tr064)
                 {
                     <dt>Automatisch aktualisieren</dt><dd>@(!d.Snmp ? "alle 15 Minuten" : d.AutoRefresh ? $"alle {d.RefreshMinutes} Minuten" : "aus")</dd>
+                    @if (d.Snmp) { <dt>Walk-Grenze</dt><dd>@Bastion.Server.Numbers.De(d.SnmpWalkMax) OIDs@(d.SnmpWalkVendor ? ", mit Hersteller-OIDs" : ", ohne Hersteller-OIDs")</dd> }
                     <dt>Letzte Aktualisierung</dt><dd>@Local(d.DataUtc)</dd>
                 }
             </dl>
@@ -318,9 +335,8 @@
             <div class="tags">
                 @foreach (var tag in d.Tags)
                 {
-                    <form method="post" asp-page-handler="RemoveTag" class="tag" data-ask="Tag „@tag“ entfernen?"><span>@tag</span>
-                        @if (Model.CanEdit) { <input type="hidden" name="tag" value="@tag" /> <button type="submit" title="Tag entfernen" aria-label="Tag @tag entfernen">×</button> }
-                    </form>
+                    if (!Model.CanEdit) { <span class="tag tag-chip" data-tag-name="@tag">@tag</span> continue; }
+                    <form method="post" asp-page-handler="RemoveTag" data-ask="Tag „@tag“ entfernen?"><input type="hidden" name="tag" value="@tag" /><button type="button" class="tag tag-chip" data-tag-menu data-tag-name="@tag" aria-haspopup="dialog" aria-expanded="false">@tag</button></form>
                 }
             </div>
             @if (Model.CanEdit && d.Tags.Count < Bastion.Server.Pages.Devices.DetailsModel.MaxTags)
@@ -419,10 +435,12 @@
         <form class="modal-body form" data-no-dirty>
             <div class="modal-head"><h2 id="snmp-title">Alle SNMP-Werte lesen</h2><button type="button" class="icon-button" data-net-close aria-label="Schließen">@Ico(Cross)</button></div>
             <p>Das Überwachungsgerät@(link.MonitorName is null ? "" : $" {link.MonitorName}") fragt @d.Name einmal vollständig ab. Je nach Gerät dauert das einige Minuten, höchstens @((int)SnmpTypes.MaxDuration.TotalMinutes).</p>
-            <label class="field">Höchstens so viele Werte <input type="number" name="max" min="@SnmpTypes.MinCount" max="@SnmpTypes.MaxCount" value="@SnmpTypes.DefaultCount" required /></label>
+            <label class="field">Höchstens so viele Werte
+                <select name="max" data-duration="values" data-min="@SnmpTypes.MinCount" data-max="@SnmpTypes.MaxCount" data-value="@d.SnmpWalkMax">@foreach (var n in SnmpTypes.Counts) { <option value="@n">@Bastion.Server.Numbers.De(n)@(n == SnmpTypes.DefaultCount ? " (Standard)" : "")</option> }</select></label>
             <label class="ui-switch"><span><strong>Auch Werte des Herstellers</strong><span class="muted fine">Namen dafür kommen aus den MIBs des Herstellers. Ohne passende MIB stehen dort nur Nummern.</span></span>
-                <span class="asg-switch"><input type="checkbox" role="switch" name="vendor" checked /><span class="asg-switch-track"></span></span></label>
+                <span class="asg-switch"><input type="checkbox" role="switch" name="vendor" checked="@d.SnmpWalkVendor" /><span class="asg-switch-track"></span></span></label>
             <div class="modal-actions"><button type="button" class="button secondary" data-net-close>Abbrechen</button><button type="submit" class="button">Lesen</button></div>
+            <p class="fine">Gilt für dieses eine Mal. Die Vorgaben stehen unter „Bearbeiten“.</p>
         </form>
     </dialog>
 }

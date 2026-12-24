@@ -222,13 +222,14 @@ public sealed class ActionQueue(IServiceScopeFactory scopes, AgentConnectionTrac
     {
         // Wie beim direkten Klick: Der neue Stand der Gruppen kommt gleich mit.
         if (row.Kind == AgentActions.LocalGroups)
-            return await groups.ChangeAsync(db, agent, args["group"], new GroupEntry(args["name"], args.GetValueOrDefault("sid") is { Length: > 0 } sid ? sid : null), args.GetValueOrDefault("add") == "1", row.UserName, CancellationToken.None) is { } problem
-                ? new(false, problem) : new(true, args.GetValueOrDefault("add") == "1" ? "In die Gruppe aufgenommen." : "Aus der Gruppe entfernt.");
+            return await groups.SendAsync(db, agent, args, row.UserName, CancellationToken.None) is { Ok: false } problem
+                ? new(false, problem.Message!) : new(true, args.GetValueOrDefault("op") switch { "create" => "Gruppe angelegt.", "edit" => "Gruppe geändert.", "delete" => "Gruppe gelöscht.", _ => args.GetValueOrDefault("add") == "1" ? "In die Gruppe aufgenommen." : "Aus der Gruppe entfernt." });
         // Am Gerät kann inzwischen jemand arbeiten, deshalb nie ganz ohne Vorwarnung.
         if (row.Kind == AgentActions.Restart && (!int.TryParse(args.GetValueOrDefault("delay"), out var delay) || delay < ScheduledRestartService.WarningSeconds)) args["delay"] = ScheduledRestartService.WarningSeconds.ToString();
         var result = await actions.RunAsync(agent.Id, row.Kind, args, row.UserName, CancellationToken.None);
         if (result.Ok && row.Kind is AgentActions.FirewallAction or AgentActions.AutostartAction && QueueRules.SourceOf(row.Kind) is { } source && SnapshotStore.Normalize(source, result.Output) is { } json)
             await SnapshotStore.SaveAsync(db, agent.Id, source, json, time.GetUtcNow(), CancellationToken.None);
+        if (result.Ok && row.Kind == AgentActions.SystemAction) await SystemOps.StoreAsync(db, agent.Id, args["area"], result.Output, time.GetUtcNow(), CancellationToken.None);
         return result;
     }
 

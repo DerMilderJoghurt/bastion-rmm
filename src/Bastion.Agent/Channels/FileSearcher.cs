@@ -94,9 +94,11 @@ internal sealed class FileSearcher(FileSearch search, Action<IReadOnlyList<FileE
     private void Folders(string root, HashSet<string> mounts)
     {
         // Obere Ebenen zuerst: Was jemand sucht, liegt selten zwanzig Ordner tief.
-        var open = new Queue<string>([root]);
-        while (_hits < MaxHits && open.TryDequeue(out var dir))
+        // Was in einem versteckten Ordner liegt, gilt auch als versteckt.
+        var open = new Queue<(string Path, bool Hidden)>([(root, false)]);
+        while (_hits < MaxHits && open.TryDequeue(out var next))
         {
+            var (dir, away) = next;
             Tick(dir);
             if (FolderWalk.Read(dir, mounts) is not { } entries) { _unreadable++; continue; }
             foreach (var e in entries)
@@ -105,10 +107,10 @@ internal sealed class FileSearcher(FileSearch search, Action<IReadOnlyList<FileE
                 var path = Path.Combine(dir, e.Name);
                 if (_filter.Name(e.Name, e.Dir) && _filter.Details(e.Size, e.Modified))
                 {
-                    Hit(path, e.Name, e.Dir, e.Size, e.Modified == default ? null : e.Modified, e.Hidden);
+                    Hit(path, e.Name, e.Dir, e.Size, e.Modified == default ? null : e.Modified, away || e.Hidden);
                     if (_hits >= MaxHits) return;
                 }
-                if (e.Descend) open.Enqueue(path);
+                if (e.Descend) open.Enqueue((path, away || e.Hidden));
             }
         }
     }
@@ -124,6 +126,7 @@ internal sealed class FileSearcher(FileSearch search, Action<IReadOnlyList<FileE
             found = NtfsNames.Find(root, _filter.Name, (files, folders) => { (_files, _folders) = (files, folders); Tick(root); });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { return false; }
+        var places = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         foreach (var path in found)
         {
             Tick(root);
@@ -133,11 +136,23 @@ internal sealed class FileSearcher(FileSearch search, Action<IReadOnlyList<FileE
                 if (!info.Exists) continue; // Verwaltungsdateien von NTFS und eben Gelöschtes
                 var size = info is FileInfo f ? f.Length : 0;
                 if (!_filter.Details(size, info.LastWriteTimeUtc)) continue;
-                Hit(path, info.Name, info is DirectoryInfo, size, info.LastWriteTimeUtc, (info.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0);
+                Hit(path, info.Name, info is DirectoryInfo, size, info.LastWriteTimeUtc, Hidden(info.Attributes, info.Name) || InHidden(Path.GetDirectoryName(path), places));
                 if (_hits >= MaxHits) break;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
         return true;
+    }
+
+    private static bool Hidden(FileAttributes attributes, string name) => (attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0 || name.StartsWith('.');
+
+    /// <summary>Ob einer der Ordner darüber versteckt ist. Das Laufwerk selbst trägt die Attribute auch, zählt aber nicht.</summary>
+    private static bool InHidden(string? dir, Dictionary<string, bool> known)
+    {
+        if (dir is null || Path.GetDirectoryName(dir) is not { } above) return false;
+        if (known.TryGetValue(dir, out var hidden)) return hidden;
+        try { hidden = Hidden(File.GetAttributes(dir), Path.GetFileName(dir)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return known[dir] = hidden || InHidden(above, known);
     }
 }

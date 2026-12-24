@@ -7,6 +7,9 @@
     };
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
+    // ---- Auf schmalen Bildschirmen ersetzt eine Auswahl das Menü des Inventars ----
+    document.querySelector('[data-inf-pick]')?.addEventListener('change', e => { location.href = e.target.value; });
+
     // ---- Ganze Leiste ein- und ausklappen ----
     const html = document.documentElement;
     const collapseBtn = document.querySelector('[data-side-collapse]');

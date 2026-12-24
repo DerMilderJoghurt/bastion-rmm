@@ -17,6 +17,7 @@ public sealed partial class DetailsModel
     public bool CanKill { get; private set; }
     public bool CanServices { get; private set; }
     public bool CanControlServices { get; private set; }
+    public bool CanDeleteServices { get; private set; }
     public bool CanFirewall { get; private set; }
     public bool CanVulnerabilities { get; private set; }
     public bool CanManageVulnerabilities { get; private set; }
@@ -131,11 +132,42 @@ public sealed partial class DetailsModel
         return await TabAsync(agent, AgentActions.Services, ct);
     }
 
+    /// <summary>Vor dem Löschen eines Dienstes (ab 0.71.0): Programm, abhängige Dienste und warum es vielleicht nicht geht.</summary>
+    public async Task<IActionResult> OnGetServiceInfoAsync(Guid id, string? name, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ServicesDelete, track: false, ct);
+        if (agent is null) return denied!;
+        return await ServiceAnswerAsync(agent, new() { ["op"] = "inspect", ["name"] = name ?? "" }, ct);
+    }
+
+    public async Task<IActionResult> OnGetDeletedServicesAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ServicesDelete, track: false, ct);
+        if (agent is null) return denied!;
+        return await ServiceAnswerAsync(agent, new() { ["op"] = "deleted" }, ct);
+    }
+
+    private async Task<IActionResult> ServiceAnswerAsync(AgentEntity agent, Dictionary<string, string> args, CancellationToken ct)
+    {
+        var result = await actions.RunAsync(agent.Id, AgentActions.ServiceControl, args, CurrentUser, ct);
+        return Json(result, result.Ok ? System.Text.Json.Nodes.JsonNode.Parse(result.Output ?? "null") : null);
+    }
+
+    public async Task<IActionResult> OnPostServiceRestoreAsync(Guid id, string? backup, string? name, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ServicesDelete, track: false, ct);
+        if (agent is null) return denied!;
+        var result = await actions.RunAsync(agent.Id, AgentActions.ServiceControl, new Dictionary<string, string> { ["op"] = "restore", ["id"] = backup ?? "" }, CurrentUser, ct);
+        await audit.WriteAsync("service.restore", agent, Short(name ?? ""), ct, result.Failure());
+        return Json(result, null);
+    }
+
     public async Task<IActionResult> OnPostServiceAsync(Guid id, string? name, string? op, string? type, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.ServicesControl, track: false, ct);
+        var permission = op == "delete" ? Permissions.ServicesDelete : Permissions.ServicesControl;
+        var (agent, denied) = await AuthorizeAsync(id, permission, track: false, ct);
         if (agent is null) return denied!;
-        if (op is not ("start" or "stop" or "restart" or "starttype") || string.IsNullOrWhiteSpace(name)) return BadRequest();
+        if (op is not ("start" or "stop" or "restart" or "starttype" or "delete") || string.IsNullOrWhiteSpace(name)) return BadRequest();
         // Starttyp ändern (ab 0.46.0); unter Linux heißt auto/manual Autostart an/aus.
         var label = op != "starttype" ? null : (agent.OsPlatform, type) switch
         {
@@ -146,7 +178,7 @@ public sealed partial class DetailsModel
         if (op == "starttype" && label is null) return BadRequest();
         var args = new Dictionary<string, string> { ["name"] = name, ["op"] = op };
         if (label is not null) args["type"] = type!;
-        var result = await deviceActions.RunAsync(agent, Permissions.ServicesControl, AgentActions.ServiceControl, args, "service." + op, label is null ? Short(name) : $"{Short(name)}: {label}", ct);
+        var result = await deviceActions.RunAsync(agent, permission, AgentActions.ServiceControl, args, "service." + op, label is null ? Short(name) : $"{Short(name)}: {label}", ct);
         return Json(result, null);
     }
 
@@ -428,7 +460,33 @@ public sealed partial class DetailsModel
         return await TabAsync(agent, AgentActions.LocalUsers, ct);
     }
 
-    public async Task<IActionResult> OnPostUserAsync(Guid id, string? op, string? name, string? fullname, string? password, bool admin, bool mustchange, bool neverexpires, CancellationToken ct)
+    /// <summary>Gruppen zum Auswählen beim Anlegen eines Benutzers (ab 0.71.0). Ohne das Recht auf lokale Gruppen nur, was vorher schon ging: Benutzer und Administratoren.</summary>
+    public async Task<IActionResult> OnGetUserGroupsAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.LocalUsersManage, track: false, ct);
+        if (agent is null) return denied!;
+        var (groups, all) = await UserGroupsAsync(agent, ct);
+        var rule = LocalGroups.LocalGroupService.For(agent.OsPlatform, (await groupRules.ForAsync(db, id, ct)).Rule);
+        return new JsonResult(new
+        {
+            all, old = !AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.ManageMinVersion),
+            groups = groups.Select(g => new { id = g.Sid, name = LocalGroups.LocalGroupService.Title(g), g.Comment, admin = IsAdminGroup(g), standard = g.Sid == GroupPolicy.Users, ruled = rule.Aligns && rule.Wishes().Any(w => w.Group == g.Sid) })
+                .OrderByDescending(g => g.standard).ThenByDescending(g => g.admin).ThenBy(g => g.name, StringComparer.CurrentCultureIgnoreCase),
+        });
+    }
+
+    private static bool IsAdminGroup(LocalGroupDto g) => g.Sid == GroupPolicy.Admins || g.Sid.StartsWith("gid:", StringComparison.Ordinal) && g.Name is "sudo" or "wheel" or "admin";
+
+    private async Task<(IReadOnlyList<LocalGroupDto> Groups, bool All)> UserGroupsAsync(AgentEntity agent, CancellationToken ct)
+    {
+        var known = LocalGroups.LocalGroupService.Groups(await db.LocalGroupStates.AsNoTracking().FirstOrDefaultAsync(s => s.AgentId == agent.Id, ct));
+        var all = known.Count > 0 && AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.ManageMinVersion) && (await userAccess.GetAsync(ct)).Has(Permissions.LocalGroupsManage, agent.Site?.CustomerId);
+        if (all) return (known, true);
+        return (agent.OsPlatform == "windows" ? [new(GroupPolicy.Users, "Benutzer", []), new(GroupPolicy.Admins, "Administratoren", [])] : known.Where(IsAdminGroup).Take(1).DefaultIfEmpty(new("gid:0", "sudo", [])).ToList(), false);
+    }
+
+    /// <param name="groups">Gewählte Gruppen beim Anlegen. Ohne <paramref name="picked"/> gilt wie bisher nur <paramref name="admin"/>.</param>
+    public async Task<IActionResult> OnPostUserAsync(Guid id, string? op, string? name, string? fullname, string? password, bool admin, bool mustchange, bool neverexpires, bool picked, string? groups, CancellationToken ct)
     {
         var permission = op switch
         {
@@ -442,10 +500,22 @@ public sealed partial class DetailsModel
         var args = new Dictionary<string, string> { ["op"] = op!, ["name"] = name.Trim(), ["admin"] = admin ? "1" : "0", ["mustchange"] = mustchange ? "1" : "0", ["neverexpires"] = neverexpires ? "1" : "0" };
         if (op is "create" or "password") args["password"] = password ?? "";
         if (op == "create") args["fullname"] = fullname ?? "";
+        var joined = "";
+        if (op == "create" && picked)
+        {
+            var (known, all) = await UserGroupsAsync(agent, ct);
+            var wanted = (groups ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Distinct().Select(g => known.FirstOrDefault(k => k.Sid == g)).ToList();
+            if (wanted.Contains(null)) return new JsonResult(new { ok = false, message = "Eine der gewählten Gruppen gibt es auf dem Gerät nicht (mehr)." });
+            admin = wanted.Any(g => IsAdminGroup(g!));
+            args["admin"] = admin ? "1" : "0";
+            // Ältere Agents nehmen neue Konten immer in „Benutzer“ auf und kennen sonst nur die Administratoren.
+            if (all || AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.ManageMinVersion) && known.All(g => g.Sid != "gid:0")) (args["picked"], args["groups"]) = ("1", string.Join(',', wanted.Select(g => g!.Sid)));
+            joined = wanted.Count == 0 ? " (ohne Gruppe)" : $" ({string.Join(", ", wanted.Select(g => LocalGroups.LocalGroupService.Title(g!)))})";
+        }
         // Kennwörter nie ins Protokoll.
         var detail = Short(name) + op switch
         {
-            "create" => (admin ? " (mit Admin-Rechten)" : "") + (neverexpires ? " (Kennwort läuft nie ab)" : ""),
+            "create" => (joined.Length > 0 ? joined : admin ? " (mit Admin-Rechten)" : "") + (neverexpires ? " (Kennwort läuft nie ab)" : ""),
             "admin" => admin ? ": Admin-Rechte gegeben" : ": Admin-Rechte entzogen",
             "password" => neverexpires ? " (läuft nie ab)" : mustchange ? " (muss bei nächster Anmeldung ändern)" : "",
             _ => "",

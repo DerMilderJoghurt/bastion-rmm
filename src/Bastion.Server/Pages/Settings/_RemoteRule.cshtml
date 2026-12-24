@@ -78,16 +78,15 @@
 <fieldset class="ui-own @(r.InheritAccess ? "ui-off" : "")" data-rr-access disabled="@r.InheritAccess">
 <div class="ui-fields">
 <div class="form-row">
-    <label class="field">Workstations und Macs<select name="access" disabled="@Model.SameAsRustDesk" data-ui-synced>
+    <label class="field">Workstations und Macs<select name="access">
         <option value="unattended" selected="@(r.Access == "unattended")">Unbeaufsichtigt</option>
         <option value="ask" selected="@(r.Access == "ask")">Mit Abfrage</option>
     </select></label>
-    <label class="field">Server<select name="serverAccess" disabled="@Model.SameAsRustDesk" data-ui-synced>
+    <label class="field">Server<select name="serverAccess">
         <option value="unattended" selected="@(r.ServerAccess == "unattended")">Unbeaufsichtigt</option>
         <option value="ask" selected="@(r.ServerAccess == "ask")">Mit Abfrage</option>
     </select></label>
 </div>
-<p class="muted fine" data-ui-synced-hint hidden="@(!Model.SameAsRustDesk)">Diese beiden Angaben kommen gerade von RustDesk, auf allen Ebenen.</p>
 <p class="muted fine">Mit Abfrage: Der Benutzer am Gerät nimmt jede Verbindung an oder lehnt sie ab. Unbeaufsichtigt: Die Verbindung steht sofort.</p>
 <div class="form-row">
     <label class="field">Wartezeit in Sekunden<input type="number" name="seconds" min="10" max="300" step="1" required value="@r.Seconds" /></label>

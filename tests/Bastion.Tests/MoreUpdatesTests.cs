@@ -336,10 +336,24 @@ public class MoreUpdatesTests
         Assert.Equal((level, newer), (s.Level, s.Newer));
     }
 
+    [Theory]
+    [InlineData("Red Hat Enterprise Linux 9.6 (Plow)", "9.6", "Red Hat Enterprise Linux 9", "2032-05-31")]
+    [InlineData("AlmaLinux 10.1 (Heliotrope Lion)", "10.1", "AlmaLinux 10", "2035-05-31")]
+    [InlineData("Rocky Linux 8.10 (Green Obsidian)", "8.10", "Rocky Linux 8", "2029-05-31")]
+    [InlineData("Fedora Linux 44 (Workstation Edition)", "44", "Fedora 44", "2027-06-02")]
+    [InlineData("openSUSE Leap 16.0", "16.0", "openSUSE Leap 16.0", "2027-10-31")]
+    [InlineData("Linux Mint 22.2", "22.2", "Linux Mint 22", "2029-04-30")]
+    public void AndereDistributionen(string name, string version, string expected, string end)
+    {
+        var s = OsSupport.For("linux", name, version, null, false, Today)!;
+        Assert.Equal((expected, DateOnly.Parse(end, System.Globalization.CultureInfo.InvariantCulture), null), (s.Name, s.End, s.Newer));
+    }
+
     [Fact]
     public void UnbekanntesSystemOhneAussage()
     {
-        Assert.Null(OsSupport.For("linux", "Fedora Linux 43", "43", null, false, Today));
+        Assert.Null(OsSupport.For("linux", "Fedora Linux 70", "70", null, false, Today));
+        Assert.Null(OsSupport.For("linux", "Arch Linux", null, null, false, Today));
         Assert.Null(OsSupport.For("windows", "Windows 11 Pro", "29000.1", null, false, Today));
         Assert.Null(OsSupport.For("macos", "macOS 26", "25A1", null, false, Today));
         Assert.Null(OsSupport.For("linux", "Debian GNU/Linux 12", "12", null, true, Today));

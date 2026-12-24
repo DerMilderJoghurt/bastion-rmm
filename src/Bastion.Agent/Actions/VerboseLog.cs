@@ -65,7 +65,7 @@ internal static class ActionLog
     private static readonly HashSet<string> Shown = new(StringComparer.Ordinal)
     {
         "op", "name", "id", "pid", "tree", "path", "type", "drive", "manager", "source", "version", "log", "levels", "lines", "level", "delay", "timeout", "timezone", "macs", "node", "container", "tail",
-        "profile", "on", "dir", "action", "protocol", "port", "program", "account", "existing", "files", "admin", "enabled", "restarts", "full", "test", "clear", "checkpoint", "target", "eventId", "max", "fullname", "mustchange", "hide", "demand", "offline", "open",
+        "profile", "on", "dir", "action", "protocol", "port", "program", "account", "existing", "files", "admin", "enabled", "restarts", "full", "test", "clear", "checkpoint", "target", "eventId", "max", "fullname", "mustchange", "hide", "demand", "offline", "open", "area",
     };
 
     /// <summary>Fragt eine offene Seite oder der Server ständig ab: nur im ausführlichen Log.</summary>

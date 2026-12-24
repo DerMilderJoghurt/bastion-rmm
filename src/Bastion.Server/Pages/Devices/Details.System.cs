@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
+using Bastion.Server.Queue;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;
@@ -14,6 +15,8 @@ public sealed partial class DetailsModel
 {
     /// <summary>Sicherheit, Netzwerk, Ports, Freigaben, Drucker, Treiber, Zertifikate und Ereignisse. Wer Dienste sehen darf, sieht auch das.</summary>
     public bool CanSystem => CanServices;
+    /// <summary>Was dieser Benutzer in welchem Bereich darf, „Bereich:Aktion“ mit Leerzeichen getrennt, für js/system.js.</summary>
+    public string SystemRights { get; private set; } = "";
 
     /// <param name="kind">Mit refresh=1: nur diesen Bereich live abfragen.</param>
     public async Task<IActionResult> OnGetSystemAsync(Guid id, string? kind, bool refresh, CancellationToken ct)
@@ -36,9 +39,37 @@ public sealed partial class DetailsModel
         }
         else foreach (var row in await db.AgentSnapshots.AsNoTracking().Where(s => s.AgentId == agent.Id && kinds.Contains(s.Kind)).ToListAsync(ct)) areas[row.Kind] = Area(row.DataJson, row.AtUtc, live: false);
         var old = !AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.SystemMinVersion);
+        // Eine Live-Abfrage hat den Fehler ihres Bereichs eben erledigt, die übrigen kennt die Seite schon.
+        var errors = refresh ? null : new JsonObject(SnapshotStore.ParseErrors(agent.InventoryErrorsJson).Where(e => kinds.Contains(e.Key)).Select(e => KeyValuePair.Create(e.Key, (JsonNode?)e.Value)));
         var message = areas.Count > 0 ? null : old ? $"Dieser Reiter braucht am Gerät mindestens Agent {AgentFeatures.SystemMinVersion}, installiert ist {agent.AgentVersion}." : "Noch nichts gespeichert, kommt mit der nächsten Inventarisierung";
-        return Content(new JsonObject { ["ok"] = areas.Count > 0, ["message"] = message, ["online"] = online, ["areas"] = areas }.ToJsonString(), "application/json; charset=utf-8");
+        return Content(new JsonObject { ["ok"] = areas.Count > 0, ["message"] = message, ["online"] = online, ["areas"] = areas, ["errors"] = errors }.ToJsonString(), "application/json; charset=utf-8");
         static JsonObject Area(string json, DateTimeOffset at, bool live) => new() { ["at"] = at.ToString("O"), ["live"] = live, ["data"] = JsonNode.Parse(json) };
+    }
+
+    /// <summary>Etwas in einem Bereich abfragen oder ändern (ab 0.71.0). Recht, Activity Feed und Vormerken stehen in <see cref="SystemOps"/>.</summary>
+    public async Task<IActionResult> OnPostSystemActAsync(Guid id, string? area, string? op, string? data, CancellationToken ct)
+    {
+        if (SystemOps.Find(area, op) is not { } action || data is { Length: > SystemOps.MaxData }) return BadRequest();
+        JsonObject? values;
+        try { values = JsonNode.Parse(string.IsNullOrEmpty(data) ? "{}" : data) as JsonObject; } catch (JsonException) { values = null; }
+        if (values is null) return BadRequest();
+        var (agent, denied) = await AuthorizeAsync(id, action.Permission, track: false, ct);
+        if (agent is null) return denied!;
+        var args = SystemOps.Args(action, values.ToJsonString());
+        if (action.Audit is null) return await LiveAsync(id, AgentActions.SystemAction, args, ct);
+        var result = await deviceActions.RunAsync(agent, action.Permission, AgentActions.SystemAction, args, action.Audit, action.Text!(values), ct);
+        // Der Agent hat den Bereich nach der Änderung gleich neu gelesen.
+        var state = result.Ok && !result.Queued() ? await SystemOps.StoreAsync(db, agent.Id, action.Area, result.Output, DateTimeOffset.UtcNow, ct) : null;
+        return Content(new JsonObject { ["ok"] = result.Ok, ["message"] = result.Message, ["queued"] = result.Queued(), ["at"] = DateTimeOffset.UtcNow.ToString("O"), ["state"] = state is null ? null : JsonNode.Parse(state) }.ToJsonString(), "application/json; charset=utf-8");
+    }
+
+    /// <summary>Ordner auf dem Gerät für die Auswahl (ab 0.71.0). Wer Freigaben ändern darf, braucht dafür kein eigenes Recht an den Dateien: Er sieht nur Namen von Ordnern.</summary>
+    public async Task<IActionResult> OnPostFoldersAsync(Guid id, string? path, CancellationToken ct)
+    {
+        if (path is { Length: > 1000 }) return BadRequest();
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.SharesManage, track: false, ct);
+        if (agent is null) return denied!;
+        return await LiveAsync(id, AgentActions.Folders, new() { ["path"] = path ?? "" }, ct);
     }
 
     /// <summary>Einzelheiten zu einer VM oder einem Container: online live, sonst der Stand aus dem Inventar (ab 0.70.4).</summary>

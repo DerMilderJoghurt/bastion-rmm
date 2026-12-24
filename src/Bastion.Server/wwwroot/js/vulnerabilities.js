@@ -115,22 +115,13 @@
     })[p.check] || ['Nur Version', 'outline', 'Bisher nur über die Version erkannt.'];
 
     // ---- Leiste rechts mit den Einzelheiten ----
-    /** Breite je Art der Leiste, in diesem Browser gemerkt. Schmaler als Min und breiter als das Fenster geht nicht. */
-    const Side = { cve: 760, software: 1080 }, SideMin = 420, sideMax = () => Math.max(SideMin, innerWidth - 60);
+    /** Breite je Art der Leiste, in diesem Browser gemerkt. */
+    const Side = { cve: 760, software: 1080 };
     function grip(d, kind) {
-        const key = 'bastion.vuln.side.' + kind, h = el('div', 'vuln-grip');
-        let width = Side[kind];
-        try { width = Number(localStorage.getItem(key)) || width; } catch { }
-        const set = w => { width = Math.round(Math.min(sideMax(), Math.max(SideMin, w))); d.style.width = `min(${width}px, 100vw)`; h.setAttribute('aria-valuenow', width); };
-        const keep = () => { try { width === Side[kind] ? localStorage.removeItem(key) : localStorage.setItem(key, width); } catch { } };
-        h.tabIndex = 0; h.setAttribute('role', 'separator'); h.setAttribute('aria-orientation', 'vertical'); h.setAttribute('aria-label', 'Breite ändern'); h.title = 'Ziehen ändert die Breite, Doppelklick stellt sie zurück';
-        h.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); h.setPointerCapture(e.pointerId); d.classList.add('sizing'); });
-        h.addEventListener('pointermove', e => { if (h.hasPointerCapture(e.pointerId)) set(innerWidth - e.clientX); });
-        h.addEventListener('lostpointercapture', () => { d.classList.remove('sizing'); keep(); });
-        h.addEventListener('dblclick', () => { set(Side[kind]); keep(); });
-        h.addEventListener('keydown', e => { const by = { ArrowLeft: 40, ArrowRight: -40 }[e.key]; if (by) { e.preventDefault(); set(width + by); keep(); } });
-        set(width);
-        return h;
+        const key = 'bastion.vuln.side.' + kind;
+        let width = 0;
+        try { width = localStorage.getItem(key); } catch { }
+        return window.bastionGrip(d, { standard: Side[kind], width, keep(w) { try { w ? localStorage.setItem(key, w) : localStorage.removeItem(key); } catch { } } });
     }
     function side(kind, title, ...marks) {
         const d = el('dialog', 'vuln-drawer'), close = el('button', 'icon-button', icon(I.x)), body = el('div', 'vuln-drawer-body'), foot = el('footer');
@@ -345,7 +336,7 @@
                 const m = el('select', 'select'); m.append(...modes.map(x => option(x[0], x[1]))); m.value = String(f.skip); m.setAttribute('aria-label', 'Was mit ' + f.path + ' passiert');
                 m.addEventListener('change', () => send({ old: f.path, path: f.path, skip: m.value }));
                 const td = el('td', null, m); td.dataset.filter = modes[f.skip ? 1 : 0][1];
-                return el('tr', null, el('td', 'mono fine vuln-folder', f.path), td, el('td', 'muted fine', [f.by, f.at && date(f.at)].filter(Boolean).join(', ')), el('td', 'right', button('Entfernen', 'ghost', null, async () => { if (await window.bastionConfirm(`„${f.path}“ entfernen? Der Ordner wird beim nächsten Scan wieder durchsucht.`)) send({ old: f.path }); })));
+                return el('tr', null, el('td', 'mono fine vuln-folder', f.path), td, el('td', 'muted fine', [f.by, f.at && date(f.at)].filter(Boolean).join(', ')), el('td', 'right', button('Entfernen', 'danger small', null, async () => { if (await window.bastionConfirm(`„${f.path}“ entfernen? Der Ordner wird beim nächsten Scan wieder durchsucht.`)) send({ old: f.path }); })));
             }, 'Auf dieser Ebene ist kein Ordner eingetragen.');
             box.replaceChildren(el('h3', null, 'Wie oft'), often, when, hint, el('h3', null, 'Ordner ignorieren'),
                 el('p', 'muted fine', 'Unterordner gehören dazu, * steht für einen beliebigen Ordnernamen. Ohne Pfad gilt ein Name überall. Normalerweise wird der Ordner weiter durchsucht, seine Funde stehen dann unter „Ausgeblendet“. „Gar nicht durchsuchen“ macht den Scan schneller, dafür erfährst du von dort nichts mehr. Installierte Programme prüft Bastion in jedem Fall.'),
@@ -360,7 +351,6 @@
     }
 
     /** Ordner live auf einem Gerät auswählen, das gerade online ist. */
-    let lastBrowsed = '';
     async function folderDialog(place, start, pick) {
         let devices;
         try { devices = await get('FolderDevices', place); } catch (e) { failed(e); return; }
@@ -370,63 +360,10 @@
                 : one || devices.some(x => x.online) ? 'Dafür ist ein neuerer Agent nötig (ab 0.77.0). Den Ordner kannst du trotzdem von Hand eintragen.' : 'Hier ist gerade kein Gerät online. Den Ordner kannst du trotzdem von Hand eintragen.', 'info');
             return;
         }
-        const { d, content, cancel, ok } = dialog('Ordner auswählen', 'vuln-browse');
-        d.dataset.noDraft = ''; d.dataset.noDirty = '';
-        const dev = el('select', 'select'), list = el('div', 'browse-list'), crumbs = el('nav', 'browse-path'), search = el('input'), info = el('p', 'muted fine browse-info');
-        list.tabIndex = 0; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Ordner'); crumbs.setAttribute('aria-label', 'Pfad');
-        search.type = 'search'; search.placeholder = 'In diesem Ordner suchen'; search.setAttribute('aria-label', 'In diesem Ordner suchen');
-        dev.append(...usable.map(x => option(x.id, [x.name, place.level === 'all' || place.level === 'rule' ? x.customer : null, place.level === 'site' ? null : x.site].filter(Boolean).join(' · '))));
-        if (usable.some(x => x.id === lastBrowsed)) dev.value = lastBrowsed;
-        if (!one) content.append(field('Gerät (nur eingeschaltete)', dev));
-        content.append(crumbs, search, list, info);
-        ok.textContent = 'Übernehmen';
-        let now = null, chosen = '', first = true, asked = 0;
-        const choose = (path, row) => { chosen = path; for (const r of list.children) r.setAttribute('aria-selected', r === row); ok.disabled = !chosen; info.textContent = chosen ? 'Ausgewählt: ' + chosen : 'Klick auf einen Ordner wählt ihn aus, Doppelklick oder der Pfeil öffnet ihn.'; };
-        const draw = () => {
-            const q = search.value.trim().toLocaleLowerCase('de'), rows = now.folders.filter(f => !q || (f.name + ' ' + (f.label || '')).toLocaleLowerCase('de').includes(q));
-            list.replaceChildren(...rows.map(f => {
-                const into = el('button', 'icon-button', icon(I.right)); into.type = 'button'; into.setAttribute('aria-label', f.name + ' öffnen'); into.dataset.tip = 'Öffnen'; into.addEventListener('click', e => { e.stopPropagation(); open(f.path); });
-                const row = el('div', 'browse-row' + (f.hidden ? ' hidden-item' : ''), icon(now.path ? I.folder : I.drive), el('span', null, f.name, f.label && el('span', 'muted', ' ' + f.label)), into);
-                row.setAttribute('role', 'option'); row.tabIndex = -1; row.setAttribute('aria-selected', 'false'); row.dataset.path = f.path;
-                row.addEventListener('click', () => { choose(f.path, row); row.focus(); }); row.addEventListener('dblclick', () => open(f.path));
-                return row;
-            }));
-            if (!rows.length) list.append(el('p', 'muted browse-empty', q ? 'Kein Ordner passt zur Suche.' : 'Hier gibt es keine Unterordner.'));
-            else if (now.more) list.append(el('p', 'muted browse-empty', 'Hier liegen sehr viele Ordner, es sind nicht alle aufgeführt. Den Pfad kannst du auch von Hand eintragen.'));
-        };
-        const path = () => {
-            // Jeder Teil des Pfads führt direkt dorthin.
-            const windows = usable.find(x => x.id === dev.value).platform === 'windows', parts = [], sep = windows ? '\\' : '/';
-            if (windows) parts.push(['Laufwerke', '']);
-            if (now.path) {
-                let sum = windows ? '' : '/'; if (!windows) parts.push(['/', '/']);
-                for (const p of now.path.split(sep).filter(Boolean)) { sum = windows ? (sum ? sum.replace(/\\$/, '') + sep + p : p + sep) : (sum === '/' ? '/' : sum + '/') + p; parts.push([p, sum]); }
-            }
-            crumbs.replaceChildren(...parts.flatMap(([name, to], i) => { const last = i === parts.length - 1, b = el(last ? 'strong' : 'button', last ? null : 'link-button', name); if (!last) { b.type = 'button'; b.addEventListener('click', () => open(to)); } return i ? [el('span', 'muted', '›'), b] : [b]; }));
-        };
-        async function open(to, fallback = false) {
-            const mine = ++asked; list.setAttribute('aria-busy', 'true');
-            let r;
-            try { r = await post('Folders', { id: dev.value, path: to, first }); } catch (e) { r = { ok: false, message: e.message }; }
-            if (mine !== asked || !d.isConnected) return;
-            list.removeAttribute('aria-busy');
-            if (!r.ok && fallback) return open('');
-            first = false;
-            if (!r.ok) { window.bastionToast(r.message, 'error'); if (!now) { list.replaceChildren(el('p', 'muted browse-empty', r.message)); choose('', null); } return; }
-            now = r.list; search.value = ''; path(); draw(); choose(now.path, null); list.scrollTop = 0; lastBrowsed = dev.value;
-        }
-        search.addEventListener('input', () => now && draw());
-        dev.addEventListener('change', () => { now = null; first = true; open(''); });
-        list.addEventListener('keydown', e => {
-            const rows = [...list.querySelectorAll('.browse-row')], i = rows.indexOf(document.activeElement), go = n => { const r = rows[Math.max(0, Math.min(rows.length - 1, n))]; if (r) { r.focus(); choose(r.dataset.path, r); } };
-            if (e.target.closest('button')) return;
-            if (e.key === 'ArrowDown') go(i + 1); else if (e.key === 'ArrowUp') go(i - 1); else if ((e.key === 'Enter' || e.key === 'ArrowRight') && i >= 0) open(rows[i].dataset.path); else if ((e.key === 'Backspace' || e.key === 'ArrowLeft') && now?.parent != null) open(now.parent); else return;
-            e.preventDefault();
+        window.bastionFolder({
+            devices: usable.map(x => ({ ...x, detail: [place.level === 'all' || place.level === 'rule' ? x.customer : null, place.level === 'site' ? null : x.site].filter(Boolean).join(' · ') })), one, start, pick,
+            list: (id, path, first) => post('Folders', { id, path, first }),
         });
-        ok.addEventListener('click', () => { if (chosen) { d.close(); pick(chosen); } });
-        ok.disabled = true;
-        // Steht schon ein ganzer Pfad im Feld, geht es dort los.
-        const from = start.trim(); open(/^([a-z]:[\\/]|\/)[^*?]*$/i.test(from) ? from : '', true);
     }
 
     async function fixDialog(group, name, dev = own) {

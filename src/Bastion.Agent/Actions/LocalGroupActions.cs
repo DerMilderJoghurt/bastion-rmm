@@ -14,6 +14,10 @@ internal interface IGroupStore
     GroupMemberDto? Resolve(GroupEntry entry);
     /// <returns>null = erledigt, sonst warum nicht.</returns>
     string? Change(string group, string sid, bool add);
+    string? Create(string name, string comment);
+    /// <param name="oldName">Windows findet Gruppen zum Ändern nur über den Namen.</param>
+    string? Edit(string oldName, string name, string comment);
+    string? Delete(string name);
 }
 
 /// <summary>
@@ -29,6 +33,19 @@ public sealed class LocalGroupActions(AdminAccountKeeper keeper, ILogger<LocalGr
         var member = args.GetValueOrDefault("op") == "member";
         if (member && (args.GetValueOrDefault("group") is not { Length: > 0 and <= 300 } || args.GetValueOrDefault("sid") is not { Length: > 0 and <= 300 } && args.GetValueOrDefault("name") is not { Length: > 0 and <= 300 }))
             return new(false, "Gruppe oder Konto fehlt.");
+        if (args.GetValueOrDefault("op") is "create" or "edit" or "delete")
+        {
+            await _gate.WaitAsync();
+            await keeper.Gate.WaitAsync();
+            try
+            {
+                var platform = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux";
+                var (error, reply) = await Task.Run(() => Manage(OperatingSystem.IsWindows() ? new WindowsGroups() : new UnixGroups.Store(), platform, args));
+                return error is null ? Reply(reply!) : new(false, error);
+            }
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException) { return new(false, ex.Message); }
+            finally { keeper.Gate.Release(); _gate.Release(); }
+        }
         if (!OperatingSystem.IsWindows())
         {
             if (member)
@@ -88,6 +105,41 @@ public sealed class LocalGroupActions(AdminAccountKeeper keeper, ILogger<LocalGr
         }
         if (store.Change(sid, target, add) is { } error) return (error, null);
         logger.LogInformation("Lokale Gruppe {Group}: {Member} {What}", group.Name, entry.Name.Length > 0 ? entry.Name : target, add ? "aufgenommen" : "entfernt");
+        return (null, new(GroupStates.Ok, store.Read()));
+    }
+
+    /// <summary>Gruppen anlegen, umbenennen und löschen (ab Agent 0.79.0). Gruppen des Betriebssystems bleiben, wie sie sind.</summary>
+    internal (string? Error, GroupReply? Reply) Manage(IGroupStore store, string platform, IReadOnlyDictionary<string, string> args)
+    {
+        if (store.DomainController) return ("Ein Domänencontroller hat keine lokalen Gruppen.", null);
+        var op = args.GetValueOrDefault("op");
+        var (name, comment) = ((args.GetValueOrDefault("name") ?? "").Trim(), (args.GetValueOrDefault("comment") ?? "").Trim());
+        if (op != "delete" && GroupPolicy.NameError(platform, name) is { } bad) return (bad, null);
+        if (comment.Length > GroupPolicy.MaxComment || comment.Any(char.IsControl)) return ("Die Beschreibung ist zu lang oder enthält Steuerzeichen.", null);
+        var groups = store.Read();
+        LocalGroupDto? Named(string n) => groups.FirstOrDefault(g => g.Name.Equals(n, platform == "windows" ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+        if (op == "create")
+        {
+            if (Named(name) is not null) return ($"Eine Gruppe „{name}“ gibt es auf dem Gerät schon.", null);
+            if (store.Create(name, comment) is { } failed) return (failed, null);
+            logger.LogInformation("Lokale Gruppe {Group} angelegt", name);
+            groups = store.Read();
+            if (Named(name) is not { } made) return ("Die Gruppe wurde angelegt, das Gerät zeigt sie aber nicht an.", null);
+            List<string> missing = [];
+            foreach (var member in (args.GetValueOrDefault("members") ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(GroupPolicy.MaxEntries))
+            {
+                var error = store.Resolve(new GroupEntry(member)) is { } found ? store.Change(made.Sid, found.Sid, true) : "auf dem Gerät unbekannt";
+                if (error is not null) missing.Add($"{new GroupEntry(member).Short} ({error.TrimEnd('.', ' ')})");
+            }
+            // Die Gruppe steht. Wer fehlt, soll trotzdem auffallen.
+            return (null, new(GroupStates.Ok, store.Read(), Message: missing.Count == 0 ? null : "Die Gruppe ist angelegt, nicht aufgenommen: " + string.Join(", ", missing)));
+        }
+        if (groups.FirstOrDefault(g => g.Sid == args.GetValueOrDefault("group")) is not { } group)
+            return op == "delete" ? (null, new(GroupStates.Ok, groups)) : ("Diese Gruppe gibt es auf dem Gerät nicht mehr.", null);
+        if (GroupPolicy.BuiltIn(platform, group.Sid, group.Name) is { } why) return (why, null);
+        if (op == "edit" && Named(name) is { } other && other.Sid != group.Sid) return ($"Eine Gruppe „{name}“ gibt es auf dem Gerät schon.", null);
+        if ((op == "delete" ? store.Delete(group.Name) : store.Edit(group.Name, name, comment)) is { } problem) return (problem, null);
+        logger.LogInformation("Lokale Gruppe {Group}: {What}", group.Name, op == "delete" ? "gelöscht" : "geändert in " + name);
         return (null, new(GroupStates.Ok, store.Read()));
     }
 
@@ -198,6 +250,36 @@ public sealed class LocalGroupActions(AdminAccountKeeper keeper, ILogger<LocalGr
             finally { pin.Free(); }
         }
 
+        public string? Create(string name, string comment)
+        {
+            var info = new GroupInfo { Name = name, Comment = comment };
+            return Text(NetLocalGroupAdd(null, 1, ref info, IntPtr.Zero));
+        }
+
+        public string? Edit(string oldName, string name, string comment)
+        {
+            var text = new GroupText { Value = comment };
+            if (Text(NetLocalGroupSetInfo(null, oldName, 1002, ref text, IntPtr.Zero)) is { } failed) return failed;
+            if (name == oldName) return null;
+            text.Value = name;
+            return Text(NetLocalGroupSetInfo(null, oldName, 0, ref text, IntPtr.Zero));
+        }
+
+        // 2220: Die Gruppe ist schon weg.
+        public string? Delete(string name) => NetLocalGroupDel(null, name) is var code && code == 2220 ? null : Text(code);
+
+        /// <summary>Zu den Nummern der Benutzerverwaltung (ab 2100) hat Windows über diesen Weg keinen Text.</summary>
+        private static string? Text(int code) => code switch
+        {
+            0 => null,
+            2223 or 1379 => "Eine Gruppe mit diesem Namen gibt es auf dem Gerät schon.",
+            2224 => "Diesen Namen trägt auf dem Gerät schon ein Benutzer.",
+            2220 or 1376 => "Diese Gruppe gibt es auf dem Gerät nicht mehr.",
+            2202 => "Diesen Namen nimmt Windows nicht an.",
+            >= 2100 and < 3000 => $"Windows meldet Fehler {code}.",
+            _ => new Win32Exception(code).Message,
+        };
+
         private static bool IsEntra(string sid) => sid.StartsWith("S-1-12-1-", StringComparison.Ordinal);
         private bool? _joined;
         private bool EntraJoined => _joined ??= Members(GroupName(GroupPolicy.Admins)).Any(s => IsEntra(s.Value));
@@ -257,6 +339,16 @@ public sealed class LocalGroupActions(AdminAccountKeeper keeper, ILogger<LocalGr
         private static extern int NetLocalGroupAddMembers(string? server, string group, int level, ref IntPtr entry, int count);
         [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
         private static extern int NetLocalGroupDelMembers(string? server, string group, int level, ref IntPtr entry, int count);
+        [StructLayout(LayoutKind.Sequential)]
+        private struct GroupInfo { [MarshalAs(UnmanagedType.LPWStr)] public string Name; [MarshalAs(UnmanagedType.LPWStr)] public string Comment; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct GroupText { [MarshalAs(UnmanagedType.LPWStr)] public string Value; }
+        [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
+        private static extern int NetLocalGroupAdd(string? server, int level, ref GroupInfo info, IntPtr error);
+        [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
+        private static extern int NetLocalGroupSetInfo(string? server, string group, int level, ref GroupText info, IntPtr error);
+        [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
+        private static extern int NetLocalGroupDel(string? server, string group);
         [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
         private static extern int NetUserGetInfo(string? server, string user, int level, out IntPtr buffer);
         [DllImport("netapi32.dll")]
@@ -287,6 +379,31 @@ internal static class UnixGroups
         var (file, args) = mac ? ("/usr/sbin/dseditgroup", new[] { "-o", "edit", add ? "-a" : "-d", user, "-t", "user", group.Name }) : ("gpasswd", [add ? "-a" : "-d", user, group.Name]);
         var (code, output) = LocalUserActions.Run(file, args, null);
         return code == 0 ? null : $"{Path.GetFileName(file)} meldet Fehler {code}: {output.Trim()}";
+    }
+
+    /// <summary>Zum Anlegen, Umbenennen und Löschen (ab 0.79.0). Eine Beschreibung kennen Gruppen hier nicht.</summary>
+    internal sealed class Store : IGroupStore
+    {
+        public bool DomainController => false;
+        public IReadOnlyList<LocalGroupDto> Read() => UnixGroups.Read();
+        public GroupMemberDto? Resolve(GroupEntry entry) => Users(OperatingSystem.IsMacOS()).Contains(entry.Short) ? new("user:" + entry.Short, entry.Short, "user", GroupSources.Local) : null;
+        public string? Change(string group, string sid, bool add) => UnixGroups.Change(group, sid[5..], add);
+        public string? Create(string name, string comment) => OperatingSystem.IsMacOS() ? Do("/usr/sbin/dseditgroup", "-o", "create", name) : Do("groupadd", "--", name);
+        public string? Edit(string oldName, string name, string comment) => oldName == name ? null
+            : OperatingSystem.IsMacOS() ? Do("/usr/bin/dscl", ".", "-change", "/Groups/" + oldName, "RecordName", oldName, name) : Do("groupmod", "-n", name, "--", oldName);
+        public string? Delete(string name)
+        {
+            if (OperatingSystem.IsMacOS()) return Do("/usr/sbin/dseditgroup", "-o", "delete", name);
+            // groupdel nennt den Benutzer zwar auch, aber nur auf Englisch.
+            var gid = Lines(File.ReadAllText("/etc/group")).Select(l => l.Split(':')).FirstOrDefault(p => p.Length >= 3 && p[0] == name)?[2];
+            var main = Lines(File.ReadAllText("/etc/passwd")).Select(l => l.Split(':')).FirstOrDefault(p => p.Length >= 4 && p[3] == gid)?[0];
+            return main is null ? Do("groupdel", "--", name) : $"Das ist die Hauptgruppe von „{main}“. Sie lässt sich erst löschen, wenn das Konto weg ist.";
+        }
+        private static string? Do(string file, params string[] args)
+        {
+            var (code, output) = LocalUserActions.Run(file, args, null);
+            return code == 0 ? null : $"{Path.GetFileName(file)} meldet Fehler {code}: {output.Trim()}";
+        }
     }
 
     private static HashSet<string> Users(bool mac) => mac

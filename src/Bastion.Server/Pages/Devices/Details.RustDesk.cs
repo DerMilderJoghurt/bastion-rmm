@@ -15,8 +15,9 @@ public sealed partial class DetailsModel
     /// <param name="Blocked">Warum der Knopf gerade nicht geht, sonst null.</param>
     /// <param name="InstallProblem">Warum sich RustDesk hier nicht installieren lässt, sonst null.</param>
     /// <param name="RemoveProblem">Warum es sich nicht deinstallieren lässt, sonst null.</param>
+    /// <param name="Remote">Zugriff laut Fernwartung, wenn RustDesk ihn von dort übernimmt.</param>
     /// <param name="Foreign">RustDesk war schon vor Bastion da.</param>
-    public sealed record RustDeskView(string Access, string? Own, string Inherited, string? Choice, string? State, string? Id, string? Version, string? Message, bool Foreign, bool HasPassword, bool Connect, string? Blocked, bool Wanted, bool Removing, string? InstallProblem, string? RemoveProblem)
+    public sealed record RustDeskView(string Access, string? Own, string Inherited, string? Choice, string? State, string? Id, string? Version, string? Message, bool Foreign, bool HasPassword, bool Connect, string? Blocked, bool Wanted, bool Removing, string? InstallProblem, string? RemoveProblem, string? Remote = null)
     {
         public bool ShowButton => Connect && Access != RustDeskRule.Off && !Removing && (Wanted || Foreign);
         /// <summary>Noch nicht da und nicht vorgemerkt.</summary>
@@ -37,9 +38,10 @@ public sealed partial class DetailsModel
         CanRustDeskPasswords = access.Has(Permissions.RustDeskPasswords, customer);
         var row = await db.RustDeskDevices.AsNoTracking().FirstOrDefaultAsync(r => r.AgentId == agent.Id, ct);
         var rule = rustDesk.RuleFor(agent);
-        RustDesk = new(rule.AccessFor(agent, row?.Access), row?.Access, rule.AccessFor(agent, null), row?.Choice, row?.State, row?.RustDeskId, row?.Version, row?.Message,
+        var remote = (await rustDesk.RemoteAsync(db, [agent], ct))?[agent.Id];
+        RustDesk = new(RustDeskService.Effective(rule, agent, row?.Access, remote), row?.Access, RustDeskService.Effective(rule, agent, null, remote), row?.Choice, row?.State, row?.RustDeskId, row?.Version, row?.Message,
             row?.Choice is not null || row?.State == RustDeskState.Present, row?.ExistingSecret is not null, access.Has(Permissions.RustDeskConnect, customer), BlockedReason(agent, rule, row),
-            row?.Wanted == true, row?.Removing == true, rustDesk.InstallProblem(agent, row), RustDeskService.RemoveProblem(agent, row));
+            row?.Wanted == true, row?.Removing == true, rustDesk.InstallProblem(agent, row), RustDeskService.RemoveProblem(agent, row), remote);
     }
 
     internal static string? BlockedReason(AgentEntity agent, RustDeskRule rule, RustDeskDeviceEntity? row)
@@ -68,7 +70,7 @@ public sealed partial class DetailsModel
         Response.Headers.CacheControl = "no-store";
         var row = await db.RustDeskDevices.AsNoTracking().FirstOrDefaultAsync(r => r.AgentId == id, ct);
         var rule = rustDesk.RuleFor(agent);
-        var access = rule.AccessFor(agent, row?.Access);
+        var access = await rustDesk.AccessAsync(db, agent, row?.Access, ct);
         var blocked = access == RustDeskRule.Off ? "RustDesk ist für dieses Gerät aus." : BlockedReason(agent, rule, row);
         if (blocked is not null || row?.RustDeskId is not { } rustDeskId) return new JsonResult(new { ok = false, message = blocked ?? "Das Gerät hat noch keine RustDesk-ID gemeldet." });
 

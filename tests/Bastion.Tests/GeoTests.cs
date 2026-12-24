@@ -90,6 +90,17 @@ public class GeoTests
     }
 
     [Fact]
+    public void Provider_of_an_address()
+    {
+        using var geo = Data();
+        Assert.Equal(new IpProvider("Beispiel Telekom AG", 64500), GeoData.ParseProvider(new() { ["autonomous_system_number"] = 64500L, ["autonomous_system_organization"] = "Beispiel Telekom AG" }));
+        Assert.Null(GeoData.ParseProvider(new() { ["autonomous_system_number"] = 64500L }));
+        Assert.Null(geo.ProviderOf("203.0.113.5"));
+        Assert.Contains("lädt die Datenbank", geo.NoProvider("203.0.113.5"));
+        Assert.Contains("Ohne öffentliche IP", geo.NoProvider(null));
+    }
+
+    [Fact]
     public void Without_data_nothing_is_found_and_nothing_breaks()
     {
         using var geo = Data();

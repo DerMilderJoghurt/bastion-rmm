@@ -10,28 +10,55 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.RustDesk;
 
 /// <summary>RustDesk als zweite Fernwartung (ab 0.62.0): Einstellungen, Vorgaben an die Agents, Passwörter und der Link zum Verbinden.</summary>
-public sealed class RustDeskService(IDataProtectionProvider dataProtection, AgentConnectionTracker tracker, IHubContext<AgentHub, IAgentHubClient> hub, RustDeskVersions versions)
+public sealed class RustDeskService(IDataProtectionProvider dataProtection, AgentConnectionTracker tracker, IHubContext<AgentHub, IAgentHubClient> hub, RustDeskVersions versions, Bastion.Server.Remote.RemoteRules remote)
 {
-    private const string SettingKey = "rustdesk";
+    private const string SettingKey = "rustdesk", RemoteKey = "rustdesk.remote";
     public const string TakeOver = "takeover", UseExisting = "existing", Leave = "leave";
 
     private readonly IDataProtector _protector = dataProtection.CreateProtector("Bastion.RustDesk.Password.v1");
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _locks = new();
     private volatile RustDeskRule _global = new();
+    private volatile bool _sameAsRemote;
     public RustDeskRule Global => _global;
+    /// <summary>„Mit Abfrage“ oder „Unbeaufsichtigt“ kommt überall von der Fernwartung (ab 0.71.0). Ob RustDesk an ist und welcher Server gilt, bleibt eigen.</summary>
+    public bool SameAsRemote => _sameAsRemote;
 
     public async Task LoadAsync(BastionDbContext db, CancellationToken ct = default)
-        => _global = RustDeskRule.Parse(await db.Settings.AsNoTracking().Where(s => s.Key == SettingKey).Select(s => s.Value).FirstOrDefaultAsync(ct)) ?? new();
+    {
+        var rows = await db.Settings.AsNoTracking().Where(s => s.Key == SettingKey || s.Key == RemoteKey).ToDictionaryAsync(s => s.Key, s => s.Value, ct);
+        _global = RustDeskRule.Parse(rows.GetValueOrDefault(SettingKey)) ?? new();
+        _sameAsRemote = rows.GetValueOrDefault(RemoteKey) == "1";
+    }
 
-    public async Task SaveAsync(BastionDbContext db, RustDeskRule rule, CancellationToken ct)
+    public async Task SaveAsync(BastionDbContext db, RustDeskRule rule, bool sameAsRemote, CancellationToken ct)
     {
         rule = rule.Clean();
-        var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == SettingKey, ct);
-        if (row is null) db.Settings.Add(row = new SettingEntity { Key = SettingKey });
-        row.Value = rule.ToJson();
+        foreach (var (key, value) in new[] { (SettingKey, rule.ToJson()), (RemoteKey, sameAsRemote ? "1" : "0") })
+        {
+            var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == key, ct);
+            if (row is null) db.Settings.Add(row = new SettingEntity { Key = key });
+            row.Value = value;
+        }
         await db.SaveChangesAsync(ct);
-        _global = rule;
+        (_global, _sameAsRemote) = (rule, sameAsRemote);
     }
+
+    /// <summary>Was die Fernwartung für diese Geräte sagt, null = RustDesk hat seine eigene Einstellung.</summary>
+    public async Task<IReadOnlyDictionary<Guid, string>?> RemoteAsync(BastionDbContext db, IReadOnlyCollection<AgentEntity> agents, CancellationToken ct)
+        => SameAsRemote ? (await remote.ResolveAsync(db, agents, ct)).ToDictionary(r => r.Key, r => r.Value.Rule.AccessFor(agents.First(a => a.Id == r.Key))) : null;
+
+    /// <summary>Zugriff eines Geräts: ask, unattended oder off. Der Standort samt Kunde muss geladen sein.</summary>
+    public async Task<string> AccessAsync(BastionDbContext db, AgentEntity agent, string? own, CancellationToken ct)
+        => Effective(RuleFor(agent), agent, own, (await RemoteAsync(db, [agent], ct))?[agent.Id]);
+
+    /// <param name="own">Einstellung am Gerät. Auch „Mit Abfrage“ und „Unbeaufsichtigt“ schalten RustDesk dort ein, wenn es sonst aus ist.</param>
+    /// <param name="remote">Zugriff laut Fernwartung, null = eigene Einstellung.</param>
+    internal static string Effective(RustDeskRule rule, AgentEntity agent, string? own, string? remote)
+        => rule.AccessFor(agent, own) is var access && access == RustDeskRule.Off ? access : remote ?? access;
+
+    /// <summary>Die Regeln der Fernwartung haben sich geändert: Geräte, deren Zugriff von dort kommt, bekommen ihn gleich.</summary>
+    public Task RemoteChangedAsync(BastionDbContext db, CancellationToken ct)
+        => SameAsRemote ? PushAsync(db, db.Agents.Where(a => db.RustDeskDevices.Any(r => r.AgentId == a.Id && (r.Wanted || r.Choice == TakeOver))), ct) : Task.CompletedTask;
 
     /// <summary>Regel des Geräts; der Standort samt Kunde muss geladen sein.</summary>
     public RustDeskRule RuleFor(AgentEntity agent) => RustDeskRule.Parse(agent.Site?.Customer?.RustDeskJson) ?? Global;
@@ -146,7 +173,7 @@ public sealed class RustDeskService(IDataProtectionProvider dataProtection, Agen
         if (agent is null || !Supports(agent)) return null;
         var row = await db.RustDeskDevices.AsNoTracking().FirstOrDefaultAsync(r => r.AgentId == agentId, ct);
         var rule = RuleFor(agent);
-        var access = rule.AccessFor(agent, row?.Access);
+        var access = await AccessAsync(db, agent, row?.Access, ct);
         var mode = ModeFor(rule, access, row);
         // Global oder beim Kunden ausgeschaltet heißt entfernt. Beim Wiedereinschalten soll RustDesk nicht von selbst zurückkommen.
         if (access == RustDeskRule.Off && !OwnOff(row) && row is { Wanted: true })

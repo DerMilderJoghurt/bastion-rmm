@@ -41,13 +41,13 @@ Bastion liefert diese Daten nicht mit, der Server lädt sie im Betrieb direkt be
 | [Ubuntu OVAL](https://security-metadata.canonical.com/oval/) | Canonical |
 | [OSV](https://osv.dev/) für Red Hat, AlmaLinux, Rocky Linux und openSUSE | die jeweilige Distribution |
 
-## Daten für die Weltkarte
+## Daten für die Weltkarte und den Internetanbieter
 
 Auch diese Daten lädt der Server im Betrieb selbst, sie liegen weder im Repository noch im Image.
 
 | Quelle | Lizenz |
 |---|---|
-| [IP Geolocation by DB-IP](https://db-ip.com) (City Lite) | CC BY 4.0 |
+| [IP Geolocation by DB-IP](https://db-ip.com) (City Lite für Orte, ASN Lite für den Internetanbieter) | CC BY 4.0 |
 | [GeoNames](https://www.geonames.org/) (Postleitzahlen) | CC BY 4.0 |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright), nur wenn die Straßenkarte eingeschaltet ist, der Browser lädt sie dann direkt | ODbL |
 

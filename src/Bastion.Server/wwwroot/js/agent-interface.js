@@ -10,13 +10,6 @@
     /** Verdrahtet die Felder einer Regel, auch wenn sie erst später in die Seite kommen. */
     function wire(root) {
         fresh('[data-ui-form]', root).forEach(f => { f.querySelector('[data-ui-enabled]')?.addEventListener('change', () => dim(f)); dim(f); });
-        // „Zugriff wie bei RustDesk“ gilt erst nach dem Speichern, die Felder zeigen es gleich.
-        fresh('[data-ui-sync]', root).forEach(sync => sync.addEventListener('change', () => {
-            const f = sync.closest('form');
-            f.querySelectorAll('[data-ui-synced]').forEach(s => { s.disabled = sync.checked; s.dispatchEvent(new Event('change', { bubbles: true })); });
-            f.querySelector('[data-ui-synced-hint]').hidden = !sync.checked;
-        }));
-
         fresh('[data-ui-order]', root).forEach(list => {
             const items = () => [...list.children];
             const changed = () => list.dispatchEvent(new Event('change', { bubbles: true }));

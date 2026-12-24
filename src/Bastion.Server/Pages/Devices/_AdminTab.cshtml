@@ -88,20 +88,28 @@
                     <h2 id="user-dialog-title" data-user-dialog-title>Benutzer anlegen</h2>
                     <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
                 </div>
-                <label class="field" data-user-name-field>Benutzername <span class="req">*</span>
+                <label class="field" data-user-name-field><span>Benutzername <span class="req">*</span></span>
                     <input type="text" name="name" maxlength="32" autocomplete="off" spellcheck="false" required />
                 </label>
                 <label class="field" data-user-full-field>Anzeigename
                     <input type="text" name="fullname" maxlength="64" autocomplete="off" />
                 </label>
-                <label class="field">Kennwort <span class="req">*</span>
+                <label class="field"><span>Kennwort <span class="req">*</span></span>
                     <span class="pw-field">
                         <input type="password" name="password" maxlength="127" autocomplete="new-password" required />
                         <button type="button" class="icon-button" data-pw-toggle data-tip="Kennwort anzeigen" aria-label="Kennwort anzeigen">@Html.Raw(eye)</button>
                         <button type="button" class="icon-button" data-pw-generate data-tip="Kennwort erzeugen" aria-label="Kennwort erzeugen">@Html.Raw(dice)</button>
                     </span>
                 </label>
-                <label class="check" data-user-admin-field><input type="checkbox" name="admin" /> Admin-Rechte zuweisen</label>
+                <div class="field" data-user-admin-field>
+                    <span>Gruppen <span class="muted" data-user-groups-count></span></span>
+                    <div class="lg-pick">
+                        <input type="search" placeholder="Gruppe suchen" aria-label="Gruppe suchen" data-user-groups-search data-no-draft />
+                        <ul class="lg-accounts lg-few" data-user-groups></ul>
+                    </div>
+                    <div class="notice warn-box" data-user-groups-admin hidden></div>
+                    <span class="muted fine" data-user-groups-note hidden></span>
+                </div>
                 <label class="check"><input type="checkbox" name="mustchange" checked /> Benutzer muss das Kennwort bei der nächsten Anmeldung ändern</label>
                 <label class="check"><input type="checkbox" name="neverexpires" /> Kennwort läuft nie ab</label>
                 <div class="notice error-box" data-user-error hidden></div>

@@ -1,5 +1,5 @@
 // Angemeldete Benutzer am Gerät (ab 0.70.4): Geräteliste, Kopf des Geräts und „Benutzer / Gruppen“.
-// Daten: { kind, since, users: [{ user, name, state, since }], last, note }, siehe SessionView.
+// Daten: { kind, since, users: [{ user, state, since }], last, note }, siehe SessionView.
 (() => {
     if (window.bastionSessions) return;
     const Labels = { active: 'Aktiv', locked: 'Gesperrt', disconnected: 'Getrennt', empty: 'Aktiv, aber abgemeldet' }, Order = Object.keys(Labels);
@@ -16,7 +16,7 @@
     const full = value => value ? ` seit ${new Date(value).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}` : '';
     const line = (kind, at) => [Labels[kind], since(at)].filter(Boolean).join(', ');
     const text = s => s?.kind ? line(s.kind, s.since) : '–';
-    const names = s => !s ? '–' : s.users.length ? s.users[0].name + (s.users.length > 1 ? ` +${s.users.length - 1}` : '') : s.last ? `zuletzt: ${s.last.split('\\').pop()}` : '–';
+    const names = s => !s ? '–' : s.users.length ? s.users[0].user + (s.users.length > 1 ? ` +${s.users.length - 1}` : '') : s.last ? `zuletzt: ${s.last}` : '–';
     /** Beim Darüberfahren alle Benutzer mit ihrem Stand. */
     const tip = s => !s ? '' : s.users.length ? s.users.map(u => `${u.user}: ${Labels[u.state]}${full(u.since)}`).join('\n')
         : [s.kind === 'empty' ? `Das Gerät ist an, niemand ist angemeldet${full(s.since)}` : s.note, s.last && `Zuletzt angemeldet: ${s.last}`].filter(Boolean).join('\n');
@@ -28,7 +28,7 @@
         td.classList.toggle('muted', part === 'user' ? !s?.users.length : !s?.kind);
         const t = tip(s);
         if (t) td.dataset.tip = t; else delete td.dataset.tip;
-        td.dataset.filter = part === 'user' ? s?.users.length ? s.users.map(u => u.name).join('\n') : s?.last?.split('\\').pop() ?? '–' : Labels[s?.kind] ?? '–';
+        td.dataset.filter = part === 'user' ? s?.users.length ? s.users.map(u => u.user).join('\n') : s?.last ?? '–' : Labels[s?.kind] ?? '–';
         td.dataset.sort = part === 'user' ? names(s) : s?.kind ? String(Order.indexOf(s.kind)) : '9';
         return td;
     }

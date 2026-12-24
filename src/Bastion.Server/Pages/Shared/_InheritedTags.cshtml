@@ -1,11 +1,14 @@
 @model (IReadOnlyList<Bastion.Server.Customers.InheritedTag> Tags, bool Places, bool Rules)
 @if (Model.Tags.Count > 0)
 {
-    <ul class="tag-rows inherited">
+    <p class="muted fine tag-from">Vererbt:</p>
+    <ul class="tag-chips">
         @foreach (var t in Model.Tags)
         {
-            <li><span class="tag inherited">@t.Name</span>
-                <small class="muted">Vererbt von @t.Source @if (t.Kind == "rule" ? Model.Rules : Model.Places) { <a href="@t.Href">@t.From</a> } else { @t.From }</small></li>
+            <li>
+                @if (t.Kind == "rule" ? Model.Rules : Model.Places) { <a class="tag tag-chip inherited" data-tag-name="@t.Name" href="@t.Href" data-tip="@t.Text. Klick öffnet die Herkunft."><span>@t.Name</span><small>@t.From</small></a> }
+                else { <span class="tag tag-chip inherited" data-tag-name="@t.Name" data-tip="@t.Text"><span>@t.Name</span><small>@t.From</small></span> }
+            </li>
         }
     </ul>
 }

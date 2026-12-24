@@ -53,7 +53,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
 
     /// <summary>Zeile für die Gerätetabelle (_CustomerDevices), auch auf der Standortseite. IP ist die LAN-Adresse, sonst die öffentliche.</summary>
     internal static DeviceRow ToRow(AgentEntity a, string site, bool online, DateTimeOffset now, IReadOnlyList<string> acts, bool inherited, OfflineRules rules)
-        => new(a.Id, a.Hostname, a.SiteId, site, a.LastUser, a.EffectiveDeviceType ?? "–", online, inherited || Maintenance.Active(a, now),
+        => new(a.Id, a.Hostname, a.SiteId, site, DeviceSessions.Last(a), a.EffectiveDeviceType ?? "–", online, inherited || Maintenance.Active(a, now),
             a.OsDescription, Bastion.Server.Pages.IndexModel.LanIp(a.NetworkJson) ?? a.LastRemoteIp, a.AgentVersion, a.LastSeenUtc, a.OsPlatform, string.Join(' ', acts),
             DeviceState.For(a, online, inherited || Maintenance.Active(a, now), now, rules), NetworkDevices.NetworkDeviceKinds.ForAgent(a).View, Computer: a.SystemHostname, Session: DeviceSessions.View(a, online));
 
@@ -273,7 +273,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         Maintenances = Maintenance.For(null, null, customer, now);
         CanMaintenance = access.Has(Permissions.DevicesMaintenance, customer.Id);
         if (access.HasGlobal(Permissions.SettingsManage))
-            RemoteDialog = new("customer", customer.Id, customer.Name, Bastion.Server.Remote.RemoteRule.Parse(customer.RemoteRuleJson), remoteRules.ForGlobal, $"/customers/{customer.Id}", remoteRules.SameAsRustDesk);
+            RemoteDialog = new("customer", customer.Id, customer.Name, Bastion.Server.Remote.RemoteRule.Parse(customer.RemoteRuleJson), remoteRules.ForGlobal, $"/customers/{customer.Id}");
         if (access.HasGlobal(Permissions.SettingsManage))
             InterfaceDialog = new("customer", customer.Id, customer.Name, InterfaceRule.Parse(customer.AgentInterfaceJson), new(interfaces.Global, "globaler Standard"), $"/customers/{customer.Id}");
         if (access.HasGlobal(Permissions.SettingsManage))
@@ -304,8 +304,8 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
             Fields = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.CustomFields.CustomFieldService>()
                 .PanelAsync("customer", customer.Id, "customer", CanEdit, ct);
         if (Tab == "overview")
-            KnownTags = (await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersView).Select(c => c.Tags).ToListAsync(ct))
-                .SelectMany(t => t).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+            KnownTags = (await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersView).Select(c => new { c.Tags, c.InheritedTags }).ToListAsync(ct))
+                .SelectMany(c => c.Tags.Concat(c.InheritedTags)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     public int DeviceCount { get; private set; }

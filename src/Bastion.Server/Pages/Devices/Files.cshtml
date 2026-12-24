@@ -5,15 +5,24 @@
     ViewData["Bare"] = true;
 }
 
-<div class="files" data-files data-session="@Model.SessionId.ToString("N")" data-read-only="@(Model.ReadOnly ? "1" : "0")" data-windows="@(Model.Windows ? "1" : "0")" data-storage="@(Model.Storage ? "1" : "0")">
+<div class="files" data-files data-session="@Model.SessionId.ToString("N")" data-read-only="@(Model.ReadOnly ? "1" : "0")" data-windows="@(Model.Windows ? "1" : "0")" data-storage="@(Model.Storage ? "1" : "0")" data-device="@Model.Device.Id" data-account="@Model.Account">
     <div class="remote-bar">
+        @Html.AntiForgeryToken()
         <strong class="remote-host">@Model.Device.Hostname</strong>
         <span class="status" data-files-state>Verbinde …</span>
+        @if (Model.Account is not null)
+        {
+            <span class="badge info" data-tip="Der Dateibrowser läuft mit den Rechten dieses Benutzers. Meldet er sich ab, endet die Verbindung.">Sitzung von @Model.Account</span>
+        }
         @if (Model.ReadOnly)
         {
             <span class="badge" data-tip="Du darfst Dateien nur ansehen und herunterladen.">Nur lesen</span>
         }
         <span class="remote-spacer"></span>
+        @if (Model.CanSwitch)
+        {
+            <button type="button" class="button secondary" data-files-as data-tip="Mit den Rechten eines angemeldeten Benutzers arbeiten, samt seinen Netzlaufwerken">Öffnen als …</button>
+        }
         @if (!Model.ReadOnly)
         {
             <button type="button" class="button secondary" data-files-mkdir data-in-folder>Neuer Ordner</button>
@@ -36,10 +45,7 @@
                 </button>
                 <input class="mono" data-files-path placeholder="Laufwerke" spellcheck="false" aria-label="Pfad" />
                 <input type="search" data-files-filter data-in-folder placeholder="Filtern" aria-label="Filtern" />
-                <button type="button" class="icon-button" data-files-hidden data-in-folder aria-pressed="false" data-tip="Versteckte und Systemdateien einblenden" aria-label="Versteckte und Systemdateien einblenden">
-                    <svg viewBox="0 0 24 24" aria-hidden="true" data-eye-off><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.2A9.8 9.8 0 0 1 12 5c5 0 9 4.5 10 7a13 13 0 0 1-3 4.2M6.6 6.6C4.4 8 2.8 10.2 2 12c1 2.5 5 7 10 7a9.6 9.6 0 0 0 4.4-1.1" /></svg>
-                    <svg viewBox="0 0 24 24" aria-hidden="true" data-eye-on hidden><path d="M2 12c1-2.5 5-7 10-7s9 4.5 10 7c-1 2.5-5 7-10 7S3 14.5 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
-                </button>
+                <button type="button" class="icon-button" data-hidden-eye data-in-folder></button>
                 <button type="button" class="button secondary small" data-files-analyze data-in-folder>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9h-9zM15 3.5A9 9 0 0 1 20.5 9H15z" /></svg>
                     Analyse
@@ -56,7 +62,7 @@
             <div class="files-overview">
                 <div class="files-overview-head">
                     <h2>Laufwerke</h2>
-                    @if (!Model.ReadOnly)
+                    @if (!Model.ReadOnly && Model.Account is null)
                     {
                         <span data-tip="@Model.StorageHint"><button type="button" class="button secondary small" data-files-cleanup-open disabled="@(!Model.Storage)">Aufräumen</button></span>
                     }
@@ -105,6 +111,7 @@
             <div class="files-picker-path">
                 <button type="button" class="icon-button" data-picker-up aria-label="Übergeordneter Ordner"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
                 <input class="mono" data-picker-path spellcheck="false" aria-label="Zielordner" />
+                <button type="button" class="icon-button" data-hidden-eye></button>
             </div>
             <div class="files-picker-list" data-picker-list></div>
             <div class="modal-actions">
@@ -123,6 +130,7 @@
             </div>
             <div class="files-tool-line">
                 <span class="mono" data-usage-path></span>
+                <button type="button" class="icon-button" data-hidden-eye></button>
                 <button type="button" class="link-button" data-usage-again hidden>Neu berechnen</button>
                 <button type="button" class="link-button" data-usage-stop hidden>Abbrechen</button>
             </div>
@@ -140,6 +148,7 @@
             <div class="files-search-main">
                 <input type="search" data-search-text maxlength="200" spellcheck="false" autocomplete="off" placeholder="Name oder Teil davon, zum Beispiel rechnung oder *.log" aria-label="Name" />
                 <select data-search-scope aria-label="Wo suchen"><option value="">Alle Laufwerke</option><option value="here">Dieser Ordner</option></select>
+                <button type="button" class="icon-button" data-hidden-eye></button>
                 <button type="submit" class="button" data-search-go>Suchen</button>
                 <button type="button" class="button secondary" data-search-stop hidden>Abbrechen</button>
             </div>
@@ -165,6 +174,7 @@
                 </div>
             </div>
             <p class="files-tool-state" data-search-state></p>
+            <div data-search-hidden></div>
             <div class="files-results">
                 <table class="devices files-table" data-cols="files-results">
                     <thead><tr><th><button type="button" data-search-sort="name">Name</button></th><th><button type="button" data-search-sort="path">Ordner</button></th><th class="num"><button type="button" data-search-sort="size">Größe</button></th><th><button type="button" data-search-sort="modified">Geändert</button></th><th></th></tr></thead>

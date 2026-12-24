@@ -37,6 +37,9 @@ public sealed class NetworkDeviceEntity
     /// <summary>Systeminformationen und Schnittstellen von selbst lesen.</summary>
     public bool AutoRefresh { get; set; }
     public int RefreshMinutes { get; set; }
+    /// <summary>Vorgaben für „Alle SNMP-Werte lesen“ (ab 0.71.0): höchstens so viele Werte, auch den Baum des Herstellers.</summary>
+    public int SnmpWalkMax { get; set; } = Bastion.Shared.Contracts.SnmpTypes.DefaultCount;
+    public bool SnmpWalkVendor { get; set; } = true;
 
     // ---- Ergebnis der letzten Abfragen ----
     /// <summary>null = noch nie geprüft.</summary>

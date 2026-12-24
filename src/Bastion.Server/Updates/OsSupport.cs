@@ -53,6 +53,28 @@ public sealed record OsSupport(string Level, string Name, DateOnly? End, string?
         ("24.04", D(2029, 5, 31), true), ("22.04", D(2027, 6, 1), true), ("20.04", D(2025, 5, 31), true), ("18.04", D(2023, 5, 31), true),
     ];
 
+    /// <summary>
+    /// Weitere Linux-Fassungen (ab 0.71.0), Stand 24.12.2026: Red Hat Life Cycle, AlmaLinux und Rocky Linux Release Notes, Fedora-Zeitplan, openSUSE Lifetime,
+    /// endoflife.date für Linux Mint. Der Name steht am Anfang von PRETTY_NAME.
+    /// </summary>
+    private static readonly (string Prefix, string Name, bool Minor, (string Version, DateOnly End)[] Releases)[] OtherLinux =
+    [
+        ("Red Hat Enterprise Linux", "Red Hat Enterprise Linux", false, [("10", D(2035, 5, 31)), ("9", D(2032, 5, 31)), ("8", D(2029, 5, 31)), ("7", D(2024, 6, 30))]),
+        ("AlmaLinux", "AlmaLinux", false, [("10", D(2035, 5, 31)), ("9", D(2032, 5, 31)), ("8", D(2029, 5, 31))]),
+        ("Rocky Linux", "Rocky Linux", false, [("10", D(2035, 5, 31)), ("9", D(2032, 5, 31)), ("8", D(2029, 5, 31))]),
+        ("Fedora", "Fedora", false, [("44", D(2027, 6, 2)), ("43", D(2026, 12, 2)), ("42", D(2026, 5, 27)), ("41", D(2025, 12, 15))]),
+        ("openSUSE Leap", "openSUSE Leap", true, [("16.0", D(2027, 10, 31)), ("15.6", D(2026, 4, 30)), ("15.5", D(2024, 12, 31))]),
+        ("Linux Mint", "Linux Mint", false, [("22", D(2029, 4, 30)), ("21", D(2027, 4, 30)), ("20", D(2025, 4, 30))]),
+    ];
+
+    private static OsSupport? OtherFor(string description, string? version, DateOnly today)
+    {
+        if (OtherLinux.FirstOrDefault(o => description.StartsWith(o.Prefix, StringComparison.OrdinalIgnoreCase)) is not { Name: { } name } known) return null;
+        var number = known.Minor ? version : version?.Split('.')[0];
+        // Ob es schon etwas Neueres gibt, sagt Bastion hier nicht: Diese Liste führt nicht jede Fassung.
+        return known.Releases.FirstOrDefault(r => r.Version == number) is { Version: { } v } hit ? Create($"{name} {v}", hit.End, null, today, name.StartsWith("Red", StringComparison.Ordinal) ? "ohne verlängerten Support" : null) : null;
+    }
+
     public static OsSupport? For(AgentEntity a) => For(a.OsPlatform, a.OsDescription, a.OsBuild, HealthStore.Parse(a.HealthJson)?.ProxmoxVersion, HealthStore.Parse(a.HealthJson)?.Proxmox == true, DateOnly.FromDateTime(DateTime.UtcNow));
 
     /// <summary>null = unbekanntes System oder unbekannte Version. Dann sagt Bastion lieber nichts.</summary>
@@ -62,6 +84,7 @@ public sealed record OsSupport(string Level, string Name, DateOnly? End, string?
         "linux" when proxmox => Major(proxmoxVersion) is { } pve ? Numbered("Proxmox VE", pve, Proxmox, today, null) : null,
         "linux" when description.StartsWith("Debian", StringComparison.Ordinal) => Major(build) is { } debian ? Numbered("Debian", debian, Debian.Select(d => (d.Major, (DateOnly?)d.End)).ToArray(), today, null) : null,
         "linux" when description.StartsWith("Ubuntu", StringComparison.Ordinal) => UbuntuFor(build, today),
+        "linux" => OtherFor(description, build, today),
         _ => null,
     };
 

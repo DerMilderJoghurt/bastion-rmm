@@ -1,0 +1,22 @@
+@page "/infrastructure/search"
+@model Bastion.Server.Pages.Infrastructure.SearchModel
+@{
+    Layout = "_InfrastructureLayout";
+    ViewData["Title"] = "Suche im Inventar";
+}
+<div class="page-head">
+    <div><h1>Suche im Inventar</h1><p class="summary" data-inv-summary>Durchsucht alle Bereiche und alle Geräte. Mehrere Wörter gehen in beliebiger Reihenfolge, auch Gerät, Kunde und Standort.</p></div>
+    <div class="head-actions"><button type="button" class="button secondary" data-inv-export hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg> Export (CSV)</button></div>
+</div>
+<div class="chips inv-chips" data-inv-chips hidden></div>
+<section class="card dev-table-card" data-inv-card hidden>
+    <div class="table-scroll">
+        <table class="devices inv-table" data-cols="infra-search" data-inv-table data-min="@Bastion.Server.Infrastructure.InfraSearch.MinLength">
+            <thead><tr><th>Treffer</th><th>Fundstelle</th><th>Gerät</th><th>Kunde</th></tr></thead>
+            <tbody></tbody>
+        </table>
+    </div>
+</section>
+@Html.AntiForgeryToken()
+<script src="~/js/area-actions.js" asp-append-version="true"></script>
+<script src="~/js/infra-search.js" asp-append-version="true"></script>

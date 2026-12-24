@@ -25,6 +25,17 @@ public class NetworkDeviceTests
 
     private static NetworkDeviceEntity Device() => new() { Id = Guid.NewGuid(), CustomerId = Customer, Host = "192.0.2.10", Ping = true, Snmp = true, AutoRefresh = true, RefreshMinutes = 15 };
 
+    [Fact]
+    public void Walk_limit_is_kept_with_the_device()
+    {
+        var d = Device();
+        Assert.True(d is { SnmpWalkMax: 5000, SnmpWalkVendor: true });
+        Assert.Null(Input(i => (i.SnmpWalkMax, i.SnmpWalkVendor) = (50_000, false)).Apply(d, new(), out _));
+        Assert.True(d is { SnmpWalkMax: 50_000, SnmpWalkVendor: false });
+        Assert.Contains("50.000", Input(i => i.SnmpWalkMax = 50_001).Apply(d, new(), out _));
+        Assert.NotNull(Input(i => i.SnmpWalkMax = 99).Apply(d, new(), out _));
+    }
+
     private static SnmpInterfaceDto Port(int index, ulong? bytesIn, ulong? bytesOut, bool wide = true, long speed = 1_000_000_000)
         => new(index, $"Port {index}", null, 6, speed, null, true, "up", bytesIn, bytesOut, wide, 0, 0, 0, 0);
 

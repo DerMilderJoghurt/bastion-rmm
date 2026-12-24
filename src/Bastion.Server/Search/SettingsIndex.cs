@@ -69,7 +69,7 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Abweichende Zeitzone für Zeitpläne", "Abweichende Zeitzone für Zeitpläne", "Kunde Standort Gerät Uhrzeit", null));
         Page("Weltkarte", "/settings/map", Permissions.SettingsManage,
             ("Ort über die Adresse bestimmen", "address", "karte postleitzahl plz standort", () => geo.Rules.Address), ("Ort über die öffentliche IP bestimmen", "ip", "karte geoip ungefähr", () => geo.Rules.Ip),
-            ("Notebooks unterwegs", "roaming", "karte ort laptop mobil", () => geo.Rules.Roaming), ("Straßen von OpenStreetMap", "streets", "karte straßenkarte osm", () => geo.Rules.Streets), ("Ortsdatenbank", "Ortsdatenbank", "karte dbip geonames postleitzahlen aktualisieren", null));
+            ("Notebooks unterwegs", "roaming", "karte ort laptop mobil", () => geo.Rules.Roaming), ("Straßen von OpenStreetMap", "streets", "karte straßenkarte osm", () => geo.Rules.Streets), ("Internetanbieter zur öffentlichen IP zeigen", "provider", "isp provider asn telekom netz", () => geo.Rules.Provider), ("Ortsdatenbank", "Ortsdatenbank", "karte dbip geonames postleitzahlen aktualisieren", null));
         Page("Netzwerk", "/settings/network", Permissions.SettingsManage,
             ("Gerätekategorien", "Gerätekategorien", "Netzwerkgeräte Gerätetyp Symbol Farbe Icon", null));
         Page("Netzwerk", "/settings/network?tab=ports", Permissions.SettingsManage,
@@ -122,12 +122,12 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Name deiner Firma im Chat", "provider", "Support Absender", () => chat.Global.Provider is { Length: > 0 } name ? name : "Support"),
             ("Automatische Antwort im Chat", "reply", "Text Abwesenheit", () => chat.Global.Reply.Length > 0),
             ("Automatische Antwort im Chat wieder nach", "replyMinutes", "Abwesenheit offene Unterhaltung Minuten", () => ChatRule.ReplyText(chat.Global.ReplyMinutes)),
+            ("Rückmeldung an den Benutzer bei „Erledigt“ im Chat", "doneNotice", "Chat abgeschlossen fertig Nachricht", () => chat.Global.DoneNotice),
             ("Benutzer dürfen im Chat Dateien schicken", "userFiles", "Bilder Anhang Anhänge", () => chat.Global.UserFiles),
             ("Größte Datei im Chat", "fileMb", "Bilder Anhang Megabyte", () => $"{chat.Global.FileMb} MB"));
         Page("Sensoren", "/settings/sensors", Permissions.SettingsManage, ("Sensoren für die Überwachung", "Verfügbare Sensoren", "Sensor Katalog Versionen Checks Monitoring", null));
         Page("SNMP-MIBs", "/settings/mibs", Permissions.SettingsManage, ("MIB-Dateien für Netzwerkgeräte", "Hochgeladene MIBs", "SNMP OID Namen Werte Hersteller hochladen Symbole", null));
         Page("Fernwartung", "/settings/remote", Permissions.SettingsManage,
-            ("Zugriff wie bei RustDesk", "sameAsRustDesk", "", () => remote.SameAsRustDesk),
             ("Fernwartung: Zugriff auf Workstations und Macs", "access", "Frage Zustimmung unbeaufsichtigt", () => Access(remote.Global.Access)),
             ("Fernwartung: Zugriff auf Server", "serverAccess", "Frage Zustimmung unbeaufsichtigt", () => Access(remote.Global.ServerAccess)),
             ("Wartezeit auf die Zustimmung", "seconds", "Frage Fernwartung", () => $"{remote.Global.Seconds} Sekunden"),
@@ -143,6 +143,7 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
         Page("RustDesk", "/settings/rustdesk", Permissions.SettingsManage,
             ("RustDesk benutzen", "enabled", "Fernwartung", () => rustDesk.Global.Enabled),
             ("Server für RustDesk", "server", "Adresse Schlüssel eigener", () => rustDesk.Global.Official ? "Offizieller Server" : "Eigener Server"),
+            ("Zugriff wie bei der Fernwartung", "sameAsRemote", "RustDesk Kennwort Zustimmung", () => rustDesk.SameAsRemote),
             ("RustDesk: Zugriff auf Workstations und Macs", "access", "Kennwort Zustimmung", () => Access(rustDesk.Global.Access)),
             ("RustDesk: Zugriff auf Server", "serverAccess", "Kennwort Zustimmung", () => Access(rustDesk.Global.ServerAccess)),
             ("RustDesk automatisch aktualisieren", "auto", "Updates", () => rustDeskVersions.State.Auto));
@@ -152,7 +153,8 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Paketquelle für Agent-Updates", "Paketquelle", "GitHub Repository", null));
         Page("Erweiterungen", "/settings/extensions", Permissions.AgentsRelease, ("Erweiterungen von GitHub holen", "Von GitHub holen", "Addon Repository hochladen", null));
         Page("Paketquellen", "/settings/package-sources", Permissions.AgentsRelease, ("Reihenfolge der Paketquellen", "Reihenfolge", "Software installieren Winget", null));
-        Page("Eigene Felder", "/settings", Permissions.CustomFieldsManage, ("Eigene Felder und Kategorien", "Felder", "Feld anlegen Vererben Nur bei Pflichtfeld Auswahlliste Skript CSV importieren", null));
+        Page("Tags", "/settings/tags", Permissions.TagsManage, ("Alle Tags mit Farbe und Verwendung", "Alle Tags", "Schild Schlagwort Etikett umbenennen löschen vergeben Farbe", null));
+        Page("Felder & Tags", "/settings", Permissions.CustomFieldsManage, ("Eigene Felder und Kategorien", "Felder", "Feld anlegen Vererben Nur bei Pflichtfeld Auswahlliste Skript CSV importieren", null));
         return list;
     }
 }

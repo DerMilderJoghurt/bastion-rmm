@@ -145,6 +145,15 @@ public class ChatTests
     public void File_names_stay_in_their_folder(string? name, string clean) => Assert.Equal(clean, ChatFiles.CleanName(name));
 
     [Fact]
+    public void Done_text_is_never_empty()
+    {
+        var saved = System.Text.Json.JsonSerializer.Deserialize<Bastion.Server.Chat.ChatRule>("""{"enabled":true}""", System.Text.Json.JsonSerializerOptions.Web)!;
+        Assert.True(saved.DoneNotice); // Regeln von vor der 0.71.0 bekommen die Vorgabe
+        Assert.Equal(Bastion.Server.Chat.ChatRule.DefaultDoneText, (saved with { DoneText = " \n " }).Clean().DoneText);
+        Assert.Equal("Erledigt.", (saved with { DoneText = " Erledigt.\r\n" }).Clean().DoneText);
+    }
+
+    [Fact]
     public void Long_names_keep_their_ending()
     {
         var clean = ChatFiles.CleanName(new string('ä', 300) + ".pdf");

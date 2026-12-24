@@ -40,7 +40,8 @@ public sealed record InventoryDto(
     IReadOnlyDictionary<string, string>? Snapshots = null,
     IReadOnlyList<BitLockerVolumeDto>? BitLocker = null,
     BitLockerIssueDto? BitLockerIssue = null,
-    InventorySyncDto? Sync = null);
+    InventorySyncDto? Sync = null,
+    IReadOnlyDictionary<string, string>? SnapshotErrors = null);
 
 /// <summary>Hardware-Reiter (ab 0.21.0): Firmware, Mainboard, Netzwerkadapter, Arbeitsspeicher, Monitore, Grafik.</summary>
 public sealed record HardwareDto(
@@ -312,6 +313,11 @@ public static class AgentActions
     public const string RegistryDelete = "reg.delete";
     /// <summary>Unterschlüssel anlegen: Args path, name.</summary>
     public const string RegistryCreateKey = "reg.createkey";
+    /// <summary>
+    /// Werkzeuge der Registrierung (ab 0.79.0): Args op. rename (path, user, name alt, to neu; ohne name der Schlüssel selbst), permissions (path, user),
+    /// search (query als JSON <see cref="RegistryQuery"/>), export (path, user oder id einer Suche), state (id, from), stop (id). Suche und Export antworten mit <see cref="RegistryJobDto"/>.
+    /// </summary>
+    public const string RegistryTool = "reg.tool";
 
     /// <summary>Prozesse und Auslastung. Output: JSON <see cref="ProcessSnapshot"/>.</summary>
     public const string Processes = "proc.list";
@@ -319,7 +325,7 @@ public static class AgentActions
     public const string ProcessKill = "proc.kill";
     /// <summary>Dienste auflisten. Output: JSON-Liste von <see cref="ServiceDto"/>.</summary>
     public const string Services = "svc.list";
-    /// <summary>Dienst steuern: Args name, op (start, stop, restart, starttype), bei starttype type (auto, delayed, manual, disabled; Linux nur auto und manual).</summary>
+    /// <summary>Dienst steuern: Args name, op (start, stop, restart, starttype), bei starttype type (auto, delayed, manual, disabled; Linux nur auto und manual). Ab 0.79.0 auch inspect, delete, deleted und restore (id).</summary>
     public const string ServiceControl = "svc.control";
 
     /// <summary>
@@ -328,7 +334,19 @@ public static class AgentActions
     /// </summary>
     public const string SystemList = "sys.list", SystemSecurity = "sys.security", SystemNetwork = "sys.network", SystemPorts = "sys.ports", SystemShares = "sys.shares", SystemPrinters = "sys.printers",
         SystemDrivers = "sys.drivers", SystemCertificates = "sys.certs", SystemEvents = "sys.events";
-    public static readonly IReadOnlyList<string> SystemKinds = [SystemSecurity, SystemNetwork, SystemPorts, SystemShares, SystemPrinters, SystemDrivers, SystemCertificates, SystemEvents];
+    /// <summary>Bereiche mit eigener Form, dazu alle aus <see cref="SystemAreas"/> (ab 0.79.0).</summary>
+    public static readonly IReadOnlyList<string> SystemKinds = [SystemSecurity, SystemNetwork, SystemPorts, SystemShares, SystemPrinters, SystemDrivers, SystemCertificates, SystemEvents, .. SystemAreas.All.Select(a => a.Kind)];
+    /// <summary>
+    /// Etwas in einem Bereich des Reiters „System“ ändern (ab 0.79.0): Args area (Art des Bereichs), op und data (JSON, je nach Bereich).
+    /// Output ist bei einer Abfrage die Antwort, nach einer Änderung der neue Stand des Bereichs wie bei <see cref="SystemList"/>.
+    /// </summary>
+    public const string SystemAction = "sys.action";
+    /// <summary>Überschrift eines Bereichs im Reiter „System“, null = gehört nicht dazu.</summary>
+    public static string? SystemTitle(string kind) => kind switch
+    {
+        SystemSecurity => "Sicherheit", SystemNetwork => "Netzwerk", SystemPorts => "Offene Ports", SystemShares => "Freigaben", SystemPrinters => "Drucker", SystemDrivers => "Treiber",
+        SystemCertificates => "Zertifikate", SystemEvents => "Fehler und Warnungen", _ => SystemAreas.Find(kind)?.Title,
+    };
     /// <summary>Einzelheiten aller VMs, Gäste oder Container (ab 0.78.0): JSON, Kennung → Einzelheiten.</summary>
     public const string HyperVDetails = "hv.details", ProxmoxDetails = "pve.details", ProxmoxAllSnapshots = "pve.snaps", DockerDetails = "docker.details";
 
@@ -609,7 +627,14 @@ public sealed record SystemLoadDto(double Cpu, long MemoryUsed, long MemoryTotal
 public sealed record ProcessSnapshot(SystemLoadDto Load, IReadOnlyList<ProcessDto> Processes, int Total);
 
 /// <summary>Ein Dienst. Status: running, stopped, starting, stopping, paused. StartType: auto, delayed, manual, disabled, boot, system.</summary>
-public sealed record ServiceDto(string Name, string DisplayName, string Status, string StartType, int Pid, string? Description);
+/// <param name="Own">Gehört nicht zum Betriebssystem und lässt sich löschen (ab 0.79.0), sonst null.</param>
+public sealed record ServiceDto(string Name, string DisplayName, string Status, string StartType, int Pid, string? Description, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? Own = null);
+
+/// <summary>Einzelheiten vor dem Löschen (ab 0.79.0). Locked: warum es nicht geht. Found: Das Programm ist noch da, null = unbekannt.</summary>
+public sealed record ServiceInfoDto(string Name, string Display, string? Program, bool? Found, string? Account, bool Running, IReadOnlyList<ServiceNeedDto> Needed, string? Locked);
+/// <summary>Ein Dienst, der den anderen braucht.</summary>
+public sealed record ServiceNeedDto(string Name, string Display, bool Running);
+public sealed record DeletedServiceDto(string Id, string Name, string Display, string? Program, DateTimeOffset Utc, string By);
 
 /// <summary>Docker-Container (ab 0.22.0). State: running, exited, paused, restarting, created, dead.</summary>
 public sealed record ContainerDto(string Id, string Name, string Image, string State, string Status, IReadOnlyList<string> Ports,

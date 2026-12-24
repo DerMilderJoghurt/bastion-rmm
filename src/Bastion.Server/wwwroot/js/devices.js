@@ -31,7 +31,7 @@
         seen: r => -(r.seen ? Date.parse(r.seen) : 0),
         ip: r => (r.ip || r.publicIp || '').split('.').map(n => n.padStart(3, '0')).join('.'),
         updates: r => r.updates ?? null,
-        user: r => { const n = r.session?.users[0]?.name ?? r.session?.last?.split('\\').pop(); return n ? n.toLowerCase() : null; },
+        user: r => { const n = r.session?.users[0]?.user ?? r.session?.last; return n ? n.toLowerCase() : null; },
         session: r => r.session?.kind ? S.Order.indexOf(r.session.kind) : null,
         agent: r => (r.agent || '').split('.').map(n => n.padStart(5, '0')).join('.'),
     };
@@ -44,7 +44,7 @@
     const Extra = [
         ['dns', 'DNS-Hostname', false], ['custNo', 'Kundennummer', true], ['contact', 'Ansprechpartner', true], ['manufacturer', 'Hersteller', true],
         ['kind', 'Kategorie', true], ['model', 'Modell', true], ['serial', 'Seriennummer', false], ['osVersion', 'OS-Version', true], ['osSupport', 'Ende der Unterstützung', true], ['cpu', 'CPU', true], ['ram', 'RAM', true, 'bytes'],
-        ['mac', 'MAC-Adresse', false], ['domain', 'Domäne', true], ['created', 'Angelegt am', false, 'date'], ['boot', 'Systemstartzeit', false, 'date'],
+        ['mac', 'MAC-Adresse', false], ['domain', 'Domäne', true], ['provider', 'Internetanbieter', true], ['created', 'Angelegt am', false, 'date'], ['boot', 'Systemstartzeit', false, 'date'],
         ['uptime', 'Betriebszeit', false, 'uptime'], ['reboot', 'Neustart benötigt', true], ['schedRestart', 'Geplanter Neustart', false, 'date'],
         ['health', 'Agent-Zustand', true], ['tags', 'Tags', true], ['notes', 'Notizen', false],
     ];
@@ -95,7 +95,7 @@
     const colFilter = bastionFilter.columns({
         table: $('[data-dev-head]').closest('table'), cols: () => state.cols, items: () => rows.filter(matches), label: k => k === 'name' ? 'Name' : Cols.get(k).label,
         value: (r, k) => k === 'tags' ? r.tags.length ? r.tags : '' : k === 'updates' && r.updates == null ? 'Unbekannt'
-            : k === 'user' ? r.session?.users.length ? r.session.users.map(u => u.name) : r.session?.last?.split('\\').pop() || '–' : k === 'session' ? S.Labels[r.session?.kind] ?? '–' : text[k]?.(r),
+            : k === 'user' ? r.session?.users.length ? r.session.users.map(u => u.user) : r.session?.last || '–' : k === 'session' ? S.Labels[r.session?.kind] ?? '–' : text[k]?.(r),
         range: k => k === 'updates', name: (k, v) => k === 'updates' && v === '0' ? 'Keine' : undefined, change: () => { state.page = 1; save(); render(); },
     });
     /** Alles außer den Filtern in den Spaltenköpfen. */
@@ -128,6 +128,7 @@
 
     const perPage = () => window.bastionPaging.size('devices');
     function render() {
+        $('[data-dbip]').hidden = !columns.includes('provider');
         const list = filtered();
         // Schnellfilter-Zähler: Anzahl unter den übrigen Filtern.
         document.querySelectorAll('[data-quick]').forEach(b => {
@@ -186,7 +187,7 @@
         const name = el('td', 'host');
         const a = el('a', 'host-link'); a.href = r.net?.href ?? `/devices/${r.id}`;
         a.append(bastionKind(r.look), r.name); if (r.computer) a.dataset.tip = `Computername: ${r.computer}`; name.append(a);
-        if (r.tags.length) { const tags = el('div', 'dev-tags'); for (const t of r.tags) { const from = r.tagFrom?.[t], b = el('button', from ? 'tag-badge inherited' : 'tag-badge', t); b.type = 'button'; b.dataset.tip = from ? `${from}. Klick filtert danach.` : 'Nach diesem Tag filtern'; b.addEventListener('click', () => { state.tag = t; state.page = 1; save(); render(); }); tags.append(b); } name.append(tags); }
+        if (r.tags.length) { const tags = el('div', 'dev-tags'); for (const t of r.tags) { const from = r.tagFrom?.[t], b = el('button', from ? 'tag-badge inherited' : 'tag-badge', t); b.type = 'button'; b.dataset.tagName = t; b.dataset.tip = from ? `${from}. Klick filtert danach.` : 'Nach diesem Tag filtern'; b.addEventListener('click', () => { state.tag = t; state.page = 1; save(); render(); }); tags.append(b); } name.append(tags); }
         tr.append(name);
         for (const k of columns) tr.append(cell(k, r));
         return tr;

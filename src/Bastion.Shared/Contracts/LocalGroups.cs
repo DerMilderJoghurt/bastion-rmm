@@ -48,6 +48,28 @@ public static class GroupPolicy
 {
     public const string Admins = "S-1-5-32-544", Users = "S-1-5-32-545";
     public const int MaxEntries = 100;
+    public const int MaxGroupName = 256, MaxUnixGroupName = 32, MaxComment = 256;
+
+    /// <summary>Warum sich eine Gruppe nicht umbenennen oder löschen lässt (ab 0.71.0); null = sie gehört nicht zum Betriebssystem.</summary>
+    public static string? BuiltIn(string platform, string sid, string name)
+    {
+        const string text = "Diese Gruppe gehört zum Betriebssystem. Ändern lassen sich nur ihre Mitglieder.";
+        if (platform == "windows")
+            // Eigene Gruppen haben eine Nummer ab 1000.
+            return sid.StartsWith("S-1-5-21-", StringComparison.Ordinal) && int.TryParse(sid[(sid.LastIndexOf('-') + 1)..], out var rid) && rid >= 1000 ? null : text;
+        if (!sid.StartsWith("gid:", StringComparison.Ordinal) || !long.TryParse(sid[4..], out var gid)) return text;
+        return gid < (platform == "macos" ? 501 : 1000) || gid is >= 60000 and <= 65535 || name is "sudo" or "wheel" or "admin" or "staff" ? text : null;
+    }
+
+    /// <summary>Was am Namen einer neuen Gruppe nicht stimmt; null = er geht.</summary>
+    public static string? NameError(string platform, string name)
+    {
+        if (platform != "windows")
+            return name.Length is > 0 and <= MaxUnixGroupName && (name[0] is >= 'a' and <= 'z' or '_') && name.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '_' or '-') ? null
+                : $"Der Name darf nur Kleinbuchstaben, Ziffern, „-“ und „_“ enthalten, beginnt mit einem Buchstaben und hat höchstens {MaxUnixGroupName} Zeichen.";
+        if (name.Length is 0 or > MaxGroupName || name.Any(c => char.IsControl(c) || "\"/\\[]:;|=,+*?<>@".Contains(c))) return "Der Name fehlt, ist zu lang oder enthält eines der Zeichen \" / \\ [ ] : ; | = , + * ? < > @.";
+        return name.Trim('.', ' ').Length == 0 ? "Der Name darf nicht nur aus Punkten bestehen." : null;
+    }
 
     /// <param name="resolve">Kennung eines erlaubten Mitglieds am Gerät, null = dort unbekannt. Fehlt die Funktion (am Server), zählt es als fehlend.</param>
     /// <param name="managedSid">Kennung des Kontos, dessen Kennwort Bastion verwaltet.</param>

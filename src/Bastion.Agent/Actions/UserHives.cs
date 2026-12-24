@@ -106,6 +106,14 @@ public static partial class UserHives
         return key is not null;
     }
 
+    /// <summary>Angemeldet, sein Zweig ist also unter HKEY_USERS geladen.</summary>
+    [SupportedOSPlatform("windows")]
+    public static bool Loaded(string sid)
+    {
+        using var users = RegistryKey.OpenBaseKey(RegistryHive.Users, RegistryView.Registry64);
+        return IsLoaded(users, sid);
+    }
+
     /// <summary>Reste eines abgebrochenen Agents aushängen, einmal je Start.</summary>
     [SupportedOSPlatform("windows")]
     private static void Clean(RegistryKey users)
