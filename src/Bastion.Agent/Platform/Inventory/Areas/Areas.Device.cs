@@ -244,7 +244,8 @@ internal static partial class Areas
             source = SystemTool.Run(tool, "/query", "/source").Trim().Split(',')[0].Trim();
             // Ohne laufenden Dienst steht hier eine Fehlermeldung.
             if (source.Length == 0 || source.Contains(' ') || source.Contains("0x8", StringComparison.Ordinal)) { note = source.Contains("0x80070426", StringComparison.Ordinal) ? "Der Windows-Zeitdienst läuft nicht." : "Das Gerät nimmt gerade seine eigene Uhr."; source = type == "NTP" ? key?.Text("NtpServer")?.Split(' ')[0].Split(',')[0] : null; }
-            last = SyncTime(SystemTool.Run(tool, "/query", "/status"), CultureInfo.CurrentCulture);
+            using var format = Registry.CurrentUser.OpenSubKey(@"Control Panel\International");
+            last = SyncTime(SystemTool.Run(tool, "/query", "/status"), format?.Text("sShortDate"), format?.Text("sTimeFormat"));
         }
         else if (OperatingSystem.IsMacOS())
         {
@@ -269,17 +270,23 @@ internal static partial class Areas
         return (peer.Length > 0 ? peer : null, server is null ? peer.Length > 0 ? "ntpd" : facts.Count == 0 ? "Unbekannt" : "systemd-timesyncd" : "systemd-timesyncd", facts.GetValueOrDefault("NTPSynchronized") == "no" ? "Seit dem Start noch nicht abgeglichen." : null);
     }
 
-    /// <summary>Siebte Zeile von „w32tm /query /status“. Die Beschriftung hängt von der Sprache ab, die Reihenfolge nicht.</summary>
-    internal static DateTimeOffset? SyncTime(string status, CultureInfo culture)
-        => status.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ElementAtOrDefault(6)?.Split(':', 2) is [_, var value]
-            && DateTime.TryParse(new string(value.Where(c => c is not ('\u200e' or '\u200f')).ToArray()).Trim(), culture, DateTimeStyles.AssumeLocal, out var at) ? at : null;
+    /// <summary>
+    /// Siebte Zeile von „w32tm /query /status“. Die Beschriftung hängt von der Sprache ab, die Reihenfolge nicht. Datum und Uhrzeit stehen im Format
+    /// des Kontos, unter dem der Agent läuft. .NET kennt es im Agent nicht (InvariantGlobalization), deshalb kommt es aus der Registrierung.
+    /// </summary>
+    internal static DateTimeOffset? SyncTime(string status, string? date, string? time)
+    {
+        if (date is not { Length: > 0 } || time is not { Length: > 0 } || status.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ElementAtOrDefault(6)?.Split(':', 2) is not [_, var value]) return null;
+        static string Plain(string text) => new string(text.Where(c => c is not ('\u200e' or '\u200f')).Select(c => char.IsWhiteSpace(c) ? ' ' : c).ToArray()).Trim();
+        return DateTime.TryParseExact(Plain(value), Plain($"{date} {time}"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal | DateTimeStyles.AllowWhiteSpaces, out var at) ? at : null;
+    }
 
     internal static (string Text, string? Tone) Deviation(TimeSpan? offset, string? source)
     {
         if (source is not { Length: > 0 }) return ("Kein Abgleich", "warn");
         if (offset is not { } o) return ("Zeitserver antwortet nicht", "warn");
         var seconds = Math.Abs(o.TotalSeconds);
-        var text = seconds < 1 ? $"{seconds * 1000:0} ms" : seconds < 120 ? seconds.ToString("0.0", CultureInfo.GetCultureInfo("de-DE")) + " s" : $"{seconds / 60:0} min";
+        var text = seconds < 1 ? $"{seconds * 1000:0} ms" : seconds < 120 ? GermanNumbers.Text(seconds, "0.0") + " s" : $"{seconds / 60:0} min";
         // Ab fünf Minuten scheitert die Anmeldung an der Domäne.
         return (seconds < 0.05 ? text : text + (o > TimeSpan.Zero ? " nach" : " vor"), seconds < 2 ? "ok" : seconds < 60 ? "warn" : "bad");
     }

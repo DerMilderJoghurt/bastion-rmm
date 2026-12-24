@@ -15,7 +15,7 @@ internal static class VeeamServer
 {
     public static readonly BackupWatcher Watcher = new(BackupAreas.VeeamServer, () => (Head + ProgressScript, Shell()));
 
-    public static bool Installed { get { using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\VeeamBackupSvc"); return key is not null; } }
+    public static bool Installed => WindowsServices.Installed("VeeamBackupSvc");
 
     /// <summary>Erster Start des Moduls und eine lange Liste von Läufen brauchen auf vollen Servern ihre Zeit.</summary>
     private static readonly TimeSpan Limit = TimeSpan.FromMinutes(4);

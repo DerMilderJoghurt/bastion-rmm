@@ -190,7 +190,7 @@ internal static partial class Areas
 
     // ---- Active Directory ----
     [SupportedOSPlatform("windows")]
-    private static bool IsController => HasService("NTDS");
+    private static bool IsController => Actions.LocalUserActions.IsDomainController();
 
     [SupportedOSPlatform("windows")]
     private static List<AreaRow>? Domain() => !IsController ? null : Script("""

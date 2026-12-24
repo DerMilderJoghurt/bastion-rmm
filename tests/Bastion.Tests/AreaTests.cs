@@ -165,9 +165,6 @@ public class AreaTests
     [Fact]
     public void Clock()
     {
-        var de = CultureInfo.GetCultureInfo("de-DE");
-        Assert.Equal(new DateTime(2026, 12, 24, 10, 15, 0), Areas.SyncTime("Sprungindikator: 0\nStratum: 3\nPräzision: -23\nStammverzögerung: 0.01s\nStammabweichung: 0.02s\nReferenz-ID: 0xC0000201\nLetzte erfolgr. Synchronisierungszeit: 24.12.2026 10:15:00\nQuelle: ntp.example.com\n", de)!.Value.LocalDateTime);
-        Assert.Null(Areas.SyncTime("Der Dienst wurde nicht gestartet.", de));
         Assert.Equal(("Kein Abgleich", "warn"), Areas.Deviation(TimeSpan.Zero, null));
         Assert.Equal(("Zeitserver antwortet nicht", "warn"), Areas.Deviation(null, "ntp.example.com"));
         Assert.Equal(("12 ms", "ok"), Areas.Deviation(TimeSpan.FromMilliseconds(12), "x"));
@@ -256,6 +253,20 @@ public class AreaTests
         Assert.Equal(("Vor 5 Tagen gesichert", "warn"), (row.Text("state"), row.Text("tone")));
         var profile = Assert.Single(Areas.ParseProfiles("_computerlevel[1] attribute: name: WLAN Büro\n_computerlevel[1] attribute: profileIdentifier: com.example.wlan\n_computerlevel[1] attribute: installationDate: 2026-01-02 08:00:00 +0000\n_computerlevel[1] attribute: removalDisallowed: TRUE\n_computerlevel[1] payload[1] type          = com.apple.wifi.managed\n"));
         Assert.Equal("WLAN Büro|Dieser Mac|Nein|com.apple.wifi.managed", string.Join('|', new[] { "title", "account", "state", "content" }.Select(profile.Text)));
+    }
+
+    /// <summary>„05.12.“ darf nicht als 12. Mai gelesen werden.</summary>
+    [Theory]
+    [InlineData("05.12.2026 14:59:12", "dd.MM.yyyy", "HH:mm:ss")]
+    [InlineData("12/5/2026 2:59:12\u202fPM", "M/d/yyyy", "h:mm:ss tt")]
+    [InlineData("\u200e05/\u200e12/\u200e2026 14:59:12", "dd/MM/yyyy", "HH:mm:ss")]
+    [InlineData("2026-12-05 14:59:12", "yyyy-MM-dd", "HH:mm:ss")]
+    public void Last_time_sync(string value, string date, string time)
+    {
+        var status = $"Sprungindikator: 0\nStratum: 3\nPräzision: -23\nStammverzögerung: 0.01s\nStammabweichung: 0.02s\nReferenz-ID: 0xC0000201\nLetzte erfolgr. Synchronisierungszeit: {value}\nQuelle: time.example.com\n";
+        Assert.Equal(new DateTime(2026, 12, 5, 14, 59, 12), Areas.SyncTime(status, date, time)!.Value.LocalDateTime);
+        Assert.Null(Areas.SyncTime(status, null, null));
+        Assert.Null(Areas.SyncTime("Der Dienst wurde nicht gestartet. (0x80070426)", date, time));
     }
 
     // ---- Benutzer ----

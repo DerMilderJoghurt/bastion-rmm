@@ -91,4 +91,26 @@ public class InventoryTextTests
             .SelectMany(f => File.ReadLines(f).Where(l => raw.IsMatch(l)).Select(l => Path.GetFileName(f) + ": " + l.Trim())).ToList();
         Assert.Empty(found);
     }
+
+    /// <summary>
+    /// Der Agent läuft ohne Sprachdaten: Jede Kultur außer der neutralen wirft dort eine Ausnahme, und CurrentCulture liest keine deutschen Daten.
+    /// Hier in den Tests fällt das nicht auf, weil sie mit Sprachdaten laufen.
+    /// </summary>
+    [Fact]
+    public void Agent_uses_no_cultures()
+    {
+        var root = AppContext.BaseDirectory;
+        while (!Directory.Exists(Path.Combine(root, "src", "Bastion.Agent"))) root = Path.GetDirectoryName(root)!;
+        var bad = new System.Text.RegularExpressions.Regex(@"GetCultureInfo\(|new (System\.Globalization\.)?(CultureInfo|RegionInfo)\(|CultureInfo\.(CurrentCulture|CurrentUICulture|InstalledUICulture|CreateSpecificCulture)\b");
+        var found = new[] { "Bastion.Agent", "Bastion.Shared" }.SelectMany(p => Directory.EnumerateFiles(Path.Combine(root, "src", p), "*.cs", SearchOption.AllDirectories))
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"))
+            .SelectMany(f => File.ReadLines(f).Where(l => !l.TrimStart().StartsWith("//") && bad.IsMatch(l)).Select(l => Path.GetFileName(f) + ": " + l.Trim())).ToList();
+        Assert.Empty(found);
+    }
+
+    [Theory]
+    [InlineData(2.0, "0.#", "2")]
+    [InlineData(7.5, "0.#", "7,5")]
+    [InlineData(12.04, "0.0", "12,0")]
+    public void German_numbers_without_cultures(double value, string format, string text) => Assert.Equal(text, Bastion.Agent.Platform.GermanNumbers.Text(value, format));
 }

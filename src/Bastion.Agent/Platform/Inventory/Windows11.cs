@@ -47,7 +47,7 @@ internal static partial class Windows11
             ("cpu", f.Cpu), ("memory", f.Memory), ("disk", f.Disk), ("tpm", f.Tpm is "" ? "Nicht gefunden" : f.Tpm), ("boot", f.Uefi switch { true => "UEFI", false => "BIOS", _ => null }));
     }
 
-    private static string Size(long? bytes) => bytes is { } b ? $"{Math.Round(b / (double)Gb, 1).ToString("0.#", System.Globalization.CultureInfo.GetCultureInfo("de-DE"))} GB" : "?";
+    private static string Size(long? bytes) => bytes is { } b ? $"{GermanNumbers.Text(Math.Round(b / (double)Gb, 1))} GB" : "?";
 
     [GeneratedRegex(@"Family (\d+) Model (\d+) Stepping (\d+)")] private static partial Regex Parts();
 

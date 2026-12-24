@@ -202,9 +202,9 @@ internal static partial class Areas
         return rows;
     }
 
-    /// <summary>Wenn das Programm nicht läuft oder fehlt, gibt es den Bereich nicht.</summary>
+    /// <summary>Wenn das Programm fehlt, gibt es den Bereich nicht.</summary>
     [SupportedOSPlatform("windows")]
-    private static bool HasService(string name) => Microsoft.Win32.Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{name}") is { } key && Closed(key);
+    private static bool HasService(string name) => WindowsServices.Installed(name);
     [SupportedOSPlatform("windows")]
     private static bool Closed(Microsoft.Win32.RegistryKey key) { key.Dispose(); return true; }
 

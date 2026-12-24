@@ -60,9 +60,7 @@ public static class DeviceHealth
     /// <summary>Hyper-V-Rolle installiert (Dienst „vmms“ existiert); null außerhalb von Windows.</summary>
     public static bool? HyperV()
     {
-        if (!OperatingSystem.IsWindows()) return null;
-        using var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\vmms");
-        return k is not null;
+        return OperatingSystem.IsWindows() ? WindowsServices.Installed("vmms") : null;
     }
 
     /// <summary>

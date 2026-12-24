@@ -1,3 +1,2 @@
-35 neue Bereiche im Inventar, Datensicherung mit Verlauf und Start, Energie, Freigaben und Drucker ändern.
-Registrierungs-Editor mit Suche und Export, Dienste löschen, Cronjobs, lokale Gruppen, Dateibrowser als angemeldeter Benutzer.
-Neues Rechtsklickmenü am Symbol neben der Uhr mit „Jetzt inventarisieren“.
+Das Inventar meldet auf normalen PCs keine Fehler mehr zu Domänencontroller, ungenutzten Konten, Zeitabgleich und Windows-11-Eignung.
+Der Zeitpunkt des letzten Zeitabgleichs stimmt jetzt auch auf einem deutschen Windows.
