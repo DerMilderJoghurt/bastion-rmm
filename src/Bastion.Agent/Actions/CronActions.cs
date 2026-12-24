@@ -33,7 +33,7 @@ internal static class CronActions
                 var text = File.ReadAllText(file);
                 jobs.AddRange(CronTable.Parse(text, owner is null).DistinctBy(j => (j.Line, j.Enabled)).Select(j => new Entry(file, owner, j, CronTable.CommentOf(text, j.Line, j.Enabled))));
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { SystemInventory.Notice?.Invoke(file, ex.Message); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { SystemInventory.Missing(file, ex.Message); }
         }
     }
 

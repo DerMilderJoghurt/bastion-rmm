@@ -62,27 +62,28 @@ internal sealed class WindowsPlatformInfo : IPlatformInfo
         var ubr = key?.GetValue("UBR");
         var displayVersion = key?.Text("DisplayVersion");
 
-        var productType = Convert.ToInt32(os?["ProductType"] ?? 1);
-        var pcType = Convert.ToInt32(cs?["PCSystemType"] ?? 0);
-        var deviceType = productType != 1 ? "Server" : "Workstation";
+        // Antwortet WMI nicht, etwa kurz nach dem Start oder beim Herunterfahren, steht einiges auch in der Registrierung. Der Rest bleibt leer, dann
+        // behält der Server, was er schon weiß, und der Agent fragt später noch einmal.
+        using var board = cs is null ? Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS") : null;
+        bool? server = os?["ProductType"] is { } type ? Convert.ToInt32(type) != 1 : DeviceHealth.IsServer();
 
         var partOfDomain = cs?["PartOfDomain"] is true;
         var domain = PlatformInfoFactory.Clean(cs?.Text("Domain"));
 
         return new SystemDetailsDto(
-            Manufacturer: PlatformInfoFactory.Clean(cs?.Text("Manufacturer")),
-            Model: PlatformInfoFactory.Clean(cs?.Text("Model")),
-            // So, wie sie im BIOS steht, auch wenn dort nur ein Platzhalter des Herstellers steht (ab 0.76.0). Zum Wiedererkennen siebt der Server die aus.
+            Manufacturer: PlatformInfoFactory.Clean(cs is null ? board?.Text("SystemManufacturer") : cs.Text("Manufacturer")),
+            Model: PlatformInfoFactory.Clean(cs is null ? board?.Text("SystemProductName") : cs.Text("Model")),
+            // So, wie sie im BIOS steht, auch wenn dort nur ein Platzhalter des Herstellers steht (ab Agent 0.76.0). Zum Wiedererkennen siebt der Server die aus.
             SerialNumber: CleanText.Of(bios?.Text("SerialNumber"))?.Trim() is { Length: > 0 } serial ? serial : null,
             Domain: domain is null ? null : partOfDomain ? domain : $"{domain} (Arbeitsgruppe)",
-            DeviceType: deviceType,
+            DeviceType: server is { } s ? s ? "Server" : "Workstation" : null,
             LastUser: PlatformInfoFactory.Clean(cs?.Text("UserName")),
             BootTimeUtc: PlatformInfoFactory.BootTime(),
             OsBuild: build is null ? null : ubr is int r ? $"{build}.{r}" : build,
             OsDisplayVersion: displayVersion,
             TimeZone: PlatformInfoFactory.TimeZoneLabel(),
             // PCSystemType 2 = Mobile (Notebook, Tablet).
-            IsLaptop: pcType == 2,
+            IsLaptop: cs is null ? null : Convert.ToInt32(cs["PCSystemType"] ?? 0) == 2,
             AdOu: partOfDomain ? AdOrganizationalUnit() : null);
     }
 
@@ -92,11 +93,12 @@ internal sealed class WindowsPlatformInfo : IPlatformInfo
         {
             using var searcher = new ManagementObjectSearcher(query);
             using var results = searcher.Get();
-            return results.Cast<ManagementBaseObject>().FirstOrDefault();
+            if (results.Cast<ManagementBaseObject>().FirstOrDefault() is { } first) return first;
         }
         catch (Exception ex) when (ex is ManagementException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
         {
-            return null;
         }
+        Gaps.Note();
+        return null;
     }
 }

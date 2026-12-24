@@ -22,7 +22,7 @@ public static class DemoUpkeep
     [
         new("bastion", "Bastion", "Server und Weboberfläche", AppInfo.Version, Next, "update", "", UpdateChecks.Releases),
         new("agent", "Agent", "Freigegebene Version für die Geräte", AppInfo.AgentVersion, AppInfo.AgentVersion, "ok", "", "/settings/agent-version"),
-        new("connect", "Bastion Connect", "Programm für SSH, RDP und VPN", "1.17.0", "1.17.0", "ok", "Kommt mit jeder Version von Bastion."),
+        new("connect", "Bastion Connect", "Programm für SSH, RDP und VPN", "1.17.1", "1.17.1", "ok", "Kommt mit jeder Version von Bastion."),
         new("postgresql", "PostgreSQL", "Datenbank, eigener Container", "18.1", "18.1", "ok", "PostgreSQL 18 bekommt Updates bis 11.2030."),
         new("rustdesk", "RustDesk", "Zweite Fernwartung", "1.4.4", "1.4.4", "ok", "", "/settings/rustdesk"),
         new("vulnerabilities", "CVE", "Schwachstellen-Daten", $"{now:dd.MM.yyyy}", $"{now:dd.MM.yyyy}", "ok", "", "/settings/data#schwachstellen"),

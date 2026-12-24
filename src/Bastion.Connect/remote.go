@@ -319,6 +319,8 @@ func (n *notice) atEdge() bool {
 	return n.folded && !n.ended
 }
 
+func (n *notice) name() (own, avoid string) { return remoteNoticeName, "" }
+
 func (n *notice) act(w *Window, button int) {
 	n.mu.Lock()
 	folded, visits := n.folded, slices.Clone(n.state.Visits)

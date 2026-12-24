@@ -130,6 +130,12 @@ public static class SecurityCollector
     private static T Try<T>(Func<T> query, T fallback)
     {
         try { return query(); }
-        catch (Exception ex) when (ex is ManagementException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException) { return fallback; }
+        catch (Exception ex) when (ex is ManagementException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+        {
+            // Ist nur Defender aus, antwortet er mit einem eigenen Fehler. Das ist keine Lücke, sondern sein Zustand.
+            if (ex is System.Runtime.InteropServices.COMException or ManagementException { ErrorCode: ManagementStatus.InitializationFailure or ManagementStatus.TransportFailure or ManagementStatus.ProviderLoadFailure
+                or ManagementStatus.CallCanceled or ManagementStatus.ShuttingDown or ManagementStatus.ServerTooBusy or ManagementStatus.Timedout }) Gaps.Note();
+            return fallback;
+        }
     }
 }

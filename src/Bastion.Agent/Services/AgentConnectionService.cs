@@ -256,7 +256,9 @@ public sealed class AgentConnectionService(
                 // Fertiger Update-Suchlauf: Ergebnis gleich melden, sonst fehlt es im Cockpit bis zum nächsten Inventar.
                 var current = updates.Revision;
                 var late = fullAt is { } at && DateTime.UtcNow >= at;
-                if (late || current != revision || DateTime.UtcNow - lastInventory >= TimeSpan.FromMinutes(Volatile.Read(ref _inventoryMinutes)))
+                // Hat etwas nicht geantwortet, etwa kurz nach dem Start, fragt der Agent bald noch einmal (ab 0.80.1).
+                var again = inventory.Unfinished && DateTime.UtcNow - lastInventory >= GapPause;
+                if (late || again || current != revision || DateTime.UtcNow - lastInventory >= TimeSpan.FromMinutes(Volatile.Read(ref _inventoryMinutes)))
                 {
                     var why = late ? _started ? InventoryReasons.Connect : InventoryReasons.Start : current != revision ? InventoryReasons.Updates : InventoryReasons.Schedule;
                     (fullAt, _started) = (null, true);
@@ -299,6 +301,7 @@ public sealed class AgentConnectionService(
     private volatile bool _compare;
     /// <summary>Seit dem Start des Agents gab es schon ein vollständiges Inventar.</summary>
     private bool _started;
+    private static readonly TimeSpan GapPause = TimeSpan.FromMinutes(10);
     /// <summary>Kommt die Verbindung oft weg, nicht jedes Mal alles neu sammeln.</summary>
     private static readonly TimeSpan ReconnectPause = TimeSpan.FromMinutes(15);
 

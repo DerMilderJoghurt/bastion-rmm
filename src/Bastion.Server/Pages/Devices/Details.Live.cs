@@ -200,6 +200,8 @@ public sealed partial class DetailsModel
         {
             var live = await actions.RunAsync(agent.Id, kind, new Dictionary<string, string>(), CurrentUser, ct);
             if (!live.Ok) return Json(live, null);
+            // Hat am Gerät etwas nicht geantwortet, zeigt der Reiter die Antwort, der gespeicherte Stand bleibt.
+            if (live.Partial is not null && json is not null && SnapshotStore.Normalize(kind, live.Output) is { } some) return StoredJson(some, DateTimeOffset.UtcNow, live: true, kind);
             return await StoreAsync(agent, kind, live.Output, ct) is { } stored ? StoredJson(stored, DateTimeOffset.UtcNow, live: true, kind)
                 : Json(new AgentActionResult(false, "Antwort des Geräts unlesbar."), null);
         }
@@ -246,7 +248,7 @@ public sealed partial class DetailsModel
         if (tracker.IsConnected(agent.Id))
         {
             var live = await actions.RunAsync(agent.Id, AgentActions.Software, new Dictionary<string, string>(), CurrentUser, ct);
-            if (live.Ok) await StoreAsync(agent, AgentActions.Software, live.Output, ct);
+            if (live.Ok && live.Partial is null) await StoreAsync(agent, AgentActions.Software, live.Output, ct);
         }
         return Json(result, null);
     }

@@ -85,7 +85,7 @@ internal static partial class Windows11
         var model = WindowsSystem.TryQuery("Modell", WindowsSystem.Cim, "SELECT Model FROM Win32_ComputerSystem", o => WindowsSystem.Text(o, "Model")).FirstOrDefault();
         string? tpm;
         try { tpm = WindowsSystem.Query(@"\\.\root\CIMV2\Security\MicrosoftTpm", "SELECT SpecVersion FROM Win32_Tpm", o => WindowsSystem.Text(o, "SpecVersion")?.Split(',')[0].Trim()).FirstOrDefault() ?? ""; }
-        catch (InvalidOperationException ex) { SystemInventory.Notice?.Invoke("TPM", ex.Message); tpm = null; }
+        catch (InvalidOperationException ex) { SystemInventory.Missing("TPM", ex.Message); tpm = null; }
         long? disk;
         try { disk = Positive(new DriveInfo(drive).TotalSize); } catch (IOException) { disk = null; }
         using var control = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control");

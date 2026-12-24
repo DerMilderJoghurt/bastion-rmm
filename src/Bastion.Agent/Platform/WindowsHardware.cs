@@ -20,6 +20,8 @@ internal static class WindowsHardware
         }
         catch (Exception ex) when (ex is ManagementException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
         {
+            // Virtuelle Maschinen kennen z. B. keine Monitore. Alles andere ist eine Lücke.
+            if (ex is not ManagementException { ErrorCode: ManagementStatus.InvalidNamespace or ManagementStatus.InvalidClass or ManagementStatus.NotFound or ManagementStatus.NotSupported }) Gaps.Note();
             return [];
         }
     }

@@ -62,7 +62,7 @@ internal static partial class VeeamAgent
             .Where(f => !f.Name.Contains("Deployer", StringComparison.OrdinalIgnoreCase)).GroupBy(f => f.Name, StringComparer.OrdinalIgnoreCase).Select(g => g.MaxBy(f => f.LastWriteTimeUtc)!))
             if (all || DateTime.UtcNow - file.LastWriteTimeUtc < Fresh)
                 try { list.Add(new(file.Name["Job.".Length..^".Backup.log".Length], file.LastWriteTimeUtc, DateTime.UtcNow - file.LastWriteTimeUtc < Fresh ? ReadTail(file.FullName) : [], JobId(file.FullName), all ? ReadNotable(file.FullName) : null)); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { SystemInventory.Notice?.Invoke("Protokoll von Veeam Agent", ex.Message); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { SystemInventory.Missing("Protokoll von Veeam Agent", ex.Message); }
         return list;
     }
 

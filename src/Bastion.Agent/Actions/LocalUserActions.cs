@@ -33,7 +33,8 @@ public static partial class LocalUserActions
         Import-Module ActiveDirectory
         $dom = Get-ADDomain
         $da = @{}
-        try { Get-ADGroupMember -Identity "$($dom.DomainSID.Value)-512" -Recursive | ForEach-Object { $da[$_.SID.Value] = $true } } catch { }
+        $gap = $false
+        try { Get-ADGroupMember -Identity "$($dom.DomainSID.Value)-512" -Recursive | ForEach-Object { $da[$_.SID.Value] = $true } } catch { $gap = $true }
         $list = foreach ($u in Get-ADUser -Filter * -Properties DisplayName, LockedOut, PasswordLastSet, LastLogonDate, Description, PasswordNeverExpires) {
             $rid = [int]($u.SID.Value.Split('-')[-1])
             [pscustomobject]@{
@@ -44,7 +45,7 @@ public static partial class LocalUserActions
                 lastLogon = $(if ($u.LastLogonDate) { $u.LastLogonDate.ToUniversalTime().ToString('o') } else { $null })
             }
         }
-        [pscustomobject]@{ domain = $dom.DNSRoot; users = @($list) } | ConvertTo-Json -Depth 4 -Compress
+        [pscustomobject]@{ domain = $dom.DNSRoot; users = @($list); gap = $gap } | ConvertTo-Json -Depth 4 -Compress
         """;
 
     private const string AdAction = """
@@ -156,6 +157,7 @@ public static partial class LocalUserActions
             var r = await PowerShellRunner.RunAsync(AdList, timeout: TimeSpan.FromSeconds(40));
             if (r.ExitCode != 0) return new AgentActionResult(false, r.Error.Length > 0 ? r.Error : "Die AD-Benutzer ließen sich nicht lesen.");
             var ad = JsonSerializer.Deserialize<AdResult>(r.Output, JsonSerializerOptions.Web);
+            if (ad is not { Gap: false, Users: not null }) Gaps.Note(); // wer Administrator ist, war nicht zu lesen
             var users = (ad?.Users ?? []).Select(u => u with { Container = ContainerPath(u.Container) })
                 .OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase).ToList();
             return Ok(new LocalUsersDto("ad", ad?.Domain, users));
@@ -175,6 +177,7 @@ public static partial class LocalUserActions
             {
                 var (uc, users) = Run(Pvesh, ["get", "/access/users", "--output-format", "json"], null);
                 var (ac, acl) = Run(Pvesh, ["get", "/access/acl", "--output-format", "json"], null);
+                if (uc != 0 || ac != 0) Gaps.Note();
                 if (uc == 0) list.AddRange(PveList(users, ac == 0 ? acl : "[]"));
             }
             return Ok(new LocalUsersDto("local", null, list));
@@ -203,7 +206,7 @@ public static partial class LocalUserActions
             : new AgentActionResult(true, $"{result.Users.Count} Benutzer", json);
     }
 
-    private sealed record AdResult(string? Domain, List<LocalUserDto>? Users);
+    private sealed record AdResult(string? Domain, List<LocalUserDto>? Users, bool Gap = false);
 
     private static string[] SafeRead(string path) { try { return File.ReadAllLines(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; } }
 

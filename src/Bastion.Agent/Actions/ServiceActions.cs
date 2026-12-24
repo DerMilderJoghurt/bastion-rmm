@@ -234,7 +234,8 @@ public static class ServiceActions
         {
             using var p = VerboseLog.Start(new ProcessStartInfo(file, args) { RedirectStandardOutput = true, RedirectStandardError = true })!;
             var output = p.StandardOutput.ReadToEnd();
-            p.WaitForExit(15_000);
+            // Die Ausgabe kann halb sein. Nur wenn es das Programm nicht gibt, fehlt auch nichts.
+            if (!p.WaitForExit(15_000) || p.ExitCode != 0) Platform.Gaps.Note();
             return output;
         }
         catch (System.ComponentModel.Win32Exception) { return ""; }

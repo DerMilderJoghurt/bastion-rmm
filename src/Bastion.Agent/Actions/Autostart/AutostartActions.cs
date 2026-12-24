@@ -111,6 +111,7 @@ public static class AutostartActions
         try { await read(); }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or TimeoutException or IOException or UnauthorizedAccessException or Win32Exception or System.Security.SecurityException or System.Text.Json.JsonException)
         {
+            Platform.Gaps.Note();
             notes.Add($"{name}: {(ex.Message.Length > 200 ? ex.Message[..200] : ex.Message)}");
         }
     }

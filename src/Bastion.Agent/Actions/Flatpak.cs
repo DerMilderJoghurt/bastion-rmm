@@ -104,7 +104,8 @@ public static partial class Flatpak
         if (!Installed) return list;
         foreach (var user in (User?[])[null, .. (await UsersAsync()).Where(HasOwn)])
         {
-            var (_, output) = await RunAsync(user, TimeSpan.FromSeconds(30), true, "list", Scope(user), "--app", "--columns=application,version,name,origin,size");
+            var (code, output) = await RunAsync(user, TimeSpan.FromSeconds(30), true, "list", Scope(user), "--app", "--columns=application,version,name,origin,size");
+            if (code != 0) Platform.Gaps.Note();
             list.AddRange(ParseApps(output).Select(a => new SoftwareDto("flatpak|" + Join(a.Id, user?.Name), a.Name, a.Version.Length > 0 ? a.Version : null, Store(a.Origin), null, "flatpak",
                 user is null ? "machine" : "user", user?.Name, null, a.Size, true, Detail: a.Id)));
         }

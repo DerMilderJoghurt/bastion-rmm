@@ -123,7 +123,7 @@ public class DemoTests
     [Fact]
     public void Every_part_of_the_inventory_has_example_data()
     {
-        var empty = typeof(InventoryDto).GetProperties().Where(p => p.Name is not (nameof(InventoryDto.Sync) or nameof(InventoryDto.SnapshotErrors)) && !Devices.Value.Any(d => p.GetValue(d.Inventory) switch { null => false, string s => s.Length > 0, ICollection c => c.Count > 0, _ => true })).Select(p => p.Name).ToList();
+        var empty = typeof(InventoryDto).GetProperties().Where(p => p.Name is not (nameof(InventoryDto.Sync) or nameof(InventoryDto.SnapshotErrors) or nameof(InventoryDto.Incomplete)) && !Devices.Value.Any(d => p.GetValue(d.Inventory) switch { null => false, string s => s.Length > 0, ICollection c => c.Count > 0, _ => true })).Select(p => p.Name).ToList();
         Assert.True(empty.Count == 0, "In der Demo leer (Demo/DemoInventory.cs): " + string.Join(", ", empty));
     }
 

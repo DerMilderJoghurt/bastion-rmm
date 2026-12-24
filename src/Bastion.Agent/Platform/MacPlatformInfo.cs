@@ -25,7 +25,7 @@ internal sealed class MacPlatformInfo : IPlatformInfo
     public long GetTotalMemoryBytes()
         => long.TryParse(Run("sysctl", "-n", "hw.memsize"), out var bytes)
             ? bytes
-            : PlatformInfoFactory.FallbackTotalMemory();
+            : 0;
 
     public SystemDetailsDto GetDetails()
     {
@@ -60,12 +60,14 @@ internal sealed class MacPlatformInfo : IPlatformInfo
             };
             foreach (var a in args) psi.ArgumentList.Add(a);
             using var p = Bastion.Agent.Actions.VerboseLog.Start(psi);
-            if (p is null) return null;
+            if (p is null) { Gaps.Note(); return null; }
             // Ein hängendes Hilfsprogramm darf das Inventar nicht aufhalten.
             using var limit = new Timer(_ => { try { p.Kill(); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { } }, null, 20_000, Timeout.Infinite);
             var output = p.StandardOutput.ReadToEnd().Trim();
             p.WaitForExit(5000);
-            return p.ExitCode == 0 && output.Length > 0 ? output : null;
+            if (p.ExitCode == 0 && output.Length > 0) return output;
+            Gaps.Note();
+            return null;
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {

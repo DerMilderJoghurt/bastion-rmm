@@ -1,6 +1,8 @@
 package main
 
 import (
+	"cmp"
+	"image"
 	"runtime"
 	"time"
 	"unsafe"
@@ -43,6 +45,7 @@ var (
 	pGetMonitorInfo  = user32.NewProc("GetMonitorInfoW")
 	pGetCursorPos    = user32.NewProc("GetCursorPos")
 	pGetWindowRect   = user32.NewProc("GetWindowRect")
+	pFindWindowEx    = user32.NewProc("FindWindowExW")
 	pSetDIBits       = gdi32.NewProc("SetDIBitsToDevice")
 	pDwmSetAttribute = dwmapi.NewProc("DwmSetWindowAttribute")
 	pGetModuleHandle = kernel32.NewProc("GetModuleHandleW")
@@ -103,7 +106,11 @@ type monitorInfo struct {
 
 // windowStyle: tool ist die Liste am Symbol neben der Uhr, sie steht nicht in der Taskleiste und bleibt erst unsichtbar.
 // passive bekommt nie die Tastatur.
-type windowStyle struct{ tool, topmost, passive bool }
+// class ist sonst BastionConnect.
+type windowStyle struct {
+	tool, topmost, passive bool
+	class                  string
+}
 
 type winSurface struct {
 	*Window
@@ -112,6 +119,7 @@ type winSurface struct {
 	tracking bool
 	work     rect
 	edge     func() bool
+	avoid    string                                               // Fensterklasse der Meldung, der diese ausweicht
 	message  func(message uint32, wp, lp uintptr) (uintptr, bool) // zusätzliche Nachrichten
 }
 
@@ -121,13 +129,14 @@ func showQuestion(first View, flow func(w *Window)) { showWindow(first, true, fl
 
 // showNotice zeigt die Meldung über allen Fenstern, ohne der laufenden Arbeit die Tastatur wegzunehmen.
 func showNotice(n noticeWindow, flow func(w *Window)) {
-	s := newWindow(View{Progress: -1}, windowStyle{tool: true, topmost: true, passive: true})
+	own, avoid := n.name()
+	s := newWindow(View{Progress: -1}, windowStyle{tool: true, topmost: true, passive: true, class: own})
 	defer runtime.UnlockOSThread()
 	if s == nil {
 		time.Sleep(2 * time.Second)
 		return
 	}
-	s.corner, s.edge = true, n.atEdge
+	s.corner, s.edge, s.avoid = true, n.atEdge, avoid
 	s.draw, s.act = n.draw, func(button int) { n.act(s.Window, button) }
 	s.redraw()
 	s.place(true)
@@ -166,7 +175,7 @@ func newWindow(first View, style windowStyle) *winSurface {
 	instance, _, _ := pGetModuleHandle.Call(0)
 	cursor, _, _ := pLoadCursor.Call(0, 32512)
 	icon, _, _ := pLoadIcon.Call(instance, appIcon)
-	name, _ := windows.UTF16PtrFromString("BastionConnect")
+	name, _ := windows.UTF16PtrFromString(cmp.Or(style.class, "BastionConnect"))
 	title, _ := windows.UTF16PtrFromString(appName)
 	class := wndClass{WndProc: windows.NewCallback(windowProc), Instance: windows.Handle(instance), Cursor: windows.Handle(cursor),
 		Icon: windows.Handle(icon), IconSm: windows.Handle(icon), ClassName: name}
@@ -249,6 +258,16 @@ func (s *winSurface) place(center bool) {
 		if s.edge() {
 			x = s.work.Right - int32(b.Dx())
 		}
+		if s.avoid != "" {
+			spot := image.Rect(int(x), int(y), int(x)+b.Dx(), int(y)+b.Dy())
+			at := makeRoom(spot, windowsOf(s.avoid), s.work.image(), int(noticeSpace*s.scale), true)
+			x, y = int32(at.Min.X), int32(at.Min.Y)
+			var r rect
+			pGetWindowRect.Call(uintptr(s.hwnd), uintptr(unsafe.Pointer(&r)))
+			if r.image() == at {
+				return
+			}
+		}
 		const topmost = ^uintptr(0) // -1
 		pSetWindowPos.Call(uintptr(s.hwnd), topmost, uintptr(x), uintptr(y), uintptr(b.Dx()), uintptr(b.Dy()), 0x10)
 		return
@@ -263,6 +282,28 @@ func (s *winSurface) place(center bool) {
 	}
 	x, y := (r.Left+r.Right-width)/2, (r.Top+r.Bottom-height)/2
 	pSetWindowPos.Call(uintptr(s.hwnd), 0, uintptr(x), uintptr(y), uintptr(width), uintptr(height), 0x4|0x10)
+}
+
+func (r rect) image() image.Rectangle {
+	return image.Rect(int(r.Left), int(r.Top), int(r.Right), int(r.Bottom))
+}
+
+// windowsOf sucht die sichtbaren Fenster einer Klasse, auch die anderer Prozesse.
+func windowsOf(class string) (found []image.Rectangle) {
+	name, _ := windows.UTF16PtrFromString(class)
+	for h := uintptr(0); len(found) < 8; {
+		if h, _, _ = pFindWindowEx.Call(0, h, uintptr(unsafe.Pointer(name)), 0); h == 0 {
+			return
+		}
+		var r rect
+		if visible, _, _ := pIsVisible.Call(h); visible == 0 {
+			continue
+		}
+		if ok, _, _ := pGetWindowRect.Call(h, uintptr(unsafe.Pointer(&r))); ok != 0 {
+			found = append(found, r.image())
+		}
+	}
+	return
 }
 
 func (s *winSurface) paint() {

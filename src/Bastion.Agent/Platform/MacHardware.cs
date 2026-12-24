@@ -16,9 +16,11 @@ internal static partial class MacHardware
         int Number(string name) => int.TryParse(HardwareCollector.Run("/usr/sbin/sysctl", "-n", name)?.Trim(), out var n) ? n : 0;
         var firmware = new FirmwareDto(HardwareCollector.Run("/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string")?.Trim(), Number("hw.logicalcpu"), Number("hw.physicalcpu"),
             Math.Max(1, Number("hw.packages")), System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToUpperInvariant(), "Apple", FirmwareVersion(profile), null, null, null, null);
-        return new HardwareDto(firmware, adapters is null ? null : Complete(adapters, HardwareCollector.Run("/usr/sbin/networksetup", "-listallhardwareports"),
+        var ports = HardwareCollector.Run("/usr/sbin/networksetup", "-listallhardwareports");
+        if (profile is null || ports is null || firmware.Cpu is null) Gaps.Note();
+        return new HardwareDto(firmware, adapters is null || ports is null ? null : Complete(adapters, ports,
                 HardwareCollector.Run("/sbin/route", "-n", "get", "default"), HardwareCollector.Run("/usr/sbin/scutil", "--dns")),
-            Memory(profile), Monitors(profile), Gpus(profile));
+            profile is null ? null : Memory(profile), profile is null ? null : Monitors(profile), profile is null ? null : Gpus(profile));
     }
 
     /// <summary>Interne Schnittstellen von macOS (AirDrop, Hotspot, Anschlüsse des Chips), die niemand als Netzwerkkarte erwartet.</summary>

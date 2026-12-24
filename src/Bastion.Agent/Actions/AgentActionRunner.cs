@@ -45,9 +45,9 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.RegistryTool => OperatingSystem.IsWindows() ? RegistryTools.Run(request.Args) : NotWindows,
                 AgentActions.Processes => processes.List(),
                 AgentActions.ProcessKill => ProcessActions.Kill(request.Args),
-                AgentActions.Services => ServiceActions.List(),
+                AgentActions.Services => await WholeAsync(request.Kind, () => Task.FromResult(ServiceActions.List())),
                 AgentActions.ServiceControl => await ServiceActions.ControlAsync(request.Args, request.RequestedBy ?? ""),
-                AgentActions.Software => SoftwareActions.List(),
+                AgentActions.Software => await WholeAsync(request.Kind, () => Task.FromResult(SoftwareActions.List())),
                 AgentActions.SoftwareUninstall => await SoftwareActions.UninstallAsync(request.Args),
                 AgentActions.BitLockerStatus => OperatingSystem.IsWindows() ? await BitLockerActions.StatusAsync() : NotWindows,
                 AgentActions.BitLockerAction => OperatingSystem.IsWindows() ? await BitLockerActions.RunAsync(request.Args) : NotWindows,
@@ -55,7 +55,7 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.SystemList => Platform.Inventory.SystemInventory.List(Arg(request.Args, "kind")),
                 AgentActions.SystemAction => await SystemActions.RunAsync(request.Args, request.RequestedBy ?? ""),
                 AgentActions.FirewallAction => await firewall.RunAsync(request.Args),
-                AgentActions.Autostart => await Autostart.AutostartActions.ListAsync(),
+                AgentActions.Autostart => await WholeAsync(request.Kind, Autostart.AutostartActions.ListAsync),
                 AgentActions.AutostartAction => await Autostart.AutostartActions.RunAsync(request.Args),
                 AgentActions.SpeedTest => await speedTest.ActionAsync(request.Args),
                 AgentActions.VulnScan => programFinder.Action(request.Args),
@@ -80,7 +80,7 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.ProxmoxSnapshots => await ProxmoxActions.SnapshotsAsync(request.Args),
                 AgentActions.ProxmoxDetail => await ProxmoxActions.DetailAsync(request.Args),
                 AgentActions.ProxmoxAction => await ProxmoxActions.ActionAsync(request.Args),
-                AgentActions.LocalUsers => await LocalUserActions.ListAsync(),
+                AgentActions.LocalUsers => await WholeAsync(request.Kind, LocalUserActions.ListAsync),
                 AgentActions.LocalUserAction => await LocalUserActions.ActionAsync(request.Args),
                 AgentActions.Updates => updates.State(request.Args),
                 AgentActions.AppSearch => await AppManagers.SearchAsync(request.Args),
@@ -105,6 +105,10 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
             return new AgentActionResult(false, $"Fehlgeschlagen: {ex.Message}");
         }
     }
+
+    /// <summary>Hat etwas nicht geantwortet, sagt die Antwort es dazu.</summary>
+    private static async Task<AgentActionResult> WholeAsync(string kind, Func<Task<AgentActionResult>> list)
+        => await Platform.Gaps.WatchAsync(list) is var (result, gap) && gap && result.Ok ? result with { Partial = [kind] } : result;
 
     private static readonly AgentActionResult NotWindows = new(false, "Gibt es nur auf Windows-Geräten.");
 

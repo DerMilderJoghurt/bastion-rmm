@@ -107,7 +107,7 @@ internal static partial class Areas
         var all = new List<T>();
         foreach (var p in People())
             try { all.AddRange(UserHives.Use(p.Id, key, false, k => k is null ? [] : read(p, k).ToList())); }
-            catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException or System.Security.SecurityException) { SystemInventory.Notice?.Invoke($"{what} von {p.Name}", ex.Message); }
+            catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException or System.Security.SecurityException) { SystemInventory.Missing($"{what} von {p.Name}", ex.Message); }
         return all;
     }
 

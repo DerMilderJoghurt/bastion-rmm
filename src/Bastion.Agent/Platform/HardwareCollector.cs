@@ -20,10 +20,11 @@ public static class HardwareCollector
         return null;
     }
 
-    private static T? Safe<T>(Func<T> f) where T : class
+    /// <summary>Null heißt: hat nicht geantwortet. Eine leere Liste nur dann, wenn wirklich nichts da ist.</summary>
+    private static T? Safe<T>(Func<T?> f) where T : class
     {
-        try { return f(); }
-        catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
+        try { return Gaps.Watch(f) is var (value, gap) && gap && value is System.Collections.ICollection { Count: 0 } ? null : value; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { Gaps.Note(); return null; }
     }
 
     // ---- Netzwerk (plattformübergreifend über .NET) ----
@@ -202,6 +203,7 @@ internal static class LinuxHardware
     public static IReadOnlyList<MemoryModuleDto> Memory()
     {
         var output = HardwareCollector.Run("dmidecode", "-t", "17");
+        if (output is null && (File.Exists("/usr/sbin/dmidecode") || File.Exists("/sbin/dmidecode"))) Gaps.Note();
         return output is null ? [] : HardwareCollector.ParseDmidecode(output);
     }
 

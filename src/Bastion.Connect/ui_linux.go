@@ -36,6 +36,7 @@ type x11Surface struct {
 	shown  bool
 	closed bool
 	edge   func() bool
+	avoid  string // Name der Meldung, der diese ausweicht
 }
 
 // openX11 legt ein noch unsichtbares Fenster an; nil, wenn es keinen Bildschirm gibt.
@@ -96,7 +97,9 @@ func showNotice(n noticeWindow, flow func(w *Window)) {
 		time.Sleep(2 * time.Second) // Der Bildschirm kommt vielleicht gleich wieder.
 		return
 	}
-	s.corner, s.edge = true, n.atEdge
+	own, avoid := n.name()
+	s.text(noticeProperty, "STRING", own)
+	s.corner, s.edge, s.avoid = true, n.atEdge, avoid
 	s.draw, s.act = n.draw, func(button int) { n.act(s.Window, button) }
 	// Kein Fenstermanager soll sie verschieben, einrahmen oder ihr die Tastatur geben.
 	xproto.ChangeWindowAttributes(s.conn, s.id, xproto.CwOverrideRedirect, []uint32{1})
@@ -282,6 +285,10 @@ func (s *x11Surface) place(center bool) {
 		if s.edge() {
 			x = area.Max.X - b.Dx()
 		}
+		if s.avoid != "" {
+			at := makeRoom(b.Sub(b.Min).Add(image.Pt(x, y)), s.notices(s.avoid), area, int(noticeSpace*s.scale), true)
+			x, y = at.Min.X, at.Min.Y
+		}
 		xproto.ConfigureWindow(s.conn, s.id, xproto.ConfigWindowX|xproto.ConfigWindowY|xproto.ConfigWindowWidth|xproto.ConfigWindowHeight|xproto.ConfigWindowStackMode,
 			[]uint32{uint32(x), uint32(y), width, height, xproto.StackModeAbove})
 		return
@@ -297,6 +304,31 @@ func (s *x11Surface) place(center bool) {
 	}
 	s.words("WM_NORMAL_HINTS", "WM_SIZE_HINTS", hints...)
 	xproto.ConfigureWindow(s.conn, s.id, xproto.ConfigWindowWidth|xproto.ConfigWindowHeight, []uint32{width, height})
+}
+
+const noticeProperty = "_BASTION_NOTICE"
+
+// notices sucht sichtbare Meldungen mit diesem Namen, auch die anderer Prozesse. Sie hängen direkt am Bildschirm, weil kein
+// Fenstermanager sie einrahmt.
+func (s *x11Window) notices(name string) (found []image.Rectangle) {
+	tree, err := xproto.QueryTree(s.conn, s.screen.Root).Reply()
+	if err != nil {
+		return nil
+	}
+	property := s.atom(noticeProperty)
+	for _, id := range tree.Children {
+		r, err := xproto.GetProperty(s.conn, false, id, property, xproto.AtomString, 0, 16).Reply()
+		if err != nil || string(r.Value) != name {
+			continue
+		}
+		if a, err := xproto.GetWindowAttributes(s.conn, id).Reply(); err != nil || a.MapState != xproto.MapStateViewable {
+			continue
+		}
+		if g, err := xproto.GetGeometry(s.conn, xproto.Drawable(id)).Reply(); err == nil {
+			found = append(found, image.Rect(int(g.X), int(g.Y), int(g.X)+int(g.Width), int(g.Y)+int(g.Height)))
+		}
+	}
+	return
 }
 
 // workArea ist der Bildschirm mit der Maus, ersatzweise die ganze Fläche.

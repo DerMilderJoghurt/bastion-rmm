@@ -13,6 +13,8 @@ public sealed record InventorySyncDto(IReadOnlyDictionary<string, string> Sums, 
 public static class InventorySections
 {
     public const string Drives = "drives", Network = "network", Hardware = "hardware";
+    /// <summary>Nur für <see cref="InventoryDto.Incomplete"/>: Grunddaten samt <see cref="InventoryDto.Details"/> und der Virenschutz im Zustand.</summary>
+    public const string Details = "details", Security = "security";
 }
 
 /// <summary>Anlass eines Inventars.</summary>

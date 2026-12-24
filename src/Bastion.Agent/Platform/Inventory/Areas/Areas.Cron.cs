@@ -15,7 +15,7 @@ internal static partial class Areas
         foreach (var t in LinuxAutostart.ReadAsync(notes).GetAwaiter().GetResult().Select(i => i.Entry).Where(i => i.Type is "timer" or "crondir"))
             rows.Add(new(("title", t.Type == "timer" ? t.Command ?? t.Name : t.Command), ("when", t.Schedule), ("next", t.Next), ("account", t.User ?? "root"), ("state", t.Failed ? "Zuletzt fehlgeschlagen" : t.Enabled ? "An" : "Aus"), ("tone", t.Failed ? "bad" : t.Enabled ? "ok" : null),
                 ("source", t.Type == "timer" ? t.Name : t.Location), ("note", t.Description), ("id", t.Id), ("kind", t.Type), ("locked", t.Type == "timer" ? "Timer von systemd zeigt Bastion hier nur an. Schalten lassen sie sich unter „Autostart / Aufgaben“." : "Skripte aus diesem Ordner startet cron von selbst. Schalten lassen sie sich unter „Autostart / Aufgaben“.")));
-        foreach (var note in notes) SystemInventory.Notice?.Invoke("Cronjobs und Timer", note);
+        foreach (var note in notes) SystemInventory.Missing("Cronjobs und Timer", note);
         return rows;
     }
 

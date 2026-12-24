@@ -19,6 +19,9 @@ public static class SystemInventory
     /// <summary>Eine Angabe ließ sich nicht lesen, der Bereich kommt trotzdem (Name, Grund).</summary>
     internal static Action<string, string>? Notice { get; set; }
 
+    /// <summary>Wie <see cref="Notice"/>, und dem Bereich fehlt dadurch etwas: Der Server behält vorerst den vorigen Stand (ab 0.80.1).</summary>
+    internal static void Missing(string what, string why) { Gaps.Note(); Notice?.Invoke(what, why); }
+
     /// <summary>Ein Bereich ist noch nicht fertig, z. B. weil Ordner noch gezählt werden: Das nächste Inventar liest ihn wieder.</summary>
     internal static Action<string>? Again { get; set; }
 
@@ -31,11 +34,18 @@ public static class SystemInventory
         var wanted = string.IsNullOrEmpty(kind) ? AgentActions.SystemKinds : AgentActions.SystemKinds.Contains(kind) ? [kind] : [];
         if (wanted.Count == 0) return new(false, "Diesen Bereich kennt der Agent nicht.");
         var result = new Dictionary<string, JsonElement>();
+        var partial = new List<string>();
         string? error = null;
         foreach (var k in wanted)
-            try { if (Collect(k) is { } json) { result[k] = JsonDocument.Parse(json).RootElement; Fresh?.Invoke(k, json); } }
+            try
+            {
+                var (json, gap) = Gaps.Watch(() => Collect(k));
+                if (json is null) continue;
+                result[k] = JsonDocument.Parse(json).RootElement;
+                if (gap) partial.Add(k); else Fresh?.Invoke(k, json);
+            }
             catch (Exception ex) when (ex is not OutOfMemoryException) { error = ex.Message; }
-        return result.Count == 0 ? new(false, error ?? "Das gibt es auf diesem Gerät nicht.") : new(true, "", JsonSerializer.Serialize(result, JsonSerializerOptions.Web));
+        return result.Count == 0 ? new(false, error ?? "Das gibt es auf diesem Gerät nicht.") : new(true, "", JsonSerializer.Serialize(result, JsonSerializerOptions.Web), partial.Count > 0 ? partial : null);
     }
 
     /// <returns>JSON oder null, wenn es den Bereich auf diesem System nicht gibt.</returns>
@@ -139,6 +149,8 @@ internal static class Cups
     public static IReadOnlyList<PrinterDto>? Printers()
     {
         if (!File.Exists("/usr/bin/lpstat")) return null;
+        // Ohne laufenden Druckdienst nennt lpstat gar keine Drucker.
+        if (SystemTool.Run("/usr/bin/lpstat", "-r").Contains("not running", StringComparison.Ordinal)) Gaps.Note();
         var list = Parse(SystemTool.Run("/usr/bin/lpstat", "-p"), SystemTool.Run("/usr/bin/lpstat", "-v"), SystemTool.Run("/usr/bin/lpstat", "-d"));
         var jobs = SystemTool.Run("/usr/bin/lpstat", "-o").Split('\n').Select(l => l.Split(' ')[0]).Where(j => j.Contains('-')).GroupBy(j => j[..j.LastIndexOf('-')]).ToDictionary(g => g.Key, g => g.Count());
         return list.Select(p => With(p, SystemTool.Run("/usr/bin/lpoptions", "-p", p.Name)) with { Jobs = jobs.GetValueOrDefault(p.Name) }).ToList();
@@ -176,7 +188,7 @@ internal static class Cups
 
 internal static class SystemTool
 {
-    /// <summary>Ausgabe eines Programms in Englisch, leer bei Fehlern. Bricht nach 20 Sekunden ab.</summary>
+    /// <summary>Ausgabe eines Programms in Englisch, leer bei Fehlern. Bricht nach 20 Sekunden ab, dann fehlt dem Bereich etwas.</summary>
     public static string Run(string file, params string[] args)
     {
         if (!File.Exists(file)) return "";
@@ -184,10 +196,15 @@ internal static class SystemTool
         foreach (var a in args) psi.ArgumentList.Add(a);
         psi.Environment["LC_ALL"] = "C";
         using var p = Bastion.Agent.Actions.VerboseLog.Start(psi);
-        if (p is null) return "";
+        if (p is null) { Gaps.Note(); return ""; }
         var output = p.StandardOutput.ReadToEndAsync();
         _ = p.StandardError.ReadToEndAsync();
-        if (p.WaitForExit(20_000)) return output.GetAwaiter().GetResult();
+        if (p.WaitForExit(20_000))
+        {
+            if (Gaps.Killed(p.ExitCode)) Gaps.Note();
+            return output.GetAwaiter().GetResult();
+        }
+        Gaps.Note();
         try { p.Kill(true); } catch (InvalidOperationException) { }
         return "";
     }

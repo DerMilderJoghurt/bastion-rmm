@@ -17,6 +17,7 @@ public sealed record RegisterResponse(Guid AgentId, string AgentSecret);
 
 public sealed record HeartbeatDto(DateTimeOffset AgentTimeUtc, TimeSpan Uptime);
 
+/// <param name="Incomplete">Bereiche, bei denen das Gerät nicht alles beantwortet hat (ab Agent 0.80.1). Dafür behält der Server, was er schon weiß.</param>
 public sealed record InventoryDto(
     string Hostname,
     string OsPlatform,
@@ -41,7 +42,8 @@ public sealed record InventoryDto(
     IReadOnlyList<BitLockerVolumeDto>? BitLocker = null,
     BitLockerIssueDto? BitLockerIssue = null,
     InventorySyncDto? Sync = null,
-    IReadOnlyDictionary<string, string>? SnapshotErrors = null);
+    IReadOnlyDictionary<string, string>? SnapshotErrors = null,
+    IReadOnlyList<string>? Incomplete = null);
 
 /// <summary>Hardware-Reiter (ab 0.21.0): Firmware, Mainboard, Netzwerkadapter, Arbeitsspeicher, Monitore, Grafik.</summary>
 public sealed record HardwareDto(
@@ -241,7 +243,8 @@ public sealed record ToolOfferDto(string Name, string Version, string RuntimeIde
 public sealed record AgentActionRequest(string Kind, IReadOnlyDictionary<string, string> Args, string RequestedBy);
 
 /// <param name="Output">Optionaler Text, z. B. das Agent-Log.</param>
-public sealed record AgentActionResult(bool Ok, string Message, string? Output = null);
+/// <param name="Partial">Bereiche, bei denen etwas nicht geantwortet hat (ab Agent 0.80.1): anzeigen, aber nicht über den gespeicherten Stand schreiben.</param>
+public sealed record AgentActionResult(bool Ok, string Message, string? Output = null, IReadOnlyList<string>? Partial = null);
 
 /// <summary>Ergebnis eines Auftrags, den der Agent im Hintergrund ausgeführt hat (ab 0.46.0).</summary>
 public sealed record JobResultDto(string JobId, bool Ok, string Message);

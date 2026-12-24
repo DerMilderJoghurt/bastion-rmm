@@ -199,7 +199,7 @@ internal static partial class LinuxAutostart
             if (new FileInfo(file) is not { Exists: true, Length: < 1024 * 1024 }) return;
             text = File.ReadAllText(file);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { notes.Add($"{file}: {ex.Message}"); return; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Platform.Gaps.Note(); notes.Add($"{file}: {ex.Message}"); return; }
         var given = CronName(file, text);
         foreach (var job in CronTable.Parse(text, withUser: owner is null).DistinctBy(j => j.Line))
         {

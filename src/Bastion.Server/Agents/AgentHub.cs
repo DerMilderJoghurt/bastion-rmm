@@ -131,8 +131,14 @@ public sealed class AgentHub(
         // Nach einem Agent-Update meldet erst das vollständige Inventar, was der neue Agent anders ausliest.
         var agentUpdated = known?.AgentVersion != version || inventory.Sync is not null && InventorySync.Parse(known.InventorySumsJson).GetValueOrDefault(InventorySync.AgentMark) != version;
 
+        var gaps = InventoryGaps.Of(inventory, partial);
+        // Der gespeicherte Stand bleibt, wenn das Gerät nicht alles beantwortet hat und es schon einen gibt (ab 0.75.1).
+        async Task<bool> KeptAsync(string section) => gaps.Contains(section) && await InventoryGaps.HasAsync(db, id, section);
+
         await Part("Grunddaten", async () =>
         {
+            if (gaps.Contains(InventorySections.Details) && await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => new { a.OsDescription, a.CpuModel, a.TotalMemoryBytes }).FirstOrDefaultAsync() is { } was)
+                inventory = InventoryGaps.Fill(inventory, was.OsDescription, was.CpuModel, was.TotalMemoryBytes);
             var before = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => new { a.Hostname, a.SystemHostname, a.AgentVersion, a.SiteId }).FirstOrDefaultAsync();
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s
                 // Ein eigener Name bleibt stehen, dann merkt sich Bastion den Computernamen daneben.
@@ -159,6 +165,9 @@ public sealed class AgentHub(
 
         if (inventory.Details is { } d) await Part("Systemangaben", async () =>
         {
+            if (gaps.Contains(InventorySections.Details) && await db.Agents.AsNoTracking().Where(a => a.Id == id)
+                .Select(a => new SystemDetailsDto(a.Manufacturer, a.Model, a.SerialNumber, a.Domain, a.DeviceType, null, a.BootTimeUtc, a.OsBuild, a.OsDisplayVersion, a.TimeZone, a.IsLaptop, a.AdOu)).FirstOrDefaultAsync() is { } was)
+                d = InventoryGaps.Fill(d, was);
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s
                 .SetProperty(a => a.Manufacturer, ClipOrNull(d.Manufacturer, 128))
                 .SetProperty(a => a.Model, ClipOrNull(d.Model, 128))
@@ -177,7 +186,7 @@ public sealed class AgentHub(
                     .SetProperty(a => a.LastUser, ClipOrNull(d.LastUser, 255))
                     .SetProperty(a => a.LastUserSeenUtc, now));
         });
-        if (inventory.Drives is { } drives) await Part("Laufwerke", async () =>
+        if (inventory.Drives is { } drives && !await KeptAsync(InventorySections.Drives)) await Part("Laufwerke", async () =>
         {
             var list = drives.Take(32).Select(x => x with
             {
@@ -204,7 +213,7 @@ public sealed class AgentHub(
                 DeviceOverview.PublicIpOf(Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString()) ?? last?.PublicIp, now, default);
         });
 
-        if (inventory.Software is { } software) await Part("Software", async () =>
+        if (inventory.Software is { } software && !await KeptAsync(AgentActions.Software)) await Part("Software", async () =>
         {
             var json = SoftwareStore.Serialize(software);
             await SnapshotStore.SaveAsync(db, id, AgentActions.Software, json, DateTimeOffset.UtcNow, agentUpdated: agentUpdated);
@@ -216,14 +225,14 @@ public sealed class AgentHub(
             {
                 if (await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.SoftwareJson).FirstOrDefaultAsync() is { } json) vulnScans.InventoryChanged(id, inventory.OsDescription + inventory.OsVersion, json);
             });
-        if (inventory.Services is { } services) await Part("Dienste", async () =>
+        if (inventory.Services is { } services && !await KeptAsync(AgentActions.Services)) await Part("Dienste", async () =>
         {
             var json = SoftwareStore.Serialize(services);
             var at = DateTimeOffset.UtcNow;
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.ServicesJson, json).SetProperty(a => a.ServicesUtc, at));
         }, AgentActions.Services);
 
-        if (inventory.Users is { } localUsers) await Part("Benutzer", async () =>
+        if (inventory.Users is { } localUsers && !await KeptAsync(AgentActions.LocalUsers)) await Part("Benutzer", async () =>
         {
             await SnapshotStore.SaveAsync(db, id, AgentActions.LocalUsers, SoftwareStore.Serialize(localUsers), DateTimeOffset.UtcNow, agentUpdated: agentUpdated);
         }, AgentActions.LocalUsers);
@@ -237,6 +246,8 @@ public sealed class AgentHub(
 
         // Stand der übrigen Reiter (Hyper-V, Terminalserver, Docker, Proxmox, Updates; ab 0.46.0).
         foreach (var (kind, output) in (inventory.Snapshots ?? new Dictionary<string, string>()).Take(48))
+        {
+            if (await KeptAsync(kind)) continue;
             await Part(Clip(kind, 32), async () =>
             {
                 if (output is not { Length: <= SnapshotStore.MaxChars } || SnapshotStore.Normalize(kind, output) is not { } snapshot) return;
@@ -246,6 +257,7 @@ public sealed class AgentHub(
                 var before = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.HealthJson).FirstOrDefaultAsync();
                 await UpdateEvents.RecordAsync(db, id, inventory.OsPlatform, snapshot, HealthStore.Parse(before)?.OsUpdateList, now, retention.Limit(LogRetention.Updates, now));
             }, kind);
+        }
 
         if (!partial) await Part("Nicht gelesene Bereiche", () =>
         {
@@ -262,6 +274,7 @@ public sealed class AgentHub(
 
         if (inventory.Hardware is { } hardware) await Part("Hardware", async () =>
         {
+            if (gaps.Contains(InventorySections.Hardware)) hardware = InventoryGaps.Fill(hardware, await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.HardwareJson).FirstOrDefaultAsync());
             var json = SoftwareStore.Serialize(hardware);
             var at = DateTimeOffset.UtcNow;
             await DeviceChanges.ReplaceAsync(db, id, "hardware_json", () => db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.HardwareJson, json).SetProperty(a => a.HardwareUtc, at)),
@@ -272,9 +285,11 @@ public sealed class AgentHub(
         if (inventory.Health is { } health) await Part("Zustand", async () =>
         {
             health = office.Apply(extensions.Known(health));
-            var stored = health.AppUpdateList is not null && health.OsUpdates is not null ? null
+            var unsure = gaps.Contains(InventorySections.Security);
+            var stored = health.AppUpdateList is not null && health.OsUpdates is not null && !unsure ? null
                 : await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.HealthJson).FirstOrDefaultAsync();
             health = PendingUpdates.KeepLast(health, HealthStore.Parse(stored));
+            if (unsure && HealthStore.Parse(stored) is { } last) health = health with { Security = last.Security ?? health.Security, FailedServices = health.FailedServices ?? last.FailedServices };
             var json = HealthStore.Serialize(health with
             {
                 WindowsUpdate = ClipOrNull(health.WindowsUpdate, 32),

@@ -3,6 +3,21 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.75.1] - 2026-12-24
+
+Agent-Version: 0.80.1, Bastion Connect: 1.17.1.
+
+### Behoben
+- **Hersteller, Modell und Seriennummer waren nach dem Herunterfahren oder Starten eines PCs leer.** In diesen Momenten antwortet Windows auf manche Abfragen nicht, und Bastion hielt das für den neuen Stand. Jetzt bleibt stehen, was schon bekannt war, und der Agent fragt später noch einmal nach. Mit älteren Agents hilft das auch schon, aber nur bei diesen Angaben und den Laufwerken.
+- **Dasselbe Problem an weiteren Stellen**, unter Windows, Linux und macOS:
+  - Domäne, Organisationseinheit, Gerätetyp (ein Server konnte als Workstation erscheinen) und Notebook-Erkennung
+  - Laufwerke (SSD-Angabe, Partitionen ohne Buchstaben), Arbeitsspeicher, Monitore, Grafik, BIOS und Mainboard
+  - Software, zum Beispiel Programme eines Benutzers, der sich gerade an- oder abmeldet. Sie standen dann auch als „entfernt“ im Änderungsverlauf.
+  - Dienste unter Linux und macOS, Benutzer in Proxmox und wer in einer Domäne Administrator ist
+  - Virenschutz und die Bereiche im Reiter „System“, wenn nur ein Teil geantwortet hat
+- Was wirklich weg ist, verschwindet weiterhin, zum Beispiel deinstallierte Programme. Antwortet ein Bereich auch beim vierten Mal in Folge nicht vollständig, übernimmt Bastion, was da ist.
+- **Chat und Fernwartung überlappten sich**: Die Chat-Meldung und das Fenster „Fernwartung aktiv“ lagen in derselben Ecke. Jetzt stapeln sie sich, unter Windows, Linux und macOS.
+
 ## [0.75.0] - 2026-12-24
 
 Agent-Version: 0.80.0, Bastion Connect: 1.17.0 (beide unverändert). **Das neue Recht „Wartung und Sicherung“ ist nach dem Update nur im Vollzugriff enthalten.** Damit Bastion Updates selbst installieren kann, braucht es den Docker-Socket. In der `docker-compose.yml` stehen die zwei Stellen dafür, auskommentiert und mit Hinweis. Ohne ihn geht alles andere trotzdem.

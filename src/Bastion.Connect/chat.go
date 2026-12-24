@@ -502,6 +502,7 @@ type noticeWindow interface {
 	draw(p Pointer, scale float64, border bool) Picture
 	act(w *Window, button int)
 	atEdge() bool
+	name() (own, avoid string) // Name des Fensters und der Meldung, der es ausweicht
 }
 
 type chatToast struct {
@@ -515,6 +516,8 @@ type chatToast struct {
 }
 
 func (n *chatToast) atEdge() bool { return false }
+
+func (n *chatToast) name() (own, avoid string) { return chatNoticeName, remoteNoticeName }
 
 func (n *chatToast) t(german, english string) string {
 	if n.english {
@@ -661,14 +664,11 @@ func runChatNotice(lock bool) int {
 				return
 			}
 			n.mu.Lock()
-			changed := now != n.state && (lock || now.ID > 0)
-			if changed {
+			if lock || now.ID > 0 {
 				n.state = now
 			}
 			n.mu.Unlock()
-			if changed {
-				w.surface.wake()
-			}
+			w.surface.wake() // auch ohne neuen Text: Die Meldung zur Fernwartung kann gekommen, gegangen oder eingeklappt sein.
 		}
 	})
 	return 0

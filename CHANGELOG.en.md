@@ -3,6 +3,21 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.75.1] - 2026-12-24
+
+Agent version: 0.80.1, Bastion Connect: 1.17.1.
+
+### Fixed
+- **Manufacturer, model and serial number were empty after a PC was shut down or started.** At those moments Windows does not answer some queries, and Bastion took that for the new state. What was already known now stays, and the agent asks again later. This already helps with older agents, but only for these details and the drives.
+- **The same problem in other places**, on Windows, Linux and macOS:
+  - Domain, organizational unit, device type (a server could show up as a workstation) and laptop detection
+  - Drives (SSD flag, partitions without a letter), memory, monitors, graphics, BIOS and mainboard
+  - Software, for example programs of a user who is just signing in or out. They were then also listed as “removed” in the change history.
+  - Services on Linux and macOS, users in Proxmox and who is an administrator in a domain
+  - Antivirus and the areas in the “System” tab when only part of them answered
+- What is really gone still disappears, for example uninstalled programs. If an area does not answer completely for the fourth time in a row, Bastion takes what is there.
+- **Chat and remote control overlapped**: the chat notification and the “Remote control active” window used the same corner. They now stack, on Windows, Linux and macOS.
+
 ## [0.75.0] - 2026-12-24
 
 Agent version: 0.80.0, Bastion Connect: 1.17.0 (both unchanged). **After the update, the new permission “Maintenance and backup” is only included in full access.** Bastion needs the Docker socket to install updates itself. `docker-compose.yml` contains the two places for it, commented out and with a note. Everything else works without it.

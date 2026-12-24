@@ -36,8 +36,9 @@ public static class SnapStore
     public static async Task<List<SoftwareDto>> ListAsync()
     {
         if (!Installed) return [];
-        try { return await GetAsync("/v2/snaps", TimeSpan.FromSeconds(20)) is { } list ? ParseList(list) : []; }
-        catch (Exception ex) when (Failed(ex)) { return []; }
+        try { return await GetAsync("/v2/snaps", TimeSpan.FromSeconds(20)) is { } list ? ParseList(list) : Missing(); }
+        catch (Exception ex) when (Failed(ex)) { return Missing(); }
+        static List<SoftwareDto> Missing() { Platform.Gaps.Note(); return []; }
     }
 
     public static async Task<(List<AppVersionDto> Hits, string? Error)> SearchAsync(string q)

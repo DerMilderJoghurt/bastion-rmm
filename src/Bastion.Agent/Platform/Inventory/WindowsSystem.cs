@@ -35,7 +35,7 @@ internal static class WindowsSystem
         try { return Query(scope, wql, map); }
         catch (InvalidOperationException ex)
         {
-            if (ex.InnerException is not ManagementException { ErrorCode: ManagementStatus.InvalidNamespace or ManagementStatus.InvalidClass or ManagementStatus.NotFound }) SystemInventory.Notice?.Invoke(what, ex.Message);
+            if (ex.InnerException is not ManagementException { ErrorCode: ManagementStatus.InvalidNamespace or ManagementStatus.InvalidClass or ManagementStatus.NotFound }) SystemInventory.Missing(what, ex.Message);
             return [];
         }
     }
@@ -247,7 +247,7 @@ internal static class WindowsSystem
             }
             catch (Exception ex) when (ex is EventLogException or UnauthorizedAccessException) { failed.Add(ex); }
         if (failed.Count == 2) throw new InvalidOperationException($"Das Ereignisprotokoll lässt sich nicht lesen: {failed[0].Message}", failed[0]);
-        if (failed.Count == 1) SystemInventory.Notice?.Invoke("Ereignisprotokoll", failed[0].Message);
+        if (failed.Count == 1) SystemInventory.Missing("Ereignisprotokoll", failed[0].Message);
         return list;
     }
 }

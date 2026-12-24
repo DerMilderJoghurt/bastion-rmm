@@ -23,6 +23,7 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
     {
         if (fresh) _slow.Clear();
         var result = CollectAll();
+        if (result.Incomplete is { } gaps) logger.LogInformation("Inventar unvollständig, nicht alles hat geantwortet: {Areas}", string.Join(", ", gaps));
         // Wiederherstellungsschlüssel bleiben nicht im Speicher und erreichen nie das Agent-Fenster.
         (Last, LastUtc) = (result with { BitLocker = null }, DateTimeOffset.UtcNow);
         return result;
@@ -34,14 +35,38 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
     /// </summary>
     public InventoryDto Quick(bool software = false, CancellationToken stop = default)
     {
-        var result = Basics() with
+        var gaps = new List<string>();
+        T Part<T>(string section, Func<T> query)
         {
-            Drives = Safe<IReadOnlyList<DriveDto>?>(DriveCollector.Collect, null, "Laufwerke"),
+            var (value, gap) = Gaps.Watch(query);
+            if (gap) gaps.Add(section);
+            return value;
+        }
+        var result = Part(InventorySections.Details, Basics) with
+        {
+            Drives = Part(InventorySections.Drives, () => Safe<IReadOnlyList<DriveDto>?>(DriveCollector.Collect, null, "Laufwerke")),
             Network = Safe<IReadOnlyList<NetworkAdapterDto>?>(NetworkCollector.Collect, null, "Netzwerkkarten"),
         };
-        if (software && !stop.IsCancellationRequested) result = result with { Software = Safe(Bastion.Agent.Actions.SoftwareActions.Collect, null, "Software") };
-        if (software && !stop.IsCancellationRequested) result = result with { Users = Safe(Bastion.Agent.Actions.LocalUserActions.Collect, null, "Benutzer") };
-        return result;
+        if (software && !stop.IsCancellationRequested) result = result with { Software = Part(AgentActions.Software, () => Safe(Bastion.Agent.Actions.SoftwareActions.Collect, null, "Software")) };
+        if (software && !stop.IsCancellationRequested) result = result with { Users = Part(AgentActions.LocalUsers, () => Safe(Bastion.Agent.Actions.LocalUserActions.Collect, null, "Benutzer")) };
+        return result with { Incomplete = gaps.Count > 0 ? gaps : null };
+    }
+
+    /// <summary>So oft hintereinander gilt ein Bereich als vorübergehend unvollständig. Danach ist es auf diesem Gerät eben so, und der Server nimmt, was da ist.</summary>
+    internal const int MaxGaps = 3;
+    private readonly Dictionary<string, int> _gaps = [];
+
+    /// <summary>Zuletzt hat etwas nicht geantwortet, was sonst antwortet (ab 0.80.1): bald noch einmal sammeln statt erst zur gewohnten Zeit.</summary>
+    public bool Unfinished { get; private set; }
+
+    /// <summary>Welche Bereiche der Server nicht für bare Münze nehmen soll. Angaben und Hardware setzt er Feld für Feld zusammen, dort gilt es immer.</summary>
+    /// <param name="found">Bereiche mit Lücken aus diesem Lauf.</param>
+    internal List<string> Doubtful(IReadOnlyCollection<string> found)
+    {
+        foreach (var done in _gaps.Keys.Where(k => !found.Contains(k)).ToList()) _gaps.Remove(done);
+        foreach (var section in found) _gaps[section] = _gaps.GetValueOrDefault(section) + 1;
+        Unfinished = _gaps.Values.Any(n => n <= MaxGaps);
+        return found.Where(s => _gaps[s] <= MaxGaps || s is InventorySections.Details or InventorySections.Hardware).ToList();
     }
 
     /// <summary>Prüfsumme je Bereich, siehe <see cref="InventorySyncDto"/>. Zustand und BitLocker kommen immer, der Server rechnet sie bei jedem Inventar neu ein.</summary>
@@ -93,15 +118,22 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
         log?.Resolve(nameof(InventoryCollector));
         var bitLocker = Safe<(IReadOnlyList<BitLockerVolumeDto>? Volumes, BitLockerIssueDto? Issue)>(BitLockerCollector.Collect, default, "BitLocker");
         if (bitLocker.Issue is { Kind: BitLockerIssueDto.Error } issue) logger.LogWarning("BitLocker nicht ausgelesen: {Message}", issue.Text);
-        var snapshots = Safe<(IReadOnlyDictionary<string, string>? Found, IReadOnlyDictionary<string, string>? Failed)>(() => Snapshots(), default);
-        var result = Basics() with
+        var gaps = new HashSet<string>();
+        T Part<T>(string section, Func<T> query)
         {
-            Drives = Safe<IReadOnlyList<DriveDto>?>(DriveCollector.Collect, null, "Laufwerke"),
+            var (value, gap) = Gaps.Watch(query);
+            if (gap) gaps.Add(section);
+            return value;
+        }
+        var snapshots = Safe<(IReadOnlyDictionary<string, string>? Found, IReadOnlyDictionary<string, string>? Failed)>(() => Snapshots(gaps), default);
+        var result = Part(InventorySections.Details, Basics) with
+        {
+            Drives = Part(InventorySections.Drives, () => Safe<IReadOnlyList<DriveDto>?>(DriveCollector.Collect, null, "Laufwerke")),
             Network = Safe<IReadOnlyList<NetworkAdapterDto>?>(NetworkCollector.Collect, null, "Netzwerkkarten"),
-            Software = Safe(Bastion.Agent.Actions.SoftwareActions.Collect, null, "Software"),
-            Services = Safe(Bastion.Agent.Actions.ServiceActions.Collect, null, "Dienste"),
-            Hardware = Safe(HardwareCollector.Collect, null, "Hardware"),
-            Users = Safe(Bastion.Agent.Actions.LocalUserActions.Collect, null, "Benutzer"),
+            Software = Part(AgentActions.Software, () => Safe(Bastion.Agent.Actions.SoftwareActions.Collect, null, "Software")),
+            Services = Part(AgentActions.Services, () => Safe(Bastion.Agent.Actions.ServiceActions.Collect, null, "Dienste")),
+            Hardware = Part(InventorySections.Hardware, () => Safe(HardwareCollector.Collect, null, "Hardware")),
+            Users = Part(AgentActions.LocalUsers, () => Safe(Bastion.Agent.Actions.LocalUserActions.Collect, null, "Benutzer")),
             Roles = Safe(Bastion.Agent.Actions.RolesActions.Collect, null, "Rollen"),
             Snapshots = snapshots.Found,
             SnapshotErrors = snapshots.Failed,
@@ -109,11 +141,12 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             BitLockerIssue = bitLocker.Issue,
         };
         // Zuletzt, damit der Zustand auch Fehler aus diesem Lauf enthält.
-        return result with { Health = Safe<AgentHealthDto?>(() => Health(result.Services), null, "Zustand") };
+        result = result with { Health = Part(InventorySections.Security, () => Safe<AgentHealthDto?>(() => Health(result.Services), null, "Zustand")) };
+        return result with { Incomplete = Doubtful(gaps) is { Count: > 0 } doubtful ? doubtful : null };
     }
 
     /// <summary>Stand der Reiter, die es nur auf manchen Geräten gibt (ab 0.46.0), damit der Server sie auch offline zeigen kann.</summary>
-    private (IReadOnlyDictionary<string, string> Found, IReadOnlyDictionary<string, string> Failed) Snapshots()
+    private (IReadOnlyDictionary<string, string> Found, IReadOnlyDictionary<string, string> Failed) Snapshots(HashSet<string> gaps)
     {
         Platform.Inventory.SystemInventory.Again = kind => _again[kind] = true;
         Platform.Inventory.SystemInventory.Fresh = (kind, json) => { if (_slow.ContainsKey(kind)) _slow[kind] = (DateTime.UtcNow, new(true, "", json)); };
@@ -125,7 +158,11 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             if (present != true) return;
             var name = AgentActions.SystemTitle(kind) ?? kind.Split('.')[0];
             AgentActionResult? r = null;
-            try { r = query(); }
+            try
+            {
+                (r, var gap) = Gaps.Watch(query);
+                if (gap) gaps.Add(kind);
+            }
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "{Name} nicht abgefragt", name);
@@ -164,6 +201,7 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
                     if (clock.Elapsed > MaxDetailTime) { logger.LogDebug("{Kind}: nach {Seconds:0} s bei {Count} Einträgen aufgehört", kind, clock.Elapsed.TotalSeconds, all.Count); break; }
                     var (id, args) = entry(item);
                     if (Safe(() => query(args).GetAwaiter().GetResult(), null, kind.Split('.')[0]) is { Ok: true, Output: { Length: > 0 } output }) all[id] = JsonDocument.Parse(output).RootElement;
+                    else Gaps.Note();
                 }
                 return new(true, "", JsonSerializer.Serialize(all, JsonSerializerOptions.Web));
             }));
@@ -184,7 +222,7 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
         if (hours > 0 && _slow.TryGetValue(kind, out var known) && DateTime.UtcNow - known.At < TimeSpan.FromHours(hours) - TimeSpan.FromMinutes(5)) return known.Result;
         _again.TryRemove(kind, out _);
         var result = query();
-        if (hours > 0 && !_again.ContainsKey(kind)) _slow[kind] = (DateTime.UtcNow, result);
+        if (hours > 0 && !_again.ContainsKey(kind) && !Gaps.Noted) _slow[kind] = (DateTime.UtcNow, result);
         return result;
     }
 

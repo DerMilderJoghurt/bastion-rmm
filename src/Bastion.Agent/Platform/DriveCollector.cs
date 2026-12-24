@@ -16,8 +16,14 @@ public static class DriveCollector
         if (OperatingSystem.IsWindows())
         {
             // Speicherverwaltung zeigt auch Partitionen ohne Buchstaben und SSDs. Fehlt sie (ältere Systeme): DriveInfo.
-            try { if (WindowsVolumes.Collect() is { } volumes) return volumes; }
-            catch (Exception ex) when (ex is ManagementException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException) { }
+            // Antwortet sie nur gerade nicht, fehlen in der einfachen Liste SSDs und Partitionen ohne Buchstaben.
+            try
+            {
+                if (WindowsVolumes.Collect() is { } volumes) return volumes;
+                Gaps.Note();
+            }
+            catch (ManagementException ex) when (ex.ErrorCode is ManagementStatus.InvalidNamespace or ManagementStatus.InvalidClass) { }
+            catch (Exception ex) when (ex is ManagementException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException) { Gaps.Note(); }
         }
         var system = SystemRoot();
         var result = new List<DriveDto>();

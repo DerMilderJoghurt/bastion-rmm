@@ -51,12 +51,15 @@ public static class SoftwareActions
             // Nicht angemeldete Benutzer: ihr Zweig ist nicht geladen. NTUSER.DAT kurz einhängen, lesen, wieder aushängen.
             var loaded = users.GetSubKeyNames().ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var (sid, file) in OfflineProfiles(loaded))
-                UserHives.Mounted(sid, file, users, hive =>
+            {
+                // Meldet sich der Benutzer gerade an oder ab, fehlen seine Programme nur in diesem Moment.
+                if (!UserHives.Mounted(sid, file, users, hive =>
                 {
                     using var root = hive(false);
                     Read(root, UninstallKey, "HKU:" + sid, false, "user", UserName(sid), list);
                     return true;
-                });
+                }).Done) Platform.Gaps.Note();
+            }
         }
         // Gleiche Anwendung aus 32- und 64-Bit-Zweig nur einmal.
         return list.GroupBy(s => (s.Name, s.Version, s.Scope, s.User)).Select(g => g.First())
@@ -304,7 +307,8 @@ public static class SoftwareActions
         {
             using var p = VerboseLog.Start(new ProcessStartInfo(file, args) { RedirectStandardOutput = true, RedirectStandardError = true })!;
             var output = p.StandardOutput.ReadToEnd();
-            p.WaitForExit(30_000);
+            // Die Ausgabe kann halb sein. Nur wenn es das Programm nicht gibt, fehlt auch nichts.
+            if (!p.WaitForExit(30_000) || p.ExitCode != 0) Platform.Gaps.Note();
             return output;
         }
         catch (System.ComponentModel.Win32Exception) { return ""; }

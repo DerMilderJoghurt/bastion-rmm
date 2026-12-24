@@ -34,7 +34,8 @@ public sealed partial class DetailsModel
             if (!live.Ok) return new JsonResult(new { ok = false, message = live.Message, online });
             string? part;
             try { part = JsonNode.Parse(live.Output ?? "{}")?[kind]?.ToJsonString(); } catch (JsonException) { part = null; }
-            if (await StoreAsync(agent, kind, part, ct) is not { } json) return new JsonResult(new { ok = false, message = "Antwort des Geräts unlesbar.", online });
+            var keep = live.Partial?.Contains(kind) == true && await InventoryGaps.HasAsync(db, agent.Id, kind);
+            if ((keep ? SnapshotStore.Normalize(kind, part) : await StoreAsync(agent, kind, part, ct)) is not { } json) return new JsonResult(new { ok = false, message = "Antwort des Geräts unlesbar.", online });
             areas[kind] = Area(AreaRows.Short(kind, json), DateTimeOffset.UtcNow, live: true);
         }
         else foreach (var row in await db.AgentSnapshots.AsNoTracking().Where(s => s.AgentId == agent.Id && kinds.Contains(s.Kind)).ToListAsync(ct)) areas[row.Kind] = Area(AreaRows.Short(row.Kind, row.DataJson), row.AtUtc, live: false);
