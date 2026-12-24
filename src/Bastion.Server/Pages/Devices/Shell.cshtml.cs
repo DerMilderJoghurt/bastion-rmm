@@ -17,6 +17,7 @@ public sealed class ShellModel(
     UserAccess userAccess,
     AgentConnectionTracker tracker,
     IHubContext<AgentHub, IAgentHubClient> hub,
+    RemoteGate gate,
     AuditLog audit) : PageModel
 {
     public AgentEntity Device { get; private set; } = new();
@@ -37,8 +38,9 @@ public sealed class ShellModel(
         if (agent is null) return (null, NotFound());
         var access = await userAccess.GetAsync(ct);
         if (!access.Has(Permissions.DevicesView, agent.Site?.CustomerId)) return (null, NotFound());
-        if (!access.Has(container ? Permissions.ProxmoxConsole : Permissions.RemoteShell, agent.Site?.CustomerId)) return (null, Forbid());
-        return (agent, null);
+        var permission = container ? Permissions.ProxmoxConsole : Permissions.RemoteShell;
+        if (!access.Has(permission, agent.Site?.CustomerId)) return (null, Forbid());
+        return await gate.RefuseAsync(this, agent, permission, ct) is { } locked ? (null, locked) : (agent, null);
     }
 
     /// <summary>Windows: als angemeldeter Benutzer dieser Sitzung statt als SYSTEM.</summary>

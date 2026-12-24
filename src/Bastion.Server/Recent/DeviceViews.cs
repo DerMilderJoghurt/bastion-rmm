@@ -103,6 +103,7 @@ public static class DeviceViews
 
         // Vorlagen des Activity Feeds und der Benutzerliste (ab 0.46.0): save, delete.
         MapViews(app, "/api/me/audit-views", Permissions.AuditView, u => u.AuditViewsJson, (u, json) => u.AuditViewsJson = json);
+        MapViews(app, "/api/me/work-views", Permissions.AuditView, u => u.WorkViewsJson, (u, json) => u.WorkViewsJson = json);
         MapViews(app, "/api/me/user-views", Permissions.UsersView, u => u.UserViewsJson, (u, json) => u.UserViewsJson = json);
         return app;
     }

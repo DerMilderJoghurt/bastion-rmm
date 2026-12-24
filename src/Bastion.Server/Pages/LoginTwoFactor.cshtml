@@ -6,8 +6,8 @@
 
 <div class="login">
     <div class="login-brand">
-        <img src="~/img/logo.svg" alt="" width="32" height="32" />
-        <strong>Bastion RMM</strong>
+        <partial name="_BrandLogo" model="32" />
+        <strong>@Brand.Name</strong>
     </div>
     <h1>Anmeldung bestätigen</h1>
     @if (Model.Error is not null)

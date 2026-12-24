@@ -124,19 +124,20 @@ internal static class UnixLinks
     /// <summary>Eintrag „Bastion Agent“ im Startmenü (ab 0.61.0).</summary>
     /// <param name="program">null = das Fenster ist ausgeschaltet, der Eintrag verschwindet.</param>
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]
-    public static async Task OfferPanelAsync(string? program)
+    public static async Task OfferPanelAsync(string? program, string? name = null)
     {
         if (program is null) { File.Delete(PanelFile); return; }
-        var entry = PanelEntry(program);
+        var entry = PanelEntry(program, name);
         if (File.Exists(PanelFile) && await File.ReadAllTextAsync(PanelFile) == entry) return;
         Directory.CreateDirectory(Path.GetDirectoryName(PanelFile)!);
         await File.WriteAllTextAsync(PanelFile, entry);
     }
 
-    internal static string PanelEntry(string program) => $"""
+    /// <param name="name">Eigener Name aus dem Branding (ab Agent 0.77.0), leer = „Bastion Agent“.</param>
+    internal static string PanelEntry(string program, string? name = null) => $"""
         [Desktop Entry]
         Type=Application
-        Name=Bastion Agent
+        Name={EntryName(name)}
         Comment=Dieser Computer in Bastion: Hardware, Software, Updates und Fernwartung
         Comment[en]=This computer in Bastion: hardware, software, updates and remote support
         Exec="{program}" panel
@@ -147,6 +148,9 @@ internal static class UnixLinks
         StartupWMClass=bastion-agent
 
         """.ReplaceLineEndings("\n");
+
+    private static string EntryName(string? name)
+        => new string([.. (name ?? "").Where(c => c >= ' ')]).Trim() is { Length: > 0 } own ? own.Replace("\\", "\\\\") : Interface.PanelShortcuts.DefaultName;
 
     /// <summary>macOS öffnet Links nur mit Programmen, die als Paket im Programme-Ordner liegen.</summary>
     private static async Task RegisterMacAsync(string program)
@@ -176,6 +180,7 @@ internal static class UnixLinks
     {
         if (File.Exists(DesktopFile)) RemoveDesktopFileAsync().GetAwaiter().GetResult();
         File.Delete(PanelFile);
+        Interface.PanelShortcuts.Remove();
         if (OperatingSystem.IsMacOS() && File.Exists(MacMarker) && !File.Exists(MacSettings)) Directory.Delete(MacApp, true);
     }
 

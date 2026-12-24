@@ -6,7 +6,8 @@ using Microsoft.AspNetCore.SignalR.Client;
 namespace Bastion.Agent.Interface;
 
 /// <summary>Antwort an das Fenster für Frage und Meldung (<c>bastion-connect remote</c>), siehe src/Bastion.Connect/remote.go.</summary>
-public sealed record RemoteWindowState(RemoteQuestion? Ask, IReadOnlyList<RemoteVisit> Visits, string Company, string Color, string LogoId);
+/// <param name="ShowDuration">Am Ende zeigen, wie lange es gedauert hat.</param>
+public sealed record RemoteWindowState(RemoteQuestion? Ask, IReadOnlyList<RemoteVisit> Visits, string Company, string Color, string LogoId, bool ShowDuration = false);
 /// <param name="Left">Restzeit in Millisekunden.</param>
 public sealed record RemoteQuestion(Guid Id, string User, bool ViewOnly, int Left, int Total, bool Connect);
 public sealed record RemoteVisit(Guid Id, string User, DateTimeOffset Since, bool ViewOnly);
@@ -170,7 +171,7 @@ public sealed class RemoteVisitors(ActiveRemoteSessions active, Bastion.Agent.Ch
         var rules = pending?.Rules ?? visits.LastOrDefault()?.Rules;
         return new(pending is null ? null : new(pending.Entry.Id, pending.Entry.User, pending.Entry.ViewOnly, Math.Max(0, (int)(pending.Until - _clock.GetUtcNow()).TotalMilliseconds), Math.Clamp(pending.Rules.Seconds, 5, 600) * 1000, pending.Rules.ConnectAfter),
             visits.Select(e => new RemoteVisit(e.Id, e.User, e.Since, e.ViewOnly)).ToList(), rules?.Company ?? "", rules?.Color ?? "",
-            rules?.Logo is { Length: > 0 } logo ? Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(logo)))[..16] : "");
+            rules?.Logo is { Length: > 0 } logo ? Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(logo)))[..16] : "", visits.Any(e => e.Rules?.ShowDuration == true));
     }
 
     /// <summary>Das Fenster hat sich beendet; die nächste Frage braucht sofort ein neues.</summary>

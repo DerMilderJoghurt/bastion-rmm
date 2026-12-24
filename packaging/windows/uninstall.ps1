@@ -103,6 +103,10 @@ function Remove-BastionAgent([switch] $Quiet) {
         else { $links.Close(); $machine.DeleteSubKeyTree('SOFTWARE\Classes\bastion-connect', $false) }
     }
 
+    # ---- Verknüpfungen auf dem Desktop und im Startmenü, nur die vom Agent angelegten ----
+    $shortcuts = Get-Content -LiteralPath (Join-Path $program 'tools\connect\shortcuts.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($file in $shortcuts.files) { if ($file -like '*.lnk') { Remove-Item -LiteralPath $file -Force } }
+
     # ---- Dateien ----
     $profiles = @(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' | ForEach-Object { $_.GetValue('ProfileImagePath') } | Where-Object { $_ })
     foreach ($temp in @("$env:windir\Temp", "$env:windir\SystemTemp", $env:TEMP) + @($profiles | ForEach-Object { "$_\AppData\Local\Temp" }) | Select-Object -Unique) {

@@ -21,6 +21,9 @@ type AgentState struct {
 	LogoID           string     `json:"logoId"`
 	Version          string     `json:"version"`
 	Host             string     `json:"host"`
+	Title            string     `json:"title"` // Branding, leer = Bastion
+	Subtitle         string     `json:"subtitle"`
+	IconID           string     `json:"iconId"`
 	Online           bool       `json:"online"`
 	Inventory        *time.Time `json:"inventory"`
 	InventoryRunning bool       `json:"inventoryRunning"`

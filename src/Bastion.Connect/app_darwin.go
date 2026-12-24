@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"image"
 	"image/png"
 	"os"
 	"os/exec"
@@ -34,6 +35,8 @@ type macApp struct {
 	panelOffered bool // geschützt durch mu
 	program      os.FileInfo
 	only         bool // eigenes Fenster nur mit dem Chat, ohne Symbol in der Menüleiste
+	darkBar      bool // Menüleiste, zu der das Symbol passt
+	branded      bool // zeigt das Symbol der Firma, falls es eins gibt
 }
 
 var app *macApp
@@ -191,11 +194,32 @@ type nsSize struct{ Width, Height float64 }
 
 func (a *macApp) addItem() {
 	a.item = objc.Send[objc.ID](class("NSStatusBar").Send(sel("systemStatusBar")), sel("statusItemWithLength:"), float64(-1)).Send(sel("retain"))
+	a.setIcon(nil)
+}
+
+// showIcon zeigt das Symbol der Firma, passend zur Menüleiste. Die färbt sich nach dem Hintergrundbild, nicht nach den Fenstern.
+func (a *macApp) showIcon(changed bool) {
+	if a.only || a.item == 0 {
+		return
+	}
+	look := goString(a.item.Send(sel("button")).Send(sel("effectiveAppearance")).Send(sel("name")))
+	if dark := strings.Contains(look, "Dark"); changed || dark != a.darkBar || a.branded != a.panel.offered {
+		a.darkBar, a.branded = dark, a.panel.offered
+		if a.panel.offered {
+			a.setIcon(a.panel.icon(dark))
+		} else {
+			a.setIcon(nil) // nur noch VPNs vom PC des Technikers
+		}
+	}
+}
+
+// setIcon: nil = das Logo von Bastion.
+func (a *macApp) setIcon(picture image.Image) {
 	var data bytes.Buffer
-	_ = png.Encode(&data, logoImage(36))
+	_ = png.Encode(&data, iconImage(picture, 36))
 	raw := data.Bytes()
 	bytesObject := class("NSData").Send(sel("dataWithBytes:length:"), &raw[0], len(raw))
-	icon := class("NSImage").Send(sel("alloc")).Send(sel("initWithData:"), bytesObject)
+	icon := class("NSImage").Send(sel("alloc")).Send(sel("initWithData:"), bytesObject).Send(sel("autorelease"))
 	objc.Send[objc.ID](icon, sel("setSize:"), nsSize{18, 18})
 	a.item.Send(sel("button")).Send(sel("setImage:"), icon)
 }

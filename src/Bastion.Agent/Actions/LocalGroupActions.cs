@@ -26,8 +26,20 @@ public sealed class LocalGroupActions(AdminAccountKeeper keeper, ILogger<LocalGr
 
     public async Task<AgentActionResult> RunAsync(IReadOnlyDictionary<string, string> args)
     {
+        var member = args.GetValueOrDefault("op") == "member";
+        if (member && (args.GetValueOrDefault("group") is not { Length: > 0 and <= 300 } || args.GetValueOrDefault("sid") is not { Length: > 0 and <= 300 } && args.GetValueOrDefault("name") is not { Length: > 0 and <= 300 }))
+            return new(false, "Gruppe oder Konto fehlt.");
         if (!OperatingSystem.IsWindows())
         {
+            if (member)
+            {
+                try
+                {
+                    var failed = await Task.Run(() => UnixGroups.Change(args["group"], args.GetValueOrDefault("sid") is { Length: > 5 } user ? user[5..] : args["name"], args.GetValueOrDefault("add") == "1"));
+                    return failed is null ? Reply(new(GroupStates.Ok, await Task.Run(UnixGroups.Read))) : new(false, failed);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(false, ex.Message); }
+            }
             if (args.GetValueOrDefault("op") != "read") return Reply(new(GroupStates.Unsupported, Message: "Festlegen lassen sich lokale Gruppen nur unter Windows."));
             try { return Reply(new(GroupStates.Ok, await Task.Run(UnixGroups.Read))); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Reply(new(GroupStates.Failed, Message: ex.Message)); }
@@ -40,14 +52,43 @@ public sealed class LocalGroupActions(AdminAccountKeeper keeper, ILogger<LocalGr
             catch (JsonException) { }
             if (order?.Wishes is null || order.Wishes.Any(w => w.Group is not (GroupPolicy.Admins or GroupPolicy.Users) || w.Allowed is null)) return new(false, "Ungültige Regel für lokale Gruppen.");
         }
-        else if (op != "read") return new(false, "Unbekannte Aktion.");
+        else if (op != "read" && !member) return new(false, "Unbekannte Aktion.");
         var store = new WindowsGroups();
         await _gate.WaitAsync();
         // Nicht mitten in einem Wechsel des Admin-Kontos, das legt der Agent vielleicht gerade erst an.
         await keeper.Gate.WaitAsync();
-        try { return Reply(await Task.Run(() => Run(store, order, op == "apply", keeper.Load()?.Identity))); }
+        try
+        {
+            if (!member) return Reply(await Task.Run(() => Run(store, order, op == "apply", keeper.Load()?.Identity)));
+            var (error, reply) = await Task.Run(() => ChangeMember(store, args["group"], new(args.GetValueOrDefault("name") ?? "", args.GetValueOrDefault("sid") is { Length: > 0 } sid ? sid : null), args.GetValueOrDefault("add") == "1", keeper.Load()?.Identity));
+            return error is null ? Reply(reply!) : new(false, error);
+        }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException) { return Reply(new(GroupStates.Failed, Message: ex.Message)); }
         finally { keeper.Gate.Release(); _gate.Release(); }
+    }
+
+    /// <summary>Ein einzelnes Mitglied aufnehmen oder entfernen (ab Agent 0.77.0), in jeder Gruppe und ohne Regel.</summary>
+    internal (string? Error, GroupReply? Reply) ChangeMember(IGroupStore store, string sid, GroupEntry entry, bool add, string? managedSid)
+    {
+        if (store.DomainController) return ("Ein Domänencontroller hat keine lokalen Gruppen.", null);
+        if (store.Read().FirstOrDefault(g => g.Sid == sid) is not { } group) return ("Diese Gruppe gibt es auf dem Gerät nicht mehr.", null);
+        string target;
+        if (add)
+        {
+            if (store.Resolve(entry) is not { } found) return ($"„{entry.Name}“ gibt es auf dem Gerät nicht.", null);
+            if (sid == GroupPolicy.Admins && GroupPolicy.IsEveryone(found.Sid)) return ("In dieser Gruppe steckt jeder. Damit wären alle Benutzer Administrator.", null);
+            target = found.Sid;
+        }
+        else
+        {
+            // Schon weg: dann ist es ja so, wie es sein soll.
+            if (group.Members.FirstOrDefault(m => GroupPolicy.Matches(entry, m)) is not { } old) return (null, new(GroupStates.Ok, store.Read()));
+            if (GroupPolicy.Stays(group, old, managedSid) is { } why) return (why, null);
+            target = old.Sid;
+        }
+        if (store.Change(sid, target, add) is { } error) return (error, null);
+        logger.LogInformation("Lokale Gruppe {Group}: {Member} {What}", group.Name, entry.Name.Length > 0 ? entry.Name : target, add ? "aufgenommen" : "entfernt");
+        return (null, new(GroupStates.Ok, store.Read()));
     }
 
     internal GroupReply Run(IGroupStore store, GroupOrder? order, bool apply, string? managedSid)
@@ -225,12 +266,33 @@ public sealed class LocalGroupActions(AdminAccountKeeper keeper, ILogger<LocalGr
     }
 }
 
-/// <summary>Lokale Gruppen unter Linux und Mac, nur lesend (ab 0.76.0).</summary>
+/// <summary>Lokale Gruppen unter Linux und Mac (ab 0.76.0), ab 0.77.0 lassen sich Mitglieder ändern.</summary>
 internal static class UnixGroups
 {
     public static IReadOnlyList<LocalGroupDto> Read() => OperatingSystem.IsMacOS()
         ? Mac(Platform.HardwareCollector.Run("dscacheutil", "-q", "group") ?? throw new IOException("Die Gruppen lassen sich nicht lesen."), Platform.HardwareCollector.Run("dscacheutil", "-q", "user") ?? "")
         : Linux(File.ReadAllText("/etc/group"), File.ReadAllText("/etc/passwd"));
+
+    /// <returns>null = erledigt, sonst warum nicht.</returns>
+    public static string? Change(string id, string user, bool add)
+    {
+        var mac = OperatingSystem.IsMacOS();
+        if (Read().FirstOrDefault(g => g.Sid == id) is not { } group) return "Diese Gruppe gibt es auf dem Gerät nicht mehr.";
+        var member = group.Members.Any(m => m.Name == user);
+        if (member == add) return null;
+        // Nur bekannte Konten: So kommt auch kein Name mit Sonderzeichen in den Befehl.
+        if (add && !Users(mac).Contains(user)) return $"„{user}“ gibt es auf dem Gerät nicht.";
+        if (!add && mac && group.Name == "admin" && !group.Members.Any(m => m.Name != user && m.Name != "root")) return "Sonst gäbe es auf diesem Mac keinen nutzbaren Administrator mehr.";
+        if (!add && !mac && MainGroup(File.ReadAllText("/etc/passwd"), user) == id) return $"Das ist die Hauptgruppe von „{user}“. Daraus lässt sich das Konto nicht entfernen.";
+        var (file, args) = mac ? ("/usr/sbin/dseditgroup", new[] { "-o", "edit", add ? "-a" : "-d", user, "-t", "user", group.Name }) : ("gpasswd", [add ? "-a" : "-d", user, group.Name]);
+        var (code, output) = LocalUserActions.Run(file, args, null);
+        return code == 0 ? null : $"{Path.GetFileName(file)} meldet Fehler {code}: {output.Trim()}";
+    }
+
+    private static HashSet<string> Users(bool mac) => mac
+        ? [.. Blocks(Platform.HardwareCollector.Run("dscacheutil", "-q", "user") ?? "").Select(b => b.GetValueOrDefault("name") ?? "")]
+        : [.. Lines(File.ReadAllText("/etc/passwd")).Select(l => l.Split(':')[0])];
+    internal static string? MainGroup(string passwd, string user) => Lines(passwd).Select(l => l.Split(':')).FirstOrDefault(p => p.Length >= 4 && p[0] == user) is { } p ? "gid:" + p[3] : null;
 
     /// <summary>„name:x:27:anna,bert“. Wer die Gruppe als Hauptgruppe hat, steht nur in der passwd.</summary>
     internal static IReadOnlyList<LocalGroupDto> Linux(string group, string passwd)

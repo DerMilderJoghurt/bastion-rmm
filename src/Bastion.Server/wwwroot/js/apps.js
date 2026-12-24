@@ -87,7 +87,7 @@
                 const tog = el('button', 'icon-button'); tog.type = 'button'; tog.innerHTML = consoleIcon; tog.dataset.tip = 'Ausgabe ein- oder ausblenden'; tog.setAttribute('aria-label', 'Ausgabe');
                 tog.addEventListener('click', () => { open.set(j.id, !isOpen(card.dataset.job, card.dataset.status)); renderInstalls(); });
                 const del = el('button', 'icon-button'); del.type = 'button'; del.innerHTML = closeIcon; del.dataset.tip = 'Eintrag entfernen'; del.setAttribute('aria-label', 'Eintrag entfernen'); del.dataset.del = '';
-                del.addEventListener('click', async () => { const r = await post({ op: 'appdismiss', job: j.id }); if (!r.ok) toast(r.message, false); load(); });
+                del.addEventListener('click', async () => { if (!await window.bastionConfirm('Eintrag aus der Liste löschen? Am Programm ändert sich nichts.')) return; const r = await post({ op: 'appdismiss', job: j.id }); if (!r.ok) toast(r.message, false); load(); });
                 act.append(tog, del);
                 head.append(icon, info, act);
                 card.append(head, el('div', 'apps-output'));

@@ -475,8 +475,8 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnName("public_ip");
 
                     b.Property<string>("RemoteRuleJson")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
                         .HasColumnName("remote_rule_json");
 
                     b.Property<DateTimeOffset?>("RemovalRequestedUtc")
@@ -865,6 +865,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("agent_id");
 
+                    b.Property<string>("ChangesJson")
+                        .HasColumnType("text")
+                        .HasColumnName("changes_json");
+
                     b.Property<Guid?>("CustomerId")
                         .HasColumnType("uuid")
                         .HasColumnName("customer_id");
@@ -890,6 +894,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasDefaultValue("")
                         .HasColumnName("error");
+
+                    b.Property<DateTimeOffset?>("FinishedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finished_utc");
 
                     b.Property<string>("Ip")
                         .IsRequired()
@@ -1131,6 +1139,40 @@ namespace Bastion.Server.Data.Migrations
                         .HasDatabaseName("ix_bitlocker_keys_agent_id_drive_key_id");
 
                     b.ToTable("bitlocker_keys", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.BrandingImageEntity", b =>
+                {
+                    b.Property<string>("Kind")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("content_type");
+
+                    b.Property<byte[]>("Data")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("data");
+
+                    b.Property<string>("Hash")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("hash");
+
+                    b.Property<DateTimeOffset>("UpdatedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_utc");
+
+                    b.HasKey("Kind")
+                        .HasName("pk_branding_images");
+
+                    b.ToTable("branding_images", (string)null);
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.ChatEntity", b =>
@@ -1739,8 +1781,8 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnName("phone");
 
                     b.Property<string>("RemoteRuleJson")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
                         .HasColumnName("remote_rule_json");
 
                     b.Property<string>("RustDeskJson")
@@ -2187,6 +2229,11 @@ namespace Bastion.Server.Data.Migrations
                     b.Property<DateTimeOffset?>("RefreshedUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("refreshed_utc");
+
+                    b.Property<string>("RemoteRuleJson")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("remote_rule_json");
 
                     b.Property<string>("Secrets")
                         .HasMaxLength(4000)
@@ -2874,8 +2921,8 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnName("notes");
 
                     b.Property<string>("RemoteRuleJson")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
                         .HasColumnName("remote_rule_json");
 
                     b.PrimitiveCollection<string[]>("Tags")
@@ -3167,6 +3214,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("security_stamp");
 
+                    b.Property<string>("SignOutJson")
+                        .HasColumnType("text")
+                        .HasColumnName("sign_out_json");
+
                     b.Property<DateTimeOffset?>("SysinternalsAcceptedUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("sysinternals_accepted_utc");
@@ -3196,6 +3247,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("username");
+
+                    b.Property<string>("WorkViewsJson")
+                        .HasColumnType("text")
+                        .HasColumnName("work_views_json");
 
                     b.HasKey("Id")
                         .HasName("pk_users");
@@ -3741,6 +3796,79 @@ namespace Bastion.Server.Data.Migrations
                         .HasName("pk_vuln_scans");
 
                     b.ToTable("vuln_scans", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.WorkTimeEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("CustomerName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("customer_name");
+
+                    b.Property<string>("DeviceName")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("device_name");
+
+                    b.Property<DateTimeOffset?>("EndUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("end_utc");
+
+                    b.Property<DateTimeOffset>("SeenUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("seen_utc");
+
+                    b.Property<DateTimeOffset>("StartUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("start_utc");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("type");
+
+                    b.Property<bool>("Unknown")
+                        .HasColumnType("boolean")
+                        .HasColumnName("unknown");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("UserName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("user_name");
+
+                    b.HasKey("Id")
+                        .HasName("pk_work_times");
+
+                    b.HasIndex("AgentId")
+                        .HasDatabaseName("ix_work_times_agent_id");
+
+                    b.HasIndex("CustomerId")
+                        .HasDatabaseName("ix_work_times_customer_id");
+
+                    b.HasIndex("StartUtc")
+                        .HasDatabaseName("ix_work_times_start_utc");
+
+                    b.ToTable("work_times", (string)null);
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey", b =>

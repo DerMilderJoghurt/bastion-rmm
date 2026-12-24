@@ -1,0 +1,13 @@
+@{
+    // Der Browser-Tab richtet sich nach dem System, nicht nach dem Farbschema von Bastion.
+    var (dark, light) = (Brand.Logo(dark: true), Brand.Logo(dark: false));
+}
+@if (dark == light)
+{
+    <link rel="icon" href="@dark" />
+}
+else
+{
+    <link rel="icon" href="@dark" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="@light" media="(prefers-color-scheme: light)" />
+}

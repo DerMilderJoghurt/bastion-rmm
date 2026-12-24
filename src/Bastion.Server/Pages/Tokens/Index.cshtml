@@ -82,7 +82,7 @@
                             }
                             else if (r.CanChange)
                             {
-                                <form method="post" asp-page-handler="Delete" asp-route-id="@r.Id">
+                                <form method="post" asp-page-handler="Delete" asp-route-id="@r.Id" data-ask="Token entfernen? Es ist schon ungültig und verschwindet nur aus der Liste.">
                                     <button type="submit" class="icon-button" data-tip="Entfernen" aria-label="Entfernen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg></button>
                                 </form>
                             }

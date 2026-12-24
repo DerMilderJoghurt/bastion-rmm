@@ -11,6 +11,8 @@
     var interfaces = Model.Data?.Interfaces ?? [];
     var kind = NetworkDeviceKinds.Find(d.Kind);
     var confirm = Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord;
+    // Von einer Regel gesperrte Funktionen, popup.js graut die Knöpfe aus.
+    var locks = System.Text.Json.JsonSerializer.Serialize(link.Acts.Select(a => a.Split('=', 2)).Where(a => a.Length == 2).ToDictionary(a => a[0], a => a[1]));
     string Local(DateTimeOffset? t) => t?.ToLocalTime().ToString("dd.MM.yyyy, HH:mm") ?? "–";
     string V(string? v) => string.IsNullOrWhiteSpace(v) ? "–" : v;
     Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
@@ -42,23 +44,24 @@
         <h1 class="net-title"><span class="kic kc-@kind.Color">@Ico(kind.Icon)</span> @d.Name <span data-live="status"><span class="status @Model.State.Key" data-tip="@Model.State.Hint">@Model.State.Label</span></span></h1>
         <p class="summary">@NetworkDeviceKinds.Class · @kind.Label · <span class="mono">@d.Host</span></p>
     </div>
-    <div class="head-actions" data-network-link="@System.Text.Json.JsonSerializer.Serialize(link, System.Text.Json.JsonSerializerOptions.Web)" data-id="@d.Id" data-name="@d.Name">
+    <div class="head-actions" data-locks="@locks" data-network-link="@System.Text.Json.JsonSerializer.Serialize(link, System.Text.Json.JsonSerializerOptions.Web)" data-id="@d.Id" data-name="@d.Name">
         @if (link.Acts.Contains("web") || link.Acts.Contains("vpnnet"))
         {
             <details class="menu">
                 <summary class="button">@Ico(Globe) Weboberfläche öffnen <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
                 <div class="menu-list right">
-                    @if (link.Acts.Contains("web")) { <button type="button" class="menu-item" data-network-open="tunnel">@Ico(Globe) URL im Agentennetz</button> }
-                    @if (link.Acts.Contains("vpnnet")) { <button type="button" class="menu-item" data-network-open="vpn">@Ico(Shield) Über VPN</button> }
+                    @if (link.Acts.Contains("web")) { <button type="button" class="menu-item" data-fn="web" data-network-open="tunnel">@Ico(Globe) URL im Agentennetz</button> }
+                    @if (link.Acts.Contains("vpnnet")) { <button type="button" class="menu-item" data-fn="vpnnet" data-network-open="vpn">@Ico(Shield) Über VPN</button> }
                     @if (link.Acts.Contains("vpnnet"))
                     {
                         <div class="menu-sep"></div>
-                        <button type="button" class="menu-item" data-network-open="ssh">@Ico("M5 8l4 4-4 4M11 16h8") SSH</button>
-                        <button type="button" class="menu-item" data-network-open="rdp">@Ico("M3 4h18v12H3zM8 20h8M12 16v4") RDP</button>
+                        <button type="button" class="menu-item" data-fn="ssh" data-network-open="ssh">@Ico("M5 8l4 4-4 4M11 16h8") SSH</button>
+                        <button type="button" class="menu-item" data-fn="rdp" data-network-open="rdp">@Ico("M3 4h18v12H3zM8 20h8M12 16v4") RDP</button>
                     }
                 </div>
             </details>
         }
+        @if (Model.RemoteDialog is not null) { <button type="button" class="button secondary" data-open-dialog="remote-dialog">@Ico("M3 4h18v12H3zM8 20h8M12 16v4M8.5 10l2.5 2.5 4.5-4.5") Fernwartung einstellen</button> }
         <button type="button" class="button secondary" data-net-refresh>@Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5") Jetzt aktualisieren</button>
         @if (Model.CanEdit) { <button type="button" class="button secondary" data-network-device="@System.Text.Json.JsonSerializer.Serialize(new { id = d.Id })">@Ico("M4 20h4L19 9l-4-4L4 16z") Bearbeiten</button> }
         @if (Model.CanRemove) { <button type="button" class="button secondary danger-text" data-net-remove>@Ico("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13") Entfernen</button> }
@@ -94,6 +97,7 @@
                 <div class="block-head"><h2 class="block-title"><span class="block-icon">@Ico("M4 13h16v6H4zM7 16h.01M10 16h.01M7 13l-2-8M17 13l2-8")</span>Router (TR-064)</h2></div>
                 <div data-live="router">
                     @if (Model.ControlHint is { } hint) { <p class="muted fine">@hint</p> }
+                    @if (Model.RouterLock is { } routerLock) { <p class="muted fine">Router steuern: @routerLock</p> }
                     @if (router?.Notice is { } notice) { <p class="connect-warn">@notice</p> }
                     <dl class="facts right">
                         <dt>Modell</dt><dd>@V(router?.Model)</dd>
@@ -286,7 +290,7 @@
             <div class="tags">
                 @foreach (var tag in d.Tags)
                 {
-                    <form method="post" asp-page-handler="RemoveTag" class="tag"><span>@tag</span>
+                    <form method="post" asp-page-handler="RemoveTag" class="tag" data-ask="Tag „@tag“ entfernen?"><span>@tag</span>
                         @if (Model.CanEdit) { <input type="hidden" name="tag" value="@tag" /> <button type="submit" title="Tag entfernen" aria-label="Tag @tag entfernen">×</button> }
                     </form>
                 }
@@ -325,6 +329,7 @@
         </form>
     </dialog>
 }
+@if (Model.RemoteDialog is { } remoteDialog) { <partial name="_RemoteDialog" model="remoteDialog" /> }
 @if (Model.CanControl)
 {
     <dialog class="modal" data-router-form="backup" aria-labelledby="router-backup-title">

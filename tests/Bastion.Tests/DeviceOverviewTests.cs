@@ -96,8 +96,8 @@ public class DeviceOverviewTests
         Assert.True(AgentFeatures.HasRemoteDesktop(Agent("macos", "0.61.0")));
         Assert.True(AgentFeatures.HasRemoteDesktop(windows));
         var access = new EffectiveAccess([(Permissions.FullAccess, null)]);
-        Assert.DoesNotContain("remote", IndexModel.ActsFor(access, null, server));
-        Assert.Contains("remote", IndexModel.ActsFor(access, null, windows));
-        Assert.Contains("shell", IndexModel.ActsFor(access, null, server));
+        Assert.DoesNotContain("remote", IndexModel.ActsFor(access, null, server, new(new(), "")));
+        Assert.Contains("remote", IndexModel.ActsFor(access, null, windows, new(new(), "")));
+        Assert.Contains("shell", IndexModel.ActsFor(access, null, server, new(new(), "")));
     }
 }

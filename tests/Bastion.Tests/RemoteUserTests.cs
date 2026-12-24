@@ -42,7 +42,7 @@ public sealed class RemoteUserTests
     [Fact]
     public void Site_wins_over_customer()
     {
-        var rules = new RemoteRules(null!);
+        var rules = new RemoteRules(null!, null!);
         var site = new SiteEntity { Name = "Zentrale", Customer = new CustomerEntity { Name = "Beispiel GmbH" } };
         Assert.Equal("globaler Standard", rules.ForSite(site).From);
         site.Customer.RemoteRuleJson = new RemoteRule { Access = RemoteRule.Ask }.ToJson();

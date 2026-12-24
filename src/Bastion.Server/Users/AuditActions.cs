@@ -10,6 +10,11 @@ public static class AuditActions
         ["login.locked"] = "Konto vorübergehend gesperrt",
         ["login.2fa.failed"] = "Zweiter Faktor falsch",
         ["logout"] = "Abmeldung",
+        ["logout.auto"] = "Automatisch abgemeldet",
+        ["logout.revoke"] = "Anmeldung beendet",
+        ["account.signout"] = "Eigene Regel zum automatischen Abmelden geändert",
+        ["settings.branding"] = "Branding geändert",
+        ["settings.signout"] = "Automatisches Abmelden geändert",
         ["account.password"] = "Eigenes Passwort geändert",
         ["account.totp.enable"] = "Authenticator-App eingerichtet",
         ["account.totp.disable"] = "Authenticator-App entfernt",
@@ -40,6 +45,7 @@ public static class AuditActions
         ["background.start"] = "Hintergrundmodus geöffnet",
         ["background.run"] = "Programm im Hintergrund gestartet",
         ["account.sysinternals"] = "Lizenz der Sysinternals-Werkzeuge angenommen",
+        ["remote.blocked"] = "Gesperrte Funktion aufgerufen",
         ["remote.accepted"] = "Fernwartung am Gerät angenommen",
         ["remote.declined"] = "Fernwartung am Gerät abgelehnt",
         ["shell.start"] = "Remote-Shell geöffnet",
@@ -62,9 +68,11 @@ public static class AuditActions
         ["localgroup.rule"] = "Regel für lokale Gruppen geändert",
         ["localgroup.add"] = "In lokale Gruppe aufgenommen",
         ["localgroup.remove"] = "Aus lokaler Gruppe entfernt",
+        ["localgroup.check"] = "Lokale Gruppen geprüft",
         ["localgroup.drift"] = "Lokale Gruppe weicht ab",
         ["vuln.scan"] = "Schwachstellen-Scan gestartet",
         ["vuln.scan.cancel"] = "Schwachstellen-Scan abgebrochen",
+        ["vuln.browse"] = "Ordner des Geräts für den Schwachstellen-Scan angesehen",
         ["vuln.plan"] = "Häufigkeit der Schwachstellen-Scans geändert",
         ["vuln.folders"] = "Ignorierte Ordner beim Schwachstellen-Scan geändert",
         ["vuln.ignore"] = "Schwachstelle ignoriert",
@@ -219,6 +227,7 @@ public static class AuditActions
         ["customer.remote"] = "Fernwartungs-Einstellungen des Kunden geändert",
         ["site.remote"] = "Fernwartungs-Einstellungen des Standorts geändert",
         ["device.remote"] = "Fernwartungs-Einstellungen des Geräts geändert",
+        ["netdevice.remote"] = "Fernwartungs-Einstellungen des Netzwerkgeräts geändert",
         ["assignment.remote"] = "Fernwartungs-Einstellungen der Zuweisung geändert",
         ["adminpassword.view"] = "Admin-Kennwort angezeigt",
         ["adminpassword.copy"] = "Admin-Kennwort kopiert",
@@ -342,24 +351,90 @@ public static class AuditActions
         "install" => "token",
         "netdevice" => "network",
         "access" => "page",
+        "settings" or "agentversion" or "extension" or "packages" => "settings",
         _ => "device",
     };
 
     public static readonly (string Key, string Label)[] Types =
     [
         ("device", "Gerät"), ("network", "Netzwerkgerät"), ("customer", "Kunde"), ("site", "Standort"), ("user", "Benutzer"), ("role", "Rolle"),
-        ("assignment", "Zuweisung"), ("customfield", "Eigenes Feld"), ("token", "Token"), ("page", "Seite"),
+        ("assignment", "Zuweisung"), ("customfield", "Eigenes Feld"), ("token", "Token"), ("page", "Seite"), ("settings", "Einstellungen"),
     ];
 
     public static string TypeLabel(string type) => Types.FirstOrDefault(t => t.Key == type).Label ?? type;
 
     /// <summary>Reiter der Geräteseite, der zur Aktion passt; null = Übersicht.</summary>
-    public static string? DeviceTab(string action) => action.IndexOf('.') is > 0 and var dot ? TabPrefixes.FirstOrDefault(p => p.Prefix == action[..dot]).Tab : null;
+    public static string? DeviceTab(string action) => Area(action) is { } area && !NoTab.Contains(area) ? area : null;
 
-    /// <summary>Anfang der Aktion und der Reiter am Gerät, auf den sie sich bezieht.</summary>
+    /// <summary>Bereich, zu dem die Aktion gehört („Kontext“). Die meisten sind zugleich ein Reiter am Gerät.</summary>
+    public static string? Area(string action) => action.IndexOf('.') is > 0 and var dot ? TabPrefixes.FirstOrDefault(p => p.Prefix == action[..dot]).Tab : null;
+
+    /// <summary>Bereiche mit eigenem Fenster statt eines Reiters (ab 0.70.3).</summary>
+    public static readonly string[] NoTab = ["remote", "background", "files", "shell", "events", "registry", "connect", "tunnel", "rustdesk", "chat"];
+
+    /// <summary>Anfang der Aktion und der Bereich, auf den sie sich bezieht.</summary>
     public static readonly (string Prefix, string Tab)[] TabPrefixes =
     [
-        ("process", "processes"), ("service", "services"), ("firewall", "firewall"), ("software", "software"), ("apps", "software"), ("updates", "updates"), ("localuser", "users"),
+        ("process", "processes"), ("service", "services"), ("autostart", "services"), ("firewall", "firewall"), ("software", "software"), ("apps", "software"), ("updates", "updates"),
+        ("localuser", "users"), ("localgroup", "users"), ("adminpassword", "users"), ("adminaccount", "users"),
         ("docker", "docker"), ("vuln", "vulnerabilities"), ("proxmox", "proxmox"), ("hyperv", "hyperv"), ("terminal", "sessions"), ("customfield", "custom"),
+        ("remote", "remote"), ("background", "background"), ("files", "files"), ("shell", "shell"), ("events", "events"), ("registry", "registry"), ("connect", "connect"), ("tunnel", "tunnel"),
+        ("rustdesk", "rustdesk"), ("chat", "chat"),
     ];
+
+    public static string AreaLabel(string area) => area switch
+    {
+        "processes" => "Taskmanager", "services" => "Dienste", "firewall" => "Firewall", "software" => "Software", "updates" => "Updates", "users" => "Benutzer / Gruppen",
+        "docker" => "Docker", "vulnerabilities" => "Schwachstellen", "proxmox" => "Proxmox", "hyperv" => "Hyper-V", "sessions" => "Terminalserver", "custom" => "Eigene Felder",
+        "remote" => "Fernwartung", "background" => "Hintergrundmodus", "files" => "Dateien", "shell" => "Terminal", "events" => "Ereignisanzeige", "registry" => "Registrierung",
+        "connect" => "SSH, RDP, VPN", "tunnel" => "URL im Agentennetz", "rustdesk" => "RustDesk", "chat" => "Chat", _ => area,
+    };
+
+    // ---- Schweregrad und Farbe (ab 0.70.3) ----
+    // Aus Aktion und Ergebnis berechnet, nicht gespeichert: So gelten sie auch für alte Einträge.
+    public const string Info = "info", Warning = "warn", Critical = "critical";
+    public static readonly (string Key, string Label)[] Severities = [(Info, "Info"), (Warning, "Warnung"), (Critical, "Kritisch")];
+    public static string SeverityLabel(string severity) => Severities.First(s => s.Key == severity).Label;
+
+    /// <summary>Jemand kommt nicht hinein oder will etwas, das er nicht darf, oder ein Gerät fällt aus der Verwaltung.</summary>
+    public static readonly string[] CriticalActions = ["login.failed", "login.2fa.failed", "login.locked", "access.denied", "recover", "agent.uninstalled", "agent.update.rollback"];
+
+    /// <summary>Nicht rückgängig zu machen, unterbricht jemanden, zeigt ein Geheimnis oder ändert, wer was darf.</summary>
+    public static readonly string[] WarningActions =
+    [
+        "login.recovery", "logout.revoke", "account.totp.disable", "account.passkey.remove", "user.password", "user.2fa.reset", "user.delete", "user.role", "user.groups", "role.update", "role.delete",
+        "group.update", "group.members", "group.delete", "permissions", "bootstrap",
+        "files.delete", "files.cleanuprun", "autostart.delete", "localgroup.add", "localgroup.remove", "localgroup.drift", "localuser.password", "localuser.admin", "localuser.disable", "localuser.delete",
+        "registry.set", "registry.delete", "registry.createkey", "process.kill", "service.stop", "service.restart", "service.starttype", "firewall.profile", "firewall.rule", "firewall.edit", "firewall.delete",
+        "software.uninstall", "apps.appuninstall", "device.remove", "device.uninstall", "device.uninstalled", "device.remove.expired", "device.restart", "device.shutdown", "device.restart.missed",
+        "device.bitlocker.reveal", "device.bitlocker.copy", "device.bitlocker.delete", "device.bitlocker.suspend", "device.bitlocker.decrypt", "customfield.reveal", "customfield.delete",
+        "adminpassword.view", "adminpassword.copy", "adminpassword.failed", "adminpassword.delete", "adminaccount.open", "adminaccount.offline", "rustdesk.password.view", "rustdesk.remove",
+        "remote.declined", "remote.blocked", "terminal.logoff", "hyperv.stop", "hyperv.restore", "hyperv.deletecheckpoint", "proxmox.stop", "proxmox.rollback", "proxmox.delsnapshot", "docker.stop",
+        "vuln.ignore", "vuln.falsepositive", "assignment.delete", "customer.delete", "site.delete", "site.token", "netdevice.remove", "install.token.revoke", "install.token.delete",
+        "agent.update.failed", "agentversion.withdraw", "agentversion.delete", "extension.remove", "packages.remove", "notice.unconfirmed",
+    ];
+
+    public static string Severity(string action, bool? success) => CriticalActions.Contains(action) ? Critical : success == false || WarningActions.Contains(action) ? Warning : Info;
+
+    private static readonly string[] Secrets = ["device.bitlocker.reveal", "device.bitlocker.copy", "customfield.reveal", "adminpassword.view", "adminpassword.copy", "adminaccount.open", "adminaccount.offline", "rustdesk.password.view", "login.recovery"];
+
+    /// <summary>Farbe des Schilds: g angelegt, b geändert, o ausgeführt, r entfernt oder abgelehnt, v Geheimnis gezeigt, s nur angesehen oder beendet.</summary>
+    public static string Color(string action)
+    {
+        if (Secrets.Contains(action)) return "v";
+        if (CriticalActions.Contains(action)) return "r";
+        var last = action[(action.LastIndexOf('.') + 1)..];
+        return last switch
+        {
+            "delete" or "remove" or "kill" or "failed" or "declined" or "uninstall" or "uninstalled" or "appuninstall" or "revoke" or "purge" or "withdraw" or "expired" or "missed" or "deletecheckpoint"
+                or "delsnapshot" or "drift" or "clear" or "unlink" or "cleanuprun" or "stop" or "shutdown" or "unconfirmed" => "r",
+            "create" or "add" or "mkdir" or "login" or "register" or "return" or "setup" or "upload" or "enable" or "adopt" or "accepted" or "confirmed" or "release" or "checkpoint" or "snapshot" or "token"
+                or "createkey" or "import" or "duplicate" or "link" => "g",
+            "end" or "close" or "logout" or "auto" or "view" or "list" or "log" or "browse" or "search" or "done" or "cancel" or "appscan" or "closed" or "dismiss" or "reveal" => "s",
+            "start" or "restart" or "restarting" or "run" or "install" or "sourceinstall" or "wingetinstall" or "brewinstall" or "appinstall" or "appupgrade" or "scan" or "speedtest" or "inventory" or "wol" or "message"
+                or "console" or "ssh" or "rdp" or "device" or "network" or "open" or "connect" or "test" or "reboot" or "resume" or "pause" or "unpause" or "suspend" or "save" or "restore" or "rollback" or "logoff"
+                or "fix" or "scheduled" or "schedule" or "download" or "downloadzip" or "zip" or "copy" or "move" or "refresh" or "control" or "encrypt" or "decrypt" or "extra" or "now" or "fetch" or "takeover" or "updated" or "check" => "o",
+            _ => action.StartsWith("agent.update", StringComparison.Ordinal) ? "o" : "b",
+        };
+    }
 }

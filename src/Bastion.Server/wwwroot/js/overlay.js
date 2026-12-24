@@ -179,7 +179,7 @@
         if (page) return page;
         page = el('iframe', 'page-frame');
         page.name = PageName;
-        page.title = 'Bastion RMM';
+        page.title = document.querySelector('meta[name=application-name]')?.content || 'Bastion RMM';
         page.allow = 'fullscreen; clipboard-read; clipboard-write; window-management';
         page.bastionHost = api;
         page.addEventListener('load', shown);

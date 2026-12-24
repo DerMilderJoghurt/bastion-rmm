@@ -383,6 +383,7 @@
             row('resolution').hidden = !info.canChangeResolution || modes.length === 0;
         }
         if (set('declutter')) {
+            if (root.dataset.noDeclutter === '1') info.canDeclutter = false; // durch eine Regel gesperrt
             set('declutter').checked = !!info.decluttered;
             row('declutter').hidden = !info.canDeclutter;
             if (first && prefs.declutter && info.canDeclutter && !info.decluttered) sendDeclutter(true);

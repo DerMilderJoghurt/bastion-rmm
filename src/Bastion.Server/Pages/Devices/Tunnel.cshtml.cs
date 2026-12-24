@@ -56,6 +56,7 @@ public sealed class TunnelModel(
             Error = "Bitte eine Adresse wie http://192.0.2.10 oder https://drucker.local:8443 eingeben.";
             return Page();
         }
+        if (await Gate.DenyTargetAsync(Device, target.Host, ct, RemoteFunctions.Web) is { } locked) { Error = locked; return Page(); }
         if (!Online)
         {
             Error = "Das Gerät ist offline.";
@@ -65,6 +66,7 @@ public sealed class TunnelModel(
         var name = User.Identity?.Name ?? "unbekannt";
         var relay = sessions.Create(id, name, Access.UserId, kind: RemoteChannelKinds.Tunnel, deviceName: Device.Hostname);
         var tunnel = tunnels.Create(relay.Id, id, Access.UserId, name, Device.Hostname, target);
+        tunnel.LockedHosts = await Gate.LockedHostsAsync(Device, RemoteFunctions.Web, ct);
         // Der Agent bekommt nur Schema, Host und Port; der Pfad kommt mit der ersten Anfrage.
         var origin = target.GetLeftPart(UriPartial.Authority);
         await hub.Clients.Group(AgentHub.GroupFor(id)).StartChannel(new RemoteChannelRequest(relay.Id, RemoteChannelKinds.Tunnel, name, origin));

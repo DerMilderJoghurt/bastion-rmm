@@ -198,9 +198,11 @@ public sealed class DetailsModel(
         var agents = CanSeeDevices ? await db.Agents.AsNoTracking().Where(a => a.SiteId == site.Id).ToListAsync(ct) : [];
         List<NetworkDeviceEntity> network = CanSeeDevices ? await NetworkDevices.NetworkDeviceLink.WithDetails(db.NetworkDevices.AsNoTracking()).Where(d => d.SiteId == site.Id).ToListAsync(ct) : [];
         var usable = await rustDesk.UsableAsync(db, ct);
+        var locks = await remoteRules.ResolveAsync(db, agents, ct);
+        var networkLocks = await remoteRules.NetworkLocksAsync(db, network, ct);
         Devices = agents
-            .Select(a => Customers.DetailsModel.ToRow(a, "", tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, DateTimeOffset.UtcNow, Bastion.Server.Pages.IndexModel.ActsFor(access, site.CustomerId, a, usable.Contains(a.Id)), Maintenances.Count > 0, offline.Current))
-            .Concat(network.Select(d => Customers.DetailsModel.ToRow(d, NetworkDevices.NetworkDeviceLink.For(d, access, tracker))))
+            .Select(a => Customers.DetailsModel.ToRow(a, "", tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, DateTimeOffset.UtcNow, Bastion.Server.Pages.IndexModel.ActsFor(access, site.CustomerId, a, locks[a.Id], usable.Contains(a.Id)), Maintenances.Count > 0, offline.Current))
+            .Concat(network.Select(d => Customers.DetailsModel.ToRow(d, NetworkDevices.NetworkDeviceLink.For(d, access, tracker, networkLocks[d.Id]))))
             .OrderByDescending(d => d.Online).ThenBy(d => d.Hostname, StringComparer.OrdinalIgnoreCase)
             .ToList();
         CustomerOptions = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersEdit).OrderBy(c => c.Name)

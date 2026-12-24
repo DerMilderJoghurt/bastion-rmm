@@ -6,10 +6,10 @@
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
     var columns = new[]
     {
-        (Key: "time", Label: "Zeitpunkt", Filter: "day"), (Key: "actor", Label: "Akteur", Filter: "actor"), (Key: "target", Label: "Ziel", Filter: "type"),
+        (Key: "severity", Label: "Schweregrad", Filter: "severity"), (Key: "time", Label: "Zeitpunkt", Filter: "day"), (Key: "actor", Label: "Akteur", Filter: "actor"), (Key: "target", Label: "Ziel", Filter: "type"),
         (Key: "action", Label: "Aktion", Filter: "action"), (Key: "result", Label: "Ergebnis", Filter: "result"), (Key: "context", Label: "Kontext", Filter: "area"),
+        (Key: "ip", Label: "IP-Adresse", Filter: "ip"),
     };
-    int first = Model.Total == 0 ? 0 : (Model.PageNo - 1) * Model.Per + 1, last = Math.Min(Model.Total, Model.PageNo * Model.Per);
 }
 
 <div class="page-head">
@@ -32,9 +32,16 @@
     </div>
 </div>
 
-<form method="get" class="card dev-filters audit-filters" data-audit-form>
+<partial name="_AuditTabs" model="@("feed")" />
+
+<form method="get" class="card dev-filters audit-filters" data-audit-form data-views="/api/me/audit-views">
     @Html.AntiForgeryToken()
     <div class="audit-fields">
+        <div class="dev-field">Schweregrad
+            <select name="severity" aria-label="Schweregrad"><option value="">Alle Schweregrade</option>
+                @foreach (var s in AuditActions.Severities) { <option value="@s.Key" selected="@(Model.Severities is [var one] && one == s.Key)">@s.Label</option> }
+            </select>
+        </div>
         <div class="dev-field audit-range">Zeitpunkt
             <div>
                 <input type="datetime-local" name="from" value="@Model.From" aria-label="Zeitpunkt von" />
@@ -90,7 +97,7 @@
             <button type="button" class="button ghost small" data-audit-clear>Filter zurücksetzen</button></div>
     }
     <div class="table-scroll">
-        <table class="devices audit" data-cols="audit" data-filter="own">
+        <table class="devices audit" data-cols="audit-2" data-filter="own">
             <thead>
                 <tr>
                 @foreach (var c in columns)
@@ -100,57 +107,45 @@
                         <button type="button" class="th-sort" data-sort="@c.Key"><span>@c.Label</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10l4-4 4 4M8 14l4 4 4-4" /></svg></button>
                     </th>
                 }
+                <th class="audit-eye"><span class="sr-only">Einzelheiten</span></th>
                 </tr>
             </thead>
             <tbody>
             @if (Model.Entries.Count == 0)
             {
-                <tr><td colspan="6" class="empty flat">Keine Einträge zu diesen Filtern.</td></tr>
+                <tr><td colspan="9" class="empty flat">Keine Einträge zu diesen Filtern.</td></tr>
             }
             @foreach (var a in Model.Entries)
             {
                 var result = IndexModel.ResultOf(a);
                 var link = Model.TargetLink(a);
-                <tr data-running="@(a.Success is null && result.Css == "info" ? "1" : null)">
-                    <td class="nowrap audit-time">@a.TimeUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")@if (a.Ip.Length > 0) { <small class="muted" data-tip="IP-Adresse des Akteurs">@a.Ip</small> }</td>
-                    <td><span class="audit-cell"><span class="badge dark audit-badge">@IndexModel.ActorKind(a)</span> <span>@(a.UserName.Length > 0 ? a.UserName : "–")</span></span></td>
-                    <td>
-                        <span class="audit-cell"><span class="badge outline audit-badge">@AuditActions.TypeLabel(a.TargetType)</span>
-                        @if (link is not null) { <a href="@link">@a.Target</a> } else { <span>@(a.Target.Length > 0 ? a.Target : "–")</span> }</span>
-                        @if (a.CustomerName.Length > 0 && a.TargetType != "customer") { <small class="muted">@a.CustomerName</small> }
+                var severity = AuditActions.Severity(a.Action, a.Success);
+                var context = Model.Context(a);
+                <tr data-running="@(a.Success is null && result.Css == "info" ? "1" : null)" data-audit-row data-more="@Model.MoreOf(a)">
+                    <td><span class="sev sev-@severity">@AuditActions.SeverityLabel(severity)</span></td>
+                    <td class="nowrap" data-a="time">@a.TimeUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")</td>
+                    <td data-a="actor" data-kind="@IndexModel.ActorKind(a)">@(a.UserName.Length > 0 ? a.UserName : "–")</td>
+                    <td data-a="target" data-kind="@AuditActions.TypeLabel(a.TargetType)" data-type="@a.TargetType" data-customer="@a.CustomerName">
+                        @if (link is not null) { <a href="@link">@a.Target</a> } else { <span>@(a.Target.Length > 0 ? a.Target : "–")</span> }
+                        <small class="muted">@AuditActions.TypeLabel(a.TargetType)@(a.CustomerName.Length > 0 && a.TargetType != "customer" ? $" · {a.CustomerName}" : "")</small>
                     </td>
                     <td class="wrap">
-                        <span class="audit-action">@AuditActions.Describe(a.Action)</span>
-                        @if (a.Details.Length > 0) { <small class="muted">@a.Details</small> }
-                        @if (a.Error.Length > 0) { <small class="audit-error">@a.Error</small> }
+                        <span class="act act-@AuditActions.Color(a.Action)">@AuditActions.Describe(a.Action)</span>
+                        @if (a.Details.Length > 0) { <small class="muted" data-a="details">@a.Details</small> }
+                        @if (a.Error.Length > 0) { <small class="audit-error" data-a="error">@a.Error</small> }
                     </td>
                     <td><span class="badge @result.Css audit-badge">@result.Label</span></td>
-                    <td>@if (Model.Context(a) is { } context) { <a href="@context.Link">@context.Text</a> } else { <span class="muted">—</span> }</td>
+                    <td data-a="context">@if (context is { Link: { } to } linked) { <a href="@to">@linked.Text</a> } else { <span class="muted">@(context?.Text ?? "—")</span> }</td>
+                    <td class="mono nowrap" data-a="ip">@(a.Ip.Length > 0 ? a.Ip : "—")</td>
+                    <td class="audit-eye"><button type="button" class="icon-button" data-audit-open data-row-toggle aria-label="Einzelheiten" data-tip="Einzelheiten"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg></button></td>
                 </tr>
             }
             </tbody>
         </table>
     </div>
-    <div class="dev-foot">
-        <label class="dev-per">pro Seite
-            <select class="select" data-audit-per>
-                @foreach (var n in PageSizes.All) { <option value="@n" selected="@(n == Model.Per)">@n</option> }
-            </select>
-        </label>
-        <span class="muted">@(first)–@last von @Model.Total.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("de-DE"))</span>
-        <nav class="pager audit-pager" aria-label="Seiten">
-            <button type="button" class="icon-button" data-page="1" disabled="@(Model.PageNo == 1)" aria-label="Erste Seite">«</button>
-            <button type="button" class="icon-button" data-page="@(Model.PageNo - 1)" disabled="@(Model.PageNo == 1)" aria-label="Vorherige Seite">‹</button>
-            @foreach (var n in IndexModel.PageNumbers(Model.PageNo, Model.Pages))
-            {
-                if (n == 0) { <span class="muted">…</span> }
-                else { <button type="button" class="icon-button @(n == Model.PageNo ? "on" : "")" data-page="@n" aria-current="@(n == Model.PageNo ? "page" : null)">@n</button> }
-            }
-            <button type="button" class="icon-button" data-page="@(Model.PageNo + 1)" disabled="@(Model.PageNo == Model.Pages)" aria-label="Nächste Seite">›</button>
-            <button type="button" class="icon-button" data-page="@Model.Pages" disabled="@(Model.PageNo == Model.Pages)" aria-label="Letzte Seite">»</button>
-        </nav>
-    </div>
+    <partial name="_AuditFoot" model="Model" />
 </section>
 <script type="application/json" id="audit-views">@Html.Raw(JsonSerializer.Serialize(Model.Views, JsonSerializerOptions.Web))</script>
 <script src="~/js/views.js" asp-append-version="true"></script>
+<script src="~/js/audit-entry.js" asp-append-version="true"></script>
 <script src="~/js/audit.js" asp-append-version="true"></script>

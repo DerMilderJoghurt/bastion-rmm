@@ -8,9 +8,9 @@ namespace Bastion.Server.Pages;
 public sealed partial class IndexModel
 {
     /// <summary>Netzwerkgeräte als Zeilen der Geräteliste (ab 0.66.0). Sie haben keinen Agent, Spalten dazu bleiben leer.</summary>
-    private DeviceRow NetworkRow(NetworkDeviceEntity d, EffectiveAccess access, ExtraColumns extras)
+    private DeviceRow NetworkRow(NetworkDeviceEntity d, EffectiveAccess access, ExtraColumns extras, Remote.NetworkLocks locks)
     {
-        var link = NetworkDeviceLink.For(d, access, tracker);
+        var link = NetworkDeviceLink.For(d, access, tracker, locks);
         var state = NetworkDeviceState.For(d, link);
         var tags = extras.TagsOf(d.Id, d.Tags);
         return new DeviceRow(d.Id, d.Name, tags.Tags, d.Customer?.Name, d.CustomerId, d.Site?.Name, d.SiteId, null, NetworkDeviceKinds.Class,

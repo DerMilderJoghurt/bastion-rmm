@@ -207,6 +207,7 @@ public sealed class RemoteDesktopHost(
             }
             finally
             {
+                if (!link.Restart.Task.IsCompleted || fromViewer.IsCompleted) await LockAfterAsync(request, link.Pipe);
                 link.Pipe = null;
                 // Erst die Pipe schließen: Der Helfer merkt das, stellt Auflösung, Hintergrundbild und
                 // Animationen zurück und beendet sich. Nur wenn er hängt, wird er abgeschossen.
@@ -214,6 +215,28 @@ public sealed class RemoteDesktopHost(
                 if (!await helper.WaitForExitAsync(TimeSpan.FromSeconds(5)))
                     helper.Kill();
             }
+        }
+    }
+
+    /// <summary>
+    /// Nach der letzten Fernwartung den Bildschirm sperren, falls der Server das verlangt (ab 0.77.0). Das kann nur der Helfer, er läuft in der Sitzung.
+    /// Wer nur zugesehen hat, konnte auch nichts entsperren.
+    /// </summary>
+    private async Task LockAfterAsync(RemoteDesktopRequest request, FramedStream? pipe)
+    {
+        if (request.User?.LockAfter != true || request.ViewOnly || active.All.Any(e => e.Id != request.SessionId && !e.ViewOnly)) return;
+        try
+        {
+            if (pipe is null) throw new IOException("Der Sitzungs-Helfer läuft nicht mehr.");
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            await pipe.WriteAsync(new byte[] { RemoteDesktopProtocol.LockScreen }, limit.Token);
+            // Erst lesen lassen, dann schließen: Sonst verwirft Windows, was noch in der Pipe steht.
+            await Task.Delay(400, CancellationToken.None);
+            logger.LogInformation("Fernwartung {Session}: Bildschirm gesperrt", request.SessionId);
+        }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
+        {
+            logger.LogWarning("Fernwartung {Session}: Bildschirm ließ sich nicht sperren: {Message}", request.SessionId, ex.Message);
         }
     }
 

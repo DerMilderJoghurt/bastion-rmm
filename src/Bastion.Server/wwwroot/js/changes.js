@@ -1,50 +1,64 @@
-// Bastion RMM – Reiter „Änderungen“ auf der Geräteseite (ab 0.68.7).
+// Bastion RMM – Reiter „Activity Feed“ auf der Geräteseite (ab 0.68.7, bis 0.70.2 „Änderungen“).
 (() => {
     'use strict';
     const root = document.querySelector('[data-changes]');
     if (!root) return;
     const $ = name => root.querySelector(`[data-ch-${name}]`);
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-    const Areas = { software: 'Software', hardware: 'Hardware', users: 'Benutzer', ip: 'IP-Adresse', os: 'Betriebssystem', bitlocker: 'BitLocker' };
-    const Kinds = { add: ['Hinzugefügt', 'ok'], remove: ['Entfernt', 'bad'], change: ['Geändert', 'info'] };
-    let items = null, more = false;
+    const Severity = { info: 'Info', warn: 'Warnung', critical: 'Kritisch' };
+    let items = null, more = false, all = true;
     const foot = window.bastionPaging.footerAfter(root.querySelector('.table-scroll'), 'changes', () => render());
 
     async function load() {
         try {
             const res = await fetch(`${root.dataset.base}?handler=Changes`, { cache: 'no-store', headers: { Accept: 'application/json' } });
             if (!res.ok) throw new Error(res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}`);
-            ({ items, more } = await res.json());
+            ({ items, more, all } = await res.json());
+            const select = $('action'), chosen = select.value;
+            select.replaceChildren(select.options[0], ...[...new Set(items.map(i => i.action))].sort((a, b) => a.localeCompare(b, 'de')).map(a => new Option(a, a, false, a === chosen)));
             render();
         } catch (e) { $('state').textContent = e.message; }
     }
     const cf = window.bastionFilter.attach(root.querySelector('table'), { items: matches, row, change: () => { foot.reset(); render(); } });
     function matches() {
-        const area = $('area').value, kind = $('kind').value, q = $('filter').value.trim().toLowerCase();
-        return (items || []).filter(i => (!area || i.area === area) && (!kind || i.kind === kind) && (!q || [i.name, i.before, i.after].some(v => v?.toLowerCase().includes(q))));
+        const days = Number($('days').value), since = days ? Date.now() - days * 864e5 : 0, kind = $('kind').value, action = $('action').value, q = $('filter').value.trim().toLowerCase();
+        return (items || []).filter(i => (!since || Date.parse(i.at) >= since) && (!kind || i.change === (kind === 'changes')) && (!action || i.action === action)
+            && (!q || [i.action, i.details, i.error, i.who, i.area].some(v => v?.toLowerCase().includes(q))));
     }
+    const time = i => new Date(i.at).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'medium' }).replace(',', '');
+    function badge(i) { return el('span', `badge audit-badge ${i.css}`, i.result); }
     function row(i) {
-        const tr = el('tr'), what = el('td'), [label, cls] = Kinds[i.kind] || [i.kind, ''];
-        what.append(el('span', 'badge ' + cls, label));
-        tr.append(el('td', 'nowrap', new Date(i.at).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })), el('td', '', Areas[i.area] || i.area), what,
-            el('td', 'ch-text sw-name', i.name), el('td', 'ch-text muted', i.before || '–'), el('td', 'ch-text', i.after || '–'));
+        const tr = el('tr'), what = el('td'), result = el('td'), more = el('td', 'ch-text');
+        what.append(el('span', `act act-${i.color}`, i.action));
+        i.result ? result.append(badge(i)) : result.append(el('span', 'muted', '–'));
+        more.append(el('span', '', i.details || (i.error ? '' : '–')));
+        if (i.error) more.append(el('small', 'audit-error', i.error));
+        tr.append(el('td', 'nowrap', time(i)), el('td', '', i.who || '–'), what, result, more);
+        tr.addEventListener('click', () => {
+            if (String(getSelection())) return;
+            tr.classList.add('picked');
+            window.bastionEntry({
+                title: i.action, time: time(i), badges: [i.severity && el('span', `sev sev-${i.severity}`, Severity[i.severity]), i.result && badge(i)].filter(Boolean),
+                facts: [['Akteur', i.change ? 'Aus dem Vergleich der Inventare' : `${i.who || 'Unbekannt'} (${i.actor})`], ['IP-Adresse', i.ip], ['Gerät', root.dataset.name], ['Kunde', root.dataset.customer, root.dataset.customerId && `/customers/${root.dataset.customerId}`],
+                    ['Bereich', i.area], ['Dauer', i.length]], changes: i.changes, details: i.change && i.changes.length || /^Dauer /.test(i.details) ? '' : i.details, error: i.error, closed: () => tr.classList.remove('picked'),
+            });
+        });
         return tr;
     }
     function render() {
         if (!items) return;
         const list = cf.apply(matches());
-        $('title').textContent = `Änderungen (${list.length === items.length ? items.length : `${list.length} von ${items.length}`})`;
-        $('state').textContent = more ? 'Nur die neuesten 5.000' : 'Aus dem Vergleich der Inventare';
+        $('title').textContent = `Activity Feed (${list.length === items.length ? items.length : `${list.length} von ${items.length}`})`;
+        $('state').textContent = [more && 'Nur die neuesten 5.000 je Art', !all && 'Nur Änderungen am Gerät, für Aktionen fehlt dir das Recht „Activity Feed ansehen“'].filter(Boolean).join(' · ');
         const rows = foot.slice(list).map(row);
         if (!rows.length) {
-            const tr = el('tr'), td = el('td', 'muted', items.length ? 'Nichts passt zum Filter.' : 'Noch keine Änderungen. Bastion vergleicht ab jetzt jedes neue Inventar mit dem vorigen.');
-            td.colSpan = 6; tr.append(td); rows.push(tr);
+            const tr = el('tr'), td = el('td', 'muted', items.length ? 'Nichts passt zum Filter.' : 'Noch keine Einträge. Hier steht, was am Gerät getan wurde und was sich von einem Inventar zum nächsten geändert hat.');
+            td.colSpan = 5; tr.append(td); rows.push(tr);
         }
         $('rows').replaceChildren(...rows);
     }
     const again = () => { foot.reset(); render(); };
-    $('area').addEventListener('change', again);
-    $('kind').addEventListener('change', again);
+    for (const name of ['days', 'kind', 'action']) $(name).addEventListener('change', again);
     $('filter').addEventListener('input', again);
     document.addEventListener('bastion:inventory', e => { e.preventDefault(); if (e.detail.done) load(); });
     load();

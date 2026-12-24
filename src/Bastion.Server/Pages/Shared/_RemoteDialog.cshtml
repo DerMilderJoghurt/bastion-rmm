@@ -1,6 +1,6 @@
 @model Bastion.Server.Pages.Shared.RemoteDialog
 @{
-    var rule = Model.Own ?? Model.Inherited.Rule;
+    var rule = Model.Own ?? Model.Inherited.Rule.AsNew();
 }
 <dialog class="modal ui-dialog" id="remote-dialog" data-ui-dialog aria-labelledby="remote-dialog-title">
     <form method="post" action="/settings/remote?handler=Scope" asp-antiforgery="true" class="modal-body" data-ui-form>
@@ -13,11 +13,11 @@
         <input type="hidden" name="back" value="@Model.Back" />
         @if (Model.Hint is not null) { <p class="muted">@Model.Hint</p> }
         <div class="ui-mode" role="radiogroup" aria-label="Regel" data-ui-mode>
-            <label><input type="radio" name="own" value="false" checked="@(Model.Own is null)" /> <span>Erbt <span class="muted" data-ui-from>(@Model.Inherited.From: @Model.Inherited.Rule.Summary)</span></span></label>
+            <label><input type="radio" name="own" value="false" checked="@(Model.Own is null)" /> <span>Erbt <span class="muted" data-ui-from>@(Model.Groups == "n" ? "" : $"({Model.Inherited.From}: {Model.Inherited.Rule.Summary})")</span></span></label>
             <label><input type="radio" name="own" value="true" checked="@(Model.Own is not null)" /> Eigene Regel</label>
         </div>
         <fieldset class="ui-own" data-ui-own>
-            <partial name="~/Pages/Settings/_RemoteRule.cshtml" model="new Bastion.Server.Pages.Settings.RemoteModel.Fields(rule, Model.SameAsRustDesk)" />
+            <partial name="~/Pages/Settings/_RemoteRule.cshtml" model="new Bastion.Server.Pages.Settings.RemoteModel.Fields(rule, Model.SameAsRustDesk, Model.Inherited, Model.Groups)" />
         </fieldset>
         <div class="modal-actions">
             <button type="button" class="button secondary" data-close>Abbrechen</button>

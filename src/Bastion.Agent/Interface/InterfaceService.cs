@@ -43,8 +43,19 @@ public sealed class InterfaceService(InterfaceRequests requests, ILogger<Interfa
         {
             try { if (requests.Enabled && OwnComputer.IsAtLeast(AgentToolPaths.CurrentVersion("connect"), PanelVersion)) await StartMissingAsync(); }
             catch (Exception ex) { logger.LogDebug(ex, "Agent-Fenster nicht geprüft"); }
+            try { PanelShortcuts.KeepWindows(requests.Enabled && requests.Config!.Desktop, requests.Enabled && requests.Config!.StartMenu, requests.Config?.Title); }
+            catch (Exception ex) { Once(ex.Message); }
             await Task.Delay(CheckInterval, ct).ContinueWith(_ => { }, CancellationToken.None);
         }
+    }
+
+    private string? _shortcutProblem;
+    /// <summary>Geprüft wird alle paar Sekunden, ins Log kommt derselbe Fehler nur einmal.</summary>
+    private void Once(string problem)
+    {
+        if (_shortcutProblem == problem) return;
+        _shortcutProblem = problem;
+        logger.LogWarning("Verknüpfung zum Agent-Fenster: {Message}", problem);
     }
 
     [SupportedOSPlatform("windows")]
@@ -114,7 +125,9 @@ public sealed class InterfaceService(InterfaceRequests requests, ILogger<Interfa
             try
             {
                 var tool = requests.Enabled && OwnComputer.IsAtLeast(AgentToolPaths.CurrentVersion("connect"), LinuxPanelVersion) ? AgentToolPaths.Find("connect", OwnComputer.ProgramFile) : null;
-                await UnixLinks.OfferPanelAsync(tool);
+                await UnixLinks.OfferPanelAsync(tool, requests.Config?.Title);
+                try { await PanelShortcuts.KeepLinuxAsync(tool, requests.Config?.Desktop == true, requests.Config?.Title); }
+                catch (Exception ex) { Once(ex.Message); }
                 if (tool is not null && ScreenUser.At() is { } who && Due(who.Key) && UserPrograms.In(who) is { } session)
                 {
                     var p = Bastion.Agent.Actions.VerboseLog.Start(new ProcessStartInfo(session.File, [.. session.Args, tool, "tray"]) { UseShellExecute = false })!;

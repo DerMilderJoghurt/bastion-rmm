@@ -6,7 +6,7 @@
     var control = !Model.ViewOnly;
 }
 
-<div class="remote" data-remote data-session="@Model.SessionId.ToString("N")" data-back="/devices/@Model.Device.Id" data-view-only="@(Model.ViewOnly ? "1" : "0")"
+<div class="remote" data-remote data-session="@Model.SessionId.ToString("N")" data-back="/devices/@Model.Device.Id" data-view-only="@(Model.ViewOnly ? "1" : "0")" data-no-declutter="@(Model.NoDeclutter ? "1" : "0")"
      data-platform="@Model.Device.OsPlatform" data-monitor="@(Model.Monitor?.ToString() ?? "")" data-device="@Model.Device.Id" data-server="@Model.ServerUrl" data-prefs="@Model.PrefsJson">
     @Html.AntiForgeryToken()
     <div class="remote-bar">

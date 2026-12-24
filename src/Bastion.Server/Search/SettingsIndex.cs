@@ -27,23 +27,37 @@ public sealed record SettingEntry(string Title, string Page, string Path, string
 
 /// <summary>Alle Einstellungen, die die Suche kennt. Ein Test prüft, dass es die Ziele auf den Seiten gibt.</summary>
 public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inventory, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
-    InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout)
+    InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, SignOutSettings signOut, Branding.BrandSettings brand)
 {
     private static string Minutes(TimeSpan time) => $"{(int)time.TotalMinutes} Minuten";
     private static string Access(string value) => value switch { RemoteRule.Unattended => "Ohne Abfrage", RemoteRule.Ask => "Mit Abfrage", _ => "Aus" };
     private static string Every(int days) => days == 0 ? "Nie" : days == 1 ? "Täglich" : string.Create(CultureInfo.InvariantCulture, $"Alle {days} Tage");
 
-    public IReadOnlyList<SettingEntry> All { get; } = Build(offline, inventory, publicIp, reboots, retention, feeds, scans, plans, interfaces, passwords, chat, groups, remote, rustDesk, rustDeskVersions, rollout);
+    public IReadOnlyList<SettingEntry> All { get; } = Build(offline, inventory, publicIp, reboots, retention, feeds, scans, plans, interfaces, passwords, chat, groups, remote, rustDesk, rustDeskVersions, rollout, signOut, brand);
 
     private static List<SettingEntry> Build(OfflineSettings offline, InventorySettings inventory, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
-        InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout)
+        InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, SignOutSettings signOut, Branding.BrandSettings brand)
     {
         var list = new List<SettingEntry>();
         void Page(string title, string path, string permission, params (string Title, string Control, string Words, Func<object?>? Value)[] entries)
             => list.AddRange(entries.Select(e => new SettingEntry(e.Title, title, path, e.Control, permission, e.Words, e.Value)));
 
+        Page("Branding", "/settings/branding", Permissions.SettingsManage,
+            ("Name der Weboberfläche", "name", "Firma Titel Browser-Tab White Label eigene Marke", () => brand.Name),
+            ("Akzentfarbe", "color", "Farbe Design Firmenfarbe White Label", () => brand.Texts.Color is { Length: > 0 } color ? color.ToUpperInvariant() : "Bastion"),
+            ("Eigenes Logo", "Logo", "Firmenlogo Symbol Favicon Bild hochladen White Label", null));
+        Page("Branding", "/settings/branding?tab=agent", Permissions.SettingsManage,
+            ("Titel des Agent-Fensters", "agentTitle", "Fenstertitel Name Tooltip Verknüpfung", () => brand.Texts.AgentTitle is { Length: > 0 } title ? title : Branding.BrandSettings.DefaultAgentTitle),
+            ("Symbol neben der Uhr", "Symbol neben der Uhr", "Tray Taskleiste Icon Agent eigenes Logo", null));
+        Page("Branding", "/settings/branding?tab=login", Permissions.SettingsManage,
+            ("Bild der Anmeldeseite", "Vorschau", "Hintergrundbild Login", null),
+            ("Deckkraft des Anmeldefensters", "opacity", "Login durchsichtig Transparenz", () => $"{brand.Texts.Opacity} %"));
         Page("Allgemein", "/settings/general", Permissions.SettingsManage,
             ("Zeitzone", "timezone", "Uhrzeit Datum", () => ServerTimeZone.Current.Replace('_', ' ')));
+        Page("Anmeldung", "/settings/signin", Permissions.SettingsManage,
+            ("Abmelden, wenn der Browser geschlossen wird", "close", "Automatisch abmelden Sitzung Tab", () => signOut.Current.Close),
+            ("Abmelden, wenn der PC gesperrt wird", "lockPc", "Automatisch abmelden Sitzung Bildschirmsperre", () => signOut.Current.Lock),
+            ("Abmelden ohne Eingabe nach", "minutes", "Automatisch abmelden Sitzung Zeit Inaktivität unbegrenzt", () => signOut.Current.TimeText));
         Page("Überwachung", "/settings/monitoring?tab=services", Permissions.SettingsManage,
             ("Dienste vom Dienste-Check ausnehmen", "entries", "Ausgenommene Dienste ignorieren Windows-Dienst", null));
         Page("Überwachung", "/settings/monitoring?tab=availability", Permissions.SettingsManage,
@@ -78,6 +92,8 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Agent-Fenster auch auf Servern", "servers", "", () => interfaces.Global.Servers),
             ("Agent-Fenster auf Terminalservern", "terminals", "RDS", () => interfaces.Global.Terminals),
             ("Agent-Symbol immer in der Taskleiste zeigen", "pinned", "Systray Infobereich Pfeil Uhr", () => interfaces.Global.Pinned),
+            ("Verknüpfung zum Agent-Fenster auf dem Desktop", "desktop", "Agent-Oberfläche Symbol öffentlicher Desktop", () => interfaces.Global.Desktop),
+            ("Verknüpfung zum Agent-Fenster im Startmenü", "startMenu", "Agent-Oberfläche Symbol Windows", () => interfaces.Global.StartMenu),
             ("Benutzer dürfen System-Updates installieren", "userUpdates", "Windows Updates", () => interfaces.Global.UserUpdates),
             ("Sichtbare Bereiche im Agent-Fenster", "sections", "Reihenfolge", () => $"{interfaces.Global.Sections.Count} von {Shared.Contracts.InterfaceSections.All.Count}"));
         Page("Admin-Kennwörter", "/settings/admin-passwords", Permissions.SettingsManage,
@@ -108,7 +124,13 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Fernwartung: Zugriff auf Server", "serverAccess", "Frage Zustimmung unbeaufsichtigt", () => Access(remote.Global.ServerAccess)),
             ("Wartezeit auf die Zustimmung", "seconds", "Frage Fernwartung", () => $"{remote.Global.Seconds} Sekunden"),
             ("Ohne Abfrage verbinden, wenn niemand angemeldet ist", "nobody", "Fernwartung", () => remote.Global.Nobody),
-            ("Meldung am Gerät, solange jemand verbunden ist", "notice", "Fernwartung Hinweis", () => remote.Global.Notice));
+            ("Meldung am Gerät, solange jemand verbunden ist", "notice", "Fernwartung Hinweis", () => remote.Global.Notice),
+            ("Desktop entschlacken bei der Fernwartung erlauben", "declutter", "Hintergrundbild Animationen", () => remote.Global.Declutter == true),
+            ("Server nach der Fernwartung sperren", "lockServer", "Sperrbildschirm Sitzung", () => remote.Global.LockServer == true),
+            ("Dem Benutzer die Dauer der Fernwartung zeigen", "showDuration", "Minuten Meldung", () => remote.Global.ShowDuration == true));
+        // Je Funktion ein Treffer, er springt zur ersten Spalte.
+        Page("Fernwartung", "/settings/remote", Permissions.SettingsManage, [.. RemoteFunctions.All.Select(f => ($"{f.Label} erlauben", "fn." + RemoteFunctions.Of(f.Groups[0], f.Key), $"Erlaubte Funktionen sperren Regel {f.Hint}",
+            (Func<object?>)(() => RemoteFunctions.Groups.Where(g => f.Groups.Contains(g.Key)).All(g => remote.Global.Allow?.ContainsKey(RemoteFunctions.Of(g.Key, f.Key)) != true))))]);
         Page("RustDesk", "/settings/rustdesk", Permissions.SettingsManage,
             ("RustDesk benutzen", "enabled", "Fernwartung", () => rustDesk.Global.Enabled),
             ("Server für RustDesk", "server", "Adresse Schlüssel eigener", () => rustDesk.Global.Official ? "Offizieller Server" : "Eigener Server"),

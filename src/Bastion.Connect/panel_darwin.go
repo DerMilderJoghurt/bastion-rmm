@@ -98,6 +98,7 @@ func (m *macPanel) offer(on bool) {
 	m.app.mu.Lock()
 	m.app.panelOffered = on
 	m.app.mu.Unlock()
+	m.app.showIcon(false)
 	m.app.showMenu()
 }
 
@@ -346,7 +347,7 @@ func (m *macPanel) create() bool {
 		return false
 	}
 	m.window.Send(sel("setReleasedWhenClosed:"), false) // das Symbol bleibt, das Fenster kommt wieder
-	m.window.Send(sel("setTitle:"), nsString("Bastion Agent"))
+	m.window.Send(sel("setTitle:"), nsString(m.windowTitle()))
 	objc.Send[objc.ID](m.window, sel("setContentMinSize:"), nsSize{panelMinW, panelMinH})
 	m.view = class("BastionPanelView").Send(sel("new"))
 	m.view.Send(sel("setImageScaling:"), uint(1)) // füllt die Fläche auch, während sich die Größe ändert
@@ -362,6 +363,13 @@ func (m *macPanel) create() bool {
 	m.window.Send(sel("center"))
 	m.titleColor()
 	return true
+}
+
+func (m *macPanel) branded() {
+	if m.window != 0 {
+		m.window.Send(sel("setTitle:"), nsString(m.windowTitle()))
+	}
+	m.app.showIcon(true)
 }
 
 func (m *macPanel) titleColor() {

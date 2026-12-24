@@ -3,9 +3,10 @@
     'use strict';
     const form = document.querySelector('[data-audit-form]');
     if (!form) return;
-    const Fields = ['from', 'to', 'customer', 'device', 'class', 'user', 'ctag', 'dtag', 'q'];
-    const Multi = ['actor', 'type', 'action', 'result', 'day', 'area'];
     const list = () => document.querySelector('[data-audit-list]');
+    // Der Schweregrad steht oben und im Spaltenkopf, beide setzen denselben Wert.
+    const Multi = [...list().querySelectorAll('th[data-col-filter]')].map(th => th.dataset.colFilter);
+    const Fields = [...form.elements].map(e => e.name).filter(n => n && !n.startsWith('__'));
     let params = new URLSearchParams(location.search);
     const combos = [...form.querySelectorAll('select')].map(s => window.bastionCombo(s));
 
@@ -31,18 +32,19 @@
     }
     // Eingabefelder aus der Adresse füllen (nach Vorlage oder Zurücksetzen).
     function fillForm() {
-        for (const f of Fields) form.elements[f].value = params.get(f) || '';
+        for (const f of Fields) form.elements[f].value = params.getAll(f).length > 1 ? '' : params.get(f) || '';
         combos.forEach(c => c.sync());
     }
 
-    form.addEventListener('submit', e => { e.preventDefault(); set('q', form.elements.q.value.trim()); load(); });
+    const search = form.elements.q;
+    form.addEventListener('submit', e => { e.preventDefault(); if (search) set('q', search.value.trim()); load(); });
     form.addEventListener('change', e => { if (Fields.includes(e.target.name) && e.target.name !== 'q') { set(e.target.name, e.target.value); load(); } });
     let timer = 0;
-    form.elements.q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { set('q', form.elements.q.value.trim()); load(); }, 300); });
+    search?.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { set('q', search.value.trim()); load(); }, 300); });
     document.querySelector('[data-audit-refresh]').addEventListener('click', () => load());
     document.querySelector('[data-audit-reset]').addEventListener('click', () => { params = new URLSearchParams(); fillForm(); load(); });
     document.querySelector('[data-audit-export]').addEventListener('click', e => {
-        e.target.closest('details').open = false;
+        const menu = e.target.closest('details'); if (menu) menu.open = false;
         const q = new URLSearchParams(params); q.set('handler', 'Export'); q.delete('p'); q.delete('per');
         location.href = location.pathname + '?' + q;
     });
@@ -53,10 +55,15 @@
         if (sort) {
             const th = sort.closest('th');
             // Zeit und neue Spalten beginnen dort, wo man es erwartet: Zeit absteigend, Text aufsteigend.
-            const dir = th.classList.contains('sorted') ? (th.dataset.dir === 'desc' ? 'asc' : 'desc') : sort.dataset.sort === 'time' ? 'desc' : 'asc';
+            const dir = th.classList.contains('sorted') ? (th.dataset.dir === 'desc' ? 'asc' : 'desc') : ['time', 'start', 'end', 'length', 'severity'].includes(sort.dataset.sort) ? 'desc' : 'asc';
             set('sort', sort.dataset.sort); set('dir', dir); load();
         } else if (page) { params.set('p', page.dataset.page); load().then(() => list().scrollIntoView({ block: 'nearest' })); }
-        else if (clear) { for (const name of Multi) set(name, []); load(); }
+        else if (clear) { for (const name of Multi) set(name, []); fillForm(); load(); }
+        else if (t.closest('[data-audit-row]') && !t.closest('a') && !String(getSelection())) {
+            // Mit Auge-Knopf drückt rowclick.js beim Klick auf die Zeile den Knopf, sonst ginge die Leiste doppelt auf.
+            const tr = t.closest('tr');
+            if (t.closest('[data-audit-open]') || !tr.querySelector('[data-audit-open]')) details(tr);
+        }
     });
     document.addEventListener('change', e => { if (e.target.matches('[data-audit-per]')) { set('per', e.target.value); load(); } });
 
@@ -68,7 +75,7 @@
             if (!buttons.has(name)) buttons.set(name, bastionFilter.button(label, b => {
                 const chosen = new Set(params.getAll(name));
                 bastionFilter.popup(b, {
-                    label, chosen, change: () => { set(name, [...chosen]); load(); },
+                    label, chosen, change: () => { set(name, [...chosen]); if (Fields.includes(name)) fillForm(); load(); },
                     async load() {
                         const q = new URLSearchParams(params); q.delete('p'); q.set('handler', 'Values'); q.set('col', name);
                         const r = await fetch(location.pathname + '?' + q, { cache: 'no-store' });
@@ -86,7 +93,7 @@
     const menu = document.querySelector('[data-audit-views]');
     window.bastionViews({
         menu, listEl: menu.querySelector('[data-audit-views-list]'), list: JSON.parse(document.getElementById('audit-views').textContent || '[]'),
-        url: '/api/me/audit-views', token: form.querySelector('input[name="__RequestVerificationToken"]').value,
+        url: form.dataset.views, token: form.querySelector('input[name="__RequestVerificationToken"]').value,
         state: () => { const q = new URLSearchParams(params); q.delete('p'); return { query: q.toString() }; },
         apply: s => {
             const q = new URLSearchParams(String(s?.query || ''));
@@ -95,6 +102,38 @@
         },
     });
 
+    // Alle Angaben eines Eintrags in einer Leiste rechts (ab 0.70.3).
+    function details(tr) {
+        const more = JSON.parse(tr.dataset.more || '{}'), closed = () => tr.classList.remove('picked'), at = (path, id) => id && `/${path}/${id}`;
+        tr.classList.add('picked');
+        if (more.start) {
+            // Reiter „Zeiten“: alles steht im Paket.
+            const live = tr.querySelector('[data-since]');
+            window.bastionEntry({
+                title: more.title, time: more.start, badges: [tr.querySelector('.act').cloneNode(true)],
+                facts: [['Mitarbeiter', more.user, at('users', more.userId)], ['Gerät', more.device, at('devices', more.deviceId)], ['Kunde', more.customer, at('customers', more.customerId)],
+                    ['Start', more.start], ['Ende', more.end], ['Dauer', live?.dataset.since ? live.textContent : more.length]],
+                links: [more.feed && { href: '/audit' + more.feed, text: 'Im Activity Feed zeigen' }], closed,
+            });
+            return;
+        }
+        const cell = name => tr.querySelector(`[data-a="${name}"]`), text = name => cell(name)?.textContent.trim() || '';
+        const target = cell('target'), kind = target.dataset.kind || 'Ziel', link = target.querySelector('a')?.getAttribute('href'), context = cell('context').querySelector('a');
+        const facts = [['Akteur', `${text('actor')} (${cell('actor').dataset.kind})`, at('users', more.userId)], ['IP-Adresse', text('ip')], [kind, target.firstElementChild.textContent, link]];
+        if (target.dataset.type !== 'customer') facts.push(['Kunde', target.dataset.customer, at('customers', more.customerId)]);
+        facts.push(['Bereich', text('context'), context?.getAttribute('href')], ['Dauer', more.length]);
+        const details = text('details');
+        window.bastionEntry({
+            title: tr.querySelector('.act').textContent, time: text('time'), badges: [tr.querySelector('.sev'), tr.querySelector('.audit-badge')].map(b => b.cloneNode(true)), facts, changes: more.changes,
+            details: /^Dauer /.test(details) ? '' : details, error: text('error'), closed,
+            links: [more.deviceId && { href: `/devices/${more.deviceId}?tab=changes`, text: 'Alles zu diesem Gerät' }, link && !more.deviceId && { href: link, text: kind + ' öffnen' }],
+        });
+    }
+
+    // Offene Sitzungen zählen weiter.
+    const length = s => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor(s / 60) % 60} min` : s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`;
+    setInterval(() => { for (const e of list().querySelectorAll('[data-since]')) if (e.dataset.since) e.textContent = length(Math.max(0, Math.floor(Date.now() / 1000 - e.dataset.since))); }, 1000);
+
     // Laufende Installationen: Ergebnis selbst nachladen.
-    setInterval(() => { if (!document.hidden && !document.querySelector('.col-filter') && list().querySelector('[data-running]')) load({ push: false, quiet: true }); }, 15000);
+    setInterval(() => { if (!document.hidden && !document.querySelector('.col-filter, .audit-drawer') && list().querySelector('[data-running]')) load({ push: false, quiet: true }); }, 15000);
 })();

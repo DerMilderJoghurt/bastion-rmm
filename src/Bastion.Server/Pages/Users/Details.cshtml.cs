@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Users;
 
 [RequirePermission(Permissions.UsersView, global: true)]
-public sealed class DetailsModel(BastionDbContext db, UserService users, UserAdmin admin, UserAccess access, AuditLog audit, TimeProvider time) : PageModel
+public sealed class DetailsModel(BastionDbContext db, UserService users, UserAdmin admin, UserAccess access, AuditLog audit, LoginSessions sessions, TimeProvider time) : PageModel
 {
     public UserEntity User2 { get; private set; } = new();
     public IReadOnlyList<RoleEntity> AllRoles { get; private set; } = [];
@@ -75,6 +75,18 @@ public sealed class DetailsModel(BastionDbContext db, UserService users, UserAdm
         if (await ManagedUserAsync(id, ct) is not { } user) return Forbid();
         await admin.ResetTwoFactorAsync(user, HttpContext, ct);
         Message = "Authenticator-App, Passkeys und Wiederherstellungscodes entfernt.";
+        return RedirectToPage(new { id });
+    }
+
+    public int SessionCount => sessions.Of(User2.Id).Count;
+
+    /// <summary>Beendet alle Anmeldungen des Benutzers sofort (ab 0.70.3). Anmelden kann er sich gleich wieder.</summary>
+    public async Task<IActionResult> OnPostEndSessionsAsync(Guid id, CancellationToken ct)
+    {
+        if (await ManagedUserAsync(id, ct) is not { } user || user.Id == access.UserId) return Forbid();
+        var ended = sessions.EndAll(id, null, SignOutReasons.Revoked);
+        if (ended > 0) await audit.WriteAsync("logout.revoke", user, $"{ended} {(ended == 1 ? "Anmeldung" : "Anmeldungen")}", ct);
+        Message = $"{user.Username} ist überall abgemeldet.";
         return RedirectToPage(new { id });
     }
 

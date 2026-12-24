@@ -144,7 +144,8 @@
             tools.append(grip);
         }
         const x = button('tile-remove', I.close, `${name} entfernen`);
-        x.addEventListener('click', () => {
+        x.addEventListener('click', async () => {
+            if (!await window.bastionConfirm('Du kannst sie jederzeit wieder hinzufügen.', { title: `„${name}“ entfernen?`, ok: 'Entfernen', danger: true })) return;
             if (key) { const next = node.nextElementSibling; node.remove(); (next?.querySelector('.tile-remove') || addCard).focus(); }
             else { sections.delete(node.dataset.section); node.hidden = true; addCard.focus(); }
         });

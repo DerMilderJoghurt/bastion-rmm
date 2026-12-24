@@ -22,7 +22,7 @@ public sealed class LogRetention
 
     public static readonly IReadOnlyList<LogArea> Areas =
     [
-        new(Activity, "Activity Feed", "Wer wann was getan hat, samt Anmeldungen", "audit_log", 365, Common),
+        new(Activity, "Activity Feed", "Wer wann was getan hat, samt Anmeldungen und Zeiten", "audit_log", 365, Common),
         new(Changes, "Änderungen", "Änderungen an Software, Hardware und System. Einträge zu BitLocker bleiben immer erhalten.", "device_changes", 365, Common),
         new(Speed, "Speedtests", "Ergebnisse der Speedtests", "speed_tests", 365, Common),
         new(Availability, "Verfügbarkeit", "Wann Geräte online und offline waren", "agent_availability", 90, Common),
@@ -82,10 +82,11 @@ public sealed class LogRetention
     public static Task<int> OlderAsync(BastionDbContext db, string area, DateTimeOffset limit, bool delete, CancellationToken ct)
     {
         Task<int> Run<T>(IQueryable<T> old) where T : class => delete ? old.ExecuteDeleteAsync(ct) : old.CountAsync(ct);
+        static async Task<int> Both(Task<int> first, Func<Task<int>> second) => await first + await second();
         return area switch
         {
             Availability => Run(db.Availability.Where(x => x.EndUtc != null && x.EndUtc < limit)),
-            Activity => Run(db.AuditLog.Where(x => x.TimeUtc < limit)),
+            Activity => Both(Run(db.AuditLog.Where(x => x.TimeUtc < limit)), () => Run(db.WorkTimes.Where(x => x.StartUtc < limit && (x.EndUtc != null || x.Unknown)))),
             Updates => Run(db.UpdateEvents.Where(x => x.AtUtc < limit)),
             Changes => Run(db.DeviceChanges.Where(x => x.AtUtc < limit && x.Area != DeviceChanges.BitLocker)),
             Speed => Run(db.SpeedTests.Where(x => x.AtUtc < limit)),

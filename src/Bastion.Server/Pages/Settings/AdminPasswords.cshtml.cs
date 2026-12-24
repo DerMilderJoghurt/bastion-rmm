@@ -55,9 +55,10 @@ public sealed class AdminPasswordsModel(BastionDbContext db, PasswordRules rules
     public async Task<IActionResult> OnPostAsync(PasswordRule rule, CancellationToken ct)
     {
         if (Invalid(rule) is { } problem) return Problem(problem);
+        var before = Describe(rules.Global);
         if (await rules.SaveAsync(db, PasswordRules.GlobalScope, Guid.Empty, rule, ct))
         {
-            await audit.WriteAsync("settings.passwords", null, Describe(rules.Global), ct);
+            await audit.Compare("Globaler Standard", before, Describe(rules.Global)).WriteAsync("settings.passwords", null, Describe(rules.Global), ct);
             service.Wake();
         }
         Message = "Globaler Standard gespeichert.";
@@ -78,9 +79,10 @@ public sealed class AdminPasswordsModel(BastionDbContext db, PasswordRules rules
         };
         if (found is not { } hit) return NotFound();
         var assignment = scope == PasswordRules.Assignment;
+        var before = rules.Own(scope!, id) is { } was ? Describe(was) : "erbt";
         if (await rules.SaveAsync(db, scope!, id, own ? rule : null, ct))
         {
-            await audit.WriteAsync(scope + ".passwords", hit.Target, own ? $"eigene Regel: {Describe(rule.Clean())}" : assignment ? "entfernt" : "erbt", ct);
+            await audit.Compare("Admin-Kennwörter", before, own ? Describe(rule.Clean()) : "erbt").WriteAsync(scope + ".passwords", hit.Target, own ? $"eigene Regel: {Describe(rule.Clean())}" : assignment ? "entfernt" : "erbt", ct);
             service.Wake();
         }
         Message = own ? $"Admin-Kennwörter für „{hit.Name}“ gespeichert." : assignment ? $"Regel für die Zuweisung „{hit.Name}“ entfernt." : $"„{hit.Name}“ erbt die Regel für Admin-Kennwörter.";

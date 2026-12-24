@@ -6,7 +6,7 @@ using Bastion.Server.Data;
 using Bastion.Server.Pages.Settings;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
-using AuditPage = Bastion.Server.Pages.Audit.IndexModel;
+using AuditPage = Bastion.Server.Pages.Audit.AuditPage;
 
 namespace Bastion.Tests;
 

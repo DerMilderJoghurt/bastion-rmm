@@ -148,6 +148,8 @@ public sealed class LinkHandler(OwnComputer ownComputer, ILogger<LinkHandler> lo
     public static void Unregister()
     {
         if (!OperatingSystem.IsWindows()) { UnixLinks.Unregister(); return; }
+        try { Interface.PanelShortcuts.Remove(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Console.Error.WriteLine(ex.Message); }
         if (CurrentCommand() is not { } current || !IsAgent(current)) return;
         if (InstalledConnect() is { } connect) Write($"\"{connect}\" open \"%1\""); // ab jetzt wieder zuständig
         else Registry.LocalMachine.DeleteSubKeyTree(SchemeKey, throwOnMissingSubKey: false);

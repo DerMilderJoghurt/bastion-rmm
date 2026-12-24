@@ -53,10 +53,11 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Infra
     }
 
     /// <summary>Für „RustDesk-Zugangsdaten anzeigen“ (ab 0.70.2): die ID und ob es ein Passwort gibt, das Passwort selbst nicht.</summary>
-    public async Task<IActionResult> OnGetRustDeskInfoAsync(Guid id, [FromServices] RustDeskService rustDesk, CancellationToken ct)
+    public async Task<IActionResult> OnGetRustDeskInfoAsync(Guid id, [FromServices] RustDeskService rustDesk, [FromServices] Bastion.Server.Remote.RemoteGate gate, CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";
         if (await RustDeskDeviceAsync(id, ct) is not { } agent) return NotFound();
+        if (await gate.DenyAsync(agent, ct, Bastion.Server.Remote.RemoteFunctions.RustDesk) is { } locked) return new JsonResult(new { ok = false, message = locked });
         if (await db.RustDeskDevices.AsNoTracking().FirstOrDefaultAsync(r => r.AgentId == id, ct) is not { } row) return NotFound();
         var access = rustDesk.RuleFor(agent).AccessFor(agent, row.Access);
         var known = rustDesk.UsablePasswordOf(row, access) is not null;
@@ -67,11 +68,12 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Infra
         => await InfraDevices.Query(db, await userAccess.GetAsync(ct), InfraSection.Find("rustdesk")!, new()).Include(a => a.Site!.Customer).FirstOrDefaultAsync(a => a.Id == id, ct);
 
     /// <summary>Passwort eines Geräts anzeigen oder kopieren (ab 0.64.0).</summary>
-    public async Task<IActionResult> OnPostRustDeskPasswordAsync(Guid id, bool copy, [FromServices] RustDeskService rustDesk, [FromServices] AuditLog audit, CancellationToken ct)
+    public async Task<IActionResult> OnPostRustDeskPasswordAsync(Guid id, bool copy, [FromServices] RustDeskService rustDesk, [FromServices] AuditLog audit, [FromServices] Bastion.Server.Remote.RemoteGate gate, CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";
         var agent = await RustDeskDeviceAsync(id, ct);
         if (agent is null) return NotFound();
+        if (await gate.DenyAsync(agent, ct, Bastion.Server.Remote.RemoteFunctions.RustDesk) is { } locked) return new JsonResult(new { ok = false, message = locked });
         var row = await db.RustDeskDevices.AsNoTracking().FirstOrDefaultAsync(r => r.AgentId == id, ct);
         if (row is null || rustDesk.UsablePasswordOf(row, rustDesk.RuleFor(agent).AccessFor(agent, row.Access)) is not { } password)
             return new JsonResult(new { ok = false, message = "Für dieses Gerät ist kein Passwort hinterlegt." });

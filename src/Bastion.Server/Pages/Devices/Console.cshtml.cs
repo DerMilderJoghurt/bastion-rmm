@@ -21,6 +21,7 @@ public sealed partial class ConsoleModel(
     UserAccess userAccess,
     AgentConnectionTracker tracker,
     IHubContext<AgentHub, IAgentHubClient> hub,
+    RemoteGate gate,
     AuditLog audit) : PageModel
 {
     [GeneratedRegex(@"^qemu/(\d{1,9})$")] private static partial Regex GuestPattern();
@@ -38,7 +39,7 @@ public sealed partial class ConsoleModel(
         var access = await userAccess.GetAsync(ct);
         if (!access.Has(Permissions.DevicesView, agent.Site?.CustomerId)) return (null, NotFound());
         if (!access.Has(Permissions.ProxmoxConsole, agent.Site?.CustomerId)) return (null, Forbid());
-        return (agent, null);
+        return await gate.RefuseAsync(this, agent, Permissions.ProxmoxConsole, ct) is { } locked ? (null, locked) : (agent, null);
     }
 
     private static string Clip(string? s) => (s ?? "").Trim() is var t && t.Length > 80 ? t[..80] : (s ?? "").Trim();

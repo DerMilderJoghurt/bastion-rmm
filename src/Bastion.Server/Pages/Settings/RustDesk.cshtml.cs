@@ -67,8 +67,9 @@ public sealed class RustDeskModel(BastionDbContext db, RustDeskService rustDesk,
         if (Problem(rule) is { } problem) { Error = problem; return RedirectToPage(); }
         if (rule.ToJson() != Global.ToJson())
         {
+            var before = Global.Describe();
             await rustDesk.SaveAsync(db, rule, ct);
-            await audit.WriteAsync("settings.rustdesk", null, rule.Describe(), ct);
+            await audit.Compare("Globaler Standard", before, rule.Describe()).WriteAsync("settings.rustdesk", null, rule.Describe(), ct);
             // Kunden mit eigener Regel betrifft das nicht.
             await rustDesk.PushAsync(db, db.Agents.Where(a => a.Site == null || a.Site.Customer!.RustDeskJson == null), ct);
         }

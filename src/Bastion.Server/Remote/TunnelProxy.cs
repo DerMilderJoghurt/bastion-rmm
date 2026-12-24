@@ -120,6 +120,11 @@ public static partial class TunnelProxy
                 await ErrorAsync(http, 400, "Ungültige Adresse", "Diese Tunnel-Adresse ist ungültig.");
                 return;
             }
+            if (tunnel.LockedHosts.Contains(other.Host.Trim('[', ']')))
+            {
+                await ErrorAsync(http, 403, "Gesperrt", "Die Weboberfläche dieses Geräts ist durch eine Regel für die Fernwartung gesperrt.");
+                return;
+            }
             view = ForOrigin(view, other);
             rest = parts.Length > 3 ? parts[3] : "";
         }

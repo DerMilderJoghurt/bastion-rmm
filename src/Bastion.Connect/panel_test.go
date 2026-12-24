@@ -19,6 +19,7 @@ import (
 type fakeHost struct {
 	copied, launched string
 	raised           bool
+	brands           int
 	files            []string
 	picture          []byte
 	posts            chan func()
@@ -33,6 +34,7 @@ func (h *fakeHost) reveal(path string) error            { h.launched = path; ret
 func (h *fakeHost) saveLook(bool, bool)                 {}
 func (h *fakeHost) active() (bool, bool)                { return true, true }
 func (h *fakeHost) raise()                              { h.raised = true }
+func (h *fakeHost) branded()                            { h.brands++ }
 func (h *fakeHost) pickFiles(f func([]string))          { f(h.files) }
 func (h *fakeHost) pasteFiles(f func([]string, []byte)) { f(h.files, h.picture) }
 

@@ -173,7 +173,7 @@
     function row(r) {
         const tr = el('tr');
         tr.dataset.id = r.id;
-        Object.assign(tr.dataset, { device: r.id, deviceName: r.name, deviceSite: r.site || '', devicePlatform: r.platform, deviceOnline: r.online ? '1' : '0', deviceActs: (r.acts || []).join(' ') });
+        Object.assign(tr.dataset, { device: r.id, deviceName: r.name, deviceSite: r.site || '', devicePlatform: r.platform, deviceOnline: r.online ? '1' : '0', deviceActs: (r.acts || []).join('\n') });
         if (r.net) tr.dataset.deviceNet = JSON.stringify(r.net);
         if (selected.has(r.id)) tr.classList.add('selected');
         const sel = el('td', 'sel'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = selected.has(r.id); cb.setAttribute('aria-label', `${r.name} markieren`);

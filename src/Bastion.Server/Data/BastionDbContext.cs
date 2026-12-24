@@ -6,6 +6,25 @@ namespace Bastion.Server.Data;
 public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     : DbContext(options), IDataProtectionKeyContext
 {
+    /// <summary>Was seit dem letzten Protokolleintrag gespeichert wurde, für vorher und nachher im Activity Feed.</summary>
+    internal List<(Guid? Owner, Bastion.Server.Users.AuditChange Change)> Changed { get; } = [];
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        var changed = Bastion.Server.Users.AuditChanges.Collect(ChangeTracker);
+        var count = base.SaveChanges(acceptAllChangesOnSuccess);
+        Changed.AddRange(changed);
+        return count;
+    }
+
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        var changed = Bastion.Server.Users.AuditChanges.Collect(ChangeTracker);
+        var count = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        Changed.AddRange(changed);
+        return count;
+    }
+
     public DbSet<AgentEntity> Agents => Set<AgentEntity>();
     public DbSet<NetworkDeviceEntity> NetworkDevices => Set<NetworkDeviceEntity>();
     public DbSet<NetworkDeviceSampleEntity> NetworkDeviceSamples => Set<NetworkDeviceSampleEntity>();
@@ -15,6 +34,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<CustomerLinkEntity> CustomerLinks => Set<CustomerLinkEntity>();
     public DbSet<DeviceLinkEntity> DeviceLinks => Set<DeviceLinkEntity>();
     public DbSet<CustomerLogoEntity> CustomerLogos => Set<CustomerLogoEntity>();
+    public DbSet<BrandingImageEntity> BrandingImages => Set<BrandingImageEntity>();
     public DbSet<ServerKeyEntity> ServerKeys => Set<ServerKeyEntity>();
     public DbSet<AvailabilityEntity> Availability => Set<AvailabilityEntity>();
     public DbSet<UserEntity> Users => Set<UserEntity>();
@@ -31,6 +51,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<PermissionGrantEntity> PermissionGrants => Set<PermissionGrantEntity>();
     public DbSet<PasskeyEntity> Passkeys => Set<PasskeyEntity>();
     public DbSet<AuditEntity> AuditLog => Set<AuditEntity>();
+    public DbSet<WorkTimeEntity> WorkTimes => Set<WorkTimeEntity>();
     public DbSet<InstallTokenEntity> InstallTokens => Set<InstallTokenEntity>();
     public DbSet<AssignmentRuleEntity> AssignmentRules => Set<AssignmentRuleEntity>();
     public DbSet<UserComputerEntity> UserComputers => Set<UserComputerEntity>();
@@ -128,7 +149,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Ignore(x => x.EffectiveDeviceType);
             e.HasIndex(x => x.ScheduledRestartUtc);
             e.Property(x => x.AgentInterfaceJson).HasMaxLength(1000);
-            e.Property(x => x.RemoteRuleJson).HasMaxLength(1000);
+            e.Property(x => x.RemoteRuleJson).HasMaxLength(2000);
             e.Property(x => x.Notes).HasMaxLength(8000);
             e.HasIndex(x => x.Tags).HasMethod("gin");
             e.HasIndex(x => x.Hostname);
@@ -155,6 +176,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Ip).HasMaxLength(45);
             e.Property(x => x.Mac).HasMaxLength(17);
             e.Property(x => x.DataJson).HasColumnType("jsonb");
+            e.Property(x => x.RemoteRuleJson).HasMaxLength(2000);
             e.Property(x => x.Notes).HasMaxLength(8000);
             e.HasIndex(x => x.Tags).HasMethod("gin");
             e.HasIndex(x => x.Name);
@@ -190,7 +212,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.City).HasMaxLength(100);
             e.Property(x => x.Country).HasMaxLength(100);
             e.Property(x => x.AgentInterfaceJson).HasMaxLength(1000);
-            e.Property(x => x.RemoteRuleJson).HasMaxLength(1000);
+            e.Property(x => x.RemoteRuleJson).HasMaxLength(2000);
             e.Property(x => x.RustDeskJson).HasMaxLength(1000);
             e.HasIndex(x => x.Name);
             e.HasIndex(x => x.Number);
@@ -202,7 +224,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Tags).HasDefaultValueSql("'{}'::text[]");
             e.Property(x => x.InheritedTags).HasDefaultValueSql("'{}'::text[]");
             e.Property(x => x.AgentInterfaceJson).HasMaxLength(1000);
-            e.Property(x => x.RemoteRuleJson).HasMaxLength(1000);
+            e.Property(x => x.RemoteRuleJson).HasMaxLength(2000);
             e.Property(x => x.MaintenanceNote).HasMaxLength(500);
             e.Property(x => x.MaintenanceBy).HasMaxLength(255);
             e.Property(x => x.Name).HasMaxLength(200).IsRequired();
@@ -251,6 +273,15 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasIndex(x => x.NetworkDeviceId);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<NetworkDeviceEntity>().WithMany().HasForeignKey(x => x.NetworkDeviceId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<BrandingImageEntity>(e =>
+        {
+            e.ToTable("branding_images");
+            e.HasKey(x => x.Kind);
+            e.Property(x => x.Kind).HasMaxLength(16);
+            e.Property(x => x.ContentType).HasMaxLength(32).IsRequired();
+            e.Property(x => x.Data).IsRequired();
+            e.Property(x => x.Hash).HasMaxLength(16).IsRequired();
         });
         modelBuilder.Entity<CustomerLogoEntity>(e =>
         {
@@ -465,6 +496,19 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Error).HasMaxLength(1000).HasDefaultValue("");
             e.Property(x => x.JobId).HasMaxLength(64);
             e.HasIndex(x => x.TimeUtc);
+            e.HasIndex(x => x.AgentId);
+            e.HasIndex(x => x.CustomerId);
+        });
+        modelBuilder.Entity<WorkTimeEntity>(e =>
+        {
+            e.ToTable("work_times");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Type).HasMaxLength(16);
+            e.Property(x => x.DeviceName).HasMaxLength(300);
+            e.Property(x => x.CustomerName).HasMaxLength(200);
+            e.Property(x => x.UserName).HasMaxLength(64);
+            e.HasIndex(x => x.StartUtc);
             e.HasIndex(x => x.AgentId);
             e.HasIndex(x => x.CustomerId);
         });

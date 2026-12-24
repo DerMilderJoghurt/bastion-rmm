@@ -15,10 +15,22 @@ public sealed class AuditLog(BastionDbContext db, IHttpContextAccessor http, Tim
     public Task WriteAsync(string action, AuditTarget? target = null, string details = "", CancellationToken ct = default, string? error = null, string? jobId = null)
         => WriteAsAsync(UserAccess.GetUserId(http.HttpContext?.User), http.HttpContext?.User.Identity?.Name ?? "", action, target, details, ct, error, jobId);
 
+    private readonly List<AuditChange> _next = [];
+
+    /// <summary>Alter und neuer Wert für den nächsten Eintrag. Nur nötig, wo <see cref="AuditChanges"/> es nicht von selbst sieht, etwa bei Einstellungen.</summary>
+    public AuditLog Compare(string name, string? before, string? after)
+    {
+        _next.Add(new(name, before, after));
+        return this;
+    }
+
     public async Task WriteAsAsync(Guid? userId, string userName, string action, AuditTarget? target = null, string details = "", CancellationToken ct = default,
         string? error = null, string? jobId = null, string? ip = null)
     {
         target ??= "";
+        var changes = _next.Concat(db.Changed.Where(Belongs).Select(c => c.Change)).ToList();
+        _next.Clear();
+        db.Changed.RemoveAll(Belongs);
         var entry = new AuditEntity
         {
             TimeUtc = time.GetUtcNow(),
@@ -33,6 +45,7 @@ public sealed class AuditLog(BastionDbContext db, IHttpContextAccessor http, Tim
             Success = error is not null ? false : jobId is not null ? null : true,
             Error = Clip(error ?? "", 1000),
             JobId = jobId is null ? null : Clip(jobId, 64),
+            ChangesJson = AuditChanges.ToJson(changes),
             Ip = Clip(ip ?? http.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? "", 64),
         };
         try
@@ -52,6 +65,8 @@ public sealed class AuditLog(BastionDbContext db, IHttpContextAccessor http, Tim
             db.Entry(entry).State = EntityState.Detached;
         }
         logger.LogInformation("Protokoll: {User} {Action} {Target} {Details} {Error}", OneLine(userName), OneLine(action), OneLine(target.Name), OneLine(details), OneLine(error));
+
+        bool Belongs((Guid? Owner, AuditChange) c) => c.Owner is { } owner && (owner == target.Id || owner == target.AgentId);
     }
 
     private readonly Dictionary<Guid, string> _customerNames = [];
@@ -76,7 +91,7 @@ public sealed class AuditLog(BastionDbContext db, IHttpContextAccessor http, Tim
     {
         var error = ok ? "" : Clip(string.IsNullOrWhiteSpace(message) ? AuditResults.UnknownError : message.Trim(), 1000);
         return await db.AuditLog.Where(a => a.AgentId == agentId && a.JobId == jobId && a.Success == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(a => a.Success, ok).SetProperty(a => a.Error, error)) > 0;
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.FinishedUtc, time.GetUtcNow()).SetProperty(a => a.Success, ok).SetProperty(a => a.Error, error)) > 0;
     }
 
     /// <summary>Ein Zeilenumbruch in einer Eingabe soll im Container-Log nicht wie ein eigener Eintrag aussehen.</summary>

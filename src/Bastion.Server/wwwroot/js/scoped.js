@@ -133,7 +133,7 @@
             const input = el('input'); input.type = 'checkbox'; input.checked = r.show; input.setAttribute('role', 'switch'); input.setAttribute('aria-label', `Verfügbarkeit bei ${r.name} anzeigen`);
             input.addEventListener('change', () => store(r.scope, r.id, input.checked));
             const show = el('td', null, el('label', 'asg-switch', input, el('span', 'asg-switch-track'), ' ' + (r.show ? 'Anzeigen' : 'Ausblenden'))); show.dataset.filter = r.show ? 'Anzeigen' : 'Ausblenden';
-            return el('tr', null, title(r), el('td', null, Scope[r.scope]), show, el('td', 'live-actions', iconButton(Icons.trash, 'Ausnahme entfernen', () => store(r.scope, r.id, null))));
+            return el('tr', null, title(r), el('td', null, Scope[r.scope]), show, el('td', 'live-actions', iconButton(Icons.trash, 'Ausnahme entfernen', async () => { if (await window.bastionConfirm(`Ausnahme für „${r.name}“ entfernen? Danach gilt dort wieder die Vorgabe.`)) store(r.scope, r.id, null); })));
         }, 'Keine Ausnahme.');
         global.addEventListener('change', async () => { const on = global.checked; if (await store('global', null, on)) window.bastionToast(on ? 'Der Verlauf ist bei Arbeitsplätzen wieder zu sehen.' : 'Der Verlauf ist bei Arbeitsplätzen ausgeblendet.', 'ok'); });
         avail.querySelector('[data-avail-add]').addEventListener('click', async () => {

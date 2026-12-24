@@ -37,15 +37,19 @@ internal static class AssignmentPick
 
     /// <param name="rank">Entscheidet zwischen Zuweisungen gleicher Priorität, das Kleinere gewinnt.</param>
     public static Dictionary<Guid, (AssignmentTarget Target, T Rule)> Choose<T>(IEnumerable<DeviceFacts> devices, IEnumerable<AssignmentRuleEntity> entities, IReadOnlyList<(Guid RuleId, T Rule)> rules, Func<T, int> rank, AssignmentEvaluator evaluator)
+        => Hits(devices, entities, rules, rank, evaluator).ToDictionary(x => x.Key, x => x.Value[0]);
+
+    /// <summary>Wie <see cref="Choose"/>, aber mit allen zutreffenden Zuweisungen, die stärkste zuerst. Geräte ohne Treffer fehlen.</summary>
+    public static Dictionary<Guid, List<(AssignmentTarget Target, T Rule)>> Hits<T>(IEnumerable<DeviceFacts> devices, IEnumerable<AssignmentRuleEntity> entities, IReadOnlyList<(Guid RuleId, T Rule)> rules, Func<T, int> rank, AssignmentEvaluator evaluator)
     {
         var assignments = AssignmentTargets.Of(entities.Where(r => r.Active)).Join(rules, t => t.Id, r => r.RuleId, (t, r) => (Target: t, r.Rule))
             .GroupBy(x => x.Target.Entity.Id).Select(g => g.OrderBy(x => x.Target.Position).ToList()).ToList();
-        Dictionary<Guid, (AssignmentTarget, T)> result = [];
+        Dictionary<Guid, List<(AssignmentTarget, T)>> result = [];
         foreach (var device in devices)
         {
             var hits = assignments.Select(a => a.FirstOrDefault(x => evaluator.Matches(x.Target, device))).Where(x => x.Target is not null)
                 .OrderByDescending(x => x.Target.Priority).ThenBy(x => rank(x.Rule)).ThenBy(x => x.Target.Entity.Name, StringComparer.Ordinal).ToList();
-            if (hits.Count > 0) result[device.Id] = hits[0];
+            if (hits.Count > 0) result[device.Id] = hits;
         }
         return result;
     }

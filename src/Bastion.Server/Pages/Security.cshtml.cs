@@ -1,6 +1,8 @@
+using System.Text.Json;
 using Bastion.Server.Agents;
 using Bastion.Server.Assignments;
 using Bastion.Server.Data;
+using Bastion.Server.Remote;
 using Bastion.Server.Users;
 using Bastion.Server.Vulnerabilities;
 using Bastion.Shared;
@@ -428,6 +430,33 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
         if (await plans.SaveAsync(db, Scopes[level!], target ?? Guid.Empty, plan, ct))
             await audit.WriteAsync("vuln.plan", await TargetAsync(level!, target, ct), string.Join(": ", new[] { await WhereAsync(level!, target, ct), plan?.Text ?? "wie die Ebene darüber" }.Where(t => t.Length > 0)), ct);
         return new JsonResult(new { ok = true, message = "Gespeichert." });
+    }
+
+    /// <summary>Geräte, auf denen sich ein Ordner auswählen lässt. Dafür braucht es zusätzlich das Recht, Dateien anzusehen.</summary>
+    public async Task<IActionResult> OnGetFolderDevicesAsync(string? level, Guid? target, CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (await MayRuleAsync(access, level, target, ct) is not { } may) return NotFound();
+        if (!may) return Forbid();
+        var customer = level == "customer" ? target : level == "site" ? await db.Sites.Where(s => s.Id == target).Select(s => (Guid?)s.CustomerId).FirstAsync(ct) : null;
+        var ids = level == "device" ? [target!.Value] : (Guid[]?)null;
+        var list = (await DevicesAsync(access, Permissions.VulnerabilitiesManage, customer, null, ct, ids)).Where(d => (level != "site" || d.SiteId == target) && access.Has(Permissions.FilesView, d.CustomerId));
+        return new JsonResult(list.OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).Select(d => new { d.Id, d.Name, d.Customer, d.Site, d.Platform, online = tracker.IsConnected(d.Id), old = !AgentFeatures.Supports(d.AgentVersion, AgentFeatures.FoldersMinVersion) }));
+    }
+
+    /// <summary>Ordner auf dem Gerät, live. Ins Protokoll kommt nur der Anfang, nicht jeder Schritt.</summary>
+    /// <param name="first">Das Fenster wurde gerade geöffnet.</param>
+    public async Task<IActionResult> OnPostFoldersAsync(Guid id, string? path, bool first, CancellationToken ct)
+    {
+        var (device, access) = await OneAsync(id, Permissions.VulnerabilitiesManage, ct);
+        if (device is null || !access.Has(Permissions.FilesView, device.CustomerId)) return NotFound();
+        if (path is { Length: > 1000 }) return BadRequest();
+        if (await HttpContext.RequestServices.GetRequiredService<RemoteGate>().DenyAsync(await db.Agents.AsNoTracking().FirstAsync(a => a.Id == id, ct), ct, RemoteFunctions.Files) is { } locked) return new JsonResult(new { ok = false, message = locked });
+        var result = await actions.RunAsync(id, AgentActions.Folders, new Dictionary<string, string> { ["path"] = path ?? "" }, User.Identity?.Name ?? "?", ct);
+        if (first) await audit.WriteAsync("vuln.browse", AuditTarget.Device(device.Id, device.Name, device.SiteId), "", ct, result.Ok ? null : result.Message);
+        FolderListDto? list = null;
+        try { if (result.Ok && result.Output is { } text) list = JsonSerializer.Deserialize<FolderListDto>(text, JsonSerializerOptions.Web); } catch (JsonException) { }
+        return new JsonResult(new { ok = list is not null, message = list is null && result.Ok ? "Das Gerät hat unverständlich geantwortet." : result.Message, list });
     }
 
     /// <param name="old">Eintrag, der ersetzt oder gelöscht wird.</param>

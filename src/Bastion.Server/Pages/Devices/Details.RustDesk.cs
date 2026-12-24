@@ -77,6 +77,7 @@ public sealed partial class DetailsModel
         if (!existing && access == RustDeskRule.Unattended && password is null)
             return new JsonResult(new { ok = false, message = "Das Passwort lässt sich nicht lesen. Erzeuge unter „RustDesk konfigurieren“ ein neues." });
         // Erst protokollieren, dann das Passwort herausgeben.
+        await HttpContext.RequestServices.GetRequiredService<WorkTimes>().NoteAsync(WorkTypes.RustDesk, agent, userAccess.UserId, CurrentUser);
         await audit.WriteAsync("rustdesk.connect", agent, $"ID {rustDeskId}, {(existing ? "vorhandenes RustDesk" : access == RustDeskRule.Ask ? "mit Abfrage" : "unbeaufsichtigt")}", ct);
         logger.LogInformation("RustDesk-Verbindung zu {Host} ({AgentId}) geöffnet von {User}", agent.Hostname, id, CurrentUser);
         return new JsonResult(new

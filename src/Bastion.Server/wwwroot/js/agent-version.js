@@ -114,8 +114,12 @@
         });
     }
     stages.addEventListener('input', syncStages);
-    stages.addEventListener('click', e => {
-        if (e.target.closest('[data-av-stage-del]')) e.target.closest('[data-av-stage]').remove();
+    stages.addEventListener('click', async e => {
+        if (e.target.closest('[data-av-stage-del]')) {
+            const row = e.target.closest('[data-av-stage]');
+            if (!await window.bastionConfirm('Das gilt, sobald du speicherst.', { title: 'Zeile entfernen?', ok: 'Entfernen', danger: true })) return;
+            row.remove();
+        }
         else if (e.target.closest('[data-av-stage-add]')) list.append(stages.querySelector('[data-av-stage-new]').content.cloneNode(true));
         else return;
         syncStages();

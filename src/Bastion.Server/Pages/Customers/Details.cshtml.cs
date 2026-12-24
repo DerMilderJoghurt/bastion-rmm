@@ -61,7 +61,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     {
         var state = NetworkDevices.NetworkDeviceState.For(d, link);
         return new(d.Id, d.Name, d.SiteId, d.Site?.Name ?? "", null, NetworkDevices.NetworkDeviceKinds.Class, state.Key == "online", false, "–", d.Ip ?? d.Host, "", d.LastSeenUtc,
-            NetworkDevices.NetworkDeviceKinds.Platform, string.Join(' ', link.Acts), state, NetworkDevices.NetworkDeviceKinds.Find(d.Kind).View, link);
+            NetworkDevices.NetworkDeviceKinds.Platform, string.Join('\n', link.Acts), state, NetworkDevices.NetworkDeviceKinds.Find(d.Kind).View, link);
     }
 
     private bool IsOnline(AgentEntity a) => tracker.IsConnected(a.Id) && a.LastSeenUtc >= DateTimeOffset.UtcNow - options.Value.OfflineAfter;
@@ -273,17 +273,20 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         Maintenances = Maintenance.For(null, null, customer, now);
         CanMaintenance = access.Has(Permissions.DevicesMaintenance, customer.Id);
         if (access.HasGlobal(Permissions.SettingsManage))
-            RemoteDialog = new("customer", customer.Id, customer.Name, Bastion.Server.Remote.RemoteRule.Parse(customer.RemoteRuleJson), new(remoteRules.Global, "globaler Standard"), $"/customers/{customer.Id}", remoteRules.SameAsRustDesk);
+            RemoteDialog = new("customer", customer.Id, customer.Name, Bastion.Server.Remote.RemoteRule.Parse(customer.RemoteRuleJson), remoteRules.ForGlobal, $"/customers/{customer.Id}", remoteRules.SameAsRustDesk);
         if (access.HasGlobal(Permissions.SettingsManage))
             InterfaceDialog = new("customer", customer.Id, customer.Name, InterfaceRule.Parse(customer.AgentInterfaceJson), new(interfaces.Global, "globaler Standard"), $"/customers/{customer.Id}");
         if (access.HasGlobal(Permissions.SettingsManage))
             PasswordRuleDialog = new(AdminPasswords.PasswordRules.Customer, customer.Id, customer.Name, passwordRules.Own(AdminPasswords.PasswordRules.Customer, customer.Id), new(passwordRules.Global, "globaler Standard"), $"/customers/{customer.Id}");
         var usable = await rustDesk.UsableAsync(db, ct);
+        var locks = await remoteRules.ResolveAsync(db, agents, ct);
         Devices = CanSeeDevices
-            ? agents.Select(a => ToRow(a, siteNames.GetValueOrDefault(a.SiteId!.Value, ""), IsOnline(a), now, Bastion.Server.Pages.IndexModel.ActsFor(access, customer.Id, a, usable.Contains(a.Id)), inherited.Contains(a.SiteId!.Value), offline.Current)).ToList()
+            ? agents.Select(a => ToRow(a, siteNames.GetValueOrDefault(a.SiteId!.Value, ""), IsOnline(a), now, Bastion.Server.Pages.IndexModel.ActsFor(access, customer.Id, a, locks[a.Id], usable.Contains(a.Id)), inherited.Contains(a.SiteId!.Value), offline.Current)).ToList()
             : [];
-        var network = (await NetworkDevices.NetworkDeviceLink.WithDetails(db.NetworkDevices.AsNoTracking()).Where(d => d.CustomerId == customer.Id).OrderBy(d => d.Name).ToListAsync(ct))
-            .Select(d => ToRow(d, NetworkDevices.NetworkDeviceLink.For(d, access, tracker))).ToList();
+        var networkDevices = await NetworkDevices.NetworkDeviceLink.WithDetails(db.NetworkDevices.AsNoTracking()).Where(d => d.CustomerId == customer.Id).OrderBy(d => d.Name).ToListAsync(ct);
+        var networkLocks = await remoteRules.NetworkLocksAsync(db, networkDevices, ct);
+        var network = networkDevices
+            .Select(d => ToRow(d, NetworkDevices.NetworkDeviceLink.For(d, access, tracker, networkLocks[d.Id]))).ToList();
         if (CanSeeDevices) Devices = [.. Devices, .. network];
         // Zähler (Übersicht) auch ohne Geräterecht, nur Anzahlen.
         (AgentCount, NetworkCount, DeviceCount) = (agents.Count, network.Count, agents.Count + network.Count);

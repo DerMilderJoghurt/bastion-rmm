@@ -3,6 +3,41 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.70.3] - 2026-12-24
+
+Agent version: 0.77.0, Bastion Connect: 1.14.0. Bastion extends the database on first start. Shortcuts, branding on the device, folder selection and locking servers after a session need agent 0.77.0. The rules for remote access and automatic sign-out change nothing after the update until you set them.
+
+### Added
+- **Branding** (settings → "Branding"): name, subtitle, colour and logo of your company.
+  - Web interface: top left, in the browser tab, on the sign-in page and as an installed app. Bastion adapts the colour for the light and dark theme so that everything stays readable.
+  - Agent: title, subtitle and your own icon next to the clock, one each for dark and light taskbars. A customer's logo and colour take precedence.
+  - Sign-in page: your own background image and adjustable opacity of the sign-in window.
+  - A preview shows everything before saving. Whatever stays empty keeps showing Bastion.
+- **Rules for remote access** (settings → "Fernwartung"): allow or block 17 functions one by one, for example terminal, file browser, VPN and router control. Separately for workstations, servers and network devices, globally and per customer, site, device and assignment. The server enforces them, for administrators too.
+  - The visual clean-up of the screen can also be blocked. On request Bastion locks servers after the session and tells the user how long it took.
+- **Activity feed** with colours, severity, IP address and filters. A click on an entry shows all details: who, when, where, duration and what changed, before and after.
+  - New tab "Zeiten": how long remote sessions, terminal, file browser, VPN and the other tools were open, with filters, totals and CSV export.
+  - On the device the tab "Änderungen" is now called "Activity Feed" and shows actions and changes in one list.
+- **Automatic sign-out** (settings → "Anmeldung"): when the browser is closed, when the PC is locked (Chrome and Edge) and after a time without input, including "Unbegrenzt". Under "Mein Konto" everyone can be stricter.
+- **Shortcuts to the agent window** on the desktop and in the start menu (settings → "Agent-Oberfläche", default: off). The agent recreates deleted ones.
+- **Add users to local groups**: choose from all local users of the device.
+- **Pick folders live**: for the vulnerability scan "Durchsuchen" shows the folders of a device that is currently online.
+- **Global exceptions**: select several and remove them together.
+
+### Changed
+- **Deleting always asks first**, also for conditions, list entries, cockpit tiles and tags on a device.
+- **Drop-down fields** only open when you click the field itself and close when you click elsewhere.
+- The time until automatic sign-out (default: 12 hours) now counts from the last real input. An open page that refreshes itself no longer keeps you signed in. An open remote session still does.
+
+### Fixed
+- After "Benutzerdefiniert" a fixed interval such as "Täglich" could no longer be selected.
+
+### Known limitations
+- Values before and after are only available for entries from this version on. For notes, scripts and credentials the feed only says that they changed.
+- A new block does not end running sessions. Anyone who knows the RustDesk password can still reach the device, and a VPN into the network also reaches blocked network devices there.
+- "Unbegrenzt" applies until the server restarts; after that everyone has to sign in again.
+- Shortcuts, the custom icon, locking after the session and signing out when the PC is locked have not been checked on real devices yet. Linux does not reveal the colour of the panel, so the icon for dark panels is used there.
+
 ## [0.70.2] - 2026-12-24
 
 Agent version: 0.76.0, Bastion Connect: 1.13.0. Bastion extends the database on first start. Much of this needs agent 0.76.0. Assignments, custom fields and settings keep working as before after the update. Bastion downloads the vulnerability data from NVD and Microsoft again once, which takes a while.

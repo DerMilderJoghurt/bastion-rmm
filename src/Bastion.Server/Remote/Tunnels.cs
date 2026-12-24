@@ -21,6 +21,8 @@ public sealed class TunnelSession
     public required string UserName { get; init; }
     public required string DeviceName { get; init; }
     public required Uri Target { get; init; }
+    /// <summary>Netzwerkgeräte, deren Weboberfläche beim Öffnen gesperrt war. Die Seite darf auch über einen Link nicht dorthin.</summary>
+    public IReadOnlySet<string> LockedHosts { get; set; } = new HashSet<string>();
     public DateTimeOffset CreatedUtc { get; init; }
     public DateTimeOffset LastUsedUtc { get; set; }
 

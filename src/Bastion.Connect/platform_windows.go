@@ -79,6 +79,8 @@ func platformMain(ctx context.Context, args []string) int {
 		return runChatWindow()
 	case args[0] == "panel" && len(args) == 1:
 		return runPanel()
+	case args[0] == "window" && len(args) == 1:
+		return openPanel()
 	case args[0] == "keys" && len(args) == 2:
 		if runKeys(args[1]) != nil { // im Hintergrund, die Webseite merkt es selbst
 			return 1

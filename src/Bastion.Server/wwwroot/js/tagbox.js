@@ -19,7 +19,7 @@
                 label.append(check, el('span', 'asg-switch-track'), 'Vererben');
                 const x = el('button', 'tag-x', '×');
                 x.type = 'button'; x.setAttribute('aria-label', `${t} entfernen`); x.dataset.tip = 'Entfernen';
-                x.addEventListener('click', () => save(d => ({ tags: d.tags.filter(y => !same(y, t)), inherited: d.inherited.filter(y => !same(y, t)) }), `„${t}“ entfernt.`));
+                x.addEventListener('click', async () => await window.bastionConfirm(`Tag „${t}“ entfernen?${on ? ' Er wird dann auch nicht mehr vererbt.' : ''}`) && save(d => ({ tags: d.tags.filter(y => !same(y, t)), inherited: d.inherited.filter(y => !same(y, t)) }), `„${t}“ entfernt.`));
                 li.append(label, x);
                 return li;
             }));

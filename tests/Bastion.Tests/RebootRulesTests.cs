@@ -78,10 +78,10 @@ public class RebootRulesTests
     [Fact]
     public void Audit_FiltersWholeDaysInServerTime()
     {
-        var hit = IndexModel.OnDays(["2026-12-23", "2026-12-24", "2026-12-28", "unsinn"]).Compile();
+        var hit = Bastion.Server.Pages.Audit.AuditPage.OnDays<AuditEntity>(a => a.TimeUtc, ["2026-12-23", "2026-12-24", "2026-12-28", "unsinn"]).Compile();
         AuditEntity At(int day, int hour) => new() { TimeUtc = new DateTimeOffset(new DateTime(2026, 12, day, hour, 0, 0, DateTimeKind.Local)).ToUniversalTime() };
         Assert.Equal([false, true, true, false, false, true, false], new[] { At(22, 23), At(23, 0), At(24, 23), At(25, 0), At(27, 12), At(28, 12), At(29, 0) }.Select(hit));
-        Assert.False(IndexModel.OnDays(["unsinn"]).Compile()(At(23, 1)));
+        Assert.False(Bastion.Server.Pages.Audit.AuditPage.OnDays<AuditEntity>(a => a.TimeUtc, ["unsinn"]).Compile()(At(23, 1)));
     }
 
     [Fact]

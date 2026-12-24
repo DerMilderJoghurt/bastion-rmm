@@ -1,0 +1,14 @@
+@model int
+@{
+    // Zwei Logos, wenn das dunkle und das helle Schema verschiedene haben. Das CSS zeigt das passende.
+    var (dark, light) = (Brand.Logo(dark: true), Brand.Logo(dark: false));
+}
+@if (dark == light)
+{
+    <img src="@dark" alt="" width="@Model" height="@Model" />
+}
+else
+{
+    <img class="on-dark" src="@dark" alt="" width="@Model" height="@Model" />
+    <img class="on-light" src="@light" alt="" width="@Model" height="@Model" />
+}

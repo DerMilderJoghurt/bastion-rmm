@@ -40,9 +40,12 @@ public sealed class FieldValueModel(BastionDbContext db, UserAccess userAccess, 
         if (!CustomFieldRules.SettableAt(field, target.Kind) || !(await FieldReach.LoadAsync(db, [field], target.Scope, [targetId], ct)).Covers(field, targetId)) return Fail($"„{field.Name}“ lässt sich hier nicht festlegen.");
         try
         {
+            var names = field.Type == "user" ? await CustomFieldService.UsersAsync(db, ct) : null;
+            var before = field.Type == "password" ? null : await db.CustomFieldValues.AsNoTracking().Where(v => v.FieldId == field.Id && v.Scope == target.Scope && v.TargetId == targetId).Select(v => v.Value).FirstOrDefaultAsync(ct);
             var saved = await fields.SetAsync(field, target.Scope, targetId, value, userAccess.UserName, ct);
             // Passwörter nie ins Protokoll.
-            var display = saved is null ? "" : CustomFieldRules.Display(field, saved.Value, field.Type == "user" ? await CustomFieldService.UsersAsync(db, ct) : null);
+            var display = saved is null ? "" : CustomFieldRules.Display(field, saved.Value, names);
+            if (field.Type != "password") audit.Compare(field.Name, before is null ? null : CustomFieldRules.Display(field, before, names), display);
             await audit.WriteAsync(saved is null ? "customfield.clear" : "customfield.value", FieldAt(field, target), Where(target) + (saved is null ? "" : field.Type == "password" ? ": Passwort geändert" : ": " + display), ct);
             return new JsonResult(new
             {

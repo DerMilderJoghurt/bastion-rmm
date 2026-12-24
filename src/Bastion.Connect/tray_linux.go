@@ -1,6 +1,7 @@
 package main
 
 import (
+	"image"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -55,6 +56,7 @@ type linuxTray struct {
 	window  sync.Mutex // höchstens ein Fenster mit der Liste
 	clip    *x11Surface
 	panel   *linuxPanel // nil ohne Bildschirm
+	icon    image.Image // gezeigtes Symbol der Firma, nil = Bastion
 
 	mu       sync.Mutex
 	menu     []MenuItem
@@ -193,12 +195,11 @@ func (t *linuxTray) register() {
 }
 
 func (t *linuxTray) export() error {
-	icons := []pixmap{sniPixmap(22), sniPixmap(32), sniPixmap(64)}
 	fixed := func(v any) *prop.Prop { return &prop.Prop{Value: v, Emit: prop.EmitConst} }
 	var err error
 	t.props, err = prop.Export(t.conn, sniPath, prop.Map{sniName: {
 		"Category": fixed("Communications"), "Id": fixed("bastion-connect"), "Title": {Value: "Bastion VPN", Emit: prop.EmitTrue}, "Status": fixed("Active"),
-		"WindowId": fixed(int32(0)), "IconName": fixed(""), "IconThemePath": fixed(""), "IconPixmap": fixed(icons), "OverlayIconName": fixed(""),
+		"WindowId": fixed(int32(0)), "IconName": fixed(""), "IconThemePath": fixed(""), "IconPixmap": {Value: sniPixmaps(nil), Emit: prop.EmitTrue}, "OverlayIconName": fixed(""),
 		"OverlayIconPixmap": fixed([]pixmap{}), "AttentionIconName": fixed(""), "AttentionIconPixmap": fixed([]pixmap{}), "AttentionMovieName": fixed(""),
 		"ToolTip": {Value: toolTip{Title: "Bastion VPN"}, Emit: prop.EmitTrue}, "ItemIsMenu": fixed(false), "Menu": fixed(menuPath),
 	}})
@@ -216,9 +217,13 @@ func (t *linuxTray) export() error {
 	return t.conn.Export(menuMethods{t}, menuPath, menuName)
 }
 
-// sniPixmap: 32 Bit je Bildpunkt, Deckkraft zuerst.
-func sniPixmap(size int) pixmap {
-	img := logoImage(size)
+// sniPixmaps: 32 Bit je Bildpunkt, Deckkraft zuerst.
+func sniPixmaps(icon image.Image) []pixmap {
+	return []pixmap{sniPixmap(iconImage(icon, 22)), sniPixmap(iconImage(icon, 32)), sniPixmap(iconImage(icon, 64))}
+}
+
+func sniPixmap(img *image.RGBA) pixmap {
+	size := img.Bounds().Dx()
 	data := make([]byte, len(img.Pix))
 	for i := 0; i < len(data); i += 4 {
 		data[i], data[i+1], data[i+2], data[i+3] = img.Pix[i+3], img.Pix[i], img.Pix[i+1], img.Pix[i+2]
@@ -262,9 +267,20 @@ func (t *linuxTray) redraw() {
 	if p.offered.Load() {
 		title, text, _ := strings.Cut(p.tip(), "\n")
 		t.present(p.vpns, agentMenu(p.Panel, p.vpns), title, text)
+		t.setIcon(p.icon(true)) // die Farbe der Leiste verrät Linux nicht, meist ist sie dunkel
 	} else {
+		t.setIcon(nil)
 		t.present(p.vpns, trayMenu(p.vpns), "Bastion VPN", trayTip(p.vpns))
 	}
+}
+
+func (t *linuxTray) setIcon(icon image.Image) {
+	if icon == t.icon {
+		return
+	}
+	t.icon = icon
+	t.props.SetMust(sniName, "IconPixmap", sniPixmaps(icon))
+	_ = t.conn.Emit(sniPath, sniName+".NewIcon")
 }
 
 func (t *linuxTray) present(list []OpenVPN, menu []MenuItem, title, text string) {

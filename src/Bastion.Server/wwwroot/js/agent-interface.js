@@ -38,6 +38,41 @@
             });
         });
     }
+    // ---- Fernwartung: erlaubte Funktionen (ab 0.70.3) ----
+    if (!window.bastionRemoteRule) {
+        const yes = '1', shown = e => !e.hidden && !e.closest('[hidden]');
+        document.addEventListener('click', e => {
+            const all = e.target.closest('[data-rr-all]');
+            if (!all) return;
+            const cell = all.closest('td'), value = all.dataset.rrAll;
+            all.closest('tbody').querySelectorAll(`[data-rr-col="${cell.dataset.rrCol}"] input`).forEach(i => {
+                if (!shown(i.closest('tr'))) return;
+                const on = i.type === 'checkbox' ? value === yes : i.value === value;
+                if (i.checked === on) return;
+                i.checked = on;
+                if (on || i.type === 'checkbox') i.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+        });
+        const access = root => { const on = root.querySelector('[data-rr-inherit]')?.checked === true; root.querySelectorAll('[data-rr-access]').forEach(f => { f.disabled = on; f.classList.toggle('ui-off', on); }); };
+        document.addEventListener('change', e => { if (e.target.matches?.('[data-rr-inherit]')) access(e.target.closest('[data-rr]')); });
+        window.bastionRemoteRule = {
+            /** Der eine Dialog in den Einstellungen bekommt die Werte einer Zeile. above: was dort geerbt wird, groups: Gerätearten, etwa „ws“. */
+            fill(root, rule, above, groups) {
+                root.querySelectorAll('[data-rr-col]').forEach(c => { c.hidden = !groups.includes(c.dataset.rrCol); });
+                root.querySelectorAll('[data-rr-groups]').forEach(r => { r.hidden = ![...r.dataset.rrGroups].some(g => groups.includes(g)); });
+                root.querySelectorAll('[data-rr-area]').forEach(a => { a.hidden = ![...a.querySelectorAll('[data-rr-groups]')].some(r => !r.hidden); });
+                root.querySelector('[data-rr-user]').hidden = groups === 'n';
+                root.querySelectorAll('[data-rr-tri]').forEach(t => {
+                    const key = t.dataset.rrTri, fn = key.includes('.'), own = fn ? rule.allow?.[key] : rule[key], up = fn ? !(key in above.locks) : above[key];
+                    t.querySelectorAll('input').forEach(i => { i.checked = i.value === (own == null ? '' : own ? '1' : '0'); });
+                    t.dataset.above = up ? '1' : '0';
+                    t.querySelector('span').dataset.tip = 'Erbt: ' + (fn ? up ? 'erlaubt' : `gesperrt (${above.locks[key]})` : up ? 'an' : 'aus');
+                });
+                root.querySelector('[data-rr-above]').textContent = above.access;
+                access(root);
+            },
+        };
+    }
     wire(document);
     window.bastionUiForms = wire;
 
@@ -68,7 +103,9 @@
         // Eine Zuweisung erbt nichts, sie gilt oder sie ist nicht in der Liste.
         dialog.querySelector('[data-ui-mode]').hidden = scope === 'assignment';
         form.elements.own.value = own || scope === 'assignment' ? 'true' : 'false';
+        const remote = form.querySelector('[data-rr]');
         for (const [key, value] of Object.entries(rule)) {
+            if (remote && (key === 'allow' || form.querySelector(`[data-rr-tri="${key}"]`))) continue;
             if (key === 'order') arrange(form.querySelector('[data-ui-order]'), value);
             else if (Array.isArray(value)) form.querySelectorAll(`[name="${key}"]`).forEach(c => { c.checked = value.includes(c.value); });
             else if (typeof value === 'boolean') form.querySelector(`[type="checkbox"][name="${key}"]`).checked = value;
@@ -78,6 +115,7 @@
                 (field instanceof RadioNodeList ? field[0] : field).dispatchEvent(new Event('change', { bubbles: true }));
             }
         }
+        if (remote) window.bastionRemoteRule.fill(remote, rule, JSON.parse(from.dataset.above), from.dataset.groups || 'wsn');
         dim(form);
         modes.get(dialog)();
         dialog.showModal();
@@ -104,8 +142,8 @@
         });
         const empty = root.querySelector('[data-ui-empty]');
         empty.hidden = shown > 0;
-        empty.textContent = q || tag.value ? 'Nichts gefunden.' : { customer: 'Noch keine Kunden.', site: 'Noch keine Standorte.', device: 'Kein Gerät hat eine eigene Regel.' }[level.value];
-        root.querySelector('[data-ui-devices-hint]').hidden = level.value !== 'device';
+        empty.textContent = q || tag.value ? 'Nichts gefunden.' : { customer: 'Noch keine Kunden.', site: 'Noch keine Standorte.', device: 'Kein Gerät hat eine eigene Regel.', network: 'Kein Netzwerkgerät hat eine eigene Regel.' }[level.value];
+        root.querySelector('[data-ui-devices-hint]').hidden = !['device', 'network'].includes(level.value);
     }
     search.addEventListener('input', filter);
     tag.addEventListener('change', filter);

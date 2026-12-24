@@ -1,0 +1,124 @@
+@page "/audit/times"
+@using System.Text.Json
+@using Bastion.Server.Remote
+@model Bastion.Server.Pages.Audit.TimesModel
+@{
+    ViewData["Title"] = "Zeiten";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    var columns = new[]
+    {
+        (Key: "customer", Label: "Kunde", Filter: "fcustomer"), (Key: "device", Label: "Gerät", Filter: "fdevice"), (Key: "user", Label: "Mitarbeiter", Filter: "fuser"), (Key: "type", Label: "Typ", Filter: "ftype"),
+        (Key: "start", Label: "Start", Filter: "start"), (Key: "end", Label: "Ende", Filter: "end"), (Key: "length", Label: "Dauer", Filter: "length"),
+    };
+    var de = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+}
+
+<div class="page-head">
+    <div>
+        <h1 class="audit-title">@Html.Raw(Ico("M3 12h4l3-8 4 16 3-8h4")) Activity Feed</h1>
+        <p class="summary">Wie lange Fernwartung, Terminal, Dateibrowser und andere Sitzungen offen waren.</p>
+    </div>
+    <div class="head-actions">
+        <button type="button" class="button ghost" data-audit-reset>@Html.Raw(Ico("M3 5h18l-7 8v6l-4 2v-8zM16 3l5 5M21 3l-5 5")) Filter zurücksetzen</button>
+        <details class="menu" data-audit-views>
+            <summary class="button secondary">@Html.Raw(Ico("M6 3h12v18l-6-4-6 4z")) Vorlagen <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
+            <div class="menu-list right" data-audit-views-list></div>
+        </details>
+        <button type="button" class="button secondary" data-audit-export>@Html.Raw(Ico("M12 4v11M7 10l5 5 5-5M5 20h14")) Export (CSV)</button>
+    </div>
+</div>
+
+<partial name="_AuditTabs" model="@("times")" />
+
+<form method="get" class="card dev-filters audit-filters" data-audit-form data-views="/api/me/work-views">
+    @Html.AntiForgeryToken()
+    <div class="audit-fields">
+        <div class="dev-field">Kunde
+            <select name="customer" aria-label="Kunde"><option value="">Alle Kunden</option>
+                @foreach (var c in Model.Customers) { <option value="@c.Id" selected="@(c.Id == Model.CustomerId)">@c.Name</option> }
+            </select>
+        </div>
+        <div class="dev-field">Gerät
+            <select name="device" aria-label="Gerät"><option value="">Alle Geräte</option>
+                @foreach (var d in Model.Devices) { <option value="@d.Id" selected="@(d.Id == Model.DeviceId)">@d.Name</option> }
+            </select>
+        </div>
+        <div class="dev-field">Mitarbeiter
+            <select name="user" aria-label="Mitarbeiter"><option value="">Alle Mitarbeiter</option>
+                @foreach (var n in Model.UserNames) { <option value="@n" selected="@(n == Model.UserFilter)">@n</option> }
+            </select>
+        </div>
+        <div class="dev-field">Typ
+            <select name="type" aria-label="Typ"><option value="">Alle Typen</option>
+                @foreach (var t in WorkTypes.All) { <option value="@t.Key" selected="@(t.Key == Model.TypeFilter)">@t.Label</option> }
+            </select>
+        </div>
+        <div class="dev-field audit-range">Zeitraum
+            <div>
+                <input type="datetime-local" name="from" value="@Model.From" aria-label="Zeitpunkt von" />
+                <span>bis</span>
+                <input type="datetime-local" name="to" value="@Model.To" aria-label="Zeitpunkt bis" />
+            </div>
+        </div>
+        <div class="dev-field">Kunden-Tag
+            <select name="ctag" aria-label="Kunden-Tag"><option value="">Alle Kunden-Tags</option>
+                @foreach (var t in Model.CustomerTags) { <option value="@t" selected="@(t == Model.CustomerTag)">@t</option> }
+            </select>
+        </div>
+        <div class="dev-field">Geräte-Tag
+            <select name="dtag" aria-label="Geräte-Tag"><option value="">Alle Geräte-Tags</option>
+                @foreach (var t in Model.DeviceTags) { <option value="@t" selected="@(t == Model.DeviceTag)">@t</option> }
+            </select>
+        </div>
+        <button type="button" class="icon-button" data-audit-refresh aria-label="Aktualisieren" data-tip="Aktualisieren">@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"))</button>
+    </div>
+    <noscript><button type="submit" class="button secondary">Filtern</button></noscript>
+</form>
+
+<section class="card dev-table-card" data-audit-list>
+    @if (Model.HasColumnFilter)
+    {
+        <div class="filter-bar"><span>@Model.Total.ToString("N0", de) @(Model.Total == 1 ? "Sitzung passt" : "Sitzungen passen") zum Filter</span>
+            <button type="button" class="button ghost small" data-audit-clear>Filter zurücksetzen</button></div>
+    }
+    <div class="table-scroll">
+        <table class="devices audit" data-cols="worktimes" data-filter="own">
+            <thead>
+                <tr>
+                @foreach (var c in columns)
+                {
+                    var sorted = Model.Sort == c.Key;
+                    <th class="@(sorted ? "sorted" : "")" data-col-filter="@c.Filter" data-label="@c.Label" data-dir="@(sorted ? (Model.Descending ? "desc" : "asc") : null)" aria-sort="@(sorted ? (Model.Descending ? "descending" : "ascending") : null)">
+                        <button type="button" class="th-sort" data-sort="@c.Key"><span>@c.Label</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10l4-4 4 4M8 14l4 4 4-4" /></svg></button>
+                    </th>
+                }
+                </tr>
+            </thead>
+            <tbody>
+            @if (Model.Rows.Count == 0)
+            {
+                <tr><td colspan="7" class="empty flat">Keine Sitzungen zu diesen Filtern.</td></tr>
+            }
+            @foreach (var w in Model.Rows)
+            {
+                var running = w.EndUtc is null && !w.Unknown;
+                <tr class="row-link" data-running="@(running ? "1" : null)" data-audit-row data-more="@Model.MoreOf(w)">
+                    <td>@(w.CustomerName.Length > 0 ? w.CustomerName : "–")</td>
+                    <td>@if (Model.DeviceLink(w) is { } link) { <a href="@link">@w.DeviceName</a> } else { <span>@w.DeviceName</span> }</td>
+                    <td>@(w.UserName.Length > 0 ? w.UserName : "–")</td>
+                    <td><span class="act act-@WorkTypes.Color(w.Type)">@WorkTypes.Label(w.Type)</span></td>
+                    <td class="nowrap">@TimesModel.Time(w.StartUtc)</td>
+                    <td class="nowrap">@if (running) { <span class="status online">läuft</span> } else if (w.EndUtc is { } end) { @TimesModel.Time(end) } else { <span class="muted" data-tip="Bastion sieht hier nur den Start.">unbekannt</span> }</td>
+                    <td class="nowrap">@if (Model.Length(w) is { } length) { <strong data-since="@(running ? w.StartUtc.ToUnixTimeSeconds() : null)">@RelayEndpoints.Duration(length)</strong> } else { <span class="muted">—</span> }</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+    <div class="audit-sum"><strong>Gesamtdauer: @RelayEndpoints.Duration(Model.Sum)</strong> <span class="muted fine">@(Model.Total == 0 ? "keine Sitzung" : Model.Total == 1 ? "1 gefilterte Sitzung" : $"alle {Model.Total.ToString("N0", de)} gefilterten Sitzungen")@(Model.WithoutLength > 0 ? $", {Model.WithoutLength.ToString("N0", de)} ohne Dauer" : "")</span></div>
+    <partial name="_AuditFoot" model="Model" />
+</section>
+<script type="application/json" id="audit-views">@Html.Raw(JsonSerializer.Serialize(Model.Views, JsonSerializerOptions.Web))</script>
+<script src="~/js/views.js" asp-append-version="true"></script>
+<script src="~/js/audit-entry.js" asp-append-version="true"></script>
+<script src="~/js/audit.js" asp-append-version="true"></script>

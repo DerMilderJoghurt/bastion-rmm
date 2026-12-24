@@ -36,6 +36,7 @@ var (
 	pGlobalSize    = kernel32.NewProc("GlobalSize")
 	pIsIconic      = user32.NewProc("IsIconic")
 	pAdjustRectDpi = user32.NewProc("AdjustWindowRectExForDpi")
+	pFindWindow    = user32.NewProc("FindWindowW")
 )
 
 // panelRuns: In dieser Sitzung läuft das Fenster des Agents, dann gibt es kein zweites Symbol.
@@ -90,6 +91,7 @@ type panelWindow struct {
 	hwnd     windows.HWND
 	icon     trayIcon
 	restart  uint32
+	wanted   uint32 // von der Verknüpfung
 	posts    chan func()
 	pixels   []byte
 	dirty    bool
@@ -99,12 +101,60 @@ type panelWindow struct {
 	known    map[int]time.Time
 	watcher  *Watcher
 	only     bool // eigenes Fenster nur mit dem Chat, ohne Symbol
+
+	bastion  windows.Handle    // das eigene Symbol des Programms
+	drawn    [3]windows.Handle // Symbole aus dem Branding: Taskleiste, Fenster klein und groß
+	lightBar bool              // Farbe der Taskleiste, zu der das Symbol passt
 }
 
 var panelCurrent *panelWindow
 
 // runPanel zeigt das Symbol des Agents, solange er es will. Das Fenster dazu öffnet sich auf Klick.
 func runPanel() int { return panel(panelMutex, false) }
+
+// openPanel öffnet das Fenster des Agents, von der Verknüpfung auf dem Desktop oder im Startmenü (ab 1.14.0). Läuft das
+// Programm schon, holt es sein Fenster selbst nach vorn. Sonst startet es hier, auch wenn der Dienst es gerade erst tut.
+func openPanel() int {
+	for range 2 {
+		if !panelRuns() {
+			openAtStart = true
+			if panel(panelMutex, false) == 0 && openAtStart {
+				continue // ein anderer Start war schneller
+			}
+			return 0
+		}
+		for range 20 { // gleich nach dem Start hat das Programm noch kein Fenster
+			allowForeground()
+			if showPanel() {
+				return 0
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	return 1
+}
+
+// openAtStart: Das Fenster gleich zeigen, nicht nur das Symbol.
+var openAtStart bool
+
+// Am Namen der Fensterklasse findet openPanel das laufende Programm. Das Fenster nur mit dem Chat heißt darum anders.
+const panelClass, chatClass = "BastionAgentWindow", "BastionAgentChatWindow"
+
+func showPanel() bool {
+	class, _ := windows.UTF16PtrFromString(panelClass)
+	hwnd, _, _ := pFindWindow.Call(uintptr(unsafe.Pointer(class)), 0)
+	if hwnd == 0 {
+		return false
+	}
+	r, _, _ := pPostMessage.Call(hwnd, uintptr(showMessage()), 0, 0)
+	return r != 0
+}
+
+func showMessage() uint32 {
+	name, _ := windows.UTF16PtrFromString("BastionAgentShow")
+	id, _, _ := pRegisterMessage.Call(uintptr(unsafe.Pointer(name)))
+	return uint32(id)
+}
 
 // runChatWindow zeigt nur den Chat. Er gehört dem Benutzer und braucht kein eingeschaltetes Agent-Fenster.
 func runChatWindow() int { return panel(`Local\BastionAgentChat`, true) }
@@ -134,7 +184,8 @@ func panel(mutexName string, only bool) int {
 	}
 	w.watcher = newWatcher(dialStatus, func() { w.post(w.vpnChanged) })
 	w.watch = w.watcher
-	if only {
+	if only || openAtStart {
+		openAtStart = false
 		w.show()
 	}
 	go w.follow()
@@ -172,7 +223,12 @@ func (w *panelWindow) follow() {
 				break
 			}
 			if !w.only {
-				w.post(func() { w.icon.show(w.tip(), "", "") })
+				w.post(func() {
+					if lightTaskbar() != w.lightBar {
+						w.branded()
+					}
+					w.icon.show(w.tip(), "", "")
+				})
 				if state.Pinned {
 					pinIcon(exe)
 				}
@@ -398,6 +454,7 @@ func markDownloaded(path string) {
 
 func (w *panelWindow) saveLook(english, light bool) {
 	w.titleColor()
+	w.branded()
 	panelLook{english, light}.save()
 }
 
@@ -438,23 +495,88 @@ func (w *panelWindow) create() bool {
 	panelCurrent = w
 	instance, _, _ := pGetModuleHandle.Call(0)
 	icon, _, _ := pLoadIcon.Call(instance, appIcon)
-	name, _ := windows.UTF16PtrFromString("BastionAgentWindow")
+	class := panelClass
+	if w.only {
+		class = chatClass
+	}
+	name, _ := windows.UTF16PtrFromString(class)
 	title, _ := windows.UTF16PtrFromString("Bastion Agent")
-	class := wndClass{WndProc: windows.NewCallback(panelProc), Instance: windows.Handle(instance), Icon: windows.Handle(icon), IconSm: windows.Handle(icon), ClassName: name}
-	class.Size = uint32(unsafe.Sizeof(class))
-	pRegisterClass.Call(uintptr(unsafe.Pointer(&class)))
+	kind := wndClass{WndProc: windows.NewCallback(panelProc), Instance: windows.Handle(instance), Icon: windows.Handle(icon), IconSm: windows.Handle(icon), ClassName: name}
+	kind.Size = uint32(unsafe.Sizeof(kind))
+	pRegisterClass.Call(uintptr(unsafe.Pointer(&kind)))
 	const overlapped = 0xcf0000
 	h, _, _ := pCreateWindow.Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(title)), overlapped, 0, 0, 100, 100, 0, 0, instance, 0)
 	if h == 0 {
 		return false
 	}
-	w.hwnd = windows.HWND(h)
+	w.hwnd, w.bastion = windows.HWND(h), windows.Handle(icon)
 	created, _ := windows.UTF16PtrFromString("TaskbarCreated")
 	id, _, _ := pRegisterMessage.Call(uintptr(unsafe.Pointer(created)))
 	w.restart = uint32(id)
+	w.wanted = showMessage()
 	w.titleColor()
 	pDragAccept.Call(h, 1)
 	return true
+}
+
+var (
+	pSendMessage   = user32.NewProc("SendMessageW")
+	pSetWindowText = user32.NewProc("SetWindowTextW")
+	pIconFromBits  = user32.NewProc("CreateIconFromResourceEx")
+	pDestroyIcon   = user32.NewProc("DestroyIcon")
+	pMetrics       = user32.NewProc("GetSystemMetrics")
+)
+
+// lightTaskbar: Die Taskleiste hat in Windows eine eigene Farbe, unabhängig von den Fenstern.
+func lightTaskbar() bool {
+	key, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer key.Close()
+	light, _, err := key.GetIntegerValue("SystemUsesLightTheme")
+	return err == nil && light == 1
+}
+
+// branded setzt Titel und Symbole neu, auch wenn die Taskleiste ihre Farbe gewechselt hat.
+func (w *panelWindow) branded() {
+	if title, err := windows.UTF16PtrFromString(w.windowTitle()); err == nil {
+		pSetWindowText.Call(uintptr(w.hwnd), uintptr(unsafe.Pointer(title)))
+	}
+	w.lightBar = lightTaskbar()
+	small, _, _ := pMetrics.Call(49) // so groß zeigt Windows Symbole neben der Uhr und in der Titelleiste
+	large, _, _ := pMetrics.Call(11)
+	before := w.drawn
+	w.drawn = [3]windows.Handle{w.drawIcon(!w.lightBar, small), w.drawIcon(!w.light, small), w.drawIcon(!w.lightBar, large)}
+	or := func(h windows.Handle) windows.Handle {
+		if h == 0 {
+			return w.bastion
+		}
+		return h
+	}
+	const setIcon = 0x80
+	pSendMessage.Call(uintptr(w.hwnd), setIcon, 0, uintptr(or(w.drawn[1])))
+	pSendMessage.Call(uintptr(w.hwnd), setIcon, 1, uintptr(or(w.drawn[2])))
+	if !w.only {
+		w.icon.icon = or(w.drawn[0])
+		w.icon.show(w.tip(), "", "")
+	}
+	for _, h := range before {
+		if h != 0 {
+			pDestroyIcon.Call(uintptr(h))
+		}
+	}
+}
+
+// drawIcon ist 0, wenn es kein eigenes Symbol gibt.
+func (w *panelWindow) drawIcon(dark bool, size uintptr) windows.Handle {
+	icon := w.Panel.icon(dark)
+	if icon == nil || size < 8 || size > 256 {
+		return 0
+	}
+	bits := iconBits(iconImage(icon, int(size)))
+	h, _, _ := pIconFromBits.Call(uintptr(unsafe.Pointer(&bits[0])), uintptr(len(bits)), 1, 0x30000, size, size, 0)
+	return windows.Handle(h)
 }
 
 func (w *panelWindow) titleColor() {
@@ -733,6 +855,8 @@ func panelProc(hwnd windows.HWND, message uint32, wp, lp uintptr) uintptr {
 		case wmContextMenu:
 			w.iconMenu()
 		}
+	case w.wanted:
+		w.show()
 	case w.restart:
 		if w.only {
 			return 0

@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Users;
 
 /// <summary>Anmeldung, Passwörter, Sperren und die Regeln, die verhindern, dass man sich aussperrt.</summary>
-public sealed class UserService(BastionDbContext db, IDataProtectionProvider dataProtection, TimeProvider time)
+public sealed class UserService(BastionDbContext db, IDataProtectionProvider dataProtection, LoginSessions sessions, TimeProvider time)
 {
     /// <summary>Cookie-Schema zwischen Passwort und zweitem Faktor (5 Minuten gültig).</summary>
     public const string TwoFactorScheme = "Bastion.2fa";
@@ -129,8 +129,19 @@ public sealed class UserService(BastionDbContext db, IDataProtectionProvider dat
         user.LastLoginUtc = time.GetUtcNow();
         await db.SaveChangesAsync(ct);
         await http.SignOutAsync(TwoFactorScheme);
-        await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, Principal(user, CookieAuthenticationDefaults.AuthenticationScheme));
+        var session = sessions.Start(SessionId(http.User), user, http.Connection.RemoteIpAddress?.ToString() ?? "", LoginSessions.BrowserName(http.Request.Headers.UserAgent.ToString()));
+        var principal = Principal(user, CookieAuthenticationDefaults.AuthenticationScheme);
+        ((ClaimsIdentity)principal.Identity!).AddClaim(new(SessionClaim, session.Id.ToString()));
+        // Nur bei „Unbegrenzt“ überlebt das Cookie das Schließen des Browsers.
+        await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal, new() { IsPersistent = sessions.RuleOf(session) is { Unlimited: true, Close: false } });
     }
+
+    internal const string SessionClaim = "bastion:session";
+    /// <summary>Warum die Anmeldung dieser Anfrage nicht mehr gilt.</summary>
+    internal const string EndedReason = "bastion:ended";
+    internal static Guid? SessionId(ClaimsPrincipal? user) => Guid.TryParse(user?.FindFirst(SessionClaim)?.Value, out var id) ? id : null;
+    /// <summary>Die laufende Anmeldung hinter dieser Anfrage.</summary>
+    public static LoginSession? SessionOf(HttpContext http, LoginSessions sessions) => http.User.Identity?.IsAuthenticated == true ? sessions.Find(SessionId(http.User)) : null;
 
     /// <summary>
     /// Wird bei jeder Anfrage mit Login-Cookie aufgerufen: Benutzer muss existieren, aktiv sein und der
@@ -144,6 +155,19 @@ public sealed class UserService(BastionDbContext db, IDataProtectionProvider dat
             await context.HttpContext.SignOutAsync(context.Scheme.Name);
             return;
         }
+        if (context.Scheme.Name == CookieAuthenticationDefaults.AuthenticationScheme)
+        {
+            var sessions = context.HttpContext.RequestServices.GetRequiredService<LoginSessions>();
+            var session = sessions.Find(SessionId(context.Principal));
+            if (session is null || session.Ended is not null)
+            {
+                context.HttpContext.Items[EndedReason] = session?.Ended;
+                context.RejectPrincipal();
+                await context.HttpContext.SignOutAsync(context.Scheme.Name);
+                return;
+            }
+            if (!context.HttpContext.Request.Path.StartsWithSegments("/api/session")) sessions.Seen(session);
+        }
         var id = UserAccess.GetUserId(context.Principal);
         var stamp = context.Principal?.FindFirst(UserAccess.StampClaim)?.Value;
         var db = context.HttpContext.RequestServices.GetRequiredService<BastionDbContext>();
@@ -153,6 +177,7 @@ public sealed class UserService(BastionDbContext db, IDataProtectionProvider dat
             .FirstOrDefaultAsync(context.HttpContext.RequestAborted);
         if (user is null || user.Disabled || user.SecurityStamp != stamp)
         {
+            context.HttpContext.Items[EndedReason] = SignOutReasons.Changed;
             context.RejectPrincipal();
             await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             return;

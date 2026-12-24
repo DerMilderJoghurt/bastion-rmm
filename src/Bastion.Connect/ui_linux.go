@@ -54,13 +54,17 @@ func openX11(title, class string, events uint32) *x11Window {
 		xproto.CwBackPixel|xproto.CwEventMask, []uint32{uint32(colApp.R)<<16 | uint32(colApp.G)<<8 | uint32(colApp.B), events})
 	s.gc, _ = xproto.NewGcontextId(conn)
 	xproto.CreateGC(conn, s.gc, xproto.Drawable(s.id), 0, nil)
-	s.text("WM_NAME", "STRING", title)
-	s.text("_NET_WM_NAME", "UTF8_STRING", title)
+	s.title(title)
 	s.text("WM_CLASS", "STRING", class+"\x00"+class+"\x00")
 	s.words("WM_PROTOCOLS", "ATOM", uint32(s.atom("WM_DELETE_WINDOW")))
 	s.words("_NET_WM_PID", "CARDINAL", uint32(os.Getpid()))
-	s.words("_NET_WM_ICON", "CARDINAL", iconWords(48)...)
+	s.words("_NET_WM_ICON", "CARDINAL", iconWords(logoImage(48))...)
 	return s
+}
+
+func (x *x11Window) title(text string) {
+	x.text("WM_NAME", "STRING", text)
+	x.text("_NET_WM_NAME", "UTF8_STRING", text)
 }
 
 func newWindow(first View, topmost bool) *x11Surface {
@@ -404,8 +408,8 @@ func scaleFromResources(text string) (float64, bool) {
 	return 1, false
 }
 
-func iconWords(size int) []uint32 {
-	img := logoImage(size)
+func iconWords(img *image.RGBA) []uint32 {
+	size := img.Bounds().Dx()
 	out := []uint32{uint32(size), uint32(size)}
 	for i := 0; i < len(img.Pix); i += 4 {
 		out = append(out, uint32(img.Pix[i+3])<<24|uint32(img.Pix[i])<<16|uint32(img.Pix[i+1])<<8|uint32(img.Pix[i+2]))

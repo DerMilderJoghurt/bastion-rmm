@@ -51,6 +51,17 @@ public sealed class CustomerLinkEntity : ILinkEntity
     public DateTimeOffset CreatedUtc { get; set; }
 }
 
+/// <summary>Bild des Brandings (ab 0.70.3), höchstens eins je Art.</summary>
+public sealed class BrandingImageEntity
+{
+    /// <summary>Siehe BrandImages.</summary>
+    public string Kind { get; set; } = "";
+    public string ContentType { get; set; } = "";
+    public byte[] Data { get; set; } = [];
+    public string Hash { get; set; } = "";
+    public DateTimeOffset UpdatedUtc { get; set; }
+}
+
 /// <summary>Logo des Kunden für Berichte (ab 0.44.0). Eigene Tabelle, damit Kundenabfragen das Bild nicht mitladen.</summary>
 public sealed class CustomerLogoEntity
 {

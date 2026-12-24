@@ -14,9 +14,9 @@ namespace Bastion.Server.Chat;
 /// Unterhaltungen mit den Benutzern am Gerät (ab 0.70.0). Die Nachrichten liegen nur hier in der Datenbank, der Agent holt sie, wenn sie jemand
 /// sehen kann. Inhalte stehen weder im Activity Feed noch im Log.
 /// </summary>
-public sealed class ChatService(ChatRules rules, LogRetention retention, AgentConnectionTracker tracker, IHubContext<AgentHub, IAgentHubClient> hub, AgentToolCatalog tools, ChatLive live, ChatStore store, TimeProvider time)
+public sealed class ChatService(ChatRules rules, LogRetention retention, AgentConnectionTracker tracker, IHubContext<AgentHub, IAgentHubClient> hub, AgentToolCatalog tools, ChatLive live, ChatStore store, Bastion.Server.Branding.BrandSettings brand, TimeProvider time)
 {
-    private const int MaxLogo = 300 * 1024, PerMinute = 20;
+    private const int PerMinute = 20;
     private readonly ConcurrentDictionary<Guid, (DateTimeOffset Since, int Count)> _sent = new();
 
     /// <summary>Der globale Standard, seine Frist steht bei allen anderen unter „Daten &amp; Aufbewahrung“.</summary>
@@ -45,13 +45,7 @@ public sealed class ChatService(ChatRules rules, LogRetention retention, AgentCo
     }
 
     /// <summary>Firma, Farbe und Logo (Base64), wie sie der Benutzer am Gerät sieht.</summary>
-    public static async Task<(string Company, string Color, string? Logo)> LookAsync(BastionDbContext db, CustomerEntity? customer, CancellationToken ct)
-    {
-        byte[]? logo = customer is null ? null : await db.CustomerLogos.AsNoTracking()
-            .Where(l => l.CustomerId == customer.Id && l.Data.Length <= MaxLogo && (l.ContentType == "image/png" || l.ContentType == "image/jpeg")).Select(l => l.Data).FirstOrDefaultAsync(ct);
-        var company = CompanyData.Parse(customer?.CompanyJson);
-        return (company.LegalName is { Length: > 0 } legal ? legal : customer?.Name ?? "", company.BrandColor, logo is null ? null : Convert.ToBase64String(logo));
-    }
+    public Task<(string Company, string Color, string? Logo)> LookAsync(BastionDbContext db, CustomerEntity? customer, CancellationToken ct) => brand.ForCustomerAsync(db, customer, true, ct);
 
     private static string Provider(ChatRule rule) => rule.Provider.Length > 0 ? rule.Provider : "Support";
 

@@ -19,10 +19,13 @@ public sealed record InterfaceResult(bool Ok, string? Error = null);
 /// <param name="Quit">Das Fenster soll sich beenden: ausgeschaltet oder der Agent wird entfernt.</param>
 /// <param name="Shared">Terminalserver. Ein VPN gilt dort für alle Benutzer, deshalb zeigt das Fenster keins.</param>
 /// <param name="Unread">Ungelesene Nachrichten im Chat.</param>
+/// <param name="Title">Name statt „Bastion Agent“ (ab 0.77.0), wie Untertitel und Symbole aus dem Branding.</param>
+/// <param name="IconId">Ändert sich mit den Symbolen, leer = keine eigenen.</param>
 /// <param name="Program">Aktuelle Programmdatei. Läuft eine ältere, beendet sie sich und der Agent startet die neue.</param>
 public sealed record InterfaceState(bool Quit, string? Program = null, IReadOnlyList<string>? Sections = null, bool CanInstall = false, string Company = "", string Color = "",
     string LogoId = "", string Version = "", string Host = "", bool Online = false, DateTimeOffset? Inventory = null, bool InventoryRunning = false,
-    InterfaceUpdates? Updates = null, IReadOnlyList<InterfaceRemote>? Remote = null, bool Shared = false, int Unread = 0, bool Pinned = false);
+    InterfaceUpdates? Updates = null, IReadOnlyList<InterfaceRemote>? Remote = null, bool Shared = false, int Unread = 0, bool Pinned = false,
+    string Title = "", string Subtitle = "", string IconId = "");
 
 /// <param name="Job">Laufender Auftrag wie in <see cref="UpdateStateDto"/>.</param>
 public sealed record InterfaceUpdates(DateTimeOffset? Scanned, int Pending, string? Job, int Progress, string? Error, bool Reboot);

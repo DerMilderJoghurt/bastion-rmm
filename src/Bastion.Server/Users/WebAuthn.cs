@@ -13,9 +13,8 @@ namespace Bastion.Server.Users;
 /// nicht ausgewertet („none“): Bastion vertraut dem Schlüssel, den der angemeldete Benutzer selbst hinzufügt.
 /// Unterstützt ES256, EdDSA und RS256.
 /// </summary>
-public sealed class WebAuthn(TimeProvider time)
+public sealed class WebAuthn(TimeProvider time, Bastion.Server.Branding.BrandSettings brand)
 {
-    public const string RpName = "Bastion RMM";
     private const int MaxPending = 20_000;
     private static readonly TimeSpan ChallengeLifetime = TimeSpan.FromMinutes(3);
 
@@ -31,7 +30,8 @@ public sealed class WebAuthn(TimeProvider time)
         var options = new
         {
             challenge = B64(challenge),
-            rp = new { name = RpName, id = rpId },
+            // Nur der Name ist frei. An der Id hängen alle vorhandenen Passkeys.
+            rp = new { name = brand.Name, id = rpId },
             user = new { id = B64(userId.ToByteArray()), name = username, displayName = displayName.Length > 0 ? displayName : username },
             pubKeyCredParams = new[] { new { type = "public-key", alg = -7 }, new { type = "public-key", alg = -8 }, new { type = "public-key", alg = -257 } },
             timeout = (int)ChallengeLifetime.TotalMilliseconds,

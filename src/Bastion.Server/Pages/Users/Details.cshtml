@@ -93,6 +93,12 @@
                     {
                         <form method="post" asp-page-handler="Unlock"><button type="submit" class="button secondary">Sperre aufheben</button></form>
                     }
+                    @if (!Model.IsSelf && Model.SessionCount is > 0 and var open)
+                    {
+                        <form method="post" asp-page-handler="EndSessions" data-ask="@u.Username überall abmelden? Offene Fernwartungen werden getrennt.">
+                            <button type="submit" class="button secondary">Überall abmelden (@open)</button>
+                        </form>
+                    }
                 </div>
                 @if (!Model.IsSelf)
                 {

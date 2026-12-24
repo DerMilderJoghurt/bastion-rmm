@@ -21,6 +21,8 @@
     const busy = () => document.hidden || running || document.querySelector('dialog[open], details.menu[open]') || $('[data-notes-form]')?.hidden === false || document.activeElement?.matches('input, textarea');
     setInterval(() => { if (!busy()) { reload(); traffic(); } }, 30000);
 
+    document.querySelectorAll('[data-open-dialog]').forEach(b => b.addEventListener('click', () => document.getElementById(b.dataset.openDialog)?.showModal()));
+
     $('[data-net-refresh]').addEventListener('click', async e => {
         const b = e.currentTarget, body = new URLSearchParams({ __RequestVerificationToken: $('input[name="__RequestVerificationToken"]').value });
         b.disabled = true;

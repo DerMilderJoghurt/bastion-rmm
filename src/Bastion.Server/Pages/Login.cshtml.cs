@@ -20,8 +20,12 @@ public sealed class LoginModel(UserService users, AuditLog audit, BastionDbConte
     [BindProperty] public string Password { get; set; } = "";
     public string? Error { get; private set; }
 
-    public async Task<IActionResult> OnGetAsync(string? returnUrl, CancellationToken ct)
+    /// <summary>Warum jemand hier gelandet ist, etwa nach dem automatischen Abmelden.</summary>
+    public string? Why { get; private set; }
+
+    public async Task<IActionResult> OnGetAsync(string? returnUrl, string? why, CancellationToken ct)
     {
+        Why = SignOutReasons.Login(why);
         ReturnUrl = Local(returnUrl);
         // Etwa über „Zurück“ im Browser: Wer angemeldet ist, braucht diese Seite nicht.
         if (User.Identity?.IsAuthenticated == true) return LocalRedirect(ReturnUrl);

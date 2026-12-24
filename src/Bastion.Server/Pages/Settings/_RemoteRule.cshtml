@@ -1,14 +1,88 @@
+@using Bastion.Server.Remote
 @model Bastion.Server.Pages.Settings.RemoteModel.Fields
 @{
     var r = Model.Rule;
+    // Ohne geerbte Regel ist es der globale Standard: einfache Schalter statt „Erbt“.
+    var up = Model.Inherited;
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    const string Yes = "M5 12.5l4.5 4.5L19 7.5", No = "M7 7l10 10M17 7L7 17";
+    bool Shown(char group) => Model.Groups.Contains(group);
+    bool? Own(string key) => r.Allow?.TryGetValue(key, out var v) == true ? v : null;
+    bool Above(string key) => up?.Locks?.ContainsKey(key) != true;
 }
+@functions {
+    public sealed record Choice(string Name, string Label, bool? Own, bool Above, string Yes, string No, string? Key = null);
+}
+@{
+    async Task Tri(Choice c)
+    {
+        var from = c.Key is not null && up?.Locks?.TryGetValue(c.Key, out var by) == true ? $" ({by})" : "";
+        <span class="rr-tri" role="radiogroup" aria-label="@c.Label" data-rr-tri="@(c.Key ?? c.Name)" data-above="@(c.Above ? "1" : "0")">
+            <label><input type="radio" name="@c.Name" value="" checked="@(c.Own is null)" /><span data-tip="Erbt: @((c.Above ? c.Yes : c.No).ToLowerInvariant())@from">Erbt</span></label>
+            <label><input type="radio" name="@c.Name" value="1" checked="@(c.Own == true)" aria-label="@c.Yes" /><span data-tip="@c.Yes">@Html.Raw(Ico(Yes))</span></label>
+            <label><input type="radio" name="@c.Name" value="0" checked="@(c.Own == false)" aria-label="@c.No" /><span data-tip="@c.No">@Html.Raw(Ico(No))</span></label>
+        </span>
+        await Task.CompletedTask;
+    }
+}
+@* Damit eine nur teilweise abgeschickte Regel nicht alles verstellt *@
+<input type="hidden" name="functions" value="1" />
+<div class="rr" data-rr>
+<h3 class="rr-title">Erlaubte Funktionen</h3>
+<div class="table-scroll rr-scroll">
+<table class="rr-table" data-cols="off">
+    <thead><tr><th>Funktion</th>@foreach (var g in RemoteFunctions.Groups) { <th data-rr-col="@g.Key" hidden="@(!Shown(g.Key))">@g.Label</th> }</tr></thead>
+    @foreach (var area in RemoteFunctions.All.GroupBy(f => f.Area))
+    {
+        <tbody data-rr-area hidden="@(!area.Any(f => f.Groups.Any(Shown)))">
+            <tr class="rr-area"><th scope="rowgroup">@area.Key</th>
+                @foreach (var g in RemoteFunctions.Groups)
+                {
+                    <td data-rr-col="@g.Key" hidden="@(!Shown(g.Key))">
+                        @if (area.Any(f => f.Groups.Contains(g.Key)))
+                        {
+                            <button type="button" class="link-button" data-rr-all="1" aria-label="@area.Key, @g.Label: alle an">Alle an</button><span aria-hidden="true"> · </span><button type="button" class="link-button" data-rr-all="0" aria-label="@area.Key, @g.Label: alle aus">aus</button>
+                            @if (up is not null) { <span aria-hidden="true"> · </span><button type="button" class="link-button" data-rr-all="" aria-label="@area.Key, @g.Label: alle erben">erben</button> }
+                        }
+                    </td>
+                }
+            </tr>
+            @foreach (var f in area)
+            {
+                <tr data-rr-groups="@f.Groups" hidden="@(!f.Groups.Any(Shown))">
+                    <td><span class="rr-name">@Html.Raw(Ico(f.Icon))<span><strong>@f.Label</strong>@if (f.Hint.Length > 0) { <span class="muted fine">@f.Hint</span> }</span></span></td>
+                    @foreach (var g in RemoteFunctions.Groups)
+                    {
+                        var key = RemoteFunctions.Of(g.Key, f.Key);
+                        <td data-rr-col="@g.Key" hidden="@(!Shown(g.Key))">
+                            @if (!f.Groups.Contains(g.Key)) { <span class="faint" aria-label="Gibt es hier nicht">—</span> }
+                            else if (up is null) { <span class="asg-switch"><input type="checkbox" role="switch" name="fn.@key" value="true" checked="@(Own(key) != false)" aria-label="@f.Label, @g.Label" /><span class="asg-switch-track"></span></span> }
+                            else { await Tri(new($"fn.{key}", $"{f.Label}, {g.Label}", Own(key), Above(key), "Erlaubt", "Gesperrt", key)); }
+                        </td>
+                    }
+                </tr>
+            }
+        </tbody>
+    }
+</table>
+</div>
+<p class="muted fine">Jeder Schalter gilt nur für seine Funktion. Wer das Terminal öffnen darf, kommt darüber zum Beispiel auch ohne Dateibrowser an Dateien. Eine Sperre gilt für alle Benutzer, auch für Administratoren. Laufende Verbindungen bleiben offen.</p>
+
+<div data-rr-user hidden="@(Model.Groups == "n")">
+<h3 class="rr-title">Abfrage beim Benutzer</h3>
+@if (up is not null)
+{
+    <label class="ui-switch"><span><strong>Abfrage und Meldung erben</strong><span class="muted fine" data-rr-above>@($"{up.From}: {up.Rule.Summary}")</span></span>
+        <span class="asg-switch"><input type="checkbox" role="switch" name="inheritAccess" value="true" checked="@r.InheritAccess" data-rr-inherit /><span class="asg-switch-track"></span></span></label>
+}
+<fieldset class="ui-own @(r.InheritAccess ? "ui-off" : "")" data-rr-access disabled="@r.InheritAccess">
 <div class="ui-fields">
 <div class="form-row">
-    <label class="field">Zugriff auf Workstations und Macs<select name="access" disabled="@Model.SameAsRustDesk" data-ui-synced>
+    <label class="field">Workstations und Macs<select name="access" disabled="@Model.SameAsRustDesk" data-ui-synced>
         <option value="unattended" selected="@(r.Access == "unattended")">Unbeaufsichtigt</option>
         <option value="ask" selected="@(r.Access == "ask")">Mit Abfrage</option>
     </select></label>
-    <label class="field">Zugriff auf Server<select name="serverAccess" disabled="@Model.SameAsRustDesk" data-ui-synced>
+    <label class="field">Server<select name="serverAccess" disabled="@Model.SameAsRustDesk" data-ui-synced>
         <option value="unattended" selected="@(r.ServerAccess == "unattended")">Unbeaufsichtigt</option>
         <option value="ask" selected="@(r.ServerAccess == "ask")">Mit Abfrage</option>
     </select></label>
@@ -25,5 +99,33 @@
 </div>
 <label class="ui-switch"><span><strong>Ohne Abfrage verbinden, wenn niemand angemeldet ist</strong><span class="muted fine">Sonst wird die Verbindung in diesem Fall abgelehnt. Ein gesperrter Bildschirm zählt als angemeldet.</span></span>
     <span class="asg-switch"><input type="checkbox" role="switch" name="nobody" value="true" checked="@r.Nobody" /><span class="asg-switch-track"></span></span></label>
+</fieldset>
+
+<h3 class="rr-title">Während der Sitzung</h3>
+<fieldset class="ui-own @(r.InheritAccess ? "ui-off" : "")" data-rr-access disabled="@r.InheritAccess">
 <label class="ui-switch"><span><strong>Meldung am Gerät, solange jemand verbunden ist</strong><span class="muted fine">Unten rechts, auf dem Mac oben rechts: wer verbunden ist, seit wann und ein Knopf zum Beenden. Der Benutzer kann sie einklappen, aber nicht abschalten.</span></span>
     <span class="asg-switch"><input type="checkbox" role="switch" name="notice" value="true" checked="@r.Notice" /><span class="asg-switch-track"></span></span></label>
+</fieldset>
+@{
+    async Task Extra(string name, string label, string hint, bool? own, bool? above)
+    {
+        if (up is null)
+        {
+            <label class="ui-switch"><span><strong>@label</strong><span class="muted fine">@hint</span></span>
+                <span class="asg-switch"><input type="checkbox" role="switch" name="@name" value="true" checked="@(own == true)" /><span class="asg-switch-track"></span></span></label>
+        }
+        else
+        {
+            <div class="ui-switch rr-extra"><span><strong>@label</strong><span class="muted fine">@hint</span></span>
+                @{ await Tri(new(name, label, own, above == true, "An", "Aus")); }</div>
+        }
+    }
+    await Extra("declutter", "Desktop entschlacken erlauben", "Hintergrundbild und Animationen aus, solange du verbunden bist. Nur Windows.", r.Declutter, up?.Rule.Declutter);
+}
+<h3 class="rr-title">Nach der Sitzung</h3>
+@{
+    await Extra("lockServer", "Server sperren", "Der Server zeigt danach den Sperrbildschirm. Offene Programme laufen weiter.", r.LockServer, up?.Rule.LockServer);
+    await Extra("showDuration", "Dem Benutzer die Dauer zeigen", "Kurze Meldung am Gerät, zum Beispiel „Die Fernwartung dauerte 12 Minuten“. Nur, wenn auch die Meldung während der Sitzung an ist.", r.ShowDuration, up?.Rule.ShowDuration);
+}
+</div>
+</div>

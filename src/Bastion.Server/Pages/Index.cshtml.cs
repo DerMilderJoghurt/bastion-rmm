@@ -36,6 +36,7 @@ public sealed partial class IndexModel(
     NetworkDevices.NetworkDeviceService networkDevices,
     Bastion.Server.Assignments.ScheduleZones zones,
     Vulnerabilities.VulnScans scans,
+    Remote.RemoteRules remoteRules,
     IHubContext<AgentHub, IAgentHubClient> hub) : PageModel
 {
     public const int MaxBulk = 500;
@@ -60,8 +61,8 @@ public sealed partial class IndexModel(
     ];
 
     /// <summary>Aktionen, die der Benutzer im Rechtsklickmenü für Geräte dieses Kunden sieht.</summary>
-    internal static IReadOnlyList<string> ActsFor(EffectiveAccess access, Guid? customerId, AgentEntity agent, bool rustDesk = false)
-        => RowActions.Where(x => access.Has(x.Permission, customerId) && (x.Key != "remote" || AgentFeatures.HasRemoteDesktop(agent)) && (x.Key != "bitlocker" || agent.OsPlatform == "windows") && (x.Key != "rustdesk" || rustDesk)).Select(x => x.Key).Distinct().ToList();
+    internal static IReadOnlyList<string> ActsFor(EffectiveAccess access, Guid? customerId, AgentEntity agent, Remote.RemoteSource rule, bool rustDesk = false)
+        => [.. RowActions.Where(x => access.Has(x.Permission, customerId) && (x.Key != "remote" || AgentFeatures.HasRemoteDesktop(agent)) && (x.Key != "bitlocker" || agent.OsPlatform == "windows") && (x.Key != "rustdesk" || rustDesk)).Select(x => x.Key).Distinct(), .. rule.Acts(Remote.RemoteFunctions.GroupOf(agent))];
 
     [TempData] public string? Message { get; set; }
 
@@ -177,6 +178,8 @@ public sealed partial class IndexModel(
         var cutoff = now - options.Value.OfflineAfter;
         var inherited = await Maintenance.SitesAsync(db, now, ct);
         var usable = await rustDesk.UsableAsync(db, ct);
+        var locks = await remoteRules.ResolveAsync(db, agents, ct);
+        var networkLocks = await remoteRules.NetworkLocksAsync(db, withoutAgent, ct);
         Devices = agents
             .Select(a =>
             {
@@ -191,11 +194,11 @@ public sealed partial class IndexModel(
                     online, maintenance, a.RemovalRequestedUtc != null,
                     a.OsDescription, LanIp(a.NetworkJson), DeviceOverview.PublicIpOf(a) ?? a.LastRemoteIp, a.AgentVersion, PendingVersion(a.Id, a.AgentVersion, a.OsPlatform, a.Architecture) is not null, ProblemCount(a.HealthJson) + (online && AgentUpdateStatus.BlockedFor(a.AgentUpdateJson, a.AgentVersion, now) is not null ? 1 : 0),
                     a.LastSeenUtc, updates.Total, a.OsPlatform,
-                    ActsFor(access, s?.CustomerId, a, usable.Contains(a.Id)),
+                    ActsFor(access, s?.CustomerId, a, locks[a.Id], usable.Contains(a.Id)),
                     extras.Values(a, s?.CustomerId, online),
                     DeviceState.For(a, online, maintenance, now, offline.Current), SystemUpdates: updates.System, Look: NetworkDevices.NetworkDeviceKinds.ForAgent(a).View, Computer: a.SystemHostname, TagFrom: tags.From);
             })
-            .Concat(withoutAgent.Select(d => NetworkRow(d, access, extras)))
+            .Concat(withoutAgent.Select(d => NetworkRow(d, access, extras, networkLocks[d.Id])))
             .OrderByDescending(d => d.Online).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
@@ -339,6 +342,8 @@ public sealed partial class IndexModel(
                 if (!access.Has(Permissions.DevicesEdit, owner)) return Result(false, "Für den Ziel-Standort fehlt das Recht.");
                 var ownerName = target?.Customer?.Name ?? (owner is { } o ? await db.Customers.Where(c => c.Id == o).Select(c => c.Name).FirstOrDefaultAsync(ct) : null);
                 if (owner is not null && ownerName is null) return Result(false, "Kunde nicht gefunden.");
+                var from = allowed.Select(a => a.SiteId).ToList() is var old ? await db.Sites.Where(s => old.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Customer!.Name + " · " + s.Name, ct) : [];
+                var before = allowed.ToDictionary(a => a.Id, a => a.SiteId is { } s ? from.GetValueOrDefault(s) : null);
                 foreach (var a in allowed) a.SiteId = siteId;
                 await db.SaveChangesAsync(ct);
                 var moved = allowed.Select(a => a.Id).ToList();
@@ -346,7 +351,7 @@ public sealed partial class IndexModel(
                 await rustDesk.PushAsync(db, db.Agents.Where(a => moved.Contains(a.Id)), ct);
                 await chats.PushAsync(db, db.Agents.Where(a => moved.Contains(a.Id)), ct);
                 foreach (var a in allowed)
-                    await audit.WriteAsync("device.site", a, target is null ? "nicht zugeordnet" : $"{target.Customer?.Name} · {target.Name}", ct);
+                    await audit.Compare("Standort", before[a.Id], target is null ? null : $"{target.Customer?.Name} · {target.Name}").WriteAsync("device.site", a, target is null ? "nicht zugeordnet" : $"{target.Customer?.Name} · {target.Name}", ct);
                 await BulkNetworkAsync(op, network, [], [], owner, chosenSite, chosenSite is null ? $"{ownerName}" : $"{ownerName} · {target?.Name}", ct);
                 done = allowed.Count + network.Count;
                 what = target is not null ? $"nach {ownerName} · {target.Name} verschoben" : ownerName is not null ? $"zu {ownerName} verschoben" : "nicht mehr zugeordnet";

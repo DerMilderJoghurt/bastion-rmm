@@ -174,14 +174,14 @@ public static class ConnectEndpoints
             _ => "",
         };
         string? refused = !await MayAsync(scopes, session) ? "Dafür fehlt dir das Recht."
-            : !tracker.IsConnected(session.AgentId) ? "Das Gerät ist offline." : null;
+            : !tracker.IsConnected(session.AgentId) ? "Das Gerät ist offline." : await LockedAsync(scopes, session);
         await AuditAsync(scopes, session, ConnectModes.AuditAction(session.Mode), details, ip, refused, logger);
         if (refused is not null) { session.Finish("error", refused); http.Response.StatusCode = 403; return; }
         session.Identify(ip, http.Request.Headers.UserAgent.ToString());
         store.ReplaceOlder(session);
 
         using var socket = new SharedWebSocket(await http.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext { KeepAliveInterval = TimeSpan.FromSeconds(15) }));
-        var relay = relays.Create(session.AgentId, session.UserName, session.UserId, kind: RemoteChannelKinds.Net, deviceName: session.DeviceName);
+        var relay = relays.Create(session.AgentId, session.UserName, session.UserId, kind: RemoteChannelKinds.Net, deviceName: session.DeviceName, mode: session.Mode);
         relay.TryClaimViewer();
         // Endet die Verbindung an einer Stelle (Seite, Rechte, Zeit, Agent), endet sie überall.
         using var ended = session.Ended.Token.Register(() => relays.Remove(relay));
@@ -244,6 +244,17 @@ public static class ConnectEndpoints
         var device = await db.Agents.AsNoTracking().Where(a => a.Id == session.AgentId).Select(a => new { Customer = a.Site != null ? (Guid?)a.Site.CustomerId : null }).FirstOrDefaultAsync();
         return device is not null && new EffectiveAccess(await UserAccess.LoadGrantsAsync(db, session.UserId, CancellationToken.None))
             .Has(session.Permission, device.Customer);
+    }
+
+    /// <summary>Zwischen dem Klick und dem Einlösen des Tickets kann eine Regel dazugekommen sein. Laufende Verbindungen bleiben.</summary>
+    private static async Task<string?> LockedAsync(IServiceScopeFactory scopes, ConnectSession session)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var gate = scope.ServiceProvider.GetRequiredService<RemoteGate>();
+        if (await scope.ServiceProvider.GetRequiredService<BastionDbContext>().Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == session.AgentId) is not { } agent) return null;
+        foreach (var function in RemoteFunctions.ForConnect(session.Mode, session.Port, session.Host is not null))
+            if (await gate.LockAsync(agent, function, default) is { } why) return why + ".";
+        return null;
     }
 
     private static async Task AuditAsync(IServiceScopeFactory scopes, ConnectSession session, string action, string details, string ip, string? error, ILogger logger)

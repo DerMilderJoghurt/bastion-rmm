@@ -41,7 +41,7 @@ public sealed class InterfaceLevelTests
     [Fact]
     public void Site_wins_over_customer()
     {
-        var settings = new InterfaceSettings(null!, null!, null!, new RebootRules());
+        var settings = new InterfaceSettings(null!, null!, null!, new RebootRules(), null!);
         var customer = new CustomerEntity { Name = "Beispiel GmbH" };
         var site = new SiteEntity { Name = "Zentrale", Customer = customer };
         Assert.Equal("globaler Standard", settings.ForSite(site).From);

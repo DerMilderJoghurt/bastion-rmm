@@ -71,13 +71,14 @@ public sealed class AgentInterfaceModel(BastionDbContext db, InterfaceSettings i
     private static ScopeRow Row(string scope, Guid id, string name, string sub, string search, string[] tags, string? json, InterfaceSource inherited)
         => new(scope, id, name, sub, search, tags, InterfaceRule.Parse(json) is not null, InterfaceRule.Parse(json) ?? inherited.Rule, $"{inherited.From}: {(inherited.Rule.Enabled ? "an" : "aus")}");
 
-    public async Task<IActionResult> OnPostAsync(bool enabled, bool servers, bool terminals, bool userUpdates, bool pinned, string[]? sections, string[]? order, CancellationToken ct)
+    public async Task<IActionResult> OnPostAsync(bool enabled, bool servers, bool terminals, bool userUpdates, bool pinned, bool desktop, bool startMenu, string[]? sections, string[]? order, CancellationToken ct)
     {
-        var rule = Rule(enabled, servers, terminals, userUpdates, pinned, sections, order);
+        var rule = Rule(enabled, servers, terminals, userUpdates, pinned, desktop, startMenu, sections, order);
         if (rule.ToJson() != Global.ToJson())
         {
+            var before = Describe(Global);
             await interfaces.SaveAsync(db, rule, ct);
-            await audit.WriteAsync("settings.interface", null, Describe(rule), ct);
+            await audit.Compare("Globaler Standard", before, Describe(rule)).WriteAsync("settings.interface", null, Describe(rule), ct);
             // Wo etwas Genaueres eingestellt ist, bleibt es dabei. Die Geräte bekommen dann nur noch einmal denselben Stand.
             await interfaces.PushAsync(db, db.Agents.Where(a => a.Site == null || a.Site.Customer!.AgentInterfaceJson == null), ct);
         }
@@ -86,9 +87,9 @@ public sealed class AgentInterfaceModel(BastionDbContext db, InterfaceSettings i
     }
 
     /// <summary>Eigene Regel eines Kunden, Standorts, Geräts oder einer Zuweisung setzen oder entfernen.</summary>
-    public async Task<IActionResult> OnPostScopeAsync(string? scope, Guid id, bool own, bool enabled, bool servers, bool terminals, bool userUpdates, bool pinned, string[]? sections, string[]? order, string? back, CancellationToken ct)
+    public async Task<IActionResult> OnPostScopeAsync(string? scope, Guid id, bool own, bool enabled, bool servers, bool terminals, bool userUpdates, bool pinned, bool desktop, bool startMenu, string[]? sections, string[]? order, string? back, CancellationToken ct)
     {
-        var rule = own ? Rule(enabled, servers, terminals, userUpdates, pinned, sections, order) : null;
+        var rule = own ? Rule(enabled, servers, terminals, userUpdates, pinned, desktop, startMenu, sections, order) : null;
         var json = rule?.ToJson();
         string name;
         AuditTarget? target;
@@ -127,10 +128,10 @@ public sealed class AgentInterfaceModel(BastionDbContext db, InterfaceSettings i
         return Url.IsLocalUrl(back) ? LocalRedirect(back!) : RedirectToPage();
     }
 
-    internal static InterfaceRule Rule(bool enabled, bool servers, bool terminals, bool userUpdates, bool pinned, string[]? sections, string[]? order)
-        => new InterfaceRule { Enabled = enabled, Servers = servers, Terminals = terminals, UserUpdates = userUpdates, Pinned = pinned, Sections = sections ?? [], Order = order }.Clean();
+    internal static InterfaceRule Rule(bool enabled, bool servers, bool terminals, bool userUpdates, bool pinned, bool desktop, bool startMenu, string[]? sections, string[]? order)
+        => new InterfaceRule { Enabled = enabled, Servers = servers, Terminals = terminals, UserUpdates = userUpdates, Pinned = pinned, Desktop = desktop, StartMenu = startMenu, Sections = sections ?? [], Order = order }.Clean();
 
     internal static string Describe(InterfaceRule r)
-        => $"{(r.Enabled ? "ein" : "aus")}, Server: {(r.Servers ? "ja" : "nein")}, Terminalserver: {(r.Terminals ? "ja" : "nein")}, Updates installieren: {(r.UserUpdates ? "ja" : "nein")}, Symbol immer sichtbar: {(r.Pinned ? "ja" : "nein")}, Bereiche: "
+        => $"{(r.Enabled ? "ein" : "aus")}, Server: {(r.Servers ? "ja" : "nein")}, Terminalserver: {(r.Terminals ? "ja" : "nein")}, Updates installieren: {(r.UserUpdates ? "ja" : "nein")}, Symbol immer sichtbar: {(r.Pinned ? "ja" : "nein")}, Verknüpfung auf dem Desktop: {(r.Desktop ? "ja" : "nein")}, im Startmenü: {(r.StartMenu ? "ja" : "nein")}, Bereiche: "
            + (r.Sections.Count == 0 ? "keine" : string.Join(", ", r.Sections.Select(s => Areas.First(a => a.Key == s).Label)));
 }

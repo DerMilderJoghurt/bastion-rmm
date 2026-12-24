@@ -17,11 +17,14 @@ public sealed class RemoteModel(
     AgentConnectionTracker tracker,
     IHubContext<AgentHub, IAgentHubClient> hub,
     AuditLog audit,
+    RemoteGate gate,
     Microsoft.Extensions.Options.IOptions<BastionOptions> options) : PageModel
 {
     /// <summary>Adresse, unter der „Bastion Connect“ diesen Server kennt.</summary>
     public string ServerUrl => ConnectEndpoints.ServerUrl(HttpContext, options.Value);
     public bool ViewOnly { get; private set; }
+    /// <summary>„Desktop entschlacken“ ist durch eine Regel gesperrt.</summary>
+    public bool NoDeclutter { get; private set; }
 
     public AgentEntity Device { get; private set; } = new();
     public Guid SessionId { get; private set; }
@@ -45,11 +48,11 @@ public sealed class RemoteModel(
                 Url.Page("Details", "Remote", new { id })!, Monitor is { } m ? [("monitor", m.ToString())] : []));
 
         var rights = await access.GetAsync(ct);
-        CanFiles = rights.Has(Permissions.FilesView, agent.Site?.CustomerId);
+        CanFiles = rights.Has(Permissions.FilesView, agent.Site?.CustomerId) && await gate.LockAsync(agent, RemoteFunctions.Files, ct) is null;
         CanEditFiles = rights.Has(Permissions.FilesEdit, agent.Site?.CustomerId);
         Device = agent;
         SessionId = s.Id;
-        ViewOnly = s.ViewOnly;
+        (ViewOnly, NoDeclutter) = (s.ViewOnly, s.NoDeclutter);
         PrefsJson = Recent.RemotePrefs.Parse(await db.Users.Where(u => u.Id == access.UserId).Select(u => u.RemotePrefsJson).FirstOrDefaultAsync(ct))?.ToJson() ?? "";
         return Page();
     }
@@ -62,6 +65,7 @@ public sealed class RemoteModel(
         var rights = await access.GetAsync(ct);
         if (!rights.Has(Permissions.DevicesView, agent.Site?.CustomerId)) return NotFound();
         if (!rights.Has(Permissions.FilesView, agent.Site?.CustomerId)) return Forbid();
+        if (await gate.RefuseAsync(this, agent, Permissions.FilesView, ct) is { } locked) return locked;
         if (!tracker.IsConnected(id))
         {
             await audit.WriteAsync("files.start", agent, "aus der Fernwartung", ct, "Das Gerät ist offline.");

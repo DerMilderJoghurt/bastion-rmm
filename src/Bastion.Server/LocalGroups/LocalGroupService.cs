@@ -102,6 +102,28 @@ public sealed class LocalGroupService(IServiceScopeFactory scopes, GroupRules ru
         finally { _busy.TryRemove(id, out _); }
     }
 
+    /// <summary>Nimmt ein Konto in eine Gruppe auf oder entfernt es (ab 0.70.3). Der Stand danach kommt gleich mit.</summary>
+    /// <returns>null = erledigt, sonst warum nicht.</returns>
+    public async Task<string?> ChangeAsync(BastionDbContext db, AgentEntity agent, string group, GroupEntry member, bool add, string user, CancellationToken ct)
+    {
+        if (!_busy.TryAdd(agent.Id, 0)) return "Gerade läuft dort eine Prüfung der Gruppen. Bitte gleich noch einmal versuchen.";
+        try
+        {
+            var answer = await actions.RunAsync(agent.Id, AgentActions.LocalGroups, new Dictionary<string, string> { ["op"] = "member", ["group"] = group, ["sid"] = member.Sid ?? "", ["name"] = member.Name, ["add"] = add ? "1" : "0" }, user, ct);
+            if (!answer.Ok) return answer.Message;
+            if (Parse(answer.Output) is not { State: GroupStates.Ok, Groups: { } groups }) return "Die Antwort des Geräts ist unlesbar.";
+            var state = await db.LocalGroupStates.FirstOrDefaultAsync(s => s.AgentId == agent.Id, CancellationToken.None);
+            if (state is null) db.LocalGroupStates.Add(state = new LocalGroupStateEntity { AgentId = agent.Id });
+            (state.State, state.Message, state.CheckedUtc) = (GroupStates.Ok, null, time.GetUtcNow());
+            state.GroupsJson = JsonSerializer.Serialize(groups, JsonSerializerOptions.Web);
+            // Gilt eine Regel, prüft sie gleich neu, ob das Ergebnis passt.
+            if (group is GroupPolicy.Admins or GroupPolicy.Users) state.AttemptUtc = null;
+            await db.SaveChangesAsync(CancellationToken.None);
+            return null;
+        }
+        finally { _busy.TryRemove(agent.Id, out _); }
+    }
+
     /// <summary>Jede Änderung, dazu Abweichungen und Fehler, die beim letzten Mal noch nicht da waren.</summary>
     internal static IEnumerable<(string Action, string Detail, string? Error)> News(IReadOnlyList<GroupStep> before, IReadOnlyList<GroupStep> steps)
     {

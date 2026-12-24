@@ -67,9 +67,10 @@ public sealed partial class DetailsModel
         return Json(result with { Output = null }, null);
     }
 
-    // ---- Änderungen ----
+    // ---- Activity Feed des Geräts (bis 0.70.2 „Änderungen“) ----
     private const int MaxChanges = 5000;
 
+    /// <summary>Was jemand am Gerät getan hat (aus dem Activity Feed) und was sich am Gerät geändert hat (aus dem Vergleich der Inventare).</summary>
     public async Task<IActionResult> OnGetChangesAsync(Guid id, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesView, track: false, ct);
@@ -80,9 +81,21 @@ public sealed partial class DetailsModel
         if (!access.Has(Permissions.SoftwareView, agent.Site?.CustomerId)) hidden.Add(DeviceChanges.Software);
         if (!access.Has(Permissions.LocalUsersView, agent.Site?.CustomerId)) hidden.Add(DeviceChanges.Users);
         if (!access.Has(Permissions.BitLockerView, agent.Site?.CustomerId) && !access.Has(Permissions.BitLockerManage, agent.Site?.CustomerId)) hidden.Add(DeviceChanges.BitLocker);
-        var items = await db.DeviceChanges.AsNoTracking().Where(c => c.AgentId == id && !hidden.Contains(c.Area)).OrderByDescending(c => c.Id).Take(MaxChanges + 1)
-            .Select(c => new { at = c.AtUtc, area = c.Area, kind = c.Kind, name = c.Name, before = c.Before, after = c.After }).ToListAsync(ct);
-        return new JsonResult(new { more = items.Count > MaxChanges, items = items.Take(MaxChanges) });
+        var changes = await db.DeviceChanges.AsNoTracking().Where(c => c.AgentId == id && !hidden.Contains(c.Area)).OrderByDescending(c => c.Id).Take(MaxChanges + 1).ToListAsync(ct);
+        // Wer was getan hat, sieht nur, wer auch den Activity Feed sehen darf.
+        var all = access.HasGlobal(Permissions.AuditView);
+        var actions = all ? await db.AuditLog.AsNoTracking().Where(a => a.AgentId == id).OrderByDescending(a => a.Id).Take(MaxChanges + 1).ToListAsync(ct) : [];
+        var items = changes.Take(MaxChanges).Select(c => new
+        {
+            at = c.AtUtc, change = true, who = "Inventar", actor = "Automatisch", action = DeviceChanges.Title(c.Area, c.Kind), color = c.Kind switch { DeviceChanges.Added => "g", DeviceChanges.Removed => "r", _ => "b" },
+            severity = (string?)null, result = "", css = "", area = DeviceChanges.Areas.FirstOrDefault(a => a.Key == c.Area).Label ?? c.Area, details = DeviceChanges.Text(c), error = "", ip = "", length = (string?)null, name = c.Name, changes = (IReadOnlyList<AuditChange>)(c.Before is null && c.After is null ? [] : [new(c.Name, c.Before, c.After)]),
+        }).Concat(actions.Take(MaxChanges).Select(a => new
+        {
+            at = a.TimeUtc, change = false, who = a.UserName, actor = Audit.IndexModel.ActorKind(a), action = AuditActions.Describe(a.Action), color = AuditActions.Color(a.Action),
+            severity = (string?)AuditActions.Severity(a.Action, a.Success), result = Audit.IndexModel.ResultOf(a).Label, css = Audit.IndexModel.ResultOf(a).Css, area = AuditActions.Area(a.Action) is { } area ? AuditActions.AreaLabel(area) : "Gerät",
+            details = a.Details, error = a.Error, ip = a.Ip, length = Audit.IndexModel.LengthOf(a), name = "", changes = AuditChanges.Parse(a.ChangesJson),
+        })).OrderByDescending(i => i.at).ToList();
+        return new JsonResult(new { more = changes.Count > MaxChanges || actions.Count > MaxChanges, all, items });
     }
 
     // ---- Speedtest ----

@@ -126,6 +126,29 @@ else if (Model.Required == "2fa")
     </form>
 </section>
 
+<section class="panel" id="signout">
+    <h2>Automatisch abmelden</h2>
+    <p class="muted">Hier kannst du strenger sein als die Vorgabe (@Model.Given.Summary). Eine offene Fernwartung, Shell oder Übertragung hält die Anmeldung.</p>
+    <form method="post" asp-page-handler="SignOut" class="form signout-form">
+        <partial name="~/Pages/Settings/_SignOutRule.cshtml" model="new SignOutFields(Model.MySignOut, Model.Given)" />
+        <button type="submit" class="button">Speichern</button>
+    </form>
+    <div class="lock-state" data-lock-state hidden><span></span><button type="button" class="button secondary small" hidden>Erlauben</button></div>
+    <h3 class="session-title">Wo du angemeldet bist</h3>
+    <div class="table-scroll"><table class="devices" data-cols="off">
+        <thead><tr><th>Browser</th><th>IP-Adresse</th><th>Seit</th><th>Letzte Eingabe</th><th data-filter="off" class="live-actions"></th></tr></thead>
+        <tbody>
+        @foreach (var s in Model.Sessions)
+        {
+            <tr><td>@s.Browser @if (s.Id == Model.CurrentSession) { <span class="badge ok">Dieser Browser</span> }</td><td class="mono fine">@s.Ip</td>
+                <td class="nowrap">@s.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td><td class="nowrap">@s.LastInputUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
+                <td class="right">@if (s.Id != Model.CurrentSession) { <form method="post" asp-page-handler="EndSession"><input type="hidden" name="session" value="@s.Id" /><button type="submit" class="button small secondary">Abmelden</button></form> }</td></tr>
+        }
+        </tbody>
+    </table></div>
+    @if (Model.Sessions.Count > 1) { <form method="post" asp-page-handler="EndSession" class="session-all" data-ask="Alle anderen Browser abmelden? Offene Fernwartungen dort werden getrennt."><button type="submit" class="button secondary">Alle anderen abmelden</button></form> }
+</section>
+
 <h2 class="section-title">Zwei-Faktor-Anmeldung</h2>
 <p class="muted section-intro">Nach dem Passwort fragt Bastion nach einem zweiten Faktor. Du kannst eine Authenticator-App,
     Passkeys (z. B. Windows Hello, Face ID, Sicherheitsschlüssel) oder beides nutzen. Bei der Anmeldung reicht dann einer davon.</p>
@@ -140,7 +163,7 @@ else if (Model.Required == "2fa")
         @if (me.TotpEnabled)
         {
             <p class="muted">Codes aus einer App wie Microsoft Authenticator, Google Authenticator, Aegis oder 2FAS.</p>
-            <form method="post" asp-page-handler="TotpDisable" class="form inline">
+            <form method="post" asp-page-handler="TotpDisable" class="form inline" data-ask="App entfernen? Die Anmeldung fragt danach nicht mehr nach einem Code.">
                 <label>Passwort zur Bestätigung <input name="current" type="password" autocomplete="current-password" required /></label>
                 <button type="submit" class="button danger">App entfernen</button>
             </form>
@@ -232,6 +255,19 @@ else if (Model.Required == "2fa")
             err.textContent = BastionWebAuthn.message(e);
             err.hidden = false;
         }
+    });
+</script>
+<script>
+    // Ob dieser Browser das Sperren des PCs überhaupt melden kann.
+    addEventListener('DOMContentLoaded', () => {
+        const box = document.querySelector('[data-lock-state]'), text = box.querySelector('span'), ask = box.querySelector('button'), on = document.querySelector('.signout-form [name="lockPc"]');
+        const Texts = { granted: 'Dieser Browser meldet Bastion, wenn du den PC sperrst.', prompt: 'Dieser Browser braucht noch deine Erlaubnis, damit Bastion das Sperren des PCs bemerkt.',
+            denied: 'In diesem Browser ist die Erlaubnis abgelehnt, das Sperren des PCs bemerkt Bastion hier nicht. Ändern lässt sich das im Browser in den Einstellungen dieser Website („Gerätenutzung“).',
+            missing: 'Dieser Browser kann das Sperren des PCs nicht melden. Dafür brauchst du Chrome oder Edge und eine Adresse mit HTTPS.' };
+        const show = async state => { state ??= await window.bastionLock.state(); box.hidden = !on.checked; text.textContent = Texts[state]; ask.hidden = state !== 'prompt'; box.classList.toggle('ok', state === 'granted'); };
+        ask.addEventListener('click', async () => show(await window.bastionLock.ask()));
+        on.addEventListener('change', () => show());
+        show();
     });
 </script>
 <partial name="_CopyScript" />

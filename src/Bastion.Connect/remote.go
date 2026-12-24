@@ -22,6 +22,8 @@ type remoteState struct {
 	Company string          `json:"company"`
 	Color   string          `json:"color"`
 	LogoID  string          `json:"logoId"`
+	// ShowDuration: am Ende zeigen, wie lange es gedauert hat.
+	ShowDuration bool `json:"showDuration"`
 }
 
 type remoteQuestion struct {
@@ -162,6 +164,7 @@ type notice struct {
 	state  remoteState
 	ended  bool
 	folded bool
+	lasted string // „Die Fernwartung dauerte …“, leer = nicht zeigen
 }
 
 const (
@@ -181,6 +184,9 @@ func (n *notice) draw(p Pointer, scale float64, border bool) Picture {
 		width, height = noticeTabWidth, noticeTabH
 	case n.ended:
 		height = 96
+		if n.lasted != "" {
+			height = 112
+		}
 	default:
 		height = 82 + noticeRow*float64(len(names)) + 58
 	}
@@ -219,6 +225,9 @@ func (n *notice) draw(p Pointer, scale float64, border bool) Picture {
 	c.box(dot, pad, 53, 8, 8, 4)
 	c.text(pad+17, 62, heading, true, 15, l.ink)
 	if n.ended {
+		if n.lasted != "" {
+			c.text(pad+17, 85, c.clip(n.lasted, width-2*pad-17, false, 13), false, 13, l.muted)
+		}
 		return pic
 	}
 	const w, h = 30.0, 26.0 // minimieren
@@ -253,6 +262,33 @@ func (n *notice) draw(p Pointer, scale float64, border bool) Picture {
 	c.text((width-c.width(label, true, 13.5))/2, y+22, label, true, 13.5, text)
 	pic.Buttons = []image.Rectangle{area(pad, y, width-2*pad, 34)}
 	return pic
+}
+
+// lasted nennt die Dauer in Worten: von der ersten Verbindung, die zu sehen war, bis jetzt.
+func (u *remoteUser) lasted(visits []remoteVisit, now time.Time) string {
+	if len(visits) == 0 {
+		return ""
+	}
+	since := slices.MinFunc(visits, func(a, b remoteVisit) int { return a.Since.Compare(b.Since) }).Since
+	minutes := int(math.Round(max(0, now.Sub(since).Minutes())))
+	unit := func(n int, one, many string) string {
+		if n == 1 {
+			return "1 " + one
+		}
+		return fmt.Sprintf("%d %s", n, many)
+	}
+	var span string
+	switch hours := minutes / 60; {
+	case minutes < 1:
+		span = u.t("weniger als eine Minute", "less than a minute")
+	case hours == 0:
+		span = unit(minutes, u.t("Minute", "minute"), u.t("Minuten", "minutes"))
+	case minutes%60 == 0:
+		span = unit(hours, u.t("Stunde", "hour"), u.t("Stunden", "hours"))
+	default:
+		span = fmt.Sprintf(u.t("%d Std. %d Min.", "%d h %d min"), hours, minutes%60)
+	}
+	return fmt.Sprintf(u.t("Die Fernwartung dauerte %s.", "The remote session lasted %s."), span)
 }
 
 // duration zeigt, wie lange es schon dauert: 4:07 min, ab einer Stunde 1:04:07 h.
@@ -310,6 +346,7 @@ func (n *notice) act(w *Window, button int) {
 
 func (u *remoteUser) notice(state remoteState) (ok bool) {
 	n := &notice{u: u, state: state}
+	first := slices.Clone(state.Visits) // alle, die während der Meldung verbunden waren
 	ok = true
 	showNotice(n, func(w *Window) {
 		for {
@@ -328,6 +365,11 @@ func (u *remoteUser) notice(state remoteState) (ok bool) {
 			if len(now.Visits) > len(n.state.Visits) {
 				n.folded = false // Ein weiterer Techniker soll nicht unbemerkt dazukommen.
 			}
+			if over && n.state.ShowDuration {
+				n.lasted = u.lasted(first, time.Now())
+			}
+			first = append(first, now.Visits...)
+			first = first[:min(len(first), 32)]
 			n.state, n.ended = now, over
 			clock := !n.folded // die Dauer läuft mit
 			n.mu.Unlock()
@@ -335,7 +377,11 @@ func (u *remoteUser) notice(state remoteState) (ok bool) {
 				w.surface.wake()
 			}
 			if over {
-				time.Sleep(4 * time.Second)
+				wait := 4 * time.Second
+				if n.lasted != "" {
+					wait = 10 * time.Second
+				}
+				time.Sleep(wait)
 				return
 			}
 		}

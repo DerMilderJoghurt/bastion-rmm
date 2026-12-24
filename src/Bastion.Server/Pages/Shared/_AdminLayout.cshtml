@@ -9,6 +9,7 @@
     static string Icon(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
     var items = new (string Title, string Href, string Icon, string Active, bool Show)[]
     {
+        ("Branding", "/settings/branding", "M12 3a9 9 0 1 0 0 18c1.2 0 1.9-.9 1.9-1.9 0-1.3-1.1-1.6-1.1-2.7 0-1 .8-1.6 1.8-1.6H17a4 4 0 0 0 4-4C21 6.4 17 3 12 3zM7.5 12h.01M9.5 8h.01M14.5 8h.01", Active("/settings/branding"), access.HasGlobal(Permissions.SettingsManage)),
         ("Eigene Felder", "/settings", "M4 6h16M4 12h16M4 18h10", path.Equals("/settings", StringComparison.OrdinalIgnoreCase) ? "active" : "", access.HasGlobal(Permissions.CustomFieldsManage)),
         ("Allgemein", "/settings/general", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2", Active("/settings/general"), access.HasGlobal(Permissions.SettingsManage)),
         ("Überwachung", "/settings/monitoring", "M3 12h4l3-8 4 16 3-8h4", Active("/settings/monitoring"), access.HasGlobal(Permissions.SettingsManage)),
@@ -20,6 +21,7 @@
         ("Chat", "/settings/chat", "M4 5h16v11H9l-5 4z", Active("/settings/chat"), access.HasGlobal(Permissions.SettingsManage)),
         ("Fernwartung", "/settings/remote", "M3 4h18v12H3zM8 20h8M12 16v4M8.5 10l2.5 2.5 4.5-4.5", Active("/settings/remote"), access.HasGlobal(Permissions.SettingsManage)),
         ("RustDesk", "/settings/rustdesk", "M3 4h18v12H3zM8 20h8M12 16v4M8 8l-2 2 2 2M16 8l2 2-2 2", Active("/settings/rustdesk"), access.HasGlobal(Permissions.SettingsManage)),
+        ("Anmeldung", "/settings/signin", "M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M4 12h10M10 8l4 4-4 4", Active("/settings/signin"), access.HasGlobal(Permissions.SettingsManage)),
         ("Agent-Version", "/settings/agent-version", "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5", Active("/settings/agent-version"), access.HasGlobal(Permissions.AgentsRelease)),
         ("Erweiterungen", "/settings/extensions", "M9 4h6v4a2 2 0 1 0 0 4v0h5v8H4v-8h3a2 2 0 1 0 2-4z", Active("/settings/extensions"), access.HasGlobal(Permissions.AgentsRelease)),
         ("Paketquellen", "/settings/package-sources", "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4", Active("/settings/package-sources"), access.HasGlobal(Permissions.AgentsRelease)),

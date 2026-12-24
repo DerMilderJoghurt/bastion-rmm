@@ -80,8 +80,16 @@ public sealed partial class DetailsModel(
         var customer = agent.Site?.CustomerId;
         if (!access.Has(Permissions.DevicesView, customer)) return (null, NotFound());
         if (!access.Has(permission, customer)) return (null, Forbid());
-        return (agent, null);
+        return await Gate.RefuseAsync(this, agent, permission, ct) is { } locked ? (null, locked) : (agent, null);
     }
+
+    private RemoteGate Gate => HttpContext.RequestServices.GetRequiredService<RemoteGate>();
+    /// <summary>Was an diesem Gerät gilt. Gesperrtes steht ausgegraut im Menü.</summary>
+    public RemoteSource Remote { get; private set; } = new(new(), "");
+    /// <summary>Warum eine Funktion gesperrt ist, null = erlaubt.</summary>
+    public string? Lock(string function) => Remote.Lock(RemoteFunctions.GroupOf(Device), function);
+    /// <summary>Gesperrte Funktionen mit Grund für die Knöpfe mit data-fn (js/popup.js).</summary>
+    public string? LocksJson => RemoteFunctions.All.Select(f => (f.Key, Why: Lock(f.Key))).Where(l => l.Why is not null).ToDictionary(l => l.Key, l => l.Why) is { Count: > 0 } locks ? System.Text.Json.JsonSerializer.Serialize(locks) : null;
 
     public AgentEntity Device { get; private set; } = new();
     public bool Online { get; private set; }
@@ -220,12 +228,13 @@ public sealed partial class DetailsModel(
         }
         // Auch beim Ziel-Kunden muss der Benutzer Geräte bearbeiten dürfen.
         if (!(await userAccess.GetAsync(ct)).Has(Permissions.DevicesEdit, target?.CustomerId)) return Forbid();
+        var before = agent.SiteId is { } old ? await db.Sites.Where(s => s.Id == old).Select(s => s.Customer!.Name + " · " + s.Name).FirstOrDefaultAsync(ct) : null;
         agent.SiteId = SiteId;
         await db.SaveChangesAsync(ct);
         await interfaces.PushAsync(db, db.Agents.Where(a => a.Id == id), ct);
         await rustDesk.PushAsync(db, db.Agents.Where(a => a.Id == id), ct);
         await chats.PushAsync(db, db.Agents.Where(a => a.Id == id), ct);
-        await audit.WriteAsync("device.site", agent, target is null ? "nicht zugeordnet" : $"{target.Customer?.Name} · {target.Name}", ct);
+        await audit.Compare("Standort", before, target is null ? null : $"{target.Customer?.Name} · {target.Name}").WriteAsync("device.site", agent, target is null ? "nicht zugeordnet" : $"{target.Customer?.Name} · {target.Name}", ct);
         Message = SiteId is null ? "Zuordnung entfernt." : "Standort gespeichert.";
         return RedirectToPage(new { id, tab = ReturnTab });
     }
@@ -310,12 +319,12 @@ public sealed partial class DetailsModel(
 
         var user = User.Identity?.Name ?? "unbekannt";
         var viewOnly = !(await userAccess.GetAsync(ct)).Has(Permissions.RemoteControl, agent.Site?.CustomerId);
-        var session = remoteSessions.Create(id, user, userAccess.UserId, viewOnly, deviceName: agent.Hostname);
+        var session = remoteSessions.Create(id, user, userAccess.UserId, viewOnly, deviceName: agent.Hostname, noDeclutter: rule.Rule.Declutter == false);
         var client = hub.Clients.Group(AgentHub.GroupFor(id));
         // Für Frage und Meldung braucht das Gerät „Bastion Connect“. Hat es das schon, ändert das Angebot nichts.
         if ((rule.Ask || rule.Rule.Notice) && RemoteRules.Supports(agent) && AgentPackageCatalog.RidOf(agent.OsPlatform, agent.Architecture) is { } rid && toolCatalog.Offer(AgentToolCatalog.Connect, rid) is { } tool)
             await client.OfferTools([tool]);
-        await client.StartRemoteDesktop(new RemoteDesktopRequest(session.Id, user, viewOnly, await RemoteRules.ForUserAsync(db, agent, rule, ct)));
+        await client.StartRemoteDesktop(new RemoteDesktopRequest(session.Id, user, viewOnly, await remoteRules.ForUserAsync(db, agent, rule, ct)));
         await audit.WriteAsync("remote.start", agent, (viewOnly ? "nur ansehen" : "mit Steuerung") + (rule.Ask ? ", mit Abfrage" : ""), ct);
         logger.LogInformation("Fernwartung {Session} für {Host} ({AgentId}) gestartet von {User}", session.Id, agent.Hostname, id, user);
         return RedirectToPage("Remote", new { id, session = session.Id, monitor = monitor is >= -1 and < 16 ? monitor : null });
@@ -408,6 +417,7 @@ public sealed partial class DetailsModel(
         CanUninstall = access.Has(Permissions.AgentsUninstall, customer);
         CanRemote = AgentFeatures.HasRemoteDesktop(agent) && access.Has(Permissions.RemoteView, customer);
         CanControl = access.Has(Permissions.RemoteControl, customer);
+        Remote = await Gate.SourceAsync(agent, ct);
         await LoadRustDeskAsync(agent, access, customer, ct);
         CanSeeCustomers = access.HasAny(Permissions.CustomersView);
         InheritedTags = [.. (await TagInheritance.LoadAsync(db, "device", [agent.Id], ct))[agent.Id]];
@@ -420,7 +430,7 @@ public sealed partial class DetailsModel(
         CanMessage = access.Has(Permissions.DevicesMessage, customer);
         CanConfigure = access.Has(Permissions.DevicesConfigure, customer);
         CanMaintenance = access.Has(Permissions.DevicesMaintenance, customer);
-        if (access.HasGlobal(Permissions.SettingsManage) && AgentFeatures.HasRemoteDesktop(agent)) RemoteDialog = Shared.RemoteDialog.ForDevice(agent, await remoteRules.ResolveAsync(db, agent, ct, inherited: true), remoteRules.SameAsRustDesk);
+        if (access.HasGlobal(Permissions.SettingsManage)) RemoteDialog = Shared.RemoteDialog.ForDevice(agent, await remoteRules.ResolveAsync(db, agent, ct, inherited: true), remoteRules.SameAsRustDesk);
         if (access.HasGlobal(Permissions.SettingsManage) && (agent.OsPlatform is "windows" or "macos" || agent.OsPlatform == "linux" && AgentFeatures.HasDesktop(agent))) InterfaceDialog = Shared.InterfaceDialog.ForDevice(agent, await interfaces.ResolveAsync(db, agent, ct, inherited: true));
         CanUpdateAgent = access.Has(Permissions.AgentsUpdate, customer);
         CanLog = access.Has(Permissions.AgentsLog, customer);
@@ -430,7 +440,7 @@ public sealed partial class DetailsModel(
         CanProcesses = access.Has(Permissions.ProcessesView, customer);
         CanKill = access.Has(Permissions.ProcessesKill, customer);
         CanServices = access.Has(Permissions.ServicesView, customer);
-        CanControlServices = access.Has(Permissions.ServicesControl, customer);
+        CanControlServices = access.Has(Permissions.ServicesControl, customer) && Lock(RemoteFunctions.Services) is null;
         CanAutostart = access.Has(Permissions.AutostartView, customer);
         CanSpeedTest = access.Has(Permissions.DevicesSpeedTest, customer);
         CanFirewall = access.Has(Permissions.FirewallView, customer);
@@ -452,8 +462,8 @@ public sealed partial class DetailsModel(
         CanProxmox = access.Has(Permissions.ProxmoxView, customer);
         CanControlGuests = access.Has(Permissions.ProxmoxControl, customer);
         CanPveSnapshots = access.Has(Permissions.ProxmoxSnapshots, customer);
-        CanPveConsole = access.Has(Permissions.ProxmoxConsole, customer);
-        CanHyperVConsole = access.Has(Permissions.HyperVConsole, customer);
+        CanPveConsole = access.Has(Permissions.ProxmoxConsole, customer) && Lock(RemoteFunctions.Console) is null;
+        CanHyperVConsole = access.Has(Permissions.HyperVConsole, customer) && Lock(RemoteFunctions.Console) is null;
         CanLocalUsers = access.Has(Permissions.LocalUsersView, customer);
         CanLocalGroups = LocalGroups.LocalGroupService.MinVersion(agent.OsPlatform) is not null && access.Has(Permissions.LocalGroupsManage, customer)
             && !await db.LocalGroupStates.AnyAsync(s => s.AgentId == agent.Id && s.State == GroupStates.DomainController, ct);

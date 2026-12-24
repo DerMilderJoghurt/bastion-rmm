@@ -75,11 +75,10 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         o.Cookie.SameSite = SameSiteMode.Strict;
         o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
         o.AccessDeniedPath = "/forbidden";
-        o.ExpireTimeSpan = TimeSpan.FromHours(12);
+        // Wie lange eine Anmeldung gilt, entscheidet der Server (LoginSessions). Länger als 400 Tage behält kein Browser ein Cookie.
+        o.ExpireTimeSpan = TimeSpan.FromDays(400);
         o.SlidingExpiration = true;
         o.Events.OnValidatePrincipal = UserService.ValidateAsync;
-        // Die Nachfrage offener Seiten hält eine Anmeldung nicht am Leben.
-        o.Events.OnCheckSlidingExpiration = c => { if (c.Request.Path == "/api/session") c.ShouldRenew = false; return Task.CompletedTask; };
     })
     // Zwischenschritt nach richtigem Passwort, bis der zweite Faktor bestätigt ist.
     .AddCookie(UserService.TwoFactorScheme, o =>
@@ -156,6 +155,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Loc
 builder.Services.AddSingleton<Bastion.Server.AdminPasswords.AdminPasswordService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.AdminPasswords.AdminPasswordService>());
 builder.Services.AddSingleton<Bastion.Server.Remote.RemoteRules>();
+builder.Services.AddScoped<Bastion.Server.Remote.RemoteGate>();
 builder.Services.AddSingleton<Bastion.Server.RustDesk.RustDeskVersions>();
 builder.Services.AddSingleton<Bastion.Server.RustDesk.RustDeskService>();
 builder.Services.AddSingleton<Bastion.Server.RustDesk.RustDeskUpdates>();
@@ -171,6 +171,12 @@ builder.Services.AddSingleton<AgentDownloadLinks>();
 builder.Services.AddSingleton<Bastion.Server.Customers.SiteTokens>();
 builder.Services.AddScoped<Bastion.Server.Customers.InstallTokens>();
 builder.Services.AddSingleton<RemoteSessionStore>();
+builder.Services.AddSingleton<SignOutSettings>();
+builder.Services.AddSingleton<Bastion.Server.Branding.BrandSettings>();
+builder.Services.AddSingleton<LoginSessions>();
+builder.Services.AddHostedService<SignOutWatcher>();
+builder.Services.AddSingleton<WorkTimes>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<WorkTimes>());
 builder.Services.AddSingleton<TunnelStore>();
 builder.Services.AddSingleton<ConnectStore>();
 builder.Services.AddSingleton<ConnectSetup>();
@@ -255,6 +261,8 @@ await using (var scope = app.Services.CreateAsyncScope())
     await ServerTimeZone.LoadAsync(db);
     await AvailabilityLog.CloseDanglingAsync(db);
     await app.Services.GetRequiredService<OfflineSettings>().LoadAsync(db);
+    await app.Services.GetRequiredService<SignOutSettings>().LoadAsync(db);
+    await app.Services.GetRequiredService<Bastion.Server.Branding.BrandSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<RebootRules>().LoadAsync(db);
     await app.Services.GetRequiredService<InventorySettings>().LoadAsync(db);
     await app.Services.GetRequiredService<AvailabilityWindow>().LoadAsync(db);
@@ -264,6 +272,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     await app.Services.GetRequiredService<Bastion.Server.Vulnerabilities.ScanFolders>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Vulnerabilities.VulnScans>().LoadAsync(db);
     await app.Services.GetRequiredService<LogRetention>().LoadAsync(db);
+    await WorkTimes.CloseLeftoversAsync(db);
     await app.Services.GetRequiredService<InterfaceSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Chat.ChatRules>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.AdminPasswords.PasswordRules>().LoadAsync(db);
@@ -309,14 +318,25 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
+// Solange eine größere Datei hochlädt, endet die Anmeldung nicht.
+app.Use(async (ctx, next) =>
+{
+    if (HttpMethods.IsPost(ctx.Request.Method) && ctx.Request.ContentLength > 1024 * 1024 && UserService.SessionOf(ctx, ctx.RequestServices.GetRequiredService<LoginSessions>()) is { } session)
+    {
+        Interlocked.Increment(ref session.Uploads);
+        try { await next(); } finally { Interlocked.Decrement(ref session.Uploads); }
+    }
+    else await next();
+});
+
 // Pflichtaufgaben (neues Passwort, 2FA einrichten): bis dahin nur die eigene Kontoseite.
 app.Use(async (ctx, next) =>
 {
     if (ctx.Items[UserService.PendingAction] is string pending)
     {
         var path = ctx.Request.Path;
-        if (!path.StartsWithSegments("/account") && !path.StartsWithSegments("/logout")
-            && !path.StartsWithSegments("/css") && !path.StartsWithSegments("/js") && !path.StartsWithSegments("/img")
+        if (!path.StartsWithSegments("/account") && !path.StartsWithSegments("/logout") && !path.StartsWithSegments("/api/session")
+            && !path.StartsWithSegments("/css") && !path.StartsWithSegments("/js") && !path.StartsWithSegments("/img") && !path.StartsWithSegments("/branding")
             && !path.StartsWithSegments("/healthz"))
         {
             ctx.Response.Redirect($"/account?required={pending}");
@@ -327,8 +347,9 @@ app.Use(async (ctx, next) =>
 });
 
 app.MapHealthChecks("/healthz").AllowAnonymous();
-// Offene Seiten fragen hier, ob ihre Anmeldung noch gilt (session.js).
-app.MapGet("/api/session", (HttpContext http) => http.User.Identity?.IsAuthenticated == true ? Results.NoContent() : Results.StatusCode(StatusCodes.Status401Unauthorized)).AllowAnonymous();
+app.MapSessions();
+Bastion.Server.Branding.BrandSettings.Map(app);
+WorkTimes.Map(app);
 app.MapAgentEndpoints();
 app.MapInstallScripts();
 app.MapUninstallScripts();
@@ -350,8 +371,9 @@ app.MapConnect();
 app.MapGet("/groups/{*rest}", () => Results.Redirect("/settings/roles")).RequireAuthorization();
 app.MapRazorPages();
 
-app.MapPost("/logout", async (HttpContext ctx, AuditLog audit) =>
+app.MapPost("/logout", async (HttpContext ctx, AuditLog audit, LoginSessions sessions) =>
 {
+    if (UserService.SessionOf(ctx, sessions) is { } session) sessions.End(session, SignOutReasons.Manual);
     if (ctx.User.Identity?.IsAuthenticated == true)
         await audit.WriteAsync("logout", ctx.User.Identity.Name ?? "");
     await ctx.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);

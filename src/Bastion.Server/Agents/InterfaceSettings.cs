@@ -21,6 +21,10 @@ public sealed record InterfaceRule
     public bool UserUpdates { get; init; }
     /// <summary>Das Symbol steht unter Windows 11 immer in der Taskleiste, nicht hinter dem Pfeil (ab 0.70.2).</summary>
     public bool Pinned { get; init; }
+    /// <summary>Verknüpfung zum Agent-Fenster auf dem Desktop aller Benutzer (ab 0.70.3).</summary>
+    public bool Desktop { get; init; }
+    /// <summary>Verknüpfung im Startmenü von Windows. Unter Linux steht das Fenster dort immer (ab 0.70.3).</summary>
+    public bool StartMenu { get; init; }
     public IReadOnlyList<string> Sections { get; init; } = InterfaceSections.All;
     /// <summary>Reihenfolge aller Bereiche, auch der ausgeblendeten (ab 0.68.6). null = Standard.</summary>
     public IReadOnlyList<string>? Order { get; init; }
@@ -52,10 +56,9 @@ public sealed record InterfaceAssignment(Guid RuleId, InterfaceRule Rule);
 /// <summary>Die geltende Regel und woher sie kommt, für die Oberfläche in Worten.</summary>
 public sealed record InterfaceSource(InterfaceRule Rule, string From);
 
-public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTracker tracker, IHubContext<AgentHub, IAgentHubClient> hub, RebootRules reboots)
+public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTracker tracker, IHubContext<AgentHub, IAgentHubClient> hub, RebootRules reboots, Bastion.Server.Branding.BrandSettings brand)
 {
     private const string Key = "agent.interface", AssignmentsKey = "agent.interface.assignments";
-    private const int MaxLogo = 300 * 1024;
     private volatile InterfaceRule _global = new();
     public InterfaceRule Global => _global;
     private volatile IReadOnlyList<InterfaceAssignment> _assignments = [];
@@ -67,6 +70,8 @@ public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTra
     {
         var rows = await db.Settings.AsNoTracking().Where(s => s.Key == Key || s.Key == AssignmentsKey).ToDictionaryAsync(s => s.Key, s => s.Value, ct);
         _global = InterfaceRule.Parse(rows.GetValueOrDefault(Key)) ?? new();
+        // Neue Installation (ab 0.70.3): Das Symbol neben der Uhr ist an, alles andere aus. Wer Bastion schon hat, behält „aus“.
+        if (!rows.ContainsKey(Key) && !await db.Users.AnyAsync(ct) && !await db.Agents.AnyAsync(ct)) await SaveAsync(db, new() { Enabled = true }, ct);
         _assignments = ParseAssignments(rows.GetValueOrDefault(AssignmentsKey));
         _assigned = await AssignedAsync(db, db.Agents, ct);
     }
@@ -150,21 +155,16 @@ public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTra
     {
         var agent = await db.Agents.AsNoTracking().Include(a => a.Site).ThenInclude(s => s!.Customer).FirstOrDefaultAsync(a => a.Id == agentId, ct);
         if (agent is null || !CanShow(agent)) return null;
-        var customer = agent.Site?.Customer;
         var rule = (await ResolveAsync(db, agent, ct)).Rule;
         var on = rule.AppliesTo(agent);
-        string? logo = null;
-        if (on && customer is not null)
-        {
-            var image = await db.CustomerLogos.AsNoTracking().Where(l => l.CustomerId == customer.Id && l.Data.Length <= MaxLogo && (l.ContentType == "image/png" || l.ContentType == "image/jpeg"))
-                .Select(l => l.Data).FirstOrDefaultAsync(ct);
-            if (image is not null) logo = Convert.ToBase64String(image);
-        }
-        var company = CompanyData.Parse(customer?.CompanyJson);
+        var (company, color, logo) = await brand.ForCustomerAsync(db, agent.Site?.Customer, on, ct);
+        // Auch ohne Agent-Fenster: Das Chat-Fenster zeigt sie ebenfalls.
+        var icons = AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.BrandingMinVersion);
         // Ältere Agents kennen die Dateisuche nicht und zeigten einen leeren Bereich.
         IReadOnlyList<string> sections = AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.StorageMinVersion) ? rule.Sections : [.. rule.Sections.Where(s => s != InterfaceSections.Search)];
-        return new AgentInterfaceDto(on, sections, rule.AllowsUpdates(agent), company.LegalName is { Length: > 0 } legal ? legal : customer?.Name ?? "", company.BrandColor, logo,
-            DeviceOverview.PublicIpOf(agent.LastRemoteIp) ?? agent.PublicIp, [.. reboots.Ignored], rule.Pinned);
+        return new AgentInterfaceDto(on, sections, rule.AllowsUpdates(agent), company, color, logo,
+            DeviceOverview.PublicIpOf(agent.LastRemoteIp) ?? agent.PublicIp, [.. reboots.Ignored], rule.Pinned, rule.Desktop, rule.StartMenu,
+            brand.Texts.AgentTitle, brand.Texts.AgentSubtitle, icons ? brand.Tray(dark: true) : null, icons ? brand.Tray(dark: false) : null);
     }
 
     /// <summary>Gibt eine geänderte Regel gleich an die verbundenen Agents weiter, alle anderen bekommen sie beim nächsten Verbinden.</summary>

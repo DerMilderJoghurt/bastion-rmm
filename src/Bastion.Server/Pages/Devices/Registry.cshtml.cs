@@ -7,9 +7,11 @@ using Microsoft.AspNetCore.Mvc;
 namespace Bastion.Server.Pages.Devices;
 
 /// <summary>Registrierungs-Editor im eigenen Fenster. Lesen braucht registry.view, Ändern registry.edit (mit Protokoll).</summary>
-public sealed class RegistryModel(BastionDbContext db, UserAccess userAccess, AgentActionService actions, AuditLog audit)
+public sealed class RegistryModel(BastionDbContext db, UserAccess userAccess, AgentActionService actions, AuditLog audit, WorkTimes times)
     : DeviceToolPage(db, userAccess, actions)
 {
+    /// <summary>Sitzung im Reiter „Zeiten“, das Fenster meldet sich dafür regelmäßig.</summary>
+    public Guid WorkId { get; private set; }
     public bool CanEdit { get; private set; }
     public static readonly string[] Types = ["REG_SZ", "REG_EXPAND_SZ", "REG_DWORD", "REG_QWORD", "REG_MULTI_SZ", "REG_BINARY"];
     /// <summary>Wessen Einträge unter HKEY_CURRENT_USER stehen. Ältere Agents zeigen dort immer die von SYSTEM.</summary>
@@ -25,6 +27,7 @@ public sealed class RegistryModel(BastionDbContext db, UserAccess userAccess, Ag
         if (await AuthorizeAsync(id, Permissions.RegistryView, ct) is { } denied) return denied;
         CanEdit = await HasAsync(Permissions.RegistryEdit, ct);
         await audit.WriteAsync("registry.view", Device, "", ct);
+        if (Windows) WorkId = await times.OpenWindowAsync(WorkTypes.Registry, Device, UserAccess.GetUserId(User), User.Identity?.Name ?? "");
         return Page();
     }
 

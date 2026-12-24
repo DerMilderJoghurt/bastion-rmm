@@ -120,7 +120,7 @@
     var offClass = Model.Online ? "" : "off-wrap";
 }
 <div data-recent-device data-id="@d.Id" data-site="@Model.CurrentSite?.SiteName" data-name="@d.Hostname" data-sub="@(Model.CurrentSite is { } rs ? rs.Label : "")" data-type="@d.EffectiveDeviceType" hidden></div>
-<section class="device-head card" data-popup-device="@d.Id" data-popup-name="@d.Hostname">
+<section class="device-head card" data-locks="@Model.LocksJson" data-popup-device="@d.Id" data-popup-name="@d.Hostname">
     <div class="device-icon kc-@look.Color @(Model.Online ? "on" : "off")" title="@look.Label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@look.Icon" /></svg></div>
     <div class="device-title">
         <div class="device-name">
@@ -170,7 +170,7 @@
     <div class="device-actions">
         @if (Model.CanRemote)
         {
-            <form method="post" asp-page-handler="Remote" data-needs-online data-tip="@offTip" class="@offClass" target="bastion-remote-@d.Id.ToString("N")" data-popup="max">
+            <form method="post" asp-page-handler="Remote" data-fn="remote" data-needs-online data-tip="@offTip" class="@offClass" target="bastion-remote-@d.Id.ToString("N")" data-popup="max">
                 <button type="submit" class="button" disabled="@(!Model.Online)" title="@(Model.CanControl ? "Bildschirm im Browser sehen und steuern" : "Bildschirm im Browser ansehen (ohne Steuerung)")">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4M10 8l4 2-4 2z" /></svg>
                     Fernwartung
@@ -179,7 +179,7 @@
         }
         @if (Model.RustDesk is { ShowButton: true } rd)
         {
-            <span class="@(rd.Blocked is null ? "" : "off-wrap")" data-tip="@rd.Blocked">
+            <span class="@(rd.Blocked is null ? "" : "off-wrap")" data-fn="rustdesk" data-tip="@rd.Blocked">
                 <button type="button" class="button @(Model.CanRemote ? "secondary" : "")" data-rustdesk="@Model.Device.Id" disabled="@(rd.Blocked is not null)" title="@(rd.Ask ? "Bildschirm mit RustDesk sehen und steuern. Am Gerät muss jemand die Verbindung erlauben." : "Bildschirm mit RustDesk sehen und steuern")">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4M9 7.5L6.5 10 9 12.5M15 7.5l2.5 2.5-2.5 2.5" /></svg>
                     RustDesk
@@ -200,7 +200,7 @@
                     @if (Model.CanBackground)
                     {
                         <div class="menu-head">Hintergrund</div>
-                        <form method="post" asp-page="Background" asp-route-id="@d.Id" target="bastion-background-@d.Id.ToString("N")" data-popup="max">
+                        <form method="post" asp-page="Background" asp-route-id="@d.Id" data-fn="background" target="bastion-background-@d.Id.ToString("N")" data-popup="max">
                             <button type="submit" class="menu-item" disabled="@(!Model.Online)">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4M7 8h5v4H7z" /></svg>Hintergrundmodus
                             </button>
@@ -209,7 +209,7 @@
                     @if (Model.CanShell)
                     {
                         <div class="menu-head">Shells</div>
-                        <form method="post" asp-page="Shell" asp-route-id="@d.Id" target="bastion-shell-@d.Id.ToString("N")" data-popup="1100x700">
+                        <form method="post" asp-page="Shell" asp-route-id="@d.Id" data-fn="shell" target="bastion-shell-@d.Id.ToString("N")" data-popup="1100x700">
                             @foreach (var (value, label) in win
                                 ? new[] { ("cmd", "Eingabeaufforderung (cmd)"), ("powershell", "Windows PowerShell"), ("pwsh", "PowerShell 7+ (pwsh)") }
                                 : new[] { ("bash", "bash"), ("sh", "sh") })
@@ -225,22 +225,22 @@
                         <div class="menu-head">Viewer</div>
                         @if (win && Model.CanEvents)
                         {
-                            <a class="menu-item@(Model.Online ? "" : " disabled")" asp-page="Events" asp-route-id="@d.Id" target="bastion-events-@d.Id.ToString("N")" data-popup="1300x820">
+                            <a class="menu-item@(Model.Online ? "" : " disabled")" data-fn="events" asp-page="Events" asp-route-id="@d.Id" target="bastion-events-@d.Id.ToString("N")" data-popup="1300x820">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5" /></svg>Ereignisanzeige
                             </a>
                         }
                         @if (win && Model.CanRegistry)
                         {
-                            <a class="menu-item@(Model.Online ? "" : " disabled")" asp-page="Registry" asp-route-id="@d.Id" target="bastion-registry-@d.Id.ToString("N")" data-popup="1300x820">
+                            <a class="menu-item@(Model.Online ? "" : " disabled")" data-fn="registry" asp-page="Registry" asp-route-id="@d.Id" target="bastion-registry-@d.Id.ToString("N")" data-popup="1300x820">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 16.5h7M16.5 13v7" /></svg>Registrierungs-Editor
                             </a>
                         }
                         @if (Model.CanAutostart)
                         {
-                            <a class="menu-item" data-offline-ok asp-page="Autostart" asp-route-id="@d.Id" asp-route-view="autostart" target="bastion-autostart-@d.Id.ToString("N")" data-popup="1300x820">
+                            <a class="menu-item" data-offline-ok data-fn="autostart" asp-page="Autostart" asp-route-id="@d.Id" asp-route-view="autostart" target="bastion-autostart-@d.Id.ToString("N")" data-popup="1300x820">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v7M7.5 5.8a8 8 0 1 0 9 0" /></svg>Autostart
                             </a>
-                            <a class="menu-item" data-offline-ok asp-page="Autostart" asp-route-id="@d.Id" asp-route-view="tasks" target="bastion-tasks-@d.Id.ToString("N")" data-popup="1400x820">
+                            <a class="menu-item" data-offline-ok data-fn="autostart" asp-page="Autostart" asp-route-id="@d.Id" asp-route-view="tasks" target="bastion-tasks-@d.Id.ToString("N")" data-popup="1400x820">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 3M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z" /></svg>Geplante Aufgaben
                             </a>
                         }
@@ -251,7 +251,7 @@
                     }
                     @if (Model.CanVpnNetwork)
                     {
-                        <a class="menu-item@(Model.Online ? "" : " disabled")" asp-page="Network" asp-route-id="@d.Id" target="bastion-scan-@d.Id.ToString("N")" data-popup="1500x900">
+                        <a class="menu-item@(Model.Online ? "" : " disabled")" data-fn="vpnnet" asp-page="Network" asp-route-id="@d.Id" target="bastion-scan-@d.Id.ToString("N")" data-popup="1500x900">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12l6-6M4.9 4.9a10 10 0 1 0 14.2 0M8 8a5.7 5.7 0 1 0 8 0" /></svg>Netzwerkscan
                         </a>
                     }
@@ -263,7 +263,7 @@
                     }
                     @if (Model.CanTunnel)
                     {
-                        <a class="menu-item@(Model.Online ? "" : " disabled")" asp-page="Tunnel" asp-route-id="@d.Id" target="bastion-tunnel-@d.Id.ToString("N")" data-popup="1400x900">
+                        <a class="menu-item@(Model.Online ? "" : " disabled")" data-fn="web" asp-page="Tunnel" asp-route-id="@d.Id" target="bastion-tunnel-@d.Id.ToString("N")" data-popup="1400x900">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg>URL im Agentennetz öffnen
                         </a>
                     }
@@ -280,19 +280,19 @@
                 </summary>
                 <div class="menu-list shell-menu-list">
                     <div class="menu-head">Direkt verbinden</div>
-                    <button type="button" class="menu-item" data-connect="ssh" disabled="@(!Model.Online)">
+                    <button type="button" class="menu-item" data-fn="ssh" data-connect="ssh" disabled="@(!Model.Online)">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8l4 4-4 4M11 16h8" /></svg>SSH
                     </button>
-                    <button type="button" class="menu-item" data-connect="rdp" disabled="@(!Model.Online)">
+                    <button type="button" class="menu-item" data-fn="rdp" data-connect="rdp" disabled="@(!Model.Online)">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4" /></svg>RDP
                     </button>
                     <div class="menu-head">VPN</div>
-                    <button type="button" class="menu-item" data-connect="device" disabled="@(!Model.Online)">
+                    <button type="button" class="menu-item" data-fn="vpn" data-connect="device" disabled="@(!Model.Online)">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z" /></svg>VPN zum Gerät
                     </button>
                     @if (Model.CanVpnNetwork)
                     {
-                        <button type="button" class="menu-item" data-connect="network" disabled="@(!Model.Online)">
+                        <button type="button" class="menu-item" data-fn="vpnnet" data-connect="network" disabled="@(!Model.Online)">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4" /></svg>VPN ins Agent-Netzwerk
                         </button>
                     }
@@ -309,7 +309,7 @@
         }
         @if (Model.CanFiles)
         {
-            <form method="post" asp-page-handler="Files" data-needs-online data-tip="@offTip" class="@offClass" target="bastion-files-@d.Id.ToString("N")" data-popup="1200x800">
+            <form method="post" asp-page-handler="Files" data-fn="files" data-needs-online data-tip="@offTip" class="@offClass" target="bastion-files-@d.Id.ToString("N")" data-popup="1200x800">
                 <button type="submit" class="button secondary" disabled="@(!Model.Online)" title="@(Model.CanEditFiles ? "Dateien ansehen, herunter- und hochladen" : "Dateien ansehen und herunterladen")">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
                     Dateien
@@ -409,7 +409,7 @@
                     }
                     @if (Model.CanRustDeskPasswords)
                     {
-                        <button type="button" class="menu-item" data-rd-secret="@d.Id" disabled="@(rdMenu.Id is null)" title="@(rdMenu.Id is null ? "Bastion kennt auf diesem Gerät kein RustDesk." : null)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" /></svg> RustDesk-Zugangsdaten anzeigen</button>
+                        <button type="button" class="menu-item" data-fn="rustdesk" data-rd-secret="@d.Id" disabled="@(rdMenu.Id is null)" title="@(rdMenu.Id is null ? "Bastion kennt auf diesem Gerät kein RustDesk." : null)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" /></svg> RustDesk-Zugangsdaten anzeigen</button>
                     }
                     @if (Model.CanRustDeskManage)
                     {
@@ -456,7 +456,7 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1" /></svg>
                     break;
                 case "changes":
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8M12 7.5V12l3 2" /></svg>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4" /></svg>
                     break;
                 case "vulnerabilities":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v5M12 16.5h.01" /></svg>
@@ -504,7 +504,11 @@
     }
 </nav>
 
-@if (Model.Tab is "processes" or "services")
+@if (Model.Tab is "processes" or "services" && Model.Lock(Model.Tab) is { } tabLock)
+{
+    <section class="card block"><p class="muted">@(Model.Tab == "services" ? "Dienste sind" : "Der Taskmanager ist") für dieses Gerät gesperrt: @tabLock. Ändern lässt sich das unter „Fernwartung einstellen“.</p></section>
+}
+else if (Model.Tab is "processes" or "services")
 {
     <partial name="_LiveTab" model="Model" />
 }
@@ -1016,7 +1020,7 @@ else
             <div class="tags">
                 @foreach (var tag in d.Tags)
                 {
-                    <form method="post" asp-page-handler="RemoveTag" asp-route-tab="@Model.Tab" class="tag">
+                    <form method="post" asp-page-handler="RemoveTag" asp-route-tab="@Model.Tab" class="tag" data-ask="Tag „@tag“ entfernen?">
                         <span>@tag</span>
                         @if (Model.CanEdit)
                         {

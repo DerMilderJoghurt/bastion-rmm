@@ -427,7 +427,7 @@ public static partial class LocalUserActions
         }
     }
 
-    private static (int Code, string Output) Run(string file, string[] args, string? input)
+    internal static (int Code, string Output) Run(string file, string[] args, string? input)
     {
         try
         {

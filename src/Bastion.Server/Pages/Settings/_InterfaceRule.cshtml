@@ -9,6 +9,10 @@
         <span class="asg-switch"><input type="checkbox" role="switch" name="terminals" value="true" checked="@Model.Rule.Terminals" /><span class="asg-switch-track"></span></span></label>
     <label class="ui-switch"><span><strong>Symbol immer in der Taskleiste zeigen</strong><span class="muted fine">Das Symbol steht direkt neben der Uhr statt hinter dem Pfeil. Blendet der Benutzer es aus, holt der Agent es zurück. Nur ab Windows 11 22H2 und Windows Server 2025, ältere Versionen lassen das nicht zu.</span></span>
         <span class="asg-switch"><input type="checkbox" role="switch" name="pinned" value="true" checked="@Model.Rule.Pinned" /><span class="asg-switch-track"></span></span></label>
+    <label class="ui-switch"><span><strong>Verknüpfung auf dem Desktop</strong><span class="muted fine">Liegt bei allen Benutzern auf dem Desktop und öffnet das Agent-Fenster. Löscht sie jemand, legt der Agent sie nach wenigen Sekunden neu an. Nicht auf dem Mac.</span></span>
+        <span class="asg-switch"><input type="checkbox" role="switch" name="desktop" value="true" checked="@Model.Rule.Desktop" /><span class="asg-switch-track"></span></span></label>
+    <label class="ui-switch"><span><strong>Verknüpfung im Startmenü</strong><span class="muted fine">Öffnet das Agent-Fenster aus dem Startmenü von Windows. Unter Linux steht es immer im Startmenü, auf dem Mac im Ordner „Programme“.</span></span>
+        <span class="asg-switch"><input type="checkbox" role="switch" name="startMenu" value="true" checked="@Model.Rule.StartMenu" /><span class="asg-switch-track"></span></span></label>
     <div class="ui-areas-head"><h3 class="ui-areas-title">Sichtbare Bereiche</h3>
         <span class="muted fine">Zieh die Bereiche in die Reihenfolge, in der sie links im Fenster stehen sollen.</span>
         <button type="button" class="button ghost small" data-ui-order-reset>Standardreihenfolge</button></div>

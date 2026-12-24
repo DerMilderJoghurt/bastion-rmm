@@ -23,6 +23,19 @@ public static class DeviceChanges
     public const string Added = "add", Removed = "remove", Changed = "change";
     public static readonly IReadOnlyList<(string Key, string Label)> Areas = [(Software, "Software"), (Hardware, "Hardware"), (Users, "Benutzer"), (Ip, "IP-Adresse"), (Os, "Betriebssystem"), (BitLocker, "BitLocker")];
 
+    /// <summary>„Software hinzugefügt“, für den Activity Feed am Gerät (ab 0.70.3).</summary>
+    public static string Title(string area, string kind)
+        => $"{Areas.FirstOrDefault(a => a.Key == area).Label ?? area} {kind switch { Added => "hinzugefügt", Removed => "entfernt", _ => "geändert" }}";
+
+    /// <summary>„7-Zip: 23.01 → 24.08“.</summary>
+    public static string Text(DeviceChangeEntity c) => (c.Before, c.After) switch
+    {
+        ({ Length: > 0 } before, { Length: > 0 } after) => $"{c.Name}: {before} → {after}",
+        ({ Length: > 0 } before, _) => $"{c.Name}: {before}",
+        (_, { Length: > 0 } after) => $"{c.Name}: {after}",
+        _ => c.Name,
+    };
+
     /// <summary>Mehr auf einmal gibt es nur bei einem Wechsel des Betriebssystems. Der Rest steht als Anzahl dabei.</summary>
     internal const int MaxAtOnce = 500;
     /// <summary>So viel auf einmal direkt nach einem Agent-Update heißt: Der neue Agent zählt anders, am Gerät ist nichts passiert.</summary>

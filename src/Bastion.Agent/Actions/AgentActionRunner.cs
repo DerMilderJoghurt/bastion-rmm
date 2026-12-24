@@ -57,6 +57,7 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.SpeedTest => await speedTest.ActionAsync(request.Args),
                 AgentActions.VulnScan => programFinder.Action(request.Args),
                 AgentActions.AdminAccount => await adminAccount.RunAsync(request.Args),
+                AgentActions.Folders => FolderActions.List(request.Args),
                 AgentActions.LocalGroups => await localGroups.RunAsync(request.Args),
                 AgentActions.BackgroundRun => await background.LaunchAsync(request.Args),
                 AgentActions.Roles => await RolesActions.ListAsync(),

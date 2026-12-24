@@ -159,6 +159,32 @@ public class OwnerRuleTests
     }
 
     [Fact]
+    public void Einzelne_Mitglieder_aufnehmen_und_entfernen()
+    {
+        var store = new Store(BuiltIn, Erika);
+        // Abgeschalteter eingebauter Administrator rettet niemanden, also bleibt Erika vorerst.
+        Assert.Contains("keinen nutzbaren", Actions.ChangeMember(store, GroupPolicy.Admins, new("", Erika.Sid), false, null).Error);
+        Assert.NotNull(Actions.ChangeMember(store, GroupPolicy.Admins, new("", BuiltIn.Sid), false, null).Error);
+        Assert.NotNull(Actions.ChangeMember(store, GroupPolicy.Admins, new(@".\niemand"), true, null).Error);
+        Assert.NotNull(Actions.ChangeMember(store, "S-1-5-32-999", new(@".\it-support"), true, null).Error);
+        Assert.Empty(store.Log);
+
+        var (error, reply) = Actions.ChangeMember(store, GroupPolicy.Admins, new(@".\it-support"), true, null);
+        Assert.Null(error);
+        Assert.Contains(reply!.Groups![0].Members, m => m.Sid == Mine.Sid);
+        Assert.Null(Actions.ChangeMember(store, GroupPolicy.Admins, new("", Erika.Sid), false, null).Error);
+        Assert.Equal(["+" + Mine.Sid, "-" + Erika.Sid], store.Log);
+        // Schon weg: kein Fehler und keine zweite Änderung.
+        Assert.Null(Actions.ChangeMember(store, GroupPolicy.Admins, new("", Erika.Sid), false, null).Error);
+        Assert.Equal(2, store.Log.Count);
+        Assert.NotNull(Actions.ChangeMember(new Store(BuiltIn) { DomainController = true }, GroupPolicy.Admins, new(@".\it-support"), true, null).Error);
+    }
+
+    [Fact]
+    public void Hauptgruppe_steht_in_der_passwd() =>
+        Assert.Equal(("gid:1000", null), (UnixGroups.MainGroup("root:x:0:0::/root:/bin/sh\nanna:x:1001:1000::/home/anna:/bin/sh", "anna"), UnixGroups.MainGroup("root:x:0:0::/root:/bin/sh", "anna")));
+
+    [Fact]
     public void Pruefen_und_Domaenencontroller_aendern_nichts()
     {
         var store = new Store(BuiltIn, Erika);

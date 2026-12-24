@@ -1,5 +1,5 @@
 // Rechtsklickmenü pro Gerät (ab 0.34.0 in der Geräteliste, ab 0.45.0 auch auf der Kunden- und Standortseite).
-// Gilt für Zeilen mit data-device (Id), data-device-name, data-device-platform, data-device-online (1/0) und data-device-acts (Aktionen mit Recht, durch Leerzeichen getrennt).
+// Gilt für Zeilen mit data-device (Id), data-device-name, data-device-platform, data-device-online (1/0) und data-device-acts (Aktionen mit Recht, je Zeile eine; Gesperrtes zusätzlich mit Grund: „shell=Gesperrt (…)“).
 // Netzwerkgeräte ohne Agent haben zusätzlich data-device-net (NetworkDeviceLink als JSON). Der Weg zu ihnen führt über das überwachende Gerät.
 (() => {
     'use strict';
@@ -38,7 +38,10 @@
 
     /** extra = weitere Blöcke vor „Gerät öffnen“, other(act) bekommt deren Einträge. */
     function openMenu(r, x, y, extra = [], other = null) {
-        const acts = new Set(r.acts || []);
+        const acts = new Set(), locked = new Map();
+        for (const a of r.acts || []) { const at = a.indexOf('='); if (at < 0) acts.add(a); else locked.set(a.slice(0, at), a.slice(at + 1)); }
+        /** Eine Regel für die Fernwartung geht vor, sonst gilt other (offline). */
+        const lock = (fn, other = '') => locked.has(fn) ? `disabled data-tip="${esc(locked.get(fn))}"` : other;
         const win = r.platform === 'windows', on = r.online;
         const off = on ? '' : 'disabled data-tip="Gerät ist offline"';
         const sections = [];
@@ -47,27 +50,27 @@
         let first = '';
         if (net) {
             const away = net.monitorOnline ? '' : 'disabled data-tip="Das überwachende Gerät ist offline"';
-            if (acts.has('web')) first += item('net:tunnel', P.tunnel, 'URL im Agentennetz öffnen', away);
-            if (acts.has('vpnnet')) first += item('net:vpn', P.vpn, 'Über VPN öffnen', away);
+            if (acts.has('web')) first += item('net:tunnel', P.tunnel, 'URL im Agentennetz öffnen', lock('web', away));
+            if (acts.has('vpnnet')) first += item('net:vpn', P.vpn, 'Über VPN öffnen', lock('vpnnet', away));
             if (first) sections.push(head('Weboberfläche') + first);
-            if (acts.has('vpnnet')) sections.push(head('VPN') + item('net:ssh', P.shell, 'SSH', away) + item('net:rdp', P.open, 'RDP', away));
+            if (acts.has('vpnnet')) sections.push(head('VPN') + item('net:ssh', P.shell, 'SSH', lock('vpnnet', lock('ssh', away))) + item('net:rdp', P.open, 'RDP', lock('vpnnet', lock('rdp', away))));
             first = '';
         }
-        if (acts.has('remote')) first += item('remote', P.remote, 'Bildschirm ansehen', off);
-        if (acts.has('rustdesk')) first += item('rustdesk', P.rustdesk, 'RustDesk');
-        if (acts.has('files')) first += item('files', P.files, 'Datei-Explorer', off);
+        if (acts.has('remote')) first += item('remote', P.remote, 'Bildschirm ansehen', lock('remote', off));
+        if (acts.has('rustdesk')) first += item('rustdesk', P.rustdesk, 'RustDesk', lock('rustdesk'));
+        if (acts.has('files')) first += item('files', P.files, 'Datei-Explorer', lock('files', off));
         if (first) sections.push(first);
         if (acts.has('shell')) {
             const shells = win ? [['cmd', 'Eingabeaufforderung (cmd)'], ['powershell', 'Windows PowerShell'], ['pwsh', 'PowerShell 7+ (pwsh)']] : [['bash', 'bash'], ['sh', 'sh']];
-            sections.push(head('Shell') + shells.map(([v, l]) => item('shell:' + v, P.shell, l, off)).join(''));
+            sections.push(head('Shell') + shells.map(([v, l]) => item('shell:' + v, P.shell, l, lock('shell', off))).join(''));
         }
         if (acts.has('vpn'))
-            sections.push(head('VPN') + item('connect:ssh', P.shell, 'SSH', off) + item('connect:rdp', P.open, 'RDP', off) + item('connect:device', P.vpn, 'VPN zum Gerät', off) + (acts.has('vpnnet') ? item('connect:network', P.net, 'VPN ins Agent-Netzwerk', off) : ''));
+            sections.push(head('VPN') + item('connect:ssh', P.shell, 'SSH', lock('ssh', off)) + item('connect:rdp', P.open, 'RDP', lock('rdp', off)) + item('connect:device', P.vpn, 'VPN zum Gerät', lock('vpn', off)) + (acts.has('vpnnet') ? item('connect:network', P.net, 'VPN ins Agent-Netzwerk', lock('vpnnet', off)) : ''));
         if (acts.has('power')) sections.push(item('wake', P.wake, 'Aufwecken (Wake-on-LAN)', on ? 'disabled data-tip="Gerät ist bereits eingeschaltet"' : ''));
-        const viewers = (win && acts.has('events') ? item('events', P.events, 'Ereignisanzeige', off) : '') + (win && acts.has('registry') ? item('registry', P.registry, 'Registrierungs-Editor', off) : '')
-            + (acts.has('autostart') && !net ? item('autostart', P.autostart, 'Autostart') + item('tasks', P.tasks, 'Geplante Aufgaben') : '');
+        const viewers = (win && acts.has('events') ? item('events', P.events, 'Ereignisanzeige', lock('events', off)) : '') + (win && acts.has('registry') ? item('registry', P.registry, 'Registrierungs-Editor', lock('registry', off)) : '')
+            + (acts.has('autostart') && !net ? item('autostart', P.autostart, 'Autostart', lock('autostart')) + item('tasks', P.tasks, 'Geplante Aufgaben', lock('autostart')) : '');
         if (viewers) sections.push(head('Viewer') + viewers);
-        const network = (acts.has('vpnnet') && !net ? item('scan', P.scan, 'Netzwerkscan', off) : '') + (acts.has('speedtest') && !net ? item('speedtest', P.speed, 'Speedtest') : '') + (acts.has('tunnel') ? item('tunnel', P.tunnel, 'URL im Agentennetz öffnen', off) : '');
+        const network = (acts.has('vpnnet') && !net ? item('scan', P.scan, 'Netzwerkscan', lock('vpnnet', off)) : '') + (acts.has('speedtest') && !net ? item('speedtest', P.speed, 'Speedtest') : '') + (acts.has('tunnel') ? item('tunnel', P.tunnel, 'URL im Agentennetz öffnen', lock('web', off)) : '');
         if (network) sections.push(head('Netzwerk') + network);
         if (acts.has('bitlocker')) sections.push(head('Sicherheit') + item('bitlocker', 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', 'BitLocker …'));
         if (acts.has('maintenance')) sections.push(item('maint', P.maint, 'Wartungsmodus setzen …'));
@@ -81,7 +84,7 @@
         const tr = e.target.closest('table.devices tbody tr[data-device]');
         if (!tr || e.shiftKey) return;   // Umschalt + Rechtsklick = Browsermenü
         const d = tr.dataset;
-        const r = { id: d.device, name: d.deviceName, site: d.deviceSite || d.site, platform: d.devicePlatform, online: d.deviceOnline === '1', acts: (d.deviceActs || '').split(' ').filter(Boolean), net: d.deviceNet ? JSON.parse(d.deviceNet) : null };
+        const r = { id: d.device, name: d.deviceName, site: d.deviceSite || d.site, platform: d.devicePlatform, online: d.deviceOnline === '1', acts: (d.deviceActs || '').split('\n').filter(Boolean), net: d.deviceNet ? JSON.parse(d.deviceNet) : null };
         e.preventDefault();
         openMenu(r, e.clientX, e.clientY);
     });

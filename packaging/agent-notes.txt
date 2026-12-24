@@ -1,3 +1,3 @@
-Lokale Gruppen mit allen Mitgliedern, Skripte für eigene Felder, Speedtest abbrechen.
-Rechtsklick auf das Agent-Symbol zeigt die Bereiche, auf Wunsch bleibt es neben der Uhr.
-BitLocker auch unter Windows Home, genaue Seriennummer und Voraussetzungen beim Schwachstellen-Scan.
+Branding: eigener Titel, Untertitel und eigenes Symbol neben der Uhr.
+Verknüpfungen zum Agent-Fenster auf dem Desktop und im Startmenü, Ordner für den Schwachstellen-Scan live auswählen.
+Server nach der Sitzung sperren und die Dauer der Fernwartung nennen.

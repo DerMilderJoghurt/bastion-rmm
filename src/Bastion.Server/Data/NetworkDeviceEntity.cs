@@ -57,6 +57,8 @@ public sealed class NetworkDeviceEntity
     public DateTimeOffset? RefreshedUtc { get; set; }
 
     public string Notes { get; set; } = "";
+    /// <summary>Eigene Regel für die Fernwartung als JSON (<see cref="Remote.RemoteRule"/>; ab 0.70.3), null = erbt.</summary>
+    public string? RemoteRuleJson { get; set; }
     public List<string> Tags { get; set; } = [];
     public DateTimeOffset CreatedUtc { get; set; }
 }

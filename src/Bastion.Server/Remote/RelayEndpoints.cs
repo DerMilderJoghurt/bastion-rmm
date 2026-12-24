@@ -43,6 +43,7 @@ public static class RelayEndpoints
         {
             // Nur zusehen: Maus, Tastatur und Strg+Alt+Entf vom Browser kommen nicht beim Agent an.
             RemoteSession.DesktopKind when session.ViewOnly => (Func<ArraySegment<byte>, bool>)(m => IsAllowedForViewer(m[0])),
+            RemoteSession.DesktopKind when session.NoDeclutter => m => m[0] != RemoteDesktopProtocol.Declutter,
             RemoteChannelKinds.Files => FilesFilter(session, http.RequestServices.GetRequiredService<IServiceScopeFactory>(), logger),
             _ => null,
         };
@@ -134,6 +135,13 @@ public static class RelayEndpoints
         catch (Exception ex) { logger.LogWarning(ex, "Protokolleintrag zur Sitzung {Session} fehlgeschlagen", session.Id); }
     }
 
+    /// <summary>Hält Beginn und Ende für den Reiter „Zeiten“ fest.</summary>
+    private static async Task WorkAsync(IServiceScopeFactory scopes, Func<Users.WorkTimes, Task> run)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        if (scope.ServiceProvider.GetService<Users.WorkTimes>() is { } work) await run(work);
+    }
+
     /// <summary>Ende einer Sitzung mit Dauer; hat sich das Gerät nie gemeldet, als Fehlschlag.</summary>
     private static Task LogEndAsync(RemoteSession session, IServiceScopeFactory scopes, ILogger logger)
     {
@@ -194,16 +202,19 @@ public static class RelayEndpoints
             session.Viewer.TrySetResult(socket);
             var tunnels = http.RequestServices.GetRequiredService<TunnelStore>();
             var tunnel = tunnels.FindByRelay(session.Id);
+            var services = http.RequestServices.GetRequiredService<IServiceScopeFactory>();
             try
             {
+                if (tunnel is not null) await WorkAsync(services, w => w.BeginAsync(session));
                 if (tunnel is not null) await tunnel.RunAsync(socket, logger);
             }
             finally
             {
                 store.Remove(session);
                 if (tunnel is not null) tunnels.Close(tunnel);
+                await WorkAsync(services, w => w.EndAsync(session.Id));
                 await CloseQuietlyAsync(socket, WebSocketCloseStatus.NormalClosure, "Tunnel beendet");
-                await LogEndAsync(session, http.RequestServices.GetRequiredService<IServiceScopeFactory>(), logger);
+                await LogEndAsync(session, services, logger);
             }
             return;
         }
@@ -219,7 +230,8 @@ public static class RelayEndpoints
         try
         {
             var other = await otherTask.WaitAsync(RemoteSessionStore.PairingTimeout, ct);
-            await PumpAsync(own, other, ct, allow);
+            _ = WorkAsync(scopes, w => w.BeginAsync(session));
+            await PumpAsync(own, other, ct, allow, session.Kind == RemoteChannelKinds.Files ? () => Interlocked.Exchange(ref session.LastData, DateTimeOffset.UtcNow.ToUnixTimeSeconds()) : null);
         }
         catch (TimeoutException)
         {
@@ -233,6 +245,7 @@ public static class RelayEndpoints
             if (!session.Ended.IsCancellationRequested)
                 logger.LogInformation("Fernwartung {Session} beendet ({Side} hat getrennt)", session.Id, side);
             store.Remove(session);
+            await WorkAsync(scopes, w => w.EndAsync(session.Id));
             await CloseQuietlyAsync(own, WebSocketCloseStatus.NormalClosure, "Sitzung beendet");
             await LogEndAsync(session, scopes, logger);
         }
@@ -242,7 +255,7 @@ public static class RelayEndpoints
         => PumpAsync(from, to, ct, m => allowType(m[0]));
 
     /// <param name="allow">Prüft den Anfang jeder Nachricht (erstes Teilstück, bis 64 KB); false verwirft die ganze Nachricht.</param>
-    internal static async Task PumpAsync(WebSocket from, WebSocket to, CancellationToken ct, Func<ArraySegment<byte>, bool>? allow = null)
+    internal static async Task PumpAsync(WebSocket from, WebSocket to, CancellationToken ct, Func<ArraySegment<byte>, bool>? allow = null, Action? data = null)
     {
         var buffer = new byte[BufferSize];
         var startOfMessage = true;
@@ -252,6 +265,7 @@ public static class RelayEndpoints
             var result = await from.ReceiveAsync(buffer, ct);
             if (result.MessageType == WebSocketMessageType.Close)
                 return;
+            data?.Invoke();
             if (startOfMessage && allow is not null)
                 dropping = result.MessageType != WebSocketMessageType.Binary || result.Count == 0 || !allow(new ArraySegment<byte>(buffer, 0, result.Count));
             startOfMessage = result.EndOfMessage;

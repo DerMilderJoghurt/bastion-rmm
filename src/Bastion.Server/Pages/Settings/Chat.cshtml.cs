@@ -45,7 +45,7 @@ public sealed class ChatModel(BastionDbContext db, ChatRules rules, ChatService 
             await retention.PruneAsync(db, time.GetUtcNow(), ct);
             await chats.PruneFilesAsync(db, ct);
         }
-        await audit.WriteAsync("settings.chat", null, Describe(rule), ct);
+        await audit.Compare("Globaler Standard", Describe(before), Describe(rule)).WriteAsync("settings.chat", null, Describe(rule), ct);
         await chats.PushAsync(db, db.Agents, ct);
         return RedirectToPage();
     }
@@ -54,9 +54,10 @@ public sealed class ChatModel(BastionDbContext db, ChatRules rules, ChatService 
     {
         if (await db.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct) is not { } customer) return NotFound();
         rule = rule.Clean();
+        var before = rules.Own(ScopedRules<ChatRule>.Customer, id) is { } was ? Describe(was) : "erbt";
         if (await rules.SaveAsync(db, ScopedRules<ChatRule>.Customer, id, own ? rule : null, ct))
         {
-            await audit.WriteAsync("customer.chat", customer, own ? $"eigene Regel: {Describe(rule)}" : "erbt", ct);
+            await audit.Compare("Chat", before, own ? Describe(rule) : "erbt").WriteAsync("customer.chat", customer, own ? $"eigene Regel: {Describe(rule)}" : "erbt", ct);
             await retention.PruneAsync(db, time.GetUtcNow(), ct);
             await chats.PruneFilesAsync(db, ct);
             await chats.PushAsync(db, db.Agents.Where(a => a.Site!.CustomerId == id), ct);

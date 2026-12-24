@@ -7,8 +7,8 @@
 
 <form method="post" class="login setup" data-setup data-step="@Model.Step">
     <div class="login-brand">
-        <img src="~/img/logo.svg" alt="" width="32" height="32" />
-        <strong>Bastion RMM</strong>
+        <partial name="_BrandLogo" model="32" />
+        <strong>@Brand.Name</strong>
     </div>
     <h1>Ersteinrichtung</h1>
     <ol class="setup-steps" data-setup-steps hidden><li>Code</li><li>Benutzer</li><li>Zeitzone</li></ol>

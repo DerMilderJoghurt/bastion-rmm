@@ -24,10 +24,23 @@ public sealed class RemoteSession(Guid id, Guid agentId, string requestedBy, Dat
     public Guid? UserId { get; } = userId;
     /// <summary>Nur zusehen: Eingaben des Browsers filtert das Relay heraus.</summary>
     public bool ViewOnly { get; } = viewOnly;
+    /// <summary>Entschlacken ist durch eine Regel gesperrt (ab 0.70.3). Das Relay verwirft die Nachricht.</summary>
+    public bool NoDeclutter { get; init; }
     public Guid Id { get; } = id;
     public Guid AgentId { get; } = agentId;
     public string RequestedBy { get; } = requestedBy;
     public DateTimeOffset CreatedUtc { get; } = createdUtc;
+
+    /// <summary>Anmeldung, aus der die Sitzung kommt (ab 0.70.3). Endet sie, endet auch die Sitzung.</summary>
+    internal Guid? LoginId { get; init; }
+    /// <summary>Zuletzt gingen Daten durch, wichtig nur beim Dateibrowser.</summary>
+    internal long LastData;
+
+    /// <summary>Bei SSH, RDP und VPN der Modus aus <see cref="ConnectModes"/>, für die Zeiten (ab 0.70.3).</summary>
+    internal string? Mode { get; init; }
+    private int _workClaimed;
+    /// <summary>Beide Seiten melden den Beginn; nur die erste zählt.</summary>
+    internal bool TryClaimWork() => Interlocked.Exchange(ref _workClaimed, 1) == 0;
 
     internal TaskCompletionSource<WebSocket> Viewer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal TaskCompletionSource<WebSocket> Agent { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -58,20 +71,22 @@ public sealed class RemoteSession(Guid id, Guid agentId, string requestedBy, Dat
 /// Offene Fernwartungssitzungen im Speicher. Eine Sitzung muss innerhalb von <see cref="PairingTimeout"/>
 /// von beiden Seiten angenommen werden, sonst verfällt sie. Reicht für genau einen Server-Container.
 /// </summary>
-public sealed class RemoteSessionStore(TimeProvider time)
+public sealed class RemoteSessionStore(TimeProvider time, IHttpContextAccessor? http = null)
 {
     public static readonly TimeSpan PairingTimeout = TimeSpan.FromSeconds(60);
 
     private readonly ConcurrentDictionary<Guid, RemoteSession> _sessions = new();
 
     public RemoteSession Create(Guid agentId, string requestedBy, Guid? userId = null, bool viewOnly = false,
-        string kind = RemoteSession.DesktopKind, string deviceName = "", string? option = null)
+        string kind = RemoteSession.DesktopKind, string deviceName = "", string? option = null, string? mode = null, bool noDeclutter = false)
     {
         Cleanup();
-        var session = new RemoteSession(Guid.NewGuid(), agentId, requestedBy, time.GetUtcNow(), userId, viewOnly, kind) { DeviceName = deviceName, Option = option };
-        _sessions[session.Id] = session;
+        var session = new RemoteSession(Guid.NewGuid(), agentId, requestedBy, time.GetUtcNow(), userId, viewOnly, kind) { DeviceName = deviceName, NoDeclutter = noDeclutter, Option = option, Mode = mode, LoginId = Users.UserService.SessionId(http?.HttpContext?.User) };
+        Add(session);
         return session;
     }
+
+    internal void Add(RemoteSession session) => _sessions[session.Id] = session;
 
     public RemoteSession? Find(Guid id)
     {
@@ -91,6 +106,13 @@ public sealed class RemoteSessionStore(TimeProvider time)
         Cleanup();
         return _sessions.Values.Any(s => s.AgentId == agentId);
     }
+
+    /// <summary>Hält etwas Offenes die Anmeldung am Leben? Ein Dateibrowser nur, solange Daten fließen.</summary>
+    internal bool WorksFor(Guid login, DateTimeOffset now)
+        => _sessions.Values.Any(s => s.LoginId == login && s.Viewer.Task.IsCompletedSuccessfully && s.Agent.Task.IsCompletedSuccessfully
+            && (s.Kind != Bastion.Shared.Contracts.RemoteChannelKinds.Files || now.ToUnixTimeSeconds() - Interlocked.Read(ref s.LastData) < 30));
+
+    internal void EndFor(Guid login) { foreach (var s in _sessions.Values.Where(s => s.LoginId == login)) Remove(s); }
 
     public int Count => _sessions.Count;
 

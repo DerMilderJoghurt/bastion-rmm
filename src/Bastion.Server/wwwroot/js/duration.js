@@ -37,7 +37,7 @@
             if (ok) { custom.value = n; custom.textContent = `Benutzerdefiniert: ${text(n)}`; }
             return ok;
         };
-        const show = () => { box.hidden = !custom.selected; number.required = !box.hidden; if (box.hidden) { number.setCustomValidity(''); custom.textContent = 'Benutzerdefiniert …'; } };
+        const show = () => { box.hidden = !custom.selected; number.required = !box.hidden; if (box.hidden) { number.setCustomValidity(''); custom.value = 'custom'; custom.textContent = 'Benutzerdefiniert …'; } };
         select.addEventListener('change', () => {
             show();
             if (custom.selected && custom.value === 'custom') { const from = Number(last); fill(from >= min && from <= max ? from : min); check(); number.focus(); number.select(); }

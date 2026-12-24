@@ -4,6 +4,7 @@ using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.NetworkDevices;
 using Bastion.Server.Recent;
+using Bastion.Server.Remote;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;
@@ -14,7 +15,7 @@ namespace Bastion.Server.Pages.NetDevices;
 
 /// <summary>Seite eines Netzwerkgeräts (ab 0.66.0).</summary>
 public sealed class DetailsModel(BastionDbContext db, UserAccess userAccess, AgentConnectionTracker tracker, NetworkDeviceMonitor monitor, NetworkDeviceService service, RouterControl router,
-    CustomFieldService customFields, LogRetention retention, AuditLog audit) : PageModel
+    CustomFieldService customFields, LogRetention retention, AuditLog audit, RemoteGate gate, RemoteRules remoteRules) : PageModel
 {
     private const int MaxPoints = 360;
 
@@ -35,6 +36,9 @@ public sealed class DetailsModel(BastionDbContext db, UserAccess userAccess, Age
     public bool CanControl { get; private set; }
     /// <summary>Warum sich der Router nicht steuern lässt, obwohl der Benutzer es dürfte.</summary>
     public string? ControlHint { get; private set; }
+    /// <summary>Warum eine Regel das Steuern sperrt.</summary>
+    public string? RouterLock { get; private set; }
+    public Shared.RemoteDialog? RemoteDialog { get; private set; }
     /// <summary>Geräte, an die eine neue Portfreigabe gehen kann.</summary>
     public IReadOnlyList<ForwardTarget> Targets { get; private set; } = [];
 
@@ -46,7 +50,7 @@ public sealed class DetailsModel(BastionDbContext db, UserAccess userAccess, Age
         if (device is null || !access.Has(Permissions.DevicesView, device.CustomerId)) return NotFound();
         if (!access.Has(permission, device.CustomerId)) return Forbid();
         Device = device;
-        return null;
+        return permission == Permissions.RoutersControl && await gate.DenyAsync(device, ct, RemoteFunctions.Router) is { } locked ? new JsonResult(new { state = Tr064Answer.Failed, message = locked }) : null;
     }
 
     public bool CanAssignments { get; private set; }
@@ -62,10 +66,13 @@ public sealed class DetailsModel(BastionDbContext db, UserAccess userAccess, Age
         CanSeeCustomer = access.Has(Permissions.CustomersView, Device.CustomerId);
         CanAssignments = access.HasGlobal(Permissions.AssignmentsView);
         InheritedTags = [.. (await TagInheritance.LoadAsync(db, "device", [id], ct))[id]];
-        Link = NetworkDeviceLink.For(Device, access, tracker);
+        Link = NetworkDeviceLink.For(Device, access, tracker, (await gate.NetworkLocksAsync([Device], ct))[id]);
         State = NetworkDeviceState.For(Device, Link);
         Data = NetworkDeviceData.Parse(Device.DataJson);
         CanControl = Device.Tr064 && access.Has(Permissions.RoutersControl, Device.CustomerId);
+        var remote = await gate.SourceAsync(Device, ct);
+        if (CanControl && remote.Lock(RemoteFunctions.NetworkDevice, RemoteFunctions.Router) is { } why) (CanControl, RouterLock) = (false, why);
+        if (access.HasGlobal(Permissions.SettingsManage)) RemoteDialog = Shared.RemoteDialog.ForNetworkDevice(Device, (await remoteRules.ResolveAsync(db, [Device], ct, inherited: true))[id], remoteRules.SameAsRustDesk);
         if (CanControl && Data?.Tr064 is { Notice: null, Features: null })
             ControlHint = !AgentFeatures.Supports(Device.Monitor?.AgentVersion, AgentFeatures.NetControlMinVersion) ? $"Zum Steuern braucht das überwachende Gerät mindestens Agent {AgentFeatures.NetControlMinVersion}."
                 : Data.Tr064.UptimeSeconds is null ? "Zum Steuern braucht Bastion Benutzer und Kennwort des Routers." : null;

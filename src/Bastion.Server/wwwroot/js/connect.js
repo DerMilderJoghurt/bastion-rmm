@@ -179,6 +179,7 @@
                     r.append(v);
                 }
                 r.append(button('Entfernen', 'secondary small', async () => {
+                    if (!await window.bastionConfirm(`${c.name || 'Diesen PC'} entfernen? Verbindungen starten dort dann nicht mehr von selbst.`)) return;
                     const res = await fetch(`/api/connect/computers/${c.id}/unlink`, { method: 'POST' }).catch(() => null);
                     if (read(WayKey)?.agent === c.id) { store(WayKey, null); updateWayLabels(); }
                     manage(res?.ok ? null : 'Der PC ließ sich nicht entfernen.');

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
+using Bastion.Server.Remote;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;
@@ -28,11 +29,14 @@ public abstract class DeviceToolPage(BastionDbContext db, UserAccess userAccess,
         if (!access.Has(Permissions.DevicesView, agent.Site?.CustomerId)) return NotFound();
         if (!access.Has(permission, agent.Site?.CustomerId)) return Forbid();
         Device = agent;
-        return null;
+        return await Gate.RefuseAsync(this, agent, permission, ct);
     }
 
+    protected RemoteGate Gate => HttpContext.RequestServices.GetRequiredService<RemoteGate>();
+
+    /// <summary>Recht vorhanden und nicht durch eine Regel gesperrt.</summary>
     protected async Task<bool> HasAsync(string permission, CancellationToken ct)
-        => (await userAccess.GetAsync(ct)).Has(permission, Device.Site?.CustomerId);
+        => (await userAccess.GetAsync(ct)).Has(permission, Device.Site?.CustomerId) && (RemoteFunctions.For(permission) is not { } function || await Gate.LockAsync(Device, function, ct) is null);
 
     /// <summary>Auftrag an den Agent; Antwort als JSON { ok, message, data }.</summary>
     protected async Task<(AgentActionResult Result, IActionResult Json)> RunAsync(string kind, Dictionary<string, string> args, CancellationToken ct)

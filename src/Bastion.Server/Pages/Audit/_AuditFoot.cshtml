@@ -1,0 +1,21 @@
+@model Bastion.Server.Pages.Audit.AuditPage
+@{ int first = Model.Total == 0 ? 0 : (Model.PageNo - 1) * Model.Per + 1, last = Math.Min(Model.Total, Model.PageNo * Model.Per); }
+<div class="dev-foot">
+    <label class="dev-per">pro Seite
+        <select class="select" data-audit-per>
+            @foreach (var n in PageSizes.All) { <option value="@n" selected="@(n == Model.Per)">@n</option> }
+        </select>
+    </label>
+    <span class="muted">@(first)–@last von @Model.Total.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("de-DE"))</span>
+    <nav class="pager audit-pager" aria-label="Seiten">
+        <button type="button" class="icon-button" data-page="1" disabled="@(Model.PageNo == 1)" aria-label="Erste Seite">«</button>
+        <button type="button" class="icon-button" data-page="@(Model.PageNo - 1)" disabled="@(Model.PageNo == 1)" aria-label="Vorherige Seite">‹</button>
+        @foreach (var n in AuditPage.PageNumbers(Model.PageNo, Model.Pages))
+        {
+            if (n == 0) { <span class="muted">…</span> }
+            else { <button type="button" class="icon-button @(n == Model.PageNo ? "on" : "")" data-page="@n" aria-current="@(n == Model.PageNo ? "page" : null)">@n</button> }
+        }
+        <button type="button" class="icon-button" data-page="@(Model.PageNo + 1)" disabled="@(Model.PageNo == Model.Pages)" aria-label="Nächste Seite">›</button>
+        <button type="button" class="icon-button" data-page="@Model.Pages" disabled="@(Model.PageNo == Model.Pages)" aria-label="Letzte Seite">»</button>
+    </nav>
+</div>

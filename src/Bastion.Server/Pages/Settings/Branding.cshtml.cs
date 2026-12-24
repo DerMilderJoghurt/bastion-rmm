@@ -1,0 +1,95 @@
+using Bastion.Server.Agents;
+using Bastion.Server.Branding;
+using Bastion.Server.Chat;
+using Bastion.Server.Data;
+using Bastion.Server.Users;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+
+namespace Bastion.Server.Pages.Settings;
+
+/// <summary>Name, Farbe und Logo der eigenen Firma (ab 0.70.3).</summary>
+[RequirePermission(Permissions.SettingsManage, global: true)]
+public sealed class BrandingModel(BastionDbContext db, BrandSettings brand, InterfaceSettings interfaces, ChatService chats, AuditLog audit) : PageModel
+{
+    public const string Web = "web", Agent = "agent", Login = "login";
+    /// <summary>Ein Bild mit „Ersetzen“ und Zurücksetzen.</summary>
+    /// <param name="Fallback">Was ohne eigenes Bild zu sehen ist.</param>
+    public sealed record Slot(string Kind, string Label, string Fallback, string Accept, bool Light);
+
+    [BindProperty(SupportsGet = true)] public string Tab { get; set; } = Web;
+    [TempData] public string? Message { get; set; }
+    [TempData] public string? Error { get; set; }
+
+    public void OnGet() { if (Tab is not (Agent or Login)) Tab = Web; }
+
+    /// <summary>Farben für die Vorschau, damit sie genau so gerechnet sind wie auf der fertigen Seite.</summary>
+    public IActionResult OnGetColors(string? color)
+    {
+        var clean = Bastion.Server.Customers.CompanyData.CleanColor(color);
+        return new JsonResult(new { dark = BrandColors.Dark(clean).Css, light = BrandColors.Light(clean).Css });
+    }
+
+    public Task<IActionResult> OnPostWebAsync(string? name, string? subtitle, string? color, string[]? drop, CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(color) && Bastion.Server.Customers.CompanyData.CleanColor(color).Length == 0)
+        {
+            Error = "Die Akzentfarbe muss so aussehen: #4C7DFF.";
+            return Task.FromResult<IActionResult>(RedirectToPage());
+        }
+        return SaveAsync(brand.Texts with { Name = name ?? "", Subtitle = subtitle ?? "", Color = color ?? "" }, [BrandImages.LogoDark, BrandImages.LogoLight], drop, ct);
+    }
+
+    public Task<IActionResult> OnPostAgentAsync(string? agentTitle, string? agentSubtitle, string[]? drop, CancellationToken ct)
+        => SaveAsync(brand.Texts with { AgentTitle = agentTitle ?? "", AgentSubtitle = agentSubtitle ?? "" }, [BrandImages.TrayDark, BrandImages.TrayLight], drop, ct);
+
+    public Task<IActionResult> OnPostLoginAsync(int opacity, string[]? drop, CancellationToken ct)
+        => SaveAsync(brand.Texts with { Opacity = opacity }, [BrandImages.Login], drop, ct);
+
+    public Task<IActionResult> OnPostResetAsync(CancellationToken ct) => SaveAsync(new(), BrandImages.All, [.. BrandImages.All], ct);
+
+    /// <param name="kinds">Bilder dieses Reiters.</param>
+    private async Task<IActionResult> SaveAsync(BrandTexts texts, IReadOnlyList<string> kinds, string[]? drop, CancellationToken ct)
+    {
+        Dictionary<string, (string, byte[])?> images = [];
+        foreach (var kind in kinds)
+        {
+            if (Request.HasFormContentType && Request.Form.Files[kind] is { Length: > 0 } file)
+            {
+                if (file.Length > BrandImages.MaxLogin) return Failed($"{BrandImages.Label(kind)}: Das Bild ist zu groß.");
+                using var buffer = new MemoryStream((int)file.Length);
+                await file.CopyToAsync(buffer, ct);
+                var data = buffer.ToArray();
+                if (BrandImages.Check(kind, data) is var (type, error) && type is null) return Failed(error!);
+                images[kind] = (type, data);
+            }
+            else if (drop?.Contains(kind) == true && brand.Image(kind) is not null) images[kind] = null;
+        }
+        var (before, after) = (brand.Texts, texts.Clean());
+        if (before == after && images.Count == 0)
+        {
+            Message = "Es hat sich nichts geändert.";
+            return RedirectToPage(new { tab = Tab });
+        }
+        await brand.SaveAsync(db, after, images, ct);
+        audit.Compare("Name", before.Name, after.Name).Compare("Untertitel", before.Subtitle, after.Subtitle).Compare("Akzentfarbe", before.Color, after.Color)
+            .Compare("Fenstertitel des Agents", before.AgentTitle, after.AgentTitle).Compare("Untertitel des Agents", before.AgentSubtitle, after.AgentSubtitle)
+            .Compare("Deckkraft des Anmeldefensters", $"{before.Opacity} %", $"{after.Opacity} %");
+        foreach (var (kind, image) in images) audit.Compare(BrandImages.Label(kind), "", image is null ? "entfernt" : "ersetzt");
+        await audit.WriteAsync("settings.branding", null, Tab switch { Agent => "Agent", Login => "Anmeldeseite", _ => kinds.Count == BrandImages.All.Count ? "Alles auf Standard" : "Weboberfläche" }, ct);
+        // Farbe und Logo zeigt auch das Gerät, wenn der Kunde nichts Eigenes hat.
+        if ((before with { Name = "", Subtitle = "", Opacity = 0 }) != (after with { Name = "", Subtitle = "", Opacity = 0 }) || images.Keys.Any(k => k != BrandImages.Login))
+        {
+            await interfaces.PushAsync(db, db.Agents, ct);
+            await chats.PushAsync(db, db.Agents, ct);
+        }
+        Message = "Branding gespeichert.";
+        return RedirectToPage(new { tab = Tab });
+    }
+
+    private RedirectToPageResult Failed(string error)
+    {
+        Error = error;
+        return RedirectToPage(new { tab = Tab });
+    }
+}

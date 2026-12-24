@@ -76,7 +76,7 @@ public sealed partial class DetailsModel
         if (CanVulnerabilities) yield return ("vulnerabilities", "Schwachstellen");
         if (CanLocalUsers && UsersSupported || CanAdminAccount || CanLocalGroups) yield return ("users", CanLocalGroups ? "Benutzer / Gruppen" : "Benutzer");
         if (CanAssignments) yield return ("assignments", $"Zuweisungen ({AssignmentCount})");
-        yield return ("changes", "Änderungen");
+        yield return ("changes", "Activity Feed");
         yield return ("custom", "Eigene Felder");
         yield return ("links", $"Verknüpfungen ({LinkCount})");
     }

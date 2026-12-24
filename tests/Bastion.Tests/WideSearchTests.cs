@@ -7,7 +7,7 @@ namespace Bastion.Tests;
 /// <summary>Erweiterte Suche (0.70.0): einzelne Schalter, Rechte und angefangene CVE-Nummern.</summary>
 public class WideSearchTests
 {
-    private static readonly SettingsIndex Index = new(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!);
+    private static readonly SettingsIndex Index = new(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!);
 
     [Fact]
     public void Every_setting_exists_on_its_page()
@@ -27,6 +27,9 @@ public class WideSearchTests
         var scripts = string.Concat(Directory.EnumerateFiles(Path.Combine(root, "src", "Bastion.Server", "wwwroot", "js"), "*.js").Select(File.ReadAllText));
         var missing = Index.All.Where(s => s.Control.StartsWith('#') ? !scripts.Contains($"'{s.Control}'", StringComparison.Ordinal) : pages[s.Path.Split('?')[0]].FirstOrDefault() is not { } page
             || !page.Contains($"name=\"{(s.Control.StartsWith("days[", StringComparison.Ordinal) ? "days[@a.Key]" : s.Control)}\"", StringComparison.Ordinal) && !Regex.IsMatch(page, $@"<h[23][^>]*>\s*{Regex.Escape(s.Control)}")).Select(s => $"{s.Path} {s.Control}").ToList();
+        // Die Schalter der erlaubten Funktionen entstehen in _RemoteRule.cshtml aus einer Liste, „name="fn.@key"“.
+        missing.RemoveAll(m => m.StartsWith("/settings/remote fn.", StringComparison.Ordinal) && Bastion.Server.Remote.RemoteFunctions.IsKnown(m["/settings/remote fn.".Length..]) && pages["/settings/remote"].First().Contains("name=\"fn.@key\"", StringComparison.Ordinal));
+        missing.RemoveAll(m => m.Split(' ') is ["/settings/remote", var name] && pages["/settings/remote"].First().Contains($"await Extra(\"{name}\"", StringComparison.Ordinal));
         Assert.True(missing.Count == 0, string.Join(", ", missing));
         Assert.True(Index.All.Count > 50);
         Assert.Equal(Index.All.Count, Index.All.Select(s => s.Title).Distinct().Count());

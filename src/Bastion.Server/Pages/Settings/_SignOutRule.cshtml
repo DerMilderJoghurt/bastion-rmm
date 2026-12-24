@@ -1,0 +1,15 @@
+@model SignOutFields
+@{
+    // Eigene Regel im Konto: Was die Vorgabe schon verlangt, steht fest.
+    var (rule, given) = (Model.Rule, Model.Given);
+    var fixedNote = "Vom Administrator vorgegeben.";
+}
+<label class="ui-switch"><span><strong>Abmelden, wenn der Browser geschlossen wird</strong><span class="muted fine">Zwei Minuten, nachdem der letzte Tab mit Bastion zu ist. Neu laden und Tabs wechseln zählen nicht. @if (given?.Close == true) { <b>@fixedNote</b> }</span></span>
+    <span class="asg-switch"><input type="checkbox" role="switch" name="close" value="true" checked="@(rule.Close || given?.Close == true)" disabled="@(given?.Close == true)" /><span class="asg-switch-track"></span></span></label>
+<label class="ui-switch"><span><strong>Abmelden, wenn der PC gesperrt wird</strong><span class="muted fine">Trennt auch offene Fernwartungen. Geht nur in Chrome und Edge über HTTPS, und jeder Browser fragt einmal um Erlaubnis. @if (given?.Lock == true) { <b>@fixedNote</b> }</span></span>
+    <span class="asg-switch"><input type="checkbox" role="switch" name="lockPc" value="true" checked="@(rule.Lock || given?.Lock == true)" disabled="@(given?.Lock == true)" /><span class="asg-switch-track"></span></span></label>
+<label class="ui-switch"><span><strong>Abmelden ohne Eingabe nach</strong><span class="muted fine">@(given is null ? "Bei „Unbegrenzt“ bleibt man auch angemeldet, wenn man den Browser schließt, außer der Schalter dafür ist an." : given.Unlimited ? "Der Administrator hat keine Grenze vorgegeben." : $"Der Administrator hat höchstens {given.TimeText} vorgegeben.")</span></span>
+    <select name="minutes" class="select" data-duration="minutes" data-min="@SignOutRule.Min" data-max="@(given is { Unlimited: false } ? given.Minutes : SignOutRule.Max)" data-value="@rule.Minutes">
+        @foreach (var m in SignOutRule.Choices.Where(m => given is null or { Unlimited: true } || m > 0 && m <= given.Minutes)) { <option value="@m">@SignOutRule.Text(m)</option> }
+        @if (given is { Unlimited: false } && !SignOutRule.Choices.Contains(given.Minutes)) { <option value="@given.Minutes">@SignOutRule.Text(given.Minutes)</option> }
+    </select></label>

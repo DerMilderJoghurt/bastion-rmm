@@ -159,7 +159,7 @@
             places = r;
         }
         window.bastionAssignments.exceptions(box, { list: only, items: places, canEdit: true, notes: false, onChange: countReach, empty: 'Überall, wo das Ziel an ist.',
-            words: { what: 'Worauf soll das Feld beschränkt sein?', remove: 'Entfernen', off: 'Solange sie ausgeschaltet ist, gehört kein Gerät dazu' } });
+            words: { what: 'Worauf soll das Feld beschränkt sein?', remove: 'Entfernen', one: 'Auswahl', many: 'Auswahlen', off: 'Solange sie ausgeschaltet ist, gehört kein Gerät dazu' } });
     }
     let asked = 0, wait = 0;
     /** Zeigt, wer das Feld so bekäme. */
@@ -184,7 +184,7 @@
         });
         name.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); add(o); } });
         dot.addEventListener('click', () => palette(dot, o));
-        const row = el('div', 'cf-option', grip, dot, name, iconButton(Icons.trash, 'Entfernen', () => { options.splice(options.indexOf(o), 1); drawOptions(); }));
+        const row = el('div', 'cf-option', grip, dot, name, iconButton(Icons.trash, 'Entfernen', async () => { if (o.name.trim() && !await window.bastionConfirm('Das gilt, sobald du speicherst.', { title: `„${o.name.trim()}“ entfernen?`, ok: 'Entfernen', danger: true })) return; options.splice(options.indexOf(o), 1); drawOptions(); }));
         grip.addEventListener('pointerdown', e => {
             if (e.button) return;
             grip.focus();

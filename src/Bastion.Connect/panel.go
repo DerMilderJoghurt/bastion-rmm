@@ -36,6 +36,7 @@ type panelHost interface {
 	saveLook(english, light bool)
 	active() (shown, front bool) // zu sehen und im Vordergrund
 	raise()                      // nach vorn holen
+	branded()                    // Titel oder Symbol sind neu
 }
 
 type palette struct {
@@ -116,6 +117,7 @@ type Panel struct {
 	mac, linux       bool
 	tools            []toolGroup
 	look             palette
+	brand            brand
 	search           map[string]string // je Bereich
 	inputs           map[string]*textInput
 	menu             []menuItem // offenes Rechtsklickmenü
@@ -351,6 +353,7 @@ func (p *Panel) refresh() (state AgentState, ok bool) {
 		if old == nil || old.LogoID != state.LogoID {
 			go p.loadLogo(state.LogoID)
 		}
+		p.rebrand()
 		moved := func(a, b *time.Time) bool { return (a == nil) != (b == nil) || (a != nil && !a.Equal(*b)) }
 		stale := old == nil || moved(old.Inventory, state.Inventory) || (old.Updates == nil) != (state.Updates == nil) ||
 			(old.Updates != nil && (moved(old.Updates.Scanned, state.Updates.Scanned) || old.Updates.Job != state.Updates.Job))
@@ -431,10 +434,7 @@ func (p *Panel) sections() (out []string) {
 }
 
 func (p *Panel) tip() string {
-	tip := "Bastion Agent"
-	if p.state != nil && p.state.Company != "" {
-		tip = p.state.Company
-	}
+	tip := p.name()
 	if p.state != nil && len(p.state.Remote) > 0 {
 		tip += "\n" + p.t("Fernwartung") + ": " + p.state.Remote[0].User
 	}
@@ -771,6 +771,7 @@ func joined(parts ...string) string {
 }
 
 func (p *Panel) deviceBody(x, y, w float64) float64 {
+	y = p.brandCard(x, y, w)
 	d := p.device
 	if d == nil || d.OS == "" {
 		d = &DeviceInfo{}

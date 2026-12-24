@@ -49,7 +49,24 @@
             const s = n.querySelector('summary'); if (s) s.tabIndex = online ? 0 : -1;
         });
         head.querySelectorAll('[data-online-items] .menu-item:not([data-offline-ok])').forEach(i => { if (i.matches('button')) i.disabled = !online; else i.classList.toggle('disabled', !online); });
+        locks(head);
     }
+    /** Durch eine Regel für die Fernwartung gesperrt: ausgegraut mit Grund, egal ob das Gerät online ist. Entschieden wird am Server. */
+    function locks(head) {
+        if (!head?.dataset.locks) return;
+        const why = JSON.parse(head.dataset.locks);
+        head.querySelectorAll('[data-fn]').forEach(n => {
+            const text = why[n.dataset.fn];
+            if (!text) return;
+            const items = n.matches('.menu-item') ? [n] : [...n.querySelectorAll('.menu-item')];
+            for (const i of items) { if (i.matches('button')) i.disabled = true; else { i.classList.add('disabled', 'locked'); i.removeAttribute('href'); } i.dataset.tip = text; i.removeAttribute('title'); }
+            if (items.length) return;
+            n.classList.add('off-wrap'); n.dataset.tip = text;
+            n.querySelectorAll('button').forEach(b => { b.disabled = true; });
+        });
+    }
+    // Das Skript steht im Kopf der Seite, die Knöpfe kommen erst danach.
+    document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('[data-locks]').forEach(h => locks(h)));
     /** true = Fenster darf aufgehen. Antwortet der Server nicht rasch, entscheidet er beim Öffnen selbst. */
     async function ready(id, name) {
         let online = true, state = null;

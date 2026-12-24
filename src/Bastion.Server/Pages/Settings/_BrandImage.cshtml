@@ -1,0 +1,14 @@
+@model Bastion.Server.Pages.Settings.BrandingModel.Slot
+@{
+    var url = Brand.Url(Model.Kind);
+}
+<div class="brand-slot" data-brand-image="@Model.Kind" data-fallback="@Model.Fallback">
+    <span class="brand-label">@Model.Label</span>
+    <span class="brand-pick">
+        <span class="brand-thumb" data-theme="@(Model.Light ? "light" : "dark")"><img src="@(url ?? Model.Fallback)" alt="" data-brand-thumb /></span>
+        <button type="button" class="button secondary" data-brand-choose><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V9M7 13l5-5 5 5M4 4h16" /></svg> Ersetzen</button>
+        <button type="button" class="icon-button" data-brand-clear hidden="@(url is null)" aria-label="@Model.Label zurücksetzen" data-tip="Auf Standard zurücksetzen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4.5 10a8 8 0 1 1-.5 4" /></svg></button>
+        <input type="file" name="@Model.Kind" accept="@Model.Accept" data-brand-file hidden />
+        <input type="hidden" name="drop" value="@Model.Kind" data-brand-drop disabled />
+    </span>
+</div>

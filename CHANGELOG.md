@@ -3,6 +3,41 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.70.3] - 2026-12-24
+
+Agent-Version: 0.77.0, Bastion Connect: 1.14.0. Beim ersten Start erweitert Bastion die Datenbank. Verknüpfungen, Branding am Gerät, die Ordnerauswahl und „Server nach der Sitzung sperren“ brauchen Agent 0.77.0. Regeln für die Fernwartung und das automatische Abmelden ändern nach dem Update nichts, bis du sie einstellst.
+
+### Neu
+- **Branding** (Einstellungen → „Branding“): Name, Untertitel, Farbe und Logo deiner Firma.
+  - Weboberfläche: oben links, im Browser-Tab, auf der Anmeldeseite und als installierte App. Bastion passt die Farbe für das helle und dunkle Design an, damit alles lesbar bleibt.
+  - Agent: Titel, Untertitel und eigenes Symbol neben der Uhr, je eins für dunkle und helle Taskleisten. Logo und Farbe eines Kunden gehen vor.
+  - Anmeldeseite: eigenes Hintergrundbild und einstellbare Deckkraft des Anmeldefensters.
+  - Eine Vorschau zeigt alles vor dem Speichern. Was leer bleibt, zeigt weiter Bastion.
+- **Regeln für die Fernwartung** (Einstellungen → „Fernwartung“): 17 Funktionen einzeln erlauben oder sperren, zum Beispiel Terminal, Dateibrowser, VPN und Router steuern. Getrennt für Workstations, Server und Netzwerkgeräte, global und je Kunde, Standort, Gerät und Zuweisung. Der Server setzt sie durch, auch für Administratoren.
+  - Dazu abschaltbar: das Entschlacken des Bildschirms. Auf Wunsch sperrt Bastion Server nach der Sitzung und nennt dem Benutzer die Dauer.
+- **Activity Feed** mit Farben, Schweregrad, IP-Adresse und Filtern. Ein Klick auf einen Eintrag zeigt alle Einzelheiten: wer, wann, wo, Dauer und was sich geändert hat, vorher und nachher.
+  - Neuer Reiter „Zeiten“: wie lange Fernwartung, Terminal, Dateibrowser, VPN und die anderen Werkzeuge offen waren, mit Filtern, Summen und CSV-Export.
+  - Am Gerät heißt der Reiter „Änderungen“ jetzt „Activity Feed“ und zeigt Aktionen und Änderungen in einer Liste.
+- **Automatisch abmelden** (Einstellungen → „Anmeldung“): beim Schließen des Browsers, beim Sperren des PCs (Chrome und Edge) und nach einer Zeit ohne Eingabe, auch „Unbegrenzt“. Unter „Mein Konto“ kann jeder strenger sein.
+- **Verknüpfungen zum Agent-Fenster** auf dem Desktop und im Startmenü (Einstellungen → „Agent-Oberfläche“, Standard: aus). Gelöschte legt der Agent wieder an.
+- **Benutzer in lokale Gruppen aufnehmen**: mit Auswahl aus allen lokalen Benutzern des Geräts.
+- **Ordner live auswählen**: „Durchsuchen“ zeigt beim Schwachstellen-Scan die Ordner eines Geräts, das gerade online ist.
+- **Globale Ausnahmen**: mehrere markieren und zusammen entfernen.
+
+### Geändert
+- **Löschen fragt immer nach**, auch bei Bedingungen, Einträgen in Listen, Kacheln im Cockpit und Tags am Gerät.
+- **Auswahlfelder** öffnen sich nur beim Klick auf das Feld selbst und schließen sich beim Klick daneben.
+- Die Zeit bis zum automatischen Abmelden (Standard: 12 Stunden) zählt jetzt ab der letzten echten Eingabe. Eine offene Seite, die sich selbst aktualisiert, hält die Anmeldung nicht mehr. Eine offene Fernwartung hält sie weiter.
+
+### Behoben
+- Nach „Benutzerdefiniert“ ließ sich bei Zeitabständen kein fester Wert wie „Täglich“ mehr wählen.
+
+### Bekannte Grenzen
+- Was vorher und nachher galt, steht erst bei Einträgen ab dieser Version. Bei Notizen, Skripten und Zugangsdaten steht nur, dass sie geändert wurden.
+- Eine neue Sperre beendet laufende Sitzungen nicht. Wer das Kennwort von RustDesk kennt, erreicht das Gerät weiter, und ein VPN ins Netz erreicht dort auch gesperrte Netzwerkgeräte.
+- „Unbegrenzt“ gilt bis zum nächsten Neustart des Servers, danach müssen sich alle neu anmelden.
+- Verknüpfungen, eigenes Symbol, das Sperren nach der Sitzung und das Abmelden beim Sperren des PCs sind noch nicht auf echten Geräten geprüft. Unter Linux verrät das System die Farbe der Leiste nicht, dort gilt das Symbol für dunkle Leisten.
+
 ## [0.70.2] - 2026-12-24
 
 Agent-Version: 0.76.0, Bastion Connect: 1.13.0. Beim ersten Start erweitert Bastion die Datenbank. Vieles davon braucht Agent 0.76.0. Zuweisungen, eigene Felder und Einstellungen gelten nach dem Update weiter wie bisher. Die Schwachstellen-Daten von NVD und Microsoft lädt Bastion einmal neu, das dauert etwas.

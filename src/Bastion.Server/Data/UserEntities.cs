@@ -37,12 +37,17 @@ public sealed class UserEntity
     public string? DeviceViewsJson { get; set; }
     /// <summary>Filter-Vorlagen des Activity Feeds (ab 0.46.0), gleiche Form wie <see cref="DeviceViewsJson"/>.</summary>
     public string? AuditViewsJson { get; set; }
+    /// <summary>Filter-Vorlagen des Reiters „Zeiten“ (ab 0.70.3).</summary>
+    public string? WorkViewsJson { get; set; }
     /// <summary>Gewählte Spalten der Geräteliste (ab 0.43.0): JSON ["customer","site",…,"cf:&lt;id&gt;"]; null = Standard.</summary>
     public string? DeviceColumnsJson { get; set; }
     /// <summary>Aufbau des Cockpits (ab 0.55.0), siehe CockpitLayout. In 0.54.0 stand hier die Liste der ausgeblendeten Kacheln; null = Standard.</summary>
     public string? CockpitJson { get; set; }
     /// <summary>Einträge pro Seite in allen Listen (ab 0.45.0), einer der Werte aus PageSizes.All.</summary>
     public int PageSize { get; set; } = Bastion.Server.Users.PageSizes.Default;
+
+    /// <summary>Eigene, strengere Regel zum automatischen Abmelden (ab 0.70.3), siehe SignOutRule; null = Vorgabe.</summary>
+    public string? SignOutJson { get; set; }
 
     /// <summary>Filter-Vorlagen der Benutzerliste (ab 0.46.0), gleiche Form wie <see cref="DeviceViewsJson"/>.</summary>
     public string? UserViewsJson { get; set; }
@@ -131,5 +136,30 @@ public sealed class AuditEntity
     public string Error { get; set; } = "";
     /// <summary>Auftrag auf dem Gerät, dessen Ergebnis nachgetragen wird.</summary>
     public string? JobId { get; set; }
+    /// <summary>Wann das Ergebnis des Auftrags kam (ab 0.70.3).</summary>
+    public DateTimeOffset? FinishedUtc { get; set; }
+    /// <summary>Vorher und nachher je Angabe (ab 0.70.3), siehe <see cref="Users.AuditChanges"/>.</summary>
+    public string? ChangesJson { get; set; }
     public string Ip { get; set; } = "";
+}
+
+/// <summary>Wie lange jemand mit einem Werkzeug an einem Gerät war (ab 0.70.3, Activity Feed → „Zeiten“). Überlebt Gerät, Kunde und Benutzer.</summary>
+public sealed class WorkTimeEntity
+{
+    public Guid Id { get; set; }
+    /// <summary>Siehe <see cref="Users.WorkTypes"/>.</summary>
+    public string Type { get; set; } = "";
+    public Guid? AgentId { get; set; }
+    public string DeviceName { get; set; } = "";
+    public Guid? CustomerId { get; set; }
+    public string CustomerName { get; set; } = "";
+    public Guid? UserId { get; set; }
+    public string UserName { get; set; } = "";
+    public DateTimeOffset StartUtc { get; set; }
+    /// <summary>Letztes Lebenszeichen. Startet der Server neu, gilt es als Ende.</summary>
+    public DateTimeOffset SeenUtc { get; set; }
+    /// <summary>null = läuft, oder bei <see cref="Unknown"/> weiß niemand, wann Schluss war.</summary>
+    public DateTimeOffset? EndUtc { get; set; }
+    /// <summary>Bastion sieht nur den Start, etwa bei RustDesk.</summary>
+    public bool Unknown { get; set; }
 }

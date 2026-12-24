@@ -205,7 +205,9 @@ public sealed record RemoteDesktopRequest(Guid SessionId, string RequestedBy, bo
 /// <param name="Nobody">Ist niemand angemeldet, ohne Frage verbinden.</param>
 /// <param name="Notice">Meldung zeigen, solange jemand verbunden ist.</param>
 /// <param name="Logo">Bild als Base64 (PNG oder JPEG), null = Logo von Bastion.</param>
-public sealed record RemoteUserDto(bool Ask, int Seconds, bool ConnectAfter, bool Nobody, bool Notice, string Company = "", string Color = "", string? Logo = null);
+/// <param name="LockAfter">Nach der letzten Sitzung den Bildschirm sperren (ab Agent 0.77.0).</param>
+/// <param name="ShowDuration">Am Ende kurz zeigen, wie lange es gedauert hat (ab Agent 0.77.0).</param>
+public sealed record RemoteUserDto(bool Ask, int Seconds, bool ConnectAfter, bool Nobody, bool Notice, string Company = "", string Color = "", string? Logo = null, bool LockAfter = false, bool ShowDuration = false);
 
 /// <summary>Ausgang der Frage am Gerät.</summary>
 public static class RemoteAnswers
@@ -398,14 +400,23 @@ public static class AgentActions
     public const string VulnScan = "vuln.scan";
     /// <summary>Verwaltetes Admin-Konto (ab Agent 0.74.0). op = check, set, rename oder open; account, existing, bei set dazu id, password und old. Ab 0.75.0 dazu identity und known (Kennung und Name des eigenen Kontos), hide, demand, offline und open (Minuten). Antwort AdminAccountReply.</summary>
     public const string AdminAccount = "admin.account";
-    /// <summary>Lokale Gruppen (ab Agent 0.75.0). op = read, check oder apply; bei den letzten beiden steht in order ein <see cref="GroupOrder"/> als JSON.</summary>
+    /// <summary>Lokale Gruppen (ab Agent 0.75.0). op = read, check oder apply; bei den letzten beiden steht in order ein <see cref="GroupOrder"/> als JSON. Ab 0.77.0 member: group, sid oder name, add = 1/0.</summary>
     public const string LocalGroups = "local.groups";
+    /// <summary>Ordner auf dem Gerät ansehen (ab Agent 0.77.0). path = Ordner, leer = Laufwerke. Antwort <see cref="FolderListDto"/>.</summary>
+    public const string Folders = "folders.list";
 
     /// <summary>Höchstens so viel Text in einer Antwort (SignalR-Nachrichten sind auf 256 KB begrenzt).</summary>
     public const int MaxOutputChars = 200_000;
     /// <summary>Das Agent-Log darf länger sein (ab 0.72.0), muss aber in eine Nachricht an den Server passen.</summary>
     public const int MaxLogChars = 1_500_000;
 }
+
+/// <param name="Path">Dieser Ordner; leer = Liste der Laufwerke.</param>
+/// <param name="Parent">Ordner darüber; leer = Liste der Laufwerke, null = ganz oben.</param>
+/// <param name="More">Es gibt mehr, als hier steht.</param>
+public sealed record FolderListDto(string Path, string? Parent, IReadOnlyList<FolderEntryDto> Folders, bool More = false);
+/// <param name="Label">Bezeichnung des Laufwerks.</param>
+public sealed record FolderEntryDto(string Name, string Path, bool Hidden, string? Label);
 
 public sealed record EventLogInfo(string Name, long? Records);
 
@@ -626,8 +637,13 @@ public static class InterfaceSections
 /// <param name="Color">Firmenfarbe als #rrggbb, leer = Farbe von Bastion.</param>
 /// <param name="Logo">Bild als Base64 (PNG oder JPEG), null = Logo von Bastion.</param>
 /// <param name="Pinned">Symbol unter Windows 11 immer in der Taskleiste zeigen (ab Agent 0.76.0).</param>
+/// <param name="Desktop">Verknüpfung zum Fenster auf dem Desktop (ab Agent 0.77.0).</param>
+/// <param name="StartMenu">Verknüpfung zum Fenster im Startmenü von Windows (ab Agent 0.77.0).</param>
+/// <param name="Title">Name des Fensters, des Symbols und der Verknüpfungen aus dem Branding, null = „Bastion Agent“ (ab Agent 0.77.0).</param>
+/// <param name="IconDark">Symbol für eine dunkle Leiste als Base64 (PNG), null = Symbol von Bastion (ab Agent 0.77.0).</param>
 public sealed record AgentInterfaceDto(bool Enabled, IReadOnlyList<string> Sections, bool UserUpdates, string Company = "", string Color = "",
-    string? Logo = null, string? PublicIp = null, IReadOnlyList<string>? QuietReboots = null, bool Pinned = false);
+    string? Logo = null, string? PublicIp = null, IReadOnlyList<string>? QuietReboots = null, bool Pinned = false, bool Desktop = false, bool StartMenu = false,
+    string? Title = null, string? Subtitle = null, string? IconDark = null, string? IconLight = null);
 
 /// <summary>Was jemand im Agent-Fenster auslösen kann.</summary>
 public static class InterfaceActions

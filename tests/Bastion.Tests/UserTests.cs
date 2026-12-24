@@ -220,7 +220,7 @@ public class WebAuthnTests
     [Fact]
     public void RegisterAndAssertWithEs256()
     {
-        var webAuthn = new WebAuthn(new FixedTime());
+        var webAuthn = new WebAuthn(new FixedTime(), new Bastion.Server.Branding.BrandSettings());
         var user = Guid.NewGuid();
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var credentialId = RandomNumberGenerator.GetBytes(32);
@@ -247,7 +247,7 @@ public class WebAuthnTests
     [Fact]
     public void AssertionRejectsTamperingAndReplays()
     {
-        var webAuthn = new WebAuthn(new FixedTime());
+        var webAuthn = new WebAuthn(new FixedTime(), new Bastion.Server.Branding.BrandSettings());
         var user = Guid.NewGuid();
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var cose = CoseEs256(key);
@@ -277,7 +277,7 @@ public class WebAuthnTests
     [Fact]
     public void LoginWithoutPasswordReportsUserVerificationAndKeepsRequestsApart()
     {
-        var webAuthn = new WebAuthn(new FixedTime());
+        var webAuthn = new WebAuthn(new FixedTime(), new Bastion.Server.Branding.BrandSettings());
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var cose = CoseEs256(key);
         (long, bool)? Try(byte flags, string? useId = null)

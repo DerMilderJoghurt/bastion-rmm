@@ -53,9 +53,9 @@ public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, Grou
         g.Sid, title = LocalGroupService.Title(g), g.Comment, check = d.Rule.Rule.Wishes().Any(w => d.Rule.Rule.Enabled && w.Group == g.Sid), drift = d.DriftIn(g.Sid),
         members = g.Members.Select(m => (Member: m, Step: d.Steps.FirstOrDefault(s => s.Group == g.Sid && s.Sid == m.Sid))).Select(x => new
         {
-            name = x.Member.Name ?? x.Member.Sid, x.Member.Source, x.Member.Kind, x.Member.Enabled, verdict = x.Step?.Verdict, text = x.Step is null ? null : LocalGroupService.VerdictText(x.Step.Verdict), x.Step?.Why, x.Step?.Error,
+            sid = (string?)x.Member.Sid, name = x.Member.Name ?? x.Member.Sid, x.Member.Source, x.Member.Kind, x.Member.Enabled, verdict = x.Step?.Verdict, text = x.Step is null ? null : LocalGroupService.VerdictText(x.Step.Verdict), x.Step?.Why, x.Step?.Error,
         }).Concat(d.Steps.Where(s => s.Group == g.Sid && (s.Verdict is GroupVerdicts.Missing or GroupVerdicts.Absent))
-            .Select(s => new { name = s.Name, Source = "", Kind = "", Enabled = true, verdict = (string?)s.Verdict, text = (string?)LocalGroupService.VerdictText(s.Verdict), s.Why, s.Error })),
+            .Select(s => new { sid = (string?)null, name = s.Name, Source = "", Kind = "", Enabled = true, verdict = (string?)s.Verdict, text = (string?)LocalGroupService.VerdictText(s.Verdict), s.Why, s.Error })),
     };
 
     /// <summary>Alle Gruppen eines Geräts, für seinen Reiter und das Fenster hinter „Anzeigen“.</summary>
@@ -233,11 +233,58 @@ public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, Grou
         return rows;
     }
 
+    /// <summary>Alle Konten, die es auf dem Gerät gibt, aus dem letzten Inventar.</summary>
+    public async Task<IActionResult> OnGetAccountsAsync(Guid device, CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (await Readable(access).Where(a => a.Id == device).Select(a => new { a.UsersJson, a.UsersUtc }).FirstOrDefaultAsync(ct) is not { } d) return NotFound();
+        LocalUsersDto? users = null;
+        try { users = d.UsersJson is null ? null : JsonSerializer.Deserialize<LocalUsersDto>(d.UsersJson, JsonSerializerOptions.Web); } catch (JsonException) { }
+        return new JsonResult(new { at = d.UsersUtc, users = (users?.Users ?? []).Where(u => u.Source is null).OrderBy(u => u.Name, StringComparer.CurrentCultureIgnoreCase).Select(u => new { u.Name, u.FullName, u.Enabled, u.Description }) });
+    }
+
+    /// <summary>Konten in eine Gruppe aufnehmen oder eines daraus entfernen (ab 0.70.3).</summary>
+    /// <param name="names">Neue Mitglieder. Ein Name ohne Domäne meint das lokale Konto.</param>
+    /// <param name="sid">Mitglied, das gehen soll.</param>
+    /// <param name="sure">Der Benutzer weiß, dass die Regel es wieder rückgängig macht.</param>
+    public async Task<IActionResult> OnPostMemberAsync(Guid device, string? group, string[]? names, string? sid, bool sure, CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (await Readable(access).FirstOrDefaultAsync(a => a.Id == device, ct) is not { } agent) return NotFound();
+        var state = await db.LocalGroupStates.AsNoTracking().FirstOrDefaultAsync(s => s.AgentId == device, ct);
+        if (LocalGroupService.Groups(state).FirstOrDefault(g => g.Sid == group) is not { } known) return NotFound();
+        var list = (names ?? []).Select(n => n?.Trim() ?? "").Where(n => n.Length is > 0 and <= 256).Distinct(StringComparer.OrdinalIgnoreCase).Take(50).ToList();
+        var leaves = known.Members.FirstOrDefault(m => m.Sid == sid);
+        if (list.Count == 0 == leaves is null) return BadRequest();
+        var windows = agent.OsPlatform == "windows";
+        var entries = leaves is not null ? [new GroupEntry(leaves.Name ?? leaves.Sid, leaves.Sid)] : list.Select(n => new GroupEntry(windows && !n.Contains('\\') && !n.Contains('@') ? @".\" + n : n)).ToList();
+
+        var (rule, from) = await rules.ForAsync(db, device, ct);
+        rule = LocalGroupService.For(agent.OsPlatform, rule);
+        if (!sure && rule.Aligns && rule.Wishes().FirstOrDefault(w => w.Group == group) is { } wish)
+        {
+            var against = entries.Where(e => wish.Allowed.Any(a => leaves is not null ? GroupPolicy.Matches(a, leaves) : a.Name.Equals(e.Name, StringComparison.OrdinalIgnoreCase) || a.IsLocal && e.IsLocal && a.Short.Equals(e.Short, StringComparison.OrdinalIgnoreCase)) == leaves is not null).ToList();
+            if (against.Count > 0) return new JsonResult(new { ok = false, warning = $"Hier gilt die Regel „{rule.ModeText}“ ({from}). {(leaves is null ? "Sie erlaubt das Konto nicht und entfernt es" : "Sie sieht das Konto vor und nimmt es")} beim nächsten Abgleich wieder{(leaves is null ? "" : " auf")}. Dauerhaft geht es nur über „Regel …“." });
+        }
+        var (title, failed, done) = (LocalGroupService.Title(known), new List<string>(), 0);
+        foreach (var entry in entries)
+        {
+            var name = entry.Name.StartsWith(@".\", StringComparison.Ordinal) ? entry.Short : entry.Name;
+            var error = await service.ChangeAsync(db, agent, known.Sid, entry, leaves is null, User.Identity?.Name ?? "?", ct);
+            await audit.WriteAsync(leaves is null ? "localgroup.add" : "localgroup.remove", agent, $"{title}: {name}", CancellationToken.None, error);
+            if (error is null) done++; else failed.Add(entries.Count == 1 ? error : $"{name}: {error}");
+        }
+        service.Wake();
+        var what = leaves is null ? "aufgenommen" : "entfernt";
+        return new JsonResult(new { ok = failed.Count == 0, message = failed.Count > 0 ? string.Join(" ", failed) : done == 1 ? $"„{(entries[0].Name.StartsWith(@".\", StringComparison.Ordinal) ? entries[0].Short : entries[0].Name)}“ {what}." : $"{done} Konten {what}." });
+    }
+
     public async Task<IActionResult> OnPostCheckAsync(Guid device, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if (!await Readable(access).AnyAsync(a => a.Id == device, ct)) return NotFound();
+        if (await Readable(access).FirstOrDefaultAsync(a => a.Id == device, ct) is not { } agent) return NotFound();
         var error = await service.RunAsync(device, ct);
+        await audit.WriteAsync("localgroup.check", agent, "", CancellationToken.None, error);
         return new JsonResult(new { ok = error is null, message = error ?? "Geprüft." });
     }
 }

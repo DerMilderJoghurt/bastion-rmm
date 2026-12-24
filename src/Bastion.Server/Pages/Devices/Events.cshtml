@@ -5,7 +5,7 @@
     ViewData["Bare"] = true;
 }
 
-<div class="tool" data-events data-base="@Url.Page("Events", new { id = Model.Device.Id })">
+<div class="tool" data-events data-work="@Model.WorkId" data-base="@Url.Page("Events", new { id = Model.Device.Id })">
     <div class="remote-bar">
         <svg class="term-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5" /></svg>
         <strong class="remote-host">@Model.Device.Hostname</strong>
@@ -58,4 +58,5 @@
     }
 </div>
 
+<script src="~/js/worktime.js" asp-append-version="true"></script>
 <script src="~/js/events.js" asp-append-version="true"></script>

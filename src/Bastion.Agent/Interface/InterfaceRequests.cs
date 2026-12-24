@@ -23,7 +23,7 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
     private static readonly TimeSpan ActionPause = TimeSpan.FromMinutes(1);
     private readonly object _gate = new();
     private AgentInterfaceDto? _config;
-    private string _logoId = "";
+    private string _logoId = "", _iconId = "";
     private int _inventoryRunning;
     private DateTimeOffset _lastInventory, _lastScan;
 
@@ -65,8 +65,11 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
     private void Use(AgentInterfaceDto? config)
     {
         _config = config;
-        _logoId = config?.Logo is { Length: > 0 } logo ? Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(logo)))[..16] : "";
+        _logoId = IdOf(config?.Logo);
+        _iconId = IdOf(config?.IconDark is null && config?.IconLight is null ? null : $"{config.IconDark}|{config.IconLight}");
     }
+
+    private static string IdOf(string? image) => image is { Length: > 0 } ? Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(image)))[..16] : "";
 
     public bool Enabled => Config is { Enabled: true } && !uninstaller.IsUninstalling;
 
@@ -79,6 +82,7 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
         // „chat“ fragt das eigene Chat-Fenster, das gibt es auch ohne Agent-Fenster.
         "state" => request.Id == "chat" ? ChatState(caller) : State(caller),
         "logo" => new { data = request.Id == "chat" ? chat.Logo : Enabled ? Config!.Logo : null },
+        "icons" => new { dark = Config?.IconDark, light = Config?.IconLight },
         "device" when Shows(InterfaceSections.Device) || Shows(InterfaceSections.Hardware) => Device(caller),
         "software" when Shows(InterfaceSections.Software) => (inventory.Last?.Software ?? []).Where(s => s.User is null || SameUser(s.User, caller.Account))
             .Select(s => new InterfaceSoftware(s.Name, s.Version, s.Publisher, s.Source)).ToList(),
@@ -126,7 +130,8 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
     {
         if (!chat.Shows(caller.Account, Enabled) || uninstaller.IsUninstalling) return new(Quit: true);
         var (company, color, logo) = chat.Look;
-        return new(false, null, [InterfaceSections.Chat], Company: company, Color: color, LogoId: logo, Version: InventoryCollector.AgentVersion, Host: Environment.MachineName, Online: Online, Unread: chat.Unread(caller.Account));
+        return new(false, null, [InterfaceSections.Chat], Company: company, Color: color, LogoId: logo, Version: InventoryCollector.AgentVersion, Host: Environment.MachineName, Online: Online, Unread: chat.Unread(caller.Account),
+            Title: Config?.Title ?? "", Subtitle: Config?.Subtitle ?? "", IconId: _iconId);
     }
 
     /// <summary>Programme, die nur für ein anderes Konto installiert sind, gehen diesen Benutzer nichts an.</summary>
@@ -147,7 +152,8 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
             InventoryCollector.AgentVersion, Environment.MachineName, Online, inventory.LastUtc, Volatile.Read(ref _inventoryRunning) == 1,
             Shows(InterfaceSections.Updates) ? new InterfaceUpdates(u.ScannedUtc, PendingUpdates.Windows(u.Available).Count, u.Job, u.Progress, u.LastError,
                 u.RebootPending && DeviceHealth.RebootReasons().Any(r => config.QuietReboots?.Contains(r) != true)) : null,
-            Shows(InterfaceSections.Remote) ? RemoteFor(caller).Select(e => new InterfaceRemote(e.Id, e.User, e.Since)).ToList() : null, shared, chat.Unread(caller.Account), config.Pinned);
+            Shows(InterfaceSections.Remote) ? RemoteFor(caller).Select(e => new InterfaceRemote(e.Id, e.User, e.Since)).ToList() : null, shared, chat.Unread(caller.Account), config.Pinned,
+            config.Title ?? "", config.Subtitle ?? "", _iconId);
     }
 
     private object Device(InterfaceCaller caller)

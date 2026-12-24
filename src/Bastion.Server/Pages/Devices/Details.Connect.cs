@@ -27,6 +27,8 @@ public sealed partial class DetailsModel
         if (agent is null) return denied!;
         var target = port ?? ConnectModes.DefaultPort(mode!);
         user = user?.Trim();
+        var functions = RemoteFunctions.ForConnect(mode!, target, host is not null);
+        if ((await Gate.DenyAsync(agent, ct, functions) ?? (host is null ? null : await Gate.DenyTargetAsync(agent, host, ct, functions))) is { } locked) return new JsonResult(new { ok = false, message = locked });
         var needed = host is null ? AgentFeatures.ConnectMinVersion : AgentFeatures.NetScanMinVersion;
         var error = target is < 1 or > 65535 ? "Bitte einen Port von 1 bis 65535 angeben."
             : mode == ConnectModes.Ssh && (string.IsNullOrEmpty(user) || !ConnectSession.IsValidUser(user)) ? "Bitte einen gültigen Benutzernamen angeben."

@@ -123,18 +123,36 @@
      * globals = Ausnahmen aus den Einstellungen, nur zum Ansehen. Auch für „Nur bei“ an eigenen Feldern: notes = false lässt Notiz und Namen weg, words ändert die Beschriftungen.
      */
     function exceptions(box, { list, items, globals = [], canEdit, onChange, empty = 'Noch keine Ausnahmen.', notes = true, words = {} }) {
-        const W = { what: 'Was soll ausgenommen werden?', remove: 'Ausnahme entfernen', off: 'Solange sie ausgeschaltet ist, nimmt sie nichts aus', ...words };
-        box.innerHTML = '<ul class="asg-ex-list"></ul>' + (canEdit ? `<div class="asg-ex-new"><select class="select" aria-label="${W.what}">${Object.entries(Kinds).map(([k, [label]]) => `<option value="${k}">${label}</option>`).join('')}</select><div class="asg-picker"></div></div>` : '');
+        const W = { what: 'Was soll ausgenommen werden?', remove: 'Ausnahme entfernen', one: 'Ausnahme', many: 'Ausnahmen', off: 'Solange sie ausgeschaltet ist, nimmt sie nichts aus', ...words };
+        const marked = new Set();
+        box.innerHTML = (canEdit ? `<div class="asg-ex-bar" hidden><label class="check"><input type="checkbox" data-ex-all aria-label="Alle markieren" /> <span data-ex-count></span></label><button type="button" class="button small danger" data-ex-del-marked hidden>${ico(Icons.trash)} <span></span></button></div>` : '') + '<ul class="asg-ex-list"></ul>' + (canEdit ? `<div class="asg-ex-new"><select class="select" aria-label="${W.what}">${Object.entries(Kinds).map(([k, [label]]) => `<option value="${k}">${label}</option>`).join('')}</select><div class="asg-picker"></div></div>` : '');
         const ul = box.querySelector('ul'), kind = box.querySelector('select'), add = box.querySelector('.asg-ex-new .asg-picker');
         const nameOf = e => e.kind === 'tag' ? e.tag : items[e.kind].find(x => x.id === e.id)?.name || '(gelöscht)';
-        const sub = e => e.kind === 'rule' && items.rule.find(x => x.id === e.id)?.active === false ? '<span class="badge warn" data-tip="${W.off}">Inaktiv</span>' : esc(items[e.kind].find(x => x.id === e.id)?.sub || '');
-        const line = (e, global) => `<li data-ex="${esc(keyOf(e))}" class="${global ? 'global' : ''}"><span class="asg-dev-ico" data-tip="${Kinds[e.kind][0]}">${ico(Icons[e.kind])}</span>
+        const sub = e => e.kind === 'rule' && items.rule.find(x => x.id === e.id)?.active === false ? `<span class="badge warn" data-tip="${W.off}">Inaktiv</span>` : esc(items[e.kind].find(x => x.id === e.id)?.sub || '');
+        const line = (e, global) => `<li data-ex="${esc(keyOf(e))}" class="${global ? 'global' : ''}">${canEdit ? global ? '<span class="asg-ex-sel"></span>' : `<input type="checkbox" class="asg-ex-sel" data-ex-sel ${marked.has(keyOf(e)) ? 'checked' : ''} aria-label="${esc(nameOf(e))} markieren" />` : ''}<span class="asg-dev-ico" data-tip="${Kinds[e.kind][0]}">${ico(Icons[e.kind])}</span>
             <span class="asg-ex-name"><strong>${esc(nameOf(e))}</strong> <span class="muted fine">${[Kinds[e.kind][0], sub(e)].filter(Boolean).join(' · ')}</span></span>
             ${global ? `<span class="muted asg-ex-note">${esc(e.note || '')}</span><a class="badge brand" href="/settings/assignments" data-tip="Gilt für alle Zuweisungen, ändern kannst du es in den Einstellungen">Global</a>`
             : `${notes ? `<input type="text" class="asg-ex-note" maxlength="300" value="${esc(e.note || '')}" placeholder="Notiz, zum Beispiel warum" aria-label="Notiz" ${canEdit ? '' : 'disabled'} />
             <span class="muted fine asg-ex-by">${e.by ? esc(`${e.by}${e.at ? ', ' + new Date(e.at).toLocaleDateString('de-DE') : ''}`) : 'neu'}</span>` : ''}
             ${canEdit ? `<button type="button" class="icon-button danger" data-ex-del data-tip="${W.remove}">${ico(Icons.trash)}</button>` : ''}`}</li>`;
+        const bar = box.querySelector('.asg-ex-bar');
+        function sync() {
+            if (!bar) return;
+            for (const k of [...marked]) if (!list.some(e => keyOf(e) === k)) marked.delete(k);
+            const all = bar.querySelector('[data-ex-all]'), del = bar.querySelector('[data-ex-del-marked]');
+            bar.hidden = !list.length;
+            all.checked = marked.size > 0 && marked.size === list.length; all.indeterminate = marked.size > 0 && marked.size < list.length;
+            bar.querySelector('[data-ex-count]').textContent = marked.size ? `${marked.size} von ${list.length} markiert` : 'Alle markieren';
+            del.hidden = !marked.size; del.querySelector('span').textContent = `Entfernen (${marked.size})`;
+        }
+        async function remove(gone) {
+            const names = gone.map(e => `${Kinds[e.kind][0]}: ${nameOf(e)}`), what = gone.length === 1 ? `${W.one} „${nameOf(gone[0])}“` : `${gone.length} ${W.many}`;
+            if (!await bastionConfirm('Das gilt, sobald du speicherst.', { title: `${what} entfernen?`, ok: 'Entfernen', danger: true, items: gone.length > 1 ? names : undefined })) return;
+            for (const e of gone) list.splice(list.indexOf(e), 1);
+            draw(); onChange(true);
+        }
         function draw() {
+            sync();
             ul.innerHTML = globals.map(e => line(e, true)).join('') + list.map(e => line(e, false)).join('') || `<li class="muted">${empty}</li>`;
             if (!add) return;
             const k = kind.value, taken = new Set(list.filter(e => e.kind === k).map(e => k === 'tag' ? e.tag.toLowerCase() : e.id)), chosen = new Set();
@@ -151,12 +169,18 @@
             });
         }
         kind?.addEventListener('change', () => { add._q = ''; draw(); });
-        ul.addEventListener('input', e => { const row = e.target.closest('[data-ex]'); list.find(x => keyOf(x) === row.dataset.ex).note = e.target.value; onChange(false); });
+        ul.addEventListener('change', e => {
+            if (!e.target.matches('[data-ex-sel]')) return;
+            const key = e.target.closest('[data-ex]').dataset.ex;
+            e.target.checked ? marked.add(key) : marked.delete(key); sync();
+        });
+        bar?.addEventListener('change', e => { if (e.target.checked) list.forEach(x => marked.add(keyOf(x))); else marked.clear(); draw(); });
+        bar?.querySelector('[data-ex-del-marked]').addEventListener('click', () => remove(list.filter(x => marked.has(keyOf(x)))));
+        ul.addEventListener('input', e => { if (!e.target.matches('.asg-ex-note')) return; const row = e.target.closest('[data-ex]'); list.find(x => keyOf(x) === row.dataset.ex).note = e.target.value; onChange(false); });
         ul.addEventListener('click', e => {
             if (!e.target.closest('[data-ex-del]')) return;
             const key = e.target.closest('[data-ex]').dataset.ex;
-            list.splice(list.findIndex(x => keyOf(x) === key), 1);
-            draw(); onChange(true);
+            remove(list.filter(x => keyOf(x) === key));
         });
         draw();
     }

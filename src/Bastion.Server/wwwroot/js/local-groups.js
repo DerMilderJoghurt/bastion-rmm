@@ -18,7 +18,7 @@
 
     async function call(handler, args = {}, post = false) {
         const values = new URLSearchParams();
-        for (const [k, v] of Object.entries(args)) if (v != null && v !== '') values.set(k, v);
+        for (const [k, v] of Object.entries(args)) for (const x of Array.isArray(v) ? v : [v]) if (x != null && x !== '') values.append(k, x);
         const url = '/infrastructure/groups?handler=' + handler;
         const r = post
             ? await fetch(url, { method: 'POST', headers: { RequestVerificationToken: document.querySelector('input[name="__RequestVerificationToken"]').value }, body: values })
@@ -67,8 +67,58 @@
     const cell = (value, ...kids) => { const td = el('td', null, ...kids); td.dataset.filter = value; return td; };
     const count = n => el('span', 'count-badge inf-count', n.toLocaleString('de-DE'));
     const drifted = n => n ? el('span', 'badge warn', many(n, 'Abweichung', 'Abweichungen')) : el('span', 'muted', '–');
-    const memberList = g => g.members.length ? el('ul', 'lg-members', ...g.members.map(m => el('li', null, el('span', 'lg-name', m.name,
-        el('small', 'muted', [Sources[m.source], m.kind === 'group' && 'Gruppe', !m.enabled && 'abgeschaltet', m.why, m.error].filter(Boolean).join(' · '))), m.text && member(m)))) : el('p', 'muted fine', 'Niemand steht in dieser Gruppe.');
+    /** Mitglieder mit „Entfernen“ und „Hinzufügen“, d = { id, name, platform, online } */
+    function memberEditor(g, d, changed) {
+        const list = memberList(g, m => m.sid && button('Entfernen', 'small ghost', async b => {
+            const admin = g.sid === Admins || ['sudo', 'wheel', 'admin'].includes(g.title);
+            if (!await window.bastionConfirm(`${m.name} aus „${g.title}“ auf ${d.name} entfernen?${admin ? ' Das Konto verliert damit die Admin-Rechte.' : ''} Wer gerade angemeldet ist, behält seine Rechte bis zur nächsten Anmeldung.`, { title: 'Aus der Gruppe entfernen', ok: 'Entfernen', danger: true })) return;
+            b.disabled = true;
+            if (await sendMember({ device: d.id, group: g.sid, sid: m.sid })) changed(); else b.disabled = false;
+        }));
+        const add = button('Hinzufügen …', 'small secondary', () => addMembers(g, d, changed));
+        if (!d.online) for (const b of [add, ...list.querySelectorAll('button')]) { b.disabled = true; b.title = 'Geht nur, solange das Gerät online ist.'; }
+        return el('div', null, list, el('div', 'lg-add', add));
+    }
+    async function sendMember(args, sure = false) {
+        try {
+            const r = await call('Member', { ...args, sure: sure || null }, true);
+            if (r.warning) return await window.bastionConfirm(r.warning, { title: 'Die Regel spricht dagegen', ok: 'Trotzdem ändern' }) ? sendMember(args, true) : false;
+            window.bastionToast(r.message, r.ok ? 'ok' : 'error');
+            return true;
+        } catch (e) { failed(e); return false; }
+    }
+    async function addMembers(g, d, changed) {
+        let known;
+        try { known = await call('Accounts', { device: d.id }); } catch (e) { failed(e); return; }
+        const { d: win, content, ok } = dialog(`In „${g.title}“ aufnehmen`, 'lg-pick'), windows = d.platform === 'windows';
+        const search = el('input'), list = el('ul', 'lg-accounts'), other = el('input'), picked = new Set();
+        const short = n => n.replace(/^.*\\/, '').toLowerCase(), inside = new Set(g.members.filter(m => m.sid && m.source === 'local').map(m => windows ? short(m.name) : m.name));
+        const isIn = u => inside.has(windows ? u.name.toLowerCase() : u.name);
+        search.type = 'search'; search.placeholder = 'Benutzer suchen'; search.setAttribute('aria-label', 'Benutzer suchen');
+        const sync = () => { const n = picked.size + (other.value.trim() ? 1 : 0); ok.disabled = !n; ok.textContent = n > 1 ? `${n} Konten aufnehmen` : 'Aufnehmen'; };
+        const draw = () => {
+            const q = search.value.trim().toLocaleLowerCase('de'), rows = known.users.filter(u => !q || `${u.name} ${u.fullName || ''}`.toLocaleLowerCase('de').includes(q));
+            list.replaceChildren(...rows.map(u => {
+                const box = el('input'); box.type = 'checkbox'; box.checked = isIn(u) || picked.has(u.name); box.disabled = isIn(u);
+                box.addEventListener('change', () => { box.checked ? picked.add(u.name) : picked.delete(u.name); sync(); });
+                return el('li', null, el('label', 'check', box, el('span', 'lg-name', u.name, el('small', 'muted', [u.fullName, !u.enabled && 'abgeschaltet', isIn(u) && 'schon Mitglied'].filter(Boolean).join(' · ')))));
+            }));
+            if (!rows.length) list.append(el('li', 'muted', known.users.length ? 'Kein Benutzer passt zur Suche.' : 'Bastion kennt die Benutzer dieses Geräts noch nicht. Sie kommen mit dem nächsten Inventar.'));
+        };
+        search.addEventListener('input', draw); draw(); sync();
+        content.append(el('p', 'muted fine', `Alle Benutzer, die es auf ${d.name} gibt.`), search, list);
+        if (windows) {
+            other.type = 'text'; other.maxLength = 256; other.spellcheck = false; other.placeholder = 'FIRMA\\Name, FIRMA\\Gruppe oder AzureAD\\Name'; other.addEventListener('input', sync);
+            content.append(el('label', 'field', el('span', null, 'Oder ein Konto aus Domäne oder Entra'), other));
+        }
+        ok.onclick = async () => {
+            ok.disabled = true;
+            if (await sendMember({ device: d.id, group: g.sid, names: [...picked, other.value.trim()].filter(Boolean) })) { win.close(); changed(); } else sync();
+        };
+        search.focus();
+    }
+    const memberList = (g, act) => g.members.length ? el('ul', 'lg-members', ...g.members.map(m => el('li', null, el('span', 'lg-name', m.name,
+        el('small', 'muted', [Sources[m.source], m.kind === 'group' && 'Gruppe', !m.enabled && 'abgeschaltet', m.why, m.error].filter(Boolean).join(' · '))), m.text && member(m), act?.(m)))) : el('p', 'muted fine', 'Niemand steht in dieser Gruppe.');
 
     // ---- Stand ----
     const stateText = d => d.old || (d.state === 'dc' ? 'Domänencontroller haben keine lokalen Gruppen.' : d.state === 'failed' ? d.message || 'Nicht lesbar' : !d.at ? d.online ? 'Wird gleich gelesen' : 'Noch nicht gelesen, offline' : null);
@@ -90,7 +140,7 @@
         const rule = button('Regel …', 'secondary small', () => rules('device:' + id, d.name));
         function draw() {
             const text = stateText(d), windows = d.platform === 'windows', from = d.from[0].toUpperCase() + d.from.slice(1);
-            info.replaceChildren(text ? '' : [windows ? d.on ? `Regel: ${d.mode}, ${from}.` : `Keine Regel (${d.from}), Bastion ändert hier nichts.` : 'Festlegen lassen sich die Gruppen nur unter Windows.', waitText(d) ? waitText(d) + '.' : `${d.on ? 'Geprüft' : 'Gelesen'}: ${stamp(d.at)}`].join(' '));
+            info.replaceChildren(text ? '' : [windows ? d.on ? `Regel: ${d.mode}, ${from}.` : `Keine Regel (${d.from}), Bastion ändert hier nichts.` : 'Regeln für Gruppen gibt es nur unter Windows.', waitText(d) ? waitText(d) + '.' : `${d.on ? 'Geprüft' : 'Gelesen'}: ${stamp(d.at)}`].join(' '));
             check.textContent = d.aligns ? 'Jetzt angleichen' : 'Jetzt prüfen';
             check.disabled = !d.online || !!d.old; rule.hidden = !windows || d.state === 'dc'; onlyDrift.hidden = !d.on; views.hidden = !!text && !d.groups.length;
             if (text && !d.groups.length) { list = null; holder.replaceChildren(el('p', 'muted lg-pad', text)); return; }
@@ -100,7 +150,7 @@
             else holder.replaceChildren((list = table('local-groups-device', ['', 'Gruppe', 'Beschreibung', 'Mitglieder', 'Abweichungen'], items, g => fold(g.sid, `Mitglieder von ${g.title}`, open, [
                 cell(g.title, el('span', 'inf-title', g.title), g.check && el('span', 'badge outline lg-ruled', 'mit Regel')), cell(g.comment || '', el('span', g.comment ? 'lg-comment' : 'muted', g.comment || '–')),
                 cell(String(g.members.filter(m => m.source).length), count(g.members.filter(m => m.source).length)), cell(g.drift ? 'Ja' : 'Nein', drifted(g.drift)),
-            ], td => td.append(memberList(g))), 'Keine Gruppen.')).box);
+            ], td => td.append(memberEditor(g, { id, name: d.name, platform: d.platform, online: d.online && !d.old }, load))), 'Keine Gruppen.')).box);
         }
         async function load() {
             clearTimeout(timer);
@@ -221,7 +271,7 @@
                     return el('tr', null, el('td', null, f.name), el('td', null, Sources[f.source]), el('td', null, f.devices), td);
                 }, r.read ? 'Außer den Mitgliedern, die immer bleiben, steht hier niemand drin.' : 'Noch kein Gerät dieser Ebene wurde gelesen.');
                 const draw = () => {
-                    chips.replaceChildren(...entries.map(e => { const x = button('Entfernen', 'small ghost', () => { entries.splice(entries.indexOf(e), 1); draw(); }); x.setAttribute('aria-label', e.name + ' entfernen'); return el('li', null, el('span', null, e.name), x); }));
+                    chips.replaceChildren(...entries.map(e => { const x = button('Entfernen', 'small ghost', async () => { if (!await window.bastionConfirm('Das gilt, sobald du speicherst.', { title: `„${e.name}“ entfernen?`, ok: 'Entfernen', danger: true })) return; entries.splice(entries.indexOf(e), 1); draw(); }); x.setAttribute('aria-label', e.name + ' entfernen'); return el('li', null, el('span', null, e.name), x); }));
                     if (!entries.length) chips.append(el('li', 'muted', 'Niemand zusätzlich erlaubt.'));
                     seen.set(found);
                 };

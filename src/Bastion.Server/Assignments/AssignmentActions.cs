@@ -111,21 +111,23 @@ internal sealed class InterfaceAction(InterfaceSettings settings) : AssignmentAc
     protected override int Rank(InterfaceRule rule) => rule.Enabled ? 1 : 0;
     protected override object View(InterfaceRule rule) => new AgentInterfaceModel.Switches(rule);
     protected override string Text(InterfaceRule rule) => rule.Enabled ? $"Agent-Fenster an, {rule.Sections.Count} {(rule.Sections.Count == 1 ? "Bereich" : "Bereiche")}" : "Agent-Fenster aus";
-    protected override InterfaceRule Read(IFormCollection form, InterfaceRule before) => AgentInterfaceModel.Rule(On(form, "enabled"), On(form, "servers"), On(form, "terminals"), On(form, "userUpdates"), On(form, "pinned"), form["sections"].OfType<string>().ToArray(), form["order"].OfType<string>().ToArray());
+    protected override InterfaceRule Read(IFormCollection form, InterfaceRule before) => AgentInterfaceModel.Rule(On(form, "enabled"), On(form, "servers"), On(form, "terminals"), On(form, "userUpdates"), On(form, "pinned"), On(form, "desktop"), On(form, "startMenu"), form["sections"].OfType<string>().ToArray(), form["order"].OfType<string>().ToArray());
     protected override Task SaveAsync(BastionDbContext db, Guid target, InterfaceRule? rule, CancellationToken ct) => settings.SaveAssignmentAsync(db, target, rule, ct);
 }
 
-internal sealed class RemoteAction(RemoteRules settings) : AssignmentAction<RemoteRule>("remote", "Fernwartung", "Ob der Benutzer gefragt wird und was er sieht", "remote", Permissions.SettingsManage, "/settings/remote")
+internal sealed class RemoteAction(RemoteRules settings) : AssignmentAction<RemoteRule>("remote", "Fernwartung", "Welche Funktionen erlaubt sind, ob der Benutzer gefragt wird und was er sieht", "remote", Permissions.SettingsManage, "/settings/remote")
 {
     public override string Partial => "/Pages/Settings/_RemoteRule.cshtml";
     protected override IEnumerable<(Guid, RemoteRule)> Rules => settings.Assignments.Select(a => (a.RuleId, a.Rule));
-    protected override RemoteRule Fresh => settings.Global with { Access = RemoteRule.Ask, ServerAccess = RemoteRule.Ask };
+    protected override RemoteRule Fresh => settings.Global.AsNew(inheritAccess: false) with { Access = RemoteRule.Ask, ServerAccess = RemoteRule.Ask };
+    // Jede Funktion kommt von der ersten Zuweisung, die etwas dazu sagt. Mehrere ergänzen sich also.
+    public override bool Adds => true;
     protected override RemoteRule Clean(RemoteRule rule) => rule.Clean();
     protected override int Rank(RemoteRule rule) => RemoteRules.Loose(rule) ? 1 : 0;
-    protected override object View(RemoteRule rule) => new RemoteModel.Fields(rule, settings.SameAsRustDesk);
-    protected override string Text(RemoteRule rule) => rule.Summary;
-    protected override RemoteRule Read(IFormCollection form, RemoteRule before)
-        => RemoteModel.Rule(before, form["access"].FirstOrDefault(), form["serverAccess"].FirstOrDefault(), Number(form, "seconds", before.Seconds), form["timeout"].FirstOrDefault(), On(form, "nobody"), On(form, "notice"));
+    protected override object View(RemoteRule rule) => new RemoteModel.Fields(rule, settings.SameAsRustDesk, settings.ForGlobal);
+    protected override string Text(RemoteRule rule) => rule.OwnSummary;
+    protected override string? Problem(RemoteRule rule) => rule.SaysNothing ? "Die Fernwartung erbt noch alles. Leg mindestens eine Funktion oder Einstellung fest." : null;
+    protected override RemoteRule Read(IFormCollection form, RemoteRule before) => RemoteModel.Read(form, before, global: false);
     protected override Task SaveAsync(BastionDbContext db, Guid target, RemoteRule? rule, CancellationToken ct) => settings.SaveAssignmentAsync(db, target, rule, ct);
 }
 

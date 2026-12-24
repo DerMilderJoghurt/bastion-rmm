@@ -426,7 +426,7 @@
         enhance();
     }
 
-    filterBox.addEventListener('click', e => {
+    filterBox.addEventListener('click', async e => {
         if (!canEdit) return;
         const day = e.target.closest('[data-day]');
         if (day) {
@@ -458,6 +458,8 @@
             renderRules(); changed();
             filterBox.querySelector(`[data-node="${hit.node._id}"] > .asg-join [data-join]`)?.focus();
         } else if (e.target.closest('[data-del]')) {
+            const inside = hit.node.items?.length;
+            if (!await bastionConfirm(hit.node.items ? inside ? `Ihre ${inside === 1 ? 'Bedingung fällt' : `${inside} Bedingungen fallen`} beim Speichern mit weg.` : '' : 'Das gilt, sobald du speicherst.', { title: hit.node.items ? 'Gruppe löschen?' : 'Bedingung löschen?', ok: 'Löschen', danger: true })) return;
             hit.parent.items.splice(hit.parent.items.indexOf(hit.node), 1);
             renderRules(); changed();
         }
@@ -511,10 +513,10 @@
         if (act === 'fold') { r.closed = !r.closed; renderRules(); filterBox.querySelector(`[data-rule="${r.id}"] [data-rule-do="fold"]`).focus(); return; }
         if (!canEdit) return;
         if (act === 'delete-else') {
-            if (Object.keys(other.actions).length && !await bastionConfirm('„Sonst“ entfernen? Die Aktionen darin fallen beim Speichern mit weg.', { ok: 'Entfernen', danger: true })) return;
+            if (!await bastionConfirm('„Sonst“ entfernen? Die Aktionen darin fallen beim Speichern mit weg.', { ok: 'Entfernen', danger: true })) return;
             other = null;
         } else if (act === 'delete') {
-            if ((r.root.items.length || Object.keys(r.actions).length) && !await bastionConfirm(`„${labelOf(r)}“ löschen? Ihre Bedingungen und Aktionen fallen beim Speichern mit weg.`, { ok: 'Löschen', danger: true })) return;
+            if (!await bastionConfirm(`„${labelOf(r)}“ löschen? Ihre Bedingungen und Aktionen fallen beim Speichern mit weg.`, { ok: 'Löschen', danger: true })) return;
             rules.splice(i, 1);
         } else if (act === 'copy') {
             const copy = newRule(freshIds({ name: r.name ? `${r.name} (Kopie)` : '', off: r.off, until: r.until, filter: strip(r.root), actions: r.actions }));
@@ -623,7 +625,11 @@
         const add = e.target.closest('[data-act-add]'), key = e.target.closest('[data-action]')?.dataset.action;
         if (add && !add.disabled) { add.closest('details').open = false; editAction(target, add.dataset.actAdd); }
         else if (e.target.closest('[data-act-edit]')) editAction(target, key);
-        else if (e.target.closest('[data-act-del]')) { delete target.actions[key]; renderRules(); changed(); }
+        else if (e.target.closest('[data-act-del]')) {
+            const label = e.target.closest('[data-action]').querySelector('strong')?.textContent.trim() || 'Aktion';
+            if (!await bastionConfirm('Das gilt, sobald du speicherst.', { title: `„${label}“ entfernen?`, ok: 'Entfernen', danger: true })) return;
+            delete target.actions[key]; renderRules(); changed();
+        }
     });
 
     // ---------------- In Worten ----------------

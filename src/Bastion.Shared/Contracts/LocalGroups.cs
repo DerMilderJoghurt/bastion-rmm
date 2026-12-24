@@ -77,6 +77,14 @@ public static class GroupPolicy
         return steps;
     }
 
+    /// <summary>Warum sich ein Mitglied nicht von Hand entfernen lässt; null = es darf weg. In den übrigen Gruppen darf jeder weg.</summary>
+    public static string? Stays(LocalGroupDto group, GroupMemberDto m, string? managedSid)
+    {
+        if (group.Sid is not (Admins or Users)) return null;
+        if (Reason(group.Sid, m, null, managedSid) is { } why) return $"Bleibt immer: {why}.";
+        return group.Sid == Admins && Usable(m, null, managedSid) && !group.Members.Any(x => x.Sid != m.Sid && Usable(x, null, managedSid)) ? "Sonst gäbe es keinen nutzbaren Administrator mehr." : null;
+    }
+
     public static bool Matches(GroupEntry entry, GroupMemberDto m)
         => entry.Sid is { Length: > 0 } sid ? sid == m.Sid
             : m.Name is { } name && (entry.IsLocal ? m.Source == GroupSources.Local && name[(name.IndexOf('\\') + 1)..].Equals(entry.Short, StringComparison.OrdinalIgnoreCase) : name.Equals(entry.Name, StringComparison.OrdinalIgnoreCase));

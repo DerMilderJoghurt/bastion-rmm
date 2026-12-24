@@ -10,7 +10,7 @@ using QRCoder;
 namespace Bastion.Server.Pages.Account;
 
 /// <summary>Eigenes Konto: Profil, Passwort, Authenticator-App, Passkeys und Wiederherstellungscodes.</summary>
-public sealed class IndexModel(BastionDbContext db, UserService users, UserAccess access, WebAuthn webAuthn, AuditLog audit, TimeProvider time) : PageModel
+public sealed class IndexModel(BastionDbContext db, UserService users, UserAccess access, WebAuthn webAuthn, AuditLog audit, SignOutSettings signOut, LoginSessions sessions, Bastion.Server.Branding.BrandSettings brand, TimeProvider time) : PageModel
 {
     public UserEntity Me { get; private set; } = new();
     public string? RoleName { get; private set; }
@@ -72,6 +72,42 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         }
         Message = "Gespeichert. Gilt ab der nächsten Fernwartung.";
         return RedirectToPage(null, null, "remote");
+    }
+
+    // ---- Automatisch abmelden (ab 0.70.3) ----
+    public SignOutRule Given => signOut.Current;
+    /// <summary>Was für diesen Benutzer gilt, Vorgabe und eigene Regel zusammen.</summary>
+    public SignOutRule MySignOut => Given.With(SignOutRule.Parse(Me.SignOutJson));
+    public IReadOnlyList<LoginSession> Sessions => sessions.Of(Me.Id);
+    public Guid? CurrentSession => UserService.SessionOf(HttpContext, sessions)?.Id;
+
+    public async Task<IActionResult> OnPostSignOutAsync(bool close, bool lockPc, int minutes, CancellationToken ct)
+    {
+        if (!await LoadAsync(ct)) return Forbid();
+        if (!SignOutRule.Valid(minutes)) return BadRequest();
+        // Nur das Eigene merken: Wird die Vorgabe später gelockert, bleibt nichts davon hängen.
+        var own = new SignOutRule { Close = close && !Given.Close, Lock = lockPc && !Given.Lock, Minutes = minutes == Given.Minutes ? 0 : minutes };
+        var json = own == new SignOutRule { Minutes = 0 } ? null : own.ToJson();
+        if (json != Me.SignOutJson)
+        {
+            Me.SignOutJson = json;
+            await db.SaveChangesAsync(ct);
+            sessions.SetOwn(Me.Id, SignOutRule.Parse(json));
+            await audit.WriteAsync("account.signout", Me, MySignOut.Summary, ct);
+        }
+        Message = "Gespeichert. Gilt sofort in allen Browsern, in denen du angemeldet bist.";
+        return RedirectToPage(null, null, "signout");
+    }
+
+    /// <param name="session">null = alle anderen.</param>
+    public async Task<IActionResult> OnPostEndSessionAsync(Guid? session, CancellationToken ct)
+    {
+        if (!await LoadAsync(ct)) return Forbid();
+        var ended = session is null ? sessions.EndAll(Me.Id, CurrentSession, SignOutReasons.Revoked)
+            : sessions.Find(session) is { } one && one.UserId == Me.Id && one.Id != CurrentSession && sessions.End(one, SignOutReasons.Revoked) ? 1 : 0;
+        if (ended > 0) await audit.WriteAsync("logout.revoke", Me, session is null ? $"{ended} andere {(ended == 1 ? "Anmeldung" : "Anmeldungen")}" : sessions.Find(session)!.Browser, ct);
+        Message = ended == 1 ? "Der andere Browser ist abgemeldet." : $"{ended} andere Browser sind abgemeldet.";
+        return RedirectToPage(null, null, "signout");
     }
 
     /// <summary>Wo Fernwartung, Shell, Dateien und die anderen Werkzeuge aufgehen (ab 0.67.0).</summary>
@@ -263,7 +299,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
     {
         var secret = users.UnprotectTotp(Me);
         if (secret is null) return;
-        var uri = Totp.Uri($"Bastion RMM ({Request.Host.Host})", Me.Username, secret);
+        var uri = Totp.Uri($"{brand.Name} ({Request.Host.Host})", Me.Username, secret);
         using var generator = new QRCodeGenerator();
         using var data = generator.CreateQrCode(uri, QRCodeGenerator.ECCLevel.M);
         TotpQrSvg = new SvgQRCode(data).GetGraphic(5);

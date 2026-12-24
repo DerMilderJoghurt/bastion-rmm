@@ -77,15 +77,17 @@
                         <span class="asg-dd-check">${o.selected ? ico('M5 12l5 5L20 7') : ''}</span><span>${text}</span></button>`;
                 }).join('')
                 : '<p class="muted fine">Nichts gefunden.</p>';
-            if (!isOpen()) { menu.showPopover(); input.setAttribute('aria-expanded', 'true'); addEventListener('scroll', onScroll, true); addEventListener('resize', close); }
+            if (!isOpen()) { menu.showPopover(); input.setAttribute('aria-expanded', 'true'); addEventListener('scroll', onScroll, true); addEventListener('resize', close); addEventListener('pointerdown', outside, true); }
             place();
             menu.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
         }
+        // Ein Klick daneben schließt, auch wenn das Feld dabei den Fokus behält.
+        function outside(e) { if (!box.contains(e.target)) close(); }
         function onScroll(e) { if (e.target !== menu) { if (input.isConnected) place(); else close(); } }
         function close() {
             if (isOpen()) menu.hidePopover();
             input.setAttribute('aria-expanded', 'false');
-            removeEventListener('scroll', onScroll, true); removeEventListener('resize', close);
+            removeEventListener('scroll', onScroll, true); removeEventListener('resize', close); removeEventListener('pointerdown', outside, true);
             input.value = label();
         }
         function mark(n) {
@@ -97,8 +99,9 @@
             const o = shown[n];
             if (!o || o.disabled) return;
             close();
-            if (sel.value !== o.value) {
-                sel.value = o.value;
+            // Zwei Einträge dürfen denselben Wert haben, etwa „Täglich“ und „Benutzerdefiniert: 1 Tag“.
+            if (sel.selectedIndex !== o.index) {
+                sel.selectedIndex = o.index;
                 sel.dispatchEvent(new Event('change', { bubbles: true }));
             } else onSame?.(input);
         }

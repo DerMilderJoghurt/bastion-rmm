@@ -60,7 +60,7 @@ public sealed class NoticeService(IServiceScopeFactory scopes, ChatService chats
         if (Supports(agent))
         {
             var rule = await chats.RuleAsync(db, agentId, CancellationToken.None);
-            var (company, color, logo) = await ChatService.LookAsync(db, agent.Site?.Customer, CancellationToken.None);
+            var (company, color, logo) = await chats.LookAsync(db, agent.Site?.Customer, CancellationToken.None);
             var dto = new NoticeDto(notice.Id, notice.Title, notice.Text, notice.Timeout, notice.Reply && rule.AppliesTo(agent), accounts, rule.ShowName ? notice.Author : rule.Provider, company, color, logo, notice.SentUtc);
             // Das Fenster gehört zu Bastion Connect. Fehlt es, holt der Agent es gleich und zeigt die Nachricht so lange noch nicht.
             if (AgentPackageCatalog.RidOf(agent.OsPlatform, agent.Architecture) is { } rid && tools.Offer(AgentToolCatalog.Connect, rid) is { } offer) await hub.Clients.Group(AgentHub.GroupFor(agentId)).OfferTools([offer]);

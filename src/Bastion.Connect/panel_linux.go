@@ -341,7 +341,7 @@ func markDownloaded(string) {}
 
 func (m *linuxPanel) saveLook(english, light bool) {
 	m.titleColor()
-	m.changed()
+	m.branded()
 	panelLook{english, light}.save()
 }
 
@@ -378,6 +378,12 @@ func startForUser(call []string) error {
 }
 
 // ---- Fenster ----
+
+func (m *linuxPanel) branded() {
+	m.x.title(m.windowTitle())
+	m.x.words("_NET_WM_ICON", "CARDINAL", iconWords(iconImage(m.icon(!m.light), 48))...)
+	m.changed()
+}
 
 func (m *linuxPanel) titleColor() {
 	variant := "dark"
