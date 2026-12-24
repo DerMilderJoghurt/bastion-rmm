@@ -1,0 +1,140 @@
+@page "/settings/maintenance"
+@model Bastion.Server.Pages.Settings.MaintenanceModel
+@using Bastion.Server.Upkeep
+@using Bastion.Server.Users
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Wartung";
+    Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
+    string At(DateTimeOffset t) => t.ToLocalTime().ToString("dd.MM.yyyy, HH:mm");
+    var newer = Model.Report?.Bastion;
+    var docker = Model.Docker;
+    const string Upload = "M12 16V4M7 9l5-5 5 5M5 20h14", Trash = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13", Close = "M6 6l12 12M18 6L6 18";
+}
+<div class="page-head"><div><h1>Wartung</h1><p class="summary">Bastion selbst sichern, aktualisieren und neu starten.</p></div>
+    <button type="button" class="button secondary" data-up-restart>@Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5") Bastion neu starten</button></div>
+
+@if (Model.Update is { } update)
+{
+    if (update.Error is { } error)
+    {
+        <div class="notice error-box"><strong>Das Update auf @update.Version hat nicht geklappt.</strong> @error Es läuft wieder die bisherige Version.
+            @if (update.Log is { Length: > 0 } log) { <details class="up-log"><summary>Log der neuen Version</summary><pre>@Data(log)</pre></details> }</div>
+    }
+    else
+    {
+        <div class="notice ok-box"><strong>Bastion läuft seit @At(update.AtUtc) mit Version @update.Version.</strong> @update.Hint</div>
+    }
+}
+else if (docker is { Ready: false, Socket: true })
+{
+    <div class="notice warn-box"><strong>Der Docker-Socket ist da, aber nicht benutzbar.</strong> @docker.Problem</div>
+}
+@if (Model.Restore is { } restored)
+{
+    if (restored.Ok) { <div class="notice ok-box"><strong>Die Sicherung vom @At(restored.BackupUtc ?? restored.FinishedUtc) ist eingespielt.</strong></div> }
+    else { <div class="notice error-box"><strong>Die Sicherung wurde nicht eingespielt, es gilt der Stand von vorher.</strong> @restored.Message</div> }
+}
+<section class="card up-job" data-up-job hidden><p role="status"></p><div class="upd-bar up-bar"><span></span></div></section>
+
+<section class="card" id="updates">
+    <div class="card-head"><div><h2>Updates</h2><p class="muted fine">@(Model.Report is { } r0 ? $"Zuletzt gesucht: {At(r0.CheckedUtc)}" : "Noch nicht gesucht")</p></div>
+        <div class="up-buttons"><button type="button" class="button secondary" data-up-search>@Ico("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4") Nach Updates suchen</button>
+            @if (newer is not null) { <button type="button" class="button" data-up-install>@Ico("M12 4v12M7 11l5 5 5-5M5 20h14") @($"Bastion {newer} installieren")</button> }</div></div>
+    @if (Model.Report is { } report)
+    {
+        <div class="table-scroll" data-no-fit><table class="devices" data-cols="upkeep-updates">
+            <thead><tr><th>Was</th><th>Installiert</th><th>Neueste</th><th>Status</th><th>Hinweis</th></tr></thead>
+            <tbody>
+            @foreach (var u in report.Rows)
+            {
+                <tr><td><strong>@Data(u.Name)</strong><div class="muted fine">@u.Text</div></td><td class="nowrap">@Data(u.Installed.Length > 0 ? u.Installed : "–")</td><td class="nowrap">@Data(u.Latest.Length > 0 ? u.Latest : "–")</td>
+                    <td>@switch (u.State) { case "update": <span class="badge warn">Update verfügbar</span> break; case "ok": <span class="badge ok">Aktuell</span> break; case "error": <span class="badge bad">Fehler</span> break; case "loading": <span class="badge">Wird geladen</span> break; default: <span class="badge">Aus</span> break; }</td>
+                    <td class="up-note">@u.Note @if (u.Link.Length > 0) { <a href="@u.Link" target="@(u.Link.StartsWith('/') ? null : "_blank")" rel="noopener">@(u.Link.StartsWith('/') ? "Öffnen" : "Versionshinweise")</a> }</td></tr>
+            }
+            </tbody></table></div>
+    }
+    else { <p class="empty flat">Bastion fragt bei GitHub, PostgreSQL und den Quellen für Erweiterungen, RustDesk, Schwachstellen und Standorte nach. Das geschieht nur, wenn du hier suchst.</p> }
+</section>
+
+<section class="card" id="backups">
+    <div class="card-head"><div><h2>Sicherungen von Bastion</h2><p class="muted fine">Datenbank, Einstellungen, Schlüssel und alle hochgeladenen Dateien in einer Datei, mit deinem Kennwort verschlüsselt.@(Model.Free is { } free ? $" Auf dem Server sind {StorageReport.Text(free)} frei." : "")</p></div>
+        <div class="up-buttons"><button type="button" class="button secondary" data-up-restore>@Ico(Upload) Datei einspielen</button><button type="button" class="button" data-up-create>@Ico("M12 5v14M5 12h14") Sicherung erstellen</button></div></div>
+    @if (Model.Backups.Count == 0) { <p class="empty flat">Noch keine Sicherung. Erstell eine und lade sie herunter: Liegt sie nur auf diesem Server, hilft sie bei einem Ausfall nicht.</p> }
+    else
+    {
+        <div class="table-scroll"><table class="devices" data-cols="upkeep-backups">
+            <thead><tr><th class="sel"></th><th>Erstellt</th><th>Anlass</th><th>Bastion</th><th class="num">Größe</th><th data-filter="off"></th></tr></thead>
+            <tbody>
+            @foreach (var b in Model.Backups)
+            {
+                <tr data-up-file="@b.Name" data-size="@b.Size" data-at="@At(b.CreatedUtc)" data-version="@b.Version">
+                    <td class="sel"></td><td data-filter="@At(b.CreatedUtc)"><strong>@At(b.CreatedUtc)</strong><div class="muted fine up-file">@Data(b.Name)</div>@if (b.Problem is not null) { <div class="fine up-bad">@b.Problem</div> }</td><td>@BackupReasons.Label(b.Reason)</td><td>@b.Version</td><td class="num nowrap" data-sort="@b.Size">@StorageReport.Text(b.Size)</td>
+                    <td class="live-actions">
+                        <a class="icon-button" href="/api/maintenance/backups/@Uri.EscapeDataString(b.Name)" download aria-label="Herunterladen" data-tip="Herunterladen">@Ico("M12 4v12M7 11l5 5 5-5M5 20h14")</a>
+                        @if (b.Problem is null) { <button type="button" class="icon-button" data-up-use aria-label="Einspielen" data-tip="Einspielen">@Ico("M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5M12 8v4l3 2")</button> }
+                        <button type="button" class="icon-button danger" data-up-delete aria-label="Löschen" data-tip="Löschen">@Ico(Trash)</button>
+                    </td></tr>
+            }
+            </tbody></table></div>
+    }
+</section>
+<p class="muted fine">Nicht enthalten sind die Dateien neben dem Container: docker-compose.yml, .env und eigene Zertifikate aus dem Ordner certs. Heb sie zusammen mit der Sicherung auf. Bei einer frischen Installation bietet die Ersteinrichtung das Einspielen an.</p>
+
+<dialog class="modal" data-up-dialog="create" aria-labelledby="up-create-title" data-no-dirty>
+    <form class="modal-body" data-no-draft>
+        <div class="modal-head"><h2 id="up-create-title">Sicherung erstellen</h2><button type="button" class="icon-button" data-close aria-label="Schließen">@Ico(Close)</button></div>
+        <p>Ohne dieses Kennwort lässt sich die Sicherung nicht mehr öffnen, auch nicht von Bastion. Schreib es dir auf.</p>
+        <label class="field">Kennwort <input type="password" name="password" minlength="@PasswordPolicy.MinLength" maxlength="200" required autocomplete="new-password" /></label>
+        <label class="field">Kennwort wiederholen <input type="password" name="password2" maxlength="200" required autocomplete="new-password" /></label>
+        <p class="error" role="alert" hidden></p>
+        <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button">Erstellen</button></div>
+    </form>
+</dialog>
+<dialog class="modal" data-up-dialog="restore" aria-labelledby="up-restore-title" data-no-dirty>
+    <div class="modal-body"><div class="modal-head"><h2 id="up-restore-title">Sicherung einspielen</h2><button type="button" class="icon-button" data-close aria-label="Schließen">@Ico(Close)</button></div>
+        <partial name="_RestoreSteps" model="true" /></div>
+</dialog>
+@if (newer is not null)
+{
+<dialog class="modal wide" data-up-dialog="update" aria-labelledby="up-update-title" data-no-dirty>
+    <form class="modal-body" data-no-draft data-version="@newer">
+        <div class="modal-head"><h2 id="up-update-title">@($"Bastion {newer} installieren")</h2><button type="button" class="icon-button" data-close aria-label="Schließen">@Ico(Close)</button></div>
+        @if (docker.Ready)
+        {
+            <p>Bastion sichert sich zuerst selbst, lädt das neue Image und tauscht dann seinen Container. Dabei ist es kurz nicht erreichbar, und alle melden sich neu an. Startet die neue Version nicht, kommt die alte mit ihrer Datenbank von selbst zurück.</p>
+            <label class="field">Kennwort für die Sicherung <input type="password" name="password" minlength="@PasswordPolicy.MinLength" maxlength="200" required autocomplete="new-password" /></label>
+            <label class="field">Kennwort wiederholen <input type="password" name="password2" maxlength="200" required autocomplete="new-password" /></label>
+            @if (docker.Built)
+            {
+                <div class="notice warn-box"><strong>Dieser Server läuft mit einem selbst gebauten Image.</strong> Das Update ersetzt es durch das fertige Image von GitHub. Eigene Änderungen am Code sind dann nicht mehr dabei.</div>
+                <label class="check"><input type="checkbox" name="built" required /> Mein selbst gebautes Image ersetzen</label>
+            }
+            <p class="error" role="alert" hidden></p>
+            <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button">Installieren</button></div>
+        }
+        else
+        {
+            <p>@(docker.Problem ?? "Dafür braucht Bastion den Docker-Socket. Ohne ihn aktualisierst du auf dem Server von Hand.")</p>
+            <h3>Von Hand</h3>
+            <p>Erstell vorher hier eine Sicherung. Danach auf dem Server, mit dem fertigen Image:</p>
+            <div class="command"><pre><code>docker compose pull server && docker compose up -d server</code></pre><button type="button" class="copy">Kopieren</button></div>
+            <p>Oder selbst gebaut:</p>
+            <div class="command"><pre><code>git pull && docker compose up -d --build</code></pre><button type="button" class="copy">Kopieren</button></div>
+            <h3>Künftig auf Knopfdruck</h3>
+            <p>@(docker.Group is null ? "Ergänze in der docker-compose.yml beim Dienst „server“ den Socket und die Gruppe, der er gehört. Ihre Nummer zeigt dieser Befehl auf dem Server:" : "Bastion braucht noch die Gruppe des Sockets. Ergänze sie in der docker-compose.yml beim Dienst „server“:")</p>
+            @if (docker.Group is null) { <div class="command"><pre><code>stat -c %g /var/run/docker.sock</code></pre><button type="button" class="copy">Kopieren</button></div> }
+            <div class="command"><pre><code>    group_add:
+      - "@(docker.Group ?? "999")"
+    volumes:   # @("gibt es schon, nur die Zeile darunter ergänzen")
+      - /var/run/docker.sock:/var/run/docker.sock</code></pre><button type="button" class="copy">Kopieren</button></div>
+            <p class="notice warn-box">Wer den Docker-Socket benutzen darf, hat praktisch root-Rechte auf dem ganzen Server. Bastion lässt nur Benutzer mit dem Recht „Wartung und Sicherung“ daran.</p>
+            <div class="modal-actions"><button type="button" class="button" data-close>Schließen</button></div>
+        }
+    </form>
+</dialog>
+}
+@Html.AntiForgeryToken()
+<partial name="_CopyScript" />
+<script src="~/js/upkeep.js" asp-append-version="true"></script>
+<script src="~/js/maintenance.js" asp-append-version="true"></script>

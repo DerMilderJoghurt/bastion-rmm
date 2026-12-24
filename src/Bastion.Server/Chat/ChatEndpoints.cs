@@ -35,7 +35,7 @@ public static class ChatEndpoints
             return (await users.GetAsync(http.RequestAborted)).HasAny(Permissions.ChatView) ? await next(context) : Results.Forbid();
         });
 
-        api.MapGet("/count", async (UserAccess users, BastionDbContext db, CancellationToken ct) => Results.Json(new { unread = await ChatViews.UnreadAsync(db, await users.GetAsync(ct), users.UserId!.Value, ct) }));
+        api.MapGet("/count", async (Guid? device, UserAccess users, BastionDbContext db, CancellationToken ct) => Results.Json(new { unread = await ChatViews.UnreadAsync(db, await users.GetAsync(ct), users.UserId!.Value, ct, device) }));
 
         api.MapGet("/list", async (string? tab, string? q, UserAccess users, BastionDbContext db, AgentConnectionTracker tracker, TimeProvider time, CancellationToken ct) =>
         {

@@ -130,7 +130,9 @@
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
     const perPage = () => window.bastionPaging.size('devices');
+    let views = null;
     function render() {
+        views?.sync();
         $('[data-dbip]').hidden = !columns.includes('provider');
         const list = filtered();
         // Schnellfilter-Zähler: Anzahl unter den übrigen Filtern.
@@ -322,62 +324,22 @@
     $('[data-dev-refresh]').addEventListener('click', () => refresh(true));
 
     // Vorlagen = gespeicherte Filter im Benutzerprofil (gleiche Liste auf jedem Rechner).
-    const views = $('[data-dev-views-list]');
-    let viewList = JSON.parse($('#devices-views')?.textContent || '[]');
-    async function viewsApi(body) {
-        const r = await fetch('/api/me/device-views', {
-            method: 'POST', headers: { 'Content-Type': 'application/json', 'RequestVerificationToken': token }, body: JSON.stringify(body)
-        });
-        if (!r.ok) throw new Error(String(r.status));
-        viewList = await r.json();
-        renderViews();
-    }
-    function renderViews() {
-        views.textContent = '';
-        const add = el('button', 'menu-item', '+ Aktuelle Filter speichern …'); add.type = 'button';
-        add.addEventListener('click', async () => {
-            $('[data-dev-views]').open = false;
-            const name = await window.bastionPrompt('Name der Vorlage', '', { ok: 'Speichern' });
-            if (!name) return;
-            try {
-                await viewsApi({ op: 'save', name, state: { ...state, page: 1 }, scope: root.dataset.filter || '' });
-                window.bastionToast(`Vorlage „${name}“ gespeichert.`, 'ok');
-            } catch { window.bastionToast('Vorlage konnte nicht gespeichert werden.', 'error'); }
-        });
-        views.append(add);
-        if (viewList.length) views.append(el('div', 'menu-sep'));
-        for (const v of viewList) {
-            const line = el('div', 'view-line');
-            const b = el('button', 'menu-item', v.name); b.type = 'button';
-            b.addEventListener('click', () => {
-                state = Object.assign(Default(), v.state); save();
-                const scope = v.scope || '';
-                if (scope !== (root.dataset.filter || '')) {
-                    location.href = '/' + (scope.startsWith('c:') ? '?customer=' + scope.slice(2) : scope.startsWith('s:') ? '?site=' + scope.slice(2) : scope === 'none' ? '?site=none' : '');
-                    return;
-                }
-                $('[data-dev-views]').open = false; render();
-            });
-            const del = el('button', 'icon-button small'); del.type = 'button'; del.setAttribute('aria-label', `Vorlage ${v.name} löschen`); del.dataset.tip = 'Löschen';
-            del.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>';
-            del.addEventListener('click', async e => {
-                e.stopPropagation();
-                if (!await window.bastionConfirm(`Vorlage „${v.name}“ löschen?`)) return;
-                try { await viewsApi({ op: 'delete', name: v.name }); }
-                catch { window.bastionToast('Vorlage konnte nicht gelöscht werden.', 'error'); }
-            });
-            line.append(b, del); views.append(line);
-        }
-        if (!viewList.length) views.append(el('div', 'menu-note muted', 'Noch keine Vorlagen. Sie werden in deinem Profil gespeichert.'));
-    }
-    renderViews();
+    views = window.bastionViews({
+        menu: $('[data-dev-views]'), listEl: $('[data-dev-views-list]'), list: JSON.parse($('#devices-views')?.textContent || '[]'), url: '/api/me/device-views', token, kept: true,
+        state: () => state, full: s => Object.assign(Default(), s), scope: () => root.dataset.filter || '',
+        apply(s, scope) {
+            state = Object.assign(Default(), s); save();
+            if (scope !== (root.dataset.filter || '')) location.href = '/' + (scope.startsWith('c:') ? '?customer=' + scope.slice(2) : scope.startsWith('s:') ? '?site=' + scope.slice(2) : scope === 'none' ? '?site=none' : '');
+            else render();
+        },
+    });
     // Alte Vorlagen aus dem Browser einmalig ins Profil übernehmen (erst nach Erfolg im Browser löschen).
     (async () => {
         const legacy = load(ViewsKey);
         if (!Array.isArray(legacy)) return;
-        if (!legacy.length || viewList.length) { try { localStorage.removeItem(ViewsKey); } catch { } return; }
+        if (!legacy.length || views.list.length) { try { localStorage.removeItem(ViewsKey); } catch { } return; }
         try {
-            await viewsApi({ op: 'import', import: legacy.map(v => ({ name: String(v.name || ''), state: v.state || {}, scope: v.scope || '' })) });
+            await views.api({ op: 'import', import: legacy.map(v => ({ name: String(v.name || ''), state: v.state || {}, scope: v.scope || '' })) });
             localStorage.removeItem(ViewsKey);
         } catch { }
     })();

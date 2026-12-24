@@ -39,9 +39,10 @@ public static class ChatViews
     }
 
     /// <summary>Ungelesene Nachrichten in offenen Unterhaltungen, um die sich noch kein anderer kümmert.</summary>
-    public static async Task<int> UnreadAsync(BastionDbContext db, EffectiveAccess access, Guid user, CancellationToken ct)
+    /// <param name="device">Nur dieses Gerät. Wer davor sitzt, sieht dann auch, was an Kollegen ging.</param>
+    public static async Task<int> UnreadAsync(BastionDbContext db, EffectiveAccess access, Guid user, CancellationToken ct, Guid? device = null)
         => !access.HasAny(Permissions.ChatView) ? 0
-            : await Visible(db, access).Where(c => !c.Done && c.LastUserId > c.StaffReadId && (c.OwnerId == null || c.OwnerId == user))
+            : await Visible(db, access).Where(c => !c.Done && c.LastUserId > c.StaffReadId && (device != null ? c.AgentId == device : c.OwnerId == null || c.OwnerId == user))
                 .SumAsync(c => db.ChatMessages.Count(m => m.ChatId == c.Id && m.Kind == ChatKinds.User && m.Id > c.StaffReadId), ct);
 
     public static async Task<(IReadOnlyList<ChatRow> Rows, int Open, int Mine)> ListAsync(BastionDbContext db, EffectiveAccess access, AgentConnectionTracker tracker, Guid user, string tab, string? search, DateTimeOffset now, CancellationToken ct)

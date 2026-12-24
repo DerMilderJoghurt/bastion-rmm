@@ -34,9 +34,21 @@
                 @foreach (var tz in ServerTimeZone.Choices.Append(Model.TimeZone).Where(ServerTimeZone.IsValid).Distinct()) { <option value="@tz" selected="@(tz == Model.TimeZone)">@tz!.Replace('_', ' ')</option> }
             </select></label>
     </fieldset>
+    <div class="setup-restore" data-setup-offer hidden><div class="login-or">oder</div><button type="button" class="button secondary" data-setup-restore>Sicherung einspielen</button>
+        <p class="muted fine">Für den Umzug oder nach einem Ausfall: Danach ist alles wie zum Zeitpunkt der Sicherung.</p></div>
     <div class="setup-actions">
         <button type="button" class="button secondary" data-setup-back hidden>Zurück</button>
         <button type="submit" data-setup-next>Anlegen und anmelden</button>
     </div>
 </form>
+<div class="login setup" data-setup-backup hidden>
+    <div class="login-brand">
+        <partial name="_BrandLogo" model="32" />
+        <strong>@Brand.Name</strong>
+    </div>
+    <h1>Sicherung einspielen</h1>
+    <partial name="_RestoreSteps" model="false" />
+    <button type="button" class="button secondary" data-setup-fresh>Stattdessen neu einrichten</button>
+</div>
+<script src="~/js/upkeep.js" asp-append-version="true"></script>
 <script src="~/js/setup.js" asp-append-version="true"></script>

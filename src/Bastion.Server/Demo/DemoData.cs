@@ -67,6 +67,7 @@ internal static class DemoData
         (admin.CreatedUtc, admin.PasswordChangedUtc, admin.LastLoginUtc) = (now.AddDays(-400), now.AddDays(-30), now.AddHours(-3));
         // Den zweiten Faktor zeigt die Demo mit einem festen Code, der schon ausgefüllt ist (DemoMode.Code). Das Geheimnis hier braucht niemand.
         (admin.TotpEnabled, admin.TotpSecretProtected) = (true, users.ProtectTotp(Totp.NewSecret()));
+        admin.DeviceViewsJson = Recent.DeviceViews.Serialize([.. Views.Select(v => Recent.DeviceViews.Clean(v.Name, JsonSerializer.SerializeToElement(new { quick = v.Quick }), "")! with { Color = v.Color })]);
         var staff = await StaffAsync(db, users, time, now);
         var (customers, sites) = Customers(db, services.GetRequiredService<SiteTokens>(), now);
         var machines = DemoMachine.All();
@@ -99,6 +100,14 @@ internal static class DemoData
         await db.AgentReleases.ExecuteUpdateAsync(s => s.SetProperty(r => r.ReleasedUtc, w.Now.AddDays(-1)).SetProperty(r => r.ReleasedBy, DemoMode.UserName));
         await services.GetRequiredService<Updates.AgentReleases>().ReloadAsync(db);
     }
+
+    /// <summary>Filtervorlagen der Geräteliste. Die Schnellfilter heißen wie in devices.js.</summary>
+    private static readonly (string Name, string Color, string[] Quick)[] Views =
+    [
+        ("Server offline", "#ef4444", ["server", "offline"]),
+        ("Arbeitsplätze online", "#22c55e", ["workstation", "online"]),
+        ("Updates offen", "#f59e0b", ["updates"]),
+    ];
 
     private static AgentEntity Agent(DemoMachine m, Guid site, DateTimeOffset now) => new()
     {

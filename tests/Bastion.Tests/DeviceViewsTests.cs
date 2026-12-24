@@ -30,6 +30,30 @@ public class DeviceViewsTests
     }
 
     [Fact]
+    public void Change_overwrites_renames_and_colors()
+    {
+        static DeviceViews.ChangeRequest Req(string op, string name, string? state = null, string? color = null, string? newName = null) => new(op, name, state is null ? null : J(state), null, null, color, newName);
+        var list = DeviceViews.Change([], Req("save", "Server", """{"q":"a"}""", "#22c55e"))!;
+        list = DeviceViews.Change(list, Req("save", "Offline", """{"q":"b"}""", ""))!;
+        Assert.Equal(["#22c55e", null], list.Select(v => v.Color));
+        // Überschreiben ändert nur den Filter.
+        list = DeviceViews.Change(list, Req("save", "Server", """{"q":"c"}"""))!;
+        Assert.Equal(("Server", "c", "#22c55e"), (list[0].Name, list[0].State.GetProperty("q").GetString(), list[0].Color));
+        // Bearbeiten ändert nur Name und Farbe und lässt die Reihenfolge stehen.
+        list = DeviceViews.Change(list, Req("edit", "server", color: "#ef4444", newName: "Alle Server"))!;
+        Assert.Equal(["Alle Server", "Offline"], list.Select(v => v.Name));
+        Assert.Equal(("c", "#ef4444"), (list[0].State.GetProperty("q").GetString(), list[0].Color));
+        Assert.Null(DeviceViews.Change(list, Req("edit", "Offline", color: "", newName: "alle server")));
+        Assert.Null(DeviceViews.Change(list, Req("edit", "Fehlt", color: "", newName: "x")));
+        Assert.Null(DeviceViews.Change(list, Req("save", "x", "{}", "red;background:url(x)")));
+        Assert.Null(DeviceViews.Change(list, Req("drop", "Offline")));
+        Assert.Equal("fest", DeviceViews.Change(list, Req("save", "x", "{}"), "fest")![2].Scope);
+        Assert.Single(DeviceViews.Change(list, Req("delete", "Offline"))!);
+        // Vorlagen von vor der 0.75.0 haben keine Farbe.
+        Assert.Null(Assert.Single(DeviceViews.Parse("""[{"name":"Alt","state":{},"scope":""}]""")).Color);
+    }
+
+    [Fact]
     public void Columns_OnlyKnownKeyShapes()
     {
         var id = Guid.NewGuid();

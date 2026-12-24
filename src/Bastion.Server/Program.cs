@@ -14,6 +14,7 @@ using Bastion.Server.Search;
 using Bastion.Server.Users;
 using Bastion.Server.Tls;
 using Bastion.Server.Topology;
+using Bastion.Server.Upkeep;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
@@ -22,6 +23,9 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+
+// Beim Update aus der Oberfläche tauscht ein zweiter, kurzlebiger Container aus demselben Image den ersten aus. Er braucht weder Webserver noch Datenbank.
+if (args is [Bastion.Server.Upkeep.Updater.UpdaterProgram.Argument, var updaterData]) { await Bastion.Server.Upkeep.Updater.UpdaterProgram.RunAsync(updaterData); return; }
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -51,6 +55,9 @@ builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
     ["URLS"] = "",
 });
 using var startupLoggerFactory = LoggerFactory.Create(l => l.AddConsole());
+var connectionString = DatabaseConnection.Build(builder.Configuration);
+// Eine Sicherung kommt vor allem anderen zurück, auch das Zertifikat steckt darin.
+if (!demo.Enabled) await StartupRestore.RunAsync(tls, connectionString, TimeProvider.System, startupLoggerFactory.CreateLogger("Bastion.Restore"));
 var certificates = new CertificateProvider(tls, startupLoggerFactory.CreateLogger("Bastion.Tls"));
 builder.Services.AddSingleton(certificates);
 builder.WebHost.ConfigureKestrel(kestrel =>
@@ -67,7 +74,6 @@ builder.WebHost.ConfigureKestrel(kestrel =>
     }
 });
 
-var connectionString = DatabaseConnection.Build(builder.Configuration);
 builder.Services.AddDbContext<BastionDbContext>(o => o.UseNpgsql(connectionString).UseSnakeCaseNamingConvention().AddInterceptors(new CleanTextInterceptor()));
 
 builder.Services.AddDataProtection()
@@ -265,6 +271,10 @@ builder.Services.AddScoped<Bastion.Server.CustomFields.FieldImport>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<WebAuthn>();
 builder.Services.AddSingleton<SetupState>();
+builder.Services.AddSingleton(new UpkeepFolders(tls));
+builder.Services.AddSingleton<BackupService>();
+builder.Services.AddSingleton<UpdateService>();
+builder.Services.AddSingleton<UpdateChecks>();
 builder.Services.AddRazorPages().AddMvcOptions(o => o.Filters.Add<DeniedAuditFilter>());
 builder.Services.AddLanguages();
 builder.Services.AddHealthChecks().AddDbContextCheck<BastionDbContext>();
@@ -349,6 +359,8 @@ await using (var scope = app.Services.CreateAsyncScope())
 
 if (demo.Enabled) await demo.FillAsync(app.Services, app.Logger);
 else await UserBootstrap.RunAsync(app.Services, app.Logger);
+if (!demo.Enabled) await app.Services.GetRequiredService<BackupService>().LogResultAsync();
+if (!demo.Enabled) _ = app.Services.GetRequiredService<UpdateService>().CleanUpAsync(app.Lifetime.ApplicationStopping);
 if (string.IsNullOrEmpty(app.Configuration["Bastion:EnrollmentToken"]))
     app.Logger.LogInformation("Bastion:EnrollmentToken ist nicht gesetzt. Neue Agents registrieren sich nur mit dem Token eines Standorts.");
 
@@ -368,6 +380,15 @@ app.UseWebSockets();
 app.UseRouting();
 app.UseRateLimiter();
 if (demo.Enabled) app.UseDemoGuard();
+// Vor der Ersteinrichtung ist die Datenbank leer. Mit 401 würden Agents, die schon hierher zeigen, ihre Zugangsdaten verwerfen, noch bevor ihre Sicherung
+// eingespielt ist. So warten sie.
+app.Use((ctx, next) =>
+{
+    if (ctx.RequestServices.GetRequiredService<SetupState>().Code is null || !ctx.Request.Path.StartsWithSegments("/hubs") && !ctx.Request.Path.StartsWithSegments("/api/agent")) return next(ctx);
+    ctx.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+    ctx.Response.Headers.RetryAfter = "30";
+    return Task.CompletedTask;
+});
 app.UseAuthentication();
 app.UseLanguage(demo.Enabled);
 app.UseAuthorization();
@@ -403,6 +424,7 @@ app.Use(async (ctx, next) =>
 app.MapHealthChecks("/healthz").AllowAnonymous();
 if (demo.Enabled) DemoReset.Map(app);
 app.MapSessions();
+app.MapUpkeep();
 Bastion.Server.Branding.BrandSettings.Map(app);
 WorkTimes.Map(app);
 app.MapAgentEndpoints();

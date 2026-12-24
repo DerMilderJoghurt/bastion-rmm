@@ -89,7 +89,8 @@
     // ---- Ende ----
     const Quick = ['idle', 'close', 'lock', 'revoked', 'changed'];
     function ended(reason) {
-        if (over) return;
+        // Die Wartung startet Bastion gerade selbst neu und zeigt dazu ihr eigenes Fenster.
+        if (over || window.bastionLeaving) return;
         over = true; clearTimeout(timer); unwarn(); localLock(null);
         channel?.postMessage({ ended: reason || 'other' });
         if (!top) return;

@@ -1,4 +1,4 @@
-// Chat mit Benutzern (ab 0.70.0): Zähler, Leiste am Gerät, Fenster hinter dem Symbol oben (ab 0.70.1) und die Seite „Chat“.
+// Chat mit Benutzern (ab 0.70.0): Zähler, Leiste am Gerät, Fenster hinter dem Symbol oben (ab 0.70.1), die Seite „Chat“ und die Leiste in der Fernwartung (ab 0.75.0).
 (() => {
     'use strict';
     const I = {
@@ -60,7 +60,7 @@
         document.addEventListener('visibilitychange', () => document.hidden ? stop() : start());
         addEventListener('pagehide', stop);
         addEventListener('pageshow', e => e.persisted && start());
-        if (!document.hidden && document.querySelector('[data-chat-count], [data-chat-device], [data-chat-inbox]')) start();
+        if (!document.hidden && document.querySelector('[data-chat-count], [data-chat-device], [data-chat-inbox], [data-chat-remote]')) start();
         return { get up() { return up; }, on: h => { hooks.add(h); return () => hooks.delete(h); } };
     })();
     let active = Date.now();
@@ -317,7 +317,8 @@
     // ---- Leiste am Gerät ----
     let open = null, panel = null;
     document.querySelectorAll('[data-chat-device]').forEach(b => b.addEventListener('click', () => { if (open) { open.close(); return; } panel?.close(false); open = drawer(b.dataset.chatDevice, b); }));
-    function drawer(device, opener) {
+    /** @param host Steht die Leiste fest neben etwas anderem, bleibt sie beim Klick daneben und bei Esc offen. host.seen() ist der Benutzer, den man gerade vor sich hat. */
+    function drawer(device, opener, host) {
         const title = el('strong', null, 'Chat'), sub = el('div', 'muted fine', 'Frage das Gerät …'), who = el('div', 'cuser'), select = el('select', 'select');
         const d = el('aside', 'chatd'), done = el('span', 'chat-done'), conv = conversation({ sent: chat => { pick.chat = chat; conv.show(chat); conv.focus(); }, change: finish });
         let finished = '';
@@ -331,7 +332,7 @@
             if (focus) done.querySelector('button')?.focus();
         }
         let people = [], pick = null, timer = null, fileMb = 0;
-        const close = () => { off(); conv.end(); timer?.stop(); forget(); d.remove(); document.removeEventListener('keydown', esc); open = null; opener.classList.remove('chat-on'); opener.focus(); }, off = window.bastionAway(d, () => close());
+        const close = () => { off(); conv.end(); timer?.stop(); forget(); d.remove(); document.removeEventListener('keydown', esc); opener.classList.remove('chat-on'); if (host) host.closed(); else { open = null; opener.focus(); } }, off = host ? () => { } : window.bastionAway(d, () => close());
         const esc = e => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) close(); };
         const x = button('', I.x, 'icon-button', close); x.setAttribute('aria-label', 'Chat schließen');
         d.setAttribute('aria-label', 'Chat');
@@ -339,7 +340,10 @@
         who.append('Benutzer', select); who.hidden = true;
         d.append(el('header', null, el('div', null, title, sub), done, x), who, conv.root, el('div', 'cfoot', 'Jeder Benutzer sieht nur seinen eigenen Chat.'));
         conv.root.hidden = true;
-        document.body.append(d); opener.classList.add('chat-on'); document.addEventListener('keydown', esc);
+        (host?.root || document.body).append(d); d.classList.toggle('docked', !!host); opener.classList.add('chat-on'); if (!host) document.addEventListener('keydown', esc);
+        /** Der Benutzer der Sitzung im Bild. Der Agent nennt ihn mal mit, mal ohne Domäne. */
+        const plain = a => (a || '').split('\\').at(-1).toLowerCase();
+        const facing = () => host?.seen() && people.find(p => plain(p.account) === plain(host.seen()));
         const same = (a, b) => a.account.toLowerCase() === b.account.toLowerCase();
         function choose(p, write) {
             pick = p; finish(null);
@@ -351,11 +355,11 @@
             title.textContent = `Chat · ${r.hostname}`;
             people = r.people; fileMb = r.fileMb;
             const now = pick && people.find(p => same(p, pick));
-            sub.textContent = !r.online ? 'Gerät offline. Deine Nachricht kommt an, sobald es wieder da ist.' : r.problem || (now || people[0] ? ((p) => `${p.name} (${p.account}) ist ${States[p.state] || 'gerade nicht angemeldet'}`)(now || people[0]) : 'Es ist niemand angemeldet.');
+            sub.textContent = !r.online ? 'Gerät offline. Deine Nachricht kommt an, sobald es wieder da ist.' : r.problem || (now || facing() || people[0] ? ((p) => `${p.name} (${p.account}) ist ${States[p.state] || 'gerade nicht angemeldet'}`)(now || facing() || people[0]) : 'Es ist niemand angemeldet.');
             if (r.off) {
                 conv.root.hidden = false; who.hidden = true;
                 if (pick) return;
-                const link = el('a', null, 'Einstellungen › Chat'); link.href = '/settings/chat';
+                const link = el('a', null, 'Einstellungen › Chat'); link.href = '/settings/chat'; if (host) link.target = '_blank';
                 const text = r.off === 'off' ? ['Der Chat ist für dieses Gerät ausgeschaltet.', ...(r.canSettings ? [' Einschalten: ', link] : [])] : [r.off];
                 if (people[0]?.chat) { choose(people[0], false); return; }
                 pick = { account: '' };
@@ -374,7 +378,7 @@
             who.hidden = people.length < 1;
             conv.root.hidden = !people.length;
             if (!people.length) { sub.textContent = r.problem || 'Es ist niemand angemeldet, und hier hat noch niemand gechattet.'; return; }
-            if (!now) { choose(people[0], r.canWrite); select.value = people[0].account; conv.focus(); }
+            if (!now) { const p = facing() || people[0]; choose(p, r.canWrite); select.value = p.account; conv.focus(); }
             // Hat der Benutzer inzwischen selbst geschrieben, gibt es jetzt eine Unterhaltung.
             else if (now.chat && !conv.id) choose(now, r.canWrite);
             select.onchange = () => { choose(people.find(p => p.account === select.value), r.canWrite); load(); conv.focus(); };
@@ -382,7 +386,37 @@
         timer = every(10000, load);
         // Schreibt jemand am Gerät als Erster, entsteht die Unterhaltung gerade erst.
         const forget = live.on(m => m.device === device && !m.typing && !(people.length && people.some(p => p.chat === m.chat)) && timer.now());
-        return { close };
+        /** Im Bild ist jetzt eine andere Sitzung. */
+        const follow = () => { const p = facing(); if (!p || pick && same(p, pick)) return; select.value = p.account; select.onchange?.(); };
+        return { close, follow };
+    }
+
+    // ---- Leiste in der Fernwartung ----
+    // Sie steht neben dem Bild. Was man hier tippt, geht nicht ans Gerät: Dessen Tasten nimmt nur das Bild an.
+    const remote = document.querySelector('[data-chat-remote]');
+    if (remote) {
+        const device = remote.dataset.chatRemote, main = document.querySelector('.remote-main'), count = remote.querySelector('b'), hint = document.querySelector('[data-remote-chat-hint]');
+        let side = null, user = '';
+        const toggle = () => {
+            if (side) { side.close(); return; }
+            side = drawer(device, remote, { root: main, seen: () => user, closed() { side = null; document.querySelector('[data-remote-canvas]').focus({ preventScroll: true }); fresh.now(); } });
+            remote.setAttribute('aria-expanded', 'true'); hint.hidden = true;
+        };
+        const fresh = every(20000, async () => {
+            try {
+                const { unread } = await get('/count?device=' + device);
+                count.hidden = !unread; count.textContent = unread > 99 ? '99+' : unread;
+                remote.setAttribute('aria-label', unread ? `Chat, ${unread} ungelesen` : 'Chat');
+                remote.setAttribute('aria-expanded', side ? 'true' : 'false');
+                hint.hidden = !unread || !!side;
+                hint.lastChild.textContent = unread === 1 ? 'Neue Nachricht' : `${unread} neue Nachrichten`;
+            } catch { }
+        }, 60000);
+        remote.addEventListener('click', toggle);
+        hint.addEventListener('click', toggle);
+        live.on(m => m.device === device && !m.typing && fresh.now());
+        // remote.js meldet, wessen Sitzung im Bild ist.
+        document.addEventListener('bastion:remote-user', e => { user = e.detail || ''; side?.follow(); });
     }
 
     // ---- Seite „Chat“ ----

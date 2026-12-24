@@ -16,8 +16,11 @@ public static class DeviceViews
     public const int MaxNameLength = 80;
     public const int MaxStateBytes = 8 * 1024;
 
-    public sealed record View(string Name, JsonElement State, string Scope);
-    public sealed record ChangeRequest(string? Op, string? Name, JsonElement? State, string? Scope, List<View>? Import);
+    /// <param name="Color">„#rrggbb“ oder null (ab 0.75.0).</param>
+    public sealed record View(string Name, JsonElement State, string Scope, string? Color = null);
+    /// <param name="Op">save, edit, delete, in der Geräteliste auch import.</param>
+    /// <param name="NewName">Neuer Name bei „edit“.</param>
+    public sealed record ChangeRequest(string? Op, string? Name, JsonElement? State, string? Scope, List<View>? Import, string? Color = null, string? NewName = null);
 
     public static List<View> Parse(string? json)
     {
@@ -38,6 +41,27 @@ public static class DeviceViews
         var sc = (scope ?? "").Trim();
         if (sc.Length > 64 || sc.Any(char.IsControl)) sc = "";
         return new View(n, s.Clone(), sc);
+    }
+
+    private static bool Same(string a, string? b) => string.Equals(a, (b ?? "").Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Speichern (neu oder überschreiben), umbenennen und färben, löschen: für alle Listen gleich (ab 0.75.0).</summary>
+    /// <param name="scope">Fester Bereich der Seite, null = der aus der Anfrage.</param>
+    /// <returns>null, wenn die Anfrage nichts taugt.</returns>
+    public static List<View>? Change(List<View> list, ChangeRequest req, string? scope = null)
+    {
+        if (req.Op == "delete") return Delete(list, req.Name);
+        if (Customers.TagStore.CleanColor(req.Color) is not { } color) return null;
+        if (req.Op == "save" && Clean(req.Name, req.State, scope ?? req.Scope) is { } view)
+            // Beim Überschreiben des Filters bleibt die Farbe, wie sie ist.
+            return Save(list, view with { Color = req.Color is null ? list.FirstOrDefault(v => Same(v.Name, view.Name))?.Color : color.Length > 0 ? color : null });
+        if (req.Op == "edit" && list.FindIndex(v => Same(v.Name, req.Name)) is >= 0 and var at && Clean(req.NewName, list[at].State, list[at].Scope) is { } renamed)
+        {
+            // Ein Name, den schon eine andere Vorlage hat, würde sie verschlucken.
+            if (list.Where((_, i) => i != at).Any(v => Same(v.Name, renamed.Name))) return null;
+            return [.. list.Select((v, i) => i == at ? renamed with { Color = color.Length > 0 ? color : null } : v)];
+        }
+        return null;
     }
 
     /// <summary>Speichert oder ersetzt eine Vorlage gleichen Namens (Groß-/Kleinschreibung egal); neue kommen ans Ende.</summary>
@@ -71,7 +95,7 @@ public static class DeviceViews
         TableLayouts.MapHiddenFiles(app);
         Customers.TagEndpoints.Map(app);
 
-        // save, delete; „import“ übernimmt einmalig die alten Vorlagen aus dem Browser, wenn das Profil noch keine hat.
+        // „import“ übernimmt einmalig die alten Vorlagen aus dem Browser, wenn das Profil noch keine hat.
         app.MapPost("/api/me/device-views", async (ChangeRequest req, HttpContext http, IAntiforgery antiforgery, UserAccess users, BastionDbContext db, CancellationToken ct) =>
         {
             try { await antiforgery.ValidateRequestAsync(http); }
@@ -82,28 +106,20 @@ public static class DeviceViews
             var user = await db.Users.FirstOrDefaultAsync(u => u.Id == uid, ct);
             if (user is null) return Results.Unauthorized();
             var list = Parse(user.DeviceViewsJson);
-            switch (req.Op)
+            if (req.Op == "import")
             {
-                case "save" when Clean(req.Name, req.State, req.Scope) is { } view:
-                    list = Save(list, view);
-                    break;
-                case "delete":
-                    list = Delete(list, req.Name);
-                    break;
-                case "import":
-                    if (list.Count == 0 && req.Import is { Count: > 0 } import)
-                        foreach (var v in import.Take(MaxViews))
-                            if (Clean(v.Name, v.State, v.Scope) is { } ok) list = Save(list, ok);
-                    break;
-                default:
-                    return Results.BadRequest();
+                if (list.Count == 0 && req.Import is { Count: > 0 } import)
+                    foreach (var v in import.Take(MaxViews))
+                        if (Clean(v.Name, v.State, v.Scope) is { } ok) list = Save(list, ok);
             }
+            else if (Change(list, req) is { } next) list = next;
+            else return Results.BadRequest();
             user.DeviceViewsJson = Serialize(list);
             await db.SaveChangesAsync(ct);
             return Results.Json(list, Texts.Web);
         }).RequireAuthorization();
 
-        // Vorlagen des Activity Feeds und der Benutzerliste (ab 0.46.0): save, delete.
+        // Vorlagen des Activity Feeds und der Benutzerliste (ab 0.46.0).
         MapViews(app, "/api/me/audit-views", Permissions.AuditView, u => u.AuditViewsJson, (u, json) => u.AuditViewsJson = json);
         MapViews(app, "/api/me/work-views", Permissions.AuditView, u => u.WorkViewsJson, (u, json) => u.WorkViewsJson = json);
         MapViews(app, "/api/me/user-views", Permissions.UsersView, u => u.UserViewsJson, (u, json) => u.UserViewsJson = json);
@@ -119,10 +135,7 @@ public static class DeviceViews
             if (!(await users.GetAsync(ct)).HasGlobal(permission)) return Results.Forbid();
             var user = await db.Users.FirstOrDefaultAsync(u => u.Id == uid, ct);
             if (user is null) return Results.Unauthorized();
-            var list = Parse(get(user));
-            if (req.Op == "save" && Clean(req.Name, req.State, req.Scope) is { } view) list = Save(list, view);
-            else if (req.Op == "delete") list = Delete(list, req.Name);
-            else return Results.BadRequest();
+            if (Change(Parse(get(user)), req) is not { } list) return Results.BadRequest();
             set(user, Serialize(list));
             await db.SaveChangesAsync(ct);
             return Results.Json(list, Texts.Web);

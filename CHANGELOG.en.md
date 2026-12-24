@@ -3,6 +3,20 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.75.0] - 2026-12-24
+
+Agent version: 0.80.0, Bastion Connect: 1.17.0 (both unchanged). **After the update, the new permission “Maintenance and backup” is only included in full access.** Bastion needs the Docker socket to install updates itself. `docker-compose.yml` contains the two places for it, commented out and with a note. Everything else works without it.
+
+### Added
+- **Back up and restore Bastion**: one file with the database, settings, keys and all uploaded files, encrypted with your password. You can restore it in the settings or, on a fresh server, right in the initial setup. Bastion checks the file first and shows what it contains and which devices were only added later. If something goes wrong, everything stays as it was. `docker-compose.yml`, `.env` and the `certs` folder are not included.
+- **Settings → “Maintenance”**:
+  - Create, download, restore and delete backups.
+  - Search for updates: Bastion, agent, Bastion Connect, PostgreSQL, RustDesk, extensions, vulnerability and location data.
+  - Install an update of Bastion. Bastion backs itself up first. If the new version does not start, the old one comes back on its own, including its database. An image you built yourself is only replaced after you confirm it.
+  - Restart Bastion.
+- **Chat during remote control**: the “Chat” button opens the conversation to the right of the screen, also in full screen, with a counter for new messages. With several users, the one whose session you see is selected.
+- **Filter templates** can be overwritten with the current filter (with “Undo”), renamed and colored. The button shows the selected template and whether the filter differs from it. This applies to devices, users, inventory and the Activity Feed.
+
 ## [0.74.0] - 2026-12-24
 
 Agent version: 0.80.0, Bastion Connect: 1.17.0 (unchanged). Bastion extends the database on first start. The agent log on the server, Defender exclusions, details per backup run and the space warnings of Veeam Agent need agent 0.80.0. **After the update, the new permissions “Change Defender exclusions” and “Change Veeam space warnings” are only included in full access.**

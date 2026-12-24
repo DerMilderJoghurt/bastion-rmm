@@ -261,6 +261,14 @@ public static class AuditActions
         ["settings.rustdeskupdates"] = "RustDesk-Updates geändert",
         ["settings.rustdesk"] = "RustDesk-Einstellungen geändert",
         ["customer.rustdesk"] = "RustDesk-Einstellungen des Kunden geändert",
+        ["system.backup"] = "Sicherung von Bastion erstellt",
+        ["system.backup.download"] = "Sicherung von Bastion heruntergeladen",
+        ["system.backup.delete"] = "Sicherung von Bastion gelöscht",
+        ["system.restore"] = "Sicherung von Bastion eingespielt",
+        ["system.rollback"] = "Nach misslungenem Update zurückgesetzt",
+        ["system.restart"] = "Bastion neu gestartet",
+        ["system.update"] = "Update von Bastion gestartet",
+        ["system.check"] = "Nach Updates gesucht",
         ["settings.mibs"] = "SNMP-MIBs geändert",
         ["settings.background"] = "Tool-Updates im Hintergrundmodus geändert",
         ["settings.remote"] = "Fernwartungs-Einstellungen geändert",
@@ -396,7 +404,7 @@ public static class AuditActions
         "install" => "token",
         "netdevice" => "network",
         "access" => "page",
-        "settings" or "agentversion" or "extension" or "packages" => "settings",
+        "system" or "settings" or "agentversion" or "extension" or "packages" => "settings",
         _ => "device",
     };
 

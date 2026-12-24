@@ -12,11 +12,11 @@ public static partial class DemoGuard
     private const long MaxBody = 2 * 1024 * 1024;
 
     /// <summary>Wege für Agents, Verbindungen und Downloads. In der Demo gibt es keine Gegenstelle.</summary>
-    private static readonly string[] Closed = ["/api/agent", "/hubs", "/relay", "/tunnel", "/connect", "/api/connect", "/download", "/install/", "/uninstall/", "/setup"];
+    private static readonly string[] Closed = ["/api/agent", "/hubs", "/relay", "/tunnel", "/connect", "/api/connect", "/download", "/install/", "/uninstall/", "/setup", "/api/setup", "/api/maintenance/backups/"];
 
     /// <summary>Hier darf man alles ansehen, aber nichts speichern.</summary>
     private static readonly string[] ReadOnly =
-        ["/users", "/settings/roles", "/settings/branding", "/settings/extensions", "/settings/package-sources", "/settings/agent-version", "/settings/mibs", "/settings/language", "/settings/signin", "/settings/general", "/api/chat/file", "/account"];
+        ["/users", "/settings/roles", "/settings/branding", "/settings/extensions", "/settings/package-sources", "/settings/agent-version", "/settings/mibs", "/settings/language", "/settings/signin", "/settings/general", "/api/chat/file", "/api/maintenance", "/account"];
 
     [GeneratedRegex(@"^/devices/[0-9a-f-]{36}/(remote|shell|console|files|background|tunnel)/?$", RegexOptions.IgnoreCase)]
     private static partial Regex LivePage();

@@ -86,6 +86,12 @@
             </button>
         }
         <partial name="_RemoteSettings" model="control" />
+        @if (Model.CanChat)
+        {
+            <button type="button" class="icon-button chat-top" data-chat-remote="@Model.Device.Id" data-tip="Chat mit dem Benutzer" aria-label="Chat" aria-expanded="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5" /></svg><b hidden></b>
+            </button>
+        }
         @if (Model.CanFiles)
         {
             <button type="button" class="icon-button" data-remote-files-toggle data-tip="Dateien übertragen" aria-label="Dateien übertragen">
@@ -105,6 +111,7 @@
         <canvas tabindex="0" data-remote-canvas width="0" height="0" aria-label="Bildschirm des Geräts"></canvas>
         <div class="remote-overlay" data-remote-overlay>Warte auf das Gerät …</div>
         <div class="remote-toast" data-remote-toast hidden></div>
+        @if (Model.CanChat) { <button type="button" class="remote-chat-hint" data-remote-chat-hint hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5" /></svg><span></span></button> }
         @if (Model.CanEditFiles)
         {
             <div class="remote-dropzone" data-remote-dropzone hidden>Dateien ablegen, um sie auf das Gerät zu kopieren<small data-remote-drop-target></small></div>
@@ -186,4 +193,5 @@
 
 <script src="~/js/remote-files.js" asp-append-version="true"></script>
 <script src="~/js/remote-keys.js" asp-append-version="true"></script>
+@if (Model.CanChat) { <script src="~/js/chat.js" asp-append-version="true"></script> }
 <script src="~/js/remote.js" asp-append-version="true"></script>

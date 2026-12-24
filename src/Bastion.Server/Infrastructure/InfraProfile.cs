@@ -12,13 +12,7 @@ public static class InfraProfile
 {
     /// <summary>Gleiche Namen in verschiedenen Bereichen sind verschiedene Vorlagen; der Bereich steht in <see cref="DeviceViews.View.Scope"/>.</summary>
     internal static List<DeviceViews.View>? Change(List<DeviceViews.View> all, string section, DeviceViews.ChangeRequest req)
-    {
-        var mine = Of(all, section);
-        if (req.Op == "save" && DeviceViews.Clean(req.Name, req.State, section) is { } view) mine = DeviceViews.Save(mine, view);
-        else if (req.Op == "delete") mine = DeviceViews.Delete(mine, req.Name);
-        else return null;
-        return [.. all.Where(v => v.Scope != section), .. mine];
-    }
+        => DeviceViews.Change(Of(all, section), req, section) is { } mine ? [.. all.Where(v => v.Scope != section), .. mine] : null;
 
     public static List<DeviceViews.View> Of(List<DeviceViews.View> all, string section) => all.Where(v => v.Scope == section).ToList();
 

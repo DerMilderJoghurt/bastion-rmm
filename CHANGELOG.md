@@ -3,6 +3,20 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.75.0] - 2026-12-24
+
+Agent-Version: 0.80.0, Bastion Connect: 1.17.0 (beide unverändert). **Das neue Recht „Wartung und Sicherung“ ist nach dem Update nur im Vollzugriff enthalten.** Damit Bastion Updates selbst installieren kann, braucht es den Docker-Socket. In der `docker-compose.yml` stehen die zwei Stellen dafür, auskommentiert und mit Hinweis. Ohne ihn geht alles andere trotzdem.
+
+### Neu
+- **Bastion sichern und wiederherstellen**: eine Datei mit Datenbank, Einstellungen, Schlüsseln und allen hochgeladenen Dateien, mit deinem Kennwort verschlüsselt. Einspielen geht in den Einstellungen oder auf einem frischen Server gleich in der Ersteinrichtung. Vorher prüft Bastion die Datei und zeigt, was sie enthält und welche Geräte erst danach dazukamen. Geht etwas schief, bleibt alles, wie es war. Nicht enthalten sind `docker-compose.yml`, `.env` und der Ordner `certs`.
+- **Einstellungen → „Wartung“**:
+  - Sicherungen erstellen, herunterladen, einspielen und löschen.
+  - Nach Updates suchen: Bastion, Agent, Bastion Connect, PostgreSQL, RustDesk, Erweiterungen, Schwachstellen- und Standortdaten.
+  - Ein Update von Bastion installieren. Vorher sichert sich Bastion selbst. Startet die neue Version nicht, kommt die alte mit ihrer Datenbank von selbst zurück. Ein selbst gebautes Image ersetzt es nur nach einer Bestätigung.
+  - Bastion neu starten.
+- **Chat in der Fernwartung**: Der Knopf „Chat“ klappt die Unterhaltung rechts neben dem Bild auf, auch im Vollbild, mit Zähler für neue Nachrichten. Bei mehreren Benutzern ist der gewählt, dessen Sitzung du siehst.
+- **Filtervorlagen** lassen sich mit dem aktuellen Filter überschreiben (mit „Rückgängig“), umbenennen und einfärben. Der Knopf zeigt die gewählte Vorlage und ob der Filter davon abweicht. Das gilt für Geräteliste, Benutzer, Inventar und Activity Feed.
+
 ## [0.74.0] - 2026-12-24
 
 Agent-Version: 0.80.0, Bastion Connect: 1.17.0 (unverändert). Beim ersten Start erweitert Bastion die Datenbank. Das Agent-Log auf dem Server, die Defender-Ausnahmen, die Einzelheiten je Sicherungslauf und die Platzwarnungen des Veeam Agent brauchen Agent 0.80.0. **Die neuen Rechte „Defender-Ausnahmen ändern“ und „Veeam-Platzwarnungen ändern“ sind nach dem Update nur im Vollzugriff enthalten.**

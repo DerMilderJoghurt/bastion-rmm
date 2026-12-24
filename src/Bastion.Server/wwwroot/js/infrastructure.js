@@ -128,7 +128,8 @@
     // Aus der Suche über das ganze Inventar: nur nach diesem Wort suchen, ohne die gemerkten Filter.
     const asked = new URLSearchParams(location.search).get('q');
     if (asked) take({ f: { q: asked.slice(0, 200) } });
-    const save = () => { try { localStorage.setItem(StateKey, JSON.stringify(state)); } catch { } };
+    let views = null;
+    const save = () => { views?.sync(); try { localStorage.setItem(StateKey, JSON.stringify(state)); } catch { } };
     const fields = [...root.querySelectorAll('[data-f]')];
     function fillForm() {
         for (const i of fields) {
@@ -569,7 +570,7 @@
     $('[data-inf-reset]').addEventListener('click', () => apply(null));
     $('[data-inf-refresh]').addEventListener('click', () => load());
     const menu = $('[data-inf-views]');
-    window.bastionViews({ menu, listEl: menu.querySelector('[data-inf-views-list]'), list: JSON.parse($('#inf-views').textContent || '[]'), url: '/api/me/infrastructure-views/' + section, token, state: () => state, apply });
+    views = window.bastionViews({ menu, listEl: menu.querySelector('[data-inf-views-list]'), list: JSON.parse($('#inf-views').textContent || '[]'), url: '/api/me/infrastructure-views/' + section, token, kept: true, scope: () => section, state: () => state, full: s => Object.assign(Default(), upgrade(s)), apply });
 
     // ---- Export ----
     $('[data-inf-export]').addEventListener('click', async () => {

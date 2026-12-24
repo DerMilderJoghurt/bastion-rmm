@@ -10,8 +10,9 @@
     let params = new URLSearchParams(location.search);
     const combos = [...form.querySelectorAll('select')].map(s => window.bastionCombo(s));
 
-    let running = 0;
+    let running = 0, views = null;
     async function load({ push = true, quiet = false } = {}) {
+        views?.sync();
         const mine = ++running;
         const query = params.toString();
         if (push) history.replaceState(null, '', location.pathname + (query ? '?' + query : ''));
@@ -91,10 +92,12 @@
     filters();
 
     const menu = document.querySelector('[data-audit-views]');
-    window.bastionViews({
+    views = window.bastionViews({
         menu, listEl: menu.querySelector('[data-audit-views-list]'), list: JSON.parse(document.getElementById('audit-views').textContent || '[]'),
         url: form.dataset.views, token: form.querySelector('input[name="__RequestVerificationToken"]').value,
         state: () => { const q = new URLSearchParams(params); q.delete('p'); return { query: q.toString() }; },
+        // Die Reihenfolge in der Adresse hängt davon ab, was man zuerst eingestellt hat.
+        full: s => { const q = new URLSearchParams(String(s?.query || '')); q.delete('p'); q.sort(); return { query: q.toString() }; },
         apply: s => {
             const q = new URLSearchParams(String(s?.query || ''));
             params = new URLSearchParams([...q].filter(([k]) => Fields.includes(k) || Multi.includes(k) || ['sort', 'dir', 'per'].includes(k)));

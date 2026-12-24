@@ -99,8 +99,8 @@
         const key = decodeURIComponent(m[1]), main = document.querySelector('.admin-main') || document;
         const usable = e => e.type !== 'hidden' && !e.closest('dialog');
         const field = [...main.querySelectorAll('[name]')].find(e => e.getAttribute('name') === key && usable(e));
-        const head = field ? null : [...main.querySelectorAll('h2, h3')].find(e => e.textContent.trim().startsWith(key) && usable(e));
-        const spot = field ? field.closest('.ui-switch, .field, .ui-area, label') || field : head?.closest('.panel, .card, section') || head;
+        const head = field ? null : [...main.querySelectorAll('h1, h2, h3')].find(e => e.textContent.trim().startsWith(key) && usable(e));
+        const spot = field ? field.closest('.ui-switch, .field, .ui-area, label') || field : head?.closest('.panel, .card, section, .page-head') || head;
         if (!spot) return;
         for (let d = spot.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
         spot.scrollIntoView({ block: 'center' });

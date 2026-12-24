@@ -399,6 +399,8 @@
         const sessions = list.sessions || [];
         const sel = set('session');
         const current = list.current ?? null;
+        // Der Chat daneben gehört zu dem, dessen Bildschirm man sieht.
+        document.dispatchEvent(new CustomEvent('bastion:remote-user', { detail: sessions.find(s => current === null ? s.console : s.id === current)?.user }));
         sel.replaceChildren(
             option('console', 'Aktive Konsole (Standard)', current === null),
             ...sessions.map(s => option(s.id, `${s.name}${s.user ? ` – ${s.user}` : ''} (${s.state}${s.console ? ', Konsole' : ''})`, current === s.id)));
@@ -771,7 +773,8 @@
     // ---- Leiste ----
     $('[data-remote-fullscreen]').addEventListener('click', async () => {
         if (document.fullscreenElement) { await document.exitFullscreen(); return; }
-        await stage.requestFullscreen();
+        // Mit dem ganzen Bereich, damit der Chat daneben sichtbar bleibt.
+        await stage.parentElement.requestFullscreen();
         // Im Vollbild lassen sich Tasten wie Esc oder Alt+Tab (soweit der Browser es erlaubt) mitnehmen.
         // Das darf nur die oberste Seite, im Overlay also die Seite darunter.
         try { await window.top.navigator.keyboard?.lock?.(); } catch { }

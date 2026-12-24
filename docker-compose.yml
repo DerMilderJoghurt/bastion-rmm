@@ -54,6 +54,12 @@ services:
     volumes:
       - ./certs:/certs:ro
       - server-data:/data
+      # Für „Update installieren“ unter Einstellungen, Wartung. Die nächste Zeile und unten group_add einkommentieren.
+      # Wer den Socket benutzen darf, hat praktisch root-Rechte auf dem ganzen Server. Ohne ihn geht alles andere trotzdem.
+      # - /var/run/docker.sock:/var/run/docker.sock
+    # Gruppe, der der Docker-Socket gehört. Ihre Nummer zeigt: stat -c %g /var/run/docker.sock
+    # group_add:
+    #   - "999"
     ports:
       - "${BASTION_HTTPS_PORT:-443}:8443"
       - "${BASTION_HTTP_PORT:-80}:8080"

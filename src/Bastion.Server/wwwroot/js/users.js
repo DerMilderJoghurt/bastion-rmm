@@ -90,7 +90,9 @@
         for (const n of set) { const last = out[out.length - 1] || 0; if (n - last === 2) out.push(n - 1); else if (n - last > 2) out.push(0); out.push(n); }
         return out;
     }
+    let views = null;
     function render() {
+        views?.sync();
         const list = filtered(), size = Number(per.value), pages = Math.max(1, Math.ceil(list.length / size));
         page = Math.min(Math.max(1, page), pages);
         const from = (page - 1) * size, part = list.slice(from, from + size);
@@ -179,10 +181,9 @@
         a.download = `benutzer-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     });
-    const views = $('[data-users-views]');
-    window.bastionViews({
-        menu: views, listEl: $('[data-users-views-list]'), list: read('users-views'), url: '/api/me/user-views', token,
-        state: () => state,
+    views = window.bastionViews({
+        menu: $('[data-users-views]'), listEl: $('[data-users-views-list]'), list: read('users-views'), url: '/api/me/user-views', token,
+        state: () => state, full: s => Object.assign(Default(), s),
         apply: s => {
             state = Default();
             if (typeof s?.q === 'string') state.q = s.q;

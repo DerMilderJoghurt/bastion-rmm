@@ -29,7 +29,7 @@ docker compose up -d --build     # baut Server, Agents und Bastion Connect aus d
 
 Danach `https://<dein-server>/` öffnen und mit dem Administrator aus der `.env` anmelden. Kunden und Standort anlegen, dann unter **Agent installieren** den Befehl für das erste Gerät kopieren. Mehr unter [Server betreiben](#server-betreiben-docker).
 
-**Aktualisieren:** `git pull && docker compose up -d --build`. Vorher die Datenbank sichern: `docker compose exec db pg_dump -U bastion bastion > sicherung.sql`. Die Sicherung enthält auch die Schlüssel zu gespeicherten Passwörtern, also gut wegschließen.
+**Aktualisieren:** unter Einstellungen → „Wartung“ zuerst eine Sicherung erstellen und herunterladen, dann `git pull && docker compose up -d --build`. Mit dem fertigen Image von GitHub geht es auf Wunsch auch per Knopf, siehe [Wartung und Sicherung](#wartung-und-sicherung).
 
 **Neue Agents** kommen ohne neues Image, siehe [Agent-Versionen](#agent-versionen).
 
@@ -273,15 +273,34 @@ Der Schlüssel liegt außerhalb der Datenbank in `/data/keys/admin-passwords.key
 
 Unterhaltungen gehören zu Gerät und Benutzer (`Chat/`, im Agent `Interface/ChatRooms.cs`). Die Nachrichten liegen auf dem Server, am Gerät nur im Arbeitsspeicher. Wer am Gerät fragt, sagt dem Agent das Betriebssystem, nicht das Fenster. Fenster und Meldung zeigt Bastion Connect ab 1.11.0 (`chat.go`).
 
+In der Fernwartung klappt **Chat** die Unterhaltung rechts neben dem Bild auf, auch im Vollbild (ab 0.75.0). Bei mehreren Benutzern gilt der, dessen Sitzung zu sehen ist. Was man dort tippt, geht nicht ans Gerät.
+
 Dateien und „schreibt gerade“ gibt es ab Agent 0.75.0 und Bastion Connect 1.12.0. Dateien liegen im Datenordner des Servers (`Chat/ChatStore.cs`) und werden mit den Nachrichten gelöscht. Offene Seiten erfahren über einen Ereignis-Strom (`/api/chat/events`), dass es etwas Neues gibt. Ein Reverse Proxy darf ihn nicht puffern, Caddy macht das von sich aus richtig. Ohne den Strom fragt die Seite in kurzen Abständen nach.
 
 ### Suche
 
 Strg+K fragt `/api/search` (`Search/SearchEndpoint.cs`) und liefert nur, was der Benutzer sehen darf. Einzelne Einstellungen stehen in `Search/SettingsIndex.cs`. Eine neue Einstellung ist dort eine Zeile, ein Test prüft, dass es das Ziel auf der Seite gibt.
 
+### Filtervorlagen
+
+Jeder Benutzer speichert Filter der Geräteliste, der Benutzerliste, des Inventars und des Activity Feeds als Vorlagen (`wwwroot/js/views.js`, `Recent/DeviceViews.cs`). Der Knopf zeigt die gewählte Vorlage und ob der Filter davon abweicht. Vorlagen lassen sich überschreiben, umbenennen, einfärben und löschen.
+
 ### Daten und Aufbewahrung
 
 Fristen der Verläufe stehen in `Agents/LogRetention.cs`, ein neuer Bereich ist dort ein Eintrag. Die Größen kommen aus PostgreSQL und dem Datenordner des Servers (`Data/StorageReport.cs`), Bastion braucht dafür keinen Zugriff auf Docker.
+
+### Wartung und Sicherung
+
+Einstellungen → „Wartung“, mit dem Recht „Wartung und Sicherung“ (`Upkeep/`). Es ist nur im Vollzugriff enthalten, denn eine Sicherung enthält alles.
+
+- **Sicherung**: eine Datei mit der ganzen Datenbank und allem, was im Volume `server-data` liegt. Dazu gehören Einstellungen, Benutzer, Schlüssel, Verläufe, Agent-Pakete, Erweiterungen, Sprachen und Chat-Dateien. Die Datei ist mit einem Kennwort verschlüsselt (AES-256-GCM, PBKDF2). Ohne das Kennwort lässt sie sich nicht öffnen. Bastion liest jede Sicherung nach dem Erstellen einmal ganz zurück. Sie liegt zuerst auf dem Server, deshalb danach herunterladen und woanders aufheben.
+- **Nicht enthalten** sind die Dateien neben dem Container: `docker-compose.yml`, `.env` und der Ordner `certs`.
+- **Einspielen** geht dort oder auf einem frischen Server gleich in der Ersteinrichtung. Bastion prüft die Datei zuerst, startet dann neu und ersetzt Datenbank und Dateien. Geht dabei etwas schief, bleibt alles, wie es war. Eine Sicherung passt in dieselbe oder eine neuere Version von Bastion. Danach melden sich alle neu an, vorgemerkte Aufträge an Geräte sind zurückgenommen. Agents finden den Server von selbst wieder, solange er unter derselben Adresse erreichbar ist. Geräte, die erst nach der Sicherung dazukamen, zeigt Bastion vorher an. Sie brauchen den Agent neu.
+- **Neustart**: Der Server beendet sich, Docker startet ihn wieder.
+- **Updates suchen**: Bastion fragt bei Klick nach neuen Versionen von Bastion, Agent, PostgreSQL, RustDesk, Erweiterungen, Schwachstellen- und Standortdaten.
+- **Update installieren**: braucht den Docker-Socket. In der `docker-compose.yml` beim Dienst `server` stehen dafür zwei auskommentierte Stellen, der Socket unter `volumes` und die Gruppe unter `group_add`. Ihre Nummer zeigt `stat -c %g /var/run/docker.sock`. **Wer den Socket benutzen darf, hat praktisch root-Rechte auf dem ganzen Server.** Ohne ihn zeigt Bastion die Befehle zum Aktualisieren an.
+
+So läuft ein Update: Bastion sichert sich, lädt das Image von GitHub und startet daraus kurz einen Container, der den alten gegen einen gleichen mit dem neuen Image tauscht und danach verschwindet. Netze, feste Adressen, Volumes und Labels bleiben. Startet die neue Version nicht, kommt die alte zurück, wenn nötig mit ihrer Datenbank aus der Sicherung. Ein selbst gebautes Image ersetzt Bastion nur nach einer Bestätigung. PostgreSQL aktualisiert Bastion nicht selbst.
 
 ### BitLocker
 

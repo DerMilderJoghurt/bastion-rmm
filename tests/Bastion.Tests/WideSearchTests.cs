@@ -26,7 +26,7 @@ public class WideSearchTests
         // „#…“ öffnet auf seiner Seite einen Dialog, dann muss ein Skript die Sprungmarke kennen.
         var scripts = string.Concat(Directory.EnumerateFiles(Path.Combine(root, "src", "Bastion.Server", "wwwroot", "js"), "*.js").Select(File.ReadAllText));
         var missing = Index.All.Where(s => s.Control.StartsWith('#') ? !scripts.Contains($"'{s.Control}'", StringComparison.Ordinal) : pages[s.Path.Split('?')[0]].FirstOrDefault() is not { } page
-            || !page.Contains($"name=\"{(s.Control.StartsWith("days[", StringComparison.Ordinal) ? "days[@a.Key]" : s.Control)}\"", StringComparison.Ordinal) && !Regex.IsMatch(page, $@"<h[23][^>]*>\s*{Regex.Escape(s.Control)}")).Select(s => $"{s.Path} {s.Control}").ToList();
+            || !page.Contains($"name=\"{(s.Control.StartsWith("days[", StringComparison.Ordinal) ? "days[@a.Key]" : s.Control)}\"", StringComparison.Ordinal) && !Regex.IsMatch(page, $@"<h[123][^>]*>\s*{Regex.Escape(s.Control)}")).Select(s => $"{s.Path} {s.Control}").ToList();
         // Die Schalter der erlaubten Funktionen entstehen in _RemoteRule.cshtml aus einer Liste, „name="fn.@key"“.
         missing.RemoveAll(m => m.StartsWith("/settings/remote fn.", StringComparison.Ordinal) && Bastion.Server.Remote.RemoteFunctions.IsKnown(m["/settings/remote fn.".Length..]) && pages["/settings/remote"].First().Contains("name=\"fn.@key\"", StringComparison.Ordinal));
         missing.RemoveAll(m => m.Split(' ') is ["/settings/remote", var name] && pages["/settings/remote"].First().Contains($"await Extra(\"{name}\"", StringComparison.Ordinal));

@@ -53,8 +53,8 @@
         <button type="button" class="icon-button" data-dev-refresh aria-label="Aktualisieren" data-tip="Aktualisieren (geschieht alle 15 Sekunden von selbst)">@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"))</button>
         @if (Model.Can["edit"]) { <button type="button" class="button secondary" data-network-device="@Model.NetworkDefaults" data-tip="Netzwerkgerät hinzufügen">@Html.Raw(Ico("M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4")) Netzwerkgerät</button> }
         <details class="menu" data-dev-views>
-            <summary class="button secondary">@Html.Raw(Ico("M6 3h12v18l-6-4-6 4z")) Vorlagen <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
-            <div class="menu-list right" data-dev-views-list></div>
+            <summary class="button secondary">@Html.Raw(Ico("M6 3h12v18l-6-4-6 4z")) <span data-views-name>Vorlagen</span> <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
+            <div class="menu-list right views-menu" data-dev-views-list></div>
         </details>
         <details class="menu" data-dev-more>
             <summary class="icon-button" aria-label="Weitere Aktionen" data-tip="Spalten und Export">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
@@ -188,4 +188,5 @@
 @if (Model.Can["message"]) { <partial name="_NoticeDialog" model="Bastion.Server.Notices.NoticeDialog.ForList()" /> }
 @Html.AntiForgeryToken()
 <script src="~/js/fieldtools.js" asp-append-version="true"></script>
+<script src="~/js/views.js" asp-append-version="true"></script>
 <script src="~/js/devices.js" asp-append-version="true"></script>

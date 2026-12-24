@@ -158,6 +158,10 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Reihenfolge der Agent-Updates", "Reihenfolge", "Testgeräte Wartezeit Stufen", null),
             ("Paketquelle für Agent-Updates", "Paketquelle", "GitHub Repository", null));
         Page("Erweiterungen", "/settings/extensions", Permissions.AgentsRelease, ("Erweiterungen von GitHub holen", "Von GitHub holen", "Addon Repository hochladen", null));
+        Page("Wartung", "/settings/maintenance", Permissions.SystemMaintain,
+            ("Bastion sichern", "Sicherungen von Bastion", "Backup Datensicherung erstellen herunterladen einspielen wiederherstellen Umzug", null),
+            ("Bastion aktualisieren", "Updates", "Update neue Version suchen installieren Docker Container Image PostgreSQL", null),
+            ("Bastion neu starten", "Wartung", "Neustart Container Server", null));
         Page("Paketquellen", "/settings/package-sources", Permissions.AgentsRelease, ("Reihenfolge der Paketquellen", "Reihenfolge", "Software installieren Winget", null));
         Page("Tags", "/settings/tags", Permissions.TagsManage, ("Alle Tags mit Farbe und Verwendung", "Alle Tags", "Schild Schlagwort Etikett umbenennen löschen vergeben Farbe", null));
         Page("Felder & Tags", "/settings", Permissions.CustomFieldsManage, ("Eigene Felder und Kategorien", "Felder", "Feld anlegen Vererben Nur bei Pflichtfeld Auswahlliste Skript CSV importieren", null));

@@ -34,6 +34,7 @@ public sealed class RemoteModel(
     public string PrefsJson { get; private set; } = "";
     public bool CanFiles { get; private set; }
     public bool CanEditFiles { get; private set; }
+    public bool CanChat { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(Guid id, Guid session, int? monitor, CancellationToken ct)
     {
@@ -50,6 +51,7 @@ public sealed class RemoteModel(
         var rights = await access.GetAsync(ct);
         CanFiles = rights.Has(Permissions.FilesView, agent.Site?.CustomerId) && await gate.LockAsync(agent, RemoteFunctions.Files, ct) is null;
         CanEditFiles = rights.Has(Permissions.FilesEdit, agent.Site?.CustomerId);
+        CanChat = rights.Has(Permissions.ChatView, agent.Site?.CustomerId);
         Device = agent;
         SessionId = s.Id;
         (ViewOnly, NoDeclutter) = (s.ViewOnly, s.NoDeclutter);

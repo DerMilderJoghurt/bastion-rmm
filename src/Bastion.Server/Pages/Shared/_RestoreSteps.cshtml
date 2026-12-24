@@ -1,0 +1,23 @@
+@using Bastion.Server.Upkeep
+@model bool
+@{
+    // Sicherung einspielen: Datei, Kennwort, Prüfung, Bestätigung (ab 0.75.0). Dasselbe im Reiter „Wartung“ und in der Ersteinrichtung (upkeep.js).
+    // Model: Vor dem Einspielen lässt sich der jetzige Stand sichern. Bei der Ersteinrichtung gibt es noch keinen.
+}
+<div class="restore-steps" data-restore>
+    <p class="error" data-rs-error role="alert" hidden></p>
+    <div data-rs="file"><button type="button" class="mib-drop" data-rs-pick><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14" /></svg><span><strong>Sicherung hierher ziehen</strong><span class="muted fine">Oder klicken und die Datei auswählen. Sie endet auf @BackupFile.Extension.</span></span></button></div>
+    <div data-rs="password" hidden>
+        <p class="muted" data-rs-which></p>
+        <label class="field">Kennwort der Sicherung <input type="password" data-rs-password autocomplete="off" maxlength="200" /></label>
+        <div class="modal-actions"><button type="button" class="button secondary" data-rs-back>Zurück</button><button type="button" class="button" data-rs-check>Prüfen</button></div>
+    </div>
+    <div data-rs="busy" hidden><p class="muted" data-rs-text role="status"></p><div class="upd-bar up-bar"><span></span></div></div>
+    <div data-rs="ready" hidden>
+        <dl class="rs-facts" data-rs-facts></dl>
+        <div class="notice warn-box" data-rs-warn>@if (Model) { <text><strong>Der jetzige Stand wird ersetzt.</strong> Bastion startet dafür neu, und alle melden sich neu an. Es gelten wieder die Benutzer und Kennwörter aus der Sicherung.</text> } else { <text>Bastion startet dafür neu. Danach meldest du dich mit einem Benutzer und dem Kennwort aus der Sicherung an.</text> }</div>
+        <div class="notice" data-rs-missing hidden></div>
+        @if (Model) { <label class="check"><input type="checkbox" data-rs-safety checked /> Vorher den jetzigen Stand sichern, mit demselben Kennwort</label> }
+        <div class="modal-actions"><button type="button" class="button secondary" data-rs-back>Zurück</button><button type="button" class="button@(Model ? " danger" : "")" data-rs-go>Einspielen</button></div>
+    </div>
+</div>

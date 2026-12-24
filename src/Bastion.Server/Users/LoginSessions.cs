@@ -25,6 +25,9 @@ public static class SignOutReasons
         Close => "Bastion war in keinem Tab mehr geöffnet, deshalb bist du abgemeldet.",
         Lock => "Dein PC wurde gesperrt, deshalb hat Bastion dich abgemeldet.",
         Revoked => "Diese Anmeldung wurde beendet.",
+        "restored" => "Die Sicherung ist eingespielt. Melde dich mit einem Benutzer und dem Kennwort aus der Sicherung an.",
+        "updated" => "Bastion ist wieder da. Ob das Update geklappt hat, steht nach dem Anmelden unter Wartung.",
+        "restarted" => "Bastion ist neu gestartet. Bitte melde dich wieder an.",
         Changed => "Dein Passwort oder dein Konto hat sich geändert. Bitte melde dich neu an.",
         _ => null,
     };

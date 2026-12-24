@@ -16,7 +16,7 @@
         t.classList.add('out');
         setTimeout(() => t.remove(), 250);
     }
-    /** kind: ok | error | info | warn; opts: { title, link: { href, text } } */
+    /** kind: ok | error | info | warn; opts: { title, link: { href, text }, action: { text, run } } */
     window.bastionToast = (text, kind = 'info', ms = 5000, opts = {}) => {
         const t = document.createElement('div');
         t.className = 'toast ' + kind;
@@ -32,6 +32,11 @@
         if (opts.link?.href) {
             const a = document.createElement('a'); a.className = 'toast-link'; a.href = opts.link.href; a.textContent = opts.link.text || 'Öffnen';
             msg.append(a);
+        }
+        if (opts.action) {
+            const b = document.createElement('button'); b.type = 'button'; b.className = 'toast-link toast-action'; b.textContent = opts.action.text;
+            b.addEventListener('click', () => { close(t); opts.action.run(); });
+            msg.append(b);
         }
         const x = document.createElement('button');
         x.type = 'button'; x.className = 'toast-close'; x.setAttribute('aria-label', 'Schließen');

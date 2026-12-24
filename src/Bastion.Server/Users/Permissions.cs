@@ -99,6 +99,8 @@ public static class Permissions
     public const string UsersView = "users.view";
     public const string UsersManage = "users.manage";
     public const string AuditView = "audit.view";
+    /// <summary>Kommt dem Vollzugriff gleich: Wer eine Sicherung einspielt, bestimmt damit auch alle Benutzer und Rechte.</summary>
+    public const string SystemMaintain = "system.maintain";
     public const string AssignmentsView = "assignments.view";
     public const string AssignmentsEdit = "assignments.edit";
     public const string SettingsManage = "settings.manage";
@@ -201,6 +203,7 @@ public static class Permissions
         new(CustomFieldsScripts, "Verwaltung", "Skripte für eigene Felder", "Skripte an eigenen Feldern anlegen, ändern und auf einem Gerät testen. Sie laufen bei jeder Inventarisierung mit vollen Rechten auf allen passenden Geräten, deshalb hat es nach dem Update nur der Vollzugriff.", false, [CustomFieldsManage]),
         new(UsersView, "Verwaltung", "Benutzer ansehen", "Benutzer, Rollen und deren Rechte anzeigen.", false, []),
         new(UsersManage, "Verwaltung", "Benutzer verwalten", "Benutzer und Rollen anlegen, ändern, löschen und Rechte vergeben.", false, [UsersView]),
+        new(SystemMaintain, "Verwaltung", "Wartung und Sicherung", "Bastion sichern und Sicherungen einspielen, neu starten, nach Updates suchen und sie installieren. Eine Sicherung enthält alles, auch Benutzer und Schlüssel, deshalb kommt dieses Recht dem Vollzugriff gleich. Nach dem Update nur im Vollzugriff enthalten.", false, []),
         new(AuditView, "Verwaltung", "Protokoll ansehen", "Anmeldungen und Änderungen im Protokoll ansehen.", false, []),
     ];
 
