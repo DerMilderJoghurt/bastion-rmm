@@ -255,7 +255,7 @@ func launch(ctx context.Context, c Config, addr *net.TCPAddr) error {
 // consoleLine: Bei einem Fehler von ssh (255) bleibt das Fenster offen, damit er sich lesen lässt.
 // Die Werte in args enthalten keine Sonderzeichen von cmd: Der Benutzer ist geprüft, der Rest kommt von diesem Programm.
 func consoleLine(args []string) string {
-	return `cmd.exe /d /s /c "` + windows.ComposeCommandLine(args) + ` & if errorlevel 255 (echo. & echo ` + sshHint + ` & pause)"`
+	return `cmd.exe /d /s /c "` + windows.ComposeCommandLine(args) + ` & if errorlevel 255 (echo. & echo ` + tr(sshHint) + ` & pause)"`
 }
 
 // runInConsole startet ein Konsolenprogramm im eigenen Fenster und wartet auf sein Ende. exec.Cmd geht dafür nicht: Es gibt

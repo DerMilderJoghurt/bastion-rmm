@@ -75,7 +75,7 @@
         await change({ op: 'delete', entry: i.id }, 'Wird gelöscht …');
     }
 
-    const time = v => v ? new Date(v).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '–';
+    const time = v => v ? new Date(v).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' }) : '–';
     function row(i) {
         const tr = el('tr', i.enabled ? '' : 'as-off');
         const first = el('td'), box = el('label', 'asg-switch'), input = Object.assign(el('input'), { type: 'checkbox', checked: !!i.enabled, disabled: !i.canToggle || !usable() });
@@ -224,7 +224,7 @@
         const value = i => sort.key === 'enabled' ? (i.enabled ? 0 : 1) : ['next', 'last'].includes(sort.key) ? (i[sort.key] ? Date.parse(i[sort.key]) : Infinity) : i[sort.key] || '';
         list.sort((a, b) => {
             const x = value(a), y = value(b);
-            return (typeof x === 'number' ? (x === y ? 0 : x < y ? -1 : 1) : x.localeCompare(y, 'de', { numeric: true, sensitivity: 'base' })) * sort.dir || a.name.localeCompare(b.name, 'de');
+            return (typeof x === 'number' ? (x === y ? 0 : x < y ? -1 : 1) : x.localeCompare(y, bastionLang.numbers, { numeric: true, sensitivity: 'base' })) * sort.dir || a.name.localeCompare(b.name, bastionLang.numbers);
         });
         if (add) add.disabled = !ready();
         const total = mine.length - ($('system').checked ? 0 : system);

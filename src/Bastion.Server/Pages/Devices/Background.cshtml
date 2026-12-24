@@ -53,7 +53,7 @@
             <div class="remote-popover bg-popover">
                 @foreach (var (key, name, icon) in Bastion.Server.Pages.Devices.BackgroundModel.BuiltIn)
                 {
-                    <button type="button" class="menu-item" data-bg-run="builtin" data-target="@key" data-name="@name"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@Icon(icon)" /></svg>@name</button>
+                    <button type="button" class="menu-item" data-bg-run="builtin" data-target="@key" data-name="@name"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@Icon(icon)" /></svg>@Data(name)</button>
                 }
             </div>
         </details>
@@ -72,7 +72,7 @@
                                 {
                                     <button type="button" class="menu-item" data-bg-run="tool" data-target="@t.Id" data-name="@t.Name" data-vendor="@t.Vendor" data-exe="@t.Exe">
                                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="@Icon(t.Console ? "cmd" : group.Key)" /></svg>
-                                        <span class="bg-tool-text"><strong>@t.Name</strong><span>@t.Text</span></span>
+                                        <span class="bg-tool-text"><strong>@Data(t.Name)</strong><span>@t.Text</span></span>
                                         <small class="muted" data-bg-loaded hidden>geladen</small>
                                     </button>
                                 }

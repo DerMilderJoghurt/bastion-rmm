@@ -16,7 +16,7 @@ public static partial class DemoGuard
 
     /// <summary>Hier darf man alles ansehen, aber nichts speichern.</summary>
     private static readonly string[] ReadOnly =
-        ["/users", "/settings/roles", "/settings/branding", "/settings/extensions", "/settings/package-sources", "/settings/agent-version", "/settings/mibs", "/settings/signin", "/settings/general", "/api/chat/file", "/account"];
+        ["/users", "/settings/roles", "/settings/branding", "/settings/extensions", "/settings/package-sources", "/settings/agent-version", "/settings/mibs", "/settings/language", "/settings/signin", "/settings/general", "/api/chat/file", "/account"];
 
     [GeneratedRegex(@"^/devices/[0-9a-f-]{36}/(remote|shell|console|files|background|tunnel)/?$", RegexOptions.IgnoreCase)]
     private static partial Regex LivePage();
@@ -36,7 +36,7 @@ public static partial class DemoGuard
         if (LivePage().IsMatch(path)) return reading ? Answer.Page : Answer.Refuse;
         if (reading) return Answer.Allow;
         // Eigene Vorlieben zur Anzeige sperren niemanden aus.
-        if (path.TrimEnd('/').Equals("/account", StringComparison.OrdinalIgnoreCase) && handler?.ToLowerInvariant() is "open" or "remote") return Answer.Allow;
+        if (path.TrimEnd('/').Equals("/account", StringComparison.OrdinalIgnoreCase) && handler?.ToLowerInvariant() is "open" or "remote" or "language") return Answer.Allow;
         if (ReadOnly.Any(p => new PathString(path).StartsWithSegments(p))) return Answer.Refuse;
         if (handler?.ToLowerInvariant() is "logo" or "passkey" or "passkeyoptions" or "connect") return Answer.Refuse;
         return Answer.Allow;

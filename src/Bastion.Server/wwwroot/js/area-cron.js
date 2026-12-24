@@ -86,7 +86,7 @@
             ctx.can('toggle') && { key: 'toggle', label: r.state === 'Aus' ? 'Einschalten' : 'Ausschalten', run: () => send(ctx, Cron, 'toggle', key(r)) },
             ctx.can('delete') && { key: 'delete', label: 'Löschen …', danger: true, run: confirmAnd(ctx, Cron, 'delete', `Diesen Cronjob von ${ctx.name} löschen? Die alte Fassung der Datei hebt der Agent auf dem Gerät auf.${system(r) ? ' Die Zeile gehört zum System oder zu einem Paket.' : ''}`, { ok: 'Löschen', danger: true, items: [short(r)] }, key(r)) },
         ].filter(Boolean),
-        bulk: ctx => ctx.can('delete') ? { one: 'Cronjob', many: 'Cronjobs', verb: 'löschen', text: () => 'Die alte Fassung der Dateien hebt der Agent auf dem Gerät auf.', name: short, locked: r => r.kind !== 'user' && r.kind !== 'system', send: r => send(ctx, Cron, 'delete', key(r), { quiet: true }) } : null,
+        bulk: ctx => ctx.can('delete') ? { one: 'Cronjob', many: 'Cronjobs', text: () => 'Die alte Fassung der Dateien hebt der Agent auf dem Gerät auf.', name: short, locked: r => r.kind !== 'user' && r.kind !== 'system', send: r => send(ctx, Cron, 'delete', key(r), { quiet: true }) } : null,
     });
 
     // ---------------- Netzlaufwerke ----------------
@@ -127,6 +127,6 @@
     const about = r => [r.title, r.size ? size(r.size) : 'Größe unbekannt', r.used ? `zuletzt benutzt ${format('date', r.used)}` : 'nie benutzt'].join(', ');
     window.bastionAreas.add(Profiles, {
         row: (r, ctx) => ctx.can('delete') && ctx.online && ctx.platform === 'windows' && !r.locked ? [{ key: 'delete', label: 'Profil löschen …', danger: true, run: confirmAnd(ctx, Profiles, 'delete', `Dieses Profil von ${ctx.name} löschen? ${gone}`, { ok: 'Endgültig löschen', danger: true, items: [about(r), r.path] }, { id: r.id, path: r.path, title: r.title }) }] : [],
-        bulk: ctx => ctx.can('delete') && ctx.platform === 'windows' ? { one: 'Profil', many: 'Profile', verb: 'löschen', text: () => gone, name: about, locked: r => !!r.locked || !ctx.online, send: r => send(ctx, Profiles, 'delete', { id: r.id, path: r.path, title: r.title }, { quiet: true }) } : null,
+        bulk: ctx => ctx.can('delete') && ctx.platform === 'windows' ? { one: 'Profil', many: 'Profile', text: () => gone, name: about, locked: r => !!r.locked || !ctx.online, send: r => send(ctx, Profiles, 'delete', { id: r.id, path: r.path, title: r.title }, { quiet: true }) } : null,
     });
 })();

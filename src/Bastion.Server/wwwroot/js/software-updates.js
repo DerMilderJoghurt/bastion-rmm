@@ -26,7 +26,7 @@
             .filter(p => (!state.source || p.kind === state.source) && (!q || p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q)))
             .map(p => ({ p, devs: visibleDevices(p) }))
             .filter(x => x.devs.length > 0 || runs[x.p.package])
-            .sort((a, b) => b.devs.length - a.devs.length || a.p.name.localeCompare(b.p.name, 'de'));
+            .sort((a, b) => b.devs.length - a.devs.length || a.p.name.localeCompare(b.p.name, bastionLang.numbers));
         for (const { p, devs } of rows) {
             const b = el('button', 'swu-item' + (p.package === state.selected ? ' active' : ''));
             b.type = 'button'; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', p.package === state.selected);

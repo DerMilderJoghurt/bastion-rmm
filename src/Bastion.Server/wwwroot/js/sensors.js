@@ -5,14 +5,14 @@
     const card = document.querySelector('[data-sensors]'), table = card.querySelector('table'), box = card.querySelector('.table-scroll'), search = card.querySelector('input'), dialog = document.querySelector('[data-sensor-dialog]');
     const States = { available: ['ok', 'Verfügbar'], planned: ['info', 'Folgt'], withdrawn: ['warn', 'Zurückgezogen'] };
     const state = s => el('span', `badge ${States[s]?.[0] ?? ''}`, States[s]?.[1] ?? s);
-    const Newest = (a, b) => b.localeCompare(a, 'de', { numeric: true });
+    const Newest = (a, b) => b.localeCompare(a, bastionLang.numbers, { numeric: true });
     let all = [];
 
     const versions = s => [...new Set(s.files.map(f => f.version))].sort(Newest);
     /** „5 min“, „1 h“, „1 Tag“ statt Sekunden. */
     const every = s => s < 60 || s % 60 ? `${s} s` : s < 3600 || s % 3600 ? `${s / 60} min` : s < 86400 || s % 86400 ? `${s / 3600} h` : s === 86400 ? '1 Tag' : `${s / 86400} Tage`;
-    const size = b => b < 1048576 ? `${Math.max(1, Math.round(b / 1024)).toLocaleString('de-DE')} KB` : `${(b / 1048576).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB`;
-    const date = t => new Date(t).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const size = b => b < 1048576 ? `${Math.max(1, Math.round(b / 1024)).toLocaleString(bastionLang.numbers)} KB` : `${(b / 1048576).toLocaleString(bastionLang.numbers, { maximumFractionDigits: 1 })} MB`;
+    const date = t => new Date(t).toLocaleDateString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric' });
 
     const found = () => { const words = search.value.toLowerCase().split(/\s+/).filter(Boolean); return all.filter(s => { const t = [s.name, s.id, s.category, s.description, ...s.tags].join(' ').toLowerCase(); return words.every(w => t.includes(w)); }); };
     function row(s) {
@@ -44,7 +44,7 @@
         dialog.querySelector('[data-sensor-tags]').replaceChildren(el('span', 'badge brand', s.category), state(s.state), ...s.tags.map(t => el('span', 'badge outline', t)));
         const list = versions(s);
         dialog.querySelector('[data-sensor-versions]').replaceChildren(...list.map((v, i) => {
-            const files = s.files.filter(f => f.version === v).sort((a, b) => a.system.localeCompare(b.system, 'de')), group = el('details'), head = el('summary');
+            const files = s.files.filter(f => f.version === v).sort((a, b) => a.system.localeCompare(b.system, bastionLang.numbers)), group = el('details'), head = el('summary');
             group.open = i === 0;
             head.append(el('strong', null, v));
             if (i === 0) head.append(el('span', 'badge ok', 'Aktuell'));
@@ -66,7 +66,7 @@
     dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
 
     fetch('?handler=List', { cache: 'no-store' }).then(r => r.ok && !r.redirected ? r.json() : Promise.reject()).then(list => {
-        all = list.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+        all = list.sort((a, b) => a.name.localeCompare(b.name, bastionLang.numbers));
         box.hidden = search.parentElement.hidden = !all.length;
         card.querySelector('[data-sensor-empty]').hidden = !!all.length;
         draw();

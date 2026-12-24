@@ -20,7 +20,7 @@
             {
                 <p class="muted">Erscheint bei allen angemeldeten Benutzern. Gerade online: @Model.Online von @Model.Total Geräten.</p>
                 <div class="form-row">
-                    <label class="field">Standort <select name="site" class="select"><option value="">Alle Standorte</option>@foreach (var s in Model.Sites) { <option value="@s.Id">@s.Name</option> }</select></label>
+                    <label class="field">Standort <select name="site" class="select"><option value="">Alle Standorte</option>@foreach (var s in Model.Sites) { <option value="@s.Id">@Data(s.Name)</option> }</select></label>
                     <label class="field">Geräteklasse <select name="target" class="select"><option value="">Alle Geräte</option><option value="Workstation">Nur Workstations</option><option value="Server">Nur Server</option></select></label>
                 </div>
             }

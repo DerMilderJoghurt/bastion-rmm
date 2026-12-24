@@ -13,7 +13,7 @@
         <a class="icon-button" href="/devices/@Model.Device.Id" title="Zurück zum Gerät" aria-label="Zurück zum Gerät" data-remote-back data-overlay-hide>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
         </a>
-        <strong class="remote-host">@Model.Device.Hostname</strong>
+        <strong class="remote-host">@Data(Model.Device.Hostname)</strong>
         <span class="status" data-remote-state>Verbinde …</span>
         <span class="remote-stats mono" data-remote-info></span>
         <span class="remote-timer mono" data-remote-timer data-tip="Dauer der Sitzung"></span>

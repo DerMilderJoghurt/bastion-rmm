@@ -234,7 +234,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : AuditPa
     {
         customerId = a.CustomerId is { } c && _alive.Contains(c) ? a.CustomerId : null, userId = a.UserId is { } u && _alive.Contains(u) ? a.UserId : null,
         deviceId = a.AgentId is { } d && _alive.Contains(d) ? a.AgentId : null, length = LengthOf(a), changes = AuditChanges.Parse(a.ChangesJson),
-    }, JsonSerializerOptions.Web);
+    }, Texts.Web);
 
     /// <summary>Dauer einer Sitzung oder eines Auftrags auf dem Gerät.</summary>
     internal static string? LengthOf(AuditEntity a) => RelayEndpoints.ParseDuration(a.Details) is { } t ? RelayEndpoints.Duration(t) : a.FinishedUtc is { } end ? RelayEndpoints.Duration(end - a.TimeUtc) : null;

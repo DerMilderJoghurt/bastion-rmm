@@ -32,7 +32,7 @@
                 @foreach (var a in Model.Assigned)
                 {
                     <tr data-ui-row data-scope="assignment" data-id="@a.Id" data-name="@a.Name" data-rule="@a.Rule.ToJson()">
-                        <td class="host"><button type="button" class="link-button" data-row-link data-ui-edit>@a.Name</button> @if (!a.Active) { <span class="badge outline">Inaktiv</span> }</td>
+                        <td class="host"><button type="button" class="link-button" data-row-link data-ui-edit>@Data(a.Name)</button> @if (!a.Active) { <span class="badge outline">Inaktiv</span> }</td>
                         <td>@a.Priority</td>
                         <td>@a.Devices</td>
                         <td>@if (a.Rule.Enabled) { <span class="badge ok">An</span> } else { <span class="muted">Aus</span> }</td>
@@ -78,7 +78,7 @@
             @foreach (var c in Model.Rows)
             {
                 <tr hidden="@(c.Scope != "customer")" data-ui-row data-scope="@c.Scope" data-id="@c.Id" data-name="@c.Name" data-search="@c.Search" data-tags="@string.Join("\n", c.Tags)" data-own="@(c.Own ? "1" : "")" data-rule="@c.Rule.ToJson()" data-from="@c.From">
-                    <td class="host"><button type="button" class="link-button" data-row-link data-ui-edit>@c.Name</button>
+                    <td class="host"><button type="button" class="link-button" data-row-link data-ui-edit>@Data(c.Name)</button>
                         @if (c.Sub.Length > 0) { <div class="muted fine">@c.Sub</div> }
                         @if (c.Scope == "customer" && c.Tags.Length > 0) { <div class="cust-tags">@foreach (var t in c.Tags) { <span class="tag" data-tag-name="@t">@t</span> }</div> }</td>
                     <td>@if (!c.Own) { <span class="badge outline" title="@c.From">Erbt</span> } else { <span class="badge brand">Eigene Regel</span> }</td>

@@ -282,7 +282,7 @@
         }
         const finds = n.net?.finds ?? site.nets.filter(x => x.router === n.key).flatMap(x => x.finds);
         if (state.scans && finds.length) {
-            const last = finds.map(f => f.via).filter((v, i, a) => a.indexOf(v) === i).map(v => `${new Date(data.scans[v]).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}, über ${dev(v)?.name ?? 'ein Gerät'}`);
+            const last = finds.map(f => f.via).filter((v, i, a) => a.indexOf(v) === i).map(v => `${new Date(data.scans[v]).toLocaleString(bastionLang.words, { dateStyle: 'medium', timeStyle: 'short' })}, über ${dev(v)?.name ?? 'ein Gerät'}`);
             body.append(el('h3', '', `Funde aus dem Netzwerkscan (${finds.length})`), el('p', 'muted fine', `Letzter Scan ${last.join(' und ')}`),
                 el('ul', 'topo-finds', ...finds.map(f => el('li', f === find ? 'on' : '', el('span', '', el('strong', '', f.ip), el('small', 'muted', [f.name, f.kind ? f.kind + '?' : null, f.vendor].filter(Boolean).join(' · ') || 'Unbekannt')), can ? take(f) : null))));
         }

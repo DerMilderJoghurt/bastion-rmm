@@ -11,7 +11,7 @@
     @Html.AntiForgeryToken()
     <div class="remote-bar">
         <svg class="term-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg>
-        <strong class="remote-host">@Model.Device.Hostname</strong>
+        <strong class="remote-host">@Data(Model.Device.Hostname)</strong>
         <span class="badge">URL im Agentennetz</span>
         @if (Model.Tunnel is not null)
         {
@@ -50,7 +50,7 @@
     else
     {
         <div class="card tool-empty">
-            <p><strong>Webseite im Netz von @Model.Device.Hostname öffnen</strong></p>
+            <p><strong>Webseite im Netz von @Data(Model.Device.Hostname) öffnen</strong></p>
             <p class="muted">Der Agent ruft die Adresse in seinem lokalen Netz ab, z. B. die Oberfläche eines Routers, Druckers, NAS oder einer USV.
                 Zertifikatsfehler der Geräte werden dabei nicht beanstandet. WebSockets werden noch nicht durchgereicht.</p>
             @if (!Model.Online)

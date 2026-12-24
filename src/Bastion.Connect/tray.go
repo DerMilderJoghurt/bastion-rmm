@@ -21,7 +21,7 @@ func trayStopAll(n int) int { return 2 * n }
 
 func trayTip(list []OpenVPN) string {
 	if len(list) == 0 {
-		return "Bastion VPN: keine Verbindung"
+		return tr("Bastion VPN: keine Verbindung")
 	}
 	if len(list) == 1 {
 		tip := "Bastion VPN: " + list[0].Device
@@ -30,7 +30,7 @@ func trayTip(list []OpenVPN) string {
 		}
 		return tip
 	}
-	return fmt.Sprintf("Bastion VPN: %d Verbindungen", len(list))
+	return tr(fmt.Sprintf("Bastion VPN: %d Verbindungen", len(list)))
 }
 
 // cut kürzt eine Zeile auf die Breite.
@@ -51,12 +51,12 @@ func trayRouteLines(s OpenVPN, count int) (out []string) {
 	}
 	for i, r := range s.Routes {
 		if i == trayRoutes {
-			return append(out, fmt.Sprintf("und %d weitere", len(s.Routes)-i))
+			return append(out, tr(fmt.Sprintf("und %d weitere", len(s.Routes)-i)))
 		}
 		if r.Local == r.Remote {
-			out = append(out, "Netz "+r.Remote)
+			out = append(out, tr("Netz "+r.Remote))
 		} else {
-			out = append(out, r.Remote+" hier als "+r.Local)
+			out = append(out, tr(r.Remote+" hier als "+r.Local))
 		}
 	}
 	return out
@@ -117,8 +117,8 @@ func renderTray(list []OpenVPN, copied int, p Pointer, scale float64, border, wi
 		c.cross(darkLook, trayWidth-42, 10, 32, 28, p.Hover == hitClose)
 	}
 	if len(list) == 0 {
-		c.text(trayPad, 70, "Gerade ist kein VPN offen.", false, 13, colInk)
-		c.text(trayPad, 90, "In Bastion öffnest du es am Gerät im Menü „VPN“.", false, 11.5, colMuted)
+		c.text(trayPad, 70, tr("Gerade ist kein VPN offen."), false, 13, colInk)
+		c.text(trayPad, 90, tr("In Bastion öffnest du es am Gerät im Menü „VPN“."), false, 11.5, colMuted)
 	}
 	y := 48.0
 	for i, s := range list {
@@ -131,14 +131,14 @@ func renderTray(list []OpenVPN, copied int, p Pointer, scale float64, border, wi
 		if !s.Since.IsZero() {
 			label += ", seit " + s.Since.Local().Format("15:04")
 		}
-		c.text(x+16, y+40.5, c.cut(label, false, 11.5, inner-28-16), false, 11.5, colMuted)
-		button(trayStop(i), trayPad+inner-stopWidth-10, y+9, stopWidth, 26, "Trennen")
+		c.text(x+16, y+40.5, c.cut(tr(label), false, 11.5, inner-28-16), false, 11.5, colMuted)
+		button(trayStop(i), trayPad+inner-stopWidth-10, y+9, stopWidth, 26, tr("Trennen"))
 		pic.Buttons[trayStop(i)] = area(trayPad+inner-stopWidth-10, y+9, stopWidth, 26)
 
 		if s.Address != "" {
-			hint := "Kopieren"
+			hint := tr("Kopieren")
 			if copied == i {
-				hint = "Kopiert"
+				hint = tr("Kopiert")
 			}
 			w := c.width(s.Address, true, 13)
 			ring(trayCopy(i), x+10, y+48, w+12, 22, 6)
@@ -158,7 +158,7 @@ func renderTray(list []OpenVPN, copied int, p Pointer, scale float64, border, wi
 	}
 	if len(list) > 1 {
 		all := trayStopAll(len(list))
-		button(all, trayPad, y+2, inner, 30, "Alle trennen")
+		button(all, trayPad, y+2, inner, 30, tr("Alle trennen"))
 		pic.Buttons = append(pic.Buttons, area(trayPad, y+2, inner, 30))
 	}
 	return pic

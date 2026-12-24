@@ -17,7 +17,7 @@
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     const when = at => {
         const d = new Date(at), today = new Date().toDateString() === d.toDateString();
-        return (today ? '' : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' um ') + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr';
+        return (today ? '' : d.toLocaleDateString(bastionLang.dates, { day: '2-digit', month: '2-digit' }) + ' um ') + d.toLocaleTimeString(bastionLang.dates, { hour: '2-digit', minute: '2-digit' }) + ' Uhr';
     };
 
     window.bastionDraft = ({ key, base, isDirty, read, apply, before }) => {

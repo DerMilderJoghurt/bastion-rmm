@@ -5,8 +5,8 @@ import RFB from '/lib/novnc/core/rfb.js';
 const root = document.querySelector('[data-vnc]');
 const $ = s => root.querySelector(s);
 const stateEl = $('[data-vnc-state]'), info = $('[data-vnc-info]');
-const setState = (text, cls) => { stateEl.textContent = text; stateEl.className = 'status' + (cls ? ' ' + cls : ''); };
-let rfb = null, closedByUser = false;
+const setState = (text, cls) => { stateEl.textContent = bastionSay(text); stateEl.className = 'status' + (cls ? ' ' + cls : ''); };
+let rfb = null, closedByUser = false, failed = false;
 
 const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/relay/${root.dataset.session}/viewer`);
 ws.binaryType = 'arraybuffer';
@@ -14,7 +14,7 @@ ws.onmessage = e => {
     if (typeof e.data !== 'string') return;
     let hello;
     try { hello = JSON.parse(e.data); } catch { hello = { error: 'Unerwartete Antwort vom Agent.' }; }
-    if (hello.error) { setState('Fehler', 'down'); info.textContent = hello.error; ws.close(); return; }
+    if (hello.error) { failed = true; setState('Fehler', 'down'); info.textContent = bastionSay(hello.error); ws.close(); return; }
     setState('Anmelden …', 'maint');
     // Ab hier gehört der WebSocket noVNC (es setzt onmessage selbst).
     rfb = new RFB($('[data-vnc-screen]'), ws, { credentials: { password: hello.password } });
@@ -27,10 +27,10 @@ ws.onmessage = e => {
         if (!ev.detail.clean && !closedByUser) info.textContent = 'Die VM-Konsole wurde unterbrochen. Neu laden (F5) verbindet erneut.';
     });
     rfb.addEventListener('credentialsrequired', () => rfb.sendCredentials({ password: hello.password }));
-    rfb.addEventListener('securityfailure', ev => { setState('Anmeldung fehlgeschlagen', 'down'); info.textContent = ev.detail.reason || ''; });
+    rfb.addEventListener('securityfailure', ev => { setState('Anmeldung fehlgeschlagen', 'down'); info.textContent = bastionSay(ev.detail.reason) || ''; });
     rfb.addEventListener('desktopname', ev => { if (ev.detail.name) document.title = `${ev.detail.name} · Konsole`; });
 };
-ws.onclose = () => { if (!rfb) { if (stateEl.textContent !== 'Fehler') setState('Keine Verbindung', 'down'); } };
+ws.onclose = () => { if (!rfb) { if (!failed) setState('Keine Verbindung', 'down'); } };
 ws.onerror = () => { if (!rfb) { setState('Keine Verbindung', 'down'); info.textContent = 'Das Gerät hat sich nicht gemeldet.'; } };
 
 $('[data-vnc-cad]').addEventListener('click', () => rfb?.sendCtrlAltDel());
@@ -50,9 +50,9 @@ let typing = false;
 async function typeKeys(text) {
     text = text.replace(/\r\n?/g, '\n');
     if (!rfb || typing || !text) return;
-    if (text.length > MaxKeys) { window.bastionToast?.(`Höchstens ${MaxKeys.toLocaleString('de-DE')} Zeichen`, 'error'); return; }
+    if (text.length > MaxKeys) { window.bastionToast?.(`Höchstens ${MaxKeys.toLocaleString(bastionLang.numbers)} Zeichen`, 'error'); return; }
     typing = true;
-    info.textContent = `Tippe ${text.length.toLocaleString('de-DE')} Zeichen …`;
+    info.textContent = `Tippe ${text.length.toLocaleString(bastionLang.numbers)} Zeichen …`;
     try {
         for (const c of text) {
             if (!rfb) break;

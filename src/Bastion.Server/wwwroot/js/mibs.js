@@ -88,7 +88,7 @@
             all = await r.json();
         } catch { window.bastionToast('Die Symbole lassen sich gerade nicht laden.', 'error'); return; }
         dialog.querySelector('h2').textContent = module;
-        dialog.querySelector('[data-mib-sub]').textContent = `${all.length.toLocaleString('de-DE')} ${all.length === 1 ? 'Symbol' : 'Symbole'}`;
+        dialog.querySelector('[data-mib-sub]').textContent = `${all.length.toLocaleString(bastionLang.numbers)} ${all.length === 1 ? 'Symbol' : 'Symbole'}`;
         search.value = '';
         foot.reset(); draw();
         dialog.showModal();

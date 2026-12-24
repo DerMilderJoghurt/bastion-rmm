@@ -50,7 +50,7 @@
         function line(tag, label, checked, change) {
             const l = el(tag, 'cols-line'), cb = el('input');
             cb.type = 'checkbox'; cb.checked = checked;
-            if (change) { cb.setAttribute('aria-label', `${label} ${checked ? 'ausblenden' : 'einblenden'}`); cb.addEventListener('change', () => { change(); render(); }); } else cb.disabled = true;
+            if (change) { cb.setAttribute('aria-label', checked ? `${label} ausblenden` : `${label} einblenden`); cb.addEventListener('change', () => { change(); render(); }); } else cb.disabled = true;
             l.append(cb, el('span', null, label));
             return l;
         }
@@ -146,7 +146,7 @@
             columns = [];
             for (const th of [...ths].sort((a, b) => a.colAt - b.colAt)) {
                 th.colLabel ??= labelOf(th);
-                let key = th.dataset.col || (th.colLabel ? slug(th.colLabel) : '');
+                let key = th.dataset.col || (th.colLabel ? slug(bastionGerman(th.colLabel)) : '');
                 if (key && !th.dataset.col) { const base = key; for (let n = 2; seen.has(key); n++) key = `${base}-${n}`; th.dataset.col = key; }
                 seen.add(key);
                 columns.push({ th, at: th.colAt, key, label: th.colLabel, gone: th.hidden });

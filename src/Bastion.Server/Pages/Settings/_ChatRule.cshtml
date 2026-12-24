@@ -1,4 +1,5 @@
 @model Bastion.Server.Chat.ChatRule
+@inherits TextView<TModel>
 @using Bastion.Server.Agents
 @using Bastion.Server.Chat
 @{ var here = ViewData["ChatScope"] as string == "customer" ? "" : "chat-"; }

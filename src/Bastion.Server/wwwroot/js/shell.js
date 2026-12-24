@@ -25,7 +25,7 @@
     term.loadAddon(fit);
     term.open(screen);
 
-    const setState = (text, kind) => { stateEl.textContent = text; stateEl.className = 'status' + (kind ? ' ' + kind : ''); };
+    const setState = (text, kind) => { stateEl.textContent = bastionSay(text); stateEl.className = 'status' + (kind ? ' ' + kind : ''); };
     function send(type, payload) {
         if (!open) return;
         const buf = new Uint8Array(1 + (payload?.length ?? 0));
@@ -121,7 +121,7 @@
             open = false;
             setState('Getrennt', '');
             if (!closedByUser)
-                term.write(`\r\n\x1b[33m— Verbindung beendet${ev.reason ? ': ' + ev.reason : ''}. Mit F5 neu verbinden. —\x1b[0m\r\n`);
+                term.write(`\r\n\x1b[33m— Verbindung beendet${ev.reason ? ': ' + bastionSay(ev.reason) : ''}. Mit F5 neu verbinden. —\x1b[0m\r\n`);
         };
     }
 

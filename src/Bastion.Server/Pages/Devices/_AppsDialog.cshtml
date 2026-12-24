@@ -1,9 +1,10 @@
 @model Bastion.Server.Pages.Devices.DetailsModel
+@inherits TextView<TModel>
 @* Dialog „Software installieren“: winget, apt/dnf/zypper/pacman, Homebrew (ab 0.22.0), Flatpak und Snap (ab 0.70.4) *@
 <dialog class="modal apps-modal" data-apps-dialog data-base="/devices/@Model.Device.Id" data-can-uninstall="@(Model.CanUninstallSoftware ? "1" : "0")" data-os="@Model.Device.OsPlatform" data-host="@Model.Device.Hostname" aria-labelledby="apps-title">
     <div class="modal-body">
         <div class="modal-head">
-            <h2 id="apps-title" class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></svg> Software installieren auf @Model.Device.Hostname</h2>
+            <h2 id="apps-title" class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></svg> Software installieren auf @Data(Model.Device.Hostname)</h2>
             <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
         </div>
         <div class="apps-missing" data-apps-missing hidden>

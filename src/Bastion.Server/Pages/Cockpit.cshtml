@@ -4,9 +4,9 @@
 @{
     ViewData["Title"] = "Cockpit";
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
-    var beats = System.Text.Json.JsonSerializer.Serialize(Model.Heartbeats.Select(h => new { t = h.Hour.ToUnixTimeMilliseconds(), v = h.Online }));
+    var beats = Texts.JsonExact(Model.Heartbeats.Select(h => new { t = h.Hour.ToUnixTimeMilliseconds(), v = h.Online }));
     var offline = Model.Total - Model.Online;
-    var status = System.Text.Json.JsonSerializer.Serialize(new[]
+    var status = Texts.JsonExact(new[]
     {
         new { key = "online", label = "Online", value = Model.Online },
         new { key = "offline", label = "Offline", value = offline - Model.NeverSeen - Model.Down - Model.Removed },
@@ -19,7 +19,7 @@
 <div class="page-head">
     <div>
         <h1>Cockpit</h1>
-        <p class="summary">Willkommen zurück, @Model.DisplayName</p>
+        <p class="summary">Willkommen zurück, @Data(Model.DisplayName)</p>
     </div>
     <button type="button" class="button ghost" data-cockpit-customize>@Html.Raw(Ico("M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4")) Anpassen</button>
     <div class="head-actions" data-cockpit-actions hidden>
@@ -36,7 +36,7 @@
     <a class="cockpit-banner soft" href="/software-updates" data-section="software-updates" hidden="@(!Model.Layout.Sections.Contains("software-updates"))">
         <span class="cockpit-banner-icon">@Html.Raw(Ico("M12 3v12M7 10l5 5 5-5M5 21h14"))</span>
         <span>
-            <strong>@soft Software-Update@(soft == 1 ? "" : "s") ausstehend</strong>
+            <strong>@(soft == 1 ? "1 Software-Update ausstehend" : $"{soft} Software-Updates ausstehend")</strong>
             <span class="muted">@Model.SoftwarePrograms Programme · @Model.SoftwareDevices @(Model.SoftwareDevices == 1 ? "Gerät" : "Geräte") aus allen Paketquellen – zum Auswählen klicken</span>
         </span>
         @Html.Raw(Ico("M9 6l6 6-6 6"))
@@ -74,7 +74,7 @@
 <p class="fine muted cockpit-note">Alarme und offene Checks erscheinen hier, sobald es Checks gibt.</p>
 
 @Html.AntiForgeryToken()
-<script type="application/json" id="cockpit-data">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(new
+<script type="application/json" id="cockpit-data">@Html.Raw(Texts.JsonExact(new
 {
     tiles = Model.Layout.Tiles,
     sections = Model.Layout.Sections,

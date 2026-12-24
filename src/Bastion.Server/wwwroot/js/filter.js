@@ -13,7 +13,7 @@
 
     // ---- Werte ----
     /** Zeitpunkte zählen nach Tagen, sonst hätte fast jede Zeile einen eigenen Wert. */
-    const day = text => text.replace(/^(\d{1,2}\.\d{1,2}\.\d{2,4}),? (?:um )?\d{1,2}:\d{2}(?::\d{2})?(?: Uhr)?$/, '$1');
+    const day = text => text.replace(/^(\d{1,4}[./-]\d{1,2}[./-]\d{1,4}),? (?:um )?\d{1,2}:\d{2}(?::\d{2})?(?: Uhr| [AP]M)?$/, '$1');
     const clean = text => { const t = day(String(text ?? '').replace(/\s+/g, ' ').trim()); return t === '' || t === '–' || t === '—' || t === '-' ? Empty : t; };
     const Main = '.sw-name, .host-link, .inf-title, .user-name', Chips = '.badge, .status, .tag-badge, .user-badge, .count-badge';
     function textOf(node) {
@@ -40,12 +40,14 @@
         const chips = [...td.querySelectorAll(Chips)].filter(c => !c.parentElement.closest(Chips)).map(c => clean(textOf(c)));
         return chips.length > 1 && clean(chips.join(' ')) === text ? [...new Set(chips)] : [text];
     }
-    const Day = /^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/, stamp = m => (m[3].length === 2 ? '20' + m[3] : m[3]) + m[2].padStart(2, '0') + m[1].padStart(2, '0');
+    const Day = /^(\d{1,4})[./-](\d{1,2})[./-](\d{1,4})$/;
+    /** Tag als Zahl zum Sortieren. Je nach Schreibweise steht vorn der Tag, der Monat oder das Jahr. */
+    const stamp = m => { const [y, mo, d] = bastionLang.dates === 'sv-SE' ? [m[1], m[2], m[3]] : bastionLang.dates === 'en-US' ? [m[3], m[1], m[2]] : [m[3], m[2], m[1]]; return (y.length === 2 ? '20' + y : y) + mo.padStart(2, '0') + d.padStart(2, '0'); };
     /** Nach dem Alphabet und nach Zahlen, das Neueste zuerst, Leeres am Ende. */
     function order(a, b) {
         if (a === Empty || b === Empty) return (a === Empty) - (b === Empty);
         const x = Day.exec(a), y = Day.exec(b);
-        return x && y ? stamp(y).localeCompare(stamp(x)) : a.localeCompare(b, 'de', { numeric: true, sensitivity: 'base' });
+        return x && y ? stamp(y).localeCompare(stamp(x)) : a.localeCompare(b, bastionLang.numbers, { numeric: true, sensitivity: 'base' });
     }
 
     // ---- Zahlen von/bis ----
@@ -116,10 +118,10 @@
                 const l = el('label', 'check'), cb = el('input'), t = el('span', '', name(v));
                 cb.type = 'checkbox'; cb.checked = chosen.has(v[0]); t.title = name(v);
                 cb.addEventListener('change', () => { cb.checked ? chosen.add(v[0]) : chosen.delete(v[0]); reset.disabled = !chosen.size; change(); });
-                l.append(cb, t, el('span', 'muted', v[1].toLocaleString('de-DE')));
+                l.append(cb, t, el('span', 'muted', v[1].toLocaleString(bastionLang.numbers)));
                 return l;
             }));
-            if (list0.length > MaxShown) list.append(el('p', 'muted fine', `${(list0.length - MaxShown).toLocaleString('de-DE')} weitere Werte, bitte suchen.`));
+            if (list0.length > MaxShown) list.append(el('p', 'muted fine', `${(list0.length - MaxShown).toLocaleString(bastionLang.numbers)} weitere Werte, bitte suchen.`));
             if (!list0.length) list.append(el('p', 'muted fine', values.length ? 'Kein Wert passt zur Suche.' : 'Keine Werte.'));
         }
         search.addEventListener('input', draw);
@@ -156,6 +158,10 @@
         return b;
     }
 
+    // Gewählte Werte stehen in der Adresse und in Vorlagen auf Deutsch. „=“ davor heißt: ein Name, der nur zufällig wie ein Text aussieht.
+    const pack = v => v.startsWith('=') || bastionGerman(v) === v && bastionSay(v) !== v ? '=' + v : bastionGerman(v);
+    const unpack = v => v.startsWith('=') ? v.slice(1) : bastionSay(v);
+
     // ---- Adresse ----
     // So lässt sich eine gefilterte Liste neu laden, als Lesezeichen ablegen und weitergeben.
     const url = {
@@ -188,7 +194,7 @@
                 host.before(box);
             }
             box._reset = reset;
-            const text = (total == null ? `${shown.toLocaleString('de-DE')} ${shown === 1 ? 'Eintrag passt' : 'Einträge passen'} zum Filter` : shown ? `${shown.toLocaleString('de-DE')} von ${total.toLocaleString('de-DE')} ${word}` : `Nichts passt zum Filter (${total.toLocaleString('de-DE')} ${total === 1 ? 'Eintrag' : 'Einträge'})`)
+            const text = (total == null ? `${shown.toLocaleString(bastionLang.numbers)} ${shown === 1 ? 'Eintrag passt' : 'Einträge passen'} zum Filter` : shown ? `${shown.toLocaleString(bastionLang.numbers)} von ${total.toLocaleString(bastionLang.numbers)} ${word}` : `Nichts passt zum Filter (${total.toLocaleString(bastionLang.numbers)} ${total === 1 ? 'Eintrag' : 'Einträge'})`)
                 + (unseen.length ? `, auch nach ${unseen.length === 1 ? 'der ausgeblendeten Spalte' : 'den ausgeblendeten Spalten'} ${unseen.map(x => `„${x}“`).join(', ')}` : '');
             if (box.firstChild.textContent !== text) box.firstChild.textContent = text;
         };
@@ -203,14 +209,16 @@
      */
     function columns({ table, cols, items, value, label, change, load, range, name, prefix = 'f' }) {
         const buttons = new Map(), show = bar(table);
+        // Kommen die Werte vom Server, bleiben sie so, wie er sie kennt.
+        const [keep, open] = load ? [v => v, v => v] : [pack, unpack];
         const values = (item, k) => [value(item, k)].flat().map(clean);
-        const pass = (item, except) => Object.entries(cols()).every(([k, list]) => k === except || !list?.length || values(item, k).some(v => list.some(x => range?.(k) ? covers(v, x) : clean(x) === v)));
-        const set = (k, chosen) => { if (chosen.size) cols()[k] = [...chosen]; else delete cols()[k]; change(); };
+        const pass = (item, except) => Object.entries(cols()).every(([k, list]) => k === except || !list?.length || values(item, k).some(v => list.some(x => range?.(k) ? covers(v, x) : clean(open(x)) === v)));
+        const set = (k, chosen) => { if (chosen.size) cols()[k] = [...chosen].map(keep); else delete cols()[k]; change(); };
         return {
             pass,
             button(k) {
                 const b = button(label(k), btn => {
-                    const chosen = new Set((cols()[k] || []).map(clean));
+                    const chosen = new Set((cols()[k] || []).map(v => clean(open(v))));
                     popup(btn, {
                         label: label(k), chosen, change: () => set(k, chosen), range: !!range?.(k),
                         load() {
@@ -250,8 +258,9 @@
             const col = th.colAt ?? at, label = (th.dataset.filterLabel ?? textOf(th).replace(/\s+/g, ' ')).trim();
             at += th.colSpan;
             if (!label || th.colSpan > 1 || th.dataset.filter === 'off' || th.matches('.sel, .rd-check, .live-actions, .inf-act')) continue;
-            let key = slug(label);
-            for (let n = 2; seen.has(key); n++) key = `${slug(label)}-${n}`;
+            const name = th.dataset.col || slug(bastionGerman(label));
+            let key = name;
+            for (let n = 2; seen.has(key); n++) key = `${name}-${n}`;
             seen.add(key);
             out.push({ th, col, label, key });
         }
@@ -263,7 +272,7 @@
 
     function create(table, source = null) {
         const inside = source?.url === false || !!table.closest('dialog, tr'), prefix = inside ? null : table.dataset.filterKey || (numbered++ ? `f${numbered}` : 'f');
-        const state = new Map(Object.entries(prefix ? url.read(prefix) : {}).map(([k, v]) => [k, new Set(v)]));
+        const state = new Map(Object.entries(prefix ? url.read(prefix) : {}).map(([k, v]) => [k, new Set(v.map(unpack))]));
         const show = bar(table);
         let built = new WeakMap();
         const active = () => [...state.values()].some(s => s.size);
@@ -299,7 +308,7 @@
         };
         function reset() { state.clear(); changed(); }
         function changed() {
-            if (prefix) url.write(Object.fromEntries([...state].filter(([, s]) => s.size)), prefix);
+            if (prefix) url.write(Object.fromEntries([...state].filter(([, s]) => s.size).map(([k, s]) => [k, [...s].map(pack)])), prefix);
             sync();
             if (source) source.change(); else filterRows();
             table.dispatchEvent(new CustomEvent('bastion:filter', { bubbles: true }));

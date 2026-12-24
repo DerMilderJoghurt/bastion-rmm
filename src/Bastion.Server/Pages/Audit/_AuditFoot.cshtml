@@ -1,4 +1,5 @@
 @model Bastion.Server.Pages.Audit.AuditPage
+@inherits TextView<TModel>
 @{ int first = Model.Total == 0 ? 0 : (Model.PageNo - 1) * Model.Per + 1, last = Math.Min(Model.Total, Model.PageNo * Model.Per); }
 <div class="dev-foot">
     <label class="dev-per">pro Seite

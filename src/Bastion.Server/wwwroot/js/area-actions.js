@@ -40,16 +40,16 @@
     const confirmAnd = (ctx, area, op, text, options, data) => async () => { if (await window.bastionConfirm(text, options)) await send(ctx, area, op, data); };
 
     // ---------------- Werte aus der Beschreibung eines Bereichs (SystemAreas) ----------------
-    const size = n => { const u = ['Byte', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return `${n.toLocaleString('de-DE', { maximumFractionDigits: i < 2 || n >= 100 ? 0 : 1 })} ${u[i]}`; };
-    const when = v => new Date(v).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }), day = v => new Date(v).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
-    const format = (type, v) => v === undefined || v === null || v === '' ? '' : type === 'bytes' ? size(Number(v)) : type === 'date' ? when(v) : type === 'day' ? day(v) : typeof v === 'number' ? v.toLocaleString('de-DE') : String(v);
+    const size = n => { const u = ['Byte', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return `${n.toLocaleString(bastionLang.numbers, { maximumFractionDigits: i < 2 || n >= 100 ? 0 : 1 })} ${u[i]}`; };
+    const when = v => new Date(v).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' }), day = v => new Date(v).toLocaleDateString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const format = (type, v) => v === undefined || v === null || v === '' ? '' : type === 'bytes' ? size(Number(v)) : type === 'date' ? when(v) : type === 'day' ? day(v) : typeof v === 'number' ? v.toLocaleString(bastionLang.numbers) : String(v);
     /** Zelle einer Tabelle. Mehrere Zeilen stehen untereinander, höchstens drei, der Rest steht in den Einzelheiten. */
     function cell(c, row) {
-        const v = format(c.type, row[c.key]), td = el('td', !v ? 'muted' : c.type === 'mono' ? 'mono fine area-text' : c.type === 'num' || c.type === 'bytes' ? 'num' : c.type === 'date' || c.type === 'day' ? 'nowrap' : 'area-text');
+        const v = format(c.type, row[c.key]), say = c.type === 'mono' ? t => t : bastionSay, td = el('td', !v ? 'muted' : c.type === 'mono' ? 'mono fine area-text' : c.type === 'num' || c.type === 'bytes' ? 'num' : c.type === 'date' || c.type === 'day' ? 'nowrap' : 'area-text');
         if (!v) td.append('—');
-        else if (c.type === 'badge') td.append(el('span', 'badge ' + (v.length < 30 ? 'nowrap ' : '') + (row.tone || ''), v));
-        else if (c.type === 'lines') { const all = v.split('\n'); td.dataset.filter = v; td.append(...all.slice(0, 3).map(l => el('span', 'line-row', l)), ...(all.length > 3 ? [el('span', 'muted fine line-row', `und ${all.length - 3} weitere`)] : [])); }
-        else td.append(v);
+        else if (c.type === 'badge') td.append(el('span', 'badge ' + (v.length < 30 ? 'nowrap ' : '') + (row.tone || ''), say(v)));
+        else if (c.type === 'lines') { const all = v.split('\n'); td.dataset.filter = all.map(say).join('\n'); td.append(...all.slice(0, 3).map(l => el('span', 'line-row', say(l))), ...(all.length > 3 ? [el('span', 'muted fine line-row', `und ${all.length - 3} weitere`)] : [])); }
+        else td.append(say(v));
         return td;
     }
     const facts = (columns, row) => columns.filter(c => c.type !== 'hidden').map(c => ({ name: c.title, value: format(c.type, row[c.key]), mono: c.type === 'mono', badge: c.type === 'badge' ? row.tone || 'plain' : '' })).filter(f => f.value);
@@ -165,9 +165,9 @@
         w.content.append(el('p', 'muted', 'Vor jeder Änderung an Rechten und vor dem Entfernen einer Freigabe hebt der Agent den alten Stand auf dem Gerät auf.'));
         if (!list.length) w.content.append(el('p', 'muted', 'Noch keine Sicherung.'));
         const rows = el('div', 'share-list');
-        for (const b of list) rows.append(el('div', 'share-right', el('span', 'share-who', b.what === 'share' ? `Freigabe „${b.name}“` : `Rechte${b.name ? ` von „${b.name}“` : ''}`, el('small', 'muted mono', b.path), el('small', 'muted', `${new Date(b.utc).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })} · ${b.by}`)),
+        for (const b of list) rows.append(el('div', 'share-right', el('span', 'share-who', b.what === 'share' ? `Freigabe „${b.name}“` : `Rechte${b.name ? ` von „${b.name}“` : ''}`, el('small', 'muted mono', b.path), el('small', 'muted', `${new Date(b.utc).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' })} · ${b.by}`)),
             button('Wiederherstellen', 'secondary small', async () => {
-                if (!await window.bastionConfirm(b.what === 'share' ? `Freigabe „${b.name}“ mit dem Ordner ${b.path} wieder anlegen?` : `Die Rechte von ${b.path} auf den Stand vom ${new Date(b.utc).toLocaleString('de-DE')} zurücksetzen? Der jetzige Stand wird vorher gesichert.`, { ok: 'Wiederherstellen' })) return;
+                if (!await window.bastionConfirm(b.what === 'share' ? `Freigabe „${b.name}“ mit dem Ordner ${b.path} wieder anlegen?` : `Die Rechte von ${b.path} auf den Stand vom ${new Date(b.utc).toLocaleString(bastionLang.dates)} zurücksetzen? Der jetzige Stand wird vorher gesichert.`, { ok: 'Wiederherstellen' })) return;
                 if ((await send(ctx, Shares, 'restore', { id: b.id, name: b.name || b.path })).ok) w.d.close();
             })));
         w.content.append(rows);
@@ -180,7 +180,7 @@
             ctx.can('save') && { key: 'edit', label: 'Bearbeiten …', run: () => shareDialog(ctx, s) },
             ctx.can('delete') && { key: 'delete', label: 'Freigabe entfernen …', danger: true, run: confirmAnd(ctx, Shares, 'delete', `Freigabe „${s.name}“ auf ${ctx.name} entfernen? ${shareGone}`, { ok: 'Entfernen', danger: true, items: [`${s.name}: ${s.path || ''}`] }, { name: s.name, path: s.path }) },
         ].filter(Boolean),
-        bulk: ctx => ctx.can('delete') ? { one: 'Freigabe', many: 'Freigaben', verb: 'entfernen', text: () => shareGone, name: s => s.name, locked: s => shareLocked(s, ctx), send: s => send(ctx, Shares, 'delete', { name: s.name, path: s.path }, { quiet: true }) } : null,
+        bulk: ctx => ctx.can('delete') ? { one: 'Freigabe', many: 'Freigaben', take: true, text: () => shareGone, name: s => s.name, locked: s => shareLocked(s, ctx), send: s => send(ctx, Shares, 'delete', { name: s.name, path: s.path }, { quiet: true }) } : null,
     });
 
     // ---------------- Drucker ----------------
@@ -221,6 +221,6 @@
                 ctx.can('delete') && { key: 'delete', label: 'Drucker löschen …', danger: true, run: confirmAnd(ctx, Printers, 'delete', `Drucker „${p.name}“ von ${ctx.name} löschen? Der Treiber bleibt auf dem Gerät. Wartende Aufträge gehen verloren.`, { ok: 'Löschen', danger: true, items: [p.name] }, { name: p.name, port: p.port }) },
             ].filter(Boolean);
         },
-        bulk: ctx => ctx.can('delete') ? { one: 'Drucker', many: 'Drucker', verb: 'löschen', text: () => 'Die Treiber bleiben auf dem Gerät. Wartende Aufträge gehen verloren.', name: p => p.name, locked: p => !!p.locked, send: p => send(ctx, Printers, 'delete', { name: p.name, port: p.port }, { quiet: true }) } : null,
+        bulk: ctx => ctx.can('delete') ? { one: 'Drucker', many: 'Drucker', text: () => 'Die Treiber bleiben auf dem Gerät. Wartende Aufträge gehen verloren.', name: p => p.name, locked: p => !!p.locked, send: p => send(ctx, Printers, 'delete', { name: p.name, port: p.port }, { quiet: true }) } : null,
     });
 })();

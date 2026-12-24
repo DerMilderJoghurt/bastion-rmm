@@ -14,10 +14,10 @@
     const toast = (m, ok) => window.bastionToast(m, ok ? 'ok' : 'error');
     const Dots = '••••-••••-••••-••••-••••', Shown = 60;
 
-    const clock = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    const clock = t => new Date(t).toLocaleTimeString(bastionLang.dates, { hour: '2-digit', minute: '2-digit' });
     const midnight = t => new Date(t).setHours(0, 0, 0, 0);
     const days = t => Math.round((midnight(t) - midnight(Date.now())) / 864e5);
-    const dayText = t => ({ '-1': 'gestern', 0: 'heute', 1: 'morgen' })[days(t)] || new Date(t).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const dayText = t => ({ '-1': 'gestern', 0: 'heute', 1: 'morgen' })[days(t)] || new Date(t).toLocaleDateString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric' });
     const when = t => t ? `${dayText(t)}, ${clock(t)}` : '–';
     const upper = s => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -220,7 +220,7 @@
             let start;
             if (d.pending) { const b = both(d, ask, seen); parts.push(OpenText(), b.box); start = b.show; }
             else if (d.current) {
-                const s = secret(d.id, d.current, `Gesetzt am ${new Date(d.current.from).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}, ${clock(d.current.from)}.`, ask, seen);
+                const s = secret(d.id, d.current, `Gesetzt am ${new Date(d.current.from).toLocaleDateString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric' })}, ${clock(d.current.from)}.`, ask, seen);
                 parts.push(el('div', 'bl-volume', el('div', 'bl-head', el('strong', null, login(d)), el('span', 'badge ok', d.state === 'off' ? 'Zuletzt gesetzt' : 'Gilt jetzt')), ...s.nodes));
                 start = s.show;
             } else parts.push(el('p', 'muted', d.message || 'Für dieses Gerät gibt es noch kein Kennwort.'));

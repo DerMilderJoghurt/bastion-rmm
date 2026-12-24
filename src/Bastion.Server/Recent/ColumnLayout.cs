@@ -77,6 +77,6 @@ public static class ColumnLayouts
             var layout = req.Clean();
             set(user, layout.Serialize());
             await db.SaveChangesAsync(ct);
-            return Results.Json(layout, JsonSerializerOptions.Web);
+            return Results.Json(layout, Texts.Web);
         }).RequireAuthorization();
 }

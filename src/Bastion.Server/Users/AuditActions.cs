@@ -253,6 +253,7 @@ public static class AuditActions
         ["schedule.timezone"] = "Zeitzone für Zeitpläne geändert",
         ["settings.services"] = "Ausgenommene Dienste geändert",
         ["settings.categories"] = "Gerätekategorien geändert",
+        ["settings.language"] = "Sprache geändert",
         ["settings.general"] = "Allgemeine Einstellungen geändert",
         ["settings.rustdeskupdates"] = "RustDesk-Updates geändert",
         ["settings.rustdesk"] = "RustDesk-Einstellungen geändert",

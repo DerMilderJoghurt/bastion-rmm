@@ -14,7 +14,7 @@
             if (!r.ok) throw new Error(`Fehler ${r.status}`);
             const list = await r.json();
             if (list.length) {
-                const text = list.map(x => `${x.label} auf ${x.to}: ${x.count ? `${x.count.toLocaleString('de-DE')} Einträge werden gelöscht` : 'im Moment nichts zu löschen'}.`).join(' ');
+                const text = list.map(x => `${x.label} auf ${x.to}: ${x.count ? `${x.count.toLocaleString(bastionLang.numbers)} Einträge werden gelöscht` : 'im Moment nichts zu löschen'}.`).join(' ');
                 if (!await window.bastionConfirm(text + ' Das lässt sich nicht rückgängig machen.', { title: 'Aufbewahrung kürzen?', ok: 'Kürzen und löschen', danger: true })) return;
             }
             sure = true;

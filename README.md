@@ -2,7 +2,7 @@
 
 Eigenes Remote Monitoring & Management: ein .NET-Agent für Windows, Linux und macOS und ein Server mit Weboberfläche, der als genau **zwei Docker-Container** läuft (PostgreSQL + Bastion-Server).
 
-*Self-hosted remote monitoring and management: a .NET agent for Windows, Linux and macOS and a server that runs as two Docker containers. The user interface is in German. Release notes are available in [English](CHANGELOG.en.md).*
+*Self-hosted remote monitoring and management: a .NET agent for Windows, Linux and macOS and a server that runs as two Docker containers. The user interface is available in German and English. Release notes are available in [English](CHANGELOG.en.md).*
 
 - Geräte, Kunden, Standorte und Inventar (Hardware, Software, Dienste, Netzwerk, Benutzerprofile, Serverrollen, Datensicherung und mehr) mit Suche über alles, Filtern in jeder Tabelle, Zuweisungen und eigenen Feldern
 - Weltkarte und Topologie aus den Angaben der Agents, Aufträge für Offline-Geräte vormerken
@@ -204,6 +204,14 @@ Router mit TR-064 lassen sich auch steuern (`NetworkDevices/RouterControl.cs`, i
 ### Branding
 
 Unter Einstellungen → „Branding“ stehen Name, Farbe und Logo der eigenen Firma (`Branding/BrandSettings.cs`). Aus der einen Farbe rechnet `BrandColors` die Werte für das helle und das dunkle Design aus, Schrift hat immer mindestens 4,5:1 Kontrast. Bilder prüft `BrandImages` am Inhalt, SVG nur ohne Skripte und Verweise nach außen. Logo und Bild der Anmeldeseite sind ohne Anmeldung abrufbar. Das Agent-Fenster zeigt ab Agent 0.77.0 Titel, Untertitel und Symbol, Logo und Farbe eines Kunden gehen vor. Version und Verweis auf den Quellcode bleiben immer sichtbar.
+
+### Sprache
+
+Bastion gibt es auf Deutsch und Englisch. Die Vorgabe steht unter Einstellungen → „Sprache“ (nach der Installation Deutsch, „Wie im Browser“ geht auch), jeder Benutzer kann unter „Mein Konto“ eine andere Sprache und ein anderes Datumsformat wählen. Agent-Fenster, Chat und Bastion Connect richten sich nach der Sprache des Geräts. Die Ausgaben der Installationsskripte sind deutsch.
+
+Je Sprache gibt es eine JSON-Datei: links der deutsche Text, rechts die Übersetzung. Sie lässt sich herunterladen, ändern und wieder hochladen, mit der leeren Vorlage auch für eine neue Sprache. Eigene Texte bleiben bei Updates erhalten. Was fehlt, bleibt deutsch und wird auf der Seite aufgelistet.
+
+Im Code und in der Datenbank steht alles auf Deutsch, der deutsche Text ist der Schlüssel. Übersetzt wird erst beim Ausgeben (`src/Bastion.Server/Languages`). Neue Texte brauchen einen Eintrag in `Languages/en.json`. Namen von Kunden, Geräten und Benutzern gehören in `@Data(…)`, sonst könnte Bastion sie mitübersetzen.
 
 ### Agent-Fenster
 

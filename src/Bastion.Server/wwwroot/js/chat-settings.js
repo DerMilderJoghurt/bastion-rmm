@@ -14,7 +14,7 @@
                 const r = await fetch('?' + q, { cache: 'no-store' });
                 if (!r.ok) throw new Error(`Fehler ${r.status}`);
                 const { count } = await r.json();
-                if (count && !await window.bastionConfirm(`Mit ${days.selectedOptions[0].text} Aufbewahrung ${count === 1 ? 'wird eine Nachricht' : `werden ${count.toLocaleString('de-DE')} Nachrichten`} gelöscht. Das lässt sich nicht rückgängig machen.`, { title: 'Alte Nachrichten löschen?', ok: 'Speichern und löschen', danger: true })) return;
+                if (count && !await window.bastionConfirm(`Mit ${days.selectedOptions[0].text} Aufbewahrung ${count === 1 ? 'wird eine Nachricht' : `werden ${count.toLocaleString(bastionLang.numbers)} Nachrichten`} gelöscht. Das lässt sich nicht rückgängig machen.`, { title: 'Alte Nachrichten löschen?', ok: 'Speichern und löschen', danger: true })) return;
                 sure = true;
                 form.requestSubmit();
             } catch (x) { window.bastionToast(x.message, 'error'); }

@@ -85,7 +85,7 @@
         <label class="dev-field">Kunde
             <select class="select" data-f="customer"><option value="">Alle Kunden</option>
                 @if (Model.CanSeeUnassigned) { <option value="@InfraDevices.Unassigned">Nicht zugeordnet</option> }
-                @foreach (var (id, name) in Model.Customers) { <option value="@id">@name</option> }
+                @foreach (var (id, name) in Model.Customers) { <option value="@id">@Data(name)</option> }
             </select></label>
         <label class="dev-field">Kunden-Tag
             <select class="select" data-f="tag"><option value="">Alle Tags</option>@foreach (var t in Model.Tags) { <option value="@t">@t</option> }</select></label>
@@ -104,14 +104,14 @@
     </div>
 </section>
 @Html.AntiForgeryToken()
-<script type="application/json" id="inf-views">@Html.Raw(JsonSerializer.Serialize(Model.Views, JsonSerializerOptions.Web))</script>
-<script type="application/json" id="inf-columns">@Html.Raw(JsonSerializer.Serialize(Model.Columns, JsonSerializerOptions.Web))</script>
+<script type="application/json" id="inf-views">@Html.Raw(Texts.Json(Model.Views))</script>
+<script type="application/json" id="inf-columns">@Html.Raw(Texts.Json(Model.Columns))</script>
 
 @if (s.Key == "bitlocker")
 {
     <partial name="_BitLockerDialog" model='new BitLockerDialog(null, "", true, false, false)' />
 }
-@if (s.Area is { } area) { <script type="application/json" id="inf-area">@Html.Raw(JsonSerializer.Serialize(new { area.Kind, Columns = area.Columns.Select(SystemMenu.Column) }, JsonSerializerOptions.Web))</script> }
+@if (s.Area is { } area) { <script type="application/json" id="inf-area">@Html.Raw(Texts.Json(new { area.Kind, Columns = area.Columns.Select(SystemMenu.Column) }))</script> }
 @if (InfraDevices.KindOf(s) is not null)
 {
     <script src="~/js/folder-picker.js" asp-append-version="true"></script>

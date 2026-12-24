@@ -64,7 +64,7 @@ func platformMain(ctx context.Context, args []string) int {
 		return 0
 	case command == "status":
 		for _, s := range newWatcher(dialStatus, func() {}).ready().list() {
-			fmt.Println(s.Slot, s.Device, s.label(), s.Address, s.Routes)
+			fmt.Println(s.Slot, s.Device, tr(s.label()), s.Address, s.Routes)
 		}
 		return 0
 	case command == "version" || command == "--version":
@@ -82,11 +82,11 @@ func platformMain(ctx context.Context, args []string) int {
 	case command == "open" && len(rest) == 1:
 		err = open(ctx, rest[0])
 	default:
-		fmt.Fprintln(os.Stderr, "Aufruf: bastion-connect [list|status|version|open <Link>]")
+		fmt.Fprintln(os.Stderr, tr("Aufruf: bastion-connect [list|status|version|open <Link>]"))
 		return 2
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, tr(err.Error()))
 		if command != "service" {
 			showError("Verbindung nicht möglich", err)
 		}

@@ -5,7 +5,7 @@ window.bastionStand = ({ root, setState, load, every = 0 }) => {
     const stand = { live: false, offline: false };
     const time = v => {
         const at = new Date(v), today = at.toDateString() === new Date().toDateString();
-        return at.toLocaleString('de-DE', today ? { hour: '2-digit', minute: '2-digit' } : { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+        return at.toLocaleString(bastionLang.dates, today ? { hour: '2-digit', minute: '2-digit' } : { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     };
     const idle = () => { button.disabled = stand.offline; button.dataset.tip = stand.offline ? 'Das Gerät ist offline, eine Live-Abfrage geht erst wieder, wenn es online ist' : 'Aktuellen Stand direkt beim Gerät abfragen'; };
     stand.refresh = async () => {
@@ -20,7 +20,7 @@ window.bastionStand = ({ root, setState, load, every = 0 }) => {
         stand.offline = r.online === false;
         if (stand.offline) stand.live = false;
         setState(stand.offline ? `Gerät offline, Stand der Inventarisierung ${time(r.at)}`
-            : r.live ? `Live, Stand ${new Date(r.at).toLocaleTimeString('de-DE')}` : `Stand der Inventarisierung ${time(r.at)}`, r.live ? 'online' : '');
+            : r.live ? `Live, Stand ${new Date(r.at).toLocaleTimeString(bastionLang.dates)}` : `Stand der Inventarisierung ${time(r.at)}`, r.live ? 'online' : '');
         idle();
         return true;
     };

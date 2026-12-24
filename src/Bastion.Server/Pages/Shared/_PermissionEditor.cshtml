@@ -17,7 +17,7 @@
                 <form method="get" class="scope-add" action="#rechte">
                     <select name="scope" onchange="this.form.submit()" aria-label="Rechte für einen Kunden">
                         <option value="">+ Nur für Kunde …</option>
-                        @foreach (var c in Model.OtherCustomers) { <option value="@c.Id">@c.Name</option> }
+                        @foreach (var c in Model.OtherCustomers) { <option value="@c.Id">@Data(c.Name)</option> }
                     </select>
                 </form>
             }

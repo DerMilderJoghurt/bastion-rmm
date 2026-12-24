@@ -1,4 +1,5 @@
 @model SignOutFields
+@inherits TextView<TModel>
 @{
     // Eigene Regel im Konto: Was die Vorgabe schon verlangt, steht fest.
     var (rule, given) = (Model.Rule, Model.Given);

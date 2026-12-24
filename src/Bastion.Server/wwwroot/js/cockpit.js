@@ -2,7 +2,7 @@
 (() => {
     const NS = 'http://www.w3.org/2000/svg';
     const svgEl = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
-    const hourText = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    const hourText = t => new Date(t).toLocaleTimeString(bastionLang.dates, { hour: '2-digit', minute: '2-digit' });
 
     // ---------- Heartbeats: Flächendiagramm mit Fadenkreuz ----------
     const wrap = document.querySelector('[data-heartbeats]');
@@ -53,7 +53,7 @@
         hit.addEventListener('mousemove', e => show(e.clientX));
         hit.addEventListener('mouseleave', () => { tip.hidden = true; cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); });
         const avg = points.reduce((s, p) => s + p.v, 0) / points.length;
-        document.querySelector('[data-avg]').textContent = `Durchschnitt: ${avg.toLocaleString('de-DE', { maximumFractionDigits: 1 })}`;
+        document.querySelector('[data-avg]').textContent = `Durchschnitt: ${avg.toLocaleString(bastionLang.numbers, { maximumFractionDigits: 1 })}`;
     }
     // Sparkline in der Kachel „Online-Geräte“.
     function drawSpark() {

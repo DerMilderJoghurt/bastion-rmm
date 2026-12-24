@@ -5,7 +5,7 @@
 @{
     ViewData["Title"] = $"Netzwerkscan · {Model.Device.Hostname}";
     ViewData["Bare"] = true;
-    var ports = System.Text.Json.JsonSerializer.Serialize(new { names = ScanPorts.Names, insecure = ScanPorts.Insecure, web = ScanPorts.Web.Select(w => new { port = w.Port, scheme = w.Scheme }) });
+    var ports = Texts.JsonExact(new { names = ScanPorts.Names, insecure = ScanPorts.Insecure, web = ScanPorts.Web.Select(w => new { port = w.Port, scheme = w.Scheme }) });
 }
 <div class="tool" data-scan data-base="@Url.Page("Network", new { id = Model.Device.Id })" data-device="@Model.Device.Id" data-name="@Model.Device.Hostname" data-web="@(Model.CanWeb ? 1 : 0)" data-adopt="@(Model.CanAdopt ? 1 : 0)" data-customer="@Model.Device.Site?.CustomerId" data-site="@Model.Device.SiteId" data-ports="@ports">
     @Html.AntiForgeryToken()
@@ -15,7 +15,7 @@
         <span class="scan-where">
             @if (Model.Customer is not null) { <span>@Model.Customer · @Model.Site</span> }
             <span data-scan-networks class="mono"></span>
-            <span>über <a href="/devices/@Model.Device.Id" target="_blank">@Model.Device.Hostname</a></span>
+            <span>über <a href="/devices/@Model.Device.Id" target="_blank">@Data(Model.Device.Hostname)</a></span>
         </span>
         <span class="remote-spacer"></span>
         <span class="muted" data-scan-info aria-live="polite">Lade …</span>

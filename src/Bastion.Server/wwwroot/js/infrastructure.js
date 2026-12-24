@@ -9,14 +9,14 @@
     const token = $('input[name="__RequestVerificationToken"]').value;
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
     const button = (cls, text, click) => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', click); return b; };
-    const count = (n, one, many) => `${n.toLocaleString('de-DE')} ${n === 1 ? one : many}`;
+    const count = (n, one, many) => `${n.toLocaleString(bastionLang.numbers)} ${n === 1 ? one : many}`;
     const place = d => [d.customer || 'Nicht zugeordnet', d.site].filter(Boolean).join(' · ');
-    const day = v => v ? new Date(v + 'T00:00:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '–';
+    const day = v => v ? new Date(v + 'T00:00:00').toLocaleDateString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric' }) : '–';
     const Pc = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></svg>';
     const Srv = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="7" rx="1.5" /><rect x="4" y="13" width="16" height="7" rx="1.5" /></svg>';
 
     // ---- Spalten ----
-    const bytes = n => { const g = n / 1073741824; return g >= 1000 ? `${(g / 1024).toFixed(1).replace('.', ',')} TB` : `${g.toFixed(g >= 10 ? 0 : 1).replace('.', ',')} GB`; };
+    const bytes = n => { const g = n / 1073741824; return g >= 1000 ? `${(g / 1024).toFixed(1).replace('.', bastionLang.comma)} TB` : `${g.toFixed(g >= 10 ? 0 : 1).replace('.', bastionLang.comma)} GB`; };
     const KindText = { role: 'Rolle', roleservice: 'Rollendienst', feature: 'Feature' };
     const Group = {
         software: [['title', 'Software'], ['sub', 'Publisher'], ['extra', 'Versionen'], ['devices', 'Geräte']],
@@ -68,14 +68,19 @@
 
     const raw = (r, k) => k === 'name' ? r.name : k === 'customer' ? r.customer : k === 'site' ? r.site
         : k === 'maker' ? [r.values.manufacturer, r.values.model].filter(Boolean).join(' ') : r.values[k];
-    const onlyDay = v => new Date(v).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
-    const when = v => new Date(v).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
+    const onlyDay = v => new Date(v).toLocaleDateString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const when = v => new Date(v).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' });
     function text(r, k) {
         const v = raw(r, k), type = Cols.get(k)?.type;
         if (type === 'seen' && r.online) return 'Online';
         if (v == null || v === '') return k === 'customer' ? 'Nicht zugeordnet' : type === 'seen' ? 'nie' : '–';
         return type === 'size' ? A.size(v) : type === 'day' ? A.format('day', v) : type === 'dayOnly' ? onlyDay(v) : type === 'bytes' ? bytes(v) : type === 'seen' || type === 'date' || type === 'viewed' ? when(v) : String(v);
     }
+    /** Wie text, aber in der Sprache der Weboberfläche. Verglichen, gefiltert und gemerkt wird immer der gespeicherte, deutsche Wert. */
+    const Names0 = new Set(['name', 'customer', 'site', 'account', 'share', 'printer', 'subject', 'id']);
+    // Ein Konto kann auch „Alle Benutzer“ heißen, das steht so in der Sprachdatei.
+    const Accounts = { 'Dieses Gerät': 'Dieses Gerät', 'Ganzes Gerät': 'Ganzes Gerät', 'Alle Benutzer': 'Alle Benutzer' };
+    const shown = (k, v) => k === 'account' ? Accounts[v] ?? v : Names0.has(k) || k.startsWith('cf:') || /^(mono|ip|copy|serial)$/.test(Cols.get(k)?.type) ? v : v.split('\n').map(bastionSay).join('\n');
     function sortValue(r, k) {
         const v = raw(r, k), type = Cols.get(k)?.type;
         if (type === 'seen') return r.online ? Infinity : v ?? null;
@@ -147,8 +152,8 @@
     const head = $('[data-inf-head]'), body = $('[data-inf-rows]');
     const colFilter = bastionFilter.columns({
         table: head.closest('table'), cols: () => state.cols, items: () => rows.filter(matches), label: k => grouped ? Group.find(g => g[0] === k)[1] : Cols.get(k).label,
-        value: text, change: () => { page = 1; save(); grouped ? load() : render(); },
-        load: grouped ? async k => (await get('Values', groupQuery({ col: k }))).map(([v, n]) => [v === '' ? bastionFilter.Empty : v, n, k === 'kind' ? KindText[v] || v : undefined]) : null,
+        value: text, name: shown, change: () => { page = 1; save(); grouped ? load() : render(); },
+        load: grouped ? async k => (await get('Values', groupQuery({ col: k }))).map(([v, n]) => [v === '' ? bastionFilter.Empty : v, n, k === 'kind' ? KindText[v] || v : k === 'extra' ? bastionSay(v) : undefined]) : null,
     });
     const saveLayout = next => fetch('/api/me/hardware-columns', { method: 'POST', headers: { 'Content-Type': 'application/json', RequestVerificationToken: token }, body: JSON.stringify(next) }).then(r => { if (!r.ok) throw new Error(); });
     const chosenCols = () => columns.join() === DefaultCols.join() ? null : columns;
@@ -224,7 +229,7 @@
     window.bastionPaging.bindSelect(per, 'infra-' + section, () => { page = 1; grouped ? load() : render(); });
     function footer(total, shown) {
         const size = Number(per.value), pages = Math.max(1, Math.ceil(total / size)), from = (page - 1) * size;
-        $('[data-inf-range]').textContent = total ? `${(from + 1).toLocaleString('de-DE')}–${(from + shown).toLocaleString('de-DE')} von ${total.toLocaleString('de-DE')}` : '0 von 0';
+        $('[data-inf-range]').textContent = total ? `${(from + 1).toLocaleString(bastionLang.numbers)}–${(from + shown).toLocaleString(bastionLang.numbers)} von ${total.toLocaleString(bastionLang.numbers)}` : '0 von 0';
         const p = $('[data-inf-pager]'); p.textContent = '';
         const add = (label, to, off, aria) => { const b = button('icon-button', label, () => { page = to; grouped ? load() : render(); }); b.disabled = off; b.setAttribute('aria-label', aria); p.append(b); };
         add('«', 1, page === 1, 'Erste Seite'); add('‹', page - 1, page === 1, 'Vorherige Seite');
@@ -250,7 +255,7 @@
                 if (!bulk && canDrop()) {
                     if (!head.querySelector('th.sel')) buildHead();
                     const b = acts.bulk(ctx(rows.find(r => acts.bulk(ctx(r)))));
-                    bulk = window.bastionBulk(head.closest('table'), { one: b.one, many: b.many, verb: b.verb, final: b.final, text: list => b.text(list.map(item)), remove: b.send && (r => acts.bulk(ctx(r)).send(item(r))), done: load,
+                    bulk = window.bastionBulk(head.closest('table'), { one: b.one, many: b.many, take: b.take, final: b.final, text: list => b.text(list.map(item)), remove: b.send && (r => acts.bulk(ctx(r)).send(item(r))), done: load,
                         actions: b.actions?.map(a => ({ label: a.label, run: list => a.run(list.map(r => ({ ctx: ctx(r), row: item(r) })), load) })) });
                 }
                 render(); missing(data.missing); return;
@@ -301,7 +306,7 @@
             if (k === 'title') { td.append(el('span', 'inf-title', g.title)); if (section !== 'software' && g.key !== g.title) td.append(el('span', 'inf-below mono', g.key)); }
             else if (k === 'kind') td.append(el('span', 'badge' + (g.kind === 'role' ? ' brand' : ''), KindText[g.kind] || g.kind));
             else if (k === 'sub') { td.textContent = g.sub || '–'; if (!g.sub) td.className = 'muted'; }
-            else td.append(el('span', 'count-badge inf-count' + (k === 'devices' ? ' brand' : ''), g[k].toLocaleString('de-DE')));
+            else td.append(el('span', 'count-badge inf-count' + (k === 'devices' ? ' brand' : ''), g[k].toLocaleString(bastionLang.numbers)));
             tr.append(td);
         }
         const more = el('tr', 'inf-more'), cell = el('td'); cell.colSpan = width(); more.append(cell);
@@ -326,7 +331,7 @@
             const versions = new Map();
             for (const d of list) versions.set(d.text, (versions.get(d.text) || 0) + 1);
             const chips = el('div', 'dev-chips');
-            const names = [...versions.keys()].sort((a, b) => b.localeCompare(a, 'de', { numeric: true }));
+            const names = [...versions.keys()].sort((a, b) => b.localeCompare(a, bastionLang.numbers, { numeric: true }));
             const chip = (label, n, v) => { const b = button('chip', label + ' ', () => { version = v; chips.querySelectorAll('.chip').forEach(c => c.classList.toggle('active', c === b)); foot.reset(); render(); }); b.append(el('span', 'muted', `(${n})`)); chips.append(b); return b; };
             chip('Alle Versionen', list.length, null).classList.add('active');
             if (names.length > 1) for (const v of names) chip(v || 'ohne Version', versions.get(v), v);
@@ -395,7 +400,7 @@
     const has = (value, q) => String(value ?? '').toLowerCase().includes(q.trim().toLowerCase());
     function matches(r) {
         const v = r.values;
-        if (f('q') && ![r.name, r.computer, ...(section === 'hardware' ? [v.serial] : section === 'network' ? [v.ip, v.mac, v.publicIp] : kind || section === 'certificates' || section === 'support' ? Object.values(v).filter(x => typeof x === 'string') : section === 'rustdesk' ? [v.id, String(v.id ?? '').replace(/\s/g, '')] : [])].some(x => has(x, f('q')))) return false;
+        if (f('q') && ![r.name, r.computer, ...(section === 'hardware' ? [v.serial] : section === 'network' ? [v.ip, v.mac, v.publicIp] : kind || section === 'certificates' || section === 'support' ? Object.values(v).filter(x => typeof x === 'string').flatMap(x => [x, bastionSay(x)]) : section === 'rustdesk' ? [v.id, String(v.id ?? '').replace(/\s/g, '')] : [])].some(x => has(x, f('q')))) return false;
         if (f('ram')) {
             // Ein Teil des Speichers ist oft reserviert, 16 GB melden sich dann als 15,8 oder 15,3.
             const [from, to] = f('ram').split('-').map(n => n ? Number(n) * 0.9 * 1073741824 : Infinity);
@@ -411,15 +416,15 @@
         return rows.filter(r => matches(r) && colFilter.pass(r)).sort((a, b) => {
             const x = sortValue(a, k), y = sortValue(b, k);
             // Fehlende Angaben stehen immer unten.
-            const c = x == null || y == null ? (x == null) - (y == null) : (typeof x === 'string' ? x.localeCompare(y, 'de', { numeric: true }) : x - y || 0) * dir;
-            return c || a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }) || String(a.values.drive ?? '').localeCompare(b.values.drive ?? '');
+            const c = x == null || y == null ? (x == null) - (y == null) : (typeof x === 'string' ? x.localeCompare(y, bastionLang.numbers, { numeric: true }) : x - y || 0) * dir;
+            return c || a.name.localeCompare(b.name, bastionLang.numbers, { sensitivity: 'base' }) || String(a.values.drive ?? '').localeCompare(b.values.drive ?? '');
         });
     }
     function render() {
         if (!known) return;
         const maker = fields.find(i => i.dataset.f === 'manufacturer');
         if (maker) {
-            const names = [...new Set([...rows.map(r => r.values.manufacturer), f('manufacturer')].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de', { sensitivity: 'base' }));
+            const names = [...new Set([...rows.map(r => r.values.manufacturer), f('manufacturer')].filter(Boolean))].sort((a, b) => a.localeCompare(b, bastionLang.numbers, { sensitivity: 'base' }));
             maker.replaceChildren(new Option('Alle Hersteller', ''), ...names.map(n => new Option(n, n)));
             maker.value = f('manufacturer');
         }
@@ -505,25 +510,25 @@
         if (bulk) { const b = acts.bulk(ctx(r)), x = item(r); tr.append(b && !b.locked(x) ? bulk.cell(`${r.id}|${b.name(x)}|${x.path || x.port || x.id || ''}`, `${r.name}: ${b.name(x)}`, r) : bulk.cell()); }
         tr.append(name);
         for (const k of columns) {
-            const c = Cols.get(k), v = text(r, k), td = el('td', v === '–' ? 'muted' : c.type === 'mono' || c.type === 'ip' || k === 'serial' ? 'mono' : k === 'account' ? 'nowrap' : '');
+            const c = Cols.get(k), v = text(r, k), say = shown(k, v), td = el('td', v === '–' ? 'muted' : c.type === 'mono' || c.type === 'ip' || k === 'serial' ? 'mono' : k === 'account' ? 'nowrap' : '');
             if (c.type === 'drives' && r.values.drives) {
                 const box = el('div', 'inf-drives');
-                for (const d of r.values.drives) { const b = el('span', 'badge ' + (Tone[d.protection] || ''), d.drive); b.title = [d.label, d.protection].filter(Boolean).join(' · '); box.append(b); }
+                for (const d of r.values.drives) { const b = el('span', 'badge ' + (Tone[d.protection] || ''), d.drive); b.title = [d.label, bastionSay(d.protection)].filter(Boolean).join(' · '); box.append(b); }
                 td.append(box);
             }
             else if (c.type === 'copy' && v !== '–') copyCell(v, td);
             else if (c.type === 'serial' && v !== '–') { td.className = ''; td.dataset.full = v; copyCell(v, td, 'Seriennummer'); }
             else if (c.type === 'cpu' && v !== '–') { const s = el('span', 'cut', shortCpu(v)), b = c.below(r); if (s.textContent !== v) s.dataset.tip = v; td.dataset.full = v; td.append(s); if (b) td.append(el('span', 'inf-below', b)); }
             else if (c.type === 'gpu' && v !== '–') { td.dataset.full = (r.values.gpus || [v]).join('\n'); for (const g of r.values.gpus || [v]) { const s = el('span', 'cut', shortGpu(g)); if (s.textContent !== g) s.dataset.tip = g; td.append(s); } }
-            else if (c.type === 'secret') { if (v === 'Hinterlegt' || v === 'Eingetragen') secretCell(r, td); else { td.className = 'muted'; td.textContent = v; } }
-            else if (c.type === 'tone' && v !== '–') td.append(el('span', 'badge nowrap ' + (r.values.tone || ''), v));
-            else if (c.type === 'lines' && v !== '–') { const all = v.split('\n'); td.className = 'lines'; td.dataset.filter = v; td.append(...all.slice(0, 3).map(l => el('span', 'line-row', l))); if (all.length > 3) td.append(el('span', 'inf-below', `und ${all.length - 3} weitere`)); }
-            else if (c.type === 'badge') { td.append(el('span', 'badge nowrap ' + (Tone[v] || ''), v)); const b = c.below?.(r); if (b) td.append(el('span', 'inf-below', b)); }
+            else if (c.type === 'secret') { if (v === 'Hinterlegt' || v === 'Eingetragen') secretCell(r, td); else { td.className = 'muted'; td.textContent = say; } }
+            else if (c.type === 'tone' && v !== '–') td.append(el('span', 'badge nowrap ' + (r.values.tone || ''), say));
+            else if (c.type === 'lines' && v !== '–') { const all = say.split('\n'); td.className = 'lines'; td.dataset.filter = say; td.append(...all.slice(0, 3).map(l => el('span', 'line-row', l))); if (all.length > 3) td.append(el('span', 'inf-below', `und ${all.length - 3} weitere`)); }
+            else if (c.type === 'badge') { td.append(el('span', 'badge nowrap ' + (Tone[v] || ''), say)); const b = c.below?.(r); if (b) td.append(el('span', 'inf-below', bastionSay(b))); }
             else if (c.type === 'viewed' && v !== '–') { td.textContent = v; if (r.values.viewedBy) td.append(el('span', 'inf-below', r.values.viewedBy)); }
             else if (c.type === 'customer') { if (r.customerId) td.append(Object.assign(el('a', 'plain', v), { href: `/customers/${r.customerId}` })); else td.append(el('span', 'unassigned', 'nicht zugeordnet')); if (r.site && !columns.includes('site')) td.append(el('span', 'inf-below', r.site)); }
             else if (c.type === 'maker') { td.textContent = r.values.manufacturer || v; if (r.values.manufacturer && r.values.model) td.append(el('span', 'inf-below', r.values.model)); }
             else if (c.type === 'seen' && r.online) td.append(el('span', 'status online', 'Online'));
-            else { td.textContent = v; const b = v !== '–' && c.below?.(r); if (b) td.append(el('span', 'inf-below', b)); }
+            else { td.textContent = say; const b = v !== '–' && c.below?.(r); if (b) td.append(el('span', 'inf-below', bastionSay(b))); }
             tr.append(td);
         }
         if (section === 'passwords') tr.append(passwordActions(r));
@@ -575,7 +580,7 @@
             lines = [keys.map(k => k[1]), ...items.map(g => keys.map(([k]) => k === 'kind' ? KindText[g.kind] || g.kind : g[k]))];
         } else {
             const cols = ['name', ...columns];
-            lines = [cols.map(k => Cols.get(k).label), ...filtered().map(r => cols.map(k => { const v = text(r, k); return v === '–' ? '' : v; }))];
+            lines = [cols.map(k => Cols.get(k).label), ...filtered().map(r => cols.map(k => { const v = text(r, k); return v === '–' ? '' : shown(k, v); }))];
         }
         // Zellen, die eine Tabellenkalkulation als Formel lesen würde, bekommen einen Apostroph davor.
         const cell = v => { let t = String(v ?? '').replace(/\r?\n/g, ' '); if (typeof v === 'string' && /^[=+\-@\t]/.test(t)) t = "'" + t; return /[";]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };

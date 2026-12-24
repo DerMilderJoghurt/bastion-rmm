@@ -252,7 +252,7 @@ func (t *tray) change() {
 	}
 	t.known = now
 	if fresh != nil {
-		t.icon.show(trayTip(list), "VPN verbunden", vpnMessage(*fresh))
+		t.icon.show(trayTip(list), tr("VPN verbunden"), vpnMessage(*fresh))
 	} else {
 		t.icon.show(trayTip(list), "", "")
 	}

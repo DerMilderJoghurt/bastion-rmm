@@ -26,7 +26,7 @@ public sealed class RemoteModel(BastionDbContext db, RemoteRules remoteRules, Ba
     public sealed record Fields(RemoteRule Rule, RemoteSource? Inherited = null, string Groups = "wsn");
 
     /// <summary>Geerbtes für den Dialog in den Einstellungen (js/agent-interface.js).</summary>
-    public static string Above(RemoteSource source) => System.Text.Json.JsonSerializer.Serialize(new { locks = source.Locks ?? new Dictionary<string, string>(), source.Rule.Declutter, source.Rule.LockServer, source.Rule.ShowDuration, access = $"{source.From}: {source.Rule.Summary}" }, System.Text.Json.JsonSerializerOptions.Web);
+    public static string Above(RemoteSource source) => Languages.Texts.Json(new { locks = source.Locks ?? new Dictionary<string, string>(), source.Rule.Declutter, source.Rule.LockServer, source.Rule.ShowDuration, access = $"{source.From}: {source.Rule.Summary}" });
 
     public int ToolDays => tools.Days;
     public RemoteRule Global => remoteRules.Global;

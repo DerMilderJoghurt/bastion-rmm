@@ -146,7 +146,7 @@
     const svgEl = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
     const Units = [[1e9, 'Gbit/s'], [1e6, 'Mbit/s'], [1e3, 'kbit/s'], [1, 'bit/s']];
     const unitOf = max => Units.find(([size]) => max >= size) ?? Units[3];
-    const rate = bits => { const [size, unit] = unitOf(bits); return `${(bits / size).toLocaleString('de-DE', { maximumFractionDigits: size >= 1e6 ? 1 : 0 })} ${unit}`; };
+    const rate = bits => { const [size, unit] = unitOf(bits); return `${(bits / size).toLocaleString(bastionLang.numbers, { maximumFractionDigits: size >= 1e6 ? 1 : 0 })} ${unit}`; };
     let data = null, asked = 0;
     async function traffic() {
         if (!chart || $('[data-net-traffic]').hidden) return;
@@ -160,7 +160,7 @@
     }
     function draw() {
         const svg = chart.querySelector('svg'), tip = chart.querySelector('.chart-tip'), empty = $('[data-net-empty]'), points = data.points, long = data.to - data.from > 36 * 3600000;
-        const time = t => new Date(t).toLocaleString('de-DE', long ? { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
+        const time = t => new Date(t).toLocaleString(bastionLang.dates, long ? { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
         const few = !points.length;
         chart.hidden = few; empty.hidden = !few;
         empty.textContent = 'Noch kein Verlauf. Er entsteht aus zwei aufeinanderfolgenden Abfragen.';
@@ -177,12 +177,12 @@
         for (let v = 0; v <= top * 1.001; v += step * size) {
             svg.append(svgEl('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), class: 'grid' }));
             const t = svgEl('text', { x: L - 8, y: y(v) + 4, class: 'axis', 'text-anchor': 'end' });
-            t.textContent = `${(v / size).toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${unit}`; svg.append(t);
+            t.textContent = `${(v / size).toLocaleString(bastionLang.numbers, { maximumFractionDigits: 2 })} ${unit}`; svg.append(t);
         }
         const marks = W < 560 ? 3 : 6;
         for (let k = 0; k <= marks; k++) {
             const at = data.from + (data.to - data.from) * k / marks, t = svgEl('text', { x: x(at), y: H - 6, class: 'axis', 'text-anchor': k === 0 ? 'start' : k === marks ? 'end' : 'middle' });
-            t.textContent = long ? new Date(at).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : time(at); svg.append(t);
+            t.textContent = long ? new Date(at).toLocaleDateString(bastionLang.dates, { day: '2-digit', month: '2-digit' }) : time(at); svg.append(t);
         }
         // Fehlt eine Abfrage, bricht die Linie ab, statt eine Lücke zu überbrücken.
         const Series = [[1, 'net-in', 'Eingehend'], [2, 'net-out', 'Ausgehend']];

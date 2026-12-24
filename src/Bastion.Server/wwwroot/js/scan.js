@@ -37,7 +37,7 @@
         startButton.disabled = state.running || !state.online;
         startButton.textContent = state.running ? 'Scan läuft …' : state.id ? 'Neu scannen' : 'Netz scannen';
         startButton.title = state.online ? '' : 'Das Gerät ist offline';
-        const at = state.at && new Date(state.at).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+        const at = state.at && new Date(state.at).toLocaleString(bastionLang.words, { dateStyle: 'medium', timeStyle: 'short' });
         info.textContent = state.running ? `Scan läuft, ${state.percent} %`
             : state.error ? `Scan fehlgeschlagen: ${state.error}`
             : at ? `${state.hosts.length} Geräte, Stand ${at} Uhr${state.limited ? ', nur der Bereich um das Gerät' : ''}` : 'Noch kein Scan';

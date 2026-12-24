@@ -72,7 +72,7 @@
         toggle.dataset.rowToggle = '';
         toggle.setAttribute('aria-expanded', expanded.has(id(r))); toggle.append(el('span', 'take-arrow'), el('strong', null, r.name));
         name.append(toggle, el('span', 'muted fine take-package', `${r.sourceName}: ${r.package}${r.title && r.state === 'unsure' ? ` („${r.title}“)` : ''}`));
-        const versions = [...new Set(list.map(d => d.installed || 'unbekannt'))].sort((a, b) => a.localeCompare(b, 'de', { numeric: true }));
+        const versions = [...new Set(list.map(d => d.installed || 'unbekannt'))].sort((a, b) => a.localeCompare(b, bastionLang.numbers, { numeric: true }));
         const customers = new Set(list.map(d => d.customerId)).size, count = el('td', null, devices(list.length));
         const counts = { running: 0, waiting: 0, failed: 0, ok: 0 };
         for (const d of list) if (d.status) counts[d.status]++;

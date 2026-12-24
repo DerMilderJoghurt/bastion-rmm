@@ -18,12 +18,12 @@
         { key: 'status', label: 'Status', text: r => Status[r.status] },
         { key: 'twoFactor', label: '2FA', text: r => r.twoFactor ? 'Aktiv' : 'Aus' },
         { key: 'lastLogin', label: 'Letzter Login', text: r => stamp(r.lastLogin) || 'nie', sort: r => r.lastLogin ? Date.parse(r.lastLogin) : 0, desc: true },
-        { key: 'created', label: 'Erstellt', text: r => new Date(r.created).toLocaleDateString('de-DE'), sort: r => Date.parse(r.created), desc: true },
+        { key: 'created', label: 'Erstellt', text: r => new Date(r.created).toLocaleDateString(bastionLang.dates), sort: r => Date.parse(r.created), desc: true },
     ];
     const column = key => Columns.find(c => c.key === key);
     const Default = () => ({ q: '', cols: {}, sort: 'lastLogin', dir: -1 });
     let state = Object.assign(Default(), { cols: bastionFilter.shared({}) || {} }), page = 1;
-    function stamp(v) { return v ? new Date(v).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''; }
+    function stamp(v) { return v ? new Date(v).toLocaleString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''; }
 
     const matches = r => { const q = state.q.toLowerCase(); return !q || [r.name, r.username, r.email, r.role || NoRole].some(v => (v || '').toLowerCase().includes(q)); };
     const colFilter = bastionFilter.columns({
@@ -33,7 +33,7 @@
     function filtered() {
         const c = column(state.sort);
         return rows.filter(r => matches(r) && colFilter.pass(r)).sort((a, b) => (c.sort ? c.sort(a) - c.sort(b) : c.text(a).localeCompare(c.text(b), 'de', { sensitivity: 'base', numeric: true })) * state.dir
-            || a.name.localeCompare(b.name, 'de'));
+            || a.name.localeCompare(b.name, bastionLang.numbers));
     }
 
     // ---- Tabelle ----

@@ -159,7 +159,7 @@ window.bastionBackground = remote => {
     const fileForm = $('[data-bg-file]'), fileInput = $('[data-bg-file-input]'), drop = $('[data-bg-drop]'), progress = $('[data-bg-upload]');
     const Allowed = /\.(exe|msi|msc|bat|cmd|ps1)$/i;
     let file = null, sending = false;
-    const size = n => n < 1048576 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1048576).toFixed(1).replace('.', ',')} MB`;
+    const size = n => n < 1048576 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1048576).toFixed(1).replace('.', bastionLang.comma)} MB`;
     function choose(f) {
         if (!f) return;
         if (!Allowed.test(f.name)) { toast('Ausführen lassen sich EXE, MSI, MSC, BAT, CMD und PS1.', 5000); return; }
@@ -194,7 +194,7 @@ window.bastionBackground = remote => {
                 const data = new Uint8Array(ev.data);
                 if (data[0] !== Files.Response) return;
                 const a = JSON.parse(new TextDecoder().decode(data.subarray(1)));
-                if (!a.ok) fail(a.error || 'Die Datei ließ sich nicht kopieren.');
+                if (!a.ok) fail(bastionSay(a.error) || 'Die Datei ließ sich nicht kopieren.');
                 else if (a.done === false) started.resolve();
                 else { started.resolve(); done.resolve(); }
             };

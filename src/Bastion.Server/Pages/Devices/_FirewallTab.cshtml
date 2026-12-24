@@ -1,4 +1,5 @@
 @model Bastion.Server.Pages.Devices.DetailsModel
+@inherits TextView<TModel>
 <div class="live-tab" data-firewall data-base="/devices/@Model.Device.Id" data-can-act="@(Model.CanManageFirewall ? "1" : "0")">
     @Html.AntiForgeryToken()
     <div class="notice" data-fw-note hidden></div>

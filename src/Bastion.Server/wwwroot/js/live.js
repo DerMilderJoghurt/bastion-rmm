@@ -11,7 +11,7 @@
     let items = [], sort = kind === 'processes' ? { key: 'cpu', dir: -1 } : { key: 'name', dir: 1 }, busy = false;
     const fmtBytes = n => n < 0 ? '–' : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(n < 104857600 ? 1 : 0)} MB` : `${(n / 1073741824).toFixed(1)} GB`;
     const fmtRate = n => n < 0 ? '–' : fmtBytes(n) + '/s';
-    const setState = (text, cls) => { stateEl.textContent = text; stateEl.className = 'status' + (cls ? ' ' + cls : ''); };
+    const setState = (text, cls) => { stateEl.textContent = bastionSay(text); stateEl.className = 'status' + (cls ? ' ' + cls : ''); };
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 
     async function get(handler, refresh = false) {
@@ -69,7 +69,7 @@
             const tr = el('tr');
             const nm = el('td', 'mono-name', p.name); nm.title = p.name;
             tr.append(nm, el('td', 'num muted', String(p.pid)));
-            const cpu = el('td', 'num'); cpu.append(el('span', 'cpu-pill' + (p.cpu >= 50 ? ' hot' : p.cpu >= 10 ? ' warm' : ''), `${p.cpu.toFixed(1).replace('.', ',')} %`));
+            const cpu = el('td', 'num'); cpu.append(el('span', 'cpu-pill' + (p.cpu >= 50 ? ' hot' : p.cpu >= 10 ? ' warm' : ''), `${p.cpu.toFixed(1).replace('.', bastionLang.comma)} %`));
             const user = el('td', '', p.user || '—');
             if (p.session > 0) user.append(' ', el('span', 'badge info', `Sitzung ${p.session}`));
             const act = el('td', 'live-actions');
@@ -93,7 +93,7 @@
             items = r.data.processes;
             const l = r.data.load;
             $('[data-live-title]').textContent = `Prozesse (${r.data.total})`;
-            meter('cpu', `${l.cpu.toFixed(1).replace('.', ',')} %`, '', l.cpu, 100);
+            meter('cpu', `${l.cpu.toFixed(1).replace('.', bastionLang.comma)} %`, '', l.cpu, 100);
             const memPct = l.memoryTotal > 0 && l.memoryUsed >= 0 ? 100 * l.memoryUsed / l.memoryTotal : 0;
             meter('mem', l.memoryUsed >= 0 ? `${fmtBytes(l.memoryUsed)} / ${fmtBytes(l.memoryTotal)}` : fmtBytes(l.memoryTotal), `${memPct.toFixed(0)} %`, memPct, 100);
             meter('disk', fmtRate(l.diskRead < 0 ? -1 : l.diskRead + l.diskWrite), `L ${fmtRate(l.diskRead)} · S ${fmtRate(l.diskWrite)}`, Math.max(0, l.diskRead) + Math.max(0, l.diskWrite));
@@ -228,7 +228,7 @@
         if (!r.ok) { toast(r.message, false); return; }
         if (!r.data.length) { window.bastionAlert('Auf diesem Gerät hat Bastion noch keinen Dienst gelöscht.', { title: 'Gelöschte Dienste' }); return; }
         const pick = await window.bastionChoose('Welchen Dienst wiederherstellen? Er kommt mit allen Einstellungen zurück, das Programm muss noch da sein.', {
-            ok: 'Wiederherstellen', choices: r.data.slice(0, 30).map(d => ({ value: d.id, label: d.display, hint: [d.name !== d.display && d.name, d.program, `gelöscht ${new Date(d.utc).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}${d.by ? ` von ${d.by}` : ''}`].filter(Boolean).join(' · ') })),
+            ok: 'Wiederherstellen', choices: r.data.slice(0, 30).map(d => ({ value: d.id, label: d.display, hint: [d.name !== d.display && d.name, d.program, `gelöscht ${new Date(d.utc).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' })}${d.by ? ` von ${d.by}` : ''}`].filter(Boolean).join(' · ') })),
         });
         if (!pick) return;
         setState('Wird wiederhergestellt …', 'maint');

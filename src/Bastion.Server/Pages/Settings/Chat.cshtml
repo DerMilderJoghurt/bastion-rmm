@@ -32,7 +32,7 @@
                 @foreach (var c in Model.Rows)
                 {
                     <tr data-ui-row data-scope="customer" data-id="@c.Id" data-name="@c.Name" data-own="1" data-rule="@c.Rule.Json()">
-                        <td data-filter="@c.Name"><button type="button" class="link-button" data-row-link data-ui-edit>@c.Name</button></td>
+                        <td data-filter="@c.Name"><button type="button" class="link-button" data-row-link data-ui-edit>@Data(c.Name)</button></td>
                         <td data-filter="@(c.Rule.Enabled ? "An" : "Aus")"><span class="badge @(c.Rule.Enabled ? "ok" : "outline")">@(c.Rule.Enabled ? "An" : "Aus")</span></td>
                         <td data-filter="@(c.Rule is { Enabled: true, SelfWrite: true } ? "Ja" : "Nein")">@if (c.Rule is { Enabled: true, SelfWrite: true }) { <span class="badge ok">Ja</span> } else { <span class="muted">Nein</span> }</td>
                         <td data-value="@(c.Rule.Days == 0 ? 100000 : c.Rule.Days)" data-filter="@LogRetention.Text(c.Rule.Days)">@LogRetention.Text(c.Rule.Days)</td>
@@ -53,7 +53,7 @@
     <div class="ui-add">
         <select class="select" data-ui-add aria-label="Kunden hinzufügen" disabled="@(Model.Available.Count == 0)">
             <option value="">Kunde hinzufügen …</option>
-            @foreach (var c in Model.Available) { <option value="@c.Id" data-scope="customer" data-id="@c.Id" data-name="@c.Name" data-own="1" data-rule="@((Model.Global with { Enabled = true }).Json())">@c.Name</option> }
+            @foreach (var c in Model.Available) { <option value="@c.Id" data-scope="customer" data-id="@c.Id" data-name="@c.Name" data-own="1" data-rule="@((Model.Global with { Enabled = true }).Json())">@Data(c.Name)</option> }
         </select>
     </div>
 </section>

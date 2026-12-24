@@ -137,8 +137,8 @@
     </div>
 </dialog>
 
-<script type="application/json" data-cfa-data>@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Data, System.Text.Json.JsonSerializerOptions.Web))</script>
-<script type="application/json" data-cfa-static>@Html.Raw(System.Text.Json.JsonSerializer.Serialize(new { types = CustomFieldRules.Types, colors = Bastion.Server.NetworkDevices.NetworkDeviceKinds.Colors.Select(c => new { key = c.Key, label = c.Label }) }, System.Text.Json.JsonSerializerOptions.Web))</script>
+<script type="application/json" data-cfa-data>@Html.Raw(Texts.Json(Model.Data))</script>
+<script type="application/json" data-cfa-static>@Html.Raw(Texts.Json(new { types = CustomFieldRules.Types.ToDictionary(t => t.Key, t => Texts.Say(t.Value)), colors = Bastion.Server.NetworkDevices.NetworkDeviceKinds.Colors.Select(c => new { key = c.Key, label = c.Label }) }))</script>
 <script src="~/js/assignments.js" asp-append-version="true"></script>
 <script src="~/js/customfields-admin.js" asp-append-version="true"></script>
 <script src="~/js/fieldtools.js" asp-append-version="true"></script>

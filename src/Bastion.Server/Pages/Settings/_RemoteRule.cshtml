@@ -1,5 +1,6 @@
 @using Bastion.Server.Remote
 @model Bastion.Server.Pages.Settings.RemoteModel.Fields
+@inherits TextView<TModel>
 @{
     var r = Model.Rule;
     // Ohne geerbte Regel ist es der globale Standard: einfache Schalter statt „Erbt“.

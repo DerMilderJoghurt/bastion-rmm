@@ -35,12 +35,12 @@
     <div class="audit-fields">
         <div class="dev-field">Kunde
             <select name="customer" aria-label="Kunde"><option value="">Alle Kunden</option>
-                @foreach (var c in Model.Customers) { <option value="@c.Id" selected="@(c.Id == Model.CustomerId)">@c.Name</option> }
+                @foreach (var c in Model.Customers) { <option value="@c.Id" selected="@(c.Id == Model.CustomerId)">@Data(c.Name)</option> }
             </select>
         </div>
         <div class="dev-field">Gerät
             <select name="device" aria-label="Gerät"><option value="">Alle Geräte</option>
-                @foreach (var d in Model.Devices) { <option value="@d.Id" selected="@(d.Id == Model.DeviceId)">@d.Name</option> }
+                @foreach (var d in Model.Devices) { <option value="@d.Id" selected="@(d.Id == Model.DeviceId)">@Data(d.Name)</option> }
             </select>
         </div>
         <div class="dev-field">Mitarbeiter
@@ -104,7 +104,7 @@
                 var running = w.EndUtc is null && !w.Unknown;
                 <tr class="row-link" data-running="@(running ? "1" : null)" data-audit-row data-more="@Model.MoreOf(w)">
                     <td>@(w.CustomerName.Length > 0 ? w.CustomerName : "–")</td>
-                    <td>@if (Model.DeviceLink(w) is { } link) { <a href="@link">@w.DeviceName</a> } else { <span>@w.DeviceName</span> }</td>
+                    <td>@if (Model.DeviceLink(w) is { } link) { <a href="@link">@Data(w.DeviceName)</a> } else { <span>@Data(w.DeviceName)</span> }</td>
                     <td>@(w.UserName.Length > 0 ? w.UserName : "–")</td>
                     <td><span class="act act-@WorkTypes.Color(w.Type)">@WorkTypes.Label(w.Type)</span></td>
                     <td class="nowrap">@TimesModel.Time(w.StartUtc)</td>
@@ -118,7 +118,7 @@
     <div class="audit-sum"><strong>Gesamtdauer: @RelayEndpoints.Duration(Model.Sum)</strong> <span class="muted fine">@(Model.Total == 0 ? "keine Sitzung" : Model.Total == 1 ? "1 gefilterte Sitzung" : $"alle {Model.Total.ToString("N0", de)} gefilterten Sitzungen")@(Model.WithoutLength > 0 ? $", {Model.WithoutLength.ToString("N0", de)} ohne Dauer" : "")</span></div>
     <partial name="_AuditFoot" model="Model" />
 </section>
-<script type="application/json" id="audit-views">@Html.Raw(JsonSerializer.Serialize(Model.Views, JsonSerializerOptions.Web))</script>
+<script type="application/json" id="audit-views">@Html.Raw(Texts.Json(Model.Views))</script>
 <script src="~/js/views.js" asp-append-version="true"></script>
 <script src="~/js/audit-entry.js" asp-append-version="true"></script>
 <script src="~/js/audit.js" asp-append-version="true"></script>

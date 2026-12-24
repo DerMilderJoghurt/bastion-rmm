@@ -4,11 +4,11 @@
     ViewData["Title"] = Model.CurrentName;
 }
 
-<nav class="breadcrumb"><a href="/customers">Kunden</a> / <a href="/customers/@Model.CurrentCustomerId">@Model.CustomerName</a> / <span>@Model.CurrentName</span></nav>
+<nav class="breadcrumb"><a href="/customers">Kunden</a> / <a href="/customers/@Model.CurrentCustomerId">@Data(Model.CustomerName)</a> / <span>@Data(Model.CurrentName)</span></nav>
 <div class="page-head">
     <div>
-        <h1>@Model.CurrentName</h1>
-        <p class="summary">Standort von @Model.CustomerName · @Model.DeviceCount Geräte · <span class="mono">ID @Model.Id</span></p>
+        <h1>@Data(Model.CurrentName)</h1>
+        <p class="summary">Standort von @Data(Model.CustomerName) · @Model.DeviceCount Geräte · <span class="mono">ID @Model.Id</span></p>
     </div>
     <div class="head-actions">
     @if (Model.CanMaintenance) { <button type="button" class="button secondary" data-open-dialog="site-maint">Wartungsmodus</button> }
@@ -98,7 +98,7 @@
                 <select asp-for="CustomerId" disabled="@(!Model.CanEdit)">
                     @foreach (var c in Model.CustomerOptions)
                     {
-                        <option value="@c.Id" selected="@(c.Id == Model.CustomerId)">@c.Name</option>
+                        <option value="@c.Id" selected="@(c.Id == Model.CustomerId)">@Data(c.Name)</option>
                     }
                 </select>
             </label>

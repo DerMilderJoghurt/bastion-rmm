@@ -101,10 +101,10 @@
             if (!s) return false;
             if (s.at && Date.parse(s.at) > Date.parse(badge.dataset.at || 0)) {
                 // Ein Lauf von selbst kann kürzer sein als der Abstand der Abfragen. Dann steht „Läuft“ trotzdem kurz da.
-                if (!own && !s.running && badge.textContent !== 'Läuft') { show(true); await new Promise(ok => setTimeout(ok, 2000)); }
+                if (!own && !s.running && !badge.classList.contains('info')) { show(true); await new Promise(ok => setTimeout(ok, 2000)); }
                 badge.dataset.at = s.at; badge.dataset.text = 'Bereit'; badge.dataset.inventoryBadge = 'ok';
                 const last = document.querySelector('[data-inventory-last]');
-                if (last) { last.textContent = 'Letzter Lauf ' + new Date(s.at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }).replace(',', ''); last.title = 'gerade eben'; }
+                if (last) { last.textContent = 'Letzter Lauf ' + new Date(s.at).toLocaleString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }).replace(',', ''); last.title = 'gerade eben'; }
             }
             show(own || s.running);
             return s.running;

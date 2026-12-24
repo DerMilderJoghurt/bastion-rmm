@@ -4,7 +4,7 @@
 
   <PropertyGroup>
     <!-- Version des Webdienstes und damit des Releases. Der Agent hat seine eigene in AgentVersion.props. -->
-    <Version>0.72.0</Version>
+    <Version>0.73.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -36,9 +36,14 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Using Include="Bastion.Server.Languages" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Bastion.Tests" />
     <EmbeddedResource Include="Discovery\vendors.txt.gz" LogicalName="vendors.txt.gz" />
     <EmbeddedResource Include="Background/tools.json" LogicalName="background-tools" />
+    <EmbeddedResource Include="Languages/en.json" LogicalName="language-en" />
     <EmbeddedResource Include="Demo/cves.json" LogicalName="demo-cves" />
     <EmbeddedResource Include="Snmp/names.txt" LogicalName="snmp-names" />
     <EmbeddedResource Include="../../packaging/windows/install.ps1" LogicalName="install-windows" />

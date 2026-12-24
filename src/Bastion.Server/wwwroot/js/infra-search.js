@@ -5,7 +5,7 @@
     if (!table) return;
     const { el, button } = window.bastionDom, A = window.bastionAreas, $ = s => document.querySelector(s);
     const input = $('[data-inv-search]'), chips = $('[data-inv-chips]'), card = $('[data-inv-card]'), summary = $('[data-inv-summary]'), exporter = $('[data-inv-export]'), intro = summary.textContent;
-    const count = (n, one, many) => `${n.toLocaleString('de-DE')} ${n === 1 ? one : many}`;
+    const count = (n, one, many) => `${n.toLocaleString(bastionLang.numbers)} ${n === 1 ? one : many}`;
     const words = () => input.value.trim().split(/\s+/).filter(Boolean);
     let items = [], groups = [], chosen = '', asked = 0, shownFor = null;
 
@@ -33,7 +33,7 @@
     function row(h) {
         const tr = el('tr'), isDevice = h.group.key === 'devices', title = el('td', 'inv-title'), where = el('td', h.where ? 'area-text' : 'muted'), d = h.device;
         title.append(isDevice ? link('host-link', `/devices/${h.id}`, marked(h.title)) : el('span', 'inf-title', marked(h.title))); title.dataset.filter = h.title;
-        where.append(h.where ? marked(h.where) : '—');
+        where.append(h.where ? marked(bastionSay(h.where)) : '—');
         const place = [d.customer || 'Nicht zugeordnet', d.site].filter(Boolean).join(' · '), customer = el('td', d.customer ? null : 'muted', marked(place)), device = el('td', null, link('host-link', `/devices/${h.id}`, marked(d.name)));
         customer.dataset.filter = d.customer || 'Nicht zugeordnet'; device.dataset.filter = d.name;
         tr.append(title, where, device, customer);
@@ -65,8 +65,8 @@
             if (h.group !== last) {
                 const g = last = h.group, td = el('td'), tr = el('tr', 'inv-group');
                 td.colSpan = 4;
-                td.append(el('strong', null, g.title), el('span', 'count-badge', g.total.toLocaleString('de-DE')));
-                if (g.total > g.hits.length) td.append(el('span', 'muted fine', `Hier stehen die ersten ${g.hits.length.toLocaleString('de-DE')}. Mit einem weiteren Wort grenzt du es ein.`));
+                td.append(el('strong', null, g.title), el('span', 'count-badge', g.total.toLocaleString(bastionLang.numbers)));
+                if (g.total > g.hits.length) td.append(el('span', 'muted fine', `Hier stehen die ersten ${g.hits.length.toLocaleString(bastionLang.numbers)}. Mit einem weiteren Wort grenzt du es ein.`));
                 if (g.key !== 'devices') td.append(el('span', 'remote-spacer'), link('plain', areaLink(g), 'Bereich öffnen'));
                 tr.append(td); rows.push(tr);
             }
@@ -76,7 +76,7 @@
         table.tBodies[0].replaceChildren(...rows);
     }
     function drawChips() {
-        const chip = (key, title, n) => { const b = button(title, '', () => { chosen = key; foot.reset(); drawChips(); draw(); }); b.className = 'chip' + (chosen === key ? ' active' : ''); const c = el('span', null, n.toLocaleString('de-DE')); c.dataset.count = ''; b.append(c); b.setAttribute('aria-pressed', chosen === key); return b; };
+        const chip = (key, title, n) => { const b = button(title, '', () => { chosen = key; foot.reset(); drawChips(); draw(); }); b.className = 'chip' + (chosen === key ? ' active' : ''); const c = el('span', null, n.toLocaleString(bastionLang.numbers)); c.dataset.count = ''; b.append(c); b.setAttribute('aria-pressed', chosen === key); return b; };
         chips.replaceChildren(chip('', 'Alle', groups.reduce((s, g) => s + g.total, 0)), ...groups.map(g => chip(g.key, g.title, g.total)));
     }
 

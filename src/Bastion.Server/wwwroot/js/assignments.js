@@ -133,7 +133,7 @@
             <span class="asg-ex-name">${e.kind === 'tag' ? `<span class="tag tag-chip" data-tag-name="${esc(e.tag)}">${esc(e.tag)}</span>` : `<strong>${esc(nameOf(e))}</strong>`} <span class="muted fine">${[Kinds[e.kind][0], sub(e)].filter(Boolean).join(' · ')}</span></span>
             ${global ? `<span class="muted asg-ex-note">${esc(e.note || '')}</span><a class="badge brand" href="/settings/assignments" data-tip="Gilt für alle Zuweisungen, ändern kannst du es in den Einstellungen">Global</a>`
             : `${notes ? `<input type="text" class="asg-ex-note" maxlength="300" value="${esc(e.note || '')}" placeholder="Notiz, zum Beispiel warum" aria-label="Notiz" ${canEdit ? '' : 'disabled'} />
-            <span class="muted fine asg-ex-by">${e.by ? esc(`${e.by}${e.at ? ', ' + new Date(e.at).toLocaleDateString('de-DE') : ''}`) : 'neu'}</span>` : ''}
+            <span class="muted fine asg-ex-by">${e.by ? esc(`${e.by}${e.at ? ', ' + new Date(e.at).toLocaleDateString(bastionLang.dates) : ''}`) : 'neu'}</span>` : ''}
             ${canEdit ? `<button type="button" class="icon-button danger" data-ex-del data-tip="${W.remove}">${ico(Icons.trash)}</button>` : ''}`}</li>`;
         const bar = box.querySelector('.asg-ex-bar');
         function sync() {

@@ -10,6 +10,8 @@
     const SearchFrom = 8;
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const ico = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" /></svg>`;
+    // Daran erkennt man eine Vorgabe wie „Kunde wählen …“. Das Wort steht auch in der Sprachdatei.
+    const Pick = 'wählen';
     const known = new WeakMap();
     const groupOf = o => o.parentElement instanceof HTMLOptGroupElement ? o.parentElement.label : '';
 
@@ -19,7 +21,7 @@
         sel.tabIndex = -1;
         const empty = () => {
             const o = sel.querySelector('option[value=""]');
-            return o && (placeholder || /wählen( …)?$/.test(o.text)) ? o : null;
+            return o && (placeholder || o.text.toLowerCase().includes(Pick)) ? o : null;
         };
         const box = document.createElement('span');
         box.className = 'asg-combo' + (auto ? ' auto' : '');

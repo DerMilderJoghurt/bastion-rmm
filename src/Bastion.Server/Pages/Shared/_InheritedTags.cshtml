@@ -6,8 +6,8 @@
         @foreach (var t in Model.Tags)
         {
             <li>
-                @if (t.Kind == "rule" ? Model.Rules : Model.Places) { <a class="tag tag-chip inherited" data-tag-name="@t.Name" href="@t.Href" data-tip="@t.Text. Klick öffnet die Herkunft."><span>@t.Name</span><small>@t.From</small></a> }
-                else { <span class="tag tag-chip inherited" data-tag-name="@t.Name" data-tip="@t.Text"><span>@t.Name</span><small>@t.From</small></span> }
+                @if (t.Kind == "rule" ? Model.Rules : Model.Places) { <a class="tag tag-chip inherited" data-tag-name="@t.Name" href="@t.Href" data-tip="@t.Text. Klick öffnet die Herkunft."><span>@Data(t.Name)</span><small>@t.From</small></a> }
+                else { <span class="tag tag-chip inherited" data-tag-name="@t.Name" data-tip="@t.Text"><span>@Data(t.Name)</span><small>@t.From</small></span> }
             </li>
         }
     </ul>

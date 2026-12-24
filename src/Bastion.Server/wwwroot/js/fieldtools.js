@@ -5,7 +5,7 @@
     const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k != null && k !== false)); return e; };
     const svg = d => { const x = el('span'); x.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" /></svg>`; return x.firstChild; };
     const button = (text, cls, click) => { const b = el('button', 'button ' + cls, text); b.type = 'button'; if (click) b.addEventListener('click', click); return b; };
-    const plural = (n, one, many) => `${n.toLocaleString('de-DE')} ${n === 1 ? one : many}`;
+    const plural = (n, one, many) => `${n.toLocaleString(bastionLang.numbers)} ${n === 1 ? one : many}`;
     const MaxLines = 5000, MaxShown = 300;
 
     async function post(handler, body) {
@@ -69,7 +69,7 @@
             [heads = [], ...rows] = all;
             rows = rows.map((r, i) => ({ line: i + 2, cells: r })).filter(r => r.cells.some(c => c.trim()));
             if (!rows.length) return window.bastionToast('In der Datei stehen keine Werte.', 'error');
-            if (rows.length > MaxLines) return window.bastionToast(`Die Datei hat ${rows.length.toLocaleString('de-DE')} Zeilen, höchstens ${MaxLines.toLocaleString('de-DE')} gehen auf einmal.`, 'error');
+            if (rows.length > MaxLines) return window.bastionToast(`Die Datei hat ${rows.length.toLocaleString(bastionLang.numbers)} Zeilen, höchstens ${MaxLines.toLocaleString(bastionLang.numbers)} gehen auf einmal.`, 'error');
             name = f.name; assign();
         }
         file.addEventListener('change', () => take(file.files[0]));
@@ -114,7 +114,7 @@
             const problems = answer.rows.filter(r => r.problem), faulty = answer.rows.flatMap(r => r.cells.filter(c => c.error)).length;
             const changes = answer.rows.filter(r => !r.problem && r.cells.some(c => c.error || c.before !== c.after));
             const text = parts => parts.filter(Boolean).join(', ');
-            const summary = el('div', 'cft-summary', el('span', 'badge ok', plural(answer.changes, 'Änderung', 'Änderungen')), answer.same > 0 && el('span', 'badge', `${answer.same.toLocaleString('de-DE')} unverändert`),
+            const summary = el('div', 'cft-summary', el('span', 'badge ok', plural(answer.changes, 'Änderung', 'Änderungen')), answer.same > 0 && el('span', 'badge', `${answer.same.toLocaleString(bastionLang.numbers)} unverändert`),
                 problems.length > 0 && el('span', 'badge warn', `${plural(problems.length, 'Zeile', 'Zeilen')} ohne Treffer`), faulty > 0 && el('span', 'badge bad', `${plural(faulty, 'Wert passt', 'Werte passen')} nicht`));
             const tbody = el('tbody'), shown = [...problems, ...changes];
             for (const r of shown.slice(0, MaxShown)) {

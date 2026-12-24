@@ -23,7 +23,7 @@ else
             @foreach (var m in Model.Rows)
             {
                 <tr class="row-link" data-module="@m.Module" tabindex="0">
-                    <td class="sel"></td><td><strong>@m.File</strong></td><td class="mono">@m.Module</td><td>@Numbers.De(m.Status.Symbols)</td>
+                    <td class="sel"></td><td><strong>@m.File</strong></td><td class="mono">@m.Module</td><td>@Numbers.Here(m.Status.Symbols)</td>
                     <td data-filter="@(m.Status.Missing.Count > 0 ? "Modul fehlt" : m.Status.Open > 0 ? "Unvollständig" : "Bereit")">
                         @if (m.Status.Missing.Count > 0) { <span class="badge warn">@(m.Status.Missing.Count == 1 ? "1 Modul fehlt" : $"{m.Status.Missing.Count} Module fehlen")</span><div class="muted fine">@string.Join(", ", m.Status.Missing)</div> }
                         else if (m.Status.Open > 0) { <span class="badge warn" data-tip="Ihre Nummer lässt sich nicht bestimmen, weil ein Name darüber nirgends steht.">@(m.Status.Open == 1 ? "1 Symbol" : $"{Numbers.De(m.Status.Open)} Symbole") ohne Nummer</span> }

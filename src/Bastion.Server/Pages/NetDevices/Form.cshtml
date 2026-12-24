@@ -7,7 +7,7 @@
     var d = Model.Device;
     var s = Model.Stored;
     string Kept(string? value) => value is null ? "" : "Gespeichert, leer lassen zum Behalten";
-    var customers = System.Text.Json.JsonSerializer.Serialize(Model.Customers, System.Text.Json.JsonSerializerOptions.Web);
+    var customers = Texts.Json(Model.Customers);
 }
 <dialog class="modal nd-modal" aria-labelledby="nd-title" data-nd-dialog data-customers="@customers" data-site="@d.SiteId" data-monitor="@d.MonitorId">
     <form class="modal-body" method="post" autocomplete="off" data-nd-form data-id="@(Model.IsNew ? "" : d.Id)">
@@ -17,7 +17,7 @@
         <div class="nd-grid">
             <label class="field">Kunde *
                 <select name="Customer" data-nd-customer><option value="">Kunde wählen …</option>
-                    @foreach (var c in Model.Customers) { <option value="@c.Id" selected="@(c.Id == d.CustomerId)">@c.Name</option> }
+                    @foreach (var c in Model.Customers) { <option value="@c.Id" selected="@(c.Id == d.CustomerId)">@Data(c.Name)</option> }
                 </select></label>
             <label class="field">Standort (optional) <select name="Site" data-nd-site></select></label>
             <label class="field">Name * <input name="Name" value="@d.Name" maxlength="255" required spellcheck="false" /></label>

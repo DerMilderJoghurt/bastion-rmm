@@ -136,8 +136,8 @@ public sealed class BrandSettings
                 new { src = "/img/icon-maskable-512.png", sizes = "512x512", type = "image/png", purpose = "maskable" }, new { src = DefaultLogo, sizes = "any", type = "image/svg+xml" }]);
         return JsonSerializer.Serialize(new
         {
-            name = Name, short_name = Texts.Name.Length > 0 ? Name : "Bastion", description = "Fernwartung und Geräteverwaltung", id = "/", start_url = "/", scope = "/", display = "standalone",
-            background_color = "#0f1418", theme_color = ThemeColor, lang = "de", icons,
+            name = Name, short_name = Texts.Name.Length > 0 ? Name : "Bastion", description = Languages.Texts.Say("Fernwartung und Geräteverwaltung"), id = "/", start_url = "/", scope = "/", display = "standalone",
+            background_color = "#0f1418", theme_color = ThemeColor, lang = Languages.Texts.Current.Language.Code, icons,
         }, JsonSerializerOptions.Web);
     }
 

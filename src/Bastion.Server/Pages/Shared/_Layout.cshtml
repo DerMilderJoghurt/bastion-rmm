@@ -71,10 +71,11 @@
     private sealed record NavGroup(string Key, string Title, string Icon, NavItem[] Items);
 }
 <!DOCTYPE html>
-<html lang="de" data-theme="dark">
+<html lang="@Texts.Current.Language.Code" data-theme="dark">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <partial name="_Language" />
     <script>
         // Gespeichertes Farbschema vor dem ersten Zeichnen setzen, damit nichts aufblitzt.
         try { const t = localStorage.getItem('bastion-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch { }
@@ -110,7 +111,7 @@
     <partial name="_BrandStyle" />
     @if (signedIn && !bare)
     {
-        <link rel="stylesheet" href="/tags/colors.css" data-tag-colors data-can-color="@(Bastion.Server.Customers.TagStore.MayColor(access) ? "1" : "0")" data-palette="@System.Text.Json.JsonSerializer.Serialize(Bastion.Server.Customers.TagStore.Palette.Select(p => new { color = p.Color, label = p.Label }))" />
+        <link rel="stylesheet" href="/tags/colors.css" data-tag-colors data-can-color="@(Bastion.Server.Customers.TagStore.MayColor(access) ? "1" : "0")" data-palette="@Texts.JsonExact(Bastion.Server.Customers.TagStore.Palette.Select(p => new { color = p.Color, label = p.Label }))" />
     }
 </head>
 <body class="@(bare ? "bare" : signedIn ? "app" : "public" + (Brand.Image(Bastion.Server.Branding.BrandImages.Login) is null ? "" : " has-image"))" data-page-size="@pageSize" data-open-remote="@open?.OpenRemote" data-open-shell="@open?.OpenShell" data-open-files="@open?.OpenFiles" data-open-events="@open?.OpenEvents" data-open-registry="@open?.OpenRegistry" data-open-autostart="@open?.OpenAutostart" data-open-tasks="@open?.OpenAutostart" data-open-scan="@open?.OpenScan" data-open-tunnel="@open?.OpenTunnel" data-details="@open?.Details" data-details-width="@(open?.DetailsWidth)" data-user="@(signedIn ? UserAccessService.UserId : null)" data-hidden-files="@(signedIn && await UserAccessService.GetShowHiddenAsync(Context.RequestAborted) ? "1" : "0")">
@@ -167,7 +168,7 @@ else if (signedIn)
             @if (access.HasAny(Bastion.Server.Users.Permissions.DevicesView))
             {
                 <div class="nav-group recent" data-nav-group="recent" data-recent hidden
-                     data-items="@System.Text.Json.JsonSerializer.Serialize(recentDevices, System.Text.Json.JsonSerializerOptions.Web)">
+                     data-items="@Texts.Json(recentDevices)">
                     @Html.AntiForgeryToken()
                     <button type="button" class="nav-section" data-nav-group-toggle aria-expanded="true">
                         <span class="nav-section-icon">@Html.Raw(Icon("M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"))</span>
@@ -219,7 +220,7 @@ else if (signedIn)
             <div class="crumb">@ViewData["Title"]</div>
             @if (Demo.Enabled)
             {
-                <button type="button" class="demo-chip" data-demo-reset="@Bastion.Server.Demo.DemoReset.At.ToString("H:mm")" data-token="@Antiforgery.GetAndStoreTokens(Context).RequestToken" data-tip="Alles hier ist erfunden. Klicken, um die Demo zurückzusetzen.">Demo<span>zurücksetzen</span></button>
+                <button type="button" class="demo-chip" data-demo-reset="@Bastion.Server.Demo.DemoReset.At.ToString("H:mm")" data-token="@Antiforgery.GetAndStoreTokens(Context).RequestToken" data-tip="Alles hier ist erfunden. Klicken, um die Demo zurückzusetzen."><span class="demo-long">Demo zurücksetzen</span><span class="demo-short">Demo</span></button>
             }
             <details class="menu connect-bar" data-connect-bar hidden>
                 <summary class="status online" aria-label="Aktive Verbindungen von deinem PC"><span data-connect-count></span></summary>
@@ -277,7 +278,7 @@ else
 }
     @if (signedIn)
     {
-        <script type="application/json" id="table-layouts" data-token="@Antiforgery.GetAndStoreTokens(Context).RequestToken">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(await UserAccessService.GetTableLayoutsAsync(Context.RequestAborted), System.Text.Json.JsonSerializerOptions.Web))</script>
+        <script type="application/json" id="table-layouts" data-token="@Antiforgery.GetAndStoreTokens(Context).RequestToken">@Html.Raw(Texts.Json(await UserAccessService.GetTableLayoutsAsync(Context.RequestAborted)))</script>
     }
     <script src="~/js/toast.js" asp-append-version="true"></script>
     <script src="~/js/vuln-scan.js" asp-append-version="true"></script>

@@ -28,7 +28,7 @@
         // Auf der Geräteseite steht der Gerätename als Titel.
         const title = opts.title ?? document.querySelector('[data-recent-device]')?.dataset.name;
         if (title) { const h = document.createElement('strong'); h.className = 'toast-title'; h.textContent = title; msg.append(h); }
-        const p = document.createElement('span'); p.className = 'toast-text'; p.textContent = text; msg.append(p);
+        const p = document.createElement('span'); p.className = 'toast-text'; p.textContent = bastionSay(text); msg.append(p);
         if (opts.link?.href) {
             const a = document.createElement('a'); a.className = 'toast-link'; a.href = opts.link.href; a.textContent = opts.link.text || 'Öffnen';
             msg.append(a);

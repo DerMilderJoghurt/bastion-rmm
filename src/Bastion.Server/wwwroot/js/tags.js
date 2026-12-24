@@ -8,7 +8,7 @@
     const Icons = { edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', trash: 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3' };
     const Kinds = [['customer', 'Kunden'], ['site', 'Standorte'], ['device', 'Geräte'], ['rule', 'Zuweisungen']];
     const Modes = { here: 'direkt', both: 'direkt, vererbt weiter', pass: 'vererbt nur weiter' };
-    const count = (n, one, many) => `${n.toLocaleString('de-DE')} ${n === 1 ? one : many}`;
+    const count = (n, one, many) => `${n.toLocaleString(bastionLang.numbers)} ${n === 1 ? one : many}`;
     const token = document.querySelector('input[name="__RequestVerificationToken"]').value;
     async function get(handler) {
         const r = await fetch('/settings/tags?handler=' + handler, { cache: 'no-store', headers: { Accept: 'application/json' } });
@@ -29,7 +29,7 @@
     const rows = table.tBodies[0], foot = window.bastionPaging.footerAfter(table.closest('.table-scroll'), 'tags', () => render());
     const filter = window.bastionFilter.attach(table, { items: () => tags, row, change: () => { foot.reset(); render(); } });
     const bulk = window.bastionBulk(table, {
-        one: 'Tag', many: 'Tags', verb: 'löschen', done: load,
+        one: 'Tag', many: 'Tags', done: load,
         text: list => { const n = list.reduce((s, t) => s + own(t).length, 0); return n ? `Sie werden an ${count(n, 'Stelle', 'Stellen')} entfernt. Das lässt sich nicht rückgängig machen.` : 'Kein Kunde, Standort oder Gerät verwendet sie.'; },
         remove: t => post('Delete', { name: t.name }),
     });
@@ -37,8 +37,8 @@
         const all = t.uses.filter(u => u.kind === kind), direct = all.filter(u => u.mode !== 'inherited').length, td = el('td', 'num');
         td.dataset.filter = String(all.length);
         if (!all.length) { td.append(el('span', 'muted', '–')); return td; }
-        td.append(el('span', 'count-badge', all.length.toLocaleString('de-DE')));
-        if (direct !== all.length) td.dataset.tip = `${direct.toLocaleString('de-DE')} direkt, ${(all.length - direct).toLocaleString('de-DE')} geerbt`;
+        td.append(el('span', 'count-badge', all.length.toLocaleString(bastionLang.numbers)));
+        if (direct !== all.length) td.dataset.tip = `${direct.toLocaleString(bastionLang.numbers)} direkt, ${(all.length - direct).toLocaleString(bastionLang.numbers)} geerbt`;
         return td;
     }
     function row(t) {
@@ -80,7 +80,7 @@
                 a.href = u.href;
                 ul.append(el('li', null, el('span', 'lg-name', a, u.sub && el('small', 'muted', u.sub)), el('span', 'muted fine', u.from || Modes[u.mode])));
             }
-            box.append(el('h3', null, title + ' ', el('span', 'count-badge', list.length.toLocaleString('de-DE'))), ul);
+            box.append(el('h3', null, title + ' ', el('span', 'count-badge', list.length.toLocaleString(bastionLang.numbers))), ul);
         }
         if (t.locks.length) {
             const ul = el('ul', 'lg-members');

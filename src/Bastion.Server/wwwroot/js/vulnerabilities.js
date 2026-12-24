@@ -15,10 +15,10 @@
         flame: 'M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 1-3-1-5 1-9z', down: 'M6 9l6 6 6-6', up: 'M6 15l6-6 6 6', ext: 'M14 4h6v6M20 4l-9 9M18 14v5H5V6h5', x: 'M6 6l12 12M18 6L6 18',
         open: 'M4 5h16v11H4zM9 20h6M12 16v4', update: 'M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5', shield: 'M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z', eye: 'M3 3l18 18M10 6a9 9 0 0 1 11 6 12 12 0 0 1-2 3M6 7a12 12 0 0 0-3 5 9 9 0 0 0 12 6',
     };
-    const N = n => Number(n || 0).toLocaleString('de-DE'), many = (n, one, more) => `${N(n)} ${n === 1 ? one : more}`;
-    const date = d => d ? new Date(d).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '–';
-    const stamp = d => d ? new Date(d).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–';
-    const score = s => s == null ? '–' : s.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    const N = n => Number(n || 0).toLocaleString(bastionLang.numbers), many = (n, one, more) => `${N(n)} ${n === 1 ? one : more}`;
+    const date = d => d ? new Date(d).toLocaleDateString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric' }) : '–';
+    const stamp = d => d ? new Date(d).toLocaleString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–';
+    const score = s => s == null ? '–' : s.toLocaleString(bastionLang.numbers, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     const Levels = [[4, 'critical', 'Kritisch', 'k'], [3, 'high', 'Hoch', 'h'], [2, 'medium', 'Mittel', 'm'], [1, 'low', 'Niedrig', 'n'], [0, 'none', 'Ohne Bewertung', 'o']];
     const level = s => Levels.find(l => l[0] === s) || Levels[4];
     const Kinds = { installed: 'Installiert', portable: 'Ohne Installation', setup: 'Setup-Datei' };
@@ -511,7 +511,7 @@
 
     function statsView() {
         const t = data.total, used = Levels.filter(l => t[l[1]] > 0);
-        const legend = el('div', 'vuln-legend', ...Levels.map(l => el('span', null, el('i', l[3]), l[2], el('b', null, N(t[l[1]])), el('small', null, t.total ? `${(t[l[1]] / t.total * 100).toLocaleString('de-DE', { maximumFractionDigits: 0 })} %` : ''))),
+        const legend = el('div', 'vuln-legend', ...Levels.map(l => el('span', null, el('i', l[3]), l[2], el('b', null, N(t[l[1]])), el('small', null, t.total ? `${(t[l[1]] / t.total * 100).toLocaleString(bastionLang.numbers, { maximumFractionDigits: 0 })} %` : ''))),
             el('span', 'sum', 'Gesamt', el('b', null, N(t.total)), el('small')));
         const item = (title, sub, ...right) => el('div', 'vuln-item', el('div', null, title, el('small', null, sub)), ...right);
         const none = text => el('p', 'empty flat', text);
@@ -533,7 +533,7 @@
         s.addEventListener('change', () => { state.sort = s.value; save(); apply(); });
         return el('label', 'vuln-sort', 'Sortieren nach', s);
     }
-    const Sorts = { severity: (a, b) => heavier(a.counts, b.counts), cves: (a, b) => b.counts.total - a.counts.total, devices: (a, b) => b.devices - a.devices || heavier(a.counts, b.counts), name: (a, b) => (a.name || a.group).localeCompare(b.name || b.group, 'de', { numeric: true }) };
+    const Sorts = { severity: (a, b) => heavier(a.counts, b.counts), cves: (a, b) => b.counts.total - a.counts.total, devices: (a, b) => b.devices - a.devices || heavier(a.counts, b.counts), name: (a, b) => (a.name || a.group).localeCompare(b.name || b.group, bastionLang.numbers, { numeric: true }) };
     /** In Tabellen nur die Zahl in der Farbe des Schweregrads, sonst passt es nicht in die Zeile. */
     const small = (b, text, n) => { b.dataset.tip = text; b.setAttribute('aria-label', `${N(n)} ${text}`); return b; };
     const marks = c => { const td = el('td', 'vuln-badges', ...[c.conditional > 0 && small(el('span', 'badge sv b', N(c.conditional)), 'Bedingt', c.conditional), c.exploited > 0 && small(el('span', 'badge sv x', icon(I.flame), N(c.exploited)), 'Ausgenutzt', c.exploited), ...Levels.filter(l => c[l[1]] > 0).map(l => small(el('span', 'badge sv ' + l[3], N(c[l[1]])), l[2], c[l[1]]))]); td.dataset.filter = [c.conditional > 0 && 'Bedingt', c.exploited > 0 && 'Ausgenutzt', ...Levels.filter(l => c[l[1]] > 0).map(l => l[2])].filter(Boolean).join('\n'); return td; };
@@ -667,7 +667,7 @@
         if (hide.length) { const b = el('span', 'vuln-skipped', `Funde aus ${many(hide.length, 'Ordner', 'Ordnern')} ausgeblendet`); b.dataset.tip = hide.slice(0, 15).map(f => f.path).join('\n'); b.tabIndex = 0; line.append(' · ', b); }
     }
     const filtered = () => !!(state.q.trim() || state.severity || state.kind || state.update);
-    const deviceSort = { severity: (a, b) => heavier(a.counts, b.counts) || a.name.localeCompare(b.name, 'de'), cves: (a, b) => b.counts.total - a.counts.total || heavier(a.counts, b.counts), name: (a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }) };
+    const deviceSort = { severity: (a, b) => heavier(a.counts, b.counts) || a.name.localeCompare(b.name, bastionLang.numbers), cves: (a, b) => b.counts.total - a.counts.total || heavier(a.counts, b.counts), name: (a, b) => a.name.localeCompare(b.name, bastionLang.numbers, { numeric: true }) };
     async function renderDevice() {
         if (!data) return;
         const body = $('body');

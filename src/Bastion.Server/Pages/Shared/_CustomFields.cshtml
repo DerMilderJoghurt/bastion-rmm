@@ -25,7 +25,7 @@
     }
     else
     {
-        <script type="application/json" data-cf-rows>@Html.Raw(System.Text.Json.JsonSerializer.Serialize(data, System.Text.Json.JsonSerializerOptions.Web))</script>
+        <script type="application/json" data-cf-rows>@Html.Raw(Texts.Json(data))</script>
         <div class="table-scroll">
             <table class="devices cf-table" data-cols="custom-fields">
                 <thead><tr><th>Feld</th><th>Kategorie</th><th>Wert</th><th>Herkunft</th><th>Geändert</th><th data-filter="off" class="live-actions"></th></tr></thead>

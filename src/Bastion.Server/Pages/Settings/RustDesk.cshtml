@@ -64,7 +64,7 @@
             {
                 var rule = c.Own ?? Model.Global;
                 <tr data-rd-row="@c.Id" data-name="@c.Name" data-search="@c.Name @c.Number" data-tags="@string.Join("\n", c.Tags)" data-own="@(c.Own is null ? "" : "1")" data-rule="@rule.ToJson()">
-                    <td class="host"><button type="button" class="link-button" data-row-link data-rd-edit>@c.Name</button>
+                    <td class="host"><button type="button" class="link-button" data-row-link data-rd-edit>@Data(c.Name)</button>
                         @if (c.Tags.Length > 0) { <div class="cust-tags">@foreach (var t in c.Tags) { <span class="tag" data-tag-name="@t">@t</span> }</div> }</td>
                     <td>@if (c.Own is null) { <span class="badge outline">Erbt global</span> } else { <span class="badge brand">Eigene Regel</span> }</td>
                     <td>@if (rule.Enabled) { <span class="badge ok">An</span> } else { <span class="muted">Aus</span> }</td>

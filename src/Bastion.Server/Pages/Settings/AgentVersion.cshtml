@@ -40,7 +40,7 @@
             <ul class="av-stages">
                 @foreach (var s in Model.Stages)
                 {
-                    <li><a href="/assignments/@s.Stage.RuleId">@s.Name</a><span>@s.Stage.Label</span><span class="muted">@(s.Active ? s.Devices == 1 ? "1 Gerät" : $"{s.Devices} Geräte" : "Zuweisung inaktiv")</span></li>
+                    <li><a href="/assignments/@s.Stage.RuleId">@Data(s.Name)</a><span>@s.Stage.Label</span><span class="muted">@(s.Active ? s.Devices == 1 ? "1 Gerät" : $"{s.Devices} Geräte" : "Zuweisung inaktiv")</span></li>
                 }
                 <li><span>Alle übrigen Geräte</span><span>@((Model.Rollout.Others ?? new()).Label)</span><span class="muted">@(Model.OtherDevices == 1 ? "1 Gerät" : $"{Model.OtherDevices} Geräte")</span></li>
             </ul>
@@ -71,7 +71,7 @@
     {
         var html = new Microsoft.AspNetCore.Html.HtmlContentBuilder();
         foreach (var (value, label) in Bastion.Server.Updates.AgentStage.Choices)
-            html.AppendHtml($"<option value=\"{value}\"{(value == days ? " selected" : "")}>{label}</option>");
+            html.AppendHtml($"<option value=\"{value}\"{(value == days ? " selected" : "")}>{Texts.Say(label)}</option>");
         return html;
     }
 }
@@ -161,7 +161,7 @@
             {
                 <label class="av-device" data-text="@($"{d.Name} {d.Customer} {d.Platform}".ToLowerInvariant())">
                     <input type="checkbox" name="agents" value="@d.Id" />
-                    <span><strong>@d.Name</strong><small>@(d.Customer ?? "Nicht zugeordnet") · @d.Platform · Agent @d.Installed</small></span>
+                    <span><strong>@Data(d.Name)</strong><small>@(d.Customer ?? "Nicht zugeordnet") · @d.Platform · Agent @d.Installed</small></span>
                     <span class="badge @(d.Online ? "ok" : "")">@(d.Online ? "Online" : "Offline")</span>
                 </label>
             }

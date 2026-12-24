@@ -100,7 +100,7 @@ public static class DeviceViews
             }
             user.DeviceViewsJson = Serialize(list);
             await db.SaveChangesAsync(ct);
-            return Results.Json(list, JsonSerializerOptions.Web);
+            return Results.Json(list, Texts.Web);
         }).RequireAuthorization();
 
         // Vorlagen des Activity Feeds und der Benutzerliste (ab 0.46.0): save, delete.
@@ -125,6 +125,6 @@ public static class DeviceViews
             else return Results.BadRequest();
             set(user, Serialize(list));
             await db.SaveChangesAsync(ct);
-            return Results.Json(list, JsonSerializerOptions.Web);
+            return Results.Json(list, Texts.Web);
         }).RequireAuthorization();
 }

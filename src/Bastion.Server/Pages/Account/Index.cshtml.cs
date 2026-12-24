@@ -10,7 +10,7 @@ using QRCoder;
 namespace Bastion.Server.Pages.Account;
 
 /// <summary>Eigenes Konto: Profil, Passwort, Authenticator-App, Passkeys und Wiederherstellungscodes.</summary>
-public sealed class IndexModel(BastionDbContext db, UserService users, UserAccess access, WebAuthn webAuthn, AuditLog audit, SignOutSettings signOut, LoginSessions sessions, Bastion.Server.Branding.BrandSettings brand, TimeProvider time) : PageModel
+public sealed class IndexModel(BastionDbContext db, UserService users, UserAccess access, WebAuthn webAuthn, AuditLog audit, SignOutSettings signOut, LanguageStore languages, Bastion.Server.Demo.DemoMode demo, LoginSessions sessions, Bastion.Server.Branding.BrandSettings brand, TimeProvider time) : PageModel
 {
     public UserEntity Me { get; private set; } = new();
     public string? RoleName { get; private set; }
@@ -56,6 +56,29 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         if (changed.Count > 0) await audit.WriteAsync("account.profile", Me, string.Join(", ", changed), ct);
         Message = "Profil gespeichert. Der Anzeigename gilt ab der nächsten Anmeldung überall.";
         return RedirectToPage();
+    }
+
+    // ---- Sprache (ab 0.73.0) ----
+    public LanguageStore Languages => languages;
+    /// <summary>In der Demo teilen sich alle Besucher ein Konto, dort gilt die Wahl nur für den eigenen Browser.</summary>
+    public string? MyLanguage => demo.Enabled ? languages.Find(Request.Cookies[LanguageStore.Cookie])?.Code : Me.Language;
+
+    public async Task<IActionResult> OnPostLanguageAsync(string? language, string? dates, CancellationToken ct)
+    {
+        if (!await LoadAsync(ct)) return Forbid();
+        if (string.IsNullOrEmpty(language)) language = null;
+        if (string.IsNullOrEmpty(dates)) dates = null;
+        if (language is not null && languages.Find(language) is null || dates is not null && DateStyle.All.All(d => d.Key != dates)) return BadRequest();
+        if (!demo.Enabled && (Me.Language != language || Me.DateFormat != dates))
+        {
+            (Me.Language, Me.DateFormat) = (language, dates);
+            await db.SaveChangesAsync(ct);
+            languages.SetUser(Me.Id, language, dates);
+            await audit.WriteAsync("account.profile", Me, $"Sprache: {(languages.Find(language)?.Name ?? "Vorgabe")}", ct);
+        }
+        if (languages.Find(language) is { } own) LanguageStore.Remember(HttpContext, own); else Response.Cookies.Delete(LanguageStore.Cookie);
+        Message = "Gespeichert.";
+        return RedirectToPage(null, null, "language");
     }
 
     public RemotePrefs Remote => RemotePrefs.Parse(Me.RemotePrefsJson) ?? new();

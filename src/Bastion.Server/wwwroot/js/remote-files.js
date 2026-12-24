@@ -66,7 +66,7 @@
             const r = JSON.parse(dec.decode(data.subarray(1)));
             const p = pending.get(r.id);
             if (!p) return;
-            if (!r.ok) { p.reject(new Error(r.error || 'Fehler')); return; }
+            if (!r.ok) { p.reject(new Error(bastionSay(r.error) || 'Fehler')); return; }
             if (r.done === false) { p.onStart?.(r); return; }
             p.resolve(r);
         } else if (data[0] === T.DownloadChunk) {

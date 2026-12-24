@@ -9,7 +9,7 @@
     window.bastionTimeline = (host, { zone, whole }) => {
         const bar = host.querySelector('.timeline'), axis = host.querySelector('.avail-axis'), tools = host.querySelector('[data-tl-tools]');
         const track = el('div', 'tl-track'), mark = el('div', 'tl-mark'), range = el('span', 'tl-range');
-        const format = options => { try { return new Intl.DateTimeFormat('de-DE', { ...options, timeZone: zone }); } catch { return new Intl.DateTimeFormat('de-DE', options); } };
+        const format = options => { try { return new Intl.DateTimeFormat(bastionLang.dates, { ...options, timeZone: zone }); } catch { return new Intl.DateTimeFormat(bastionLang.dates, options); } };
         const clock = format({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }), date = format({ day: '2-digit', month: '2-digit' });
         const time = t => clock.format(t);
         /** Reicht die Leiste über mehr als einen Tag, gehört das Datum dazu. */

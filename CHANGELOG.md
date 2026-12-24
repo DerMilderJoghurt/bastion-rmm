@@ -3,6 +3,20 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.73.0] - 2026-12-24
+
+Agent-Version: 0.79.1 (unverändert), Bastion Connect: 1.17.0. Beim ersten Start erweitert Bastion die Datenbank. Nach dem Update bleibt alles deutsch, bis du etwas anderes einstellst.
+
+### Neu
+- **Bastion auf Englisch**: Weboberfläche, Anmeldeseite, Meldungen und CSV-Dateien.
+  - Jeder Benutzer wählt Sprache und Datumsformat unter „Mein Konto“. Die Vorgabe für alle steht unter Einstellungen → „Sprache“, auf Wunsch „Wie im Browser“.
+  - Auf der Anmeldeseite lässt sich die Sprache vor dem Anmelden umschalten.
+- **Sprachdateien**: eine JSON-Datei je Sprache zum Herunterladen, Ändern und Hochladen. So lassen sich auch weitere Sprachen ergänzen. Fehlende Texte bleiben deutsch und werden aufgelistet.
+- **Bastion Connect** richtet sich jetzt überall nach der Sprache des Geräts, auch beim Einrichten und in der VPN-Liste. Das Agent-Fenster konnte das schon.
+
+### Geändert
+- **Geräteliste**: Der Bereich über der Tabelle braucht weniger Platz, dadurch sind mehr Geräte zu sehen. Die Tabelle selbst ist gleich geblieben.
+
 ## [0.72.0] - 2026-12-24
 
 Agent-Version: 0.79.1, Bastion Connect: 1.16.0. Ohne `DEMO_MODE` bleibt im normalen Betrieb alles wie bisher.

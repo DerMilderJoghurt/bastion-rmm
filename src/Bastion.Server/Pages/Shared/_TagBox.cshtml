@@ -2,7 +2,7 @@
 <div class="tag-box" data-tag-box data-url="@Model.Url" data-here="@Model.Here" data-below="@Model.Below" data-edit="@(Model.CanEdit ? "1" : "0")">
     <p class="muted fine">@Model.Hint</p>
     <ul class="tag-chips" data-tag-rows></ul>
-    <script type="application/json" data-tag-data>@Html.Raw(System.Text.Json.JsonSerializer.Serialize(new { tags = Model.Own, inherited = Model.Passing }))</script>
+    <script type="application/json" data-tag-data>@Html.Raw(Texts.JsonExact(new { tags = Model.Own, inherited = Model.Passing }))</script>
     @if (Model.CanEdit)
     {
         <div class="tag-new">

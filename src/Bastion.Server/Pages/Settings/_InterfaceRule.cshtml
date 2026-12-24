@@ -1,4 +1,5 @@
 @model Bastion.Server.Pages.Settings.AgentInterfaceModel.Switches
+@inherits TextView<TModel>
 @using Bastion.Server.Pages.Settings
 <label class="ui-switch"><span><strong>Agent-Fenster anzeigen</strong><span class="muted fine">Benutzer sehen ein Symbol neben der Uhr, auf dem Mac in der Menüleiste, und können das Fenster öffnen.</span></span>
     <span class="asg-switch"><input type="checkbox" role="switch" name="enabled" value="true" checked="@Model.Rule.Enabled" data-ui-enabled /><span class="asg-switch-track"></span></span></label>

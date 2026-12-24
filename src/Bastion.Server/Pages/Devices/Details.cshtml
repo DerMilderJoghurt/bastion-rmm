@@ -15,8 +15,9 @@
     Microsoft.AspNetCore.Html.IHtmlContent Fact(string label, string? value, bool mono = false, bool copy = false)
     {
         string E(string s) => System.Net.WebUtility.HtmlEncode(s);
+        (label, value) = (Texts.Say(label), mono || copy ? value : Texts.Say(value));
         if (string.IsNullOrWhiteSpace(value)) return new Microsoft.AspNetCore.Html.HtmlString($"<dt>{E(label)}</dt><dd class=\"muted\">—</dd>");
-        var button = copy ? $"<button type=\"button\" class=\"copy-mini\" data-copy-value=\"{E(value)}\" aria-label=\"{E(label)} kopieren\" data-tip=\"Kopieren\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M9 9h11v11H9zM5 15H4V4h11v1\" /></svg></button>" : "";
+        var button = copy ? $"<button type=\"button\" class=\"copy-mini\" data-copy-value=\"{E(value)}\" aria-label=\"{E(Texts.Say($"{label} kopieren"))}\" data-tip=\"{E(Texts.Say("Kopieren"))}\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M9 9h11v11H9zM5 15H4V4h11v1\" /></svg></button>" : "";
         return new Microsoft.AspNetCore.Html.HtmlString($"<dt>{E(label)}</dt><dd{(mono ? " class=\"mono\"" : "")}>{E(value)}{button}</dd>");
     }
 }
@@ -25,9 +26,9 @@
     <a href="/">Geräte</a> /
     @if (Model.CurrentSite is { } cs)
     {
-        <a href="/customers/@cs.CustomerId">@cs.CustomerName</a> @:/
+        <a href="/customers/@cs.CustomerId">@Data(cs.CustomerName)</a> @:/
     }
-    <span>@d.Hostname</span>
+    <span>@Data(d.Hostname)</span>
     <span class="dev-nav" data-dev-nav data-id="@d.Id" hidden>
         <a class="icon-button" data-dev-prev aria-label="Vorheriges Gerät" data-tip="Vorheriges Gerät der Liste"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg></a>
         <span data-dev-pos></span>
@@ -86,7 +87,7 @@
     <div class="notice info predecessor">
         <div>
             <strong>Gab es dieses Gerät schon?</strong>
-            <a href="/devices/@old.Id">@old.Hostname</a>, zuletzt online @Local(old.LastSeenUtc), passt dazu: @string.Join(", ", old.Reasons).
+            <a href="/devices/@old.Id">@Data(old.Hostname)</a>, zuletzt online @Local(old.LastSeenUtc), passt dazu: @string.Join(", ", old.Reasons).
             Beim Übernehmen bekommt dieses Gerät den alten Eintrag mit Notizen, Tags und Verlauf zurück, der neue verschwindet.
         </div>
         <div class="predecessor-actions">
@@ -125,7 +126,7 @@
     <div class="device-icon kc-@look.Color @(Model.Online ? "on" : "off")" title="@look.Label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@look.Icon" /></svg></div>
     <div class="device-title">
         <div class="device-name">
-            <h1>@d.Hostname</h1>
+            <h1>@Data(d.Hostname)</h1>
             @if (Model.CanEdit)
             {
                 <form method="post" asp-page-handler="Rename" asp-route-tab="@Model.Tab" data-rename="@d.Hostname" data-max="@Bastion.Server.Pages.Devices.DetailsModel.MaxName" data-computer="@d.ComputerName"><input type="hidden" name="name" />
@@ -152,7 +153,7 @@
         <div class="device-sub">
             @if (Model.CurrentSite is { } site)
             {
-                <a href="/customers/@site.CustomerId">@site.CustomerName</a> <span>·</span> <a href="/sites/@site.SiteId">@site.SiteName</a>
+                <a href="/customers/@site.CustomerId">@Data(site.CustomerName)</a> <span>·</span> <a href="/sites/@site.SiteId">@Data(site.SiteName)</a>
             }
             else
             {
@@ -162,7 +163,7 @@
             @if (d.SystemHostname is not null) { <span>·</span> <span data-tip="So heißt das Gerät im Betriebssystem">Computername @d.SystemHostname</span> }
         </div>
         @{ var session = Bastion.Server.Agents.DeviceSessions.View(d, Model.Online); }
-        <div class="user-chip" data-sess-device="@d.Id" data-sess="@System.Text.Json.JsonSerializer.Serialize(session, System.Text.Json.JsonSerializerOptions.Web)" hidden="@(session.Kind is null && session.Last is null)">
+        <div class="user-chip" data-sess-device="@d.Id" data-sess="@Texts.Json(session)" hidden="@(session.Kind is null && session.Last is null)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
             <span data-sess-text>@(session.Last is { } last ? "zuletzt: " + last : "")</span>
         </div>
@@ -664,7 +665,7 @@ else if (Model.Tab == "hardware")
                 <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2" /><path d="M8 21h8M12 17v4" /></svg> Monitore <span class="count-badge">@mons.Count</span></h2></div>
                 <div class="table-scroll">
                     <table class="devices hw-table" data-cols="hw-monitors" data-sortable>
-                        <thead><tr><th data-sort>Monitor</th><th data-sort data-num>Auflösung</th><th data-sort data-num>Bildrate</th><th data-sort>Hersteller</th><th data-sort>Anschluss</th><th data-sort>Seriennummer</th><th data-sort data-num>Diagonale</th></tr></thead>
+                        <thead><tr><th data-sort>Monitor</th><th data-sort data-num>Auflösung</th><th data-sort data-num>Bildrate</th><th data-sort>Hersteller</th><th data-sort data-col="anschluss">Anschluss</th><th data-sort>Seriennummer</th><th data-sort data-num>Diagonale</th></tr></thead>
                         <tbody>
                             @foreach (var m in mons)
                             {
@@ -785,7 +786,7 @@ else
 
                 <div class="legend">
                     <span><i class="good"></i> Online bzw. ≥ 99,5 %</span>
-                    <span><i class="warn"></i> 95–99,5 %</span>
+                    <span><i class="warn"></i> @("95–99,5 %")</span>
                     <span><i class="bad"></i> Offline bzw. &lt; 95 %</span>
                     <span><i class="none"></i> Keine Daten</span>
                 </div>
@@ -1006,7 +1007,7 @@ else
                             <optgroup label="@group.Key.CustomerName">
                                 @foreach (var s in group)
                                 {
-                                    <option value="@s.SiteId" selected="@(s.SiteId == Model.SiteId)">@s.SiteName</option>
+                                    <option value="@s.SiteId" selected="@(s.SiteId == Model.SiteId)">@Data(s.SiteName)</option>
                                 }
                             </optgroup>
                         }
@@ -1024,7 +1025,7 @@ else
                     <option value="" selected="@(d.ContactUserId is null)">Kein fester Ansprechpartner</option>
                     @foreach (var u in Model.ContactOptions)
                     {
-                        <option value="@u.Id" selected="@(u.Id == d.ContactUserId)">@u.Name</option>
+                        <option value="@u.Id" selected="@(u.Id == d.ContactUserId)">@Data(u.Name)</option>
                     }
                 </select>
                 <noscript><button type="submit" class="button secondary">Speichern</button></noscript>
@@ -1036,10 +1037,10 @@ else
             <div class="tags">
                 @foreach (var tag in d.Tags)
                 {
-                    if (!Model.CanEdit) { <span class="tag tag-chip" data-tag-name="@tag">@tag</span> continue; }
+                    if (!Model.CanEdit) { <span class="tag tag-chip" data-tag-name="@tag">@Data(tag)</span> continue; }
                     <form method="post" asp-page-handler="RemoveTag" asp-route-tab="@Model.Tab" data-ask="Tag „@tag“ entfernen?">
                         <input type="hidden" name="tag" value="@tag" />
-                        <button type="button" class="tag tag-chip" data-tag-menu data-tag-name="@tag" aria-haspopup="dialog" aria-expanded="false">@tag</button>
+                        <button type="button" class="tag tag-chip" data-tag-menu data-tag-name="@tag" aria-haspopup="dialog" aria-expanded="false">@Data(tag)</button>
                     </form>
                 }
             </div>
@@ -1074,11 +1075,11 @@ else
                 }
                 else
                 {
-                    <p class="notes">@d.Notes</p>
+                    <p class="notes">@Data(d.Notes)</p>
                 }
             </div>
             <form method="post" asp-page-handler="Notes" asp-route-tab="@Model.Tab" class="form" data-draft="notizen" data-notes-form hidden>
-                <textarea name="notes" rows="6" maxlength="8000">@d.Notes</textarea>
+                <textarea name="notes" rows="6" maxlength="8000">@Data(d.Notes)</textarea>
                 <div class="modal-actions">
                     <button type="button" class="button secondary" data-cancel-notes>Abbrechen</button>
                     <button type="submit" class="button">Speichern</button>
@@ -1181,7 +1182,7 @@ else
             <h2 id="power-title" data-power-title>Sofort neu starten</h2>
             <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
         </div>
-        <p><strong>@d.Hostname</strong> <span data-power-text>wird neu gestartet</span>. Nicht gespeicherte Arbeit angemeldeter Benutzer geht verloren.</p>
+        <p><strong>@Data(d.Hostname)</strong> <span data-power-text>wird neu gestartet</span>. Nicht gespeicherte Arbeit angemeldeter Benutzer geht verloren.</p>
         @if (!Model.Online) { <p class="notice info">Das Gerät ist offline. Bastion merkt den Neustart vor und warnt angemeldete Benutzer mindestens zwei Minuten vorher.</p> }
         <label class="field">Verzögerung
             <select name="delay" class="select" data-duration="seconds" data-min="10" data-max="86400">
@@ -1231,7 +1232,7 @@ else
             <h2 id="wake-title">Wake-on-LAN</h2>
             <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
         </div>
-        <p class="muted">Ein Gerät, das gerade online ist, sendet das Weckpaket an @Model.Device.Hostname. Zur Auswahl stehen alle Standorte des Kunden.</p>
+        <p class="muted">Ein Gerät, das gerade online ist, sendet das Weckpaket an @Data(Model.Device.Hostname). Zur Auswahl stehen alle Standorte des Kunden.</p>
         <label class="field">Senden über
             <select name="via" class="select">
                 <option value="">Automatisch (Geräte am selben Standort oder im selben Netz)</option>
@@ -1240,7 +1241,7 @@ else
                     <optgroup label="@group.Key@(group.First().SameSite ? " (selber Standort)" : "")">
                         @foreach (var h in group)
                         {
-                            <option value="@h.Id">@h.Hostname</option>
+                            <option value="@h.Id">@Data(h.Hostname)</option>
                         }
                     </optgroup>
                 }
@@ -1334,7 +1335,7 @@ else
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
             </button>
         </div>
-        <p><strong>@d.Hostname</strong> verschwindet aus Bastion RMM. Das lässt sich nicht rückgängig machen.@(Model.StoredBitLockerKeys > 0 ? " Gespeicherte BitLocker-Schlüssel bleiben im Archiv unter Inventar, BitLocker, bis sie dort jemand löscht." : "")</p>
+        <p><strong>@Data(d.Hostname)</strong> verschwindet aus Bastion RMM. Das lässt sich nicht rückgängig machen.@(Model.StoredBitLockerKeys > 0 ? " Gespeicherte BitLocker-Schlüssel bleiben im Archiv unter Inventar, BitLocker, bis sie dort jemand löscht." : "")</p>
         <div class="modal-explain">
             <strong>Mit Deinstallation</strong>
             <ul>

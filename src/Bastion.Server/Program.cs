@@ -6,6 +6,7 @@ using Bastion.Server.Auth;
 using Bastion.Server.Data;
 using Bastion.Server.Demo;
 using Bastion.Server.Geo;
+using Bastion.Server.Languages;
 using Bastion.Server.Remote;
 using Bastion.Server.Updates;
 using Bastion.Shared.Contracts;
@@ -264,6 +265,7 @@ builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<WebAuthn>();
 builder.Services.AddSingleton<SetupState>();
 builder.Services.AddRazorPages().AddMvcOptions(o => o.Filters.Add<DeniedAuditFilter>());
+builder.Services.AddLanguages();
 builder.Services.AddHealthChecks().AddDbContextCheck<BastionDbContext>();
 
 if (demo.Enabled)
@@ -298,6 +300,7 @@ await using (var scope = app.Services.CreateAsyncScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
     await ServerTimeZone.LoadAsync(db);
+    await app.Services.GetRequiredService<LanguageStore>().LoadAsync(db);
     await AvailabilityLog.CloseDanglingAsync(db);
     await app.Services.GetRequiredService<OfflineSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<SignOutSettings>().LoadAsync(db);
@@ -357,12 +360,14 @@ if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/error");
 
 app.UseTunnelFallback();
+app.UseLanguageScripts();
 app.UseStaticFiles();
 app.UseWebSockets();
 app.UseRouting();
 app.UseRateLimiter();
 if (demo.Enabled) app.UseDemoGuard();
 app.UseAuthentication();
+app.UseLanguage(demo.Enabled);
 app.UseAuthorization();
 
 // Solange eine größere Datei hochlädt, endet die Anmeldung nicht.

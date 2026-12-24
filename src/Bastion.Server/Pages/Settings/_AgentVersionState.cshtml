@@ -1,4 +1,5 @@
 @model Bastion.Server.Pages.Settings.AgentVersionModel
+@inherits TextView<TModel>
 @using Bastion.Server.Data
 @using Bastion.Server.Pages.Settings
 @{
@@ -21,7 +22,7 @@
                 <tr data-version="@r.Version" data-id="@r.Id" data-tests="@string.Join(' ', r.TestAgents)">
                     <td class="sel"></td>
                     <td class="host"><strong class="mono">@r.Version</strong>
-                        @if (r.Notes is not null) { <span class="inf-below av-notes">@r.Notes</span> }</td>
+                        @if (r.Notes is not null) { <span class="inf-below av-notes">@Data(r.Notes)</span> }</td>
                     <td><span class="badge @v.Style">@v.State</span>
                         @if (r.ReleasedUtc is not null) { <span class="inf-below">@Local(r.ReleasedUtc)@(r.ReleasedBy is null ? "" : $", {r.ReleasedBy}")</span> }
                         else if (r.TestAgents.Count > 0) { <span class="inf-below">@v.Tested von @r.TestAgents.Count erfolgreich@(v.TestFailed > 0 ? $", {v.TestFailed} fehlgeschlagen" : "")</span> }</td>
@@ -69,7 +70,7 @@
             @foreach (var d in Model.Devices)
             {
                 <tr data-href="/devices/@d.Id">
-                    <td class="host"><a href="/devices/@d.Id">@d.Name</a> @if (d.Test) { <span class="badge outline">Testgerät</span> }<span class="inf-below">@d.Platform</span></td>
+                    <td class="host"><a href="/devices/@d.Id">@Data(d.Name)</a> @if (d.Test) { <span class="badge outline">Testgerät</span> }<span class="inf-below">@d.Platform</span></td>
                     <td>@(d.Customer ?? "Nicht zugeordnet")</td>
                     <td class="mono">@d.Installed</td>
                     <td class="mono">@(d.Target ?? d.Planned ?? "–")</td>

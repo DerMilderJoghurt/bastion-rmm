@@ -12,15 +12,15 @@
     let items = [], sort = kind === 'roles' ? { key: 'displayName', dir: 1 } : kind === 'sessions' ? { key: 'user', dir: 1 } : { key: 'name', dir: 1 }, busy = false;
     const NumKeys = ['sizeBytes', 'cpu', 'memoryAssigned', 'uptime', 'checkpoints', 'idleSeconds'];
 
-    const fmtBytes = n => n == null || n < 0 ? '–' : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(n < 104857600 ? 1 : 0)} MB` : `${(n / 1073741824).toFixed(1).replace('.', ',')} GB`;
-    const fmtDate = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('de-DE') : '—';
-    const fmtTime = d => d ? new Date(d).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+    const fmtBytes = n => n == null || n < 0 ? '–' : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(n < 104857600 ? 1 : 0)} MB` : `${(n / 1073741824).toFixed(1).replace('.', bastionLang.comma)} GB`;
+    const fmtDate = d => d ? new Date(d + 'T00:00:00').toLocaleDateString(bastionLang.dates) : '—';
+    const fmtTime = d => d ? new Date(d).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' }) : '—';
     const fmtUptime = s => {
         if (!s) return '—';
         const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
         return d > 0 ? `${d} T ${h} h` : h > 0 ? `${h} h ${m} min` : `${m} min`;
     };
-    const setState = (text, cls) => { stateEl.textContent = text; stateEl.className = 'status' + (cls ? ' ' + cls : ''); };
+    const setState = (text, cls) => { stateEl.textContent = bastionSay(text); stateEl.className = 'status' + (cls ? ' ' + cls : ''); };
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; };
     const td = (text, cls) => el('td', cls, text ?? '—');
 
@@ -260,7 +260,7 @@
                 tr.classList.toggle('tree-dim', !hits.has(r));
                 if (kids.length) {
                     const shut = all && closed.has(r.name), b = el('button', 'tree-toggle');
-                    b.type = 'button'; b.dataset.tree = r.name; b.disabled = !all; b.setAttribute('aria-expanded', String(!shut)); b.setAttribute('aria-label', `${r.displayName} ${shut ? 'aufklappen' : 'zuklappen'}`);
+                    b.type = 'button'; b.dataset.tree = r.name; b.disabled = !all; b.setAttribute('aria-expanded', String(!shut)); b.setAttribute('aria-label', shut ? `${r.displayName} aufklappen` : `${r.displayName} zuklappen`);
                     b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>';
                     b.addEventListener('click', () => { shut ? closed.delete(r.name) : closed.add(r.name); renderRoles(); rows.querySelector(`[data-tree="${CSS.escape(r.name)}"]`)?.focus({ preventScroll: true }); });
                     name.replaceChildren(b, text);

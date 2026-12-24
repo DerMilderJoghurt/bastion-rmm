@@ -1,10 +1,11 @@
 @model Bastion.Server.Pages.Shared.ReconnectView
 @* Neu laden (F5) im Fernwartungs-, Shell- oder Dateifenster: neue Sitzung per POST starten, statt zur Geräteseite zu springen. *@
 <!DOCTYPE html>
-<html lang="de" data-theme="dark">
+<html lang="@Texts.Current.Language.Code" data-theme="dark">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <partial name="_Language" />
     <title>@Model.Title</title>
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     <partial name="_BrandStyle" />

@@ -25,7 +25,10 @@ func savedLook() (l panelLook, ok bool) {
 	return l, err == nil && json.Unmarshal(data, &l) == nil
 }
 
-func (l panelLook) save() { saveSetting(lookPath(), l) }
+func (l panelLook) save() {
+	setSpeech(l.English)
+	saveSetting(lookPath(), l)
+}
 
 func saveSetting(path string, value any) {
 	if path == "" || os.MkdirAll(filepath.Dir(path), 0o700) != nil {

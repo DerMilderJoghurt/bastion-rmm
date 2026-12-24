@@ -16,13 +16,13 @@
         const units = ['B', 'KB', 'MB', 'GB'];
         let i = 0;
         while (n >= 1024 && i < 3) { n /= 1024; i++; }
-        return n.toLocaleString('de-DE', { maximumFractionDigits: n < 10 && i > 1 ? 1 : 0 }) + ' ' + units[i];
+        return n.toLocaleString(bastionLang.numbers, { maximumFractionDigits: n < 10 && i > 1 ? 1 : 0 }) + ' ' + units[i];
     };
     const compare = (a, b) => {
         const x = a[sort], y = b[sort];
         const c = typeof x === 'string' || typeof y === 'string'
             ? String(x ?? '').localeCompare(String(y ?? ''), 'de', { numeric: true, sensitivity: 'base' }) : Number(x ?? 0) - Number(y ?? 0);
-        return c * dir || a.device.localeCompare(b.device, 'de', { numeric: true }) || a.title.localeCompare(b.title, 'de');
+        return c * dir || a.device.localeCompare(b.device, bastionLang.numbers, { numeric: true }) || a.title.localeCompare(b.title, bastionLang.numbers);
     };
 
     const foot = window.bastionPaging.footerAfter(root.querySelector('.table-scroll'), 'windows-updates', () => render());

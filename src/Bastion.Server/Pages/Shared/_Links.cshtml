@@ -2,7 +2,7 @@
 @* Verknüpfungen eines Kunden oder Geräts (ab 0.70.2 gemeinsam). Die Seite braucht die Handler „Link“ und „DeleteLink“. *@
 @{
     static Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
-    static string Json(object value) => System.Text.Json.JsonSerializer.Serialize(value);
+    static string Json(object value) => Texts.JsonExact(value);
 }
 <section class="card block" id="links" data-links>
     <div class="block-head"><h2 class="block-title"><span class="block-icon">@Ico("M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1")</span>Verknüpfungen <span class="badge brand">@Model.Links.Count</span></h2>

@@ -17,7 +17,7 @@
         queued: 'Das Gerät ist offline. Sie erscheint, sobald es sich meldet.', sent: 'Ob sie jemand gelesen hat, lässt sich hier nicht feststellen.',
     };
     const why = p => p.info || (p.state === 'missed' ? p.shown ? 'Abgemeldet, ohne OK zu klicken.' : 'Nicht angemeldet, die Nachricht wurde nicht gesehen.' : Why[p.state] || '');
-    const time = at => { const d = new Date(at), today = d.toDateString() === new Date().toDateString(), t = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); return today ? t : `${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}, ${t}`; };
+    const time = at => { const d = new Date(at), today = d.toDateString() === new Date().toDateString(), t = d.toLocaleTimeString(bastionLang.dates, { hour: '2-digit', minute: '2-digit' }); return today ? t : `${d.toLocaleDateString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric' })}, ${t}`; };
     const done = p => !['sending', 'waiting', 'shown', 'queued'].includes(p.state);
     const toast = (text, kind) => window.bastionToast(text, kind);
     async function get(url) { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error(`Fehler ${r.status}`); return r.json(); }

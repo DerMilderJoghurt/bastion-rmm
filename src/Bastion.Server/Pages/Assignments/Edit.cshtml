@@ -25,12 +25,12 @@
 }
 @Html.AntiForgeryToken()
 
-<nav class="breadcrumb"><a href="/assignments">Zuweisungen</a> / <span data-asg-crumb>@Model.Rule.Name</span></nav>
+<nav class="breadcrumb"><a href="/assignments">Zuweisungen</a> / <span data-asg-crumb>@Data(Model.Rule.Name)</span></nav>
 
 <div class="page-head">
     <div class="asg-title">
         <span class="asg-icon">@Html.Raw(Ico(RuleIcon))</span>
-        <h1 data-asg-head-name>@Model.Rule.Name</h1>
+        <h1 data-asg-head-name>@Data(Model.Rule.Name)</h1>
         <span class="badge asg-type-@Model.Rule.Type" data-asg-head-type>@typeLabel</span>
         <span class="badge @(Model.Rule.Active ? "ok" : "")" data-asg-head-active>@(Model.Rule.Active ? "Aktiv" : "Inaktiv")</span>
         <span class="badge prio" data-asg-head-prio>Priorität: @Model.Rule.Priority</span>

@@ -1,3 +1,4 @@
+@inherits TextView<TModel>
 @{ var archive = Context.Request.Path.Value?.EndsWith("/archive", StringComparison.OrdinalIgnoreCase) == true; }
 <nav class="tabs" aria-label="BitLocker">
     <a href="/infrastructure/bitlocker" class="@(archive ? "" : "active")">Geräte</a>

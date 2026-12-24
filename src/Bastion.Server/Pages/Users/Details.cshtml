@@ -6,11 +6,11 @@
     var dis = !Model.CanManage;
 }
 
-<nav class="breadcrumb"><a href="/users">Benutzer</a> / <span>@u.Username</span></nav>
+<nav class="breadcrumb"><a href="/users">Benutzer</a> / <span>@Data(u.Username)</span></nav>
 <div class="page-head">
     <div>
         <h1>@u.Label</h1>
-        <p class="summary">@u.Username · angelegt @u.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy")
+        <p class="summary">@Data(u.Username) · angelegt @u.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy")
             · letzte Anmeldung @(u.LastLoginUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "nie")
             @if (u.Disabled) { <span class="status">Deaktiviert</span> }
             @if (Model.Locked) { <span class="status connecting">Gesperrt</span> }

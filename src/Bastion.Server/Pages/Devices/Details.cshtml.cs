@@ -593,7 +593,7 @@ public sealed partial class DetailsModel(
     }
 
     /// <summary>Eingeschaltete Paketquellen aus Erweiterungen für die Skripte der Reiter „Software“ und „Updates“.</summary>
-    public string SourcesJson => System.Text.Json.JsonSerializer.Serialize(extensions.Sources, System.Text.Json.JsonSerializerOptions.Web);
+    public string SourcesJson => Texts.Json(extensions.Sources);
 
     /// <summary>Abschnitt für js/timeline.js, mit echten Zeitpunkten, weil sich die Leiste zoomen lässt.</summary>
     private static object TimelinePart(AvailabilityReport.Segment seg, bool dated) => new

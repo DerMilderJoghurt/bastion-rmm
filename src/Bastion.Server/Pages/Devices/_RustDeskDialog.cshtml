@@ -1,4 +1,5 @@
 @model Bastion.Server.Pages.Devices.DetailsModel
+@inherits TextView<TModel>
 @using Bastion.Server.RustDesk
 @using Bastion.Shared.Contracts
 @{
@@ -27,7 +28,7 @@
     };
 <dialog class="modal wide" id="rustdesk-dialog" aria-labelledby="rd-title">
     <form method="post" asp-page-handler="RustDeskSettings" asp-route-id="@Model.Device.Id" asp-route-tab="@Model.Tab" class="modal-body" data-rd-settings data-choice="@rd.Choice">
-        <div class="modal-head"><h2 id="rd-title">RustDesk · @Model.Device.Hostname</h2>
+        <div class="modal-head"><h2 id="rd-title">RustDesk · @Data(Model.Device.Hostname)</h2>
             <button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico(Close))</button></div>
         <dl class="rd-facts">
             <dt>Stand</dt><dd><span class="badge @stateStyle">@stateText</span></dd>

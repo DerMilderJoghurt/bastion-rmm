@@ -1,4 +1,5 @@
 @model Bastion.Server.Updates.AgentStage
+@inherits TextView<TModel>
 @using Bastion.Server.Updates
 <label class="field">Neue Agent-Version installieren
     <select class="select" name="days" data-asg-stage>@foreach (var (days, label) in AgentStage.Choices) { <option value="@days" selected="@(days == Model.Days)">@label</option> }</select></label>

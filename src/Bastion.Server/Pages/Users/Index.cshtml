@@ -4,7 +4,7 @@
 @{
     ViewData["Title"] = "Benutzer";
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
-    string Json(object value) => JsonSerializer.Serialize(value, JsonSerializerOptions.Web);
+    string Json(object value) => Texts.Json(value);
 }
 <div data-users data-can-manage="@(Model.CanManage ? "1" : "0")">
     @Html.AntiForgeryToken()

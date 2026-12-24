@@ -13,7 +13,7 @@
     @Html.AntiForgeryToken()
     <div class="remote-bar">
         <svg class="term-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="@(Model.Tasks ? "M12 7v5l3 3M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z" : "M12 3v7M7.5 5.8a8 8 0 1 0 9 0")" /></svg>
-        <strong class="remote-host">@Model.Device.Hostname</strong>
+        <strong class="remote-host">@Data(Model.Device.Hostname)</strong>
         <span class="badge">@title</span>
         <span class="status" data-as-state>Lade …</span>
         <span class="remote-spacer"></span>

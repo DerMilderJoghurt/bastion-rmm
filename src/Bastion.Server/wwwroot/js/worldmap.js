@@ -14,7 +14,7 @@
     const Store = 'bastion.map';
     const saved = (() => { try { return JSON.parse(localStorage.getItem(Store)) || {}; } catch { return {}; } })();
     const state = { q: '', customer: '', status: '', net: saved.net !== false, sel: null };
-    const country = new Map((() => { try { const n = new Intl.DisplayNames(['de'], { type: 'region' }); return [['of', c => { try { return n.of(c); } catch { return c; } }]]; } catch { return [['of', c => c]]; } })()).get('of');
+    const country = new Map((() => { try { const n = new Intl.DisplayNames(bastionLang.numbers, { type: 'region' }); return [['of', c => { try { return n.of(c); } catch { return c; } }]]; } catch { return [['of', c => c]]; } })()).get('of');
     let places = [], shown = [], clusters = [], loaded = false;
 
     // Die Karte reicht bis zum unteren Rand, gescrollt wird nur die Liste daneben.

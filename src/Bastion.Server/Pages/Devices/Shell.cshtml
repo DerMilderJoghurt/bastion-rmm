@@ -15,7 +15,7 @@
      data-user="@(Model.UserSession?.ToString() ?? "")">
     <div class="remote-bar">
         <svg class="term-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M12 15h5" /></svg>
-        <strong class="remote-host">@Model.Device.Hostname</strong>
+        <strong class="remote-host">@Data(Model.Device.Hostname)</strong>
         <span class="badge">@(Model.Container is { } cId ? $"Proxmox-Container {cId}" : current.Item2)</span>
         <span class="badge" data-shell-as>@(Model.UserSession is { } us ? $"Benutzer (Sitzung {us})" : Model.Windows ? "SYSTEM" : "root")</span>
         <span class="remote-spacer"></span>

@@ -58,10 +58,10 @@ window.bastionOutput = (() => {
             if (x.account) e.append(el('span', 'badge', x.account === 'System' ? 'als System' : 'als angemeldeter Benutzer'));
             return e;
         }
-        if (x.type === 'part') return el('div', 'out-part', x.text);
+        if (x.type === 'part') return el('div', 'out-part', bastionSay(x.text));
         if (x.type === 'end') {
             const e = el('div', 'out-end ' + (x.failed ? 'bad' : 'ok'));
-            e.append(el('strong', '', x.failed || EndText[x.code] || 'Fertig'), el('span', '', `Exit-Code ${x.code}`));
+            e.append(el('strong', '', bastionSay(x.failed) || EndText[x.code] || 'Fertig'), el('span', '', `Exit-Code ${x.code}`));
             return e;
         }
         if (x.type === 'bar') {

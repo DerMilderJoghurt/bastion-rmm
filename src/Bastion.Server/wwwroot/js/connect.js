@@ -52,15 +52,15 @@
     const system = /android|iphone|ipad/i.test(agent) ? null : /win/i.test(agent) && !/darwin/i.test(agent) ? 'windows' : /mac/i.test(agent) ? 'macos' : /linux|x11/i.test(agent) ? 'linux' : null;
     const download = (label, cls, query) => { const a = el('a', 'button ' + cls, label); a.href = '/api/connect/setup' + query; a.setAttribute('download', ''); return a; };
     /** Windows und Linux laden eine Datei. Für den Mac gibt es einen Befehl, weil macOS unsignierte Programme aus dem Browser sperrt. */
-    function setupLink(cls = '', os = system || 'windows', label = 'Setup herunterladen') {
+    function setupLink(cls = '', os = system || 'windows', label = null) {
         const link = setupFor(cls, os, label);
         if (os === system) link.addEventListener('click', () => { const i = read(InstalledKey); if (i) { store(InstalledKey, { ...i, loaded: latest }); showUpdate(); } });
         return link;
     }
     function setupFor(cls, os, label) {
-        if (os === 'macos') return button(label === 'Setup herunterladen' ? 'Installieren' : label, cls, macSetup);
-        if (os === 'linux') return download(label, cls, `?os=linux&arch=${/aarch64|arm64/i.test(agent) ? 'arm64' : 'amd64'}`);
-        return download(label, cls, '');
+        if (os === 'macos') return button(label ?? 'Installieren', cls, macSetup);
+        if (os === 'linux') return download(label ?? 'Setup herunterladen', cls, `?os=linux&arch=${/aarch64|arm64/i.test(agent) ? 'arm64' : 'amd64'}`);
+        return download(label ?? 'Setup herunterladen', cls, '');
     }
     // ---- Neuere Version (ab 0.66.0) ----
     // Das Programm nennt seine Version nur beim Verbinden. Der Browser auf demselben PC merkt sie sich, damit der Hinweis auch ohne Verbindung da ist.

@@ -44,7 +44,7 @@
         one: 'Kategorie', many: 'Kategorien', text: 'Kategorien, die noch ein Gerät oder eine Zuweisung nutzt, bleiben stehen. Lösche sie einzeln, dann fragt Bastion nach dem Ersatz.',
         async remove(k) {
             const r = await send('Delete', { key: k.key, replace: '' }, true);
-            return { ok: r === true, message: r === true ? 'Kategorie gelöscht.' : /Bitte eine Kategorie/.test(r) ? 'Wird noch genutzt.' : r };
+            return { ok: r === true, message: r === true ? 'Kategorie gelöscht.' : r };
         },
     });
     const cf = window.bastionFilter.attach(table, { items: () => data.kinds, row: k => row(k), change: () => draw() });
@@ -54,7 +54,7 @@
         const name = el('td', 'dc-name', el('span', 'inf-title', window.bastionKind(look(k)), k.label), k.own && el('span', 'badge', 'Eigene')); name.dataset.filter = k.label;
         const color = el('td', null, el('span', 'dc-color', el('i', 'dc-dot kc-' + k.color), colorOf(k.color)));
         const active = el('td', null, toggle(k.active, `${k.label} aktiv`, on => send('Toggle', { key: k.key, active: on })).box); active.dataset.filter = k.active ? 'An' : 'Aus';
-        tr.append(k.own ? bulk.cell(k.key, k.label, k) : bulk.cell(), el('td', 'dc-grip-cell', grip), name, color, el('td', 'num', k.devices ? k.devices.toLocaleString('de-DE') : '–'), active,
+        tr.append(k.own ? bulk.cell(k.key, k.label, k) : bulk.cell(), el('td', 'dc-grip-cell', grip), name, color, el('td', 'num', k.devices ? k.devices.toLocaleString(bastionLang.numbers) : '–'), active,
             el('td', 'live-actions', iconButton(Icons.edit, 'Bearbeiten', () => edit(k)), k.own && iconButton(Icons.trash, 'Löschen', () => remove(k))));
         tr.dataset.key = k.key;
         return tr;

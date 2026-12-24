@@ -6,12 +6,13 @@
     if (!root) return;
     const { el, button, iconButton, call } = window.bastionDom, A = window.bastionAreas;
     const $ = s => root.querySelector(s), $$ = s => [...root.querySelectorAll(s)];
-    const td = (text, cls) => el('td', cls, text === null || text === undefined || text === '' ? '—' : text);
-    const badge = (text, cls) => el('td', null, el('span', 'badge ' + (cls || ''), text));
-    const stamp = v => new Date(v).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
-    const day = v => new Date(v).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    // Das Inventar ist auf Deutsch gespeichert, übersetzt wird erst die Zelle.
+    const td = (text, cls) => el('td', cls, text === null || text === undefined || text === '' ? '—' : /\bmono\b/.test(cls) ? text : bastionSay(text));
+    const badge = (text, cls) => el('td', null, el('span', 'badge ' + (cls || ''), bastionSay(text)));
+    const stamp = v => new Date(v).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' });
+    const day = v => new Date(v).toLocaleDateString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric' });
     const stateEl = $('[data-live-state]'), filter = $('[data-sys-filter]'), empty = $('[data-sys-empty]'), failed = $('[data-sys-error]'), pane = $('[data-sys-pane]'), tools = $('[data-sys-tools]'), refreshButton = $('[data-live-refresh]');
-    const setState = (text, cls) => { stateEl.textContent = text; stateEl.className = 'status' + (cls ? ' ' + cls : ''); };
+    const setState = (text, cls) => { stateEl.textContent = bastionSay(text); stateEl.className = 'status' + (cls ? ' ' + cls : ''); };
     const defs = new Map(JSON.parse($('[data-sys-defs]').textContent).map(d => [d.kind, d])), allowed = new Set(root.dataset.ops.split(' ').filter(Boolean));
     const areas = {}, errors = {}, views = new Map();
     let shown = null, online = root.dataset.online === '1';
@@ -66,7 +67,7 @@
 
     // ---- Tabelle ----
     const words = () => filter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const matches = x => { const text = Object.values(x).filter(v => typeof v === 'string' || typeof v === 'number').join(' ').toLowerCase(); return words().every(w => text.includes(w)); };
+    const matches = x => { const text = Object.values(x).filter(v => typeof v === 'string' || typeof v === 'number').flatMap(v => [v, bastionSay(v)]).join(' ').toLowerCase(); return words().every(w => text.includes(w)); };
     function table(key, heads, row, { bulk, act } = {}) {
         const t = el('table', 'devices live-table'), body = el('tbody'), head = el('tr'), wrap = el('div', 'table-scroll', t);
         t.dataset.cols = 'sys-' + key;
@@ -79,7 +80,7 @@
         const foot = window.bastionPaging.footerAfter(wrap, 'sys-' + key, () => draw());
         const line = x => { const tr = el('tr', null, ...(bulk ? [bulk.locked(x) ? picks.cell() : picks.cell(bulk.name(x) + '\n' + (x.path || x.port || x.id || ''), bulk.name(x), x)] : []), ...row(x, act)); return tr; };
         const cf = window.bastionFilter.attach(t, { items: () => items, row: line, change: () => { foot.reset(); draw(); } });
-        if (bulk) picks = window.bastionBulk(t, { one: bulk.one, many: bulk.many, verb: bulk.verb, final: bulk.final, text: bulk.text, remove: bulk.send, done: () => load(true) });
+        if (bulk) picks = window.bastionBulk(t, { one: bulk.one, many: bulk.many, take: bulk.take, final: bulk.final, text: bulk.text, remove: bulk.send, done: () => load(true) });
         function draw() {
             const list = foot.slice(cf.apply(items));
             body.replaceChildren(...list.map(line));
@@ -126,11 +127,11 @@
         const pick = $('[data-sys-pick]'); if (pick.value !== shown) pick.value = shown;
         $('[data-sys-name]').textContent = def.title; $('[data-sys-text]').textContent = def.text || '';
         failed.hidden = !error;
-        if (error) failed.textContent = `Bei der letzten Inventarisierung konnte das Gerät diesen Bereich nicht lesen. ${error}`;
+        if (error) failed.textContent = `Bei der letzten Inventarisierung konnte das Gerät diesen Bereich nicht lesen. ${bastionSay(error)}`;
         const create = area && actions?.create?.(c), extra = area && actions?.extra?.(c) || [];
         tools.replaceChildren(...extra.map(x => button(x.label, 'secondary small', () => x.run())), ...(create ? [button(create.label, 'small', () => create.run())] : []));
         if (!area) { pane.replaceChildren(); filter.hidden = true; empty.hidden = !!error; empty.textContent = 'Dazu ist noch nichts gespeichert.'; setState(online ? 'Noch kein Stand' : 'Gerät offline'); return; }
-        setState(area.live ? `Live, Stand ${new Date(area.at).toLocaleTimeString('de-DE')}` : `${online ? '' : 'Gerät offline, '}Stand der Inventarisierung ${stamp(area.at)}`, area.live ? 'online' : '');
+        setState(area.live ? `Live, Stand ${new Date(area.at).toLocaleTimeString(bastionLang.dates)}` : `${online ? '' : 'Gerät offline, '}Stand der Inventarisierung ${stamp(area.at)}`, area.live ? 'online' : '');
         const plain = Array.isArray(area.data), none = plain && !area.data.length;
         filter.hidden = none || !!actions?.view;
         empty.hidden = !none; empty.textContent = def.none;
@@ -144,7 +145,7 @@
         const any = Object.keys(areas).length > 0;
         for (const b of $$('[data-area]')) {
             const area = areas[b.dataset.area], n = area && Array.isArray(area.data) && b.dataset.area !== 'sys.security' && !A.find(b.dataset.area)?.view ? area.data.length : null;
-            b.querySelector('.sys-count').textContent = n === null ? '' : n.toLocaleString('de-DE');
+            b.querySelector('.sys-count').textContent = n === null ? '' : n.toLocaleString(bastionLang.numbers);
             b.classList.toggle('sys-failed', !!errors[b.dataset.area]);
             // Treiber gibt es z. B. unter Linux nicht. Ist sonst etwas da, fehlt der Bereich also zu Recht.
             b.hidden = !area && !errors[b.dataset.area] && any;

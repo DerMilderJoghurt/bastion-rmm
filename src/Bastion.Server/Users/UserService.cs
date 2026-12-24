@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Users;
 
 /// <summary>Anmeldung, Passwörter, Sperren und die Regeln, die verhindern, dass man sich aussperrt.</summary>
-public sealed class UserService(BastionDbContext db, IDataProtectionProvider dataProtection, LoginSessions sessions, TimeProvider time, Demo.DemoMode? demo = null)
+public sealed class UserService(LanguageStore languages, BastionDbContext db, IDataProtectionProvider dataProtection, LoginSessions sessions, TimeProvider time, Demo.DemoMode? demo = null)
 {
     /// <summary>Cookie-Schema zwischen Passwort und zweitem Faktor (5 Minuten gültig).</summary>
     public const string TwoFactorScheme = "Bastion.2fa";
@@ -136,6 +136,7 @@ public sealed class UserService(BastionDbContext db, IDataProtectionProvider dat
         var principal = Principal(user, CookieAuthenticationDefaults.AuthenticationScheme);
         ((ClaimsIdentity)principal.Identity!).AddClaim(new(SessionClaim, session.Id.ToString()));
         // Nur bei „Unbegrenzt“ überlebt das Cookie das Schließen des Browsers.
+        if (languages.Find(user.Language) is { } own) LanguageStore.Remember(http, own);
         await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal, new() { IsPersistent = sessions.RuleOf(session) is { Unlimited: true, Close: false } });
     }
 

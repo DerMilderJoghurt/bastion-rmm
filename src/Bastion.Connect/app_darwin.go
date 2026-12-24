@@ -238,7 +238,7 @@ func (a *macApp) refresh() {
 	now := map[int]time.Time{}
 	for _, s := range list {
 		if since, ok := a.known[s.Slot]; !ok || !since.Equal(s.Since) {
-			macNotify("VPN verbunden", connectedText(s))
+			macNotify(tr("VPN verbunden"), connectedText(s))
 		}
 		now[s.Slot] = s.Since
 	}

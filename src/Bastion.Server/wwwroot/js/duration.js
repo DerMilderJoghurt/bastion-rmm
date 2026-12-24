@@ -19,7 +19,7 @@
         if (!units) return;
         /** Größte Einheit, in der die Zahl glatt aufgeht. */
         const split = n => { const u = [...units].reverse().find(u => n >= u[0] && n % u[0] === 0) || units[0]; return [n / u[0], u]; };
-        const text = n => { const [count, u] = split(n); return `${count.toLocaleString('de-DE')} ${count === 1 ? u[2] : u[1]}`; };
+        const text = n => { const [count, u] = split(n); return `${count.toLocaleString(bastionLang.numbers)} ${count === 1 ? u[2] : u[1]}`; };
         const custom = new Option('Benutzerdefiniert …', 'custom'), box = document.createElement('span'), number = document.createElement('input'), unit = document.createElement('select');
         const usable = units.filter(u => u[0] <= max);
         custom.dataset.custom = '1';

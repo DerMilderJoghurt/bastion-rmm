@@ -10,7 +10,7 @@
 <div class="page-head">
     <div>
         <h1>Mein Konto</h1>
-        <p class="summary">@me.Username · @(Model.RoleName ?? "keine Rolle")
+        <p class="summary">@Data(me.Username) · @(Model.RoleName ?? "keine Rolle")
             @if (me.LastLoginUtc is { } last) { <span> · Letzte Anmeldung @last.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span> }</p>
     </div>
 </div>
@@ -68,6 +68,17 @@ else if (Model.Required == "2fa")
         </form>
     </section>
 </div>
+
+<section class="panel" id="language">
+    <h2>Sprache und Datum</h2>
+    <form method="post" asp-page-handler="Language" class="form" data-draft="sprache">
+        <label>Sprache <select name="language" class="select"><option value="">Vorgabe</option>@foreach (var l in Model.Languages.All) { <option value="@l.Code" selected="@(Model.MyLanguage == l.Code)">@Data(l.Name)</option> }</select></label>
+        <label>Datum und Uhrzeit <select name="dates" class="select" data-date-style><option value="" data-locale="">Vorgabe</option>@foreach (var d in DateStyle.All) { <option value="@d.Key" data-locale="@d.Locale" selected="@(me.DateFormat == d.Key)">@Data(d.Example)</option> }</select></label>
+        <p class="muted">So sieht es aus: <strong data-date-preview></strong></p>
+        <button type="submit" class="button">Speichern</button>
+    </form>
+</section>
+<script src="~/js/language-settings.js" asp-append-version="true"></script>
 
 <section class="panel" id="open">
     <h2>Tab, Fenster oder Overlay</h2>

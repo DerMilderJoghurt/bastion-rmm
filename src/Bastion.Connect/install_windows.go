@@ -48,9 +48,9 @@ func setup() error {
 			}
 			v := errorView("Installation fehlgeschlagen", err)
 			if errors.Is(err, errDeclined) {
-				v.Heading = "Nicht installiert"
+				v.Heading = tr("Nicht installiert")
 			}
-			v.Buttons, v.Focus = append(v.Buttons, Button{"Noch einmal", true}), 1
+			v.Buttons, v.Focus = append(v.Buttons, Button{tr("Noch einmal"), true}), 1
 			w.Show(v)
 		}
 	})

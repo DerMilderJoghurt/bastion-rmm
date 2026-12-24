@@ -47,7 +47,7 @@ public abstract class DeviceToolPage(BastionDbContext db, UserAccess userAccess,
         {
             try { data = JsonNode.Parse(result.Output); } catch (JsonException) { data = result.Output; }
         }
-        var body = new JsonObject { ["ok"] = result.Ok, ["message"] = result.Message, ["data"] = data };
+        var body = new JsonObject { ["ok"] = result.Ok, ["message"] = Texts.Say(result.Message), ["data"] = Texts.Node(data) };
         return (result, Content(body.ToJsonString(), "application/json; charset=utf-8"));
     }
 }

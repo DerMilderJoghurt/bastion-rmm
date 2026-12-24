@@ -56,6 +56,10 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Zeitzone", "timezone", "Uhrzeit Datum", () => ServerTimeZone.Current.Replace('_', ' ')),
             ("Vorgemerkte Aufträge verfallen nach", "days", "Offline Warteschlange nachholen später ausführen", () => Queue.QueueSettings.DaysText(queue.Days)),
             ("Ein vorgemerkter Neustart verfällt nach", "restart", "Offline Warteschlange nachholen", () => Queue.QueueSettings.HoursText(queue.RestartHours)));
+        Page("Sprache", "/settings/language", Permissions.SettingsManage,
+            ("Sprache der Weboberfläche", "language", "Language English Englisch Deutsch Übersetzung", null),
+            ("Datum und Uhrzeit", "dates", "Format Schreibweise Datumsformat Zeitformat", null),
+            ("Sprachdateien", "Sprachdateien", "JSON hochladen herunterladen Übersetzung fehlende Texte", null));
         Page("Anmeldung", "/settings/signin", Permissions.SettingsManage,
             ("Abmelden, wenn der Browser geschlossen wird", "close", "Automatisch abmelden Sitzung Tab", () => signOut.Current.Close),
             ("Abmelden, wenn der PC gesperrt wird", "lockPc", "Automatisch abmelden Sitzung Bildschirmsperre", () => signOut.Current.Lock),

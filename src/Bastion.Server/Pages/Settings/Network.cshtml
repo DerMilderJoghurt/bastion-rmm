@@ -42,6 +42,6 @@ else
             </table>
         </div>
     </section>
-    <script type="application/json" data-dc-data>@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Data, System.Text.Json.JsonSerializerOptions.Web))</script>
+    <script type="application/json" data-dc-data>@Html.Raw(Texts.Json(Model.Data))</script>
     <script src="~/js/device-categories.js" asp-append-version="true"></script>
 }

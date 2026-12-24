@@ -1,4 +1,5 @@
 @model IReadOnlyList<Bastion.Server.Pages.Customers.DetailsModel.DeviceRow>
+@inherits TextView<TModel>
 @{
     string Local(DateTimeOffset? t) => t is { } v ? v.ToLocalTime().ToString("dd.MM.yyyy, HH:mm") : "–";
     // Spalte „Standort“ nur, wenn Geräte mehrerer Standorte gemischt sind (Reiter „Geräte“).
@@ -20,16 +21,16 @@
         {
             var status = d.Online && d.Maintenance ? "Wartung" : d.State.Label;
             var href = d.Net?.Href ?? $"/devices/{d.Id}";
-            <tr data-href="@href" data-device-net="@(d.Net is null ? null : System.Text.Json.JsonSerializer.Serialize(d.Net, System.Text.Json.JsonSerializerOptions.Web))" data-device="@d.Id" data-device-name="@d.Hostname" data-device-platform="@d.Platform" data-device-online="@(d.Online ? "1" : "0")" data-device-acts="@d.Acts"
+            <tr data-href="@href" data-device-net="@(d.Net is null ? null : Texts.Json(d.Net))" data-device="@d.Id" data-device-name="@d.Hostname" data-device-platform="@d.Platform" data-device-online="@(d.Online ? "1" : "0")" data-device-acts="@d.Acts"
                  data-name="@d.Hostname" data-computer="@d.Computer" data-site="@d.Site" data-user="@d.LastUser" data-class="@d.Class" data-status="@(status + (d.State.LevelLabel is { } l ? " " + l : ""))"
                 data-os="@d.Os" data-ip="@d.Ip" data-agent="@d.AgentVersion" data-seen="@(d.LastSeenUtc?.ToString("o"))">
-                <td class="host"><a class="host-link" href="@href" data-tip="@(d.Computer is null ? null : "Computername: " + d.Computer)"><span class="kic kc-@d.Look.Color" title="@d.Look.Label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@d.Look.Icon" /></svg></span>@d.Hostname</a></td>
+                <td class="host"><a class="host-link" href="@href" data-tip="@(d.Computer is null ? null : "Computername: " + d.Computer)"><span class="kic kc-@d.Look.Color" title="@d.Look.Label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@d.Look.Icon" /></svg></span>@Data(d.Hostname)</a></td>
                 @if (showSite) { <td>@(d.Site.Length > 0 ? d.Site : "–")</td> }
                 <td>@d.Class@if (d.Net is { } net) { <small class="dev-kind">@net.Kind</small> }</td>
                 <td class="status-cell"><span class="status @(d.Online && d.Maintenance ? "maint" : d.State.Key)" data-tip="@(d.Online && d.Net is null ? null : d.State.Hint)">@status</span>@if (d.State.LevelLabel is { } level) { <span class="status @(d.State.Fault ? "fault" : "warning")">@level</span> }</td>
                 <td>@d.Os</td>
                 <td class="mono">@(d.Ip ?? "–")</td>
-                @{ var session = System.Text.Json.JsonSerializer.Serialize(d.Session, System.Text.Json.JsonSerializerOptions.Web); }
+                @{ var session = Texts.Json(d.Session); }
                 <td class="nowrap" data-sess-cell="user" data-sess="@session">–</td>
                 <td class="nowrap" data-sess-cell="session" data-sess="@session">–</td>
                 <td>@if (d.Net is null) { <span class="badge mono">@d.AgentVersion</span> } else { <span class="muted">–</span> }</td>

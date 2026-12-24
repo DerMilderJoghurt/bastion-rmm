@@ -3,7 +3,7 @@
     const log = document.querySelector('[data-log]');
     if (!log) return;
     const search = document.querySelector('[data-log-search]'), count = document.querySelector('[data-log-count]'), whole = !!search.name;
-    const rows = () => [...log.querySelectorAll('span')], number = n => n.toLocaleString('de-DE');
+    const rows = () => [...log.querySelectorAll('span')], number = n => n.toLocaleString(bastionLang.numbers);
     const toast = (text, kind) => window.bastionToast?.(text, kind, 3500);
 
     // ---- Suche: beim Tippen in den geladenen Zeilen, mit Enter im ganzen Log ----
@@ -65,7 +65,7 @@
     const box = form.querySelector('input[type=checkbox]'), until = form.querySelector('[data-log-until]');
     function state(at) {
         box.checked = !!at;
-        until.textContent = at ? `an bis ${new Date(at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} Uhr, dann schaltet es sich selbst aus. Die Einzelschritte stehen unter „Alles mit Einzelheiten“.`
+        until.textContent = at ? `an bis ${new Date(at).toLocaleString(bastionLang.dates, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} Uhr, dann schaltet es sich selbst aus. Die Einzelschritte stehen unter „Alles mit Einzelheiten“.`
             : 'Schreibt 24 Stunden lang für die Fehlersuche auch Einzelschritte mit. Kennwörter und Skripte stehen nie im Log.';
     }
     state(form.dataset.until);

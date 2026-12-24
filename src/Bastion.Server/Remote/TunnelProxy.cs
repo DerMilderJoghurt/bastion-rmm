@@ -600,10 +600,10 @@ public static partial class TunnelProxy
         http.Response.ContentType = "text/html; charset=utf-8";
         http.Response.Headers.ContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'";
         var html = $$"""
-            <!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>{{WebUtility.HtmlEncode(title)}}</title>
+            <!DOCTYPE html><html lang="{{Texts.Current.Language.Code}}"><head><meta charset="utf-8"><title>{{WebUtility.HtmlEncode(Texts.Say(title))}}</title>
             <style>body{font:15px system-ui,sans-serif;background:#0b0e10;color:#e6ecee;display:grid;place-items:center;min-height:90vh;margin:0}
             div{max-width:560px;padding:24px 28px;border:1px solid #232c32;border-radius:12px;background:#141a1e}h1{font-size:18px;margin:0 0 8px}p{color:#94a2a8;margin:0}</style>
-            </head><body><div><h1>{{WebUtility.HtmlEncode(title)}}</h1><p>{{WebUtility.HtmlEncode(text)}}</p></div></body></html>
+            </head><body><div><h1>{{WebUtility.HtmlEncode(Texts.Say(title))}}</h1><p>{{WebUtility.HtmlEncode(Texts.Say(text))}}</p></div></body></html>
             """;
         await http.Response.WriteAsync(html);
     }

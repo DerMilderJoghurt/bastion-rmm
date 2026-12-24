@@ -93,7 +93,7 @@ else
                         <td><span class="badge asg-type-@r.Type">@type</span></td>
                         <td class="num" data-value="@r.Devices"><button type="button" class="link-button" data-asg-act="devices" data-tip="Betroffene Geräte anzeigen">@r.Devices</button></td>
                         <td>@if (r.Then.Length == 0) { <span class="muted">—</span> } else { @r.Then }</td>
-                        <td>@if (r.Tags.Count == 0) { <span class="muted">—</span> } @foreach (var tag in r.Tags) { <span class="tag" data-tag-name="@tag">@tag</span> }</td>
+                        <td>@if (r.Tags.Count == 0) { <span class="muted">—</span> } @foreach (var tag in r.Tags) { <span class="tag" data-tag-name="@tag">@Data(tag)</span> }</td>
                         <td>@if (r.Uses == 0) { <span class="muted">—</span> } else { <span class="badge info">@r.Uses</span> }</td>
                         <td>@if (r.Active) { <span class="badge ok">Aktiv</span> } else { <span class="badge">Inaktiv</span> }</td>
                         <td class="asg-actions">
@@ -123,7 +123,7 @@ else
             <div class="bl-choice asg-templates">
                 @foreach (var (t, i) in AssignmentTemplate.List.Select((t, i) => (t, i)))
                 {
-                    <label><input type="radio" name="template" value="@t.Key" data-label="@t.Name" checked="@(i == 0)" /><span><strong>@t.Name</strong><small>@t.Hint</small></span></label>
+                    <label><input type="radio" name="template" value="@t.Key" data-label="@Texts.Say(t.Name)" checked="@(i == 0)" /><span><strong>@t.Name</strong><small>@t.Hint</small></span></label>
                 }
             </div>
             <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button">Anlegen</button></div>

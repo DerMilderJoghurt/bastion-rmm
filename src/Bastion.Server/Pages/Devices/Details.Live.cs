@@ -219,7 +219,7 @@ public sealed partial class DetailsModel
     private ContentResult StoredJson(string json, DateTimeOffset? at, bool live, string kind)
         => Content(new JsonObject
         {
-            ["ok"] = true, ["live"] = live, ["data"] = JsonNode.Parse(kind == AgentActions.Updates ? Enriched(json) : json),
+            ["ok"] = true, ["live"] = live, ["data"] = Texts.Node(JsonNode.Parse(kind == AgentActions.Updates ? Enriched(json) : json)),
             ["at"] = at?.ToString("O"), ["online"] = tracker.IsConnected(Guid.Parse(RouteData.Values["id"]!.ToString()!)),
         }.ToJsonString(), "application/json; charset=utf-8");
 
@@ -593,7 +593,7 @@ public sealed partial class DetailsModel
     }
 
     private ContentResult Json(AgentActionResult result, JsonNode? data)
-        => Content(new JsonObject { ["ok"] = result.Ok, ["message"] = result.Message, ["queued"] = result.Queued(), ["output"] = result.JobId(), ["data"] = data }.ToJsonString(), "application/json; charset=utf-8");
+        => Content(new JsonObject { ["ok"] = result.Ok, ["message"] = Texts.Say(result.Message), ["queued"] = result.Queued(), ["output"] = result.JobId(), ["data"] = Texts.Node(data) }.ToJsonString(), "application/json; charset=utf-8");
 
     private static string Short(string? s) => string.IsNullOrEmpty(s) ? "?" : s.Length > 120 ? s[..120] : s;
 }

@@ -51,12 +51,12 @@
         </div>
         <div class="dev-field">Kunde
             <select name="customer" aria-label="Kunde"><option value="">Alle Kunden</option>
-                @foreach (var c in Model.Customers) { <option value="@c.Id" selected="@(c.Id == Model.CustomerId)">@c.Name</option> }
+                @foreach (var c in Model.Customers) { <option value="@c.Id" selected="@(c.Id == Model.CustomerId)">@Data(c.Name)</option> }
             </select>
         </div>
         <div class="dev-field">Gerät
             <select name="device" aria-label="Gerät"><option value="">Alle Geräte</option>
-                @foreach (var d in Model.Devices) { <option value="@d.Id" selected="@(d.Id == Model.DeviceId)">@d.Name</option> }
+                @foreach (var d in Model.Devices) { <option value="@d.Id" selected="@(d.Id == Model.DeviceId)">@Data(d.Name)</option> }
             </select>
         </div>
         <div class="dev-field">Geräteklasse
@@ -145,7 +145,7 @@
     </div>
     <partial name="_AuditFoot" model="Model" />
 </section>
-<script type="application/json" id="audit-views">@Html.Raw(JsonSerializer.Serialize(Model.Views, JsonSerializerOptions.Web))</script>
+<script type="application/json" id="audit-views">@Html.Raw(Texts.Json(Model.Views))</script>
 <script src="~/js/views.js" asp-append-version="true"></script>
 <script src="~/js/audit-entry.js" asp-append-version="true"></script>
 <script src="~/js/audit.js" asp-append-version="true"></script>

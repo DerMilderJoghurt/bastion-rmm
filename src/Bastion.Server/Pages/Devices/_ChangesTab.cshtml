@@ -1,4 +1,5 @@
 @model Bastion.Server.Pages.Devices.DetailsModel
+@inherits TextView<TModel>
 <div class="live-tab" data-changes data-base="/devices/@Model.Device.Id" data-name="@Model.Device.Hostname" data-customer="@Model.Device.Site?.Customer?.Name" data-customer-id="@Model.Device.Site?.CustomerId">
     <section class="card">
         <div class="card-head live-head">
@@ -16,7 +17,7 @@
         </div>
         <div class="table-scroll live-scroll">
             <table class="devices live-table ch-table audit" data-cols="changes-2">
-                <thead><tr><th>Zeit</th><th>Wer</th><th>Aktion</th><th>Ergebnis</th><th>Einzelheiten</th></tr></thead>
+                <thead><tr><th data-col="zeit">Zeit</th><th>Wer</th><th>Aktion</th><th>Ergebnis</th><th>Einzelheiten</th></tr></thead>
                 <tbody data-ch-rows></tbody>
             </table>
         </div>

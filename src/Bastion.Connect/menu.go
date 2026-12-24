@@ -49,21 +49,21 @@ func trayMenu(list []OpenVPN) (out []MenuItem) {
 		if s.Address != "" {
 			label += "   " + s.Address
 		}
-		children := []MenuItem{{ID: menuNet + 100*s.Slot, Label: s.label() + ", seit " + s.Since.Local().Format("15:04"), Disabled: true}}
+		children := []MenuItem{{ID: menuNet + 100*s.Slot, Label: tr(s.label() + ", seit " + s.Since.Local().Format("15:04")), Disabled: true}}
 		for i, line := range trayRouteLines(s, len(list)) {
 			children = append(children, MenuItem{ID: menuNet + 100*s.Slot + i + 1, Label: line, Disabled: true})
 		}
 		children = append(children, MenuItem{})
 		if s.Address != "" {
-			children = append(children, MenuItem{ID: menuCopy + s.Slot, Label: "IP-Adresse kopieren", Icon: "copy"})
+			children = append(children, MenuItem{ID: menuCopy + s.Slot, Label: tr("IP-Adresse kopieren"), Icon: "copy"})
 		}
-		out = append(out, MenuItem{ID: menuVPN + s.Slot, Label: label, Icon: "vpn", Children: append(children, MenuItem{ID: menuStop + s.Slot, Label: "Trennen", Icon: "unplug"})})
+		out = append(out, MenuItem{ID: menuVPN + s.Slot, Label: label, Icon: "vpn", Children: append(children, MenuItem{ID: menuStop + s.Slot, Label: tr("Trennen"), Icon: "unplug"})})
 	}
 	if len(list) == 0 {
-		out = append(out, MenuItem{ID: menuVPN, Label: "Gerade ist kein VPN offen", Disabled: true})
+		out = append(out, MenuItem{ID: menuVPN, Label: tr("Gerade ist kein VPN offen"), Disabled: true})
 	}
 	if len(list) > 1 {
-		out = append(out, MenuItem{}, MenuItem{ID: menuStopAll, Label: "Alle trennen", Icon: "unplug"})
+		out = append(out, MenuItem{}, MenuItem{ID: menuStopAll, Label: tr("Alle trennen"), Icon: "unplug"})
 	}
 	return out
 }
@@ -136,5 +136,5 @@ func connectedText(s OpenVPN) string {
 	if s.Address == "" {
 		return s.Device
 	}
-	return fmt.Sprintf("%s ist unter %s erreichbar.", s.Device, s.Address)
+	return tr(fmt.Sprintf("%s ist unter %s erreichbar.", s.Device, s.Address))
 }

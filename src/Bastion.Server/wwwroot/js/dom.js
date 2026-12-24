@@ -52,6 +52,8 @@
      */
     window.bastionDetails = (title, blocks, { device, actions = [], under } = {}) => {
         const right = document.body.dataset.details === 'right';
+        // Angaben vom Gerät stehen im Inventar auf Deutsch.
+        blocks = blocks.map(b => ({ title: bastionSay(b.title), facts: b.facts.map(f => ({ ...f, name: bastionSay(f.name), value: f.mono ? f.value : bastionSay(f.value) })) }));
         const box = el('dialog', right ? 'vuln-drawer inf-info' : 'modal wide inf-info'), inner = right ? box : el('div', 'modal-body'), below = el('small', 'muted'), foot = el(right ? 'footer' : 'div', right ? '' : 'modal-actions');
         const names = el('div', null, el('h2', null, title), below), top = el(right ? 'header' : 'div', right ? '' : 'modal-head', names, iconButton(Close, 'Schließen', () => box.close()));
         if (device) { const a = el('a', 'plain', device.name); a.href = `/devices/${device.id}`; below.append(a, ' · ' + device.place); } else if (under) below.append(under); else below.remove();

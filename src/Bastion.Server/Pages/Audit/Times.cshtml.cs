@@ -49,7 +49,7 @@ public sealed class TimesModel(BastionDbContext db, UserAccess access) : AuditPa
             length = Length(w) is { } l ? RelayEndpoints.Duration(l) : null, device = w.DeviceName, deviceId = w.AgentId is { } d && _alive.Contains(d) ? w.AgentId : null,
             customer = w.CustomerName, customerId = w.CustomerId is { } c && _alive.Contains(c) ? w.CustomerId : null, user = w.UserName, userId = w.UserId is { } u && _alive.Contains(u) ? w.UserId : null,
             feed = w.AgentId is null ? null : QueryString.Create(new Dictionary<string, string?> { ["device"] = w.AgentId.ToString(), ["user"] = w.UserName, ["from"] = Input(w.StartUtc.AddMinutes(-1)), ["to"] = Input((w.EndUtc ?? w.StartUtc).AddMinutes(1)) }).Value,
-        }, JsonSerializerOptions.Web);
+        }, Texts.Web);
 
         static string Input(DateTimeOffset t) => t.ToLocalTime().ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture);
     }

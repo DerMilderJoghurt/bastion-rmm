@@ -9,7 +9,7 @@
     @Html.AntiForgeryToken()
     <div class="remote-bar">
         <svg class="term-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 16.5h7M16.5 13v7" /></svg>
-        <strong class="remote-host">@Model.Device.Hostname</strong>
+        <strong class="remote-host">@Data(Model.Device.Hostname)</strong>
         <span class="badge">Registrierungs-Editor</span>
         @if (!Model.CanEdit)
         {

@@ -3412,6 +3412,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_utc");
 
+                    b.Property<string>("DateFormat")
+                        .HasColumnType("text")
+                        .HasColumnName("date_format");
+
                     b.Property<string>("DeviceColumnsJson")
                         .HasColumnType("text")
                         .HasColumnName("device_columns_json");
@@ -3447,6 +3451,10 @@ namespace Bastion.Server.Data.Migrations
                     b.Property<string>("InfraViewsJson")
                         .HasColumnType("text")
                         .HasColumnName("infra_views_json");
+
+                    b.Property<string>("Language")
+                        .HasColumnType("text")
+                        .HasColumnName("language");
 
                     b.Property<DateTimeOffset?>("LastLoginUtc")
                         .HasColumnType("timestamp with time zone")

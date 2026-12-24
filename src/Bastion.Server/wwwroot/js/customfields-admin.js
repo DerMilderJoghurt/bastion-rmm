@@ -35,7 +35,7 @@
         one, many, text, done: () => draw(),
         async remove(x) { const a = await post(handler, new URLSearchParams({ id: x.id })); if (a.data) data = a.data; return { ok: !a.error, message: a.error || a.message }; },
     });
-    const fieldBulk = bulk(fieldTable, 'Feld', 'Felder', 'Delete', list => { const n = list.reduce((sum, f) => sum + f.values, 0); return n ? `${n === 1 ? 'Der eine Wert geht' : `Alle ${n.toLocaleString('de-DE')} Werte gehen`} samt Verlauf verloren.` : ''; });
+    const fieldBulk = bulk(fieldTable, 'Feld', 'Felder', 'Delete', list => { const n = list.reduce((sum, f) => sum + f.values, 0); return n ? `${n === 1 ? 'Der eine Wert geht' : `Alle ${n.toLocaleString(bastionLang.numbers)} Werte gehen`} samt Verlauf verloren.` : ''; });
     const catBulk = bulk(catTable, 'Kategorie', 'Kategorien', 'DeleteCategory', `Die Felder darin bleiben erhalten und stehen dann unter „${NoCategory}“.`);
     const fieldFilter = window.bastionFilter.attach(fieldTable, { items: () => data.fields, row: f => fieldRow(f), change: () => draw() });
     const catFilter = window.bastionFilter.attach(catTable, { items: () => data.categories, row: c => catRow(c), change: () => draw() });
@@ -49,7 +49,7 @@
         if (f.type === 'list') type.append(el('div', 'cf-chips', ...f.options.slice(0, 5).map(o => window.bastionField.chip(o.name, o.color)), f.options.length > 5 && el('span', 'muted fine', `+${f.options.length - 5}`)));
         const target = el('td', null, f.targetText, f.only.length > 0 && el('div', 'muted fine', 'Nur bei ' + f.only.slice(0, 2).map(e => e.name).join(', ') + (f.only.length > 2 ? ` und ${f.only.length - 2} weiteren` : ''))); target.dataset.filter = f.targetText.split(', ').join('\n');
         const standard = el('td', null, f.defaultText ? window.bastionField.view(f, f.defaultValue, f.defaultText) : el('span', 'muted', '–')); standard.dataset.filter = f.defaultText;
-        const usage = el('button', 'link-button', f.values.toLocaleString('de-DE')); usage.type = 'button'; usage.dataset.tip = 'Zeigt, wo ein Wert steht'; usage.addEventListener('click', () => showUsage(f.id));
+        const usage = el('button', 'link-button', f.values.toLocaleString(bastionLang.numbers)); usage.type = 'button'; usage.dataset.tip = 'Zeigt, wo ein Wert steht'; usage.addEventListener('click', () => showUsage(f.id));
         const tr = el('tr', null, fieldBulk.cell(f.id, f.name, f), gripCell(f.name), name, el('td', null, nameOf(f.categoryId)), type, target, standard, el('td', 'num', f.values ? usage : el('span', 'muted', '0')), el('td', 'num', f.rules ? String(f.rules) : '–'),
             el('td', 'live-actions', iconButton(Icons.edit, 'Bearbeiten', () => edit(f)), iconButton(Icons.trash, 'Löschen', () => remove(f), 'danger')));
         tr.dataset.id = f.id;
@@ -119,7 +119,7 @@
         if (name?.trim()) send('Category', new URLSearchParams(c ? { id: c.id, name: name.trim() } : { name: name.trim() }));
     }
     async function remove(f) {
-        if (await window.bastionConfirm(`„${f.name}“ löschen? ${f.values ? `${f.values === 1 ? 'Der eine Wert geht' : `Alle ${f.values.toLocaleString('de-DE')} Werte gehen`} samt Verlauf verloren.` : 'Es sind keine Werte festgelegt.'}`)) send('Delete', new URLSearchParams({ id: f.id }));
+        if (await window.bastionConfirm(`„${f.name}“ löschen? ${f.values ? `${f.values === 1 ? 'Der eine Wert geht' : `Alle ${f.values.toLocaleString(bastionLang.numbers)} Werte gehen`} samt Verlauf verloren.` : 'Es sind keine Werte festgelegt.'}`)) send('Delete', new URLSearchParams({ id: f.id }));
     }
     document.querySelector('[data-cat-new]').addEventListener('click', () => category(null));
 
@@ -315,14 +315,14 @@
         b.disabled = false;
         if (r.error) return show('bad', r.error);
         const output = r.output && el('pre', null, r.output.length > 2000 ? r.output.slice(0, 2000) + ' …' : r.output);
-        show(r.ok ? 'ok' : 'bad', el('strong', null, r.ok ? (r.value ? `Neuer Wert: ${r.value}` : 'Keine Ausgabe, das Feld bliebe leer') : r.problem), el('span', 'muted', r.milliseconds < 950 ? ' in unter 1 s' : ` nach ${(r.milliseconds / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} s`), !r.ok && output);
+        show(r.ok ? 'ok' : 'bad', el('strong', null, r.ok ? (r.value ? `Neuer Wert: ${r.value}` : 'Keine Ausgabe, das Feld bliebe leer') : r.problem), el('span', 'muted', r.milliseconds < 950 ? ' in unter 1 s' : ` nach ${(r.milliseconds / 1000).toLocaleString(bastionLang.numbers, { maximumFractionDigits: 1 })} s`), !r.ok && output);
     });
     document.querySelector('[data-cf-new]').addEventListener('click', () => edit(null));
 
     // ---- Verwendungen (ab 0.36.0): Klick auf die Zahl in „Werte“ ----
     const u = document.querySelector('[data-cf-usage-dialog]'), rowsEl = u.querySelector('[data-cf-usage-rows]'), q = u.querySelector('[data-cf-usage-q]');
     let usage = null, scope = '';
-    const fmt = t => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const fmt = t => new Date(t).toLocaleString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     function drawUsage() {
         const term = q.value.trim().toLowerCase();
         const list = usage.rows.filter(r => (!scope || r.scope === scope) && (!term || [r.name, r.context, r.value].some(v => (v || '').toLowerCase().includes(term))));
@@ -332,7 +332,7 @@
             a.classList.toggle('active', a.dataset.scope === scope);
         });
         if (!list.length) return rowsEl.replaceChildren(wide('Keine Treffer.', 6, 'empty-row'));
-        rowsEl.replaceChildren(...list.sort((a, b) => a.scope.localeCompare(b.scope) || a.name.localeCompare(b.name, 'de')).map(r => {
+        rowsEl.replaceChildren(...list.sort((a, b) => a.scope.localeCompare(b.scope) || a.name.localeCompare(b.name, bastionLang.numbers)).map(r => {
             const link = el('a', null, r.name), tr = el('tr', r.off ? 'cf-off' : '', el('td', null, el('span', 'badge cf-scope ' + r.scope, r.label)), el('td', 'host', link), el('td', 'muted', r.context || '–'), el('td', null, el('span', 'cf-text cf-lines', r.value), r.off && el('span', 'badge warn', r.off)), el('td', 'muted', r.scripted ? 'Skript' : r.by || '–'), el('td', 'muted', fmt(r.updated)));
             link.href = tr.dataset.href = r.href;
             return tr;

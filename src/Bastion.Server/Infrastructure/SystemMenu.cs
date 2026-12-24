@@ -27,7 +27,7 @@ public static class SystemMenu
         [.. Own.Concat(SystemAreas.All.Select(a => new SystemMenuItem(a.Kind, a.Key, a.Title, a.Group, a.Text, a.Icon, a.None, a.Columns))).OrderBy(a => SystemAreas.Groups.ToList().IndexOf(a.Group))];
 
     public static string Json(IEnumerable<SystemMenuItem> items)
-        => JsonSerializer.Serialize(items.Select(a => new { a.Kind, a.Key, a.Title, a.Text, a.None, Columns = a.Columns?.Select(Column) }), JsonSerializerOptions.Web);
+        => JsonSerializer.Serialize(items.Select(a => new { a.Kind, a.Key, a.Title, a.Text, a.None, Columns = a.Columns?.Select(Column) }), Texts.Web);
 
     public static object Column(AreaColumn c) => new { c.Key, c.Title, c.Type, c.Detail };
 }

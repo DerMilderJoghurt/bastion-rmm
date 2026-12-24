@@ -18,7 +18,7 @@
     };
     const ico = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" /></svg>`;
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-    const date = v => new Date(v).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+    const date = v => new Date(v).toLocaleString(bastionLang.words, { dateStyle: 'medium', timeStyle: 'short' });
     const toast = (m, k) => window.bastionToast?.(m, k);
     let cards = new Map(), run = 0, timer = 0, busy = false, home = false;
 

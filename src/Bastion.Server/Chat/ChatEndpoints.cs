@@ -150,7 +150,7 @@ public static class ChatEndpoints
                     var ids = events.Select(e => e.Chat).ToList();
                     var allowed = await ChatViews.Visible(scope.ServiceProvider.GetRequiredService<BastionDbContext>(), access).Where(c => ids.Contains(c.Id)).Select(c => c.Id).ToListAsync(stop.Token);
                     foreach (var e in events.Where(e => allowed.Contains(e.Chat)))
-                        await http.Response.WriteAsync($"data: {JsonSerializer.Serialize(e, JsonSerializerOptions.Web)}\n\n", stop.Token);
+                        await http.Response.WriteAsync($"data: {JsonSerializer.Serialize(e, Texts.Web)}\n\n", stop.Token);
                     await http.Response.Body.FlushAsync(stop.Token);
                 }
             }

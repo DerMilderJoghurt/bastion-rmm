@@ -7,7 +7,7 @@
     const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k != null && k !== false)); return e; };
     const States = { waiting: ['Wartet', 'maint'], running: ['Läuft', 'maint'], done: ['Erledigt', 'online'], failed: ['Fehlgeschlagen', 'offline'], expired: ['Verfallen', ''], cancelled: ['Zurückgenommen', ''] };
     const open = r => r.state === 'waiting' || r.state === 'running';
-    const time = v => v ? new Date(v).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–';
+    const time = v => v ? new Date(v).toLocaleString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–';
     let rows = [], dialog = null, body = null, timer = null, sign = '';
 
     async function load() {

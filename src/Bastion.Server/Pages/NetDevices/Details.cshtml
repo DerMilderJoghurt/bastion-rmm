@@ -13,7 +13,7 @@
     var kind = NetworkDeviceKinds.Find(d.Kind);
     var confirm = Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord;
     // Von einer Regel gesperrte Funktionen, popup.js graut die Knöpfe aus.
-    var locks = System.Text.Json.JsonSerializer.Serialize(link.Acts.Select(a => a.Split('=', 2)).Where(a => a.Length == 2).ToDictionary(a => a[0], a => a[1]));
+    var locks = Texts.JsonExact(link.Acts.Select(a => a.Split('=', 2)).Where(a => a.Length == 2).ToDictionary(a => a[0], a => a[1]));
     string Local(DateTimeOffset? t) => t?.ToLocalTime().ToString("dd.MM.yyyy, HH:mm") ?? "–";
     string V(string? v) => string.IsNullOrWhiteSpace(v) ? "–" : v;
     Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
@@ -27,10 +27,10 @@
     {
         var b = new Microsoft.AspNetCore.Mvc.Rendering.TagBuilder("button");
         b.Attributes["type"] = "button"; b.Attributes["class"] = css;
-        b.Attributes["data-router-act"] = System.Text.Json.JsonSerializer.Serialize(args);
-        if (ask is not null) b.Attributes["data-router-ask"] = ask;
+        b.Attributes["data-router-act"] = Texts.JsonExact(args);
+        if (ask is not null) b.Attributes["data-router-ask"] = Texts.Say(ask);
         if (danger) b.Attributes["data-router-danger"] = "1";
-        b.InnerHtml.Append(label);
+        b.InnerHtml.Append(Texts.Say(label));
         return b;
     }
     var checks = string.Join(", ", new[] { d.Ping ? "Ping" : null, d.Snmp ? $"SNMP v{d.SnmpVersion}" : null, d.Tr064 ? "TR-064" : null }.Where(x => x is not null));
@@ -38,14 +38,14 @@
 @if (TempData["Message"] is string done) { <div class="notice info" data-toast="ok" data-toast-title="@d.Name">@done</div> }
 @if (TempData["ActionError"] is string problem) { <div class="notice error-box" data-toast="error" data-toast-title="@d.Name">@problem</div> }
 <div data-net-page data-id="@d.Id">
-<nav class="breadcrumb"><a href="/">Geräte</a> / @if (Model.CanSeeCustomer) { <a href="/customers/@d.CustomerId">@d.Customer?.Name</a> } else { <span>@d.Customer?.Name</span> } / <span>@d.Name</span></nav>
+<nav class="breadcrumb"><a href="/">Geräte</a> / @if (Model.CanSeeCustomer) { <a href="/customers/@d.CustomerId">@Data(d.Customer?.Name)</a> } else { <span>@Data(d.Customer?.Name)</span> } / <span>@Data(d.Name)</span></nav>
 
 <div class="page-head">
     <div>
-        <h1 class="net-title"><span class="kic kc-@kind.Color">@Ico(kind.Icon)</span> @d.Name <span data-live="status"><span class="status @Model.State.Key" data-tip="@Model.State.Hint">@Model.State.Label</span></span></h1>
+        <h1 class="net-title"><span class="kic kc-@kind.Color">@Ico(kind.Icon)</span> @Data(d.Name) <span data-live="status"><span class="status @Model.State.Key" data-tip="@Model.State.Hint">@Model.State.Label</span></span></h1>
         <p class="summary">@NetworkDeviceKinds.Class · @kind.Label · <span class="mono">@d.Host</span></p>
     </div>
-    <div class="head-actions" data-locks="@locks" data-network-link="@System.Text.Json.JsonSerializer.Serialize(link, System.Text.Json.JsonSerializerOptions.Web)" data-id="@d.Id" data-name="@d.Name">
+    <div class="head-actions" data-locks="@locks" data-network-link="@Texts.Json(link)" data-id="@d.Id" data-name="@d.Name">
         @if (link.Acts.Contains("web") || link.Acts.Contains("vpnnet"))
         {
             <details class="menu">
@@ -68,7 +68,7 @@
             <details class="menu">
                 <summary class="button secondary icon-only" aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Ico("M5 12h.01M12 12h.01M19 12h.01")</summary>
                 <div class="menu-list right">
-                    @if (Model.CanEdit) { <button type="button" class="menu-item" data-network-device="@System.Text.Json.JsonSerializer.Serialize(new { id = d.Id })">@Ico("M4 20h4L19 9l-4-4L4 16z") Bearbeiten</button> }
+                    @if (Model.CanEdit) { <button type="button" class="menu-item" data-network-device="@Texts.JsonExact(new { id = d.Id })">@Ico("M4 20h4L19 9l-4-4L4 16z") Bearbeiten</button> }
                     @if (Model.RemoteDialog is not null) { <button type="button" class="menu-item" data-open-dialog="remote-dialog">@Ico("M3 4h18v12H3zM8 20h8M12 16v4M8.5 10l2.5 2.5 4.5-4.5") Fernwartung einstellen</button> }
                     @if (Model.CanMibs) { <button type="button" class="menu-item" data-mib-upload>@Ico("M12 16V4M7 9l5-5 5 5M5 20h14") MIB hochladen</button> }
                     @if (Model.CanRemove) { <div class="menu-sep"></div><button type="button" class="menu-item danger" data-net-remove>@Ico("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13") Entfernen</button> }
@@ -145,7 +145,7 @@
                 <div class="chart-wrap" data-net-chart><svg class="area-chart net-chart" role="img" aria-label="Netzwerkverkehr im gewählten Zeitraum"></svg><div class="chart-tip" hidden></div></div>
                 <p class="empty flat" data-net-empty hidden></p>
                 <div class="chart-foot"><span class="legend-dot net-in"></span> Eingehend <span class="legend-dot net-out"></span> Ausgehend <span class="spacer"></span><span class="muted" data-net-peak></span></div>
-                <details class="chart-table"><summary>Als Tabelle</summary><div class="net-table"><table class="devices" data-cols="net-traffic"><thead><tr><th>Zeit</th><th>Eingehend</th><th>Ausgehend</th></tr></thead><tbody data-net-rows></tbody></table></div></details>
+                <details class="chart-table"><summary>Als Tabelle</summary><div class="net-table"><table class="devices" data-cols="net-traffic"><thead><tr><th data-col="zeit">Zeit</th><th>Eingehend</th><th>Ausgehend</th></tr></thead><tbody data-net-rows></tbody></table></div></details>
             </section>
             <section class="card">
                 <div class="card-head"><h2>Schnittstellen</h2></div>
@@ -154,7 +154,7 @@
                     else
                     {
                         <div class="table-scroll"><table class="devices net-interfaces" data-cols="net-interfaces">
-                            <thead><tr><th>Name</th><th>Status</th><th>Art</th><th>Geschwindigkeit</th><th>Eingehend</th><th>Ausgehend</th><th data-tip="Seit dem letzten Start des Geräts, eingehend und ausgehend">Fehler</th><th>MAC-Adresse</th></tr></thead>
+                            <thead><tr><th>Name</th><th>Status</th><th data-col="art">Art</th><th>Geschwindigkeit</th><th>Eingehend</th><th>Ausgehend</th><th data-tip="Seit dem letzten Start des Geräts, eingehend und ausgehend">Fehler</th><th>MAC-Adresse</th></tr></thead>
                             <tbody>
                             @foreach (var i in interfaces)
                             {
@@ -168,7 +168,7 @@
                                     <td class="nowrap">@(i.Speed > 0 ? NetworkDeviceFormat.Rate(i.Speed) : "–")</td>
                                     <td class="nowrap">@(rate is null ? "–" : NetworkDeviceFormat.Rate(rate.Value.In))</td>
                                     <td class="nowrap">@(rate is null ? "–" : NetworkDeviceFormat.Rate(rate.Value.Out))</td>
-                                    <td data-tip="Fehler: @i.InErrors eingehend, @i.OutErrors ausgehend. Verworfen: @i.InDiscards eingehend, @i.OutDiscards ausgehend.">@if (errors > 0) { <span class="badge warn">@errors</span> } else { <span class="muted">0</span> }</td>
+                                    <td data-tip="@($"Fehler: {i.InErrors} eingehend, {i.OutErrors} ausgehend. Verworfen: {i.InDiscards} eingehend, {i.OutDiscards} ausgehend.")">@if (errors > 0) { <span class="badge warn">@errors</span> } else { <span class="muted">0</span> }</td>
                                     <td class="mono nowrap">@(i.Mac ?? "–")</td>
                                 </tr>
                             }
@@ -216,7 +216,7 @@
             <section class="card">
                 <div class="card-head"><h2>WLAN</h2></div>
                 <div data-live="wlans"><div class="table-scroll"><table class="devices" data-cols="net-wlan">
-                    <thead><tr><th>Name</th><th>Art</th><th>Frequenz</th><th>Status</th>@if (Can(Tr064Actions.Wlan)) { <th></th> }</tr></thead>
+                    <thead><tr><th>Name</th><th data-col="art">Art</th><th>Frequenz</th><th>Status</th>@if (Can(Tr064Actions.Wlan)) { <th></th> }</tr></thead>
                     <tbody>
                     @foreach (var w in wlans)
                     {
@@ -307,8 +307,8 @@
         <section class="card tile">
             <h2 class="with-icon">@Ico("M4 4h16v16H4zM8 9h8M8 13h8M8 17h5") Details</h2>
             <dl class="facts right" data-live="facts">
-                <dt>Kunde</dt><dd>@d.Customer?.Name</dd>
-                <dt>Standort</dt><dd>@if (d.Site is { } site) { <a href="/sites/@site.Id">@site.Name</a> } else { <span>–</span> }</dd>
+                <dt>Kunde</dt><dd>@Data(d.Customer?.Name)</dd>
+                <dt>Standort</dt><dd>@if (d.Site is { } site) { <a href="/sites/@site.Id">@Data(site.Name)</a> } else { <span>–</span> }</dd>
                 <dt>Adresse</dt><dd class="mono">@d.Host</dd>
                 @if (d.Ip is not null && d.Ip != d.Host) { <dt>IP-Adresse</dt><dd class="mono">@d.Ip</dd> }
                 <dt>MAC-Adresse</dt><dd class="mono">@(d.Mac ?? "–")</dd>
@@ -335,8 +335,8 @@
             <div class="tags">
                 @foreach (var tag in d.Tags)
                 {
-                    if (!Model.CanEdit) { <span class="tag tag-chip" data-tag-name="@tag">@tag</span> continue; }
-                    <form method="post" asp-page-handler="RemoveTag" data-ask="Tag „@tag“ entfernen?"><input type="hidden" name="tag" value="@tag" /><button type="button" class="tag tag-chip" data-tag-menu data-tag-name="@tag" aria-haspopup="dialog" aria-expanded="false">@tag</button></form>
+                    if (!Model.CanEdit) { <span class="tag tag-chip" data-tag-name="@tag">@Data(tag)</span> continue; }
+                    <form method="post" asp-page-handler="RemoveTag" data-ask="Tag „@tag“ entfernen?"><input type="hidden" name="tag" value="@tag" /><button type="button" class="tag tag-chip" data-tag-menu data-tag-name="@tag" aria-haspopup="dialog" aria-expanded="false">@Data(tag)</button></form>
                 }
             </div>
             @if (Model.CanEdit && d.Tags.Count < Bastion.Server.Pages.Devices.DetailsModel.MaxTags)
@@ -352,10 +352,10 @@
                 @if (Model.CanEdit) { <button type="button" class="icon-button" title="Notizen bearbeiten" aria-label="Notizen bearbeiten" data-edit-notes>@Ico("M4 20h4L19 9l-4-4L4 16z")</button> }</div>
             <div data-notes-view>
                 @if (string.IsNullOrWhiteSpace(d.Notes)) { <p class="muted"><em>Keine Notizen.@(Model.CanEdit ? " Mit dem Stift eintragen." : "")</em></p> }
-                else { <p class="notes">@d.Notes</p> }
+                else { <p class="notes">@Data(d.Notes)</p> }
             </div>
             <form method="post" asp-page-handler="Notes" class="form" data-draft="notizen" data-notes-form hidden>
-                <textarea name="notes" rows="6" maxlength="8000">@d.Notes</textarea>
+                <textarea name="notes" rows="6" maxlength="8000">@Data(d.Notes)</textarea>
                 <div class="modal-actions"><button type="button" class="button secondary" data-cancel-notes>Abbrechen</button><button type="submit" class="button">Speichern</button></div>
             </form>
         </section>
@@ -367,7 +367,7 @@
     <dialog class="modal" data-net-remove-dialog aria-labelledby="net-remove-title">
         <form method="post" asp-page-handler="Remove" class="modal-body">
             <div class="modal-head"><h2 id="net-remove-title">Netzwerkgerät entfernen</h2><button type="button" class="icon-button" data-net-close aria-label="Schließen">@Ico(Cross)</button></div>
-            <p><strong>@d.Name</strong> verschwindet samt Verlauf, Notizen und Zugangsdaten aus Bastion. Am Gerät selbst ändert sich nichts.</p>
+            <p><strong>@Data(d.Name)</strong> verschwindet samt Verlauf, Notizen und Zugangsdaten aus Bastion. Am Gerät selbst ändert sich nichts.</p>
             <label class="confirm">Zum Bestätigen „@confirm“ eintippen <input name="confirm" autocomplete="off" spellcheck="false" placeholder="@confirm" data-net-word="@confirm" /></label>
             <div class="modal-actions"><button type="button" class="button secondary" data-net-close>Abbrechen</button><button type="submit" class="button danger-solid" disabled>Endgültig entfernen</button></div>
         </form>
@@ -400,7 +400,7 @@
                     @if (Model.Targets.Any(t => t.Agent is not null && !t.Monitor))
                     {
                         <optgroup label="Mit Bastion-Agent">
-                            @foreach (var t in Model.Targets.Where(t => t.Agent is not null && !t.Monitor)) { <option value="@t.Ip" disabled="@(!t.Online && features?.OwnForwardsOnly == true)">@t.Name (@t.Ip)@(t.Online ? "" : ", offline")</option> }
+                            @foreach (var t in Model.Targets.Where(t => t.Agent is not null && !t.Monitor)) { <option value="@t.Ip" disabled="@(!t.Online && features?.OwnForwardsOnly == true)">@Data(t.Name) (@t.Ip)@(t.Online ? "" : ", offline")</option> }
                         </optgroup>
                     }
                     @if (Model.Targets.Any(t => t.Agent is null))
@@ -434,7 +434,7 @@
     <dialog class="modal" data-snmp-dialog aria-labelledby="snmp-title">
         <form class="modal-body form" data-no-dirty>
             <div class="modal-head"><h2 id="snmp-title">Alle SNMP-Werte lesen</h2><button type="button" class="icon-button" data-net-close aria-label="Schließen">@Ico(Cross)</button></div>
-            <p>Das Überwachungsgerät@(link.MonitorName is null ? "" : $" {link.MonitorName}") fragt @d.Name einmal vollständig ab. Je nach Gerät dauert das einige Minuten, höchstens @((int)SnmpTypes.MaxDuration.TotalMinutes).</p>
+            <p>Das Überwachungsgerät@(link.MonitorName is null ? "" : $" {link.MonitorName}") fragt @Data(d.Name) einmal vollständig ab. Je nach Gerät dauert das einige Minuten, höchstens @((int)SnmpTypes.MaxDuration.TotalMinutes).</p>
             <label class="field">Höchstens so viele Werte
                 <select name="max" data-duration="values" data-min="@SnmpTypes.MinCount" data-max="@SnmpTypes.MaxCount" data-value="@d.SnmpWalkMax">@foreach (var n in SnmpTypes.Counts) { <option value="@n">@Bastion.Server.Numbers.De(n)@(n == SnmpTypes.DefaultCount ? " (Standard)" : "")</option> }</select></label>
             <label class="ui-switch"><span><strong>Auch Werte des Herstellers</strong><span class="muted fine">Namen dafür kommen aus den MIBs des Herstellers. Ohne passende MIB stehen dort nur Nummern.</span></span>

@@ -63,6 +63,11 @@ public sealed class UserEntity
     /// <summary>Das Auge in allen Dateibrowsern (ab 0.71.0): versteckte Dateien und Ordner zeigen.</summary>
     public bool ShowHiddenFiles { get; set; }
 
+    /// <summary>Sprache der Weboberfläche (ab 0.73.0), z. B. „en“; null = Vorgabe aus den Einstellungen.</summary>
+    public string? Language { get; set; }
+    /// <summary>Schreibweise von Datum und Zeit (ab 0.73.0), siehe DateStyle; null = Vorgabe.</summary>
+    public string? DateFormat { get; set; }
+
     /// <summary>Selbst verschobene Kästen der Topologie (ab 0.70.4), siehe TopologyMoves; null = keine.</summary>
     public string? TopologyJson { get; set; }
 

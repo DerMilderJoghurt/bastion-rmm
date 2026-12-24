@@ -15,7 +15,7 @@
             if (!res.ok) throw new Error(res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}`);
             ({ items, more, all } = await res.json());
             const select = $('action'), chosen = select.value;
-            select.replaceChildren(select.options[0], ...[...new Set(items.map(i => i.action))].sort((a, b) => a.localeCompare(b, 'de')).map(a => new Option(a, a, false, a === chosen)));
+            select.replaceChildren(select.options[0], ...[...new Set(items.map(i => i.action))].sort((a, b) => a.localeCompare(b, bastionLang.numbers)).map(a => new Option(a, a, false, a === chosen)));
             render();
         } catch (e) { $('state').textContent = e.message; }
     }
@@ -25,7 +25,7 @@
         return (items || []).filter(i => (!since || Date.parse(i.at) >= since) && (!kind || i.change === (kind === 'changes')) && (!action || i.action === action)
             && (!q || [i.action, i.details, i.error, i.who, i.area].some(v => v?.toLowerCase().includes(q))));
     }
-    const time = i => new Date(i.at).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'medium' }).replace(',', '');
+    const time = i => new Date(i.at).toLocaleString(bastionLang.words, { dateStyle: 'medium', timeStyle: 'medium' }).replace(',', '');
     function badge(i) { return el('span', `badge audit-badge ${i.css}`, i.result); }
     function row(i) {
         const tr = el('tr'), what = el('td'), result = el('td'), more = el('td', 'ch-text');
@@ -37,10 +37,11 @@
         tr.addEventListener('click', () => {
             if (String(getSelection())) return;
             tr.classList.add('picked');
+            const LengthOnly = 'Dauer ';
             window.bastionEntry({
                 title: i.action, time: time(i), badges: [i.severity && el('span', `sev sev-${i.severity}`, Severity[i.severity]), i.result && badge(i)].filter(Boolean),
                 facts: [['Akteur', i.change ? 'Aus dem Vergleich der Inventare' : `${i.who || 'Unbekannt'} (${i.actor})`], ['IP-Adresse', i.ip], ['Gerät', root.dataset.name], ['Kunde', root.dataset.customer, root.dataset.customerId && `/customers/${root.dataset.customerId}`],
-                    ['Bereich', i.area], ['Dauer', i.length]], changes: i.changes, details: i.change && i.changes.length || /^Dauer /.test(i.details) ? '' : i.details, error: i.error, closed: () => tr.classList.remove('picked'),
+                    ['Bereich', i.area], ['Dauer', i.length]], changes: i.changes, details: i.change && i.changes.length || i.details?.startsWith(LengthOnly) ? '' : i.details, error: i.error, closed: () => tr.classList.remove('picked'),
             });
         });
         return tr;

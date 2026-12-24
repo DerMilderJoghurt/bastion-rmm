@@ -22,10 +22,10 @@
     if (!rows) return;
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
     const td = (text, cls) => el('td', cls, text ?? '—');
-    const setState = (text, cls) => { stateEl.textContent = text; stateEl.className = 'status' + (cls ? ' ' + cls : ''); };
-    const fmtDate = d => d ? new Date(d).toLocaleDateString('de-DE') : '—';
-    const fmtTime = d => d ? new Date(d).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '—';
-    const fmtBytes = n => !n ? '—' : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1).replace('.', ',')} MB` : `${(n / 1073741824).toFixed(1).replace('.', ',')} GB`;
+    const setState = (text, cls) => { stateEl.textContent = bastionSay(text); stateEl.className = 'status' + (cls ? ' ' + cls : ''); };
+    const fmtDate = d => d ? new Date(d).toLocaleDateString(bastionLang.dates) : '—';
+    const fmtTime = d => d ? new Date(d).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' }) : '—';
+    const fmtBytes = n => !n ? '—' : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1).replace('.', bastionLang.comma)} MB` : `${(n / 1073741824).toFixed(1).replace('.', bastionLang.comma)} GB`;
     async function get(handler, refresh = false) {
         const res = await fetch(`${base}?handler=${handler}${refresh ? '&refresh=1' : ''}`, { headers: { Accept: 'application/json' } });
         if (!res.ok) throw new Error(res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}`);

@@ -2,7 +2,7 @@
 (() => {
     'use strict';
     const { el, button, iconButton, field, check, input, select, copy } = window.bastionDom;
-    const num = n => Number(n || 0).toLocaleString('de-DE');
+    const num = n => Number(n || 0).toLocaleString(bastionLang.numbers);
     const wait = ms => new Promise(r => setTimeout(r, ms));
     const What = { key: 'Schlüssel', name: 'Wertname', data: 'Daten' };
     const Goto = 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5', Copy = 'M9 9h11v11H9zM5 15H4V4h11v1';
@@ -102,7 +102,7 @@
             F.where.addEventListener('change', show); F.time.addEventListener('change', show);
             F.text.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (!running) run(); } });
             const row = h => {
-                const tr = el('tr', null, el('td', 'mono reg-find-path', ...h.path.split('\\').flatMap((t, i) => i ? ['\\', el('wbr'), t] : [t])), el('td', null, What[h.what]), el('td', 'mono', h.name === null || h.name === undefined ? '–' : h.name || '(Standard)'), el('td', null, h.type || '–'), el('td', 'mono reg-data', h.display || '–'), el('td', null, h.changed ? new Date(h.changed).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '–'),
+                const tr = el('tr', null, el('td', 'mono reg-find-path', ...h.path.split('\\').flatMap((t, i) => i ? ['\\', el('wbr'), t] : [t])), el('td', null, What[h.what]), el('td', 'mono', h.name === null || h.name === undefined ? '–' : h.name || '(Standard)'), el('td', null, h.type || '–'), el('td', 'mono reg-data', h.display || '–'), el('td', null, h.changed ? new Date(h.changed).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' }) : '–'),
                     el('td', 'files-actions', iconButton(Copy, 'Pfad kopieren', () => copy(h.path, 'Pfad kopiert.')), iconButton(Goto, 'Im Editor zeigen', () => go(h))));
                 tr.children[0].title = h.path; if (h.display) tr.children[4].title = h.display;
                 tr.addEventListener('click', e => { if (!e.target.closest('button') && !String(getSelection())) go(h); });
@@ -143,7 +143,7 @@
                         const seen = `${num(s.keys)} Schlüssel und ${num(s.values)} Werte durchsucht`;
                         if (!s.done) { say(`${num(hits.length)} Treffer · ${seen}${s.current ? ` · ${s.current}` : ''}`); status.title = s.current || ''; if ((s.hits?.length ?? 0) < 200) await wait(700); continue; }
                         const denied = s.denied ? ` · ${num(s.denied)} Schlüssel sperrt Windows auch für SYSTEM` : '';
-                        say(s.error === 'Abgebrochen.' ? `Abgebrochen. ${num(hits.length)} Treffer bis dahin · ${seen}` : s.error ? s.error : s.capped ? `Mehr als ${num(hits.length)} Treffer, die Suche hat hier aufgehört. Bitte genauer suchen.` : `${num(hits.length)} Treffer · ${seen}${denied}`, s.error && s.error !== 'Abgebrochen.');
+                        say(s.error === 'Abgebrochen.' ? `Abgebrochen. ${num(hits.length)} Treffer bis dahin · ${seen}` : s.error ? bastionSay(s.error) : s.capped ? `Mehr als ${num(hits.length)} Treffer, die Suche hat hier aufgehört. Bitte genauer suchen.` : `${num(hits.length)} Treffer · ${seen}${denied}`, s.error && s.error !== 'Abgebrochen.');
                         break;
                     }
                 } catch (e) { last = {}; say(e.message, true); }
@@ -153,7 +153,7 @@
                 const rows = filter.apply(hits);
                 // Zellen, die eine Tabellenkalkulation als Formel lesen würde, bekommen einen Apostroph davor.
                 const cell = v => { let t = String(v ?? '').replace(/\r?\n/g, ' '); if (/^[=+\-@\t]/.test(t) && !/^-?\d+([.,]\d+)?$/.test(t)) t = "'" + t; return /[";]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
-                const lines = [['Schlüssel', 'Treffer in', 'Name', 'Typ', 'Daten', 'Geändert'], ...rows.map(h => [h.path, What[h.what], h.name === '' ? '(Standard)' : h.name, h.type, h.display, h.changed ? new Date(h.changed).toLocaleString('de-DE') : ''])];
+                const lines = [['Schlüssel', 'Treffer in', 'Name', 'Typ', 'Daten', 'Geändert'], ...rows.map(h => [h.path, What[h.what], h.name === '' ? '(Standard)' : h.name, h.type, h.display, h.changed ? new Date(h.changed).toLocaleString(bastionLang.dates) : ''])];
                 save(new Blob(['\ufeff' + lines.map(l => l.map(cell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }), `${page.device}-registrierung-${stamp()}.csv`);
                 window.bastionToast(`${num(rows.length)} Treffer exportiert.`, 'ok');
             }

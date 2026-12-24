@@ -4,18 +4,19 @@
 //   data-bulk-verb="entfernen"   statt „löschen“
 //   data-bulk-text="…"           was beim Löschen passiert, steht in der Rückfrage
 // Listen aus JavaScript: th.sel steht im Kopf der Seite, dann
-//   const bulk = bastionBulk(table, { one, many, verb, text(items), remove: async item => ({ ok, message }), done })
+//   const bulk = bastionBulk(table, { one, many, take, text(items), remove: async item => ({ ok, message }), done })
 //   final: false                 lässt den Satz weg, dass es kein Zurück gibt
 //   actions: [{ label, run(items) }]  weitere Knöpfe für die markierten Zeilen (ab 0.71.0). Ohne remove fehlt der Knopf zum Löschen
 //   bulk.cell(key, name, item)   ergibt die Zelle für den Zeilenanfang, bulk.cell() eine leere
 (() => {
     'use strict';
+    const Queued = 'vorgemerkt';
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
     const Trash = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg> ';
     const Later = 'bastion.bulk.done', upper = t => t[0].toUpperCase() + t.slice(1);
 
     function create(root, o) {
-        const table = root.matches('table'), verb = o.verb || 'löschen';
+        const table = root.matches('table'), verb = o.take ? 'entfernen' : 'löschen';
         const head = table ? root.tHead.querySelector('th.sel') : null, all = check('Alle markieren'), chosen = new Map();
         const bar = el('div', 'bulk-bar'), inner = el('div', 'bulk-inner'), count = el('span', 'fine'), drop = el('button', 'button secondary small danger-text'), none = el('button', 'link-button', 'Auswahl aufheben');
         let busy = false, planned = false;
@@ -76,7 +77,7 @@
         drop.addEventListener('click', async () => {
             const picked = [...chosen.values()], n = picked.length, what = `${n} ${n === 1 ? o.one : o.many}`;
             const text = [typeof o.text === 'function' ? o.text(picked.map(p => p.item)) : o.text, o.final === false ? '' : 'Das lässt sich nicht rückgängig machen.'].filter(Boolean).join('\n\n');
-            if (!await window.bastionConfirm(text, { title: `${what} ${verb}?`, ok: upper(verb), danger: true, items: picked.map(p => p.name) })) return;
+            if (!await window.bastionConfirm(text, { title: o.take ? `${what} entfernen?` : `${what} löschen?`, ok: upper(verb), danger: true, items: picked.map(p => p.name) })) return;
             busy = true; sync();
             const failed = [];
             let good = 0, last = '';
@@ -86,10 +87,10 @@
                 if (r?.ok) { good++; last = r.message || ''; } else failed.push(`${p.name}: ${r?.message || 'Das hat nicht geklappt.'}`);
             }
             busy = false; chosen.clear();
-            const done = verb === 'entfernen' ? 'entfernt' : 'gelöscht';
+            const done = o.take ? 'entfernt' : 'gelöscht';
             // Hat das Gerät den Auftrag nur vorgemerkt, sagt das die Antwort des Servers.
             const toasts = [];
-            if (good) toasts.push([good === 1 ? last || `1 ${o.one} ${done}.` : /vorgemerkt/i.test(last) ? `${good} ${o.many} vorgemerkt.` : `${good} ${o.many} ${done}.`, 'ok']);
+            if (good) toasts.push([good === 1 ? last || `1 ${o.one} ${done}.` : last.toLowerCase().includes(Queued) ? `${good} ${o.many} vorgemerkt.` : `${good} ${o.many} ${done}.`, 'ok']);
             if (failed.length) toasts.push([failed.slice(0, 5).join('\n') + (failed.length > 5 ? `\nund ${failed.length - 5} weitere` : ''), 'error']);
             if (o.reload) { try { sessionStorage.setItem(Later, JSON.stringify(toasts)); } catch { } location.reload(); return; }
             for (const [t, kind] of toasts) window.bastionToast(t, kind, kind === 'error' ? 12000 : 5000);
@@ -136,7 +137,7 @@
             root.bulk = true;
             // Ohne Löschrecht oder ohne löschbaren Eintrag stören leere Kästchen nur.
             if (!forms.length) { root.classList.add('bulk-none'); continue; }
-            const bulk = create(root, { one, many: many || one, verb: root.dataset.bulkVerb, text: root.dataset.bulkText, remove: submit, reload: true });
+            const bulk = create(root, { one, many: many || one, take: root.dataset.bulkVerb === 'entfernen', text: root.dataset.bulkText, remove: submit, reload: true });
             forms.forEach((f, i) => {
                 const slot = f.closest('tr, li, [data-bulk-item]')?.querySelector('.sel');
                 slot?.replaceChildren(...bulk.cell(i, f.dataset.bulkName, f).childNodes);

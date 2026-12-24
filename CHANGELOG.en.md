@@ -3,6 +3,20 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.73.0] - 2026-12-24
+
+Agent version: 0.79.1 (unchanged), Bastion Connect: 1.17.0. Bastion extends the database on first start. After the update everything stays German until you change the setting.
+
+### Added
+- **Bastion in English**: web interface, sign-in page, notices and CSV files.
+  - Every user picks language and date format under “My account”. The default for everyone is under Settings → “Language”, optionally “As in the browser”.
+  - The language can be switched on the sign-in page before signing in.
+- **Language files**: one JSON file per language to download, edit and upload. This also lets you add more languages. Missing texts stay German and are listed.
+- **Bastion Connect** now follows the language of the device everywhere, including setup and the VPN list. The agent window already did.
+
+### Changed
+- **Device list**: the area above the table takes up less space, so more devices are visible. The table itself is unchanged.
+
 ## [0.72.0] - 2026-12-24
 
 Agent version: 0.79.1, Bastion Connect: 1.16.0. Without `DEMO_MODE` nothing changes in normal use.

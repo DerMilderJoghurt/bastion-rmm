@@ -19,7 +19,7 @@
     <div class="map-filter">
         <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" /></svg>
             <input type="search" placeholder="Name, IP, MAC oder Standort …" autocomplete="off" spellcheck="false" aria-label="Topologie durchsuchen" data-topo-q /></label>
-        <select aria-label="Kunde" data-topo-customer><option value="">Alle Kunden</option>@foreach (var c in Model.Customers) { <option value="@c.Id">@c.Name</option> }</select>
+        <select aria-label="Kunde" data-topo-customer><option value="">Alle Kunden</option>@foreach (var c in Model.Customers) { <option value="@c.Id">@Data(c.Name)</option> }</select>
         <label class="asg-switch"><input type="checkbox" role="switch" data-topo-offline /><span class="asg-switch-track"></span> Offline</label>
         <label class="asg-switch"><input type="checkbox" role="switch" data-topo-net /><span class="asg-switch-track"></span> Netzwerkgeräte</label>
         <label class="asg-switch"><input type="checkbox" role="switch" data-topo-virtual /><span class="asg-switch-track"></span> Virtuelle Adapter</label>

@@ -7,7 +7,7 @@
     const Icons = { edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v5M14 11v5', close: 'M6 6l12 12M18 6L6 18' };
     const iconButton = (d, title, click) => { const b = el('button', 'icon-button', svg(d)); b.type = 'button'; b.dataset.tip = title; b.setAttribute('aria-label', title); b.addEventListener('click', e => { e.stopPropagation(); click(); }); return b; };
     const button = (text, cls, click) => { const b = el('button', 'button ' + cls, text); b.type = 'button'; if (click) b.addEventListener('click', click); return b; };
-    const N = n => n.toLocaleString('de-DE');
+    const N = n => n.toLocaleString(bastionLang.numbers);
     const failed = e => window.bastionToast(e instanceof TypeError ? 'Der Server ist nicht erreichbar.' : e.message, 'error');
     const token = () => document.querySelector('input[name="__RequestVerificationToken"]').value;
 

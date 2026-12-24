@@ -73,7 +73,7 @@
             <tbody>
                 @foreach (var d in Model.Devices)
                 {
-                    <tr><td class="host"><a href="/devices/@d.Id"><strong>@d.Name</strong></a></td><td>@(d.Customer ?? "Nicht zugeordnet")</td><td>@d.Repositories</td><td class="mono">@(d.Version ?? "—")</td>
+                    <tr><td class="host"><a href="/devices/@d.Id"><strong>@Data(d.Name)</strong></a></td><td>@(d.Customer ?? "Nicht zugeordnet")</td><td>@d.Repositories</td><td class="mono">@(d.Version ?? "—")</td>
                         <td><span class="badge @d.Style">@d.State</span>@if (d.Hint is not null) { <span class="inf-below">@d.Hint</span> }</td></tr>
                 }
                 @if (Model.Devices.Count == 0) { <tr><td colspan="5" class="muted">Keine Windows-Geräte vorhanden.</td></tr> }
@@ -106,7 +106,7 @@
                 <label class="check"><input type="radio" name="scope" value="rules" checked="@(r?.Rules is not null)" disabled="@(Model.Rules.Count == 0)" /> Nur Geräte aus diesen Zuweisungen</label>
                 @if (Model.Rules.Count > 0)
                 {
-                    <div class="pkg-rules">@foreach (var (rule, name) in Model.Rules) { <label class="check"><input type="checkbox" name="rules" value="@rule" checked="@(r?.Rules?.Contains(rule) == true)" /> @name</label> }</div>
+                    <div class="pkg-rules">@foreach (var (rule, name) in Model.Rules) { <label class="check"><input type="checkbox" name="rules" value="@rule" checked="@(r?.Rules?.Contains(rule) == true)" /> @Data(name)</label> }</div>
                 }
                 <p class="muted fine">Auswählbar sind Zuweisungen vom Typ „Paketquellen“ oder „Alle“. <a href="/assignments">Zu den Zuweisungen</a></p>
             </fieldset>
@@ -121,7 +121,7 @@
         else
         {
             <p class="muted">Das gewählte Gerät fragt die Quelle ab. Es zeigt also, ob sie von dort erreichbar ist.</p>
-            <label class="field">Gerät<select class="select" name="device">@foreach (var d in Model.Testers) { <option value="@d.Id">@d.Name@(d.Customer is { } c ? $", {c}" : "")</option> }</select></label>
+            <label class="field">Gerät<select class="select" name="device">@foreach (var d in Model.Testers) { <option value="@d.Id">@Data(d.Name)@(d.Customer is { } c ? $", {c}" : "")</option> }</select></label>
             <div class="notice" data-pkg-result role="status" hidden></div>
         }
         <div class="modal-actions"><button type="button" class="button secondary" data-close>Schließen</button>@if (Model.Testers.Count > 0) { <button type="submit" class="button">Testen</button> }</div>

@@ -12,14 +12,14 @@
     let items = [], sort = docker ? { key: 'name', dir: 1 } : { key: 'vmId', dir: 1 }, busy = false;
     const NumKeys = ['cpuPercent', 'memoryBytes', 'vmId', 'cpu', 'mem', 'maxDisk', 'uptime'];
 
-    const fmtBytes = n => n == null || n < 0 ? '–' : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(0)} MB` : `${(n / 1073741824).toFixed(1).replace('.', ',')} GB`;
-    const fmtTime = d => d ? new Date(d).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+    const fmtBytes = n => n == null || n < 0 ? '–' : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(0)} MB` : `${(n / 1073741824).toFixed(1).replace('.', bastionLang.comma)} GB`;
+    const fmtTime = d => d ? new Date(d).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' }) : '—';
     const fmtUptime = s => {
         if (!s) return '—';
         const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
         return d > 0 ? `${d} T ${h} h` : h > 0 ? `${h} h ${m} min` : `${m} min`;
     };
-    const setState = (text, cls) => { stateEl.textContent = text; stateEl.className = 'status' + (cls ? ' ' + cls : ''); };
+    const setState = (text, cls) => { stateEl.textContent = bastionSay(text); stateEl.className = 'status' + (cls ? ' ' + cls : ''); };
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; };
     const td = (text, cls) => el('td', cls, text ?? '—');
     const toast = (text, ok) => window.bastionToast(text, ok ? 'ok' : 'error', ok ? 5000 : 8000);
@@ -69,7 +69,7 @@
     const lines = (list, cls = 'mono fine lines') => { const c = el('td', cls); if (list.length) c.append(...list.map(t => el('span', '', t))); else c.textContent = '—'; return c; };
     const fill = (target, list, cols, empty, row) => target.replaceChildren(...(list.length ? list.map(x => { const tr = el('tr'); tr.append(...row(x)); return tr; })
         : [Object.assign(el('tr'), {})].map(tr => { tr.append(Object.assign(td(empty, 'muted'), { colSpan: cols })); return tr; })));
-    const percent = n => `${n.toFixed(1).replace('.', ',')} %`;
+    const percent = n => `${n.toFixed(1).replace('.', bastionLang.comma)} %`;
     // Die Knöpfe der Zeile noch einmal, mit Beschriftung.
     const labeled = buttons => buttons.map(b => { b.classList.add('labeled'); b.append(el('span', '', b.dataset.tip)); return b; });
     const detail = root.querySelector(docker ? '[data-detail-dialog]' : '[data-snap-dialog]'), D = s => detail.querySelector(`[data-detail-${s}]`);
@@ -130,7 +130,7 @@
         facts(D('run'), [['Zustand', x.health && HealthText[x.health] ? HealthText[x.health][0] : undefined], ['Laufzeit', run && x.started ? since(x.started) : '—'], ['Gestartet', fmtTime(x.started)],
             ['Beendet', run ? undefined : fmtTime(x.finished)], ['Exit-Code', run || !x.finished ? undefined : `${x.exitCode}${x.outOfMemory ? ' (Arbeitsspeicher voll)' : ''}`],
             ['Neustartregel', (Restart[x.restart] || x.restart) + (x.restart === 'on-failure' && x.restartMax ? `, höchstens ${x.restartMax}×` : '')], ['Neustarts', String(x.restarts)]]);
-        facts(D('cpu'), [['CPU', x.cpuPercent != null ? percent(x.cpuPercent) : '—'], ['CPU-Grenze', x.cpuLimit ? `${String(x.cpuLimit).replace('.', ',')} Kerne` : 'Keine'],
+        facts(D('cpu'), [['CPU', x.cpuPercent != null ? percent(x.cpuPercent) : '—'], ['CPU-Grenze', x.cpuLimit ? `${String(x.cpuLimit).replace('.', bastionLang.comma)} Kerne` : 'Keine'],
             ['Arbeitsspeicher', x.memoryBytes != null ? fmtBytes(x.memoryBytes) : '—'], ['Verfügbar', x.memoryLimit ? fmtBytes(x.memoryLimit) : 'Unbegrenzt']]);
         fill(D('net'), x.networks, 4, x.networkMode === 'host' ? 'Nutzt das Netzwerk des Geräts direkt' : 'Kein Netzwerk', n => [td(n.name), lines([n.ip, n.ip6].filter(Boolean)), td(n.gateway, 'mono fine'), td(n.mac, 'mono fine')]);
         D('ports').textContent = x.ports.join(', ') || '—';
@@ -178,7 +178,7 @@
             const act = el('td', 'live-actions');
             act.append(...containerButtons(c));
             rowOpens(tr, act, c, openContainer);
-            tr.append(name, st, td(c.image, 'mono fine'), ports, td(c.cpuPercent != null ? `${c.cpuPercent.toFixed(1).replace('.', ',')} %` : '—', 'num'),
+            tr.append(name, st, td(c.image, 'mono fine'), ports, td(c.cpuPercent != null ? `${c.cpuPercent.toFixed(1).replace('.', bastionLang.comma)} %` : '—', 'num'),
                 td(mem, 'num'), td(fmtTime(c.created), 'muted'), act);
             return tr;
         }));
@@ -285,7 +285,7 @@
             act.append(...guestButtons(g), snapButton);
             rowOpens(tr, act, g, x => openGuest(x, 'overview'));
             tr.append(td(String(g.vmId), 'num mono'), name, type, td(g.node, 'muted'), st,
-                td(run ? `${g.cpu.toFixed(1).replace('.', ',')} % von ${g.cpus}` : `${g.cpus} vCPU`, 'num'),
+                td(run ? `${g.cpu.toFixed(1).replace('.', bastionLang.comma)} % von ${g.cpus}` : `${g.cpus} vCPU`, 'num'),
                 td(run ? `${fmtBytes(g.mem)} / ${fmtBytes(g.maxMem)}` : fmtBytes(g.maxMem), 'num'),
                 td(g.maxDisk ? fmtBytes(g.maxDisk) : '—', 'num'), td(run ? fmtUptime(g.uptime) : '—', 'num muted'), act);
             return tr;

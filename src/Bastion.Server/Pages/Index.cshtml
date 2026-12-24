@@ -3,33 +3,11 @@
 @inject Bastion.Server.Assignments.ScheduleZones Zones
 @{
     ViewData["Title"] = "Geräte";
-    var json = System.Text.Json.JsonSerializer.Serialize(Model.Devices, System.Text.Json.JsonSerializerOptions.Web);
-    var can = System.Text.Json.JsonSerializer.Serialize(Model.Can);
+    var json = Texts.Json(Model.Devices);
+    var can = Texts.JsonExact(Model.Can);
     var allTags = Model.Devices.SelectMany(d => d.Tags).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
 }
-
-<div class="page-head">
-    <div>
-        <h1>Geräte</h1>
-        <p class="summary" data-dev-summary>@Model.Devices.Count(d => d.Online) von @Model.Devices.Count online@(Model.FilterLabel is null ? "" : $" · {Model.FilterLabel}")</p>
-    </div>
-    <div class="head-actions">
-        @if (Model.Can["edit"]) { <button type="button" class="button secondary" data-network-device="@Model.NetworkDefaults">@Html.Raw(Ico("M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4")) Netzwerkgerät hinzufügen</button> }
-        <button type="button" class="button ghost" data-dev-reset>@Html.Raw(Ico("M3 5h18l-7 8v6l-4 2v-8zM16 3l5 5M21 3l-5 5")) Filter zurücksetzen</button>
-        <details class="menu" data-dev-views>
-            <summary class="button secondary">@Html.Raw(Ico("M6 3h12v18l-6-4-6 4z")) Vorlagen <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
-            <div class="menu-list right" data-dev-views-list></div>
-        </details>
-        <details class="menu" data-dev-more>
-            <summary class="icon-button" aria-label="Weitere Aktionen" data-tip="Spalten und Export">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
-            <div class="menu-list right">
-                <button type="button" class="menu-item" data-dev-columns-open>@Html.Raw(Ico("M4 5h4v14H4zM10 5h4v14h-4zM16 5h4v14h-4z")) Spalten</button>
-                <button type="button" class="menu-item" data-dev-export>@Html.Raw(Ico("M12 4v11M7 10l5 5 5-5M5 20h14")) Export (CSV)</button>
-            </div>
-        </details>
-    </div>
-</div>
 
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 
@@ -42,71 +20,90 @@
     </div>
 }
 
-<section class="card dev-filters" data-devices data-can="@can" data-filter="@Model.Filter">
-    <div class="dev-chips">
-        <button type="button" class="chip active" data-tile-chip hidden data-tip="Auswahl aus dem Cockpit, Klick hebt sie auf"><span data-tile-name></span> <span data-tile-count></span> ✕</button>
-        <button type="button" class="chip" data-quick="workstation">Nur Workstations <span data-count></span></button>
-        <button type="button" class="chip" data-quick="server">Nur Server <span data-count></span></button>
-        <button type="button" class="chip" data-quick="network" hidden>Nur Netzwerkgeräte <span data-count></span></button>
-        <button type="button" class="chip" data-quick="online">Nur Online <span data-count></span></button>
-        <button type="button" class="chip" data-quick="fault" data-tip="Server, die ohne Ankündigung nicht mehr erreichbar sind">Störung <span data-count></span></button>
-        <button type="button" class="chip" data-quick="warning" hidden>Warnung <span data-count></span></button>
-        <button type="button" class="chip" data-quick="problems" data-tip="Agent veraltet, meldet wiederholt Fehler oder wird entfernt">Agent-Probleme <span data-count></span></button>
-        <button type="button" class="chip" data-quick="maintenance">In Wartung <span data-count></span></button>
-        <button type="button" class="chip" data-quick="updates" data-tip="System- oder Anwendungs-Updates laut letztem Inventar">Updates ausstehend <span data-count></span></button>
-        <button type="button" class="chip" data-quick="offline" hidden>Nur Offline <span data-count></span></button>
-    </div>
+<section class="dev-top" data-devices data-can="@can" data-filter="@Model.Filter">
+    <h1 class="dev-title">Geräte</h1>
     <div class="dev-row">
+        <p class="summary" data-dev-summary>@Model.Devices.Count(d => d.Online) von @Model.Devices.Count online@(Model.FilterLabel is null ? "" : $" · {Model.FilterLabel}")</p>
         <label class="dev-search">
             @Html.Raw(Ico("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5"))
             <input type="search" placeholder="In eingeblendeten Spalten suchen" autocomplete="off" spellcheck="false" data-dev-q />
         </label>
-        <label class="dev-field">Kunde / Standort
-            <select class="select" data-dev-scope>
+        <div class="dev-field" data-tip="Kunde / Standort">
+            <select class="select" data-dev-scope aria-label="Kunde / Standort">
                 <option value="" selected="@(Model.Filter == "")">Alle Kunden und Standorte</option>
                 @if (Model.CanSeeUnassigned) { <option value="none" selected="@(Model.Filter == "none")">Nicht zugeordnet</option> }
                 @foreach (var group in Model.SiteOptions.GroupBy(s => (s.CustomerId, s.CustomerName)))
                 {
                     <optgroup label="@group.Key.CustomerName">
-                        <option value="c:@group.Key.CustomerId" selected="@(Model.Filter == $"c:{group.Key.CustomerId}")">Alle Standorte von @group.Key.CustomerName</option>
+                        <option value="c:@group.Key.CustomerId" selected="@(Model.Filter == $"c:{group.Key.CustomerId}")">Alle Standorte von @Data(group.Key.CustomerName)</option>
                         @foreach (var s in group)
                         {
-                            <option value="s:@s.SiteId" selected="@(Model.Filter == $"s:{s.SiteId}")">@s.SiteName</option>
+                            <option value="s:@s.SiteId" selected="@(Model.Filter == $"s:{s.SiteId}")">@Data(s.SiteName)</option>
                         }
                     </optgroup>
                 }
             </select>
-        </label>
-        <label class="dev-field">Geräte-Tag
-            <select class="select" data-dev-tag>
+        </div>
+        <div class="dev-field" data-tip="Geräte-Tag">
+            <select class="select" data-dev-tag aria-label="Geräte-Tag">
                 <option value="">Alle Tags</option>
                 @foreach (var t in allTags) { <option value="@t">@t</option> }
             </select>
-        </label>
+        </div>
         <button type="button" class="icon-button" data-dev-refresh aria-label="Aktualisieren" data-tip="Aktualisieren (geschieht alle 15 Sekunden von selbst)">@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"))</button>
-    </div>
-    <div class="dev-actions">
-        <button type="button" class="button secondary small danger-text" data-bulk="remove">@Html.Raw(Ico("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13")) <span data-n data-label="Entfernen">Entfernen (0)</span></button>
-        <button type="button" class="button secondary small" data-bulk="maintenance">@Html.Raw(Ico("M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z")) <span data-n data-label="In Wartung">In Wartung (0)</span></button>
-        <button type="button" class="button secondary small" data-bulk="tags">@Html.Raw(Ico("M3 12V4h8l10 10-8 8zM7.5 7.5h.01")) <span data-n data-label="Tags vergeben">Tags vergeben (0)</span></button>
-        <button type="button" class="button secondary small" data-bulk="site">@Html.Raw(Ico("M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12zM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z")) <span data-n data-label="Verschieben">Verschieben (0)</span></button>
-        <details class="menu" data-bulk-run>
-            <summary class="button secondary small">@Html.Raw(Ico("M7 4l12 8-12 8z")) <span data-n data-label="Ausführen">Ausführen (0)</span> <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
-            <div class="menu-list left">
-                <button type="button" class="menu-item" data-run="inventory">@Html.Raw(Ico("M4 6h16M4 12h16M4 18h10")) Inventarisieren</button>
-                <button type="button" class="menu-item" data-run="scan">@Html.Raw(Ico("M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4")) Auf Schwachstellen scannen</button>
-                <button type="button" class="menu-item" data-run="message">@Html.Raw(Ico("M4 5h16v11H9l-5 4z")) Nachricht an Benutzer …</button>
-                <button type="button" class="menu-item" data-run="field">@Html.Raw(Ico("M4 6h16v5H4zM4 15h10v4H4z")) Eigenes Feld setzen …</button>
-                <div class="menu-sep"></div>
-                <button type="button" class="menu-item" data-run="agentupdate">@Html.Raw(Ico("M12 3v12M7 10l5 5 5-5M4 19h16")) Agent aktualisieren</button>
-                <div class="menu-sep"></div>
-                <button type="button" class="menu-item" data-run="rdinstall">@Html.Raw(Ico("M12 3v12M7 10l5 5 5-5M4 19h16")) RustDesk installieren</button>
-                <button type="button" class="menu-item danger" data-run="rdremove">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")) RustDesk deinstallieren</button>
-                <div class="menu-sep"></div>
-                <button type="button" class="menu-item" data-run="restart">@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5")) Neu starten …</button>
-                <button type="button" class="menu-item danger" data-run="shutdown">@Html.Raw(Ico("M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0")) Herunterfahren …</button>
+        @if (Model.Can["edit"]) { <button type="button" class="button secondary" data-network-device="@Model.NetworkDefaults" data-tip="Netzwerkgerät hinzufügen">@Html.Raw(Ico("M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4")) Netzwerkgerät</button> }
+        <details class="menu" data-dev-views>
+            <summary class="button secondary">@Html.Raw(Ico("M6 3h12v18l-6-4-6 4z")) Vorlagen <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
+            <div class="menu-list right" data-dev-views-list></div>
+        </details>
+        <details class="menu" data-dev-more>
+            <summary class="icon-button" aria-label="Weitere Aktionen" data-tip="Spalten und Export">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
+            <div class="menu-list right">
+                <button type="button" class="menu-item" data-dev-columns-open>@Html.Raw(Ico("M4 5h4v14H4zM10 5h4v14h-4zM16 5h4v14h-4z")) Spalten</button>
+                <button type="button" class="menu-item" data-dev-export>@Html.Raw(Ico("M12 4v11M7 10l5 5 5-5M5 20h14")) Export (CSV)</button>
             </div>
         </details>
+    </div>
+    <div class="dev-swap">
+        <div class="dev-chips">
+            <button type="button" class="chip active" data-tile-chip hidden data-tip="Auswahl aus dem Cockpit, Klick hebt sie auf"><span data-tile-name></span> <span data-tile-count></span> ✕</button>
+            <button type="button" class="chip" data-quick="workstation">Nur Workstations <span data-count></span></button>
+            <button type="button" class="chip" data-quick="server">Nur Server <span data-count></span></button>
+            <button type="button" class="chip" data-quick="network" hidden>Nur Netzwerkgeräte <span data-count></span></button>
+            <button type="button" class="chip" data-quick="online">Nur Online <span data-count></span></button>
+            <button type="button" class="chip" data-quick="fault" data-tip="Server, die ohne Ankündigung nicht mehr erreichbar sind">Störung <span data-count></span></button>
+            <button type="button" class="chip" data-quick="warning" hidden>Warnung <span data-count></span></button>
+            <button type="button" class="chip" data-quick="problems" data-tip="Agent veraltet, meldet wiederholt Fehler oder wird entfernt">Agent-Probleme <span data-count></span></button>
+            <button type="button" class="chip" data-quick="maintenance">In Wartung <span data-count></span></button>
+            <button type="button" class="chip" data-quick="updates" data-tip="System- oder Anwendungs-Updates laut letztem Inventar">Updates ausstehend <span data-count></span></button>
+            <button type="button" class="chip" data-quick="offline" hidden>Nur Offline <span data-count></span></button>
+            <button type="button" class="button ghost small" data-dev-reset>@Html.Raw(Ico("M3 5h18l-7 8v6l-4 2v-8zM16 3l5 5M21 3l-5 5")) Filter zurücksetzen</button>
+        </div>
+        <div class="dev-actions" data-dev-picked hidden>
+            <span class="dev-picked" data-dev-picked-count></span>
+            <button type="button" class="button secondary small danger-text" data-bulk="remove">@Html.Raw(Ico("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13")) <span data-n data-label="Entfernen">Entfernen</span></button>
+            <button type="button" class="button secondary small" data-bulk="maintenance">@Html.Raw(Ico("M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z")) <span data-n data-label="In Wartung">In Wartung</span></button>
+            <button type="button" class="button secondary small" data-bulk="tags">@Html.Raw(Ico("M3 12V4h8l10 10-8 8zM7.5 7.5h.01")) <span data-n data-label="Tags vergeben">Tags vergeben</span></button>
+            <button type="button" class="button secondary small" data-bulk="site">@Html.Raw(Ico("M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12zM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z")) <span data-n data-label="Verschieben">Verschieben</span></button>
+            <details class="menu" data-bulk-run>
+                <summary class="button secondary small">@Html.Raw(Ico("M7 4l12 8-12 8z")) <span data-n data-label="Ausführen">Ausführen</span> <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
+                <div class="menu-list left">
+                    <button type="button" class="menu-item" data-run="inventory">@Html.Raw(Ico("M4 6h16M4 12h16M4 18h10")) Inventarisieren</button>
+                    <button type="button" class="menu-item" data-run="scan">@Html.Raw(Ico("M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4")) Auf Schwachstellen scannen</button>
+                    <button type="button" class="menu-item" data-run="message">@Html.Raw(Ico("M4 5h16v11H9l-5 4z")) Nachricht an Benutzer …</button>
+                    <button type="button" class="menu-item" data-run="field">@Html.Raw(Ico("M4 6h16v5H4zM4 15h10v4H4z")) Eigenes Feld setzen …</button>
+                    <div class="menu-sep"></div>
+                    <button type="button" class="menu-item" data-run="agentupdate">@Html.Raw(Ico("M12 3v12M7 10l5 5 5-5M4 19h16")) Agent aktualisieren</button>
+                    <div class="menu-sep"></div>
+                    <button type="button" class="menu-item" data-run="rdinstall">@Html.Raw(Ico("M12 3v12M7 10l5 5 5-5M4 19h16")) RustDesk installieren</button>
+                    <button type="button" class="menu-item danger" data-run="rdremove">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")) RustDesk deinstallieren</button>
+                    <div class="menu-sep"></div>
+                    <button type="button" class="menu-item" data-run="restart">@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5")) Neu starten …</button>
+                    <button type="button" class="menu-item danger" data-run="shutdown">@Html.Raw(Ico("M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0")) Herunterfahren …</button>
+                </div>
+            </details>
+            <button type="button" class="button ghost small" data-dev-unpick>Auswahl aufheben</button>
+        </div>
     </div>
 </section>
 
@@ -131,8 +128,8 @@
     </div>
 </section>
 <script type="application/json" id="devices-data">@Html.Raw(json)</script>
-<script type="application/json" id="devices-columns">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(new { layout = Model.Columns, custom = Model.CustomColumns }, System.Text.Json.JsonSerializerOptions.Web))</script>
-<script type="application/json" id="devices-views">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Views, System.Text.Json.JsonSerializerOptions.Web))</script>
+<script type="application/json" id="devices-columns">@Html.Raw(Texts.Json(new { layout = Model.Columns, custom = Model.CustomColumns }))</script>
+<script type="application/json" id="devices-views">@Html.Raw(Texts.Json(Model.Views))</script>
 
 <dialog class="modal" id="bulk-maint-dialog" aria-labelledby="bulk-maint-title">
     <form method="dialog" class="modal-body" data-bulk-form="maintenance">

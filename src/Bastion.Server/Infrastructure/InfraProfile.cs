@@ -33,7 +33,7 @@ public static class InfraProfile
             if (Change(DeviceViews.Parse(user.InfraViewsJson), s.Key, req) is not { } next) return Results.BadRequest();
             user.InfraViewsJson = DeviceViews.Serialize(next);
             await db.SaveChangesAsync(ct);
-            return Results.Json(Of(next, s.Key), JsonSerializerOptions.Web);
+            return Results.Json(Of(next, s.Key), Texts.Web);
         }).RequireAuthorization();
 
         ColumnLayouts.Map(app, "/api/me/hardware-columns", (u, json) => u.HardwareColumnsJson = json);

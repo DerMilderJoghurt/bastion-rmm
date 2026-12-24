@@ -17,7 +17,9 @@
     let current = '', editing = null, users = [], user = '', wanted = '', turn = 0;
     const F = { name: form.elements.namedItem('name'), type: form.elements.namedItem('type'), data: form.elements.namedItem('data') };
 
-    const setState = (text, kind) => { stateEl.textContent = text; stateEl.className = 'status' + (kind ? ' ' + kind : ''); };
+    /** Nur diesen einen Text schreibt der Agent, alles andere sind Daten. */
+    const shownValue = v => v.display === '(Wert nicht festgelegt)' ? bastionSay(v.display) : v.display;
+    const setState = (text, kind) => { stateEl.textContent = bastionSay(text); stateEl.className = 'status' + (kind ? ' ' + kind : ''); };
     const isHkcu = p => /^(HKEY_CURRENT_USER|HKCU)(\\|$)/i.test(p);
     const userName = sid => users.find(u => u.sid === sid)?.name;
     const ofUser = () => isHkcu(current) && user ? ` von ${userName(user) || user}` : '';
@@ -149,10 +151,10 @@
         rows.replaceChildren(...data.values.map(v => {
             const tr = document.createElement('tr');
             const name = Object.assign(document.createElement('td'), { className: 'mono', textContent: v.name || '(Standard)' });
-            const icon = v.type === 'REG_SZ' || v.type === 'REG_EXPAND_SZ' || v.type === 'REG_MULTI_SZ' ? 'ab' : '01';
-            name.prepend(Object.assign(document.createElement('span'), { className: 'reg-icon ' + (icon === 'ab' ? 'str' : 'bin'), textContent: icon }));
+            const icon = v.type === 'REG_SZ' || v.type === 'REG_EXPAND_SZ' || v.type === 'REG_MULTI_SZ' ? 'Ab' : '01';
+            name.prepend(Object.assign(document.createElement('span'), { className: 'reg-icon ' + (icon === 'Ab' ? 'str' : 'bin'), textContent: icon }));
             const type = Object.assign(document.createElement('td'), { textContent: v.type });
-            const shown = Object.assign(document.createElement('td'), { className: 'mono reg-data', textContent: v.display, title: v.display });
+            const shown = Object.assign(document.createElement('td'), { className: 'mono reg-data', textContent: shownValue(v), title: shownValue(v) });
             const actions = document.createElement('td');
             actions.className = 'files-actions';
             if (canEdit) {

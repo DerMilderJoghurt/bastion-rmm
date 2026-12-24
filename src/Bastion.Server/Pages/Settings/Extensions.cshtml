@@ -131,7 +131,7 @@
             <tbody>
                 @foreach (var d in rows)
                 {
-                    <tr><td class="host"><a href="/devices/@d.Id"><strong>@d.Name</strong></a></td><td>@(d.Customer ?? "Nicht zugeordnet")</td>
+                    <tr><td class="host"><a href="/devices/@d.Id"><strong>@Data(d.Name)</strong></a></td><td>@(d.Customer ?? "Nicht zugeordnet")</td>
                         <td class="@(char.IsDigit(d.Extension[0]) ? "mono" : "muted")">@d.Extension</td><td class="mono">@(d.Tool ?? "—")</td>
                         <td><span class="badge @d.Style">@d.State</span>@if (d.Hint is not null) { <span class="inf-below">@d.Hint</span> }</td></tr>
                 }

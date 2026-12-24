@@ -129,7 +129,7 @@ func tray(open bool) int {
 	t.menu = trayMenu(nil)
 	t.panel = newLinuxPanel(t.watcher, open, t.redraw)
 	if t.panel != nil {
-		t.panel.tell = func(title, text string) { t.tell(title, text, "Agent-Fenster öffnen") }
+		t.panel.tell = func(title, text string) { t.tell(title, text, tr("Agent-Fenster öffnen")) }
 	}
 	if t.export() != nil {
 		return 1
@@ -288,7 +288,7 @@ func (t *linuxTray) setIcon(icon image.Image) {
 
 func (t *linuxTray) present(list []OpenVPN, menu []MenuItem, title, text string) {
 	if len(list) > 0 && !t.offered() {
-		menu = append(menu, MenuItem{}, MenuItem{ID: menuShow, Label: "Verbindungen anzeigen"})
+		menu = append(menu, MenuItem{}, MenuItem{ID: menuShow, Label: tr("Verbindungen anzeigen")})
 	}
 	tip := toolTip{Title: title, Text: text}
 	t.mu.Lock()
@@ -311,7 +311,7 @@ func (t *linuxTray) present(list []OpenVPN, menu []MenuItem, title, text string)
 }
 
 func (t *linuxTray) notify(s OpenVPN) {
-	t.tell("VPN verbunden", connectedText(s), "Verbindungen anzeigen")
+	t.tell(tr("VPN verbunden"), connectedText(s), tr("Verbindungen anzeigen"))
 }
 
 func (t *linuxTray) tell(title, text, button string) {

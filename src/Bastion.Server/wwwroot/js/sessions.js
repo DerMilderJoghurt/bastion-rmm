@@ -13,7 +13,7 @@
         const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86400000);
         return days < 1 || minutes < 360 ? `seit ${Math.floor(minutes / 60)} h` : days < 2 ? 'seit gestern' : `seit ${days} Tagen`;
     }
-    const full = value => value ? ` seit ${new Date(value).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}` : '';
+    const full = value => value ? ` seit ${new Date(value).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' })}` : '';
     const line = (kind, at) => [Labels[kind], since(at)].filter(Boolean).join(', ');
     const text = s => s?.kind ? line(s.kind, s.since) : '–';
     const names = s => !s ? '–' : s.users.length ? s.users[0].user + (s.users.length > 1 ? ` +${s.users.length - 1}` : '') : s.last ? `zuletzt: ${s.last}` : '–';

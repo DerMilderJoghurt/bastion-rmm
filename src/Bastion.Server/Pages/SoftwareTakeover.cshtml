@@ -47,6 +47,6 @@ else
     </div>
 </dialog>
 @Html.AntiForgeryToken()
-<script type="application/json" id="take-data">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Data, System.Text.Json.JsonSerializerOptions.Web))</script>
+<script type="application/json" id="take-data">@Html.Raw(Texts.Json(Model.Data))</script>
 <script src="~/js/takeover.js" asp-append-version="true"></script>
 }

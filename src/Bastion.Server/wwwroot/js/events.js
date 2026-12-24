@@ -14,8 +14,8 @@
     // Beim Umzug in einen Tab steht das Protokoll hinter dem #.
     let log = decodeURIComponent(location.hash.slice(1)) || 'System', entries = [], before = 0, loading = false;
 
-    const setState = (text, kind) => { stateEl.textContent = text; stateEl.className = 'status' + (kind ? ' ' + kind : ''); };
-    const fmt = s => s ? new Date(s).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'medium' }) : '';
+    const setState = (text, kind) => { stateEl.textContent = bastionSay(text); stateEl.className = 'status' + (kind ? ' ' + kind : ''); };
+    const fmt = s => s ? new Date(s).toLocaleString(bastionLang.words, { dateStyle: 'medium', timeStyle: 'medium' }) : '';
     const levelClass = l => l === 1 || l === 2 ? 'bad' : l === 3 ? 'warn' : 'info';
     const levelIcon = l => l === 1 || l === 2
         ? '<circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6M9 9l6 6"/>'
@@ -45,7 +45,7 @@
                 b.title = l.name;
                 b.innerHTML = '<span class="tool-log-name"></span><small class="muted"></small>';
                 b.firstChild.textContent = label(l.name);
-                b.lastChild.textContent = l.records != null ? l.records.toLocaleString('de-DE') : '';
+                b.lastChild.textContent = l.records != null ? l.records.toLocaleString(bastionLang.numbers) : '';
                 b.addEventListener('click', () => {
                     log = l.name;
                     box.querySelectorAll('.menu-item.active').forEach(x => x.classList.remove('active'));
@@ -86,7 +86,7 @@
             if (page.entries.length) before = page.entries[page.entries.length - 1].recordId;
             render(page.entries);
             more.hidden = !page.more;
-            setState(`${entries.length.toLocaleString('de-DE')} Ereignisse`, 'online');
+            setState(`${entries.length.toLocaleString(bastionLang.numbers)} Ereignisse`, 'online');
         } catch (e) {
             setState(e.message, 'offline');
         } finally {

@@ -9,8 +9,8 @@
     const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k != null && k !== false)); return e; };
     const button = (text, cls, click) => { const b = el('button', 'button ' + cls, text); b.type = 'button'; b.addEventListener('click', e => { e.stopPropagation(); click(b); }); return b; };
     const option = (value, text) => new Option(text, value);
-    const many = (n, one, more) => `${n.toLocaleString('de-DE')} ${n === 1 ? one : more}`;
-    const stamp = d => d ? new Date(d).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'noch nie';
+    const many = (n, one, more) => `${n.toLocaleString(bastionLang.dates)} ${n === 1 ? one : more}`;
+    const stamp = d => d ? new Date(d).toLocaleString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'noch nie';
     const failed = e => window.bastionToast(e instanceof TypeError ? 'Der Server ist nicht erreichbar.' : e.message, 'error');
     const Admins = 'S-1-5-32-544', Users = 'S-1-5-32-545';
     const Sources = { local: 'Lokales Konto', domain: 'Domäne', entra: 'Entra', system: 'Windows', unknown: 'Unbekannt' };
@@ -65,7 +65,7 @@
         return [tr, more];
     }
     const cell = (value, ...kids) => { const td = el('td', null, ...kids); td.dataset.filter = value; return td; };
-    const count = n => el('span', 'count-badge inf-count', n.toLocaleString('de-DE'));
+    const count = n => el('span', 'count-badge inf-count', n.toLocaleString(bastionLang.numbers));
     const drifted = n => n ? el('span', 'badge warn', many(n, 'Abweichung', 'Abweichungen')) : el('span', 'muted', '–');
     /** Mitglieder mit „Entfernen“ und „Hinzufügen“, d = { id, name, platform, online } */
     function memberEditor(g, d, changed) {
@@ -171,9 +171,9 @@
     function groupView(id, changed) {
         const open = new Set(), show = { empty: false, drift: false }, info = el('p', 'muted fine lg-info'), holder = el('div'), views = el('span', 'lg-toggles');
         let d = null, list = null, timer = 0, gone = false;
-        const toggle = (text, key) => { const i = el('input'); i.type = 'checkbox'; i.checked = show[key]; i.addEventListener('change', () => { show[key] = i.checked; draw(); }); return el('label', 'check', i, text); };
-        const onlyDrift = toggle('Nur Abweichungen', 'drift');
-        views.append(toggle('Leere ausblenden', 'empty'), onlyDrift);
+        const choice = (text, key) => { const i = el('input'); i.type = 'checkbox'; i.checked = show[key]; i.addEventListener('change', () => { show[key] = i.checked; draw(); }); return el('label', 'check', i, text); };
+        const onlyDrift = choice('Nur Abweichungen', 'drift');
+        views.append(choice('Leere ausblenden', 'empty'), onlyDrift);
         const check = button('Jetzt prüfen', 'secondary small', async b => { b.disabled = true; try { const r = await call('Check', { device: id }, true); window.bastionToast(r.message, r.ok ? 'ok' : 'warn'); } catch (e) { failed(e); } load(); });
         const rule = button('Regel …', 'secondary small', () => rules('device:' + id, d.name));
         const create = button('Neue Gruppe …', 'small', () => editGroup(null, { id, name: d.name, platform: d.platform, online: d.online && !d.old }, load));
@@ -346,7 +346,7 @@
         const { d, content, ok, cancel } = dialog('Das ändert sich auf den Geräten', 'wide vuln-wide');
         const remove = rows.reduce((n, r) => n + r.remove.length, 0), added = rows.reduce((n, r) => n + r.add.length, 0), open = rows.filter(r => r.note).length;
         const lines = list => list.length ? list.map(x => el('div', null, x)) : [el('span', 'muted', '–')];
-        content.append(el('p', null, rows.length ? `Bastion entfernt ${many(remove, 'Mitglied', 'Mitglieder')} und nimmt ${added.toLocaleString('de-DE')} auf. Die Änderungen beginnen gleich nach dem Speichern, bei Geräten, die offline sind, sobald sie sich melden.` : 'Auf den Geräten ist schon alles so, wie es die Regel vorsieht. Bastion ändert jetzt nichts und gleicht künftige Abweichungen an.'));
+        content.append(el('p', null, rows.length ? `Bastion entfernt ${many(remove, 'Mitglied', 'Mitglieder')} und nimmt ${added.toLocaleString(bastionLang.numbers)} auf. Die Änderungen beginnen gleich nach dem Speichern, bei Geräten, die offline sind, sobald sie sich melden.` : 'Auf den Geräten ist schon alles so, wie es die Regel vorsieht. Bastion ändert jetzt nichts und gleicht künftige Abweichungen an.'));
         if (open) content.append(el('div', 'notice', `Von ${many(open, 'Gerät', 'Geräten')} kennt Bastion den Stand noch nicht. Dort gilt dieselbe Regel, wer entfernt wird, steht danach im Activity Feed.`));
         if (rows.length) content.append(table('local-groups-preview', ['Gerät', 'Kunde', 'Wird entfernt', 'Wird aufgenommen', 'Bleibt trotzdem'], rows, r => el('tr', null, el('td', null, r.name, r.note && el('span', 'inf-below', r.note)), el('td', null, r.customer || 'Nicht zugeordnet'), el('td', 'lg-out', ...lines(r.remove)), el('td', null, ...lines(r.add)), el('td', null, ...lines(r.stay.map(s => s + ' (letzter Administrator)')))), '').box);
         cancel.textContent = 'Zurück';

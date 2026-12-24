@@ -43,7 +43,7 @@
             if (!count || shown()) return null;
             const b = document.createElement('button');
             b.type = 'button'; b.className = 'files-hidden-note';
-            b.textContent = `${count.toLocaleString('de-DE')} ${count === 1 ? one : many} ausgeblendet – anzeigen`;
+            b.textContent = `${count.toLocaleString(bastionLang.numbers)} ${count === 1 ? one : many} ausgeblendet – anzeigen`;
             b.addEventListener('click', e => { e.stopPropagation(); set(true); });
             return b;
         },

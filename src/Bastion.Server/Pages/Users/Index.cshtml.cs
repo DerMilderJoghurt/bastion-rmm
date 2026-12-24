@@ -34,7 +34,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAdmin
     public async Task<IActionResult> OnGetRowsAsync(CancellationToken ct)
     {
         await LoadAsync(ct);
-        return new JsonResult(Users, JsonSerializerOptions.Web);
+        return new JsonResult(Users, Texts.Web);
     }
 
     public async Task<IActionResult> OnPostCreateAsync(string? username, string? displayName, string? email, string? password,

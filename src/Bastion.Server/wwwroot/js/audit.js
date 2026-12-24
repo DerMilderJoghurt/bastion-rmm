@@ -122,10 +122,10 @@
         const facts = [['Akteur', `${text('actor')} (${cell('actor').dataset.kind})`, at('users', more.userId)], ['IP-Adresse', text('ip')], [kind, target.firstElementChild.textContent, link]];
         if (target.dataset.type !== 'customer') facts.push(['Kunde', target.dataset.customer, at('customers', more.customerId)]);
         facts.push(['Bereich', text('context'), context?.getAttribute('href')], ['Dauer', more.length]);
-        const details = text('details');
+        const LengthOnly = 'Dauer ', details = text('details');
         window.bastionEntry({
             title: tr.querySelector('.act').textContent, time: text('time'), badges: [tr.querySelector('.sev'), tr.querySelector('.audit-badge')].map(b => b.cloneNode(true)), facts, changes: more.changes,
-            details: /^Dauer /.test(details) ? '' : details, error: text('error'), closed,
+            details: details.startsWith(LengthOnly) ? '' : details, error: text('error'), closed,
             links: [more.deviceId && { href: `/devices/${more.deviceId}?tab=changes`, text: 'Alles zu diesem Gerät' }, link && !more.deviceId && { href: link, text: kind + ' öffnen' }],
         });
     }

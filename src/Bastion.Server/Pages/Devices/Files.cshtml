@@ -8,7 +8,7 @@
 <div class="files" data-files data-session="@Model.SessionId.ToString("N")" data-read-only="@(Model.ReadOnly ? "1" : "0")" data-windows="@(Model.Windows ? "1" : "0")" data-storage="@(Model.Storage ? "1" : "0")" data-device="@Model.Device.Id" data-account="@Model.Account">
     <div class="remote-bar">
         @Html.AntiForgeryToken()
-        <strong class="remote-host">@Model.Device.Hostname</strong>
+        <strong class="remote-host">@Data(Model.Device.Hostname)</strong>
         <span class="status" data-files-state>Verbinde …</span>
         @if (Model.Account is not null)
         {

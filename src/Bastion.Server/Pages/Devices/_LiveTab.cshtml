@@ -1,4 +1,5 @@
 @model Bastion.Server.Pages.Devices.DetailsModel
+@inherits TextView<TModel>
 @{
     var d = Model.Device;
     var processes = Model.Tab == "processes";
@@ -29,7 +30,7 @@
                 <table class="devices live-table" data-cols="processes">
                     <thead><tr>
                         <th data-sort="name">Name</th><th data-sort="pid" class="num">PID</th><th data-sort="cpu" class="num">CPU</th>
-                        <th data-sort="memory" class="num">Speicher</th><th data-sort="user">Benutzer</th><th></th>
+                        <th data-sort="memory" data-col="speicher" class="num">Speicher</th><th data-sort="user">Benutzer</th><th></th>
                     </tr></thead>
                     <tbody data-live-rows></tbody>
                 </table>

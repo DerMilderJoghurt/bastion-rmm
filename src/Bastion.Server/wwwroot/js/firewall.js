@@ -119,7 +119,7 @@
         $('title').textContent = `Regeln (${list.length === all ? all : `${list.length} von ${all}`})`;
         root.querySelectorAll('th[data-sort]').forEach(th => { th.dataset.dir = th.dataset.sort === sort.key ? (sort.dir > 0 ? 'asc' : 'desc') : ''; });
         const text = v => v === true ? '0' : v === false ? '1' : String(v ?? '');
-        const compare = new Intl.Collator('de', { numeric: true, sensitivity: 'base' }).compare;
+        const compare = new Intl.Collator(bastionLang.numbers, { numeric: true, sensitivity: 'base' }).compare;
         list.sort((a, b) => compare(text(a[sort.key]), text(b[sort.key])) * sort.dir || compare(a.name, b.name));
         $('rows').replaceChildren(...list.map(ruleRow));
         if (!list.length) {

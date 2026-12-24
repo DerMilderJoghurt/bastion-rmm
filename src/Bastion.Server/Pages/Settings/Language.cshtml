@@ -1,0 +1,52 @@
+@page "/settings/language"
+@model Bastion.Server.Pages.Settings.LanguageModel
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Sprache";
+    Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
+}
+@if (Model.Message is not null) { <div class="notice info" data-toast="@(Model.Problem ? "warn" : "ok")">@Model.Message</div> }
+<div class="page-head"><div><h1>Sprache</h1><p class="summary">Gilt für alle, die unter „Mein Konto“ nichts anderes gewählt haben. Das Agent-Fenster auf den Geräten richtet sich nach der Sprache des Geräts.</p></div></div>
+
+<section class="card block">
+    <h2 class="block-title">Vorgabe</h2>
+    <form method="post" class="limit-form" data-draft="sprache">
+        <label class="limit-row"><span><strong>Sprache der Weboberfläche</strong><span class="muted fine">Auch für die Anmeldeseite. „Wie im Browser“ nimmt die Sprache, die dort eingestellt ist.</span></span>
+            <select name="language" class="select"><option value="auto" selected="@(Model.Store.Default == LanguageStore.Browser)">Wie im Browser</option>@foreach (var l in Model.Store.All) { <option value="@l.Code" selected="@(Model.Store.Default == l.Code)">@Data(l.Name)</option> }</select></label>
+        <label class="limit-row"><span><strong>Datum und Uhrzeit</strong><span class="muted fine">So sieht es aus: <strong data-date-preview class="inline"></strong></span></span>
+            <select name="dates" class="select" data-date-style><option value="" data-locale="">Passend zur Sprache</option>@foreach (var d in DateStyle.All) { <option value="@d.Key" data-locale="@d.Locale" selected="@(Model.Store.DefaultDates == d.Key)">@Data(d.Example)</option> }</select></label>
+        <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
+    </form>
+</section>
+
+<section class="card">
+    <div class="card-head"><div><h2>Sprachdateien</h2><p class="muted fine">Eine JSON-Datei je Sprache: links der deutsche Text, rechts die Übersetzung. Was fehlt, bleibt deutsch. Zahlen in geschweiften Klammern wie {0} stehen für eingesetzte Werte und müssen drinbleiben.</p></div>
+        <div class="head-actions"><a class="button secondary" href="/settings/language?handler=File" download>@Ico("M12 4v12M7 11l5 5 5-5M5 20h14")Leere Vorlage</a>
+            <form method="post" asp-page-handler="Upload" enctype="multipart/form-data" class="inline-form" data-no-draft data-language-upload><input type="file" name="file" accept=".json,application/json" hidden /><button type="button" class="button">@Ico("M12 16V4M7 9l5-5 5 5M5 20h14")Datei hochladen</button></form></div></div>
+    <div class="table-scroll"><table class="devices" data-cols="languages"><thead><tr><th>Sprache</th><th>Kennung</th><th>Herkunft</th><th>Übersetzt</th><th>Hochgeladen</th><th data-filter="off" class="live-actions"></th></tr></thead><tbody>
+        @foreach (var s in Model.States)
+        {
+            var l = s.Language;
+            var total = LanguageStore.Known.Count;
+            <tr>
+                <td class="host"><strong>@Data(l.Name)</strong></td><td class="mono">@Data(l.Code)</td>
+                <td>@(l.IsGerman ? "Fest eingebaut" : s.BuiltIn && s.Own == 0 ? "Mitgeliefert" : s.BuiltIn ? $"Mitgeliefert, {Numbers.De(s.Own)} eigene Texte" : "Hochgeladen")</td>
+                <td data-sort="@(total - s.Missing.Count)">@if (s.Missing.Count == 0) { <span class="badge ok">Vollständig</span> } else { <button type="button" class="badge warn" data-language-missing="@l.Code">@Numbers.Here(s.Missing.Count) Texte fehlen</button> <span class="muted fine">@(100 * (total - s.Missing.Count) / total) %</span> }</td>
+                <td class="nowrap">@if (s.Uploaded is { } at) { @at.ToLocalTime().ToString("dd.MM.yyyy, HH:mm") <span class="muted fine">@Data(s.By)</span> } else { <span class="muted">—</span> }</td>
+                <td class="live-actions">
+                    @if (!l.IsGerman) { <a class="icon-button" href="/settings/language?handler=File&code=@l.Code" download aria-label="Datei herunterladen" data-tip="Datei herunterladen">@Ico("M12 4v12M7 11l5 5 5-5M5 20h14")</a> }
+                    @if (s.Uploaded is not null) { <form method="post" asp-page-handler="Delete" class="inline-form" data-no-draft data-ask="@(s.BuiltIn ? "Eigene Texte löschen? Danach gelten wieder die mitgelieferten." : $"„{l.Name}“ löschen? Wer diese Sprache gewählt hat, bekommt danach die Vorgabe.")"><input type="hidden" name="code" value="@l.Code" /><button type="submit" class="icon-button danger" aria-label="Löschen" data-tip="Löschen">@Ico("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13")</button></form> }
+                </td>
+            </tr>
+        }
+    </tbody></table></div>
+</section>
+@foreach (var s in Model.States.Where(s => s.Missing.Count > 0))
+{
+    <dialog class="modal" data-language-list="@s.Language.Code" aria-label="Fehlende Texte"><div class="modal-body">
+        <div class="modal-head"><div><h2>Fehlende Texte</h2><p class="muted fine">Diese Texte bleiben deutsch. In der heruntergeladenen Datei stehen sie mit leerem Wert.</p></div><button type="button" class="icon-button" data-close aria-label="Schließen">@Ico("M6 6l12 12M18 6L6 18")</button></div>
+        <ul class="language-missing">@foreach (var t in s.Missing.Take(500)) { <li>@Data(t)</li> }</ul>
+        @if (s.Missing.Count > 500) { <p class="muted fine">Das sind die ersten 500 von @Numbers.Here(s.Missing.Count).</p> }
+    </div></dialog>
+}
+<script src="~/js/language-settings.js" asp-append-version="true"></script>

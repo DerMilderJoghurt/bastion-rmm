@@ -23,7 +23,7 @@
         @if (Model.CustomerId is null)
         {
             <label class="dev-field">Kunde
-                <select class="select" data-v-customer><option value="">Alle Kunden</option>@foreach (var (id, name) in Model.Customers) { <option value="@id">@name</option> }</select></label>
+                <select class="select" data-v-customer><option value="">Alle Kunden</option>@foreach (var (id, name) in Model.Customers) { <option value="@id">@Data(name)</option> }</select></label>
         }
         <div class="dev-field">Tags (mind. einer)
             <details class="menu vuln-tags" data-v-tags><summary class="select">Beliebig</summary>

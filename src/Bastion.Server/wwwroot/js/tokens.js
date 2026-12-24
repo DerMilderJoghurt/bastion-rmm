@@ -144,7 +144,7 @@
         d('[data-token-cancel]').textContent = 'Fertig';
         d('[data-new-value]').textContent = r.token;
         d('[data-new-server]').textContent = r.server;
-        d('[data-new-expires]').textContent = r.expires ? `· gültig bis ${new Date(r.expires).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}` : '· unbegrenzt gültig';
+        d('[data-new-expires]').textContent = r.expires ? `· gültig bis ${new Date(r.expires).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' })}` : '· unbegrenzt gültig';
         d('[data-new-commands]').replaceChildren(...r.commands.map(c => {
             const row = d('[data-new-server]').parentElement.cloneNode(true);
             row.querySelector('span').textContent = c.name;

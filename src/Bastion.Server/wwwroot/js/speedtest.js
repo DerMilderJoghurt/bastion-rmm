@@ -10,7 +10,7 @@
     const Key = 'bastion.speedtest.target';
     const mode = v => !v ? '' : v === 1 ? 'Einzeln' : 'Mehrfach';
     let state = null, timer = 0, starting = false, stopping = false;
-    const number = (v, digits) => v.toLocaleString('de-DE', { maximumFractionDigits: digits });
+    const number = (v, digits) => v.toLocaleString(bastionLang.numbers, { maximumFractionDigits: digits });
     const rate = v => !v ? '–' : v >= 1e9 ? `${number(v / 1e9, 2)} Gbit/s` : v >= 1e7 ? `${number(v / 1e6, 0)} Mbit/s` : `${number(v / 1e6, 1)} Mbit/s`;
     const bytes = v => v >= 1e9 ? `${number(v / 1e9, 2)} GB` : v >= 1e7 ? `${number(v / 1e6, 0)} MB` : `${number(v / 1e6, 1)} MB`;
     const latency = v => v == null ? '–' : `${number(v, v < 10 ? 1 : 0)} ms`;
@@ -71,7 +71,7 @@
         }));
         usage();
     }
-    const when = v => new Date(v).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
+    const when = v => new Date(v).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' });
 
     async function post(handler, values) {
         try {

@@ -107,7 +107,7 @@
             const sorted = [...rows].sort((a, b) => {
                 const x = a.dataset[key] ?? '', y = b.dataset[key] ?? '';
                 if (!x !== !y) return x ? -1 : 1;
-                return x.localeCompare(y, 'de', { numeric: true, sensitivity: 'base' }) * dir;
+                return x.localeCompare(y, bastionLang.numbers, { numeric: true, sensitivity: 'base' }) * dir;
             });
             const page = new Set(foot.slice(sorted.filter(r => hits.has(r))));
             for (const r of sorted) {

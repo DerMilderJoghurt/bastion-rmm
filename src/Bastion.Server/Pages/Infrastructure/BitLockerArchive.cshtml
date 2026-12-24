@@ -21,7 +21,7 @@
                 {
                     <tr data-id="@r.Id">
                         <td class="sel"></td>
-                        <td data-filter="@r.Hostname"><span class="sw-name">@r.Hostname</span>@if (!string.IsNullOrWhiteSpace(r.Serial)) { <span class="inf-below">Seriennummer @r.Serial</span> }</td>
+                        <td data-filter="@r.Hostname"><span class="sw-name">@Data(r.Hostname)</span>@if (!string.IsNullOrWhiteSpace(r.Serial)) { <span class="inf-below">Seriennummer @r.Serial</span> }</td>
                         <td data-filter="@(r.Customer ?? "Nicht zugeordnet")">@if (r.Customer is null) { <span class="unassigned">nicht zugeordnet</span> } else { @r.Customer <span class="inf-below">@r.Site</span> }</td>
                         <td data-filter="@r.Drive">@r.Drive @if (!r.Current) { <span class="badge">Früherer Schlüssel</span> } @if (!string.IsNullOrWhiteSpace(r.Label)) { <span class="inf-below">@r.Label</span> }</td>
                         <td data-filter="@r.KeyId" data-value="@r.KeyId"><span class="mono fine">@r.KeyId</span><div class="inf-secret"><span class="mono fine" data-secret>••••••-••••••</span>

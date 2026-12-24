@@ -24,13 +24,13 @@
         return r.json();
     }
     const day = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); };
-    const clock = at => new Date(at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    const clock = at => new Date(at).toLocaleTimeString(bastionLang.dates, { hour: '2-digit', minute: '2-digit' });
     function dayName(at) {
         const diff = Math.round((day(Date.now()) - day(at)) / 86400000);
-        return diff === 0 ? 'Heute' : diff === 1 ? 'Gestern' : new Date(at).toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
+        return diff === 0 ? 'Heute' : diff === 1 ? 'Gestern' : new Date(at).toLocaleDateString(bastionLang.words, { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
     }
-    const short = at => day(at) === day(Date.now()) ? clock(at) : new Date(at).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
-    const sizeText = n => n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB`;
+    const short = at => day(at) === day(Date.now()) ? clock(at) : new Date(at).toLocaleDateString(bastionLang.dates, { day: '2-digit', month: '2-digit' });
+    const sizeText = n => n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toLocaleString(bastionLang.numbers, { maximumFractionDigits: 1 })} MB`;
     /** Schickt eine Datei als Inhalt der Anfrage. fetch kennt keinen Fortschritt beim Hochladen. */
     const upload = (query, file, progress) => new Promise((ok, fail) => {
         const r = new XMLHttpRequest();

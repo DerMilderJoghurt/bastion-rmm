@@ -1,0 +1,4 @@
+@* Schreibweise von Zahlen und Zeiten für alle Skripte, dazu bastionSay für Texte, die erst im Browser ankommen (ab 0.73.0). Steht vor jedem anderen Skript. *@
+@{ var speech = Texts.Current; }
+<script>window.bastionLang = { code: '@speech.Language.Code', numbers: '@speech.Language.Locale', comma: '@speech.Language.Comma', words: '@speech.Language.Locale', dates: '@speech.Dates.Locale' };</script>
+<script src="~/js/language.js" asp-append-version="true"></script>

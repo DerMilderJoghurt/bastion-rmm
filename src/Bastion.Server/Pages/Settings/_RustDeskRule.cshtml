@@ -1,4 +1,5 @@
 @model Bastion.Server.RustDesk.RustDeskRule
+@inherits TextView<TModel>
 @{ var same = ViewData["SameAsRemote"] is true; }
 <label class="ui-switch"><span><strong>RustDesk benutzen</strong><span class="muted fine">Das Einschalten installiert noch nichts. RustDesk kommt erst auf ein Gerät, wenn du es dort im Menü „…“ installierst, oder für mehrere über „Ausführen“ in der Geräteliste. Beim Ausschalten wird es überall entfernt, wo Bastion es installiert hat.</span></span>
     <span class="asg-switch"><input type="checkbox" role="switch" name="enabled" value="true" checked="@Model.Enabled" data-rd-enabled /><span class="asg-switch-track"></span></span></label>

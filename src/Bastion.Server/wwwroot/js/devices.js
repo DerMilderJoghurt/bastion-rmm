@@ -20,11 +20,14 @@
     function save() { if (tile) return; try { localStorage.setItem(StateKey, JSON.stringify({ ...state, page: 1 })); } catch { } }
 
     const S = window.bastionSessions;
+    // Hinter der Zahl der Geräte kann die Seite einen Zusatz mitgeben.
+    const summaryNote = $('[data-dev-summary]').textContent.trim().split(' · ').slice(1).join(' · ');
+    const Yes = 'Ja';
     const statusOf = r => r.removing ? 'Wird entfernt' : r.maintenance ? 'Wartung' : r.state?.levelLabel ? `Offline (${r.state.levelLabel})` : r.state?.label ?? (r.online ? 'Online' : 'Offline');
     const text = {
         name: r => r.name, customer: r => r.customer || 'Nicht zugeordnet', site: r => r.site || '–', user: r => S.names(r.session), session: r => S.text(r.session),
         class: r => r.class || '–', status: statusOf, os: r => r.os || '–', ip: r => r.ip || r.publicIp || '–', agent: r => r.agent || '–', updates: r => r.updates == null ? '–' : String(r.updates),
-        seen: r => r.seen ? new Date(r.seen).toLocaleString('de-DE') : 'nie',
+        seen: r => r.seen ? new Date(r.seen).toLocaleString(bastionLang.dates) : 'nie',
     };
     const sortKey = {
         status: r => (r.online ? 0 : 1) + (r.removing ? 3 : 0),
@@ -56,8 +59,8 @@
     const layout = colData.layout || {};
     let columns = (layout.columns || DefaultCols).filter(k => Cols.has(k));
     if (!columns.length) columns = [...DefaultCols];
-    const fmtBytes = n => { const g = n / 1073741824; return g >= 1 ? `${g.toFixed(g >= 10 ? 0 : 1).replace('.', ',')} GB` : `${Math.round(n / 1048576)} MB`; };
-    const fmtDate = v => new Date(v).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
+    const fmtBytes = n => { const g = n / 1073741824; return g >= 1 ? `${g.toFixed(g >= 10 ? 0 : 1).replace('.', bastionLang.comma)} GB` : `${Math.round(n / 1048576)} MB`; };
+    const fmtDate = v => new Date(v).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' });
     const uptimeOf = r => r.x?.boot && r.online ? Date.now() - Date.parse(r.x.boot) : null;
     const fmtUptime = ms => { const m = Math.floor(ms / 60000), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60); return d ? `${d} T ${h} Std` : h ? `${h} Std ${m % 60} Min` : `${m % 60} Min`; };
     for (const c of Cols.values()) {
@@ -118,8 +121,8 @@
         return rows.filter(r => matches(r) && colFilter.pass(r)).sort((a, b) => {
             const x = key(a), y = key(b);
             // Unbekanntes steht immer am Ende.
-            if (x === null || y === null) return (x === null) - (y === null) || a.name.localeCompare(b.name, 'de', { sensitivity: 'base' });
-            return (x < y ? -1 : x > y ? 1 : a.name.localeCompare(b.name, 'de', { sensitivity: 'base' })) * state.dir;
+            if (x === null || y === null) return (x === null) - (y === null) || a.name.localeCompare(b.name, bastionLang.numbers, { sensitivity: 'base' });
+            return (x < y ? -1 : x > y ? 1 : a.name.localeCompare(b.name, bastionLang.numbers, { sensitivity: 'base' })) * state.dir;
         });
     }
 
@@ -171,8 +174,7 @@
         for (const id of [...selected]) if (!rows.some(r => r.id === id)) selected.delete(id);
         actions();
         const on = rows.filter(r => r.online).length;
-        const label = $('[data-dev-summary]').textContent.split(' · ').slice(1).join(' · ');
-        $('[data-dev-summary]').textContent = `${on} von ${rows.length} online` + (list.length !== rows.length ? ` · ${list.length} angezeigt` : '') + (label && !label.includes('angezeigt') ? ` · ${label}` : '');
+        $('[data-dev-summary]').textContent = `${on} von ${rows.length} online` + (list.length !== rows.length ? ` · ${list.length} angezeigt` : '') + (summaryNote ? ` · ${summaryNote}` : '');
         try { sessionStorage.setItem('bastion.devices.order', JSON.stringify(list.filter(r => !r.net).map(r => r.id).slice(0, 2000))); } catch { }
     }
     function row(r) {
@@ -187,7 +189,7 @@
         const name = el('td', 'host');
         const a = el('a', 'host-link'); a.href = r.net?.href ?? `/devices/${r.id}`;
         a.append(bastionKind(r.look), r.name); if (r.computer) a.dataset.tip = `Computername: ${r.computer}`; name.append(a);
-        if (r.tags.length) { const tags = el('div', 'dev-tags'); for (const t of r.tags) { const from = r.tagFrom?.[t], b = el('button', from ? 'tag-badge inherited' : 'tag-badge', t); b.type = 'button'; b.dataset.tagName = t; b.dataset.tip = from ? `${from}. Klick filtert danach.` : 'Nach diesem Tag filtern'; b.addEventListener('click', () => { state.tag = t; state.page = 1; save(); render(); }); tags.append(b); } name.append(tags); }
+        if (r.tags.length) { const tags = el('div', 'dev-tags'); for (const t of r.tags) { const from = r.tagFrom?.[t], b = el('button', from ? 'tag-badge inherited' : 'tag-badge', t); b.type = 'button'; b.dataset.tagName = t; b.dataset.tip = from ? `${bastionSay(from)}. Klick filtert danach.` : 'Nach diesem Tag filtern'; b.addEventListener('click', () => { state.tag = t; state.page = 1; save(); render(); }); tags.append(b); } name.append(tags); }
         tr.append(name);
         for (const k of columns) tr.append(cell(k, r));
         return tr;
@@ -219,15 +221,15 @@
             }
             case 'updates': {
                 if (r.updates == null) { const td = el('td', 'muted', '–'); td.dataset.tip = r.net ? 'Ohne Agent' : 'Noch nicht gemeldet'; return td; }
-                const td = el('td'), u = el('a', 'badge mono upd-link' + (r.updates ? ' upd' : ''), r.updates.toLocaleString('de-DE')), system = r.systemUpdates ?? 0;
+                const td = el('td'), u = el('a', 'badge mono upd-link' + (r.updates ? ' upd' : ''), r.updates.toLocaleString(bastionLang.numbers)), system = r.systemUpdates ?? 0;
                 u.href = `/devices/${r.id}?tab=updates`;
                 u.dataset.tip = r.updates ? `${r.updates} Update${r.updates === 1 ? '' : 's'} ausstehend\nSystem: ${system}\nAnwendungen: ${r.updates - system}` : 'Alles aktuell';
                 u.setAttribute('aria-label', `${r.updates} Updates für ${r.name} ansehen`);
                 td.append(u); return td;
             }
             case 'reboot': {
-                const v = text.reboot(r), td = el('td', v === 'Ja' ? '' : 'muted', v === 'Ja' ? null : v);
-                if (v === 'Ja') td.append(el('span', 'badge reboot-badge', 'Ja'));
+                const v = text.reboot(r), yes = v === Yes, td = el('td', yes ? '' : 'muted', yes ? null : v);
+                if (yes) td.append(el('span', 'badge reboot-badge', 'Ja'));
                 if (r.x?.rebootWhy) (td.firstElementChild || td).dataset.tip = r.x.rebootWhy;
                 return td;
             }
@@ -236,7 +238,7 @@
                 const v = text[k] ? text[k](r) : '–';
                 const c = Cols.get(k);
                 const td = el('td', (v === '–' ? 'muted ' : '') + (['serial', 'mac', 'dns', 'custNo'].includes(k) ? 'mono' : k === 'notes' ? 'wrap' : 'nowrap'), v);
-                if (c?.type === 'date' && r.x?.[k]) td.dataset.tip = new Date(r.x[k]).toLocaleString('de-DE');
+                if (c?.type === 'date' && r.x?.[k]) td.dataset.tip = new Date(r.x[k]).toLocaleString(bastionLang.dates);
                 return td;
             }
         }
@@ -250,7 +252,10 @@
     }
     function actions() {
         const n = selected.size;
-        document.querySelectorAll('[data-n]').forEach(s => s.textContent = `${s.dataset.label} (${n})`);
+        // Ohne Auswahl stehen dort die Schnellfilter (ab 0.73.0).
+        $('[data-dev-picked]').hidden = !n;
+        $('.dev-chips').classList.toggle('covered', !!n);
+        $('[data-dev-picked-count]').textContent = `${n} markiert`;
         const map = { remove: 'remove', maintenance: 'maintenance', tags: 'edit', site: 'edit' };
         document.querySelectorAll('[data-bulk]').forEach(b => {
             const allowed = can[map[b.dataset.bulk]];
@@ -298,6 +303,7 @@
         () => { dropTile(); render(); window.bastionToast('Die Geräte zu dieser Kachel konnten nicht geladen werden.', 'error'); });
     let qt = 0;
     $('[data-dev-q]').addEventListener('input', e => { clearTimeout(qt); qt = setTimeout(() => { state.q = e.target.value.trim(); state.page = 1; save(); render(); }, 120); });
+    $('[data-dev-unpick]').addEventListener('click', () => { selected.clear(); render(); });
     $('[data-dev-tag]').addEventListener('change', e => { state.tag = e.target.value; state.page = 1; save(); render(); });
     window.bastionPaging.bindSelect($('[data-dev-per]'), 'devices', () => { state.page = 1; render(); });
     $('[data-sel-all]').addEventListener('change', e => {
@@ -402,7 +408,7 @@
         const list = filtered();
         const q = v => { const t = String(v ?? '').replace(/\r?\n/g, ' '); return /[";]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
         const val = (k, r) => k === 'customer' ? (r.customer || '') : k === 'site' ? (r.site || '') : k === 'ip' ? (r.ip || r.publicIp || '')
-            : k === 'seen' ? (r.seen ? new Date(r.seen).toLocaleString('de-DE') : '') : (text[k]?.(r) ?? '').replace(/^–$/, '');
+            : k === 'seen' ? (r.seen ? new Date(r.seen).toLocaleString(bastionLang.dates) : '') : (text[k]?.(r) ?? '').replace(/^–$/, '');
         const lines = [['Name', ...columns.map(k => Cols.get(k).label)].map(q).join(';')];
         for (const r of list) lines.push([r.name, ...columns.map(k => val(k, r))].map(q).join(';'));
         const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
@@ -454,7 +460,7 @@
         if (!hit.length) return window.bastionAlert(restart ? 'Auf keinem der markierten Geräte läuft ein Agent.' : 'Keines der markierten Geräte ist online und hat einen Agent.', { title: restart ? 'Neu starten' : 'Herunterfahren' });
         form.reset(); form.dataset.bulkForm = op;
         d.querySelector('h2').textContent = d.querySelector('[data-power-go]').textContent = restart ? 'Neu starten' : 'Herunterfahren';
-        d.querySelector('[data-power-lead]').textContent = `${hit.length} ${hit.length === 1 ? 'Gerät wird' : 'Geräte werden'} ${restart ? 'neu gestartet' : 'heruntergefahren'}. Nicht gespeicherte Arbeit angemeldeter Benutzer geht verloren.${restart ? '' : ' Danach sind sie offline, bis jemand sie einschaltet.'}${away ? ` ${away} davon ${away === 1 ? 'ist' : 'sind'} offline und ${away === 1 ? 'startet' : 'starten'} neu, sobald ${away === 1 ? 'es sich meldet' : 'sie sich melden'}.` : ''}${left ? ` ${left} weitere${left === 1 ? 's' : ''} ${left === 1 ? 'ist' : 'sind'} ${restart ? '' : 'offline oder '}ohne Agent und ${left === 1 ? 'bleibt' : 'bleiben'} unberührt.` : ''}`;
+        d.querySelector('[data-power-lead]').textContent = `${hit.length} ${hit.length === 1 ? 'Gerät wird' : 'Geräte werden'} ${restart ? 'neu gestartet' : 'heruntergefahren'}. Nicht gespeicherte Arbeit angemeldeter Benutzer geht verloren.${restart ? '' : ' Danach sind sie offline, bis jemand sie einschaltet.'}${away ? ` ${away} davon ${away === 1 ? 'ist' : 'sind'} offline und ${away === 1 ? 'startet' : 'starten'} neu, sobald ${away === 1 ? 'es sich meldet' : 'sie sich melden'}.` : ''}${left ? ` ${left} ${left === 1 ? 'weiteres' : 'weitere'} ${left === 1 ? 'ist' : 'sind'} ${restart ? '' : 'offline oder '}ohne Agent und ${left === 1 ? 'bleibt' : 'bleiben'} unberührt.` : ''}`;
         d.querySelector('[data-power-list]').replaceChildren(...hit.map(r => el('li', null, [r.name, r.customer].filter(Boolean).join(' · '))));
         d.showModal();
     }

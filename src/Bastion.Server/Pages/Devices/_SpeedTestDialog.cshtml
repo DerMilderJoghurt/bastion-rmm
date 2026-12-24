@@ -1,9 +1,10 @@
 @model Bastion.Server.Pages.Devices.DetailsModel
+@inherits TextView<TModel>
 <dialog class="modal wide st-dialog" id="speedtest-dialog" aria-labelledby="st-title" data-speedtest data-no-dirty data-base="/devices/@Model.Device.Id">
     <form class="modal-body" data-st-form>
         @Html.AntiForgeryToken()
         <div class="modal-head">
-            <h2 id="st-title">Speedtest · @Model.Device.Hostname</h2>
+            <h2 id="st-title">Speedtest · @Data(Model.Device.Hostname)</h2>
             <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
         </div>
         <div class="st-values">
@@ -32,7 +33,7 @@
         <div data-st-history hidden>
             <h3>Bisherige Tests</h3>
             <div class="st-scroll"><table class="devices st-table" data-cols="speedtest">
-                <thead><tr><th>Zeit</th><th>Gegenstelle</th><th>Verbindungen</th><th class="num">Laden</th><th class="num">Senden</th><th class="num">Antwort</th><th class="num">Daten</th><th>Von</th></tr></thead>
+                <thead><tr><th data-col="zeit">Zeit</th><th>Gegenstelle</th><th>Verbindungen</th><th class="num">Laden</th><th class="num">Senden</th><th class="num">Antwort</th><th class="num">Daten</th><th>Von</th></tr></thead>
                 <tbody data-st-rows></tbody>
             </table></div>
         </div>

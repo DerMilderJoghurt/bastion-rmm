@@ -3,7 +3,9 @@
 // opts.items = Zeilen einer Liste unter dem Text, bei allen Arten.
 // Formulare mit data-ask="Frage" fragen vor dem Absenden nach.
 (() => {
-    const Danger = /(löschen|entfernen|widerrufen|deinstallieren|beenden|ausschalten|stoppen|zurücksetzen|überschreiben|deaktivieren|entziehen)\b/i;
+    // Die Wörter stehen auch in der Sprachdatei. Auf Deutsch steht das Verb am Ende der Frage, auf Englisch am Anfang.
+    const Harm = ['löschen', 'entfernen', 'widerrufen', 'deinstallieren', 'beenden', 'ausschalten', 'stoppen', 'zurücksetzen', 'überschreiben', 'deaktivieren', 'entziehen'];
+    const Danger = new RegExp(`(?<!\\p{L})(?:${Harm.join('|')})(?!\\p{L})`, 'iu');
     const Verbs = ['löschen', 'entfernen', 'widerrufen', 'deinstallieren', 'beenden', 'ausschalten', 'stoppen', 'zurücksetzen', 'überschreiben', 'deaktivieren', 'herunterfahren', 'neu starten', 'aktualisieren', 'installieren', 'erzeugen', 'einrichten', 'anhalten', 'speichern', 'wiederherstellen'];
     const queue = [];
     let busy = false;
@@ -16,7 +18,7 @@
     function okLabel(title, kind) {
         if (kind !== 'confirm') return 'OK';
         const t = title.replace(/\?$/, '').trim().toLowerCase();
-        const verb = Verbs.find(v => t.endsWith(v));
+        const verb = Verbs.find(v => t.endsWith(v) || t.startsWith(v + ' '));
         return verb ? verb[0].toUpperCase() + verb.slice(1) : 'Bestätigen';
     }
 

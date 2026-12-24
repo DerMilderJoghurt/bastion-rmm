@@ -4,7 +4,7 @@
     const card = document.querySelector('[data-snmp]');
     if (!card) return;
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-    const $ = n => card.querySelector(`[data-snmp-${n}]`), base = location.pathname, num = n => n.toLocaleString('de-DE');
+    const $ = n => card.querySelector(`[data-snmp-${n}]`), base = location.pathname, num = n => n.toLocaleString(bastionLang.numbers);
     const Caret = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>';
     const tree = $('tree'), listBox = $('list'), table = listBox.querySelector('table'), search = $('search'), detail = $('detail'), readButton = $('read');
     let saved = null, view = 'tree', values = null, round = 0, watching = false;

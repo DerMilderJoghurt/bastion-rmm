@@ -318,7 +318,7 @@
                 break;
             case T.Status:
                 lastStatus = { text: decodeText(data), at: Date.now() };
-                showOverlay(lastStatus.text);
+                showOverlay(bastionSay(lastStatus.text));
                 break;
             case T.Clipboard:
                 receiveClipboard(decodeText(data));
@@ -445,17 +445,17 @@
             shortcuts.update?.();
             connectedAt = 0;
             setState('Getrennt', '');
-            if (background) { showOverlay(''); if (!closedByUser) background.disconnected(ev.reason, Date.now() - lastStatus.at < 3000 ? lastStatus.text : ''); return; }
+            if (background) { showOverlay(''); if (!closedByUser) background.disconnected(bastionSay(ev.reason), Date.now() - lastStatus.at < 3000 ? bastionSay(lastStatus.text) : ''); return; }
             // Hat das Gerät gerade noch gesagt, warum Schluss ist, bleibt das stehen.
             if (!closedByUser && Date.now() - lastStatus.at > 3000)
-                showOverlay(ev.reason ? `Verbindung beendet: ${ev.reason}` : 'Verbindung beendet. Über die Geräteseite neu starten.');
+                showOverlay(ev.reason ? `Verbindung beendet: ${bastionSay(ev.reason)}` : 'Verbindung beendet. Über die Geräteseite neu starten.');
         };
     }
 
     const two = n => String(n).padStart(2, '0');
     setInterval(() => {
         if (!open) return;
-        const mbit = (bytes * 8 / 1e6).toFixed(1).replace('.', ',');
+        const mbit = (bytes * 8 / 1e6).toFixed(1).replace('.', bastionLang.comma);
         infoEl.textContent = canvas.width ? `${canvas.width}×${canvas.height} · ${activeCodec} · ${frames} FPS · ${mbit} Mbit/s` : '';
         frames = 0; bytes = 0;
         if (connectedAt) {
@@ -678,9 +678,9 @@
     const MaxKeys = 10000;
     function typeKeys(text) {
         text = text.replace(/\r\n?/g, '\n');
-        if (text.length > MaxKeys) { toast(`Höchstens ${MaxKeys.toLocaleString('de-DE')} Zeichen`); return false; }
+        if (text.length > MaxKeys) { toast(`Höchstens ${MaxKeys.toLocaleString(bastionLang.numbers)} Zeichen`); return false; }
         sendText(T.TypeKeys, text);
-        toast(`${text.length.toLocaleString('de-DE')} Zeichen werden als Tastenanschläge getippt`);
+        toast(`${text.length.toLocaleString(bastionLang.numbers)} Zeichen werden als Tastenanschläge getippt`);
         canvas.focus();
         return true;
     }

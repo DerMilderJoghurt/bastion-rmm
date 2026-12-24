@@ -24,13 +24,13 @@
     hiddenFiles.changed(() => { render(); if (usageShown) usageDraw(usageShown); showHits(); if (picker.open) pickerDraw(); });
     const pending = new Map();
 
-    const setState = (text, kind) => { stateEl.textContent = text; stateEl.className = 'status' + (kind ? ' ' + kind : ''); };
+    const setState = (text, kind) => { stateEl.textContent = bastionSay(text); stateEl.className = 'status' + (kind ? ' ' + kind : ''); };
     const Units = [['TB', 2 ** 40, 2], ['GB', 2 ** 30, 2], ['MB', 2 ** 20, 1], ['KB', 1024, 1]];
     function fmtSize(n) {
         const unit = Units.find(u => n >= u[1]);
-        return unit ? `${(n / unit[1]).toLocaleString('de-DE', { minimumFractionDigits: unit[2], maximumFractionDigits: unit[2] })} ${unit[0]}` : `${n} B`;
+        return unit ? `${(n / unit[1]).toLocaleString(bastionLang.numbers, { minimumFractionDigits: unit[2], maximumFractionDigits: unit[2] })} ${unit[0]}` : `${n} B`;
     }
-    const fmtDate = s => s ? new Date(s).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '';
+    const fmtDate = s => s ? new Date(s).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' }) : '';
     const join = (dir, name) => dir.endsWith(sep) || dir.endsWith('/') ? dir + name : dir + sep + name;
     const baseName = p => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
     function parent(p) {
@@ -76,7 +76,7 @@
             const r = JSON.parse(dec.decode(data.subarray(1)));
             const p = pending.get(r.id);
             if (!p) return;
-            if (!r.ok) { p.reject(new Error(r.error || 'Fehler')); return; }
+            if (!r.ok) { p.reject(new Error(bastionSay(r.error) || 'Fehler')); return; }
             if (r.done === false) { p.onStart?.(r); return; }
             p.resolve(r);
         } else if (data[0] === T.DownloadChunk) {
@@ -376,7 +376,7 @@
                 onChunk: c => { parts.push(c.slice()); got += c.length; t.progress(got, -1); },
             });
             save(parts, name);
-            t.finish(r.error ? `fertig (${r.error})` : `fertig, ${fmtSize(got)}`);
+            t.finish(r.error ? `fertig (${bastionSay(r.error)})` : `fertig, ${fmtSize(got)}`);
         } catch (e) { t.finish(e.message, false); }
     }
     function save(parts, name) {
@@ -529,7 +529,7 @@
     });
 
     // ---- Werkzeuge in Dialogen: Speicheranalyse, Suche, Aufräumen ----
-    const count = n => n.toLocaleString('de-DE');
+    const count = n => n.toLocaleString(bastionLang.numbers);
     const plural = (n, one, many) => `${count(n)} ${n === 1 ? one : many}`;
     const usage = $('[data-files-usage]'), search = $('[data-files-search]'), cleanup = $('[data-files-cleanup]');
     // Übertragungen laufen sonst unsichtbar hinter dem Dialog.
@@ -591,9 +591,9 @@
         usagePath = r.path;
         usagePart('path').textContent = r.path;
         const text = [fmtSize(total)];
-        if (scan) text.push(`${plural(scan.files, 'Datei', 'Dateien')}, ${plural(scan.folders, 'Ordner', 'Ordner')}`, `Stand ${new Date(scan.at).toLocaleTimeString('de-DE', { timeStyle: 'short' })}`);
+        if (scan) text.push(`${plural(scan.files, 'Datei', 'Dateien')}, ${plural(scan.folders, 'Ordner', 'Ordner')}`, `Stand ${new Date(scan.at).toLocaleTimeString(bastionLang.dates, { timeStyle: 'short' })}`);
         if (scan?.unreadable) text.push(`${plural(scan.unreadable, 'Ordner war', 'Ordner waren')} nicht lesbar`);
-        if (r.error) text.push(r.error);
+        if (r.error) text.push(bastionSay(r.error));
         usagePart('state').textContent = text.join(' · ');
         // Versteckte zählen in der Summe mit; ausgeblendet stehen sie zusammen in einer Zeile.
         const all = r.entries || [], shown = hiddenFiles.filter(all), away = all.filter(e => e.hidden && !e.mount);
@@ -606,7 +606,7 @@
             el.querySelector('.u-name span').textContent = name ?? e.name;
             el.querySelector('.u-bar span').style.width = `${100 * e.size / max}%`;
             el.querySelector('.u-size').textContent = e.mount ? 'eigenes Laufwerk' : fmtSize(e.size);
-            el.querySelector('.u-pct').textContent = total && !e.mount ? `${(100 * e.size / total).toFixed(1).replace('.', ',')} %` : '';
+            el.querySelector('.u-pct').textContent = total && !e.mount ? `${(100 * e.size / total).toFixed(1).replace('.', bastionLang.comma)} %` : '';
             return el;
         };
         const list = shown.map(e => {
@@ -708,7 +708,7 @@
     find('stop').addEventListener('click', () => searchStop?.abort());
     search.addEventListener('close', () => searchStop?.abort());
     function showHits() {
-        const compare = new Intl.Collator('de', { numeric: true, sensitivity: 'base' }).compare;
+        const compare = new Intl.Collator(bastionLang.numbers, { numeric: true, sensitivity: 'base' }).compare;
         const visible = hiddenFiles.filter(hits), note = hiddenFiles.note(hits.length - visible.length, 'versteckter Treffer', 'versteckte Treffer');
         find('hidden').replaceChildren(...[note].filter(Boolean));
         const list = sort ? [...visible].sort((a, b) => sort.dir * (sort.key === 'size' ? a.size - b.size : compare(a[sort.key] || '', b[sort.key] || ''))) : visible;
@@ -783,7 +783,7 @@
                 const notes = after ? [] : [windows ? win : unix ?? win];
                 if (i.files) notes.push(after ? `${plural(i.files, 'Datei', 'Dateien')} gelöscht.` : `${plural(i.files, 'Datei', 'Dateien')}.`);
                 if (after && i.failed) notes.push(`${plural(i.failed, 'Datei ist', 'Dateien sind')} stehen geblieben, meist weil sie gerade benutzt werden.`);
-                if (i.error) notes.push(i.error);
+                if (i.error) notes.push(bastionSay(i.error));
                 row.querySelector('.fine').textContent = notes.join(' ');
                 row.querySelector('.cleanup-size').textContent = i.size == null ? 'unbekannt' : after ? `${fmtSize(i.size)} frei` : fmtSize(i.size);
                 return row;
@@ -833,17 +833,17 @@
         propsPath = p.path;
         props.querySelector('[data-props-title]').textContent = `Eigenschaften: ${baseName(p.path) || p.path}`;
         const dl = props.querySelector('[data-props-list]');
-        const out = [['Pfad', p.path], ['Typ', p.dir ? 'Ordner' : 'Datei']];
-        out.push(['Größe', p.sizeKnown === false ? null : `${fmtSize(p.size)} (${p.size.toLocaleString('de-DE')} Bytes)${p.incomplete ? ' – unvollständig' : ''}`]);
-        if (p.dir && p.sizeKnown !== false) out.push(['Inhalt', `${p.files.toLocaleString('de-DE')} Dateien, ${p.folders.toLocaleString('de-DE')} Ordner`]);
+        const out = [['Pfad', p.path, 'mono'], ['Typ', p.dir ? 'Ordner' : 'Datei']];
+        out.push(['Größe', p.sizeKnown === false ? null : `${fmtSize(p.size)} (${p.size.toLocaleString(bastionLang.numbers)} Bytes)${p.incomplete ? ' – unvollständig' : ''}`]);
+        if (p.dir && p.sizeKnown !== false) out.push(['Inhalt', `${p.files.toLocaleString(bastionLang.numbers)} Dateien, ${p.folders.toLocaleString(bastionLang.numbers)} Ordner`]);
         out.push(['Erstellt', fmtDate(p.created)], ['Geändert', fmtDate(p.modified)], ['Letzter Zugriff', fmtDate(p.accessed)]);
         if (p.owner) out.push(['Besitzer', p.owner]);
         if (p.group) out.push(['Gruppe', p.group]);
-        if (p.mode) out.push(['Rechte', p.mode]);
+        if (p.mode) out.push(['Rechte', p.mode, 'mono']);
         if (p.attributes && !p.mode) out.push(['Attribute', p.attributes]);
-        dl.replaceChildren(...out.flatMap(([k, v]) => {
+        dl.replaceChildren(...out.flatMap(([k, v, look]) => {
             const dd = document.createElement('dd');
-            if (k === 'Größe' && v === null) {
+            if (v === null && p.sizeKnown === false) {
                 const b = document.createElement('button'); b.type = 'button'; b.className = 'button secondary small'; b.textContent = 'Größe berechnen';
                 b.addEventListener('click', async () => {
                     b.disabled = true; b.textContent = 'Wird berechnet …';
@@ -852,7 +852,7 @@
                 });
                 dd.append(b);
             } else dd.textContent = v || '–';
-            if (k === 'Pfad' || k === 'Rechte') dd.classList.add('mono');
+            if (look) dd.classList.add('mono');
             return [Object.assign(document.createElement('dt'), { textContent: k }), dd];
         }));
         // Attribute: nur mit Recht „Dateien bearbeiten“; Versteckt nur unter Windows.
@@ -1066,6 +1066,6 @@
         open = false;
         setState('Getrennt', '');
         for (const p of pending.values()) p.reject(new Error('Verbindung beendet.'));
-        if (!closedByUser) alertBox(`Verbindung beendet${ev.reason ? ': ' + ev.reason : ''}. Über die Geräteseite neu öffnen.`);
+        if (!closedByUser) alertBox(`Verbindung beendet${ev.reason ? ': ' + bastionSay(ev.reason) : ''}. Über die Geräteseite neu öffnen.`);
     };
 })();

@@ -1,11 +1,12 @@
 @model Bastion.Server.Pages.Shared.OfflineView
 @* Fernwartungs-, Shell-, Datei- oder Konsolenfenster zu einem Gerät, das offline ist: nur ein Hinweis, nicht die Geräteseite. *@
 <!DOCTYPE html>
-<html lang="de" data-theme="dark">
+<html lang="@Texts.Current.Language.Code" data-theme="dark">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>@Model.Tool · @Model.Hostname</title>
+    <partial name="_Language" />
+    <title>@Model.Tool · @Data(Model.Hostname)</title>
     <script>try { if (localStorage.getItem('bastion-theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch { }</script>
     <partial name="_BrandIcon" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
