@@ -21,10 +21,10 @@ public static partial class DemoGuard
     [GeneratedRegex(@"^/devices/[0-9a-f-]{36}/(remote|shell|console|files|background|tunnel)/?$", RegexOptions.IgnoreCase)]
     private static partial Regex LivePage();
 
-    /// <summary>Seiten, die eine Verbindung zum Gerät aufbauen, mit ihrem Namen.</summary>
+    /// <summary>Seiten, die eine Verbindung zum Gerät aufbauen, und Downloads, mit ihrem Namen im vierten Fall.</summary>
     public static string? Feature(string? key) => key?.ToLowerInvariant() switch
     {
-        "remote" => "Die Fernwartung", "shell" => "Das Terminal", "console" => "Die Konsole", "files" => "Der Dateibrowser", "background" => "Der Hintergrundmodus", "tunnel" => "Der Tunnel zum Gerät", _ => null,
+        "remote" => "Die Fernwartung", "shell" => "Das Terminal", "console" => "Die Konsole", "files" => "Den Dateibrowser", "background" => "Den Hintergrundmodus", "tunnel" => "Den Tunnel zum Gerät", "download" => "Downloads", _ => null,
     };
 
     public static Answer Check(string method, string path, string? handler)
@@ -52,6 +52,13 @@ public static partial class DemoGuard
             var path = ctx.Request.Path.Value ?? "/";
             var answer = Check(ctx.Request.Method, path, ctx.Request.Query["handler"]);
             if (answer == Answer.Page) { ctx.Response.Redirect("/demo?feature=" + Uri.EscapeDataString(path.TrimEnd('/').Split('/')[^1])); return; }
+            // Das Fenster erklärt, wofür Bastion Connect da ist. Mit seinem Setup käme man hier nirgends hin, deshalb bietet es keins an.
+            if (answer == Answer.Refuse && HttpMethods.IsGet(ctx.Request.Method) && path.TrimEnd('/').Equals("/api/connect/computers", StringComparison.OrdinalIgnoreCase))
+            {
+                await ctx.Response.WriteAsJsonAsync(new { demo = true, version = ctx.RequestServices.GetRequiredService<Remote.ConnectSetup>().Version, setups = new { }, computers = Array.Empty<object>() });
+                return;
+            }
+            if (answer == Answer.Refuse && HttpMethods.IsGet(ctx.Request.Method) && ctx.Request.Headers["Sec-Fetch-Mode"] == "navigate") { ctx.Response.Redirect("/demo?feature=download"); return; }
             if (answer == Answer.Refuse) { await RefuseAsync(ctx); return; }
             if (ctx.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = MaxBody;
             await next();

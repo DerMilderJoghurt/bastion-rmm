@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Bastion.Shared.Contracts;
 
@@ -46,6 +47,7 @@ internal static class DemoAreas
         if (m is { Windows: true, IsServer: true }) OnServer(m, now, d);
         if (!m.Windows) d["sys.cron"] = Cron(m, now);
         if (Backups(m, now) is var (jobs, runs)) (d[BackupAreas.Jobs], d[BackupAreas.Runs]) = (jobs, runs);
+        if (VeeamAgent(m)) d[BackupAreas.Space] = m.Index % 10 == 0 ? Space(3, true) : Space(null, false);
         return d;
     }
 
@@ -345,10 +347,39 @@ internal static class DemoAreas
         ["/usr/bin/certbot -q renew", "Alle 12 Stunden", now.AddHours(5), "root", m.Has("docker") ? "Zuletzt fehlgeschlagen" : "An", m.Has("docker") ? "bad" : "ok", "certbot.timer", null, "0 */12 * * *", "timer", "demo2"], ["/usr/local/bin/aufraeumen.sh", "Sonntags um 04:30", null, "technik", "Aus", null, "Tabelle von technik", null, "30 4 * * 0", "cron", "demo3"]);
 
     // ---- Datensicherung ----
+    private static bool VeeamAgent(DemoMachine m) => m.Index % 5 == 0 && m is { Windows: true, IsServer: false };
+
+    internal static JsonNode Exclusion(string kind, string value)
+    {
+        var (state, tone) = DefenderExclusions.Rate(kind, value);
+        return Rows("title kind state tone origin", [value, DefenderExclusions.Label(kind), state, tone, "Dieses Gerät"])[0]!.DeepClone();
+    }
+
+    private static JsonArray Space(int? percent, bool quiet) => Rows("title version target disks tone percent quiet", ["Veeam Agent", "13.0.1.1071", VeeamSpaceOrder.TargetText(percent), VeeamSpaceOrder.DisksText(!quiet), quiet ? "warn" : "ok", percent, quiet ? 1 : 0]);
+
+    internal static JsonArray SpaceAfter(JsonArray rows, VeeamSpaceOrder order)
+    {
+        int? Old(string key) => int.TryParse((rows.FirstOrDefault() as JsonObject)?[key]?.ToString(), out var n) ? n : null;
+        return Space(order.Target ? order.Percent : Old("percent"), order.Disks is { } on ? !on : Old("quiet") == 1);
+    }
+
     private static (JsonArray Jobs, JsonArray Runs)? Backups(DemoMachine m, DateTimeOffset now)
     {
-        if (!m.Has("veeam") && !(m.Index % 5 == 0 && m is { Windows: true, IsServer: false }) && m.Name != "HB-SRV-01") return null;
+        if (!m.Has("veeam") && !VeeamAgent(m) && m.Name != "HB-SRV-01") return null;
         var (jobs, runs) = (new JsonArray(), new List<object?[]>());
+        // Maschinen, Mengen und Protokoll eines Laufs, wie sie die Programme nennen.
+        object?[] Detail(int i, string tone, DateTimeOffset start, long size, string product, string target)
+        {
+            string At(int minutes) => start.AddMinutes(minutes).ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+            var end = start.AddMinutes(product == BackupAreas.VeeamAgent ? 21 : 72);
+            string[] end2 = tone switch { "bad" => [$"{At(12)}  Failed: The target is not available."], "warn" => [$"{At(60)}  Warning: Free space on the target is low."], _ => [] };
+            if (product == BackupAreas.VeeamAgent)
+                return [null, null, null, null, tone == "bad" ? null : "Ziel", target, null, string.Join('\n', [$"{At(0)}  Windows-Ereignis 110: Veeam Agent job \"Sicherung\" has been started.", .. end2, $"{At(21)}  Windows-Ereignis 190: Veeam Agent job \"Sicherung\" finished with {(tone == "bad" ? "Failed" : "Success")}."]), end];
+            string Machine(string name, double share, string state) => string.Join('\t', name, state, (long)(size * share * 9), (long)(size * share * 1.9), state == "bad" ? "" : (long)(size * share), (int)(900 + share * 3000), state == "bad" ? "Das Ziel ist nicht erreichbar." : state == "warn" ? "Auf dem Ziel wird der Platz knapp." : "");
+            return [size * 9, (long)(size * 1.9), size, 85L * 1024 * 1024 + i * 1024 * 1024, "Ziel", target,
+                string.Join('\n', Machine("DEMO-DC-01", .2, "ok"), Machine("DEMO-SQL-01", .5, tone), Machine("DEMO-FILE-01", .3, "ok")),
+                string.Join('\n', [$"{At(0)}  Job started", $"{At(1)}  Building list of machines to process", $"{At(2)}  Processing DEMO-DC-01", $"{At(9)}  Processing DEMO-SQL-01", .. end2, $"{At(40)}  Processing DEMO-FILE-01", $"{At(71)}  Load: Source 21% > Proxy 34% > Network 40% > Target 88%", $"{At(72)}  Primary bottleneck: Target"]), end];
+        }
         void Job(string product, string title, string kind, string modes, string type, string target, double size, int count, int[] bad, int[] warn, string length, int? running = null, string? hint = null)
         {
             var id = DemoData.Id("backup:" + m.Name + title).ToString();
@@ -356,7 +387,7 @@ internal static class DemoAreas
             {
                 var tone = bad.Contains(i) ? "bad" : warn.Contains(i) ? "warn" : "ok";
                 var full = i % 7 == 5;
-                return new object?[] { now.AddDays(-i).AddHours(-13), title, product, tone switch { "bad" => "Fehlgeschlagen", "warn" => "Mit Warnung", _ => "Erfolgreich" }, tone, full ? "Voll" : "Inkrementell", length, (long)(size * (full ? 6 : .8 + i % 5 * .1) * GB), tone switch { "bad" => "Das Ziel ist nicht erreichbar.", "warn" => "Auf dem Ziel wird der Platz knapp.", _ => null }, id };
+                return (object?[])[now.AddDays(-i).AddHours(-13), title, product, tone switch { "bad" => "Fehlgeschlagen", "warn" => "Mit Warnung", _ => "Erfolgreich" }, tone, full ? "Voll" : "Inkrementell", length, (long)(size * (full ? 6 : .8 + i % 5 * .1) * GB), tone switch { "bad" => "Das Ziel ist nicht erreichbar.", "warn" => "Auf dem Ziel wird der Platz knapp.", _ => null }, id, .. Detail(i, tone, now.AddDays(-i).AddHours(-13), (long)(size * (full ? 6 : .8 + i % 5 * .1) * GB), product, target)];
             }).ToList();
             runs.AddRange(mine);
             var last = mine[0];
@@ -365,12 +396,12 @@ internal static class DemoAreas
         }
         if (m.Has("veeam"))
         {
-            Job(BackupAreas.VeeamServer, "Server täglich", "Sicherung", "normal full", "job", "NAS Serverraum", 64, 30, [9, 10], [17], "1 Std. 12 Min.", 64);
+            Job(BackupAreas.VeeamServer, "Server täglich", "Sicherung", "normal full", "job", "NAS Serverraum", 64, 30, [9, 10], [17], "1 Std. 12 Min.", running: 64);
             Job(BackupAreas.VeeamServer, "Kopie ins Lager", "Sicherungskopie", "normal", "job", "NAS Braunschweig", 60, 24, [], [0, 3], "2 Std. 5 Min.");
             Job(BackupAreas.VeeamServer, "Arbeitsplätze Fertigung", "Veeam Agent, verwaltet", "normal full", "computer", "NAS Serverraum", 12, 30, [0], [], "34 Min.");
         }
         else if (m.IsServer) Job(BackupAreas.Windows, "Windows-Server-Sicherung", "Dieses Gerät", "normal", "server", "Sicherungsplatte (E:)", 22, 21, [], [4], "48 Min.");
         else Job(BackupAreas.VeeamAgent, "Sicherung " + m.Name, "Dieses Gerät", "normal full standalone", "agent", "NAS", 7, 18, m.Index % 10 == 0 ? [0, 1, 2] : [4], [], "21 Min.");
-        return (jobs, Rows("start title product state tone mode duration size note id", [.. runs.OrderByDescending(r => (DateTimeOffset)r[0]!)]));
+        return (jobs, Rows("start title product state tone mode duration size note id processed read sent speed neck target objects log end", [.. runs.OrderByDescending(r => (DateTimeOffset)r[0]!)]));
     }
 }

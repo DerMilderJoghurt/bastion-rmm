@@ -8,7 +8,7 @@
     const button = (text, cls, onClick) => { const b = el('button', 'button' + (cls ? ' ' + cls : ''), text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
     const read = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
     const store = (key, value) => { try { value == null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); } catch { /* privates Fenster */ } };
-    const getJson = async url => { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok || r.redirected) throw new Error(`Fehler ${r.status}`); return r.json(); };
+    const getJson = async url => { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok || r.redirected) throw new Error(r.status === 403 ? 'Keine Berechtigung.' : `Fehler ${r.status}`); return r.json(); };
     /** DNS im VPN an oder aus. Mit id gilt es sofort für dieses VPN, sonst nur für die nächsten. */
     const setNames = async (on, id) => {
         const r = await fetch(`/api/connect/${id ? id + '/' : ''}names?on=${on}`, { method: 'POST' }).catch(() => null);
@@ -166,6 +166,9 @@
         if (mine !== job) return;
         const content = [];
         if (note) content.push(text(note, 'error'));
+        content.push(text('Mit Bastion Connect verbindest du dich von deinem eigenen PC aus mit einem Gerät: per VPN, SSH oder RDP, ohne im Router einen Port zu öffnen. Unter Windows schickt es in der Fernwartung auch Tasten wie die Windows-Taste an das Gerät.'));
+        const need = el('div', 'notice info-box'); need.append(el('strong', '', 'Du brauchst es nur auf einem PC ohne Bastion-Agent.'), text('Ist der Agent auf deinem PC installiert, übernimmt er das alles selbst.')); content.push(need);
+        if (list.demo) { content.push(text('In der Demo sind Download und Verbindungen ausgeschaltet, denn die Geräte sind erfunden.')); show(heading, content, [cancel('Schließen')]); return; }
         content.push(text('Klicke am Gerät im Menü „VPN“ auf den gewünschten Punkt. Bastion erkennt deinen PC dann von selbst. Beim ersten Mal fragt der PC einmal nach, ob du das warst.'));
         if (list.computers.length) {
             const rows = el('div', 'connect-pcs');

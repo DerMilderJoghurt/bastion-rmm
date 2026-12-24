@@ -472,6 +472,7 @@ body.public {
 :is(.day, .seg, .legend i, .meter > span).good { background: #10b981; }
 :is(.day, .seg, .legend i, .meter > span).warn { background: #f59e0b; }
 :is(.day, .seg, .legend i, .meter > span).bad { background: #ef4444; }
+:is(.day, .seg, .legend i).down { background: #3b82f6; }
 :is(.day, .seg, .legend i).none { background: color-mix(in srgb, var(--faint) 35%, var(--elevated)); }
 .day:hover { outline: 2px solid var(--ink); outline-offset: 1px; }
 .avail-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--faint); margin: 4px 0 14px; font-variant-numeric: tabular-nums; }
@@ -4029,6 +4030,9 @@ button.queue-badge { font-family: inherit; cursor: pointer; }
 .inf-info-facts dt, .inf-info-facts dd { margin: 0; padding: 5px 0; border-bottom: 1px solid var(--line); min-height: 38px; box-sizing: border-box; display: flex; align-items: center; }
 .inf-info-facts dt { color: var(--muted); padding-right: 12px; overflow-wrap: anywhere; }
 .inf-info-facts dd { gap: 8px; }
+.inf-info-facts dt[hidden] { display: none; }
+.inf-info-facts dd.long { grid-column: 1 / -1; align-items: flex-start; }
+.inf-info-facts dd.long > span { white-space: pre-wrap; font-size: 12px; }
 .inf-info-facts dd > span { overflow-wrap: anywhere; white-space: pre-line; }
 .inf-info-facts dd .icon-button { margin-left: auto; flex: none; }
 .inf-missing { width: min(980px, calc(100vw - 32px)); max-width: none; }
@@ -4092,6 +4096,7 @@ dialog .field input:disabled { opacity: .6; }
 .share-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .share-who small { display: block; }
 .share-right.off .share-who { color: var(--muted); }
+.area-device > .status { flex: none; }
 .area-device { width: 100%; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; text-align: left; padding: 6px 10px; }
 .share-gap { width: 28px; flex: none; }
 .share-broad { display: flex; gap: 12px; align-items: center; margin: 0; }
@@ -4383,9 +4388,11 @@ button.topo-box { cursor: pointer; } button.topo-box:hover { border-color: var(-
 .backup-facts dd { margin: 0; }
 .backup-note { margin: 0; font-size: .88rem; overflow-wrap: anywhere; }
 .backup-note.bad { color: var(--bad); }
+.veeam-table small { display: block; font-weight: 400; }
 .backup-history { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .backup-strip { display: flex; gap: 3px; }
-.backup-strip span { width: 9px; height: 22px; border-radius: 3px; background: var(--off); }
+.backup-strip button { width: 9px; height: 22px; padding: 0; border: 0; border-radius: 3px; background: var(--off); cursor: pointer; }
+.backup-strip button:hover, .backup-strip button:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 .backup-strip .ok { background: var(--ok); }
 .backup-strip .warn { background: var(--warn); }
 .backup-strip .bad { background: var(--bad); }

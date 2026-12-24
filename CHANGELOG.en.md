@@ -3,6 +3,28 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.74.0] - 2026-12-24
+
+Agent version: 0.80.0, Bastion Connect: 1.17.0 (unchanged). Bastion extends the database on first start. The agent log on the server, Defender exclusions, details per backup run and the space warnings of Veeam Agent need agent 0.80.0. **After the update, the new permissions “Change Defender exclusions” and “Change Veeam space warnings” are only included in full access.**
+
+### Added
+- **Agent log on the server**: agents continuously send their log to Bastion, warnings and errors within a minute at most. “Agent log” on the device can now be read, searched and downloaded even when the device is off. Settings → “Data & retention”: retention (default 30 days), size per device (default 10 MB compressed) and a switch to turn it off completely.
+- **Add and remove Defender exclusions**: folders and files, file extensions and processes, on the device under “System” or for several devices in the inventory. Bastion warns about risky exclusions such as an entire drive. The agent does not bypass a policy or tamper protection, it reports the reason instead.
+- **Details for every backup run**: a click on an entry in the backup history or on a box of the job shows start and end, processed, read and transferred data, speed, bottleneck, backed-up systems and messages, as far as the backup program provides them.
+- **Space warnings of Veeam Agent** can be viewed and changed, on the device under “System” or for several devices in the inventory: the limit for “Backup target almost full” and the warning for backed-up drives. Veeam has no switch to turn off the one for the backup target, “Practically off” only warns below 1%.
+- **Bastion Connect** explains in its window what it is for and that you only need it on a PC without the agent.
+
+### Changed
+- **Devices that were shut down**: a controlled shutdown no longer counts as an outage. The time has its own color in the availability view and is not part of the percentage. This applies to earlier periods as far as the Activity Feed still knows about the shutdown.
+- When a device is off, the inventory shows “Waiting” instead of “Overdue”, and the restart status tells how long it had been running until the shutdown.
+- On a customer, the sites are collapsed at first. The browser remembers which ones you expand.
+- Demo: Bastion Connect, the installation and blocked downloads show an explanation instead of “Error 403”.
+- Veeam Agent: only messages that state the end of a run count as a result.
+
+### Fixed
+- Defender exclusions set via Intune whose name ends in 0 were shown without the zero.
+- Some texts stayed German in English: conditions and actions in the assignment editor, the backup and power cards on the device and a few column headers under “System”.
+
 ## [0.73.0] - 2026-12-24
 
 Agent version: 0.79.1 (unchanged), Bastion Connect: 1.17.0. Bastion extends the database on first start. After the update everything stays German until you change the setting.

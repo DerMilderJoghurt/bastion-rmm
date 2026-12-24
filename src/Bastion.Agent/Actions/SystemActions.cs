@@ -22,6 +22,8 @@ public static class SystemActions
                 AgentActions.SystemPrinters => await PrinterActions.RunAsync(op, data),
                 "sys.profiles" => await Task.Run(() => ProfileActions.Run(op, data)),
                 BackupAreas.Jobs => await BackupActions.RunAsync(op, data),
+                BackupAreas.Space when OperatingSystem.IsWindows() => await VeeamSpace.RunAsync(op, data),
+                DefenderExclusions.Area when OperatingSystem.IsWindows() => await DefenderActions.RunAsync(op, data),
                 DefaultApps.Area => await DefaultAppsActions.RunAsync(op, data),
                 PowerRules.Area => await Task.Run(() => PowerActions.Run(op, data)),
                 "sys.cron" => await CronActions.RunAsync(op, data, by),

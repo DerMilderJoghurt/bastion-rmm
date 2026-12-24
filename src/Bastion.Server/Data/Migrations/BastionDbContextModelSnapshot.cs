@@ -407,6 +407,11 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_user_seen_utc");
 
+                    b.Property<string>("LogPosition")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("log_position");
+
                     b.Property<string>("MaintenanceBy")
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
@@ -608,6 +613,56 @@ namespace Bastion.Server.Data.Migrations
                     NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Tags"), "gin");
 
                     b.ToTable("agents", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.AgentLogEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<DateTimeOffset>("AtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at_utc");
+
+                    b.Property<int>("Bytes")
+                        .HasColumnType("integer")
+                        .HasColumnName("bytes");
+
+                    b.Property<byte[]>("Data")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("data");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<int>("Lines")
+                        .HasColumnType("integer")
+                        .HasColumnName("lines");
+
+                    b.Property<int>("Size")
+                        .HasColumnType("integer")
+                        .HasColumnName("size");
+
+                    b.HasKey("Id")
+                        .HasName("pk_agent_logs");
+
+                    b.HasIndex("AtUtc")
+                        .HasDatabaseName("ix_agent_logs_at_utc");
+
+                    b.HasIndex("AgentId", "Id")
+                        .HasDatabaseName("ix_agent_logs_agent_id_id");
+
+                    b.ToTable("agent_logs", (string)null);
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.AgentReleaseEntity", b =>
@@ -989,6 +1044,11 @@ namespace Bastion.Server.Data.Migrations
                     b.Property<Guid>("AgentId")
                         .HasColumnType("uuid")
                         .HasColumnName("agent_id");
+
+                    b.Property<string>("EndKind")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("end_kind");
 
                     b.Property<DateTimeOffset?>("EndUtc")
                         .HasColumnType("timestamp with time zone")
@@ -4241,6 +4301,16 @@ namespace Bastion.Server.Data.Migrations
                     b.Navigation("ContactUser");
 
                     b.Navigation("Site");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.AgentLogEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.AgentEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_agent_logs_agents_agent_id");
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.AgentSnapshotEntity", b =>

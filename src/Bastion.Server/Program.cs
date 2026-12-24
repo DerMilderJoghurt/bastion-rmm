@@ -149,6 +149,7 @@ builder.Services.AddSingleton<InventorySync>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<InventorySync>());
 builder.Services.AddSingleton<AvailabilityWindow>();
 builder.Services.AddSingleton<LogRetention>();
+builder.Services.AddSingleton<AgentLogs>();
 builder.Services.AddSingleton<PublicIpSettings>();
 builder.Services.AddSingleton<BitLockerKeys>();
 builder.Services.AddSingleton<BitLockerControl>();
@@ -319,6 +320,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     await app.Services.GetRequiredService<Bastion.Server.Vulnerabilities.ScanFolders>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Vulnerabilities.VulnScans>().LoadAsync(db);
     await app.Services.GetRequiredService<LogRetention>().LoadAsync(db);
+    await app.Services.GetRequiredService<AgentLogs>().LoadAsync(db);
     await WorkTimes.CloseLeftoversAsync(db);
     await app.Services.GetRequiredService<InterfaceSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Chat.ChatRules>().LoadAsync(db);
@@ -415,6 +417,12 @@ Bastion.Server.Chat.ChatEndpoints.MapChatFiles(app);
 Bastion.Server.Notices.NoticeEndpoints.MapNotices(app);
 RemotePrefs.Map(app);
 // Vorschau für Cron-Ausdrücke, damit Fenster und Agent dieselben Regeln benutzen (ab 0.71.0).
+app.MapGet("/api/defender", (string kind, string value) =>
+{
+    var clean = Bastion.Shared.Contracts.DefenderExclusions.Clean(kind, value.Length > 2000 ? value[..2000] : value);
+    var (text, tone) = Bastion.Shared.Contracts.DefenderExclusions.Rate(kind, clean);
+    return Results.Json(new { error = Bastion.Shared.Contracts.DefenderExclusions.Error(kind, clean), value = clean, text, tone });
+}).RequireAuthorization();
 app.MapGet("/api/cron", (string when) => when.Length > 120 ? Results.BadRequest() : Results.Json(Bastion.Shared.Contracts.CronExpression.Error(when) is { } error ? new { error = (string?)error, text = "", runs = Array.Empty<string>() }
     : new { error = (string?)null, text = Bastion.Shared.Contracts.CronExpression.Describe(System.Text.RegularExpressions.Regex.Replace(when.Trim(), @"\s+", " ")), runs = Bastion.Shared.Contracts.CronExpression.Parse(when)?.NextRuns(DateTime.Now, 4).Select(d => d.ToString("ddd, dd.MM.yyyy HH:mm", System.Globalization.CultureInfo.GetCultureInfo("de-DE"))).ToArray() ?? [] })).RequireAuthorization();
 Bastion.Server.Infrastructure.InfraProfile.MapInfrastructure(app);

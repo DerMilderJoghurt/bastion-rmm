@@ -53,6 +53,8 @@ public static class Permissions
     public const string PrintersManage = "printers.manage";
     public const string ProfilesDelete = "profiles.delete";
     public const string BackupStart = "backup.start";
+    public const string BackupWarnings = "backup.warnings";
+    public const string DefenderManage = "defender.manage";
     public const string DefaultAppsManage = "defaultapps.manage";
     public const string PowerManage = "power.manage";
     public const string AutostartView = "autostart.view";
@@ -147,6 +149,8 @@ public static class Permissions
         new(ProfilesDelete, "System am Gerät", "Benutzerprofile löschen", "Unter Windows das Profil eines nicht angemeldeten Benutzers samt allen Dateien endgültig löschen. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
         new(PrintersManage, "System am Gerät", "Drucker ändern", "Drucker umbenennen, freigeben, auf eine andere IP-Adresse umstellen, anhalten und löschen, Warteschlange leeren. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
         new(BackupStart, "System am Gerät", "Datensicherung starten", "Sicherungen von Veeam und Windows von Hand starten, auch als Vollbackup. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
+        new(DefenderManage, "System am Gerät", "Defender-Ausnahmen ändern", "Festlegen, was der Virenschutz von Windows nicht prüft. Eine falsche Ausnahme lässt Schadsoftware durch. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
+        new(BackupWarnings, "System am Gerät", "Veeam-Platzwarnungen ändern", "Beim Veeam Agent für Windows einstellen, ab wann er bei wenig freiem Platz warnt, oder die Warnungen abschalten. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
         new(DefaultAppsManage, "System am Gerät", "Standardprogramme vorgeben", "Unter Windows festlegen, womit Webseiten, E-Mail-Links, PDF- und andere Dateien aufgehen. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
         new(PowerManage, "System am Gerät", "Energieeinstellungen ändern", "Energiesparplan, Zeiten für Bildschirm und Energiesparmodus, Netzschalter, Zuklappen, Schnellstart und Energiemenü ändern. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
         new(AutostartView, "Taskmanager & Dienste", "Autostart und Aufgaben ansehen", "Programme im Autostart und geplante Aufgaben mit Befehl, Zeitplan und letztem Ergebnis ansehen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),

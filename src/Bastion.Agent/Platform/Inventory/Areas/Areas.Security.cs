@@ -3,6 +3,8 @@ using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using Bastion.Shared.Contracts;
+using Rules = Bastion.Shared.Contracts.DefenderExclusions;
 using Microsoft.Win32;
 
 namespace Bastion.Agent.Platform.Inventory;
@@ -21,28 +23,15 @@ internal static partial class Areas
         // Intune trägt alles in eine Zeile ein.
         using (var intune = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows Defender\Policy Manager"))
             foreach (var (value, kind) in new[] { ("ExcludedPaths", "Paths"), ("ExcludedExtensions", "Extensions"), ("ExcludedProcesses", "Processes") })
-                foreach (var name in (intune?.Text(value) ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) rows.Add(Exclusion(name.TrimEnd('=', '0'), kind, "Intune"));
+                foreach (var name in (intune?.Text(value) ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) rows.Add(Exclusion(Rules.WithoutValue(name), kind, "Intune"));
         return rows.OrderBy(r => r.Text("tone") == "bad" ? 0 : r.Text("tone") == "warn" ? 1 : 2).ThenBy(r => r.Text("title"), StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     internal static AreaRow Exclusion(string name, string kind, string origin)
     {
-        var (state, tone) = Rate(name, kind);
-        return new(("title", name), ("kind", kind switch { "Paths" => "Ordner oder Datei", "Extensions" => "Dateiendung", "Processes" => "Programm", _ => "IP-Adresse" }), ("state", state), ("tone", tone), ("origin", origin));
-    }
-
-    /// <summary>Worüber Schadsoftware gern kommt.</summary>
-    internal static (string Text, string? Tone) Rate(string name, string kind)
-    {
-        var n = name.Trim().Trim('"').TrimEnd('\\', '*').ToLowerInvariant();
-        var last = n[(n.LastIndexOf('\\') + 1)..];
-        if (kind == "Extensions") return n.TrimStart('.') is "exe" or "dll" or "ps1" or "bat" or "cmd" or "vbs" or "js" or "msi" or "scr" or "com" or "hta" ? ("Riskant: Programme und Skripte", "bad") : ("Unauffällig", null);
-        if (kind == "Paths" && (n.Length == 0 || Regex.IsMatch(n, "^[a-z]:$"))) return ("Riskant: ganzes Laufwerk", "bad");
-        if (kind == "Paths" && Regex.IsMatch(n, @"^([a-z]:|%systemdrive%)\\(windows|users|programdata|program files( \(x86\))?|windows\\(temp|system32))$|^%(temp|tmp|windir|systemroot|userprofile|appdata|localappdata|public|programdata)%$")) return ("Riskant: sehr großer Bereich", "bad");
-        if (kind == "Paths" && Regex.IsMatch(n, @"\\(temp|tmp|downloads)$|\\appdata\\(local|roaming)$")) return ("Prüfen: Benutzer können dort schreiben", "warn");
-        if (kind == "Processes" && last is "powershell.exe" or "pwsh.exe" or "cmd.exe" or "wscript.exe" or "cscript.exe" or "mshta.exe" or "rundll32.exe" or "regsvr32.exe" or "explorer.exe" or "svchost.exe") return ("Riskant: startet beliebige Befehle", "bad");
-        if (kind == "Processes" && !n.Contains('\\')) return ("Prüfen: gilt für jeden Ordner", "warn");
-        return ("Unauffällig", null);
+        var type = kind switch { "Paths" => Rules.Path, "Extensions" => Rules.Extension, "Processes" => Rules.Process, _ => "" };
+        var (state, tone) = Rules.Rate(type, name);
+        return new(("title", name), ("kind", Rules.Label(type) ?? "IP-Adresse"), ("state", state), ("tone", tone), ("origin", origin));
     }
 
     // ---- SSH-Schlüssel ----

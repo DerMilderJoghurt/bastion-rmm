@@ -16,7 +16,7 @@ public sealed record LogArea(string Key, string Label, string Description, strin
 /// <summary>Wie lange Verläufe aufbewahrt werden (ab 0.69.0, vorher fest). 0 = unbegrenzt.</summary>
 public sealed class LogRetention
 {
-    public const string Activity = "activity", Changes = "changes", Speed = "speedtests", Availability = "availability", Updates = "updates", Traffic = "traffic", Vulnerabilities = "vulnerabilities", Chat = "chat", Notices = "notices";
+    public const string Activity = "activity", Changes = "changes", Speed = "speedtests", Availability = "availability", Updates = "updates", Traffic = "traffic", Vulnerabilities = "vulnerabilities", Chat = "chat", Notices = "notices", AgentLogs = "agentlogs";
     // Cockpit und Geräteseite rechnen mit 30 Tagen, kürzer geht es deshalb nicht.
     private static readonly int[] Common = [30, 60, 90, 180, 365, 730, 1825, 0];
 
@@ -30,6 +30,7 @@ public sealed class LogRetention
         new(Vulnerabilities, "Behobene Schwachstellen", "Schwachstellen, die ein Gerät einmal hatte", "vuln_history", 365, Common),
         new(Chat, "Chats", "Nachrichten mit den Benutzern am Gerät samt Bildern und Dateien. Kunden mit eigener Chat-Regel haben ihre eigene Frist.", "chat_messages", 90, Common),
         new(Notices, "Nachrichten an Benutzer", "Gesendete Nachrichten und wer sie bestätigt hat", "notices", 90, Common),
+        new(AgentLogs, "Agent-Logs", "Logs der Agents auf dem Server, auch lesbar, wenn das Gerät aus ist", "agent_logs", 30, [7, 14, 30, 60, 90, 180, 365]),
         new(Traffic, "Netzwerkverkehr", "Verkehr an den Schnittstellen der Netzwerkgeräte", "network_device_samples", 30, [7, 14, 30, 60, 90, 180, 365]),
     ];
 
@@ -85,11 +86,13 @@ public sealed class LogRetention
         static async Task<int> Both(Task<int> first, Func<Task<int>> second) => await first + await second();
         return area switch
         {
-            Availability => Run(db.Availability.Where(x => x.EndUtc != null && x.EndUtc < limit)),
+            // Der letzte Zeitraum eines Geräts bleibt: Daran hängt, ob es seitdem heruntergefahren ist oder fehlt.
+            Availability => Run(db.Availability.Where(x => x.EndUtc != null && x.EndUtc < limit && db.Availability.Any(o => o.AgentId == x.AgentId && o.StartUtc > x.StartUtc))),
             Activity => Both(Run(db.AuditLog.Where(x => x.TimeUtc < limit)), () => Run(db.WorkTimes.Where(x => x.StartUtc < limit && (x.EndUtc != null || x.Unknown)))),
             Updates => Run(db.UpdateEvents.Where(x => x.AtUtc < limit)),
             Changes => Run(db.DeviceChanges.Where(x => x.AtUtc < limit && x.Area != DeviceChanges.BitLocker)),
             Speed => Run(db.SpeedTests.Where(x => x.AtUtc < limit)),
+            AgentLogs => Run(db.AgentLogs.Where(x => x.AtUtc < limit)),
             Traffic => Run(db.NetworkDeviceSamples.Where(x => x.AtUtc < limit)),
             Vulnerabilities => Run(db.VulnHistory.Where(x => x.GoneUtc < limit)),
             Chat => Run(Server.Chat.ChatService.Inheriting(db).Where(x => x.AtUtc < limit)),

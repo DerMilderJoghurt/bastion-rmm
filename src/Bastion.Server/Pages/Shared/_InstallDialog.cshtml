@@ -1,3 +1,4 @@
+@inject Bastion.Server.Demo.DemoMode Demo
 @* Dialog „Agent installieren“ (unten in der Seitenleiste). Daten kommen per JSON von /install. *@
 <dialog class="modal install-modal" data-install-dialog data-no-dirty aria-labelledby="install-title">
     <form class="modal-body" data-install-form>
@@ -10,6 +11,7 @@
             <button type="button" role="tab" class="active" aria-selected="true" data-view="install">Installieren</button>
             <button type="button" role="tab" aria-selected="false" data-view="remove">Deinstallieren</button>
         </div>
+        @if (Demo.Enabled) { <div class="notice info-box"><strong>In der Demo lässt sich kein Agent installieren.</strong> <p>Du siehst hier, wie es auf einem eigenen Server aussieht. Der Befehl lädt in der Demo nichts herunter.</p></div> }
         <p data-install-only>Betriebssystem, Kunde und Standort wählen. Bastion erzeugt dazu ein Installations-Skript mit einem neuen, befristeten Token. Du kannst es herunterladen oder den Einzeiler kopieren.</p>
 
         <div class="install-section">

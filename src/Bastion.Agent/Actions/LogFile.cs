@@ -128,6 +128,51 @@ public sealed class LogFile(string directory, long maxFile = 5 * 1024 * 1024, lo
         }
     }
 
+    /// <summary>
+    /// Die nächsten Zeilen hinter <paramref name="position"/> („Datei:Byte“) für den Server (ab 0.80.0), höchstens <paramref name="max"/> Byte aus einer Datei.
+    /// Ein Stück endet vor dem Beginn einer Meldung, damit ihre Zeilen beisammenbleiben. null = es gibt nichts Neues.
+    /// </summary>
+    public (string To, byte[] Text)? Next(string? position, int max)
+    {
+        var (name, offset) = position?.Split(':') is [var n, var at] && long.TryParse(at, NumberStyles.None, CultureInfo.InvariantCulture, out var o) ? (n, o) : ("", 0L);
+        lock (_gate)
+        {
+            var files = Files();
+            // Gibt es die Datei nicht mehr, geht es mit der nächsten weiter. Ist gar keine neuer, wurde die Uhr zurückgestellt: dann die letzte.
+            var rest = files.Where(f => string.CompareOrdinal(Path.GetFileName(f), name) >= 0).ToList();
+            if (rest.Count == 0) rest = files.TakeLast(1).ToList();
+            foreach (var path in rest)
+            {
+                var file = Path.GetFileName(path);
+                try
+                {
+                    using var stream = Retry(() => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+                    // Kürzer als beim letzten Mal: Der Agent wurde neu installiert und hat die Datei neu begonnen.
+                    var start = file == name && offset <= stream.Length ? offset : 0;
+                    if (start >= stream.Length) continue;
+                    stream.Seek(start, SeekOrigin.Begin);
+                    var text = new byte[(int)Math.Min(max, stream.Length - start)];
+                    stream.ReadExactly(text);
+                    if (start + text.Length < stream.Length) text = text[..Cut(text)];
+                    return (string.Create(CultureInfo.InvariantCulture, $"{file}:{start + text.Length}"), text);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+            return null;
+        }
+    }
+
+    private static int Cut(byte[] text)
+    {
+        var last = 0;
+        for (var i = text.Length; (i = Array.LastIndexOf(text, (byte)'\n', i - 1)) > 0;)
+        {
+            if (last == 0) last = i + 1;
+            if (i + 26 <= text.Length && AgentLogLevels.LevelOf(Encoding.UTF8.GetString(text, i + 1, 25)) is not null) return i + 1;
+        }
+        return last > 0 ? last : text.Length;
+    }
+
     private string PathOf(DateOnly day, int part) => Path.Combine(directory, string.Create(CultureInfo.InvariantCulture, $"agent-{day:yyyy-MM-dd}-{Math.Min(part, 999):000}.log"));
 
     private static DateOnly? DayOf(string path)

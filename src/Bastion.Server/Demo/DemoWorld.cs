@@ -46,8 +46,9 @@ public sealed class DemoWorld(DemoMode demo, AgentConnectionTracker tracker, ISe
         await WithAsync(async db =>
         {
             var now = time.GetUtcNow();
+            var changed = await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.LastSeenUtc, now).SetProperty(a => a.ShutdownKind, restart ? ShutdownKind.Restart : ShutdownKind.Shutdown).SetProperty(a => a.ShutdownUtc, now));
             await AvailabilityLog.CloseAsync(db, id, now);
-            return await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.LastSeenUtc, now).SetProperty(a => a.ShutdownKind, restart ? ShutdownKind.Restart : ShutdownKind.Shutdown).SetProperty(a => a.ShutdownUtc, now));
+            return changed;
         });
         Later(TimeSpan.FromSeconds(restart ? 40 : 600), async () =>
         {

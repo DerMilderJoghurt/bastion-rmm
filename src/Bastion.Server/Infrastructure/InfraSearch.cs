@@ -135,10 +135,10 @@ public sealed class InfraSearch(BastionDbContext db, InfraDevices devices, Infra
                 var columns = section.Area!.Columns.Where(c => c.Type != "hidden").ToList();
                 result[section.Key] = new(section.Key, section.Title, section.Icon, kind.First().Total, [.. kind.Select(r =>
                 {
-                    var values = AreaRows.Read($"[{r.Json}]").First();
+                    var values = AreaRows.Short(AreaRows.Read($"[{r.Json}]").First());
                     var facts = columns.Where(c => values.GetValueOrDefault(c.Key) is string).Select(c => new Fact(c.Title, (string)values[c.Key])).ToList();
                     var title = values.GetValueOrDefault("title") as string ?? facts.FirstOrDefault()?.Value ?? "";
-                    return new Hit(r.Id, title, WhereOf(words, title, facts), Values: values.Where(v => v.Key == SystemAreas.Tone || columns.Any(c => c.Key == v.Key)).ToDictionary());
+                    return new Hit(r.Id, title, WhereOf(words, title, facts), Values: values.Where(v => v.Key is SystemAreas.Tone or "more" || columns.Any(c => c.Key == v.Key)).ToDictionary());
                 })], columns.Select(SystemMenu.Column));
             }
         }

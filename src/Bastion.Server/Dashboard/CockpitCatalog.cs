@@ -32,9 +32,9 @@ public static class CockpitCatalog
 
         new("offline-1d", Fleet, "Länger als 1 Tag offline", "Geräte, die sich seit über 24 Stunden nicht gemeldet haben", Clock),
         new("offline-7d", Fleet, "Länger als 7 Tage offline", "Geräte, die sich seit über einer Woche nicht gemeldet haben", Clock),
-        new("server-uptime", Fleet, "Server-Verfügbarkeit", "Durchschnitt aller Server über 30 Tage. Auch kontrolliertes Herunterfahren zählt als Ausfall.", Server),
+        new("server-uptime", Fleet, "Server-Verfügbarkeit", "Durchschnitt aller Server über 30 Tage. Kontrolliertes Herunterfahren zählt nicht als Ausfall.", Server),
         new("contact-days", Fleet, "Tage mit Kontakt", "Anteil der Tage, an denen sich die Geräte mindestens einmal gemeldet haben, über 30 Tage", Calendar),
-        new("longest-gap", Fleet, "Längste Lücke", "Längste Zeit ohne Verbindung bei einem Gerät in den letzten 30 Tagen", Clock),
+        new("longest-gap", Fleet, "Längste Lücke", "Längste Zeit ohne Verbindung bei einem Gerät in den letzten 30 Tagen, ohne kontrolliertes Herunterfahren", Clock),
         new("new", Fleet, "Neue Geräte", "In den letzten 30 Tagen angemeldet", Plus),
         new("removed", Fleet, "Entfernte Geräte", "In den letzten 30 Tagen entfernt", Bin, Global: true),
         new("maintenance", Fleet, "In Wartung", "Geräte im Wartungsmodus, auch über Kunde oder Standort", Wrench),

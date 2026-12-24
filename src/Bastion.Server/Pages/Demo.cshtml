@@ -7,5 +7,12 @@
 <div class="demo-page">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4M9 7l6 6M15 7l-6 6" /></svg>
     <h1>@Model.Feature gibt es in der Demo nicht</h1>
-    <p>Die Geräte hier sind erfunden, dahinter steht kein Rechner, mit dem sich Bastion verbinden könnte. Auf einem eigenen Server öffnet sich an dieser Stelle die Verbindung zum Gerät.</p>
+    @if (Model.IsDownload)
+    {
+        <p>Agent, Bastion Connect und Skripte lädt man vom eigenen Server herunter, weil dessen Adresse darin steht.</p>
+    }
+    else
+    {
+        <p>Die Geräte hier sind erfunden, dahinter steht kein Rechner, mit dem sich Bastion verbinden könnte. Auf einem eigenen Server öffnet sich an dieser Stelle die Verbindung zum Gerät.</p>
+    }
 </div>

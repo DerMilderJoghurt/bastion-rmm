@@ -35,15 +35,25 @@ public sealed partial class DetailsModel
             string? part;
             try { part = JsonNode.Parse(live.Output ?? "{}")?[kind]?.ToJsonString(); } catch (JsonException) { part = null; }
             if (await StoreAsync(agent, kind, part, ct) is not { } json) return new JsonResult(new { ok = false, message = "Antwort des Geräts unlesbar.", online });
-            areas[kind] = Area(json, DateTimeOffset.UtcNow, live: true);
+            areas[kind] = Area(AreaRows.Short(kind, json), DateTimeOffset.UtcNow, live: true);
         }
-        else foreach (var row in await db.AgentSnapshots.AsNoTracking().Where(s => s.AgentId == agent.Id && kinds.Contains(s.Kind)).ToListAsync(ct)) areas[row.Kind] = Area(row.DataJson, row.AtUtc, live: false);
+        else foreach (var row in await db.AgentSnapshots.AsNoTracking().Where(s => s.AgentId == agent.Id && kinds.Contains(s.Kind)).ToListAsync(ct)) areas[row.Kind] = Area(AreaRows.Short(row.Kind, row.DataJson), row.AtUtc, live: false);
         var old = !AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.SystemMinVersion);
         // Eine Live-Abfrage hat den Fehler ihres Bereichs eben erledigt, die übrigen kennt die Seite schon.
         var errors = refresh ? null : new JsonObject(SnapshotStore.ParseErrors(agent.InventoryErrorsJson).Where(e => kinds.Contains(e.Key)).Select(e => KeyValuePair.Create(e.Key, (JsonNode?)Texts.Say(e.Value))));
         var message = areas.Count > 0 ? null : old ? $"Dieser Reiter braucht am Gerät mindestens Agent {AgentFeatures.SystemMinVersion}, installiert ist {agent.AgentVersion}." : "Noch nichts gespeichert, kommt mit der nächsten Inventarisierung";
         return Content(new JsonObject { ["ok"] = areas.Count > 0, ["message"] = Texts.Say(message), ["online"] = online, ["areas"] = areas, ["errors"] = errors }.ToJsonString(), "application/json; charset=utf-8");
         static JsonObject Area(string json, DateTimeOffset at, bool live) => new() { ["at"] = at.ToString("O"), ["live"] = live, ["data"] = JsonNode.Parse(json) };
+    }
+
+    /// <summary>Maschinen und Protokoll zu einem Lauf im Sicherungsverlauf (ab 0.74.0).</summary>
+    public async Task<IActionResult> OnGetBackupRunAsync(Guid id, string? product, string? title, long start, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ServicesView, track: false, ct);
+        if (agent is null) return denied!;
+        var json = await db.AgentSnapshots.AsNoTracking().Where(s => s.AgentId == agent.Id && s.Kind == BackupAreas.Runs).Select(s => s.DataJson).FirstOrDefaultAsync(ct);
+        var run = AreaRows.Read(json).FirstOrDefault(r => r.GetValueOrDefault("start") is long at && at == start && r.GetValueOrDefault("product") as string == product && r.GetValueOrDefault("title") as string == title);
+        return run is null ? NotFound() : new JsonResult(new { objects = run.GetValueOrDefault(BackupAreas.Objects) as string, log = run.GetValueOrDefault(BackupAreas.Log) as string });
     }
 
     /// <summary>Etwas in einem Bereich abfragen oder ändern (ab 0.71.0). Recht, Activity Feed und Vormerken stehen in <see cref="SystemOps"/>.</summary>
@@ -60,14 +70,16 @@ public sealed partial class DetailsModel
         var result = await deviceActions.RunAsync(agent, action.Permission, AgentActions.SystemAction, args, action.Audit, action.Text!(values), ct);
         // Der Agent hat den Bereich nach der Änderung gleich neu gelesen.
         var state = result.Ok && !result.Queued() ? await SystemOps.StoreAsync(db, agent.Id, action.Area, result.Output, DateTimeOffset.UtcNow, ct) : null;
+        if (state is not null) state = AreaRows.Short(action.Area, state);
         return Content(new JsonObject { ["ok"] = result.Ok, ["message"] = Texts.Say(result.Message), ["queued"] = result.Queued(), ["at"] = DateTimeOffset.UtcNow.ToString("O"), ["state"] = state is null ? null : JsonNode.Parse(state) }.ToJsonString(), "application/json; charset=utf-8");
     }
 
-    /// <summary>Ordner auf dem Gerät für die Auswahl (ab 0.71.0). Wer Freigaben ändern darf, braucht dafür kein eigenes Recht an den Dateien: Er sieht nur Namen von Ordnern.</summary>
+    /// <summary>Ordner auf dem Gerät für die Auswahl (ab 0.71.0). Wer Freigaben ändern darf, braucht dafür kein eigenes Recht an den Dateien: Er sieht nur Namen von Ordnern. Dasselbe gilt für Ausnahmen in Defender.</summary>
     public async Task<IActionResult> OnPostFoldersAsync(Guid id, string? path, CancellationToken ct)
     {
         if (path is { Length: > 1000 }) return BadRequest();
         var (agent, denied) = await AuthorizeAsync(id, Permissions.SharesManage, track: false, ct);
+        if (agent is null) (agent, denied) = await AuthorizeAsync(id, Permissions.DefenderManage, track: false, ct);
         if (agent is null) return denied!;
         return await LiveAsync(id, AgentActions.Folders, new() { ["path"] = path ?? "" }, ct);
     }

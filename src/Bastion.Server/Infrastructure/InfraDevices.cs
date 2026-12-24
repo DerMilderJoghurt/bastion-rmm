@@ -106,7 +106,7 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
         var (now, cutoff) = (DateTimeOffset.UtcNow, DateTimeOffset.UtcNow - options.Value.OfflineAfter);
         // Was der Benutzer in diesem Bereich tun darf, je Kunde gleich.
         var ops = found.Select(f => f.CustomerId ?? Guid.Empty).Distinct().ToDictionary(c => c, c => (IReadOnlyList<string>)[.. Queue.SystemOps.Allowed(kind, p => access.Has(p, c == Guid.Empty ? null : c))]);
-        return found.OrderBy(f => f.Hostname, StringComparer.OrdinalIgnoreCase).SelectMany(f => (section.Area is null ? SystemValues(section.Key, f.DataJson, now) : AreaRows.Read(f.DataJson))
+        return found.OrderBy(f => f.Hostname, StringComparer.OrdinalIgnoreCase).SelectMany(f => (section.Area is null ? SystemValues(section.Key, f.DataJson, now) : AreaRows.Read(f.DataJson).Select(AreaRows.Short))
             .Select(v => new InfraRow(f.Id, f.Hostname, f.Type == "Server", f.IsLaptop, tracker.IsConnected(f.Id) && f.LastSeenUtc >= cutoff, f.Customer, f.CustomerId, f.Site, v, Computer: f.SystemHostname, Platform: f.OsPlatform, Ops: ops[f.CustomerId ?? Guid.Empty]))).ToList();
     }
 
@@ -117,7 +117,7 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
     {
         var found = await Query(db, access, section, new()).Where(a => db.AgentSnapshots.Any(s => s.AgentId == a.Id && s.Kind == kind))
             .Select(a => new { a.Id, a.Hostname, a.OsPlatform, a.SystemHostname, a.AgentVersion, CustomerId = a.Site == null ? (Guid?)null : a.Site.CustomerId, Customer = a.Site == null ? null : a.Site.Customer!.Name, Site = a.Site == null ? null : a.Site.Name }).ToListAsync(ct);
-        return [.. found.Where(f => AgentFeatures.Supports(f.AgentVersion, AgentFeatures.ManageMinVersion))
+        return [.. found.Where(f => AgentFeatures.Supports(f.AgentVersion, kind switch { BackupAreas.Space => AgentFeatures.VeeamSpaceMinVersion, DefenderExclusions.Area => AgentFeatures.DefenderMinVersion, _ => AgentFeatures.ManageMinVersion }))
             .Select(f => new Target(f.Id, f.Hostname, f.OsPlatform, f.SystemHostname, f.Customer, f.Site, tracker.IsConnected(f.Id), [.. Queue.SystemOps.Allowed(kind, p => access.Has(p, f.CustomerId))]))
             .Where(t => t.Ops.Contains("save")).OrderByDescending(t => t.Online).ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase)];
     }
@@ -131,11 +131,11 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
         if (KindOf(section) is not { } kind) return [];
         var found = await Query(db, access, section, scope).Select(a => new
         {
-            a.Id, a.Hostname, a.AgentVersion, a.InventoryErrorsJson, a.LastSeenUtc, Type = a.DeviceTypeOverride ?? a.DeviceType, Site = a.Site == null ? null : a.Site.Name, Customer = a.Site == null ? null : a.Site.Customer!.Name,
+            a.Id, a.Hostname, a.AgentVersion, a.InventoryErrorsJson, a.LastSeenUtc, Windows = a.OsPlatform == "windows", Type = a.DeviceTypeOverride ?? a.DeviceType, Site = a.Site == null ? null : a.Site.Name, Customer = a.Site == null ? null : a.Site.Customer!.Name,
             Has = db.AgentSnapshots.Any(s => s.AgentId == a.Id && s.Kind == kind), Any = db.AgentSnapshots.Any(s => s.AgentId == a.Id && AgentActions.SystemKinds.Contains(s.Kind)),
         }).ToListAsync(ct);
         var cutoff = DateTimeOffset.UtcNow - options.Value.OfflineAfter;
-        return found.Select(f => (Row: f, Reason: MissingReason(section.Area is not null && !AgentFeatures.Supports(f.AgentVersion, AgentFeatures.ManageMinVersion) ? AgentFeatures.ManageMinVersion : AgentFeatures.SystemMinVersion, f.AgentVersion, SnapshotStore.ParseErrors(f.InventoryErrorsJson).GetValueOrDefault(kind), f.Has, f.Any))).Where(f => f.Reason is not null)
+        return found.Select(f => (Row: f, Reason: MissingReason(section.Area?.Kind == BackupAreas.Space && f.Windows && !AgentFeatures.Supports(f.AgentVersion, AgentFeatures.VeeamSpaceMinVersion) ? AgentFeatures.VeeamSpaceMinVersion : section.Area is not null && !AgentFeatures.Supports(f.AgentVersion, AgentFeatures.ManageMinVersion) ? AgentFeatures.ManageMinVersion : AgentFeatures.SystemMinVersion, f.AgentVersion, SnapshotStore.ParseErrors(f.InventoryErrorsJson).GetValueOrDefault(kind), f.Has, f.Any))).Where(f => f.Reason is not null)
             .OrderBy(f => f.Row.Hostname, StringComparer.OrdinalIgnoreCase)
             .Select(f => new Missing(f.Row.Id, f.Row.Hostname, f.Row.Type == "Server", f.Row.Customer, f.Row.Site, tracker.IsConnected(f.Row.Id) && f.Row.LastSeenUtc >= cutoff, f.Reason!)).ToList();
     }

@@ -1,10 +1,11 @@
 // Bastion RMM – Datensicherung (ab 0.71.0): Aufträge mit letztem Lauf, Fortschritt live, Verlauf als Kästchen und „Jetzt sichern“. Den Start kennt auch das Inventar.
 (() => {
     'use strict';
-    const { el, button, field, select, input } = window.bastionDom, { send, notice, format } = window.bastionAreas;
+    const { el, call, button, field, select, input } = window.bastionDom, { send, notice, format } = window.bastionAreas;
     const Area = 'sys.backup', Agent = 'Veeam Agent';
     const Modes = { normal: ['Normale Sicherung', 'Wie nach Zeitplan, meist inkrementell.'], full: ['Aktives Vollbackup', 'Liest alle Daten neu und beginnt eine neue Kette. Dauert länger und braucht Platz am Ziel.'], standalone: ['Eigenständiges Vollbackup', 'Eine vollständige Sicherung neben der Kette, der Zeitplan läuft davon unberührt weiter.'] };
     const Tone = { Erfolgreich: 'ok', 'Mit Warnung': 'warn', Fehlgeschlagen: 'bad' };
+    const say = t => t ? bastionSay(t) : t;
     const same = (p, r) => p.product === r.product && (p.id && r.id ? p.id.toLowerCase() === r.id.toLowerCase() : plain(p.name) === plain(r.title));
     // Im Namen des Protokolls ersetzt Veeam Leer- und Sonderzeichen.
     const plain = t => (t || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '_');
@@ -25,6 +26,26 @@
     }
     const startable = (r, ctx) => ctx.can('start') && ctx.online && r.modes && r.running !== 1;
 
+    // ---- Ein Lauf ausführlich (ab 0.74.0) ----
+    const Runs = 'sys.backupruns', Results = { ok: 'Erfolgreich', warn: 'Mit Warnung', bad: 'Fehlgeschlagen' };
+    const length = s => s >= 3600 ? `${Math.floor(s / 3600)} Std. ${Math.floor(s % 3600 / 60)} Min.` : s >= 60 ? `${Math.floor(s / 60)} Min.` : `${s} Sek.`;
+    /** Maschinen und Protokoll holt erst der Klick. */
+    async function more(r, device) {
+        if (!r.more) return [];
+        let d;
+        try { d = await call(`/devices/${device}?handler=BackupRun&${new URLSearchParams({ product: r.product, title: r.title, start: r.start })}`); }
+        catch { window.bastionToast('Die Einzelheiten konnten nicht geladen werden.', 'error'); return []; }
+        const objects = (d.objects || '').split('\n').filter(Boolean).map(line => {
+            const [name, result, processed, read, sent, seconds, note] = line.split('\t'), size = (label, n) => n && `${label}: ${format('bytes', n)}`;
+            return { name, value: [Results[result], size('Verarbeitet', processed), size('Gelesen', read), size('Übertragen', sent), seconds && `Dauer: ${length(+seconds)}`].filter(Boolean).map(say).join(' · ') + (note ? '\n' + say(note) : '') || '—', mono: false };
+        });
+        return [objects.length && { title: 'Gesicherte Systeme', facts: objects }, d.log && { title: 'Protokoll', facts: [{ name: 'Einträge', value: d.log, mono: true, long: true }] }].filter(Boolean);
+    }
+    async function open(r, ctx) {
+        const columns = ctx.columns(Runs);
+        window.bastionDetails(`${r.title}, ${format('date', r.start)}`, await window.bastionAreas.blocks(Runs, columns, r, ctx.id), { under: `Sicherungsverlauf auf ${ctx.name}` });
+    }
+
     function view(ctx) {
         const box = el('div', 'backup-view');
         let data = [], live = null, error = null, timer = 0, busy = false, wait = 0;
@@ -34,7 +55,7 @@
             const runs = (ctx.area('sys.backupruns') || []).filter(x => x.product === r.product && x.title === r.title).slice(0, 30).reverse();
             if (!runs.length) return null;
             const line = el('div', 'backup-strip');
-            for (const x of runs) { const s = el('span', Tone[x.state] || ''); s.dataset.tip = [`${format('date', x.start)}: ${x.state}`, x.mode, x.duration, x.size && format('bytes', x.size), x.note].filter(Boolean).join('\n'); line.append(s); }
+            for (const x of runs) { const s = el('button', Tone[x.state] || ''); s.type = 'button'; s.setAttribute('aria-label', `${format('date', x.start)}: ${say(x.state)}`); s.addEventListener('click', () => open(x, ctx)); s.dataset.tip = [`${format('date', x.start)}: ${say(x.state)}`, say(x.mode), say(x.duration), x.size && format('bytes', x.size), say(x.note), say('Klicken zeigt alle Einzelheiten.')].filter(Boolean).join('\n'); line.append(s); }
             return el('div', 'backup-history', el('span', 'muted fine', runs.length === 1 ? 'Der letzte Lauf' : `Die letzten ${runs.length} Läufe`), line);
         }
         function card(r) {
@@ -42,11 +63,11 @@
             const bar = now && el('div', 'scan-progress' + (now.percent === null || now.percent === undefined ? ' busy' : ''), el('span'));
             if (bar && !bar.classList.contains('busy')) bar.firstChild.style.width = `${now.percent}%`;
             return el('section', 'backup-card',
-                el('header', null, el('div', null, el('strong', null, r.title), el('span', 'muted fine', [r.product, r.kind].filter(Boolean).join(' · '))),
-                    el('span', 'badge ' + (now ? 'info' : live && r.running === 1 ? '' : r.tone || ''), now ? now.percent === null || now.percent === undefined ? 'Läuft, wird vorbereitet' : `Läuft, ${now.percent} %` : live && r.running === 1 ? 'Gerade beendet' : r.state),
+                el('header', null, el('div', null, el('strong', null, r.title), el('span', 'muted fine', [say(r.product), say(r.kind)].filter(Boolean).join(' · '))),
+                    el('span', 'badge ' + (now ? 'info' : live && r.running === 1 ? '' : r.tone || ''), now ? now.percent === null || now.percent === undefined ? 'Läuft, wird vorbereitet' : `Läuft, ${now.percent} %` : live && r.running === 1 ? 'Gerade beendet' : say(r.state)),
                     startable({ ...r, running: now ? 1 : 0 }, ctx) && button('Jetzt sichern …', 'small', () => start(r, ctx, () => { wait = 12; ask(); }))),
-                bar, el('dl', 'backup-facts', fact('Letzter Lauf', r.last && format('date', r.last)), fact('Dauer', r.duration), fact('Größe', r.size && format('bytes', r.size)), fact('Art', r.mode), fact('Nächster Lauf', r.plan || r.next && format('date', r.next)), fact('Ziel', r.target)),
-                r.note && el('p', 'backup-note ' + (r.tone === 'bad' && !now ? 'bad' : 'muted'), r.note), strip(r));
+                bar, el('dl', 'backup-facts', fact('Letzter Lauf', r.last && format('date', r.last)), fact('Dauer', say(r.duration)), fact('Größe', r.size && format('bytes', r.size)), fact('Art', say(r.mode)), fact('Nächster Lauf', say(r.plan) || r.next && format('date', r.next)), fact('Ziel', r.target)),
+                r.note && el('p', 'backup-note ' + (r.tone === 'bad' && !now ? 'bad' : 'muted'), say(r.note)), strip(r));
         }
         const draw = () => box.replaceChildren(...[error && notice('warn-box', 'Der Fortschritt lässt sich nicht lesen. ' + error), ...data.map(card)].filter(Boolean));
 
@@ -74,4 +95,5 @@
     }
 
     window.bastionAreas.add(Area, { view, row: (r, ctx) => startable(r, ctx) ? [{ key: 'start', label: 'Jetzt sichern …', icon: 'M8 5v14l11-7z', run: () => start(r, ctx) }] : [] });
+    window.bastionAreas.add(Runs, { more });
 })();

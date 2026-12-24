@@ -16,6 +16,7 @@ public sealed class LogBuffer(LogFile? file = null)
 
     public void Add(string line)
     {
+        line = LogSecrets.Mask(line);
         file?.Add(line);
         _lines.Enqueue(line);
         while (_lines.Count > Capacity && _lines.TryDequeue(out _)) { }
@@ -38,6 +39,14 @@ public sealed class LogBuffer(LogFile? file = null)
         return page is { Lines.Count: 0, Cursor: null } or null && string.IsNullOrEmpty(cursor)
             ? new AgentLogPage(_lines.Where(Keep).Where(l => string.IsNullOrEmpty(search) || l.Contains(search, StringComparison.OrdinalIgnoreCase)).TakeLast(count).ToList(), null) : page ?? new AgentLogPage([], null);
     }
+
+    /// <inheritdoc cref="LogFile.Next"/>
+    public (string To, byte[] Text)? Next(string? position, int max) => file?.Next(position, max);
+
+    private int _urgent;
+    /// <summary>Seit dem letzten Mal kam eine Warnung oder ein Fehler dazu. Die soll der Server bald haben.</summary>
+    public bool IsUrgent => Volatile.Read(ref _urgent) == 1;
+    public void TakeUrgent() => Volatile.Write(ref _urgent, 0);
 
     // ---- Wiederkehrende Warnungen und Fehler für die Geräteseite ----
     /// <summary>So lange gilt ein Fehler ohne neues Vorkommen noch als aktuell. Klappt der Vorgang wieder, ist er sofort erledigt.</summary>
@@ -63,6 +72,7 @@ public sealed class LogBuffer(LogFile? file = null)
     public void Track(string level, string source, string key, string message, DateTimeOffset? at = null, string? subject = null)
     {
         var now = at ?? DateTimeOffset.UtcNow;
+        Volatile.Write(ref _urgent, 1);
         lock (_problemLock)
         {
             var id = source + "|" + subject + "|" + key;

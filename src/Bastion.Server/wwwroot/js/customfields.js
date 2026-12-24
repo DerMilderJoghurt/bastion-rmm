@@ -39,7 +39,7 @@
                 method: 'POST', headers: { RequestVerificationToken: token(), Accept: 'application/json' }, body: new URLSearchParams(data),
             }).catch(() => null);
             if (!res) return { ok: false, message: 'Keine Verbindung zum Server.' };
-            return res.ok ? res.json() : { ok: false, message: 'Fehler ' + res.status };
+            return res.ok ? res.json() : { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
         }
 
         function secret(at, targetId) {

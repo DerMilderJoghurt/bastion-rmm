@@ -9,6 +9,7 @@
         days: [[1, 'Tage', 'Tag'], [7, 'Wochen', 'Woche'], [365, 'Jahre', 'Jahr']],
         chars: [[1, 'Zeichen', 'Zeichen']],
         values: [[1, 'Werte', 'Wert']],
+        megabytes: [[1, 'MB', 'MB']],
     };
     const known = new WeakSet();
 

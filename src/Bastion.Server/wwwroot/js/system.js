@@ -20,7 +20,7 @@
 
     const ctx = kind => ({
         id: root.dataset.id, name: root.dataset.name, platform: root.dataset.platform, online, can: op => allowed.has(`${kind}:${op}`),
-        done(state, at) { areas[kind] = { at, live: true, data: state }; delete errors[kind]; count(); if (shown === kind) render(); }, reload: () => load(true), area: other => areas[other]?.data,
+        done(state, at) { areas[kind] = { at, live: true, data: state }; delete errors[kind]; count(); if (shown === kind) render(); }, reload: () => load(true), area: other => areas[other]?.data, columns: other => defs.get(other)?.columns || [],
     });
 
     // ---- Bereiche mit eigener Form ----
@@ -72,7 +72,7 @@
         const t = el('table', 'devices live-table'), body = el('tbody'), head = el('tr'), wrap = el('div', 'table-scroll', t);
         t.dataset.cols = 'sys-' + key;
         if (bulk) head.append(Object.assign(el('th', 'sel'), {}));
-        head.append(...heads.map(h => el('th', h[0] === '#' ? 'num' : null, h.replace('#', ''))));
+        head.append(...heads.map(h => el('th', h[0] === '#' ? 'num' : null, bastionSay(h.replace('#', '')))));
         if (act) { const th = el('th', 'live-actions'); th.dataset.filter = 'off'; head.append(th); }
         t.append(el('thead', null, head), body);
         const box = el('div', null, wrap);
@@ -102,7 +102,7 @@
                 const tr = cells[0]?.parentElement;
                 if (!tr || tr.dataset.rowDetails !== undefined) return;
                 tr.dataset.rowDetails = '';
-                tr.addEventListener('click', e => { if (!String(getSelection()) && !e.target.closest('a, button, input, label')) window.bastionDetails(s.title(r), [{ title: '', facts: s.facts(r).filter(f => f.value) }], { under: `${def.title} auf ${root.dataset.name}`, actions: actions(r) }); });
+                tr.addEventListener('click', async e => { if (!String(getSelection()) && !e.target.closest('a, button, input, label')) window.bastionDetails(s.title(r), def.columns ? await A.blocks(def.kind, def.columns, r, root.dataset.id) : [{ title: '', facts: s.facts(r).filter(f => f.value) }], { under: `${def.title} auf ${root.dataset.name}`, actions: actions(r) }); });
                 if (acts) tr.addEventListener('contextmenu', e => { if (!e.shiftKey && menu(r, e.clientX, e.clientY)) e.preventDefault(); });
             });
             return cells;

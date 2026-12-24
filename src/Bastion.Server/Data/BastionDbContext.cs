@@ -47,6 +47,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<RustDeskDeviceEntity> RustDeskDevices => Set<RustDeskDeviceEntity>();
     public DbSet<UpdateEventEntity> UpdateEvents => Set<UpdateEventEntity>();
     public DbSet<DeviceChangeEntity> DeviceChanges => Set<DeviceChangeEntity>();
+    public DbSet<AgentLogEntity> AgentLogs => Set<AgentLogEntity>();
     public DbSet<SpeedTestEntity> SpeedTests => Set<SpeedTestEntity>();
     public DbSet<QueuedActionEntity> QueuedActions => Set<QueuedActionEntity>();
     public DbSet<PackageTakeoverEntity> PackageTakeovers => Set<PackageTakeoverEntity>();
@@ -178,6 +179,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.SessionsJson).HasColumnType("jsonb");
             e.Property(x => x.AgentUpdateJson).HasColumnType("jsonb");
             e.Property(x => x.ShutdownKind).HasMaxLength(16);
+            e.Property(x => x.LogPosition).HasMaxLength(64);
             e.Property(x => x.SoftwareJson).HasColumnType("jsonb");
             e.Property(x => x.ServicesJson).HasColumnType("jsonb");
             e.Property(x => x.UsersJson).HasColumnType("jsonb");
@@ -355,6 +357,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
         {
             e.ToTable("agent_availability");
             e.HasKey(x => x.Id);
+            e.Property(x => x.EndKind).HasMaxLength(16);
             e.HasIndex(x => new { x.AgentId, x.StartUtc });
             // Gerät gelöscht = Verlauf weg.
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
@@ -486,6 +489,14 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Name).HasMaxLength(300);
             e.Property(x => x.Before).HasMaxLength(300);
             e.Property(x => x.After).HasMaxLength(300);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<AgentLogEntity>(e =>
+        {
+            e.ToTable("agent_logs");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.AgentId, x.Id });
+            e.HasIndex(x => x.AtUtc);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<SpeedTestEntity>(e =>

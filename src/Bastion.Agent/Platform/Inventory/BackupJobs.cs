@@ -7,15 +7,41 @@ using Bastion.Shared.Contracts;
 namespace Bastion.Agent.Platform.Inventory;
 
 /// <param name="Result">ok, warn, bad oder null, solange er läuft.</param>
-internal sealed record BackupRun(DateTimeOffset Start, DateTimeOffset? End, string? Result, string? Mode = null, long? Size = null, int? Percent = null, string? Note = null)
+internal sealed record BackupRun(DateTimeOffset Start, DateTimeOffset? End, string? Result, string? Mode = null, long? Size = null, int? Percent = null, string? Note = null, BackupMore? More = null)
 {
     public bool Running => Result is null;
 }
+
+/// <summary>Was ein Programm sonst noch über einen Lauf weiß (ab 0.80.0). Alles kann fehlen.</summary>
+/// <param name="Speed">Byte je Sekunde.</param>
+/// <param name="Objects">Je Zeile eine Maschine: Name, Ergebnis, verarbeitet, gelesen, übertragen, Sekunden und Meldung, durch Tabulator getrennt.</param>
+/// <param name="Log">Je Zeile ein Eintrag.</param>
+internal sealed record BackupMore(long? Processed = null, long? Read = null, long? Sent = null, long? Speed = null, string? Neck = null, string? Target = null, string? Version = null, string? Objects = null, string? Log = null);
 
 /// <param name="Id">Kennung im Programm, null = unbekannt.</param>
 /// <param name="Type">Womit das Programm ihn startet.</param>
 /// <param name="Modes">Mögliche Arten zu starten, durch Leerzeichen getrennt, leer = lässt sich nicht starten.</param>
 internal sealed record BackupJob(string Product, string? Id, string Name, string? Kind, string Type, string Modes, IReadOnlyList<BackupRun> Runs, DateTimeOffset? Next = null, string? Target = null, string? Note = null, bool Enabled = true, string? Problem = null);
+
+/// <summary>Angaben zu einem Lauf in die Form von Bastion bringen.</summary>
+internal static partial class BackupText
+{
+    /// <summary>Der Engpass, wie ihn Veeam nennt.</summary>
+    internal static string? Neck(string? name) => name?.Trim().ToLowerInvariant() switch { null or "" or "none" or "notdefined" or "unknown" => null, "source" => "Quelle", "proxy" => "Proxy", "network" => "Netzwerk", "target" => "Ziel", "sourcewan" or "source wan accelerator" => "WAN-Beschleuniger der Quelle", "targetwan" or "target wan accelerator" => "WAN-Beschleuniger am Ziel", _ => name!.Trim() };
+
+    /// <summary>So viele Zeilen, wie der Server speichert. Fehler und Warnungen haben Vorrang vor dem Rest, die Reihenfolge bleibt.</summary>
+    internal static string? Fit(IReadOnlyList<string> lines, int max = 3900)
+    {
+        if (lines.Count == 0) return null;
+        var (keep, left) = (new bool[lines.Count], max);
+        foreach (var urgent in new[] { true, false })
+            for (var i = 0; i < lines.Count; i++)
+                if (!keep[i] && Urgent().IsMatch(lines[i]) == urgent && lines[i].Length + 1 <= left) { keep[i] = true; left -= lines[i].Length + 1; }
+        return string.Join('\n', lines.Where((_, i) => keep[i])) is { Length: > 0 } text ? text : lines[0][..Math.Min(lines[0].Length, max)];
+    }
+
+    [GeneratedRegex(@"\t(?:bad|warn)\t|\b(?:Failed|Error|Warning|Fehler|Warnung)\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)] private static partial Regex Urgent();
+}
 
 /// <summary>
 /// Sicherungen mit Veeam Backup &amp; Replication, Veeam Agent und der Windows-Sicherung (ab 0.79.0). Alles liest das Konto SYSTEM mit seinen eigenen Rechten.
@@ -63,7 +89,8 @@ internal static class BackupJobs
     internal static List<AreaRow> RunRows(IEnumerable<BackupJob> jobs) => jobs.SelectMany(j => j.Runs.Where(r => !r.Running).Take(BackupAreas.RunsPerJob).Select(r =>
     {
         var (state, tone) = Result(r.Result);
-        return (r.Start, Row: new AreaRow(("start", r.Start), ("title", j.Name), ("product", j.Product), ("state", state), ("tone", tone), ("mode", r.Mode), ("duration", Duration(r)), ("size", r.Size), ("note", r.Note), ("id", j.Id)));
+        return (r.Start, Row: new AreaRow(("start", r.Start), ("title", j.Name), ("product", j.Product), ("state", state), ("tone", tone), ("mode", r.Mode), ("duration", Duration(r)), ("size", r.Size), ("note", r.Note), ("id", j.Id), ("end", r.End),
+            ("processed", r.More?.Processed), ("read", r.More?.Read), ("sent", r.More?.Sent), ("speed", r.More?.Speed), ("neck", r.More?.Neck), ("target", r.More?.Target ?? j.Target), ("version", r.More?.Version), (BackupAreas.Objects, r.More?.Objects), (BackupAreas.Log, r.More?.Log)));
     })).OrderByDescending(r => r.Start).Select(r => r.Row).ToList();
 
     private static (string, string) Result(string? result) => result switch { "ok" => ("Erfolgreich", "ok"), "warn" => ("Mit Warnung", "warn"), "bad" => ("Fehlgeschlagen", "bad"), _ => ("Unbekannt", "info") };
@@ -84,10 +111,18 @@ internal static class BackupJobs
             !e.TryGetProperty("runs", out var runs) || runs.ValueKind != JsonValueKind.Array ? [] : runs.EnumerateArray().Where(r => r.ValueKind == JsonValueKind.Object && Time(r, "start") is not null).Select(r =>
             {
                 var result = Text(r, "result");
-                return new BackupRun(Time(r, "start")!.Value, Time(r, "end"), result switch { "running" => null, "ok" or "warn" or "bad" => result, _ => "unknown" }, Text(r, "mode"), Number(r, "size") is > 0 and var s ? s : null, Number(r, "percent") is >= 0 and <= 100 and var p ? (int)p : null, Text(r, "note"));
+                return new BackupRun(Time(r, "start")!.Value, Time(r, "end"), result switch { "running" => null, "ok" or "warn" or "bad" => result, _ => "unknown" }, Text(r, "mode"), Number(r, "size") is > 0 and var s ? s : null, Number(r, "percent") is >= 0 and <= 100 and var p ? (int)p : null, Text(r, "note"), More(r));
             }).OrderByDescending(r => r.Start).ToList(),
             Time(e, "next"), Text(e, "target"), Text(e, "note"), Text(e, "enabled") != "0")).ToList();
 
+        static BackupMore? More(JsonElement r)
+        {
+            static long? Positive(JsonElement e, string name) => Number(e, name) is > 0 and var n ? n : null;
+            var objects = At(r, "objects") is { ValueKind: JsonValueKind.Array } list ? list.EnumerateArray().Where(o => o.ValueKind == JsonValueKind.Object).Select(o => string.Join('\t', new[] { Text(o, "name"), Text(o, "result"), Positive(o, "processed")?.ToString(), Positive(o, "read")?.ToString(), Positive(o, "sent")?.ToString(), Positive(o, "seconds")?.ToString(), Text(o, "note") }.Select(t => t is null ? "" : Regex.Replace(t, @"\s+", " ")))).ToList() : [];
+            var log = At(r, "log") is { ValueKind: JsonValueKind.Array } lines ? lines.EnumerateArray().Where(l => l.ValueKind == JsonValueKind.String).Select(l => CleanText.Of(l.GetString())!.Trim()).Where(l => l.Length > 0).ToList() : [];
+            var more = new BackupMore(Positive(r, "processed"), Positive(r, "read"), Positive(r, "sent"), Positive(r, "speed"), BackupText.Neck(Text(r, "neck")), Text(r, "target"), Text(r, "version"), BackupText.Fit(objects), BackupText.Fit(log));
+            return more == new BackupMore() ? null : more;
+        }
         static JsonElement? At(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined) ? v : null;
         static string? Text(JsonElement e, string name) => At(e, name) is { } v && CleanText.Of(v.ValueKind == JsonValueKind.String ? v.GetString() : v.GetRawText())?.Trim() is { Length: > 0 } text ? text : null;
         static long? Number(JsonElement e, string name) => At(e, name) is { ValueKind: JsonValueKind.Number } v && v.TryGetDouble(out var d) && double.IsFinite(d) && Math.Abs(d) < 9e15 ? (long)d : null;

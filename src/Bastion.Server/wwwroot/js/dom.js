@@ -47,7 +47,7 @@
 
     /**
      * Einzelheiten zu einer Zeile, je nach „Mein Konto“ in der Mitte oder rechts. Jede Angabe lässt sich kopieren.
-     * blocks = [{ title, facts: [{ name, value, mono, badge }] }], badge = Farbe (ok, warn, bad, info).
+     * blocks = [{ title, facts: [{ name, value, mono, badge }] }], badge = Farbe (ok, warn, bad, info). long = viele Zeilen über die ganze Breite, z. B. ein Protokoll.
      * device = { id, name, place } zeigt oben, zu welchem Gerät es gehört. actions = [{ label, run, danger }] stehen unten links.
      */
     window.bastionDetails = (title, blocks, { device, actions = [], under } = {}) => {
@@ -60,7 +60,7 @@
         const holder = el('div', 'inf-info-blocks');
         for (const b of blocks) {
             const list = el('dl', 'inf-info-facts');
-            for (const f of b.facts) list.append(el('dt', null, f.name), el('dd', null, f.badge ? el('span', 'badge ' + f.badge, f.value) : el('span', f.mono ? 'mono' : null, f.value), iconButton(Copy, `${f.name} kopieren`, () => copy(f.value, `${f.name} kopiert.`), 'small')));
+            for (const f of b.facts) list.append(Object.assign(el('dt', null, f.name), { hidden: !!f.long }), el('dd', f.long ? 'long' : null, f.badge ? el('span', 'badge ' + f.badge, f.value) : el('span', f.mono ? 'mono' : null, f.value), iconButton(Copy, `${f.name} kopieren`, () => copy(f.value, `${f.name} kopiert.`), 'small')));
             holder.append(el('section', null, b.title && el('h3', null, b.title), list));
         }
         if (!blocks.some(b => b.facts.length)) holder.replaceChildren(el('p', 'muted', 'Dazu hat das Gerät nichts weiter gemeldet.'));

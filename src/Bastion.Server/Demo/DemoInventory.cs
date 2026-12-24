@@ -7,7 +7,7 @@ namespace Bastion.Server.Demo;
 internal static class DemoInventory
 {
     /// <summary>Die Demo zeigt Geräte mit der Agent-Version, die zu diesem Server gehört. Nur dann ist alles freigeschaltet.</summary>
-    public const string AgentVersion = "0.79.1";
+    public const string AgentVersion = "0.80.0";
     internal const long MB = 1L << 20, GB = 1L << 30;
 
     private sealed record Release(string Version, string Build, string? Kb);

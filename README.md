@@ -231,7 +231,13 @@ Die Seite „Inventar“ zeigt das gespeicherte Inventar über alle Kunden. Prog
 
 **Datensicherung** (ab Agent 0.79.0, `Contracts/Backup.cs`, im Agent `Actions/BackupActions.cs`): Veeam Backup & Replication liest der Agent über das PowerShell-Modul von Veeam, ab Version 13 braucht das PowerShell 7 auf dem Server. Der Agent läuft als SYSTEM. Dieses Konto braucht in Veeam unter „Users and Roles“ die Rolle „Veeam Backup Administrator“. Zugangsdaten speichert Bastion dafür keine. Reicht der Zugriff nicht, steht der Grund am Gerät.
 
-Die Rechte zum Ändern und Löschen am Gerät (Freigaben, Drucker, Profile, Energie, Standardprogramme, Datensicherung starten) enthält nach dem Update nur der Vollzugriff.
+**Einzelheiten je Lauf** (ab Agent 0.80.0): Für die letzten drei Läufe je Auftrag liest der Agent auch die gesicherten Systeme und Meldungen. Der Server behält sie für bis zu 1.000 Läufe je Gerät, danach nur die Zeile im Verlauf.
+
+**Defender-Ausnahmen** (ab Agent 0.80.0, `Contracts/DefenderExclusions.cs`, im Agent `Actions/DefenderActions.cs`): Angelegt und entfernt werden sie mit `Add-MpPreference` und `Remove-MpPreference`, danach liest der Agent nach, ob Defender sie übernommen hat. Richtlinien und den Manipulationsschutz ändert er nicht, beides steht als Grund in der Antwort.
+
+**Platzwarnungen des Veeam Agent** (ab Agent 0.80.0): Der Agent setzt unter `HKLM\SOFTWARE\Veeam\Veeam Endpoint Backup` die Werte `BackupRepositoryFreeSpaceThresholdPercent` (Grenze am Sicherungsziel, Vorgabe von Veeam 10 %) und `DisableVolumeFreeSpaceCheckWarning` (gesicherte Laufwerke, [KB3123](https://www.veeam.com/kb3123)) und startet danach den Dienst `VeeamEndpointBackupSvc` neu. Läuft gerade eine Sicherung, wartet er bis zu 24 Stunden auf ihr Ende. Für das Ziel hat Veeam keinen Ausschalter, „Praktisch aus“ setzt die Grenze auf 1 %.
+
+Die Rechte zum Ändern und Löschen am Gerät (Freigaben, Drucker, Profile, Energie, Standardprogramme, Datensicherung starten, Veeam-Platzwarnungen, Defender-Ausnahmen) enthält nach dem Update nur der Vollzugriff.
 
 Spalten, ihre Reihenfolge und Breite speichert Bastion je Benutzer (`Recent/ColumnLayout.cs`, `wwwroot/js/colwidth.js`). In allen übrigen Tabellen erledigt das `wwwroot/js/columns.js`: Eine Tabelle bekommt dafür nur einen Namen (`data-cols="name"`), gespeichert wird in `Recent/TableLayouts.cs`. Ein Test prüft, dass jede Tabelle einen Namen hat oder mit `data-cols="off"` ausdrücklich ausgenommen ist.
 
@@ -314,11 +320,13 @@ Nach einem Fehler versucht der Agent dieselbe Version nach 1, 6 und dann alle 24
 
 „…“ → „Agent-Log abrufen“ zeigt das Log mit Suche und Filter nach Stufe. Ab Agent 0.72.0 liegt es im Datenordner unter `log`, übersteht Neustarts und bleibt 30 Tage, höchstens 50 MB (`Actions/LogFile.cs`).
 
+Ab Agent 0.80.0 schickt der Agent es außerdem gepackt an den Server (`Services/LogUpload.cs`, dort `Agents/AgentLogs.cs`): neue Zeilen alle fünf Minuten, Warnungen und Fehler nach spätestens einer Minute, die letzten beim Herunterfahren. So ist es auch lesbar, wenn das Gerät aus ist. Aufbewahrung (Vorgabe 30 Tage), Größe je Gerät (Vorgabe 10 MB) und der Schalter dafür stehen unter Einstellungen → „Daten & Aufbewahrung“.
+
 ### Geräte entfernen
 
 Auf der Geräteseite unter **Gerät entfernen**. Mit Deinstallation bestätigt der Agent den Auftrag, der Server löscht das Gerät und der Agent startet ein kleines Skript, das Dienst, Programm und Daten entfernt. Offline-Geräte bleiben als „Wird entfernt“ stehen, bis sie sich melden, höchstens 7 Tage (`Bastion__RemovalGracePeriod`). Danach wird nur der Eintrag gelöscht.
 
-Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzte Heartbeat höchstens 90 Sekunden alt ist. Fährt es kontrolliert herunter, meldet der Agent das vorher und es steht als **heruntergefahren** da. Ein Server, der ohne diese Meldung fehlt oder nach einem Neustart nicht zurückkommt, zeigt nach 5 Minuten eine **Warnung** und nach 10 Minuten eine **Störung**. Beide Zeiten stehen unter Einstellungen, Überwachung, ebenso die Gründe, bei denen „Neustart ausstehend“ erscheint (`Agents/RebootRules.cs`). Im Wartungsmodus und bei ausgeschalteter Überwachung am Server gibt es beides nicht.
+Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzte Heartbeat höchstens 90 Sekunden alt ist. Fährt es kontrolliert herunter, meldet der Agent das vorher und es steht als **heruntergefahren** da. In der Verfügbarkeit hat diese Zeit eine eigene Farbe und zählt nicht als Ausfall. Ein Server, der ohne diese Meldung fehlt oder nach einem Neustart nicht zurückkommt, zeigt nach 5 Minuten eine **Warnung** und nach 10 Minuten eine **Störung**. Beide Zeiten stehen unter Einstellungen, Überwachung, ebenso die Gründe, bei denen „Neustart ausstehend“ erscheint (`Agents/RebootRules.cs`). Im Wartungsmodus und bei ausgeschalteter Überwachung am Server gibt es beides nicht.
 
 ### Benutzer, Rechte und Zwei-Faktor-Anmeldung
 

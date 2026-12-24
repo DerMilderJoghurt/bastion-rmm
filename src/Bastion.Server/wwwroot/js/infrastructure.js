@@ -206,15 +206,19 @@
         box.hidden = !devices.length;
         if (!devices.length) return;
         box.replaceChildren(button('button', offer.label, () => {
+            // Lässt sich etwas auf mehreren Geräten anlegen, gibt es Kästchen, sonst öffnet der Klick gleich das Fenster.
+            const picked = acts.createMany ? new Set() : null, go = list => { w.d.close(); list.length > 1 ? acts.createMany(list.map(ctx)) : acts.create(ctx(list[0])).run(); };
             const w = window.bastionDialog(offer.label.replace(' …', ''), 'lg-pick'), search = window.bastionDom.input('', { placeholder: 'Gerät suchen', label: 'Gerät suchen' }), list = el('div', 'browse-list');
-            w.d.dataset.noDraft = ''; w.ok.remove();
+            w.d.dataset.noDraft = '';
+            if (picked) { w.ok.addEventListener('click', () => go(devices.filter(d => picked.has(d.id)))); w.d.classList.add('many'); } else w.ok.remove();
+            const count = () => { if (picked) { w.ok.disabled = !picked.size; w.ok.textContent = picked.size > 1 ? `Weiter mit ${picked.size} Geräten` : 'Weiter'; } };
             const draw = () => {
                 const q = search.value.toLowerCase().split(/\s+/).filter(Boolean), hits = devices.filter(d => q.every(x => `${d.name} ${d.customer || ''} ${d.site || ''}`.toLowerCase().includes(x)));
-                list.replaceChildren(...hits.slice(0, 200).map(d => { const b = el('button', 'browse-row area-device', null); b.type = 'button'; const n = el('span', null, d.name); n.append(el('small', 'muted block', place(d))); b.append(n, el('span', 'status' + (d.online ? ' online' : ''), d.online ? 'Online' : 'Offline')); b.addEventListener('click', () => { w.d.close(); acts.create(ctx(d)).run(); }); return b; }));
+                list.replaceChildren(...hits.slice(0, 200).map(d => { const b = el(picked ? 'label' : 'button', 'browse-row area-device', null); if (!picked) b.type = 'button'; const n = el('span', null, d.name); n.append(el('small', 'muted block', place(d))); if (picked) { const box = el('input'); box.type = 'checkbox'; box.checked = picked.has(d.id); box.addEventListener('change', () => { box.checked ? picked.add(d.id) : picked.delete(d.id); count(); }); b.append(box); } b.append(n, el('span', 'status' + (d.online ? ' online' : ''), d.online ? 'Online' : 'Offline')); if (!picked) b.addEventListener('click', () => go([d])); return b; }));
                 if (!hits.length) list.append(el('p', 'muted browse-empty', 'Kein Gerät passt zur Suche.'));
             };
-            search.addEventListener('input', draw); draw();
-            w.content.append(window.bastionDom.field('Auf welchem Gerät?', search), list); search.focus();
+            search.addEventListener('input', draw); draw(); count();
+            w.content.append(window.bastionDom.field(picked ? 'Auf welchen Geräten?' : 'Auf welchem Gerät?', search), list); search.focus();
         }));
     }
     function marks() {
@@ -371,8 +375,8 @@
         showDetails(d, title, blocks);
     }
     /** Zertifikate, Freigaben, Drucker und Konten ohne Kennwort: Alles Bekannte steht schon in der Zeile. */
-    function rowDetails(r) {
-        if (area) { showDetails(r, A.format(area.columns[0].type, r.values[area.columns[0].key]) || r.name, [{ title: '', facts: A.facts(area.columns, r.values) }], actionsOf(r)); return; }
+    async function rowDetails(r) {
+        if (area) { showDetails(r, A.format(area.columns[0].type, r.values[area.columns[0].key]) || r.name, await A.blocks(kind, area.columns, r.values, r.id), actionsOf(r)); return; }
         const v = r.values, date = n => n == null ? null : when(n);
         const facts = {
             certificates: [['Ausgestellt für', v.subject], ['Weitere Namen', v.names], ['Aussteller', v.issuer], ['Gültig ab', date(v.from)], ['Läuft ab', date(v.expires)], ['Zustand', v.state && [v.state, v.note].filter(Boolean).join(', '), 0, v.state],

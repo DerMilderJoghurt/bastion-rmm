@@ -44,7 +44,7 @@
     async function details(h) {
         const d = { id: h.id, name: h.device.name, place: [h.device.customer || 'Nicht zugeordnet', h.device.site].filter(Boolean).join(' · ') };
         let blocks;
-        if (h.values) blocks = [{ title: '', facts: A.facts(h.group.columns, h.values) }];
+        if (h.values) blocks = await A.blocks('sys.' + h.group.key, h.group.columns, h.values, h.id);
         else if (h.facts && !['hardware', 'network'].includes(h.group.key)) blocks = [{ title: '', facts: h.facts }];
         else {
             try {

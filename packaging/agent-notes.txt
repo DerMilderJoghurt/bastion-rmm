@@ -1,2 +1,4 @@
-Das Inventar meldet auf normalen PCs keine Fehler mehr zu Domänencontroller, ungenutzten Konten, Zeitabgleich und Windows-11-Eignung.
-Der Zeitpunkt des letzten Zeitabgleichs stimmt jetzt auch auf einem deutschen Windows.
+Der Agent schickt sein Log an den Server, damit es auch lesbar ist, wenn das Gerät aus ist.
+Defender-Ausnahmen lassen sich anlegen und entfernen.
+Zu den letzten Sicherungsläufen liest der Agent auch gesicherte Systeme, Datenmengen und Meldungen.
+Beim Veeam Agent für Windows liest er aus, ab wann der bei wenig freiem Platz warnt, und kann beide Warnungen ändern.

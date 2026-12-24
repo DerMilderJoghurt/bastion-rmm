@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Bastion.Server.AdminPasswords;
 using Bastion.Server.Agents;
@@ -24,6 +25,7 @@ internal static class DemoHistory
         foreach (var m in w.Machines) Availability(db, m, w.Now);
         await SessionsAsync(db, w);
         await OfflineAsync(db, w);
+        Logs(db, w);
         Changes(db, w);
         SpeedTests(db, w);
         Activity(db, w);
@@ -48,11 +50,15 @@ internal static class DemoHistory
         db.ChangeTracker.Clear();
     }
 
+    /// <summary>Wer schon lange fehlt, hat sich nicht abgemeldet.</summary>
+    private static string? OfflineKind(DemoMachine m) => m.OfflineHours > 200 ? null : ShutdownKind.Shutdown;
+
     private static void Availability(BastionDbContext db, DemoMachine m, DateTimeOffset now)
     {
         var random = new Random(m.Index * 7919 + 1);
         var end = m.Online ? now : now.AddHours(-m.OfflineHours);
-        void Add(DateTimeOffset from, DateTimeOffset? to) => db.Availability.Add(new() { AgentId = m.Id, StartUtc = from, EndUtc = to });
+        // Arbeitsplätze werden abends heruntergefahren, nur ab und zu bricht die Verbindung ohne Ankündigung ab.
+        void Add(DateTimeOffset from, DateTimeOffset? to, string? kind = null) => db.Availability.Add(new() { AgentId = m.Id, StartUtc = from, EndUtc = to, EndKind = to is null ? null : to == end ? OfflineKind(m) : kind });
         if (m.IsServer)
         {
             // Server laufen durch, bis auf Neustarts nach Updates und eine kurze Störung.
@@ -61,7 +67,7 @@ internal static class DemoHistory
             {
                 var stop = at.AddDays(13 + random.Next(16)).AddMinutes(random.Next(600));
                 if (stop >= end) { Add(at, m.Online ? null : end); break; }
-                Add(at, stop);
+                Add(at, stop, ShutdownKind.Restart);
                 at = stop.AddMinutes(random.Next(6) == 0 ? 55 + random.Next(200) : 3 + random.Next(6));
             }
             return;
@@ -81,7 +87,21 @@ internal static class DemoHistory
                 return;
             }
             if (from >= end) return;
-            Add(from, to < end ? to : end);
+            Add(from, to < end ? to : end, random.Next(25) == 0 ? null : ShutdownKind.Shutdown);
+        }
+    }
+
+    /// <summary>Das Agent-Log, wie es der Server bis zum letzten Kontakt bekommen hat, ein Stück je Tag.</summary>
+    private static void Logs(BastionDbContext db, DemoData.World w)
+    {
+        foreach (var m in w.Machines)
+        {
+            var until = m.Online ? w.Now : w.Now.AddHours(-m.OfflineHours);
+            foreach (var day in DemoLive.Log(m, until, new Dictionary<string, string> { ["lines"] = "1000" }).Output!.Split('\n', StringSplitOptions.RemoveEmptyEntries).GroupBy(l => DateOnly.ParseExact(l.AsSpan(0, 10), "yyyy-MM-dd", CultureInfo.InvariantCulture)))
+            {
+                var end = new DateTimeOffset(day.Key.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+                db.AgentLogs.Add(AgentLogs.Fill(new() { AgentId = m.Id, Day = day.Key }, string.Join('\n', day) + "\n", end < until ? end : until));
+            }
         }
     }
 
@@ -104,7 +124,7 @@ internal static class DemoHistory
         foreach (var m in w.Machines.Where(m => !m.Online))
         {
             var last = w.Now.AddHours(-m.OfflineHours);
-            var kind = m.OfflineHours > 200 ? null : ShutdownKind.Shutdown;
+            var kind = OfflineKind(m);
             await db.AgentSnapshots.Where(s => s.AgentId == m.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.AtUtc, last));
             await db.Agents.Where(a => a.Id == m.Id).ExecuteUpdateAsync(s => s.SetProperty(a => a.LastSeenUtc, last).SetProperty(a => a.LastInventoryUtc, last).SetProperty(a => a.LastUserSeenUtc, last).SetProperty(a => a.SoftwareUtc, last)
                 .SetProperty(a => a.ServicesUtc, last).SetProperty(a => a.UsersUtc, last).SetProperty(a => a.HardwareUtc, last).SetProperty(a => a.ShutdownKind, kind).SetProperty(a => a.ShutdownUtc, kind == null ? null : last));

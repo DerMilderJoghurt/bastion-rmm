@@ -328,6 +328,11 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
             case (AgentActions.SystemPrinters, "purge"): if (Row("name", Of("name")) is { } q) q["jobs"] = 0; break;
             case ("sys.profiles", "delete"): if (Row("path", Of("path")) is { } profile) rows.Remove(profile); break;
             case (PowerRules.Area, "save") when data.Deserialize<PowerOrder>(JsonSerializerOptions.Web) is { } order: rows = DemoAreas.PowerAfter(Machine, rows, order); break;
+            case (BackupAreas.Space, "save") when data.Deserialize<VeeamSpaceOrder>(JsonSerializerOptions.Web) is { Error: null } order: rows = DemoAreas.SpaceAfter(rows, order); break;
+            case (DefenderExclusions.Area, "save") when DefenderExclusions.Clean(Of("kind"), Of("value")) is var added && DefenderExclusions.Error(Of("kind"), added) is null:
+                if (Row("title", added) is null) rows.Add(DemoAreas.Exclusion(Of("kind"), added));
+                break;
+            case (DefenderExclusions.Area, "delete"): if (Row("title", Of("value")) is { } exclusion) rows.Remove(exclusion); break;
         }
         return Played("Gespeichert", new JsonObject { [area] = rows }.ToJsonString());
     }

@@ -24,7 +24,7 @@ public class AreaTests
             Assert.NotEmpty(a.None);
             Assert.Equal(a.Columns.Count, a.Columns.Select(c => c.Key).Distinct().Count());
             Assert.Empty(a.Columns.Select(c => c.Key).Intersect(taken));
-            Assert.All(a.Columns, c => Assert.Contains(c.Type, new[] { "", "mono", "num", "bytes", "date", "day", "badge", "lines", "hidden" }));
+            Assert.All(a.Columns, c => Assert.Contains(c.Type, new[] { "", "mono", "num", "bytes", "rate", "date", "day", "badge", "lines", "hidden" }));
             Assert.Contains(a.Columns, c => c.Key == "title");
         });
         Assert.Equal(SystemAreas.All.Count, SystemAreas.All.Select(a => a.Kind).Distinct().Count());
@@ -211,17 +211,17 @@ public class AreaTests
 
     // ---- Sicherheit ----
     [Theory]
-    [InlineData(@"C:\", "Paths", "bad")]
-    [InlineData(@"C:\Users\*", "Paths", "bad")]
-    [InlineData("%TEMP%", "Paths", "bad")]
-    [InlineData(@"C:\Users\anna\Downloads", "Paths", "warn")]
-    [InlineData(@"C:\Program Files\Muster", "Paths", null)]
-    [InlineData(".ps1", "Extensions", "bad")]
-    [InlineData("log", "Extensions", null)]
-    [InlineData(@"C:\Windows\System32\cmd.exe", "Processes", "bad")]
-    [InlineData("muster.exe", "Processes", "warn")]
-    [InlineData(@"C:\Program Files\Muster\muster.exe", "Processes", null)]
-    public void Defender_exclusions(string name, string kind, string? tone) => Assert.Equal(tone, Areas.Rate(name, kind).Tone);
+    [InlineData(@"C:\", "path", "bad")]
+    [InlineData(@"C:\Users\*", "path", "bad")]
+    [InlineData("%TEMP%", "path", "bad")]
+    [InlineData(@"C:\Users\anna\Downloads", "path", "warn")]
+    [InlineData(@"C:\Program Files\Muster", "path", null)]
+    [InlineData(".ps1", "extension", "bad")]
+    [InlineData("log", "extension", null)]
+    [InlineData(@"C:\Windows\System32\cmd.exe", "process", "bad")]
+    [InlineData("muster.exe", "process", "warn")]
+    [InlineData(@"C:\Program Files\Muster\muster.exe", "process", null)]
+    public void Defender_exclusions(string name, string kind, string? tone) => Assert.Equal(tone, DefenderExclusions.Rate(kind, name).Tone);
 
     [Fact]
     public void Ssh_keys()

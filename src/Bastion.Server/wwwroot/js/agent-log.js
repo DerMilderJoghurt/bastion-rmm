@@ -20,6 +20,7 @@
     // ---- Ältere Zeilen ----
     const older = document.createElement('button');
     older.type = 'button'; older.className = 'button ghost small log-older'; older.textContent = 'Ältere Zeilen laden';
+    const span = ([text, style]) => { const s = document.createElement('span'); if (style) s.className = style; s.textContent = text + '\n'; return s; };
     async function load() {
         older.disabled = true; older.textContent = 'Lade …';
         try {
@@ -27,7 +28,7 @@
             const page = r.ok ? await r.json() : { ok: false, message: 'Das hat nicht geklappt. Bitte die Seite neu laden.' };
             if (!page.ok) { toast(page.message, 'error'); return; }
             const height = log.scrollHeight, top = log.scrollTop, part = document.createDocumentFragment();
-            for (const [text, style] of page.lines) { const s = document.createElement('span'); if (style) s.className = style; s.textContent = text + '\n'; part.append(s); }
+            for (const line of page.lines) part.append(span(line));
             older.after(part);
             log.dataset.cursor = page.cursor || '';
             if (!page.cursor) older.remove();
@@ -58,6 +59,33 @@
         a.download = save.dataset.logSave; a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     });
+
+    // ---- Live: alle paar Sekunden die neuesten Zeilen vom Gerät (ab 0.74.0) ----
+    const live = document.querySelector('[data-log-live]');
+    let timer = 0;
+    /** Hängt an, was hinter den letzten bekannten Zeilen kommt. Ein paar Zeilen am Stück müssen passen, einzelne kommen oft vor. */
+    function append(lines) {
+        const known = rows().slice(-4).map(r => r.textContent), at = i => known.every((text, k) => i - known.length + 1 + k >= 0 && lines[i - known.length + 1 + k][0] + '\n' === text);
+        let start = 0;
+        if (known.length) for (let i = lines.length - 1; i >= 0; i--) if (at(i)) { start = i + 1; break; }
+        if (start >= lines.length) return;
+        const bottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+        if (!known.length) log.replaceChildren();
+        log.append(...lines.slice(start).map(span));
+        show();
+        if (bottom) log.scrollTo(0, 1e9); // wer weiter oben liest, bleibt dort
+    }
+    async function tick() {
+        try {
+            const r = await fetch(`?handler=New&${log.dataset.query}`, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+            const page = r.ok ? await r.json() : { ok: false, message: 'Das hat nicht geklappt. Bitte die Seite neu laden.' };
+            if (!live.checked) return;
+            if (!page.ok) { live.checked = false; toast(page.message, 'error'); return; }
+            append(page.lines);
+        } catch { live.checked = false; toast('Der Server ist nicht erreichbar.', 'error'); return; }
+        timer = setTimeout(tick, document.hidden ? 15000 : 3000);
+    }
+    live?.addEventListener('change', () => { clearTimeout(timer); if (live.checked) { log.scrollTo(0, 1e9); tick(); } });
 
     // ---- Ausführliches Log ----
     const form = document.querySelector('[data-log-verbose]');

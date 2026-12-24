@@ -30,6 +30,7 @@ public sealed class AgentHub(
     PackageRepositories packages,
     SpeedTests speedTests,
     LogRetention retention,
+    AgentLogs agentLogs,
     Vulnerabilities.VulnScans vulnScans,
     Chat.ChatService chats,
     Notices.NoticeService notices,
@@ -459,6 +460,8 @@ public sealed class AgentHub(
         if (await db.Agents.AnyAsync(a => a.Id == id && a.OsPlatform == "windows" && a.Architecture == "x64", Context.ConnectionAborted)
             && toolCatalog.Offer(AgentToolCatalog.Connect, "win-x64") is { } tool) await Clients.Caller.OfferTools([tool]);
     }
+
+    public Task<AgentLogReply> StoreLog(AgentLogPart? part) => agentLogs.StoreAsync(db, AgentId, part, Context.ConnectionAborted);
 
     public Task<ConnectLinkInfo?> ConnectLinkOpened(string ticket) => connect.OpenedAsync(ticket, AgentId, db, Context.ConnectionAborted);
 

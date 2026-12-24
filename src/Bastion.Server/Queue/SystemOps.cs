@@ -43,6 +43,9 @@ public static class SystemOps
         new("sys.cron", "run", Permissions.AutostartManage, "cron.run", false, CronText),
         new(BackupAreas.Jobs, "progress", Permissions.ServicesView),
         new(BackupAreas.Jobs, "start", Permissions.BackupStart, "backup.start", false, d => $"{Of(d, "product")}: {Of(d, "name")}, {BackupAreas.Mode(Of(d, "mode")) ?? "unbekannt"}"),
+        new(BackupAreas.Space, "save", Permissions.BackupWarnings, "backup.space", true, SpaceText),
+        new(DefenderExclusions.Area, "save", Permissions.DefenderManage, "defender.exclude", true, DefenderText),
+        new(DefenderExclusions.Area, "delete", Permissions.DefenderManage, "defender.unexclude", true, DefenderText),
         new(DefaultApps.Area, "inspect", Permissions.DefaultAppsManage),
         new(DefaultApps.Area, "save", Permissions.DefaultAppsManage, "defaults.save", false, DefaultsText),
         new(PowerRules.Area, "save", Permissions.PowerManage, "power.save", true, PowerText),
@@ -89,6 +92,14 @@ public static class SystemOps
 
     private static string DefaultsText(JsonObject d)
         => d["choices"] is JsonObject { Count: > 0 } choices ? string.Join(", ", choices.Take(20).Select(c => $"{DefaultApps.Types.FirstOrDefault(t => t.Key == c.Key).Title ?? "?"}: {Of(choices, c.Key)}")) + (On(d, "once") ? " (einmal)" : " (bei jeder Anmeldung)") : "Vorgabe entfernt";
+
+    private static string DefenderText(JsonObject d) => $"{DefenderExclusions.Label(Of(d, "kind")) ?? "Unbekannt"}: {Of(d, "value")}";
+
+    private static string SpaceText(JsonObject d)
+    {
+        try { return d.Deserialize<VeeamSpaceOrder>(JsonSerializerOptions.Web) is { Error: null } order ? order.Describe() : "Ungültiger Auftrag"; }
+        catch (JsonException) { return "Ungültiger Auftrag"; }
+    }
 
     private static string PowerText(JsonObject d)
     {

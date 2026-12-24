@@ -335,7 +335,7 @@
                         <partial name="_MaintenanceDialog" model='new Bastion.Server.Pages.Shared.MaintenanceDialog($"site-maint-{s.Id}", $"/sites/{s.Id}?handler=Maintenance&back=customer",
                             $"Gilt für alle Geräte am Standort {s.Name}, auch für später hinzugefügte.", s.MaintenanceNote, s.Maintenance, Zones.ForScope(s.Id, s.Name, c.Id, c.Name))' />
                     }
-                    <details open data-site-details>
+                    <details data-site-details>
                         <summary>
                             <svg class="site-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
                             <span class="site-pin">@Html.Raw(Ico("M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12zM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"))</span>

@@ -366,7 +366,7 @@
                     }
                     @if (Model.CanLog)
                     {
-                        <a class="menu-item @(Model.Online ? "" : "disabled")" href="/devices/@d.Id/log"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7M9 19h4" /></svg> Agent-Log abrufen</a>
+                        <a class="menu-item" href="/devices/@d.Id/log"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7M9 19h4" /></svg> Agent-Log abrufen</a>
                     }
                 }
                 @if (Model.CanConfigure || Model.CanEdit || Model.CanMaintenance)
@@ -766,7 +766,7 @@ else
                     @for (var i = 0; i < a.DayBars.Count; i++)
                     {
                         var day = a.DayBars[i];
-                        <button type="button" class="day @AvailabilityReport.DayClass(day.Percent)" data-day="@i"
+                        <button type="button" class="day @day.Class" data-day="@i"
                                 data-tip="@Bastion.Server.Pages.Devices.DetailsModel.DayTip(day)"
                                 aria-label="Verfügbarkeit am @day.Date.ToString("dd.MM.yyyy")"></button>
                     }
@@ -788,6 +788,7 @@ else
                     <span><i class="good"></i> Online bzw. ≥ 99,5 %</span>
                     <span><i class="warn"></i> @("95–99,5 %")</span>
                     <span><i class="bad"></i> Offline bzw. &lt; 95 %</span>
+                    <span><i class="down"></i> Heruntergefahren</span>
                     <span><i class="none"></i> Keine Daten</span>
                 </div>
 
@@ -810,7 +811,7 @@ else
                             }
                         </ul>
                     }
-                    <p class="muted fine">Zeiten, in denen der Bastion-Server selbst nicht lief, zählen als offline.</p>
+                    <p class="muted fine">Kontrolliertes Herunterfahren zählt nicht als Ausfall. Zeiten, in denen der Bastion-Server selbst nicht lief, zählen als offline.</p>
                 </div>
             </div>
         </section>
@@ -940,10 +941,11 @@ else
                 </div>
                 <div>
                     <h3 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Inventarisierung
-                        @{ var (inventoryStyle, inventoryText) = Model.InventoryOverdue ? ("warn", "Überfällig") : ("ok", "Bereit"); }
+                        @{ var (inventoryStyle, inventoryText) = Model.InventoryBadge; }
                         <span class="badge @(Model.InventoryRunning ? "info" : inventoryStyle)" data-inventory-badge="@inventoryStyle" data-text="@inventoryText" data-state-url="/devices/@d.Id?handler=InventoryState" data-at="@d.LastInventoryUtc?.ToString("O")" data-running="@(Model.InventoryRunning ? "1" : "0")">@(Model.InventoryRunning ? "Läuft" : inventoryText)</span></h3>
                     <p class="muted fine" data-inventory-last title="@Bastion.Server.Pages.Devices.DetailsModel.Ago(d.LastInventoryUtc)">Letzter Lauf @Local(d.LastInventoryUtc, "dd.MM.yyyy HH:mm:ss")</p>
                     <p class="muted fine">@Model.InventoryEvery und bei jeder Verbindung</p>
+                    @if (!Model.Online) { <p class="muted fine">Der nächste Lauf folgt, sobald das Gerät wieder online ist.</p> }
                 </div>
             </div>
             @if (Model.MissingFeatures is { Count: > 0 } missing)
@@ -987,7 +989,7 @@ else
             {
                 <p class="muted with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg> Kein Neustart geplant</p>
             }
-            @if (d.BootTimeUtc is { } boot) { <p class="muted fine">Letzter Start @Local(boot, "dd.MM.yyyy, HH:mm") (@Bastion.Server.Pages.Devices.DetailsModel.Ago(boot).Replace("vor ", "seit "))</p> }
+            @if (d.BootTimeUtc is { } boot) { <p class="muted fine">Letzter Start @Local(boot, "dd.MM.yyyy, HH:mm") (@Model.UpSince(boot))</p> }
         </section>
 
         <section class="card tile" id="standort">
@@ -1146,6 +1148,7 @@ else
         <div class="day-stats">
             <div class="day-stat"><span>Verfügbarkeit</span><strong data-day-percent></strong></div>
             <div class="day-stat"><span>Online-Zeit</span><strong data-day-online></strong></div>
+            <div class="day-stat" data-day-down-box><span>Heruntergefahren</span><strong data-day-down></strong></div>
         </div>
         <div data-day-timeline>
             <div class="avail-label"><span>Tagesverlauf</span><span class="tl-tools" data-tl-tools></span></div>
@@ -1154,6 +1157,7 @@ else
             <div class="legend">
                 <span><i class="good"></i> Online</span>
                 <span><i class="bad"></i> Offline</span>
+                <span><i class="down"></i> Heruntergefahren</span>
                 <span><i class="none"></i> Keine Daten</span>
             </div>
         </div>
@@ -1435,6 +1439,8 @@ else
             q('[data-day-percent]').textContent = d.percent ?? '–';
             q('[data-day-percent]').className = d.cls;
             q('[data-day-online]').textContent = d.online ?? 'keine Daten';
+            q('[data-day-down-box]').hidden = !d.down;
+            q('[data-day-down]').textContent = d.down ?? '';
             dayLine.show(d);
             const list = q('[data-day-outages]');
             list.replaceChildren(...(d.outages.length ? d.outages.map(o => {
@@ -1448,7 +1454,7 @@ else
                 dur.textContent = `(${o.duration})`;
                 show.append(dur); li.append(show);
                 return li;
-            }) : [Object.assign(document.createElement('li'), { className: 'muted', textContent: d.percent ? 'Keine Ausfälle.' : 'Für diesen Tag gibt es keine Daten.' })]));
+            }) : [Object.assign(document.createElement('li'), { className: 'muted', textContent: d.percent || d.down ? 'Keine Ausfälle.' : 'Für diesen Tag gibt es keine Daten.' })]));
             q('[data-day-prev]').disabled = current === 0;
             q('[data-day-next]').disabled = current === dayData.length - 1;
         }

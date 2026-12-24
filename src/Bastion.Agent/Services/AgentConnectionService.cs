@@ -225,6 +225,9 @@ public sealed class AgentConnectionService(
         var fullAt = await ReportConnectedAsync(connection, ct);
         await updater.ConnectedAsync(ct); // ab hier gilt eine frisch installierte Version als übernommen
 
+        var upload = new LogUpload(log, (part, token) => connection.InvokeAsync<AgentLogReply>(nameof(IAgentHubServer.StoreLog), part, token));
+        using var uploading = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _ = upload.RunAsync(uploading.Token);
         try
         {
             var lastInventory = DateTime.UtcNow;
@@ -265,9 +268,10 @@ public sealed class AgentConnectionService(
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            await AnnounceShutdownAsync(connection);
+            await AnnounceShutdownAsync(connection, upload);
             throw;
         }
+        finally { uploading.Cancel(); }
     }
 
     private AgentActionResult RestartService(AgentActionRequest request)
@@ -347,7 +351,7 @@ public sealed class AgentConnectionService(
     private static readonly TimeSpan ShutdownTime = TimeSpan.FromSeconds(4);
 
     /// <summary>Fährt das Gerät herunter (ab 0.47.0) oder wird der Agent dort deinstalliert (ab 0.62.0), erfährt der Server es noch über die offene Verbindung.</summary>
-    private async Task AnnounceShutdownAsync(HubConnection connection)
+    private async Task AnnounceShutdownAsync(HubConnection connection, LogUpload upload)
     {
         try
         {
@@ -359,8 +363,11 @@ public sealed class AgentConnectionService(
             // Danach noch schnell der letzte Stand (ab 0.78.0). Was in der kurzen Zeit nicht fertig wird, kommt mit dem Inventar nach dem nächsten Start.
             if (kind == ShutdownKind.Removed) return;
             using var last = new CancellationTokenSource(ShutdownTime);
+            // Auch die letzten Zeilen des Logs, gerade die helfen später bei der Fehlersuche.
+            var lines = upload.SendAsync(last.Token).ContinueWith(t => t.Exception, TaskScheduler.Default);
             var data = await Task.Run(() => inventory.Quick(software: true, last.Token), CancellationToken.None).WaitAsync(last.Token);
             await SendAsync(connection, data, InventoryReasons.Shutdown, last.Token);
+            await lines.WaitAsync(last.Token);
         }
         catch (Exception ex) { logger.LogWarning("Abmeldung nicht gemeldet: {Message}", ex.Message); }
     }

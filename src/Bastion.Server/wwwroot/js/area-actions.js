@@ -2,6 +2,7 @@
 // Ein Bereich meldet sich mit bastionAreas.add('sys.xyz', { create, bulk, row }) an, system.js und infrastructure.js fragen ihn dann:
 //   ctx = { id, name, platform, online, computer, can(op), done(state, at) }
 //   row(row, ctx) → [{ key, label, danger, run }]     create(ctx) → { label, run } oder null
+//   more(row, Gerät) → Promise mit weiteren Blöcken für das Fenster mit den Einzelheiten, z. B. das Protokoll einer Sicherung
 //   bulk(ctx) → { one, many, verb, text(rows), name(row), locked(row), send(row) → Antwort } für mehrere auf einmal
 (() => {
     'use strict';
@@ -36,13 +37,28 @@
             if (r.ok) w.d.close();
         });
     }
+    /** Höchstens fünf Geräte gleichzeitig, danach eine Meldung für alle. */
+    async function each(targets, area, order, step) {
+        const queue = [...targets], failed = [];
+        let good = 0, waiting = 0, n = 0;
+        await Promise.all(Array.from({ length: 5 }, async () => {
+            for (let t; t = queue.shift();) {
+                const r = await send({ ...t.ctx, done: null }, area, 'save', order, { quiet: true });
+                if (!r.ok) failed.push(`${t.ctx.name}: ${r.message}`); else if (r.queued) waiting++; else good++;
+                step(++n);
+            }
+        }));
+        const said = [good && `${good} ${good === 1 ? 'Gerät' : 'Geräte'} geändert`, waiting && `${waiting} vorgemerkt`].filter(Boolean).join(', ');
+        if (said) window.bastionToast(said + '.', 'ok');
+        if (failed.length) window.bastionToast(failed.slice(0, 5).join('\n') + (failed.length > 5 ? `\nund ${failed.length - 5} weitere` : ''), 'error', 12000);
+    }
     const later = ctx => ctx.online ? null : notice('info-box', `${ctx.name} ist offline. Bastion merkt die Änderung vor und führt sie aus, sobald das Gerät wieder da ist.`);
     const confirmAnd = (ctx, area, op, text, options, data) => async () => { if (await window.bastionConfirm(text, options)) await send(ctx, area, op, data); };
 
     // ---------------- Werte aus der Beschreibung eines Bereichs (SystemAreas) ----------------
     const size = n => { const u = ['Byte', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return `${n.toLocaleString(bastionLang.numbers, { maximumFractionDigits: i < 2 || n >= 100 ? 0 : 1 })} ${u[i]}`; };
     const when = v => new Date(v).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' }), day = v => new Date(v).toLocaleDateString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric' });
-    const format = (type, v) => v === undefined || v === null || v === '' ? '' : type === 'bytes' ? size(Number(v)) : type === 'date' ? when(v) : type === 'day' ? day(v) : typeof v === 'number' ? v.toLocaleString(bastionLang.numbers) : String(v);
+    const format = (type, v) => v === undefined || v === null || v === '' ? '' : type === 'bytes' ? size(Number(v)) : type === 'rate' ? `${size(Number(v))}/s` : type === 'date' ? when(v) : type === 'day' ? day(v) : typeof v === 'number' ? v.toLocaleString(bastionLang.numbers) : String(v);
     /** Zelle einer Tabelle. Mehrere Zeilen stehen untereinander, höchstens drei, der Rest steht in den Einzelheiten. */
     function cell(c, row) {
         const v = format(c.type, row[c.key]), say = c.type === 'mono' ? t => t : bastionSay, td = el('td', !v ? 'muted' : c.type === 'mono' ? 'mono fine area-text' : c.type === 'num' || c.type === 'bytes' ? 'num' : c.type === 'date' || c.type === 'day' ? 'nowrap' : 'area-text');
@@ -54,14 +70,17 @@
     }
     const facts = (columns, row) => columns.filter(c => c.type !== 'hidden').map(c => ({ name: c.title, value: format(c.type, row[c.key]), mono: c.type === 'mono', badge: c.type === 'badge' ? row.tone || 'plain' : '' })).filter(f => f.value);
 
+    /** Einzelheiten zu einer Zeile. Manche Bereiche holen dafür mehr, als in der Liste steht. */
+    const blocks = async (kind, columns, row, device) => [{ title: '', facts: facts(columns, row) }, ...await areas[kind]?.more?.(row, device) ?? []];
+
     window.bastionAreas = {
-        format, cell, facts, size,
+        blocks, format, cell, facts, size,
         add(kind, def) { areas[kind] = def; },
         find: kind => areas[kind],
         row: (kind, row, ctx) => areas[kind]?.row?.(row, ctx) ?? [],
         create: (kind, ctx) => areas[kind]?.create?.(ctx) ?? null,
         bulk: (kind, ctx) => areas[kind]?.bulk?.(ctx) ?? null,
-        send, ask, submit, later, notice, confirmAnd,
+        send, ask, submit, later, notice, confirmAnd, each,
     };
 
     // ---------------- Freigaben ----------------

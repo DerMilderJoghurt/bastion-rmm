@@ -1,7 +1,7 @@
 // Bastion RMM – Energieeinstellungen ansehen und ändern (ab 0.71.0), an einem Gerät oder für mehrere auf einmal aus dem Inventar.
 (() => {
     'use strict';
-    const { el, button, field, select } = window.bastionDom, { send, later, notice } = window.bastionAreas;
+    const { el, button, field, select } = window.bastionDom, { send, later, notice, each } = window.bastionAreas;
     const Area = 'sys.power', Keep = '';
     const Plans = { balanced: ['381b4222-f694-41f0-9685-ff5bb260df2e', 'Ausbalanciert'], high: ['8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c', 'Höchstleistung'], saver: ['a1841308-3541-4fab-bc81-f71556f20b4a', 'Energiesparmodus'], ultimate: ['e9a42b02-d5df-448d-aa00-03f14749eb61', 'Ultimative Leistung'] };
     const Times = [60, 120, 180, 300, 600, 900, 1200, 1500, 1800, 2700, 3600, 7200, 10800, 14400, 18000];
@@ -14,7 +14,7 @@
     const Actions = platform => [[0, 'Nichts unternehmen'], [1, 'Energie sparen'], [2, 'Ruhezustand'], [3, 'Herunterfahren'], ...(platform === 'linux' ? [[5, 'Sperren']] : platform === 'windows' ? [[4, 'Bildschirm ausschalten']] : [])];
     const time = s => { if (!s) return 'Nie'; const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60; return [h && (h === 1 ? '1 Stunde' : `${h} Stunden`), m && (m === 1 ? '1 Minute' : `${m} Minuten`), r && `${r} Sekunden`].filter(Boolean).join(' '); };
     const show = (type, v) => type === 'time' ? time(v) : type === 'switch' ? v ? 'Ein' : 'Aus' : [...Actions('linux'), [4, 'Bildschirm ausschalten']].find(a => a[0] === v)?.[1] ?? 'Unbekannt';
-    const plans = r => (r.plans || '').split('\n').filter(Boolean).map(l => l.split('|')), locked = r => new Set((r.locked || '').split(' ').filter(Boolean));
+    const plans = r => (r.plans || '').split('\n').filter(Boolean).map(l => l.split('|')).map(([id, title]) => [id, bastionSay(title)]), locked = r => new Set((r.locked || '').split(' ').filter(Boolean));
     const has = (r, key) => r[key] !== undefined && r[key] !== null, sides = type => type === 'switch' ? [''] : ['_ac', '_dc'];
 
     /** Auswahl der Zeit mit einem eigenen Wert am Ende. */
@@ -66,7 +66,7 @@
             }
             parts.push(el('h3', 'share-title', title), box);
         }
-        if (row.note && !many) parts.push(el('p', 'muted fine', row.note));
+        if (row.note && !many) parts.push(el('p', 'muted fine', bastionSay(row.note)));
         w.content.append(...parts);
         w.ok.textContent = many ? 'Für alle ändern' : 'Speichern';
         w.ok.addEventListener('click', async () => {
@@ -74,30 +74,14 @@
             // Wechselt der Plan, gelten die gezeigten Werte für den neuen. Ohne eigene Änderung behält er seine.
             for (const [k, i] of inputs) if (!i.disabled && i.value !== Keep && (many || Number(i.value) !== row[k])) values[k] = Number(i.value);
             if (!changed && !Object.keys(values).length) { window.bastionToast('Du hast nichts geändert.', 'info'); return; }
-            const order = { plan: changed ? plan.value : null, reset: false, values, planName: changed ? plan.selectedOptions[0].text.replace(' (neu anlegen)', '') : null }, text = w.ok.textContent;
+            const order = { plan: changed ? plan.value : null, reset: false, values, planName: changed ? bastionGerman(plan.selectedOptions[0].text.replace(' (neu anlegen)', '')) : null }, text = w.ok.textContent;
             w.ok.disabled = true; w.ok.textContent = 'Wird ausgeführt …';
-            if (many) { await each(targets, order, n => { w.ok.textContent = `${n} von ${targets.length} …`; }); w.d.close(); done?.(); return; }
+            if (many) { await each(targets, Area, order, n => { w.ok.textContent = `${n} von ${targets.length} …`; }); w.d.close(); done?.(); return; }
             const r = await send(ctx, Area, 'save', order);
             w.ok.disabled = false; w.ok.textContent = text;
             if (r.ok) w.d.close();
         });
     }
-    /** Höchstens fünf Geräte gleichzeitig, danach eine Meldung für alle. */
-    async function each(targets, order, step) {
-        const queue = [...targets], failed = [];
-        let good = 0, waiting = 0, n = 0;
-        await Promise.all(Array.from({ length: 5 }, async () => {
-            for (let t; t = queue.shift();) {
-                const r = await send({ ...t.ctx, done: null }, Area, 'save', order, { quiet: true });
-                if (!r.ok) failed.push(`${t.ctx.name}: ${r.message}`); else if (r.queued) waiting++; else good++;
-                step(++n);
-            }
-        }));
-        const said = [good && `${good} ${good === 1 ? 'Gerät' : 'Geräte'} geändert`, waiting && `${waiting} vorgemerkt`].filter(Boolean).join(', ');
-        if (said) window.bastionToast(said + '.', 'ok');
-        if (failed.length) window.bastionToast(failed.slice(0, 5).join('\n') + (failed.length > 5 ? `\nund ${failed.length - 5} weitere` : ''), 'error', 12000);
-    }
-
     const reset = (r, ctx) => async () => { if (await window.bastionConfirm(`Alle Einstellungen des Plans „${r.title}“ auf ${ctx.name} auf die Vorgaben von Windows zurücksetzen? Auch Zeiten und Tasten, die hier nicht stehen.`, { title: 'Plan zurücksetzen', ok: 'Zurücksetzen', danger: true })) await send(ctx, Area, 'save', { plan: null, reset: true, values: {} }); };
 
     function view() {
@@ -113,9 +97,9 @@
                 t.append(body);
                 return el('section', 'power-card', el('h3', null, title), t);
             }).filter(Boolean);
-            box.replaceChildren(...[el('div', 'power-head', el('div', null, el('span', 'muted fine', 'Energiesparplan'), el('strong', null, r.title), lock('plan')),
+            box.replaceChildren(...[el('div', 'power-head', el('div', null, el('span', 'muted fine', 'Energiesparplan'), el('strong', null, bastionSay(r.title)), lock('plan')),
                 ctx.can('save') && el('div', 'power-buttons', r.reset === 1 && !fixed.has('plan') && button('Zurücksetzen …', 'secondary small', reset(r, ctx)), button('Ändern …', 'small', () => dialog([{ ctx, row: r }])))),
-            el('div', 'power-cards', ...cards), r.note && el('p', 'muted fine', r.note)].filter(Boolean));
+            el('div', 'power-cards', ...cards), r.note && el('p', 'muted fine', bastionSay(r.note))].filter(Boolean));
         } };
     }
 

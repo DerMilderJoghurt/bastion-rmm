@@ -134,7 +134,7 @@ public sealed partial class DetailsModel(
     public bool ShowsAvailability { get; private set; }
     public int AvailabilityHours => window.Hours;
     public int AvailabilityDays => window.Days;
-    public AvailabilityReport Availability { get; private set; } = AvailabilityReport.Build([], DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, TimeZoneInfo.Local);
+    public AvailabilityReport Availability { get; private set; } = AvailabilityReport.Build(Array.Empty<(DateTimeOffset, DateTimeOffset?)>(), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, TimeZoneInfo.Local);
     public IReadOnlyList<DriveDto> Drives { get; private set; } = [];
     /// <summary>Zustand aus dem letzten Inventar (Windows-Update, Neustart, wiederkehrende Fehler).</summary>
     public AgentHealthDto? Health { get; private set; }
@@ -148,6 +148,8 @@ public sealed partial class DetailsModel(
 
     /// <summary>Gerade wird inventarisiert, von Hand angestoßen oder nach dem Verbinden (ab 0.58.0).</summary>
     public bool InventoryRunning => tracker.IsInventorying(Device.Id, DateTimeOffset.UtcNow);
+    /// <summary>Ist das Gerät aus, kann nichts überfällig sein.</summary>
+    public (string Style, string Text) InventoryBadge => !Online ? ("", "Wartet") : InventoryOverdue ? ("warn", "Überfällig") : ("ok", "Bereit");
     public bool InventoryOverdue => inventorySettings.Overdue(Device.LastInventoryUtc, Device.AgentVersion, DateTimeOffset.UtcNow);
     public string InventoryEvery => InventorySettings.Text((int)inventorySettings.For(Device.AgentVersion).TotalMinutes);
 
@@ -517,13 +519,13 @@ public sealed partial class DetailsModel(
         var from = now - TimeSpan.FromHours(Math.Max((window.Days + 1) * 24, window.Hours));
         Zone = zones.For(agent);
         ShowsAvailability = availability.Shows(agent);
-        var intervals = await db.Availability.AsNoTracking()
-            .Where(a => ShowsAvailability && a.AgentId == agent.Id && (a.EndUtc == null || a.EndUtc > from))
-            .Select(a => new { a.StartUtc, a.EndUtc })
+        var intervals = await AvailabilityLog.Since(db, from)
+            .Where(a => ShowsAvailability && a.AgentId == agent.Id)
+            .Select(a => new { a.StartUtc, a.EndUtc, a.EndKind })
             .ToListAsync(ct);
         // Was die Aufbewahrung schon gelöscht hat, war nicht offline, es ist nur nicht mehr bekannt.
         var known = retention.Limit(LogRetention.Availability, now) is { } kept && kept > agent.CreatedUtc ? kept : agent.CreatedUtc;
-        Availability = AvailabilityReport.Build(intervals.Select(i => (i.StartUtc, i.EndUtc)), known, now, TimeZoneInfo.Local, window.Days, window.Hours);
+        Availability = AvailabilityReport.Build(intervals.Select(i => (i.StartUtc, i.EndUtc, i.EndKind)), known, now, TimeZoneInfo.Local, window.Days, window.Hours);
 
         try
         {
@@ -543,6 +545,12 @@ public sealed partial class DetailsModel(
         ContactOptions = users.Select(u => (u.Id, u.DisplayName.Length > 0 ? u.DisplayName : u.Username)).ToList();
         ContactName = ContactOptions.FirstOrDefault(u => u.Id == agent.ContactUserId).Name;
     }
+
+    /// <summary>„seit 6 Stunden“. Ist das Gerät nicht verbunden, läuft es womöglich nicht mehr: dann, wie lange es bis zum letzten Kontakt lief.</summary>
+    public string UpSince(DateTimeOffset boot) => UpText(boot, Online ? null : Device.ShutdownUtc ?? Device.LastSeenUtc, Device.ShutdownKind == ShutdownKind.Shutdown);
+
+    internal static string UpText(DateTimeOffset boot, DateTimeOffset? end, bool down)
+        => end is not { } last ? Ago(boot).Replace("vor ", "seit ") : last <= boot ? "Gerät ist offline" : down ? $"lief {HoursMinutes(last - boot)}, dann heruntergefahren" : $"lief beim letzten Kontakt seit {HoursMinutes(last - boot)}";
 
     /// <summary>"vor 57 Sekunden", "vor 3 Minuten", …</summary>
     public static string Ago(DateTimeOffset? time)
@@ -578,16 +586,18 @@ public sealed partial class DetailsModel(
     /// <summary>Hinweis beim Darüberfahren über einen Tagesbalken: "Mo., 07.12. · 100 % · 24 h online · 10 min Ausfall".</summary>
     public static string DayTip(AvailabilityReport.Day day)
     {
-        if (day.Percent is not { } p) return $"{ShortDate(day.Date)} · keine Daten";
+        var down = $"{HoursMinutes(day.DownTime)} heruntergefahren";
+        if (day.Percent is not { } p) return $"{ShortDate(day.Date)} · {(day.DownTime > TimeSpan.Zero ? down : "keine Daten")}";
         var tip = $"{ShortDate(day.Date)} · {Percent(p)} · {HoursMinutes(day.OnlineTime)} online";
         if (day.OfflineTime >= TimeSpan.FromMinutes(1)) tip += $" · {HoursMinutes(day.OfflineTime)} Ausfall";
+        if (day.DownTime >= TimeSpan.FromMinutes(1)) tip += " · " + down;
         return tip;
     }
 
     /// <summary>Hinweis für einen Abschnitt der Zeitleiste: Status, Von–Bis (Ortszeit) und Dauer, je eine Zeile.</summary>
     public static string SegmentTip(AvailabilityReport.Segment seg, TimeZoneInfo zone, bool dated = false)
     {
-        var status = seg.Online switch { true => "Online", false => "Offline", null => "Keine Daten" };
+        var status = seg.Down ? "Heruntergefahren" : seg.Online switch { true => "Online", false => "Offline", null => "Keine Daten" };
         string T(DateTimeOffset t) => TimeZoneInfo.ConvertTime(t, zone).ToString(dated ? "dd.MM., HH:mm" : "HH:mm");
         return $"{status}\n{T(seg.Start)} – {T(seg.End)}\n{HoursMinutes(seg.End - seg.Start)}";
     }
@@ -600,7 +610,7 @@ public sealed partial class DetailsModel(
     {
         from = seg.Start.ToUnixTimeMilliseconds(),
         to = seg.End.ToUnixTimeMilliseconds(),
-        cls = seg.Online switch { true => "good", false => "bad", null => "none" },
+        cls = seg.Down ? "down" : seg.Online switch { true => "good", false => "bad", null => "none" },
         tip = SegmentTip(seg, TimeZoneInfo.Local, dated),
     };
 
@@ -621,7 +631,8 @@ public sealed partial class DetailsModel(
             shortTitle = ShortDate(day.Date),
             percent = day.Percent is { } p ? p.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',') + " %" : null,
             online = day.Percent is null ? null : HoursMinutes(day.OnlineTime),
-            cls = AvailabilityReport.DayClass(day.Percent),
+            down = day.DownTime >= TimeSpan.FromMinutes(1) ? HoursMinutes(day.DownTime) : null,
+            cls = day.Class,
             from = day.Segments[0].Start.ToUnixTimeMilliseconds(),
             to = day.Segments[^1].End.ToUnixTimeMilliseconds(),
             segments = day.Segments.Select(s => TimelinePart(s, false)),

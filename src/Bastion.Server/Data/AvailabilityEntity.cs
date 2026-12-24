@@ -7,4 +7,6 @@ public sealed class AvailabilityEntity
     public Guid AgentId { get; set; }
     public DateTimeOffset StartUtc { get; set; }
     public DateTimeOffset? EndUtc { get; set; }
+    /// <summary>Angekündigtes Ende (<see cref="Bastion.Shared.Contracts.ShutdownKind"/>; ab 0.74.0), null = die Verbindung brach ohne Ankündigung ab.</summary>
+    public string? EndKind { get; set; }
 }

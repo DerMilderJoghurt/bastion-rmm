@@ -12,11 +12,11 @@
         catch { window.bastionToast?.('Kopieren geht nur über HTTPS.', 'error'); }
     }));
 
-    // Standort-Blöcke: zugeklappte merken
+    // Standort-Blöcke: anfangs zugeklappt (ab 0.74.0), aufgeklappte merken
     document.querySelectorAll('[data-site-block]').forEach(block => {
-        const d = block.querySelector('[data-site-details]'), key = 'bastion.site.closed.' + block.dataset.siteBlock;
-        try { if (localStorage.getItem(key)) d.open = false; } catch { }
-        d.addEventListener('toggle', () => { try { d.open ? localStorage.removeItem(key) : localStorage.setItem(key, '1'); } catch { } });
+        const d = block.querySelector('[data-site-details]'), key = 'bastion.site.open.' + block.dataset.siteBlock;
+        try { if (localStorage.getItem(key)) d.open = true; } catch { }
+        d.addEventListener('toggle', () => { try { d.open ? localStorage.setItem(key, '1') : localStorage.removeItem(key); } catch { } });
     });
 
     // Logo: wird sofort gespeichert, unabhängig vom restlichen Formular.

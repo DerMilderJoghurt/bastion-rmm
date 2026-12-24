@@ -41,7 +41,30 @@ public static class AreaRows
     {
         var since = at.AddDays(-BackupAreas.KeepDays).ToUnixTimeMilliseconds();
         static string Key(Dictionary<string, object> r) => string.Join('\n', new[] { "product", "title", "start" }.Select(k => r.GetValueOrDefault(k)?.ToString()));
-        return JsonSerializer.Serialize(Read(now).Concat(Read(old)).DistinctBy(Key).Where(r => r.GetValueOrDefault("start") is long start && start >= since).OrderByDescending(r => (long)r["start"]).Take(BackupAreas.KeepRuns), JsonSerializerOptions.Web);
+        // Die ausführlichen Angaben schickt der Agent nur zu den neuesten Läufen. Was von früher da ist, bleibt am Lauf.
+        var before = Read(old).DistinctBy(Key).ToDictionary(Key);
+        Dictionary<string, object> With(Dictionary<string, object> r)
+        {
+            if (before.GetValueOrDefault(Key(r)) is { } known) foreach (var column in Kept) if (known.TryGetValue(column, out var value)) r.TryAdd(column, value);
+            return r;
+        }
+        var detailed = 0;
+        Dictionary<string, object> Lean(Dictionary<string, object> r)
+        {
+            if ((r.ContainsKey(BackupAreas.Objects) || r.ContainsKey(BackupAreas.Log)) && ++detailed > BackupAreas.KeepDetailed) { r.Remove(BackupAreas.Objects); r.Remove(BackupAreas.Log); }
+            return r;
+        }
+        return JsonSerializer.Serialize(Read(now).Select(With).Concat(before.Values).DistinctBy(Key).Where(r => r.GetValueOrDefault("start") is long start && start >= since).OrderByDescending(r => (long)r["start"]).Take(BackupAreas.KeepRuns).Select(Lean), JsonSerializerOptions.Web);
+    }
+
+    private static readonly string[] Kept = ["end", "processed", "read", "sent", "speed", "neck", "target", "version", BackupAreas.Objects, BackupAreas.Log];
+
+    /// <summary>Für Listen: ohne die langen Angaben zu einzelnen Läufen, die holt sich das Fenster mit den Einzelheiten.</summary>
+    public static string Short(string kind, string json) => kind != BackupAreas.Runs ? json : JsonSerializer.Serialize(Read(json).Select(Short), JsonSerializerOptions.Web);
+    public static Dictionary<string, object> Short(Dictionary<string, object> row)
+    {
+        if (row.Remove(BackupAreas.Objects) | row.Remove(BackupAreas.Log)) row["more"] = 1L;
+        return row;
     }
 
     public static IEnumerable<Dictionary<string, object>> Read(string? json)

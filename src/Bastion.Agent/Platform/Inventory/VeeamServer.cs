@@ -96,9 +96,30 @@ internal static class VeeamServer
           try { $t = @($s.Logger.GetLog().UpdatedRecords | Where-Object { "$($_.Status)" -match 'Fail|Warn' } | Select-Object -First 3 | ForEach-Object { "$($_.Title)" }); if ($t) { return $t -join ' ' } } catch { }
           try { $t = "$($s.GetDetails())"; if ($t) { return $t } } catch { }
         }
+        # Ausführlich nur für die neuesten Läufe und höchstens eine Minute lang, der Server behält sie. Diese Eigenschaften gibt es nicht in jeder Version.
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        function number($v) { if ($v -is [ValueType] -and $v -isnot [datetime] -and $v -isnot [bool] -and $v -isnot [timespan]) { try { return [long]$v } catch { } } }
+        function detail($s, $h) {
+          $p = $s.Progress
+          try { $h.processed = number $p.ProcessedSize; $h.read = number $p.ReadSize; $h.sent = number $p.TransferedSize; $h.speed = number $p.AvgSpeed } catch { }
+          try { $h.neck = "$($p.BottleneckInfo.Bottleneck)" } catch { }
+          try {
+            $records = @($s.Logger.GetLog().UpdatedRecords | Sort-Object Ordinal); if (-not $records) { $records = @($s.Log) }
+            $h.log = @($records | Where-Object { "$($_.Title)" } | Select-Object -Last 200 | ForEach-Object {
+              $at = $(if ($_.StartTime -is [datetime]) { $_.StartTime.ToString('HH:mm:ss') + '  ' }); $mark = $(if ("$($_.Status)" -match 'Fail') { 'Failed: ' } elseif ("$($_.Status)" -match 'Warn') { 'Warning: ' }); "$at$mark$($_.Title)" })
+            if (-not $h.neck) { foreach ($r in $records) { if ("$($r.Title)" -match 'Primary bottleneck:\s*(\w+)') { $h.neck = $Matches[1] } } }
+          } catch { }
+          try {
+            $h.objects = @(Get-VBRTaskSession -Session $s -ErrorAction Stop | Select-Object -First 200 | ForEach-Object {
+              $t = $_; $q = $t.Progress; $state = "$($t.Status)"; $o = @{ name = "$($t.Name)"; result = $(if ($state -eq 'Success') { 'ok' } elseif ($state -eq 'Warning') { 'warn' } elseif ($state -eq 'Failed') { 'bad' } else { '' }) }
+              try { $o.processed = number $q.ProcessedSize; $o.read = number $q.ReadSize; $o.sent = number $q.TransferedSize; if ($q.Duration -is [timespan]) { $o.seconds = [long]$q.Duration.TotalSeconds } } catch { }
+              if ($state -in 'Failed', 'Warning') { try { $o.note = "$($t.GetDetails())" } catch { }; if (-not $o.note) { $o.note = why $t }; if ("$($o.note)".Length -gt 200) { $o.note = "$($o.note)".Substring(0, 200) + ' …' } }
+              $o })
+          } catch { }
+        }
         function runs($id) {
           if (-not $byJob.ContainsKey("$id")) { return @() }
-          $n = 0
+          $n = 0; $m = 0
           @($byJob["$id"] | Sort-Object CreationTime -Descending | Select-Object -First 50 | ForEach-Object {
             $s = $_; $on = active $s; $result = "$($s.Result)"; $size = $null
             try { $size = $s.BackupStats.BackupSize } catch { }
@@ -108,8 +129,10 @@ internal static class VeeamServer
             if ($null -eq $full -and "$($s.Name)" -match '\((.*Full.*|Increment.*)\)') { $full = $Matches[1] -match 'Full' }
             $note = $null
             if (-not $on -and $result -in 'Failed', 'Warning' -and $n -lt 5) { $n++; $note = why $s; if ($note -and $note.Length -gt 600) { $note = $note.Substring(0, 600) + ' …' } }
-            @{ start = ms $s.CreationTime; end = $(if (-not $on) { ms $s.EndTime }); result = $(if ($on) { 'running' } elseif ($result -eq 'Success') { 'ok' } elseif ($result -eq 'Warning') { 'warn' } elseif ($result -eq 'Failed') { 'bad' } else { 'unknown' })
+            $h = @{ start = ms $s.CreationTime; end = $(if (-not $on) { ms $s.EndTime }); result = $(if ($on) { 'running' } elseif ($result -eq 'Success') { 'ok' } elseif ($result -eq 'Warning') { 'warn' } elseif ($result -eq 'Failed') { 'bad' } else { 'unknown' })
               mode = $(if ($full -eq $true) { 'Voll' } elseif ($full -eq $false) { 'Inkrementell' }); size = $(if ($size) { [long]$size }); percent = $(if ($on) { percent $s }); note = $note }
+            if (-not $on -and $m -lt 3 -and $clock.Elapsed.TotalSeconds -lt 60) { $m++; detail $s $h }
+            $h
           })
         }
         function put($job, $type, $kind, $modes) {
@@ -137,7 +160,7 @@ internal static class VeeamServer
         }
         if (has Get-VBRTapeJob) { part 'Bandsicherung' { foreach ($j in Get-VBRTapeJob) { if (-not $byJob.ContainsKey("$($j.Id)")) { try { keep @(Get-VBRSession -Job $j) } catch { } }; put $j 'tape' 'Bandsicherung' 'normal' } } }
         if ($out.Count -eq 0 -and $errors.Count -gt 0) { throw ($errors -join ' ') }
-        ConvertTo-Json -InputObject @($out) -Compress -Depth 6
+        ConvertTo-Json -InputObject @($out) -Compress -Depth 7
         """;
 
     /// <summary>Alle fünf Sekunden eine Zeile, drei Minuten lang.</summary>
@@ -237,13 +260,21 @@ internal static class WindowsBackup
         $policy = Get-WBPolicy -ErrorAction SilentlyContinue; $sum = Get-WBSummary
         $runs = @(Get-WBJob -Previous 50 -ErrorAction SilentlyContinue | Where-Object { "$($_.JobType)" -eq 'Backup' } | ForEach-Object {
           @{ start = ms $_.StartTime; end = ms $_.EndTime; result = $(if ($_.HResult -eq 0 -and $_.DetailedHResult -eq 0) { 'ok' } elseif ($_.HResult -eq 0) { 'warn' } else { 'bad' }); note = $(if ($_.HResult -ne 0 -or $_.DetailedHResult -ne 0) { "$($_.ErrorDescription)" }) } })
+        # Ausführlich nur für die neuesten Läufe, der Server behält sie.
+        $n = 0
+        foreach ($old in @(Get-WBJob -Previous 50 -ErrorAction SilentlyContinue | Where-Object { "$($_.JobType)" -eq 'Backup' } | Select-Object -First 3)) {
+          $r = $runs[$n]; $n++
+          try { if ("$($old.VersionId)") { $r.version = "$($old.VersionId)" }; if ("$($old.BackupTarget)") { $r.target = "$($old.BackupTarget)" } } catch { }
+          try { $r.objects = @($old.JobItems | Where-Object { "$($_.Name)" } | ForEach-Object { $i = $_; $bad = $i.HResult -and $i.HResult -ne 0; @{ name = "$($i.Name)"; result = $(if ($bad) { 'bad' } elseif ("$($i.State)" -match 'Complete') { 'ok' } else { '' }); processed = $(if ($i.TotalBytes -is [ValueType]) { [long]$i.TotalBytes }); sent = $(if ($i.BytesProcessed -is [ValueType]) { [long]$i.BytesProcessed }); note = $(if ($bad) { "$($i.ErrorDescription)" }) } }) } catch { }
+          try { $file = $(if ("$($old.FailureLogPath)" -and $r.result -ne 'ok') { "$($old.FailureLogPath)" } else { "$($old.SuccessLogPath)" }); if ($file -and (Test-Path -LiteralPath $file)) { $r.log = @(Get-Content -LiteralPath $file -TotalCount 200 | ForEach-Object { "$_" }) } } catch { }
+        }
         $now = Get-WBJob -ErrorAction SilentlyContinue
         if ($now -and "$($now.JobState)" -eq 'Running' -and "$($now.JobType)" -eq 'Backup') { $runs = @(@{ start = ms $now.StartTime; result = 'running'; percent = $(if ("$($now.CurrentOperation)" -match '(\d+)\s*%') { [int]$Matches[1] }) }) + $runs }
         if (-not $policy -and $runs.Count -eq 0) { '[]'; exit 0 }
         $what = @(); if ($policy) { try { $what = @(Get-WBVolume -Policy $policy | ForEach-Object { "$($_.MountPath)" } | Where-Object { $_ }) } catch { } }
         $j = @{ id = 'wsb'; name = 'Windows Server-Sicherung'; kind = $(if ($what) { $what -join ', ' }); type = 'wsb'; modes = $(if ($policy) { 'normal' } else { '' }); next = ms $sum.NextBackupTime; target = "$($sum.LastBackupTarget)"; enabled = $(if ($policy) { '1' } else { '0' }); runs = $runs
           note = $(if ($policy) { "$($sum.NumberOfVersions) Versionen vorhanden" } else { 'Kein Zeitplan eingerichtet, deshalb lässt sie sich hier nicht starten.' }) }
-        ConvertTo-Json -InputObject @($j) -Compress -Depth 5
+        ConvertTo-Json -InputObject @($j) -Compress -Depth 7
         """;
 
     private const string ProgressScript = """

@@ -32,6 +32,8 @@ public sealed class AgentEntity : Customers.IMaintainable
     /// <summary>Angekündigtes Herunterfahren (<see cref="Bastion.Shared.Contracts.ShutdownKind"/>; ab 0.47.0), leer nach dem nächsten Verbinden.</summary>
     public string? ShutdownKind { get; set; }
     public DateTimeOffset? ShutdownUtc { get; set; }
+    /// <summary>Bis hierher liegt das Agent-Log auf dem Server (ab 0.74.0), siehe <see cref="Bastion.Shared.Contracts.AgentLogPart"/>.</summary>
+    public string? LogPosition { get; set; }
     /// <summary>Server: Warnung und Störung zeigen, wenn er ohne Ankündigung fehlt (ab 0.47.0).</summary>
     public bool OfflineMonitoring { get; set; } = true;
     public string? LastRemoteIp { get; set; }

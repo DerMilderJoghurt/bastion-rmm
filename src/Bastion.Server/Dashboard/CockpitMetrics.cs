@@ -392,8 +392,8 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
 
         private ILookup<Guid, Period>? _periods;
         public async Task<ILookup<Guid, Period>> PeriodsAsync(CancellationToken ct)
-            => _periods ??= (await db.Availability.AsNoTracking().Where(p => Ids.Contains(p.AgentId) && (p.EndUtc == null || p.EndUtc > now - Month)).OrderBy(p => p.StartUtc)
-                .Select(p => new { p.AgentId, p.StartUtc, p.EndUtc }).ToListAsync(ct)).ToLookup(p => p.AgentId, p => new Period(p.StartUtc, p.EndUtc ?? now));
+            => _periods ??= (await AvailabilityLog.Since(db, now - Month).Where(p => Ids.Contains(p.AgentId)).OrderBy(p => p.StartUtc)
+                .Select(p => new { p.AgentId, p.StartUtc, p.EndUtc, p.EndKind }).ToListAsync(ct)).ToLookup(p => p.AgentId, p => new Period(p.StartUtc, p.EndUtc ?? now, p.EndUtc != null && AvailabilityReport.IsPlanned(p.EndKind)));
 
         private List<UpdateEventEntity>? _events;
         public async Task<List<UpdateEventEntity>> EventsAsync(CancellationToken ct)
@@ -433,14 +433,22 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
 }
 
 /// <summary>Zeitraum mit Verbindung.</summary>
-public readonly record struct Period(DateTimeOffset Start, DateTimeOffset End);
+/// <param name="Planned">Danach war das Gerät kontrolliert aus.</param>
+public readonly record struct Period(DateTimeOffset Start, DateTimeOffset End, bool Planned = false);
 
 /// <summary>Rechnet mit den Verbindungszeiträumen eines Geräts, die nach Beginn sortiert sind.</summary>
 public static class Availability
 {
-    /// <summary>Anteil der Zeit mit Verbindung; null, wenn der Zeitraum leer ist.</summary>
+    /// <summary>Anteil der Zeit mit Verbindung. Zeit nach kontrolliertem Herunterfahren zählt nicht mit; null, wenn nichts übrig bleibt.</summary>
     public static double? Share(IEnumerable<Period> periods, DateTimeOffset from, DateTimeOffset to)
-        => to <= from ? null : Merge(periods, from, to).Sum(p => (p.End - p.Start).TotalSeconds) / (to - from).TotalSeconds;
+    {
+        if (to <= from) return null;
+        var list = Merge(periods, from, to);
+        // Was auf ein kontrolliertes Herunterfahren folgt, bis das Gerät wiederkommt.
+        var off = list.Select((p, i) => p.Planned ? ((i + 1 < list.Count ? list[i + 1].Start : to) - p.End).TotalSeconds : 0).Sum();
+        var total = (to - from).TotalSeconds - off;
+        return total <= 0 ? null : list.Sum(p => (p.End - p.Start).TotalSeconds) / total;
+    }
 
     /// <summary>Kalendertage (Zeitzone des Servers) mit Verbindung und alle Tage.</summary>
     public static (int With, int Total) Days(IEnumerable<Period> periods, DateTimeOffset from, DateTimeOffset to)
@@ -448,19 +456,19 @@ public static class Availability
         if (to < from) return (0, 0);
         static DateOnly Day(DateTimeOffset t) => DateOnly.FromDateTime(t.LocalDateTime);
         var days = new HashSet<DateOnly>();
-        foreach (var p in Merge(periods, from, to))
+        foreach (var p in Merge(periods, from, to).Where(p => p.End > p.Start))
             for (var d = Day(p.Start); d <= Day(p.End); d = d.AddDays(1)) days.Add(d);
         return (days.Count, Day(to).DayNumber - Day(from).DayNumber + 1);
     }
 
-    /// <summary>Längste Zeit ohne Verbindung, auch eine, die noch andauert.</summary>
+    /// <summary>Längste Zeit ohne Verbindung, auch eine, die noch andauert. Kontrolliert heruntergefahrene Geräte fehlen nicht.</summary>
     public static TimeSpan LongestGap(IEnumerable<Period> periods, DateTimeOffset from, DateTimeOffset to)
     {
-        var (longest, last) = (TimeSpan.Zero, from);
+        var (longest, last, planned) = (TimeSpan.Zero, from, false);
         foreach (var p in Merge(periods, from, to).Append(new Period(to, to)))
         {
-            if (p.Start - last > longest) longest = p.Start - last;
-            last = p.End;
+            if (!planned && p.Start - last > longest) longest = p.Start - last;
+            (last, planned) = (p.End, p.Planned);
         }
         return longest;
     }
@@ -468,14 +476,16 @@ public static class Availability
     /// <summary>Auf den Zeitraum gekürzt und ohne Überschneidungen.</summary>
     private static List<Period> Merge(IEnumerable<Period> periods, DateTimeOffset from, DateTimeOffset to)
     {
-        var list = new List<Period>();
+        var (list, before) = (new List<Period>(), false);
         foreach (var p in periods)
         {
             var (start, end) = (p.Start < from ? from : p.Start, p.End > to ? to : p.End);
-            if (end <= start) continue;
-            if (list.Count > 0 && start <= list[^1].End) list[^1] = new(list[^1].Start, end > list[^1].End ? end : list[^1].End);
-            else list.Add(new(start, end));
+            // War das Gerät schon davor aus, beginnt der Zeitraum damit.
+            if (end <= start) { if (p.End <= from) (list, before) = ([], p.Planned); continue; }
+            if (list.Count > 0 && start <= list[^1].End) { if (end >= list[^1].End) list[^1] = new(list[^1].Start, end, p.Planned); }
+            else list.Add(new(start, end, p.Planned));
         }
+        if (before) list.Insert(0, new(from, from, true));
         return list;
     }
 }

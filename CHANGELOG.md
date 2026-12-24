@@ -3,6 +3,28 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.74.0] - 2026-12-24
+
+Agent-Version: 0.80.0, Bastion Connect: 1.17.0 (unverändert). Beim ersten Start erweitert Bastion die Datenbank. Das Agent-Log auf dem Server, die Defender-Ausnahmen, die Einzelheiten je Sicherungslauf und die Platzwarnungen des Veeam Agent brauchen Agent 0.80.0. **Die neuen Rechte „Defender-Ausnahmen ändern“ und „Veeam-Platzwarnungen ändern“ sind nach dem Update nur im Vollzugriff enthalten.**
+
+### Neu
+- **Agent-Log auf dem Server**: Die Agents schicken ihr Log laufend an Bastion, Warnungen und Fehler nach spätestens einer Minute. Unter „Agent-Log“ am Gerät lässt es sich so auch lesen, durchsuchen und herunterladen, wenn das Gerät aus ist. Einstellungen → „Daten & Aufbewahrung“: Aufbewahrung (Vorgabe 30 Tage), Größe je Gerät (Vorgabe 10 MB gepackt) und ein Schalter, der es ganz abstellt.
+- **Defender-Ausnahmen anlegen und entfernen**: Ordner und Dateien, Dateiendungen und Prozesse, am Gerät unter „System“ oder für mehrere Geräte im Inventar. Bastion warnt vor riskanten Ausnahmen wie einem ganzen Laufwerk. Was eine Richtlinie oder der Manipulationsschutz festhält, umgeht der Agent nicht, sondern meldet den Grund.
+- **Einzelheiten zu jedem Sicherungslauf**: Ein Klick auf einen Eintrag im Sicherungsverlauf oder auf ein Kästchen am Auftrag zeigt Beginn und Ende, verarbeitete, gelesene und übertragene Daten, Geschwindigkeit, Engpass, gesicherte Systeme und Meldungen, soweit das Sicherungsprogramm sie nennt.
+- **Platzwarnungen des Veeam Agent** ansehen und ändern, am Gerät unter „System“ oder für mehrere Geräte im Inventar: Grenze für „Sicherungsziel fast voll“ und die Warnung für gesicherte Laufwerke. Für das Sicherungsziel hat Veeam keinen Ausschalter, „Praktisch aus“ warnt erst unter 1 %.
+- **Bastion Connect** erklärt im Fenster, wofür es da ist und dass man es nur auf einem PC ohne Agent braucht.
+
+### Geändert
+- **Heruntergefahrene Geräte**: Wer ein Gerät kontrolliert herunterfährt, erzeugt keinen Ausfall mehr. Die Zeit bekommt in der Verfügbarkeit eine eigene Farbe und zählt nicht in die Prozente. Für frühere Zeiträume gilt das, soweit der Activity Feed das Herunterfahren noch kennt.
+- Ist ein Gerät aus, steht beim Inventar „Wartet“ statt „Überfällig“, und der Neustart-Status sagt, wie lange es bis zum Herunterfahren lief.
+- Beim Kunden sind die Standorte zuerst zugeklappt. Welche du aufklappst, merkt sich der Browser.
+- Demo: Bastion Connect, die Installation und gesperrte Downloads zeigen eine Erklärung statt „Fehler 403“.
+- Veeam Agent: Als Ergebnis zählen nur noch Meldungen, die das Ende eines Laufs nennen.
+
+### Behoben
+- Über Intune festgelegte Defender-Ausnahmen, deren Name auf 0 endet, zeigte Bastion ohne die Null.
+- Auf Englisch blieben einige Texte deutsch: Bedingungen und Aktionen im Editor der Zuweisungen, die Karten zu Datensicherung und Energie am Gerät und einzelne Spaltenköpfe unter „System“.
+
 ## [0.73.0] - 2026-12-24
 
 Agent-Version: 0.79.1 (unverändert), Bastion Connect: 1.17.0. Beim ersten Start erweitert Bastion die Datenbank. Nach dem Update bleibt alles deutsch, bis du etwas anderes einstellst.

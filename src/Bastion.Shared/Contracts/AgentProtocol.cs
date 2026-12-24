@@ -109,6 +109,9 @@ public interface IAgentHubServer
     /// <summary>Das Gerät fährt gerade kontrolliert herunter (<see cref="ShutdownKind"/>; ab 0.47.0). Ohne diese Meldung gilt ein Ausfall als ungeplant.</summary>
     Task ReportShutdown(string kind);
 
+    /// <summary>Nimmt ein Stück des Agent-Logs an (ab Agent 0.80.0). Ohne Stück sagt die Antwort nur, wo es weitergeht.</summary>
+    Task<AgentLogReply> StoreLog(AgentLogPart? part);
+
     /// <summary>Auf diesem PC ging ein Link aus dem Menü „VPN“ auf (ab 0.50.0). Antwort: wer was aufbauen will; null, wenn der Link nicht gilt.</summary>
     Task<ConnectLinkInfo?> ConnectLinkOpened(string ticket);
 

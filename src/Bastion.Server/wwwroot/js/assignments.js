@@ -23,7 +23,7 @@
         });
         if (res.status === 403) return { ok: false, message: 'Dafür fehlt dir das Recht.' };
         if (res.redirected) return { ok: false, message: 'Du bist nicht mehr angemeldet. Bitte die Seite neu laden.' };
-        if (!res.ok) return { ok: false, message: 'Fehler ' + res.status };
+        if (!res.ok) return { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
         return type === 'text' ? res.text() : res.json();
     }
     const get = url => fetch(url, { cache: 'no-store', headers: { Accept: 'application/json' } }).then(r => r.ok && !r.redirected ? r.json() : null, () => null);

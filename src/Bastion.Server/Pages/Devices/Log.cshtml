@@ -1,8 +1,11 @@
 @page "/devices/{id:guid}/log"
 @model Bastion.Server.Pages.Devices.LogModel
+@functions {
+    static string Local(DateTimeOffset? t, string format) => t?.ToLocalTime().ToString(format) ?? "–";
+}
 @{
     ViewData["Title"] = $"Agent-Log · {Model.Device.Hostname}";
-    var query = $"lines={Model.Lines}&level={Model.Level}&q={Uri.EscapeDataString(Model.Search)}";
+    var query = $"src={Model.Source}&lines={Model.Lines}&level={Model.Level}&q={Uri.EscapeDataString(Model.Search)}";
 }
 
 <div class="page-head">
@@ -11,6 +14,12 @@
         <h1>Agent-Log</h1>
     </div>
     <form method="get" class="inline-form" data-log-form>
+        <label class="remote-select">Quelle
+            <select name="src" onchange="this.form.submit()">
+                <option value="@LogModel.FromDevice" selected="@(!Model.Stored)">@(Model.Online ? "Gerät" : "Gerät (offline)")</option>
+                <option value="@LogModel.FromServer" selected="@Model.Stored">Server</option>
+            </select>
+        </label>
         <input type="search" name="@(Model.Pages ? "q" : null)" value="@Model.Search" class="log-search" placeholder="@(Model.Pages ? "Suchen, Enter: im ganzen Log" : "Im Log suchen")" aria-label="Im Log suchen" autocomplete="off" data-log-search />
         @if (Model.Pages)
         {
@@ -36,26 +45,32 @@
         @if (Model.Result?.Ok == true)
         {
             <button type="button" class="button secondary" data-log-copy>Kopieren</button>
-            <button type="button" class="button" data-log-save="@Model.FileName">Herunterladen</button>
+            <button type="button" class="button@(Model.Stored && Model.StoredUtc is not null ? " secondary" : "")" data-log-save="@Model.FileName">Herunterladen</button>
+            @if (Model.Stored && Model.StoredUtc is not null) { <a class="button secondary" href="?handler=File" download data-tip="Das ganze Log auf dem Server, ohne Filter">Alles herunterladen</a> }
         }
     </form>
 </div>
 
 @if (Model.Result is { Ok: false } failed)
 {
-    <div class="notice error">@failed.Message</div>
+    <div class="notice error">@failed.Message @if (Model.StoredUtc is { } at) { <a href="?src=@LogModel.FromServer">Log vom Server zeigen, Stand @Local(at, "dd.MM.yyyy HH:mm")</a> }</div>
+}
+else if (Model.Stored && Model.StoredUtc is null)
+{
+    <section class="card"><div class="empty"><strong>Auf dem Server liegt noch kein Log von diesem Gerät</strong><p class="muted">@Model.Missing</p></div></section>
 }
 else if (Model.Result is not null)
 {
-    if (Model.Pages)
+    if (Model.Pages && !Model.Stored)
     {
         <form method="post" class="log-verbose" data-log-verbose data-until="@Model.VerboseUntil?.ToString("O")">
             @Html.AntiForgeryToken()
             <label class="check"><input type="checkbox" checked="@(Model.VerboseUntil is not null)" /> Ausführliches Log</label>
             <span class="muted fine" data-log-until></span>
+            @if (Model.Day is null) { <label class="check"><input type="checkbox" data-log-live /> Live</label> }
         </form>
     }
-    <p class="muted">@(Model.Keeps ? "Das Log bleibt bei einem Neustart des Geräts oder des Agents erhalten. Der Agent hebt es 30 Tage auf, höchstens 50 MB." : $"Dieser Agent hält die letzten 2000 Zeilen nur im Speicher, ein Neustart leert sie. Ab Agent {Bastion.Server.Agents.AgentFeatures.LogFileMinVersion} bleiben sie erhalten.") @if (Model.Search.Length > 0) { <text>Gesucht im ganzen Log nach „@Model.Search“, <a href="?lines=@Model.Lines&level=@Model.Level&day=@Model.Day?.ToString("yyyy-MM-dd")">Suche aufheben</a>.</text> } @if (Model.Day is { } day) { <text>Gezeigt bis @day.ToString("dd.MM.yyyy"), <a href="?@query">zum neuesten Eintrag</a>.</text> } <span data-log-count></span></p>
+    <p class="muted">@(Model.Stored ? $"Vom Server, letzte Zeilen angekommen am {Local(Model.StoredUtc, "dd.MM.yyyy HH:mm")}. Der Agent schickt neue Zeilen alle paar Minuten, Warnungen und Fehler nach spätestens einer Minute. Die Uhrzeiten sind die des Geräts." : Model.Keeps ? "Das Log bleibt bei einem Neustart des Geräts oder des Agents erhalten. Der Agent hebt es 30 Tage auf, höchstens 50 MB." : $"Dieser Agent hält die letzten 2000 Zeilen nur im Speicher, ein Neustart leert sie. Ab Agent {Bastion.Server.Agents.AgentFeatures.LogFileMinVersion} bleiben sie erhalten.") @if (Model.Search.Length > 0) { <text>Gesucht im ganzen Log nach „@Model.Search“, <a href="?src=@Model.Source&lines=@Model.Lines&level=@Model.Level&day=@Model.Day?.ToString("yyyy-MM-dd")">Suche aufheben</a>.</text> } @if (Model.Day is { } day) { <text>Gezeigt bis @day.ToString("dd.MM.yyyy"), <a href="?@query">zum neuesten Eintrag</a>.</text> } <span data-log-count></span></p>
     <section class="card">
         <pre class="log-view" data-log data-query="@query" data-cursor="@Model.Cursor">@if (Model.Text.Count == 0) { <text>@(Model.Search.Length > 0 ? "Nichts gefunden." : "(leer)")</text> } else { foreach (var (text, style) in Model.Entries()) {<span class="@style">@text@("\n")</span>} }</pre>
     </section>

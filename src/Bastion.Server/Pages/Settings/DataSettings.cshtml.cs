@@ -11,7 +11,7 @@ namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Einstellungen „Daten und Aufbewahrung“ (ab 0.69.0): Speicherplatz, Fristen der Verläufe und Schwachstellen-Daten.</summary>
 [RequirePermission(Permissions.SettingsManage, global: true)]
-public sealed class DataSettingsModel(BastionDbContext db, LogRetention retention, VulnFeeds feeds, VulnScans scans, ScanPlans plans, Chat.ChatStore chatFiles, IConfiguration configuration, AuditLog audit, TimeProvider time) : PageModel
+public sealed class DataSettingsModel(BastionDbContext db, LogRetention retention, Agents.AgentLogs agentLogs, VulnFeeds feeds, VulnScans scans, ScanPlans plans, Chat.ChatStore chatFiles, IConfiguration configuration, AuditLog audit, TimeProvider time) : PageModel
 {
     public static readonly string[] VulnTables = ["vuln_cves", "vuln_ranges", "vuln_exploited", "vuln_feeds"];
     public static readonly string[] ResultTables = ["vuln_programs", "vuln_findings", "vuln_scans", "vuln_hidden", "vuln_fixes"];
@@ -23,6 +23,7 @@ public sealed class DataSettingsModel(BastionDbContext db, LogRetention retentio
     [TempData] public string? Message { get; set; }
 
     public LogRetention Retention => retention;
+    public Agents.AgentLogs AgentLogs => agentLogs;
     public VulnFeeds Vulnerabilities => feeds;
     public VulnScans Scans => scans;
     public ScanPlan Plan => plans.Global;
@@ -60,6 +61,21 @@ public sealed class DataSettingsModel(BastionDbContext db, LogRetention retentio
         await chatFiles.PruneAsync(db, ct);
         await audit.WriteAsync("settings.data", null, "Aufbewahrung, " + string.Join(", ", changes) + (deleted > 0 ? $"; {deleted} alte Einträge gelöscht" : ""), ct);
         if (deleted > 0) Message = $"Gespeichert, {deleted} alte Einträge gelöscht. Den Platz verwendet die Datenbank für neue Einträge wieder.";
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostAgentLogsAsync(bool logs, int size, CancellationToken ct)
+    {
+        if (size is < 1 or > Agents.AgentLogs.MaxMegaBytes) return BadRequest();
+        var changes = new List<string>();
+        if (agentLogs.On != logs) changes.Add($"Agent-Logs auf dem Server speichern: {(logs ? "ein" : "aus")}");
+        if (agentLogs.MegaBytes != size) changes.Add($"Agent-Logs, höchstens je Gerät: {agentLogs.MegaBytes} MB → {size} MB");
+        if (changes.Count > 0)
+        {
+            await agentLogs.SaveAsync(db, logs, size, ct);
+            await audit.WriteAsync("settings.data", null, string.Join(", ", changes), ct);
+        }
+        Message = "Einstellungen gespeichert.";
         return RedirectToPage();
     }
 

@@ -26,16 +26,16 @@ public sealed record SettingEntry(string Title, string Page, string Path, string
 }
 
 /// <summary>Alle Einstellungen, die die Suche kennt. Ein Test prüft, dass es die Ziele auf den Seiten gibt.</summary>
-public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inventory, InventorySync sync, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
+public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inventory, InventorySync sync, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, AgentLogs agentLogs, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
     InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, SignOutSettings signOut, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools)
 {
     private static string Minutes(TimeSpan time) => $"{(int)time.TotalMinutes} Minuten";
     private static string Access(string value) => value switch { RemoteRule.Unattended => "Ohne Abfrage", RemoteRule.Ask => "Mit Abfrage", _ => "Aus" };
     private static string Every(int days) => days == 0 ? "Nie" : days == 1 ? "Täglich" : string.Create(CultureInfo.InvariantCulture, $"Alle {days} Tage");
 
-    public IReadOnlyList<SettingEntry> All { get; } = Build(offline, inventory, sync, publicIp, reboots, retention, feeds, scans, plans, interfaces, passwords, chat, groups, remote, rustDesk, rustDeskVersions, rollout, signOut, brand, queue, geo, tools);
+    public IReadOnlyList<SettingEntry> All { get; } = Build(offline, inventory, sync, publicIp, reboots, retention, agentLogs, feeds, scans, plans, interfaces, passwords, chat, groups, remote, rustDesk, rustDeskVersions, rollout, signOut, brand, queue, geo, tools);
 
-    private static List<SettingEntry> Build(OfflineSettings offline, InventorySettings inventory, InventorySync sync, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
+    private static List<SettingEntry> Build(OfflineSettings offline, InventorySettings inventory, InventorySync sync, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, AgentLogs agentLogs, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
         InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, SignOutSettings signOut, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools)
     {
         var list = new List<SettingEntry>();
@@ -88,6 +88,8 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
         Page("Daten & Aufbewahrung", "/settings/data", Permissions.SettingsManage,
             [.. LogRetention.Areas.Select(a => ($"{a.Label} aufbewahren", $"days[{a.Key}]", "Aufbewahrung Frist löschen Verlauf", (Func<object?>?)(() => LogRetention.Text(retention.Days(a.Key))))),
             ("Speicherplatz", "Speicherplatz", "Datenbank Volume Größe", null),
+            ("Agent-Logs auf dem Server speichern", "logs", "Protokoll Agent offline", () => agentLogs.On),
+            ("Agent-Logs: höchstens je Gerät", "size", "Protokoll Größe Speicherplatz", () => $"{agentLogs.MegaBytes} MB"),
             ("Schwachstellen-Daten laden", "on", "CVE Sicherheit", () => feeds.Enabled),
             ("Nach neuen CVEs suchen", "hours", "Schwachstellen Sicherheit Intervall", () => VulnFeeds.HoursText(feeds.Hours)),
             ("Geräte auf Schwachstellen scannen", "every", "Schwachstellenscan Sicherheit CVE täglich Häufigkeit Intervall Zeitplan Zeitfenster feste Uhrzeit nachholen nachts", () => plans.Global.Text),

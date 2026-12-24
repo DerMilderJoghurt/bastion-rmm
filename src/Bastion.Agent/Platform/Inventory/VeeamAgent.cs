@@ -13,7 +13,7 @@ internal static partial class VeeamAgent
 {
     internal sealed record Event(int Id, DateTimeOffset At, int Level, string? Job, string Message, IReadOnlyList<string> Values);
     /// <param name="Lines">Die letzten Zeilen des Protokolls.</param>
-    internal sealed record Log(string Name, DateTimeOffset Written, IReadOnlyList<string> Lines, string? JobId);
+    internal sealed record Log(string Name, DateTimeOffset Written, IReadOnlyList<string> Lines, string? JobId, IReadOnlyList<(DateTime At, string Text)>? Notable = null);
 
     private const string Root = @"C:\ProgramData\Veeam\Endpoint", LogName = "Veeam Agent";
     private const int Tail = 3000;
@@ -61,7 +61,7 @@ internal static partial class VeeamAgent
         foreach (var file in new DirectoryInfo(Root).EnumerateFiles("Job.*.Backup.log", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, MaxRecursionDepth = 3 })
             .Where(f => !f.Name.Contains("Deployer", StringComparison.OrdinalIgnoreCase)).GroupBy(f => f.Name, StringComparer.OrdinalIgnoreCase).Select(g => g.MaxBy(f => f.LastWriteTimeUtc)!))
             if (all || DateTime.UtcNow - file.LastWriteTimeUtc < Fresh)
-                try { list.Add(new(file.Name["Job.".Length..^".Backup.log".Length], file.LastWriteTimeUtc, DateTime.UtcNow - file.LastWriteTimeUtc < Fresh ? ReadTail(file.FullName) : [], JobId(file.FullName))); }
+                try { list.Add(new(file.Name["Job.".Length..^".Backup.log".Length], file.LastWriteTimeUtc, DateTime.UtcNow - file.LastWriteTimeUtc < Fresh ? ReadTail(file.FullName) : [], JobId(file.FullName), all ? ReadNotable(file.FullName) : null)); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { SystemInventory.Notice?.Invoke("Protokoll von Veeam Agent", ex.Message); }
         return list;
     }
@@ -75,6 +75,31 @@ internal static partial class VeeamAgent
         var lines = new Queue<string>();
         while (reader.ReadLine() is { } line) { if (string.IsNullOrWhiteSpace(line)) continue; lines.Enqueue(line); if (lines.Count > Tail) lines.Dequeue(); }
         return [.. lines];
+    }
+
+    /// <summary>Fehler, Warnungen und Ergebnisse aus dem Protokoll, für die Einzelheiten der letzten Läufe. Ältere Teile packt Veeam in Archive.</summary>
+    private static List<(DateTime At, string Text)> ReadNotable(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        stream.Seek(-Math.Min(stream.Length, 10_000_000), SeekOrigin.End);
+        using var reader = new StreamReader(stream);
+        return Notable(Lines(reader));
+        static IEnumerable<string> Lines(StreamReader reader) { while (reader.ReadLine() is { } line) yield return line; }
+    }
+
+    /// <summary>Zeilen beginnen mit „[05.01.2024 10:05:55] &lt;21&gt; Error    “, in der Uhrzeit des Geräts.</summary>
+    internal static List<(DateTime At, string Text)> Notable(IEnumerable<string> lines)
+    {
+        var list = new List<(DateTime, string)>();
+        foreach (var line in lines)
+        {
+            if (LogLine().Match(line) is not { Success: true } m || !DateTime.TryParseExact(m.Groups[1].Value, "dd.MM.yyyy HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var at)) continue;
+            var (level, text) = (m.Groups[2].Value, CleanText.Of(m.Groups[3].Value)!.Trim());
+            if (text.Length == 0 || level is not ("Error" or "Warning") && !Result().IsMatch(text)) continue;
+            text = $"{(level == "Info" ? "" : level + ": ")}{(text.Length > 400 ? text[..400] + " …" : text)}";
+            if (list.Count == 0 || list[^1].Item2 != text) list.Add((at, text));
+        }
+        return list;
     }
 
     private static string? JobId(string path)
@@ -114,14 +139,28 @@ internal static partial class VeeamAgent
             var (runs, start) = (new List<BackupRun>(), (DateTimeOffset?)null);
             foreach (var e in own)
                 if (e.Id == 110) start = e.At;
-                else if (e.Id == 190) { runs.Add(new(start ?? e.At, e.At, e.Level switch { 1 or 2 => "bad", 3 => "warn", _ => "ok" }, null, Size(e.Message), null, Note(e))); start = null; }
+                else if (e.Id == 190 && IsResult(e)) { runs.Add(new(start ?? e.At, e.At, e.Level switch { 1 or 2 => "bad", 3 => "warn", _ => "ok" }, null, Size(e.Message), null, Note(e))); start = null; }
             runs.Reverse();
             var log = logs.FirstOrDefault(l => FileKey(l.Name) == j.Key);
+            for (var i = 0; i < Math.Min(runs.Count, BackupAreas.DetailedPerJob); i++) runs[i] = runs[i] with { More = More(runs[i], own, log) };
             if (log is not null && Progress(log, now) is { Running: true } p) runs.Insert(0, new(start ?? log.Written, null, null, Percent: p.Percent));
             var id = log?.JobId ?? own.SelectMany(e => e.Values).Select(v => Guid.TryParse(v, out var g) && g != Guid.Empty ? g.ToString() : null).OfType<string>().GroupBy(v => v).Where(g => g.Count() > 1 || jobs.Count == 1).MaxBy(g => g.Count())?.Key;
             return new BackupJob(BackupAreas.VeeamAgent, id, j.Name, "Dieses Gerät", "agent", "normal full standalone", runs, Note: jobs.Count > 1 && id is null ? "Bei mehreren Aufträgen braucht der Start die Job-ID. Sie steht im Veeam Agent im letzten Schritt des Auftrags." : null);
         }).ToList();
     }
+
+    /// <summary>Ereignisse und die wichtigen Zeilen aus dem Protokoll zu einem Lauf.</summary>
+    private static BackupMore? More(BackupRun run, IEnumerable<Event> events, Log? log)
+    {
+        var (from, to) = (run.Start.AddSeconds(-5), (run.End ?? run.Start).AddMinutes(1));
+        var lines = events.Where(e => e.At >= from && e.At <= to && e.Message.Length > 0).Select(e => (At: e.At.LocalDateTime, Text: $"Windows-Ereignis {e.Id}: {Regex.Replace(e.Message, @"\s+", " ").Trim()}"))
+            .Concat((log?.Notable ?? []).Where(l => l.At >= from.LocalDateTime && l.At <= to.LocalDateTime)).OrderBy(l => l.At).ToList();
+        var neck = lines.Select(l => Bottleneck().Match(l.Text)).LastOrDefault(m => m.Success)?.Groups[1].Value;
+        return lines.Count == 0 ? null : new(Neck: BackupText.Neck(neck), Log: BackupText.Fit([.. lines.Select(l => $"{l.At:HH:mm:ss}  {l.Text}")]));
+    }
+
+    /// <summary>„… finished with Success/Warning/Failed“. Andere Meldungen mit dieser Nummer gehören zu keinem Lauf. Ohne lesbaren Text zählt die Nummer allein.</summary>
+    private static bool IsResult(Event e) => !e.Message.Contains(' ') || e.Message.Contains("finished with", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Im Dateinamen des Protokolls ersetzt Veeam Leer- und Sonderzeichen.</summary>
     private static string FileKey(string name) => new([.. name.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '_')]);
@@ -138,6 +177,9 @@ internal static partial class VeeamAgent
     private static long? Size(string message)
         => SizeText().Match(message) is { Success: true } m && double.TryParse(m.Groups[1].Value.Replace(',', '.'), System.Globalization.CultureInfo.InvariantCulture, out var n) ? (long)(n * Math.Pow(1024, "BKMGT".IndexOf(char.ToUpperInvariant(m.Groups[2].Value[0])))) : null;
 
+    [GeneratedRegex(@"^\[(\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}:\d{2})(?:\.\d+)?\]\s*<\d+>\s*(\w+)\s+(.*)$")] private static partial Regex LogLine();
+    [GeneratedRegex(@"session result|bottleneck|has been completed|processed size|transferred", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)] private static partial Regex Result();
+    [GeneratedRegex(@"primary bottleneck:\s*(\w+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)] private static partial Regex Bottleneck();
     [GeneratedRegex("(['\"„])(.+?)['\"“]")] private static partial Regex Quoted();
     [GeneratedRegex(@"Job progress: '(\d{1,3})%'")] private static partial Regex Percent();
     [GeneratedRegex(@"job\s*(?:\[?id\]?|uid)\b[^0-9a-fA-F]{0,12}([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})", RegexOptions.IgnoreCase)] private static partial Regex IdText();

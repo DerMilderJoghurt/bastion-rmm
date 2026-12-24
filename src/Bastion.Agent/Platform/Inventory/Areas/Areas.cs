@@ -50,6 +50,7 @@ internal static partial class Areas
             "sys.win11" => OperatingSystem.IsWindows() ? Windows11.Collect() : null,
             "sys.time" => Time(),
             BackupAreas.Jobs or BackupAreas.Runs => OperatingSystem.IsWindows() ? BackupJobs.Collect(kind) : null,
+            BackupAreas.Space => OperatingSystem.IsWindows() ? VeeamSpace.Collect() : null,
             PowerRules.Area => PowerSettings.Read() is { } power ? [PowerSettings.Row(power)] : null,
             "sys.defender" => OperatingSystem.IsWindows() ? DefenderExclusions() : null,
             "sys.sshkeys" => SshKeys(),
