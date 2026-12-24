@@ -194,12 +194,18 @@ public sealed class RustDeskService(IDataProtectionProvider dataProtection, Agen
         {
             var row = await RowAsync(db, agentId, ct);
             if (PasswordOf(row) is { } known) return known;
-            var password = NewPassword();
-            row.Secret = For(agentId, "own").Protect(password);
+            var password = NewOwnPassword(row);
             await db.SaveChangesAsync(ct);
             return password;
         }
         finally { gate.Release(); }
+    }
+
+    internal string NewOwnPassword(RustDeskDeviceEntity row)
+    {
+        var password = NewPassword();
+        row.Secret = For(row.AgentId, "own").Protect(password);
+        return password;
     }
 
     /// <summary>Zeile des Geräts zum Ändern, neu angelegt, falls es noch keine gibt.</summary>

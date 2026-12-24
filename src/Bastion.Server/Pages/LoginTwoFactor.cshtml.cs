@@ -13,7 +13,7 @@ namespace Bastion.Server.Pages;
 /// <summary>Zweiter Schritt der Anmeldung: Code aus der Authenticator-App, Passkey oder Wiederherstellungscode.</summary>
 [AllowAnonymous]
 [EnableRateLimiting(RateLimits.Login)]
-public sealed class LoginTwoFactorModel(BastionDbContext db, UserService users, WebAuthn webAuthn, AuditLog audit) : PageModel
+public sealed class LoginTwoFactorModel(BastionDbContext db, UserService users, WebAuthn webAuthn, AuditLog audit, Demo.DemoMode demo) : PageModel
 {
     public bool HasTotp { get; private set; }
     public bool HasPasskey { get; private set; }
@@ -106,7 +106,7 @@ public sealed class LoginTwoFactorModel(BastionDbContext db, UserService users, 
     private void Fill(UserEntity user, string? returnUrl)
     {
         HasTotp = user.TotpEnabled;
-        HasPasskey = user.Passkeys.Count > 0;
+        HasPasskey = user.Passkeys.Count > 0 || demo.Enabled;
         HasRecovery = user.RecoveryCodeHashes.Length > 0;
         ReturnUrl = LoginModel.Target(Url, returnUrl);
     }

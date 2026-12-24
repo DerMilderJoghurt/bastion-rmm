@@ -1,5 +1,6 @@
 @page "/login/2fa"
 @model LoginTwoFactorModel
+@inject Bastion.Server.Demo.DemoMode Demo
 @{
     ViewData["Title"] = "Bestätigen";
 }
@@ -10,6 +11,7 @@
         <strong>@Brand.Name</strong>
     </div>
     <h1>Anmeldung bestätigen</h1>
+    @if (Demo.Enabled) { <partial name="_DemoHint" model="@("Der TOTP-Code ist schon ausgefüllt. Im echten Betrieb kommt er aus einer Authenticator-App.")" /> }
     @if (Model.Error is not null)
     {
         <p class="error" id="tf-error">@Model.Error</p>
@@ -32,7 +34,7 @@
         <form method="post" asp-page-handler="Code" class="login-inner">
             <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
             <label>Code aus der Authenticator-App
-                <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" autofocus />
+                <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" value="@(Demo.Enabled ? Bastion.Server.Demo.DemoMode.Code : null)" autofocus />
             </label>
             <button type="submit">Bestätigen</button>
         </form>
@@ -59,6 +61,8 @@
         document.getElementById('passkey-login').addEventListener('click', async () => {
             const err = document.getElementById('tf-error');
             err.hidden = true;
+            const demo = @Json.Serialize(Demo.Enabled ? Bastion.Server.Demo.DemoMode.NoPasskey : null);
+            if (demo) { err.textContent = demo; err.hidden = false; return; }
             try {
                 const res = await BastionWebAuthn.login('?handler=PasskeyOptions', '?handler=Passkey', @Json.Serialize(Model.ReturnUrl));
                 if (res.ok) location.replace(res.redirect);

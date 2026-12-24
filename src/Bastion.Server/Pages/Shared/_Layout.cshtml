@@ -7,6 +7,7 @@
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
 @inject Bastion.Server.Updates.ExtensionCatalog Extensions
 @inject Bastion.Server.Remote.ConnectSetup ConnectSetup
+@inject Bastion.Server.Demo.DemoMode Demo
 @inject Microsoft.Extensions.Options.IOptions<Bastion.Server.BastionOptions> BastionConfig
 @{
     var signedIn = User.Identity?.IsAuthenticated == true;
@@ -216,6 +217,10 @@ else if (signedIn)
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
             </button>
             <div class="crumb">@ViewData["Title"]</div>
+            @if (Demo.Enabled)
+            {
+                <button type="button" class="demo-chip" data-demo-reset="@Bastion.Server.Demo.DemoReset.At.ToString("H:mm")" data-token="@Antiforgery.GetAndStoreTokens(Context).RequestToken" data-tip="Alles hier ist erfunden. Klicken, um die Demo zurückzusetzen.">Demo<span>zurücksetzen</span></button>
+            }
             <details class="menu connect-bar" data-connect-bar hidden>
                 <summary class="status online" aria-label="Aktive Verbindungen von deinem PC"><span data-connect-count></span></summary>
                 <div class="menu-list"><div class="menu-head">Von deinem PC aus verbunden</div><div data-connect-list></div></div>
@@ -285,6 +290,7 @@ else
     <script src="~/js/tips.js" asp-append-version="true"></script>
     <script src="~/js/nav.js" asp-append-version="true"></script>
     <script src="~/js/rowclick.js" asp-append-version="true"></script>
+    @if (Demo.Enabled) { <script src="~/js/demo.js" asp-append-version="true"></script> }
     @if (signedIn) { <script src="~/js/session.js" asp-append-version="true"></script> }
     @if (signedIn && !bare)
     {

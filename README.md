@@ -375,7 +375,25 @@ Plugin `os-caddy`, Anleitung: [docs.opnsense.org: Caddy](https://docs.opnsense.o
 | `BASTION_HOSTNAME` | Zusätzliche Namen/IPs für das selbstsignierte Zertifikat |
 | `BASTION_AGENT_AUTO_UPDATE` | Agents aktualisieren sich auf die freigegebene Version (Standard `true`) |
 | `BASTION_SOURCE_URL` | Ziel des Links „Quellcode“ in der Weboberfläche. Wer Bastion ändert und anderen bereitstellt, trägt sein Repository ein |
+| `DEMO_MODE` | `true` = öffentliche Demo mit erfundenen Daten, siehe [Demo](#demo) (Standard `false`) |
 | `TZ` | Zeitzone für Anzeige und Logs, solange unter Einstellungen → „Allgemein“ keine gewählt ist |
+
+### Demo
+
+Mit `DEMO_MODE=true` in der `.env` zeigt Bastion sich selbst: sieben erfundene Firmen, 45 Geräte mit Inventar, Schwachstellen, Netzwerkgeräte und Verlauf. Das ist für einen öffentlichen Server gedacht, auf dem jeder Bastion ausprobieren darf.
+
+1. Einen eigenen Server mit leerer Datenbank nehmen. 2 GB Arbeitsspeicher reichen, wenn das Image nicht dort gebaut wird (`docker compose pull` statt `--build`).
+2. In der `.env` setzen: `DEMO_MODE=true`, `POSTGRES_PASSWORD` und HTTPS wie unter [HTTPS](#https). Steht ein Reverse Proxy davor, muss er in `BASTION_TRUSTED_PROXIES` stehen, sonst teilen sich alle Besucher dieselbe Begrenzung der Zugriffe.
+3. `docker compose up -d`. Nach etwa einer Minute geht die Anmeldung mit **admin / Admin**. Beide Felder und der Code für den zweiten Faktor sind schon ausgefüllt.
+
+Was anders ist als im normalen Betrieb:
+
+- Aufträge an Geräte spielt der Server nach: Dienste, Updates, Software, VMs, Chat, Scans und mehr. Fernwartung, Shell und Dateibrowser gibt es nicht, weil kein echtes Gerät dahintersteht.
+- Echte Agents können sich nicht verbinden, der Server ruft nichts aus dem Internet ab und nimmt keine Dateien an. Benutzer, Kennwörter, Branding und Paketquellen lassen sich nur ansehen.
+- Jede Nacht um 4 Uhr und über **Demo zurücksetzen** entsteht alles neu. Der Server beendet sich dafür und Docker startet ihn wieder, `restart: unless-stopped` aus der Compose-Datei muss also bleiben.
+- Adressen der Besucher stehen nicht im Activity Feed.
+
+Auf einer Datenbank mit echten Daten startet der Demo-Modus nicht, und eine Demo-Datenbank startet nicht im normalen Betrieb.
 
 ## Agent installieren
 

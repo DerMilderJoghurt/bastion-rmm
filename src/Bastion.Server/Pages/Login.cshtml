@@ -1,5 +1,6 @@
 @page "/login"
 @model LoginModel
+@inject Bastion.Server.Demo.DemoMode Demo
 @{
     ViewData["Title"] = "Anmelden";
 }
@@ -10,6 +11,7 @@
         <strong>@Brand.Name</strong>
     </div>
     <h1>Anmelden</h1>
+    @if (Demo.Enabled) { <partial name="_DemoHint" model="@("Benutzername und Passwort sind schon ausgefüllt.")" /> }
     @if (Model.Error is null && Model.Why is { } why) { <p class="notice info-box login-why">@why</p> }
     @if (Model.Error is not null)
     {
@@ -19,8 +21,8 @@
     {
         <p class="error" id="login-error" hidden></p>
     }
-    <label>Benutzername <input asp-for="Username" autocomplete="username" autofocus /></label>
-    <label>Passwort <input asp-for="Password" type="password" autocomplete="current-password" /></label>
+    <label>Benutzername <input asp-for="Username" autocomplete="@(Demo.Enabled ? "off" : "username")" autofocus /></label>
+    <label>Passwort <input asp-for="Password" type="password" value="@Model.Prefill" autocomplete="@(Demo.Enabled ? "off" : "current-password")" /></label>
     <button type="submit">Anmelden</button>
     <div class="login-passkey" id="passkey-area" hidden>
         <div class="login-or">oder</div>
@@ -36,9 +38,11 @@
     // Aus dem Speicher des Browsers geholt: neu laden, der Server schickt Angemeldete weiter.
     addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
     // Passkeys gibt es nur über HTTPS. Ohne sie bleibt alles wie bisher.
-    document.getElementById('passkey-area').hidden = !window.PublicKeyCredential;
+    const demo = @Json.Serialize(Demo.Enabled ? Bastion.Server.Demo.DemoMode.NoPasskey : null);
+    document.getElementById('passkey-area').hidden = !demo && !window.PublicKeyCredential;
     document.getElementById('passkey-login').addEventListener('click', async e => {
         const err = document.getElementById('login-error'), button = e.currentTarget;
+        if (demo) { err.textContent = demo; err.hidden = false; return; }
         err.hidden = true; button.disabled = true;
         try {
             const res = await BastionWebAuthn.login('/login?handler=PasskeyOptions', '/login?handler=Passkey', @Json.Serialize(Model.ReturnUrl));

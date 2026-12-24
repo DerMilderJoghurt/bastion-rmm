@@ -3,6 +3,23 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.72.0] - 2026-12-24
+
+Agent version: 0.79.1, Bastion Connect: 1.16.0. Without `DEMO_MODE` nothing changes in normal use.
+
+### Added
+- **Demo mode** for showing Bastion on a public server: `DEMO_MODE=true` in `.env`, setup in the [README](README.md#demo) (German).
+  - Bastion creates seven made-up companies with 45 devices, including inventory, vulnerabilities, network devices, chat and the history of the last months.
+  - Sign in with admin / Admin. Both fields and the second factor code are already filled in, the passkey option is visible.
+  - The server acts out jobs for devices: services, updates, software, VMs, containers, users, chat, scans and speed test.
+  - Remote control, shell, file browser, uploads and real agents are blocked. Users, passwords and branding are view-only, and the server does not call anything on the internet.
+  - Everything is recreated every night at 4 a.m. and with “Demo zurücksetzen”.
+  - Demo mode does not start on a database with real data, and a demo database does not start in normal use.
+
+### Fixed
+- Ordinary PCs reported “Agent beeinträchtigt” (agent degraded) because the agent queried domain controllers and unused accounts there. It now only does so on domain controllers.
+- Time sync and Windows 11 readiness failed on Windows with an error about “de-de”.
+
 ## [0.71.0] - 2026-12-24
 
 Agent version: 0.79.0, Bastion Connect: 1.16.0. Bastion extends the database on first start. The new inventory areas, changing shares, printers and power settings, backups and the new registry editor need agent 0.79.0. **After the update the new permissions are only part of full access**, give them to other roles under Settings → “Rollen & Rechte”.

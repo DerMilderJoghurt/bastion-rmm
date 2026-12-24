@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Users;
 
 /// <summary>Anmeldung, Passwörter, Sperren und die Regeln, die verhindern, dass man sich aussperrt.</summary>
-public sealed class UserService(BastionDbContext db, IDataProtectionProvider dataProtection, LoginSessions sessions, TimeProvider time)
+public sealed class UserService(BastionDbContext db, IDataProtectionProvider dataProtection, LoginSessions sessions, TimeProvider time, Demo.DemoMode? demo = null)
 {
     /// <summary>Cookie-Schema zwischen Passwort und zweitem Faktor (5 Minuten gültig).</summary>
     public const string TwoFactorScheme = "Bastion.2fa";
@@ -67,6 +67,8 @@ public sealed class UserService(BastionDbContext db, IDataProtectionProvider dat
 
     public async Task RegisterFailureAsync(UserEntity user, CancellationToken ct)
     {
+        // Das Konto der Demo teilen sich alle Besucher, einer soll die anderen nicht aussperren.
+        if (demo?.Enabled == true) return;
         user.FailedLogins++;
         if (user.FailedLogins >= MaxFailedLogins)
         {
@@ -95,6 +97,7 @@ public sealed class UserService(BastionDbContext db, IDataProtectionProvider dat
     /// <summary>Prüft einen Code und merkt sich den Schritt (Code nur einmal gültig). Speichert nicht.</summary>
     public bool CheckTotp(UserEntity user, string? code)
     {
+        if (demo?.Enabled == true) return demo.AcceptsCode(code);
         var secret = UnprotectTotp(user);
         if (secret is null) return false;
         var step = Totp.Verify(secret, code, time.GetUtcNow(), user.TotpLastStep);

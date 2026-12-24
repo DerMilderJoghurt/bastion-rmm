@@ -24,12 +24,14 @@ public sealed class ActionQueue(IServiceScopeFactory scopes, AgentConnectionTrac
     /// <summary>Kennung im Activity Feed, solange der Auftrag wartet.</summary>
     public const string JobPrefix = "queue:";
     public const string Marker = "queued:";
+    /// <summary>Zweck, unter dem die Einzelheiten eines Auftrags verschlüsselt sind.</summary>
+    internal const string Purpose = "Bastion.Queue.Args.v1";
     public const int MaxPerDevice = 200;
     private const int AtOnce = 10;
     /// <summary>So lange lässt Bastion dem Agent nach dem Verbinden Zeit für die erste Meldung.</summary>
     private static readonly TimeSpan Settle = TimeSpan.FromSeconds(20), Keep = TimeSpan.FromDays(30), JobLimit = TimeSpan.FromMinutes(90), Again = TimeSpan.FromMinutes(1);
 
-    private readonly IDataProtector _protector = dataProtection.CreateProtector("Bastion.Queue.Args.v1");
+    private readonly IDataProtector _protector = dataProtection.CreateProtector(Purpose);
     private readonly ConcurrentDictionary<Guid, byte> _busy = new();
     private static readonly ConcurrentDictionary<string, (bool Ok, string Message, DateTimeOffset At)> Early = new();
 

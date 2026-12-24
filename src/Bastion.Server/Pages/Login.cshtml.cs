@@ -13,12 +13,15 @@ namespace Bastion.Server.Pages;
 /// <summary>Anmeldung mit Benutzername und Passwort. Mit 2FA geht es danach auf /login/2fa weiter. Ein Passkey, der die Person selbst prüft, ersetzt beides (ab 0.68.8).</summary>
 [AllowAnonymous]
 [EnableRateLimiting(RateLimits.Login)]
-public sealed class LoginModel(UserService users, AuditLog audit, BastionDbContext db, SetupState setup, WebAuthn webAuthn, ILogger<LoginModel> logger) : PageModel
+public sealed class LoginModel(UserService users, AuditLog audit, BastionDbContext db, SetupState setup, WebAuthn webAuthn, Demo.DemoMode demo, ILogger<LoginModel> logger) : PageModel
 {
     public string ReturnUrl { get; private set; } = "/";
     [BindProperty] public string Username { get; set; } = "";
     [BindProperty] public string Password { get; set; } = "";
     public string? Error { get; private set; }
+
+    /// <summary>In der öffentlichen Demo steht das Kennwort schon im Feld, sonst nie.</summary>
+    public string? Prefill => demo.Enabled ? Demo.DemoMode.Password : null;
 
     /// <summary>Warum jemand hier gelandet ist, etwa nach dem automatischen Abmelden.</summary>
     public string? Why { get; private set; }
@@ -31,6 +34,7 @@ public sealed class LoginModel(UserService users, AuditLog audit, BastionDbConte
         if (User.Identity?.IsAuthenticated == true) return LocalRedirect(ReturnUrl);
         if (setup.Code is not null && !await db.Users.AnyAsync(ct))
             return RedirectToPage("/Setup");
+        if (demo.Enabled) Username = Demo.DemoMode.UserName;
         return Page();
     }
 

@@ -49,6 +49,8 @@ services:
       Bastion__SourceUrl: ${BASTION_SOURCE_URL:-https://github.com/DerMilderJoghurt/bastion-rmm}
       # Agents aktualisieren sich auf die freigegebene Version (Einstellungen, Agent-Version)
       Bastion__AgentAutoUpdate: ${BASTION_AGENT_AUTO_UPDATE:-true}
+      # Öffentliche Demo mit erfundenen Daten, Anmeldung mit admin / Admin. Nur mit eigener, leerer Datenbank, siehe README.
+      Bastion__Demo: ${DEMO_MODE:-false}
     volumes:
       - ./certs:/certs:ro
       - server-data:/data

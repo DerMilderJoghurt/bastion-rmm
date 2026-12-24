@@ -1,0 +1,143 @@
+using System.Text.Json;
+using Bastion.Server.Data;
+using Bastion.Server.NetworkDevices;
+using Bastion.Server.Snmp;
+using Bastion.Shared.Contracts;
+
+namespace Bastion.Server.Demo;
+
+/// <summary>Router, Switches, Drucker und alles andere ohne Agent. Die Messwerte entstehen aus einer Formel, deshalb passen Verlauf, Zähler und spätere Abfragen zusammen.</summary>
+internal static class DemoNetworkDevices
+{
+    /// <param name="Ports">Name, Bit pro Sekunde und wie viel im Schnitt hindurchgeht (0 = nichts angeschlossen).</param>
+    private sealed record Spec(string Name, int Site, string Kind, int Host, string Model, (string Name, long Speed, long Mean)[] Ports, bool Router = false, bool Online = true, int Web = 443, string Notes = "")
+    {
+        public Guid Id { get; } = DemoData.Id("network:" + Name);
+        public string Ip => $"10.{20 + Site}.10.{Host}";
+        public string Mac => $"02:00:5E:{Site:X2}:01:{Host:X2}";
+        public bool Snmp => !Router && Kind is not ("camera" or "phone");
+    }
+
+    private const long G = 1_000_000_000, M = 1_000_000;
+    private static (string, long, long)[] Switch(int used) => [.. Enumerable.Range(1, 24).Select(i => ($"Port {i}", G, i <= used ? (3 + i * 7 % 40) * M : 0)), ("Uplink 1", 10 * G, 320 * M), ("Uplink 2", 10 * G, 0)];
+
+    private static readonly Spec[] All =
+    [
+        new("Firewall Hannover", 0, "firewall", 1, "Beispiel Firewall 200", [("WAN", G, 84 * M), ("LAN", 10 * G, 160 * M), ("Gäste", G, 9 * M), ("VPN", G, 12 * M)]),
+        new("Switch Serverraum", 0, "switch", 2, "Beispiel Switch 24G", Switch(19)), new("Switch Halle", 0, "switch", 3, "Beispiel Switch 24G", Switch(8), Notes: "Hängt über der Schaltwarte, Leiter nötig."),
+        new("WLAN Büro", 0, "accesspoint", 5, "Beispiel Access Point 6E", [("eth0", 2 * G + 500 * M, 42 * M), ("wifi0", G, 31 * M), ("wifi1", G, 11 * M)]),
+        new("USV Serverraum", 0, "ups", 7, "Beispiel USV 3000", [("eth0", 100 * M, 2000)]), new("Drucker Verwaltung", 0, "printer", 40, "Beispiel Farbdrucker 4500", [("eth0", G, 300_000)], Web: 80),
+        new("NAS Archiv", 0, "nas", 8, "Beispiel NAS 8-Bay", [("bond0", 2 * G, 210 * M)]),
+        new("Firewall Kanzlei", 2, "firewall", 1, "Beispiel Firewall 100", [("WAN", G, 22 * M), ("LAN", G, 35 * M)]), new("Switch Kanzlei", 2, "switch", 2, "Beispiel Switch 24G", Switch(14)),
+        new("Drucker Empfang", 2, "printer", 40, "Beispiel Farbdrucker 4500", [("eth0", G, 210_000)], Web: 80),
+        new("Router Hotel", 3, "router", 1, "Beispiel Router R4", [("ether1", G, 140 * M), ("bridge", G, 150 * M), ("Gäste", G, 118 * M)]), new("WLAN Lobby", 3, "accesspoint", 5, "Beispiel Access Point 6E", [("eth0", G, 66 * M), ("wifi0", G, 64 * M)]),
+        new("WLAN Etage 2", 3, "accesspoint", 6, "Beispiel Access Point 6E", [("eth0", G, 0), ("wifi0", G, 0)], Online: false, Notes: "Netzteil getauscht, meldet sich gelegentlich ab."), new("Kamera Parkplatz", 3, "camera", 60, "Beispiel Kamera 4K", []),
+        new("Router Praxis", 4, "router", 1, "Beispiel-Box 7690", [], Router: true), new("Drucker Praxis", 4, "printer", 40, "Beispiel Laserdrucker 2400", [("eth0", 100 * M, 90_000)], Web: 80),
+        new("Firewall Dortmund", 5, "firewall", 1, "Beispiel Firewall 400", [("WAN1", 10 * G, 380 * M), ("WAN2", G, 0), ("LAN", 10 * G, 910 * M), ("DMZ", 10 * G, 140 * M)]), new("Core-Switch", 5, "switch", 2, "Beispiel Switch 48X", Switch(22)),
+        new("DO-PVE-01 Fernwartung", 5, "bmc", 9, "Beispiel Fernwartungskarte", [("eth0", G, 40_000)]), new("Telefonanlage", 5, "pbx", 12, "Beispiel PBX", [("eth0", G, 3 * M)]),
+        new("Router Kassel", 6, "router", 1, "Beispiel-Box 7690", [], Router: true), new("Router München", 7, "router", 1, "Beispiel-Box 5690", [], Router: true),
+        new("Router Backstube", 8, "router", 1, "Beispiel-Box 7590", [], Router: true), new("Router Berlin", 9, "router", 1, "Beispiel-Box 5690", [], Router: true), new("Drucker Pläne A1", 9, "printer", 41, "Beispiel Plotter A1", [("eth0", G, 120_000)], Web: 80),
+    ];
+
+    public static async Task CreateAsync(IServiceProvider services, BastionDbContext db, DemoData.World w)
+    {
+        var secrets = services.GetRequiredService<NetworkDeviceSecrets>();
+        foreach (var s in All)
+        {
+            var site = w.Sites[s.Site];
+            var monitor = Monitor(w, s.Site);
+            var data = Read(s, w.Now);
+            var device = new NetworkDeviceEntity
+            {
+                Id = s.Id, CustomerId = site.CustomerId, SiteId = site.Id, Name = s.Name, Host = s.Ip, Kind = s.Kind, MonitorId = monitor.Id, WebPort = s.Web, Ping = true, Snmp = s.Snmp, Tr064 = s.Router, SnmpVersion = "3", SnmpPort = 161,
+                SnmpUser = s.Snmp ? "bastion" : "", SnmpLevel = SnmpOptions.AuthPriv, SnmpAuth = "SHA-256", SnmpPrivacy = "AES-256", Tr064User = s.Router ? "bastion" : "", AutoRefresh = s.Snmp, RefreshMinutes = 5, Online = s.Online, CheckedUtc = w.Now,
+                LastSeenUtc = s.Online ? w.Now : w.Now.AddHours(-31), PingMs = s.Online ? .6 + s.Host % 7 * .3 : null, Failures = s.Online ? 0 : 40, Problem = s.Online ? null : "Antwortet nicht auf Ping", Ip = s.Ip, Mac = s.Mac, DataJson = JsonSerializer.Serialize(data),
+                DataUtc = w.Now, RefreshedUtc = w.Now, Notes = s.Notes, Tags = s.Kind is "firewall" ? ["Kritisch"] : [], CreatedUtc = w.Now.AddDays(-300),
+            };
+            secrets.Write(device, new(null, s.Snmp ? "beispiel-auth" : null, s.Snmp ? "beispiel-privat" : null, s.Router ? "beispiel-router" : null));
+            db.NetworkDevices.Add(device);
+            if (s.Snmp)
+            {
+                for (var at = w.Now.AddDays(-3); at < w.Now; at = at.AddMinutes(10)) db.NetworkDeviceSamples.Add(new() { DeviceId = s.Id, AtUtc = at, RatesJson = NetworkTraffic.Serialize(Rates(s, at)) });
+                var values = Walk(s.Id, w.Now);
+                db.SnmpWalks.Add(new() { DeviceId = s.Id, AtUtc = w.Now.AddDays(-2), By = w.Staff[0].Username, Count = values.Count, Data = SnmpReading.Pack(values) });
+            }
+        }
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+    }
+
+    /// <summary>Wer am Standort nachsieht: am liebsten ein Server, der immer an ist.</summary>
+    internal static DemoMachine Monitor(DemoData.World w, int site) => w.Machines.Where(m => m.Site == site && m.Online).OrderByDescending(m => m.IsServer).First();
+
+    private const double Day = 86400;
+    private static readonly DateTimeOffset Start = new(2026, 1, 5, 0, 0, 0, TimeSpan.Zero);
+    /// <summary>Tagsüber viel, nachts wenig.</summary>
+    private static double Rate(long mean, int seed, DateTimeOffset at) => mean * (1 + .7 * Math.Sin(2 * Math.PI * ((at - Start).TotalSeconds / Day - .3)) + .12 * Math.Sin((at - Start).TotalSeconds / (700 + seed * 13)));
+    private static ulong Bytes(long mean, int seed, DateTimeOffset at)
+    {
+        double t = (at - Start).TotalSeconds, slow = 2 * Math.PI / Day, fast = 1.0 / (700 + seed * 13);
+        return (ulong)Math.Max(0, mean / 8.0 * (t - .7 * Math.Cos(slow * t - .6 * Math.PI) / slow - .12 * Math.Cos(fast * t) / fast + Day));
+    }
+
+    private static IEnumerable<TrafficRate> Rates(Spec s, DateTimeOffset at) => s.Ports.Select((p, i) => new TrafficRate(i + 1, (long)Rate(p.Mean, i, at), (long)Rate(p.Mean / 3, i + 5, at)));
+
+    private static NetworkDeviceData Read(Spec s, DateTimeOffset now)
+    {
+        var system = new SnmpSystemDto(s.Name.Replace(' ', '-'), $"{s.Model}, Firmware 4.{s.Host}.2", (long)(now - Start).TotalSeconds % 11_000_000, "technik@systemhaus.example", DemoData.Places[s.Site].City, "1.3.6.1.4.1.99999.1." + s.Host, now);
+        if (s.Router) return new(null, [], Router(s, now));
+        if (!s.Snmp) return new(null, [], null);
+        return new(system, [.. s.Ports.Select((p, i) => new SnmpInterfaceDto(i + 1, p.Name, i == 2 && s.Kind == "switch" ? "Server" : null, 6, p.Speed, s.Mac, true, p.Mean > 0 ? "up" : "down", Bytes(p.Mean, i, now), Bytes(p.Mean / 3, i + 5, now), true, i == 4 && s.Kind == "switch" ? 318 : 0, 0, 0, 0))], null);
+    }
+
+    private static Tr064Dto Router(Spec s, DateTimeOffset now)
+    {
+        var hosts = DemoMachine.All().Where(m => m.Site == s.Site).Select(m => new Tr064HostDto(m.Name, m.Ip, m.MacAddress, m.Online, m.Laptop ? "802.11" : "Ethernet", false))
+            .Concat([new("Fernseher", $"10.{20 + s.Site}.10.70", $"02:00:5E:{s.Site:X2}:02:46", true, "802.11", false), new("Handy", $"10.{20 + s.Site}.10.71", $"02:00:5E:{s.Site:X2}:02:47", false, "802.11", false)]).ToList();
+        return new(s.Name, "Beispiel", s.Model, "8.20", "BSP" + (7000 + s.Site), (long)(now - Start).TotalSeconds % 3_000_000, true, DemoData.Places[s.Site].PublicIp, (long)(now - Start).TotalSeconds % 900_000, 250 * M, 40 * M, hosts, null,
+            new([Tr064Actions.Reboot, Tr064Actions.Reconnect, Tr064Actions.Wlan, Tr064Actions.Wake, Tr064Actions.Block, Tr064Actions.UpdateSearch, Tr064Actions.UpdateInstall, Tr064Actions.ForwardAdd, Tr064Actions.ForwardRemove, Tr064Actions.Plug],
+                [new(0, "Beispielnetz", true, false, "2400", "6"), new(1, "Beispielnetz", true, false, "5000", "44"), new(2, "Gästenetz", s.Site != 8, true, "2400", "6")], new(s.Site == 7, s.Site == 7 ? "8.25" : null, s.Site == 7 ? "UpdateAvailable" : "NoUpdate"),
+                [new(null, 8443, "TCP", 8443, $"10.{20 + s.Site}.10.10", true, "Kundenportal")], [new("11657 0" + s.Site, "Kaffeemaschine", true, true, 3.4)]));
+    }
+
+    /// <summary>Antwort auf eine Abfrage, wie sie sonst der überwachende Agent schickt.</summary>
+    public static NetDeviceResult Answer(NetDeviceTarget target, DateTimeOffset now)
+    {
+        if (All.FirstOrDefault(s => s.Id == target.Id || s.Ip == target.Host) is not { } s) return new(target.Id, target.Host, null, 1.2, target.Snmp is not null, null, target.Tr064 is not null, null, target.Snmp is null ? null : new("Beispiel", "Beispielgerät", 86400, null, null, null, now), [], null);
+        if (!s.Online) return new(target.Id, s.Ip, s.Mac, null, false, target.Snmp is null ? null : "Keine Antwort", false, null);
+        var data = target.Full ? Read(s, now) : null;
+        return new(target.Id, s.Ip, s.Mac, Math.Round(.6 + s.Host % 7 * .3 + now.Second % 5 * .1, 1), target.Snmp is not null, null, target.Tr064 is not null, null, data?.System, data?.Interfaces, data?.Tr064);
+    }
+
+    /// <summary>Alle SNMP-Werte in der Form der Standard-MIBs.</summary>
+    public static List<SnmpValueDto> Walk(Guid device, DateTimeOffset now)
+    {
+        if (All.FirstOrDefault(s => s.Id == device) is not { } s) return [];
+        var data = Read(s, now);
+        if (data.System is not { } sys) return [];
+        const string mib = "1.3.6.1.2.1.";
+        var list = new List<SnmpValueDto>
+        {
+            new(mib + "1.1.0", SnmpTypes.Text, sys.Description!), new(mib + "1.2.0", SnmpTypes.Oid, sys.ObjectId!), new(mib + "1.3.0", SnmpTypes.Ticks, (sys.UptimeSeconds * 100).ToString()!), new(mib + "1.4.0", SnmpTypes.Text, sys.Contact!),
+            new(mib + "1.5.0", SnmpTypes.Text, sys.Name!), new(mib + "1.6.0", SnmpTypes.Text, sys.Location!), new(mib + "1.7.0", SnmpTypes.Integer, "78"), new(mib + "2.1.0", SnmpTypes.Integer, data.Interfaces.Count.ToString()),
+        };
+        void Column(string oid, string type, Func<SnmpInterfaceDto, string> value) => list.AddRange(data.Interfaces.Select(i => new SnmpValueDto($"{mib}{oid}.{i.Index}", type, value(i))));
+        Column("2.2.1.1", SnmpTypes.Integer, i => i.Index.ToString()); Column("2.2.1.2", SnmpTypes.Text, i => i.Name); Column("2.2.1.3", SnmpTypes.Integer, i => i.Type.ToString()); Column("2.2.1.5", SnmpTypes.Gauge, i => Math.Min(i.Speed, uint.MaxValue).ToString());
+        Column("2.2.1.6", SnmpTypes.Hex, i => i.Mac!); Column("2.2.1.7", SnmpTypes.Integer, _ => "1"); Column("2.2.1.8", SnmpTypes.Integer, i => i.Status == "up" ? "1" : "2"); Column("2.2.1.14", SnmpTypes.Counter, i => i.InErrors.ToString());
+        Column("31.1.1.1.1", SnmpTypes.Text, i => i.Name); Column("31.1.1.1.6", SnmpTypes.Counter64, i => i.InBytes.ToString()!); Column("31.1.1.1.10", SnmpTypes.Counter64, i => i.OutBytes.ToString()!); Column("31.1.1.1.15", SnmpTypes.Gauge, i => (i.Speed / M).ToString());
+        if (s.Kind == "ups")
+            list.AddRange([new(mib + "33.1.1.1.0", SnmpTypes.Text, "Beispiel"), new(mib + "33.1.1.2.0", SnmpTypes.Text, s.Model), new(mib + "33.1.2.1.0", SnmpTypes.Integer, "2"), new(mib + "33.1.2.3.0", SnmpTypes.Integer, "46"), new(mib + "33.1.2.4.0", SnmpTypes.Integer, "100"), new(mib + "33.1.2.7.0", SnmpTypes.Integer, "24")]);
+        if (s.Kind == "printer")
+            list.AddRange([new(mib + "43.5.1.1.16.1", SnmpTypes.Text, s.Model), new(mib + "43.10.2.1.4.1.1", SnmpTypes.Counter, "48213"), new(mib + "43.11.1.1.6.1.1", SnmpTypes.Text, "Toner Schwarz"), new(mib + "43.11.1.1.8.1.1", SnmpTypes.Integer, "100"), new(mib + "43.11.1.1.9.1.1", SnmpTypes.Integer, "23")]);
+        return list;
+    }
+
+    /// <summary>Was der Netzwerkscan am Standort findet: die Geräte mit Agent, die ohne und ein paar unbekannte.</summary>
+    public static NetScanDto Scan(DemoMachine from, DateTimeOffset started, DateTimeOffset? finished, string id)
+    {
+        var hosts = DemoMachine.All().Where(m => m.Site == from.Site && m.Online).Select(m => new NetScanHostDto(m.Ip, m.MacAddress, m.Name.ToLowerInvariant(), m.Windows ? m.IsServer ? [135, 445, 3389] : [135, 445] : [22], m.Id == from.Id))
+            .Concat(All.Where(s => s.Site == from.Site && s.Online).Select(s => new NetScanHostDto(s.Ip, s.Mac, s.Name.ToLowerInvariant().Replace(' ', '-'), s.Kind == "printer" ? [80, 443, 9100] : s.Kind == "camera" ? [80, 554] : [22, 80, 443], false, s.Host == 1)))
+            .Append(new($"10.{20 + from.Site}.10.83", $"02:00:5E:{from.Site:X2}:02:53", "fernseher-besprechung", [8008])).Append(new($"10.{20 + from.Site}.10.91", $"02:00:5E:{from.Site:X2}:02:5B", null, [80, 1883]));
+        return new(id, started, finished, 100, [$"10.{20 + from.Site}.10.0/24"], false, [.. hosts.DistinctBy(h => h.Ip).OrderBy(h => int.Parse(h.Ip.Split('.')[3]))]);
+    }
+}

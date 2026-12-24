@@ -35,7 +35,7 @@ public sealed class SpeedTestTests
         });
         using var http = new HttpClient { BaseAddress = new Uri(app.Urls.First()), Timeout = Timeout.InfiniteTimeSpan };
         var progress = new SpeedProgress(_ => { });
-        await SpeedTest.MeasureAsync(http, progress, 4, TimeSpan.FromSeconds(1.5), CancellationToken.None);
+        await SpeedTest.MeasureAsync(http, progress, 4, TimeSpan.FromSeconds(3), CancellationToken.None);
         Assert.True(progress.Down > 1_000_000 && progress.Up > 1_000_000 && progress.LatencyMs >= 0, $"{progress.Down} {progress.Up} {progress.LatencyMs}");
         Assert.True(progress.BytesDown > 0 && progress.BytesUp > 0);
     }

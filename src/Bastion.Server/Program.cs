@@ -4,9 +4,11 @@ using Bastion.Server;
 using Bastion.Server.Agents;
 using Bastion.Server.Auth;
 using Bastion.Server.Data;
+using Bastion.Server.Demo;
 using Bastion.Server.Geo;
 using Bastion.Server.Remote;
 using Bastion.Server.Updates;
+using Bastion.Shared.Contracts;
 using Bastion.Server.Search;
 using Bastion.Server.Users;
 using Bastion.Server.Tls;
@@ -17,11 +19,14 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.Configure<BastionOptions>(builder.Configuration.GetSection(BastionOptions.SectionName));
+var demo = DemoMode.From(builder.Configuration);
+builder.Services.AddSingleton(demo);
 
 // ---- Kestrel: HTTP und HTTPS. Ohne eigenes Zertifikat wird ein selbstsigniertes erzeugt. ----
 var tls = builder.Configuration.GetSection(TlsOptions.SectionName).Get<TlsOptions>() ?? new TlsOptions();
@@ -103,6 +108,11 @@ builder.Services.AddAuthorizationBuilder()
 
 builder.Services.AddRateLimiter(o =>
 {
+    // Eine öffentliche Demo bekommt auch ungebetene Besucher. Von Hand schafft das niemand.
+    if (demo.Enabled)
+        o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx => HttpMethods.IsGet(ctx.Request.Method)
+            ? RateLimitPartition.GetFixedWindowLimiter("get " + ctx.Connection.RemoteIpAddress, _ => new FixedWindowRateLimiterOptions { PermitLimit = 3000, Window = TimeSpan.FromMinutes(1) })
+            : RateLimitPartition.GetFixedWindowLimiter("post " + ctx.Connection.RemoteIpAddress, _ => new FixedWindowRateLimiterOptions { PermitLimit = 300, Window = TimeSpan.FromMinutes(1) }));
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     o.AddPolicy(RateLimits.Registration, ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -163,7 +173,7 @@ builder.Services.AddScoped<Bastion.Server.Remote.RemoteGate>();
 builder.Services.AddSingleton<Bastion.Server.RustDesk.RustDeskVersions>();
 builder.Services.AddSingleton<Bastion.Server.RustDesk.RustDeskService>();
 builder.Services.AddSingleton<Bastion.Server.RustDesk.RustDeskUpdates>();
-builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.RustDesk.RustDeskUpdates>());
+if (!demo.Enabled) builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.RustDesk.RustDeskUpdates>());
 builder.Services.AddSingleton<Bastion.Server.NetworkDevices.NetworkDeviceSecrets>();
 builder.Services.AddSingleton<Bastion.Server.NetworkDevices.NetworkDeviceMonitor>();
 builder.Services.AddSingleton<Bastion.Server.NetworkDevices.RouterControl>();
@@ -196,22 +206,22 @@ builder.Services.AddSingleton<Bastion.Server.Background.ToolSettings>();
 builder.Services.AddSingleton<Bastion.Server.Snmp.MibLibrary>();
 builder.Services.AddSingleton<Bastion.Server.Snmp.SnmpWalks>();
 builder.Services.AddSingleton<Bastion.Server.Background.ToolCatalog>();
-builder.Services.AddHostedService(sp => sp.GetRequiredService<OfficeVersions>());
+if (!demo.Enabled) builder.Services.AddHostedService(sp => sp.GetRequiredService<OfficeVersions>());
 builder.Services.AddHttpClient(Bastion.Server.Vulnerabilities.VulnFeeds.HttpClientName, Bastion.Server.Vulnerabilities.VulnFeeds.Configure);
 builder.Services.AddSingleton<Bastion.Server.Vulnerabilities.VulnFeeds>();
-builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Vulnerabilities.VulnFeeds>());
+if (!demo.Enabled) builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Vulnerabilities.VulnFeeds>());
 builder.Services.AddHttpClient(Bastion.Server.Geo.GeoData.HttpClientName, Bastion.Server.Geo.GeoData.Configure);
 builder.Services.AddSingleton<Bastion.Server.Geo.GeoData>();
-builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Geo.GeoData>());
+if (!demo.Enabled) builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Geo.GeoData>());
 builder.Services.AddSingleton<Bastion.Server.Vulnerabilities.ScanPlans>();
 builder.Services.AddSingleton<Bastion.Server.Vulnerabilities.ScanFolders>();
 builder.Services.AddSingleton<Bastion.Server.Vulnerabilities.VulnScans>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Vulnerabilities.VulnScans>());
 builder.Services.AddSingleton<AgentSource>();
-builder.Services.AddHostedService(sp => sp.GetRequiredService<AgentSource>());
+if (!demo.Enabled) builder.Services.AddHostedService(sp => sp.GetRequiredService<AgentSource>());
 ExtensionSource.Register(builder.Services);
 builder.Services.AddSingleton<PackageRepositories>();
-builder.Services.AddHostedService<PackageRepositoryService>();
+if (!demo.Enabled) builder.Services.AddHostedService<PackageRepositoryService>();
 builder.Services.AddSingleton<PackageTakeovers>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PackageTakeovers>());
 builder.Services.AddSingleton<AgentUpdateOffers>();
@@ -256,6 +266,18 @@ builder.Services.AddSingleton<SetupState>();
 builder.Services.AddRazorPages().AddMvcOptions(o => o.Filters.Add<DeniedAuditFilter>());
 builder.Services.AddHealthChecks().AddDbContextCheck<BastionDbContext>();
 
+if (demo.Enabled)
+{
+    // Erfundene Geräte statt echter Verbindungen, und kein Aufruf ins Internet.
+    builder.Services.AddSingleton<DemoWorld>();
+    builder.Services.AddSingleton<IHubContext<AgentHub, IAgentHubClient>, DemoHub>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<DemoWorld>());
+    builder.Services.AddSingleton<DemoReset>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<DemoReset>());
+    builder.Services.AddTransient<DemoNetwork>();
+    builder.Services.ConfigureHttpClientDefaults(c => c.AddHttpMessageHandler<DemoNetwork>());
+}
+
 // Reverse Proxy (z. B. Caddy): X-Forwarded-For/-Proto nur von diesen Adressen übernehmen.
 var trustedProxies = ReverseProxy.ParseTrustedProxies(builder.Configuration["Bastion:TrustedProxies"]);
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
@@ -270,6 +292,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
 var app = builder.Build();
 
 await DatabaseMigrator.MigrateAsync(app.Services, app.Logger);
+await demo.PrepareAsync(app.Services);
 await app.Services.GetRequiredService<UpdateSigningKey>().InitializeAsync(app.Services, app.Logger);
 await using (var scope = app.Services.CreateAsyncScope())
 {
@@ -319,7 +342,8 @@ await using (var scope = app.Services.CreateAsyncScope())
     await rollout.ApplyAsync(db, scope.ServiceProvider.GetRequiredService<AuditLog>(), CancellationToken.None); // neuer Agent aus einem neuen Image
 }
 
-await UserBootstrap.RunAsync(app.Services, app.Logger);
+if (demo.Enabled) await demo.FillAsync(app.Services, app.Logger);
+else await UserBootstrap.RunAsync(app.Services, app.Logger);
 if (string.IsNullOrEmpty(app.Configuration["Bastion:EnrollmentToken"]))
     app.Logger.LogInformation("Bastion:EnrollmentToken ist nicht gesetzt. Neue Agents registrieren sich nur mit dem Token eines Standorts.");
 
@@ -337,6 +361,7 @@ app.UseStaticFiles();
 app.UseWebSockets();
 app.UseRouting();
 app.UseRateLimiter();
+if (demo.Enabled) app.UseDemoGuard();
 app.UseAuthentication();
 app.UseAuthorization();
 
@@ -369,6 +394,7 @@ app.Use(async (ctx, next) =>
 });
 
 app.MapHealthChecks("/healthz").AllowAnonymous();
+if (demo.Enabled) DemoReset.Map(app);
 app.MapSessions();
 Bastion.Server.Branding.BrandSettings.Map(app);
 WorkTimes.Map(app);

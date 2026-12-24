@@ -39,6 +39,7 @@
     <InternalsVisibleTo Include="Bastion.Tests" />
     <EmbeddedResource Include="Discovery\vendors.txt.gz" LogicalName="vendors.txt.gz" />
     <EmbeddedResource Include="Background/tools.json" LogicalName="background-tools" />
+    <EmbeddedResource Include="Demo/cves.json" LogicalName="demo-cves" />
     <EmbeddedResource Include="Snmp/names.txt" LogicalName="snmp-names" />
     <EmbeddedResource Include="../../packaging/windows/install.ps1" LogicalName="install-windows" />
     <EmbeddedResource Include="../../packaging/unix/install.sh" LogicalName="install-unix" />

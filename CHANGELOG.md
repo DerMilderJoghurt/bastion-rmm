@@ -3,6 +3,23 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.72.0] - 2026-12-24
+
+Agent-Version: 0.79.1, Bastion Connect: 1.16.0. Ohne `DEMO_MODE` bleibt im normalen Betrieb alles wie bisher.
+
+### Neu
+- **Demo-Modus** zum Vorzeigen auf einem öffentlichen Server: `DEMO_MODE=true` in der `.env`, Einrichtung im [README](README.md#demo).
+  - Bastion legt sieben erfundene Firmen mit 45 Geräten an, samt Inventar, Schwachstellen, Netzwerkgeräten, Chat und Verlauf der letzten Monate.
+  - Anmeldung mit admin / Admin. Beide Felder und der Code für den zweiten Faktor sind schon ausgefüllt, der Passkey ist zu sehen.
+  - Aufträge an Geräte spielt der Server nach: Dienste, Updates, Software, VMs, Container, Benutzer, Chat, Scans und Speedtest.
+  - Fernwartung, Shell, Dateibrowser, Uploads und echte Agents sind gesperrt. Benutzer, Kennwörter und Branding lassen sich nur ansehen, und der Server ruft nichts aus dem Internet ab.
+  - Jede Nacht um 4 Uhr und über „Demo zurücksetzen“ entsteht alles neu.
+  - Auf einer Datenbank mit echten Daten startet der Demo-Modus nicht, eine Demo-Datenbank startet nicht im normalen Betrieb.
+
+### Behoben
+- Normale PCs meldeten „Agent beeinträchtigt“, weil der Agent dort Domänencontroller und ungenutzte Konten abfragte. Das macht er jetzt nur noch auf Domänencontrollern.
+- Zeitabgleich und Windows-11-Eignung scheiterten auf Windows mit einem Fehler zu „de-de“.
+
 ## [0.71.0] - 2026-12-24
 
 Agent-Version: 0.79.0, Bastion Connect: 1.16.0. Beim ersten Start erweitert Bastion die Datenbank. Neue Inventar-Bereiche, das Ändern von Freigaben, Druckern und Energie, die Datensicherung und der neue Registrierungs-Editor brauchen Agent 0.79.0. **Die neuen Rechte sind nach dem Update nur im Vollzugriff enthalten**, andere Rollen bekommen sie unter Einstellungen → „Rollen & Rechte“.
