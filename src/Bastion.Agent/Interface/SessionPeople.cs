@@ -22,6 +22,12 @@ public static class SessionPeople
         return ScreenUser.At() is { } who ? [new(who.Account, NameOf(who.Key, who.Account), "active")] : [];
     }
 
+    /// <summary>Alle Sitzungen, in denen jemand angemeldet ist, auch getrennte.</summary>
+    public static IReadOnlyList<NoticeScreen> Screens()
+        => OperatingSystem.IsWindows()
+            ? WindowsSessions.List().Where(s => s.User.Length > 0).Select(s => new NoticeScreen(s.Id, s.User, s.State != "Aktiv" ? "disconnected" : IsLocked(s.Id) ? "locked" : "active")).OrderBy(s => s.State == "active" ? 0 : 1).ToList()
+            : ScreenUser.At() is { } who ? [new(who.Key, who.Account, "active")] : [];
+
     /// <summary>„Erika Beispiel“, leer, wenn das Konto keinen eigenen Namen hat.</summary>
     public static string NameOf(uint key, string account)
     {

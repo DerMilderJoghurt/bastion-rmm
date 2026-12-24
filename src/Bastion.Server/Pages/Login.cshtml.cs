@@ -23,6 +23,8 @@ public sealed class LoginModel(UserService users, AuditLog audit, BastionDbConte
     public async Task<IActionResult> OnGetAsync(string? returnUrl, CancellationToken ct)
     {
         ReturnUrl = Local(returnUrl);
+        // Etwa über „Zurück“ im Browser: Wer angemeldet ist, braucht diese Seite nicht.
+        if (User.Identity?.IsAuthenticated == true) return LocalRedirect(ReturnUrl);
         if (setup.Code is not null && !await db.Users.AnyAsync(ct))
             return RedirectToPage("/Setup");
         return Page();
@@ -59,7 +61,11 @@ public sealed class LoginModel(UserService users, AuditLog audit, BastionDbConte
         return LocalRedirect(target);
     }
 
-    private string Local(string? url) => Url.IsLocalUrl(url) ? url : "/";
+    private string Local(string? url) => Target(Url, url);
+
+    /// <summary>Ziel nach der Anmeldung: nur Adressen dieses Servers und keine, die gleich wieder hierher führt.</summary>
+    internal static string Target(IUrlHelper helper, string? url)
+        => helper.IsLocalUrl(url) && !new[] { "/login", "/logout", "/setup" }.Any(p => new PathString(url!.Split('?', '#')[0].TrimStart('~')).StartsWithSegments(p)) ? url! : "/";
 
     /// <summary>Optionen für die Anmeldung nur mit Passkey, ohne Benutzername.</summary>
     public IActionResult OnPostPasskeyOptions()

@@ -43,7 +43,8 @@
     }
     function row(u) {
         const tr = el('tr'), sel = el('td', 'sel');
-        tr.dataset.href = `/devices/${u.deviceId}?tab=updates`;
+        const href = '/devices/' + encodeURIComponent(u.deviceId) + '?tab=updates';
+        tr.dataset.href = href;
         if (canInstall) {
             const cb = el('input');
             cb.type = 'checkbox'; cb.checked = checked.has(u.key); cb.disabled = !u.online;
@@ -53,7 +54,7 @@
             sel.append(cb);
         }
         const host = el('td', 'host'), link = el('a', null, u.device);
-        link.href = tr.dataset.href; host.append(link);
+        link.href = href; host.append(link);
         const title = el('td', 'wu-title', u.title); title.title = u.title;
         const sev = el('td'), s = Severity[u.severity];
         sev.append(s ? el('span', 'badge ' + s[2], s[0]) : '–');

@@ -114,6 +114,7 @@ func runMac(only bool) {
 		go app.watch()
 	}
 	go app.panel.follow()
+	go app.panel.followChat()
 	pool.Send(sel("drain"))
 	application.Send(sel("run"))
 }

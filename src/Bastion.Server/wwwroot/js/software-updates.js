@@ -63,7 +63,7 @@
         const installable = devs.filter(d => d.online && d.canInstall);
         const wrap = el('div', 'table-scroll');
         const table = el('table', 'devices live-table');
-        table.dataset.filterKey = 'f';
+        table.dataset.filterKey = 'f'; table.dataset.cols = 'software-devices';
         const thead = el('thead'); const hr = el('tr');
         const all = el('input'); all.type = 'checkbox'; all.setAttribute('aria-label', 'Alle auswählbaren Geräte wählen');
         const th0 = el('th', 'sel'); th0.append(all); hr.append(th0);

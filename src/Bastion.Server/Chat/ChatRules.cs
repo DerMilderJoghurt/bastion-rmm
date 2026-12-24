@@ -7,7 +7,7 @@ namespace Bastion.Server.Chat;
 /// <summary>Ob und wie an einem Gerät gechattet wird (ab 0.70.0), global oder je Kunde. Nach dem Update ist überall aus.</summary>
 public sealed record ChatRule : IScopedRule<ChatRule>
 {
-    public const int MaxReply = 500, MaxProvider = 60, DefaultDays = 90;
+    public const int MaxReply = 500, MaxProvider = 60, DefaultDays = 90, DefaultReplyMinutes = 30, DefaultFileMb = 25;
     public const string DefaultReply = "Danke für Ihre Nachricht. Wir melden uns so schnell wie möglich.";
 
     public bool Enabled { get; init; }
@@ -19,8 +19,18 @@ public sealed record ChatRule : IScopedRule<ChatRule>
     /// <summary>Aufbewahrung in Tagen, 0 = unbegrenzt. Beim globalen Standard zählt <see cref="LogRetention.Chat"/>.</summary>
     public int Days { get; init; } = DefaultDays;
     public string Reply { get; init; } = DefaultReply;
+    /// <summary>In einer offenen Unterhaltung kommt die automatische Antwort, wenn so lange kein Techniker geschrieben hat (ab 0.70.1). 0 = nur am Anfang.</summary>
+    public int ReplyMinutes { get; init; } = DefaultReplyMinutes;
+    /// <summary>Dürfen Benutzer Bilder und Dateien schicken (ab 0.70.1)? Techniker dürfen es immer.</summary>
+    public bool UserFiles { get; init; } = true;
+    /// <summary>Höchstgröße einer Datei, für beide Seiten.</summary>
+    public int FileMb { get; init; } = DefaultFileMb;
 
-    public static IReadOnlyList<int> DayChoices => LogRetention.Areas.First(a => a.Key == LogRetention.Chat).Choices;
+    public static LogArea Area => LogRetention.Areas.First(a => a.Key == LogRetention.Chat);
+
+    public static readonly IReadOnlyList<int> ReplyChoices = [5, 15, 30, 60, 120, 240, 0], FileChoices = [5, 10, 25, 50, 100, 250];
+    public static string ReplyText(int minutes) => minutes switch { 0 => "Nur am Anfang", < 60 => $"{minutes} Minuten", 60 => "1 Stunde", _ => $"{minutes / 60} Stunden" };
+    public long FileBytes => FileMb * 1024L * 1024;
 
     public ChatRule Clean()
     {
@@ -29,7 +39,8 @@ public sealed record ChatRule : IScopedRule<ChatRule>
             var clean = string.Concat((text ?? "").Select(c => char.IsControl(c) ? ' ' : c)).Trim();
             return clean.Length > max ? clean[..max].TrimEnd() : clean;
         }
-        return this with { Days = DayChoices.Contains(Days) ? Days : DefaultDays, Reply = Line(Reply, MaxReply), Provider = Line(Provider, MaxProvider) };
+        return this with { Days = Area.Allows(Days) ? Days : DefaultDays, Reply = Line(Reply, MaxReply), Provider = Line(Provider, MaxProvider),
+            ReplyMinutes = ReplyChoices.Contains(ReplyMinutes) ? ReplyMinutes : DefaultReplyMinutes, FileMb = FileChoices.Contains(FileMb) ? FileMb : DefaultFileMb };
     }
 
     public string Json() => ChatRules.ToJson(this);

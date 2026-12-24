@@ -37,7 +37,7 @@ public class RebootRulesTests
     {
         var settings = new InventorySettings();
         Assert.Equal(60, settings.Minutes);
-        settings.Set(7);
+        settings.Set(4);
         Assert.Equal(60, settings.Minutes);
         settings.Set(240);
         var now = DateTimeOffset.UtcNow;

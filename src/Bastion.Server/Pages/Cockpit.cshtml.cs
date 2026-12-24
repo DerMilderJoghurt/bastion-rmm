@@ -26,10 +26,6 @@ public sealed class CockpitModel(BastionDbContext db, UserAccess userAccess, Coc
     public int Down { get; private set; }
     public int Removed { get; private set; }
     public int NeverSeen { get; private set; }
-    public int OsUpdates { get; private set; }
-    public int AppUpdates { get; private set; }
-    public int UpdateDevices { get; private set; }
-    public bool UpdatesKnown { get; private set; }
     /// <summary>Software-Updates aus winget, Homebrew und weiteren Paketquellen (ab 0.42.0); null ohne Recht software.view.</summary>
     public int? SoftwareUpdates { get; private set; }
     public int SoftwarePrograms { get; private set; }
@@ -57,13 +53,6 @@ public sealed class CockpitModel(BastionDbContext db, UserAccess userAccess, Coc
         Down = devices.Count(d => d.State.Key == "down");
         Removed = devices.Count(d => d.State.Key == "removed");
         NeverSeen = devices.Count(d => d.LastSeen is null);
-        foreach (var h in devices.Select(d => d.Health).Where(h => h?.OsUpdates is not null || h?.AppUpdates is not null))
-        {
-            UpdatesKnown = true;
-            OsUpdates += h!.OsUpdates ?? 0;
-            AppUpdates += h.AppUpdates ?? 0;
-            if ((h.OsUpdates ?? 0) + (h.AppUpdates ?? 0) > 0) UpdateDevices++;
-        }
         if (access.HasAny(Permissions.SoftwareView))
         {
             var lists = devices.Where(d => access.Has(Permissions.SoftwareView, d.CustomerId)).Select(d => d.Health?.AppUpdateList).Where(l => l is { Count: > 0 }).ToList();

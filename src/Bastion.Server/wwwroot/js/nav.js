@@ -218,14 +218,17 @@
     }
     function render(r) {
         const set = (s, v) => q(s).textContent = v;
-        set('[data-install-oneliner]', r.oneLiner);
+        const force = q('[data-install-force]').checked, quiet = q('[data-install-quiet]').checked;
+        set('[data-install-oneliner]', r.commands[quiet ? (force ? 'quietForce' : 'quiet') : force ? 'force' : 'plain']);
         set('[data-install-url]', r.scriptUrl);
         set('[data-install-token]', r.token);
         set('[data-install-server]', r.server);
-        set('[data-install-start]', r.startCommand);
+        set('[data-install-start]', force ? r.commands.startForce : r.commands.start);
         set('[data-install-script]', r.script);
         set('[data-install-expires]', r.expires ? `· gültig bis ${new Date(r.expires).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}` : '· unbegrenzt gültig');
-        set('[data-install-hint]', os() === 'windows'
+        set('[data-install-hint]', quiet
+            ? (os() === 'windows' ? 'Als Startskript des Computers oder als geplante Aufgabe mit dem Konto SYSTEM ausführen. ' : 'Als root ausführen. ') + 'Darf bei jedem Start laufen, ein fertiges Gerät bleibt unverändert. Dafür ein unbegrenzt gültiges Token wählen. Der Rückgabewert nennt das Ergebnis (0 = der Agent läuft).'
+            : os() === 'windows'
             ? 'In einer PowerShell auf dem Gerät ausführen. Fehlen Administratorrechte, fragt das Skript per Benutzerkontensteuerung nach.'
             : 'Im Terminal auf dem Gerät ausführen, sudo fragt nach dem Kennwort.');
         q('[data-install-file]').href = r.downloadUrl;
@@ -233,6 +236,7 @@
         q('[data-install-result]').hidden = false;
         if (r.insecure) showError('Achtung: Die Server-Adresse beginnt nicht mit https://. Token und Agent gehen dann unverschlüsselt über das Netz.');
     }
+    ['force', 'quiet'].forEach(x => q(`[data-install-${x}]`).addEventListener('change', () => { if (result) render(result); }));
     showBtn.addEventListener('click', async () => {
         showBtn.disabled = true;
         const r = await create();
@@ -249,13 +253,13 @@
     });
     dialog.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
         if (!result) return;
-        const v = { oneliner: result.oneLiner, url: result.scriptUrl, token: result.token, server: result.server, start: result.startCommand, script: result.script }[b.dataset.copy];
+        const v = b.dataset.copy === 'script' ? result.script : b.parentElement.querySelector('code').textContent;
         try { await navigator.clipboard.writeText(v); b.classList.add('copied'); setTimeout(() => b.classList.remove('copied'), 1200); }
         catch { showError('Kopieren ging nicht. Bitte den Text markieren und mit Strg+C kopieren.'); }
     }));
 })();
 
-// Klick auf „Geräte“ in der Seitenleiste (oder aufs Logo) öffnet die Geräteliste ohne Filter.
+// Klick auf „Geräte“ in der Seitenleiste öffnet die Geräteliste ohne Filter.
 // Die Sortierung bleibt erhalten.
 document.addEventListener('click', e => {
     const a = e.target.closest('.side-nav a[href="/"], a.brand[href="/"]');

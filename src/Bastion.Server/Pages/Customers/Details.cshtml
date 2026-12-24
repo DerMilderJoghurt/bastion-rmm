@@ -36,7 +36,7 @@
     </div>
     <div class="device-actions">
         <a class="button secondary" href="/customers">@Html.Raw(Ico("M19 12H5M11 6l-6 6 6 6")) Zurück</a>
-        @if (Model.CanMessage && Model.AgentCount > 0) { <button type="button" class="button secondary" data-open-dialog="cust-message">@Html.Raw(Ico("M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4")) Nachricht an alle Geräte</button> }
+        @if (Model.CanMessage && Model.AgentCount > 0) { <button type="button" class="button secondary" data-notice-open="">@Html.Raw(Ico("M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4")) Nachricht an alle Geräte</button> }
         @if (Model.CanScan || Model.CanDelete || Model.CanMaintenance || Model.InterfaceDialog is not null)
         {
             <details class="menu">
@@ -376,7 +376,7 @@
             @if (Model.Contacts.Count == 0) { <p class="block-empty">Noch keine Ansprechpartner hinterlegt.</p> }
             else
             {
-                <div class="table-scroll"><table class="devices cust-dev-table" data-paged="contacts">
+                <div class="table-scroll"><table class="devices cust-dev-table" data-cols="contacts" data-paged="contacts">
                     <thead><tr><th>Name</th><th>Position</th><th>Standort</th><th>E-Mail</th><th>Telefon</th><th>Mobil</th><th>Notiz</th>@if (Model.CanEdit) { <th></th> }</tr></thead>
                     <tbody>
                     @foreach (var k in Model.Contacts)
@@ -488,22 +488,7 @@
 @if (Model.CanMessage && Model.AgentCount > 0)
 {
     var onlineCount = Model.AgentCount - Model.AgentsOffline;
-    <dialog class="modal" id="cust-message" aria-labelledby="cust-message-title">
-        <form method="post" asp-page-handler="MessageAll" asp-route-id="@c.Id" class="modal-body">
-            <div class="modal-head"><h2 id="cust-message-title">Nachricht an alle Geräte</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
-            <p>Erscheint bei allen angemeldeten Benutzern. Gerade online: @onlineCount von @Model.AgentCount Geräten. Geräte, die offline sind, bekommen die Nachricht nicht.</p>
-            <input type="hidden" name="tab" value="@Model.Tab" />
-            <div class="form-row">
-                <label class="field">Standort <select name="siteId"><option value="">Alle Standorte</option>@foreach (var s in Model.Sites) { <option value="@s.Id">@s.Name</option> }</select></label>
-                <label class="field">Geräteklasse <select name="target"><option value="">Alle Geräte</option><option value="Workstation">Nur Workstations</option><option value="Server">Nur Server</option></select></label>
-            </div>
-            <label class="field">Titel <input name="title" maxlength="100" value="Nachricht vom IT-Support" /></label>
-            <label class="field">Nachricht <textarea name="text" rows="5" maxlength="1000" required></textarea></label>
-            <label class="field">Automatisch schließen nach
-                <select name="timeout"><option value="0">Nie (bis OK geklickt wird)</option><option value="60">1 Minute</option><option value="300">5 Minuten</option><option value="3600">1 Stunde</option></select></label>
-            <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button" disabled="@(onlineCount == 0)">Senden</button></div>
-        </form>
-    </dialog>
+    <partial name="_NoticeDialog" model="new Bastion.Server.Notices.NoticeDialog(c.Id, true, onlineCount, Model.AgentCount, Model.Sites.Select(s => (s.Id, s.Name)).ToList())" />
 }
 <script src="~/js/customer.js" asp-append-version="true"></script>
 <partial name="_RustDeskOpen" />

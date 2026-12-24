@@ -16,7 +16,6 @@ public sealed class InstallModel(
     IOptions<BastionOptions> options,
     BastionDbContext db,
     Bastion.Server.Updates.AgentReleases releases,
-    AgentDownloadLinks links,
     CertificateProvider certificates,
     InstallTokens installTokens,
     AuditLog audit) : PageModel
@@ -62,7 +61,7 @@ public sealed class InstallModel(
         var user = User.Identity?.Name ?? "unbekannt";
         var (token, record) = await installTokens.CreateAsync(site, os, days, user, ct, uses);
         var label = $"{entity.Customer?.Name} · {entity.Name}";
-        await audit.WriteAsync("install.token", label, days == 0 ? $"{OsName(os)}, unbegrenzt gültig" : $"{OsName(os)}, gültig {days} {(days == 1 ? "Tag" : "Tage")}" + (uses > 0 ? $", höchstens {uses} Geräte" : ""), ct);
+        await audit.WriteAsync("install.token", label, InstallTokens.Describe(os, days, uses), ct);
 
         var serverUrl = PublicServerUrl.Resolve(options, Request).Url;
         var scriptUrl = InstallScriptEndpoint.ScriptUrl(serverUrl, token, os);
@@ -74,15 +73,12 @@ public sealed class InstallModel(
             expires = InstallTokens.IsUnlimited(record.ExpiresUtc) ? (DateTimeOffset?)null : record.ExpiresUtc,
             scriptUrl,
             downloadUrl = scriptUrl + "?download=true",
-            oneLiner = InstallScripts.OneLiner(os, scriptUrl),
+            commands = InstallScripts.For(os, scriptUrl),
             fileName = InstallScripts.FileName(os),
-            startCommand = InstallScripts.StartCommand(os),
-            script = InstallScriptEndpoint.Build(record, token, label, serverUrl, releases, links, certificates),
+            script = InstallScriptEndpoint.Build(record, os, token, label, serverUrl, certificates),
             insecure = !serverUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase),
         });
     }
 
     private static string OsKey(AgentOs os) => os switch { AgentOs.Windows => "windows", AgentOs.MacOs => "macos", _ => "linux" };
-    public static string OsName(string os) => os switch { "windows" => "Windows", "macos" => "macOS", _ => "Linux" };
-
 }

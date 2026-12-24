@@ -35,6 +35,47 @@ public class DeviceViewsTests
         var id = Guid.NewGuid();
         var cols = DeviceViews.CleanColumns(["customer", "site", "customer", "cf:" + id, "cf:kaputt", "<script>", "ram"]);
         Assert.Equal(["customer", "site", "cf:" + id, "ram"], cols);
-        Assert.Null(DeviceViews.ParseColumns("{kaputt"));
     }
+
+    [Fact]
+    public void Alte_Spaltenauswahl_bekommt_neue_Spalten_genau_einmal()
+    {
+        var old = ColumnLayouts.Devices("""["customer","agent","seen"]""");
+        Assert.Equal(["customer", "agent", "updates", "seen"], old.Columns);
+        Assert.True(old.Auto);
+        // Danach ist die Auswahl in der neuen Form gespeichert, eine ausgeblendete Spalte bleibt weg.
+        Assert.Equal(["customer", "agent"], ColumnLayouts.Devices(new ColumnLayout(["customer", "agent"]).Serialize()).Columns);
+        Assert.Equal(["customer", "updates"], ColumnLayouts.Devices("""["customer"]""").Columns);
+        Assert.Null(ColumnLayouts.Devices(null).Columns);
+        Assert.Null(ColumnLayouts.Devices("{kaputt").Columns);
+        Assert.Null(ColumnLayouts.Devices("[]").Columns);
+    }
+
+    [Theory]
+    [InlineData("""["customer","os","ram","osRelease","serial"]""", "customer,os,osFeature,osBuild,ram,serial")]
+    [InlineData("""["customer","osRelease","serial"]""", "customer,osFeature,osBuild,serial")]
+    [InlineData("""["os"]""", "os,osFeature,osBuild")]
+    [InlineData("""["ram"]""", "ram")]
+    public void Hardware_uebernimmt_OS_Release(string saved, string expected) => Assert.Equal(expected, string.Join(',', ColumnLayouts.Hardware(saved).Columns!));
+
+    [Fact]
+    public void Breiten_bleiben_in_Grenzen()
+    {
+        var layout = new ColumnLayout(["os"], new() { ["os"] = 5, ["ram"] = 99999, ["<script>"] = 100 }, Auto: false).Clean();
+        Assert.Equal(new Dictionary<string, int> { ["os"] = ColumnLayout.MinWidth, ["ram"] = ColumnLayout.MaxWidth }, layout.Widths);
+        Assert.False(ColumnLayouts.Hardware(layout.Serialize()).Auto);
+        Assert.Equal(ColumnLayout.MinWidth, ColumnLayouts.Hardware(layout.Serialize()).Widths!["os"]);
+        // Ohne eigene Breiten gibt es nichts Festes, und alles ab Werk braucht keinen Eintrag.
+        Assert.True(new ColumnLayout(["os"], [], Auto: false).Clean().Auto);
+        Assert.Null(new ColumnLayout([], []).Clean().Serialize());
+    }
+
+    [Theory]
+    [InlineData("""{"OsUpdates":null,"AppUpdates":null}""", null, null)] // unbekannt ist nicht „keine“
+    [InlineData("""{"OsUpdates":0,"AppUpdates":0}""", 0, 0)]
+    [InlineData("""{"OsUpdates":null,"AppUpdates":2}""", 2, null)]
+    [InlineData("""{"OsUpdates":3,"AppUpdates":1}""", 4, 3)]
+    [InlineData("kaputt", null, null)]
+    [InlineData(null, null, null)]
+    public void Updates_zaehlen_und_Unbekanntes_bleibt_unbekannt(string? health, int? total, int? system) => Assert.Equal((total, system), Bastion.Server.Pages.IndexModel.UpdateCounts(health));
 }

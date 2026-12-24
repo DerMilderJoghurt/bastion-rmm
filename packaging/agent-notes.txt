@@ -1,3 +1,3 @@
-Updates bleiben nicht mehr hängen, wenn beim Herunterladen die Verbindung abreißt.
-Agent-Log für 30 Tage, auch über Neustarts hinweg. Geplante Aufgaben anlegen und bearbeiten, Autostart-Einträge löschen.
-Speedtest über öffentliche Server, Abstand der Inventarisierung einstellbar, Deinstallation ohne Reste.
+Chat mit „schreibt gerade“, Bildern und Dateien. Nachrichten an Benutzer mit Bestätigung und Antwort.
+Admin-Konto umbenennen, ausblenden und nur bei Bedarf einschalten. Mitglieder der lokalen Gruppen festlegen.
+Flüssigerer Hintergrundmodus, Fortschritt beim Schwachstellen-Scan, mehrere Updates auf einmal, robustere Installation.

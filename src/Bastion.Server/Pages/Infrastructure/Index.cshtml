@@ -93,7 +93,7 @@
 
 <section class="card dev-table-card">
     <div class="table-scroll" data-inf-scroll>
-        <table class="devices dev-table inf-table" data-filter="own" data-section="@s.Key"><thead><tr data-inf-head></tr></thead><tbody data-inf-rows @(s.Grouped ? "data-no-rowclick" : "")></tbody></table>
+        <table class="devices dev-table inf-table" data-cols="@(s.Key == "hardware" ? "own" : "infra-" + s.Key)" data-filter="own" data-section="@s.Key"><thead><tr data-inf-head></tr></thead><tbody data-inf-rows @(s.Grouped ? "data-no-rowclick" : "")></tbody></table>
     </div>
     <div class="dev-foot">
         <label class="dev-per">pro Seite <select class="select" data-inf-per></select></label>
@@ -103,26 +103,8 @@
 </section>
 @Html.AntiForgeryToken()
 <script type="application/json" id="inf-views">@Html.Raw(JsonSerializer.Serialize(Model.Views, JsonSerializerOptions.Web))</script>
-<script type="application/json" id="inf-columns">@Html.Raw(JsonSerializer.Serialize(Model.Columns))</script>
+<script type="application/json" id="inf-columns">@Html.Raw(JsonSerializer.Serialize(Model.Columns, JsonSerializerOptions.Web))</script>
 
-@if (s.Key == "hardware")
-{
-    <dialog class="modal cols-modal" id="inf-columns-dialog" aria-labelledby="inf-columns-title">
-        <div class="modal-body">
-            <div class="modal-head"><h2 id="inf-columns-title">Spalten anpassen</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
-            <p class="fine">Wähle, welche Spalten die Tabelle zeigt und in welcher Reihenfolge, auch eigene Felder. Die Auswahl gilt für dich auf jedem Rechner. Der CSV-Export übernimmt genau diese Spalten.</p>
-            <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-                <input type="search" placeholder="Spalte suchen …" data-cols-search aria-label="Spalte suchen" /></label>
-            <div class="cols-body" data-cols-body></div>
-            <div class="modal-actions cols-actions">
-                <button type="button" class="button ghost" data-cols-default>@Html.Raw(Ico("M3 12a9 9 0 1 0 3-6.7M3 4v5h5")) Standard wiederherstellen</button>
-                <span class="remote-spacer"></span>
-                <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
-                <button type="button" class="button" data-cols-apply>Übernehmen</button>
-            </div>
-        </div>
-    </dialog>
-}
 @if (s.Key == "bitlocker")
 {
     <partial name="_BitLockerDialog" model='new BitLockerDialog(null, "", true, false, false)' />

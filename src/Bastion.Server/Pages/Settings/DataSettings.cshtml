@@ -29,7 +29,8 @@
             <span class="muted fine">@s.Folder@(s.Free is null ? "" : $", {T(s.Free)} von {T(s.Total)} frei")</span></div>
     </div>
     <p class="muted fine">Das Volume der Datenbank sieht Bastion nicht direkt, die Größe ist aus den Angaben von PostgreSQL gerechnet. Wie viel dort noch frei ist, lässt sich von hier aus nicht messen. Liegen beide Volumes auf demselben Datenträger, gilt der freie Platz des Servers auch für die Datenbank.</p>
-    <div class="table-scroll" data-no-fit><table class="devices"><thead><tr><th>Bereich in der Datenbank</th><th class="num">Größe</th></tr></thead><tbody>
+    @if (Model.ChatFiles.Count > 0) { <p class="muted fine">Im Volume des Servers belegen Bilder und Dateien aus dem Chat @T(Model.ChatFiles.Bytes).</p> }
+    <div class="table-scroll" data-no-fit><table class="devices" data-cols="off"><thead><tr><th>Bereich in der Datenbank</th><th class="num">Größe</th></tr></thead><tbody>
         @foreach (var p in parts) { <tr><td>@p.Name</td><td class="num">@T(p.Size)</td></tr> }
     </tbody></table></div>
 </section>
@@ -40,8 +41,8 @@
     <form method="post" asp-page-handler="Retention" class="limit-form" data-draft="aufbewahrung" data-retention>
         @foreach (var a in LogRetention.Areas)
         {
-            <label class="limit-row"><span><strong>@a.Label</strong><span class="muted fine">@a.Description</span><span class="muted fine">Standard: @LogRetention.Text(a.Default) · belegt @T(s.Of(a.Table))</span></span>
-                <select name="days[@a.Key]">@foreach (var d in a.Choices) { <option value="@d" selected="@(d == Model.Retention.Days(a.Key))">@LogRetention.Text(d)</option> }</select></label>
+            <label class="limit-row"><span><strong>@a.Label</strong><span class="muted fine">@a.Description</span><span class="muted fine">Standard: @LogRetention.Text(a.Default) · belegt @T(s.Of(a.Table))@(a.Key == LogRetention.Chat && Model.ChatFiles.Count > 0 ? $", dazu {T(Model.ChatFiles.Bytes)} für {(Model.ChatFiles.Count == 1 ? "eine Datei" : $"{Model.ChatFiles.Count} Dateien")} im Datenordner" : "")</span></span>
+                <select name="days[@a.Key]" data-duration="days" data-min="@a.Min" data-max="@LogArea.MaxDays" data-value="@Model.Retention.Days(a.Key)">@foreach (var d in a.Choices) { <option value="@d" selected="@(d == Model.Retention.Days(a.Key))">@LogRetention.Text(d)</option> }</select></label>
         }
         <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
     </form>
@@ -54,9 +55,14 @@
         <label class="ui-switch"><span><strong>Schwachstellen-Daten laden</strong><span class="muted fine">Ausgeschaltet bleiben die vorhandenen Ergebnisse auf dem letzten Stand.</span></span>
             <span class="asg-switch"><input type="checkbox" role="switch" name="on" value="true" checked="@Model.Vulnerabilities.Enabled" /><span class="asg-switch-track"></span></span></label>
         <label class="limit-row"><span><strong>Nach neuen CVEs suchen</strong><span class="muted fine">Standard: @VulnFeeds.HoursText(VulnFeeds.DefaultHours)</span></span>
-            <select name="hours">@foreach (var h in VulnFeeds.Choices) { <option value="@h" selected="@(h == Model.Vulnerabilities.Hours)">@VulnFeeds.HoursText(h)</option> }</select></label>
-        <label class="ui-switch"><span><strong>Geräte täglich scannen</strong><span class="muted fine">Unabhängig davon vergleicht Bastion nach jedem neuen Inventar und nach neuen CVEs.</span></span>
-            <span class="asg-switch"><input type="checkbox" role="switch" name="daily" value="true" checked="@Model.Scans.Daily" /><span class="asg-switch-track"></span></span></label>
+            <select name="hours" data-duration="hours" data-min="1" data-max="@VulnFeeds.MaxHours" data-value="@Model.Vulnerabilities.Hours">@foreach (var h in VulnFeeds.Choices) { <option value="@h" selected="@(h == Model.Vulnerabilities.Hours)">@VulnFeeds.HoursText(h)</option> }</select></label>
+        <div class="limit-row"><span><strong>Geräte scannen</strong><span class="muted fine">Unabhängig davon vergleicht Bastion nach jedem neuen Inventar und nach neuen CVEs. Kunden, Standorte, Geräte und Zuweisungen können davon abweichen, siehe „Häufigkeit und Ordner“.</span>
+                <span class="muted fine scan-often" data-often hidden>Jeder Scan durchsucht alle Laufwerke. So oft hintereinander belastet das ein Gerät spürbar.</span></span>
+            <select name="every" data-duration="hours" data-min="1" data-max="@ScanPlan.MaxHours" data-value="@Model.Plan.Hours">@foreach (var h in ScanPlan.Choices) { <option value="@h" selected="@(h == Model.Plan.Hours)">@ScanPlan.HoursText(h)</option> }</select></div>
+        <div class="limit-row"><span><strong>Zeitfenster</strong><span class="muted fine">Nach der Uhr des Geräts, bei gleichen Zeiten jederzeit. War ein Gerät im ganzen Zeitfenster aus, holt es den Scan nach, sobald es sich wieder meldet.</span></span>
+            <span class="scan-window"><select name="from" aria-label="Von">@for (var h = 0; h < 24; h++) { <option value="@h" selected="@(h == Model.Plan.From)">@h Uhr</option> }</select> bis <select name="to" aria-label="Bis">@for (var h = 0; h < 24; h++) { <option value="@h" selected="@(h == Model.Plan.To)">@h Uhr</option> }</select></span></div>
+        <div class="limit-row"><span><strong>Ordner ignorieren</strong><span class="muted fine">Ordner, deren Funde nicht zählen, für alle Kunden oder nur für einen Teil.</span></span>
+            <a class="button secondary small" href="/security#vorgaben">Häufigkeit und Ordner</a></div>
         <label class="ui-switch"><span><strong>Programme ohne Installation und Setup-Dateien suchen</strong><span class="muted fine">Durchsucht beim Scan alle festen Laufwerke, auch den Windows-Ordner. Windows selbst prüft Bastion über Build und Updates.</span></span>
             <span class="asg-switch"><input type="checkbox" role="switch" name="files" value="true" checked="@Model.Scans.Files" /><span class="asg-switch-track"></span></span></label>
         <label class="limit-row"><span><strong>Gleichzeitige Scans</strong><span class="muted fine">Standard: @VulnScans.DefaultParallel. Laufen viele VMs auf demselben Host, schont eine kleinere Zahl dessen Speicher.</span></span>

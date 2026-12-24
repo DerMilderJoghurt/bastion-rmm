@@ -1,0 +1,136 @@
+using System.Text.Json;
+using Bastion.Server.Agents;
+using Bastion.Server.Chat;
+using Bastion.Server.Data;
+using Bastion.Server.Users;
+using Bastion.Shared.Contracts;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.Notices;
+
+/// <summary>Schnittstelle für den Dialog „Nachricht an Benutzer“ (ab 0.70.1).</summary>
+public static class NoticeEndpoints
+{
+    public sealed record SendRequest(string? Title, string? Text, int Timeout, bool Reply, IReadOnlyList<string>? Accounts, Guid? Site, string? Target);
+
+    private const int Recent = 20;
+
+    public static IEndpointRouteBuilder MapNotices(this IEndpointRouteBuilder app)
+    {
+        var api = app.MapGroup("/api/notices").RequireAuthorization().AddEndpointFilter(async (context, next) =>
+        {
+            var http = context.HttpContext;
+            http.Response.Headers.CacheControl = "no-store";
+            if (http.Request.Method == "POST")
+            {
+                try { await http.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(http); }
+                catch (AntiforgeryValidationException) { return Results.BadRequest(); }
+            }
+            var users = http.RequestServices.GetRequiredService<UserAccess>();
+            if (users.UserId is null) return Results.Unauthorized();
+            return (await users.GetAsync(http.RequestAborted)).HasAny(Permissions.DevicesMessage) ? await next(context) : Results.Forbid();
+        });
+
+        // Wer am Gerät angemeldet ist und ob er antworten kann.
+        api.MapGet("/device/{id:guid}/people", async (Guid id, UserAccess users, BastionDbContext db, NoticeService notices, AgentActionService actions, AgentConnectionTracker tracker, CancellationToken ct) =>
+        {
+            if (await Devices(db, await users.GetAsync(ct)).Include(a => a.Site).FirstOrDefaultAsync(a => a.Id == id, ct) is not { } agent) return Results.NotFound();
+            var (online, choose) = (tracker.IsConnected(id), NoticeService.Supports(agent));
+            List<ChatPersonDto> people = [];
+            string? problem = null;
+            if (online && choose)
+            {
+                var reply = await actions.RunAsync(id, AgentActions.ChatPeople, new Dictionary<string, string>(), users.UserName, ct);
+                if (reply is { Ok: true, Output: { } json }) people = JsonSerializer.Deserialize<List<ChatPersonDto>>(json, JsonSerializerOptions.Web) ?? [];
+                else problem = reply.Message;
+            }
+            return Results.Json(new
+            {
+                online, choose, problem, noReply = await notices.ReplyProblemAsync(db, agent, ct), linux = agent.OsPlatform == "linux",
+                people = people.Where(p => p.Account.Length > 0).DistinctBy(p => ChatService.KeyOf(p.Account)).Select(p => new { p.Account, name = p.Name.Length > 0 ? p.Name : ChatViews.ShortName(p.Account), p.State }),
+            });
+        });
+
+        api.MapGet("/device/{id:guid}", async (Guid id, UserAccess users, BastionDbContext db, TimeProvider time, CancellationToken ct) =>
+        {
+            var devices = Devices(db, await users.GetAsync(ct));
+            if (!await devices.AnyAsync(a => a.Id == id, ct)) return Results.NotFound();
+            return Results.Json(await ListAsync(db, db.Notices.Where(n => db.NoticeRecipients.Any(r => r.NoticeId == n.Id && r.AgentId == id)), db.NoticeRecipients.Where(r => r.AgentId == id), time, ct));
+        });
+
+        api.MapGet("/customer/{id:guid}", async (Guid id, UserAccess users, BastionDbContext db, TimeProvider time, CancellationToken ct) =>
+        {
+            var devices = Devices(db, await users.GetAsync(ct));
+            return Results.Json(await ListAsync(db, db.Notices.Where(n => n.CustomerId == id && db.NoticeRecipients.Any(r => r.NoticeId == n.Id && devices.Any(a => a.Id == r.AgentId))),
+                db.NoticeRecipients.Where(r => devices.Any(a => a.Id == r.AgentId)), time, ct));
+        });
+
+        api.MapPost("/device/{id:guid}", async (Guid id, SendRequest request, UserAccess users, BastionDbContext db, NoticeService notices, AgentConnectionTracker tracker, AuditLog audit, HttpContext http, CancellationToken ct) =>
+        {
+            if (await Devices(db, await users.GetAsync(ct)).FirstOrDefaultAsync(a => a.Id == id, ct) is not { } agent) return Results.NotFound();
+            if (Problem(request) is { } problem) return No(problem);
+            if (!tracker.IsConnected(id)) return No("Das Gerät ist offline.");
+            var accounts = (request.Accounts ?? []).Select(a => a.Trim()).Where(a => a.Length is > 0 and <= ChatLimits.Account).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (request.Accounts is { Count: > 0 } && accounts.Count == 0) return No("Es ist niemand ausgewählt.");
+            var reply = request.Reply && await notices.ReplyProblemAsync(db, agent, ct) is null;
+            var notice = await notices.SendAsync(db, [agent], null, users.UserId!.Value, Author(http, users), Title(request), Text(request), request.Timeout, reply, accounts, ct);
+            await notices.DeliverAsync(notice, [id], accounts, users.UserName);
+            var rows = await db.NoticeRecipients.AsNoTracking().Where(r => r.NoticeId == notice.Id).ToListAsync(CancellationToken.None);
+            var failed = rows.All(r => r.State == NoticeStates.Failed) ? rows[0].Info : null;
+            var to = rows.Where(r => r.Account.Length > 0).Select(NoticeService.NameOf).ToList();
+            await audit.WriteAsync("device.message", agent, $"{(to.Count is > 0 and <= 5 ? $"an {string.Join(", ", to)}: " : to.Count > 5 ? $"an {to.Count} Benutzer: " : "")}{Short(notice.Text)}", ct, failed);
+            return Results.Json(new { ok = failed is null, message = failed ?? "", id = notice.Id });
+        });
+
+        api.MapPost("/customer/{id:guid}", async (Guid id, SendRequest request, UserAccess users, BastionDbContext db, NoticeService notices, AgentConnectionTracker tracker, AuditLog audit, HttpContext http, CancellationToken ct) =>
+        {
+            var access = await users.GetAsync(ct);
+            if (!access.Has(Permissions.DevicesMessage, id) || await db.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct) is not { } customer) return Results.NotFound();
+            if (Problem(request) is { } problem) return No(problem);
+            var agents = (await Devices(db, access).Where(a => a.Site != null && a.Site.CustomerId == id && a.RemovalRequestedUtc == null && (request.Site == null || a.SiteId == request.Site)).ToListAsync(ct))
+                .Where(a => request.Target is not ("Workstation" or "Server") || a.EffectiveDeviceType == request.Target).ToList();
+            var online = agents.Where(a => tracker.IsConnected(a.Id)).Select(a => a.Id).ToList();
+            if (online.Count == 0) return No("Keines der gewählten Geräte ist online, es wurde nichts gesendet.");
+            var notice = await notices.SendAsync(db, agents, id, users.UserId!.Value, Author(http, users), Title(request), Text(request), request.Timeout, request.Reply, [], ct);
+            var user = users.UserName;
+            _ = Task.Run(() => notices.DeliverAsync(notice, online, [], user), CancellationToken.None); // wie weit es ist, zeigt die Übersicht
+            await audit.WriteAsync("customer.message", customer, $"an {online.Count} von {agents.Count} Geräten: {Short(notice.Text)}", ct);
+            return Results.Json(new { ok = true, message = "", id = notice.Id });
+        });
+        return app;
+    }
+
+    private static IQueryable<AgentEntity> Devices(BastionDbContext db, EffectiveAccess access)
+        => UserAccess.FilterDevices(UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView), access, Permissions.DevicesMessage);
+
+    private static async Task<object> ListAsync(BastionDbContext db, IQueryable<NoticeEntity> which, IQueryable<NoticeRecipientEntity> visible, TimeProvider time, CancellationToken ct)
+    {
+        var list = await which.AsNoTracking().OrderByDescending(n => n.SentUtc).Take(Recent).ToListAsync(ct);
+        var ids = list.Select(n => n.Id).ToList();
+        var rows = (await visible.AsNoTracking().Where(r => ids.Contains(r.NoticeId)).Select(r => new { Row = r, r.Agent!.Hostname }).ToListAsync(ct)).ToLookup(r => r.Row.NoticeId);
+        var lost = time.GetUtcNow().AddMinutes(-5);
+        return list.Select(n => new
+        {
+            n.Id, at = n.SentUtc, n.Author, n.Title, n.Text, n.Timeout, n.Reply,
+            people = rows[n.Id].OrderBy(r => r.Hostname, StringComparer.OrdinalIgnoreCase).ThenBy(r => NoticeService.NameOf(r.Row), StringComparer.OrdinalIgnoreCase).Select(r => new
+            {
+                device = r.Hostname, deviceId = r.Row.AgentId, r.Row.Account, name = r.Row.Account.Length > 0 ? NoticeService.NameOf(r.Row) : r.Row.State == NoticeStates.Sent && r.Row.Info.Length == 0 ? "Alle Terminals" : "",
+                // Ohne Konto und immer noch „wartet“: Der Server wurde mitten im Senden neu gestartet.
+                state = r.Row is { State: NoticeStates.Waiting, AccountKey: "" } ? r.Row.AtUtc < lost ? NoticeStates.Failed : "sending" : r.Row.State,
+                at = r.Row.AtUtc, shown = r.Row.ShownUtc, chat = r.Row.ChatId, r.Row.Info,
+            }),
+        });
+    }
+
+    private static string? Problem(SendRequest r) => Text(r).Length == 0 ? "Die Nachricht ist leer." : Text(r).Length > NoticeLimits.Text ? $"Eine Nachricht darf höchstens {NoticeLimits.Text} Zeichen haben." : null;
+    private static string Text(SendRequest r) => string.Concat((r.Text ?? "").Replace("\r\n", "\n").Where(c => c == '\n' || !char.IsControl(c))).Trim();
+    private static string Title(SendRequest r)
+    {
+        var title = string.Concat((r.Title ?? "").Where(c => !char.IsControl(c))).Trim();
+        return title.Length == 0 ? "Nachricht vom IT-Support" : title.Length > NoticeLimits.Title ? title[..NoticeLimits.Title] : title;
+    }
+    private static string Short(string text) => text.Length > 200 ? text[..200] + "…" : text;
+    private static IResult No(string message) => Results.Json(new { ok = false, message });
+    private static string Author(HttpContext http, UserAccess users) => http.User.FindFirst("bastion:display")?.Value is { Length: > 0 } display ? display : users.UserName;
+}

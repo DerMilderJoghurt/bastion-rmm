@@ -26,7 +26,7 @@
                 <input type="search" class="live-filter" placeholder="Prozess oder Benutzer filtern …" data-live-filter aria-label="Filtern" />
             </div>
             <div class="table-scroll live-scroll">
-                <table class="devices live-table">
+                <table class="devices live-table" data-cols="processes">
                     <thead><tr>
                         <th data-sort="name">Name</th><th data-sort="pid" class="num">PID</th><th data-sort="cpu" class="num">CPU</th>
                         <th data-sort="memory" class="num">Speicher</th><th data-sort="user">Benutzer</th><th></th>
@@ -53,7 +53,7 @@
                 <button type="button" class="button secondary small" data-live-refresh disabled="@(!Model.Online)" data-tip="Aktuellen Stand direkt beim Gerät abfragen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Live abfragen</button>
             </div>
             <div class="table-scroll live-scroll">
-                <table class="devices live-table">
+                <table class="devices live-table" data-cols="services">
                     <thead><tr>
                         <th data-sort="name">Dienst</th><th data-sort="status">Status</th><th data-sort="startType">Starttyp</th><th data-sort="pid" class="num">PID</th><th></th>
                     </tr></thead>

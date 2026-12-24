@@ -62,6 +62,7 @@ builder.Services.AddSingleton<Bastion.Agent.Actions.AgentActionRunner>();
 builder.Services.AddSingleton<Bastion.Agent.Interface.ActiveRemoteSessions>();
 builder.Services.AddSingleton<Bastion.Agent.Interface.RemoteVisitors>();
 builder.Services.AddSingleton<Bastion.Agent.Interface.ChatRooms>();
+builder.Services.AddSingleton<Bastion.Agent.Interface.NoticeBoard>();
 builder.Services.AddSingleton<Bastion.Agent.Interface.InterfaceRequests>();
 
 builder.Services.AddWindowsService(o => o.ServiceName = "BastionAgent");
@@ -93,6 +94,9 @@ builder.Services.AddSingleton<Bastion.Agent.Actions.FirewallActions>();
 builder.Services.AddSingleton<Bastion.Agent.Network.SpeedTest>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.ProgramFinder>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.AdminAccountActions>();
+builder.Services.AddSingleton<Bastion.Agent.Actions.LocalGroupActions>();
+builder.Services.AddSingleton<Bastion.Agent.Actions.AdminAccountKeeper>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Agent.Actions.AdminAccountKeeper>());
 builder.Services.AddSingleton<UpdateGuard>();
 builder.Services.AddSingleton<AgentToolInstaller>();
 builder.Services.AddSingleton(sp => Bastion.Agent.RustDesk.RustDeskProgram.Create(sp.GetRequiredService<ILoggerFactory>().CreateLogger("RustDesk")));
@@ -117,6 +121,7 @@ builder.Services.AddHostedService<Bastion.Agent.Channels.LinkHandler>();
 builder.Services.AddHostedService<Bastion.Agent.Interface.InterfaceService>();
 builder.Services.AddHostedService<Bastion.Agent.Interface.RemoteWindowService>();
 builder.Services.AddHostedService<Bastion.Agent.Interface.ChatWindowService>();
+builder.Services.AddHostedService<Bastion.Agent.Interface.NoticeWindowService>();
 
 var host = builder.Build();
 switch (args.FirstOrDefault())

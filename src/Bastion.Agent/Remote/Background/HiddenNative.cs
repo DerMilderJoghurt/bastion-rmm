@@ -8,7 +8,7 @@ namespace Bastion.Agent.Remote.Background;
 internal static class HiddenNative
 {
     public const int GWL_STYLE = -16, GWL_EXSTYLE = -20, GCL_STYLE = -26;
-    public const uint WS_THICKFRAME = 0x00040000, WS_CAPTION = 0x00C00000, WS_EX_TOOLWINDOW = 0x80, WS_EX_APPWINDOW = 0x40000, CS_DBLCLKS = 0x8;
+    public const uint WS_THICKFRAME = 0x00040000, WS_CAPTION = 0x00C00000, WS_EX_TOOLWINDOW = 0x80, WS_EX_APPWINDOW = 0x40000, WS_EX_LAYERED = 0x80000, WS_EX_TRANSPARENT = 0x20, CS_DBLCLKS = 0x8;
     public const uint GW_HWNDNEXT = 2, GW_OWNER = 4, GA_PARENT = 1, GA_ROOT = 2;
     public const uint PW_RENDERFULLCONTENT = 2;
     public const uint RDW_INVALIDATE = 0x1, RDW_ERASE = 0x4, RDW_ALLCHILDREN = 0x80, RDW_FRAME = 0x400;
@@ -51,6 +51,8 @@ internal static class HiddenNative
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+    /// <summary>0, wenn das Fenster keine eigene Form hat.</summary>
+    [DllImport("user32.dll")] public static extern int GetWindowRgnBox(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] public static extern int GetWindowLong(IntPtr hwnd, int index);
     [DllImport("user32.dll", EntryPoint = "GetClassLongW")] public static extern uint GetClassLong(IntPtr hwnd, int index);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetClassNameW")] public static extern int GetClassName(IntPtr hwnd, [Out] char[] name, int max);

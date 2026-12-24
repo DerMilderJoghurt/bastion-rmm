@@ -6,7 +6,7 @@
     var installSite = ViewData["InstallSite"] as Guid?;
 }
 <div class="table-scroll">
-    <table class="devices live-table cust-dev-table">
+    <table class="devices live-table cust-dev-table" data-cols="customer-devices">
         <thead><tr>
             <th data-sort="name">Name</th>@if (showSite) { <th data-sort="site">Standort</th> }<th data-sort="class">Klasse</th><th data-sort="status">Status</th>
             <th data-sort="os">Betriebssystem</th><th data-sort="ip">IP-Adresse</th><th data-sort="user">Letzter Benutzer</th><th data-sort="agent">Agent</th><th data-sort="seen">Letzter Kontakt</th>

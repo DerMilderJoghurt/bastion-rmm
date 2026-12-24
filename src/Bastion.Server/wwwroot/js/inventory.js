@@ -4,7 +4,7 @@
     const root = document.querySelector('[data-inv]');
     if (!root) return;
     const kind = root.dataset.inv, base = root.dataset.base;
-    const can = { uninstall: root.dataset.canUninstall === '1', control: root.dataset.canControl === '1', checkpoints: root.dataset.canCheckpoints === '1', console: root.dataset.canConsole === '1', logoff: root.dataset.canLogoff === '1' };
+    const can = { uninstall: root.dataset.canUninstall === '1', control: root.dataset.canControl === '1', checkpoints: root.dataset.canCheckpoints === '1', console: root.dataset.canConsole === '1', logoff: root.dataset.canLogoff === '1', message: root.dataset.canMessage === '1' };
     const token = root.querySelector('input[name="__RequestVerificationToken"]')?.value ?? '';
     const $ = s => root.querySelector(s);
     const rows = $('[data-live-rows]'), stateEl = $('[data-live-state]'), filter = $('[data-live-filter]');
@@ -410,6 +410,13 @@
             if (s.console) user.append(' ', el('span', 'badge', 'Konsole'));
             const [text, cls] = leaving.has(s.id) ? ['Wird abgemeldet …', 'maint'] : SessionState[s.state] || SessionState.other;
             st.append(el('span', 'status ' + cls, text));
+            if (can.message) {
+                const b = el('button', 'button secondary small', 'Nachricht senden');
+                b.type = 'button'; b.dataset.noticeOpen = s.user; b.disabled = stand.offline;
+                if (s.state === 'disconnected') b.dataset.tip = 'Die Sitzung ist getrennt. Die Nachricht erscheint erst nach dem Wiederverbinden.';
+                b.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z" /></svg> ');
+                act.append(b);
+            }
             if (can.logoff) {
                 const b = el('button', 'button secondary small', 'Abmelden');
                 b.type = 'button'; b.disabled = leaving.has(s.id) || stand.offline;

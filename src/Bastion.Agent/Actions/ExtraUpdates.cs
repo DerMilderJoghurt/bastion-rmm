@@ -49,12 +49,12 @@ internal sealed partial class ExtraUpdates(ILogger logger)
     }
 
     /// <summary>Führt einen Eintrag aus. Gibt die Fehlermeldung zurück oder null.</summary>
-    public static async Task<string?> RunAsync(string id, OutputLog log)
+    public static async Task<string?> RunAsync(string id, OutputLog log, QuitMode quit = QuitMode.Leave)
     {
         if (!ValidId(id)) return "Unbekannter Eintrag.";
         if (OperatingSystem.IsMacOS())
             return id.StartsWith("macos:", StringComparison.Ordinal) ? await MacUpdates.InstallSystemAsync(id, log)
-                : id.StartsWith("adopt:", StringComparison.Ordinal) ? await MacUpdates.AdoptAsync(id[6..], log) : "Das gibt es auf dem Mac nicht.";
+                : id.StartsWith("adopt:", StringComparison.Ordinal) ? await MacUpdates.AdoptAsync(id[6..], log, quit) : "Das gibt es auf dem Mac nicht.";
         if (!OperatingSystem.IsWindows()) return "Das gibt es auf diesem System nicht.";
         switch (id)
         {

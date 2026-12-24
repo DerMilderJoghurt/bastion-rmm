@@ -19,11 +19,13 @@ public sealed class InstallTokenEntity
     /// <summary>Höchstens so viele Registrierungen; null = unbegrenzt.</summary>
     public int? MaxEnrollments { get; set; }
 
-    /// <summary>windows, linux oder macos.</summary>
+    /// <summary>windows, linux, macos oder any (gilt für alle, ab 0.70.1).</summary>
     public string Os { get; set; } = "";
     public DateTimeOffset CreatedUtc { get; set; }
     public DateTimeOffset ExpiresUtc { get; set; }
     public string CreatedBy { get; set; } = "";
+    /// <summary>Freie Notiz, zum Beispiel wofür das Token gedacht ist (ab 0.70.1).</summary>
+    public string Note { get; set; } = "";
     public DateTimeOffset? RevokedUtc { get; set; }
 
     /// <summary>So viele Geräte haben sich mit dem Token registriert.</summary>

@@ -16,7 +16,7 @@ namespace Bastion.Server.Search;
 /// <param name="Value">Aktueller Stand: true/false als AN/AUS, sonst Text. null: nichts anzeigen.</param>
 public sealed record SettingEntry(string Title, string Page, string Path, string Control, string Permission, string Words = "", Func<object?>? Value = null)
 {
-    public string Href => $"{Path}#find={Uri.EscapeDataString(Control)}";
+    public string Href => Control.StartsWith('#') ? Path + Control : $"{Path}#find={Uri.EscapeDataString(Control)}";
     public string? State => Value?.Invoke() switch { true => "AN", false => "AUS", string text => text, _ => null };
 
     /// <summary>Jedes Wort muss vorkommen, egal in welcher Reihenfolge.</summary>
@@ -26,17 +26,17 @@ public sealed record SettingEntry(string Title, string Page, string Path, string
 }
 
 /// <summary>Alle Einstellungen, die die Suche kennt. Ein Test prüft, dass es die Ziele auf den Seiten gibt.</summary>
-public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inventory, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, VulnFeeds feeds, VulnScans scans,
-    InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout)
+public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inventory, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
+    InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout)
 {
     private static string Minutes(TimeSpan time) => $"{(int)time.TotalMinutes} Minuten";
     private static string Access(string value) => value switch { RemoteRule.Unattended => "Ohne Abfrage", RemoteRule.Ask => "Mit Abfrage", _ => "Aus" };
     private static string Every(int days) => days == 0 ? "Nie" : days == 1 ? "Täglich" : string.Create(CultureInfo.InvariantCulture, $"Alle {days} Tage");
 
-    public IReadOnlyList<SettingEntry> All { get; } = Build(offline, inventory, publicIp, reboots, retention, feeds, scans, interfaces, passwords, chat, remote, rustDesk, rustDeskVersions, rollout);
+    public IReadOnlyList<SettingEntry> All { get; } = Build(offline, inventory, publicIp, reboots, retention, feeds, scans, plans, interfaces, passwords, chat, groups, remote, rustDesk, rustDeskVersions, rollout);
 
-    private static List<SettingEntry> Build(OfflineSettings offline, InventorySettings inventory, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, VulnFeeds feeds, VulnScans scans,
-        InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout)
+    private static List<SettingEntry> Build(OfflineSettings offline, InventorySettings inventory, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
+        InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout)
     {
         var list = new List<SettingEntry>();
         void Page(string title, string path, string permission, params (string Title, string Control, string Words, Func<object?>? Value)[] entries)
@@ -56,9 +56,11 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Speicherplatz", "Speicherplatz", "Datenbank Volume Größe", null),
             ("Schwachstellen-Daten laden", "on", "CVE Sicherheit", () => feeds.Enabled),
             ("Nach neuen CVEs suchen", "hours", "Schwachstellen Sicherheit Intervall", () => VulnFeeds.HoursText(feeds.Hours)),
-            ("Geräte täglich auf Schwachstellen scannen", "daily", "Schwachstellenscan Sicherheit CVE", () => scans.Daily),
+            ("Geräte auf Schwachstellen scannen", "every", "Schwachstellenscan Sicherheit CVE täglich Häufigkeit Intervall Zeitplan Zeitfenster nachts", () => plans.Global.Text),
             ("Programme ohne Installation und Setup-Dateien suchen", "files", "Schwachstellenscan Schwachstellen portable Ordner", () => scans.Files),
             ("Gleichzeitige Scans", "parallel", "Schwachstellenscan Schwachstellen Anzahl", () => scans.Parallel.ToString(CultureInfo.InvariantCulture))]);
+        Page("Schwachstellen", "/security", Permissions.SettingsManage,
+            ("Ordner beim Schwachstellen-Scan ignorieren", "#vorgaben", "Schwachstellenscan ausnehmen Ausnahme Pfad überspringen", null));
         Page("Agent-Oberfläche", "/settings/agent-interface", Permissions.SettingsManage,
             ("Agent-Fenster anzeigen", "enabled", "Symbol Taskleiste Benutzer", () => interfaces.Global.Enabled),
             ("Agent-Fenster auch auf Servern", "servers", "", () => interfaces.Global.Servers),
@@ -67,17 +69,26 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Sichtbare Bereiche im Agent-Fenster", "sections", "Reihenfolge", () => $"{interfaces.Global.Sections.Count} von {Shared.Contracts.InterfaceSections.All.Count}"));
         Page("Admin-Kennwörter", "/settings/admin-passwords", Permissions.SettingsManage,
             ("Admin-Kennwörter verwalten", "enabled", "Passwort Passwörter LAPS lokaler Administrator", () => passwords.Global.Enabled),
-            ("Konto für Admin-Kennwörter", "mode", "Passwort bastion-admin Administrator", () => passwords.Global.Mode == PasswordRule.Existing ? passwords.Global.Account : "Eigenes Konto"),
+            ("Konto für Admin-Kennwörter", "mode", "Passwort bastion-admin Administrator", () => passwords.Global.AccountText),
             ("Admin-Kennwörter regelmäßig wechseln", "days", "Passwort rotieren", () => Every(passwords.Global.Days)),
-            ("Admin-Kennwort nach dem Ansehen wechseln", "hours", "Passwort rotieren", () => passwords.Global.Hours switch { 0 => "Nie", 1 => "Nach 1 Stunde", var h => $"Nach {h} Stunden" }),
+            ("Admin-Kennwort nach dem Ansehen wechseln", "hours", "Passwort rotieren", () => PasswordRule.HoursText(passwords.Global.Hours)),
+            ("Grund beim Ansehen eines Admin-Kennworts", "askReason", "Passwort Begründung", () => passwords.Global.AskReason),
+            ("Admin-Konto bei der Windows-Anmeldung ausblenden", "hide", "Anmeldebildschirm verstecken bastion-admin", () => passwords.Global.Hide),
+            ("Admin-Konto nur bei Bedarf aktiv", "onDemand", "deaktivieren freigeben bastion-admin", () => passwords.Global.OnDemand),
+            ("Admin-Konto ohne Verbindung freigeben", "offlineMinutes", "Notfall offline", () => passwords.Global.OfflineMinutes == 0 ? "Nie" : $"Nach {PasswordRule.MinutesText(passwords.Global.OfflineMinutes)}"),
             ("Länge der Admin-Kennwörter", "length", "Passwort Zeichen", () => $"{passwords.Global.Length} Zeichen"));
+        Page("Lokale Gruppen", "/infrastructure/groups", Permissions.LocalGroupsManage,
+            ("Wer lokaler Administrator oder Benutzer sein darf", "#regeln", "Administratoren Benutzer Gruppe Mitglieder Admin-Rechte entziehen", () => groups.Global.ModeText));
         Page("Chat", "/settings/chat", Permissions.SettingsManage,
             ("Chat verwenden", "enabled", "Nachrichten Benutzer schreiben", () => chat.Global.Enabled),
             ("Benutzer dürfen selbst schreiben", "selfWrite", "Chat Nachrichten", () => chat.Global.SelfWrite),
             ("Chat auf Terminalservern", "terminals", "RDS", () => chat.Global.Terminals),
             ("Name des Technikers im Chat zeigen", "showName", "", () => chat.Global.ShowName),
             ("Name deiner Firma im Chat", "provider", "Support Absender", () => chat.Global.Provider is { Length: > 0 } name ? name : "Support"),
-            ("Automatische Antwort im Chat", "reply", "Text", () => chat.Global.Reply.Length > 0));
+            ("Automatische Antwort im Chat", "reply", "Text Abwesenheit", () => chat.Global.Reply.Length > 0),
+            ("Automatische Antwort im Chat wieder nach", "replyMinutes", "Abwesenheit offene Unterhaltung Minuten", () => ChatRule.ReplyText(chat.Global.ReplyMinutes)),
+            ("Benutzer dürfen im Chat Dateien schicken", "userFiles", "Bilder Anhang Anhänge", () => chat.Global.UserFiles),
+            ("Größte Datei im Chat", "fileMb", "Bilder Anhang Megabyte", () => $"{chat.Global.FileMb} MB"));
         Page("Fernwartung", "/settings/remote", Permissions.SettingsManage,
             ("Zugriff wie bei RustDesk", "sameAsRustDesk", "", () => remote.SameAsRustDesk),
             ("Fernwartung: Zugriff auf Workstations und Macs", "access", "Frage Zustimmung unbeaufsichtigt", () => Access(remote.Global.Access)),

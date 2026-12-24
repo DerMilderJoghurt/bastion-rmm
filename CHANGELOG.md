@@ -3,6 +3,54 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.70.1] - 2026-12-24
+
+Agent-Version: 0.75.0, Bastion Connect: 1.12.0. Beim ersten Start erweitert Bastion die Datenbank. Vieles davon braucht Agent 0.75.0. Regeln für lokale Gruppen sind nach dem Update ausgeschaltet.
+
+### Neu
+- **Chat**: Beide Seiten sehen, wenn die andere gerade schreibt, und können Bilder und Dateien schicken, auch per Einfügen und Ziehen. Größe und ob Benutzer Dateien schicken dürfen, ist einstellbar.
+  - Der Chat hat einen eigenen Eintrag in der Seitenleiste. Das Symbol oben klappt ein kleines Chat-Fenster auf und wieder zu, die Seite dahinter bleibt, wo sie war.
+- **Nachricht an Benutzer** im Aussehen von Bastion Connect, mit Auswahl der Empfänger auf Terminalservern. Du siehst, wer sie gesehen und mit OK bestätigt hat. Eine Antwort kommt als Chat bei dir an.
+- **Admin-Kennwörter**:
+  - Der Name des eigenen Kontos ist wählbar. Ein schon angelegtes Konto benennt Bastion um, außer auf dem Mac.
+  - „Sofort“ wechselt das Kennwort, sobald das Fenster mit dem Kennwort zu ist.
+  - Wer ein Kennwort ansieht, nennt einen Grund, der im Activity Feed steht (abschaltbar).
+  - Das Konto lässt sich bei der Windows-Anmeldung ausblenden und nur bei Bedarf einschalten. Erreicht das Gerät den Server länger nicht, schaltet der Agent das Konto selbst frei (Standard: nach 15 Minuten).
+- **Lokale Gruppen** (Infrastruktur und Gerät → „Benutzer“): festlegen, wer auf Windows-Geräten Administrator oder Benutzer sein darf. Bastion meldet Abweichungen oder gleicht sie an. Vor dem Speichern siehst du, was sich auf welchem Gerät ändert. Den letzten nutzbaren Administrator entfernt Bastion nie. Das neue Recht „Lokale Gruppen festlegen“ ist nach dem Update nur im Vollzugriff enthalten.
+- **Schwachstellen**:
+  - Der Scan zeigt den Fortschritt in Prozent.
+  - Wie oft und in welchem Zeitfenster Bastion scannt, ist ab stündlich einstellbar, für alle oder je Kunde, Standort, Zuweisung und Gerät.
+  - Ordner lassen sich ignorieren, auch mit Platzhaltern wie `C:\Users\*\Downloads`. Funde daraus stehen mit Grund unter „Ausgeblendet“.
+  - Am Gerät gibt es Suche und Filter nach Schweregrad, Update und Art.
+- **Updates, „Weitere Quellen“**: Kästchen zum Auswählen und „Alle installieren“ auf allen Systemen, die Ausgabe erscheint sofort. Ein geöffnetes Programm kann Bastion beenden, aktualisieren und wieder starten.
+- **Geräteliste**: neue Spalte „Updates“ mit Filter, zum Beispiel „mindestens 1“.
+- **Spalten in allen Tabellen**: Das Symbol rechts im Tabellenkopf öffnet „Spalten anpassen“. Dort blendest du Spalten ein und aus und änderst die Reihenfolge, durch Ziehen oder mit den Pfeilen. Die Breite ziehst du am Rand der Spalte, ein Doppelklick passt sie dem Inhalt an. Bastion merkt sich alles je Benutzer. Kleine Tabellen in Fenstern sind ausgenommen.
+- **Installations-Tokens**: „Token anlegen“ legt jetzt nur ein Token an, mit Kunde, Standort, System (auch „Alle“), Gültigkeit, höchster Zahl an Verwendungen und Notiz. Die Liste zeigt, wann und von wem ein Token erstellt wurde.
+- **Verfügbarkeit**: Die Zeitleisten lassen sich mit dem Mausrad zoomen und durch Ziehen verschieben. Ein Klick auf einen Ausfall zeigt die Stelle in der Zeitleiste.
+- **Hardware-Übersicht**: Betriebssystem, Funktionsupdate und Build in eigenen Spalten. Prozessor und Grafikkarte stehen kurz da, der volle Name erscheint beim Überfahren. Die Seriennummer lässt sich kopieren, und die Gerätespalte bleibt beim Blättern zur Seite stehen.
+- **„Benutzerdefiniert“** bei Wartungsdauer, Aufbewahrung, Admin-Kennwörtern, Inventar, Neustart, Nachrichten und CVE-Abruf.
+
+### Geändert
+- **Agent installieren**: Die Skripte prüfen vorab Rechte, System, Server und Token und nennen den Grund, wenn etwas nicht geht. Bei einem Fehler läuft der alte Agent weiter. Ein zweiter Aufruf ändert nichts, deshalb geht die Installation auch per Gruppenrichtlinie.
+- **Hintergrundmodus flüssiger**: Bisher holte der Agent alle Fenster nacheinander, höchstens zwölfmal in der Sekunde. Jetzt zeichnet jedes Fenster für sich, und das vordere hat Vorrang. Unten steht, wie viele Bilder gerade ankommen.
+- **Chat-Nachrichten kommen sofort an**, bisher dauerte es bis zu ein paar Sekunden. Ein Klick auf die Meldung öffnet das normale Agent-Fenster mit allen Bereichen.
+- **Automatische Antwort im Chat** kommt auch in einer offenen Unterhaltung, wenn länger kein Techniker geschrieben hat (Standard: 30 Minuten).
+- **Zeilen aufklappen**: In Listen genügt ein Klick irgendwo auf die Zeile.
+- **Cockpit**: Die Leiste „Updates ausstehend“ ist weg, „Software-Updates ausstehend“ bleibt. Das Logo oben links öffnet das Cockpit.
+
+### Behoben
+- Beim Scrollen im Chat-Fenster scrollte die Seite dahinter mit.
+- Nach dem Anmelden führte „Zurück“ wieder auf die Anmeldeseite.
+- Schwachstellen: Die Updater von Edge und Chrome galten als veralteter Browser, WebView2 stand doppelt da, und dieselbe CVE zählte mehrfach.
+- Ein Filter auf einer ausgeblendeten Spalte war nicht zu erkennen. Der Hinweis über der Tabelle nennt sie jetzt.
+- „Alle auswählen“ bei den Updates markierte nicht immer alle sichtbaren Einträge.
+- Die virtuelle Grafikkarte von QEMU stand nur als Nummer da.
+- Einen Hinweis der Code-Prüfung (CodeQL) nachgebessert.
+
+### Bekannte Grenzen
+- Lokale Gruppen verwaltet Bastion nur unter Windows, nicht auf Domänencontrollern.
+- Fehlt Bastion Connect am Gerät, zeigt das Betriebssystem die Nachricht. Ob sie jemand bestätigt hat, sieht Bastion dann nicht.
+
 ## [0.70.0] - 2026-12-23
 
 Agent-Version: 0.74.0, Bastion Connect: 1.11.0. Beim ersten Start erweitert Bastion die Datenbank. Hintergrundmodus, Admin-Kennwörter und Chat brauchen Agent 0.74.0. Admin-Kennwörter und Chat sind nach dem Update ausgeschaltet.

@@ -211,8 +211,9 @@ internal static partial class MacUpdates
     /// App in Homebrew übernehmen. --adopt lehnt eine ältere Version ab, deshalb ersetzt Homebrew das Programm (--force).
     /// Einstellungen und Daten liegen außerhalb des Programms und bleiben.
     /// </summary>
-    public static async Task<string?> AdoptAsync(string token, OutputLog log)
+    public static async Task<string?> AdoptAsync(string token, OutputLog log, QuitMode quit = QuitMode.Leave)
     {
+        log.Line("Der Katalog von Homebrew wird geprüft …");
         using var http = new PublicFetch();
         List<CatalogApp> all;
         try { all = await CatalogAsync(http); }
@@ -222,8 +223,11 @@ internal static partial class MacUpdates
         if (app is null || Match(app, catalog) is not { Simple: true } entry) return "Diese App ist nicht mehr da oder lässt sich nicht übernehmen.";
         if (!Outdated(app, entry)) return "Diese App ist inzwischen aktuell.";
         if (Path.GetDirectoryName(app.Path) != "/Applications") return $"{app.Name} liegt nicht direkt im Ordner „Programme“. Homebrew würde eine zweite App daneben anlegen.";
-        if (await RunningAsync(app.Path)) return $"{app.Name} ist gerade geöffnet. Bitte erst schließen.";
-        return await UnixPackages.AdoptCaskAsync(token, app.Path, log);
+        log.Line($"{app.Name} {app.Version} wird durch Version {entry.Version} ersetzt.");
+        if (quit == QuitMode.Leave && await RunningAsync(app.Path)) return $"{app.Name} ist gerade geöffnet. Bitte erst schließen oder „Beenden, aktualisieren, starten“ wählen.";
+        return await AppRestart.RunAsync(app.Name, new MacAppControl(app.Path), quit, async () =>
+            // Ein Dienst oder ein anderer Benutzer kann die App noch offen halten.
+            quit != QuitMode.Leave && await RunningAsync(app.Path) ? $"{app.Name} läuft noch im Hintergrund. Es wurde nichts geändert." : await UnixPackages.AdoptCaskAsync(token, app.Path, log), log.Line);
     }
 
     private static async Task<bool> RunningAsync(string bundle)
@@ -254,6 +258,9 @@ internal static partial class MicrosoftAutoUpdate
 
     public static bool Installed => OperatingSystem.IsMacOS() && File.Exists(Tool);
 
+    /// <summary>Wo die App zu einer Kennung liegt; null, wenn es nichts zu schließen gibt.</summary>
+    public static string? BundleOf(string id) => Known.GetValueOrDefault(id).File is { } file ? $"/Applications/{file}.app" : null;
+
     /// <summary>Hat die letzte Abfrage geklappt? Sonst ist über diese Programme nichts bekannt.</summary>
     private static volatile bool _answered;
 
@@ -282,7 +289,8 @@ internal static partial class MicrosoftAutoUpdate
         return Parse(output).Select(u =>
         {
             var (name, app) = Known[u.Id];
-            var info = app is null ? null : PropertyList.ReadFile($"/Applications/{app}.app/Contents/Info.plist");
+            var info = u.Id == "MSau04" ? PropertyList.ReadFile(Tool[..Tool.IndexOf("/MacOS/", StringComparison.Ordinal)] + "/Info.plist")
+                : app is null ? null : PropertyList.ReadFile($"/Applications/{app}.app/Contents/Info.plist");
             // Der Dateiname ist auch der Name in der Software-Liste, darüber findet sie das Update.
             return new AppVersionDto(app ?? name, u.Id, info?.GetValueOrDefault("CFBundleShortVersionString") as string ?? "", u.Version ?? "neuere Version", "mau");
         }).ToList();

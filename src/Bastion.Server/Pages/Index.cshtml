@@ -107,7 +107,7 @@
 
 <section class="card dev-table-card">
     <div class="table-scroll">
-        <table class="devices dev-table" data-filter="own">
+        <table class="devices dev-table" data-cols="own" data-filter="own">
             <thead>
                 <tr data-dev-head>
                     <th class="sel"><input type="checkbox" data-sel-all aria-label="Alle auf dieser Seite markieren" /></th>
@@ -125,24 +125,8 @@
     </div>
 </section>
 <script type="application/json" id="devices-data">@Html.Raw(json)</script>
-<script type="application/json" id="devices-columns">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(new { chosen = Model.Columns, custom = Model.CustomColumns }, System.Text.Json.JsonSerializerOptions.Web))</script>
+<script type="application/json" id="devices-columns">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(new { layout = Model.Columns, custom = Model.CustomColumns }, System.Text.Json.JsonSerializerOptions.Web))</script>
 <script type="application/json" id="devices-views">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Views, System.Text.Json.JsonSerializerOptions.Web))</script>
-
-<dialog class="modal cols-modal" id="dev-columns-dialog" aria-labelledby="dev-columns-title">
-    <div class="modal-body">
-        <div class="modal-head"><h2 id="dev-columns-title">Spalten anpassen</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
-        <p class="fine">Wähle, welche Spalten die Tabelle zeigt und in welcher Reihenfolge, auch eigene Felder. Die Auswahl gilt für dich auf jedem Rechner. Der CSV-Export übernimmt genau diese Spalten.</p>
-        <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-            <input type="search" placeholder="Spalte suchen …" data-cols-search aria-label="Spalte suchen" /></label>
-        <div class="cols-body" data-cols-body></div>
-        <div class="modal-actions cols-actions">
-            <button type="button" class="button ghost" data-cols-default>@Html.Raw(Ico("M3 12a9 9 0 1 0 3-6.7M3 4v5h5")) Standard wiederherstellen</button>
-            <span class="remote-spacer"></span>
-            <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
-            <button type="button" class="button" data-cols-apply>Übernehmen</button>
-        </div>
-    </div>
-</dialog>
 
 <dialog class="modal" id="bulk-maint-dialog" aria-labelledby="bulk-maint-title">
     <form method="dialog" class="modal-body" data-bulk-form="maintenance">

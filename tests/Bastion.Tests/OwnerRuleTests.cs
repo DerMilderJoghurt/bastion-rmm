@@ -1,0 +1,216 @@
+using Bastion.Agent.Actions;
+using Bastion.Server.AdminPasswords;
+using Bastion.Server.Data;
+using Bastion.Server.LocalGroups;
+using Bastion.Shared.Contracts;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Bastion.Tests;
+
+/// <summary>Eigenes Admin-Konto und lokale Gruppen ab 0.70.1: Hier entscheidet sich, wer am Gerät noch Administrator ist.</summary>
+public class OwnerRuleTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 23, 12, 0, 0, TimeSpan.Zero);
+
+    // ---------- Eigenes Konto ----------
+
+    [Theory]
+    [InlineData("it-support", true)]
+    [InlineData("Wartung_2", true)]
+    [InlineData("Administrator", false)]
+    [InlineData("root", false)]
+    [InlineData("2service", false)]
+    [InlineData("mit leer", false)]
+    [InlineData("zu-lang-fuer-windows1", false)]
+    [InlineData("name\n", false)]
+    [InlineData(null, false)]
+    public void Kontoname_geht_auf_allen_Systemen(string? name, bool ok) => Assert.Equal(ok, AdminAccountStates.IsOwnName(name));
+
+    [Fact]
+    public void Eigenes_Konto_wird_nur_sicher_wiedererkannt()
+    {
+        OwnAccount.Local old = new("bastion-admin", "S-1"), other = new("it-support", "S-2");
+        // Über die Kennung, auch wenn es umbenannt wurde.
+        Assert.Equal((old, false), OwnAccount.Pick([old], "it-support", "S-1", null, true));
+        // Der Wunschname gehört schon jemand anderem.
+        Assert.Equal((old, true), OwnAccount.Pick([old, other], "it-support", "S-1", null, true));
+        // Ein fremdes Konto mit dem Wunschnamen übernimmt Bastion nicht, sein eigenes (mit Beschreibung) schon.
+        Assert.Equal(((OwnAccount.Local?)null, true), OwnAccount.Pick([other], "it-support", null, null, true));
+        Assert.Equal((other with { Marked = true }, false), OwnAccount.Pick([other with { Marked = true }], "it-support", null, null, true));
+        // Unter Linux kann eine Benutzernummer neu vergeben sein, und root ist nie das eigene Konto.
+        Assert.Null(OwnAccount.Pick([new("fremd", "1005")], "it-support", "1005", "bastion-admin", false).Mine);
+        Assert.Null(OwnAccount.Pick([new("bastion-admin", "0")], "bastion-admin", null, null, false).Mine);
+    }
+
+    [Fact]
+    public void Konto_oeffnet_nur_auf_Zeit_oder_ohne_Verbindung()
+    {
+        var own = new OwnAccountState("it-support", "S-1", OnDemand: true, OfflineMinutes: 15);
+        Assert.Equal((false, false), AdminAccountKeeper.Decide(own, Now, TimeSpan.FromMinutes(14)));
+        Assert.Equal((true, true), AdminAccountKeeper.Decide(own, Now, TimeSpan.FromMinutes(15)));
+        Assert.Equal((true, false), AdminAccountKeeper.Decide(own with { OpenUntil = Now.AddMinutes(5) }, Now, TimeSpan.Zero));
+        Assert.Equal((false, false), AdminAccountKeeper.Decide(own with { OpenUntil = Now }, Now, TimeSpan.Zero));
+        // Verstellte Uhr: Das Ende liegt Jahre weg.
+        Assert.Equal((false, false), AdminAccountKeeper.Decide(own with { OpenUntil = Now.AddYears(3) }, Now, TimeSpan.Zero));
+        Assert.Equal((false, false), AdminAccountKeeper.Decide(own with { OfflineMinutes = 0 }, Now, TimeSpan.FromDays(9)));
+        Assert.Equal((true, false), AdminAccountKeeper.Decide(new("it-support", "S-1"), Now, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void Sofort_wechselt_wenn_das_Fenster_zu_ist()
+    {
+        var rule = new PasswordRule { Hours = PasswordRule.AtOnce };
+        var current = new AdminPasswordEntity { CreatedUtc = Now.AddDays(-1) };
+        DateTimeOffset? After(AdminAccountEntity a, PasswordRule? r = null) => AdminPasswordService.AfterView(a, r ?? rule, current);
+        Assert.Null(After(new()));
+        Assert.Null(After(new() { ViewedUtc = Now.AddDays(-2) }));
+        Assert.Null(After(new() { ViewedUtc = Now }, new() { Hours = 0 }));
+        Assert.Equal(Now.AddHours(4), After(new() { ViewedUtc = Now }, new() { Hours = 4 }));
+        Assert.Equal(Now.AddMinutes(15), After(new() { ViewedUtc = Now }));
+        Assert.Equal(Now.AddMinutes(2), After(new() { ViewedUtc = Now, HeldUntilUtc = Now.AddMinutes(2) }));
+        Assert.Equal(Now.AddHours(8), After(new() { ViewedUtc = Now, HeldUntilUtc = Now.AddDays(3) }));
+        // Solange das Konto freigegeben ist, gilt auch das Kennwort.
+        Assert.Equal(Now.AddHours(1), After(new() { ViewedUtc = Now, HeldUntilUtc = Now.AddMinutes(2), OpenUntilUtc = Now.AddHours(1) }));
+    }
+
+    [Fact]
+    public void Kennwort_steht_nie_in_einer_Fehlermeldung()
+    {
+        const string password = "Abcd-Efgh-2345-Jkmn";
+        Assert.Equal("Fehler bei •••.", AdminAccountActions.Redact($"Fehler bei {password}.", password, null));
+        Assert.DoesNotContain("Efgh", AdminAccountActions.Redact("Fehler bei Abcd-Ef\r\ngh-2345", password));
+        Assert.Equal("Zugriff verweigert.", AdminAccountActions.Redact("Zugriff verweigert.", password));
+        Assert.Null(AdminAccountActions.Redact(null, password));
+    }
+
+    // ---------- Lokale Gruppen ----------
+
+    private const string Machine = "S-1-5-21-1-2-3-", Domain = "S-1-5-21-7-8-9-";
+    private static readonly GroupMemberDto BuiltIn = new(Machine + "500", @"PC-01\Administrator", "user", GroupSources.Local, false), Erika = new(Machine + "1001", @"PC-01\erika", "user", GroupSources.Local),
+        Mine = new(Machine + "1005", @"PC-01\it-support", "user", GroupSources.Local, false), Admins = new(Domain + "512", @"FIRMA\Domänen-Admins", "group", GroupSources.Domain), Lost = new(Domain + "1200", null, "user", GroupSources.Unknown);
+    private static LocalGroupDto Group(params GroupMemberDto[] members) => new(GroupPolicy.Admins, "Administratoren", members);
+    private static string[] Verdicts(IReadOnlyList<GroupStep> steps) => [.. steps.Select(s => s.Verdict)];
+
+    [Fact]
+    public void Wer_bleibt_und_wer_geht()
+    {
+        var steps = GroupPolicy.Plan(Group(BuiltIn, Erika, Mine, Admins, Lost), [], "it-support", null);
+        Assert.Equal([GroupVerdicts.Protected, GroupVerdicts.Extra, GroupVerdicts.Protected, GroupVerdicts.Protected, GroupVerdicts.Unknown], Verdicts(steps));
+        Assert.Equal([GroupVerdicts.Allowed], Verdicts(GroupPolicy.Plan(Group(Erika), [new(@".\ERIKA")], null, null)));
+        // Ein gleichnamiges Konto der Domäne ist nicht das lokale.
+        Assert.Contains(GroupVerdicts.Missing, Verdicts(GroupPolicy.Plan(Group(BuiltIn, Mine, Erika with { Sid = Domain + "1300", Source = GroupSources.Domain, Name = @"FIRMA\erika" }), [new(@".\erika")], "it-support", null)));
+    }
+
+    [Fact]
+    public void Der_letzte_nutzbare_Administrator_bleibt()
+    {
+        // Der eingebaute Administrator ist abgeschaltet und rettet niemanden.
+        Assert.Equal([GroupVerdicts.Protected, GroupVerdicts.Last], Verdicts(GroupPolicy.Plan(Group(BuiltIn, Erika), [], null, null)));
+        // Ein erlaubtes Konto, das es am Gerät nicht gibt, zählt nicht.
+        Assert.Equal([GroupVerdicts.Last, GroupVerdicts.Absent], Verdicts(GroupPolicy.Plan(Group(Erika), [new(@".\niemand")], null, null, _ => null)));
+        Assert.Equal([GroupVerdicts.Extra, GroupVerdicts.Missing], Verdicts(GroupPolicy.Plan(Group(Erika), [new(@".\it-support")], null, null, _ => Mine with { Enabled = true })));
+    }
+
+    [Fact]
+    public void Jeder_wird_nie_Administrator()
+    {
+        var steps = GroupPolicy.Plan(Group(Admins), [new("Jeder", "S-1-1-0")], null, null, e => new(e.Sid!, "Jeder", "group", GroupSources.System));
+        Assert.Equal(GroupVerdicts.Absent, steps[^1].Verdict);
+    }
+
+    private sealed class Store(params GroupMemberDto[] members) : IGroupStore
+    {
+        public readonly List<GroupMemberDto> Members = [.. members];
+        public readonly List<string> Log = [];
+        public string? AddError;
+        public bool DomainController { get; init; }
+        public IReadOnlyList<LocalGroupDto> Read() => [Group([.. Members])];
+        public GroupMemberDto? Resolve(GroupEntry entry) => new[] { Erika, Mine with { Enabled = true } }.FirstOrDefault(m => GroupPolicy.Matches(entry, m));
+        public string? Change(string group, string sid, bool add)
+        {
+            Log.Add((add ? "+" : "-") + sid);
+            if (add && AddError is not null) return AddError;
+            if (add) Members.Add(new[] { Erika, Mine with { Enabled = true } }.First(m => m.Sid == sid)); else Members.RemoveAll(m => m.Sid == sid);
+            return null;
+        }
+    }
+
+    private static readonly LocalGroupActions Actions = new(null!, NullLogger<LocalGroupActions>.Instance);
+    private static readonly GroupOrder Order = new([new(GroupPolicy.Admins, [new(@".\it-support")])]);
+
+    [Fact]
+    public void Erst_aufnehmen_dann_entfernen()
+    {
+        var store = new Store(BuiltIn, Erika);
+        var reply = Actions.Run(store, Order, true, null);
+        Assert.Equal(["+" + Mine.Sid, "-" + Erika.Sid], store.Log);
+        Assert.Equal(2, reply.Steps!.Count(s => s.Done));
+        Assert.DoesNotContain(reply.Groups![0].Members, m => m.Sid == Erika.Sid);
+    }
+
+    [Fact]
+    public void Schlaegt_das_Aufnehmen_fehl_bleibt_der_letzte_Administrator()
+    {
+        var store = new Store(BuiltIn, Erika) { AddError = "Zugriff verweigert" };
+        var reply = Actions.Run(store, Order, true, null);
+        Assert.Equal(["+" + Mine.Sid], store.Log);
+        Assert.Contains(reply.Steps!, s => s.Verdict == GroupVerdicts.Last && s.Sid == Erika.Sid);
+        Assert.Single(reply.Steps!, s => s.Sid == Mine.Sid && s.Error is not null);
+    }
+
+    [Fact]
+    public void Pruefen_und_Domaenencontroller_aendern_nichts()
+    {
+        var store = new Store(BuiltIn, Erika);
+        Assert.NotEmpty(Actions.Run(store, Order, false, null).Steps!);
+        var dc = new Store(BuiltIn, Erika) { DomainController = true };
+        Assert.Equal(GroupStates.DomainController, Actions.Run(dc, Order, true, null).State);
+        Assert.Empty(store.Log.Concat(dc.Log));
+    }
+
+    [Theory]
+    [InlineData("erika", @".\erika", null)]
+    [InlineData(@"FIRMA\Technik", @"FIRMA\Technik", null)]
+    [InlineData("S-1-5-21-1-2-3-1001", "S-1-5-21-1-2-3-1001", "S-1-5-21-1-2-3-1001")]
+    [InlineData(@"a\b\c", null, null)]
+    [InlineData("a;b", null, null)]
+    [InlineData("a\0", null, null)]
+    [InlineData(" ", null, null)]
+    public void Eintraege_werden_gelesen(string text, string? name, string? sid) => Assert.Equal(name is null ? null : new GroupEntry(name, sid), GroupRule.Read(new(text)));
+
+    [Fact]
+    public void Regel_vergleicht_ihren_Inhalt()
+    {
+        GroupRule Rule() => new GroupRule { Mode = GroupRule.Align, AdminList = [new("erika"), new(@".\ERIKA"), new("max")] }.Clean();
+        Assert.Equal(Rule(), Rule());
+        Assert.Equal(2, Rule().AdminList.Count);
+        Assert.Equal(Rule().Key, Rule().Key);
+        Assert.NotEqual(Rule().Key, (Rule() with { Mode = GroupRule.Report }).Key);
+        Assert.False(new GroupRule { Mode = "quatsch" }.Clean().Enabled);
+        Assert.Equal([GroupPolicy.Admins], Rule().Wishes().Select(w => w.Group));
+    }
+
+    [Fact]
+    public void Geprueft_wird_stuendlich_und_gleich_nach_einer_neuen_Regel()
+    {
+        var rule = new GroupRule { Mode = GroupRule.Report };
+        LocalGroupStateEntity Tried(double hours, string key) => new() { AttemptUtc = Now.AddHours(-hours), RuleKey = key };
+        Assert.True(LocalGroupService.IsDue(null, rule, Now));
+        Assert.True(LocalGroupService.IsDue(Tried(0.1, ""), rule, Now));
+        Assert.False(LocalGroupService.IsDue(Tried(0.9, rule.Key), rule, Now));
+        Assert.True(LocalGroupService.IsDue(Tried(1, rule.Key), rule, Now));
+        Assert.False(LocalGroupService.IsDue(Tried(20, ""), new(), Now));
+    }
+
+    [Fact]
+    public void Abweichung_steht_nur_einmal_im_Verlauf()
+    {
+        GroupStep extra = new(GroupPolicy.Admins, Erika.Sid, Erika.Name!, GroupVerdicts.Extra), kept = extra with { Sid = "x", Verdict = GroupVerdicts.Protected };
+        Assert.Equal(["localgroup.drift"], LocalGroupService.News([], [extra, kept]).Select(n => n.Action));
+        Assert.Empty(LocalGroupService.News([extra], [extra, kept]));
+        Assert.Equal(("localgroup.remove", $"Administratoren: {Erika.Name}", null), LocalGroupService.News([extra], [extra with { Done = true }]).Single());
+        var failed = extra with { Error = "Zugriff verweigert" };
+        Assert.Equal("Zugriff verweigert", LocalGroupService.News([extra], [failed]).Single().Error);
+        Assert.Empty(LocalGroupService.News([failed], [failed]));
+    }
+}

@@ -1,10 +1,12 @@
 @model (string? Note, bool CanEnd)
 <label class="field">Dauer
-    <select name="hours" class="select" data-maint-hours>
+    <select name="hours" class="select" data-maint-hours data-duration="hours" data-min="1" data-max="@Bastion.Server.Customers.Maintenance.MaxHours">
         <option value="1">1 Stunde</option>
+        <option value="2">2 Stunden</option>
         <option value="4">4 Stunden</option>
         <option value="8">8 Stunden</option>
         <option value="24">1 Tag</option>
+        <option value="72">3 Tage</option>
         <option value="168">1 Woche</option>
         <option value="-2">Bis zu einem Zeitpunkt …</option>
         <option value="-1">Bis auf Weiteres</option>

@@ -43,14 +43,14 @@ public sealed class PasswordVault(IConfiguration configuration, ILogger<Password
                     if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
                     using (var file = new FileStream(KeyFile, options)) { file.Write(Encoding.ASCII.GetBytes(Convert.ToBase64String(key))); file.Flush(flushToDisk: true); }
                     _key = key;
-                    logger.LogInformation("Schlüssel für Admin-Kennwörter angelegt: {File}", KeyFile);
+                    logger.LogInformation("Schlüssel für Admin-Kennwörter im Datenverzeichnis unter keys angelegt");
                 }
                 Problem = null;
                 return _key;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException)
             {
-                if (Problem is null) logger.LogError(ex, "Schlüssel für Admin-Kennwörter nicht verfügbar: {File}", KeyFile);
+                if (Problem is null) logger.LogError(ex, "Schlüssel für Admin-Kennwörter im Datenverzeichnis unter keys nicht verfügbar");
                 Problem = $"Der Schlüssel {KeyFile} lässt sich nicht lesen oder anlegen: {ex.Message}";
                 return null;
             }

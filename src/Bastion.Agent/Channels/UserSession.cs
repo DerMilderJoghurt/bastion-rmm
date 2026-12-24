@@ -20,6 +20,8 @@ public abstract class UserSession
 public sealed class WindowsUserSession(uint id) : UserSession
 {
     public uint Id => id;
+    /// <summary>Konsolenprogramme ohne sichtbares Fenster.</summary>
+    public bool Hidden { get; init; }
 
     /// <summary>Wer in der Sitzung angemeldet ist, egal ob am Bildschirm oder per Remotedesktop.</summary>
     public override string? Account { get; } = WindowsSessions.List().Where(s => s.Id == id).Select(s => s.User).FirstOrDefault();
@@ -38,9 +40,9 @@ public sealed class WindowsUserSession(uint id) : UserSession
         try
         {
             if (!CreateEnvironmentBlock(out environment, token, false)) environment = IntPtr.Zero;
-            const int unicodeEnvironment = 0x400;
+            const uint unicodeEnvironment = 0x400, noWindow = 0x08000000;
             var startup = new Native.STARTUPINFO { cb = Marshal.SizeOf<Native.STARTUPINFO>(), lpDesktop = @"winsta0\default" };
-            if (!Native.CreateProcessAsUser(token, tool, $"\"{tool}\" {args}", IntPtr.Zero, IntPtr.Zero, false, unicodeEnvironment, environment, Path.GetDirectoryName(tool), ref startup, out var info))
+            if (!Native.CreateProcessAsUser(token, tool, $"\"{tool}\" {args}", IntPtr.Zero, IntPtr.Zero, false, unicodeEnvironment | (Hidden ? noWindow : 0), environment, Path.GetDirectoryName(tool), ref startup, out var info))
                 throw new System.ComponentModel.Win32Exception();
             Native.CloseHandle(info.hThread);
             try

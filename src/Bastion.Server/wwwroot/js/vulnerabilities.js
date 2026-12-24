@@ -29,6 +29,18 @@
     const heavier = (a, b) => { const x = weight(a), y = weight(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return y[i] - x[i]; return 0; };
     const button = (text, cls, i, click) => { const b = el('button', 'button small ' + cls, i ? icon(i) : null, text); b.type = 'button'; b.addEventListener('click', e => { e.stopPropagation(); click(b); }); return b; };
     const nvd = id => { const a = el('a', 'vuln-cve', id, icon(I.ext)); a.href = 'https://nvd.nist.gov/vuln/detail/' + encodeURIComponent(id); a.target = '_blank'; a.rel = 'noopener noreferrer'; a.addEventListener('click', e => e.stopPropagation()); return a; };
+    /** Balken eines laufenden Scans. Ohne Prozentzahl (ältere Agents) läuft er nur hin und her. */
+    function bar(percent, text, about) {
+        const i = el('i'); if (percent != null) i.style.width = percent + '%';
+        const track = el('span', 'vuln-bar' + (percent == null ? ' open' : ''), i);
+        track.setAttribute('role', 'progressbar'); track.setAttribute('aria-valuemin', 0); track.setAttribute('aria-valuemax', 100); if (percent != null) track.setAttribute('aria-valuenow', percent);
+        return [track, percent != null && el('b', null, (about ? 'etwa ' : '') + percent + ' %'), text && el('span', 'muted', text)].filter(Boolean);
+    }
+    /** Stand in einer Zeile oder Karte der Übersicht. null: Hier läuft und wartet nichts. */
+    function scanState(r) {
+        if (r.progress) { const b = el('span', 'vuln-mini', ...bar(r.progress.percent, r.progress.percent == null ? 'Scan läuft' : '', r.progress.about)); if (r.progress.step) b.dataset.tip = r.progress.step; return b; }
+        return r.requested ? el('span', 'muted fine', r.online ? 'Wartet auf den Scan' : 'Scan vorgemerkt, Gerät ist offline') : null;
+    }
     const link = (href, text) => { const a = el('a', null, text); a.href = href; return a; };
 
     async function get(handler, args = {}) {
@@ -52,6 +64,7 @@
     // ---- Tabelle mit Filter im Spaltenkopf und Blättern ----
     function table(key, heads, items, row, empty) {
         const t = el('table', 'devices live-table'), body = el('tbody'), wrap = el('div', 'table-scroll', t);
+        t.dataset.cols = key;
         t.append(el('thead', null, el('tr', null, ...heads.map(h => { const th = el('th', Middle.has(h) ? 'mid' : null, h); if (!h) th.dataset.filter = 'off'; return th; }))), body);
         const box = el('div', null, wrap);
         const foot = window.bastionPaging.footerAfter(wrap, key, () => render());
@@ -266,6 +279,85 @@
         });
     }
 
+    // ---- Vorgaben: wie oft, wann und welche Ordner nicht ----
+    const parent = path => path.replace(/[\\/][^\\/]*$/, '');
+    async function rulesDialog(level, target = '', path = '') {
+        const { d, content, cancel, ok } = dialog('Häufigkeit und Ordner', 'wide vuln-rules');
+        ok.remove(); cancel.textContent = 'Schließen';
+        let scope;
+        if (own) {
+            scope = el('select', 'select');
+            scope.append(option('device:' + own.id, `Nur dieses Gerät (${own.name})`));
+            if (own.site) scope.append(option('site:' + own.site, `Ganzer Standort ${own.siteName}`), option('customer:' + own.of, `Ganzer Kunde ${own.ofName}`));
+            if (own.everywhere) scope.append(option('all:', 'Alle Kunden'));
+        } else {
+            try { const t = await loadTargets(); scope = targetSelect(t, !customer && t.all ? ['all:', 'Alle Kunden'] : null); if (!customer && t.all && t.rules.length) { const g = el('optgroup'); g.label = 'Zuweisungen'; g.append(...t.rules.map(r => option('rule:' + r.id, r.name))); scope.append(g); } }
+            catch (e) { d.close(); failed(e); return; }
+        }
+        const wanted = level ? `${level}:${target || ''}` : customer ? 'customer:' + customer : '';
+        // Ein Gerät, das in der Auswahl der Übersicht nicht vorkommt, lässt sich trotzdem öffnen.
+        if (wanted && ![...scope.options].some(o => o.value === wanted)) scope.append(option(wanted, 'Diese Ebene'));
+        if (wanted) scope.value = wanted;
+        const box = el('div', 'vuln-rules-box'); content.append(field('Gilt für', scope), box);
+        const at = () => { const [level, target] = scope.value.split(':'); return { level, target: target || null }; };
+        const refresh = () => load(true);
+        async function show() {
+            let r;
+            try { r = await get('Rules', at()); } catch (e) { box.replaceChildren(el('p', 'muted', e.message)); return; }
+            // Wie oft
+            const often = el('select', 'select'), from = el('select', 'select'), to = el('select', 'select'), hint = el('p', 'muted fine vuln-often');
+            if (r.inherited) often.append(option('', `Wie die Ebene darüber (${r.inherited.text}, ${r.inherited.from})`));
+            often.append(...r.choices.map(c => option(c.hours, c.text)));
+            Object.assign(often.dataset, { duration: 'hours', min: 1, max: r.max, value: r.plan ? r.plan.hours : '' });
+            for (let h = 0; h < 24; h++) { from.append(option(h, h + ' Uhr')); to.append(option(h, h + ' Uhr')); }
+            from.value = r.plan?.from ?? 0; to.value = r.plan?.to ?? 0; from.setAttribute('aria-label', 'Von'); to.setAttribute('aria-label', 'Bis');
+            const when = el('select', 'select'); when.append(option('any', 'Jederzeit'), option('window', 'Nur in diesem Zeitfenster')); when.value = from.value === to.value ? 'any' : 'window'; when.setAttribute('aria-label', 'Uhrzeit');
+            const times = el('span', 'scan-window', from, ' bis ', to), windowRow = el('div', 'vuln-when', when, times);
+            const sync = () => {
+                const hours = often.value === '' ? null : Number(often.value);
+                windowRow.hidden = !hours; times.hidden = when.value === 'any';
+                hint.textContent = hours && hours < 3 ? 'Jeder Scan durchsucht alle Laufwerke. So oft hintereinander belastet das ein Gerät spürbar.' : hours && when.value === 'window' ? 'Es gilt die Uhr des Geräts. War es im ganzen Zeitfenster aus, holt es den Scan nach, sobald es sich wieder meldet.' : '';
+            };
+            const savePlan = async () => {
+                sync();
+                if (often.value === 'custom') return;
+                if (when.value === 'window' && from.value === to.value) { from.value = 22; to.value = 6; }
+                try { const x = await post('Plan', { ...at(), hours: often.value === '' ? null : often.value, from: when.value === 'any' ? 0 : from.value, to: when.value === 'any' ? 0 : to.value }); window.bastionToast(x.message, 'ok'); refresh(); } catch (e) { failed(e); }
+            };
+            [often, when, from, to].forEach(c => c.addEventListener('change', savePlan));
+            // Welche Ordner nicht
+            const input = el('input'), mode = el('select', 'select'); input.type = 'text'; input.maxLength = 300; input.value = path; path = ''; input.placeholder = 'C:\\Daten\\Archiv, C:\\Users\\*\\Downloads oder node_modules'; input.setAttribute('aria-label', 'Ordner'); input.spellcheck = false;
+            const modes = [['false', 'Durchsuchen, Funde ausblenden'], ['true', 'Gar nicht durchsuchen']];
+            mode.append(...modes.map(m => option(m[0], m[1]))); mode.setAttribute('aria-label', 'Was damit passiert');
+            const send = async (args, sure = false) => {
+                try {
+                    const x = await post('Folder', { ...at(), ...args, sure });
+                    if (x.warning) { if (await window.bastionConfirm(x.warning, { title: 'Sehr weiter Eintrag', ok: 'Trotzdem eintragen' })) return send(args, true); return false; }
+                    window.bastionToast(x.message, x.ok ? 'ok' : 'warn');
+                    if (x.ok) { await show(); refresh(); }
+                    return x.ok;
+                } catch (e) { failed(e); return false; }
+            };
+            const add = button('Hinzufügen', '', null, () => input.value.trim() ? send({ path: input.value, skip: mode.value }) : input.focus());
+            input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); add.click(); } });
+            const list = table('vuln-folders', ['Ordner', 'Was damit passiert', 'Eingetragen', ''], r.folders, f => {
+                const m = el('select', 'select'); m.append(...modes.map(x => option(x[0], x[1]))); m.value = String(f.skip); m.setAttribute('aria-label', 'Was mit ' + f.path + ' passiert');
+                m.addEventListener('change', () => send({ old: f.path, path: f.path, skip: m.value }));
+                const td = el('td', null, m); td.dataset.filter = modes[f.skip ? 1 : 0][1];
+                return el('tr', null, el('td', 'mono fine vuln-folder', f.path), td, el('td', 'muted fine', [f.by, f.at && date(f.at)].filter(Boolean).join(', ')), el('td', 'right', button('Entfernen', 'ghost', null, () => send({ old: f.path }))));
+            }, 'Auf dieser Ebene ist kein Ordner eingetragen.');
+            box.replaceChildren(el('h3', null, 'Wie oft'), often, windowRow, hint, el('h3', null, 'Ordner ignorieren'),
+                el('p', 'muted fine', 'Unterordner gehören dazu, * steht für einen beliebigen Ordnernamen. Ohne Pfad gilt ein Name überall. Normalerweise wird der Ordner weiter durchsucht, seine Funde stehen dann unter „Ausgeblendet“. „Gar nicht durchsuchen“ macht den Scan schneller, dafür erfährst du von dort nichts mehr. Installierte Programme prüft Bastion in jedem Fall.'),
+                el('div', 'vuln-add', input, mode, add), list.box);
+            if (r.above.length) box.append(el('h3', null, 'Gilt hier außerdem'), table('vuln-folders-above', ['Ordner', 'Was damit passiert', 'Eingetragen bei'], r.above, f => el('tr', null, el('td', 'mono fine vuln-folder', f.path), el('td', null, modes[f.skip ? 1 : 0][1]), el('td', null, f.scope)), '').box);
+            if (r.others.length) box.append(el('h3', null, 'Eigene Vorgaben gibt es bei'), el('div', 'vuln-others', ...r.others.map(o => button(o.name, 'secondary', null, () => { if (![...scope.options].some(x => x.value === o.key)) scope.append(option(o.key, o.name)); scope.value = o.key; show(); }))));
+            sync();
+            if (input.value) input.focus();
+        }
+        scope.addEventListener('change', show);
+        show();
+    }
+
     async function fixDialog(group, name, dev = own) {
         let plan;
         try { plan = await get('Fix', { group, customer: customer || state.customer, tags: dev ? [] : state.tags, device: dev?.id }); } catch (e) { failed(e); return; }
@@ -298,12 +390,13 @@
 
     function hiddenTable(rows, after) {
         return table('vuln-hidden', ['CVE', 'Programm', 'Art', 'Gilt für', 'Begründung', 'Von', 'Am', ''], rows, h => {
-            const back = h.can && button('Wieder mitzählen', 'ghost', null, async b => { b.disabled = true; try { window.bastionToast((await post('Show', { ids: [h.id] })).message, 'ok'); after(); } catch (e) { failed(e); b.disabled = false; } });
-            return el('tr', null, el('td', null, nvd(h.cve)), el('td', null, h.group), el('td', null, el('span', 'badge ' + (h.falsePositive ? 'info' : 'warn'), h.falsePositive ? 'Fehlalarm' : 'Ignoriert')), el('td', null, h.scope), el('td', 'vuln-reason', h.reason), el('td', null, h.by), el('td', 'nowrap', date(h.at)), el('td', 'right', back));
+            const [lv, target] = (h.rule || ':').split(':');
+            const back = h.folder ? h.can && button('Ordner …', 'ghost', null, () => rulesDialog(lv, target)) : h.can && button('Wieder mitzählen', 'ghost', null, async b => { b.disabled = true; try { window.bastionToast((await post('Show', { ids: [h.id] })).message, 'ok'); after(); } catch (e) { failed(e); b.disabled = false; } });
+            return el('tr', null, el('td', null, nvd(h.cve)), el('td', null, h.group, h.device && el('span', 'muted fine vuln-path', h.device), h.path && el('span', 'muted fine vuln-path', h.path)), el('td', null, el('span', 'badge ' + (h.folder ? 'outline' : h.falsePositive ? 'info' : 'warn'), h.folder ? 'Ordner' : h.falsePositive ? 'Fehlalarm' : 'Ignoriert')), el('td', null, h.scope), el('td', 'vuln-reason', h.reason), el('td', null, h.by), el('td', 'nowrap', date(h.at)), el('td', 'right', back));
         }, 'Nichts ausgeblendet.').box;
     }
     async function hiddenDialog() {
-        const { d, content, cancel, ok } = dialog('Ignoriert und Fehlalarme', 'wide vuln-wide');
+        const { d, content, cancel, ok } = dialog('Ausgeblendet', 'wide vuln-wide');
         ok.remove(); cancel.textContent = 'Schließen';
         const show = async () => { try { content.replaceChildren(hiddenTable(await get('Hidden', { customer }), () => { show(); load(); })); } catch (e) { d.close(); failed(e); } };
         show();
@@ -323,10 +416,10 @@
     const again = (ms) => { clearTimeout(timer); timer = setTimeout(() => document.hidden || document.querySelector('dialog[open]') ? again(ms) : load(true), ms); };
 
     const Key = 'bastion.vuln.' + (device ? 'device' : customer ? 'customer' : 'all');
-    const state = { view: '', q: '', customer: '', tags: [], severity: '', kind: '', unfixed: false, sort: 'severity' };
+    const state = { view: '', q: '', customer: '', tags: [], severity: '', kind: '', update: '', unfixed: false, sort: 'severity' };
     try { Object.assign(state, JSON.parse(sessionStorage.getItem(Key) || '{}')); } catch { }
     const from = new URLSearchParams(location.search);
-    if (from.has('q')) Object.assign(state, { q: from.get('q'), customer: '', tags: [], severity: '', kind: '', unfixed: from.get('unfixed') === 'true' }); // aus der Suche: nur diese Lücke, ohne alte Filter
+    if (from.has('q')) Object.assign(state, { q: from.get('q'), customer: '', tags: [], severity: '', kind: '', update: '', unfixed: from.get('unfixed') === 'true' }); // aus der Suche: nur diese Lücke, ohne alte Filter
     const save = () => { try { sessionStorage.setItem(Key, JSON.stringify(state)); } catch { } };
     const views = [...root.querySelectorAll('[data-view]')];
     if (!views.some(v => v.dataset.view === state.view)) state.view = views[0].dataset.view;
@@ -349,18 +442,22 @@
             if (mine !== round) return;
             data = next;
             const busy = notice(data.feeds);
-            $('summary').textContent = `${many(data.total.total, 'Treffer', 'Treffer')} · ${N(data.rows.length)} von ${many(data.devices, 'Gerät', 'Geräten')} betroffen` + (data.feeds.updated ? ` · Datenstand ${stamp(data.feeds.updated)}` : '')
-                + (data.scanning ? ` · ${many(data.scanning, 'Scan läuft', 'Scans laufen')}` : '') + (data.pending ? ` · ${many(data.pending, 'Gerät wartet', 'Geräte warten')} auf Verbindung` : '');
+            $('summary').textContent = `${many(data.total.total, 'verschiedene CVE', 'verschiedene CVEs')}${data.total.findings > data.total.total ? ` (${N(data.total.findings)} Funde)` : ''} · ${N(data.rows.length)} von ${many(data.devices, 'Gerät', 'Geräten')} betroffen` + (data.feeds.updated ? ` · Datenstand ${stamp(data.feeds.updated)}` : '')
+                + (data.scanning - data.running > 0 ? ` · ${many(data.scanning - data.running, 'Gerät wartet', 'Geräte warten')} auf den Scan` : '') + (data.pending ? ` · ${many(data.pending, 'Gerät wartet', 'Geräte warten')} auf Verbindung` : '');
             if ($('stop')) $('stop').hidden = !(data.scanning + data.pending);
+            const sum = data.done + data.scanning;
+            $('progress').hidden = !data.scanning;
+            $('progress').replaceChildren(...(data.scanning ? bar(data.running || data.done ? data.percent : null, sum > 1 ? `${N(data.done)} von ${many(sum, 'Gerät', 'Geräten')} fertig` : data.running ? 'Scan läuft' : 'Scan startet gleich') : []));
+            $('hidden-text').textContent = `Ausgeblendet (${N(data.hidden)})`;
             render();
-            if (busy || data.scanning) again(8000); else clearTimeout(timer);
+            if (busy || data.scanning) again(data.scanning ? 3000 : 8000); else clearTimeout(timer);
         } catch (e) { if (mine === round && !quiet) { $('summary').textContent = e.message; } }
     }
     function tiles() {
         const t = data.total;
         const tile = (mark, n, text, cls) => { const b = el('button', 'stat ' + (cls || ''), mark, el('div', 'stat-value', N(n)), el('small', cls === 'hot' && n ? 'bad' : '', text)); b.type = 'button'; return b; };
         const pick = (b, value) => { b.addEventListener('click', () => { state.severity = state.severity === value ? '' : value; $('severity').value = state.severity; $('severity').dispatchEvent(new Event('change', { bubbles: true })); }); b.setAttribute('aria-pressed', state.severity === value); return b; };
-        $('tiles').replaceChildren(...Levels.slice(0, 4).map(l => pick(tile(badge(l[0]), t[l[1]], 'Treffer'), String(l[0]))), pick(tile(flame(), t.exploited, t.overdue ? `${N(t.overdue)} überfällig` : 'keine überfällig', 'hot'), '9'));
+        $('tiles').replaceChildren(...Levels.slice(0, 4).map(l => pick(tile(badge(l[0]), t[l[1]], t[l[1]] === 1 ? 'CVE' : 'CVEs'), String(l[0]))), pick(tile(flame(), t.exploited, t.overdue ? `${N(t.overdue)} überfällig` : 'keine überfällig', 'hot'), '9'));
     }
     function renderAll() {
         if (!data) return;
@@ -425,7 +522,7 @@
         const t = table('vuln-devices', ['Gerät', ...(customer ? [] : ['Kunde']), 'Standort', 'System', 'CVEs', 'Schweregrade', 'Letzter Scan', 'Status'], sorted(), r => {
             const tr = el('tr'); tr.dataset.href = `/devices/${r.id}?tab=vulnerabilities`;
             tr.append(el('td', 'host', link(tr.dataset.href, r.name)), ...(customer ? [] : [el('td', null, r.customer || 'Nicht zugeordnet')]), el('td', 'muted', r.site || '–'), el('td', null, r.os.replace(/^Microsoft /, '')), el('td', 'mid', N(r.counts.total)), marks(r.counts),
-                el('td', 'nowrap', r.scanned ? stamp(r.scanned) : '–'), el('td', null, el('span', 'status ' + (r.online ? 'online' : 'offline'), r.online ? 'Online' : 'Offline')));
+                el('td', 'nowrap', r.scanned ? stamp(r.scanned) : '–'), el('td', null, el('span', 'status ' + (r.online ? 'online' : 'offline'), r.online ? 'Online' : 'Offline'), scanState(r) || ''));
             return tr;
         }, 'Kein Gerät mit Schwachstellen.');
         return el('section', 'card', el('div', 'card-head', el('h2', null, `Geräte (${N(data.rows.length)})`), sorter([['severity', 'Schweregrad'], ['cves', 'Anzahl CVEs'], ['name', 'Name']], () => t.set(sorted()))), t.box);
@@ -433,6 +530,8 @@
 
     // ---- Kunde: Geräte zum Aufklappen ----
     const openDevices = new Set(), kept = new Map();
+    /** Trifft die Suche den Namen des Geräts, zeigt es alles. Am Gerät selbst sucht sie nur in Programmen. */
+    const matchesDevice = r => !!state.q.trim() && [r.name, r.customer].some(t => t?.toLowerCase().includes(state.q.trim().toLowerCase()));
     const query = () => ({ severity: state.severity, kind: state.kind, unfixed: state.unfixed, q: state.q.trim() });
     function deviceCards() {
         const list = el('div'), box = el('div', null, list), title = el('h2', null, `Geräte (${N(data.rows.length)} betroffen)`);
@@ -456,15 +555,15 @@
         const go = el('a', 'icon-button', icon(I.open)); go.href = name.href; go.dataset.tip = 'Gerät öffnen'; go.setAttribute('aria-label', r.name + ' öffnen'); go.addEventListener('click', e => e.stopPropagation());
         const status = el('span', 'status ' + (r.online ? 'online' : 'offline'), r.online ? 'Online' : 'Offline');
         const info = el('div', null, el('b', null, name), status, el('small', null, [r.site, r.os.replace(/^Microsoft /, '')].filter(Boolean).join(' · ')));
-        const right = c ? [el('span', 'vuln-count', el('b', null, N(c.total)), c.total === 1 ? ' CVE' : ' CVEs'), c.exploited > 0 && flame(c.exploited), worst(c), go, caret]
-            : [el('span', 'muted fine', r.requested ? r.online ? 'Scan läuft oder wartet' : 'Scan vorgemerkt, Gerät ist offline' : r.checked ? 'Keine bekannten Schwachstellen' : 'Noch nicht geprüft'), go];
+        const right = c ? [scanState(r), el('span', 'vuln-count', el('b', null, N(c.total)), c.total === 1 ? ' CVE' : ' CVEs'), c.exploited > 0 && flame(c.exploited), worst(c), go, caret]
+            : [scanState(r) || el('span', 'muted fine', r.checked ? 'Keine bekannten Schwachstellen' : 'Noch nicht geprüft'), go];
         const head = el('header', null, info, el('span', 'remote-spacer'), ...right.filter(Boolean));
         card.append(head);
         kept.set(r.id, { same, card });
         if (!c) return card;
         const dev = { id: r.id, name: r.name, site: r.siteId, siteName: r.site, of: r.customerId, ofName: r.customer, everywhere: data.everywhere };
         folding(card, head, caret, openDevices, r.id, async box => {
-            const d = await get('Device', { id: r.id, ...query() });
+            const d = await get('Device', { id: r.id, ...query(), q: matchesDevice(r) ? '' : state.q.trim() });
             const programs = el('div');
             box.replaceChildren(el('p', 'vuln-device-line muted fine', [d.state?.scannedUtc ? `Zuletzt geprüft: ${stamp(d.state.scannedUtc)}` : d.state?.checkedUtc ? `Verglichen: ${stamp(d.state.checkedUtc)}, noch kein Scan am Gerät` : 'Noch nicht geprüft', many(d.programs.length, 'Programm', 'Programme'), many(c.total, 'CVE', 'CVEs')].join(' · ')), programs);
             const foot = window.bastionPaging.footerAfter(programs, 'vuln-programs', () => draw());
@@ -516,35 +615,59 @@
     const open = new Set();
     async function loadDevice(quiet) {
         try {
-            data = await get('Device', { id: device, unfixed: state.unfixed });
-            const s = data.state, waiting = s?.requestedUtc;
+            const mine = ++round;
+            const next = await get('Device', { id: device, unfixed: state.unfixed, q: state.q.trim(), severity: state.severity, kind: state.kind, update: state.update });
+            if (mine !== round) return;
+            data = next;
+            const s = data.state, waiting = s?.requestedUtc || data.progress;
             const busy = notice(data.feeds, [s?.unsupported, s?.error].filter(Boolean));
-            $('state').textContent = data.running ? `Scan läuft … ${data.files ? N(data.files) + ' Dateien geprüft' : ''}` : waiting ? data.online ? data.busy ? 'Scan wartet, bis ein anderer fertig ist …' : 'Scan startet gleich …' : 'Scan vorgemerkt, startet beim nächsten Verbinden'
+            const p = data.progress;
+            $('progress').hidden = !p;
+            $('progress').replaceChildren(...(p ? bar(p.percent, p.step || 'Scan läuft', p.about) : []));
+            $('state').textContent = p ? 'Scan läuft' : waiting ? data.online ? data.busy ? 'Wartet, bis ein anderer Scan fertig ist' : 'Scan startet gleich' : 'Scan vorgemerkt, startet beim nächsten Verbinden'
                 : s?.scannedUtc ? `Letzter Scan: ${stamp(s.scannedUtc)}` : s?.checkedUtc ? `Verglichen: ${stamp(s.checkedUtc)}, noch kein Scan` : 'Noch nicht geprüft';
-            const scan = $('scan'), stop = $('stop'); if (scan) { scan.hidden = !!waiting; stop.hidden = !waiting; }
+            planLine(waiting);
+            const scan = $('scan'), stop = $('stop'); if (scan) { scan.hidden = !!waiting; stop.hidden = !s?.requestedUtc; }
             views.find(v => v.dataset.view === 'history').textContent = `Verlauf (${N(data.history)})`;
             views.find(v => v.dataset.view === 'hidden').textContent = `Ausgeblendet (${N(data.hidden)})`;
             if (!quiet || state.view === 'now') render();
-            if (waiting && data.online || busy) again(waiting ? 3000 : 8000); else clearTimeout(timer);
+            if (waiting && data.online || busy) again(waiting ? 2000 : 8000); else clearTimeout(timer);
         } catch (e) { if (!quiet) $('state').textContent = e.message; }
     }
+    /** Wann der nächste Scan kommt und was er auslässt. */
+    function planLine(waiting) {
+        const p = data.plan, parts = [];
+        if (!p.hours) parts.push('Kein Scan von selbst');
+        else if (p.next && !waiting) parts.push(new Date(p.next) > new Date() ? `Nächster Scan: ${stamp(p.next)}` : data.online ? 'Nächster Scan: gleich' : 'Nächster Scan: sobald sich das Gerät meldet');
+        parts.push(`${p.text} (${p.from})`);
+        const line = $('plan'); line.hidden = false; line.replaceChildren(parts.join(' · '));
+        const skip = data.skipped || [], rules = data.folders || [];
+        if (skip.length) { const b = el('span', 'vuln-skipped', `${many(skip.length, 'Ordner', 'Ordner')} nicht durchsucht`); b.dataset.tip = skip.slice(0, 15).join('\n') + (skip.length > 15 ? `\nund ${skip.length - 15} weitere` : ''); b.tabIndex = 0; line.append(' · ', b); }
+        const hide = rules.filter(f => !f.skip || !data.skipping);
+        if (hide.length) { const b = el('span', 'vuln-skipped', `Funde aus ${many(hide.length, 'Ordner', 'Ordnern')} ausgeblendet`); b.dataset.tip = hide.slice(0, 15).map(f => f.path).join('\n'); b.tabIndex = 0; line.append(' · ', b); }
+    }
+    const filtered = () => !!(state.q.trim() || state.severity || state.kind || state.update);
+    const deviceSort = { severity: (a, b) => heavier(a.counts, b.counts) || a.name.localeCompare(b.name, 'de'), cves: (a, b) => b.counts.total - a.counts.total || heavier(a.counts, b.counts), name: (a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }) };
     async function renderDevice() {
         if (!data) return;
         const body = $('body');
-        $('line').hidden = state.view !== 'now';
+        $('line').hidden = $('filters').hidden = state.view !== 'now';
         if (state.view === 'hidden') { try { body.replaceChildren(el('section', 'card', hiddenTable(await get('Hidden', { agent: device }), () => load()))); } catch (e) { failed(e); } return; }
         if (state.view === 'history') { try { historyView(await get('History', { id: device })); } catch (e) { failed(e); } return; }
-        const total = { critical: 0, high: 0, medium: 0, low: 0, none: 0, exploited: 0 };
-        for (const p of data.programs) for (const k in total) total[k] += p.counts[k];
-        const sum = data.programs.reduce((n, p) => n + p.counts.total, 0);
         const check = el('input'); check.type = 'checkbox'; check.checked = state.unfixed; check.addEventListener('change', () => { state.unfixed = check.checked; save(); load(); });
-        const kind = el('select', 'select'); kind.append(option('', 'Alle Arten'), option('installed', 'Installiert'), option('portable', 'Ohne Installation'), option('setup', 'Setup-Datei')); kind.value = state.kind; kind.setAttribute('aria-label', 'Art');
-        kind.addEventListener('change', () => { state.kind = kind.value; save(); render(); });
-        $('line').replaceChildren(el('span', null, `${many(data.programs.length, 'Programm', 'Programme')} · ${many(sum, 'CVE', 'CVEs')}`), ...badges(total), el('span', 'remote-spacer'),
-            data.open > 0 || state.unfixed ? el('label', 'check', check, state.unfixed ? 'Auch ohne Korrektur der Distribution' : `Auch ohne Korrektur der Distribution (${N(data.open)})`) : '', kind);
-        const of = p => p.kind === 'portable' || p.kind === 'setup' ? p.kind : 'installed';
-        const list = data.programs.filter(p => !state.kind || of(p) === state.kind);
-        if (!list.length) { body.replaceChildren(el('section', 'card', el('p', 'empty flat', data.programs.length ? 'Nichts passt zum Filter.' : data.state?.checkedUtc ? 'Keine bekannten Schwachstellen gefunden.' : 'Noch keine Ergebnisse. Bastion vergleicht das Gerät, sobald seine Software-Liste und die Daten da sind.'))); return; }
+        const on = filtered(), t = data.total, n = data.shown, of = (a, b) => on ? `${N(a)} von ${N(b)}` : N(b);
+        // Ein Klick auf eine Zahl filtert danach, noch ein Klick hebt es wieder auf.
+        const chip = (value, cls, label, count, all, mark) => { const b = el('button', 'badge sv ' + cls, mark, `${of(count, all)} ${label}`); b.type = 'button'; b.setAttribute('aria-pressed', state.severity === value); b.dataset.tip = state.severity === value ? 'Alle Schweregrade zeigen' : value === '9' ? 'Nur ausgenutzte zeigen' : value === '4' ? 'Nur kritische zeigen' : `Ab „${label}“ zeigen`; b.addEventListener('click', () => { state.severity = state.severity === value ? '' : value; $('severity').value = state.severity; save(); load(); }); return b; };
+        const kids = [el('span', null, `${of(data.programs.length, data.all)} ${data.all === 1 ? 'Programm' : 'Programme'} · ${of(n.total, t.total)} ${t.total === 1 ? 'verschiedene CVE' : 'verschiedene CVEs'}`)];
+        if (t.findings > t.total) { kids[0].dataset.tip = `${of(n.findings, t.findings)} Funde: Dieselbe CVE kann in mehreren Programmen stecken.`; kids[0].tabIndex = 0; }
+        if (t.exploited > 0) kids.push(chip('9', 'x', 'Ausgenutzt', n.exploited, t.exploited, icon(I.flame)));
+        for (const l of Levels) if (t[l[1]] > 0) kids.push(l[0] ? chip(String(l[0]), l[3], l[2], n[l[1]], t[l[1]]) : el('span', 'badge sv ' + l[3], `${of(n.none, t.none)} ${l[2]}`));
+        kids.push(el('span', 'remote-spacer'));
+        if (data.open > 0 || state.unfixed) kids.push(el('label', 'check', check, state.unfixed ? 'Auch ohne Korrektur der Distribution' : `Auch ohne Korrektur der Distribution (${N(data.open)})`));
+        $('line').replaceChildren(...kids);
+        $('reset').hidden = !on;
+        const list = [...data.programs].sort(deviceSort[state.sort] || deviceSort.severity);
+        if (!list.length) { body.replaceChildren(el('section', 'card', el('p', 'empty flat', data.all ? 'Nichts passt zum Filter.' : data.state?.checkedUtc ? 'Keine bekannten Schwachstellen gefunden.' : 'Noch keine Ergebnisse. Bastion vergleicht das Gerät, sobald seine Software-Liste und die Daten da sind.'))); return; }
         body.replaceChildren(...list.map(p => program(p, own)));
     }
     function program(p, dev) {
@@ -557,10 +680,18 @@
         const head = el('header', null, el('div', null, el('b', null, p.name), of && el('span', 'badge outline', of), ' ', (() => { const k = checkOf(p), b = el('span', 'badge ' + k[1], k[0]); b.dataset.tip = k[2]; return b; })(), sub), el('span', 'remote-spacer'), ...badges(p.counts), right, caret);
         c.append(head);
         folding(c, head, caret, open, dev.id + p.kind + p.group + p.version + p.path, async box => {
-            const list = await get('Program', { program: p.id, unfixed: state.unfixed, ...(device ? {} : { severity: state.severity, q: state.q.trim() }) });
-            box.replaceChildren(cves(list, { program: p, group: p.group, label: p.name, device: dev }), el('p', 'vuln-hint muted fine', 'Zeile anklicken, um den Nachweis zu sehen.'));
+            const list = await get('Program', { program: p.id, unfixed: state.unfixed, severity: state.severity, q: state.q.trim() });
+            box.replaceChildren(cves(list, { program: p, group: p.group, label: p.name, device: dev }), el('p', 'vuln-hint muted fine', 'Zeile anklicken, um den Nachweis zu sehen.', ...places(p, dev)));
         });
         return c;
+    }
+    /** Weitere Fundorte und der Weg zum Ignorieren des Ordners. */
+    function places(p, dev) {
+        if (p.kind !== 'portable' && p.kind !== 'setup') return [];
+        const out = [];
+        if (p.places?.length) out.push(el('span', 'vuln-places', `Liegt auch in ${many(p.places.length, 'weiterem Ordner', 'weiteren Ordnern')}:`, ...p.places.slice(0, 20).map(x => el('span', 'vuln-path', x)), p.places.length > 20 && el('span', 'vuln-path', `und ${N(p.places.length - 20)} weitere`)));
+        if (manage && p.path) out.push(el('span', 'vuln-ignore', button('Diesen Ordner ignorieren …', 'secondary', I.eye, () => rulesDialog('device', dev.id, parent(p.path)))));
+        return out;
     }
     function historyView(rows) {
         const t = table('vuln-history', ['Schweregrad', 'Score', 'CVE', 'Programm', 'Version', 'Behoben durch', 'Gefunden am', 'Behoben am'], rows, h => el('tr', null, el('td', null, badge(h.severity)), el('td', 'mid', score(h.score)), el('td', null, nvd(h.id)), el('td', 'sw-name', h.name), el('td', 'mono fine', h.version),
@@ -569,6 +700,11 @@
     }
 
     // ---- Bedienung ----
+    $('rules')?.addEventListener('click', () => rulesDialog(device ? 'device' : null, device));
+    // Aus den Einstellungen: gleich mit dem Fenster öffnen.
+    const jump = () => { if (location.hash === '#vorgaben' && $('rules')) { history.replaceState(null, '', location.pathname + location.search); rulesDialog(); } };
+    window.addEventListener('hashchange', jump);
+    jump();
     $('scan')?.addEventListener('click', async () => { if (!device) scanDialog(); else if (await window.bastionVulnScan('device', device)) load(); });
     $('stop')?.addEventListener('click', async e => {
         const b = e.currentTarget;
@@ -577,9 +713,16 @@
         try { const r = await post('Cancel', device ? { device } : { customer: customer || state.customer || null, tags: state.tags }); window.bastionToast(r.message, r.ok ? 'ok' : 'info'); await load(); } catch (x) { failed(x); }
         b.disabled = false;
     });
+    let typing = 0;
+    if (device) {
+        for (const name of ['q', 'severity', 'update', 'kind', 'sort']) {
+            const c = $(name); c.value = state[name]; if (c.selectedIndex === -1) { c.selectedIndex = 0; state[name] = c.value; }
+            c.addEventListener(name === 'q' ? 'input' : 'change', () => { state[name] = c.value; save(); clearTimeout(typing); if (name === 'sort') render(); else typing = setTimeout(load, name === 'q' ? 300 : 0); });
+        }
+        $('reset').addEventListener('click', () => { Object.assign(state, { q: '', severity: '', kind: '', update: '' }); for (const n of ['q', 'severity', 'kind', 'update']) $(n).value = ''; save(); load(); });
+    }
     if (!device) {
         $('hidden').addEventListener('click', hiddenDialog);
-        let typing = 0;
         const bind = (name, prop, event = 'change') => { const c = $(name); if (!c) return; c[prop === 'unfixed' ? 'checked' : 'value'] = state[prop]; c.addEventListener(event, () => { state[prop] = prop === 'unfixed' ? c.checked : c.value; save(); clearTimeout(typing); typing = setTimeout(load, event === 'input' ? 300 : 0); }); };
         bind('q', 'q', 'input'); bind('customer', 'customer'); bind('severity', 'severity'); bind('kind', 'kind'); bind('unfixed', 'unfixed');
         const tags = $('tags'), title = tags.querySelector('summary'), boxes = [...tags.querySelectorAll('input')];

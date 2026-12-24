@@ -14,7 +14,6 @@
         new { key = "removed", label = "Agent deinstalliert", value = Model.Removed },
         new { key = "never", label = "Nie verbunden", value = Model.NeverSeen },
     });
-    var updates = Model.OsUpdates + Model.AppUpdates;
 }
 
 <div class="page-head">
@@ -31,18 +30,6 @@
 </div>
 
 <div class="notice info cockpit-hint" data-cockpit-hint hidden>Am Griff ziehst du eine Kachel an ihren Platz, mit dem X nimmst du sie heraus. Mit „Kachel hinzufügen“ holst du weitere dazu. Erst „Speichern“ übernimmt die Änderungen, sie gelten nur für dich.</div>
-
-@if (Model.UpdatesKnown)
-{
-    <a class="cockpit-banner" href="/?quick=updates" data-section="updates" hidden="@(!Model.Layout.Sections.Contains("updates"))">
-        <span class="cockpit-banner-icon">@Html.Raw(Ico("M7 18a5 5 0 0 1-.6-10A7 7 0 0 1 19.5 9 4.5 4.5 0 0 1 18 18M12 12v7M9 16l3 3 3-3"))</span>
-        <span>
-            <strong>@updates Update@(updates == 1 ? "" : "s") ausstehend</strong>
-            <span class="muted">@Model.OsUpdates System-Updates · @Model.AppUpdates Anwendungs-Updates · @Model.UpdateDevices @(Model.UpdateDevices == 1 ? "Gerät" : "Geräte") – zum Auswählen klicken</span>
-        </span>
-        @Html.Raw(Ico("M9 6l6 6-6 6"))
-    </a>
-}
 
 @if (Model.SoftwareUpdates is { } soft)
 {
@@ -72,7 +59,7 @@
             <div class="chart-tip" hidden></div>
         </div>
         <div class="chart-foot"><span class="legend-dot series"></span> Online-Geräte je Stunde <span class="spacer"></span><span class="muted" data-avg></span></div>
-        <details class="chart-table"><summary>Als Tabelle</summary><table class="devices"><thead><tr><th>Stunde</th><th>Online</th></tr></thead><tbody>
+        <details class="chart-table"><summary>Als Tabelle</summary><table class="devices" data-cols="off"><thead><tr><th>Stunde</th><th>Online</th></tr></thead><tbody>
             @foreach (var h in Model.Heartbeats)
             {
                 <tr><td>@h.Hour.ToLocalTime().ToString("dd.MM. HH:00")</td><td>@h.Online</td></tr>

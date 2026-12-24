@@ -70,11 +70,13 @@
         <div data-install-only>
         <div class="install-result" data-install-result hidden>
             <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg> Installations-Skript erzeugt <span class="muted fine" data-install-expires></span></h3>
-            <p class="fine">Das Skript lädt den Agent, prüft dessen Prüfsumme, meldet das Gerät mit dem Token an und richtet den Dienst ein.</p>
+            <p class="fine">Das Skript lädt den Agent, prüft dessen Prüfsumme, richtet den Dienst ein und wartet, bis sich das Gerät mit dem Token angemeldet hat. Ist der Agent schon für diesen Server eingerichtet, ändert es nichts. Geht etwas schief, läuft der vorhandene Agent weiter.</p>
             <div class="install-box">
                 <h4>Einzeiler</h4>
                 <p class="fine" data-install-hint></p>
                 <div class="install-field"><span>Befehl</span><code data-install-oneliner></code><button type="button" class="icon-button" data-copy="oneliner" aria-label="Kopieren" data-tip="Kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg></button></div>
+                <label class="check"><input type="checkbox" data-install-quiet /> Für unbeaufsichtigte Läufe, etwa per Gruppenrichtlinie</label>
+                <label class="check"><input type="checkbox" data-install-force /> Vorhandenen Agent neu installieren (Reparatur)</label>
                 <div class="install-field"><span>Skript-Adresse</span><code data-install-url></code><button type="button" class="icon-button" data-copy="url" aria-label="Kopieren" data-tip="Kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg></button></div>
             </div>
             <details class="install-details">

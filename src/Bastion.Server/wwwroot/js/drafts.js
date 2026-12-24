@@ -101,6 +101,7 @@
                 for (const f of fields()) {
                     if (!(f.name in data)) continue;
                     if (f.type === 'checkbox' || f.type === 'radio') f.checked = Array.isArray(data[f.name]) && data[f.name].includes(f.value);
+                    else if (f.bastionSet) f.bastionSet(data[f.name]);
                     else f.value = String(data[f.name]);
                     f.dispatchEvent(new Event('input', { bubbles: true }));
                     f.dispatchEvent(new Event('change', { bubbles: true }));

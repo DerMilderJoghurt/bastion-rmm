@@ -78,6 +78,14 @@ public abstract class ScopedRules<T>(string kind) where T : class, IScopedRule<T
         return true;
     }
 
+    /// <summary>Dieselben Regeln mit einer Änderung, ohne sie zu speichern. Für Vorschauen.</summary>
+    public ScopedRules<T> With(string scope, Guid target, T? rule)
+    {
+        var copy = (ScopedRules<T>)MemberwiseClone();
+        copy._rules = rule is null ? _rules.Remove((scope, target)) : _rules.SetItem((scope, target), rule);
+        return copy;
+    }
+
     /// <summary>Die geltende Regel je Gerät.</summary>
     /// <param name="inherited">Ohne die eigene Regel des Geräts, also was es sonst erben würde.</param>
     public async Task<Dictionary<Guid, ScopedRule<T>>> ResolveAsync(BastionDbContext db, IQueryable<AgentEntity> agents, CancellationToken ct, bool inherited = false)

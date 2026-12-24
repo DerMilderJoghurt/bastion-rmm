@@ -15,9 +15,25 @@
         </nav>
         <span class="remote-spacer"></span>
         <span class="muted fine" data-v-state>Lade …</span>
-        @if (Model.CanManageVulnerabilities) { <button type="button" class="button secondary small" data-v-scan>@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5")) Jetzt scannen</button> <button type="button" class="button secondary small" data-v-stop hidden>@Html.Raw(Ico("M6 6h12v12H6z")) Scan abbrechen</button> }
+        @if (Model.CanManageVulnerabilities) { <button type="button" class="button secondary small" data-v-scan>@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5")) Jetzt scannen</button> <button type="button" class="button secondary small" data-v-stop hidden>@Html.Raw(Ico("M6 6h12v12H6z")) Scan abbrechen</button>
+            <button type="button" class="button ghost small" data-v-rules>@Html.Raw(Ico("M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z")) Häufigkeit und Ordner</button> }
     </div>
+    <div class="vuln-progress" data-v-progress hidden></div>
+    <p class="muted fine vuln-plan" data-v-plan hidden></p>
     <div class="notice info" data-v-notice hidden></div>
+    <section class="card dev-filters" data-v-filters><div class="dev-row">
+        <label class="dev-search">@Html.Raw(Ico("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5"))
+            <input type="search" placeholder="Programm, Hersteller, Pfad oder CVE …" autocomplete="off" spellcheck="false" data-v-q aria-label="Suchen" /></label>
+        <label class="dev-field">Schweregrad
+            <select class="select" data-v-severity><option value="">Alle</option><option value="9">Nur ausgenutzte</option><option value="4">Kritisch</option><option value="3">Ab hoch</option><option value="2">Ab mittel</option><option value="1">Ab niedrig</option></select></label>
+        <label class="dev-field">Update
+            <select class="select" data-v-update><option value="">Alle</option><option value="true">Nur mit Update</option><option value="false">Nur ohne Update</option></select></label>
+        <label class="dev-field">Art
+            <select class="select" data-v-kind><option value="">Alle Arten</option><option value="installed">Installiert</option><option value="portable">Ohne Installation</option><option value="setup">Setup-Datei</option></select></label>
+        <label class="dev-field">Sortieren nach
+            <select class="select" data-v-sort><option value="severity">Schweregrad</option><option value="cves">Anzahl CVEs</option><option value="name">Name</option></select></label>
+        <button type="button" class="button ghost small" data-v-reset hidden>Filter zurücksetzen</button>
+    </div></section>
     <div class="vuln-line" data-v-line hidden></div>
     <div data-v-body></div>
 </div>

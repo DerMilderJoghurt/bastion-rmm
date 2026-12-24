@@ -32,7 +32,7 @@ value() { psql -XtAc "$1"; }
 echo "Baue Agent $version und Server"
 mkdir -p "$work/packages" "$work/new"
 dotnet publish src/Bastion.Agent/Bastion.Agent.csproj -c Release -r linux-x64 -o "$work/new" -v quiet --nologo
-cp packaging/linux/* "$work/new/"
+cp packaging/linux/* packaging/unix/* "$work/new/"
 chmod 0755 "$work/new/bastion-agent" "$work/new"/*.sh
 tar -czf "$work/packages/bastion-agent-linux-x64.tar.gz" -C "$work/new" --owner=0 --group=0 .
 dotnet publish src/Bastion.Server/Bastion.Server.csproj -c Release -o "$work/server" -v quiet --nologo

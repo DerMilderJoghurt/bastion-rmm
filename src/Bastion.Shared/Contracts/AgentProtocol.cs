@@ -132,6 +132,19 @@ public interface IAgentHubServer
 
     /// <summary>Bis hier hat der Benutzer die Nachrichten bekommen bzw. gelesen.</summary>
     Task ChatSeen(string account, long id, bool read);
+
+    /// <summary>Der Benutzer schreibt gerade. Kommt alle paar Sekunden, solange er tippt (ab Agent 0.75.0).</summary>
+    Task ChatTyping(string account);
+
+    /// <summary>Das eigene Admin-Konto wurde am Gerät ein- oder ausgeschaltet, auch nachträglich für die Zeit ohne Verbindung (ab Agent 0.75.0).</summary>
+    Task ReportAdminAccess(AdminAccessDto access);
+
+    /// <summary>Was aus Nachrichten an Benutzer geworden ist (ab Agent 0.75.0).</summary>
+    Task ReportNotices(IReadOnlyList<NoticeStateDto> states);
+
+    /// <summary>Der Benutzer beantwortet eine Nachricht. Sie wird damit zum Anfang seiner Unterhaltung, seine Antwort folgt gleich danach.</summary>
+    /// <returns>false, wenn das nicht geht, etwa weil der Chat inzwischen ausgeschaltet ist.</returns>
+    Task<bool> NoticeReply(Guid notice, string account, string name);
 }
 
 /// <summary>Methoden, die der Server auf dem Agent aufruft (Rückkanal, später z. B. Skripte).</summary>
@@ -175,6 +188,9 @@ public interface IAgentHubClient
 
     /// <summary>In einer Unterhaltung gibt es Neues. Den Inhalt holt der Agent selbst, sobald ihn jemand sehen kann.</summary>
     Task ChatChanged(ChatRoomDto room);
+
+    /// <summary>Welche Techniker gerade schreiben (ab Agent 0.75.0).</summary>
+    Task ChatTyping(ChatTypingDto typing);
 
     /// <summary>Aktion aus dem „…“-Menü ausführen (Neustart, Nachricht, Zeitzone, Wake-on-LAN, Log …).</summary>
     Task<AgentActionResult> RunAction(AgentActionRequest request);

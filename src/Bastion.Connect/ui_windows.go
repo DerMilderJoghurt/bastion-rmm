@@ -330,9 +330,12 @@ func windowProc(hwnd windows.HWND, message uint32, wp, lp uintptr) uintptr {
 		s.up(x, y)
 		return 0
 	case wmKeyDown:
-		if k, ok := map[uintptr]key{0x1b: keyEscape, 0x0d: keyEnter, 0x20: keyEnter, 0x09: keyNext, 0x27: keyNext, 0x28: keyNext, 0x25: keyPrevious, 0x26: keyPrevious}[wp]; ok {
+		if k, ok := map[uintptr]key{0x1b: keyEscape, 0x0d: keyEnter, 0x20: keyEnter, 0x09: keyNext, 0x27: keyNext, 0x28: keyDown, 0x25: keyPrevious, 0x26: keyUp}[wp]; ok {
 			s.key(k)
 		}
+		return 0
+	case wmMouseWheel:
+		s.wheel(float64(int16(wp>>16)) / 120 * 3)
 		return 0
 	case wmTimer:
 		if !s.tick() {

@@ -16,7 +16,8 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
     public const string HttpClientName = "vuln-feeds";
     private const string EnabledKey = "vuln.enabled", HoursKey = "vuln.hours";
     /// <summary>Wie oft Bastion nach neuen Lücken sieht, in Stunden; 0 = nur von Hand.</summary>
-    public static readonly IReadOnlyList<int> Choices = [1, 3, 6, 12, 24, 0];
+    public static readonly IReadOnlyList<int> Choices = [1, 2, 3, 6, 8, 12, 24, 0];
+    public const int MaxHours = 30 * 24;
     public const int DefaultHours = 6;
     /// <summary>So viele Monate zurück merkt sich Bastion die KB-Nummern von Microsoft. Ältere Lücken stehen in den übrigen Quellen.</summary>
     internal const int MicrosoftMonths = 48;
@@ -31,7 +32,7 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
 
     public bool Enabled => _enabled;
     public int Hours => _hours;
-    public static string HoursText(int hours) => hours switch { 0 => "Nur von Hand", 1 => "Jede Stunde", 24 => "Einmal am Tag", _ => $"Alle {hours} Stunden" };
+    public static string HoursText(int hours) => hours switch { 0 => "Nur von Hand", 1 => "Jede Stunde", 24 => "Einmal am Tag", _ when hours % 24 == 0 => $"Alle {hours / 24} Tage", _ => $"Alle {hours} Stunden" };
     /// <summary>Was gerade geladen wird, null = nichts.</summary>
     public string? Running => _running;
     /// <summary>Neue Daten sind da, die Geräte müssen neu verglichen werden.</summary>
@@ -47,7 +48,7 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
     {
         var values = await db.Settings.AsNoTracking().Where(s => s.Key == EnabledKey || s.Key == HoursKey).ToDictionaryAsync(s => s.Key, s => s.Value);
         _enabled = values.GetValueOrDefault(EnabledKey) != "0";
-        _hours = int.TryParse(values.GetValueOrDefault(HoursKey), out var hours) && Choices.Contains(hours) ? hours : DefaultHours;
+        _hours = int.TryParse(values.GetValueOrDefault(HoursKey), out var hours) && hours is >= 0 and <= MaxHours ? hours : DefaultHours;
     }
 
     public async Task SaveAsync(BastionDbContext db, bool on, int hours, CancellationToken ct)

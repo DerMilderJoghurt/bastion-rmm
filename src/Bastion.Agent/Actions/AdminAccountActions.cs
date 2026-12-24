@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -13,9 +12,8 @@ namespace Bastion.Agent.Actions;
 /// Das verwaltete Admin-Konto (ab 0.74.0). „check“ sagt, ob ein Wechsel möglich ist, „set“ setzt genau das Kennwort, das der Server schickt.
 /// Dasselbe Kennwort noch einmal zu setzen schadet nicht, der Server darf einen abgebrochenen Wechsel also wiederholen.
 /// </summary>
-public sealed class AdminAccountActions(IOptions<AgentOptions> options, ILogger<AdminAccountActions> logger)
+public sealed class AdminAccountActions(IOptions<AgentOptions> options, AdminAccountKeeper keeper, TimeProvider time, ILogger<AdminAccountActions> logger)
 {
-    private static readonly SemaphoreSlim Gate = new(1, 1);
     private string StampFile => Path.Combine(options.Value.DataDirectory, "admin-account.json");
     private sealed record Stamp(string Account, string Id);
 
@@ -23,28 +21,103 @@ public sealed class AdminAccountActions(IOptions<AgentOptions> options, ILogger<
     {
         string op = args.GetValueOrDefault("op", ""), account = args.GetValueOrDefault("account", "");
         var own = args.GetValueOrDefault("existing") != "1";
-        if (op is not ("check" or "set")) return new AgentActionResult(false, "Unbekannte Aktion.");
+        if (op is not ("check" or "set" or "rename" or "open")) return new AgentActionResult(false, "Unbekannte Aktion.");
         if (Invalid(account, own, OperatingSystem.IsWindows()) is { } invalid) return Reply(new(AdminAccountStates.Failed, Message: invalid));
-        await Gate.WaitAsync();
+        await keeper.Gate.WaitAsync();
         try
         {
             var state = await CheckAsync(account, own);
-            if (op == "check" || state.State != AdminAccountStates.Ok) return Reply(state);
-            string password = args.GetValueOrDefault("password", ""), id = args.GetValueOrDefault("id", "");
-            if (password.Length is < 12 or > LocalUserActions.MaxPassword || password.Any(c => c is < '!' or > '~') || !Guid.TryParse(id, out _)) return new AgentActionResult(false, "Ungültiges Kennwort.");
-            var (changed, error) = OperatingSystem.IsWindows() ? await WindowsAsync(account, own, password)
-                : OperatingSystem.IsMacOS() ? await MacAsync(account, password, args.GetValueOrDefault("old")) : await LinuxAsync(account, password);
-            if (changed) Save(new(account, id));
-            logger.Log(error is null ? LogLevel.Information : LogLevel.Warning, "Kennwort von {Account}: {Result}", account, error ?? "gewechselt");
-            return Reply(new(error is null ? AdminAccountStates.Ok : AdminAccountStates.Failed, changed, state.LoggedOn, changed ? id : state.Stamp, error));
+            if (state.State != AdminAccountStates.Ok) return Reply(state);
+            return Reply(own ? await OwnAsync(op, account, state, args) : op == "set" ? await SetAsync(account, false, state, args) : state);
         }
-        finally { Gate.Release(); }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or TimeoutException) { return Reply(new(AdminAccountStates.Failed, Message: Redact(ex.Message, args.GetValueOrDefault("password"), args.GetValueOrDefault("old")))); }
+        finally { keeper.Gate.Release(); }
     }
+
+    /// <summary>Das eigene Konto. Unter welchem Namen es gerade läuft, entscheidet die Kennung, nicht der Name.</summary>
+    private async Task<AdminAccountReply> OwnAsync(string op, string wanted, AdminAccountReply state, IReadOnlyDictionary<string, string> args)
+    {
+        var known = keeper.Load();
+        var id = known?.Identity ?? args.GetValueOrDefault("identity");
+        if (string.IsNullOrEmpty(id)) id = null;
+        async Task<(OwnAccount.Local? Mine, bool Foreign)> Find() => OwnAccount.Pick(await OwnAccount.FindAsync([wanted, AdminAccountStates.OwnAccount], id), wanted, id, known?.Account ?? args.GetValueOrDefault("known"), OperatingSystem.IsWindows());
+
+        var (mine, foreign) = await Find();
+        if (mine is null && foreign) return state with { State = AdminAccountStates.Failed, Message = $"Am Gerät gibt es schon ein anderes Konto „{wanted}“. Bastion übernimmt es nicht. Wähle einen anderen Namen für das Admin-Konto." };
+        string? note = null;
+        var actual = mine?.Name ?? wanted;
+        if (mine is not null && !mine.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase))
+        {
+            if (foreign) note = $"Am Gerät gibt es schon ein anderes Konto „{wanted}“. Das Admin-Konto heißt deshalb weiter „{actual}“.";
+            else if (OperatingSystem.IsMacOS()) note = $"{OwnAccount.NoRename} Es heißt weiter „{actual}“.";
+            else if (op == "rename")
+            {
+                if (await OwnAccount.RenameAsync(mine, wanted) is { } problem) note = $"Das Admin-Konto ließ sich nicht umbenennen und heißt weiter „{actual}“: {problem}";
+                else
+                {
+                    logger.LogInformation("Admin-Konto {Old} heißt jetzt {New}", actual, wanted);
+                    if (Load() is { } stamp && stamp.Account.Equals(actual, StringComparison.OrdinalIgnoreCase)) Save(stamp with { Account = wanted });
+                    (mine, actual) = (mine with { Name = wanted }, wanted);
+                    // Der Eintrag zum Ausblenden hängt am Namen.
+                    if (known is not null) { keeper.Save(known = known with { Account = wanted }); await keeper.ApplyAsync(fresh: true); }
+                }
+            }
+            else if (op == "check") return state with { State = AdminAccountStates.Rename, Account = actual, Identity = mine.Id, LoggedOn = OwnAccount.LoggedOn(actual), Stamp = StampOf(actual) };
+        }
+
+        var reply = state with { LoggedOn = OwnAccount.LoggedOn(actual), Stamp = StampOf(actual) };
+        if (op == "set")
+        {
+            reply = await SetAsync(actual, true, reply, args);
+            // Erst jetzt gibt es ein neues Konto und damit seine Kennung.
+            if (mine is null && reply.Changed) mine = (await OwnAccount.FindAsync([actual], null)).FirstOrDefault(l => l.Name.Equals(actual, StringComparison.OrdinalIgnoreCase));
+        }
+        if (mine is not null && args.ContainsKey("offline"))
+        {
+            int Minutes(string key, int max) => int.TryParse(args.GetValueOrDefault(key), out var n) ? Math.Clamp(n, 0, max) : 0;
+            var next = (known ?? new OwnAccountState(actual, mine.Id)) with { Account = actual, Identity = mine.Id, Hide = args.GetValueOrDefault("hide") == "1", OnDemand = args.GetValueOrDefault("demand") == "1", OfflineMinutes = Minutes("offline", 7 * 24 * 60) };
+            // Als Dauer, nicht als Uhrzeit: Die Uhr am Gerät muss nicht stimmen.
+            if (Minutes("open", 24 * 60) is > 0 and var open) next = next with { OpenUntil = time.GetUtcNow().AddMinutes(open) };
+            if (next != known) keeper.Save(next);
+            reply = reply with { Access = await keeper.ApplyAsync(fresh: op == "set") };
+        }
+        return reply with { Account = actual, Identity = mine?.Id, Message = reply.Message ?? note };
+    }
+
+    private async Task<AdminAccountReply> SetAsync(string account, bool own, AdminAccountReply state, IReadOnlyDictionary<string, string> args)
+    {
+        string password = args.GetValueOrDefault("password", ""), id = args.GetValueOrDefault("id", "");
+        if (password.Length is < 12 or > LocalUserActions.MaxPassword || password.Any(c => c is < '!' or > '~') || !Guid.TryParse(id, out _)) return state with { State = AdminAccountStates.Failed, Message = "Ungültiges Kennwort." };
+        var (changed, error) = OperatingSystem.IsWindows() ? await WindowsAsync(account, own, password)
+            : OperatingSystem.IsMacOS() ? await MacAsync(account, password, args.GetValueOrDefault("old")) : await LinuxAsync(account, password);
+        error = Redact(error, password, args.GetValueOrDefault("old"));
+        if (changed) Save(new(account, id));
+        // Der Grund geht nur an Bastion und steht dort am Gerät. Im Log hat nichts zu stehen, was mit einem Kennwort in Berührung kam.
+        if (error is null) logger.LogInformation("Kennwort des Admin-Kontos gewechselt");
+        else logger.LogWarning("Kennwort des Admin-Kontos nicht gewechselt, der Grund steht in Bastion am Gerät");
+        return state with { State = error is null ? AdminAccountStates.Ok : AdminAccountStates.Failed, Changed = changed, Stamp = changed ? id : state.Stamp, Message = error };
+    }
+
+    /// <summary>
+    /// Entfernt Kennwörter aus einer Fehlermeldung. PowerShell zitiert manchmal die Zeile, an der etwas schiefging, und bricht sie dabei um,
+    /// sysadminctl bekommt das vorläufige Kennwort als Parameter.
+    /// </summary>
+    internal static string? Redact(string? text, params string?[] secrets)
+    {
+        if (string.IsNullOrEmpty(text)) return text;
+        foreach (var secret in secrets.Where(s => s is { Length: > 3 }).OrderByDescending(s => s!.Length)) text = text.Replace(secret!, "•••", StringComparison.OrdinalIgnoreCase);
+        // Umgebrochen oder abgeschnitten steht nur ein Stück davon da.
+        const int Part = 6;
+        var plain = string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
+        return secrets.Any(s => s is { Length: >= Part } && Enumerable.Range(0, s.Length - Part + 1).Any(i => plain.Contains(s.Substring(i, Part), StringComparison.OrdinalIgnoreCase))) ? "Das System hat einen Fehler gemeldet. Die Meldung enthielt das Kennwort und wurde deshalb verworfen." : text;
+    }
+
+    private string? StampOf(string account) => Load() is { } stamp && stamp.Account.Equals(account, StringComparison.OrdinalIgnoreCase) ? stamp.Id : null;
 
     private static AgentActionResult Reply(AdminAccountReply reply) => new(true, "", JsonSerializer.Serialize(reply, JsonSerializerOptions.Web));
 
     internal static string? Invalid(string account, bool own, bool windows)
-        => own ? account == AdminAccountStates.OwnAccount ? null : "Unbekanntes Konto."
+        => own ? AdminAccountStates.IsOwnName(account) && (windows || account == account.ToLowerInvariant()) ? null : "Dieser Name geht für das Admin-Konto nicht."
             : !windows ? "Ein vorhandenes Konto geht nur unter Windows."
             : LocalUserActions.IsWindowsName(account) ? null : "Ungültiger Benutzername.";
 
@@ -57,7 +130,7 @@ public sealed class AdminAccountActions(IOptions<AgentOptions> options, ILogger<
             if (LapsActive()) return new(AdminAccountStates.Laps);
             if (!own && await WindowsUseAsync(account) is { } blocked) return blocked;
         }
-        return new(AdminAccountStates.Ok, LoggedOn: LoggedOn(account), Stamp: Load() is { } stamp && stamp.Account.Equals(account, StringComparison.OrdinalIgnoreCase) ? stamp.Id : null);
+        return new(AdminAccountStates.Ok, LoggedOn: OwnAccount.LoggedOn(account), Stamp: StampOf(account));
     }
 
     private Stamp? Load()
@@ -114,7 +187,7 @@ public sealed class AdminAccountActions(IOptions<AgentOptions> options, ILogger<
         $pw = ConvertTo-SecureString $env:BASTION_ARG_PASSWORD -AsPlainText -Force
         $user = Get-LocalUser -Name $name -ErrorAction SilentlyContinue
         if ($user) { Set-LocalUser -Name $name -Password $pw }
-        elseif ($env:BASTION_ARG_OWN -eq '1') { New-LocalUser -Name $name -Password $pw -FullName 'Bastion Admin' -Description 'Von Bastion verwaltet, das Kennwort wechselt von selbst.' | Out-Null }
+        elseif ($env:BASTION_ARG_OWN -eq '1') { New-LocalUser -Name $name -Password $pw -FullName 'Bastion Admin' -Description $env:BASTION_ARG_MARKER | Out-Null }
         else { throw 'Das Konto gibt es nicht.' }
         'set'
         if ($env:BASTION_ARG_OWN -eq '1') {
@@ -129,7 +202,7 @@ public sealed class AdminAccountActions(IOptions<AgentOptions> options, ILogger<
 
     private static async Task<(bool Changed, string? Error)> WindowsAsync(string account, bool own, string password)
     {
-        var r = await PowerShellRunner.RunAsync(WindowsSet, new Dictionary<string, string> { ["name"] = account, ["password"] = password, ["own"] = own ? "1" : "0" }, TimeSpan.FromSeconds(35));
+        var r = await PowerShellRunner.RunAsync(WindowsSet, new Dictionary<string, string> { ["name"] = account, ["password"] = password, ["own"] = own ? "1" : "0", ["marker"] = OwnAccount.Marker }, TimeSpan.FromSeconds(35));
         var error = r.ExitCode == 0 ? null : r.Error.Length > 0 ? r.Error : "Windows hat einen Fehler gemeldet.";
         return (r.Output.Split('\n').Any(l => l.Trim() == "set"), error);
     }
@@ -144,9 +217,9 @@ public sealed class AdminAccountActions(IOptions<AgentOptions> options, ILogger<
         {
             if (entry[2] == "0") return (false, "Das Konto hat die Kennung von root, das fasst Bastion nicht an.");
         }
-        else if (await StepAsync("useradd", ["-m", "-s", "/bin/bash", "-c", "Bastion Admin", "--", account]) is { } create) return (false, create);
-        if (await StepAsync("chpasswd", [], $"{account}:{password}\n") is { } set) return (false, set);
-        return (true, await StepAsync("usermod", ["-aG", group, "--", account]) ?? await StepAsync("chage", ["-M", "-1", "-E", "-1", "--", account]));
+        else if (await OwnAccount.StepAsync("useradd", ["-m", "-s", "/bin/bash", "-c", "Bastion Admin", "--", account]) is { } create) return (false, create);
+        if (await OwnAccount.StepAsync("chpasswd", [], $"{account}:{password}\n") is { } set) return (false, set);
+        return (true, await OwnAccount.StepAsync("usermod", ["-aG", group, "--", account]) ?? await OwnAccount.StepAsync("chage", ["-M", "-1", "-E", "-1", "--", account]));
     }
 
     // ---- Mac ----
@@ -157,62 +230,23 @@ public sealed class AdminAccountActions(IOptions<AgentOptions> options, ILogger<
     private static async Task<(bool, string?)> MacAsync(string account, string password, string? old)
     {
         var path = "/Users/" + account;
-        if (await StepAsync("/usr/bin/dscl", [".", "-read", path, "UniqueID"]) is not null)
+        if (await OwnAccount.StepAsync("/usr/bin/dscl", [".", "-read", path, "UniqueID"]) is not null)
         {
             old = RandomNumberGenerator.GetString("ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789", 32);
-            if (await StepAsync("/usr/sbin/sysadminctl", ["-addUser", account, "-fullName", "Bastion Admin", "-password", old, "-admin"]) is { } create) return (false, create);
+            if (await OwnAccount.StepAsync("/usr/sbin/sysadminctl", ["-addUser", account, "-fullName", "Bastion Admin", "-password", old, "-admin"]) is { } create) return (false, Redact(create, old));
         }
         var error = old is { Length: > 0 } ? await MacPasswordAsync($"passwd {path} {old} {password}\n") : null;
         if (old is not { Length: > 0 } || error is not null) error = await MacPasswordAsync($"passwd {path} {password}\n");
-        return error is not null ? (false, error) : (true, await StepAsync("/usr/sbin/dseditgroup", ["-o", "edit", "-a", account, "-t", "user", "admin"]));
+        return error is not null ? (false, error) : (true, await OwnAccount.StepAsync("/usr/sbin/dseditgroup", ["-o", "edit", "-a", account, "-t", "user", "admin"]));
     }
 
     private static async Task<string?> MacPasswordAsync(string command)
     {
-        var (code, output) = await ExecAsync("/usr/bin/dscl", ["."], command);
+        var (code, output) = await OwnAccount.ExecAsync("/usr/bin/dscl", ["."], command);
         return code == 0 && !output.Contains("Error", StringComparison.OrdinalIgnoreCase) ? null : "macOS hat das Kennwort nicht angenommen: " + MacError(output);
     }
 
     /// <summary>Aus der Ausgabe von dscl nur die Fehler, ohne die Eingabe, in der das Kennwort stehen könnte.</summary>
     internal static string MacError(string output)
         => Regex.Match(output, @"eDS\w+|DS Error: -?\d+") is { Success: true } m ? m.Value : "Verzeichnisdienst meldet einen Fehler";
-
-    // ---- Angemeldet? ----
-    private static bool LoggedOn(string account)
-    {
-        try
-        {
-            if (OperatingSystem.IsWindows())
-                return TerminalSessionActions.Sessions().Any(s => s.User.Split('\\') is var p && p[^1].Equals(account, StringComparison.OrdinalIgnoreCase) && (p.Length == 1 || p[0].Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)));
-            var (code, output) = ExecAsync("who", [], null).GetAwaiter().GetResult();
-            return code == 0 && output.Split('\n').Any(l => l.Split(' ')[0] == account);
-        }
-        catch (InvalidOperationException) { return false; }
-    }
-
-    private static async Task<string?> StepAsync(string file, string[] args, string? input = null)
-    {
-        var (code, output) = await ExecAsync(file, args, input);
-        return code == 0 ? null : $"{Path.GetFileName(file)} meldet Fehler {code}: {output.Trim()}";
-    }
-
-    private static async Task<(int Code, string Output)> ExecAsync(string file, string[] args, string? input)
-    {
-        var psi = new ProcessStartInfo(file) { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, UseShellExecute = false };
-        foreach (var a in args) psi.ArgumentList.Add(a);
-        psi.Environment["LC_ALL"] = "C";
-        try
-        {
-            using var p = VerboseLog.Start(psi)!;
-            var output = p.StandardOutput.ReadToEndAsync();
-            var error = p.StandardError.ReadToEndAsync();
-            if (input is not null) await p.StandardInput.WriteAsync(input);
-            p.StandardInput.Close();
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            try { await p.WaitForExitAsync(timeout.Token); }
-            catch (OperationCanceledException) { p.Kill(entireProcessTree: true); return (-1, "Keine Antwort nach 30 Sekunden."); }
-            return (p.ExitCode, await output + await error);
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException) { return (-1, ex.Message); }
-    }
 }

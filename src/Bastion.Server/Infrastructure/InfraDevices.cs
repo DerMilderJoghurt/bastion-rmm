@@ -94,14 +94,18 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
     {
         var o = Overview(a);
         var v = new Dictionary<string, object>();
-        Put(v, "os", a.OsDescription);
-        Put(v, "osRelease", string.Join(" ", new[] { a.OsDisplayVersion, a.OsBuild ?? a.OsVersion }.Where(x => !string.IsNullOrEmpty(x))));
+        var os = OsParts.Of(a);
+        Put(v, "os", os.Name);
+        Put(v, "osFeature", os.Feature);
+        Put(v, "osBuild", os.Build);
         if (a.TotalMemoryBytes > 0) v["ram"] = a.TotalMemoryBytes;
         if (Json<List<DriveDto>>(a.DrivesJson, JsonSerializerOptions.Default) is { } drives && CockpitMetrics.StorageOf(drives) is > 0 and var storage) v["storage"] = storage;
         Put(v, "cpu", o.Cpu);
         if ((o.PhysicalCores ?? o.LogicalCores) is { } cores) v["cores"] = cores;
         if (o.LogicalCores is { } threads) v["threads"] = threads;
         Put(v, "gpu", o.Gpu);
+        // Einzeln für die Anzeige untereinander, ein Name kann selbst ein Komma enthalten.
+        if (Json<HardwareDto>(a.HardwareJson, JsonSerializerOptions.Web)?.Gpus is { Count: > 1 } cards) v["gpus"] = cards.Select(g => DeviceOverview.GpuName(g.Name)).Distinct().ToList();
         Put(v, "manufacturer", a.Manufacturer);
         Put(v, "model", a.Model);
         Put(v, "serial", a.SerialNumber);

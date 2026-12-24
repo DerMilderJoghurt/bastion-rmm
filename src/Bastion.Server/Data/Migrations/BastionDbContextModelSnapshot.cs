@@ -56,11 +56,27 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("agent_id");
 
+                    b.Property<string>("Access")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasDefaultValue("")
+                        .HasColumnName("access");
+
+                    b.Property<string>("AccessProblem")
+                        .HasColumnType("text")
+                        .HasColumnName("access_problem");
+
                     b.Property<string>("Account")
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("account");
+
+                    b.Property<bool?>("Active")
+                        .HasColumnType("boolean")
+                        .HasColumnName("active");
 
                     b.Property<DateTimeOffset?>("AttemptUtc")
                         .HasColumnType("timestamp with time zone")
@@ -70,9 +86,39 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("checked_utc");
 
+                    b.Property<bool>("Closing")
+                        .HasColumnType("boolean")
+                        .HasColumnName("closing");
+
+                    b.Property<DateTimeOffset?>("HeldUntilUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("held_until_utc");
+
+                    b.Property<bool>("Hidden")
+                        .HasColumnType("boolean")
+                        .HasColumnName("hidden");
+
+                    b.Property<string>("Identity")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("identity");
+
+                    b.Property<string>("KeptFor")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("kept_for");
+
                     b.Property<string>("Message")
                         .HasColumnType("text")
                         .HasColumnName("message");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("text")
+                        .HasColumnName("note");
+
+                    b.Property<DateTimeOffset?>("OpenUntilUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("open_until_utc");
 
                     b.Property<string>("RequestedBy")
                         .HasColumnType("text")
@@ -183,6 +229,48 @@ namespace Bastion.Server.Data.Migrations
                         .HasFilter("state <> 'old' AND removed_utc IS NULL");
 
                     b.ToTable("admin_passwords", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.AdminPasswordViewEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("AtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at_utc");
+
+                    b.Property<string>("By")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("by");
+
+                    b.Property<bool>("Copied")
+                        .HasColumnType("boolean")
+                        .HasColumnName("copied");
+
+                    b.Property<Guid>("PasswordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("password_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("reason");
+
+                    b.HasKey("Id")
+                        .HasName("pk_admin_password_views");
+
+                    b.HasIndex("PasswordId")
+                        .HasDatabaseName("ix_admin_password_views_password_id");
+
+                    b.ToTable("admin_password_views", (string)null);
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.AgentEntity", b =>
@@ -1071,6 +1159,22 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("client_id");
 
+                    b.Property<Guid?>("FileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("file_id");
+
+                    b.Property<string>("FileImage")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("")
+                        .HasColumnName("file_image");
+
+                    b.Property<long>("FileSize")
+                        .HasColumnType("bigint")
+                        .HasColumnName("file_size");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(8)
@@ -1091,6 +1195,11 @@ namespace Bastion.Server.Data.Migrations
 
                     b.HasIndex("AtUtc")
                         .HasDatabaseName("ix_chat_messages_at_utc");
+
+                    b.HasIndex("FileId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_chat_messages_file_id")
+                        .HasFilter("file_id IS NOT NULL");
 
                     b.HasIndex("ChatId", "ClientId")
                         .IsUnique()
@@ -1611,6 +1720,12 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("max_enrollments");
 
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
                     b.Property<string>("Os")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -1650,6 +1765,50 @@ namespace Bastion.Server.Data.Migrations
                         .HasDatabaseName("ix_install_tokens_token_hash");
 
                     b.ToTable("install_tokens", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.LocalGroupStateEntity", b =>
+                {
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<DateTimeOffset?>("AttemptUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("attempt_utc");
+
+                    b.Property<DateTimeOffset?>("CheckedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("checked_utc");
+
+                    b.Property<string>("GroupsJson")
+                        .HasColumnType("text")
+                        .HasColumnName("groups_json");
+
+                    b.Property<string>("Message")
+                        .HasColumnType("text")
+                        .HasColumnName("message");
+
+                    b.Property<string>("RuleKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("rule_key");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.Property<string>("StepsJson")
+                        .HasColumnType("text")
+                        .HasColumnName("steps_json");
+
+                    b.HasKey("AgentId")
+                        .HasName("pk_local_group_states");
+
+                    b.ToTable("local_group_states", (string)null);
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.NetworkDeviceEntity", b =>
@@ -1871,6 +2030,138 @@ namespace Bastion.Server.Data.Migrations
                         .HasDatabaseName("ix_network_device_samples_at_utc");
 
                     b.ToTable("network_device_samples", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.NoticeEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Author")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("author");
+
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<bool>("Reply")
+                        .HasColumnType("boolean")
+                        .HasColumnName("reply");
+
+                    b.Property<DateTimeOffset>("SentUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_utc");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("text");
+
+                    b.Property<int>("Timeout")
+                        .HasColumnType("integer")
+                        .HasColumnName("timeout");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("title");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_notices");
+
+                    b.HasIndex("CustomerId")
+                        .HasDatabaseName("ix_notices_customer_id");
+
+                    b.HasIndex("SentUtc")
+                        .HasDatabaseName("ix_notices_sent_utc");
+
+                    b.ToTable("notices", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.NoticeRecipientEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Account")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("account");
+
+                    b.Property<string>("AccountKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("account_key");
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<DateTimeOffset>("AtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at_utc");
+
+                    b.Property<Guid?>("ChatId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("chat_id");
+
+                    b.Property<string>("Info")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("info");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("NoticeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("notice_id");
+
+                    b.Property<DateTimeOffset?>("ShownUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("shown_utc");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.HasKey("Id")
+                        .HasName("pk_notice_recipients");
+
+                    b.HasIndex("AgentId")
+                        .HasDatabaseName("ix_notice_recipients_agent_id");
+
+                    b.HasIndex("ChatId")
+                        .HasDatabaseName("ix_notice_recipients_chat_id");
+
+                    b.HasIndex("NoticeId", "AgentId", "AccountKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_notice_recipients_notice_id_agent_id_account_key");
+
+                    b.ToTable("notice_recipients", (string)null);
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.PackageMappingEntity", b =>
@@ -2587,6 +2878,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("sysinternals_accepted_utc");
 
+                    b.Property<string>("TableLayoutsJson")
+                        .HasColumnType("text")
+                        .HasColumnName("table_layouts_json");
+
                     b.Property<bool>("TotpEnabled")
                         .HasColumnType("boolean")
                         .HasColumnName("totp_enabled");
@@ -2973,6 +3268,16 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("group_name");
 
+                    b.Property<string>("IgnoredBy")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("ignored_by");
+
+                    b.Property<string>("IgnoredScope")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("ignored_scope");
+
                     b.Property<string>("Key")
                         .IsRequired()
                         .HasColumnType("text")
@@ -3000,6 +3305,10 @@ namespace Bastion.Server.Data.Migrations
                     b.Property<string>("Path")
                         .HasColumnType("text")
                         .HasColumnName("path");
+
+                    b.Property<string>("Places")
+                        .HasColumnType("text")
+                        .HasColumnName("places");
 
                     b.Property<string>("Publisher")
                         .HasColumnType("text")
@@ -3118,6 +3427,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("scanned_utc");
 
+                    b.Property<string>("Skipped")
+                        .HasColumnType("text")
+                        .HasColumnName("skipped");
+
                     b.Property<string>("Unsupported")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
@@ -3160,6 +3473,16 @@ namespace Bastion.Server.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_admin_accounts_agents_agent_id");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.AdminPasswordViewEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.AdminPasswordEntity", null)
+                        .WithMany()
+                        .HasForeignKey("PasswordId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_admin_password_views_admin_passwords_password_id");
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.AgentEntity", b =>
@@ -3312,6 +3635,16 @@ namespace Bastion.Server.Data.Migrations
                     b.Navigation("Site");
                 });
 
+            modelBuilder.Entity("Bastion.Server.Data.LocalGroupStateEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.AgentEntity", null)
+                        .WithOne()
+                        .HasForeignKey("Bastion.Server.Data.LocalGroupStateEntity", "AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_local_group_states_agents_agent_id");
+                });
+
             modelBuilder.Entity("Bastion.Server.Data.NetworkDeviceEntity", b =>
                 {
                     b.HasOne("Bastion.Server.Data.CustomerEntity", "Customer")
@@ -3348,6 +3681,42 @@ namespace Bastion.Server.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_network_device_samples_network_devices_device_id");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.NoticeEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.CustomerEntity", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_notices_customers_customer_id");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.NoticeRecipientEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.AgentEntity", "Agent")
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_notice_recipients_agents_agent_id");
+
+                    b.HasOne("Bastion.Server.Data.ChatEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ChatId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_notice_recipients_chats_chat_id");
+
+                    b.HasOne("Bastion.Server.Data.NoticeEntity", "Notice")
+                        .WithMany()
+                        .HasForeignKey("NoticeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_notice_recipients_notices_notice_id");
+
+                    b.Navigation("Agent");
+
+                    b.Navigation("Notice");
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.PackageTakeoverEntity", b =>

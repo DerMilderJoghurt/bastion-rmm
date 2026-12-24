@@ -121,7 +121,7 @@ internal sealed partial class HiddenDesktop : IBackgroundDesktop
             var minimized = IsIconic(hwnd);
             if (active == IntPtr.Zero && !minimized) active = hwnd;
             list.Add(new BackgroundWindow((ulong)hwnd.ToInt64(), title, ProgramOf(hwnd), hwnd == active, minimized,
-                !minimized && _surfaces.TryGetValue(hwnd, out var surface) && surface.Blank));
+                !minimized && _painters.TryGetValue(hwnd, out var painter) && painter.Blank));
         }
         return list;
     }
@@ -179,7 +179,7 @@ internal sealed partial class HiddenDesktop : IBackgroundDesktop
     }
 
     /// <summary>Hängt ein Programm, bliebe auch dieser Thread stehen. Deshalb vorher fragen, ob es antwortet.</summary>
-    private static bool Responds(IntPtr hwnd, uint milliseconds = 60)
+    internal static bool Responds(IntPtr hwnd, uint milliseconds = 60)
         => !IsHungAppWindow(hwnd) && SendMessageTimeout(hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero, SMTO_ABORTIFHUNG, milliseconds, out _) != IntPtr.Zero;
 
     private static void WithThreadOf(IntPtr hwnd, Action action)
@@ -193,7 +193,7 @@ internal sealed partial class HiddenDesktop : IBackgroundDesktop
     public void Dispose()
     {
         ReleaseHeldKeys();
-        ReleaseSurfaces();
+        ReleasePainters();
         if (_job != IntPtr.Zero) Native.CloseHandle(_job); // beendet alle Programme darauf
         Native.CloseDesktop(_desktop);
     }

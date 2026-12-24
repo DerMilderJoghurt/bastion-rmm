@@ -24,7 +24,7 @@
         <p class="muted fine cf-hint">@hint</p>
         <script type="application/json" data-cf-rows>@Html.Raw(System.Text.Json.JsonSerializer.Serialize(rows, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)).Replace("</", "<\\/"))</script>
         <div class="table-scroll">
-            <table class="devices cf-table">
+            <table class="devices cf-table" data-cols="custom-fields">
                 <thead><tr><th>Feld</th><th>Typ</th><th>Wert</th><th>Geändert</th><th></th></tr></thead>
                 <tbody data-cf-body></tbody>
             </table>

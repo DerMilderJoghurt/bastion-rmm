@@ -14,7 +14,7 @@ namespace Bastion.Agent.Actions;
 public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> logger, ProcessActions processes, UpdateManager updates,
     Bastion.Agent.Channels.OwnComputer ownComputer, Bastion.Agent.Discovery.NetworkScanner scanner, Bastion.Agent.Discovery.NetworkDevices networkDevices,
     FirewallActions firewall, Bastion.Agent.Updates.PackageSetup packages, Bastion.Agent.Network.SpeedTest speedTest,
-    ProgramFinder programFinder, Bastion.Agent.Remote.Background.BackgroundHost background, AdminAccountActions adminAccount)
+    ProgramFinder programFinder, Bastion.Agent.Remote.Background.BackgroundHost background, AdminAccountActions adminAccount, Bastion.Agent.Interface.NoticeBoard notices, LocalGroupActions localGroups)
 {
     public const int MaxMessageChars = 1000;
     public const int MaxDelaySeconds = 24 * 3600;
@@ -31,6 +31,7 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.Restart => await PowerAsync(restart: true, request.Args),
                 AgentActions.Shutdown => await PowerAsync(restart: false, request.Args),
                 AgentActions.Message => await MessageAsync(request.Args),
+                AgentActions.Notice => await notices.AddAsync(Arg(request.Args, "notice")),
                 AgentActions.TimeZone => await TimeZoneAsync(request.Args),
                 AgentActions.WakeOnLan => await WakeOnLanAsync(request.Args),
                 AgentActions.Log => Log(request.Args),
@@ -56,6 +57,7 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.SpeedTest => speedTest.Action(request.Args),
                 AgentActions.VulnScan => programFinder.Action(request.Args),
                 AgentActions.AdminAccount => await adminAccount.RunAsync(request.Args),
+                AgentActions.LocalGroups => await localGroups.RunAsync(request.Args),
                 AgentActions.BackgroundRun => await background.LaunchAsync(request.Args),
                 AgentActions.Roles => await RolesActions.ListAsync(),
                 AgentActions.HyperVList => await HyperVActions.ListAsync(),
@@ -152,15 +154,20 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
         }
         if (OperatingSystem.IsLinux())
         {
-            var psi = Tool("/usr/bin/wall");
-            psi.RedirectStandardInput = true;
-            using var p = VerboseLog.Start(psi) ?? throw new InvalidOperationException("wall ließ sich nicht starten.");
-            await p.StandardInput.WriteAsync($"{title}\n\n{text}\n");
-            p.StandardInput.Close();
-            await p.WaitForExitAsync();
+            await WallAsync(title, text);
             return new AgentActionResult(true, "Nachricht an alle Terminals gesendet.");
         }
         return new AgentActionResult(false, "Benachrichtigungen gibt es auf diesem System noch nicht.");
+    }
+
+    internal static async Task WallAsync(string title, string text)
+    {
+        var psi = Tool("/usr/bin/wall");
+        psi.RedirectStandardInput = true;
+        using var p = VerboseLog.Start(psi) ?? throw new InvalidOperationException("wall ließ sich nicht starten.");
+        await p.StandardInput.WriteAsync($"{title}\n\n{text}\n");
+        p.StandardInput.Close();
+        await p.WaitForExitAsync();
     }
 
     [SupportedOSPlatform("windows")]

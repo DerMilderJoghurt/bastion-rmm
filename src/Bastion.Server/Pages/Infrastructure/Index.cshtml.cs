@@ -20,7 +20,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Infra
     public IReadOnlyList<string> Tags { get; private set; } = [];
     public bool CanSeeUnassigned { get; private set; }
     public List<DeviceViews.View> Views { get; private set; } = [];
-    public List<string>? Columns { get; private set; }
+    public ColumnLayout Columns { get; private set; } = new(Columns: null);
 
     public async Task<IActionResult> OnGetAsync(string? section, CancellationToken ct)
     {
@@ -38,7 +38,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Infra
             .Distinct().Order(StringComparer.OrdinalIgnoreCase).ToList();
         var profile = await db.Users.AsNoTracking().Where(u => u.Id == userAccess.UserId).Select(u => new { u.InfraViewsJson, u.HardwareColumnsJson }).FirstOrDefaultAsync(ct);
         Views = InfraProfile.Of(DeviceViews.Parse(profile?.InfraViewsJson), found.Key);
-        Columns = DeviceViews.ParseColumns(profile?.HardwareColumnsJson);
+        Columns = ColumnLayouts.Hardware(profile?.HardwareColumnsJson);
         return Page();
     }
 
@@ -83,14 +83,41 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Infra
         return new JsonResult(await AdminPasswordViews.ForAsync(db, rules, agent, tracker.IsConnected(id), view, rotate, ct));
     }
 
-    public async Task<IActionResult> OnPostPasswordShowAsync(Guid id, Guid password, bool copy, [FromServices] PasswordVault vault, [FromServices] AuditLog audit, CancellationToken ct)
+    /// <param name="view">Kennung des Fensters. Bei „Sofort“ wechselt das Kennwort, sobald es zu ist.</param>
+    public async Task<IActionResult> OnPostPasswordShowAsync(Guid id, Guid password, bool copy, string? reason, Guid view, [FromServices] PasswordVault vault, [FromServices] PasswordRules rules, [FromServices] AdminPasswordService service,
+        [FromServices] AuditLog audit, CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";
-        var (agent, view, _) = await AdminDeviceAsync(id, ct);
+        var (agent, allowed, _) = await AdminDeviceAsync(id, ct);
         if (agent is null) return NotFound();
-        if (!view) return Forbid();
-        return await AdminPasswordViews.RevealAsync(db, vault, audit, agent, password, copy, User.Identity?.Name ?? "", ct) is { } plain ? new JsonResult(new { ok = true, password = plain })
+        if (!allowed) return Forbid();
+        reason = AdminPasswordViews.CleanReason(reason);
+        if (reason.Length == 0 && (await rules.ForAsync(db, id, ct)).Rule.AskReason) return new JsonResult(new { ok = false, message = AdminPasswordViews.ReasonMissing });
+        await service.HoldAsync(db, id, view, true, ct);
+        return await AdminPasswordViews.RevealAsync(db, vault, audit, agent, password, copy, User.Identity?.Name ?? "", reason, ct) is { } plain ? new JsonResult(new { ok = true, password = plain })
             : new JsonResult(new { ok = false, message = vault.Problem ?? "Das Kennwort lässt sich nicht lesen. Der Schlüssel im Datenverzeichnis ist nicht mehr derselbe." });
+    }
+
+    /// <summary>Das Fenster mit dem Kennwort ist noch offen oder wurde gerade geschlossen.</summary>
+    public async Task<IActionResult> OnPostPasswordHoldAsync(Guid id, Guid view, bool open, [FromServices] AdminPasswordService service, CancellationToken ct)
+    {
+        var (agent, allowed, _) = await AdminDeviceAsync(id, ct);
+        if (agent is null) return NotFound();
+        if (!allowed) return Forbid();
+        await service.HoldAsync(db, id, view, open, ct);
+        return new JsonResult(new { ok = true });
+    }
+
+    /// <summary>Das Admin-Konto für eine Zeit einschalten und einblenden.</summary>
+    public async Task<IActionResult> OnPostPasswordOpenAsync(Guid id, int minutes, string? reason, [FromServices] PasswordRules rules, [FromServices] AdminPasswordService service, [FromServices] AuditLog audit, CancellationToken ct)
+    {
+        var (agent, allowed, _) = await AdminDeviceAsync(id, ct);
+        if (agent is null) return NotFound();
+        if (!allowed) return Forbid();
+        reason = AdminPasswordViews.CleanReason(reason);
+        if (reason.Length == 0 && (await rules.ForAsync(db, id, ct)).Rule.AskReason) return new JsonResult(new { ok = false, message = AdminPasswordViews.ReasonMissing });
+        var (ok, message) = await service.OpenAsync(db, audit, agent, minutes, reason, User.Identity?.Name ?? "", ct);
+        return new JsonResult(new { ok, message });
     }
 
     public async Task<IActionResult> OnPostPasswordRotateAsync(Guid id, [FromServices] AdminPasswordService service, [FromServices] AuditLog audit, CancellationToken ct)

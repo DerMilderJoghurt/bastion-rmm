@@ -31,6 +31,7 @@ type Window struct {
 	pic     Picture
 	scale   float64
 	pressed int
+	grip    float64 // wo der Griff zum Scrollen angefasst ist
 	border  bool
 	corner  bool // unten rechts statt in der Mitte, ohne die Tastatur an sich zu ziehen
 }
@@ -42,6 +43,8 @@ const (
 	keyEnter
 	keyNext
 	keyPrevious
+	keyUp // Pfeiltasten: scrollen, wenn es etwas zu scrollen gibt, sonst wie Tabulator
+	keyDown
 )
 
 func startWindow(first View) *Window {
@@ -54,7 +57,7 @@ func startWindow(first View) *Window {
 func flowWithoutWindow(w *Window, flow func(w *Window)) {
 	w.clicks = make(chan int, 16)
 	for range cap(w.clicks) {
-		w.clicks <- 0
+		w.clicks <- w.view.careful()
 	}
 	flow(w)
 }
@@ -123,10 +126,30 @@ func (w *Window) hover(hit int) {
 	}
 }
 
-func (w *Window) moved(x, y int) { w.hover(w.pic.hit(x, y)) }
+func (w *Window) moved(x, y int) {
+	if w.pressed == hitThumb {
+		if w.pic.Travel > 0 {
+			at := float64(y) / w.scale
+			w.scroll((at - w.grip) / w.pic.Travel * w.pic.Hidden)
+			w.grip = at
+		}
+		return
+	}
+	w.hover(w.pic.hit(x, y))
+}
+
+// scroll schiebt einen langen Text weiter.
+func (w *Window) scroll(by float64) {
+	if at := max(0, min(w.pointer.Scroll+by, w.pic.Hidden)); at != w.pointer.Scroll {
+		w.pointer.Scroll = at
+		w.redraw()
+	}
+}
+
+func (w *Window) wheel(lines float64) { w.scroll(-lines * uiLine) }
 
 func (w *Window) down(x, y int) {
-	w.pressed = w.pic.hit(x, y)
+	w.pressed, w.grip = w.pic.hit(x, y), float64(y)/w.scale
 	w.pointer.Pressed, w.pointer.Keyboard = w.pressed != hitNone, false
 	w.redraw()
 }
@@ -145,6 +168,13 @@ func (w *Window) up(x, y int) {
 
 func (w *Window) key(k key) {
 	n := len(w.pic.Buttons)
+	if k == keyUp || k == keyDown {
+		if w.pic.Hidden > 0 {
+			w.scroll(map[key]float64{keyUp: -uiLine, keyDown: uiLine}[k])
+			return
+		}
+		k = map[key]key{keyUp: keyPrevious, keyDown: keyNext}[k]
+	}
 	switch k {
 	case keyEscape:
 		w.close()

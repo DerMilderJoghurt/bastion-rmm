@@ -52,6 +52,9 @@ public sealed class UserEntity
     /// <summary>Gewählte Spalten der Hardware-Liste (ab 0.56.0), gleiche Form wie <see cref="DeviceColumnsJson"/>.</summary>
     public string? HardwareColumnsJson { get; set; }
 
+    /// <summary>Spalten und Breiten der übrigen Tabellen (ab 0.70.1), siehe TableLayouts; null = alle wie ab Werk.</summary>
+    public string? TableLayoutsJson { get; set; }
+
     /// <summary>Einstellungen der Fernwartung (ab 0.64.0), siehe RemotePrefs; null = noch nie geändert.</summary>
     public string? RemotePrefsJson { get; set; }
 

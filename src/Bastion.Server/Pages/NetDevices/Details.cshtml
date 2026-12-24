@@ -128,7 +128,7 @@
                 <div class="chart-wrap" data-net-chart><svg class="area-chart net-chart" role="img" aria-label="Netzwerkverkehr im gewählten Zeitraum"></svg><div class="chart-tip" hidden></div></div>
                 <p class="empty flat" data-net-empty hidden></p>
                 <div class="chart-foot"><span class="legend-dot net-in"></span> Eingehend <span class="legend-dot net-out"></span> Ausgehend <span class="spacer"></span><span class="muted" data-net-peak></span></div>
-                <details class="chart-table"><summary>Als Tabelle</summary><div class="net-table"><table class="devices"><thead><tr><th>Zeit</th><th>Eingehend</th><th>Ausgehend</th></tr></thead><tbody data-net-rows></tbody></table></div></details>
+                <details class="chart-table"><summary>Als Tabelle</summary><div class="net-table"><table class="devices" data-cols="net-traffic"><thead><tr><th>Zeit</th><th>Eingehend</th><th>Ausgehend</th></tr></thead><tbody data-net-rows></tbody></table></div></details>
             </section>
             <section class="card">
                 <div class="card-head"><h2>Schnittstellen</h2></div>
@@ -136,7 +136,7 @@
                     @if (interfaces.Count == 0) { <p class="empty flat">Noch keine Schnittstellen gelesen.</p> }
                     else
                     {
-                        <div class="table-scroll"><table class="devices net-interfaces">
+                        <div class="table-scroll"><table class="devices net-interfaces" data-cols="net-interfaces">
                             <thead><tr><th>Name</th><th>Status</th><th>Art</th><th>Geschwindigkeit</th><th>Eingehend</th><th>Ausgehend</th><th data-tip="Seit dem letzten Start des Geräts, eingehend und ausgehend">Fehler</th><th>MAC-Adresse</th></tr></thead>
                             <tbody>
                             @foreach (var i in interfaces)
@@ -165,7 +165,7 @@
         {
             <section class="card">
                 <div class="card-head"><h2>WLAN</h2></div>
-                <div data-live="wlans"><div class="table-scroll"><table class="devices">
+                <div data-live="wlans"><div class="table-scroll"><table class="devices" data-cols="net-wlan">
                     <thead><tr><th>Name</th><th>Art</th><th>Frequenz</th><th>Status</th>@if (Can(Tr064Actions.Wlan)) { <th></th> }</tr></thead>
                     <tbody>
                     @foreach (var w in wlans)
@@ -183,7 +183,7 @@
         {
             <section class="card">
                 <div class="card-head"><h2>Steckdosen</h2></div>
-                <div data-live="plugs"><div class="table-scroll"><table class="devices">
+                <div data-live="plugs"><div class="table-scroll"><table class="devices" data-cols="net-smart">
                     <thead><tr><th>Name</th><th>Kennung</th><th>Leistung</th><th>Status</th>@if (Can(Tr064Actions.Plug)) { <th></th> }</tr></thead>
                     <tbody>
                     @foreach (var p in plugs)
@@ -204,7 +204,7 @@
                     @if (forwards.Count == 0) { <p class="empty flat">Der Router meldet keine Portfreigaben.</p> }
                     else
                     {
-                        <div class="table-scroll"><table class="devices">
+                        <div class="table-scroll"><table class="devices" data-cols="net-ports">
                             <thead><tr><th>Bezeichnung</th><th>Port außen</th><th>Ziel</th><th>Status</th>@if (Can(Tr064Actions.ForwardRemove)) { <th></th> }</tr></thead>
                             <tbody>
                             @foreach (var range in PortForwards.Group(forwards))
@@ -225,7 +225,7 @@
             var hostActs = Can(Tr064Actions.Wake) || Can(Tr064Actions.Block);
             <section class="card">
                 <div class="card-head"><h2>Geräte am Router</h2></div>
-                <div data-live="hosts"><div class="table-scroll net-hosts"><table class="devices">
+                <div data-live="hosts"><div class="table-scroll net-hosts"><table class="devices" data-cols="net-hosts">
                     <thead><tr><th>Name</th><th>Adresse</th><th>Verbindung</th><th>Status</th>@if (hostActs) { <th></th> }</tr></thead>
                     <tbody>
                     @foreach (var h in hosts.OrderByDescending(h => h.Active).ThenBy(h => h.Name, StringComparer.OrdinalIgnoreCase))

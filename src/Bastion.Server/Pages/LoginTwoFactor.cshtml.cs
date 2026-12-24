@@ -23,8 +23,9 @@ public sealed class LoginTwoFactorModel(BastionDbContext db, UserService users, 
 
     public async Task<IActionResult> OnGetAsync(string? returnUrl, CancellationToken ct)
     {
+        if (User.Identity?.IsAuthenticated == true) return LocalRedirect(LoginModel.Target(Url, returnUrl));
         var user = await PendingUserAsync(ct);
-        if (user is null) return RedirectToPage("/Login");
+        if (user is null) return RedirectToPage("/Login", new { returnUrl });
         Fill(user, returnUrl);
         return Page();
     }
@@ -92,14 +93,14 @@ public sealed class LoginTwoFactorModel(BastionDbContext db, UserService users, 
         passkey.SignCount = count.Value;
         passkey.LastUsedUtc = DateTimeOffset.UtcNow;
         await CompleteAsync(user, input.ReturnUrl, $"Passkey „{passkey.Name}“", "login", ct);
-        return new JsonResult(new { ok = true, redirect = Url.IsLocalUrl(input.ReturnUrl) ? input.ReturnUrl : "/" });
+        return new JsonResult(new { ok = true, redirect = LoginModel.Target(Url, input.ReturnUrl) });
     }
 
     private async Task<IActionResult> CompleteAsync(UserEntity user, string? returnUrl, string method, string action, CancellationToken ct)
     {
         await users.SignInAsync(HttpContext, user, ct);
         await audit.WriteAsAsync(user.Id, user.Username, action, user, method);
-        return LocalRedirect(Url.IsLocalUrl(returnUrl) ? returnUrl : "/");
+        return LocalRedirect(LoginModel.Target(Url, returnUrl));
     }
 
     private void Fill(UserEntity user, string? returnUrl)
@@ -107,7 +108,7 @@ public sealed class LoginTwoFactorModel(BastionDbContext db, UserService users, 
         HasTotp = user.TotpEnabled;
         HasPasskey = user.Passkeys.Count > 0;
         HasRecovery = user.RecoveryCodeHashes.Length > 0;
-        ReturnUrl = Url.IsLocalUrl(returnUrl) ? returnUrl : "/";
+        ReturnUrl = LoginModel.Target(Url, returnUrl);
     }
 
     /// <summary>Benutzer aus dem Zwischen-Cookie (Passwort war richtig).</summary>

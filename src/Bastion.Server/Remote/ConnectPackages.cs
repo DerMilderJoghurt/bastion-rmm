@@ -104,7 +104,7 @@ public static class ConnectPackages
     /// <param name="curlOptions">Nur bei einem selbstsignierten Zertifikat gefüllt. Invoke-WebRequest kann es nicht prüfen, das curl aus Windows schon.</param>
     public static string Command(string system, string scriptUrl, string curlOptions) => system switch
     {
-        "windows" when curlOptions == "" => Agents.InstallScripts.OneLiner("windows", scriptUrl),
+        "windows" when curlOptions == "" => Agents.InstallScripts.For("windows", scriptUrl).Plain,
         "windows" => $"curl.exe -fsSL {curlOptions}'{scriptUrl}' | Out-String | iex",
         _ => $"curl -fsSL {curlOptions}'{scriptUrl}' | sudo sh",
     };

@@ -27,7 +27,7 @@
     <p class="muted">Wie oft die Agents Hardware, Software, Updates und Zustand von selbst melden. Beim Verbinden, nach einer Suche nach Updates und mit „Jetzt inventarisieren“ kommt das Inventar weiterhin sofort. Bei einem langen Abstand bemerkt Bastion Änderungen am Gerät entsprechend später, und auch neue Agent-Versionen kommen später an.</p>
     <form method="post" asp-page-handler="Inventory" class="limit-form" data-draft="inventar">
         <label class="limit-row"><span><strong>Inventar melden</strong><span class="muted fine">Standard: @InventorySettings.Text(InventorySettings.Default)</span></span>
-            <select name="minutes">@foreach (var m in InventorySettings.Choices) { <option value="@m" selected="@(m == Model.InventoryMinutes)">@InventorySettings.Text(m)</option> }</select></label>
+            <select name="minutes" data-duration="minutes" data-min="@InventorySettings.Min" data-max="@InventorySettings.Max" data-value="@Model.InventoryMinutes">@foreach (var m in InventorySettings.Choices) { <option value="@m" selected="@(m == Model.InventoryMinutes)">@InventorySettings.Text(m)</option> }</select></label>
         @if (Model.OldAgents > 0) { <p class="muted fine">@(Model.OldAgents == 1 ? "1 Gerät hat" : $"{Model.OldAgents} Geräte haben") noch einen Agent vor @AgentFeatures.InventoryIntervalMinVersion und @(Model.OldAgents == 1 ? "bleibt" : "bleiben") bis zu dessen Update bei einer Stunde.</p> }
         <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
     </form>

@@ -11,9 +11,16 @@ public sealed class OutputLog(int max = 24_000)
 {
     private readonly StringBuilder _text = new();
     private bool _return;
+    /// <summary>Bekommt jedes neue Stück Ausgabe, um den laufenden Schritt daraus abzulesen.</summary>
+    public Action<string>? Watch { get; set; }
 
     public void Clear() { lock (_text) { _text.Clear(); _return = false; } }
     public void Add(string text)
+    {
+        Append(text);
+        Watch?.Invoke(text);
+    }
+    private void Append(string text)
     {
         lock (_text)
         {
@@ -35,7 +42,9 @@ public sealed class OutputLog(int max = 24_000)
     /// <summary>Hängt eine eigene Zeile an, auch wenn die Ausgabe davor nicht mit einem Zeilenende aufhört.</summary>
     public void Line(string line)
     {
-        lock (_text) Add((_text.Length > 0 && _text[^1] != '\n' ? "\n" : "") + line + "\n");
+        lock (_text) Append((_text.Length > 0 && _text[^1] != '\n' ? "\n" : "") + line + "\n");
+        // Außerhalb der Sperre: Wer mitliest, nimmt eigene Sperren.
+        Watch?.Invoke("\n" + line + "\n");
     }
     public override string ToString()
     {

@@ -1,4 +1,4 @@
-// Bastion RMM – Tabelle der Installations-Tokens: Suche, Sortieren, Seiten.
+// Bastion RMM – Tabelle der Installations-Tokens: Suche, Sortieren, Seiten, neues Token.
 (() => {
     'use strict';
     const root = document.querySelector('[data-token-table]');
@@ -10,7 +10,7 @@
     const val = (tr, key) => key === 'uses' ? Number(tr.dataset.uses) : tr.dataset[key] || '';
     function visible() {
         const q = $('[data-tok-search]').value.trim().toLowerCase();
-        return all.filter(tr => (!q || ['prefix', 'customer', 'site', 'os', 'status', 'by'].some(k => val(tr, k).toLowerCase().includes(q))));
+        return all.filter(tr => (!q || ['prefix', 'customer', 'site', 'os', 'status', 'by', 'note'].some(k => val(tr, k).toLowerCase().includes(q))));
     }
     const cf = window.bastionFilter.attach(root.querySelector('table'), { items: visible, change: () => { page = 1; render(); } });
     function render() {
@@ -33,7 +33,7 @@
         return pages;
     }
     root.querySelectorAll('th[data-sort]').forEach(th => th.addEventListener('click', () => {
-        sort = sort.key === th.dataset.sort ? { key: sort.key, dir: -sort.dir } : { key: th.dataset.sort, dir: th.dataset.sort === 'expires' || th.dataset.sort === 'uses' ? -1 : 1 };
+        sort = sort.key === th.dataset.sort ? { key: sort.key, dir: -sort.dir } : { key: th.dataset.sort, dir: ['created', 'expires', 'uses'].includes(th.dataset.sort) ? -1 : 1 };
         render();
     }));
     $('[data-tok-search]').addEventListener('input', () => { page = 1; render(); });
@@ -84,4 +84,81 @@
     });
     render();
     syncSel();
+
+    // ---- Neues Token (ab 0.70.1): legt nur das Token an, ohne Installations-Skript ----
+    const dialog = document.querySelector('[data-token-dialog]'), form = dialog.querySelector('form'), d = s => dialog.querySelector(s);
+    const f = form.elements, error = d('[data-token-error]'), save = d('[data-token-save]');
+    let customers = null, created = false;
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const option = (text, value) => { const o = el('option', '', text); o.value = value; return o; };
+    const combos = [f.customer, f.site, f.os].map(s => window.bastionCombo(s, { placeholder: true }));
+    const showError = text => { error.textContent = text; error.hidden = !text; };
+    function check() {
+        combos.forEach(c => c.sync());
+        save.disabled = !f.site.value || f.days.value === '' || !f.days.checkValidity() || !f.uses.checkValidity();
+    }
+    function fillSites() {
+        const c = customers?.find(x => x.id === f.customer.value);
+        f.site.replaceChildren(option(c ? 'Standort wählen …' : 'Erst einen Kunden wählen', ''), ...(c?.sites ?? []).map(s => option(s.name, s.id)));
+        f.site.disabled = !c;
+        if (c?.sites.length === 1) f.site.value = c.sites[0].id;
+        check();
+    }
+    const close = () => dialog.close();
+    // Nach dem Anlegen gehört das Token in die Liste.
+    dialog.addEventListener('close', () => { if (created) location.reload(); });
+    // Ist das Token zu sehen, schließt ein Klick daneben nicht, es wäre sonst weg.
+    dialog.addEventListener('click', e => { if (e.target === dialog && !created) close(); });
+    dialog.querySelectorAll('[data-token-close]').forEach(b => b.addEventListener('click', close));
+    form.addEventListener('input', check);
+    f.customer.addEventListener('change', fillSites);
+    f.site.addEventListener('change', check);
+    document.querySelector('[data-new-token]').addEventListener('click', async () => {
+        showError('');
+        dialog.showModal();
+        if (customers) return;
+        try {
+            const res = await fetch('/install?handler=Options', { headers: { Accept: 'application/json' } });
+            if (!res.ok) throw new Error(res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}`);
+            customers = (await res.json()).customers;
+            f.customer.replaceChildren(option(customers.length ? 'Kunde wählen …' : 'Noch keine Kunden mit Standort angelegt', ''), ...customers.map(c => option(c.name, c.id)));
+            if (customers.length === 1) f.customer.value = customers[0].id;
+            fillSites();
+        } catch (err) { showError(err.message); }
+    });
+    form.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (save.disabled || created) return;
+        save.disabled = true; showError('');
+        try {
+            const res = await fetch('?handler=Create', {
+                method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: f.__RequestVerificationToken.value },
+                body: new URLSearchParams({ os: f.os.value, site: f.site.value, days: f.days.value, uses: f.uses.value, note: f.note.value }),
+            });
+            if (!res.ok) throw new Error(res.status === 403 ? 'Keine Berechtigung für diesen Kunden.' : res.status === 404 ? 'Den Standort gibt es nicht mehr.' : `Fehler ${res.status}`);
+            show(await res.json());
+        } catch (err) { showError(err.message); save.disabled = false; }
+    });
+    function show(r) {
+        created = true;
+        d('[data-token-fields]').hidden = true; save.hidden = true;
+        d('[data-token-cancel]').textContent = 'Fertig';
+        d('[data-new-value]').textContent = r.token;
+        d('[data-new-server]').textContent = r.server;
+        d('[data-new-expires]').textContent = r.expires ? `· gültig bis ${new Date(r.expires).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}` : '· unbegrenzt gültig';
+        d('[data-new-commands]').replaceChildren(...r.commands.map(c => {
+            const row = d('[data-new-server]').parentElement.cloneNode(true);
+            row.querySelector('span').textContent = c.name;
+            const code = row.querySelector('code');
+            delete code.dataset.newServer; code.textContent = c.command;
+            return row;
+        }));
+        d('[data-token-result]').hidden = false;
+    }
+    dialog.addEventListener('click', async e => {
+        const b = e.target.closest('[data-new-copy]');
+        if (!b) return;
+        try { await navigator.clipboard.writeText(b.parentElement.querySelector('code').textContent); b.classList.add('copied'); setTimeout(() => b.classList.remove('copied'), 1200); }
+        catch { showError('Kopieren ging nicht. Bitte den Text markieren und mit Strg+C kopieren.'); }
+    });
 })();

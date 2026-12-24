@@ -46,7 +46,7 @@ public sealed partial class IndexModel(
         Guid Id, string Name, IReadOnlyList<string> Tags, string? Customer, Guid? CustomerId, string? Site, Guid? SiteId,
         string? User, string? Class, bool Online, bool Maintenance, bool Removing, string Os, string? Ip, string? PublicIp,
         string Agent, bool Outdated, int Problems, DateTimeOffset? Seen, int? Updates = null,
-        string Platform = "", IReadOnlyList<string>? Acts = null, IReadOnlyDictionary<string, string>? X = null, DeviceState? State = null, NetworkDevices.NetworkDeviceLink? Net = null);
+        string Platform = "", IReadOnlyList<string>? Acts = null, IReadOnlyDictionary<string, string>? X = null, DeviceState? State = null, NetworkDevices.NetworkDeviceLink? Net = null, int? SystemUpdates = null);
 
     /// <summary>Aktionen im Rechtsklickmenü und das Recht dafür (pro Kunde geprüft).</summary>
     private static readonly (string Key, string Permission)[] RowActions =
@@ -72,7 +72,7 @@ public sealed partial class IndexModel(
     /// <summary>Filter-Vorlagen des Benutzers (Profil).</summary>
     public IReadOnlyList<Recent.DeviceViews.View> Views { get; private set; } = [];
     /// <summary>Gewählte Spalten (Profil); null = Standard.</summary>
-    public IReadOnlyList<string>? Columns { get; private set; }
+    public Recent.ColumnLayout Columns { get; private set; } = new(Columns: null);
     public string? FilterLabel { get; private set; }
     public bool CanSeeUnassigned { get; private set; }
 
@@ -94,7 +94,7 @@ public sealed partial class IndexModel(
         if (userAccess.UserId is { } uid)
         {
             Views = await Recent.DeviceViews.LoadAsync(db, uid, ct);
-            Columns = Recent.DeviceViews.ParseColumns(await db.Users.AsNoTracking().Where(u => u.Id == uid).Select(u => u.DeviceColumnsJson).FirstOrDefaultAsync(ct));
+            Columns = Recent.ColumnLayouts.Devices(await db.Users.AsNoTracking().Where(u => u.Id == uid).Select(u => u.DeviceColumnsJson).FirstOrDefaultAsync(ct));
         }
         return Page();
     }
@@ -180,15 +180,16 @@ public sealed partial class IndexModel(
                 var s = a.SiteId is { } sid ? sitesById.GetValueOrDefault(sid) : null;
                 var online = tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff;
                 var maintenance = Maintenance.Covers(a, inherited, now);
+                var updates = UpdateCounts(a.HealthJson);
                 return new DeviceRow(
                     a.Id, a.Hostname, a.Tags, s?.CustomerName, s?.CustomerId, s?.SiteName, s?.SiteId,
                     string.IsNullOrEmpty(a.LastUser) ? null : a.LastUser, a.EffectiveDeviceType,
                     online, maintenance, a.RemovalRequestedUtc != null,
                     a.OsDescription, LanIp(a.NetworkJson), DeviceOverview.PublicIpOf(a) ?? a.LastRemoteIp, a.AgentVersion, PendingVersion(a.Id, a.AgentVersion, a.OsPlatform, a.Architecture) is not null, ProblemCount(a.HealthJson) + (online && AgentUpdateStatus.BlockedFor(a.AgentUpdateJson, a.AgentVersion, now) is not null ? 1 : 0),
-                    a.LastSeenUtc, UpdateCount(a.HealthJson), a.OsPlatform,
+                    a.LastSeenUtc, updates.Total, a.OsPlatform,
                     ActsFor(access, s?.CustomerId, a, usable.Contains(a.Id), Agents.BitLockerSupport.Possible(a, bitLocker)),
                     extras.Values(a, s?.CustomerId, online),
-                    DeviceState.For(a, online, maintenance, now, offline.Current));
+                    DeviceState.For(a, online, maintenance, now, offline.Current), SystemUpdates: updates.System);
             })
             .Concat(withoutAgent.Select(d => NetworkRow(d, access, extras)))
             .OrderByDescending(d => d.Online).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
@@ -211,15 +212,18 @@ public sealed partial class IndexModel(
     private string? PendingVersion(Guid id, string version, string os, string architecture) => releases.PendingFor(id, version, AgentPackageCatalog.RidOf(os, architecture));
 
     /// <summary>Ausstehende System- plus Anwendungs-Updates aus dem Inventar (ab 0.27.0), null = unbekannt.</summary>
-    internal static int? UpdateCount(string? healthJson)
+    internal static int? UpdateCount(string? healthJson) => UpdateCounts(healthJson).Total;
+
+    /// <summary>Dasselbe mit dem Anteil des Systems (ab 0.70.1), der Rest sind Anwendungen.</summary>
+    internal static (int? Total, int? System) UpdateCounts(string? healthJson)
     {
-        if (string.IsNullOrEmpty(healthJson)) return null;
+        if (string.IsNullOrEmpty(healthJson)) return default;
         try
         {
             var h = System.Text.Json.JsonSerializer.Deserialize<AgentHealthDto>(healthJson);
-            return h is null || (h.OsUpdates is null && h.AppUpdates is null) ? null : (h.OsUpdates ?? 0) + (h.AppUpdates ?? 0);
+            return h is null || (h.OsUpdates is null && h.AppUpdates is null) ? (null, null) : ((h.OsUpdates ?? 0) + (h.AppUpdates ?? 0), h.OsUpdates);
         }
-        catch (System.Text.Json.JsonException) { return null; }
+        catch (System.Text.Json.JsonException) { return default; }
     }
 
     internal static int ProblemCount(string? healthJson)

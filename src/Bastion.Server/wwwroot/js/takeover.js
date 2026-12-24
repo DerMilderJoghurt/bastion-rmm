@@ -69,6 +69,7 @@
         box.addEventListener('change', () => { pick(r, can, box.checked); render(); });
         sel.append(box);
         const name = el('td', 'host'), toggle = button('', 'link-button take-toggle', () => { const k = id(r); if (!expanded.delete(k)) expanded.add(k); render(); });
+        toggle.dataset.rowToggle = '';
         toggle.setAttribute('aria-expanded', expanded.has(id(r))); toggle.append(el('span', 'take-arrow'), el('strong', null, r.name));
         name.append(toggle, el('span', 'muted fine take-package', `${r.sourceName}: ${r.package}${r.title && r.state === 'unsure' ? ` („${r.title}“)` : ''}`));
         const versions = [...new Set(list.map(d => d.installed || 'unbekannt'))].sort((a, b) => a.localeCompare(b, 'de', { numeric: true }));

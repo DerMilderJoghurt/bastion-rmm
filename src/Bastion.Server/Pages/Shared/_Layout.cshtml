@@ -1,6 +1,7 @@
 @inject Bastion.Server.Users.UserAccess UserAccessService
 @inject Bastion.Server.Data.BastionDbContext Db
 @inject Bastion.Server.Updates.AgentReleases AgentReleases
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
 @inject Bastion.Server.Updates.ExtensionCatalog Extensions
 @inject Bastion.Server.Remote.ConnectSetup ConnectSetup
 @inject Microsoft.Extensions.Options.IOptions<Bastion.Server.BastionOptions> BastionConfig
@@ -37,6 +38,7 @@
         new NavGroup("fleet", "Kunden & Geräte", "M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16", [
             new("Kunden", "/customers", "M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16M8 10h4M8 14h4", ActiveAny("/customers", "/sites/"), Has(Bastion.Server.Users.Permissions.CustomersView)),
             new("Geräte", "/", "M3 4h18v12H3zM8 20h8M12 16v4", Active("/") is { Length: > 0 } a ? a : ActiveAny("/devices/"), devices),
+            new("Chat", "/chat", "M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5", ActiveAny("/chat"), Has(Bastion.Server.Users.Permissions.ChatView), Unread: true),
             new("Wartungen", null, "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z", "", devices),
             new("Infrastruktur", "/infrastructure", "M4 5h16v5H4zM4 14h16v5H4zM8 7.5h.01M8 16.5h.01", ActiveAny("/infrastructure"), devices),
         ]),
@@ -59,7 +61,7 @@
     };
 }
 @functions {
-    private sealed record NavItem(string Title, string? Href, string Icon, string Active, bool Show);
+    private sealed record NavItem(string Title, string? Href, string Icon, string Active, bool Show, bool Unread = false);
     private sealed record NavGroup(string Key, string Title, string Icon, NavItem[] Items);
 }
 <!DOCTYPE html>
@@ -74,6 +76,8 @@
     </script>
     <script src="~/js/paging.js" asp-append-version="true"></script>
     <script src="~/js/filter.js" asp-append-version="true"></script>
+    <script src="~/js/colwidth.js" asp-append-version="true"></script>
+    <script src="~/js/columns.js" asp-append-version="true"></script>
     <script src="~/js/combo.js" asp-append-version="true"></script>
     <script src="~/js/device-dialogs.js" asp-append-version="true"></script>
     <script src="~/js/overlay.js" asp-append-version="true"></script>
@@ -101,7 +105,7 @@ else if (signedIn)
         <button type="button" class="side-collapse" data-side-collapse aria-label="Seitenleiste einklappen" data-tip="Seitenleiste einklappen">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
         </button>
-        <a class="brand" href="/">
+        <a class="brand" href="@(devices ? "/cockpit" : "/")" aria-label="@(devices ? "Bastion RMM, zum Cockpit" : "Bastion RMM, zur Startseite")">
             <img src="~/img/logo.svg" alt="" width="28" height="28" />
             <span>
                 <span class="brand-name">Bastion RMM</span>
@@ -130,7 +134,7 @@ else if (signedIn)
                             else
                             {
                                 <a class="@item.Active" href="@item.Href" data-tip-side="@item.Title">
-                                    @Html.Raw(Icon(item.Icon))<span class="nav-label">@item.Title</span>
+                                    @Html.Raw(Icon(item.Icon))<span class="nav-label">@item.Title</span>@if (item.Unread) { <b class="nav-count" data-chat-count hidden></b> }
                                 </a>
                             }
                         }
@@ -181,7 +185,6 @@ else if (signedIn)
             {
                 <a class="search-item" href="@item.Href" data-search-jump>@Html.Raw(Icon(item.Icon))<span class="search-title">@item.Title</span></a>
             }
-            @if (Has(Bastion.Server.Users.Permissions.ChatView)) { <a class="search-item" href="/chat" data-search-jump>@Html.Raw(Icon("M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5"))<span class="search-title">Chat</span></a> }
             <a class="search-item" href="/account" data-search-jump>@Html.Raw(Icon("M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"))<span class="search-title">Mein Konto</span></a>
         </div>
     </dialog>
@@ -201,7 +204,7 @@ else if (signedIn)
             }
             @if (Has(Bastion.Server.Users.Permissions.ChatView))
             {
-                <a class="icon-button chat-top @ActiveAny("/chat")" href="/chat" aria-label="Chat" data-tip="Chat mit Benutzern" data-chat-count>@Html.Raw(Icon("M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5"))<b hidden></b></a>
+                <a class="icon-button chat-top @ActiveAny("/chat")" href="/chat" aria-label="Chat" data-tip="Chat mit Benutzern" data-chat-toggle aria-expanded="false">@Html.Raw(Icon("M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5"))<b data-chat-count hidden></b></a>
             }
             <button type="button" class="icon-button" data-search-open aria-label="Suchen" data-tip="Suchen (Strg+K)">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
@@ -245,10 +248,16 @@ else
     </main>
     <div class="version public-version">Bastion RMM · Version @AppInfo.Version</div>
 }
+    @if (signedIn)
+    {
+        <script type="application/json" id="table-layouts" data-token="@Antiforgery.GetAndStoreTokens(Context).RequestToken">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(await UserAccessService.GetTableLayoutsAsync(Context.RequestAborted), System.Text.Json.JsonSerializerOptions.Web))</script>
+    }
     <script src="~/js/toast.js" asp-append-version="true"></script>
     <script src="~/js/vuln-scan.js" asp-append-version="true"></script>
     <script src="~/js/fit.js" asp-append-version="true"></script>
     <script src="~/js/ask.js" asp-append-version="true"></script>
+    <script src="~/js/duration.js" asp-append-version="true"></script>
+    <script src="~/js/overlay-scroll.js" asp-append-version="true"></script>
     <script src="~/js/output.js" asp-append-version="true"></script>
     <script src="~/js/tips.js" asp-append-version="true"></script>
     <script src="~/js/nav.js" asp-append-version="true"></script>

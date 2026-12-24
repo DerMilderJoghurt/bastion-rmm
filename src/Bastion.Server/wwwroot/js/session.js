@@ -24,5 +24,13 @@
         document.body.append(bar);
     }
     document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+    // „Zurück“ holt eine Seite manchmal fertig aus dem Speicher des Browsers. Nach dem Abmelden darf sie nicht noch einmal zu sehen sein.
+    addEventListener('pageshow', async e => {
+        if (!e.persisted) return;
+        const page = document.documentElement;
+        page.style.visibility = 'hidden';
+        try { if ((await fetch('/api/session', { cache: 'no-store' })).status === 401) { typed = false; location.reload(); return; } } catch { /* Server nicht erreichbar */ }
+        page.style.visibility = '';
+    });
     timer = setTimeout(check, 30000);
 })();

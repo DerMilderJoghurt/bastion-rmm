@@ -18,6 +18,9 @@ public static class BackgroundProtocol
     /// <summary>Die Arbeitsfläche steht: JSON <see cref="BackgroundReady"/>.</summary>
     public const byte Ready = 0x0C;
 
+    /// <summary>Tempo der Übertragung, höchstens einmal je Sekunde und nur bei Änderung: JSON <see cref="BackgroundSpeed"/> (ab Agent 0.75.0).</summary>
+    public const byte Speed = 0x0D;
+
     // Browser → Agent
     /// <summary>Fenster nach vorn holen: u64 Kennung.</summary>
     public const byte ActivateWindow = 0x21;
@@ -31,6 +34,11 @@ public static class BackgroundProtocol
 
     public const string NirSoftReferer = "https://www.nirsoft.net/";
 }
+
+/// <param name="Rate">Wie oft das Gerät in der letzten Sekunde ein Bild zusammengesetzt hat.</param>
+/// <param name="Milliseconds">Wie lange das vordere Fenster zum Zeichnen braucht.</param>
+/// <param name="Hung">Das Programm im Vordergrund antwortet nicht.</param>
+public sealed record BackgroundSpeed(int Rate, int Milliseconds, bool Hung);
 
 /// <param name="Blank">Das Fenster liefert kein Bild, z. B. weil es eine moderne Oberfläche zeichnet.</param>
 public sealed record BackgroundWindow(ulong Id, string Title, string Program, bool Active, bool Minimized, bool Blank);

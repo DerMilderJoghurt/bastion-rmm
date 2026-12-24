@@ -63,7 +63,7 @@ public sealed class MonitoringModel(BastionDbContext db, OfflineSettings offline
 
     public async Task<IActionResult> OnPostInventoryAsync(int minutes, CancellationToken ct)
     {
-        if (!InventorySettings.Choices.Contains(minutes)) return BadRequest();
+        if (minutes is < InventorySettings.Min or > InventorySettings.Max) return BadRequest();
         if (inventory.Minutes is var old && old != minutes)
         {
             await inventory.SaveAsync(db, minutes, ct);

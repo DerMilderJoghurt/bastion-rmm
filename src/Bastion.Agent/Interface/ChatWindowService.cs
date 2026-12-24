@@ -9,15 +9,17 @@ namespace Bastion.Agent.Interface;
 /// <summary>Meldet eine neue Nachricht neben der Uhr des Benutzers, auch wenn das Agent-Fenster ausgeschaltet ist (ab 0.70.0). Die Meldung beendet sich selbst.</summary>
 public sealed class ChatWindowService(ChatRooms rooms, ILogger<ChatWindowService> logger) : BackgroundService
 {
-    internal static readonly Version ProgramVersion = new(1, 11, 0);
+    internal static readonly Version ProgramVersion = new(1, 12, 0);
     private static readonly TimeSpan Pause = TimeSpan.FromSeconds(8);
     private readonly Dictionary<(uint, bool), DateTime> _started = [];
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
-        while (await timer.WaitForNextTickAsync(stoppingToken).AsTask().ContinueWith(t => t.IsCompletedSuccessfully && t.Result, CancellationToken.None))
+        while (!stoppingToken.IsCancellationRequested)
         {
+            // Eine neue Nachricht weckt sofort. Sonst reicht jede Sekunde ein Blick, ob ein Fenster zugegangen oder der Bildschirm wieder frei ist.
+            var news = rooms.Next;
+            await Task.WhenAny(news, Task.Delay(TimeSpan.FromSeconds(1), stoppingToken));
             if (!rooms.AnyWaiting) continue;
             try
             {

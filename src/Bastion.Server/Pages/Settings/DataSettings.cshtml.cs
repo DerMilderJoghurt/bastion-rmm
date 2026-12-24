@@ -11,29 +11,32 @@ namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Einstellungen „Daten und Aufbewahrung“ (ab 0.69.0): Speicherplatz, Fristen der Verläufe und Schwachstellen-Daten.</summary>
 [RequirePermission(Permissions.SettingsManage, global: true)]
-public sealed class DataSettingsModel(BastionDbContext db, LogRetention retention, VulnFeeds feeds, VulnScans scans, IConfiguration configuration, AuditLog audit, TimeProvider time) : PageModel
+public sealed class DataSettingsModel(BastionDbContext db, LogRetention retention, VulnFeeds feeds, VulnScans scans, ScanPlans plans, Chat.ChatStore chatFiles, IConfiguration configuration, AuditLog audit, TimeProvider time) : PageModel
 {
     public static readonly string[] VulnTables = ["vuln_cves", "vuln_ranges", "vuln_exploited", "vuln_feeds"];
     public static readonly string[] ResultTables = ["vuln_programs", "vuln_findings", "vuln_scans", "vuln_hidden", "vuln_fixes"];
 
     public StorageReport Storage { get; private set; } = null!;
     public IReadOnlyList<VulnFeedEntity> Feeds { get; private set; } = [];
+    public (long Bytes, int Count) ChatFiles { get; private set; }
     public int CveCount { get; private set; }
     [TempData] public string? Message { get; set; }
 
     public LogRetention Retention => retention;
     public VulnFeeds Vulnerabilities => feeds;
     public VulnScans Scans => scans;
+    public ScanPlan Plan => plans.Global;
 
     public async Task OnGetAsync(CancellationToken ct)
     {
         Storage = await StorageReport.LoadAsync(db, configuration.GetSection(TlsOptions.SectionName).Get<TlsOptions>() ?? new TlsOptions(), ct);
+        ChatFiles = chatFiles.Usage();
         Feeds = await db.VulnFeeds.AsNoTracking().OrderBy(f => f.Id).ToListAsync(ct);
         CveCount = await db.VulnCves.CountAsync(ct);
     }
 
     private Dictionary<string, int>? Read(Dictionary<string, int>? days)
-        => days is not null && LogRetention.Areas.All(a => days.TryGetValue(a.Key, out var n) && a.Choices.Contains(n)) ? days : null;
+        => days is not null && LogRetention.Areas.All(a => days.TryGetValue(a.Key, out var n) && a.Allows(n)) ? days : null;
 
     /// <summary>Was die neuen Fristen löschen würden.</summary>
     public async Task<IActionResult> OnGetPreviewAsync([FromQuery] Dictionary<string, int>? days, CancellationToken ct)
@@ -54,25 +57,28 @@ public sealed class DataSettingsModel(BastionDbContext db, LogRetention retentio
         if (changes.Count == 0) return RedirectToPage();
         await retention.SaveAsync(db, wanted, ct);
         var deleted = await retention.PruneAsync(db, time.GetUtcNow(), ct);
+        await chatFiles.PruneAsync(db, ct);
         await audit.WriteAsync("settings.data", null, "Aufbewahrung, " + string.Join(", ", changes) + (deleted > 0 ? $"; {deleted} alte Einträge gelöscht" : ""), ct);
         if (deleted > 0) Message = $"Gespeichert, {deleted} alte Einträge gelöscht. Den Platz verwendet die Datenbank für neue Einträge wieder.";
         return RedirectToPage();
     }
 
-    public async Task<IActionResult> OnPostVulnerabilitiesAsync(bool on, int hours, bool daily, bool files, int parallel, CancellationToken ct)
+    public async Task<IActionResult> OnPostVulnerabilitiesAsync(bool on, int hours, int every, int from, int to, bool files, int parallel, CancellationToken ct)
     {
-        if (!VulnFeeds.Choices.Contains(hours) || parallel is < 1 or > VulnScans.MaxParallel) return BadRequest();
+        if (hours is < 0 or > VulnFeeds.MaxHours || every is < 0 or > ScanPlan.MaxHours || parallel is < 1 or > VulnScans.MaxParallel) return BadRequest();
         static string Yes(bool b) => b ? "ein" : "aus";
         var changes = new List<string>();
         if (feeds.Enabled != on) changes.Add($"Schwachstellen-Daten laden: {Yes(on)}");
         if (feeds.Hours != hours) changes.Add($"Schwachstellen-Daten: {VulnFeeds.HoursText(feeds.Hours)} → {VulnFeeds.HoursText(hours)}");
-        if (scans.Daily != daily) changes.Add($"Täglicher Schwachstellen-Scan: {Yes(daily)}");
+        var plan = new ScanPlan { Hours = every, From = from, To = to }.Clean();
+        if (plans.Global != plan) changes.Add($"Geräte auf Schwachstellen scannen: {plans.Global.Text} → {plan.Text}");
         if (scans.Files != files) changes.Add($"Programme ohne Installation und Setup-Dateien suchen: {Yes(files)}");
         if (scans.Parallel != parallel) changes.Add($"Gleichzeitige Schwachstellen-Scans: {scans.Parallel} → {parallel}");
         if (changes.Count > 0)
         {
             await feeds.SaveAsync(db, on, hours, ct);
-            await scans.SaveAsync(db, daily, files, parallel, ct);
+            await plans.SaveAsync(db, ScanPlans.GlobalScope, Guid.Empty, plan, ct);
+            await scans.SaveAsync(db, files, parallel, ct);
             await audit.WriteAsync("settings.data", null, string.Join(", ", changes), ct);
         }
         Message = "Einstellungen gespeichert.";

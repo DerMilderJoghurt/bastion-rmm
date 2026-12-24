@@ -5,12 +5,18 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Agents;
 
 /// <param name="Table">Tabelle in der Datenbank, für die Anzeige der Größe.</param>
-public sealed record LogArea(string Key, string Label, string Description, string Table, int Default, IReadOnlyList<int> Choices);
+public sealed record LogArea(string Key, string Label, string Description, string Table, int Default, IReadOnlyList<int> Choices)
+{
+    public const int MaxDays = 3650;
+    public int Min { get; } = Choices.Where(c => c > 0).Min();
+    /// <summary>Auch eine eigene Zahl geht (ab 0.70.1), nur nicht kürzer als die kleinste Auswahl.</summary>
+    public bool Allows(int days) => Choices.Contains(days) || days >= Min && days <= MaxDays;
+}
 
 /// <summary>Wie lange Verläufe aufbewahrt werden (ab 0.69.0, vorher fest). 0 = unbegrenzt.</summary>
 public sealed class LogRetention
 {
-    public const string Activity = "activity", Changes = "changes", Speed = "speedtests", Availability = "availability", Updates = "updates", Traffic = "traffic", Vulnerabilities = "vulnerabilities", Chat = "chat";
+    public const string Activity = "activity", Changes = "changes", Speed = "speedtests", Availability = "availability", Updates = "updates", Traffic = "traffic", Vulnerabilities = "vulnerabilities", Chat = "chat", Notices = "notices";
     // Cockpit und Geräteseite rechnen mit 30 Tagen, kürzer geht es deshalb nicht.
     private static readonly int[] Common = [30, 60, 90, 180, 365, 730, 1825, 0];
 
@@ -22,7 +28,8 @@ public sealed class LogRetention
         new(Availability, "Verfügbarkeit", "Wann Geräte online und offline waren", "agent_availability", 90, Common),
         new(Updates, "Update-Verlauf", "Installierte und fehlgeschlagene Updates", "update_events", 90, Common),
         new(Vulnerabilities, "Behobene Schwachstellen", "Schwachstellen, die ein Gerät einmal hatte", "vuln_history", 365, Common),
-        new(Chat, "Chats", "Nachrichten mit den Benutzern am Gerät. Kunden mit eigener Chat-Regel haben ihre eigene Frist.", "chat_messages", 90, Common),
+        new(Chat, "Chats", "Nachrichten mit den Benutzern am Gerät samt Bildern und Dateien. Kunden mit eigener Chat-Regel haben ihre eigene Frist.", "chat_messages", 90, Common),
+        new(Notices, "Nachrichten an Benutzer", "Gesendete Nachrichten und wer sie bestätigt hat", "notices", 90, Common),
         new(Traffic, "Netzwerkverkehr", "Verkehr an den Schnittstellen der Netzwerkgeräte", "network_device_samples", 30, [7, 14, 30, 60, 90, 180, 365]),
     ];
 
@@ -60,13 +67,14 @@ public sealed class LogRetention
     }
 
     internal void Set(IReadOnlyDictionary<string, int> days)
-        => _days = Areas.ToDictionary(a => a.Key, a => days.TryGetValue(a.Key, out var n) && a.Choices.Contains(n) ? n : a.Default);
+        => _days = Areas.ToDictionary(a => a.Key, a => days.TryGetValue(a.Key, out var n) && a.Allows(n) ? n : a.Default);
 
     /// <summary>Löscht, was über der Frist liegt. Das BitLocker-Archiv und der Verlauf der Schlüssel sind nie dabei.</summary>
     public async Task<int> PruneAsync(BastionDbContext db, DateTimeOffset now, CancellationToken ct = default)
     {
         var n = 0;
         foreach (var area in Areas) if (Limit(area.Key, now) is { } limit) n += await OlderAsync(db, area.Key, limit, delete: true, ct);
+        await Server.Notices.NoticeService.PruneAsync(db, now, ct);
         return n + await Server.Chat.ChatService.PruneAsync(db, now, ct);
     }
 
@@ -84,6 +92,7 @@ public sealed class LogRetention
             Traffic => Run(db.NetworkDeviceSamples.Where(x => x.AtUtc < limit)),
             Vulnerabilities => Run(db.VulnHistory.Where(x => x.GoneUtc < limit)),
             Chat => Run(Server.Chat.ChatService.Inheriting(db).Where(x => x.AtUtc < limit)),
+            Notices => Run(db.Notices.Where(x => x.SentUtc < limit)),
             _ => throw new ArgumentOutOfRangeException(nameof(area)),
         };
     }

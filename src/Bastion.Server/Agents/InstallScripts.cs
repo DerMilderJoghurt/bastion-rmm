@@ -3,113 +3,66 @@ using System.Text;
 namespace Bastion.Server.Agents;
 
 /// <summary>
-/// Installations-Skripte für den Dialog „Agent installieren“. Ein Skript lädt das passende Agent-Paket,
-/// prüft dessen SHA-256, registriert den Agent mit dem eingebackenen Token und richtet den Dienst ein.
+/// Installations-Skripte für den Dialog „Agent installieren“. Seit 0.70.1 sind es dieselben wie in packaging/ und damit in jedem Agent-Paket.
+/// Der Server trägt nur Adresse und Token ein. Welche Pakete es gerade gibt, fragt das Skript über die Liste ab, ein gespeichertes Skript veraltet also nicht.
 /// </summary>
 public static class InstallScripts
 {
     /// <summary>Ein Paket, das das Skript laden darf: Architektur (x64, arm64), Download-Adresse, SHA-256.</summary>
     public sealed record Package(string Arch, string Url, string Sha256);
 
+    /// <summary>Befehl für die Konsole und für Läufe ohne Benutzer, jeweils auch so, dass er einen vorhandenen Agent neu installiert.</summary>
+    public sealed record Commands(string Plain, string Force, string Quiet, string QuietForce, string Start, string StartForce);
+
     public static string FileExtension(string os) => os == "windows" ? "ps1" : "sh";
     public static string FileName(string os) => "bastion-install." + FileExtension(os);
 
-    /// <summary>Einzeiler zum Einfügen in eine Konsole auf dem Gerät.</summary>
-    public static string OneLiner(string os, string scriptUrl)
-        => os == "windows"
-            ? $"[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; iwr -useb {InstallCommands.Ps(scriptUrl)} | iex"
-            : $"curl -fsSL {InstallCommands.Sh(scriptUrl)} | sudo sh";
+    public static Commands For(string os, string scriptUrl)
+    {
+        if (os != "windows")
+        {
+            var url = InstallCommands.Sh(scriptUrl);
+            // Über eine Pipe ginge der Fehler verloren, wenn schon das Laden scheitert.
+            var file = $"f=$(mktemp) && curl -fsSL {url} -o \"$f\" && sudo sh \"$f\"";
+            return new($"curl -fsSL {url} | sudo sh", $"curl -fsSL {url} | sudo sh -s -- --force", file, file + " --force", $"sudo sh ./{FileName(os)}", $"sudo sh ./{FileName(os)} --force");
+        }
+        // TLS 1.2 für ältere Windows-Versionen und die Windows-Anmeldung am Firmen-Proxy
+        const string prepare = "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; [Net.WebRequest]::DefaultWebProxy.Credentials = [Net.CredentialCache]::DefaultNetworkCredentials; ";
+        var load = $"iwr -useb {InstallCommands.Ps(scriptUrl)}";
+        string Quiet(string option) => $"powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"{prepare}try {{ $s = ({load}).Content }} catch {{ Write-Host $_; exit 4 }}; & ([scriptblock]::Create($s)){option}; exit $LASTEXITCODE\"";
+        var start = $"powershell -ExecutionPolicy Bypass -File .\\{FileName(os)}";
+        return new($"{prepare}{load} | iex", $"{prepare}& ([scriptblock]::Create(({load}).Content)) -Force", Quiet(""), Quiet(" -Force"), start, start + " -Force");
+    }
 
-    /// <summary>Startbefehl für das heruntergeladene Skript (im Download-Ordner ausführen).</summary>
-    public static string StartCommand(string os)
-        => os == "windows" ? $"powershell -ExecutionPolicy Bypass -File .\\{FileName(os)}" : $"sudo sh ./{FileName(os)}";
+    /// <summary>Text ohne BOM, damit ihn PowerShell aus dem Netz ausführen kann.</summary>
+    /// <param name="scriptUrl">Adresse des Skripts ohne Endung.</param>
+    public static string Build(string os, string label, DateTimeOffset expiresUtc, string scriptUrl, string serverUrl, string token, string thumbprint)
+    {
+        var windows = os == "windows";
+        using var stream = typeof(InstallScripts).Assembly.GetManifestResourceStream(windows ? "install-windows" : "install-unix") ?? throw new InvalidOperationException($"Das Skript für {os} fehlt.");
+        using var reader = new StreamReader(stream);
+        var script = new StringBuilder(reader.ReadToEnd());
+        void Fill(string name, string value)
+        {
+            var (empty, filled) = windows ? ($"[string] ${name} = '',", $"[string] ${name} = {InstallCommands.Ps(value)},") : ($"\n{name}=''\n", $"\n{name}={InstallCommands.Sh(value)}\n");
+            var before = script.Length;
+            script.Replace(empty, filled);
+            if (value.Length > 0 && script.Length == before) throw new InvalidOperationException($"Im Skript für {os} fehlt der Platz für {name}.");
+        }
+        Fill(windows ? "ServerUrl" : "server", serverUrl);
+        Fill(windows ? "EnrollmentToken" : "token", token);
+        Fill(windows ? "ServerCertificateThumbprint" : "thumbprint", thumbprint);
+        Fill(windows ? "Source" : "source", scriptUrl);
+        var head = $"# Bastion RMM: Agent-Installation für {label.ReplaceLineEndings(" ")}\n{Validity(expiresUtc)}\n";
+        // „#!/bin/sh“ bleibt die erste Zeile.
+        return script.Insert(windows ? 0 : script.ToString().IndexOf('\n') + 1, head).ToString();
+    }
 
-    public static string Build(string os, string label, DateTimeOffset expiresUtc, string scriptUrl, string serverUrl, string token,
-        string thumbprint, IReadOnlyList<Package> packages)
-        => os == "windows"
-            ? PowerShell(label, expiresUtc, scriptUrl, serverUrl, token, thumbprint, packages)
-            : Shell(os, label, expiresUtc, serverUrl, token, thumbprint, packages);
+    /// <summary>Antwort auf die Frage des Skripts nach Paketen: in der ersten Zeile der Stand des Tokens, danach je Zeile „Architektur Adresse Prüfsumme“.</summary>
+    public static string List(string status, IEnumerable<Package> packages)
+        => status + "\n" + (status == "active" ? string.Concat(packages.Select(p => $"{p.Arch} {p.Url} {p.Sha256.ToLowerInvariant()}\n")) : "");
 
     private static string Validity(DateTimeOffset expiresUtc) => expiresUtc.Year >= 9999
         ? "# Das Token in diesem Skript gilt unbegrenzt, bis es widerrufen wird. Nicht weitergeben."
         : $"# Das Token in diesem Skript gilt bis {expiresUtc:yyyy-MM-dd HH:mm} UTC. Nicht weitergeben.";
-
-    private static string Comment(string label) => label.Replace('\r', ' ').Replace('\n', ' ');
-
-    private static string PowerShell(string label, DateTimeOffset expiresUtc, string scriptUrl, string serverUrl, string token,
-        string thumbprint, IReadOnlyList<Package> packages)
-    {
-        var ps = InstallCommands.Ps;
-        var sb = new StringBuilder();
-        sb.AppendLine($"# Bastion RMM: Agent-Installation für {Comment(label)}");
-        sb.AppendLine(Validity(expiresUtc));
-        sb.AppendLine("$ErrorActionPreference = 'Stop'");
-        sb.AppendLine("$ProgressPreference = 'SilentlyContinue'");
-        sb.AppendLine("[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12");
-        sb.AppendLine($"$bastionScript = {ps(scriptUrl)}");
-        sb.AppendLine("$bastionAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)");
-        sb.AppendLine("if (-not $bastionAdmin) {");
-        sb.AppendLine("    # Ohne Administratorrechte: per Benutzerkontensteuerung erhöht neu starten und das Skript erneut von der Adresse laden.");
-        sb.AppendLine("    Write-Host 'Administratorrechte fehlen. Die Installation startet erhöht in einem neuen Fenster.'");
-        sb.AppendLine("    $bastionCmd = \"[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; iwr -useb '$bastionScript' | iex\"");
-        sb.AppendLine("    Start-Process powershell.exe -Verb RunAs -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-NoExit', '-Command', $bastionCmd)");
-        sb.AppendLine("    return");
-        sb.AppendLine("}");
-        sb.AppendLine("$bastionPackages = @{");
-        foreach (var p in packages) sb.AppendLine($"    {ps(p.Arch)} = @({ps(p.Url)}, {ps(p.Sha256)})");
-        sb.AppendLine("}");
-        sb.AppendLine("$bastionArch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -and $bastionPackages.ContainsKey('arm64')) { 'arm64' } else { 'x64' }");
-        sb.AppendLine("if (-not $bastionPackages.ContainsKey($bastionArch)) { throw 'Für dieses Gerät liegt kein Agent-Paket auf dem Server.' }");
-        sb.AppendLine("$bastionDir = Join-Path $env:TEMP ('bastion-agent-' + [guid]::NewGuid().ToString('N'))");
-        sb.AppendLine("New-Item -ItemType Directory -Path $bastionDir | Out-Null");
-        sb.AppendLine("try {");
-        sb.AppendLine("    Write-Host \"Lade den Agent ($bastionArch) ...\"");
-        sb.AppendLine("    Invoke-WebRequest -UseBasicParsing -Uri $bastionPackages[$bastionArch][0] -OutFile \"$bastionDir\\agent.zip\"");
-        sb.AppendLine("    $bastionHash = (Get-FileHash -Algorithm SHA256 -Path \"$bastionDir\\agent.zip\").Hash");
-        sb.AppendLine("    if ($bastionHash -ne $bastionPackages[$bastionArch][1]) { throw 'Die Prüfsumme des Agent-Pakets stimmt nicht. Abbruch.' }");
-        sb.AppendLine("    Expand-Archive -Path \"$bastionDir\\agent.zip\" -DestinationPath \"$bastionDir\\agent\" -Force");
-        var args = $"-ServerUrl {ps(serverUrl)} -EnrollmentToken {ps(token)}";
-        if (!string.IsNullOrEmpty(thumbprint)) args += $" -ServerCertificateThumbprint {ps(thumbprint)}";
-        sb.AppendLine($"    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"$bastionDir\\agent\\install.ps1\" {args}");
-        sb.AppendLine("    if ($LASTEXITCODE -ne 0) { throw \"Die Installation ist fehlgeschlagen (Code $LASTEXITCODE).\" }");
-        sb.AppendLine("    Write-Host 'Fertig. Das Gerät erscheint in wenigen Sekunden in der Konsole.'");
-        sb.AppendLine("}");
-        sb.AppendLine("finally { Remove-Item -Recurse -Force -Path $bastionDir -ErrorAction SilentlyContinue }");
-        return sb.ToString();
-    }
-
-    private static string Shell(string os, string label, DateTimeOffset expiresUtc, string serverUrl, string token, string thumbprint,
-        IReadOnlyList<Package> packages)
-    {
-        var sh = InstallCommands.Sh;
-        var sb = new StringBuilder();
-        sb.AppendLine("#!/bin/sh");
-        sb.AppendLine($"# Bastion RMM: Agent-Installation für {Comment(label)}");
-        sb.AppendLine(Validity(expiresUtc));
-        sb.AppendLine("set -eu");
-        sb.AppendLine("if [ \"$(id -u)\" -ne 0 ]; then echo 'Bitte mit sudo ausführen.' >&2; exit 1; fi");
-        sb.AppendLine("case \"$(uname -m)\" in");
-        sb.AppendLine("    x86_64|amd64) arch=x64 ;;");
-        sb.AppendLine("    aarch64|arm64) arch=arm64 ;;");
-        sb.AppendLine("    *) echo \"Nicht unterstützte Architektur: $(uname -m)\" >&2; exit 1 ;;");
-        sb.AppendLine("esac");
-        sb.AppendLine("url=''; sum=''");
-        foreach (var p in packages)
-            sb.AppendLine($"if [ \"$arch\" = {sh(p.Arch)} ]; then url={sh(p.Url)}; sum={sh(p.Sha256.ToLowerInvariant())}; fi");
-        sb.AppendLine("if [ -z \"$url\" ]; then echo \"Für $arch liegt kein Agent-Paket auf dem Server.\" >&2; exit 1; fi");
-        sb.AppendLine("dir=$(mktemp -d)");
-        sb.AppendLine("trap 'rm -rf \"$dir\"' EXIT");
-        sb.AppendLine("echo \"Lade den Agent ($arch) ...\"");
-        sb.AppendLine("curl -fsSL -o \"$dir/agent.tar.gz\" \"$url\"");
-        sb.AppendLine(os == "macos"
-            ? "actual=$(shasum -a 256 \"$dir/agent.tar.gz\" | cut -d ' ' -f 1)"
-            : "actual=$(sha256sum \"$dir/agent.tar.gz\" | cut -d ' ' -f 1)");
-        sb.AppendLine("if [ \"$actual\" != \"$sum\" ]; then echo 'Die Prüfsumme des Agent-Pakets stimmt nicht. Abbruch.' >&2; exit 1; fi");
-        sb.AppendLine("mkdir \"$dir/agent\" && tar -xzf \"$dir/agent.tar.gz\" -C \"$dir/agent\"");
-        var args = $"{sh(serverUrl)} {sh(token)}";
-        if (!string.IsNullOrEmpty(thumbprint)) args += $" {sh(thumbprint)}";
-        sb.AppendLine($"sh \"$dir/agent/install.sh\" {args}");
-        sb.AppendLine("echo 'Fertig. Das Gerät erscheint in wenigen Sekunden in der Konsole.'");
-        return sb.ToString();
-    }
 }

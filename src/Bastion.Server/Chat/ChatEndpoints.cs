@@ -4,6 +4,7 @@ using Bastion.Server.Data;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Chat;
@@ -13,6 +14,7 @@ public static class ChatEndpoints
 {
     public sealed record SendRequest(Guid? Chat, Guid? Device, string? Account, string? Name, Guid Id, string? Text);
     public sealed record ReadRequest(long Id);
+    public sealed record TypingRequest(bool On);
 
     /// <summary>Jemand am Gerät: angemeldet oder mit früherer Unterhaltung.</summary>
     private sealed record Person(string Account, string Name, string? State, Guid? Chat);
@@ -41,8 +43,8 @@ public static class ChatEndpoints
             return Results.Json(new { open, mine, rows });
         });
 
-        api.MapGet("/{id:guid}", async (Guid id, long? before, UserAccess users, BastionDbContext db, ChatService chats, AgentConnectionTracker tracker, CancellationToken ct) =>
-            await ChatViews.DetailAsync(db, chats, await users.GetAsync(ct), tracker, users.UserId!.Value, id, before ?? 0, ct) is { } detail ? Results.Json(detail) : Results.NotFound());
+        api.MapGet("/{id:guid}", async (Guid id, long? before, bool? open, UserAccess users, BastionDbContext db, ChatService chats, ChatLive live, AgentConnectionTracker tracker, CancellationToken ct) =>
+            await ChatViews.DetailAsync(db, chats, live, await users.GetAsync(ct), tracker, users.UserId!.Value, id, before ?? 0, open == true, ct) is { } detail ? Results.Json(detail) : Results.NotFound());
 
         // Wer am Gerät angemeldet ist, weiß nur der Agent. Ist er offline, bleiben die früheren Unterhaltungen.
         api.MapGet("/device/{id:guid}", async (Guid id, UserAccess users, BastionDbContext db, ChatService chats, AgentActionService actions, AgentConnectionTracker tracker, CancellationToken ct) =>
@@ -69,7 +71,7 @@ public static class ChatEndpoints
             // Niemand da und noch nie geschrieben: Der letzte Benutzer liest es bei seiner nächsten Anmeldung.
             if (people.Count == 0 && agent.LastUser is { Length: > 0 } last) people.Add(new(last, ChatViews.ShortName(last), null, null));
             var customer = agent.Site?.CustomerId;
-            return Results.Json(new { agent.Hostname, online, off, problem, people, canWrite = access.Has(Permissions.ChatWrite, customer), canSettings = access.HasGlobal(Permissions.SettingsManage) });
+            return Results.Json(new { agent.Hostname, online, off, problem, people, canWrite = access.Has(Permissions.ChatWrite, customer), canSettings = access.HasGlobal(Permissions.SettingsManage), fileMb = (await chats.RuleAsync(db, id, ct)).FileMb });
         });
 
         api.MapPost("/send", async (SendRequest request, UserAccess users, BastionDbContext db, ChatService chats, AuditLog audit, HttpContext http, CancellationToken ct) =>
@@ -83,12 +85,81 @@ public static class ChatEndpoints
                 (device, account, name) = (chat.AgentId, chat.Account, chat.Name);
             }
             if (device is null || await FindAsync(db, access, device.Value, Permissions.ChatWrite, ct) is not { } agent) return Results.NotFound();
-            var author = http.User.FindFirst("bastion:display")?.Value is { Length: > 0 } display ? display : users.UserName;
-            var (problem, sent, started) = await chats.StaffWritesAsync(db, agent, account, name, users.UserId!.Value, author, request.Id, request.Text ?? "", ct);
+            var (problem, sent, started) = await chats.StaffWritesAsync(db, agent, account, name, users.UserId!.Value, Author(http, users), request.Id, request.Text ?? "", ct);
             if (problem is not null) return Results.Json(new { ok = false, message = problem });
             if (started) await audit.WriteAsync("chat.start", agent, $"mit {ChatViews.NameOf(sent!)}", ct);
             return Results.Json(new { ok = true, chat = sent!.Id });
         });
+
+        // Die Datei ist der Inhalt der Anfrage, alles andere steht in der Adresse. So landet sie ohne Zwischenspeicher im Datenordner.
+        api.MapPost("/file", async (Guid? chat, Guid? device, string? account, string? name, Guid id, string? file, UserAccess users, BastionDbContext db, ChatService chats, ChatStore store, AuditLog audit, HttpContext http, CancellationToken ct) =>
+        {
+            var access = await users.GetAsync(ct);
+            if (chat is { } known)
+            {
+                if (await ChatViews.Visible(db, access).AsNoTracking().Where(c => c.Id == known).Select(c => new { c.AgentId, c.Account, c.Name }).FirstOrDefaultAsync(ct) is not { } row) return Results.NotFound();
+                (device, account, name) = (row.AgentId, row.Account, row.Name);
+            }
+            if (device is null || await FindAsync(db, access, device.Value, Permissions.ChatWrite, ct) is not { } agent) return Results.NotFound();
+            var max = (await chats.RuleAsync(db, agent.Id, ct)).FileBytes;
+            AllowBody(http, max);
+            var (problem, stored) = await store.SaveAsync(http.Request.Body, http.Request.ContentLength, file, max, ct);
+            if (stored is null) return Results.Json(new { ok = false, message = problem });
+            var kept = false;
+            try
+            {
+                (problem, var sent, var started) = await chats.StaffWritesAsync(db, agent, account ?? "", name ?? "", users.UserId!.Value, Author(http, users), id, "", ct, stored);
+                if (problem is not null) return Results.Json(new { ok = false, message = problem });
+                kept = await db.ChatMessages.AnyAsync(m => m.FileId == stored.Id, ct);
+                if (started) await audit.WriteAsync("chat.start", agent, $"mit {ChatViews.NameOf(sent!)}", ct);
+                return Results.Json(new { ok = true, chat = sent!.Id });
+            }
+            finally { if (!kept) store.Delete(stored.Id); }
+        });
+
+        api.MapGet("/file/{id:guid}", async (Guid id, bool? view, UserAccess users, BastionDbContext db, ChatStore store, HttpContext http, CancellationToken ct) =>
+        {
+            var visible = ChatViews.Visible(db, await users.GetAsync(ct));
+            var message = await db.ChatMessages.AsNoTracking().FirstOrDefaultAsync(m => m.FileId == id && visible.Any(c => c.Id == m.ChatId), ct);
+            return message is null || store.Find(id) is not { } path ? Results.NotFound() : Deliver(http, message, path, view == true);
+        });
+
+        // Sagt der offenen Seite, dass sie nachsehen soll. Reißt die Verbindung ab, verbindet sich der Browser von selbst neu.
+        api.MapGet("/events", async (UserAccess users, ChatLive live, IServiceScopeFactory scopes, IHostApplicationLifetime lifetime, HttpContext http) =>
+        {
+            var access = await users.GetAsync(http.RequestAborted);
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted, lifetime.ApplicationStopping);
+            stop.CancelAfter(TimeSpan.FromMinutes(10)); // danach gelten Anmeldung und Rechte neu
+            http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpResponseBodyFeature>()?.DisableBuffering();
+            http.Response.ContentType = "text/event-stream";
+            http.Response.Headers["X-Accel-Buffering"] = "no";
+            var channel = live.Subscribe();
+            try
+            {
+                await http.Response.WriteAsync("retry: 2000\ndata: {}\n\n", stop.Token);
+                await http.Response.Body.FlushAsync(stop.Token);
+                while (true)
+                {
+                    var next = channel.Reader.WaitToReadAsync(stop.Token).AsTask();
+                    // Ein Lebenszeichen hält die Verbindung in Proxys offen und zeigt, ob noch jemand da ist.
+                    if (await Task.WhenAny(next, Task.Delay(TimeSpan.FromSeconds(20), stop.Token)) != next) { await http.Response.WriteAsync(": \n\n", stop.Token); await http.Response.Body.FlushAsync(stop.Token); }
+                    await next;
+                    var events = new HashSet<ChatEvent>();
+                    while (channel.Reader.TryRead(out var e)) events.Add(e);
+                    await using var scope = scopes.CreateAsyncScope();
+                    var ids = events.Select(e => e.Chat).ToList();
+                    var allowed = await ChatViews.Visible(scope.ServiceProvider.GetRequiredService<BastionDbContext>(), access).Where(c => ids.Contains(c.Id)).Select(c => c.Id).ToListAsync(stop.Token);
+                    foreach (var e in events.Where(e => allowed.Contains(e.Chat)))
+                        await http.Response.WriteAsync($"data: {JsonSerializer.Serialize(e, JsonSerializerOptions.Web)}\n\n", stop.Token);
+                    await http.Response.Body.FlushAsync(stop.Token);
+                }
+            }
+            catch (OperationCanceledException) { }
+            finally { live.Unsubscribe(channel); }
+        });
+
+        api.MapPost("/{id:guid}/typing", (Guid id, TypingRequest request, UserAccess users, BastionDbContext db, ChatService chats, HttpContext http, CancellationToken ct) =>
+            ChangeAsync(id, users, db, (chat, agent) => chats.StaffTypesAsync(db, chat, agent, users.UserId!.Value, Author(http, users), request.On, ct), ct));
 
         api.MapPost("/{id:guid}/read", (Guid id, ReadRequest request, UserAccess users, BastionDbContext db, ChatService chats, CancellationToken ct) => ChangeAsync(id, users, db, async (chat, _) =>
         {
@@ -96,11 +167,12 @@ public static class ChatEndpoints
             if (chat.OwnerId is null || chat.OwnerId == users.UserId) await chats.StaffReadsAsync(db, chat, request.Id, ct);
         }, ct));
 
-        api.MapPost("/{id:guid}/take", (Guid id, UserAccess users, BastionDbContext db, AuditLog audit, HttpContext http, CancellationToken ct) => ChangeAsync(id, users, db, async (chat, agent) =>
+        api.MapPost("/{id:guid}/take", (Guid id, UserAccess users, BastionDbContext db, ChatService chats, AuditLog audit, HttpContext http, CancellationToken ct) => ChangeAsync(id, users, db, async (chat, agent) =>
         {
             var before = chat.OwnerId is null ? null : chat.OwnerName;
-            (chat.OwnerId, chat.OwnerName) = (users.UserId, http.User.FindFirst("bastion:display")?.Value is { Length: > 0 } display ? display : users.UserName);
+            (chat.OwnerId, chat.OwnerName) = (users.UserId, Author(http, users));
             await db.SaveChangesAsync(ct);
+            chats.Refresh(chat);
             await audit.WriteAsync("chat.take", agent, $"mit {ChatViews.NameOf(chat)}{(before is null ? "" : $", vorher {before}")}", ct);
         }, ct));
 
@@ -115,6 +187,55 @@ public static class ChatEndpoints
             await chats.DoneAsync(db, chat, false, ct);
             await audit.WriteAsync("chat.reopen", agent, $"mit {ChatViews.NameOf(chat)}", ct);
         }, ct));
+        return app;
+    }
+
+    private static string Author(HttpContext http, UserAccess users) => http.User.FindFirst("bastion:display")?.Value is { Length: > 0 } display ? display : users.UserName;
+
+    private static void AllowBody(HttpContext http, long max)
+    {
+        if (http.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = max + 1024;
+    }
+
+    /// <summary>Im Browser erscheint nur, was nach seinem Inhalt ein Bild ist. Alles andere ist ein Download, auch wenn es sich HTML nennt.</summary>
+    private static IResult Deliver(HttpContext http, ChatMessageEntity message, string path, bool view)
+    {
+        http.Response.Headers.CacheControl = "private, max-age=3600";
+        http.Response.Headers.XContentTypeOptions = "nosniff";
+        http.Response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
+        return view && message.FileImage.Length > 0 ? Results.File(path, message.FileImage) : Results.File(path, "application/octet-stream", message.Text, enableRangeProcessing: true);
+    }
+
+    /// <summary>Dateien der Benutzer am Gerät. Der Agent sagt, wer es ist, das hat ihm das Betriebssystem gesagt.</summary>
+    public static IEndpointRouteBuilder MapChatFiles(this IEndpointRouteBuilder app)
+    {
+        var api = app.MapGroup(ChatFiles.AgentPath).RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { AuthenticationSchemes = Auth.AgentAuthenticationHandler.SchemeName });
+        static Guid AgentId(HttpContext http) => Guid.Parse(http.User.FindFirst(Auth.AgentAuthenticationHandler.AgentIdClaim)!.Value);
+
+        api.MapPost("", async (string account, string? name, Guid id, string? file, BastionDbContext db, ChatService chats, ChatStore store, AuditLog audit, HttpContext http, CancellationToken ct) =>
+        {
+            var agentId = AgentId(http);
+            if (await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct) is not { } agent || await chats.UserFileLimitAsync(db, agent, account, ct) is not { } max) return Results.Json(new ChatWriteResult(false, "denied"));
+            AllowBody(http, max);
+            var (problem, stored) = await store.SaveAsync(http.Request.Body, http.Request.ContentLength, file, max, ct);
+            if (stored is null) return Results.Json(new ChatWriteResult(false, problem));
+            var kept = false;
+            try
+            {
+                var (result, started) = await chats.UserWritesAsync(db, agent, account, name ?? "", id, "", ct, stored);
+                kept = result.Ok && await db.ChatMessages.AnyAsync(m => m.FileId == stored.Id, ct);
+                if (started) await audit.WriteAsAsync(null, AuditLog.AgentActor, "chat.start", agent, $"Benutzer am Gerät: {(account.Length > ChatLimits.Account ? account[..ChatLimits.Account] : account)}", ct);
+                return Results.Json(result);
+            }
+            finally { if (!kept) store.Delete(stored.Id); }
+        });
+
+        api.MapGet("/{id:guid}", async (Guid id, string account, BastionDbContext db, ChatService chats, ChatStore store, HttpContext http, CancellationToken ct) =>
+        {
+            var (agentId, key) = (AgentId(http), ChatService.KeyOf(account));
+            var message = await db.ChatMessages.AsNoTracking().FirstOrDefaultAsync(m => m.FileId == id && m.Chat!.AgentId == agentId && m.Chat.AccountKey == key, ct);
+            return message is null || store.Find(id) is not { } path || !(await chats.RuleAsync(db, agentId, ct)).Enabled ? Results.NotFound() : Deliver(http, message, path, view: false);
+        });
         return app;
     }
 

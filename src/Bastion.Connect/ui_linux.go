@@ -178,7 +178,7 @@ func (s *x11Surface) loop() {
 // closeForGood: Ohne Bildschirm kann niemand mehr antworten, das gilt als der vorsichtige Knopf.
 func (s *x11Surface) closeForGood() {
 	select {
-	case s.clicks <- max(0, s.view.Cancel):
+	case s.clicks <- s.view.careful():
 	default:
 	}
 }
@@ -194,6 +194,10 @@ func (s *x11Surface) handle(event xgb.Event) {
 	case xproto.LeaveNotifyEvent:
 		s.hover(hitNone)
 	case xproto.ButtonPressEvent:
+		if e.Detail == 4 || e.Detail == 5 {
+			s.wheel(map[xproto.Button]float64{4: 3, 5: -3}[e.Detail])
+			return
+		}
 		if e.Detail != 1 {
 			return
 		}
@@ -209,7 +213,7 @@ func (s *x11Surface) handle(event xgb.Event) {
 		}
 	case xproto.KeyPressEvent:
 		// Tastennummern des Kernels plus 8, bei jeder Belegung gleich.
-		if k, ok := map[xproto.Keycode]key{9: keyEscape, 36: keyEnter, 104: keyEnter, 65: keyEnter, 23: keyNext, 114: keyNext, 116: keyNext, 113: keyPrevious, 111: keyPrevious}[e.Detail]; ok {
+		if k, ok := map[xproto.Keycode]key{9: keyEscape, 36: keyEnter, 104: keyEnter, 65: keyEnter, 23: keyNext, 114: keyNext, 116: keyDown, 113: keyPrevious, 111: keyUp}[e.Detail]; ok {
 			if e.Detail == 23 && e.State&xproto.ModMaskShift != 0 {
 				k = keyPrevious
 			}

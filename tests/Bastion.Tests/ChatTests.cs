@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Bastion.Agent.Interface;
+using Bastion.Server.Agents;
 using Bastion.Server.Chat;
 using Bastion.Server.Data;
 using Bastion.Shared.Contracts;
@@ -90,15 +91,101 @@ public class ChatTests
         d.Clock.Now += TimeSpan.FromSeconds(10);
         d.Staff(Erika, 6, "Noch etwas");
         Assert.True(d.Rooms.NeedsNotice(1, Erika.Account));
-        Assert.False(d.Rooms.Open(Erika).Ok); // kein Fenster offen, die Meldung öffnet eins
+        Assert.False(d.Rooms.Open(Erika, window: false).Ok); // kein Fenster offen, die Meldung öffnet eins
         d.Rooms.View(Erika, 0, true, active: false);
         Assert.False(d.Rooms.Notice(Erika).Quit); // offen, aber hinter anderen Fenstern
-        Assert.True(d.Rooms.Open(Erika).Ok);
-        Assert.True(d.Rooms.View(Erika, 0, true, true)!.Front);
-        Assert.False(d.Rooms.View(Erika, 0, true, true)!.Front); // nur einmal
+        Assert.True(d.Rooms.Open(Erika, window: false).Ok);
+        Assert.True(d.Rooms.View(Erika, 0, false, true)!.Front);
+        Assert.False(d.Rooms.View(Erika, 0, false, true)!.Front); // nur einmal
         Assert.True(d.Rooms.Notice(Erika).Quit); // das Fenster ist vorn
         d.Clock.Now += TimeSpan.FromSeconds(10);
         Assert.False(d.Rooms.Notice(Erika).Quit);
+    }
+
+    [Fact]
+    public async Task Notice_opens_the_tray_window_and_news_arrive_at_once()
+    {
+        var d = new Device();
+        var known = (await d.Rooms.WaitAsync(Erika, "", panel: true, default)).Stamp;
+        // Ohne laufendes Fenster startet die Meldung es, der Wunsch wartet dort.
+        d.Clock.Now += TimeSpan.FromSeconds(10);
+        Assert.Equal("panel", d.Rooms.Open(Erika, window: true).Error);
+        Assert.False((await d.Rooms.WaitAsync(Erika, known, panel: false, default, TimeSpan.Zero)).Open); // nur das Fenster aus dem Tray
+        Assert.True((await d.Rooms.WaitAsync(Erika, known, panel: true, default)).Open);
+        Assert.False((await d.Rooms.WaitAsync(Erika, known, panel: true, default, TimeSpan.Zero)).Open);
+        d.Rooms.Open(Erika, window: true);
+        d.Clock.Now += TimeSpan.FromMinutes(5);
+        Assert.False((await d.Rooms.WaitAsync(Erika, known, panel: true, default, TimeSpan.Zero)).Open); // längst vergessen
+
+        // Ein wartendes Fenster erfährt sofort von der Nachricht, und nur das des Empfängers.
+        var (erika, max) = (d.Rooms.WaitAsync(Erika, known, true, default, TimeSpan.FromMinutes(5)), d.Rooms.WaitAsync(Max, known, true, default, TimeSpan.FromMinutes(5)));
+        Assert.True(d.Rooms.Open(Max, window: true).Ok);
+        Assert.True((await max.WaitAsync(TimeSpan.FromSeconds(5))).Open);
+        Assert.False(erika.IsCompleted);
+        d.Staff(Erika, 5, "Hallo");
+        Assert.NotEqual(known, (await erika.WaitAsync(TimeSpan.FromSeconds(5))).Stamp);
+        var view = await d.WaitAsync(() => d.Rooms.View(Erika, 0, true, true)!, v => v.Messages.Count > 0);
+        Assert.Empty(view.Typing!);
+        d.Rooms.Typing(new(Erika.Account, ["Tina Technik"]));
+        Assert.Equal(["Tina Technik"], d.Rooms.View(Erika, 5, true, true)!.Typing!);
+        d.Clock.Now += TimeSpan.FromMinutes(2); // das Ende ging verloren
+        Assert.Empty(d.Rooms.View(Erika, 5, true, true)!.Typing!);
+    }
+
+    [Theory]
+    [InlineData("Bericht.pdf", "Bericht.pdf")]
+    [InlineData("..\\..\\Windows\\win.ini", "win.ini")]
+    [InlineData("/etc/passwd", "passwd")]
+    [InlineData("a<b>:c?.txt", "a_b__c_.txt")]
+    [InlineData("Rechnung\u202Egpj.exe", "Rechnunggpj.exe")]
+    [InlineData("nul.txt", "_nul.txt")]
+    [InlineData("a\0b\r\n.txt", "ab.txt")]
+    [InlineData(" .. ", "Datei")]
+    [InlineData(null, "Datei")]
+    public void File_names_stay_in_their_folder(string? name, string clean) => Assert.Equal(clean, ChatFiles.CleanName(name));
+
+    [Fact]
+    public void Long_names_keep_their_ending()
+    {
+        var clean = ChatFiles.CleanName(new string('ä', 300) + ".pdf");
+        Assert.True(clean.Length <= ChatFiles.MaxName && clean.EndsWith("ä.pdf"));
+        Assert.Equal(clean, ChatFiles.CleanName(clean));
+    }
+
+    [Theory]
+    [InlineData("89504E470D0A1A0A0000", "image/png")]
+    [InlineData("FFD8FFE000104A46", "image/jpeg")]
+    [InlineData("474946383961", "image/gif")]
+    [InlineData("524946460000000057454250", "image/webp")]
+    [InlineData("3C73766720", "")] // SVG
+    [InlineData("3C68746D6C3E", "")]
+    [InlineData("8950", "")]
+    [InlineData("", "")]
+    public void Only_real_pictures_show_in_the_browser(string head, string type) => Assert.Equal(type, ChatStore.ImageType(Convert.FromHexString(head)));
+
+    [Fact]
+    public async Task Typing_ends_by_itself_and_never_shows_oneself()
+    {
+        var live = new ChatLive(new AgentConnectionTracker(), null!, TimeProvider.System);
+        var (room, anna, bert) = (new ChatLive.Room(Guid.NewGuid(), Guid.NewGuid(), Erika.Account, false), Guid.NewGuid(), Guid.NewGuid());
+        var page = live.Subscribe();
+        await live.TypesAsync(room, anna, "Anna");
+        await live.TypesAsync(room, anna, "Anna"); // tippt weiter, das ist nichts Neues
+        await live.TypesAsync(room, bert, "Bert");
+        await live.TypesAsync(room, Guid.Empty, "Erika");
+        Assert.Equal(["Bert"], live.Names(room.Chat, staff: true, anna));
+        Assert.Equal(["Anna", "Bert"], live.Names(room.Chat, staff: true, null));
+        Assert.Equal(["Erika"], live.Names(room.Chat, staff: false, null));
+        await live.StopsAsync(room, bert);
+        await live.StopsAsync(room, bert);
+        var events = 0;
+        while (page.Reader.TryRead(out var e)) { events++; Assert.True(e.Typing); }
+        Assert.Equal(4, events);
+        Assert.False(live.Watched(room.Chat));
+        live.Views(room.Chat, anna);
+        Assert.True(live.Watched(room.Chat));
+        Assert.True(await page.Reader.WaitToReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(15)));
+        Assert.Empty(live.Names(room.Chat, staff: true, null));
     }
 
     [Fact]

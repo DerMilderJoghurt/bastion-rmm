@@ -84,7 +84,7 @@
                 <button type="button" class="link-button" data-clip-clear>Verwerfen</button>
             </div>
             <div class="files-list" data-files-drop>
-                <table class="devices files-table">
+                <table class="devices files-table" data-cols="files">
                     <thead><tr><th class="files-check"><input type="checkbox" data-files-all aria-label="Alle auswählen" /></th><th>Name</th><th class="num">Größe</th><th>Geändert</th><th></th></tr></thead>
                     <tbody data-files-rows></tbody>
                 </table>
@@ -166,7 +166,7 @@
             </div>
             <p class="files-tool-state" data-search-state></p>
             <div class="files-results">
-                <table class="devices files-table">
+                <table class="devices files-table" data-cols="files-results">
                     <thead><tr><th><button type="button" data-search-sort="name">Name</button></th><th><button type="button" data-search-sort="path">Ordner</button></th><th class="num"><button type="button" data-search-sort="size">Größe</button></th><th><button type="button" data-search-sort="modified">Geändert</button></th><th></th></tr></thead>
                     <tbody data-search-rows></tbody>
                 </table>
@@ -209,7 +209,7 @@
             <div data-props-acl hidden>
                 <h3 class="props-sub">Berechtigungen</h3>
                 <div class="table-scroll props-acl">
-                    <table class="devices"><thead><tr><th>Konto</th><th>Rechte</th><th>Art</th></tr></thead><tbody data-props-acl-rows></tbody></table>
+                    <table class="devices" data-cols="off"><thead><tr><th>Konto</th><th>Rechte</th><th>Art</th></tr></thead><tbody data-props-acl-rows></tbody></table>
                 </div>
             </div>
             <div class="modal-actions">

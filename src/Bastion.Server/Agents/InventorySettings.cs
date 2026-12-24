@@ -14,6 +14,8 @@ public sealed class InventorySettings
     private const string Key = "inventory.minutes";
     public static readonly int Default = (int)AgentProtocol.InventoryInterval.TotalMinutes;
     public static readonly IReadOnlyList<int> Choices = [15, 30, 60, 120, 240, 480, 720, 1440];
+    // Weniger oder mehr nimmt der Agent nicht an.
+    public const int Min = 5, Max = 1440;
 
     private volatile int _minutes = Default;
     public int Minutes => _minutes;
@@ -26,7 +28,7 @@ public sealed class InventorySettings
     public bool Overdue(DateTimeOffset? last, string? agentVersion, DateTimeOffset now) => last is null || now - last > 2 * For(agentVersion) + TimeSpan.FromMinutes(5);
 
     /// <summary>„Alle 15 Minuten“, „Jede Stunde“, „Alle 4 Stunden“, „Einmal am Tag“.</summary>
-    public static string Text(int minutes) => minutes switch { 60 => "Jede Stunde", 1440 => "Einmal am Tag", < 60 => $"Alle {minutes} Minuten", _ => $"Alle {minutes / 60} Stunden" };
+    public static string Text(int minutes) => minutes switch { 60 => "Jede Stunde", 1440 => "Einmal am Tag", _ when minutes % 60 != 0 => $"Alle {minutes} Minuten", _ => $"Alle {minutes / 60} Stunden" };
 
     public async Task LoadAsync(BastionDbContext db, CancellationToken ct = default)
         => Set(int.TryParse(await db.Settings.AsNoTracking().Where(s => s.Key == Key).Select(s => s.Value).FirstOrDefaultAsync(ct), out var minutes) ? minutes : Default);
@@ -40,5 +42,5 @@ public sealed class InventorySettings
         Set(minutes);
     }
 
-    internal void Set(int minutes) => _minutes = Choices.Contains(minutes) ? minutes : Default;
+    internal void Set(int minutes) => _minutes = minutes is >= Min and <= Max ? minutes : Default;
 }

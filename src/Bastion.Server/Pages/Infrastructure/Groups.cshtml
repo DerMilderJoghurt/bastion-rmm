@@ -1,0 +1,15 @@
+@page "/infrastructure/groups"
+@model Bastion.Server.Pages.Infrastructure.GroupsModel
+@{
+    Layout = "_InfrastructureLayout";
+    ViewData["Title"] = "Lokale Gruppen";
+}
+@Html.AntiForgeryToken()
+<div class="page-head">
+    <div><h1>Lokale Gruppen</h1><p class="summary">Wer auf den Windows-Geräten Administrator ist oder in der Gruppe „Benutzer“ steht. Mit einer Regel legst du fest, wer das sein darf. Bastion meldet Abweichungen oder gleicht sie an.</p></div>
+    <div class="head-actions"><button type="button" class="button" data-lg-rules>Regeln festlegen</button></div>
+</div>
+<section class="card dev-table-card" data-local-groups="">
+    <div data-lg-body><p class="muted lg-pad">Lädt …</p></div>
+</section>
+<script src="~/js/local-groups.js" asp-append-version="true"></script>

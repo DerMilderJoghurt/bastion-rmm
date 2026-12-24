@@ -16,6 +16,7 @@ public sealed class AgentUninstaller(
     Updates.UpdateGuard guard,
     RustDesk.RustDeskManager rustDesk,
     Updates.PackageSetup packages,
+    Actions.AdminAccountKeeper adminAccount,
     ILogger<AgentUninstaller> logger)
 {
     private int _started;
@@ -42,7 +43,17 @@ public sealed class AgentUninstaller(
     }
 
     /// <summary>Der Wächter eines eben installierten Updates darf den Agent nach der Deinstallation nicht zurückholen.</summary>
-    public void FinishLocal() => guard.Confirm();
+    public async Task FinishLocalAsync()
+    {
+        guard.Confirm();
+        await ReleaseAccountAsync();
+    }
+
+    private async Task ReleaseAccountAsync()
+    {
+        try { await adminAccount.ReleaseAsync(); }
+        catch (Exception ex) { logger.LogWarning("Admin-Konto nicht freigegeben: {Message}", ex.Message); }
+    }
 
     /// <summary>Bestätigt dem Server (der dann das Gerät löscht) und startet die Deinstallation.</summary>
     public async Task RunAsync(Func<Task> confirmToServer)
@@ -72,6 +83,8 @@ public sealed class AgentUninstaller(
 
         try { await packages.ReleaseAsync(); }
         catch (Exception ex) { logger.LogWarning("Paketquellen nicht entfernt: {Message}", ex.Message); }
+
+        await ReleaseAccountAsync();
 
         if (!isInstalled)
         {

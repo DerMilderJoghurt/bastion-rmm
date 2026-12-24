@@ -75,6 +75,7 @@ public static class Permissions
     public const string LocalUsersManage = "localusers.manage";
     public const string AdminPasswordsView = "adminpasswords.view";
     public const string AdminPasswordsRotate = "adminpasswords.rotate";
+    public const string LocalGroupsManage = "localgroups.manage";
     public const string ChatView = "chat.view";
     public const string ChatWrite = "chat.write";
     public const string UpdatesView = "updates.view";
@@ -157,6 +158,7 @@ public static class Permissions
         new(LocalUsersManage, "Benutzer auf Geräten", "Benutzer verwalten", "Lokale Benutzer anlegen, Admin-Rechte geben oder entziehen, Benutzer aktivieren und deaktivieren.", true, [LocalUsersView, DevicesView]),
         new(AdminPasswordsView, "Benutzer auf Geräten", "Admin-Kennwörter ansehen", "Kennwörter der von Bastion verwalteten Admin-Konten einzeln anzeigen und kopieren, auch frühere und die entfernter Geräte. Damit lässt sich alles auf dem Gerät ändern, deshalb hat es nach dem Update nur der Vollzugriff.", true, [DevicesView]),
         new(AdminPasswordsRotate, "Benutzer auf Geräten", "Admin-Kennwörter wechseln", "Kennwort eines verwalteten Admin-Kontos sofort wechseln, ohne es zu sehen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
+        new(LocalGroupsManage, "Benutzer auf Geräten", "Lokale Gruppen festlegen", "Bestimmen, wer in den Windows-Gruppen „Administratoren“ und „Benutzer“ stehen darf, und Geräte automatisch angleichen. Damit lassen sich Admin-Rechte geben und nehmen, deshalb hat es nach dem Update nur der Vollzugriff.", true, [LocalUsersView, DevicesView]),
         new(ChatView, "Benutzer auf Geräten", "Chats lesen", "Unterhaltungen mit den Benutzern am Gerät lesen, auch die von anderen Technikern. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(ChatWrite, "Benutzer auf Geräten", "Mit Benutzern chatten", "Nachrichten an Benutzer schreiben, Unterhaltungen übernehmen und als erledigt markieren. Nach dem Update nur im Vollzugriff enthalten.", true, [ChatView, DevicesView]),
         new(UpdatesView, "Software & Updates", "Updates ansehen", "Verfügbare und installierte Updates ansehen und nach Updates suchen.", true, [DevicesView]),

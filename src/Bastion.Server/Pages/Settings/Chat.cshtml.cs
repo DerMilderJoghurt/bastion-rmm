@@ -43,6 +43,7 @@ public sealed class ChatModel(BastionDbContext db, ChatRules rules, ChatService 
             var days = LogRetention.Areas.ToDictionary(a => a.Key, a => a.Key == LogRetention.Chat ? rule.Days : retention.Days(a.Key));
             await retention.SaveAsync(db, days, ct);
             await retention.PruneAsync(db, time.GetUtcNow(), ct);
+            await chats.PruneFilesAsync(db, ct);
         }
         await audit.WriteAsync("settings.chat", null, Describe(rule), ct);
         await chats.PushAsync(db, db.Agents, ct);
@@ -57,6 +58,7 @@ public sealed class ChatModel(BastionDbContext db, ChatRules rules, ChatService 
         {
             await audit.WriteAsync("customer.chat", customer, own ? $"eigene Regel: {Describe(rule)}" : "erbt", ct);
             await retention.PruneAsync(db, time.GetUtcNow(), ct);
+            await chats.PruneFilesAsync(db, ct);
             await chats.PushAsync(db, db.Agents.Where(a => a.Site!.CustomerId == id), ct);
         }
         Message = own ? $"Chat für „{customer.Name}“ gespeichert." : $"„{customer.Name}“ erbt jetzt den globalen Standard.";
@@ -66,7 +68,7 @@ public sealed class ChatModel(BastionDbContext db, ChatRules rules, ChatService 
     /// <summary>Wie viele Nachrichten eine kürzere Frist löschen würde.</summary>
     public async Task<IActionResult> OnGetPreviewAsync(Guid? customer, int days, CancellationToken ct)
     {
-        if (!ChatRule.DayChoices.Contains(days)) return BadRequest();
+        if (!ChatRule.Area.Allows(days)) return BadRequest();
         if (days == 0) return new JsonResult(new { count = 0 });
         var limit = time.GetUtcNow().AddDays(-days);
         var old = customer is { } id ? db.ChatMessages.Where(m => m.Chat!.Agent!.Site!.CustomerId == id) : ChatService.Inheriting(db);
@@ -74,6 +76,6 @@ public sealed class ChatModel(BastionDbContext db, ChatRules rules, ChatService 
     }
 
     internal static string Describe(ChatRule r)
-        => !r.Enabled ? "aus" : $"ein, Benutzer schreiben selbst: {Yes(r.SelfWrite)}, Terminalserver: {Yes(r.Terminals)}, Name des Technikers: {Yes(r.ShowName)}, Firma: {(r.Provider.Length > 0 ? r.Provider : "Support")}, Aufbewahrung: {LogRetention.Text(r.Days)}, automatische Antwort: {(r.Reply.Length > 0 ? "ein" : "aus")}";
+        => !r.Enabled ? "aus" : $"ein, Benutzer schreiben selbst: {Yes(r.SelfWrite)}, Terminalserver: {Yes(r.Terminals)}, Name des Technikers: {Yes(r.ShowName)}, Firma: {(r.Provider.Length > 0 ? r.Provider : "Support")}, Aufbewahrung: {LogRetention.Text(r.Days)}, automatische Antwort: {(r.Reply.Length > 0 ? $"ein ({ChatRule.ReplyText(r.ReplyMinutes)})" : "aus")}, Dateien von Benutzern: {Yes(r.UserFiles)}, höchstens {r.FileMb} MB";
     private static string Yes(bool b) => b ? "ja" : "nein";
 }

@@ -125,7 +125,7 @@
     var rows = Model.Devices[e.State.Id];
     <section class="card tokens-card">
         <h2 class="block-title ui-customers-title">Geräte mit @e.State.Name</h2>
-        <div class="table-scroll"><table class="devices live-table">
+        <div class="table-scroll"><table class="devices live-table" data-cols="set-extensions">
             <thead><tr><th>Gerät</th><th>Kunde</th><th>Erweiterung</th><th>@e.State.Name</th><th>Selbst-Update</th></tr></thead>
             <tbody>
                 @foreach (var d in rows)

@@ -27,8 +27,8 @@ for rid in $rids; do
   dotnet publish src/Bastion.Agent/Bastion.Agent.csproj -c Release -r "$rid" -o "$out" -v quiet --nologo
   case "$rid" in
     win-*)   name="bastion-agent-$rid.zip"; cp packaging/windows/* "$out/"; (cd "$out" && zip -qr "$work/bundle/$name" .) ;;
-    linux-*) name="bastion-agent-$rid.tar.gz"; cp packaging/linux/* "$out/" ;;
-    osx-*)   name="bastion-agent-$rid.tar.gz"; cp packaging/macos/* "$out/" ;;
+    linux-*) name="bastion-agent-$rid.tar.gz"; cp packaging/linux/* packaging/unix/* "$out/" ;;
+    osx-*)   name="bastion-agent-$rid.tar.gz"; cp packaging/macos/* packaging/unix/* "$out/" ;;
     *) echo "Unbekannte Plattform: $rid" >&2; exit 1 ;;
   esac
   case "$rid" in

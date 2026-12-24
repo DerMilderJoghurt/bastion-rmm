@@ -59,7 +59,7 @@ public sealed class AdminPasswordTests : IDisposable
     [Fact]
     public void Unsinnige_Regeln_werden_geradegerueckt()
     {
-        var rule = new PasswordRule { Mode = PasswordRule.Existing, Account = "  ", Days = 3, Hours = -1, Length = 4 }.Clean();
+        var rule = new PasswordRule { Mode = PasswordRule.Existing, Account = "  ", Days = -3, Hours = -2, Length = 4 }.Clean();
         Assert.Equal((PasswordRule.Own, "", PasswordRule.DefaultDays, PasswordRule.DefaultHours, PasswordRule.DefaultLength), (rule.Mode, rule.Account, rule.Days, rule.Hours, rule.Length));
         var existing = new PasswordRule { Mode = PasswordRule.Existing, Account = " Chef " }.Clean();
         Assert.Equal("Chef", existing.AccountFor("windows"));

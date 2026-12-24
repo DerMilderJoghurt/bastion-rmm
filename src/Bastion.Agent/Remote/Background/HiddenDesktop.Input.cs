@@ -52,6 +52,7 @@ internal sealed partial class HiddenDesktop
 
     public void MouseMove(int x, int y)
     {
+        _input = Environment.TickCount64;
         var p = _mouse = new POINT { X = x, Y = y };
         if (_drag is { } drag) { Move(drag, p); return; }
         var target = _pressed != IntPtr.Zero ? _pressed : Under(p);
@@ -63,6 +64,7 @@ internal sealed partial class HiddenDesktop
 
     public void MouseButton(int button, bool down, int x, int y)
     {
+        _input = Environment.TickCount64;
         var p = new POINT { X = x, Y = y };
         var (press, release, twice, flag) = button switch
         {
@@ -158,6 +160,7 @@ internal sealed partial class HiddenDesktop
 
     public void MouseWheel(int vertical, int horizontal)
     {
+        _input = Environment.TickCount64;
         var target = Under(_mouse);
         if (target == IntPtr.Zero) return;
         if (vertical != 0) PostMessage(target, WM_MOUSEWHEEL, new IntPtr((vertical << 16) | _buttons), Point(_mouse.X, _mouse.Y));
@@ -210,6 +213,7 @@ internal sealed partial class HiddenDesktop
 
     public void Key(string code, bool down)
     {
+        _input = Environment.TickCount64;
         if (code is "MetaLeft" or "MetaRight" or "OSLeft" or "OSRight" || !KeyCodes.TryGet(code, out var scan)) return;
         if (IsModifier(code))
         {
@@ -322,6 +326,7 @@ internal sealed partial class HiddenDesktop
 
     public void TypeText(string text)
     {
+        _input = Environment.TickCount64;
         var focus = Focus();
         if (focus == IntPtr.Zero) return;
         var sent = 0;

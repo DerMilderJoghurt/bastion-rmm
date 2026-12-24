@@ -3,14 +3,18 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/ebitengine/purego/objc"
 	"golang.org/x/image/bmp"
+	"golang.org/x/image/tiff"
+	"golang.org/x/sys/unix"
 )
 
 // Fenster des Agents auf dem Mac. Es gehört zum selben Programm wie das Symbol der VPNs, so gibt es immer nur eins in der
@@ -140,6 +144,102 @@ func (m *macPanel) pasteText(done func(string)) {
 	}
 }
 
+// ---- Dateien ----
+
+const macFiles = "NSFilenamesPboardType"
+
+// boardFiles liest die Dateien aus Zwischenablage oder Ziehen.
+func boardFiles(board objc.ID) (out []string) {
+	list := board.Send(sel("propertyListForType:"), nsString(macFiles))
+	if list == 0 {
+		return nil
+	}
+	for i := range min(objc.Send[int](list, sel("count")), 50) {
+		out = append(out, goString(list.Send(sel("objectAtIndex:"), i)))
+	}
+	return out
+}
+
+func boardData(board objc.ID, kind string) []byte {
+	data := board.Send(sel("dataForType:"), nsString(kind))
+	if data == 0 {
+		return nil
+	}
+	size := objc.Send[int](data, sel("length"))
+	if size <= 0 || size > 1<<30 {
+		return nil
+	}
+	out := make([]byte, size)
+	data.Send(sel("getBytes:length:"), &out[0], size)
+	return out
+}
+
+func (m *macPanel) pasteFiles(done func([]string, []byte)) {
+	board := class("NSPasteboard").Send(sel("generalPasteboard"))
+	if paths := boardFiles(board); len(paths) > 0 {
+		done(paths, nil)
+		return
+	}
+	if board.Send(sel("stringForType:"), nsString("public.utf8-plain-text")) != 0 { // Tabellen legen zum Text ein Bild davon ab
+		done(nil, nil)
+		return
+	}
+	if data := boardData(board, "public.png"); data != nil {
+		done(nil, data)
+		return
+	}
+	data := boardData(board, "public.tiff")
+	if data == nil {
+		done(nil, nil)
+		return
+	}
+	go func() {
+		img, _ := tiff.Decode(bytes.NewReader(data))
+		picture := encodePNG(img)
+		m.post(func() { done(nil, picture) })
+	}()
+}
+
+func (m *macPanel) pickFiles(done func([]string)) {
+	dialog := class("NSOpenPanel").Send(sel("openPanel"))
+	dialog.Send(sel("setAllowsMultipleSelection:"), true)
+	dialog.Send(sel("setCanChooseDirectories:"), false)
+	if objc.Send[int](dialog, sel("runModal")) != 1 {
+		return
+	}
+	urls := dialog.Send(sel("URLs"))
+	var paths []string
+	for i := range objc.Send[int](urls, sel("count")) {
+		paths = append(paths, goString(urls.Send(sel("objectAtIndex:"), i).Send(sel("path"))))
+	}
+	done(paths)
+}
+
+func allowForeground() {}
+
+// startPanel öffnet das Programm in der Menüleiste. macOS lässt davon nur eins laufen.
+func startPanel() error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	bundle := filepath.Dir(filepath.Dir(filepath.Dir(exe)))
+	if !strings.HasSuffix(bundle, ".app") {
+		return errors.New("Das Programm liegt nicht in einem App-Paket.")
+	}
+	return exec.Command("/usr/bin/open", bundle).Run()
+}
+
+func downloadFolder() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, "Downloads")
+}
+
+// markDownloaded kennzeichnet die Datei wie ein Browser, damit macOS sie vor dem Öffnen prüft.
+func markDownloaded(path string) {
+	_ = unix.Setxattr(path, "com.apple.quarantine", fmt.Appendf(nil, "0081;%x;Bastion;", time.Now().Unix()), 0)
+}
+
 func (m *macPanel) saveLook(english, light bool) {
 	m.titleColor()
 	m.app.showMenu()
@@ -213,8 +313,26 @@ func registerPanelView() error {
 			m.wheel(lines)
 		})},
 		{Cmd: sel("keyDown:"), Fn: with((*macPanel).keyDown)},
+		{Cmd: sel("draggingEntered:"), Fn: func(_ objc.ID, _ objc.SEL, info objc.ID) uint { return dragAnswer() }},
+		{Cmd: sel("draggingUpdated:"), Fn: func(_ objc.ID, _ objc.SEL, info objc.ID) uint { return dragAnswer() }},
+		{Cmd: sel("prepareForDragOperation:"), Fn: func(objc.ID, objc.SEL, objc.ID) bool { return true }},
+		{Cmd: sel("performDragOperation:"), Fn: func(_ objc.ID, _ objc.SEL, info objc.ID) bool {
+			if dragAnswer() == 0 {
+				return false
+			}
+			app.panel.attachPaths(boardFiles(info.Send(sel("draggingPasteboard"))))
+			return true
+		}},
 	})
 	return err
+}
+
+// dragAnswer: 1 = die Datei darf hier fallen, 0 = nicht.
+func dragAnswer() uint {
+	if app != nil && app.panel != nil && app.panel.canAttach() {
+		return 1
+	}
+	return 0
 }
 
 func (m *macPanel) create() bool {
@@ -236,6 +354,7 @@ func (m *macPanel) create() bool {
 		objc.Send[objc.ID](m.view, sel("setContentCompressionResistancePriority:forOrientation:"), float32(1), direction)
 		objc.Send[objc.ID](m.view, sel("setContentHuggingPriority:forOrientation:"), float32(1), direction)
 	}
+	m.view.Send(sel("registerForDraggedTypes:"), class("NSArray").Send(sel("arrayWithObject:"), nsString(macFiles)))
 	m.window.Send(sel("setContentView:"), m.view)
 	m.window.Send(sel("setAcceptsMouseMovedEvents:"), true)
 	m.window.Send(sel("setDelegate:"), m.app.target)
@@ -266,10 +385,7 @@ func (m *macPanel) show() {
 		return
 	}
 	if !objc.Send[bool](m.window, sel("isVisible")) {
-		if len(m.vpns) > 0 {
-			m.section = "vpn"
-		}
-		m.open(m.section)
+		m.open(m.firstSection())
 	}
 	m.window.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
 	class("NSApplication").Send(sel("sharedApplication")).Send(sel("activateIgnoringOtherApps:"), true)

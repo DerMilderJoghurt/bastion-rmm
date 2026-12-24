@@ -1,11 +1,14 @@
 package main
 
 import (
+	"encoding/binary"
 	"errors"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -55,8 +58,10 @@ type linuxPanel struct {
 	plain   xproto.Cursor
 	finger  xproto.Cursor
 	beamed  xproto.Cursor
-	shape   xproto.Cursor // gerade gezeigt
-	paste   func(string)  // wartet auf die Zwischenablage
+	shape   xproto.Cursor                  // gerade gezeigt
+	paste   func(kind string, data []byte) // wartet auf die Zwischenablage
+	pasting []byte                         // große Inhalte kommen in Stücken
+	kind    string
 	keys    *xproto.GetKeyboardMappingReply
 	first   xproto.Keycode
 	changed func() // Menü und Symbol neu
@@ -65,7 +70,7 @@ type linuxPanel struct {
 }
 
 const panelEvents = xproto.EventMaskExposure | xproto.EventMaskKeyPress | xproto.EventMaskButtonPress | xproto.EventMaskButtonRelease |
-	xproto.EventMaskPointerMotion | xproto.EventMaskLeaveWindow | xproto.EventMaskStructureNotify | xproto.EventMaskFocusChange
+	xproto.EventMaskPointerMotion | xproto.EventMaskLeaveWindow | xproto.EventMaskStructureNotify | xproto.EventMaskFocusChange | xproto.EventMaskPropertyChange
 
 func newLinuxPanel(watch *Watcher, open bool, changed func()) *linuxPanel {
 	x := openX11("Bastion Agent", "bastion-agent", panelEvents)
@@ -102,6 +107,7 @@ func runChatWindow() int {
 	}
 	m.only, m.mode, m.section = true, "chat", "chat"
 	go m.follow()
+	go m.followChat()
 	m.loop()
 	return 0
 }
@@ -183,27 +189,155 @@ func (m *linuxPanel) copyText(text string) bool {
 	return true
 }
 
-// pasteText fragt das Programm, dem die Zwischenablage gehört. Die Antwort kommt als Ereignis.
+// fetch fragt das Programm, dem die Zwischenablage gehört. Die Antwort kommt als Ereignis, ohne Inhalt dieser Art ist sie leer.
+func (m *linuxPanel) fetch(kind string, done func(kind string, data []byte)) {
+	m.paste, m.pasting, m.kind = done, nil, ""
+	xproto.ConvertSelection(m.x.conn, m.x.id, m.x.atom("CLIPBOARD"), m.x.atom(kind), m.x.atom("BASTION_PASTE"), xproto.TimeCurrentTime)
+}
+
 func (m *linuxPanel) pasteText(done func(string)) {
 	if m.x.copied != "" {
 		done(m.x.copied)
 		return
 	}
-	m.paste = done
-	xproto.ConvertSelection(m.x.conn, m.x.id, m.x.atom("CLIPBOARD"), m.x.atom("UTF8_STRING"), m.x.atom("BASTION_PASTE"), xproto.TimeCurrentTime)
+	m.fetch("UTF8_STRING", func(_ string, data []byte) {
+		if len(data) > 0 && len(data) < 1<<20 {
+			done(strings.ToValidUTF8(string(data), ""))
+		}
+	})
 }
 
-func (m *linuxPanel) pasted(e xproto.SelectionNotifyEvent) {
-	done := m.paste
-	m.paste = nil
-	if done == nil || e.Property == 0 {
+func (m *linuxPanel) pasteFiles(done func([]string, []byte)) {
+	if m.x.copied != "" {
+		done(nil, nil)
 		return
 	}
-	answer, err := xproto.GetProperty(m.x.conn, true, m.x.id, e.Property, xproto.GetPropertyTypeAny, 0, 4096).Reply()
-	if err == nil && answer.Format == 8 { // sehr langer Text käme in Stücken, der passt hier ohnehin nicht hinein
-		done(strings.ToValidUTF8(string(answer.Value), ""))
+	m.fetch("TARGETS", func(_ string, data []byte) {
+		offers := func(kind string) bool {
+			for i := 0; i+4 <= len(data); i += 4 {
+				if xproto.Atom(binary.LittleEndian.Uint32(data[i:])) == m.x.atom(kind) {
+					return true
+				}
+			}
+			return false
+		}
+		switch {
+		case offers("text/uri-list"):
+			m.fetch("text/uri-list", func(_ string, list []byte) { done(pathsOf(string(list)), nil) })
+		case offers("image/png") && !offers("UTF8_STRING"):
+			m.fetch("image/png", func(_ string, picture []byte) { done(nil, picture) })
+		default:
+			done(nil, nil)
+		}
+	})
+}
+
+// pathsOf liest die Dateien aus einer Liste von Adressen.
+func pathsOf(list string) (out []string) {
+	for _, line := range strings.Fields(list) {
+		if u, err := url.Parse(line); err == nil && u.Scheme == "file" {
+			out = append(out, u.Path)
+		}
+	}
+	return out
+}
+
+const pasteLimit = 300 << 20
+
+func (m *linuxPanel) pasted(e xproto.SelectionNotifyEvent) {
+	if m.paste == nil {
+		return
+	}
+	if e.Property == 0 {
+		m.pasteDone(nil)
+		return
+	}
+	kind, data := m.property(e.Property)
+	if kind == m.x.atom("INCR") { // kommt in Stücken, jedes meldet sich als geänderte Eigenschaft
+		m.kind = "INCR"
+		return
+	}
+	m.pasteDone(data)
+}
+
+func (m *linuxPanel) pastedPart(e xproto.PropertyNotifyEvent) {
+	if m.kind != "INCR" || e.State != xproto.PropertyNewValue || e.Atom != m.x.atom("BASTION_PASTE") {
+		return
+	}
+	if _, part := m.property(e.Atom); len(part) > 0 && len(m.pasting) < pasteLimit {
+		m.pasting = append(m.pasting, part...)
+	} else {
+		m.pasteDone(m.pasting)
 	}
 }
+
+func (m *linuxPanel) pasteDone(data []byte) {
+	done := m.paste
+	m.paste, m.pasting, m.kind = nil, nil, ""
+	if done != nil {
+		done("", data)
+	}
+}
+
+// property liest eine Eigenschaft ganz und löscht sie, das ist zugleich das Zeichen für das nächste Stück.
+func (m *linuxPanel) property(name xproto.Atom) (kind xproto.Atom, data []byte) {
+	for at := uint32(0); ; {
+		part, err := xproto.GetProperty(m.x.conn, true, m.x.id, name, xproto.GetPropertyTypeAny, at, 50_000).Reply()
+		if err != nil {
+			return kind, nil
+		}
+		kind, data = part.Type, append(data, part.Value...)
+		if part.BytesAfter == 0 || len(data) > pasteLimit {
+			return kind, data
+		}
+		at += uint32(len(part.Value) / 4)
+	}
+}
+
+// pickFiles nimmt den Dateidialog des Desktops, das Fenster zeichnet selbst keinen.
+func (m *linuxPanel) pickFiles(done func([]string)) {
+	for _, call := range [][]string{{"kdialog", "--getopenfilename", "--multiple", "--separate-output", "."}, {"zenity", "--file-selection", "--multiple", "--separator=\n"}, {"qarma", "--file-selection", "--multiple", "--separator=\n"}} {
+		path, err := exec.LookPath(call[0])
+		if err != nil || call[0] == "kdialog" && !strings.Contains(os.Getenv("XDG_CURRENT_DESKTOP"), "KDE") {
+			continue
+		}
+		go func() {
+			cmd := exec.Command(path, call[1:]...)
+			cmd.Dir, _ = os.UserHomeDir()
+			out, err := cmd.Output()
+			if err != nil {
+				return // abgebrochen
+			}
+			paths := slices.DeleteFunc(strings.Split(string(out), "\n"), func(s string) bool { return s == "" })
+			m.post(func() { done(paths) })
+		}()
+		return
+	}
+	m.say(m.t("Zum Auswählen fehlt ein Programm. Kopieren Sie die Datei und fügen Sie sie hier mit Strg+V ein."))
+}
+
+func allowForeground() {}
+
+func startPanel() error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return startForUser([]string{exe, "tray"})
+}
+
+func downloadFolder() string {
+	home, _ := os.UserHomeDir()
+	if out, err := exec.Command("xdg-user-dir", "DOWNLOAD").Output(); err == nil {
+		if path := strings.TrimSpace(string(out)); filepath.IsAbs(path) && filepath.Clean(path) != filepath.Clean(home) {
+			return path
+		}
+	}
+	return filepath.Join(home, "Downloads")
+}
+
+// markDownloaded: Linux kennt kein solches Kennzeichen. Ausführbar ist die Datei ohnehin nicht.
+func markDownloaded(string) {}
 
 func (m *linuxPanel) saveLook(english, light bool) {
 	m.titleColor()
@@ -272,10 +406,7 @@ func (m *linuxPanel) show() {
 			[]uint32{uint32(x), uint32(y), uint32(width), uint32(height)})
 		m.size = [2]int{width, height}
 		m.visible.Store(true)
-		if len(m.vpns) > 0 {
-			m.section = "vpn"
-		}
-		m.open(m.section)
+		m.open(m.firstSection())
 		xproto.MapWindow(m.x.conn, m.x.id)
 	}
 	xproto.ConfigureWindow(m.x.conn, m.x.id, xproto.ConfigWindowStackMode, []uint32{xproto.StackModeAbove})
@@ -351,6 +482,8 @@ func (m *linuxPanel) handle(event xgb.Event) {
 		m.x.answerPaste(e)
 	case xproto.SelectionNotifyEvent:
 		m.pasted(e)
+	case xproto.PropertyNotifyEvent:
+		m.pastedPart(e)
 	case xproto.SelectionClearEvent:
 		m.x.copied = ""
 	}

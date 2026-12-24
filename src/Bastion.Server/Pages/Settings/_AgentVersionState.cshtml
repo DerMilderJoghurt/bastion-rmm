@@ -11,7 +11,7 @@
 <section class="card tokens-card">
     <h2 class="block-title ui-customers-title">Versionen</h2>
     <div class="table-scroll">
-        <table class="devices live-table av-versions">
+        <table class="devices live-table av-versions" data-cols="agent-versions">
             <thead><tr><th>Version</th><th>Status</th><th>Herkunft</th><th>Installiert</th><th aria-label="Aktionen"></th></tr></thead>
             <tbody>
             @foreach (var v in Model.Versions)
@@ -62,7 +62,7 @@
     <h2 class="block-title ui-customers-title">Geräte</h2>
     <div class="av-total"><span class="upd-bar"><i style="width:@(total == 0 ? 0 : 100 * Model.Current / total)%"></i></span><span class="muted fine">@Model.Current von @total auf dem Stand, der für sie freigegeben ist</span></div>
     <div class="table-scroll">
-        <table class="devices live-table">
+        <table class="devices live-table" data-cols="agent-rollout">
             <thead><tr><th>Gerät</th><th>Kunde</th><th>Installiert</th><th>Ziel</th><th>Stand</th></tr></thead>
             <tbody>
             @foreach (var d in Model.Devices)

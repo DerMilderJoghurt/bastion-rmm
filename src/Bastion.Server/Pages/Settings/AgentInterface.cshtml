@@ -26,7 +26,7 @@
     @if (Model.Assigned.Count > 0)
     {
         <div class="table-scroll">
-            <table class="devices live-table">
+            <table class="devices live-table" data-cols="set-interface-rules">
                 <thead><tr><th>Zuweisung</th><th>Priorität</th><th>Geräte</th><th>Agent-Fenster</th><th class="num" aria-label="Aktionen"></th></tr></thead>
                 <tbody>
                 @foreach (var a in Model.Assigned)
@@ -72,7 +72,7 @@
     </div>
     <p class="muted fine ui-devices-hint" data-ui-devices-hint hidden>Eine eigene Regel legst du am Gerät im Menü „…“ unter „Agent-Oberfläche“ an.</p>
     <div class="table-scroll">
-        <table class="devices live-table">
+        <table class="devices live-table" data-cols="set-interface">
             <thead><tr><th>Name</th><th>Status</th><th>Agent-Fenster</th><th class="num" aria-label="Bearbeiten"></th></tr></thead>
             <tbody>
             @foreach (var c in Model.Rows)

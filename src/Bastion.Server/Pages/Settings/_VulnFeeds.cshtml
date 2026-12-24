@@ -12,7 +12,7 @@
     @if (groups.Count > 0)
     {
         <div class="table-scroll" data-no-fit>
-            <table class="devices"><thead><tr><th>Quelle</th><th>Zuletzt geladen</th><th>Zustand</th></tr></thead><tbody>
+            <table class="devices" data-cols="set-feeds"><thead><tr><th>Quelle</th><th>Zuletzt geladen</th><th>Zustand</th></tr></thead><tbody>
                 @foreach (var g in groups)
                 {
                     var loaded = g.Where(f => f.FetchedUtc is not null).ToList();

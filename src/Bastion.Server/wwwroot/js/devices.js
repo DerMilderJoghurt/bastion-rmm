@@ -22,20 +22,21 @@
     const statusOf = r => r.removing ? 'Wird entfernt' : r.maintenance ? 'Wartung' : r.state?.levelLabel ? `Offline (${r.state.levelLabel})` : r.state?.label ?? (r.online ? 'Online' : 'Offline');
     const text = {
         name: r => r.name, customer: r => r.customer || 'Nicht zugeordnet', site: r => r.site || '–', user: r => r.user || '–',
-        class: r => r.class || '–', status: statusOf, os: r => r.os || '–', ip: r => r.ip || r.publicIp || '–', agent: r => r.agent || '–',
+        class: r => r.class || '–', status: statusOf, os: r => r.os || '–', ip: r => r.ip || r.publicIp || '–', agent: r => r.agent || '–', updates: r => r.updates == null ? '–' : String(r.updates),
         seen: r => r.seen ? new Date(r.seen).toLocaleString('de-DE') : 'nie',
     };
     const sortKey = {
         status: r => (r.online ? 0 : 1) + (r.removing ? 3 : 0),
         seen: r => -(r.seen ? Date.parse(r.seen) : 0),
         ip: r => (r.ip || r.publicIp || '').split('.').map(n => n.padStart(3, '0')).join('.'),
+        updates: r => r.updates ?? null,
         agent: r => (r.agent || '').split('.').map(n => n.padStart(5, '0')).join('.'),
     };
     // Spalten (ab 0.43.0): Auswahl und Reihenfolge im Benutzerprofil, eigene Felder kommen dazu.
     const colData = JSON.parse($('#devices-columns')?.textContent || '{}');
     const Base = [
         ['customer', 'Kunde', true], ['site', 'Standort', true], ['user', 'Letzter Benutzer', true], ['class', 'Klasse', true],
-        ['status', 'Status', true], ['os', 'Betriebssystem', true], ['ip', 'IP-Adresse', false], ['agent', 'Agent', true], ['seen', 'Letzter Heartbeat', false],
+        ['status', 'Status', true], ['os', 'Betriebssystem', true], ['ip', 'IP-Adresse', false], ['agent', 'Agent', true], ['updates', 'Updates', true], ['seen', 'Letzter Heartbeat', false],
     ];
     const Extra = [
         ['dns', 'DNS-Hostname', false], ['custNo', 'Kundennummer', true], ['contact', 'Ansprechpartner', true], ['manufacturer', 'Hersteller', true],
@@ -50,7 +51,8 @@
     const TargetLabel = { customer: 'Kunde', site: 'Standort', device: 'Gerät' };
     for (const c of colData.custom || []) Cols.set(c.key, { key: c.key, label: c.name, filter: true, group: 'Eigene Felder · ' + c.category, target: TargetLabel[c.target] || '' });
     const DefaultCols = Base.map(b => b[0]);
-    let columns = (colData.chosen || DefaultCols).filter(k => Cols.has(k));
+    const layout = colData.layout || {};
+    let columns = (layout.columns || DefaultCols).filter(k => Cols.has(k));
     if (!columns.length) columns = [...DefaultCols];
     const fmtBytes = n => { const g = n / 1073741824; return g >= 1 ? `${g.toFixed(g >= 10 ? 0 : 1).replace('.', ',')} GB` : `${Math.round(n / 1048576)} MB`; };
     const fmtDate = v => new Date(v).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
@@ -90,7 +92,8 @@
 
     const colFilter = bastionFilter.columns({
         table: $('[data-dev-head]').closest('table'), cols: () => state.cols, items: () => rows.filter(matches), label: k => k === 'name' ? 'Name' : Cols.get(k).label,
-        value: (r, k) => k === 'tags' ? r.tags.length ? r.tags : '' : text[k]?.(r), change: () => { state.page = 1; save(); render(); },
+        value: (r, k) => k === 'tags' ? r.tags.length ? r.tags : '' : k === 'updates' && r.updates == null ? 'Unbekannt' : text[k]?.(r),
+        range: k => k === 'updates', name: (k, v) => k === 'updates' && v === '0' ? 'Keine' : undefined, change: () => { state.page = 1; save(); render(); },
     });
     /** Alles außer den Filtern in den Spaltenköpfen. */
     function matches(r) {
@@ -102,7 +105,7 @@
         if (state.tag && !r.tags.some(t => t.toLowerCase() === state.tag.toLowerCase())) return false;
         if (state.q) {
             const q = state.q.toLowerCase();
-            const hay = [r.name, ...r.tags, r.publicIp, r.net?.kind, ...columns.map(k => text[k]?.(r))].filter(Boolean).join(' ').toLowerCase();
+            const hay = [r.name, ...r.tags, r.publicIp, r.net?.kind, ...columns.map(k => k === 'updates' ? '' : text[k]?.(r))].filter(Boolean).join(' ').toLowerCase();
             if (!q.split(/\s+/).every(part => hay.includes(part))) return false;
         }
         return true;
@@ -111,6 +114,8 @@
         const key = sortKey[state.sort] || (r => (text[state.sort] || text.name)(r).toLowerCase());
         return rows.filter(r => matches(r) && colFilter.pass(r)).sort((a, b) => {
             const x = key(a), y = key(b);
+            // Unbekanntes steht immer am Ende.
+            if (x === null || y === null) return (x === null) - (y === null) || a.name.localeCompare(b.name, 'de', { sensitivity: 'base' });
             return (x < y ? -1 : x > y ? 1 : a.name.localeCompare(b.name, 'de', { sensitivity: 'base' })) * state.dir;
         });
     }
@@ -152,6 +157,7 @@
             td.colSpan = columns.length + 2; tr.append(td); body.append(tr);
         }
         for (const r of page) body.append(row(r));
+        widths.apply();
         $('[data-dev-range]').textContent = list.length ? `${start + 1}–${start + page.length} von ${list.length}` : '0 von 0';
         pager(pages);
         const all = $('[data-sel-all]');
@@ -205,11 +211,18 @@
                 if (r.net) { const td = el('td', 'muted', '–'); td.dataset.tip = r.net.monitorName ? `Ohne Agent, überwacht durch ${r.net.monitorName}` : 'Ohne Agent, wird nicht überwacht'; return td; }
                 const td = el('td'); const av = el('span', 'badge mono' + (r.outdated ? ' warn' : ''), r.agent || '–');
                 if (r.outdated) av.dataset.tip = 'Agent veraltet'; td.append(av);
-                if (r.updates > 0) { const u = el('span', 'badge upd', `↑ ${r.updates}`); u.dataset.tip = `${r.updates} Update${r.updates === 1 ? '' : 's'} ausstehend`; td.append(' ', u); }
                 if (r.x?.updateStuck) { const s = el('span', 'badge bad', 'Update hängt'); s.dataset.tip = r.x.updateStuck; td.append(' ', s); }
                 const problems = r.problems - (r.x?.updateStuck ? 1 : 0);
                 if (problems > 0) { const p = el('span', 'badge bad', `${problems} Problem${problems === 1 ? '' : 'e'}`); p.dataset.tip = 'Wiederholte Fehler im Agent, Details auf der Geräteseite'; td.append(' ', p); }
                 return td;
+            }
+            case 'updates': {
+                if (r.updates == null) { const td = el('td', 'muted', '–'); td.dataset.tip = r.net ? 'Ohne Agent' : 'Noch nicht gemeldet'; return td; }
+                const td = el('td'), u = el('a', 'badge mono upd-link' + (r.updates ? ' upd' : ''), r.updates.toLocaleString('de-DE')), system = r.systemUpdates ?? 0;
+                u.href = `/devices/${r.id}?tab=updates`;
+                u.dataset.tip = r.updates ? `${r.updates} Update${r.updates === 1 ? '' : 's'} ausstehend\nSystem: ${system}\nAnwendungen: ${r.updates - system}` : 'Alles aktuell';
+                u.setAttribute('aria-label', `${r.updates} Updates für ${r.name} ansehen`);
+                td.append(u); return td;
             }
             case 'reboot': {
                 const v = text.reboot(r), td = el('td', v === 'Ja' ? '' : 'muted', v === 'Ja' ? null : v);
@@ -263,7 +276,15 @@
             th.append(colFilter.button(k));
             tr.append(th);
         }
+        widths.head();
     }
+    // Breiten (ab 0.70.1), zusammen mit der Auswahl im Benutzerprofil.
+    const saveLayout = next => fetch('/api/me/device-columns', { method: 'POST', headers: { 'Content-Type': 'application/json', RequestVerificationToken: token }, body: JSON.stringify(next) }).then(r => { if (!r.ok) throw new Error(); });
+    const isDefault = list => list.length === DefaultCols.length && list.every((k, i) => k === DefaultCols[i]);
+    const widths = bastionWidths({
+        table: $('[data-dev-head]').closest('table'), label: k => k === 'name' ? 'Name' : Cols.get(k).label, layout,
+        change: w => saveLayout({ columns: isDefault(columns) ? null : columns, ...w }).catch(() => window.bastionToast('Die Spaltenbreiten konnten nicht gespeichert werden.', 'error')),
+    });
     buildHead();
 
     document.querySelectorAll('[data-quick]').forEach(b => b.addEventListener('click', () => {
@@ -356,72 +377,25 @@
 
 
     // Spalten anpassen und CSV-Export (ab 0.43.0).
-    const colDialog = document.getElementById('dev-columns-dialog');
-    let draft = [];
-    function renderCols() {
-        const body = colDialog.querySelector('[data-cols-body]');
-        const q = colDialog.querySelector('[data-cols-search]').value.trim().toLowerCase();
-        const match = c => !q || c.label.toLowerCase().includes(q) || (c.group || '').toLowerCase().includes(q);
-        body.textContent = '';
-        body.append(el('h3', null, `Sichtbare Spalten (${draft.length + 1}) – in dieser Reihenfolge`));
-        const vis = el('div', 'cols-list');
-        const nameLine = el('div', 'cols-line fixed');
-        const nb = el('input'); nb.type = 'checkbox'; nb.checked = true; nb.disabled = true;
-        nameLine.append(nb, el('span', null, 'Name'), el('span', 'muted fine', 'immer sichtbar'));
-        vis.append(nameLine);
-        draft.forEach((k, i) => {
-            const c = Cols.get(k); if (!match(c)) return;
-            const line = el('div', 'cols-line');
-            const cb = el('input'); cb.type = 'checkbox'; cb.checked = true; cb.setAttribute('aria-label', c.label + ' ausblenden');
-            cb.addEventListener('change', () => { draft.splice(draft.indexOf(k), 1); renderCols(); });
-            const lab = el('span', null, c.label);
-            line.append(cb, lab);
-            if (c.target) line.append(el('span', 'badge cols-target', c.target));
-            const up = el('button', 'icon-button small', '↑'); up.type = 'button'; up.disabled = i === 0; up.setAttribute('aria-label', c.label + ' nach oben');
-            const down = el('button', 'icon-button small', '↓'); down.type = 'button'; down.disabled = i === draft.length - 1; down.setAttribute('aria-label', c.label + ' nach unten');
-            up.addEventListener('click', () => { [draft[i - 1], draft[i]] = [draft[i], draft[i - 1]]; renderCols(); });
-            down.addEventListener('click', () => { [draft[i + 1], draft[i]] = [draft[i], draft[i + 1]]; renderCols(); });
-            line.append(el('span', 'remote-spacer'), up, down);
-            vis.append(line);
-        });
-        body.append(vis);
-        const groups = new Map();
-        for (const c of Cols.values()) if (!draft.includes(c.key) && match(c)) { if (!groups.has(c.group)) groups.set(c.group, []); groups.get(c.group).push(c); }
-        for (const [g, list] of groups) {
-            body.append(el('h3', null, g));
-            const box = el('div', 'cols-list');
-            for (const c of list) {
-                const line = el('label', 'cols-line');
-                const cb = el('input'); cb.type = 'checkbox';
-                cb.addEventListener('change', () => { draft.push(c.key); renderCols(); });
-                line.append(cb, el('span', null, c.label));
-                if (c.target) line.append(el('span', 'badge cols-target', c.target));
-                box.append(line);
-            }
-            body.append(box);
-        }
-        if (!(colData.custom || []).length && !q) body.append(el('p', 'muted fine', 'Eigene Felder erscheinen hier, sobald du unter Verwaltung › Eigene Felder welche anlegst.'));
-    }
-    $('[data-dev-columns-open]').addEventListener('click', () => {
+    function openColumns() {
         $('[data-dev-more]').open = false;
-        draft = [...columns];
-        colDialog.querySelector('[data-cols-search]').value = '';
-        renderCols(); colDialog.showModal();
-    });
-    colDialog.querySelector('[data-cols-search]').addEventListener('input', renderCols);
-    colDialog.querySelector('[data-cols-default]').addEventListener('click', () => { draft = [...DefaultCols]; renderCols(); });
-    colDialog.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => colDialog.close()));
-    colDialog.querySelector('[data-cols-apply]').addEventListener('click', async () => {
-        const same = draft.length === DefaultCols.length && draft.every((k, i) => k === DefaultCols[i]);
-        try {
-            const r = await fetch('/api/me/device-columns', { method: 'POST', headers: { 'Content-Type': 'application/json', RequestVerificationToken: token }, body: JSON.stringify({ columns: same ? [] : draft }) });
-            if (!r.ok) throw new Error();
-        } catch { window.bastionToast('Spalten konnten nicht gespeichert werden.', 'error'); return; }
-        columns = [...draft];
-        if (!['name', ...columns].includes(state.sort) && !(state.sort in sortKey) && !text[state.sort]) state.sort = 'name';
-        colDialog.close(); buildHead(); render();
-        window.bastionToast('Spalten übernommen.', 'ok');
-    });
+        bastionColumns.dialog({
+            cols: [...Cols.values()], fixed: ['Name'], draft: columns, defaults: DefaultCols, widths,
+            intro: 'Wähle, welche Spalten die Tabelle zeigt und in welcher Reihenfolge, auch eigene Felder. Die Auswahl gilt für dich auf jedem Rechner. Der CSV-Export übernimmt genau diese Spalten.',
+            note: (colData.custom || []).length ? '' : 'Eigene Felder erscheinen hier, sobald du unter Verwaltung › Eigene Felder welche anlegst.',
+            async apply(draft, sizes) {
+                const before = columns, was = widths.state;
+                columns = draft;
+                if (!['name', ...columns].includes(state.sort) && !(state.sort in sortKey) && !text[state.sort]) state.sort = 'name';
+                buildHead(); widths.use(sizes);
+                try { await saveLayout({ columns: isDefault(columns) ? null : columns, ...widths.state }); }
+                catch (e) { columns = before; buildHead(); widths.restore(was); throw e; }
+                finally { render(); }
+            },
+        });
+    }
+    $('[data-dev-columns-open]').addEventListener('click', openColumns);
+    bastionColumns.button($('[data-dev-head]').closest('table'), openColumns);
     $('[data-dev-export]').addEventListener('click', () => {
         $('[data-dev-more]').open = false;
         const list = filtered();

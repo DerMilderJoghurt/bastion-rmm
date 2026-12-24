@@ -41,7 +41,7 @@ src/
   Bastion.Agent/    Worker Service: läuft als Windows-Dienst, systemd-Dienst oder launchd-Daemon
 tests/
   Bastion.Tests/    Unit-Tests
-packaging/          Installationsskripte je Betriebssystem
+packaging/          Installationsskripte (unix/ für Linux und Mac gemeinsam) und Deinstallation je Betriebssystem
 ```
 
 ### Wie der Agent mit dem Server spricht
@@ -77,7 +77,7 @@ Zum Entwickeln zeigt `BASTION_REMOTE_TESTPATTERN=1` ein bewegtes Testbild.
 
 ### Hintergrundmodus
 
-Ab Agent 0.74.0, nur Windows, Recht `remote.background`. Der Agent legt in der Konsolensitzung einen verborgenen Desktop an und startet dort Programme als SYSTEM (`Remote/Background/HiddenDesktop*.cs`). Weil Windows so einen Desktop nicht selbst zeichnet, holt der Agent jedes Fenster einzeln und setzt das Bild zusammen. Eingaben schickt er als Fensternachrichten. Ohne Windows zeigt `TestDesktop.cs` ein Testbild, `BASTION_BACKGROUND_FAIL=<Grund>` die Fehleranzeige.
+Ab Agent 0.74.0, nur Windows, Recht `remote.background`. Der Agent legt in der Konsolensitzung einen verborgenen Desktop an und startet dort Programme als SYSTEM (`Remote/Background/HiddenDesktop*.cs`). Weil Windows so einen Desktop nicht selbst zeichnet, holt der Agent jedes Fenster einzeln und setzt das Bild zusammen. Jedes Fenster hat dafür einen eigenen Thread (`WindowPainter.cs`), ein langsames Programm hält die anderen nicht auf. Wie oft ein Fenster neu gezeichnet wird, entscheidet `PaintPace.cs`: vorn so oft es das Gerät schafft, dahinter seltener. Eingaben schickt er als Fensternachrichten. Ohne Windows zeigt `TestDesktop.cs` ein Testbild, `BASTION_BACKGROUND_FAIL=<Grund>` die Fehleranzeige.
 
 Die Werkzeuge stehen in `src/Bastion.Server/Background/tools.json`: Name, Adresse und Prüfsumme. Die Programme selbst liegen weder im Repository noch im Image, denn weitergeben darf Bastion sie nicht. Das Gerät lädt sie vom Hersteller, dafür braucht es ausgehend HTTPS zu `download.sysinternals.com` und `www.nirsoft.net`. Programme, die Kennwörter oder andere Zugangsdaten auslesen, gehören nicht in die Liste.
 
@@ -150,6 +150,8 @@ Der Reiter „Firewall“ zeigt Zustand und Regeln (ab Agent 0.66.0): unter Wind
 
 Neben Windows Update, apt, dnf, zypper, pacman, winget und Homebrew kennt der Reiter „Updates“ (ab Agent 0.67.0) Snap, Flatpak, Microsoft AutoUpdate und Office. Unter „Weitere Quellen“ steht, was nur angezeigt oder einzeln per Klick ausgelöst wird (`Actions/ExtraUpdates.cs`). „Fehlgeschlagen“ zeigt 90 Tage lang, was seither nicht geklappt hat (`FailedUpdates.cs`).
 
+Mehrere Einträge laufen nacheinander, die Ausgabe erscheint sofort (`UpdateRuns.cs`). Ist das Programm geöffnet, kann der Agent es ab 0.75.0 beenden, aktualisieren und beim selben Benutzer wieder starten (`AppRestart.cs`). Beendet wird nur, was im Ordner dieses Programms liegt, und erzwungen nur auf Wunsch. Das BIOS lässt sich nur einzeln aktualisieren.
+
 - **Office**: Der Server ruft zweimal am Tag die neuesten Versionen je Kanal von `clients.config.office.net` ab und schickt dabei nichts über die Geräte mit (`Updates/OfficeVersions.cs`). Ohne diese Verbindung gilt kein Office als veraltet.
 - **Ende der Unterstützung**: Die Daten stehen fest in `Updates/OsSupport.cs` und werden mit neuen Versionen gepflegt.
 - **BIOS und Treiber**: Bastion liefert kein Herstellerwerkzeug mit. Dell Command | Update und HP Image Assistant lädt winget nach einem Klick auf „Einrichten“ direkt vom Hersteller, dessen Nutzungsbedingungen gelten. Für Lenovo lädt der Agent das freie Modul [LSUClient](https://github.com/jantari/LSUClient) (MIT) in einer festen, per Prüfsumme geprüften Fassung.
@@ -204,11 +206,21 @@ Unter Einstellungen → „Agent-Oberfläche“ schaltet man ein Fenster für di
 
 ### Aktionen auf der Geräteseite
 
-Das „…“-Menü bündelt Aktionen für ein Gerät: Inventar anfordern, neu starten oder herunterfahren (sofort, verzögert oder geplant), Wake-on-LAN über ein anderes Gerät am Standort, Benachrichtigung an angemeldete Benutzer, Agent aktualisieren oder neu starten, Agent-Log abrufen, Gerätetyp und Zeitzone setzen, Standort wechseln, Wartungsmodus und Entfernen. Jede Aktion hat ein eigenes Recht und landet im Protokoll. Der Server schickt sie über den Hub (`RunAction`) und wartet bis 45 Sekunden auf die Antwort des Agents; der Agent führt nur fest eingebaute Befehle mit geprüften Parametern aus, keine Shell.
+Das „…“-Menü bündelt Aktionen für ein Gerät: Inventar anfordern, neu starten oder herunterfahren (sofort, verzögert oder geplant), Wake-on-LAN über ein anderes Gerät am Standort, Nachricht an Benutzer, Agent aktualisieren oder neu starten, Agent-Log abrufen, Gerätetyp und Zeitzone setzen, Standort wechseln, Wartungsmodus und Entfernen. Jede Aktion hat ein eigenes Recht und landet im Protokoll. Der Server schickt sie über den Hub (`RunAction`) und wartet bis 45 Sekunden auf die Antwort des Agents; der Agent führt nur fest eingebaute Befehle mit geprüften Parametern aus, keine Shell.
+
+### Nachricht an Benutzer
+
+Ab Agent 0.75.0 zeigt Bastion Connect (`message.go`) die Nachricht in der Sitzung jedes gewählten Benutzers, auch auf Terminalservern. Der Agent hebt sie auf der Festplatte auf, bis jeder Empfänger fertig ist und der Server es weiß (`Interface/NoticeBoard.cs`). Die Zeit bis zum Schließen läuft erst ab dem Anzeigen. Eine Antwort wird eine Unterhaltung im Chat. Fehlt Bastion Connect am Gerät, zeigt das Betriebssystem die Nachricht, eine Bestätigung gibt es dann nicht.
 
 ### Infrastruktur
 
 Die Seite „Infrastruktur“ zeigt das gespeicherte Inventar über alle Kunden. Programme, Dienste und Rollen gruppiert und blättert die Datenbank (`Infrastructure/InfraGroups.cs`), Hardware, BitLocker und Netzwerk haben eine Zeile je Gerät (`Infrastructure/InfraDevices.cs`). Ein neuer Bereich ist ein Eintrag in `Infrastructure/InfraSection.cs`.
+
+Spalten, ihre Reihenfolge und Breite speichert Bastion je Benutzer (`Recent/ColumnLayout.cs`, `wwwroot/js/colwidth.js`). In allen übrigen Tabellen erledigt das `wwwroot/js/columns.js`: Eine Tabelle bekommt dafür nur einen Namen (`data-cols="name"`), gespeichert wird in `Recent/TableLayouts.cs`. Ein Test prüft, dass jede Tabelle einen Namen hat oder mit `data-cols="off"` ausdrücklich ausgenommen ist.
+
+### Lokale Gruppen
+
+Regeln legen fest, wer auf Windows-Geräten in „Administratoren“ und „Benutzer“ stehen darf (`LocalGroups/`, ab Agent 0.75.0, Recht `localgroups.manage`, Standard: aus). Bastion meldet Abweichungen oder gleicht sie an. Was bleibt und was geht, entscheidet `GroupPolicy.Plan` in `Bastion.Shared`, für die Vorschau am Server und unmittelbar vor jeder Änderung am Gerät gleich. Eingebauter Administrator, verwaltetes Admin-Konto, Domänen-Admins und die Rollen von Entra bleiben immer, ebenso der letzte nutzbare Administrator. Domänencontroller sind ausgenommen, Konten löscht Bastion nie.
 
 ### Mac
 
@@ -220,6 +232,8 @@ Der Server hält eine eigene CVE-Datenbank (`Vulnerabilities/VulnFeeds.cs`) und 
 
 Beim Scan (Auftrag `vuln.scan`, ab Agent 0.73.0) liest der Agent die Software neu ein, durchsucht alle festen Laufwerke nach Programmen ohne Installation (`Actions/ProgramFinder.cs`) und prüft danach jeden Treffer am Gerät nach (`Actions/ProgramCheck.cs`). Er liest dabei nur und führt nichts aus. Einen Scan löst `VulnScans.RequestAsync` aus.
 
+Wie oft und in welchem Zeitfenster Bastion von selbst scannt und welche Ordner es ignoriert, steht unter „Häufigkeit und Ordner“, je Ebene bis zum einzelnen Gerät (`ScanRules.cs`, `FolderPattern.cs`). Die Listen der Ebenen ergänzen sich. Funde aus ignorierten Ordnern stehen mit Grund unter „Ausgeblendet“, außer der Ordner soll gar nicht erst durchsucht werden.
+
 Der Server braucht ausgehend HTTPS zu `nvd.nist.gov`, `github.com`, `raw.githubusercontent.com`, `api.msrc.microsoft.com` und je nach Geräten `security-tracker.debian.org`, `security-metadata.canonical.com` und `storage.googleapis.com`. Downloads von GitHub kommen von `release-assets.githubusercontent.com`.
 
 Dieses Produkt nutzt Daten der NVD, wird aber nicht von der NVD unterstützt oder zertifiziert.
@@ -228,11 +242,15 @@ Dieses Produkt nutzt Daten der NVD, wird aber nicht von der NVD unterstützt ode
 
 Bastion verwaltet je Gerät ein lokales Admin-Konto (`AdminPasswords/`, im Agent `Actions/AdminAccountActions.cs`). Ein neues Kennwort speichert der Server zuerst als offen, der Agent setzt es und bestätigt. Bleibt die Bestätigung aus, zeigt Bastion beide und schickt später dasselbe noch einmal. Domänencontroller und Geräte mit Windows LAPS lehnt der Agent selbst ab.
 
+Ab Agent 0.75.0 lässt sich das eigene Konto umbenennen, bei der Windows-Anmeldung ausblenden und nur bei Bedarf einschalten. Darum kümmert sich der Agent allein (`Actions/AdminAccountKeeper.cs`): Nach der gewählten Zeit schließt er das Konto auch ohne Server wieder. Erreicht er den Server länger nicht als eingestellt (Standard: 15 Minuten), schaltet er es selbst frei. So kommst du mit dem gespeicherten Kennwort auch ohne Internet auf das Gerät.
+
 Der Schlüssel liegt außerhalb der Datenbank in `/data/keys/admin-passwords.key` (Volume `server-data`). **Sichere diese Datei getrennt von der Datenbank.** Fehlt sie, sind alle gespeicherten Kennwörter verloren.
 
 ### Chat mit Benutzern
 
 Unterhaltungen gehören zu Gerät und Benutzer (`Chat/`, im Agent `Interface/ChatRooms.cs`). Die Nachrichten liegen auf dem Server, am Gerät nur im Arbeitsspeicher. Wer am Gerät fragt, sagt dem Agent das Betriebssystem, nicht das Fenster. Fenster und Meldung zeigt Bastion Connect ab 1.11.0 (`chat.go`).
+
+Dateien und „schreibt gerade“ gibt es ab Agent 0.75.0 und Bastion Connect 1.12.0. Dateien liegen im Datenordner des Servers (`Chat/ChatStore.cs`) und werden mit den Nachrichten gelöscht. Offene Seiten erfahren über einen Ereignis-Strom (`/api/chat/events`), dass es etwas Neues gibt. Ein Reverse Proxy darf ihn nicht puffern, Caddy macht das von sich aus richtig. Ohne den Strom fragt die Seite in kurzen Abständen nach.
 
 ### Suche
 
@@ -367,6 +385,22 @@ Jedes Paket enthält eine einzelne, eigenständige Programmdatei (keine .NET-Ins
 | macOS (Intel, Apple Silicon) | `sudo ./install.sh https://rmm.example.de <TOKEN>` (launchd) |
 
 Bei selbstsigniertem Server-Zertifikat den Fingerabdruck anhängen: unter Windows `-ServerCertificateThumbprint <FINGERABDRUCK>`, unter Linux/macOS als drittes Argument.
+
+Ein Token ohne Skript legst du unter „Installations-Tokens“ an, auch für alle Systeme und mit begrenzter Zahl an Verwendungen. Es wird danach nicht mehr angezeigt.
+
+Das Skript prüft vorher Rechte, System, Server und Token. Es ersetzt einen vorhandenen Agent erst, wenn das neue Paket vollständig da ist, und stellt bei einem Fehler den alten wieder her. Am Ende wartet es, bis der Agent verbunden ist. Ist der Agent schon für diesen Server eingerichtet, ändert es nichts, außer mit `-Force` bzw. `--force`. Deshalb darf es auch bei jedem Start laufen, zum Beispiel als Startskript einer Gruppenrichtlinie. Dafür unter „Installations-Tokens“ ein unbegrenztes Token anlegen.
+
+| Code | Bedeutung |
+|---|---|
+| 0 | Agent läuft |
+| 1 | Falscher Aufruf oder unerwarteter Fehler |
+| 2 | Keine Administratorrechte |
+| 3 | Gerät nicht unterstützt |
+| 4 | Server nicht erreichbar |
+| 5 | Token ungültig, abgelaufen oder aufgebraucht |
+| 6 | Paket nicht geladen oder beschädigt |
+| 7 | Installation gescheitert, ein vorhandener Agent läuft weiter |
+| 8 | Installiert, aber noch nicht mit dem Server verbunden |
 
 Pfade:
 

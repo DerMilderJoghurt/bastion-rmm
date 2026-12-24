@@ -108,6 +108,8 @@ type actionResult struct {
 type agentClient struct {
 	dial func() (net.Conn, error)
 
+	patience time.Duration // so lange darf eine Antwort dauern, 0 = 15 Sekunden
+
 	mu   sync.Mutex
 	conn net.Conn
 	in   *bufio.Reader
@@ -130,7 +132,11 @@ func (c *agentClient) send(op, id, text string, out any) error {
 		c.conn = nil
 		return err
 	}
-	_ = c.conn.SetDeadline(time.Now().Add(15 * time.Second))
+	patience := c.patience
+	if patience == 0 {
+		patience = 15 * time.Second
+	}
+	_ = c.conn.SetDeadline(time.Now().Add(patience))
 	request, _ := json.Marshal(struct {
 		Op   string `json:"op"`
 		ID   string `json:"id,omitempty"`

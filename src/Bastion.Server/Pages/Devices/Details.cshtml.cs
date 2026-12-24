@@ -45,6 +45,7 @@ public sealed partial class DetailsModel(
     public Shared.InterfaceDialog? InterfaceDialog { get; private set; }
     /// <summary>Eigene Regel für Admin-Kennwörter (ab 0.70.0).</summary>
     public Shared.PasswordRuleDialog? PasswordRuleDialog { get; private set; }
+    public bool CanLocalGroups { get; private set; }
     /// <summary>Eigene Regel für Frage und Meldung bei der Fernwartung (ab 0.65.0).</summary>
     public Shared.RemoteDialog? RemoteDialog { get; private set; }
     public bool CanEdit { get; private set; }
@@ -425,6 +426,7 @@ public sealed partial class DetailsModel(
         CanPveConsole = access.Has(Permissions.ProxmoxConsole, customer);
         CanHyperVConsole = access.Has(Permissions.HyperVConsole, customer);
         CanLocalUsers = access.Has(Permissions.LocalUsersView, customer);
+        CanLocalGroups = agent.OsPlatform == "windows" && access.Has(Permissions.LocalGroupsManage, customer);
         CanAdminAccount = (access.Has(Permissions.AdminPasswordsView, customer) || access.Has(Permissions.AdminPasswordsRotate, customer))
             && ((await passwordRules.ForAsync(db, agent.Id, ct)).Rule.Enabled || await db.AdminAccounts.AnyAsync(a => a.AgentId == agent.Id, ct));
         if (access.HasGlobal(Permissions.SettingsManage))
@@ -539,13 +541,28 @@ public sealed partial class DetailsModel(
         return $"{status}\n{T(seg.Start)} – {T(seg.End)}\n{HoursMinutes(seg.End - seg.Start)}";
     }
 
-    /// <summary>Tagesdetails als JSON für den Dialog beim Klick auf einen Tagesbalken.</summary>
     /// <summary>Eingeschaltete Paketquellen aus Erweiterungen für die Skripte der Reiter „Software“ und „Updates“.</summary>
     public string SourcesJson => System.Text.Json.JsonSerializer.Serialize(extensions.Sources, System.Text.Json.JsonSerializerOptions.Web);
 
+    /// <summary>Abschnitt für js/timeline.js, mit echten Zeitpunkten, weil sich die Leiste zoomen lässt.</summary>
+    private static object TimelinePart(AvailabilityReport.Segment seg) => new
+    {
+        from = seg.Start.ToUnixTimeMilliseconds(),
+        to = seg.End.ToUnixTimeMilliseconds(),
+        cls = seg.Online switch { true => "good", false => "bad", null => "none" },
+        tip = SegmentTip(seg, TimeZoneInfo.Local),
+    };
+
+    public string Last24hJson() => System.Text.Json.JsonSerializer.Serialize(new
+    {
+        from = (Availability.Now - TimeSpan.FromHours(24)).ToUnixTimeMilliseconds(),
+        to = Availability.Now.ToUnixTimeMilliseconds(),
+        segments = Availability.Last24h.Select(TimelinePart),
+    });
+
+    /// <summary>Tagesdetails als JSON für den Dialog beim Klick auf einen Tagesbalken.</summary>
     public string DayDetailsJson()
     {
-        static string F(double v) => v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
         string L(DateTimeOffset t) => t.ToLocalTime().ToString("dd.MM., HH:mm");
         var days = Availability.DayBars.Select(day => new
         {
@@ -554,15 +571,13 @@ public sealed partial class DetailsModel(
             percent = day.Percent is { } p ? p.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',') + " %" : null,
             online = day.Percent is null ? null : HoursMinutes(day.OnlineTime),
             cls = AvailabilityReport.DayClass(day.Percent),
-            segments = day.Segments.Select(seg => new
-            {
-                left = F(seg.From * 100),
-                width = F(Math.Max(seg.To - seg.From, 0.002) * 100),
-                cls = seg.Online switch { true => "good", false => "bad", null => "none" },
-                tip = SegmentTip(seg, TimeZoneInfo.Local),
-            }),
+            from = day.Segments[0].Start.ToUnixTimeMilliseconds(),
+            to = day.Segments[^1].End.ToUnixTimeMilliseconds(),
+            segments = day.Segments.Select(TimelinePart),
             outages = day.Outages.Select(o => new
             {
+                from = o.Start.ToUnixTimeMilliseconds(),
+                to = (o.End ?? Availability.Now).ToUnixTimeMilliseconds(),
                 text = $"{L(o.Start)} – {(o.End is { } e ? L(e) : "jetzt")}",
                 duration = Duration(o.Duration) + (o.End is null ? ", dauert an" : ""),
             }),

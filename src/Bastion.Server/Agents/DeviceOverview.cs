@@ -41,9 +41,17 @@ public sealed record DeviceOverview(
             LogicalCores: Positive(fw?.LogicalCores) ?? Positive(a.CpuCores),
             PhysicalCores: Positive(fw?.PhysicalCores),
             Sockets: Positive(fw?.Sockets),
-            Gpu: hardware?.Gpus is { Count: > 0 } gpus ? string.Join(", ", gpus.Select(g => g.Name).Distinct()) : null,
+            Gpu: hardware?.Gpus is { Count: > 0 } gpus ? string.Join(", ", gpus.Select(g => GpuName(g.Name)).Distinct()) : null,
             SystemType: SystemTypeOf(fw?.ChassisType, laptop, a.EffectiveDeviceType));
     }
+
+    /// <summary>
+    /// Die Standard-Grafikkarte virtueller Maschinen unter QEMU und Bochs hat die PCI-Kennung 1234:1111 und fehlt in manchen Namenslisten,
+    /// dann meldet lspci nur Nummern (ab 0.70.1).
+    /// </summary>
+    internal static string GpuName(string name)
+        => name.Contains("1234", StringComparison.Ordinal) && name.Contains("1111", StringComparison.Ordinal) && !name.Contains("QEMU", StringComparison.OrdinalIgnoreCase)
+            ? "Virtuelle Grafikkarte von QEMU/Bochs (1234:1111)" : name;
 
     internal static string? TypeLabel(string? platform, string? type)
     {

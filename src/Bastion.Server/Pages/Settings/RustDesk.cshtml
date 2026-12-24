@@ -57,7 +57,7 @@
         </label>
     </div>
     <div class="table-scroll">
-        <table class="devices live-table">
+        <table class="devices live-table" data-cols="set-rustdesk">
             <thead><tr><th>Kunde</th><th>Status</th><th>RustDesk</th><th>Workstations</th><th>Server</th><th class="num" aria-label="Bearbeiten"></th></tr></thead>
             <tbody>
             @foreach (var c in Model.Customers)
@@ -102,7 +102,7 @@
             }
         </div>
         <div class="table-scroll">
-            <table class="devices live-table">
+            <table class="devices live-table" data-cols="set-rustdesk-devices">
                 <thead><tr><th class="rd-check"><input type="checkbox" data-rd-all aria-label="Alle sichtbaren mit vorhandenem RustDesk auswählen" disabled="@(!Model.Devices.Any(x => x.Foreign))" /></th><th>Gerät</th><th>Kunde</th><th>Zugriff</th><th>Stand</th><th>RustDesk-ID</th><th>Version</th></tr></thead>
                 <tbody>
                 @foreach (var x in Model.Devices)

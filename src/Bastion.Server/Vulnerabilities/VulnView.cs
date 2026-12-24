@@ -14,10 +14,22 @@ public sealed record VulnFilter(int? Severity = null, string? Kind = null, bool 
 }
 
 /// <summary>Anzahl je Schweregrad, dazu ausgenutzte und davon überfällige.</summary>
-public sealed record VulnCounts(int Critical, int High, int Medium, int Low, int None, int Exploited, int Overdue)
+/// <remarks>Gezählt werden immer verschiedene CVEs. Dieselbe CVE in zwei Programmen oder auf zwei Geräten zählt einmal, <paramref name="Findings"/> nennt die Funde (je Programm und Gerät).</remarks>
+public sealed record VulnCounts(int Critical, int High, int Medium, int Low, int None, int Exploited, int Overdue, int Findings = 0)
 {
     public int Total => Critical + High + Medium + Low + None;
+
+    /// <param name="hits">Jede CVE einmal.</param>
+    public static VulnCounts Of(IEnumerable<VulnHit> hits, int findings)
+    {
+        var list = hits.ToList();
+        int Level(short s) => list.Count(h => h.Severity == s);
+        return new(Level(4), Level(3), Level(2), Level(1), Level(0), list.Count(h => h.Exploited), list.Count(h => h.Overdue), findings);
+    }
 }
+
+/// <summary>Ein Fund: eine Lücke in einem Programm auf einem Gerät.</summary>
+public sealed record VulnHit(long Program, long Cve, short Severity, bool Exploited, bool Overdue);
 
 public sealed record VulnDeviceRow(Guid Id, VulnCounts Counts);
 public sealed record VulnSoftwareRow(string Group, string Kind, string? Publisher, string[] Versions, int Devices, int Cves, VulnCounts Counts);
@@ -41,7 +53,7 @@ public static class VulnView
           join vuln_findings f on f.program_id = p.id
           join vuln_cves c on c.id = f.cve
           left join vuln_exploited e on e.cve = f.cve
-         where p.agent_id = any(@ids)
+         where p.agent_id = any(@ids) and p.ignored_by is null
            and (@unfixed or p.kind <> 'package' or f.fixed_version is not null)
            and (@severity is null or (@severity = 9 and e.cve is not null) or (@severity < 9 and c.severity >= @severity))
            and (@kind is null or @kind = case when p.kind in ('portable','setup') then p.kind else 'installed' end)
@@ -52,10 +64,10 @@ public static class VulnView
         """;
     private const string Counts = """
         (count(*) filter (where severity = 4))::int, (count(*) filter (where severity = 3))::int, (count(*) filter (where severity = 2))::int, (count(*) filter (where severity = 1))::int,
-        (count(*) filter (where severity = 0))::int, (count(*) filter (where exploited))::int, (count(*) filter (where overdue))::int
+        (count(*) filter (where severity = 0))::int, (count(*) filter (where exploited))::int, (count(*) filter (where overdue))::int, sum(n)::int
         """;
 
-    private static VulnCounts Read(NpgsqlDataReader r, int i) => new(r.GetInt32(i), r.GetInt32(i + 1), r.GetInt32(i + 2), r.GetInt32(i + 3), r.GetInt32(i + 4), r.GetInt32(i + 5), r.GetInt32(i + 6));
+    private static VulnCounts Read(NpgsqlDataReader r, int i) => new(r.GetInt32(i), r.GetInt32(i + 1), r.GetInt32(i + 2), r.GetInt32(i + 3), r.GetInt32(i + 4), r.GetInt32(i + 5), r.GetInt32(i + 6), r.IsDBNull(i + 7) ? 0 : r.GetInt32(i + 7));
 
     private static async Task<T> SliceAsync<T>(BastionDbContext db, IReadOnlyCollection<Guid> agents, VulnFilter filter, Func<Func<string, Func<NpgsqlDataReader, Task>, Task>, Task<T>> work, CancellationToken ct)
     {
@@ -85,22 +97,17 @@ public static class VulnView
         return result;
     }
 
-    /// <summary>Kennzahlen, Geräte und Software. Eine Lücke zählt je Gerät einmal, auch wenn sie in mehreren Programmen steckt.</summary>
+    /// <summary>Kennzahlen, Geräte und Software. Eine Lücke zählt überall einmal, auch wenn sie in mehreren Programmen steckt.</summary>
     public static Task<(VulnCounts Total, List<VulnDeviceRow> Devices, List<VulnSoftwareRow> Software)> SummaryAsync(BastionDbContext db, IReadOnlyCollection<Guid> agents, VulnFilter filter, CancellationToken ct)
         => SliceAsync(db, agents, filter, async query =>
         {
             var total = new VulnCounts(0, 0, 0, 0, 0, 0, 0);
             var (devices, software) = (new List<VulnDeviceRow>(), new List<VulnSoftwareRow>());
-            await query($"select agent_id, {Counts} from (select distinct agent_id, cve, severity, exploited, overdue from vuln_slice) x group by 1", r =>
-            {
-                var c = Read(r, 1);
-                devices.Add(new(r.GetGuid(0), c));
-                total = new(total.Critical + c.Critical, total.High + c.High, total.Medium + c.Medium, total.Low + c.Low, total.None + c.None, total.Exploited + c.Exploited, total.Overdue + c.Overdue);
-                return Task.CompletedTask;
-            });
+            await query($"select {Counts} from (select cve, severity, exploited, overdue, count(*) n from vuln_slice group by 1, 2, 3, 4) x", r => { total = Read(r, 0); return Task.CompletedTask; });
+            await query($"select agent_id, {Counts} from (select agent_id, cve, severity, exploited, overdue, count(*) n from vuln_slice group by 1, 2, 3, 4, 5) x group by 1", r => { devices.Add(new(r.GetGuid(0), Read(r, 1))); return Task.CompletedTask; });
             await query($"""
                 select x.group_name, x.kind, p.publisher, p.versions, p.devices, {Counts}
-                  from (select distinct group_name, kind, cve, severity, exploited, overdue from vuln_slice) x
+                  from (select group_name, kind, cve, severity, exploited, overdue, count(*) n from vuln_slice group by 1, 2, 3, 4, 5, 6) x
                   join (select group_name, kind, max(publisher) publisher, (array_agg(distinct version))[1:20] versions, count(distinct agent_id)::int devices from vuln_slice group by 1, 2) p using (group_name, kind)
                  group by 1, 2, 3, 4, 5
                 """, r =>
@@ -131,11 +138,41 @@ public static class VulnView
         var counts = await SliceAsync(db, agents, filter, async query =>
         {
             var map = new Dictionary<long, VulnCounts>();
-            await query($"select program_id, {Counts} from vuln_slice group by 1", r => { map[r.GetInt64(0)] = Read(r, 1); return Task.CompletedTask; });
+            await query($"select program_id, {Counts} from (select *, 1 n from vuln_slice) x group by 1", r => { map[r.GetInt64(0)] = Read(r, 1); return Task.CompletedTask; });
             return map;
         }, ct);
         var ids = counts.Keys.ToArray();
         return (await db.VulnPrograms.AsNoTracking().Where(p => ids.Contains(p.Id) && (group == null || p.Group == group)).ToListAsync(ct)).Select(p => new VulnProgramRow(p, counts[p.Id])).ToList();
+    }
+
+    /// <summary>Alle Funde eines Geräts, die mitzählen. Gefiltert wird danach im Speicher, damit sich gefilterte und gesamte Zahlen vergleichen lassen.</summary>
+    public static async Task<(List<VulnProgramEntity> Programs, List<VulnHit> Hits)> DeviceAsync(BastionDbContext db, Guid agent, bool unfixed, CancellationToken ct)
+    {
+        var hits = await SliceAsync(db, [agent], new VulnFilter(Unfixed: unfixed), async query =>
+        {
+            var list = new List<VulnHit>();
+            await query("select program_id, cve, severity, exploited, overdue from vuln_slice", r => { list.Add(new(r.GetInt64(0), r.GetInt64(1), r.GetInt16(2), r.GetBoolean(3), r.GetBoolean(4))); return Task.CompletedTask; });
+            return list;
+        }, ct);
+        var ids = hits.Select(h => h.Program).Distinct().ToArray();
+        return (await db.VulnPrograms.AsNoTracking().Where(p => ids.Contains(p.Id)).ToListAsync(ct), hits);
+    }
+
+    /// <summary>Trifft die Suche das Programm selbst? Nach Name, Hersteller, Pfad oder Paket.</summary>
+    internal static bool Matches(VulnProgramEntity p, string query)
+        => new[] { p.Name, p.Publisher, p.Path, p.Places, p.Packages, p.Version }.Any(t => t?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true);
+
+    /// <summary>Filter am Gerät: welche Funde bleiben.</summary>
+    /// <param name="update">true: nur Programme, die sich über Bastion aktualisieren lassen, false: nur die anderen.</param>
+    internal static List<VulnHit> Pick(IReadOnlyList<VulnProgramEntity> programs, IEnumerable<VulnHit> hits, VulnFilter filter, bool? update, Func<long, bool> fixable)
+    {
+        var query = filter.Query?.Trim() ?? "";
+        // „2025-80“ kann eine angefangene CVE sein, aber auch in einem Pfad stehen.
+        var cves = CveId.Range(query);
+        var named = programs.Where(p => query.Length == 0 || Matches(p, query)).Select(p => p.Id).ToHashSet();
+        var allowed = programs.Where(p => (filter.Kind is null || filter.Kind == (p.Kind is "portable" or "setup" ? p.Kind : "installed")) && (update is null || update == fixable(p.Id))).Select(p => p.Id).ToHashSet();
+        return hits.Where(h => allowed.Contains(h.Program) && (filter.Severity is null || (filter.Severity == VulnFilter.Exploited ? h.Exploited : h.Severity >= filter.Severity))
+            && (named.Contains(h.Program) || cves?.Any(r => h.Cve >= r.From && h.Cve < r.To) == true)).ToList();
     }
 
     /// <summary>Ab wann die Lücken der Programme behoben sind, zusammengefasst.</summary>

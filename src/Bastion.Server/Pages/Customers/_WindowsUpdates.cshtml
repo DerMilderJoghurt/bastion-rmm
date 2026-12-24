@@ -20,7 +20,7 @@
         <p class="muted fine wu-note">@Model.WindowsWithoutList @(Model.WindowsWithoutList == 1 ? "Windows-Gerät hat" : "Windows-Geräte haben") noch keine Update-Liste gemeldet. Dafür braucht es den Agent ab 0.44.0 und einen Suchlauf, der alle 12 Stunden von selbst läuft.</p>
     }
     <div class="table-scroll">
-        <table class="devices cust-dev-table wu-table">
+        <table class="devices cust-dev-table wu-table" data-cols="customer-updates">
             <thead><tr>
                 <th class="sel">@if (Model.CanInstallWindowsUpdates) { <input type="checkbox" data-wu-all aria-label="Alle sichtbaren wählen" /> }</th>
                 <th data-sort="device">Gerät</th><th data-sort="class">Geräteklasse</th><th data-sort="title">Update</th><th data-sort="kb">KB</th><th data-sort="rank">Schweregrad</th>

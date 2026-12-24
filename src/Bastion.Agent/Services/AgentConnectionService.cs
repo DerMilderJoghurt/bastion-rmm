@@ -38,6 +38,7 @@ public sealed class AgentConnectionService(
     Bastion.Agent.Interface.InterfaceRequests ui,
     Bastion.Agent.Interface.ChatRooms chat,
     Bastion.Agent.RustDesk.RustDeskManager rustDesk,
+    Bastion.Agent.Actions.AdminAccountKeeper adminAccount,
     IHostApplicationLifetime lifetime,
     ILogger<AgentConnectionService> logger) : BackgroundService
 {
@@ -80,6 +81,7 @@ public sealed class AgentConnectionService(
                 logger.LogWarning("Verbindung fehlgeschlagen: {Message}", ex.Message);
             }
 
+            adminAccount.Disconnected();
             var delay = RetryDelays[Math.Min(attempt++, RetryDelays.Length - 1)];
             // Etwas Zufall, damit nach einem Server-Neustart nicht alle Agents gleichzeitig kommen.
             delay += TimeSpan.FromMilliseconds(Random.Shared.Next(0, 3000));
@@ -87,7 +89,7 @@ public sealed class AgentConnectionService(
             await Task.Delay(delay, stoppingToken).ContinueWith(_ => { }, CancellationToken.None);
         }
         logger.LogInformation("Bastion Agent {Version} endet nach {Hours:0.0} Stunden", InventoryCollector.AgentVersion, _uptime.Elapsed.TotalHours);
-        if (uninstaller.IsLocalUninstall) uninstaller.FinishLocal();
+        if (uninstaller.IsLocalUninstall) await uninstaller.FinishLocalAsync();
     }
 
     private async Task<AgentState> EnsureRegisteredAsync(CancellationToken ct)
@@ -171,6 +173,7 @@ public sealed class AgentConnectionService(
         connection.On<AgentInterfaceDto>(nameof(IAgentHubClient.ConfigureInterface), config => { Received("Einstellungen für das Agent-Fenster"); ui.Configure(config); });
         connection.On<ChatConfigDto>(nameof(IAgentHubClient.ConfigureChat), config => { Received("Einstellungen für den Chat"); chat.Configure(config); });
         connection.On<ChatRoomDto>(nameof(IAgentHubClient.ChatChanged), room => { Received("Neuer Stand im Chat"); chat.Changed(room); });
+        connection.On<ChatTypingDto>(nameof(IAgentHubClient.ChatTyping), chat.Typing);
         connection.On<PackageSetupDto>(nameof(IAgentHubClient.ConfigurePackages), setup => { Received("Paketquellen"); packages.Configure(setup); });
         speedTest.Finished = test => connection.InvokeAsync(nameof(IAgentHubServer.ReportSpeedTest), test, ct);
         scanner.Finished = scan => connection.InvokeAsync(nameof(IAgentHubServer.ReportNetworkScan), scan, ct);
@@ -205,6 +208,7 @@ public sealed class AgentConnectionService(
         logger.LogInformation("Verbunden mit {Hub}", hubUrl);
         connected();
         ownComputer.Server = connection;
+        adminAccount.Connected(access => connection.InvokeAsync(nameof(IAgentHubServer.ReportAdminAccess), access, ct));
         ui.ReportInventory = () => ReportInventoryAsync(connection, "aus dem Agent-Fenster", ct);
         log.Resolve(nameof(AgentConnectionService)); // steht die Verbindung, sind frühere Verbindungsfehler erledigt
         var revision = updates.Revision;

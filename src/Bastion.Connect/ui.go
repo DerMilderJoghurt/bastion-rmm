@@ -72,6 +72,17 @@ type View struct {
 	Logo  image.Image
 	Look  *palette
 	Small bool // nur so hoch wie nötig
+
+	Lines int  // ab so vielen Zeilen lässt sich der Text scrollen, 0 = alle zeigen
+	Open  bool // Ohne Bildschirm gilt keiner der Knöpfe
+}
+
+// careful ist der Knopf, der gilt, wenn niemand mehr antworten kann.
+func (v View) careful() int {
+	if v.Open {
+		return hitNone
+	}
+	return max(0, v.Cancel)
 }
 
 func (v View) look() palette {
@@ -88,6 +99,8 @@ const (
 	uiMinHeight           = 368.0 // bleibt gleich, damit das Fenster zwischen den Schritten nicht springt
 	hitNone               = -1
 	hitClose              = -2
+	hitThumb              = -3
+	uiLine                = 21.0 // Zeile im Text
 )
 
 // Pointer ist, was sich ohne neuen Inhalt ändert.
@@ -96,6 +109,7 @@ type Pointer struct {
 	Pressed      bool
 	Keyboard     bool // Rahmen um den Knopf erst zeigen, wenn jemand die Tastatur benutzt
 	Progress     float64
+	Scroll       float64 // wie weit der Text hochgeschoben ist
 }
 
 type Picture struct {
@@ -103,12 +117,19 @@ type Picture struct {
 	Buttons []image.Rectangle
 	Close   image.Rectangle
 	Bar     int // Höhe der Leiste zum Verschieben
+
+	Thumb  image.Rectangle // Griff, wenn der Text länger ist als das Fenster
+	Hidden float64         // so weit lässt er sich schieben
+	Travel float64         // so weit bewegt sich dabei der Griff
 }
 
 func (p Picture) hit(x, y int) int {
 	at := image.Pt(x, y)
 	if at.In(p.Close) {
 		return hitClose
+	}
+	if at.In(p.Thumb) {
+		return hitThumb
 	}
 	for i, r := range p.Buttons {
 		if at.In(r) {
@@ -362,9 +383,16 @@ func render(v View, p Pointer, scale float64, border bool) Picture {
 	measure := &canvas{scale: scale}
 	textX := uiPad + 48 + 16
 	heading := measure.wrap(v.Heading, true, 19, uiWidth-uiPad-textX)
-	body := []string{}
+	body, long := []string{}, false
 	if v.Text != "" {
 		body = measure.wrap(v.Text, false, 13.5, inner)
+	}
+	if v.Lines > 0 && len(body) > v.Lines {
+		body, long = measure.wrap(v.Text, false, 13.5, inner-16), true
+	}
+	shown := len(body)
+	if long {
+		shown = v.Lines
 	}
 	note := []string{}
 	if v.Note != "" {
@@ -386,7 +414,7 @@ func render(v View, p Pointer, scale float64, border bool) Picture {
 	y += max(48, 26*float64(len(heading))) + 20
 	bodyTop := y
 	if len(body) > 0 {
-		y += 21*float64(len(body)) + 14
+		y += uiLine*float64(shown) + 14
 	}
 	rowsTop := y
 	if len(v.Rows) > 0 {
@@ -444,8 +472,30 @@ func render(v View, p Pointer, scale float64, border bool) Picture {
 	for i, line := range heading {
 		c.text(textX, first+26*float64(i), line, true, 19, l.ink)
 	}
+	text, ink := c, l.muted
+	if v.Lines > 0 {
+		ink = l.ink
+	}
+	offset, room := 0.0, uiLine*float64(shown)
+	if long {
+		pic.Hidden = uiLine*float64(len(body)) - room
+		offset = max(0, min(p.Scroll, pic.Hidden))
+		size := max(28, room*room/(room+pic.Hidden))
+		pic.Travel = room - size
+		top, right := bodyTop+pic.Travel*offset/pic.Hidden, uiWidth-uiPad
+		c.box(l.line, right-5, bodyTop, 5, room, 2.5)
+		col := l.muted
+		if p.Hover == hitThumb {
+			col = l.ink
+		}
+		c.box(col, right-5, top, 5, size, 2.5)
+		pic.Thumb = area(right-12, top, 19, size)
+		text = &canvas{sub(c.img, area(uiPad, bodyTop, inner-10, room)), scale}
+	}
 	for i, line := range body {
-		c.text(uiPad, bodyTop+14+21*float64(i), line, false, 13.5, l.muted)
+		if at := uiLine*float64(i) - offset; at > -uiLine && at < room {
+			text.text(uiPad, bodyTop+14+at, line, false, 13.5, ink)
+		}
 	}
 	if len(v.Rows) > 0 {
 		c.framed(l.card, l.line, uiPad, rowsTop, inner, rowsHeight, 10, 1)

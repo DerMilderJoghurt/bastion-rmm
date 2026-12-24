@@ -29,11 +29,13 @@ window.bastionOutput = (() => {
             const line = raw.trimEnd(), last = out.at(-1);
             let m;
             if ((m = /^\[start\] (.*?)(?: runAs=(\S+))?$/.exec(line))) { out.push({ type: 'start', text: m[1], account: m[2] }); continue; }
+            if ((m = /^\[programm\] (.*)$/.exec(line))) { out.push({ type: 'part', text: m[1] }); continue; }
+            if ((m = /^\[fertig\] (.*)$/.exec(line))) { out.push({ type: 'line', kind: 'ok', text: m[1], strong: true }); continue; }
             if ((m = /^\[ende\] Exit-Code (-?\d+)/.exec(line))) { out.push({ type: 'end', code: +m[1] }); continue; }
             // Nach einem Hinweis folgt ein neuer Versuch, nach einem Fehler keiner mehr.
             if ((m = /^\[(fehler|hinweis)\] (.*)$/.exec(line))) {
                 const bad = m[1] === 'fehler';
-                for (let i = out.length - 1; i >= 0 && out[i].type !== 'start'; i--) if (out[i].type === 'end') { out[i].failed = bad ? 'Fehlgeschlagen' : 'Ohne Treffer'; break; }
+                for (let i = out.length - 1; i >= 0 && out[i].type !== 'start' && out[i].type !== 'part'; i--) if (out[i].type === 'end') { out[i].failed = bad ? 'Fehlgeschlagen' : 'Ohne Treffer'; break; }
                 out.push({ type: 'line', kind: bad ? 'bad' : '', text: m[2], strong: true }); continue;
             }
             const part = progress(line);
@@ -56,6 +58,7 @@ window.bastionOutput = (() => {
             if (x.account) e.append(el('span', 'badge', x.account === 'System' ? 'als System' : 'als angemeldeter Benutzer'));
             return e;
         }
+        if (x.type === 'part') return el('div', 'out-part', x.text);
         if (x.type === 'end') {
             const e = el('div', 'out-end ' + (x.failed ? 'bad' : 'ok'));
             e.append(el('strong', '', x.failed || EndText[x.code] || 'Fertig'), el('span', '', `Exit-Code ${x.code}`));

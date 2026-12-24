@@ -3,6 +3,54 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.70.1] - 2026-12-24
+
+Agent version: 0.75.0, Bastion Connect: 1.12.0. Bastion extends the database on first start. Much of this needs agent 0.75.0. Rules for local groups are switched off after the update.
+
+### Added
+- **Chat**: both sides see when the other one is typing and can send pictures and files, also by pasting and dragging. The size limit and whether users may send files can be set.
+  - Chat has its own entry in the side bar. The icon at the top opens and closes a small chat window, and the page behind it stays where it was.
+- **Message to users** in the look of Bastion Connect, with a choice of recipients on terminal servers. You see who has seen it and confirmed it with OK. A reply reaches you as a chat.
+- **Admin passwords**:
+  - The name of Bastion's own account can be chosen. An existing account is renamed, except on the Mac.
+  - "Sofort" changes the password as soon as the window showing it is closed.
+  - Whoever views a password gives a reason, which is recorded in the activity feed (can be switched off).
+  - The account can be hidden on the Windows sign-in screen and enabled only when needed. If the device cannot reach the server for a while, the agent enables the account by itself (default: after 15 minutes).
+- **Local groups** ("Infrastruktur" and device → "Benutzer"): define who may be an administrator or user on Windows devices. Bastion reports deviations or corrects them. Before saving you see what changes on which device. Bastion never removes the last usable administrator. The new permission "Lokale Gruppen festlegen" is only part of full access after the update.
+- **Vulnerabilities**:
+  - The scan shows its progress in percent.
+  - How often and in which time window Bastion scans can be set, from hourly upwards, for all or per customer, site, assignment and device.
+  - Folders can be ignored, also with wildcards such as `C:\Users\*\Downloads`. Findings from there are listed with the reason under "Ausgeblendet".
+  - Devices have a search and filters for severity, update and type.
+- **Updates, "Weitere Quellen"**: checkboxes and "Alle installieren" on all systems, and the output appears at once. Bastion can close a running program, update it and start it again.
+- **Device list**: new column "Updates" with a filter, for example "at least 1".
+- **Columns in all tables**: the icon at the right of the table header opens "Spalten anpassen". There you show and hide columns and change their order, by dragging or with the arrows. Drag the edge of a column to change its width, a double-click fits it to the content. Bastion remembers everything per user. Small tables in dialogs are excluded.
+- **Installation tokens**: "Token anlegen" now only creates a token, with customer, site, system (also "Alle"), validity, maximum number of uses and a note. The list shows when and by whom a token was created.
+- **Availability**: the timelines can be zoomed with the mouse wheel and moved by dragging. A click on an outage shows it in the timeline.
+- **Hardware overview**: operating system, feature update and build in separate columns. Processor and graphics card are shortened, the full name appears on hover. The serial number can be copied, and the device column stays in place when scrolling sideways.
+- **"Benutzerdefiniert"** (custom value) for maintenance duration, retention, admin passwords, inventory, restart, messages and CVE updates.
+
+### Changed
+- **Installing the agent**: the scripts check rights, system, server and token first and name the reason if something is wrong. If an error occurs, the old agent keeps running. A second run changes nothing, so installation by group policy works too.
+- **Smoother background mode**: until now the agent fetched all windows one after another, at most twelve times a second. Now every window is drawn on its own, and the front one has priority. The current frame rate is shown at the bottom.
+- **Chat messages arrive at once**, before it could take a few seconds. Clicking the notice opens the normal agent window with all sections.
+- **Automatic reply in the chat** is also sent in an open conversation if no technician has written for a while (default: 30 minutes).
+- **Expanding rows**: in lists a click anywhere on the row is enough.
+- **Cockpit**: the bar "Updates ausstehend" is gone, "Software-Updates ausstehend" stays. The logo at the top left opens the cockpit.
+
+### Fixed
+- Scrolling in the chat window also scrolled the page behind it.
+- After signing in, "back" led to the sign-in page again.
+- Vulnerabilities: the updaters of Edge and Chrome counted as outdated browsers, WebView2 was listed twice, and the same CVE was counted several times.
+- A filter on a hidden column could not be seen. The line above the table now names it.
+- "Select all" for updates did not always mark every visible entry.
+- The virtual graphics card of QEMU was only shown as a number.
+- Improved one spot reported by the code check (CodeQL).
+
+### Known limits
+- Bastion manages local groups on Windows only, and not on domain controllers.
+- If Bastion Connect is missing on a device, the operating system shows the message. Bastion then cannot see whether somebody confirmed it.
+
 ## [0.70.0] - 2026-12-23
 
 Agent version: 0.74.0, Bastion Connect: 1.11.0. Bastion extends the database on first start. Background mode, admin passwords and chat need agent 0.74.0. Admin passwords and chat are switched off after the update.

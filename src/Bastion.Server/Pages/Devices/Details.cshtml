@@ -348,7 +348,7 @@
                 <button type="button" class="menu-item" disabled data-tip="Folgt mit signierten Skripten"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l-4 3 4 3M16 9l4 3-4 3M13 6l-2 12" /></svg> Skript ausführen <span class="soon">folgt</span></button>
                 @if (Model.CanMessage)
                 {
-                    <button type="button" class="menu-item" data-open-dialog="message-dialog" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z" /></svg> Benachrichtigung an Benutzer</button>
+                    <button type="button" class="menu-item" data-notice-open="" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z" /></svg> Nachricht an Benutzer</button>
                 }
                 <button type="button" class="menu-item" disabled data-tip="Folgt mit der Überwachung (Checks)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6" /></svg> Alle Checks ausführen <span class="soon">folgt</span></button>
                 @if (Model.CanUpdateAgent || Model.CanLog)
@@ -552,7 +552,7 @@ else if (Model.Tab == "hardware")
                 }
                 @foreach (var g in hw?.Gpus ?? [])
                 {
-                    <dt>Grafik</dt><dd>@g.Name @if (g.MemoryBytes is { } gm) { <span class="muted">(@Fb(gm))</span> } @if (g.Driver is { } gd) { <span class="muted fine">Treiber @gd</span> }</dd>
+                    <dt>Grafik</dt><dd>@Bastion.Server.Agents.DeviceOverview.GpuName(g.Name) @if (g.MemoryBytes is { } gm) { <span class="muted">(@Fb(gm))</span> } @if (g.Driver is { } gd) { <span class="muted fine">Treiber @gd</span> }</dd>
                 }
             </dl>
             @if (hw is null)
@@ -565,7 +565,7 @@ else if (Model.Tab == "hardware")
             <section class="card">
                 <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="14" width="18" height="7" rx="1" /><path d="M7 14v-4h10v4M12 10V3M7 17.5h.01M11 17.5h.01" /></svg> Netzwerkadapter <span class="count-badge">@nics.Count</span></h2></div>
                 <div class="table-scroll">
-                    <table class="devices hw-table" data-sortable>
+                    <table class="devices hw-table" data-cols="hw-network" data-sortable>
                         <thead><tr><th data-sort>Adapter</th><th data-sort>Typ</th><th data-sort>Status</th><th data-sort>MAC-Adresse</th><th data-sort>IP-Adressen</th><th data-sort>Gateway</th><th data-sort>DNS-Server</th><th data-sort data-num>Geschwindigkeit</th><th data-sort>DHCP</th><th data-sort data-num>Metrik</th></tr></thead>
                         <tbody>
                             @foreach (var n in nics)
@@ -599,7 +599,7 @@ else if (Model.Tab == "hardware")
                 else
                 {
                     <div class="table-scroll">
-                        <table class="devices hw-table" data-sortable>
+                        <table class="devices hw-table" data-cols="hw-memory" data-sortable>
                             <thead><tr><th data-sort>Slot</th><th data-sort data-num>Kapazität</th><th data-sort>Typ</th><th data-sort data-num>Takt</th><th data-sort>Hersteller</th><th data-sort>Teilenummer</th></tr></thead>
                             <tbody>
                                 @foreach (var m in mem)
@@ -624,7 +624,7 @@ else if (Model.Tab == "hardware")
             <section class="card">
                 <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2" /><path d="M8 21h8M12 17v4" /></svg> Monitore <span class="count-badge">@mons.Count</span></h2></div>
                 <div class="table-scroll">
-                    <table class="devices hw-table" data-sortable>
+                    <table class="devices hw-table" data-cols="hw-monitors" data-sortable>
                         <thead><tr><th data-sort>Monitor</th><th data-sort data-num>Auflösung</th><th data-sort data-num>Bildrate</th><th data-sort>Hersteller</th><th data-sort>Anschluss</th><th data-sort>Seriennummer</th><th data-sort data-num>Diagonale</th></tr></thead>
                         <tbody>
                             @foreach (var m in mons)
@@ -653,7 +653,7 @@ else if (Model.Tab == "hardware")
             else
             {
                 <div class="table-scroll">
-                    <table class="devices">
+                    <table class="devices" data-cols="hw-drives">
                         <thead><tr><th>Laufwerk</th><th>Bezeichnung</th><th>Dateisystem</th><th>Größe</th><th>Frei</th><th>Belegt</th></tr></thead>
                         <tbody>
                             @foreach (var drive in Model.Drives)
@@ -684,7 +684,7 @@ else if (Model.Tab == "hardware")
             else
             {
                 <div class="table-scroll">
-                    <table class="devices">
+                    <table class="devices" data-cols="hw-adapters">
                         <thead><tr><th>Netzwerkkarte</th><th>MAC-Adresse</th><th>IPv4</th><th>Status</th></tr></thead>
                         <tbody>
                             @foreach (var nic in Model.Network)
@@ -732,20 +732,15 @@ else
                 </div>
                 <div class="avail-axis"><span>@a.DayBars[0].Date.ToString("dd.MM.")</span><span>@a.DayBars[^1].Date.ToString("dd.MM.")</span></div>
 
-                <div class="avail-label"><span>Letzte 24 Stunden</span></div>
-                <div class="timeline">
-                    @foreach (var seg in a.Last24h)
-                    {
-                        var left = (seg.From * 100).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
-                        var width = (Math.Max(seg.To - seg.From, 0.002) * 100).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
-                        <span class="seg @(seg.Online switch { true => "good", false => "bad", null => "none" })" style="left:@left%;width:@width%" data-tip="@Bastion.Server.Pages.Devices.DetailsModel.SegmentTip(seg, TimeZoneInfo.Local)"></span>
-                    }
-                </div>
-                <div class="avail-axis">
-                    @for (var i = 0; i <= 4; i++)
-                    {
-                        <span>@((a.Now - TimeSpan.FromHours(24 - 6 * i)).ToLocalTime().ToString("HH:mm"))</span>
-                    }
+                <div data-timeline-24h>
+                    <div class="avail-label"><span>Letzte 24 Stunden</span><span class="tl-tools" data-tl-tools></span></div>
+                    <div class="timeline"></div>
+                    <div class="avail-axis">
+                        @for (var i = 0; i <= 4; i++)
+                        {
+                            <span>@((a.Now - TimeSpan.FromHours(24 - 6 * i)).ToLocalTime().ToString("HH:mm"))</span>
+                        }
+                    </div>
                 </div>
 
                 <div class="legend">
@@ -767,9 +762,9 @@ else
                             @foreach (var o in a.Outages)
                             {
                                 <li>
-                                    <i class="dot"></i>
+                                    <button type="button" class="outage" data-from="@o.Start.ToUnixTimeMilliseconds()" data-to="@((o.End ?? a.Now).ToUnixTimeMilliseconds())" data-tip="In der Zeitleiste zeigen"><i class="dot"></i>
                                     @Local(o.Start, "dd.MM., HH:mm") – @(o.End is { } end ? Local(end, "dd.MM., HH:mm") : "jetzt")
-                                    <span class="muted">(@Bastion.Server.Pages.Devices.DetailsModel.Duration(o.Duration)@(o.End is null ? ", dauert an" : ""))</span>
+                                    <span class="muted">(@Bastion.Server.Pages.Devices.DetailsModel.Duration(o.Duration)@(o.End is null ? ", dauert an" : ""))</span></button>
                                 </li>
                             }
                         </ul>
@@ -1044,6 +1039,17 @@ else
             </form>
         </section>
 
+        @if (Model.CanMessage)
+        {
+            <section class="card tile" data-notice-card hidden>
+                <div class="tile-head">
+                    <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z" /></svg> Nachrichten an Benutzer</h2>
+                    <button type="button" class="button secondary small" data-notice-open="" data-notice-sent>Alle</button>
+                </div>
+                <div class="notice-cards" data-notice-recent></div>
+            </section>
+        }
+
         <section class="card tile">
             <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3" /><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></svg> Speicher</h2>
             @if (Model.Drives.Count == 0)
@@ -1093,8 +1099,9 @@ else
             <div class="day-stat"><span>Verfügbarkeit</span><strong data-day-percent></strong></div>
             <div class="day-stat"><span>Online-Zeit</span><strong data-day-online></strong></div>
         </div>
-        <div>
-            <div class="timeline tall" data-day-timeline></div>
+        <div data-day-timeline>
+            <div class="avail-label"><span>Tagesverlauf</span><span class="tl-tools" data-tl-tools></span></div>
+            <div class="timeline tall"></div>
             <div class="avail-axis"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
             <div class="legend">
                 <span><i class="good"></i> Online</span>
@@ -1112,7 +1119,9 @@ else
 {
     <partial name="_AppsDialog" model="Model" />
 }
-<script type="application/json" id="day-data">@Html.Raw(Model.DayDetailsJson().Replace("</", "<\\/"))</script>
+<script src="~/js/timeline.js" asp-append-version="true"></script>
+<script type="application/json" id="last-24h">@Html.Raw(Model.Last24hJson())</script>
+<script type="application/json" id="day-data" data-zone="@TimeZoneInfo.Local.Id">@Html.Raw(Model.DayDetailsJson().Replace("</", "<\\/"))</script>
 
 <dialog class="modal" id="power-dialog" aria-labelledby="power-title">
     <form method="post" asp-page-handler="Power" asp-route-tab="@Model.Tab" class="modal-body">
@@ -1123,11 +1132,12 @@ else
         </div>
         <p><strong>@d.Hostname</strong> <span data-power-text>wird neu gestartet</span>. Nicht gespeicherte Arbeit angemeldeter Benutzer geht verloren.</p>
         <label class="field">Verzögerung
-            <select name="delay" class="select">
+            <select name="delay" class="select" data-duration="seconds" data-min="10" data-max="86400">
                 <option value="0">Sofort</option>
                 <option value="60">1 Minute</option>
                 <option value="300">5 Minuten</option>
                 <option value="900">15 Minuten</option>
+                <option value="1800">30 Minuten</option>
                 <option value="3600">1 Stunde</option>
             </select>
         </label>
@@ -1201,33 +1211,7 @@ else
 </dialog>
 }
 
-<dialog class="modal" id="message-dialog" aria-labelledby="message-title">
-    <form method="post" asp-page-handler="Message" asp-route-tab="@Model.Tab" class="modal-body">
-        <div class="modal-head">
-            <h2 id="message-title">Benachrichtigung an Benutzer</h2>
-            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
-        </div>
-        <p class="muted">Erscheint als Hinweisfenster bei allen angemeldeten Benutzern (Windows), unter Linux in allen Terminals.</p>
-        <label class="field">Titel
-            <input name="title" maxlength="100" value="Nachricht vom IT-Support" />
-        </label>
-        <label class="field">Nachricht
-            <textarea name="text" rows="5" maxlength="1000" required></textarea>
-        </label>
-        <label class="field">Automatisch schließen nach
-            <select name="timeout" class="select">
-                <option value="0">Nie (bis OK geklickt wird)</option>
-                <option value="60">1 Minute</option>
-                <option value="300">5 Minuten</option>
-                <option value="3600">1 Stunde</option>
-            </select>
-        </label>
-        <div class="modal-actions">
-            <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
-            <button type="submit" class="button">Senden</button>
-        </div>
-    </form>
-</dialog>
+@if (Model.CanMessage) { <partial name="_NoticeDialog" model="Bastion.Server.Notices.NoticeDialog.ForDevice(d.Id, Model.Online)" /> }
 
 <dialog class="modal" id="type-dialog" aria-labelledby="type-title">
     <form method="post" asp-page-handler="DeviceType" asp-route-tab="@Model.Tab" class="modal-body">
@@ -1377,6 +1361,20 @@ else
         const dayData = JSON.parse(document.getElementById('day-data')?.textContent || '[]');
         let current = 0;
         const q = sel => dayDialog.querySelector(sel);
+        const dayZone = document.getElementById('day-data')?.dataset.zone;
+        const dayLine = bastionTimeline(q('[data-day-timeline]'), { zone: dayZone, whole: 'Ganzer Tag' });
+        const last24 = document.querySelector('[data-timeline-24h]');
+        if (last24) {
+            const line = bastionTimeline(last24, { zone: dayZone, whole: 'Alles' });
+            line.show(JSON.parse(document.getElementById('last-24h').textContent));
+            // Ein älterer Ausfall steht nur im Verlauf seines Tages.
+            document.querySelectorAll('.outages .outage').forEach(o => o.addEventListener('click', () => {
+                const from = Number(o.dataset.from), to = Number(o.dataset.to);
+                if (line.covers(from, to)) { line.focus(from, to); last24.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
+                const day = dayData.findIndex(d => to > d.from && from < d.to);
+                if (day >= 0) { showDay(day); dayDialog.showModal(); dayLine.focus(from, to); }
+            }));
+        }
         function showDay(i) {
             current = Math.max(0, Math.min(dayData.length - 1, i));
             const d = dayData[current];
@@ -1385,24 +1383,18 @@ else
             q('[data-day-percent]').textContent = d.percent ?? '–';
             q('[data-day-percent]').className = d.cls;
             q('[data-day-online]').textContent = d.online ?? 'keine Daten';
-            const tl = q('[data-day-timeline]');
-            tl.replaceChildren(...d.segments.map(s => {
-                const el = document.createElement('span');
-                el.className = `seg ${s.cls}`;
-                el.style.left = `${s.left}%`;
-                el.style.width = `${s.width}%`;
-                el.dataset.tip = s.tip;
-                return el;
-            }));
+            dayLine.show(d);
             const list = q('[data-day-outages]');
             list.replaceChildren(...(d.outages.length ? d.outages.map(o => {
-                const li = document.createElement('li');
-                li.innerHTML = '<i class="dot"></i>';
-                li.append(o.text + ' ');
+                const li = document.createElement('li'), show = document.createElement('button');
+                show.type = 'button'; show.className = 'outage'; show.dataset.tip = 'In der Zeitleiste zeigen';
+                show.innerHTML = '<i class="dot"></i>';
+                show.append(o.text + ' ');
+                show.addEventListener('click', () => { dayLine.focus(o.from, o.to); q('[data-day-timeline]').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
                 const dur = document.createElement('span');
                 dur.className = 'muted';
                 dur.textContent = `(${o.duration})`;
-                li.append(dur);
+                show.append(dur); li.append(show);
                 return li;
             }) : [Object.assign(document.createElement('li'), { className: 'muted', textContent: d.percent ? 'Keine Ausfälle.' : 'Für diesen Tag gibt es keine Daten.' })]));
             q('[data-day-prev]').disabled = current === 0;

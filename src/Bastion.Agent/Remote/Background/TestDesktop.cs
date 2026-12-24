@@ -20,6 +20,7 @@ internal sealed class TestDesktop : IBackgroundDesktop
     }
 
     public bool DrawCursor { get; set; }
+    public BackgroundLoad Load => new(4, _panes.Count > 0 && _panes[0].Text.Contains("hängt", StringComparison.Ordinal));
     public bool SyncDesktop() => false;
 
     public ScreenFrame Capture()

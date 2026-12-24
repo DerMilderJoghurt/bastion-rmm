@@ -200,22 +200,6 @@ public sealed partial class DetailsModel
             + (via is not null ? " Über Standortgrenzen hinweg muss der Router gerichtete Broadcasts weiterleiten." : "")));
     }
 
-    public async Task<IActionResult> OnPostMessageAsync(Guid id, string? title, string? text, int timeout, CancellationToken ct)
-    {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesMessage, track: false, ct);
-        if (agent is null) return denied!;
-        if (string.IsNullOrWhiteSpace(text)) return Done(id, new(false, "Die Nachricht ist leer."));
-        var args = new Dictionary<string, string>
-        {
-            ["title"] = (title ?? "").Trim(),
-            ["message"] = text.Trim(),
-            ["timeout"] = Math.Clamp(timeout, 0, 86400).ToString(),
-        };
-        var result = await actions.RunAsync(id, AgentActions.Message, args, CurrentUser, ct);
-        await audit.WriteAsync("device.message", agent, text.Trim()[..Math.Min(text.Trim().Length, 200)], ct, result.Failure());
-        return Done(id, result);
-    }
-
     public async Task<IActionResult> OnPostAgentUpdateAsync(Guid id, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.AgentsUpdate, track: false, ct);

@@ -15,6 +15,17 @@ internal static class AssignmentPick
         return Pick(facts, entities, rules, loose, new AssignmentEvaluator(definitions, await AssignmentLoader.CustomTypesAsync(db, ct)));
     }
 
+    /// <summary>Alle Zuweisungen aus der Liste, die für dieses Gerät gelten.</summary>
+    public static async Task<List<Guid>> MatchingAsync(BastionDbContext db, Guid agent, IReadOnlyCollection<Guid> rules, CancellationToken ct)
+    {
+        if (rules.Count == 0) return [];
+        var entities = await db.AssignmentRules.AsNoTracking().ToListAsync(ct);
+        var definitions = entities.ToDictionary(r => r.Id, RuleDefinition.From);
+        var facts = await AssignmentLoader.DevicesAsync(db, db.Agents.Where(a => a.Id == agent), AssignmentLoader.UsedFields(definitions.Values), ct);
+        var evaluator = new AssignmentEvaluator(definitions, await AssignmentLoader.CustomTypesAsync(db, ct));
+        return entities.Where(r => r.Active && rules.Contains(r.Id) && facts.Any(f => evaluator.Matches(definitions[r.Id], f))).OrderByDescending(r => r.Priority).Select(r => r.Id).ToList();
+    }
+
     /// <param name="loose">Verliert bei gleicher Priorität.</param>
     public static Dictionary<Guid, Guid> Pick<T>(IEnumerable<DeviceFacts> devices, IEnumerable<AssignmentRuleEntity> entities, IReadOnlyList<(Guid RuleId, T Rule)> rules, Func<T, bool> loose, AssignmentEvaluator evaluator)
     {

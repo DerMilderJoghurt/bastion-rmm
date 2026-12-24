@@ -16,6 +16,36 @@ public sealed class AdminAccountEntity
     /// <summary>Letzte Antwort des Geräts.</summary>
     public DateTimeOffset? CheckedUtc { get; set; }
     public DateTimeOffset? AttemptUtc { get; set; }
+
+    // Ab 0.70.1, nur beim eigenen Konto
+    /// <summary>SID bzw. Benutzernummer. Damit findet der Agent sein Konto auch nach einer Neuinstallation des Agents wieder.</summary>
+    public string? Identity { get; set; }
+    /// <summary>Der gewünschte Name, zu dem das Gerät das Konto nicht umbenennen konnte. <see cref="Note"/> sagt, warum.</summary>
+    public string? KeptFor { get; set; }
+    public string? Note { get; set; }
+    /// <summary>Welche Einstellung das Gerät zuletzt übernommen hat, siehe <see cref="AdminPasswords.AdminPasswordService.AccessKey"/>.</summary>
+    public string Access { get; set; } = "";
+    /// <summary>null = das Gerät hat dazu noch nichts gemeldet.</summary>
+    public bool? Active { get; set; }
+    public bool Hidden { get; set; }
+    /// <summary>Die Zeit ist um, es ist aber noch jemand angemeldet.</summary>
+    public bool Closing { get; set; }
+    public string? AccessProblem { get; set; }
+    /// <summary>Bis dahin hat jemand das Konto freigegeben.</summary>
+    public DateTimeOffset? OpenUntilUtc { get; set; }
+    /// <summary>So lange gilt das Kennwort noch als angesehen, weil das Fenster offen ist.</summary>
+    public DateTimeOffset? HeldUntilUtc { get; set; }
+}
+
+/// <summary>Wer ein Kennwort wann und warum angesehen hat (ab 0.70.1). Verschwindet mit dem Kennwort, im Activity Feed bleibt es stehen.</summary>
+public sealed class AdminPasswordViewEntity
+{
+    public long Id { get; set; }
+    public Guid PasswordId { get; set; }
+    public DateTimeOffset AtUtc { get; set; }
+    public string By { get; set; } = "";
+    public string Reason { get; set; } = "";
+    public bool Copied { get; set; }
 }
 
 /// <summary>

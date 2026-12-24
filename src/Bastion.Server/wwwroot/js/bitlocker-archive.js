@@ -12,6 +12,15 @@
         if (!d.ok) throw new Error(d.message);
         return d;
     }
+    // Je Zeile einmal fragen, warum jemand das Kennwort braucht (ab 0.70.1).
+    async function reason(tr) {
+        if (!root.dataset.askReason || tr._reason) return true;
+        const text = await window.bastionPrompt('Warum brauchst du das Kennwort? Der Grund steht im Activity Feed.', '', { title: 'Grund angeben', ok: 'Weiter' });
+        if (text === null) return false;
+        if (!text.trim()) { toast('Nenne einen Grund, warum du das Kennwort brauchst.', 'error'); return false; }
+        tr._reason = text.trim();
+        return true;
+    }
     root.addEventListener('click', async e => {
         const button = e.target.closest('button'), tr = button?.closest('tr[data-id]');
         if (!tr) return;
@@ -21,17 +30,19 @@
             if (button.matches('[data-show]')) {
                 const hide = () => { clearTimeout(tr._timer); text.textContent = Dots; delete text.dataset.shown; tip(Thing + ' anzeigen'); };
                 if (text.dataset.shown) { hide(); return; }
+                if (!await reason(tr)) return;
                 button.disabled = true;
-                text.textContent = (await post('Key', { id, copy: false })).key;
+                text.textContent = (await post('Key', { id, copy: false, reason: tr._reason || '' })).key;
                 text.dataset.shown = '1'; tip(Thing + ' verbergen');
                 tr._timer = setTimeout(hide, 60000);
             } else if (button.matches('[data-copy]')) {
                 if (!navigator.clipboard) { toast('Kopieren geht nur über HTTPS.', 'error'); return; }
+                if (!await reason(tr)) return;
                 button.disabled = true;
-                await navigator.clipboard.writeText((await post('Key', { id, copy: true })).key);
+                await navigator.clipboard.writeText((await post('Key', { id, copy: true, reason: tr._reason || '' })).key);
                 toast(Thing + ' kopiert.', 'ok');
             } else if (button.matches('[data-delete]')) {
-                const cells = [...tr.cells].map(c => c.dataset.filter || c.textContent.trim());
+                const cells = [...tr.cells].sort((a, b) => (a.colAt ?? 0) - (b.colAt ?? 0)).map(c => c.dataset.filter || c.textContent.trim());
                 const [question, text] = password ? ['Kennwort endgültig löschen?', `${cells[0]}, Konto ${cells[2]}\n\nHolst du das Gerät aus einer Sicherung zurück, kommst du mit diesem Kennwort dann nicht mehr hinein. Das Löschen lässt sich nicht rückgängig machen.`]
                     : ['Schlüssel endgültig löschen?', `${cells[0]}, Laufwerk ${cells[2]}\nSchlüssel-ID ${cells[3]}\n\nOhne diesen Schlüssel lassen sich die Daten auf dem Laufwerk unter Umständen nie wieder lesen. Das Löschen lässt sich nicht rückgängig machen.`];
                 if (!await window.bastionConfirm(text, { title: question, ok: 'Löschen', danger: true })) return;

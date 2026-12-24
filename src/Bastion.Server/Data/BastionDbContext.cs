@@ -41,8 +41,12 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
 
     public DbSet<Assignments.ScopeRuleEntity> ScopeRules => Set<Assignments.ScopeRuleEntity>();
     public DbSet<AdminAccountEntity> AdminAccounts => Set<AdminAccountEntity>();
+    public DbSet<LocalGroupStateEntity> LocalGroupStates => Set<LocalGroupStateEntity>();
     public DbSet<AdminPasswordEntity> AdminPasswords => Set<AdminPasswordEntity>();
+    public DbSet<AdminPasswordViewEntity> AdminPasswordViews => Set<AdminPasswordViewEntity>();
     public DbSet<ChatEntity> Chats => Set<ChatEntity>();
+    public DbSet<NoticeEntity> Notices => Set<NoticeEntity>();
+    public DbSet<NoticeRecipientEntity> NoticeRecipients => Set<NoticeRecipientEntity>();
     public DbSet<ChatMessageEntity> ChatMessages => Set<ChatMessageEntity>();
     public DbSet<VulnCveEntity> VulnCves => Set<VulnCveEntity>();
     public DbSet<VulnRangeEntity> VulnRanges => Set<VulnRangeEntity>();
@@ -244,6 +248,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Os).HasMaxLength(16).IsRequired();
             e.Property(x => x.TokenPrefix).HasMaxLength(16);
             e.Property(x => x.CreatedBy).HasMaxLength(64);
+            e.Property(x => x.Note).HasMaxLength(Bastion.Server.Customers.InstallTokens.MaxNote).IsRequired();
             e.HasIndex(x => x.ExpiresUtc);
             // Standort weg = seine Installations-Tokens auch.
             e.HasOne(x => x.Site).WithMany().HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Cascade);
@@ -519,6 +524,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
         {
             e.ToTable("vuln_programs");
             e.Property(x => x.CheckState).HasMaxLength(16);
+            e.Property(x => x.IgnoredBy).HasMaxLength(300);
+            e.Property(x => x.IgnoredScope).HasMaxLength(64);
             e.HasKey(x => x.Id);
             e.HasIndex(x => x.AgentId);
             e.Property(x => x.Group).HasColumnName("group_name");
@@ -583,12 +590,23 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Scope).HasMaxLength(16);
             e.Property(x => x.Json).HasColumnType("jsonb");
         });
+        modelBuilder.Entity<LocalGroupStateEntity>(e =>
+        {
+            e.ToTable("local_group_states");
+            e.HasKey(x => x.AgentId);
+            e.Property(x => x.State).HasMaxLength(16);
+            e.Property(x => x.RuleKey).HasMaxLength(64);
+            e.HasOne<AgentEntity>().WithOne().HasForeignKey<LocalGroupStateEntity>(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<AdminAccountEntity>(e =>
         {
             e.ToTable("admin_accounts");
             e.HasKey(x => x.AgentId);
             e.Property(x => x.Account).HasMaxLength(64);
             e.Property(x => x.State).HasMaxLength(16);
+            e.Property(x => x.Identity).HasMaxLength(200);
+            e.Property(x => x.KeptFor).HasMaxLength(64);
+            e.Property(x => x.Access).HasMaxLength(100).HasDefaultValue("");
             e.HasOne<AgentEntity>().WithOne().HasForeignKey<AdminAccountEntity>(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<AdminPasswordEntity>(e =>
@@ -600,6 +618,15 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasIndex(x => x.AgentId);
             // Je Gerät gibt es höchstens ein geltendes und ein offenes Kennwort.
             e.HasIndex(x => new { x.AgentId, x.State }).IsUnique().HasFilter("state <> 'old' AND removed_utc IS NULL");
+        });
+        modelBuilder.Entity<AdminPasswordViewEntity>(e =>
+        {
+            e.ToTable("admin_password_views");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.By).HasMaxLength(200);
+            e.Property(x => x.Reason).HasMaxLength(200);
+            e.HasIndex(x => x.PasswordId);
+            e.HasOne<AdminPasswordEntity>().WithMany().HasForeignKey(x => x.PasswordId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<ChatEntity>(e =>
         {
@@ -618,10 +645,39 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasKey(x => x.Id);
             e.Property(x => x.Kind).HasMaxLength(8);
             e.Property(x => x.Author).HasMaxLength(100);
+            e.Property(x => x.FileImage).HasMaxLength(20).HasDefaultValue("");
+            e.HasIndex(x => x.FileId).IsUnique().HasFilter("file_id IS NOT NULL");
             e.HasIndex(x => new { x.ChatId, x.Id });
             e.HasIndex(x => x.AtUtc);
             e.HasIndex(x => new { x.ChatId, x.ClientId }).IsUnique();
             e.HasOne(x => x.Chat).WithMany().HasForeignKey(x => x.ChatId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<NoticeEntity>(e =>
+        {
+            e.ToTable("notices");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Author).HasMaxLength(100);
+            e.Property(x => x.Title).HasMaxLength(100);
+            e.Property(x => x.Text).HasMaxLength(1000);
+            e.HasIndex(x => x.SentUtc);
+            e.HasIndex(x => x.CustomerId);
+            e.HasOne<CustomerEntity>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<NoticeRecipientEntity>(e =>
+        {
+            e.ToTable("notice_recipients");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.AccountKey).HasMaxLength(200);
+            e.Property(x => x.Account).HasMaxLength(200);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.State).HasMaxLength(16);
+            e.Property(x => x.Info).HasMaxLength(300);
+            e.HasIndex(x => new { x.NoticeId, x.AgentId, x.AccountKey }).IsUnique();
+            e.HasIndex(x => x.AgentId);
+            e.HasOne(x => x.Notice).WithMany().HasForeignKey(x => x.NoticeId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Agent).WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+            // Ohne die Unterhaltung bleibt die Rückmeldung stehen.
+            e.HasOne<ChatEntity>().WithMany().HasForeignKey(x => x.ChatId).OnDelete(DeleteBehavior.SetNull);
         });
         modelBuilder.Entity<DataProtectionKey>().ToTable("data_protection_keys");
     }

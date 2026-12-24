@@ -27,10 +27,10 @@
     // key, Titel, Filter in der Spalte, Art der Werte, zweite Zeile
     const Defs = {
         hardware: [
-            ['customer', 'Kunde', true, 'customer'], ['os', 'Betriebssystem', true, '', r => r.values.osRelease], ['ram', 'RAM', false, 'bytes'], ['storage', 'Speicher', false, 'bytes'],
-            ['cpu', 'CPU', false, '', r => r.values.cores ? count(r.values.cores, 'Kern', 'Kerne') + (r.values.threads > r.values.cores ? ` · ${r.values.threads} Threads` : '') : ''],
-            ['gpu', 'Grafikkarte'], ['maker', 'Hersteller / Modell', true, 'maker'], ['seen', 'Zuletzt gesehen', false, 'seen'],
-            ['site', 'Standort', true], ['osRelease', 'OS-Release', true], ['cores', 'CPU-Kerne', true, 'number'], ['manufacturer', 'Hersteller', true], ['serial', 'Seriennummer'],
+            ['customer', 'Kunde', true, 'customer'], ['os', 'Betriebssystem', true], ['osFeature', 'Funktionsupdate', true], ['osBuild', 'Build', true, 'build'], ['ram', 'RAM', false, 'bytes'], ['storage', 'Speicher', false, 'bytes'],
+            ['cpu', 'CPU', false, 'cpu', r => r.values.cores ? count(r.values.cores, 'Kern', 'Kerne') + (r.values.threads > r.values.cores ? ` · ${r.values.threads} Threads` : '') : ''],
+            ['gpu', 'Grafikkarte', false, 'gpu'], ['maker', 'Hersteller / Modell', true, 'maker'], ['seen', 'Zuletzt gesehen', false, 'seen'],
+            ['site', 'Standort', true], ['cores', 'CPU-Kerne', true, 'number'], ['manufacturer', 'Hersteller', true], ['serial', 'Seriennummer', false, 'serial'],
             ['laptop', 'Notebook', true], ['class', 'Geräteklasse', true], ['virtual', 'Virtualisierung', true],
         ],
         bitlocker: [
@@ -51,8 +51,8 @@
     }[section] || [];
     const Cols = new Map([['name', { key: 'name', label: 'Gerät' }]]);
     for (const [key, label, filter, type, below] of Defs) Cols.set(key, { key, label, filter, type, below, group: 'Standard' });
-    const DefaultCols = Defs.slice(0, section === 'hardware' ? 8 : Defs.length).map(d => d[0]);
-    const saved = section === 'hardware' ? JSON.parse($('#inf-columns').textContent || 'null') : null;
+    const DefaultCols = Defs.slice(0, section === 'hardware' ? 10 : Defs.length).map(d => d[0]);
+    const saved = section === 'hardware' ? JSON.parse($('#inf-columns').textContent || 'null') || {} : null;
     let columns = DefaultCols;
 
     const raw = (r, k) => k === 'name' ? r.name : k === 'customer' ? r.customer : k === 'site' ? r.site
@@ -71,12 +71,33 @@
         return type === 'ip' ? String(v).split('.').map(n => n.padStart(3, '0')).join('.') : typeof v === 'string' ? v.toLowerCase() : v;
     }
 
+    // Kurze Namen, damit Zeilen niedrig bleiben. Hinweis, Suche, Filter und Export behalten den vollen Namen.
+    const shortCpu = v => v.replace(/\((R|TM|C)\)/gi, '').replace(/\s@.*$/, '').replace(/\bwith Radeon.*$/i, '').replace(/\b(\d+|Dual|Quad|Six|Eight|Twelve|Sixteen)-Core\b/gi, '')
+        .replace(/\b(CPU|Processor)\b/gi, '').replace(/^\d+th Gen /i, '').replace(/\s+/g, ' ').trim() || v;
+    const shortGpu = v => v.replace(/ von QEMU\/Bochs.*$/, ' (QEMU)').replace(/\((R|TM)\)/gi, '').replace(/^Advanced Micro Devices, Inc\.\s*(\[AMD\/ATI\]\s*)?/i, 'AMD ').replace(/^(Intel|NVIDIA) Corporation\b/i, '$1')
+        // lspci: „Rembrandt [Radeon 680M]“, der Name steht in der Klammer.
+        .replace(/^(AMD|NVIDIA)\s.*\[([^\]]+)\].*$/i, '$1 $2').replace(/\s+/g, ' ').trim() || v;
+
     // ---- Zustand ----
     const StateKey = 'bastion.infra.' + section;
     const Default = () => ({ f: {}, sort: grouped ? (section === 'software' ? 'devices' : 'title') : 'name', desc: section === 'software', cols: {} });
     let state = Default(), page = 1, rows = [], open = new Set();
+    /** Bis 0.70.0 gab es „OS-Release“ mit Funktionsupdate und Build in einem, und der Name des Systems enthielt die Version. */
+    function upgrade(s) {
+        if (section !== 'hardware' || !s) return s;
+        const next = { ...s, cols: { ...s.cols } }, old = next.cols.osRelease;
+        if (next.sort === 'osRelease') next.sort = 'osFeature';
+        if (Array.isArray(old)) {
+            delete next.cols.osRelease;
+            const builds = old.map(v => /(?:^|\s)(\d{4,}\.\d+|\d+[A-Z]\d+\w*)$/.exec(v)?.[1]).filter(Boolean);
+            if (builds.length) next.cols.osBuild ??= builds;
+        }
+        if (Array.isArray(next.cols.os)) next.cols.os = [...new Set(next.cols.os.map(v => String(v).startsWith('Windows') ? v.replace(/ (\d\dH\d|\d{4})$/, (m, d) => /^Windows Server \d{4}$/.test(v) ? m : '') : v.replace(/ \d.*$/, '')))];
+        return next;
+    }
     function take(s) {
         const next = Default();
+        if (s && typeof s === 'object') s = upgrade(s);
         if (s && typeof s === 'object') {
             if (s.f && typeof s.f === 'object') next.f = { ...s.f };
             if (typeof s.sort === 'string' && (grouped ? Group.some(g => g[0] === s.sort) : Cols.has(s.sort) || s.sort.startsWith('cf:'))) { next.sort = s.sort; next.desc = !!s.desc; }
@@ -114,6 +135,14 @@
         value: text, change: () => { page = 1; save(); grouped ? load() : render(); },
         load: grouped ? async k => (await get('Values', groupQuery({ col: k }))).map(([v, n]) => [v === '' ? bastionFilter.Empty : v, n, k === 'kind' ? KindText[v] || v : undefined]) : null,
     });
+    const saveLayout = next => fetch('/api/me/hardware-columns', { method: 'POST', headers: { 'Content-Type': 'application/json', RequestVerificationToken: token }, body: JSON.stringify(next) }).then(r => { if (!r.ok) throw new Error(); });
+    const chosenCols = () => columns.join() === DefaultCols.join() ? null : columns;
+    const widths = saved && bastionWidths({
+        table: head.closest('table'), label: k => Cols.get(k).label, layout: saved,
+        change: w => saveLayout({ columns: chosenCols(), ...w }).catch(() => window.bastionToast('Die Spaltenbreiten konnten nicht gespeichert werden.', 'error')),
+    });
+    const scroller = $('[data-inf-scroll]');
+    scroller.addEventListener('scroll', () => scroller.classList.toggle('scrolled-x', scroller.scrollLeft > 0), { passive: true });
     const width = () => head.children.length;
     function buildHead() {
         head.textContent = '';
@@ -131,6 +160,7 @@
             head.append(th);
         }
         if (section === 'bitlocker' || section === 'passwords') head.append(el('th', 'inf-act'));
+        widths?.head();
     }
     function marks() {
         head.querySelectorAll('th[data-col]').forEach(th => {
@@ -208,6 +238,7 @@
         try { list = await get('Devices', query({ key: g.key, sub: section === 'software' ? g.sub : '' })); }
         catch { cell.replaceChildren(el('p', 'muted fine', 'Die Geräte konnten nicht geladen werden.')); return; }
         const box = el('div', 'inf-detail'), table = el('table', 'devices inf-sub'), tbody = el('tbody');
+        table.dataset.cols = 'infra-devices-' + section;
         let version = null;
         if (section === 'software') {
             const versions = new Map();
@@ -247,7 +278,7 @@
         if (known) return;
         known = true;
         for (const c of list) Cols.set(c.key, { key: c.key, label: c.name, filter: true, group: 'Eigene Felder · ' + c.category, target: TargetLabel[c.target] || '' });
-        columns = (saved || DefaultCols).filter(k => k !== 'name' && Cols.has(k));
+        columns = (saved?.columns || DefaultCols).filter(k => k !== 'name' && Cols.has(k));
         if (!columns.length) columns = [...DefaultCols];
         if (!Cols.has(state.sort)) { state.sort = 'name'; state.desc = false; }
         buildHead();
@@ -293,6 +324,7 @@
         const part = list.slice((page - 1) * size, page * size);
         if (!part.length) message(rows.length ? 'Keine Geräte für diese Filter.' : section === 'bitlocker' ? 'Keine Windows-Geräte.' : section === 'rustdesk' ? 'Auf keinem Gerät ist RustDesk installiert.' : section === 'passwords' ? 'Bastion verwaltet noch kein Admin-Konto. Einschalten kannst du das unter Einstellungen → Admin-Kennwörter.' : 'Keine Geräte.');
         else body.replaceChildren(...part.map(row));
+        widths?.apply();
         footer(list.length, part.length);
     }
     const Tone = { 'Geschützt': 'ok', 'Nicht geschützt': 'warn', 'Teilweise geschützt': 'info', 'Angehalten': 'bad', 'Wird verschlüsselt': 'info', 'Wird entschlüsselt': 'warn', 'Hinterlegt': 'ok', 'Fehlt': 'bad', 'Bereit': 'ok', 'Fehler': 'bad', 'Nicht entschieden': 'warn', 'Wartet': 'info', 'Wird installiert': 'info', 'Wird deinstalliert': 'warn',
@@ -328,10 +360,10 @@
         if (!navigator.clipboard) { window.bastionToast('Kopieren geht nur über HTTPS.', 'error'); return; }
         try { await navigator.clipboard.writeText(text); window.bastionToast(done, 'ok'); } catch { window.bastionToast('Kopieren hat nicht geklappt.', 'error'); }
     }
-    function copyCell(v, td) {
-        const box = el('div', 'inf-copy'), copy = button('icon-button small', null, () => toClipboard(v, 'RustDesk-ID kopiert.'));
-        copy.innerHTML = Copy; copy.setAttribute('aria-label', copy.dataset.tip = 'RustDesk-ID kopieren');
-        box.append(el('span', 'mono', v), copy); td.append(box);
+    function copyCell(v, td, what = 'RustDesk-ID') {
+        const box = el('div', 'inf-copy'), copy = button('icon-button small', null, () => toClipboard(v, what + ' kopiert.'));
+        copy.innerHTML = Copy; copy.setAttribute('aria-label', copy.dataset.tip = what + ' kopieren');
+        box.append(el('span', 'mono cut', v), copy); td.append(box);
     }
     function secretCell(r, td) {
         const dots = '••••••••••', box = el('div', 'inf-secret'), shown = el('span', 'mono', dots);
@@ -369,6 +401,9 @@
                 td.append(box);
             }
             else if (c.type === 'copy' && v !== '–') copyCell(v, td);
+            else if (c.type === 'serial' && v !== '–') { td.className = ''; td.dataset.full = v; copyCell(v, td, 'Seriennummer'); }
+            else if (c.type === 'cpu' && v !== '–') { const s = el('span', 'cut', shortCpu(v)), b = c.below(r); if (s.textContent !== v) s.dataset.tip = v; td.dataset.full = v; td.append(s); if (b) td.append(el('span', 'inf-below', b)); }
+            else if (c.type === 'gpu' && v !== '–') { td.dataset.full = (r.values.gpus || [v]).join('\n'); for (const g of r.values.gpus || [v]) { const s = el('span', 'cut', shortGpu(g)); if (s.textContent !== g) s.dataset.tip = g; td.append(s); } }
             else if (c.type === 'secret') { if (v === 'Hinterlegt' || v === 'Eingetragen') secretCell(r, td); else { td.className = 'muted'; td.textContent = v; } }
             else if (c.type === 'badge') { td.append(el('span', 'badge nowrap ' + (Tone[v] || ''), v)); const b = c.below?.(r); if (b) td.append(el('span', 'inf-below', b)); }
             else if (c.type === 'viewed' && v !== '–') { td.textContent = v; if (r.values.viewedBy) td.append(el('span', 'inf-below', r.values.viewedBy)); }
@@ -430,51 +465,27 @@
     });
 
     // ---- Spalten anpassen (Hardware) ----
-    const dialog = $('#inf-columns-dialog');
-    if (dialog) {
-        let draft = [];
-        const renderCols = () => {
-            const q = dialog.querySelector('[data-cols-search]').value, box = dialog.querySelector('[data-cols-body]');
-            const match = c => has(c.label, q) || has(c.group, q);
-            const line = (c, on, change) => {
-                const l = el(on ? 'div' : 'label', 'cols-line'), cb = el('input'); cb.type = 'checkbox'; cb.checked = on;
-                cb.setAttribute('aria-label', `${c.label} ${on ? 'ausblenden' : 'einblenden'}`); cb.addEventListener('change', () => { change(); renderCols(); });
-                l.append(cb, el('span', null, c.label));
-                if (c.target) l.append(el('span', 'badge cols-target', c.target));
-                return l;
-            };
-            const shown = el('div', 'cols-list'), fixed = el('div', 'cols-line fixed'), always = el('input');
-            always.type = 'checkbox'; always.checked = always.disabled = true;
-            fixed.append(always, el('span', null, 'Gerät'), el('span', 'muted fine', 'immer sichtbar')); shown.append(fixed);
-            draft.forEach((k, i) => {
-                const c = Cols.get(k); if (!match(c)) return;
-                const move = (label, to, aria) => { const b = button('icon-button small', label, () => { [draft[i], draft[to]] = [draft[to], draft[i]]; renderCols(); }); b.disabled = to < 0 || to >= draft.length; b.setAttribute('aria-label', `${c.label} ${aria}`); return b; };
-                const l = line(c, true, () => draft.splice(i, 1));
-                l.append(el('span', 'remote-spacer'), move('↑', i - 1, 'nach oben'), move('↓', i + 1, 'nach unten')); shown.append(l);
+    if (section === 'hardware') {
+        const openColumns = () => {
+            $('[data-inf-more]').open = false;
+            bastionColumns.dialog({
+                cols: [...Cols.values()].filter(c => c.key !== 'name'), fixed: ['Gerät'], draft: columns, defaults: DefaultCols, widths,
+                intro: 'Wähle, welche Spalten die Tabelle zeigt und in welcher Reihenfolge, auch eigene Felder. Die Auswahl gilt für dich auf jedem Rechner. Der CSV-Export übernimmt genau diese Spalten.',
+                async apply(draft, sizes) {
+                    const before = columns, was = widths.state;
+                    columns = draft.length ? draft : [...DefaultCols];
+                    buildHead(); widths.use(sizes);
+                    try { await saveLayout({ columns: chosenCols(), ...widths.state }); }
+                    catch (e) { columns = before; buildHead(); widths.restore(was); render(); throw e; }
+                    if (!['name', ...columns].includes(state.sort)) { state.sort = 'name'; state.desc = false; }
+                    // Ein Filter auf einer ausgeblendeten Spalte wäre nicht mehr zu sehen.
+                    for (const k of Object.keys(state.cols)) if (!columns.includes(k)) delete state.cols[k];
+                    save(); render();
+                },
             });
-            const groups = new Map();
-            for (const c of Cols.values()) if (c.key !== 'name' && !draft.includes(c.key) && match(c)) groups.set(c.group, [...groups.get(c.group) || [], c]);
-            box.replaceChildren(el('h3', null, `Sichtbare Spalten (${draft.length + 1}) – in dieser Reihenfolge`), shown, ...[...groups].flatMap(([g, list]) => {
-                const l = el('div', 'cols-list'); l.append(...list.map(c => line(c, false, () => draft.push(c.key)))); return [el('h3', null, g), l];
-            }));
         };
-        $('[data-inf-columns]').addEventListener('click', () => { $('[data-inf-more]').open = false; draft = [...columns]; dialog.querySelector('[data-cols-search]').value = ''; renderCols(); dialog.showModal(); });
-        dialog.querySelector('[data-cols-search]').addEventListener('input', renderCols);
-        dialog.querySelector('[data-cols-default]').addEventListener('click', () => { draft = [...DefaultCols]; renderCols(); });
-        dialog.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => dialog.close()));
-        dialog.querySelector('[data-cols-apply]').addEventListener('click', async () => {
-            const same = draft.join() === DefaultCols.join();
-            try {
-                const r = await fetch('/api/me/hardware-columns', { method: 'POST', headers: { 'Content-Type': 'application/json', RequestVerificationToken: token }, body: JSON.stringify({ columns: same ? [] : draft }) });
-                if (!r.ok) throw new Error();
-            } catch { window.bastionToast('Spalten konnten nicht gespeichert werden.', 'error'); return; }
-            columns = draft.length ? [...draft] : [...DefaultCols];
-            if (!['name', ...columns].includes(state.sort)) { state.sort = 'name'; state.desc = false; }
-            // Ein Filter auf einer ausgeblendeten Spalte wäre nicht mehr zu sehen.
-            for (const k of Object.keys(state.cols)) if (!columns.includes(k)) delete state.cols[k];
-            save(); dialog.close(); buildHead(); render();
-            window.bastionToast('Spalten übernommen.', 'ok');
-        });
+        $('[data-inf-columns]').addEventListener('click', openColumns);
+        bastionColumns.button(head.closest('table'), openColumns);
     }
 
     fillForm();

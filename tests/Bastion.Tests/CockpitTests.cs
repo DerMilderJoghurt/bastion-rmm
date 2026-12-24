@@ -34,9 +34,9 @@ public class CockpitTests
         var old = CockpitLayout.Parse("""["removed","status"]""");
         Assert.DoesNotContain("removed", old.Tiles);
         Assert.Contains("total", old.Tiles);
-        Assert.Equal(["updates", "software-updates", "heartbeats"], old.Sections);
+        Assert.Equal(["software-updates", "heartbeats"], old.Sections);
 
-        var layout = CockpitLayout.Parse("""{"tiles":["ram","<script>","total","ram"],"sections":["status","nichts"]}""");
+        var layout = CockpitLayout.Parse("""{"tiles":["ram","<script>","total","ram"],"sections":["updates","status","nichts"]}""");
         Assert.Equal(["ram", "total"], layout.Tiles);
         Assert.Equal(["status"], layout.Sections);
         Assert.Equal(layout.Tiles, CockpitLayout.Parse(layout.ToJson()).Tiles);

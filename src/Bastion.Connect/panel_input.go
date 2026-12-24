@@ -73,6 +73,8 @@ func (p *Panel) textChanged() {
 	p.search[p.section] = string(p.input0().text)
 	if p.section != "chat" {
 		p.scroll[p.section] = 0
+	} else {
+		p.tellTyping()
 	}
 	p.searchChanged()
 	p.host.invalidate()
@@ -176,11 +178,18 @@ func (p *Panel) edit(op string, extend, word bool) bool {
 		}
 	case "paste":
 		section := p.section
-		p.host.pasteText(func(text string) {
-			if p.section == section && p.typing {
-				p.replace(oneLine(text), false)
-			}
-		})
+		text := func() {
+			p.host.pasteText(func(text string) {
+				if p.section == section && p.typing {
+					p.replace(oneLine(text), false)
+				}
+			})
+		}
+		if section == "chat" {
+			p.pasteChat(text)
+		} else {
+			text()
+		}
 	case "undo":
 		back(&in.undo, &in.redo)
 	case "redo":
@@ -214,6 +223,11 @@ func (p *Panel) shortcut(r rune, shift bool) bool {
 
 // escape schließt erst das Menü, dann das Feld. false: Es war nichts davon offen.
 func (p *Panel) escape() bool {
+	if p.viewer != nil {
+		p.viewer = nil
+		p.host.invalidate()
+		return true
+	}
 	open := p.menu != nil || p.typing
 	if p.menu != nil {
 		p.menu = nil

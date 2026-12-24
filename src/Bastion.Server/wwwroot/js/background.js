@@ -5,7 +5,7 @@ window.bastionBackground = remote => {
     const { root, stage, canvas, toast, setState, send, simple, msg, restart } = remote;
     if (!('background' in root.dataset)) return null;
     // Bastion.Shared/Contracts/Background.cs
-    const T = { Windows: 0x09, Failed: 0x0A, Progress: 0x0B, Ready: 0x0C, ActivateWindow: 0x21, CloseWindow: 0x22, End: 0x23 };
+    const T = { Windows: 0x09, Failed: 0x0A, Progress: 0x0B, Ready: 0x0C, Speed: 0x0D, ActivateWindow: 0x21, CloseWindow: 0x22, End: 0x23 };
     const Files = { Request: 0x40, UploadChunk: 0x41, Response: 0x50 }, Chunk = 256 * 1024;
     const $ = s => root.querySelector(s), $$ = s => [...root.querySelectorAll(s)];
     const token = $('input[name="__RequestVerificationToken"]').value;
@@ -232,6 +232,17 @@ window.bastionBackground = remote => {
         else bar.innerHTML = '<span class="muted">Noch kein Fenster offen</span>';
     }
 
+    // ---- Tempo (ab Agent 0.75.0) ----
+    const speed = $('[data-bg-speed]');
+    function showSpeed(s) {
+        speed.hidden = !s || !windows.length;
+        if (!s) return;
+        speed.classList.toggle('slow', s.hung);
+        speed.textContent = s.hung ? 'Programm antwortet nicht' : `${s.rate} Bilder/s · ${s.milliseconds} ms`;
+        speed.dataset.tip = s.hung ? 'Das Fenster vorn zeigt sein letztes Bild\nDie anderen Fenster laufen weiter.'
+            : `Das Gerät liefert ${s.rate} Bilder je Sekunde\nDas Fenster vorn braucht ${s.milliseconds} ms, um sich zu zeichnen.\nMehr Bilder stellst du über das Zahnrad ein.`;
+    }
+
     // ---- Beenden ----
     const endDialog = $('[data-bg-end]');
     async function end() {
@@ -259,6 +270,7 @@ window.bastionBackground = remote => {
         canvas.hidden = true;
         enable(false);
         showWindows([]);
+        showSpeed(null);
     }
     $('[data-bg-restart]').addEventListener('submit', ev => { ev.preventDefault(); restart(ev.target); });
 
@@ -266,6 +278,7 @@ window.bastionBackground = remote => {
         receive(type, text, json) {
             switch (type) {
                 case T.Windows: showWindows(json() ?? []); break;
+                case T.Speed: showSpeed(json()); break;
                 case T.Failed:
                     failed = true;
                     setState('Kein Bild', 'offline');

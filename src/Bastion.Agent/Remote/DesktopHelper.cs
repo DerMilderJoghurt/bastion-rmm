@@ -226,6 +226,8 @@ internal sealed class HelperSession(
     private bool _displayInfoDirty = true;
     private volatile bool _attached;
     private string? _windows;
+    private BackgroundSpeed? _speed;
+    private static readonly TimeSpan QuickInterval = TimeSpan.FromMilliseconds(1000.0 / 30);
 
     public void Run()
     {
@@ -295,6 +297,9 @@ internal sealed class HelperSession(
         var lastClipboard = Stopwatch.StartNew();
         var lastMonitors = Stopwatch.StartNew();
         var lastWindows = Stopwatch.StartNew();
+        var lastInput = Stopwatch.StartNew();
+        var lastSpeed = Stopwatch.StartNew();
+        var captures = 0;
         var lastError = "";
         int width = 0, height = 0;
         try
@@ -310,7 +315,12 @@ internal sealed class HelperSession(
                     }
 
                     while (_inputQueue.TryDequeue(out var msg))
+                    {
+                        // Im Hintergrundmodus fragt jede Mausbewegung das Fenster darunter, deshalb zählt von mehreren hintereinander nur die letzte.
+                        if (background is not null && msg[0] == RemoteDesktopProtocol.MouseMove && _inputQueue.TryPeek(out var next) && next[0] == RemoteDesktopProtocol.MouseMove) continue;
                         ApplyInput(msg);
+                        lastInput.Restart();
+                    }
 
                     // Monitore ab und zu neu einlesen (Auflösung oder Anordnung kann sich ändern).
                     if (display is not null && (_displayInfoDirty || lastMonitors.Elapsed > TimeSpan.FromSeconds(5)))
@@ -334,6 +344,7 @@ internal sealed class HelperSession(
                         _attached = false;
                         width = height = 0;
                         _windows = null;
+                        _speed = null;
                         _refresh = _displayInfoDirty = true;
                     }
                     if (background is not null && lastWindows.Elapsed > TimeSpan.FromMilliseconds(300))
@@ -349,11 +360,23 @@ internal sealed class HelperSession(
                         PollClipboard();
                     }
 
+                    if (background is not null && lastSpeed.Elapsed >= TimeSpan.FromSeconds(1))
+                    {
+                        var load = background.Load;
+                        var speed = new BackgroundSpeed((int)Math.Round(captures / lastSpeed.Elapsed.TotalSeconds), load.Milliseconds, load.Hung);
+                        if (speed != _speed) Send(TextMessage(BackgroundProtocol.Speed, JsonSerializer.Serialize(_speed = speed, JsonOptions)));
+                        captures = 0;
+                        lastSpeed.Restart();
+                    }
+
                     var interval = TimeSpan.FromMilliseconds(1000.0 / _maxFps);
+                    // Kurz nach einer Eingabe soll man ihre Wirkung sofort sehen, auch bei niedriger Bildrate.
+                    if (background is not null && lastInput.Elapsed < TimeSpan.FromMilliseconds(700) && interval > QuickInterval) interval = QuickInterval;
                     var busy = Volatile.Read(ref _inFlight) + (_video?.Pending ?? 0);
                     if (busy < MaxInFlight && lastFrame.Elapsed >= interval && _clock.Elapsed >= _sendAllowedAt)
                     {
                         lastFrame.Restart();
+                        captures++;
                         var selected = _monitor >= 0 && _monitor < _monitors.Count ? _monitors[_monitor] : null;
                         capture.DrawCursor = _drawCursor;
                         var frame = _view.Apply(capture.Capture(), selected, _maxHeight);

@@ -1,13 +1,23 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 )
 
 func chatPanel(t *testing.T) (*Panel, *fakeHost) {
@@ -158,4 +168,175 @@ func TestInitials(t *testing.T) {
 			t.Error(name, got, want)
 		}
 	}
+}
+
+func fileAgent(t *testing.T, content []byte) (*agentClient, chan []byte) {
+	t.Helper()
+	sent := make(chan []byte, 8)
+	return &agentClient{dial: func() (net.Conn, error) {
+		near, far := net.Pipe()
+		go func() {
+			defer far.Close()
+			in := bufio.NewReader(far)
+			for {
+				line, err := in.ReadBytes('\n')
+				if err != nil {
+					return
+				}
+				var r map[string]any
+				_ = json.Unmarshal(line, &r)
+				if r["op"] == "chat" {
+					_, _ = far.Write([]byte(`{"canWrite":true,"fileMb":1,"messages":[]}` + "\n"))
+					continue
+				}
+				switch r["op"] {
+				case "chatfile":
+					_, _ = far.Write([]byte(`{"ok":true}` + "\n"))
+					data := make([]byte, int(r["size"].(float64)))
+					_, _ = io.ReadFull(in, data)
+					sent <- data
+					_, _ = far.Write([]byte(`{"ok":true}` + "\n"))
+				case "chatget":
+					_, _ = fmt.Fprintf(far, `{"ok":true,"size":%d}`+"\n", len(content))
+					_, _ = far.Write(content)
+				default:
+					_, _ = far.Write([]byte(`{"ok":true}` + "\n"))
+				}
+			}
+		}()
+		return near, nil
+	}}, sent
+}
+
+func (p *Panel) until(t *testing.T, h *fakeHost, done func() bool) {
+	t.Helper()
+	for end := time.After(5 * time.Second); !done(); {
+		select {
+		case f := <-h.posts:
+			f()
+		case <-end:
+			t.Fatal("dauert zu lange")
+		}
+	}
+}
+
+func testPicture(w, h int) []byte {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			img.Set(x, y, color.RGBA{uint8(40 + x*180/w), uint8(90 + y*120/h), 150, 255})
+		}
+	}
+	return encodePNG(img)
+}
+
+func TestChatFiles(t *testing.T) {
+	p, h := chatPanel(t)
+	folder := t.TempDir()
+	p.downloads = func() string { return folder }
+	picture := testPicture(900, 500)
+	client, sent := fileAgent(t, picture)
+	p.client = client
+	p.chat.view.FileMB = 1
+	p.showChat(chatView{CanWrite: true, Online: true, FileMB: 1, Typing: []string{"Tina Technik"}, Messages: []chatBubble{
+		{ID: 5, Author: "Tina Technik", Text: "Anleitung.pdf", At: time.Now(), File: &chatFile{ID: "a", Name: "Anleitung zum Einrichten.pdf", Size: 1_400_000}},
+		{ID: 6, Mine: true, Text: "Fehler.png", At: time.Now(), File: &chatFile{ID: "b", Name: "../Fehler.png", Size: 5000, Image: true}},
+	}}, true)
+	p.render(1500, 1050, 1.5)
+	p.until(t, h, func() bool { return p.chat.pictures["b"].img != nil })
+	// Anhängen: aus der Zwischenablage, als Datei, zu groß.
+	h.picture = picture
+	p.typing = true
+	p.shortcut('v', false)
+	big, small := filepath.Join(folder, "gross.bin"), filepath.Join(folder, "Notiz.txt")
+	_ = os.WriteFile(big, make([]byte, 1<<20+1), 0o600)
+	_ = os.WriteFile(small, []byte("Hallo"), 0o600)
+	h.files = []string{big, small, folder}
+	p.render(1500, 1050, 1.5)
+	p.clickOn(t, "chat-attach")
+	if len(p.chat.attached) != 2 || p.toast == "" {
+		t.Fatal(len(p.chat.attached), p.toast)
+	}
+	p.until(t, h, func() bool { return p.chat.attached[0].small != nil })
+	p.toast = ""
+	save(t, "chat-dateien", p.render(1500, 1050, 1.5))
+	p.enter()
+	p.until(t, h, func() bool { return len(p.chat.attached) == 0 && !p.chat.sending })
+	if first, second := <-sent, <-sent; !bytes.Equal(first, picture) || string(second) != "Hallo" {
+		t.Fatal("Inhalt verfälscht")
+	}
+	// Speichern überschreibt nichts und bleibt im Ordner.
+	for range 2 {
+		p.saveFile(*p.chat.list[len(p.chat.list)-1].File)
+		p.until(t, h, func() bool { return p.chat.saved["b"] != "" && !p.chat.loading["b"] })
+		if path := p.chat.saved["b"]; filepath.Dir(path) != folder {
+			t.Fatal(path)
+		} else if data, _ := os.ReadFile(path); !bytes.Equal(data, picture) {
+			t.Fatal("Inhalt verfälscht")
+		}
+		delete(p.chat.saved, "b")
+	}
+	if found, _ := filepath.Glob(filepath.Join(folder, "*Fehler*.png")); len(found) != 2 {
+		t.Fatal(found)
+	}
+	p.render(1500, 1050, 1.5)
+	p.clickOn(t, "chat-6")
+	p.until(t, h, func() bool { return p.viewer != nil && p.viewer.img != nil && p.viewer.img.Bounds().Dx() > 800 })
+	save(t, "chat-bild-gross", p.render(1500, 1050, 1.5))
+	if !p.escape() || p.viewer != nil {
+		t.Fatal("Esc schließt das Bild")
+	}
+}
+
+func TestSafeName(t *testing.T) {
+	for in, want := range map[string]string{`..\..\boot.ini`: "_.._boot.ini", "a/b.txt": "a_b.txt", "": "Datei", "...": "Datei", "Rechnung\u202egpj.exe": "Rechnung_gpj.exe"} {
+		if got := safeName(in); got != want {
+			t.Errorf("%q: %q statt %q", in, got, want)
+		}
+	}
+}
+
+func TestClipboardImage(t *testing.T) {
+	d := make([]byte, 40+12+2*2*4)
+	binary.LittleEndian.PutUint32(d, 40)
+	binary.LittleEndian.PutUint32(d[4:], 2)
+	binary.LittleEndian.PutUint32(d[8:], 2)
+	binary.LittleEndian.PutUint16(d[14:], 32)
+	binary.LittleEndian.PutUint32(d[16:], 3)
+	for i, mask := range []uint32{0xff0000, 0xff00, 0xff} {
+		binary.LittleEndian.PutUint32(d[40+4*i:], mask)
+	}
+	copy(d[52:], []byte{1, 2, 3, 0}) // unten links
+	img := decodeDIB(d)
+	if img == nil || img.At(0, 1) != (color.NRGBA{3, 2, 1, 255}) {
+		t.Fatal(img)
+	}
+	for n := range len(d) {
+		decodeDIB(d[:n])
+	}
+	if got := pickedFiles(utf16.Encode([]rune("C:\\Daten\x00a.txt\x00b.txt\x00\x00"))); len(got) != 2 || !strings.HasSuffix(got[1], "b.txt") {
+		t.Fatal(got)
+	}
+	if got := pickedFiles(utf16.Encode([]rune("C:\\Daten\\a.txt\x00\x00"))); len(got) != 1 {
+		t.Fatal(got)
+	}
+}
+
+func TestNoticeOpensChatSection(t *testing.T) {
+	p, h := chatPanel(t)
+	p.section = "device"
+	near, far := net.Pipe()
+	p.client = &agentClient{dial: func() (net.Conn, error) { return near, nil }}
+	go func() {
+		in := bufio.NewReader(far)
+		for {
+			if _, err := in.ReadBytes('\n'); err != nil {
+				return
+			}
+			state := strings.Replace(sampleState, `"vpn"]`, `"vpn","chat"]`, 1)
+			_, _ = far.Write([]byte(strings.ReplaceAll(state, "\n", "") + "\n"))
+		}
+	}()
+	go p.answerNotice()
+	p.until(t, h, func() bool { return h.raised && p.section == "chat" && p.wish == "" })
 }

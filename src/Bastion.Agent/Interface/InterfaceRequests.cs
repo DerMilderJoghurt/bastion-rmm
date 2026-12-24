@@ -18,7 +18,7 @@ namespace Bastion.Agent.Interface;
 /// Ob ein Bereich sichtbar und eine Aktion erlaubt ist, entscheidet sich hier bei jeder Anfrage neu.
 /// </summary>
 public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryCollector inventory, UpdateManager updates, ActiveRemoteSessions remote,
-    OwnComputer ownComputer, AgentUninstaller uninstaller, RemoteVisitors visitors, ChatRooms chat, ILogger<InterfaceRequests> logger)
+    OwnComputer ownComputer, AgentUninstaller uninstaller, RemoteVisitors visitors, ChatRooms chat, NoticeBoard notices, ILogger<InterfaceRequests> logger)
 {
     private static readonly TimeSpan ActionPause = TimeSpan.FromMinutes(1);
     private readonly object _gate = new();
@@ -94,8 +94,14 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
         "chat" when chat.View(caller, Number(request.Id), Enabled, request.Text == "active") is { } view => view,
         "chatread" => ChatSeen(caller, Number(request.Id)),
         "chatnotice" => chat.Notice(caller),
-        "chatopen" => chat.Open(caller),
+        "chatopen" => chat.Open(caller, Enabled),
+        "chattyping" => chat.UserTypes(caller, Enabled),
         "chatlater" => chat.Later(caller, Number(request.Id)),
+        // Nachrichten an den Benutzer gibt es ebenfalls ohne Agent-Fenster.
+        "notice" => notices.Current(caller),
+        "noticelogo" => new { data = notices.Logo(caller, request.Id) },
+        "noticeok" => notices.Confirm(caller, request.Id),
+        "noticereply" => notices.Reply(caller, request.Id, Enabled),
         "chatlock" => chat.LockNotice(caller),
         _ => new InterfaceResult(false, "denied"),
     };
@@ -103,6 +109,12 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
     private static long Number(string? id) => long.TryParse(id, out var n) && n > 0 ? n : 0;
 
     public Task<InterfaceResult> SendChatAsync(InterfaceRequest request, InterfaceCaller caller, CancellationToken ct) => chat.SendAsync(caller, request.Id, request.Text, Enabled, ct);
+
+    public Task<ChatWake> WaitChatAsync(InterfaceRequest request, InterfaceCaller caller, CancellationToken ct) => chat.WaitAsync(caller, request.Id, request.Text == "panel" && Enabled, ct);
+
+    public string? FileProblem(InterfaceRequest request, InterfaceCaller caller) => chat.FileProblem(caller, request.Id, request.Size, Enabled);
+    public Task<InterfaceResult> UploadChatAsync(InterfaceRequest request, InterfaceCaller caller, Stream content, CancellationToken ct) => chat.UploadAsync(caller, request.Id!, request.Text, content, request.Size, ct);
+    public Task<(HttpResponseMessage? Answer, HttpClient? Client)> DownloadChatAsync(InterfaceRequest request, InterfaceCaller caller, CancellationToken ct) => chat.DownloadAsync(caller, request.Id, ct);
 
     private InterfaceResult ChatSeen(InterfaceCaller caller, long id)
     {

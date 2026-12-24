@@ -36,16 +36,7 @@ public static class InfraProfile
             return Results.Json(Of(next, s.Key), JsonSerializerOptions.Web);
         }).RequireAuthorization();
 
-        // Leere Liste = zurück zum Standard.
-        app.MapPost("/api/me/hardware-columns", async (DeviceViews.ColumnsRequest req, HttpContext http, IAntiforgery antiforgery, UserAccess users, BastionDbContext db, CancellationToken ct) =>
-        {
-            if (!await ValidAsync(http, antiforgery)) return Results.BadRequest();
-            if (await db.Users.FirstOrDefaultAsync(u => u.Id == users.UserId, ct) is not { } user) return Results.Unauthorized();
-            var columns = DeviceViews.CleanColumns(req.Columns);
-            user.HardwareColumnsJson = columns is { Count: > 0 } ? JsonSerializer.Serialize(columns) : null;
-            await db.SaveChangesAsync(ct);
-            return Results.Json(columns ?? []);
-        }).RequireAuthorization();
+        ColumnLayouts.Map(app, "/api/me/hardware-columns", (u, json) => u.HardwareColumnsJson = json);
     }
 
     private static async Task<bool> ValidAsync(HttpContext http, IAntiforgery antiforgery)

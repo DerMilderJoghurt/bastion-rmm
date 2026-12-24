@@ -32,6 +32,7 @@ public sealed class AgentHub(
     LogRetention retention,
     Vulnerabilities.VulnScans vulnScans,
     Chat.ChatService chats,
+    Notices.NoticeService notices,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
 {
     private const int MaxText = 255;
@@ -322,6 +323,8 @@ public sealed class AgentHub(
 
     public Task ChatSeen(string account, long id, bool read) => chats.SeenAsync(db, AgentId, Clip(account, ChatLimits.Account), id, read, Context.ConnectionAborted);
 
+    public Task ChatTyping(string account) => chats.UserTypesAsync(db, AgentId, Clip(account, ChatLimits.Account), Context.ConnectionAborted);
+
     public async Task<ChatWriteResult> ChatWrite(string account, string name, Guid id, string text)
     {
         var agentId = AgentId;
@@ -329,6 +332,24 @@ public sealed class AgentHub(
         var (result, started) = await chats.UserWritesAsync(db, agent, Clip(account, ChatLimits.Account), name, id, text, Context.ConnectionAborted);
         if (started) await audit.WriteAsAsync(null, AuditLog.AgentActor, "chat.start", agent, $"Benutzer am Gerät: {Clip(account, 200)}");
         return result;
+    }
+
+    public async Task ReportNotices(IReadOnlyList<NoticeStateDto> states)
+    {
+        var id = AgentId;
+        if (states is { Count: > 0 } && await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id) is { } agent) await notices.ReportAsync(db, agent, states, audit);
+    }
+
+    public async Task ReportAdminAccess(AdminAccessDto access)
+    {
+        var id = AgentId;
+        if (await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id) is { } agent) await AdminPasswords.AdminPasswordService.ReportAccessAsync(db, audit, agent, access);
+    }
+
+    public async Task<bool> NoticeReply(Guid notice, string account, string name)
+    {
+        var id = AgentId;
+        return await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id) is { } agent && await notices.ReplyAsync(db, agent, notice, Clip(account, ChatLimits.Account), name, audit, Context.ConnectionAborted);
     }
 
     public async Task ReportRemoteAnswer(Guid sessionId, string answer, string account)

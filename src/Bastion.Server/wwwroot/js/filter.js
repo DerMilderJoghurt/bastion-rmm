@@ -20,7 +20,7 @@
         let out = '';
         for (const n of node.childNodes) {
             if (n.nodeType === Node.TEXT_NODE) out += n.nodeValue;
-            else if (n.nodeType === Node.ELEMENT_NODE && !n.matches('svg, script, style, template, select, input, textarea, .icon-button, dialog')) out += ' ' + textOf(n) + ' ';
+            else if (n.nodeType === Node.ELEMENT_NODE && !n.matches('svg, script, style, template, select, input, textarea, .icon-button, .th-filter, dialog')) out += ' ' + textOf(n) + ' ';
         }
         return out;
     }
@@ -48,14 +48,24 @@
         return x && y ? stamp(y).localeCompare(stamp(x)) : a.localeCompare(b, 'de', { numeric: true, sensitivity: 'base' });
     }
 
+    // ---- Zahlen von/bis ----
+    /** „1..“, „..5“ und „2..5“ sind Bereiche einer Zahlenspalte (ab 0.70.1). */
+    const Range = /^(\d*)\.\.(\d*)$/;
+    function covers(value, wanted) {
+        const r = Range.exec(wanted);
+        if (!r) return clean(wanted) === value;
+        return /^\d+$/.test(value) && +value >= +(r[1] || 0) && +value <= (r[2] ? +r[2] : Infinity);
+    }
+
     // ---- Auswahl ----
     let pop = null, anchor = null;
     function close() { pop?.remove(); if (anchor) anchor.setAttribute('aria-expanded', 'false'); pop = anchor = null; }
     /**
      * Öffnet die Werte einer Spalte unter dem Knopf, ein zweiter Klick schließt sie.
      * load() liefert Einträge [Wert, Anzahl, Beschriftung], auch als Promise. change() läuft nach jeder Änderung an chosen.
+     * range = Zahlenspalte: dazu Felder von/bis, gewählt steht der Bereich als „2..5“ in chosen.
      */
-    async function popup(button, { label, load, chosen, change }) {
+    async function popup(button, { label, load, chosen, change, range = false }) {
         const again = anchor === button;
         close();
         if (again) return;
@@ -66,7 +76,10 @@
         list.append(el('p', 'muted fine', 'Wird geladen …'));
         const small = (text, run) => { const b = el('button', 'button ghost small', text); b.type = 'button'; b.addEventListener('click', run); foot.append(b); return b; };
         const hits = small('Alle Treffer wählen', () => { for (const [v] of found()) chosen.add(v); change(); draw(); }), reset = small('Zurücksetzen', () => { chosen.clear(); change(); close(); });
-        box.append(search, list, foot);
+        box.append(search, list);
+        const between = range ? spans() : null;
+        if (between) box.append(between.row);
+        box.append(foot);
         (button.closest('dialog') || document.body).append(box);
         place(box, button);
         search.focus({ preventScroll: true });
@@ -75,9 +88,25 @@
         if (pop !== box) return;
         if (!values) { list.replaceChildren(el('p', 'muted fine', 'Die Werte konnten nicht geladen werden.')); return; }
         // Gewählte Werte, die es unter den übrigen Filtern gerade nicht gibt, müssen sich trotzdem abwählen lassen.
-        for (const v of chosen) if (!values.some(x => x[0] === v)) values.push([v, 0]);
+        for (const v of chosen) if (!values.some(x => x[0] === v) && !(range && Range.test(v))) values.push([v, 0]);
         const name = v => v[2] ?? v[0];
-        values.sort((a, b) => chosen.has(b[0]) - chosen.has(a[0]) || order(name(a), name(b)));
+        values.sort((a, b) => chosen.has(b[0]) - chosen.has(a[0]) || (range ? order(a[0], b[0]) : order(name(a), name(b))));
+        function spans() {
+            const now = Range.exec([...chosen].find(v => Range.test(v)) || '..'), row = el('div', 'col-filter-range');
+            const field = (text, value) => { const i = el('input'); i.type = 'number'; i.min = 0; i.step = 1; i.value = value; i.setAttribute('aria-label', `${label} ${text}`); row.append(el('span', 'muted', text), i); return i; };
+            const from = field('von', now[1]), to = field('bis', now[2]);
+            const set = () => {
+                for (const v of [...chosen]) if (Range.test(v)) chosen.delete(v);
+                const n = i => /^\d{1,6}$/.test(i.value) ? String(+i.value) : '';
+                if (n(from) || n(to)) chosen.add(`${n(from)}..${n(to)}`);
+                reset.disabled = !chosen.size; change();
+            };
+            from.addEventListener('input', set); to.addEventListener('input', set);
+            const some = el('button', 'button ghost small', 'mind. 1'); some.type = 'button';
+            some.addEventListener('click', () => { from.value = 1; to.value = ''; set(); });
+            row.append(some);
+            return { row };
+        }
         function found() { const q = search.value.trim().toLowerCase(); return values.filter(v => name(v).toLowerCase().includes(q)); }
         function draw() {
             const list0 = found();
@@ -149,7 +178,7 @@
     function bar(table) {
         const host = table.closest('.table-scroll') || table;
         let box = null;
-        return (shown, total, active, reset, word = 'Einträgen') => {
+        return (shown, total, active, reset, word = 'Einträgen', unseen = []) => {
             if (!active) { box?.remove(); box = null; return; }
             if (!box?.isConnected) {
                 box?.remove();
@@ -159,7 +188,8 @@
                 host.before(box);
             }
             box._reset = reset;
-            const text = total == null ? `${shown.toLocaleString('de-DE')} ${shown === 1 ? 'Eintrag passt' : 'Einträge passen'} zum Filter` : shown ? `${shown.toLocaleString('de-DE')} von ${total.toLocaleString('de-DE')} ${word}` : `Nichts passt zum Filter (${total.toLocaleString('de-DE')} ${total === 1 ? 'Eintrag' : 'Einträge'})`;
+            const text = (total == null ? `${shown.toLocaleString('de-DE')} ${shown === 1 ? 'Eintrag passt' : 'Einträge passen'} zum Filter` : shown ? `${shown.toLocaleString('de-DE')} von ${total.toLocaleString('de-DE')} ${word}` : `Nichts passt zum Filter (${total.toLocaleString('de-DE')} ${total === 1 ? 'Eintrag' : 'Einträge'})`)
+                + (unseen.length ? `, auch nach ${unseen.length === 1 ? 'der ausgeblendeten Spalte' : 'den ausgeblendeten Spalten'} ${unseen.map(x => `„${x}“`).join(', ')}` : '');
             if (box.firstChild.textContent !== text) box.firstChild.textContent = text;
         };
     }
@@ -168,12 +198,13 @@
     /**
      * Für Listen, die ihre Einträge und Filter selbst halten: { table, cols, items, value, label, change }.
      * Kommen die Einträge seitenweise vom Server, liefert load(key) statt items und value die Werte mit Anzahl.
+     * range(key) = Zahlenspalte mit von/bis, name(key, wert) = Beschriftung eines Werts in der Auswahl.
      * cols() = gewählte Werte je Spalte { key: [werte] }, items() = Einträge nach allen übrigen Filtern, value(eintrag, key) = Text oder mehrere.
      */
-    function columns({ table, cols, items, value, label, change, load, prefix = 'f' }) {
+    function columns({ table, cols, items, value, label, change, load, range, name, prefix = 'f' }) {
         const buttons = new Map(), show = bar(table);
         const values = (item, k) => [value(item, k)].flat().map(clean);
-        const pass = (item, except) => Object.entries(cols()).every(([k, list]) => k === except || !list?.length || values(item, k).some(v => list.some(x => clean(x) === v)));
+        const pass = (item, except) => Object.entries(cols()).every(([k, list]) => k === except || !list?.length || values(item, k).some(v => list.some(x => range?.(k) ? covers(v, x) : clean(x) === v)));
         const set = (k, chosen) => { if (chosen.size) cols()[k] = [...chosen]; else delete cols()[k]; change(); };
         return {
             pass,
@@ -181,12 +212,12 @@
                 const b = button(label(k), btn => {
                     const chosen = new Set((cols()[k] || []).map(clean));
                     popup(btn, {
-                        label: label(k), chosen, change: () => set(k, chosen),
+                        label: label(k), chosen, change: () => set(k, chosen), range: !!range?.(k),
                         load() {
                             if (load) return load(k);
                             const map = new Map();
                             for (const i of items()) if (pass(i, k)) for (const v of new Set(values(i, k))) map.set(v, (map.get(v) || 0) + 1);
-                            return map;
+                            return name ? [...map].map(([v, n]) => [v, n, name(k, v)]) : map;
                         },
                     });
                 });
@@ -197,7 +228,7 @@
             draw(shown, total) {
                 const now = Object.fromEntries(Object.entries(cols()).filter(([, v]) => v?.length));
                 for (const [k, b] of buttons) b.mark(now[k]?.length || 0);
-                show(shown, total, Object.keys(now).length > 0, () => { for (const k of Object.keys(cols())) delete cols()[k]; change(); });
+                show(shown, total, Object.keys(now).length > 0, () => { for (const k of Object.keys(cols())) delete cols()[k]; change(); }, undefined, Object.keys(now).filter(k => !buttons.get(k)?.closest('th')?.isConnected || buttons.get(k).closest('.col-off')).map(label));
                 url.write(now, prefix);
             },
         };
@@ -216,7 +247,7 @@
         const out = [], seen = new Set();
         let at = 0;
         for (const th of table.tHead?.rows[table.tHead.rows.length - 1]?.cells ?? []) {
-            const col = at, label = (th.dataset.filterLabel ?? textOf(th).replace(/\s+/g, ' ')).trim();
+            const col = th.colAt ?? at, label = (th.dataset.filterLabel ?? textOf(th).replace(/\s+/g, ' ')).trim();
             at += th.colSpan;
             if (!label || th.colSpan > 1 || th.dataset.filter === 'off' || th.matches('.sel, .rd-check, .live-actions, .inf-act')) continue;
             let key = slug(label);
@@ -227,7 +258,8 @@
         out.width = at;
         return out;
     }
-    function cellAt(tr, col) { let at = 0; for (const td of tr.cells) { if (col < at + td.colSpan) return td; at += td.colSpan; } return null; }
+    /** Hat columns.js die Zellen umgehängt, kennt jede ihre ursprüngliche Stelle. */
+    function cellAt(tr, col) { let at = 0; for (const td of tr.cells) if (td.colAt === col) return td; for (const td of tr.cells) { if (col < at + td.colSpan) return td; at += td.colSpan; } return null; }
 
     function create(table, source = null) {
         const inside = source?.url === false || !!table.closest('dialog, tr'), prefix = inside ? null : table.dataset.filterKey || (numbered++ ? `f${numbered}` : 'f');
@@ -235,6 +267,8 @@
         const show = bar(table);
         let built = new WeakMap();
         const active = () => [...state.values()].some(s => s.size);
+        /** Gefilterte Spalten, die gerade ausgeblendet sind. */
+        const unseen = () => t.heads.filter(h => state.get(h.key)?.size && h.th.classList.contains('col-off')).map(h => h.label);
         const rowOf = item => { if (!source) return item; let tr = built.get(item); if (!tr) built.set(item, tr = item instanceof HTMLTableRowElement ? item : source.row(item)); return tr; };
         const passes = (item, except) => {
             const cols = t.heads;
@@ -254,7 +288,7 @@
                 sync();
                 if (!active()) { show(0, 0, false); return list; }
                 const hits = list.filter(i => passes(i));
-                show(hits.length, list.length, true, reset);
+                show(hits.length, list.length, true, reset, undefined, unseen());
                 return hits;
             },
             /** Einträge haben sich geändert, ohne neu zu sein. */
@@ -299,7 +333,7 @@
                 if (!wide(tr)) { keep = !on || passes(tr); if (!tr.hidden) { total++; if (keep) shown++; } }
                 if (tr.classList.contains('cf-out') === keep) tr.classList.toggle('cf-out', !keep);
             }
-            show(shown, total, on && total > 0, reset, table.dataset.filterWord);
+            show(shown, total, on && total > 0, reset, table.dataset.filterWord, unseen());
             if (on) uncheck();
         }
         /** Was der Filter ausblendet, darf nicht ausgewählt bleiben: Aktionen gelten nur für das, was man sieht. */
@@ -336,6 +370,8 @@
         if (t && !t.source) setTimeout(t.filterRows);
         // Schalter und Auswahlfelder in einer Zelle ändern deren Wert erst nach dem Filtern, die Zeile bleibt deshalb bis zur nächsten Änderung stehen.
     });
+    // Nach dem Ein- oder Ausblenden stimmt der Hinweis über der Tabelle nicht mehr.
+    document.addEventListener('bastion:columns', e => { const t = tables.get(e.target); if (t) t.source ? t.source.change() : t.filterRows(); });
     const start = () => {
         scan();
         // Zeilen und Köpfe, die Skripte neu zeichnen, bekommen Knöpfe und Filter, noch bevor sie zu sehen sind.

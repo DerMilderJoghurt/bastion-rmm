@@ -67,7 +67,7 @@
                 @if (Model.CanSetup && missing > 0) { <form method="post" asp-page-handler="Setup" data-ask="Chocolatey auf @(missing == 1 ? "einem Gerät" : $"{missing} Geräten") einrichten? Es kommt aus der ersten Paketquelle, die das Paket „chocolatey“ hat. Was offline ist, holt es nach."><button type="submit" class="button">Auf @(missing == 1 ? "einem Gerät" : $"{missing} Geräten") einrichten</button></form> }
             </div>
         </div>
-        <div class="table-scroll"><table class="devices live-table">
+        <div class="table-scroll"><table class="devices live-table" data-cols="set-sources">
             <thead><tr><th>Gerät</th><th>Kunde</th><th>Paketquellen</th><th>Chocolatey</th><th>Status</th></tr></thead>
             <tbody>
                 @foreach (var d in Model.Devices)

@@ -5,9 +5,13 @@ namespace Bastion.Agent.Interface;
 /// <summary>Wer am anderen Ende der Pipe sitzt. Das sagt Windows, nicht das Fenster.</summary>
 public sealed record InterfaceCaller(uint? Session, string Account);
 
-/// <summary>Anfrage des Fensters, eine JSON-Zeile. Op: state, device, software, updates, inventory, scan, install, endremote, remote, remotelogo, answer, chat, chatread, chatsend, chatnotice, chatlater, chatlock.</summary>
-/// <param name="Text">Nur bei chatsend.</param>
-public sealed record InterfaceRequest(string? Op, string? Id = null, string? Text = null);
+/// <summary>Anfrage des Fensters, eine JSON-Zeile. Op: state, device, software, updates, inventory, scan, install, endremote, remote, remotelogo, answer, chat, chatread, chatsend, chatwait, chattyping, chatfile, chatget, chatopen, chatnotice, chatlater, chatlock, notice, noticelogo, noticeok, noticereply.</summary>
+/// <param name="Text">Bei chatsend die Nachricht, bei chatfile der Name der Datei.</param>
+/// <param name="Size">Bei chatfile: So viele Bytes folgen, sobald der Agent mit ok geantwortet hat.</param>
+public sealed record InterfaceRequest(string? Op, string? Id = null, string? Text = null, long Size = 0);
+
+/// <summary>Antwort auf „chatget“. Ist sie ok, folgen genau so viele Bytes.</summary>
+public sealed record InterfaceFile(bool Ok, long Size = 0, string? Error = null);
 
 /// <summary>Antwort auf eine Aktion. Error: denied, offline, busy, wait, none oder ein Text.</summary>
 public sealed record InterfaceResult(bool Ok, string? Error = null);

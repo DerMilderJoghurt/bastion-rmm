@@ -14,7 +14,7 @@ namespace Bastion.Server.Chat;
 /// Unterhaltungen mit den Benutzern am Gerät (ab 0.70.0). Die Nachrichten liegen nur hier in der Datenbank, der Agent holt sie, wenn sie jemand
 /// sehen kann. Inhalte stehen weder im Activity Feed noch im Log.
 /// </summary>
-public sealed class ChatService(ChatRules rules, LogRetention retention, AgentConnectionTracker tracker, IHubContext<AgentHub, IAgentHubClient> hub, AgentToolCatalog tools, TimeProvider time)
+public sealed class ChatService(ChatRules rules, LogRetention retention, AgentConnectionTracker tracker, IHubContext<AgentHub, IAgentHubClient> hub, AgentToolCatalog tools, ChatLive live, ChatStore store, TimeProvider time)
 {
     private const int MaxLogo = 300 * 1024, PerMinute = 20;
     private readonly ConcurrentDictionary<Guid, (DateTimeOffset Since, int Count)> _sent = new();
@@ -38,12 +38,19 @@ public sealed class ChatService(ChatRules rules, LogRetention retention, AgentCo
         var rule = await RuleAsync(db, agentId, ct);
         if (!rule.AppliesTo(agent)) return new(false, false, "", "", "", null, []);
         var customer = agent.Site?.Customer;
+        var (company, color, logo) = await LookAsync(db, customer, ct);
+        var chats = await db.Chats.AsNoTracking().Where(c => c.AgentId == agentId).ToListAsync(ct);
+        return new(true, rule.SelfWrite, Provider(rule), company, color, logo,
+            chats.Select(Room).ToList(), rule.UserFiles ? rule.FileMb : 0);
+    }
+
+    /// <summary>Firma, Farbe und Logo (Base64), wie sie der Benutzer am Gerät sieht.</summary>
+    public static async Task<(string Company, string Color, string? Logo)> LookAsync(BastionDbContext db, CustomerEntity? customer, CancellationToken ct)
+    {
         byte[]? logo = customer is null ? null : await db.CustomerLogos.AsNoTracking()
             .Where(l => l.CustomerId == customer.Id && l.Data.Length <= MaxLogo && (l.ContentType == "image/png" || l.ContentType == "image/jpeg")).Select(l => l.Data).FirstOrDefaultAsync(ct);
         var company = CompanyData.Parse(customer?.CompanyJson);
-        var chats = await db.Chats.AsNoTracking().Where(c => c.AgentId == agentId).ToListAsync(ct);
-        return new(true, rule.SelfWrite, Provider(rule), company.LegalName is { Length: > 0 } legal ? legal : customer?.Name ?? "", company.BrandColor, logo is null ? null : Convert.ToBase64String(logo),
-            chats.Select(Room).ToList());
+        return (company.LegalName is { Length: > 0 } legal ? legal : customer?.Name ?? "", company.BrandColor, logo is null ? null : Convert.ToBase64String(logo));
     }
 
     private static string Provider(ChatRule rule) => rule.Provider.Length > 0 ? rule.Provider : "Support";
@@ -60,7 +67,13 @@ public sealed class ChatService(ChatRules rules, LogRetention retention, AgentCo
         }
     }
 
-    private Task TellAsync(ChatEntity chat) => tracker.IsConnected(chat.AgentId) ? hub.Clients.Group(AgentHub.GroupFor(chat.AgentId)).ChatChanged(Room(chat)) : Task.CompletedTask;
+    private Task TellAsync(ChatEntity chat)
+    {
+        live.Changed(chat.Id, chat.AgentId);
+        return TellAgentAsync(chat);
+    }
+
+    private Task TellAgentAsync(ChatEntity chat) => tracker.IsConnected(chat.AgentId) ? hub.Clients.Group(AgentHub.GroupFor(chat.AgentId)).ChatChanged(Room(chat)) : Task.CompletedTask;
 
     public async Task<ChatPageDto?> PageAsync(BastionDbContext db, Guid agentId, string account, long after, CancellationToken ct)
     {
@@ -69,20 +82,43 @@ public sealed class ChatService(ChatRules rules, LogRetention retention, AgentCo
         if (chat is null) return null;
         var rule = await RuleAsync(db, agentId, ct);
         if (!rule.Enabled) return null;
+        var files = KnowsFiles(await db.Agents.Where(a => a.Id == agentId).Select(a => a.AgentVersion).FirstOrDefaultAsync(ct));
         var list = await db.ChatMessages.AsNoTracking().Where(m => m.ChatId == chat.Id && m.Id > after).OrderByDescending(m => m.Id).Take(ChatLimits.Page).ToListAsync(ct);
         list.Reverse();
-        return new(Room(chat), list.Select(m => new ChatMessageDto(m.Id, m.Kind, m.Kind == ChatKinds.User ? "" : m.Kind == ChatKinds.Staff && rule.ShowName ? m.Author : Provider(rule), m.Text, m.AtUtc)).ToList());
+        return new(Room(chat), list.Select(m => new ChatMessageDto(m.Id, m.Kind, m.Kind == ChatKinds.User ? "" : m.Kind == ChatKinds.Staff && rule.ShowName ? m.Author : Provider(rule),
+            m.FileId is null || files ? m.Text : $"{m.Text}\n(Datei. Sie lässt sich öffnen, sobald der Agent aktualisiert ist.)", m.AtUtc, m.FileId is { } file ? new(file, m.Text, m.FileSize, m.FileImage.Length > 0) : null)).ToList());
+    }
+
+    private static bool KnowsFiles(string? version) => AgentFeatures.Supports(version, AgentFeatures.ChatFilesMinVersion);
+
+    // ---- Wer gerade schreibt ----
+
+    private static ChatLive.Room LiveRoom(ChatEntity chat, AgentEntity agent) => new(chat.Id, agent.Id, chat.Account, KnowsFiles(agent.AgentVersion));
+
+    public async Task UserTypesAsync(BastionDbContext db, Guid agentId, string account, CancellationToken ct)
+    {
+        var key = KeyOf(account);
+        // Vor der ersten Nachricht gibt es noch keine Unterhaltung, in der es jemand sehen könnte.
+        if (await db.Chats.AsNoTracking().Include(c => c.Agent).FirstOrDefaultAsync(c => c.AgentId == agentId && c.AccountKey == key, ct) is { } chat && (await RuleAsync(db, agentId, ct)).Enabled)
+            await live.TypesAsync(LiveRoom(chat, chat.Agent!), Guid.Empty, ChatViews.NameOf(chat));
+    }
+
+    public async Task StaffTypesAsync(BastionDbContext db, ChatEntity chat, AgentEntity agent, Guid user, string author, bool on, CancellationToken ct)
+    {
+        var rule = await RuleAsync(db, agent.Id, ct);
+        if (on && rule.Enabled) await live.TypesAsync(LiveRoom(chat, agent), user, author);
+        else await live.StopsAsync(LiveRoom(chat, agent), user);
     }
 
     /// <summary>Ein Benutzer schreibt. Das Gerät hat schon geprüft, wer es ist und ob er darf, hier zählt noch einmal die Regel.</summary>
     /// <returns>Dazu, ob eine neue Unterhaltung begonnen hat.</returns>
-    public async Task<(ChatWriteResult Result, bool Started)> UserWritesAsync(BastionDbContext db, AgentEntity agent, string account, string name, Guid id, string text, CancellationToken ct)
+    public async Task<(ChatWriteResult Result, bool Started)> UserWritesAsync(BastionDbContext db, AgentEntity agent, string account, string name, Guid id, string text, CancellationToken ct, StoredChatFile? file = null)
     {
         var key = KeyOf(account);
-        if (ChatLimits.Clean(text) is not { } clean || key.Length is 0 or > ChatLimits.Account || id == Guid.Empty) return (new(false, "denied"), false);
+        if ((file?.Name ?? ChatLimits.Clean(text)) is not { } clean || key.Length is 0 or > ChatLimits.Account || id == Guid.Empty) return (new(false, "denied"), false);
         var rule = await RuleAsync(db, agent.Id, ct);
         var chat = await db.Chats.FirstOrDefaultAsync(c => c.AgentId == agent.Id && c.AccountKey == key, ct);
-        if (!rule.AppliesTo(agent) || !rule.SelfWrite && chat is not { CanAnswer: true, Done: false }) return (new(false, "denied"), false);
+        if (!rule.AppliesTo(agent) || !rule.SelfWrite && chat is not { CanAnswer: true, Done: false } || file is not null && !rule.UserFiles) return (new(false, "denied"), false);
         var now = time.GetUtcNow();
         if (chat is null || !await db.ChatMessages.AnyAsync(m => m.ChatId == chat.Id && m.ClientId == id, ct))
         {
@@ -91,13 +127,14 @@ public sealed class ChatService(ChatRules rules, LogRetention retention, AgentCo
             chat ??= Add(db, agent.Id, account, key, now);
             if (Clip(name, ChatLimits.Name) is { Length: > 0 } full) chat.Name = full;
             if (started) (chat.Done, chat.OwnerId, chat.OwnerName, chat.CanAnswer) = (false, null, null, false);
-            var message = new ChatMessageEntity { ChatId = chat.Id, Kind = ChatKinds.User, Author = ChatViews.NameOf(chat), Text = clean, AtUtc = now, ClientId = id };
+            var message = new ChatMessageEntity { ChatId = chat.Id, Kind = ChatKinds.User, Author = ChatViews.NameOf(chat), Text = clean, AtUtc = now, ClientId = id, FileId = file?.Id, FileSize = file?.Size ?? 0, FileImage = file?.Image ?? "" };
+            var answer = rule.Reply.Length > 0 && await WantsReplyAsync(db, chat, rule, started, now, ct);
             db.ChatMessages.Add(message);
             await db.SaveChangesAsync(ct);
             (chat.LastId, chat.LastUserId, chat.LastUtc) = (message.Id, message.Id, now);
             // Wer schreibt, hat alles darüber gesehen.
             if (chat.LastStaffId > chat.ReadId) chat.ReadId = chat.DeliveredId = chat.LastStaffId;
-            if (started && rule.Reply.Length > 0)
+            if (answer)
             {
                 var reply = new ChatMessageEntity { ChatId = chat.Id, Kind = ChatKinds.Auto, Author = "Automatische Antwort", Text = rule.Reply, AtUtc = now, ClientId = Guid.NewGuid() };
                 db.ChatMessages.Add(reply);
@@ -105,9 +142,33 @@ public sealed class ChatService(ChatRules rules, LogRetention retention, AgentCo
                 chat.LastId = reply.Id;
             }
             await db.SaveChangesAsync(ct);
+            await live.StopsAsync(LiveRoom(chat, agent), Guid.Empty);
+            live.Changed(chat.Id, agent.Id);
             return (new(true, Page: await PageAsync(db, agent.Id, account, 0, ct)), started);
         }
         return (new(true, Page: await PageAsync(db, agent.Id, account, 0, ct)), false);
+    }
+
+    /// <summary>
+    /// Die automatische Antwort kommt am Anfang einer Unterhaltung und danach, wenn eine Weile kein Techniker geschrieben hat, in dieser Zeit höchstens einmal.
+    /// Hat gerade einer die Unterhaltung vor sich, kommt keine.
+    /// </summary>
+    private async Task<bool> WantsReplyAsync(BastionDbContext db, ChatEntity chat, ChatRule rule, bool started, DateTimeOffset now, CancellationToken ct)
+    {
+        if (live.Watched(chat.Id)) return false;
+        if (started) return true;
+        if (rule.ReplyMinutes == 0) return false;
+        var since = now.AddMinutes(-rule.ReplyMinutes);
+        return !await db.ChatMessages.AnyAsync(m => m.ChatId == chat.Id && m.Kind != ChatKinds.User && m.AtUtc > since, ct);
+    }
+
+    /// <summary>Darf hier jemand noch eine Datei schicken? Vor dem Hochladen, damit nichts umsonst übertragen wird.</summary>
+    /// <returns>Höchstgröße in Bytes oder null.</returns>
+    public async Task<long?> UserFileLimitAsync(BastionDbContext db, AgentEntity agent, string account, CancellationToken ct)
+    {
+        var rule = await RuleAsync(db, agent.Id, ct);
+        var key = KeyOf(account);
+        return rule is { UserFiles: true } && rule.AppliesTo(agent) && (rule.SelfWrite || await db.Chats.AnyAsync(c => c.AgentId == agent.Id && c.AccountKey == key && c.CanAnswer && !c.Done, ct)) ? rule.FileBytes : null;
     }
 
     private bool Allowed(Guid agent, DateTimeOffset now)
@@ -122,6 +183,7 @@ public sealed class ChatService(ChatRules rules, LogRetention retention, AgentCo
         chat.DeliveredId = Math.Max(chat.DeliveredId, upTo);
         if (read) chat.ReadId = Math.Max(chat.ReadId, upTo);
         await db.SaveChangesAsync(ct);
+        live.Changed(chat.Id, agentId);
     }
 
     // ---- Für die Techniker ----
@@ -135,10 +197,10 @@ public sealed class ChatService(ChatRules rules, LogRetention retention, AgentCo
 
     /// <summary>Wer antwortet, übernimmt die Unterhaltung, solange sie keinem anderen gehört.</summary>
     /// <returns>Fehlertext oder die Unterhaltung und ob sie neu begonnen hat.</returns>
-    public async Task<(string? Problem, ChatEntity? Chat, bool Started)> StaffWritesAsync(BastionDbContext db, AgentEntity agent, string account, string name, Guid userId, string author, Guid id, string text, CancellationToken ct)
+    public async Task<(string? Problem, ChatEntity? Chat, bool Started)> StaffWritesAsync(BastionDbContext db, AgentEntity agent, string account, string name, Guid userId, string author, Guid id, string text, CancellationToken ct, StoredChatFile? file = null)
     {
         var key = KeyOf(account);
-        if (ChatLimits.Clean(text) is not { } clean) return ($"Eine Nachricht darf höchstens {ChatLimits.Text} Zeichen haben und nicht leer sein.", null, false);
+        if ((file?.Name ?? ChatLimits.Clean(text)) is not { } clean) return ($"Eine Nachricht darf höchstens {ChatLimits.Text} Zeichen haben und nicht leer sein.", null, false);
         if (key.Length is 0 or > ChatLimits.Account || id == Guid.Empty) return ("Der Benutzer fehlt.", null, false);
         if (!ChatRule.Supports(agent)) return (ChatViews.Unsupported(agent), null, false);
         if (!(await RuleAsync(db, agent.Id, ct)).AppliesTo(agent)) return ("Der Chat ist für dieses Gerät ausgeschaltet.", null, false);
@@ -150,14 +212,38 @@ public sealed class ChatService(ChatRules rules, LogRetention retention, AgentCo
         if (chat.Name.Length == 0) chat.Name = Clip(name, ChatLimits.Name);
         if (started) (chat.Done, chat.OwnerId) = (false, null);
         if (chat.OwnerId is null) (chat.OwnerId, chat.OwnerName) = (userId, Clip(author, 100));
-        var message = new ChatMessageEntity { ChatId = chat.Id, Kind = ChatKinds.Staff, UserId = userId, Author = Clip(author, 100), Text = clean, AtUtc = now, ClientId = id };
+        var message = new ChatMessageEntity { ChatId = chat.Id, Kind = ChatKinds.Staff, UserId = userId, Author = Clip(author, 100), Text = clean, AtUtc = now, ClientId = id, FileId = file?.Id, FileSize = file?.Size ?? 0, FileImage = file?.Image ?? "" };
         db.ChatMessages.Add(message);
         await db.SaveChangesAsync(ct);
         (chat.LastId, chat.LastStaffId, chat.LastUtc, chat.CanAnswer) = (message.Id, message.Id, now, true);
         chat.StaffReadId = Math.Max(chat.StaffReadId, chat.LastUserId);
         await db.SaveChangesAsync(ct);
+        await live.StopsAsync(LiveRoom(chat, agent), userId);
         await TellAsync(chat);
         return (null, chat, started);
+    }
+
+    /// <summary>Ein Benutzer antwortet auf eine Nachricht an ihn: Sie wird zum Eintrag eines Technikers, seine Antwort folgt gleich danach.</summary>
+    /// <returns>null, wenn an diesem Gerät niemand chatten darf.</returns>
+    public async Task<(ChatEntity Chat, bool Started)?> StartFromNoticeAsync(BastionDbContext db, AgentEntity agent, NoticeEntity notice, string account, string name, CancellationToken ct)
+    {
+        var key = KeyOf(account);
+        if (key.Length is 0 or > ChatLimits.Account || !(await RuleAsync(db, agent.Id, ct)).AppliesTo(agent)) return null;
+        var chat = await db.Chats.FirstOrDefaultAsync(c => c.AgentId == agent.Id && c.AccountKey == key, ct);
+        if (chat is not null && await db.ChatMessages.AnyAsync(m => m.ChatId == chat.Id && m.ClientId == notice.Id, ct)) return (chat, false);
+        var started = chat is null || chat.Done;
+        chat ??= Add(db, agent.Id, account, key, time.GetUtcNow());
+        if (Clip(name, ChatLimits.Name) is { Length: > 0 } full) chat.Name = full;
+        if (started) (chat.Done, chat.OwnerId, chat.OwnerName) = (false, null, null);
+        if (chat.OwnerId is null) (chat.OwnerId, chat.OwnerName) = (notice.UserId, notice.Author);
+        var message = new ChatMessageEntity { ChatId = chat.Id, Kind = ChatKinds.Staff, UserId = notice.UserId, Author = notice.Author, Text = $"{notice.Title}\n{notice.Text}", AtUtc = notice.SentUtc, ClientId = notice.Id };
+        db.ChatMessages.Add(message);
+        await db.SaveChangesAsync(ct);
+        // Gelesen hat er sie schon, sonst käme gleich noch eine Meldung dazu.
+        (chat.LastId, chat.LastStaffId, chat.ReadId, chat.DeliveredId, chat.LastUtc, chat.CanAnswer) = (message.Id, message.Id, message.Id, message.Id, time.GetUtcNow(), true);
+        await db.SaveChangesAsync(ct);
+        await TellAsync(chat);
+        return (chat, started);
     }
 
     public async Task StaffReadsAsync(BastionDbContext db, ChatEntity chat, long id, CancellationToken ct)
@@ -177,6 +263,9 @@ public sealed class ChatService(ChatRules rules, LogRetention retention, AgentCo
         await TellAsync(chat);
     }
 
+    /// <summary>Übernimmt jemand die Unterhaltung, ändert sich am Gerät nichts.</summary>
+    public void Refresh(ChatEntity chat) => live.Changed(chat.Id, chat.AgentId);
+
     private static string Clip(string? text, int max)
     {
         var clean = string.Concat((text ?? "").Where(c => !char.IsControl(c))).Trim();
@@ -188,6 +277,9 @@ public sealed class ChatService(ChatRules rules, LogRetention retention, AgentCo
     /// <summary>Nachrichten, für die der globale Standard gilt.</summary>
     public static IQueryable<ChatMessageEntity> Inheriting(BastionDbContext db)
         => db.ChatMessages.Where(m => m.Chat!.Agent!.Site == null || !db.ScopeRules.Any(r => r.Kind == ChatRules.Kind && r.Scope == ScopedRules<ChatRule>.Customer && r.Target == m.Chat.Agent.Site.CustomerId));
+
+    /// <summary>Räumt nach allem auf, was Nachrichten löscht: Fristen, Geräte und Kunden.</summary>
+    public Task PruneFilesAsync(BastionDbContext db, CancellationToken ct) => store.PruneAsync(db, ct);
 
     /// <summary>Kunden mit eigener Regel, danach alle leeren Unterhaltungen.</summary>
     public static async Task<int> PruneAsync(BastionDbContext db, DateTimeOffset now, CancellationToken ct)

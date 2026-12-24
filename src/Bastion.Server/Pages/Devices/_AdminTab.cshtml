@@ -15,6 +15,11 @@
         <section class="card block kw" data-admin-account="@d.Id" hidden></section>
         <script src="~/js/admin-passwords.js" asp-append-version="true" defer></script>
     }
+    @if (users && Model.CanLocalGroups)
+    {
+        <section class="card block" data-local-groups="@d.Id" hidden><div data-lg-body></div></section>
+        <script src="~/js/local-groups.js" asp-append-version="true" defer></script>
+    }
     @if (users && !Model.ShowUserList)
     {
         <p class="muted fine">Die Benutzer dieses Geräts kann Bastion hier nicht auflisten.</p>
@@ -40,7 +45,7 @@
                 <button type="button" class="button secondary small" data-live-refresh disabled="@(!Model.Online)" data-tip="Aktuellen Stand direkt beim Gerät abfragen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Live abfragen</button>
             </div>
             <div class="table-scroll live-scroll">
-                <table class="devices live-table">
+                <table class="devices live-table" data-cols="local-users">
                     <thead><tr data-users-head>
                         <th data-sort="name">Benutzername</th><th data-sort="fullName">Anzeigename</th><th data-sort="container" data-ad-only hidden>OU</th>
                         <th data-sort="enabled">Status</th><th data-sort="admin">Admin</th><th data-sort="passwordChanged">Kennwort geändert</th><th data-sort="lastLogon">Letzte Anmeldung</th><th></th>
@@ -131,7 +136,7 @@
                 }
             </div>
             <div class="table-scroll live-scroll">
-                <table class="devices live-table">
+                <table class="devices live-table" data-cols="updates">
                     <thead><tr>
                         @if (Model.CanInstallUpdates) { <th class="sel"><input type="checkbox" data-upd-all aria-label="Alle auswählen" /></th> }
                         <th data-sort="title">Update</th><th data-sort="kb">KB</th><th data-sort="category">Kategorie</th><th data-sort="severity">Schweregrad</th>
@@ -144,11 +149,13 @@
         <section class="card" data-upd-card="extra" hidden>
             <div class="card-head live-head">
                 <h2 data-upd-extra-title>Weitere Quellen</h2>
-                <span class="muted fine">Nicht in „Alle installieren“ enthalten</span>
+                <span class="muted fine" data-upd-extra-hint></span>
+                <span class="remote-spacer"></span>
+                <button type="button" class="button small" data-upd-extra-install hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></svg> <span data-upd-extra-label>Alle installieren</span></button>
             </div>
             <div class="table-scroll live-scroll">
-                <table class="devices live-table upd-extra">
-                    <thead><tr><th>Name</th><th>Quelle</th><th>Installiert</th><th>Verfügbar</th><th></th></tr></thead>
+                <table class="devices live-table upd-extra" data-cols="updates-extra">
+                    <thead><tr><th class="sel" data-upd-extra-sel hidden><input type="checkbox" data-upd-extra-all aria-label="Alle auswählen" /></th><th>Name</th><th>Quelle</th><th>Installiert</th><th>Verfügbar</th><th></th></tr></thead>
                     <tbody data-upd-extra-rows></tbody>
                 </table>
             </div>
@@ -161,7 +168,7 @@
                 <input type="search" class="live-filter" placeholder="Verlauf durchsuchen …" data-upd-history-filter aria-label="Verlauf durchsuchen" />
             </div>
             <div class="table-scroll live-scroll">
-                <table class="devices live-table">
+                <table class="devices live-table" data-cols="updates-history">
                     <thead><tr><th>Update</th><th>KB</th><th>Art</th><th>Datum</th><th>Ergebnis</th></tr></thead>
                     <tbody data-upd-history></tbody>
                 </table>
@@ -173,7 +180,7 @@
                 <span class="muted fine">Letzte 90 Tage, ohne Updates, die später geklappt haben</span>
             </div>
             <div class="table-scroll live-scroll">
-                <table class="devices live-table upd-extra">
+                <table class="devices live-table upd-extra" data-cols="updates-failed">
                     <thead><tr><th>Update</th><th>Quelle</th><th>Zeitpunkt</th><th></th></tr></thead>
                     <tbody data-upd-failed></tbody>
                 </table>

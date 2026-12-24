@@ -41,4 +41,9 @@ public sealed class ChatMessageEntity
     public DateTimeOffset AtUtc { get; set; }
     /// <summary>Kennung vom Absender. Kommt dieselbe Nachricht zweimal an, zählt sie nur einmal.</summary>
     public Guid ClientId { get; set; }
+    /// <summary>Datei zu dieser Nachricht (ab 0.70.1), der Name steht in <see cref="Text"/>. Der Inhalt liegt im Datenordner, siehe <see cref="Server.Chat.ChatStore"/>.</summary>
+    public Guid? FileId { get; set; }
+    public long FileSize { get; set; }
+    /// <summary>Bildformat nach dem Inhalt der Datei (image/png …), leer = kein Bild.</summary>
+    public string FileImage { get; set; } = "";
 }

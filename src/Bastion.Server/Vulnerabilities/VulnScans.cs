@@ -9,18 +9,17 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Vulnerabilities;
 
 /// <summary>
-/// Führt Schwachstellen-Scans aus (ab 0.69.0): auf Anforderung, einmal am Tag und nach neuen Daten. Offline-Geräte kommen dran, sobald sie sich
+/// Führt Schwachstellen-Scans aus (ab 0.69.0): auf Anforderung, regelmäßig und nach neuen Daten. Offline-Geräte kommen dran, sobald sie sich
 /// melden. Wer einen Scan auslösen will, ruft nur <see cref="RequestAsync"/> auf, später auch ein Job.
 /// </summary>
-public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService actions, AgentConnectionTracker tracker, VulnFeeds feeds, TimeProvider time, ILogger<VulnScans> logger) : BackgroundService
+public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService actions, AgentConnectionTracker tracker, VulnFeeds feeds, ScanPlans plans, ScanFolders folders, TimeProvider time, ILogger<VulnScans> logger) : BackgroundService
 {
     private const string DailyKey = "vuln.daily", FilesKey = "vuln.files", ParallelKey = "vuln.parallel";
     public const int DefaultParallel = 10, MaxParallel = 100;
     public const string System = "Bastion";
-    private static readonly TimeSpan Tick = TimeSpan.FromSeconds(3), GiveUp = TimeSpan.FromMinutes(40), FixAge = TimeSpan.FromDays(14);
+    private static readonly TimeSpan Tick = TimeSpan.FromSeconds(2), GiveUp = TimeSpan.FromMinutes(40), FixAge = TimeSpan.FromDays(14);
 
-    private volatile bool _daily = true, _files = true;
-    public bool Daily => _daily;
+    private volatile bool _files = true;
     /// <summary>Auch Programme ohne Installation und Setup-Dateien suchen.</summary>
     public bool Files => _files;
 
@@ -38,27 +37,53 @@ public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService ac
     /// <summary>Alle Plätze sind belegt, ein weiterer Scan muss warten.</summary>
     public bool Busy => _running.Count >= Parallel;
     public bool IsRunning(Guid agent) => _running.ContainsKey(agent);
-    public int FilesOf(Guid agent) => _running.TryGetValue(agent, out var r) ? r.Files : 0;
+
+    /// <summary>Stand eines Scans für die Anzeige (ab 0.70.1).</summary>
+    /// <param name="Percent">null: ältere Agents melden keinen Fortschritt.</param>
+    /// <param name="About">Der Anteil ist geschätzt, es gibt noch keinen früheren Scan.</param>
+    public sealed record Progress(int? Percent, string Step, bool About = false);
+    private readonly ConcurrentDictionary<Guid, Progress> _progress = new();
+    /// <summary>null: Hier läuft gerade nichts.</summary>
+    public Progress? ProgressOf(Guid agent) => _progress.GetValueOrDefault(agent);
+    // So viel der Anzeige bekommt jeder Schritt, danach folgen Abgleich und Nachprüfung.
+    private const int SoftwareEnd = 5, FoldersEnd = 88, CompareEnd = 92;
+
+    /// <summary>Die Anzeige geht nie zurück. Fertig ist sie erst, wenn das Ergebnis gespeichert ist, dann verschwindet sie.</summary>
+    private void Show(Guid agent, Progress next) => _progress.AddOrUpdate(agent, next, (_, old) => next with { Percent = next.Percent is null && old.Percent is null ? null : Math.Max(old.Percent ?? 0, next.Percent ?? 0) });
+
+    internal static Progress Read(VulnScanDto state)
+    {
+        if (state.Progress is not { } p) return new(null, "");
+        static string N(int n) => n.ToString("N0", global::System.Globalization.CultureInfo.GetCultureInfo("de-DE"));
+        var part = double.IsFinite(p.Part) ? Math.Clamp(p.Part, 0, 1) : 0;
+        return p.Step == ScanProgressDto.Folders ? new(SoftwareEnd + (int)(part * (FoldersEnd - SoftwareEnd)), $"Durchsucht Laufwerk {(p.Drive is { Length: > 0 and < 100 } drive ? drive.TrimEnd('\\') : "")}, {N(p.FolderCount)} Ordner".Replace("Laufwerk ,", "die Laufwerke,"), p.About)
+            : new(1, "Liest die installierte Software ein");
+    }
     /// <summary>So viele Geräte warten noch auf den Vergleich mit neuen Daten.</summary>
     public int Waiting => _check.Count;
 
     public async Task LoadAsync(BastionDbContext db)
     {
-        var values = await db.Settings.AsNoTracking().Where(s => s.Key == DailyKey || s.Key == FilesKey || s.Key == ParallelKey).ToDictionaryAsync(s => s.Key, s => s.Value);
-        (_daily, _files) = (values.GetValueOrDefault(DailyKey) != "0", values.GetValueOrDefault(FilesKey) != "0");
+        var values = await db.Settings.AsNoTracking().Where(s => s.Key == FilesKey || s.Key == ParallelKey).ToDictionaryAsync(s => s.Key, s => s.Value);
+        _files = values.GetValueOrDefault(FilesKey) != "0";
         _parallel = int.TryParse(values.GetValueOrDefault(ParallelKey), out var n) && n is >= 1 and <= MaxParallel ? n : DefaultParallel;
+        // Bis 0.70.0 gab es nur „täglich“ an oder aus.
+        if (await db.Settings.FirstOrDefaultAsync(s => s.Key == DailyKey) is not { } daily) return;
+        if (daily.Value == "0" && plans.Own(ScanPlans.GlobalScope, Guid.Empty) is null) await plans.SaveAsync(db, ScanPlans.GlobalScope, Guid.Empty, new ScanPlan { Hours = 0 }, CancellationToken.None);
+        db.Settings.Remove(daily);
+        await db.SaveChangesAsync();
     }
 
-    public async Task SaveAsync(BastionDbContext db, bool daily, bool files, int parallel, CancellationToken ct)
+    public async Task SaveAsync(BastionDbContext db, bool files, int parallel, CancellationToken ct)
     {
-        foreach (var (key, value) in new[] { (DailyKey, daily ? "1" : "0"), (FilesKey, files ? "1" : "0"), (ParallelKey, parallel.ToString(global::System.Globalization.CultureInfo.InvariantCulture)) })
+        foreach (var (key, value) in new[] { (FilesKey, files ? "1" : "0"), (ParallelKey, parallel.ToString(global::System.Globalization.CultureInfo.InvariantCulture)) })
         {
             var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == key, ct);
             if (row is null) db.Settings.Add(row = new SettingEntity { Key = key });
             row.Value = value;
         }
         await db.SaveChangesAsync(ct);
-        (_daily, _files, _parallel) = (daily, files, parallel);
+        (_files, _parallel) = (files, parallel);
     }
 
     /// <summary>Merkt den Scan für diese Geräte vor. Die Rechte prüft der Aufrufer.</summary>
@@ -78,9 +103,17 @@ public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService ac
         var open = await db.VulnScans.Where(s => ids.Contains(s.AgentId) && s.RequestedUtc != null).Select(s => s.AgentId).ToListAsync(ct);
         await db.VulnScans.Where(s => open.Contains(s.AgentId)).ExecuteUpdateAsync(s => s.SetProperty(x => x.RequestedUtc, (DateTimeOffset?)null).SetProperty(x => x.Error, (string?)null).SetProperty(x => x.CancelledUtc, now), ct);
         // Ältere Agents kennen das Abbrechen nicht: Sie suchen still zu Ende, das Ergebnis holt niemand mehr ab.
+        foreach (var id in open) _progress.TryRemove(id, out _);
         await Task.WhenAll(open.Where(id => _running.TryRemove(id, out _) && tracker.IsConnected(id))
             .Select(id => actions.RunAsync(id, AgentActions.VulnScan, new Dictionary<string, string> { ["op"] = "cancel" }, System, ct)));
         return open;
+    }
+
+    /// <summary>Vergleicht diese Geräte neu, z. B. nach geänderten Ordnern. null = alle.</summary>
+    public void Compare(IEnumerable<Guid>? agents)
+    {
+        if (agents is null) _all = true;
+        else foreach (var id in agents) _check[id] = 0;
     }
 
     /// <summary>Neues Inventar: vergleicht nur neu, wenn sich an Software oder System etwas geändert hat.</summary>
@@ -123,8 +156,11 @@ public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService ac
         {
             if (!_check.TryRemove(id, out _)) continue;
             await using var scope = scopes.CreateAsyncScope();
+            var scanned = _progress.TryGetValue(id, out var shown) && !_running.ContainsKey(id);
+            if (scanned) Show(id, new(shown!.Percent is null ? null : FoldersEnd, "Gleicht mit den bekannten Schwachstellen ab"));
             try { await CompareAsync(scope.ServiceProvider.GetRequiredService<BastionDbContext>(), id, ct, recheck: _recheck.TryRemove(id, out _)); }
             catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogWarning(ex, "Schwachstellen von {AgentId} nicht verglichen", id); }
+            finally { if (scanned) _progress.TryRemove(id, out _); }
         }
     }
 
@@ -134,7 +170,7 @@ public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService ac
     private async Task CompareAsync(BastionDbContext db, Guid id, CancellationToken ct, bool recheck = false)
     {
         await _comparing.WaitAsync(ct);
-        try { await VulnMatcher.CheckAsync(db, id, time.GetUtcNow(), ct); }
+        try { await VulnMatcher.CheckAsync(db, folders, id, time.GetUtcNow(), ct); }
         finally { _comparing.Release(); }
         await ConfirmAsync(db, id, recheck, ct);
     }
@@ -144,8 +180,11 @@ public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService ac
     {
         if (!tracker.IsConnected(id) || !AgentFeatures.Supports(await db.Agents.Where(a => a.Id == id).Select(a => a.AgentVersion).FirstOrDefaultAsync(ct), AgentFeatures.VulnScanMinVersion)) return;
         var open = await db.VulnPrograms.AsNoTracking().Where(p => p.AgentId == id && (all || p.CheckState == null)).OrderBy(p => p.Id).ToListAsync(ct);
+        var checkedCount = 0;
         foreach (var part in open.Chunk(VulnCheckDto.Batch))
         {
+            if (_progress.TryGetValue(id, out var shown) && !_running.ContainsKey(id)) Show(id, new(shown.Percent is null ? null : CompareEnd + (99 - CompareEnd) * checkedCount / open.Count, $"Prüft {open.Count} Treffer am Gerät nach"));
+            checkedCount += part.Length;
             var items = part.Select(p => new VulnCheckRequestDto(p.Key, p.Kind, p.Name, p.Version, p.Path, p.Kind == "package" ? p.Packages : null)).ToList();
             var result = await actions.RunAsync(id, AgentActions.VulnScan, new Dictionary<string, string> { ["op"] = "check", ["items"] = JsonSerializer.Serialize(items, JsonSerializerOptions.Web) }, System, ct);
             if (!result.Ok || result.Output is not { } json) return;
@@ -172,13 +211,12 @@ public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService ac
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
         var now = time.GetUtcNow();
-        if (_daily && now >= _nextDaily)
+        if (now >= _nextDaily)
         {
-            _nextDaily = now.AddMinutes(5);
-            var limit = now.AddHours(-24);
-            var supported = (await db.Agents.AsNoTracking().Where(a => a.RemovalRequestedUtc == null && !db.VulnScans.Any(s => s.AgentId == a.Id && (s.ScannedUtc > limit || s.CancelledUtc > limit || s.RequestedUtc != null))).Select(a => new { a.Id, a.AgentVersion }).ToListAsync(ct))
-                .Where(a => tracker.IsConnected(a.Id) && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.VulnScanMinVersion)).Select(a => a.Id).ToList();
-            if (supported.Count > 0) await RequestAsync(db, supported, System, ct);
+            _nextDaily = now.AddMinutes(1);
+            var due = await DueAsync(db, now, ct);
+            if (due.Count > 0) await RequestAsync(db, due, System, ct);
+            foreach (var id in due) _tried[id] = now;
         }
         await Task.WhenAll(_running.ToList().Select(r => FollowAsync(r.Key, r.Value.Started, now, ct)));
         if (_running.Count >= Parallel) return;
@@ -194,12 +232,34 @@ public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService ac
                 continue;
             }
             _running[id] = (now, 0);
-            var result = await actions.RunAsync(id, AgentActions.VulnScan, new Dictionary<string, string> { ["op"] = "start", ["files"] = _files ? "1" : "0" }, System, ct);
+            _progress[id] = new(null, "");
+            var skip = (await folders.CollectAsync(db, id, ct)).Where(f => f.Folder.Skip).Select(f => f.Folder.Path).Distinct().ToList();
+            var result = await actions.RunAsync(id, AgentActions.VulnScan, new Dictionary<string, string> { ["op"] = "start", ["files"] = _files ? "1" : "0", ["skip"] = JsonSerializer.Serialize(skip, JsonSerializerOptions.Web) }, System, ct);
             if (result.Ok) continue;
             _running.TryRemove(id, out _);
+            _progress.TryRemove(id, out _);
             if (tracker.IsConnected(id)) await FinishAsync(db, id, null, result.Message, ct);
         }
     }
+
+    /// <summary>Geräte, deren nächster Scan laut Vorgabe fällig ist. Wo schon einer läuft oder wartet, kommt keiner dazu.</summary>
+    private async Task<List<Guid>> DueAsync(BastionDbContext db, DateTimeOffset now, CancellationToken ct)
+    {
+        if (!plans.Any && plans.Global.Hours == 0) return [];
+        var agents = db.Agents.Where(a => a.RemovalRequestedUtc == null && !db.VulnScans.Any(s => s.AgentId == a.Id && s.RequestedUtc != null));
+        var rows = (await agents.Select(a => new { a.Id, a.AgentVersion, a.TimeZone, Scan = db.VulnScans.Where(s => s.AgentId == a.Id).Select(s => new { s.ScannedUtc, s.CancelledUtc }).FirstOrDefault() }).ToListAsync(ct))
+            .Where(a => tracker.IsConnected(a.Id) && !_progress.ContainsKey(a.Id) && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.VulnScanMinVersion)).ToList();
+        if (rows.Count == 0) return [];
+        var ids = rows.Select(a => a.Id).ToList();
+        var rules = await plans.ResolveAsync(db, db.Agents.Where(a => ids.Contains(a.Id)), ct);
+        return rows.Where(a => rules.TryGetValue(a.Id, out var r) && r.Rule.Next(Last(a.Scan?.ScannedUtc, a.Scan?.CancelledUtc), now, tracker.ConnectedSince(a.Id), ScanPlan.ZoneOf(a.TimeZone)) <= now)
+            // Ein Gerät, dessen Scan gerade gescheitert ist, kommt nicht jede Minute wieder dran.
+            .Where(a => !_tried.TryGetValue(a.Id, out var tried) || now - tried > TimeSpan.FromMinutes(50)).Select(a => a.Id).ToList();
+    }
+    private readonly ConcurrentDictionary<Guid, DateTimeOffset> _tried = new();
+
+    /// <summary>Ein abgebrochener Scan zählt wie ein fertiger, sonst begänne er gleich wieder.</summary>
+    public static DateTimeOffset? Last(DateTimeOffset? scanned, DateTimeOffset? cancelled) => scanned is null || cancelled > scanned ? cancelled ?? scanned : scanned;
 
     /// <summary>Ein Fehler bei einem Gerät beendet nur dessen Scan (ab 0.70.0). Vorher brach er die ganze Runde ab, und kein weiterer Scan begann.</summary>
     private async Task FollowAsync(Guid id, DateTimeOffset started, DateTimeOffset now, CancellationToken ct)
@@ -209,6 +269,7 @@ public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService ac
         {
             logger.LogWarning(ex, "Scan von {AgentId} abgebrochen", id);
             _running.TryRemove(id, out _);
+            _progress.TryRemove(id, out _);
             await using var scope = scopes.CreateAsyncScope();
             try { await FinishAsync(scope.ServiceProvider.GetRequiredService<BastionDbContext>(), id, null, "Das Ergebnis des Scans ließ sich nicht speichern. Näheres steht im Log des Servers.", ct); }
             catch (Exception again) when (again is not OperationCanceledException) { logger.LogWarning(again, "Scan von {AgentId} nicht abgeschlossen", id); }
@@ -220,7 +281,7 @@ public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService ac
         if (!tracker.IsConnected(id))
         {
             // Der Auftrag bleibt vorgemerkt und beginnt nach dem Verbinden neu.
-            if (now - started > TimeSpan.FromMinutes(2)) _running.TryRemove(id, out _);
+            if (now - started > TimeSpan.FromMinutes(2)) { _running.TryRemove(id, out _); _progress.TryRemove(id, out _); }
             return;
         }
         var result = await actions.RunAsync(id, AgentActions.VulnScan, new Dictionary<string, string> { ["op"] = "state" }, System, ct);
@@ -233,7 +294,7 @@ public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService ac
         if (state is { FinishedUtc: not null })
         {
             if (state.Software is { } software) await SnapshotStore.SaveAsync(db, id, AgentActions.Software, SoftwareStore.Serialize(software), now, ct);
-            await FinishAsync(db, id, state.Found is { } found ? SoftwareStore.Serialize(found) : null, state.Note, ct, scanned: true);
+            await FinishAsync(db, id, state.Found is { } found ? SoftwareStore.Serialize(found) : null, state.Note, ct, scanned: true, state.Skipped);
             // Der Platz ist frei: Der Vergleich samt Nachprüfung am Gerät hält keine anderen Scans auf.
             _running.TryRemove(id, out _);
             _recheck[id] = 0;
@@ -243,16 +304,19 @@ public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService ac
         {
             // Der Agent wurde mittendrin neu gestartet oder antwortet nicht mehr.
             _running.TryRemove(id, out _);
+            _progress.TryRemove(id, out _);
             if (now - started > GiveUp) await FinishAsync(db, id, null, "Der Scan wurde nicht fertig.", ct);
         }
-        else if (state is not null) _running.TryUpdate(id, (started, state.Files), before);
+        else if (state is not null) { if (_running.TryUpdate(id, (started, state.Files), before)) Show(id, Read(state)); }
     }
 
-    private async Task FinishAsync(BastionDbContext db, Guid id, string? files, string? note, CancellationToken ct, bool scanned = false)
+    private async Task FinishAsync(BastionDbContext db, Guid id, string? files, string? note, CancellationToken ct, bool scanned = false, IReadOnlyList<string>? skipped = null)
     {
         var now = time.GetUtcNow();
         note = note is { Length: > 500 } ? note[..500] : note;
+        var left = skipped is { Count: > 0 } ? CleanText.Of(string.Join('\n', skipped.Take(VulnScanDto.MaxSkipped))) : null;
         await db.VulnScans.Where(s => s.AgentId == id).ExecuteUpdateAsync(s => s
+            .SetProperty(x => x.Skipped, x => scanned ? left : x.Skipped)
             .SetProperty(x => x.RequestedUtc, (DateTimeOffset?)null).SetProperty(x => x.Error, note)
             .SetProperty(x => x.ScannedUtc, x => scanned ? now : x.ScannedUtc).SetProperty(x => x.FilesJson, x => scanned ? files : x.FilesJson), ct);
     }

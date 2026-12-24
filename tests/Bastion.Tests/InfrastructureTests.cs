@@ -21,7 +21,7 @@ public class InfrastructureTests
         EffectiveAccess Access(params string[] permissions) => new([.. permissions.Select(p => (p, (Guid?)Customer))]);
         string[] Visible(EffectiveAccess a) => InfraSection.All.Where(s => s.Allowed(a)).Select(s => s.Key).ToArray();
 
-        Assert.Equal(["software", "hardware", "bitlocker", "passwords", "services", "network", "roles", "rustdesk"], InfraSection.All.Select(s => s.Key));
+        Assert.Equal(["software", "hardware", "bitlocker", "passwords", "groups", "services", "network", "roles", "rustdesk"], InfraSection.All.Select(s => s.Key));
         Assert.Equal(["hardware", "network"], Visible(Access(Permissions.DevicesView)));
         Assert.Equal(["software", "hardware", "network"], Visible(Access(Permissions.DevicesView, Permissions.SoftwareView)));
         Assert.Equal(["hardware", "bitlocker", "network"], Visible(Access(Permissions.DevicesView, Permissions.BitLockerView)));

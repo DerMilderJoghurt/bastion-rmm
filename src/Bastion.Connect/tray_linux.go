@@ -135,6 +135,7 @@ func tray(open bool) int {
 		gone = t.panel.gone
 		go t.panel.loop()
 		go t.panel.follow()
+		go t.panel.followChat()
 	}
 	signals := make(chan *dbus.Signal, 16)
 	conn.Signal(signals)

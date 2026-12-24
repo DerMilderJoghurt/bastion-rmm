@@ -150,8 +150,8 @@ jobs:
         run: |
           case "${{ matrix.rid }}" in
             win-*)   cp packaging/windows/* publish/${{ matrix.rid }}/ ;;
-            linux-*) cp packaging/linux/*   publish/${{ matrix.rid }}/ ;;
-            osx-*)   cp packaging/macos/*   publish/${{ matrix.rid }}/ ;;
+            linux-*) cp packaging/linux/* packaging/unix/*   publish/${{ matrix.rid }}/ ;;
+            osx-*)   cp packaging/macos/* packaging/unix/*   publish/${{ matrix.rid }}/ ;;
           esac
 
       - name: Paket packen

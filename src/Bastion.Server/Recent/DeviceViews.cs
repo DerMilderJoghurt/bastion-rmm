@@ -55,38 +55,19 @@ public static class DeviceViews
     public static async Task<List<View>> LoadAsync(BastionDbContext db, Guid userId, CancellationToken ct)
         => Parse(await db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => u.DeviceViewsJson).FirstOrDefaultAsync(ct));
 
-    /// <summary>Gewählte Spalten der Geräteliste (ab 0.43.0), in Anzeige-Reihenfolge; null = Standard.</summary>
-    public static List<string>? ParseColumns(string? json)
-    {
-        if (string.IsNullOrWhiteSpace(json)) return null;
-        try { return CleanColumns(JsonSerializer.Deserialize<List<string>>(json)); }
-        catch (JsonException) { return null; }
-    }
-
     public const int MaxColumns = 80;
 
     /// <summary>Nur bekannte Schlüsselformen: Buchstaben (eingebaute Spalten) oder „cf:&lt;Guid&gt;“ (eigene Felder), ohne Doppelte.</summary>
     public static List<string>? CleanColumns(IEnumerable<string>? keys)
-        => keys?.Where(k => k is { Length: > 0 and <= 40 } && (k.All(char.IsAsciiLetter) || (k.StartsWith("cf:", StringComparison.Ordinal) && Guid.TryParse(k[3..], out _))))
-            .Distinct().Take(MaxColumns).ToList();
+        => keys?.Where(IsColumn).Distinct().Take(MaxColumns).ToList();
 
-    public sealed record ColumnsRequest(List<string>? Columns);
+    internal static bool IsColumn(string? k)
+        => k is { Length: > 0 and <= 40 } && (k.All(char.IsAsciiLetter) || (k.StartsWith("cf:", StringComparison.Ordinal) && Guid.TryParse(k[3..], out _)));
 
     public static IEndpointRouteBuilder MapDeviceViews(this IEndpointRouteBuilder app)
     {
-        // Spaltenauswahl speichern; leere Liste oder null = zurück zum Standard.
-        app.MapPost("/api/me/device-columns", async (ColumnsRequest req, HttpContext http, IAntiforgery antiforgery, UserAccess users, BastionDbContext db, CancellationToken ct) =>
-        {
-            try { await antiforgery.ValidateRequestAsync(http); }
-            catch (AntiforgeryValidationException) { return Results.BadRequest(); }
-            if (users.UserId is not { } uid) return Results.Unauthorized();
-            var user = await db.Users.FirstOrDefaultAsync(u => u.Id == uid, ct);
-            if (user is null) return Results.Unauthorized();
-            var cols = CleanColumns(req.Columns);
-            user.DeviceColumnsJson = cols is { Count: > 0 } ? JsonSerializer.Serialize(cols) : null;
-            await db.SaveChangesAsync(ct);
-            return Results.Json(cols ?? []);
-        }).RequireAuthorization();
+        ColumnLayouts.Map(app, "/api/me/device-columns", (u, json) => u.DeviceColumnsJson = json);
+        TableLayouts.Map(app);
 
         // save, delete; „import“ übernimmt einmalig die alten Vorlagen aus dem Browser, wenn das Profil noch keine hat.
         app.MapPost("/api/me/device-views", async (ChangeRequest req, HttpContext http, IAntiforgery antiforgery, UserAccess users, BastionDbContext db, CancellationToken ct) =>

@@ -2,6 +2,7 @@ using Bastion.Server.AdminPasswords;
 using Bastion.Server.Assignments;
 using Bastion.Server.Data;
 using Bastion.Server.Users;
+using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
@@ -87,11 +88,14 @@ public sealed class AdminPasswordsModel(BastionDbContext db, PasswordRules rules
     }
 
     private static string? Invalid(PasswordRule rule)
-        => rule.Mode != PasswordRule.Existing ? null : string.IsNullOrWhiteSpace(rule.Account) ? "Nenne das vorhandene Konto, dessen Kennwort wechseln soll."
+        => rule.Mode != PasswordRule.Existing ? AdminAccountStates.IsOwnName(rule.OwnName?.Trim()) ? null
+                : "Diesen Namen kann das eigene Admin-Konto nicht haben. Erlaubt sind bis zu 20 Buchstaben ohne Umlaute, Ziffern, - und _, vorne ein Buchstabe. Namen wie Administrator, admin oder root gehen nicht."
+            : string.IsNullOrWhiteSpace(rule.Account) ? "Nenne das vorhandene Konto, dessen Kennwort wechseln soll."
             : rule.Account.Trim() is var a && (a.Length > 20 || a.Any(c => c < ' ' || "\"/\\[]:;|=,+*?<>@".Contains(c))) ? "Der Name des Kontos enthält unerlaubte Zeichen oder ist länger als 20 Zeichen." : null;
 
     private RedirectToPageResult Problem(string message) { TempData["Problem"] = message; return RedirectToPage(); }
 
     internal static string Describe(PasswordRule r)
-        => !r.Enabled ? "aus" : $"ein, Konto: {(r.Mode == PasswordRule.Existing ? $"„{r.Account}“ unter Windows" : "eigenes")}, regelmäßig: {PasswordRule.DaysText(r.Days)}, nach dem Ansehen: {PasswordRule.HoursText(r.Hours)}, {r.Length} Zeichen";
+        => !r.Enabled ? "aus" : $"ein, Konto: {(r.Mode == PasswordRule.Existing ? $"„{r.Account}“ unter Windows" : $"eigenes „{r.OwnName}“")}, regelmäßig: {PasswordRule.DaysText(r.Days)}, nach dem Ansehen: {PasswordRule.HoursText(r.Hours)}, {r.Length} Zeichen, Grund angeben: {(r.AskReason ? "ja" : "nein")}"
+            + (r.Mode == PasswordRule.Existing || !r.Hide && !r.OnDemand ? "" : $", {(r.Hide ? "ausgeblendet" : "")}{(r.Hide && r.OnDemand ? " und " : "")}{(r.OnDemand ? "nur bei Bedarf aktiv" : "")}, Freigabe {PasswordRule.MinutesText(r.OpenMinutes)}, ohne Verbindung: {(r.OfflineMinutes == 0 ? "nie" : "nach " + PasswordRule.MinutesText(r.OfflineMinutes))}");
 }

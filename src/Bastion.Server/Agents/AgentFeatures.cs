@@ -15,7 +15,7 @@ public static class AgentFeatures
     /// <param name="Applies">Geräte, bei denen es die Funktion gibt; null = alle.</param>
     public sealed record Feature(string Label, string MinVersion, string[] Kinds, string[]? Ops = null, Func<AgentEntity, bool>? Applies = null);
 
-    public const string LogPagesMinVersion = "0.74.0", ChatMinVersion = "0.74.0", BackgroundMinVersion = "0.74.0", AdminAccountMinVersion = "0.74.0", VulnScanMinVersion = "0.73.0", ConnectMinVersion = "0.48.0", ConnectUnixMinVersion = "0.52.0", PublicIpMinVersion = "0.50.0", InterfaceMinVersion = "0.53.0", BitLockerMinVersion = "0.54.0", InterfaceTerminalMinVersion = "0.54.0", BitLockerControlMinVersion = "0.55.0", MacInventoryMinVersion = "0.56.0", InterfaceMacMinVersion = "0.60.0", InterfaceLinuxMinVersion = "0.61.0", RemoteUnixMinVersion = "0.61.0", PackageArgsMinVersion = "0.61.2", NetScanMinVersion = "0.61.2", NetScanRangesMinVersion = "0.61.3", VpnNamesMinVersion = "0.61.2", NetDeviceMinVersion = "0.62.0", NetControlMinVersion = "0.63.0", NetControlRangeMinVersion = "0.64.0", RejoinMinVersion = "0.65.0", UninstallQuestionMinVersion = "0.65.0", StorageMinVersion = "0.66.0", FirewallMinVersion = "0.66.0", MoreUpdatesMinVersion = "0.67.0", UpdateFailuresMinVersion = "0.67.1", RegistryUsersMinVersion = "0.68.0", GuestDetailMinVersion = "0.68.0", ExtensionsMinVersion = "0.69.0", PackageRepositoriesMinVersion = "0.70.0", AutostartMinVersion = "0.71.0", SpeedTestMinVersion = "0.72.0", TaskEditMinVersion = "0.72.0", InventoryIntervalMinVersion = "0.72.0", LogFileMinVersion = "0.72.0", AgentRestartMinVersion = "0.72.0";
+    public const string LogPagesMinVersion = "0.74.0", ChatMinVersion = "0.74.0", ChatFilesMinVersion = "0.75.0", NoticeMinVersion = "0.75.0", AdminAccessMinVersion = "0.75.0", LocalGroupsMinVersion = "0.75.0", UpdateBatchMinVersion = "0.75.0", VulnFoldersMinVersion = "0.75.0", BackgroundMinVersion = "0.74.0", AdminAccountMinVersion = "0.74.0", VulnScanMinVersion = "0.73.0", ConnectMinVersion = "0.48.0", ConnectUnixMinVersion = "0.52.0", PublicIpMinVersion = "0.50.0", InterfaceMinVersion = "0.53.0", BitLockerMinVersion = "0.54.0", InterfaceTerminalMinVersion = "0.54.0", BitLockerControlMinVersion = "0.55.0", MacInventoryMinVersion = "0.56.0", InterfaceMacMinVersion = "0.60.0", InterfaceLinuxMinVersion = "0.61.0", RemoteUnixMinVersion = "0.61.0", PackageArgsMinVersion = "0.61.2", NetScanMinVersion = "0.61.2", NetScanRangesMinVersion = "0.61.3", VpnNamesMinVersion = "0.61.2", NetDeviceMinVersion = "0.62.0", NetControlMinVersion = "0.63.0", NetControlRangeMinVersion = "0.64.0", RejoinMinVersion = "0.65.0", UninstallQuestionMinVersion = "0.65.0", StorageMinVersion = "0.66.0", FirewallMinVersion = "0.66.0", MoreUpdatesMinVersion = "0.67.0", UpdateFailuresMinVersion = "0.67.1", RegistryUsersMinVersion = "0.68.0", GuestDetailMinVersion = "0.68.0", ExtensionsMinVersion = "0.69.0", PackageRepositoriesMinVersion = "0.70.0", AutostartMinVersion = "0.71.0", SpeedTestMinVersion = "0.72.0", TaskEditMinVersion = "0.72.0", InventoryIntervalMinVersion = "0.72.0", LogFileMinVersion = "0.72.0", AgentRestartMinVersion = "0.72.0";
 
     /// <summary>Kann die Fernwartung den Bildschirm zeigen? Mac und Linux ab 0.65.0, Linux nur mit grafischer Oberfläche.</summary>
     public static bool HasRemoteDesktop(AgentEntity a)
@@ -85,9 +85,15 @@ public static class AgentFeatures
         new("Autostart und geplante Aufgaben", AutostartMinVersion, [AgentActions.Autostart, AgentActions.AutostartAction]),
         new("Geplante Aufgaben anlegen und bearbeiten", TaskEditMinVersion, []),
         new("Schwachstellen-Scan mit Programmen ohne Installation", VulnScanMinVersion, [AgentActions.VulnScan]),
+        new("Fortschritt beim Schwachstellen-Scan und Ordner auslassen", VulnFoldersMinVersion, []),
         new("Wechselnde Admin-Kennwörter", AdminAccountMinVersion, [AgentActions.AdminAccount]),
+        new("Admin-Konto umbenennen, ausblenden und nur bei Bedarf einschalten", AdminAccessMinVersion, []),
+        new("Weitere Quellen gesammelt aktualisieren, Programme dafür beenden und wieder starten", UpdateBatchMinVersion, []),
+        new("Mitglieder der lokalen Gruppen festlegen", LocalGroupsMinVersion, [AgentActions.LocalGroups], Applies: Windows),
         new("Ausführliches Agent-Log", LogPagesMinVersion, [AgentActions.LogVerbose]),
         new("Chat mit Benutzern", ChatMinVersion, [AgentActions.ChatPeople]),
+        new("Dateien und „schreibt gerade“ im Chat", ChatFilesMinVersion, []),
+        new("Nachricht an Benutzer mit Auswahl, Rückmeldung und Antwort", NoticeMinVersion, [AgentActions.Notice]),
         new("Hintergrundmodus", BackgroundMinVersion, [AgentActions.BackgroundRun], Applies: Windows),
         new("Speedtest", SpeedTestMinVersion, [AgentActions.SpeedTest]),
         new("Deinstallation am Gerät melden", NetDeviceMinVersion, []),

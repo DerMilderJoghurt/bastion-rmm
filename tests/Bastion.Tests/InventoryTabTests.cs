@@ -71,17 +71,26 @@ public class InventoryTabTests
     [Fact]
     public void InstallScripts_QuoteValuesAndCheckHash()
     {
-        var packages = new[] { new InstallScripts.Package("x64", "https://rmm.example.com/download/agent/win-x64?t=abc", "ABCDEF") };
-        var ps = InstallScripts.Build("windows", "Kunde · O'Brien", DateTimeOffset.UnixEpoch, "https://rmm.example.com/install/bit_x.ps1",
-            "https://rmm.example.com", "bit_x'y", "", packages);
-        Assert.Contains("-EnrollmentToken 'bit_x''y'", ps);
-        Assert.Contains("Get-FileHash", ps);
-        Assert.Contains("-Verb RunAs", ps);
-        var sh = InstallScripts.Build("linux", "Test", DateTimeOffset.UnixEpoch, "u", "https://rmm.example.com", "bit_x'y", "AA",
-            [new InstallScripts.Package("x64", "https://rmm.example.com/a", "ABCDEF")]);
-        Assert.Contains("'bit_x'\\''y' 'AA'", sh);
-        Assert.Contains("sum='abcdef'", sh);
-        Assert.Contains("sha256sum", sh);
-        Assert.Equal("curl -fsSL 'https://rmm.example.com/install/bit_x.sh' | sudo sh", InstallScripts.OneLiner("linux", "https://rmm.example.com/install/bit_x.sh"));
+        const string url = "https://rmm.example.com/install/bit_x";
+        var ps = InstallScripts.Build("windows", "Kunde · O'Brien\nNeu", DateTimeOffset.UnixEpoch, url, "https://rmm.example.com", "bit_x'y", "");
+        Assert.StartsWith("# Bastion RMM: Agent-Installation für Kunde · O'Brien Neu\n", ps);
+        Assert.Contains("$EnrollmentToken = 'bit_x''y',", ps);
+        Assert.Contains($"$ServerUrl = 'https://rmm.example.com',", ps);
+        Assert.Contains("$ServerCertificateThumbprint = '',", ps);
+        Assert.Contains($"$Source = '{url}',", ps);
+        var sh = InstallScripts.Build("linux", "Test", DateTimeOffset.MaxValue, url, "https://rmm.example.com", "bit_x'y", "AA");
+        Assert.StartsWith("#!/bin/sh\n# Bastion RMM: Agent-Installation für Test\n", sh);
+        Assert.Contains("\nserver='https://rmm.example.com'\ntoken='bit_x'\\''y'\nthumbprint='AA'\nsource='" + url + "'\n", sh);
+        Assert.DoesNotContain('\r', sh);
+        Assert.Equal($"curl -fsSL '{url}.sh' | sudo sh", InstallScripts.For("linux", url + ".sh").Plain);
+        Assert.EndsWith(" -Force; exit $LASTEXITCODE\"", InstallScripts.For("windows", url + ".ps1").QuietForce);
+    }
+
+    [Fact]
+    public void InstallScripts_ListPackagesOnlyForAnActiveToken()
+    {
+        InstallScripts.Package[] packages = [new("x64", "https://rmm.example.com/a?t=1", "ABCDEF"), new("arm64", "https://rmm.example.com/b?t=2", "12")];
+        Assert.Equal("active\nx64 https://rmm.example.com/a?t=1 abcdef\narm64 https://rmm.example.com/b?t=2 12\n", InstallScripts.List("active", packages));
+        Assert.Equal("expired\n", InstallScripts.List("expired", packages));
     }
 }

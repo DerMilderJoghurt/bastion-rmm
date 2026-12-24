@@ -47,6 +47,15 @@ func loadDesktop() bool {
 		{Cmd: sel("mouseDown:"), Fn: with(func(x, y int) { macDialog.down(x, y) })},
 		{Cmd: sel("mouseUp:"), Fn: with(func(x, y int) { macDialog.up(x, y) })},
 		{Cmd: sel("mouseMoved:"), Fn: with(func(x, y int) { macDialog.moved(x, y) })},
+		{Cmd: sel("mouseDragged:"), Fn: with(func(x, y int) { macDialog.moved(x, y) })},
+		{Cmd: sel("scrollWheel:"), Fn: func(_ objc.ID, _ objc.SEL, event objc.ID) {
+			if lines := objc.Send[float64](event, sel("scrollingDeltaY")); macDialog != nil {
+				if objc.Send[bool](event, sel("hasPreciseScrollingDeltas")) {
+					lines /= 20 // Trackpad: Punkte statt Zeilen
+				}
+				macDialog.wheel(lines)
+			}
+		}},
 	})
 	if err != nil {
 		return false

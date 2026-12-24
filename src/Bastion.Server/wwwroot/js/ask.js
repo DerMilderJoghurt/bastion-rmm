@@ -49,6 +49,26 @@
             }
         }
         const actions = d.querySelector('.modal-actions');
+        let choice = job.value;
+        if (job.kind === 'choose') {
+            d.classList.add('ask-choose');
+            if (job.opts.items?.length) {
+                const ul = document.createElement('ul'); ul.className = 'ask-items'; ul.tabIndex = 0;
+                for (const text of job.opts.items) { const li = document.createElement('li'); li.textContent = text; ul.append(li); }
+                actions.before(ul);
+            }
+            const set = document.createElement('fieldset'); set.className = 'ask-choices';
+            if (job.opts.legend) { const l = document.createElement('legend'); l.textContent = job.opts.legend; set.append(l); }
+            for (const c of job.opts.choices) {
+                const label = document.createElement('label'), radio = document.createElement('input'), box = document.createElement('span'), strong = document.createElement('strong'), hint = document.createElement('span');
+                label.className = 'ask-choice' + (c.danger ? ' danger' : '');
+                radio.type = 'radio'; radio.name = 'ask-choice'; radio.checked = c.value === choice;
+                radio.addEventListener('change', () => { choice = c.value; ok.classList.toggle('danger-solid', !!c.danger); });
+                strong.textContent = c.label; hint.className = 'muted fine'; hint.textContent = c.hint || '';
+                box.append(strong, hint); label.append(radio, box); set.append(label);
+            }
+            actions.before(set);
+        }
         if (job.kind !== 'alert' && !job.opts.readOnly) {
             const cancel = document.createElement('button');
             cancel.type = 'button'; cancel.className = 'button secondary'; cancel.textContent = job.opts.cancel || 'Abbrechen';
@@ -63,7 +83,7 @@
             const yes = d.returnValue === 'ok';
             d.remove();
             busy = false;
-            job.resolve(job.kind === 'confirm' ? yes : job.kind === 'prompt' ? (yes && !job.opts.readOnly ? input.value.trim() || null : null) : undefined);
+            job.resolve(job.kind === 'confirm' ? yes : job.kind === 'choose' ? (yes ? choice : null) : job.kind === 'prompt' ? (yes && !job.opts.readOnly ? input.value.trim() || null : null) : undefined);
             next();
         });
         // Fenster mit offenem Dialog (z. B. Installations-Dialog): neuen Dialog darüberlegen.
@@ -72,6 +92,11 @@
         if (job.kind === 'prompt') { input.focus(); input.select(); } else ok.focus();
     }
 
+    /**
+     * Rückfrage mit Auswahl (ab 0.70.1): opts.choices = [{ value, label, hint, danger }], opts.items = Zeilen einer Liste darüber.
+     * Ergibt den gewählten Wert oder null beim Abbrechen.
+     */
+    window.bastionChoose = (text, opts) => show('choose', text, opts.value ?? opts.choices[0].value, opts);
     window.bastionConfirm = (text, opts) => show('confirm', text, null, opts);
     window.bastionPrompt = (text, value = '', opts) => show('prompt', text, value, opts);
     window.bastionAlert = (text, opts) => show('alert', text, null, opts);

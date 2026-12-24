@@ -6,7 +6,7 @@
     var refresh = "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5";
 }
 <div class="live-tab" data-inv="@tab" data-online="@(Model.Online ? "1" : "0")" data-base="/devices/@d.Id"
-     data-can-uninstall="@(Model.CanUninstallSoftware ? "1" : "0")" data-can-logoff="@(Model.CanLogoff ? "1" : "0")" data-can-control="@(Model.CanControlVms ? "1" : "0")" data-can-checkpoints="@(Model.CanCheckpoints ? "1" : "0")" data-can-console="@(Model.CanHyperVConsole ? "1" : "0")" data-apps="@(Model.Online ? "1" : "0")" data-os="@d.OsPlatform" data-can-install="@(Model.CanInstallSoftware ? "1" : "0")">
+     data-can-uninstall="@(Model.CanUninstallSoftware ? "1" : "0")" data-can-message="@(Model.CanMessage ? "1" : "0")" data-can-logoff="@(Model.CanLogoff ? "1" : "0")" data-can-control="@(Model.CanControlVms ? "1" : "0")" data-can-checkpoints="@(Model.CanCheckpoints ? "1" : "0")" data-can-console="@(Model.CanHyperVConsole ? "1" : "0")" data-apps="@(Model.Online ? "1" : "0")" data-os="@d.OsPlatform" data-can-install="@(Model.CanInstallSoftware ? "1" : "0")">
     @Html.AntiForgeryToken()
         <section class="card">
             <div class="card-head live-head">
@@ -35,7 +35,7 @@
                 <button type="button" class="button secondary small" data-live-refresh disabled="@(!Model.Online)" data-tip="Aktuellen Stand direkt beim Gerät abfragen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Live abfragen</button>
             </div>
             <div class="table-scroll live-scroll">
-                <table class="devices live-table">
+                <table class="devices live-table" data-cols="inv-@tab">
                     <thead><tr>
                         @if (tab == "software")
                         {
@@ -84,10 +84,10 @@
                         <section class="vm-box"><h3>Prozessor</h3><dl class="facts right" data-vm-cpu></dl></section>
                         <section class="vm-box"><h3>Arbeitsspeicher</h3><dl class="facts right" data-vm-mem></dl></section>
                         <section class="vm-box wide"><h3>Netzwerk</h3>
-                            <table class="devices"><thead><tr><th>Adapter</th><th>Virtueller Switch</th><th>IP-Adressen</th><th>MAC</th><th>VLAN</th></tr></thead><tbody data-vm-net></tbody></table>
+                            <table class="devices" data-cols="off"><thead><tr><th>Adapter</th><th>Virtueller Switch</th><th>IP-Adressen</th><th>MAC</th><th>VLAN</th></tr></thead><tbody data-vm-net></tbody></table>
                         </section>
                         <section class="vm-box wide"><h3>Festplatten</h3>
-                            <table class="devices"><thead><tr><th>Datei</th><th>Controller</th><th>Typ</th><th class="num">Größe</th><th class="num">Belegt</th></tr></thead><tbody data-vm-disks></tbody></table>
+                            <table class="devices" data-cols="off"><thead><tr><th>Datei</th><th>Controller</th><th>Typ</th><th class="num">Größe</th><th class="num">Belegt</th></tr></thead><tbody data-vm-disks></tbody></table>
                         </section>
                     </div>
                 </div>
@@ -99,7 +99,7 @@
                             <button type="submit" class="button">Prüfpunkt anlegen</button>
                         </form>
                     }
-                    <table class="devices"><thead><tr><th>Name</th><th>Erstellt</th><th>Basiert auf</th><th></th></tr></thead><tbody data-vm-checkpoints></tbody></table>
+                    <table class="devices" data-cols="off"><thead><tr><th>Name</th><th>Erstellt</th><th>Basiert auf</th><th></th></tr></thead><tbody data-vm-checkpoints></tbody></table>
                 </div>
             </div>
         </dialog>

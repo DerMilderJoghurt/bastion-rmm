@@ -286,6 +286,8 @@ public static class AgentActions
     public const string LogVerbose = "log.verbose";
     /// <summary>Wer am Gerät angemeldet ist und chatten kann, als Liste von <see cref="ChatPersonDto"/> (ab Agent 0.74.0).</summary>
     public const string ChatPeople = "chat.people";
+    /// <summary>Nachricht im eigenen Fenster mit Rückmeldung (ab Agent 0.75.0), „notice“ = <see cref="NoticeDto"/> als JSON. Davor <see cref="Message"/>.</summary>
+    public const string Notice = "notice";
     /// <summary>Windows-Ereignisprotokolle auflisten. Output: JSON-Liste von <see cref="EventLogInfo"/>.</summary>
     public const string EventLogs = "events.logs";
     /// <summary>Ereignisse lesen (neueste zuerst): Args log, levels (z. B. "1,2,3"), before (Datensatznummer), max, search, eventId.
@@ -393,8 +395,10 @@ public static class AgentActions
     public const string SpeedTest = "net.speed";
     /// <summary>Schwachstellen-Scan (ab Agent 0.73.0). op = start (files=1: auch Programme ohne Installation und Setup-Dateien suchen) oder state; Antwort VulnScanDto.</summary>
     public const string VulnScan = "vuln.scan";
-    /// <summary>Verwaltetes Admin-Konto (ab Agent 0.74.0). op = check oder set; account, existing, bei set dazu id, password und old. Antwort AdminAccountReply.</summary>
+    /// <summary>Verwaltetes Admin-Konto (ab Agent 0.74.0). op = check, set, rename oder open; account, existing, bei set dazu id, password und old. Ab 0.75.0 dazu identity und known (Kennung und Name des eigenen Kontos), hide, demand, offline und open (Minuten). Antwort AdminAccountReply.</summary>
     public const string AdminAccount = "admin.account";
+    /// <summary>Lokale Gruppen (ab Agent 0.75.0). op = read, check oder apply; bei den letzten beiden steht in order ein <see cref="GroupOrder"/> als JSON.</summary>
+    public const string LocalGroups = "local.groups";
 
     /// <summary>Höchstens so viel Text in einer Antwort (SignalR-Nachrichten sind auf 256 KB begrenzt).</summary>
     public const int MaxOutputChars = 200_000;
@@ -437,14 +441,30 @@ public sealed record SoftwareDto(string Id, string Name, string? Version, string
 /// <summary>Programm ohne Installation oder Setup-Datei, gefunden beim Schwachstellen-Scan (ab Agent 0.73.0).</summary>
 /// <param name="Kind">portable oder setup.</param>
 /// <param name="Copies">Wie oft dieselbe Version noch vorkommt.</param>
-public sealed record FoundProgramDto(string Kind, string Name, string Version, string? Publisher, string Path, int Copies = 0);
+/// <param name="Others">Wo die weiteren Kopien liegen, höchstens <see cref="MaxOthers"/> (ab Agent 0.75.0).</param>
+public sealed record FoundProgramDto(string Kind, string Name, string Version, string? Publisher, string Path, int Copies = 0, IReadOnlyList<string>? Others = null)
+{
+    public const int MaxOthers = 100;
+}
 
 /// <summary>Antwort auf <see cref="AgentActions.VulnScan"/>.</summary>
 /// <param name="Running">Die Suche läuft noch.</param>
 /// <param name="Note">Hinweis, z. B. dass die Suche an ihrer Zeitgrenze endete.</param>
-public sealed record VulnScanDto(bool Running, int Files, DateTimeOffset? FinishedUtc = null, IReadOnlyList<SoftwareDto>? Software = null, IReadOnlyList<FoundProgramDto>? Found = null, string? Note = null)
+/// <param name="Progress">Wie weit die Suche ist (ab Agent 0.75.0).</param>
+/// <param name="Skipped">Ordner, die laut Vorgabe nicht durchsucht wurden, höchstens <see cref="MaxSkipped"/> (ab Agent 0.75.0).</param>
+public sealed record VulnScanDto(bool Running, int Files, DateTimeOffset? FinishedUtc = null, IReadOnlyList<SoftwareDto>? Software = null, IReadOnlyList<FoundProgramDto>? Found = null, string? Note = null,
+    ScanProgressDto? Progress = null, IReadOnlyList<string>? Skipped = null)
 {
-    public const int MaxFound = 5000;
+    public const int MaxFound = 5000, MaxSkipped = 200;
+}
+
+/// <summary>Stand einer laufenden Suche nach Schwachstellen.</summary>
+/// <param name="Step"><see cref="Software"/> oder <see cref="Folders"/>.</param>
+/// <param name="Part">Anteil dieses Schritts von 0 bis 1.</param>
+/// <param name="About">true: Es gibt noch keinen früheren Scan zum Vergleichen, der Anteil ist geschätzt.</param>
+public sealed record ScanProgressDto(string Step, double Part, bool About = false, string? Drive = null, int FolderCount = 0)
+{
+    public const string Software = "software", Folders = "folders";
 }
 
 /// <summary>Ein Treffer, den der Agent am Gerät nachprüfen soll (op „check“ von <see cref="AgentActions.VulnScan"/>, ab Agent 0.73.0).</summary>
@@ -504,7 +524,7 @@ public sealed record AppVersionDto(string Name, string Id, string Version, strin
 
 /// <summary>
 /// Eintrag aus einer weiteren Update-Quelle (ab Agent 0.67.0): Docker-Images, Firmware, Dienste mit altem Stand, macOS, Apps ohne
-/// Homebrew, Store-Apps, BIOS und Treiber. Gehört nie zu „Alle installieren“.
+/// Homebrew, Store-Apps, BIOS und Treiber. Gehört nie zu „Alle installieren“ bei den verfügbaren Updates.
 /// </summary>
 /// <param name="Source">macos, brewadopt, sparkle, docker, firmware, service, msproducts, store, vendor oder without:… (Paketquelle aus einer Erweiterung).</param>
 /// <param name="Action">Was per Klick geht: install, adopt, takeover, restart, enable, trigger, scan oder setup; null = nur anzeigen.</param>
@@ -523,13 +543,19 @@ public sealed record OfficeDto(string Products, string Version, string? Channel,
 /// <param name="ExtraNotes">Quellen, die sich nicht prüfen ließen, mit Grund.</param>
 /// <param name="Compared">Kennungen aus der Software-Liste, deren neueste Version bekannt ist: aktuell, wenn kein Update dazu genannt ist (Mac, ab Agent 0.67.1).</param>
 /// <param name="Matches">Programme mit passendem Paket in einer Erweiterung (ab Agent 0.69.0).</param>
+/// <param name="Runs">Programme des laufenden oder letzten Auftrags; null = älterer Agent, der weitere Quellen nur einzeln annimmt.</param>
 /// <param name="Failures">Fehlgeschlagene Updates, die der Agent selbst eingespielt hat; der Server ergänzt die aus dem Verlauf (<see cref="FailedUpdates"/>).</param>
 public sealed record UpdateStateDto(DateTimeOffset? ScannedUtc, string? Source, IReadOnlyList<UpdateDto> Available, IReadOnlyList<UpdateDto> History,
     string? Job, int Progress, string? JobMessage, string? LastError, bool RebootPending, bool Supported,
     IReadOnlyList<AppVersionDto>? Apps = null, IReadOnlyList<string>? Managers = null, IReadOnlyList<string>? Installable = null,
     IReadOnlyList<InstallJobDto>? Installs = null, string? Output = null,
     IReadOnlyList<ExtraUpdateDto>? Extras = null, IReadOnlyList<string>? ExtraNotes = null, OfficeDto? Office = null, IReadOnlyList<string>? Compared = null,
-    IReadOnlyList<FailedUpdateDto>? Failures = null, IReadOnlyList<PackageMatchDto>? Matches = null);
+    IReadOnlyList<FailedUpdateDto>? Failures = null, IReadOnlyList<PackageMatchDto>? Matches = null, IReadOnlyList<UpdateRunDto>? Runs = null);
+
+/// <summary>Ein Programm im laufenden oder letzten Auftrag (ab Agent 0.75.0).</summary>
+/// <param name="State">waiting, running, done oder failed.</param>
+/// <param name="Text">Läuft: der Schritt; fehlgeschlagen: der Grund.</param>
+public sealed record UpdateRunDto(string Id, string Name, string State, string? Text = null);
 
 /// <summary>
 /// Eine Installation, Aktualisierung oder Deinstallation aus dem Dialog „Software installieren“ (ab 0.23.0).

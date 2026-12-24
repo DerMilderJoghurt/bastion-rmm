@@ -7,6 +7,7 @@ using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Bastion.Shared;
 using Bastion.Shared.Contracts;
 
 namespace Bastion.Agent.Actions;
@@ -15,7 +16,7 @@ namespace Bastion.Agent.Actions;
 /// Teil des Schwachstellen-Scans (ab 0.73.0): sucht auf allen eigenen Laufwerken Programme, die ohne Installation da sind oder in anderen stecken, und alte Setup-Dateien. Gelesen werden nur
 /// Name und Version aus den Dateien, ausgeführt wird nichts.
 /// </summary>
-public sealed partial class ProgramFinder(ILogger<ProgramFinder> logger)
+public sealed partial class ProgramFinder(Microsoft.Extensions.Options.IOptions<AgentOptions> options, ILogger<ProgramFinder> logger)
 {
     private static readonly TimeSpan MaxTime = TimeSpan.FromMinutes(30);
     private const int MaxDepth = 24;
@@ -23,6 +24,7 @@ public sealed partial class ProgramFinder(ILogger<ProgramFinder> logger)
     private readonly Lock _gate = new();
     private bool _running;
     private int _files;
+    private ScanProgressDto? _progress;
     private VulnScanDto? _last;
     private CancellationTokenSource? _stop;
 
@@ -31,15 +33,16 @@ public sealed partial class ProgramFinder(ILogger<ProgramFinder> logger)
         switch (args.GetValueOrDefault("op"))
         {
             case "state":
-                lock (_gate) return new(true, "", JsonSerializer.Serialize(_running || _last is null ? new VulnScanDto(_running, _files) : _last, JsonSerializerOptions.Web));
+                lock (_gate) return new(true, "", JsonSerializer.Serialize(_running || _last is null ? new VulnScanDto(_running, _files, Progress: _running ? _progress : null) : _last, JsonSerializerOptions.Web));
             case "start":
                 lock (_gate)
                 {
                     if (_running) return new(true, "Der Scan läuft schon.");
-                    (_running, _files, _last, _stop) = (true, 0, null, new CancellationTokenSource());
+                    (_running, _files, _last, _stop, _progress) = (true, 0, null, new CancellationTokenSource(), new(ScanProgressDto.Software, 0));
                 }
                 var (files, stop) = (args.GetValueOrDefault("files") == "1", _stop.Token);
-                new Thread(() => Run(files, stop)) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "Schwachstellen-Scan" }.Start();
+                var ignore = Ignored(args.GetValueOrDefault("skip"));
+                new Thread(() => Run(files, ignore, stop)) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "Schwachstellen-Scan" }.Start();
                 return new(true, "Scan gestartet.");
             // Ab 0.74.0. Danach steht der Agent wieder wie vor dem Scan da, das Ergebnis bis hierhin zählt nicht.
             case "cancel":
@@ -53,8 +56,21 @@ public sealed partial class ProgramFinder(ILogger<ProgramFinder> logger)
         }
     }
 
-    private void Run(bool withFiles, CancellationToken stop)
+    /// <summary>Ordner, die der Server ausnimmt. Was sich nicht lesen lässt, wird lieber durchsucht als übergangen.</summary>
+    private static List<FolderPattern> Ignored(string? json)
     {
+        if (string.IsNullOrEmpty(json)) return [];
+        try { return (JsonSerializer.Deserialize<List<string>>(json, JsonSerializerOptions.Web) ?? []).Select(t => FolderPattern.Read(t, out _, out _)).OfType<string>().Select(t => new FolderPattern(t, !OperatingSystem.IsLinux())).ToList(); }
+        catch (JsonException) { return []; }
+    }
+
+    /// <summary>So viele Ordner hatte der letzte vollständige Scan. Daraus rechnet der nächste seinen Fortschritt.</summary>
+    private string CountFile => Path.Combine(options.Value.DataDirectory, "vuln-scan-folders");
+    private int LastCount() { try { return int.TryParse(File.ReadAllText(CountFile), out var n) ? n : 0; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; } }
+
+    private void Run(bool withFiles, IReadOnlyList<FolderPattern> ignore, CancellationToken stop)
+    {
+        var skipped = new List<string>();
         IReadOnlyList<SoftwareDto>? software = null;
         List<FoundProgramDto>? found = null;
         string? note = null;
@@ -62,7 +78,12 @@ public sealed partial class ProgramFinder(ILogger<ProgramFinder> logger)
         try
         {
             software = SoftwareActions.Collect();
-            if (withFiles) found = Search(Roots(), software ?? [], MaxTime, n => { lock (_gate) _files = n; }, out note, stop);
+            if (withFiles)
+            {
+                var folders = 0;
+                found = Search(Roots(), software ?? [], MaxTime, (files, progress) => { lock (_gate) (_files, _progress) = (files, progress); folders = progress.FolderCount; }, out note, stop, ignore, skipped, LastCount());
+                if (note is null) try { File.WriteAllText(CountFile, folders.ToString(System.Globalization.CultureInfo.InvariantCulture)); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
@@ -75,7 +96,7 @@ public sealed partial class ProgramFinder(ILogger<ProgramFinder> logger)
             software?.Count ?? 0, _files, found?.Count(f => f.Kind != "setup") ?? 0, found?.Count(f => f.Kind == "setup") ?? 0, clock.Elapsed);
         lock (_gate)
         {
-            _last = stop.IsCancellationRequested ? null : new VulnScanDto(false, _files, DateTimeOffset.UtcNow, software, found, note);
+            _last = stop.IsCancellationRequested ? null : new VulnScanDto(false, _files, DateTimeOffset.UtcNow, software, found, note, Skipped: skipped);
             _running = false;
         }
         MemoryRelief.Soon();
@@ -134,41 +155,67 @@ public sealed partial class ProgramFinder(ILogger<ProgramFinder> logger)
 
     private static readonly string? WindowsFolder = OperatingSystem.IsWindows() ? Environment.GetFolderPath(Environment.SpecialFolder.Windows) + "\\" : null;
 
-    internal static List<FoundProgramDto> Search(IEnumerable<string> roots, IReadOnlyList<SoftwareDto> software, TimeSpan limit, Action<int> progress, out string? note, CancellationToken stop = default)
+    /// <summary>Anteil eines Laufwerks am Ganzen, geschätzt nach belegtem Platz.</summary>
+    private static double Share(string root)
+    {
+        try { var d = new DriveInfo(root); return Math.Max(1, d.TotalSize - d.TotalFreeSpace); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return 1; }
+    }
+
+    /// <param name="progress">Geprüfte Dateien und Stand der Suche.</param>
+    /// <param name="ignore">Ordner, die nicht durchsucht werden.</param>
+    /// <param name="skipped">Sammelt, welche davon es am Gerät wirklich gibt.</param>
+    /// <param name="known">So viele Ordner hatte der letzte Scan, 0 = unbekannt. Dann verteilt die Suche den Anteil jedes Ordners auf seine Unterordner.</param>
+    internal static List<FoundProgramDto> Search(IEnumerable<string> roots, IReadOnlyList<SoftwareDto> software, TimeSpan limit, Action<int, ScanProgressDto> progress, out string? note, CancellationToken stop = default,
+        IReadOnlyList<FolderPattern>? ignore = null, List<string>? skipped = null, int known = 0)
     {
         var clock = Stopwatch.StartNew();
         var skip = SkipPaths();
         var installed = software.Select(s => (PlainName(s.Name), s.Version ?? "")).ToHashSet();
         var found = new Dictionary<(string Kind, string Name, string Version), FoundProgramDto>();
-        var files = 0;
+        var (files, count, done, part) = (0, 0, 0d, 0d);
         note = null;
-        var folders = new Stack<(string Path, int Depth)>(roots.Reverse().Select(r => (r, 0)));
+        var drives = roots.Select(r => (Root: r, Share: Share(r))).ToList();
+        var all = drives.Sum(d => d.Share);
+        var folders = new Stack<(string Path, int Depth, double Weight, string Drive)>(drives.AsEnumerable().Reverse().Select(d => (d.Root, 0, d.Share / all, d.Root)));
+        bool Ignored(string path)
+        {
+            if (ignore is not { Count: > 0 } || !ignore.Any(p => p.IsFolder(path))) return false;
+            if (skipped?.Count < VulnScanDto.MaxSkipped) skipped.Add(path);
+            return true;
+        }
+        void Report(string drive)
+        {
+            // Nie rückwärts, und ganz fertig ist die Suche erst am Ende.
+            part = Math.Clamp(known > 0 ? (double)count / known : done, part, 0.99);
+            progress(files, new(ScanProgressDto.Folders, part, known == 0, drive, count));
+        }
         while (folders.TryPop(out var folder))
         {
             stop.ThrowIfCancellationRequested();
             if (clock.Elapsed > limit) { note = $"Die Suche nach Programmen ohne Installation endete nach {(int)limit.TotalMinutes} Minuten, bevor alle Ordner an der Reihe waren."; break; }
-            IEnumerable<FileSystemInfo> entries;
+            if (folder.Depth == 0 && Ignored(folder.Path)) { done += folder.Weight; continue; }
+            if (++count % 100 == 1) Report(folder.Drive);
+            List<FileSystemInfo> entries;
             try { entries = new DirectoryInfo(folder.Path).EnumerateFileSystemInfos("*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Offline }).ToList(); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { continue; }
-            foreach (var entry in entries)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { done += folder.Weight; continue; }
+            var inside = folder.Depth >= MaxDepth ? [] : entries.OfType<DirectoryInfo>().Where(d => !SkipNames.Contains(d.Name) && !skip.Contains(d.FullName) && !d.Name.EndsWith(".app", StringComparison.OrdinalIgnoreCase) && !Ignored(d.FullName)).ToList();
+            foreach (var sub in inside) folders.Push((sub.FullName, folder.Depth + 1, folder.Weight / inside.Count, folder.Drive));
+            if (inside.Count == 0) done += folder.Weight;
+            foreach (var file in entries.OfType<FileInfo>())
             {
-                if (entry is DirectoryInfo)
-                {
-                    if (folder.Depth < MaxDepth && !SkipNames.Contains(entry.Name) && !skip.Contains(entry.FullName) && !entry.Name.EndsWith(".app", StringComparison.OrdinalIgnoreCase)) folders.Push((entry.FullName, folder.Depth + 1));
-                    continue;
-                }
                 files++;
-                if (files % 2000 == 0) progress(files);
-                if (Describe((FileInfo)entry) is not { } program) continue;
-                if (OperatingSystem.IsWindows() && entry.FullName.StartsWith(WindowsFolder!, StringComparison.OrdinalIgnoreCase) && IsPartOfWindows((FileInfo)entry)) continue;
+                if (files % 2000 == 0) Report(folder.Drive);
+                if (Describe(file) is not { } program) continue;
+                if (OperatingSystem.IsWindows() && file.FullName.StartsWith(WindowsFolder!, StringComparison.OrdinalIgnoreCase) && IsPartOfWindows(file)) continue;
                 // Dieselbe Fassung steht schon als installiertes Programm in der Liste.
                 if (program.Kind != "setup" && installed.Contains((PlainName(program.Name), program.Version))) continue;
                 var key = (program.Kind, program.Name, program.Version);
-                if (found.TryGetValue(key, out var known)) found[key] = known with { Copies = known.Copies + 1 };
+                if (found.TryGetValue(key, out var copy)) found[key] = copy with { Copies = copy.Copies + 1, Others = copy.Others is not { Count: >= FoundProgramDto.MaxOthers } ? [.. copy.Others ?? [], file.FullName] : copy.Others };
                 else if (found.Count < VulnScanDto.MaxFound) found[key] = program;
             }
         }
-        progress(files);
+        progress(files, new(ScanProgressDto.Folders, 1, FolderCount: count));
         return [.. found.Values.OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase)];
     }
 

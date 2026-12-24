@@ -36,8 +36,8 @@ RUN set -eu; mkdir -p /packages; \
       dotnet publish src/Bastion.Agent/Bastion.Agent.csproj -c Release -r $rid -o $out; \
       case $rid in \
         win-*)   cp packaging/windows/* $out/ && (cd $out && zip -qr /packages/bastion-agent-$rid.zip .) ;; \
-        linux-*) cp packaging/linux/* $out/ ;; \
-        osx-*)   cp packaging/macos/* $out/ ;; \
+        linux-*) cp packaging/linux/* packaging/unix/* $out/ ;; \
+        osx-*)   cp packaging/macos/* packaging/unix/* $out/ ;; \
       esac; \
       case $rid in \
         win-*) ;; \

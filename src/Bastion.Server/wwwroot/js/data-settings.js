@@ -22,6 +22,10 @@
         } catch (x) { window.bastionToast(x.message, 'error'); }
     });
 
+    const every = document.querySelector('select[name="every"]'), often = document.querySelector('[data-often]');
+    const warn = () => { const n = Number(every.value); often.hidden = !(n > 0 && n < 3); };
+    every.addEventListener('change', warn); warn();
+
     const token = () => document.querySelector('input[name="__RequestVerificationToken"]').value;
     const button = document.querySelector('[data-feeds-refresh]');
     const box = () => document.querySelector('[data-feeds]');

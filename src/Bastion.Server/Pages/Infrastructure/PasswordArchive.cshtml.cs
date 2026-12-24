@@ -32,14 +32,16 @@ public sealed class PasswordArchiveModel(BastionDbContext db, UserAccess userAcc
 
     private static bool Allowed(EffectiveAccess access, Guid? customer) => access.Has(Permissions.DevicesView, customer) && access.Has(Permissions.AdminPasswordsView, customer);
 
-    public async Task<IActionResult> OnPostKeyAsync(Guid id, bool copy, [FromServices] PasswordVault vault, CancellationToken ct)
+    public async Task<IActionResult> OnPostKeyAsync(Guid id, bool copy, string? reason, [FromServices] PasswordVault vault, [FromServices] PasswordRules rules, CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";
         var (row, customer) = await FindAsync(id, ct);
         if (row is null || !Allowed(await userAccess.GetAsync(ct), customer)) return Missing();
         if (vault.Reveal(row.AgentId, row.Secret) is not { } plain) return new JsonResult(new { ok = false, message = "Das Kennwort lässt sich nicht lesen. Der Schlüssel im Datenverzeichnis ist nicht mehr derselbe." });
+        reason = AdminPasswordViews.CleanReason(reason);
+        if (reason.Length == 0 && rules.Global.AskReason) return new JsonResult(new { ok = false, message = AdminPasswordViews.ReasonMissing });
         // Erst protokollieren, dann herausgeben.
-        await audit.WriteAsync(copy ? "adminpassword.copy" : "adminpassword.view", Target(row, customer), $"Archiv, {row.Account}", ct);
+        await audit.WriteAsync(copy ? "adminpassword.copy" : "adminpassword.view", Target(row, customer), $"Archiv, {row.Account}{(reason.Length > 0 ? $", Grund: {reason}" : "")}", ct);
         return new JsonResult(new { ok = true, key = plain });
     }
 

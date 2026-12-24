@@ -138,6 +138,7 @@ func panel(mutexName string, only bool) int {
 		w.show()
 	}
 	go w.follow()
+	go w.followChat()
 	var m winMsg
 	for {
 		if r, _, _ := pGetMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0); int32(r) <= 0 {
@@ -252,6 +253,120 @@ func (w *panelWindow) pasteText(done func(string)) {
 	done(text)
 }
 
+// ---- Dateien ----
+
+var (
+	comdlg32         = windows.NewLazySystemDLL("comdlg32.dll")
+	pGetOpenFileName = comdlg32.NewProc("GetOpenFileNameW")
+	pDragQueryFile   = shell32.NewProc("DragQueryFileW")
+	pDragAccept      = shell32.NewProc("DragAcceptFiles")
+	pDragFinish      = shell32.NewProc("DragFinish")
+	pAllowForeground = user32.NewProc("AllowSetForegroundWindow")
+)
+
+const wmDropFiles = 0x233
+
+// allowForeground: Nur wer gerade bedient wird, darf ein anderes Fenster nach vorn lassen.
+func allowForeground() { pAllowForeground.Call(^uintptr(0)) }
+
+func startPanel() error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return startForUser([]string{exe, "panel"})
+}
+
+type openFileName struct {
+	Size                   uint32
+	Owner                  windows.HWND
+	Instance               uintptr
+	Filter, CustomFilter   *uint16
+	MaxCustom, FilterIndex uint32
+	File                   *uint16
+	MaxFile                uint32
+	FileTitle              *uint16
+	MaxFileTitle           uint32
+	InitialDir, Title      *uint16
+	Flags                  uint32
+	FileOffset, FileExt    uint16
+	DefExt                 *uint16
+	CustData, Hook         uintptr
+	Template               *uint16
+	Reserved               uintptr
+	Reserved2, FlagsEx     uint32
+}
+
+func (w *panelWindow) pickFiles(done func([]string)) {
+	buffer := make([]uint16, 64<<10)
+	const several, explorer, exists, keepDir, hideReadOnly = 0x200, 0x80000, 0x1000 | 0x800, 0x8, 0x4
+	o := openFileName{Owner: w.hwnd, File: &buffer[0], MaxFile: uint32(len(buffer)), Flags: several | explorer | exists | keepDir | hideReadOnly}
+	o.Size = uint32(unsafe.Sizeof(o))
+	if ok, _, _ := pGetOpenFileName.Call(uintptr(unsafe.Pointer(&o))); ok != 0 {
+		done(pickedFiles(buffer))
+	}
+}
+
+func (w *panelWindow) dropped(drop uintptr) {
+	paths := dropPaths(drop)
+	pDragFinish.Call(drop)
+	w.attachPaths(paths)
+}
+
+func dropPaths(drop uintptr) (out []string) {
+	count, _, _ := pDragQueryFile.Call(drop, 0xffffffff, 0, 0)
+	for i := range min(count, 50) {
+		length, _, _ := pDragQueryFile.Call(drop, i, 0, 0)
+		name := make([]uint16, length+1)
+		pDragQueryFile.Call(drop, i, uintptr(unsafe.Pointer(&name[0])), length+1)
+		out = append(out, windows.UTF16ToString(name))
+	}
+	return out
+}
+
+func (w *panelWindow) pasteFiles(done func([]string, []byte)) {
+	if ok, _, _ := pOpenClipboard.Call(uintptr(w.hwnd)); ok == 0 {
+		done(nil, nil)
+		return
+	}
+	var paths []string
+	var dib []byte
+	if h, _, _ := pGetClipData.Call(15); h != 0 {
+		paths = dropPaths(h)
+	} else if text, _, _ := pGetClipData.Call(13); text == 0 { // Tabellen legen zum Text ein Bild davon ab, gemeint ist der Text
+		if h, _, _ := pGetClipData.Call(8); h != 0 {
+			size, _, _ := pGlobalSize.Call(h)
+			if at, _, _ := pGlobalLock.Call(h); at != 0 && size > 40 && size < 1<<30 {
+				dib = make([]byte, size)
+				_ = windows.ReadProcessMemory(windows.CurrentProcess(), at, &dib[0], size, nil)
+				pGlobalUnlock.Call(h)
+			}
+		}
+	}
+	pCloseClipboard.Call()
+	if dib == nil {
+		done(paths, nil)
+		return
+	}
+	go func() {
+		picture := encodePNG(decodeDIB(dib))
+		w.post(func() { done(nil, picture) })
+	}()
+}
+
+func downloadFolder() string {
+	if path, err := windows.KnownFolderPath(windows.FOLDERID_Downloads, 0); err == nil {
+		return path
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, "Downloads")
+}
+
+// markDownloaded kennzeichnet die Datei wie ein Browser als aus dem Internet geladen, damit Windows vor dem Start warnt.
+func markDownloaded(path string) {
+	_ = os.WriteFile(path+":Zone.Identifier", []byte("[ZoneTransfer]\r\nZoneId=3\r\n"), 0o600)
+}
+
 func (w *panelWindow) saveLook(english, light bool) {
 	w.titleColor()
 	panelLook{english, light}.save()
@@ -309,6 +424,7 @@ func (w *panelWindow) create() bool {
 	id, _, _ := pRegisterMessage.Call(uintptr(unsafe.Pointer(created)))
 	w.restart = uint32(id)
 	w.titleColor()
+	pDragAccept.Call(h, 1)
 	return true
 }
 
@@ -352,10 +468,7 @@ func (w *panelWindow) show() {
 		width, height := w.frame(1000, 810)
 		width, height = min(width, work.Right-work.Left), min(height, work.Bottom-work.Top)
 		pSetWindowPos.Call(uintptr(w.hwnd), 0, uintptr((work.Left+work.Right-width)/2), uintptr((work.Top+work.Bottom-height)/2), uintptr(width), uintptr(height), 0x4|0x10)
-		if len(w.vpns) > 0 {
-			w.section = "vpn"
-		}
-		w.open(w.section)
+		w.open(w.firstSection())
 	}
 	show := uintptr(5)
 	if iconic, _, _ := pIsIconic.Call(uintptr(w.hwnd)); iconic != 0 {
@@ -529,6 +642,8 @@ func panelProc(hwnd windows.HWND, message uint32, wp, lp uintptr) uintptr {
 		w.keyDown(wp)
 	case wmChar:
 		w.char(uint16(wp))
+	case wmDropFiles:
+		w.dropped(wp)
 	case wmClose:
 		w.hide()
 	case wmTray:

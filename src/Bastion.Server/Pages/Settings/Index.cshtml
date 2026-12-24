@@ -28,7 +28,7 @@
 <section class="card">
     <div class="card-head"><h2>Kategorien</h2></div>
     <div class="table-scroll">
-        <table class="devices">
+        <table class="devices" data-cols="field-categories">
             <thead><tr><th>Name</th><th class="num">Felder</th><th></th></tr></thead>
             <tbody>
             @if (Model.Categories.Count == 0)
@@ -60,7 +60,7 @@
         @if (Model.Fields.Any(r => r.Category is null) && Model.Categories.Count > 0) { <a href="#" data-cat="none">Ohne Kategorie</a> }
     </nav>
     <div class="table-scroll">
-        <table class="devices" data-cf-table>
+        <table class="devices" data-cols="fields" data-cf-table>
             <thead><tr><th>Name</th><th>Kategorie</th><th>Typ</th><th>Ziel</th><th>Standardwert</th><th class="num">Werte</th><th class="num">In Regeln</th><th></th></tr></thead>
             <tbody>
             @if (Model.Fields.Count == 0)
@@ -154,7 +154,7 @@
             <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg><input type="search" placeholder="Suchen" data-cf-usage-q aria-label="Suchen" /></label>
         </div>
         <div class="table-scroll cf-usage-scroll">
-            <table class="devices">
+            <table class="devices" data-cols="field-usage">
                 <thead><tr><th>Ebene</th><th>Name</th><th>Gehört zu</th><th>Wert</th><th>Geändert</th></tr></thead>
                 <tbody data-cf-usage-rows></tbody>
             </table>

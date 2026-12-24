@@ -36,7 +36,7 @@
     <p class="section-intro muted">Bündel vorkonfigurierter Checks, die per Regel automatisch auf passende Geräte kommen.</p>
     <section class="card">
         <div class="table-scroll">
-            <table class="devices">
+            <table class="devices" data-cols="check-packages">
                 <thead><tr><th>Name</th><th>Checks</th><th>Zuweisungs-Regel</th><th>Aktive Zuweisungen</th><th>Aktiv</th></tr></thead>
                 <tbody><tr><td colspan="5" class="empty-row">Check-Pakete kommen mit den Checks im Agent in einer der nächsten Versionen. Die Regeln dafür kannst du schon anlegen.</td></tr></tbody>
             </table>
@@ -71,7 +71,7 @@ else
     </section>
     <section class="card">
         <div class="table-scroll">
-            <table class="devices dev-table asg-table">
+            <table class="devices dev-table asg-table" data-cols="assignments">
                 <thead>
                     <tr>
                         @if (Model.CanEdit) { <th class="sel"><input type="checkbox" data-asg-all aria-label="Alle markieren" /></th> }

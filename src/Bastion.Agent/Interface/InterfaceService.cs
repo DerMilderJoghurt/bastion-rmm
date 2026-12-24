@@ -220,7 +220,6 @@ public sealed class InterfaceService(InterfaceRequests requests, ILogger<Interfa
             var reader = new LineReader(stream, MaxRequest);
             while (await reader.ReadAsync(ct) is { } line)
             {
-                object answer;
                 InterfaceRequest? r;
                 try { r = JsonSerializer.Deserialize<InterfaceRequest>(line, JsonSerializerOptions.Web); }
                 catch (JsonException) { return; }
@@ -230,15 +229,51 @@ public sealed class InterfaceService(InterfaceRequests requests, ILogger<Interfa
                     panel = true;
                     _connected.AddOrUpdate(id, 1, (_, n) => n + 1);
                 }
-                answer = r?.Op == "chatsend" ? await requests.SendChatAsync(r, caller, ct) : r is not null ? requests.Handle(r, caller) : new InterfaceResult(false, "denied");
-                var bytes = JsonSerializer.SerializeToUtf8Bytes(answer, answer.GetType(), JsonSerializerOptions.Web);
-                await stream.WriteAsync((byte[])[.. bytes, (byte)'\n'], ct);
+                if (r?.Op == "chatget") { if (!await SendFileAsync(stream, r, caller, ct)) return; continue; }
+                object answer = r?.Op switch
+                {
+                    null => new InterfaceResult(false, "denied"),
+                    "chatsend" => await requests.SendChatAsync(r, caller, ct),
+                    "chatwait" => await requests.WaitChatAsync(r, caller, ct),
+                    "chatfile" => await ReceiveFileAsync(stream, reader, r, caller, ct),
+                    _ => requests.Handle(r, caller),
+                };
+                await WriteAsync(stream, answer, ct);
             }
         }
         finally
         {
             if (window) requests.WindowClosed(caller);
             if (panel) _connected.AddOrUpdate(id, 0, (_, n) => Math.Max(0, n - 1));
+        }
+    }
+
+    private static async Task WriteAsync(Stream stream, object answer, CancellationToken ct)
+        => await stream.WriteAsync((byte[])[.. JsonSerializer.SerializeToUtf8Bytes(answer, answer.GetType(), JsonSerializerOptions.Web), (byte)'\n'], ct);
+
+    /// <summary>Erst das Ja, dann schickt das Fenster die Datei. Sie geht ohne Umweg über die Festplatte an den Server.</summary>
+    private async Task<InterfaceResult> ReceiveFileAsync(Stream stream, LineReader reader, InterfaceRequest r, InterfaceCaller caller, CancellationToken ct)
+    {
+        if (requests.FileProblem(r, caller) is { } problem) return new(false, problem);
+        await WriteAsync(stream, new InterfaceResult(true), ct);
+        await using var content = reader.Raw(r.Size);
+        var result = await requests.UploadChatAsync(r, caller, content, ct);
+        // Hat der Server vorher abgebrochen, ist der Rest noch unterwegs. Ohne ihn wegzulesen käme die Antwort nie an.
+        await content.CopyToAsync(Stream.Null, ct);
+        return result;
+    }
+
+    /// <returns>false: Die Datei kam nicht vollständig, die Verbindung ist nicht mehr zu gebrauchen.</returns>
+    private async Task<bool> SendFileAsync(Stream stream, InterfaceRequest r, InterfaceCaller caller, CancellationToken ct)
+    {
+        var (answer, client) = await requests.DownloadChatAsync(r, caller, ct);
+        using (client)
+        using (answer)
+        {
+            if (answer?.Content.Headers.ContentLength is not { } size) { await WriteAsync(stream, new InterfaceFile(false, Error: "offline"), ct); return true; }
+            await WriteAsync(stream, new InterfaceFile(true, size), ct);
+            try { await using var content = await answer.Content.ReadAsStreamAsync(ct); await content.CopyToAsync(stream, ct); return true; }
+            catch (Exception ex) when (ex is HttpRequestException or IOException) { return false; }
         }
     }
 
@@ -266,6 +301,7 @@ internal sealed class LineReader(Stream stream, int max)
 {
     private readonly byte[] _buffer = new byte[max];
     private int _length;
+    private Stream Source => stream;
 
     public async Task<string?> ReadAsync(CancellationToken ct)
     {
@@ -284,5 +320,39 @@ internal sealed class LineReader(Stream stream, int max)
             if (read == 0) return null;
             _length += read;
         }
+    }
+
+    /// <summary>Die nächsten Bytes sind keine Zeilen, sondern der Inhalt einer Datei.</summary>
+    public Stream Raw(long size) => new RawStream(this, size);
+
+    private sealed class RawStream(LineReader reader, long left) : Stream
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> target, CancellationToken ct = default)
+        {
+            var count = (int)Math.Min(left, target.Length);
+            if (count == 0) return 0;
+            if (reader._length > 0)
+            {
+                count = Math.Min(count, reader._length);
+                reader._buffer.AsMemory(0, count).CopyTo(target);
+                reader._length -= count;
+                Buffer.BlockCopy(reader._buffer, count, reader._buffer, 0, reader._length);
+            }
+            else if ((count = await reader.Source.ReadAsync(target[..count], ct)) == 0) throw new EndOfStreamException();
+            left -= count;
+            return count;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) => ReadAsync(buffer.AsMemory(offset, count), ct).AsTask();
+        public override int Read(byte[] buffer, int offset, int count) => ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

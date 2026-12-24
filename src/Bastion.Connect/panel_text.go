@@ -9,6 +9,12 @@ import (
 // Texte des Agent-Fensters. Es steht bei Kunden, deshalb „Sie“.
 
 var english = map[string]string{
+	"schreibt gerade …": "is typing …", "schreiben gerade …": "are typing …", "Bild": "Image", "Bild wird geladen …": "Loading image …", "Speichern": "Save", "wird gespeichert …": "saving …", "Schließen": "Close",
+	"Gespeichert unter Downloads:": "Saved to Downloads:", "Die Datei ließ sich nicht speichern.": "The file could not be saved.", "Die Datei ließ sich nicht lesen.": "The file could not be read.",
+	"Ordner lassen sich nicht schicken. Packen Sie sie vorher in eine ZIP-Datei.": "Folders cannot be sent. Please put them into a ZIP file first.", "Die Datei ist leer.": "The file is empty.",
+	"Eine Datei darf höchstens %d MB groß sein.": "A file can be up to %d MB.", "Mehr Dateien auf einmal gehen nicht.": "That is as many files as you can send at once.",
+	"Die Datei hat sich geändert. Hängen Sie sie bitte noch einmal an.": "The file has changed. Please attach it again.", "Der Server nimmt eine Datei dieser Größe nicht an.": "The server does not accept a file of this size.",
+	"Zum Auswählen fehlt ein Programm. Kopieren Sie die Datei und fügen Sie sie hier mit Strg+V ein.": "No file chooser is installed. Copy the file and paste it here with Ctrl+V.",
 	"Ihr Gerät": "Your device", "Hardware": "Hardware", "Software": "Software", "Tools": "Tools", "Windows Updates": "Windows Updates", "macOS-Updates": "macOS updates", "Fernwartung": "Remote support", "VPN": "VPN",
 	"Hell": "Light", "Dunkel": "Dark", "Verbunden": "Connected", "Getrennt": "Disconnected",
 	"System": "System", "Netzwerk": "Network", "Agent": "Agent", "Computername": "Computer name", "Betriebssystem": "Operating system", "Angemeldet als": "Signed in as", "Hersteller": "Manufacturer",

@@ -61,7 +61,7 @@
             err.hidden = true;
             try {
                 const res = await BastionWebAuthn.login('?handler=PasskeyOptions', '?handler=Passkey', @Json.Serialize(Model.ReturnUrl));
-                if (res.ok) location.href = res.redirect;
+                if (res.ok) location.replace(res.redirect);
                 else { err.textContent = res.error; err.hidden = false; }
             } catch (e) {
                 err.textContent = BastionWebAuthn.message(e);

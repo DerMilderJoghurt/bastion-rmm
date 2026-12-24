@@ -1,0 +1,51 @@
+@model Bastion.Server.Notices.NoticeDialog
+@* Dialog „Nachricht an Benutzer“ für ein Gerät oder alle Geräte eines Kunden, siehe wwwroot/js/notice.js *@
+<dialog class="modal wide notice-dialog" id="message-dialog" aria-labelledby="message-title" data-notice="@(Model.Customer ? "customer" : "device")" data-id="@Model.Id">
+    <form class="modal-body" data-notice-form>
+        @Html.AntiForgeryToken()
+        <div class="modal-head">
+            <h2 id="message-title">@(Model.Customer ? "Nachricht an alle Geräte" : "Nachricht an Benutzer")</h2>
+            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </div>
+        <nav class="tabs notice-tabs" role="tablist">
+            <a href="#" role="tab" data-notice-tab="write" class="active">Neue Nachricht</a>
+            <a href="#" role="tab" data-notice-tab="sent">Gesendet <span class="count-badge" data-notice-count hidden></span></a>
+        </nav>
+        <div class="notice-write" data-notice-page="write">
+            @if (Model.Customer)
+            {
+                <p class="muted">Erscheint bei allen angemeldeten Benutzern. Gerade online: @Model.Online von @Model.Total Geräten. Geräte, die offline sind, bekommen die Nachricht nicht.</p>
+                <div class="form-row">
+                    <label class="field">Standort <select name="site" class="select"><option value="">Alle Standorte</option>@foreach (var s in Model.Sites) { <option value="@s.Id">@s.Name</option> }</select></label>
+                    <label class="field">Geräteklasse <select name="target" class="select"><option value="">Alle Geräte</option><option value="Workstation">Nur Workstations</option><option value="Server">Nur Server</option></select></label>
+                </div>
+            }
+            else
+            {
+                <fieldset class="checks" data-notice-people><legend>Empfänger</legend><p class="muted fine">Frage das Gerät …</p></fieldset>
+            }
+            <label class="field">Titel <input name="title" maxlength="100" value="Nachricht vom IT-Support" /></label>
+            <label class="field">Nachricht <textarea name="text" rows="5" maxlength="1000" required></textarea></label>
+            <label class="field">Automatisch schließen nach
+                <select name="timeout" class="select" data-duration="seconds" data-min="10" data-max="@Bastion.Shared.Contracts.NoticeLimits.Timeout">
+                    <option value="0">Nie (bis OK geklickt wird)</option>
+                    <option value="60">1 Minute</option>
+                    <option value="300">5 Minuten</option>
+                    <option value="3600">1 Stunde</option>
+                </select>
+            </label>
+            <div>
+                <label class="check"><input type="checkbox" name="reply" checked /> Antworten erlauben</label>
+                <p class="muted fine" data-notice-reply>@(Model.Customer ? "Jede Antwort wird ein eigener Chat mit diesem Benutzer. Wo der Chat ausgeschaltet ist, fehlt der Knopf „Antworten“." : "Die Antwort erscheint als Chat mit diesem Benutzer.")</p>
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
+                <button type="submit" class="button" disabled="@(Model.Online == 0)">Senden</button>
+            </div>
+        </div>
+        <div data-notice-page="sent" hidden>
+            <div class="notice-list" data-notice-list></div>
+        </div>
+    </form>
+</dialog>
+<script src="~/js/notice.js" asp-append-version="true"></script>

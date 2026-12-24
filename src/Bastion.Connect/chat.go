@@ -22,6 +22,7 @@ type chatBubble struct {
 	Author string    `json:"author"`
 	Text   string    `json:"text"`
 	At     time.Time `json:"at"`
+	File   *chatFile `json:"file"`
 }
 
 type chatView struct {
@@ -30,8 +31,11 @@ type chatView struct {
 	Online   bool         `json:"online"`
 	Loading  bool         `json:"loading"`
 	Read     int64        `json:"read"`
-	Front    bool         `json:"front"` // Der Benutzer will antworten, das Fenster soll nach vorn
+	Front    bool         `json:"front"`  // Der Benutzer will antworten, das Fenster soll nach vorn
+	Typing   []string     `json:"typing"` // wer auf der anderen Seite gerade schreibt
+	FileMB   int          `json:"fileMb"` // größte erlaubte Datei, 0 = keine
 	Messages []chatBubble `json:"messages"`
+	Draft    *chatBubble  `json:"draft"` // Darauf will der Benutzer antworten. In der Unterhaltung steht es erst mit seiner Antwort.
 }
 
 const (
@@ -49,7 +53,97 @@ type chatPane struct {
 	tried   string
 	lines   map[int64][]string
 	width   float64
-	missing string // Grund, warum es hier keinen Chat gibt
+	told    time.Time // zuletzt gemeldet, dass hier jemand schreibt
+
+	attached []*attachment
+	pictures map[string]*chatPicture
+	clock    int
+	loading  map[string]bool   // Dateien, die gerade gespeichert werden
+	saved    map[string]string // und wo sie liegen
+}
+
+func (p *Panel) chatFoot() float64 {
+	if len(p.chat.attached) > 0 && p.chat.view != nil && p.chat.view.CanWrite {
+		return chatFoot + attachRow
+	}
+	return chatFoot
+}
+
+// followChat wartet beim Agent auf Neues, damit eine Nachricht sofort dasteht. Dazu gehört auch der Klick auf „Antworten“ in der
+// Meldung. Ein älterer Agent kennt die Frage nicht, dann bleibt es beim regelmäßigen Nachsehen.
+func (p *Panel) followChat() {
+	c, how, stamp := &agentClient{dial: p.client.dial, patience: 45 * time.Second}, "", ""
+	if p.mode == "" {
+		how = "panel"
+	}
+	for {
+		var w struct {
+			Stamp string `json:"stamp"`
+			Open  bool   `json:"open"`
+		}
+		if err := c.send("chatwait", stamp, how, &w); err != nil || w.Stamp == "" {
+			time.Sleep(map[bool]time.Duration{true: 3 * time.Second, false: 30 * time.Second}[err != nil])
+			continue
+		}
+		if w.Open {
+			p.answerNotice()
+		}
+		if w.Stamp != stamp {
+			stamp = w.Stamp
+			p.refresh() // dazu gehören auch der Chat selbst und die Zahl der ungelesenen Nachrichten
+		}
+	}
+}
+
+// answerNotice zeigt das Fenster mit dem Chat. Beim Start weiß es vielleicht noch nicht, dass der Agent es anbietet.
+func (p *Panel) answerNotice() {
+	p.host.post(func() { p.wish = "chat" })
+	p.refresh()
+	for range 40 {
+		done := make(chan bool, 1)
+		p.host.post(func() {
+			if p.wish != "" && slices.Contains(p.sections(), p.wish) {
+				if shown, _ := p.host.active(); shown && p.section != p.wish {
+					p.open(p.wish)
+				}
+				p.host.raise()
+				if shown, _ := p.host.active(); shown {
+					p.wish = ""
+				}
+			}
+			done <- p.wish == ""
+		})
+		select {
+		case ok := <-done:
+			if ok {
+				return
+			}
+		case <-time.After(5 * time.Second):
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	p.host.post(func() { p.wish = "" })
+}
+
+// firstSection ist der Bereich, mit dem sich das Fenster zeigt. Ist ein VPN offen, geht es wohl darum.
+func (p *Panel) firstSection() string {
+	switch {
+	case p.wish != "":
+		return p.wish
+	case len(p.vpns) > 0:
+		return "vpn"
+	}
+	return p.section
+}
+
+// tellTyping meldet dem Gegenüber, dass hier jemand schreibt. Nur das, nie den Text.
+func (p *Panel) tellTyping() {
+	c := &p.chat
+	if c.view == nil || !c.view.CanWrite || strings.TrimSpace(p.search["chat"]) == "" || time.Since(c.told) < 3*time.Second {
+		return
+	}
+	c.told = time.Now()
+	go func() { _ = p.client.act("chattyping", "") }()
 }
 
 func (p *Panel) loadChat(active bool) {
@@ -91,6 +185,7 @@ func (p *Panel) showChat(v chatView, active bool) {
 	}
 	first := c.view == nil
 	v.Messages = nil
+	delete(c.lines, math.MaxInt64) // der Entwurf kann ein anderer sein
 	c.view = &v
 	if first && v.CanWrite {
 		p.typing = p.section == "chat"
@@ -121,7 +216,11 @@ func newID() string {
 func (p *Panel) sendChat() {
 	c := &p.chat
 	text := strings.TrimSpace(p.search["chat"])
-	if text == "" || c.sending || c.view == nil || !c.view.CanWrite {
+	if text == "" && len(c.attached) == 0 || c.sending || c.view == nil || !c.view.CanWrite {
+		return
+	}
+	if text == "" {
+		p.sendFiles()
 		return
 	}
 	if c.tried != text {
@@ -141,11 +240,12 @@ func (p *Panel) sendChat() {
 			case !r.OK:
 				p.say(p.actionError(fmt.Errorf("%s", r.Error)))
 			default:
-				c.tried, c.away = "", false
+				c.tried, c.away, c.told = "", false, time.Time{}
 				if strings.TrimSpace(p.search["chat"]) == text {
 					p.search["chat"] = ""
 					delete(p.inputs, "chat")
 				}
+				p.sendFiles()
 			}
 			p.host.invalidate()
 		})
@@ -162,6 +262,9 @@ func (p *Panel) partner() (name, provider string) {
 		return "", ""
 	}
 	provider = p.chat.view.Provider
+	if d := p.chat.view.Draft; d != nil && d.Author != "" {
+		return d.Author, provider
+	}
 	for _, m := range slices.Backward(p.chat.list) {
 		if !m.Mine && !m.Auto && m.Author != "" {
 			return m.Author, provider
@@ -200,7 +303,7 @@ func (p *Panel) chatFrame(top float64) {
 	}
 	p.c.box(p.look.line, panelBar, top+chatPartner-1, p.width-panelBar, 1, 0)
 
-	y := p.height - chatFoot
+	y := p.height - p.chatFoot()
 	p.c.glyph("shield", x, y+6, 16, p.look.muted)
 	p.c.text(x+24, y+18.5, p.c.cut(p.t("Wir fragen hier nie nach Ihrem Kennwort. Schreiben Sie es bitte auch nicht von sich aus."), false, 12, w-24), false, 12, p.look.muted)
 	p.c.box(p.look.line, panelBar, y+32, p.width-panelBar, 1, 0)
@@ -211,11 +314,22 @@ func (p *Panel) chatFrame(top float64) {
 		}
 		return
 	}
+	if len(c.attached) > 0 {
+		p.attachments(x, y, w)
+		y += attachRow
+	}
 	label := p.t("Senden")
 	button := p.c.width(label, true, 13) + 56
+	if c.view.FileMB > 0 {
+		if !c.sending && p.click("chat-attach", x, y, 40, 44, func() { p.host.pickFiles(p.attachPaths) }) {
+			p.c.box(p.look.hover, x, y, 40, 44, 8)
+		}
+		p.c.glyph("clip", x+10, y+12, 20, p.look.muted)
+		x, w = x+48, w-48
+	}
 	p.textField("Nachricht schreiben …", "", x, y, w-button-10, 44)
 	bx, col, ink := x+w-button, p.look.brand, p.look.onBrand
-	if ready := strings.TrimSpace(p.search["chat"]) != "" && !c.sending; !ready {
+	if ready := (strings.TrimSpace(p.search["chat"]) != "" || len(c.attached) > 0) && !c.sending; !ready {
 		col, ink = mix(p.look.app, p.look.brand, .35), mix(p.look.app, p.look.onBrand, .75)
 		if contrast(ink, col) < 3 {
 			ink = p.look.muted
@@ -264,7 +378,21 @@ func (p *Panel) chatBody(x, y, w float64) float64 {
 			y += 18
 		}
 	}
-	if len(c.list) == 0 {
+	typing := func() {
+		if c.view == nil || len(c.view.Typing) == 0 {
+			return
+		}
+		text := strings.Join(c.view.Typing, ", ") + " " + p.t(map[bool]string{true: "schreibt gerade …", false: "schreiben gerade …"}[len(c.view.Typing) == 1])
+		p.c.text(x, y+13, p.c.cut(text, false, 12.5, w), false, 12.5, p.look.brandText)
+		y += 34
+	}
+	list := c.list
+	if c.view != nil && c.view.Draft != nil {
+		draft := *c.view.Draft
+		draft.ID = math.MaxInt64
+		list = append(slices.Clip(list), draft)
+	}
+	if len(list) == 0 {
 		switch {
 		case c.view == nil || c.view.Loading:
 			center(p.t("Daten werden geladen …"))
@@ -273,13 +401,15 @@ func (p *Panel) chatBody(x, y, w float64) float64 {
 		default:
 			center(p.t("Hier erreichen Sie Ihre IT-Betreuung. Schreiben Sie einfach, worum es geht."))
 		}
+		y += 16
+		typing()
 		return y
 	}
 	const line, pad = 20.0, 13.0
 	clip := p.c.img.Bounds()
 	low, high := float64(clip.Min.Y)/p.scale, float64(clip.Max.Y)/p.scale
 	day := ""
-	for _, m := range c.list {
+	for _, m := range list {
 		if d := p.day(m.At); d != day {
 			day = d
 			center(d)
@@ -290,8 +420,14 @@ func (p *Panel) chatBody(x, y, w float64) float64 {
 			y += 10
 			continue
 		}
-		lines := p.bubbleLines(m, w*.76-2*pad)
-		height := line*float64(len(lines)) + 18
+		var lines []string
+		height := 0.0
+		if m.File != nil {
+			height = p.fileHeight(*m.File)
+		} else {
+			lines = p.bubbleLines(m, w*.76-2*pad)
+			height = line*float64(len(lines)) + 18
+		}
 		if y+height+24 >= low && y <= high { // nur, was zu sehen ist
 			width := 0.0
 			for _, l := range lines {
@@ -313,17 +449,25 @@ func (p *Panel) chatBody(x, y, w float64) float64 {
 			} else if m.Author != "" {
 				note += " · " + m.Author
 			}
-			if p.click(fmt.Sprintf("chat-%d", m.ID), left, y, width, height, func() { p.copy(m.Text) }) {
-				back = mix(back, p.look.ink, .06)
-			}
-			p.c.box(back, left, y, width, height, 12)
-			if m.Mine { // die Ecke zum Schreibenden hin
-				p.c.box(back, left+width-12, y+height-12, 12, 12, 3)
+			if m.File != nil {
+				room := min(w*.76, pictureWidth)
+				if left = x; m.Mine {
+					left = x + w - room
+				}
+				p.fileBubble(m, left, y, room, height, back)
 			} else {
-				p.c.box(back, left, y+height-12, 12, 12, 3)
-			}
-			for i, l := range lines {
-				p.c.text(left+pad, y+23+line*float64(i), l, false, 13.5, p.look.ink)
+				if p.click(fmt.Sprintf("chat-%d", m.ID), left, y, width, height, func() { p.copy(m.Text) }) {
+					back = mix(back, p.look.ink, .06)
+				}
+				p.c.box(back, left, y, width, height, 12)
+				if m.Mine { // die Ecke zum Schreibenden hin
+					p.c.box(back, left+width-12, y+height-12, 12, 12, 3)
+				} else {
+					p.c.box(back, left, y+height-12, 12, 12, 3)
+				}
+				for i, l := range lines {
+					p.c.text(left+pad, y+23+line*float64(i), l, false, 13.5, p.look.ink)
+				}
 			}
 			if m.Mine {
 				left = x + w - p.c.width(note, false, 11)
@@ -332,6 +476,7 @@ func (p *Panel) chatBody(x, y, w float64) float64 {
 		}
 		y += height + 34
 	}
+	typing()
 	return y - 16
 }
 
@@ -456,9 +601,10 @@ func (n *chatToast) act(w *Window, button int) {
 		return
 	}
 	go func() {
-		// Ist schon ein Fenster mit dem Chat offen, holt der Agent es nach vorn.
-		if button == 0 && n.client.act("chatopen", "") != nil {
-			_ = startChatWindow()
+		// Der Agent öffnet das Fenster aus dem Tray im Bereich „Chat“. Läuft es gerade nicht, startet es hier und erfährt dann vom
+		// Wunsch. Ist es für dieses Gerät ausgeschaltet, gibt es nur den Chat als eigenes Fenster.
+		if button == 0 {
+			openChat(n.client, "chatopen", "")
 		}
 		_ = n.client.act("chatlater", fmt.Sprint(id))
 		w.surface.wake()
@@ -467,6 +613,16 @@ func (n *chatToast) act(w *Window, button int) {
 		default:
 		}
 	}()
+}
+
+// openChat holt das Fenster mit dem Chat nach vorn oder startet es.
+func openChat(client *agentClient, op, id string) {
+	allowForeground()
+	if err := client.act(op, id); err != nil && err.Error() == "panel" {
+		_ = startPanel()
+	} else if err != nil && err.Error() == "closed" {
+		_ = startChatWindow()
+	}
 }
 
 // runChatNotice zeigt die Meldung, bis der Benutzer sie beantwortet oder es nichts mehr zu melden gibt.
@@ -478,7 +634,7 @@ func runChatNotice(lock bool) int {
 		op = "chatlock"
 	}
 	for tries := 0; ; tries++ { // der Text kommt erst vom Server
-		if n.client.call(op, "", &n.state) != nil || tries > 60 {
+		if n.client.call(op, "", &n.state) != nil || tries > 200 {
 			return 1
 		}
 		if n.state.Quit {
@@ -487,7 +643,7 @@ func runChatNotice(lock bool) int {
 		if lock || n.state.ID > 0 {
 			break
 		}
-		time.Sleep(500 * time.Millisecond)
+		time.Sleep(150 * time.Millisecond)
 	}
 	showNotice(n, func(w *Window) {
 		for {

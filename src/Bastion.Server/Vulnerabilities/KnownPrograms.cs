@@ -157,6 +157,22 @@ public static partial class KnownPrograms
         return new Result(list, version, false);
     }
 
+    // ---- Beiwerk eines Programms ----
+    [GeneratedRegex(@"[\\/](?:(?:Edge|Google|Brave|Chrome|Chromium|Opera|Vivaldi|Yandex|Mozilla|Firefox)[ _-]?(?:Auto)?Updat(?:e|er)|(?:Google|BraveSoftware|Yandex|Vivaldi|CocCoc|AVAST Software|AVG)[\\/](?:Browser[\\/])?Update|Omaha)[\\/]", RegexOptions.IgnoreCase)] private static partial Regex UpdaterFolders();
+    [GeneratedRegex(@"[\\/](?:\w*(?:Auto)?Updater?(?:Broker|Core|OnDemand|ComRegisterShell(?:64|ARM64)?|Service|Helper)?|\w*UpdateComRegisterShell\w*|\w*EdgeComRegisterShell\w*|psmachine\w*|psuser\w*|\w*CrashHandler(?:64|ARM64)?)\.exe$", RegexOptions.IgnoreCase)] private static partial Regex UpdaterFiles();
+    [GeneratedRegex(@"helper|proxy|service|crash|report|elevat|notif|updat|unins|launcher|broker|exporter|[\\/](?:chrome_pwa\w*|setup|install\w*)\.exe$", RegexOptions.IgnoreCase)] private static partial Regex HelperFiles();
+
+    /// <summary>Chromium-Browser zählen seit Jahren dreistellig, ihr Updater „Omaha“ aber 1.3.x. Der trägt trotzdem den Namen des Browsers.</summary>
+    private static readonly HashSet<string> Chromium = ["edge_chromium", "chrome", "brave"];
+
+    /// <summary>Updater mit eigener Versionszählung, der sich nur so nennt wie das Programm, das er aktualisiert.</summary>
+    internal static bool IsUpdater(string? path, Result known)
+        => path is not null && (UpdaterFolders().IsMatch(path) || UpdaterFiles().IsMatch(path))
+            || known.Candidates.Any(c => Chromium.Contains(c.Product)) && int.TryParse(known.Version.Split('.')[0], out var major) && major < 20;
+
+    /// <summary>Hilfsprogramm neben dem eigentlichen, z. B. notification_helper.exe neben msedgewebview2.exe.</summary>
+    internal static bool IsHelper(string path) => HelperFiles().IsMatch(path[(path.LastIndexOfAny(['\\', '/']) + 1)..] is { Length: > 0 } file ? "/" + file : path);
+
     private static readonly string[] Forms = ["inc", "gmbh", "ltd", "llc", "corp", "corporation", "software", "the", "project", "team", "technologies", "company", "limited", "foundation", "ag", "kg", "co"];
 
     /// <summary>Passt der Hersteller aus der Liste zum Herausgeber am Gerät?</summary>

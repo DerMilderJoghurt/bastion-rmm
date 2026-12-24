@@ -19,7 +19,7 @@
     <div class="card-head"><h2>Rollen</h2><span class="remote-spacer"></span>
         @if (Model.CanManage) { <button type="button" class="button small" data-role-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Rolle</button> }</div>
     <div class="table-scroll">
-        <table class="devices role-table">
+        <table class="devices role-table" data-cols="roles">
             <thead><tr><th>Name</th><th>Typ</th><th>Beschreibung</th><th class="num">Benutzer</th><th class="num">Aktionen</th></tr></thead>
             <tbody>
             @foreach (var r in Model.Roles)
@@ -46,7 +46,7 @@
     @Html.AntiForgeryToken()
     <div class="table-scroll">
         @* Kein Filter in den Spalten: eine Tafel aus Rechten und Rollen, die Bereiche klappen selbst auf. *@
-        <table class="devices" data-filter="off">
+        <table class="devices" data-cols="off" data-filter="off">
             <thead><tr>
                 <th class="matrix-area">Bereich</th>
                 @foreach (var r in Model.Roles)
@@ -63,7 +63,7 @@
             {
                 <tbody data-area="@index">
                     <tr class="matrix-head">
-                        <td><button type="button" class="matrix-toggle" aria-expanded="false">@Html.Raw(Ico("M9 6l6 6-6 6")) @area.Key <span class="muted">(@area.Count())</span></button></td>
+                        <td><button type="button" class="matrix-toggle" data-row-toggle aria-expanded="false">@Html.Raw(Ico("M9 6l6 6-6 6")) @area.Key <span class="muted">(@area.Count())</span></button></td>
                         @foreach (var r in Model.Roles) { <td><input type="checkbox" data-all aria-label="@area.Key für @r.Name" disabled="@(r.System || !Model.CanManage)" /></td> }
                     </tr>
                     @foreach (var p in area)

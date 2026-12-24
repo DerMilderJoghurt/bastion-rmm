@@ -31,6 +31,8 @@ type panelHost interface {
 	pasteText(func(string)) // Inhalt der Zwischenablage, auf dem Fensterthread
 	launch(tool string) error
 	reveal(path string) error // im Dateimanager zeigen
+	pickFiles(func(paths []string))
+	pasteFiles(func(paths []string, picture []byte)) // Dateien oder ein Bild (PNG) aus der Zwischenablage
 	saveLook(english, light bool)
 	active() (shown, front bool) // zu sehen und im Vordergrund
 	raise()                      // nach vorn holen
@@ -123,7 +125,10 @@ type Panel struct {
 	files            fileSearch
 	chat             chatPane
 	chatGate         sync.Mutex // eine Abfrage nach der anderen
-	mode             string     // „chat“: nur der Chat in einem eigenen Fenster
+	viewer           *pictureView
+	wish             string        // Bereich, mit dem sich das Fenster als Nächstes zeigen soll
+	downloads        func() string // Ordner für Dateien aus dem Chat
+	mode             string        // „chat“: nur der Chat in einem eigenen Fenster
 	places           func() (roots []string, skip func(path string) bool)
 	history          string // Filter im Verlauf: "", ok, failed
 	confirm          bool
@@ -149,7 +154,7 @@ type Panel struct {
 }
 
 func newPanel(host panelHost, client *agentClient) *Panel {
-	return &Panel{places: searchRoots, mac: runtime.GOOS == "darwin", linux: runtime.GOOS == "linux", tools: platformTools(), host: host, client: client, section: "device", search: map[string]string{}, inputs: map[string]*textInput{}, order: savedOrder(), scroll: map[string]float64{}, look: look(false, "")}
+	return &Panel{places: searchRoots, downloads: downloadFolder, mac: runtime.GOOS == "darwin", linux: runtime.GOOS == "linux", tools: platformTools(), host: host, client: client, section: "device", search: map[string]string{}, inputs: map[string]*textInput{}, order: savedOrder(), scroll: map[string]float64{}, look: look(false, "")}
 }
 
 // ---- Bedienung ----
@@ -228,6 +233,9 @@ func (p *Panel) released(x, y int) {
 }
 
 func (p *Panel) wheel(lines float64) {
+	if p.viewer != nil {
+		return
+	}
 	p.menu = nil
 	p.scroll[p.section] -= lines * 20
 	p.scrolled()
@@ -510,7 +518,7 @@ func (p *Panel) render(width, height int, scale float64) *image.RGBA {
 	p.view = p.height - top
 	if p.section == "chat" && p.state != nil && slices.Contains(sections, "chat") {
 		top += chatPartner
-		p.view = max(40, p.height-top-chatFoot)
+		p.view = max(40, p.height-top-p.chatFoot())
 	}
 	clip := p.area(panelBar, top, p.width-panelBar, p.view).Intersect(p.image.Rect)
 	p.c = &canvas{sub(p.image, clip), scale}
@@ -551,6 +559,9 @@ func (p *Panel) render(width, height int, scale float64) *image.RGBA {
 		p.c.text(x+18, p.height-34.4, text, true, 13, p.look.app)
 	}
 	p.drawMenu()
+	if p.viewer != nil {
+		p.drawViewer()
+	}
 	return p.image
 }
 

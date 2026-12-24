@@ -116,6 +116,9 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy(RateLimits.Download, ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
+    o.AddPolicy(RateLimits.Install, ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
 });
 
 builder.Services.AddSignalR(o =>
@@ -136,9 +139,15 @@ builder.Services.AddSingleton<BitLockerKeys>();
 builder.Services.AddSingleton<BitLockerControl>();
 builder.Services.AddSingleton<InterfaceSettings>();
 builder.Services.AddSingleton<Bastion.Server.Chat.ChatRules>();
+builder.Services.AddSingleton<Bastion.Server.Chat.ChatStore>();
+builder.Services.AddSingleton<Bastion.Server.Chat.ChatLive>();
 builder.Services.AddSingleton<Bastion.Server.Chat.ChatService>();
+builder.Services.AddSingleton<Bastion.Server.Notices.NoticeService>();
 builder.Services.AddSingleton<Bastion.Server.AdminPasswords.PasswordRules>();
 builder.Services.AddSingleton<Bastion.Server.AdminPasswords.PasswordVault>();
+builder.Services.AddSingleton<Bastion.Server.LocalGroups.GroupRules>();
+builder.Services.AddSingleton<Bastion.Server.LocalGroups.LocalGroupService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.LocalGroups.LocalGroupService>());
 builder.Services.AddSingleton<Bastion.Server.AdminPasswords.AdminPasswordService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.AdminPasswords.AdminPasswordService>());
 builder.Services.AddSingleton<Bastion.Server.Remote.RemoteRules>();
@@ -173,6 +182,8 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<OfficeVersions>())
 builder.Services.AddHttpClient(Bastion.Server.Vulnerabilities.VulnFeeds.HttpClientName, Bastion.Server.Vulnerabilities.VulnFeeds.Configure);
 builder.Services.AddSingleton<Bastion.Server.Vulnerabilities.VulnFeeds>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Vulnerabilities.VulnFeeds>());
+builder.Services.AddSingleton<Bastion.Server.Vulnerabilities.ScanPlans>();
+builder.Services.AddSingleton<Bastion.Server.Vulnerabilities.ScanFolders>();
 builder.Services.AddSingleton<Bastion.Server.Vulnerabilities.VulnScans>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Vulnerabilities.VulnScans>());
 builder.Services.AddSingleton<AgentSource>();
@@ -236,11 +247,14 @@ await using (var scope = app.Services.CreateAsyncScope())
     await app.Services.GetRequiredService<InventorySettings>().LoadAsync(db);
     await app.Services.GetRequiredService<PublicIpSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Vulnerabilities.VulnFeeds>().LoadAsync(db);
+    await app.Services.GetRequiredService<Bastion.Server.Vulnerabilities.ScanPlans>().LoadAsync(db);
+    await app.Services.GetRequiredService<Bastion.Server.Vulnerabilities.ScanFolders>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Vulnerabilities.VulnScans>().LoadAsync(db);
     await app.Services.GetRequiredService<LogRetention>().LoadAsync(db);
     await app.Services.GetRequiredService<InterfaceSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Chat.ChatRules>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.AdminPasswords.PasswordRules>().LoadAsync(db);
+    await app.Services.GetRequiredService<Bastion.Server.LocalGroups.GroupRules>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Remote.RemoteRules>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.RustDesk.RustDeskService>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.RustDesk.RustDeskVersions>().LoadAsync(db);
@@ -303,6 +317,8 @@ app.MapSearch();
 app.MapRecentDevices();
 app.MapDeviceViews();
 Bastion.Server.Chat.ChatEndpoints.MapChat(app);
+Bastion.Server.Chat.ChatEndpoints.MapChatFiles(app);
+Bastion.Server.Notices.NoticeEndpoints.MapNotices(app);
 RemotePrefs.Map(app);
 Bastion.Server.Infrastructure.InfraProfile.MapInfrastructure(app);
 Bastion.Server.Dashboard.CockpitLayout.Map(app);
@@ -320,6 +336,8 @@ app.MapPost("/logout", async (HttpContext ctx, AuditLog audit) =>
         await audit.WriteAsync("logout", ctx.User.Identity.Name ?? "");
     await ctx.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
     await ctx.SignOutAsync(UserService.TwoFactorScheme);
+    // „Zurück“ soll keine alten Seiten aus dem Speicher des Browsers zeigen.
+    ctx.Response.Headers["Clear-Site-Data"] = "\"cache\"";
     return Results.Redirect("/login");
 });
 

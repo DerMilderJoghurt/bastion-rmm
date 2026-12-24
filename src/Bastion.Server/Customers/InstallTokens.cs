@@ -4,13 +4,27 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Customers;
 
-/// <summary>Zeitlich begrenzte Installations-Tokens pro Standort (Dialog „Agent installieren“).</summary>
+/// <summary>Zeitlich begrenzte Installations-Tokens pro Standort (Dialog „Agent installieren“ oder Seite „Installations-Tokens“).</summary>
 public sealed class InstallTokens(BastionDbContext db, TimeProvider time)
 {
     /// <summary>Präfix, damit sich die Tokens von den dauerhaften Standort-Tokens (bst_) unterscheiden.</summary>
     public const string Prefix = "bit_";
     public const int MaxDays = 365;
     public static readonly string[] OsKeys = ["windows", "linux", "macos"];
+
+    /// <summary>Token ohne festes System (ab 0.70.1). Seine Skript-Adressen nennen das System: /install/{token}.linux.sh</summary>
+    public const string AnyOs = "any";
+    public const int MaxNote = 500;
+
+    public static string OsName(string os) => os switch { "windows" => "Windows", "macos" => "macOS", AnyOs => "Alle", _ => "Linux" };
+
+    /// <summary>Text für den Activity Feed.</summary>
+    public static string Describe(string os, int days, int uses)
+        => OsName(os) + (days == 0 ? ", unbegrenzt gültig" : $", gültig {days} {(days == 1 ? "Tag" : "Tage")}") + (uses > 0 ? $", höchstens {uses} {(uses == 1 ? "Gerät" : "Geräte")}" : "");
+
+    /// <summary>System, für das eine Skript-Adresse gilt, oder null. asked = Angabe in der Adresse, fehlt sie, zählt das System des Tokens.</summary>
+    public static string? SystemFor(string tokenOs, string? asked)
+        => tokenOs == AnyOs ? OsKeys.Contains(asked) ? asked : null : asked is null ? tokenOs : null;
 
     /// <summary>Ablauf für „0 Tage“ = unbegrenzt gültig (bis zum Widerruf).</summary>
     public static readonly DateTimeOffset Unlimited = new(9999, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -19,7 +33,7 @@ public sealed class InstallTokens(BastionDbContext db, TimeProvider time)
     /// <summary>Legt ein Token an und gibt den Klartext zurück (wird nicht gespeichert).</summary>
     public const int MaxUses = 100_000;
 
-    public async Task<(string Token, InstallTokenEntity Entity)> CreateAsync(Guid siteId, string os, int days, string user, CancellationToken ct, int? maxUses = null)
+    public async Task<(string Token, InstallTokenEntity Entity)> CreateAsync(Guid siteId, string os, int days, string user, CancellationToken ct, int? maxUses = null, string? note = null)
     {
         var now = time.GetUtcNow();
         // Aufräumen: seit 30 Tagen abgelaufene Tokens braucht niemand mehr.
@@ -36,6 +50,7 @@ public sealed class InstallTokens(BastionDbContext db, TimeProvider time)
             CreatedBy = user.Length > 64 ? user[..64] : user,
             TokenPrefix = token[..(Prefix.Length + 8)],
             MaxEnrollments = maxUses is > 0 ? Math.Min(maxUses.Value, MaxUses) : null,
+            Note = note?.Trim() is { } n ? n.Length > MaxNote ? n[..MaxNote] : n : "",
         };
         db.InstallTokens.Add(entity);
         await db.SaveChangesAsync(ct);
@@ -50,6 +65,14 @@ public sealed class InstallTokens(BastionDbContext db, TimeProvider time)
         var now = time.GetUtcNow();
         return await db.InstallTokens.FirstOrDefaultAsync(t => t.TokenHash == hash && t.RevokedUtc == null && t.ExpiresUtc > now
             && (t.MaxEnrollments == null || t.Enrollments < t.MaxEnrollments), ct);
+    }
+
+    /// <summary>Auch abgelaufene, widerrufene und aufgebrauchte Tokens, siehe <see cref="Status"/>.</summary>
+    public async Task<InstallTokenEntity?> FindAsync(string? token, CancellationToken ct)
+    {
+        if (!IsWellFormed(token)) return null;
+        var hash = SecretHasher.Hash(token!);
+        return await db.InstallTokens.AsNoTracking().FirstOrDefaultAsync(t => t.TokenHash == hash, ct);
     }
 
     /// <summary>Status für die Anzeige: active, expired, exhausted, revoked.</summary>

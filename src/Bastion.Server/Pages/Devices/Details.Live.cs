@@ -449,29 +449,44 @@ public sealed partial class DetailsModel
         return await TabAsync(agent, AgentActions.Updates, ct);
     }
 
-    public async Task<IActionResult> OnPostUpdatesAsync(Guid id, string? op, string? ids, int count, string? extra, string? name, CancellationToken ct)
+    public async Task<IActionResult> OnPostUpdatesAsync(Guid id, string? op, string? ids, int count, string? extra, string? name, string? quit, CancellationToken ct)
     {
         if (op is not ("scan" or "install" or "extra")) return BadRequest();
+        if (quit is not (null or "" or "ask" or "force") || (ids ?? "").Length > 20_000) return BadRequest();
+        // Mehrere Einträge (ab Agent 0.75.0) stehen in ids, ein einzelner in extra.
+        var extras = op != "extra" ? [] : (string.IsNullOrEmpty(ids) ? extra ?? "" : ids).Split(',', StringSplitOptions.RemoveEmptyEntries);
+        var takeover = extras.Any(e => e.StartsWith("takeover:", StringComparison.Ordinal));
         // Auch die Suche nach BIOS und Treibern startet Programme des Herstellers, deshalb dasselbe Recht wie zum Installieren.
         var (agent, denied) = await AuthorizeAsync(id, op == "scan" ? Permissions.UpdatesView
             // Die Übernahme installiert ein Paket, wie der Dialog „Software installieren“.
-            : op == "extra" && extra?.StartsWith("takeover:", StringComparison.Ordinal) == true ? Permissions.SoftwareInstall : Permissions.UpdatesInstall, track: false, ct);
+            : takeover ? Permissions.SoftwareInstall : Permissions.UpdatesInstall, track: false, ct);
         if (agent is null) return denied!;
         if (op == "extra")
         {
-            if (string.IsNullOrEmpty(extra) || extra.Length > 200) return BadRequest();
-            var run = await actions.RunAsync(agent.Id, AgentActions.UpdateAction, new Dictionary<string, string> { ["op"] = op, ["id"] = extra }, CurrentUser, ct);
-            await audit.WriteAsync("updates.extra", agent, $"{Short(name)} ({Short(extra)})", ct, run.Failure(), run.JobId());
+            if (extras.Length is 0 or > 100 || extras.Any(e => e.Length > 200)) return BadRequest();
+            // Gemischte Auswahl: Für die übrigen Einträge gilt das Recht auf Updates zusätzlich.
+            if (takeover && !extras.All(e => e.StartsWith("takeover:", StringComparison.Ordinal)))
+            {
+                var (_, no) = await AuthorizeAsync(id, Permissions.UpdatesInstall, track: false, ct);
+                if (no is not null) return no;
+            }
+            if ((extras.Length > 1 || !string.IsNullOrEmpty(quit)) && !AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.UpdateBatchMinVersion))
+                return new JsonResult(new { ok = false, message = $"Dafür braucht das Gerät mindestens Agent {AgentFeatures.UpdateBatchMinVersion}, installiert ist {agent.AgentVersion}." });
+            var run = await actions.RunAsync(agent.Id, AgentActions.UpdateAction, extras.Length == 1
+                ? new Dictionary<string, string> { ["op"] = op, ["id"] = extras[0], ["quit"] = quit ?? "" }
+                : new Dictionary<string, string> { ["op"] = op, ["ids"] = string.Join(',', extras), ["quit"] = quit ?? "" }, CurrentUser, ct);
+            await audit.WriteAsync("updates.extra", agent, (extras.Length == 1 ? $"{Short(name)} ({Short(extras[0])})" : $"{extras.Length} Programme: {Short(name)}") + QuitText(quit), ct, run.Failure(), run.JobId());
             return Json(run, null);
         }
-        if ((ids ?? "").Length > 20_000) return BadRequest();
         // Agent 0.67.0 lehnt Office ab, wenn sonst nichts offen ist, und sagt dann nur „keine Updates verfügbar“.
         if (op == "install" && ids == Updates.OfficeVersions.UpdateId && !AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.UpdateFailuresMinVersion))
             return new JsonResult(new { ok = false, message = $"Dafür braucht das Gerät mindestens Agent {AgentFeatures.UpdateFailuresMinVersion}, installiert ist {agent.AgentVersion}." });
-        var result = await actions.RunAsync(agent.Id, AgentActions.UpdateAction, new Dictionary<string, string> { ["op"] = op, ["ids"] = ids ?? "" }, CurrentUser, ct);
-        await audit.WriteAsync("updates." + op, agent, op == "scan" ? "" : string.IsNullOrEmpty(ids) ? "alle verfügbaren" : $"{count} ausgewählte", ct, result.Failure(), result.JobId());
+        var result = await actions.RunAsync(agent.Id, AgentActions.UpdateAction, new Dictionary<string, string> { ["op"] = op, ["ids"] = ids ?? "", ["quit"] = quit ?? "" }, CurrentUser, ct);
+        await audit.WriteAsync("updates." + op, agent, op == "scan" ? "" : string.IsNullOrEmpty(ids) ? "alle verfügbaren" + QuitText(quit) : $"{count} ausgewählte" + QuitText(quit), ct, result.Failure(), result.JobId());
         return Json(result, null);
     }
+
+    private static string QuitText(string? quit) => quit switch { "ask" => ", Programme beenden und wieder starten", "force" => ", Programme erzwungen beenden und wieder starten", _ => "" };
 
     /// <summary>Live abgefragte Updates auch speichern, damit Cockpit und Übersichten dasselbe zeigen wie diese Seite (ab 0.44.0).</summary>
     private async Task StoreUpdatesAsync(AgentEntity agent, string output, CancellationToken ct)

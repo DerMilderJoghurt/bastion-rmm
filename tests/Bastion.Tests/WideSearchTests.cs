@@ -7,7 +7,7 @@ namespace Bastion.Tests;
 /// <summary>Erweiterte Suche (0.70.0): einzelne Schalter, Rechte und angefangene CVE-Nummern.</summary>
 public class WideSearchTests
 {
-    private static readonly SettingsIndex Index = new(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!);
+    private static readonly SettingsIndex Index = new(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!);
 
     [Fact]
     public void Every_setting_exists_on_its_page()
@@ -23,7 +23,9 @@ public class WideSearchTests
             return text;
         }
         var pages = Directory.EnumerateFiles(folder, "*.cshtml").Select(Load).Select(t => (Path: Regex.Match(t, @"^@page ""([^""]+)""").Groups[1].Value, Text: t)).Where(p => p.Path.Length > 0).ToLookup(p => p.Path, p => p.Text);
-        var missing = Index.All.Where(s => pages[s.Path].FirstOrDefault() is not { } page
+        // „#…“ öffnet auf seiner Seite einen Dialog, dann muss ein Skript die Sprungmarke kennen.
+        var scripts = string.Concat(Directory.EnumerateFiles(Path.Combine(root, "src", "Bastion.Server", "wwwroot", "js"), "*.js").Select(File.ReadAllText));
+        var missing = Index.All.Where(s => s.Control[0] == '#' ? !scripts.Contains($"'{s.Control}'", StringComparison.Ordinal) : pages[s.Path].FirstOrDefault() is not { } page
             || !page.Contains($"name=\"{(s.Control.StartsWith("days[", StringComparison.Ordinal) ? "days[@a.Key]" : s.Control)}\"", StringComparison.Ordinal) && !Regex.IsMatch(page, $@"<h[23][^>]*>\s*{Regex.Escape(s.Control)}")).Select(s => $"{s.Path} {s.Control}").ToList();
         Assert.True(missing.Count == 0, string.Join(", ", missing));
         Assert.True(Index.All.Count > 50);

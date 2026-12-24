@@ -253,34 +253,6 @@ public sealed partial class DetailsModel
         return Result(true, "Logo entfernt.");
     }
 
-    // ---------- Nachricht an alle Geräte ----------
-    public async Task<IActionResult> OnPostMessageAllAsync(Guid id, string? title, string? text, int timeout, Guid? siteId, string? target, string? tab, CancellationToken ct)
-    {
-        var (customer, denied) = await AuthorizeAsync(id, Permissions.DevicesMessage, false, ct);
-        if (customer is null) return denied!;
-        var back = AllTabs.Any(t => t.Key == tab) ? tab! : "devices";
-        var message = Validation.Clean(text, 1000);
-        if (message.Length == 0) return Fail(id, back, "Die Nachricht ist leer.");
-        var agents = (await db.Agents.AsNoTracking().Where(a => a.Site != null && a.Site.CustomerId == id && a.RemovalRequestedUtc == null && (siteId == null || a.SiteId == siteId)).ToListAsync(ct))
-            .Where(a => target is not ("Workstation" or "Server") || a.EffectiveDeviceType == target).ToList();
-        var online = agents.Where(IsOnline).ToList();
-        if (online.Count == 0) return Fail(id, back, "Keines der gewählten Geräte ist online, es wurde nichts gesendet.");
-        var args = new Dictionary<string, string>
-        {
-            ["title"] = Validation.Clean(title, 100), ["message"] = message, ["timeout"] = Math.Clamp(timeout, 0, 86400).ToString(),
-        };
-        var user = User.Identity?.Name ?? "unbekannt";
-        var results = await Task.WhenAll(online.Select(async a => (a.Hostname, Result: await actions.RunAsync(a.Id, AgentActions.Message, args, user, ct))));
-        var failed = results.Where(r => !r.Result.Ok).Select(r => r.Hostname).ToList();
-        var sent = results.Length - failed.Count;
-        var offline = agents.Count - online.Count;
-        await audit.WriteAsync("customer.message", customer, $"{sent} von {agents.Count} Geräten: {message[..Math.Min(message.Length, 200)]}", ct,
-            sent == 0 ? "Kein Gerät hat die Nachricht angenommen." : null);
-        return Back(id, back, $"Nachricht an {sent} von {agents.Count} Geräten gesendet."
-            + (offline > 0 ? $" Offline: {offline}." : "")
-            + (failed.Count > 0 ? $" Nicht angenommen: {string.Join(", ", failed.Take(10))}{(failed.Count > 10 ? " …" : "")}." : ""));
-    }
-
     // ---------- Windows-Updates ----------
     [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9.+:_-]{0,127}$")]
     private static partial Regex UpdateIdPattern();

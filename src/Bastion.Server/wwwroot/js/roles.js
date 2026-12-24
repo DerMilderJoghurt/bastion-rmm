@@ -48,7 +48,7 @@
         } else set(role, box, box.checked);
         sync();
     });
-    root.querySelectorAll('.matrix-head').forEach(tr => tr.cells[0].addEventListener('click', () => {
+    root.querySelectorAll('.matrix-head').forEach(tr => tr.querySelector('.matrix-toggle').addEventListener('click', () => {
         const b = tr.querySelector('.matrix-toggle'), open = b.getAttribute('aria-expanded') !== 'true';
         b.setAttribute('aria-expanded', String(open));
         tr.parentElement.querySelectorAll('.matrix-perm').forEach(x => { x.hidden = !open; });

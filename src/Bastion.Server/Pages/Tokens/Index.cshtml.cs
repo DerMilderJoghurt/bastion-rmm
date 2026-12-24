@@ -1,18 +1,21 @@
+using Bastion.Server.Agents;
 using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Bastion.Server.Pages.Tokens;
 
-/// <summary>Befristete Installations-Tokens: Liste, Widerrufen, ungültige entfernen.</summary>
+/// <summary>Befristete Installations-Tokens: Liste, Anlegen, Widerrufen, ungültige entfernen.</summary>
 [RequirePermission(Permissions.TokensView)]
-public sealed class IndexModel(UserAccess userAccess, BastionDbContext db, AuditLog audit, TimeProvider time) : PageModel
+public sealed class IndexModel(UserAccess userAccess, BastionDbContext db, AuditLog audit, TimeProvider time,
+    Bastion.Server.Customers.InstallTokens installTokens, IOptions<BastionOptions> options) : PageModel
 {
     public sealed record Row(Guid Id, string Prefix, string Customer, string Site, string Os, DateTimeOffset CreatedUtc, DateTimeOffset ExpiresUtc,
-        bool Unlimited, int Enrollments, int? MaxEnrollments, string Status, string CreatedBy, bool CanChange);
+        bool Unlimited, int Enrollments, int? MaxEnrollments, string Status, string CreatedBy, string Note, bool CanChange);
 
     public IReadOnlyList<Row> Rows { get; private set; } = [];
     public int InvalidCount => Rows.Count(r => r.Status != "active" && r.CanChange);
@@ -28,10 +31,39 @@ public sealed class IndexModel(UserAccess userAccess, BastionDbContext db, Audit
             .OrderByDescending(t => t.ExpiresUtc).ToListAsync(ct);
         Rows = list.Where(t => allowed is null || allowed.Contains(t.Site!.CustomerId))
             .Select(t => new Row(t.Id, t.TokenPrefix.Length > 0 ? t.TokenPrefix + "…" : "bit_…", t.Site!.Customer?.Name ?? "", t.Site.Name,
-                Bastion.Server.Pages.InstallModel.OsName(t.Os), t.CreatedUtc, t.ExpiresUtc, Bastion.Server.Customers.InstallTokens.IsUnlimited(t.ExpiresUtc),
-                t.Enrollments, t.MaxEnrollments, Bastion.Server.Customers.InstallTokens.Status(t, now), t.CreatedBy,
+                Bastion.Server.Customers.InstallTokens.OsName(t.Os), t.CreatedUtc, t.ExpiresUtc, Bastion.Server.Customers.InstallTokens.IsUnlimited(t.ExpiresUtc),
+                t.Enrollments, t.MaxEnrollments, Bastion.Server.Customers.InstallTokens.Status(t, now), t.CreatedBy, t.Note,
                 access.Has(Permissions.TokensRenew, t.Site.CustomerId)))
             .ToList();
+    }
+
+    /// <summary>Legt nur ein Token an (ab 0.70.1). Der Klartext steht einmal in der Antwort und danach nirgends mehr.</summary>
+    public async Task<IActionResult> OnPostCreateAsync(string? os, Guid site, int? days, int? uses, string? note, CancellationToken ct)
+    {
+        if (os is null || os != Bastion.Server.Customers.InstallTokens.AnyOs && !Bastion.Server.Customers.InstallTokens.OsKeys.Contains(os)
+            || days is null or < 0 or > Bastion.Server.Customers.InstallTokens.MaxDays || uses is < 0 or > Bastion.Server.Customers.InstallTokens.MaxUses
+            || note?.Length > Bastion.Server.Customers.InstallTokens.MaxNote || !ModelState.IsValid) return BadRequest();
+        var entity = await db.Sites.AsNoTracking().Include(s => s.Customer).FirstOrDefaultAsync(s => s.Id == site, ct);
+        if (entity is null) return NotFound();
+        var access = await userAccess.GetAsync(ct);
+        if (!access.Has(Permissions.TokensView, entity.CustomerId)) return Forbid();
+
+        var (token, record) = await installTokens.CreateAsync(site, os, days.Value, User.Identity?.Name ?? "unbekannt", ct, uses, note);
+        await audit.WriteAsync("install.token", $"{entity.Customer?.Name} · {entity.Name}", Bastion.Server.Customers.InstallTokens.Describe(os, days.Value, uses ?? 0), ct);
+        var serverUrl = PublicServerUrl.Resolve(options, Request).Url;
+        var any = os == Bastion.Server.Customers.InstallTokens.AnyOs;
+        Response.Headers.CacheControl = "no-store";
+        return new JsonResult(new
+        {
+            token,
+            server = serverUrl,
+            expires = Bastion.Server.Customers.InstallTokens.IsUnlimited(record.ExpiresUtc) ? (DateTimeOffset?)null : record.ExpiresUtc,
+            commands = (any ? Bastion.Server.Customers.InstallTokens.OsKeys : [os]).Select(o => new
+            {
+                name = Bastion.Server.Customers.InstallTokens.OsName(o),
+                command = InstallScripts.For(o, InstallScriptEndpoint.ScriptUrl(serverUrl, token, o, any)).Plain,
+            }),
+        });
     }
 
     public async Task<IActionResult> OnPostRevokeAsync(Guid id, CancellationToken ct)
