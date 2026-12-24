@@ -107,8 +107,6 @@
     const close = () => dialog.close();
     // Nach dem Anlegen gehört das Token in die Liste.
     dialog.addEventListener('close', () => { if (created) location.reload(); });
-    // Ist das Token zu sehen, schließt ein Klick daneben nicht, es wäre sonst weg.
-    dialog.addEventListener('click', e => { if (e.target === dialog && !created) close(); });
     dialog.querySelectorAll('[data-token-close]').forEach(b => b.addEventListener('click', close));
     form.addEventListener('input', check);
     f.customer.addEventListener('change', fillSites);
@@ -141,6 +139,7 @@
     });
     function show(r) {
         created = true;
+        dialog.dataset.once = 'Das Token wird nur dieses eine Mal angezeigt. Hast du es schon kopiert?';
         d('[data-token-fields]').hidden = true; save.hidden = true;
         d('[data-token-cancel]').textContent = 'Fertig';
         d('[data-new-value]').textContent = r.token;

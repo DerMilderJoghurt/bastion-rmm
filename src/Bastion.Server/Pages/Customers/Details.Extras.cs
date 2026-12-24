@@ -35,6 +35,9 @@ public sealed partial class DetailsModel
     public IReadOnlyList<CustomerLinkEntity> Links { get; private set; } = [];
     public int ContactCount { get; private set; }
     public int LinkCount { get; private set; }
+    /// <summary>Reiter „Zuweisungen“ (ab 0.70.2).</summary>
+    public bool CanAssignments { get; private set; }
+    public int AssignmentCount { get; private set; }
     public DateTimeOffset? LogoUpdated { get; private set; }
 
     // Zustand (Übersicht)
@@ -48,12 +51,14 @@ public sealed partial class DetailsModel
         CanSeeWindowsUpdates = access.Has(Permissions.UpdatesView, customer);
         CanScan = access.Has(Permissions.VulnerabilitiesManage, customer);
         CanVulnerabilities = access.Has(Permissions.VulnerabilitiesView, customer);
+        CanAssignments = access.HasGlobal(Permissions.AssignmentsView);
         CanInstallWindowsUpdates = access.Has(Permissions.UpdatesInstall, customer);
     }
 
     public bool TabVisible(string key) => key switch
     {
         "devices" => CanSeeDevices,
+        "assignments" => CanAssignments,
         "vulnerabilities" => CanVulnerabilities,
         "updates" => CanSeeSoftwareUpdates || CanSeeWindowsUpdates,
         _ => true,
@@ -63,6 +68,7 @@ public sealed partial class DetailsModel
     {
         ContactCount = await db.CustomerContacts.CountAsync(c => c.CustomerId == customer, ct);
         LinkCount = await db.CustomerLinks.CountAsync(l => l.CustomerId == customer, ct);
+        if (CanAssignments) AssignmentCount = (await HttpContext.RequestServices.GetRequiredService<Bastion.Server.Assignments.AssignmentReview>().ForCustomerAsync(customer, [.. siteNames.Keys], null, ct)).Count;
         switch (Tab)
         {
             case "overview":
@@ -158,37 +164,13 @@ public sealed partial class DetailsModel
     }
 
     // ---------- Verknüpfungen ----------
-    /// <summary>Nur http und https; ohne Schema gilt https. Null = ungültig.</summary>
-    internal static string? NormalizeUrl(string? input)
-    {
-        var text = Validation.Clean(input, 2000);
-        if (text.Length == 0) return null;
-        if (!text.Contains("://", StringComparison.Ordinal)) text = "https://" + text;
-        return Uri.TryCreate(text, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
-            && uri.Host.Length > 0 && uri.AbsoluteUri.Length <= 2000 ? uri.AbsoluteUri : null;
-    }
-
     public async Task<IActionResult> OnPostLinkAsync(Guid id, Guid? linkId, string? title, string? url, string? description, CancellationToken ct)
     {
         var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, false, ct);
         if (customer is null) return denied!;
-        if (NormalizeUrl(url) is not { } target) return Fail(id, "links", "Die Adresse ist ungültig. Erlaubt sind http- und https-Adressen.");
-        CustomerLinkEntity? link;
-        if (linkId is { } lid)
-        {
-            link = await db.CustomerLinks.FirstOrDefaultAsync(l => l.Id == lid && l.CustomerId == id, ct);
-            if (link is null) return NotFound();
-        }
-        else
-        {
-            link = new CustomerLinkEntity { Id = Guid.CreateVersion7(), CustomerId = id, CreatedUtc = DateTimeOffset.UtcNow };
-            db.CustomerLinks.Add(link);
-        }
-        var name = Validation.Clean(title, 200);
-        link.Title = name.Length > 0 ? name : new Uri(target).Host;
-        link.Url = target;
-        link.Description = Validation.Clean(description, 500);
-        await db.SaveChangesAsync(ct);
+        var saved = await WebLinks.SaveAsync(db, db.CustomerLinks.Where(l => l.CustomerId == id), () => new CustomerLinkEntity { CustomerId = id }, linkId, title, url, description, ct);
+        if (saved.Error is not null) return Fail(id, "links", saved.Error);
+        if (saved.Link is not { } link) return NotFound();
         await audit.WriteAsync("customer.link", customer, $"{link.Title} {(linkId is null ? "angelegt" : "geändert")}", ct);
         return Back(id, "links", $"Verknüpfung „{link.Title}“ gespeichert.");
     }
@@ -197,10 +179,7 @@ public sealed partial class DetailsModel
     {
         var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, false, ct);
         if (customer is null) return denied!;
-        var link = await db.CustomerLinks.FirstOrDefaultAsync(l => l.Id == linkId && l.CustomerId == id, ct);
-        if (link is null) return NotFound();
-        db.CustomerLinks.Remove(link);
-        await db.SaveChangesAsync(ct);
+        if (await WebLinks.DeleteAsync(db, db.CustomerLinks.Where(l => l.CustomerId == id), linkId, ct) is not { } link) return NotFound();
         await audit.WriteAsync("customer.link", customer, $"{link.Title} gelöscht", ct);
         return Back(id, "links", $"Verknüpfung „{link.Title}“ gelöscht.");
     }

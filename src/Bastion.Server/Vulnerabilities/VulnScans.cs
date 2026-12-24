@@ -1,3 +1,4 @@
+using Bastion.Server.Assignments;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Bastion.Server.Agents;
@@ -12,7 +13,7 @@ namespace Bastion.Server.Vulnerabilities;
 /// Führt Schwachstellen-Scans aus (ab 0.69.0): auf Anforderung, regelmäßig und nach neuen Daten. Offline-Geräte kommen dran, sobald sie sich
 /// melden. Wer einen Scan auslösen will, ruft nur <see cref="RequestAsync"/> auf, später auch ein Job.
 /// </summary>
-public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService actions, AgentConnectionTracker tracker, VulnFeeds feeds, ScanPlans plans, ScanFolders folders, TimeProvider time, ILogger<VulnScans> logger) : BackgroundService
+public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService actions, AgentConnectionTracker tracker, VulnFeeds feeds, ScanPlans plans, ScanFolders folders, ScheduleZones zones, TimeProvider time, ILogger<VulnScans> logger) : BackgroundService
 {
     private const string DailyKey = "vuln.daily", FilesKey = "vuln.files", ParallelKey = "vuln.parallel";
     public const int DefaultParallel = 10, MaxParallel = 100;
@@ -247,12 +248,12 @@ public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService ac
     {
         if (!plans.Any && plans.Global.Hours == 0) return [];
         var agents = db.Agents.Where(a => a.RemovalRequestedUtc == null && !db.VulnScans.Any(s => s.AgentId == a.Id && s.RequestedUtc != null));
-        var rows = (await agents.Select(a => new { a.Id, a.AgentVersion, a.TimeZone, Scan = db.VulnScans.Where(s => s.AgentId == a.Id).Select(s => new { s.ScannedUtc, s.CancelledUtc }).FirstOrDefault() }).ToListAsync(ct))
+        var rows = (await agents.Select(a => new { a.Id, a.AgentVersion, Scan = db.VulnScans.Where(s => s.AgentId == a.Id).Select(s => new { s.ScannedUtc, s.CancelledUtc }).FirstOrDefault() }).ToListAsync(ct))
             .Where(a => tracker.IsConnected(a.Id) && !_progress.ContainsKey(a.Id) && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.VulnScanMinVersion)).ToList();
         if (rows.Count == 0) return [];
         var ids = rows.Select(a => a.Id).ToList();
         var rules = await plans.ResolveAsync(db, db.Agents.Where(a => ids.Contains(a.Id)), ct);
-        return rows.Where(a => rules.TryGetValue(a.Id, out var r) && r.Rule.Next(Last(a.Scan?.ScannedUtc, a.Scan?.CancelledUtc), now, tracker.ConnectedSince(a.Id), ScanPlan.ZoneOf(a.TimeZone)) <= now)
+        return rows.Where(a => rules.TryGetValue(a.Id, out var r) && r.Rule.Next(Last(a.Scan?.ScannedUtc, a.Scan?.CancelledUtc), now, tracker.ConnectedSince(a.Id), zones.Of(a.Id)) <= now)
             // Ein Gerät, dessen Scan gerade gescheitert ist, kommt nicht jede Minute wieder dran.
             .Where(a => !_tried.TryGetValue(a.Id, out var tried) || now - tried > TimeSpan.FromMinutes(50)).Select(a => a.Id).ToList();
     }

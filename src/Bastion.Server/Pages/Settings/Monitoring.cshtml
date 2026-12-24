@@ -6,10 +6,63 @@
     ViewData["Title"] = "Überwachung";
 }
 <div class="page-head"><div><h1>Überwachung</h1></div></div>
+<nav class="tabs" aria-label="Überwachung">
+    <a href="/settings/monitoring" class="@(Model.Tab is "services" or "availability" ? "" : "active")">Allgemein</a>
+    <a href="/settings/monitoring?tab=services" class="@(Model.Tab == "services" ? "active" : "")">Ausgenommene Dienste</a>
+    <a href="/settings/monitoring?tab=availability" class="@(Model.Tab == "availability" ? "active" : "")">Verfügbarkeit</a>
+</nav>
 
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 @if (Model.Error is not null) { <div class="notice" data-toast="error">@Model.Error</div> }
 
+@if (Model.Tab == "services")
+{
+    <section class="card block">
+        <h2 class="block-title">Ausgenommene Dienste</h2>
+        <p class="muted">Diese Dienste prüft der Dienste-Check später nicht, bei allen Kunden.</p>
+        <div class="notice warn">Den Dienste-Check gibt es noch nicht. Du kannst die Liste schon anlegen, sie gilt, sobald er da ist.</div>
+        <form method="post" asp-page-handler="Services" asp-route-tab="services" class="company-form" data-svc-form data-draft="dienste">
+            <label class="field">Ein Eintrag pro Zeile<textarea name="entries" class="mono" rows="9" spellcheck="false" autocomplete="off" maxlength="@(ServiceExclusions.MaxEntries * ServiceExclusions.MaxLength)">@("\n" + Model.Excluded)</textarea></label>
+            <p class="muted fine">Kurzname oder Anzeigename, Groß- und Kleinschreibung ist egal. * und % stehen für beliebige Zeichen, zum Beispiel <code>edgeupdate*</code> oder <code>%Updater%</code>.</p>
+            <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
+        </form>
+    </section>
+    <section class="card" data-svc-hits hidden>
+        <div class="card-head"><h2>Trifft gerade zu <span class="muted fine" data-svc-sum></span></h2></div>
+        <div class="table-scroll"><table class="devices" data-cols="service-exclusions"><thead><tr><th>Dienst</th><th>Anzeigename</th><th>Eintrag</th><th class="num">Geräte</th></tr></thead><tbody></tbody></table></div>
+        <p class="muted fine svc-empty" data-svc-empty hidden></p>
+    </section>
+    <script src="~/js/scoped.js" asp-append-version="true"></script>
+}
+else if (Model.Tab == "availability")
+{
+    @Html.AntiForgeryToken()
+    <section class="card block">
+        <h2 class="block-title">Verfügbarkeit von Arbeitsplätzen</h2>
+        <p class="muted">Der Verlauf am Gerät zeigt minutengenau, wann ein PC an und aus war. Bei Arbeitsplätzen lässt sich daran ablesen, wann jemand gearbeitet hat. Ob das erlaubt ist, hängt von Verträgen, Betriebsrat und Datenschutz ab. Ausgeblendet fehlt der Verlauf am Gerät und im Cockpit. Ob das Gerät online ist und wann es zuletzt da war, siehst du weiter.</p>
+        <label class="ui-switch"><span><strong>Verfügbarkeit von Workstations und Notebooks anzeigen</strong><span class="muted fine">Gilt für alle Kunden ohne Ausnahme. Server sind immer zu sehen. Der Verlauf wird weiter aufgezeichnet und ist nach dem Einschalten wieder da.</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="showAvailability" data-avail-global /><span class="asg-switch-track"></span></span></label>
+    </section>
+    <section class="card block">
+        <h2 class="block-title">Angezeigter Zeitraum</h2>
+        <p class="muted">Wie weit der Verlauf am Gerät zurückreicht. Gilt für alle Geräte.</p>
+        <form method="post" asp-page-handler="AvailabilityWindow" class="limit-form" data-draft="zeitraum">
+            <label class="limit-row"><span><strong>Zeitstrahl</strong><span class="muted fine">Standard: @AvailabilityWindow.HoursText(AvailabilityWindow.DefaultHours)</span></span>
+                <select name="hours" data-duration="hours" data-min="1" data-max="@AvailabilityWindow.MaxHours" data-value="@Model.AvailabilityHours">@foreach (var h in AvailabilityWindow.HourChoices) { <option value="@h" selected="@(h == Model.AvailabilityHours)">@AvailabilityWindow.HoursText(h)</option> }</select></label>
+            <label class="limit-row"><span><strong>Tageskästchen und Prozentwert</strong><span class="muted fine">Standard: @AvailabilityWindow.DaysText(AvailabilityWindow.DefaultDays)</span></span>
+                <select name="days" data-duration="days" data-min="1" data-max="@AvailabilityWindow.MaxDays" data-value="@Model.AvailabilityDays">@foreach (var n in AvailabilityWindow.DayChoices) { <option value="@n" selected="@(n == Model.AvailabilityDays)">@AvailabilityWindow.DaysText(n)</option> }</select></label>
+            @if (Model.AvailabilityKept is > 0 and var kept) { <p class="@(kept < Model.AvailabilityDays || kept * 24 < Model.AvailabilityHours ? "notice" : "muted fine")">Bastion hebt den Verlauf @LogRetention.Text(kept) auf. Für ältere Tage gibt es keine Daten. Ändern kannst du das unter <a href="/settings/data">Aufbewahrung</a>.</p> }
+            <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
+        </form>
+    </section>
+    <section class="card" data-avail>
+        <div class="card-head"><div><h2>Ausnahmen</h2><p class="muted fine">Gerät geht vor Standort, Standort vor Kunde.</p></div><button type="button" class="button secondary" data-avail-add><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Hinzufügen</button></div>
+        <div class="table-scroll"><table class="devices" data-cols="availability-rules"><thead><tr><th>Gilt für</th><th>Ebene</th><th>Anzeige</th><th data-filter="off" class="live-actions"></th></tr></thead><tbody></tbody></table></div>
+    </section>
+    <script src="~/js/scoped.js" asp-append-version="true"></script>
+}
+else
+{
 <section class="card block">
     <h2 class="block-title">Server offline</h2>
     <p class="muted">Gilt für Server, die ohne Ankündigung nicht mehr erreichbar sind oder nach einem Neustart nicht zurückkommen. Kontrolliert heruntergefahrene Server, Server im Wartungsmodus und Server mit ausgeschalteter Überwachung zeigen weder Warnung noch Störung.</p>
@@ -53,3 +106,4 @@
         <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
     </form>
 </section>
+}

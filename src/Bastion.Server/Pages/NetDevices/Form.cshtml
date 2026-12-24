@@ -25,7 +25,7 @@
             <label class="field"><span>Überwachungsgerät * <span class="hint" data-tip="Ein Gerät mit Agent beim selben Kunden, das dieses hier im Netz erreicht. Am besten ein Server, der immer läuft.">i</span></span>
                 <select name="Monitor" data-nd-monitor></select></label>
             <label class="field">Gerätetyp
-                <select name="Kind">@foreach (var k in NetworkDeviceKinds.All) { <option value="@k.Key" selected="@(k.Key == d.Kind)">@k.Label</option> }</select></label>
+                <select name="Kind">@foreach (var k in NetworkDeviceKinds.Choices(d.Kind)) { <option value="@k.Key" selected="@(k.Key == d.Kind)">@k.Label</option> }</select></label>
             <label class="field">Web-UI-Port <input type="number" name="WebPort" value="@d.WebPort" min="1" max="65535" /></label>
             <label class="field">Web-UI-Protokoll
                 <select name="WebScheme"><option value="auto" selected="@(d.WebScheme == "auto")">Automatisch (80 und 8080 http, sonst https)</option>

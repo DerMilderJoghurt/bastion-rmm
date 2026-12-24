@@ -1,0 +1,11 @@
+@model (IReadOnlyList<Bastion.Server.Customers.InheritedTag> Tags, bool Places, bool Rules)
+@if (Model.Tags.Count > 0)
+{
+    <ul class="tag-rows inherited">
+        @foreach (var t in Model.Tags)
+        {
+            <li><span class="tag inherited">@t.Name</span>
+                <small class="muted">Vererbt von @t.Source @if (t.Kind == "rule" ? Model.Rules : Model.Places) { <a href="@t.Href">@t.From</a> } else { @t.From }</small></li>
+        }
+    </ul>
+}

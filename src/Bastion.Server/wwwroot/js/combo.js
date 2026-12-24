@@ -104,11 +104,11 @@
         }
         // Eigene Ereignisse des Suchfelds nicht an das Formular melden, dort zählt nur die <select>.
         for (const type of ['input', 'change']) box.addEventListener(type, e => { if (e.target === input) e.stopPropagation(); });
-        // Klick öffnet, noch ein Klick schließt (kurze Listen). Der Tastaturfokus allein klappt nur dort auf, wo es verlangt ist.
+        // Klick, Pfeiltaste, Enter oder Tippen öffnet, noch ein Klick schließt (kurze Listen). Der Fokus allein öffnet nie.
         let wasOpen = false;
         input.addEventListener('mousedown', () => { wasOpen = isOpen(); });
-        input.addEventListener('focus', () => { if (!input.readOnly) input.select(); if (!auto) fill(''); });
-        input.addEventListener('click', () => { if (!isOpen()) fill(''); else if (wasOpen && input.readOnly) close(); });
+        input.addEventListener('focus', () => { if (!input.readOnly) input.select(); });
+        input.addEventListener('click', () => { if (!isOpen()) { fill(''); if (!input.readOnly) input.select(); } else if (wasOpen && input.readOnly) close(); });
         input.addEventListener('input', () => { active = 0; fill(input.value); });
         input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) close(); }, 120));
         let typed = '', typedAt = 0;

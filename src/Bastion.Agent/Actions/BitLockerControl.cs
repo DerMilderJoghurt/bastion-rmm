@@ -10,18 +10,19 @@ namespace Bastion.Agent.Actions;
 /// Server zurückschickt: So liegt der Schlüssel sicher dort, bevor sich am Laufwerk etwas ändert.
 /// </summary>
 /// <param name="volumes">Alle Laufwerke, null = Windows hat kein BitLocker.</param>
-/// <param name="edition">Grund, warum diese Windows-Ausgabe nicht verschlüsseln kann.</param>
+/// <param name="home">Windows Home: offiziell ohne BitLocker. Ob es trotzdem geht, entscheidet Windows, nicht Bastion (ab 0.76.0).</param>
 /// <param name="tpm">Was am TPM-Chip fehlt.</param>
-internal sealed class BitLockerControl(IReadOnlyList<IBitLockerVolume>? volumes, bool server, Func<string?> edition, Func<string?> tpm)
+internal sealed class BitLockerControl(IReadOnlyList<IBitLockerVolume>? volumes, bool server, bool home, Func<string?> tpm)
 {
     private static readonly ProtectorType[] TpmTypes = [ProtectorType.Tpm, ProtectorType.TpmPin, ProtectorType.TpmStartupKey, ProtectorType.TpmPinStartupKey];
 
     private string MissingText => server
-        ? "Auf diesem Server fehlt das Feature „BitLocker-Laufwerkverschlüsselung“. Installiere es im Server-Manager und starte den Server danach neu. Bastion installiert es nicht von selbst."
-        : "Dieses Windows stellt BitLocker nicht bereit.";
+        ? "Auf diesem Server ist das Feature „BitLocker-Laufwerkverschlüsselung“ nicht installiert. Installiere es im Server-Manager oder in Bastion unter „Rollen und Features“ und starte den Server danach neu."
+        : home ? "Windows Home stellt auf diesem Gerät kein BitLocker bereit. Dafür braucht es Windows Pro, Enterprise oder Education." : "Dieses Windows stellt BitLocker nicht bereit.";
 
     public BitLockerStatusDto Status()
-        => volumes is null ? new(MissingText, []) : new(null, volumes.OrderBy(v => v.Drive, StringComparer.OrdinalIgnoreCase).Select(Describe).ToList());
+        => volumes is null ? new(MissingText, [], home, server ? BitLockerIssueDto.Feature : BitLockerIssueDto.Unavailable)
+            : new(null, volumes.OrderBy(v => v.Drive, StringComparer.OrdinalIgnoreCase).Select(Describe).ToList(), home);
 
     private BitLockerDriveDto Describe(IBitLockerVolume v)
     {
@@ -58,7 +59,11 @@ internal sealed class BitLockerControl(IReadOnlyList<IBitLockerVolume>? volumes,
                 _ => new(false, "Diesen Auftrag kennt der Agent nicht."),
             };
         }
-        catch (BitLockerException ex) { return new(false, ex.Message); }
+        catch (BitLockerException ex)
+        {
+            return new(false, Arg(args, "op") is not ("prepare" or "encrypt") ? ex.Message : $"Windows hat die Verschlüsselung abgelehnt: {ex.Message}"
+                + (home ? " Auf diesem Gerät läuft Windows Home. Dort hilft oft die „Geräteverschlüsselung“ in den Windows-Einstellungen, sonst braucht das Gerät Windows Pro." : ""));
+        }
     }
 
     private static bool CanStart(string state)
@@ -70,7 +75,6 @@ internal sealed class BitLockerControl(IReadOnlyList<IBitLockerVolume>? volumes,
     private string? EncryptIssue(IBitLockerVolume v)
     {
         if (v.Kind is not (0 or 1)) return "Wechseldatenträger lassen sich hier nicht verschlüsseln.";
-        if (edition() is { } wrongEdition) return wrongEdition;
         if (v.Kind == 0) return HasTpm(v) ? null : tpm();
         var system = volumes!.FirstOrDefault(x => x.Kind == 0);
         if (system is null) return "Windows meldet kein Systemlaufwerk für BitLocker.";

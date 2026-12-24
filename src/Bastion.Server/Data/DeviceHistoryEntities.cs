@@ -36,4 +36,6 @@ public sealed class SpeedTestEntity
     public string? Place { get; set; }
     public string? Error { get; set; }
     public string? RequestedBy { get; set; }
+    /// <summary>In Bastion abgebrochen (ab 0.70.2), dann ohne Messwerte.</summary>
+    public bool Cancelled { get; set; }
 }

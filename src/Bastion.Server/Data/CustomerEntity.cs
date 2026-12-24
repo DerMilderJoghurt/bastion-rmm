@@ -22,6 +22,8 @@ public sealed class CustomerEntity : Customers.IMaintainable
     public string Country { get; set; } = "";
     /// <summary>Kunden-Tags, gelten für alle Geräte des Kunden (Filterfeld „Kunden-Tags“ in den Zuweisungen).</summary>
     public string[] Tags { get; set; } = [];
+    /// <summary>Die Tags davon, die auch an Standorten und Geräten stehen, siehe <see cref="Customers.TagInheritance"/> (ab 0.70.2).</summary>
+    public string[] InheritedTags { get; set; } = [];
     /// <summary>Firmendaten (Firmierung, Impressum, Register und Steuern) als JSON, siehe <see cref="Customers.CompanyData"/>.</summary>
     public string CompanyJson { get; set; } = "";
 

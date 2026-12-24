@@ -29,15 +29,19 @@ internal static class BitLockerActions
                 try
                 {
                     var (sku, server) = Edition();
-                    return work(new BitLockerControl(volumes, server, () => EditionIssue(sku), TpmIssue));
+                    return work(new BitLockerControl(volumes, server, IsHome(sku), TpmIssue));
                 }
                 finally { volumes?.ForEach(v => v.Dispose()); }
             });
         }
+        catch (Exception ex) when (ex is ManagementException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+            return new AgentActionResult(false, $"BitLocker konnte nicht ausgelesen werden. Windows meldet: {ex.Message.Trim().TrimEnd('.')}.");
+        }
         finally { Gate.Release(); }
     }
 
-    private static (uint Sku, bool Server) Edition()
+    internal static (uint Sku, bool Server) Edition()
     {
         using var searcher = new ManagementObjectSearcher("SELECT OperatingSystemSKU, ProductType FROM Win32_OperatingSystem");
         using var results = searcher.Get();
@@ -46,11 +50,11 @@ internal static class BitLockerActions
     }
 
     /// <summary>98 bis 101 sind die Home-Ausgaben.</summary>
-    internal static string? EditionIssue(uint sku) => sku is >= 98 and <= 101 ? "Windows Home kann Laufwerke nicht mit BitLocker verschlüsseln. Dafür braucht das Gerät Windows Pro, Enterprise oder Education." : null;
+    internal static bool IsHome(uint sku) => sku is >= 98 and <= 101;
 
     private static string? TpmIssue()
     {
-        const string none = "Das Gerät hat keinen TPM-Chip, oder er ist im BIOS/UEFI ausgeschaltet. Ohne ihn verschlüsselt Bastion das Systemlaufwerk nicht.";
+        const string none = "Das Gerät hat keinen TPM-Chip, oder er ist im BIOS/UEFI ausgeschaltet. Dort heißt er oft „fTPM“ oder „PTT“. Ohne ihn verschlüsselt Bastion das Systemlaufwerk nicht.";
         try
         {
             using var searcher = new ManagementObjectSearcher(new ManagementScope(@"\\.\root\CIMV2\Security\MicrosoftTpm"),

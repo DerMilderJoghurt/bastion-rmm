@@ -197,11 +197,39 @@ func TestPanelOnMac(t *testing.T) {
 	if h.launched != "Softwareupdate" {
 		t.Fatal(h.launched)
 	}
-	if m := agentMenu(p, nil); len(m) != 2 || m[0].Label != "Beispiel GmbH" || m[1].ID != menuShow {
+	sections := len(p.sections())
+	m := agentMenu(p, nil)
+	if len(m) != 3+sections || m[0].Label != "Beispiel GmbH" || m[1].ID != menuShow {
 		t.Fatal(m)
 	}
-	if m := agentMenu(p, someVPNs(1)); len(m) != 4 || m[2].ID != 0 {
+	for i, s := range p.sections() {
+		if sectionOf(m[3+i].ID) != s {
+			t.Fatal(s, m[3+i])
+		}
+	}
+	if m := agentMenu(p, someVPNs(1)); len(m) != 5+sections || m[3+sections].ID != 0 {
 		t.Fatal(m)
+	}
+}
+
+func TestMenuJumpsToTheSection(t *testing.T) {
+	p, h := samplePanel(t)
+	p.open("tools")
+	menuClick(menuSection+1, newWatcher(nil, nil), p.jump, nil)
+	if p.section != "hardware" || !h.raised {
+		t.Fatal(p.section, h.raised)
+	}
+	p.state.Sections = []string{"device"} // inzwischen ausgeschaltet
+	if p.jump("tools"); p.section == "tools" {
+		t.Fatal("ausgeschalteter Bereich")
+	}
+	if sectionOf(menuShow) != "" || sectionOf(menuVPN) != "" || sectionOf(menuSection+len(menuSections)) != "" {
+		t.Fatal("fremde Nummer")
+	}
+	for _, s := range menuSections {
+		if p.sectionTitle(s) == "" {
+			t.Error(s)
+		}
 	}
 }
 

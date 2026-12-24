@@ -95,7 +95,7 @@ public sealed class NetworkDeviceService(BastionDbContext db, NetworkDeviceSecre
     public async Task RemoveAsync(IReadOnlyCollection<NetworkDeviceEntity> devices, CancellationToken ct)
     {
         var ids = devices.Select(d => d.Id).ToList();
-        await db.CustomFieldValues.Where(v => v.Scope == "device" && ids.Contains(v.TargetId)).ExecuteDeleteAsync(ct);
+        await CustomFields.CustomFieldService.RemoveTargetsAsync(db, ids, ct);
         await db.NetworkDevices.Where(d => ids.Contains(d.Id)).ExecuteDeleteAsync(ct);
         foreach (var d in devices) await audit.WriteAsync("netdevice.remove", d, $"{NetworkDeviceKinds.Find(d.Kind).Label}, {d.Host}", ct);
     }

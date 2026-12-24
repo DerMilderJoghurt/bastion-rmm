@@ -10,6 +10,10 @@ public sealed class SiteEntity : Customers.IMaintainable
     public string Name { get; set; } = "";
     public string Address { get; set; } = "";
     public string Notes { get; set; } = "";
+    /// <summary>Eigene Tags des Standorts (ab 0.70.2).</summary>
+    public string[] Tags { get; set; } = [];
+    /// <summary>Die Tags davon, die auch an den Geräten stehen, siehe <see cref="Customers.TagInheritance"/>.</summary>
+    public string[] InheritedTags { get; set; } = [];
     /// <summary>Hauptsitz des Kunden (ab 0.40.0, höchstens einer je Kunde).</summary>
     public bool IsHeadquarters { get; set; }
     /// <summary>Wartungsmodus bis zu diesem Zeitpunkt (null = aus), gilt auch für alles darunter (ab 0.46.0).</summary>

@@ -1,5 +1,5 @@
 @model Bastion.Server.Pages.Devices.DetailsModel
-<dialog class="modal wide st-dialog" id="speedtest-dialog" aria-labelledby="st-title" data-speedtest data-base="/devices/@Model.Device.Id">
+<dialog class="modal wide st-dialog" id="speedtest-dialog" aria-labelledby="st-title" data-speedtest data-no-dirty data-base="/devices/@Model.Device.Id">
     <form class="modal-body" data-st-form>
         @Html.AntiForgeryToken()
         <div class="modal-head">
@@ -27,7 +27,7 @@
         <div class="notice" data-st-usage></div>
         <div class="modal-actions">
             <button type="button" class="button secondary" data-close-dialog>Schließen</button>
-            <button type="submit" class="button" data-st-start disabled>Test starten</button>
+            <span class="st-go"><button type="submit" class="button" data-st-start disabled>Test starten</button></span>
         </div>
         <div data-st-history hidden>
             <h3>Bisherige Tests</h3>

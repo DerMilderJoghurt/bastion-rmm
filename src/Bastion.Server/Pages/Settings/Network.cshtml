@@ -1,0 +1,47 @@
+@page "/settings/network"
+@model Bastion.Server.Pages.Settings.NetworkModel
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Netzwerk";
+}
+<div class="page-head">
+    <div><h1>Netzwerk</h1><p class="summary">@(Model.ShowPorts ? "Was der Netzwerkscan bei gefundenen Geräten prüft." : "Symbol und Farbe gelten überall in Bastion, von der Geräteliste bis zum Inventar. Zum Sortieren am Griff ziehen.")</p></div>
+    @if (!Model.ShowPorts) { <button type="button" class="button" data-dc-new><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Neue Kategorie</button> }
+</div>
+<nav class="tabs" aria-label="Netzwerk">
+    <a href="/settings/network" class="@(Model.ShowPorts ? "" : "active")">Gerätekategorien</a>
+    <a href="/settings/network?tab=ports" class="@(Model.ShowPorts ? "active" : "")">Ports</a>
+</nav>
+
+@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+@if (Model.Error is not null) { <div class="notice error-box">@Model.Error</div> }
+
+@if (Model.ShowPorts)
+{
+    <section class="card block" id="ports">
+        <h2 class="block-title">Ports für den Netzwerkscan</h2>
+        <p class="muted">Diese TCP-Ports prüft der Scan bei jedem gefundenen Gerät. Du startest ihn am Gerät im Menü „VPN“. Höchstens @Bastion.Server.Discovery.ScanPorts.Max Ports, durch Komma getrennt.</p>
+        <form method="post" asp-page-handler="Ports" asp-route-tab="ports" class="company-form" data-draft="ports">
+            <label class="field">Ports<input name="ports" class="mono" value="@Model.Ports" autocomplete="off" spellcheck="false" required /></label>
+            <div class="form-actions ui-actions">
+                <button type="submit" class="button secondary" name="standard" value="true" formnovalidate>Standard wiederherstellen</button>
+                <button type="submit" class="button">Speichern</button>
+            </div>
+        </form>
+    </section>
+}
+else
+{
+    @Html.AntiForgeryToken()
+    <section class="card" data-dc>
+        <div class="card-head"><h2>Gerätekategorien</h2></div>
+        <div class="table-scroll">
+            <table class="devices dc-table" data-cols="device-categories">
+                <thead><tr><th data-filter="off" class="dc-grip-cell inf-caret" aria-label="Reihenfolge"></th><th>Kategorie</th><th>Farbe</th><th class="num">Geräte</th><th>Aktiv</th><th data-filter="off" class="live-actions"></th></tr></thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </section>
+    <script type="application/json" data-dc-data>@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Data, System.Text.Json.JsonSerializerOptions.Web))</script>
+    <script src="~/js/device-categories.js" asp-append-version="true"></script>
+}

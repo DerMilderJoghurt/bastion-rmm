@@ -72,7 +72,8 @@ internal sealed class WindowsPlatformInfo : IPlatformInfo
         return new SystemDetailsDto(
             Manufacturer: PlatformInfoFactory.Clean(cs?.Text("Manufacturer")),
             Model: PlatformInfoFactory.Clean(cs?.Text("Model")),
-            SerialNumber: PlatformInfoFactory.Clean(bios?.Text("SerialNumber")),
+            // So, wie sie im BIOS steht, auch wenn dort nur ein Platzhalter des Herstellers steht (ab 0.76.0). Zum Wiedererkennen siebt der Server die aus.
+            SerialNumber: CleanText.Of(bios?.Text("SerialNumber"))?.Trim() is { Length: > 0 } serial ? serial : null,
             Domain: domain is null ? null : partOfDomain ? domain : $"{domain} (Arbeitsgruppe)",
             DeviceType: deviceType,
             LastUser: PlatformInfoFactory.Clean(cs?.Text("UserName")),

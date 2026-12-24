@@ -7,6 +7,7 @@
     var a = Model.Availability;
     string Local(DateTimeOffset? t, string format = "dd.MM.yyyy HH:mm") => t?.ToLocalTime().ToString(format) ?? "–";
     string Pct(double v) => v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',');
+    var look = Bastion.Server.NetworkDevices.NetworkDeviceKinds.ForAgent(d).View;
     var typeLabel = d.EffectiveDeviceType switch { "Server" => "Server", "Workstation" => "Workstation", _ => null };
     var ov = Bastion.Server.Agents.DeviceOverview.From(d, Model.Hardware, Model.Network);
     // Zeile der Übersicht: leere Angaben bleiben als „—“ sichtbar.
@@ -120,20 +121,21 @@
 }
 <div data-recent-device data-id="@d.Id" data-site="@Model.CurrentSite?.SiteName" data-name="@d.Hostname" data-sub="@(Model.CurrentSite is { } rs ? rs.Label : "")" data-type="@d.EffectiveDeviceType" hidden></div>
 <section class="device-head card" data-popup-device="@d.Id" data-popup-name="@d.Hostname">
-    <div class="device-icon @(Model.Online ? "on" : "off")" title="@(typeLabel ?? "Gerät")">
-        @switch (d.EffectiveDeviceType)
-        {
-            case "Server":
-                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="7" rx="1.5" /><rect x="4" y="13" width="16" height="7" rx="1.5" /><path d="M8 7.5h.01M8 16.5h.01M12 7.5h5M12 16.5h5" /></svg>
-                break;
-            default:
-                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></svg>
-                break;
-        }
-    </div>
+    <div class="device-icon kc-@look.Color @(Model.Online ? "on" : "off")" title="@look.Label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@look.Icon" /></svg></div>
     <div class="device-title">
         <div class="device-name">
             <h1>@d.Hostname</h1>
+            @if (Model.CanEdit)
+            {
+                <form method="post" asp-page-handler="Rename" asp-route-tab="@Model.Tab" data-rename="@d.Hostname" data-max="@Bastion.Server.Pages.Devices.DetailsModel.MaxName" data-computer="@d.ComputerName"><input type="hidden" name="name" />
+                    <button type="submit" class="icon-button" data-tip="Namen ändern" aria-label="Namen ändern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg></button></form>
+            }
+            @if (d.SystemHostname is null) { <span class="badge" data-tip="Der Name kommt vom Gerät und ändert sich mit ihm">Automatisch</span> }
+            else if (Model.CanEdit)
+            {
+                <form method="post" asp-page-handler="Rename" asp-route-tab="@Model.Tab" data-ask="Automatischen Namen wiederherstellen? Das Gerät heißt in Bastion dann wieder „@d.SystemHostname“, so wie es sich selbst meldet. Danach wird es gleich inventarisiert.">
+                    <button type="submit" class="icon-button" data-tip="Automatischen Namen wiederherstellen" aria-label="Automatischen Namen wiederherstellen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg></button></form>
+            }
             <span class="status @Model.State.Key" data-state data-tip="@(Model.Online ? null : Model.State.Hint)">@Model.State.Label</span>
             <span class="status @(Model.State.Warning ? "warning" : "fault")" data-state-level hidden="@(Model.State.LevelLabel is null)">@Model.State.LevelLabel</span>
             @if (typeLabel is not null) { <span class="badge">@typeLabel</span> }
@@ -155,6 +157,7 @@
                 <span class="unassigned-text">Nicht zugeordnet</span>
             }
             <span>·</span> <span>@d.OsDescription</span>
+            @if (d.SystemHostname is not null) { <span>·</span> <span data-tip="So heißt das Gerät im Betriebssystem">Computername @d.SystemHostname</span> }
         </div>
         @if (!string.IsNullOrEmpty(d.LastUser))
         {
@@ -370,7 +373,8 @@
                     @if (Model.CanConfigure)
                     {
                         <button type="button" class="menu-item" data-open-dialog="type-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v11H3zM8 20h8M12 16v4" /></svg> Gerätetyp ändern</button>
-                        <button type="button" class="menu-item" data-open-dialog="tz-dialog" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z" /></svg> Zeitzone festlegen</button>
+                        <button type="button" class="menu-item" data-schedule-zone="device" data-target="@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2" /></svg> Zeitzone für Zeitpläne</button>
+                        <button type="button" class="menu-item" data-open-dialog="tz-dialog" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z" /></svg> Uhr des Geräts umstellen</button>
                     }
                     @if (Model.CanEdit)
                     {
@@ -394,14 +398,21 @@
                 {
                     <button type="button" class="menu-item" data-open-dialog="password-rule-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 7a4 4 0 1 1-3.9 4.9L4 19v2h3v-2h2v-2h2l1.1-1.1A4 4 0 0 1 15 7zM16 9h.01" /></svg> Admin-Kennwörter</button>
                 }
-                @if (Model.CanRustDeskManage)
+                @if (Model.RustDesk is { } rdMenu && (Model.CanRustDeskManage || Model.CanRustDeskPasswords))
                 {
                     <div class="menu-sep"></div>
-                    @* Drei Schritte, die nicht voneinander abhängen. Was gerade nicht geht, bleibt mit Grund stehen. *@
-                    @if (Model.RustDesk is { } rdMenu)
+                    @* Schritte, die nicht voneinander abhängen. Was gerade nicht geht, bleibt mit Grund stehen. *@
+                    @if (Model.CanRustDeskManage)
                     {
                         <form method="post" asp-page-handler="RustDeskInstall" asp-route-id="@d.Id" asp-route-tab="@Model.Tab"><button type="submit" class="menu-item" disabled="@(rdMenu.InstallProblem is not null)" title="@rdMenu.InstallProblem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></svg> RustDesk installieren</button></form>
                         <button type="button" class="menu-item" data-open-dialog="rustdesk-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4M9 7.5L6.5 10 9 12.5M15 7.5l2.5 2.5-2.5 2.5" /></svg> RustDesk konfigurieren …</button>
+                    }
+                    @if (Model.CanRustDeskPasswords)
+                    {
+                        <button type="button" class="menu-item" data-rd-secret="@d.Id" disabled="@(rdMenu.Id is null)" title="@(rdMenu.Id is null ? "Bastion kennt auf diesem Gerät kein RustDesk." : null)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" /></svg> RustDesk-Zugangsdaten anzeigen</button>
+                    }
+                    @if (Model.CanRustDeskManage)
+                    {
                         <form method="post" asp-page-handler="RustDeskRemove" asp-route-id="@d.Id" asp-route-tab="@Model.Tab" data-rd-remove="@(rdMenu.Wanted ? "" : "foreign")"><button type="submit" class="menu-item danger" disabled="@(rdMenu.RemoveProblem is not null)" title="@rdMenu.RemoveProblem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg> RustDesk deinstallieren …</button></form>
                     }
                 }
@@ -474,6 +485,12 @@
                 case "custom":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
                     break;
+                case "links":
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></svg>
+                    break;
+                case "assignments":
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2" /></svg>
+                    break;
                 case "sessions":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4M12 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8.5 13.5a3.5 3.5 0 0 1 7 0" /></svg>
                     break;
@@ -482,6 +499,7 @@
                     break;
             }
             @title
+            @if (key == "custom" && Model.MissingFields.Count > 0) { <span class="count-badge warn" data-tip="@($"Noch leer: {string.Join(", ", Model.MissingFields)}")">@Model.MissingFields.Count</span> }
         </a>
     }
 </nav>
@@ -513,6 +531,14 @@ else if (Model.Tab is "docker" or "proxmox")
 else if (Model.Tab is "users" or "updates")
 {
     <partial name="_AdminTab" model="Model" />
+}
+else if (Model.Tab == "assignments")
+{
+    <partial name="_AssignmentsPanel" model='("device", d.Id, (Guid?)null)' />
+}
+else if (Model.Tab == "links")
+{
+    <partial name="_Links" model='new Bastion.Server.Customers.WebLinks.View(d.Id, Model.Links, Model.CanEdit, "Noch keine Verknüpfungen für dieses Gerät.")' />
 }
 else if (Model.Tab == "custom" && Model.Fields is { } cf)
 {
@@ -710,18 +736,19 @@ else
 {
 <div class="device-grid">
     <div class="device-main">
+        @if (Model.ShowsAvailability) {
         <section class="card collapsible" data-collapse="availability">
             <div class="card-head">
                 <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4" /></svg> Verfügbarkeit</h2>
                 @if (a.Percent is { } total)
                 {
-                    <span class="pct @AvailabilityReport.DayClass(total)">@Pct(total) %</span>
+                    <span class="pct @AvailabilityReport.DayClass(total)" data-tip="Verfügbarkeit @AvailabilityWindow.InDays(Model.AvailabilityDays)">@Pct(total) % <small>@AvailabilityWindow.DaysText(Model.AvailabilityDays)</small></span>
                 }
                 <button type="button" class="icon-button collapse-toggle" data-collapse-toggle aria-expanded="true" data-tip="Einklappen" aria-label="Einklappen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg></button>
             </div>
             <div class="avail">
-                <div class="avail-label"><span>Letzte 30 Tage</span><span>Klick auf einen Tag zeigt den Tagesverlauf.</span></div>
-                <div class="day-bars">
+                <div class="avail-label"><span>@AvailabilityWindow.Last(AvailabilityWindow.DaysText(Model.AvailabilityDays))</span><span>Klick auf einen Tag zeigt den Tagesverlauf.</span></div>
+                <div class="day-bars@(a.DayBars.Count > 60 ? " many" : "")">
                     @for (var i = 0; i < a.DayBars.Count; i++)
                     {
                         var day = a.DayBars[i];
@@ -732,13 +759,13 @@ else
                 </div>
                 <div class="avail-axis"><span>@a.DayBars[0].Date.ToString("dd.MM.")</span><span>@a.DayBars[^1].Date.ToString("dd.MM.")</span></div>
 
-                <div data-timeline-24h>
-                    <div class="avail-label"><span>Letzte 24 Stunden</span><span class="tl-tools" data-tl-tools></span></div>
+                <div data-timeline-recent>
+                    <div class="avail-label"><span>@AvailabilityWindow.Last(AvailabilityWindow.HoursText(Model.AvailabilityHours))</span><span class="tl-tools" data-tl-tools></span></div>
                     <div class="timeline"></div>
                     <div class="avail-axis">
                         @for (var i = 0; i <= 4; i++)
                         {
-                            <span>@((a.Now - TimeSpan.FromHours(24 - 6 * i)).ToLocalTime().ToString("HH:mm"))</span>
+                            <span>@((a.Now - TimeSpan.FromHours(Model.AvailabilityHours * (4 - i) / 4.0)).ToLocalTime().ToString(Model.AvailabilityHours > 24 ? "dd.MM. HH:mm" : "HH:mm"))</span>
                         }
                     </div>
                 </div>
@@ -747,14 +774,14 @@ else
                     <span><i class="good"></i> Online bzw. ≥ 99,5 %</span>
                     <span><i class="warn"></i> 95–99,5 %</span>
                     <span><i class="bad"></i> Offline bzw. &lt; 95 %</span>
-                    <span><i class="none"></i> Noch nicht registriert</span>
+                    <span><i class="none"></i> Keine Daten</span>
                 </div>
 
                 <div class="outages">
                     <div class="section-label">Letzte Ausfälle <span class="muted">(ab @((int)AvailabilityReport.MinOutage.TotalMinutes) Minuten)</span></div>
                     @if (a.Outages.Count == 0)
                     {
-                        <p class="muted">Keine Ausfälle in den letzten 30 Tagen.</p>
+                        <p class="muted">Keine Ausfälle @AvailabilityWindow.InDays(Model.AvailabilityDays).</p>
                     }
                     else
                     {
@@ -773,10 +800,12 @@ else
                 </div>
             </div>
         </section>
+        }
 
         <section class="card">
             <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 8h.01M11 12h1v4h1" /></svg> Allgemeine Informationen</h2></div>
             <dl class="facts right">
+                @Fact("Computername", d.ComputerName)
                 @Fact("Gerätetyp", ov.Type)
                 @Fact("Betriebssystem", d.OsDescription)
                 @Fact("Version", d.OsDisplayVersion)
@@ -1004,10 +1033,11 @@ else
                 </form>
                 <p class="muted fine">Mehrere Tags mit Komma trennen.</p>
             }
-            else if (d.Tags.Count == 0)
+            else if (d.Tags.Count + Model.InheritedTags.Count == 0)
             {
                 <p class="muted fine">Keine Tags.</p>
             }
+            <partial name="_InheritedTags" model="(Model.InheritedTags, Model.CanSeeCustomers, Model.CanAssignments)" />
         </section>
 
         <section class="card tile">
@@ -1119,9 +1149,12 @@ else
 {
     <partial name="_AppsDialog" model="Model" />
 }
+<script src="~/js/scoped.js" asp-append-version="true"></script>
 <script src="~/js/timeline.js" asp-append-version="true"></script>
-<script type="application/json" id="last-24h">@Html.Raw(Model.Last24hJson())</script>
+@if (Model.ShowsAvailability) {
+<script type="application/json" id="recent-data">@Html.Raw(Model.RecentJson())</script>
 <script type="application/json" id="day-data" data-zone="@TimeZoneInfo.Local.Id">@Html.Raw(Model.DayDetailsJson().Replace("</", "<\\/"))</script>
+}
 
 <dialog class="modal" id="power-dialog" aria-labelledby="power-title">
     <form method="post" asp-page-handler="Power" asp-route-tab="@Model.Tab" class="modal-body">
@@ -1153,14 +1186,13 @@ else
 
 <dialog class="modal" id="schedule-dialog" aria-labelledby="schedule-title">
     <form method="post" asp-page-handler="ScheduleRestart" asp-route-tab="@Model.Tab" class="modal-body" data-schedule-form>
-        <input type="hidden" name="offset" data-tz-offset />
         <div class="modal-head">
             <h2 id="schedule-title">Neustart planen</h2>
             <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
         </div>
         <p>Der Server löst den Neustart zur gewählten Zeit aus. Angemeldete Benutzer bekommen zwei Minuten vorher eine Warnung. Ist das Gerät offline, wird der Neustart bis zu einer Stunde später nachgeholt, danach verfällt er.</p>
-        <label class="field">Zeitpunkt (deine Ortszeit)
-            <input type="datetime-local" name="when" required data-schedule-when />
+        <label class="field">Zeitpunkt (@Model.Zone.Label@(Model.Zone.Differs ? $", dort ist es {TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, Model.Zone.Zone):HH:mm} Uhr" : ""))
+            <input type="datetime-local" name="when" required data-schedule-when value="@TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow.AddHours(1), Model.Zone.Zone).ToString("yyyy-MM-ddTHH:00")" />
         </label>
         <label class="field">Hinweis für angemeldete Benutzer (optional)
             <input name="message" maxlength="500" />
@@ -1238,7 +1270,7 @@ else
 <dialog class="modal" id="tz-dialog" aria-labelledby="tz-title">
     <form method="post" asp-page-handler="TimeZone" asp-route-tab="@Model.Tab" class="modal-body">
         <div class="modal-head">
-            <h2 id="tz-title">Zeitzone festlegen</h2>
+            <h2 id="tz-title">Uhr des Geräts umstellen</h2>
             <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
         </div>
         <p class="muted">Aktuell: @(d.TimeZone ?? "unbekannt"). Die Zeitzone wird sofort auf dem Gerät umgestellt.</p>
@@ -1258,7 +1290,7 @@ else
 </dialog>
 
 <partial name="_MaintenanceDialog" model='new Bastion.Server.Pages.Shared.MaintenanceDialog("maintenance-dialog", $"/devices/{d.Id}?handler=Maintenance&tab={Model.Tab}",
-    "Markiert das Gerät als „in Wartung“. Sobald es Warnungen und Checks gibt, bleiben sie für Geräte in Wartung still.", d.MaintenanceNote, Bastion.Server.Customers.Maintenance.Active(d, DateTimeOffset.UtcNow))' />
+    "Markiert das Gerät als „in Wartung“. Sobald es Warnungen und Checks gibt, bleiben sie für Geräte in Wartung still.", d.MaintenanceNote, Bastion.Server.Customers.Maintenance.Active(d, DateTimeOffset.UtcNow), Model.Zone)' />
 
 @if (Model.CanBitLocker)
 {
@@ -1283,7 +1315,7 @@ else
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
             </button>
         </div>
-        <p><strong>@d.Hostname</strong> verschwindet aus Bastion RMM. Das lässt sich nicht rückgängig machen.@(Model.StoredBitLockerKeys > 0 ? " Gespeicherte BitLocker-Schlüssel bleiben im Archiv unter Infrastruktur, BitLocker, bis sie dort jemand löscht." : "")</p>
+        <p><strong>@d.Hostname</strong> verschwindet aus Bastion RMM. Das lässt sich nicht rückgängig machen.@(Model.StoredBitLockerKeys > 0 ? " Gespeicherte BitLocker-Schlüssel bleiben im Archiv unter Inventar, BitLocker, bis sie dort jemand löscht." : "")</p>
         <div class="modal-explain">
             <strong>Mit Deinstallation</strong>
             <ul>
@@ -1363,14 +1395,14 @@ else
         const q = sel => dayDialog.querySelector(sel);
         const dayZone = document.getElementById('day-data')?.dataset.zone;
         const dayLine = bastionTimeline(q('[data-day-timeline]'), { zone: dayZone, whole: 'Ganzer Tag' });
-        const last24 = document.querySelector('[data-timeline-24h]');
-        if (last24) {
-            const line = bastionTimeline(last24, { zone: dayZone, whole: 'Alles' });
-            line.show(JSON.parse(document.getElementById('last-24h').textContent));
+        const recent = document.querySelector('[data-timeline-recent]');
+        if (recent) {
+            const line = bastionTimeline(recent, { zone: dayZone, whole: 'Alles' });
+            line.show(JSON.parse(document.getElementById('recent-data').textContent));
             // Ein älterer Ausfall steht nur im Verlauf seines Tages.
             document.querySelectorAll('.outages .outage').forEach(o => o.addEventListener('click', () => {
                 const from = Number(o.dataset.from), to = Number(o.dataset.to);
-                if (line.covers(from, to)) { line.focus(from, to); last24.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
+                if (line.covers(from, to)) { line.focus(from, to); recent.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
                 const day = dayData.findIndex(d => to > d.from && from < d.to);
                 if (day >= 0) { showDay(day); dayDialog.showModal(); dayLine.focus(from, to); }
             }));
@@ -1408,7 +1440,6 @@ else
             if (e.key === 'ArrowLeft') showDay(current - 1);
             if (e.key === 'ArrowRight') showDay(current + 1);
         });
-        dayDialog.addEventListener('click', e => { if (e.target === dayDialog) dayDialog.close(); });
 
         // Notizen bearbeiten
         const view = document.querySelector('[data-notes-view]');

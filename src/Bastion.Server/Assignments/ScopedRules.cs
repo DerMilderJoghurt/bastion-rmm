@@ -40,6 +40,8 @@ public abstract class ScopedRules<T>(string kind) where T : class, IScopedRule<T
     public T Global => Own(GlobalScope, Guid.Empty) ?? new T().Clean();
     public T? Own(string scope, Guid target) => _rules.GetValueOrDefault((scope, target));
     public IReadOnlyList<(Guid RuleId, T Rule)> Assignments => _rules.Where(r => r.Key.Scope == Assignment).Select(r => (r.Key.Target, r.Value)).ToList();
+    /// <summary>Alles, was jemand je Kunde, Standort, Gerät oder Zuweisung festgelegt hat.</summary>
+    public IReadOnlyList<(string Scope, Guid Target, T Rule)> All => _rules.Where(r => r.Key.Scope != GlobalScope).Select(r => (r.Key.Scope, r.Key.Target, r.Value)).ToList();
     /// <summary>Gibt es irgendwo eine Regel, die einschaltet?</summary>
     public bool Any => _rules.Values.Any(r => r.Enabled);
 
@@ -47,8 +49,15 @@ public abstract class ScopedRules<T>(string kind) where T : class, IScopedRule<T
     {
         // Regeln gelöschter Kunden, Standorte, Geräte und Zuweisungen räumt erst der nächste Start weg, bis dahin fragt niemand nach ihnen.
         await db.ScopeRules.Where(r => r.Kind == kind && (r.Scope == Customer && !db.Customers.Any(c => c.Id == r.Target) || r.Scope == Site && !db.Sites.Any(s => s.Id == r.Target)
-            || r.Scope == Device && !db.Agents.Any(a => a.Id == r.Target) || r.Scope == Assignment && !db.AssignmentRules.Any(a => a.Id == r.Target))).ExecuteDeleteAsync(ct);
+            || r.Scope == Device && !db.Agents.Any(a => a.Id == r.Target))).ExecuteDeleteAsync(ct);
         var rows = await db.ScopeRules.AsNoTracking().Where(r => r.Kind == kind).ToListAsync(ct);
+        if (rows.Any(r => r.Scope == Assignment))
+        {
+            var known = (await AssignmentTargets.LoadAsync(db, ct)).Select(t => t.Id).ToHashSet();
+            var gone = rows.Where(r => r.Scope == Assignment && !known.Contains(r.Target)).ToList();
+            foreach (var r in gone) await db.ScopeRules.Where(x => x.Kind == kind && x.Scope == Assignment && x.Target == r.Target).ExecuteDeleteAsync(ct);
+            rows = [.. rows.Except(gone)];
+        }
         _rules = rows.Select(r => (r.Scope, r.Target, Rule: Parse(r.Json))).Where(r => r.Rule is not null).ToImmutableDictionary(r => (r.Scope, r.Target), r => r.Rule!);
     }
 
@@ -92,7 +101,7 @@ public abstract class ScopedRules<T>(string kind) where T : class, IScopedRule<T
     {
         var devices = await agents.Select(a => new { a.Id, a.SiteId, Site = a.Site!.Name, CustomerId = (Guid?)a.Site.CustomerId, Customer = a.Site.Customer!.Name }).ToListAsync(ct);
         var assigned = await AssignmentPick.EvaluateAsync(db, agents, Assignments, r => r.Enabled, ct);
-        var names = assigned.Count == 0 ? [] : await db.AssignmentRules.Select(r => new { r.Id, r.Name }).ToDictionaryAsync(r => r.Id, r => r.Name, ct);
+        var names = assigned.Count == 0 ? [] : (await AssignmentTargets.LoadAsync(db, ct)).ToDictionary(t => t.Id, t => t.Name);
         return devices.ToDictionary(d => d.Id, d =>
             !inherited && Own(Device, d.Id) is { } own ? new(own, "eigene Regel")
             : assigned.TryGetValue(d.Id, out var id) && Own(Assignment, id) is { } hit ? new(hit, $"Zuweisung „{names.GetValueOrDefault(id)}“")

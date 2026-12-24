@@ -30,7 +30,7 @@ public sealed class PackageSourcesModel(BastionDbContext db, PackageRepositories
     public async Task OnGetAsync(CancellationToken ct)
     {
         CanSetup = (await userAccess.GetAsync(ct)).HasGlobal(Permissions.SoftwareInstall);
-        Rules = (await db.AssignmentRules.AsNoTracking().Where(r => r.Type == "packages" || r.Type == "all").OrderBy(r => r.Name).Select(r => new { r.Id, r.Name }).ToListAsync(ct)).Select(r => (r.Id, r.Name)).ToList();
+        Rules = (await Bastion.Server.Assignments.AssignmentTargets.LoadAsync(db, ct)).Where(r => r.Type is "packages" or "all").Select(r => (r.Id, r.Name)).ToList();
         var agents = await db.Agents.AsNoTracking().Where(a => a.OsPlatform == "windows" && a.RemovalRequestedUtc == null).OrderBy(a => a.Hostname)
             .Select(a => new { a.Id, a.Hostname, Customer = a.Site == null ? null : a.Site.Customer!.Name, a.AgentVersion, a.HealthJson }).ToListAsync(ct);
         var valid = await repositories.ForAsync(db, db.Agents, ct);
@@ -68,7 +68,7 @@ public sealed class PackageSourcesModel(BastionDbContext db, PackageRepositories
         if (!string.IsNullOrEmpty(source) && old is null) return Back("Diese Paketquelle gibt es nicht mehr.", bad: true);
         PackageRepository entry;
         if (scope == "rules" && rules is not { Length: > 0 }) return Back("Nicht gespeichert: Bitte mindestens eine Zuweisung auswählen oder die Quelle für alle Geräte gelten lassen.", bad: true);
-        IReadOnlyList<Guid>? valid = scope == "rules" ? await db.AssignmentRules.Where(r => rules!.Contains(r.Id)).Select(r => r.Id).Take(50).ToListAsync(ct) : null;
+        IReadOnlyList<Guid>? valid = scope == "rules" ? (await Bastion.Server.Assignments.AssignmentTargets.LoadAsync(db, ct)).Select(r => r.Id).Where(rules!.Contains).Take(50).ToList() : null;
         if (old?.Extension is not null) entry = old with { Rules = valid };
         else
         {

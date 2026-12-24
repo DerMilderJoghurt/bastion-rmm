@@ -60,8 +60,8 @@ public sealed class SpeedTests(TimeProvider time)
         var at = test.StartedUtc > time.GetUtcNow() ? time.GetUtcNow() : test.StartedUtc.ToUniversalTime();
         var (down, up, latency) = (Rate(test.Down), Rate(test.Up), test.LatencyMs is >= 0 and < 100_000 ? test.LatencyMs : null);
         await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO speed_tests (id, agent_id, at_utc, target, down, up, latency_ms, bytes_down, bytes_up, place, error, requested_by, streams)
-            VALUES ({test.Id}, {agentId}, {at}, {test.Target}, {down}, {up}, {latency}, {Math.Max(0, test.BytesDown)}, {Math.Max(0, test.BytesUp)}, {Clip(test.Place, 100)}, {Clip(test.Error, 500)}, {(_users.TryRemove(test.Id, out var user) ? Clip(user, 64) : null)}, {Math.Clamp(test.Streams, 0, 64)})
+            INSERT INTO speed_tests (id, agent_id, at_utc, target, down, up, latency_ms, bytes_down, bytes_up, place, error, requested_by, streams, cancelled)
+            VALUES ({test.Id}, {agentId}, {at}, {test.Target}, {down}, {up}, {latency}, {Math.Max(0, test.BytesDown)}, {Math.Max(0, test.BytesUp)}, {Clip(test.Place, 100)}, {Clip(test.Error, 500)}, {(_users.TryRemove(test.Id, out var user) ? Clip(user, 64) : null)}, {Math.Clamp(test.Streams, 0, 64)}, {test.Cancelled})
             ON CONFLICT (id) DO NOTHING
             """, ct);
     }

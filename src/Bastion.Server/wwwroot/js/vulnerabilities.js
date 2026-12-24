@@ -23,9 +23,11 @@
     const Kinds = { installed: 'Installiert', portable: 'Ohne Installation', setup: 'Setup-Datei' };
     const badge = (s, n) => el('span', 'badge sv ' + level(s)[3], (n ? N(n) + ' ' : '') + level(s)[2]);
     const flame = n => el('span', 'badge sv x', icon(I.flame), (n ? N(n) + ' ' : '') + 'Ausgenutzt');
-    const badges = c => [c.exploited > 0 && flame(c.exploited), ...Levels.filter(l => c[l[1]] > 0).map(l => badge(l[0], c[l[1]]))].filter(Boolean);
+    /** Gilt nur, wenn etwas dazu kommt, das Bastion am Gerät nicht feststellen kann. */
+    const maybe = (n, why) => { const b = el('span', 'badge sv b', (n ? N(n) + ' ' : '') + 'Bedingt'); b.dataset.tip = why ? `${why}. Ob das hier so ist, kann Bastion nicht feststellen.` : 'Gilt nur zusammen mit etwas, das Bastion am Gerät nicht feststellen kann. Zählt in den anderen Zahlen nicht mit.'; b.tabIndex = 0; return b; };
+    const badges = c => [c.conditional > 0 && maybe(c.conditional), c.exploited > 0 && flame(c.exploited), ...Levels.filter(l => c[l[1]] > 0).map(l => badge(l[0], c[l[1]]))].filter(Boolean);
     /** Zahl zum Sortieren: ausgenutzt vor kritisch vor hoch. */
-    const weight = c => [c.exploited, c.critical, c.high, c.medium, c.low, c.none];
+    const weight = c => [c.exploited, c.critical, c.high, c.medium, c.low, c.none, c.conditional];
     const heavier = (a, b) => { const x = weight(a), y = weight(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return y[i] - x[i]; return 0; };
     const button = (text, cls, i, click) => { const b = el('button', 'button small ' + cls, i ? icon(i) : null, text); b.type = 'button'; b.addEventListener('click', e => { e.stopPropagation(); click(b); }); return b; };
     const nvd = id => { const a = el('a', 'vuln-cve', id, icon(I.ext)); a.href = 'https://nvd.nist.gov/vuln/detail/' + encodeURIComponent(id); a.target = '_blank'; a.rel = 'noopener noreferrer'; a.addEventListener('click', e => e.stopPropagation()); return a; };
@@ -94,7 +96,7 @@
                 box.addEventListener('change', () => { box.checked ? picked.add(c.id) : picked.delete(c.id); sync(); });
                 const td = el('td', 'sel', box); td.addEventListener('click', e => e.stopPropagation()); tr.append(td);
             }
-            tr.append(el('td', null, badge(c.severity)), el('td', 'mid', score(c.score)), el('td', null, nvd(c.id)), el('td', null, c.exploited ? flame() : null), ...(context.program ? [] : [el('td', 'mid', N(c.devices))]),
+            tr.append(el('td', 'vuln-grade', badge(c.severity), c.condition && maybe(0, c.condition)), el('td', 'mid', score(c.score)), el('td', null, nvd(c.id)), el('td', null, c.exploited ? flame() : null), ...(context.program ? [] : [el('td', 'mid', N(c.devices))]),
                 el('td', 'mono fine', c.fixed || (c.last ? 'nach ' + c.last : 'noch offen')), el('td', 'nowrap', date(c.published)), el('td', 'vuln-text', c.text || '–'));
             tr.addEventListener('click', () => drawer(c, context, list));
             return tr;
@@ -133,10 +135,6 @@
         const d = el('dialog', 'vuln-drawer'), close = el('button', 'icon-button', icon(I.x)), body = el('div', 'vuln-drawer-body'), foot = el('footer');
         close.type = 'button'; close.setAttribute('aria-label', 'Schließen'); close.addEventListener('click', () => d.close());
         d.append(grip(d, kind), el('header', null, el('strong', null, title), ...marks, close), body, foot);
-        // Nur ein Klick, der auf dem Hintergrund begonnen hat, schließt. Beim Ziehen endet die Maus oft dort.
-        let outside = false;
-        d.addEventListener('pointerdown', e => { outside = e.target === d; });
-        d.addEventListener('click', e => { if (outside && e.target === d) d.close(); });
         d.addEventListener('close', () => d.remove());
         document.body.append(d); d.showModal(); close.blur();
         return { d, body, foot };
@@ -151,7 +149,7 @@
     /** Was dasselbe Update noch schließt: dieselbe KB-Nummer oder eine Lücke, die schon mit einer früheren Version behoben war. */
     const related = (c, list, p) => !p || !c.fixed ? [] : list.filter(o => o.id !== c.id && o.fixed && (o.fixed === c.fixed || c.note && o.note === c.note || p.kind !== 'package' && older(o.fixed, c.fixed) < 0));
     function drawer(c, context, list = []) {
-        const { body, foot, d } = side('cve', c.id, badge(c.severity), c.score != null && el('span', 'badge', score(c.score)), c.exploited && flame());
+        const { body, foot, d } = side('cve', c.id, badge(c.severity), c.score != null && el('span', 'badge', score(c.score)), c.condition && maybe(0, c.condition), c.exploited && flame());
         const part = (title, ...kids) => { const s = el('section', null, el('h3', null, title), ...kids); body.append(s); return s; };
         const p = context.program, dev = context.device;
         const kb = /^KB\d+$/.test(c.note || '') ? c.note : null, missing = el('div', 'vuln-box vuln-missing');
@@ -159,6 +157,7 @@
             el('span', 'muted', [p && p.version && (c.fixed || c.last) ? `Installiert ist ${p.version}` : '', kb && c.fixed ? `das Update bringt ${c.fixed}` : '', c.note === 'esm' ? 'gibt es nur mit Ubuntu Pro' : '', p?.fix ? `${p.fix.source} bietet ${p.fix.version} an` : ''].filter(Boolean).join(', ')));
         if (c.link) { const a = el('a', null, 'Seite des Herstellers', icon(I.ext)); a.href = c.link; a.target = '_blank'; a.rel = 'noopener noreferrer'; missing.append(a); }
         part(c.fixed || c.last ? 'Fehlendes Update' : 'Update', missing);
+        if (c.condition) part('Gilt nur unter einer Bedingung', el('div', 'vuln-box', el('strong', null, c.condition + '.'), el('div', 'muted', 'Ob das auf diesem Gerät so ist, kann Bastion nicht feststellen. Trifft es nicht zu, kannst du die Lücke als Fehlalarm setzen.')));
         part('Beschreibung', el('div', 'vuln-box', c.text || 'Die Quelle nennt keine Beschreibung.'));
         if (c.exploited) part('Wird bereits ausgenutzt', el('div', 'vuln-box bad', `Seit ${date(c.exploited.added)} auf der Liste der US-Behörde CISA.` + (c.exploited.due ? ` Deren Frist zum Schließen: ${date(c.exploited.due)}${c.exploited.overdue ? ', überfällig' : ''}.` : '') + (c.exploited.ransomware ? ' Wird auch für Erpressungssoftware benutzt.' : '')));
         const same = related(c, list, p);
@@ -179,6 +178,7 @@
             step('Regel laut ' + c.source);
             step(c.fixed ? `Betroffen ist jede Version kleiner als ${c.fixed}` : c.last ? `Betroffen ist jede Version bis einschließlich ${c.last}` : 'Betroffen ist jede Version, die Distribution hat noch keine Korrektur', 'rule');
             if (c.fixed || c.last) step(`${p.version} ${c.fixed ? 'ist kleiner als ' + c.fixed : 'liegt nicht über ' + c.last}: betroffen`, 'rule');
+            if (c.condition) step(`Bedingung: ${c.condition}, hier nicht feststellbar`, 'rule');
             const proofs = el('div', 'vuln-proofs', part('Nachweis 1: Versionsvergleich', why));
             const check = checkOf(p), box = el('div', 'vuln-box mono', ...(p.steps ? p.steps.split('\n').map(s => el('div', null, s)) : [el('div', 'muted', p.check ? 'Keine Einzelheiten.' : 'Noch nicht geprüft. Der Agent prüft beim nächsten Scan nach, sobald das Gerät online ist.')]));
             if (p.checkedUtc) box.append(el('div', 'muted', '│ geprüft am ' + stamp(p.checkedUtc)));
@@ -291,7 +291,7 @@
             if (own.site) scope.append(option('site:' + own.site, `Ganzer Standort ${own.siteName}`), option('customer:' + own.of, `Ganzer Kunde ${own.ofName}`));
             if (own.everywhere) scope.append(option('all:', 'Alle Kunden'));
         } else {
-            try { const t = await loadTargets(); scope = targetSelect(t, !customer && t.all ? ['all:', 'Alle Kunden'] : null); if (!customer && t.all && t.rules.length) { const g = el('optgroup'); g.label = 'Zuweisungen'; g.append(...t.rules.map(r => option('rule:' + r.id, r.name))); scope.append(g); } }
+            try { const t = await loadTargets(); scope = targetSelect(t, !customer && t.all ? ['all:', 'Alle Kunden'] : null); if (!customer && t.all && t.parts.length) { const g = el('optgroup'); g.label = 'Zuweisungen'; g.append(...t.parts.map(r => option('rule:' + r.id, r.name))); scope.append(g); } }
             catch (e) { d.close(); failed(e); return; }
         }
         const wanted = level ? `${level}:${target || ''}` : customer ? 'customer:' + customer : '';
@@ -316,7 +316,7 @@
             const sync = () => {
                 const hours = often.value === '' ? null : Number(often.value);
                 windowRow.hidden = !hours; times.hidden = when.value === 'any';
-                hint.textContent = hours && hours < 3 ? 'Jeder Scan durchsucht alle Laufwerke. So oft hintereinander belastet das ein Gerät spürbar.' : hours && when.value === 'window' ? 'Es gilt die Uhr des Geräts. War es im ganzen Zeitfenster aus, holt es den Scan nach, sobald es sich wieder meldet.' : '';
+                hint.textContent = hours && hours < 3 ? 'Jeder Scan durchsucht alle Laufwerke. So oft hintereinander belastet das ein Gerät spürbar.' : hours && when.value === 'window' ? 'Es gilt die Zeitzone für Zeitpläne. War das Gerät im ganzen Zeitfenster aus, holt es den Scan nach, sobald es sich wieder meldet.' : '';
             };
             const savePlan = async () => {
                 sync();
@@ -442,8 +442,9 @@
             if (mine !== round) return;
             data = next;
             const busy = notice(data.feeds);
-            $('summary').textContent = `${many(data.total.total, 'verschiedene CVE', 'verschiedene CVEs')}${data.total.findings > data.total.total ? ` (${N(data.total.findings)} Funde)` : ''} · ${N(data.rows.length)} von ${many(data.devices, 'Gerät', 'Geräten')} betroffen` + (data.feeds.updated ? ` · Datenstand ${stamp(data.feeds.updated)}` : '')
-                + (data.scanning - data.running > 0 ? ` · ${many(data.scanning - data.running, 'Gerät wartet', 'Geräte warten')} auf den Scan` : '') + (data.pending ? ` · ${many(data.pending, 'Gerät wartet', 'Geräte warten')} auf Verbindung` : '');
+            $('summary').replaceChildren(`${many(data.total.total, 'verschiedene CVE', 'verschiedene CVEs')}${data.total.findings > data.total.total ? ` (${N(data.total.findings)} Funde)` : ''} · ${N(data.rows.length)} von ${many(data.devices, 'Gerät', 'Geräten')} betroffen` + (data.feeds.updated ? ` · Datenstand ${stamp(data.feeds.updated)}` : '')
+                + (data.scanning - data.running > 0 ? ` · ${many(data.scanning - data.running, 'Gerät wartet', 'Geräte warten')} auf den Scan` : '') + (data.pending ? ` · ${many(data.pending, 'Gerät wartet', 'Geräte warten')} auf Verbindung` : ''),
+                ...rest(data.missing, 'noch nicht geprüft', 'Noch nicht geprüft'), ...rest(data.failed, 'mit fehlgeschlagenem Scan', 'Letzter Scan fehlgeschlagen'));
             if ($('stop')) $('stop').hidden = !(data.scanning + data.pending);
             const sum = data.done + data.scanning;
             $('progress').hidden = !data.scanning;
@@ -453,11 +454,23 @@
             if (busy || data.scanning) again(data.scanning ? 3000 : 8000); else clearTimeout(timer);
         } catch (e) { if (mine === round && !quiet) { $('summary').textContent = e.message; } }
     }
+    /** Geräte ohne Schwachstellen stehen nicht in der Liste. Die ohne Ergebnis fallen hier auf. */
+    function rest(list, text, title) {
+        if (!list.length) return [];
+        const b = el('button', 'link-button', `${many(list.length, 'Gerät', 'Geräte')} ${text}`); b.type = 'button';
+        b.addEventListener('click', () => {
+            const { body, foot } = side('software', title); foot.hidden = true;
+            body.append(table('vuln-rest', ['Gerät', ...(customer ? [] : ['Kunde']), 'Standort', ...(list.some(x => x.error) ? ['Grund'] : [])], list, x =>
+                el('tr', null, el('td', 'host', link(`/devices/${x.id}?tab=vulnerabilities`, x.name)), ...(customer ? [] : [el('td', null, x.customer || 'Nicht zugeordnet')]), el('td', null, x.site || '–'), ...(list.some(y => y.error) ? [el('td', 'muted', x.error || '–')] : [])), 'Keine Geräte.').box);
+        });
+        return [' · ', b];
+    }
     function tiles() {
         const t = data.total;
         const tile = (mark, n, text, cls) => { const b = el('button', 'stat ' + (cls || ''), mark, el('div', 'stat-value', N(n)), el('small', cls === 'hot' && n ? 'bad' : '', text)); b.type = 'button'; return b; };
         const pick = (b, value) => { b.addEventListener('click', () => { state.severity = state.severity === value ? '' : value; $('severity').value = state.severity; $('severity').dispatchEvent(new Event('change', { bubbles: true })); }); b.setAttribute('aria-pressed', state.severity === value); return b; };
-        $('tiles').replaceChildren(...Levels.slice(0, 4).map(l => pick(tile(badge(l[0]), t[l[1]], t[l[1]] === 1 ? 'CVE' : 'CVEs'), String(l[0]))), pick(tile(flame(), t.exploited, t.overdue ? `${N(t.overdue)} überfällig` : 'keine überfällig', 'hot'), '9'));
+        $('tiles').replaceChildren(...Levels.slice(0, 4).map(l => pick(tile(badge(l[0]), t[l[1]], t[l[1]] === 1 ? 'CVE' : 'CVEs'), String(l[0]))), pick(tile(flame(), t.exploited, t.overdue ? `${N(t.overdue)} überfällig` : 'keine überfällig', 'hot'), '9'),
+            ...(t.conditional || state.severity === '8' ? [pick(tile(maybe(0), t.conditional, 'nicht mitgezählt'), '8')] : []));
     }
     function renderAll() {
         if (!data) return;
@@ -515,7 +528,8 @@
     const Sorts = { severity: (a, b) => heavier(a.counts, b.counts), cves: (a, b) => b.counts.total - a.counts.total, devices: (a, b) => b.devices - a.devices || heavier(a.counts, b.counts), name: (a, b) => (a.name || a.group).localeCompare(b.name || b.group, 'de', { numeric: true }) };
     /** In Tabellen nur die Zahl in der Farbe des Schweregrads, sonst passt es nicht in die Zeile. */
     const small = (b, text, n) => { b.dataset.tip = text; b.setAttribute('aria-label', `${N(n)} ${text}`); return b; };
-    const marks = c => { const td = el('td', 'vuln-badges', ...[c.exploited > 0 && small(el('span', 'badge sv x', icon(I.flame), N(c.exploited)), 'Ausgenutzt', c.exploited), ...Levels.filter(l => c[l[1]] > 0).map(l => small(el('span', 'badge sv ' + l[3], N(c[l[1]])), l[2], c[l[1]]))]); td.dataset.filter = [c.exploited > 0 && 'Ausgenutzt', ...Levels.filter(l => c[l[1]] > 0).map(l => l[2])].filter(Boolean).join('\n'); return td; };
+    const marks = c => { const td = el('td', 'vuln-badges', ...[c.conditional > 0 && small(el('span', 'badge sv b', N(c.conditional)), 'Bedingt', c.conditional), c.exploited > 0 && small(el('span', 'badge sv x', icon(I.flame), N(c.exploited)), 'Ausgenutzt', c.exploited), ...Levels.filter(l => c[l[1]] > 0).map(l => small(el('span', 'badge sv ' + l[3], N(c[l[1]])), l[2], c[l[1]]))]); td.dataset.filter = [c.conditional > 0 && 'Bedingt', c.exploited > 0 && 'Ausgenutzt', ...Levels.filter(l => c[l[1]] > 0).map(l => l[2])].filter(Boolean).join('\n'); return td; };
+    const noDevices = () => !data.devices ? 'Hier gibt es noch keine Geräte.' : state.q.trim() || state.severity || state.kind ? 'Nichts passt zum Filter.' : data.missing.length === data.devices ? 'Noch kein Gerät geprüft.' : 'Auf keinem Gerät sind Schwachstellen bekannt.';
     function devicesView() {
         if (customer) return deviceCards();
         const sorted = () => [...data.rows].sort(Sorts[state.sort] && state.sort !== 'devices' ? Sorts[state.sort] : Sorts.severity);
@@ -524,7 +538,7 @@
             tr.append(el('td', 'host', link(tr.dataset.href, r.name)), ...(customer ? [] : [el('td', null, r.customer || 'Nicht zugeordnet')]), el('td', 'muted', r.site || '–'), el('td', null, r.os.replace(/^Microsoft /, '')), el('td', 'mid', N(r.counts.total)), marks(r.counts),
                 el('td', 'nowrap', r.scanned ? stamp(r.scanned) : '–'), el('td', null, el('span', 'status ' + (r.online ? 'online' : 'offline'), r.online ? 'Online' : 'Offline'), scanState(r) || ''));
             return tr;
-        }, 'Kein Gerät mit Schwachstellen.');
+        }, noDevices());
         return el('section', 'card', el('div', 'card-head', el('h2', null, `Geräte (${N(data.rows.length)})`), sorter([['severity', 'Schweregrad'], ['cves', 'Anzahl CVEs'], ['name', 'Name']], () => t.set(sorted()))), t.box);
     }
 
@@ -535,12 +549,12 @@
     const query = () => ({ severity: state.severity, kind: state.kind, unfixed: state.unfixed, q: state.q.trim() });
     function deviceCards() {
         const list = el('div'), box = el('div', null, list), title = el('h2', null, `Geräte (${N(data.rows.length)} betroffen)`);
-        const rows = () => [...[...data.rows].sort(Sorts[state.sort] && state.sort !== 'devices' ? Sorts[state.sort] : Sorts.severity), ...data.others];
+        const rows = () => [...[...data.rows].sort(Sorts[state.sort] && state.sort !== 'devices' ? Sorts[state.sort] : Sorts.severity)];
         const foot = window.bastionPaging.footerAfter(list, 'vuln-device-cards', () => draw());
         function draw() {
             const part = foot.slice(rows());
             list.replaceChildren(...part.map(deviceCard));
-            if (!part.length) list.append(el('p', 'empty flat', data.devices ? 'Nichts passt zum Filter.' : 'Hier gibt es noch keine Geräte.'));
+            if (!part.length) list.append(el('p', 'empty flat', noDevices()));
         }
         box.prepend(el('div', 'vuln-cards-head', title, el('span', 'remote-spacer'), sorter([['severity', 'Schweregrad'], ['cves', 'Anzahl CVEs'], ['name', 'Name']], () => { foot.reset(); draw(); })));
         draw();
@@ -550,17 +564,15 @@
     function deviceCard(r) {
         const same = JSON.stringify([r, query()]), old = kept.get(r.id);
         if (old?.same === same) return old.card;
-        const c = r.counts, card = el('section', 'card vuln-card vuln-device' + (c ? '' : ' quiet')), caret = el('span', 'vuln-caret', icon(I.down));
+        const c = r.counts, card = el('section', 'card vuln-card vuln-device'), caret = el('span', 'vuln-caret', icon(I.down));
         const name = link(`/devices/${r.id}?tab=vulnerabilities`, r.name); name.addEventListener('click', e => e.stopPropagation());
         const go = el('a', 'icon-button', icon(I.open)); go.href = name.href; go.dataset.tip = 'Gerät öffnen'; go.setAttribute('aria-label', r.name + ' öffnen'); go.addEventListener('click', e => e.stopPropagation());
         const status = el('span', 'status ' + (r.online ? 'online' : 'offline'), r.online ? 'Online' : 'Offline');
         const info = el('div', null, el('b', null, name), status, el('small', null, [r.site, r.os.replace(/^Microsoft /, '')].filter(Boolean).join(' · ')));
-        const right = c ? [scanState(r), el('span', 'vuln-count', el('b', null, N(c.total)), c.total === 1 ? ' CVE' : ' CVEs'), c.exploited > 0 && flame(c.exploited), worst(c), go, caret]
-            : [scanState(r) || el('span', 'muted fine', r.checked ? 'Keine bekannten Schwachstellen' : 'Noch nicht geprüft'), go];
+        const right = [scanState(r), el('span', 'vuln-count', el('b', null, N(c.total)), c.total === 1 ? ' CVE' : ' CVEs'), c.conditional > 0 && maybe(c.conditional), c.exploited > 0 && flame(c.exploited), c.total > 0 && worst(c), go, caret];
         const head = el('header', null, info, el('span', 'remote-spacer'), ...right.filter(Boolean));
         card.append(head);
         kept.set(r.id, { same, card });
-        if (!c) return card;
         const dev = { id: r.id, name: r.name, site: r.siteId, siteName: r.site, of: r.customerId, ofName: r.customer, everywhere: data.everywhere };
         folding(card, head, caret, openDevices, r.id, async box => {
             const d = await get('Device', { id: r.id, ...query(), q: matchesDevice(r) ? '' : state.q.trim() });
@@ -661,6 +673,7 @@
         const kids = [el('span', null, `${of(data.programs.length, data.all)} ${data.all === 1 ? 'Programm' : 'Programme'} · ${of(n.total, t.total)} ${t.total === 1 ? 'verschiedene CVE' : 'verschiedene CVEs'}`)];
         if (t.findings > t.total) { kids[0].dataset.tip = `${of(n.findings, t.findings)} Funde: Dieselbe CVE kann in mehreren Programmen stecken.`; kids[0].tabIndex = 0; }
         if (t.exploited > 0) kids.push(chip('9', 'x', 'Ausgenutzt', n.exploited, t.exploited, icon(I.flame)));
+        if (t.conditional > 0) { const b = chip('8', 'b', 'Bedingt', n.conditional, t.conditional); if (state.severity !== '8') b.dataset.tip = 'Nur bedingte zeigen. Sie gelten nur zusammen mit etwas, das Bastion nicht feststellen kann, und zählen sonst nicht mit.'; kids.push(b); }
         for (const l of Levels) if (t[l[1]] > 0) kids.push(l[0] ? chip(String(l[0]), l[3], l[2], n[l[1]], t[l[1]]) : el('span', 'badge sv ' + l[3], `${of(n.none, t.none)} ${l[2]}`));
         kids.push(el('span', 'remote-spacer'));
         if (data.open > 0 || state.unfixed) kids.push(el('label', 'check', check, state.unfixed ? 'Auch ohne Korrektur der Distribution' : `Auch ohne Korrektur der Distribution (${N(data.open)})`));

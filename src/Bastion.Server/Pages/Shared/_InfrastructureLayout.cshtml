@@ -1,15 +1,15 @@
 @inject Bastion.Server.Users.UserAccess UserAccessService
 @using Bastion.Server.Infrastructure
 @{
-    // Infrastruktur mit Untermenü links (ab 0.56.0).
+    // Inventar mit Untermenü links (ab 0.56.0).
     Layout = "_Layout";
     var access = await UserAccessService.GetAsync();
     var path = Context.Request.Path.Value ?? "";
 }
 <div class="admin-shell">
-    <h1 class="admin-title">Infrastruktur</h1>
+    <h1 class="admin-title">Inventar</h1>
     <div class="admin-grid inf-grid">
-        <nav class="admin-nav" aria-label="Infrastruktur">
+        <nav class="admin-nav" aria-label="Inventar">
             @foreach (var s in InfraSection.All.Where(s => s.Allowed(access)))
             {
                 var href = $"/infrastructure/{s.Key}";

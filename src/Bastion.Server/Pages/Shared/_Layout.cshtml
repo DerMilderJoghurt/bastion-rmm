@@ -1,6 +1,8 @@
 @inject Bastion.Server.Users.UserAccess UserAccessService
 @inject Bastion.Server.Data.BastionDbContext Db
 @inject Bastion.Server.Updates.AgentReleases AgentReleases
+@inject Bastion.Server.Agents.AgentConnectionTracker Tracker
+@inject Bastion.Server.RustDesk.RustDeskService RustDesk
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
 @inject Bastion.Server.Updates.ExtensionCatalog Extensions
 @inject Bastion.Server.Remote.ConnectSetup ConnectSetup
@@ -24,7 +26,7 @@
     var devices = Has(Bastion.Server.Users.Permissions.DevicesView);
     // Zuletzt verwendete Geräte aus dem Profil (ab 0.39.0).
     var recentDevices = signedIn && !bare && devices && UserAccessService.UserId is { } recentUid
-        ? await Bastion.Server.Recent.RecentDevices.LoadAsync(Db, recentUid, access, Context.RequestAborted) : [];
+        ? await Bastion.Server.Recent.RecentDevices.LoadAsync(Db, recentUid, access, Tracker, RustDesk, Context.RequestAborted) : [];
     var pageSize = signedIn && !bare ? await UserAccessService.GetPageSizeAsync(Context.RequestAborted) : Bastion.Server.Users.PageSizes.Default;
     var open = signedIn ? await UserAccessService.GetRemotePrefsAsync(Context.RequestAborted) : null;
     // Seitenleiste: Href null = Seite folgt noch (sichtbar, aber nicht anklickbar).
@@ -40,7 +42,7 @@
             new("Geräte", "/", "M3 4h18v12H3zM8 20h8M12 16v4", Active("/") is { Length: > 0 } a ? a : ActiveAny("/devices/"), devices),
             new("Chat", "/chat", "M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5", ActiveAny("/chat"), Has(Bastion.Server.Users.Permissions.ChatView), Unread: true),
             new("Wartungen", null, "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z", "", devices),
-            new("Infrastruktur", "/infrastructure", "M4 5h16v5H4zM4 14h16v5H4zM8 7.5h.01M8 16.5h.01", ActiveAny("/infrastructure"), devices),
+            new("Inventar", "/infrastructure", "M4 5h16v5H4zM4 14h16v5H4zM8 7.5h.01M8 16.5h.01", ActiveAny("/infrastructure"), devices),
         ]),
         new NavGroup("automation", "Automation", "M13 2L4 14h7l-1 8 9-12h-7z", [
             new("Zuweisungen", "/assignments", "M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2", ActiveAny("/assignments"), Has(Bastion.Server.Users.Permissions.AssignmentsView)),
@@ -74,11 +76,15 @@
         try { const t = localStorage.getItem('bastion-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch { }
         try { if (localStorage.getItem('bastion.side') === 'collapsed') document.documentElement.classList.add('side-collapsed'); } catch { }
     </script>
+    <script src="~/js/kind.js" asp-append-version="true"></script>
+    <script src="~/js/wheel.js" asp-append-version="true"></script>
     <script src="~/js/paging.js" asp-append-version="true"></script>
     <script src="~/js/filter.js" asp-append-version="true"></script>
+    <script src="~/js/sortdrag.js" asp-append-version="true"></script>
     <script src="~/js/colwidth.js" asp-append-version="true"></script>
     <script src="~/js/columns.js" asp-append-version="true"></script>
     <script src="~/js/combo.js" asp-append-version="true"></script>
+    <script src="~/js/fieldinput.js" asp-append-version="true"></script>
     <script src="~/js/device-dialogs.js" asp-append-version="true"></script>
     <script src="~/js/overlay.js" asp-append-version="true"></script>
     <script src="~/js/popup.js" asp-append-version="true"></script>
@@ -256,6 +262,7 @@ else
     <script src="~/js/vuln-scan.js" asp-append-version="true"></script>
     <script src="~/js/fit.js" asp-append-version="true"></script>
     <script src="~/js/ask.js" asp-append-version="true"></script>
+    <script src="~/js/dialogs.js" asp-append-version="true"></script>
     <script src="~/js/duration.js" asp-append-version="true"></script>
     <script src="~/js/overlay-scroll.js" asp-append-version="true"></script>
     <script src="~/js/output.js" asp-append-version="true"></script>
@@ -269,6 +276,12 @@ else
         <script src="~/js/connect.js" asp-append-version="true"></script>
         @if (Has(Bastion.Server.Users.Permissions.ChatView)) { <script src="~/js/chat.js" asp-append-version="true"></script> }
         <script src="~/js/network-device.js" asp-append-version="true"></script>
+        @if (devices)
+        {
+            <partial name="_RustDeskOpen" />
+            <script src="~/js/rustdesk.js" asp-append-version="true"></script>
+            <script src="~/js/device-menu.js" asp-append-version="true"></script>
+        }
     }
     <script>
         document.querySelectorAll('[data-toggle-theme]').forEach(b => b.addEventListener('click', () => {

@@ -47,7 +47,7 @@ public sealed class UserEntity
     /// <summary>Filter-Vorlagen der Benutzerliste (ab 0.46.0), gleiche Form wie <see cref="DeviceViewsJson"/>.</summary>
     public string? UserViewsJson { get; set; }
 
-    /// <summary>Filter-Vorlagen der Infrastruktur (ab 0.56.0), gleiche Form wie <see cref="DeviceViewsJson"/>; Scope ist der Bereich.</summary>
+    /// <summary>Filter-Vorlagen des Inventars (ab 0.56.0), gleiche Form wie <see cref="DeviceViewsJson"/>; Scope ist der Bereich.</summary>
     public string? InfraViewsJson { get; set; }
     /// <summary>Gewählte Spalten der Hardware-Liste (ab 0.56.0), gleiche Form wie <see cref="DeviceColumnsJson"/>.</summary>
     public string? HardwareColumnsJson { get; set; }

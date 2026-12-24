@@ -89,12 +89,13 @@ public static class PlatformInfoFactory
         return $"{(OperatingSystem.IsMacOS() ? MacHardware.TimeZoneName() : null) ?? tz.Id} (UTC{sign}{abs.Hours:00}:{abs.Minutes:00})";
     }
 
+    /// <summary>Typische Platzhalter aus BIOS und DMI, je nach Hersteller verschieden groß geschrieben.</summary>
+    private static readonly HashSet<string> Junk = new(StringComparer.OrdinalIgnoreCase)
+        { "To Be Filled By O.E.M.", "To Be Filled By OEM", "Default string", "System Serial Number", "System Product Name", "None", "0", "Not Specified", "Unknown" };
+
     internal static string? Clean(string? value)
     {
         value = CleanText.Of(value)?.Trim();
-        if (string.IsNullOrEmpty(value)) return null;
-        // Typische Platzhalter aus BIOS/DMI ignorieren.
-        string[] junk = ["To Be Filled By O.E.M.", "Default string", "System Serial Number", "System Product Name", "None", "0", "Not Specified"];
-        return junk.Any(j => string.Equals(j, value, StringComparison.OrdinalIgnoreCase)) ? null : value;
+        return string.IsNullOrEmpty(value) || Junk.Contains(value) ? null : value;
     }
 }

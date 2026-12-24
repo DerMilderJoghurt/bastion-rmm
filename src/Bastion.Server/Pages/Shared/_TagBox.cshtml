@@ -1,0 +1,16 @@
+@model Bastion.Server.Customers.TagBox
+<div class="tag-box" data-tag-box data-url="@Model.Url" data-below="@Model.Below" data-edit="@(Model.CanEdit ? "1" : "0")">
+    <p class="muted fine">@Model.Hint</p>
+    <ul class="tag-rows" data-tag-rows></ul>
+    <script type="application/json" data-tag-data>@Html.Raw(System.Text.Json.JsonSerializer.Serialize(new { tags = Model.Own, inherited = Model.Passing }))</script>
+    @if (Model.CanEdit)
+    {
+        <div class="tag-new">
+            <input type="text" list="tag-box-known" maxlength="40" placeholder="Tag eingeben, Enter zum Hinzufügen" aria-label="Neuer Tag" data-tag-input />
+            <label class="asg-switch" data-tip="Neuen Tag gleich vererben: @Model.Below"><input type="checkbox" role="switch" data-tag-pass /><span class="asg-switch-track"></span>Vererben</label>
+        </div>
+        <datalist id="tag-box-known">@foreach (var t in Model.Known) { <option value="@t"></option> }</datalist>
+    }
+    <partial name="_InheritedTags" model="(Model.Inherited, Model.Links, false)" />
+    @Html.AntiForgeryToken()
+</div>

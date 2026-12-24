@@ -65,6 +65,8 @@
         const done = () => { try { localStorage.removeItem('bastion.recent'); } catch { } };
         if (!recent.length && ids.length) recentChange({ op: 'import', import: ids }).then(ok => { if (ok) done(); }); else done();
     }
+    const togglePin = r => { r.pinned = !r.pinned; renderRecent(); recentChange({ op: r.pinned ? 'pin' : 'unpin', id: r.id }); };
+    const dropRecent = r => { recent = recent.filter(x => x.id !== r.id); renderRecent(); recentChange({ op: 'remove', id: r.id }); };
     function renderRecent() {
         if (!recentBox) return;
         const list = recentBox.querySelector('[data-recent-list]');
@@ -75,9 +77,7 @@
             const a = el('a', 'recent-link');
             a.href = r.href ?? `/devices/${r.id}`;
             a.dataset.tipSide = r.name;
-            a.innerHTML = r.icon ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${r.icon}"/></svg>` : r.type === 'Server'
-                ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01"/></svg>'
-                : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4"/></svg>';
+            a.append(bastionKind(r.look));
             const text = el('span', 'nav-label recent-text');
             text.append(el('span', 'recent-name', r.name));
             if (r.sub) text.append(el('span', 'recent-sub', r.sub));
@@ -85,12 +85,20 @@
             const pin = el('button', 'recent-btn' + (r.pinned ? ' on' : ''));
             pin.type = 'button'; pin.setAttribute('aria-label', r.pinned ? 'Lösen' : 'Anheften'); pin.dataset.tip = r.pinned ? 'Lösen' : 'Anheften';
             pin.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 6 4 3H6l4-3zM12 13v7"/></svg>';
-            pin.addEventListener('click', () => { r.pinned = !r.pinned; renderRecent(); recentChange({ op: r.pinned ? 'pin' : 'unpin', id: r.id }); });
+            pin.addEventListener('click', () => togglePin(r));
             const del = el('button', 'recent-btn');
             del.type = 'button'; del.setAttribute('aria-label', 'Entfernen'); del.dataset.tip = 'Aus der Liste entfernen';
             del.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-            del.addEventListener('click', () => { recent = recent.filter(x => x.id !== r.id); renderRecent(); recentChange({ op: 'remove', id: r.id }); });
+            del.addEventListener('click', () => dropRecent(r));
             if (html.classList.contains('side-collapsed')) a.dataset.tip = r.name;
+            // Dasselbe Menü wie in der Geräteliste (ab 0.70.2), dazu das Anheften.
+            row.addEventListener('contextmenu', e => {
+                if (e.shiftKey || !window.bastionDeviceMenu) return;
+                e.preventDefault();
+                const item = window.bastionMenu.item;
+                window.bastionDeviceMenu({ id: r.id, name: r.name, site: r.site, platform: r.platform, online: r.online, acts: r.acts, net: r.net }, e.clientX, e.clientY,
+                    [item('pin', 'M9 4h6l-1 6 4 3H6l4-3zM12 13v7', r.pinned ? 'Lösen' : 'Anheften') + item('drop', 'M6 6l12 12M18 6L6 18', 'Aus der Liste entfernen')], act => act === 'pin' ? togglePin(r) : dropRecent(r));
+            });
             row.append(a, pin, del);
             return row;
         }));
@@ -111,7 +119,6 @@
     const key = () => `${os()}|${siteSel.value}|${daysInput.value}`;
 
     dialog.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => dialog.close()));
-    dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
 
     // Reiter „Deinstallieren“: dieselbe Wahl des Betriebssystems, aber ohne Token und Standort.
     const views = q('[data-install-views]'), quiet = q('[data-remove-quiet]');

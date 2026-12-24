@@ -1,8 +1,8 @@
 namespace Bastion.Shared.Contracts;
 
-/// <summary>Mitglieder der lokalen Gruppen „Administratoren“ und „Benutzer“ (ab Agent 0.75.0), Antwort auf <see cref="AgentActions.LocalGroups"/>.</summary>
-/// <param name="Sid">Die Gruppen heißen je nach Sprache anders, die Kennung ist überall gleich.</param>
-public sealed record LocalGroupDto(string Sid, string Name, IReadOnlyList<GroupMemberDto> Members);
+/// <summary>Eine lokale Gruppe mit ihren Mitgliedern, Antwort auf <see cref="AgentActions.LocalGroups"/>. Agent 0.75 meldet nur „Administratoren“ und „Benutzer“, ab 0.76.0 alle, auch unter Linux und Mac.</summary>
+/// <param name="Sid">Die Gruppen heißen je nach Sprache anders, die Kennung der eingebauten ist überall gleich. Unter Linux und Mac „gid:27“.</param>
+public sealed record LocalGroupDto(string Sid, string Name, IReadOnlyList<GroupMemberDto> Members, string? Comment = null);
 
 /// <param name="Name">„PC\Name“, „DOMÄNE\Name“ oder „AzureAD\Name“, null = lässt sich nicht auflösen.</param>
 /// <param name="Kind">user oder group.</param>

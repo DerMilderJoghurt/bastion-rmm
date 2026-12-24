@@ -30,6 +30,8 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
     {
         // Jeder Lauf sammelt neu: Was beim letzten Mal fehlschlug und jetzt klappt, ist erledigt.
         log?.Resolve(nameof(InventoryCollector));
+        var bitLocker = Safe<(IReadOnlyList<BitLockerVolumeDto>? Volumes, BitLockerIssueDto? Issue)>(BitLockerCollector.Collect, default, "BitLocker");
+        if (bitLocker.Issue is { Kind: BitLockerIssueDto.Error } issue) logger.LogWarning("BitLocker nicht ausgelesen: {Message}", issue.Text);
         var result = new InventoryDto(
             Hostname: Environment.MachineName,
             OsPlatform: platform.OsPlatform,
@@ -50,7 +52,8 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             Users: Safe(Bastion.Agent.Actions.LocalUserActions.Collect, null, "Benutzer"),
             Roles: Safe(Bastion.Agent.Actions.RolesActions.Collect, null, "Rollen"),
             Snapshots: Safe<IReadOnlyDictionary<string, string>?>(Snapshots, null),
-            BitLocker: Safe(BitLockerCollector.Collect, null, "BitLocker"));
+            BitLocker: bitLocker.Volumes,
+            BitLockerIssue: bitLocker.Issue);
         // Zuletzt, damit der Zustand auch Fehler aus diesem Lauf enthält.
         return result with { Health = Safe<AgentHealthDto?>(() => Health(result.Services), null, "Zustand") };
     }

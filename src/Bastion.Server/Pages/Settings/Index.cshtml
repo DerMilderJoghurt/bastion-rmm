@@ -5,135 +5,109 @@
     Layout = "_AdminLayout";
     ViewData["Title"] = "Eigene Felder";
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
-    string TargetText(Bastion.Server.Data.CustomFieldEntity f) => f.Target == "device" && f.Platform is not ("all" or "") ? CustomFieldRules.Platforms[f.Platform] : CustomFieldRules.Targets[f.Target];
+    var close = Ico("M6 6l12 12M18 6L6 18");
 }
 
 <div class="page-head">
     <div>
         <h1>Eigene Felder</h1>
-        <p class="summary">Globale Felder für Kunden, Standorte und Geräte.</p>
+        <p class="summary">Felder für Kunden, Standorte und Geräte. Ein Feld steht nur dort, wo es eingeschaltet ist, und hat an jeder Stelle seinen eigenen Wert. Mit „Vererben“ gelten Werte vom Kunden und Standort auch darunter.</p>
     </div>
     <div class="head-actions">
+        <button type="button" class="button secondary" data-cf-import>@Html.Raw(Ico("M12 3v12M7 10l5 5 5-5M4 20h16")) CSV importieren</button>
         <button type="button" class="button secondary" data-cat-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Kategorie</button>
         <button type="button" class="button" data-cf-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neues Feld</button>
     </div>
 </div>
+@Html.AntiForgeryToken()
 
-<p class="section-intro muted">Eigene Felder legst du hier global an, auf Wunsch mit Standardwert. Kunde, Standort oder Gerät können den Wert selbst festlegen; der genauere gewinnt: Gerät vor Standort vor Kunde vor Standardwert. Zuweisungs-Regeln filtern nach dem wirksamen Wert.</p>
-
-@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
-@if (Model.Error is not null) { <div class="notice" data-toast="error">@Model.Error</div> }
-
-
-<section class="card">
+<section class="card" data-cfa-categories>
     <div class="card-head"><h2>Kategorien</h2></div>
     <div class="table-scroll">
-        <table class="devices" data-cols="field-categories">
-            <thead><tr><th>Name</th><th class="num">Felder</th><th></th></tr></thead>
-            <tbody>
-            @if (Model.Categories.Count == 0)
-            {
-                <tr><td colspan="3" class="empty-row">Noch keine Kategorien. Felder ohne Kategorie stehen unter „Ohne Kategorie“.</td></tr>
-            }
-            @foreach (var c in Model.Categories)
-            {
-                <tr>
-                    <td class="host"><a href="#" data-row-link data-cat-edit="@c.Category.Id" data-name="@c.Category.Name">@c.Category.Name</a></td>
-                    <td class="num">@c.Fields</td>
-                    <td class="asg-actions">
-                        <form method="post" asp-page-handler="DeleteCategory" asp-route-id="@c.Category.Id" data-ask="Kategorie „@c.Category.Name“ löschen? Ihre Felder bleiben erhalten und stehen dann unter „Ohne Kategorie“." style="display:inline">
-                            <button type="submit" class="icon-button danger" data-tip="Löschen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button>
-                        </form>
-                    </td>
-                </tr>
-            }
-            </tbody>
+        <table class="devices cfa-table" data-cols="field-categories">
+            <thead><tr><th data-filter="off" class="dc-grip-cell inf-caret" aria-label="Reihenfolge"></th><th>Name</th><th class="num">Felder</th><th data-filter="off" class="live-actions"></th></tr></thead>
+            <tbody></tbody>
         </table>
     </div>
 </section>
 
-<section class="card">
+<section class="card" data-cfa-fields>
     <div class="card-head"><h2>Felder</h2></div>
-    <nav class="tabs cf-cats" data-cf-cats>
-        <a href="#" class="active" data-cat="">Alle Felder</a>
-        @foreach (var c in Model.Categories) { <a href="#" data-cat="@c.Category.Id">@c.Category.Name</a> }
-        @if (Model.Fields.Any(r => r.Category is null) && Model.Categories.Count > 0) { <a href="#" data-cat="none">Ohne Kategorie</a> }
-    </nav>
     <div class="table-scroll">
-        <table class="devices" data-cols="fields" data-cf-table>
-            <thead><tr><th>Name</th><th>Kategorie</th><th>Typ</th><th>Ziel</th><th>Standardwert</th><th class="num">Werte</th><th class="num">In Regeln</th><th></th></tr></thead>
-            <tbody>
-            @if (Model.Fields.Count == 0)
-            {
-                <tr><td colspan="8" class="empty-row">Noch keine eigenen Felder angelegt.</td></tr>
-            }
-            @foreach (var r in Model.Fields)
-            {
-                var f = r.Field;
-                <tr data-cat-id="@(f.CategoryId?.ToString() ?? "none")" data-cf='@System.Text.Json.JsonSerializer.Serialize(new { id = f.Id, categoryId = f.CategoryId, techName = f.TechName, name = f.Name, type = f.Type, target = f.Target, platform = f.Platform, mask = f.Mask, defaultValue = f.DefaultValue.Length == 0 ? "" : CustomFieldRules.Display(f, f.DefaultValue), options = string.Join("\n", f.Options), description = f.Description })'>
-                    <td class="host"><a href="#" data-row-link data-cf-edit>@f.Name</a><div class="muted fine mono">@f.TechName</div></td>
-                    <td>@(r.Category ?? "–")</td>
-                    <td>@CustomFieldRules.Types[f.Type]@if (f.Type == "list") { <span class="muted fine"> · @string.Join(", ", f.Options.Take(4))@(f.Options.Count > 4 ? " …" : "")</span> }</td>
-                    <td>@TargetText(f)</td>
-                    <td>@if (f.DefaultValue.Length == 0) { <span class="muted">–</span> } else { @CustomFieldRules.Display(f, f.DefaultValue) }</td>
-                    <td class="num">@if (r.Values == 0) { <span class="muted">0</span> } else { <button type="button" class="link-button" data-cf-usage="@f.Id" data-tip="Zeigt, wo ein Wert gesetzt ist">@r.Values</button> }</td>
-                    <td class="num">@(r.Rules == 0 ? "–" : r.Rules.ToString())</td>
-                    <td class="asg-actions">
-                        <form method="post" asp-page-handler="Delete" asp-route-id="@f.Id" data-ask="„@f.Name“ löschen? Alle festgelegten Werte gehen verloren." style="display:inline">
-                            <button type="submit" class="icon-button danger" data-tip="Löschen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button>
-                        </form>
-                    </td>
-                </tr>
-            }
-            </tbody>
+        <table class="devices cfa-table" data-cols="fields">
+            <thead><tr><th data-filter="off" class="dc-grip-cell inf-caret" aria-label="Reihenfolge"></th><th>Name</th><th>Kategorie</th><th>Typ</th><th>Ziel</th><th>Standardwert</th><th class="num">Werte</th><th class="num">In Zuweisungen</th><th data-filter="off" class="live-actions"></th></tr></thead>
+            <tbody></tbody>
         </table>
     </div>
 </section>
 
-<form method="post" asp-page-handler="Category" hidden data-cat-form>
-    <input type="hidden" name="id" /><input type="hidden" name="name" />
-</form>
-
-<dialog class="modal cf-modal" data-cf-dialog>
-    <form method="post" asp-page-handler="Save" class="modal-body form">
-        <div class="modal-head"><h2 data-cf-title>Neues Feld</h2></div>
-        <input type="hidden" name="id" data-cf-id />
-        <label>Kategorie
-            <select class="select" name="categoryId" data-cf-cat>
-                <option value="">Ohne Kategorie</option>
-                @foreach (var c in Model.Categories) { <option value="@c.Category.Id">@c.Category.Name</option> }
-            </select>
-        </label>
+<dialog class="modal cf-modal" data-cf-dialog aria-labelledby="cf-title">
+    <form class="modal-body form" novalidate data-no-draft>
+        <div class="modal-head"><h2 id="cf-title" data-cf-title>Neues Feld</h2><button type="button" class="icon-button" data-cf-close aria-label="Schließen">@Html.Raw(close)</button></div>
         <div class="cf-grid">
-            <label><span class="cf-lbl">Technischer Name <span class="hint-dot" data-tip="Für Skripte und Schnittstellen, z. B. BackupZiel. Buchstaben, Ziffern, _ und -.">?</span></span>
-                <input name="techName" maxlength="64" required autocomplete="off" pattern="[A-Za-z][A-Za-z0-9_\-]*" data-cf-tech /></label>
-            <label><span class="cf-lbl">Anzeigename <span class="hint-dot" data-tip="So erscheint das Feld an Kunde, Standort, Gerät und in den Zuweisungen.">?</span></span>
-                <input name="name" maxlength="100" required autocomplete="off" data-cf-name /></label>
-            <label>Typ
-                <select class="select" name="type" data-cf-type>
+            <label><span class="cf-lbl">Anzeigename</span><input name="name" maxlength="100" autocomplete="off" /></label>
+            <label><span class="cf-lbl">Technischer Name <span class="hint-dot" data-tip="Für Skripte und Schnittstellen, z. B. BackupZiel. Buchstaben, Ziffern, _ und -.">?</span></span><input name="techName" maxlength="64" autocomplete="off" class="mono" /></label>
+            <label><span class="cf-lbl">Kategorie</span><select class="select" name="categoryId"></select></label>
+            <label><span class="cf-lbl">Typ</span>
+                <select class="select" name="type">
                     @foreach (var (k, v) in CustomFieldRules.Types) { <option value="@k">@v</option> }
                 </select>
             </label>
-            <label><span class="cf-lbl">Ziel <span class="hint-dot" data-tip="Wo das Feld hingehört. Festlegen lässt es sich dort und an allen Ebenen darüber: ein Gerätefeld also an Kunde, Standort und Gerät.">?</span></span>
-                <select class="select" name="target" data-cf-target>
-                    @foreach (var (k, v) in CustomFieldRules.Targets) { <option value="@k">@v</option> }
-                </select>
-            </label>
         </div>
-        <label data-cf-platform-wrap><span class="cf-lbl">Plattform <span class="hint-dot" data-tip="Nur bei Ziel Gerät: Das Feld erscheint nur an Geräten dieser Plattform.">?</span></span>
-            <select class="select" name="platform" data-cf-platform>
-                @foreach (var (k, v) in CustomFieldRules.Platforms) { <option value="@k">@v</option> }
-            </select>
-        </label>
-        <label data-cf-mask-wrap><span class="cf-lbl">Eingabe-Maske <span class="hint-dot" data-tip="Optional, nur bei Text: regulärer Ausdruck, dem der ganze Wert entsprechen muss, z. B. [0-9]{5} für eine Postleitzahl.">?</span></span>
-            <input name="mask" maxlength="300" autocomplete="off" class="mono" data-cf-mask /></label>
-        <label data-cf-options-wrap hidden>Einträge der Auswahl (einer pro Zeile)
-            <textarea name="options" rows="5" data-cf-options></textarea>
-        </label>
-        <label><span class="cf-lbl">Standardwert <span class="hint-dot" data-tip="Gilt überall, solange Kunde, Standort oder Gerät nichts anderes festlegen. Leer = kein Standard.">?</span></span>
-            <input name="defaultValue" maxlength="2000" autocomplete="off" data-cf-default /></label>
-        <label>Beschreibung <input name="description" maxlength="500" autocomplete="off" data-cf-desc /></label>
-        <p class="muted fine" data-cf-fixed hidden>Den Typ kann man nach dem Anlegen nicht mehr ändern.</p>
+        <div class="cf-targets">
+            <div class="cf-target-head"><span class="cf-lbl">Ziel <span class="hint-dot" data-tip="Nur was hier an ist, bekommt das Feld. Kunde, Standort und Geräte haben ihre Werte unabhängig voneinander, außer du schaltest „Vererben“ ein.">?</span></span></div>
+            @foreach (var group in CustomFieldRules.Targets.GroupBy(t => t.Device))
+            {
+                <fieldset class="cf-target-group">
+                    <legend>@(group.Key ? "Geräte" : "Weitere")@if (group.Key) { <button type="button" class="link-button" data-cf-all>Alle</button> }</legend>
+                    @foreach (var t in group)
+                    {
+                        <label class="asg-switch cf-target"><input type="checkbox" role="switch" name="targets" value="@t.Key" data-device="@(t.Device ? "1" : "")" /><span class="asg-switch-track"></span><span><strong>@t.Label</strong><small class="muted">@t.Hint</small></span></label>
+                    }
+                </fieldset>
+            }
+            <label class="asg-switch cf-target cf-inherit" data-cf-inherit><input type="checkbox" role="switch" data-cf-inherit-on /><span class="asg-switch-track"></span><span><strong>Vererben</strong><small class="muted">Werte vom Kunden und Standort stehen auch darunter, mit „Vererbt von …“. Ein eigener Wert geht vor.</small></span></label>
+            <fieldset class="cf-target-group cf-heirs" data-cf-heirs>
+                <legend>Wer erbt</legend>
+                @foreach (var t in CustomFieldRules.Heirs)
+                {
+                    <label class="asg-switch cf-target"><input type="checkbox" role="switch" name="inheritTo" value="@t.Key" /><span class="asg-switch-track"></span><span><strong>@t.Label</strong><small class="muted">@(t.Device ? t.Hint : "Alle Standorte des Kunden")</small></span></label>
+                }
+            </fieldset>
+        </div>
+        <div class="cf-only">
+            <div class="cf-only-head"><span class="cf-lbl">Nur bei <span class="hint-dot" data-tip="Leer: überall, wo das Ziel an ist. Sonst nur bei dem, was hier steht, eins davon genügt. Mit einem Kunden oder Standort sind auch dessen Geräte gemeint, soweit sie oben als Ziel an sind.">?</span></span><span class="muted fine" data-cf-reach aria-live="polite"></span></div>
+            <div data-cf-only></div>
+        </div>
+        <div data-cf-for="list">
+            <span class="cf-lbl">Einträge</span>
+            <div class="cf-options" data-cf-options></div>
+            <div class="cf-option-tools">
+                <button type="button" class="button secondary small" data-cf-option-add>@Html.Raw(Ico("M12 5v14M5 12h14")) Eintrag</button>
+                <label class="asg-switch"><input type="checkbox" role="switch" name="multiple" value="true" /><span class="asg-switch-track"></span><span>Mehrere gleichzeitig wählbar</span></label>
+            </div>
+        </div>
+        <label data-cf-for="text"><span class="cf-lbl">Eingabe-Maske <span class="hint-dot" data-tip="Optional: regulärer Ausdruck, dem der ganze Wert entsprechen muss, z. B. [0-9]{5} für eine Postleitzahl.">?</span></span><input name="mask" maxlength="300" autocomplete="off" class="mono" /></label>
+        <div class="cf-default" data-cf-default-wrap><span class="cf-lbl">Standardwert <span class="hint-dot" data-tip="Gilt überall, wo das Feld eingeschaltet ist und noch kein eigener Wert steht.">?</span></span><div data-cf-default></div></div>
+        <label><span class="cf-lbl">Beschreibung</span><input name="description" maxlength="500" autocomplete="off" /></label>
+        <label class="asg-switch cf-target"><input type="checkbox" role="switch" name="required" value="true" /><span class="asg-switch-track"></span><span><strong>Pflichtfeld</strong><small class="muted">Fehlt der Wert, steht am Gerät ein Hinweis. Speichern geht trotzdem.</small></span></label>
+        <details class="cf-scripts" data-cf-scripts>
+            <summary>Per Skript füllen <span class="badge" data-cf-script-state></span></summary>
+            <p class="muted fine">Das Skript läuft nach jeder Inventarisierung mit vollen Rechten auf den gewählten Geräten, höchstens 30 Sekunden. Was es ausgibt, wird der Wert. Von Hand eingetragene Werte bleiben unverändert.</p>
+            <div data-cf-script="windows">
+                <span class="cf-lbl">PowerShell für Server und Clients</span>
+                <textarea name="scriptWindows" rows="5" class="mono" spellcheck="false" maxlength="@CustomFieldRules.MaxScript" placeholder="(Get-ItemProperty 'HKLM:\SOFTWARE\Beispiel').Version"></textarea>
+                <div class="cf-test"><select class="select" aria-label="Testgerät"></select><button type="button" class="button secondary" data-cf-test>Auf Gerät testen</button></div>
+                <div class="cf-test-result" hidden></div>
+            </div>
+            <div data-cf-script="unix">
+                <span class="cf-lbl">Shell für Linux und Mac</span>
+                <textarea name="scriptUnix" rows="5" class="mono" spellcheck="false" maxlength="@CustomFieldRules.MaxScript" placeholder="cat /etc/beispiel/version"></textarea>
+                <div class="cf-test"><select class="select" aria-label="Testgerät"></select><button type="button" class="button secondary" data-cf-test>Auf Gerät testen</button></div>
+                <div class="cf-test-result" hidden></div>
+            </div>
+        </details>
+        <p class="cf-error" data-cf-error hidden></p>
         <div class="modal-actions">
             <button type="button" class="button secondary" data-cf-cancel>Abbrechen</button>
             <button type="submit" class="button">Speichern</button>
@@ -145,7 +119,7 @@
     <div class="modal-body">
         <div class="modal-head">
             <h2 id="cf-usage-title" data-cf-usage-title>Verwendungen</h2>
-            <button type="button" class="icon-button" data-cf-usage-close aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button>
+            <button type="button" class="icon-button" data-cf-usage-close aria-label="Schließen">@Html.Raw(close)</button>
         </div>
         <div class="cf-usage-bar">
             <nav class="tabs" data-cf-usage-tabs>
@@ -155,7 +129,7 @@
         </div>
         <div class="table-scroll cf-usage-scroll">
             <table class="devices" data-cols="field-usage">
-                <thead><tr><th>Ebene</th><th>Name</th><th>Gehört zu</th><th>Wert</th><th>Geändert</th></tr></thead>
+                <thead><tr><th>Ebene</th><th>Name</th><th>Gehört zu</th><th>Wert</th><th>Von</th><th>Geändert</th></tr></thead>
                 <tbody data-cf-usage-rows></tbody>
             </table>
         </div>
@@ -163,132 +137,8 @@
     </div>
 </dialog>
 
-<script>
-(() => {
-    // Verwendungen eines Felds (ab 0.36.0): Klick auf die Zahl in „Werte“.
-    const u = document.querySelector('[data-cf-usage-dialog]');
-    const rowsEl = u.querySelector('[data-cf-usage-rows]'), q = u.querySelector('[data-cf-usage-q]');
-    const Scope = { customer: 'Kunde', site: 'Standort', device: 'Gerät' };
-    let data = null, scope = '';
-    const fmt = t => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    const cell = (text, cls) => { const td = document.createElement('td'); if (cls) td.className = cls; td.textContent = text; return td; };
-    function render() {
-        const term = q.value.trim().toLowerCase();
-        const list = data.rows.filter(r => (!scope || r.scope === scope) && (!term || [r.name, r.context, r.value].some(v => (v || '').toLowerCase().includes(term))));
-        u.querySelectorAll('[data-cf-usage-tabs] a').forEach(a => {
-            const n = a.dataset.scope ? data.rows.filter(r => r.scope === a.dataset.scope).length : data.rows.length;
-            a.textContent = `${{ '': 'Alle', customer: 'Kunden', site: 'Standorte', device: 'Geräte' }[a.dataset.scope]} (${n})`;
-            a.classList.toggle('active', a.dataset.scope === scope);
-        });
-        if (!list.length) { const tr = document.createElement('tr'); tr.append(cell('Keine Treffer.', 'empty-row')); tr.firstChild.colSpan = 5; rowsEl.replaceChildren(tr); return; }
-        rowsEl.replaceChildren(...list.sort((a, b) => a.scope.localeCompare(b.scope) || a.name.localeCompare(b.name, 'de')).map(r => {
-            const tr = document.createElement('tr'); tr.dataset.href = r.href;
-            const lvl = document.createElement('td'); const b = document.createElement('span'); b.className = 'badge cf-scope ' + r.scope; b.textContent = Scope[r.scope]; lvl.append(b);
-            const name = document.createElement('td'); name.className = 'host'; const a = document.createElement('a'); a.href = r.href; a.textContent = r.name; name.append(a);
-            tr.append(lvl, name, cell(r.context || '–', 'muted'), cell(r.value), cell(fmt(r.updated), 'muted'));
-            return tr;
-        }));
-    }
-    document.querySelectorAll('[data-cf-usage]').forEach(btn => btn.addEventListener('click', async e => {
-        e.stopPropagation();
-        const r = await fetch(`?handler=Usage&id=${btn.dataset.cfUsage}`, { headers: { Accept: 'application/json' } });
-        if (!r.ok) { window.bastionToast?.('Die Verwendungen ließen sich nicht laden.', 'error'); return; }
-        data = await r.json(); scope = ''; q.value = '';
-        u.querySelector('[data-cf-usage-title]').textContent = `„${data.field}“: ${data.total} ${data.total === 1 ? 'Wert' : 'Werte'}`;
-        const note = u.querySelector('[data-cf-usage-note]');
-        note.hidden = !data.hidden; note.textContent = data.hidden ? `${data.hidden} weitere ${data.hidden === 1 ? 'liegt' : 'liegen'} bei Kunden, die du nicht sehen darfst.` : '';
-        render();
-        u.showModal();
-        q.focus();
-    }));
-    u.querySelectorAll('[data-cf-usage-tabs] a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); scope = a.dataset.scope; render(); }));
-    q.addEventListener('input', render);
-    u.querySelector('[data-cf-usage-close]').addEventListener('click', () => u.close());
-})();
-(() => {
-    const d = document.querySelector('[data-cf-dialog]');
-    const $ = s => d.querySelector(s);
-    const type = $('[data-cf-type]'), target = $('[data-cf-target]');
-    const Hints = { text: '', number: 'Zahl', bool: 'Ja oder Nein', list: 'einer der Einträge', date: 'TT.MM.JJJJ', password: '' };
-    const sync = () => {
-        $('[data-cf-options-wrap]').hidden = type.value !== 'list';
-        $('[data-cf-mask-wrap]').hidden = type.value !== 'text';
-        $('[data-cf-platform-wrap]').hidden = target.value !== 'device';
-        $('[data-cf-default]').placeholder = Hints[type.value];
-        // Passwörter haben keinen Standardwert.
-        $('[data-cf-default]').closest('label').hidden = type.value === 'password';
-    };
-    type.addEventListener('change', sync);
-    target.addEventListener('change', sync);
-    // Technischen Namen aus dem Anzeigenamen vorschlagen, solange er nicht von Hand geändert wurde.
-    const tech = $('[data-cf-tech]'), name = $('[data-cf-name]');
-    tech.addEventListener('input', () => tech.dataset.manual = '1');
-    name.addEventListener('input', () => {
-        if (tech.dataset.manual) return;
-        const map = { ä: 'ae', ö: 'oe', ü: 'ue', Ä: 'Ae', Ö: 'Oe', Ü: 'Ue', ß: 'ss' };
-        tech.value = name.value.replace(/[äöüÄÖÜß]/g, c => map[c])
-            .split(/[^A-Za-z0-9]+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join('').replace(/^[^A-Za-z]+/, '').slice(0, 64);
-    });
-    function open(f) {
-        $('[data-cf-title]').textContent = f ? 'Feld bearbeiten' : 'Neues Feld';
-        $('[data-cf-id]').value = f?.id || '';
-        $('[data-cf-cat]').value = f?.categoryId || (document.querySelector('[data-cf-cats] a.active')?.dataset.cat.replace('none', '') ?? '');
-        name.value = f?.name || '';
-        tech.value = f?.techName || '';
-        if (f) tech.dataset.manual = '1'; else delete tech.dataset.manual;
-        type.value = f?.type || 'text';
-        target.value = f?.target || 'device';
-        $('[data-cf-platform]').value = f?.platform || 'all';
-        $('[data-cf-mask]').value = f?.mask || '';
-        $('[data-cf-default]').value = f?.defaultValue || '';
-        $('[data-cf-options]').value = f?.options || '';
-        $('[data-cf-desc]').value = f?.description || '';
-        type.disabled = !!f;
-        $('[data-cf-fixed]').hidden = !f;
-        sync();
-        d.showModal();
-        (f ? name : $('[data-cf-cat]')).focus();
-    }
-    document.querySelector('[data-cf-new]').addEventListener('click', () => open(null));
-    $('[data-cf-cancel]').addEventListener('click', () => d.close());
-    const table = document.querySelector('[data-cf-table]');
-    table.querySelectorAll('tr[data-cf]').forEach(tr => tr.classList.add('row-link'));
-    table.addEventListener('click', e => {
-        const tr = e.target.closest('tr[data-cf]');
-        if (!tr || e.target.closest('button, form')) return;
-        e.preventDefault();
-        e.stopPropagation();
-        open(JSON.parse(tr.dataset.cf));
-    }, true);
-
-    // Kategorie-Reiter filtern die Feldliste.
-    document.querySelector('[data-cf-cats]').addEventListener('click', e => {
-        const a = e.target.closest('a[data-cat]');
-        if (!a) return;
-        e.preventDefault();
-        a.parentElement.querySelectorAll('a').forEach(x => x.classList.toggle('active', x === a));
-        table.querySelectorAll('tr[data-cat-id]').forEach(tr => tr.hidden = a.dataset.cat !== '' && tr.dataset.catId !== a.dataset.cat);
-    });
-
-    // Kategorie anlegen oder umbenennen.
-    const catForm = document.querySelector('[data-cat-form]');
-    async function category(id, current) {
-        const value = await window.bastionPrompt(id ? 'Neuer Name der Kategorie:' : 'Name der neuen Kategorie:', current || '',
-            { title: id ? 'Kategorie umbenennen' : 'Neue Kategorie', ok: 'Speichern', placeholder: 'z. B. Sicherung', maxLength: 100 });
-        if (value == null || !value.trim()) return;
-        catForm.elements.id.value = id || '';
-        catForm.elements.name.value = value.trim();
-        catForm.submit();
-    }
-    document.querySelector('[data-cat-new]').addEventListener('click', () => category(null));
-    document.querySelectorAll('[data-cat-edit]').forEach(a => {
-        a.closest('tr').classList.add('row-link');
-        a.closest('tr').addEventListener('click', e => {
-            if (e.target.closest('button, form')) return;
-            e.preventDefault();
-            e.stopPropagation();
-            category(a.dataset.catEdit, a.dataset.name);
-        }, true);
-    });
-})();
-</script>
+<script type="application/json" data-cfa-data>@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Data, System.Text.Json.JsonSerializerOptions.Web))</script>
+<script type="application/json" data-cfa-static>@Html.Raw(System.Text.Json.JsonSerializer.Serialize(new { types = CustomFieldRules.Types, colors = Bastion.Server.NetworkDevices.NetworkDeviceKinds.Colors.Select(c => new { key = c.Key, label = c.Label }) }, System.Text.Json.JsonSerializerOptions.Web))</script>
+<script src="~/js/assignments.js" asp-append-version="true"></script>
+<script src="~/js/customfields-admin.js" asp-append-version="true"></script>
+<script src="~/js/fieldtools.js" asp-append-version="true"></script>

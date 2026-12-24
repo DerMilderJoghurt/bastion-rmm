@@ -27,6 +27,10 @@ public sealed partial class DetailsModel(
     Chat.ChatService chats,
     RemoteRules remoteRules,
     AdminPasswords.PasswordRules passwordRules,
+    Bastion.Server.Assignments.ScheduleZones zones,
+    Bastion.Server.Assignments.AvailabilityRules availability,
+    AvailabilityWindow window,
+    LogRetention retention,
     AgentToolCatalog toolCatalog,
     IOptions<BastionOptions> options,
     AgentReleases releases,
@@ -46,6 +50,8 @@ public sealed partial class DetailsModel(
     /// <summary>Eigene Regel für Admin-Kennwörter (ab 0.70.0).</summary>
     public Shared.PasswordRuleDialog? PasswordRuleDialog { get; private set; }
     public bool CanLocalGroups { get; private set; }
+    /// <summary>Woher die Regel für das Admin-Konto kommt, auch wenn sie ausgeschaltet ist.</summary>
+    public string AdminAccountRule { get; private set; } = "";
     /// <summary>Eigene Regel für Frage und Meldung bei der Fernwartung (ab 0.65.0).</summary>
     public Shared.RemoteDialog? RemoteDialog { get; private set; }
     public bool CanEdit { get; private set; }
@@ -58,6 +64,8 @@ public sealed partial class DetailsModel(
     public bool IsWindows => Device.OsPlatform.Contains("Windows", StringComparison.OrdinalIgnoreCase);
     public bool CanControl { get; private set; }
     public bool CanSeeCustomers { get; private set; }
+    /// <summary>Tags vom Standort, vom Kunden und von Zuweisungen (ab 0.70.2).</summary>
+    public IReadOnlyList<InheritedTag> InheritedTags { get; private set; } = [];
 
     /// <summary>
     /// Lädt das Gerät und prüft das Recht für seinen Kunden. Ohne Leserecht gibt es das Gerät für den Benutzer
@@ -108,6 +116,12 @@ public sealed partial class DetailsModel(
 
     /// <summary>Aktiver Reiter: "overview" oder "hardware".</summary>
     public string Tab { get; private set; } = "overview";
+    /// <summary>Danach richten sich eingegebene Uhrzeiten (ab 0.70.2).</summary>
+    public Bastion.Server.Assignments.ScheduleZone Zone { get; private set; } = new(TimeZoneInfo.Local, "");
+    /// <summary>Ausgeblendet kommt der Verlauf gar nicht erst in die Seite (ab 0.70.2).</summary>
+    public bool ShowsAvailability { get; private set; }
+    public int AvailabilityHours => window.Hours;
+    public int AvailabilityDays => window.Days;
     public AvailabilityReport Availability { get; private set; } = AvailabilityReport.Build([], DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, TimeZoneInfo.Local);
     public IReadOnlyList<DriveDto> Drives { get; private set; } = [];
     /// <summary>Zustand aus dem letzten Inventar (Windows-Update, Neustart, wiederkehrende Fehler).</summary>
@@ -149,6 +163,16 @@ public sealed partial class DetailsModel(
 
     /// <summary>Reiter „Eigene Felder“ (ab 0.29.0).</summary>
     public Bastion.Server.CustomFields.CustomFieldPanel? Fields { get; private set; }
+    /// <summary>Pflichtfelder ohne Wert.</summary>
+    public IReadOnlyList<string> MissingFields { get; private set; } = [];
+
+    /// <summary>Reiter „Verknüpfungen“ (ab 0.70.2).</summary>
+    public IReadOnlyList<DeviceLinkEntity> Links { get; private set; } = [];
+    public int LinkCount { get; private set; }
+
+    /// <summary>Reiter „Zuweisungen“ (ab 0.70.2).</summary>
+    public bool CanAssignments { get; private set; }
+    public int AssignmentCount { get; private set; }
 
     public const int MaxTags = 20;
     public const int MaxTagLength = 40;
@@ -160,17 +184,20 @@ public sealed partial class DetailsModel(
         if (agent is null) return denied!;
         SiteId = agent.SiteId;
         await LoadAsync(agent, ct);
+        LinkCount = await db.DeviceLinks.CountAsync(l => l.AgentId == id, ct);
+        CanAssignments = (await userAccess.GetAsync(ct)).HasGlobal(Permissions.AssignmentsView);
+        if (CanAssignments) AssignmentCount = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.Assignments.AssignmentReview>().CountForDeviceAsync(id, ct);
         if (!VisibleTabs().Any(t => t.Key == Tab)) Tab = "overview";
         if (CanAdopt) Predecessors = await deviceReturn.FindAsync(agent, ct);
         // Zuletzt verwendete Geräte im Profil merken (ab 0.39.0, auf jedem Rechner gleich).
         if (Bastion.Server.Users.UserAccess.GetUserId(User) is { } uid) await Bastion.Server.Recent.RecentDevices.RecordVisitAsync(db, uid, agent.Id, ct);
         if (CanVpnDevice && Bastion.Server.Users.UserAccess.GetUserId(User) is { } me) VpnNames = await Bastion.Server.Recent.RemotePrefs.VpnNamesAsync(db, me, ct);
-        if (Tab == "custom")
-        {
-            var customer = agent.SiteId is { } sid ? await db.Sites.Where(s => s.Id == sid).Select(s => (Guid?)s.CustomerId).FirstOrDefaultAsync(ct) : null;
-            Fields = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.CustomFields.CustomFieldService>()
-                .PanelAsync("device", agent.Id, customer, agent.SiteId, CanEdit, ct, agent.OsPlatform);
-        }
+        if (Tab == "links") Links = await db.DeviceLinks.AsNoTracking().Where(l => l.AgentId == id).OrderBy(l => l.Title).ToListAsync(ct);
+        var custom = HttpContext.RequestServices.GetRequiredService<Bastion.Server.CustomFields.CustomFieldService>();
+        var kind = Bastion.Server.CustomFields.CustomFieldRules.KindOf(agent);
+        var customer = agent.SiteId is { } sid ? await db.Sites.Where(s => s.Id == sid).Select(s => (Guid?)s.CustomerId).FirstOrDefaultAsync(ct) : null;
+        MissingFields = await custom.MissingAsync(agent.Id, kind, ct);
+        if (Tab == "custom") Fields = await custom.PanelAsync("device", agent.Id, kind, CanEdit, ct);
         return Page();
     }
 
@@ -383,9 +410,11 @@ public sealed partial class DetailsModel(
         CanControl = access.Has(Permissions.RemoteControl, customer);
         await LoadRustDeskAsync(agent, access, customer, ct);
         CanSeeCustomers = access.HasAny(Permissions.CustomersView);
+        InheritedTags = [.. (await TagInheritance.LoadAsync(db, "device", [agent.Id], ct))[agent.Id]];
         CanInventory = access.Has(Permissions.DevicesInventory, customer);
         CanPower = access.Has(Permissions.DevicesPower, customer);
-        var bitLocker = agent.OsPlatform == "windows" && BitLockerSupport.Possible(agent, await BitLockerSupport.UsedAsync(db, ct, agent.Id));
+        // Bei jedem Windows, auch Home und Server ohne das Feature (ab 0.70.2). Geht etwas nicht, steht der Grund im Fenster.
+        var bitLocker = agent.OsPlatform == "windows";
         CanBitLockerKeys = bitLocker && access.Has(Permissions.BitLockerView, customer);
         CanBitLockerManage = bitLocker && access.Has(Permissions.BitLockerManage, customer);
         CanMessage = access.Has(Permissions.DevicesMessage, customer);
@@ -426,9 +455,11 @@ public sealed partial class DetailsModel(
         CanPveConsole = access.Has(Permissions.ProxmoxConsole, customer);
         CanHyperVConsole = access.Has(Permissions.HyperVConsole, customer);
         CanLocalUsers = access.Has(Permissions.LocalUsersView, customer);
-        CanLocalGroups = agent.OsPlatform == "windows" && access.Has(Permissions.LocalGroupsManage, customer);
-        CanAdminAccount = (access.Has(Permissions.AdminPasswordsView, customer) || access.Has(Permissions.AdminPasswordsRotate, customer))
-            && ((await passwordRules.ForAsync(db, agent.Id, ct)).Rule.Enabled || await db.AdminAccounts.AnyAsync(a => a.AgentId == agent.Id, ct));
+        CanLocalGroups = LocalGroups.LocalGroupService.MinVersion(agent.OsPlatform) is not null && access.Has(Permissions.LocalGroupsManage, customer)
+            && !await db.LocalGroupStates.AnyAsync(s => s.AgentId == agent.Id && s.State == GroupStates.DomainController, ct);
+        // Auch ohne Regel, sonst ließe sich im Reiter keine festlegen (ab 0.70.2).
+        CanAdminAccount = agent.OsPlatform is "windows" or "linux" or "macos" && (access.Has(Permissions.AdminPasswordsView, customer) || access.Has(Permissions.AdminPasswordsRotate, customer));
+        if (CanAdminAccount) AdminAccountRule = (await passwordRules.ForAsync(db, agent.Id, ct)).From;
         if (access.HasGlobal(Permissions.SettingsManage))
             PasswordRuleDialog = new(AdminPasswords.PasswordRules.Device, agent.Id, agent.Hostname, passwordRules.Own(AdminPasswords.PasswordRules.Device, agent.Id), await passwordRules.ForAsync(db, agent.Id, ct, inherited: true), $"/devices/{agent.Id}");
         CanUserPassword = access.Has(Permissions.LocalUsersPassword, customer);
@@ -467,12 +498,16 @@ public sealed partial class DetailsModel(
         if (CanPower && !Online) await LoadWakeHelpersAsync(agent, allSites, ct);
 
         var now = DateTimeOffset.UtcNow;
-        var from = now - TimeSpan.FromDays(AvailabilityReport.Days + 1);
+        var from = now - TimeSpan.FromHours(Math.Max((window.Days + 1) * 24, window.Hours));
+        Zone = zones.For(agent);
+        ShowsAvailability = availability.Shows(agent);
         var intervals = await db.Availability.AsNoTracking()
-            .Where(a => a.AgentId == agent.Id && (a.EndUtc == null || a.EndUtc > from))
+            .Where(a => ShowsAvailability && a.AgentId == agent.Id && (a.EndUtc == null || a.EndUtc > from))
             .Select(a => new { a.StartUtc, a.EndUtc })
             .ToListAsync(ct);
-        Availability = AvailabilityReport.Build(intervals.Select(i => (i.StartUtc, i.EndUtc)), agent.CreatedUtc, now, TimeZoneInfo.Local);
+        // Was die Aufbewahrung schon gelöscht hat, war nicht offline, es ist nur nicht mehr bekannt.
+        var known = retention.Limit(LogRetention.Availability, now) is { } kept && kept > agent.CreatedUtc ? kept : agent.CreatedUtc;
+        Availability = AvailabilityReport.Build(intervals.Select(i => (i.StartUtc, i.EndUtc)), known, now, TimeZoneInfo.Local, window.Days, window.Hours);
 
         try
         {
@@ -534,10 +569,10 @@ public sealed partial class DetailsModel(
     }
 
     /// <summary>Hinweis für einen Abschnitt der Zeitleiste: Status, Von–Bis (Ortszeit) und Dauer, je eine Zeile.</summary>
-    public static string SegmentTip(AvailabilityReport.Segment seg, TimeZoneInfo zone)
+    public static string SegmentTip(AvailabilityReport.Segment seg, TimeZoneInfo zone, bool dated = false)
     {
         var status = seg.Online switch { true => "Online", false => "Offline", null => "Keine Daten" };
-        string T(DateTimeOffset t) => TimeZoneInfo.ConvertTime(t, zone).ToString("HH:mm");
+        string T(DateTimeOffset t) => TimeZoneInfo.ConvertTime(t, zone).ToString(dated ? "dd.MM., HH:mm" : "HH:mm");
         return $"{status}\n{T(seg.Start)} – {T(seg.End)}\n{HoursMinutes(seg.End - seg.Start)}";
     }
 
@@ -545,19 +580,19 @@ public sealed partial class DetailsModel(
     public string SourcesJson => System.Text.Json.JsonSerializer.Serialize(extensions.Sources, System.Text.Json.JsonSerializerOptions.Web);
 
     /// <summary>Abschnitt für js/timeline.js, mit echten Zeitpunkten, weil sich die Leiste zoomen lässt.</summary>
-    private static object TimelinePart(AvailabilityReport.Segment seg) => new
+    private static object TimelinePart(AvailabilityReport.Segment seg, bool dated) => new
     {
         from = seg.Start.ToUnixTimeMilliseconds(),
         to = seg.End.ToUnixTimeMilliseconds(),
         cls = seg.Online switch { true => "good", false => "bad", null => "none" },
-        tip = SegmentTip(seg, TimeZoneInfo.Local),
+        tip = SegmentTip(seg, TimeZoneInfo.Local, dated),
     };
 
-    public string Last24hJson() => System.Text.Json.JsonSerializer.Serialize(new
+    public string RecentJson() => System.Text.Json.JsonSerializer.Serialize(new
     {
-        from = (Availability.Now - TimeSpan.FromHours(24)).ToUnixTimeMilliseconds(),
+        from = (Availability.Now - TimeSpan.FromHours(window.Hours)).ToUnixTimeMilliseconds(),
         to = Availability.Now.ToUnixTimeMilliseconds(),
-        segments = Availability.Last24h.Select(TimelinePart),
+        segments = Availability.Recent.Select(s => TimelinePart(s, window.Hours > 24)),
     });
 
     /// <summary>Tagesdetails als JSON für den Dialog beim Klick auf einen Tagesbalken.</summary>
@@ -573,7 +608,7 @@ public sealed partial class DetailsModel(
             cls = AvailabilityReport.DayClass(day.Percent),
             from = day.Segments[0].Start.ToUnixTimeMilliseconds(),
             to = day.Segments[^1].End.ToUnixTimeMilliseconds(),
-            segments = day.Segments.Select(TimelinePart),
+            segments = day.Segments.Select(s => TimelinePart(s, false)),
             outages = day.Outages.Select(o => new
             {
                 from = o.Start.ToUnixTimeMilliseconds(),

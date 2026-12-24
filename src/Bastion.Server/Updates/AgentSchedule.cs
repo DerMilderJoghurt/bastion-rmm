@@ -35,8 +35,7 @@ public sealed record AgentStage(Guid? RuleId = null, int Days = 0, string? From 
         if (time.IsBetween(from, to)) return start; // rechnet auch über Mitternacht richtig
         var open = local.Date + from.ToTimeSpan();
         if (open < local) open = open.AddDays(1);
-        while (zone.IsInvalidTime(open)) open = open.AddMinutes(30); // Umstellung auf Sommerzeit
-        return new DateTimeOffset(open, zone.GetUtcOffset(open));
+        return ScheduleZones.ToUtc(open, zone);
     }
 }
 
@@ -46,7 +45,7 @@ public sealed record AgentWait(AgentWaitReason Reason, DateTimeOffset? From = nu
 public enum AgentWaitReason { Time, Manual, Failed, Pending }
 
 /// <summary>Reihenfolge, in der freigegebene Agent-Versionen an die Geräte gehen (ab 0.63.0). Ohne Stufen bekommen sie alle sofort.</summary>
-public sealed class AgentSchedule(TimeProvider time)
+public sealed class AgentSchedule(TimeProvider time, ScheduleZones? zones = null)
 {
     private sealed record Plan(IReadOnlyDictionary<Guid, (AgentStage Stage, string Rule)> Devices, AgentStage Others, bool Staged, bool HoldOnFailure);
     /// <summary>Alle Geräte, die beim Aufbau des Plans da waren. Neue warten kurz, bis feststeht, welche Regel sie trifft.</summary>
@@ -69,7 +68,7 @@ public sealed class AgentSchedule(TimeProvider time)
         // Wer selbst gescheitert ist, darf es weiter versuchen. Aufgehalten werden nur die, die noch vor sich haben, was dort schiefging.
         if (plan.HoldOnFailure && stage.Days > 0 && _failed.TryGetValue(version, out var broken) && !broken.Contains(agent)) return new(AgentWaitReason.Failed, Rule: hit.Rule);
         var now = time.GetUtcNow();
-        return stage.Next(since, now, time.LocalTimeZone) is { } next && next > now ? new(AgentWaitReason.Time, next, hit.Rule) : null;
+        return stage.Next(since, now, zones?.Of(agent) ?? time.LocalTimeZone) is { } next && next > now ? new(AgentWaitReason.Time, next, hit.Rule) : null;
     }
 
     /// <summary>Wertet die Zuweisungen neu aus.</summary>
@@ -79,10 +78,8 @@ public sealed class AgentSchedule(TimeProvider time)
         Dictionary<Guid, (AgentStage, string)> devices = [];
         if (settings.Stages is { Count: > 0 })
         {
-            var entities = await db.AssignmentRules.AsNoTracking().ToListAsync(ct);
-            var definitions = entities.ToDictionary(r => r.Id, RuleDefinition.From);
-            var facts = await AssignmentLoader.DevicesAsync(db, db.Agents, AssignmentLoader.UsedFields(definitions.Values), ct);
-            devices = Assign(facts, entities, settings.Stages!, new AssignmentEvaluator(definitions, await AssignmentLoader.CustomTypesAsync(db, ct)));
+            var (entities, evaluator, facts) = await AssignmentPick.LoadAsync(db, db.Agents, ct);
+            devices = Assign(facts, entities, settings.Stages!, evaluator);
             _known = facts.Select(f => f.Id).ToHashSet();
         }
         Use(settings, devices);
@@ -100,28 +97,22 @@ public sealed class AgentSchedule(TimeProvider time)
             .Where(a => a.Last is { Failed: true } last && last.Version != a.AgentVersion)
             .GroupBy(a => a.Last!.Version).ToDictionary(g => g.Key, g => (IReadOnlySet<Guid>)g.Select(a => a.Id).ToHashSet());
 
+    /// <summary>Die vorsichtigere Stufe zuerst.</summary>
+    internal static int Rank(AgentStage stage) => stage.IsManual ? int.MinValue : -stage.Days;
+
     /// <summary>
     /// Stufe je Gerät. Treffen mehrere Zuweisungen zu, gilt wie überall die mit der höheren Priorität, bei gleicher die vorsichtigere.
     /// Inaktive Zuweisungen zählen nicht.
     /// </summary>
     internal static Dictionary<Guid, (AgentStage Stage, string Rule)> Assign(IEnumerable<DeviceFacts> devices, IEnumerable<AssignmentRuleEntity> rules,
         IReadOnlyList<AgentStage> stages, AssignmentEvaluator evaluator)
-    {
-        var byId = rules.Where(r => r.Active).ToDictionary(r => r.Id);
-        var ordered = stages.Where(s => s.RuleId is { } id && byId.ContainsKey(id))
-            .Select(s => (Stage: s, Rule: byId[s.RuleId!.Value], Definition: RuleDefinition.From(byId[s.RuleId!.Value])))
-            .OrderByDescending(x => x.Rule.Priority).ThenByDescending(x => x.Stage.IsManual).ThenByDescending(x => x.Stage.Days).ToList();
-        Dictionary<Guid, (AgentStage, string)> result = [];
-        foreach (var device in devices)
-            foreach (var (stage, rule, definition) in ordered)
-                if (evaluator.Matches(definition, device)) { result[device.Id] = (stage, rule.Name); break; }
-        return result;
-    }
+        => AssignmentPick.Choose(devices, rules, stages.Where(s => s.RuleId is not null).Select(s => (s.RuleId!.Value, s)).ToList(), Rank, evaluator)
+            .ToDictionary(x => x.Key, x => (x.Value.Rule, x.Value.Target.Name));
 }
 
 /// <summary>Bietet wartenden Geräten ihre Version an, sobald sie dran sind, auch ohne dass sie sich neu verbinden.</summary>
 public sealed class AgentScheduleService(IServiceScopeFactory scopes, AgentSchedule schedule, AgentRollout rollout, AgentReleases releases, AgentUpdateOffers offers,
-    TimeProvider time, ILogger<AgentScheduleService> logger) : BackgroundService
+    ScheduleZones zones, TimeProvider time, ILogger<AgentScheduleService> logger) : BackgroundService
 {
     /// <summary>So oft werden die Zuweisungen neu ausgewertet, zum Beispiel weil ein Gerät den Kunden gewechselt hat.</summary>
     private const int RulesEvery = 10;
@@ -139,9 +130,11 @@ public sealed class AgentScheduleService(IServiceScopeFactory scopes, AgentSched
 
     internal async Task RunAsync(bool rules, CancellationToken ct)
     {
-        if (!schedule.IsActive && _waiting.Count == 0) return;
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
+        // Ein Gerät kann inzwischen den Standort oder seine eigene Zeitzone gewechselt haben.
+        await zones.RefreshAsync(db, ct);
+        if (!schedule.IsActive && _waiting.Count == 0) return;
         if (rules) await schedule.ReloadAsync(db, rollout.Settings, ct);
         else await schedule.ReloadFailedAsync(db, ct);
 

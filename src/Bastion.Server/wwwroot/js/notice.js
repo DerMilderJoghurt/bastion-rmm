@@ -3,7 +3,7 @@
     'use strict';
     const dialog = document.getElementById('message-dialog');
     if (!dialog) return;
-    const form = dialog.querySelector('[data-notice-form]'), wide = dialog.dataset.notice === 'customer', base = `/api/notices/${dialog.dataset.notice}/${dialog.dataset.id}`;
+    const form = dialog.querySelector('[data-notice-form]'), many = dialog.dataset.notice === 'list', wide = many || dialog.dataset.notice === 'customer', base = `/api/notices/${dialog.dataset.notice}/${dialog.dataset.id}`;
     const people = dialog.querySelector('[data-notice-people]'), list = dialog.querySelector('[data-notice-list]'), count = dialog.querySelector('[data-notice-count]');
     const replyBox = form.elements.reply, replyHint = dialog.querySelector('[data-notice-reply]'), send = form.querySelector('[type=submit]');
     const card = document.querySelector('[data-notice-card]');
@@ -27,7 +27,7 @@
         if (hint) s.dataset.tip = hint;
         return s;
     }
-    const chat = p => { if (!p.chat) return null; const a = el('a', 'badge brand', 'Antwort im Chat'); a.href = `/chat?id=${p.chat}`; return a; };
+    const chat = p => { if (!p.chat) return null; const a = el('a', 'status reply', 'Antwort im Chat'); a.href = `/chat?id=${p.chat}`; return a; };
 
     // ---- Gesendete ----
     let notices = [], openId = null, sign = '';
@@ -62,7 +62,7 @@
             d.open = n.id === openId;
             d.addEventListener('toggle', () => { if (d.open) openId = n.id; else if (openId === n.id) openId = null; });
             return d;
-        }) : [el('p', 'muted', wide ? 'Noch keine Nachricht an alle Geräte dieses Kunden.' : 'Noch keine Nachricht an dieses Gerät.')]));
+        }) : [el('p', 'muted', many ? 'Noch keine Nachricht an Geräte.' : wide ? 'Noch keine Nachricht an alle Geräte dieses Kunden.' : 'Noch keine Nachricht an dieses Gerät.')]));
         list.scrollTop = top;
     }
     function drawCard() {
@@ -88,7 +88,7 @@
 
     // ---- Empfänger ----
     const Present = { active: '', locked: 'Bildschirm gesperrt, erscheint nach dem Entsperren', disconnected: 'Sitzung getrennt, erscheint erst nach dem Wiederverbinden' };
-    let wanted = null;
+    let wanted = null, chosenDevices = [];
     async function ask() {
         if (wide) return;
         const keep = el('legend', null, 'Empfänger'), note = text => people.replaceChildren(keep, el('p', 'muted fine', text));
@@ -135,6 +135,14 @@
         b.closest('details')?.removeAttribute('open');
         show(b.dataset.noticeSent != null ? 'sent' : 'write');
     });
+    // Aus der Geräteliste: an alle markierten Geräte.
+    if (many) window.bastionNotice = devices => {
+        chosenDevices = devices.map(d => d.id);
+        const off = devices.filter(d => !d.online).length, names = devices.slice(0, 6).map(d => d.name).join(', ');
+        dialog.querySelector('[data-notice-chosen]').textContent = `${devices.length} ${devices.length === 1 ? 'Gerät' : 'Geräte'}: ${names}${devices.length > 6 ? ` und ${devices.length - 6} weitere` : ''}. Erscheint bei allen angemeldeten Benutzern.${off ? ` ${off} davon ${off === 1 ? 'ist' : 'sind'} offline und ${off === 1 ? 'bekommt' : 'bekommen'} sie nicht.` : ''}`;
+        send.disabled = off === devices.length;
+        show('write');
+    };
     form.addEventListener('submit', async e => {
         e.preventDefault();
         const boxes = [...form.querySelectorAll('[name=account]')], chosen = boxes.filter(b => b.checked).map(b => b.value);
@@ -144,7 +152,7 @@
                 method: 'POST', headers: { 'Content-Type': 'application/json', RequestVerificationToken: form.elements.__RequestVerificationToken.value },
                 body: JSON.stringify({
                     title: form.elements.title.value, text: form.elements.text.value, timeout: +form.elements.timeout.value, reply: replyBox.checked,
-                    accounts: chosen.length === boxes.length ? [] : chosen, site: form.elements.site?.value || null, target: form.elements.target?.value || null,
+                    accounts: chosen.length === boxes.length ? [] : chosen, site: form.elements.site?.value || null, target: form.elements.target?.value || null, devices: many ? chosenDevices : null,
                 }),
             });
             if (!r.ok) throw new Error(`Fehler ${r.status}`);
@@ -154,6 +162,7 @@
                 await load();
             }
             if (!answer.ok) { toast(answer.message, 'error'); return; }
+            if (answer.message) toast(answer.message, 'info');
             form.elements.text.value = '';
             page('sent');
         } catch (x) { toast(`Die Nachricht wurde nicht gesendet. ${x.message}`, 'error'); }

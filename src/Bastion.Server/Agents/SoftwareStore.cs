@@ -34,8 +34,19 @@ public static class SoftwareStore
     public static string Serialize(IEnumerable<RoleDto> list)
         => JsonSerializer.Serialize(list.Take(1000).Select(r => r with
         {
-            Name = Clip(r.Name, 128)!, DisplayName = Clip(r.DisplayName, 200)!, Type = Clip(r.Type, 16)!, Parent = Clip(r.Parent, 128),
+            Name = Clip(r.Name, 128)!, DisplayName = Clip(RoleName(r), 200)!, Type = Clip(r.Type, 16)!, Parent = Clip(r.Parent, 128),
         }).ToList(), JsonSerializerOptions.Web);
+
+    /// <summary>
+    /// Windows Server 2025 nennt „WindowsAdminCenterSetup“ mit einem vergessenen Platzhalter aus der Übersetzung: lateinisch aussehender Text aus
+    /// kyrillischen und griechischen Buchstaben. Beides zusammen kommt in echten Namen nicht vor, dann gilt der Systemname.
+    /// </summary>
+    internal static string RoleName(RoleDto r)
+    {
+        var text = r.DisplayName ?? "";
+        if (!text.Any(c => c is >= '\u0400' and <= '\u052F') || !text.Any(c => c is >= '\u0370' and <= '\u03FF')) return text;
+        return System.Text.RegularExpressions.Regex.Replace((r.Name ?? "").Replace('-', ' ').Replace('_', ' '), "(?<=[a-z0-9])(?=[A-Z])", " ");
+    }
 
     public const int MaxUsers = 2000;
 

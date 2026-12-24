@@ -65,7 +65,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : PageMod
     {
         if (!PageSizes.All.Contains(Per)) Per = await access.GetPageSizeAsync(ct);
         if (!SortKeys.Contains(Sort)) Sort = "time";
-        var query = Filtered();
+        var query = await FilteredAsync(ct);
         Total = await query.CountAsync(ct);
         PageNo = Math.Clamp(PageNo, 1, Pages);
         Entries = await Ordered(query).Skip((PageNo - 1) * Per).Take(Per).ToListAsync(ct);
@@ -77,7 +77,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : PageMod
             .Select(a => (a.Id, a.Customer is null ? a.Hostname : $"{a.Hostname} · {a.Customer}")).ToList();
         UserNames = await db.AuditLog.AsNoTracking().Select(a => a.UserName).Where(n => n != "" && n != AuditLog.AgentActor && n != AuditLog.SystemActor).Distinct().OrderBy(n => n).Take(500).ToListAsync(ct);
         CustomerTags = (await db.Customers.AsNoTracking().Select(c => c.Tags).ToListAsync(ct)).SelectMany(t => t).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
-        DeviceTags = (await db.Agents.AsNoTracking().Select(a => a.Tags).ToListAsync(ct)).SelectMany(t => t).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        DeviceTags = await Bastion.Server.Customers.TagInheritance.NamesAsync(db, db.Agents.AsNoTracking(), null, ct);
         if (access.UserId is { } uid)
             Views = DeviceViews.Parse(await db.Users.AsNoTracking().Where(u => u.Id == uid).Select(u => u.AuditViewsJson).FirstOrDefaultAsync(ct));
     }
@@ -91,30 +91,30 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : PageMod
         {
             case "actor":
                 Actors = [];
-                values = (await Filtered().GroupBy(a => a.UserName).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct)).Select(g => g.Key.Length > 0 ? (g.Key, g.Count, g.Key) : ("-", g.Count, "(leer)"));
+                values = (await (await FilteredAsync(ct)).GroupBy(a => a.UserName).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct)).Select(g => g.Key.Length > 0 ? (g.Key, g.Count, g.Key) : ("-", g.Count, "(leer)"));
                 break;
             case "type":
                 Types = [];
-                values = (await Filtered().GroupBy(a => a.TargetType).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct)).Select(g => g.Key.Length > 0 ? (g.Key, g.Count, AuditActions.TypeLabel(g.Key)) : ("-", g.Count, "(leer)"));
+                values = (await (await FilteredAsync(ct)).GroupBy(a => a.TargetType).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct)).Select(g => g.Key.Length > 0 ? (g.Key, g.Count, AuditActions.TypeLabel(g.Key)) : ("-", g.Count, "(leer)"));
                 break;
             case "action":
                 Actions = [];
-                values = (await Filtered().GroupBy(a => a.Action).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct)).Select(g => (g.Key, g.Count, AuditActions.Describe(g.Key)));
+                values = (await (await FilteredAsync(ct)).GroupBy(a => a.Action).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct)).Select(g => (g.Key, g.Count, AuditActions.Describe(g.Key)));
                 break;
             case "result":
                 Results = [];
-                values = (await Filtered().GroupBy(a => a.Success).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct))
+                values = (await (await FilteredAsync(ct)).GroupBy(a => a.Success).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct))
                     .Select(g => g.Key switch { true => ("ok", g.Count, "Erfolgreich"), false => ("failed", g.Count, "Fehlgeschlagen"), _ => ("running", g.Count, "Läuft oder unbekannt") });
                 break;
             case "area":
                 Areas = [];
-                values = (await Filtered().GroupBy(a => new { a.Action, Device = a.AgentId != null && db.Agents.Any(d => d.Id == a.AgentId) }).Select(g => new { g.Key.Action, g.Key.Device, Count = g.Count() }).ToListAsync(ct))
+                values = (await (await FilteredAsync(ct)).GroupBy(a => new { a.Action, Device = a.AgentId != null && db.Agents.Any(d => d.Id == a.AgentId) }).Select(g => new { g.Key.Action, g.Key.Device, Count = g.Count() }).ToListAsync(ct))
                     .GroupBy(g => g.Device ? AuditActions.DeviceTab(g.Action) ?? "-" : "-").Select(g => (g.Key, g.Sum(x => x.Count), g.Key == "-" ? "(leer)" : TabLabel(g.Key)));
                 break;
             case "day":
                 Days = [];
                 // Die Datenbank zählt je Stunde in UTC, der Tag richtet sich nach der Zeitzone des Servers wie in der Spalte.
-                values = (await Filtered().GroupBy(a => new { a.TimeUtc.Year, a.TimeUtc.Month, a.TimeUtc.Day, a.TimeUtc.Hour }).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct))
+                values = (await (await FilteredAsync(ct)).GroupBy(a => new { a.TimeUtc.Year, a.TimeUtc.Month, a.TimeUtc.Day, a.TimeUtc.Hour }).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct))
                     .GroupBy(g => new DateTimeOffset(g.Key.Year, g.Key.Month, g.Key.Day, g.Key.Hour, 0, 0, TimeSpan.Zero).ToLocalTime().Date)
                     .Select(g => (g.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), g.Sum(x => x.Count), g.Key.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)));
                 break;
@@ -127,7 +127,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : PageMod
     public async Task<IActionResult> OnGetExportAsync(CancellationToken ct)
     {
         if (!SortKeys.Contains(Sort)) Sort = "time";
-        var rows = await Ordered(Filtered()).Take(MaxExport).ToListAsync(ct);
+        var rows = await Ordered(await FilteredAsync(ct)).Take(MaxExport).ToListAsync(ct);
         var csv = new StringBuilder("\ufeffZeitpunkt;Akteur;Zielart;Ziel;Kunde;Aktion;Details;Ergebnis;Fehler;IP\r\n");
         foreach (var a in rows)
             csv.AppendJoin(';', new[]
@@ -146,7 +146,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : PageMod
         return v.AsSpan().IndexOfAny(";\"") >= 0 ? $"\"{v.Replace("\"", "\"\"")}\"" : v;
     }
 
-    private IQueryable<AuditEntity> Filtered()
+    private async Task<IQueryable<AuditEntity>> FilteredAsync(CancellationToken ct)
     {
         var query = db.AuditLog.AsNoTracking();
         if (LocalTime(From) is { } from) query = query.Where(a => a.TimeUtc >= from);
@@ -161,7 +161,11 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : PageMod
                 && (d.DeviceTypeOverride ?? (d.OsPlatform == "linux" ? "Server" : d.DeviceType)) != null));
         if (!string.IsNullOrEmpty(UserFilter)) query = query.Where(a => a.UserName == UserFilter);
         if (!string.IsNullOrEmpty(CustomerTag)) query = query.Where(a => db.Customers.Any(c => c.Id == a.CustomerId && c.Tags.Contains(CustomerTag)));
-        if (!string.IsNullOrEmpty(DeviceTag)) query = query.Where(a => db.Agents.Any(d => d.Id == a.AgentId && d.Tags.Contains(DeviceTag)));
+        if (!string.IsNullOrEmpty(DeviceTag))
+        {
+            var tagged = await Bastion.Server.Customers.TagInheritance.DevicesWithAsync(db, [DeviceTag], ct);
+            query = query.Where(a => a.AgentId != null && tagged.Contains(a.AgentId.Value));
+        }
         if (Actors.Length > 0) query = query.Where(a => Actors.Contains(a.UserName == "" ? "-" : a.UserName));
         if (Types.Length > 0) query = query.Where(a => Types.Contains(a.TargetType == "" ? "-" : a.TargetType));
         if (Actions.Length > 0) query = query.Where(a => Actions.Contains(a.Action));

@@ -340,3 +340,28 @@ func TestNoticeOpensChatSection(t *testing.T) {
 	go p.answerNotice()
 	p.until(t, h, func() bool { return h.raised && p.section == "chat" && p.wish == "" })
 }
+
+func TestWindowStartsWithDevice(t *testing.T) {
+	p, _ := chatPanel(t)
+	p.mode, p.section, p.search["chat"] = "", "chat", "angefangen"
+	p.state.Sections = []string{"hardware", "device", "chat"}
+	p.vpns = []OpenVPN{{}} // auch mit offenem VPN
+	if got := p.firstSection(); got != "device" {
+		t.Fatal(got)
+	}
+	p.open(p.firstSection())
+	if p.section != "device" || p.search["chat"] != "angefangen" {
+		t.Fatal(p.section, p.search["chat"])
+	}
+	p.state.Sections = []string{"hardware", "chat"} // „Ihr Gerät“ ist ausgeschaltet
+	if got := p.firstSection(); got != "hardware" {
+		t.Fatal(got)
+	}
+	if p.wish = "chat"; p.firstSection() != "chat" {
+		t.Fatal("Eine Meldung öffnet den Chat")
+	}
+	p.wish, p.mode, p.section = "", "chat", "chat"
+	if p.firstSection() != "chat" {
+		t.Fatal("Das Fenster nur mit dem Chat bleibt beim Chat")
+	}
+}

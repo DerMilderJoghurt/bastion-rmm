@@ -15,7 +15,7 @@ public static partial class VulnMatcher
     internal sealed record Target(string Key, string Name, string Group, string Version, string? Publisher, string Kind, string? Path, string? Packages, string Compare, string Scheme,
         string? Feed, IReadOnlyList<KnownPrograms.Candidate> Candidates, bool Certain, short Platform, IReadOnlyList<string>? Places = null, ScopedFolder? Ignored = null);
 
-    internal sealed record Range(short Feed, long Cve, string Vendor, string Product, string? From, bool FromExclusive, string? To, bool ToInclusive, string? Note, short Platforms);
+    internal sealed record Range(short Feed, long Cve, string Vendor, string Product, string? From, bool FromExclusive, string? To, bool ToInclusive, string? Note, short Platforms, string? Needs = null, string? Condition = null);
 
     internal sealed record Hit(Target Target, string Match, bool Certain, IReadOnlyList<Range> Ranges);
 
@@ -129,8 +129,9 @@ public static partial class VulnMatcher
     }
 
     /// <param name="ranges">Alle Bereiche zu den Produkten des Geräts, nach Produkt.</param>
+    /// <param name="needs">Prüft Voraussetzungen am Gerät; null = nicht geprüft, dann ist jede offen.</param>
     /// <param name="trust">Je Quelle, welche bei Widerspruch gilt: die kleinste Zahl.</param>
-    internal static Hit? Match(Target target, ILookup<string, Range> ranges, Func<short, int> trust)
+    internal static Hit? Match(Target target, ILookup<string, Range> ranges, Func<short, int> trust, VulnNeeds? needs = null)
     {
         var rows = new List<Range>();
         foreach (var c in target.Candidates)
@@ -149,6 +150,13 @@ public static partial class VulnMatcher
             var affected = mine.Where(r => Affected(r, target.Compare, target.Scheme)).ToList();
             // Bei rpm gibt es zu einer Lücke oft mehrere Updates. Ist eines davon schon drauf, ist sie zu.
             if (affected.Count == 0 || target.Scheme == VersionOrder.Rpm && affected.Count < mine.Count()) continue;
+            // Gilt die Lücke nur zusammen mit etwas, das hier nicht da ist, zählt sie nicht. Lässt es sich nicht feststellen, ist sie „bedingt“.
+            if (affected.Any(r => r.Needs is not null))
+            {
+                var states = affected.Select(r => (Range: r, State: r.Needs is null ? VulnNeedState.Met : needs?.Check(r.Needs) ?? VulnNeeds.Open(r.Needs))).Where(x => !x.State.Missing).ToList();
+                if (states.Count == 0) continue;
+                affected = states.Any(x => x.State.Open is null) ? states.Where(x => x.State.Open is null).Select(x => x.Range).ToList() : states.Select(x => x.Range with { Condition = x.State.Open }).ToList();
+            }
             hits.Add(affected.Aggregate((x, y) => x.To is null || y.To is not null && VersionOrder.Compare(target.Scheme, y.To, x.To) < 0 ? y : x));
         }
         if (hits.Count == 0) return null;
@@ -179,17 +187,18 @@ public static partial class VulnMatcher
         var feeds = await db.VulnFeeds.AsNoTracking().ToDictionaryAsync(f => f.Key, f => f.Id, ct);
 
         var hits = new List<Hit>();
+        var needs = new VulnNeeds(targets, software, agent.OsPlatform, scan?.ScannedUtc is not null && software.Count > 0);
         foreach (var part in targets.GroupBy(t => t.Feed))
         {
             var ids = part.Key is { } feed ? feeds.TryGetValue(feed, out var one) ? [one] : [] : General.Where(feeds.ContainsKey).Select(k => feeds[k]).ToArray();
             if (ids.Length == 0) continue;
             var products = part.SelectMany(t => t.Candidates).Select(c => c.Product).Distinct().ToArray();
             var rows = await db.VulnRanges.AsNoTracking().Where(r => products.Contains(r.Product) && ids.Contains(r.Feed))
-                .Select(r => new Range(r.Feed, r.Cve, r.Vendor, r.Product, r.From, r.FromExclusive, r.To, r.ToInclusive, r.Note, r.Platforms)).ToListAsync(ct);
+                .Select(r => new Range(r.Feed, r.Cve, r.Vendor, r.Product, r.From, r.FromExclusive, r.To, r.ToInclusive, r.Note, r.Platforms, r.Needs, null)).ToListAsync(ct);
             var lookup = rows.ToLookup(r => r.Product);
             // Microsoft nennt für Windows und Edge die KB-Nummer dazu, die NVD prüft Bereiche nach, CVE.org ist am schnellsten.
             int Trust(short id) => id == feeds.GetValueOrDefault("msrc") ? 0 : id == feeds.GetValueOrDefault("nvd") ? 1 : 2;
-            foreach (var target in part) if (Match(target, lookup, Trust) is { } hit) hits.Add(hit);
+            foreach (var target in part) if (Match(target, lookup, Trust, needs) is { } hit) hits.Add(hit);
         }
         await UpdatesAsync(db, hits, feeds.GetValueOrDefault("msrc"), ct);
         // Ohne Software-Liste (Agent eben erst verbunden, Abfrage gescheitert) sähe alles nach „behoben“ aus.
@@ -272,7 +281,7 @@ public static partial class VulnMatcher
         }));
         await db.SaveChangesAsync(ct);
         var connection = (Npgsql.NpgsqlConnection)db.Database.GetDbConnection();
-        await using (var writer = await connection.BeginBinaryImportAsync("copy vuln_findings (program_id, cve, feed, fixed_version, last_version, note, first_seen_utc) from stdin (format binary)", ct))
+        await using (var writer = await connection.BeginBinaryImportAsync("copy vuln_findings (program_id, cve, feed, fixed_version, last_version, note, condition, first_seen_utc) from stdin (format binary)", ct))
         {
             foreach (var (hit, row) in programs)
                 foreach (var r in hit.Ranges.Where(r => known.Contains(r.Cve)))
@@ -281,7 +290,7 @@ public static partial class VulnMatcher
                     await writer.WriteAsync(row.Id, NpgsqlTypes.NpgsqlDbType.Bigint, ct);
                     await writer.WriteAsync(r.Cve, NpgsqlTypes.NpgsqlDbType.Bigint, ct);
                     await writer.WriteAsync(r.Feed, NpgsqlTypes.NpgsqlDbType.Smallint, ct);
-                    foreach (var text in new[] { r.ToInclusive ? null : r.To, r.ToInclusive ? r.To : null, r.Note })
+                    foreach (var text in new[] { r.ToInclusive ? null : r.To, r.ToInclusive ? r.To : null, r.Note, r.Condition })
                         if (text is null) await writer.WriteNullAsync(ct); else await writer.WriteAsync(text, NpgsqlTypes.NpgsqlDbType.Text, ct);
                     await writer.WriteAsync(seen.TryGetValue((row.Group, r.Cve), out var first) ? first.ToUniversalTime() : now, NpgsqlTypes.NpgsqlDbType.TimestampTz, ct);
                 }

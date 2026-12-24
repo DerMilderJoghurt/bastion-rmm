@@ -35,6 +35,7 @@ type AgentState struct {
 	} `json:"updates"`
 	Remote []RemoteSession `json:"remote"`
 	Unread int             `json:"unread"` // im Chat
+	Pinned bool            `json:"pinned"` // Symbol immer in der Taskleiste
 }
 
 type RemoteSession struct {

@@ -7,6 +7,16 @@
     const online = root.dataset.online !== '0';
     // Offline zeigt der Reiter den gespeicherten Stand, Änderungen gehen dann nicht.
     const can = { password: online && root.dataset.canPassword === '1', manage: online && root.dataset.canManage === '1', install: root.dataset.canInstall === '1' };
+    // „Benutzer“ und „Gruppen“ (ab 0.70.2). Die Ansicht steht in der Adresse, damit Links und Neuladen sie treffen.
+    window.bastionUserView = view => {
+        root.querySelectorAll('[data-ug-view]').forEach(v => { v.hidden = v.dataset.ugView !== view; });
+        root.querySelectorAll('[data-ug]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ug === view)));
+        const url = new URL(location.href);
+        view === 'groups' ? url.searchParams.set('view', 'groups') : url.searchParams.delete('view');
+        history.replaceState(history.state, '', url);
+        window.dispatchEvent(new Event('resize'));
+    };
+    root.querySelectorAll('[data-ug]').forEach(b => b.addEventListener('click', () => { window.bastionUserView(b.dataset.ug); root.querySelector(`[data-ug-view="${b.dataset.ug}"] [data-ug="${b.dataset.ug}"]`)?.focus(); }));
     const token = root.querySelector('input[name="__RequestVerificationToken"]')?.value ?? '';
     const $ = s => root.querySelector(s);
     const rows = $('[data-live-rows]'), stateEl = $('[data-live-state]');
@@ -73,6 +83,7 @@
         if (f === 'admin') list = list.filter(u => u.admin);
         if (f === 'locked') list = list.filter(u => u.locked);
         $('[data-live-title]').textContent = `${mode === 'ad' ? 'AD-Benutzer' : 'Lokale Benutzer'} (${list.length}${list.length !== users.length ? ` von ${users.length}` : ''})`;
+        document.querySelectorAll('[data-ug-count="users"]').forEach(b => { b.textContent = `${mode === 'ad' ? 'AD-Benutzer' : 'Benutzer'} ${list.length === users.length ? users.length : `${list.length} von ${users.length}`}`; });
         rows.replaceChildren(...sortBy(list).map(u => {
             const tr = el('tr');
             const name = el('td');

@@ -10,8 +10,19 @@ namespace Bastion.Agent.Platform;
 /// </summary>
 public static class BitLockerCollector
 {
-    /// <summary>Null, wenn es BitLocker auf dem Gerät nicht gibt.</summary>
-    public static IReadOnlyList<BitLockerVolumeDto>? Collect() => OperatingSystem.IsWindows() ? Volumes() : null;
+    /// <summary>Ohne Laufwerke steht dabei, woran es liegt. Nur unter Windows, sonst beides null.</summary>
+    public static (IReadOnlyList<BitLockerVolumeDto>? Volumes, BitLockerIssueDto? Issue) Collect()
+    {
+        if (!OperatingSystem.IsWindows()) return (null, null);
+        try { return Volumes() is { } volumes ? (volumes, null) : (null, new(IsServer() ? BitLockerIssueDto.Feature : BitLockerIssueDto.Unavailable)); }
+        catch (Exception ex) when (ex is ManagementException or BitLockerException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+            return (null, new(BitLockerIssueDto.Error, CleanText.Of(ex.Message)?.Trim()));
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static bool IsServer() => Actions.BitLockerActions.Edition().Server;
 
     [SupportedOSPlatform("windows")]
     private static List<BitLockerVolumeDto>? Volumes()

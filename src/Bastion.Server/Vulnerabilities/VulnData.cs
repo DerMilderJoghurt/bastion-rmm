@@ -42,7 +42,7 @@ internal sealed record CveRow(long Id, float? Score, string? Vector, string? Tex
     public short Severity => Severities.Of(Score);
 }
 
-internal sealed record RangeRow(long Cve, string Vendor, string Product, string? From, bool FromExclusive, string? To, bool ToInclusive, string? Note = null, short Platforms = 0);
+internal sealed record RangeRow(long Cve, string Vendor, string Product, string? From, bool FromExclusive, string? To, bool ToInclusive, string? Note = null, short Platforms = 0, string? Needs = null);
 
 internal sealed record ExploitedRow(long Cve, DateOnly Added, DateOnly? Due, bool Ransomware);
 

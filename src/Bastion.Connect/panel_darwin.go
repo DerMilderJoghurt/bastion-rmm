@@ -384,7 +384,8 @@ func (m *macPanel) show() {
 	if !m.offered || !m.create() {
 		return
 	}
-	if !objc.Send[bool](m.window, sel("isVisible")) {
+	// Im Dock abgelegt gilt am Mac auch als nicht sichtbar, die Seite bleibt dann aber, wie sie war.
+	if !objc.Send[bool](m.window, sel("isVisible")) && !objc.Send[bool](m.window, sel("isMiniaturized")) {
 		m.open(m.firstSection())
 	}
 	m.window.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))

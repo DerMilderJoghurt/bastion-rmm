@@ -179,7 +179,7 @@ public sealed class BitLockerKeys(IDataProtectionProvider dataProtection)
     public async Task<bool> IsStoredAsync(BastionDbContext db, Guid agentId, string drive, RecoveryKeyDto key, CancellationToken ct = default)
         => await db.BitLockerKeys.AsNoTracking().FirstOrDefaultAsync(k => k.AgentId == agentId && k.Drive == drive && k.KeyId == key.Id, ct) is { } row && Reveal(row) == key.Key;
 
-    /// <summary>Übernimmt den eben abgefragten Stand, damit Geräteseite und Infrastruktur nicht bis zum nächsten Inventar warten.</summary>
+    /// <summary>Übernimmt den eben abgefragten Stand, damit Geräteseite und Inventar nicht bis zum nächsten Inventar warten.</summary>
     public static async Task ApplyAsync(BastionDbContext db, Guid agentId, BitLockerStatusDto status, CancellationToken ct = default)
     {
         var rows = await db.BitLockerKeys.Where(k => k.AgentId == agentId && k.Current).ToListAsync(ct);

@@ -100,13 +100,27 @@ public sealed partial class DetailsModel
             if (test is { FinishedUtc: not null }) await speedTests.SaveAsync(db, id, test, ct);
         }
         var history = await db.SpeedTests.AsNoTracking().Where(t => t.AgentId == id).OrderByDescending(t => t.AtUtc).Take(100)
-            .Select(t => new { id = t.Id, at = t.AtUtc, target = t.Target, streams = t.Streams, down = t.Down, up = t.Up, latency = t.LatencyMs, bytesDown = t.BytesDown, bytesUp = t.BytesUp, place = t.Place, error = t.Error, by = t.RequestedBy }).ToListAsync(ct);
+            .Select(t => new { id = t.Id, at = t.AtUtc, target = t.Target, streams = t.Streams, down = t.Down, up = t.Up, latency = t.LatencyMs, bytesDown = t.BytesDown, bytesUp = t.BytesUp, place = t.Place, error = t.Error, cancelled = t.Cancelled, by = t.RequestedBy }).ToListAsync(ct);
         return new JsonResult(new
         {
             online,
-            running = test is { FinishedUtc: null } ? new { id = test.Id, target = test.Target, streams = test.Streams, phase = test.Phase, percent = test.Percent, down = test.Down, up = test.Up, latency = test.LatencyMs } : null,
+            canStop = AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.SpeedTestStopMinVersion),
+            running = test is { FinishedUtc: null } ? new { id = test.Id, target = test.Target, streams = test.Streams, phase = test.Phase, percent = test.Percent, stopping = test.Cancelled, down = test.Down, up = test.Up, latency = test.LatencyMs } : null,
             history,
         });
+    }
+
+    public async Task<IActionResult> OnPostSpeedTestStopAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesSpeedTest, track: false, ct);
+        if (agent is null) return denied!;
+        if (!tracker.IsConnected(id)) return Json(new AgentActionResult(false, "Das Gerät ist offline."), null);
+        if (!AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.SpeedTestStopMinVersion))
+            return Json(new AgentActionResult(false, $"Abbrechen geht ab Agent {AgentFeatures.SpeedTestStopMinVersion}."), null);
+        var result = await actions.RunAsync(id, AgentActions.SpeedTest, new Dictionary<string, string> { ["op"] = "stop" }, CurrentUser, ct);
+        if (result.Ok && SpeedTests.Read(result.Output) is { } test) await speedTests.SaveAsync(db, id, test, ct);
+        await audit.WriteAsync("device.speedtest.stop", agent, "", ct, result.Failure());
+        return Json(result with { Output = null }, null);
     }
 
     public async Task<IActionResult> OnPostSpeedTestAsync(Guid id, string? target, bool single, CancellationToken ct)

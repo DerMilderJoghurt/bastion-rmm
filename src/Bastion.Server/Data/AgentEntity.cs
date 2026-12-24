@@ -11,7 +11,12 @@ public sealed class AgentEntity : Customers.IMaintainable
     public Guid? SiteId { get; set; }
     public SiteEntity? Site { get; set; }
 
+    /// <summary>So heißt das Gerät in Bastion: der Computername oder, wenn <see cref="SystemHostname"/> gesetzt ist, ein eigener Name.</summary>
     public string Hostname { get; set; } = "";
+    /// <summary>Computername laut Gerät, solange in Bastion ein eigener Name gilt (ab 0.70.2). Null = <see cref="Hostname"/> kommt vom Gerät.</summary>
+    public string? SystemHostname { get; set; }
+    /// <summary>Computername laut Gerät. Für alles Technische, etwa Namen im VPN oder das Wiedererkennen nach einer Neuinstallation.</summary>
+    public string ComputerName => SystemHostname ?? Hostname;
     public string OsPlatform { get; set; } = "";
     public string OsDescription { get; set; } = "";
     public string OsVersion { get; set; } = "";
@@ -112,6 +117,8 @@ public sealed class AgentEntity : Customers.IMaintainable
 
     /// <summary>Eigene Regel für das Agent-Fenster als JSON (InterfaceRule; ab 0.64.0), null = erbt.</summary>
     public string? AgentInterfaceJson { get; set; }
+    /// <summary>Warum das letzte Inventar keine BitLocker-Laufwerke hatte (ab 0.70.2), siehe <see cref="Bastion.Server.Agents.BitLockerIssue"/>; null = alles gelesen.</summary>
+    public string? BitLockerIssueJson { get; set; }
     /// <summary>Eigene Regel für die Fernwartung als JSON (<see cref="Remote.RemoteRule"/>; ab 0.65.0), null = erbt.</summary>
     public string? RemoteRuleJson { get; set; }
     /// <summary>Letzte Meldung zum eigenen Update als JSON (AgentUpdateStatus; ab 0.59.0).</summary>

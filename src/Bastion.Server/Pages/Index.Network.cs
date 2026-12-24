@@ -12,9 +12,10 @@ public sealed partial class IndexModel
     {
         var link = NetworkDeviceLink.For(d, access, tracker);
         var state = NetworkDeviceState.For(d, link);
-        return new DeviceRow(d.Id, d.Name, d.Tags, d.Customer?.Name, d.CustomerId, d.Site?.Name, d.SiteId, null, NetworkDeviceKinds.Class,
+        var tags = extras.TagsOf(d.Id, d.Tags);
+        return new DeviceRow(d.Id, d.Name, tags.Tags, d.Customer?.Name, d.CustomerId, d.Site?.Name, d.SiteId, null, NetworkDeviceKinds.Class,
             state.Key == "online", false, false, "", d.Ip ?? d.Host, null, "", false, 0, d.LastSeenUtc,
-            Platform: NetworkDeviceKinds.Platform, Acts: link.Acts, X: extras.Values(d), State: state, Net: link);
+            Platform: NetworkDeviceKinds.Platform, Acts: link.Acts, X: extras.Values(d), State: state, Net: link, Look: NetworkDeviceKinds.Find(d.Kind).View, TagFrom: tags.From);
     }
 
     /// <summary>Vorgaben für „Netzwerkgerät hinzufügen“: Kunde und Standort, nach denen die Liste gerade gefiltert ist.</summary>

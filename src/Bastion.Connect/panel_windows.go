@@ -173,6 +173,9 @@ func (w *panelWindow) follow() {
 			}
 			if !w.only {
 				w.post(func() { w.icon.show(w.tip(), "", "") })
+				if state.Pinned {
+					pinIcon(exe)
+				}
 			}
 		} else if away := time.Since(last); away > 5*time.Minute || away > 30*time.Second && !w.only { // ein offener Chat übersteht ein Agent-Update
 			break
@@ -187,6 +190,32 @@ func (w *panelWindow) follow() {
 		time.Sleep(pause)
 	}
 	pPostMessage.Call(uintptr(w.hwnd), wmQuit, 0, 0)
+}
+
+// pinIcon holt das Symbol hinter dem Pfeil hervor, so wie es der Benutzer in den Einstellungen der Taskleiste könnte (ab 1.13.0).
+// Windows legt den Eintrag beim ersten Anzeigen an, je Benutzer und Programmpfad. Vor Windows 11 22H2 gibt es ihn nicht.
+func pinIcon(exe string) {
+	const settings = `Control Panel\NotifyIconSettings`
+	if windows.RtlGetVersion().BuildNumber < 22621 {
+		return
+	}
+	list, err := registry.OpenKey(registry.CURRENT_USER, settings, registry.ENUMERATE_SUB_KEYS)
+	if err != nil {
+		return
+	}
+	defer list.Close()
+	names, _ := list.ReadSubKeyNames(-1)
+	for _, name := range names {
+		key, err := registry.OpenKey(registry.CURRENT_USER, settings+`\`+name, registry.QUERY_VALUE|registry.SET_VALUE)
+		if err != nil {
+			continue
+		}
+		path, _, _ := key.GetStringValue("ExecutablePath")
+		if on, _, err := key.GetIntegerValue("IsPromoted"); samePath(path, exe) && (err != nil || on != 1) {
+			_ = key.SetDWordValue("IsPromoted", 1)
+		}
+		key.Close()
+	}
 }
 
 func (w *panelWindow) vpnChanged() {
@@ -478,6 +507,57 @@ func (w *panelWindow) show() {
 	pSetForeground.Call(uintptr(w.hwnd))
 }
 
+var (
+	pCreatePopup = user32.NewProc("CreatePopupMenu")
+	pAppendMenu  = user32.NewProc("AppendMenuW")
+	pTrackPopup  = user32.NewProc("TrackPopupMenu")
+	pDestroyMenu = user32.NewProc("DestroyMenu")
+)
+
+// iconMenu ist das Menü am Symbol neben der Uhr: die Bereiche des Fensters, darunter offene VPNs.
+func (w *panelWindow) iconMenu() {
+	menu := popupMenu(agentMenu(w.Panel, w.vpns))
+	if menu == 0 {
+		return
+	}
+	defer pDestroyMenu.Call(menu) // samt Untermenüs
+	var mouse point
+	pGetCursorPos.Call(uintptr(unsafe.Pointer(&mouse)))
+	pSetForeground.Call(uintptr(w.hwnd)) // sonst bliebe das Menü bei einem Klick daneben offen
+	id, _, _ := pTrackPopup.Call(menu, 0x100|0x80|0x2, uintptr(mouse.X), uintptr(mouse.Y), 0, uintptr(w.hwnd), 0)
+	pPostMessage.Call(uintptr(w.hwnd), 0, 0, 0)
+	if id != 0 {
+		menuClick(int(id), w.watcher, w.jump, func(text string) { w.copyText(text) })
+	}
+}
+
+func popupMenu(items []MenuItem) uintptr {
+	menu, _, _ := pCreatePopup.Call()
+	if menu == 0 {
+		return 0
+	}
+	for _, i := range items {
+		flags, id := uintptr(0), uintptr(i.ID)
+		if i.ID == 0 {
+			flags = 0x800 // Trennlinie
+		}
+		if i.Disabled {
+			flags |= 0x1
+		}
+		if len(i.Children) > 0 {
+			if sub := popupMenu(i.Children); sub != 0 {
+				flags, id = flags|0x10, sub
+			}
+		}
+		label, err := windows.UTF16PtrFromString(strings.ReplaceAll(i.Label, "&", "&&")) // ein einzelnes & markiert eine Taste
+		if err != nil {
+			continue
+		}
+		pAppendMenu.Call(menu, flags, id, uintptr(unsafe.Pointer(label)))
+	}
+	return menu
+}
+
 func (w *panelWindow) paint() {
 	var ps paintStruct
 	dc, _, _ := pBeginPaint.Call(uintptr(w.hwnd), uintptr(unsafe.Pointer(&ps)))
@@ -648,8 +728,10 @@ func panelProc(hwnd windows.HWND, message uint32, wp, lp uintptr) uintptr {
 		w.hide()
 	case wmTray:
 		switch uint32(lp) & 0xffff {
-		case ninSelect, ninKeySelect, wmContextMenu:
+		case ninSelect, ninKeySelect:
 			w.show()
+		case wmContextMenu:
+			w.iconMenu()
 		}
 	case w.restart:
 		if w.only {

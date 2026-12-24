@@ -93,6 +93,7 @@ builder.Services.AddSingleton<AgentTrial>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.FirewallActions>();
 builder.Services.AddSingleton<Bastion.Agent.Network.SpeedTest>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.ProgramFinder>();
+builder.Services.AddSingleton<Bastion.Agent.Actions.FieldScriptRunner>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.AdminAccountActions>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.LocalGroupActions>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.AdminAccountKeeper>();

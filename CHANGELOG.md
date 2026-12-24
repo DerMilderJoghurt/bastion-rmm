@@ -3,6 +3,59 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.70.2] - 2026-12-24
+
+Agent-Version: 0.76.0, Bastion Connect: 1.13.0. Beim ersten Start erweitert Bastion die Datenbank. Vieles davon braucht Agent 0.76.0. Zuweisungen, eigene Felder und Einstellungen gelten nach dem Update weiter wie bisher. Die Schwachstellen-Daten von NVD und Microsoft lädt Bastion einmal neu, das dauert etwas.
+
+### Neu
+- **Zuweisungen mit Wenn, Dann und Sonst**:
+  - Eine Zuweisung kann mehrere Regeln enthalten, jede mit eigenen Bedingungen und eigenem „Dann“: Agent-Updates, Agent-Oberfläche und Fernwartung. „Sonst“ gilt für Geräte, auf die keine Regel zutrifft. UND und ODER lassen sich mischen, UND gehört enger zusammen und ist umrahmt.
+  - Ausnahmen für Geräte, Kunden, Standorte, Tags und andere Zuweisungen, mit Notiz. Sie gehen allen Regeln vor. Unter Einstellungen → „Zuweisungen“ gelten sie für alle Zuweisungen.
+  - Neue Bedingungen: Gerät, Kunde, Standort und Zeitfenster. Regeln lassen sich ausschalten oder zeitlich begrenzen.
+  - „Gerät prüfen“ zeigt, was auf ein Gerät zutrifft und warum. Eine Vorschau nennt vor dem Speichern, was sich ändert. Bastion warnt bei Widersprüchen und markiert Regeln, die nie greifen.
+  - Änderungen lassen sich zuerst auf einzelnen Geräten testen und schrittweise ausrollen. Der Verlauf holt frühere Stände zurück. Dazu Vorlagen, Export und Import.
+  - Zuweisungen haben Tags. Die Liste zeigt, wie viele Geräte betroffen sind, ein Klick nennt sie.
+  - Geräte, Kunden und Standorte zeigen ihre Zuweisungen. Von dort aus kannst du sie auch ausnehmen.
+- **Eigene Felder**:
+  - Wo ein Feld steht, legst du mit Schaltern fest: Kunde, Standort, Server, Clients, Mac, Linux, Netzwerkgeräte. Jede Ebene hat ihren eigenen Wert. Mit „Vererben“ gilt ein Wert auch darunter, und du wählst, wer erbt.
+  - „Nur bei“ beschränkt ein Feld auf einzelne Kunden, Standorte, Geräte, Tags oder Zuweisungen.
+  - Neue Typen, zum Beispiel Auswahl mit Farben, Mehrfachauswahl, mehrzeiliger Text und Verknüpfung. Dazu Pflichtfelder, Verlauf je Wert, Reihenfolge per Ziehen, CSV-Import und ein Wert für mehrere Geräte auf einmal.
+  - Ein Skript kann ein Feld am Gerät füllen. Es läuft mit der Inventarisierung, „Testen“ zeigt das Ergebnis vorab.
+- **Tags vererben**: Je Tag ein Schalter bei Kunde und Standort. Am Gerät steht der Tag dann mit „vererbt von …“. Standorte haben jetzt eigene Tags, und Zuweisungen können ihre an alle betroffenen Geräte weitergeben.
+- **Benutzer / Gruppen am Gerät**: Der Reiter zeigt jetzt auch alle lokalen Gruppen mit Mitgliedern. Im Inventar stehen sie für alle Geräte.
+- **Verknüpfungen** zu Webseiten an Geräten, Netzwerkgeräten und Kunden.
+- **Gerätename**: Der Name in Bastion lässt sich ändern und auf „Automatisch“ zurücksetzen. Der Computername bleibt, wie er ist.
+- **Gerätekategorien** für Netzwerkgeräte: eigene anlegen, mit Symbol und Farbe (Einstellungen → „Netzwerk“). Die Ports für den Netzwerkscan stehen dort im eigenen Reiter.
+- **Zeitzone für Zeitpläne** je Kunde, Standort und Gerät. „02:00 Uhr“ meint dann 2 Uhr nachts beim Kunden.
+- **Verfügbarkeit**: für Arbeitsplätze abschaltbar, global und je Kunde, Standort und Gerät. Der angezeigte Zeitraum ist einstellbar.
+- **Ausgenommene Dienste**: eine Liste mit Platzhaltern (Einstellungen → „Überwachung“). Sie wirkt erst mit der späteren Überwachung der Dienste.
+- **Mehrere Geräte auf einmal**: neu starten, Nachricht senden, inventarisieren, auf Schwachstellen scannen und eigene Felder setzen.
+- **Rechtsklickmenüs** bei zuletzt verwendeten Geräten und bei Zuweisungen. Zuletzt verwendete Geräte lassen sich anheften.
+- **Agent-Symbol**: Der Rechtsklick zeigt die Bereiche und öffnet sie direkt. Unter Windows 11 (ab 22H2) und Server 2025 kann Bastion das Symbol dauerhaft neben der Uhr zeigen (Standard: aus).
+- **RustDesk-Zugangsdaten** im Menü „…“: ID und Kennwort, verdeckt und zum Kopieren.
+- **Speedtest** lässt sich abbrechen.
+
+### Geändert
+- **„Infrastruktur“ heißt jetzt „Inventar“**. Alte Adressen funktionieren weiter.
+- **Schwachstellen**: Hängt eine Lücke an einem anderen Programm oder einer Hardware, prüft Bastion das. Fehlt die Voraussetzung, zählt die Lücke nicht. Ist es unklar, steht dort „Bedingt“ mit Grund, getrennt gezählt. Geräte ohne Schwachstellen fehlen in der Geräteliste.
+- **BitLocker** steht bei allen Windows-Geräten im Menü, auch bei Windows Home. Geht es nicht, nennt Bastion den Grund.
+- **Fenster schließen** mit einem Klick daneben. Angefangene Eingaben bleiben als Entwurf erhalten, Kennwörter nicht.
+- **Rollen & Features** als Baum: Übergeordnetes oben, Untergeordnetes eingerückt.
+- **Ziehen und Ablegen** zeigt überall, was du bewegst und wohin es kommt.
+- **Zeitleiste der Verfügbarkeit**: größere Knöpfe, Hervorhebung beim Überfahren. Das Mausrad scrollt an der Zoomgrenze nicht mehr die Seite.
+- **Agent-Fenster** öffnet immer mit „Ihr Gerät“.
+- **Chat**: Auch im kleinen Chat-Fenster lässt sich eine Unterhaltung als erledigt markieren.
+- **Seriennummer** genau so, wie das BIOS sie meldet, auch bei selbst gebauten PCs.
+- **Speedtest-Fenster** breiter, der Verlauf passt ohne Scrollen hinein.
+
+### Behoben
+- Das Schild „Antwort im Chat“ in „Nachrichten an Benutzer“ war zu groß.
+- Farbigen Schildern wie „Hauptsitz“ fehlte der Rand.
+
+### Bekannte Grenzen
+- Voraussetzungen von Lücken in den Microsoft 365 Apps wertet Bastion nicht aus.
+- „Immer neben der Uhr“ und BitLocker unter Windows Home sind noch nicht auf echten Geräten geprüft.
+
 ## [0.70.1] - 2026-12-24
 
 Agent-Version: 0.75.0, Bastion Connect: 1.12.0. Beim ersten Start erweitert Bastion die Datenbank. Vieles davon braucht Agent 0.75.0. Regeln für lokale Gruppen sind nach dem Update ausgeschaltet.

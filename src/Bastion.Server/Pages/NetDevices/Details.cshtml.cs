@@ -1,5 +1,6 @@
 using Bastion.Server.Agents;
 using Bastion.Server.CustomFields;
+using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.NetworkDevices;
 using Bastion.Server.Recent;
@@ -27,6 +28,7 @@ public sealed class DetailsModel(BastionDbContext db, UserAccess userAccess, Age
     /// <summary>Verkehr seit der letzten Abfrage je Schnittstelle.</summary>
     public IReadOnlyDictionary<int, TrafficRate> Rates { get; private set; } = new Dictionary<int, TrafficRate>();
     public CustomFieldPanel Fields { get; private set; } = null!;
+    public IReadOnlyList<DeviceLinkEntity> Links { get; private set; } = [];
     public bool CanEdit { get; private set; }
     public bool CanRemove { get; private set; }
     public bool CanSeeCustomer { get; private set; }
@@ -47,6 +49,10 @@ public sealed class DetailsModel(BastionDbContext db, UserAccess userAccess, Age
         return null;
     }
 
+    public bool CanAssignments { get; private set; }
+    /// <summary>Tags vom Standort, vom Kunden und von Zuweisungen (ab 0.70.2).</summary>
+    public IReadOnlyList<InheritedTag> InheritedTags { get; private set; } = [];
+
     public async Task<IActionResult> OnGetAsync(Guid id, bool? live, CancellationToken ct)
     {
         if (await AuthorizeAsync(id, Permissions.DevicesView, false, ct) is { } denied) return denied;
@@ -54,6 +60,8 @@ public sealed class DetailsModel(BastionDbContext db, UserAccess userAccess, Age
         CanEdit = access.Has(Permissions.DevicesEdit, Device.CustomerId);
         CanRemove = access.Has(Permissions.DevicesRemove, Device.CustomerId);
         CanSeeCustomer = access.Has(Permissions.CustomersView, Device.CustomerId);
+        CanAssignments = access.HasGlobal(Permissions.AssignmentsView);
+        InheritedTags = [.. (await TagInheritance.LoadAsync(db, "device", [id], ct))[id]];
         Link = NetworkDeviceLink.For(Device, access, tracker);
         State = NetworkDeviceState.For(Device, Link);
         Data = NetworkDeviceData.Parse(Device.DataJson);
@@ -65,7 +73,8 @@ public sealed class DetailsModel(BastionDbContext db, UserAccess userAccess, Age
         if (CanControl && Data?.Tr064?.Features?.Actions.Contains(Tr064Actions.ForwardAdd) == true) Targets = await PortForwards.TargetsAsync(db, tracker, Device, Data.Tr064, null, ct);
         // Nur, wenn der Wert zur angezeigten Abfrage gehört, sonst steht dort ein alter.
         if (last is not null && last.AtUtc == Device.DataUtc) Rates = NetworkTraffic.Parse(last.RatesJson).DistinctBy(r => r.Index).ToDictionary(r => r.Index);
-        Fields = await customFields.PanelAsync("device", id, Device.CustomerId, Device.SiteId, CanEdit, ct, NetworkDeviceKinds.Platform);
+        Fields = await customFields.PanelAsync("device", id, "network", CanEdit, ct);
+        Links = await db.DeviceLinks.AsNoTracking().Where(l => l.NetworkDeviceId == id).OrderBy(l => l.Title).ToListAsync(ct);
         // Das Nachladen der offenen Seite ist kein neuer Besuch.
         if (live != true && userAccess.UserId is { } user) await RecentDevices.RecordVisitAsync(db, user, id, ct);
         return Page();
@@ -92,6 +101,29 @@ public sealed class DetailsModel(BastionDbContext db, UserAccess userAccess, Age
         var error = await monitor.RefreshAsync(Device, ct);
         await audit.WriteAsync("netdevice.refresh", Device, Device.Host, CancellationToken.None, error);
         return new JsonResult(new { ok = error is null, message = error ?? "Aktualisiert." });
+    }
+
+    public async Task<IActionResult> OnPostLinkAsync(Guid id, Guid? linkId, string? title, string? url, string? description, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.DevicesEdit, false, ct) is { } denied) return denied;
+        var saved = await WebLinks.SaveAsync(db, db.DeviceLinks.Where(l => l.NetworkDeviceId == id), () => new DeviceLinkEntity { NetworkDeviceId = id }, linkId, title, url, description, ct);
+        if (saved.Error is not null) TempData["ActionError"] = saved.Error;
+        else if (saved.Link is not { } link) return NotFound();
+        else
+        {
+            await audit.WriteAsync("netdevice.link", Device, $"{link.Title} {(linkId is null ? "angelegt" : "geändert")}", ct);
+            TempData["Message"] = $"Verknüpfung „{link.Title}“ gespeichert.";
+        }
+        return RedirectToPage(null, null, new { id }, "links");
+    }
+
+    public async Task<IActionResult> OnPostDeleteLinkAsync(Guid id, Guid linkId, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.DevicesEdit, false, ct) is { } denied) return denied;
+        if (await WebLinks.DeleteAsync(db, db.DeviceLinks.Where(l => l.NetworkDeviceId == id), linkId, ct) is not { } link) return NotFound();
+        await audit.WriteAsync("netdevice.link", Device, $"{link.Title} gelöscht", ct);
+        TempData["Message"] = $"Verknüpfung „{link.Title}“ gelöscht.";
+        return RedirectToPage(null, null, new { id }, "links");
     }
 
     /// <summary>Router steuern (ab 0.66.0).</summary>

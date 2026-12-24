@@ -1,7 +1,9 @@
+using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Bastion.Server.Assignments;
-using Bastion.Server.Customers;
 using Bastion.Server.Data;
+using Bastion.Server.NetworkDevices;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -10,161 +12,164 @@ using Microsoft.Extensions.Caching.Memory;
 
 namespace Bastion.Server.Pages.Assignments;
 
-/// <summary>Regel-Editor (ab 0.28.0): Name, Priorität, Typ, Kunden/Standorte, Filterbaum und Vorschau.</summary>
+/// <summary>Editor einer Zuweisung (ab 0.28.0, mit mehreren Regeln und „Dann“ ab 0.70.2).</summary>
 [RequirePermission(Permissions.AssignmentsView)]
-public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditLog audit, Microsoft.Extensions.Caching.Memory.IMemoryCache cache, Updates.AgentRollout rollout, Agents.InterfaceSettings interfaces, AssignmentUsage usage) : PageModel
+public sealed class EditModel(BastionDbContext db, UserAccess userAccess, IMemoryCache cache, AssignmentUsage usage, AssignmentStore store, AssignmentActions actions, AssignmentReview review, AssignmentTransfer transfer) : PageModel
 {
     public const int PreviewLimit = 5000;
-    public const int AffectedShown = 8;
+    public const int MaxPicks = 20000;
 
     public AssignmentRuleEntity Rule { get; private set; } = new();
     public bool CanEdit { get; private set; }
+    public bool IsGlobal { get; private set; }
     public bool CanScan { get; private set; }
-    /// <summary>Einstellungen und andere Regeln, die diese Regel verwenden.</summary>
+    /// <summary>Andere Zuweisungen, die nach dieser fragen.</summary>
     public IReadOnlyList<AssignmentUse> Uses { get; private set; } = [];
-    /// <summary>Regeln, die diese Regel selbst in ihrem Filter verwendet.</summary>
+    /// <summary>Zuweisungen, nach denen diese selbst fragt.</summary>
     public IReadOnlyList<AssignmentUse> Used { get; private set; } = [];
-    public int Matched { get; private set; }
-    public IReadOnlyList<PreviewDevice> Affected { get; private set; } = [];
+    public AssignmentPilot? Pilot { get; private set; }
+    public IReadOnlyList<string> PilotDevices { get; private set; } = [];
     public string DataJson { get; private set; } = "{}";
 
-    public sealed record PreviewDevice(Guid Id, string Name, string? Customer, string? Site, string? Class, string Href);
-
-    /// <summary>Stand des Editors, wie ihn der Browser schickt.</summary>
-    public sealed record RuleInput(string? Name, int Priority, string? Type, bool Active, bool AllCustomers,
-        List<Guid>? CustomerIds, List<Guid>? SiteIds, FilterNode? Filter);
+    private string By => User.Identity?.Name ?? "";
+    private static JsonResult Json(object value) => new(value, AssignmentState.Options);
+    private static JsonResult Problem(string message) => Json(new { ok = false, message });
 
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken ct)
     {
         var rule = await db.AssignmentRules.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
-        if (rule is null) return NotFound();
+        if (rule is null || rule.PilotOf is not null)
+            // Die Einstellungsseiten kennen nur die Regel, nicht die Zuweisung.
+            return await AssignmentTargets.FindAsync(db, id, ct) is { } target ? Redirect(target.Href) : rule?.PilotOf is { } original ? Redirect($"/assignments/{original}") : NotFound();
         Rule = rule;
         var access = await userAccess.GetAsync(ct);
         CanEdit = access.HasGlobal(Permissions.AssignmentsEdit);
         CanScan = access.HasAny(Permissions.VulnerabilitiesManage);
-        Uses = (await usage.LoadAsync(ct))[id].ToList();
+        Uses = (await usage.LoadAsync(ct))[id].Where(u => u.Type is not null).ToList();
         Used = await usage.UsedByAsync(id, ct);
-
-        var rules = await AssignmentLoader.RulesAsync(db, ct);
-        var (matched, _, devices) = await EvaluateAsync(RuleDefinition.From(rule), rules, access, ct);
-        Matched = matched;
-        Affected = devices.Take(AffectedShown).ToList();
+        var (state, pilot) = await store.CurrentAsync(rule, ct);
+        var visible = UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView);
+        var devices = (await visible.Select(a => new { id = a.Id, name = a.Hostname, sub = a.Site == null ? null : a.Site.Customer!.Name }).Take(MaxPicks).ToListAsync(ct))
+            .Concat(await NetworkDeviceService.Filter(db.NetworkDevices, access).AsNoTracking().Select(d => new { id = d.Id, name = d.Name, sub = d.Customer == null ? null : d.Customer.Name }).Take(MaxPicks).ToListAsync(ct))
+            .OrderBy(d => d.name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        if (pilot is not null)
+        {
+            Pilot = AssignmentPilot.Of(pilot);
+            PilotDevices = [.. pilot.PilotDevices.Select(d => devices.FirstOrDefault(x => x.id == d)?.name ?? "(gelöscht)").Order(StringComparer.CurrentCultureIgnoreCase)];
+        }
 
         var customers = await db.Customers.AsNoTracking().OrderBy(c => c.Name)
             .Select(c => new { id = c.Id, name = c.Name, sites = c.Sites.OrderBy(s => s.Name).Select(s => new { id = s.Id, name = s.Name }).ToList() })
             .ToListAsync(ct);
-        var visible = UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView);
         var customFields = await db.CustomFields.AsNoTracking().Where(f => f.Type != "password").OrderBy(f => f.Name)
             .Select(f => new { id = f.Id, name = f.Name, type = f.Type, options = f.Options }).ToListAsync(ct);
+        var globals = await GlobalExceptions.LoadAsync(db, ct);
+        IsGlobal = globals.Any(e => e.Kind == "rule" && e.Id == id);
         DataJson = JsonSerializer.Serialize(new
         {
-            rule = new
-            {
-                id = rule.Id, name = rule.Name, priority = rule.Priority, type = rule.Type, active = rule.Active,
-                allCustomers = rule.AllCustomers, customerIds = rule.CustomerIds, siteIds = rule.SiteIds,
-                filter = AssignmentFilter.Parse(rule.FilterJson),
-            },
+            id,
+            state,
             catalog = AssignmentFilter.Catalog(),
             types = AssignmentFilter.Types.Select(kv => new { key = kv.Key, label = kv.Value.Label, description = kv.Value.Description }),
+            kinds = actions.Kinds.Select(k => new { key = k.Key, label = k.Label, hint = k.Hint, type = k.Type, href = k.Href, here = k.Partial is not null, allowed = CanEdit && access.HasGlobal(k.Permission) }),
+            planned = AssignmentActions.Planned.Select(p => new { label = p.Label, hint = p.Hint }),
             customers,
-            rules = rules.Values.Where(r => r.Id != rule.Id).OrderBy(r => r.Name).Select(r => new { id = r.Id, name = r.Name }),
+            devices,
+            rules = await db.AssignmentRules.AsNoTracking().Where(r => r.Id != id && r.PilotOf == null).OrderBy(r => r.Name).Select(r => new { id = r.Id, name = r.Name, active = r.Active }).ToListAsync(ct),
             customFields,
+            tags = await Bastion.Server.Customers.TagInheritance.NamesAsync(db, visible, NetworkDeviceService.Filter(db.NetworkDevices, access).AsNoTracking(), ct),
+            ownTags = (await db.AssignmentRules.AsNoTracking().Select(r => r.Tags).ToListAsync(ct)).SelectMany(t => t).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase),
+            globals = globals.Select(e => new { kind = e.Kind, id = e.Id, tag = e.Tag, note = e.Note }),
+            // Diese Zuweisung ist selbst eine globale Ausnahme, für sie gelten die anderen nicht.
+            isGlobal = IsGlobal,
             canEdit = CanEdit,
-        }, new JsonSerializerOptions(JsonSerializerOptions.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
+            today = AssignmentBranches.Today,
+            zone = ScheduleZone.Name(TimeZoneInfo.Local),
+        }, AssignmentState.Options);
         return Page();
     }
 
-    public async Task<IActionResult> OnPostPreviewAsync(Guid id, [FromBody] RuleInput input, CancellationToken ct)
+    private async Task<(AssignmentRuleEntity? Rule, AssignmentState? State, IActionResult? Denied)> InputAsync(Guid id, AssignmentState? input, bool write, CancellationToken ct)
+    {
+        if (write && !(await userAccess.GetAsync(ct)).HasGlobal(Permissions.AssignmentsEdit)) return (null, null, Forbid());
+        var rule = await db.AssignmentRules.FirstOrDefaultAsync(r => r.Id == id && r.PilotOf == null, ct);
+        if (rule is null) return (null, null, Problem("Die Zuweisung gibt es nicht mehr."));
+        var (state, problem) = await store.CheckAsync(id, input, By, ct);
+        return state is null ? (null, null, Problem(problem!)) : (rule, state, null);
+    }
+
+    public async Task<IActionResult> OnPostPreviewAsync(Guid id, [FromBody] AssignmentState input, CancellationToken ct)
+    {
+        // Ein leerer Name stört die Vorschau nicht.
+        var (_, state, denied) = await InputAsync(id, string.IsNullOrWhiteSpace(input.Name) ? input with { Name = "?" } : input, false, ct);
+        if (state is null) return denied!;
+        var result = await review.PreviewAsync(id, state, ct);
+        return Json(new { ok = true, matched = result.Matched, total = result.Total, devices = result.Devices.OrderBy(d => d.Change is null).ThenBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).Take(PreviewLimit), rules = result.Rules, conflicts = result.Conflicts });
+    }
+
+    /// <summary>„Gerät prüfen“ mit dem Stand im Editor.</summary>
+    public async Task<IActionResult> OnPostWhyAsync(Guid id, Guid device, [FromBody] AssignmentState input, CancellationToken ct)
+    {
+        var (_, state, denied) = await InputAsync(id, string.IsNullOrWhiteSpace(input.Name) ? input with { Name = "?" } : input, false, ct);
+        if (state is null) return denied!;
+        return await review.WhyAsync(id, state, device, ct) is { } why ? Json(new { ok = true, why }) : Problem("Das Gerät gibt es nicht oder du darfst es nicht sehen.");
+    }
+
+    public async Task<IActionResult> OnPostSaveAsync(Guid id, [FromBody] AssignmentState input, CancellationToken ct)
+    {
+        var (rule, state, denied) = await InputAsync(id, input, true, ct);
+        if (rule is null) return denied!;
+        var access = await userAccess.GetAsync(ct);
+        // Läuft eine Testphase, zeigt der Editor die neue Fassung. Gespeichert wird dann auch nur sie, die Testgeräte und die Frist bleiben.
+        if (await store.PilotAsync(id, ct) is { } pilot && AssignmentPilot.Of(pilot) is { } info)
+        {
+            var left = Math.Clamp((int)Math.Ceiling((info.EndUtc - DateTimeOffset.UtcNow).TotalDays), 1, AssignmentPilot.MaxDays);
+            if (await store.StartPilotAsync(rule, state!, [.. pilot.PilotDevices], left, access, By, ct) is { } failed) return Problem(failed);
+            return Json(new { ok = true, message = "Gespeichert. Die Änderung gilt weiter nur auf den Testgeräten." });
+        }
+        return await store.SaveAsync(rule, state!, access, By, ct) is { } problem ? Problem(problem) : Json(new { ok = true, message = "Gespeichert." });
+    }
+
+    public sealed record PilotInput(AssignmentState? State, List<Guid>? Devices, int Days);
+
+    public async Task<IActionResult> OnPostPilotAsync(Guid id, [FromBody] PilotInput input, CancellationToken ct)
+    {
+        var (rule, state, denied) = await InputAsync(id, input.State, true, ct);
+        if (rule is null) return denied!;
+        return await store.StartPilotAsync(rule, state!, input.Devices ?? [], input.Days, await userAccess.GetAsync(ct), By, ct) is { } problem ? Problem(problem) : Json(new { ok = true, message = "Die Testphase läuft." });
+    }
+
+    public async Task<IActionResult> OnPostEndPilotAsync(Guid id, bool keep, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        FilterNode filter;
-        try { filter = AssignmentFilter.Sanitize(input.Filter, await AssignmentLoader.CustomTypesAsync(db, ct)); }
-        catch (ArgumentException e) { return new JsonResult(new { ok = false, message = e.Message }); }
-        var rules = await AssignmentLoader.RulesAsync(db, ct);
-        var def = new RuleDefinition(id, input.Name ?? "", input.AllCustomers, (input.CustomerIds ?? []).ToHashSet(),
-            ScopeSites(input).ToHashSet(), filter);
-        var (matched, total, devices) = await EvaluateAsync(def, rules, access, ct);
-        return new JsonResult(new { ok = true, matched, total, devices = devices.Take(PreviewLimit) });
+        if (!access.HasGlobal(Permissions.AssignmentsEdit)) return Forbid();
+        if (await db.AssignmentRules.FirstOrDefaultAsync(r => r.Id == id, ct) is not { } rule) return Problem("Die Zuweisung gibt es nicht mehr.");
+        return await store.EndPilotAsync(rule, keep, access, By, ct) is { } problem ? Problem(problem) : Json(new { ok = true, message = keep ? "Die Änderung gilt jetzt für alle Geräte." : "Testphase abgebrochen, die bisherige Fassung gilt wieder überall." });
     }
 
-    public async Task<IActionResult> OnPostSaveAsync(Guid id, [FromBody] RuleInput input, CancellationToken ct)
+    // ---- „Dann“ ----
+    /// <summary>Formular einer Aktion, dasselbe wie auf ihrer Einstellungsseite.</summary>
+    public async Task<IActionResult> OnPostActionFormAsync(string kind, string? json, CancellationToken ct)
+        => actions.Find(kind) is { Partial: { } partial } action && (await userAccess.GetAsync(ct)).HasGlobal(action.Permission) ? Partial(partial, action.Model(json)) : NotFound();
+
+    /// <summary>Prüft die Angaben aus dem Formular. Gespeichert wird erst mit der Zuweisung.</summary>
+    public async Task<IActionResult> OnPostActionReadAsync(string kind, string? before, CancellationToken ct)
     {
-        if (!(await userAccess.GetAsync(ct)).HasGlobal(Permissions.AssignmentsEdit)) return Forbid();
-        var rule = await db.AssignmentRules.FirstOrDefaultAsync(r => r.Id == id, ct);
-        if (rule is null) return new JsonResult(new { ok = false, message = "Die Regel gibt es nicht mehr." });
-        var name = Validation.Clean(input.Name, 200);
-        if (name.Length == 0) return new JsonResult(new { ok = false, message = "Bitte einen Namen angeben." });
-        if (input.Priority is < 0 or > 1000) return new JsonResult(new { ok = false, message = "Die Priorität muss zwischen 0 und 1000 liegen." });
-        var type = input.Type is { } t && AssignmentFilter.Types.ContainsKey(t) ? t : "all";
-        FilterNode filter;
-        try { filter = AssignmentFilter.Sanitize(input.Filter, await AssignmentLoader.CustomTypesAsync(db, ct)); }
-        catch (ArgumentException e) { return new JsonResult(new { ok = false, message = e.Message }); }
-        if (filter.Descendants().Any(n => n.Field == "rule" && n.Value == id.ToString()))
-            return new JsonResult(new { ok = false, message = "Eine Regel kann nicht Mitglied von sich selbst sein." });
-
-        var customerIds = (input.CustomerIds ?? []).Distinct().Take(500).ToList();
-        var known = await db.Customers.Where(c => customerIds.Contains(c.Id)).Select(c => c.Id).ToListAsync(ct);
-        customerIds = customerIds.Where(known.Contains).ToList();
-        if (!input.AllCustomers && customerIds.Count == 0)
-            return new JsonResult(new { ok = false, message = "Bitte mindestens einen Kunden wählen oder „Für alle Kunden“ einschalten." });
-        var siteIds = input.AllCustomers || customerIds.Count != 1 ? [] : (input.SiteIds ?? []).Distinct().Take(500).ToList();
-        if (siteIds.Count > 0)
-        {
-            var only = customerIds[0];
-            var okSites = await db.Sites.Where(s => s.CustomerId == only && siteIds.Contains(s.Id)).Select(s => s.Id).ToListAsync(ct);
-            siteIds = siteIds.Where(okSites.Contains).ToList();
-        }
-
-        var changes = Describe(rule, name, input.Priority, type, input.Active, input.AllCustomers, customerIds, siteIds, filter);
-        rule.Name = name;
-        rule.Priority = input.Priority;
-        rule.Type = type;
-        rule.Active = input.Active;
-        rule.AllCustomers = input.AllCustomers;
-        rule.CustomerIds = input.AllCustomers ? [] : customerIds;
-        rule.SiteIds = siteIds;
-        rule.FilterJson = AssignmentFilter.Serialize(filter);
-        rule.UpdatedUtc = DateTimeOffset.UtcNow;
-        await db.SaveChangesAsync(ct);
-        await rollout.RefreshAsync(db, ct);
-        await interfaces.RefreshAssignedAsync(db, ct);
-        await audit.WriteAsync("assignment.update", rule, changes, ct);
-        return new JsonResult(new { ok = true, message = "Gespeichert." });
+        if (actions.Find(kind) is not { Partial: not null } action || !(await userAccess.GetAsync(ct)).HasGlobal(action.Permission)) return NotFound();
+        var (json, problem) = action.Read(Request.Form, before);
+        return json is null ? Problem(problem!) : Json(new { ok = true, json, summary = action.Summary(json) });
     }
 
-    private static string Describe(AssignmentRuleEntity r, string name, int priority, string type, bool active, bool all,
-        List<Guid> customers, List<Guid> sites, FilterNode filter)
-    {
-        var parts = new List<string>();
-        if (r.Name != name) parts.Add($"Name: {r.Name} → {name}");
-        if (r.Priority != priority) parts.Add($"Priorität: {r.Priority} → {priority}");
-        if (r.Type != type) parts.Add($"Typ: {r.Type} → {type}");
-        if (r.Active != active) parts.Add(active ? "aktiviert" : "deaktiviert");
-        if (r.AllCustomers != all || !r.CustomerIds.Order().SequenceEqual(customers.Order()) || !r.SiteIds.Order().SequenceEqual(sites.Order()))
-            parts.Add(all ? "Kunden: alle" : $"Kunden: {customers.Count}, Standorte: {(sites.Count == 0 ? "alle" : sites.Count)}");
-        var conditions = filter.Descendants().Count(n => !n.IsGroup);
-        if (AssignmentFilter.Serialize(AssignmentFilter.Parse(r.FilterJson)) != AssignmentFilter.Serialize(filter)) parts.Add($"Filter: {conditions} Bedingungen");
-        return string.Join(", ", parts);
-    }
+    // ---- Verlauf und Datei ----
+    public async Task<IActionResult> OnGetVersionsAsync(Guid id, CancellationToken ct)
+        => Json((await db.AssignmentVersions.AsNoTracking().Where(v => v.AssignmentId == id).OrderByDescending(v => v.SavedUtc).ThenByDescending(v => v.Id).Take(AssignmentStore.KeepVersions).ToListAsync(ct))
+            .Select(v => new { id = v.Id, at = v.SavedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture), by = v.SavedBy, summary = v.Summary, state = AssignmentState.Parse(v.Json) }));
 
-    private static IEnumerable<Guid> ScopeSites(RuleInput input)
-        => input.AllCustomers || (input.CustomerIds?.Count ?? 0) != 1 ? [] : input.SiteIds ?? [];
+    public async Task<IActionResult> OnGetExportAsync(Guid id, CancellationToken ct)
+        => await db.AssignmentRules.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id && r.PilotOf == null, ct) is { } rule
+            ? File(Encoding.UTF8.GetBytes(await transfer.ExportAsync([rule], ct)), "application/json", FileName(rule.Name)) : NotFound();
 
-    /// <summary>Wertet die Regel gegen die Geräte aus, die der Benutzer sehen darf.</summary>
-    private async Task<(int Matched, int Total, List<PreviewDevice> Devices)> EvaluateAsync(RuleDefinition rule,
-        Dictionary<Guid, RuleDefinition> rules, EffectiveAccess access, CancellationToken ct)
-    {
-        if (!access.HasAny(Permissions.DevicesView)) return (0, 0, []);
-        rules[rule.Id] = rule;
-        var fields = AssignmentLoader.UsedFields(rules.Values);
-        var devices = await AssignmentLoader.DevicesAsync(db, UserAccess.FilterDevices(db.Agents, access, Permissions.DevicesView), fields, ct);
-        devices.AddRange(await AssignmentLoader.NetworkAsync(db, Bastion.Server.NetworkDevices.NetworkDeviceService.Filter(db.NetworkDevices, access), fields, ct));
-        var evaluator = new AssignmentEvaluator(rules, await AssignmentLoader.CustomTypesAsync(db, ct));
-        var hits = devices.Where(d => evaluator.Matches(rule, d))
-            .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(d => new PreviewDevice(d.Id, d.Name, d.Customer, d.Site, string.Join(", ", d.Classes), d.Category is null ? $"/devices/{d.Id}" : Bastion.Server.NetworkDevices.NetworkDeviceLink.HrefOf(d.Id))).ToList();
-        return (hits.Count, devices.Count, hits);
-    }
+    internal static string FileName(string name) => $"zuweisung-{string.Concat(name.ToLowerInvariant().Replace("ä", "ae").Replace("ö", "oe").Replace("ü", "ue").Replace("ß", "ss").Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-')).Trim('-')}.json";
 
     /// <summary>Felder, für die es beim Tippen Vorschläge gibt.</summary>
     private static readonly HashSet<string> SuggestFields =
@@ -199,13 +204,14 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, AuditL
     {
         static List<string> D(IEnumerable<string?> v) => v.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).Take(5000).ToList();
-        if (field == "ruleName") return D(await db.AssignmentRules.AsNoTracking().Select(r => r.Name).ToListAsync(ct));
+        if (field == "ruleName") return D(await db.AssignmentRules.AsNoTracking().Where(r => r.PilotOf == null).Select(r => r.Name).ToListAsync(ct));
         if (field == "custom")
         {
             if (!Guid.TryParse(key, out var fid)) return [];
             var f = await db.CustomFields.AsNoTracking().FirstOrDefaultAsync(x => x.Id == fid, ct);
             if (f is null || f.Type == "password") return [];
             if (f.Type == "list") return f.Options;
+            if (f.Type == "user") return D((await CustomFields.CustomFieldService.UsersAsync(db, ct)).Values);
             var used = await db.CustomFieldValues.AsNoTracking().Where(v => v.FieldId == fid).Select(v => v.Value).Distinct().Take(5000).ToListAsync(ct);
             return D(used.Append(f.DefaultValue).Select(v => v.Length == 0 ? v : CustomFields.CustomFieldRules.Display(f, v)));
         }

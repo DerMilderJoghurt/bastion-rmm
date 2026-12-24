@@ -161,11 +161,7 @@ public static class HardwareCollector
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return null; }
     }
 
-    internal static string? Clean(string? s)
-    {
-        s = CleanText.Of(s)?.Trim();
-        return string.IsNullOrEmpty(s) || s is "To Be Filled By O.E.M." or "Default string" or "Not Specified" or "Unknown" or "None" or "0" ? null : s;
-    }
+    internal static string? Clean(string? s) => PlatformInfoFactory.Clean(s);
 }
 
 [SupportedOSPlatform("linux")]

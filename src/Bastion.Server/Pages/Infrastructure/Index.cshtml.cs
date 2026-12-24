@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Pages.Infrastructure;
 
-/// <summary>Infrastruktur (ab 0.56.0): Software, Hardware, BitLocker, Dienste, Netzwerk und Rollen über alle Kunden, aus dem gespeicherten Inventar.</summary>
+/// <summary>Inventar (ab 0.56.0): Software, Hardware, BitLocker, Dienste, Netzwerk und Rollen über alle Kunden, aus dem gespeicherten Inventar.</summary>
 public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, InfraDevices devices, InfraGroups groups) : PageModel
 {
     public InfraSection Section { get; private set; } = InfraSection.All[0];
@@ -52,12 +52,25 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Infra
         return new JsonResult(new { rows, custom });
     }
 
+    /// <summary>Für „RustDesk-Zugangsdaten anzeigen“ (ab 0.70.2): die ID und ob es ein Passwort gibt, das Passwort selbst nicht.</summary>
+    public async Task<IActionResult> OnGetRustDeskInfoAsync(Guid id, [FromServices] RustDeskService rustDesk, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        if (await RustDeskDeviceAsync(id, ct) is not { } agent) return NotFound();
+        if (await db.RustDeskDevices.AsNoTracking().FirstOrDefaultAsync(r => r.AgentId == id, ct) is not { } row) return NotFound();
+        var access = rustDesk.RuleFor(agent).AccessFor(agent, row.Access);
+        var known = rustDesk.UsablePasswordOf(row, access) is not null;
+        return new JsonResult(new { name = agent.Hostname, id = row.RustDeskId, password = known, why = known ? null : RustDeskService.NoPassword(row, access) });
+    }
+
+    private async Task<AgentEntity?> RustDeskDeviceAsync(Guid id, CancellationToken ct)
+        => await InfraDevices.Query(db, await userAccess.GetAsync(ct), InfraSection.Find("rustdesk")!, new()).Include(a => a.Site!.Customer).FirstOrDefaultAsync(a => a.Id == id, ct);
+
     /// <summary>Passwort eines Geräts anzeigen oder kopieren (ab 0.64.0).</summary>
     public async Task<IActionResult> OnPostRustDeskPasswordAsync(Guid id, bool copy, [FromServices] RustDeskService rustDesk, [FromServices] AuditLog audit, CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";
-        var access = await userAccess.GetAsync(ct);
-        var agent = await InfraDevices.Query(db, access, InfraSection.Find("rustdesk")!, new()).Include(a => a.Site!.Customer).FirstOrDefaultAsync(a => a.Id == id, ct);
+        var agent = await RustDeskDeviceAsync(id, ct);
         if (agent is null) return NotFound();
         var row = await db.RustDeskDevices.AsNoTracking().FirstOrDefaultAsync(r => r.AgentId == id, ct);
         if (row is null || rustDesk.UsablePasswordOf(row, rustDesk.RuleFor(agent).AccessFor(agent, row.Access)) is not { } password)
@@ -75,12 +88,12 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Infra
         return (agent, access.Has(Permissions.AdminPasswordsView, agent?.Site?.CustomerId), access.Has(Permissions.AdminPasswordsRotate, agent?.Site?.CustomerId));
     }
 
-    public async Task<IActionResult> OnGetPasswordStateAsync(Guid id, [FromServices] PasswordRules rules, [FromServices] AgentConnectionTracker tracker, CancellationToken ct)
+    public async Task<IActionResult> OnGetPasswordStateAsync(Guid id, [FromServices] PasswordRules rules, [FromServices] AgentConnectionTracker tracker, [FromServices] Bastion.Server.Assignments.ScheduleZones zones, CancellationToken ct)
     {
         var (agent, view, rotate) = await AdminDeviceAsync(id, ct);
         if (agent is null) return NotFound();
         if (!view && !rotate) return Forbid();
-        return new JsonResult(await AdminPasswordViews.ForAsync(db, rules, agent, tracker.IsConnected(id), view, rotate, ct));
+        return new JsonResult(await AdminPasswordViews.ForAsync(db, rules, agent, tracker.IsConnected(id), view, rotate, ct, zones.Of(id)));
     }
 
     /// <param name="view">Kennung des Fensters. Bei „Sofort“ wechselt das Kennwort, sobald es zu ist.</param>

@@ -50,25 +50,16 @@ public class RebootRulesTests
     }
 
     [Fact]
-    public void BitLocker_IsHiddenOnlyWhereItCannotWork()
+    public void BitLocker_GrundStehtImDialogUndImInventar()
     {
-        AgentEntity Pc(string os, bool? bitLocker, string? roles = null) => new()
-        {
-            Id = Guid.NewGuid(), OsPlatform = "windows", OsDescription = os, RolesJson = roles,
-            HealthJson = JsonSerializer.Serialize(new { security = new { bitLocker } }, JsonSerializerOptions.Web),
-        };
-        var none = new HashSet<Guid>();
-        Assert.True(BitLockerSupport.Possible(Pc("Microsoft Windows 11 Pro", false), none));
-        Assert.False(BitLockerSupport.Possible(Pc("Microsoft Windows 11 Home", false), none));
-        Assert.True(BitLockerSupport.Possible(Pc("Microsoft Windows 11 Home", null), none));
-        Assert.True(BitLockerSupport.Possible(Pc("Microsoft Windows 11 Home", true), none));
-        var home = Pc("Microsoft Windows 11 Home", false);
-        Assert.True(BitLockerSupport.Possible(home, new HashSet<Guid> { home.Id }));
-        const string server = "Microsoft Windows Server 2025 Standard";
-        Assert.False(BitLockerSupport.Possible(Pc(server, false, """[{"name":"Web-Server"}]"""), none));
-        Assert.True(BitLockerSupport.Possible(Pc(server, false, """[{"name":"BitLocker"}]"""), none));
-        Assert.True(BitLockerSupport.Possible(Pc(server, false), none));
-        Assert.False(BitLockerSupport.Possible(new AgentEntity { OsPlatform = "linux" }, none));
+        var now = DateTimeOffset.UtcNow;
+        Assert.Null(BitLockerIssue.Write(null, now));
+        Assert.Null(BitLockerIssue.Write(new("fremd"), now));
+        var missing = BitLockerIssue.Read(BitLockerIssue.Write(new(BitLockerIssueDto.Feature), now))!;
+        Assert.Equal("Feature fehlt", missing.Label);
+        var error = BitLockerIssue.Read(BitLockerIssue.Write(new(BitLockerIssueDto.Error, "Zugriff verweigert."), now))!;
+        Assert.EndsWith("Windows meldet: Zugriff verweigert.", error.Sentence);
+        Assert.Null(BitLockerIssue.Read("kaputt"));
     }
 
     [Fact]

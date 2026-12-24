@@ -40,7 +40,7 @@
     ];
     const Extra = [
         ['dns', 'DNS-Hostname', false], ['custNo', 'Kundennummer', true], ['contact', 'Ansprechpartner', true], ['manufacturer', 'Hersteller', true],
-        ['kind', 'Netzwerkgerät-Kategorie', true], ['model', 'Modell', true], ['serial', 'Seriennummer', false], ['osVersion', 'OS-Version', true], ['osSupport', 'Ende der Unterstützung', true], ['cpu', 'CPU', true], ['ram', 'RAM', true, 'bytes'],
+        ['kind', 'Kategorie', true], ['model', 'Modell', true], ['serial', 'Seriennummer', false], ['osVersion', 'OS-Version', true], ['osSupport', 'Ende der Unterstützung', true], ['cpu', 'CPU', true], ['ram', 'RAM', true, 'bytes'],
         ['mac', 'MAC-Adresse', false], ['domain', 'Domäne', true], ['created', 'Angelegt am', false, 'date'], ['boot', 'Systemstartzeit', false, 'date'],
         ['uptime', 'Betriebszeit', false, 'uptime'], ['reboot', 'Neustart benötigt', true], ['schedRestart', 'Geplanter Neustart', false, 'date'],
         ['health', 'Agent-Zustand', true], ['tags', 'Tags', true], ['notes', 'Notizen', false],
@@ -48,8 +48,7 @@
     const Cols = new Map();
     for (const [key, label, filter] of Base) Cols.set(key, { key, label, filter, group: 'Standard', base: true });
     for (const [key, label, filter, type] of Extra) Cols.set(key, { key, label, filter, type, group: 'Standard' });
-    const TargetLabel = { customer: 'Kunde', site: 'Standort', device: 'Gerät' };
-    for (const c of colData.custom || []) Cols.set(c.key, { key: c.key, label: c.name, filter: true, group: 'Eigene Felder · ' + c.category, target: TargetLabel[c.target] || '' });
+    for (const c of colData.custom || []) Cols.set(c.key, { key: c.key, label: c.name, filter: true, group: 'Eigene Felder · ' + c.category, target: c.target });
     const DefaultCols = Base.map(b => b[0]);
     const layout = colData.layout || {};
     let columns = (layout.columns || DefaultCols).filter(k => Cols.has(k));
@@ -105,7 +104,7 @@
         if (state.tag && !r.tags.some(t => t.toLowerCase() === state.tag.toLowerCase())) return false;
         if (state.q) {
             const q = state.q.toLowerCase();
-            const hay = [r.name, ...r.tags, r.publicIp, r.net?.kind, ...columns.map(k => k === 'updates' ? '' : text[k]?.(r))].filter(Boolean).join(' ').toLowerCase();
+            const hay = [r.name, r.computer, ...r.tags, r.publicIp, r.net?.kind, ...columns.map(k => k === 'updates' ? '' : text[k]?.(r))].filter(Boolean).join(' ').toLowerCase();
             if (!q.split(/\s+/).every(part => hay.includes(part))) return false;
         }
         return true;
@@ -182,11 +181,8 @@
         sel.append(cb); tr.append(sel);
         const name = el('td', 'host');
         const a = el('a', 'host-link'); a.href = r.net?.href ?? `/devices/${r.id}`;
-        a.innerHTML = r.net ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${esc(r.net.icon)}" /></svg>` : r.class === 'Server'
-            ? '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="7" rx="1.5" /><rect x="4" y="13" width="16" height="7" rx="1.5" /></svg>'
-            : '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></svg>';
-        a.append(document.createTextNode(r.name)); name.append(a);
-        if (r.tags.length) { const tags = el('div', 'dev-tags'); for (const t of r.tags) { const b = el('button', 'tag-badge', t); b.type = 'button'; b.dataset.tip = 'Nach diesem Tag filtern'; b.addEventListener('click', () => { state.tag = t; state.page = 1; save(); render(); }); tags.append(b); } name.append(tags); }
+        a.append(bastionKind(r.look), r.name); if (r.computer) a.dataset.tip = `Computername: ${r.computer}`; name.append(a);
+        if (r.tags.length) { const tags = el('div', 'dev-tags'); for (const t of r.tags) { const from = r.tagFrom?.[t], b = el('button', from ? 'tag-badge inherited' : 'tag-badge', t); b.type = 'button'; b.dataset.tip = from ? `${from}. Klick filtert danach.` : 'Nach diesem Tag filtern'; b.addEventListener('click', () => { state.tag = t; state.page = 1; save(); render(); }); tags.append(b); } name.append(tags); }
         tr.append(name);
         for (const k of columns) tr.append(cell(k, r));
         return tr;
@@ -196,7 +192,7 @@
             case 'customer': { const td = el('td'); if (r.customerId) { const l = el('a', 'plain', r.customer); l.href = `/customers/${r.customerId}`; td.append(l); } else td.append(el('span', 'unassigned', 'nicht zugeordnet')); return td; }
             case 'site': { const td = el('td'); if (r.siteId) { const l = el('a', 'plain', r.site); l.href = `/sites/${r.siteId}`; td.append(l); } else td.append(el('span', 'muted', '–')); return td; }
             case 'user': return el('td', r.user ? '' : 'muted', r.user || '–');
-            case 'class': if (r.net) { const td = el('td', null, r.class); td.append(el('small', 'dev-kind', r.net.kind)); return td; } return el('td', r.class ? '' : 'muted', r.class || '–');
+            case 'class': if (r.net) { const td = el('td', null, r.class); td.append(el('small', 'dev-kind', r.look.label)); return td; } return el('td', r.class ? '' : 'muted', r.class || '–');
             case 'status': {
                 const td = el('td', 'status-cell'), plain = r.removing || r.maintenance;
                 const badge = el('span', 'status ' + (r.removing ? 'removing' : r.maintenance ? 'maint' : r.state?.key ?? (r.online ? 'online' : 'offline')), plain ? statusOf(r) : r.state?.label ?? statusOf(r));
@@ -259,7 +255,7 @@
         const run = $('[data-bulk-run]');
         run.classList.toggle('disabled', !n);
         if (!n) run.open = false;
-        run.querySelectorAll('[data-run]').forEach(b => b.disabled = !can[{ inventory: 'inventory', agentupdate: 'agentupdate', restart: 'power', shutdown: 'power', rdinstall: 'rustdesk', rdremove: 'rustdesk' }[b.dataset.run]]);
+        run.querySelectorAll('[data-run]').forEach(b => b.disabled = !can[{ inventory: 'inventory', agentupdate: 'agentupdate', restart: 'power', shutdown: 'power', scan: 'scan', message: 'message', field: 'edit', rdinstall: 'rustdesk', rdremove: 'rustdesk' }[b.dataset.run]]);
     }
 
     function buildHead() {
@@ -416,7 +412,9 @@
         const body = new URLSearchParams({ op, ids: [...selected].join(','), ...params });
         const res = await fetch('/?handler=Bulk', { method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token }, body });
         const r = res.ok ? await res.json() : { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
-        window.bastionToast(r.message, r.ok ? 'ok' : 'error', r.ok ? 5000 : 8000, { title: 'Geräte' });
+        const left = (r.rows || []).filter(x => !x.ok);
+        if (left.length) window.bastionAlert(r.message, { title: r.ok ? 'Nicht bei allen Geräten ausgeführt' : 'Nicht ausgeführt', items: left.map(x => `${x.name}: ${x.text}`) });
+        else window.bastionToast(r.message, r.ok ? 'ok' : 'error', r.ok ? 5000 : 8000, { title: 'Geräte' });
         if (r.ok && op === 'remove') selected.clear();
         await refresh(true);
         return r;
@@ -444,14 +442,27 @@
         f.closest('dialog').close();
         await bulk(f.dataset.bulkForm, params);
     }));
+    // Neustart und Herunterfahren zeigen vorher, welche Geräte es trifft (ab 0.70.2).
+    function power(op, chosen) {
+        const d = document.getElementById('bulk-power-dialog'), form = d.querySelector('form'), restart = op === 'restart';
+        const hit = chosen.filter(r => r.online && !r.net), left = chosen.length - hit.length;
+        if (!hit.length) return window.bastionAlert(`Keines der markierten Geräte ist online und hat einen Agent.`, { title: restart ? 'Neu starten' : 'Herunterfahren' });
+        form.reset(); form.dataset.bulkForm = op;
+        d.querySelector('h2').textContent = d.querySelector('[data-power-go]').textContent = restart ? 'Neu starten' : 'Herunterfahren';
+        d.querySelector('[data-power-lead]').textContent = `${hit.length} ${hit.length === 1 ? 'Gerät wird' : 'Geräte werden'} ${restart ? 'neu gestartet' : 'heruntergefahren'}. Nicht gespeicherte Arbeit angemeldeter Benutzer geht verloren.${restart ? '' : ' Danach sind sie offline, bis jemand sie einschaltet.'}${left ? ` ${left} weitere${left === 1 ? 's' : ''} ${left === 1 ? 'ist' : 'sind'} offline oder ohne Agent und ${left === 1 ? 'bleibt' : 'bleiben'} unberührt.` : ''}`;
+        d.querySelector('[data-power-list]').replaceChildren(...hit.map(r => el('li', null, [r.name, r.customer].filter(Boolean).join(' · '))));
+        d.showModal();
+    }
     document.querySelectorAll('[data-run]').forEach(b => b.addEventListener('click', async () => {
         $('[data-bulk-run]').open = false;
         const op = b.dataset.run, n = selected.size;
-        const q = { restart: `${n} ${n === 1 ? 'Gerät' : 'Geräte'} sofort neu starten? Angemeldete Benutzer verlieren nicht gespeicherte Daten.`,
-            shutdown: `${n} ${n === 1 ? 'Gerät' : 'Geräte'} sofort herunterfahren? Sie sind danach offline, bis jemand sie einschaltet.`,
-            rdinstall: `RustDesk auf ${n === 1 ? 'dem markierten Gerät' : `${n} markierten Geräten`} installieren?`,
+        const chosen = rows.filter(r => selected.has(r.id));
+        if (op === 'message') return window.bastionNotice(chosen);
+        if (op === 'field') { if (await window.bastionFieldBulk(chosen.map(r => ({ id: r.id, name: r.name })))) await refresh(true); return; }
+        if (op === 'restart' || op === 'shutdown') return power(op, chosen);
+        const q = { rdinstall: `RustDesk auf ${n === 1 ? 'dem markierten Gerät' : `${n} markierten Geräten`} installieren?`,
             rdremove: `RustDesk von ${n === 1 ? 'dem markierten Gerät' : `${n} markierten Geräten`} deinstallieren? Das gilt auch, wo es schon vor Bastion da war: Wer es dort sonst noch benutzt, kommt danach nicht mehr darauf. Geräte mit „So lassen“ bleiben unberührt.` }[op];
-        if (q && !await window.bastionConfirm(q, { danger: op !== 'rdinstall', ok: { restart: 'Neu starten', shutdown: 'Herunterfahren', rdinstall: 'Installieren', rdremove: 'Deinstallieren' }[op] })) return;
+        if (q && !await window.bastionConfirm(q, { danger: op !== 'rdinstall', ok: { rdinstall: 'Installieren', rdremove: 'Deinstallieren' }[op] })) return;
         await bulk(op, {});
     }));
     $('[data-bulk-run] summary').addEventListener('click', e => { if (!selected.size) e.preventDefault(); });

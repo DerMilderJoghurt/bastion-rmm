@@ -12,7 +12,7 @@ namespace Bastion.Server.Notices;
 /// <summary>Schnittstelle für den Dialog „Nachricht an Benutzer“ (ab 0.70.1).</summary>
 public static class NoticeEndpoints
 {
-    public sealed record SendRequest(string? Title, string? Text, int Timeout, bool Reply, IReadOnlyList<string>? Accounts, Guid? Site, string? Target);
+    public sealed record SendRequest(string? Title, string? Text, int Timeout, bool Reply, IReadOnlyList<string>? Accounts, Guid? Site, string? Target, IReadOnlyList<Guid>? Devices = null);
 
     private const int Recent = 20;
 
@@ -97,6 +97,29 @@ public static class NoticeEndpoints
             _ = Task.Run(() => notices.DeliverAsync(notice, online, [], user), CancellationToken.None); // wie weit es ist, zeigt die Übersicht
             await audit.WriteAsync("customer.message", customer, $"an {online.Count} von {agents.Count} Geräten: {Short(notice.Text)}", ct);
             return Results.Json(new { ok = true, message = "", id = notice.Id });
+        });
+        // Markierte Geräte aus der Geräteliste (ab 0.70.2). Die Kennung in der Adresse ist dort leer.
+        api.MapGet("/list/{id:guid}", async (Guid id, UserAccess users, BastionDbContext db, TimeProvider time, CancellationToken ct) =>
+        {
+            var devices = Devices(db, await users.GetAsync(ct));
+            return Results.Json(await ListAsync(db, db.Notices.Where(n => n.CustomerId == null && db.NoticeRecipients.Any(r => r.NoticeId == n.Id && devices.Any(a => a.Id == r.AgentId))),
+                db.NoticeRecipients.Where(r => devices.Any(a => a.Id == r.AgentId)), time, ct));
+        });
+
+        api.MapPost("/list/{id:guid}", async (Guid id, SendRequest request, UserAccess users, BastionDbContext db, NoticeService notices, AgentConnectionTracker tracker, AuditLog audit, HttpContext http, CancellationToken ct) =>
+        {
+            if (Problem(request) is { } problem) return No(problem);
+            var ids = (request.Devices ?? []).Distinct().Take(Pages.IndexModel.MaxBulk).ToList();
+            if (ids.Count == 0) return No("Keine Geräte markiert.");
+            var agents = await Devices(db, await users.GetAsync(ct)).Where(a => ids.Contains(a.Id) && a.RemovalRequestedUtc == null).ToListAsync(ct);
+            var online = agents.Where(a => tracker.IsConnected(a.Id)).Select(a => a.Id).ToHashSet();
+            if (online.Count == 0) return No(agents.Count == 0 ? "An keines der markierten Geräte kannst du eine Nachricht senden." : "Keines der markierten Geräte ist online, es wurde nichts gesendet.");
+            var notice = await notices.SendAsync(db, agents, null, users.UserId!.Value, Author(http, users), Title(request), Text(request), request.Timeout, request.Reply, [], ct);
+            var user = users.UserName;
+            _ = Task.Run(() => notices.DeliverAsync(notice, online.ToList(), [], user), CancellationToken.None); // wie weit es ist, zeigt die Übersicht
+            foreach (var a in agents.Where(a => online.Contains(a.Id))) await audit.WriteAsync("device.message", a, Short(notice.Text), ct);
+            var skipped = ids.Count - agents.Count;
+            return Results.Json(new { ok = true, message = skipped == 0 ? "" : $"{skipped} {(skipped == 1 ? "Gerät" : "Geräte")} übersprungen: ohne Agent oder ohne Recht.", id = notice.Id });
         });
         return app;
     }

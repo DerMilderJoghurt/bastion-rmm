@@ -14,7 +14,7 @@ namespace Bastion.Server.Pages.Customers;
 /// Firmendaten, Standorte und Eigene Felder; ab 0.44.0 Ansprechpartner, Verknüpfungen und Updates (Details.Extras.cs).
 /// </summary>
 public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens, UserAccess userAccess, AuditLog audit, AgentConnectionTracker tracker,
-    AgentActionService actions, IOptions<BastionOptions> options, OfflineSettings offline, RebootRules reboots, RustDesk.RustDeskService rustDesk, InterfaceSettings interfaces, Bastion.Server.Remote.RemoteRules remoteRules, AdminPasswords.PasswordRules passwordRules) : PageModel
+    AgentActionService actions, IOptions<BastionOptions> options, OfflineSettings offline, RebootRules reboots, RustDesk.RustDeskService rustDesk, InterfaceSettings interfaces, Bastion.Server.Remote.RemoteRules remoteRules, AdminPasswords.PasswordRules passwordRules, Bastion.Server.Assignments.ScheduleZones zones) : PageModel
 {
     public static readonly (string Key, string Title, string Icon)[] AllTabs =
     [
@@ -24,6 +24,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         ("sites", "Standorte", "M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12zM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"),
         ("contacts", "Ansprechpartner", "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M18 8v6M15 11h6"),
         ("fields", "Eigene Felder", "M4 6h16M4 12h16M4 18h10"),
+        ("assignments", "Zuweisungen", "M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2"),
         ("links", "Verknüpfungen", "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"),
         ("updates", "Updates", "M7 18a5 5 0 0 1-.6-10A7 7 0 0 1 19.5 9 4.5 4.5 0 0 1 18 18M12 12v7M9 16l3 3 3-3"),
         ("vulnerabilities", "Schwachstellen", "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v5M12 16.5h.01"),
@@ -48,24 +49,24 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     }
 
     public sealed record DeviceRow(Guid Id, string Hostname, Guid? SiteId, string Site, string? LastUser, string Class, bool Online, bool Maintenance,
-        string Os, string? Ip, string AgentVersion, DateTimeOffset? LastSeenUtc, string Platform, string Acts, DeviceState State, NetworkDevices.NetworkDeviceLink? Net = null);
+        string Os, string? Ip, string AgentVersion, DateTimeOffset? LastSeenUtc, string Platform, string Acts, DeviceState State, NetworkDevices.DeviceIcon Look, NetworkDevices.NetworkDeviceLink? Net = null, string? Computer = null);
 
     /// <summary>Zeile für die Gerätetabelle (_CustomerDevices), auch auf der Standortseite. IP ist die LAN-Adresse, sonst die öffentliche.</summary>
     internal static DeviceRow ToRow(AgentEntity a, string site, bool online, DateTimeOffset now, IReadOnlyList<string> acts, bool inherited, OfflineRules rules)
         => new(a.Id, a.Hostname, a.SiteId, site, a.LastUser, a.EffectiveDeviceType ?? "–", online, inherited || Maintenance.Active(a, now),
             a.OsDescription, Bastion.Server.Pages.IndexModel.LanIp(a.NetworkJson) ?? a.LastRemoteIp, a.AgentVersion, a.LastSeenUtc, a.OsPlatform, string.Join(' ', acts),
-            DeviceState.For(a, online, inherited || Maintenance.Active(a, now), now, rules));
+            DeviceState.For(a, online, inherited || Maintenance.Active(a, now), now, rules), NetworkDevices.NetworkDeviceKinds.ForAgent(a).View, Computer: a.SystemHostname);
 
     internal static DeviceRow ToRow(NetworkDeviceEntity d, NetworkDevices.NetworkDeviceLink link)
     {
         var state = NetworkDevices.NetworkDeviceState.For(d, link);
         return new(d.Id, d.Name, d.SiteId, d.Site?.Name ?? "", null, NetworkDevices.NetworkDeviceKinds.Class, state.Key == "online", false, "–", d.Ip ?? d.Host, "", d.LastSeenUtc,
-            NetworkDevices.NetworkDeviceKinds.Platform, string.Join(' ', link.Acts), state, link);
+            NetworkDevices.NetworkDeviceKinds.Platform, string.Join(' ', link.Acts), state, NetworkDevices.NetworkDeviceKinds.Find(d.Kind).View, link);
     }
 
     private bool IsOnline(AgentEntity a) => tracker.IsConnected(a.Id) && a.LastSeenUtc >= DateTimeOffset.UtcNow - options.Value.OfflineAfter;
 
-    public sealed record SiteRow(Guid Id, string Name, string Address, bool Headquarters, IReadOnlyList<DeviceRow> Devices, bool Maintenance, string? MaintenanceNote);
+    public sealed record SiteRow(Guid Id, string Name, string Address, bool Headquarters, IReadOnlyList<DeviceRow> Devices, bool Maintenance, string? MaintenanceNote, IReadOnlyList<(string Name, string? From)> Tags);
 
     public CustomerEntity Customer { get; private set; } = new();
     public CompanyData Company { get; private set; } = new();
@@ -97,7 +98,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     {
         var (customer, denied) = await AuthorizeAsync(id, Permissions.DevicesMaintenance, true, ct);
         if (customer is null) return denied!;
-        var (details, error) = Maintenance.Set(customer, hours, until, note, User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "", DateTimeOffset.UtcNow);
+        var (details, error) = Maintenance.Set(customer, hours, until, note, User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "", DateTimeOffset.UtcNow, zones.ForScope(null, null, id, null).Zone);
         MessageBad = error is not null;
         if (error is null)
         {
@@ -161,15 +162,15 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     }
 
     /// <summary>Kunden-Tags (Komma-getrennt), höchstens 30, je 40 Zeichen.</summary>
-    public async Task<IActionResult> OnPostTagsAsync(Guid id, string? tags, CancellationToken ct)
+    public async Task<IActionResult> OnPostTagsAsync(Guid id, string? tags, string? inherited, CancellationToken ct)
     {
         var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, true, ct);
         if (customer is null) return denied!;
-        customer.Tags = ParseTags(tags);
+        (customer.Tags, customer.InheritedTags) = TagBox.Parse(tags, inherited);
         customer.UpdatedUtc = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("customer.update", customer, "Tags: " + (customer.Tags.Length == 0 ? "–" : string.Join(", ", customer.Tags)), ct);
-        return new JsonResult(new { ok = true, tags = customer.Tags });
+        await audit.WriteAsync("customer.update", customer, TagBox.Describe(customer.Tags, customer.InheritedTags), ct);
+        return new JsonResult(new { tags = customer.Tags, inherited = customer.InheritedTags });
     }
 
     public static string[] ParseTags(string? text) => (text ?? "").Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -241,7 +242,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         }
         db.Customers.Remove(customer);
         await db.SaveChangesAsync(ct);
-        await db.CustomFieldValues.Where(v => v.TargetId == customer.Id).ExecuteDeleteAsync(ct);
+        await Bastion.Server.CustomFields.CustomFieldService.RemoveTargetsAsync(db, [customer.Id], ct);
         await audit.WriteAsync("customer.delete", customer, ct: ct);
         return RedirectToPage("/Customers/Index");
     }
@@ -263,7 +264,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
 
         var sites = await db.Sites.AsNoTracking().Where(s => s.CustomerId == customer.Id)
             .OrderByDescending(s => s.IsHeadquarters).ThenBy(s => s.Name)
-            .Select(s => new { s.Id, s.Name, s.Address, s.IsHeadquarters, s.MaintenanceUntilUtc, s.MaintenanceNote }).ToListAsync(ct);
+            .Select(s => new { s.Id, s.Name, s.Address, s.IsHeadquarters, s.MaintenanceUntilUtc, s.MaintenanceNote, s.Tags }).ToListAsync(ct);
         var siteIds = sites.Select(s => s.Id).ToList();
         var now = DateTimeOffset.UtcNow;
         var agents = await db.Agents.AsNoTracking().Where(a => a.SiteId != null && siteIds.Contains(a.SiteId.Value)).OrderBy(a => a.Hostname).ToListAsync(ct);
@@ -278,9 +279,8 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         if (access.HasGlobal(Permissions.SettingsManage))
             PasswordRuleDialog = new(AdminPasswords.PasswordRules.Customer, customer.Id, customer.Name, passwordRules.Own(AdminPasswords.PasswordRules.Customer, customer.Id), new(passwordRules.Global, "globaler Standard"), $"/customers/{customer.Id}");
         var usable = await rustDesk.UsableAsync(db, ct);
-        var bitLocker = await Agents.BitLockerSupport.UsedAsync(db, ct);
         Devices = CanSeeDevices
-            ? agents.Select(a => ToRow(a, siteNames.GetValueOrDefault(a.SiteId!.Value, ""), IsOnline(a), now, Bastion.Server.Pages.IndexModel.ActsFor(access, customer.Id, a, usable.Contains(a.Id), Agents.BitLockerSupport.Possible(a, bitLocker)), inherited.Contains(a.SiteId!.Value), offline.Current)).ToList()
+            ? agents.Select(a => ToRow(a, siteNames.GetValueOrDefault(a.SiteId!.Value, ""), IsOnline(a), now, Bastion.Server.Pages.IndexModel.ActsFor(access, customer.Id, a, usable.Contains(a.Id)), inherited.Contains(a.SiteId!.Value), offline.Current)).ToList()
             : [];
         var network = (await NetworkDevices.NetworkDeviceLink.WithDetails(db.NetworkDevices.AsNoTracking()).Where(d => d.CustomerId == customer.Id).OrderBy(d => d.Name).ToListAsync(ct))
             .Select(d => ToRow(d, NetworkDevices.NetworkDeviceLink.For(d, access, tracker))).ToList();
@@ -293,12 +293,13 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         var states = agents.Select(a => DeviceState.For(a, IsOnline(a), Maintenance.Active(a, now) || inherited.Contains(a.SiteId!.Value), now, offline.Current)).ToList();
         FaultCount = states.Count(x => x.Fault);
         WarningCount = states.Count(x => x.Warning);
-        Sites = sites.Select(s => new SiteRow(s.Id, s.Name, s.Address, s.IsHeadquarters, Devices.Where(d => d.SiteId == s.Id).ToList(), s.MaintenanceUntilUtc > now, s.MaintenanceNote)).ToList();
+        var siteTags = Tab == "sites" ? await TagInheritance.LoadAsync(db, "site", [.. sites.Select(s => s.Id)], ct) : null;
+        Sites = sites.Select(s => new SiteRow(s.Id, s.Name, s.Address, s.IsHeadquarters, Devices.Where(d => d.SiteId == s.Id).ToList(), s.MaintenanceUntilUtc > now, s.MaintenanceNote, [.. s.Tags.Select(t => (t, (string?)null)), .. siteTags?[s.Id].Select(t => (t.Name, (string?)t.Text)) ?? []])).ToList();
         SiteDeviceCounts = agents.Select(a => a.SiteId!.Value).Concat(network.Select(d => d.SiteId).OfType<Guid>()).GroupBy(id => id).ToDictionary(g => g.Key, g => g.Count());
         await LoadExtrasAsync(customer.Id, agents, siteNames, access, ct);
         if (Tab == "fields")
             Fields = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.CustomFields.CustomFieldService>()
-                .PanelAsync("customer", customer.Id, null, null, CanEdit, ct);
+                .PanelAsync("customer", customer.Id, "customer", CanEdit, ct);
         if (Tab == "overview")
             KnownTags = (await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersView).Select(c => c.Tags).ToListAsync(ct))
                 .SelectMany(t => t).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();

@@ -32,12 +32,14 @@
     }
     var checks = string.Join(", ", new[] { d.Ping ? "Ping" : null, d.Snmp ? $"SNMP v{d.SnmpVersion}" : null, d.Tr064 ? "TR-064" : null }.Where(x => x is not null));
 }
+@if (TempData["Message"] is string done) { <div class="notice info" data-toast="ok" data-toast-title="@d.Name">@done</div> }
+@if (TempData["ActionError"] is string problem) { <div class="notice error-box" data-toast="error" data-toast-title="@d.Name">@problem</div> }
 <div data-net-page data-id="@d.Id">
 <nav class="breadcrumb"><a href="/">Geräte</a> / @if (Model.CanSeeCustomer) { <a href="/customers/@d.CustomerId">@d.Customer?.Name</a> } else { <span>@d.Customer?.Name</span> } / <span>@d.Name</span></nav>
 
 <div class="page-head">
     <div>
-        <h1 class="net-title">@Ico(kind.Icon) @d.Name <span data-live="status"><span class="status @Model.State.Key" data-tip="@Model.State.Hint">@Model.State.Label</span></span></h1>
+        <h1 class="net-title"><span class="kic kc-@kind.Color">@Ico(kind.Icon)</span> @d.Name <span data-live="status"><span class="status @Model.State.Key" data-tip="@Model.State.Hint">@Model.State.Label</span></span></h1>
         <p class="summary">@NetworkDeviceKinds.Class · @kind.Label · <span class="mono">@d.Host</span></p>
     </div>
     <div class="head-actions" data-network-link="@System.Text.Json.JsonSerializer.Serialize(link, System.Text.Json.JsonSerializerOptions.Web)" data-id="@d.Id" data-name="@d.Name">
@@ -250,6 +252,7 @@
             <section class="card block"><p class="muted net-hint">Mehr als die Erreichbarkeit zeigt Bastion mit SNMP (Switch, NAS, Drucker) oder TR-064 (FRITZ!Box). @(Model.CanEdit ? "Einschalten kannst du beides unter „Bearbeiten“." : "")</p></section>
         }
         <partial name="_CustomFields" model="Model.Fields" />
+        <partial name="_Links" model='new Bastion.Server.Customers.WebLinks.View(d.Id, Model.Links, Model.CanEdit, "Noch keine Verknüpfungen für dieses Gerät.")' />
     </div>
 
     <div class="device-side">
@@ -293,7 +296,8 @@
                 <form method="post" asp-page-handler="AddTag" class="tag-add"><input name="tag" maxlength="200" placeholder="Tag eingeben, Enter zum Hinzufügen" autocomplete="off" /></form>
                 <p class="muted fine">Mehrere Tags mit Komma trennen.</p>
             }
-            else if (d.Tags.Count == 0) { <p class="muted fine">Keine Tags.</p> }
+            else if (d.Tags.Count + Model.InheritedTags.Count == 0) { <p class="muted fine">Keine Tags.</p> }
+            <partial name="_InheritedTags" model="(Model.InheritedTags, Model.CanSeeCustomer, Model.CanAssignments)" />
         </section>
         <section class="card tile">
             <div class="tile-head"><h2 class="with-icon">@Ico("M5 4h10l4 4v12H5zM14 4v5h5M8 13h8M8 17h5") Notizen</h2>

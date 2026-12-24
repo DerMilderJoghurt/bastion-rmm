@@ -24,11 +24,13 @@ public sealed class SpeedTest(AgentStateStore store, ServerCertificateValidator 
 {
     private readonly Lock _gate = new();
     private SpeedTestDto? _last;
+    private CancellationTokenSource? _stop;
+    private Task _running = Task.CompletedTask;
 
     /// <summary>Bekommt jedes fertige Ergebnis. Ist der Server gerade nicht da, holt er es beim nächsten Nachfragen ab.</summary>
     public Func<SpeedTestDto, Task>? Finished { get; set; }
 
-    public AgentActionResult Action(IReadOnlyDictionary<string, string> args)
+    public async Task<AgentActionResult> ActionAsync(IReadOnlyDictionary<string, string> args)
     {
         switch (args.GetValueOrDefault("op"))
         {
@@ -42,22 +44,35 @@ public sealed class SpeedTest(AgentStateStore store, ServerCertificateValidator 
                 {
                     if (_last is { FinishedUtc: null }) return new(false, "Auf diesem Gerät läuft schon ein Speedtest.");
                     _last = started = new(Guid.NewGuid().ToString("N"), target!, DateTimeOffset.UtcNow, Streams: args.GetValueOrDefault("single") == "1" ? 1 : SpeedTestTargets.Streams);
+                    var stop = _stop = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+                    _running = Task.Run(() => RunAsync(started, stop));
                 }
-                _ = Task.Run(() => RunAsync(started));
                 return new(true, "Speedtest gestartet.", JsonSerializer.Serialize(started));
+            case "stop":
+                Task running;
+                lock (_gate)
+                {
+                    if (_last is not { FinishedUtc: null } || _stop is null) return new(false, "Auf diesem Gerät läuft gerade kein Speedtest.");
+                    _last = _last with { Cancelled = true };
+                    running = _running;
+                    _stop.Cancel();
+                }
+                // Erst antworten, wenn wirklich nichts mehr übertragen wird.
+                try { await running.WaitAsync(TimeSpan.FromSeconds(10)); }
+                catch (TimeoutException) { return new(false, "Der Speedtest ließ sich nicht sofort beenden. Er hört spätestens nach einer Minute auf."); }
+                lock (_gate) return new(true, "Speedtest abgebrochen.", JsonSerializer.Serialize(_last));
             default:
                 return new(false, "Unbekannter Auftrag.");
         }
     }
 
-    private async Task RunAsync(SpeedTestDto test)
+    private async Task RunAsync(SpeedTestDto test, CancellationTokenSource limit)
     {
         var progress = new SpeedProgress(p =>
         {
-            lock (_gate) _last = With(test, p);
+            lock (_gate) _last = With(test, p) with { Cancelled = _last?.Cancelled == true };
         });
         string? error = null;
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         try
         {
             if (test.Target == SpeedTestTargets.MLab) await new MLabClient().RunAsync(progress, test.Streams, limit.Token);
@@ -73,8 +88,16 @@ public sealed class SpeedTest(AgentStateStore store, ServerCertificateValidator 
             logger.LogWarning(ex, "Speedtest fehlgeschlagen");
             error = ex.Message;
         }
-        var result = With(test, progress) with { FinishedUtc = DateTimeOffset.UtcNow, Percent = 100, Error = error };
-        lock (_gate) _last = result;
+        SpeedTestDto result;
+        lock (_gate)
+        {
+            result = With(test, progress) with { FinishedUtc = DateTimeOffset.UtcNow, Percent = 100, Error = error };
+            // Auch ein Test, der im letzten Augenblick noch fertig wurde, gilt nach dem Abbrechen als abgebrochen.
+            if (_last?.Cancelled == true) result = result with { Cancelled = true, Error = "Abgebrochen", Down = null, Up = null, LatencyMs = null };
+            _last = result;
+            _stop = null;
+            limit.Dispose();
+        }
         logger.LogInformation("Speedtest ({Target}): {Down:0.0} Mbit/s laden, {Up:0.0} Mbit/s senden{Error}", test.Target, result.Down / 1e6, result.Up / 1e6, error is null ? "" : ", abgebrochen: " + error);
         try { if (Finished is { } report) await report(result); }
         catch (Exception ex) { logger.LogDebug("Speedtest nicht gemeldet: {Message}", ex.Message); }

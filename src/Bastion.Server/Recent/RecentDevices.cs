@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Bastion.Server.Agents;
 using Bastion.Server.Data;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Antiforgery;
@@ -18,7 +19,8 @@ public static class RecentDevices
     public const int MaxTotal = 20;
 
     public sealed record Entry(Guid Id, bool Pinned);
-    public sealed record View(Guid Id, string Name, string Sub, string Type, bool Pinned, string? Href = null, string? Icon = null);
+    public sealed record View(Guid Id, string Name, string Sub, string Type, bool Pinned, string? Href = null, NetworkDevices.DeviceIcon? Look = null,
+        string? Platform = null, bool Online = false, IReadOnlyList<string>? Acts = null, NetworkDevices.NetworkDeviceLink? Net = null, string? Site = null);
 
     public static List<Entry> Parse(string? json)
     {
@@ -55,7 +57,7 @@ public static class RecentDevices
     };
 
     /// <summary>Für die Seitenleiste: Einträge mit aktuellem Namen, nur sichtbare Geräte.</summary>
-    public static async Task<List<View>> LoadAsync(BastionDbContext db, Guid userId, EffectiveAccess access, CancellationToken ct)
+    public static async Task<List<View>> LoadAsync(BastionDbContext db, Guid userId, EffectiveAccess access, AgentConnectionTracker tracker, RustDesk.RustDeskService rustDesk, CancellationToken ct)
     {
         var json = await db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => u.RecentDevicesJson).FirstOrDefaultAsync(ct);
         var list = Parse(json);
@@ -63,19 +65,24 @@ public static class RecentDevices
         var ids = list.Select(e => e.Id).ToList();
         var devices = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView)
             .Where(a => ids.Contains(a.Id))
-            .Select(a => new { a.Id, a.Hostname, Customer = a.Site != null ? a.Site.Customer!.Name : null, Site = a.Site != null ? a.Site.Name : null, Agent = a })
+            .Select(a => new { a.Id, a.Hostname, Customer = a.Site != null ? a.Site.Customer!.Name : null, Site = a.Site != null ? a.Site.Name : null, CustomerId = a.Site != null ? (Guid?)a.Site.CustomerId : null, Agent = a })
             .ToListAsync(ct);
         var byId = devices.ToDictionary(d => d.Id);
-        var network = await NetworkDevices.NetworkDeviceService.Filter(db.NetworkDevices.AsNoTracking(), access).Where(d => ids.Contains(d.Id))
-            .Select(d => new { d.Id, d.Name, d.Kind, Customer = d.Customer!.Name, Site = d.Site != null ? d.Site.Name : null }).ToDictionaryAsync(d => d.Id, ct);
+        var network = await NetworkDevices.NetworkDeviceLink.WithDetails(NetworkDevices.NetworkDeviceService.Filter(db.NetworkDevices.AsNoTracking(), access).Where(d => ids.Contains(d.Id))).ToDictionaryAsync(d => d.Id, ct);
+        // Für das Rechtsklickmenü, dieselben Aktionen wie in der Geräteliste.
+        var usable = devices.Count == 0 ? new HashSet<Guid>() : await rustDesk.UsableAsync(db, ct);
         return list.Where(e => byId.ContainsKey(e.Id) || network.ContainsKey(e.Id)).Select(e =>
         {
             if (network.TryGetValue(e.Id, out var n))
-                return new View(e.Id, n.Name, n.Site is null ? n.Customer : $"{n.Customer} · {n.Site}", NetworkDevices.NetworkDeviceKinds.Class, e.Pinned,
-                    NetworkDevices.NetworkDeviceLink.HrefOf(e.Id), NetworkDevices.NetworkDeviceKinds.Find(n.Kind).Icon);
+            {
+                var link = NetworkDevices.NetworkDeviceLink.For(n, access, tracker);
+                return new View(e.Id, n.Name, n.Site is null ? n.Customer!.Name : $"{n.Customer!.Name} · {n.Site.Name}", NetworkDevices.NetworkDeviceKinds.Class, e.Pinned,
+                    NetworkDevices.NetworkDeviceLink.HrefOf(e.Id), NetworkDevices.NetworkDeviceKinds.Find(n.Kind).View, Acts: link.Acts, Net: link, Site: n.SiteId?.ToString());
+            }
             var d = byId[e.Id];
             var sub = d.Customer is null ? "nicht zugeordnet" : $"{d.Customer} · {d.Site}";
-            return new View(e.Id, d.Hostname, sub, d.Agent.EffectiveDeviceType ?? "", e.Pinned);
+            return new View(e.Id, d.Hostname, sub, d.Agent.EffectiveDeviceType ?? "", e.Pinned, null, NetworkDevices.NetworkDeviceKinds.ForAgent(d.Agent).View,
+                d.Agent.OsPlatform, tracker.IsConnected(e.Id), Pages.IndexModel.ActsFor(access, d.CustomerId, d.Agent, usable.Contains(e.Id)), Site: d.Agent.SiteId?.ToString());
         }).ToList();
     }
 
@@ -94,7 +101,7 @@ public static class RecentDevices
     public static IEndpointRouteBuilder MapRecentDevices(this IEndpointRouteBuilder app)
     {
         // Anheften, Lösen, Entfernen; „import“ übernimmt einmalig die alte Liste aus dem Browser, wenn das Profil noch leer ist.
-        app.MapPost("/api/me/recent", async (ChangeRequest req, HttpContext http, IAntiforgery antiforgery, UserAccess users, BastionDbContext db, CancellationToken ct) =>
+        app.MapPost("/api/me/recent", async (ChangeRequest req, HttpContext http, IAntiforgery antiforgery, UserAccess users, BastionDbContext db, AgentConnectionTracker tracker, RustDesk.RustDeskService rustDesk, CancellationToken ct) =>
         {
             try { await antiforgery.ValidateRequestAsync(http); }
             catch (AntiforgeryValidationException) { return Results.BadRequest(); }
@@ -118,7 +125,7 @@ public static class RecentDevices
             else return Results.BadRequest();
             user.RecentDevicesJson = Serialize(list);
             await db.SaveChangesAsync(ct);
-            return Results.Json(await LoadAsync(db, uid, access, ct));
+            return Results.Json(await LoadAsync(db, uid, access, tracker, rustDesk, ct));
         }).RequireAuthorization();
         return app;
     }

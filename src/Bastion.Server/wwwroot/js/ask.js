@@ -1,9 +1,10 @@
 // Rückfragen im Bastion-Design statt Browserdialog (ab 0.25.0).
 // bastionConfirm(text, opts) → Promise<bool>, bastionPrompt(text, value, opts) → Promise<string|null>, bastionAlert(text, opts) → Promise.
+// opts.items = Zeilen einer Liste unter dem Text, bei allen Arten.
 // Formulare mit data-ask="Frage" fragen vor dem Absenden nach.
 (() => {
     const Danger = /(löschen|entfernen|widerrufen|deinstallieren|beenden|ausschalten|stoppen|zurücksetzen|überschreiben|deaktivieren|entziehen)\b/i;
-    const Verbs = ['löschen', 'entfernen', 'widerrufen', 'deinstallieren', 'beenden', 'ausschalten', 'stoppen', 'zurücksetzen', 'überschreiben', 'deaktivieren', 'herunterfahren', 'neu starten', 'aktualisieren', 'installieren', 'erzeugen', 'einrichten', 'anhalten', 'speichern'];
+    const Verbs = ['löschen', 'entfernen', 'widerrufen', 'deinstallieren', 'beenden', 'ausschalten', 'stoppen', 'zurücksetzen', 'überschreiben', 'deaktivieren', 'herunterfahren', 'neu starten', 'aktualisieren', 'installieren', 'erzeugen', 'einrichten', 'anhalten', 'speichern', 'wiederherstellen'];
     const queue = [];
     let busy = false;
 
@@ -50,13 +51,13 @@
         }
         const actions = d.querySelector('.modal-actions');
         let choice = job.value;
+        if (job.opts.items?.length) {
+            const ul = document.createElement('ul'); ul.className = 'ask-items'; ul.tabIndex = 0;
+            for (const text of job.opts.items) { const li = document.createElement('li'); li.textContent = text; ul.append(li); }
+            actions.before(ul);
+        }
         if (job.kind === 'choose') {
             d.classList.add('ask-choose');
-            if (job.opts.items?.length) {
-                const ul = document.createElement('ul'); ul.className = 'ask-items'; ul.tabIndex = 0;
-                for (const text of job.opts.items) { const li = document.createElement('li'); li.textContent = text; ul.append(li); }
-                actions.before(ul);
-            }
             const set = document.createElement('fieldset'); set.className = 'ask-choices';
             if (job.opts.legend) { const l = document.createElement('legend'); l.textContent = job.opts.legend; set.append(l); }
             for (const c of job.opts.choices) {
@@ -93,7 +94,7 @@
     }
 
     /**
-     * Rückfrage mit Auswahl (ab 0.70.1): opts.choices = [{ value, label, hint, danger }], opts.items = Zeilen einer Liste darüber.
+     * Rückfrage mit Auswahl (ab 0.70.1): opts.choices = [{ value, label, hint, danger }].
      * Ergibt den gewählten Wert oder null beim Abbrechen.
      */
     window.bastionChoose = (text, opts) => show('choose', text, opts.value ?? opts.choices[0].value, opts);

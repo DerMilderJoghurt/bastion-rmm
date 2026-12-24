@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Pages.Infrastructure;
 
-/// <summary>Lokale Gruppen (ab 0.70.1): Stand aller Windows-Geräte, Regeln je Ebene und die Vorschau, bevor Bastion etwas ändert.</summary>
+/// <summary>Lokale Gruppen (ab 0.70.1): Stand aller Geräte, Regeln je Ebene und die Vorschau, bevor Bastion etwas ändert.</summary>
 public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, GroupRules rules, LocalGroupService service, AgentConnectionTracker tracker, AuditLog audit) : PageModel
 {
     private const string Right = Permissions.LocalGroupsManage;
@@ -21,47 +21,88 @@ public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, Grou
 
     public async Task<IActionResult> OnGetAsync(CancellationToken ct) => (await userAccess.GetAsync(ct)).HasAny(Right) ? Page() : Forbid();
 
-    private IQueryable<AgentEntity> Devices(EffectiveAccess access) => UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Right).Where(a => a.OsPlatform == "windows" && a.RemovalRequestedUtc == null);
+    private IQueryable<AgentEntity> Devices(EffectiveAccess access) => Readable(access).Where(a => a.OsPlatform == "windows");
+    /// <summary>Lesen lassen sich die Gruppen auch unter Linux und Mac (ab 0.70.2), Regeln gibt es nur für Windows.</summary>
+    private IQueryable<AgentEntity> Readable(EffectiveAccess access) => UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Right).Where(a => (a.OsPlatform == "windows" || a.OsPlatform == "linux" || a.OsPlatform == "macos") && a.RemovalRequestedUtc == null);
 
-    public async Task<IActionResult> OnGetDataAsync(Guid? device, CancellationToken ct)
+    private sealed record DeviceState(Guid Id, string Name, string? Platform, string? Site, string? Customer, bool Online, ScopedRule<GroupRule> Rule, string? Old, LocalGroupStateEntity? State, IReadOnlyList<LocalGroupDto> Groups, IReadOnlyList<GroupStep> Steps)
+    {
+        // Der Stand stammt noch aus der Zeit vor dieser Regel.
+        public bool Waits => Rule.Rule.Enabled && State?.RuleKey != Rule.Rule.Key;
+        public IEnumerable<GroupStep> Drift => Steps.Where(s => GroupVerdicts.IsDrift(s.Verdict));
+        public int DriftIn(string sid) => Drift.Count(s => s.Group == sid);
+    }
+
+    private async Task<List<DeviceState>> StatesAsync(IQueryable<AgentEntity> query, CancellationToken ct)
+    {
+        var devices = await query.Select(a => new { a.Id, a.Hostname, a.OsPlatform, a.AgentVersion, Site = a.Site!.Name, Customer = a.Site.Customer!.Name }).OrderBy(a => a.Hostname).ToListAsync(ct);
+        var effective = await rules.ResolveAsync(db, query, ct);
+        var states = await db.LocalGroupStates.AsNoTracking().Where(s => query.Any(a => a.Id == s.AgentId)).ToDictionaryAsync(s => s.AgentId, ct);
+        return devices.Select(d =>
+        {
+            var state = states.GetValueOrDefault(d.Id);
+            var (rule, from) = effective.GetValueOrDefault(d.Id) ?? new(rules.Global, "globaler Standard");
+            rule = LocalGroupService.For(d.OsPlatform, rule);
+            var old = LocalGroupService.CanRead(d.OsPlatform, d.AgentVersion) ? null : $"Braucht Agent {LocalGroupService.MinVersion(d.OsPlatform)} oder neuer";
+            return new DeviceState(d.Id, d.Hostname, d.OsPlatform, d.Site, d.Customer, tracker.IsConnected(d.Id), new(rule, from), old, state, LocalGroupService.Groups(state), rule.Enabled ? LocalGroupService.Steps(state) : []);
+        }).ToList();
+    }
+
+    private static object Group(DeviceState d, LocalGroupDto g) => new
+    {
+        g.Sid, title = LocalGroupService.Title(g), g.Comment, check = d.Rule.Rule.Wishes().Any(w => d.Rule.Rule.Enabled && w.Group == g.Sid), drift = d.DriftIn(g.Sid),
+        members = g.Members.Select(m => (Member: m, Step: d.Steps.FirstOrDefault(s => s.Group == g.Sid && s.Sid == m.Sid))).Select(x => new
+        {
+            name = x.Member.Name ?? x.Member.Sid, x.Member.Source, x.Member.Kind, x.Member.Enabled, verdict = x.Step?.Verdict, text = x.Step is null ? null : LocalGroupService.VerdictText(x.Step.Verdict), x.Step?.Why, x.Step?.Error,
+        }).Concat(d.Steps.Where(s => s.Group == g.Sid && (s.Verdict is GroupVerdicts.Missing or GroupVerdicts.Absent))
+            .Select(s => new { name = s.Name, Source = "", Kind = "", Enabled = true, verdict = (string?)s.Verdict, text = (string?)LocalGroupService.VerdictText(s.Verdict), s.Why, s.Error })),
+    };
+
+    /// <summary>Alle Gruppen eines Geräts, für seinen Reiter und das Fenster hinter „Anzeigen“.</summary>
+    public async Task<IActionResult> OnGetDataAsync(Guid device, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
         if (!access.HasAny(Right)) return Forbid();
-        var query = Devices(access).Where(a => device == null || a.Id == device);
-        var devices = await query.Select(a => new { a.Id, a.Hostname, a.AgentVersion, Site = a.Site!.Name, Customer = a.Site.Customer!.Name }).OrderBy(a => a.Hostname).ToListAsync(ct);
-        if (device is not null && devices.Count == 0) return NotFound();
-        var effective = await rules.ResolveAsync(db, query, ct);
-        var ids = devices.Select(d => d.Id).ToList();
-        var states = await db.LocalGroupStates.AsNoTracking().Where(s => ids.Contains(s.AgentId)).ToDictionaryAsync(s => s.AgentId, ct);
+        if ((await StatesAsync(Readable(access).Where(a => a.Id == device), ct)).FirstOrDefault() is not { } d) return NotFound();
+        var rule = d.Rule.Rule;
         return new JsonResult(new
         {
-            global = access.HasGlobal(Right),
-            devices = devices.Select(d =>
-            {
-                var state = states.GetValueOrDefault(d.Id);
-                var rule = effective.GetValueOrDefault(d.Id) ?? new(rules.Global, "globaler Standard");
-                var steps = rule.Rule.Enabled ? LocalGroupService.Steps(state) : [];
-                var checks = rule.Rule.Wishes().Select(w => w.Group).ToHashSet();
-                return new
-                {
-                    d.Id, name = d.Hostname, d.Site, d.Customer, online = tracker.IsConnected(d.Id), mode = rule.Rule.ModeText, on = rule.Rule.Enabled, aligns = rule.Rule.Aligns, from = rule.From,
-                    old = AgentFeatures.Supports(d.AgentVersion, AgentFeatures.LocalGroupsMinVersion) ? null : $"Braucht Agent {AgentFeatures.LocalGroupsMinVersion} oder neuer",
-                    state = state?.State ?? "", state?.Message, at = state?.CheckedUtc,
-                    // Der Stand stammt noch aus der Zeit vor dieser Regel.
-                    waits = rule.Rule.Enabled && state?.RuleKey != rule.Rule.Key,
-                    drift = steps.Where(s => GroupVerdicts.IsDrift(s.Verdict)).Select(s => new { group = LocalGroupService.GroupName(s.Group), s.Name, text = LocalGroupService.VerdictText(s.Verdict), s.Verdict, s.Error }),
-                    groups = LocalGroupService.Groups(state).Select(g => new
-                    {
-                        g.Sid, title = LocalGroupService.GroupName(g.Sid), check = rule.Rule.Enabled && checks.Contains(g.Sid),
-                        members = g.Members.Select(m => (Member: m, Step: steps.FirstOrDefault(s => s.Group == g.Sid && s.Sid == m.Sid))).Select(x => new
-                        {
-                            name = x.Member.Name ?? x.Member.Sid, x.Member.Source, x.Member.Kind, x.Member.Enabled, verdict = x.Step?.Verdict, text = x.Step is null ? null : LocalGroupService.VerdictText(x.Step.Verdict), x.Step?.Why, x.Step?.Error,
-                        }).Concat(steps.Where(s => s.Group == g.Sid && (s.Verdict is GroupVerdicts.Missing or GroupVerdicts.Absent))
-                            .Select(s => new { name = s.Name, Source = "", Kind = "", Enabled = true, verdict = (string?)s.Verdict, text = (string?)LocalGroupService.VerdictText(s.Verdict), s.Why, s.Error })),
-                    }),
-                };
-            }),
+            d.Id, d.Name, d.Platform, d.Online, d.Old, d.Waits, mode = rule.ModeText, on = rule.Enabled, aligns = rule.Aligns, d.Rule.From, state = d.State?.State ?? "", d.State?.Message, at = d.State?.CheckedUtc,
+            drift = d.Drift.Count(), groups = d.Groups.Select(g => Group(d, g)),
         });
+    }
+
+    /// <summary>Eine Zeile je Gruppe über alle Geräte (ab 0.70.2).</summary>
+    public async Task<IActionResult> OnGetGroupsAsync(CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (!access.HasAny(Right)) return Forbid();
+        var devices = await StatesAsync(Readable(access), ct);
+        var groups = devices.SelectMany(d => d.Groups.Select(g => (Device: d, Group: g, Key: LocalGroupService.Key(d.Platform, g)))).GroupBy(x => x.Key).Select(x =>
+        {
+            // Auf Geräten in verschiedenen Sprachen heißt sie verschieden, dann gilt der häufigste Name.
+            string? Most(Func<LocalGroupDto, string?> text) => x.Select(y => text(y.Group)).Where(t => t is not null).GroupBy(t => t).OrderByDescending(t => t.Count()).ThenBy(t => t.Key, StringComparer.Ordinal).FirstOrDefault()?.Key;
+            return new { x.Key, title = Most(LocalGroupService.Title), comment = Most(g => g.Comment), x.First().Device.Platform, devices = x.Count(), members = x.SelectMany(y => y.Group.Members).Select(m => m.Source == GroupSources.Local ? m.Name![(m.Name!.IndexOf('\\') + 1)..].ToLowerInvariant() : m.Sid).Distinct().Count(), drift = x.Sum(y => y.Device.DriftIn(y.Group.Sid)) };
+        }).OrderByDescending(g => g.Key is GroupPolicy.Admins).ThenByDescending(g => g.Key is GroupPolicy.Users).ThenBy(g => g.title, StringComparer.CurrentCultureIgnoreCase);
+        // Geräte, von denen in der Liste nichts oder noch der alte Stand steht.
+        string[] Names(Func<DeviceState, bool> which) => devices.Where(which).Select(d => d.Name).ToArray();
+        return new JsonResult(new
+        {
+            groups, devices = devices.Count,
+            old = Names(d => d.Old is not null), dc = Names(d => d.State?.State == GroupStates.DomainController), failed = Names(d => d.State?.State == GroupStates.Failed),
+            waits = Names(d => d.Old is null && (d.State?.CheckedUtc is null || d.Waits)), soon = devices.Any(d => d.Online && d.Old is null && (d.State?.CheckedUtc is null || d.Waits)),
+        });
+    }
+
+    /// <summary>Die Geräte mit dieser Gruppe und wer jeweils darin steht.</summary>
+    public async Task<IActionResult> OnGetMembersAsync(string? key, CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (!access.HasAny(Right)) return Forbid();
+        return new JsonResult((await StatesAsync(Readable(access), ct)).SelectMany(d => d.Groups.Where(g => LocalGroupService.Key(d.Platform, g) == key).Take(1).Select(g => new
+        {
+            d.Id, d.Name, d.Customer, d.Site, d.Online, at = d.State?.CheckedUtc, d.Waits, mode = d.Rule.Rule.ModeText, group = Group(d, g),
+        })));
     }
 
     /// <summary>Darf der Benutzer die Regel dieser Ebene sehen und ändern? null: Die Ebene gibt es nicht.</summary>
@@ -69,7 +110,7 @@ public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, Grou
     {
         if (level is null || !Scopes.ContainsKey(level) || level != "all" && target is null) return null;
         if (level == "all") return access.HasGlobal(Right);
-        if (level == "rule") return await db.AssignmentRules.AnyAsync(r => r.Id == target, ct) ? access.HasGlobal(Right) && access.HasGlobal(Permissions.AssignmentsView) : null;
+        if (level == "rule") return await Bastion.Server.Assignments.AssignmentTargets.FindAsync(db, target, ct) is not null ? access.HasGlobal(Right) && access.HasGlobal(Permissions.AssignmentsView) : null;
         if (level == "device") return await Devices(access).AnyAsync(a => a.Id == target, ct) ? true : null;
         var customer = level == "customer" ? await db.Customers.Where(c => c.Id == target).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(ct) : await db.Sites.Where(s => s.Id == target).Select(s => (Guid?)s.CustomerId).FirstOrDefaultAsync(ct);
         return customer is null ? null : access.Has(Right, customer);
@@ -82,7 +123,7 @@ public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, Grou
         var customers = UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Right);
         var sites = await db.Sites.AsNoTracking().Where(s => customers.Any(c => c.Id == s.CustomerId)).OrderBy(s => s.Name).Select(s => new { s.Id, s.Name, s.CustomerId }).ToListAsync(ct);
         var global = access.HasGlobal(Right);
-        var assignments = global && access.HasGlobal(Permissions.AssignmentsView) ? await db.AssignmentRules.AsNoTracking().OrderBy(r => r.Name).Select(r => new { r.Id, r.Name }).ToListAsync(ct) : [];
+        var assignments = global && access.HasGlobal(Permissions.AssignmentsView) ? await Bastion.Server.Assignments.AssignmentTargets.LoadAsync(db, ct) : [];
         var devices = await Devices(access).OrderBy(a => a.Hostname).Select(a => new { a.Id, Name = a.Hostname }).ToListAsync(ct);
         // Gibt es auf der Ebene schon etwas Eigenes, steht das in der Auswahl dabei.
         string? Mode(string scope, Guid id) => rules.Own(scope, id)?.ModeText;
@@ -112,7 +153,7 @@ public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, Grou
         var devices = Devices(access);
         devices = level switch { "device" => devices.Where(a => a.Id == id), "site" => devices.Where(a => a.SiteId == id), "customer" => devices.Where(a => a.Site!.CustomerId == id), _ => devices };
         var states = await db.LocalGroupStates.AsNoTracking().Where(s => s.GroupsJson != null && devices.Any(a => a.Id == s.AgentId)).ToListAsync(ct);
-        var found = states.SelectMany(s => LocalGroupService.Groups(s)).SelectMany(g => g.Members.Where(m => m.Name is not null && GroupPolicy.Reason(g.Sid, m, null, null) is null).Select(m => (g.Sid, Entry: Entry(m), m.Source)))
+        var found = states.SelectMany(s => LocalGroupService.Groups(s)).Where(g => g.Sid is GroupPolicy.Admins or GroupPolicy.Users).SelectMany(g => g.Members.Where(m => m.Name is not null && GroupPolicy.Reason(g.Sid, m, null, null) is null).Select(m => (g.Sid, Entry: Entry(m), m.Source)))
             .GroupBy(x => (x.Sid, Key: x.Entry.Sid ?? x.Entry.Name.ToUpperInvariant())).OrderByDescending(g => g.Count()).ThenBy(g => g.First().Entry.Name, StringComparer.CurrentCultureIgnoreCase).Take(500)
             .Select(g => new { group = g.Key.Sid, name = g.First().Entry.Name, sid = g.First().Entry.Sid, source = g.First().Source, devices = g.Count() });
         return new JsonResult(new { rule = own ?? (level == "all" ? rules.Global : null), inherited = inherited is null ? null : new { text = inherited.Rule.ModeText, inherited.From, rule = inherited.Rule }, found, read = states.Count });
@@ -152,7 +193,7 @@ public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, Grou
                 "device" when await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id, ct) is { } a => a,
                 "site" when await db.Sites.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id, ct) is { } s => s,
                 "customer" when await db.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct) is { } c => c,
-                "rule" when await db.AssignmentRules.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct) is { } r => r, _ => null,
+                "rule" when await Bastion.Server.Assignments.AssignmentTargets.FindAsync(db, id, ct) is { } r => r.Entity, _ => null,
             };
             await audit.WriteAsync("localgroup.rule", where, (level == "all" ? "Alle Kunden: " : "") + (next?.Describe() ?? "wie die Ebene darüber"), ct);
             service.Wake();
@@ -195,7 +236,7 @@ public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, Grou
     public async Task<IActionResult> OnPostCheckAsync(Guid device, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if (!await Devices(access).AnyAsync(a => a.Id == device, ct)) return NotFound();
+        if (!await Readable(access).AnyAsync(a => a.Id == device, ct)) return NotFound();
         var error = await service.RunAsync(device, ct);
         return new JsonResult(new { ok = error is null, message = error ?? "Geprüft." });
     }

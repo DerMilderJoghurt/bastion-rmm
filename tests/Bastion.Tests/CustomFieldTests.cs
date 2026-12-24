@@ -1,3 +1,4 @@
+using Bastion.Server.Customers;
 using Bastion.Agent.Platform;
 using Bastion.Server.Assignments;
 using Bastion.Server.CustomFields;
@@ -108,19 +109,71 @@ public class CustomFieldTests
     }
 
     [Fact]
-    public void Target_and_platform_decide_where_a_field_applies()
+    public void Targets_decide_where_a_field_applies()
     {
-        var device = new CustomFieldEntity { Target = "device", Platform = "windows" };
-        var customer = new CustomFieldEntity { Target = "customer", Platform = "all" };
-        Assert.True(CustomFieldRules.SettableAt(device, "customer"));
-        Assert.True(CustomFieldRules.SettableAt(device, "site"));
-        Assert.True(CustomFieldRules.SettableAt(device, "device"));
-        Assert.True(CustomFieldRules.SettableAt(customer, "customer"));
-        Assert.False(CustomFieldRules.SettableAt(customer, "site"));
-        Assert.False(CustomFieldRules.SettableAt(customer, "device"));
-        Assert.True(CustomFieldRules.AppliesTo(device, "windows"));
-        Assert.False(CustomFieldRules.AppliesTo(device, "linux"));
-        Assert.True(CustomFieldRules.AppliesTo(customer, "linux"));
+        var clients = new CustomFieldEntity { Targets = ["client", "customer"] };
+        Assert.True(CustomFieldRules.SettableAt(clients, "client"));
+        Assert.True(CustomFieldRules.SettableAt(clients, "customer"));
+        Assert.False(CustomFieldRules.SettableAt(clients, "server"));
+        Assert.False(CustomFieldRules.SettableAt(clients, "site"));
+        Assert.Equal("Clients, Kunde", CustomFieldRules.TargetText(clients));
+        Assert.Equal("Alle Geräte", CustomFieldRules.TargetText(new() { Targets = [.. CustomFieldRules.Targets.Where(t => t.Device).Select(t => t.Key)] }));
+        Assert.Equal("mac", CustomFieldRules.KindOf("macos", "Workstation"));
+        Assert.Equal("linux", CustomFieldRules.KindOf("linux", "Server"));
+        Assert.Equal("server", CustomFieldRules.KindOf("windows", "Server"));
+        // Ein Feld nur für Kunden wählt in Zuweisungen alle Geräte dieser Kunden.
+        Assert.True(CustomFieldRules.AppliesTo(new() { Targets = ["customer"] }, "linux"));
+        Assert.False(CustomFieldRules.AppliesTo(clients, "linux"));
+    }
+
+    [Fact]
+    public void Ohne_Vererben_ist_jede_Ebene_unabhaengig()
+    {
+        var f = new CustomFieldEntity { Targets = ["server", "site", "customer"], DefaultValue = "std" };
+        Assert.Equal("std", CustomFieldRules.ValueFor(f, "server", null, "vom Standort", "vom Kunden"));
+        Assert.Equal("eigen", CustomFieldRules.ValueFor(f, "server", "eigen", "vom Standort", "vom Kunden"));
+        // Das Feld gibt es an Clients nicht, ein alter Wert zählt nicht.
+        Assert.Equal("std", CustomFieldRules.ValueFor(f, "client", "alt", null, null));
+    }
+
+    [Fact]
+    public void Vererben_nur_an_die_gewaehlten()
+    {
+        var f = new CustomFieldEntity { Targets = ["server", "site", "customer"], InheritTo = ["server"], DefaultValue = "std" };
+        Assert.Equal("vom Standort", CustomFieldRules.ValueFor(f, "server", null, "vom Standort", "vom Kunden"));
+        Assert.Equal("vom Kunden", CustomFieldRules.ValueFor(f, "server", null, null, "vom Kunden"));
+        Assert.Equal("eigen", CustomFieldRules.ValueFor(f, "server", "eigen", "vom Standort", "vom Kunden"));
+        Assert.Equal("std", CustomFieldRules.ValueFor(f, "client", null, "vom Standort", "vom Kunden"));
+        Assert.False(CustomFieldRules.Inherits(f, "site"));
+        // Ohne eine Ebene darüber gibt es nichts zu erben, der Standort erbt nur vom Kunden.
+        Assert.False(CustomFieldRules.Inherits(new() { Targets = ["server"], InheritTo = ["server"] }, "server"));
+        Assert.False(CustomFieldRules.Inherits(new() { Targets = ["site"], InheritTo = ["site"] }, "site"));
+        Assert.True(CustomFieldRules.Inherits(new() { Targets = ["customer"], InheritTo = ["mac"] }, "mac"));
+    }
+
+    [Fact]
+    public void Tags_vererben_nur_was_es_auch_gibt()
+    {
+        var (tags, passing) = TagBox.Parse("Wartung, Intern, wartung", "WARTUNG, Fremd");
+        Assert.Equal(["Wartung", "Intern"], tags);
+        Assert.Equal(["Wartung"], passing);
+        Assert.Equal("Tags: Wartung (vererbt), Intern", TagBox.Describe(tags, passing));
+        Assert.Equal("Tags: –", TagBox.Describe([], []));
+        Assert.Equal(["a", "B"], TagInheritance.Join(["a"], null, ["A", "B"]));
+        var site = new InheritedTag("Lager", "site", Guid.Empty, "Zentrale");
+        Assert.Equal("Vererbt von Standort „Zentrale“", site.Text);
+        Assert.Equal($"/sites/{Guid.Empty}", site.Href);
+    }
+
+    [Fact]
+    public void Werte_neuer_Typen()
+    {
+        Assert.Equal("https://wiki.example/", CustomFieldRules.Normalize(new() { Type = "link" }, "https://wiki.example/"));
+        Assert.Throws<ArgumentException>(() => CustomFieldRules.Normalize(new() { Type = "link" }, "javascript:alert(1)"));
+        Assert.Equal("a@b.example", CustomFieldRules.Normalize(new() { Type = "email" }, " a@b.example "));
+        Assert.Throws<ArgumentException>(() => CustomFieldRules.Normalize(new() { Type = "email" }, "ohne-at"));
+        var list = new CustomFieldEntity { Type = "list", Multiple = true, Options = ["NAS", "Band"] };
+        Assert.Equal(["NAS", "Band"], CustomFieldRules.Items(list, "NAS\nBand"));
     }
 
     [Theory]

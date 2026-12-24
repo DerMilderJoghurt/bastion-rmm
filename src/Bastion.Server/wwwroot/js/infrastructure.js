@@ -1,4 +1,4 @@
-// Infrastruktur (ab 0.56.0). Zwei Arten von Listen: Programme, Dienste und Rollen kommen seitenweise vom Server und klappen
+// Inventar (ab 0.56.0). Zwei Arten von Listen: Programme, Dienste und Rollen kommen seitenweise vom Server und klappen
 // ihre Geräte auf; Hardware, BitLocker und Netzwerk haben eine Zeile je Gerät und werden hier gefiltert, sortiert und geblättert.
 (() => {
     'use strict';
@@ -34,7 +34,7 @@
             ['laptop', 'Notebook', true], ['class', 'Geräteklasse', true], ['virtual', 'Virtualisierung', true],
         ],
         bitlocker: [
-            ['customer', 'Kunde', true, 'customer'], ['drive', 'Laufwerke', false, 'drives'], ['protection', 'Schutz', true, 'badge'], ['method', 'Verschlüsselung', true],
+            ['customer', 'Kunde', true, 'customer'], ['drive', 'Laufwerke', false, 'drives'], ['protection', 'Schutz', true, 'badge', r => r.values.note], ['method', 'Verschlüsselung', true],
             ['key', 'Schlüssel', true, 'badge'], ['seen', 'Stand', false, 'date'],
         ],
         passwords: [
@@ -286,7 +286,7 @@
     const has = (value, q) => String(value ?? '').toLowerCase().includes(q.trim().toLowerCase());
     function matches(r) {
         const v = r.values;
-        if (f('q') && ![r.name, ...(section === 'hardware' ? [v.serial] : section === 'network' ? [v.ip, v.mac, v.publicIp] : section === 'rustdesk' ? [v.id, String(v.id ?? '').replace(/\s/g, '')] : [])].some(x => has(x, f('q')))) return false;
+        if (f('q') && ![r.name, r.computer, ...(section === 'hardware' ? [v.serial] : section === 'network' ? [v.ip, v.mac, v.publicIp] : section === 'rustdesk' ? [v.id, String(v.id ?? '').replace(/\s/g, '')] : [])].some(x => has(x, f('q')))) return false;
         if (f('ram')) {
             // Ein Teil des Speichers ist oft reserviert, 16 GB melden sich dann als 15,8 oder 15,3.
             const [from, to] = f('ram').split('-').map(n => n ? Number(n) * 0.9 * 1073741824 : Infinity);
@@ -390,7 +390,7 @@
     function row(r) {
         const tr = el('tr'), name = el('td', 'host'), a = el('a', 'host-link');
         a.href = section === 'bitlocker' ? `/devices/${r.id}?open=bitlocker-dialog` : section === 'passwords' ? `/devices/${r.id}?tab=users` : section === 'network' || section === 'rustdesk' ? `/devices/${r.id}` : `/devices/${r.id}?tab=hardware`;
-        a.innerHTML = r.server ? Srv : Pc; a.append(r.name); name.append(a);
+        a.innerHTML = r.server ? Srv : Pc; a.append(r.name); if (r.computer) a.dataset.tip = `Computername: ${r.computer}`; name.append(a);
         if (r.laptop) name.append(' ', el('span', 'badge outline inf-laptop', 'Notebook'));
         tr.append(name);
         for (const k of columns) {

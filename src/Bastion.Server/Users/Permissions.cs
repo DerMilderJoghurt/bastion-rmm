@@ -92,6 +92,8 @@ public static class Permissions
     public const string AssignmentsView = "assignments.view";
     public const string AssignmentsEdit = "assignments.edit";
     public const string SettingsManage = "settings.manage";
+    /// <summary>Skripte an eigenen Feldern: Sie laufen auf allen passenden Geräten als SYSTEM bzw. root.</summary>
+    public const string CustomFieldsScripts = "customfields.scripts";
     public const string CustomFieldsManage = "customfields.manage";
 
     public static readonly IReadOnlyList<PermissionInfo> All =
@@ -114,7 +116,7 @@ public static class Permissions
         new(RemoteControl, "Fernzugriff", "Gerät steuern", "Fernwartung mit Maus, Tastatur und Strg+Alt+Entf.", true, [RemoteView, DevicesView]),
         new(RustDeskConnect, "Fernzugriff", "Mit RustDesk verbinden", "Gerät mit RustDesk sehen und steuern. Bei unbeaufsichtigtem Zugriff bekommt der Benutzer dafür das Passwort des Geräts. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(RustDeskManage, "Fernzugriff", "RustDesk am Gerät einstellen", "RustDesk installieren und entfernen, Abfrage oder unbeaufsichtigten Zugriff für ein Gerät festlegen und ein schon vorhandenes RustDesk übernehmen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
-        new(RustDeskPasswords, "Fernzugriff", "RustDesk-Passwörter ansehen", "Übersicht aller RustDesk-IDs in der Infrastruktur, Passwörter einzeln anzeigen und kopieren. Damit lässt sich ein Gerät auch ohne Bastion steuern, deshalb hat es nach dem Update nur der Vollzugriff.", true, [DevicesView]),
+        new(RustDeskPasswords, "Fernzugriff", "RustDesk-Passwörter ansehen", "Übersicht aller RustDesk-IDs im Inventar, Passwörter einzeln anzeigen und kopieren. Damit lässt sich ein Gerät auch ohne Bastion steuern, deshalb hat es nach dem Update nur der Vollzugriff.", true, [DevicesView]),
         new(RemoteBackground, "Fernzugriff", "Hintergrundmodus", "Programme als SYSTEM auf einer verborgenen Arbeitsfläche starten und bedienen, der Benutzer am Gerät sieht davon nichts. Gibt volle Kontrolle über das Gerät. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(RemoteShell, "Fernzugriff", "Remote-Shell", "PowerShell, cmd oder bash auf dem Gerät als SYSTEM bzw. root. Gibt volle Kontrolle über das Gerät.", true, [DevicesView]),
         new(FilesView, "Fernzugriff", "Dateien ansehen", "Dateibrowser öffnen, Ordner durchsuchen und Dateien herunterladen.", true, [DevicesView]),
@@ -158,7 +160,7 @@ public static class Permissions
         new(LocalUsersManage, "Benutzer auf Geräten", "Benutzer verwalten", "Lokale Benutzer anlegen, Admin-Rechte geben oder entziehen, Benutzer aktivieren und deaktivieren.", true, [LocalUsersView, DevicesView]),
         new(AdminPasswordsView, "Benutzer auf Geräten", "Admin-Kennwörter ansehen", "Kennwörter der von Bastion verwalteten Admin-Konten einzeln anzeigen und kopieren, auch frühere und die entfernter Geräte. Damit lässt sich alles auf dem Gerät ändern, deshalb hat es nach dem Update nur der Vollzugriff.", true, [DevicesView]),
         new(AdminPasswordsRotate, "Benutzer auf Geräten", "Admin-Kennwörter wechseln", "Kennwort eines verwalteten Admin-Kontos sofort wechseln, ohne es zu sehen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
-        new(LocalGroupsManage, "Benutzer auf Geräten", "Lokale Gruppen festlegen", "Bestimmen, wer in den Windows-Gruppen „Administratoren“ und „Benutzer“ stehen darf, und Geräte automatisch angleichen. Damit lassen sich Admin-Rechte geben und nehmen, deshalb hat es nach dem Update nur der Vollzugriff.", true, [LocalUsersView, DevicesView]),
+        new(LocalGroupsManage, "Benutzer auf Geräten", "Lokale Gruppen festlegen", "Alle lokalen Gruppen sehen und bestimmen, wer in den Windows-Gruppen „Administratoren“ und „Benutzer“ stehen darf, und Geräte automatisch angleichen. Damit lassen sich Admin-Rechte geben und nehmen, deshalb hat es nach dem Update nur der Vollzugriff.", true, [LocalUsersView, DevicesView]),
         new(ChatView, "Benutzer auf Geräten", "Chats lesen", "Unterhaltungen mit den Benutzern am Gerät lesen, auch die von anderen Technikern. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(ChatWrite, "Benutzer auf Geräten", "Mit Benutzern chatten", "Nachrichten an Benutzer schreiben, Unterhaltungen übernehmen und als erledigt markieren. Nach dem Update nur im Vollzugriff enthalten.", true, [ChatView, DevicesView]),
         new(UpdatesView, "Software & Updates", "Updates ansehen", "Verfügbare und installierte Updates ansehen und nach Updates suchen.", true, [DevicesView]),
@@ -174,6 +176,7 @@ public static class Permissions
         new(SettingsManage, "Verwaltung", "Globale Einstellungen ändern", "Einstellungen, die für ganz Bastion gelten, zum Beispiel ab wann ein Server als Störung gilt.", false, []),
         new(AgentsRelease, "Verwaltung", "Agent-Versionen verteilen", "Agent-Pakete hochladen, an Testgeräte geben und für alle Geräte freigeben, Erweiterungen verwalten. Der Agent läuft mit vollen Rechten auf jedem Gerät, deshalb hat es nach dem Update nur der Vollzugriff.", false, []),
         new(CustomFieldsManage, "Verwaltung", "Eigene Felder verwalten", "Eigene Felder für Geräte, Kunden und Standorte anlegen, ändern und löschen. Werte setzt, wer das Gerät bzw. den Kunden bearbeiten darf.", false, []),
+        new(CustomFieldsScripts, "Verwaltung", "Skripte für eigene Felder", "Skripte an eigenen Feldern anlegen, ändern und auf einem Gerät testen. Sie laufen bei jeder Inventarisierung mit vollen Rechten auf allen passenden Geräten, deshalb hat es nach dem Update nur der Vollzugriff.", false, [CustomFieldsManage]),
         new(UsersView, "Verwaltung", "Benutzer ansehen", "Benutzer, Rollen und deren Rechte anzeigen.", false, []),
         new(UsersManage, "Verwaltung", "Benutzer verwalten", "Benutzer und Rollen anlegen, ändern, löschen und Rechte vergeben.", false, [UsersView]),
         new(AuditView, "Verwaltung", "Protokoll ansehen", "Anmeldungen und Änderungen im Protokoll ansehen.", false, []),

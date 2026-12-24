@@ -1,0 +1,10 @@
+@model Bastion.Server.Updates.AgentStage
+@using Bastion.Server.Updates
+<label class="field">Neue Agent-Version installieren
+    <select class="select" name="days" data-asg-stage>@foreach (var (days, label) in AgentStage.Choices) { <option value="@days" selected="@(days == Model.Days)">@label</option> }</select></label>
+<p class="muted fine">Gezählt ab der Freigabe der Version unter Einstellungen, „Agent-Version“.</p>
+<div class="form-row" data-asg-window>
+    <label class="field">Nur zwischen <input type="time" name="from" value="@Model.From" /></label>
+    <label class="field">und <input type="time" name="to" value="@Model.To" /></label>
+</div>
+<p class="muted fine" data-asg-window>Beide Felder leer heißt: zu jeder Uhrzeit. Es gilt die Zeitzone für Zeitpläne des Geräts.</p>

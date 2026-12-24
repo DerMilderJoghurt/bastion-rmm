@@ -321,6 +321,15 @@ func (t *linuxTray) show() {
 	}
 }
 
+// jump ist show mit einem gewählten Bereich.
+func (t *linuxTray) jump(section string) {
+	if t.offered() {
+		t.panel.post(func() { t.panel.jump(section) })
+		return
+	}
+	t.show()
+}
+
 func (t *linuxTray) copy(text string) {
 	if t.clip != nil {
 		t.clip.run(func() { t.clip.copyText(text) })
@@ -501,7 +510,7 @@ func (m menuMethods) GetProperty(id int32, name string) (dbus.Variant, *dbus.Err
 
 func (m menuMethods) Event(id int32, event string, data dbus.Variant, timestamp uint32) *dbus.Error {
 	if event == "clicked" {
-		go menuClick(int(id), m.t.watcher, m.t.show, m.t.copy)
+		go menuClick(int(id), m.t.watcher, m.t.jump, m.t.copy)
 	}
 	return nil
 }

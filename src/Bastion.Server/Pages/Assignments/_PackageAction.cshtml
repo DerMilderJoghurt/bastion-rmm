@@ -1,0 +1,12 @@
+@model Bastion.Server.Assignments.PackageAction.Form
+@if (Model.All.Count == 0)
+{
+    <p class="muted">Es ist noch keine Paketquelle angelegt. Das geht unter Einstellungen, „Paketquellen“.</p>
+}
+<div class="bl-choice">
+    @foreach (var source in Model.All)
+    {
+        <label><input type="checkbox" name="source" value="@source.Id" checked="@(source.Rules is null || Model.Chosen.Contains(source.Id))" disabled="@(source.Rules is null)" />
+            <span><strong>@source.Name</strong><small>@(source.Rules is null ? "Gilt schon für alle Geräte" : source.Enabled ? source.Address : "Ausgeschaltet")</small></span></label>
+    }
+</div>

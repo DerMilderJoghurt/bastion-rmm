@@ -33,6 +33,7 @@ public sealed class AgentHub(
     Vulnerabilities.VulnScans vulnScans,
     Chat.ChatService chats,
     Notices.NoticeService notices,
+    CustomFields.FieldScripts fieldScripts,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
 {
     private const int MaxText = 255;
@@ -118,9 +119,11 @@ public sealed class AgentHub(
 
         await Part("Grunddaten", async () =>
         {
-            var before = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => new { a.Hostname, a.AgentVersion, a.SiteId }).FirstOrDefaultAsync();
+            var before = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => new { a.Hostname, a.SystemHostname, a.AgentVersion, a.SiteId }).FirstOrDefaultAsync();
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s
-                .SetProperty(a => a.Hostname, Clip(inventory.Hostname))
+                // Ein eigener Name bleibt stehen, dann merkt sich Bastion den Computernamen daneben.
+                .SetProperty(a => a.Hostname, a => a.SystemHostname == null ? Clip(inventory.Hostname) : a.Hostname)
+                .SetProperty(a => a.SystemHostname, a => a.SystemHostname == null ? null : Clip(inventory.Hostname))
                 .SetProperty(a => a.OsPlatform, Clip(inventory.OsPlatform, 32))
                 .SetProperty(a => a.OsDescription, Clip(inventory.OsDescription))
                 .SetProperty(a => a.OsVersion, Clip(inventory.OsVersion, 64))
@@ -132,11 +135,11 @@ public sealed class AgentHub(
                 .SetProperty(a => a.LastSeenUtc, now));
             if (before is not null)
             {
-                var target = AuditTarget.Device(id, Clip(inventory.Hostname), before.SiteId);
+                var target = AuditTarget.Device(id, before.SystemHostname is null ? Clip(inventory.Hostname) : before.Hostname, before.SiteId);
                 if (before.AgentVersion.Length > 0 && before.AgentVersion != Clip(inventory.AgentVersion, 64))
                     await audit.WriteAsAsync(null, AuditLog.AgentActor, "agent.updated", target, $"{before.AgentVersion} → {Clip(inventory.AgentVersion, 64)}");
-                if (before.Hostname.Length > 0 && before.Hostname != Clip(inventory.Hostname))
-                    await audit.WriteAsAsync(null, AuditLog.AgentActor, "device.rename", target, $"vorher {before.Hostname}");
+                if ((before.SystemHostname ?? before.Hostname) is { Length: > 0 } old && old != Clip(inventory.Hostname))
+                    await audit.WriteAsAsync(null, AuditLog.AgentActor, "device.rename", target, before.SystemHostname is null ? $"vorher {old}" : $"Computername {old} → {Clip(inventory.Hostname)}, eigener Name bleibt");
             }
         });
 
@@ -224,6 +227,11 @@ public sealed class AgentHub(
             });
 
         if (inventory.BitLocker is { } volumes) await Part("BitLocker", () => bitLocker.SaveAsync(db, id, volumes, now));
+        await Part("BitLocker-Hinweis", () =>
+        {
+            var issue = BitLockerIssue.Write(inventory.BitLockerIssue, now);
+            return db.Agents.Where(a => a.Id == id && (issue != null || a.BitLockerIssueJson != null)).ExecuteUpdateAsync(s => s.SetProperty(a => a.BitLockerIssueJson, issue));
+        });
 
         if (inventory.Hardware is { } hardware) await Part("Hardware", async () =>
         {
@@ -297,10 +305,13 @@ public sealed class AgentHub(
         if (publicIp.Enabled && AgentFeatures.Supports(inventory.AgentVersion, AgentFeatures.PublicIpMinVersion)
             && DeviceOverview.PublicIpOf(Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString()) is null)
             await Clients.Caller.FindPublicIp();
+        if (offer is null) await Part("Skripte eigener Felder", () => fieldScripts.RunAsync(db, id, Context.ConnectionAborted));
     }
 
+    public Task ReportFieldScripts(Guid run, IReadOnlyList<FieldScriptResultDto> results) => fieldScripts.ReportAsync(AgentId, run, results, Context.ConnectionAborted);
+
     private Task<SystemFacts?> FactsAsync(Guid id)
-        => db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => new SystemFacts(a.OsPlatform, a.OsDescription, a.OsVersion, a.OsDisplayVersion, a.OsBuild, a.Hostname, a.Domain, a.CpuCores)).FirstOrDefaultAsync();
+        => db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => new SystemFacts(a.OsPlatform, a.OsDescription, a.OsVersion, a.OsDisplayVersion, a.OsBuild, a.SystemHostname ?? a.Hostname, a.Domain, a.CpuCores)).FirstOrDefaultAsync();
 
     private async Task<bool> ShowsRemoteAsync(Guid id)
         => await db.Agents.AsNoTracking().Include(a => a.Site!.Customer).FirstOrDefaultAsync(a => a.Id == id) is { } agent && AgentFeatures.HasRemoteDesktop(agent)

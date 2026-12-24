@@ -14,7 +14,7 @@ public sealed record ScanPlan : IScopedRule<ScanPlan>
 
     /// <summary>Abstand in Stunden, 0 = nie von selbst.</summary>
     public int Hours { get; init; } = DefaultHours;
-    /// <summary>Zeitfenster in vollen Stunden nach der Uhr des Geräts. Beide gleich = jederzeit.</summary>
+    /// <summary>Zeitfenster in vollen Stunden, nach der Zeitzone für Zeitpläne (ab 0.70.2, vorher nach der Uhr des Geräts). Beide gleich = jederzeit.</summary>
     public int From { get; init; }
     public int To { get; init; }
 
@@ -63,13 +63,8 @@ public sealed record ScanPlan : IScopedRule<ScanPlan>
         var local = TimeZoneInfo.ConvertTime(after, zone).DateTime;
         var at = local.Date.AddHours(hour);
         if (at <= local) at = at.AddDays(1);
-        // In der übersprungenen Stunde der Zeitumstellung gibt es die Uhrzeit nicht.
-        if (zone.IsInvalidTime(at)) at = at.AddHours(1);
-        return new DateTimeOffset(at, zone.GetUtcOffset(at)).ToUniversalTime();
+        return ScheduleZones.ToUtc(at, zone);
     }
-
-    /// <param name="id">Wie der Agent sie meldet, z. B. „Europe/Berlin (UTC+01:00)“.</param>
-    public static TimeZoneInfo ZoneOf(string? id) => id?.Split(" (UTC")[0] is { Length: > 0 } name && TimeZoneInfo.TryFindSystemTimeZoneById(name, out var zone) ? zone : TimeZoneInfo.Local;
 }
 
 public sealed class ScanPlans() : ScopedRules<ScanPlan>("vuln.plan");

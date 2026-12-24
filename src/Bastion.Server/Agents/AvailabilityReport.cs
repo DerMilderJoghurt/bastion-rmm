@@ -2,12 +2,12 @@ namespace Bastion.Server.Agents;
 
 /// <summary>
 /// Rechnet aus den Verbindungszeiträumen eines Geräts die Anzeige für die Verfügbarkeit:
-/// Tagesbalken (30 Tage), Zeitleiste (24 Stunden), Gesamtwert und letzte Ausfälle.
+/// Tagesbalken, Zeitleiste der letzten Stunden, Gesamtwert und letzte Ausfälle.
 /// Zeit vor der Registrierung zählt nicht mit.
 /// </summary>
 public sealed class AvailabilityReport
 {
-    public const int Days = 30;
+    public const int DefaultDays = 30, DefaultHours = 24;
     public static readonly TimeSpan MinOutage = TimeSpan.FromMinutes(5);
 
     /// <summary>
@@ -29,7 +29,7 @@ public sealed class AvailabilityReport
     public sealed record Outage(DateTimeOffset Start, DateTimeOffset? End, TimeSpan Duration);
 
     public IReadOnlyList<Day> DayBars { get; private init; } = [];
-    public IReadOnlyList<Segment> Last24h { get; private init; } = [];
+    public IReadOnlyList<Segment> Recent { get; private init; } = [];
     public IReadOnlyList<Outage> Outages { get; private init; } = [];
     public double? Percent { get; private init; }
     public DateTimeOffset WindowStart { get; private init; }
@@ -37,7 +37,7 @@ public sealed class AvailabilityReport
 
     public static AvailabilityReport Build(
         IEnumerable<(DateTimeOffset Start, DateTimeOffset? End)> intervals,
-        DateTimeOffset createdUtc, DateTimeOffset now, TimeZoneInfo zone)
+        DateTimeOffset createdUtc, DateTimeOffset now, TimeZoneInfo zone, int dayCount = DefaultDays, int hours = DefaultHours)
     {
         // Zeiträume sortieren, offene bis jetzt laufen lassen, überlappende und fast lückenlose zusammenfassen.
         var merged = new List<(DateTimeOffset S, DateTimeOffset E)>();
@@ -67,14 +67,14 @@ public sealed class AvailabilityReport
             var local = d.ToDateTime(TimeOnly.MinValue);
             return new DateTimeOffset(local, zone.GetUtcOffset(local));
         }
-        var windowStart = LocalMidnight(today.AddDays(-(Days - 1)));
+        var windowStart = LocalMidnight(today.AddDays(-(dayCount - 1)));
 
         // ---- Gesamtwert über das Fenster ----
         var known = Max(windowStart, createdUtc);
         double? percent = now > known ? Math.Round(100 * OnlineIn(known, now) / (now - known), 1) : null;
 
-        // ---- Zeitleiste der letzten 24 Stunden ----
-        var segments = Timeline(merged, createdUtc, now - TimeSpan.FromHours(24), now, now);
+        // ---- Zeitleiste ----
+        var segments = Timeline(merged, createdUtc, now - TimeSpan.FromHours(hours), now, now);
 
         // ---- Ausfälle: Lücken zwischen den Zeiträumen ----
         var outages = new List<Outage>();
@@ -89,9 +89,9 @@ public sealed class AvailabilityReport
         if (now > gapStart && now - gapStart >= MinOutage)
             outages.Add(new Outage(gapStart, null, now - gapStart)); // dauert an
 
-        // ---- 30 Tagesbalken nach Ortszeit, je mit Zeitleiste und Ausfällen ----
-        var days = new List<Day>(Days);
-        for (var i = Days - 1; i >= 0; i--)
+        // ---- Tagesbalken nach Ortszeit, je mit Zeitleiste und Ausfällen ----
+        var days = new List<Day>(dayCount);
+        for (var i = dayCount - 1; i >= 0; i--)
         {
             var date = today.AddDays(-i);
             var dayStart = LocalMidnight(date);
@@ -110,7 +110,7 @@ public sealed class AvailabilityReport
         return new AvailabilityReport
         {
             DayBars = days,
-            Last24h = segments,
+            Recent = segments,
             Outages = outages.OrderByDescending(o => o.Start).Take(10).ToList(),
             Percent = percent,
             WindowStart = windowStart,

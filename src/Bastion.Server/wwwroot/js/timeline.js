@@ -3,16 +3,17 @@
 // host enthält .timeline, .avail-axis und [data-tl-tools]. Zeiten in Millisekunden, segments = [{ from, to, cls, tip }].
 (() => {
     'use strict';
-    const Minute = 60000, MinSpan = 10 * Minute, Steps = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360];
+    const Minute = 60000, Day = 1440 * Minute, MinSpan = 10 * Minute, Steps = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 7200];
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
     window.bastionTimeline = (host, { zone, whole }) => {
         const bar = host.querySelector('.timeline'), axis = host.querySelector('.avail-axis'), tools = host.querySelector('[data-tl-tools]');
         const track = el('div', 'tl-track'), mark = el('div', 'tl-mark'), range = el('span', 'tl-range');
-        let clock;
-        try { clock = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: zone }); }
-        catch { clock = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); }
+        const format = options => { try { return new Intl.DateTimeFormat('de-DE', { ...options, timeZone: zone }); } catch { return new Intl.DateTimeFormat('de-DE', options); } };
+        const clock = format({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }), date = format({ day: '2-digit', month: '2-digit' });
         const time = t => clock.format(t);
+        /** Reicht die Leiste über mehr als einen Tag, gehört das Datum dazu. */
+        const long = () => to - from > Day + 2 * 60 * Minute, moment = t => long() ? `${date.format(t)} ${time(t)}` : time(t);
         let from = 0, to = 1, a = 0, b = 1;
         const plain = [...axis.children];
         const zoomed = () => b - a < to - from - 1;
@@ -47,13 +48,13 @@
             track.style.left = `${-(a - from) / span * 100}%`;
             host.classList.toggle('zoomed', on);
             out.disabled = all.disabled = !on; into.disabled = span <= MinSpan + 1;
-            range.textContent = on ? `${time(a)} bis ${time(b)}` : '';
+            range.textContent = on ? `${moment(a)} bis ${moment(b)}` : '';
             if (!on) { axis.replaceChildren(...plain); return; }
-            const step = Steps.find(s => span / Minute / s <= 7) || 360, first = Math.ceil(a / Minute) * Minute, ticks = [];
-            for (let t = first; t <= b; t += Minute) {
-                const [h, m] = time(t).split(':').map(Number);
-                if ((h * 60 + m) % step) continue;
-                const left = (t - a) / span * 100, tick = el('span', 'tl-tick', time(t));
+            const step = Steps.find(s => span / Minute / s <= 7) || 7200, every = Math.min(step, 15) * Minute, ticks = [];
+            for (let t = Math.ceil(a / every) * every, days = 0; t <= b; t += every) {
+                const [h, m] = time(t).split(':').map(Number), at = h * 60 + m;
+                if (step < 1440 ? at % step : at || days++ % (step / 1440)) continue;
+                const left = (t - a) / span * 100, tick = el('span', 'tl-tick', long() && !at ? date.format(t) : time(t));
                 tick.style.left = `${left}%`;
                 // Am Rand bliebe die Uhrzeit sonst nicht ganz im Bild.
                 if (left > 2.5 && left < 97.5) ticks.push(tick);
@@ -61,15 +62,11 @@
             axis.replaceChildren(...ticks);
         }
         const at = x => { const r = bar.getBoundingClientRect(); return a + Math.min(1, Math.max(0, (x - r.left) / r.width)) * (b - a); };
-        host.addEventListener('wheel', e => {
-            if (!e.target.closest('.timeline, .avail-axis') || e.ctrlKey) return;
-            // Die Seite scrollt weiter, wenn es hier nichts mehr zu zoomen oder zu verschieben gibt.
+        for (const part of [bar, axis]) window.bastionWheel(part, (e, unit) => {
             const sideways = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY), by = e.deltaY || e.deltaX;
-            const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
-            const done = sideways ? zoomed() && view(a + (e.deltaX || by) * unit / bar.clientWidth * (b - a), b + (e.deltaX || by) * unit / bar.clientWidth * (b - a))
-                : zoom(Math.exp(Math.max(-1, Math.min(1, by * unit * .003))), at(e.clientX));
-            if (done) e.preventDefault();
-        }, { passive: false });
+            if (!sideways) zoom(Math.exp(Math.max(-1, Math.min(1, by * unit * .003))), at(e.clientX));
+            else if (zoomed()) view(a + (e.deltaX || by) * unit / bar.clientWidth * (b - a), b + (e.deltaX || by) * unit / bar.clientWidth * (b - a));
+        });
         host.addEventListener('pointerdown', e => {
             if (e.button || !zoomed() || !e.target.closest('.timeline, .avail-axis')) return;
             const x = e.clientX, from0 = a, span = b - a, width = bar.clientWidth;

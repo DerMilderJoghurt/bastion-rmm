@@ -1,9 +1,11 @@
-// Lokale Gruppen (ab 0.70.1): Übersicht unter „Infrastruktur“, Karte am Gerät, Regeln je Ebene mit Vorschau vor dem Angleichen.
+// Lokale Gruppen (ab 0.70.1): Übersicht unter „Inventar“ mit einer Zeile je Gruppe, Ansicht „Gruppen“ am Gerät (ab 0.70.2), Regeln je Ebene mit
+// Vorschau vor dem Angleichen.
 (() => {
     'use strict';
     const root = document.querySelector('[data-local-groups]');
     if (!root) return;
     const device = root.dataset.localGroups, body = root.querySelector('[data-lg-body]');
+    const $ = s => root.querySelector(s);
     const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k != null && k !== false)); return e; };
     const button = (text, cls, click) => { const b = el('button', 'button ' + cls, text); b.type = 'button'; b.addEventListener('click', e => { e.stopPropagation(); click(b); }); return b; };
     const option = (value, text) => new Option(text, value);
@@ -28,11 +30,12 @@
     function table(key, heads, items, row, empty) {
         const t = el('table', 'devices live-table'), rows = el('tbody'), wrap = el('div', 'table-scroll', t);
         t.dataset.cols = key;
-        t.append(el('thead', null, el('tr', null, ...heads.map(h => { const th = el('th', null, h); if (!h) th.dataset.filter = 'off'; return th; }))), rows);
+        t.append(el('thead', null, el('tr', null, ...heads.map((h, i) => { const th = el('th', h ? null : i ? 'live-actions' : 'inf-caret', h); if (!h) th.dataset.filter = 'off'; return th; }))), rows);
         const box = el('div', null, wrap), foot = window.bastionPaging.footerAfter(wrap, key, () => render());
-        const cf = window.bastionFilter.attach(t, { items: () => items, row, change: () => { foot.reset(); render(); } });
+        // Eine Zeile zum Aufklappen bringt ihre Einzelheiten als zweite Zeile mit.
+        const cf = window.bastionFilter.attach(t, { items: () => items, row: i => [row(i)].flat()[0], change: () => { foot.reset(); render(); } });
         function render() {
-            const shown = foot.slice(cf.apply(items)).map(row);
+            const shown = foot.slice(cf.apply(items)).flatMap(row);
             if (!shown.length) { const td = el('td', 'muted', items.length ? 'Nichts passt zum Filter.' : empty); td.colSpan = heads.length; shown.push(el('tr', null, td)); }
             rows.replaceChildren(...shown);
         }
@@ -50,53 +53,130 @@
         return { d, content, cancel, ok };
     }
     const member = m => el('span', 'badge ' + (Marks[m.verdict] || 'outline'), m.text);
+    const svg = d => { const x = el('span'); x.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" /></svg>`; return x.firstChild; };
+    /** Zeile mit Pfeil vorn und Einzelheiten darunter. fill(td) füllt sie beim ersten Aufklappen. */
+    function fold(key, title, open, cells, fill) {
+        const caret = el('button', 'icon-button small', svg('M9 6l6 6-6 6')), tr = el('tr', 'inf-group', el('td', 'inf-caret', caret), ...cells), td = el('td'), more = el('tr', 'inf-more', td);
+        caret.type = 'button'; caret.dataset.rowToggle = ''; caret.setAttribute('aria-label', title);
+        td.colSpan = cells.length + 1;
+        const show = on => { more.hidden = !on; tr.classList.toggle('open', on); caret.setAttribute('aria-expanded', String(on)); on ? open.add(key) : open.delete(key); if (on && !td.childNodes.length) fill(td); };
+        caret.addEventListener('click', e => { e.stopPropagation(); show(more.hidden); });
+        show(open.has(key));
+        return [tr, more];
+    }
+    const cell = (value, ...kids) => { const td = el('td', null, ...kids); td.dataset.filter = value; return td; };
+    const count = n => el('span', 'count-badge inf-count', n.toLocaleString('de-DE'));
+    const drifted = n => n ? el('span', 'badge warn', many(n, 'Abweichung', 'Abweichungen')) : el('span', 'muted', '–');
+    const memberList = g => g.members.length ? el('ul', 'lg-members', ...g.members.map(m => el('li', null, el('span', 'lg-name', m.name,
+        el('small', 'muted', [Sources[m.source], m.kind === 'group' && 'Gruppe', !m.enabled && 'abgeschaltet', m.why, m.error].filter(Boolean).join(' · '))), m.text && member(m)))) : el('p', 'muted fine', 'Niemand steht in dieser Gruppe.');
 
     // ---- Stand ----
-    const stateText = d => d.old || (d.state === 'dc' ? 'Domänencontroller, ausgenommen' : d.state === 'failed' ? d.message || 'Nicht lesbar' : !d.at ? d.online ? 'Wird gleich gelesen' : 'Noch nicht gelesen, offline' : null);
+    const stateText = d => d.old || (d.state === 'dc' ? 'Domänencontroller haben keine lokalen Gruppen.' : d.state === 'failed' ? d.message || 'Nicht lesbar' : !d.at ? d.online ? 'Wird gleich gelesen' : 'Noch nicht gelesen, offline' : null);
     // Vor der ersten Prüfung mit einer neuen Regel weiß Bastion nicht, ob alles passt.
     const waitText = d => d.waits ? d.online ? 'Wird gleich geprüft' : 'Regel noch nicht geprüft, offline' : null;
-    function drift(d) {
-        const text = stateText(d) || waitText(d);
-        if (text) return [el('span', 'muted', text)];
-        if (!d.on) return [el('span', 'muted', 'Keine Regel')];
-        if (!d.drift.length) return [el('span', 'badge ok', 'Alles wie festgelegt')];
-        return d.drift.map(x => el('div', 'lg-drift', el('span', 'badge warn', x.text), ` ${x.group}: ${x.name}`, x.error && el('div', 'muted fine', x.error)));
+    const wanted = (open, g) => (!open.empty || g.members.length > 0) && (!open.drift || g.drift > 0);
+
+    /**
+     * Alle Gruppen eines Geräts, für seinen Reiter und das Fenster hinter „Anzeigen“. Gibt beide Teile getrennt zurück, damit der Kopf am Gerät in der
+     * Kopfzeile der Karte stehen kann.
+     */
+    function groupView(id, changed) {
+        const open = new Set(), show = { empty: false, drift: false }, info = el('p', 'muted fine lg-info'), holder = el('div'), views = el('span', 'lg-toggles');
+        let d = null, list = null, timer = 0, gone = false;
+        const toggle = (text, key) => { const i = el('input'); i.type = 'checkbox'; i.checked = show[key]; i.addEventListener('change', () => { show[key] = i.checked; draw(); }); return el('label', 'check', i, text); };
+        const onlyDrift = toggle('Nur Abweichungen', 'drift');
+        views.append(toggle('Leere ausblenden', 'empty'), onlyDrift);
+        const check = button('Jetzt prüfen', 'secondary small', async b => { b.disabled = true; try { const r = await call('Check', { device: id }, true); window.bastionToast(r.message, r.ok ? 'ok' : 'warn'); } catch (e) { failed(e); } load(); });
+        const rule = button('Regel …', 'secondary small', () => rules('device:' + id, d.name));
+        function draw() {
+            const text = stateText(d), windows = d.platform === 'windows', from = d.from[0].toUpperCase() + d.from.slice(1);
+            info.replaceChildren(text ? '' : [windows ? d.on ? `Regel: ${d.mode}, ${from}.` : `Keine Regel (${d.from}), Bastion ändert hier nichts.` : 'Festlegen lassen sich die Gruppen nur unter Windows.', waitText(d) ? waitText(d) + '.' : `${d.on ? 'Geprüft' : 'Gelesen'}: ${stamp(d.at)}`].join(' '));
+            check.textContent = d.aligns ? 'Jetzt angleichen' : 'Jetzt prüfen';
+            check.disabled = !d.online || !!d.old; rule.hidden = !windows || d.state === 'dc'; onlyDrift.hidden = !d.on; views.hidden = !!text && !d.groups.length;
+            if (text && !d.groups.length) { list = null; holder.replaceChildren(el('p', 'muted lg-pad', text)); return; }
+            const items = d.groups.filter(g => wanted({ empty: show.empty, drift: show.drift && d.on }, g));
+            // Beim Nachladen bleibt die Tabelle stehen, samt Filter und Blättern.
+            if (list) list.set(items);
+            else holder.replaceChildren((list = table('local-groups-device', ['', 'Gruppe', 'Beschreibung', 'Mitglieder', 'Abweichungen'], items, g => fold(g.sid, `Mitglieder von ${g.title}`, open, [
+                cell(g.title, el('span', 'inf-title', g.title), g.check && el('span', 'badge outline lg-ruled', 'mit Regel')), cell(g.comment || '', el('span', g.comment ? 'lg-comment' : 'muted', g.comment || '–')),
+                cell(String(g.members.filter(m => m.source).length), count(g.members.filter(m => m.source).length)), cell(g.drift ? 'Ja' : 'Nein', drifted(g.drift)),
+            ], td => td.append(memberList(g))), 'Keine Gruppen.')).box);
+        }
+        async function load() {
+            clearTimeout(timer);
+            try { d = await call('Data', { device: id }); } catch (e) { if (!d) holder.replaceChildren(el('p', 'muted lg-pad', e.message)); return; }
+            if (gone) return;
+            draw(); changed?.(d);
+            // Nach einer neuen Regel fragt Bastion die Geräte gleich, das dauert ein paar Sekunden.
+            if (d.online && !d.old && (!d.at || d.waits)) timer = setTimeout(load, 5000);
+        }
+        return { load, info, holder, views, actions: [check, rule], stop() { gone = true; clearTimeout(timer); } };
     }
-    const names = (d, sid) => (d.groups.find(g => g.sid === sid)?.members || []).filter(m => m.source).map(m => m.name);
-    function overview(data) {
-        root.dataset.global = data.global ? '1' : '';
-        const short = list => list.length ? list.slice(0, 4).join(', ') + (list.length > 4 ? ` und ${list.length - 4} weitere` : '') : '–';
-        return table('local-groups', ['Gerät', 'Kunde', 'Regel', 'Abweichungen', 'Administratoren', 'Geprüft'], data.devices, d => {
-            const a = el('a', null, d.name); a.href = `/devices/${encodeURIComponent(d.id)}?tab=users`; a.dataset.rowLink = '';
-            const cell = (value, ...kids) => { const td = el('td', null, ...kids); td.dataset.filter = value; return td; };
-            const host = cell(d.name, a); host.className = 'host';
-            const admins = names(d, Admins), admin = cell(short(admins), short(admins)); admin.title = admins.join('\n'); admin.classList.add('lg-names');
-            return el('tr', null, host, cell(d.customer || 'Nicht zugeordnet', d.customer || 'Nicht zugeordnet', d.site && el('span', 'inf-below', d.site)), cell(d.mode, d.mode, el('span', 'inf-below', d.from)),
-                cell(stateText(d) || waitText(d) || (!d.on ? 'Keine Regel' : d.drift.length ? 'Weicht ab' : 'Alles wie festgelegt'), ...drift(d)), admin, el('td', 'nowrap', stamp(d.at)));
-        }, 'Noch kein Windows-Gerät.').box;
+
+    /** Fenster hinter „Anzeigen“. */
+    function openDevice(id, name) {
+        const { d, content, cancel, ok } = dialog(`Lokale Gruppen: ${name}`, 'wide lg-dialog lg-view'), view = groupView(id);
+        ok.remove(); cancel.textContent = 'Schließen';
+        content.append(el('div', 'lg-head', view.info, el('div', 'lg-actions', ...view.actions)), view.views, view.holder);
+        onRule = view.load;
+        d.addEventListener('close', () => { view.stop(); onRule = load; load(); });
+        view.load();
     }
-    function card(d) {
-        const head = el('div', 'lg-head', el('div', null, el('h2', 'block-title', 'Lokale Gruppen'), el('p', 'muted fine', d.on ? `${d.mode}, ${d.from}. ${waitText(d) || `Geprüft: ${stamp(d.at)}`}` : `Keine Regel, Bastion ändert hier nichts. Gelesen: ${stamp(d.at)}`)),
-            el('div', 'lg-actions', button(d.aligns ? 'Jetzt angleichen' : 'Jetzt prüfen', 'secondary small', async b => { b.disabled = true; try { const r = await call('Check', { device }, true); window.bastionToast(r.message, r.ok ? 'ok' : 'warn'); } catch (e) { failed(e); } load(); }), button('Regel …', 'secondary small', () => rules('device:' + device, d.name))));
-        if (!d.online || d.old) head.querySelector('button').disabled = true;
-        const text = stateText(d), groups = el('div', 'lg-groups');
-        for (const g of text ? [] : d.groups) groups.append(el('div', 'lg-group', el('h3', null, g.title, !g.check && d.on && el('span', 'muted fine', ' wird nicht geprüft')), el('ul', null, ...g.members.map(m => {
-            const li = el('li', null, el('span', 'lg-name', m.name, el('small', 'muted', [Sources[m.source], m.kind === 'group' && 'Gruppe', !m.enabled && 'abgeschaltet', m.why, m.error].filter(Boolean).join(' · '))), m.text && member(m));
-            return li;
-        }))));
-        return el('div', null, head, text && el('p', 'muted', text), groups);
+
+    // ---- Übersicht im Inventar ----
+    const Systems = { windows: 'Windows', linux: 'Linux', macos: 'Mac' };
+    const open = new Set(), shown = { empty: true, drift: false };
+    let data = null, list = null, timer = 0, onRule = () => load();
+    function overview() {
+        const parts = [`${many(data.devices, 'Gerät', 'Geräte')}`], note = (names, one, more) => { if (names.length) { const s = el('span', 'lg-note', many(names.length, one, more)); s.title = names.slice(0, 30).join('\n') + (names.length > 30 ? `\nund ${names.length - 30} weitere` : ''); parts.push(s); } };
+        note(data.waits, 'noch nicht geprüft', 'noch nicht geprüft'); note(data.old, 'mit zu altem Agent', 'mit zu altem Agent'); note(data.failed, 'nicht lesbar', 'nicht lesbar'); note(data.dc, 'Domänencontroller ohne lokale Gruppen', 'Domänencontroller ohne lokale Gruppen');
+        $('[data-lg-info]').replaceChildren(...parts.flatMap((p, i) => i ? [' · ', p] : [p]));
+        const items = data.groups.filter(g => (!shown.empty || g.members > 0) && (!shown.drift || g.drift > 0));
+        if (list) { list.set(items); return; }
+        list = table('local-groups', ['', 'Gruppe', 'System', 'Geräte', 'Mitglieder', 'Abweichungen'], items, g => fold(g.key, `Geräte mit ${g.title}`, open, [
+            cell(g.title, el('span', 'inf-title', g.title), g.comment && el('span', 'inf-below', g.comment)), cell(Systems[g.platform], Systems[g.platform]), cell(String(g.devices), count(g.devices)), cell(String(g.members), count(g.members)), cell(g.drift ? 'Ja' : 'Nein', drifted(g.drift)),
+        ], td => devices(g, td)), 'Noch keine Gruppen gelesen.');
+        body.replaceChildren(list.box);
     }
-    let timer = 0;
+    async function devices(g, td) {
+        td.replaceChildren(el('p', 'muted fine', 'Lädt …'));
+        let rows;
+        try { rows = await call('Members', { key: g.key }); } catch (e) { td.replaceChildren(el('p', 'muted fine', e.message)); return; }
+        if (shown.empty) rows = rows.filter(r => r.group.members.length);
+        if (shown.drift) rows = rows.filter(r => r.group.drift);
+        const unfolded = new Set(rows.length === 1 ? [rows[0].id] : []);
+        td.replaceChildren(el('div', 'inf-detail', table('local-groups-devices', ['', 'Gerät', 'Kunde', 'Mitglieder', 'Abweichungen', 'Geprüft', ''], rows, r => {
+            const url = `/devices/${encodeURIComponent(r.id)}?tab=users&view=groups`, a = el('a', 'plain', r.name), tab = el('a', 'icon-button small', svg('M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5'));
+            a.href = tab.href = url; tab.target = '_blank'; tab.rel = 'noopener'; tab.dataset.tip = 'In neuem Tab öffnen'; tab.setAttribute('aria-label', `${r.name} in neuem Tab öffnen`);
+            const n = r.group.members.filter(m => m.source).length;
+            return fold(r.id, `Mitglieder auf ${r.name}`, unfolded, [cell(r.name, a), cell(r.customer || 'Nicht zugeordnet', r.customer || 'Nicht zugeordnet', r.site && el('span', 'inf-below', r.site)), cell(String(n), count(n)),
+                cell(r.group.drift ? 'Ja' : 'Nein', r.waits && r.group.check ? el('span', 'muted', 'Noch nicht geprüft') : drifted(r.group.drift), r.group.check && el('span', 'inf-below', r.mode)), el('td', 'nowrap', stamp(r.at)),
+                el('td', 'inf-act lg-act', button('Anzeigen', 'small secondary', () => openDevice(r.id, r.name)), tab)], cell => cell.append(memberList(r.group)));
+        }, 'Kein Gerät.').box));
+    }
+
+    // ---- Am Gerät ----
+    const view = device ? groupView(device, d => {
+        const n = d.groups.length, dc = d.state === 'dc';
+        document.querySelectorAll('[data-ug-count="groups"]').forEach(b => { b.textContent = n ? `Gruppen ${n}` : 'Gruppen'; if (d.drift) b.append(el('span', 'ug-dot')); b.title = d.drift ? many(d.drift, 'Abweichung von der Regel', 'Abweichungen von der Regel') : ''; });
+        // Ein Domänencontroller hat keine lokalen Gruppen, dann gibt es nichts umzuschalten.
+        document.querySelectorAll('[data-ug-switch]').forEach(s => { s.hidden = dc; });
+        if (dc && document.querySelector('[data-ug-view="users"]')) window.bastionUserView?.('users');
+    }) : null;
+    if (view) {
+        $('[data-lg-head]').append(view.views, ...view.actions);
+        body.replaceChildren(view.info, view.holder);
+    }
     async function load() {
+        if (view) return view.load();
         clearTimeout(timer);
         try {
-            const data = await call('Data', { device });
-            root.hidden = false;
-            body.replaceChildren(device ? card(data.devices[0]) : overview(data));
-            // Nach einer neuen Regel fragt Bastion die Geräte gleich, das dauert ein paar Sekunden.
-            if (data.devices.some(d => d.online && !d.old && (!d.at || d.waits))) timer = setTimeout(load, 5000);
-        } catch (e) { body.replaceChildren(el('p', 'muted lg-pad', e.message)); root.hidden = false; }
+            data = await call('Groups');
+            overview();
+            if (data.soon) timer = setTimeout(load, 5000);
+        } catch (e) { if (!data) body.replaceChildren(el('p', 'muted lg-pad', e.message)); }
     }
+    root.querySelectorAll('[data-lg-show]').forEach(i => { i.checked = shown[i.dataset.lgShow]; i.addEventListener('change', () => { shown[i.dataset.lgShow] = i.checked; open.clear(); overview(); }); });
 
     // ---- Regeln ----
     async function rules(wanted = '', name = '') {
@@ -164,7 +244,7 @@
             const r = await call('Save', { ...at(), rule: rule && JSON.stringify(rule), seen }, true);
             if (r.preview) return preview(r.preview, () => save(r.seen));
             window.bastionToast(r.message, r.ok ? 'ok' : 'warn');
-            if (r.ok) { d.close(); load(); setTimeout(load, 4000); }
+            if (r.ok) { d.close(); onRule(); setTimeout(() => onRule(), 4000); }
         }
         ok.onclick = async () => { ok.disabled = true; try { await save(); } catch (e) { failed(e); } ok.disabled = false; };
         show();

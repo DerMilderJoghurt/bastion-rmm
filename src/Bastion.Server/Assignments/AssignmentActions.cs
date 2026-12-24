@@ -1,0 +1,243 @@
+using System.Text.Json;
+using Bastion.Server.AdminPasswords;
+using Bastion.Server.Agents;
+using Bastion.Server.Data;
+using Bastion.Server.LocalGroups;
+using Bastion.Server.Pages.Settings;
+using Bastion.Server.Remote;
+using Bastion.Server.Updates;
+using Bastion.Server.Users;
+using Bastion.Server.Vulnerabilities;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.Assignments;
+
+/// <summary>Eine Aktion aus „Dann“, so wie sie gespeichert ist.</summary>
+/// <param name="Target">Regel oder „Sonst“.</param>
+public sealed record AssignmentActionState(Guid Target, string Kind, string Json, string Summary);
+
+/// <summary>
+/// Eine Art von Aktion für „Dann“ (ab 0.70.2). Es gibt keine zweite Ablage: Aktionen lesen und schreiben genau das, was auch die Einstellungsseite
+/// zeigt. Kommen Check-Pakete, Jobs oder Patch-Richtlinien dazu, reicht eine weitere Klasse in <see cref="AssignmentActions"/>.
+/// </summary>
+public abstract class AssignmentAction(string key, string label, string hint, string type, string permission, string href)
+{
+    public string Key => key;
+    public string Label => label;
+    public string Hint => hint;
+    /// <summary>Typ der Zuweisung, zu dem die Aktion gehört. „Alle“ passt immer.</summary>
+    public string Type => type;
+    public string Permission => permission;
+    public string Href => href;
+    /// <summary>null = lässt sich nur auf der eigenen Seite ändern.</summary>
+    public virtual string? Partial => null;
+    public abstract IEnumerable<AssignmentActionState> All();
+    /// <summary>Für das Formular.</summary>
+    public virtual object? Model(string? json) => null;
+    /// <summary>Formular lesen. Bei einem Problem steht der Text für die Oberfläche in Problem.</summary>
+    public virtual (string? Json, string? Problem) Read(IFormCollection form, string? before) => (null, "Diese Aktion lässt sich hier nicht ändern.");
+    /// <summary>Kurz in Worten. null: Der Inhalt ist nicht zu gebrauchen.</summary>
+    public abstract string? Summary(string json);
+    /// <summary>Entscheidet zwischen Zuweisungen gleicher Priorität, das Kleinere gewinnt. Muss zu dem passen, was die Bereiche selbst tun.</summary>
+    public virtual int Rank(string json) => 0;
+    /// <summary>Mehrere Zuweisungen ergänzen sich hier, statt sich zu widersprechen.</summary>
+    public virtual bool Adds => false;
+    /// <param name="changes">Neuer Inhalt je Regel, null = entfernen.</param>
+    public abstract Task SaveAsync(BastionDbContext db, IReadOnlyDictionary<Guid, string?> changes, CancellationToken ct);
+}
+
+public abstract class AssignmentAction<T>(string key, string label, string hint, string type, string permission, string href) : AssignmentAction(key, label, hint, type, permission, href) where T : class
+{
+    protected abstract IEnumerable<(Guid Target, T Rule)> Rules { get; }
+    /// <summary>Womit eine neue Aktion anfängt.</summary>
+    protected abstract T Fresh { get; }
+    protected abstract string Text(T rule);
+    protected abstract T Read(IFormCollection form, T before);
+    protected virtual string? Problem(T rule) => null;
+    protected virtual object View(T rule) => rule;
+    protected abstract Task SaveAsync(BastionDbContext db, Guid target, T? rule, CancellationToken ct);
+    protected virtual T Clean(T rule) => rule;
+    protected virtual int Rank(T rule) => 0;
+
+    private string Json(T rule) => JsonSerializer.Serialize(rule, JsonSerializerOptions.Web);
+    private T? Parse(string? json)
+    {
+        try { return string.IsNullOrEmpty(json) ? null : JsonSerializer.Deserialize<T>(json, JsonSerializerOptions.Web) is { } rule ? Clean(rule) : null; }
+        catch (JsonException) { return null; }
+    }
+
+    public override IEnumerable<AssignmentActionState> All() => Rules.Select(r => new AssignmentActionState(r.Target, Key, Json(r.Rule), Text(r.Rule)));
+    public override object Model(string? json) => View(Parse(json) ?? Fresh);
+    public override int Rank(string json) => Parse(json) is { } rule ? Rank(rule) : 0;
+    public override string? Summary(string json) => Parse(json) is { } rule && Problem(rule) is null ? Text(rule) : null;
+    public override (string? Json, string? Problem) Read(IFormCollection form, string? before)
+    {
+        var rule = Read(form, Parse(before) ?? Fresh);
+        return Problem(rule) is { } problem ? (null, problem) : (Json(Clean(rule)), null);
+    }
+    public override async Task SaveAsync(BastionDbContext db, IReadOnlyDictionary<Guid, string?> changes, CancellationToken ct)
+    {
+        foreach (var (target, json) in changes) await SaveAsync(db, target, Parse(json), ct);
+    }
+
+    protected static bool On(IFormCollection form, string name) => form[name].Contains("true");
+    protected static int Number(IFormCollection form, string name, int fallback) => int.TryParse(form[name].FirstOrDefault(), out var n) ? n : fallback;
+}
+
+/// <summary>Regeln, die es auf mehreren Ebenen gibt und die ihre eigene Seite haben.</summary>
+internal sealed class ScopedAction<T>(string key, string label, string type, string permission, string href, ScopedRules<T> rules, Func<T, string> text, Func<T, int> rank, bool adds = false) : AssignmentAction(key, label, "", type, permission, href) where T : class, IScopedRule<T>, new()
+{
+    public override IEnumerable<AssignmentActionState> All() => rules.Assignments.Select(r => new AssignmentActionState(r.RuleId, Key, ScopedRules<T>.ToJson(r.Rule), text(r.Rule)));
+    public override int Rank(string json) => rank(JsonSerializer.Deserialize<T>(json, JsonSerializerOptions.Web)!);
+    public override bool Adds => adds;
+    public override string? Summary(string json)
+    {
+        try { return JsonSerializer.Deserialize<T>(json, JsonSerializerOptions.Web)?.Clean() is { } rule ? text(rule) : null; }
+        catch (JsonException) { return null; }
+    }
+    public override async Task SaveAsync(BastionDbContext db, IReadOnlyDictionary<Guid, string?> changes, CancellationToken ct)
+    {
+        foreach (var (target, json) in changes)
+            await rules.SaveAsync(db, ScopedRules<T>.Assignment, target, json is null ? null : JsonSerializer.Deserialize<T>(json, JsonSerializerOptions.Web), ct);
+    }
+}
+
+internal sealed class InterfaceAction(InterfaceSettings settings) : AssignmentAction<InterfaceRule>("interface", "Agent-Oberfläche", "Ob Benutzer das Agent-Fenster sehen und was darin steht", "interface", Permissions.SettingsManage, "/settings/agent-interface")
+{
+    public override string Partial => "/Pages/Settings/_InterfaceRule.cshtml";
+    protected override IEnumerable<(Guid, InterfaceRule)> Rules => settings.Assignments.Select(a => (a.RuleId, a.Rule));
+    protected override InterfaceRule Fresh => settings.Global with { Enabled = true };
+    protected override InterfaceRule Clean(InterfaceRule rule) => rule.Clean();
+    protected override int Rank(InterfaceRule rule) => rule.Enabled ? 1 : 0;
+    protected override object View(InterfaceRule rule) => new AgentInterfaceModel.Switches(rule);
+    protected override string Text(InterfaceRule rule) => rule.Enabled ? $"Agent-Fenster an, {rule.Sections.Count} {(rule.Sections.Count == 1 ? "Bereich" : "Bereiche")}" : "Agent-Fenster aus";
+    protected override InterfaceRule Read(IFormCollection form, InterfaceRule before) => AgentInterfaceModel.Rule(On(form, "enabled"), On(form, "servers"), On(form, "terminals"), On(form, "userUpdates"), On(form, "pinned"), form["sections"].OfType<string>().ToArray(), form["order"].OfType<string>().ToArray());
+    protected override Task SaveAsync(BastionDbContext db, Guid target, InterfaceRule? rule, CancellationToken ct) => settings.SaveAssignmentAsync(db, target, rule, ct);
+}
+
+internal sealed class RemoteAction(RemoteRules settings) : AssignmentAction<RemoteRule>("remote", "Fernwartung", "Ob der Benutzer gefragt wird und was er sieht", "remote", Permissions.SettingsManage, "/settings/remote")
+{
+    public override string Partial => "/Pages/Settings/_RemoteRule.cshtml";
+    protected override IEnumerable<(Guid, RemoteRule)> Rules => settings.Assignments.Select(a => (a.RuleId, a.Rule));
+    protected override RemoteRule Fresh => settings.Global with { Access = RemoteRule.Ask, ServerAccess = RemoteRule.Ask };
+    protected override RemoteRule Clean(RemoteRule rule) => rule.Clean();
+    protected override int Rank(RemoteRule rule) => RemoteRules.Loose(rule) ? 1 : 0;
+    protected override object View(RemoteRule rule) => new RemoteModel.Fields(rule, settings.SameAsRustDesk);
+    protected override string Text(RemoteRule rule) => rule.Summary;
+    protected override RemoteRule Read(IFormCollection form, RemoteRule before)
+        => RemoteModel.Rule(before, form["access"].FirstOrDefault(), form["serverAccess"].FirstOrDefault(), Number(form, "seconds", before.Seconds), form["timeout"].FirstOrDefault(), On(form, "nobody"), On(form, "notice"));
+    protected override Task SaveAsync(BastionDbContext db, Guid target, RemoteRule? rule, CancellationToken ct) => settings.SaveAssignmentAsync(db, target, rule, ct);
+}
+
+internal sealed class PasswordAction(PasswordRules settings, AdminPasswordService service) : AssignmentAction<PasswordRule>("passwords", "Admin-Kennwörter", "Eigenes Admin-Konto mit wechselndem Kennwort", "passwords", Permissions.SettingsManage, "/settings/admin-passwords")
+{
+    public override string Partial => "/Pages/Settings/_PasswordRule.cshtml";
+    protected override IEnumerable<(Guid, PasswordRule)> Rules => settings.Assignments;
+    protected override PasswordRule Fresh => settings.Global with { Enabled = true };
+    protected override PasswordRule Clean(PasswordRule rule) => rule.Clean();
+    protected override int Rank(PasswordRule rule) => rule.Enabled ? 1 : 0;
+    protected override string Text(PasswordRule rule) => rule.Summary;
+    protected override string? Problem(PasswordRule rule) => AdminPasswordsModel.Invalid(rule);
+    protected override PasswordRule Read(IFormCollection form, PasswordRule before) => new()
+    {
+        Enabled = On(form, "enabled"), Mode = form["mode"].FirstOrDefault() ?? PasswordRule.Own, Account = form["account"].FirstOrDefault() ?? "", OwnName = form["ownName"].FirstOrDefault() ?? "",
+        Days = Number(form, "days", before.Days), Hours = Number(form, "hours", before.Hours), Length = Number(form, "length", before.Length), AskReason = On(form, "askReason"), Hide = On(form, "hide"), OnDemand = On(form, "onDemand"),
+        OpenMinutes = Number(form, "openMinutes", before.OpenMinutes), OfflineMinutes = Number(form, "offlineMinutes", before.OfflineMinutes),
+    };
+    protected override async Task SaveAsync(BastionDbContext db, Guid target, PasswordRule? rule, CancellationToken ct)
+    {
+        if (await settings.SaveAsync(db, PasswordRules.Assignment, target, rule, ct)) service.Wake();
+    }
+}
+
+internal sealed class UpdateAction(AgentRollout rollout) : AssignmentAction<AgentStage>("agent", "Agent-Updates", "Wann die Geräte eine freigegebene Agent-Version bekommen", "agent", Permissions.AgentsRelease, "/settings/agent-version")
+{
+    public override string Partial => "/Pages/Assignments/_StageAction.cshtml";
+    protected override IEnumerable<(Guid, AgentStage)> Rules => (rollout.Settings.Stages ?? []).Where(s => s.RuleId is not null).Select(s => (s.RuleId!.Value, s with { RuleId = null }));
+    protected override AgentStage Fresh => new(Days: 1);
+    protected override string Text(AgentStage rule) => rule.Label;
+    protected override int Rank(AgentStage rule) => AgentSchedule.Rank(rule);
+    protected override string? Problem(AgentStage rule) => AgentVersionModel.ParseStage(null, rule.Days, rule.From, rule.To, out var problem) is null ? problem : null;
+    protected override AgentStage Read(IFormCollection form, AgentStage before) => Number(form, "days", 0) is var days && days == AgentStage.Manual ? new(null, days)
+        : new(null, days, form["from"].FirstOrDefault() is { Length: > 0 } from ? from : null, form["to"].FirstOrDefault() is { Length: > 0 } to ? to : null);
+    protected override Task SaveAsync(BastionDbContext db, Guid target, AgentStage? rule, CancellationToken ct)
+    {
+        List<AgentStage> stages = [.. rollout.Settings.Stages ?? []];
+        var at = stages.FindIndex(s => s.RuleId == target);
+        if (at < 0 && rule is null) return Task.CompletedTask;
+        if (rule is null) stages.RemoveAt(at);
+        else if (at < 0) stages.Add(rule with { RuleId = target });
+        else stages[at] = rule with { RuleId = target };
+        return rollout.SaveAsync(db, rollout.Settings with { Stages = stages.Count == 0 ? null : stages }, ct);
+    }
+}
+
+/// <summary>Kennungen der Paketquellen, die für die Geräte gelten.</summary>
+public sealed record PackageChoice(IReadOnlyList<string> Sources);
+
+public sealed class PackageAction(PackageRepositories packages) : AssignmentAction<PackageChoice>("packages", "Paketquellen", "Welche Paketquellen die Geräte bekommen", "packages", Permissions.AgentsRelease, "/settings/package-sources")
+{
+    public sealed record Form(IReadOnlyList<PackageRepository> All, IReadOnlyList<string> Chosen);
+    public override string Partial => "/Pages/Assignments/_PackageAction.cshtml";
+    protected override IEnumerable<(Guid, PackageChoice)> Rules => packages.All.SelectMany(r => (r.Rules ?? []).Select(rule => (rule, r.Id))).GroupBy(x => x.rule, x => x.Id).Select(g => (g.Key, new PackageChoice(g.ToList())));
+    protected override PackageChoice Fresh => new([]);
+    public override bool Adds => true;
+    protected override PackageChoice Clean(PackageChoice rule) => new((rule.Sources ?? []).Where(s => packages.Find(s) is not null).Distinct().ToList());
+    protected override object View(PackageChoice rule) => new Form(packages.All, rule.Sources);
+    protected override string Text(PackageChoice rule) => string.Join(", ", rule.Sources.Select(s => packages.Find(s)?.Name).OfType<string>());
+    protected override string? Problem(PackageChoice rule) => rule.Sources.Count == 0 ? "Bitte mindestens eine Paketquelle auswählen." : null;
+    protected override PackageChoice Read(IFormCollection form, PackageChoice before) => new(form["source"].OfType<string>().ToList());
+    protected override async Task SaveAsync(BastionDbContext db, Guid target, PackageChoice? rule, CancellationToken ct)
+    {
+        // Eine Quelle, die für alle Geräte gilt, hat keine Liste und bleibt so.
+        foreach (var r in packages.All.ToList())
+        {
+            if (r.Rules is not { } rules) continue;
+            var wanted = rule?.Sources.Contains(r.Id) == true;
+            if (wanted != rules.Contains(target)) await packages.SaveAsync(db, r with { Rules = wanted ? [.. rules, target] : [.. rules.Where(x => x != target)] }, ct);
+        }
+    }
+}
+
+/// <summary>Alles, was eine Zuweisung auslösen kann.</summary>
+public sealed class AssignmentActions(InterfaceSettings interfaces, RemoteRules remote, PasswordRules passwords, AdminPasswordService passwordService, AgentRollout rollout, PackageRepositories packages,
+    GroupRules groups, LocalGroupService groupService, ScanPlans plans, ScanFolders folders)
+{
+    public IReadOnlyList<AssignmentAction> Kinds { get; } =
+    [
+        new InterfaceAction(interfaces), new RemoteAction(remote), new PasswordAction(passwords, passwordService), new UpdateAction(rollout), new PackageAction(packages),
+        new ScopedAction<GroupRule>("groups", "Lokale Gruppen", "all", Permissions.LocalGroupsManage, "/infrastructure/groups", groups, r => r.ModeText, r => r.Enabled ? 1 : 0),
+        new ScopedAction<ScanPlan>("scan", "Schwachstellen-Scan", "all", Permissions.VulnerabilitiesManage, "/security#vorgaben", plans, r => r.Text, r => r.Enabled ? 1 : 0),
+        new ScopedAction<ScanFolderList>("folders", "Ignorierte Ordner beim Schwachstellen-Scan", "all", Permissions.VulnerabilitiesManage, "/security#vorgaben", folders, r => r.Folders.Count == 1 ? "1 Ordner" : $"{r.Folders.Count} Ordner", _ => 0, adds: true),
+    ];
+
+    /// <summary>Kommt später. Steht schon in der Auswahl, damit klar ist, wohin es gehört.</summary>
+    public static readonly IReadOnlyList<(string Label, string Hint)> Planned =
+        [("Check-Paket", "Kommt mit den Checks im Agent"), ("Job", "Kommt mit den Jobs"), ("Patch-Richtlinie", "Kommt mit dem Patchmanagement")];
+
+    public AssignmentAction? Find(string? key) => Kinds.FirstOrDefault(k => k.Key == key);
+    /// <summary>Arten, für die am Gerät selbst etwas Eigenes festgelegt ist. Das geht jeder Zuweisung vor.</summary>
+    public async Task<IReadOnlySet<string>> OnDeviceAsync(BastionDbContext db, Guid device, CancellationToken ct)
+    {
+        HashSet<string> own = [];
+        if (await db.Agents.AsNoTracking().Where(a => a.Id == device).Select(a => new { a.AgentInterfaceJson, a.RemoteRuleJson }).FirstOrDefaultAsync(ct) is not { } a) return own;
+        if (a.AgentInterfaceJson is not null) own.Add("interface");
+        if (a.RemoteRuleJson is not null) own.Add("remote");
+        if (passwords.Own(PasswordRules.Device, device) is not null) own.Add("passwords");
+        if (groups.Own(GroupRules.Device, device) is not null) own.Add("groups");
+        if (plans.Own(ScanPlans.Device, device) is not null) own.Add("scan");
+        return own;
+    }
+
+    public ILookup<Guid, AssignmentActionState> All() => Kinds.SelectMany(k => k.All()).ToLookup(a => a.Target);
+
+    /// <summary>Nach jeder Änderung an Zuweisungen: Alle Bereiche werten neu aus, wer jetzt was bekommt.</summary>
+    public async Task RefreshAsync(BastionDbContext db, CancellationToken ct)
+    {
+        await rollout.RefreshAsync(db, ct);
+        await interfaces.RefreshAssignedAsync(db, ct);
+        await packages.RefreshAsync(db, ct);
+        if (passwords.Assignments.Count > 0) passwordService.Wake();
+        if (groups.Assignments.Count > 0) groupService.Wake();
+    }
+}

@@ -6,7 +6,7 @@ namespace Bastion.Server.Assignments;
 
 /// <summary>
 /// Knoten im Filterbaum einer Zuweisungs-Regel (ab 0.28.0). Ein Knoten ist entweder eine Gruppe
-/// (<see cref="Items"/> gesetzt, <see cref="Op"/> „and“ oder „or“) oder eine Bedingung
+/// (<see cref="Items"/> gesetzt, <see cref="Op"/> „and“, „or“ oder „mix“) oder eine Bedingung
 /// (<see cref="Field"/>, <see cref="Cmp"/>, <see cref="Value"/>).
 /// </summary>
 public sealed class FilterNode
@@ -20,6 +20,22 @@ public sealed class FilterNode
     public string? Version { get; set; }
     /// <summary>Nur bei „Eigene Felder“: Id des eigenen Felds.</summary>
     public string? Key { get; set; }
+    /// <summary>Nur in Gruppen mit „mix“ (ab 0.70.2): „and“ oder „or“ zum Eintrag davor. UND bindet stärker, „a und b oder c“ heißt „(a und b) oder c“.</summary>
+    public string? Join { get; set; }
+
+    /// <summary>Die Einträge einer Gruppe in Stücke zerlegt: Innerhalb eines Stücks gilt UND, zwischen den Stücken ODER.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<IReadOnlyList<FilterNode>> Parts
+    {
+        get
+        {
+            List<List<FilterNode>> parts = [];
+            foreach (var item in Items ?? [])
+                if (parts.Count == 0 || (Op == Mix ? item.Join : Op) == "or") parts.Add([item]); else parts[^1].Add(item);
+            return parts;
+        }
+    }
+    public const string Mix = "mix";
 
     [JsonIgnore] public bool IsGroup => Items is not null;
 
@@ -34,7 +50,7 @@ public sealed class FilterNode
 }
 
 /// <summary>Art eines Filterfelds; bestimmt Operatoren und Eingabe im Editor.</summary>
-public enum FieldKind { Text, Enum, Bool, List, Tags, Version, Rule, Number, Choice, Date, Custom }
+public enum FieldKind { Text, Enum, Bool, List, Tags, Version, Rule, Number, Choice, Date, Custom, Pick, Time }
 
 public sealed record FilterField(string Key, string Label, FieldKind Kind, string Placeholder, string[]? Options = null);
 
@@ -46,12 +62,18 @@ public static class AssignmentFilter
     public const int MaxDepth = 8;
     public const int MaxNodes = 300;
     public const int MaxValue = 500;
+    /// <summary>Höchstens so viele Geräte, Kunden oder Standorte in einer Bedingung.</summary>
+    public const int MaxPicks = 500;
 
     public static readonly IReadOnlyList<FilterField> Fields =
     [
+        // Einzelne Geräte, Kunden und Standorte (ab 0.70.2): Die Regel merkt sich die Kennung, Umbenennen ändert also nichts.
+        new("devicePick", "Gerät", FieldKind.Pick, "Gerät suchen"),
+        new("customerPick", "Kunde", FieldKind.Pick, "Kunde suchen"),
+        new("sitePick", "Standort", FieldKind.Pick, "Standort suchen"),
         new("name", "Gerätename", FieldKind.Text, "Gerätename"),
         new("class", "Geräteklasse", FieldKind.Enum, "", ["Mac", "Linux", "Workstation", "Server", NetworkDeviceKinds.Class]),
-        new("category", "Netzwerkgerät-Kategorie", FieldKind.Enum, "", NetworkDeviceKinds.All.Select(k => k.Label).ToArray()),
+        new("category", "Netzwerkgerät-Kategorie", FieldKind.Enum, ""),
         new("os", "Betriebssystem", FieldKind.Text, "z. B. Windows Server 2022"),
         new("manufacturer", "Hersteller", FieldKind.Text, "Hersteller"),
         new("model", "Modell", FieldKind.Text, "Modell"),
@@ -69,8 +91,10 @@ public static class AssignmentFilter
         new("customerNumber", "Kundennummer", FieldKind.Text, "Kundennummer"),
         new("customerTags", "Kunden-Tags", FieldKind.Tags, "Tag des Kunden"),
         new("site", "Standort-Name", FieldKind.Text, "Standort"),
-        new("rule", "Mitglied von Regel", FieldKind.Rule, ""),
-        new("ruleName", "Name der Zuweisung", FieldKind.Text, "Name einer anderen Regel"),
+        new("rule", "Mitglied von Zuweisung", FieldKind.Rule, ""),
+        new("ruleName", "Name der Zuweisung", FieldKind.Text, "Name einer anderen Zuweisung"),
+        // Zeitfenster nach der Uhr des Servers (ab 0.70.2), Aufbau siehe TimeWindow.
+        new("time", "Zeitfenster", FieldKind.Time, ""),
         new("custom", "Eigene Felder", FieldKind.Custom, "Wert"),
     ];
 
@@ -95,6 +119,8 @@ public static class AssignmentFilter
         [FieldKind.Number] = [Eq, Neq, new("gt", "größer als"), new("ge", "mindestens"), new("lt", "kleiner als"), new("le", "höchstens"), Empty, NotEmpty],
         [FieldKind.Choice] = [Eq, Neq, In, NotIn, Empty, NotEmpty],
         [FieldKind.Date] = [new("eq", "am"), new("neq", "nicht am"), new("gt", "nach"), new("ge", "ab"), new("lt", "vor"), new("le", "bis"), Empty, NotEmpty],
+        [FieldKind.Pick] = [new("eq", "ist"), new("neq", "ist nicht"), In, NotIn],
+        [FieldKind.Time] = [new("eq", "liegt innerhalb von"), new("neq", "liegt außerhalb von")],
         [FieldKind.Custom] = [],
     };
 
@@ -113,7 +139,12 @@ public static class AssignmentFilter
     public static FilterNode Parse(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return FilterNode.EmptyGroup();
-        try { return JsonSerializer.Deserialize<FilterNode>(json, JsonSerializerOptions.Web) ?? FilterNode.EmptyGroup(); }
+        try
+        {
+            var root = JsonSerializer.Deserialize<FilterNode>(json, JsonSerializerOptions.Web) ?? FilterNode.EmptyGroup();
+            foreach (var n in root.Descendants().Where(n => n?.Field == "category")) n.Value = NetworkDeviceKinds.KeyOf(n.Value);
+            return root;
+        }
         catch (JsonException) { return FilterNode.EmptyGroup(); }
     }
 
@@ -133,11 +164,11 @@ public static class AssignmentFilter
             if (n.IsGroup || depth == 0)
             {
                 if (depth >= MaxDepth) throw new ArgumentException($"Gruppen lassen sich höchstens {MaxDepth} Ebenen tief verschachteln.");
-                return new FilterNode
-                {
-                    Op = n.Op == "or" ? "or" : "and",
-                    Items = (n.Items ?? []).Select(c => Clean(c, depth + 1)).ToList(),
-                };
+                var items = (n.Items ?? []).Select(c => Clean(c, depth + 1)).ToList();
+                var joins = (n.Items ?? []).Skip(1).Select(c => (n.Op == FilterNode.Mix ? c.Join : n.Op) == "or").ToList();
+                var mixed = joins.Distinct().Count() > 1;
+                for (var i = 1; mixed && i < items.Count; i++) items[i].Join = joins[i - 1] ? "or" : "and";
+                return new FilterNode { Op = mixed ? FilterNode.Mix : (joins.Count > 0 ? joins[0] : n.Op == "or") ? "or" : "and", Items = items };
             }
             var field = Find(n.Field) ?? throw new ArgumentException($"Unbekanntes Filterfeld „{n.Field}“.");
             var kind = field.Kind;
@@ -154,7 +185,9 @@ public static class AssignmentFilter
             }
             var op = FindOperator(kind, n.Cmp) ?? throw new ArgumentException($"Der Vergleich „{n.Cmp}“ passt nicht zu „{field.Label}“.");
             var value = (n.Value ?? "").Trim();
-            if (value.Length > MaxValue) value = value[..MaxValue];
+            if (kind == FieldKind.Pick) value = string.Join(", ", SplitValues(value).Select(v => Guid.TryParse(v, out var id) ? id : Guid.Empty).Where(v => v != Guid.Empty).Distinct().Take(op.MultiValue ? MaxPicks : 1));
+            else if (kind == FieldKind.Time) value = (TimeWindow.Parse(value) ?? throw new ArgumentException("Bitte im Zeitfenster mindestens einen Tag und zwei gültige Uhrzeiten angeben.")).ToString();
+            else if (value.Length > MaxValue) value = value[..MaxValue];
             var version = (n.Version ?? "").Trim();
             if (version.Length > 64) version = version[..64];
             return new FilterNode
@@ -176,7 +209,9 @@ public static class AssignmentFilter
     /// <summary>Editor-Katalog für den Browser.</summary>
     public static object Catalog() => new
     {
-        fields = Fields.Select(f => new { key = f.Key, label = f.Label, kind = f.Kind.ToString().ToLowerInvariant(), placeholder = f.Placeholder, options = f.Options }),
+        fields = Fields.Select(f => new { key = f.Key, label = f.Label, kind = f.Kind.ToString().ToLowerInvariant(), placeholder = f.Placeholder, options = f.Options,
+            // Kategorien lassen sich umbenennen, die Regel merkt sich deshalb die Kennung.
+            choices = f.Key == "category" ? NetworkDeviceKinds.All.Select(k => new { value = k.Key, label = k.Label }) : null }),
         operators = Operators.ToDictionary(kv => kv.Key.ToString().ToLowerInvariant(),
             kv => kv.Value.Select(o => new { key = o.Key, label = o.Label, needsValue = o.NeedsValue, multi = o.MultiValue })),
     };

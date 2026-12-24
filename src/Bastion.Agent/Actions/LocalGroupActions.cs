@@ -17,7 +17,7 @@ internal interface IGroupStore
 }
 
 /// <summary>
-/// Gleicht ab, wer in „Administratoren“ und „Benutzer“ stehen darf (ab 0.75.0). Alles läuft über Kennungen, denn die Gruppen heißen je nach
+/// Liest alle lokalen Gruppen (ab 0.76.0, auch Linux und Mac) und gleicht unter Windows ab, wer in „Administratoren“ und „Benutzer“ stehen darf (ab 0.75.0). Alles läuft über Kennungen, denn die Gruppen heißen je nach
 /// Sprache anders. Konten löscht der Agent dabei nie, er ändert nur die Mitgliedschaft.
 /// </summary>
 public sealed class LocalGroupActions(AdminAccountKeeper keeper, ILogger<LocalGroupActions> logger)
@@ -26,7 +26,12 @@ public sealed class LocalGroupActions(AdminAccountKeeper keeper, ILogger<LocalGr
 
     public async Task<AgentActionResult> RunAsync(IReadOnlyDictionary<string, string> args)
     {
-        if (!OperatingSystem.IsWindows()) return Reply(new(GroupStates.Unsupported, Message: "Lokale Gruppen verwaltet Bastion bisher nur unter Windows."));
+        if (!OperatingSystem.IsWindows())
+        {
+            if (args.GetValueOrDefault("op") != "read") return Reply(new(GroupStates.Unsupported, Message: "Festlegen lassen sich lokale Gruppen nur unter Windows."));
+            try { return Reply(new(GroupStates.Ok, await Task.Run(UnixGroups.Read))); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Reply(new(GroupStates.Failed, Message: ex.Message)); }
+        }
         GroupOrder? order = null;
         var op = args.GetValueOrDefault("op");
         if (op is "check" or "apply")
@@ -80,11 +85,47 @@ public sealed class LocalGroupActions(AdminAccountKeeper keeper, ILogger<LocalGr
     {
         public bool DomainController => LocalUserActions.IsDomainController();
 
-        public IReadOnlyList<LocalGroupDto> Read() => new[] { GroupPolicy.Admins, GroupPolicy.Users }.Select(sid =>
+        public IReadOnlyList<LocalGroupDto> Read()
         {
-            var name = GroupName(sid);
-            return new LocalGroupDto(sid, name, Members(name).Select(Describe).ToList());
-        }).ToList();
+            Dictionary<string, GroupMemberDto> known = [];
+            GroupMemberDto Once(System.Security.Principal.SecurityIdentifier sid) => known.TryGetValue(sid.Value, out var m) ? m : known[sid.Value] = Describe(sid);
+            // Auf die beiden Gruppen mit Regel kommt es an, dort zählt jeder Fehler.
+            var groups = new[] { GroupPolicy.Admins, GroupPolicy.Users }.Select(sid => (Sid: sid, Name: GroupName(sid))).Select(g => new LocalGroupDto(g.Sid, g.Name, Members(g.Name).Select(Once).ToList())).ToList();
+            foreach (var (name, comment) in Names())
+            {
+                if (groups.FindIndex(g => g.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is >= 0 and var at) { groups[at] = groups[at] with { Comment = comment }; continue; }
+                // Eine Gruppe, die sich nicht lesen lässt, darf die übrigen nicht verhindern.
+                try { if (Sid(name) is { } sid) groups.Add(new(sid, name, Members(name).Select(Once).ToList(), comment)); }
+                catch (Win32Exception) { }
+            }
+            return groups;
+        }
+
+        private static List<(string Name, string? Comment)> Names()
+        {
+            List<(string, string?)> list = [];
+            var code = NetLocalGroupEnum(null, 1, out var buffer, -1, out var read, out _, IntPtr.Zero);
+            try
+            {
+                if (code != 0) return list;
+                for (var i = 0; i < read; i++)
+                    if (Marshal.PtrToStringUni(Marshal.ReadIntPtr(buffer, 2 * i * IntPtr.Size)) is { Length: > 0 } name)
+                        list.Add((name, Marshal.PtrToStringUni(Marshal.ReadIntPtr(buffer, (2 * i + 1) * IntPtr.Size))?.Trim() is { Length: > 0 } text ? text : null));
+                return list;
+            }
+            finally { if (buffer != IntPtr.Zero) _ = NetApiBufferFree(buffer); }
+        }
+
+        /// <summary>Mit dem Namen des Geräts davor, denn eine Domänengruppe kann genauso heißen. Eingebaute Gruppen findet Windows nur ohne ihn.</summary>
+        private static string? Sid(string name)
+        {
+            foreach (var full in new[] { $@"{Environment.MachineName}\{name}", name })
+            {
+                try { return new System.Security.Principal.NTAccount(full).Translate(typeof(System.Security.Principal.SecurityIdentifier)).Value; }
+                catch (Exception ex) when (ex is System.Security.Principal.IdentityNotMappedException or SystemException) { }
+            }
+            return null;
+        }
 
         public GroupMemberDto? Resolve(GroupEntry entry)
         {
@@ -168,6 +209,8 @@ public sealed class LocalGroupActions(AdminAccountKeeper keeper, ILogger<LocalGr
         private static byte[] Bytes(System.Security.Principal.SecurityIdentifier sid) { var b = new byte[sid.BinaryLength]; sid.GetBinaryForm(b, 0); return b; }
 
         [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
+        private static extern int NetLocalGroupEnum(string? server, int level, out IntPtr buffer, int max, out int read, out int total, IntPtr resume);
+        [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
         private static extern int NetLocalGroupGetMembers(string? server, string group, int level, out IntPtr buffer, int max, out int read, out int total, IntPtr resume);
         [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
         private static extern int NetLocalGroupAddMembers(string? server, string group, int level, ref IntPtr entry, int count);
@@ -179,5 +222,45 @@ public sealed class LocalGroupActions(AdminAccountKeeper keeper, ILogger<LocalGr
         private static extern int NetApiBufferFree(IntPtr buffer);
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool LookupAccountSid(string? system, byte[] sid, [Out] char[] name, ref int names, [Out] char[] domain, ref int domains, out int use);
+    }
+}
+
+/// <summary>Lokale Gruppen unter Linux und Mac, nur lesend (ab 0.76.0).</summary>
+internal static class UnixGroups
+{
+    public static IReadOnlyList<LocalGroupDto> Read() => OperatingSystem.IsMacOS()
+        ? Mac(Platform.HardwareCollector.Run("dscacheutil", "-q", "group") ?? throw new IOException("Die Gruppen lassen sich nicht lesen."), Platform.HardwareCollector.Run("dscacheutil", "-q", "user") ?? "")
+        : Linux(File.ReadAllText("/etc/group"), File.ReadAllText("/etc/passwd"));
+
+    /// <summary>„name:x:27:anna,bert“. Wer die Gruppe als Hauptgruppe hat, steht nur in der passwd.</summary>
+    internal static IReadOnlyList<LocalGroupDto> Linux(string group, string passwd)
+    {
+        var main = Lines(passwd).Select(l => l.Split(':')).Where(p => p.Length >= 4).ToLookup(p => p[3], p => p[0]);
+        return Lines(group).Select(l => l.Split(':')).Where(p => p.Length >= 4 && p[0].Length > 0 && p[2].Length > 0)
+            .Select(p => Group(p[0], p[2], main[p[2]].Concat(p[3].Split(',')), null)).ToList();
+    }
+
+    /// <summary>Blöcke aus „name: …“, „gid: …“ und „users: a b“, durch Leerzeilen getrennt.</summary>
+    internal static IReadOnlyList<LocalGroupDto> Mac(string groups, string users)
+    {
+        var main = Blocks(users).Where(b => b.ContainsKey("gid") && b.ContainsKey("name")).ToLookup(b => b["gid"], b => b["name"]);
+        return Blocks(groups).Where(b => b.ContainsKey("gid") && b.ContainsKey("name")).DistinctBy(b => (b["name"], b["gid"]))
+            .Select(b => Group(b["name"], b["gid"], main[b["gid"]].Concat((b.GetValueOrDefault("users") ?? "").Split(' ')), null)).ToList();
+    }
+
+    private static LocalGroupDto Group(string name, string gid, IEnumerable<string> members, string? comment)
+        => new("gid:" + gid, name, members.Select(m => m.Trim()).Where(m => m.Length > 0).Distinct().Select(m => new GroupMemberDto("user:" + m, m, "user", GroupSources.Local)).ToList(), comment);
+
+    private static IEnumerable<string> Lines(string text) => text.Split('\n').Select(l => l.TrimEnd('\r').Replace("\0", "")).Where(l => l.Length > 0 && l[0] is not ('#' or '+' or '-'));
+
+    private static IEnumerable<Dictionary<string, string>> Blocks(string text)
+    {
+        Dictionary<string, string> block = [];
+        foreach (var line in text.Replace("\0", "").Split('\n').Select(l => l.Trim()).Append(""))
+        {
+            if (line.Length == 0) { if (block.Count > 0) yield return block; block = []; continue; }
+            var at = line.IndexOf(':');
+            if (at > 0) block[line[..at]] = line[(at + 1)..].Trim();
+        }
     }
 }

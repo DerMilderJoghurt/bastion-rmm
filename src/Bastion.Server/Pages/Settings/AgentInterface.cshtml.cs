@@ -47,7 +47,7 @@ public sealed class AgentInterfaceModel(BastionDbContext db, InterfaceSettings i
         var sites = await db.Sites.AsNoTracking().Include(s => s.Customer).OrderBy(s => s.Name).ToListAsync(ct);
         var devices = await db.Agents.AsNoTracking().Include(a => a.Site).ThenInclude(s => s!.Customer).Where(a => a.AgentInterfaceJson != null && a.RemovalRequestedUtc == null).OrderBy(a => a.Hostname).ToListAsync(ct);
         var assigned = await interfaces.AssignedAsync(db, db.Agents, ct);
-        var rules = await db.AssignmentRules.AsNoTracking().OrderBy(r => r.Name).Select(r => new { r.Id, r.Name, r.Type, r.Priority, r.Active }).ToListAsync(ct);
+        var rules = await Bastion.Server.Assignments.AssignmentTargets.LoadAsync(db, ct);
 
         List<ScopeRow> rows = [];
         foreach (var c in customers)
@@ -71,9 +71,9 @@ public sealed class AgentInterfaceModel(BastionDbContext db, InterfaceSettings i
     private static ScopeRow Row(string scope, Guid id, string name, string sub, string search, string[] tags, string? json, InterfaceSource inherited)
         => new(scope, id, name, sub, search, tags, InterfaceRule.Parse(json) is not null, InterfaceRule.Parse(json) ?? inherited.Rule, $"{inherited.From}: {(inherited.Rule.Enabled ? "an" : "aus")}");
 
-    public async Task<IActionResult> OnPostAsync(bool enabled, bool servers, bool terminals, bool userUpdates, string[]? sections, string[]? order, CancellationToken ct)
+    public async Task<IActionResult> OnPostAsync(bool enabled, bool servers, bool terminals, bool userUpdates, bool pinned, string[]? sections, string[]? order, CancellationToken ct)
     {
-        var rule = Rule(enabled, servers, terminals, userUpdates, sections, order);
+        var rule = Rule(enabled, servers, terminals, userUpdates, pinned, sections, order);
         if (rule.ToJson() != Global.ToJson())
         {
             await interfaces.SaveAsync(db, rule, ct);
@@ -86,9 +86,9 @@ public sealed class AgentInterfaceModel(BastionDbContext db, InterfaceSettings i
     }
 
     /// <summary>Eigene Regel eines Kunden, Standorts, Geräts oder einer Zuweisung setzen oder entfernen.</summary>
-    public async Task<IActionResult> OnPostScopeAsync(string? scope, Guid id, bool own, bool enabled, bool servers, bool terminals, bool userUpdates, string[]? sections, string[]? order, string? back, CancellationToken ct)
+    public async Task<IActionResult> OnPostScopeAsync(string? scope, Guid id, bool own, bool enabled, bool servers, bool terminals, bool userUpdates, bool pinned, string[]? sections, string[]? order, string? back, CancellationToken ct)
     {
-        var rule = own ? Rule(enabled, servers, terminals, userUpdates, sections, order) : null;
+        var rule = own ? Rule(enabled, servers, terminals, userUpdates, pinned, sections, order) : null;
         var json = rule?.ToJson();
         string name;
         AuditTarget? target;
@@ -111,8 +111,8 @@ public sealed class AgentInterfaceModel(BastionDbContext db, InterfaceSettings i
                 d.AgentInterfaceJson = json;
                 affected = db.Agents.Where(a => a.Id == id);
                 break;
-            case "assignment" when await db.AssignmentRules.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct) is { } r:
-                (name, target, changed) = (r.Name, r, interfaces.Assignments.FirstOrDefault(a => a.RuleId == id)?.Rule.ToJson() != json);
+            case "assignment" when await Bastion.Server.Assignments.AssignmentTargets.FindAsync(db, id, ct) is { } r:
+                (name, target, changed) = (r.Name, r.Entity, interfaces.Assignments.FirstOrDefault(a => a.RuleId == id)?.Rule.ToJson() != json);
                 break;
             default: return NotFound();
         }
@@ -127,10 +127,10 @@ public sealed class AgentInterfaceModel(BastionDbContext db, InterfaceSettings i
         return Url.IsLocalUrl(back) ? LocalRedirect(back!) : RedirectToPage();
     }
 
-    private static InterfaceRule Rule(bool enabled, bool servers, bool terminals, bool userUpdates, string[]? sections, string[]? order)
-        => new InterfaceRule { Enabled = enabled, Servers = servers, Terminals = terminals, UserUpdates = userUpdates, Sections = sections ?? [], Order = order }.Clean();
+    internal static InterfaceRule Rule(bool enabled, bool servers, bool terminals, bool userUpdates, bool pinned, string[]? sections, string[]? order)
+        => new InterfaceRule { Enabled = enabled, Servers = servers, Terminals = terminals, UserUpdates = userUpdates, Pinned = pinned, Sections = sections ?? [], Order = order }.Clean();
 
     internal static string Describe(InterfaceRule r)
-        => $"{(r.Enabled ? "ein" : "aus")}, Server: {(r.Servers ? "ja" : "nein")}, Terminalserver: {(r.Terminals ? "ja" : "nein")}, Updates installieren: {(r.UserUpdates ? "ja" : "nein")}, Bereiche: "
+        => $"{(r.Enabled ? "ein" : "aus")}, Server: {(r.Servers ? "ja" : "nein")}, Terminalserver: {(r.Terminals ? "ja" : "nein")}, Updates installieren: {(r.UserUpdates ? "ja" : "nein")}, Symbol immer sichtbar: {(r.Pinned ? "ja" : "nein")}, Bereiche: "
            + (r.Sections.Count == 0 ? "keine" : string.Join(", ", r.Sections.Select(s => Areas.First(a => a.Key == s).Label)));
 }

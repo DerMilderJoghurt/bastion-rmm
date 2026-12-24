@@ -15,8 +15,8 @@ public class AvailabilityTests
         Assert.Equal(100, r.Percent);
         Assert.All(r.DayBars, d => Assert.Equal(100, d.Percent));
         Assert.Empty(r.Outages);
-        Assert.Single(r.Last24h);
-        Assert.True(r.Last24h[0].Online);
+        Assert.Single(r.Recent);
+        Assert.True(r.Recent[0].Online);
     }
 
     [Fact]
@@ -43,8 +43,8 @@ public class AvailabilityTests
         Assert.Equal(TimeSpan.FromHours(3), o.Duration);
         // Heute (0–12 Uhr) 3 von 12 Stunden offline = 75 %.
         Assert.Equal(75, r.DayBars[^1].Percent);
-        Assert.Equal(3, r.Last24h.Count);
-        Assert.Equal([true, false, true], r.Last24h.Select(s => s.Online));
+        Assert.Equal(3, r.Recent.Count);
+        Assert.Equal([true, false, true], r.Recent.Select(s => s.Online));
     }
 
     [Fact]
@@ -64,10 +64,10 @@ public class AvailabilityTests
             [(created, Now.AddMinutes(-90)), (Now.AddMinutes(-89.5), Now.AddMinutes(-30)), (Now.AddMinutes(-29), null)],
             created, Now, Utc);
         Assert.Equal(100, r.Percent);
-        var online = Assert.Single(r.Last24h, s => s.Online == true);
+        var online = Assert.Single(r.Recent, s => s.Online == true);
         Assert.Equal(created, online.Start);
         Assert.Equal(Now, online.End);
-        Assert.DoesNotContain(r.Last24h, s => s.Online == false);
+        Assert.DoesNotContain(r.Recent, s => s.Online == false);
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public class AvailabilityTests
         var r = AvailabilityReport.Build([(created, Now.AddHours(-2))], created, Now, Utc);
         var o = Assert.Single(r.Outages);
         Assert.Null(o.End);
-        Assert.False(r.Last24h[^1].Online);
+        Assert.False(r.Recent[^1].Online);
     }
 
     [Fact]

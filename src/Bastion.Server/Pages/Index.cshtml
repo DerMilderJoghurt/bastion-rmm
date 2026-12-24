@@ -1,5 +1,6 @@
 @page
 @model IndexModel
+@inject Bastion.Server.Assignments.ScheduleZones Zones
 @{
     ViewData["Title"] = "Geräte";
     var json = System.Text.Json.JsonSerializer.Serialize(Model.Devices, System.Text.Json.JsonSerializerOptions.Web);
@@ -93,13 +94,17 @@
             <summary class="button secondary small">@Html.Raw(Ico("M7 4l12 8-12 8z")) <span data-n data-label="Ausführen">Ausführen (0)</span> <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
             <div class="menu-list left">
                 <button type="button" class="menu-item" data-run="inventory">@Html.Raw(Ico("M4 6h16M4 12h16M4 18h10")) Inventarisieren</button>
+                <button type="button" class="menu-item" data-run="scan">@Html.Raw(Ico("M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4")) Auf Schwachstellen scannen</button>
+                <button type="button" class="menu-item" data-run="message">@Html.Raw(Ico("M4 5h16v11H9l-5 4z")) Nachricht an Benutzer …</button>
+                <button type="button" class="menu-item" data-run="field">@Html.Raw(Ico("M4 6h16v5H4zM4 15h10v4H4z")) Eigenes Feld setzen …</button>
+                <div class="menu-sep"></div>
                 <button type="button" class="menu-item" data-run="agentupdate">@Html.Raw(Ico("M12 3v12M7 10l5 5 5-5M4 19h16")) Agent aktualisieren</button>
                 <div class="menu-sep"></div>
                 <button type="button" class="menu-item" data-run="rdinstall">@Html.Raw(Ico("M12 3v12M7 10l5 5 5-5M4 19h16")) RustDesk installieren</button>
                 <button type="button" class="menu-item danger" data-run="rdremove">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")) RustDesk deinstallieren</button>
                 <div class="menu-sep"></div>
-                <button type="button" class="menu-item" data-run="restart">@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5")) Sofort neu starten</button>
-                <button type="button" class="menu-item danger" data-run="shutdown">@Html.Raw(Ico("M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0")) Sofort herunterfahren</button>
+                <button type="button" class="menu-item" data-run="restart">@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5")) Neu starten …</button>
+                <button type="button" class="menu-item danger" data-run="shutdown">@Html.Raw(Ico("M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0")) Herunterfahren …</button>
             </div>
         </details>
     </div>
@@ -132,7 +137,7 @@
     <form method="dialog" class="modal-body" data-bulk-form="maintenance">
         <div class="modal-head"><h2 id="bulk-maint-title">Wartungsmodus</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
         <p class="muted" data-bulk-count></p>
-        <partial name="_MaintenanceFields" model="@(((string?)null, true))" />
+        <partial name="_MaintenanceFields" model="@(((string?)null, true, Zones.Any ? "Bis (jedes Gerät nach seiner Zeitzone für Zeitpläne)" : $"Bis ({Bastion.Server.Assignments.ScheduleZone.Name(TimeZoneInfo.Local)})"))" />
         <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button">Übernehmen</button></div>
     </form>
 </dialog>
@@ -161,8 +166,28 @@
         <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button danger-solid" disabled data-remove-submit>Endgültig entfernen</button></div>
     </form>
 </dialog>
+<dialog class="modal" id="bulk-power-dialog" aria-labelledby="bulk-power-title">
+    <form method="dialog" class="modal-body" data-bulk-form="restart">
+        <div class="modal-head"><h2 id="bulk-power-title">Neu starten</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
+        <p data-power-lead></p>
+        <ul class="ask-items" data-power-list tabindex="0"></ul>
+        <label class="field">Verzögerung
+            <select name="delay" class="select" data-duration="seconds" data-min="10" data-max="86400">
+                <option value="0">Sofort</option>
+                <option value="60">1 Minute</option>
+                <option value="300">5 Minuten</option>
+                <option value="900">15 Minuten</option>
+                <option value="1800">30 Minuten</option>
+                <option value="3600">1 Stunde</option>
+            </select>
+        </label>
+        <label class="field">Hinweis für angemeldete Benutzer (optional, Windows zeigt ihn bei einer Verzögerung an)
+            <input name="message" maxlength="500" placeholder="z. B. Neustart wegen Wartungsarbeiten" />
+        </label>
+        <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button danger-solid" data-power-go>Neu starten</button></div>
+    </form>
+</dialog>
+@if (Model.Can["message"]) { <partial name="_NoticeDialog" model="Bastion.Server.Notices.NoticeDialog.ForList()" /> }
 @Html.AntiForgeryToken()
+<script src="~/js/fieldtools.js" asp-append-version="true"></script>
 <script src="~/js/devices.js" asp-append-version="true"></script>
-<partial name="_RustDeskOpen" />
-<script src="~/js/rustdesk.js" asp-append-version="true"></script>
-<script src="~/js/device-menu.js" asp-append-version="true"></script>

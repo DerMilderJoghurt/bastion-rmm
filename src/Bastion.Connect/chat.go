@@ -125,15 +125,19 @@ func (p *Panel) answerNotice() {
 	p.host.post(func() { p.wish = "" })
 }
 
-// firstSection ist der Bereich, mit dem sich das Fenster zeigt. Ist ein VPN offen, geht es wohl darum.
+// firstSection ist der Bereich, mit dem sich das Fenster nach dem Schließen wieder zeigt (ab 1.13.0): immer „Ihr Gerät“, egal, wo
+// der Benutzer zuletzt war. Ist der Bereich ausgeschaltet, der erste vorhandene. Eine Meldung bringt ihren eigenen Bereich mit.
 func (p *Panel) firstSection() string {
-	switch {
-	case p.wish != "":
+	if p.wish != "" {
 		return p.wish
-	case len(p.vpns) > 0:
-		return "vpn"
 	}
-	return p.section
+	if p.mode != "" { // eigenes Fenster nur mit dem Chat
+		return p.section
+	}
+	if sections := p.sections(); len(sections) > 0 && !slices.Contains(sections, "device") {
+		return sections[0]
+	}
+	return "device"
 }
 
 // tellTyping meldet dem Gegenüber, dass hier jemand schreibt. Nur das, nie den Text.

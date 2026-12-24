@@ -65,6 +65,13 @@ public sealed class RustDeskService(IDataProtectionProvider dataProtection, Agen
     /// <summary>Womit man sich verbindet: das eingetragene Passwort eines vorhandenen RustDesk oder das von Bastion, Letzteres nur ohne Abfrage.</summary>
     public string? UsablePasswordOf(RustDeskDeviceEntity row, string access)
         => row.Choice == UseExisting ? ExistingPasswordOf(row) : access == RustDeskRule.Unattended ? PasswordOf(row) : null;
+    /// <summary>Warum es für das Gerät kein Passwort zum Anzeigen gibt.</summary>
+    public static string NoPassword(RustDeskDeviceEntity row, string access)
+        => row.Choice == UseExisting ? "Für das vorhandene RustDesk ist in Bastion kein Passwort eingetragen. Das geht unter „RustDesk konfigurieren“."
+            : !row.Wanted ? "Dieses RustDesk hat Bastion nicht eingerichtet, sein Passwort ist hier nicht bekannt."
+            : access == RustDeskRule.Ask ? "Hier muss am Gerät jemand zustimmen, deshalb gibt es kein Passwort."
+            : access == RustDeskRule.Off ? "RustDesk ist für dieses Gerät aus."
+            : "Das Passwort lässt sich nicht lesen. Erzeuge unter „RustDesk konfigurieren“ ein neues.";
     public void SetExistingPassword(RustDeskDeviceEntity row, string? password)
         => row.ExistingSecret = string.IsNullOrEmpty(password) ? null : For(row.AgentId, "existing").Protect(password);
 

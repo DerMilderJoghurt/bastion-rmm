@@ -49,7 +49,7 @@ public class BitLockerControlTests
         private void Do(string call) { if (Fail == call) throw new BitLockerException(0x80070057); Calls.Add(call); }
     }
 
-    private static BitLockerControl Control(params FakeVolume[] volumes) => new(volumes, false, () => null, () => null);
+    private static BitLockerControl Control(params FakeVolume[] volumes) => new(volumes, false, false, () => null);
     private static AgentActionResult Run(BitLockerControl c, string drive, string op, params (string Key, string Value)[] args)
         => c.Run(args.Append(("drive", drive)).Append(("op", op)).ToDictionary(a => a.Item1, a => a.Item2));
     private static BitLockerPreparedDto Prepare(BitLockerControl c, string drive)
@@ -145,14 +145,22 @@ public class BitLockerControlTests
     [Fact]
     public void MissingRequirements_AreExplained()
     {
-        Assert.Contains("Server-Manager", new BitLockerControl(null, true, () => null, () => null).Status().Issue);
-        Assert.DoesNotContain("Server-Manager", new BitLockerControl(null, false, () => null, () => null).Status().Issue);
+        var server = new BitLockerControl(null, true, false, () => null).Status();
+        Assert.Contains("Server-Manager", server.Issue);
+        Assert.Equal(BitLockerIssueDto.Feature, server.Reason);
+        var client = new BitLockerControl(null, false, false, () => null).Status();
+        Assert.DoesNotContain("Server-Manager", client.Issue);
+        Assert.Equal(BitLockerIssueDto.Unavailable, client.Reason);
         var c = new FakeVolume("C:", 0);
-        Assert.Equal("kein TPM", new BitLockerControl([c], false, () => null, () => "kein TPM").Status().Drives[0].EncryptIssue);
-        Assert.Equal("Home", Run(new BitLockerControl([c], false, () => "Home", () => null), "C:", "prepare").Message);
+        Assert.Equal("kein TPM", new BitLockerControl([c], false, false, () => "kein TPM").Status().Drives[0].EncryptIssue);
         Assert.False(Run(Control(new FakeVolume("E:", 2)), "E:", "prepare").Ok);
         Assert.False(Run(Control(new FakeVolume("D:", 1) { On = 2 }), "D:", "decrypt").Ok);
         Assert.Empty(c.Calls);
+        // Windows Home versucht es auch. Klappt es nicht, steht dabei, woran es vermutlich liegt.
+        Assert.True(Run(new BitLockerControl([c], false, true, () => null), "C:", "prepare").Ok);
+        var home = Run(new BitLockerControl([new FakeVolume("C:", 0) { Fail = "add RecoveryKey" }], false, true, () => null), "C:", "prepare");
+        Assert.False(home.Ok);
+        Assert.Contains("Home", home.Message);
     }
 
     [Theory]

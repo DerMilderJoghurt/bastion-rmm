@@ -254,9 +254,9 @@ func (a *macApp) menu(items []MenuItem) objc.ID {
 }
 
 func (a *macApp) click(id int) {
-	if id == menuShow {
-		a.panel.show()
+	if section := sectionOf(id); id == menuShow || section != "" {
+		a.panel.jump(section)
 		return
 	}
-	go menuClick(id, a.watcher, func() {}, func(text string) { _ = pasteboard(text) })
+	go menuClick(id, a.watcher, func(string) {}, func(text string) { _ = pasteboard(text) })
 }

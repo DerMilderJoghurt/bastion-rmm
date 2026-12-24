@@ -114,7 +114,7 @@
         </form>
     </dialog>
 
-    <dialog class="modal files-tool" data-files-usage aria-labelledby="usage-title">
+    <dialog class="modal files-tool" data-files-usage data-no-dirty aria-labelledby="usage-title">
         <div class="modal-body">
             <div class="modal-head">
                 <button type="button" class="icon-button" data-usage-up data-tip="Übergeordneter Ordner" aria-label="Übergeordneter Ordner"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
@@ -131,7 +131,7 @@
         </div>
     </dialog>
 
-    <dialog class="modal files-tool" data-files-search aria-labelledby="search-title">
+    <dialog class="modal files-tool" data-files-search data-no-dirty aria-labelledby="search-title">
         <form class="modal-body" data-search-form>
             <div class="modal-head">
                 <h2 id="search-title">Dateien suchen</h2>
@@ -176,7 +176,7 @@
 
     @if (!Model.ReadOnly)
     {
-        <dialog class="modal wide files-tool files-cleanup" data-files-cleanup aria-labelledby="cleanup-title">
+        <dialog class="modal wide files-tool files-cleanup" data-files-cleanup data-no-dirty aria-labelledby="cleanup-title">
             <div class="modal-body">
                 <div class="modal-head">
                     <h2 id="cleanup-title">Aufräumen</h2>

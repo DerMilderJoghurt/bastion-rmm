@@ -38,7 +38,8 @@ public sealed record InventoryDto(
     LocalUsersDto? Users = null,
     IReadOnlyList<RoleDto>? Roles = null,
     IReadOnlyDictionary<string, string>? Snapshots = null,
-    IReadOnlyList<BitLockerVolumeDto>? BitLocker = null);
+    IReadOnlyList<BitLockerVolumeDto>? BitLocker = null,
+    BitLockerIssueDto? BitLockerIssue = null);
 
 /// <summary>Hardware-Reiter (ab 0.21.0): Firmware, Mainboard, Netzwerkadapter, Arbeitsspeicher, Monitore, Grafik.</summary>
 public sealed record HardwareDto(
@@ -391,7 +392,7 @@ public static class AgentActions
     /// bei „plan“ die Aufgabe zum Bearbeiten als <see cref="TaskPlanDto"/>.
     /// </summary>
     public const string AutostartAction = "auto.action";
-    /// <summary>Speedtest (ab 0.71.0): Args op (start, state), bei start target (<see cref="SpeedTestTargets"/>). Output: JSON <see cref="SpeedTestDto"/>.</summary>
+    /// <summary>Speedtest (ab 0.71.0): Args op (start, state, stop ab 0.76.0), bei start target (<see cref="SpeedTestTargets"/>). Output: JSON <see cref="SpeedTestDto"/>.</summary>
     public const string SpeedTest = "net.speed";
     /// <summary>Schwachstellen-Scan (ab Agent 0.73.0). op = start (files=1: auch Programme ohne Installation und Setup-Dateien suchen) oder state; Antwort VulnScanDto.</summary>
     public const string VulnScan = "vuln.scan";
@@ -624,11 +625,23 @@ public static class InterfaceSections
 /// <param name="UserUpdates">Benutzer dürfen Windows-Updates installieren. Auf Servern lehnt der Agent das trotzdem ab.</param>
 /// <param name="Color">Firmenfarbe als #rrggbb, leer = Farbe von Bastion.</param>
 /// <param name="Logo">Bild als Base64 (PNG oder JPEG), null = Logo von Bastion.</param>
+/// <param name="Pinned">Symbol unter Windows 11 immer in der Taskleiste zeigen (ab Agent 0.76.0).</param>
 public sealed record AgentInterfaceDto(bool Enabled, IReadOnlyList<string> Sections, bool UserUpdates, string Company = "", string Color = "",
-    string? Logo = null, string? PublicIp = null, IReadOnlyList<string>? QuietReboots = null);
+    string? Logo = null, string? PublicIp = null, IReadOnlyList<string>? QuietReboots = null, bool Pinned = false);
 
 /// <summary>Was jemand im Agent-Fenster auslösen kann.</summary>
 public static class InterfaceActions
 {
     public const string Inventory = "inventory", ScanUpdates = "updates.scan", InstallUpdates = "updates.install", EndRemote = "remote.end";
+}
+
+/// <summary>Skript eines eigenen Felds (ab Agent 0.76.0): PowerShell auf Windows, sonst /bin/sh. Seine Ausgabe wird der Wert.</summary>
+public sealed record FieldScriptDto(Guid Field, string Script);
+
+/// <param name="Output">Ausgabe ohne Nullzeichen, höchstens <see cref="MaxOutput"/> Zeichen.</param>
+/// <param name="Error">Warum es keine gibt, null = in Ordnung.</param>
+public sealed record FieldScriptResultDto(Guid Field, string Output, string? Error, int Milliseconds)
+{
+    public const int MaxOutput = 10_000;
+    public static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
 }

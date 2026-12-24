@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Discovery;
 
-/// <summary>TCP-Ports, die der Netzwerkscan prüft. Änderbar unter Einstellungen, Allgemein.</summary>
+/// <summary>TCP-Ports, die der Netzwerkscan prüft. Änderbar unter Einstellungen, Netzwerk, Ports.</summary>
 public static class ScanPorts
 {
     public const string SettingKey = "network.scan.ports";

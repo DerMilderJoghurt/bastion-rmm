@@ -120,7 +120,7 @@ public sealed class RemoteRules(RustDeskService rustDesk)
     {
         if (!inherited && RemoteRule.Parse(agent.RemoteRuleJson) is { } own) return new(own, "eigene Regel");
         if ((await AssignedAsync(db, db.Agents.Where(a => a.Id == agent.Id), ct)).TryGetValue(agent.Id, out var id) && _assignments.FirstOrDefault(a => a.RuleId == id) is { } hit)
-            return new(hit.Rule, $"Zuweisung „{await db.AssignmentRules.Where(r => r.Id == id).Select(r => r.Name).FirstOrDefaultAsync(ct)}“");
+            return new(hit.Rule, $"Zuweisung „{(await AssignmentTargets.FindAsync(db, id, ct))?.Name}“");
         return agent.Site is { } site ? ForSite(site) : new(Global, "globaler Standard");
     }
 

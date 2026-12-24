@@ -13,6 +13,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<SiteEntity> Sites => Set<SiteEntity>();
     public DbSet<CustomerContactEntity> CustomerContacts => Set<CustomerContactEntity>();
     public DbSet<CustomerLinkEntity> CustomerLinks => Set<CustomerLinkEntity>();
+    public DbSet<DeviceLinkEntity> DeviceLinks => Set<DeviceLinkEntity>();
     public DbSet<CustomerLogoEntity> CustomerLogos => Set<CustomerLogoEntity>();
     public DbSet<ServerKeyEntity> ServerKeys => Set<ServerKeyEntity>();
     public DbSet<AvailabilityEntity> Availability => Set<AvailabilityEntity>();
@@ -38,7 +39,10 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<CustomFieldEntity> CustomFields => Set<CustomFieldEntity>();
     public DbSet<CustomFieldCategoryEntity> CustomFieldCategories => Set<CustomFieldCategoryEntity>();
     public DbSet<CustomFieldValueEntity> CustomFieldValues => Set<CustomFieldValueEntity>();
+    public DbSet<CustomFieldChangeEntity> CustomFieldChanges => Set<CustomFieldChangeEntity>();
+    public DbSet<CustomFieldRunEntity> CustomFieldRuns => Set<CustomFieldRunEntity>();
 
+    public DbSet<AssignmentVersionEntity> AssignmentVersions => Set<AssignmentVersionEntity>();
     public DbSet<Assignments.ScopeRuleEntity> ScopeRules => Set<Assignments.ScopeRuleEntity>();
     public DbSet<AdminAccountEntity> AdminAccounts => Set<AdminAccountEntity>();
     public DbSet<LocalGroupStateEntity> LocalGroupStates => Set<LocalGroupStateEntity>();
@@ -85,6 +89,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasKey(x => x.Id);
             e.Property(x => x.SecretHash).IsRequired();
             e.Property(x => x.Hostname).HasMaxLength(255);
+            e.Property(x => x.SystemHostname).HasMaxLength(255);
             e.Property(x => x.OsPlatform).HasMaxLength(32);
             e.Property(x => x.OsDescription).HasMaxLength(255);
             e.Property(x => x.OsVersion).HasMaxLength(64);
@@ -105,6 +110,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.DrivesJson).HasColumnType("jsonb");
             e.Property(x => x.NetworkJson).HasColumnType("jsonb");
             e.Property(x => x.HealthJson).HasColumnType("jsonb");
+            e.Property(x => x.BitLockerIssueJson).HasColumnType("jsonb");
             e.Property(x => x.AgentUpdateJson).HasColumnType("jsonb");
             e.Property(x => x.ShutdownKind).HasMaxLength(16);
             e.Property(x => x.SoftwareJson).HasColumnType("jsonb");
@@ -169,6 +175,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
         {
             e.ToTable("customers");
             e.HasKey(x => x.Id);
+            e.Property(x => x.InheritedTags).HasDefaultValueSql("'{}'::text[]");
             e.Property(x => x.MaintenanceNote).HasMaxLength(500);
             e.Property(x => x.MaintenanceBy).HasMaxLength(255);
             e.Property(x => x.Name).HasMaxLength(200).IsRequired();
@@ -192,6 +199,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
         {
             e.ToTable("sites");
             e.HasKey(x => x.Id);
+            e.Property(x => x.Tags).HasDefaultValueSql("'{}'::text[]");
+            e.Property(x => x.InheritedTags).HasDefaultValueSql("'{}'::text[]");
             e.Property(x => x.AgentInterfaceJson).HasMaxLength(1000);
             e.Property(x => x.RemoteRuleJson).HasMaxLength(1000);
             e.Property(x => x.MaintenanceNote).HasMaxLength(500);
@@ -230,6 +239,18 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Description).HasMaxLength(500);
             e.HasIndex(x => x.CustomerId);
             e.HasOne<CustomerEntity>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<DeviceLinkEntity>(e =>
+        {
+            e.ToTable("device_links");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Title).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Url).HasMaxLength(2000).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.HasIndex(x => x.AgentId);
+            e.HasIndex(x => x.NetworkDeviceId);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<NetworkDeviceEntity>().WithMany().HasForeignKey(x => x.NetworkDeviceId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<CustomerLogoEntity>(e =>
         {
@@ -451,11 +472,24 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
         {
             e.ToTable("assignment_rules");
             e.HasKey(x => x.Id);
+            e.Property(x => x.InheritedTags).HasDefaultValueSql("'{}'::text[]");
             e.Property(x => x.Name).HasMaxLength(200).IsRequired();
             e.Property(x => x.Type).HasMaxLength(16).IsRequired();
             e.Property(x => x.FilterJson).HasColumnType("jsonb").IsRequired();
+            e.Property(x => x.RulesJson).HasColumnType("jsonb");
+            e.Property(x => x.ExceptionsJson).HasColumnType("jsonb");
+            e.Property(x => x.PilotJson).HasColumnType("jsonb");
             e.Property(x => x.CreatedBy).HasMaxLength(64);
             e.HasIndex(x => x.Name);
+        });
+        modelBuilder.Entity<AssignmentVersionEntity>(e =>
+        {
+            e.ToTable("assignment_versions");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.SavedBy).HasMaxLength(64);
+            e.Property(x => x.Summary).HasMaxLength(1000);
+            e.HasIndex(x => new { x.AssignmentId, x.SavedUtc });
+            e.HasOne<AssignmentRuleEntity>().WithMany().HasForeignKey(x => x.AssignmentId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<CustomFieldEntity>(e =>
         {
@@ -463,12 +497,15 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasKey(x => x.Id);
             e.Property(x => x.Name).HasMaxLength(100).IsRequired();
             e.Property(x => x.TechName).HasMaxLength(64).IsRequired();
-            e.Property(x => x.Target).HasMaxLength(16).IsRequired();
+            e.Property(x => x.Targets).HasDefaultValueSql("'{}'::text[]");
+            e.Property(x => x.InheritTo).HasDefaultValueSql("'{}'::text[]");
+            e.Property(x => x.OptionColors).HasDefaultValueSql("'{}'::text[]");
             e.Property(x => x.Type).HasMaxLength(16).IsRequired();
-            e.Property(x => x.Platform).HasMaxLength(16).IsRequired();
+            e.Property(x => x.ScriptWindows).HasDefaultValue("");
+            e.Property(x => x.ScriptUnix).HasDefaultValue("");
             e.Property(x => x.Mask).HasMaxLength(300);
             e.Property(x => x.Description).HasMaxLength(500);
-            e.Property(x => x.DefaultValue).HasMaxLength(2000);
+            e.Property(x => x.DefaultValue).HasMaxLength(10000);
             e.HasIndex(x => x.TechName).IsUnique();
             // Kategorie gelöscht = Felder ohne Kategorie („Standard“).
             e.HasOne<CustomFieldCategoryEntity>().WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.SetNull);
@@ -484,11 +521,29 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
         {
             e.ToTable("custom_field_values");
             e.HasKey(x => new { x.FieldId, x.TargetId });
-            e.Property(x => x.Value).HasMaxLength(2000).IsRequired();
+            e.Property(x => x.Value).HasMaxLength(10000).IsRequired();
+            e.Property(x => x.UpdatedBy).HasMaxLength(200).HasDefaultValue("");
             e.Property(x => x.Scope).HasMaxLength(16).IsRequired();
             e.HasIndex(x => x.TargetId);
             // Feld gelöscht = Werte weg.
             e.HasOne<CustomFieldEntity>().WithMany().HasForeignKey(x => x.FieldId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<CustomFieldChangeEntity>(e =>
+        {
+            e.ToTable("custom_field_changes");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.By).HasMaxLength(200);
+            e.HasIndex(x => new { x.TargetId, x.FieldId, x.Id });
+            e.HasOne<CustomFieldEntity>().WithMany().HasForeignKey(x => x.FieldId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<CustomFieldRunEntity>(e =>
+        {
+            e.ToTable("custom_field_runs");
+            e.HasKey(x => new { x.FieldId, x.AgentId });
+            e.Property(x => x.Error).HasMaxLength(500);
+            e.HasIndex(x => x.AgentId);
+            e.HasOne<CustomFieldEntity>().WithMany().HasForeignKey(x => x.FieldId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<VulnCveEntity>(e =>
         {

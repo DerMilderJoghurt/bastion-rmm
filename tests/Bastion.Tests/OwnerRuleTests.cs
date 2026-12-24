@@ -213,4 +213,39 @@ public class OwnerRuleTests
         Assert.Equal("Zugriff verweigert", LocalGroupService.News([extra], [failed]).Single().Error);
         Assert.Empty(LocalGroupService.News([failed], [failed]));
     }
+
+    [Fact]
+    public void Linux_and_mac_groups_include_the_main_group_of_each_user()
+    {
+        var linux = UnixGroups.Linux("root:x:0:\n# nichts\nsudo:x:27:erika,max\nerika:x:1000:\nbroken\n", "root:x:0:0::/root:/bin/bash\nerika:x:1000:1000::/home/erika:/bin/bash\nmax:x:1001:27::/home/max:/bin/sh\n");
+        Assert.Equal(["root", "sudo", "erika"], linux.Select(g => g.Name));
+        Assert.Equal(["max", "erika"], linux[1].Members.Select(m => m.Name));
+        Assert.Equal("gid:27", linux[1].Sid);
+        var mac = UnixGroups.Mac("name: admin\npassword: *\ngid: 80\nusers: root erika \n\nname: staff\ngid: 20\n\n", "name: erika\nuid: 501\ngid: 20\n\n");
+        Assert.Equal(["root", "erika"], mac[0].Members.Select(m => m.Name));
+        Assert.Equal("erika", Assert.Single(mac[1].Members).Name);
+    }
+
+    [Fact]
+    public void Same_group_is_one_row_even_if_windows_speaks_another_language()
+    {
+        LocalGroupDto G(string sid, string name) => new(sid, name, []);
+        Assert.Equal(LocalGroupService.Key("windows", G("S-1-5-32-555", "Remotedesktopbenutzer")), LocalGroupService.Key("windows", G("S-1-5-32-555", "Remote Desktop Users")));
+        Assert.Equal(LocalGroupService.Key("windows", G("S-1-5-21-1-1-1-1010", "Scanner")), LocalGroupService.Key("windows", G("S-1-5-21-2-2-2-1044", "scanner")));
+        Assert.NotEqual(LocalGroupService.Key("windows", G("S-1-5-21-1-1-1-1010", "docker")), LocalGroupService.Key("linux", G("gid:999", "docker")));
+    }
+
+    [Fact]
+    public void Rules_never_reach_linux_and_a_newer_agent_is_asked_again_soon()
+    {
+        var rule = new GroupRule { Mode = GroupRule.Align };
+        Assert.True(LocalGroupService.For("windows", rule).Enabled);
+        Assert.False(LocalGroupService.For("linux", rule).Enabled);
+        Assert.False(LocalGroupService.CanRead("linux", "0.75.0"));
+        Assert.True(LocalGroupService.CanRead("windows", "0.75.0"));
+        var now = DateTimeOffset.UtcNow;
+        var state = new LocalGroupStateEntity { AttemptUtc = now.AddHours(-2), State = GroupStates.Ok, GroupsJson = System.Text.Json.JsonSerializer.Serialize(new[] { new LocalGroupDto(GroupPolicy.Admins, "Administratoren", []) }, System.Text.Json.JsonSerializerOptions.Web) };
+        Assert.False(LocalGroupService.IsDue(state, new(), now));
+        Assert.True(LocalGroupService.IsDue(state, new(), now, all: true));
+    }
 }

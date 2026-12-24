@@ -1,0 +1,6 @@
+@model (string Attribute, Guid Id, Guid? Site)
+@* Zuweisungen am Gerät, beim Kunden oder am Standort (ab 0.70.2), siehe assignment-why.js. *@
+@Html.AntiForgeryToken()
+<div class="asg-panel-list" data-asg-device="@(Model.Attribute == "device" ? Model.Id : null)" data-asg-customer="@(Model.Attribute == "customer" ? Model.Id : null)" data-site="@Model.Site"><p class="muted asg-none">Wird geladen …</p></div>
+<script src="~/js/assignments.js" asp-append-version="true"></script>
+<script src="~/js/assignment-why.js" asp-append-version="true"></script>

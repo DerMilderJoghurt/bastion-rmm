@@ -35,7 +35,7 @@
             <input class="mono" id="scan-ranges" name="ranges" value="@Model.Choice.Text" maxlength="1000" spellcheck="false" autocomplete="off" data-scan-ranges
                    placeholder="Netz des Geräts, oder z. B. 192.0.2.0/24, 192.0.2.10-50, 192.0.2.7" />
             <label class="check"><input type="checkbox" name="local" value="true" checked="@Model.Choice.Local" data-scan-local /> Netz des Geräts auch durchsuchen</label>
-            <label for="scan-ports">Zusätzliche Ports <span class="hint" data-tip="Werden zu den Ports aus Einstellungen, Allgemein dazugenommen. Mehrere mit Komma trennen, höchstens @ScanPorts.MaxExtra. Bastion merkt sie sich für dieses Gerät.">i</span></label>
+            <label for="scan-ports">Zusätzliche Ports <span class="hint" data-tip="Werden zu den Ports aus Einstellungen, Netzwerk dazugenommen. Mehrere mit Komma trennen, höchstens @ScanPorts.MaxExtra. Bastion merkt sie sich für dieses Gerät.">i</span></label>
             <input class="mono" id="scan-ports" name="extra" value="@Model.Choice.Ports" maxlength="250" spellcheck="false" autocomplete="off" inputmode="numeric" data-scan-extra placeholder="z. B. 8081, 9443" />
             <button type="submit" class="button" data-scan-start disabled>Neu scannen</button>
         </form>

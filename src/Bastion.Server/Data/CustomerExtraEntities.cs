@@ -18,8 +18,30 @@ public sealed class CustomerContactEntity
     public DateTimeOffset CreatedUtc { get; set; }
 }
 
+/// <summary>Was Verknüpfungen von Kunden und Geräten gemeinsam haben, siehe <see cref="Customers.WebLinks"/>.</summary>
+public interface ILinkEntity
+{
+    Guid Id { get; set; }
+    string Title { get; set; }
+    string Url { get; set; }
+    string Description { get; set; }
+    DateTimeOffset CreatedUtc { get; set; }
+}
+
+/// <summary>Verknüpfung eines Geräts zu einer Webseite (ab 0.70.2), mit Agent oder als Netzwerkgerät. Genau eine der beiden Kennungen ist gesetzt.</summary>
+public sealed class DeviceLinkEntity : ILinkEntity
+{
+    public Guid Id { get; set; }
+    public Guid? AgentId { get; set; }
+    public Guid? NetworkDeviceId { get; set; }
+    public string Title { get; set; } = "";
+    public string Url { get; set; } = "";
+    public string Description { get; set; } = "";
+    public DateTimeOffset CreatedUtc { get; set; }
+}
+
 /// <summary>Verknüpfung des Kunden zu einer Webseite, z. B. Kundenportal oder Dokumentation (ab 0.44.0).</summary>
-public sealed class CustomerLinkEntity
+public sealed class CustomerLinkEntity : ILinkEntity
 {
     public Guid Id { get; set; }
     public Guid CustomerId { get; set; }

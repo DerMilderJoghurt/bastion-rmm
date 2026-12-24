@@ -21,13 +21,28 @@
         speed: 'M4.5 18a9 9 0 1 1 15 0M12 14l4-5M12 14h.01', scan: 'M12 12l6-6M4.9 4.9a10 10 0 1 0 14.2 0M8 8a5.7 5.7 0 1 0 8 0',
         edit: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', open: 'M3 4h18v12H3zM8 20h8M12 16v4', tab: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
     };
-    function openMenu(r, x, y) {
+    /** Menüeintrag, icon ist ein Pfad für das Symbol. */
+    const item = (act, icon, label, attrs = '', cls = '') => `<button type="button" class="menu-item ${cls}" data-ctx="${act}" ${attrs}>${svg(icon)}${esc(label)}</button>`;
+    let pick = null;
+    /** Rechtsklickmenü an der Stelle x, y. sections = Blöcke aus item(), dazwischen steht eine Linie. run(act) bekommt den gewählten Eintrag. */
+    function show(x, y, title, sections, run) {
+        ctx.innerHTML = `<div class="ctx-title">${esc(title)}</div>` + sections.filter(Boolean).join('<div class="menu-sep"></div>');
+        pick = run;
+        ctx.hidden = false;
+        // Im Fenster halten.
+        ctx.style.left = Math.max(4, Math.min(x, window.innerWidth - ctx.offsetWidth - 4)) + 'px';
+        ctx.style.top = Math.max(4, Math.min(y, window.innerHeight - ctx.offsetHeight - 4)) + 'px';
+        ctx.querySelector('.menu-item:not([disabled])')?.focus();
+    }
+    window.bastionMenu = Object.assign(show, { item });
+
+    /** extra = weitere Blöcke vor „Gerät öffnen“, other(act) bekommt deren Einträge. */
+    function openMenu(r, x, y, extra = [], other = null) {
         const acts = new Set(r.acts || []);
-        const win = r.platform === 'windows', on = r.online, n = r.id.replace(/-/g, '');
+        const win = r.platform === 'windows', on = r.online;
         const off = on ? '' : 'disabled data-tip="Gerät ist offline"';
         const sections = [];
         const net = r.net;
-        const item = (act, icon, label, attrs = '') => `<button type="button" class="menu-item" data-ctx="${act}" ${attrs}>${svg(icon)}${esc(label)}</button>`;
         const head = t => `<div class="menu-head">${esc(t)}</div>`;
         let first = '';
         if (net) {
@@ -58,20 +73,10 @@
         if (acts.has('maintenance')) sections.push(item('maint', P.maint, 'Wartungsmodus setzen …'));
         if (acts.has('edit')) sections.push((net ? item('net:edit', P.edit, 'Bearbeiten …') : '') + item('move', 'M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4', 'Zu anderem Kunden verschieben …'));
         sections.push(item('open', P.open, 'Gerät öffnen') + item('tab', P.tab, 'In neuem Tab öffnen'));
-        ctx.innerHTML = `<div class="ctx-title">${esc(r.name)}</div>` + sections.join('<div class="menu-sep"></div>');
-        ctx.dataset.id = r.id;
-        ctx.dataset.name = r.name;
-        ctx.dataset.site = r.site || '';
-        ctx._net = net;
-        ctx.hidden = false;
-        // Im Fenster halten.
-        const w = ctx.offsetWidth, h = ctx.offsetHeight;
-        ctx.style.left = Math.max(4, Math.min(x, window.innerWidth - w - 4)) + 'px';
-        ctx.style.top = Math.max(4, Math.min(y, window.innerHeight - h - 4)) + 'px';
-        ctx.querySelector('.menu-item:not([disabled])')?.focus();
-        ctx._n = n;
+        show(x, y, r.name, [...sections, ...extra], act => run(r, act) || other?.(act));
     }
     const closeMenu = () => { ctx.hidden = true; };
+    window.bastionDeviceMenu = openMenu;
     document.addEventListener('contextmenu', e => {
         const tr = e.target.closest('table.devices tbody tr[data-device]');
         if (!tr || e.shiftKey) return;   // Umschalt + Rechtsklick = Browsermenü
@@ -83,8 +88,12 @@
     ctx.addEventListener('click', e => {
         const b = e.target.closest('[data-ctx]');
         if (!b || b.disabled) return;
-        const id = ctx.dataset.id, name = ctx.dataset.name, n = ctx._n, act = b.dataset.ctx, net = ctx._net, href = net?.href ?? `/devices/${id}`;
         closeMenu();
+        pick(b.dataset.ctx);
+    });
+    /** false = das ist kein Eintrag eines Geräts. */
+    function run({ id, name, site, net }, act) {
+        const n = id.replace(/-/g, ''), href = net?.href ?? `/devices/${id}`;
         if (act === 'remote') bastionPopup.post(id, name, `/devices/${id}?handler=Remote`, 'bastion-remote-' + n, 'max');
         else if (act === 'rustdesk') bastionRustDesk(id);
         else if (act === 'files') bastionPopup.post(id, name, `/devices/${id}?handler=Files`, 'bastion-files-' + n, '1200x800');
@@ -100,12 +109,14 @@
         else if (act === 'wake') location.href = `/devices/${id}?open=wake-dialog`;
         else if (act === 'maint') location.href = `/devices/${id}?open=maintenance-dialog`;
         else if (act === 'bitlocker') location.href = `/devices/${id}?open=bitlocker-dialog`;
-        else if (act === 'move') bastionMove([{ id, name, site: ctx.dataset.site }]);
+        else if (act === 'move') bastionMove([{ id, name, site: site || '' }]);
         else if (act === 'open') location.href = href;
         else if (act === 'tab') window.open(href, '_blank');
         else if (act === 'net:edit') bastionNetworkDevice({ id }, () => location.reload());
         else if (act.startsWith('net:')) bastionNetworkOpen(net, id, name, act.slice(4));
-    });
+        else return false;
+        return true;
+    }
     document.addEventListener('mousedown', e => { if (!ctx.hidden && !ctx.contains(e.target)) closeMenu(); });
     document.addEventListener('keydown', e => {
         if (ctx.hidden) return;

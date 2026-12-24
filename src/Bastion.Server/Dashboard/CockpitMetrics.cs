@@ -24,14 +24,14 @@ public sealed record TileValue(string Text, string Tone = "", string? Note = nul
 
 /// <summary>Gerät mit den Angaben, aus denen die Kacheln rechnen.</summary>
 public sealed record CockpitDevice(Guid Id, string Name, Guid? CustomerId, string Platform, string? Type, bool Online, DeviceState State, bool Maintenance,
-    DateTimeOffset? LastSeen, DateTimeOffset Created, AgentHealthDto? Health, int Problems, bool Outdated, string? Domain, string? Serial, bool Virtual, DateTimeOffset? Restart)
+    DateTimeOffset? LastSeen, DateTimeOffset Created, AgentHealthDto? Health, int Problems, bool Outdated, string? Domain, string? Serial, bool Virtual, DateTimeOffset? Restart, bool ShowsAvailability = true)
 {
     public bool IsServer => Type == "Server";
     public bool IsWindows => Platform == "windows";
 }
 
 /// <summary>Berechnet die Kacheln des Cockpits (ab 0.55.0), aber nur die, die jemand sehen will: Manche lesen die ganze Software-Liste.</summary>
-public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options, OfflineSettings offline, RebootRules reboots, Updates.AgentReleases releases)
+public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options, OfflineSettings offline, RebootRules reboots, Updates.AgentReleases releases, Assignments.AvailabilityRules availability)
 {
     private static readonly CultureInfo De = CultureInfo.GetCultureInfo("de-DE");
     private static readonly TimeSpan Month = TimeSpan.FromDays(30), Week = TimeSpan.FromDays(7);
@@ -59,7 +59,7 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
             };
             return new CockpitDevice(a.Id, a.Hostname, a.CustomerId, a.OsPlatform, entity.EffectiveDeviceType, online, DeviceState.For(entity, online, maintenance, _now, offline.Current), maintenance,
                 a.LastSeenUtc, a.CreatedUtc, HealthStore.Parse(a.HealthJson), IndexModel.ProblemCount(a.HealthJson) + (online && AgentUpdateStatus.BlockedFor(a.AgentUpdateJson, a.AgentVersion, _now) is not null ? 1 : 0), releases.PendingFor(a.Id, a.AgentVersion, AgentPackageCatalog.RidOf(a.OsPlatform, a.Architecture)) is not null, a.Domain, a.SerialNumber,
-                AssignmentEvaluator.LooksVirtual(a.Manufacturer, a.Model), a.ScheduledRestartUtc);
+                AssignmentEvaluator.LooksVirtual(a.Manufacturer, a.Model), a.ScheduledRestartUtc, availability.Shows(entity.EffectiveDeviceType, a.Id, a.SiteId, a.CustomerId));
         }).ToList();
     }
 
@@ -116,7 +116,7 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
             {
                 var online = await s.PeriodsAsync(ct);
                 int with = 0, total = 0;
-                foreach (var d in all.Where(d => d.LastSeen is not null))
+                foreach (var d in all.Where(d => d.LastSeen is not null && d.ShowsAvailability))
                 {
                     var (w, t) = Availability.Days(online[d.Id], Max(_now - Month, d.Created), _now);
                     with += w; total += t;
@@ -126,7 +126,7 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
             case "longest-gap":
             {
                 var online = await s.PeriodsAsync(ct);
-                var gap = all.Where(d => d.LastSeen is not null).Select(d => (Device: d, Length: Availability.LongestGap(online[d.Id], Max(_now - Month, d.Created), _now)))
+                var gap = all.Where(d => d.LastSeen is not null && d.ShowsAvailability).Select(d => (Device: d, Length: Availability.LongestGap(online[d.Id], Max(_now - Month, d.Created), _now)))
                     .Where(x => x.Length > TimeSpan.Zero).OrderByDescending(x => x.Length).FirstOrDefault();
                 return gap.Device is null ? new("0", "ok", "Kein Gerät war in den letzten 30 Tagen weg")
                     : new(Span(gap.Length), "", $"{gap.Device.Name}, letzte 30 Tage", $"/devices/{gap.Device.Id}");

@@ -37,7 +37,7 @@ public sealed class RemoteModel(BastionDbContext db, RemoteRules remoteRules, Au
         var sites = await db.Sites.AsNoTracking().Include(s => s.Customer).OrderBy(s => s.Name).ToListAsync(ct);
         var devices = await db.Agents.AsNoTracking().Include(a => a.Site).ThenInclude(s => s!.Customer).Where(a => a.RemoteRuleJson != null && a.RemovalRequestedUtc == null).OrderBy(a => a.Hostname).ToListAsync(ct);
         var assigned = await remoteRules.AssignedAsync(db, db.Agents, ct);
-        var rules = await db.AssignmentRules.AsNoTracking().OrderBy(r => r.Name).Select(r => new { r.Id, r.Name, r.Type, r.Priority, r.Active }).ToListAsync(ct);
+        var rules = await Bastion.Server.Assignments.AssignmentTargets.LoadAsync(db, ct);
 
         List<ScopeRow> rows = [];
         foreach (var c in customers)
@@ -62,7 +62,7 @@ public sealed class RemoteModel(BastionDbContext db, RemoteRules remoteRules, Au
         => new(scope, id, name, sub, search, tags, RemoteRule.Parse(json) is not null, RemoteRule.Parse(json) ?? inherited.Rule, $"{inherited.From}: {inherited.Rule.Summary}");
 
     /// <summary>Felder, die gerade von RustDesk kommen, sind ausgegraut und fehlen im Formular. Ihr bisheriger Wert bleibt.</summary>
-    private RemoteRule Rule(RemoteRule before, string? access, string? serverAccess, int seconds, string? timeout, bool nobody, bool notice)
+    internal static RemoteRule Rule(RemoteRule before, string? access, string? serverAccess, int seconds, string? timeout, bool nobody, bool notice)
         => new RemoteRule { Access = access ?? before.Access, ServerAccess = serverAccess ?? before.ServerAccess, Seconds = seconds, Timeout = timeout ?? "", Nobody = nobody, Notice = notice }.Clean();
 
     public async Task<IActionResult> OnPostAsync(bool sameAsRustDesk, string? access, string? serverAccess, int seconds, string? timeout, bool nobody, bool notice, CancellationToken ct)
@@ -95,8 +95,8 @@ public sealed class RemoteModel(BastionDbContext db, RemoteRules remoteRules, Au
             case "device" when await db.Agents.FirstOrDefaultAsync(a => a.Id == id, ct) is { } d:
                 (name, target, before, store) = (d.Hostname, d, d.RemoteRuleJson, json => d.RemoteRuleJson = json);
                 break;
-            case "assignment" when await db.AssignmentRules.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct) is { } r:
-                (name, target, before) = (r.Name, r, remoteRules.Assignments.FirstOrDefault(a => a.RuleId == id)?.Rule.ToJson());
+            case "assignment" when await Bastion.Server.Assignments.AssignmentTargets.FindAsync(db, id, ct) is { } r:
+                (name, target, before) = (r.Name, r.Entity, remoteRules.Assignments.FirstOrDefault(a => a.RuleId == id)?.Rule.ToJson());
                 break;
             default: return NotFound();
         }

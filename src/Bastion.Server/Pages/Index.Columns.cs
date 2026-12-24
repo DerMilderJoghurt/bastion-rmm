@@ -17,22 +17,30 @@ public sealed partial class IndexModel
 
     /// <summary>
     /// Zusätzliche Spalten der Geräteliste (ab 0.43.0): Werte je Gerät als Text (Datum als ISO, Arbeitsspeicher in Bytes).
-    /// Eigene Felder mit Vorrang Gerät > Standort > Kunde > Standard; Kennwort-Felder kommen nie in die Liste.
+    /// Eigene Felder mit dem Wert vom Gerät, sonst dem geerbten, sonst dem Standardwert; Kennwort-Felder kommen nie in die Liste.
     /// </summary>
     internal sealed class ExtraColumns
     {
         public IReadOnlyList<CustomColumn> Catalog { get; private init; } = [];
         private Dictionary<Guid, CustomFieldEntity> _fields = [];
-        private Dictionary<Guid, List<(Guid Field, string Value)>> _values = [];
+        private Dictionary<(Guid Target, Guid Field), string> _values = [];
+        private Dictionary<(Guid Target, Guid Field), InheritedValue> _inherited = [];
+        private FieldReach _reach = null!;
+        private IReadOnlyDictionary<Guid, string> _users = new Dictionary<Guid, string>();
         private Dictionary<Guid, string> _numbers = [];
         private Dictionary<Guid, string> _contacts = [];
         private Dictionary<Guid, Guid> _siteCustomer = [];
         private RebootRules _reboots = new();
+        private ILookup<Guid, Bastion.Server.Customers.InheritedTag> _tags = Array.Empty<Bastion.Server.Customers.InheritedTag>().ToLookup(_ => Guid.Empty);
+
+        /// <summary>Eigene und geerbte Tags, dazu für die geerbten, woher sie kommen.</summary>
+        public (IReadOnlyList<string> Tags, IReadOnlyDictionary<string, string>? From) TagsOf(Guid device, List<string> own)
+            => _tags[device].ToList() is { Count: > 0 } more ? ([.. own, .. more.Select(t => t.Name)], more.ToDictionary(t => t.Name, t => t.Text)) : (own, null);
 
         public static async Task<ExtraColumns> LoadAsync(BastionDbContext db, List<AgentEntity> agents, CancellationToken ct, RebootRules reboots, IReadOnlyCollection<NetworkDeviceEntity>? network = null)
         {
-            var fields = await db.CustomFields.AsNoTracking().Where(f => f.Type != "password").ToListAsync(ct);
-            var categories = await db.CustomFieldCategories.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.Name, ct);
+            var ordered = (await CustomFieldService.OrderedAsync(db, ct)).Where(f => f.Field.Type != "password" && (CustomFieldRules.ForDevices(f.Field) || CustomFieldRules.Heirs.Any(h => h.Device && CustomFieldRules.Inherits(f.Field, h.Key)))).ToList();
+            var fields = ordered.Select(f => f.Field).ToList();
             network ??= [];
             var siteIds = agents.Select(a => a.SiteId).Concat(network.Select(d => d.SiteId)).OfType<Guid>().Distinct().ToList();
             var siteCustomer = await db.Sites.AsNoTracking().Where(s => siteIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.CustomerId, ct);
@@ -43,20 +51,15 @@ public sealed partial class IndexModel
             var contacts = await db.Users.AsNoTracking().Where(u => contactIds.Contains(u.Id))
                 .ToDictionaryAsync(u => u.Id, u => u.DisplayName.Length > 0 ? u.DisplayName : u.Username, ct);
             var fieldIds = fields.Select(f => f.Id).ToList();
-            var targets = agents.Select(a => a.Id).Concat(network.Select(d => d.Id)).Concat(siteIds).Concat(customerIds).ToList();
-            var values = fieldIds.Count == 0 ? [] : (await db.CustomFieldValues.AsNoTracking()
-                    .Where(v => fieldIds.Contains(v.FieldId) && targets.Contains(v.TargetId))
-                    .Select(v => new { v.TargetId, v.FieldId, v.Value }).ToListAsync(ct))
-                .GroupBy(v => v.TargetId).ToDictionary(g => g.Key, g => g.Select(v => (v.FieldId, v.Value)).ToList());
+            var targets = agents.Select(a => a.Id).Concat(network.Select(d => d.Id)).ToList();
+            var values = fieldIds.Count == 0 ? [] : await db.CustomFieldValues.AsNoTracking()
+                .Where(v => fieldIds.Contains(v.FieldId) && targets.Contains(v.TargetId)).ToDictionaryAsync(v => (v.TargetId, v.FieldId), v => v.Value, ct);
             return new ExtraColumns
             {
-                Catalog = fields
-                    .OrderBy(f => f.CategoryId is { } c ? categories.GetValueOrDefault(c, "") : "", StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
-                    .Select(f => new CustomColumn("cf:" + f.Id, f.Name, f.CategoryId is { } c ? categories.GetValueOrDefault(c, "Standard") : "Standard", f.Target))
-                    .ToList(),
+                Catalog = ordered.Select(f => new CustomColumn("cf:" + f.Field.Id, f.Field.Name, f.Category ?? "Ohne Kategorie", CustomFieldRules.TargetText(f.Field))).ToList(),
+                _users = fields.Any(f => f.Type == "user") ? await CustomFieldService.UsersAsync(db, ct) : new Dictionary<Guid, string>(),
                 _fields = fields.ToDictionary(f => f.Id),
-                _values = values, _numbers = numbers, _contacts = contacts, _siteCustomer = siteCustomer, _reboots = reboots,
+                _values = values, _tags = await Bastion.Server.Customers.TagInheritance.LoadAsync(db, "device", null, ct), _inherited = await FieldInheritance.LoadAsync(db, fields, "device", targets, ct), _reach = await FieldReach.LoadAsync(db, fields, "device", targets, ct), _numbers = numbers, _contacts = contacts, _siteCustomer = siteCustomer, _reboots = reboots,
             };
         }
 
@@ -65,7 +68,8 @@ public sealed partial class IndexModel
             var x = new Dictionary<string, string>();
             void Put(string key, string? value) { if (!string.IsNullOrWhiteSpace(value)) x[key] = value.Trim(); }
             void Date(string key, DateTimeOffset? value) { if (value is { } v) x[key] = v.ToString("o", CultureInfo.InvariantCulture); }
-            Put("dns", DeviceOverview.DnsNameOf(a.Hostname, a.Domain));
+            Put("dns", DeviceOverview.DnsNameOf(a.ComputerName, a.Domain));
+            Put("kind", NetworkDevices.NetworkDeviceKinds.ForAgent(a).Label);
             if (customerId is { } cid) Put("custNo", _numbers.GetValueOrDefault(cid));
             if (a.ContactUserId is { } uid) Put("contact", _contacts.GetValueOrDefault(uid));
             Put("manufacturer", a.Manufacturer);
@@ -93,10 +97,10 @@ public sealed partial class IndexModel
                 x["health"] = x.TryGetValue("health", out var other) && other != "OK" ? $"Update hängt, {other}" : "Update hängt";
                 x["updateStuck"] = $"Das Update auf {blocked.Version} hängt seit {blocked.Utc.ToLocalTime():dd.MM. HH:mm}. Ein Neustart des Agents hat nicht geholfen.";
             }
-            if (a.Tags.Count > 0) x["tags"] = string.Join(", ", a.Tags);
+            if (TagsOf(a.Id, a.Tags).Tags is { Count: > 0 } tags) x["tags"] = string.Join(", ", tags);
             Put("notes", a.Notes.Length > 300 ? a.Notes[..300] + " …" : a.Notes);
             var customer = a.SiteId is { } sid && _siteCustomer.TryGetValue(sid, out var c) ? c : (Guid?)null;
-            AddFields(x, customer, a.SiteId, a.Id, a.OsPlatform);
+            AddFields(x, a.Id, CustomFieldRules.KindOf(a));
             return x;
         }
 
@@ -117,25 +121,19 @@ public sealed partial class IndexModel
             x["created"] = d.CreatedUtc.ToString("o", CultureInfo.InvariantCulture);
             if (d.DataUtc is { } at && (data?.System?.UptimeSeconds ?? data?.Tr064?.UptimeSeconds) is { } up and > 0)
                 x["boot"] = (at - TimeSpan.FromSeconds(up)).ToString("o", CultureInfo.InvariantCulture);
-            if (d.Tags.Count > 0) x["tags"] = string.Join(", ", d.Tags);
+            if (TagsOf(d.Id, d.Tags).Tags is { Count: > 0 } tags) x["tags"] = string.Join(", ", tags);
             Put("notes", d.Notes.Length > 300 ? d.Notes[..300] + " …" : d.Notes);
-            AddFields(x, d.CustomerId, d.SiteId, d.Id, NetworkDevices.NetworkDeviceKinds.Platform);
+            AddFields(x, d.Id, "network");
             return x;
         }
 
-        /// <summary>Eigene Felder: Standard, dann Kunde, Standort, Gerät. Der genauere Wert gewinnt.</summary>
-        private void AddFields(Dictionary<string, string> x, Guid? customer, Guid? site, Guid device, string platform)
+        private void AddFields(Dictionary<string, string> x, Guid device, string kind)
         {
-            var map = new Dictionary<Guid, string>();
-            foreach (var f in _fields.Values) if (f.DefaultValue.Length > 0) map[f.Id] = f.DefaultValue;
-            foreach (var target in new[] { customer, site, device })
-                if (target is { } t && _values.TryGetValue(t, out var list))
-                    foreach (var (f, v) in list) map[f] = v;
-            foreach (var (id, value) in map)
+            foreach (var f in _fields.Values)
             {
-                var f = _fields[id];
-                if (f.Target == "device" && f.Platform is not ("all" or "") && !string.Equals(f.Platform, platform, StringComparison.OrdinalIgnoreCase)) continue;
-                if (value.Length > 0) x["cf:" + id] = CustomFieldRules.Display(f, value);
+                var here = CustomFieldRules.SettableAt(f, kind) && _reach.Covers(f, device);
+                var value = (here ? _values.GetValueOrDefault((device, f.Id)) : null) ?? _inherited.GetValueOrDefault((device, f.Id))?.Value ?? (here ? f.DefaultValue : null);
+                if (value is { Length: > 0 }) x["cf:" + f.Id] = CustomFieldRules.Display(f, value, _users);
             }
         }
 

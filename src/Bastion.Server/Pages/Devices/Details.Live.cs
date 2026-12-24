@@ -74,12 +74,14 @@ public sealed partial class DetailsModel
         if (CanDocker && HasDocker) yield return ("docker", "Docker");
         if (CanUpdates && Device.OsPlatform is "windows" or "linux" or "macos") yield return ("updates", "Updates");
         if (CanVulnerabilities) yield return ("vulnerabilities", "Schwachstellen");
-        if (CanLocalUsers && UsersSupported || CanAdminAccount) yield return ("users", "Benutzer");
+        if (CanLocalUsers && UsersSupported || CanAdminAccount || CanLocalGroups) yield return ("users", CanLocalGroups ? "Benutzer / Gruppen" : "Benutzer");
+        if (CanAssignments) yield return ("assignments", $"Zuweisungen ({AssignmentCount})");
         yield return ("changes", "Änderungen");
         yield return ("custom", "Eigene Felder");
+        yield return ("links", $"Verknüpfungen ({LinkCount})");
     }
 
-    internal static string NormalizeTab(string? tab) => tab is "hardware" or "custom" or "vulnerabilities" || LiveTabs.Contains(tab) ? tab! : "overview";
+    internal static string NormalizeTab(string? tab) => tab is "hardware" or "custom" or "links" or "assignments" or "vulnerabilities" || LiveTabs.Contains(tab) ? tab! : "overview";
     /// <summary>Reiter, aus dem eine Aktion kam (ab 0.44.0): dorthin geht es danach zurück. Null = Übersicht.</summary>
     private string? ReturnTab => NormalizeTab(Request.Query["tab"]) is var t && t != "overview" ? t : null;
     public bool IsLiveTab => LiveTabs.Contains(Tab);

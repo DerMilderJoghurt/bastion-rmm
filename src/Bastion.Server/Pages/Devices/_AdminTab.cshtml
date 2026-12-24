@@ -2,6 +2,13 @@
 @{
     var d = Model.Device;
     var users = Model.Tab == "users";
+    // Wie bei der Firewall: ein Umschalter im Kopf der Tabelle (ab 0.70.2).
+    var groups = Model.CanLocalGroups && Context.Request.Query["view"] == "groups";
+    Func<object?, Microsoft.AspNetCore.Html.IHtmlContent> switchHtml = @<span class="fw-dir" role="group" aria-label="Ansicht" data-ug-switch>
+        <button type="button" data-ug="users" data-ug-count="users" aria-pressed="@(groups ? "false" : "true")">Benutzer</button>
+        <button type="button" data-ug="groups" data-ug-count="groups" aria-pressed="@(groups ? "true" : "false")">Gruppen</button>
+    </span>;
+    Microsoft.AspNetCore.Html.IHtmlContent Switch() => switchHtml(null);
     var refresh = "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5";
     var wu = Bastion.Server.Pages.Devices.DetailsModel.WindowsUpdateText(Model.Health?.WindowsUpdate);
     var eye = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z\" /><circle cx=\"12\" cy=\"12\" r=\"3\" /></svg>";
@@ -10,15 +17,30 @@
 <div class="live-tab" data-admin="@(users && !Model.ShowUserList ? "none" : Model.Tab)" data-base="/devices/@d.Id" data-os="@d.OsPlatform"
      data-can-password="@(Model.CanUserPassword ? "1" : "0")" data-can-manage="@(Model.CanManageUsers ? "1" : "0")" data-can-install="@(Model.CanInstallUpdates ? "1" : "0")" data-can-software="@(Model.CanInstallSoftware ? "1" : "0")" data-can-restart="@(Model.CanControlServices ? "1" : "0")" data-online="@(Model.Online ? "1" : "0")">
     @Html.AntiForgeryToken()
-    @if (users && Model.CanAdminAccount)
-    {
-        <section class="card block kw" data-admin-account="@d.Id" hidden></section>
-        <script src="~/js/admin-passwords.js" asp-append-version="true" defer></script>
-    }
     @if (users && Model.CanLocalGroups)
     {
-        <section class="card block" data-local-groups="@d.Id" hidden><div data-lg-body></div></section>
+        <section class="card" data-ug-view="groups" data-local-groups="@d.Id" hidden="@(!groups)">
+            <div class="card-head live-head">
+                @Switch()
+                <span class="remote-spacer"></span>
+                <div class="lg-actions" data-lg-head></div>
+            </div>
+            <div data-lg-body><p class="muted lg-pad">Lädt …</p></div>
+        </section>
         <script src="~/js/local-groups.js" asp-append-version="true" defer></script>
+    }
+    @if (users)
+    {
+    @:<div data-ug-view="users" @(groups ? "hidden" : "")>
+    }
+    @if (users && Model.CanAdminAccount)
+    {
+        <section class="card block kw" data-admin-account="@d.Id" data-rule-from="@Model.AdminAccountRule" hidden></section>
+        <script src="~/js/admin-passwords.js" asp-append-version="true" defer></script>
+    }
+    @if (users && !Model.ShowUserList && Model.CanLocalGroups)
+    {
+        <div class="admin-bar">@Switch()</div>
     }
     @if (users && !Model.ShowUserList)
     {
@@ -35,7 +57,8 @@
         </div>
         <section class="card">
             <div class="card-head live-head">
-                <h2 data-live-title>Benutzer</h2>
+                @if (Model.CanLocalGroups) { @Switch() }
+                <h2 data-live-title hidden="@Model.CanLocalGroups">Benutzer</h2>
                 <span class="status" data-live-state>Lade …</span>
                 <span class="remote-spacer"></span>
                 <select class="select live-select" data-users-filter aria-label="Status">
@@ -84,6 +107,10 @@
                 </div>
             </form>
         </dialog>
+    }
+    @if (users)
+    {
+    @:</div>
     }
     else
     {

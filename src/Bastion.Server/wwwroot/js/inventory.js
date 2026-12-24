@@ -211,20 +211,66 @@
 
     // ---- Rollen ----
     const TypeText = { role: 'Rolle', roleservice: 'Rollendienst', feature: 'Feature' };
-    function renderRoles() {
-        const q = filter.value.trim().toLowerCase(), type = $('[data-inv-type]').value;
-        let list = items;
-        if (q) list = list.filter(r => r.displayName.toLowerCase().includes(q) || r.name.toLowerCase().includes(q) || (r.parent || '').toLowerCase().includes(q));
-        if (type) list = list.filter(r => r.type === type);
-        title('Rollen und Features', list.length);
-        rows.replaceChildren(...sortBy(list).map(r => {
-            const tr = el('tr');
-            tr.append(td(r.displayName, 'sw-name'), td(r.name, 'mono fine'));
-            const t = el('td'); t.append(el('span', 'badge ' + (r.type === 'role' ? 'brand' : r.type === 'roleservice' ? 'info' : ''), TypeText[r.type] || r.type));
-            tr.append(t, td(r.parent, 'mono fine'));
-            return tr;
-        }));
+    const closed = new Set(), lower = v => (v || '').toLowerCase();
+    const roleMatches = () => {
+        const q = lower(filter.value.trim()), type = $('[data-inv-type]').value;
+        return items.filter(r => (!q || [r.displayName, r.name, r.parent].some(v => lower(v).includes(q))) && (!type || r.type === type));
+    };
+    function roleRow(r) {
+        const tr = el('tr'), t = el('td');
+        t.append(el('span', 'badge ' + (r.type === 'role' ? 'brand' : r.type === 'roleservice' ? 'info' : ''), TypeText[r.type] || r.type));
+        tr.append(td(r.displayName, 'sw-name'), td(r.name, 'mono fine'), t, td(r.parent, 'mono fine'));
+        return tr;
     }
+    const roleFilter = kind === 'roles' && window.bastionFilter.attach(rows.closest('table'), { items: roleMatches, row: roleRow, change: () => renderRoles() });
+    /** Übergeordnetes → Kinder. Fehlt es in den Daten oder führt der Weg im Kreis, steht der Eintrag ganz oben. */
+    function roleTree() {
+        const byName = new Map(items.map(r => [lower(r.name), r])), children = new Map(), roots = [], parentOf = r => byName.get(lower(r.parent));
+        for (const r of items) {
+            const way = new Set([r]);
+            let p = parentOf(r);
+            while (p && !way.has(p)) { way.add(p); p = parentOf(p); }
+            const parent = p === r ? null : parentOf(r);
+            if (!parent) roots.push(r); else if (children.has(parent)) children.get(parent).push(r); else children.set(parent, [r]);
+        }
+        return { roots, children };
+    }
+    const typeRank = r => r.type === 'feature' ? 1 : 0;
+    const roleSort = list => sort.key === 'type' ? sortBy(list) : sortBy(list).sort((a, b) => typeRank(a) - typeRank(b));
+    function renderRoles() {
+        const found = roleMatches(), hits = new Set(roleFilter.apply(found)), all = hits.size === items.length, { roots, children } = roleTree(), out = [];
+        // Mit Suche oder Filter ist alles aufgeklappt, und das Übergeordnete eines Treffers bleibt blass stehen.
+        const wanted = r => hits.has(r) || (children.get(r) || []).some(wanted);
+        const add = (list, depth) => {
+            for (const r of roleSort(list)) {
+                if (!wanted(r)) continue;
+                const tr = roleRow(r), kids = children.get(r) || [], name = tr.cells[0], text = el('span', null, r.displayName);
+                name.classList.add('tree-cell'); name.style.setProperty('--depth', depth);
+                tr.classList.toggle('tree-dim', !hits.has(r));
+                if (kids.length) {
+                    const shut = all && closed.has(r.name), b = el('button', 'tree-toggle');
+                    b.type = 'button'; b.dataset.tree = r.name; b.disabled = !all; b.setAttribute('aria-expanded', String(!shut)); b.setAttribute('aria-label', `${r.displayName} ${shut ? 'aufklappen' : 'zuklappen'}`);
+                    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>';
+                    b.addEventListener('click', () => { shut ? closed.delete(r.name) : closed.add(r.name); renderRoles(); rows.querySelector(`[data-tree="${CSS.escape(r.name)}"]`)?.focus({ preventScroll: true }); });
+                    name.replaceChildren(b, text);
+                    out.push(tr);
+                    if (!shut) add(kids, depth + 1);
+                } else { name.replaceChildren(el('span', 'tree-toggle'), text); out.push(tr); }
+            }
+        };
+        add(roots, 0);
+        title('Rollen und Features', hits.size);
+        const toggle = $('[data-tree-all]'), parents = [...children.keys()];
+        toggle.hidden = !parents.length; toggle.disabled = !all;
+        toggle.textContent = parents.some(r => !closed.has(r.name)) ? 'Alle zuklappen' : 'Alle aufklappen';
+        rows.replaceChildren(...out);
+        markSort();
+    }
+    if (kind === 'roles') $('[data-tree-all]').addEventListener('click', () => {
+        const parents = items.filter(r => items.some(c => lower(c.parent) === lower(r.name)));
+        if (parents.some(r => !closed.has(r.name))) parents.forEach(r => closed.add(r.name)); else closed.clear();
+        renderRoles();
+    });
 
     // ---- Hyper-V ----
     const StateText = { running: 'Läuft', off: 'Aus', paused: 'Angehalten', saved: 'Gespeichert', starting: 'Startet', stopping: 'Wird beendet', other: 'Unbekannt' };
@@ -291,7 +337,6 @@
     let current = null;
     if (dialog) {
         dialog.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => dialog.close()));
-        dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
         dialog.querySelectorAll('[data-vm-tab]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); showPane(a.dataset.vmTab); }));
         dialog.querySelector('[data-vm-refresh]').addEventListener('click', () => current && loadVm(current.id));
         dialog.querySelector('[data-vm-checkpoint-form]')?.addEventListener('submit', async e => {

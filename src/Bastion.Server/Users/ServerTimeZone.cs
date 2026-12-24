@@ -20,7 +20,7 @@ public static partial class ServerTimeZone
     public static bool IsValid(string? id) => id is { Length: <= 64 } && IanaName().IsMatch(id) && TimeZoneInfo.TryFindSystemTimeZoneById(id, out _);
 
     /// <summary>Zur Auswahl: die üblichen und auf jeden Fall die gerade geltende.</summary>
-    public static IEnumerable<string> Choices => Pages.Devices.DetailsModel.TimeZones.Concat(IsValid(Current) ? [Current] : []).Distinct();
+    public static IEnumerable<string> Choices => Pages.Devices.DetailsModel.TimeZones.Append(Current).Where(IsValid).Distinct();
 
     public static async Task LoadAsync(BastionDbContext db, CancellationToken ct = default)
     {

@@ -1,292 +1,55 @@
-// Zuweisungen (ab 0.28.0): Regel-Liste und Regel-Editor mit verschachtelten Gruppen, UND/ODER und Drag & Drop.
+// Zuweisungen (ab 0.28.0): Liste und alles, was mehrere Seiten brauchen, etwa Auswahlfelder, Ausnahmen und „Ausnehmen“. Der Editor steht in assignment-editor.js.
 (() => {
+    'use strict';
     const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
-    const toast = (text, kind) => window.bastionToast ? window.bastionToast(text, kind) : console.log(text);
+    const toast = (text, kind) => window.bastionToast(text, kind);
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const ico = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" /></svg>`;
     const Icons = {
-        plus: 'M12 5v14M5 12h14',
-        trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
-        close: 'M6 6l12 12M18 6L6 18',
-        grip: 'M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01',
-        device: 'M3 4h18v12H3zM8 20h8M12 16v4',
-        caret: 'M6 9l6 6 6-6',
-        check: 'M5 12l5 5L20 7',
+        caret: 'M6 9l6 6 6-6', check: 'M5 12l5 5L20 7', trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', device: 'M3 4h18v12H3zM8 20h8M12 16v4',
+        customer: 'M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16M8 10h4M8 14h4', site: 'M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12zM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+        tag: 'M3 12V4h8l10 10-8 8zM7.5 7.5h.01', rule: 'M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2', out: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM6 6l12 12',
+        open: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', export: 'M12 4v11M7 10l5 5 5-5M5 20h14',
     };
+    const MaxShown = 200, offline = { ok: false, message: 'Keine Verbindung zum Server.' };
+    const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-    async function post(handler, data, json, path = location.pathname) {
-        const url = path + '?handler=' + handler;
-        const res = await fetch(url, {
+    /** json = Daten als JSON statt als Formular, type „text“ liefert den Text der Antwort. */
+    async function post(handler, data, json = false, path = location.pathname, type = 'json') {
+        const res = await fetch(path + '?handler=' + handler, {
             method: 'POST',
-            headers: json
-                ? { Accept: 'application/json', 'Content-Type': 'application/json', RequestVerificationToken: token }
-                : { Accept: 'application/json', RequestVerificationToken: token },
-            body: json ? JSON.stringify(data) : new URLSearchParams(data),
+            headers: { Accept: type === 'text' ? 'text/html' : 'application/json', RequestVerificationToken: token, ...(json ? { 'Content-Type': 'application/json' } : {}) },
+            body: json ? JSON.stringify(data) : data instanceof FormData ? data : new URLSearchParams(data),
         });
         if (res.status === 403) return { ok: false, message: 'Dafür fehlt dir das Recht.' };
+        if (res.redirected) return { ok: false, message: 'Du bist nicht mehr angemeldet. Bitte die Seite neu laden.' };
         if (!res.ok) return { ok: false, message: 'Fehler ' + res.status };
-        return res.json();
+        return type === 'text' ? res.text() : res.json();
     }
+    const get = url => fetch(url, { cache: 'no-store', headers: { Accept: 'application/json' } }).then(r => r.ok && !r.redirected ? r.json() : null, () => null);
 
-    /** Dialog vor dem Löschen. Er zeigt, wo die Regeln verwendet werden. true = gelöscht. */
-    async function remove(ids, name) {
-        const uses = await fetch('/assignments?handler=Uses&ids=' + ids, { cache: 'no-store', headers: { Accept: 'application/json' } }).then(r => r.ok && !r.redirected ? r.json() : null, () => null);
-        if (!uses) { toast('Bastion konnte nicht prüfen, wo die Regel verwendet wird. Bitte noch einmal versuchen.', 'error'); return false; }
-        const one = !ids.includes(','), fixed = uses.filter(u => !u.loose), blocked = fixed.length > 0;
-        const what = one ? `„${name}“` : name;
-        const items = (blocked ? fixed : uses).map(u => `<li>${u.href ? `<a href="${esc(u.href)}">${esc(u.name)}</a>` : `<strong>${esc(u.name)}</strong>`}
-            <span class="badge">${u.rule ? 'Regel' : 'Einstellung'}</span> <span class="muted">${esc(u.note)}${one ? '' : ` · verwendet „${esc(u.target)}“`}</span></li>`).join('');
-        const text = blocked ? 'Diese Stellen würden sonst unbemerkt mehr oder weniger Geräte treffen. Nimm die Regel zuerst dort heraus.'
-            : uses.length ? 'Diese Regeln hängen von allen Zuweisungen ab. Nach dem Löschen können sie andere Geräte treffen.'
-            : 'Keine andere Stelle verwendet sie. Das Löschen lässt sich nicht rückgängig machen.';
+    /** Dialog aus HTML, räumt sich beim Schließen selbst weg. */
+    function dialog(html, cls = 'modal wide') {
         const d = document.createElement('dialog');
-        d.className = 'modal wide';
-        d.innerHTML = `<form method="dialog" class="modal-body">
-            <div class="modal-head"><h2>${esc(blocked ? (one ? `${what} wird noch verwendet` : 'Markierte Regeln werden noch verwendet') : `${what} löschen?`)}</h2></div>
-            <p class="asg-remove-text">${text}</p>${items ? `<ul class="asg-devlist asg-refs asg-remove-list">${items}</ul>` : ''}
-            <div class="modal-actions"><button type="submit" class="button secondary" value="">${blocked ? 'Schließen' : 'Abbrechen'}</button>
-            ${blocked ? '' : '<button type="submit" class="button danger" value="ok">Löschen</button>'}</div></form>`;
+        d.className = cls;
+        d.innerHTML = html;
         document.body.append(d);
+        d.addEventListener('close', () => d.remove());
+        d.addEventListener('click', e => { if (e.target.closest('[data-cancel]')) d.close(); });
         d.showModal();
-        await new Promise(done => d.addEventListener('close', done, { once: true }));
-        d.remove();
-        if (d.returnValue !== 'ok') return false;
-        const r = await post('Delete', { ids, confirmed: uses.length > 0 }, false, '/assignments').catch(() => ({ ok: false, message: 'Keine Verbindung zum Server.' }));
-        if (!r.ok) toast(r.message, 'error');
-        return r.ok;
+        return d;
     }
 
-    // ---------------- Liste ----------------
-    const list = document.querySelector('[data-asg-list]');
-    const newBtn = document.querySelector('[data-asg-new]');
-    if (newBtn) newBtn.addEventListener('click', async () => {
-        const name = await bastionPrompt('Vergib einen sprechenden Namen. Filter, Priorität und Typ legst du danach im Editor fest.', '', {
-            title: 'Neue Zuweisung', ok: 'Anlegen', label: 'Name der Zuweisung', placeholder: 'z. B. „Server mit Tag Backup“', maxLength: 200,
-        });
-        if (!name) return;
-        const r = await post('Create', { name });
-        if (r.ok) location.href = '/assignments/' + r.extra.id;
-        else toast(r.message, 'error');
-    });
-    if (list) {
-        const table = document.querySelector('.asg-table');
-        const rows = [...table.querySelectorAll('tbody tr[data-id]')];
-        const q = list.querySelector('[data-asg-q]');
-        const type = list.querySelector('[data-asg-type]');
-        const empty = table.querySelector('[data-asg-empty]');
-        const count = document.querySelector('[data-asg-count]');
-        const all = table.querySelector('[data-asg-all]');
-        const bulk = list.querySelector('[data-asg-bulk]');
-        const key = 'bastion.assignments.list';
-        try { const s = JSON.parse(sessionStorage.getItem(key) || '{}'); q.value = s.q || ''; type.value = s.type || ''; } catch { }
-
-        const foot = window.bastionPaging.footerAfter(table.closest('.table-scroll'), 'assignments', () => apply());
-        const matches = () => {
-            const text = q.value.trim().toLowerCase();
-            return rows.filter(tr => (!text || tr.dataset.name.toLowerCase().includes(text)) && (!type.value || tr.dataset.type === type.value));
-        };
-        const cf = window.bastionFilter.attach(table, { items: matches, change: () => { foot.reset(); apply(); } });
-        function apply() {
-            const hits = cf.apply(matches());
-            const shown = hits.length, page = new Set(foot.slice(hits));
-            for (const tr of rows) tr.hidden = !page.has(tr);
-            if (empty && rows.length) {
-                empty.hidden = shown > 0;
-            }
-            count.textContent = shown === rows.length ? `${rows.length} ${rows.length === 1 ? 'Regel' : 'Regeln'}` : `${shown} von ${rows.length} Regeln`;
-            try { sessionStorage.setItem(key, JSON.stringify({ q: q.value, type: type.value })); } catch { }
-            selection();
-        }
-        const selected = () => rows.filter(tr => !tr.hidden && tr.querySelector('[data-asg-sel]')?.checked);
-        function selection() {
-            if (!bulk) return;
-            const s = selected();
-            rows.forEach(tr => tr.classList.toggle('selected', !!tr.querySelector('[data-asg-sel]')?.checked));
-            bulk.hidden = s.length === 0;
-            bulk.querySelector('[data-asg-selcount]').textContent = `${s.length} markiert`;
-            const visible = rows.filter(tr => !tr.hidden);
-            if (all) { all.checked = s.length > 0 && s.length === visible.length; all.indeterminate = s.length > 0 && s.length < visible.length; }
-        }
-        q.addEventListener('input', apply);
-        type.addEventListener('change', apply);
-        list.querySelector('[data-asg-reload]').addEventListener('click', () => location.reload());
-        all?.addEventListener('change', () => { rows.filter(tr => !tr.hidden).forEach(tr => tr.querySelector('[data-asg-sel]').checked = all.checked); selection(); });
-        table.addEventListener('change', e => { if (e.target.matches('[data-asg-sel]')) selection(); });
-        table.addEventListener('click', async e => {
-            const tr = e.target.closest('tr[data-id]');
-            if (!tr) return;
-            if (e.target.closest('[data-asg-dup]')) {
-                const r = await post('Duplicate', { id: tr.dataset.id });
-                if (r.ok) location.href = '/assignments/' + r.extra.id; else toast(r.message, 'error');
-            } else if (e.target.closest('[data-asg-del]')) {
-                if (await remove(tr.dataset.id, tr.dataset.name)) location.reload();
-            }
-        });
-        bulk?.addEventListener('click', async e => {
-            const op = e.target.closest('[data-asg-bulk-op]')?.dataset.asgBulkOp;
-            if (!op) return;
-            const s = selected();
-            const ids = s.map(tr => tr.dataset.id).join(',');
-            if (op === 'delete') {
-                if (await remove(ids, s.length === 1 ? s[0].dataset.name : `${s.length} Regeln`)) location.reload();
-            } else {
-                const r = await post('Active', { ids, active: op === 'on' });
-                if (r.ok) location.reload(); else toast(r.message, 'error');
-            }
-        });
-        apply();
-    }
-
-    // ---------------- Editor ----------------
-    const editor = document.querySelector('[data-asg-editor]');
-    if (!editor) return;
-    const data = JSON.parse(editor.querySelector('[data-asg-data]').textContent);
-    const canEdit = !!data.canEdit;
-    const rule = data.rule;
-    const fields = Object.fromEntries(data.catalog.fields.map(f => [f.key, f]));
-    const ops = data.catalog.operators;
-    const customers = data.customers;
-    const SuggestFields = new Set(['name', 'os', 'manufacturer', 'model', 'domain', 'ou', 'tags', 'customer', 'site', 'software', 'softwareVersion', 'service', 'role', 'ruleName', 'custom']);
-    let seq = 0;
-    let dirty = false, draft = null;
-    // Entwurf: „Wiederherstellen“ lädt die Seite neu und baut sie aus dem Entwurf statt aus dem gespeicherten Stand auf.
-    const DraftKey = location.pathname, RestoreKey = 'bastion-restore:' + DraftKey;
-    const plain = n => n.items ? { op: n.op === 'or' ? 'or' : 'and', items: n.items.filter(c => c && (c.items || fields[c.field])).map(plain) } : strip(n);
-    const draftBase = { name: rule.name, priority: rule.priority, type: rule.type, active: rule.active, allCustomers: rule.allCustomers, customerIds: rule.customerIds || [], siteIds: rule.siteIds || [], filter: plain(rule.filter?.items ? rule.filter : { items: [] }) };
-    let restored = false;
-    function restoreDraft(d) { try { sessionStorage.setItem(RestoreKey, JSON.stringify(d)); } catch { return; } location.reload(); }
-    try {
-        const d = JSON.parse(sessionStorage.getItem(RestoreKey));
-        sessionStorage.removeItem(RestoreKey);
-        if (canEdit && d?.filter?.items && data.types.some(t => t.key === d.type)) {
-            Object.assign(rule, d, { filter: plain(d.filter) });
-            restored = true;
-        }
-    } catch { }
-
-    // Jeder Knoten bekommt eine Kennung für Drag & Drop; beim Speichern fällt sie weg.
-    function prepare(node) {
-        node._id = ++seq;
-        if (node.items) node.items.forEach(prepare);
-        return node;
-    }
-    const root = prepare(rule.filter && rule.filter.items ? rule.filter : { op: 'and', items: [] });
-    root.op = root.op === 'or' ? 'or' : 'and';
-    function strip(node) {
-        if (node.items) return { op: node.op, items: node.items.map(strip) };
-        const o = { field: node.field, cmp: node.cmp, value: node.value ?? '' };
-        if (node.version != null) o.version = node.version;
-        if (node.field === 'custom' && node.key) o.key = node.key;
-        return o;
-    }
-    function find(id, node = root, parent = null) {
-        if (node._id === id) return { node, parent };
-        for (const c of node.items || []) { const r = find(id, c, node); if (r) return r; }
-        return null;
-    }
-    const contains = (node, id) => node._id === id || (node.items || []).some(c => contains(c, id));
-
-    // --- Kopf und Grundfelder ---
-    const $ = s => document.querySelector(s);
-    const nameIn = editor.querySelector('[data-asg-name]');
-    const prioIn = editor.querySelector('[data-asg-prio]');
-    const typeSel = editor.querySelector('[data-asg-type]');
-    const typeDesc = editor.querySelector('[data-asg-type-desc]');
-    const activeIn = editor.querySelector('[data-asg-active]');
-    const allCust = editor.querySelector('[data-asg-allcust]');
-    const allSites = editor.querySelector('[data-asg-allsites]');
-    const custBox = editor.querySelector('[data-asg-customers]');
-    const siteBox = editor.querySelector('[data-asg-sites]');
-    const filterBox = editor.querySelector('[data-asg-filter]');
-
-    nameIn.value = rule.name;
-    prioIn.value = rule.priority;
-    typeSel.innerHTML = data.types.map(t => `<option value="${esc(t.key)}">${esc(t.label)}</option>`).join('');
-    typeSel.value = rule.type;
-    // Typ-Auswahl als eigene Liste: farbige Beschriftung plus Beschreibung je Eintrag.
-    const typeDd = document.createElement('div');
-    typeDd.className = 'asg-dd';
-    typeSel.hidden = true;
-    typeSel.after(typeDd);
-    const typeBadge = key => { const t = data.types.find(x => x.key === key); return `<span class="badge asg-type-${esc(key)}">${esc(t ? t.label : key)}</span>`; };
-    function renderTypeDd(open) {
-        typeDd.innerHTML = `<button type="button" class="asg-dd-field" ${canEdit ? '' : 'disabled'} aria-haspopup="listbox">${typeBadge(typeSel.value)}
-                <span class="asg-picker-caret">${ico(Icons.caret)}</span></button>
-            <div class="asg-dd-menu" role="listbox" ${open ? '' : 'hidden'}>${data.types.map(t => `
-                <button type="button" class="asg-dd-opt ${t.key === typeSel.value ? 'on' : ''}" data-type="${esc(t.key)}" role="option">
-                    <span class="asg-dd-check">${t.key === typeSel.value ? ico(Icons.check) : ''}</span>
-                    <span>${typeBadge(t.key)}<span class="asg-dd-desc">${esc(t.description)}</span></span>
-                </button>`).join('')}</div>`;
-    }
-    renderTypeDd(false);
-    typeDd.addEventListener('click', e => {
-        const opt = e.target.closest('[data-type]');
-        if (opt) {
-            typeSel.value = opt.dataset.type;
-            typeSel.dispatchEvent(new Event('change'));
-            renderTypeDd(false);
-            typeDd.querySelector('.asg-dd-field').focus();
-            return;
-        }
-        if (e.target.closest('.asg-dd-field')) renderTypeDd(typeDd.querySelector('.asg-dd-menu').hidden);
-    });
-    typeDd.addEventListener('keydown', e => { if (e.key === 'Escape') renderTypeDd(false); });
-    document.addEventListener('click', e => { if (e.target.isConnected && !typeDd.contains(e.target) && !typeDd.querySelector('.asg-dd-menu').hidden) renderTypeDd(false); });
-    // „Ausgewertet von“: welche Bereiche diese Regel auswerten (Typ „Alle“ = alle Bereiche).
-    function renderUsedBy() {
-        const usedBy = $('[data-asg-usedby]');
-        if (!usedBy) return;
-        const keys = typeSel.value === 'all' ? data.types.filter(t => t.key !== 'all').map(t => t.key) : [typeSel.value];
-        usedBy.innerHTML = keys.map(typeBadge).join(' ');
-    }
-    renderUsedBy();
-    activeIn.checked = rule.active;
-    allCust.checked = rule.allCustomers;
-    const state = { customerIds: new Set(rule.customerIds || []), siteIds: new Set(rule.siteIds || []) };
-    allSites.checked = state.siteIds.size === 0;
-
-    function typeInfo() {
-        const t = data.types.find(x => x.key === typeSel.value);
-        typeDesc.textContent = t ? t.description : '';
-    }
-    function head() {
-        $('[data-asg-head-name]').textContent = nameIn.value.trim() || rule.name;
-        const t = data.types.find(x => x.key === typeSel.value);
-        const tb = $('[data-asg-head-type]');
-        tb.textContent = t ? t.label : typeSel.value;
-        tb.className = 'badge asg-type-' + typeSel.value;
-        const ab = $('[data-asg-head-active]');
-        ab.textContent = activeIn.checked ? 'Aktiv' : 'Inaktiv';
-        ab.className = 'badge' + (activeIn.checked ? ' ok' : '');
-        $('[data-asg-head-prio]').textContent = 'Priorität: ' + (prioIn.value || 0);
-    }
-    function changed(preview = true) {
-        dirty = true;
-        draft?.changed();
-        head();
-        if (preview) schedulePreview();
-    }
-    typeInfo();
-    nameIn.addEventListener('input', () => changed(false));
-    prioIn.addEventListener('input', () => changed(false));
-    typeSel.addEventListener('change', () => { typeInfo(); renderUsedBy(); changed(false); });
-    activeIn.addEventListener('change', () => changed(false));
-    // „Für alle Kunden“ / „Für alle Standorte“ einschalten leert die Auswahl darunter.
-    allCust.addEventListener('change', () => {
-        if (allCust.checked) { state.customerIds.clear(); state.siteIds.clear(); allSites.checked = true; }
-        renderScope(); changed();
-    });
-    allSites.addEventListener('change', () => { if (allSites.checked) state.siteIds.clear(); renderScope(); changed(); });
-
-    // --- Auswahl Kunden und Standorte: Chips, Suche direkt im Feld, Liste mit Haken, bleibt beim Auswählen offen ---
+    // --- Auswahl mit Chips, Suche direkt im Feld, Liste mit Haken, bleibt beim Auswählen offen ---
     function picker(box, items, selected, opts) {
-        const chips = [...selected].map(id => items.find(i => i.id === id)).filter(Boolean);
-        const off = !!opts.disabled || !canEdit;
-        box.classList.toggle('disabled', !!opts.disabled);
+        const chips = [...selected].map(id => items.find(i => i.id === id) || (opts.free ? { id, name: id } : null)).filter(Boolean);
+        const off = !!opts.disabled;
+        box.classList.toggle('disabled', off);
         box._q = box._q || '';
+        const single = !!opts.single;
         box.innerHTML = `
             <div class="asg-picker-field">
-                ${chips.map(c => `<span class="tag">${esc(c.name)}${off ? '' : `<button type="button" data-remove="${esc(c.id)}" aria-label="${esc(c.name)} entfernen">×</button>`}</span>`).join('')}
+                ${chips.map(c => `<span class="tag">${esc(c.name)}${off ? '' : `<button type="button" data-pick-remove="${esc(c.id)}" aria-label="${esc(c.name)} entfernen">×</button>`}</span>`).join('')}
                 <input type="text" class="asg-picker-input" placeholder="${esc(chips.length ? '' : opts.placeholder)}" value="${esc(box._q)}" autocomplete="off" ${off ? 'disabled' : ''} />
                 ${chips.length && !off ? `<button type="button" class="asg-picker-clear" data-clear aria-label="Auswahl leeren" data-tip="Auswahl leeren">×</button>` : ''}
                 <span class="asg-picker-caret">${ico(Icons.caret)}</span>
@@ -300,29 +63,33 @@
         let active = 0;
         function fill() {
             const t = box._q.trim().toLowerCase();
-            const shown = items.filter(i => !t || i.name.toLowerCase().includes(t));
+            const all = items.filter(i => !t || i.name.toLowerCase().includes(t) || (i.sub || '').toLowerCase().includes(t)), shown = all.slice(0, MaxShown);
+            if (opts.free && t && !items.some(i => i.name.toLowerCase() === t)) shown.push({ id: box._q.trim(), name: `„${box._q.trim()}“ neu` });
             active = Math.min(active, Math.max(0, shown.length - 1));
             listEl.innerHTML = shown.length
                 ? shown.map((i, n) => `<button type="button" class="asg-picker-opt ${selected.has(i.id) ? 'on' : ''} ${n === active ? 'active' : ''}" data-id="${esc(i.id)}" role="option">
-                    <span class="asg-dd-check">${selected.has(i.id) ? ico(Icons.check) : ''}</span>${esc(i.name)}</button>`).join('')
-                : '<p class="muted fine">Nichts gefunden.</p>';
+                    <span class="asg-dd-check">${selected.has(i.id) ? ico(Icons.check) : ''}</span>${esc(i.name)}${i.sub ? ` <span class="muted fine">${esc(i.sub)}</span>` : ''}</button>`).join('') + (all.length > shown.length ? `<p class="muted fine">${all.length - shown.length} weitere, bitte tippen.</p>` : '')
+                : `<p class="muted fine">${opts.free && !t ? 'Eintippen und mit Enter übernehmen.' : 'Nichts gefunden.'}</p>`;
         }
         const open = () => { box._open = true; menu.hidden = false; fill(); };
         if (box._open) fill();
-        const toggle = id => { if (selected.has(id)) selected.delete(id); else selected.add(id); opts.onChange(); };
+        const toggle = id => {
+            if (single) { selected.clear(); selected.add(id); box._open = false; box._q = ''; }
+            else if (selected.has(id)) selected.delete(id); else { selected.add(id); if (opts.free) box._q = ''; }
+            opts.onChange();
+        };
         field.addEventListener('mousedown', e => {
-            if (e.target.closest('[data-remove], [data-clear]')) return;
+            if (e.target.closest('[data-pick-remove], [data-clear]')) return;
             if (e.target !== input) e.preventDefault();
             input.focus();
             if (menu.hidden) open(); else if (e.target !== input) { box._open = false; menu.hidden = true; }
         });
         field.addEventListener('click', e => {
-            const rm = e.target.closest('[data-remove]');
-            if (rm) { selected.delete(rm.dataset.remove); opts.onChange(); return; }
+            const rm = e.target.closest('[data-pick-remove]');
+            if (rm) { selected.delete(rm.dataset.pickRemove); opts.onChange(); return; }
             if (e.target.closest('[data-clear]')) { selected.clear(); box._q = ''; opts.onChange(); }
         });
         input.addEventListener('input', () => { box._q = input.value; active = 0; open(); });
-        input.addEventListener('focus', () => { if (menu.hidden) open(); });
         input.addEventListener('keydown', e => {
             const opts2 = [...listEl.querySelectorAll('[data-id]')];
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -348,524 +115,252 @@
             if (p._open && !p.contains(e.target)) { p._open = false; p._q = ''; const m = p.querySelector('.asg-picker-menu'); if (m) m.hidden = true; const i = p.querySelector('.asg-picker-input'); if (i) i.value = ''; }
         });
     });
-    function renderScope() {
-        // Fokus und offene Liste bleiben nach dem Neuzeichnen erhalten.
-        const focused = document.activeElement?.closest?.('.asg-picker');
-        picker(custBox, customers, state.customerIds, {
-            disabled: allCust.checked, placeholder: allCust.checked ? 'Alle Kunden' : 'Kunden wählen …',
-            onChange: () => {
-                if (state.customerIds.size !== 1) { state.siteIds.clear(); allSites.checked = true; }
-                renderScope(); changed();
-            },
-        });
-        const single = !allCust.checked && state.customerIds.size === 1;
-        const cust = single ? customers.find(c => c.id === [...state.customerIds][0]) : null;
-        allSites.disabled = !single || !canEdit;
-        if (!single) allSites.checked = true;
-        picker(siteBox, cust ? cust.sites : [], state.siteIds, {
-            disabled: !single || allSites.checked,
-            placeholder: !single ? (allCust.checked ? 'Alle Standorte' : 'Erst einen einzelnen Kunden wählen, um Standorte zu filtern.') : allSites.checked ? 'Alle Standorte von ' + cust.name : 'Standorte wählen …',
-            onChange: () => { renderScope(); changed(); },
-        });
-        if (focused) focused.querySelector('.asg-picker-input:not(:disabled)')?.focus();
-    }
-    renderScope();
-
-    // --- Filterbaum ---
-    const fieldOptions = data.catalog.fields.map(f => `<option value="${esc(f.key)}">${esc(f.label)}</option>`).join('');
-    const customFields = data.customFields || [];
-    const CustomKinds = { number: 'number', bool: 'bool', list: 'choice', date: 'date' };
-    const customOf = node => customFields.find(c => c.id === node.key);
-    // Filterart einer Bedingung; bei eigenen Feldern nach dem Typ des gewählten Felds.
-    function kindOf(node) {
-        const f = fields[node.field];
-        if (!f) return 'text';
-        if (f.kind !== 'custom') return f.kind;
-        const c = customOf(node);
-        return c ? CustomKinds[c.type] || 'text' : 'text';
-    }
-    function opsFor(node) { return ops[kindOf(node)] || []; }
-    function newCondition() { return prepare({ field: 'name', cmp: 'eq', value: '' }); }
-    function newGroup() { return prepare({ op: 'and', items: [] }); }
-
-    function valueInput(node) {
-        const f = fields[node.field];
-        const op = opsFor(node).find(o => o.key === node.cmp);
-        const dis = canEdit ? '' : 'disabled';
-        if (!f) return '';
-        const kind = kindOf(node);
-        if (f.kind === 'version') {
-            return `<input type="text" class="asg-in" data-k="value" value="${esc(node.value)}" placeholder="${esc(f.placeholder)}" data-suggest ${dis} autocomplete="off" />` +
-                (op && op.needsValue ? `<input type="text" class="asg-in asg-version" data-k="version" value="${esc(node.version)}" placeholder="Version, z. B. 24.1" ${dis} />` : '');
-        }
-        if (op && !op.needsValue) return '<span class="asg-in asg-novalue"></span>';
-        if (f.kind === 'custom' && !customOf(node)) return '<span class="asg-in asg-novalue"></span>';
-        if (kind === 'choice' && op && !op.multi) {
-            const c = customOf(node);
-            return `<select class="select asg-in" data-k="value" ${dis}><option value="">Bitte wählen</option>${c.options.map(o => `<option ${o === node.value ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
-        }
-        if (kind === 'date') return `<input type="date" class="asg-in" data-k="value" value="${esc(node.value)}" ${dis} />`;
-        if (kind === 'number') return `<input type="text" inputmode="decimal" class="asg-in" data-k="value" value="${esc(node.value)}" placeholder="Zahl" ${dis} autocomplete="off" />`;
-        if (f.kind === 'enum') {
-            return `<select class="select asg-in" data-k="value" ${dis}><option value="">Bitte wählen</option>${f.options.map(o => `<option ${o === node.value ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
-        }
-        if (kind === 'bool') {
-            return `<select class="select asg-in" data-k="value" ${dis}><option value="true" ${node.value !== 'false' ? 'selected' : ''}>Ja</option><option value="false" ${node.value === 'false' ? 'selected' : ''}>Nein</option></select>`;
-        }
-        if (f.kind === 'rule') {
-            const opts = data.rules.map(r => `<option value="${esc(r.id)}" ${r.id === node.value ? 'selected' : ''}>${esc(r.name)}</option>`).join('');
-            const missing = node.value && !data.rules.some(r => r.id === node.value) ? '<option value="" selected>(gelöschte Regel)</option>' : '';
-            return `<select class="select asg-in" data-k="value" ${dis}><option value="">Regel wählen</option>${missing}${opts}</select>`;
-        }
-        if (op && op.multi) {
-            // Mehrere Werte: Chips mit ×, Eingabe dahinter, Vorschläge darunter.
-            const values = splitValues(node.value);
-            return `<div class="asg-chips ${canEdit ? '' : 'disabled'}" data-chips>
-                ${values.map(chipHtml).join('')}
-                <input type="text" class="asg-chip-input" placeholder="${esc(f.label)} tippen zum Filtern …" ${SuggestFields.has(node.field) ? 'data-suggest' : ''} ${dis} autocomplete="off" />
-                <input type="hidden" class="asg-in" data-k="value" value="${esc(values.join(', '))}" />
-            </div>`;
-        }
-        const ph = f.placeholder ? f.placeholder + ' …' : '';
-        return `<input type="text" class="asg-in" data-k="value" value="${esc(node.value)}" placeholder="${esc(ph)}" ${SuggestFields.has(node.field) ? 'data-suggest' : ''} ${dis} autocomplete="off" />`;
-    }
-
-    function splitValues(v) {
-        const seen = new Set();
-        return String(v ?? '').split(/[,;]/).map(x => x.trim()).filter(x => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()));
-    }
-    function chipHtml(v) { return `<span class="tag" data-chip="${esc(v)}">${esc(v)}${canEdit ? `<button type="button" data-chip-remove aria-label="${esc(v)} entfernen">×</button>` : ''}</span>`; }
-    // Werte eines Chip-Felds setzen und wie eine normale Eingabe melden.
-    function setChips(box, values) {
-        const hidden = box.querySelector('input.asg-in');
-        hidden.value = values.join(', ');
-        box.querySelectorAll('[data-chip]').forEach(c => c.remove());
-        box.querySelector('.asg-chip-input').insertAdjacentHTML('beforebegin', values.map(chipHtml).join(''));
-        hidden.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-    function addChip(input, v) {
-        const box = input.closest('[data-chips]');
-        const values = splitValues(box.querySelector('input.asg-in').value);
-        for (const x of splitValues(v)) if (!values.some(y => y.toLowerCase() === x.toLowerCase())) values.push(x);
-        input.value = '';
-        setChips(box, values);
-        input.focus();
-    }
-
-    function renderCondition(node) {
-        const dis = canEdit ? '' : 'disabled';
-        const opOptions = opsFor(node).map(o => `<option value="${esc(o.key)}" ${o.key === node.cmp ? 'selected' : ''}>${esc(o.label)}</option>`).join('');
-        return `<div class="asg-cond" data-node="${node._id}">
-            ${canEdit ? `<span class="asg-grip" data-grip title="Ziehen zum Verschieben">${ico(Icons.grip)}</span>` : ''}
-            <select class="select asg-in" data-k="field" ${dis}>${fieldOptions.replace(`value="${esc(node.field)}"`, m => m + ' selected')}</select>
-            ${node.field === 'custom' ? (customFields.length
-                ? `<select class="select asg-in" data-k="key" ${dis}>${customOf(node) ? '' : '<option value="" selected>Feld wählen</option>'}${customFields.map(c => `<option value="${esc(c.id)}" ${c.id === node.key ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`
-                : '<span class="asg-in asg-novalue muted fine">Noch keine eigenen Felder angelegt (Einstellungen).</span>') : ''}
-            <select class="select asg-in" data-k="cmp" ${dis}>${opOptions}</select>
-            ${valueInput(node)}
-            ${canEdit ? `<button type="button" class="icon-button danger" data-del data-tip="Bedingung löschen">${ico(Icons.trash)}</button>` : ''}
-        </div>`;
-    }
-
-    function renderGroup(node, depth) {
-        const isRoot = node === root;
-        const items = node.items.map(c => c.items ? renderGroup(c, depth + 1) : renderCondition(c)).join('');
-        return `<div class="asg-group ${node.op === 'or' ? 'or' : 'and'}" data-node="${node._id}" data-depth="${depth}">
-            <div class="asg-group-head">
-                ${canEdit && !isRoot ? `<span class="asg-grip" data-grip title="Gruppe ziehen zum Verschieben">${ico(Icons.grip)}</span>` : ''}
-                <div class="asg-andor" role="group" aria-label="Verknüpfung">
-                    <button type="button" class="${node.op === 'and' ? 'on' : ''}" data-op="and" ${canEdit ? '' : 'disabled'}>UND</button>
-                    <button type="button" class="${node.op === 'or' ? 'on' : ''}" data-op="or" ${canEdit ? '' : 'disabled'}>ODER</button>
-                </div>
-                <span class="muted fine">${node.op === 'or' ? 'mindestens eine Bedingung muss zutreffen' : 'alle Bedingungen müssen zutreffen'}</span>
-                ${canEdit && !isRoot ? `<button type="button" class="icon-button asg-group-del" data-del data-tip="Gruppe löschen">${ico(Icons.close)}</button>` : ''}
-            </div>
-            <div class="asg-items" data-items="${node._id}">
-                ${items || `<p class="muted fine asg-empty">Noch keine Bedingungen. Über „Neue Bedingung“ hinzufügen${canEdit ? ' oder etwas hierher ziehen' : ''}.</p>`}
-            </div>
-            ${canEdit ? `<div class="asg-group-foot">
-                <button type="button" class="button small asg-add" data-add="cond">${ico(Icons.plus)} Neue Bedingung</button>
-                <button type="button" class="button small secondary" data-add="group">${ico(Icons.plus)} Neue Gruppe</button>
-            </div>` : ''}
-        </div>`;
-    }
-
-    function renderFilter() {
-        filterBox.innerHTML = renderGroup(root, 0);
-        enhance();
-    }
-
-    // --- Auswahlfelder der Bedingungen zum Tippen und Suchen (Feld, Vergleich, eigenes Feld, Auswahlwerte) ---
-    // Die eigentliche <select> bleibt (versteckt) im Baum, damit Auswertung und Speichern unverändert bleiben.
-    function enhance() {
-        filterBox.querySelectorAll('select.asg-in:not([data-combo])').forEach(sel => {
-            window.bastionCombo(sel, {
-                skip: o => o.value === '' && o.text.startsWith('('),
-                // Gleicher Wert: weiter zum nächsten Eingabefeld der Bedingung.
-                onSame: input => {
-                    const row = input.closest('.asg-cond');
-                    const all = row ? [...row.querySelectorAll('.asg-combo-input, input.asg-in')] : [];
-                    all[all.indexOf(input) + 1]?.focus();
+    // ---------------- Ausnahmen ----------------
+    const Kinds = { device: ['Gerät', 'Gerät wählen …'], customer: ['Kunde', 'Kunden wählen …'], site: ['Standort', 'Standort wählen …'], tag: ['Tag', 'Tag wählen oder eintippen …'], rule: ['Zuweisung', 'Zuweisung wählen …'] };
+    const keyOf = e => e.kind === 'tag' ? 'tag:' + e.tag.trim().toLowerCase() : `${e.kind}:${e.id}`;
+    /**
+     * Liste der Ausnahmen zum Bearbeiten, in der Zuweisung und in den Einstellungen. list wird direkt verändert, items = { device, customer, site, tag, rule } mit { id, name, sub }.
+     * globals = Ausnahmen aus den Einstellungen, nur zum Ansehen. Auch für „Nur bei“ an eigenen Feldern: notes = false lässt Notiz und Namen weg, words ändert die Beschriftungen.
+     */
+    function exceptions(box, { list, items, globals = [], canEdit, onChange, empty = 'Noch keine Ausnahmen.', notes = true, words = {} }) {
+        const W = { what: 'Was soll ausgenommen werden?', remove: 'Ausnahme entfernen', off: 'Solange sie ausgeschaltet ist, nimmt sie nichts aus', ...words };
+        box.innerHTML = '<ul class="asg-ex-list"></ul>' + (canEdit ? `<div class="asg-ex-new"><select class="select" aria-label="${W.what}">${Object.entries(Kinds).map(([k, [label]]) => `<option value="${k}">${label}</option>`).join('')}</select><div class="asg-picker"></div></div>` : '');
+        const ul = box.querySelector('ul'), kind = box.querySelector('select'), add = box.querySelector('.asg-ex-new .asg-picker');
+        const nameOf = e => e.kind === 'tag' ? e.tag : items[e.kind].find(x => x.id === e.id)?.name || '(gelöscht)';
+        const sub = e => e.kind === 'rule' && items.rule.find(x => x.id === e.id)?.active === false ? '<span class="badge warn" data-tip="${W.off}">Inaktiv</span>' : esc(items[e.kind].find(x => x.id === e.id)?.sub || '');
+        const line = (e, global) => `<li data-ex="${esc(keyOf(e))}" class="${global ? 'global' : ''}"><span class="asg-dev-ico" data-tip="${Kinds[e.kind][0]}">${ico(Icons[e.kind])}</span>
+            <span class="asg-ex-name"><strong>${esc(nameOf(e))}</strong> <span class="muted fine">${[Kinds[e.kind][0], sub(e)].filter(Boolean).join(' · ')}</span></span>
+            ${global ? `<span class="muted asg-ex-note">${esc(e.note || '')}</span><a class="badge brand" href="/settings/assignments" data-tip="Gilt für alle Zuweisungen, ändern kannst du es in den Einstellungen">Global</a>`
+            : `${notes ? `<input type="text" class="asg-ex-note" maxlength="300" value="${esc(e.note || '')}" placeholder="Notiz, zum Beispiel warum" aria-label="Notiz" ${canEdit ? '' : 'disabled'} />
+            <span class="muted fine asg-ex-by">${e.by ? esc(`${e.by}${e.at ? ', ' + new Date(e.at).toLocaleDateString('de-DE') : ''}`) : 'neu'}</span>` : ''}
+            ${canEdit ? `<button type="button" class="icon-button danger" data-ex-del data-tip="${W.remove}">${ico(Icons.trash)}</button>` : ''}`}</li>`;
+        function draw() {
+            ul.innerHTML = globals.map(e => line(e, true)).join('') + list.map(e => line(e, false)).join('') || `<li class="muted">${empty}</li>`;
+            if (!add) return;
+            const k = kind.value, taken = new Set(list.filter(e => e.kind === k).map(e => k === 'tag' ? e.tag.toLowerCase() : e.id)), chosen = new Set();
+            picker(add, items[k].filter(x => !taken.has(k === 'tag' ? x.id.toLowerCase() : x.id)), chosen, {
+                single: true, free: k === 'tag', placeholder: Kinds[k][1],
+                onChange() {
+                    const id = [...chosen][0];
+                    if (!id || k === 'tag' && taken.has(id.toLowerCase())) return;
+                    const e = k === 'tag' ? { kind: k, tag: id, note: '' } : { kind: k, id, note: '' };
+                    list.push(e);
+                    draw(); onChange(true);
+                    (notes ? ul.querySelector(`[data-ex="${CSS.escape(keyOf(e))}"] input`) : add.querySelector('input'))?.focus();
                 },
             });
+        }
+        kind?.addEventListener('change', () => { add._q = ''; draw(); });
+        ul.addEventListener('input', e => { const row = e.target.closest('[data-ex]'); list.find(x => keyOf(x) === row.dataset.ex).note = e.target.value; onChange(false); });
+        ul.addEventListener('click', e => {
+            if (!e.target.closest('[data-ex-del]')) return;
+            const key = e.target.closest('[data-ex]').dataset.ex;
+            list.splice(list.findIndex(x => keyOf(x) === key), 1);
+            draw(); onChange(true);
         });
+        draw();
     }
-    // Fokus auf ein Feld einer Bedingung; bei Auswahlfeldern auf das Suchfeld.
-    function focusK(node, k) {
-        const el = filterBox.querySelector(`[data-node="${node._id}"] [data-k="${k}"]`);
-        (el?.closest('.asg-combo')?.querySelector('.asg-combo-input') || el?.closest('[data-chips]')?.querySelector('.asg-chip-input') || el)?.focus();
-    }
-    renderFilter();
 
-    filterBox.addEventListener('click', e => {
-        if (!canEdit) return;
-        const el = e.target.closest('[data-node]');
-        if (!el) return;
-        const id = +el.dataset.node;
-        const hit = find(id);
-        if (!hit) return;
-        const opBtn = e.target.closest('[data-op]');
-        if (opBtn) { hit.node.op = opBtn.dataset.op; renderFilter(); changed(); return; }
-        const add = e.target.closest('[data-add]');
-        if (add) {
-            const node = add.dataset.add === 'group' ? newGroup() : newCondition();
-            hit.node.items.push(node);
-            renderFilter();
-            changed(false);
-            if (!node.items) focusK(node, 'field');
-            return;
-        }
-        if (e.target.closest('[data-del]') && hit.parent) {
-            hit.parent.items.splice(hit.parent.items.indexOf(hit.node), 1);
-            renderFilter();
-            changed();
-        }
-    });
-    function onEdit(e) {
-        const input = e.target.closest('.asg-in');
-        if (!input) return;
-        const el = input.closest('[data-node]');
-        const hit = find(+el.dataset.node);
-        if (!hit) return;
-        const node = hit.node;
-        const k = input.dataset.k;
-        node[k] = input.value;
-        if (k === 'field' || k === 'key') {
-            // Neues Feld: ersten passenden Vergleich wählen, Wert leeren.
-            if (k === 'field') node.key = node.field === 'custom' ? customFields[0]?.id : undefined;
-            node.cmp = opsFor(node)[0]?.key || 'eq';
-            node.value = kindOf(node) === 'bool' ? 'true' : '';
-            node.version = fields[node.field]?.kind === 'version' ? '' : undefined;
-            el.outerHTML = renderCondition(node);
-            enhance();
-            focusK(node, k === 'field' && node.field === 'custom' ? 'key' : 'cmp');
-        } else if (k === 'cmp') {
-            if (fields[node.field]?.kind === 'version' && node.version === undefined) node.version = '';
-            // Wechsel zwischen „ist gleich“ (Auswahl) und „ist eines von“ (Text) bei Auswahlfeldern: Wert passt nicht mehr.
-            if (kindOf(node) === 'choice' && input.dataset.k === 'cmp') node.value = '';
-            el.outerHTML = renderCondition(node);
-            enhance();
-            focusK(node, 'value');
-        }
-        changed();
-    }
-    filterBox.addEventListener('change', onEdit);
-    filterBox.addEventListener('input', e => { if (e.target.matches('input.asg-in')) onEdit(e); });
-
-    // --- Vorschläge beim Tippen: passende Werte aus den Geräten (Software, Dienste, Rollen, Betriebssysteme …) ---
-    const sg = document.createElement('div');
-    sg.className = 'asg-suggest';
-    sg.hidden = true;
-    sg.setAttribute('role', 'listbox');
-    document.body.append(sg);
-    let sgInput = null, sgItems = [], sgActive = -1, sgRun = 0, sgTimer = 0;
-    function sgPlace() {
-        if (!sgInput) return;
-        const r = (sgInput.closest('[data-chips]') || sgInput).getBoundingClientRect();
-        sg.style.left = (r.left + window.scrollX) + 'px';
-        sg.style.top = (r.bottom + window.scrollY + 4) + 'px';
-        sg.style.minWidth = r.width + 'px';
-    }
-    function sgClose() { sg.hidden = true; sgInput = null; sgItems = []; sgActive = -1; }
-    function sgDraw() {
-        if (!sgInput || !sgItems.length) { sg.hidden = true; return; }
-        const q = sgQuery(sgInput).toLowerCase();
-        sg.innerHTML = sgItems.map((v, n) => {
-            const i = q ? v.toLowerCase().indexOf(q) : -1;
-            const text = i < 0 ? esc(v) : esc(v.slice(0, i)) + '<mark>' + esc(v.slice(i, i + q.length)) + '</mark>' + esc(v.slice(i + q.length));
-            return `<button type="button" class="${n === sgActive ? 'active' : ''}" data-n="${n}" role="option">${text}</button>`;
-        }).join('');
-        sgPlace();
-        sg.hidden = false;
-    }
-    // Bei „ist eines von“ zählt nur der Teil nach dem letzten Komma.
-    function sgMulti(input) {
-        if (input.closest('[data-chips]')) return false;
-        const node = find(+input.closest('[data-node]').dataset.node)?.node;
-        return !!(node && opsFor(node).find(o => o.key === node.cmp)?.multi);
-    }
-    function sgQuery(input) { const v = input.value; return sgMulti(input) ? v.slice(v.lastIndexOf(',') + 1).trim() : v.trim(); }
-    async function sgLoad(input) {
-        const node = find(+input.closest('[data-node]').dataset.node)?.node;
-        if (!node) return;
-        const mine = ++sgRun;
-        const params = new URLSearchParams({ handler: 'Suggest', field: node.field, q: input.value });
-        if (node.key) params.set('key', node.key);
-        const res = await fetch(location.pathname + '?' + params, { headers: { Accept: 'application/json' } }).catch(() => null);
-        const list = res && res.ok ? await res.json() : [];
-        if (mine !== sgRun || sgInput !== input) return;
-        const q = sgQuery(input).toLowerCase();
-        const chosen = new Set(splitValues(input.closest('[data-chips]')?.querySelector('input.asg-in').value).map(x => x.toLowerCase()));
-        sgItems = list.filter(v => v.toLowerCase() !== q && !chosen.has(v.toLowerCase())).slice(0, 50);
-        sgActive = -1;
-        sgDraw();
-    }
-    function sgPick(n) {
-        const input = sgInput, v = sgItems[n];
-        if (!input || v == null) return;
-        if (input.closest('[data-chips]')) {
-            sgClose();
-            addChip(input, v);
-            sgInput = input;
-            sgLoad(input);
-            return;
-        }
-        if (sgMulti(input)) {
-            const parts = input.value.split(',').map(x => x.trim()).filter(Boolean);
-            if (!input.value.trim().endsWith(',')) parts.pop();
-            parts.push(v);
-            input.value = parts.join(', ');
-        } else input.value = v;
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        sgClose();
-        input.focus();
-    }
-    filterBox.addEventListener('focusin', e => {
-        const input = e.target.closest('input[data-suggest]');
-        if (!input || !canEdit) return;
-        sgInput = input;
-        sgLoad(input);
-    });
-    filterBox.addEventListener('input', e => {
-        const input = e.target.closest('input[data-suggest]');
-        if (!input) return;
-        sgInput = input;
-        clearTimeout(sgTimer);
-        sgTimer = setTimeout(() => sgLoad(input), 120);
-    });
-    filterBox.addEventListener('focusout', e => { if (e.target === sgInput) setTimeout(() => { if (document.activeElement !== sgInput) sgClose(); }, 150); });
-    filterBox.addEventListener('keydown', e => {
-        if (!sgInput || e.target !== sgInput || sg.hidden) return;
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    /** „Ausnehmen“ ohne den Editor. options = [{ kind, id, label, count }], count = betroffene Geräte. true = gespeichert. */
+    async function exempt(rule, name, options) {
+        const d = dialog(`<form method="dialog" class="modal-body"><div class="modal-head"><h2>Aus „${esc(name)}“ ausnehmen</h2></div>
+            ${options.length > 1 ? `<div class="bl-choice asg-exempt">${options.map((o, i) => `<label><input type="radio" name="what" value="${i}" ${i ? '' : 'checked'} /><span><strong>${esc(o.label)}</strong><small>${Kinds[o.kind][0]}${o.count == null ? '' : ` · betrifft ${count(o.count, 'Gerät', 'Geräte')}`}</small></span></label>`).join('')}</div>`
+            : `<p><strong>${esc(options[0].label)}</strong>${options[0].count == null ? '' : `, betrifft ${count(options[0].count, 'Gerät', 'Geräte')}`}</p>`}
+            <p class="muted">Die Zuweisung gilt dort dann nicht mehr, egal was ihre Regeln oder „Sonst“ sagen. Bei Kunden und Standorten auch für Geräte, die später dazukommen.</p>
+            <label class="field">Notiz <input type="text" name="note" maxlength="300" placeholder="Zum Beispiel warum" /></label><p class="error" data-error hidden></p>
+            <div class="modal-actions"><button type="button" class="button secondary" data-cancel>Abbrechen</button><button type="submit" class="button">Ausnehmen</button></div></form>`, 'modal');
+        const f = d.querySelector('form'), error = d.querySelector('[data-error]');
+        let saved = false;
+        f.addEventListener('submit', async e => {
             e.preventDefault();
-            sgActive = (sgActive + (e.key === 'ArrowDown' ? 1 : -1) + sgItems.length + 1) % (sgItems.length + 1);
-            if (sgActive === sgItems.length) sgActive = -1;
-            sgDraw();
-            sg.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
-        } else if (e.key === 'Enter' && sgActive >= 0) { e.preventDefault(); sgPick(sgActive); }
-        else if (e.key === 'Escape') sgClose();
-    });
-    sg.addEventListener('mousedown', e => { e.preventDefault(); const b = e.target.closest('[data-n]'); if (b) sgPick(+b.dataset.n); });
-    window.addEventListener('resize', sgPlace);
-    window.addEventListener('scroll', sgPlace, true);
-
-    // --- Chip-Felder („ist eines von“): Enter oder Komma übernimmt, Rücktaste entfernt den letzten Wert ---
-    filterBox.addEventListener('keydown', e => {
-        const input = e.target.closest('.asg-chip-input');
-        if (!input) return;
-        if ((e.key === 'Enter' || e.key === ',' || e.key === ';') && input.value.trim()) {
-            e.preventDefault();
-            sgClose();
-            addChip(input, input.value);
-            sgInput = input;
-            sgLoad(input);
-        } else if (e.key === 'Enter') e.preventDefault();
-        else if (e.key === 'Backspace' && input.value === '') {
-            const box = input.closest('[data-chips]');
-            const values = splitValues(box.querySelector('input.asg-in').value);
-            if (values.length) { values.pop(); setChips(box, values); sgLoad(input); }
-        }
-    });
-    filterBox.addEventListener('click', e => {
-        const rm = e.target.closest('[data-chip-remove]');
-        const box = e.target.closest('[data-chips]');
-        if (!box || !canEdit) return;
-        if (rm) {
-            const v = rm.closest('[data-chip]').dataset.chip;
-            setChips(box, splitValues(box.querySelector('input.asg-in').value).filter(x => x !== v));
-        }
-        box.querySelector('.asg-chip-input').focus();
-    });
-    // Beim Verlassen: angefangenen Text als Wert übernehmen.
-    filterBox.addEventListener('focusout', e => {
-        const input = e.target.closest?.('.asg-chip-input');
-        if (input && input.value.trim()) setTimeout(() => { if (document.activeElement !== input && input.isConnected && input.value.trim()) addChip(input, input.value), input.blur(); }, 160);
-    });
-
-    // --- Drag & Drop: Bedingungen und Gruppen verschieben, auch in andere Gruppen ---
-    let drag = null;
-    const marker = document.createElement('div');
-    marker.className = 'asg-drop-marker';
-    filterBox.addEventListener('mousedown', e => {
-        const grip = e.target.closest('[data-grip]');
-        if (!grip) return;
-        const el = grip.closest('[data-node]');
-        el.draggable = true;
-    });
-    filterBox.addEventListener('dragstart', e => {
-        const el = e.target.closest?.('[data-node]');
-        if (!el || !el.draggable) { e.preventDefault(); return; }
-        drag = { id: +el.dataset.node, el };
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', 'asg-' + drag.id);
-        requestAnimationFrame(() => el.classList.add('dragging'));
-    });
-    function dropTarget(e) {
-        // Innerste Gruppe unter dem Mauszeiger (auch über Kopf oder Fußleiste einer Gruppe);
-        // nie die gezogene Gruppe selbst oder eine ihrer Untergruppen.
-        let g = e.target.closest?.('.asg-group');
-        while (g && drag && drag.el.contains(g)) g = g.parentElement.closest('.asg-group');
-        if (!g || !filterBox.contains(g)) return null;
-        const items = g.querySelector(':scope > [data-items]');
-        const children = [...items.children].filter(c => c.dataset.node && c !== drag.el);
-        let index = children.length;
-        for (let i = 0; i < children.length; i++) {
-            const r = children[i].getBoundingClientRect();
-            if (e.clientY < r.top + r.height / 2) { index = i; break; }
-        }
-        return { items, index, before: children[index] || null };
-    }
-    filterBox.addEventListener('dragover', e => {
-        if (!drag) return;
-        const t = dropTarget(e);
-        if (!t) { marker.remove(); return; }
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
-        if (t.before) t.items.insertBefore(marker, t.before); else t.items.append(marker);
-        filterBox.querySelectorAll('.asg-group.drop').forEach(g => g.classList.remove('drop'));
-        t.items.parentElement.classList.add('drop');
-    });
-    filterBox.addEventListener('drop', e => {
-        if (!drag) return;
-        e.preventDefault();
-        const t = dropTarget(e);
-        const id = drag.id;
-        end();
-        if (!t) return;
-        const target = find(+t.items.dataset.items)?.node;
-        const hit = find(id);
-        if (!target || !hit || !hit.parent || contains(hit.node, target._id)) return;
-        // Zielposition ohne den gezogenen Knoten zählen (so wie in dropTarget).
-        const siblings = target.items.filter(n => n !== hit.node);
-        const beforeNode = siblings[t.index] || null;
-        hit.parent.items.splice(hit.parent.items.indexOf(hit.node), 1);
-        const at = beforeNode ? target.items.indexOf(beforeNode) : target.items.length;
-        target.items.splice(at, 0, hit.node);
-        renderFilter();
-        changed();
-    });
-    function end() {
-        marker.remove();
-        filterBox.querySelectorAll('.dragging, .asg-group.drop').forEach(x => x.classList.remove('dragging', 'drop'));
-        filterBox.querySelectorAll('[draggable="true"]').forEach(x => x.draggable = false);
-        drag = null;
-    }
-    filterBox.addEventListener('dragend', end);
-    document.addEventListener('mouseup', () => { if (!drag) filterBox.querySelectorAll('[draggable="true"]').forEach(x => x.draggable = false); });
-
-    // --- Vorschau ---
-    const pv = document.querySelector('[data-asg-preview]');
-    const pvCount = pv.querySelector('[data-asg-pv-count]');
-    const pvList = pv.querySelector('[data-asg-pv-list]');
-    const pvFoot = pv.querySelector('[data-asg-pv-foot]');
-    const pvQ = pv.querySelector('[data-asg-pv-q]');
-    const pvErr = pv.querySelector('[data-asg-pv-error]');
-    const PerPage = 50;
-    let hits = [], page = 0, timer = 0, run = 0;
-
-    function payload() {
-        return {
-            name: nameIn.value, priority: parseInt(prioIn.value, 10) || 0, type: typeSel.value, active: activeIn.checked,
-            allCustomers: allCust.checked, customerIds: [...state.customerIds], siteIds: allSites.checked ? [] : [...state.siteIds],
-            filter: strip(root),
-        };
-    }
-    function schedulePreview() { clearTimeout(timer); pvCount.textContent = 'wird berechnet …'; timer = setTimeout(preview, 250); }
-    async function preview() {
-        clearTimeout(timer);
-        const mine = ++run;
-        pvCount.textContent = 'wird berechnet …';
-        const r = await post('Preview', payload(), true).catch(() => ({ ok: false, message: 'Keine Verbindung zum Server.' }));
-        if (mine !== run) return;
-        pvErr.hidden = r.ok;
-        if (!r.ok) { pvErr.textContent = r.message; pvCount.textContent = '–'; return; }
-        hits = r.devices;
-        pvCount.textContent = `${r.matched} von ${r.total} Geräten getroffen`;
-        page = 0;
-        drawPreview();
-    }
-    function drawPreview() {
-        const t = pvQ.value.trim().toLowerCase();
-        const shown = t ? hits.filter(d => [d.name, d.customer, d.site].some(x => (x || '').toLowerCase().includes(t))) : hits;
-        const pages = Math.max(1, Math.ceil(shown.length / PerPage));
-        page = Math.min(page, pages - 1);
-        const slice = shown.slice(page * PerPage, page * PerPage + PerPage);
-        pvList.innerHTML = slice.length
-            ? slice.map(d => `<li><span class="asg-dev-ico">${ico(Icons.device)}</span><a href="${esc(d.href)}">${esc(d.name)}</a>
-                <span class="muted">${d.customer ? esc([d.customer, d.site].filter(Boolean).join(' · ')) : 'nicht zugeordnet'}</span>
-                ${d.class ? `<span class="badge">${esc(d.class)}</span>` : ''}</li>`).join('')
-            : `<li class="muted">${hits.length ? 'Kein Treffer passt zur Suche.' : 'Kein Gerät trifft auf diese Regel zu. Prüfe Filter, Kunden- oder Standortwahl.'}</li>`;
-        pvFoot.innerHTML = shown.length > PerPage
-            ? `<span class="muted">${page * PerPage + 1}–${Math.min(shown.length, (page + 1) * PerPage)} von ${shown.length}</span>
-               <span class="pager"><button type="button" class="icon-button" data-pg="-1" ${page === 0 ? 'disabled' : ''} aria-label="Zurück">‹</button>
-               <span class="pager-num">${page + 1} / ${pages}</span>
-               <button type="button" class="icon-button" data-pg="1" ${page >= pages - 1 ? 'disabled' : ''} aria-label="Weiter">›</button></span>`
-            : shown.length ? `<span class="muted">${shown.length} ${shown.length === 1 ? 'Gerät' : 'Geräte'}</span>` : '';
-    }
-    pvFoot.addEventListener('click', e => { const b = e.target.closest('[data-pg]'); if (b) { page += +b.dataset.pg; drawPreview(); } });
-    pvQ.addEventListener('input', () => { page = 0; drawPreview(); });
-    pv.querySelector('[data-asg-pv-run]')?.addEventListener('click', () => { pvCount.textContent = 'wird berechnet …'; preview(); });
-    preview();
-
-    // --- Speichern ---
-    /** Verwendung und betroffene Geräte zeigen den gespeicherten Stand, also nach dem Speichern neu holen. */
-    async function refreshTop() {
-        try {
-            const r = await fetch(location.pathname, { cache: 'no-store' });
-            const top = r.ok && !r.redirected && new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('[data-asg-top]');
-            if (top) { $('[data-asg-top]').replaceWith(top); renderUsedBy(); }
-        } catch { /* bleibt bis zum nächsten Laden */ }
-    }
-    const save = document.querySelector('[data-asg-save]');
-    save?.addEventListener('click', async () => {
-        save.disabled = true;
-        const r = await post('Save', payload(), true).catch(() => ({ ok: false, message: 'Keine Verbindung zum Server.' }));
-        save.disabled = false;
-        if (r.ok) {
-            dirty = false;
-            draft.saved(payload());
+            const o = options[+(f.elements.what?.value ?? 0)], button = f.querySelector('[type=submit]');
+            button.disabled = true;
+            const r = await post('Exempt', { rule, kind: o.kind, id: o.id, note: f.elements.note.value }, true, '/assignments').catch(() => offline);
+            button.disabled = false;
+            if (!r.ok) { error.hidden = false; error.textContent = r.message; return; }
             toast(r.message, 'ok');
-            $('[data-asg-crumb]').textContent = nameIn.value.trim();
-            document.title = nameIn.value.trim() + ' · Zuweisungen';
-            refreshTop();
-        } else toast(r.message, 'error');
-    });
-    document.addEventListener('keydown', e => {
-        if ((e.ctrlKey || e.metaKey) && e.key === 's' && save) { e.preventDefault(); save.click(); }
-    });
-    if (canEdit) {
-        draft = window.bastionDraft({ key: DraftKey, base: draftBase, isDirty: () => dirty, read: payload, before: editor, apply(d) { restoreDraft(d); } });
-        if (restored) changed(false); else draft.offer();
-        $('[data-asg-copy]').addEventListener('click', async () => {
-            if (dirty && !await bastionConfirm('Kopiert wird der gespeicherte Stand. Was du hier noch nicht gespeichert hast, bleibt als Entwurf bei dieser Regel.', { title: 'Ohne deine Änderungen duplizieren?', ok: 'Duplizieren' })) return;
-            const r = await post('Duplicate', { id: rule.id }, false, '/assignments').catch(() => ({ ok: false, message: 'Keine Verbindung zum Server.' }));
-            if (r.ok) location.href = '/assignments/' + r.extra.id; else toast(r.message, 'error');
+            saved = true;
+            d.close();
         });
-        $('[data-asg-remove]').addEventListener('click', async () => {
-            if (!await remove(rule.id, $('[data-asg-crumb]').textContent)) return;
-            dirty = false;
-            draft.saved();
-            location.replace('/assignments');
-        });
+        await new Promise(done => d.addEventListener('close', done, { once: true }));
+        return saved;
     }
+    /** Ausnahme wieder aufheben. */
+    async function include(rule, name, e) {
+        if (!await bastionConfirm(`${e.name} wieder in „${name}“ aufnehmen? Die Zuweisung gilt dort dann wieder, sobald eine Regel zutrifft.`, { title: 'Ausnahme aufheben?', ok: 'Aufnehmen' })) return false;
+        const r = await post('Exempt', { rule, kind: e.kind, id: e.id, tag: e.tag, remove: true }, true, '/assignments').catch(() => offline);
+        toast(r.message, r.ok ? 'ok' : 'error');
+        return r.ok;
+    }
+
+    /** Fenster mit allen betroffenen Geräten. canEdit = mit „Ausnehmen“, changed() kommt nach einer Änderung. */
+    async function devices(id, name, canEdit, changed) {
+        const d = dialog(`<div class="modal-body"><div class="modal-head"><h2>${esc(name)}</h2></div><p class="muted" data-sum>Betroffene Geräte werden geladen …</p>
+            <div class="table-scroll asg-dev-table" hidden><table class="devices" data-cols="assignment-devices"><thead><tr><th>Gerätename</th><th>Kunde</th><th>Standort</th>${canEdit ? '<th data-filter="off" class="live-actions"></th>' : ''}</tr></thead><tbody></tbody></table></div>
+            <div class="modal-actions"><a class="button ghost" href="/assignments/${esc(id)}">Zuweisung öffnen</a><span class="spacer"></span><button type="button" class="button secondary" data-cancel>Schließen</button></div></div>`);
+        d.dataset.noDirty = '';
+        let list = [];
+        async function load() {
+            list = await get('/assignments?handler=Devices&id=' + id);
+            if (!list) { d.querySelector('[data-sum]').textContent = 'Die Liste ließ sich nicht laden.'; return; }
+            d.querySelector('[data-sum]').textContent = list.length ? count(list.length, 'betroffenes Gerät', 'betroffene Geräte') : 'Zurzeit ist kein Gerät betroffen, das du sehen darfst.';
+            d.querySelector('.table-scroll').hidden = !list.length;
+            d.querySelector('tbody').innerHTML = list.map(x => `<tr data-id="${esc(x.id)}"><td class="host"><a href="${esc(x.href)}">${esc(x.name)}</a></td><td>${esc(x.customer || '–')}</td><td>${esc(x.site || '–')}</td>${canEdit ? '<td class="live-actions"><button type="button" class="button small ghost" data-out>Ausnehmen …</button></td>' : ''}</tr>`).join('');
+        }
+        d.addEventListener('click', async e => {
+            const x = e.target.closest('[data-out]') && list.find(i => i.id === e.target.closest('tr').dataset.id);
+            if (!x) return;
+            const options = [{ kind: 'device', id: x.id, label: x.name }];
+            if (x.siteId) options.push({ kind: 'site', id: x.siteId, label: x.site, count: list.filter(i => i.siteId === x.siteId).length });
+            if (x.customerId) options.push({ kind: 'customer', id: x.customerId, label: x.customer, count: list.filter(i => i.customerId === x.customerId).length });
+            if (await exempt(id, name, options)) { await load(); changed?.(); }
+        });
+        await load();
+    }
+
+    /** Dialog vor dem Löschen. Er zeigt, was mit wegfällt und wer die Zuweisungen noch verwendet. true = gelöscht. */
+    async function remove(ids, name) {
+        const uses = await get('/assignments?handler=Uses&ids=' + ids);
+        if (!uses) { toast('Bastion konnte nicht prüfen, wo die Zuweisung verwendet wird. Bitte noch einmal versuchen.', 'error'); return false; }
+        const one = !ids.includes(','), fixed = uses.filter(u => u.blocks), blocked = fixed.length > 0;
+        const what = one ? `„${name}“` : name, loose = uses.filter(u => u.loose), gone = uses.filter(u => !u.blocks && !u.loose);
+        const items = list => `<ul class="asg-devlist asg-refs asg-remove-list">${list.map(u => `<li>${u.href ? `<a href="${esc(u.href)}">${esc(u.name)}</a>` : `<strong>${esc(u.name)}</strong>`}
+            <span class="muted">${esc(u.note)}${one ? '' : ` · bei „${esc(u.target)}“`}</span></li>`).join('')}</ul>`;
+        const body = blocked ? `<p class="asg-remove-text">Diese Stellen würden sonst unbemerkt mehr oder weniger Geräte treffen. Nimm die Zuweisung zuerst dort heraus.</p>${items(fixed)}`
+            : (gone.length ? `<p class="asg-remove-text">Das fällt mit weg:</p>${items(gone)}` : '')
+            + (loose.length ? `<p class="asg-remove-text">Diese hängen von allen Zuweisungen ab und können danach andere Geräte treffen:</p>${items(loose)}` : '')
+            + '<p class="asg-remove-text">Das Löschen lässt sich nicht rückgängig machen.</p>';
+        const d = dialog(`<form method="dialog" class="modal-body">
+            <div class="modal-head"><h2>${esc(blocked ? (one ? `${what} wird noch verwendet` : 'Markierte Zuweisungen werden noch verwendet') : `${what} löschen?`)}</h2></div>${body}
+            <div class="modal-actions"><button type="submit" class="button secondary" value="">${blocked ? 'Schließen' : 'Abbrechen'}</button>
+            ${blocked ? '' : '<button type="submit" class="button danger" value="ok">Löschen</button>'}</div></form>`);
+        await new Promise(done => d.addEventListener('close', done, { once: true }));
+        if (d.returnValue !== 'ok') return false;
+        const r = await post('Delete', { ids, confirmed: uses.length > 0 }, false, '/assignments').catch(() => offline);
+        if (!r.ok) toast(r.message, 'error');
+        return r.ok;
+    }
+
+    window.bastionAssignments = { post, get, toast, esc, ico, count, dialog, picker, exceptions, exempt, include, devices, remove };
+
+    // ---------------- Liste ----------------
+    const list = document.querySelector('[data-asg-list]');
+    if (!list) return;
+    const canEdit = list.dataset.canEdit === '1';
+    /** Neu laden, danach die Meldung zeigen. */
+    const reload = text => { if (text) try { sessionStorage.setItem('bastion.assignments.toast', text); } catch { } location.reload(); };
+    try { const t = sessionStorage.getItem('bastion.assignments.toast'); sessionStorage.removeItem('bastion.assignments.toast'); if (t) addEventListener('load', () => toast(t, 'ok')); } catch { }
+
+    document.querySelector('[data-asg-new]')?.addEventListener('click', () => {
+        const d = document.querySelector('[data-asg-create]');
+        d.showModal();
+        d.querySelector('[name=name]').focus();
+    });
+    const create = document.querySelector('[data-asg-create]');
+    create?.addEventListener('click', e => { if (e.target.closest('[data-close]')) create.close(); });
+    // Die Vorlage schlägt einen Namen vor, solange keiner eingetippt ist.
+    create?.addEventListener('change', e => { const n = create.querySelector('[name=name]'); if (e.target.name === 'template' && (!n.value || n.dataset.auto === n.value)) n.value = n.dataset.auto = e.target.value === e.currentTarget.querySelector('[name=template]').value ? '' : e.target.dataset.label; });
+    create?.querySelector('form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const r = await post('Create', new FormData(e.currentTarget)).catch(() => offline);
+        if (r.ok) location.href = '/assignments/' + r.extra.id; else toast(r.message, 'error');
+    });
+
+    // --- Import ---
+    const KindNames = { customer: 'Kunde', site: 'Standort', device: 'Gerät', rule: 'Zuweisung', field: 'Eigenes Feld', category: 'Gerätekategorie', source: 'Paketquelle' };
+    const file = document.querySelector('[data-asg-file]');
+    document.querySelector('[data-asg-import]')?.addEventListener('click', () => file.click());
+    file?.addEventListener('change', async () => {
+        const f = file.files[0];
+        file.value = '';
+        if (!f) return;
+        if (f.size > 5e6) { toast('Die Datei ist zu groß.', 'error'); return; }
+        const json = await f.text(), a = await post('Analyze', { json }, true).catch(() => offline);
+        if (!a.ok) { toast(a.message, 'error'); return; }
+        const { items, references, options } = a.extra, open = references.filter(r => !r.match).length;
+        const d = dialog(`<form method="dialog" class="modal-body"><div class="modal-head"><h2>${items.length === 1 ? `„${esc(items[0].name)}“ importieren` : `${items.length} Zuweisungen importieren`}</h2></div>
+            ${items.length > 1 ? `<ul class="asg-devlist asg-import-items">${items.map(i => `<li>${ico(Icons.rule)} ${esc(i.name)} <span class="muted">${count(i.rules, 'Regel', 'Regeln')}${i.other ? ' und „Sonst“' : ''}</span></li>`).join('')}</ul>` : ''}
+            <p class="muted">Importierte Zuweisungen sind zuerst inaktiv. ${references.length ? open ? `${open === 1 ? 'Ein Name kommt' : `${open} Namen kommen`} hier nicht vor. Ordne ${open === 1 ? 'ihn' : 'sie'} zu oder lass ${open === 1 ? 'ihn' : 'sie'} weg.` : 'Alle Namen aus der Datei gibt es hier auch.' : ''}</p>
+            ${references.length ? `<div class="table-scroll asg-import"><table class="devices" data-cols="off"><thead><tr><th>In der Datei</th><th>Art</th><th>Hier</th></tr></thead><tbody>${references.map((r, i) => `<tr><td>${esc(r.name)}</td><td>${KindNames[r.kind] || ''}</td><td>
+                <select class="select" name="r${i}"><option value="">Weglassen</option>${options[r.kind].map(o => `<option value="${esc(o.value)}" ${o.value === r.match ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>` : ''}
+            <div class="modal-actions"><button type="button" class="button secondary" data-cancel>Abbrechen</button><button type="submit" class="button">Importieren</button></div></form>`);
+        const form = d.querySelector('form');
+        form.addEventListener('submit', async e => {
+            e.preventDefault();
+            const map = Object.fromEntries(references.map((r, i) => [r.key, form.elements['r' + i].value]).filter(([, v]) => v));
+            const r = await post('Import', { json, map }, true).catch(() => offline);
+            if (!r.ok) { toast(r.message, 'error'); return; }
+            d.close();
+            if (r.extra.notes.length) await bastionAlert([r.message, ...r.extra.notes].join('\n'), { title: 'Importiert' });
+            if (r.extra.id) location.href = '/assignments/' + r.extra.id; else reload(r.message);
+        });
+    });
+
+    const table = document.querySelector('.asg-table');
+    const rows = [...table.querySelectorAll('tbody tr[data-id]')];
+    const q = list.querySelector('[data-asg-q]'), type = list.querySelector('[data-asg-type]'), empty = table.querySelector('[data-asg-empty]');
+    const total = document.querySelector('[data-asg-count]'), all = table.querySelector('[data-asg-all]'), bulk = list.querySelector('[data-asg-bulk]');
+    const key = 'bastion.assignments.list';
+    try { const s = JSON.parse(sessionStorage.getItem(key) || '{}'); q.value = s.q || ''; type.value = s.type || ''; } catch { }
+
+    const foot = window.bastionPaging.footerAfter(table.closest('.table-scroll'), 'assignments', () => apply());
+    const matches = () => {
+        const text = q.value.trim().toLowerCase();
+        return rows.filter(tr => (!text || `${tr.dataset.name}\n${tr.dataset.tags}`.toLowerCase().includes(text)) && (!type.value || tr.dataset.type === type.value));
+    };
+    const cf = window.bastionFilter.attach(table, { items: matches, change: () => { foot.reset(); apply(); } });
+    function apply() {
+        const hits = cf.apply(matches()), page = new Set(foot.slice(hits));
+        for (const tr of rows) tr.hidden = !page.has(tr);
+        if (empty && rows.length) empty.hidden = hits.length > 0;
+        total.textContent = hits.length === rows.length ? count(rows.length, 'Zuweisung', 'Zuweisungen') : `${hits.length} von ${rows.length} Zuweisungen`;
+        try { sessionStorage.setItem(key, JSON.stringify({ q: q.value, type: type.value })); } catch { }
+        selection();
+    }
+    const selected = () => rows.filter(tr => !tr.hidden && tr.querySelector('[data-asg-sel]')?.checked);
+    function selection() {
+        if (!bulk) return;
+        const s = selected();
+        rows.forEach(tr => tr.classList.toggle('selected', !!tr.querySelector('[data-asg-sel]')?.checked));
+        bulk.hidden = s.length === 0;
+        bulk.querySelector('[data-asg-selcount]').textContent = `${s.length} markiert`;
+        const visible = rows.filter(tr => !tr.hidden);
+        if (all) { all.checked = s.length > 0 && s.length === visible.length; all.indeterminate = s.length > 0 && s.length < visible.length; }
+    }
+    q.addEventListener('input', apply);
+    type.addEventListener('change', apply);
+    list.querySelector('[data-asg-reload]').addEventListener('click', () => location.reload());
+    all?.addEventListener('change', () => { rows.filter(tr => !tr.hidden).forEach(tr => { tr.querySelector('[data-asg-sel]').checked = all.checked; }); selection(); });
+    table.addEventListener('change', e => { if (e.target.matches('[data-asg-sel]')) selection(); });
+
+    const actions = {
+        open: tr => { location.href = tr.dataset.href; },
+        tab: tr => { window.open(tr.dataset.href, '_blank'); },
+        devices: tr => devices(tr.dataset.id, tr.dataset.name, canEdit, () => reload()),
+        export: tr => { location.href = '/assignments?handler=Export&ids=' + tr.dataset.id; },
+        copy: async tr => { const r = await post('Duplicate', { id: tr.dataset.id }).catch(() => offline); if (r.ok) location.href = '/assignments/' + r.extra.id; else toast(r.message, 'error'); },
+        active: async tr => { const r = await post('Active', { ids: tr.dataset.id, active: tr.dataset.active !== '1' }).catch(() => offline); if (r.ok) reload(r.message); else toast(r.message, 'error'); },
+        delete: async tr => { if (await remove(tr.dataset.id, tr.dataset.name)) reload(`„${tr.dataset.name}“ gelöscht.`); },
+    };
+    table.addEventListener('click', e => { const b = e.target.closest('[data-asg-act]'); if (b) actions[b.dataset.asgAct](b.closest('tr')); });
+    table.addEventListener('contextmenu', e => {
+        const tr = e.target.closest('tr[data-id]');
+        if (!tr || e.shiftKey) return;
+        e.preventDefault();
+        const item = window.bastionMenu.item;
+        window.bastionMenu(e.clientX, e.clientY, tr.dataset.name, [
+            item('open', Icons.rule, 'Öffnen') + item('tab', Icons.open, 'In neuem Tab öffnen') + item('devices', Icons.device, 'Betroffene Geräte anzeigen'),
+            item('export', Icons.export, 'Als Datei exportieren') + (canEdit ? item('copy', Icons.copy, 'Duplizieren') + item('active', Icons.out, tr.dataset.active === '1' ? 'Deaktivieren' : 'Aktivieren') : ''),
+            canEdit ? item('delete', Icons.trash, 'Löschen', '', 'danger') : '',
+        ], act => actions[act](tr));
+    });
+    bulk?.addEventListener('click', async e => {
+        const op = e.target.closest('[data-asg-bulk-op]')?.dataset.asgBulkOp;
+        if (!op) return;
+        const s = selected(), ids = s.map(tr => tr.dataset.id).join(',');
+        if (op === 'export') location.href = '/assignments?handler=Export&ids=' + ids;
+        else if (op === 'delete') { if (await remove(ids, s.length === 1 ? s[0].dataset.name : `${s.length} Zuweisungen`)) reload(s.length === 1 ? 'Gelöscht.' : `${s.length} Zuweisungen gelöscht.`); }
+        else { const r = await post('Active', { ids, active: op === 'on' }).catch(() => offline); if (r.ok) reload(r.message); else toast(r.message, 'error'); }
+    });
+    apply();
 })();

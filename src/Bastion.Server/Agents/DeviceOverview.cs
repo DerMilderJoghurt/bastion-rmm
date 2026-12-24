@@ -28,7 +28,7 @@ public sealed record DeviceOverview(
         return new DeviceOverview(
             Type: TypeLabel(a.OsPlatform, a.EffectiveDeviceType),
             Domain: Text(a.Domain),
-            DnsName: DnsNameOf(a.Hostname, a.Domain),
+            DnsName: DnsNameOf(a.ComputerName, a.Domain),
             PrivateIp: nic?.Addresses.FirstOrDefault(IsUsableV4) ?? old?.IPv4.FirstOrDefault(IsUsableV4),
             PublicIp: PublicIpOf(a),
             Mac: Text(nic?.Mac) ?? Text(old?.Mac),

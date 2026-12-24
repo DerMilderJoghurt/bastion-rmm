@@ -35,8 +35,8 @@ public class AgentScheduleTests
 
     [Fact]
     public void Uhrzeit_die_es_bei_der_Zeitumstellung_nicht_gibt()
-        // Am 29.03.2026 springt die Uhr von 2:00 auf 3:00.
-        => Assert.Equal(Utc("2026-03-29 01:15"), new AgentStage(null, 0, "02:15", "05:00").Next(Utc("2026-03-28 22:00"), Utc("2026-03-28 22:00"), Berlin));
+        // Am 29.03.2026 springt die Uhr von 2:00 auf 3:00, dann gilt die nächste gültige Minute.
+        => Assert.Equal(Utc("2026-03-29 01:00"), new AgentStage(null, 0, "02:15", "05:00").Next(Utc("2026-03-28 22:00"), Utc("2026-03-28 22:00"), Berlin));
 
     private static AssignmentRuleEntity Rule(string name, int priority, string deviceClass, bool active = true) => new()
     {

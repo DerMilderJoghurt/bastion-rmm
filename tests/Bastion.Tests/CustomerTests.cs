@@ -44,7 +44,7 @@ public class CustomerTests
     [InlineData("javascript://example.com/%0aalert(1)", null)]
     [InlineData("file:///etc/passwd", null)]
     [InlineData("", null)]
-    public void Links_AllowOnlyWebAddresses(string input, string? expected) => Assert.Equal(expected, DetailsModel.NormalizeUrl(input));
+    public void Links_AllowOnlyWebAddresses(string input, string? expected) => Assert.Equal(expected, Bastion.Server.Customers.WebLinks.NormalizeUrl(input));
 
     [Fact]
     public void Logo_TypeComesFromContent()

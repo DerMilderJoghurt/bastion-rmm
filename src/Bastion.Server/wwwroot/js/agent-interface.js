@@ -2,54 +2,44 @@
 (() => {
     'use strict';
     // Auf der Geräteseite gibt es beide Dialoge, das Skript läuft dann zweimal.
-    const fresh = selector => [...document.querySelectorAll(selector)].filter(e => !e.dataset.uiReady && (e.dataset.uiReady = '1'));
+    const fresh = (selector, root = document) => [...root.querySelectorAll(selector)].filter(e => !e.dataset.uiReady && (e.dataset.uiReady = '1'));
     // Ist das Fenster aus, spielen die übrigen Schalter keine Rolle; sie bleiben gespeichert.
     const dim = form => form.querySelector('[data-ui-rest]')?.classList.toggle('ui-off', !form.querySelector('[data-ui-enabled]').checked);
-    fresh('[data-ui-form]').forEach(f => { f.querySelector('[data-ui-enabled]')?.addEventListener('change', () => dim(f)); dim(f); });
-    // „Zugriff wie bei RustDesk“ gilt erst nach dem Speichern, die Felder zeigen es gleich.
-    fresh('[data-ui-sync]').forEach(sync => sync.addEventListener('change', () => {
-        const f = sync.closest('form');
-        f.querySelectorAll('[data-ui-synced]').forEach(s => { s.disabled = sync.checked; s.dispatchEvent(new Event('change', { bubbles: true })); });
-        f.querySelector('[data-ui-synced-hint]').hidden = !sync.checked;
-    }));
-
     // ---- Reihenfolge der Bereiche: ziehen oder Pfeiltasten (ab 0.68.6) ----
     const arrange = (list, keys) => keys.forEach(k => { const item = list.querySelector(`[data-ui-area="${k}"]`); if (item) list.append(item); });
-    fresh('[data-ui-order]').forEach(list => {
-        const items = () => [...list.children];
-        const changed = () => list.dispatchEvent(new Event('change', { bubbles: true }));
-        list.previousElementSibling.querySelector('[data-ui-order-reset]').addEventListener('click', () => { arrange(list, list.dataset.standard.split(' ')); changed(); });
-        list.addEventListener('pointerdown', e => {
-            const grip = e.target.closest('[data-ui-grip]');
-            if (!grip || e.button) return;
-            e.preventDefault(); grip.focus();
-            const item = grip.closest('[data-ui-area]');
-            item.classList.add('ui-dragging');
-            const move = ev => {
-                ev.preventDefault();
-                // Erst wenn der Zeiger über die Mitte des Nachbarn ist, tauschen, sonst springt es hin und her.
-                const over = items().find(o => { const r = o.getBoundingClientRect(); return o !== item && ev.clientY >= r.top && ev.clientY <= r.bottom; });
-                if (!over) return;
-                const r = over.getBoundingClientRect(), down = items().indexOf(over) > items().indexOf(item);
-                if (down ? ev.clientY > r.top + r.height / 2 : ev.clientY < r.top + r.height / 2) list.insertBefore(item, down ? over.nextSibling : over);
-            };
-            const end = () => {
-                item.classList.remove('ui-dragging');
-                document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', end); document.removeEventListener('pointercancel', end);
-                changed();
-            };
-            document.addEventListener('pointermove', move); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
+    /** Verdrahtet die Felder einer Regel, auch wenn sie erst später in die Seite kommen. */
+    function wire(root) {
+        fresh('[data-ui-form]', root).forEach(f => { f.querySelector('[data-ui-enabled]')?.addEventListener('change', () => dim(f)); dim(f); });
+        // „Zugriff wie bei RustDesk“ gilt erst nach dem Speichern, die Felder zeigen es gleich.
+        fresh('[data-ui-sync]', root).forEach(sync => sync.addEventListener('change', () => {
+            const f = sync.closest('form');
+            f.querySelectorAll('[data-ui-synced]').forEach(s => { s.disabled = sync.checked; s.dispatchEvent(new Event('change', { bubbles: true })); });
+            f.querySelector('[data-ui-synced-hint]').hidden = !sync.checked;
+        }));
+
+        fresh('[data-ui-order]', root).forEach(list => {
+            const items = () => [...list.children];
+            const changed = () => list.dispatchEvent(new Event('change', { bubbles: true }));
+            list.previousElementSibling.querySelector('[data-ui-order-reset]').addEventListener('click', () => { arrange(list, list.dataset.standard.split(' ')); changed(); });
+            list.addEventListener('pointerdown', e => {
+                const grip = e.target.closest('[data-ui-grip]');
+                if (!grip || e.button) return;
+                grip.focus();
+                window.bastionSortDrag({ start: e, item: grip.closest('[data-ui-area]'), items: items(), scroll: list.closest('.modal-body, .table-scroll'), done: moved => { if (moved) changed(); } });
+            });
+            list.addEventListener('keydown', e => {
+                const grip = e.target.closest('[data-ui-grip]'), up = e.key === 'ArrowUp';
+                if (!grip || !up && e.key !== 'ArrowDown') return;
+                e.preventDefault();
+                const item = grip.closest('[data-ui-area]'), other = up ? item.previousElementSibling : item.nextElementSibling;
+                if (!other) return;
+                list.insertBefore(item, up ? other : other.nextSibling);
+                grip.focus(); changed();
+            });
         });
-        list.addEventListener('keydown', e => {
-            const grip = e.target.closest('[data-ui-grip]'), up = e.key === 'ArrowUp';
-            if (!grip || !up && e.key !== 'ArrowDown') return;
-            e.preventDefault();
-            const item = grip.closest('[data-ui-area]'), other = up ? item.previousElementSibling : item.nextElementSibling;
-            if (!other) return;
-            list.insertBefore(item, up ? other : other.nextSibling);
-            grip.focus(); changed();
-        });
-    });
+    }
+    wire(document);
+    window.bastionUiForms = wire;
 
     const modes = new Map();
     const dialogs = fresh('[data-ui-dialog]');

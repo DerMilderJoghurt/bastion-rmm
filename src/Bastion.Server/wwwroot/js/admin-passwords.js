@@ -261,10 +261,16 @@
         const id = root.dataset.adminAccount;
         let d;
         try { d = (await call('PasswordState', { id })); } catch (e) { root.hidden = true; if (!(e instanceof TypeError)) console.warn(e.message); return; }
-        root.hidden = !d;
+        root.hidden = false;
         window.bastionAdminAccount = d?.state === 'off' ? null : d?.account;
         document.dispatchEvent(new Event('bastion:admin-account'));
-        if (!d) return;
+        // Die Regel gehört zu dem Reiter, in dem man ihre Wirkung sieht (ab 0.70.2).
+        const from = root.dataset.ruleFrom, ruleDialog = document.getElementById('password-rule-dialog'), ruleButton = () => ruleDialog ? [button('button secondary', 'Regel …', null, () => ruleDialog.showModal())] : [];
+        if (!d) {
+            root.replaceChildren(el('div', 'kw-head', el('span', 'block-icon', icon(Icons.key)), el('div', null, el('h2', null, 'Verwaltetes Admin-Konto'),
+                el('span', 'muted', `Bastion verwaltet hier kein Konto. Regel: ausgeschaltet (${from}).`)), el('span', 'remote-spacer'), ...ruleButton()));
+            return;
+        }
         const reload = () => card(root), fact = (t, v) => el('div', null, el('dt', null, t), el('dd', null, v));
         const excluded = d.state === 'dc' || d.state === 'laps', acts = [], extra = [];
         const head = el('div', 'kw-head', el('span', 'block-icon', icon(Icons.key)), el('div', null, el('h2', null, 'Verwaltetes Admin-Konto'),
@@ -277,7 +283,7 @@
         if (d.canView && !d.pending && (d.current || d.old.length)) acts.push(button('button', 'Kennwort ansehen', Icons.eye, () => open(id, reload)));
         if (d.message) extra.push(el('div', `notice kw-note${d.state === 'failed' ? ' error-box' : ' info'}`, d.message));
         if (d.note) extra.push(el('div', 'notice kw-note info', d.note));
-        head.append(...acts);
+        head.append(...ruleButton(), ...acts);
         const usable = d.access && !excluded ? [fact('Konto', accessText(d)[0])] : [];
         if (d.access && !excluded && (!d.online || d.access.problem || d.access.closing)) extra.push(el('div', `notice kw-note${d.access.problem ? ' error-box' : ' info'}`, accessText(d)[1]));
         const facts = excluded ? [] : d.pending

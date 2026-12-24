@@ -119,6 +119,10 @@ public static partial class KnownPrograms
         R(@"CrystalDiskInfo|CrystalDiskMark|CPU-Z|HWiNFO", ""),
     ];
 
+    private static readonly HashSet<string> Fixed = [.. Rules.SelectMany(r => r.Products)];
+    /// <summary>Ist das Programm hier fest hinterlegt? Dann erkennt Bastion es am Namen, und sein Fehlen ist sicher.</summary>
+    internal static bool Knows(string vendor, string product) => Fixed.Contains(vendor + ":" + product);
+
     [GeneratedRegex(@"\d+(?:\.\d+)+[\w-]*")] private static partial Regex Dotted();
     [GeneratedRegex(@"\s*(?:\((?:[^()]*(?:x64|x86|64|32|bit|arm|user|machine|de|en|de-DE|en-US|deutsch|german|english)[^()]*)\)|\b(?:x64|x86|amd64|arm64|64-?bit|32-?bit)\b|\b[a-z]{2}-[A-Z]{2}\b|\s-\s*$)", RegexOptions.IgnoreCase)] private static partial Regex Noise();
     [GeneratedRegex(@"[\s\-_]+(?:v(?:ersion)?\.?\s*)?\d+(?:\.\d+)*[\w.]*(?=\s|$)|\s+version$", RegexOptions.IgnoreCase)] private static partial Regex VersionInName();

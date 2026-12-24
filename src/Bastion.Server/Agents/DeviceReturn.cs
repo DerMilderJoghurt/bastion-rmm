@@ -51,11 +51,11 @@ public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tra
             .Where(a => a.Id != agent.Id && (only == null || a.Id == only) && a.OsPlatform == agent.OsPlatform && a.RemovalRequestedUtc == null
                         && a.CreatedUtc < agent.CreatedUtc && (a.LastSeenUtc == null || a.LastSeenUtc < agent.CreatedUtc)
                         && (customer == null ? a.SiteId == null : a.Site!.CustomerId == customer))
-            .Select(a => new { a.Id, a.Hostname, a.SerialNumber, a.NetworkJson, a.LastSeenUtc })
+            .Select(a => new { a.Id, a.Hostname, a.SystemHostname, a.SerialNumber, a.NetworkJson, a.LastSeenUtc })
             .ToListAsync(ct);
-        var own = new Traits(agent.Hostname, agent.SerialNumber, agent.NetworkJson);
+        var own = new Traits(agent.ComputerName, agent.SerialNumber, agent.NetworkJson);
         return list.Where(a => !tracker.IsConnected(a.Id))
-            .Select(a => new Candidate(a.Id, a.Hostname, a.LastSeenUtc, Match(own, new Traits(a.Hostname, a.SerialNumber, a.NetworkJson))))
+            .Select(a => new Candidate(a.Id, a.Hostname, a.LastSeenUtc, Match(own, new Traits(a.SystemHostname ?? a.Hostname, a.SerialNumber, a.NetworkJson))))
             .Where(c => c.Reasons.Count > 0)
             .OrderByDescending(c => c.Reasons.Count).ThenByDescending(c => c.LastSeenUtc)
             .Take(3).ToList();
@@ -79,7 +79,7 @@ public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tra
     private static string? Serial(string? value)
     {
         var text = value?.Trim() ?? "";
-        string[] placeholders = ["o.e.m.", "default", "system serial", "not specified", "not applicable", "none", "unknown", "123456789", "chassis serial"];
+        string[] placeholders = ["o.e.m.", "to be filled", "default", "system serial", "not specified", "not applicable", "none", "unknown", "123456789", "chassis serial"];
         return text.Length < 4 || text.Distinct().Count() < 3 || placeholders.Any(p => text.Contains(p, StringComparison.OrdinalIgnoreCase)) ? null : text;
     }
 
@@ -127,19 +127,28 @@ public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tra
                 site_id = COALESCE(n.site_id, o.site_id),
                 notes = CASE WHEN n.notes = '' OR n.notes = o.notes THEN o.notes WHEN o.notes = '' THEN n.notes ELSE LEFT(o.notes || E'\n\n' || n.notes, 8000) END,
                 tags = o.tags || ARRAY(SELECT t FROM unnest(n.tags) t WHERE t <> ALL (o.tags)),
-                contact_user_id = COALESCE(o.contact_user_id, n.contact_user_id)
+                contact_user_id = COALESCE(o.contact_user_id, n.contact_user_id),
+                hostname = CASE WHEN o.system_hostname IS NULL AND n.system_hostname IS NOT NULL THEN n.hostname ELSE o.hostname END,
+                system_hostname = COALESCE(o.system_hostname, n.system_hostname)
             FROM agents n WHERE o.id = {to} AND n.id = {from};
             UPDATE agent_availability SET agent_id = {to}, end_utc = COALESCE(end_utc, GREATEST(start_utc, now())) WHERE agent_id = {from};
             UPDATE audit_log SET agent_id = {to} WHERE agent_id = {from};
+            UPDATE device_links SET agent_id = {to} WHERE agent_id = {from};
             UPDATE network_devices SET monitor_id = {to} WHERE monitor_id = {from};
             UPDATE custom_field_values v SET target_id = {to} WHERE v.scope = 'device' AND v.target_id = {from}
                 AND NOT EXISTS (SELECT 1 FROM custom_field_values x WHERE x.field_id = v.field_id AND x.target_id = {to});
             DELETE FROM custom_field_values WHERE scope = 'device' AND target_id = {from};
+            UPDATE custom_field_changes SET target_id = {to} WHERE target_id = {from};
             UPDATE user_computers c SET agent_id = {to} WHERE c.agent_id = {from}
                 AND NOT EXISTS (SELECT 1 FROM user_computers x WHERE x.user_id = c.user_id AND x.agent_id = {to});
             UPDATE bitlocker_keys k SET agent_id = {to} WHERE k.agent_id = {from}
                 AND NOT EXISTS (SELECT 1 FROM bitlocker_keys x WHERE x.agent_id = {to} AND x.drive = k.drive AND x.key_id = k.key_id);
             DELETE FROM bitlocker_keys WHERE agent_id = {from};
+            UPDATE assignment_rules SET filter_json = REPLACE(filter_json::text, {from.ToString()}, {to.ToString()})::jsonb,
+                rules_json = REPLACE(rules_json::text, {from.ToString()}, {to.ToString()})::jsonb, exceptions_json = REPLACE(exceptions_json::text, {from.ToString()}, {to.ToString()})::jsonb,
+                pilot_json = REPLACE(pilot_json::text, {from.ToString()}, {to.ToString()})::jsonb, pilot_devices = ARRAY_REPLACE(pilot_devices, {from}, {to})
+                WHERE CONCAT(filter_json, rules_json, exceptions_json, pilot_json, pilot_devices) LIKE {"%" + from + "%"};
+            UPDATE settings SET value = REPLACE(value, {from.ToString()}, {to.ToString()}) WHERE key = {Assignments.GlobalExceptions.SettingKey};
             DELETE FROM agents WHERE id = {from};
             """);
         await transaction.CommitAsync();

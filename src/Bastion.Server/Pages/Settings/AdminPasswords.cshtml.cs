@@ -32,7 +32,7 @@ public sealed class AdminPasswordsModel(BastionDbContext db, PasswordRules rules
             .Select(a => new { a.Id, a.Hostname, Site = a.Site!.Name, Customer = a.Site.Customer!.Name, a.Site.Customer.Tags }).ToListAsync(ct);
         var inherited = await rules.ResolveAsync(db, db.Agents, ct, inherited: true);
         var assigned = await AssignmentPick.EvaluateAsync(db, db.Agents, rules.Assignments, r => r.Enabled, ct);
-        var known = await db.AssignmentRules.AsNoTracking().OrderBy(r => r.Name).Select(r => new { r.Id, r.Name, r.Type, r.Priority, r.Active }).ToListAsync(ct);
+        var known = await Bastion.Server.Assignments.AssignmentTargets.LoadAsync(db, ct);
 
         List<ScopeRow> rows = [];
         rows.AddRange(customers.Select(c => Row(PasswordRules.Customer, c.Id, c.Name, "", c.Number, c.Tags, new(Global, "globaler Standard"))));
@@ -73,7 +73,7 @@ public sealed class AdminPasswordsModel(BastionDbContext db, PasswordRules rules
             PasswordRules.Customer when await db.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct) is { } c => (c.Name, c),
             PasswordRules.Site when await db.Sites.AsNoTracking().Include(s => s.Customer).FirstOrDefaultAsync(s => s.Id == id, ct) is { } s => (s.Name, s),
             PasswordRules.Device when await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id, ct) is { } d => (d.Hostname, d),
-            PasswordRules.Assignment when await db.AssignmentRules.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct) is { } r => (r.Name, r),
+            PasswordRules.Assignment when await Bastion.Server.Assignments.AssignmentTargets.FindAsync(db, id, ct) is { } r => (r.Name, r.Entity),
             _ => null,
         };
         if (found is not { } hit) return NotFound();
@@ -87,7 +87,7 @@ public sealed class AdminPasswordsModel(BastionDbContext db, PasswordRules rules
         return Url.IsLocalUrl(back) ? LocalRedirect(back!) : RedirectToPage();
     }
 
-    private static string? Invalid(PasswordRule rule)
+    internal static string? Invalid(PasswordRule rule)
         => rule.Mode != PasswordRule.Existing ? AdminAccountStates.IsOwnName(rule.OwnName?.Trim()) ? null
                 : "Diesen Namen kann das eigene Admin-Konto nicht haben. Erlaubt sind bis zu 20 Buchstaben ohne Umlaute, Ziffern, - und _, vorne ein Buchstabe. Namen wie Administrator, admin oder root gehen nicht."
             : string.IsNullOrWhiteSpace(rule.Account) ? "Nenne das vorhandene Konto, dessen Kennwort wechseln soll."

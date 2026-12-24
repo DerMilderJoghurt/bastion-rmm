@@ -10,8 +10,11 @@ namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Globale Einstellung: ab wann ein fehlender Server als Warnung und als Störung gilt (ab 0.47.0).</summary>
 [RequirePermission(Permissions.SettingsManage, global: true)]
-public sealed class MonitoringModel(BastionDbContext db, OfflineSettings offline, RebootRules reboots, InterfaceSettings interfaces, PublicIpSettings publicIp, InventorySettings inventory, ExtensionCatalog agents, AuditLog audit) : PageModel
+public sealed partial class MonitoringModel(BastionDbContext db, OfflineSettings offline, RebootRules reboots, InterfaceSettings interfaces, PublicIpSettings publicIp, InventorySettings inventory, ExtensionCatalog agents, ServiceExclusions exclusions, AvailabilityWindow window, LogRetention retention, UserAccess userAccess, AuditLog audit) : PageModel
 {
+    /// <summary>Leer = Allgemein, sonst services oder availability (ab 0.70.2).</summary>
+    [BindProperty(SupportsGet = true)] public string? Tab { get; set; }
+    public string Excluded => string.Join('\n', exclusions.Entries);
     public int Warn { get; private set; }
     public int Fault { get; private set; }
     public bool PublicIpLookup => publicIp.Enabled;
@@ -55,6 +58,23 @@ public sealed class MonitoringModel(BastionDbContext db, OfflineSettings offline
         }
         Message = on ? "Die öffentliche IP kommt mit der nächsten Inventarisierung." : "Die Abfrage ist ausgeschaltet.";
         return RedirectToPage();
+    }
+
+    public int AvailabilityHours => window.Hours;
+    public int AvailabilityDays => window.Days;
+    /// <summary>Tage, 0 = unbegrenzt.</summary>
+    public int AvailabilityKept => retention.Days(LogRetention.Availability);
+
+    public async Task<IActionResult> OnPostAvailabilityWindowAsync(int hours, int days, CancellationToken ct)
+    {
+        if (!ModelState.IsValid || !AvailabilityWindow.IsValid(hours, days)) return BadRequest();
+        if ((window.Hours, window.Days) is var old && old != (hours, days))
+        {
+            await window.SaveAsync(db, hours, days, ct);
+            await audit.WriteAsync("settings.availability", null, $"Zeitstrahl: {AvailabilityWindow.HoursText(old.Hours)} → {AvailabilityWindow.HoursText(hours)}, Tage: {old.Days} → {days}", ct);
+        }
+        Message = "Einstellungen gespeichert.";
+        return RedirectToPage(new { tab = "availability" });
     }
 
     public int InventoryMinutes => inventory.Minutes;

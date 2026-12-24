@@ -30,6 +30,7 @@
                     <select class="select live-select" data-inv-type aria-label="Typ">
                         <option value="">Alle Typen</option><option value="role">Rollen</option><option value="roleservice">Rollendienste</option><option value="feature">Features</option>
                     </select>
+                    <button type="button" class="button secondary small" data-tree-all hidden>Alle zuklappen</button>
                 }
                 <input type="search" class="live-filter" placeholder="@(tab == "hyperv" ? "VM suchen …" : tab == "sessions" ? "Benutzer suchen …" : "Suchen …")" data-live-filter aria-label="Suchen" />
                 <button type="button" class="button secondary small" data-live-refresh disabled="@(!Model.Online)" data-tip="Aktuellen Stand direkt beim Gerät abfragen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Live abfragen</button>

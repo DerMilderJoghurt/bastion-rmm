@@ -1,7 +1,4 @@
-using Bastion.Server.Agents;
 using Bastion.Server.Data;
-using Bastion.Server.Remote;
-using Bastion.Server.Updates;
 using Bastion.Server.Users;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,28 +10,31 @@ namespace Bastion.Server.Assignments;
 /// <param name="Href">Dorthin, wo sich das ändern lässt. null = dafür fehlt dem Benutzer das Recht.</param>
 /// <param name="Type">Typ der verwendenden Zuweisung, null = eine Einstellung.</param>
 /// <param name="Loose">Die Stelle meint keine bestimmte Zuweisung, hängt aber von allen ab. Das sperrt das Löschen nicht, wird dabei aber angezeigt.</param>
-public sealed record AssignmentUse(Guid Target, string Name, string Note, string? Href, string? Type = null, bool Active = true, bool Loose = false);
+public sealed record AssignmentUse(Guid Target, string Name, string Note, string? Href, string? Type = null, bool Active = true, bool Loose = false, bool Global = false)
+{
+    /// <summary>Beim Löschen träfe diese Stelle sonst still andere Geräte.</summary>
+    public bool Blocks => Global || Type is not null && !Loose;
+}
 
 /// <summary>
 /// Wo Zuweisungen verwendet werden (ab 0.67.0): für die Seite der Zuweisung, die Liste und die Prüfung vor dem Löschen.
-/// Was künftig Zuweisungen verwendet, etwa Check-Pakete, kommt in <see cref="LoadAsync"/> dazu.
+/// Was künftig Zuweisungen verwendet, etwa Check-Pakete, kommt in <see cref="AssignmentActions"/> dazu.
 /// </summary>
-public sealed class AssignmentUsage(BastionDbContext db, AgentRollout rollout, InterfaceSettings interfaces, RemoteRules remoteRules, AdminPasswords.PasswordRules passwords, PackageRepositories packages, UserAccess userAccess)
+public sealed class AssignmentUsage(BastionDbContext db, AssignmentActions actions, UserAccess userAccess)
 {
     public async Task<ILookup<Guid, AssignmentUse>> LoadAsync(CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        var settings = access.HasGlobal(Permissions.SettingsManage);
-        List<AssignmentUse> uses = [.. References(await db.AssignmentRules.AsNoTracking().ToListAsync(ct))];
-        uses.AddRange((rollout.Settings.Stages ?? []).Where(s => s.RuleId is not null)
-            .Select(s => new AssignmentUse(s.RuleId!.Value, "Agent-Updates", s.Label, access.HasGlobal(Permissions.AgentsRelease) ? "/settings/agent-version" : null)));
-        uses.AddRange(interfaces.Assignments
-            .Select(a => new AssignmentUse(a.RuleId, "Agent-Oberfläche", a.Rule.Enabled ? "Agent-Fenster an" : "Agent-Fenster aus", settings ? "/settings/agent-interface" : null)));
-        uses.AddRange(remoteRules.Assignments
-            .Select(a => new AssignmentUse(a.RuleId, "Fernwartung", a.Rule.Summary, settings ? "/settings/remote" : null)));
-        uses.AddRange(passwords.Assignments
-            .Select(a => new AssignmentUse(a.RuleId, "Admin-Kennwörter", a.Rule.Summary, settings ? "/settings/admin-passwords" : null)));
-        uses.AddRange(packages.All.SelectMany(r => r.Rules ?? [], (r, rule) => new AssignmentUse(rule, "Paketquelle", r.Name, access.HasGlobal(Permissions.AgentsRelease) ? "/settings/package-sources" : null)));
+        var rules = await db.AssignmentRules.AsNoTracking().ToListAsync(ct);
+        List<AssignmentUse> uses = [.. References(rules)];
+        foreach (var target in AssignmentTargets.Of(rules))
+            foreach (var (kind, state) in actions.Kinds.SelectMany(k => k.All().Where(s => s.Target == target.Id).Select(s => (k, s))))
+                uses.Add(new(target.Entity.PilotOf ?? target.Entity.Id, kind.Label, target.Label.Length == 0 ? state.Summary : $"{target.Label}: {state.Summary}", kind.Href.Length > 0 && access.HasGlobal(kind.Permission) ? kind.Href : null));
+        foreach (var e in (await GlobalExceptions.LoadAsync(db, ct)).Where(e => e.Kind == "rule"))
+            uses.Add(new(e.Id, "Globale Ausnahmen", "nimmt deren Geräte aus allen Zuweisungen aus", "/settings/assignments", Global: true));
+        foreach (var f in await db.CustomFields.AsNoTracking().Where(f => f.OnlyJson != null).OrderBy(f => f.Name).ToListAsync(ct))
+            foreach (var e in CustomFields.FieldReach.Of(f).Where(e => e.Kind == "rule"))
+                uses.Add(new(e.Id, $"Eigenes Feld „{f.Name}“", "gibt es nur bei deren Geräten", access.HasGlobal(Permissions.CustomFieldsManage) ? "/settings" : null, Global: true));
         return uses.ToLookup(u => u.Target);
     }
 
@@ -46,6 +46,7 @@ public sealed class AssignmentUsage(BastionDbContext db, AgentRollout rollout, I
             .Join(rules, u => u.Target, r => r.Id, (u, r) => u with { Name = r.Name, Href = HrefOf(r.Id), Type = r.Type, Active = r.Active })
             .OrderBy(u => u.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
 
+    private const string ExceptionNote = "nimmt deren Geräte aus";
     private static string HrefOf(Guid id) => $"/assignments/{id}";
 
     /// <summary>Zuweisungen, die andere über „Mitglied von Regel“ oder „Name der Zuweisung“ verwenden, nach Name sortiert.</summary>
@@ -53,13 +54,15 @@ public sealed class AssignmentUsage(BastionDbContext db, AgentRollout rollout, I
     {
         foreach (var user in rules.OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase))
         {
-            var conditions = AssignmentFilter.Parse(user.FilterJson).Descendants().Where(n => n.Field is "rule" or "ruleName").ToList();
-            if (conditions.Count == 0) continue;
-            foreach (var target in rules.Where(r => r.Id != user.Id))
+            var conditions = AssignmentBranches.Of(user).Nodes.Where(n => n.Field is "rule" or "ruleName").ToList();
+            var exceptions = AssignmentException.Parse(user.ExceptionsJson).Where(e => e.Kind == "rule").Select(e => e.Id).ToHashSet();
+            if (conditions.Count + exceptions.Count == 0) continue;
+            foreach (var target in rules.Where(r => r.PilotOf is null && r.Id != (user.PilotOf ?? user.Id)))
             {
                 var hits = conditions.Where(n => Refers(n, target)).ToList();
-                if (hits.Count == 0) continue;
-                yield return new(target.Id, user.Name, string.Join(", ", hits.Select(Describe).Distinct()), HrefOf(user.Id), user.Type, user.Active, hits.All(IsLoose));
+                var exempt = exceptions.Contains(target.Id);
+                if (hits.Count == 0 && !exempt) continue;
+                yield return new(target.Id, user.Name, string.Join(", ", hits.Select(Describe).Distinct().Concat(exempt ? [ExceptionNote] : [])), HrefOf(user.PilotOf ?? user.Id), user.Type, user.Active, !exempt && hits.All(IsLoose));
             }
         }
     }

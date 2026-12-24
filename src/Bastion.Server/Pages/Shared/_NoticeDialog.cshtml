@@ -1,10 +1,10 @@
 @model Bastion.Server.Notices.NoticeDialog
-@* Dialog „Nachricht an Benutzer“ für ein Gerät oder alle Geräte eines Kunden, siehe wwwroot/js/notice.js *@
-<dialog class="modal wide notice-dialog" id="message-dialog" aria-labelledby="message-title" data-notice="@(Model.Customer ? "customer" : "device")" data-id="@Model.Id">
+@* Dialog „Nachricht an Benutzer“ für ein Gerät, markierte Geräte oder alle Geräte eines Kunden, siehe wwwroot/js/notice.js *@
+<dialog class="modal wide notice-dialog" id="message-dialog" aria-labelledby="message-title" data-notice="@(Model.List ? "list" : Model.Customer ? "customer" : "device")" data-id="@Model.Id">
     <form class="modal-body" data-notice-form>
         @Html.AntiForgeryToken()
         <div class="modal-head">
-            <h2 id="message-title">@(Model.Customer ? "Nachricht an alle Geräte" : "Nachricht an Benutzer")</h2>
+            <h2 id="message-title">@(Model.List ? "Nachricht an markierte Geräte" : Model.Customer ? "Nachricht an alle Geräte" : "Nachricht an Benutzer")</h2>
             <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
         </div>
         <nav class="tabs notice-tabs" role="tablist">
@@ -12,7 +12,11 @@
             <a href="#" role="tab" data-notice-tab="sent">Gesendet <span class="count-badge" data-notice-count hidden></span></a>
         </nav>
         <div class="notice-write" data-notice-page="write">
-            @if (Model.Customer)
+            @if (Model.List)
+            {
+                <p class="muted" data-notice-chosen></p>
+            }
+            else if (Model.Customer)
             {
                 <p class="muted">Erscheint bei allen angemeldeten Benutzern. Gerade online: @Model.Online von @Model.Total Geräten. Geräte, die offline sind, bekommen die Nachricht nicht.</p>
                 <div class="form-row">

@@ -52,7 +52,7 @@
             }
             const a = document.createElement('a');
             a.className = 'search-item'; a.href = h.href;
-            a.innerHTML = h.svg || icon(Icons[h.kind] || Icons.device);
+            if (h.look) a.append(bastionKind(h.look)); else a.innerHTML = h.svg || icon(Icons[h.kind] || Icons.device);
             const title = document.createElement('span'); title.className = 'search-title'; const name = document.createElement('span'); name.textContent = h.title; title.append(name); a.append(title);
             if (h.online != null) { const dot = document.createElement('span'); dot.className = 'search-dot ' + (h.online ? 'on' : 'off'); dot.title = h.online ? 'Online' : 'Offline'; title.prepend(dot); }
             for (const b of h.badges || []) { const badge = document.createElement('span'); badge.className = 'search-badge ' + b.tone; badge.textContent = b.text; title.append(badge); }
@@ -84,7 +84,7 @@
         else if (e.key === 'Enter') { e.preventDefault(); const a = items()[active]; if (a) { if (e.ctrlKey || e.metaKey) window.open(a.href, '_blank'); else { dialog.close(); location.href = a.href; } } }
     });
     results.addEventListener('mousemove', e => { const a = e.target.closest('.search-item'); if (a) { const i = items().indexOf(a); if (i !== active) select(i); } });
-    dialog.addEventListener('click', e => { if (e.target === dialog || e.target.closest('.search-item') && !e.ctrlKey && !e.metaKey) dialog.close(); });
+    dialog.addEventListener('click', e => { if (e.target.closest('.search-item') && !e.ctrlKey && !e.metaKey) dialog.close(); });
     document.querySelectorAll('[data-search-open]').forEach(b => b.addEventListener('click', open));
     document.addEventListener('keydown', e => {
         if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); open(); }

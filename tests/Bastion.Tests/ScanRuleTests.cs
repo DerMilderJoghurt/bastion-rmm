@@ -9,7 +9,7 @@ namespace Bastion.Tests;
 /// <summary>Schwachstellen ab 0.70.1: Häufigkeit, ignorierte Ordner, Fortschritt, Filter. Dazu das Betriebssystem in drei Teilen.</summary>
 public class ScanRuleTests
 {
-    private static readonly TimeZoneInfo Berlin = ScanPlan.ZoneOf("Europe/Berlin (UTC+01:00)");
+    private static readonly TimeZoneInfo Berlin = Bastion.Server.Assignments.ScheduleZones.DeviceZone("Europe/Berlin (UTC+01:00)")!;
     private static DateTimeOffset At(int day, int hour, int minute = 0) => new(new DateTime(2026, 12, day, hour, minute, 0), TimeSpan.FromHours(1));
 
     // ---------- Ordner ----------
@@ -160,8 +160,13 @@ public class ScanRuleTests
         Assert.Equal([hits[0]], Pick(new(Severity: VulnFilter.Exploited)));
         Assert.Equal([hits[2]], Pick(new(Kind: "portable")));
         Assert.Equal([hits[2]], Pick(new(), true));
-        var counts = VulnCounts.Of(hits, 3);
-        Assert.Equal((1, 1, 1), (counts.Critical, counts.High, counts.Medium));
+        var counts = VulnCounts.Of(hits);
+        // Dieselbe CVE in zwei Programmen zählt einmal, die Funde zählen beide.
+        Assert.Equal((1, 1, 2, 3), (counts.Critical, counts.Medium, counts.Total, counts.Findings));
+        // Bedingte zählen für sich. Steckt die CVE woanders ohne Bedingung, zählt sie normal.
+        VulnHit[] maybe = [new(1, 7, 4, true, true, true), new(1, 8, 3, false, false, true), new(2, 8, 3, false, false)];
+        counts = VulnCounts.Of(maybe);
+        Assert.Equal((0, 1, 0, 1, 1), (counts.Critical, counts.High, counts.Exploited, counts.Findings, counts.Conditional));
     }
 
     // ---------- Betriebssystem ----------

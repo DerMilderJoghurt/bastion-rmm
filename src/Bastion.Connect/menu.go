@@ -1,8 +1,12 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
 
-// Menü am Symbol für Desktops, die es selbst zeichnen (Linux, macOS).
+// Menü am Symbol. Zeichnen übernimmt das Betriebssystem.
 
 type MenuItem struct {
 	ID       int // 0 = Trennlinie
@@ -13,8 +17,20 @@ type MenuItem struct {
 
 const (
 	menuShow, menuStopAll, menuTitle     = 1, 2, 3
+	menuSection                          = 20                  // plus Platz in menuSections
 	menuVPN, menuCopy, menuStop, menuNet = 100, 200, 300, 1000 // plus Platz des VPNs
 )
+
+// menuSections gibt jedem Bereich seine feste Nummer, egal, welche gerade zu sehen sind.
+var menuSections = []string{"device", "hardware", "software", "search", "tools", "updates", "remote", "chat", "vpn"}
+
+// sectionOf ist der Bereich zu einem Menüpunkt, sonst leer.
+func sectionOf(id int) string {
+	if i := id - menuSection; i >= 0 && i < len(menuSections) {
+		return menuSections[i]
+	}
+	return ""
+}
 
 func trayMenu(list []OpenVPN) (out []MenuItem) {
 	for _, s := range list {
@@ -41,23 +57,46 @@ func trayMenu(list []OpenVPN) (out []MenuItem) {
 	return out
 }
 
-// agentMenu steht über den VPNs, solange der Agent auf diesem Mac sein Fenster anbietet. Ohne VPN gibt es sonst nichts zu sagen.
+// agentMenu steht über den VPNs, solange der Agent hier sein Fenster anbietet: dieselben Bereiche wie im Fenster (ab 1.13.0).
+// Ohne VPN gibt es sonst nichts zu sagen.
 func agentMenu(p *Panel, list []OpenVPN) []MenuItem {
 	title := "Bastion Agent"
 	if p.state != nil && p.state.Company != "" {
 		title = p.state.Company
 	}
 	out := []MenuItem{{ID: menuTitle, Label: title, Disabled: true}, {ID: menuShow, Label: p.t("Agent-Fenster öffnen")}}
+	if sections := p.sections(); len(sections) > 0 {
+		out = append(out, MenuItem{})
+		for _, s := range sections {
+			i := slices.Index(menuSections, s)
+			if i < 0 {
+				continue // kennt erst ein neueres Fenster
+			}
+			label := p.t(p.sectionTitle(s))
+			if n := p.badge(s); n != "" {
+				label += " (" + n + ")"
+			}
+			out = append(out, MenuItem{ID: menuSection + i, Label: label})
+		}
+	}
 	if len(list) > 0 {
 		out = append(append(out, MenuItem{}), trayMenu(list)...)
 	}
 	return out
 }
 
+// jump öffnet das Fenster gleich im gewählten Bereich, auch wenn es schon offen ist.
+func (p *Panel) jump(section string) {
+	p.host.raise()
+	if section != "" && section != p.section && slices.Contains(p.sections(), section) {
+		p.open(section)
+	}
+}
+
 // menuClick führt einen Menüpunkt aus. Unbekanntes, etwa von einem gerade beendeten VPN, bewirkt nichts.
-func menuClick(id int, watcher *Watcher, show func(), copyText func(string)) {
-	if id == menuShow {
-		show()
+func menuClick(id int, watcher *Watcher, show func(section string), copyText func(string)) {
+	if section := sectionOf(id); id == menuShow || section != "" {
+		show(section)
 		return
 	}
 	for _, s := range watcher.list() {
@@ -68,6 +107,17 @@ func menuClick(id int, watcher *Watcher, show func(), copyText func(string)) {
 			copyText(s.Address)
 		}
 	}
+}
+
+// samePath vergleicht mit dem Pfad, den Windows sich zu einem Symbol merkt. Bekannte Ordner stehen dort als Kennung in
+// geschweiften Klammern, etwa „{6D809377-…}\Bastion\…“ für „C:\Program Files\Bastion\…“.
+func samePath(stored, exe string) bool {
+	stored, exe = strings.ToLower(stored), strings.ToLower(exe)
+	if strings.HasPrefix(stored, "{") {
+		_, rest, ok := strings.Cut(stored, "}")
+		return ok && strings.Count(rest, `\`) > 1 && strings.HasSuffix(exe, rest)
+	}
+	return stored != "" && stored == exe
 }
 
 // connectedText ist die Meldung zu einem neuen VPN.

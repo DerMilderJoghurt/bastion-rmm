@@ -22,9 +22,19 @@ public static class BitLockerStates
     public static readonly IReadOnlySet<string> All = new HashSet<string> { Off, On, Encrypting, Decrypting, Locked, Suspended, Waiting, TestPending, EncryptPaused, DecryptPaused };
 }
 
+/// <summary>Warum das Gerät keine Laufwerke nennt (ab Agent 0.76.0).</summary>
+/// <param name="Kind">feature: auf dem Server fehlt das Feature, unavailable: dieses Windows bringt BitLocker nicht mit, error: Auslesen fehlgeschlagen.</param>
+/// <param name="Text">Bei error die Meldung von Windows.</param>
+public sealed record BitLockerIssueDto(string Kind, string? Text = null)
+{
+    public const string Feature = "feature", Unavailable = "unavailable", Error = "error";
+}
+
 /// <summary>Antwort auf <see cref="AgentActions.BitLockerStatus"/> (ab Agent 0.55.0). Enthält nie einen Schlüssel.</summary>
 /// <param name="Issue">Warum es BitLocker auf dem Gerät nicht gibt; dann ist die Liste leer.</param>
-public sealed record BitLockerStatusDto(string? Issue, IReadOnlyList<BitLockerDriveDto> Drives);
+/// <param name="Home">Windows Home (ab Agent 0.76.0): Microsoft bietet BitLocker dort nicht offiziell an, Bastion versucht es trotzdem.</param>
+/// <param name="Reason">Siehe <see cref="BitLockerIssueDto"/>.</param>
+public sealed record BitLockerStatusDto(string? Issue, IReadOnlyList<BitLockerDriveDto> Drives, bool Home = false, string? Reason = null);
 
 /// <param name="Kind">os, data oder removable.</param>
 /// <param name="Percent">Verschlüsselter Anteil.</param>

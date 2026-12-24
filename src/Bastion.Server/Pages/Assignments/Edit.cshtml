@@ -7,8 +7,7 @@
     const string RuleIcon = "M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2";
     var typeLabel = AssignmentFilter.Types.TryGetValue(Model.Rule.Type, out var t) ? t.Label : Model.Rule.Type;
     var dis = Model.CanEdit ? null : "disabled";
-    var settings = Model.Uses.Where(u => u.Type is null).ToList();
-    var references = Model.Uses.Where(u => u.Type is not null && !u.Loose).ToList();
+    var references = Model.Uses.Where(u => !u.Loose).ToList();
     var loose = Model.Uses.Where(u => u.Loose).ToList();
     var used = Model.Used.Where(u => !u.Loose).ToList();
 }
@@ -26,7 +25,7 @@
 }
 @Html.AntiForgeryToken()
 
-<nav class="breadcrumb"><a href="/assignments">Zuweisungen</a> / <a href="/assignments">Regeln</a> / <span data-asg-crumb>@Model.Rule.Name</span></nav>
+<nav class="breadcrumb"><a href="/assignments">Zuweisungen</a> / <span data-asg-crumb>@Model.Rule.Name</span></nav>
 
 <div class="page-head">
     <div class="asg-title">
@@ -36,88 +35,56 @@
         <span class="badge @(Model.Rule.Active ? "ok" : "")" data-asg-head-active>@(Model.Rule.Active ? "Aktiv" : "Inaktiv")</span>
         <span class="badge prio" data-asg-head-prio>Priorität: @Model.Rule.Priority</span>
     </div>
-    @if (Model.CanEdit || Model.CanScan)
-    {
-        <div class="head-actions">
-            @if (Model.CanScan) { <button type="button" class="button secondary" data-vuln-scan="rule" data-target="@Model.Rule.Id" data-tip="Alle Geräte dieser Zuweisung, so wie sie gespeichert ist">@Html.Raw(Ico("M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v5M12 16.5h.01")) Schwachstellen-Scan</button> }
-            @if (Model.CanEdit) {
-            <button type="button" class="button secondary" data-asg-copy>@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1")) Duplizieren</button>
-            <button type="button" class="button secondary danger-text" data-asg-remove>@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")) Löschen</button>
-        }
-        </div>
-    }
-</div>
-
-<div class="asg-top" data-asg-top>
-    <div class="asg-stack">
-    <section class="card asg-panel">
-        <div class="card-head"><h2>@Html.Raw(Ico(RuleIcon)) Wird verwendet in <span class="count-badge">@(settings.Count + references.Count)</span></h2></div>
-        <div class="asg-panel-body">
-            <p class="muted">Orte, an denen diese Regel eingesetzt wird.</p>
-            <p class="asg-usedby"><span class="muted">Ausgewertet von:</span> <span data-asg-usedby></span></p>
-            @foreach (var use in settings)
-            {
-                <p>@if (use.Href is null) { @use.Name } else { <a href="@use.Href">@use.Name</a> } <span class="muted">@use.Note</span></p>
-            }
-            @if (settings.Count > 0 && !Model.Rule.Active) { <p class="muted">Die Regel ist inaktiv und zählt dort gerade nicht.</p> }
-            @if (references.Count > 0)
-            {
-                <h3 class="asg-refs-head">Referenzierende Regeln (@references.Count)</h3>
-                RefList(references);
-            }
-            @if (settings.Count + references.Count == 0) { <p>Diese Regel wird aktuell nirgends verwendet. Check-Pakete, Jobs und Patch-Richtlinien können sie verwenden, sobald es sie in Bastion gibt. Die Reihenfolge der Agent-Updates stellst du unter Einstellungen, „Agent-Version“ ein, das Agent-Fenster unter „Agent-Oberfläche“, die Abfrage beim Benutzer unter „Fernwartung“.</p> }
-            @if (loose.Count > 0)
-            {
-                <h3 class="asg-refs-head">Regeln, die von allen Zuweisungen abhängen (@loose.Count)</h3>
-                RefList(loose);
-            }
-        </div>
-    </section>
-    @if (Model.Used.Count > 0)
-    {
-        <section class="card asg-panel">
-            <div class="card-head"><h2>@Html.Raw(Ico("M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1")) Verwendet selbst <span class="count-badge">@used.Count</span></h2></div>
-            <div class="asg-panel-body">
-                <p class="muted">Andere Regeln, nach denen diese Regel in ihrem Filter fragt.</p>
-                @{ RefList(used); }
-                @if (used.Count < Model.Used.Count) { <p class="muted">Der Filter fragt außerdem, ob ein Gerät in irgendeiner anderen Regel ist. Damit hängt diese Regel von allen Zuweisungen ab.</p> }
+    <div class="head-actions">
+        <button type="button" class="button secondary" data-asg-test>@Html.Raw(Ico("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4M8 11l2 2 4-4")) Gerät prüfen</button>
+        <button type="button" class="button secondary" data-asg-history>@Html.Raw(Ico("M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8M12 7.5V12l3 2")) Verlauf</button>
+        <details class="menu">
+            <summary class="button secondary icon-only" aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
+            <div class="menu-list">
+                <a class="menu-item" href="/assignments/@Model.Rule.Id?handler=Export" download>@Html.Raw(Ico("M12 4v11M7 10l5 5 5-5M5 20h14")) Als Datei exportieren</a>
+                @if (Model.CanScan) { <button type="button" class="menu-item" data-vuln-scan="rule" data-target="@Model.Rule.Id" data-tip="Alle Geräte dieser Zuweisung, so wie sie gespeichert ist">@Html.Raw(Ico("M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v5M12 16.5h.01")) Nach Schwachstellen scannen</button> }
+                @if (Model.CanEdit)
+                {
+                    <button type="button" class="menu-item" data-asg-copy>@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1")) Duplizieren</button>
+                    <button type="button" class="menu-item danger" data-asg-remove>@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")) Löschen</button>
+                }
             </div>
-        </section>
-    }
+        </details>
     </div>
-    <section class="card asg-panel">
-        <div class="card-head"><h2>@Html.Raw(Ico("M3 4h18v12H3zM8 20h8M12 16v4")) Betroffene Geräte <span class="count-badge">@Model.Matched</span></h2></div>
-        <div class="asg-panel-body">
-            <p class="muted">Geräte, auf die diese Regel laut gespeichertem Stand zutrifft.</p>
-            @if (Model.Matched == 0)
-            {
-                <p>Kein Gerät.</p>
-            }
-            else
-            {
-                <ul class="asg-devlist">
-                    @foreach (var d in Model.Affected)
-                    {
-                        <li><a href="@d.Href">@d.Name</a> <span class="muted">@(d.Customer is null ? "nicht zugeordnet" : string.Join(" · ", new[] { d.Customer, d.Site }.Where(x => x is not null)))</span></li>
-                    }
-                </ul>
-                @if (Model.Matched > Model.Affected.Count) { <p class="muted fine">+@(Model.Matched - Model.Affected.Count) weitere</p> }
-            }
-        </div>
-    </section>
 </div>
 
-<section class="card asg-form" data-asg-editor>
+@if (Model.Pilot is { } pilot)
+{
+    <div class="notice info-box asg-pilot" role="status">
+        <span><strong>Testphase bis @pilot.EndUtc.ToLocalTime().ToString("dd.MM.yyyy, HH:mm") Uhr.</strong>
+            Hier siehst du die neue Fassung. Sie gilt erst auf @(Model.PilotDevices.Count == 1 ? "einem Testgerät" : $"{Model.PilotDevices.Count} Testgeräten"): @string.Join(", ", Model.PilotDevices.Take(6))@(Model.PilotDevices.Count > 6 ? $" und {Model.PilotDevices.Count - 6} weiteren" : "").
+            Danach übernimmt Bastion sie von selbst für alle.</span>
+        @if (Model.CanEdit)
+        {
+            <button type="button" class="button small secondary" data-asg-pilot-end="false">Abbrechen</button>
+            <button type="button" class="button small" data-asg-pilot-end="true">Jetzt für alle</button>
+        }
+    </div>
+}
+
+<section class="card asg-form" data-asg-editor data-pilot="@(Model.Pilot is null ? "" : "1")">
     <script type="application/json" data-asg-data>@Html.Raw(Model.DataJson.Replace("</", "<\\/"))</script>
+    <div class="asg-words"><span class="asg-label">In Worten</span><p data-asg-words></p></div>
+    <div class="asg-warnings" data-asg-warnings hidden></div>
     <div class="asg-grid">
         <label class="asg-field">
             <span class="asg-label">Name der Zuweisung <span class="req">*</span></span>
             <input type="text" maxlength="200" data-asg-name disabled="@dis" />
         </label>
         <label class="asg-field">
-            <span class="asg-label" data-tip="Bei Konflikten zwischen Regeln gewinnt die höhere Priorität.">Priorität (0–1000)</span>
+            <span class="asg-label" data-tip="Legen zwei Zuweisungen für dasselbe Gerät Verschiedenes fest, gilt die mit der höheren Priorität.">Priorität (0–1000)</span>
             <input type="number" min="0" max="1000" step="1" data-asg-prio disabled="@dis" />
         </label>
+    </div>
+    <div class="asg-field">
+        <span class="asg-label">Tags der Zuweisung</span>
+        <div class="asg-picker" data-asg-tags></div>
+        <div class="asg-pass" data-asg-pass hidden></div>
     </div>
     <div class="asg-grid asg-type-row">
         <div class="asg-field">
@@ -130,7 +97,6 @@
             <span class="asg-switch-track"></span> Aktiv
         </label>
     </div>
-    <p class="muted fine">Die Zuweisung wählt nur die Geräte aus. Was auf ihnen passiert, legt die Richtlinie, das Paket oder der Job fest, dem du die Zuweisung zuordnest.</p>
 
     <label class="asg-switch">
         <input type="checkbox" role="switch" data-asg-allcust disabled="@dis" />
@@ -149,16 +115,34 @@
         </label>
         <div class="asg-picker" data-asg-sites></div>
     </div>
+</section>
 
-    <div class="asg-filter-box">
-        <div class="asg-label" data-tip="Gruppen und Bedingungen lassen sich am Griff links per Drag &amp; Drop verschieben, auch in andere Gruppen.">Filter</div>
-        <div data-asg-filter></div>
+<div class="asg-rules-head">
+    <h2>Regeln</h2>
+    <p class="muted">Treffen mehrere Regeln zu, gelten alle. Legen zwei davon dasselbe fest, zählt die obere.</p>
+</div>
+<div class="asg-rules" data-asg-filter></div>
+@if (Model.CanEdit)
+{
+    <div class="asg-rules-foot">
+        <button type="button" class="button secondary" data-asg-add-rule>@Html.Raw(Ico("M12 5v14M5 12h14")) Regel hinzufügen</button>
+        <button type="button" class="button secondary" data-asg-add-else>@Html.Raw(Ico("M12 5v14M5 12h14")) „Sonst“ hinzufügen</button>
+    </div>
+}
+
+<section class="card asg-panel asg-exceptions">
+    <div class="card-head"><h2>@Html.Raw(Ico("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM6 6l12 12")) Ausnahmen <span class="count-badge" data-asg-ex-count>0</span></h2></div>
+    <div class="asg-panel-body">
+        <p class="muted">Was hier steht, lässt die Zuweisung immer aus, egal was die Regeln oder „Sonst“ sagen. Eine andere Zuweisung nimmt alle Geräte aus, auf die dort eine Regel zutrifft.</p>
+        <div data-asg-exceptions></div>
+        <label class="asg-switch"><input type="checkbox" role="switch" data-asg-globals disabled="@dis" /><span class="asg-switch-track"></span> Globale Ausnahmen anwenden
+            @if (Model.IsGlobal) { <span class="muted fine">Diese Zuweisung ist selbst eine globale Ausnahme, deshalb gelten die anderen hier nicht.</span> } else { <span class="muted fine">(aus den <a href="/settings/assignments">Einstellungen</a>)</span> }</label>
     </div>
 </section>
 
 <section class="card asg-preview" data-asg-preview>
     <div class="card-head">
-        <h2>@Html.Raw(Ico("M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z")) Vorschau <span class="badge brand" data-asg-pv-count>…</span></h2>
+        <h2>@Html.Raw(Ico("M3 4h18v12H3zM8 20h8M12 16v4")) Betroffene Geräte <span class="badge brand" data-asg-pv-count>…</span></h2>
         <span class="asg-pv-actions">
             <span class="muted fine">aktualisiert sich bei jeder Änderung</span>
             <button type="button" class="button small secondary" data-asg-pv-run data-tip="Mit dem aktuellen Stand der Geräte neu berechnen">@Html.Raw(Ico("M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7")) Neu berechnen</button>
@@ -166,14 +150,28 @@
     </div>
     <div class="asg-panel-body">
         <p class="error" data-asg-pv-error hidden></p>
+        <p class="asg-pv-diff" data-asg-pv-diff hidden></p>
         <label class="dev-search asg-pv-search">
             @Html.Raw(Ico("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5"))
-            <input type="search" placeholder="In Treffern suchen (Gerät, Kunde, Standort) …" autocomplete="off" data-asg-pv-q />
+            <input type="search" placeholder="Gerät, Kunde, Standort oder Regel suchen …" autocomplete="off" data-asg-pv-q />
         </label>
-        <ul class="asg-devlist" data-asg-pv-list></ul>
+        <ul class="asg-devlist asg-pv-list" data-asg-pv-list></ul>
         <div class="dev-foot asg-pv-foot" data-asg-pv-foot></div>
     </div>
 </section>
+
+@if (Model.Uses.Count + Model.Used.Count > 0)
+{
+    <section class="card asg-panel">
+        <div class="card-head"><h2>@Html.Raw(Ico("M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1")) Verbindungen zu anderen Zuweisungen</h2></div>
+        <div class="asg-panel-body">
+            @if (references.Count > 0) { <h3 class="asg-refs-head">Fragen nach dieser Zuweisung (@references.Count)</h3> RefList(references); }
+            @if (loose.Count > 0) { <h3 class="asg-refs-head">Hängen von allen Zuweisungen ab (@loose.Count)</h3> RefList(loose); }
+            @if (used.Count > 0) { <h3 class="asg-refs-head">Nach denen fragt diese Zuweisung (@used.Count)</h3> RefList(used); }
+            @if (used.Count < Model.Used.Count) { <p class="muted">Eine Bedingung fragt, ob ein Gerät in irgendeiner anderen Zuweisung ist. Damit hängt diese hier von allen ab.</p> }
+        </div>
+    </section>
+}
 
 <div class="asg-savebar">
     <a class="button secondary" href="/assignments" data-draft-discard>@(Model.CanEdit ? "Abbrechen" : "Zurück")</a>
@@ -181,3 +179,6 @@
 </div>
 
 <script src="~/js/assignments.js" asp-append-version="true"></script>
+<script src="~/js/agent-interface.js" asp-append-version="true"></script>
+<script src="~/js/assignment-why.js" asp-append-version="true"></script>
+<script src="~/js/assignment-editor.js" asp-append-version="true"></script>

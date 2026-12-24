@@ -6,10 +6,16 @@
 }
 @Html.AntiForgeryToken()
 <div class="page-head">
-    <div><h1>Lokale Gruppen</h1><p class="summary">Wer auf den Windows-Geräten Administrator ist oder in der Gruppe „Benutzer“ steht. Mit einer Regel legst du fest, wer das sein darf. Bastion meldet Abweichungen oder gleicht sie an.</p></div>
+    <div><h1>Lokale Gruppen</h1><p class="summary">Alle lokalen Gruppen und wer darin steht. Wer unter Windows Administrator oder Benutzer sein darf, legst du mit einer Regel fest.</p></div>
     <div class="head-actions"><button type="button" class="button" data-lg-rules>Regeln festlegen</button></div>
 </div>
 <section class="card dev-table-card" data-local-groups="">
+    <div class="lg-bar">
+        <span class="muted fine" data-lg-info></span>
+        <span class="remote-spacer"></span>
+        <label class="check"><input type="checkbox" data-lg-show="empty" checked />Leere ausblenden</label>
+        <label class="check"><input type="checkbox" data-lg-show="drift" />Nur Abweichungen</label>
+    </div>
     <div data-lg-body><p class="muted lg-pad">Lädt …</p></div>
 </section>
 <script src="~/js/local-groups.js" asp-append-version="true"></script>

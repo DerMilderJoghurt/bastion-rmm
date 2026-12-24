@@ -43,7 +43,17 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             => list.AddRange(entries.Select(e => new SettingEntry(e.Title, title, path, e.Control, permission, e.Words, e.Value)));
 
         Page("Allgemein", "/settings/general", Permissions.SettingsManage,
-            ("Zeitzone", "timezone", "Uhrzeit Datum", () => ServerTimeZone.Current.Replace('_', ' ')),
+            ("Zeitzone", "timezone", "Uhrzeit Datum", () => ServerTimeZone.Current.Replace('_', ' ')));
+        Page("Überwachung", "/settings/monitoring?tab=services", Permissions.SettingsManage,
+            ("Dienste vom Dienste-Check ausnehmen", "entries", "Ausgenommene Dienste ignorieren Windows-Dienst", null));
+        Page("Überwachung", "/settings/monitoring?tab=availability", Permissions.SettingsManage,
+            ("Verfügbarkeit von Workstations und Notebooks anzeigen", "showAvailability", "Arbeitszeit Betriebsrat Datenschutz Verlauf ausblenden", null),
+            ("Zeitraum der Verfügbarkeit", "hours", "Zeitstrahl Zeitleiste Stunden Tage Verlauf Prozent", null));
+        Page("Allgemein", "/settings/general", Permissions.SettingsManage,
+            ("Abweichende Zeitzone für Zeitpläne", "Abweichende Zeitzone für Zeitpläne", "Kunde Standort Gerät Uhrzeit", null));
+        Page("Netzwerk", "/settings/network", Permissions.SettingsManage,
+            ("Gerätekategorien", "Gerätekategorien", "Netzwerkgeräte Gerätetyp Symbol Farbe Icon", null));
+        Page("Netzwerk", "/settings/network?tab=ports", Permissions.SettingsManage,
             ("Ports für den Netzwerkscan", "ports", "Netzwerk scannen", null));
         Page("Überwachung", "/settings/monitoring", Permissions.SettingsManage,
             ("Server offline: Warnung nach", "warn", "Alarm Frist", () => Minutes(offline.Current.WarnAfter)),
@@ -61,10 +71,13 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Gleichzeitige Scans", "parallel", "Schwachstellenscan Schwachstellen Anzahl", () => scans.Parallel.ToString(CultureInfo.InvariantCulture))]);
         Page("Schwachstellen", "/security", Permissions.SettingsManage,
             ("Ordner beim Schwachstellen-Scan ignorieren", "#vorgaben", "Schwachstellenscan ausnehmen Ausnahme Pfad überspringen", null));
+        Page("Zuweisungen", "/settings/assignments", Permissions.AssignmentsEdit,
+            ("Globale Ausnahmen", "", "Zuweisung Regel ausnehmen ausgenommen ignorieren Kunde Standort Gerät Tag", null));
         Page("Agent-Oberfläche", "/settings/agent-interface", Permissions.SettingsManage,
             ("Agent-Fenster anzeigen", "enabled", "Symbol Taskleiste Benutzer", () => interfaces.Global.Enabled),
             ("Agent-Fenster auch auf Servern", "servers", "", () => interfaces.Global.Servers),
             ("Agent-Fenster auf Terminalservern", "terminals", "RDS", () => interfaces.Global.Terminals),
+            ("Agent-Symbol immer in der Taskleiste zeigen", "pinned", "Systray Infobereich Pfeil Uhr", () => interfaces.Global.Pinned),
             ("Benutzer dürfen System-Updates installieren", "userUpdates", "Windows Updates", () => interfaces.Global.UserUpdates),
             ("Sichtbare Bereiche im Agent-Fenster", "sections", "Reihenfolge", () => $"{interfaces.Global.Sections.Count} von {Shared.Contracts.InterfaceSections.All.Count}"));
         Page("Admin-Kennwörter", "/settings/admin-passwords", Permissions.SettingsManage,
@@ -108,7 +121,7 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Paketquelle für Agent-Updates", "Paketquelle", "GitHub Repository", null));
         Page("Erweiterungen", "/settings/extensions", Permissions.AgentsRelease, ("Erweiterungen von GitHub holen", "Von GitHub holen", "Addon Repository hochladen", null));
         Page("Paketquellen", "/settings/package-sources", Permissions.AgentsRelease, ("Reihenfolge der Paketquellen", "Reihenfolge", "Software installieren Winget", null));
-        Page("Eigene Felder", "/settings", Permissions.CustomFieldsManage, ("Eigene Felder und Kategorien", "Felder", "Feld anlegen", null));
+        Page("Eigene Felder", "/settings", Permissions.CustomFieldsManage, ("Eigene Felder und Kategorien", "Felder", "Feld anlegen Vererben Nur bei Pflichtfeld Auswahlliste Skript CSV importieren", null));
         return list;
     }
 }

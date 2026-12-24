@@ -6,7 +6,7 @@
             <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
         </div>
         <p class="muted">@Model.Text</p>
-        <partial name="_MaintenanceFields" model="@((Model.Note, Model.Active))" />
+        <partial name="_MaintenanceFields" model="@((Model.Note, Model.Active, "Bis (" + Model.Zone.Label + (Model.Zone.Differs ? $", dort ist es {TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, Model.Zone.Zone):HH:mm} Uhr)" : ")")))" />
         <div class="modal-actions">
             <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
             <button type="submit" class="button">Speichern</button>

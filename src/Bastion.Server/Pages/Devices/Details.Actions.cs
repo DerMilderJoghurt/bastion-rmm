@@ -46,7 +46,7 @@ public sealed partial class DetailsModel
     public HardwareDto? Hardware { get; private set; }
 
     /// <summary>Gibt es überhaupt etwas im „…“-Menü?</summary>
-    public bool HasMenu => CanRemove || CanInventory || CanPower || CanMessage || CanConfigure || CanMaintenance || CanUpdateAgent || CanLog || CanEdit || CanBitLocker || CanRustDeskManage;
+    public bool HasMenu => CanRemove || CanInventory || CanPower || CanMessage || CanConfigure || CanMaintenance || CanUpdateAgent || CanLog || CanEdit || CanBitLocker || CanRustDeskManage || CanRustDeskPasswords;
 
     public static readonly (string Value, string Label)[] DeviceTypes =
         [("", "Automatisch erkennen"), ("Workstation", "Workstation"), ("Server", "Server")];
@@ -119,22 +119,28 @@ public sealed partial class DetailsModel
         return Done(id, result);
     }
 
-    public async Task<IActionResult> OnPostScheduleRestartAsync(Guid id, DateTime? when, int offset, string? message, CancellationToken ct)
+    public async Task<IActionResult> OnPostScheduleRestartAsync(Guid id, DateTime? when, string? message, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesPower, track: true, ct);
         if (agent is null) return denied!;
         if (when is null) return Done(id, new(false, "Bitte Datum und Uhrzeit wählen."));
-        // Das Formular liefert Ortszeit des Browsers; offset = Date.getTimezoneOffset() in Minuten.
-        var utc = new DateTimeOffset(DateTime.SpecifyKind(when.Value, DateTimeKind.Unspecified), TimeSpan.FromMinutes(-Math.Clamp(offset, -900, 900))).ToUniversalTime();
+        var zone = await ZoneAsync(id, ct);
+        var utc = Bastion.Server.Assignments.ScheduleZones.ToUtc(when.Value, zone.Zone);
         if (utc < DateTimeOffset.UtcNow.AddMinutes(1)) return Done(id, new(false, "Der Zeitpunkt muss in der Zukunft liegen."));
         if (utc > DateTimeOffset.UtcNow.AddDays(60)) return Done(id, new(false, "Höchstens 60 Tage im Voraus."));
         agent.ScheduledRestartUtc = utc;
         agent.ScheduledRestartBy = CurrentUser;
         agent.ScheduledRestartMessage = string.IsNullOrWhiteSpace(message) ? null : message.Trim()[..Math.Min(message.Trim().Length, 500)];
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("device.restart.schedule", agent, $"{utc.ToLocalTime():dd.MM.yyyy HH:mm}", ct);
-        return Done(id, new(true, $"Neustart für {utc.ToLocalTime():dd.MM.yyyy HH:mm} geplant. Angemeldete Benutzer werden {ScheduledRestartService.WarningSeconds / 60} Minuten vorher gewarnt."));
+        await audit.WriteAsync("device.restart.schedule", agent, Text(utc), ct);
+        return Done(id, new(true, $"Neustart für {Text(utc)} geplant. Angemeldete Benutzer werden {ScheduledRestartService.WarningSeconds / 60} Minuten vorher gewarnt."));
+
+        // Zeiten zeigt Bastion überall in seiner eigenen Zeitzone. Weicht die eingegebene ab, steht sie dabei.
+        string Text(DateTimeOffset t) => $"{t.ToLocalTime():dd.MM.yyyy HH:mm}" + (zone.Differs ? $" ({TimeZoneInfo.ConvertTime(t, zone.Zone):dd.MM. HH:mm} {zone.Label})" : "");
     }
+
+    private async Task<Bastion.Server.Assignments.ScheduleZone> ZoneAsync(Guid id, CancellationToken ct)
+        => zones.For(await db.Agents.AsNoTracking().Include(a => a.Site!.Customer).FirstAsync(a => a.Id == id, ct));
 
     public async Task<IActionResult> OnPostCancelRestartAsync(Guid id, CancellationToken ct)
     {
@@ -271,7 +277,7 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesMaintenance, track: true, ct);
         if (agent is null) return denied!;
-        var (details, error) = Maintenance.Set(agent, hours, until, note, User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "", DateTimeOffset.UtcNow);
+        var (details, error) = Maintenance.Set(agent, hours, until, note, User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "", DateTimeOffset.UtcNow, (await ZoneAsync(id, ct)).Zone);
         if (error is not null) return Done(id, new(false, error));
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("device.maintenance", agent, details!, ct);

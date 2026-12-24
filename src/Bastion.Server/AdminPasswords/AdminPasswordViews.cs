@@ -42,7 +42,7 @@ public static class AdminPasswordViews
     public static bool Excluded(string state) => state is AccountStates.DomainController or AccountStates.Laps;
 
     /// <returns>null, wenn es an dem Gerät nichts zu verwalten gibt und nie gab.</returns>
-    public static async Task<AccountView?> ForAsync(BastionDbContext db, PasswordRules rules, AgentEntity agent, bool online, bool canView, bool canRotate, CancellationToken ct)
+    public static async Task<AccountView?> ForAsync(BastionDbContext db, PasswordRules rules, AgentEntity agent, bool online, bool canView, bool canRotate, CancellationToken ct, TimeZoneInfo? zone = null)
     {
         var account = await db.AdminAccounts.AsNoTracking().FirstOrDefaultAsync(a => a.AgentId == agent.Id, ct);
         var (rule, from) = await rules.ForAsync(db, agent.Id, ct);
@@ -52,7 +52,7 @@ public static class AdminPasswordViews
         AdminPasswordEntity? current = all.FirstOrDefault(p => p.State == PasswordStates.Current), pending = all.FirstOrDefault(p => p.State == PasswordStates.Pending);
         var (label, tone) = Describe(account.State, pending is not null, account.RequestedBy is not null);
         var (next, hint) = account.State == AccountStates.Off || Excluded(account.State) || current is null ? (null, null) : account.RequestedBy is not null ? (null, "requested")
-            : (AdminPasswordService.AfterView(account, rule, current), AdminPasswordService.Regular(rule, current)) switch
+            : (AdminPasswordService.AfterView(account, rule, current), AdminPasswordService.Regular(rule, current, zone)) switch
             {
                 ({ } viewed, { } regular) when regular < viewed => (regular, "regular"), ({ } viewed, _) => (viewed, "viewed"), (_, { } regular) => (regular, "regular"), _ => ((DateTimeOffset?)null, (string?)null),
             };

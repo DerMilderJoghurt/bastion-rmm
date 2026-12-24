@@ -34,6 +34,8 @@ public sealed partial class IndexModel(
     AgentUpdateOffers offers,
     AgentRestarts restarts,
     NetworkDevices.NetworkDeviceService networkDevices,
+    Bastion.Server.Assignments.ScheduleZones zones,
+    Vulnerabilities.VulnScans scans,
     IHubContext<AgentHub, IAgentHubClient> hub) : PageModel
 {
     public const int MaxBulk = 500;
@@ -46,7 +48,7 @@ public sealed partial class IndexModel(
         Guid Id, string Name, IReadOnlyList<string> Tags, string? Customer, Guid? CustomerId, string? Site, Guid? SiteId,
         string? User, string? Class, bool Online, bool Maintenance, bool Removing, string Os, string? Ip, string? PublicIp,
         string Agent, bool Outdated, int Problems, DateTimeOffset? Seen, int? Updates = null,
-        string Platform = "", IReadOnlyList<string>? Acts = null, IReadOnlyDictionary<string, string>? X = null, DeviceState? State = null, NetworkDevices.NetworkDeviceLink? Net = null, int? SystemUpdates = null);
+        string Platform = "", IReadOnlyList<string>? Acts = null, IReadOnlyDictionary<string, string>? X = null, DeviceState? State = null, NetworkDevices.NetworkDeviceLink? Net = null, int? SystemUpdates = null, NetworkDevices.DeviceIcon? Look = null, string? Computer = null, IReadOnlyDictionary<string, string>? TagFrom = null);
 
     /// <summary>Aktionen im Rechtsklickmenü und das Recht dafür (pro Kunde geprüft).</summary>
     private static readonly (string Key, string Permission)[] RowActions =
@@ -58,8 +60,8 @@ public sealed partial class IndexModel(
     ];
 
     /// <summary>Aktionen, die der Benutzer im Rechtsklickmenü für Geräte dieses Kunden sieht.</summary>
-    internal static IReadOnlyList<string> ActsFor(EffectiveAccess access, Guid? customerId, AgentEntity agent, bool rustDesk = false, bool bitLocker = false)
-        => RowActions.Where(x => access.Has(x.Permission, customerId) && (x.Key != "remote" || AgentFeatures.HasRemoteDesktop(agent)) && (x.Key != "bitlocker" || bitLocker) && (x.Key != "rustdesk" || rustDesk)).Select(x => x.Key).Distinct().ToList();
+    internal static IReadOnlyList<string> ActsFor(EffectiveAccess access, Guid? customerId, AgentEntity agent, bool rustDesk = false)
+        => RowActions.Where(x => access.Has(x.Permission, customerId) && (x.Key != "remote" || AgentFeatures.HasRemoteDesktop(agent)) && (x.Key != "bitlocker" || agent.OsPlatform == "windows") && (x.Key != "rustdesk" || rustDesk)).Select(x => x.Key).Distinct().ToList();
 
     [TempData] public string? Message { get; set; }
 
@@ -136,6 +138,8 @@ public sealed partial class IndexModel(
             ["power"] = access.HasAny(Permissions.DevicesPower),
             ["agentupdate"] = access.HasAny(Permissions.AgentsUpdate),
             ["rustdesk"] = access.HasAny(Permissions.RustDeskManage),
+            ["message"] = access.HasAny(Permissions.DevicesMessage),
+            ["scan"] = access.HasAny(Permissions.VulnerabilitiesManage),
             ["unassign"] = access.HasGlobal(Permissions.DevicesEdit),
         };
 
@@ -173,7 +177,6 @@ public sealed partial class IndexModel(
         var cutoff = now - options.Value.OfflineAfter;
         var inherited = await Maintenance.SitesAsync(db, now, ct);
         var usable = await rustDesk.UsableAsync(db, ct);
-        var bitLocker = await Agents.BitLockerSupport.UsedAsync(db, ct);
         Devices = agents
             .Select(a =>
             {
@@ -181,15 +184,16 @@ public sealed partial class IndexModel(
                 var online = tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff;
                 var maintenance = Maintenance.Covers(a, inherited, now);
                 var updates = UpdateCounts(a.HealthJson);
+                var tags = extras.TagsOf(a.Id, a.Tags);
                 return new DeviceRow(
-                    a.Id, a.Hostname, a.Tags, s?.CustomerName, s?.CustomerId, s?.SiteName, s?.SiteId,
+                    a.Id, a.Hostname, tags.Tags, s?.CustomerName, s?.CustomerId, s?.SiteName, s?.SiteId,
                     string.IsNullOrEmpty(a.LastUser) ? null : a.LastUser, a.EffectiveDeviceType,
                     online, maintenance, a.RemovalRequestedUtc != null,
                     a.OsDescription, LanIp(a.NetworkJson), DeviceOverview.PublicIpOf(a) ?? a.LastRemoteIp, a.AgentVersion, PendingVersion(a.Id, a.AgentVersion, a.OsPlatform, a.Architecture) is not null, ProblemCount(a.HealthJson) + (online && AgentUpdateStatus.BlockedFor(a.AgentUpdateJson, a.AgentVersion, now) is not null ? 1 : 0),
                     a.LastSeenUtc, updates.Total, a.OsPlatform,
-                    ActsFor(access, s?.CustomerId, a, usable.Contains(a.Id), Agents.BitLockerSupport.Possible(a, bitLocker)),
+                    ActsFor(access, s?.CustomerId, a, usable.Contains(a.Id)),
                     extras.Values(a, s?.CustomerId, online),
-                    DeviceState.For(a, online, maintenance, now, offline.Current), SystemUpdates: updates.System);
+                    DeviceState.For(a, online, maintenance, now, offline.Current), SystemUpdates: updates.System, Look: NetworkDevices.NetworkDeviceKinds.ForAgent(a).View, Computer: a.SystemHostname, TagFrom: tags.From);
             })
             .Concat(withoutAgent.Select(d => NetworkRow(d, access, extras)))
             .OrderByDescending(d => d.Online).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
@@ -254,18 +258,17 @@ public sealed partial class IndexModel(
     /// Geräte ohne Recht werden übersprungen und gezählt.
     /// </summary>
     public async Task<IActionResult> OnPostBulkAsync(string? op, string? ids, int hours, DateTime? until, string? note, string? add, string? remove,
-        string? site, Guid? customer, bool uninstall, string? confirm, CancellationToken ct)
+        string? site, Guid? customer, bool uninstall, string? confirm, int delay, string? message, CancellationToken ct)
     {
         var idList = (ids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).Distinct().Take(MaxBulk).ToList();
         if (idList.Count == 0) return Result(false, "Keine Geräte markiert.");
+        if (BulkPermission(op) is not null) return await BulkRunAsync(op!, idList, delay, message, ct);
         var permission = op switch
         {
             "maintenance" => Permissions.DevicesMaintenance,
             "tags" or "site" => Permissions.DevicesEdit,
             "remove" => uninstall ? Permissions.AgentsUninstall : Permissions.DevicesRemove,
-            "inventory" => Permissions.DevicesInventory,
-            "restart" or "shutdown" => Permissions.DevicesPower,
             "agentupdate" => Permissions.AgentsUpdate,
             "rdinstall" or "rdremove" => Permissions.RustDeskManage,
             _ => null,
@@ -294,7 +297,7 @@ public sealed partial class IndexModel(
                 string details = "";
                 foreach (var a in allowed)
                 {
-                    var (text, error) = Maintenance.Set(a, hours, until, note, by, DateTimeOffset.UtcNow);
+                    var (text, error) = Maintenance.Set(a, hours, until, note, by, DateTimeOffset.UtcNow, zones.Of(a.Id));
                     if (error is not null) return Result(false, error);
                     details = text!;
                 }
@@ -377,28 +380,27 @@ public sealed partial class IndexModel(
                 what = !uninstall || allowed.Count == 0 ? "entfernt" : network.Count == 0 ? "zum Deinstallieren vorgemerkt" : "entfernt oder zum Deinstallieren vorgemerkt";
                 break;
             }
-            case "inventory" or "agentupdate":
+            case "agentupdate":
             {
                 foreach (var a in allowed)
                 {
-                    var pending = op == "agentupdate" ? PendingVersion(a.Id, a.AgentVersion, a.OsPlatform, a.Architecture) : null;
-                    if (op == "agentupdate" && pending is null) { failed++; continue; }
+                    var pending = PendingVersion(a.Id, a.AgentVersion, a.OsPlatform, a.Architecture);
+                    if (pending is null) { failed++; continue; }
                     if (!tracker.IsConnected(a.Id))
                     {
                         failed++;
-                        await audit.WriteAsync(op == "inventory" ? "device.inventory" : "agent.update", a, ct: ct, error: "Das Gerät ist offline.");
+                        await audit.WriteAsync("agent.update", a, ct: ct, error: "Das Gerät ist offline.");
                         continue;
                     }
-                    if (op == "agentupdate" && AgentUpdateStatus.StuckFor(a, DateTimeOffset.UtcNow) is not null) restarts.Start(a, userAccess.UserId, User.Identity?.Name ?? "", HttpContext.Connection.RemoteIpAddress?.ToString());
-                    else if (op == "inventory" || !await offers.PushAsync(a)) await hub.RequestInventoryAsync(tracker, a.Id);
-                    await audit.WriteAsync(op == "inventory" ? "device.inventory" : "agent.update", a,
-                        op == "inventory" ? "" : $"{a.AgentVersion} → {pending}", ct);
+                    if (AgentUpdateStatus.StuckFor(a, DateTimeOffset.UtcNow) is not null) restarts.Start(a, userAccess.UserId, User.Identity?.Name ?? "", HttpContext.Connection.RemoteIpAddress?.ToString());
+                    else if (!await offers.PushAsync(a)) await hub.RequestInventoryAsync(tracker, a.Id);
+                    await audit.WriteAsync("agent.update", a, $"{a.AgentVersion} → {pending}", ct);
                     done++;
                 }
-                what = op == "inventory" ? "inventarisieren" : "aktualisieren den Agent";
+                what = "aktualisieren den Agent";
                 break;
             }
-            case "rdinstall" or "rdremove":
+            default: // rdinstall, rdremove
             {
                 var chosen = allowed.Select(a => a.Id).ToList();
                 // Mit Kunde, denn dessen Regel entscheidet mit.
@@ -419,29 +421,13 @@ public sealed partial class IndexModel(
                 what = "";
                 break;
             }
-            default: // restart, shutdown
-            {
-                var restart = op == "restart";
-                var tasks = allowed.Select(async a =>
-                    (a, await actions.RunAsync(a.Id, restart ? AgentActions.Restart : AgentActions.Shutdown, new Dictionary<string, string> { ["delay"] = "0" }, user, ct))).ToList();
-                foreach (var (a, r) in await Task.WhenAll(tasks))
-                {
-                    if (r.Ok) done++; else failed++;
-                    await audit.WriteAsync(restart ? "device.restart" : "device.shutdown", a, "sofort", ct, r.Failure());
-                }
-                what = restart ? "starten neu" : "fahren herunter";
-                break;
-            }
         }
         var n = $"{done} {(done == 1 ? "Gerät" : "Geräte")}";
         var msg = done == 0 ? "Bei keinem der markierten Geräte ausgeführt." : op switch
         {
-            "inventory" => $"Inventar bei {n} angefordert.",
             "agentupdate" => $"Agent-Update bei {n} angefordert.",
             "rdinstall" => $"RustDesk-Installation bei {n} gestartet. Offline-Geräte folgen beim nächsten Verbinden.",
             "rdremove" => $"RustDesk-Entfernung bei {n} gestartet. Offline-Geräte folgen beim nächsten Verbinden.",
-            "restart" => $"{n} {(done == 1 ? "startet" : "starten")} neu.",
-            "shutdown" => $"{n} {(done == 1 ? "fährt" : "fahren")} herunter.",
             _ => $"{n} {what}.",
         };
         if (failed > 0) msg += $" {failed} {(op switch { "agentupdate" => "offline oder schon aktuell", "rdinstall" => "übersprungen, weil RustDesk dort schon da, aus oder nicht möglich ist", "rdremove" => "ohne RustDesk von Bastion übersprungen", _ => "offline" })}.";

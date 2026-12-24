@@ -117,6 +117,18 @@
         loop(badge.dataset.running === '1');
     });
 
+    // Eigener Name (ab 0.70.2): Leer oder der Computername heißt wieder automatisch.
+    document.addEventListener('submit', async e => {
+        const form = e.target.closest?.('[data-rename]');
+        if (!form || form.elements.name.value) return;
+        e.preventDefault();
+        const { rename: old, computer, max } = form.dataset;
+        const name = (await window.bastionPrompt(`Gerät umbenennen? Der Name gilt nur in Bastion, am Gerät selbst bleibt der Computername ${computer}.`, old, { label: 'Name in Bastion', placeholder: computer, maxLength: +max }))?.trim();
+        if (name == null || name === old) return;
+        form.elements.name.value = name || computer;
+        form.requestSubmit();
+    });
+
     // „Jetzt inventarisieren“ (ab 0.46.0): Die Seite bleibt stehen, die Einträge werden erst ersetzt, wenn das neue Inventar da ist.
     document.addEventListener('submit', async e => {
         const form = e.target.closest?.('[data-inventory]');

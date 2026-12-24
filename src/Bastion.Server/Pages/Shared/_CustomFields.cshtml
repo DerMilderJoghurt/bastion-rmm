@@ -1,31 +1,34 @@
 @model Bastion.Server.CustomFields.CustomFieldPanel
 @using Bastion.Server.CustomFields
 @{
-    var hint = Model.Scope switch { "customer" => "Gilt für alle Geräte des Kunden, solange Standort oder Gerät nichts anderes festlegen.",
-        "site" => "Gilt für alle Geräte des Standorts, solange das Gerät nichts anderes festlegt.", _ => "Ein hier festgelegter Wert hat Vorrang vor Standort, Kunde und Standardwert." };
     // Passwörter kommen nie ins HTML, nur „festgelegt“ und die Herkunft.
-    var rows = Model.Rows.Select(r => new
+    var data = new
     {
-        id = r.Field.Id, name = r.Field.Name, description = r.Field.Description, type = r.Field.Type,
-        typeLabel = CustomFieldRules.Types[r.Field.Type], options = r.Field.Options,
-        own = r.Own, ownSet = r.OwnSet, display = r.OwnSet ? CustomFieldRules.Display(r.Field, r.Own) : "", updated = r.Updated,
-        inherited = r.Inherited, inheritedFrom = r.InheritedFrom, inheritedScope = r.InheritedScope, inheritedTarget = r.InheritedTarget,
-    });
+        users = Model.Users.OrderBy(u => u.Value, StringComparer.CurrentCultureIgnoreCase).Select(u => new { id = u.Key, name = u.Value }),
+        rows = Model.Rows.Select(r => new
+        {
+            id = r.Field.Id, name = r.Field.Name, description = r.Field.Description, category = r.Category, type = r.Field.Type, multiple = r.Field.Multiple,
+            options = r.Field.Options.Select(o => new { name = o, color = CustomFieldRules.ColorOf(r.Field, o) }), needed = r.CanSet && CustomFieldService.Misses(r.Field), canSet = r.CanSet, required = r.Field.Required,
+            own = r.Own is null ? null : new { value = r.Own.Value, text = CustomFieldRules.Display(r.Field, r.Own.Value, Model.Users), updated = r.Own.UpdatedUtc, by = r.Own.UpdatedBy, scripted = r.Own.Scripted },
+            inherited = r.Inherited is not { } i ? null : new { value = i.Value, text = CustomFieldRules.Display(r.Field, i.Value, Model.Users), scope = i.Scope, id = i.Id, name = i.Name },
+            standard = r.Field.DefaultValue.Length == 0 ? null : new { value = r.Field.DefaultValue, text = CustomFieldRules.Display(r.Field, r.Field.DefaultValue, Model.Users) },
+            script = r.CanSet && FieldScripts.ScriptFor(r.Field, Model.Kind).Length > 0, run = r.Run is null ? null : new { at = r.Run.AtUtc, error = r.Run.Error },
+        }),
+    };
 }
 @if (Model.CanEdit) { @Html.AntiForgeryToken() }
 <section class="card cf-panel" data-cf-panel data-scope="@Model.Scope" data-target="@Model.TargetId" data-can-edit="@(Model.CanEdit ? "1" : "")">
     <div class="card-head"><h2>Eigene Felder</h2></div>
     @if (Model.Rows.Count == 0)
     {
-        <p class="empty flat">Keine eigenen Felder für diese Ebene. Anlegen lassen sie sich unter Einstellungen › Eigene Felder.</p>
+        <p class="empty flat">Hier gibt es keine eigenen Felder. Anlegen kannst du sie unter Einstellungen, Eigene Felder.</p>
     }
     else
     {
-        <p class="muted fine cf-hint">@hint</p>
-        <script type="application/json" data-cf-rows>@Html.Raw(System.Text.Json.JsonSerializer.Serialize(rows, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)).Replace("</", "<\\/"))</script>
+        <script type="application/json" data-cf-rows>@Html.Raw(System.Text.Json.JsonSerializer.Serialize(data, System.Text.Json.JsonSerializerOptions.Web))</script>
         <div class="table-scroll">
             <table class="devices cf-table" data-cols="custom-fields">
-                <thead><tr><th>Feld</th><th>Typ</th><th>Wert</th><th>Geändert</th><th></th></tr></thead>
+                <thead><tr><th>Feld</th><th>Kategorie</th><th>Wert</th><th>Herkunft</th><th>Geändert</th><th data-filter="off" class="live-actions"></th></tr></thead>
                 <tbody data-cf-body></tbody>
             </table>
         </div>

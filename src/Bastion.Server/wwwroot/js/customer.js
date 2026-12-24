@@ -6,22 +6,6 @@
     }));
     document.querySelectorAll('dialog [data-close-dialog]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
 
-    // Dialoge für Anlegen und Bearbeiten: data-values (JSON, Feldname → Wert) füllt das Formular, ohne Werte ist es leer.
-    document.querySelectorAll('[data-edit-dialog]').forEach(b => b.addEventListener('click', () => {
-        const d = document.getElementById(b.dataset.editDialog), form = d?.querySelector('form');
-        if (!form) return;
-        form.reset();
-        form.querySelectorAll('input[type=hidden]:not([name="__RequestVerificationToken"])').forEach(i => i.value = '');
-        for (const [name, value] of Object.entries(JSON.parse(b.dataset.values || '{}'))) {
-            const field = form.elements[name];
-            if (!field) continue;
-            if (field.type === 'checkbox') field.checked = value === true; else field.value = value ?? '';
-        }
-        d.querySelector('[data-dialog-title]').textContent = b.dataset.title;
-        d.showModal();
-        form.querySelector('input:not([type=hidden])')?.focus();
-    }));
-
     // Werte kopieren
     document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
         try { await navigator.clipboard.writeText(b.dataset.copy); window.bastionToast?.('Kopiert.', 'ok'); }
@@ -108,60 +92,6 @@
         }));
     });
 
-    // Tags
-    const box = document.querySelector('[data-cust-tags]');
-    if (box) {
-        const chips = box.querySelector('[data-chips-box]');
-        const input = box.querySelector('[data-tag-input]');
-        const token = box.querySelector('input[name="__RequestVerificationToken"]')?.value ?? '';
-        const current = () => [...chips.querySelectorAll('[data-tag]')].map(c => c.dataset.tag);
-        const render = tags => {
-            chips.querySelectorAll('[data-tag]').forEach(c => c.remove());
-            for (const t of tags) {
-                const s = document.createElement('span');
-                s.className = 'cust-chip'; s.dataset.tag = t; s.textContent = t + ' ';
-                if (input) {
-                    const x = document.createElement('button');
-                    x.type = 'button'; x.textContent = '×'; x.setAttribute('aria-label', t + ' entfernen');
-                    s.append(x);
-                }
-                chips.insertBefore(s, input ?? null);
-            }
-        };
-        const save = async tags => {
-            try {
-                const r = await fetch(box.dataset.url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'RequestVerificationToken': token },
-                    body: new URLSearchParams({ tags: tags.join(','), __RequestVerificationToken: token })
-                });
-                if (!r.ok) throw new Error(String(r.status));
-                const j = await r.json();
-                render(j.tags);
-                window.bastionToast?.('Tags gespeichert.', 'ok');
-            } catch {
-                window.bastionToast?.('Tags konnten nicht gespeichert werden.', 'error');
-            }
-        };
-        chips.addEventListener('click', e => {
-            const x = e.target.closest('.cust-chip button');
-            if (x) save(current().filter(t => t !== x.parentElement.dataset.tag));
-            else input?.focus();
-        });
-        input?.addEventListener('keydown', e => {
-            if (e.key === 'Enter' || e.key === ',') {
-                e.preventDefault();
-                const v = input.value.trim();
-                if (!v) return;
-                input.value = '';
-                if (!current().some(t => t.toLowerCase() === v.toLowerCase())) save([...current(), v]);
-            } else if (e.key === 'Backspace' && !input.value) {
-                const tags = current();
-                if (tags.length) save(tags.slice(0, -1));
-            }
-        });
-    }
-
     // Gerätetabellen
     document.querySelectorAll('[data-simple-table]').forEach(wrap => {
         const body = wrap.querySelector('[data-st-rows]');
@@ -170,7 +100,7 @@
         const search = wrap.querySelector('[data-st-search]');
         let key = 'name', dir = 1;
         const foot = window.bastionPaging.footerAfter(wrap.querySelector('.table-scroll'), 'customer-devices', () => apply());
-        const matches = () => { const q = (search?.value ?? '').trim().toLowerCase(); return rows.filter(r => !q || r.textContent.toLowerCase().includes(q)); };
+        const matches = () => { const q = (search?.value ?? '').trim().toLowerCase(); return rows.filter(r => !q || (r.textContent + ' ' + (r.dataset.computer ?? '')).toLowerCase().includes(q)); };
         const cf = window.bastionFilter.attach(wrap.querySelector('table'), { items: matches, change: () => { foot.reset(); apply(); } });
         const apply = () => {
             const hits = new Set(cf.apply(matches()));

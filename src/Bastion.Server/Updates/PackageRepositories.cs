@@ -178,11 +178,8 @@ public sealed class PackageRepositories
     private static async Task<HashSet<(Guid Device, Guid Rule)>> MatchesAsync(BastionDbContext db, IQueryable<AgentEntity> agents, HashSet<Guid> rules, CancellationToken ct)
     {
         if (rules.Count == 0) return [];
-        var entities = await db.AssignmentRules.AsNoTracking().ToListAsync(ct);
-        var definitions = entities.ToDictionary(r => r.Id, RuleDefinition.From);
-        var facts = await AssignmentLoader.DevicesAsync(db, agents, AssignmentLoader.UsedFields(definitions.Values), ct);
-        var evaluator = new AssignmentEvaluator(definitions, await AssignmentLoader.CustomTypesAsync(db, ct));
-        return [.. from rule in entities where rule.Active && rules.Contains(rule.Id) from device in facts where evaluator.Matches(definitions[rule.Id], device) select (device.Id, rule.Id)];
+        var (entities, evaluator, facts) = await AssignmentPick.LoadAsync(db, agents, ct);
+        return [.. from rule in AssignmentTargets.Of(entities) where rule.Active && rules.Contains(rule.Id) from device in facts where evaluator.Matches(rule, device) select (device.Id, rule.Id)];
     }
 
     /// <summary>Wie der Agent die Quelle bekommt, mit Kennwort im Klartext. null, wenn es sich nicht mehr entschlüsseln lässt.</summary>

@@ -20,7 +20,7 @@
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
     const date = v => new Date(v).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
     const toast = (m, k) => window.bastionToast?.(m, k);
-    let cards = new Map(), run = 0, timer = 0, busy = false;
+    let cards = new Map(), run = 0, timer = 0, busy = false, home = false;
 
     async function post(handler, values) {
         const body = new URLSearchParams({ ...values, __RequestVerificationToken: document.querySelector('input[name="__RequestVerificationToken"]').value });
@@ -185,7 +185,8 @@
             const when = os && !now ? choice('when', [['now', 'Sofort beginnen', 'Das Gerät lässt sich dabei weiter benutzen.'], ['test', 'Nach Neustart mit Hardwaretest', 'Windows prüft beim nächsten Neustart zuerst, ob der TPM-Chip das Laufwerk entsperren kann.']]) : null;
             const info = el('p', 'fine', os ? 'Entsperrt wird beim Start automatisch über den TPM-Chip, ohne PIN.' : 'Entsperrt wird nach dem Start automatisch, solange das Systemlaufwerk verschlüsselt ist.');
             info.append(' Bastion sichert zuerst den Wiederherstellungsschlüssel. Klappt das nicht, bleibt das Laufwerk unverändert.');
-            ask(`${drive} verschlüsseln?`, [space, ...(when ? [when] : []), info], 'Verschlüsseln', '', () => act('encrypt', { full: space.value() === 'full', test: when?.value() === 'test' }));
+            const unofficial = home ? el('p', 'bl-hint warn', 'Auf diesem Gerät läuft Windows Home. Microsoft bietet BitLocker dort nicht offiziell an. Bastion versucht es trotzdem und zeigt dir, was Windows dazu meldet. Am Laufwerk ändert sich nur etwas, wenn der Schlüssel vorher gesichert ist.') : null;
+            ask(`${drive} verschlüsseln?`, [...(unofficial ? [unofficial] : []), space, ...(when ? [when] : []), info], 'Verschlüsseln', '', () => act('encrypt', { full: space.value() === 'full', test: when?.value() === 'test' }));
         }
         function suspend() {
             const os = c.live.kind === 'os', field = el('label', 'field', 'Anhalten'), select = el('select', 'select');
@@ -207,15 +208,18 @@
         async function act(op, values = {}) {
             if (busy) return;
             busy = true;
+            let failed = '';
             const mine = run, buttons = box.querySelectorAll('.bl-actions button, .bl-panel button');
             const locked = [...buttons].filter(b => !b.disabled);
             locked.forEach(b => { b.disabled = true; });
             try { toast((await post('BitLockerAction', { op, drive, ...values })).message, 'ok'); }
-            catch (e) { toast(e.message, 'error'); }
+            catch (e) { failed = e.message; toast(e.message, 'error'); }
             finally { busy = false; locked.forEach(b => { b.disabled = false; }); }
             if (mine !== run || !dialog.open) return;
             changed = true; close();
             await stored(mine); await live(mine);
+            // Die Meldung oben rechts ist schnell weg, der Grund bleibt am Laufwerk stehen.
+            if (failed && mine === run) state.append(el('p', 'bl-hint warn', failed));
         }
         return c;
     }
@@ -223,7 +227,33 @@
 
     // ---- Laden ----
     const top = el('div'), list0 = () => list.replaceChildren(top);
-    const say = (text, cls = 'notice') => top.replaceChildren(...(text ? [el('p', cls, text)] : []));
+    const say = (text, cls = 'notice', ...more) => top.replaceChildren(...(text ? [el('p', cls, text), ...more] : []));
+    const Missing = 'Für dieses Gerät liegen noch keine BitLocker-Daten vor.';
+    /** Was der Agent beim letzten Inventar gemeldet hat, zum Beispiel ein fehlendes Feature. */
+    const sayIssue = issue => say(`${issue.text} Stand: ${date(issue.at)}.${cards.size ? ' Angezeigt wird, was vorher gemeldet war.' : ''}`, 'notice', ...(issue.kind === 'feature' ? [rolesLink()] : []));
+    function rolesLink() {
+        const a = el('a', 'button secondary small', 'Rollen und Features öffnen');
+        a.href = `${dialog.dataset.base}?tab=roles`;
+        return a;
+    }
+    function inventoryButton() {
+        const b = el('button', 'button small', 'Jetzt inventarisieren'), mine = run;
+        b.type = 'button';
+        b.addEventListener('click', async () => {
+            b.disabled = true; b.textContent = 'Inventarisierung läuft …';
+            try {
+                const started = await post('Inventory', {});
+                for (let i = 0; i < 60 && mine === run; i++) {
+                    await new Promise(ok => setTimeout(ok, i < 10 ? 1500 : 3000));
+                    if (mine !== run) return;
+                    const now = await json('InventoryState').catch(() => null);
+                    if (now?.at && now.at !== started.at) { load(); return; }
+                }
+                throw new Error('Vom Gerät kam noch kein neues Inventar.');
+            } catch (e) { toast(e.message, 'error'); if (b.isConnected) { b.disabled = false; b.textContent = 'Jetzt inventarisieren'; } }
+        });
+        return b;
+    }
 
     async function json(handler) {
         const r = await fetch(`${dialog.dataset.base}?handler=${handler}`, { cache: 'no-store' });
@@ -254,9 +284,11 @@
         try { r = await json('BitLockerStatus'); } catch { r = { ok: false, message: 'Der aktuelle Stand konnte nicht geladen werden.' }; }
         if (mine !== run || !dialog.open) return;
         if (!r.ok || r.issue) {
-            say(r.issue ?? `${r.message} Angezeigt wird der letzte gemeldete Stand.`);
+            const known = [...cards.values()].some(c => c.rows.length);
+            say((r.issue ?? r.message) + (known ? ' Angezeigt wird der letzte gemeldete Stand.' : ''), 'notice', ...(r.reason === 'feature' ? [rolesLink()] : []));
             for (const c of cards.values()) c.show(null);
         } else {
+            home = !!r.home;
             say(r.drives.length ? '' : 'Windows meldet kein Laufwerk für BitLocker.', 'muted');
             for (const d of r.drives) cardOf(d.drive).show(d);
             for (const [drive, c] of cards) if (!r.drives.some(d => d.drive === drive)) c.show(null);
@@ -266,18 +298,23 @@
     }
     async function load() {
         const mine = ++run;
-        clearTimeout(timer); cards = new Map(); list0(); say('Wird geladen …', 'muted');
+        clearTimeout(timer); cards = new Map(); home = false; list0(); say('Wird geladen …', 'muted');
         let data;
         try { data = await stored(mine); } catch { if (mine === run) say('Die Laufwerke konnten nicht geladen werden.'); return; }
         if (!data) return;
         if (data.minVersion) say(`Der Agent auf diesem Gerät ist zu alt. Schlüssel meldet er ab Version ${data.minVersion}.`);
         else if (data.controlMinVersion) say(can.manage ? `Steuern lässt sich BitLocker ab Agent ${data.controlMinVersion}. Angezeigt wird der letzte gemeldete Stand.` : '');
         else if (online) { say('Aktueller Stand wird abgefragt …', 'muted'); await live(mine); }
-        else say('Das Gerät ist offline. Angezeigt wird der letzte gemeldete Stand.');
-        if (!data.volumes.length && !cards.size && !top.childElementCount) say('Noch nichts gemeldet. Die Laufwerke kommen mit dem nächsten Inventar, oder es gibt auf dem Gerät kein BitLocker.', 'muted');
+        else if (data.issue) sayIssue(data.issue);
+        else if (cards.size) say('Das Gerät ist offline. Angezeigt wird der letzte gemeldete Stand.');
+        else say(`${Missing} Das Gerät ist offline. Sobald es sich wieder meldet, kommen sie mit dem Inventar.`);
+        if (mine === run && !cards.size && !top.childElementCount) {
+            if (data.issue) sayIssue(data.issue);
+            else say(Missing + (data.inventory ? ' Starte eine Inventarisierung, um sie jetzt abzurufen.' : ' Sie kommen mit dem nächsten Inventar.'), 'notice', ...(data.inventory ? [inventoryButton()] : []));
+        }
     }
     document.querySelectorAll('[data-open-dialog="bitlocker-dialog"]').forEach(b => b.addEventListener('click', load));
-    // Infrastruktur (ab 0.58.0): derselbe Dialog für die angeklickte Zeile. onChange läuft beim Schließen, wenn jemand etwas geändert hat.
+    // Inventar (ab 0.58.0): derselbe Dialog für die angeklickte Zeile. onChange läuft beim Schließen, wenn jemand etwas geändert hat.
     let onChange = null;
     window.bastionBitLocker = {
         open(device, done) {

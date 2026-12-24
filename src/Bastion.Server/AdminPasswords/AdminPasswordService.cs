@@ -1,3 +1,4 @@
+using Bastion.Server.Assignments;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Bastion.Server.Agents;
@@ -20,7 +21,7 @@ public static class PasswordStates { public const string Pending = "pending", Cu
 /// Wechselt die Admin-Kennwörter (ab 0.70.0). Ein neues Kennwort steht zuerst als „pending“ in der Datenbank und geht dann ans Gerät. Bleibt die
 /// Bestätigung aus, schickt Bastion später genau dasselbe noch einmal, nie ein weiteres neues. So gibt es höchstens zwei, von denen eines gilt.
 /// </summary>
-public sealed class AdminPasswordService(IServiceScopeFactory scopes, PasswordRules rules, PasswordVault vault, AgentActionService actions, AgentConnectionTracker tracker,
+public sealed class AdminPasswordService(IServiceScopeFactory scopes, PasswordRules rules, PasswordVault vault, ScheduleZones zones, AgentActionService actions, AgentConnectionTracker tracker,
     TimeProvider time, ILogger<AdminPasswordService> logger) : BackgroundService
 {
     private const int Parallel = 8;
@@ -119,7 +120,7 @@ public sealed class AdminPasswordService(IServiceScopeFactory scopes, PasswordRu
         if (AfterView(account, rule, current) is { } viewed && viewed <= now) return $"Angesehen von {account.ViewedBy}";
         // Solange jemand damit arbeiten will, bleibt es gültig.
         if (account.OpenUntilUtc > now) return null;
-        return Regular(rule, current) is { } regular && regular <= now ? rule.Days == 1 ? "1 Tag vorbei" : $"{rule.Days} Tage vorbei" : null;
+        return Regular(rule, current, zones.Of(current.AgentId)) is { } regular && regular <= now ? rule.Days == 1 ? "1 Tag vorbei" : $"{rule.Days} Tage vorbei" : null;
     }
 
     public static string ByHand(string user) => $"Von Hand durch {user}";
@@ -136,13 +137,13 @@ public sealed class AdminPasswordService(IServiceScopeFactory scopes, PasswordRu
     }
 
     /// <summary>In der Nacht nach dem Ablauf. War das Gerät da nicht online, holt es den Wechsel nach, sobald es wieder da ist.</summary>
-    internal static DateTimeOffset? Regular(PasswordRule rule, AdminPasswordEntity current)
+    internal static DateTimeOffset? Regular(PasswordRule rule, AdminPasswordEntity current, TimeZoneInfo? zone = null)
     {
         if (rule.Days == 0) return null;
-        var date = TimeZoneInfo.ConvertTime((current.FromUtc ?? current.CreatedUtc).AddDays(rule.Days), TimeZoneInfo.Local).Date;
+        var date = TimeZoneInfo.ConvertTime((current.FromUtc ?? current.CreatedUtc).AddDays(rule.Days), zone ??= TimeZoneInfo.Local).Date;
         // Je Gerät etwas versetzt, damit nicht alle zur selben Minute wechseln.
         var local = date.AddMinutes(30 + current.AgentId.ToByteArray()[^1]);
-        return new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local)).ToUniversalTime();
+        return ScheduleZones.ToUtc(local, zone);
     }
 
     /// <param name="user">Gesetzt: Jemand wartet auf das Ergebnis, dann wechselt Bastion auch, wenn das Konto gerade angemeldet ist.</param>

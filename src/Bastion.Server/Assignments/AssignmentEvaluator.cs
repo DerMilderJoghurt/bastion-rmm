@@ -12,35 +12,117 @@ public sealed record DeviceFacts(
     IReadOnlyList<string> Tags, Guid? CustomerId, string? Customer, Guid? SiteId, string? Site,
     IReadOnlyList<(string Name, string? Version)> Software, IReadOnlyList<string> Services, IReadOnlyList<string>? Roles = null,
     bool? IsLaptop = null, string? AdOu = null, IReadOnlyDictionary<Guid, string>? Custom = null,
-    string? CustomerNumber = null, IReadOnlyList<string>? CustomerTags = null, string? Category = null)
+    string? CustomerNumber = null, IReadOnlyList<string>? CustomerTags = null, string? Category = null, string? ComputerName = null,
+    bool Inventoried = true, IReadOnlyList<string>? SiteTags = null)
 {
     public bool IsVirtual => AssignmentEvaluator.LooksVirtual(Manufacturer, Model);
 }
 
 /// <summary>Regel in ausgewerteter Form.</summary>
-public sealed record RuleDefinition(Guid Id, string Name, bool AllCustomers, IReadOnlySet<Guid> CustomerIds, IReadOnlySet<Guid> SiteIds, FilterNode Filter)
+/// <param name="PilotOf">Neue Fassung dieser Zuweisung, gilt nur auf den Testgeräten.</param>
+/// <param name="Gives">Tags, die alle betroffenen Geräte bekommen.</param>
+/// <param name="Pilots">Testgeräte. Ohne <paramref name="PilotOf"/> gilt die Zuweisung auf ihnen gerade nicht.</param>
+public sealed record RuleDefinition(Guid Id, string Name, bool AllCustomers, IReadOnlySet<Guid> CustomerIds, IReadOnlySet<Guid> SiteIds, FilterNode Filter, IReadOnlyList<AssignmentException>? Exceptions = null,
+    Guid? PilotOf = null, IReadOnlySet<Guid>? Pilots = null, bool Active = true, bool SkipGlobals = false, IReadOnlyList<string>? Gives = null)
 {
     public static RuleDefinition From(AssignmentRuleEntity r) => new(r.Id, r.Name, r.AllCustomers,
-        r.CustomerIds.ToHashSet(), r.SiteIds.ToHashSet(), AssignmentFilter.Parse(r.FilterJson));
+        r.CustomerIds.ToHashSet(), r.SiteIds.ToHashSet(), AssignmentBranches.Of(r).Whole(AssignmentBranches.Today), AssignmentException.Parse(r.ExceptionsJson),
+        r.PilotOf, r.PilotDevices.Count == 0 ? null : r.PilotDevices.ToHashSet(), r.Active, r.SkipGlobals, r.InheritedTags);
+    /// <summary>Beide Fassungen einer Zuweisung zählen als dieselbe.</summary>
+    public Guid Root => PilotOf ?? Id;
 }
+
+/// <summary>Worauf ein eigenes Feld beschränkt ist („Nur bei“).</summary>
+/// <param name="ForDevices">Das Feld steht an Geräten, dort zählen deren Tags.</param>
+/// <param name="Above">Auch Werte vom Standort und Kunden zählen, dann genügt ein Tag von dort.</param>
+public sealed record FieldLimit(IReadOnlyList<AssignmentException> Only, bool ForDevices, bool Above);
 
 /// <summary>
 /// Wertet Zuweisungs-Regeln gegen Geräte aus (ab 0.28.0). Leere Gruppen zählen nicht mit; eine Regel
 /// ganz ohne Bedingungen trifft alle Geräte in ihrem Kunden- und Standortbereich.
 /// </summary>
-public sealed class AssignmentEvaluator(IReadOnlyDictionary<Guid, RuleDefinition> rules, IReadOnlyDictionary<Guid, string>? customTypes = null)
+public sealed class AssignmentEvaluator(IReadOnlyDictionary<Guid, RuleDefinition> rules, IReadOnlyDictionary<Guid, string>? customTypes = null, DateTime? now = null, IReadOnlyList<AssignmentException>? globals = null,
+    IReadOnlyDictionary<Guid, FieldLimit>? limits = null)
 {
+    /// <summary>Uhrzeit des Servers für Zeitfenster, für alle Geräte dieselbe.</summary>
+    private readonly DateTime _now = now ?? DateTime.Now;
+    private readonly Dictionary<Guid, RuleDefinition> _pilots = rules.Values.Where(r => r.PilotOf is not null).ToDictionary(r => r.PilotOf!.Value);
+    /// <summary>Felder, die erst die Inventarisierung liefert.</summary>
+    private static readonly HashSet<string> FromInventory = ["manufacturer", "model", "laptop", "vm", "software", "softwareVersion", "service", "role", "ou", "domain"];
     private readonly Dictionary<(Guid Rule, Guid Device), bool> _memo = [];
+    /// <summary>Zuweisungen, die selbst als globale Ausnahme dienen. Für sie gelten die globalen nicht, sonst nähmen sie sich ihre eigenen Geräte weg.</summary>
+    private readonly HashSet<Guid> _global = (globals ?? []).Where(e => e.Kind == "rule").Select(e => e.Id).ToHashSet();
+    /// <summary>Zählt, wie oft die Auswertung an einem Ring abbrach. Ein so entstandenes Ergebnis gilt nur für den Weg dorthin.</summary>
+    private int _rings;
+    /// <summary>Womit Bedingungen zählen, für die noch keine Daten da sind. null = wie ein leerer Wert.</summary>
+    private bool? _missing;
 
     public bool Matches(RuleDefinition rule, DeviceFacts device) => Matches(rule, device, []);
 
-    private bool Matches(RuleDefinition rule, DeviceFacts device, HashSet<Guid> stack)
+    /// <summary>Trifft eine Regel der Zuweisung auf das Gerät zu? Eine ausgeschaltete Zuweisung hat keine Mitglieder.</summary>
+    public bool IsMember(Guid rule, DeviceFacts device) => IsMember(rule, device, []);
+    private bool IsMember(Guid rule, DeviceFacts device, HashSet<Guid> stack) => rules.TryGetValue(rule, out var r) && r.Active && Member(device, "eq", rule.ToString(), stack);
+
+    /// <summary>Zuweisungen, die ihre Tags an die betroffenen Geräte geben. Eine Testphase gibt noch nichts weiter.</summary>
+    private readonly List<RuleDefinition> _giving = [.. rules.Values.Where(r => r is { Active: true, PilotOf: null, Gives.Count: > 0 })];
+    /// <summary>Alle Tags des Geräts, auch die von Zuweisungen. Die Auswertung einer Zuweisung sieht deren eigene Tags nicht.</summary>
+    private IReadOnlyList<string> AllTags(DeviceFacts d, HashSet<Guid> stack) => _giving.Count == 0 ? d.Tags
+        : [.. d.Tags.Concat(_giving.Where(r => IsMember(r.Id, d, stack)).SelectMany(r => r.Gives!)).Distinct(StringComparer.OrdinalIgnoreCase)];
+    /// <summary>Welche Zuweisungen diesem Gerät Tags geben.</summary>
+    public IEnumerable<RuleDefinition> GivingTo(DeviceFacts d) => _giving.Where(r => IsMember(r.Id, d));
+
+    /// <summary>Gibt es das eigene Feld dort überhaupt („Nur bei“)? Fragt eine Zuweisung nach einem Feld, das an ihr selbst hängt, zählt sie dabei nicht.</summary>
+    private bool HasField(Guid field, DeviceFacts d, HashSet<Guid> stack) => limits?.GetValueOrDefault(field) is not { } limit || limit.Only.Any(e => e.Kind switch
     {
-        if (!InScope(rule, device)) return false;
-        return Eval(rule.Filter, device, stack.Count == 0 ? [rule.Id] : stack) ?? true;
+        "device" => limit.ForDevices && e.Id == d.Id,
+        "customer" => e.Id == d.CustomerId,
+        "site" => e.Id == d.SiteId,
+        "tag" => limit.ForDevices && Tags(AllTags(d, stack), "contains", e.Tag ?? "") || limit.Above && Tags([.. d.SiteTags ?? [], .. d.CustomerTags ?? []], "contains", e.Tag ?? ""),
+        "rule" => IsMember(e.Id, d, stack),
+        _ => false,
+    });
+
+    /// <summary>Gilt die Regel oder „Sonst“ für das Gerät? „Sonst“ wartet, solange Daten fehlen, mit denen doch noch eine Regel zutreffen könnte.</summary>
+    public bool Matches(AssignmentTarget target, DeviceFacts device)
+        => target.IsElse ? InScope(target.Definition, device) && !Matches(target.Definition, device) && !Possible(target.Definition, device) : Matches(target.Definition, device);
+
+    /// <summary>Keine Regel trifft zu, das kann sich aber noch ändern, weil das Gerät noch nie inventarisiert wurde.</summary>
+    public bool Undecided(RuleDefinition whole, DeviceFacts device) => InScope(whole, device) && !Matches(whole, device) && Possible(whole, device);
+
+    private bool Possible(RuleDefinition rule, DeviceFacts device)
+    {
+        if (device.Inventoried) return false;
+        _missing = true;
+        try { return Matches(rule, device); }
+        finally { _missing = null; }
     }
 
-    public static bool InScope(RuleDefinition rule, DeviceFacts d)
+    private bool Matches(RuleDefinition rule, DeviceFacts device, HashSet<Guid> stack)
+    {
+        if (stack.Count == 0) stack = [rule.Root];
+        return InScope(rule, device, stack) && (Eval(rule.Filter, device, stack) ?? true);
+    }
+
+    /// <summary>Kann die Zuweisung für das Gerät überhaupt gelten? Kunde und Standort passen, es ist nicht ausgenommen und es ist die richtige Fassung.</summary>
+    public bool InScope(RuleDefinition rule, DeviceFacts d) => InScope(rule, d, [rule.Root]);
+    private bool InScope(RuleDefinition rule, DeviceFacts d, HashSet<Guid> stack)
+        => (rule.Pilots?.Contains(d.Id) ?? false) == rule.PilotOf is not null && InPlace(rule, d) && Exempt(rule, d, stack) is null;
+
+    /// <summary>Die Ausnahme, unter die das Gerät fällt, oder null.</summary>
+    public AssignmentException? Exempt(RuleDefinition rule, DeviceFacts d) => Exempt(rule, d, [rule.Root]);
+    private AssignmentException? Exempt(RuleDefinition rule, DeviceFacts d, HashSet<Guid> stack) => (rule.Exceptions ?? []).Concat(rule.SkipGlobals || _global.Contains(rule.Root) ? [] : globals ?? []).FirstOrDefault(e => e.Kind switch
+    {
+        "device" => e.Id == d.Id,
+        "customer" => e.Id == d.CustomerId,
+        "site" => e.Id == d.SiteId,
+        "tag" => Tags(AllTags(d, stack), "contains", e.Tag ?? ""),
+        // Eine ausgeschaltete Zuweisung nimmt nichts aus.
+        "rule" => IsMember(e.Id, d, stack),
+        _ => false,
+    });
+
+    /// <summary>Gehört das Gerät zu den gewählten Kunden und Standorten?</summary>
+    public static bool InPlace(RuleDefinition rule, DeviceFacts d)
         => rule.AllCustomers || (d.CustomerId is { } c && rule.CustomerIds.Contains(c) && (rule.SiteIds.Count == 0 || (d.SiteId is { } s && rule.SiteIds.Contains(s))));
 
     /// <summary>Null = Gruppe ohne Bedingungen (neutral).</summary>
@@ -48,17 +130,26 @@ public sealed class AssignmentEvaluator(IReadOnlyDictionary<Guid, RuleDefinition
     {
         if (node.IsGroup)
         {
-            var results = node.Items!.Select(i => Eval(i, d, stack)).Where(r => r is not null).Select(r => r!.Value).ToList();
-            if (results.Count == 0) return null;
-            return node.Op == "or" ? results.Any(r => r) : results.All(r => r);
+            bool? any = null;
+            foreach (var part in node.Parts)
+            {
+                var results = part.Select(i => Eval(i, d, stack)).OfType<bool>().ToList();
+                if (results.Count > 0) any = any == true || results.All(r => r);
+            }
+            return any;
         }
         var field = AssignmentFilter.Find(node.Field);
         if (field is null) return false;
+        if (_missing is { } assumed && FromInventory.Contains(field.Key)) return assumed;
         var cmp = node.Cmp ?? "eq";
         var value = node.Value ?? "";
         return field.Key switch
         {
-            "name" => Text(d.Name, cmp, value),
+            "time" => TimeWindow.Parse(value) is { } window && window.Contains(_now) == (cmp == "eq"),
+            "devicePick" => Picked(d.Id, cmp, value),
+            "customerPick" => Picked(d.CustomerId, cmp, value),
+            "sitePick" => Picked(d.SiteId, cmp, value),
+            "name" => Text(d.ComputerName ?? d.Name, cmp, value),
             "class" => List(d.Classes, cmp, value),
             // Geräte mit Agent haben keine Kategorie. „ist nicht gleich“ trifft darum auch sie.
             "category" => Text(d.Category, cmp, value),
@@ -78,25 +169,49 @@ public sealed class AssignmentEvaluator(IReadOnlyDictionary<Guid, RuleDefinition
             "laptop" => d.IsLaptop is { } l && l == !string.Equals(value, "false", StringComparison.OrdinalIgnoreCase),
             "ou" => Text(d.AdOu, cmp, value),
             "ruleName" => RuleName(d, cmp, value, stack),
-            "custom" => Custom(d, node.Key, cmp, value),
-            "tags" => Tags(d.Tags, cmp, value),
+            "custom" => Custom(d, node.Key, cmp, value, stack),
+            "tags" => Tags(AllTags(d, stack), cmp, value),
             "softwareVersion" => SoftwareVersion(d.Software, cmp, value, node.Version),
             "rule" => Member(d, cmp, value, stack),
             _ => false,
         };
     }
 
+    /// <summary>Dieselbe Auswertung Schritt für Schritt, zum Nachlesen.</summary>
+    public FilterStep Explain(FilterNode node, DeviceFacts d, AssignmentWords words, Guid root, string? join = null)
+    {
+        if (node.IsGroup)
+        {
+            var items = node.Items!.Select((item, i) => Explain(item, d, words, root, i == 0 ? null : node.Op == FilterNode.Mix ? item.Join ?? "and" : node.Op == "or" ? "or" : "and")).ToList();
+            return new(Eval(node, d, [root]), "", null, join, !d.Inventoried && items.Any(i => i.Open), items);
+        }
+        var open = !d.Inventoried && FromInventory.Contains(node.Field ?? "");
+        return new(open ? null : Eval(node, d, [root]), words.Describe(node), open ? null : node.Field is "rule" or "ruleName" ? Memberships(d, words, root)
+            : node.Field == "custom" && Guid.TryParse(node.Key, out var custom) && !HasField(custom, d, [root]) ? "Feld gibt es hier nicht" : words.Actual(node, node.Field == "tags" ? d with { Tags = AllTags(d, [root]) } : d, _now), join, open);
+    }
+
+    private string Memberships(DeviceFacts d, AssignmentWords words, Guid root)
+    {
+        var names = rules.Values.Where(r => r.PilotOf is null && r.Id != root && Member(d, "eq", r.Id.ToString(), [root])).Select(r => words.NameOf(r.Id)).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
+        return names.Count == 0 ? "in keiner anderen Zuweisung" : $"Mitglied von {string.Join(", ", names.Take(3))}{(names.Count > 3 ? $" und {names.Count - 3} weiteren" : "")}";
+    }
+
     private bool Member(DeviceFacts d, string cmp, string value, HashSet<Guid> stack)
     {
         // Unbekannte Regel oder Ring (Regel A fragt B, B fragt A) = nicht Mitglied.
         var member = false;
-        if (Guid.TryParse(value, out var id) && rules.TryGetValue(id, out var other) && !stack.Contains(id))
+        if (Guid.TryParse(value, out var id) && stack.Contains(id)) _rings++;
+        else if (id != Guid.Empty && rules.TryGetValue(id, out var other))
         {
+            if (_pilots.GetValueOrDefault(id) is { } pilot && pilot.Pilots?.Contains(d.Id) == true) other = pilot;
             if (!_memo.TryGetValue((id, d.Id), out member))
             {
                 var inner = new HashSet<Guid>(stack) { id };
+                var (missing, rings) = (_missing, _rings);
+                _missing = null;
                 member = Matches(other, d, inner);
-                _memo[(id, d.Id)] = member;
+                _missing = missing;
+                if (rings == _rings) _memo[(id, d.Id)] = member;
             }
         }
         return cmp == "neq" ? !member : member;
@@ -109,7 +224,7 @@ public sealed class AssignmentEvaluator(IReadOnlyDictionary<Guid, RuleDefinition
     private bool RuleName(DeviceFacts d, string cmp, string value, HashSet<Guid> stack)
     {
         var (positive, negate) = Positive(cmp);
-        var any = rules.Values.Where(r => !stack.Contains(r.Id) && Text(r.Name, positive, value))
+        var any = rules.Values.Where(r => r.PilotOf is null && !stack.Contains(r.Id) && Text(r.Name, positive, value))
             .Any(r => Member(d, "eq", r.Id.ToString(), stack));
         return negate ? !any : any;
     }
@@ -122,10 +237,17 @@ public sealed class AssignmentEvaluator(IReadOnlyDictionary<Guid, RuleDefinition
         "empty" => ("notempty", true), _ => (cmp, false),
     };
 
-    private bool Custom(DeviceFacts d, string? key, string cmp, string value)
+    private static bool Picked(Guid? actual, string cmp, string value)
+    {
+        var (positive, negate) = Positive(cmp);
+        var hit = actual is { } id && AssignmentFilter.SplitValues(value).Any(v => Guid.TryParse(v, out var g) && g == id);
+        return positive is "eq" or "in" && hit != negate;
+    }
+
+    private bool Custom(DeviceFacts d, string? key, string cmp, string value, HashSet<Guid> stack)
     {
         if (!Guid.TryParse(key, out var id) || customTypes is null || !customTypes.TryGetValue(id, out var type)) return false;
-        var actual = d.Custom?.GetValueOrDefault(id);
+        var actual = HasField(id, d, stack) ? d.Custom?.GetValueOrDefault(id) : null;
         switch (type)
         {
             case "password":
@@ -148,6 +270,9 @@ public sealed class AssignmentEvaluator(IReadOnlyDictionary<Guid, RuleDefinition
                     return cmp == "neq" && !string.IsNullOrEmpty(value);
                 var dc = da.CompareTo(db);
                 return cmp switch { "eq" => dc == 0, "neq" => dc != 0, "gt" => dc > 0, "ge" => dc >= 0, "lt" => dc < 0, "le" => dc <= 0, _ => false };
+            case "list" when actual?.Contains('\n') == true:
+                // Mehrfachauswahl: Es genügt, wenn einer der gewählten Einträge passt.
+                return Tags(actual.Split('\n'), cmp, value);
             default:
                 return Text(actual, cmp, value);
         }
@@ -247,14 +372,17 @@ public static class AssignmentLoader
     public static async Task<Dictionary<Guid, RuleDefinition>> RulesAsync(BastionDbContext db, CancellationToken ct)
         => (await db.AssignmentRules.AsNoTracking().ToListAsync(ct)).ToDictionary(r => r.Id, RuleDefinition.From);
 
-    /// <summary>Felder, die die Regeln (samt den Regeln, auf die sie verweisen) brauchen.</summary>
-    public static HashSet<string> UsedFields(IEnumerable<RuleDefinition> rules)
-        => rules.SelectMany(r => r.Filter.Descendants()).Where(n => !n.IsGroup && n.Field is not null).Select(n => n.Field!).ToHashSet();
+    /// <summary>Felder, nach denen die Regeln fragen.</summary>
+    public static HashSet<string> UsedFields(IEnumerable<AssignmentRuleEntity> rules) => rules.SelectMany(r => AssignmentBranches.Of(r).Nodes).Select(n => n.Field).OfType<string>().ToHashSet();
 
     /// <summary>Geräte als <see cref="DeviceFacts"/>. Software und Dienste nur, wenn ein Filter sie braucht.</summary>
     /// <summary>Typen der eigenen Felder (Id → text, number, bool, list oder date).</summary>
     public static async Task<Dictionary<Guid, string>> CustomTypesAsync(BastionDbContext db, CancellationToken ct)
         => await db.CustomFields.AsNoTracking().ToDictionaryAsync(f => f.Id, f => f.Type, ct);
+
+    /// <summary>Eigene Felder, die es nur bei bestimmten Kunden, Standorten, Geräten, Tags oder Zuweisungen gibt.</summary>
+    public static async Task<Dictionary<Guid, FieldLimit>> LimitsAsync(BastionDbContext db, CancellationToken ct)
+        => (await db.CustomFields.AsNoTracking().Where(f => f.OnlyJson != null).ToListAsync(ct)).ToDictionary(f => f.Id, f => new FieldLimit(CustomFields.FieldReach.Of(f), CustomFields.CustomFieldRules.ForDevices(f), f.InheritTo.Count > 0 || !CustomFields.CustomFieldRules.ForDevices(f)));
 
     public static async Task<List<DeviceFacts>> DevicesAsync(BastionDbContext db, IQueryable<AgentEntity> agents, ISet<string> fields, CancellationToken ct)
     {
@@ -265,11 +393,12 @@ public static class AssignmentLoader
             .Where(a => a.RemovalRequestedUtc == null)
             .Select(a => new
             {
-                a.Id, a.IsLaptop, a.AdOu, a.Hostname, a.OsPlatform, a.DeviceType, a.DeviceTypeOverride, a.OsDescription, a.Manufacturer, a.Model, a.Domain, a.Tags,
+                a.Id, a.IsLaptop, a.AdOu, a.Hostname, a.SystemHostname, a.LastInventoryUtc, a.OsPlatform, a.DeviceType, a.DeviceTypeOverride, a.OsDescription, a.Manufacturer, a.Model, a.Domain, a.Tags,
                 a.SiteId, Site = a.Site != null ? a.Site.Name : null, CustomerId = a.Site != null ? (Guid?)a.Site.CustomerId : null,
                 Customer = a.Site != null ? a.Site.Customer!.Name : null,
                 CustomerNumber = a.Site != null ? a.Site.Customer!.Number : null,
-                CustomerTags = a.Site != null ? a.Site.Customer!.Tags : null,
+                CustomerTags = a.Site != null ? a.Site.Customer!.Tags : null, SiteTags = a.Site != null ? a.Site.Tags : null,
+                FromSite = a.Site != null ? a.Site.InheritedTags : null, FromCustomer = a.Site != null ? a.Site.Customer!.InheritedTags : null,
                 SoftwareJson = software ? a.SoftwareJson : null,
                 ServicesJson = services ? a.ServicesJson : null,
                 RolesJson = roles ? a.RolesJson : null,
@@ -279,10 +408,10 @@ public static class AssignmentLoader
         return rows.Select(a => new DeviceFacts(
             a.Id, a.Hostname,
             ClassesOf(a.OsPlatform, a.DeviceType, a.DeviceTypeOverride),
-            a.OsDescription, a.Manufacturer, a.Model, a.Domain, a.Tags, a.CustomerId, a.Customer, a.SiteId, a.Site,
+            a.OsDescription, a.Manufacturer, a.Model, a.Domain, Customers.TagInheritance.Join(a.Tags, a.FromSite, a.FromCustomer), a.CustomerId, a.Customer, a.SiteId, a.Site,
             ParseSoftware(a.SoftwareJson), ParseServices(a.ServicesJson), ParseRoles(a.RolesJson),
-            a.IsLaptop, a.AdOu, own?.Of(a.Id, a.CustomerId, a.SiteId, a.OsPlatform),
-            a.CustomerNumber, a.CustomerTags)).ToList();
+            a.IsLaptop, a.AdOu, own?.Of(a.Id, a.CustomerId, a.SiteId, CustomFields.CustomFieldRules.KindOf(new AgentEntity { OsPlatform = a.OsPlatform, DeviceType = a.DeviceType, DeviceTypeOverride = a.DeviceTypeOverride })),
+            a.CustomerNumber, a.CustomerTags, ComputerName: a.SystemHostname, Inventoried: a.LastInventoryUtc is not null, SiteTags: Customers.TagInheritance.Join(a.SiteTags, a.FromCustomer))).ToList();
     }
 
     /// <summary>Netzwerkgeräte als <see cref="DeviceFacts"/> (ab 0.66.0). Nur für die Vorschau der Regeln: Was einen Agent braucht, bekommt sie nie zu sehen.</summary>
@@ -293,39 +422,41 @@ public static class AssignmentLoader
         return rows.Select(d =>
         {
             var router = NetworkDeviceData.Parse(d.DataJson)?.Tr064;
-            return new DeviceFacts(d.Id, d.Name, [NetworkDeviceKinds.Class], "", router?.Manufacturer, router?.Model, null, d.Tags, d.CustomerId, d.Customer?.Name, d.SiteId, d.Site?.Name,
-                [], [], null, d.Kind == "notebook", null, own?.Of(d.Id, d.CustomerId, d.SiteId, NetworkDeviceKinds.Platform), d.Customer?.Number, d.Customer?.Tags, NetworkDeviceKinds.Find(d.Kind).Label);
+            return new DeviceFacts(d.Id, d.Name, [NetworkDeviceKinds.Class], "", router?.Manufacturer, router?.Model, null, Customers.TagInheritance.Join(d.Tags, d.Site?.InheritedTags, d.Customer?.InheritedTags), d.CustomerId, d.Customer?.Name, d.SiteId, d.Site?.Name,
+                [], [], null, d.Kind == "notebook", null, own?.Of(d.Id, d.CustomerId, d.SiteId, "network"), d.Customer?.Number, d.Customer?.Tags, NetworkDeviceKinds.Find(d.Kind).Key, SiteTags: Customers.TagInheritance.Join(d.Site?.Tags, d.Customer?.InheritedTags));
         }).ToList();
     }
 
     /// <summary>Eigene Felder: Werte am Gerät, an seinem Kunden und an seinem Standort.</summary>
     private sealed class CustomValues
     {
-        private Dictionary<Guid, string> _defaults = [], _platformOnly = [];
-        private Dictionary<Guid, List<(Guid Field, string Value)>> _values = [];
+        private List<CustomFieldEntity> _fields = [];
+        private Dictionary<(Guid Target, Guid Field), string> _values = [];
+        private IReadOnlyDictionary<Guid, string> _users = new Dictionary<Guid, string>();
 
         public static async Task<CustomValues> LoadAsync(BastionDbContext db, IEnumerable<Guid?> targets, CancellationToken ct)
         {
             var ids = targets.OfType<Guid>().Distinct().ToList();
-            var all = await db.CustomFieldValues.AsNoTracking().Where(v => ids.Contains(v.TargetId)).Select(v => new { v.FieldId, v.TargetId, v.Value }).ToListAsync(ct);
+            var fields = await db.CustomFields.AsNoTracking().ToListAsync(ct);
             return new()
             {
-                _defaults = await db.CustomFields.AsNoTracking().Where(f => f.DefaultValue != "").ToDictionaryAsync(f => f.Id, f => f.DefaultValue, ct),
-                // Gerätefelder nur für eine Plattform gelten auf anderen Plattformen nicht (wie nicht festgelegt).
-                _platformOnly = await db.CustomFields.AsNoTracking().Where(f => f.Target == "device" && f.Platform != "all" && f.Platform != "").ToDictionaryAsync(f => f.Id, f => f.Platform, ct),
-                _values = all.GroupBy(v => v.TargetId).ToDictionary(g => g.Key, g => g.Select(v => (v.FieldId, v.Value)).ToList()),
+                _fields = fields,
+                _values = await db.CustomFieldValues.AsNoTracking().Where(v => ids.Contains(v.TargetId)).ToDictionaryAsync(v => (v.TargetId, v.FieldId), v => v.Value, ct),
+                _users = fields.Any(f => f.Type == "user") ? await CustomFields.CustomFieldService.UsersAsync(db, ct) : new Dictionary<Guid, string>(),
             };
         }
 
-        /// <summary>Standardwert, dann Kunde, Standort, Gerät: der genauere Wert gewinnt.</summary>
-        public IReadOnlyDictionary<Guid, string> Of(Guid id, Guid? customer, Guid? site, string platform)
+        /// <summary>Was an diesem Gerät gilt. Felder für andere Gerätearten fehlen, wie nicht festgelegt.</summary>
+        public IReadOnlyDictionary<Guid, string> Of(Guid id, Guid? customer, Guid? site, string kind)
         {
-            var map = new Dictionary<Guid, string>(_defaults);
-            foreach (var target in new[] { customer, site, id })
-                if (target is { } t && _values.TryGetValue(t, out var list))
-                    foreach (var (f, v) in list) map[f] = v;
-            foreach (var (f, only) in _platformOnly)
-                if (!string.Equals(only, platform, StringComparison.OrdinalIgnoreCase)) map.Remove(f);
+            var map = new Dictionary<Guid, string>();
+            foreach (var f in _fields.Where(f => CustomFields.CustomFieldRules.AppliesTo(f, kind)))
+            {
+                string? At(Guid? target) => target is { } t ? _values.GetValueOrDefault((t, f.Id)) : null;
+                if (CustomFields.CustomFieldRules.ValueFor(f, kind, At(id), At(site), At(customer)) is not { Length: > 0 } value) continue;
+                // Verglichen wird mit dem, was in der Auswahl steht, also dem Namen.
+                map[f.Id] = f.Type == "user" ? CustomFields.CustomFieldRules.Display(f, value, _users) : value;
+            }
             return map;
         }
     }

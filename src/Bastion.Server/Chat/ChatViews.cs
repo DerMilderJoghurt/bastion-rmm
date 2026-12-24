@@ -53,7 +53,7 @@ public static class ChatViews
         if (!string.IsNullOrWhiteSpace(search))
         {
             var like = "%" + Search.SearchEndpoint.EscapeLike(search.Trim()) + "%";
-            query = query.Where(c => EF.Functions.ILike(c.Name, like, "\\") || EF.Functions.ILike(c.Account, like, "\\") || EF.Functions.ILike(c.Agent!.Hostname, like, "\\")
+            query = query.Where(c => EF.Functions.ILike(c.Name, like, "\\") || EF.Functions.ILike(c.Account, like, "\\") || EF.Functions.ILike(c.Agent!.Hostname, like, "\\") || c.Agent.SystemHostname != null && EF.Functions.ILike(c.Agent.SystemHostname, like, "\\")
                 || c.Agent.Site != null && EF.Functions.ILike(c.Agent.Site.Customer!.Name, like, "\\") || db.ChatMessages.Any(m => m.ChatId == c.Id && EF.Functions.ILike(m.Text, like, "\\")));
         }
         var rows = await query.OrderByDescending(c => c.LastUtc).Take(200).Select(c => new

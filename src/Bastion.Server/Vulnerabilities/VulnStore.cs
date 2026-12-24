@@ -25,11 +25,11 @@ internal static class VulnStore
         await command.ExecuteNonQueryAsync(ct);
     }
 
-    private const string RangeColumns = "cve, vendor, product, version_from, from_exclusive, version_to, to_inclusive, note, platforms";
+    private const string RangeColumns = "cve, vendor, product, version_from, from_exclusive, version_to, to_inclusive, note, platforms, needs";
     private const string TempTables = """
         set local work_mem = '64MB';
         create temp table tmp_cves (id bigint, score real, severity smallint, vector text, description text, published_utc timestamptz, modified_utc timestamptz, rank smallint) on commit drop;
-        create temp table tmp_ranges (cve bigint, vendor text, product text, version_from text, from_exclusive boolean, version_to text, to_inclusive boolean, note text, platforms smallint) on commit drop;
+        create temp table tmp_ranges (cve bigint, vendor text, product text, version_from text, from_exclusive boolean, version_to text, to_inclusive boolean, note text, platforms smallint, needs text) on commit drop;
         create temp table tmp_gone (id bigint) on commit drop;
         """;
 
@@ -63,7 +63,7 @@ internal static class VulnStore
 
     private const string Same = """
         t.cve = r.cve and t.product = r.product and t.vendor = r.vendor and t.version_to is not distinct from r.version_to and t.version_from is not distinct from r.version_from
-        and t.to_inclusive = r.to_inclusive and t.from_exclusive = r.from_exclusive and t.note is not distinct from r.note and t.platforms = r.platforms
+        and t.to_inclusive = r.to_inclusive and t.from_exclusive = r.from_exclusive and t.note is not distinct from r.note and t.platforms = r.platforms and t.needs is not distinct from r.needs
         """;
 
     private const string Upsert = """
@@ -159,6 +159,7 @@ internal static class VulnStore
         await writer.WriteAsync(row.ToInclusive, NpgsqlDbType.Boolean, ct);
         await TextAsync(writer, row.Note, ct);
         await writer.WriteAsync(row.Platforms, NpgsqlDbType.Smallint, ct);
+        await TextAsync(writer, Clean(row.Needs), ct);
     }
 
     private static Task TextAsync(NpgsqlBinaryImporter writer, string? text, CancellationToken ct)

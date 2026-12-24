@@ -1,156 +1,147 @@
-// Eigene Felder an Kunde, Standort und Gerät (ab 0.29.0): Anzeige, Bearbeiten pro Zeile, Ja/Nein als Schalter,
-// Passwörter verdeckt mit Auge zum Einblenden (ab 0.30.0).
+// Eigene Felder an Kunde, Standort und Gerät (ab 0.29.0): Anzeige, Bearbeiten pro Zeile, Passwörter verdeckt mit Auge zum Einblenden (ab 0.30.0),
+// Verlauf und Werte vom Skript (ab 0.70.2). Eingabe und Anzeige je Typ stehen in fieldinput.js.
 (() => {
-    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const ico = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" /></svg>`;
-    const I = {
-        edit: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
-        ok: 'M5 12l5 5L20 7', cancel: 'M6 6l12 12M18 6L6 18',
+    'use strict';
+    const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k != null && k !== false)); return e; };
+    const svg = d => { const x = el('span'); x.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" /></svg>`; return x.firstChild; };
+    const Icons = {
+        edit: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', ok: 'M5 12l5 5L20 7', cancel: 'M6 6l12 12M18 6L6 18',
+        history: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2',
         eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
         eyeOff: 'M3 3l18 18M10.6 6.1A10 10 0 0 1 12 6c6 0 10 6 10 6a17 17 0 0 1-3.2 3.7M6.6 6.6C3.9 8.3 2 12 2 12s4 6 10 6a9.7 9.7 0 0 0 4.4-1M9.9 9.9a3 3 0 0 0 4.2 4.2',
     };
-    const toast = (t, k) => window.bastionToast ? window.bastionToast(t, k) : console.log(t);
-    const fmt = iso => iso ? new Date(iso).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'medium' }) : '';
+    const iconButton = (d, title, click, cls = '') => { const b = el('button', 'icon-button ' + cls, svg(d)); b.type = 'button'; b.dataset.tip = title; b.setAttribute('aria-label', title); b.addEventListener('click', () => click(b)); return b; };
+    const when = iso => new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     const Dots = '••••••••';
 
     document.querySelectorAll('[data-cf-panel]:not([data-cf-bound])').forEach(panel => {
         panel.dataset.cfBound = '1';
-        const dataEl = panel.querySelector('[data-cf-rows]');
-        if (!dataEl) return;
-        const rows = JSON.parse(dataEl.textContent);
-        const body = panel.querySelector('[data-cf-body]');
-        const canEdit = !!panel.dataset.canEdit;
-        const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
-        const editing = new Set();
+        const source = panel.querySelector('[data-cf-rows]');
+        if (!source) return;
+        const { rows, users } = JSON.parse(source.textContent), body = panel.querySelector('[data-cf-body]'), table = body.closest('table');
+        const canEdit = !!panel.dataset.canEdit, { scope, target } = panel.dataset, own = 'Eingetragen';
+        const editing = new Map();
+        const token = () => document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
+        const grouped = rows.some(r => r.category);
+        const list = window.bastionFilter.attach(table, { items: () => rows, row: r => row(r), change: () => draw() });
 
         async function call(handler, data) {
             const res = await fetch('/custom-field-value' + (handler ? '?handler=' + handler : ''), {
-                method: 'POST', headers: { RequestVerificationToken: token, Accept: 'application/json' }, body: new URLSearchParams(data),
+                method: 'POST', headers: { RequestVerificationToken: token(), Accept: 'application/json' }, body: new URLSearchParams(data),
             }).catch(() => null);
             if (!res) return { ok: false, message: 'Keine Verbindung zum Server.' };
             return res.ok ? res.json() : { ok: false, message: 'Fehler ' + res.status };
         }
 
-        function valueView(r) {
-            if (r.ownSet) {
-                if (r.type === 'bool') return `<span class="badge cf-bool ${r.own === 'true' ? 'yes' : 'no'}">${r.own === 'true' ? 'Ja' : 'Nein'}</span>`;
-                if (r.type === 'password') return `<span class="cf-secret" data-secret>${Dots}</span> <button type="button" class="icon-button cf-eye" data-reveal="own" data-tip="Einblenden">${ico(I.eye)}</button>`;
-                return `<span class="cf-text">${esc(r.display)}</span>`;
-            }
-            if (r.inherited == null) return '<span class="muted">–</span>';
-            const eye = r.type === 'password' && r.inheritedTarget ? ` <button type="button" class="icon-button cf-eye" data-reveal="inherited" data-tip="Einblenden">${ico(I.eye)}</button>` : '';
-            const val = r.type === 'bool' ? `<span class="badge cf-bool ${r.inherited === 'Ja' ? 'yes' : 'no'} faded">${esc(r.inherited)}</span>`
-                : r.type === 'password' ? `<span class="cf-secret muted" data-secret>${Dots}</span>` : `<span class="muted">${esc(r.inherited)}</span>`;
-            return `${val}${eye} <span class="badge cf-from" data-tip="Kein eigener Wert, es gilt der Wert von hier">${esc(r.inheritedFrom)}</span>`;
-        }
-
-        function valueEdit(r) {
-            const v = esc(r.own);
-            switch (r.type) {
-                case 'bool':
-                    return `<label class="asg-switch cf-switch"><input type="checkbox" role="switch" data-cf-input ${r.own === 'true' ? 'checked' : ''} /><span class="asg-switch-track"></span><span data-cf-switch-label>${r.own === 'true' ? 'Ja' : 'Nein'}</span></label>`;
-                case 'list':
-                    return `<select class="select" data-cf-input><option value="">Bitte wählen</option>${r.options.map(o => `<option ${o === r.own ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
-                case 'date':
-                    return `<input type="date" value="${v}" data-cf-input />`;
-                case 'password':
-                    return `<span class="cf-pass"><input type="password" autocomplete="new-password" maxlength="500" placeholder="${r.ownSet ? 'Neues Passwort' : 'Passwort'}" data-cf-input />
-                        <button type="button" class="icon-button" data-toggle-pass data-tip="Einblenden">${ico(I.eye)}</button></span>`;
-                default:
-                    return `<input type="text" inputmode="${r.type === 'number' ? 'decimal' : 'text'}" maxlength="2000" value="${r.type === 'number' && r.ownSet ? esc(r.display) : v}" data-cf-input autocomplete="off" />`;
-            }
-        }
-
-        function rowHtml(r) {
-            const ed = editing.has(r.id);
-            const actions = !canEdit ? '' : ed
-                ? `<button type="button" class="icon-button cf-save" data-act="save" data-tip="Speichern (Enter)">${ico(I.ok)}</button>
-                   <button type="button" class="icon-button" data-act="cancel" data-tip="Abbrechen (Esc)">${ico(I.cancel)}</button>`
-                : `<button type="button" class="icon-button" data-act="edit" data-tip="Bearbeiten">${ico(I.edit)}</button>
-                   ${r.ownSet ? `<button type="button" class="icon-button danger" data-act="clear" data-tip="Eigenen Wert entfernen">${ico(I.trash)}</button>` : ''}`;
-            return `<tr data-field="${r.id}" class="${ed ? 'editing' : ''}">
-                <td class="cf-name">${esc(r.name)}${r.description ? `<div class="muted fine">${esc(r.description)}</div>` : ''}</td>
-                <td><span class="badge cf-type">${esc(r.typeLabel)}</span></td>
-                <td class="cf-value">${ed ? valueEdit(r) : valueView(r)}</td>
-                <td class="muted fine cf-when">${r.ownSet && !ed ? esc(fmt(r.updated)) : ''}</td>
-                <td class="cf-actions">${actions}</td>
-            </tr>`;
-        }
-        const draw = () => { body.innerHTML = rows.map(rowHtml).join(''); };
-        const rowOf = el => rows.find(r => r.id === el.closest('tr').dataset.field);
-        draw();
-
-        async function save(r, value) {
-            const res = await call('', { scope: panel.dataset.scope, targetId: panel.dataset.target, fieldId: r.id, value });
-            if (!res.ok) { toast(res.message, 'error'); body.querySelector(`tr[data-field="${r.id}"] [data-cf-input]`)?.classList.add('invalid'); return; }
-            r.ownSet = !!res.updated;
-            r.own = r.type === 'password' ? '' : res.value;
-            r.display = res.display;
-            r.updated = res.updated;
-            editing.delete(r.id);
-            draw();
-            toast(res.message, 'ok');
-        }
-        function startEdit(r) {
-            editing.add(r.id);
-            draw();
-            const input = body.querySelector(`tr[data-field="${r.id}"] [data-cf-input]`);
-            input?.focus();
-        }
-
-        body.addEventListener('click', async e => {
-            const btn = e.target.closest('[data-act], [data-reveal], [data-toggle-pass]');
-            if (!btn) return;
-            const r = rowOf(btn);
-            if (btn.dataset.togglePass !== undefined) {
-                const input = btn.parentElement.querySelector('input');
-                input.type = input.type === 'password' ? 'text' : 'password';
-                btn.innerHTML = ico(input.type === 'password' ? I.eye : I.eyeOff);
-                return;
-            }
-            if (btn.dataset.reveal) {
-                const span = btn.closest('td').querySelector('[data-secret]');
-                if (span.dataset.shown) { span.textContent = Dots; delete span.dataset.shown; btn.innerHTML = ico(I.eye); return; }
-                const own = btn.dataset.reveal === 'own';
-                const res = await call('Reveal', own
-                    ? { scope: panel.dataset.scope, targetId: panel.dataset.target, fieldId: r.id }
-                    : { scope: r.inheritedScope, targetId: r.inheritedTarget, fieldId: r.id });
-                if (!res.ok) { toast(res.message, 'error'); return; }
-                span.textContent = res.value;
-                span.dataset.shown = '1';
-                btn.innerHTML = ico(I.eyeOff);
+        function secret(at, targetId) {
+            const span = el('span', 'cf-secret', Dots);
+            if (!canEdit || !targetId) return span;
+            const eye = iconButton(Icons.eye, 'Einblenden', async b => {
+                const hide = () => { span.textContent = Dots; delete span.dataset.shown; b.replaceChildren(svg(Icons.eye)); };
+                if (span.dataset.shown) return hide();
+                const res = await call('Reveal', { scope: at, targetId, fieldId: eye.closest('tr').dataset.field });
+                if (!res.ok) return window.bastionToast(res.message, 'error');
+                span.textContent = res.value; span.dataset.shown = '1'; b.replaceChildren(svg(Icons.eyeOff));
                 // Nach 30 Sekunden wieder verdecken.
-                setTimeout(() => { if (span.isConnected && span.dataset.shown) { span.textContent = Dots; delete span.dataset.shown; btn.innerHTML = ico(I.eye); } }, 30000);
-                return;
+                setTimeout(() => { if (span.isConnected && span.dataset.shown) hide(); }, 30000);
+            }, 'cf-eye');
+            return el('span', null, span, ' ', eye);
+        }
+        function value(r) {
+            const v = r.own ?? r.inherited ?? r.standard;
+            if (!v) return r.needed ? el('span', 'badge warn', 'Pflichtfeld, noch leer') : el('span', 'muted', '–');
+            if (r.type === 'password') return r.own ? secret(scope, target) : secret(r.inherited.scope, r.inherited.id);
+            const e = window.bastionField.view(r, v.value, v.text);
+            if (!r.own) e.classList.add('cf-faded');
+            return e;
+        }
+        function origin(r) {
+            if (r.own) return el('span', 'badge' + (r.own.scripted ? ' info' : ''), r.own.scripted ? 'Skript' : own);
+            if (r.inherited) { const from = el('span', 'cf-inherited', `Vererbt von ${r.inherited.scope === 'site' ? 'Standort' : 'Kunde'} „`, el('a', null, r.inherited.name), '“'); from.querySelector('a').href = `/${r.inherited.scope}s/${r.inherited.id}`; return from; }
+            return r.standard ? el('span', 'badge cf-from', 'Standardwert') : el('span', 'muted', '–');
+        }
+        function changed(r) {
+            const td = el('td', 'muted fine cf-when');
+            if (r.own) { td.append(when(r.own.updated)); if (r.own.by && !r.own.scripted) td.append(el('div', 'fine', r.own.by)); }
+            // Ein von Hand gesetzter Wert geht vor, dann läuft auch das Skript nicht mehr.
+            if (r.script && !(r.own && !r.own.scripted)) {
+                if (r.run?.error) { const e = el('div', 'cf-run bad', 'Skript: ' + r.run.error); e.title = `Letzter Lauf ${when(r.run.at)}`; td.append(e); }
+                else td.append(el('div', 'fine', r.run ? `Skript zuletzt ${when(r.run.at)}` : 'Skript läuft beim nächsten Inventar'));
             }
-            switch (btn.dataset.act) {
-                case 'edit': startEdit(r); break;
-                case 'cancel': editing.delete(r.id); draw(); break;
-                case 'clear':
-                    if (window.bastionConfirm && !await window.bastionConfirm(`Eigenen Wert von „${r.name}“ entfernen? Danach gilt wieder der geerbte Wert.`, { title: 'Wert entfernen', ok: 'Entfernen' })) return;
-                    save(r, '');
-                    break;
-                case 'save': {
-                    const input = btn.closest('tr').querySelector('[data-cf-input]');
-                    if (r.type === 'password' && input.value === '') { editing.delete(r.id); draw(); return; }
-                    save(r, r.type === 'bool' ? (input.checked ? 'true' : 'false') : input.value);
-                    break;
-                }
+            if (!td.childNodes.length) td.textContent = '–';
+            return td;
+        }
+        function row(r) {
+            const edit = editing.get(r.id), tr = el('tr', edit ? 'editing' : ''), cell = el('td', 'cf-value', edit ? edit.el : value(r));
+            const name = el('td', 'cf-name', el('span', 'inf-title', r.name), r.required && el('span', 'cf-star', ' *'), r.description && el('div', 'muted fine', r.description));
+            name.dataset.filter = r.name; if (r.required) name.title = 'Pflichtfeld';
+            if (r.type === 'list') cell.dataset.filter = (r.own ?? r.inherited ?? r.standard)?.value ?? ''; else if (edit) cell.dataset.filter = (r.own ?? r.inherited ?? r.standard)?.text ?? '';
+            const actions = el('td', 'live-actions cf-actions');
+            if (edit) actions.append(iconButton(Icons.ok, 'Speichern (Enter)', () => save(r, edit.get()), 'cf-save'), iconButton(Icons.cancel, 'Abbrechen (Esc)', () => { editing.delete(r.id); draw(); }));
+            else {
+                if (r.canSet) actions.append(iconButton(Icons.history, 'Verlauf', () => history(r)));
+                if (canEdit && r.canSet) actions.append(iconButton(Icons.edit, r.own || !r.inherited ? 'Bearbeiten' : 'Hier einen eigenen Wert festlegen', () => start(r)));
+                if (canEdit && r.own) actions.append(iconButton(Icons.trash, 'Eigenen Wert entfernen', () => clear(r), 'danger'));
             }
-        });
-        body.addEventListener('change', e => {
-            if (e.target.matches('.cf-switch input')) e.target.closest('label').querySelector('[data-cf-switch-label]').textContent = e.target.checked ? 'Ja' : 'Nein';
+            tr.dataset.field = r.id;
+            tr.append(name, el('td', 'muted', r.category || 'Ohne Kategorie'), cell, el('td', null, origin(r)), changed(r), actions);
+            return tr;
+        }
+        function draw() {
+            list.refresh();
+            const shown = list.apply(rows), out = [];
+            let last;
+            for (const r of shown) {
+                if (grouped && shown.length === rows.length && r.category !== last) { last = r.category; const td = el('td', null, r.category || 'Ohne Kategorie'); td.colSpan = 6; out.push(el('tr', 'cf-group', td)); }
+                out.push(row(r));
+            }
+            if (!shown.length) { const td = el('td', 'empty-row', 'Nichts passt zum Filter.'); td.colSpan = 6; out.push(el('tr', null, td)); }
+            body.replaceChildren(...out);
+        }
+        function start(r) {
+            const input = window.bastionField.input(r, r.own?.value ?? (r.type === 'password' ? '' : (r.inherited ?? r.standard)?.value ?? ''), { users, placeholder: r.type === 'password' && r.own ? 'Neues Passwort' : '' });
+            editing.set(r.id, input); draw(); input.focus();
+        }
+        async function save(r, text) {
+            if (r.saving) return;
+            r.saving = true;
+            const res = await call('', { scope, targetId: target, fieldId: r.id, value: text });
+            r.saving = false;
+            if (!res.ok) { window.bastionToast(res.message, 'error'); editing.get(r.id)?.el.classList.add('invalid'); return; }
+            r.own = res.updated ? { value: r.type === 'password' ? '' : res.value, text: res.display, updated: res.updated, by: res.by, scripted: false } : null;
+            editing.delete(r.id); draw();
+            window.bastionToast(res.message, 'ok');
+        }
+        async function clear(r) {
+            const next = r.script ? 'Danach füllt das Skript das Feld wieder.' : r.inherited ? `Danach gilt wieder der Wert von „${r.inherited.name}“.` : r.standard ? 'Danach gilt wieder der Standardwert.' : 'Danach ist das Feld hier leer.';
+            if (await window.bastionConfirm(`Eigenen Wert von „${r.name}“ entfernen? ${next}`)) await save(r, '');
+        }
+        async function history(r) {
+            const res = await fetch(`/custom-field-value?handler=History&scope=${scope}&targetId=${target}&fieldId=${r.id}`, { headers: { Accept: 'application/json' } }).catch(() => null);
+            if (!res?.ok) return window.bastionToast('Der Verlauf ließ sich nicht laden.', 'error');
+            const changes = (await res.json()).rows, d = el('dialog', 'modal cf-history'), tbody = el('tbody');
+            const show = v => v == null ? el('span', 'muted', 'leer') : r.type === 'password' ? el('span', 'muted', 'Passwort') : el('span', 'cf-text cf-lines', v);
+            for (const c of changes) tbody.append(el('tr', null, el('td', 'muted cf-when', when(c.at)), el('td', null, c.by || '–'), el('td', null, show(c.before)), el('td', null, c.after != null && r.type === 'password' ? el('span', 'muted', 'geändert') : show(c.after))));
+            if (!changes.length) { const td = el('td', 'empty-row', 'Noch keine Änderungen. Der Verlauf beginnt mit Bastion 0.70.2.'); td.colSpan = 4; tbody.append(el('tr', null, td)); }
+            const t = el('table', 'devices', el('thead', null, el('tr', null, ...['Zeit', 'Wer', 'Vorher', 'Nachher'].map(h => el('th', null, h)))), tbody);
+            t.dataset.cols = 'field-history';
+            d.append(el('div', 'modal-body', el('div', 'modal-head', el('h2', null, `Verlauf von „${r.name}“`), iconButton(Icons.cancel, 'Schließen', () => d.close())), el('div', 'table-scroll cf-usage-scroll', t)));
+            d.addEventListener('close', () => d.remove());
+            document.body.append(d); d.showModal();
+        }
+
+        body.addEventListener('dblclick', e => {
+            const r = rows.find(x => x.id === e.target.closest('tr[data-field]')?.dataset.field);
+            if (canEdit && r?.canSet && !editing.has(r.id) && !e.target.closest('button, a, .cf-secret')) start(r);
         });
         body.addEventListener('keydown', e => {
-            if (!e.target.closest('[data-cf-input]')) return;
-            const tr = e.target.closest('tr');
-            if (e.key === 'Enter') { e.preventDefault(); tr.querySelector('[data-act="save"]')?.click(); }
-            else if (e.key === 'Escape') { e.preventDefault(); tr.querySelector('[data-act="cancel"]')?.click(); }
+            const r = rows.find(x => x.id === e.target.closest('tr[data-field]')?.dataset.field);
+            // Eine offene Auswahlliste nimmt Enter und Esc für sich.
+            if (!r || !editing.has(r.id) || e.defaultPrevented) return;
+            if (e.key === 'Escape') { e.preventDefault(); editing.delete(r.id); draw(); }
+            // Im mehrzeiligen Text macht Enter eine neue Zeile, Strg+Enter speichert.
+            else if (e.key === 'Enter' && !e.target.closest('button') && (r.type !== 'multiline' || e.ctrlKey || e.metaKey)) { e.preventDefault(); save(r, editing.get(r.id).get()); }
         });
-        // Doppelklick auf eine Zeile bearbeitet sie.
-        if (canEdit) body.addEventListener('dblclick', e => {
-            const tr = e.target.closest('tr[data-field]');
-            if (tr && !tr.classList.contains('editing') && !e.target.closest('button')) startEdit(rowOf(tr));
-        });
+        draw();
     });
 })();

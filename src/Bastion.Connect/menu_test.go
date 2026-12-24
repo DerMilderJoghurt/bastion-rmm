@@ -49,3 +49,18 @@ func TestUsageEndsAfterTheLastConnection(t *testing.T) {
 		t.Error("Nachlauf falsch")
 	}
 }
+
+func TestSamePath(t *testing.T) {
+	const exe = `C:\Program Files\Bastion\tools\connect\BastionConnect.exe`
+	for stored, want := range map[string]bool{
+		exe: true, `c:\program files\bastion\TOOLS\connect\bastionconnect.exe`: true,
+		`{6D809377-6AF0-444B-8957-A3773F02200E}\Bastion\tools\connect\BastionConnect.exe`: true,
+		`{6D809377-6AF0-444B-8957-A3773F02200E}\Anderes\BastionConnect.exe`:               false,
+		`{6D809377-6AF0-444B-8957-A3773F02200E}\BastionConnect.exe`:                       false,
+		`C:\Anderes\BastionConnect.exe`:                                                   false, "": false, "{": false,
+	} {
+		if samePath(stored, exe) != want {
+			t.Error(stored)
+		}
+	}
+}

@@ -55,9 +55,9 @@ public static class Maintenance
 
     /// <summary>
     /// Setzt oder beendet die Wartung. hours: 0 = aus, -1 = bis zum Abschalten, -2 = bis zum Zeitpunkt <paramref name="until"/>
-    /// (Ortszeit des Servers), sonst Stunden. Liefert den Text für das Protokoll oder eine Fehlermeldung.
+    /// (Ortszeit in <paramref name="zone"/>, sonst der des Servers), sonst Stunden. Liefert den Text für das Protokoll oder eine Fehlermeldung.
     /// </summary>
-    public static (string? Details, string? Error) Set(IMaintainable e, int hours, DateTime? until, string? note, string by, DateTimeOffset now)
+    public static (string? Details, string? Error) Set(IMaintainable e, int hours, DateTime? until, string? note, string by, DateTimeOffset now, TimeZoneInfo? zone = null)
     {
         DateTimeOffset? end;
         switch (hours)
@@ -66,8 +66,7 @@ public static class Maintenance
             case -1: end = DateTimeOffset.MaxValue.AddYears(-1); break;
             case -2:
                 if (until is not { } local) return (null, "Bitte einen Zeitpunkt angeben.");
-                local = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
-                end = new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local)).ToUniversalTime();
+                end = Assignments.ScheduleZones.ToUtc(local, zone ?? TimeZoneInfo.Local);
                 if (end <= now) return (null, "Der Zeitpunkt liegt in der Vergangenheit.");
                 break;
             case > 0 and <= MaxHours: end = now.AddHours(hours); break;

@@ -32,6 +32,9 @@ public sealed partial class DetailsModel
         return new JsonResult(new
         {
             history,
+            server = agent.EffectiveDeviceType == "Server",
+            inventory = tracker.IsConnected(id) && (await userAccess.GetAsync(ct)).Has(Permissions.DevicesInventory, agent.Site?.CustomerId),
+            issue = BitLockerIssue.Read(agent.BitLockerIssueJson) is { } issue ? new { kind = issue.Kind, text = issue.Sentence, at = issue.At } : null,
             minVersion = AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.BitLockerMinVersion) ? null : AgentFeatures.BitLockerMinVersion,
             controlMinVersion = AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.BitLockerControlMinVersion) ? null : AgentFeatures.BitLockerControlMinVersion,
             // Ein Schlüssel zählt als alt, sobald ihn das Laufwerk nicht mehr hat.
@@ -49,7 +52,7 @@ public sealed partial class DetailsModel
         if (agent is null) return denied!;
         Response.Headers.CacheControl = "no-store";
         var (status, error) = await control.StatusAsync(id, CurrentUser, ct);
-        return new JsonResult(new { ok = error is null, message = error, issue = status?.Issue, drives = status?.Drives });
+        return new JsonResult(new { ok = error is null, message = error, issue = status?.Issue, reason = status?.Reason, home = status?.Home == true, drives = status?.Drives });
     }
 
     public async Task<IActionResult> OnPostBitLockerActionAsync(Guid id, string op, string drive, bool full, bool test, int restarts, bool clear, [FromServices] BitLockerControl control, CancellationToken ct)

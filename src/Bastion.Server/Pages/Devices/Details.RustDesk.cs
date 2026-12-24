@@ -28,11 +28,13 @@ public sealed partial class DetailsModel
 
     public RustDeskView? RustDesk { get; private set; }
     public bool CanRustDeskManage { get; private set; }
+    public bool CanRustDeskPasswords { get; private set; }
 
     private async Task LoadRustDeskAsync(AgentEntity agent, EffectiveAccess access, Guid? customer, CancellationToken ct)
     {
         if (!RustDeskPackages.Exists(agent.OsPlatform, agent.Architecture)) return;
         CanRustDeskManage = access.Has(Permissions.RustDeskManage, customer);
+        CanRustDeskPasswords = access.Has(Permissions.RustDeskPasswords, customer);
         var row = await db.RustDeskDevices.AsNoTracking().FirstOrDefaultAsync(r => r.AgentId == agent.Id, ct);
         var rule = rustDesk.RuleFor(agent);
         RustDesk = new(rule.AccessFor(agent, row?.Access), row?.Access, rule.AccessFor(agent, null), row?.Choice, row?.State, row?.RustDeskId, row?.Version, row?.Message,

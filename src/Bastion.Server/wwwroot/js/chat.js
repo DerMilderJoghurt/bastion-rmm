@@ -178,7 +178,6 @@
                 const big = el('img'), d = el('dialog', 'cview'), load = el('a', 'button secondary', icon(I.load), 'Herunterladen');
                 big.src = at + '?view=true'; big.alt = m.text; load.href = at; load.download = m.text;
                 d.append(el('header', null, el('strong', null, m.text), load, button('Schließen', null, 'button', () => d.close())), big);
-                d.addEventListener('click', e => e.target === d && d.close());
                 d.addEventListener('close', () => { d.remove(); b.focus(); });
                 document.body.append(d); d.showModal();
             });
@@ -309,6 +308,10 @@
         }
         return { root, show, stop: () => poll?.stop(), end: () => { poll?.stop(); off(); types(false); }, focus: () => !comp.hidden && field.focus(), refresh: () => poll?.now(), get id() { return id; } };
     }
+    /** „Erledigt“ oder „Wieder öffnen“ für eine Unterhaltung, überall gleich (Seite, Fenster hinter dem Symbol, Leiste am Gerät). */
+    const change = (d, url, after, text) => async () => { try { await post(`/${d.id}/${url}`); if (text) toast(text, 'ok'); after(); } catch (x) { toast(x.message, 'error'); } };
+    const doneButton = (d, after, cls = 'button secondary') => d.done ? button('Wieder öffnen', I.back, cls, change(d, 'reopen', after))
+        : button('Erledigt', I.done, cls, change(d, 'done', after, 'Als erledigt abgelegt. Schreibt der Benutzer wieder, ist die Unterhaltung wieder offen.'));
     const States = { active: 'angemeldet', locked: 'angemeldet, Bildschirm gesperrt', disconnected: 'Sitzung getrennt' };
 
     // ---- Leiste am Gerät ----
@@ -316,20 +319,30 @@
     document.querySelectorAll('[data-chat-device]').forEach(b => b.addEventListener('click', () => { if (open) { open.close(); return; } panel?.close(false); open = drawer(b.dataset.chatDevice, b); }));
     function drawer(device, opener) {
         const title = el('strong', null, 'Chat'), sub = el('div', 'muted fine', 'Frage das Gerät …'), who = el('div', 'cuser'), select = el('select', 'select');
-        const d = el('aside', 'chatd'), conv = conversation({ sent: chat => { pick.chat = chat; conv.show(chat); conv.focus(); } });
+        const d = el('aside', 'chatd'), done = el('span', 'chat-done'), conv = conversation({ sent: chat => { pick.chat = chat; conv.show(chat); conv.focus(); }, change: finish });
+        let finished = '';
+        /** Der Knopf gehört zum gewählten Benutzer und wechselt mit, auch wenn jemand anderes die Unterhaltung erledigt. */
+        function finish(c) {
+            const now = c?.canWrite ? c.id + c.done : '';
+            if (now === finished) return;
+            const focus = done.contains(document.activeElement);
+            finished = now;
+            done.replaceChildren(...now ? [doneButton(c, () => conv.refresh(), 'button secondary small')] : []);
+            if (focus) done.querySelector('button')?.focus();
+        }
         let people = [], pick = null, timer = null, fileMb = 0;
-        const close = () => { conv.end(); timer?.stop(); forget(); d.remove(); document.removeEventListener('keydown', esc); open = null; opener.classList.remove('chat-on'); opener.focus(); };
+        const close = () => { off(); conv.end(); timer?.stop(); forget(); d.remove(); document.removeEventListener('keydown', esc); open = null; opener.classList.remove('chat-on'); opener.focus(); }, off = window.bastionAway(d, () => close());
         const esc = e => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) close(); };
         const x = button('', I.x, 'icon-button', close); x.setAttribute('aria-label', 'Chat schließen');
         d.setAttribute('aria-label', 'Chat');
         select.setAttribute('aria-label', 'Benutzer');
         who.append('Benutzer', select); who.hidden = true;
-        d.append(el('header', null, el('div', null, title, sub), x), who, conv.root, el('div', 'cfoot', 'Jeder Benutzer sieht nur seinen eigenen Chat.'));
+        d.append(el('header', null, el('div', null, title, sub), done, x), who, conv.root, el('div', 'cfoot', 'Jeder Benutzer sieht nur seinen eigenen Chat.'));
         conv.root.hidden = true;
         document.body.append(d); opener.classList.add('chat-on'); document.addEventListener('keydown', esc);
         const same = (a, b) => a.account.toLowerCase() === b.account.toLowerCase();
         function choose(p, write) {
-            pick = p;
+            pick = p; finish(null);
             conv.show(p.chat, { key: device + p.account.toLowerCase(), device, account: p.account, name: p.name, fileMb }, write ? `Nachricht an ${p.name} …` : null, write ? null : 'Du darfst hier mitlesen, aber nicht schreiben.');
         }
         async function load() {
@@ -389,15 +402,15 @@
             if (now === shown) return;
             shown = now;
             const link = el('a', null, d.hostname); link.href = '/devices/' + d.device;
-            const act = (url, text) => async () => { try { await post(`/${d.id}/${url}`); if (text) toast(text, 'ok'); shown = ''; conv.refresh(); poll.now(); } catch (x) { toast(x.message, 'error'); } };
+            const after = () => { shown = ''; conv.refresh(); poll.now(); };
             const back = button('', I.left, 'icon-button iback', () => { chosen = null; keepUrl(); sign = ''; empty(); poll.now(); }); back.setAttribute('aria-label', 'Zur Liste');
             const remote = el('form', null, button('Fernwartung', I.remote, 'button secondary', () => remote.requestSubmit())), check = el('input');
             remote.method = 'post'; remote.action = `/devices/${d.device}?handler=Remote`; remote.target = 'bastion-remote-' + d.device.replaceAll('-', ''); remote.dataset.popup = 'max';
             check.type = 'hidden'; check.name = '__RequestVerificationToken'; check.value = token(); remote.append(check);
             head.replaceChildren(...[back, el('div', 'iwho', el('strong', null, d.name), el('div', 'muted fine', link, [d.customer, d.site].filter(Boolean).map(t => ' · ' + t).join(''), ` · ${d.account}`)),
                 el('span', 'status ' + (d.online ? 'online' : 'offline'), d.online ? 'Online' : 'Offline'), el('span', 'remote-spacer'), d.canRemote && d.online && remote,
-                ...(d.canWrite ? [d.done ? button('Wieder öffnen', I.back, 'button secondary', act('reopen')) : button('Erledigt', I.done, 'button secondary', act('done', 'Als erledigt abgelegt. Schreibt der Benutzer wieder, ist die Unterhaltung wieder offen.')),
-                    !d.mine && !d.done && button('Übernehmen', I.user, 'button', act('take'))] : [])].filter(Boolean));
+                ...(d.canWrite ? [doneButton(d, after),
+                    !d.mine && !d.done && button('Übernehmen', I.user, 'button', change(d, 'take', after))] : [])].filter(Boolean));
         }
         const empty = () => { conv.stop(); shown = ''; inbox.classList.remove('has'); pane.replaceChildren(el('div', 'inone muted', icon(I.chat), 'Wähle links eine Unterhaltung.')); };
         function choose(id) {
@@ -473,11 +486,12 @@
         memory.set('open', true);
         /** @param back Den Fokus zurück auf das Symbol setzen. */
         function close(back) {
-            view.end(); d.remove(); document.removeEventListener('keydown', esc);
+            off(); view.end(); d.remove(); document.removeEventListener('keydown', esc);
             panel = null; memory.set('open', undefined);
             opener.classList.remove('active'); opener.setAttribute('aria-expanded', 'false');
             if (back) opener.focus({ preventScroll: true });
         }
+        const off = window.bastionAway(d, () => close(false));
         if (focus) (box.classList.contains('has') ? box.querySelector('textarea') : box.querySelector('[data-chat-search]'))?.focus({ preventScroll: true });
         return { close };
     }

@@ -1,5 +1,6 @@
 @page "/customers/{id:guid}"
 @model Bastion.Server.Pages.Customers.DetailsModel
+@inject Bastion.Server.Assignments.ScheduleZones Zones
 @{
     var c = Model.Customer;
     var co = Model.Company;
@@ -12,7 +13,7 @@
     const string Wrench = "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z";
     const string Pencil = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4";
     string Json(object value) => System.Text.Json.JsonSerializer.Serialize(value);
-    string? Web(string url) => Bastion.Server.Pages.Customers.DetailsModel.NormalizeUrl(url);
+    string? Web(string url) => Bastion.Server.Customers.WebLinks.NormalizeUrl(url);
     Microsoft.AspNetCore.Html.IHtmlContent Copy(string value) => new Microsoft.AspNetCore.Html.HtmlString(
         $"<button type=\"button\" class=\"copy-mini\" data-copy=\"{System.Net.WebUtility.HtmlEncode(value)}\" aria-label=\"Kopieren\" data-tip=\"Kopieren\">{Ico("M9 9h11v11H9zM5 15H4V4h11v1")}</button>");
     var workstations = Model.AgentCount - Model.ServerCount;
@@ -37,12 +38,13 @@
     <div class="device-actions">
         <a class="button secondary" href="/customers">@Html.Raw(Ico("M19 12H5M11 6l-6 6 6 6")) Zurück</a>
         @if (Model.CanMessage && Model.AgentCount > 0) { <button type="button" class="button secondary" data-notice-open="">@Html.Raw(Ico("M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4")) Nachricht an alle Geräte</button> }
-        @if (Model.CanScan || Model.CanDelete || Model.CanMaintenance || Model.InterfaceDialog is not null)
+        @if (Model.CanScan || Model.CanDelete || Model.CanEdit || Model.CanMaintenance || Model.InterfaceDialog is not null)
         {
             <details class="menu">
                 <summary class="button secondary icon-only" aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
                 <div class="menu-list">
                     @if (Model.CanMaintenance) { <button type="button" class="menu-item" data-open-dialog="cust-maint">@Html.Raw(Ico(Wrench)) Wartungsmodus</button> }
+                    @if (Model.CanEdit) { <button type="button" class="menu-item" data-schedule-zone="customer" data-target="@c.Id">@Html.Raw(Ico("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2")) Zeitzone für Zeitpläne</button> }
                     @if (Model.CanScan) { <button type="button" class="menu-item" data-vuln-scan="customer" data-target="@c.Id">@Html.Raw(Ico("M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v5M12 16.5h.01")) Nach Schwachstellen scannen</button> }
                     @if (Model.RemoteDialog is not null) { <button type="button" class="menu-item" data-open-dialog="remote-dialog">@Html.Raw(Ico("M3 4h18v12H3zM8 20h8M12 16v4M8.5 10l2.5 2.5 4.5-4.5")) Fernwartung</button> }
                     @if (Model.InterfaceDialog is not null) { <button type="button" class="menu-item" data-open-dialog="interface-dialog">@Html.Raw(Ico("M3 5h18v14H3zM3 9h18M7 7h.01")) Agent-Oberfläche</button> }
@@ -64,7 +66,7 @@
 @if (Model.CanMaintenance)
 {
     <partial name="_MaintenanceDialog" model='new Bastion.Server.Pages.Shared.MaintenanceDialog("cust-maint", $"/customers/{c.Id}?handler=Maintenance",
-        $"Gilt für alle Standorte und Geräte von {c.Name}, auch für später hinzugefügte.", c.MaintenanceNote, Model.Maintenances.Count > 0)' />
+        $"Gilt für alle Standorte und Geräte von {c.Name}, auch für später hinzugefügte.", c.MaintenanceNote, Model.Maintenances.Count > 0, Zones.ForScope(null, null, c.Id, c.Name))' />
 }
 
 @if (Model.Message is not null) { <div class="notice info" data-toast="@(Model.MessageBad ? "error" : "ok")">@Model.Message</div> }
@@ -75,7 +77,7 @@
     {
         if (!Model.TabVisible(key)) { continue; }
         var count = key switch { "devices" => $" ({Model.DeviceCount})", "sites" => $" ({Model.Sites.Count})",
-            "contacts" when Model.ContactCount > 0 => $" ({Model.ContactCount})", "links" when Model.LinkCount > 0 => $" ({Model.LinkCount})", _ => "" };
+            "contacts" when Model.ContactCount > 0 => $" ({Model.ContactCount})", "links" => $" ({Model.LinkCount})", "assignments" => $" ({Model.AssignmentCount})", _ => "" };
         <a class="@(Model.Tab == key ? "active" : "")" href="/customers/@c.Id?tab=@key">@Html.Raw(Ico(icon)) @title@count</a>
     }
 </nav>
@@ -149,15 +151,10 @@
                         <dt>Zuletzt geändert</dt><dd>@Local(c.UpdatedUtc)</dd>
                     </dl>
                 </section>
-                <section class="card block" data-cust-tags data-url="/customers/@c.Id?handler=Tags">
+                <section class="card block">
                     <h2 class="block-title"><span class="block-icon">@Html.Raw(Ico("M3 12V4h8l10 10-8 8zM7.5 7.5h.01"))</span>Tags</h2>
-                    <p class="muted fine">Kunden-Tags gelten für alle Geräte dieses Kunden und sind in den Zuweisungen als Filter „Kunden-Tags“ nutzbar.</p>
-                    <div class="cust-chips" data-chips-box>
-                        @foreach (var t in c.Tags) { <span class="cust-chip" data-tag="@t">@t @if (Model.CanEdit) { <button type="button" aria-label="@t entfernen">×</button> }</span> }
-                        @if (Model.CanEdit) { <input type="text" list="cust-tag-list" maxlength="40" placeholder="Tag eingeben, Enter zum Bestätigen" data-tag-input /> }
-                    </div>
-                    <datalist id="cust-tag-list">@foreach (var t in Model.KnownTags) { <option value="@t"></option> }</datalist>
-                    @Html.AntiForgeryToken()
+                    <partial name="_TagBox" model='new Bastion.Server.Customers.TagBox($"/customers/{c.Id}?handler=Tags", c.Tags, c.InheritedTags, [], Model.KnownTags, Model.CanEdit,
+                        "In den Zuweisungen als „Kunden-Tags“ nutzbar. Mit „Vererben“ steht ein Tag auch an allen Standorten und Geräten dieses Kunden.", "an alle Standorte, Geräte und Netzwerkgeräte dieses Kunden", false)' />
                 </section>
                 <section class="card block">
                     <div class="block-head"><h2 class="block-title"><span class="block-icon">@Html.Raw(Ico("M5 4h11l3 3v13H5zM9 9h6M9 13h6M9 17h3"))</span>Notiz</h2>
@@ -319,6 +316,7 @@
                                     </form>
                                 }
                                 @if (Model.CanMaintenance) { <button type="button" class="menu-item" data-open-dialog="site-maint-@s.Id">@Html.Raw(Ico(Wrench)) Wartungsmodus</button> }
+                                @if (Model.CanEdit) { <button type="button" class="menu-item" data-schedule-zone="site" data-target="@s.Id">@Html.Raw(Ico("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2")) Zeitzone für Zeitpläne</button> }
                                 @if (Model.CanScan) { <button type="button" class="menu-item" data-vuln-scan="site" data-target="@s.Id">@Html.Raw(Ico("M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v5M12 16.5h.01")) Nach Schwachstellen scannen</button> }
                                 @if (Model.CanDelete)
                                 {
@@ -332,7 +330,7 @@
                     @if (Model.CanMaintenance)
                     {
                         <partial name="_MaintenanceDialog" model='new Bastion.Server.Pages.Shared.MaintenanceDialog($"site-maint-{s.Id}", $"/sites/{s.Id}?handler=Maintenance&back=customer",
-                            $"Gilt für alle Geräte am Standort {s.Name}, auch für später hinzugefügte.", s.MaintenanceNote, s.Maintenance)' />
+                            $"Gilt für alle Geräte am Standort {s.Name}, auch für später hinzugefügte.", s.MaintenanceNote, s.Maintenance, Zones.ForScope(s.Id, s.Name, c.Id, c.Name))' />
                     }
                     <details open data-site-details>
                         <summary>
@@ -341,6 +339,7 @@
                             <span class="site-text">
                                 <span class="site-name">@s.Name @if (s.Headquarters) { <span class="badge brand">Hauptsitz</span> } @if (s.Maintenance) { <span class="status maint" data-tip="@(s.MaintenanceNote ?? "Der ganze Standort ist in Wartung")">Wartung</span> }</span>
                                 <span class="muted">@(s.Address.Length > 0 ? s.Address : "Keine Anschrift hinterlegt.")</span>
+                                @if (s.Tags.Count > 0) { <span class="cust-tags">@foreach (var t in s.Tags) { <span class="tag@(t.From is null ? "" : " inherited")" data-tip="@t.From">@t.Name</span> }</span> }
                                 <span class="muted fine">@n @(n == 1 ? "Gerät" : "Geräte")@(Model.CanSeeDevices && n > 0 ? $" · {srv} Server / {s.Devices.Count - srv - net} Workstations{(net > 0 ? $" / {net} Netzwerkgeräte" : "")}" : "")</span>
                             </span>
                         </summary>
@@ -429,47 +428,11 @@
         break;
 
     case "links":
-        <section class="card block">
-            <div class="block-head"><h2 class="block-title"><span class="block-icon">@Html.Raw(Ico("M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"))</span>Verknüpfungen <span class="badge brand">@Model.Links.Count</span></h2>
-                @if (Model.CanEdit) { <button type="button" class="button" data-edit-dialog="link-edit" data-title="Verknüpfung hinzufügen">@Html.Raw(Ico("M12 5v14M5 12h14")) Verknüpfung hinzufügen</button> }</div>
-            @if (Model.Links.Count == 0) { <p class="block-empty">Noch keine Verknüpfungen für diesen Kunden.</p> }
-            else
-            {
-                <div class="link-grid">
-                @foreach (var l in Model.Links)
-                {
-                    <div class="link-card">
-                        <a href="@l.Url" target="_blank" rel="noopener noreferrer">
-                            <span class="block-icon">@Html.Raw(Ico("M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"))</span>
-                            <span class="link-text"><strong>@l.Title</strong><span class="muted fine link-url">@l.Url</span>@if (l.Description.Length > 0) { <span class="muted fine">@l.Description</span> }</span>
-                        </a>
-                        @if (Model.CanEdit)
-                        {
-                            <span class="row-actions">
-                                <button type="button" class="icon-button" data-edit-dialog="link-edit" data-title="Verknüpfung bearbeiten" data-tip="Bearbeiten" aria-label="@l.Title bearbeiten"
-                                    data-values="@Json(new { linkId = l.Id, title = l.Title, url = l.Url, description = l.Description })">@Html.Raw(Ico(Pencil))</button>
-                                <form method="post" asp-page-handler="DeleteLink" asp-route-id="@c.Id" class="inline-form" data-ask="Verknüpfung „@l.Title“ löschen?"><input type="hidden" name="linkId" value="@l.Id" />
-                                    <button type="submit" class="icon-button" data-tip="Löschen" aria-label="@l.Title löschen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button></form>
-                            </span>
-                        }
-                    </div>
-                }
-                </div>
-            }
-        </section>
-        @if (Model.CanEdit)
-        {
-            <dialog class="modal" id="link-edit" aria-labelledby="link-edit-title">
-                <form method="post" asp-page-handler="Link" asp-route-id="@c.Id" class="modal-body">
-                    <div class="modal-head"><h2 id="link-edit-title" data-dialog-title>Verknüpfung hinzufügen</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
-                    <input type="hidden" name="linkId" />
-                    <label class="field">Adresse <input name="url" maxlength="2000" required placeholder="https://…" /></label>
-                    <label class="field">Titel <input name="title" maxlength="200" placeholder="Leer = Name der Webseite" /></label>
-                    <label class="field">Beschreibung <input name="description" maxlength="500" /></label>
-                    <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button">Speichern</button></div>
-                </form>
-            </dialog>
-        }
+        <partial name="_Links" model='new Bastion.Server.Customers.WebLinks.View(c.Id, Model.Links, Model.CanEdit, "Noch keine Verknüpfungen für diesen Kunden.")' />
+        break;
+
+    case "assignments":
+        <section class="card"><partial name="_AssignmentsPanel" model='("customer", c.Id, (Guid?)null)' /></section>
         break;
 
     case "vulnerabilities":
@@ -490,7 +453,6 @@
     var onlineCount = Model.AgentCount - Model.AgentsOffline;
     <partial name="_NoticeDialog" model="new Bastion.Server.Notices.NoticeDialog(c.Id, true, onlineCount, Model.AgentCount, Model.Sites.Select(s => (s.Id, s.Name)).ToList())" />
 }
+<script src="~/js/scoped.js" asp-append-version="true"></script>
+<script src="~/js/tagbox.js" asp-append-version="true"></script>
 <script src="~/js/customer.js" asp-append-version="true"></script>
-<partial name="_RustDeskOpen" />
-<script src="~/js/rustdesk.js" asp-append-version="true"></script>
-<script src="~/js/device-menu.js" asp-append-version="true"></script>

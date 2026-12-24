@@ -19,6 +19,8 @@ public sealed record InterfaceRule
     public bool Terminals { get; init; }
     /// <summary>Benutzer dürfen Windows-Updates installieren, nie auf Servern.</summary>
     public bool UserUpdates { get; init; }
+    /// <summary>Das Symbol steht unter Windows 11 immer in der Taskleiste, nicht hinter dem Pfeil (ab 0.70.2).</summary>
+    public bool Pinned { get; init; }
     public IReadOnlyList<string> Sections { get; init; } = InterfaceSections.All;
     /// <summary>Reihenfolge aller Bereiche, auch der ausgeblendeten (ab 0.68.6). null = Standard.</summary>
     public IReadOnlyList<string>? Order { get; init; }
@@ -130,7 +132,7 @@ public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTra
     {
         if (!inherited && InterfaceRule.Parse(agent.AgentInterfaceJson) is { } own) return new(own, "eigene Regel");
         if ((await AssignedAsync(db, db.Agents.Where(a => a.Id == agent.Id), ct)).TryGetValue(agent.Id, out var id) && _assignments.FirstOrDefault(a => a.RuleId == id) is { } hit)
-            return new(hit.Rule, $"Zuweisung „{await db.AssignmentRules.Where(r => r.Id == id).Select(r => r.Name).FirstOrDefaultAsync(ct)}“");
+            return new(hit.Rule, $"Zuweisung „{(await AssignmentTargets.FindAsync(db, id, ct))?.Name}“");
         return agent.Site is { } site ? ForSite(site) : new(Global, "globaler Standard");
     }
 
@@ -162,7 +164,7 @@ public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTra
         // Ältere Agents kennen die Dateisuche nicht und zeigten einen leeren Bereich.
         IReadOnlyList<string> sections = AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.StorageMinVersion) ? rule.Sections : [.. rule.Sections.Where(s => s != InterfaceSections.Search)];
         return new AgentInterfaceDto(on, sections, rule.AllowsUpdates(agent), company.LegalName is { Length: > 0 } legal ? legal : customer?.Name ?? "", company.BrandColor, logo,
-            DeviceOverview.PublicIpOf(agent.LastRemoteIp) ?? agent.PublicIp, [.. reboots.Ignored]);
+            DeviceOverview.PublicIpOf(agent.LastRemoteIp) ?? agent.PublicIp, [.. reboots.Ignored], rule.Pinned);
     }
 
     /// <summary>Gibt eine geänderte Regel gleich an die verbundenen Agents weiter, alle anderen bekommen sie beim nächsten Verbinden.</summary>

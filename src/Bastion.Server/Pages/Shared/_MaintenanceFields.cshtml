@@ -1,4 +1,4 @@
-@model (string? Note, bool CanEnd)
+@model (string? Note, bool CanEnd, string UntilLabel)
 <label class="field">Dauer
     <select name="hours" class="select" data-maint-hours data-duration="hours" data-min="1" data-max="@Bastion.Server.Customers.Maintenance.MaxHours">
         <option value="1">1 Stunde</option>
@@ -13,7 +13,7 @@
         @if (Model.CanEnd) { <option value="0">Wartung beenden</option> }
     </select>
 </label>
-<label class="field" data-maint-until hidden>Bis (Zeitzone des Servers)
+<label class="field" data-maint-until hidden>@Model.UntilLabel
     <input type="datetime-local" name="until" disabled />
 </label>
 <label class="field">Grund (optional)

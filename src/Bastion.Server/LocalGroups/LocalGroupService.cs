@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.LocalGroups;
 
 /// <summary>
-/// Fragt die Windows-Geräte nach ihren lokalen Gruppen und lässt sie angleichen (ab 0.70.1). Wer wirklich geht, entscheidet der Agent
+/// Fragt die Geräte nach ihren lokalen Gruppen (ab 0.70.2 alle, auch Linux und Mac) und lässt sie unter Windows angleichen (ab 0.70.1). Wer wirklich geht, entscheidet der Agent
 /// unmittelbar vor der Änderung mit denselben Regeln (<see cref="GroupPolicy"/>).
 /// </summary>
 public sealed class LocalGroupService(IServiceScopeFactory scopes, GroupRules rules, AgentActionService actions, AgentConnectionTracker tracker, TimeProvider time, ILogger<LocalGroupService> logger) : BackgroundService
@@ -33,8 +33,16 @@ public sealed class LocalGroupService(IServiceScopeFactory scopes, GroupRules ru
         }
     }
 
-    internal static bool IsDue(LocalGroupStateEntity? state, GroupRule rule, DateTimeOffset now)
-        => state?.AttemptUtc is not { } last || state.RuleKey != rule.Key || now - last >= (rule.Enabled ? CheckEvery : ReadEvery);
+    /// <summary>Die Mindestversion, ab der der Agent die Gruppen dieses Systems lesen kann, null = dort gibt es sie nicht.</summary>
+    public static string? MinVersion(string? platform) => platform switch { "windows" => AgentFeatures.LocalGroupsMinVersion, "linux" or "macos" => AgentFeatures.AllGroupsMinVersion, _ => null };
+    public static bool CanRead(string? platform, string? version) => MinVersion(platform) is { } min && AgentFeatures.Supports(version, min);
+
+    /// <summary>Festlegen lassen sich nur die Windows-Gruppen. Für andere Systeme gilt nie eine Regel, auch wenn die Ebene darüber eine hat.</summary>
+    public static GroupRule For(string? platform, GroupRule rule) => platform == "windows" ? rule : rule with { Mode = GroupRule.Off };
+
+    /// <param name="all">Der Agent kann alle Gruppen melden. Hat er bisher nur die beiden mit Regel gemeldet, war er da noch älter.</param>
+    internal static bool IsDue(LocalGroupStateEntity? state, GroupRule rule, DateTimeOffset now, bool all = false)
+        => state?.AttemptUtc is not { } last || state.RuleKey != rule.Key || now - last >= (rule.Enabled || all && state.State == GroupStates.Ok && Groups(state).Count <= 2 ? CheckEvery : ReadEvery);
 
     internal async Task TickAsync(CancellationToken ct)
     {
@@ -42,12 +50,13 @@ public sealed class LocalGroupService(IServiceScopeFactory scopes, GroupRules ru
         await using (var scope = scopes.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
-            var devices = await db.Agents.AsNoTracking().Where(a => a.OsPlatform == "windows" && a.RemovalRequestedUtc == null).Select(a => new { a.Id, a.AgentVersion }).ToListAsync(ct);
-            var online = devices.Where(d => tracker.IsConnected(d.Id) && AgentFeatures.Supports(d.AgentVersion, AgentFeatures.LocalGroupsMinVersion)).Select(d => d.Id).ToList();
+            var devices = await db.Agents.AsNoTracking().Where(a => a.RemovalRequestedUtc == null).Select(a => new { a.Id, a.AgentVersion, a.OsPlatform }).ToListAsync(ct);
+            var online = devices.Where(d => tracker.IsConnected(d.Id) && CanRead(d.OsPlatform, d.AgentVersion)).Select(d => d.Id).ToList();
             if (online.Count == 0) return;
+            var byId = devices.ToDictionary(d => d.Id);
             var effective = await rules.ResolveAsync(db, db.Agents.Where(a => online.Contains(a.Id)), ct);
             var states = await db.LocalGroupStates.AsNoTracking().Where(s => online.Contains(s.AgentId)).ToDictionaryAsync(s => s.AgentId, ct);
-            due = effective.Where(e => IsDue(states.GetValueOrDefault(e.Key), e.Value.Rule, time.GetUtcNow())).Select(e => e.Key).ToList();
+            due = effective.Where(e => IsDue(states.GetValueOrDefault(e.Key), For(byId[e.Key].OsPlatform, e.Value.Rule), time.GetUtcNow(), AgentFeatures.Supports(byId[e.Key].AgentVersion, AgentFeatures.AllGroupsMinVersion))).Select(e => e.Key).ToList();
         }
         await System.Threading.Tasks.Parallel.ForEachAsync(due, new ParallelOptions { MaxDegreeOfParallelism = Parallel, CancellationToken = ct }, async (id, token) =>
         {
@@ -66,8 +75,9 @@ public sealed class LocalGroupService(IServiceScopeFactory scopes, GroupRules ru
             await using var scope = scopes.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
             var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id && a.RemovalRequestedUtc == null, ct);
-            if (agent is null || agent.OsPlatform != "windows") return "Lokale Gruppen gibt es nur unter Windows.";
-            var rule = (await rules.ForAsync(db, id, ct)).Rule;
+            if (agent is null || MinVersion(agent.OsPlatform) is not { } min) return "Dieses Gerät hat keine lokalen Gruppen.";
+            if (!CanRead(agent.OsPlatform, agent.AgentVersion)) return $"Braucht Agent {min} oder neuer.";
+            var rule = For(agent.OsPlatform, (await rules.ForAsync(db, id, ct)).Rule);
             var state = await db.LocalGroupStates.FirstOrDefaultAsync(s => s.AgentId == id, ct);
             if (state is null) db.LocalGroupStates.Add(state = new LocalGroupStateEntity { AgentId = id });
             (state.AttemptUtc, state.RuleKey) = (time.GetUtcNow(), rule.Key);
@@ -107,7 +117,12 @@ public sealed class LocalGroupService(IServiceScopeFactory scopes, GroupRules ru
         }
     }
 
+    /// <summary>Name der beiden Gruppen, für die es Regeln gibt.</summary>
     public static string GroupName(string sid) => sid == GroupPolicy.Admins ? "Administratoren" : "Benutzer";
+    /// <summary>Alle anderen heißen so, wie das Gerät sie meldet.</summary>
+    public static string Title(LocalGroupDto g) => g.Sid is GroupPolicy.Admins or GroupPolicy.Users ? GroupName(g.Sid) : g.Name;
+    /// <summary>Fasst dieselbe Gruppe über alle Geräte zusammen: eingebaute über ihre Kennung, denn sie heißen je nach Sprache anders, eigene über den Namen.</summary>
+    public static string Key(string? platform, LocalGroupDto g) => g.Sid.StartsWith("S-1-5-32-", StringComparison.Ordinal) ? g.Sid : $"{platform}:{g.Name.ToLowerInvariant()}";
     public static string VerdictText(string verdict) => verdict switch
     {
         GroupVerdicts.Allowed => "erlaubt", GroupVerdicts.Protected => "bleibt immer", GroupVerdicts.Unknown => "unbekanntes Konto", GroupVerdicts.Last => "letzter Administrator, bleibt",

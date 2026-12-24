@@ -13,9 +13,9 @@ using Microsoft.Extensions.Options;
 namespace Bastion.Server.Infrastructure;
 
 /// <summary>Eine Zeile in Hardware, BitLocker, Netzwerk oder RustDesk. Values sind Zahlen oder Texte, fehlende Angaben fehlen auch hier.</summary>
-public sealed record InfraRow(Guid Id, string Name, bool Server, bool? Laptop, bool Online, string? Customer, Guid? CustomerId, string? Site, IReadOnlyDictionary<string, object> Values, bool Manage = false);
+public sealed record InfraRow(Guid Id, string Name, bool Server, bool? Laptop, bool Online, string? Customer, Guid? CustomerId, string? Site, IReadOnlyDictionary<string, object> Values, bool Manage = false, string? Computer = null);
 
-/// <summary>Die Geräte, die ein Benutzer in einem Bereich der Infrastruktur sehen darf, und ihre Zeilen (ab 0.56.0).</summary>
+/// <summary>Die Geräte, die ein Benutzer in einem Bereich des Inventars sehen darf, und ihre Zeilen (ab 0.56.0).</summary>
 public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, AgentConnectionTracker tracker, IOptions<BastionOptions> options, RustDeskService rustDesk)
 {
     /// <summary>„none“ steht für Geräte ohne Kunde.</summary>
@@ -53,11 +53,11 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
         {
             Agent = new AgentEntity
             {
-                Id = a.Id, SiteId = a.SiteId, Hostname = a.Hostname, OsPlatform = a.OsPlatform, OsDescription = a.OsDescription, OsVersion = a.OsVersion, OsBuild = a.OsBuild,
+                Id = a.Id, SiteId = a.SiteId, Hostname = a.Hostname, SystemHostname = a.SystemHostname, OsPlatform = a.OsPlatform, OsDescription = a.OsDescription, OsVersion = a.OsVersion, OsBuild = a.OsBuild,
                 OsDisplayVersion = a.OsDisplayVersion, CpuModel = a.CpuModel, CpuCores = a.CpuCores, TotalMemoryBytes = a.TotalMemoryBytes, Manufacturer = a.Manufacturer, Model = a.Model,
                 SerialNumber = a.SerialNumber, Domain = a.Domain, DeviceType = a.DeviceType, DeviceTypeOverride = a.DeviceTypeOverride, IsLaptop = a.IsLaptop, LastSeenUtc = a.LastSeenUtc,
                 LastRemoteIp = a.LastRemoteIp, PublicIp = a.PublicIp, NetworkJson = a.NetworkJson, HardwareJson = a.HardwareJson, DrivesJson = hardware ? a.DrivesJson : null,
-                HealthJson = bitLocker ? a.HealthJson : null,
+                HealthJson = bitLocker ? a.HealthJson : null, BitLockerIssueJson = bitLocker ? a.BitLockerIssueJson : null,
             },
             Site = a.Site == null ? null : a.Site.Name, CustomerId = a.Site == null ? (Guid?)null : a.Site.CustomerId, Customer = a.Site == null ? null : a.Site.Customer!.Name,
         }).ToListAsync(ct);
@@ -85,7 +85,7 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
                 ? RustDesk(remote[a.Id], ((f.CustomerId is { } id ? rules!.GetValueOrDefault(id) : null) ?? rustDesk.Global).AccessFor(a, remote[a.Id].Access))
                 : volumes is not null ? BitLocker(a, volumes[a.Id]) : hardware ? Hardware(a, custom!.Values(a, f.CustomerId)) : Network(a);
             return new InfraRow(a.Id, a.Hostname, a.EffectiveDeviceType == "Server", a.IsLaptop, tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff,
-                f.Customer, f.CustomerId, f.Site, values, bitLocker && access.Has(Permissions.BitLockerManage, f.CustomerId) || accounts is not null && access.Has(Permissions.AdminPasswordsRotate, f.CustomerId));
+                f.Customer, f.CustomerId, f.Site, values, bitLocker && access.Has(Permissions.BitLockerManage, f.CustomerId) || accounts is not null && access.Has(Permissions.AdminPasswordsRotate, f.CustomerId), a.SystemHostname);
         }).ToList();
         return (rows, custom?.Catalog ?? []);
     }
@@ -186,10 +186,12 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
             var key = g.Any(x => x.HasKey) ? "Hinterlegt" : latest.Protected == true || latest.State is BitLockerStates.Suspended or BitLockerStates.Encrypting or BitLockerStates.EncryptPaused ? "Fehlt" : "Nicht nötig";
             return new { drive = g.Key, label = latest.Label, protection = Protection(latest.Protected, latest.State), method = latest.Method, key, latest.Seen };
         }).ToList();
+        var issue = Agents.BitLockerIssue.Read(a.BitLockerIssueJson);
         if (drives.Count == 0)
         {
+            if (issue is not null) return new() { ["protection"] = issue.Label, ["key"] = "Unbekannt", ["note"] = issue.Sentence, ["seen"] = issue.At.ToUnixTimeMilliseconds() };
             var system = HealthStore.Parse(a.HealthJson)?.Security?.BitLocker;
-            return new() { ["protection"] = Protection(system), ["key"] = system == false ? "Nicht nötig" : "Unbekannt" };
+            return new() { ["protection"] = Protection(system), ["note"] = "Laufwerke noch nicht gemeldet", ["key"] = system == false ? "Nicht nötig" : "Unbekannt" };
         }
         var v = new Dictionary<string, object>
         {
@@ -199,6 +201,8 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
             ["key"] = drives.Any(d => d.key == "Fehlt") ? "Fehlt" : drives.Any(d => d.key == "Hinterlegt") ? "Hinterlegt" : "Nicht nötig",
             ["seen"] = drives.Max(d => d.Seen).ToUnixTimeMilliseconds(),
         };
+        // Die Angaben sind dann von früher.
+        if (issue is not null) v["note"] = $"{issue.Label} seit {TimeZoneInfo.ConvertTime(issue.At, TimeZoneInfo.Local):dd.MM.yyyy}";
         Put(v, "method", string.Join(", ", drives.Select(d => d.method).Where(m => !string.IsNullOrWhiteSpace(m)).Distinct()));
         return v;
     }

@@ -1,5 +1,5 @@
 @model BitLockerDialog
-@* BitLocker eines Geräts: auf der Geräteseite fest für dieses Gerät, in der Infrastruktur (ab 0.58.0) für die angeklickte Zeile. *@
+@* BitLocker eines Geräts: auf der Geräteseite fest für dieses Gerät, im Inventar (ab 0.58.0) für die angeklickte Zeile. *@
 <dialog class="modal wide" id="bitlocker-dialog" aria-labelledby="bitlocker-title" data-base="@(Model.Id is { } id ? $"/devices/{id}" : "")" data-keys="@(Model.Keys ? 1 : 0)" data-manage="@(Model.Manage ? 1 : 0)" data-online="@(Model.Online ? 1 : 0)">
     <div class="modal-body">
         <div class="modal-head">

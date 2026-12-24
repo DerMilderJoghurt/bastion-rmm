@@ -139,6 +139,9 @@ public interface IAgentHubServer
     /// <summary>Das eigene Admin-Konto wurde am Gerät ein- oder ausgeschaltet, auch nachträglich für die Zeit ohne Verbindung (ab Agent 0.75.0).</summary>
     Task ReportAdminAccess(AdminAccessDto access);
 
+    /// <summary>Ergebnisse der Skripte aus <see cref="IAgentHubClient.RunFieldScripts"/> (ab Agent 0.76.0).</summary>
+    Task ReportFieldScripts(Guid run, IReadOnlyList<FieldScriptResultDto> results);
+
     /// <summary>Was aus Nachrichten an Benutzer geworden ist (ab Agent 0.75.0).</summary>
     Task ReportNotices(IReadOnlyList<NoticeStateDto> states);
 
@@ -191,6 +194,9 @@ public interface IAgentHubClient
 
     /// <summary>Welche Techniker gerade schreiben (ab Agent 0.75.0).</summary>
     Task ChatTyping(ChatTypingDto typing);
+
+    /// <summary>Skripte ausführen, die eigene Felder füllen (ab Agent 0.76.0), nach jedem Inventar oder zum Testen.</summary>
+    Task RunFieldScripts(Guid run, IReadOnlyList<FieldScriptDto> scripts);
 
     /// <summary>Aktion aus dem „…“-Menü ausführen (Neustart, Nachricht, Zeitzone, Wake-on-LAN, Log …).</summary>
     Task<AgentActionResult> RunAction(AgentActionRequest request);

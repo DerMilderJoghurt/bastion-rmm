@@ -17,7 +17,7 @@ public static class SearchEndpoint
     public const int PerKind = 8;
 
     /// <param name="Links">Knöpfe unter dem gewählten Treffer.</param>
-    public sealed record Hit(string Kind, string Title, string? Sub, string Href, bool? Online = null, IReadOnlyList<Badge>? Badges = null, IReadOnlyList<Link>? Links = null);
+    public sealed record Hit(string Kind, string Title, string? Sub, string Href, bool? Online = null, IReadOnlyList<Badge>? Badges = null, IReadOnlyList<Link>? Links = null, DeviceIcon? Look = null);
     /// <param name="Tone">on, off, critical, high, medium, low oder leer.</param>
     public sealed record Badge(string Text, string Tone = "");
     /// <param name="Kind">phone oder mail.</param>
@@ -39,22 +39,23 @@ public static class SearchEndpoint
             {
                 var devices = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView)
                     .Where(a => EF.Functions.ILike(a.Hostname, like, "\\")
+                                || (a.SystemHostname != null && EF.Functions.ILike(a.SystemHostname, like, "\\"))
                                 || (a.LastUser != null && EF.Functions.ILike(a.LastUser, like, "\\"))
                                 || (a.SerialNumber != null && EF.Functions.ILike(a.SerialNumber, like, "\\"))
                                 || (a.PublicIp != null && EF.Functions.ILike(a.PublicIp, like, "\\"))
                                 || (a.LastRemoteIp != null && EF.Functions.ILike(a.LastRemoteIp, like, "\\")))
                     .OrderBy(a => a.Hostname).Take(PerKind)
-                    .Select(a => new { a.Id, a.Hostname, a.OsDescription, Customer = a.Site != null ? a.Site.Customer!.Name : null, Site = a.Site != null ? a.Site.Name : null })
+                    .Select(a => new { a.Id, a.Hostname, a.SystemHostname, a.OsDescription, a.DeviceType, a.DeviceTypeOverride, a.IsLaptop, Customer = a.Site != null ? a.Site.Customer!.Name : null, Site = a.Site != null ? a.Site.Name : null })
                     .ToListAsync(ct);
                 hits.AddRange(devices.Select(d => new Hit("device", d.Hostname,
-                    string.Join(" · ", new[] { d.Customer ?? "Nicht zugeordnet", d.Site, d.OsDescription }.Where(s => !string.IsNullOrEmpty(s))),
-                    $"/devices/{d.Id}", tracker.IsConnected(d.Id))));
+                    string.Join(" · ", new[] { d.SystemHostname, d.Customer ?? "Nicht zugeordnet", d.Site, d.OsDescription }.Where(s => !string.IsNullOrEmpty(s))),
+                    $"/devices/{d.Id}", tracker.IsConnected(d.Id), Look: NetworkDeviceKinds.ForAgent(d.DeviceTypeOverride ?? d.DeviceType, d.IsLaptop).View)));
                 var network = await NetworkDeviceService.Filter(db.NetworkDevices.AsNoTracking(), access)
                     .Where(d => EF.Functions.ILike(d.Name, like, "\\") || EF.Functions.ILike(d.Host, like, "\\") || (d.Ip != null && EF.Functions.ILike(d.Ip, like, "\\")) || (d.Mac != null && EF.Functions.ILike(d.Mac, like, "\\")))
                     .OrderBy(d => d.Name).Take(PerKind).Select(d => new { Device = d, Customer = d.Customer!.Name, Site = d.Site != null ? d.Site.Name : null }).ToListAsync(ct);
                 hits.AddRange(network.Select(d => new Hit("device", d.Device.Name,
                     string.Join(" · ", new[] { d.Customer, d.Site, NetworkDeviceKinds.Find(d.Device.Kind).Label, d.Device.Host }.Where(s => !string.IsNullOrEmpty(s))),
-                    $"/network-devices/{d.Device.Id}", d.Device.Online == true && d.Device.MonitorId is { } m && tracker.IsConnected(m))));
+                    $"/network-devices/{d.Device.Id}", d.Device.Online == true && d.Device.MonitorId is { } m && tracker.IsConnected(m), Look: NetworkDeviceKinds.Find(d.Device.Kind).View)));
             }
             if (access.HasAny(Permissions.CustomersView))
             {

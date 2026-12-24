@@ -39,6 +39,7 @@ public sealed class AgentConnectionService(
     Bastion.Agent.Interface.ChatRooms chat,
     Bastion.Agent.RustDesk.RustDeskManager rustDesk,
     Bastion.Agent.Actions.AdminAccountKeeper adminAccount,
+    Bastion.Agent.Actions.FieldScriptRunner fieldScripts,
     IHostApplicationLifetime lifetime,
     ILogger<AgentConnectionService> logger) : BackgroundService
 {
@@ -175,6 +176,8 @@ public sealed class AgentConnectionService(
         connection.On<ChatRoomDto>(nameof(IAgentHubClient.ChatChanged), room => { Received("Neuer Stand im Chat"); chat.Changed(room); });
         connection.On<ChatTypingDto>(nameof(IAgentHubClient.ChatTyping), chat.Typing);
         connection.On<PackageSetupDto>(nameof(IAgentHubClient.ConfigurePackages), setup => { Received("Paketquellen"); packages.Configure(setup); });
+        connection.On<Guid, IReadOnlyList<FieldScriptDto>>(nameof(IAgentHubClient.RunFieldScripts), (run, scripts) => { Received($"Skripte für eigene Felder ({scripts.Count})"); fieldScripts.Start(run, scripts, ct); });
+        fieldScripts.Finished = (run, results) => connection.InvokeAsync(nameof(IAgentHubServer.ReportFieldScripts), run, results, ct);
         speedTest.Finished = test => connection.InvokeAsync(nameof(IAgentHubServer.ReportSpeedTest), test, ct);
         scanner.Finished = scan => connection.InvokeAsync(nameof(IAgentHubServer.ReportNetworkScan), scan, ct);
         connection.On<RustDeskConfigDto>(nameof(IAgentHubClient.ConfigureRustDesk), config => { Received("Einstellungen für RustDesk"); rustDesk.Configure(config, status => connection.InvokeAsync(nameof(IAgentHubServer.ReportRustDesk), status, ct), ct); });

@@ -56,13 +56,44 @@ internal static partial class VulnParsers
                 {
                     if (Platform(os.Product) is var p and not 0) around |= p; else other = true;
                 }
+            var needs = Needs(config);
             foreach (var match in config.Arr("nodes").SelectMany(n => n.Arr("cpeMatch")))
-                if (match.Obj("vulnerable").ValueKind == JsonValueKind.True && Cpe(match.Str("criteria")) is { } cpe && NvdRange(id, cpe, match, other ? (short)(around | VulnNames.Other) : around) is { } range
-                    && ranges.Count < MaxRanges && !ranges.Contains(range)) ranges.Add(range);
+                if (match.Obj("vulnerable").ValueKind == JsonValueKind.True && Cpe(match.Str("criteria")) is { } cpe && NvdRange(id, cpe, match, other ? (short)(around | VulnNames.Other) : around) is { } found
+                    // Nur auf diese Systeme beschränkt ist schon Platforms, die Windows-Builds brauchen nichts weiter.
+                    && (found.Vendor.Length > 0 ? found with { Needs = needs } : found) is var range && ranges.Count < MaxRanges && !ranges.Contains(range)) ranges.Add(range);
         }
         ChromeOnly(English(cve.Arr("descriptions")), ranges);
         return new VulnItem(new CveRow(id, best?.Score, best?.Vector, English(cve.Arr("descriptions")), Date(cve.Str("published")), Date(cve.Str("lastModified")), rank), ranges);
     }
+
+    /// <summary>
+    /// Was außer dem betroffenen Programm da sein muss: „Plugin X zusammen mit Programm Y“. Mehrere Blöcke mit AND müssen alle zutreffen, in einem Block genügt ein Eintrag.
+    /// Reine Betriebssystem-Blöcke stehen schon in Platforms.
+    /// </summary>
+    private static string? Needs(JsonElement config)
+    {
+        if (config.Str("operator") != "AND") return null;
+        var groups = new List<IReadOnlyList<VulnNeed>>();
+        foreach (var node in config.Arr("nodes"))
+        {
+            var matches = node.Arr("cpeMatch").ToList();
+            // Verneinte und verschachtelte Blöcke kommen praktisch nicht vor. Dann bleibt es beim normalen Fund.
+            if (matches.Count == 0 || node.Obj("negate").ValueKind == JsonValueKind.True || node.Str("operator") == "AND" || matches.Any(m => m.Obj("vulnerable").ValueKind != JsonValueKind.False)) continue;
+            var group = new List<VulnNeed>();
+            foreach (var match in matches)
+            {
+                if (Cpe(match.Str("criteria")) is not { } cpe) continue;
+                if (cpe.Part == "o") { group.Add(new("o", "", Platform(cpe.Product).ToString(CultureInfo.InvariantCulture))); continue; }
+                string? from = Version(match.Str("versionStartIncluding")), after = Version(match.Str("versionStartExcluding")), to = Version(match.Str("versionEndExcluding")), last = Version(match.Str("versionEndIncluding"));
+                if (from is null && after is null && to is null && last is null && cpe is { Part: "a", Version: not ("*" or "-"), Update: "*" or "-" } && Version(cpe.Version) is { } exact) (from, last) = (exact, exact);
+                group.Add(new(cpe.Part, cpe.Vendor, cpe.Product, from ?? after, from is null && after is not null, to ?? last, to is null && last is not null));
+            }
+            if (group.Count > 0 && group.Any(n => n.Part != "o")) groups.Add(group);
+        }
+        return VulnNeeds.Write(groups);
+    }
+
+    [GeneratedRegex(@"^Microsoft (?:Office )?(Visio|Project)\b")] private static partial Regex OfficeExtra();
 
     [GeneratedRegex(@"Google Chrome (?:on )+((?:(?:Windows|Mac|macOS|Linux|Android|iOS|ChromeOS|Chrome ?OS)(?:, and |, | and | or )?)+)", RegexOptions.IgnoreCase)] private static partial Regex ChromeOn();
 
@@ -392,8 +423,10 @@ internal static partial class VulnParsers
             (float Score, string? Vector)? best = null;
             foreach (var s in root.Arr("CVSSScoreSets"))
                 if (s.TryGetProperty("BaseScore", out var b) && b.TryGetSingle(out var score) && score > (best?.Score ?? 0)) best = (score, s.Str("Vector"));
+            // Bei Lücken in Visio und Project nennt Microsoft das ganze Office. Beide sind aber eigene Produkte und stehen nur dann in der Programmliste, wenn sie da sind.
+            var extra = OfficeExtra().Match(root.Obj("Title").Str("Value") ?? "") is { Success: true } m ? VulnNeeds.Write([[new("a", "microsoft", m.Groups[1].Value.ToLowerInvariant())]]) : null;
             yield return new VulnItem(new CveRow(id, best?.Score, best?.Vector, VulnNames.Clip(root.Obj("Title").Str("Value"), MaxText), null, null, best is null ? (short)0 : (short)2),
-                fixes.Select(f => new RangeRow(id, f.Key.Vendor, f.Key.Product, null, false, f.Value.Build, false, f.Value.Note)).Concat(updates.Select(u => new RangeRow(id, Kb, Kb, null, false, u.Key, false, u.Value))).ToList());
+                fixes.Select(f => new RangeRow(id, f.Key.Vendor, f.Key.Product, null, false, f.Value.Build, false, f.Value.Note, 0, f.Key.Product.StartsWith("office_", StringComparison.Ordinal) ? extra : null)).Concat(updates.Select(u => new RangeRow(id, Kb, Kb, null, false, u.Key, false, u.Value))).ToList());
         }
     }
 }

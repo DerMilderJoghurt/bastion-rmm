@@ -293,7 +293,6 @@
         load();
     }));
     dialog.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => dialog.close()));
-    dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
     dialog.addEventListener('close', () => { if (detail) showDetail(false); if (!(state?.installs || []).some(j => j.status === 'running' || j.status === 'queued')) clearTimeout(timer); });
     dialog.querySelectorAll('[data-apps-back]').forEach(b => b.addEventListener('click', () => showDetail(false)));
     $('[data-apps-runas]').addEventListener('change', e => { $('[data-apps-runas-hint]').textContent = RunAsHint[e.target.value] || ''; if (detail && Always[detail.manager]) fixedHint(); });

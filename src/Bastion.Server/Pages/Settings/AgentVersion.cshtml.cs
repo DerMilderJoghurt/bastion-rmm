@@ -43,7 +43,7 @@ public sealed class AgentVersionModel(
     public IReadOnlyList<StageRow> Stages { get; private set; } = [];
     public int OtherDevices { get; private set; }
     /// <summary>Zuweisungen, die für Agent-Updates gedacht sind (Typ „Agent-Updates“ oder „Alle“) oder schon verwendet werden.</summary>
-    public IReadOnlyList<AssignmentRuleEntity> Rules { get; private set; } = [];
+    public IReadOnlyList<Bastion.Server.Assignments.AssignmentTarget> Rules { get; private set; } = [];
     public bool Ordered => schedule.IsActive;
     public bool AutoUpdate => options.Value.AgentAutoUpdate;
     public int Current => Devices.Count(d => d.Target is null);
@@ -53,7 +53,7 @@ public sealed class AgentVersionModel(
     public async Task OnGetAsync(CancellationToken ct)
     {
         await LoadAsync(ct);
-        var rules = await db.AssignmentRules.AsNoTracking().OrderBy(r => r.Name).ToListAsync(ct);
+        var rules = await Bastion.Server.Assignments.AssignmentTargets.LoadAsync(db, ct);
         Rules = rules.Where(r => r.Type is "agent" or "all" || rollout.StageOf(r.Id) is not null).ToList();
         var hits = Devices.Select(d => schedule.RuleOf(d.Id)).ToList();
         Stages = (rollout.Settings.Stages ?? []).Select(s => (Stage: s, Rule: rules.FirstOrDefault(r => r.Id == s.RuleId))).Where(x => x.Rule is not null)
@@ -171,7 +171,7 @@ public sealed class AgentVersionModel(
     {
         if (rule is null || days is null || from is null || to is null || rule.Length != days.Length || rule.Length != from.Length || rule.Length != to.Length)
             return Back("Die Reihenfolge nicht gespeichert: Die Eingabe war unvollständig.", bad: true);
-        var known = await db.AssignmentRules.AsNoTracking().ToDictionaryAsync(r => r.Id, r => r.Name, ct);
+        var known = (await Bastion.Server.Assignments.AssignmentTargets.LoadAsync(db, ct)).ToDictionary(r => r.Id, r => r.Name);
         List<AgentStage> stages = [];
         AgentStage? others = null;
         for (var i = 0; i < rule.Length; i++)

@@ -32,7 +32,7 @@ public sealed record ConnectNames(string Zone, IReadOnlyDictionary<string, IRead
             hosts = db.Agents.AsNoTracking().Where(a => a.Id == agentId || (a.Site == null ? null : (Guid?)a.Site.CustomerId) == device.CustomerId
                 && (device.SiteId != null && a.SiteId == device.SiteId || device.LastRemoteIp != null && a.LastRemoteIp == device.LastRemoteIp));
         var found = await hosts.OrderByDescending(a => a.Id == agentId).ThenByDescending(a => a.LastSeenUtc).Take(MaxHosts)
-            .Select(a => new Host(a.Id, a.Hostname, a.NetworkJson)).ToListAsync(ct);
+            .Select(a => new Host(a.Id, a.SystemHostname ?? a.Hostname, a.NetworkJson)).ToListAsync(ct);
         var customers = device.CustomerId is null ? [] : await db.Customers.AsNoTracking().OrderBy(c => c.CreatedUtc).ThenBy(c => c.Id).Select(c => new { c.Id, c.Name }).ToListAsync(ct);
         return Build(CustomerLabel(customers.Select(c => (c.Id, c.Name)), device.CustomerId), found, agentId);
     }

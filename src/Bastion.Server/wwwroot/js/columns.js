@@ -23,6 +23,8 @@
         const list = el('div', 'cols-body'), search = el('label', 'tokens-search'), q = el('input'), options = el('div'), actions = el('div', 'modal-actions cols-actions');
         const byKey = new Map(cols.map(c => [c.key, c])), sizes = { auto: widths.auto, any: Object.keys(widths.state.widths).length > 0 };
         draft = draft.filter(k => byKey.has(k));
+        let changed = false;
+        box.bastionState = { dirty: () => changed, read: () => draft, apply(d) { draft = d.filter(k => byKey.has(k)); changed = true; render(); } };
         const button = (cls, text, click) => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', click); return b; };
         const close = () => box.close();
         x.type = 'button'; x.setAttribute('aria-label', 'Schließen'); x.innerHTML = ico('M6 6l12 12M18 6L6 18'); x.addEventListener('click', close);
@@ -31,7 +33,7 @@
         search.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>'; search.append(q);
         search.hidden = cols.length < 9;
         window.bastionWidths.options(options, sizes);
-        const reset = button('button ghost', null, () => { draft = [...defaults]; render(); });
+        const reset = button('button ghost', null, () => { draft = [...defaults]; changed = true; render(); });
         reset.innerHTML = ico('M3 12a9 9 0 1 0 3-6.7M3 4v5h5') + ' Standard wiederherstellen';
         const save = button('button', 'Übernehmen', async () => {
             save.disabled = true;
@@ -43,7 +45,6 @@
         body.append(head, el('p', 'fine', intro || 'Wähle, welche Spalten die Tabelle zeigt und in welcher Reihenfolge. Die Auswahl gilt für dich auf jedem Rechner.'), search, options, list, actions);
         box.append(body); document.body.append(box);
         box.addEventListener('close', () => box.remove());
-        box.addEventListener('click', e => { if (e.target === box) close(); });
 
         const match = c => { const t = q.value.trim().toLowerCase(); return !t || c.label.toLowerCase().includes(t) || (c.group || '').toLowerCase().includes(t); };
         function line(tag, label, checked, change) {
@@ -60,11 +61,11 @@
             draft.forEach((k, i) => {
                 const c = byKey.get(k);
                 if (!match(c)) return;
-                const l = line('div', c.label, true, () => draft.splice(draft.indexOf(k), 1));
+                const l = line('div', c.label, true, () => { changed = true; draft.splice(draft.indexOf(k), 1); });
                 l.dataset.key = k;
                 if (c.target) l.append(el('span', 'badge cols-target', c.target));
                 const move = (to, d, text) => {
-                    const b = button('icon-button cols-move', null, () => { [draft[i], draft[to]] = [draft[to], draft[i]]; render([k, text]); });
+                    const b = button('icon-button cols-move', null, () => { changed = true; [draft[i], draft[to]] = [draft[to], draft[i]]; render([k, text]); });
                     b.innerHTML = ico(d); b.disabled = to < 0 || to >= draft.length; b.dataset.move = text; b.setAttribute('aria-label', `${c.label} ${text}`);
                     return b;
                 };
@@ -76,7 +77,7 @@
             for (const c of cols) if (!draft.includes(c.key) && match(c)) { const g = c.group || 'Ausgeblendete Spalten'; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(c); }
             list.replaceChildren(el('h3', null, `Sichtbare Spalten (${draft.length + fixed.length}) in dieser Reihenfolge`), seen, ...[...groups].flatMap(([g, items]) => {
                 const l = el('div', 'cols-list');
-                for (const c of items) { const x = line('label', c.label, false, () => draft.push(c.key)); if (c.target) x.append(el('span', 'badge cols-target', c.target)); l.append(x); }
+                for (const c of items) { const x = line('label', c.label, false, () => { changed = true; draft.push(c.key); }); if (c.target) x.append(el('span', 'badge cols-target', c.target)); l.append(x); }
                 return [el('h3', null, g), l];
             }));
             if (note && !q.value.trim()) list.append(el('p', 'muted fine', note));
@@ -87,32 +88,15 @@
             }
         }
         function drag(grip, line, seen) {
-            grip.addEventListener('pointerdown', e => {
-                if (e.button) return;
-                e.preventDefault();
-                try { grip.setPointerCapture(e.pointerId); } catch { }
-                line.classList.add('dragging');
-                let y = e.clientY, frame = 0;
-                const step = () => {
-                    const r = list.getBoundingClientRect();
-                    if (y < r.top + 28) list.scrollTop -= 8; else if (y > r.bottom - 28) list.scrollTop += 8;
-                    const rest = [...seen.children].filter(l => l.dataset.key && l !== line);
-                    const next = rest.find(l => { const b = l.getBoundingClientRect(); return y < b.top + b.height / 2; }) ?? null;
-                    if (line.nextElementSibling !== next) seen.insertBefore(line, next);
-                    frame = requestAnimationFrame(step);
-                };
-                const move = m => { y = m.clientY; };
-                const end = () => {
-                    cancelAnimationFrame(frame);
-                    grip.removeEventListener('pointermove', move);
-                    for (const kind of ['pointerup', 'pointercancel', 'lostpointercapture']) grip.removeEventListener(kind, end);
+            grip.addEventListener('pointerdown', start => window.bastionSortDrag({
+                start, item: line, items: [...seen.children].filter(l => l.dataset.key), scroll: list,
+                done(moved) {
+                    if (!moved) return;
                     draft = [...seen.children].map(l => l.dataset.key).filter(Boolean);
+                    changed = true;
                     render();
-                };
-                frame = requestAnimationFrame(step);
-                grip.addEventListener('pointermove', move);
-                for (const kind of ['pointerup', 'pointercancel', 'lostpointercapture']) grip.addEventListener(kind, end);
-            });
+                },
+            }));
         }
         render();
         box.showModal();

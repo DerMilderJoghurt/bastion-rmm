@@ -15,30 +15,33 @@
         <span class="asg-icon">@Html.Raw(Ico(RuleIcon))</span>
         <div>
             <h1>Zuweisungen</h1>
-            <p class="summary">Regeln wählen Geräte aus. Was dort passiert, legen Check-Pakete, Jobs und Richtlinien fest, die eine Regel verwenden.</p>
+            <p class="summary">Wenn etwas auf ein Gerät zutrifft, dann gilt dort das, was du festlegst. Eine Zuweisung kann mehrere Regeln enthalten, dazu „Sonst“ und Ausnahmen.</p>
         </div>
     </div>
     @if (Model.CanEdit && !packages)
     {
         <div class="head-actions">
-            <button type="button" class="button" data-asg-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Regel</button>
+            <a class="button ghost" href="/settings/assignments">Globale Ausnahmen</a>
+            <button type="button" class="button secondary" data-asg-import>@Html.Raw(Ico("M12 15V4M7 9l5-5 5 5M5 20h14")) Importieren</button>
+            <input type="file" accept=".json,application/json" data-asg-file hidden />
+            <button type="button" class="button" data-asg-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Zuweisung</button>
         </div>
     }
 </div>
 
 <nav class="tabs">
-    <a href="/assignments" class="@(packages ? "" : "active")">@Html.Raw(Ico(RuleIcon)) Regeln</a>
+    <a href="/assignments" class="@(packages ? "" : "active")">@Html.Raw(Ico(RuleIcon)) Zuweisungen</a>
     <a href="/assignments?section=packages" class="@(packages ? "active" : "")">@Html.Raw(Ico(PackageIcon)) Check-Pakete</a>
 </nav>
 
 @if (packages)
 {
-    <p class="section-intro muted">Bündel vorkonfigurierter Checks, die per Regel automatisch auf passende Geräte kommen.</p>
+    <p class="section-intro muted">Bündel vorkonfigurierter Checks, die per Zuweisung automatisch auf passende Geräte kommen.</p>
     <section class="card">
         <div class="table-scroll">
             <table class="devices" data-cols="check-packages">
-                <thead><tr><th>Name</th><th>Checks</th><th>Zuweisungs-Regel</th><th>Aktive Zuweisungen</th><th>Aktiv</th></tr></thead>
-                <tbody><tr><td colspan="5" class="empty-row">Check-Pakete kommen mit den Checks im Agent in einer der nächsten Versionen. Die Regeln dafür kannst du schon anlegen.</td></tr></tbody>
+                <thead><tr><th>Name</th><th>Checks</th><th>Zuweisung</th><th>Geräte</th><th>Aktiv</th></tr></thead>
+                <tbody><tr><td colspan="5" class="empty-row">Check-Pakete kommen mit den Checks im Agent in einer der nächsten Versionen. Danach wählst du sie in einer Zuweisung unter „Dann“ aus.</td></tr></tbody>
             </table>
         </div>
     </section>
@@ -64,6 +67,7 @@ else
                     <span data-asg-selcount></span>
                     <button type="button" class="button small secondary" data-asg-bulk-op="on">Aktivieren</button>
                     <button type="button" class="button small secondary" data-asg-bulk-op="off">Deaktivieren</button>
+                    <button type="button" class="button small secondary" data-asg-bulk-op="export">Exportieren</button>
                     <button type="button" class="button small danger" data-asg-bulk-op="delete">Löschen</button>
                 </div>
             }
@@ -75,35 +79,55 @@ else
                 <thead>
                     <tr>
                         @if (Model.CanEdit) { <th class="sel"><input type="checkbox" data-asg-all aria-label="Alle markieren" /></th> }
-                        <th>Name</th><th>Priorität</th><th>Typ</th><th>Verwendung</th><th>Aktiv</th><th></th>
+                        <th>Name</th><th>Priorität</th><th>Typ</th><th class="num">Geräte</th><th>Dann</th><th>Tags</th><th>Verwendet in</th><th>Aktiv</th><th data-filter="off"></th>
                     </tr>
                 </thead>
                 <tbody>
                 @foreach (var r in Model.Rules)
                 {
                     var type = AssignmentFilter.Types.TryGetValue(r.Type, out var t) ? t.Label : r.Type;
-                    <tr data-id="@r.Id" data-name="@r.Name" data-type="@r.Type" data-href="/assignments/@r.Id">
+                    <tr data-id="@r.Id" data-name="@r.Name" data-type="@r.Type" data-tags="@string.Join('\n', r.Tags)" data-active="@(r.Active ? "1" : "0")" data-href="/assignments/@r.Id">
                         @if (Model.CanEdit) { <td class="sel"><input type="checkbox" data-asg-sel aria-label="Markieren" /></td> }
-                        <td class="host"><a href="/assignments/@r.Id"><span class="asg-row-icon">@Html.Raw(Ico(RuleIcon))</span>@r.Name</a></td>
+                        <td class="host"><a href="/assignments/@r.Id"><span class="asg-row-icon">@Html.Raw(Ico(RuleIcon))</span>@r.Name</a>@if (r.Rules > 1) { <span class="muted fine asg-rulecount">@r.Rules Regeln</span> }@if (r.Pilot) { <span class="badge warn" data-tip="Eine geänderte Fassung läuft auf einzelnen Geräten">Testphase</span> }</td>
                         <td><span class="badge prio">@r.Priority</span></td>
                         <td><span class="badge asg-type-@r.Type">@type</span></td>
+                        <td class="num" data-value="@r.Devices"><button type="button" class="link-button" data-asg-act="devices" data-tip="Betroffene Geräte anzeigen">@r.Devices</button></td>
+                        <td>@if (r.Then.Length == 0) { <span class="muted">—</span> } else { @r.Then }</td>
+                        <td>@if (r.Tags.Count == 0) { <span class="muted">—</span> } @foreach (var tag in r.Tags) { <span class="tag">@tag</span> }</td>
                         <td>@if (r.Uses == 0) { <span class="muted">—</span> } else { <span class="badge info">@r.Uses</span> }</td>
                         <td>@if (r.Active) { <span class="badge ok">Aktiv</span> } else { <span class="badge">Inaktiv</span> }</td>
                         <td class="asg-actions">
                             @if (Model.CanEdit)
                             {
-                                <button type="button" class="icon-button" data-asg-dup data-tip="Duplizieren">@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1"))</button>
-                                <button type="button" class="icon-button danger" data-asg-del data-tip="Löschen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button>
+                                <button type="button" class="icon-button" data-asg-act="copy" data-tip="Duplizieren">@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1"))</button>
+                                <button type="button" class="icon-button danger" data-asg-act="delete" data-tip="Löschen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button>
                             }
                         </td>
                     </tr>
                 }
-                <tr data-asg-empty @(Model.Rules.Count == 0 ? "" : "hidden")><td colspan="7" class="empty-row">@(Model.Rules.Count == 0 ? "Noch keine Regeln angelegt." : "Keine Regel passt zur Suche.")</td></tr>
+                <tr data-asg-empty @(Model.Rules.Count == 0 ? "" : "hidden")><td colspan="10" class="empty-row">@(Model.Rules.Count == 0 ? "Noch keine Zuweisungen angelegt." : "Keine Zuweisung passt zur Suche.")</td></tr>
                 </tbody>
             </table>
         </div>
-        <div class="dev-foot"><span class="muted" data-asg-count>@Model.Rules.Count @(Model.Rules.Count == 1 ? "Regel" : "Regeln")</span></div>
+        <div class="dev-foot"><span class="muted" data-asg-count>@Model.Rules.Count @(Model.Rules.Count == 1 ? "Zuweisung" : "Zuweisungen")</span></div>
     </section>
 }
 
+@if (Model.CanEdit && !packages)
+{
+    <dialog class="modal wide" data-asg-create>
+        <form method="dialog" class="modal-body">
+            <div class="modal-head"><h2>Neue Zuweisung</h2></div>
+            <label class="field">Name <input type="text" name="name" maxlength="200" required autocomplete="off" /></label>
+            <p class="muted asg-create-hint">Womit möchtest du anfangen? Alles lässt sich danach ändern.</p>
+            <div class="bl-choice asg-templates">
+                @foreach (var (t, i) in AssignmentTemplate.List.Select((t, i) => (t, i)))
+                {
+                    <label><input type="radio" name="template" value="@t.Key" data-label="@t.Name" checked="@(i == 0)" /><span><strong>@t.Name</strong><small>@t.Hint</small></span></label>
+                }
+            </div>
+            <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button">Anlegen</button></div>
+        </form>
+    </dialog>
+}
 <script src="~/js/assignments.js" asp-append-version="true"></script>

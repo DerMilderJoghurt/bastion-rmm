@@ -12,6 +12,7 @@
     </div>
     <div class="head-actions">
     @if (Model.CanMaintenance) { <button type="button" class="button secondary" data-open-dialog="site-maint">Wartungsmodus</button> }
+    @if (Model.CanEdit) { <button type="button" class="button secondary" data-schedule-zone="site" data-target="@Model.Id">Zeitzone für Zeitpläne</button> }
     @if (Model.RemoteDialog is not null) { <button type="button" class="button secondary" data-open-dialog="remote-dialog">Fernwartung</button> }
     @if (Model.InterfaceDialog is not null) { <button type="button" class="button secondary" data-open-dialog="interface-dialog">Agent-Oberfläche</button> }
     @if (Model.CanSeeToken)
@@ -32,7 +33,7 @@
 @if (Model.CanMaintenance)
 {
     <partial name="_MaintenanceDialog" model='new Bastion.Server.Pages.Shared.MaintenanceDialog("site-maint", $"/sites/{Model.Id}?handler=Maintenance",
-        $"Gilt für alle Geräte am Standort {Model.CurrentName}, auch für später hinzugefügte.", Model.MaintenanceNote, Model.OwnMaintenance)' />
+        $"Gilt für alle Geräte am Standort {Model.CurrentName}, auch für später hinzugefügte.", Model.MaintenanceNote, Model.OwnMaintenance, Model.Zone)' />
 }
 
 <div class="split">
@@ -49,6 +50,14 @@
             {
                 <div data-simple-table><partial name="~/Pages/Customers/_CustomerDevices.cshtml" model="Model.Devices" /></div>
             }
+        </section>
+        }
+
+        @if (Model.CanAssignments)
+        {
+        <section class="card top-gap">
+            <div class="card-head"><h2>Zuweisungen</h2></div>
+            <partial name="_AssignmentsPanel" model='("customer", Model.CurrentCustomerId, (Guid?)Model.Id)' />
         </section>
         }
 
@@ -79,6 +88,7 @@
         }
     </div>
 
+    <div>
     <section class="panel">
         <h2>Standort bearbeiten</h2>
         <form method="post" asp-page-handler="Save" class="form" data-draft="standort">
@@ -104,12 +114,16 @@
         </form>
         }
     </section>
+    <section class="panel top-gap">
+        <h2>Tags</h2>
+        <partial name="_TagBox" model="Model.Tags!" />
+    </section>
+    </div>
 </div>
 
 <partial name="_CopyScript" />
+<script src="~/js/tagbox.js" asp-append-version="true"></script>
 <script src="~/js/customer.js" asp-append-version="true"></script>
-<partial name="_RustDeskOpen" />
-<script src="~/js/rustdesk.js" asp-append-version="true"></script>
-<script src="~/js/device-menu.js" asp-append-version="true"></script>
+<script src="~/js/scoped.js" asp-append-version="true"></script>
 
 @if (Model.Fields is { } cf) { <div class="top-gap"><partial name="_CustomFields" model="cf" /></div> }

@@ -3,6 +3,59 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.70.2] - 2026-12-24
+
+Agent version: 0.76.0, Bastion Connect: 1.13.0. Bastion extends the database on first start. Much of this needs agent 0.76.0. Assignments, custom fields and settings keep working as before after the update. Bastion downloads the vulnerability data from NVD and Microsoft again once, which takes a while.
+
+### Added
+- **Assignments with if, then and else**:
+  - An assignment can hold several rules, each with its own conditions and its own "Dann": agent updates, agent interface and remote access. "Sonst" applies to devices that no rule matches. AND and OR can be mixed; AND binds tighter and is framed.
+  - Exceptions for devices, customers, sites, tags and other assignments, with a note. They take precedence over all rules. Under settings → "Zuweisungen" they apply to every assignment.
+  - New conditions: device, customer, site and time window. Rules can be switched off or limited in time.
+  - "Gerät prüfen" shows what applies to a device and why. A preview lists the changes before saving. Bastion warns about contradictions and marks rules that never apply.
+  - Changes can be tested on single devices first and rolled out step by step. The history restores earlier versions. There are also templates, export and import.
+  - Assignments have tags. The list shows how many devices are affected, and a click names them.
+  - Devices, customers and sites show their assignments. You can also exempt them from there.
+- **Custom fields**:
+  - Switches define where a field appears: customer, site, servers, clients, Mac, Linux, network devices. Each level has its own value. With "Vererben" a value also applies below, and you choose who inherits it.
+  - "Nur bei" limits a field to certain customers, sites, devices, tags or assignments.
+  - New types, for example coloured choices, multiple choice, multi-line text and link. Also required fields, a history per value, sorting by dragging, CSV import and one value for several devices at once.
+  - A script can fill a field on the device. It runs with the inventory, and "Testen" shows the result first.
+- **Inherited tags**: a switch per tag on customers and sites. The device then shows the tag with "vererbt von …". Sites now have their own tags, and assignments can pass theirs on to all affected devices.
+- **Users / groups on the device**: the tab now also shows all local groups with their members. The inventory lists them for all devices.
+- **Links** to web pages on devices, network devices and customers.
+- **Device name**: the name in Bastion can be changed and reset to "Automatisch". The computer name stays as it is.
+- **Device categories** for network devices: create your own, with icon and colour (settings → "Netzwerk"). The ports for the network scan have their own tab there.
+- **Time zone for schedules** per customer, site and device. "02:00" then means 2 a.m. at the customer.
+- **Availability**: can be switched off for workstations, globally and per customer, site and device. The displayed period can be set.
+- **Excluded services**: a list with wildcards (settings → "Überwachung"). It only takes effect once service monitoring arrives.
+- **Several devices at once**: restart, send a message, take inventory, scan for vulnerabilities and set custom fields.
+- **Context menus** for recently used devices and assignments. Recently used devices can be pinned.
+- **Agent icon**: a right-click lists the sections and opens them directly. On Windows 11 (22H2 or later) and Server 2025, Bastion can keep the icon next to the clock (default: off).
+- **RustDesk credentials** in the "…" menu: ID and password, hidden and ready to copy.
+- **Speed test** can be cancelled.
+
+### Changed
+- **"Infrastruktur" is now called "Inventar"**. Old addresses still work.
+- **Vulnerabilities**: if a vulnerability depends on another program or on hardware, Bastion checks for it. If it is missing, the vulnerability does not count. If that is unclear, it is marked "Bedingt" with the reason and counted separately. Devices without vulnerabilities are left out of the device list.
+- **BitLocker** is in the menu of all Windows devices, including Windows Home. If it does not work, Bastion gives the reason.
+- **Closing windows** with a click next to them. Unfinished input is kept as a draft, passwords are not.
+- **Roles & features** as a tree: parents on top, children indented.
+- **Drag and drop** shows everywhere what you are moving and where it will go.
+- **Availability timeline**: larger buttons, highlighted on hover. At the zoom limit the mouse wheel no longer scrolls the page.
+- **Agent window** always opens with "Ihr Gerät".
+- **Chat**: conversations can also be marked as done in the small chat window.
+- **Serial number** exactly as the BIOS reports it, also for self-built PCs.
+- **Speed test window** is wider, the history fits without scrolling.
+
+### Fixed
+- The badge "Antwort im Chat" in "Nachrichten an Benutzer" was too large.
+- Coloured badges such as "Hauptsitz" had no border.
+
+### Known limits
+- Bastion does not evaluate requirements of vulnerabilities in Microsoft 365 Apps.
+- "Always next to the clock" and BitLocker on Windows Home have not been checked on real devices yet.
+
 ## [0.70.1] - 2026-12-24
 
 Agent version: 0.75.0, Bastion Connect: 1.12.0. Bastion extends the database on first start. Much of this needs agent 0.75.0. Rules for local groups are switched off after the update.

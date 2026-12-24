@@ -8,7 +8,6 @@
 }
 @if (rd is { ShowButton: true })
 {
-<partial name="_RustDeskOpen" />
 }
 @if (rd is not null && Model.CanRustDeskManage)
 {
@@ -66,4 +65,4 @@
     </form>
 </dialog>
 }
-@if (rd is not null) { <script src="~/js/rustdesk.js" asp-append-version="true"></script> }
+

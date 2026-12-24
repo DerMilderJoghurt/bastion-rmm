@@ -113,7 +113,7 @@ Klappt keine direkte Verbindung, läuft das Bild über den eigenen Server und be
 - **Deinstallieren** geht an derselben Stelle wie das Installieren, nach einer Rückfrage auch bei einem RustDesk, das nicht von Bastion ist.
 - **Updates**: Der Server sucht alle 6 Stunden auf `api.github.com` nach neuen stabilen Versionen und verteilt sie 3 Tage nach Erscheinen. Wartezeit, Abschalten, „Jetzt suchen“ und „Jetzt verteilen“ stehen unter Einstellungen → „RustDesk“. Ein Update wartet, solange jemand verbunden ist, und braucht am Gerät Agent 0.60.0. Betroffen ist nur, was Bastion installiert hat.
 - **Offline**: Der Knopf „RustDesk“ bleibt aktiv, auch wenn der Agent nicht verbunden ist. So kommst du auf ein Gerät, dessen Agent nicht läuft.
-- **Alle IDs und Passwörter** stehen unter Infrastruktur → „RustDesk“. Jedes Anzeigen und Kopieren eines Passworts kommt in den Activity Feed. Von einem vorhandenen RustDesk kennt Bastion nur das Passwort, das jemand eingetragen hat.
+- **Alle IDs und Passwörter** stehen unter Inventar → „RustDesk“. Jedes Anzeigen und Kopieren eines Passworts kommt in den Activity Feed. Von einem vorhandenen RustDesk kennt Bastion nur das Passwort, das jemand eingetragen hat.
 - **Abschalten** global oder beim Kunden oder das Entfernen des Agents deinstalliert RustDesk nur, wenn Bastion es installiert hat. Nach dem Wiedereinschalten kommt es nicht von allein zurück. Bei einem übernommenen kommen die alten Einstellungen zurück und das Passwort von Bastion wird ungültig. Das alte Passwort lässt sich nicht wiederherstellen.
 - **Rechte**: `rustdesk.connect` zum Verbinden, `rustdesk.manage` für die Einstellung am Gerät, `rustdesk.passwords` für die Übersicht der Passwörter. Jede geöffnete Verbindung steht im Activity Feed. Wer sich unbeaufsichtigt verbinden darf, bekommt dabei das Passwort des Geräts und könnte es sich merken. Nach einem Personalwechsel deshalb „Neues Passwort erzeugen“.
 - **Mac**: Bildschirmaufnahme und Bedienungshilfen muss jemand am Mac einmal selbst für RustDesk erlauben, das gibt macOS so vor.
@@ -192,7 +192,7 @@ Das Menü „VPN“ verbindet den PC des Technikers mit einem Gerät (SSH, RDP, 
 
 ### Netzwerkscan
 
-„Netzwerkscan“ im Menü „Werkzeuge“ sucht vom Gerät aus nach anderen Geräten in dessen Netz (`src/Bastion.Agent/Discovery`). Der Agent pingt die Adressen an, liest die ARP-Tabelle, fragt Namen per DNS und NetBIOS ab und prüft die TCP-Ports aus Einstellungen, Allgemein. Durchsucht werden Netze bis /22 oder eigene IP-Bereiche mit zusammen höchstens 2048 Adressen. Den Hersteller bestimmt der Server aus der MAC-Adresse (`src/Bastion.Server/Discovery`). Gespeichert wird je Gerät der letzte Scan. Er startet nie von allein und braucht das Recht „VPN ins Agent-Netzwerk und Netzwerkscan“.
+„Netzwerkscan“ im Menü „Werkzeuge“ sucht vom Gerät aus nach anderen Geräten in dessen Netz (`src/Bastion.Agent/Discovery`). Der Agent pingt die Adressen an, liest die ARP-Tabelle, fragt Namen per DNS und NetBIOS ab und prüft die TCP-Ports aus Einstellungen, Netzwerk. Durchsucht werden Netze bis /22 oder eigene IP-Bereiche mit zusammen höchstens 2048 Adressen. Den Hersteller bestimmt der Server aus der MAC-Adresse (`src/Bastion.Server/Discovery`). Gespeichert wird je Gerät der letzte Scan. Er startet nie von allein und braucht das Recht „VPN ins Agent-Netzwerk und Netzwerkscan“.
 
 ### Netzwerkgeräte
 
@@ -212,9 +212,9 @@ Das „…“-Menü bündelt Aktionen für ein Gerät: Inventar anfordern, neu s
 
 Ab Agent 0.75.0 zeigt Bastion Connect (`message.go`) die Nachricht in der Sitzung jedes gewählten Benutzers, auch auf Terminalservern. Der Agent hebt sie auf der Festplatte auf, bis jeder Empfänger fertig ist und der Server es weiß (`Interface/NoticeBoard.cs`). Die Zeit bis zum Schließen läuft erst ab dem Anzeigen. Eine Antwort wird eine Unterhaltung im Chat. Fehlt Bastion Connect am Gerät, zeigt das Betriebssystem die Nachricht, eine Bestätigung gibt es dann nicht.
 
-### Infrastruktur
+### Inventar
 
-Die Seite „Infrastruktur“ zeigt das gespeicherte Inventar über alle Kunden. Programme, Dienste und Rollen gruppiert und blättert die Datenbank (`Infrastructure/InfraGroups.cs`), Hardware, BitLocker und Netzwerk haben eine Zeile je Gerät (`Infrastructure/InfraDevices.cs`). Ein neuer Bereich ist ein Eintrag in `Infrastructure/InfraSection.cs`.
+Die Seite „Inventar“ zeigt das gespeicherte Inventar über alle Kunden. Programme, Dienste und Rollen gruppiert und blättert die Datenbank (`Infrastructure/InfraGroups.cs`), Hardware, BitLocker und Netzwerk haben eine Zeile je Gerät (`Infrastructure/InfraDevices.cs`). Ein neuer Bereich ist ein Eintrag in `Infrastructure/InfraSection.cs`.
 
 Spalten, ihre Reihenfolge und Breite speichert Bastion je Benutzer (`Recent/ColumnLayout.cs`, `wwwroot/js/colwidth.js`). In allen übrigen Tabellen erledigt das `wwwroot/js/columns.js`: Eine Tabelle bekommt dafür nur einen Namen (`data-cols="name"`), gespeichert wird in `Recent/TableLayouts.cs`. Ein Test prüft, dass jede Tabelle einen Namen hat oder mit `data-cols="off"` ausdrücklich ausgenommen ist.
 
@@ -266,7 +266,7 @@ Der Agent liest die Wiederherstellungsschlüssel per WMI und schickt sie mit dem
 
 Zum Steuern (Recht `bitlocker.manage`) schickt der Server die Aufträge `bl.status` und `bl.action`. Beim Verschlüsseln legt der Agent zuerst nur den Wiederherstellungsschlüssel an. Der Server speichert ihn, liest ihn über eine eigene Verbindung zurück und startet erst dann mit dessen Kennung die Verschlüsselung; ohne passende Kennung lehnt der Agent ab. Die Regeln stehen im Agent in `Actions/BitLockerControl.cs` und kennen Windows nur über `IBitLockerVolume`, die WMI-Aufrufe liegen in `Platform/BitLockerVolume.cs`. So lassen sie sich ohne Windows testen.
 
-Ändert sich ein Schlüssel, bleibt der alte unter „Frühere Schlüssel“ stehen. Entfernst du ein Gerät, wandern seine Schlüssel ins Archiv (Infrastruktur → „BitLocker“ → „Archiv entfernter Geräte“, `Data/BitLockerArchiveEntity.cs`) und bleiben dort, bis sie jemand mit dem Recht `bitlocker.manage` löscht. Das Archivieren erledigt ein Trigger in der Datenbank, damit es auf keinem Weg vergessen wird. Im Menü „…“ steht BitLocker nur, wo es möglich ist oder Schlüssel gespeichert sind.
+Ändert sich ein Schlüssel, bleibt der alte unter „Frühere Schlüssel“ stehen. Entfernst du ein Gerät, wandern seine Schlüssel ins Archiv (Inventar → „BitLocker“ → „Archiv entfernter Geräte“, `Data/BitLockerArchiveEntity.cs`) und bleiben dort, bis sie jemand mit dem Recht `bitlocker.manage` löscht. Das Archivieren erledigt ein Trigger in der Datenbank, damit es auf keinem Weg vergessen wird. Im Menü „…“ steht BitLocker nur, wo es möglich ist oder Schlüssel gespeichert sind.
 
 ### Agent-Versionen
 
