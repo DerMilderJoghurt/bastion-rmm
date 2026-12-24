@@ -3,6 +3,46 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.70.4] - 2026-12-24
+
+Agent-Version: 0.78.0, Bastion Connect: 1.15.0. Beim ersten Start erweitert Bastion die Datenbank. Vormerken, mehr Inventar, Sitzungen, Flatpak und Snap, Tool-Updates und SNMP-Werte brauchen Agent 0.78.0. Für die Weltkarte braucht der Server ausgehend HTTPS zu `download.db-ip.com` und `download.geonames.org`.
+
+### Neu
+- **Vormerken bei Offline-Geräten**: Was du an einem ausgeschalteten Gerät änderst, merkt sich Bastion und führt es beim nächsten Verbinden aus.
+  - Das gilt für Benutzer und Gruppen, Dienste, Autostart, Aufgaben, Firewall-Regeln, Software, Updates, Name, Zeitzone, Neustart und Nachrichten.
+  - Am Gerät steht, was wartet und wer es beauftragt hat. Bis zur Ausführung lässt es sich zurücknehmen.
+  - Aufträge verfallen nach 30 Tagen, ein Neustart nach 24 Stunden (Einstellungen → „Allgemein“).
+- **Mehr Inventar**: Neuer Reiter „System“ mit Sicherheit (TPM, Secure Boot, Aktivierung), Netzwerk, offenen Ports, Freigaben, Druckern, Treibern, Zertifikaten sowie Fehlern und Warnungen. Dazu Einzelheiten zu VMs und Containern.
+  - Alles bleibt gespeichert und ist auch offline zu sehen. „Live abfragen“ holt den Stand von jetzt.
+  - Die Inventarisierung läuft zusätzlich nach dem Start, beim Herunterfahren und nach einer unterbrochenen Verbindung.
+  - Der Agent schickt nur noch, was sich geändert hat. Wann alles neu übertragen wird, steht unter Einstellungen → „Überwachung“: von stündlich bis alle 30 Tage, auf Wunsch zu einer festen Uhrzeit.
+- **Weltkarte**: zeigt, wo deine Geräte stehen. Der Ort kommt von Hand, aus der Adresse des Standorts oder ungefähr aus der öffentlichen IP. Bastion sucht ihn auf dem eigenen Server, keine IP geht an einen fremden Dienst. Straßen von OpenStreetMap lassen sich zuschalten (Standard: aus).
+- **Topologie**: zeichnet vom Internet über Router und Netze bis zum Gerät, was Agents, Netzwerkgeräte und der Netzwerkscan melden. Mit Filtern, Vollbild und verschiebbaren Kästen.
+- **Wer ist angemeldet?** Die Geräteliste zeigt in „Benutzer“ und „Sitzung“, ob jemand aktiv ist, gesperrt hat, getrennt oder abgemeldet ist, und seit wann. Dasselbe steht oben am Gerät und unter „Benutzer / Gruppen“.
+- **Suche**: findet mehrere Wörter in beliebiger Reihenfolge, auch unvollständig, zum Beispiel „muster dc01“. Dazu Tags, eigene Felder, Notizen, Zuweisungen und Gerätekategorien. Kennwort-Felder durchsucht sie nie.
+- **Flatpak und Snap**: suchen, installieren, aktualisieren und entfernen, auch Flatpaks einzelner Benutzer. Aus der Softwareliste lassen sich unter Linux auch APT- und RPM-Pakete entfernen.
+- **SNMP-MIBs** (Einstellungen → „SNMP-MIBs“): MIB-Dateien der Hersteller hochladen, einzeln, mehrere oder als ZIP. Fehlt ein Modul, nennt Bastion es.
+  - An Netzwerkgeräten liest „Alle Werte lesen“ alles aus, was das Gerät per SNMP meldet. Es steht als Baum oder Liste da, mit Namen, Suche und CSV-Export.
+- **Tools im Hintergrundmodus aktualisieren**: automatisch nach 30 Tagen oder in einem anderen Abstand (Einstellungen → „Fernwartung“) und sofort mit „Tools aktualisieren“. Klappt es nicht, bleibt die vorhandene Fassung.
+- **Schwachstellen-Scan zur festen Uhrzeit**: statt eines Zeitfensters, auf Wunsch wird ein verpasster Scan nachgeholt.
+- **Sensoren** (Einstellungen → „Sensoren“): Seite für die spätere Überwachung, der Katalog ist noch leer.
+
+### Geändert
+- **Mehrere Einträge auf einmal löschen** geht jetzt in fast allen Listen.
+- **Nicht gespeicherte Änderungen**: Alle Formulare merken sich angefangene Eingaben und bieten sie beim nächsten Öffnen wieder an. Kennwörter, Tokens und Schlüssel bleiben dabei außen vor.
+- An Netzwerkgeräten stehen „Bearbeiten“, „Fernwartung einstellen“ und „Entfernen“ im Menü „…“.
+
+### Behoben
+- Angefangene Eingaben in Fenstern enthielten auch den Schlüssel von RustDesk. Geheime Felder merkt sich der Browser nicht mehr.
+- In einigen Meldungen standen große Zahlen in englischer Schreibweise.
+
+### Bekannte Grenzen
+- Nicht vormerken lassen sich Herunterfahren, Fernwartung, Taskmanager, Dateien, Aufräumen, das Ein- und Ausschalten der ganzen Firewall, die Suche nach Updates und die Steuerung von VMs und Containern. Software lässt sich nur mit genauer Paketkennung vormerken.
+- Aus der öffentlichen IP ergibt sich oft nur die nächste größere Stadt.
+- Die Topologie kennt keine Anschlüsse an Switches. Netze ohne gemeldete Maske nimmt sie als /24 an und zeichnet sie gestrichelt.
+- Der Mac liefert statt des Systemprotokolls nur Absturzberichte.
+- Noch nicht auf echten Geräten geprüft: alles Neue unter Windows und macOS, dazu Snap mit dem echten Store. Unter Linux ist es geprüft.
+
 ## [0.70.3] - 2026-12-24
 
 Agent-Version: 0.77.0, Bastion Connect: 1.14.0. Beim ersten Start erweitert Bastion die Datenbank. Verknüpfungen, Branding am Gerät, die Ordnerauswahl und „Server nach der Sitzung sperren“ brauchen Agent 0.77.0. Regeln für die Fernwartung und das automatische Abmelden ändern nach dem Update nichts, bis du sie einstellst.

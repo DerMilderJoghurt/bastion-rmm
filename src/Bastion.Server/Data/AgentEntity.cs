@@ -57,6 +57,8 @@ public sealed class AgentEntity : Customers.IMaintainable
     /// <summary>Zuletzt an der Konsole angemeldeter Benutzer (bleibt stehen, wenn sich niemand mehr anmeldet).</summary>
     public string? LastUser { get; set; }
     public DateTimeOffset? LastUserSeenUtc { get; set; }
+    /// <summary>Wer gerade angemeldet, gesperrt oder getrennt ist (DeviceSessionsDto, Agent ab 0.78.0). Gilt nur, solange das Gerät verbunden ist.</summary>
+    public string? SessionsJson { get; set; }
     public DateTimeOffset? BootTimeUtc { get; set; }
     public string? OsBuild { get; set; }
     public string? OsDisplayVersion { get; set; }
@@ -114,6 +116,11 @@ public sealed class AgentEntity : Customers.IMaintainable
     /// <summary>Hardware-Reiter als JSON (HardwareDto; ab 0.21.0).</summary>
     public string? HardwareJson { get; set; }
     public DateTimeOffset? HardwareUtc { get; set; }
+
+    /// <summary>Prüfsummen der gespeicherten Bereiche des Inventars (JSON; ab 0.70.4), siehe <see cref="Bastion.Server.Agents.InventorySync"/>.</summary>
+    public string? InventorySumsJson { get; set; }
+    /// <summary>Letzter voller Abgleich, bei dem alle Bereiche kamen.</summary>
+    public DateTimeOffset? FullInventoryUtc { get; set; }
 
     /// <summary>Eigene Regel für das Agent-Fenster als JSON (InterfaceRule; ab 0.64.0), null = erbt.</summary>
     public string? AgentInterfaceJson { get; set; }

@@ -74,7 +74,8 @@
     filter.addEventListener('input', () => { swFoot?.reset(); render(); });
 
     // ---- Software ----
-    const SourceText = { msi: 'MSI', msi32: 'MSI (32 Bit)', exe: 'Setup', exe32: 'Setup (32 Bit)', dpkg: 'dpkg', rpm: 'rpm', app: 'App', brew: 'Homebrew', cask: 'Homebrew (App)', agent: 'Bastion' };
+    const Badges = { dpkg: 'outline', rpm: 'outline', flatpak: 'brand', snap: 'brand' };
+    const SourceText = { msi: 'MSI', msi32: 'MSI (32 Bit)', exe: 'Setup', exe32: 'Setup (32 Bit)', dpkg: 'APT', rpm: 'RPM', flatpak: 'Flatpak', snap: 'Snap', app: 'App', brew: 'Homebrew', cask: 'Homebrew (App)', agent: 'Bastion' };
     // Abgleich mit der Paketverwaltung (nur wenn das Gerät online ist; ab 0.22.0, Linux/macOS und „Aktualisieren“ ab 0.23.0).
     const appsWanted = root.dataset.apps === '1', windows = root.dataset.os === 'windows', canInstall = root.dataset.canInstall === '1';
     const MgrName = { winget: 'Winget', ...Object.fromEntries((window.bastionSources || []).map(s => [s.id, s.name])), apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', brew: 'Homebrew', cask: 'Homebrew', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', office: 'Office' };
@@ -83,7 +84,7 @@
     const swFoot = kind === 'software' ? window.bastionPaging.footerAfter(root.querySelector('.table-scroll'), 'software', () => render()) : null;
     const norm = v => (v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     function appMatch(s) {
-        if (!apps || s.scope === 'user') return null;
+        if (!apps || s.scope === 'user' && s.source !== 'flatpak') return null;
         const n = norm(s.name);
         // Linux/macOS: Software-Liste und Updates kommen aus derselben Paketdatenbank, der Name passt genau. Apps auf dem Mac tragen die Kennung aus Homebrew.
         if (!windows) return apps.find(a => s.id === `${a.source}|${a.id}`) || (s.source === 'app' ? apps.find(a => a.source === 'mau' && a.name === s.name) : ['cask', 'agent'].includes(s.source) ? null : apps.find(a => a.id === s.name || a.name === s.name)) || null;
@@ -118,7 +119,7 @@
     document.addEventListener('bastion:apps', e => { if (appsWanted && kind === 'software' && e.detail?.apps) { takeApps(e.detail); render(); } });
     function softwareMatches() {
         const q = filter.value.trim().toLowerCase(), scope = $('[data-inv-scope]').value;
-        return items.filter(s => (!q || [s.name, s.publisher, s.version, s.user].some(v => (v || '').toLowerCase().includes(q))) && (!scope || s.scope === scope));
+        return items.filter(s => (!q || [s.name, s.publisher, s.version, s.user, s.detail].some(v => (v || '').toLowerCase().includes(q))) && (!scope || s.scope === scope));
     }
     const swFilter = swFoot && window.bastionFilter.attach(rows.closest('table'), { items: softwareMatches, row: softwareRow, change: () => { swFoot.reset(); render(); } });
     function renderSoftware() {
@@ -133,13 +134,15 @@
         const tr = el('tr');
         const name = el('td');
         name.append(el('span', 'sw-name', s.name));
+        if (s.detail) { const d = el('span', 'muted fine sw-path sw-detail', s.detail); d.dataset.tip = s.detail; name.append(d); };
         if (s.location) name.append(el('span', 'muted fine sw-path', s.location));
         const area = el('td');
-        area.append(s.scope === 'user' ? el('span', 'badge info', s.user ? `Benutzer ${s.user}` : 'Benutzer') : el('span', 'badge', 'Maschine'));
+        area.append(s.scope === 'user' ? el('span', 'badge warn', s.user ? `Nur ${s.user}` : 'Nur ein Benutzer') : 'Alle Benutzer');
         const act = el('td', 'live-actions');
-        if (can.uninstall && s.canUninstall && !stand.offline) act.append(iconButton('Deinstallieren', Icons.uninstall, () => uninstall(s), 'danger'));
+        if (can.uninstall && s.canUninstall) act.append(iconButton('Deinstallieren', Icons.uninstall, () => uninstall(s), 'danger'));
         const m = appsWanted ? appMatch(s) : null;
         const src = td(SourceText[s.source] || s.source, 'muted fine');
+        if (Badges[s.source] !== undefined) src.replaceChildren(el('span', 'badge ' + Badges[s.source], SourceText[s.source].toUpperCase()));
         // Über eine Paketverwaltung erkannt: Badge statt Installationsart.
         if (m && windows) { src.replaceChildren(el('span', 'badge brand', (MgrName[m.source] || m.source).toUpperCase())); src.title = `${MgrName[m.source] || m.source}: ${m.id} · ${SourceText[s.source] || s.source || ''}`; }
         tr.append(name, td(s.version, 'muted'), td(s.publisher), area, td(fmtDate(s.installed), 'muted'), td(s.sizeBytes ? fmtBytes(s.sizeBytes) : '—', 'num'), src);
@@ -185,7 +188,7 @@
         }
         else if (c.newer) { box.append(el('span', 'badge upd', `↑ ${c.version}`)); box.title = `${source}: ${c.package}`; }
         else { box.append(el('span', 'muted fine', 'Aktuell')); box.title = `Verglichen mit ${c.package} ${c.version} aus ${source}`; }
-        if (canInstall && !stand.offline) {
+        if (canInstall) {
             const b = el('button', 'button small secondary', `In ${source} übernehmen`); b.type = 'button'; b.disabled = searching || !!adopting;
             b.addEventListener('click', () => adopt(c, b));
             box.append(b);
@@ -204,7 +207,15 @@
     async function uninstall(s) {
         if (!await bastionConfirm(`„${s.name}“ still deinstallieren? Das Gerät meldet sich erst, wenn die Deinstallation fertig ist (bis zu 10 Minuten).`)) return;
         setState(`${s.name}: wird deinstalliert …`, 'maint');
-        const r = await post('Uninstall', { app: s.id, name: s.name });
+        let r = await post('Uninstall', { app: s.id, name: s.name });
+        if (!r.ok && r.data) {
+            // Weitere Pakete hängen daran (Linux). Entfernt wird erst, wenn auch die bestätigt sind.
+            const others = r.data.split(',');
+            setState('', '');
+            if (!await bastionConfirm(`Ohne „${s.name}“ funktionieren diese Pakete nicht mehr und werden mit entfernt (${others.length}):`, { title: 'Weitere Pakete entfernen?', items: others, ok: 'Alle entfernen', danger: true })) { await load(true); return; }
+            setState(`${s.name}: wird deinstalliert …`, 'maint');
+            r = await post('Uninstall', { app: s.id, name: s.name, with: r.data });
+        }
         toast(r.message, r.ok);
         await load(true);
     }
@@ -411,7 +422,8 @@
                 return tr;
             }) : [emptyRow(5, 'Keine Festplatten')]));
             renderCheckpoints(x.checkpoints);
-            dialog.querySelector('[data-vm-loading]').hidden = true;
+            const note = dialog.querySelector('[data-vm-loading]');
+            note.hidden = !r.at; if (r.at) note.textContent = `Gerät offline, Stand der Inventarisierung ${fmtTime(r.at)}`;
             dialog.querySelector('[data-vm-overview]').hidden = false;
         } catch (e) { dialog.querySelector('[data-vm-loading]').textContent = e.message; }
     }
@@ -425,6 +437,7 @@
             if (can.checkpoints) {
                 act.append(iconButton('Auf diesen Prüfpunkt zurücksetzen', Icons.restore, () => checkpointOp(c, 'restore')),
                     iconButton('Prüfpunkt löschen', Icons.trash, () => checkpointOp(c, 'deletecheckpoint'), 'danger'));
+                act.querySelectorAll('button').forEach(b => { b.disabled = stand.offline; });
             }
             tr.append(td(c.name), td(fmtTime(c.created), 'muted'), td(c.parent, 'muted'), act);
             return tr;

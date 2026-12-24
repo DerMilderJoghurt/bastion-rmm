@@ -12,13 +12,14 @@
     <h2 class="block-title ui-customers-title">Versionen</h2>
     <div class="table-scroll">
         <table class="devices live-table av-versions" data-cols="agent-versions">
-            <thead><tr><th>Version</th><th>Status</th><th>Herkunft</th><th>Installiert</th><th aria-label="Aktionen"></th></tr></thead>
+            <thead><tr><th class="sel"></th><th>Version</th><th>Status</th><th>Herkunft</th><th>Installiert</th><th aria-label="Aktionen"></th></tr></thead>
             <tbody>
             @foreach (var v in Model.Versions)
             {
                 var r = v.Release;
                 
                 <tr data-version="@r.Version" data-id="@r.Id" data-tests="@string.Join(' ', r.TestAgents)">
+                    <td class="sel"></td>
                     <td class="host"><strong class="mono">@r.Version</strong>
                         @if (r.Notes is not null) { <span class="inf-below av-notes">@r.Notes</span> }</td>
                     <td><span class="badge @v.Style">@v.State</span>
@@ -36,7 +37,7 @@
                                 <input type="hidden" name="id" value="@r.Id" /><button type="submit" class="button small @(v.Tested > 0 ? "" : "secondary")">@(Model.Ordered ? "Freigeben" : "Für alle freigeben")</button></form>
                             @if (r.Stored)
                             {
-                                <form method="post" asp-page="/Settings/AgentVersion" asp-page-handler="Delete" data-confirm-title="Agent @r.Version löschen?" data-confirm-ok="Löschen" data-confirm-danger data-confirm="Das Paket wird vom Server gelöscht. Geräte, die diese Version schon haben, behalten sie.">
+                                <form method="post" asp-page="/Settings/AgentVersion" asp-page-handler="Delete" data-bulk-name="Agent @r.Version" data-confirm-title="Agent @r.Version löschen?" data-confirm-ok="Löschen" data-confirm-danger data-confirm="Das Paket wird vom Server gelöscht. Geräte, die diese Version schon haben, behalten sie.">
                                     <input type="hidden" name="id" value="@r.Id" /><button type="submit" class="button danger-outline small">Löschen</button></form>
                             }
                         }

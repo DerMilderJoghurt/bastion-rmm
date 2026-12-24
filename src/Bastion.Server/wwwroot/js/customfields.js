@@ -23,6 +23,15 @@
         const editing = new Map();
         const token = () => document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
         const grouped = rows.some(r => r.category);
+        // Angefangene Werte als Entwurf (ab 0.70.4), Kennwörter nie.
+        const open = () => [...editing].filter(([, e]) => !e.secret), typed = () => Object.fromEntries(open().map(([id, e]) => [id, e.get()]));
+        const draft = canEdit && window.bastionDraft?.({
+            key: `${location.pathname}#felder`, base: Object.fromEntries(rows.filter(r => r.type !== 'password').map(r => [r.id, r.own?.value ?? null])), before: table.closest('.table-scroll') || table,
+            isDirty: () => open().some(([, e]) => e.get() !== e.before), read: typed,
+            apply(d) { for (const r of rows) if (r.canSet && r.type !== 'password' && r.id in d) start(r, d[r.id]); },
+        });
+        body.addEventListener('input', () => draft?.changed());
+        body.addEventListener('change', () => draft?.changed());
         const list = window.bastionFilter.attach(table, { items: () => rows, row: r => row(r), change: () => draw() });
 
         async function call(handler, data) {
@@ -77,7 +86,7 @@
             name.dataset.filter = r.name; if (r.required) name.title = 'Pflichtfeld';
             if (r.type === 'list') cell.dataset.filter = (r.own ?? r.inherited ?? r.standard)?.value ?? ''; else if (edit) cell.dataset.filter = (r.own ?? r.inherited ?? r.standard)?.text ?? '';
             const actions = el('td', 'live-actions cf-actions');
-            if (edit) actions.append(iconButton(Icons.ok, 'Speichern (Enter)', () => save(r, edit.get()), 'cf-save'), iconButton(Icons.cancel, 'Abbrechen (Esc)', () => { editing.delete(r.id); draw(); }));
+            if (edit) actions.append(iconButton(Icons.ok, 'Speichern (Enter)', () => save(r, edit.get()), 'cf-save'), iconButton(Icons.cancel, 'Abbrechen (Esc)', () => stop(r)));
             else {
                 if (r.canSet) actions.append(iconButton(Icons.history, 'Verlauf', () => history(r)));
                 if (canEdit && r.canSet) actions.append(iconButton(Icons.edit, r.own || !r.inherited ? 'Bearbeiten' : 'Hier einen eigenen Wert festlegen', () => start(r)));
@@ -98,8 +107,11 @@
             if (!shown.length) { const td = el('td', 'empty-row', 'Nichts passt zum Filter.'); td.colSpan = 6; out.push(el('tr', null, td)); }
             body.replaceChildren(...out);
         }
-        function start(r) {
-            const input = window.bastionField.input(r, r.own?.value ?? (r.type === 'password' ? '' : (r.inherited ?? r.standard)?.value ?? ''), { users, placeholder: r.type === 'password' && r.own ? 'Neues Passwort' : '' });
+        const stop = r => { editing.delete(r.id); draw(); draft?.changed(); };
+        function start(r, text) {
+            const make = v => window.bastionField.input(r, v, { users, placeholder: r.type === 'password' && r.own ? 'Neues Passwort' : '' });
+            const before = r.own?.value ?? (r.type === 'password' ? '' : (r.inherited ?? r.standard)?.value ?? ''), input = make(text ?? before);
+            input.secret = r.type === 'password'; input.before = text === undefined ? input.get() : make(before).get();
             editing.set(r.id, input); draw(); input.focus();
         }
         async function save(r, text) {
@@ -109,7 +121,7 @@
             r.saving = false;
             if (!res.ok) { window.bastionToast(res.message, 'error'); editing.get(r.id)?.el.classList.add('invalid'); return; }
             r.own = res.updated ? { value: r.type === 'password' ? '' : res.value, text: res.display, updated: res.updated, by: res.by, scripted: false } : null;
-            editing.delete(r.id); draw();
+            stop(r);
             window.bastionToast(res.message, 'ok');
         }
         async function clear(r) {
@@ -138,10 +150,11 @@
             const r = rows.find(x => x.id === e.target.closest('tr[data-field]')?.dataset.field);
             // Eine offene Auswahlliste nimmt Enter und Esc für sich.
             if (!r || !editing.has(r.id) || e.defaultPrevented) return;
-            if (e.key === 'Escape') { e.preventDefault(); editing.delete(r.id); draw(); }
+            if (e.key === 'Escape') { e.preventDefault(); stop(r); }
             // Im mehrzeiligen Text macht Enter eine neue Zeile, Strg+Enter speichert.
             else if (e.key === 'Enter' && !e.target.closest('button') && (r.type !== 'multiline' || e.ctrlKey || e.metaKey)) { e.preventDefault(); save(r, editing.get(r.id).get()); }
         });
         draw();
+        draft?.offer();
     });
 })();

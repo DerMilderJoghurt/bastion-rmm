@@ -10,10 +10,10 @@
     @if (Model.Links.Count == 0) { <p class="block-empty">@Model.Empty</p> }
     else
     {
-        <div class="link-grid">
+        <div class="link-grid" data-bulk="Verknüpfung|Verknüpfungen">
         @foreach (var l in Model.Links)
         {
-            <div class="link-card">
+            <div class="link-card" data-bulk-item><span class="sel"></span>
                 <a href="@l.Url" target="_blank" rel="noopener noreferrer">
                     <span class="link-text"><span class="link-title"><strong>@l.Title</strong><span class="link-open" data-tip="In neuem Tab öffnen">@Ico("M14 4h6v6M20 4l-9 9M18 14v6H4V6h6")</span></span>
                         <span class="muted fine link-url">@l.Url</span>@if (l.Description.Length > 0) { <span class="muted fine">@l.Description</span> }</span>
@@ -23,7 +23,7 @@
                     <span class="row-actions">
                         <button type="button" class="icon-button" data-edit-dialog="link-edit" data-title="Verknüpfung bearbeiten" data-tip="Bearbeiten" aria-label="@l.Title bearbeiten"
                             data-values="@Json(new { linkId = l.Id, title = l.Title, url = l.Url, description = l.Description })">@Ico("M4 20h4L19 9l-4-4L4 16z")</button>
-                        <form method="post" asp-page-handler="DeleteLink" asp-route-id="@Model.Id" class="inline-form" data-ask="Verknüpfung „@l.Title“ löschen?"><input type="hidden" name="linkId" value="@l.Id" />
+                        <form method="post" asp-page-handler="DeleteLink" asp-route-id="@Model.Id" class="inline-form" data-ask="Verknüpfung „@l.Title“ löschen?" data-bulk-name="@l.Title"><input type="hidden" name="linkId" value="@l.Id" />
                             <button type="submit" class="icon-button" data-tip="Löschen" aria-label="@l.Title löschen">@Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")</button></form>
                     </span>
                 }

@@ -12,7 +12,7 @@ namespace Bastion.Agent.Actions;
 
 /// <summary>Führt Aufträge aus dem „…“-Menü der Geräteseite aus. Alle Eingaben werden geprüft, nichts läuft über eine Shell.</summary>
 public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> logger, ProcessActions processes, UpdateManager updates,
-    Bastion.Agent.Channels.OwnComputer ownComputer, Bastion.Agent.Discovery.NetworkScanner scanner, Bastion.Agent.Discovery.NetworkDevices networkDevices,
+    Bastion.Agent.Channels.OwnComputer ownComputer, Bastion.Agent.Discovery.NetworkScanner scanner, Bastion.Agent.Discovery.NetworkDevices networkDevices, Bastion.Agent.Discovery.SnmpWalks walks,
     FirewallActions firewall, Bastion.Agent.Updates.PackageSetup packages, Bastion.Agent.Network.SpeedTest speedTest,
     ProgramFinder programFinder, Bastion.Agent.Remote.Background.BackgroundHost background, AdminAccountActions adminAccount, Bastion.Agent.Interface.NoticeBoard notices, LocalGroupActions localGroups)
 {
@@ -51,6 +51,7 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.BitLockerStatus => OperatingSystem.IsWindows() ? await BitLockerActions.StatusAsync() : NotWindows,
                 AgentActions.BitLockerAction => OperatingSystem.IsWindows() ? await BitLockerActions.RunAsync(request.Args) : NotWindows,
                 AgentActions.Firewall => FirewallActions.List(),
+                AgentActions.SystemList => Platform.Inventory.SystemInventory.List(Arg(request.Args, "kind")),
                 AgentActions.FirewallAction => await firewall.RunAsync(request.Args),
                 AgentActions.Autostart => await Autostart.AutostartActions.ListAsync(),
                 AgentActions.AutostartAction => await Autostart.AutostartActions.RunAsync(request.Args),
@@ -59,6 +60,7 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.AdminAccount => await adminAccount.RunAsync(request.Args),
                 AgentActions.Folders => FolderActions.List(request.Args),
                 AgentActions.LocalGroups => await localGroups.RunAsync(request.Args),
+                AgentActions.BackgroundRefresh => background.Refresh(request.Args, updates.Complete),
                 AgentActions.BackgroundRun => await background.LaunchAsync(request.Args),
                 AgentActions.Roles => await RolesActions.ListAsync(),
                 AgentActions.HyperVList => await HyperVActions.ListAsync(),
@@ -84,6 +86,7 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.UpdateAction => updates.Action(request.Args),
                 AgentActions.PackageTest => OperatingSystem.IsWindows() ? await packages.TestAsync(request.Args) : NotWindows,
                 AgentActions.NetScan => scanner.Action(request.Args),
+                AgentActions.SnmpWalk => walks.Action(request.Args),
                 AgentActions.NetDevice => await networkDevices.RunAsync(request.Args),
                 AgentActions.NetControl => await networkDevices.ControlAsync(request.Args),
                 AgentActions.ConnectUnlink => ownComputer.Unlink(request.Args),

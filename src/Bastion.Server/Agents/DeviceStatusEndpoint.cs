@@ -20,6 +20,10 @@ public static class DeviceStatusEndpoint
             var maintenance = Maintenance.Covers(agent, await Maintenance.SitesAsync(db, now, ct), now);
             return Results.Json(new { online, state = DeviceState.For(agent, online, maintenance, now, offline.Current) });
         }).RequireAuthorization();
+        // Kopf des Geräts und „Benutzer / Gruppen“ fragen alle paar Sekunden nach (ab 0.70.4).
+        app.MapGet("/api/devices/{id:guid}/sessions", async (Guid id, UserAccess users, BastionDbContext db, AgentConnectionTracker tracker, CancellationToken ct) =>
+            await UserAccess.FilterDevices(db.Agents.AsNoTracking(), await users.GetAsync(ct), Permissions.DevicesView).FirstOrDefaultAsync(a => a.Id == id, ct) is { } agent
+                ? Results.Json(DeviceSessions.View(agent, tracker.IsConnected(id))) : Results.NotFound()).RequireAuthorization();
         return app;
     }
 }

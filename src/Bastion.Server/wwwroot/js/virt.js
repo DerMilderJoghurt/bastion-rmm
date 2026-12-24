@@ -87,7 +87,7 @@
         let r;
         try { r = docker ? await get('Container', { container: item.id }) : await get('Guest', { guest: item.id, node: item.node }); } catch (e) { r = { ok: false, message: e.message }; }
         if (shown !== item) return;
-        D('loading').textContent = r.message; D('loading').hidden = r.ok; D('overview').hidden = !r.ok;
+        D('loading').textContent = r.at ? `Gerät offline, Stand der Inventarisierung ${fmtTime(r.at)}` : r.message; D('loading').hidden = r.ok && !r.at; D('overview').hidden = !r.ok;
         if (r.ok) (docker ? showContainer : showGuest)(r.data);
     }
     function rowOpens(tr, act, item, open) {
@@ -281,7 +281,7 @@
             const type = el('td'); type.append(el('span', 'badge ' + (g.type === 'qemu' ? 'brand' : 'dark'), g.type === 'qemu' ? 'VM' : 'LXC'));
             const run = g.status === 'running';
             const act = el('td', 'live-actions');
-            const snapButton = iconButton('Snapshots', Icons.snap, () => openGuest(g, 'snapshots')); snapButton.disabled = stand.offline;
+            const snapButton = iconButton('Snapshots', Icons.snap, () => openGuest(g, 'snapshots'));
             act.append(...guestButtons(g), snapButton);
             rowOpens(tr, act, g, x => openGuest(x, 'overview'));
             tr.append(td(String(g.vmId), 'num mono'), name, type, td(g.node, 'muted'), st,
@@ -310,6 +310,7 @@
             if (can.snapshots) {
                 act.append(iconButton('Zurücksetzen', Icons.restore, async () => { const res = await guestOp(snapOf, 'rollback', { name: s.name }); if (res) loadSnapshots(); }));
                 act.append(iconButton('Löschen', Icons.trash, async () => { const res = await guestOp(snapOf, 'delsnapshot', { name: s.name }); if (res) setTimeout(loadSnapshots, 1500); }, 'danger'));
+                act.querySelectorAll('button').forEach(b => { b.disabled = stand.offline; });
             }
             tr.append(td(s.name, 'sw-name'), td(fmtTime(s.time), 'muted'), td(s.description, 'muted'), td(s.vmState ? 'ja' : '—'), act);
             return tr;

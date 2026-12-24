@@ -5,6 +5,7 @@ using Bastion.Server.Data;
 using Bastion.Server.NetworkDevices;
 using Bastion.Server.Recent;
 using Bastion.Server.Remote;
+using Bastion.Server.Snmp;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;
@@ -15,7 +16,7 @@ namespace Bastion.Server.Pages.NetDevices;
 
 /// <summary>Seite eines Netzwerkgeräts (ab 0.66.0).</summary>
 public sealed class DetailsModel(BastionDbContext db, UserAccess userAccess, AgentConnectionTracker tracker, NetworkDeviceMonitor monitor, NetworkDeviceService service, RouterControl router,
-    CustomFieldService customFields, LogRetention retention, AuditLog audit, RemoteGate gate, RemoteRules remoteRules) : PageModel
+    CustomFieldService customFields, LogRetention retention, AuditLog audit, RemoteGate gate, RemoteRules remoteRules, SnmpWalks walks, MibLibrary mibs) : PageModel
 {
     private const int MaxPoints = 360;
 
@@ -54,6 +55,10 @@ public sealed class DetailsModel(BastionDbContext db, UserAccess userAccess, Age
     }
 
     public bool CanAssignments { get; private set; }
+    public bool CanWalk { get; private set; }
+    public bool CanMibs { get; private set; }
+    /// <summary>Alle SNMP-Werte vom letzten Lesen gibt es, auch wenn SNMP inzwischen aus ist.</summary>
+    public bool HasWalk { get; private set; }
     /// <summary>Tags vom Standort, vom Kunden und von Zuweisungen (ab 0.70.2).</summary>
     public IReadOnlyList<InheritedTag> InheritedTags { get; private set; } = [];
 
@@ -65,6 +70,9 @@ public sealed class DetailsModel(BastionDbContext db, UserAccess userAccess, Age
         CanRemove = access.Has(Permissions.DevicesRemove, Device.CustomerId);
         CanSeeCustomer = access.Has(Permissions.CustomersView, Device.CustomerId);
         CanAssignments = access.HasGlobal(Permissions.AssignmentsView);
+        CanWalk = Device.Snmp && access.Has(Permissions.DevicesInventory, Device.CustomerId);
+        CanMibs = access.HasGlobal(Permissions.SettingsManage);
+        HasWalk = await db.SnmpWalks.AnyAsync(w => w.DeviceId == id, ct);
         InheritedTags = [.. (await TagInheritance.LoadAsync(db, "device", [id], ct))[id]];
         Link = NetworkDeviceLink.For(Device, access, tracker, (await gate.NetworkLocksAsync([Device], ct))[id]);
         State = NetworkDeviceState.For(Device, Link);
@@ -100,6 +108,51 @@ public sealed class DetailsModel(BastionDbContext db, UserAccess userAccess, Age
         var step = TimeSpan.FromHours(hours).Ticks / MaxPoints;
         var shown = points.GroupBy(p => p.AtUtc.UtcTicks / step).Select(g => new[] { g.Last().AtUtc.ToUnixTimeMilliseconds(), (long)g.Average(p => p.In), (long)g.Average(p => p.Out) });
         return new JsonResult(new { from = from.ToUnixTimeMilliseconds(), to = to.ToUnixTimeMilliseconds(), every = Math.Max(Device.RefreshMinutes * 60_000L, step / TimeSpan.TicksPerMillisecond), points = shown });
+    }
+
+    // ---- Alle SNMP-Werte (ab 0.70.4) ----
+    /// <summary>Läuft gerade ein Lesen, und was ist vom letzten da?</summary>
+    public async Task<IActionResult> OnGetSnmpAsync(Guid id, bool stored, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.DevicesView, false, ct) is { } denied) return denied;
+        var run = walks.For(id);
+        if (run.Running && !stored) return new JsonResult(new { run });
+        var saved = await db.SnmpWalks.AsNoTracking().Where(w => w.DeviceId == id).Select(w => new { w.AtUtc, w.By, w.Limited, w.Standard, w.Error }).FirstOrDefaultAsync(ct);
+        var reading = saved is null ? null : await walks.ReadingAsync(db, id, mibs.Index, ct);
+        return new JsonResult(new { run, saved = saved is null ? null : new { at = saved.AtUtc.ToLocalTime().ToString("dd.MM.yyyy, HH:mm"), today = saved.AtUtc.ToLocalTime().Date == DateTimeOffset.Now.Date, saved.By, saved.Limited, saved.Standard, saved.Error, reading!.Count, reading.Named } });
+    }
+
+    /// <summary>Ein Zweig des Baums oder die Treffer einer Suche.</summary>
+    public async Task<IActionResult> OnGetSnmpTreeAsync(Guid id, string? oid, string? q, int skip, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.DevicesView, false, ct) is { } denied) return denied;
+        if (await walks.ReadingAsync(db, id, mibs.Index, ct) is not { } reading) return new JsonResult(new SnmpBranches([], 0));
+        skip = Math.Max(0, skip);
+        if (!string.IsNullOrWhiteSpace(q)) return new JsonResult(reading.Search(q.Length > 200 ? q[..200] : q, skip));
+        return oid is null || oid.Length <= SnmpTypes.MaxOid && SnmpWalks.OidPattern().IsMatch(oid) ? new JsonResult(reading.Children(oid, skip)) : BadRequest();
+    }
+
+    /// <summary>Alle Werte für die Liste: Name, Nummer, Wert, Art, Modul.</summary>
+    public async Task<IActionResult> OnGetSnmpListAsync(Guid id, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.DevicesView, false, ct) is { } denied) return denied;
+        var reading = await walks.ReadingAsync(db, id, mibs.Index, ct);
+        return new JsonResult(reading?.List().Select(b => new[] { b.Name, b.Oid, b.Text, b.Type ?? "", b.Module ?? "" }) ?? []);
+    }
+
+    public async Task<IActionResult> OnPostSnmpStartAsync(Guid id, int max, bool vendor, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.DevicesInventory, false, ct) is { } denied) return denied;
+        var error = await walks.StartAsync(Device, max, vendor, userAccess.UserId, User.Identity?.Name ?? "", HttpContext.Connection.RemoteIpAddress?.ToString() ?? "", ct);
+        if (error is not null) await audit.WriteAsync("netdevice.snmpwalk", Device, Device.Host, CancellationToken.None, error);
+        return new JsonResult(new { ok = error is null, message = error });
+    }
+
+    public async Task<IActionResult> OnPostSnmpStopAsync(Guid id, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.DevicesInventory, false, ct) is { } denied) return denied;
+        await walks.StopAsync(id, User.Identity?.Name ?? "", ct);
+        return new JsonResult(new { ok = true });
     }
 
     public async Task<IActionResult> OnPostRefreshAsync(Guid id, CancellationToken ct)

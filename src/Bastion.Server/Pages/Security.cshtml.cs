@@ -406,7 +406,7 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
         var names = await ScopeNamesAsync([.. above.Select(f => f.Key), .. others], ct);
         return new JsonResult(new
         {
-            plan = own is null ? null : new { own.Hours, own.From, own.To }, choices = ScanPlan.Choices.Select(h => new { hours = h, text = ScanPlan.HoursText(h) }), max = ScanPlan.MaxHours,
+            plan = own is null ? null : new { own.Hours, own.From, own.To, at = own.At is { } minute ? Bastion.Server.Assignments.FixedTime.Text(minute) : null, own.CatchUp }, choices = ScanPlan.Choices.Select(h => new { hours = h, text = ScanPlan.HoursText(h) }), max = ScanPlan.MaxHours,
             inherited = inherited is null ? null : new { inherited.Rule.Text, inherited.From },
             folders = (folders.Own(scope, id)?.Folders ?? []).Select(f => new { f.Path, f.Skip, f.By, at = f.At == default ? (DateTimeOffset?)null : f.At }),
             above = above.Select(f => new { f.Folder.Path, f.Folder.Skip, scope = names.GetValueOrDefault(f.Key, "") }),
@@ -420,13 +420,13 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
     };
 
     /// <param name="hours">null: wie die Ebene darüber.</param>
-    public async Task<IActionResult> OnPostPlanAsync(string? level, Guid? target, int? hours, int from, int to, CancellationToken ct)
+    public async Task<IActionResult> OnPostPlanAsync(string? level, Guid? target, int? hours, string? when, int from, int to, string? at, bool catchUp, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
         if (await MayRuleAsync(access, level, target, ct) is not { } may) return NotFound();
         if (!may) return Forbid();
-        if (hours is < 0 or > ScanPlan.MaxHours || from is < 0 or > 23 || to is < 0 or > 23 || hours is null && level == "all") return BadRequest();
-        var plan = hours is { } h ? new ScanPlan { Hours = h, From = from, To = to }.Clean() : null;
+        var plan = hours is { } h ? ScanPlan.Read(h, when, from, to, at, catchUp) : null;
+        if (hours is null ? level == "all" : plan is null) return BadRequest();
         if (await plans.SaveAsync(db, Scopes[level!], target ?? Guid.Empty, plan, ct))
             await audit.WriteAsync("vuln.plan", await TargetAsync(level!, target, ct), string.Join(": ", new[] { await WhereAsync(level!, target, ct), plan?.Text ?? "wie die Ebene darüber" }.Where(t => t.Length > 0)), ct);
         return new JsonResult(new { ok = true, message = "Gespeichert." });

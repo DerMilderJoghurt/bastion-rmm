@@ -14,7 +14,7 @@
     const look = k => ({ label: k.label, icon: pathOf(k.symbol), color: k.color });
     const colorOf = key => data.colors.find(c => c.key === key)?.label ?? key;
 
-    async function send(handler, values) {
+    async function send(handler, values, quiet) {
         const form = new URLSearchParams();
         for (const [k, v] of Object.entries(values)) for (const x of [v].flat()) form.append(k, x);
         try {
@@ -26,7 +26,9 @@
             draw();
             return true;
         } catch (e) {
-            window.bastionToast(e instanceof TypeError ? 'Der Server ist nicht erreichbar.' : e.message, 'error');
+            const text = e instanceof TypeError ? 'Der Server ist nicht erreichbar.' : e.message;
+            if (quiet) return text;
+            window.bastionToast(text, 'error');
             draw();
             return false;
         }
@@ -38,6 +40,13 @@
     }
 
     // ---- Tabelle ----
+    const bulk = window.bastionBulk(table, {
+        one: 'Kategorie', many: 'Kategorien', text: 'Kategorien, die noch ein Gerät oder eine Zuweisung nutzt, bleiben stehen. Lösche sie einzeln, dann fragt Bastion nach dem Ersatz.',
+        async remove(k) {
+            const r = await send('Delete', { key: k.key, replace: '' }, true);
+            return { ok: r === true, message: r === true ? 'Kategorie gelöscht.' : /Bitte eine Kategorie/.test(r) ? 'Wird noch genutzt.' : r };
+        },
+    });
     const cf = window.bastionFilter.attach(table, { items: () => data.kinds, row: k => row(k), change: () => draw() });
     function row(k) {
         const grip = el('button', 'asg-grip dc-grip', svg(Icons.grip)), tr = el('tr');
@@ -45,7 +54,7 @@
         const name = el('td', 'dc-name', el('span', 'inf-title', window.bastionKind(look(k)), k.label), k.own && el('span', 'badge', 'Eigene')); name.dataset.filter = k.label;
         const color = el('td', null, el('span', 'dc-color', el('i', 'dc-dot kc-' + k.color), colorOf(k.color)));
         const active = el('td', null, toggle(k.active, `${k.label} aktiv`, on => send('Toggle', { key: k.key, active: on })).box); active.dataset.filter = k.active ? 'An' : 'Aus';
-        tr.append(el('td', 'dc-grip-cell', grip), name, color, el('td', 'num', k.devices ? k.devices.toLocaleString('de-DE') : '–'), active,
+        tr.append(k.own ? bulk.cell(k.key, k.label, k) : bulk.cell(), el('td', 'dc-grip-cell', grip), name, color, el('td', 'num', k.devices ? k.devices.toLocaleString('de-DE') : '–'), active,
             el('td', 'live-actions', iconButton(Icons.edit, 'Bearbeiten', () => edit(k)), k.own && iconButton(Icons.trash, 'Löschen', () => remove(k))));
         tr.dataset.key = k.key;
         return tr;
@@ -55,7 +64,7 @@
         body.replaceChildren(...list.map(row));
         body.classList.toggle('dc-locked', locked);
         for (const g of body.querySelectorAll('.dc-grip')) { g.disabled = locked; g.dataset.tip = locked ? 'Sortieren geht nur ohne Filter' : 'Ziehen oder Pfeiltasten'; }
-        if (!list.length) { const td = el('td', 'empty-row', 'Nichts passt zum Filter.'); td.colSpan = 6; body.append(el('tr', null, td)); }
+        if (!list.length) { const td = el('td', 'empty-row', 'Nichts passt zum Filter.'); td.colSpan = 7; body.append(el('tr', null, td)); }
     }
 
     // ---- Reihenfolge ----

@@ -34,6 +34,18 @@ public static class SnapshotStore
                 // Laufende Installationen mit ihrer Ausgabe gehören nicht in den gespeicherten Stand.
                 AgentActions.Firewall => FirewallDto.Unpack(json)?.ToJson(),
                 AgentActions.Updates => Write(Read<UpdateStateDto>(json) with { Installs = null }),
+                AgentActions.SystemSecurity => List<SystemFactDto>(json, 200),
+                AgentActions.SystemNetwork => Write(Read<SystemNetworkDto>(json) is var n ? n with { Dns = n.Dns.Take(50).ToList(), Suffixes = n.Suffixes.Take(50).ToList(), Routes = n.Routes.Take(1000).ToList(), Hosts = n.Hosts.Take(1000).ToList() } : null),
+                AgentActions.SystemPorts => List<OpenPortDto>(json, 2000),
+                AgentActions.SystemShares => List<ShareDto>(json, 1000),
+                AgentActions.SystemPrinters => List<PrinterDto>(json, 1000),
+                AgentActions.SystemDrivers => List<DriverDto>(json, 3000),
+                AgentActions.SystemCertificates => List<CertificateDto>(json, 1000),
+                AgentActions.SystemEvents => List<SystemEventDto>(json, 500),
+                AgentActions.HyperVDetails => Write(Read<Dictionary<string, VmDetailDto>>(json)),
+                AgentActions.ProxmoxDetails => Write(Read<Dictionary<string, PveDetailDto>>(json)),
+                AgentActions.ProxmoxAllSnapshots => Write(Read<Dictionary<string, List<PveSnapshotDto>>>(json)),
+                AgentActions.DockerDetails => Write(Read<Dictionary<string, ContainerDetailDto>>(json)),
                 _ => null,
             };
         }
@@ -43,6 +55,8 @@ public static class SnapshotStore
     public static async Task SaveAsync(BastionDbContext db, Guid agentId, string kind, string json, DateTimeOffset at, CancellationToken ct = default, bool agentUpdated = false)
     {
         var agent = db.Agents.Where(a => a.Id == agentId);
+        // Der Stand weicht jetzt womöglich vom letzten Inventar ab, also beim nächsten wieder ganz schicken lassen.
+        await db.Database.ExecuteSqlAsync($"UPDATE agents SET inventory_sums_json = inventory_sums_json - {kind} WHERE id = {agentId} AND jsonb_exists(inventory_sums_json, {kind})", ct);
         switch (kind)
         {
             case AgentActions.Software:

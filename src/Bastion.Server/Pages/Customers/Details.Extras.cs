@@ -233,7 +233,7 @@ public sealed partial class DetailsModel
     }
 
     // ---------- Windows-Updates ----------
-    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9.+:_-]{0,127}$")]
+    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9.+:_@-]{0,127}$")]
     private static partial Regex UpdateIdPattern();
 
     /// <summary>Zeilen „Gerät|Update“ nach Gerät gruppiert. Null, wenn etwas nicht stimmt (dann wird nichts installiert).</summary>
@@ -260,16 +260,22 @@ public sealed partial class DetailsModel
         if (ParseUpdateSelection(items) is not { } selection) return BadRequest();
         var ids = selection.Keys.ToList();
         var agents = await db.Agents.AsNoTracking().Where(a => ids.Contains(a.Id) && a.Site != null && a.Site.CustomerId == id && a.OsPlatform == "windows" && a.RemovalRequestedUtc == null)
-            .Select(a => new { a.Id, a.Hostname }).ToListAsync(ct);
+            .ToListAsync(ct);
         var user = User.Identity?.Name ?? "unbekannt";
-        var results = await Task.WhenAll(agents.Select(async a => (a.Id, a.Hostname, Count: selection[a.Id].Count, Result: await actions.RunAsync(a.Id, AgentActions.UpdateAction,
+        // Was offline ist, holt es nach (ab 0.70.4).
+        var away = agents.Where(a => !tracker.IsConnected(a.Id)).ToList();
+        var queued = new List<(string Name, AgentActionResult Result)>();
+        foreach (var a in away)
+            queued.Add((a.Hostname, await queue.AddAsync(db, audit, a, Permissions.UpdatesInstall, AgentActions.UpdateAction, new Dictionary<string, string> { ["op"] = "install", ["ids"] = string.Join(',', selection[a.Id]), ["quit"] = "" },
+                "updates.install", $"{selection[a.Id].Count} ausgewählte, über die Kundenseite", userAccess, ct)));
+        var results = await Task.WhenAll(agents.Except(away).Select(async a => (a.Id, a.Hostname, Count: selection[a.Id].Count, Result: await actions.RunAsync(a.Id, AgentActions.UpdateAction,
             new Dictionary<string, string> { ["op"] = "install", ["ids"] = string.Join(',', selection[a.Id]) }, user, ct))));
         foreach (var r in results)
             await audit.WriteAsync("updates.install", AuditTarget.Device(r.Id, r.Hostname), $"{r.Count} ausgewählte, über die Kundenseite", ct, r.Result.Failure(), r.Result.JobId());
         return new JsonResult(new
         {
-            started = results.Count(r => r.Result.Ok),
-            failed = results.Where(r => !r.Result.Ok).Select(r => new { name = r.Hostname, message = r.Result.Message }),
+            started = results.Count(r => r.Result.Ok), waiting = queued.Count(q => q.Result.Ok),
+            failed = results.Select(r => (Name: r.Hostname, r.Result)).Concat(queued).Where(r => !r.Result.Ok).Select(r => new { name = r.Name, message = r.Result.Message }),
         });
     }
 

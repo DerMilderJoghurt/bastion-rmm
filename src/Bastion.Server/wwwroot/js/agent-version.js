@@ -12,9 +12,9 @@
     const plan = () => { clearTimeout(timer); timer = setTimeout(refresh, state.querySelector('[data-av-busy="1"]') || Date.now() - opened < 120000 ? 3000 : 20000); };
     async function refresh() {
         try {
-            if (!document.hidden && !document.querySelector('dialog[open]')) {
+            if (!document.hidden && !document.querySelector('dialog[open]') && !state.querySelector('.bulk-on')) {
                 const r = await fetch('?handler=State', { headers: { 'X-Requested-With': 'fetch' } });
-                if (r.ok && !r.redirected && !document.querySelector('dialog[open]')) state.innerHTML = await r.text();
+                if (r.ok && !r.redirected && !document.querySelector('dialog[open]')) { state.innerHTML = await r.text(); window.bastionBulk.scan(); }
             }
         } catch { /* nächster Versuch folgt */ }
         plan();

@@ -18,7 +18,7 @@
             }
             else if (Model.Customer)
             {
-                <p class="muted">Erscheint bei allen angemeldeten Benutzern. Gerade online: @Model.Online von @Model.Total Geräten. Geräte, die offline sind, bekommen die Nachricht nicht.</p>
+                <p class="muted">Erscheint bei allen angemeldeten Benutzern. Gerade online: @Model.Online von @Model.Total Geräten.</p>
                 <div class="form-row">
                     <label class="field">Standort <select name="site" class="select"><option value="">Alle Standorte</option>@foreach (var s in Model.Sites) { <option value="@s.Id">@s.Name</option> }</select></label>
                     <label class="field">Geräteklasse <select name="target" class="select"><option value="">Alle Geräte</option><option value="Workstation">Nur Workstations</option><option value="Server">Nur Server</option></select></label>
@@ -42,9 +42,16 @@
                 <label class="check"><input type="checkbox" name="reply" checked /> Antworten erlauben</label>
                 <p class="muted fine" data-notice-reply>@(Model.Customer ? "Jede Antwort wird ein eigener Chat mit diesem Benutzer. Wo der Chat ausgeschaltet ist, fehlt der Knopf „Antworten“." : "Die Antwort erscheint als Chat mit diesem Benutzer.")</p>
             </div>
+            @if (Model.Customer)
+            {
+                <div>
+                    <label class="check"><input type="checkbox" name="later" checked /> Auch an Geräte, die offline sind</label>
+                    <p class="muted fine">Sie zeigen die Nachricht, sobald sie sich melden. Abschalten, wenn der Text dann nicht mehr passt.</p>
+                </div>
+            }
             <div class="modal-actions">
                 <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
-                <button type="submit" class="button" disabled="@(Model.Online == 0)">Senden</button>
+                <button type="submit" class="button">Senden</button>
             </div>
         </div>
         <div data-notice-page="sent" hidden>

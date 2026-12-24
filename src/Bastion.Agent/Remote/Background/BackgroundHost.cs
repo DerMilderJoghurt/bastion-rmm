@@ -258,6 +258,51 @@ public sealed class BackgroundHost(AgentStateStore stateStore, ServerCertificate
         return await work is { } error ? new(false, error) : new(true, $"{launch.Name} gestartet.");
     }
 
+    private int _refreshing;
+
+    /// <summary>„Tools aktualisieren“ (ab 0.78.0): nacheinander und im Hintergrund, auch wenn der Techniker die Seite inzwischen schließt.</summary>
+    public AgentActionResult Refresh(IReadOnlyDictionary<string, string> args, Action<string, bool, string?> report)
+    {
+        if (!Guid.TryParse(args.GetValueOrDefault("session"), out var session) || args.GetValueOrDefault("tools") is not { } json
+            || JsonSerializer.Deserialize<List<BackgroundLaunch>>(json, JsonSerializerOptions.Web) is not { Count: > 0 } list) return new(false, "Der Auftrag ist unvollständig.");
+        if (Interlocked.Exchange(ref _refreshing, 1) == 1) return new(false, "Auf dem Gerät werden gerade schon Tools aktualisiert.");
+        var job = Guid.NewGuid().ToString("N")[..12];
+        _ = Task.Run(async () =>
+        {
+            List<BackgroundRefreshed> results = [];
+            void Tell(int done, string? name, bool finished)
+            {
+                if (_workspaces.Values.FirstOrDefault(w => w.Viewer?.Session == session)?.Viewer is { } viewer)
+                    _ = viewer.SendAsync(BackgroundProtocol.Refresh, JsonSerializer.Serialize(new BackgroundRefresh(done, list.Count, name, finished, finished ? results : []), JsonSerializerOptions.Web), CancellationToken.None);
+            }
+            try
+            {
+                for (var i = 0; i < list.Count; i++)
+                {
+                    Tell(i, list[i].Name, false);
+                    if (await tools.RefreshAsync(list[i], CancellationToken.None) is { } result) results.Add(result);
+                }
+                foreach (var r in results.Where(r => r.State == "failed")) logger.LogWarning("Tools aktualisieren: {Tool}: {Message}", r.Name, r.Message);
+                report(job, results.All(r => r.State != "failed"), Summary(results));
+            }
+            catch (Exception ex) { logger.LogWarning(ex, "Tools aktualisieren fehlgeschlagen"); report(job, false, ex.Message); }
+            finally { Volatile.Write(ref _refreshing, 0); Tell(list.Count, null, true); }
+        });
+        return new(true, "Tools werden aktualisiert.", AgentActions.JobPrefix + job);
+    }
+
+    /// <summary>„3 aktualisiert, 5 schon aktuell, 1 läuft gerade, 1 fehlgeschlagen (ProcMon: …)“</summary>
+    internal static string Summary(IReadOnlyList<BackgroundRefreshed> results)
+    {
+        int Count(string state) => results.Count(r => r.State == state);
+        var parts = new List<string>();
+        if (Count("updated") is > 0 and var updated) parts.Add($"{updated} aktualisiert");
+        if (Count("current") is > 0 and var current) parts.Add($"{current} schon aktuell");
+        if (Count("running") is > 0 and var running) parts.Add($"{running} läuft gerade (übersprungen)");
+        if (Count("failed") is > 0 and var failed) parts.Add($"{failed} fehlgeschlagen ({string.Join("; ", results.Where(r => r.State == "failed").Take(3).Select(r => $"{r.Name}: {r.Message}"))})");
+        return parts.Count == 0 ? "Keines der Tools ist geladen." : string.Join(", ", parts);
+    }
+
     private async Task<string?> StartAsync(Workspace workspace, BackgroundLaunch launch)
     {
         void Tell(string state, string? message = null)

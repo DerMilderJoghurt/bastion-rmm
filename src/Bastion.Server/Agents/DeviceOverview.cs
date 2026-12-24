@@ -70,6 +70,13 @@ public sealed record DeviceOverview(
         return $"{host}.{suffix}";
     }
 
+    /// <summary>Router der Karte mit der Standardroute, null = nicht bekannt.</summary>
+    public static string? GatewayOf(AgentEntity a)
+    {
+        try { return string.IsNullOrEmpty(a.HardwareJson) ? null : From(a, System.Text.Json.JsonSerializer.Deserialize<HardwareDto>(a.HardwareJson, System.Text.Json.JsonSerializerOptions.Web), []).Gateway; }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
+
     /// <summary>Die Adresse, die Bastion sieht, sonst die vom Agent erfragte.</summary>
     public static string? PublicIpOf(AgentEntity a) => PublicIpOf(a.LastRemoteIp) ?? a.PublicIp;
 

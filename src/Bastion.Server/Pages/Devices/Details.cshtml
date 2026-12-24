@@ -138,6 +138,7 @@
             }
             <span class="status @Model.State.Key" data-state data-tip="@(Model.Online ? null : Model.State.Hint)">@Model.State.Label</span>
             <span class="status @(Model.State.Warning ? "warning" : "fault")" data-state-level hidden="@(Model.State.LevelLabel is null)">@Model.State.LevelLabel</span>
+            <button type="button" class="badge info queue-badge" data-queue-open data-base="/devices/@d.Id" data-name="@d.Hostname" data-offline="@(Model.Online ? "" : "1")" hidden></button>
             @if (typeLabel is not null) { <span class="badge">@typeLabel</span> }
             @if (d.RemovalRequestedUtc is not null) { <span class="status removing">Wird entfernt</span> }
             @if (Model.Maintenances.Count > 0) { <span class="status maint">Wartung</span> }
@@ -159,13 +160,11 @@
             <span>·</span> <span>@d.OsDescription</span>
             @if (d.SystemHostname is not null) { <span>·</span> <span data-tip="So heißt das Gerät im Betriebssystem">Computername @d.SystemHostname</span> }
         </div>
-        @if (!string.IsNullOrEmpty(d.LastUser))
-        {
-            <div class="user-chip" title="Zuletzt gesehen @Local(d.LastUserSeenUtc)">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
-                Letzter Benutzer: @d.LastUser
-            </div>
-        }
+        @{ var session = Bastion.Server.Agents.DeviceSessions.View(d, Model.Online); }
+        <div class="user-chip" data-sess-device="@d.Id" data-sess="@System.Text.Json.JsonSerializer.Serialize(session, System.Text.Json.JsonSerializerOptions.Web)" hidden="@(session.Kind is null && session.Last is null)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
+            <span data-sess-text>@(session.Last is { } last ? "zuletzt: " + Bastion.Server.Agents.DeviceSessions.Short(last) : "")</span>
+        </div>
     </div>
     <div class="device-actions">
         @if (Model.CanRemote)
@@ -332,26 +331,27 @@
             <div class="menu-list">
                 @if (Model.CanInventory)
                 {
-                    <form method="post" asp-page-handler="Inventory" data-inventory="@d.Hostname"><button type="submit" class="menu-item" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z" /></svg> Jetzt inventarisieren</button></form>
+                    <form method="post" asp-page-handler="Inventory" data-inventory="@d.Hostname"><button type="submit" class="menu-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z" /></svg> Jetzt inventarisieren</button></form>
                 }
                 @if (Model.CanInstallSoftware)
                 {
-                    <button type="button" class="menu-item" data-apps-open disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></svg> Software installieren</button>
+                    <button type="button" class="menu-item" data-apps-open><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></svg> Software installieren</button>
                 }
                 @if (Model.CanPower)
                 {
                     <div class="menu-sep"></div>
-                    <button type="button" class="menu-item" data-open-dialog="power-dialog" data-power="restart" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Sofort neu starten</button>
+                    <button type="button" class="menu-item" data-open-dialog="power-dialog" data-power="restart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Sofort neu starten</button>
                     <button type="button" class="menu-item" data-open-dialog="power-dialog" data-power="shutdown" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0" /></svg> Sofort herunterfahren</button>
                     <button type="button" class="menu-item" data-open-dialog="wake-dialog" disabled="@Model.Online" data-tip="Ein anderes Gerät, das online ist, sendet das Weckpaket"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01" /></svg> Wake-on-LAN</button>
                     <button type="button" class="menu-item" data-open-dialog="schedule-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 3M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z" /></svg> Neustart planen</button>
                 }
                 <div class="menu-sep"></div>
+                <button type="button" class="menu-item" data-queue-show><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 3M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4" /></svg> Vorgemerkte Aufträge</button>
                 <button type="button" class="menu-item" disabled data-tip="Folgt mit Jobs und Skripten"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7M17 15v6M14 18h6" /></svg> Neuer Job <span class="soon">folgt</span></button>
                 <button type="button" class="menu-item" disabled data-tip="Folgt mit signierten Skripten"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l-4 3 4 3M16 9l4 3-4 3M13 6l-2 12" /></svg> Skript ausführen <span class="soon">folgt</span></button>
                 @if (Model.CanMessage)
                 {
-                    <button type="button" class="menu-item" data-notice-open="" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z" /></svg> Nachricht an Benutzer</button>
+                    <button type="button" class="menu-item" data-notice-open=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z" /></svg> Nachricht an Benutzer</button>
                 }
                 <button type="button" class="menu-item" disabled data-tip="Folgt mit der Überwachung (Checks)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6" /></svg> Alle Checks ausführen <span class="soon">folgt</span></button>
                 @if (Model.CanUpdateAgent || Model.CanLog)
@@ -374,7 +374,8 @@
                     {
                         <button type="button" class="menu-item" data-open-dialog="type-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v11H3zM8 20h8M12 16v4" /></svg> Gerätetyp ändern</button>
                         <button type="button" class="menu-item" data-schedule-zone="device" data-target="@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2" /></svg> Zeitzone für Zeitpläne</button>
-                        <button type="button" class="menu-item" data-open-dialog="tz-dialog" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z" /></svg> Uhr des Geräts umstellen</button>
+                        <a class="menu-item" href="/map?pin=device:@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 1 0-14 0C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" /></svg> Ort auf der Karte</a>
+                        <button type="button" class="menu-item" data-open-dialog="tz-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z" /></svg> Uhr des Geräts umstellen</button>
                     }
                     @if (Model.CanEdit)
                     {
@@ -461,6 +462,9 @@
                 case "vulnerabilities":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v5M12 16.5h.01" /></svg>
                     break;
+                case "system":
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01M12 7h5M12 17h5" /></svg>
+                    break;
                 case "firewall":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" /></svg>
                     break;
@@ -511,6 +515,10 @@
 else if (Model.Tab is "processes" or "services")
 {
     <partial name="_LiveTab" model="Model" />
+}
+else if (Model.Tab == "system")
+{
+    <partial name="_SystemTab" model="Model" />
 }
 else if (Model.Tab == "firewall")
 {
@@ -1064,7 +1072,7 @@ else
                     <p class="notes">@d.Notes</p>
                 }
             </div>
-            <form method="post" asp-page-handler="Notes" asp-route-tab="@Model.Tab" class="form" data-notes-form hidden>
+            <form method="post" asp-page-handler="Notes" asp-route-tab="@Model.Tab" class="form" data-draft="notizen" data-notes-form hidden>
                 <textarea name="notes" rows="6" maxlength="8000">@d.Notes</textarea>
                 <div class="modal-actions">
                     <button type="button" class="button secondary" data-cancel-notes>Abbrechen</button>
@@ -1153,6 +1161,7 @@ else
 {
     <partial name="_AppsDialog" model="Model" />
 }
+<script src="~/js/queue.js" asp-append-version="true"></script>
 <script src="~/js/scoped.js" asp-append-version="true"></script>
 <script src="~/js/timeline.js" asp-append-version="true"></script>
 @if (Model.ShowsAvailability) {
@@ -1168,6 +1177,7 @@ else
             <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
         </div>
         <p><strong>@d.Hostname</strong> <span data-power-text>wird neu gestartet</span>. Nicht gespeicherte Arbeit angemeldeter Benutzer geht verloren.</p>
+        @if (!Model.Online) { <p class="notice info">Das Gerät ist offline. Bastion merkt den Neustart vor und warnt angemeldete Benutzer mindestens zwei Minuten vorher.</p> }
         <label class="field">Verzögerung
             <select name="delay" class="select" data-duration="seconds" data-min="10" data-max="86400">
                 <option value="0">Sofort</option>
@@ -1449,8 +1459,10 @@ else
         const view = document.querySelector('[data-notes-view]');
         const form = document.querySelector('[data-notes-form]');
         if (view && form) {
-            document.querySelector('[data-edit-notes]')?.addEventListener('click', () => { view.hidden = true; form.hidden = false; form.querySelector('textarea').focus(); });
-            form.querySelector('[data-cancel-notes]').addEventListener('click', () => { form.hidden = true; view.hidden = false; });
+            const edit = () => { view.hidden = true; form.hidden = false; form.querySelector('textarea').focus(); };
+            document.querySelector('[data-edit-notes]')?.addEventListener('click', edit);
+            form.addEventListener('bastion:restored', edit);
+            form.querySelector('[data-cancel-notes]').addEventListener('click', () => { form.reset(); form.hidden = true; view.hidden = false; });
         }
         // ?open=<Dialog> (z. B. aus dem Rechtsklickmenü der Geräteliste) öffnet den Dialog gleich, sofern es den Knopf dafür gibt.
         const openParam = new URLSearchParams(location.search).get('open');

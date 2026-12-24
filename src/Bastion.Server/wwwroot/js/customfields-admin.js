@@ -31,6 +31,12 @@
     const fieldTable = document.querySelector('[data-cfa-fields] table'), catTable = document.querySelector('[data-cfa-categories] table');
     const fieldBody = fieldTable.tBodies[0], catBody = catTable.tBodies[0];
     const nameOf = id => data.categories.find(c => c.id === id)?.name ?? NoCategory;
+    const bulk = (table, one, many, handler, text) => window.bastionBulk(table, {
+        one, many, text, done: () => draw(),
+        async remove(x) { const a = await post(handler, new URLSearchParams({ id: x.id })); if (a.data) data = a.data; return { ok: !a.error, message: a.error || a.message }; },
+    });
+    const fieldBulk = bulk(fieldTable, 'Feld', 'Felder', 'Delete', list => { const n = list.reduce((sum, f) => sum + f.values, 0); return n ? `${n === 1 ? 'Der eine Wert geht' : `Alle ${n.toLocaleString('de-DE')} Werte gehen`} samt Verlauf verloren.` : ''; });
+    const catBulk = bulk(catTable, 'Kategorie', 'Kategorien', 'DeleteCategory', `Die Felder darin bleiben erhalten und stehen dann unter „${NoCategory}“.`);
     const fieldFilter = window.bastionFilter.attach(fieldTable, { items: () => data.fields, row: f => fieldRow(f), change: () => draw() });
     const catFilter = window.bastionFilter.attach(catTable, { items: () => data.categories, row: c => catRow(c), change: () => draw() });
     const gripCell = label => { const g = el('button', 'asg-grip dc-grip', svg(Icons.grip)); g.type = 'button'; g.setAttribute('aria-label', `${label} verschieben, auch mit den Pfeiltasten`); return el('td', 'dc-grip-cell', g); };
@@ -44,13 +50,13 @@
         const target = el('td', null, f.targetText, f.only.length > 0 && el('div', 'muted fine', 'Nur bei ' + f.only.slice(0, 2).map(e => e.name).join(', ') + (f.only.length > 2 ? ` und ${f.only.length - 2} weiteren` : ''))); target.dataset.filter = f.targetText.split(', ').join('\n');
         const standard = el('td', null, f.defaultText ? window.bastionField.view(f, f.defaultValue, f.defaultText) : el('span', 'muted', '–')); standard.dataset.filter = f.defaultText;
         const usage = el('button', 'link-button', f.values.toLocaleString('de-DE')); usage.type = 'button'; usage.dataset.tip = 'Zeigt, wo ein Wert steht'; usage.addEventListener('click', () => showUsage(f.id));
-        const tr = el('tr', null, gripCell(f.name), name, el('td', null, nameOf(f.categoryId)), type, target, standard, el('td', 'num', f.values ? usage : el('span', 'muted', '0')), el('td', 'num', f.rules ? String(f.rules) : '–'),
+        const tr = el('tr', null, fieldBulk.cell(f.id, f.name, f), gripCell(f.name), name, el('td', null, nameOf(f.categoryId)), type, target, standard, el('td', 'num', f.values ? usage : el('span', 'muted', '0')), el('td', 'num', f.rules ? String(f.rules) : '–'),
             el('td', 'live-actions', iconButton(Icons.edit, 'Bearbeiten', () => edit(f)), iconButton(Icons.trash, 'Löschen', () => remove(f), 'danger')));
         tr.dataset.id = f.id;
         return open(tr, () => edit(f));
     }
     function catRow(c) {
-        const tr = el('tr', null, gripCell(c.name), el('td', 'host', el('span', 'inf-title', c.name)), el('td', 'num', String(data.fields.filter(f => f.categoryId === c.id).length)),
+        const tr = el('tr', null, catBulk.cell(c.id, c.name, c), gripCell(c.name), el('td', 'host', el('span', 'inf-title', c.name)), el('td', 'num', String(data.fields.filter(f => f.categoryId === c.id).length)),
             el('td', 'live-actions', iconButton(Icons.edit, 'Umbenennen', () => category(c)), iconButton(Icons.trash, 'Löschen', async () => {
                 if (await window.bastionConfirm(`Kategorie „${c.name}“ löschen? Ihre Felder bleiben erhalten und stehen dann unter „${NoCategory}“.`)) send('DeleteCategory', new URLSearchParams({ id: c.id }));
             }, 'danger')));
@@ -65,14 +71,14 @@
         else for (const c of [...data.categories, { id: null, name: NoCategory }]) {
             const own = fields.filter(f => f.categoryId === c.id);
             // Auch leere Kategorien stehen da, damit sich ein Feld hineinziehen lässt.
-            const head = wide(c.name, 9, 'cf-group'); head.dataset.category = c.id ?? '';
+            const head = wide(c.name, 10, 'cf-group'); head.dataset.category = c.id ?? '';
             if (!own.length) head.firstChild.append(el('span', 'muted fine', ' · noch leer, Feld hierher ziehen'));
             rows.push(head, ...own.map(fieldRow));
         }
-        if (!data.fields.length) rows.splice(0, rows.length, wide('Noch keine eigenen Felder angelegt.', 9, 'empty-row')); else if (!fields.length) rows.push(wide('Nichts passt zum Filter.', 9, 'empty-row'));
+        if (!data.fields.length) rows.splice(0, rows.length, wide('Noch keine eigenen Felder angelegt.', 10, 'empty-row')); else if (!fields.length) rows.push(wide('Nichts passt zum Filter.', 10, 'empty-row'));
         fieldBody.replaceChildren(...rows);
         catBody.replaceChildren(...cats.map(catRow));
-        if (!cats.length) catBody.append(wide(data.categories.length ? 'Nichts passt zum Filter.' : 'Noch keine Kategorien.', 4, 'empty-row'));
+        if (!cats.length) catBody.append(wide(data.categories.length ? 'Nichts passt zum Filter.' : 'Noch keine Kategorien.', 5, 'empty-row'));
         for (const [body, off] of [[fieldBody, locked], [catBody, cats.length !== data.categories.length]])
             for (const g of body.querySelectorAll('.dc-grip')) { g.disabled = off; g.dataset.tip = off ? 'Sortieren geht nur ohne Filter' : 'Ziehen oder Pfeiltasten'; }
     }

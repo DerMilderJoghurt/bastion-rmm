@@ -44,6 +44,12 @@
             ['customer', 'Kunde', true, 'customer'], ['ip', 'IP-Adresse', false, 'ip'], ['mac', 'MAC-Adresse', false, 'mono'], ['gateway', 'Gateway', true, 'ip'], ['dns', 'DNS-Server', true],
             ['publicIp', 'Öffentliche IP', true, 'ip'], ['domain', 'Domäne', true],
         ],
+        certificates: [
+            ['customer', 'Kunde', true, 'customer'], ['subject', 'Ausgestellt für', true, 'text', r => r.values.names], ['expires', 'Läuft ab', false, 'date'], ['state', 'Zustand', true, 'badge', r => r.values.note],
+            ['issuer', 'Aussteller', true], ['store', 'Speicherort', true], ['key', 'Schlüssel', true],
+        ],
+        shares: [['customer', 'Kunde', true, 'customer'], ['share', 'Freigabe', true], ['path', 'Ordner', false, 'mono'], ['type', 'Art', true], ['hidden', 'Versteckt', true], ['description', 'Beschreibung', true]],
+        printers: [['customer', 'Kunde', true, 'customer'], ['printer', 'Drucker', true], ['driver', 'Treiber', true], ['port', 'Anschluss', true], ['standard', 'Standard', true], ['shared', 'Freigegeben', true], ['status', 'Status', true, 'badge']],
         rustdesk: [
             ['customer', 'Kunde', true, 'customer'], ['site', 'Standort', true], ['id', 'RustDesk-ID', false, 'copy'], ['password', 'Passwort', true, 'secret'],
             ['access', 'Zugriff', true], ['state', 'Stand', true, 'badge'], ['version', 'Version', true],
@@ -286,7 +292,7 @@
     const has = (value, q) => String(value ?? '').toLowerCase().includes(q.trim().toLowerCase());
     function matches(r) {
         const v = r.values;
-        if (f('q') && ![r.name, r.computer, ...(section === 'hardware' ? [v.serial] : section === 'network' ? [v.ip, v.mac, v.publicIp] : section === 'rustdesk' ? [v.id, String(v.id ?? '').replace(/\s/g, '')] : [])].some(x => has(x, f('q')))) return false;
+        if (f('q') && ![r.name, r.computer, ...(section === 'hardware' ? [v.serial] : section === 'network' ? [v.ip, v.mac, v.publicIp] : ['certificates', 'shares', 'printers'].includes(section) ? Object.values(v).filter(x => typeof x === 'string') : section === 'rustdesk' ? [v.id, String(v.id ?? '').replace(/\s/g, '')] : [])].some(x => has(x, f('q')))) return false;
         if (f('ram')) {
             // Ein Teil des Speichers ist oft reserviert, 16 GB melden sich dann als 15,8 oder 15,3.
             const [from, to] = f('ram').split('-').map(n => n ? Number(n) * 0.9 * 1073741824 : Infinity);
@@ -327,7 +333,7 @@
         widths?.apply();
         footer(list.length, part.length);
     }
-    const Tone = { 'Geschützt': 'ok', 'Nicht geschützt': 'warn', 'Teilweise geschützt': 'info', 'Angehalten': 'bad', 'Wird verschlüsselt': 'info', 'Wird entschlüsselt': 'warn', 'Hinterlegt': 'ok', 'Fehlt': 'bad', 'Bereit': 'ok', 'Fehler': 'bad', 'Nicht entschieden': 'warn', 'Wartet': 'info', 'Wird installiert': 'info', 'Wird deinstalliert': 'warn',
+    const Tone = { 'Abgelaufen': 'bad', 'Läuft bald ab': 'warn', 'Gültig': 'ok', 'Druckt': 'ok', 'Offline': 'bad', 'Angehalten': 'bad', 'Geschützt': 'ok', 'Nicht geschützt': 'warn', 'Teilweise geschützt': 'info', 'Wird verschlüsselt': 'info', 'Wird entschlüsselt': 'warn', 'Hinterlegt': 'ok', 'Fehlt': 'bad', 'Bereit': 'ok', 'Fehler': 'bad', 'Nicht entschieden': 'warn', 'Wartet': 'info', 'Wird installiert': 'info', 'Wird deinstalliert': 'warn',
         'Aktuell': 'ok', 'Wechsel offen': 'warn', 'Wechsel vorgemerkt': 'info', 'Wartet auf Abmeldung': 'info', 'Fehlgeschlagen': 'bad', 'Agent zu alt': 'warn', 'Noch kein Kennwort': 'info', 'Domänencontroller': 'outline', 'Windows LAPS': 'outline', 'Nicht mehr verwaltet': 'outline' };
 
     // ---- Admin-Kennwörter (ab 0.70.0) ----
@@ -389,7 +395,8 @@
     }
     function row(r) {
         const tr = el('tr'), name = el('td', 'host'), a = el('a', 'host-link');
-        a.href = section === 'bitlocker' ? `/devices/${r.id}?open=bitlocker-dialog` : section === 'passwords' ? `/devices/${r.id}?tab=users` : section === 'network' || section === 'rustdesk' ? `/devices/${r.id}` : `/devices/${r.id}?tab=hardware`;
+        const area = { certificates: 'certs', shares: 'shares', printers: 'printers' }[section];
+        a.href = area ? `/devices/${r.id}?tab=system#${area}` : section === 'bitlocker' ? `/devices/${r.id}?open=bitlocker-dialog` : section === 'passwords' ? `/devices/${r.id}?tab=users` : section === 'network' || section === 'rustdesk' ? `/devices/${r.id}` : `/devices/${r.id}?tab=hardware`;
         a.innerHTML = r.server ? Srv : Pc; a.append(r.name); if (r.computer) a.dataset.tip = `Computername: ${r.computer}`; name.append(a);
         if (r.laptop) name.append(' ', el('span', 'badge outline inf-laptop', 'Notebook'));
         tr.append(name);

@@ -124,14 +124,14 @@
             if (s.description) name.title = s.description;
             const status = el('td'); status.append(el('span', 'badge ' + (s.status === 'running' ? 'ok' : s.status === 'failed' ? 'bad' : s.status === 'stopped' ? '' : 'warn'), StatusText[s.status] || s.status));
             const act = el('td', 'live-actions');
-            if (canAct && !stand.offline) {
+            if (canAct) {
                 const running = s.status === 'running';
                 const start = iconButton('Starten', 'M8 5v14l11-7z', () => control(s, 'start'));
                 const stop = iconButton('Stoppen', 'M7 7h10v10H7z', () => control(s, 'stop'));
                 const restart = iconButton('Neu starten', 'M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5', () => control(s, 'restart'));
-                start.disabled = running || s.startType === 'disabled';
-                stop.disabled = !running;
-                restart.disabled = !running;
+                // Offline ist der angezeigte Stand alt. Vorgemerkt geht deshalb alles, geprüft wird am Gerät.
+                start.disabled = !stand.offline && running || s.startType === 'disabled';
+                stop.disabled = restart.disabled = !stand.offline && !running;
                 act.append(start, stop, restart);
             }
             tr.append(name, status, startCell(s), el('td', 'num muted', s.pid ? String(s.pid) : '—'), act);
@@ -143,7 +143,7 @@
     const StartChoice = windows ? { auto: 'Automatisch', delayed: 'Automatisch (verzögert)', manual: 'Manuell', disabled: 'Deaktiviert' } : root.dataset.os === 'macos' ? { auto: 'Aktiviert', disabled: 'Deaktiviert' } : { auto: 'Autostart an', manual: 'Autostart aus' };
     function startCell(s) {
         const cell = el('td'), text = StartText[s.startType] || s.startType;
-        if (!canAct || stand.offline || !(s.startType in StartText) || ['boot', 'system'].includes(s.startType)) { cell.textContent = text; return cell; }
+        if (!canAct || !(s.startType in StartText) || ['boot', 'system'].includes(s.startType)) { cell.textContent = text; return cell; }
         const b = el('button', 'svc-start', text);
         b.type = 'button'; b.dataset.tip = 'Starttyp ändern'; b.setAttribute('aria-haspopup', 'menu');
         b.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>');

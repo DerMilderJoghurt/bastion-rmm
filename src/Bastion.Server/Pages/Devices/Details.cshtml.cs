@@ -42,6 +42,9 @@ public sealed partial class DetailsModel(
     DeviceReturn deviceReturn,
     OfficeVersions office,
     ExtensionCatalog extensions,
+    Queue.DeviceActions deviceActions,
+    Queue.ActionQueue queue,
+    Notices.NoticeService notices,
     SpeedTests speedTests) : PageModel
 {
     // Rechte des Benutzers für dieses Gerät (Kunde des Standorts).

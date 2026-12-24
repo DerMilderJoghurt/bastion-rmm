@@ -39,7 +39,8 @@ public sealed record InventoryDto(
     IReadOnlyList<RoleDto>? Roles = null,
     IReadOnlyDictionary<string, string>? Snapshots = null,
     IReadOnlyList<BitLockerVolumeDto>? BitLocker = null,
-    BitLockerIssueDto? BitLockerIssue = null);
+    BitLockerIssueDto? BitLockerIssue = null,
+    InventorySyncDto? Sync = null);
 
 /// <summary>Hardware-Reiter (ab 0.21.0): Firmware, Mainboard, Netzwerkadapter, Arbeitsspeicher, Monitore, Grafik.</summary>
 public sealed record HardwareDto(
@@ -59,10 +60,11 @@ public sealed record FirmwareDto(
 /// <param name="Type">ethernet, wireless, tunnel, loopback, other.</param>
 /// <param name="Addresses">IPv6 und IPv4 (IPv6 zuerst).</param>
 /// <param name="Dhcp">null = unbekannt.</param>
+/// <param name="Prefixes">Netzgröße zu jeder Adresse, 24 = 255.255.255.0 (Agent ab 0.78.0).</param>
 public sealed record NicDto(
     string Name, string? Description, string Type, bool Up, string? Mac,
     IReadOnlyList<string> Addresses, IReadOnlyList<string> Gateways, IReadOnlyList<string> Dns,
-    long SpeedBps, bool? Dhcp, int? Metric, bool Primary);
+    long SpeedBps, bool? Dhcp, int? Metric, bool Primary, IReadOnlyList<int>? Prefixes = null);
 
 public sealed record MemoryModuleDto(string Slot, long CapacityBytes, string? Type, int? SpeedMhz, string? Manufacturer, string? PartNumber);
 
@@ -171,7 +173,8 @@ public sealed record DriveDto(string Name, string? Label, string? Format, long T
 /// <param name="UpdatePublicKey">Öffentlicher Ed25519-Schlüssel (Base64), mit dem der Server Updates signiert.</param>
 /// <param name="Extensions">Eingeschaltete Erweiterungen (ab 0.68.5). Kommt bei jeder Änderung neu, null = Server ohne Erweiterungen.</param>
 /// <param name="InventoryMinutes">Abstand der Inventarisierung (ab 0.68.8), null = <see cref="AgentProtocol.InventoryInterval"/>.</param>
-public sealed record ServerInfoDto(string ServerVersion, string UpdatePublicKey, IReadOnlyList<ExtensionOfferDto>? Extensions = null, int? InventoryMinutes = null);
+/// <param name="InventorySync">Der Server vergleicht Prüfsummen und nimmt nur, was sich geändert hat (ab 0.70.4).</param>
+public sealed record ServerInfoDto(string ServerVersion, string UpdatePublicKey, IReadOnlyList<ExtensionOfferDto>? Extensions = null, int? InventoryMinutes = null, bool InventorySync = false);
 
 /// <summary>Erweiterung, die der Agent beim Server holen und laden soll. Was hier fehlt, entfernt er wieder.</summary>
 public sealed record ExtensionOfferDto(string Id, string Version, string MinAgent, string Sha256);
@@ -247,6 +250,8 @@ public static class AgentActions
     /// <summary>So beginnt <see cref="AgentActionResult.Output"/>, wenn der Agent das Ergebnis später per ReportJobResult nachreicht.</summary>
     public const string JobPrefix = "job:";
 
+    /// <summary>Geladene Werkzeuge im Hintergrundmodus erneuern (ab Agent 0.78.0): Args session, tools (JSON-Liste aus <see cref="BackgroundLaunch"/>). Das Ergebnis kommt als Auftrag nach.</summary>
+    public const string BackgroundRefresh = "background.refresh";
     /// <summary>Programm im Hintergrundmodus starten (ab Agent 0.74.0): Args session, launch (JSON <see cref="BackgroundLaunch"/>).</summary>
     public const string BackgroundRun = "background.run";
 
@@ -264,6 +269,9 @@ public static class AgentActions
     public const string NetDevice = "net.device";
     /// <summary>Router über TR-064 steuern (ab 0.63.0): Args command, JSON <see cref="Tr064Command"/>. Output: JSON <see cref="Tr064Answer"/>. Auch hier nie die Args ins Log.</summary>
     public const string NetControl = "net.control";
+
+    /// <summary>Alle SNMP-Werte eines Geräts ohne Agent lesen (ab 0.78.0): Args op (start, stop), bei start order (JSON <see cref="SnmpWalkOrder"/>), bei stop id. Die Werte kommen in Teilen über ReportSnmpWalk.</summary>
+    public const string SnmpWalk = "net.walk";
     /// <summary>
     /// Der Agent soll einen früheren Eintrag desselben Geräts weiterführen (ab 0.65.0): Args id, secret. Er speichert sie und verbindet sich
     /// damit neu. Das Geheimnis steht in den Args, sie gehören nie ins Log.
@@ -313,6 +321,16 @@ public static class AgentActions
     public const string Services = "svc.list";
     /// <summary>Dienst steuern: Args name, op (start, stop, restart, starttype), bei starttype type (auto, delayed, manual, disabled; Linux nur auto und manual).</summary>
     public const string ServiceControl = "svc.control";
+
+    /// <summary>
+    /// Reiter „System“ (ab 0.78.0): Sicherheit, Netzwerk, offene Ports, Freigaben, Drucker, Treiber, Zertifikate und Fehler aus dem Ereignisprotokoll.
+    /// Kommen nur mit dem Inventar oder zusammen über <see cref="SystemList"/>. Args kind, leer = alle. Output: JSON, Art → Stand.
+    /// </summary>
+    public const string SystemList = "sys.list", SystemSecurity = "sys.security", SystemNetwork = "sys.network", SystemPorts = "sys.ports", SystemShares = "sys.shares", SystemPrinters = "sys.printers",
+        SystemDrivers = "sys.drivers", SystemCertificates = "sys.certs", SystemEvents = "sys.events";
+    public static readonly IReadOnlyList<string> SystemKinds = [SystemSecurity, SystemNetwork, SystemPorts, SystemShares, SystemPrinters, SystemDrivers, SystemCertificates, SystemEvents];
+    /// <summary>Einzelheiten aller VMs, Gäste oder Container (ab 0.78.0): JSON, Kennung → Einzelheiten.</summary>
+    public const string HyperVDetails = "hv.details", ProxmoxDetails = "pve.details", ProxmoxAllSnapshots = "pve.snaps", DockerDetails = "docker.details";
 
     /// <summary>Größter Stand je Reiter in <see cref="InventoryDto.Snapshots"/> (ab 0.46.0); größere lässt der Agent weg.</summary>
     public const int MaxSnapshotChars = 300_000;
@@ -439,7 +457,8 @@ public sealed record RegistryUserDto(string Sid, string Name, bool Active, bool 
 /// <summary>Ein laufender Prozess. Cpu in Prozent der Gesamtleistung aller Kerne.</summary>
 public sealed record ProcessDto(int Pid, string Name, double Cpu, long Memory, string? User, int Session);
 
-/// <summary>Installierte Anwendung. Source: msi, msi32, exe, exe32, dpkg, rpm. Scope: machine oder user.</summary>
+/// <summary>Installierte Anwendung. Source: msi, msi32, exe, exe32, dpkg, rpm, flatpak, snap. Scope: machine oder user.</summary>
+/// <param name="Detail">Kurzbeschreibung bzw. Kennung unter dem Namen (Linux, ab Agent 0.78.0).</param>
 /// <param name="FromSource">Quellpaket (dpkg, rpm; ab Agent 0.73.0). Die Distributionen führen Schwachstellen je Quellpaket. „-“: gehört nicht dazu, z. B. ein Kernel, der gerade nicht läuft.</param>
 /// <param name="SourceVersion">Version des Quellpakets, bei rpm mit Epoche.</param>
 /// <param name="File">Programmdatei und ihre eigene Version (Windows, ab Agent 0.73.0). Manche Programme aktualisieren sich, ohne den Eintrag in der Registrierung zu ändern.</param>
@@ -448,7 +467,8 @@ public sealed record SoftwareDto(string Id, string Name, string? Version, string
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? FromSource = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? SourceVersion = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? File = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? FileVersion = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? FileVersion = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Detail = null);
 
 /// <summary>Programm ohne Installation oder Setup-Datei, gefunden beim Schwachstellen-Scan (ab Agent 0.73.0).</summary>
 /// <param name="Kind">portable oder setup.</param>
@@ -532,7 +552,14 @@ public sealed record UpdateDto(string Id, string Title, string? Kb, string? Cate
     DateTimeOffset? Date, bool RebootRequired, string? Source = null, string? CurrentVersion = null, string? NewVersion = null, string? Reason = null);
 
 /// <summary>Anwendung aus einer Paketquelle für den Abgleich mit der Software-Liste (ab 0.22.0). Available leer = aktuell.</summary>
-public sealed record AppVersionDto(string Name, string Id, string Version, string? Available, string Source, bool? Installed = null, string? Description = null, string? Note = null);
+/// <param name="Origin">Quellen eines Treffers: bei Flatpak die Namen, durch Komma getrennt, bei Snap der Herausgeber (ab Agent 0.78.0).</param>
+/// <param name="Classic">Snap ohne Abschottung, voller Zugriff auf das System.</param>
+public sealed record AppVersionDto(string Name, string Id, string Version, string? Available, string Source, bool? Installed = null, string? Description = null, string? Note = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Origin = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? Classic = null);
+
+/// <summary>Flatpak am Gerät (ab Agent 0.78.0): eingerichtete Quellen für alle Benutzer und die Benutzer, für die sich einzeln installieren lässt.</summary>
+public sealed record FlatpakDto(IReadOnlyList<string> Remotes, IReadOnlyList<string> Users);
 
 /// <summary>
 /// Eintrag aus einer weiteren Update-Quelle (ab Agent 0.67.0): Docker-Images, Firmware, Dienste mit altem Stand, macOS, Apps ohne
@@ -562,7 +589,7 @@ public sealed record UpdateStateDto(DateTimeOffset? ScannedUtc, string? Source, 
     IReadOnlyList<AppVersionDto>? Apps = null, IReadOnlyList<string>? Managers = null, IReadOnlyList<string>? Installable = null,
     IReadOnlyList<InstallJobDto>? Installs = null, string? Output = null,
     IReadOnlyList<ExtraUpdateDto>? Extras = null, IReadOnlyList<string>? ExtraNotes = null, OfficeDto? Office = null, IReadOnlyList<string>? Compared = null,
-    IReadOnlyList<FailedUpdateDto>? Failures = null, IReadOnlyList<PackageMatchDto>? Matches = null, IReadOnlyList<UpdateRunDto>? Runs = null);
+    IReadOnlyList<FailedUpdateDto>? Failures = null, IReadOnlyList<PackageMatchDto>? Matches = null, IReadOnlyList<UpdateRunDto>? Runs = null, FlatpakDto? Flatpak = null);
 
 /// <summary>Ein Programm im laufenden oder letzten Auftrag (ab Agent 0.75.0).</summary>
 /// <param name="State">waiting, running, done oder failed.</param>

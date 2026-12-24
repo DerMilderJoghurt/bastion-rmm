@@ -19,9 +19,10 @@
     // Mit einer Kachel aus dem Cockpit bleiben die eigenen Filter unberührt.
     function save() { if (tile) return; try { localStorage.setItem(StateKey, JSON.stringify({ ...state, page: 1 })); } catch { } }
 
+    const S = window.bastionSessions;
     const statusOf = r => r.removing ? 'Wird entfernt' : r.maintenance ? 'Wartung' : r.state?.levelLabel ? `Offline (${r.state.levelLabel})` : r.state?.label ?? (r.online ? 'Online' : 'Offline');
     const text = {
-        name: r => r.name, customer: r => r.customer || 'Nicht zugeordnet', site: r => r.site || '–', user: r => r.user || '–',
+        name: r => r.name, customer: r => r.customer || 'Nicht zugeordnet', site: r => r.site || '–', user: r => S.names(r.session), session: r => S.text(r.session),
         class: r => r.class || '–', status: statusOf, os: r => r.os || '–', ip: r => r.ip || r.publicIp || '–', agent: r => r.agent || '–', updates: r => r.updates == null ? '–' : String(r.updates),
         seen: r => r.seen ? new Date(r.seen).toLocaleString('de-DE') : 'nie',
     };
@@ -30,12 +31,14 @@
         seen: r => -(r.seen ? Date.parse(r.seen) : 0),
         ip: r => (r.ip || r.publicIp || '').split('.').map(n => n.padStart(3, '0')).join('.'),
         updates: r => r.updates ?? null,
+        user: r => { const n = r.session?.users[0]?.name ?? r.session?.last?.split('\\').pop(); return n ? n.toLowerCase() : null; },
+        session: r => r.session?.kind ? S.Order.indexOf(r.session.kind) : null,
         agent: r => (r.agent || '').split('.').map(n => n.padStart(5, '0')).join('.'),
     };
     // Spalten (ab 0.43.0): Auswahl und Reihenfolge im Benutzerprofil, eigene Felder kommen dazu.
     const colData = JSON.parse($('#devices-columns')?.textContent || '{}');
     const Base = [
-        ['customer', 'Kunde', true], ['site', 'Standort', true], ['user', 'Letzter Benutzer', true], ['class', 'Klasse', true],
+        ['customer', 'Kunde', true], ['site', 'Standort', true], ['user', 'Benutzer', true], ['session', 'Sitzung', true], ['class', 'Klasse', true],
         ['status', 'Status', true], ['os', 'Betriebssystem', true], ['ip', 'IP-Adresse', false], ['agent', 'Agent', true], ['updates', 'Updates', true], ['seen', 'Letzter Heartbeat', false],
     ];
     const Extra = [
@@ -91,7 +94,8 @@
 
     const colFilter = bastionFilter.columns({
         table: $('[data-dev-head]').closest('table'), cols: () => state.cols, items: () => rows.filter(matches), label: k => k === 'name' ? 'Name' : Cols.get(k).label,
-        value: (r, k) => k === 'tags' ? r.tags.length ? r.tags : '' : k === 'updates' && r.updates == null ? 'Unbekannt' : text[k]?.(r),
+        value: (r, k) => k === 'tags' ? r.tags.length ? r.tags : '' : k === 'updates' && r.updates == null ? 'Unbekannt'
+            : k === 'user' ? r.session?.users.length ? r.session.users.map(u => u.name) : r.session?.last?.split('\\').pop() || '–' : k === 'session' ? S.Labels[r.session?.kind] ?? '–' : text[k]?.(r),
         range: k => k === 'updates', name: (k, v) => k === 'updates' && v === '0' ? 'Keine' : undefined, change: () => { state.page = 1; save(); render(); },
     });
     /** Alles außer den Filtern in den Spaltenköpfen. */
@@ -104,7 +108,7 @@
         if (state.tag && !r.tags.some(t => t.toLowerCase() === state.tag.toLowerCase())) return false;
         if (state.q) {
             const q = state.q.toLowerCase();
-            const hay = [r.name, r.computer, ...r.tags, r.publicIp, r.net?.kind, ...columns.map(k => k === 'updates' ? '' : text[k]?.(r))].filter(Boolean).join(' ').toLowerCase();
+            const hay = [r.name, r.computer, ...r.tags, r.publicIp, r.net?.kind, ...(r.session?.users.map(u => u.user) ?? []), ...columns.map(k => k === 'updates' ? '' : text[k]?.(r))].filter(Boolean).join(' ').toLowerCase();
             if (!q.split(/\s+/).every(part => hay.includes(part))) return false;
         }
         return true;
@@ -191,7 +195,7 @@
         switch (k) {
             case 'customer': { const td = el('td'); if (r.customerId) { const l = el('a', 'plain', r.customer); l.href = `/customers/${r.customerId}`; td.append(l); } else td.append(el('span', 'unassigned', 'nicht zugeordnet')); return td; }
             case 'site': { const td = el('td'); if (r.siteId) { const l = el('a', 'plain', r.site); l.href = `/sites/${r.siteId}`; td.append(l); } else td.append(el('span', 'muted', '–')); return td; }
-            case 'user': return el('td', r.user ? '' : 'muted', r.user || '–');
+            case 'user': case 'session': return S.cell(el('td', 'nowrap'), r.session, k);
             case 'class': if (r.net) { const td = el('td', null, r.class); td.append(el('small', 'dev-kind', r.look.label)); return td; } return el('td', r.class ? '' : 'muted', r.class || '–');
             case 'status': {
                 const td = el('td', 'status-cell'), plain = r.removing || r.maintenance;
@@ -445,11 +449,11 @@
     // Neustart und Herunterfahren zeigen vorher, welche Geräte es trifft (ab 0.70.2).
     function power(op, chosen) {
         const d = document.getElementById('bulk-power-dialog'), form = d.querySelector('form'), restart = op === 'restart';
-        const hit = chosen.filter(r => r.online && !r.net), left = chosen.length - hit.length;
-        if (!hit.length) return window.bastionAlert(`Keines der markierten Geräte ist online und hat einen Agent.`, { title: restart ? 'Neu starten' : 'Herunterfahren' });
+        const hit = chosen.filter(r => (restart || r.online) && !r.net), away = hit.filter(r => !r.online).length, left = chosen.length - hit.length;
+        if (!hit.length) return window.bastionAlert(restart ? 'Auf keinem der markierten Geräte läuft ein Agent.' : 'Keines der markierten Geräte ist online und hat einen Agent.', { title: restart ? 'Neu starten' : 'Herunterfahren' });
         form.reset(); form.dataset.bulkForm = op;
         d.querySelector('h2').textContent = d.querySelector('[data-power-go]').textContent = restart ? 'Neu starten' : 'Herunterfahren';
-        d.querySelector('[data-power-lead]').textContent = `${hit.length} ${hit.length === 1 ? 'Gerät wird' : 'Geräte werden'} ${restart ? 'neu gestartet' : 'heruntergefahren'}. Nicht gespeicherte Arbeit angemeldeter Benutzer geht verloren.${restart ? '' : ' Danach sind sie offline, bis jemand sie einschaltet.'}${left ? ` ${left} weitere${left === 1 ? 's' : ''} ${left === 1 ? 'ist' : 'sind'} offline oder ohne Agent und ${left === 1 ? 'bleibt' : 'bleiben'} unberührt.` : ''}`;
+        d.querySelector('[data-power-lead]').textContent = `${hit.length} ${hit.length === 1 ? 'Gerät wird' : 'Geräte werden'} ${restart ? 'neu gestartet' : 'heruntergefahren'}. Nicht gespeicherte Arbeit angemeldeter Benutzer geht verloren.${restart ? '' : ' Danach sind sie offline, bis jemand sie einschaltet.'}${away ? ` ${away} davon ${away === 1 ? 'ist' : 'sind'} offline und ${away === 1 ? 'startet' : 'starten'} neu, sobald ${away === 1 ? 'es sich meldet' : 'sie sich melden'}.` : ''}${left ? ` ${left} weitere${left === 1 ? 's' : ''} ${left === 1 ? 'ist' : 'sind'} ${restart ? '' : 'offline oder '}ohne Agent und ${left === 1 ? 'bleibt' : 'bleiben'} unberührt.` : ''}`;
         d.querySelector('[data-power-list]').replaceChildren(...hit.map(r => el('li', null, [r.name, r.customer].filter(Boolean).join(' · '))));
         d.showModal();
     }

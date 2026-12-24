@@ -1,0 +1,22 @@
+@page "/settings/sensors"
+@model Bastion.Server.Pages.Settings.SensorsModel
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Sensoren";
+}
+<div class="page-head"><div><h1>Sensoren</h1><p class="summary">Bausteine für die Überwachung: Jeder Sensor misst eine Sache auf dem Gerät.</p></div></div>
+<section class="card" data-sensors>
+    <div class="card-head"><h2>Verfügbare Sensoren</h2><label class="tokens-search" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" /></svg><input type="search" placeholder="Sensor suchen …" aria-label="Sensoren durchsuchen" /></label></div>
+    <div class="table-scroll"><table class="devices" data-cols="sensors"><thead><tr><th>Sensor</th><th>Kategorie</th><th>Verfügbarkeit</th><th>Versionen</th><th>Standard-Intervall</th></tr></thead><tbody></tbody></table></div>
+    <p class="empty flat" data-sensor-empty hidden>Noch gibt es keine Sensoren. Sie kommen zusammen mit der Überwachung und stehen dann hier mit ihren Versionen.</p>
+</section>
+<dialog class="modal sensor-dialog" data-sensor-dialog aria-labelledby="sensor-title">
+    <div class="modal-body">
+        <div class="modal-head"><div><h2 id="sensor-title"></h2><p class="muted fine mono" data-sensor-id></p></div><button type="button" class="icon-button" data-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div>
+        <p data-sensor-text></p>
+        <div class="tags" data-sensor-tags></div>
+        <h3>Versionen</h3>
+        <div class="sensor-versions" data-sensor-versions></div>
+    </div>
+</dialog>
+<script src="~/js/sensors.js" asp-append-version="true"></script>

@@ -29,11 +29,12 @@
     {
         <h2 class="block-title">Reihenfolge</h2>
         <p class="muted">Hat eine Quelle das Paket, zählen die Quellen darunter für dieses Paket nicht.@(enabled ? "" : " Alle Quellen sind ausgeschaltet, damit ist Chocolatey aus.")</p>
-        <ul class="ext-repos pkg-list">
+        <ul class="ext-repos pkg-list" data-bulk="Quelle|Quellen" data-bulk-verb="entfernen" data-bulk-text="Bastion nimmt die Quellen auch auf den Geräten heraus. Installierte Programme bleiben, bekommen von dort aber keine Updates mehr.">
             @for (var i = 0; i < Model.All.Count; i++)
             {
                 var r = Model.All[i];
                 <li>
+                    <span class="sel"></span>
                     <div class="pkg-order">
                         <form method="post" asp-page-handler="Move"><input type="hidden" name="source" value="@r.Id" /><input type="hidden" name="up" value="true" /><button type="submit" class="icon-button" disabled="@(i == 0)" aria-label="@r.Name nach oben">@Html.Raw(Ico("M6 15l6-6 6 6"))</button></form>
                         <form method="post" asp-page-handler="Move"><input type="hidden" name="source" value="@r.Id" /><input type="hidden" name="up" value="false" /><button type="submit" class="icon-button" disabled="@(i == Model.All.Count - 1)" aria-label="@r.Name nach unten">@Html.Raw(Ico("M6 9l6 6 6-6"))</button></form>
@@ -48,7 +49,7 @@
                         <button type="button" class="button secondary" data-pkg-test="@r.Id" data-name="@r.Name">Testen</button>
                         <button type="button" class="button secondary" data-pkg-open="pkg-@r.Id">Ändern</button>
                         <form method="post" asp-page-handler="Switch"><input type="hidden" name="source" value="@r.Id" /><input type="hidden" name="on" value="@(r.Enabled ? "false" : "true")" /><button type="submit" class="button secondary">@(r.Enabled ? "Ausschalten" : "Einschalten")</button></form>
-                        @if (r.Extension is null) { <form method="post" asp-page-handler="Remove" data-ask="„@r.Name“ entfernen? Bastion nimmt die Quelle auch auf den Geräten heraus. Installierte Programme bleiben, bekommen von dort aber keine Updates mehr."><input type="hidden" name="source" value="@r.Id" /><button type="submit" class="button danger-outline">Entfernen</button></form> }
+                        @if (r.Extension is null) { <form method="post" asp-page-handler="Remove" data-bulk-name="@r.Name" data-ask="„@r.Name“ entfernen? Bastion nimmt die Quelle auch auf den Geräten heraus. Installierte Programme bleiben, bekommen von dort aber keine Updates mehr."><input type="hidden" name="source" value="@r.Id" /><button type="submit" class="button danger-outline">Entfernen</button></form> }
                     </div>
                 </li>
             }

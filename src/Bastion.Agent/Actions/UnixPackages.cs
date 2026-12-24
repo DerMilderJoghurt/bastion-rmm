@@ -15,15 +15,18 @@ public static partial class UnixPackages
     /// <summary>Paketquellen unter Linux und macOS (cask = Homebrew-Apps). Der Dialog „Software installieren“ kennt nur die aus <see cref="Managers"/>.</summary>
     public static readonly string[] Names = ["apt", "dnf", "zypper", "pacman", "brew", "cask", "snap", "flatpak", "mau"];
 
-    /// <summary>Quellen neben der Paketverwaltung (ab 0.67.0): nur aktualisieren, nicht installieren. mau = Microsoft AutoUpdate.</summary>
+    /// <summary>Quellen neben der Paketverwaltung (ab 0.67.0). Snap und Flatpak können seit 0.78.0 auch installieren und entfernen, mau (Microsoft AutoUpdate) nur aktualisieren.</summary>
     public static List<string> AdditionalManagers()
     {
         var list = new List<string>();
-        if (OperatingSystem.IsLinux() && File.Exists("/usr/bin/snap") && File.Exists("/run/snapd.socket")) list.Add("snap");
-        if (OperatingSystem.IsLinux() && File.Exists("/usr/bin/flatpak")) list.Add("flatpak");
+        if (Flatpak.Installed) list.Add("flatpak");
+        if (SnapStore.Installed) list.Add("snap");
         if (MicrosoftAutoUpdate.Installed) list.Add("mau");
         return list;
     }
+
+    /// <summary>Reiter im Dialog „Software installieren“.</summary>
+    public static List<string> DialogManagers() => [.. Managers(), .. AdditionalManagers().Where(m => m != "mau")];
 
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9.+_@-]{0,127}$")] private static partial Regex PackageName();
 
@@ -45,8 +48,9 @@ public static partial class UnixPackages
         return [];
     }
 
-    /// <summary>Nachinstallierbar: Homebrew auf dem Mac.</summary>
-    public static List<string> Installable() => OperatingSystem.IsMacOS() && BrewPath() is null ? ["brew"] : [];
+    /// <summary>Nachinstallierbar: Homebrew auf dem Mac, Flathub als Quelle für ein vorhandenes Flatpak.</summary>
+    public static List<string> Installable()
+        => OperatingSystem.IsMacOS() && BrewPath() is null ? ["brew"] : Flatpak.State is { } state && !state.Remotes.Contains(Flatpak.Flathub) ? [Flatpak.Flathub] : [];
 
     // ---------- Updates einlesen ----------
 
@@ -68,10 +72,8 @@ public static partial class UnixPackages
                     list.AddRange(pending.Select(p => new AppVersionDto(p.Key, p.Key, installed.GetValueOrDefault(p.Key, ""), p.Value, "snap")));
                     break;
                 case "flatpak":
-                    var (_, remote) = await RunAsync("/usr/bin/flatpak", ["remote-ls", "--system", "--updates", "--columns=application,version,name"], TimeSpan.FromMinutes(3), stdoutOnly: true);
-                    var updates = ParseFlatpaks(remote);
-                    var local = updates.Count == 0 ? [] : ParseFlatpaks((await RunAsync("/usr/bin/flatpak", ["list", "--system", "--columns=application,version,name"], TimeSpan.FromSeconds(30), stdoutOnly: true)).Output);
-                    list.AddRange(updates.Select(u => new AppVersionDto(u.Value.Name, u.Key, local.GetValueOrDefault(u.Key).Version ?? "", NewFlatpak(u.Value.Version, local.GetValueOrDefault(u.Key).Version), "flatpak")));
+                    list.AddRange(await Flatpak.UpdatesAsync());
+                    await Flatpak.RefreshAsync();
                     break;
                 case "mau":
                     list.AddRange(await MicrosoftAutoUpdate.ScanAsync());
@@ -80,9 +82,6 @@ public static partial class UnixPackages
         }
         return list;
     }
-
-    /// <summary>Laufzeiten bekommen neue Stände oft ohne neue Versionsnummer.</summary>
-    private static string NewFlatpak(string version, string? installed) => version.Length == 0 || version == installed ? "neuer Stand" : version;
 
     /// <summary>Tabelle von „snap list“ und „snap refresh --list“: Name und Version stehen in den ersten beiden Spalten.</summary>
     internal static Dictionary<string, string> ParseSnaps(string output)
@@ -189,10 +188,21 @@ public static partial class UnixPackages
 
     public static async Task<AgentActionResult> SearchAsync(string manager, string q)
     {
-        if (!Managers().Contains(manager)) return new AgentActionResult(false, "Diese Paketquelle gibt es auf dem Gerät nicht.");
+        if (!DialogManagers().Contains(manager)) return new AgentActionResult(false, "Diese Paketquelle gibt es auf dem Gerät nicht.");
         List<AppVersionDto> hits;
         switch (manager)
         {
+            case "flatpak":
+                hits = Rank(await Flatpak.SearchAsync(q), q);
+                break;
+            case "snap":
+            {
+                // Der Store ordnet selbst nach Bedeutung.
+                var (found, error) = await SnapStore.SearchAsync(q);
+                if (error is not null) return new AgentActionResult(false, error);
+                hits = [.. found.OrderBy(h => h.Id.Equals(q, StringComparison.OrdinalIgnoreCase) ? 0 : 1).Take(40)];
+                break;
+            }
             case "apt":
             {
                 var (_, output) = await RunAsync("apt-cache", ["search", "--names-only", "--", q], TimeSpan.FromSeconds(30));
@@ -246,7 +256,8 @@ public static partial class UnixPackages
     /// <summary>Genaue Treffer zuerst, dann Namen, die mit dem Suchbegriff beginnen; höchstens 40.</summary>
     private static List<AppVersionDto> Rank(IEnumerable<AppVersionDto> hits, string q)
         => hits.DistinctBy(h => h.Id)
-            .OrderBy(h => h.Id.Equals(q, StringComparison.OrdinalIgnoreCase) ? 0 : h.Id.StartsWith(q, StringComparison.OrdinalIgnoreCase) ? 1 : 2)
+            .OrderBy(h => h.Id.Equals(q, StringComparison.OrdinalIgnoreCase) || h.Name.Equals(q, StringComparison.OrdinalIgnoreCase) ? 0
+                : h.Id.StartsWith(q, StringComparison.OrdinalIgnoreCase) || h.Name.StartsWith(q, StringComparison.OrdinalIgnoreCase) ? 1 : 2)
             .ThenBy(h => h.Id.Length).ThenBy(h => h.Id, StringComparer.Ordinal).Take(40).ToList();
 
     /// <summary>„paket - Beschreibung“</summary>
@@ -296,16 +307,16 @@ public static partial class UnixPackages
     private static readonly Dictionary<string, string> AptEnv = new() { ["DEBIAN_FRONTEND"] = "noninteractive" };
 
     /// <summary>Befehl für install, upgrade oder uninstall; version = bestimmte Version (apt, dnf, zypper), sonst die neueste.</summary>
-    public static async Task<(PackageCommand? Command, string? Error)> CommandAsync(string manager, string package, string verb, string? version)
+    public static async Task<(PackageCommand? Command, string? Error)> CommandAsync(string manager, string package, string verb, string? version, params string[] extra)
     {
         if (!ValidName(package)) return (null, "Ungültiger Paketname.");
         if (AdditionalManagers().Contains(manager))
         {
-            if (verb != "upgrade") return (null, "Über diese Quelle kann Bastion nur aktualisieren.");
             return manager switch
             {
-                "snap" => (new PackageCommand("/usr/bin/snap", ["refresh", package], "snap", c => c == 0), null),
-                "flatpak" => (new PackageCommand("/usr/bin/flatpak", ["update", "--system", "-y", "--noninteractive", package], "flatpak", c => c == 0), null),
+                "snap" => SnapStore.Command(package, verb, extra),
+                "flatpak" => await Flatpak.CommandAsync(package, verb, extra),
+                _ when verb != "upgrade" => (null, "Über diese Quelle kann Bastion nur aktualisieren."),
                 _ => await MicrosoftAutoUpdate.UpgradeAsync(package),
             };
         }
@@ -319,7 +330,7 @@ public static partial class UnixPackages
                 var target = pinned is null ? package : $"{package}={pinned}";
                 return (new PackageCommand("/usr/bin/apt-get", verb switch
                 {
-                    "uninstall" => ["-y", "remove", "--", package],
+                    "uninstall" => ["-y", "-o", "DPkg::Lock::Timeout=30", "remove", "--", package],
                     "upgrade" when pinned is null => ["-y", .. conf, "install", "--only-upgrade", "--", package],
                     _ => ["-y", .. conf, "install", "--", target],
                 }, "apt-get", Zero, AptEnv), null);

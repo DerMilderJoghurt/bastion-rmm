@@ -38,6 +38,11 @@
 
     // ---- Tabelle ----
     const head = $('[data-users-head]'), body = $('[data-users-rows]'), per = $('[data-users-per]');
+    if (canManage) head.append(el('th', 'sel'));
+    const bulk = canManage && window.bastionBulk(head.closest('table'), {
+        one: 'Benutzer', many: 'Benutzer', text: 'Laufende Sitzungen enden sofort.', done: () => refresh(),
+        remove: r => post('Action', { user: r.id, op: 'delete' }),
+    });
     for (const c of Columns) {
         const th = el('th'); th.dataset.col = c.key;
         const b = el('button', 'th-sort'); b.type = 'button';
@@ -76,6 +81,7 @@
         b.setAttribute('aria-label', `Aktionen für ${r.name}`); b.innerHTML = ico('M5 12h.01M12 12h.01M19 12h.01');
         b.addEventListener('click', e => { e.stopPropagation(); openMenu(r, b); });
         more.append(b);
+        if (bulk) tr.append(r.self ? bulk.cell() : bulk.cell(r.id, r.name, r));
         tr.append(name, el('td', null, r.email || '–'), role, status, two, el('td', null, column('lastLogin').text(r)), el('td', 'muted', column('created').text(r)), more);
         return tr;
     }
@@ -93,7 +99,7 @@
         });
         colFilter.draw(list.length, rows.filter(matches).length);
         if (part.length) body.replaceChildren(...part.map(row));
-        else { const tr = el('tr'), td = el('td', 'empty-row', 'Kein Benutzer passt zu Suche und Filtern.'); td.colSpan = Columns.length + 1; tr.append(td); body.replaceChildren(tr); }
+        else { const tr = el('tr'), td = el('td', 'empty-row', 'Kein Benutzer passt zu Suche und Filtern.'); td.colSpan = Columns.length + (bulk ? 2 : 1); tr.append(td); body.replaceChildren(tr); }
         $('[data-users-range]').textContent = list.length ? `${from + 1}–${from + part.length} von ${list.length}` : '0 von 0';
         const pager = $('[data-users-pager]');
         const btn = (text, to, off, label) => { const b = el('button', 'icon-button' + (to === page && !label ? ' on' : ''), text); b.type = 'button'; b.disabled = off; if (label) b.setAttribute('aria-label', label); b.addEventListener('click', () => { page = to; render(); }); return b; };

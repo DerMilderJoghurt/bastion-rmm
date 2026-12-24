@@ -4,9 +4,8 @@
     const root = document.querySelector('[data-admin]');
     if (!root) return;
     const kind = root.dataset.admin, base = root.dataset.base, os = root.dataset.os;
-    const online = root.dataset.online !== '0';
-    // Offline zeigt der Reiter den gespeicherten Stand, Änderungen gehen dann nicht.
-    const can = { password: online && root.dataset.canPassword === '1', manage: online && root.dataset.canManage === '1', install: root.dataset.canInstall === '1' };
+        // Offline zeigt der Reiter den gespeicherten Stand, Änderungen gehen dann nicht.
+    const can = { password: root.dataset.canPassword === '1', manage: root.dataset.canManage === '1', install: root.dataset.canInstall === '1' };
     // „Benutzer“ und „Gruppen“ (ab 0.70.2). Die Ansicht steht in der Adresse, damit Links und Neuladen sie treffen.
     window.bastionUserView = view => {
         root.querySelectorAll('[data-ug-view]').forEach(v => { v.hidden = v.dataset.ugView !== view; });
@@ -84,15 +83,17 @@
         if (f === 'locked') list = list.filter(u => u.locked);
         $('[data-live-title]').textContent = `${mode === 'ad' ? 'AD-Benutzer' : 'Lokale Benutzer'} (${list.length}${list.length !== users.length ? ` von ${users.length}` : ''})`;
         document.querySelectorAll('[data-ug-count="users"]').forEach(b => { b.textContent = `${mode === 'ad' ? 'AD-Benutzer' : 'Benutzer'} ${list.length === users.length ? users.length : `${list.length} von ${users.length}`}`; });
+        rows.closest('table').classList.toggle('bulk-none', !users.some(deletable));
         rows.replaceChildren(...sortBy(list).map(u => {
             const tr = el('tr');
             const name = el('td');
             name.append(el('span', 'sw-name', u.name));
             if (u.source === 'pve') name.append(' ', el('span', 'badge brand', 'Proxmox'));
-            // Dieses Konto verwaltet Bastion. Ein Kennwort von Hand würde beim nächsten Wechsel ohnehin überschrieben.
-            const managed = mode === 'local' && window.bastionAdminAccount && u.name.toLowerCase() === window.bastionAdminAccount.toLowerCase();
+            const managed = isManaged(u);
             if (managed) name.append(' ', el('span', 'badge brand', 'Bastion'));
             if (u.builtIn) name.append(' ', el('span', 'badge warn', 'Built-in'));
+            const session = signedIn(u);
+            if (session) name.append(' ', window.bastionSessions.badge(session.state, session.since));
             if (u.neverExpires) name.append(' ', el('span', 'badge', 'Kennwort läuft nie ab'));
             if (u.description) name.title = u.description;
             const status = el('td');
@@ -109,14 +110,27 @@
                     act.append(iconButton(u.admin ? 'Admin-Rechte entziehen' : 'Admin-Rechte geben', Icons.crown, () => userOp(u, 'admin', { admin: u.admin ? 'false' : 'true' }), u.admin ? 'on' : ''));
                 if ((can.manage || (mode === 'ad' && can.password)) && !(pve && u.builtIn))
                     act.append(u.enabled ? iconButton('Deaktivieren', Icons.stop, () => userOp(u, 'disable'), 'danger') : iconButton('Aktivieren', Icons.start, () => userOp(u, 'enable')));
-                if (mode === 'local' && can.manage && !u.builtIn) act.append(iconButton('Löschen', Icons.trash, () => userOp(u, 'delete'), 'danger'));
+                if (deletable(u)) act.append(iconButton('Löschen', Icons.trash, () => userOp(u, 'delete'), 'danger'));
             }
-            tr.append(name, td(u.fullName, 'muted'));
+            tr.append(deletable(u) ? bulk.cell(`${u.source || ''}|${u.name}`, u.name, u) : bulk.cell(), name, td(u.fullName, 'muted'));
             if (mode === 'ad') tr.append(td(u.container, 'muted fine'));
             tr.append(status, admin, td(fmtDate(u.passwordChanged), 'muted'), td(fmtTime(u.lastLogon), 'muted'), act);
             return tr;
         }));
     }
+    /** Ist dieses Konto gerade angemeldet? Gleiche Namen aus einer Domäne zählen nicht zum lokalen Konto. */
+    const signedIn = u => u.source === 'pve' ? null : window.bastionSessions?.now?.users.find(s => {
+        const [name, domain] = s.user.toLowerCase().split('\\').reverse();
+        return name === u.name.toLowerCase() && (mode === 'ad' || !domain || domain === (root.dataset.computer || '').toLowerCase());
+    });
+    if (kind === 'users') document.addEventListener('bastion:sessions', () => { if (users.length) renderUsers(); });
+    const deletable = u => mode === 'local' && can.manage && !u.builtIn && !isManaged(u);
+    // Dieses Konto verwaltet Bastion. Ein Kennwort von Hand würde beim nächsten Wechsel ohnehin überschrieben.
+    const isManaged = u => mode === 'local' && window.bastionAdminAccount && u.name.toLowerCase() === window.bastionAdminAccount.toLowerCase();
+    const bulk = kind === 'users' && window.bastionBulk(rows.closest('table'), {
+        one: 'Benutzer', many: 'Benutzer', text: 'Die Benutzerordner bleiben erhalten.', done: () => loadUsers(true),
+        async remove(u) { setState(`${u.name}: wird gelöscht …`, 'maint'); return post('User', { op: 'delete', name: u.name }); },
+    });
     async function userOp(u, op, extra = {}) {
         const text = {
             disable: `„${u.name}“ deaktivieren? Der Benutzer kann sich danach nicht mehr anmelden.`,
@@ -198,7 +212,7 @@
             $('[data-users-hint]').textContent = mode === 'ad'
                 ? `Domänencontroller: Benutzer der Domäne ${r.data.domain || ''}. Kennwörter zurücksetzen, Konten entsperren, aktivieren und deaktivieren.`
                 : os === 'windows' ? 'Lokale Benutzer des Geräts.' : (users.some(u => u.source === 'pve') ? 'root und Benutzer des Geräts mit UID ab 1000 (übrige Systemkonten ausgeblendet) sowie die Benutzer der Proxmox-Oberfläche.' : 'root und Benutzer des Geräts mit UID ab 1000 (übrige Systemkonten ausgeblendet).');
-            if (stand.offline) $('[data-users-hint]').textContent += ' Das Gerät ist offline, Änderungen sind erst wieder online möglich.';
+            if (stand.offline) $('[data-users-hint]').textContent += ' Das Gerät ist offline, Änderungen merkt Bastion vor.';
             render();
         } catch (e) { setState(e.message, ''); }
     }
@@ -234,7 +248,7 @@
             const run = runState(u.id);
             if (run) act.append(run);
             else if (can.install) {
-                const b = el('button', 'button secondary small', 'Aktualisieren'); b.type = 'button'; b.disabled = !!state.job || stand.offline;
+                const b = el('button', 'button secondary small', 'Aktualisieren'); b.type = 'button'; b.disabled = !!state.job;
                 b.addEventListener('click', () => updateOp('install', [u.id], u.title));
                 act.append(b);
             }
@@ -351,7 +365,7 @@
             name.append(el('span', 'muted fine upd-note', f.reason || 'Das System nennt keinen Grund.'));
             if (!f.open) act.append(el('span', 'muted fine', 'Nicht mehr offen'));
             else if (can.install) {
-                const b = el('button', 'button secondary small', 'Erneut versuchen'); b.type = 'button'; b.disabled = !!state.job || stand.offline;
+                const b = el('button', 'button secondary small', 'Erneut versuchen'); b.type = 'button'; b.disabled = !!state.job;
                 b.addEventListener('click', () => retry(f));
                 act.append(b);
                 const entry = (state.extras || []).find(x => x.id === f.id && x.action) || state.available.find(u => u.id === f.id);
@@ -369,7 +383,7 @@
         for (const c of root.querySelectorAll('[data-upd-card]')) c.hidden = c.dataset.updCard !== name;
     }
     function restartButton(fn) {
-        const b = el('button', 'button secondary small', 'Beenden, aktualisieren, starten'); b.type = 'button'; b.disabled = !!state.job || stand.offline;
+        const b = el('button', 'button secondary small', 'Beenden, aktualisieren, starten'); b.type = 'button'; b.disabled = !!state.job;
         b.dataset.tip = 'Ein geöffnetes Programm wird beim Benutzer beendet und nach dem Update wieder gestartet.';
         b.addEventListener('click', fn);
         return b;
@@ -404,7 +418,7 @@
             const run = runState(x.id);
             if (run) act.append(run);
             else if (x.action && allowed(x)) {
-                const b = el('button', 'button secondary small', x.action === 'takeover' ? `In ${sourceNames[x.source.slice('without:'.length)] || 'Paketquelle'} übernehmen` : ExtraAction[x.action] || x.action); b.type = 'button'; b.disabled = !!state.job || stand.offline;
+                const b = el('button', 'button secondary small', x.action === 'takeover' ? `In ${sourceNames[x.source.slice('without:'.length)] || 'Paketquelle'} übernehmen` : ExtraAction[x.action] || x.action); b.type = 'button'; b.disabled = !!state.job;
                 b.addEventListener('click', () => runExtra(x));
                 act.append(b);
                 if (closable(x)) act.append(restartButton(() => runExtra(x, 'ask')));
@@ -440,8 +454,8 @@
         window.bastionOutput.show(box, text, { running, empty: 'Der Auftrag ist gestartet, gleich folgt die Ausgabe …' });
     }
     function updateButtons() {
-        const busy = !!state?.job || stand.offline;
-        $('[data-upd-scan]').disabled = busy || !state?.supported;
+        const busy = !!state?.job;
+        $('[data-upd-scan]').disabled = busy || stand.offline || !state?.supported;
         const inst = $('[data-upd-install]');
         if (inst) {
             const ids = [...selected].filter(id => state?.available.some(u => u.id === id));

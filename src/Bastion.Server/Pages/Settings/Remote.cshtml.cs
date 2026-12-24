@@ -11,7 +11,7 @@ namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Erlaubte Funktionen, Frage und Meldung bei der Fernwartung, global, je Zuweisung, Kunde, Standort und Gerät (ab 0.65.0).</summary>
 [RequirePermission(Permissions.SettingsManage, global: true)]
-public sealed class RemoteModel(BastionDbContext db, RemoteRules remoteRules, AuditLog audit) : PageModel
+public sealed class RemoteModel(BastionDbContext db, RemoteRules remoteRules, Background.ToolSettings tools, AuditLog audit) : PageModel
 {
     /// <param name="Scope">customer, site, device oder network.</param>
     /// <param name="Groups">Gerätearten, um die es hier geht, siehe <see cref="RemoteFunctions.Groups"/>.</param>
@@ -28,6 +28,7 @@ public sealed class RemoteModel(BastionDbContext db, RemoteRules remoteRules, Au
     /// <summary>Geerbtes für den Dialog in den Einstellungen (js/agent-interface.js).</summary>
     public static string Above(RemoteSource source) => System.Text.Json.JsonSerializer.Serialize(new { locks = source.Locks ?? new Dictionary<string, string>(), source.Rule.Declutter, source.Rule.LockServer, source.Rule.ShowDuration, access = $"{source.From}: {source.Rule.Summary}" }, System.Text.Json.JsonSerializerOptions.Web);
 
+    public int ToolDays => tools.Days;
     public bool SameAsRustDesk => remoteRules.SameAsRustDesk;
     public RemoteRule Global => remoteRules.Global;
     public IReadOnlyDictionary<string, string>? GlobalLocks => remoteRules.ForGlobal.Locks;
@@ -105,6 +106,20 @@ public sealed class RemoteModel(BastionDbContext db, RemoteRules remoteRules, Au
             await audit.Compare("Globaler Standard", before, rule.Describe()).WriteAsync("settings.remote", null, (sameAsRustDesk ? "Zugriff wie bei RustDesk, sonst " : "") + rule.Describe(), ct);
         }
         Message = "Globaler Standard gespeichert.";
+        return RedirectToPage();
+    }
+
+    /// <summary>Wie oft Geräte nach neueren Fassungen der Werkzeuge im Hintergrundmodus sehen.</summary>
+    public async Task<IActionResult> OnPostToolsAsync(int toolDays, CancellationToken ct)
+    {
+        if (!Background.ToolSettings.IsValid(toolDays)) return BadRequest();
+        if (toolDays != tools.Days)
+        {
+            var before = tools.Days;
+            await tools.SaveAsync(db, toolDays, ct);
+            await audit.Compare("Tools aktualisieren", Background.ToolSettings.Text(before), Background.ToolSettings.Text(toolDays)).WriteAsync("settings.background", null, Background.ToolSettings.Text(toolDays), ct);
+        }
+        Message = "Tool-Updates gespeichert.";
         return RedirectToPage();
     }
 

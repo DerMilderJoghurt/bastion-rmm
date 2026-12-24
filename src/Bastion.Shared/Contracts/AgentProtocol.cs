@@ -82,6 +82,9 @@ public interface IAgentHubServer
     Task Heartbeat(HeartbeatDto heartbeat);
     Task ReportInventory(InventoryDto inventory);
 
+    /// <summary>Welche Bereiche der Server ganz braucht (ab 0.70.4), siehe <see cref="InventorySyncDto"/>.</summary>
+    Task<IReadOnlyList<string>> CompareInventory(InventorySyncDto sync);
+
     /// <summary>Der Agent fängt an zu inventarisieren, egal wer es ausgelöst hat (ab 0.61.2). Anzeige „Läuft“ am Gerät.</summary>
     Task ReportInventoryStarted();
 
@@ -90,6 +93,9 @@ public interface IAgentHubServer
 
     /// <summary>Ein Netzwerkscan ist fertig (ab 0.61.2).</summary>
     Task ReportNetworkScan(NetScanDto scan);
+
+    /// <summary>Ein Teil der SNMP-Werte eines Netzwerkgeräts (ab Agent 0.78.0). false = der Server will nichts mehr davon.</summary>
+    Task<bool> ReportSnmpWalk(SnmpWalkPart part);
 
     /// <summary>Ein Speedtest ist fertig (ab Agent 0.71.0).</summary>
     Task ReportSpeedTest(SpeedTestDto test);
@@ -141,6 +147,9 @@ public interface IAgentHubServer
 
     /// <summary>Ergebnisse der Skripte aus <see cref="IAgentHubClient.RunFieldScripts"/> (ab Agent 0.76.0).</summary>
     Task ReportFieldScripts(Guid run, IReadOnlyList<FieldScriptResultDto> results);
+
+    /// <summary>Wer angemeldet ist, gesperrt oder getrennt (ab Agent 0.78.0). Nach dem Verbinden und bei jeder Änderung.</summary>
+    Task ReportSessions(DeviceSessionsDto sessions);
 
     /// <summary>Was aus Nachrichten an Benutzer geworden ist (ab Agent 0.75.0).</summary>
     Task ReportNotices(IReadOnlyList<NoticeStateDto> states);

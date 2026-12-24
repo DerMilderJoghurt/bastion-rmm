@@ -1,0 +1,55 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Bastion.Server.Agents;
+using Bastion.Server.Data;
+using Bastion.Server.Users;
+using Bastion.Shared.Contracts;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.Pages.Devices;
+
+/// <summary>Reiter „System“ (ab 0.70.4) und die gespeicherten Einzelheiten zu VMs und Containern.</summary>
+public sealed partial class DetailsModel
+{
+    /// <summary>Sicherheit, Netzwerk, Ports, Freigaben, Drucker, Treiber, Zertifikate und Ereignisse. Wer Dienste sehen darf, sieht auch das.</summary>
+    public bool CanSystem => CanServices;
+
+    /// <param name="kind">Mit refresh=1: nur diesen Bereich live abfragen.</param>
+    public async Task<IActionResult> OnGetSystemAsync(Guid id, string? kind, bool refresh, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ServicesView, track: false, ct);
+        if (agent is null) return denied!;
+        var events = (await AuthorizeAsync(id, Permissions.EventsView, track: false, ct)).Agent is not null;
+        var kinds = AgentActions.SystemKinds.Where(k => k != AgentActions.SystemEvents || events).ToList();
+        var online = tracker.IsConnected(agent.Id);
+        var areas = new JsonObject();
+        if (refresh)
+        {
+            if (kind is null || !kinds.Contains(kind)) return BadRequest();
+            var live = await actions.RunAsync(agent.Id, AgentActions.SystemList, new Dictionary<string, string> { ["kind"] = kind }, CurrentUser, ct);
+            if (!live.Ok) return new JsonResult(new { ok = false, message = live.Message, online });
+            string? part;
+            try { part = JsonNode.Parse(live.Output ?? "{}")?[kind]?.ToJsonString(); } catch (JsonException) { part = null; }
+            if (await StoreAsync(agent, kind, part, ct) is not { } json) return new JsonResult(new { ok = false, message = "Antwort des Geräts unlesbar.", online });
+            areas[kind] = Area(json, DateTimeOffset.UtcNow, live: true);
+        }
+        else foreach (var row in await db.AgentSnapshots.AsNoTracking().Where(s => s.AgentId == agent.Id && kinds.Contains(s.Kind)).ToListAsync(ct)) areas[row.Kind] = Area(row.DataJson, row.AtUtc, live: false);
+        var old = !AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.SystemMinVersion);
+        var message = areas.Count > 0 ? null : old ? $"Dieser Reiter braucht am Gerät mindestens Agent {AgentFeatures.SystemMinVersion}, installiert ist {agent.AgentVersion}." : "Noch nichts gespeichert, kommt mit der nächsten Inventarisierung";
+        return Content(new JsonObject { ["ok"] = areas.Count > 0, ["message"] = message, ["online"] = online, ["areas"] = areas }.ToJsonString(), "application/json; charset=utf-8");
+        static JsonObject Area(string json, DateTimeOffset at, bool live) => new() { ["at"] = at.ToString("O"), ["live"] = live, ["data"] = JsonNode.Parse(json) };
+    }
+
+    /// <summary>Einzelheiten zu einer VM oder einem Container: online live, sonst der Stand aus dem Inventar (ab 0.70.4).</summary>
+    /// <param name="saved">Unter dieser Art liegen die Einzelheiten aller Einträge, Kennung → Stand.</param>
+    private async Task<IActionResult> DetailAsync(AgentEntity agent, string saved, string key, string kind, Dictionary<string, string> args, CancellationToken ct)
+    {
+        if (tracker.IsConnected(agent.Id)) return await LiveAsync(agent.Id, kind, args, ct);
+        var (json, at) = await SnapshotStore.LoadAsync(db, agent, saved, ct);
+        // Hyper-V schreibt seine Kennungen mal groß, mal klein.
+        var data = json is null ? null : (JsonNode.Parse(json) as JsonObject)?.FirstOrDefault(p => string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase)).Value;
+        return data is null ? Json(new AgentActionResult(false, "Das Gerät ist offline, und dazu ist noch nichts gespeichert."), null)
+            : Content(new JsonObject { ["ok"] = true, ["data"] = data.DeepClone(), ["at"] = at?.ToString("O"), ["online"] = false }.ToJsonString(), "application/json; charset=utf-8");
+    }
+}

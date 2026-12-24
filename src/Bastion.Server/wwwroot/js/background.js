@@ -5,7 +5,7 @@ window.bastionBackground = remote => {
     const { root, stage, canvas, toast, setState, send, simple, msg, restart } = remote;
     if (!('background' in root.dataset)) return null;
     // Bastion.Shared/Contracts/Background.cs
-    const T = { Windows: 0x09, Failed: 0x0A, Progress: 0x0B, Ready: 0x0C, Speed: 0x0D, ActivateWindow: 0x21, CloseWindow: 0x22, End: 0x23 };
+    const T = { Windows: 0x09, Failed: 0x0A, Progress: 0x0B, Ready: 0x0C, Speed: 0x0D, Refresh: 0x0E, ActivateWindow: 0x21, CloseWindow: 0x22, End: 0x23 };
     const Files = { Request: 0x40, UploadChunk: 0x41, Response: 0x50 }, Chunk = 256 * 1024;
     const $ = s => root.querySelector(s), $$ = s => [...root.querySelectorAll(s)];
     const token = $('input[name="__RequestVerificationToken"]').value;
@@ -55,10 +55,11 @@ window.bastionBackground = remote => {
         root.dataset.license = '1';
         afterLicense?.();
     });
-    function launchLicensed(fields, name) {
+    const launchLicensed = (fields, name) => askLicense(() => launch(fields, name));
+    function askLicense(then) {
         closeMenus();
         check.checked = false; agree.disabled = true;
-        afterLicense = () => launch(fields, name);
+        afterLicense = then;
         license.showModal();
     }
     root.addEventListener('click', ev => {
@@ -87,7 +88,49 @@ window.bastionBackground = remote => {
             if (search.value.trim() && found.length === 1) found[0].b.click();
         });
     }
-    const markLoaded = ids => ids.forEach(id => { const m = $(`[data-bg-run="tool"][data-target="${CSS.escape(id)}"] [data-bg-loaded]`); if (m) m.hidden = false; });
+    const markLoaded = ids => {
+        ids.forEach(id => { const m = $(`[data-bg-run="tool"][data-target="${CSS.escape(id)}"] [data-bg-loaded]`); if (m) m.hidden = false; });
+        showRefresh();
+    };
+
+    // ---- Tools aktualisieren (ab Agent 0.78.0) ----
+    const refreshers = $$('[data-bg-refresh]');
+    let refreshing = null;
+    const loadedOf = vendor => $$(`[data-bg-tools="${vendor}"] [data-bg-run="tool"]`).filter(b => !b.querySelector('[data-bg-loaded]').hidden).map(b => b.dataset.target);
+    function showRefresh() {
+        for (const b of refreshers) {
+            const count = loadedOf(b.dataset.bgRefresh).length;
+            b.disabled = !!b.dataset.old || !!refreshing || !count;
+            const why = b.dataset.old || (refreshing ? '' : count ? '' : 'Auf diesem Gerät ist noch keines dieser Tools geladen.');
+            b.parentElement.toggleAttribute('data-tip', !!why); if (why) b.parentElement.dataset.tip = why;
+            b.parentElement.querySelector('[data-bg-refresh-state]').textContent = refreshing === b.dataset.bgRefresh ? '' : count ? `${count} auf dem Gerät geladen` : 'Noch keines geladen';
+        }
+    }
+    async function refresh(button) {
+        const vendor = button.dataset.bgRefresh, state = button.parentElement.querySelector('[data-bg-refresh-state]');
+        if (vendor === 'sysinternals' && root.dataset.license !== '1') { askLicense(() => refresh(button)); return; }
+        refreshing = vendor;
+        showRefresh();
+        state.textContent = 'Wird vorbereitet …';
+        const r = await post('Refresh', { vendor, tools: loadedOf(vendor).join(',') });
+        if (!r.ok) { refreshing = null; showRefresh(); toast(r.message, 7000); }
+    }
+    refreshers.forEach(b => b.addEventListener('click', () => refresh(b)));
+    function refreshed(p) {
+        const state = refreshing && $(`[data-bg-refresh="${refreshing}"]`).parentElement.querySelector('[data-bg-refresh-state]');
+        if (!p.finished) { if (state) state.textContent = `${p.done + 1} von ${p.total}: ${p.name}`; return; }
+        refreshing = null;
+        showRefresh();
+        const of = s => p.results.filter(x => x.state === s), names = list => list.map(x => x.name).join(', ');
+        const lines = [];
+        if (of('updated').length) lines.push(`Aktualisiert: ${names(of('updated'))}`);
+        if (of('current').length) lines.push(`${of('current').length} schon aktuell`);
+        if (of('running').length) lines.push(`Läuft gerade, übersprungen: ${names(of('running'))}`);
+        for (const f of of('failed')) lines.push(f.message?.includes(f.name) ? f.message : `${f.name}: ${f.message}`);
+        const failed = of('failed').length;
+        window.bastionToast(lines.join('\n') || 'Keines der Tools ist geladen.', failed ? 'warn' : 'ok', failed ? 15000 : 8000, { title: failed ? 'Nicht alle Tools aktualisiert' : 'Tools aktualisiert' });
+    }
+    showRefresh();
 
     // ---- Programm ausführen ----
     const RecentKey = 'bastion-background-recent';
@@ -293,6 +336,7 @@ window.bastionBackground = remote => {
                     else toast(p.message, 9000);
                     break;
                 }
+                case T.Refresh: { const p = json(); if (p) refreshed(p); break; }
                 case T.Ready: {
                     const r = json();
                     if (r) { uploadFolder = r.uploadFolder; markLoaded(r.loaded ?? []); }
@@ -302,6 +346,7 @@ window.bastionBackground = remote => {
         },
         connected() { if (!failed) enable(true); },
         disconnected(reason, last) {
+            refreshing = null;
             if (failed) { setState('Kein Bild', 'offline'); return; }
             showError('Verbindung getrennt', last || 'Offene Programme laufen am Gerät noch 10 Minuten weiter. Verbindest du dich in dieser Zeit neu, ist alles noch da.', last ? '' : reason, 'Neu verbinden', '');
         },

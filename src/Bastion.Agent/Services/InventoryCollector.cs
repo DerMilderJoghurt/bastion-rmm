@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using Bastion.Agent.Platform;
 using Bastion.Shared.Contracts;
 
@@ -18,13 +19,73 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
     public InventoryDto? Last { get; private set; }
     public DateTimeOffset? LastUtc { get; private set; }
 
-    public InventoryDto Collect()
+    public InventoryDto Collect(bool fresh = false)
     {
+        if (fresh) _slow.Clear();
         var result = CollectAll();
         // Wiederherstellungsschlüssel bleiben nicht im Speicher und erreichen nie das Agent-Fenster.
         (Last, LastUtc) = (result with { BitLocker = null }, DateTimeOffset.UtcNow);
         return result;
     }
+
+    /// <summary>
+    /// Nur, was sofort da ist (ab 0.78.0): gleich nach dem Verbinden, damit der Server Version und Netzwerk kennt, während das vollständige Inventar
+    /// noch wartet, und beim Herunterfahren. Mit <paramref name="software"/> auch Programme und Benutzer, soweit sie bis zum Ablauf fertig sind.
+    /// </summary>
+    public InventoryDto Quick(bool software = false, CancellationToken stop = default)
+    {
+        var result = Basics() with
+        {
+            Drives = Safe<IReadOnlyList<DriveDto>?>(DriveCollector.Collect, null, "Laufwerke"),
+            Network = Safe<IReadOnlyList<NetworkAdapterDto>?>(NetworkCollector.Collect, null, "Netzwerkkarten"),
+        };
+        if (software && !stop.IsCancellationRequested) result = result with { Software = Safe(Bastion.Agent.Actions.SoftwareActions.Collect, null, "Software") };
+        if (software && !stop.IsCancellationRequested) result = result with { Users = Safe(Bastion.Agent.Actions.LocalUserActions.Collect, null, "Benutzer") };
+        return result;
+    }
+
+    /// <summary>Prüfsumme je Bereich, siehe <see cref="InventorySyncDto"/>. Zustand und BitLocker kommen immer, der Server rechnet sie bei jedem Inventar neu ein.</summary>
+    internal static Dictionary<string, string> Sums(InventoryDto data)
+    {
+        var sums = new Dictionary<string, string>();
+        void Add<T>(string section, T? value) where T : class { if (value is not null) sums[section] = Sum(JsonSerializer.SerializeToUtf8Bytes(value, CleanTextConverter.Web)); }
+        Add(InventorySections.Drives, data.Drives);
+        Add(InventorySections.Network, data.Network);
+        Add(InventorySections.Hardware, data.Hardware);
+        Add(AgentActions.Software, data.Software);
+        Add(AgentActions.Services, data.Services);
+        Add(AgentActions.LocalUsers, data.Users);
+        Add(AgentActions.Roles, data.Roles);
+        foreach (var (kind, json) in data.Snapshots ?? new Dictionary<string, string>()) sums[kind] = Sum(System.Text.Encoding.UTF8.GetBytes(json));
+        return sums;
+        static string Sum(byte[] bytes) => Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(bytes), 0, 18);
+    }
+
+    /// <summary>Lässt weg, was der Server schon hat.</summary>
+    internal static InventoryDto Only(InventoryDto data, IReadOnlyCollection<string> needed) => data with
+    {
+        Drives = needed.Contains(InventorySections.Drives) ? data.Drives : null,
+        Network = needed.Contains(InventorySections.Network) ? data.Network : null,
+        Hardware = needed.Contains(InventorySections.Hardware) ? data.Hardware : null,
+        Software = needed.Contains(AgentActions.Software) ? data.Software : null,
+        Services = needed.Contains(AgentActions.Services) ? data.Services : null,
+        Users = needed.Contains(AgentActions.LocalUsers) ? data.Users : null,
+        Roles = needed.Contains(AgentActions.Roles) ? data.Roles : null,
+        Snapshots = data.Snapshots?.Where(s => needed.Contains(s.Key)).ToDictionary(),
+    };
+
+    private InventoryDto Basics() => new(
+        Hostname: Environment.MachineName,
+        OsPlatform: platform.OsPlatform,
+        OsDescription: Safe(platform.GetOsDescription, RuntimeInformation.OSDescription),
+        OsVersion: Safe(platform.GetOsVersion, Environment.OSVersion.VersionString),
+        Architecture: RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant(),
+        CpuModel: Safe(platform.GetCpuModel, "Unbekannt"),
+        CpuCores: Environment.ProcessorCount,
+        TotalMemoryBytes: Safe(platform.GetTotalMemoryBytes, 0L),
+        AgentVersion: AgentVersion,
+        RuntimeIdentifier: RuntimeInformation.RuntimeIdentifier,
+        Details: Safe<SystemDetailsDto?>(platform.GetDetails, null, "Systemangaben"));
 
     private InventoryDto CollectAll()
     {
@@ -32,28 +93,19 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
         log?.Resolve(nameof(InventoryCollector));
         var bitLocker = Safe<(IReadOnlyList<BitLockerVolumeDto>? Volumes, BitLockerIssueDto? Issue)>(BitLockerCollector.Collect, default, "BitLocker");
         if (bitLocker.Issue is { Kind: BitLockerIssueDto.Error } issue) logger.LogWarning("BitLocker nicht ausgelesen: {Message}", issue.Text);
-        var result = new InventoryDto(
-            Hostname: Environment.MachineName,
-            OsPlatform: platform.OsPlatform,
-            OsDescription: Safe(platform.GetOsDescription, RuntimeInformation.OSDescription),
-            OsVersion: Safe(platform.GetOsVersion, Environment.OSVersion.VersionString),
-            Architecture: RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant(),
-            CpuModel: Safe(platform.GetCpuModel, "Unbekannt"),
-            CpuCores: Environment.ProcessorCount,
-            TotalMemoryBytes: Safe(platform.GetTotalMemoryBytes, 0L),
-            AgentVersion: AgentVersion,
-            RuntimeIdentifier: RuntimeInformation.RuntimeIdentifier,
-            Details: Safe<SystemDetailsDto?>(platform.GetDetails, null, "Systemangaben"),
-            Drives: Safe<IReadOnlyList<DriveDto>?>(DriveCollector.Collect, null, "Laufwerke"),
-            Network: Safe<IReadOnlyList<NetworkAdapterDto>?>(NetworkCollector.Collect, null, "Netzwerkkarten"),
-            Software: Safe(Bastion.Agent.Actions.SoftwareActions.Collect, null, "Software"),
-            Services: Safe(Bastion.Agent.Actions.ServiceActions.Collect, null, "Dienste"),
-            Hardware: Safe(HardwareCollector.Collect, null, "Hardware"),
-            Users: Safe(Bastion.Agent.Actions.LocalUserActions.Collect, null, "Benutzer"),
-            Roles: Safe(Bastion.Agent.Actions.RolesActions.Collect, null, "Rollen"),
-            Snapshots: Safe<IReadOnlyDictionary<string, string>?>(Snapshots, null),
-            BitLocker: bitLocker.Volumes,
-            BitLockerIssue: bitLocker.Issue);
+        var result = Basics() with
+        {
+            Drives = Safe<IReadOnlyList<DriveDto>?>(DriveCollector.Collect, null, "Laufwerke"),
+            Network = Safe<IReadOnlyList<NetworkAdapterDto>?>(NetworkCollector.Collect, null, "Netzwerkkarten"),
+            Software = Safe(Bastion.Agent.Actions.SoftwareActions.Collect, null, "Software"),
+            Services = Safe(Bastion.Agent.Actions.ServiceActions.Collect, null, "Dienste"),
+            Hardware = Safe(HardwareCollector.Collect, null, "Hardware"),
+            Users = Safe(Bastion.Agent.Actions.LocalUserActions.Collect, null, "Benutzer"),
+            Roles = Safe(Bastion.Agent.Actions.RolesActions.Collect, null, "Rollen"),
+            Snapshots = Safe<IReadOnlyDictionary<string, string>?>(Snapshots, null),
+            BitLocker = bitLocker.Volumes,
+            BitLockerIssue = bitLocker.Issue,
+        };
         // Zuletzt, damit der Zustand auch Fehler aus diesem Lauf enthält.
         return result with { Health = Safe<AgentHealthDto?>(() => Health(result.Services), null, "Zustand") };
     }
@@ -78,6 +130,43 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
         Add(AgentActions.Firewall, Safe(Bastion.Agent.Actions.FirewallActions.Kind, null) is not null, Bastion.Agent.Actions.FirewallActions.List);
         Add(AgentActions.Autostart, true, () => Bastion.Agent.Actions.Autostart.AutostartActions.ListAsync().GetAwaiter().GetResult());
         Add(AgentActions.Updates, updates is not null, () => updates!.Snapshot());
+        // Reiter „System“ (ab 0.78.0).
+        foreach (var kind in AgentActions.SystemKinds)
+            Add(kind, true, () => Slow(kind, kind is AgentActions.SystemDrivers ? 12 : kind is AgentActions.SystemEvents or AgentActions.SystemCertificates ? 1 : 0, () => Platform.Inventory.SystemInventory.Collect(kind) is { } json ? new(true, "", json) : null));
+        // Einzelheiten zu jeder VM und jedem Container: bei vielen eine Abfrage je Eintrag, deshalb nicht jede Stunde.
+        Details(AgentActions.HyperVList, AgentActions.HyperVDetails, (VmDto v) => (v.Id, new() { ["id"] = v.Id }), Bastion.Agent.Actions.HyperVActions.DetailAsync);
+        Details(AgentActions.DockerList, AgentActions.DockerDetails, (ContainerDto c) => (c.Id, new() { ["id"] = c.Id }), Bastion.Agent.Actions.DockerActions.DetailAsync);
+        Details(AgentActions.ProxmoxList, AgentActions.ProxmoxDetails, (PveGuestDto g) => (g.Id, new() { ["id"] = g.Id, ["node"] = g.Node }), Bastion.Agent.Actions.ProxmoxActions.DetailAsync);
+        Details(AgentActions.ProxmoxList, AgentActions.ProxmoxAllSnapshots, (PveGuestDto g) => (g.Id, new() { ["id"] = g.Id, ["node"] = g.Node }), Bastion.Agent.Actions.ProxmoxActions.SnapshotsAsync);
+        void Details<T>(string list, string kind, Func<T, (string Id, Dictionary<string, string> Args)> entry, Func<IReadOnlyDictionary<string, string>, Task<AgentActionResult>> query)
+        {
+            if (!result.TryGetValue(list, out var json)) return;
+            Add(kind, true, () => Slow(kind, 6, () =>
+            {
+                var all = new Dictionary<string, JsonElement>();
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                foreach (var item in JsonSerializer.Deserialize<List<T>>(json, JsonSerializerOptions.Web) ?? [])
+                {
+                    if (clock.Elapsed > MaxDetailTime) { logger.LogDebug("{Kind}: nach {Seconds:0} s bei {Count} Einträgen aufgehört", kind, clock.Elapsed.TotalSeconds, all.Count); break; }
+                    var (id, args) = entry(item);
+                    if (Safe(() => query(args).GetAwaiter().GetResult(), null, kind.Split('.')[0]) is { Ok: true, Output: { Length: > 0 } output }) all[id] = JsonDocument.Parse(output).RootElement;
+                }
+                return new(true, "", JsonSerializer.Serialize(all, JsonSerializerOptions.Web));
+            }));
+        }
+        return result;
+    }
+
+    private static readonly TimeSpan MaxDetailTime = TimeSpan.FromSeconds(90);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime At, AgentActionResult? Result)> _slow = new();
+
+    /// <summary>Was lange dauert oder sich selten ändert, liest der Agent höchstens alle <paramref name="hours"/> Stunden neu, auf Knopfdruck und beim Start sofort.</summary>
+    private AgentActionResult? Slow(string kind, int hours, Func<AgentActionResult?> query)
+    {
+        // Etwas kürzer als volle Stunden, sonst rutscht es bei stündlichem Inventar immer um einen Lauf weiter.
+        if (hours > 0 && _slow.TryGetValue(kind, out var known) && DateTime.UtcNow - known.At < TimeSpan.FromHours(hours) - TimeSpan.FromMinutes(5)) return known.Result;
+        var result = query();
+        if (hours > 0) _slow[kind] = (DateTime.UtcNow, result);
         return result;
     }
 

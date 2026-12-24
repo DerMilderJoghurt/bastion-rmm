@@ -16,7 +16,7 @@ namespace Bastion.Server.Pages;
 /// Windows- und Linux-System-Updates gehören nicht dazu.
 /// </summary>
 public sealed partial class SoftwareUpdatesModel(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options,
-    UserAccess userAccess, AgentActionService actions, AuditLog audit, Updates.ExtensionCatalog extensions) : PageModel
+    UserAccess userAccess, AgentActionService actions, AuditLog audit, Updates.ExtensionCatalog extensions, Queue.ActionQueue queue) : PageModel
 {
     public const int MaxDevicesPerRun = 200;
     public Updates.ExtensionCatalog Extensions => extensions;
@@ -57,12 +57,20 @@ public sealed partial class SoftwareUpdatesModel(BastionDbContext db, AgentConne
         if (label.Length > 120 || label.Any(char.IsControl)) label = "";
         var targets = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.SoftwareInstall)
             .Where(a => wanted.Contains(a.Id) && a.RemovalRequestedUtc == null)
-            .Select(a => new { a.Id, a.Hostname }).ToListAsync(ct);
+            .ToListAsync(ct);
         var user = User.Identity?.Name ?? "unbekannt";
         var args = new Dictionary<string, string> { ["op"] = "appupgrade", ["id"] = package, ["name"] = label };
-        var results = await Task.WhenAll(targets.Select(async t =>
+        var details = $"{(label.Length > 0 ? label : package)} ({package}), über „Ausstehende Software-Updates“";
+        // Was offline ist, holt es nach (ab 0.70.4).
+        var away = targets.Where(t => !tracker.IsConnected(t.Id)).ToList();
+        var queued = new List<RunResult>();
+        foreach (var t in away)
         {
-            if (!tracker.IsConnected(t.Id)) return new RunResult(t.Id, t.Hostname, false, "Gerät ist offline.");
+            var r = await queue.AddAsync(db, audit, t, Permissions.SoftwareInstall, AgentActions.UpdateAction, args, "apps.appupgrade", details, userAccess, ct);
+            queued.Add(new(t.Id, t.Hostname, r.Ok, r.Message));
+        }
+        var results = await Task.WhenAll(targets.Except(away).Select(async t =>
+        {
             try
             {
                 var r = await actions.RunAsync(t.Id, AgentActions.UpdateAction, args, user, ct);
@@ -74,13 +82,13 @@ public sealed partial class SoftwareUpdatesModel(BastionDbContext db, AgentConne
             }
         }));
         foreach (var r in results)
-            await audit.WriteAsync("apps.appupgrade", AuditTarget.Device(r.Id, r.Name), $"{(label.Length > 0 ? label : package)} ({package}), über „Ausstehende Software-Updates“", ct, r.Ok ? null : r.Message, r.JobId);
+            await audit.WriteAsync("apps.appupgrade", AuditTarget.Device(r.Id, r.Name), details, ct, r.Ok ? null : r.Message, r.JobId);
         var missing = wanted.Count - targets.Count;
         return new JsonResult(new
         {
-            started = results.Count(r => r.Ok),
+            started = results.Count(r => r.Ok), waiting = queued.Count(r => r.Ok),
             runs = results.Select(r => new { r.Id, r.Name, r.Ok, r.Message, job = r.JobId }),
-            failed = results.Where(r => !r.Ok).Select(r => new { r.Id, r.Name, r.Message }),
+            failed = results.Concat(queued).Where(r => !r.Ok).Select(r => new { r.Id, r.Name, r.Message }),
             denied = missing,
         });
     }

@@ -88,12 +88,8 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesInventory, track: false, ct);
         if (agent is null) return denied!;
-        if (!tracker.IsConnected(id))
-        {
-            const string error = "Das Gerät ist offline.";
-            await audit.WriteAsync("device.inventory", agent, ct: ct, error: error);
-            return new JsonResult(new { ok = false, message = error });
-        }
+        // Vormerken ist hier nicht nötig: Nach jedem Verbinden inventarisiert der Agent von selbst.
+        if (!tracker.IsConnected(id)) return new JsonResult(new { ok = true, waiting = true, message = "Das Gerät ist offline. Sobald es sich meldet, inventarisiert es sich von selbst.", at = agent.LastInventoryUtc });
         await hub.RequestInventoryAsync(tracker, id);
         await audit.WriteAsync("device.inventory", agent, ct: ct);
         return new JsonResult(new { ok = true, message = "Inventarisierung läuft.", at = agent.LastInventoryUtc });
@@ -114,9 +110,7 @@ public sealed partial class DetailsModel
         delay = Math.Clamp(delay, 0, 24 * 3600);
         var args = new Dictionary<string, string> { ["delay"] = delay.ToString() };
         if (!string.IsNullOrWhiteSpace(message)) args["message"] = message.Trim();
-        var result = await actions.RunAsync(id, restart ? AgentActions.Restart : AgentActions.Shutdown, args, CurrentUser, ct);
-        await audit.WriteAsync(restart ? "device.restart" : "device.shutdown", agent, delay > 0 ? $"in {delay} s" : "sofort", ct, result.Failure());
-        return Done(id, result);
+        return Done(id, await deviceActions.RunAsync(agent, Permissions.DevicesPower, restart ? AgentActions.Restart : AgentActions.Shutdown, args, restart ? "device.restart" : "device.shutdown", delay > 0 ? $"in {delay} s" : "sofort", ct));
     }
 
     public async Task<IActionResult> OnPostScheduleRestartAsync(Guid id, DateTime? when, string? message, CancellationToken ct)
@@ -267,9 +261,8 @@ public sealed partial class DetailsModel
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesConfigure, track: false, ct);
         if (agent is null) return denied!;
         if (timezone is null || !TimeZones.Contains(timezone)) return BadRequest();
-        var result = await actions.RunAsync(id, AgentActions.TimeZone, new Dictionary<string, string> { ["timezone"] = timezone }, CurrentUser, ct);
-        await audit.WriteAsync("device.timezone", agent, timezone, ct, result.Failure());
-        if (result.Ok) await hub.RequestInventoryAsync(tracker, id);
+        var result = await deviceActions.RunAsync(agent, Permissions.DevicesConfigure, AgentActions.TimeZone, new Dictionary<string, string> { ["timezone"] = timezone }, "device.timezone", timezone, ct);
+        if (result.Ok && tracker.IsConnected(id)) await hub.RequestInventoryAsync(tracker, id);
         return Done(id, result);
     }
 

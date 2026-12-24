@@ -72,7 +72,7 @@ else if (Model.Required == "2fa")
 <section class="panel" id="open">
     <h2>Tab, Fenster oder Overlay</h2>
     <p class="muted">Ein Overlay schwebt auf der Seite, von der aus du es öffnest. Du kannst es verschieben, in der Größe ändern und in einen Tab umziehen. Es bleibt offen, während du in Bastion weiterklickst.</p>
-    <form method="post" asp-page-handler="Open" class="form remote-prefs">
+    <form method="post" asp-page-handler="Open" class="form remote-prefs" data-draft="fenster">
         <div class="remote-prefs-grid">
             @{
                 var places = new[]
@@ -94,7 +94,7 @@ else if (Model.Required == "2fa")
 <section class="panel" id="remote">
     <h2>Fernwartung</h2>
     <p class="muted">Damit startet jede Fernwartung, auf jedem Rechner. Was du dort in den Verbindungs-Einstellungen änderst, steht danach auch hier.</p>
-    <form method="post" asp-page-handler="Remote" class="form remote-prefs">
+    <form method="post" asp-page-handler="Remote" class="form remote-prefs" data-draft="fernwartung">
         @{
             var r = Model.Remote;
             var picks = new (string Label, string Name, string Value, IReadOnlyList<(string Value, string Label)> List)[]
@@ -129,7 +129,7 @@ else if (Model.Required == "2fa")
 <section class="panel" id="signout">
     <h2>Automatisch abmelden</h2>
     <p class="muted">Hier kannst du strenger sein als die Vorgabe (@Model.Given.Summary). Eine offene Fernwartung, Shell oder Übertragung hält die Anmeldung.</p>
-    <form method="post" asp-page-handler="SignOut" class="form signout-form">
+    <form method="post" asp-page-handler="SignOut" class="form signout-form" data-draft="abmelden">
         <partial name="~/Pages/Settings/_SignOutRule.cshtml" model="new SignOutFields(Model.MySignOut, Model.Given)" />
         <button type="submit" class="button">Speichern</button>
     </form>
@@ -198,16 +198,17 @@ else if (Model.Required == "2fa")
         <p class="error" id="passkey-error" hidden></p>
         @if (me.Passkeys.Count > 0)
         {
-            <ul class="key-list">
+            <ul class="key-list" data-bulk="Passkey|Passkeys" data-bulk-verb="entfernen" data-bulk-text="Danach meldest du dich mit diesen Passkeys nicht mehr an.">
                 @foreach (var p in me.Passkeys.OrderBy(p => p.CreatedUtc))
                 {
                     <li>
+                        <span class="sel"></span>
                         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="9" r="4" /><path d="M2 21v-1a6 6 0 0 1 9-5.2M16 11a3 3 0 1 1 3 2.8V21l-1.5-1.5L19 18l-1.5-1.5L19 15" /></svg>
                         <span class="key-text">
                             <strong>@p.Name</strong>
                             <span class="muted">Hinzugefügt @p.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy") · @(p.LastUsedUtc is { } u ? $"zuletzt benutzt {u.ToLocalTime():dd.MM.yyyy HH:mm}" : "noch nicht benutzt")</span>
                         </span>
-                        <form method="post" asp-page-handler="PasskeyRemove" data-ask="Passkey „@p.Name“ entfernen?">
+                        <form method="post" asp-page-handler="PasskeyRemove" data-bulk-name="@p.Name" data-ask="Passkey „@p.Name“ entfernen?">
                             <input type="hidden" name="passkeyId" value="@p.Id" />
                             <button type="submit" class="icon-button" title="Entfernen" aria-label="Entfernen">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>

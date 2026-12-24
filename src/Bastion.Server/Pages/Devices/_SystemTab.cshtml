@@ -1,0 +1,46 @@
+@model Bastion.Server.Pages.Devices.DetailsModel
+@using Bastion.Shared.Contracts
+@{
+    // Reiter „System“ (ab 0.70.4), siehe Details.System.cs. Was es auf diesem System nicht gibt, blendet system.js aus.
+    (string Kind, string Key, string Title)[] areas =
+    [
+        (AgentActions.SystemSecurity, "security", "Sicherheit"), (AgentActions.SystemNetwork, "network", "Netzwerk"), (AgentActions.SystemPorts, "ports", "Offene Ports"),
+        (AgentActions.SystemShares, "shares", "Freigaben"), (AgentActions.SystemPrinters, "printers", "Drucker"), (AgentActions.SystemDrivers, "drivers", "Treiber"),
+        (AgentActions.SystemCertificates, "certs", "Zertifikate"), (AgentActions.SystemEvents, "events", "Fehler und Warnungen"),
+    ];
+}
+<div class="live-tab" data-system data-base="/devices/@Model.Device.Id">
+    <section class="card">
+        <div class="card-head live-head sys-head">
+            <span class="fw-dir sys-areas" role="group" aria-label="Bereich">
+                @foreach (var a in areas.Where(a => a.Kind != AgentActions.SystemEvents || Model.CanEvents))
+                {
+                    <button type="button" data-area="@a.Kind" data-key="@a.Key" aria-pressed="false">@a.Title</button>
+                }
+            </span>
+            <span class="status" data-live-state>Lade …</span>
+            <span class="remote-spacer"></span>
+            <input type="search" class="live-filter" placeholder="Suchen …" data-sys-filter aria-label="Suchen" />
+            <button type="button" class="button secondary small" data-live-refresh disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Live abfragen</button>
+        </div>
+        <p class="muted sys-empty" data-sys-empty hidden></p>
+        <div data-pane="security" hidden><div class="table-scroll"><table class="devices live-table" data-cols="sys-security"><thead><tr><th>Punkt</th><th>Stand</th></tr></thead><tbody></tbody></table></div></div>
+        <div data-pane="network" hidden>
+            <dl class="facts sys-facts" data-sys-facts></dl>
+            <h3 class="sys-title" data-sys-title="routes">Routen</h3>
+            <div class="table-scroll"><table class="devices live-table" data-cols="sys-routes" data-part="routes"><thead><tr><th>Ziel</th><th>Gateway</th><th>Netzwerkkarte</th><th class="num">Metrik</th></tr></thead><tbody></tbody></table></div>
+            <h3 class="sys-title" data-sys-title="hosts">Eigene Einträge in der hosts-Datei</h3>
+            <div class="table-scroll"><table class="devices live-table" data-cols="sys-hosts" data-part="hosts"><thead><tr><th>Adresse</th><th>Namen</th></tr></thead><tbody></tbody></table></div>
+        </div>
+        <div data-pane="ports" hidden><div class="table-scroll"><table class="devices live-table" data-cols="sys-ports"><thead><tr><th class="num">Port</th><th>Protokoll</th><th>Programm</th><th>Adresse</th><th>Erreichbar</th></tr></thead><tbody></tbody></table></div></div>
+        <div data-pane="shares" hidden><div class="table-scroll"><table class="devices live-table" data-cols="sys-shares"><thead><tr><th>Name</th><th>Ordner</th><th>Art</th><th>Beschreibung</th></tr></thead><tbody></tbody></table></div></div>
+        <div data-pane="printers" hidden><div class="table-scroll"><table class="devices live-table" data-cols="sys-printers"><thead><tr><th>Drucker</th><th>Treiber</th><th>Anschluss</th><th>Freigegeben</th><th>Status</th></tr></thead><tbody></tbody></table></div></div>
+        <div data-pane="drivers" hidden><div class="table-scroll"><table class="devices live-table" data-cols="sys-drivers"><thead><tr><th>Gerät</th><th>Art</th><th>Hersteller</th><th>Version</th><th>Datum</th></tr></thead><tbody></tbody></table></div></div>
+        <div data-pane="certs" hidden><div class="table-scroll"><table class="devices live-table" data-cols="sys-certs"><thead><tr><th>Ausgestellt für</th><th>Läuft ab</th><th>Rest</th><th>Aussteller</th><th>Speicherort</th><th>Schlüssel</th><th>Fingerabdruck</th></tr></thead><tbody></tbody></table></div></div>
+        @if (Model.CanEvents)
+        {
+            <div data-pane="events" hidden><div class="table-scroll"><table class="devices live-table" data-cols="sys-events"><thead><tr><th>Zuletzt</th><th>Stufe</th><th class="num">Anzahl</th><th>Quelle</th><th>Meldung</th><th>Protokoll</th><th>ID</th></tr></thead><tbody></tbody></table></div></div>
+        }
+    </section>
+</div>
+<script src="~/js/system.js" asp-append-version="true"></script>

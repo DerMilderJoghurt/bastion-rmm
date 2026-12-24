@@ -25,6 +25,16 @@
 </section>
 
 <section class="card block">
+    <h2 class="block-title">Tools im Hintergrundmodus</h2>
+    <p class="muted">Sysinternals und NirSoft lädt jedes Gerät direkt beim Hersteller und behält sie. Beim Start eines Tools sieht es nach einer neueren Fassung, wenn die vorhandene älter ist als hier eingestellt. Klappt das nicht, startet die vorhandene, und ein Tag später versucht es das Gerät wieder. Der Knopf „Tools aktualisieren“ im Hintergrundmodus geht jederzeit.</p>
+    <form method="post" asp-page-handler="Tools" class="limit-form" data-draft="tools">
+        <label class="limit-row"><span><strong>Nach neueren Fassungen sehen</strong><span class="muted fine">Standard: @Bastion.Server.Background.ToolSettings.Text(Bastion.Server.Background.ToolSettings.DefaultDays). Ein Tool, das gerade läuft, bleibt unverändert.</span></span>
+            <select name="toolDays" data-duration="days" data-min="1" data-max="@Bastion.Server.Background.ToolSettings.MaxDays" data-value="@Model.ToolDays">@foreach (var d in Bastion.Server.Background.ToolSettings.Choices) { <option value="@d" selected="@(d == Model.ToolDays)">@Bastion.Server.Background.ToolSettings.Text(d)</option> }</select></label>
+        <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
+    </form>
+</section>
+
+<section class="card block">
     <h2 class="block-title">Zuweisungen</h2>
     <p class="muted">Eine Zuweisung gilt für alle Geräte, auf die ihr Filter passt, und geht den Regeln von Standort und Kunde vor. Treffen mehrere zu, ergänzen sie sich. Widersprechen sie sich, gilt die mit der höheren Priorität, bei gleicher Priorität die mit Abfrage und die Sperre.</p>
     @if (Model.Assigned.Count > 0)

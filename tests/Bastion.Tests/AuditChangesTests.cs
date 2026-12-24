@@ -69,4 +69,27 @@ public partial class AuditChangesTests
                 .Select(f => $"{Path.GetFileName(file)}: {f}"));
         Assert.Empty(silent);
     }
+
+    [GeneratedRegex("<form [^>]*method=\"post\"[^>]*>.*?</form>", RegexOptions.Singleline)]
+    private static partial Regex PostForm();
+
+    [GeneratedRegex("<textarea|<select|<partial|<input (?![^>]*type=\"(hidden|password|file|submit)\")")]
+    private static partial Regex Editable();
+
+    /// <summary>
+    /// Jedes Formular auf einer Seite merkt sich ungespeicherte Eingaben. Fenster (modal-body) macht dialogs.js von selbst.
+    /// Ausgenommen: Anmeldung und Einrichtung, was sofort speichert, Zusätze mit einem Feld (Tags), Einmalcodes und der Aufruf eines Werkzeugs.
+    /// </summary>
+    [Fact]
+    public void Every_form_on_a_page_keeps_a_draft()
+    {
+        var root = AppContext.BaseDirectory;
+        while (!Directory.Exists(Path.Combine(root, "src", "Bastion.Server"))) root = Path.GetDirectoryName(root)!;
+        string[] pages = ["Login.cshtml", "LoginTwoFactor.cshtml", "Setup.cshtml", "Tunnel.cshtml", "Log.cshtml", "Shell.cshtml", "_PermissionEditor.cshtml"];
+        string[] fine = ["data-draft=", "modal-body", "requestSubmit()", "this.form.submit()", "data-av-auto", "tag-add", "\"Totp", "\"Recovery\"", "\"Password\"", "data-popup", "target=\"bastion-", "data-bg-restart", "data-rd-bulk", "role=\"switch\" onchange"];
+        List<string> missing = [];
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "src", "Bastion.Server", "Pages"), "*.cshtml", SearchOption.AllDirectories).Where(f => !pages.Contains(Path.GetFileName(f))))
+            missing.AddRange(PostForm().Matches(File.ReadAllText(file)).Select(m => m.Value).Where(f => Editable().IsMatch(f) && !fine.Any(f.Contains)).Select(f => $"{Path.GetFileName(file)}: {f[..Math.Min(200, f.Length)]}"));
+        Assert.Empty(missing);
+    }
 }

@@ -128,8 +128,10 @@
 
     // ---- Notizen und Entfernen ----
     const view = $('[data-notes-view]'), notes = $('[data-notes-form]');
-    $('[data-edit-notes]')?.addEventListener('click', () => { view.hidden = true; notes.hidden = false; notes.querySelector('textarea').focus(); });
-    $('[data-cancel-notes]').addEventListener('click', () => { notes.hidden = true; view.hidden = false; });
+    const editNotes = () => { view.hidden = true; notes.hidden = false; notes.querySelector('textarea').focus(); };
+    $('[data-edit-notes]')?.addEventListener('click', editNotes);
+    notes.addEventListener('bastion:restored', editNotes);
+    $('[data-cancel-notes]').addEventListener('click', () => { notes.reset(); notes.hidden = true; view.hidden = false; });
     const dialog = $('[data-net-remove-dialog]');
     if (dialog) {
         const word = dialog.querySelector('[data-net-word]');

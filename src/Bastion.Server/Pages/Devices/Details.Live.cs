@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
+using Bastion.Server.Queue;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;
@@ -51,7 +52,7 @@ public sealed partial class DetailsModel
     public bool HasFirewall => Health?.Firewall is not null;
     public bool HasProxmox => Health?.Proxmox == true;
 
-    private static readonly string[] LiveTabs = ["processes", "services", "firewall", "software", "roles", "hyperv", "sessions", "docker", "proxmox", "users", "updates", "changes"];
+    private static readonly string[] LiveTabs = ["processes", "services", "system", "firewall", "software", "roles", "hyperv", "sessions", "docker", "proxmox", "users", "updates", "changes"];
     /// <summary>Karte „Verwaltetes Admin-Konto“ (ab 0.70.0). Auf dem Mac steht im Reiter „Benutzer“ nur sie.</summary>
     public bool CanAdminAccount { get; private set; }
     /// <summary>Kann der Reiter „Benutzer“ die Konten des Geräts auflisten?</summary>
@@ -65,6 +66,7 @@ public sealed partial class DetailsModel
         yield return ("hardware", "Hardware");
         if (CanProcesses) yield return ("processes", "Taskmanager");
         if (CanServices) yield return ("services", "Dienste");
+        if (CanSystem) yield return ("system", "System");
         if (CanFirewall && HasFirewall) yield return ("firewall", "Firewall");
         if (CanSoftware) yield return ("software", "Software");
         if (CanRoles && IsWindowsServer) yield return ("roles", "Rollen");
@@ -144,8 +146,7 @@ public sealed partial class DetailsModel
         if (op == "starttype" && label is null) return BadRequest();
         var args = new Dictionary<string, string> { ["name"] = name, ["op"] = op };
         if (label is not null) args["type"] = type!;
-        var result = await actions.RunAsync(agent.Id, AgentActions.ServiceControl, args, CurrentUser, ct);
-        await audit.WriteAsync("service." + op, agent, label is null ? Short(name) : $"{Short(name)}: {label}", ct, result.Failure());
+        var result = await deviceActions.RunAsync(agent, Permissions.ServicesControl, AgentActions.ServiceControl, args, "service." + op, label is null ? Short(name) : $"{Short(name)}: {label}", ct);
         return Json(result, null);
     }
 
@@ -199,13 +200,16 @@ public sealed partial class DetailsModel
     private string WithoutUnknown(string json)
         => JsonSerializer.Deserialize<UpdateStateDto>(json, JsonSerializerOptions.Web) is { } state ? JsonSerializer.Serialize(extensions.Known(state), JsonSerializerOptions.Web) : json;
 
-    public async Task<IActionResult> OnPostUninstallAsync(Guid id, string? app, string? name, CancellationToken ct)
+    public async Task<IActionResult> OnPostUninstallAsync(Guid id, string? app, string? name, string? with, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.SoftwareUninstall, track: false, ct);
         if (agent is null) return denied!;
-        if (string.IsNullOrWhiteSpace(app) || app.Length > 400) return BadRequest();
-        var result = await actions.RunAsync(agent.Id, AgentActions.SoftwareUninstall, new Dictionary<string, string> { ["id"] = app }, CurrentUser, ct);
-        await audit.WriteAsync("software.uninstall", agent, Short(name), ct, result.Failure());
+        if (string.IsNullOrWhiteSpace(app) || app.Length > 400 || with?.Length > 4000) return BadRequest();
+        var args = new Dictionary<string, string> { ["id"] = app };
+        if (!string.IsNullOrEmpty(with)) args["with"] = with;
+        var result = await deviceActions.RunAsync(agent, Permissions.SoftwareUninstall, AgentActions.SoftwareUninstall, args, "software.uninstall", Short(name) + (with is { Length: > 0 } ? $", dazu {with.Replace(",", ", ")}" : ""), ct);
+        // Nichts passiert: Am Gerät hängen weitere Pakete daran, der Browser fragt erst nach.
+        if (!result.Ok && !string.IsNullOrEmpty(result.Output)) return Json(result, JsonValue.Create(result.Output));
         // Liste gleich neu holen und speichern, damit der Reiter den neuen Stand zeigt.
         if (tracker.IsConnected(agent.Id))
         {
@@ -233,7 +237,7 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.HyperVView, track: false, ct);
         if (agent is null) return denied!;
-        return await LiveAsync(agent.Id, AgentActions.HyperVDetail, new() { ["id"] = vm.ToString() }, ct);
+        return await DetailAsync(agent, AgentActions.HyperVDetails, vm.ToString(), AgentActions.HyperVDetail, new() { ["id"] = vm.ToString() }, ct);
     }
 
     private static readonly string[] VmPowerOps = ["start", "stop", "shutdown", "pause", "resume", "save"];
@@ -275,6 +279,7 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.SoftwareView, track: false, ct);
         if (agent is null) return denied!;
+        if (!tracker.IsConnected(agent.Id)) return await TabAsync(agent, AgentActions.Updates, ct);
         return await LiveAsync(agent.Id, AgentActions.Updates, new() { ["apps"] = "1" }, ct, output => StoreAsync(agent, AgentActions.Updates, output, ct));
     }
 
@@ -282,16 +287,16 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.SoftwareInstall, track: false, ct);
         if (agent is null) return denied!;
-        if (manager is not ("winget" or "apt" or "dnf" or "zypper" or "pacman" or "brew" or "cask") && (manager is null || !extensions.IsSource(manager)) || string.IsNullOrWhiteSpace(q) || q.Length > 64) return BadRequest();
+        if (manager is not ("winget" or "apt" or "dnf" or "zypper" or "pacman" or "brew" or "cask" or "flatpak" or "snap") && (manager is null || !extensions.IsSource(manager)) || string.IsNullOrWhiteSpace(q) || q.Length > 64) return BadRequest();
         return await LiveAsync(agent.Id, AgentActions.AppSearch, new() { ["manager"] = manager, ["q"] = q.Trim() }, ct);
     }
 
-    public async Task<IActionResult> OnPostAppsAsync(Guid id, string? op, string? package, string? name, string? version, string? runAs, string? job, string? extra, CancellationToken ct)
+    public async Task<IActionResult> OnPostAppsAsync(Guid id, string? op, string? package, string? name, string? version, string? runAs, string? job, string? extra, string? from, bool classic, CancellationToken ct)
     {
         var permission = op switch
         {
             "appscan" or "appdismiss" => Permissions.SoftwareView,
-            "appinstall" or "appupgrade" or "sourceinstall" or "wingetinstall" or "brewinstall" => Permissions.SoftwareInstall,
+            "appinstall" or "appupgrade" or "sourceinstall" or "wingetinstall" or "brewinstall" or "flathubinstall" => Permissions.SoftwareInstall,
             "appuninstall" => Permissions.SoftwareUninstall,
             _ => null,
         };
@@ -312,18 +317,24 @@ public sealed partial class DetailsModel
         if (!string.IsNullOrWhiteSpace(version)) args["version"] = version.Trim();
         if (runAs == "user") args["runAs"] = "user";
         if (parameters.Length > 0) args["extra"] = parameters;
-        var result = await actions.RunAsync(agent.Id, AgentActions.UpdateAction, args, CurrentUser, ct);
-        if (op != "appdismiss")
+        else if (op == "appinstall" && !string.IsNullOrEmpty(from))
         {
-            var what = op switch
-            {
-                "sourceinstall" => extensions.Label(package!), "wingetinstall" => "winget", "brewinstall" => "Homebrew", "appscan" => "",
-                _ => $"{Short(name)} ({Short(package)})" + (string.IsNullOrWhiteSpace(version) ? "" : $", Version {Short(version)}") + (runAs == "user" ? ", als angemeldeter Benutzer" : "")
-                    + (parameters.Length > 0 ? ", mit weiteren Parametern" : ""), // ohne die Werte, es könnten Lizenzschlüssel sein
-            };
-            await audit.WriteAsync("apps." + op, agent, what, ct, result.Failure(), result.JobId());
+            if (package?.StartsWith("flatpak:", StringComparison.Ordinal) != true || !System.Text.RegularExpressions.Regex.IsMatch(from, "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")) return BadRequest();
+            args["extra"] = "--from=" + from;
         }
-        return Json(result, null);
+        else if (op == "appinstall" && classic)
+        {
+            if (package?.StartsWith("snap:", StringComparison.Ordinal) != true) return BadRequest();
+            args["extra"] = "--classic";
+        }
+        if (op == "appdismiss") return Json(await actions.RunAsync(agent.Id, AgentActions.UpdateAction, args, CurrentUser, ct), null);
+        var what = op switch
+        {
+            "sourceinstall" => extensions.Label(package!), "wingetinstall" => "winget", "brewinstall" => "Homebrew", "flathubinstall" => "Flathub", "appscan" => "",
+            _ => $"{Short(name)} ({Short(package)})" + (string.IsNullOrWhiteSpace(version) ? "" : $", Version {Short(version)}") + (runAs == "user" ? ", als angemeldeter Benutzer" : "")
+                + (string.IsNullOrEmpty(from) ? "" : $", aus {from}") + (classic ? ", ohne Abschottung (classic)" : "") + (parameters.Length > 0 ? ", mit weiteren Parametern" : ""), // ohne die Werte, es könnten Lizenzschlüssel sein
+        };
+        return Json(await deviceActions.RunAsync(agent, permission, AgentActions.UpdateAction, args, "apps." + op, what, ct), null);
     }
 
     public async Task<IActionResult> OnGetAppVersionsAsync(Guid id, string? manager, string? package, CancellationToken ct)
@@ -357,7 +368,7 @@ public sealed partial class DetailsModel
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DockerView, track: false, ct);
         if (agent is null) return denied!;
         if (string.IsNullOrEmpty(container) || container.Length > 64) return BadRequest();
-        return await LiveAsync(agent.Id, AgentActions.DockerDetail, new() { ["id"] = container }, ct);
+        return await DetailAsync(agent, AgentActions.DockerDetails, container, AgentActions.DockerDetail, new() { ["id"] = container }, ct);
     }
 
     public async Task<IActionResult> OnPostContainerAsync(Guid id, string? container, string? op, string? name, CancellationToken ct)
@@ -386,7 +397,7 @@ public sealed partial class DetailsModel
         var (agent, denied) = await AuthorizeAsync(id, Permissions.ProxmoxView, track: false, ct);
         if (agent is null) return denied!;
         if (string.IsNullOrEmpty(guest) || string.IsNullOrEmpty(node) || guest.Length > 20 || node.Length > 64) return BadRequest();
-        return await LiveAsync(agent.Id, AgentActions.ProxmoxSnapshots, new() { ["id"] = guest, ["node"] = node }, ct);
+        return await DetailAsync(agent, AgentActions.ProxmoxAllSnapshots, guest, AgentActions.ProxmoxSnapshots, new() { ["id"] = guest, ["node"] = node }, ct);
     }
 
     public async Task<IActionResult> OnGetGuestAsync(Guid id, string? guest, string? node, CancellationToken ct)
@@ -394,7 +405,7 @@ public sealed partial class DetailsModel
         var (agent, denied) = await AuthorizeAsync(id, Permissions.ProxmoxView, track: false, ct);
         if (agent is null) return denied!;
         if (string.IsNullOrEmpty(guest) || string.IsNullOrEmpty(node) || guest.Length > 20 || node.Length > 64) return BadRequest();
-        return await LiveAsync(agent.Id, AgentActions.ProxmoxDetail, new() { ["id"] = guest, ["node"] = node }, ct);
+        return await DetailAsync(agent, AgentActions.ProxmoxDetails, guest, AgentActions.ProxmoxDetail, new() { ["id"] = guest, ["node"] = node }, ct);
     }
 
     public async Task<IActionResult> OnPostGuestAsync(Guid id, string? guest, string? node, string? op, string? guestName, string? name, string? description, CancellationToken ct)
@@ -431,7 +442,6 @@ public sealed partial class DetailsModel
         var args = new Dictionary<string, string> { ["op"] = op!, ["name"] = name.Trim(), ["admin"] = admin ? "1" : "0", ["mustchange"] = mustchange ? "1" : "0", ["neverexpires"] = neverexpires ? "1" : "0" };
         if (op is "create" or "password") args["password"] = password ?? "";
         if (op == "create") args["fullname"] = fullname ?? "";
-        var result = await actions.RunAsync(agent.Id, AgentActions.LocalUserAction, args, CurrentUser, ct);
         // Kennwörter nie ins Protokoll.
         var detail = Short(name) + op switch
         {
@@ -440,8 +450,7 @@ public sealed partial class DetailsModel
             "password" => neverexpires ? " (läuft nie ab)" : mustchange ? " (muss bei nächster Anmeldung ändern)" : "",
             _ => "",
         };
-        await audit.WriteAsync("localuser." + op, agent, detail, ct, result.Failure());
-        return Json(result, null);
+        return Json(await deviceActions.RunAsync(agent, permission, AgentActions.LocalUserAction, args, "localuser." + op, detail, ct), null);
     }
 
     public async Task<IActionResult> OnGetUpdatesAsync(Guid id, CancellationToken ct)
@@ -474,18 +483,17 @@ public sealed partial class DetailsModel
             }
             if ((extras.Length > 1 || !string.IsNullOrEmpty(quit)) && !AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.UpdateBatchMinVersion))
                 return new JsonResult(new { ok = false, message = $"Dafür braucht das Gerät mindestens Agent {AgentFeatures.UpdateBatchMinVersion}, installiert ist {agent.AgentVersion}." });
-            var run = await actions.RunAsync(agent.Id, AgentActions.UpdateAction, extras.Length == 1
+            return Json(await deviceActions.RunAsync(agent, takeover ? Permissions.SoftwareInstall : Permissions.UpdatesInstall, AgentActions.UpdateAction, extras.Length == 1
                 ? new Dictionary<string, string> { ["op"] = op, ["id"] = extras[0], ["quit"] = quit ?? "" }
-                : new Dictionary<string, string> { ["op"] = op, ["ids"] = string.Join(',', extras), ["quit"] = quit ?? "" }, CurrentUser, ct);
-            await audit.WriteAsync("updates.extra", agent, (extras.Length == 1 ? $"{Short(name)} ({Short(extras[0])})" : $"{extras.Length} Programme: {Short(name)}") + QuitText(quit), ct, run.Failure(), run.JobId());
-            return Json(run, null);
+                : new Dictionary<string, string> { ["op"] = op, ["ids"] = string.Join(',', extras), ["quit"] = quit ?? "" },
+                "updates.extra", (extras.Length == 1 ? $"{Short(name)} ({Short(extras[0])})" : $"{extras.Length} Programme: {Short(name)}") + QuitText(quit), ct), null);
         }
         // Agent 0.67.0 lehnt Office ab, wenn sonst nichts offen ist, und sagt dann nur „keine Updates verfügbar“.
         if (op == "install" && ids == Updates.OfficeVersions.UpdateId && !AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.UpdateFailuresMinVersion))
             return new JsonResult(new { ok = false, message = $"Dafür braucht das Gerät mindestens Agent {AgentFeatures.UpdateFailuresMinVersion}, installiert ist {agent.AgentVersion}." });
-        var result = await actions.RunAsync(agent.Id, AgentActions.UpdateAction, new Dictionary<string, string> { ["op"] = op, ["ids"] = ids ?? "", ["quit"] = quit ?? "" }, CurrentUser, ct);
-        await audit.WriteAsync("updates." + op, agent, op == "scan" ? "" : string.IsNullOrEmpty(ids) ? "alle verfügbaren" + QuitText(quit) : $"{count} ausgewählte" + QuitText(quit), ct, result.Failure(), result.JobId());
-        return Json(result, null);
+        return Json(await deviceActions.RunAsync(agent, op == "scan" ? Permissions.UpdatesView : Permissions.UpdatesInstall, AgentActions.UpdateAction,
+            new Dictionary<string, string> { ["op"] = op, ["ids"] = ids ?? "", ["quit"] = quit ?? "" }, "updates." + op,
+            op == "scan" ? "" : string.IsNullOrEmpty(ids) ? "alle verfügbaren" + QuitText(quit) : $"{count} ausgewählte" + QuitText(quit), ct), null);
     }
 
     private static string QuitText(string? quit) => quit switch { "ask" => ", Programme beenden und wieder starten", "force" => ", Programme erzwungen beenden und wieder starten", _ => "" };
@@ -515,7 +523,7 @@ public sealed partial class DetailsModel
     }
 
     private ContentResult Json(AgentActionResult result, JsonNode? data)
-        => Content(new JsonObject { ["ok"] = result.Ok, ["message"] = result.Message, ["data"] = data }.ToJsonString(), "application/json; charset=utf-8");
+        => Content(new JsonObject { ["ok"] = result.Ok, ["message"] = result.Message, ["queued"] = result.Queued(), ["output"] = result.JobId(), ["data"] = data }.ToJsonString(), "application/json; charset=utf-8");
 
     private static string Short(string? s) => string.IsNullOrEmpty(s) ? "?" : s.Length > 120 ? s[..120] : s;
 }

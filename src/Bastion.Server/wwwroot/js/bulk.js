@@ -1,0 +1,152 @@
+// Mehrere Einträge auf einmal löschen (ab 0.70.4): Kästchen vor jeder Zeile, eine Leiste mit der Anzahl und eine einzige Rückfrage mit allen Namen.
+//
+// Seiten mit Formularen: data-bulk="Eintrag|Einträge" an der table oder Liste, je Zeile ein leeres .sel und am Löschformular data-bulk-name="Name".
+//   data-bulk-verb="entfernen"   statt „löschen“
+//   data-bulk-text="…"           was beim Löschen passiert, steht in der Rückfrage
+// Listen aus JavaScript: th.sel steht im Kopf der Seite, dann
+//   const bulk = bastionBulk(table, { one, many, verb, text(items), remove: async item => ({ ok, message }), done })
+//   bulk.cell(key, name, item)   ergibt die Zelle für den Zeilenanfang, bulk.cell() eine leere
+(() => {
+    'use strict';
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const Trash = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg> ';
+    const Later = 'bastion.bulk.done', upper = t => t[0].toUpperCase() + t.slice(1);
+
+    function create(root, o) {
+        const table = root.matches('table'), verb = o.verb || 'löschen';
+        const head = table ? root.tHead.querySelector('th.sel') : null, all = check('Alle markieren'), chosen = new Map();
+        const bar = el('div', 'bulk-bar'), inner = el('div', 'bulk-inner'), count = el('span', 'fine'), drop = el('button', 'button secondary small danger-text'), none = el('button', 'link-button', 'Auswahl aufheben');
+        let busy = false, planned = false;
+
+        function check(label) { const c = el('input'); c.type = 'checkbox'; c.setAttribute('aria-label', label); return c; }
+        const boxes = () => [...root.querySelectorAll('input[data-bulk-pick]')];
+        /** Was der Filter ausblendet, zählt nicht mit. */
+        const shown = b => !b.disabled && !b.closest('.cf-out, [hidden]');
+
+        drop.type = none.type = 'button';
+        drop.innerHTML = Trash + upper(verb);
+        inner.append(count, drop, none);
+        bar.append(inner);
+        if (table) {
+            head.append(all);
+            const wrap = root.parentElement;
+            if (wrap.matches('.table-scroll')) wrap.prepend(bar); else root.before(bar);
+        } else {
+            const label = el('label', 'bulk-all'); label.append(all, 'Alle');
+            inner.prepend(label);
+            bar.classList.add('open');
+            root.before(bar);
+        }
+
+        function sync() {
+            planned = false;
+            const list = boxes(), usable = list.filter(shown), there = new Set(usable.map(b => b.dataset.bulkPick));
+            for (const key of [...chosen.keys()]) if (!there.has(key)) chosen.delete(key);
+            for (const b of list) { b.checked = chosen.has(b.dataset.bulkPick); b.closest('tr')?.classList.toggle('bulk-on', b.checked); }
+            // Lässt sich gerade nichts löschen, stört eine leere Spalte nur.
+            root.classList.toggle('bulk-none', !list.length);
+            all.disabled = !usable.length || busy;
+            all.checked = usable.length > 0 && chosen.size === usable.length;
+            all.indeterminate = chosen.size > 0 && !all.checked;
+            count.textContent = busy ? 'Wird erledigt …' : `${chosen.size} ausgewählt`;
+            drop.disabled = none.disabled = busy;
+            count.hidden = drop.hidden = none.hidden = !chosen.size;
+            if (table) { bar.classList.toggle('open', chosen.size > 0); inner.style.left = `${head.offsetWidth || 34}px`; inner.style.height = `${root.tHead.offsetHeight}px`; inner.style.width = `${Math.max(200, (bar.parentElement.clientWidth || root.offsetWidth) - (head.offsetWidth || 34))}px`; }
+            else bar.hidden = !usable.length;
+        }
+        const plan = () => { if (!planned) { planned = true; queueMicrotask(sync); } };
+
+        const items = new Map();
+        root.addEventListener('change', e => {
+            const b = e.target;
+            if (!b.matches?.('input[data-bulk-pick]')) return;
+            if (b.checked) chosen.set(b.dataset.bulkPick, items.get(b.dataset.bulkPick)); else chosen.delete(b.dataset.bulkPick);
+            sync();
+        });
+        all.addEventListener('change', () => {
+            const on = all.checked;
+            chosen.clear();
+            if (on) for (const b of boxes().filter(shown)) chosen.set(b.dataset.bulkPick, items.get(b.dataset.bulkPick));
+            sync();
+        });
+        none.addEventListener('click', () => { chosen.clear(); sync(); });
+        drop.addEventListener('click', async () => {
+            const picked = [...chosen.values()], n = picked.length, what = `${n} ${n === 1 ? o.one : o.many}`;
+            const text = [typeof o.text === 'function' ? o.text(picked.map(p => p.item)) : o.text, 'Das lässt sich nicht rückgängig machen.'].filter(Boolean).join('\n\n');
+            if (!await window.bastionConfirm(text, { title: `${what} ${verb}?`, ok: upper(verb), danger: true, items: picked.map(p => p.name) })) return;
+            busy = true; sync();
+            const failed = [];
+            let good = 0, last = '';
+            for (const p of picked) {
+                let r;
+                try { r = await o.remove(p.item, p); } catch { r = { ok: false, message: 'Der Server ist nicht erreichbar.' }; }
+                if (r?.ok) { good++; last = r.message || ''; } else failed.push(`${p.name}: ${r?.message || 'Das hat nicht geklappt.'}`);
+            }
+            busy = false; chosen.clear();
+            const done = verb === 'entfernen' ? 'entfernt' : 'gelöscht';
+            // Hat das Gerät den Auftrag nur vorgemerkt, sagt das die Antwort des Servers.
+            const toasts = [];
+            if (good) toasts.push([good === 1 ? last || `1 ${o.one} ${done}.` : /vorgemerkt/i.test(last) ? `${good} ${o.many} vorgemerkt.` : `${good} ${o.many} ${done}.`, 'ok']);
+            if (failed.length) toasts.push([failed.slice(0, 5).join('\n') + (failed.length > 5 ? `\nund ${failed.length - 5} weitere` : ''), 'error']);
+            if (o.reload) { try { sessionStorage.setItem(Later, JSON.stringify(toasts)); } catch { } location.reload(); return; }
+            for (const [t, kind] of toasts) window.bastionToast(t, kind, kind === 'error' ? 12000 : 5000);
+            sync();
+            await o.done?.();
+        });
+        new MutationObserver(plan).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] });
+        if (table) new ResizeObserver(plan).observe(bar.parentElement);
+
+        plan();
+        return {
+            /** Zelle für den Zeilenanfang. Ohne Schlüssel leer, etwa wenn sich der Eintrag nicht löschen lässt. */
+            cell(key, name, item, tag = 'td') {
+                const td = el(tag, 'sel');
+                if (key == null) return td;
+                const b = check(`${name} markieren`);
+                b.dataset.bulkPick = key = String(key);
+                const entry = { key, name, item };
+                items.set(key, entry);
+                if (chosen.has(key)) { chosen.set(key, entry); b.checked = true; }
+                // Ein Klick aufs Kästchen soll die Zeile nicht öffnen.
+                td.addEventListener('click', e => e.stopPropagation());
+                td.append(b);
+                plan();
+                return td;
+            },
+            sync: plan,
+        };
+    }
+    window.bastionBulk = (root, options) => root.tHead && !root.tHead.querySelector('th.sel') ? { cell: () => '', sync() { }, off: true } : create(root, options);
+
+    // ---- Seiten mit Löschformularen ----
+    async function submit(form) {
+        const r = await fetch(form.action, { method: 'POST', body: new URLSearchParams(new FormData(form)), headers: { Accept: 'text/html' } });
+        if (r.status === 403 || /\/forbidden/i.test(r.url)) return { ok: false, message: 'Keine Berechtigung.' };
+        if (!r.ok) return { ok: false, message: `Fehler ${r.status}` };
+        const note = new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('[data-toast]');
+        return { ok: note?.dataset.toast !== 'error', message: note?.textContent.trim() };
+    }
+    function scan() {
+        for (const root of document.querySelectorAll('[data-bulk]')) {
+            if (root.bulk) continue;
+            const [one, many] = root.dataset.bulk.split('|'), forms = [...root.querySelectorAll('form[data-bulk-name]')].filter(f => !f.querySelector('button[type="submit"]:disabled'));
+            root.bulk = true;
+            // Ohne Löschrecht oder ohne löschbaren Eintrag stören leere Kästchen nur.
+            if (!forms.length) { root.classList.add('bulk-none'); continue; }
+            const bulk = create(root, { one, many: many || one, verb: root.dataset.bulkVerb, text: root.dataset.bulkText, remove: submit, reload: true });
+            forms.forEach((f, i) => {
+                const slot = f.closest('tr, li, [data-bulk-item]')?.querySelector('.sel');
+                slot?.replaceChildren(...bulk.cell(i, f.dataset.bulkName, f).childNodes);
+            });
+        }
+    }
+    window.bastionBulk.scan = scan;
+    addEventListener('DOMContentLoaded', () => {
+        scan();
+        try {
+            const toasts = JSON.parse(sessionStorage.getItem(Later) || '[]');
+            sessionStorage.removeItem(Later);
+            for (const [t, kind] of toasts) window.bastionToast(t, kind, kind === 'error' ? 12000 : 5000);
+        } catch { }
+    });
+})();

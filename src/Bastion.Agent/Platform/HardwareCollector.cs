@@ -39,10 +39,10 @@ public static class HardwareCollector
             if (OperatingSystem.IsLinux() && (n.Name.StartsWith("veth", StringComparison.Ordinal) || n.Name == "lo")) continue;
             IPInterfaceProperties ip;
             try { ip = n.GetIPProperties(); } catch (NetworkInformationException) { continue; }
-            var addresses = ip.UnicastAddresses.Select(a => a.Address)
-                .Where(a => a.AddressFamily is AddressFamily.InterNetwork or AddressFamily.InterNetworkV6)
-                .OrderBy(a => a.AddressFamily == AddressFamily.InterNetwork ? 1 : 0)
-                .Select(a => a.ToString()).Take(8).ToList();
+            var unicast = ip.UnicastAddresses.Where(a => a.Address.AddressFamily is AddressFamily.InterNetwork or AddressFamily.InterNetworkV6)
+                .OrderBy(a => a.Address.AddressFamily == AddressFamily.InterNetwork ? 1 : 0).Take(8).ToList();
+            var addresses = unicast.Select(a => a.Address.ToString()).ToList();
+            var prefixes = unicast.Select(a => { try { return a.PrefixLength; } catch (Exception ex) when (ex is PlatformNotSupportedException or NetworkInformationException) { return 0; } }).ToList();
             var gateways = ip.GatewayAddresses.Select(g => g.Address).Where(g => !g.Equals(System.Net.IPAddress.Any) && !g.Equals(System.Net.IPAddress.IPv6Any))
                 .Select(g => g.ToString()).Distinct().Take(4).ToList();
             List<string> dns;
@@ -72,7 +72,7 @@ public static class HardwareCollector
             var desc = n.Description;
             list.Add(new NicDto(n.Name, string.IsNullOrWhiteSpace(desc) || desc == n.Name ? null : desc, type,
                 n.OperationalStatus == OperationalStatus.Up, NetworkCollector.FormatMac(n.GetPhysicalAddress()),
-                addresses, gateways, gateways.Count > 0 || addresses.Count > 0 ? dns : [], speed, dhcp, metric, false));
+                addresses, gateways, gateways.Count > 0 || addresses.Count > 0 ? dns : [], speed, dhcp, metric, false, prefixes));
         }
         // Primär: verbunden, mit Gateway, kleinste Metrik.
         var primary = list.Where(n => n.Up && n.Gateways.Count > 0).OrderBy(n => n.Metric ?? int.MaxValue).FirstOrDefault();

@@ -5,7 +5,7 @@
     const input = dialog.querySelector('[data-search-input]');
     const results = dialog.querySelector('[data-search-results]');
     const jumpHtml = results.innerHTML;
-    const Kinds = { device: 'Geräte', customer: 'Kunden', site: 'Standorte', user: 'Benutzer', role: 'Rollen', page: 'Bereiche', contact: 'Ansprechpartner', setting: 'Einstellungen', permission: 'Rechte', vulnerability: 'Schwachstellen', affected: 'Betroffene Geräte', action: 'Aktionen' };
+    const Kinds = { device: 'Geräte', customer: 'Kunden', site: 'Standorte', user: 'Benutzer', role: 'Rollen', assignment: 'Zuweisungen', page: 'Bereiche', contact: 'Ansprechpartner', setting: 'Einstellungen', permission: 'Rechte', vulnerability: 'Schwachstellen', affected: 'Betroffene Geräte', action: 'Aktionen' };
     const Icons = {
         device: 'M3 4h18v12H3zM8 20h8M12 16v4',
         customer: 'M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16',
@@ -14,7 +14,7 @@
         role: 'M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3',
     };
     const Shield = 'M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z';
-    Object.assign(Icons, { contact: Icons.user, affected: Icons.device, setting: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4', permission: Shield, vulnerability: Shield, action: Shield });
+    Object.assign(Icons, { assignment: 'M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2', contact: Icons.user, affected: Icons.device, setting: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4', permission: Shield, vulnerability: Shield, action: Shield });
     const LinkIcons = { phone: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z', mail: 'M4 6h16v12H4zM4 7l8 6 8-6' };
     const pages = [...results.querySelectorAll('[data-search-jump]')].map(a => ({ kind: 'page', title: a.textContent.trim(), href: a.getAttribute('href'), svg: a.querySelector('svg')?.outerHTML || '' }));
     let timer = 0, seq = 0, active = -1;
@@ -39,7 +39,7 @@
     function render(hits, text) {
         results.textContent = '';
         const t = text.toLowerCase();
-        const all = [...hits, ...pages.filter(p => p.title.toLowerCase().includes(t))];
+        const all = [...hits, ...pages.filter(p => t.split(/\s+/).every(w => p.title.toLowerCase().includes(w)))];
         if (!all.length) {
             const e = document.createElement('div'); e.className = 'search-empty'; e.textContent = `Keine Treffer für „${text}“.`;
             results.append(e); active = -1; return;

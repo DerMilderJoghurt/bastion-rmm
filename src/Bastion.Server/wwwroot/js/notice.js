@@ -10,15 +10,15 @@
     const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k != null && k !== false)); return e; };
     const States = {
         sending: ['Wird gesendet …', 'maint'], waiting: ['Wartet', 'maint'], shown: ['Angezeigt', 'maint'], confirmed: ['Bestätigt', 'online'], closed: ['Nicht bestätigt', 'offline'],
-        missed: ['Nicht bestätigt', 'offline'], sent: ['Gesendet', ''], failed: ['Nicht gesendet', 'offline'],
+        missed: ['Nicht bestätigt', 'offline'], sent: ['Gesendet', ''], queued: ['Vorgemerkt', 'maint'], failed: ['Nicht gesendet', 'offline'],
     };
     const Why = {
         waiting: 'Bildschirm gesperrt oder Sitzung getrennt. Sie erscheint, sobald der Benutzer wieder davor sitzt.', closed: 'Das Fenster hat sich nach der gewählten Zeit geschlossen.',
-        sent: 'Ob sie jemand gelesen hat, lässt sich hier nicht feststellen.',
+        queued: 'Das Gerät ist offline. Sie erscheint, sobald es sich meldet.', sent: 'Ob sie jemand gelesen hat, lässt sich hier nicht feststellen.',
     };
     const why = p => p.info || (p.state === 'missed' ? p.shown ? 'Abgemeldet, ohne OK zu klicken.' : 'Nicht angemeldet, die Nachricht wurde nicht gesehen.' : Why[p.state] || '');
     const time = at => { const d = new Date(at), today = d.toDateString() === new Date().toDateString(), t = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); return today ? t : `${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}, ${t}`; };
-    const done = p => !['sending', 'waiting', 'shown'].includes(p.state);
+    const done = p => !['sending', 'waiting', 'shown', 'queued'].includes(p.state);
     const toast = (text, kind) => window.bastionToast(text, kind);
     async function get(url) { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error(`Fehler ${r.status}`); return r.json(); }
 
@@ -33,7 +33,8 @@
     let notices = [], openId = null, sign = '';
     const summary = n => {
         const ok = n.people.filter(p => p.state === 'confirmed').length, all = n.people.filter(p => p.state !== 'failed').length, off = n.people.length - all;
-        return n.people.some(p => p.state === 'sending') ? 'Wird gesendet …' : `${ok} von ${all} bestätigt${off ? `, ${off} nicht erreicht` : ''}`;
+        const later = n.people.filter(p => p.state === 'queued').length;
+        return n.people.some(p => p.state === 'sending') ? 'Wird gesendet …' : `${ok} von ${all} bestätigt${later ? `, ${later} vorgemerkt` : ''}${off ? `, ${off} nicht erreicht` : ''}`;
     };
     function table(n) {
         const head = el('tr', null, wide && el('th', null, 'Gerät'), el('th', null, 'Benutzer'), el('th', null, 'Stand'), el('th', null, 'Zeit'));
@@ -95,11 +96,11 @@
         note('Frage das Gerät …');
         let r;
         try { r = await get(`${base}/people`); } catch { note('Das Gerät hat nicht geantwortet. Die Nachricht geht an alle angemeldeten Benutzer.'); return; }
-        send.disabled = !r.online;
+        send.disabled = false;
         replyBox.disabled = !!r.noReply;
         if (r.noReply) replyBox.checked = false;
         replyHint.textContent = r.noReply || 'Die Antwort erscheint als Chat mit diesem Benutzer.';
-        if (!r.online) return note('Das Gerät ist offline.');
+        if (!r.online) return note('Das Gerät ist offline. Die Nachricht erscheint bei allen angemeldeten Benutzern, sobald es sich meldet.');
         if (!r.choose) return note('Alle angemeldeten Benutzer. Auswählen und sehen, wer bestätigt hat, geht nach dem nächsten Update des Agents.');
         if (r.problem) return note(`${r.problem} Die Nachricht geht an alle angemeldeten Benutzer.`);
         if (!r.people.length) { if (!r.linux) send.disabled = true; return note(r.linux ? 'Niemand ist am Bildschirm angemeldet. Die Nachricht erscheint in allen Terminals, eine Rückmeldung gibt es dort nicht.' : 'Gerade ist niemand angemeldet.'); }
@@ -139,8 +140,8 @@
     if (many) window.bastionNotice = devices => {
         chosenDevices = devices.map(d => d.id);
         const off = devices.filter(d => !d.online).length, names = devices.slice(0, 6).map(d => d.name).join(', ');
-        dialog.querySelector('[data-notice-chosen]').textContent = `${devices.length} ${devices.length === 1 ? 'Gerät' : 'Geräte'}: ${names}${devices.length > 6 ? ` und ${devices.length - 6} weitere` : ''}. Erscheint bei allen angemeldeten Benutzern.${off ? ` ${off} davon ${off === 1 ? 'ist' : 'sind'} offline und ${off === 1 ? 'bekommt' : 'bekommen'} sie nicht.` : ''}`;
-        send.disabled = off === devices.length;
+        dialog.querySelector('[data-notice-chosen]').textContent = `${devices.length} ${devices.length === 1 ? 'Gerät' : 'Geräte'}: ${names}${devices.length > 6 ? ` und ${devices.length - 6} weitere` : ''}. Erscheint bei allen angemeldeten Benutzern.${off ? ` ${off} davon ${off === 1 ? 'ist' : 'sind'} gerade offline.` : ''}`;
+        send.disabled = false;
         show('write');
     };
     form.addEventListener('submit', async e => {
@@ -152,7 +153,7 @@
                 method: 'POST', headers: { 'Content-Type': 'application/json', RequestVerificationToken: form.elements.__RequestVerificationToken.value },
                 body: JSON.stringify({
                     title: form.elements.title.value, text: form.elements.text.value, timeout: +form.elements.timeout.value, reply: replyBox.checked,
-                    accounts: chosen.length === boxes.length ? [] : chosen, site: form.elements.site?.value || null, target: form.elements.target?.value || null, devices: many ? chosenDevices : null,
+                    accounts: chosen.length === boxes.length ? [] : chosen, site: form.elements.site?.value || null, target: form.elements.target?.value || null, devices: many ? chosenDevices : null, later: !!form.elements.later?.checked,
                 }),
             });
             if (!r.ok) throw new Error(`Fehler ${r.status}`);

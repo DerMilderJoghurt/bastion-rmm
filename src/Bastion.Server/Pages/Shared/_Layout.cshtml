@@ -42,6 +42,8 @@
             new("Kunden", "/customers", "M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16M8 10h4M8 14h4", ActiveAny("/customers", "/sites/"), Has(Bastion.Server.Users.Permissions.CustomersView)),
             new("Geräte", "/", "M3 4h18v12H3zM8 20h8M12 16v4", Active("/") is { Length: > 0 } a ? a : ActiveAny("/devices/"), devices),
             new("Chat", "/chat", "M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5", ActiveAny("/chat"), Has(Bastion.Server.Users.Permissions.ChatView), Unread: true),
+            new("Weltkarte", "/map", "M9 4l6 2 5-2v14l-5 2-6-2-5 2V6zM9 4v14M15 6v14", ActiveAny("/map"), devices),
+            new("Topologie", "/topology", "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4", ActiveAny("/topology"), devices),
             new("Wartungen", null, "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z", "", devices),
             new("Inventar", "/infrastructure", "M4 5h16v5H4zM4 14h16v5H4zM8 7.5h.01M8 16.5h.01", ActiveAny("/infrastructure"), devices),
         ]),
@@ -80,6 +82,8 @@
     <script src="~/js/kind.js" asp-append-version="true"></script>
     <script src="~/js/wheel.js" asp-append-version="true"></script>
     <script src="~/js/paging.js" asp-append-version="true"></script>
+    <script src="~/js/sessions.js" asp-append-version="true"></script>
+    <script src="~/js/bulk.js" asp-append-version="true"></script>
     <script src="~/js/filter.js" asp-append-version="true"></script>
     <script src="~/js/sortdrag.js" asp-append-version="true"></script>
     <script src="~/js/colwidth.js" asp-append-version="true"></script>
@@ -186,7 +190,7 @@ else if (signedIn)
     <dialog class="search-modal" data-search aria-label="Suche">
         <div class="search-box">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-            <input type="search" placeholder="Kunden, Geräte, Ansprechpartner, Einstellungen, CVE …" autocomplete="off" spellcheck="false" maxlength="100" data-search-input aria-label="Suchbegriff" />
+            <input type="search" placeholder="Kunde, Gerät, Tag, Notiz, Einstellung, CVE … auch mehrere Wörter" autocomplete="off" spellcheck="false" maxlength="100" data-search-input aria-label="Suchbegriff" />
             <kbd>Esc</kbd>
         </div>
         <div class="search-results" data-search-results>

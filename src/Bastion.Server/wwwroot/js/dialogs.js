@@ -11,7 +11,7 @@
     const prefix = `bastion-draft:${document.body.dataset.user || ''}:dialog:`;
     const value = f => f.type === 'checkbox' || f.type === 'radio' ? f.checked : f.value;
     const counts = f => !f.disabled && !['search', 'hidden', 'submit', 'button', 'password', 'file'].includes(f.type) && !/one-time-code|password/.test(f.autocomplete || '')
-        && !f.closest('[data-no-dirty], [data-no-draft], [data-col-filter], .asg-combo, .asg-picker, .col-filter');
+        && !f.closest('[data-no-dirty], [data-no-draft], .secret-field, [data-col-filter], .asg-combo, .asg-picker, .col-filter');
     const first = new WeakMap(), touched = new WeakMap(), kept = new WeakSet();
     const dialogOf = e => e.target instanceof Element ? e.target.closest('dialog') : null;
     const store = {

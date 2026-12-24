@@ -21,6 +21,9 @@ public static class BackgroundProtocol
     /// <summary>Tempo der Übertragung, höchstens einmal je Sekunde und nur bei Änderung: JSON <see cref="BackgroundSpeed"/> (ab Agent 0.75.0).</summary>
     public const byte Speed = 0x0D;
 
+    /// <summary>„Tools aktualisieren“ läuft oder ist fertig: JSON <see cref="BackgroundRefresh"/> (ab Agent 0.78.0).</summary>
+    public const byte Refresh = 0x0E;
+
     // Browser → Agent
     /// <summary>Fenster nach vorn holen: u64 Kennung.</summary>
     public const byte ActivateWindow = 0x21;
@@ -53,8 +56,21 @@ public sealed record BackgroundProgress(string Name, string State, string? Messa
 /// <summary>Was gestartet werden soll. Kennt der Server das Programm aus dem Katalog, stehen Adresse und Prüfsummen dabei.</summary>
 /// <param name="Kind">builtin (Name in <paramref name="Target"/>), tool, command oder file.</param>
 /// <param name="Target">builtin: Schlüssel, tool: Dateiname im Paket, command: Befehlszeile, file: Pfad am Gerät.</param>
-/// <param name="Hashes">Erlaubte SHA-256 des Pakets.</param>
+/// <param name="Hashes">Erlaubte SHA-256 des Pakets, auch die älterer geprüfter Fassungen.</param>
+/// <param name="Current">Davon die der neuesten Fassung; null = das Verzeichnis war nicht erreichbar (ab Agent 0.78.0, ältere kennen nur Hashes).</param>
+/// <param name="RenewDays">Nach so vielen Tagen nach einer neueren Fassung sehen: 0 = bei jedem Start, <see cref="BackgroundLaunch.OnlyByHand"/> = nur per Knopf, null = 30.</param>
 /// <param name="MicrosoftSigned">Statt der Prüfsumme genügt eine gültige Signatur von Microsoft.</param>
 /// <param name="DeleteAfter">file: Datei löschen, sobald das Programm beendet ist.</param>
 public sealed record BackgroundLaunch(string Kind, string Name, string Target, string? Arguments = null, bool Console = false, string? Id = null,
-    string? Url = null, IReadOnlyList<string>? Hashes = null, bool MicrosoftSigned = false, string? Referer = null, bool DeleteAfter = false);
+    string? Url = null, IReadOnlyList<string>? Hashes = null, bool MicrosoftSigned = false, string? Referer = null, bool DeleteAfter = false,
+    IReadOnlyList<string>? Current = null, int? RenewDays = null)
+{
+    public const int OnlyByHand = -1;
+}
+
+/// <summary>Stand von „Tools aktualisieren“.</summary>
+/// <param name="Name">Werkzeug, das gerade dran ist.</param>
+public sealed record BackgroundRefresh(int Done, int Total, string? Name, bool Finished, IReadOnlyList<BackgroundRefreshed> Results);
+
+/// <param name="State">updated, current, running (läuft gerade, übersprungen) oder failed.</param>
+public sealed record BackgroundRefreshed(string Id, string Name, string State, string? Message = null);

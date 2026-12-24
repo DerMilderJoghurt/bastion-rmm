@@ -45,6 +45,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<UpdateEventEntity> UpdateEvents => Set<UpdateEventEntity>();
     public DbSet<DeviceChangeEntity> DeviceChanges => Set<DeviceChangeEntity>();
     public DbSet<SpeedTestEntity> SpeedTests => Set<SpeedTestEntity>();
+    public DbSet<QueuedActionEntity> QueuedActions => Set<QueuedActionEntity>();
     public DbSet<PackageTakeoverEntity> PackageTakeovers => Set<PackageTakeoverEntity>();
     public DbSet<PackageMappingEntity> PackageMappings => Set<PackageMappingEntity>();
     public DbSet<AgentSnapshotEntity> AgentSnapshots => Set<AgentSnapshotEntity>();
@@ -57,6 +58,10 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<UserComputerEntity> UserComputers => Set<UserComputerEntity>();
     public DbSet<AgentReleaseEntity> AgentReleases => Set<AgentReleaseEntity>();
     public DbSet<SettingEntity> Settings => Set<SettingEntity>();
+    public DbSet<MibEntity> Mibs => Set<MibEntity>();
+    public DbSet<SnmpWalkEntity> SnmpWalks => Set<SnmpWalkEntity>();
+    public DbSet<ToolHashEntity> ToolHashes => Set<ToolHashEntity>();
+    public DbSet<GeoPinEntity> GeoPins => Set<GeoPinEntity>();
     public DbSet<CustomFieldEntity> CustomFields => Set<CustomFieldEntity>();
     public DbSet<CustomFieldCategoryEntity> CustomFieldCategories => Set<CustomFieldCategoryEntity>();
     public DbSet<CustomFieldValueEntity> CustomFieldValues => Set<CustomFieldValueEntity>();
@@ -97,6 +102,38 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Agent).WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
+        modelBuilder.Entity<MibEntity>(e =>
+        {
+            e.ToTable("mibs");
+            e.HasKey(x => x.Module);
+            e.Property(x => x.Module).HasMaxLength(128);
+            e.Property(x => x.FileName).HasMaxLength(200);
+            e.Property(x => x.UploadedBy).HasMaxLength(100);
+        });
+        modelBuilder.Entity<SnmpWalkEntity>(e =>
+        {
+            e.ToTable("snmp_walks");
+            e.HasKey(x => x.DeviceId);
+            e.Property(x => x.By).HasMaxLength(100);
+            e.Property(x => x.Error).HasMaxLength(500);
+            e.HasOne<NetworkDeviceEntity>().WithOne().HasForeignKey<SnmpWalkEntity>(x => x.DeviceId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<ToolHashEntity>(e =>
+        {
+            e.ToTable("tool_hashes");
+            e.HasKey(x => new { x.ToolId, x.Hash });
+            e.Property(x => x.ToolId).HasMaxLength(64);
+            e.Property(x => x.Hash).HasMaxLength(64);
+        });
+        modelBuilder.Entity<GeoPinEntity>(e =>
+        {
+            e.ToTable("geo_pins");
+            e.HasKey(x => new { x.Scope, x.TargetId });
+            e.Property(x => x.Scope).HasMaxLength(10);
+            e.Property(x => x.Place).HasMaxLength(100);
+            e.Property(x => x.Country).HasMaxLength(2);
+            e.Property(x => x.By).HasMaxLength(100);
+        });
         modelBuilder.Entity<SettingEntity>(e =>
         {
             e.ToTable("settings");
@@ -132,6 +169,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.NetworkJson).HasColumnType("jsonb");
             e.Property(x => x.HealthJson).HasColumnType("jsonb");
             e.Property(x => x.BitLockerIssueJson).HasColumnType("jsonb");
+            e.Property(x => x.InventorySumsJson).HasColumnType("jsonb");
+            e.Property(x => x.SessionsJson).HasColumnType("jsonb");
             e.Property(x => x.AgentUpdateJson).HasColumnType("jsonb");
             e.Property(x => x.ShutdownKind).HasMaxLength(16);
             e.Property(x => x.SoftwareJson).HasColumnType("jsonb");
@@ -397,6 +436,21 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Version).HasMaxLength(32);
             e.Property(x => x.Message).HasMaxLength(500);
             e.HasOne<AgentEntity>().WithOne().HasForeignKey<RustDeskDeviceEntity>(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<QueuedActionEntity>(e =>
+        {
+            e.ToTable("queued_actions");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.AgentId, x.State });
+            e.Property(x => x.Kind).HasMaxLength(64);
+            e.Property(x => x.Action).HasMaxLength(64);
+            e.Property(x => x.Details).HasMaxLength(2000);
+            e.Property(x => x.Permission).HasMaxLength(64);
+            e.Property(x => x.UserName).HasMaxLength(64);
+            e.Property(x => x.State).HasMaxLength(16);
+            e.Property(x => x.Message).HasMaxLength(1000);
+            e.Property(x => x.JobId).HasMaxLength(64);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<PackageTakeoverEntity>(e =>
         {

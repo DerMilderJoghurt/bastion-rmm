@@ -61,7 +61,7 @@
         {
             <details class="remote-menu bg-menu" data-bg-menu>
                 <summary class="button secondary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@v.Icon" /></svg><span>@v.Title</span><svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
-                <div class="remote-popover bg-popover bg-tools" data-bg-tools>
+                <div class="remote-popover bg-popover bg-tools" data-bg-tools="@v.Vendor">
                     <input type="search" placeholder="@v.Title durchsuchen" aria-label="@v.Title durchsuchen" data-bg-search autocomplete="off" spellcheck="false" />
                     <div class="bg-tool-list">
                         @foreach (var group in ToolCatalog.Groups(v.Vendor))
@@ -79,6 +79,11 @@
                             </section>
                         }
                         <p class="muted bg-none" data-bg-none hidden>Kein Werkzeug gefunden.</p>
+                    </div>
+                    <div class="bg-refresh">
+                        <button type="button" class="button secondary" data-bg-refresh="@v.Vendor" data-title="@v.Title" data-old="@(Model.CanRefresh ? null : $"Braucht Agent {Bastion.Server.Agents.AgentFeatures.ToolRefreshMinVersion}, installiert ist {Model.Device.AgentVersion}")" disabled>
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5" /></svg><span>Tools aktualisieren</span></button>
+                        <small class="muted" data-bg-refresh-state></small>
                     </div>
                     <p class="muted bg-hint">@v.Hint</p>
                 </div>

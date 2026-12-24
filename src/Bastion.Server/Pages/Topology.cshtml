@@ -1,0 +1,42 @@
+@page "/topology"
+@model Bastion.Server.Pages.TopologyModel
+@{
+    ViewData["Title"] = "Topologie";
+}
+<div data-topology data-customer="@Model.Customer" data-site="@Model.Site" class="topology">
+    @Html.AntiForgeryToken()
+    <div class="page-head">
+        <div>
+            <h1>Topologie</h1>
+            <p class="summary">Vom Internet bis zum Gerät, aus den Angaben der Agents</p>
+        </div>
+        <div class="map-stats">
+            <span><b data-stat="all">0</b> <i>Geräte</i></span>
+            <span class="ok"><b data-stat="on">0</b> <i>online</i></span>
+            <span class="bad"><b data-stat="off">0</b> <i>offline</i></span>
+        </div>
+    </div>
+    <div class="map-filter">
+        <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" /></svg>
+            <input type="search" placeholder="Name, IP, MAC oder Standort …" autocomplete="off" spellcheck="false" aria-label="Topologie durchsuchen" data-topo-q /></label>
+        <select aria-label="Kunde" data-topo-customer><option value="">Alle Kunden</option>@foreach (var c in Model.Customers) { <option value="@c.Id">@c.Name</option> }</select>
+        <label class="asg-switch"><input type="checkbox" role="switch" data-topo-offline /><span class="asg-switch-track"></span> Offline</label>
+        <label class="asg-switch"><input type="checkbox" role="switch" data-topo-net /><span class="asg-switch-track"></span> Netzwerkgeräte</label>
+        <label class="asg-switch"><input type="checkbox" role="switch" data-topo-virtual /><span class="asg-switch-track"></span> Virtuelle Adapter</label>
+        <label class="asg-switch"><input type="checkbox" role="switch" data-topo-scans /><span class="asg-switch-track"></span> Funde aus dem Netzwerkscan</label>
+        <span class="remote-spacer"></span>
+        <span class="topo-tools">
+            <button type="button" class="icon-button" data-topo-open data-tip="Alles aufklappen" aria-label="Alles aufklappen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M8 15l4 4 4-4" /></svg></button>
+            <button type="button" class="icon-button" data-topo-close data-tip="Alles zuklappen" aria-label="Alles zuklappen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4l4 4 4-4M8 20l4-4 4 4" /></svg></button>
+            <button type="button" class="icon-button" data-topo-tidy data-tip="Neu anordnen" aria-label="Neu anordnen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" /></svg></button>
+            <button type="button" class="icon-button" data-topo-full data-tip="Vollbild" aria-label="Vollbild"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg></button>
+        </span>
+    </div>
+    <div class="topo-stage card loading" data-topo>
+        <p class="muted topo-empty" data-topo-empty hidden>Hier gibt es noch keine Geräte.</p>
+        <div class="map-legend"><span><svg viewBox="0 0 28 4" aria-hidden="true"><path d="M0 2h28" /></svg>Vom Gerät gemeldet</span><span><svg viewBox="0 0 28 4" aria-hidden="true"><path d="M0 2h28" stroke-dasharray="6 4" /></svg>Abgeleitet</span></div>
+        @if (Model.Customers.Count > 0) { <div class="map-credits"><a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a></div> }
+    </div>
+</div>
+<script src="~/js/map.js" asp-append-version="true"></script>
+<script src="~/js/topology.js" asp-append-version="true"></script>

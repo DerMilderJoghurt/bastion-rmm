@@ -1,0 +1,52 @@
+@page "/settings/mibs"
+@model Bastion.Server.Pages.Settings.MibsModel
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "SNMP-MIBs";
+    Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
+}
+@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+<div class="page-head"><div><h1>SNMP-MIBs</h1><p class="summary">Damit stehen bei den SNMP-Werten deiner Netzwerkgeräte Namen statt Nummern.</p></div>
+    <button type="button" class="button" data-mib-upload>@Ico("M12 16V4M7 9l5-5 5 5M5 20h14") MIBs hochladen</button></div>
+<button type="button" class="mib-drop" data-mib-upload data-mib-drop>@Ico("M12 16V4M7 9l5-5 5 5M5 20h14")<span><strong>Dateien hierher ziehen</strong><span class="muted fine">Auch mehrere auf einmal oder als ZIP. Die Dateien bekommst du beim Hersteller des Geräts.</span></span></button>
+@if (Model.Rows.Count == 0)
+{
+    <section class="card"><div class="card-head"><h2>Hochgeladene MIBs</h2></div><p class="empty flat">Noch keine MIBs hochgeladen. Die Namen der üblichen Werte (System, Schnittstellen, IP, Speicher, Prozessor) kennt Bastion schon.</p></section>
+}
+else
+{
+    <section class="card">
+        <div class="card-head"><h2>Hochgeladene MIBs</h2></div>
+        <div class="table-scroll"><table class="devices mib-table" data-cols="mibs" data-bulk="MIB|MIBs" data-bulk-text="Werte daraus stehen danach wieder nur als Nummer da.">
+            <thead><tr><th class="sel"></th><th>Datei</th><th>Modul</th><th>Symbole</th><th>Status</th><th>Hochgeladen</th><th>Von</th><th data-filter="off"></th></tr></thead>
+            <tbody>
+            @foreach (var m in Model.Rows)
+            {
+                <tr class="row-link" data-module="@m.Module" tabindex="0">
+                    <td class="sel"></td><td><strong>@m.File</strong></td><td class="mono">@m.Module</td><td>@Numbers.De(m.Status.Symbols)</td>
+                    <td data-filter="@(m.Status.Missing.Count > 0 ? "Modul fehlt" : m.Status.Open > 0 ? "Unvollständig" : "Bereit")">
+                        @if (m.Status.Missing.Count > 0) { <span class="badge warn">@(m.Status.Missing.Count == 1 ? "1 Modul fehlt" : $"{m.Status.Missing.Count} Module fehlen")</span><div class="muted fine">@string.Join(", ", m.Status.Missing)</div> }
+                        else if (m.Status.Open > 0) { <span class="badge warn" data-tip="Ihre Nummer lässt sich nicht bestimmen, weil ein Name darüber nirgends steht.">@(m.Status.Open == 1 ? "1 Symbol" : $"{Numbers.De(m.Status.Open)} Symbole") ohne Nummer</span> }
+                        else { <span class="badge ok">Bereit</span> }
+                    </td>
+                    <td class="nowrap">@m.At.ToLocalTime().ToString("dd.MM.yyyy, HH:mm")</td><td>@m.By</td>
+                    <td class="live-actions">
+                        <form method="post" asp-page-handler="Read" class="inline-form" data-no-draft><input type="hidden" name="module" value="@m.Module" /><button type="submit" class="icon-button" aria-label="@m.Module neu einlesen" data-tip="Neu einlesen">@Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5")</button></form>
+                        <form method="post" asp-page-handler="Delete" class="inline-form" data-ask="@m.Module löschen? Werte daraus stehen danach wieder nur als Nummer da." data-bulk-name="@m.Module"><input type="hidden" name="module" value="@m.Module" /><button type="submit" class="icon-button danger" aria-label="@m.Module löschen" data-tip="Löschen">@Ico("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13")</button></form>
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+    </section>
+}
+<p class="muted fine">Fehlt ein Modul, lade die passende Datei dazu. Bastion liest die anderen dann von selbst neu ein.</p>
+<dialog class="modal mib-dialog" data-mib-symbols aria-labelledby="mib-title">
+    <div class="modal-body">
+        <div class="modal-head"><div><h2 id="mib-title"></h2><p class="muted fine" data-mib-sub></p></div><button type="button" class="icon-button" data-close aria-label="Schließen">@Ico("M6 6l12 12M18 6L6 18")</button></div>
+        <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" /></svg><input type="search" placeholder="Name, OID oder Beschreibung …" aria-label="Symbole durchsuchen" /></label>
+        <div class="table-scroll"><table class="devices" data-cols="mib-symbols"><thead><tr><th>Symbol</th><th>OID</th><th>Beschreibung</th></tr></thead><tbody></tbody></table></div>
+    </div>
+</dialog>
+@Html.AntiForgeryToken()
+<script src="~/js/mibs.js" asp-append-version="true"></script>

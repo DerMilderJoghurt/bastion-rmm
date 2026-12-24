@@ -1,0 +1,52 @@
+@page "/settings/map"
+@model Bastion.Server.Pages.Settings.MapModel
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Weltkarte";
+    var de = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+}
+@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+<div class="page-head"><div><h1>Weltkarte</h1><p class="summary">Woher Bastion den Ort eines Geräts kennt</p></div><a class="button secondary" href="/map">Zur Karte</a></div>
+<form method="post" data-draft="weltkarte">
+    <section class="card block">
+        <h2 class="block-title">Ort bestimmen</h2>
+        <p class="muted">Von oben nach unten: Der erste Weg, der einen Ort ergibt, gilt.</p>
+        <div class="map-order"><b>1</b><div><strong>Von Hand gesetzt</strong><span class="muted fine">Am Standort oder am einzelnen Gerät, gilt immer</span></div></div>
+        <label class="map-order"><b>2</b><span><strong>Adresse</strong><span class="muted fine">Postleitzahl aus der Adresse des Standorts, beim Hauptsitz auch aus den Stammdaten des Kunden</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="address" value="true" checked="@Model.Rules.Address" /><span class="asg-switch-track"></span></span></label>
+        <label class="map-order"><b>3</b><span><strong>Öffentliche IP</strong><span class="muted fine">Nur ungefähr, oft die nächste größere Stadt</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="ip" value="true" checked="@Model.Rules.Ip" /><span class="asg-switch-track"></span></span></label>
+        <label class="ui-switch"><span><strong>Notebooks unterwegs</strong><span class="muted fine">Meldet sich ein Notebook über einen anderen Anschluss als sein Standort, zeigt die Karte es dort, solange es online ist.</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="roaming" value="true" checked="@Model.Rules.Roaming" /><span class="asg-switch-track"></span></span></label>
+    </section>
+    <section class="card block">
+        <h2 class="block-title">Straßenkarte</h2>
+        <label class="ui-switch"><span><strong>Beim Hineinzoomen Straßen von OpenStreetMap zeigen</strong><span class="muted fine">Dein Browser lädt dann Kartenbilder von openstreetmap.org. Dort sind deine IP, die Adresse deines Bastion-Servers und der Kartenausschnitt sichtbar, aber keine Geräte und keine Kunden.</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="streets" value="true" checked="@Model.Rules.Streets" /><span class="asg-switch-track"></span></span></label>
+        <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
+    </section>
+</form>
+<section class="card block" data-geo data-running="@(Model.Sources.Any(s => s.Loading) ? "1" : "")">
+    <h2 class="block-title">Ortsdatenbank</h2>
+    <p class="muted">Bastion lädt die Daten einmal im Monat selbst und sucht nur auf deinem Server. Keine IP-Adresse geht an einen fremden Dienst.</p>
+    <div class="table-scroll" data-no-fit>
+        <table class="devices" data-cols="off"><thead><tr><th>Daten</th><th>Stand</th><th>Quelle</th><th>Zustand</th></tr></thead><tbody>
+            @foreach (var s in Model.Sources)
+            {
+                <tr><td><strong>@s.Label</strong></td><td>@(s.Month?.ToString("MMMM yyyy", de) ?? "–")</td><td><a href="@s.Url" target="_blank" rel="noopener">@s.From</a></td>
+                    <td>@if (s.Loading) { <span class="badge info">Wird geladen</span> } else if (!s.On) { <span class="badge">Ausgeschaltet</span> } else if (s.Error is { } error) { <span class="badge bad">Fehler</span> <span class="muted fine">@error</span> } else if (s.Month is null) { <span class="badge info">Folgt gleich</span> } else { <span class="badge ok">Aktuell</span> }</td></tr>
+            }
+        </tbody></table>
+    </div>
+    <form method="post" asp-page-handler="Refresh" class="form-actions" data-no-draft><button type="submit" class="button secondary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Jetzt aktualisieren</button></form>
+</section>
+<script>
+    // Solange etwas lädt, den Zustand nachziehen.
+    (() => {
+        const find = d => d.querySelector('[data-geo]');
+        const again = async () => {
+            try { const next = find(new DOMParser().parseFromString(await (await fetch(location.href)).text(), 'text/html')); if (next) { find(document).querySelector('tbody').replaceWith(next.querySelector('tbody')); if (next.dataset.running) setTimeout(again, 3000); } } catch { }
+        };
+        if (find(document).dataset.running || document.querySelector('[data-toast]')) setTimeout(again, 2000);
+    })();
+</script>

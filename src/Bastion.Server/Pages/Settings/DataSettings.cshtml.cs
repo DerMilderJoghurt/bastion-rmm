@@ -63,14 +63,13 @@ public sealed class DataSettingsModel(BastionDbContext db, LogRetention retentio
         return RedirectToPage();
     }
 
-    public async Task<IActionResult> OnPostVulnerabilitiesAsync(bool on, int hours, int every, int from, int to, bool files, int parallel, CancellationToken ct)
+    public async Task<IActionResult> OnPostVulnerabilitiesAsync(bool on, int hours, int every, string? when, int from, int to, string? at, bool catchUp, bool files, int parallel, CancellationToken ct)
     {
-        if (hours is < 0 or > VulnFeeds.MaxHours || every is < 0 or > ScanPlan.MaxHours || parallel is < 1 or > VulnScans.MaxParallel) return BadRequest();
+        if (hours is < 0 or > VulnFeeds.MaxHours || parallel is < 1 or > VulnScans.MaxParallel || ScanPlan.Read(every, when, from, to, at, catchUp) is not { } plan) return BadRequest();
         static string Yes(bool b) => b ? "ein" : "aus";
         var changes = new List<string>();
         if (feeds.Enabled != on) changes.Add($"Schwachstellen-Daten laden: {Yes(on)}");
         if (feeds.Hours != hours) changes.Add($"Schwachstellen-Daten: {VulnFeeds.HoursText(feeds.Hours)} → {VulnFeeds.HoursText(hours)}");
-        var plan = new ScanPlan { Hours = every, From = from, To = to }.Clean();
         if (plans.Global != plan) changes.Add($"Geräte auf Schwachstellen scannen: {plans.Global.Text} → {plan.Text}");
         if (scans.Files != files) changes.Add($"Programme ohne Installation und Setup-Dateien suchen: {Yes(files)}");
         if (scans.Parallel != parallel) changes.Add($"Gleichzeitige Schwachstellen-Scans: {scans.Parallel} → {parallel}");

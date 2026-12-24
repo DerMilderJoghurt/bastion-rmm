@@ -95,11 +95,12 @@
     </div>
     @if (Model.Sources.Count > 0)
     {
-        <ul class="ext-repos">
+        <ul class="ext-repos" data-bulk="Quelle|Quellen" data-bulk-verb="entfernen" data-bulk-text="Adresse und Token werden gelöscht. Vorhandene Erweiterungen bleiben, bekommen von dort aber keine neuen Fassungen mehr.">
             @foreach (var s in Model.Sources)
             {
                 var offer = Model.Offer(s);
                 <li>
+                    <span class="sel"></span>
                     <div>
                         <a href="https://github.com/@s.Repository/releases" target="_blank" rel="noopener noreferrer"><strong>@s.Repository</strong></a>
                         @if (s.LastError is not null) { <span class="badge bad">Fehler</span> }
@@ -112,7 +113,7 @@
                         @if (offer is not null) { <form method="post" asp-page-handler="Install"><input type="hidden" name="source" value="@s.Id" /><button type="submit" class="button">@offer.Version einspielen</button></form> }
                         <form method="post" asp-page-handler="Search"><input type="hidden" name="source" value="@s.Id" /><button type="submit" class="button secondary">Prüfen</button></form>
                         <button type="button" class="button secondary" data-ext-open="ext-source-@s.Id">Ändern</button>
-                        <form method="post" asp-page-handler="RemoveSource" data-ask="@s.Repository entfernen? Adresse und Token werden gelöscht. Vorhandene Erweiterungen bleiben, bekommen von dort aber keine neuen Fassungen mehr."><input type="hidden" name="source" value="@s.Id" /><button type="submit" class="button danger-outline">Entfernen</button></form>
+                        <form method="post" asp-page-handler="RemoveSource" data-bulk-name="@s.Repository" data-ask="@s.Repository entfernen? Adresse und Token werden gelöscht. Vorhandene Erweiterungen bleiben, bekommen von dort aber keine neuen Fassungen mehr."><input type="hidden" name="source" value="@s.Id" /><button type="submit" class="button danger-outline">Entfernen</button></form>
                     </div>
                 </li>
             }

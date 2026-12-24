@@ -23,7 +23,7 @@ internal sealed record VulnGap(string? Fixed, string? Last, string? Note, int Co
 internal static partial class VulnFixes
 {
     [GeneratedRegex(@"^[a-z][a-z0-9]{1,15}:[A-Za-z0-9][A-Za-z0-9._+\-@/]{0,127}$")] private static partial Regex Package();
-    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9.+:_-]{0,127}$")] private static partial Regex UpdateId();
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9.+:_@-]{0,127}$")] private static partial Regex UpdateId();
     [GeneratedRegex(@"(?:Kumulatives Update|Cumulative Update|Sicherheitsupdate|Security Update|Monthly Rollup|Monatliches Sicherheitsqualitätsrollup).*Windows|Windows.*(?:Security Update|Sicherheitsupdate|Kumulatives Update|Cumulative Update)", RegexOptions.IgnoreCase)] private static partial Regex Cumulative();
     [GeneratedRegex(@"\.NET|Preview|Vorschau|Malicious|bösartig", RegexOptions.IgnoreCase)] private static partial Regex NotSystem();
 

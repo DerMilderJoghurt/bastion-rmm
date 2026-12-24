@@ -131,7 +131,7 @@ public static partial class CustomFieldRules
                 return string.Join('\n', field.Options.Where(chosen.Contains));
             case "multiline":
                 v = v.ReplaceLineEndings("\n");
-                return v.Length <= MaxLongValue ? v : throw new ArgumentException($"„{field.Name}“: höchstens {MaxLongValue:N0} Zeichen.");
+                return v.Length <= MaxLongValue ? v : throw new ArgumentException($"„{field.Name}“: höchstens {Numbers.De(MaxLongValue)} Zeichen.");
             case "link":
                 // Nur http und https, sonst ließe sich mit einem Klick auf den Wert etwas anderes ausführen.
                 if (!v.Contains("://", StringComparison.Ordinal) && !v.Contains(' ')) v = "https://" + v;

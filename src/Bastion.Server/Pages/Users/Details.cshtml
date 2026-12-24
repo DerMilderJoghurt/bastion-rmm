@@ -54,7 +54,7 @@
 
         <section class="panel">
             <h2>Rolle</h2>
-            <form method="post" asp-page-handler="Role" class="form">
+            <form method="post" asp-page-handler="Role" class="form" data-draft="rolle">
                 <label>Rolle
                     <select name="roleId" disabled="@(dis || Model.IsSelf)">
                         <option value="">Keine Rolle</option>

@@ -1,4 +1,5 @@
 using Bastion.Server.Agents;
+using Bastion.Server.Queue;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;
@@ -37,10 +38,9 @@ public sealed partial class DetailsModel
         args["op"] = op!;
         // Der Name im Protokoll kommt aus dem gespeicherten Stand, nicht vom Browser.
         var before = FirewallDto.Parse((await SnapshotStore.LoadAsync(db, agent, AgentActions.Firewall, ct)).Json);
-        var result = await actions.RunAsync(agent.Id, AgentActions.FirewallAction, args, CurrentUser, ct);
-        await audit.WriteAsync("firewall." + op, agent, FirewallDetails(args, before), ct, result.Failure());
+        var result = await deviceActions.RunAsync(agent, Permissions.FirewallManage, AgentActions.FirewallAction, args, "firewall." + op, FirewallDetails(args, before), ct);
         // Die Antwort enthält den neuen Stand, der Reiter zeigt ihn danach ohne neue Abfrage.
-        if (result.Ok) await StoreAsync(agent, AgentActions.Firewall, result.Output, ct);
+        if (result.Ok && !result.Queued()) await StoreAsync(agent, AgentActions.Firewall, result.Output, ct);
         return Json(result with { Output = null }, null);
     }
 

@@ -37,7 +37,8 @@ public sealed partial class IndexModel(
     Bastion.Server.Assignments.ScheduleZones zones,
     Vulnerabilities.VulnScans scans,
     Remote.RemoteRules remoteRules,
-    IHubContext<AgentHub, IAgentHubClient> hub) : PageModel
+    IHubContext<AgentHub, IAgentHubClient> hub,
+    Queue.ActionQueue queue) : PageModel
 {
     public const int MaxBulk = 500;
 
@@ -49,7 +50,7 @@ public sealed partial class IndexModel(
         Guid Id, string Name, IReadOnlyList<string> Tags, string? Customer, Guid? CustomerId, string? Site, Guid? SiteId,
         string? User, string? Class, bool Online, bool Maintenance, bool Removing, string Os, string? Ip, string? PublicIp,
         string Agent, bool Outdated, int Problems, DateTimeOffset? Seen, int? Updates = null,
-        string Platform = "", IReadOnlyList<string>? Acts = null, IReadOnlyDictionary<string, string>? X = null, DeviceState? State = null, NetworkDevices.NetworkDeviceLink? Net = null, int? SystemUpdates = null, NetworkDevices.DeviceIcon? Look = null, string? Computer = null, IReadOnlyDictionary<string, string>? TagFrom = null);
+        string Platform = "", IReadOnlyList<string>? Acts = null, IReadOnlyDictionary<string, string>? X = null, DeviceState? State = null, NetworkDevices.NetworkDeviceLink? Net = null, int? SystemUpdates = null, NetworkDevices.DeviceIcon? Look = null, string? Computer = null, SessionView? Session = null, IReadOnlyDictionary<string, string>? TagFrom = null);
 
     /// <summary>Aktionen im Rechtsklickmenü und das Recht dafür (pro Kunde geprüft).</summary>
     private static readonly (string Key, string Permission)[] RowActions =
@@ -196,7 +197,7 @@ public sealed partial class IndexModel(
                     a.LastSeenUtc, updates.Total, a.OsPlatform,
                     ActsFor(access, s?.CustomerId, a, locks[a.Id], usable.Contains(a.Id)),
                     extras.Values(a, s?.CustomerId, online),
-                    DeviceState.For(a, online, maintenance, now, offline.Current), SystemUpdates: updates.System, Look: NetworkDevices.NetworkDeviceKinds.ForAgent(a).View, Computer: a.SystemHostname, TagFrom: tags.From);
+                    DeviceState.For(a, online, maintenance, now, offline.Current), SystemUpdates: updates.System, Look: NetworkDevices.NetworkDeviceKinds.ForAgent(a).View, Computer: a.SystemHostname, TagFrom: tags.From, Session: DeviceSessions.View(a, online));
             })
             .Concat(withoutAgent.Select(d => NetworkRow(d, access, extras, networkLocks[d.Id])))
             .OrderByDescending(d => d.Online).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase)

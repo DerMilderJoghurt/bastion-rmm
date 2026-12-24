@@ -43,7 +43,7 @@ public static partial class AppManagers
 
     public static async Task<(List<AppVersionDto> Apps, List<string> Managers)> ScanAsync(ILogger logger)
     {
-        if (!OperatingSystem.IsWindows()) return (await UnixPackages.ScanAsync(), UnixPackages.Managers());
+        if (!OperatingSystem.IsWindows()) return (await UnixPackages.ScanAsync(), UnixPackages.DialogManagers());
         var apps = new List<AppVersionDto>();
         var managers = new List<string>();
         if (WingetPath() is { } winget)
@@ -229,8 +229,8 @@ public static partial class AppManagers
         var (manager, package) = id.Split(':', 2) is [var m, var p] ? (m, p) : ("", "");
         if (!ValidVersion(version)) return (null, "Ungültige Version.");
         if (SplitArguments(extra) is not { } more) return (null, "Die weiteren Parameter enthalten unerlaubte Zeichen oder ein offenes Anführungszeichen.");
-        if (more.Length > 0 && (verb != "install" || manager != "winget" && PackageSources.Find(manager) is null)) return (null, "Weitere Parameter gibt es nur beim Installieren unter Windows.");
-        if (UnixPackages.Names.Contains(manager)) return await UnixPackages.CommandAsync(manager, package, verb, version);
+        if (more.Length > 0 && (verb != "install" || manager is not ("winget" or "flatpak" or "snap") && PackageSources.Find(manager) is null)) return (null, "Weitere Parameter gibt es hier nur beim Installieren unter Windows.");
+        if (UnixPackages.Names.Contains(manager)) return await UnixPackages.CommandAsync(manager, package, verb, version, more);
         if (!PackageId().IsMatch(package)) return (null, "Ungültige Kennung.");
         var ver = string.IsNullOrEmpty(version) || verb == "uninstall" ? [] : new[] { "--version", version };
         if (manager == "winget")

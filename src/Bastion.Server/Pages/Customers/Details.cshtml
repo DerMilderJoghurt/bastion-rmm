@@ -295,13 +295,15 @@
             <div class="block-head"><h2>Standorte</h2>
                 @if (Model.CanEdit) { <button type="button" class="button small" data-open-dialog="site-new">@Html.Raw(Ico("M12 5v14M5 12h14")) Standort anlegen</button> }</div>
             @if (Model.Sites.Count == 0) { <p class="muted">Noch keine Standorte.</p> }
+            <div data-bulk="Standort|Standorte">
             @foreach (var s in Model.Sites)
             {
                 var n = Model.SiteDeviceCounts.GetValueOrDefault(s.Id);
                 var srv = s.Devices.Count(d => d.Class == "Server");
                 var net = s.Devices.Count(d => d.Net is not null);
-                <div class="site-block" data-site-block="@s.Id">
+                <div class="site-block" data-site-block="@s.Id" data-bulk-item>
                     <div class="site-actions">
+                        <span class="sel"></span>
                         <a class="icon-button" href="/sites/@s.Id" data-tip="Standort öffnen" aria-label="Standort öffnen">@Html.Raw(Ico("M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"))</a>
                         <details class="menu">
                             <summary class="icon-button" aria-label="Aktionen für @s.Name" data-tip="Aktionen">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
@@ -317,10 +319,11 @@
                                 }
                                 @if (Model.CanMaintenance) { <button type="button" class="menu-item" data-open-dialog="site-maint-@s.Id">@Html.Raw(Ico(Wrench)) Wartungsmodus</button> }
                                 @if (Model.CanEdit) { <button type="button" class="menu-item" data-schedule-zone="site" data-target="@s.Id">@Html.Raw(Ico("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2")) Zeitzone für Zeitpläne</button> }
+                                @if (Model.CanEdit) { <a class="menu-item" href="/map?pin=site:@s.Id">@Html.Raw(Ico("M12 21s7-6.2 7-11.5a7 7 0 1 0-14 0C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z")) Ort auf der Karte</a> }
                                 @if (Model.CanScan) { <button type="button" class="menu-item" data-vuln-scan="site" data-target="@s.Id">@Html.Raw(Ico("M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v5M12 16.5h.01")) Nach Schwachstellen scannen</button> }
                                 @if (Model.CanDelete)
                                 {
-                                    <form method="post" asp-page="/Sites/Details" asp-page-handler="Delete" asp-route-id="@s.Id" data-ask="Standort „@s.Name“ löschen?">
+                                    <form method="post" asp-page="/Sites/Details" asp-page-handler="Delete" asp-route-id="@s.Id" data-ask="Standort „@s.Name“ löschen?" data-bulk-name="@s.Name">
                                         <button type="submit" class="menu-item danger" disabled="@(n > 0)" title="@(n > 0 ? "Nur ohne Geräte möglich" : "")">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")) Löschen</button>
                                     </form>
                                 }
@@ -375,12 +378,13 @@
             @if (Model.Contacts.Count == 0) { <p class="block-empty">Noch keine Ansprechpartner hinterlegt.</p> }
             else
             {
-                <div class="table-scroll"><table class="devices cust-dev-table" data-cols="contacts" data-paged="contacts">
-                    <thead><tr><th>Name</th><th>Position</th><th>Standort</th><th>E-Mail</th><th>Telefon</th><th>Mobil</th><th>Notiz</th>@if (Model.CanEdit) { <th></th> }</tr></thead>
+                <div class="table-scroll"><table class="devices cust-dev-table" data-cols="contacts" data-paged="contacts" data-bulk="Ansprechpartner">
+                    <thead><tr>@if (Model.CanEdit) { <th class="sel"></th> }<th>Name</th><th>Position</th><th>Standort</th><th>E-Mail</th><th>Telefon</th><th>Mobil</th><th>Notiz</th>@if (Model.CanEdit) { <th></th> }</tr></thead>
                     <tbody>
                     @foreach (var k in Model.Contacts)
                     {
                         <tr>
+                            @if (Model.CanEdit) { <td class="sel"></td> }
                             <td class="host-cell"><strong>@k.Name</strong> @if (k.IsPrimary) { <span class="badge brand">Haupt</span> }</td>
                             <td>@V(k.Position)</td>
                             <td>@(Model.Sites.FirstOrDefault(x => x.Id == k.SiteId)?.Name ?? "Alle")</td>
@@ -393,7 +397,7 @@
                                 <td class="row-actions">
                                     <button type="button" class="icon-button" data-edit-dialog="contact-edit" data-title="Ansprechpartner bearbeiten" data-tip="Bearbeiten" aria-label="@k.Name bearbeiten"
                                         data-values="@Json(new { ContactId = k.Id, k.Name, k.Position, k.Email, k.Phone, k.Mobile, k.Notes, SiteId = k.SiteId?.ToString() ?? "", Primary = k.IsPrimary })">@Html.Raw(Ico(Pencil))</button>
-                                    <form method="post" asp-page-handler="DeleteContact" asp-route-id="@c.Id" class="inline-form" data-ask="Ansprechpartner „@k.Name“ löschen?"><input type="hidden" name="contactId" value="@k.Id" />
+                                    <form method="post" asp-page-handler="DeleteContact" asp-route-id="@c.Id" class="inline-form" data-ask="Ansprechpartner „@k.Name“ löschen?" data-bulk-name="@k.Name"><input type="hidden" name="contactId" value="@k.Id" />
                                         <button type="submit" class="icon-button" data-tip="Löschen" aria-label="@k.Name löschen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button></form>
                                 </td>
                             }

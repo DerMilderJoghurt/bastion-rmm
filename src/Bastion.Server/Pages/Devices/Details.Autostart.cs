@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
+using Bastion.Server.Queue;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;
@@ -53,17 +54,16 @@ public sealed partial class DetailsModel
         }
         // Der Name im Protokoll kommt aus dem gespeicherten Stand, nicht vom Browser.
         var before = entry is null ? null : AutostartDto.Parse((await SnapshotStore.LoadAsync(db, agent, AgentActions.Autostart, ct)).Json)?.Items.FirstOrDefault(i => i.Id == entry);
-        var result = await actions.RunAsync(agent.Id, AgentActions.AutostartAction, args, CurrentUser, ct);
         var name = op == "create" ? Short(task!.Name) : Short(before?.Name ?? entry) + (before?.User is { } user ? $" ({Short(user)})" : "");
-        await audit.WriteAsync("autostart." + op, agent, op switch
+        var result = await deviceActions.RunAsync(agent, edits ? Permissions.AutostartEdit : Permissions.AutostartManage, AgentActions.AutostartAction, args, "autostart." + op, op switch
         {
             "toggle" => $"{name}: {(on ? "ein" : "aus")}",
             "delete" => before?.Command is { } gone ? $"{name}: {Short(gone)}" : name,
             "create" or "edit" => $"{name}: {Short($"{task!.Command} {task.Arguments}".Trim() is { Length: > 0 } command ? command : "nur Zeitplan")}",
             _ => name,
-        }, ct, result.Failure());
+        }, ct);
         // Die Antwort enthält den neuen Stand, das Fenster zeigt ihn danach ohne neue Abfrage.
-        if (result.Ok) await StoreAsync(agent, AgentActions.Autostart, result.Output, ct);
+        if (result.Ok && !result.Queued()) await StoreAsync(agent, AgentActions.Autostart, result.Output, ct);
         return Json(result with { Output = null }, null);
     }
 

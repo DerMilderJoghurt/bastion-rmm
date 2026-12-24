@@ -1,0 +1,194 @@
+# Namen aus den Grundmodulen, damit SNMP-Werte auch ohne hochgeladene MIBs lesbar sind. Eigene Liste, keine MIB-Datei.
+# Nummer | Name | Art | Beschreibung. Beginnt die Nummer mit einem Punkt, gilt sie unter der letzten ohne Punkt.
+# Art: group, table, row:Schlüssel, sonst der Typ; danach [Einheit] oder {Aufzählung}.
+0 | ccitt | group |
+1 | iso | group |
+2 | joint-iso-ccitt | group |
+1.3 | org | group |
+1.3.6 | dod | group |
+1.3.6.1 | internet | group |
+1.3.6.1.1 | directory | group |
+1.3.6.1.2 | mgmt | group |
+1.3.6.1.2.1 | mib-2 | group | Allgemeine Angaben, die fast jedes Gerät kennt
+1.3.6.1.2.1.10 | transmission | group | Angaben je Übertragungsart
+1.3.6.1.3 | experimental | group |
+1.3.6.1.4 | private | group |
+1.3.6.1.4.1 | enterprises | group | Werte der Hersteller
+1.3.6.1.5 | security | group |
+1.3.6.1.6 | snmpV2 | group |
+1.3.6.1.6.1 | snmpDomains | group |
+1.3.6.1.6.2 | snmpProxys | group |
+1.3.6.1.6.3 | snmpModules | group | Einstellungen von SNMP selbst
+0.0 | zeroDotZero | group |
+
+1.3.6.1.2.1.1 | system | group | Angaben zum Gerät
+.1 | sysDescr | DisplayString | Beschreibung des Geräts, meist mit Modell und Version
+.2 | sysObjectID | OBJECT IDENTIFIER | Kennung des Herstellers für dieses Modell
+.3 | sysUpTime | TimeTicks | Laufzeit seit dem letzten Start von SNMP
+.4 | sysContact | DisplayString | Ansprechpartner, wie er am Gerät eingetragen ist
+.5 | sysName | DisplayString | Name des Geräts
+.6 | sysLocation | DisplayString | Standort, wie er am Gerät eingetragen ist
+.7 | sysServices | INTEGER | Auf welchen Netzwerkebenen das Gerät arbeitet, als Summe
+.8 | sysORLastChange | TimeTicks | Laufzeit bei der letzten Änderung der unterstützten Module
+.9 | sysORTable | table | Module, die das Gerät nach eigener Angabe unterstützt
+.9.1 | sysOREntry | row:sysORIndex |
+.9.1.1 | sysORIndex | INTEGER | Laufende Nummer
+.9.1.2 | sysORID | OBJECT IDENTIFIER | Kennung des Moduls
+.9.1.3 | sysORDescr | DisplayString | Beschreibung des Moduls
+.9.1.4 | sysORUpTime | TimeTicks | Laufzeit, als das Modul dazukam
+
+1.3.6.1.2.1.2 | interfaces | group | Netzwerkschnittstellen
+.1 | ifNumber | INTEGER | Zahl der Schnittstellen
+.2 | ifTable | table | Alle Schnittstellen
+.2.1 | ifEntry | row:ifIndex |
+.2.1.1 | ifIndex | InterfaceIndex | Nummer der Schnittstelle
+.2.1.2 | ifDescr | DisplayString | Bezeichnung der Schnittstelle
+.2.1.3 | ifType | IANAifType | Art der Schnittstelle
+.2.1.4 | ifMtu | INTEGER | Größtes Paket [Bytes]
+.2.1.5 | ifSpeed | Gauge32 | Geschwindigkeit [Bit/s]
+.2.1.6 | ifPhysAddress | PhysAddress | MAC-Adresse
+.2.1.7 | ifAdminStatus | INTEGER | Soll-Zustand {up=1, down=2, testing=3}
+.2.1.8 | ifOperStatus | INTEGER | Ist-Zustand {up=1, down=2, testing=3, unknown=4, dormant=5, notPresent=6, lowerLayerDown=7}
+.2.1.9 | ifLastChange | TimeTicks | Laufzeit beim letzten Wechsel des Zustands
+.2.1.10 | ifInOctets | Counter32 | Empfangene Daten [Bytes]
+.2.1.11 | ifInUcastPkts | Counter32 | Empfangene Pakete an genau einen Empfänger
+.2.1.12 | ifInNUcastPkts | Counter32 | Empfangene Pakete an mehrere Empfänger
+.2.1.13 | ifInDiscards | Counter32 | Verworfene eingehende Pakete
+.2.1.14 | ifInErrors | Counter32 | Fehlerhafte eingehende Pakete
+.2.1.15 | ifInUnknownProtos | Counter32 | Pakete mit unbekanntem Protokoll
+.2.1.16 | ifOutOctets | Counter32 | Gesendete Daten [Bytes]
+.2.1.17 | ifOutUcastPkts | Counter32 | Gesendete Pakete an genau einen Empfänger
+.2.1.18 | ifOutNUcastPkts | Counter32 | Gesendete Pakete an mehrere Empfänger
+.2.1.19 | ifOutDiscards | Counter32 | Verworfene ausgehende Pakete
+.2.1.20 | ifOutErrors | Counter32 | Fehlerhafte ausgehende Pakete
+.2.1.21 | ifOutQLen | Gauge32 | Pakete, die auf das Senden warten
+.2.1.22 | ifSpecific | OBJECT IDENTIFIER | Verweis auf weitere Angaben des Herstellers
+
+1.3.6.1.2.1.3 | at | group | Zuordnung von IP- zu MAC-Adressen (veraltet)
+1.3.6.1.2.1.4 | ip | group | IP
+.1 | ipForwarding | INTEGER | Leitet das Gerät Pakete weiter? {forwarding=1, notForwarding=2}
+.2 | ipDefaultTTL | INTEGER | Voreingestellte Lebensdauer von Paketen
+.3 | ipInReceives | Counter32 | Empfangene Pakete
+.9 | ipInDelivers | Counter32 | Angenommene Pakete
+.10 | ipOutRequests | Counter32 | Gesendete Pakete
+.20 | ipAddrTable | table | IP-Adressen des Geräts
+.20.1 | ipAddrEntry | row:ipAdEntAddr |
+.20.1.1 | ipAdEntAddr | IpAddress | IP-Adresse
+.20.1.2 | ipAdEntIfIndex | INTEGER | Nummer der Schnittstelle
+.20.1.3 | ipAdEntNetMask | IpAddress | Netzmaske
+.21 | ipRouteTable | table | Routen (veraltet)
+.21.1 | ipRouteEntry | row:ipRouteDest |
+.21.1.1 | ipRouteDest | IpAddress | Ziel
+.21.1.2 | ipRouteIfIndex | INTEGER | Nummer der Schnittstelle
+.21.1.7 | ipRouteNextHop | IpAddress | Nächstes Gerät auf dem Weg
+.21.1.11 | ipRouteMask | IpAddress | Netzmaske
+.22 | ipNetToMediaTable | table | Bekannte IP- und MAC-Adressen im Netz
+.22.1 | ipNetToMediaEntry | row:ipNetToMediaIfIndex,ipNetToMediaNetAddress |
+.22.1.1 | ipNetToMediaIfIndex | INTEGER | Nummer der Schnittstelle
+.22.1.2 | ipNetToMediaPhysAddress | PhysAddress | MAC-Adresse
+.22.1.3 | ipNetToMediaNetAddress | IpAddress | IP-Adresse
+.22.1.4 | ipNetToMediaType | INTEGER | Herkunft {other=1, invalid=2, dynamic=3, static=4}
+1.3.6.1.2.1.5 | icmp | group | ICMP
+1.3.6.1.2.1.6 | tcp | group | TCP
+.5 | tcpActiveOpens | Counter32 | Selbst aufgebaute Verbindungen
+.6 | tcpPassiveOpens | Counter32 | Angenommene Verbindungen
+.9 | tcpCurrEstab | Gauge32 | Offene Verbindungen
+1.3.6.1.2.1.7 | udp | group | UDP
+1.3.6.1.2.1.11 | snmp | group | Zähler von SNMP selbst
+1.3.6.1.2.1.17 | dot1dBridge | group | Switch
+1.3.6.1.2.1.31 | ifMIB | group | Weitere Angaben zu den Schnittstellen
+.1 | ifMIBObjects | group |
+.1.1 | ifXTable | table | Weitere Angaben je Schnittstelle
+.1.1.1 | ifXEntry | row:ifIndex |
+.1.1.1.1 | ifName | DisplayString | Kurzname der Schnittstelle
+.1.1.1.2 | ifInMulticastPkts | Counter32 | Empfangene Pakete an Gruppen
+.1.1.1.3 | ifInBroadcastPkts | Counter32 | Empfangene Pakete an alle
+.1.1.1.4 | ifOutMulticastPkts | Counter32 | Gesendete Pakete an Gruppen
+.1.1.1.5 | ifOutBroadcastPkts | Counter32 | Gesendete Pakete an alle
+.1.1.1.6 | ifHCInOctets | Counter64 | Empfangene Daten [Bytes]
+.1.1.1.7 | ifHCInUcastPkts | Counter64 | Empfangene Pakete an genau einen Empfänger
+.1.1.1.8 | ifHCInMulticastPkts | Counter64 | Empfangene Pakete an Gruppen
+.1.1.1.9 | ifHCInBroadcastPkts | Counter64 | Empfangene Pakete an alle
+.1.1.1.10 | ifHCOutOctets | Counter64 | Gesendete Daten [Bytes]
+.1.1.1.11 | ifHCOutUcastPkts | Counter64 | Gesendete Pakete an genau einen Empfänger
+.1.1.1.12 | ifHCOutMulticastPkts | Counter64 | Gesendete Pakete an Gruppen
+.1.1.1.13 | ifHCOutBroadcastPkts | Counter64 | Gesendete Pakete an alle
+.1.1.1.14 | ifLinkUpDownTrapEnable | INTEGER | Meldung beim Verbinden und Trennen {enabled=1, disabled=2}
+.1.1.1.15 | ifHighSpeed | Gauge32 | Geschwindigkeit [Mbit/s]
+.1.1.1.16 | ifPromiscuousMode | TruthValue | Nimmt auch Pakete an, die nicht für das Gerät sind
+.1.1.1.17 | ifConnectorPresent | TruthValue | Hat einen Anschluss zum Einstecken
+.1.1.1.18 | ifAlias | DisplayString | Eigener Name der Schnittstelle
+.1.1.1.19 | ifCounterDiscontinuityTime | TimeTicks | Laufzeit, als die Zähler zuletzt neu anfingen
+.1.2 | ifStackTable | table | Welche Schnittstelle auf welcher aufbaut
+.1.2.1 | ifStackEntry | row:ifStackHigherLayer,ifStackLowerLayer |
+.1.2.1.1 | ifStackHigherLayer | INTEGER | Obere Schnittstelle
+.1.2.1.2 | ifStackLowerLayer | INTEGER | Untere Schnittstelle
+.1.2.1.3 | ifStackStatus | RowStatus | Zustand des Eintrags
+
+1.3.6.1.2.1.25 | host | group | Hardware, Speicher und Programme
+.1 | hrSystem | group | System
+.1.1 | hrSystemUptime | TimeTicks | Laufzeit seit dem Start des Geräts
+.1.2 | hrSystemDate | DateAndTime | Uhrzeit des Geräts
+.1.5 | hrSystemNumUsers | Gauge32 | Angemeldete Benutzer
+.1.6 | hrSystemProcesses | Gauge32 | Laufende Prozesse
+.1.7 | hrSystemMaxProcesses | INTEGER | Höchstzahl der Prozesse, 0 = keine Grenze
+.2 | hrStorage | group | Speicher
+.2.1 | hrStorageTypes | group |
+.2.2 | hrMemorySize | INTEGER | Arbeitsspeicher [KB]
+.2.3 | hrStorageTable | table | Laufwerke und Arbeitsspeicher
+.2.3.1 | hrStorageEntry | row:hrStorageIndex |
+.2.3.1.1 | hrStorageIndex | INTEGER | Laufende Nummer
+.2.3.1.2 | hrStorageType | OBJECT IDENTIFIER | Art des Speichers
+.2.3.1.3 | hrStorageDescr | DisplayString | Bezeichnung
+.2.3.1.4 | hrStorageAllocationUnits | INTEGER | Größe einer Einheit [Bytes]
+.2.3.1.5 | hrStorageSize | INTEGER | Größe [Einheiten]
+.2.3.1.6 | hrStorageUsed | INTEGER | Belegt [Einheiten]
+.2.3.1.7 | hrStorageAllocationFailures | Counter32 | Fehlgeschlagene Anforderungen
+.3 | hrDevice | group | Bauteile
+.3.2 | hrDeviceTable | table | Eingebaute und angeschlossene Bauteile
+.3.2.1 | hrDeviceEntry | row:hrDeviceIndex |
+.3.2.1.1 | hrDeviceIndex | INTEGER | Laufende Nummer
+.3.2.1.2 | hrDeviceType | OBJECT IDENTIFIER | Art des Bauteils
+.3.2.1.3 | hrDeviceDescr | DisplayString | Bezeichnung
+.3.2.1.4 | hrDeviceID | OBJECT IDENTIFIER | Kennung
+.3.2.1.5 | hrDeviceStatus | INTEGER | Zustand {unknown=1, running=2, warning=3, testing=4, down=5}
+.3.2.1.6 | hrDeviceErrors | Counter32 | Fehler
+.3.3 | hrProcessorTable | table | Prozessoren
+.3.3.1 | hrProcessorEntry | row:hrDeviceIndex |
+.3.3.1.1 | hrProcessorFrwID | OBJECT IDENTIFIER | Kennung der Firmware
+.3.3.1.2 | hrProcessorLoad | INTEGER | Auslastung der letzten Minute [%]
+.3.4 | hrNetworkTable | table | Netzwerkkarten
+.3.4.1 | hrNetworkEntry | row:hrDeviceIndex |
+.3.4.1.1 | hrNetworkIfIndex | INTEGER | Nummer der Schnittstelle
+.3.5 | hrPrinterTable | table | Drucker
+.3.5.1 | hrPrinterEntry | row:hrDeviceIndex |
+.3.5.1.1 | hrPrinterStatus | INTEGER | Zustand {other=1, unknown=2, idle=3, printing=4, warmup=5}
+.3.5.1.2 | hrPrinterDetectedErrorState | OCTET STRING | Gemeldete Fehler als Bitfeld
+.3.6 | hrDiskStorageTable | table | Datenträger
+.3.6.1 | hrDiskStorageEntry | row:hrDeviceIndex |
+.3.6.1.4 | hrDiskStorageCapacity | INTEGER | Größe [KB]
+.3.8 | hrFSTable | table | Dateisysteme
+.3.8.1 | hrFSEntry | row:hrFSIndex |
+.3.8.1.1 | hrFSIndex | INTEGER | Laufende Nummer
+.3.8.1.2 | hrFSMountPoint | DisplayString | Eingehängt unter
+.3.8.1.3 | hrFSRemoteMountPoint | DisplayString | Name auf dem anderen Gerät
+.4 | hrSWRun | group | Laufende Programme
+.4.2 | hrSWRunTable | table | Prozesse
+.4.2.1 | hrSWRunEntry | row:hrSWRunIndex |
+.4.2.1.1 | hrSWRunIndex | INTEGER | Nummer des Prozesses
+.4.2.1.2 | hrSWRunName | DisplayString | Name
+.4.2.1.4 | hrSWRunPath | DisplayString | Pfad
+.4.2.1.5 | hrSWRunParameters | DisplayString | Parameter
+.4.2.1.6 | hrSWRunType | INTEGER | Art {unknown=1, operatingSystem=2, deviceDriver=3, application=4}
+.4.2.1.7 | hrSWRunStatus | INTEGER | Zustand {running=1, runnable=2, notRunnable=3, invalid=4}
+.5 | hrSWRunPerf | group | Verbrauch der laufenden Programme
+.5.1 | hrSWRunPerfTable | table | Verbrauch je Prozess
+.5.1.1 | hrSWRunPerfEntry | row:hrSWRunIndex |
+.5.1.1.1 | hrSWRunPerfCPU | INTEGER | Verbrauchte Rechenzeit [Hundertstelsekunden]
+.5.1.1.2 | hrSWRunPerfMem | INTEGER | Arbeitsspeicher [KB]
+.6 | hrSWInstalled | group | Installierte Programme
+.6.3 | hrSWInstalledTable | table | Installierte Programme
+.6.3.1 | hrSWInstalledEntry | row:hrSWInstalledIndex |
+.6.3.1.1 | hrSWInstalledIndex | INTEGER | Laufende Nummer
+.6.3.1.2 | hrSWInstalledName | DisplayString | Name
+.6.3.1.5 | hrSWInstalledDate | DateAndTime | Installiert am

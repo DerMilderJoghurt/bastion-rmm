@@ -1,5 +1,6 @@
 @page "/settings/general"
 @model Bastion.Server.Pages.Settings.GeneralModel
+@using Bastion.Server.Queue
 @using Bastion.Server.Users
 @{
     Layout = "_AdminLayout";
@@ -17,6 +18,18 @@
             @foreach (var tz in ServerTimeZone.Choices) { <option value="@tz" selected="@(tz == ServerTimeZone.Current)">@tz.Replace('_', ' ')</option> }
         </select></label>
         <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
+    </form>
+</section>
+
+<section class="card block">
+    <h2 class="block-title">Vorgemerkte Aufträge</h2>
+    <p class="muted">Was du an einem Gerät änderst, während es offline ist, merkt sich Bastion und führt es aus, sobald sich das Gerät meldet. Meldet es sich nicht rechtzeitig, verfällt der Auftrag.</p>
+    <form method="post" asp-page-handler="Queue" class="limit-form" data-draft="vorgemerkt">
+        <label class="limit-row"><span><strong>Vorgemerkte Aufträge verfallen nach</strong><span class="muted fine">Standard: @QueueSettings.DaysText(QueueSettings.DefaultDays). Gilt auch für Nachrichten an Benutzer.</span></span>
+            <select name="days" data-duration="days" data-min="1" data-max="@QueueSettings.MaxDays" data-value="@Model.Queue.Days">@foreach (var d in QueueSettings.DayChoices) { <option value="@d" selected="@(d == Model.Queue.Days)">@QueueSettings.DaysText(d)</option> }</select></label>
+        <label class="limit-row"><span><strong>Ein vorgemerkter Neustart verfällt nach</strong><span class="muted fine">Standard: @QueueSettings.HoursText(QueueSettings.DefaultRestartHours). Angemeldete Benutzer werden zwei Minuten vorher gewarnt.</span></span>
+            <select name="restart" data-duration="hours" data-min="1" data-max="@QueueSettings.MaxRestartHours" data-value="@Model.Queue.RestartHours">@foreach (var h in QueueSettings.RestartChoices) { <option value="@h" selected="@(h == Model.Queue.RestartHours)">@QueueSettings.HoursText(h)</option> }</select></label>
+        <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
     </form>
 </section>
 

@@ -15,7 +15,7 @@ public static class AgentFeatures
     /// <param name="Applies">Geräte, bei denen es die Funktion gibt; null = alle.</param>
     public sealed record Feature(string Label, string MinVersion, string[] Kinds, string[]? Ops = null, Func<AgentEntity, bool>? Applies = null);
 
-    public const string LogPagesMinVersion = "0.74.0", ChatMinVersion = "0.74.0", ChatFilesMinVersion = "0.75.0", NoticeMinVersion = "0.75.0", AdminAccessMinVersion = "0.75.0", LocalGroupsMinVersion = "0.75.0", AllGroupsMinVersion = "0.76.0", FoldersMinVersion = "0.77.0", BrandingMinVersion = "0.77.0", SpeedTestStopMinVersion = "0.76.0", FieldScriptsMinVersion = "0.76.0", UpdateBatchMinVersion = "0.75.0", VulnFoldersMinVersion = "0.75.0", BackgroundMinVersion = "0.74.0", AdminAccountMinVersion = "0.74.0", VulnScanMinVersion = "0.73.0", ConnectMinVersion = "0.48.0", ConnectUnixMinVersion = "0.52.0", PublicIpMinVersion = "0.50.0", InterfaceMinVersion = "0.53.0", BitLockerMinVersion = "0.54.0", InterfaceTerminalMinVersion = "0.54.0", BitLockerControlMinVersion = "0.55.0", MacInventoryMinVersion = "0.56.0", InterfaceMacMinVersion = "0.60.0", InterfaceLinuxMinVersion = "0.61.0", RemoteUnixMinVersion = "0.61.0", PackageArgsMinVersion = "0.61.2", NetScanMinVersion = "0.61.2", NetScanRangesMinVersion = "0.61.3", VpnNamesMinVersion = "0.61.2", NetDeviceMinVersion = "0.62.0", NetControlMinVersion = "0.63.0", NetControlRangeMinVersion = "0.64.0", RejoinMinVersion = "0.65.0", UninstallQuestionMinVersion = "0.65.0", StorageMinVersion = "0.66.0", FirewallMinVersion = "0.66.0", MoreUpdatesMinVersion = "0.67.0", UpdateFailuresMinVersion = "0.67.1", RegistryUsersMinVersion = "0.68.0", GuestDetailMinVersion = "0.68.0", ExtensionsMinVersion = "0.69.0", PackageRepositoriesMinVersion = "0.70.0", AutostartMinVersion = "0.71.0", SpeedTestMinVersion = "0.72.0", TaskEditMinVersion = "0.72.0", InventoryIntervalMinVersion = "0.72.0", LogFileMinVersion = "0.72.0", AgentRestartMinVersion = "0.72.0";
+    public const string LogPagesMinVersion = "0.74.0", ChatMinVersion = "0.74.0", ChatFilesMinVersion = "0.75.0", NoticeMinVersion = "0.75.0", AdminAccessMinVersion = "0.75.0", LocalGroupsMinVersion = "0.75.0", AllGroupsMinVersion = "0.76.0", FoldersMinVersion = "0.77.0", BrandingMinVersion = "0.77.0", SpeedTestStopMinVersion = "0.76.0", FieldScriptsMinVersion = "0.76.0", UpdateBatchMinVersion = "0.75.0", VulnFoldersMinVersion = "0.75.0", BackgroundMinVersion = "0.74.0", AdminAccountMinVersion = "0.74.0", VulnScanMinVersion = "0.73.0", ConnectMinVersion = "0.48.0", ConnectUnixMinVersion = "0.52.0", PublicIpMinVersion = "0.50.0", InterfaceMinVersion = "0.53.0", BitLockerMinVersion = "0.54.0", InterfaceTerminalMinVersion = "0.54.0", BitLockerControlMinVersion = "0.55.0", MacInventoryMinVersion = "0.56.0", InterfaceMacMinVersion = "0.60.0", InterfaceLinuxMinVersion = "0.61.0", RemoteUnixMinVersion = "0.61.0", PackageArgsMinVersion = "0.61.2", NetScanMinVersion = "0.61.2", NetScanRangesMinVersion = "0.61.3", VpnNamesMinVersion = "0.61.2", NetDeviceMinVersion = "0.62.0", NetControlMinVersion = "0.63.0", NetControlRangeMinVersion = "0.64.0", RejoinMinVersion = "0.65.0", UninstallQuestionMinVersion = "0.65.0", StorageMinVersion = "0.66.0", FirewallMinVersion = "0.66.0", MoreUpdatesMinVersion = "0.67.0", UpdateFailuresMinVersion = "0.67.1", RegistryUsersMinVersion = "0.68.0", GuestDetailMinVersion = "0.68.0", ExtensionsMinVersion = "0.69.0", PackageRepositoriesMinVersion = "0.70.0", AutostartMinVersion = "0.71.0", SpeedTestMinVersion = "0.72.0", TaskEditMinVersion = "0.72.0", InventoryIntervalMinVersion = "0.72.0", LogFileMinVersion = "0.72.0", AgentRestartMinVersion = "0.72.0", SystemMinVersion = "0.78.0", FlatpakMinVersion = "0.78.0", ToolRefreshMinVersion = "0.78.0", SnmpWalkMinVersion = "0.78.0", SessionsMinVersion = "0.78.0";
 
     /// <summary>Kann die Fernwartung den Bildschirm zeigen? Mac und Linux ab 0.65.0, Linux nur mit grafischer Oberfläche.</summary>
     public static bool HasRemoteDesktop(AgentEntity a)
@@ -76,6 +76,7 @@ public static class AgentFeatures
         new("Firewall ansehen und ändern", FirewallMinVersion, [AgentActions.Firewall, AgentActions.FirewallAction]),
         new("Office, Store, BIOS und Treiber aktualisieren", MoreUpdatesMinVersion, [AgentActions.UpdateAction], ["extra"], Windows),
         new("Einzelheiten zu Containern und Proxmox-Gästen", GuestDetailMinVersion, [AgentActions.DockerDetail, AgentActions.ProxmoxDetail], Applies: Linux),
+        new("Flatpak und Snap installieren, Pakete aus der Software-Liste entfernen", FlatpakMinVersion, [], Applies: Linux),
         new("Snap, Flatpak, Docker-Images, Firmware und Dienste mit altem Stand prüfen", MoreUpdatesMinVersion, [], Applies: Linux),
         new("macOS, Apps ohne Homebrew und Microsoft-Programme prüfen", MoreUpdatesMinVersion, [], Applies: Mac),
         new("Fehlgeschlagene Updates mit Grund melden", UpdateFailuresMinVersion, []),
@@ -99,12 +100,15 @@ public static class AgentFeatures
         new("Dateien und „schreibt gerade“ im Chat", ChatFilesMinVersion, []),
         new("Nachricht an Benutzer mit Auswahl, Rückmeldung und Antwort", NoticeMinVersion, [AgentActions.Notice]),
         new("Hintergrundmodus", BackgroundMinVersion, [AgentActions.BackgroundRun], Applies: Windows),
+        new("Tools im Hintergrundmodus aktualisieren", ToolRefreshMinVersion, [AgentActions.BackgroundRefresh], Applies: Windows),
         new("Speedtest", SpeedTestMinVersion, [AgentActions.SpeedTest]),
         new("Speedtest abbrechen", SpeedTestStopMinVersion, [AgentActions.SpeedTest], ["stop"]),
         new("Eigene Felder per Skript füllen", FieldScriptsMinVersion, []),
         new("Deinstallation am Gerät melden", NetDeviceMinVersion, []),
         new("Namen aus dem Kundennetz im VPN", VpnNamesMinVersion, []),
         new("Fehlgeschlagene Dienste melden", BitLockerMinVersion, [], Applies: a => Windows(a) || Linux(a)),
+        new("Alle SNMP-Werte von Netzwerkgeräten lesen", SnmpWalkMinVersion, [AgentActions.SnmpWalk]),
+        new("Reiter „System“ und Inventar nur mit Änderungen", SystemMinVersion, [AgentActions.SystemList]),
     ];
 
     /// <summary>Älteste Agent-Version, die den Auftrag versteht; null, wenn jeder Agent ihn kennt.</summary>

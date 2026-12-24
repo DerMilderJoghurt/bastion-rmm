@@ -306,26 +306,26 @@
             let r;
             try { r = await get('Rules', at()); } catch (e) { box.replaceChildren(el('p', 'muted', e.message)); return; }
             // Wie oft
-            const often = el('select', 'select'), from = el('select', 'select'), to = el('select', 'select'), hint = el('p', 'muted fine vuln-often');
+            const often = el('select', 'select'), hint = el('p', 'muted fine vuln-often');
             if (r.inherited) often.append(option('', `Wie die Ebene darüber (${r.inherited.text}, ${r.inherited.from})`));
             often.append(...r.choices.map(c => option(c.hours, c.text)));
             Object.assign(often.dataset, { duration: 'hours', min: 1, max: r.max, value: r.plan ? r.plan.hours : '' });
-            for (let h = 0; h < 24; h++) { from.append(option(h, h + ' Uhr')); to.append(option(h, h + ' Uhr')); }
-            from.value = r.plan?.from ?? 0; to.value = r.plan?.to ?? 0; from.setAttribute('aria-label', 'Von'); to.setAttribute('aria-label', 'Bis');
-            const when = el('select', 'select'); when.append(option('any', 'Jederzeit'), option('window', 'Nur in diesem Zeitfenster')); when.value = from.value === to.value ? 'any' : 'window'; when.setAttribute('aria-label', 'Uhrzeit');
-            const times = el('span', 'scan-window', from, ' bis ', to), windowRow = el('div', 'vuln-when', when, times);
+            if (!r.plan) often.value = ''; else if ([...often.options].some(o => o.value === String(r.plan.hours))) often.value = r.plan.hours;
+            const when = window.bastionWhen.build(r.plan ? { from: r.plan.from, to: r.plan.to, at: r.plan.at || '', catchUp: r.plan.catchUp } : {}, () => Number(often.value === 'custom' ? r.plan?.hours : often.value) || 0);
             const sync = () => {
-                const hours = often.value === '' ? null : Number(often.value);
-                windowRow.hidden = !hours; times.hidden = when.value === 'any';
-                hint.textContent = hours && hours < 3 ? 'Jeder Scan durchsucht alle Laufwerke. So oft hintereinander belastet das ein Gerät spürbar.' : hours && when.value === 'window' ? 'Es gilt die Zeitzone für Zeitpläne. War das Gerät im ganzen Zeitfenster aus, holt es den Scan nach, sobald es sich wieder meldet.' : '';
+                when.whenSync();
+                const hours = Number(often.value) || 0, mode = when.whenValue().when;
+                hint.textContent = hours && hours < 3 ? 'Jeder Scan durchsucht alle Laufwerke. So oft hintereinander belastet das ein Gerät spürbar.' : !hours ? '' : mode === 'window' ? 'Es gilt die Zeitzone für Zeitpläne. War das Gerät im ganzen Zeitfenster aus, holt es den Scan nach, sobald es sich wieder meldet.'
+                    : mode === 'fixed' ? 'Es gilt die Zeitzone für Zeitpläne. Die Geräte beginnen um wenige Minuten versetzt, und „Gleichzeitige Scans“ gilt weiter.' : '';
             };
             const savePlan = async () => {
                 sync();
                 if (often.value === 'custom') return;
-                if (when.value === 'window' && from.value === to.value) { from.value = 22; to.value = 6; }
-                try { const x = await post('Plan', { ...at(), hours: often.value === '' ? null : often.value, from: when.value === 'any' ? 0 : from.value, to: when.value === 'any' ? 0 : to.value }); window.bastionToast(x.message, 'ok'); refresh(); } catch (e) { failed(e); }
+                const chosen = when.whenValue();
+                if (chosen.when === 'fixed' && !chosen.at) return;
+                try { const x = await post('Plan', { ...at(), hours: often.value === '' ? null : often.value, ...chosen }); window.bastionToast(x.message, 'ok'); refresh(); } catch (e) { failed(e); }
             };
-            [often, when, from, to].forEach(c => c.addEventListener('change', savePlan));
+            often.addEventListener('change', savePlan); when.addEventListener('change', savePlan);
             // Welche Ordner nicht
             const input = el('input'), mode = el('select', 'select'); input.type = 'text'; input.maxLength = 300; input.value = path; path = ''; input.placeholder = 'C:\\Daten\\Archiv, C:\\Users\\*\\Downloads oder node_modules'; input.setAttribute('aria-label', 'Ordner'); input.spellcheck = false;
             const modes = [['false', 'Durchsuchen, Funde ausblenden'], ['true', 'Gar nicht durchsuchen']];
@@ -347,7 +347,7 @@
                 const td = el('td', null, m); td.dataset.filter = modes[f.skip ? 1 : 0][1];
                 return el('tr', null, el('td', 'mono fine vuln-folder', f.path), td, el('td', 'muted fine', [f.by, f.at && date(f.at)].filter(Boolean).join(', ')), el('td', 'right', button('Entfernen', 'ghost', null, async () => { if (await window.bastionConfirm(`„${f.path}“ entfernen? Der Ordner wird beim nächsten Scan wieder durchsucht.`)) send({ old: f.path }); })));
             }, 'Auf dieser Ebene ist kein Ordner eingetragen.');
-            box.replaceChildren(el('h3', null, 'Wie oft'), often, windowRow, hint, el('h3', null, 'Ordner ignorieren'),
+            box.replaceChildren(el('h3', null, 'Wie oft'), often, when, hint, el('h3', null, 'Ordner ignorieren'),
                 el('p', 'muted fine', 'Unterordner gehören dazu, * steht für einen beliebigen Ordnernamen. Ohne Pfad gilt ein Name überall. Normalerweise wird der Ordner weiter durchsucht, seine Funde stehen dann unter „Ausgeblendet“. „Gar nicht durchsuchen“ macht den Scan schneller, dafür erfährst du von dort nichts mehr. Installierte Programme prüft Bastion in jedem Fall.'),
                 el('div', 'vuln-add', input, button('Durchsuchen', 'secondary', I.folder, () => folderDialog(at(), input.value, p => { input.value = p; input.focus(); })), mode, add), list.box);
             if (r.above.length) box.append(el('h3', null, 'Gilt hier außerdem'), table('vuln-folders-above', ['Ordner', 'Was damit passiert', 'Eingetragen bei'], r.above, f => el('tr', null, el('td', 'mono fine vuln-folder', f.path), el('td', null, modes[f.skip ? 1 : 0][1]), el('td', null, f.scope)), '').box);

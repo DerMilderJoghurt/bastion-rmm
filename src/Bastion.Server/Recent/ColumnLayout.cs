@@ -9,26 +9,30 @@ namespace Bastion.Server.Recent;
 /// <summary>Spalten einer großen Tabelle im Benutzerprofil: Auswahl mit Reihenfolge und (ab 0.70.1) Breiten.</summary>
 /// <param name="Columns">In Anzeige-Reihenfolge; null = Standard.</param>
 /// <param name="Widths">Selbst gezogene Breiten in Pixeln je Spalte.</param>
+/// <param name="Rev">Welche neuen Spalten die Auswahl schon kennt, siehe <see cref="Current"/>.</param>
 /// <param name="Auto">Breiten richten sich nach dem Inhalt; <paramref name="Widths"/> bleiben gemerkt, gelten aber nicht.</param>
-public sealed record ColumnLayout(List<string>? Columns, Dictionary<string, int>? Widths = null, bool Auto = true)
+public sealed record ColumnLayout(List<string>? Columns, Dictionary<string, int>? Widths = null, bool Auto = true, int Rev = 0)
 {
     public const int MinWidth = 40, MaxWidth = 2000;
+    /// <summary>Eins höher, wenn eine Liste eine neue Spalte bekommt, die auch in einer selbst gewählten Auswahl erscheinen soll. 1 = „Sitzung“ in der Geräteliste (0.70.4).</summary>
+    public const int Current = 1;
 
     /// <summary>Bis 0.70.0 stand im Profil nur die Liste der Schlüssel. Sie läuft einmal durch <paramref name="upgrade"/>, für neue und umbenannte Spalten.</summary>
-    public static ColumnLayout Parse(string? json, Func<List<string>, List<string>> upgrade)
+    public static ColumnLayout Parse(string? json, Func<List<string>, List<string>> upgrade, Func<List<string>, List<string>>? newer = null)
     {
         if (string.IsNullOrWhiteSpace(json)) return new(Columns: null);
         try
         {
             if (json.TrimStart().StartsWith('['))
-                return DeviceViews.CleanColumns(JsonSerializer.Deserialize<List<string>>(json)) is { Count: > 0 } old ? new(upgrade(old)) : new(Columns: null);
-            return JsonSerializer.Deserialize<ColumnLayout>(json, JsonSerializerOptions.Web)?.Clean() ?? new(Columns: null);
+                return DeviceViews.CleanColumns(JsonSerializer.Deserialize<List<string>>(json)) is { Count: > 0 } old ? New(new(upgrade(old))) : new(Columns: null);
+            return JsonSerializer.Deserialize<ColumnLayout>(json, JsonSerializerOptions.Web) is { } stored ? stored.Rev < Current ? New(stored.Clean()) : stored.Clean() : new(Columns: null);
         }
         catch (JsonException) { return new(Columns: null); }
+        ColumnLayout New(ColumnLayout old) => newer is null || old.Columns is null ? old : old with { Columns = newer(old.Columns) };
     }
 
     /// <summary>Text fürs Profil, null = alles wie ab Werk.</summary>
-    public string? Serialize() => Columns is null && Widths is null && Auto ? null : JsonSerializer.Serialize(this, JsonSerializerOptions.Web);
+    public string? Serialize() => Columns is null && Widths is null && Auto ? null : JsonSerializer.Serialize(this with { Rev = Current }, JsonSerializerOptions.Web);
 
     /// <summary>Nur bekannte Schlüsselformen und brauchbare Breiten. Eine leere Auswahl heißt Standard.</summary>
     public ColumnLayout Clean()
@@ -51,8 +55,8 @@ public sealed record ColumnLayout(List<string>? Columns, Dictionary<string, int>
 /// <summary>Welche Spalten eine alte Auswahl dazubekommt, und der Weg ins Profil.</summary>
 public static class ColumnLayouts
 {
-    /// <summary>Geräteliste: Die Updates standen bis 0.70.0 mit in der Spalte „Agent“.</summary>
-    public static ColumnLayout Devices(string? json) => ColumnLayout.Parse(json, old => ColumnLayout.InsertAfter(old, "agent", "updates"));
+    /// <summary>Geräteliste: Die Updates standen bis 0.70.0 mit in der Spalte „Agent“, „Sitzung“ gibt es seit 0.70.4.</summary>
+    public static ColumnLayout Devices(string? json) => ColumnLayout.Parse(json, old => ColumnLayout.InsertAfter(old, "agent", "updates"), old => ColumnLayout.InsertAfter(old, "user", "session"));
 
     /// <summary>Hardware: „OS-Release“ und die zweite Zeile unter „Betriebssystem“ sind jetzt die Spalten „Funktionsupdate“ und „Build“.</summary>
     public static ColumnLayout Hardware(string? json) => ColumnLayout.Parse(json, old =>

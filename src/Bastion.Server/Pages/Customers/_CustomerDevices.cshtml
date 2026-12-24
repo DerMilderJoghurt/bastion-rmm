@@ -9,12 +9,12 @@
     <table class="devices live-table cust-dev-table" data-cols="customer-devices">
         <thead><tr>
             <th data-sort="name">Name</th>@if (showSite) { <th data-sort="site">Standort</th> }<th data-sort="class">Klasse</th><th data-sort="status">Status</th>
-            <th data-sort="os">Betriebssystem</th><th data-sort="ip">IP-Adresse</th><th data-sort="user">Letzter Benutzer</th><th data-sort="agent">Agent</th><th data-sort="seen">Letzter Kontakt</th>
+            <th data-sort="os">Betriebssystem</th><th data-sort="ip">IP-Adresse</th><th data-sort="user">Benutzer</th><th data-sort="session">Sitzung</th><th data-sort="agent">Agent</th><th data-sort="seen">Letzter Kontakt</th>
         </tr></thead>
         <tbody data-st-rows>
         @if (Model.Count == 0)
         {
-            <tr><td colspan="9" class="empty-row">Noch keine Geräte. @if (installSite is { } sid) { <button type="button" class="link-button" data-install-open data-install-site-id="@sid">Agent für diesen Standort installieren</button> }</td></tr>
+            <tr><td colspan="10" class="empty-row">Noch keine Geräte. @if (installSite is { } sid) { <button type="button" class="link-button" data-install-open data-install-site-id="@sid">Agent für diesen Standort installieren</button> }</td></tr>
         }
         @foreach (var d in Model)
         {
@@ -29,7 +29,9 @@
                 <td class="status-cell"><span class="status @(d.Online && d.Maintenance ? "maint" : d.State.Key)" data-tip="@(d.Online && d.Net is null ? null : d.State.Hint)">@status</span>@if (d.State.LevelLabel is { } level) { <span class="status @(d.State.Fault ? "fault" : "warning")">@level</span> }</td>
                 <td>@d.Os</td>
                 <td class="mono">@(d.Ip ?? "–")</td>
-                <td>@(d.LastUser ?? "–")</td>
+                @{ var session = System.Text.Json.JsonSerializer.Serialize(d.Session, System.Text.Json.JsonSerializerOptions.Web); }
+                <td class="nowrap" data-sess-cell="user" data-sess="@session">–</td>
+                <td class="nowrap" data-sess-cell="session" data-sess="@session">–</td>
                 <td>@if (d.Net is null) { <span class="badge mono">@d.AgentVersion</span> } else { <span class="muted">–</span> }</td>
                 <td class="muted">@Local(d.LastSeenUtc)</td>
             </tr>

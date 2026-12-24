@@ -30,7 +30,7 @@
 
     function sync() {
         const count = shown.filter(u => checked.has(u.key)).length;
-        const picked = page.filter(u => checked.has(u.key)).length, free = page.filter(u => u.online).length;
+        const picked = page.filter(u => checked.has(u.key)).length, free = page.length;
         const all = $('[data-wu-all]'), run = $('[data-wu-install]');
         if (all) { all.checked = picked > 0 && picked === free; all.indeterminate = picked > 0 && picked < free; all.disabled = free === 0; }
         if (run) { run.textContent = `Ausgewählte installieren (${count})`; run.disabled = count === 0; }
@@ -47,9 +47,9 @@
         tr.dataset.href = href;
         if (canInstall) {
             const cb = el('input');
-            cb.type = 'checkbox'; cb.checked = checked.has(u.key); cb.disabled = !u.online;
+            cb.type = 'checkbox'; cb.checked = checked.has(u.key);
             cb.setAttribute('aria-label', `${u.title} auf ${u.device} auswählen`);
-            if (!u.online) cb.title = 'Gerät ist offline';
+            if (!u.online) cb.title = 'Gerät ist offline, die Installation wird vorgemerkt';
             cb.addEventListener('change', () => { cb.checked ? checked.add(u.key) : checked.delete(u.key); sync(); });
             sel.append(cb);
         }
@@ -87,7 +87,7 @@
     $('[data-wu-search]').addEventListener('input', restart);
     for (const s of ['class', 'device', 'category']) $(`[data-wu-${s}]`).addEventListener('change', restart);
     $('[data-wu-all]')?.addEventListener('change', e => {
-        for (const u of page) if (u.online) e.target.checked ? checked.add(u.key) : checked.delete(u.key);
+        for (const u of page) e.target.checked ? checked.add(u.key) : checked.delete(u.key);
         render();
     });
     $('[data-wu-install]')?.addEventListener('click', async () => {
@@ -103,6 +103,7 @@
             if (!r.ok) throw new Error(r.status === 403 ? 'Keine Berechtigung.' : `Fehler ${r.status}`);
             const res = await r.json();
             if (res.started) window.bastionToast(`Installation auf ${res.started} ${res.started === 1 ? 'Gerät' : 'Geräten'} gestartet. Den Fortschritt siehst du im Reiter „Updates“ des Geräts.`, 'ok', 7000);
+            if (res.waiting) window.bastionToast(`${res.waiting} ${res.waiting === 1 ? 'Gerät ist' : 'Geräte sind'} offline, die Installation ist dort vorgemerkt.`, 'info', 7000);
             for (const f of res.failed) window.bastionToast(`${f.name}: ${f.message}`, 'error', 8000);
             checked.clear();
         } catch (e) {

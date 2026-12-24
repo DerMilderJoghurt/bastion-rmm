@@ -7,7 +7,7 @@ namespace Bastion.Tests;
 /// <summary>Erweiterte Suche (0.70.0): einzelne Schalter, Rechte und angefangene CVE-Nummern.</summary>
 public class WideSearchTests
 {
-    private static readonly SettingsIndex Index = new(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!);
+    private static readonly SettingsIndex Index = new(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!);
 
     [Fact]
     public void Every_setting_exists_on_its_page()

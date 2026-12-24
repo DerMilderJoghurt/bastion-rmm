@@ -137,6 +137,97 @@ internal sealed class SnmpClient(IPEndPoint endpoint, SnmpAccess access)
         return values;
     }
 
+    private const string Vendors = "1.3.6.1.4.1", AfterVendors = "1.3.6.1.4.2";
+
+    /// <summary>Alle Werte des Geräts der Reihe nach (ab 0.78.0).</summary>
+    /// <param name="vendor">Auch den Zweig der Hersteller, der oft den größten Teil ausmacht.</param>
+    public async IAsyncEnumerable<SnmpValueDto> WalkAsync(bool vendor, [global::System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        // Von ganz vorn, damit auch LLDP und Ähnliches außerhalb von 1.3.6.1 dabei ist. Manches Gerät kennt diesen Anfang nicht.
+        var starts = new Queue<string>(["1.0", "1.3.6.1.2.1"]);
+        var (next, last, any) = (new ObjectIdentifier(starts.Dequeue()), (uint[]?)null, false);
+        var size = _version == VersionCode.V1 ? 1 : Repetitions;
+        while (true)
+        {
+            IList<Variable> answer;
+            try { answer = await NextAsync(next, size, ct); }
+            // Zu große Antworten gehen unterwegs verloren oder das Gerät lehnt sie ab. Dann mit kleineren weiter.
+            catch (SnmpFailure) when (size > 1) { size = size > 5 ? 5 : 1; continue; }
+            catch (SnmpFailure) when (!any && starts.Count > 0) { next = new(starts.Dequeue()); continue; }
+            var ended = answer.Count == 0;
+            var jump = false;
+            foreach (var v in answer)
+            {
+                if (v.Data.TypeCode is SnmpType.EndOfMibView) { ended = true; break; }
+                var id = v.Id.ToNumerical();
+                if (last is not null && Compare(id, last) <= 0) throw new SnmpFailure("Das Gerät liefert dieselben Werte immer wieder. Hier endet das Lesen.");
+                var oid = v.Id.ToString();
+                if (!vendor && oid.StartsWith(Vendors + ".", StringComparison.Ordinal)) { (next, last, jump) = (new(AfterVendors), new ObjectIdentifier(AfterVendors).ToNumerical(), true); break; }
+                (last, next, any) = (id, v.Id, true);
+                if (oid.Length <= SnmpTypes.MaxOid && ValueOf(v.Data) is { } value) yield return new(oid, value.Type, value.Text);
+            }
+            if (jump || !ended) continue;
+            if (any || starts.Count == 0) yield break;
+            next = new(starts.Dequeue());
+        }
+    }
+
+    internal static int Compare(uint[] a, uint[] b)
+    {
+        for (var i = 0; i < Math.Min(a.Length, b.Length); i++) if (a[i] != b[i]) return a[i].CompareTo(b[i]);
+        return a.Length.CompareTo(b.Length);
+    }
+
+    internal static (string Type, string Text)? ValueOf(ISnmpData data)
+    {
+        static string Cut(string text) => text.Length > SnmpTypes.MaxValue ? text[..(SnmpTypes.MaxValue - 1)] + "…" : text;
+        switch (data)
+        {
+            case Integer32 i: return (SnmpTypes.Integer, i.ToInt32().ToString(global::System.Globalization.CultureInfo.InvariantCulture));
+            case Counter32 or Gauge32 or Counter64 or TimeTicks:
+                return (data switch { Counter32 => SnmpTypes.Counter, Counter64 => SnmpTypes.Counter64, TimeTicks => SnmpTypes.Ticks, _ => SnmpTypes.Gauge }, Number(data)!.Value.ToString(global::System.Globalization.CultureInfo.InvariantCulture));
+            case ObjectIdentifier o: return (SnmpTypes.Oid, Cut(o.ToString()));
+            case IP ip: return (SnmpTypes.Address, ip.ToString());
+            case OctetString s:
+                var raw = s.GetRaw();
+                return Readable(raw) is { } text ? (SnmpTypes.Text, Cut(text)) : (SnmpTypes.Hex, Cut(Convert.ToHexString(raw)));
+            case Opaque p: return (SnmpTypes.Hex, Cut(Convert.ToHexString(p.GetRaw())));
+            default: return null;
+        }
+    }
+
+    /// <summary>Text, wenn die Bytes wirklich einer sind, sonst null. MAC-Adressen, Uhrzeiten und Bitfelder gehen als Hex weiter.</summary>
+    internal static string? Readable(byte[] raw)
+    {
+        // Viele Geräte hängen ein Nullzeichen an ihre Texte.
+        var bytes = raw.AsSpan().TrimEnd((byte)0);
+        if (bytes.Length == 0) return raw.Length == 0 ? "" : null;
+        string text;
+        try { text = new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(bytes); }
+        catch (ArgumentException)
+        {
+            if (bytes.Length < 4) return null;
+            var plain = 0;
+            foreach (var b in bytes)
+                if (b is >= 0x20 and < 0x7F) plain++; else if (b < 0xA0) return null;
+            if (plain * 4 < bytes.Length * 3) return null;
+            text = Encoding.Latin1.GetString(bytes);
+        }
+        return text.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')) ? null : text;
+    }
+
+    private Task<IList<Variable>> NextAsync(ObjectIdentifier from, int size, CancellationToken ct)
+    {
+        List<Variable> list = [new(from)];
+        return RequestAsync(() => (_version, size) switch
+        {
+            (VersionCode.V3, 1) => new GetNextRequestMessage(VersionCode.V3, Messenger.NextMessageId, Messenger.NextRequestId, _user, OctetString.Empty, list, _privacy!, Messenger.MaxMessageSize, _report!),
+            (VersionCode.V3, _) => new GetBulkRequestMessage(VersionCode.V3, Messenger.NextMessageId, Messenger.NextRequestId, _user, OctetString.Empty, 0, size, list, _privacy!, Messenger.MaxMessageSize, _report!),
+            (_, 1) => new GetNextRequestMessage(Messenger.NextRequestId, _version, _community, list),
+            _ => new GetBulkRequestMessage(Messenger.NextRequestId, _version, _community, 0, size, list),
+        }, ct);
+    }
+
     private async Task<IList<Variable>> RequestAsync(Func<ISnmpMessage> create, CancellationToken ct)
     {
         for (var attempt = 1; ; attempt++)

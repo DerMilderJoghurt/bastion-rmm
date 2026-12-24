@@ -1,0 +1,59 @@
+@page "/map"
+@model Bastion.Server.Pages.MapModel
+@{
+    ViewData["Title"] = "Weltkarte";
+}
+@section Head { <link rel="stylesheet" href="~/lib/leaflet/leaflet.css" asp-append-version="true" /> }
+<div data-worldmap data-streets="@(Model.Streets ? "1" : "")">
+    @Html.AntiForgeryToken()
+    <div class="page-head">
+        <div>
+            <h1>Weltkarte</h1>
+            <p class="summary">Wo die Geräte stehen, nach Standort oder öffentlicher IP</p>
+        </div>
+        <div class="map-stats">
+            <span><b data-stat="all">0</b> <i>Geräte</i></span>
+            <span class="ok"><b data-stat="on">0</b> <i>online</i></span>
+            <span class="bad"><b data-stat="off">0</b> <i>offline</i></span>
+            <span><b data-stat="lands">0</b> <i>Länder</i></span>
+            <span class="warn" hidden><b data-stat="none">0</b> <i>ohne Ort</i></span>
+        </div>
+    </div>
+    <p class="notice warn" data-map-note hidden></p>
+    <div class="map-filter">
+        <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" /></svg>
+            <input type="search" placeholder="Kunde, Standort, Gerät oder Ort …" autocomplete="off" spellcheck="false" aria-label="Karte durchsuchen" data-map-q /></label>
+        <select aria-label="Kunde" data-map-customer><option value="">Alle Kunden</option>@foreach (var c in Model.Customers) { <option value="@c.Id">@c.Name</option> }</select>
+        <select aria-label="Zustand" data-map-status><option value="">Alle Zustände</option><option value="on">Nur online</option><option value="off">Nur offline</option></select>
+        <label class="asg-switch"><input type="checkbox" role="switch" checked data-map-net /><span class="asg-switch-track"></span> Netzwerkgeräte</label>
+    </div>
+    <div class="map-grid" data-map-grid>
+        <div class="map-stage card" data-map>
+            <div class="map-legend"><span><i class="ok"></i>Online</span><span><i class="bad"></i>Offline</span><span><i class="rough"></i>Nur über die IP, ungefähr</span></div>
+            <partial name="_MapCredits" model="@Model.Streets" />
+        </div>
+        <aside class="map-side card">
+            <div class="card-head"><h2 data-map-title>Orte</h2></div>
+            <div class="map-rows" data-map-rows><p class="muted map-empty">Lädt …</p></div>
+        </aside>
+    </div>
+</div>
+<dialog class="modal map-dialog" id="map-dialog" data-no-dirty>
+    <div class="modal-body">
+        <div class="modal-head"><h2 data-loc-title>Ort festlegen</h2><button type="button" class="icon-button" data-loc-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div>
+        <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" /></svg>
+            <input type="search" placeholder="Postleitzahl oder Ort" autocomplete="off" spellcheck="false" aria-label="Postleitzahl oder Ort" data-loc-q /></label>
+        <div class="map-hits" data-loc-hits></div>
+        <div class="map-mini" data-loc-map><partial name="_MapCredits" model="@Model.Streets" /></div>
+        <p class="fine">Du kannst auch direkt auf die Karte klicken oder die Nadel ziehen. <span data-loc-what></span> <span data-loc-circle>Der gestrichelte Kreis zeigt, was die IP ergeben hat.</span></p>
+        <div class="modal-actions map-actions">
+            <button type="button" class="button secondary" data-loc-auto><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Wieder automatisch</button>
+            <span class="remote-spacer"></span>
+            <button type="button" class="button secondary" data-loc-close>Abbrechen</button>
+            <button type="button" class="button" data-loc-save disabled>Speichern</button>
+        </div>
+    </div>
+</dialog>
+<script src="~/lib/leaflet/leaflet.js" asp-append-version="true"></script>
+<script src="~/js/map.js" asp-append-version="true"></script>
+<script src="~/js/worldmap.js" asp-append-version="true"></script>

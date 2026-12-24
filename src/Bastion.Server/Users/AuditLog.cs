@@ -90,8 +90,10 @@ public sealed class AuditLog(BastionDbContext db, IHttpContextAccessor http, Tim
     public async Task<bool> CompleteJobAsync(Guid agentId, string jobId, bool ok, string message)
     {
         var error = ok ? "" : Clip(string.IsNullOrWhiteSpace(message) ? AuditResults.UnknownError : message.Trim(), 1000);
+        // Bei „Tools aktualisieren“ steht erst am Ende fest, was daraus geworden ist.
+        var summary = ok ? Clip(message.Trim(), 1000) : "";
         return await db.AuditLog.Where(a => a.AgentId == agentId && a.JobId == jobId && a.Success == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(a => a.FinishedUtc, time.GetUtcNow()).SetProperty(a => a.Success, ok).SetProperty(a => a.Error, error)) > 0;
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.Details, a => a.Action == "background.tools" && summary != "" ? a.Details + ": " + summary : a.Details).SetProperty(a => a.FinishedUtc, time.GetUtcNow()).SetProperty(a => a.Success, ok).SetProperty(a => a.Error, error)) > 0;
     }
 
     /// <summary>Ein Zeilenumbruch in einer Eingabe soll im Container-Log nicht wie ein eigener Eintrag aussehen.</summary>

@@ -76,7 +76,6 @@
             if (await sendMember({ device: d.id, group: g.sid, sid: m.sid })) changed(); else b.disabled = false;
         }));
         const add = button('Hinzufügen …', 'small secondary', () => addMembers(g, d, changed));
-        if (!d.online) for (const b of [add, ...list.querySelectorAll('button')]) { b.disabled = true; b.title = 'Geht nur, solange das Gerät online ist.'; }
         return el('div', null, list, el('div', 'lg-add', add));
     }
     async function sendMember(args, sure = false) {
@@ -106,7 +105,7 @@
             if (!rows.length) list.append(el('li', 'muted', known.users.length ? 'Kein Benutzer passt zur Suche.' : 'Bastion kennt die Benutzer dieses Geräts noch nicht. Sie kommen mit dem nächsten Inventar.'));
         };
         search.addEventListener('input', draw); draw(); sync();
-        content.append(el('p', 'muted fine', `Alle Benutzer, die es auf ${d.name} gibt.`), search, list);
+        content.append(el('p', 'muted fine', `Alle Benutzer, die es auf ${d.name} gibt.${d.online ? '' : ' Das Gerät ist offline, die Änderung wird vorgemerkt.'}`), search, list);
         if (windows) {
             other.type = 'text'; other.maxLength = 256; other.spellcheck = false; other.placeholder = 'FIRMA\\Name, FIRMA\\Gruppe oder AzureAD\\Name'; other.addEventListener('input', sync);
             content.append(el('label', 'field', el('span', null, 'Oder ein Konto aus Domäne oder Entra'), other));

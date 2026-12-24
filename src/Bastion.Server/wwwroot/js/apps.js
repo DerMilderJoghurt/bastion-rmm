@@ -10,14 +10,15 @@
     const toast = (text, ok) => window.bastionToast(text, ok ? 'ok' : 'error', ok ? 5000 : 8000);
     // Paketquellen aus Erweiterungen (ab 0.68.5).
     const Sources = window.bastionSources || [];
-    const Names = { winget: 'Winget', ...Object.fromEntries(Sources.map(s => [s.id, s.name])), apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', brew: 'Homebrew', cask: 'Homebrew-Apps', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', office: 'Office' };
-    let state = null, tab = null, timer = null, searchTimer = null, searchSeq = 0, lastError = null, detail = null;
+    const Names = { winget: 'Winget', ...Object.fromEntries(Sources.map(s => [s.id, s.name])), apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', brew: 'Homebrew', cask: 'Homebrew-Apps', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', flathub: 'Flathub', office: 'Office' };
+    let offline = false, state = null, tab = null, timer = null, searchTimer = null, searchSeq = 0, lastError = null, detail = null;
     const host = dialog.dataset.host || '';
     const seen = new Map();      // Installations-ID → zuletzt gesehener Status (für die Benachrichtigung am Ende)
     const open = new Map();      // Installations-ID → Ausgabe aufgeklappt
     const download = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>';
     const consoleIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></svg>';
     const closeIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    const Stores = { flathub: 'Flathub', 'flathub-beta': 'Flathub Beta' }, storeName = r => Stores[r] || r;
     const OpDone = { appinstall: 'installiert', appupgrade: 'aktualisiert', appuninstall: 'deinstalliert' };
     const OpTitle = { appinstall: 'Installation', appupgrade: 'Aktualisierung', appuninstall: 'Deinstallation' };
 
@@ -49,8 +50,10 @@
         const busy = !!state.job;
         const q = $('[data-apps-q]');
         q.disabled = !tab;
-        q.placeholder = tab ? `${Names[tab]} durchsuchen … (mindestens 2 Zeichen)` : 'Auf dem Gerät ist keine Paketverwaltung vorhanden.';
+        q.placeholder = tab && offline ? `Kennung des Pakets aus ${Names[tab]} genau eingeben` : tab ? `${Names[tab]} durchsuchen … (mindestens 2 Zeichen)` : 'Auf dem Gerät ist keine Paketverwaltung vorhanden.';
         $('[data-apps-hint]').hidden = !tab;
+        $('[data-apps-hint]').textContent = offline ? 'Das Gerät ist offline, eine Suche geht erst wieder online. Mit der genauen Kennung lässt sich ein Paket trotzdem vormerken, ebenso die Updates hier.' : 'Mindestens 2 Zeichen eingeben, um zu suchen.';
+        $('[data-apps-refresh]').disabled = offline;
         renderInstallable(managers, busy);
         const job = $('[data-apps-job]');
         job.hidden = !busy;
@@ -143,6 +146,7 @@
         const list = Always[detail.manager]($('[data-apps-runas]').value === 'user');
         $('[data-apps-fixed]').replaceChildren(`${Names[detail.manager]} bekommt immer: `, ...list.flatMap((x, i) => [i ? ' ' : '', el('code', '', x)]), '. Diese nicht erneut angeben.');
     }
+    const install = () => offline ? 'Vormerken' : 'Installieren';
     async function openDetail(a) {
         detail = { ...a, manager: tab };
         $('[data-apps-detail-name]').textContent = a.name;
@@ -150,31 +154,55 @@
         $('[data-apps-detail-desc]').textContent = a.description || (a.version ? `Aktuelle Version ${a.version}` : '');
         const ver = $('[data-apps-version]');
         ver.replaceChildren(new Option('Neueste', ''));
-        ver.disabled = true;
+        ver.disabled = !offline;
         const runAs = $('[data-apps-runas]');
         runAs.replaceChildren(new Option('System (Dienstkonto)', 'system'));
         if (tab === 'winget') runAs.append(new Option('Angemeldeter Benutzer', 'user'));
         runAs.value = 'system';
         $('[data-apps-runas-hint]').textContent = RunAsHint.system;
         $('[data-apps-extra-args]').value = '';
+        const flat = tab === 'flatpak' || tab === 'snap';
+        $('[data-apps-usual]').hidden = flat;
+        $('[data-apps-flat]').hidden = !flat;
+        if (flat) flatDetail(a);
         const always = Always[tab];
         $('[data-apps-args]').hidden = !always;
         if (always) fixedHint();
+        $('[data-apps-do-install]').lastChild.textContent = ` ${install()}`;
         showDetail(true);
+        if (offline || flat) return;
         const r = await get('AppVersions', { manager: tab, package: a.id });
         if (detail?.id !== a.id) return;
         if (r.ok && Array.isArray(r.data)) for (const v of r.data) ver.append(new Option(v, v));
         ver.disabled = false;
     }
+    // Flatpak geht auch nur für einen Benutzer, Snap immer für alle (ab 0.70.4).
+    function flatDetail(a) {
+        const people = $('[data-apps-for]'), from = $('[data-apps-from]'), hint = $('[data-apps-flat-hint]');
+        people.replaceChildren(new Option('Alle Benutzer', ''));
+        if (tab === 'snap') {
+            from.replaceChildren(new Option('Snap Store', ''));
+            hint.textContent = 'Snaps gelten immer für alle Benutzer des Geräts.' + (a.classic ? ' Dieser Snap läuft ohne Abschottung und hat vollen Zugriff auf das System, Bastion fragt vor dem Installieren noch einmal nach.' : '');
+        } else {
+            const users = state.flatpak?.users || [], known = state.flatpak?.remotes || [];
+            people.append(...users.map(u => new Option(u, u)));
+            const remotes = (a.origin || '').split(',').filter(Boolean);
+            from.replaceChildren(...(remotes.length ? remotes : known.length ? known : ['flathub']).map(r => new Option(storeName(r), r)));
+            if ([...from.options].some(o => o.value === 'flathub')) from.value = 'flathub';
+            hint.textContent = users.length ? `Statt für alle Benutzer geht es auch nur für einen, zum Beispiel ${users[0]}.` : 'Auf diesem Gerät gibt es gerade keinen einzelnen Benutzer zur Auswahl.';
+        }
+        for (const s of [people, from]) { s.disabled = s.options.length < 2; if (s.dataset.combo) window.bastionCombo(s).sync(); }
+    }
     function showDetail(on) {
         $('[data-apps-detail]').hidden = !on;
-        for (const s of ['[data-apps-search]', '[data-apps-results]', '[data-apps-installs]', '[data-apps-head]', '[data-apps-updates]', '[data-apps-hint]'])
+        for (const s of ['[data-apps-search]', '[data-apps-results]', '[data-apps-installs]', '[data-apps-head]', '[data-apps-updates]', '[data-apps-hint]', '[data-apps-extra]'])
             if (on) $(s).dataset.wasHidden = $(s).hidden ? '1' : '', $(s).hidden = true; else if ($(s).dataset.wasHidden !== undefined) { $(s).hidden = $(s).dataset.wasHidden === '1'; delete $(s).dataset.wasHidden; }
         if (!on) { detail = null; render(); }
     }
-    async function enqueue(op, manager, a, version = '', runAs = 'system', extra = '') {
-        const r = await post({ op, package: `${manager}:${a.id}`, name: a.name || a.id, version, runAs, extra });
+    async function enqueue(op, manager, a, version = '', runAs = 'system', extra = '', more = {}) {
+        const r = await post({ op, package: `${manager}:${a.id}`, name: a.name || a.id, version, runAs, extra, ...more });
         if (!r.ok) { toast(r.message, false); return; }
+        if (r.queued) { toast(r.message, true); return; }
         if (r.output) { seen.set(r.output, 'queued'); open.set(r.output, true); }
         load();
     }
@@ -185,6 +213,7 @@
         ...Object.fromEntries(Sources.map(s => [s.id, ['sourceinstall', s.setupHint || 'Paketquelle aus einer Erweiterung.', `${s.name} auf diesem Gerät installieren? ${s.setupHint || ''}`]])),
         brew: ['brewinstall', 'Paketverwaltung für macOS, wird über das offizielle Installationspaket (.pkg) von GitHub installiert. Besitzer wird der angemeldete Benutzer.',
             'Homebrew auf diesem Mac installieren? Das Paket kommt aus dem offiziellen Release von Homebrew/brew auf GitHub.'],
+        flathub: ['flathubinstall', 'Die übliche Quelle für Flatpaks.', 'Flathub auf diesem Gerät für alle Benutzer als Quelle einrichten?'],
     };
     const os = dialog.dataset.os;
     function installButton(m, busy, small) {
@@ -217,7 +246,7 @@
         const extra = $('[data-apps-extra]');
         const rest = installable.filter(m => ManagerInfo[m]);
         extra.hidden = managers.length === 0 || rest.length === 0;
-        extra.replaceChildren(document.createTextNode('Zusätzlich installierbar:'), ...rest.map(m => installButton(m, busy, true)));
+        extra.replaceChildren(document.createTextNode(rest.length === 1 && rest[0] === 'flathub' ? 'Flathub, die übliche Quelle für Flatpaks, fehlt auf diesem Gerät. Einrichten:' : 'Zusätzlich installierbar:'), ...rest.map(m => installButton(m, busy, true)));
     }
     function row(a, update) {
         const r = el('div', 'apps-row');
@@ -226,9 +255,10 @@
         const sub = el('span', 'muted fine');
         if (update) { sub.append(`Installiert: ${a.version} → `, el('span', 'badge info', a.available)); }
         else if (a.note) sub.append(`Installiert: ${a.version}. ${a.note}`);
-        else sub.append([a.id !== a.name ? a.id : '', a.version, a.description].filter(Boolean).join(' · '));
+        else sub.append([a.id !== a.name ? a.id : '', a.origin ? '' : a.version, a.description].filter(Boolean).join(' · '));
         info.append(sub);
         r.append(info);
+        if (!update && a.origin) r.append(el('span', 'muted fine apps-origin', [a.version, a.origin.split(',').map(x => storeName(x.trim())).join(', ')].filter(Boolean).join(' · ')));
         const act = el('div', 'apps-actions');
         if (update) {
             const b = el('button', 'button small'); b.type = 'button'; b.innerHTML = refresh + ' Aktualisieren';
@@ -262,11 +292,13 @@
         const q = $('[data-apps-q]').value.trim(), box = $('[data-apps-results]');
         if (q.length < 2 || !tab) { box.hidden = true; return; }
         const seq = ++searchSeq;
+        if (offline) { box.hidden = false; box.replaceChildren(/^[\w.+@/-]+$/.test(q) ? row({ id: q, name: q, description: 'Das Gerät prüft die Kennung erst beim Installieren.' }, false) : el('p', 'muted', 'Eine Kennung enthält keine Leerzeichen, zum Beispiel 7zip.7zip bei Winget oder 7zip bei APT.')); return; }
         box.hidden = false; box.replaceChildren(el('p', 'muted', 'Suche …'));
         const r = await get('AppSearch', { manager: tab, q });
         if (seq !== searchSeq) return;
         if (!r.ok) { box.replaceChildren(el('p', 'muted', r.message)); return; }
         const hits = r.data || [];
+        if (!hits.length && tab === 'flatpak') load();
         box.replaceChildren(...(hits.length ? hits.map(h => row(h, false)) : [el('p', 'muted', 'Nichts gefunden.')]));
     }
     async function load() {
@@ -274,6 +306,8 @@
         const r = await get('Apps');
         if (r.ok) {
             state = r.data;
+            offline = r.online === false;
+            if (offline) { state.job = null; state.lastError = null; state.installs = []; }
             if (state.lastError && !state.job && state.lastError !== lastError) toast(state.lastError, false);
             lastError = state.lastError;
             notify();
@@ -299,6 +333,18 @@
     $('[data-apps-do-install]').addEventListener('click', async () => {
         if (!detail) return;
         const d = detail, extra = Always[d.manager] ? $('[data-apps-extra-args]').value.trim() : '';
+        if (d.manager === 'flatpak') {
+            const user = $('[data-apps-for]').value, from = $('[data-apps-from]').value;
+            showDetail(false);
+            await enqueue('appinstall', 'flatpak', user ? { id: `${d.id}@${user}`, name: `${d.name} (${user})` } : d, '', 'system', '', { from });
+            return;
+        }
+        if (d.manager === 'snap') {
+            if (d.classic && !await bastionConfirm(`„${d.name}“ läuft ohne Abschottung (classic) und hat danach vollen Zugriff auf das System, wie ein normales Programm. Trotzdem installieren?`, { ok: 'Installieren', danger: true })) return;
+            showDetail(false);
+            await enqueue('appinstall', 'snap', d, '', 'system', '', d.classic ? { classic: 'true' } : {});
+            return;
+        }
         showDetail(false);
         $('[data-apps-q]').focus();
         await enqueue('appinstall', d.manager, d, $('[data-apps-version]').value, $('[data-apps-runas]').value, extra);

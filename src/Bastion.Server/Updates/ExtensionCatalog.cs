@@ -61,7 +61,7 @@ public sealed class ExtensionCatalog(IOptions<TlsOptions> tls, UpdateSigningKey 
     public IReadOnlyList<SourceInfo> Sources => [.. BuiltIn is { } own ? [own] : Array.Empty<SourceInfo>(), .. _all.Where(IsManager).Select(e => e.Package!.Manifest).Select(m => new SourceInfo(m.Id, m.Name, m.Icon, m.Always ?? [], m.SetupHint))];
     /// <summary>Bringt eine eigene Paketverwaltung mit, nicht nur eine weitere Quelle für eine vorhandene.</summary>
     private static bool IsManager(InstalledExtension e) => e.Active && e.Package!.Manifest.Kind == ExtensionPackage.PackageSourceKind;
-    public ServerInfoDto ServerInfo => new(AppInfo.Version, updateKey.PublicKeyBase64, Offers, inventory.Minutes);
+    public ServerInfoDto ServerInfo => new(AppInfo.Version, updateKey.PublicKeyBase64, Offers, inventory.Minutes, InventorySync: true);
 
     /// <summary>Datei für den Download durch einen Agent, nur eingeschaltete.</summary>
     public string? FileFor(string id) => _all.Any(e => e.Active && e.State.Id == id) ? FileOf(id) : null;

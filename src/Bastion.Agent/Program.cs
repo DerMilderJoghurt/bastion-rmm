@@ -58,6 +58,7 @@ builder.Services.AddSingleton<ExtensionInstaller>();
 builder.Services.AddSingleton<Bastion.Agent.Channels.OwnComputer>();
 builder.Services.AddSingleton<Bastion.Agent.Discovery.NetworkScanner>();
 builder.Services.AddSingleton<Bastion.Agent.Discovery.NetworkDevices>();
+builder.Services.AddSingleton<Bastion.Agent.Discovery.SnmpWalks>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.AgentActionRunner>();
 builder.Services.AddSingleton<Bastion.Agent.Interface.ActiveRemoteSessions>();
 builder.Services.AddSingleton<Bastion.Agent.Interface.RemoteVisitors>();
@@ -116,6 +117,8 @@ else
 builder.Services.AddHostedService<AgentConnectionService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHostedService<SleepWatch>();
+builder.Services.AddSingleton<SessionWatch>();
+builder.Services.AddHostedService(s => s.GetRequiredService<SessionWatch>());
 if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<WindowsShutdownEvents>();
 if (OperatingSystem.IsMacOS()) builder.Services.AddHostedService<MacShutdown>();
 builder.Services.AddHostedService<Bastion.Agent.Channels.LinkHandler>();

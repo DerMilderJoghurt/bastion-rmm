@@ -19,19 +19,20 @@
     <div class="card-head"><h2>Rollen</h2><span class="remote-spacer"></span>
         @if (Model.CanManage) { <button type="button" class="button small" data-role-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Rolle</button> }</div>
     <div class="table-scroll">
-        <table class="devices role-table" data-cols="roles">
-            <thead><tr><th>Name</th><th>Typ</th><th>Beschreibung</th><th class="num">Benutzer</th><th class="num">Aktionen</th></tr></thead>
+        <table class="devices role-table" data-cols="roles" data-bulk="Rolle|Rollen">
+            <thead><tr>@if (Model.CanManage) { <th class="sel"></th> }<th>Name</th><th>Typ</th><th>Beschreibung</th><th class="num">Benutzer</th><th class="num">Aktionen</th></tr></thead>
             <tbody>
             @foreach (var r in Model.Roles)
             {
                 <tr>
+                    @if (Model.CanManage) { <td class="sel"></td> }
                     <td class="host"><a href="/settings/roles/@r.Id">@r.Name</a></td>
                     <td><span class="user-badge @(r.System ? "off" : "own")">@(r.System ? "System" : "Eigene")</span></td>
                     <td class="muted">@r.Description</td>
                     <td class="num"><span class="user-badge off">@r.Users</span></td>
                     <td class="num role-actions">
                         <a class="icon-button @(r.System ? "disabled" : "")" href="@(r.System ? null : $"/settings/roles/{r.Id}")" aria-label="@r.Name bearbeiten" data-tip="@(r.System ? "Nicht änderbar" : "Bearbeiten")">@Html.Raw(Ico(Pencil))</a>
-                        <form method="post" asp-page-handler="Delete" asp-route-id="@r.Id" data-ask="Rolle „@r.Name“ löschen?" data-tip="@(r.System ? "Lässt sich nicht löschen" : r.Users > 0 ? "Hat noch Benutzer" : "Löschen")">
+                        <form method="post" asp-page-handler="Delete" asp-route-id="@r.Id" data-bulk-name="@r.Name" data-ask="Rolle „@r.Name“ löschen?" data-tip="@(r.System ? "Lässt sich nicht löschen" : r.Users > 0 ? "Hat noch Benutzer" : "Löschen")">
                             <button type="submit" class="icon-button" disabled="@(r.System || r.Users > 0 || !Model.CanManage)" aria-label="@r.Name löschen">@Html.Raw(Ico(Trash))</button>
                         </form>
                     </td>

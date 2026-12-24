@@ -34,6 +34,8 @@ public sealed class AgentHub(
     Chat.ChatService chats,
     Notices.NoticeService notices,
     CustomFields.FieldScripts fieldScripts,
+    InventorySync sync,
+    Snmp.SnmpWalks snmpWalks,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
 {
     private const int MaxText = 255;
@@ -94,6 +96,8 @@ public sealed class AgentHub(
         return Task.CompletedTask;
     }
 
+    public Task<IReadOnlyList<string>> CompareInventory(InventorySyncDto sums) => sync.CompareAsync(db, AgentId, sums, Context.ConnectionAborted);
+
     public async Task ReportInventory(InventoryDto inventory)
     {
         var id = AgentId;
@@ -101,9 +105,14 @@ public sealed class AgentHub(
         // Jeder Teil für sich: Lässt sich einer nicht speichern, bleiben die übrigen und die Verbindung erhalten (ab 0.52.1).
         // Eine Ausnahme von hier würde der Agent als Verbindungsfehler werten und sich alle paar Sekunden neu verbinden.
         var failed = new List<string>();
-        async Task Part(string name, Func<Task> save)
+        var stored = new HashSet<string>();
+        async Task Part(string name, Func<Task> save, string? section = null)
         {
-            try { await save(); }
+            try
+            {
+                await save();
+                if (section is not null) stored.Add(section);
+            }
             catch (Exception ex) when (!Context.ConnectionAborted.IsCancellationRequested)
             {
                 logger.LogError(ex, "Agent {AgentId}: Inventar-Teil {Part} nicht gespeichert", id, name);
@@ -114,8 +123,12 @@ public sealed class AgentHub(
 
         // Für den Änderungsverlauf: der Stand vor diesem Inventar.
         var facts = await FactsAsync(id);
-        var known = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.AgentVersion).FirstOrDefaultAsync();
-        var agentUpdated = known != Clip(inventory.AgentVersion, 64);
+        var version = Clip(inventory.AgentVersion, 64);
+        var known = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => new { a.AgentVersion, a.InventorySumsJson }).FirstOrDefaultAsync();
+        // Gleich nach dem Verbinden und beim Herunterfahren kommt nur ein Teil, was fehlt, bleibt dann stehen (Agent ab 0.78.0).
+        var partial = inventory.Sync is { Sums.Count: 0 };
+        // Nach einem Agent-Update meldet erst das vollständige Inventar, was der neue Agent anders ausliest.
+        var agentUpdated = known?.AgentVersion != version || inventory.Sync is not null && InventorySync.Parse(known.InventorySumsJson).GetValueOrDefault(InventorySync.AgentMark) != version;
 
         await Part("Grunddaten", async () =>
         {
@@ -171,7 +184,7 @@ public sealed class AgentHub(
             }).ToList();
             var json = System.Text.Json.JsonSerializer.Serialize(list);
             await DeviceChanges.ReplaceAsync(db, id, "drives_json", () => db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.DrivesJson, json)), list, DeviceChanges.CompareDrives, agentUpdated, now, default);
-        });
+        }, InventorySections.Drives);
 
         if (inventory.Network is { } network) await Part("Netzwerkkarten", async () =>
         {
@@ -180,13 +193,14 @@ public sealed class AgentHub(
                 Name = Clip(n.Name, 128), Mac = Clip(n.Mac, 17), IPv4 = n.IPv4.Take(8).Select(ip => Clip(ip, 15)).ToList(),
             }));
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.NetworkJson, json));
-        });
+        }, InventorySections.Network);
 
         await Part("Änderungsverlauf", async () =>
         {
             if (facts is not null && await FactsAsync(id) is { } current) await DeviceChanges.AddAsync(db, id, DeviceChanges.CompareSystem(facts, current), agentUpdated: false, now, default);
-            var stored = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.PublicIp).FirstOrDefaultAsync();
-            await DeviceChanges.AddressesAsync(db, id, inventory.Network ?? [], DeviceOverview.PublicIpOf(Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString()) ?? stored, now, default);
+            var last = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => new { a.PublicIp, a.NetworkJson }).FirstOrDefaultAsync();
+            await DeviceChanges.AddressesAsync(db, id, inventory.Network ?? (inventory.Sync is null || last?.NetworkJson is not { } cards ? [] : System.Text.Json.JsonSerializer.Deserialize<List<NetworkAdapterDto>>(cards) ?? []),
+                DeviceOverview.PublicIpOf(Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString()) ?? last?.PublicIp, now, default);
         });
 
         if (inventory.Software is { } software) await Part("Software", async () =>
@@ -194,28 +208,34 @@ public sealed class AgentHub(
             var json = SoftwareStore.Serialize(software);
             await SnapshotStore.SaveAsync(db, id, AgentActions.Software, json, DateTimeOffset.UtcNow, agentUpdated: agentUpdated);
             vulnScans.InventoryChanged(id, inventory.OsDescription + inventory.OsVersion, json);
-        });
+        }, AgentActions.Software);
+        // Neues Funktionsupdate bei unveränderter Software: Die Schwachstellen hängen trotzdem daran.
+        else if (facts is not null && (facts.Description != Clip(inventory.OsDescription) || facts.Version != Clip(inventory.OsVersion, 64)))
+            await Part("Schwachstellen", async () =>
+            {
+                if (await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.SoftwareJson).FirstOrDefaultAsync() is { } json) vulnScans.InventoryChanged(id, inventory.OsDescription + inventory.OsVersion, json);
+            });
         if (inventory.Services is { } services) await Part("Dienste", async () =>
         {
             var json = SoftwareStore.Serialize(services);
             var at = DateTimeOffset.UtcNow;
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.ServicesJson, json).SetProperty(a => a.ServicesUtc, at));
-        });
+        }, AgentActions.Services);
 
         if (inventory.Users is { } localUsers) await Part("Benutzer", async () =>
         {
             await SnapshotStore.SaveAsync(db, id, AgentActions.LocalUsers, SoftwareStore.Serialize(localUsers), DateTimeOffset.UtcNow, agentUpdated: agentUpdated);
-        });
+        }, AgentActions.LocalUsers);
 
         if (inventory.Roles is { } roles) await Part("Rollen", async () =>
         {
             var json = SoftwareStore.Serialize(roles);
             var at = DateTimeOffset.UtcNow;
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.RolesJson, json).SetProperty(a => a.RolesUtc, at));
-        });
+        }, AgentActions.Roles);
 
         // Stand der übrigen Reiter (Hyper-V, Terminalserver, Docker, Proxmox, Updates; ab 0.46.0).
-        foreach (var (kind, output) in (inventory.Snapshots ?? new Dictionary<string, string>()).Take(16))
+        foreach (var (kind, output) in (inventory.Snapshots ?? new Dictionary<string, string>()).Take(48))
             await Part(Clip(kind, 32), async () =>
             {
                 if (output is not { Length: <= SnapshotStore.MaxChars } || SnapshotStore.Normalize(kind, output) is not { } snapshot) return;
@@ -224,10 +244,10 @@ public sealed class AgentHub(
                 // Der Zustand unten ist noch nicht überschrieben: Er nennt Schweregrad und Datum der eben installierten Updates.
                 var before = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.HealthJson).FirstOrDefaultAsync();
                 await UpdateEvents.RecordAsync(db, id, inventory.OsPlatform, snapshot, HealthStore.Parse(before)?.OsUpdateList, now, retention.Limit(LogRetention.Updates, now));
-            });
+            }, kind);
 
         if (inventory.BitLocker is { } volumes) await Part("BitLocker", () => bitLocker.SaveAsync(db, id, volumes, now));
-        await Part("BitLocker-Hinweis", () =>
+        if (!partial) await Part("BitLocker-Hinweis", () =>
         {
             var issue = BitLockerIssue.Write(inventory.BitLockerIssue, now);
             return db.Agents.Where(a => a.Id == id && (issue != null || a.BitLockerIssueJson != null)).ExecuteUpdateAsync(s => s.SetProperty(a => a.BitLockerIssueJson, issue));
@@ -239,7 +259,7 @@ public sealed class AgentHub(
             var at = DateTimeOffset.UtcNow;
             await DeviceChanges.ReplaceAsync(db, id, "hardware_json", () => db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.HardwareJson, json).SetProperty(a => a.HardwareUtc, at)),
                 System.Text.Json.JsonSerializer.Deserialize<HardwareDto>(json, System.Text.Json.JsonSerializerOptions.Web)!, DeviceChanges.CompareHardware, agentUpdated, at, default);
-        });
+        }, InventorySections.Hardware);
 
         // Zuletzt, damit der Agent-Status auch zeigt, was hier nicht zu speichern war.
         if (inventory.Health is { } health) await Part("Zustand", async () =>
@@ -273,7 +293,8 @@ public sealed class AgentHub(
         });
 
         // Erst jetzt, damit die Geräteseite beim Warten auf ein neues Inventar alle Teile vorfindet.
-        await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.LastInventoryUtc, now));
+        if (inventory.Sync is { } sums && !partial) await Part("Prüfsummen", () => sync.StoredAsync(db, id, version, sums, stored, now, default));
+        if (!partial) await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.LastInventoryUtc, now));
         tracker.InventoryFinished(id);
 
         // Kommt der Agent nach einem Neustart wegen eines hängenden Updates zurück, soll er es gleich noch einmal versuchen statt erst nach seiner Pause.
@@ -305,7 +326,7 @@ public sealed class AgentHub(
         if (publicIp.Enabled && AgentFeatures.Supports(inventory.AgentVersion, AgentFeatures.PublicIpMinVersion)
             && DeviceOverview.PublicIpOf(Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString()) is null)
             await Clients.Caller.FindPublicIp();
-        if (offer is null) await Part("Skripte eigener Felder", () => fieldScripts.RunAsync(db, id, Context.ConnectionAborted));
+        if (offer is null && !partial) await Part("Skripte eigener Felder", () => fieldScripts.RunAsync(db, id, Context.ConnectionAborted));
     }
 
     public Task ReportFieldScripts(Guid run, IReadOnlyList<FieldScriptResultDto> results) => fieldScripts.ReportAsync(AgentId, run, results, Context.ConnectionAborted);
@@ -344,6 +365,8 @@ public sealed class AgentHub(
         if (started) await audit.WriteAsAsync(null, AuditLog.AgentActor, "chat.start", agent, $"Benutzer am Gerät: {Clip(account, 200)}");
         return result;
     }
+
+    public Task ReportSessions(DeviceSessionsDto sessions) => DeviceSessions.SaveAsync(db, AgentId, sessions, DateTimeOffset.UtcNow, Context.ConnectionAborted);
 
     public async Task ReportNotices(IReadOnlyList<NoticeStateDto> states)
     {
@@ -450,17 +473,20 @@ public sealed class AgentHub(
 
     public Task ReportSpeedTest(SpeedTestDto test) => speedTests.SaveAsync(db, AgentId, test, Context.ConnectionAborted);
 
+    public Task<bool> ReportSnmpWalk(SnmpWalkPart part) => snmpWalks.ReceiveAsync(AgentId, part, Context.ConnectionAborted);
+
     /// <summary>Ergebnis eines Auftrags, der im Hintergrund lief (Installation, Updates): im Activity Feed nachtragen.</summary>
     public async Task ReportJobResult(JobResultDto result)
     {
         if (string.IsNullOrEmpty(result.JobId) || result.JobId.Length > 64) return;
         await audit.CompleteJobAsync(AgentId, result.JobId, result.Ok, Clip(result.Message, 1000));
         await PackageTakeovers.FinishAsync(db, AgentId, result.JobId, result.Ok, Clip(result.Message, 1000));
+        await Queue.ActionQueue.CompleteAsync(db, AgentId, result.JobId, result.Ok, Clip(result.Message, 1000));
     }
 
     private static string? ClipOrNull(string? value, int max)
         => string.IsNullOrWhiteSpace(value) ? null : Clip(value.Trim(), max);
 
-    private static string Clip(string? value, int max = MaxText)
+    internal static string Clip(string? value, int max = MaxText)
         => string.IsNullOrEmpty(value) ? "" : value.Length <= max ? value : value[..max];
 }

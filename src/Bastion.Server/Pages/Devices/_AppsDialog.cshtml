@@ -1,5 +1,5 @@
 @model Bastion.Server.Pages.Devices.DetailsModel
-@* Dialog „Software installieren“: winget, apt/dnf/zypper/pacman, Homebrew (ab 0.22.0) *@
+@* Dialog „Software installieren“: winget, apt/dnf/zypper/pacman, Homebrew (ab 0.22.0), Flatpak und Snap (ab 0.70.4) *@
 <dialog class="modal apps-modal" data-apps-dialog data-base="/devices/@Model.Device.Id" data-can-uninstall="@(Model.CanUninstallSoftware ? "1" : "0")" data-os="@Model.Device.OsPlatform" data-host="@Model.Device.Hostname" aria-labelledby="apps-title">
     <div class="modal-body">
         <div class="modal-head">
@@ -29,9 +29,18 @@
                     <span class="muted fine" data-apps-detail-desc></span>
                 </div>
             </div>
-            <label class="field"><span>Version</span><select class="select" data-apps-version></select></label>
-            <label class="field"><span>Ausführen als</span><select class="select" data-apps-runas></select></label>
-            <p class="muted fine apps-runas-hint" data-apps-runas-hint></p>
+            <div data-apps-usual>
+                <label class="field"><span>Version</span><select class="select" data-apps-version></select></label>
+                <label class="field"><span>Ausführen als</span><select class="select" data-apps-runas></select></label>
+                <p class="muted fine apps-runas-hint" data-apps-runas-hint></p>
+            </div>
+            <div data-apps-flat hidden>
+                <div class="apps-pair">
+                    <label class="field"><span>Installieren für</span><select class="select" data-apps-for></select></label>
+                    <label class="field"><span>Quelle</span><select class="select" data-apps-from></select></label>
+                </div>
+                <p class="muted fine" data-apps-flat-hint></p>
+            </div>
             <div class="apps-args" data-apps-args hidden>
                 <label class="field" hidden="@(!Model.CanShell)"><span>Weitere Parameter (optional)</span><input type="text" class="mono" data-apps-extra-args maxlength="300" autocomplete="off" spellcheck="false" placeholder="z. B. --override &quot;/S /L=1031&quot;" /></label>
                 <p class="muted fine" data-apps-fixed></p>

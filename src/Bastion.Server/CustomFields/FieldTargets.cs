@@ -69,7 +69,7 @@ public sealed class FieldImport(BastionDbContext db, CustomFieldService fields)
         var lines = request.Lines ?? [];
         if (request.Scope is not ("device" or "site" or "customer") || ids.Count == 0) throw new ArgumentException("Bitte mindestens eine Spalte einem Feld zuordnen.");
         if (ids.Distinct().Count() != ids.Count) throw new ArgumentException("Ein Feld ist zwei Spalten zugeordnet.");
-        if (ids.Count > MaxFields || lines.Count > MaxLines) throw new ArgumentException($"Höchstens {MaxLines:N0} Zeilen und {MaxFields} Felder auf einmal.");
+        if (ids.Count > MaxFields || lines.Count > MaxLines) throw new ArgumentException($"Höchstens {Numbers.De(MaxLines)} Zeilen und {MaxFields} Felder auf einmal.");
         // Passwörter kommen nicht per Datei: Sie lägen dort im Klartext.
         var known = await db.CustomFields.AsNoTracking().Where(f => ids.Contains(f.Id) && f.Type != "password").ToDictionaryAsync(f => f.Id, ct);
         if (known.Count != ids.Count) throw new ArgumentException("Eines der Felder gibt es nicht mehr.");

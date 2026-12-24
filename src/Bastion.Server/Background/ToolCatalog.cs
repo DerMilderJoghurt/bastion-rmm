@@ -1,7 +1,9 @@
 using System.Collections.Frozen;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Bastion.Server.Data;
 using Bastion.Shared.Contracts;
+using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Background;
 
@@ -9,7 +11,7 @@ namespace Bastion.Server.Background;
 /// Werkzeuge von Sysinternals und NirSoft für den Hintergrundmodus. Bastion gibt keines davon weiter: Hier stehen nur Name, Adresse und
 /// Prüfsumme, geladen wird direkt vom Hersteller auf das Gerät. Programme, die Kennwörter oder andere Zugangsdaten auslesen, gehören nicht hinein.
 /// </summary>
-public sealed class ToolCatalog(IHttpClientFactory http, TimeProvider time, ILogger<ToolCatalog> logger)
+public sealed class ToolCatalog(IHttpClientFactory http, IServiceScopeFactory scopes, ToolSettings settings, TimeProvider time, ILogger<ToolCatalog> logger)
 {
     public const string HttpClientName = "background-tools", Sysinternals = "sysinternals", NirSoft = "nirsoft";
     private const string ManifestUrl = "https://raw.githubusercontent.com/ScoopInstaller/Nirsoft/master/bucket/";
@@ -24,8 +26,8 @@ public sealed class ToolCatalog(IHttpClientFactory http, TimeProvider time, ILog
     public static readonly IReadOnlyList<Tool> All = Load();
     private static readonly FrozenDictionary<string, Tool> ById = All.ToFrozenDictionary(t => t.Id, StringComparer.Ordinal);
 
-    /// <summary>Prüfsummen neuerer Fassungen je Werkzeug, mit dem Zeitpunkt der Abfrage.</summary>
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTimeOffset Until, string[] Hashes)> _current = new(StringComparer.Ordinal);
+    /// <summary>Prüfsummen der neuesten Fassung je Werkzeug, mit dem Zeitpunkt der Abfrage. null = das Verzeichnis war noch nie erreichbar.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTimeOffset Until, string[]? Hashes)> _current = new(StringComparer.Ordinal);
 
     private static IReadOnlyList<Tool> Load()
     {
@@ -53,16 +55,24 @@ public sealed class ToolCatalog(IHttpClientFactory http, TimeProvider time, ILog
         var exe = small ? tool.Exe32 ?? tool.Exe : architecture == "arm64" ? tool.ExeArm ?? tool.Exe : tool.Exe;
         var hashes = new List<string> { tool.Sha };
         if (tool.Sha32 is { } sha32) hashes.Add(sha32);
-        if (!microsoft) hashes.AddRange(await CurrentAsync(tool.Id, ct));
+        string[]? current = null;
+        if (!microsoft)
+        {
+            // Agents vor 0.78.0 kennen nur die Gesamtmenge. Die neueren erfahren zusätzlich, welche davon die neueste Fassung ist.
+            current = await CurrentAsync(tool.Id, ct);
+            hashes.AddRange(current ?? []);
+            hashes.AddRange(await SeenAsync(tool.Id, hashes, ct));
+        }
         return new BackgroundLaunch("tool", tool.Name, exe, arguments, tool.Console, tool.Id, small ? tool.Url32 ?? tool.Url : tool.Url,
-            hashes.Distinct(StringComparer.OrdinalIgnoreCase).ToList(), microsoft, microsoft ? null : BackgroundProtocol.NirSoftReferer);
+            hashes.Distinct(StringComparer.OrdinalIgnoreCase).ToList(), microsoft, microsoft ? null : BackgroundProtocol.NirSoftReferer,
+            Current: current is { Length: > 0 } ? current : null, RenewDays: settings.Days);
     }
 
     /// <summary>
     /// NirSoft signiert seine Programme nicht. Erscheint eine neue Version, steht ihre Prüfsumme im öffentlichen Verzeichnis des Paketverwalters
     /// Scoop. Geladen wird trotzdem nur von nirsoft.net. Ohne Antwort gilt die mitgelieferte Prüfsumme.
     /// </summary>
-    private async Task<string[]> CurrentAsync(string id, CancellationToken ct)
+    private async Task<string[]?> CurrentAsync(string id, CancellationToken ct)
     {
         var now = time.GetUtcNow();
         if (_current.TryGetValue(id, out var known) && known.Until > now) return known.Hashes;
@@ -76,9 +86,20 @@ public sealed class ToolCatalog(IHttpClientFactory http, TimeProvider time, ILog
         catch (Exception ex) when (ex is HttpRequestException or JsonException || ex is OperationCanceledException && !ct.IsCancellationRequested)
         {
             logger.LogInformation("Prüfsumme für {Tool} nicht abgerufen: {Message}", id, ex.Message);
-            _current[id] = (now + Retry, known.Hashes ?? []);
-            return known.Hashes ?? [];
+            _current[id] = (now + Retry, known.Hashes);
+            return known.Hashes;
         }
+    }
+
+    /// <summary>Merkt sich die Prüfsummen und nennt alle, die Bastion zu diesem Werkzeug je gelesen hat. Sonst verlöre ein Gerät seine ältere Fassung, sobald eine neuere erscheint.</summary>
+    private async Task<IReadOnlyList<string>> SeenAsync(string id, IReadOnlyCollection<string> now, CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
+        var known = await db.ToolHashes.AsNoTracking().Where(h => h.ToolId == id).Select(h => h.Hash).ToListAsync(ct);
+        foreach (var hash in now.Select(h => h.ToLowerInvariant()).Except(known).ToList())
+            await db.Database.ExecuteSqlAsync($"insert into tool_hashes (tool_id, hash, seen_utc) values ({id}, {hash}, {time.GetUtcNow()}) on conflict do nothing", ct);
+        return known;
     }
 
     /// <summary>Alle SHA-256 aus den Feldern „hash“ eines Verzeichniseintrags.</summary>

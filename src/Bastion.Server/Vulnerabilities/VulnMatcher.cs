@@ -55,9 +55,10 @@ public static partial class VulnMatcher
             // Pakete aus fremden Quellen (Chrome, Edge, Docker) kennt die Distribution nicht. Nur fest hinterlegte Namen, sonst träfe es auch deren eigene Pakete.
             if (package && !Foreign.Contains(s.Name)) continue;
             var version = package ? Upstream(s.Version) : Newest(s.Version, s.FileVersion, s.Name);
-            if (KnownPrograms.Find(s.Name, version, s.Publisher) is not { } known) continue;
+            if (KnownPrograms.Find(s.Source == "snap" ? s.Detail ?? s.Name : s.Name, version, s.Source is "flatpak" or "snap" ? null : s.Publisher) is not { } known) continue;
             if (KnownPrograms.IsUpdater(null, known)) continue;
-            var brew = s.Source is "brew" or "cask";
+            // Bei Flatpak und Snap packt oft jemand anderes als der Hersteller, wie bei Homebrew.
+            var brew = s.Source is "brew" or "cask" or "flatpak" or "snap";
             targets.Add(new Target(s.Id + (s.User is null ? "" : "|" + s.User), s.Name, KnownPrograms.Group(s.Name), known.Version, s.Publisher, "installed", s.File ?? s.Location, null, known.Version, "", null,
                 known.Candidates, known.Certain && !brew, platform));
             if (!package) places.Add((known.Candidates, known.Version, Folder(s.Location) ?? Folder(s.File?[..Math.Max(0, s.File.LastIndexOfAny(['\\', '/']))])));

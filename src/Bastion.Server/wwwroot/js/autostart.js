@@ -42,10 +42,19 @@
         } catch { r = { ok: false, message: 'Bastion ist gerade nicht erreichbar.' }; }
         working = false;
         await load(!r.ok && !stand.offline);
-        if (!quiet || r.ok) window.bastionToast(r.message, r.ok ? 'ok' : 'error', r.ok ? 5000 : 12000);
+        if (quiet !== null && (!quiet || r.ok)) window.bastionToast(r.message, r.ok ? 'ok' : 'error', r.ok ? 5000 : 12000);
         return r;
     }
-    const ready = () => !stand.offline && !working, usable = () => canAct && ready();
+    const ready = () => !working, usable = () => canAct && ready();
+
+    // Der Kopf wird bei jedem Zeichnen neu gebaut, die Auswahlspalte bleibt dieselbe.
+    const selHead = canEdit ? $('head').querySelector('.sel') : null;
+    const bulk = selHead && window.bastionBulk($('head').closest('table'), {
+        one: view === 'task' ? 'Aufgabe' : 'Eintrag', many: view === 'task' ? 'Aufgaben' : 'Einträge',
+        text: list => [view === 'task' ? 'Die Aufgaben werden am Gerät entfernt und laufen nicht mehr.' : 'Die Einträge werden am Gerät entfernt und starten nicht mehr mit. Die Programme selbst bleiben installiert.',
+            list.some(i => i.system) && 'Darunter sind Einträge des Betriebssystems. Ohne sie können Updates, Wartung oder andere Funktionen ausfallen.'].filter(Boolean).join('\n\n'),
+        remove: i => change({ op: 'delete', entry: i.id }, 'Wird gelöscht …', null),
+    });
 
     async function toggle(i, on) {
         // Was zum Betriebssystem gehört, fehlt ihm unter Umständen: Updates, Sicherungen, Aufräumen.
@@ -82,6 +91,7 @@
         if (i.system) name.append(' ', el('span', 'badge', 'System'));
         const sub = i.command || i.description;
         if (sub) { const s = el('span', 'sw-path muted fine mono', sub); s.title = [i.command, i.description].filter(Boolean).join('\n\n'); name.append(s); }
+        if (bulk) tr.append(i.canDelete && !working ? bulk.cell(i.id, i.name, i) : bulk.cell());
         tr.append(first, name);
         if (view === 'start') {
             const where = el('td', 'as-where muted fine', i.location || '–');
@@ -103,7 +113,7 @@
             act.append(b);
         };
         if (canAct && i.canRun) button('Starten', 'M8 5v14l11-7z', () => run(i), '', !!i.running);
-        if (dialog && i.canEdit) button('Bearbeiten', 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', () => edit(i));
+        if (dialog && i.canEdit) button('Bearbeiten', 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', () => edit(i), '', stand.offline);
         if (canEdit && i.canDelete) button('Löschen', 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', () => remove(i), 'danger');
         tr.append(act);
         return tr;
@@ -204,7 +214,7 @@
             && (!q || [i.name, i.command, i.userText, i.location, i.description, i.schedule].some(v => v?.toLowerCase().includes(q))));
         const columns = Columns[view];
         if (!columns.some(c => c[0] === sort.key)) sort = { key: 'name', dir: 1 };
-        $('head').replaceChildren(...columns.map(([key, label]) => {
+        $('head').replaceChildren(...(selHead ? [selHead] : []), ...columns.map(([key, label]) => {
             const th = el('th', '', label);
             th.dataset.sort = key;
             if (key === sort.key) th.dataset.dir = sort.dir > 0 ? 'asc' : 'desc';
@@ -220,7 +230,7 @@
         const total = mine.length - ($('system').checked ? 0 : system);
         $('title').textContent = `${view === 'task' ? 'Geplante Aufgaben' : 'Autostart'} (${list.length === total ? total : `${list.length} von ${total}`})`;
         const empty = el('tr'), cell = el('td', 'muted', total ? 'Nichts passt zum Filter.' : system ? 'Nur Einträge des Systems vorhanden.' : 'Keine Einträge.');
-        cell.colSpan = columns.length + 1; empty.append(cell);
+        cell.colSpan = columns.length + (bulk ? 2 : 1); empty.append(cell);
         $('rows').replaceChildren(...(list.length ? list.map(row) : [empty]));
     }
 

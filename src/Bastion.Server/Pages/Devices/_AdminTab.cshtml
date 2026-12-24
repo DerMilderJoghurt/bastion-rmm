@@ -14,7 +14,7 @@
     var eye = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z\" /><circle cx=\"12\" cy=\"12\" r=\"3\" /></svg>";
     var dice = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"" + refresh + "\" /></svg>";
 }
-<div class="live-tab" data-admin="@(users && !Model.ShowUserList ? "none" : Model.Tab)" data-base="/devices/@d.Id" data-os="@d.OsPlatform"
+<div class="live-tab" data-admin="@(users && !Model.ShowUserList ? "none" : Model.Tab)" data-base="/devices/@d.Id" data-os="@d.OsPlatform" data-computer="@(d.SystemHostname ?? d.Hostname)"
      data-can-password="@(Model.CanUserPassword ? "1" : "0")" data-can-manage="@(Model.CanManageUsers ? "1" : "0")" data-can-install="@(Model.CanInstallUpdates ? "1" : "0")" data-can-software="@(Model.CanInstallSoftware ? "1" : "0")" data-can-restart="@(Model.CanControlServices ? "1" : "0")" data-online="@(Model.Online ? "1" : "0")">
     @Html.AntiForgeryToken()
     @if (users && Model.CanLocalGroups)
@@ -32,6 +32,10 @@
     @if (users)
     {
     @:<div data-ug-view="users" @(groups ? "hidden" : "")>
+        <section class="card block sess-panel" data-sess-panel hidden>
+            <h2 data-sess-count>Angemeldet</h2>
+            <ul data-sess-list></ul>
+        </section>
     }
     @if (users && Model.CanAdminAccount)
     {
@@ -70,7 +74,7 @@
             <div class="table-scroll live-scroll">
                 <table class="devices live-table" data-cols="local-users">
                     <thead><tr data-users-head>
-                        <th data-sort="name">Benutzername</th><th data-sort="fullName">Anzeigename</th><th data-sort="container" data-ad-only hidden>OU</th>
+                        <th class="sel"></th><th data-sort="name">Benutzername</th><th data-sort="fullName">Anzeigename</th><th data-sort="container" data-ad-only hidden>OU</th>
                         <th data-sort="enabled">Status</th><th data-sort="admin">Admin</th><th data-sort="passwordChanged">Kennwort geändert</th><th data-sort="lastLogon">Letzte Anmeldung</th><th></th>
                     </tr></thead>
                     <tbody data-live-rows></tbody>

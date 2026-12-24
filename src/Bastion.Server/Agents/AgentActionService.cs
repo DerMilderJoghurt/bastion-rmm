@@ -15,6 +15,7 @@ public sealed class AgentActionService(
     IHostApplicationLifetime lifetime,
     ILogger<AgentActionService> logger)
 {
+    public const string Offline = "Das Gerät ist offline.";
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(45);
 
     /// <param name="ct">Bricht nur ab, was noch nicht zum Gerät unterwegs ist.</param>
@@ -23,7 +24,7 @@ public sealed class AgentActionService(
         ct.ThrowIfCancellationRequested();
         var connection = tracker.ConnectionIdOf(agentId);
         if (connection is null)
-            return new AgentActionResult(false, "Das Gerät ist offline.");
+            return new AgentActionResult(false, Offline);
         if (AgentFeatures.MinVersionFor(kind, args) is { } min && await VersionAsync(agentId, ct) is { } installed && !AgentFeatures.Supports(installed, min))
             return new AgentActionResult(false, $"Dafür braucht das Gerät mindestens Agent {min}, installiert ist {installed}. "
                                                 + (options.Value.AgentAutoUpdate ? "Das Update kommt von selbst." : "Bitte den Agent aktualisieren."));

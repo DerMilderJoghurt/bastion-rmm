@@ -7,7 +7,7 @@
     var s = Model.Section;
     ViewData["Title"] = s.Title;
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
-    var search = s.Key switch { "software" => "Programm suchen …", "services" => "Dienst suchen …", "roles" => "Rolle oder Feature suchen …", "hardware" => "Hostname oder Seriennummer …", "network" => "Hostname, IP oder MAC …", "rustdesk" => "Hostname oder RustDesk-ID …", _ => "Hostname suchen …" };
+    var search = s.Key switch { "software" => "Programm suchen …", "services" => "Dienst suchen …", "roles" => "Rolle oder Feature suchen …", "hardware" => "Hostname oder Seriennummer …", "network" => "Hostname, IP oder MAC …", "rustdesk" => "Hostname oder RustDesk-ID …", "certificates" => "Hostname, Name oder Aussteller …", "shares" => "Hostname, Freigabe oder Ordner …", "printers" => "Hostname, Drucker oder Treiber …", _ => "Hostname suchen …" };
 }
 <div class="page-head">
     <div><h1>@s.Title</h1><p class="summary">@s.Text</p></div>

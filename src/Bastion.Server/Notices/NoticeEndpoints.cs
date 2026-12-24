@@ -12,7 +12,7 @@ namespace Bastion.Server.Notices;
 /// <summary>Schnittstelle für den Dialog „Nachricht an Benutzer“ (ab 0.70.1).</summary>
 public static class NoticeEndpoints
 {
-    public sealed record SendRequest(string? Title, string? Text, int Timeout, bool Reply, IReadOnlyList<string>? Accounts, Guid? Site, string? Target, IReadOnlyList<Guid>? Devices = null);
+    public sealed record SendRequest(string? Title, string? Text, int Timeout, bool Reply, IReadOnlyList<string>? Accounts, Guid? Site, string? Target, IReadOnlyList<Guid>? Devices = null, bool Later = false);
 
     private const int Recent = 20;
 
@@ -70,11 +70,17 @@ public static class NoticeEndpoints
         {
             if (await Devices(db, await users.GetAsync(ct)).FirstOrDefaultAsync(a => a.Id == id, ct) is not { } agent) return Results.NotFound();
             if (Problem(request) is { } problem) return No(problem);
-            if (!tracker.IsConnected(id)) return No("Das Gerät ist offline.");
+            if (!tracker.IsConnected(id))
+            {
+                // Wer sich dort anmeldet, steht noch nicht fest. Sie geht deshalb an alle.
+                var waits = await notices.SendAsync(db, [agent], null, users.UserId!.Value, Author(http, users), Title(request), Text(request), request.Timeout, request.Reply && await notices.ReplyProblemAsync(db, agent, ct) is null, [], true, ct);
+                await audit.WriteAsync("device.message", agent, $"Vorgemerkt, bis das Gerät online ist: {Short(waits.Text)}", ct);
+                return Results.Json(new { ok = true, message = "Das Gerät ist offline. Die Nachricht erscheint, sobald es sich meldet.", id = waits.Id });
+            }
             var accounts = (request.Accounts ?? []).Select(a => a.Trim()).Where(a => a.Length is > 0 and <= ChatLimits.Account).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (request.Accounts is { Count: > 0 } && accounts.Count == 0) return No("Es ist niemand ausgewählt.");
             var reply = request.Reply && await notices.ReplyProblemAsync(db, agent, ct) is null;
-            var notice = await notices.SendAsync(db, [agent], null, users.UserId!.Value, Author(http, users), Title(request), Text(request), request.Timeout, reply, accounts, ct);
+            var notice = await notices.SendAsync(db, [agent], null, users.UserId!.Value, Author(http, users), Title(request), Text(request), request.Timeout, reply, accounts, false, ct);
             await notices.DeliverAsync(notice, [id], accounts, users.UserName);
             var rows = await db.NoticeRecipients.AsNoTracking().Where(r => r.NoticeId == notice.Id).ToListAsync(CancellationToken.None);
             var failed = rows.All(r => r.State == NoticeStates.Failed) ? rows[0].Info : null;
@@ -91,11 +97,11 @@ public static class NoticeEndpoints
             var agents = (await Devices(db, access).Where(a => a.Site != null && a.Site.CustomerId == id && a.RemovalRequestedUtc == null && (request.Site == null || a.SiteId == request.Site)).ToListAsync(ct))
                 .Where(a => request.Target is not ("Workstation" or "Server") || a.EffectiveDeviceType == request.Target).ToList();
             var online = agents.Where(a => tracker.IsConnected(a.Id)).Select(a => a.Id).ToList();
-            if (online.Count == 0) return No("Keines der gewählten Geräte ist online, es wurde nichts gesendet.");
-            var notice = await notices.SendAsync(db, agents, id, users.UserId!.Value, Author(http, users), Title(request), Text(request), request.Timeout, request.Reply, [], ct);
+            if (agents.Count == 0 || online.Count == 0 && !request.Later) return No("Keines der gewählten Geräte ist online, es wurde nichts gesendet.");
+            var notice = await notices.SendAsync(db, agents, id, users.UserId!.Value, Author(http, users), Title(request), Text(request), request.Timeout, request.Reply, [], request.Later, ct);
             var user = users.UserName;
             _ = Task.Run(() => notices.DeliverAsync(notice, online, [], user), CancellationToken.None); // wie weit es ist, zeigt die Übersicht
-            await audit.WriteAsync("customer.message", customer, $"an {online.Count} von {agents.Count} Geräten: {Short(notice.Text)}", ct);
+            await audit.WriteAsync("customer.message", customer, $"an {online.Count} von {agents.Count} Geräten{(request.Later && online.Count < agents.Count ? ", die übrigen bekommen sie, sobald sie online sind" : "")}: {Short(notice.Text)}", ct);
             return Results.Json(new { ok = true, message = "", id = notice.Id });
         });
         // Markierte Geräte aus der Geräteliste (ab 0.70.2). Die Kennung in der Adresse ist dort leer.
@@ -113,11 +119,11 @@ public static class NoticeEndpoints
             if (ids.Count == 0) return No("Keine Geräte markiert.");
             var agents = await Devices(db, await users.GetAsync(ct)).Where(a => ids.Contains(a.Id) && a.RemovalRequestedUtc == null).ToListAsync(ct);
             var online = agents.Where(a => tracker.IsConnected(a.Id)).Select(a => a.Id).ToHashSet();
-            if (online.Count == 0) return No(agents.Count == 0 ? "An keines der markierten Geräte kannst du eine Nachricht senden." : "Keines der markierten Geräte ist online, es wurde nichts gesendet.");
-            var notice = await notices.SendAsync(db, agents, null, users.UserId!.Value, Author(http, users), Title(request), Text(request), request.Timeout, request.Reply, [], ct);
+            if (agents.Count == 0 || online.Count == 0 && !request.Later) return No(agents.Count == 0 ? "An keines der markierten Geräte kannst du eine Nachricht senden." : "Keines der markierten Geräte ist online, es wurde nichts gesendet.");
+            var notice = await notices.SendAsync(db, agents, null, users.UserId!.Value, Author(http, users), Title(request), Text(request), request.Timeout, request.Reply, [], request.Later, ct);
             var user = users.UserName;
             _ = Task.Run(() => notices.DeliverAsync(notice, online.ToList(), [], user), CancellationToken.None); // wie weit es ist, zeigt die Übersicht
-            foreach (var a in agents.Where(a => online.Contains(a.Id))) await audit.WriteAsync("device.message", a, Short(notice.Text), ct);
+            foreach (var a in agents.Where(a => request.Later || online.Contains(a.Id))) await audit.WriteAsync("device.message", a, (online.Contains(a.Id) ? "" : "Vorgemerkt, bis das Gerät online ist: ") + Short(notice.Text), ct);
             var skipped = ids.Count - agents.Count;
             return Results.Json(new { ok = true, message = skipped == 0 ? "" : $"{skipped} {(skipped == 1 ? "Gerät" : "Geräte")} übersprungen: ohne Agent oder ohne Recht.", id = notice.Id });
         });

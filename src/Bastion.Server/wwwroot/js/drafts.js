@@ -1,6 +1,6 @@
 // Ungespeicherte Änderungen (ab 0.65.0): Entwurf in diesem Browser und Rückfrage im Bastion-Design statt der Meldung des Browsers.
 // bastionDraft({ key, base, isDirty, read, apply }) → { changed(), saved(), offer() }. Formulare: data-draft="schlüssel".
-// Kennwörter, versteckte Felder und alles mit data-no-draft kommen nie in den Entwurf.
+// Kennwörter, Schlüssel, versteckte Felder und alles mit data-no-draft kommen nie in den Entwurf.
 (() => {
     'use strict';
     const Days = 30, prefix = 'bastion-draft:', mine = `${prefix}${document.body.dataset.user || ''}:`;
@@ -82,7 +82,7 @@
     });
 
     // ---- Formulare ----
-    const skip = f => !f.name || f.disabled || ['hidden', 'password', 'file', 'submit', 'button'].includes(f.type) || f.closest('[data-no-draft]') || /one-time-code|password/.test(f.autocomplete || '');
+    const skip = f => !f.name || f.disabled || ['hidden', 'password', 'file', 'submit', 'button'].includes(f.type) || f.closest('[data-no-draft], .secret-field') || /one-time-code|password/.test(f.autocomplete || '');
     document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('form[data-draft]').forEach(form => {
         const fields = () => [...form.elements].filter(f => !skip(f));
         const read = () => {
@@ -106,6 +106,8 @@
                     f.dispatchEvent(new Event('input', { bubbles: true }));
                     f.dispatchEvent(new Event('change', { bubbles: true }));
                 }
+                // Steht das Formular erst nach einem Klick da, etwa bei den Notizen, zeigt die Seite es jetzt.
+                form.dispatchEvent(new CustomEvent('bastion:restored', { bubbles: true }));
             },
         });
         // Lehnt der Server die Angaben ab, zeigt er sie als Fehler an und der Entwurf wird wieder angeboten.
@@ -119,6 +121,7 @@
         draft.offer();
         form.addEventListener('input', () => draft.changed());
         form.addEventListener('change', () => draft.changed());
+        form.addEventListener('reset', () => setTimeout(() => draft.changed()));
         form.addEventListener('submit', e => {
             if (e.defaultPrevented) return;
             flush(); sent = true;

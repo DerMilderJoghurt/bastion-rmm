@@ -22,7 +22,7 @@ public sealed class BackgroundModel(
     RemoteSessionStore sessions,
     AgentConnectionTracker tracker,
     IHubContext<AgentHub, IAgentHubClient> hub,
-    ToolCatalog tools,
+    ToolCatalog catalog,
     AuditLog audit,
     TimeProvider time) : DeviceToolPage(db, userAccess, actions)
 {
@@ -41,6 +41,9 @@ public sealed class BackgroundModel(
     public bool LicenseAccepted { get; private set; }
     public bool CanRemote { get; private set; }
     public bool CanLog { get; private set; }
+
+    /// <summary>Kann der Agent geladene Tools auf Knopfdruck erneuern?</summary>
+    public bool CanRefresh => AgentFeatures.Supports(Device.AgentVersion, AgentFeatures.ToolRefreshMinVersion);
 
     public static bool Available(AgentEntity agent) => agent.OsPlatform == "windows" && AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.BackgroundMinVersion);
 
@@ -107,7 +110,7 @@ public sealed class BackgroundModel(
             case "tool" when ToolCatalog.Find(target) is { } tool:
                 if (tool.Vendor == ToolCatalog.Sysinternals && !await Db.Users.AnyAsync(u => u.Id == Access.UserId && u.SysinternalsAcceptedUtc != null, ct))
                     return Answer(false, "Vor dem ersten Start musst du der Lizenz von Microsoft zustimmen.", "license");
-                launch = await tools.LaunchAsync(tool, Device.Architecture, arguments, ct);
+                launch = await catalog.LaunchAsync(tool, Device.Architecture, arguments, ct);
                 details = $"{tool.Name} ({(tool.Vendor == ToolCatalog.Sysinternals ? "Sysinternals" : "NirSoft")})" + (arguments is null ? "" : $" {arguments}");
                 break;
             case "command":
@@ -122,6 +125,24 @@ public sealed class BackgroundModel(
         var result = await Actions.RunAsync(id, AgentActions.BackgroundRun,
             new Dictionary<string, string> { ["session"] = session.ToString(), ["launch"] = JsonSerializer.Serialize(launch, JsonSerializerOptions.Web) }, User.Identity?.Name ?? "", ct);
         await audit.WriteAsync("background.run", Device, details, CancellationToken.None, result.Ok ? null : result.Message);
+        return Answer(result.Ok, result.Message);
+    }
+
+    /// <summary>„Tools aktualisieren“ (ab 0.70.4): die auf dem Gerät geladenen Werkzeuge eines Herstellers. Den Stand meldet das Gerät über die Sitzung, das Ergebnis trägt es im Activity Feed nach.</summary>
+    public async Task<IActionResult> OnPostRefreshAsync(Guid id, Guid session, string? vendor, string? tools, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.RemoteBackground, ct) is { } denied) return denied;
+        if (Own(id, session) is null) return Answer(false, "Die Sitzung ist beendet. Bitte neu verbinden.");
+        var wanted = (tools ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Distinct().Select(ToolCatalog.Find).OfType<ToolCatalog.Tool>().Where(t => t.Vendor == vendor).ToList();
+        if (wanted.Count == 0) return Answer(false, "Auf dem Gerät ist noch keines dieser Tools geladen.");
+        if (vendor == ToolCatalog.Sysinternals && !await Db.Users.AnyAsync(u => u.Id == Access.UserId && u.SysinternalsAcceptedUtc != null, ct))
+            return Answer(false, "Vorher musst du der Lizenz von Microsoft zustimmen.", "license");
+        var launches = new BackgroundLaunch[wanted.Count];
+        await Parallel.ForEachAsync(Enumerable.Range(0, wanted.Count), new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct },
+            async (i, stop) => launches[i] = await catalog.LaunchAsync(wanted[i], Device.Architecture, null, stop));
+        var result = await Actions.RunAsync(id, AgentActions.BackgroundRefresh,
+            new Dictionary<string, string> { ["session"] = session.ToString(), ["tools"] = JsonSerializer.Serialize(launches, JsonSerializerOptions.Web) }, User.Identity?.Name ?? "", ct);
+        await audit.WriteAsync("background.tools", Device, vendor == ToolCatalog.Sysinternals ? "Sysinternals" : "NirSoft", CancellationToken.None, result.Failure(), result.JobId());
         return Answer(result.Ok, result.Message);
     }
 

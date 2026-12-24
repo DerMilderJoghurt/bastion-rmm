@@ -60,7 +60,7 @@
         head.append(title, run);
         main.append(head);
 
-        const installable = devs.filter(d => d.online && d.canInstall);
+        const installable = devs.filter(d => d.canInstall);
         const wrap = el('div', 'table-scroll');
         const table = el('table', 'devices live-table');
         table.dataset.filterKey = 'f'; table.dataset.cols = 'software-devices';
@@ -74,9 +74,9 @@
         for (const d of devs) {
             const tr = el('tr'); tr.dataset.href = '/devices/' + d.id + '?tab=software';
             const td0 = el('td', 'sel');
-            const cb = el('input'); cb.type = 'checkbox'; cb.disabled = !(d.online && d.canInstall); cb.checked = checked.has(d.id);
+            const cb = el('input'); cb.type = 'checkbox'; cb.disabled = !d.canInstall; cb.checked = checked.has(d.id);
             cb.setAttribute('aria-label', d.name + ' auswählen');
-            if (!d.online) cb.title = 'Gerät ist offline'; else if (!d.canInstall) cb.title = 'Keine Berechtigung zum Installieren';
+            if (!d.canInstall) cb.title = 'Keine Berechtigung zum Installieren'; else if (!d.online) cb.title = 'Gerät ist offline, das Update wird vorgemerkt';
             cb.addEventListener('change', () => { cb.checked ? checked.add(d.id) : checked.delete(d.id); sync(); });
             td0.append(cb); boxes.push([cb, d]);
             const host = el('td', 'host'); const a = el('a', null, d.name); a.href = '/devices/' + d.id; host.append(a);
@@ -86,7 +86,7 @@
             tbody.append(tr);
         }
         table.append(tbody); wrap.append(table); main.append(wrap);
-        if (!installable.length) main.append(el('p', 'muted fine swu-note', 'Aktualisieren geht nur auf Geräten, die online sind und für die du „Software installieren“ darfst.'));
+        if (!installable.length) main.append(el('p', 'muted fine swu-note', 'Aktualisieren geht nur auf Geräten, für die du „Software installieren“ darfst.'));
 
         // Was der Filter in den Spaltenköpfen ausblendet, zählt nicht mit.
         const shown = () => boxes.filter(([cb]) => !cb.disabled && !cb.closest('tr').classList.contains('cf-out'));
@@ -116,6 +116,7 @@
                 if (!r.ok) throw new Error(r.status === 403 ? 'Keine Berechtigung.' : `Fehler ${r.status}`);
                 const res = await r.json();
                 if (res.denied) window.bastionToast(`${res.denied} ${res.denied === 1 ? 'Gerät' : 'Geräte'} übersprungen (keine Berechtigung).`, 'warn');
+                if (res.waiting) window.bastionToast(`${res.waiting} ${res.waiting === 1 ? 'Gerät ist' : 'Geräte sind'} offline, das Update ist dort vorgemerkt.`, 'info', 7000);
                 checked.clear();
                 if (res.runs.length) {
                     const versions = [...new Set(devs.filter(d => res.runs.some(x => x.id === d.id)).map(d => d.available))];

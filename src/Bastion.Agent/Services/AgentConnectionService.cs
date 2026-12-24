@@ -32,6 +32,7 @@ public sealed class AgentConnectionService(
     Bastion.Agent.Actions.UpdateManager updates,
     Bastion.Agent.Discovery.NetworkScanner scanner,
     Bastion.Agent.Network.SpeedTest speedTest,
+    Bastion.Agent.Discovery.SnmpWalks walks,
     Bastion.Agent.Actions.LogBuffer log,
     Bastion.Agent.Channels.OwnComputer ownComputer,
     PublicIpLookup publicIp,
@@ -40,6 +41,7 @@ public sealed class AgentConnectionService(
     Bastion.Agent.RustDesk.RustDeskManager rustDesk,
     Bastion.Agent.Actions.AdminAccountKeeper adminAccount,
     Bastion.Agent.Actions.FieldScriptRunner fieldScripts,
+    SessionWatch sessions,
     IHostApplicationLifetime lifetime,
     ILogger<AgentConnectionService> logger) : BackgroundService
 {
@@ -108,7 +110,7 @@ public sealed class AgentConnectionService(
         var response = await registration.RegisterAsync(serverUrl, new RegisterRequest(
             opts.EnrollmentToken,
             Environment.MachineName,
-            inventory.Collect().OsPlatform,
+            inventory.Quick().OsPlatform,
             InventoryCollector.AgentVersion,
             AgentProtocol.Version), ct);
 
@@ -156,13 +158,14 @@ public sealed class AgentConnectionService(
         connection.On(nameof(IAgentHubClient.RequestInventory), async () =>
         {
             Received("Inventar anfordern");
-            await ReportInventoryAsync(connection, "auf Anforderung", ct);
+            await ReportInventoryAsync(connection, InventoryReasons.Request, ct);
         });
         connection.On<ServerInfoDto>(nameof(IAgentHubClient.ServerInfo), info =>
         {
             Received("Angaben zum Server");
             updater.PinServerKey(info);
             extensions.Apply(info.Extensions, ct);
+            _compare = info.InventorySync;
             var minutes = IntervalOf(info);
             if (Interlocked.Exchange(ref _inventoryMinutes, minutes) != minutes) logger.LogInformation("Inventar ab jetzt alle {Minutes} Minuten", minutes);
         });
@@ -179,6 +182,7 @@ public sealed class AgentConnectionService(
         connection.On<Guid, IReadOnlyList<FieldScriptDto>>(nameof(IAgentHubClient.RunFieldScripts), (run, scripts) => { Received($"Skripte für eigene Felder ({scripts.Count})"); fieldScripts.Start(run, scripts, ct); });
         fieldScripts.Finished = (run, results) => connection.InvokeAsync(nameof(IAgentHubServer.ReportFieldScripts), run, results, ct);
         speedTest.Finished = test => connection.InvokeAsync(nameof(IAgentHubServer.ReportSpeedTest), test, ct);
+        walks.Report = part => connection.InvokeAsync<bool>(nameof(IAgentHubServer.ReportSnmpWalk), part, ct);
         scanner.Finished = scan => connection.InvokeAsync(nameof(IAgentHubServer.ReportNetworkScan), scan, ct);
         connection.On<RustDeskConfigDto>(nameof(IAgentHubClient.ConfigureRustDesk), config => { Received("Einstellungen für RustDesk"); rustDesk.Configure(config, status => connection.InvokeAsync(nameof(IAgentHubServer.ReportRustDesk), status, ct), ct); });
         connection.On(nameof(IAgentHubClient.FindPublicIp), () =>
@@ -212,11 +216,13 @@ public sealed class AgentConnectionService(
         connected();
         ownComputer.Server = connection;
         adminAccount.Connected(access => connection.InvokeAsync(nameof(IAgentHubServer.ReportAdminAccess), access, ct));
-        ui.ReportInventory = () => ReportInventoryAsync(connection, "aus dem Agent-Fenster", ct);
+        ui.ReportInventory = () => ReportInventoryAsync(connection, InventoryReasons.Request, ct);
         log.Resolve(nameof(AgentConnectionService)); // steht die Verbindung, sind frühere Verbindungsfehler erledigt
         var revision = updates.Revision;
         updater.Server = connection;
-        await ReportInventoryAsync(connection, "nach dem Verbinden", ct);
+        // Ohne auf Antwort zu warten: Ein Server vor 0.70.4 kennt die Meldung nicht und übergeht sie.
+        await sessions.ConnectedAsync(now => connection.SendAsync(nameof(IAgentHubServer.ReportSessions), now, ct));
+        var fullAt = await ReportConnectedAsync(connection, ct);
         await updater.ConnectedAsync(ct); // ab hier gilt eine frisch installierte Version als übernommen
 
         try
@@ -246,9 +252,11 @@ public sealed class AgentConnectionService(
 
                 // Fertiger Update-Suchlauf: Ergebnis gleich melden, sonst fehlt es im Cockpit bis zum nächsten Inventar.
                 var current = updates.Revision;
-                if (current != revision || DateTime.UtcNow - lastInventory >= TimeSpan.FromMinutes(Volatile.Read(ref _inventoryMinutes)))
+                var late = fullAt is { } at && DateTime.UtcNow >= at;
+                if (late || current != revision || DateTime.UtcNow - lastInventory >= TimeSpan.FromMinutes(Volatile.Read(ref _inventoryMinutes)))
                 {
-                    var why = current != revision ? "nach der Suche nach Updates" : "nach Zeitplan";
+                    var why = late ? _started ? InventoryReasons.Connect : InventoryReasons.Start : current != revision ? InventoryReasons.Updates : InventoryReasons.Schedule;
+                    (fullAt, _started) = (null, true);
                     revision = current;
                     await ReportInventoryAsync(connection, why, ct);
                     lastInventory = DateTime.UtcNow;
@@ -284,6 +292,27 @@ public sealed class AgentConnectionService(
         return new AgentActionResult(true, "Der Agent verbindet sich neu.");
     }
 
+    private volatile bool _compare;
+    /// <summary>Seit dem Start des Agents gab es schon ein vollständiges Inventar.</summary>
+    private bool _started;
+    /// <summary>Kommt die Verbindung oft weg, nicht jedes Mal alles neu sammeln.</summary>
+    private static readonly TimeSpan ReconnectPause = TimeSpan.FromMinutes(15);
+
+    /// <summary>
+    /// Nach dem Verbinden zuerst nur das Nötigste, das vollständige Inventar etwas später (ab 0.78.0): nach dem Einschalten soll es den Start nicht bremsen,
+    /// und nach einem Neustart des Servers sollen nicht alle Geräte zugleich kommen.
+    /// </summary>
+    /// <returns>Wann das vollständige folgt, null = nicht nötig oder schon geschehen.</returns>
+    private async Task<DateTime?> ReportConnectedAsync(HubConnection connection, CancellationToken ct)
+    {
+        var last = inventory.LastUtc?.UtcDateTime;
+        var booted = DateTimeOffset.UtcNow - PlatformInfoFactory.BootTime() < TimeSpan.FromMinutes(10);
+        // Frisch installiert oder nur der Dienst neu gestartet: Am Server warten womöglich leere Reiter.
+        if (last is null && !booted) { await ReportInventoryAsync(connection, InventoryReasons.Connect, ct); _started = true; return null; }
+        await SendAsync(connection, inventory.Quick(), InventoryReasons.Connect, ct);
+        return last is { } at && DateTime.UtcNow - at < ReconnectPause ? null : DateTime.UtcNow + (booted && last is null ? TimeSpan.FromSeconds(Random.Shared.Next(120, 300)) : TimeSpan.FromSeconds(Random.Shared.Next(15, 180)));
+    }
+
     /// <summary>Lehnt der Server das Inventar ab, bleibt die Verbindung trotzdem stehen (ab 0.52.0). Der nächste Versuch folgt mit dem nächsten Inventar.</summary>
     private async Task ReportInventoryAsync(HubConnection connection, string why, CancellationToken ct)
     {
@@ -292,14 +321,30 @@ public sealed class AgentConnectionService(
         await connection.SendAsync(nameof(IAgentHubServer.ReportInventoryStarted), ct);
         try
         {
-            var data = inventory.Collect();
+            var data = inventory.Collect(fresh: why is InventoryReasons.Request or InventoryReasons.Start);
             var collected = watch.Elapsed;
+            if (_compare)
+            {
+                var sums = InventoryCollector.Sums(data);
+                var sync = new InventorySyncDto(sums, why);
+                var needed = await connection.InvokeAsync<IReadOnlyList<string>>(nameof(IAgentHubServer.CompareInventory), sync, ct) ?? [.. sums.Keys];
+                data = InventoryCollector.Only(data, needed.ToHashSet()) with { Sync = sync };
+                logger.LogDebug("Inventar: {Needed} von {All} Bereichen geändert", needed.Count, sums.Count);
+            }
             await connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), data, ct);
             logger.LogDebug("Inventar gemeldet ({Why}), gesammelt in {Collected:0.0} s, angenommen nach {Total:0.0} s", why, collected.TotalSeconds, watch.Elapsed.TotalSeconds);
         }
         catch (Microsoft.AspNetCore.SignalR.HubException ex) { logger.LogWarning("Server hat das Inventar nicht angenommen: {Message}", ex.Message); }
         finally { MemoryRelief.Soon(); }
     }
+
+    private async Task SendAsync(HubConnection connection, InventoryDto data, string why, CancellationToken ct)
+    {
+        try { await connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), data with { Sync = new InventorySyncDto(new Dictionary<string, string>(), why) }, ct); }
+        catch (Microsoft.AspNetCore.SignalR.HubException ex) { logger.LogWarning("Server hat das Inventar nicht angenommen: {Message}", ex.Message); }
+    }
+
+    private static readonly TimeSpan ShutdownTime = TimeSpan.FromSeconds(4);
 
     /// <summary>Fährt das Gerät herunter (ab 0.47.0) oder wird der Agent dort deinstalliert (ab 0.62.0), erfährt der Server es noch über die offene Verbindung.</summary>
     private async Task AnnounceShutdownAsync(HubConnection connection)
@@ -311,6 +356,11 @@ public sealed class AgentConnectionService(
             logger.LogInformation("Melde dem Server: {Kind}", kind);
             using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(3));
             await connection.InvokeAsync(nameof(IAgentHubServer.ReportShutdown), kind, limit.Token);
+            // Danach noch schnell der letzte Stand (ab 0.78.0). Was in der kurzen Zeit nicht fertig wird, kommt mit dem Inventar nach dem nächsten Start.
+            if (kind == ShutdownKind.Removed) return;
+            using var last = new CancellationTokenSource(ShutdownTime);
+            var data = await Task.Run(() => inventory.Quick(software: true, last.Token), CancellationToken.None).WaitAsync(last.Token);
+            await SendAsync(connection, data, InventoryReasons.Shutdown, last.Token);
         }
         catch (Exception ex) { logger.LogWarning("Abmeldung nicht gemeldet: {Message}", ex.Message); }
     }

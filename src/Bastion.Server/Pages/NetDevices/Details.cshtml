@@ -61,10 +61,19 @@
                 </div>
             </details>
         }
-        @if (Model.RemoteDialog is not null) { <button type="button" class="button secondary" data-open-dialog="remote-dialog">@Ico("M3 4h18v12H3zM8 20h8M12 16v4M8.5 10l2.5 2.5 4.5-4.5") Fernwartung einstellen</button> }
         <button type="button" class="button secondary" data-net-refresh>@Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5") Jetzt aktualisieren</button>
-        @if (Model.CanEdit) { <button type="button" class="button secondary" data-network-device="@System.Text.Json.JsonSerializer.Serialize(new { id = d.Id })">@Ico("M4 20h4L19 9l-4-4L4 16z") Bearbeiten</button> }
-        @if (Model.CanRemove) { <button type="button" class="button secondary danger-text" data-net-remove>@Ico("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13") Entfernen</button> }
+        @if (Model.CanEdit || Model.CanRemove || Model.CanMibs)
+        {
+            <details class="menu">
+                <summary class="button secondary icon-only" aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Ico("M5 12h.01M12 12h.01M19 12h.01")</summary>
+                <div class="menu-list right">
+                    @if (Model.CanEdit) { <button type="button" class="menu-item" data-network-device="@System.Text.Json.JsonSerializer.Serialize(new { id = d.Id })">@Ico("M4 20h4L19 9l-4-4L4 16z") Bearbeiten</button> }
+                    @if (Model.RemoteDialog is not null) { <button type="button" class="menu-item" data-open-dialog="remote-dialog">@Ico("M3 4h18v12H3zM8 20h8M12 16v4M8.5 10l2.5 2.5 4.5-4.5") Fernwartung einstellen</button> }
+                    @if (Model.CanMibs) { <button type="button" class="menu-item" data-mib-upload>@Ico("M12 16V4M7 9l5-5 5 5M5 20h14") MIB hochladen</button> }
+                    @if (Model.CanRemove) { <div class="menu-sep"></div><button type="button" class="menu-item danger" data-net-remove>@Ico("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13") Entfernen</button> }
+                </div>
+            </details>
+        }
     </div>
 </div>
 
@@ -165,6 +174,25 @@
                         </table></div>
                     }
                 </div>
+            </section>
+        }
+        @if (d.Snmp || Model.HasWalk)
+        {
+            <section class="card snmp-card" data-snmp data-can-read="@(Model.CanWalk ? "1" : "")" data-can-mibs="@(Model.CanMibs ? "1" : "")">
+                <div class="card-head"><h2>SNMP-Werte</h2><span class="muted fine" data-snmp-info></span><span class="spacer"></span>
+                    <button type="button" class="button secondary small" data-snmp-csv hidden>@Ico("M12 4v12M7 11l5 5 5-5M5 20h14") CSV</button>
+                    @if (Model.CanWalk) { <button type="button" class="button secondary small" data-snmp-read>@Ico("M4 6h16M4 12h10M4 18h7M17 13v7M14 17l3 3 3-3") Alle Werte lesen</button> }
+                </div>
+                <div class="snmp-run" data-snmp-run hidden><span class="meter"><i></i></span><span role="status"></span><button type="button" class="button secondary small" data-snmp-stop>Abbrechen</button></div>
+                <div class="notice warn-box" data-snmp-warn hidden></div>
+                <div class="snmp-bar" data-snmp-bar hidden>
+                    <span class="fw-dir"><button type="button" data-snmp-view="tree" aria-pressed="true">Baum</button><button type="button" data-snmp-view="list" aria-pressed="false">Liste</button></span>
+                    <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" /></svg><input type="search" placeholder="Name, OID oder Wert …" aria-label="SNMP-Werte durchsuchen" data-snmp-search /></label>
+                </div>
+                <div class="snmp-tree" role="tree" aria-label="SNMP-Werte" data-snmp-tree hidden></div>
+                <div data-snmp-list hidden><div class="table-scroll" data-no-fit><table class="devices" data-cols="snmp-values"><thead><tr><th>Name</th><th>OID</th><th>Wert</th><th>Typ</th><th>Modul</th></tr></thead><tbody></tbody></table></div></div>
+                <div class="snmp-detail" data-snmp-detail hidden></div>
+                <p class="empty flat" data-snmp-empty hidden>Noch nichts gelesen. Bastion fragt sonst nur die wichtigsten Werte ab, hier siehst du alles, was das Gerät meldet.</p>
             </section>
         }
         @if (features?.Wlans is { Count: > 0 } wlans)
@@ -310,7 +338,7 @@
                 @if (string.IsNullOrWhiteSpace(d.Notes)) { <p class="muted"><em>Keine Notizen.@(Model.CanEdit ? " Mit dem Stift eintragen." : "")</em></p> }
                 else { <p class="notes">@d.Notes</p> }
             </div>
-            <form method="post" asp-page-handler="Notes" class="form" data-notes-form hidden>
+            <form method="post" asp-page-handler="Notes" class="form" data-draft="notizen" data-notes-form hidden>
                 <textarea name="notes" rows="6" maxlength="8000">@d.Notes</textarea>
                 <div class="modal-actions"><button type="button" class="button secondary" data-cancel-notes>Abbrechen</button><button type="submit" class="button">Speichern</button></div>
             </form>
@@ -385,6 +413,21 @@
         </div>
     </dialog>
 }
+@if (Model.CanWalk)
+{
+    <dialog class="modal" data-snmp-dialog aria-labelledby="snmp-title">
+        <form class="modal-body form" data-no-dirty>
+            <div class="modal-head"><h2 id="snmp-title">Alle SNMP-Werte lesen</h2><button type="button" class="icon-button" data-net-close aria-label="Schließen">@Ico(Cross)</button></div>
+            <p>Das Überwachungsgerät@(link.MonitorName is null ? "" : $" {link.MonitorName}") fragt @d.Name einmal vollständig ab. Je nach Gerät dauert das einige Minuten, höchstens @((int)SnmpTypes.MaxDuration.TotalMinutes).</p>
+            <label class="field">Höchstens so viele Werte <input type="number" name="max" min="@SnmpTypes.MinCount" max="@SnmpTypes.MaxCount" value="@SnmpTypes.DefaultCount" required /></label>
+            <label class="ui-switch"><span><strong>Auch Werte des Herstellers</strong><span class="muted fine">Namen dafür kommen aus den MIBs des Herstellers. Ohne passende MIB stehen dort nur Nummern.</span></span>
+                <span class="asg-switch"><input type="checkbox" role="switch" name="vendor" checked /><span class="asg-switch-track"></span></span></label>
+            <div class="modal-actions"><button type="button" class="button secondary" data-net-close>Abbrechen</button><button type="submit" class="button">Lesen</button></div>
+        </form>
+    </dialog>
+}
 @Html.AntiForgeryToken()
 </div>
+@if (Model.CanMibs) { <script src="~/js/mibs.js" asp-append-version="true"></script> }
+<script src="~/js/snmp-values.js" asp-append-version="true"></script>
 <script src="~/js/network-page.js" asp-append-version="true"></script>

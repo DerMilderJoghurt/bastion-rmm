@@ -111,7 +111,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
     /// <summary>Ergebnisse fertiger Aufträge, die der Server noch nicht kennt (für den Activity Feed; ab 0.46.0).</summary>
     public bool TryPeekResult([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out JobResultDto? result) => _results.TryPeek(out result);
     public void DropResult() => _results.TryDequeue(out _);
-    private void Complete(string jobId, bool ok, string? message) => _results.Enqueue(new JobResultDto(jobId, ok, message ?? ""));
+    internal void Complete(string jobId, bool ok, string? message) => _results.Enqueue(new JobResultDto(jobId, ok, message ?? ""));
 
     private int _revision;
     /// <summary>Zählt fertige Suchläufe. Ändert sich der Wert, schickt der Agent gleich ein neues Inventar (ab 0.44.0).</summary>
@@ -151,21 +151,22 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         lock (_gate)
             return new UpdateStateDto(_scanned, _source, _available, [.. _history.Concat(_successes.List()).OrderByDescending(h => h.Date)], _job, _progress, _jobMessage, _lastError,
                 DeviceHealth.RebootReasons().Count > 0, Supported, _apps, _managers, AppManagers.Installable(), withInstalls ? Installs.Snapshot() : null, withInstalls ? _output.ToString() : null,
-                AllExtras(), _extraNotes.Count + _matchNotes.Count > 0 ? [.. _extraNotes, .. _matchNotes] : null, office, _compared, _failures.List(), _matches, _runs.List());
+                AllExtras(), _extraNotes.Count + _matchNotes.Count > 0 ? [.. _extraNotes, .. _matchNotes] : null, office, _compared, _failures.List(), _matches, _runs.List(), Flatpak.State);
     }
 
     public AgentActionResult Action(IReadOnlyDictionary<string, string> args)
     {
         if (!Supported) return new AgentActionResult(false, "Auf diesem Gerät gibt es keine bekannte Paketverwaltung (apt, dnf, zypper, pacman).");
         var op = args.TryGetValue("op", out var o) ? o : "";
-        if (op is not ("scan" or "install" or "appscan" or "appinstall" or "appupgrade" or "appuninstall" or "sourceinstall" or "wingetinstall" or "brewinstall" or "appdismiss" or "extra")) return new AgentActionResult(false, "Unbekannte Aktion.");
+        if (op is not ("scan" or "install" or "appscan" or "appinstall" or "appupgrade" or "appuninstall" or "sourceinstall" or "wingetinstall" or "brewinstall" or "flathubinstall" or "appdismiss" or "extra")) return new AgentActionResult(false, "Unbekannte Aktion.");
         if (op == "appdismiss")
             return Installs.Dismiss(args.GetValueOrDefault("id") ?? "") ? new AgentActionResult(true, "Eintrag entfernt.") : new AgentActionResult(false, "Der Eintrag läuft noch oder ist schon weg.");
-        if (op.StartsWith("app", StringComparison.Ordinal) || op is "sourceinstall" or "wingetinstall" or "brewinstall")
+        if (op.StartsWith("app", StringComparison.Ordinal) || op is "sourceinstall" or "wingetinstall" or "brewinstall" or "flathubinstall")
         {
             if (op == "wingetinstall" && !OperatingSystem.IsWindows()) return new AgentActionResult(false, "winget gibt es nur unter Windows.");
             if (op == "brewinstall" && !UnixPackages.Installable().Contains("brew"))
                 return new AgentActionResult(false, OperatingSystem.IsMacOS() ? "Homebrew ist schon installiert." : "Homebrew gibt es hier nur auf dem Mac.");
+            if (op == "flathubinstall" && !UnixPackages.Installable().Contains(Flatpak.Flathub)) return new AgentActionResult(false, Flatpak.Installed ? "Flathub ist schon eingerichtet." : "Flatpak ist auf diesem Gerät nicht installiert.");
             var id = args.TryGetValue("id", out var x) ? x : "";
             if (op is "appinstall" or "appupgrade" or "appuninstall" && !AppManagers.ValidId(id)) return new AgentActionResult(false, "Ungültige Paket-Kennung.");
             var source = op == "sourceinstall" ? PackageSources.Find(id) : null;
@@ -190,11 +191,11 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             }
             lock (_gate) if (_job is not null) return new AgentActionResult(false, "Es läuft gerade ein anderer Auftrag. Bitte kurz warten.");
             var job = Guid.NewGuid().ToString("N")[..12];
-            Start(op, op is "appscan" or "wingetinstall" or "brewinstall" ? [] : [id], job);
+            Start(op, op is "appscan" or "wingetinstall" or "brewinstall" or "flathubinstall" ? [] : [id], job);
             return new AgentActionResult(true, op switch
             {
                 "appscan" => "Anwendungen werden geprüft.", "appinstall" => "Installation gestartet.", "appupgrade" => "Aktualisierung gestartet.",
-                "appuninstall" => "Deinstallation gestartet.", "wingetinstall" => "winget wird installiert.", "brewinstall" => "Homebrew wird installiert.", _ => $"{source?.Manifest.Name} wird installiert.",
+                "appuninstall" => "Deinstallation gestartet.", "wingetinstall" => "winget wird installiert.", "brewinstall" => "Homebrew wird installiert.", "flathubinstall" => "Flathub wird eingerichtet.", _ => $"{source?.Manifest.Name} wird installiert.",
             }, AgentActions.JobPrefix + job);
         }
         var quit = args.GetValueOrDefault("quit") switch { "ask" => QuitMode.Ask, "force" => QuitMode.Force, _ => QuitMode.Leave };
@@ -243,7 +244,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             : op == "install" && ids == 0 && available == 0 ? "Es sind keine Updates verfügbar." : null;
 
     // Windows: GUID (UpdateID) mit optionaler Revision; Linux: Paketname.
-    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9.+:_-]{0,127}$")] private static partial Regex SafeId();
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9.+:_@-]{0,127}$")] private static partial Regex SafeId();
 
     private void Start(string op, string[] ids, string? jobId = null, QuitMode quit = QuitMode.Leave)
     {
@@ -260,7 +261,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             {
                 "scan" => "Suche nach Updates …", "install" => "Updates werden heruntergeladen …", "extra" => ids.Length == 1 ? $"{ExtraName(ids[0])} wird vorbereitet …" : $"{ids.Length} Programme werden vorbereitet …", "appscan" => "Anwendungen werden geprüft …",
                 "appinstall" => $"{ids[0]} wird installiert …", "appupgrade" => $"{ids[0]} wird aktualisiert …", "appuninstall" => $"{ids[0]} wird deinstalliert …",
-                "sourceinstall" => $"{PackageSources.Find(ids[0])?.Manifest.Name} wird installiert …", "brewinstall" => "Homebrew wird installiert …", _ => "winget wird installiert …",
+                "sourceinstall" => $"{PackageSources.Find(ids[0])?.Manifest.Name} wird installiert …", "brewinstall" => "Homebrew wird installiert …", "flathubinstall" => "Flathub wird eingerichtet …", _ => "winget wird installiert …",
             };
         }
         _ = Task.Run(async () =>
@@ -275,6 +276,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
                     "sourceinstall" => await SetupSourceAsync(ids[0]),
                     "wingetinstall" => await AppManagers.InstallWingetAsync(),
                     "brewinstall" => await UnixPackages.InstallBrewAsync(),
+                    "flathubinstall" => await Flatpak.AddFlathubAsync(),
                     "extra" => await ExtrasAsync(ids, quit),
                     "install" => await InstallAsync(ids, quit),
                     _ => null,
@@ -425,8 +427,8 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             var past = OperatingSystem.IsMacOS() && File.Exists(UpdateHistory.MacFile) ? UpdateHistory.ParseMac(await File.ReadAllTextAsync(UpdateHistory.MacFile)) : [];
             lock (_gate)
             {
-                _apps = unixApps; _managers = UnixPackages.Managers(); _appsScanned = DateTimeOffset.UtcNow;
-                _source = _managers.FirstOrDefault(); _available = AppUpdates(unixApps); _history = past; _scanned = DateTimeOffset.UtcNow;
+                _apps = unixApps; _managers = UnixPackages.DialogManagers(); _appsScanned = DateTimeOffset.UtcNow;
+                _source = UnixPackages.Managers().FirstOrDefault(); _available = AppUpdates(unixApps); _history = past; _scanned = DateTimeOffset.UtcNow;
             }
             return;
         }
@@ -437,14 +439,14 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             var (_, list) = await RunAsync("apt", ["list", "--upgradable"], TimeSpan.FromMinutes(2));
             var history = File.Exists("/var/log/apt/history.log") ? ParseAptHistory(await File.ReadAllTextAsync("/var/log/apt/history.log")) : [];
             var more = AppUpdates(await UnixPackages.ScanAdditionalAsync());
-            lock (_gate) { _source = "apt"; _available = [.. ParseAptUpgradable(list), .. more]; _history = history; _scanned = DateTimeOffset.UtcNow; }
+            lock (_gate) { _source = "apt"; _managers = UnixPackages.DialogManagers(); _available = [.. ParseAptUpgradable(list), .. more]; _history = history; _scanned = DateTimeOffset.UtcNow; }
             return;
         }
         var (code, output) = await RunAsync("dnf", ["-q", "check-update"], TimeSpan.FromMinutes(10));
         if (code is not (0 or 100)) throw new InvalidOperationException($"dnf check-update meldet Fehler {code}.");
         var rpm = Which("rpm") ? UpdateHistory.ParseRpm((await RunAsync("rpm", UpdateHistory.RpmArgs, TimeSpan.FromMinutes(2))).Output) : [];
         var additional = AppUpdates(await UnixPackages.ScanAdditionalAsync());
-        lock (_gate) { _source = "dnf"; _available = [.. ParseDnf(output), .. additional]; _history = rpm; _scanned = DateTimeOffset.UtcNow; }
+        lock (_gate) { _source = "dnf"; _managers = UnixPackages.DialogManagers(); _available = [.. ParseDnf(output), .. additional]; _history = rpm; _scanned = DateTimeOffset.UtcNow; }
     }
 
     private async Task ExtraScanAsync()

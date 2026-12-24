@@ -243,6 +243,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : AuditPa
     {
         true => ("Erfolgreich", "ok"),
         false => ("Fehlgeschlagen", "bad"),
+        _ when a.JobId?.StartsWith(Queue.ActionQueue.JobPrefix, StringComparison.Ordinal) == true => ("Vorgemerkt", "info"),
         _ => DateTimeOffset.UtcNow - a.TimeUtc < JobPatience ? ("Läuft", "info") : ("Unbekannt", "warn"),
     };
 

@@ -77,10 +77,13 @@ else
 
 <section class="card block">
     <h2 class="block-title">Inventarisierung</h2>
-    <p class="muted">Wie oft die Agents Hardware, Software, Updates und Zustand von selbst melden. Beim Verbinden, nach einer Suche nach Updates und mit „Jetzt inventarisieren“ kommt das Inventar weiterhin sofort. Bei einem langen Abstand bemerkt Bastion Änderungen am Gerät entsprechend später, und auch neue Agent-Versionen kommen später an.</p>
+    <p class="muted">Wie oft die Agents Hardware, Software, Updates und Zustand von selbst melden. Dazu kommt es einige Minuten nach dem Start des Geräts, nach einer unterbrochenen Verbindung (höchstens alle 15 Minuten), nach einer Suche nach Updates und mit „Jetzt inventarisieren“. Beim Herunterfahren meldet der Agent noch schnell Laufwerke, Netzwerk, Software und Benutzer. Bei einem langen Abstand bemerkt Bastion Änderungen am Gerät entsprechend später, und auch neue Agent-Versionen kommen später an.</p>
     <form method="post" asp-page-handler="Inventory" class="limit-form" data-draft="inventar">
         <label class="limit-row"><span><strong>Inventar melden</strong><span class="muted fine">Standard: @InventorySettings.Text(InventorySettings.Default)</span></span>
             <select name="minutes" data-duration="minutes" data-min="@InventorySettings.Min" data-max="@InventorySettings.Max" data-value="@Model.InventoryMinutes">@foreach (var m in InventorySettings.Choices) { <option value="@m" selected="@(m == Model.InventoryMinutes)">@InventorySettings.Text(m)</option> }</select></label>
+        <label class="limit-row"><span><strong>Voller Abgleich</strong><span class="muted fine">Dazwischen schicken die Agents (ab @AgentFeatures.SystemMinVersion) nur, was sich geändert hat. Beim vollen Abgleich kommt alles noch einmal. Standard: @FullInventoryPlan.HoursText(FullInventoryPlan.DefaultHours)</span></span>
+            <select name="full" data-duration="hours" data-min="1" data-max="@FullInventoryPlan.MaxHours" data-value="@Model.Full.Hours">@foreach (var h in FullInventoryPlan.Choices) { <option value="@h" selected="@(h == Model.Full.Hours)">@FullInventoryPlan.HoursText(h)</option> }</select></label>
+        <partial name="_When" model='new Bastion.Server.Assignments.WhenPick("full", false, 0, 0, Model.Full.At, Model.Full.CatchUp)' />
         @if (Model.OldAgents > 0) { <p class="muted fine">@(Model.OldAgents == 1 ? "1 Gerät hat" : $"{Model.OldAgents} Geräte haben") noch einen Agent vor @AgentFeatures.InventoryIntervalMinVersion und @(Model.OldAgents == 1 ? "bleibt" : "bleiben") bis zu dessen Update bei einer Stunde.</p> }
         <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
     </form>

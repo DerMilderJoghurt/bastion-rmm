@@ -5,8 +5,9 @@ Eigenes Remote Monitoring & Management: ein .NET-Agent für Windows, Linux und m
 *Self-hosted remote monitoring and management: a .NET agent for Windows, Linux and macOS and a server that runs as two Docker containers. The user interface is in German. Release notes are available in [English](CHANGELOG.en.md).*
 
 - Geräte, Kunden, Standorte und Inventar (Hardware, Software, Dienste, Rollen, Netzwerk) mit Suche, Filtern in jeder Tabelle, Zuweisungen und eigenen Feldern
+- Weltkarte und Topologie aus den Angaben der Agents, Aufträge für Offline-Geräte vormerken
 - Fernwartung im Browser (Windows, Linux mit Desktop, Mac), auf Wunsch mit Abfrage beim Benutzer, Shell, Dateibrowser, Ereignisanzeige, Registrierung, SSH, RDP und VPN zu Geräten und ihrem Netz, Netzwerkscan
-- Netzwerkgeräte ohne Agent wie Switches, NAS und Drucker über Ping, SNMP und TR-064, überwacht von einem Gerät mit Agent
+- Netzwerkgeräte ohne Agent wie Switches, NAS und Drucker über Ping, SNMP (auch mit eigenen MIBs) und TR-064, überwacht von einem Gerät mit Agent
 - RustDesk als zweite Fernwartung, mit eigenem Server, wahlweise mit Abfrage beim Benutzer oder unbeaufsichtigt
 - System- und Software-Updates, Dienste, BitLocker, Hyper-V, Terminalserver
 - Schwachstellen (CVEs) erkennen und beheben, mit Prüfung am Gerät

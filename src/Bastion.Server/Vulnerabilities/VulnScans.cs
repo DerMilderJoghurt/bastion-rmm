@@ -253,7 +253,7 @@ public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService ac
         if (rows.Count == 0) return [];
         var ids = rows.Select(a => a.Id).ToList();
         var rules = await plans.ResolveAsync(db, db.Agents.Where(a => ids.Contains(a.Id)), ct);
-        return rows.Where(a => rules.TryGetValue(a.Id, out var r) && r.Rule.Next(Last(a.Scan?.ScannedUtc, a.Scan?.CancelledUtc), now, tracker.ConnectedSince(a.Id), zones.Of(a.Id)) <= now)
+        return rows.Where(a => rules.TryGetValue(a.Id, out var r) && r.Rule.Next(Last(a.Scan?.ScannedUtc, a.Scan?.CancelledUtc), now, tracker.ConnectedSince(a.Id), zones.Of(a.Id), Bastion.Server.Assignments.FixedTime.Offset(a.Id)) <= now)
             // Ein Gerät, dessen Scan gerade gescheitert ist, kommt nicht jede Minute wieder dran.
             .Where(a => !_tried.TryGetValue(a.Id, out var tried) || now - tried > TimeSpan.FromMinutes(50)).Select(a => a.Id).ToList();
     }

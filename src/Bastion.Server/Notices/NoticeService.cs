@@ -12,9 +12,12 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Notices;
 
 /// <summary>Nachrichten an die Benutzer am Gerät und die Rückmeldung dazu (ab 0.70.1).</summary>
-public sealed class NoticeService(IServiceScopeFactory scopes, ChatService chats, AgentActionService actions, AgentConnectionTracker tracker, IHubContext<AgentHub, IAgentHubClient> hub, AgentToolCatalog tools, TimeProvider time, ILogger<NoticeService> logger)
+public sealed class NoticeService(IServiceScopeFactory scopes, ChatService chats, AgentActionService actions, AgentConnectionTracker tracker, IHubContext<AgentHub, IAgentHubClient> hub, AgentToolCatalog tools, Queue.QueueSettings queue, TimeProvider time, ILogger<NoticeService> logger)
 {
     private const int AtOnce = 16;
+    /// <summary>Das Gerät war beim Senden offline und bekommt sie, sobald es sich meldet (ab 0.70.4). Diesen Stand kennt nur der Server.</summary>
+    public const string Queued = "queued";
+    public TimeSpan QueueAge => TimeSpan.FromDays(queue.Days);
     /// <summary>Ein Agent meldet in seiner Antwort und danach von selbst. Beides nacheinander, sonst gäbe es einen Empfänger doppelt.</summary>
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _gates = new();
 
@@ -26,16 +29,33 @@ public sealed class NoticeService(IServiceScopeFactory scopes, ChatService chats
             : !(await chats.RuleAsync(db, agent.Id, ct)).AppliesTo(agent) ? "Antworten geht nur, wenn der Chat für dieses Gerät eingeschaltet ist." : null;
 
     /// <param name="accounts">Nur diese Konten, leer = alle Angemeldeten.</param>
-    public async Task<NoticeEntity> SendAsync(BastionDbContext db, IReadOnlyList<AgentEntity> agents, Guid? customer, Guid userId, string author, string title, string text, int timeout, bool reply, IReadOnlyList<string> accounts, CancellationToken ct)
+    /// <param name="later">Geräte, die offline sind, bekommen sie, sobald sie sich melden.</param>
+    public async Task<NoticeEntity> SendAsync(BastionDbContext db, IReadOnlyList<AgentEntity> agents, Guid? customer, Guid userId, string author, string title, string text, int timeout, bool reply, IReadOnlyList<string> accounts, bool later, CancellationToken ct)
     {
         var now = time.GetUtcNow();
         var notice = new NoticeEntity { Id = Guid.CreateVersion7(), CustomerId = customer, UserId = userId, Author = Clip(author, 100), Title = title, Text = text, Timeout = Math.Clamp(timeout, 0, NoticeLimits.Timeout), Reply = reply, SentUtc = now };
         db.Notices.Add(notice);
         foreach (var agent in agents)
             db.NoticeRecipients.Add(tracker.IsConnected(agent.Id) ? new() { NoticeId = notice.Id, AgentId = agent.Id, State = NoticeStates.Waiting, AtUtc = now }
-                : new() { NoticeId = notice.Id, AgentId = agent.Id, State = NoticeStates.Failed, AtUtc = now, Info = "Das Gerät ist offline." });
+                : new() { NoticeId = notice.Id, AgentId = agent.Id, State = later ? Queued : NoticeStates.Failed, AtUtc = now, Info = later ? "" : "Das Gerät ist offline." });
         await db.SaveChangesAsync(ct);
         return notice;
+    }
+
+    /// <summary>Holt nach, was wartete, weil das Gerät offline war.</summary>
+    public async Task DeliverQueuedAsync(BastionDbContext db, TimeSpan settle, CancellationToken ct)
+    {
+        var (now, limit) = (time.GetUtcNow(), time.GetUtcNow() - QueueAge);
+        await db.NoticeRecipients.Where(r => r.State == Queued && r.Notice!.SentUtc < limit)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.State, NoticeStates.Failed).SetProperty(r => r.Info, "Verfallen, das Gerät hat sich nicht rechtzeitig gemeldet.").SetProperty(r => r.AtUtc, now), ct);
+        var waiting = await db.NoticeRecipients.AsNoTracking().Include(r => r.Notice).Where(r => r.State == Queued).OrderBy(r => r.Id).ToListAsync(ct);
+        foreach (var group in waiting.Where(r => tracker.ConnectedSince(r.AgentId) is { } since && now - since >= settle).GroupBy(r => r.NoticeId))
+        {
+            var ids = new List<Guid>();
+            foreach (var r in group)
+                if (await db.NoticeRecipients.Where(x => x.Id == r.Id && x.State == Queued).ExecuteUpdateAsync(s => s.SetProperty(x => x.State, NoticeStates.Waiting).SetProperty(x => x.AtUtc, now), ct) > 0) ids.Add(r.AgentId);
+            if (ids.Count > 0) _ = Task.Run(() => DeliverAsync(group.First().Notice!, ids, [], group.First().Notice!.Author), CancellationToken.None);
+        }
     }
 
     /// <summary>Bringt sie zu den Geräten. Läuft weiter, wenn der Techniker die Seite schließt.</summary>

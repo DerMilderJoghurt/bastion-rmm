@@ -38,7 +38,7 @@ public sealed partial class IndexModel
         {
             var problem = !access.Has(permission, a.Site?.CustomerId) ? "Dafür fehlt dir das Recht"
                 : a.RemovalRequestedUtc is not null ? "Wird gerade entfernt"
-                : op != "scan" && !tracker.IsConnected(a.Id) ? "Offline" : null;
+                : op == "shutdown" && !tracker.IsConnected(a.Id) ? "Offline" : null;
             if (problem is null) chosen.Add(a);
             else rows.Add(new(a.Hostname, false, problem));
         }
@@ -50,6 +50,7 @@ public sealed partial class IndexModel
             case "inventory":
                 foreach (var a in chosen)
                 {
+                    if (!tracker.IsConnected(a.Id)) { rows.Add(new(a.Hostname, true, "Offline, inventarisiert sich beim nächsten Verbinden von selbst")); continue; }
                     await hub.RequestInventoryAsync(tracker, a.Id);
                     await audit.WriteAsync("device.inventory", a, "", ct);
                     rows.Add(new(a.Hostname, true, "Angefordert"));
@@ -69,6 +70,13 @@ public sealed partial class IndexModel
                 delay = Math.Clamp(delay, 0, 24 * 3600);
                 var args = new Dictionary<string, string> { ["delay"] = delay.ToString() };
                 if (message?.Trim() is { Length: > 0 } text) args["message"] = text.Length > 500 ? text[..500] : text;
+                foreach (var a in chosen.Where(a => !tracker.IsConnected(a.Id)).ToList())
+                {
+                    chosen.Remove(a);
+                    var later = await queue.AddAsync(db, audit, a, permission, AgentActions.Restart, args, "device.restart", delay > 0 ? $"in {delay} s" : "sofort", userAccess, ct);
+                    if (later.Ok) waiting++;
+                    rows.Add(new(a.Hostname, later.Ok, later.Ok ? "Vorgemerkt, startet neu, sobald es online ist" : later.Message));
+                }
                 using (var slots = new SemaphoreSlim(AtOnce))
                 {
                     var tasks = chosen.Select(async a =>
@@ -92,7 +100,7 @@ public sealed partial class IndexModel
         {
             "inventory" => $"Inventar bei {n} angefordert.",
             "scan" => $"Schwachstellen-Scan bei {n} vorgemerkt." + (waiting > 0 ? $" {waiting} davon {(waiting == 1 ? "ist" : "sind")} offline und {(waiting == 1 ? "kommt" : "kommen")} dran, sobald {(waiting == 1 ? "es sich meldet" : "sie sich melden")}." : ""),
-            "restart" => $"Neustart bei {n} beauftragt.",
+            "restart" => $"Neustart bei {n} beauftragt." + (waiting > 0 ? $" {waiting} davon {(waiting == 1 ? "ist" : "sind")} offline und {(waiting == 1 ? "startet" : "starten")} neu, sobald {(waiting == 1 ? "es sich meldet" : "sie sich melden")}." : ""),
             _ => $"Herunterfahren bei {n} beauftragt.",
         };
         return new JsonResult(new { ok = done > 0, message = said, rows = rows.OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase) });

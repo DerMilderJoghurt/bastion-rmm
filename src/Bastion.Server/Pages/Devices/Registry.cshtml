@@ -54,7 +54,7 @@
             <section class="card tool-main">
                 <div class="tool-list">
                     <table class="devices tool-table" data-cols="registry">
-                        <thead><tr><th>Name</th><th>Typ</th><th>Daten</th><th></th></tr></thead>
+                        <thead><tr>@if (Model.CanEdit) { <th class="sel"></th> }<th>Name</th><th>Typ</th><th>Daten</th><th></th></tr></thead>
                         <tbody data-reg-rows></tbody>
                     </table>
                 </div>

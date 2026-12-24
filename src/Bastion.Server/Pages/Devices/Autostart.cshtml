@@ -41,7 +41,7 @@
         </div>
         <div class="table-scroll">
             <table class="devices live-table as-table" data-cols="autostart">
-                <thead><tr data-as-head></tr></thead>
+                <thead><tr data-as-head>@if (Model.CanEdit && Model.Supported) { <th class="sel"></th> }</tr></thead>
                 <tbody data-as-rows></tbody>
             </table>
         </div>

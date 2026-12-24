@@ -3,6 +3,46 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.70.4] - 2026-12-24
+
+Agent version: 0.78.0, Bastion Connect: 1.15.0. Bastion extends the database on first start. Queued actions, more inventory, sessions, Flatpak and Snap, tool updates and SNMP values need agent 0.78.0. For the world map the server needs outgoing HTTPS to `download.db-ip.com` and `download.geonames.org`.
+
+### Added
+- **Queued actions for offline devices**: Bastion remembers what you change on a switched-off device and does it the next time the device connects.
+  - This covers users and groups, services, autostart, tasks, firewall rules, software, updates, name, time zone, restart and messages.
+  - The device page shows what is waiting and who asked for it. Until it runs you can take it back.
+  - Actions expire after 30 days, a restart after 24 hours (settings → "Allgemein").
+- **More inventory**: new tab "System" with security (TPM, Secure Boot, activation), network, open ports, shares, printers, drivers, certificates, errors and warnings. Plus details about VMs and containers.
+  - Everything is stored and visible while the device is offline. "Live abfragen" fetches the current state.
+  - The inventory also runs after startup, on shutdown and after a lost connection.
+  - The agent only sends what has changed. When everything is sent again is set under settings → "Überwachung": from hourly to every 30 days, at a fixed time if you like.
+- **World map**: shows where your devices are. The location is set by hand, comes from the site's address or roughly from the public IP. Bastion looks it up on your own server, no IP goes to a third party. Streets from OpenStreetMap can be switched on (default: off).
+- **Topology**: draws what agents, network devices and the network scan report, from the internet via routers and networks down to the device. With filters, full screen and movable boxes.
+- **Who is signed in?** The columns "Benutzer" and "Sitzung" in the device list show whether someone is active, has locked the screen, is disconnected or signed out, and since when. The same is shown at the top of the device page and under "Benutzer / Gruppen".
+- **Search**: finds several words in any order, even incomplete ones, for example "muster dc01". Also tags, custom fields, notes, assignments and device categories. It never searches password fields.
+- **Flatpak and Snap**: search, install, update and remove, including Flatpaks of single users. On Linux, APT and RPM packages can be removed from the software list as well.
+- **SNMP MIBs** (settings → "SNMP-MIBs"): upload the vendors' MIB files, one, several or as a ZIP. If a module is missing, Bastion names it.
+  - On network devices "Alle Werte lesen" reads everything the device reports via SNMP. It is shown as a tree or a list, with names, search and CSV export.
+- **Update the tools of the background mode**: automatically after 30 days or another interval (settings → "Fernwartung") and right away with "Tools aktualisieren". If that fails, the existing copy stays.
+- **Vulnerability scan at a fixed time**: instead of a time window, with an option to catch up on a missed scan.
+- **Sensors** (settings → "Sensoren"): page for the monitoring to come, the catalogue is still empty.
+
+### Changed
+- **Deleting several entries at once** now works in almost all lists.
+- **Unsaved changes**: all forms remember what you started to enter and offer it again the next time. Passwords, tokens and keys are left out.
+- On network devices "Bearbeiten", "Fernwartung einstellen" and "Entfernen" are now in the "…" menu.
+
+### Fixed
+- Remembered input in dialogs also contained the RustDesk key. The browser no longer remembers secret fields.
+- Some messages showed large numbers in English notation.
+
+### Known limitations
+- These cannot be queued: shutdown, remote sessions, task manager, files, cleanup, switching the whole firewall on or off, searching for updates and controlling VMs and containers. Software can only be queued with its exact package ID.
+- A public IP often only leads to the nearest larger city.
+- The topology does not know switch ports. It assumes /24 for networks without a reported mask and draws them dashed.
+- Macs only report crash reports instead of the system log.
+- Not yet tested on real devices: everything new on Windows and macOS, and Snap with the real store. It has been tested on Linux.
+
 ## [0.70.3] - 2026-12-24
 
 Agent version: 0.77.0, Bastion Connect: 1.14.0. Bastion extends the database on first start. Shortcuts, branding on the device, folder selection and locking servers after a session need agent 0.77.0. The rules for remote access and automatic sign-out change nothing after the update until you set them.

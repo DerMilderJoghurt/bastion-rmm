@@ -14,7 +14,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Infrastructure;
 
 /// <summary>Lokale Gruppen (ab 0.70.1): Stand aller Geräte, Regeln je Ebene und die Vorschau, bevor Bastion etwas ändert.</summary>
-public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, GroupRules rules, LocalGroupService service, AgentConnectionTracker tracker, AuditLog audit) : PageModel
+public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, GroupRules rules, LocalGroupService service, AgentConnectionTracker tracker, Queue.ActionQueue queue, AuditLog audit) : PageModel
 {
     private const string Right = Permissions.LocalGroupsManage;
     private static readonly Dictionary<string, string> Scopes = new() { ["all"] = GroupRules.GlobalScope, ["customer"] = GroupRules.Customer, ["site"] = GroupRules.Site, ["device"] = GroupRules.Device, ["rule"] = GroupRules.Assignment };
@@ -267,13 +267,22 @@ public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, Grou
             if (against.Count > 0) return new JsonResult(new { ok = false, warning = $"Hier gilt die Regel „{rule.ModeText}“ ({from}). {(leaves is null ? "Sie erlaubt das Konto nicht und entfernt es" : "Sie sieht das Konto vor und nimmt es")} beim nächsten Abgleich wieder{(leaves is null ? "" : " auf")}. Dauerhaft geht es nur über „Regel …“." });
         }
         var (title, failed, done) = (LocalGroupService.Title(known), new List<string>(), 0);
+        string? later = null;
         foreach (var entry in entries)
         {
             var name = entry.Name.StartsWith(@".\", StringComparison.Ordinal) ? entry.Short : entry.Name;
+            if (!tracker.IsConnected(device))
+            {
+                var args = new Dictionary<string, string> { ["op"] = "member", ["group"] = known.Sid, ["sid"] = entry.Sid ?? "", ["name"] = entry.Name, ["add"] = leaves is null ? "1" : "0" };
+                var answer = await queue.AddAsync(db, audit, agent, Right, AgentActions.LocalGroups, args, leaves is null ? "localgroup.add" : "localgroup.remove", $"{title}: {name}", userAccess, ct);
+                if (answer.Ok) later = answer.Message; else failed.Add(answer.Message);
+                continue;
+            }
             var error = await service.ChangeAsync(db, agent, known.Sid, entry, leaves is null, User.Identity?.Name ?? "?", ct);
             await audit.WriteAsync(leaves is null ? "localgroup.add" : "localgroup.remove", agent, $"{title}: {name}", CancellationToken.None, error);
             if (error is null) done++; else failed.Add(entries.Count == 1 ? error : $"{name}: {error}");
         }
+        if (later is not null && failed.Count == 0) return new JsonResult(new { ok = true, message = later });
         service.Wake();
         var what = leaves is null ? "aufgenommen" : "entfernt";
         return new JsonResult(new { ok = failed.Count == 0, message = failed.Count > 0 ? string.Join(" ", failed) : done == 1 ? $"„{(entries[0].Name.StartsWith(@".\", StringComparison.Ordinal) ? entries[0].Short : entries[0].Name)}“ {what}." : $"{done} Konten {what}." });

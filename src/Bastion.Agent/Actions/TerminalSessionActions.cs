@@ -53,6 +53,10 @@ public static class TerminalSessionActions
 
     internal static string StateOf(int state) => state switch { 0 => "active", 1 or 2 => "connected", 4 => "disconnected", _ => "other" };
 
+    /// <summary>Seit wann eine Sitzung getrennt ist, laut Windows.</summary>
+    [SupportedOSPlatform("windows")]
+    internal static DateTimeOffset? DisconnectedSince(uint session) => Info(session) is { } info ? Time(info.DisconnectTime) : null;
+
     private static DateTimeOffset? Time(long fileTime) => fileTime > 0 ? DateTimeOffset.FromFileTime(fileTime).ToUniversalTime() : null;
 
     /// <summary>Leerlauf in Sekunden: seit der letzten Eingabe, bei getrennten Sitzungen mindestens seit dem Trennen. Zeiten als FILETIME.</summary>

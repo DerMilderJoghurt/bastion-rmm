@@ -140,6 +140,10 @@
             return false;
         }
     }
+    const bulk = canEdit && window.bastionBulk(rows.closest('table'), {
+        one: 'Wert', many: 'Werte', text: () => `Schlüssel ${current}${ofUser()}`, done: () => open(current),
+        remove: v => call('Delete', { path: current, name: v.name }, true).catch(e => ({ ok: false, message: e.message })),
+    });
     function render(data) {
         rows.replaceChildren(...data.values.map(v => {
             const tr = document.createElement('tr');
@@ -155,6 +159,7 @@
                 if (!(v.name === '' && v.display === '(Wert nicht festgelegt)'))
                     actions.append(button('Löschen', 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', () => removeValue(v), 'danger'));
             }
+            if (bulk) tr.append(v.name === '' && v.display === '(Wert nicht festgelegt)' ? bulk.cell() : bulk.cell(`${current}\\${v.name}`, v.name || '(Standard)', v));
             tr.append(name, type, shown, actions);
             tr.addEventListener('click', () => {
                 rows.querySelectorAll('tr.selected').forEach(r => r.classList.remove('selected'));

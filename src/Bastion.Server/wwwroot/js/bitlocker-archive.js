@@ -21,6 +21,21 @@
         tr._reason = text.trim();
         return true;
     }
+    // Mehrere auf einmal löschen (ab 0.70.4). Ohne Löschrecht bleibt die Spalte weg.
+    const cellsOf = tr => [...tr.cells].filter(c => !c.matches('.sel')).sort((a, b) => (a.colAt ?? 0) - (b.colAt ?? 0)).map(c => c.dataset.filter || c.textContent.trim());
+    const table = root.querySelector('table'), deletable = [...table.querySelectorAll('tr[data-id]')].filter(tr => tr.querySelector('[data-delete]'));
+    if (!deletable.length) table.classList.add('bulk-none');
+    else {
+        const bulk = window.bastionBulk(table, {
+            one: password ? 'Kennwort' : 'Schlüssel', many: password ? 'Kennwörter' : 'Schlüssel',
+            text: password ? 'Holst du ein Gerät aus einer Sicherung zurück, kommst du mit diesen Kennwörtern dann nicht mehr hinein.' : 'Ohne diese Schlüssel lassen sich die Daten auf den Laufwerken unter Umständen nie wieder lesen.',
+            remove: id => post('Delete', { id }).catch(x => ({ ok: false, message: x.message })), reload: true,
+        });
+        for (const tr of deletable) {
+            const cells = cellsOf(tr), name = `${cells[0]}, ${password ? 'Konto' : 'Laufwerk'} ${cells[2]}`;
+            tr.querySelector('.sel').replaceChildren(...bulk.cell(tr.dataset.id, name, tr.dataset.id).childNodes);
+        }
+    }
     root.addEventListener('click', async e => {
         const button = e.target.closest('button'), tr = button?.closest('tr[data-id]');
         if (!tr) return;
@@ -42,7 +57,7 @@
                 await navigator.clipboard.writeText((await post('Key', { id, copy: true, reason: tr._reason || '' })).key);
                 toast(Thing + ' kopiert.', 'ok');
             } else if (button.matches('[data-delete]')) {
-                const cells = [...tr.cells].sort((a, b) => (a.colAt ?? 0) - (b.colAt ?? 0)).map(c => c.dataset.filter || c.textContent.trim());
+                const cells = cellsOf(tr);
                 const [question, text] = password ? ['Kennwort endgültig löschen?', `${cells[0]}, Konto ${cells[2]}\n\nHolst du das Gerät aus einer Sicherung zurück, kommst du mit diesem Kennwort dann nicht mehr hinein. Das Löschen lässt sich nicht rückgängig machen.`]
                     : ['Schlüssel endgültig löschen?', `${cells[0]}, Laufwerk ${cells[2]}\nSchlüssel-ID ${cells[3]}\n\nOhne diesen Schlüssel lassen sich die Daten auf dem Laufwerk unter Umständen nie wieder lesen. Das Löschen lässt sich nicht rückgängig machen.`];
                 if (!await window.bastionConfirm(text, { title: question, ok: 'Löschen', danger: true })) return;

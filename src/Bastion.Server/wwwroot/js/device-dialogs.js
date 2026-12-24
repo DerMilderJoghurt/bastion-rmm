@@ -144,7 +144,7 @@
             const res = await fetch(form.action, { method: 'POST', headers: { Accept: 'application/json' }, body: new FormData(form) });
             const r = res.ok ? await res.json() : { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
             window.bastionToast(r.message, r.ok ? 'ok' : 'error', r.ok ? 5000 : 8000, title);
-            if (!r.ok) return;
+            if (!r.ok || r.waiting) return;
             signal(false);
             for (let i = 0; i < 100; i++) {
                 await new Promise(ok => setTimeout(ok, i < 10 ? 1500 : 3000));

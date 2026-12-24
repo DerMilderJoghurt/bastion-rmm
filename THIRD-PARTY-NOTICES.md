@@ -13,6 +13,7 @@ Bastion RMM steht unter der [AGPL-3.0](LICENSE). Die folgenden Teile stammen von
 | QRCoder | MIT |
 | Tmds.DBus.Protocol | MIT |
 | Lextm.SharpSnmpLib | MIT |
+| MaxMind.Db | Apache-2.0 |
 | SkiaSharp (enthält Skia) | MIT, Skia BSD-3-Clause |
 
 ## Weboberfläche
@@ -22,6 +23,8 @@ Bastion RMM steht unter der [AGPL-3.0](LICENSE). Die folgenden Teile stammen von
 | noVNC | MPL-2.0 | `src/Bastion.Server/wwwroot/lib/novnc/LICENSE.txt` |
 | pako (in noVNC) | MIT, Zlib | `src/Bastion.Server/wwwroot/lib/novnc/vendor/pako/LICENSE` |
 | xterm.js | MIT | `src/Bastion.Server/wwwroot/lib/xterm/LICENSE.txt` |
+| Leaflet | BSD-2-Clause | `src/Bastion.Server/wwwroot/lib/leaflet/LICENSE.txt` |
+| Karten von [Natural Earth](https://www.naturalearthdata.com/) | gemeinfrei | `src/Bastion.Server/wwwroot/lib/naturalearth/README.txt` |
 | Herstellerliste zu MAC-Adressen aus [oui-data](https://github.com/silverwind/oui-data) | BSD-2-Clause | `src/Bastion.Server/Discovery/vendors-LICENSE.txt` |
 
 ## Daten zu Schwachstellen
@@ -37,6 +40,16 @@ Bastion liefert diese Daten nicht mit, der Server lädt sie im Betrieb direkt be
 | [Debian Security Tracker](https://security-tracker.debian.org/) | Debian |
 | [Ubuntu OVAL](https://security-metadata.canonical.com/oval/) | Canonical |
 | [OSV](https://osv.dev/) für Red Hat, AlmaLinux, Rocky Linux und openSUSE | die jeweilige Distribution |
+
+## Daten für die Weltkarte
+
+Auch diese Daten lädt der Server im Betrieb selbst, sie liegen weder im Repository noch im Image.
+
+| Quelle | Lizenz |
+|---|---|
+| [IP Geolocation by DB-IP](https://db-ip.com) (City Lite) | CC BY 4.0 |
+| [GeoNames](https://www.geonames.org/) (Postleitzahlen) | CC BY 4.0 |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright), nur wenn die Straßenkarte eingeschaltet ist, der Browser lädt sie dann direkt | ODbL |
 
 ## Bastion Connect (Go)
 

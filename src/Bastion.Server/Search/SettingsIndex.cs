@@ -26,17 +26,17 @@ public sealed record SettingEntry(string Title, string Page, string Path, string
 }
 
 /// <summary>Alle Einstellungen, die die Suche kennt. Ein Test prüft, dass es die Ziele auf den Seiten gibt.</summary>
-public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inventory, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
-    InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, SignOutSettings signOut, Branding.BrandSettings brand)
+public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inventory, InventorySync sync, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
+    InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, SignOutSettings signOut, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools)
 {
     private static string Minutes(TimeSpan time) => $"{(int)time.TotalMinutes} Minuten";
     private static string Access(string value) => value switch { RemoteRule.Unattended => "Ohne Abfrage", RemoteRule.Ask => "Mit Abfrage", _ => "Aus" };
     private static string Every(int days) => days == 0 ? "Nie" : days == 1 ? "Täglich" : string.Create(CultureInfo.InvariantCulture, $"Alle {days} Tage");
 
-    public IReadOnlyList<SettingEntry> All { get; } = Build(offline, inventory, publicIp, reboots, retention, feeds, scans, plans, interfaces, passwords, chat, groups, remote, rustDesk, rustDeskVersions, rollout, signOut, brand);
+    public IReadOnlyList<SettingEntry> All { get; } = Build(offline, inventory, sync, publicIp, reboots, retention, feeds, scans, plans, interfaces, passwords, chat, groups, remote, rustDesk, rustDeskVersions, rollout, signOut, brand, queue, geo, tools);
 
-    private static List<SettingEntry> Build(OfflineSettings offline, InventorySettings inventory, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
-        InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, SignOutSettings signOut, Branding.BrandSettings brand)
+    private static List<SettingEntry> Build(OfflineSettings offline, InventorySettings inventory, InventorySync sync, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
+        InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, SignOutSettings signOut, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools)
     {
         var list = new List<SettingEntry>();
         void Page(string title, string path, string permission, params (string Title, string Control, string Words, Func<object?>? Value)[] entries)
@@ -53,7 +53,9 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Bild der Anmeldeseite", "Vorschau", "Hintergrundbild Login", null),
             ("Deckkraft des Anmeldefensters", "opacity", "Login durchsichtig Transparenz", () => $"{brand.Texts.Opacity} %"));
         Page("Allgemein", "/settings/general", Permissions.SettingsManage,
-            ("Zeitzone", "timezone", "Uhrzeit Datum", () => ServerTimeZone.Current.Replace('_', ' ')));
+            ("Zeitzone", "timezone", "Uhrzeit Datum", () => ServerTimeZone.Current.Replace('_', ' ')),
+            ("Vorgemerkte Aufträge verfallen nach", "days", "Offline Warteschlange nachholen später ausführen", () => Queue.QueueSettings.DaysText(queue.Days)),
+            ("Ein vorgemerkter Neustart verfällt nach", "restart", "Offline Warteschlange nachholen", () => Queue.QueueSettings.HoursText(queue.RestartHours)));
         Page("Anmeldung", "/settings/signin", Permissions.SettingsManage,
             ("Abmelden, wenn der Browser geschlossen wird", "close", "Automatisch abmelden Sitzung Tab", () => signOut.Current.Close),
             ("Abmelden, wenn der PC gesperrt wird", "lockPc", "Automatisch abmelden Sitzung Bildschirmsperre", () => signOut.Current.Lock),
@@ -65,6 +67,9 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Zeitraum der Verfügbarkeit", "hours", "Zeitstrahl Zeitleiste Stunden Tage Verlauf Prozent", null));
         Page("Allgemein", "/settings/general", Permissions.SettingsManage,
             ("Abweichende Zeitzone für Zeitpläne", "Abweichende Zeitzone für Zeitpläne", "Kunde Standort Gerät Uhrzeit", null));
+        Page("Weltkarte", "/settings/map", Permissions.SettingsManage,
+            ("Ort über die Adresse bestimmen", "address", "karte postleitzahl plz standort", () => geo.Rules.Address), ("Ort über die öffentliche IP bestimmen", "ip", "karte geoip ungefähr", () => geo.Rules.Ip),
+            ("Notebooks unterwegs", "roaming", "karte ort laptop mobil", () => geo.Rules.Roaming), ("Straßen von OpenStreetMap", "streets", "karte straßenkarte osm", () => geo.Rules.Streets), ("Ortsdatenbank", "Ortsdatenbank", "karte dbip geonames postleitzahlen aktualisieren", null));
         Page("Netzwerk", "/settings/network", Permissions.SettingsManage,
             ("Gerätekategorien", "Gerätekategorien", "Netzwerkgeräte Gerätetyp Symbol Farbe Icon", null));
         Page("Netzwerk", "/settings/network?tab=ports", Permissions.SettingsManage,
@@ -73,6 +78,7 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Server offline: Warnung nach", "warn", "Alarm Frist", () => Minutes(offline.Current.WarnAfter)),
             ("Server offline: Störung nach", "fault", "Alarm Frist", () => Minutes(offline.Current.FaultAfter)),
             ("Inventar melden", "minutes", "Inventarisierung Intervall", () => InventorySettings.Text(inventory.Minutes)),
+            ("Voller Inventar-Abgleich", "full", "Inventarisierung Delta Änderungen vollständig Uhrzeit nachholen", () => sync.Plan.Text),
             ("Öffentliche IP im Internet abfragen", "on", "Adresse", () => publicIp.Enabled),
             ("Neustart ausstehend: was zählt", "reasons", "Reboot", () => $"{RebootRules.All.Count - reboots.Ignored.Count} von {RebootRules.All.Count}"));
         Page("Daten & Aufbewahrung", "/settings/data", Permissions.SettingsManage,
@@ -80,7 +86,7 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Speicherplatz", "Speicherplatz", "Datenbank Volume Größe", null),
             ("Schwachstellen-Daten laden", "on", "CVE Sicherheit", () => feeds.Enabled),
             ("Nach neuen CVEs suchen", "hours", "Schwachstellen Sicherheit Intervall", () => VulnFeeds.HoursText(feeds.Hours)),
-            ("Geräte auf Schwachstellen scannen", "every", "Schwachstellenscan Sicherheit CVE täglich Häufigkeit Intervall Zeitplan Zeitfenster nachts", () => plans.Global.Text),
+            ("Geräte auf Schwachstellen scannen", "every", "Schwachstellenscan Sicherheit CVE täglich Häufigkeit Intervall Zeitplan Zeitfenster feste Uhrzeit nachholen nachts", () => plans.Global.Text),
             ("Programme ohne Installation und Setup-Dateien suchen", "files", "Schwachstellenscan Schwachstellen portable Ordner", () => scans.Files),
             ("Gleichzeitige Scans", "parallel", "Schwachstellenscan Schwachstellen Anzahl", () => scans.Parallel.ToString(CultureInfo.InvariantCulture))]);
         Page("Schwachstellen", "/security", Permissions.SettingsManage,
@@ -118,6 +124,8 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Automatische Antwort im Chat wieder nach", "replyMinutes", "Abwesenheit offene Unterhaltung Minuten", () => ChatRule.ReplyText(chat.Global.ReplyMinutes)),
             ("Benutzer dürfen im Chat Dateien schicken", "userFiles", "Bilder Anhang Anhänge", () => chat.Global.UserFiles),
             ("Größte Datei im Chat", "fileMb", "Bilder Anhang Megabyte", () => $"{chat.Global.FileMb} MB"));
+        Page("Sensoren", "/settings/sensors", Permissions.SettingsManage, ("Sensoren für die Überwachung", "Verfügbare Sensoren", "Sensor Katalog Versionen Checks Monitoring", null));
+        Page("SNMP-MIBs", "/settings/mibs", Permissions.SettingsManage, ("MIB-Dateien für Netzwerkgeräte", "Hochgeladene MIBs", "SNMP OID Namen Werte Hersteller hochladen Symbole", null));
         Page("Fernwartung", "/settings/remote", Permissions.SettingsManage,
             ("Zugriff wie bei RustDesk", "sameAsRustDesk", "", () => remote.SameAsRustDesk),
             ("Fernwartung: Zugriff auf Workstations und Macs", "access", "Frage Zustimmung unbeaufsichtigt", () => Access(remote.Global.Access)),
@@ -127,7 +135,8 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Meldung am Gerät, solange jemand verbunden ist", "notice", "Fernwartung Hinweis", () => remote.Global.Notice),
             ("Desktop entschlacken bei der Fernwartung erlauben", "declutter", "Hintergrundbild Animationen", () => remote.Global.Declutter == true),
             ("Server nach der Fernwartung sperren", "lockServer", "Sperrbildschirm Sitzung", () => remote.Global.LockServer == true),
-            ("Dem Benutzer die Dauer der Fernwartung zeigen", "showDuration", "Minuten Meldung", () => remote.Global.ShowDuration == true));
+            ("Dem Benutzer die Dauer der Fernwartung zeigen", "showDuration", "Minuten Meldung", () => remote.Global.ShowDuration == true),
+            ("Tools im Hintergrundmodus aktualisieren", "toolDays", "Sysinternals NirSoft Werkzeuge Updates neue Fassung Abstand", () => Background.ToolSettings.Text(tools.Days)));
         // Je Funktion ein Treffer, er springt zur ersten Spalte.
         Page("Fernwartung", "/settings/remote", Permissions.SettingsManage, [.. RemoteFunctions.All.Select(f => ($"{f.Label} erlauben", "fn." + RemoteFunctions.Of(f.Groups[0], f.Key), $"Erlaubte Funktionen sperren Regel {f.Hint}",
             (Func<object?>)(() => RemoteFunctions.Groups.Where(g => f.Groups.Contains(g.Key)).All(g => remote.Global.Allow?.ContainsKey(RemoteFunctions.Of(g.Key, f.Key)) != true))))]);

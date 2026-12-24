@@ -52,7 +52,7 @@
         return r;
     }
     const toast = r => window.bastionToast(r.message, r.ok ? 'ok' : 'error', r.ok ? 5000 : 12000);
-    const usable = () => canAct && !stand.offline && !working;
+    const usable = () => canAct && !working;
 
     // ---- Profile ----
     function toggle(on, enabled, label, fn) {
@@ -72,7 +72,7 @@
         head.innerHTML = icon(Shield, on ? 'M8.5 12l2.5 2.5 4.5-5' : 'M9.5 9.5l5 5M14.5 9.5l-5 5');
         head.append(el('h3', '', title));
         if (p.active && p.key !== 'all') head.append(el('span', 'badge ok', 'Gerade aktiv'));
-        head.append(toggle(on, usable() && !p.policy, `${title} ein- oder ausschalten`, v => switchProfile(p, title, v)));
+        head.append(toggle(on, usable() && !stand.offline && !p.policy, `${title} ein- oder ausschalten`, v => switchProfile(p, title, v)));
         const text = el('p');
         text.append('Eingehend ', el('b', '', on ? Default[p.inbound] || '–' : 'alles offen'), ' · Ausgehend ', el('b', '', on ? Default[p.outbound] || '–' : 'zulassen'));
         card.append(head, text);
@@ -92,6 +92,9 @@
     }
 
     // ---- Regeln ----
+    const bulk = canAct && window.bastionBulk($('rows').closest('table'), {
+        one: 'Regel', many: 'Regeln', text: 'Die Regeln gibt es danach am Gerät nicht mehr.', remove: r => change({ op: 'delete', rule: r.id }),
+    });
     function visible() {
         const q = $('filter').value.trim().toLowerCase(), scope = $('scope').value, enabled = $('enabled').value;
         return state.rules.filter(r => r.in === (dir === 'in')
@@ -121,12 +124,12 @@
         $('rows').replaceChildren(...list.map(ruleRow));
         if (!list.length) {
             const td = el('td', 'muted', state.rules.length ? 'Keine passende Regel.' : 'Keine Regeln.');
-            td.colSpan = 9;
+            td.colSpan = bulk ? 10 : 9;
             const tr = el('tr'); tr.append(td); $('rows').append(tr);
         }
         if (state.more) {
             const td = el('td', 'muted', `${state.more} weitere Regeln passen nicht in die Übersicht.`);
-            td.colSpan = 9;
+            td.colSpan = bulk ? 10 : 9;
             const tr = el('tr'); tr.append(td); $('rows').append(tr);
         }
         if ($('add')) $('add').disabled = !usable() || !kind.fields.length;
@@ -164,6 +167,7 @@
             b.addEventListener('click', () => kind.edit ? openDialog(r) : remove(r));
             act.append(b);
         }
+        if (bulk) tr.append(why || working ? bulk.cell() : bulk.cell(r.id, r.name, r));
         tr.append(on, name, action, el('td', '', r.scopeText), el('td', '', r.protocol || 'Alle'), port, remote, el('td', 'muted', r.origin), act);
         return tr;
     }

@@ -18,33 +18,48 @@ public sealed record ScanPlan : IScopedRule<ScanPlan>
     public int From { get; init; }
     public int To { get; init; }
 
+    /// <summary>Feste Uhrzeit als Minute des Tages statt eines Zeitfensters (ab 0.70.4), erst ab täglichem Abstand.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? At { get; init; }
+    public bool CatchUp { get; init; } = true;
+
     [JsonIgnore] public bool Enabled => Hours > 0;
     [JsonIgnore] public bool Anytime => From == To;
 
     public ScanPlan Clean()
     {
         var hours = Math.Clamp(Hours, 0, MaxHours);
+        if (At is >= 0 and < 1440 && hours >= FixedTime.MinHours) return new() { Hours = hours, At = At, CatchUp = CatchUp };
         var ok = hours > 0 && From is >= 0 and <= 23 && To is >= 0 and <= 23;
         return new() { Hours = hours, From = ok && From != To ? From : 0, To = ok && From != To ? To : 0 };
+    }
+
+    /// <summary>Aus den Feldern von _When.cshtml. null = ungültig.</summary>
+    public static ScanPlan? Read(int hours, string? when, int from, int to, string? at, bool catchUp)
+    {
+        if (hours is < 0 or > MaxHours || from is < 0 or > 23 || to is < 0 or > 23 || when is not (null or "any" or "window" or "fixed")) return null;
+        if (when == "fixed" && hours >= FixedTime.MinHours) return FixedTime.Parse(at) is { } minute ? new ScanPlan { Hours = hours, At = minute, CatchUp = catchUp } : null;
+        return new ScanPlan { Hours = hours, From = when is "any" or "fixed" ? 0 : from, To = when is "any" or "fixed" ? 0 : to }.Clean();
     }
 
     public static string HoursText(int hours) => hours switch
     {
         0 => "Nie", 1 => "Stündlich", 24 => "Täglich", 168 => "Wöchentlich", 720 => "Monatlich", _ => hours % 24 == 0 ? $"Alle {hours / 24} Tage" : $"Alle {hours} Stunden",
     };
-    [JsonIgnore] public string Text => HoursText(Hours) + (Hours == 0 || Anytime ? "" : $", {From} bis {To} Uhr");
+    [JsonIgnore] public string Text => HoursText(Hours) + (At is { } at ? $" um {FixedTime.Text(at)} Uhr{(CatchUp ? "" : ", ohne Nachholen")}" : Hours == 0 || Anytime ? "" : $", {From} bis {To} Uhr");
 
     private bool Inside(DateTime local) => Anytime || (From < To ? local.Hour >= From && local.Hour < To : local.Hour >= From || local.Hour < To);
 
     /// <summary>Wann der nächste Scan beginnt.</summary>
     /// <param name="last">Letzter Scan oder Abbruch, null = noch nie.</param>
     /// <param name="online">Seit wann das Gerät verbunden ist. War es im ganzen Zeitfenster aus, holt es den Scan sofort nach.</param>
+    /// <param name="offset">Versatz bei fester Uhrzeit, siehe <see cref="FixedTime.Offset"/>.</param>
     /// <returns>null: nie. Ein Zeitpunkt, der nicht nach <paramref name="now"/> liegt, heißt: jetzt.</returns>
-    public DateTimeOffset? Next(DateTimeOffset? last, DateTimeOffset now, DateTimeOffset? online, TimeZoneInfo zone)
+    public DateTimeOffset? Next(DateTimeOffset? last, DateTimeOffset now, DateTimeOffset? online, TimeZoneInfo zone, TimeSpan offset = default)
     {
         if (Hours == 0) return null;
         // Ein neues Gerät wartet nicht erst auf die Nacht, sonst stünde dort bis dahin nichts.
         if (last is null) return now;
+        if (At is { } minute) return new FixedTime(minute, CatchUp).Next(last.Value, Hours, now, zone, offset);
         var due = last.Value.AddHours(Hours);
         if (Anytime) return due;
         var start = Opens(due, zone);
@@ -55,10 +70,10 @@ public sealed record ScanPlan : IScopedRule<ScanPlan>
     }
 
     /// <summary>Der Zeitpunkt selbst, wenn er im Fenster liegt, sonst der nächste Beginn.</summary>
-    private DateTimeOffset Opens(DateTimeOffset time, TimeZoneInfo zone) => Inside(TimeZoneInfo.ConvertTime(time, zone).DateTime) ? time : At(time, From, zone);
-    private DateTimeOffset Closes(DateTimeOffset time, TimeZoneInfo zone) => At(time, To, zone);
+    private DateTimeOffset Opens(DateTimeOffset time, TimeZoneInfo zone) => Inside(TimeZoneInfo.ConvertTime(time, zone).DateTime) ? time : Upcoming(time, From, zone);
+    private DateTimeOffset Closes(DateTimeOffset time, TimeZoneInfo zone) => Upcoming(time, To, zone);
 
-    private static DateTimeOffset At(DateTimeOffset after, int hour, TimeZoneInfo zone)
+    private static DateTimeOffset Upcoming(DateTimeOffset after, int hour, TimeZoneInfo zone)
     {
         var local = TimeZoneInfo.ConvertTime(after, zone).DateTime;
         var at = local.Date.AddHours(hour);

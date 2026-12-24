@@ -8,7 +8,7 @@ using Microsoft.Win32;
 
 namespace Bastion.Agent.Actions;
 
-/// <summary>Installierte Anwendungen (Windows: Uninstall-Schlüssel für Maschine und angemeldete Benutzer; Linux: dpkg bzw. rpm; Mac: Apps und Homebrew).</summary>
+/// <summary>Installierte Anwendungen (Windows: Uninstall-Schlüssel für Maschine und angemeldete Benutzer; Linux: dpkg bzw. rpm, dazu Flatpak und Snap; Mac: Apps und Homebrew).</summary>
 public static class SoftwareActions
 {
     private const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
@@ -16,7 +16,7 @@ public static class SoftwareActions
 
     /// <summary>Für die Inventarisierung: Liste oder null, wenn das System nicht unterstützt wird.</summary>
     public static IReadOnlyList<SoftwareDto>? Collect()
-        => OperatingSystem.IsWindows() ? WindowsList() : OperatingSystem.IsLinux() ? WithAgent(LinuxList()) : OperatingSystem.IsMacOS() ? WithAgent(MacSoftware.List()) : null;
+        => OperatingSystem.IsWindows() ? WindowsList() : OperatingSystem.IsLinux() ? WithAgent([.. LinuxList(), .. Flatpak.ListAsync().GetAwaiter().GetResult(), .. SnapStore.ListAsync().GetAwaiter().GetResult()]) : OperatingSystem.IsMacOS() ? WithAgent(MacSoftware.List()) : null;
 
     /// <summary>Der Agent selbst steht in keiner Paketdatenbank (ab 0.56.0). Unter Windows hat er einen Eintrag in der Registrierung.</summary>
     private static List<SoftwareDto> WithAgent(List<SoftwareDto> list) => [.. list, Platform.InstalledProgram.Entry()];
@@ -138,7 +138,8 @@ public static class SoftwareActions
 
     public static async Task<AgentActionResult> UninstallAsync(IReadOnlyDictionary<string, string> args)
     {
-        if (!OperatingSystem.IsWindows()) return new AgentActionResult(false, "Deinstallieren geht bisher nur unter Windows.");
+        if (OperatingSystem.IsMacOS()) return new AgentActionResult(false, "Deinstallieren geht hier nur unter Windows und Linux, auf dem Mac über „Software installieren“.");
+        if (!OperatingSystem.IsWindows()) return await LinuxUninstallAsync(args);
         var id = args.TryGetValue("id", out var v) ? v : "";
         var parts = id.Split('|', 2);
         if (parts.Length != 2 || parts[1].Length is 0 or > 200 || parts[1].Contains('\\')) return new AgentActionResult(false, "Ungültige Anwendung.");
@@ -201,30 +202,74 @@ public static class SoftwareActions
     }
 
     // ---- Linux ----
+
+    /// <summary>
+    /// Id = „dpkg|curl“, „rpm|curl“, „flatpak|org.example.App@max“ oder „snap|firefox“. Nimmt apt dabei weitere Pakete mit, passiert zuerst nichts:
+    /// Die Antwort nennt sie, und erst mit der bestätigten Liste in „with“ wird entfernt.
+    /// </summary>
+    private static async Task<AgentActionResult> LinuxUninstallAsync(IReadOnlyDictionary<string, string> args)
+    {
+        var (source, package) = (args.GetValueOrDefault("id") ?? "").Split('|', 2) is [var s, var p] ? (s, p) : ("", "");
+        if (source is not ("dpkg" or "rpm" or "flatpak" or "snap") || !UnixPackages.ValidName(package)) return new AgentActionResult(false, "Ungültige Anwendung.");
+        var manager = source switch { "dpkg" => "apt", "rpm" => UnixPackages.Managers().FirstOrDefault() ?? "", _ => source };
+        if (manager == "apt")
+        {
+            var (code, plan) = await UnixPackages.RunAsync("/usr/bin/apt-get", ["-s", "remove", "--", package], TimeSpan.FromSeconds(30));
+            if (code != 0) return new AgentActionResult(false, $"„{package}“ lässt sich nicht entfernen: " + plan.Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim());
+            var others = AptRemovals(plan).Where(n => n != package).ToList();
+            var agreed = (args.GetValueOrDefault("with") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
+            if (others.Count > MaxRemovals) return new AgentActionResult(false, $"Ohne „{package}“ müssten {others.Count} weitere Pakete weg. So viel entfernt Bastion nicht auf einmal, bitte am Gerät erledigen.");
+            if (others.Any(n => !agreed.Contains(n))) return new AgentActionResult(false, $"Dabei würden auch {others.Count} weitere Pakete entfernt: {string.Join(", ", others)}", string.Join(',', others));
+        }
+        else if (source == "rpm")
+        {
+            var (code, needed) = await UnixPackages.RunAsync("/usr/bin/rpm", ["-e", "--test", "--", package], TimeSpan.FromSeconds(30));
+            if (code != 0) return new AgentActionResult(false, $"„{package}“ lässt sich nicht entfernen, andere Pakete brauchen es: " + string.Join(", ", needed.Split('\n').Skip(1).Select(l => l.Trim()).Where(l => l.Length > 0).Take(5)));
+        }
+        var (cmd, error) = await UnixPackages.CommandAsync(manager, package, "uninstall", null);
+        if (cmd is null) return new AgentActionResult(false, error ?? "Das geht hier nicht.");
+        var name = Flatpak.Split(package) is var (app, user) && source == "flatpak" && user is not null ? $"{app}“ für „{user}" : package;
+        // Der Server wartet höchstens 45 Sekunden. Dauert es länger, läuft die Deinstallation im Hintergrund weiter.
+        var run = UnixPackages.RunAsync(cmd.File, cmd.Args, TimeSpan.FromMinutes(30), cmd.Env?.ToDictionary());
+        if (await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(25))) != run)
+            return new AgentActionResult(true, $"Deinstallation von „{name}“ läuft noch im Hintergrund. Bitte die Liste gleich neu laden.");
+        var (exit, output) = await run;
+        return cmd.IsOk(exit) ? new AgentActionResult(true, $"„{name}“ deinstalliert.")
+            : new AgentActionResult(false, $"Deinstallation von „{name}“ fehlgeschlagen: " + (output.Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim() ?? $"Code {exit}"));
+    }
+
+    private const int MaxRemovals = 40;
+
+    /// <summary>„Remv curl [8.5.0-2ubuntu10.6]“ aus dem Probelauf von apt-get.</summary>
+    internal static List<string> AptRemovals(string output)
+        => output.Split('\n').Select(l => l.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Where(f => f.Length > 1 && f[0] is "Remv" or "Purg").Select(f => f[1]).Distinct().ToList();
+
     private static List<SoftwareDto> LinuxList()
     {
         var list = new List<SoftwareDto>();
-        var dpkg = Run("dpkg-query", "-W -f=${Package}\\t${Version}\\t${Maintainer}\\t${Installed-Size}\\t${db:Status-Abbrev}\\t${source:Package}\\t${source:Version}\\n");
+        var dpkg = Run("dpkg-query", "-W -f=${Package}\\t${Version}\\t${Maintainer}\\t${Installed-Size}\\t${db:Status-Abbrev}\\t${source:Package}\\t${source:Version}\\t${binary:Summary}\\t${Essential}\\n");
+        var apt = File.Exists("/usr/bin/apt-get");
         var kernel = RunningKernel();
         foreach (var line in dpkg.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             var f = line.Split('\t');
             if (f.Length < 5 || !f[4].StartsWith("ii")) continue;
             list.Add(new SoftwareDto("dpkg|" + f[0], f[0], f[1], Maintainer(f[2]), null, "dpkg", "machine", null, null,
-                long.TryParse(f[3], out var kb) ? kb * 1024 : null, false,
-                FromSource: f.Length > 5 ? IdleKernel(f[0], f[5], kernel) ? "-" : f[5] : null, SourceVersion: f.Length > 6 ? f[6] : null));
+                long.TryParse(f[3], out var kb) ? kb * 1024 : null, apt && (f.Length < 9 || f[8] != "yes"),
+                FromSource: f.Length > 5 ? IdleKernel(f[0], f[5], kernel) ? "-" : f[5] : null, SourceVersion: f.Length > 6 ? f[6] : null, Detail: f.Length > 7 && f[7].Length > 0 ? f[7] : null));
         }
         if (list.Count == 0)
         {
-            var rpm = Run("rpm", "-qa --qf %{NAME}\\t%{VERSION}-%{RELEASE}\\t%{VENDOR}\\t%{SIZE}\\t%{SOURCERPM}\\t%{EPOCH}\\t%{ARCH}\\n");
+            var rpm = Run("rpm", "-qa --qf %{NAME}\\t%{VERSION}-%{RELEASE}\\t%{VENDOR}\\t%{SIZE}\\t%{SOURCERPM}\\t%{EPOCH}\\t%{ARCH}\\t%{SUMMARY}\\n");
+            var manager = UnixPackages.Managers() is ["dnf" or "zypper"];
             foreach (var line in rpm.Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {
                 var f = line.Split('\t');
                 if (f.Length < 4) continue;
                 list.Add(new SoftwareDto("rpm|" + f[0], f[0], f[1], f[2] == "(none)" ? null : f[2], null, "rpm", "machine", null, null,
-                    long.TryParse(f[3], out var b) ? b : null, false,
+                    long.TryParse(f[3], out var b) ? b : null, manager && f[0] != "gpg-pubkey",
                     FromSource: f.Length < 7 ? null : f[0].StartsWith("kernel", StringComparison.Ordinal) && !IsRunning(f[0], f[1] + "." + f[6], kernel) ? "-" : SourceOfRpm(f[4]),
-                    SourceVersion: f.Length < 6 ? null : (f[5] is "(none)" or "" ? "0" : f[5]) + ":" + f[1]));
+                    SourceVersion: f.Length < 6 ? null : (f[5] is "(none)" or "" ? "0" : f[5]) + ":" + f[1], Detail: f.Length > 7 && f[7].Length > 0 ? f[7] : null));
             }
         }
         return list.OrderBy(s => s.Name, StringComparer.Ordinal).ToList();

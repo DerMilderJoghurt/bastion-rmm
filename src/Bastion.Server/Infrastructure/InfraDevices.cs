@@ -43,6 +43,7 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
     public async Task<(IReadOnlyList<InfraRow> Rows, IReadOnlyList<IndexModel.CustomColumn> Custom)> RowsAsync(EffectiveAccess access, InfraSection section, Scope scope, CancellationToken ct)
     {
         var query = Query(db, access, section, scope);
+        if (SystemKinds.TryGetValue(section.Key, out var kind)) return (await SystemAsync(query, section.Key, kind, ct), []);
         if (section.Key == "bitlocker") query = query.Where(a => a.OsPlatform == "windows");
         if (section.Key == "rustdesk")
             query = query.Where(a => db.RustDeskDevices.Any(r => r.AgentId == a.Id && (r.Wanted || r.Removing || r.Choice != null || r.State == RustDeskState.Present)));
@@ -88,6 +89,35 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
                 f.Customer, f.CustomerId, f.Site, values, bitLocker && access.Has(Permissions.BitLockerManage, f.CustomerId) || accounts is not null && access.Has(Permissions.AdminPasswordsRotate, f.CustomerId), a.SystemHostname);
         }).ToList();
         return (rows, custom?.Catalog ?? []);
+    }
+
+    /// <summary>Bereiche aus dem Reiter „System“ (ab 0.70.4), eine Zeile je Eintrag.</summary>
+    private static readonly Dictionary<string, string> SystemKinds = new() { ["certificates"] = AgentActions.SystemCertificates, ["shares"] = AgentActions.SystemShares, ["printers"] = AgentActions.SystemPrinters };
+
+    private async Task<IReadOnlyList<InfraRow>> SystemAsync(IQueryable<AgentEntity> query, string section, string kind, CancellationToken ct)
+    {
+        var found = await (from a in query
+                           join s in db.AgentSnapshots.AsNoTracking().Where(s => s.Kind == kind && s.DataJson != "[]") on a.Id equals s.AgentId
+                           select new { a.Id, a.Hostname, a.SystemHostname, Type = a.DeviceTypeOverride ?? a.DeviceType, a.IsLaptop, a.LastSeenUtc, Site = a.Site == null ? null : a.Site.Name, CustomerId = a.Site == null ? (Guid?)null : a.Site.CustomerId, Customer = a.Site == null ? null : a.Site.Customer!.Name, s.DataJson }).ToListAsync(ct);
+        var (now, cutoff) = (DateTimeOffset.UtcNow, DateTimeOffset.UtcNow - options.Value.OfflineAfter);
+        return found.OrderBy(f => f.Hostname, StringComparer.OrdinalIgnoreCase).SelectMany(f => SystemValues(section, f.DataJson, now)
+            .Select(v => new InfraRow(f.Id, f.Hostname, f.Type == "Server", f.IsLaptop, tracker.IsConnected(f.Id) && f.LastSeenUtc >= cutoff, f.Customer, f.CustomerId, f.Site, v, Computer: f.SystemHostname))).ToList();
+    }
+
+    internal static IEnumerable<Dictionary<string, object>> SystemValues(string section, string json, DateTimeOffset now)
+    {
+        Dictionary<string, object> Of(params (string Key, object? Value)[] values) => values.Where(v => v.Value is not (null or "")).ToDictionary(v => v.Key, v => v.Value!);
+        return section switch
+        {
+            "certificates" => (Json<List<CertificateDto>>(json, JsonSerializerOptions.Web) ?? []).Select(c =>
+            {
+                var days = (int)Math.Floor((c.To - now).TotalDays);
+                return Of(("subject", c.Subject), ("names", c.Names), ("expires", c.To.ToUnixTimeMilliseconds()), ("state", days < 0 ? "Abgelaufen" : days < 45 ? "Läuft bald ab" : "Gültig"),
+                    ("note", days < 0 ? null : days == 1 ? "noch 1 Tag" : $"noch {days} Tage"), ("issuer", c.Issuer == c.Subject ? "Selbst ausgestellt" : c.Issuer), ("store", c.Store), ("key", c.HasKey switch { true => "Vorhanden", false => "Nein", _ => null }));
+            }),
+            "shares" => (Json<List<ShareDto>>(json, JsonSerializerOptions.Web) ?? []).Select(s => Of(("share", s.Name), ("path", s.Path), ("type", s.Type), ("hidden", s.Hidden ? "Ja" : "Nein"), ("description", s.Description))),
+            _ => (Json<List<PrinterDto>>(json, JsonSerializerOptions.Web) ?? []).Select(p => Of(("printer", p.Name), ("driver", p.Driver), ("port", p.Port), ("standard", p.Default ? "Ja" : "Nein"), ("shared", p.Shared ? "Ja" : "Nein"), ("status", p.Status))),
+        };
     }
 
     internal static Dictionary<string, object> Hardware(AgentEntity a, IReadOnlyDictionary<string, string> extra)

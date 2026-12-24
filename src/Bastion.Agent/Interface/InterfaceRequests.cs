@@ -141,7 +141,7 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
     private InterfaceState State(InterfaceCaller caller)
     {
         if (!Enabled) return new InterfaceState(Quit: true);
-        if (inventory.Last is null) _ = Task.Run(inventory.Collect); // ohne Verbindung hat noch niemand gesammelt
+        if (inventory.Last is null) _ = Task.Run(() => inventory.Collect(fresh: true)); // ohne Verbindung hat noch niemand gesammelt
         var config = Config!;
         var shared = DeviceHealth.TerminalServer() == true;
         var sections = config.Sections.Where(s => s != InterfaceSections.Vpn

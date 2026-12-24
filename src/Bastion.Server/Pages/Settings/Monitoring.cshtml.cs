@@ -10,7 +10,7 @@ namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Globale Einstellung: ab wann ein fehlender Server als Warnung und als Störung gilt (ab 0.47.0).</summary>
 [RequirePermission(Permissions.SettingsManage, global: true)]
-public sealed partial class MonitoringModel(BastionDbContext db, OfflineSettings offline, RebootRules reboots, InterfaceSettings interfaces, PublicIpSettings publicIp, InventorySettings inventory, ExtensionCatalog agents, ServiceExclusions exclusions, AvailabilityWindow window, LogRetention retention, UserAccess userAccess, AuditLog audit) : PageModel
+public sealed partial class MonitoringModel(BastionDbContext db, OfflineSettings offline, RebootRules reboots, InterfaceSettings interfaces, PublicIpSettings publicIp, InventorySettings inventory, InventorySync sync, ExtensionCatalog agents, ServiceExclusions exclusions, AvailabilityWindow window, LogRetention retention, UserAccess userAccess, AuditLog audit) : PageModel
 {
     /// <summary>Leer = Allgemein, sonst services oder availability (ab 0.70.2).</summary>
     [BindProperty(SupportsGet = true)] public string? Tab { get; set; }
@@ -81,14 +81,22 @@ public sealed partial class MonitoringModel(BastionDbContext db, OfflineSettings
     /// <summary>Geräte, deren Agent die Einstellung noch nicht kennt.</summary>
     public int OldAgents { get; private set; }
 
-    public async Task<IActionResult> OnPostInventoryAsync(int minutes, CancellationToken ct)
+    public FullInventoryPlan Full => sync.Plan;
+
+    public async Task<IActionResult> OnPostInventoryAsync(int minutes, int full, string? when, string? at, bool catchUp, CancellationToken ct)
     {
-        if (minutes is < InventorySettings.Min or > InventorySettings.Max) return BadRequest();
+        if (minutes is < InventorySettings.Min or > InventorySettings.Max || full is < 1 or > FullInventoryPlan.MaxHours) return BadRequest();
+        var plan = new FullInventoryPlan(full, when == "fixed" ? Bastion.Server.Assignments.FixedTime.Parse(at) : null, catchUp || when != "fixed").Clean();
         if (inventory.Minutes is var old && old != minutes)
         {
             await inventory.SaveAsync(db, minutes, ct);
             await audit.WriteAsync("settings.monitoring", null, $"Inventarisierung: {InventorySettings.Text(old)} → {InventorySettings.Text(minutes)}", ct);
             await agents.PushAsync();
+        }
+        if (sync.Plan is var before && before != plan)
+        {
+            await sync.SaveAsync(db, plan, ct);
+            await audit.WriteAsync("settings.monitoring", null, $"Voller Inventar-Abgleich: {before.Text} → {plan.Text}", ct);
         }
         Message = "Einstellungen gespeichert.";
         return RedirectToPage();

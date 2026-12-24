@@ -162,7 +162,7 @@ public sealed class IndexModel(BastionDbContext db, AuditLog audit, UserAccess u
             var allowed = FieldScripts.Allowed(field.Type);
             windows = allowed && (targets.Contains("server") || targets.Contains("client")) ? Script(input.ScriptWindows) : "";
             unix = allowed && (targets.Contains("mac") || targets.Contains("linux")) ? Script(input.ScriptUnix) : "";
-            if (windows.Length > CustomFieldRules.MaxScript || unix.Length > CustomFieldRules.MaxScript) return Fail($"Ein Skript hat höchstens {CustomFieldRules.MaxScript:N0} Zeichen.");
+            if (windows.Length > CustomFieldRules.MaxScript || unix.Length > CustomFieldRules.MaxScript) return Fail($"Ein Skript hat höchstens {Numbers.De(CustomFieldRules.MaxScript)} Zeichen.");
         }
 
         // Was passiert mit vorhandenen Werten?
@@ -262,7 +262,7 @@ public sealed class IndexModel(BastionDbContext db, AuditLog audit, UserAccess u
             if (!kinds.Exists(k => input.Targets.Contains(k.Key))) continue;
             var reach = await FieldReach.LoadAsync(db, [field], scope, null, ct);
             var n = (await FieldTarget.LoadAsync(db, access, scope, null, ct)).Count(t => CustomFieldRules.SettableAt(field, t.Kind) && reach.Covers(field, t.Id));
-            parts.Add($"{n:N0} {(scope, n) switch { ("device", 1) => "Gerät", ("device", _) => "Geräte", ("site", 1) => "Standort", ("site", _) => "Standorte", (_, 1) => "Kunde", _ => "Kunden" }}");
+            parts.Add($"{Numbers.De(n)} {(scope, n) switch { ("device", 1) => "Gerät", ("device", _) => "Geräte", ("site", 1) => "Standort", ("site", _) => "Standorte", (_, 1) => "Kunde", _ => "Kunden" }}");
         }
         return new JsonResult(new { text = parts.Count == 0 ? "" : string.Join(", ", parts) });
     }
