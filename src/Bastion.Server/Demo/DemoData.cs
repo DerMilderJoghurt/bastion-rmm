@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Bastion.Shared.Contracts;
 using Bastion.Server.AdminPasswords;
 using Bastion.Server.Agents;
 using Bastion.Server.Assignments;
@@ -112,6 +113,21 @@ internal static class DemoData
         // Der Agent aus dem Image gilt hier als freigegeben, alle Geräte haben ihn schon.
         await db.AgentReleases.ExecuteUpdateAsync(s => s.SetProperty(r => r.ReleasedUtc, w.Now.AddDays(-1)).SetProperty(r => r.ReleasedBy, DemoMode.UserName));
         await services.GetRequiredService<Updates.AgentReleases>().ReloadAsync(db);
+        // PowerShell 7 und ffmpeg auf den Windows-Geräten, wie es die Agents melden (ab 0.80.0).
+        var tools = services.GetRequiredService<Updates.ToolReleases>();
+        await tools.ReloadAsync(db);
+        foreach (var (m, i) in w.Machines.Where(m => m.Windows).Select((m, i) => (m, i)))
+            foreach (var (tool, older, current) in new[] { (ToolSources.PowerShell, "7.6.9", "7.6.11"), (ToolSources.Ffmpeg, "8.1.2-964", "8.1.3-1018") })
+            {
+                var own = tool == ToolSources.PowerShell && i % 11 == 4;
+                db.DeviceTools.Add(new()
+                {
+                    AgentId = m.Id, Tool = tool, Own = own ? "7.6.10" : null, AtUtc = w.Now.AddHours(-i % 20),
+                    Version = own ? null : !m.Online || i % 9 == 7 ? older : tools.All.FirstOrDefault(r => r.Tool == tool)?.Version ?? current,
+                    LoadedFrom = own ? null : i % 6 == 5 ? ToolStateDto.Server : ToolStateDto.Internet,
+                });
+            }
+        await db.SaveChangesAsync();
     }
 
     /// <summary>Filtervorlagen der Geräteliste. Die Schnellfilter heißen wie in devices.js.</summary>
@@ -159,6 +175,8 @@ internal static class DemoData
                 Notes = c.Notes, Tags = c.Tags, InheritedTags = c.Down, CreatedUtc = now.AddDays(-390 + i * 20),
                 CompanyJson = new CompanyData { LegalName = c.Name, ImprintStreet = c.Street, ImprintZip = c.Zip, ImprintCity = c.City, ImprintCountry = "Deutschland", ImprintEmail = "info@" + c.Domain, ImprintPhone = c.Phone, BrandColor = c.Color }.ToJson(),
             };
+            // Der jüngste Kunde wird gerade erst eingerichtet.
+            if (c.Tags.Contains("Neu")) (customer.InSetup, customer.SetupUtc, customer.SetupBy) = (true, now.AddDays(-3), DemoMode.UserName);
             db.Customers.Add(customer);
             customers.Add(customer);
             var (first, last) = DemoMachine.Person(i * 5 + 2);
@@ -185,6 +203,11 @@ internal static class DemoData
             }
             db.GeoPins.Add(new() { Scope = "site", TargetId = site.Id, Lat = p.Lat, Lon = p.Lon, Place = p.City, Country = "DE", By = DemoMode.UserName, AtUtc = now.AddDays(-90) });
         }
+        void Net(CustomerEntity? customer, SiteEntity? site, string net, string text)
+            => db.ExtraNetworks.Add(new() { Id = Guid.CreateVersion7(), CustomerId = customer?.Id, SiteId = site?.Id, Net = net, Description = text, By = DemoMode.UserName, CreatedUtc = now.AddDays(-20) });
+        Net(customers.First(c => c.Name == "Demo Logistik AG"), null, "10.20.0.0/24", "Produktion");
+        Net(customers.First(c => c.Name == "Demo Logistik AG"), null, "10.21.0.0/24", "Kameras");
+        Net(null, sites.First(s => s.Name == "Zentrale Dortmund"), "10.30.0.0/24", "Telefone");
         foreach (var (name, color) in new[] { ("Wartungsvertrag", "#16a34a"), ("Sensibel", "#dc2626"), ("24/7", "#7c3aed"), ("Neu", "#0891b2"), ("Produktion", "#d97706"), ("Rechenzentrum", "#4f46e5"), ("Kritisch", "#dc2626"), ("Austausch geplant", "#ca8a04"), ("Kasse", "#0d9488"), ("Außendienst", (string?)null) })
             db.Tags.Add(new() { Key = TagEntity.KeyOf(name), Name = name, Color = color, CreatedUtc = now.AddDays(-300) });
         return (customers, sites);

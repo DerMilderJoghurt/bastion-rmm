@@ -101,7 +101,7 @@
             const lvl = document.createElement('td');
             lvl.className = 'tool-level ' + levelClass(e.level);
             lvl.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${levelIcon(e.level)}</svg>`;
-            lvl.append(e.levelName);
+            lvl.append(e.levelName); lvl.dataset.sort = e.level || 4; // Stufe 0 steht unter Windows bei den Informationen
             const cells = [fmt(e.time), e.provider, String(e.eventId), e.task || 'Keine'].map((t, i) =>
                 Object.assign(document.createElement('td'), { textContent: t, className: i === 2 ? 'num' : '' }));
             tr.append(lvl, ...cells);

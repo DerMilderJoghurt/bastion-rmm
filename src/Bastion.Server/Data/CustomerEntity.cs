@@ -1,7 +1,7 @@
 namespace Bastion.Server.Data;
 
 /// <summary>Kunde. Alle Bezüge laufen über <see cref="Id"/>, der Name ist nur Anzeige und darf sich ändern.</summary>
-public sealed class CustomerEntity : Customers.IMaintainable
+public sealed class CustomerEntity : Customers.IMaintainable, Customers.ICommissioned
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = "";
@@ -32,6 +32,11 @@ public sealed class CustomerEntity : Customers.IMaintainable
     public string? MaintenanceNote { get; set; }
     public string? MaintenanceBy { get; set; }
     public DateTimeOffset? MaintenanceSetUtc { get; set; }
+
+    /// <summary>Inbetriebnahme (ab 0.80.0), siehe <see cref="Customers.Commissioning"/>.</summary>
+    public bool InSetup { get; set; }
+    public DateTimeOffset? SetupUtc { get; set; }
+    public string? SetupBy { get; set; }
 
     /// <summary>Eigene Regel für das Agent-Fenster als JSON (<see cref="Agents.InterfaceRule"/>; ab 0.54.0), null = erbt global.</summary>
     public string? AgentInterfaceJson { get; set; }

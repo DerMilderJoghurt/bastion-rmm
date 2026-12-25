@@ -31,13 +31,13 @@ public static class AuditChanges
         [
             ("Name", "Name", null), ("Number", "Kundennummer", null), ("Matchcode", "Matchcode", null), ("Email", "E-Mail", null), ("Phone", "Telefon", null), ("Website", "Webseite", null),
             ("Street", "Straße", null), ("Zip", "PLZ", null), ("City", "Ort", null), ("Country", "Land", null), ("Tags", "Tags", null), ("InheritedTags", "Vererbte Tags", null),
-            ("Notes", "Notiz", _ => Secret), ("MaintenanceUntilUtc", "Wartung bis", null), ("MaintenanceNote", "Grund der Wartung", null),
+            ("Notes", "Notiz", _ => Secret), ("MaintenanceUntilUtc", "Wartung bis", null), ("MaintenanceNote", "Grund der Wartung", null), ("InSetup", "In Einrichtung", null),
             ("AgentInterfaceJson", "Agent-Oberfläche", Interface), ("RemoteRuleJson", "Fernwartung", Remoting), ("RustDeskJson", "RustDesk", v => RustDeskRule.Parse(v)?.Describe() ?? "erbt"),
         ]),
         [typeof(SiteEntity)] = (e => ((SiteEntity)e).Id,
         [
             ("Name", "Name", null), ("Street", "Straße", null), ("AddressExtra", "Adresszusatz", null), ("Zip", "PLZ", null), ("City", "Ort", null), ("Country", "Land", null), ("Phone", "Telefon", null), ("Email", "E-Mail", null), ("Notes", "Notiz", _ => Secret), ("Tags", "Tags", null), ("InheritedTags", "Vererbte Tags", null), ("IsHeadquarters", "Hauptstandort", null),
-            ("MaintenanceUntilUtc", "Wartung bis", null), ("MaintenanceNote", "Grund der Wartung", null), ("AgentInterfaceJson", "Agent-Oberfläche", Interface), ("RemoteRuleJson", "Fernwartung", Remoting),
+            ("MaintenanceUntilUtc", "Wartung bis", null), ("MaintenanceNote", "Grund der Wartung", null), ("InSetup", "In Einrichtung", null), ("AgentInterfaceJson", "Agent-Oberfläche", Interface), ("RemoteRuleJson", "Fernwartung", Remoting),
         ]),
         [typeof(AgentEntity)] = (e => ((AgentEntity)e).Id,
         [

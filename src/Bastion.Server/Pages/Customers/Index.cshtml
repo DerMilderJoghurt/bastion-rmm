@@ -58,6 +58,7 @@
                 <tr data-href="/customers/@c.Id" data-name="@c.Name" data-number="@c.Number" data-matchcode="@c.Matchcode" data-email="@c.Email" data-phone="@c.Phone"
                     data-city="@c.City" data-servers="@c.Servers" data-workstations="@c.Workstations" data-network="@c.Network" data-tags="@string.Join("\n", c.Tags)">
                     <td class="host fav-cell">@await Stars.ButtonAsync("customer", c.Id)<a href="/customers/@c.Id">@Data(c.Name)</a>
+                        @if (c.InSetup) { <span class="status setup" tabindex="0" data-tip="Checks laufen nicht und es gibt keine Alarme.">In Einrichtung</span> }
                         @if (c.Tags.Length > 0) { <div class="cust-tags">@foreach (var t in c.Tags) { <span class="tag" data-tag-name="@t">@Html.Raw(Ico("M3 12V4h8l10 10-8 8zM7.5 7.5h.01")) @t</span> }</div> }
                     </td>
                     <td class="mono fine">@(c.Number.Length > 0 ? c.Number : Dash)</td>
@@ -101,6 +102,11 @@
             <label class="field">Kundennummer <input asp-for="Number" maxlength="32" autocomplete="off" /></label>
             <label class="field">Matchcode <input asp-for="Matchcode" maxlength="64" autocomplete="off" /></label>
         </div>
+        <label class="field">Inbetriebnahme
+            <select asp-for="InSetup" class="select">
+                <option value="false">Scharfgeschaltet</option>
+                <option value="true">In Einrichtung (Checks laufen noch nicht, keine Alarme)</option>
+            </select></label>
         <p class="muted fine">Anschrift, Kontakt, Tags und Firmendaten pflegst du danach auf der Kundenseite.</p>
         <div class="modal-actions">
             <button type="button" class="button secondary" data-close>Abbrechen</button>

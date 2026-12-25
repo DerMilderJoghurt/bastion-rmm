@@ -62,7 +62,7 @@ Auf der Geräteseite startet **Fernwartung** eine Sitzung im Browser (Bild, Maus
 2. Browser (`/relay/{id}/viewer`, Benutzer mit Recht „Bildschirm ansehen“, ohne „Gerät steuern“ filtert der Server alle Eingaben heraus) und Agent (`/relay/{id}/agent`, Agent-Zugangsdaten) bauen je einen WebSocket auf. Der Server reicht die Nachrichten nur durch.
 3. Der Agent-Dienst startet einen **Sitzungs-Helfer** (dieselbe Programmdatei mit `remote-helper`). Unter Windows läuft er als SYSTEM in der aktiven Konsolensitzung, sieht damit auch Anmelde-, Sperr- und UAC-Bildschirm. Dienst und Helfer sprechen über eine lokale Named Pipe, die nur SYSTEM öffnen darf; der Dienst prüft zusätzlich die Prozess-ID.
 4. Der Helfer nimmt den Bildschirm auf (GDI, alle Monitore, mit Mauszeiger), sendet nur geänderte 64×64-Kacheln als JPEG oder ein Videobild (H.264 über Media Foundation, VP9/AV1 über ffmpeg, Auswahl im Zahnrad-Menü) und wartet auf Bestätigungen des Browsers, damit sich bei langsamer Leitung nichts staut.
-5. Zusatzprogramme für Windows-Agents (portable PowerShell 7, ffmpeg als LGPL-Build) liegen im Server-Image unter `tools/` (Dockerfile-Stufe `tools`, Versionen per `--build-arg PWSH_VERSION=… FFMPEG_BRANCH=…`). Agents holen sie signiert im Hintergrund, wenn sie fehlen.
+5. PowerShell 7 und ffmpeg (LGPL-Build) für Windows-Agents: Ab 0.80.0 laden die Agents beide direkt beim Herausgeber (Veröffentlichungen von `PowerShell/PowerShell` und `BtbN/FFmpeg-Builds` auf GitHub) und prüfen Prüfsumme und Signatur. Kommen sie dort nicht hin, springt der Server ein. Neue Versionen sucht, prüft und verteilt Bastion selbst (Einstellungen → „Agent-Version“ → „Zusatzprogramme“, Code: `Updates/ToolFetcher.cs`, `ToolReleases.cs`, `ToolUpdates.cs`). Die Fassung im Image unter `tools/` kommt aus der Dockerfile-Stufe `tools`; Version, Adresse und Prüfsumme stehen dort fest (`PWSH_VERSION`, `FFMPEG_RELEASE`, `FFMPEG_BUILD`).
 
 Über das **Zahnrad** in der Kopfleiste: Übertragungsgröße (Original, bis 1080p/720p/540p), Qualität, Bildrate, Monitor, Ziel-Sitzung (Konsole oder angemeldete Remotedesktop-Sitzung), Originalgröße 1:1, Bildschirmauflösung am Gerät (wird beim Trennen zurückgestellt), Desktop entschlacken und Zwischenablage synchronisieren. Die Einstellungen merkt sich der Browser. Weitere Knöpfe: Tastenkombinationen (Strg+Alt+Entf, Win+R, Alt+Tab …), Text senden (in die Zwischenablage des Geräts oder layoutunabhängig eintippen), Gerät sperren und Vollbild. Strg+V fügt bei aktiver Synchronisierung die lokale Zwischenablage ein, Kopiertes auf dem Gerät landet in der lokalen Zwischenablage.
 
@@ -103,6 +103,7 @@ Ein Check gehört zu einem Gerät, einem Netzwerkgerät oder einem Check-Paket (
 - **Alarme**: Warnung und Kritisch öffnen einen Alarm, OK schließt ihn. Lässt sich nichts messen, zählt erst das zweite Mal. In Wartung öffnet sich keiner. Meldet sich ein überwachtes Gerät nicht mehr, öffnet „Letzter Kontakt“ einen Alarm (`Checks/ContactAlarms.cs`), bei Netzwerkgeräten nur ohne Ping-Check. Der Schalter dafür steht am Gerät auf der Karte „Überwachung“: bei Servern und Netzwerkgeräten an, bei Clients aus.
 - **Bestätigt und zurückgestellt**: Solche Alarme zählen nirgends mehr, weder in Kacheln noch in Zahlen oder Punkten. Ist die Frist beim Zurückstellen vorbei und das Problem noch da, zählen sie wieder.
 - **Papierkorb** (ab 0.79.0): Gelöschte Checks liegen ohne zeitliche Grenze im Papierkorb ihres Geräts, alle zusammen unter Einstellungen → „Sensoren & Checks“ (`Checks/CheckTrash.cs`). Sie messen nichts, bis jemand sie wiederherstellt. Ein Check aus einem Paket koppelt sich erst ab, wenn die Bearbeitung gespeichert ist.
+- **Inbetriebnahme** (ab 0.80.0, `Customers/Commissioning.cs`): Ist ein Kunde oder Standort „In Einrichtung“, bekommen seine Geräte keine Checks, und offene Alarme schließen. Nach dem Scharfschalten beginnt jeder Check von vorn. Dafür gibt es ein eigenes Recht.
 - **Ausnahmen**: Kunden, Standorte, Geräte, Zuweisungen und Tags nimmt man je Check-Paket aus oder für alle Pakete und Zuweisungen unter Einstellungen → „Zuweisungen“.
 - **Aufbewahrung**: Messwerte 90 Tage (Einstellungen → „Daten & Aufbewahrung“).
 
@@ -148,6 +149,7 @@ Er beginnt mit einer Übersicht der Laufwerke. Ab Agent 0.66.0 gibt es dazu:
 - **Speicheranalyse** (`Channels/SpaceAnalysis.cs`): Der Agent geht den Ordner einmal durch und merkt sich die Größen, solange der Dateibrowser offen ist. Verknüpfungen und andere eingehängte Dateisysteme zählt er nicht mit.
 - **Dateisuche** (`Channels/FileSearcher.cs`): auf NTFS liest der Agent das Verzeichnis des Laufwerks direkt (`Platform/NtfsNames.cs`), sonst geht er die Ordner durch. Einen dauerhaften Index gibt es nicht. Beide Aktionen lesen nur, die Suche steht im Protokoll.
 - **Aufräumen** (`Channels/DiskCleanup.cs`): löscht an festen Orten temporäre Dateien, Papierkörbe und Reste von Updates. Der Server nennt nur die Art, nie einen Pfad, und braucht dafür das Recht „Dateien bearbeiten“.
+- **Übertragungen** (ab Agent 0.84.0, `Channels/FolderUpload.cs`, `wwwroot/js/file-transfer.js`): Dateien und ganze Ordner laufen nacheinander und lassen sich abbrechen. Der Agent schreibt erst neben die vorhandene Datei und tauscht am Ende. Durch Verknüpfungen auf andere Orte lädt er nichts hoch.
 
 ### Firewall
 
@@ -181,6 +183,12 @@ Mehrere Einträge laufen nacheinander, die Ausgabe erscheint sofort (`UpdateRuns
 
 Scheitert etwas, das Bastion installiert, aktualisiert oder deinstalliert, schickt der Agent (ab 0.82.0) Fehlercode, Ausgabe und das Protokoll des Installationsprogramms (`Actions/InstallReports.cs`). `Bastion.Shared/Contracts/InstallCauses.cs` macht daraus eine Ursache mit Rat. Kennwörter und Lizenzschlüssel, die Bastion erkennt, blendet schon der Agent aus. Unter Automation → „Installationsfehler“ stehen alle gesammelt, eine spätere erfolgreiche Installation erledigt den Eintrag.
 
+### Warteschlange für Installationen
+
+Ab Agent 0.84.0 laufen alle Installationen, Updates und Deinstallationen eines Geräts durch eine Warteschlange im Agent (`Actions/InstallJobs.cs`), egal wo sie angestoßen wurden. Sie steht in einer Datei und übersteht einen Neustart; was dabei gerade lief, beginnt nicht von vorn. Vor jedem Start prüft der Agent auf fremde Installationen (`Actions/ForeignInstalls.cs`: Windows Installer, Setups, Winget, Homebrew und die Paketverwaltungen von Linux) und wartet höchstens zwei Stunden. Der Server hält den Stand nur im Speicher (`Updates/InstallQueues.cs`), die Oberfläche zeigt ihn mit `install-queue.js`.
+
+**Neu installieren** (`Contracts/Reinstall.cs`, im Agent `Actions/InstallJobs.Reinstall.cs`) läuft durch dieselbe Warteschlange. „Erst deinstallieren“ braucht auch das Recht zum Deinstallieren. Der Agent lädt das neue Paket vorher und prüft es, danach erst entfernt er das alte. Wo die Paketverwaltung nichts vorab laden kann, prüft er nur, ob es das Paket noch gibt.
+
 ### Chocolatey mit eigener Paketquelle
 
 Unter **Einstellungen → Paketquellen** trägst du eigene Quellen für Chocolatey auf Windows-Geräten ein (ab Agent 0.70.0): einen NuGet-Feed (v2 oder v3, zum Beispiel Nexus oder ProGet) oder einen Ordner im Netz. Ohne Quelle ist Chocolatey aus.
@@ -210,12 +218,17 @@ Das Menü „VPN“ verbindet den PC des Technikers mit einem Gerät (SSH, RDP, 
 - Auf dem PC arbeitet **Bastion Connect** (`src/Bastion.Connect`, Go, für Windows x64, Linux und macOS, eigene Version in `VERSION`). Ist dort ein Agent installiert, holt er sich das Programm als Zusatzprogramm und startet es selbst. Vorher muss der PC mit dem Bastion-Benutzer verknüpft und das am Bildschirm bestätigt werden. Ohne Agent installiert man das Setup (`/api/connect/setup`), der Server trägt beim Herunterladen seine Adresse ein. Für Linux baut er daraus ein .deb. Für alle drei Systeme zeigt der Dialog außerdem einen Befehl, der über einen signierten, kurz gültigen Link installiert (`Remote/ConnectPackages.cs`). Das Programm verbindet sich nur mit Servern, deren Setup ausgeführt wurde.
 - Jede Verbindung braucht ein Ticket: einmal gültig, zwei Minuten lang, 256 Bit. Der Server prüft das Recht beim Aufbau und danach alle 30 Sekunden. Der Agent lässt nur zu, was der Auftrag nennt (ein Port, das Gerät oder seine Netze). Nach 12 Stunden endet jede Verbindung.
 - Das VPN nutzt den Treiber [Wintun](https://www.wintun.net/) von WireGuard LLC und beendet TCP und UDP auf dem PC mit gVisor. Adressen auf dem PC liegen in `198.18.0.0/15`. Netze, die sich mit denen des PCs überschneiden, werden 1:1 dorthin abgebildet. Netze größer als /16 und IPv6 sind nicht dabei.
+- **Weitere Netze** (ab Agent 0.84.0, `Remote/ExtraNets.cs`): Netze, die ein Gerät über einen Router erreicht, trägt man am Kunden, Standort oder Gerät ein. Je Gerät gelten bis zu 32, private Netze bis zur Größe /16. Der Server gibt dem Agent im Auftrag nur mit, was für dieses Gerät eingetragen und beim Verbinden ausgewählt ist, der Agent prüft jedes Ziel dagegen.
 - **Namen** (ab Agent 0.61.2 und Bastion Connect 1.6.1): Beim VPN ins Agent-Netzwerk richtet das Programm auf dem PC eine Namensauflösung nur für die Domänen des Kunden und für `<kunde>.bastion.internal` ein, alle anderen Namen fragt der PC wie gewohnt ab. Fragen zu den Domänen des Kunden gehen durch das VPN an den DNS-Server, der am Gerät eingetragen ist. `bastion.internal` beantwortet das Programm selbst mit den Geräten des Kunden (`Remote/ConnectNames.cs`). Abschalten lässt es sich im Menü „VPN“, auch während der Verbindung.
 - Das Protokoll steht in `src/Bastion.Shared/Contracts/RemoteNetProtocol.cs`. Beim Bau des Images lädt die Dockerfile-Stufe `connect` Wintun und prüft die Prüfsummen. Tests ohne Windows: `go test .` und `bastion-connect open <Link>` unter Linux (als root, braucht `ip`).
 
+### VMs und Container
+
+Ab Agent 0.84.0 erkennt der Agent auf Linux selbst, ob er in einem Container (LXC, Docker, Podman, OpenVZ, systemd-nspawn) oder in einer VM läuft (`Platform/LinuxVirtualization.cs`). Unter Windows und bei älteren Agents zählen Hersteller und Modell (`Contracts/VirtualKinds.cs`). Ein Container meldet die Hardware seines Hosts nicht mehr als eigene. „Proxmox VE“ steht nur da, wenn der Host das Gegenstück meldet.
+
 ### VMs auf dem Host
 
-Proxmox- und Hyper-V-Hosts melden ihre Gäste mit dem Inventar. `Virtual/VmGuests.cs` ordnet sie den Geräten desselben Kunden zu: zuerst nach MAC-Adresse, bei keinem oder mehreren Treffern nach der UUID der Maschine (ab Agent 0.82.0). Nur eindeutige Treffer zählen, eine Auswahl von Hand geht vor. In der Konsole einer VM tippt Strg+V die Zwischenablage ein.
+Proxmox- und Hyper-V-Hosts melden ihre Gäste mit dem Inventar. `Virtual/VmGuests.cs` ordnet sie den Geräten desselben Kunden zu: zuerst nach MAC-Adresse, bei keinem oder mehreren Treffern nach der UUID der Maschine (ab Agent 0.82.0). Nur eindeutige Treffer zählen, eine Auswahl von Hand geht vor. Ab Agent 0.84.0 schaut der Host jede Minute nach, ob VMs oder Container neu, weg, umgezogen, gestartet oder beendet sind, und meldet nur die Änderungen (`Services/GuestWatch.cs`). Snapshots stehen als Baum da (`wwwroot/js/snap-tree.js`). In der Konsole einer VM tippt Strg+V die Zwischenablage ein.
 
 ### Netzwerkscan
 
@@ -261,6 +274,8 @@ Ab Agent 0.75.0 zeigt Bastion Connect (`message.go`) die Nachricht in der Sitzun
 
 Die Seite „Inventar“ zeigt das gespeicherte Inventar über alle Kunden. Programme, Dienste und Rollen gruppiert und blättert die Datenbank (`Infrastructure/InfraGroups.cs`), Hardware, BitLocker und Netzwerk haben eine Zeile je Gerät (`Infrastructure/InfraDevices.cs`). Ein neuer Bereich ist ein Eintrag in `SystemAreas` (`Bastion.Shared/Contracts/SystemAreas.cs`), der Agent meldet dazu die Zeilen. Reiter „System“, Inventar, Einzelheiten, Suche und Export bauen sich daraus. Bereiche mit eigener Form stehen in `Infrastructure/InfraSection.cs`.
 
+Einzelne Karten am Gerät fragt der Knopf im Kopf der Karte live ab (ab Agent 0.84.0, `LiveSections` in `Contracts/SystemInventory.cs`). Der Agent meldet diesen Teil als Inventar, der Server ergänzt den Rest aus dem gespeicherten Stand.
+
 **Laufzeitumgebungen, Programmnutzung, Akku, Secure-Boot-Zertifikate, Härtung, Überwachungsrichtlinien und App-Zugriffe** (ab Agent 0.83.0, im Agent `Platform/Inventory/Areas/Areas.Runtimes.cs` und `Areas.Hardening.cs`): Das Ende der Unterstützung steht im Server in `Updates/RuntimeSupport.cs` und muss mit neuen Versionen gepflegt werden. Von der Programmnutzung kommen nur Programm und letztes Datum an, kein Benutzer und kein Verlauf. Das Gerätealter schätzt der Server aus Prozessor und BIOS-Datum (`Infrastructure/DeviceAge.cs`).
 
 **Datensicherung** (ab Agent 0.79.0, `Contracts/Backup.cs`, im Agent `Actions/BackupActions.cs`): Veeam Backup & Replication liest der Agent über das PowerShell-Modul von Veeam, ab Version 13 braucht das PowerShell 7 auf dem Server. Der Agent läuft als SYSTEM. Dieses Konto braucht in Veeam unter „Users and Roles“ die Rolle „Veeam Backup Administrator“. Zugangsdaten speichert Bastion dafür keine. Reicht der Zugriff nicht, steht der Grund am Gerät.
@@ -273,7 +288,7 @@ Die Seite „Inventar“ zeigt das gespeicherte Inventar über alle Kunden. Prog
 
 Die Rechte zum Ändern und Löschen am Gerät (Freigaben, Drucker, Profile, Energie, Standardprogramme, Datensicherung starten, Veeam-Platzwarnungen, Defender-Ausnahmen) enthält nach dem Update nur der Vollzugriff.
 
-Spalten, ihre Reihenfolge und Breite speichert Bastion je Benutzer (`Recent/ColumnLayout.cs`, `wwwroot/js/colwidth.js`). In allen übrigen Tabellen erledigt das `wwwroot/js/columns.js`: Eine Tabelle bekommt dafür nur einen Namen (`data-cols="name"`), gespeichert wird in `Recent/TableLayouts.cs`. Ein Test prüft, dass jede Tabelle einen Namen hat oder mit `data-cols="off"` ausdrücklich ausgenommen ist.
+Spalten, ihre Reihenfolge und Breite speichert Bastion je Benutzer (`Recent/ColumnLayout.cs`, `wwwroot/js/colwidth.js`). In allen übrigen Tabellen erledigt das `wwwroot/js/columns.js`: Eine Tabelle bekommt dafür nur einen Namen (`data-cols="name"`), gespeichert wird in `Recent/TableLayouts.cs`. Sortieren und Filtern im Spaltenkopf kommen ebenso von selbst (`wwwroot/js/sort.js`, `filter.js`). Ein Test prüft, dass jede Tabelle einen Namen hat oder mit `data-cols="off"` ausdrücklich ausgenommen ist.
 
 ### Lokale Gruppen
 
@@ -295,6 +310,8 @@ Alle Listen vergleicht der Server bei sich. Nach einzelnen Programmen, CVEs oder
 Beim Scan (Auftrag `vuln.scan`, ab Agent 0.73.0) liest der Agent die Software neu ein, durchsucht alle festen Laufwerke nach Programmen ohne Installation (`Actions/ProgramFinder.cs`) und prüft danach jeden Treffer am Gerät nach (`Actions/ProgramCheck.cs`). Er liest dabei nur und führt nichts aus. Einen Scan löst `VulnScans.RequestAsync` aus.
 
 Wie oft und in welchem Zeitfenster Bastion von selbst scannt und welche Ordner es ignoriert, steht unter „Häufigkeit und Ordner“, je Ebene bis zum einzelnen Gerät (`ScanRules.cs`, `FolderPattern.cs`). Die Listen der Ebenen ergänzen sich. Funde aus ignorierten Ordnern stehen mit Grund unter „Ausgeblendet“, außer der Ordner soll gar nicht erst durchsucht werden.
+
+„Schwachstellen anzeigen“ schaltet die Anzeige je Kunde und Standort aus (ab 0.80.0, `VulnDisplay.cs`). Gescannt und verglichen wird weiter, nur Listen und Zahlen lassen diese Geräte weg.
 
 Der Server braucht ausgehend HTTPS zu `nvd.nist.gov`, `github.com`, `raw.githubusercontent.com`, `api.msrc.microsoft.com`, `euvdservices.enisa.europa.eu`, `epss.empiricalsecurity.com` und je nach Geräten `security-tracker.debian.org`, `security-metadata.canonical.com` und `storage.googleapis.com`. Downloads von GitHub kommen von `release-assets.githubusercontent.com`.
 

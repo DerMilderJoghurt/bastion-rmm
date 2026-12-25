@@ -98,6 +98,15 @@ public sealed class InventorySync(IServiceScopeFactory scopes, AgentConnectionTr
         await db.AgentSnapshots.Where(s => s.AgentId == id && same.Contains(s.Kind)).ExecuteUpdateAsync(s => s.SetProperty(x => x.AtUtc, now), ct);
     }
 
+    /// <summary>Nach einer Live-Abfrage einzelner Teile: Was gespeichert ist, passt nicht mehr zur gemerkten Prüfsumme und kommt mit dem nächsten Inventar wieder mit.</summary>
+    public async Task ForgetAsync(BastionDbContext db, Guid id, IReadOnlySet<string> stored, CancellationToken ct)
+    {
+        var known = Parse(await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.InventorySumsJson).FirstOrDefaultAsync(ct));
+        if (stored.Count(known.Remove) == 0) return;
+        var json = JsonSerializer.Serialize(known);
+        await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.InventorySumsJson, json), ct);
+    }
+
     private readonly ConcurrentDictionary<Guid, DateTimeOffset> _asked = new();
 
     /// <summary>Fordert fällige volle Abgleiche an. Ohne feste Uhrzeit reicht meist das nächste Inventar von selbst.</summary>

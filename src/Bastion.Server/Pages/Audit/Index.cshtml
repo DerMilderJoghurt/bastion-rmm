@@ -102,8 +102,8 @@
                 <tr>
                 @foreach (var c in columns)
                 {
-                    var sorted = Model.Sort == c.Key;
-                    <th class="@(sorted ? "sorted" : "")" data-col-filter="@c.Filter" data-label="@c.Label" data-dir="@(sorted ? (Model.Descending ? "desc" : "asc") : null)" aria-sort="@(sorted ? (Model.Descending ? "descending" : "ascending") : null)">
+                    var sorted = Model.Sort == c.Key && Request.Query.ContainsKey("sort");
+                    <th class="@(sorted ? "sorted" : "")" data-col-filter="@c.Filter" data-label="@c.Label" data-dir="@(sorted ? (Model.Descending ? "desc" : "asc") : null)" aria-sort="@(sorted ? Model.Descending ? "descending" : "ascending" : "none")">
                         <button type="button" class="th-sort" data-sort="@c.Key"><span>@c.Label</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10l4-4 4 4M8 14l4 4 4-4" /></svg></button>
                     </th>
                 }

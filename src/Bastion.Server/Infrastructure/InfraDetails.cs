@@ -43,7 +43,7 @@ public static class InfraDetails
     internal static string SourceName(string source) => source switch
     {
         "msi" => "MSI", "msi32" => "MSI (32 Bit)", "exe" => "Setup", "exe32" => "Setup (32 Bit)", "dpkg" => "APT", "rpm" => "RPM", "flatpak" => "Flatpak", "snap" => "Snap", "app" => "App",
-        "brew" => "Homebrew", "cask" => "Homebrew (App)", _ => source,
+        "brew" => "Homebrew (Terminal)", "cask" => "Homebrew (App)", _ => source,
     };
 
     internal static string StatusName(string status) => status switch
@@ -91,7 +91,7 @@ public static class InfraDetails
             (string?)Line(Bytes(d.TotalBytes), $"{Bytes(d.FreeBytes) ?? "0 GB"} frei", d.Label, d.Format, d.Kind, d.Ssd ? "SSD" : null)))]);
         yield return Make("Grafikkarten", [.. (h?.Gpus ?? []).Take(16).Select((g, i) => (h!.Gpus!.Count > 1 ? $"Karte {i + 1}" : "Karte", (string?)Line(DeviceOverview.GpuName(g.Name), Bytes(g.MemoryBytes), g.Driver is { Length: > 0 } d ? $"Treiber {d}" : null)))]);
         yield return Make("Bildschirme", [.. (h?.Monitors ?? []).Take(16).Select(m => (m.Name is { Length: > 0 } n ? n : "Bildschirm", (string?)Line(m.Width > 0 && m.Height > 0 ? $"{m.Width} × {m.Height}" : "Angeschlossen", m.RefreshHz is > 0 ? $"{m.RefreshHz} Hz" : null,
-            m.DiagonalInch is { } inch ? $"{inch:0.#} Zoll" : null, m.Connection, m.Manufacturer, m.Serial is { Length: > 0 } s ? $"Seriennummer {s}" : null)))]);
+            m.DiagonalInch is { } inch ? $"{inch:0.#} Zoll".Replace('.', ',') : null, m.Connection, m.Manufacturer, m.Serial is { Length: > 0 } s ? $"Seriennummer {s}" : null)))]);
         yield return Make("Mainboard und BIOS", ("Mainboard", Line(fw?.BoardVendor, fw?.BoardModel)), ("#Seriennummer des Mainboards", fw?.BoardSerial), ("BIOS", Line(fw?.BiosVendor, fw?.BiosVersion)), ("BIOS vom", fw?.BiosDate));
     }
 
@@ -105,7 +105,7 @@ public static class InfraDetails
             yield return Make(n.Primary ? $"{n.Name} (Verbindung ins Netz)" : n.Name, ("Zustand", n.Up ? "Verbunden" : "Getrennt"), ("Karte", n.Description),
                 ("Art", n.Type switch { "ethernet" => "Kabel", "wireless" => "WLAN", "tunnel" => "Tunnel", _ => null }), ("#Adressen", string.Join("\n", n.Addresses.Select((ip, i) => n.Prefixes is { } p && p.Count == n.Addresses.Count ? $"{ip}/{p[i]}" : ip))),
                 ("#MAC-Adresse", n.Mac), ("#Gateway", string.Join("\n", n.Gateways)), ("#DNS-Server", string.Join("\n", n.Dns)), ("Adresse über DHCP", n.Dhcp switch { true => "Ja", false => "Nein, fest eingetragen", _ => null }),
-                ("Geschwindigkeit", n.Up && n.SpeedBps > 0 ? n.SpeedBps >= 1_000_000_000 ? $"{n.SpeedBps / 1e9:0.#} Gbit/s" : $"{n.SpeedBps / 1e6:0} Mbit/s" : null));
+                ("Geschwindigkeit", n.Up && n.SpeedBps > 0 ? n.SpeedBps >= 1_000_000_000 ? $"{n.SpeedBps / 1e9:0.#} Gbit/s".Replace('.', ',') : $"{n.SpeedBps / 1e6:0} Mbit/s" : null));
         // Ältere Agents melden nur Name, MAC und IPv4.
         if (cards.Count == 0)
             foreach (var n in (Json<List<NetworkAdapterDto>>(a.NetworkJson, JsonSerializerOptions.Default) ?? []).Take(32))
@@ -114,7 +114,7 @@ public static class InfraDetails
 
     private static string? Line(params string?[] parts) => string.Join(" · ", parts.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim())) is { Length: > 0 } line ? line : null;
 
-    internal static string? Bytes(long? n) => n is not > 0 ? null : n >= 1L << 40 ? $"{n.Value / (double)(1L << 40):0.##} TB" : n >= 1L << 30 ? $"{n.Value / (double)(1L << 30):0.#} GB" : $"{Math.Max(0.1, n.Value / (double)(1L << 20)):0.#} MB";
+    internal static string? Bytes(long? n) => n is not > 0 ? null : (n >= 1L << 40 ? $"{n.Value / (double)(1L << 40):0.##} TB" : n >= 1L << 30 ? $"{n.Value / (double)(1L << 30):0.#} GB" : $"{Math.Max(0.1, n.Value / (double)(1L << 20)):0.#} MB").Replace('.', ',');
 
     private static T? Json<T>(string? json, JsonSerializerOptions? options = null) where T : class
     {

@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Linq.Expressions;
+using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Bastion.Server.Data;
 using Bastion.Server.Recent;
 using Bastion.Server.Remote;
@@ -176,14 +178,19 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : AuditPa
         return a => AuditActions.CriticalActions.Contains(a.Action) ? critical : a.Success == false || AuditActions.WarningActions.Contains(a.Action) ? warn : info;
     }
 
+    // IP-Adressen zählen nach ihrem Wert, 10.0.0.9 steht vor 10.0.0.10. Aktionen zählen nach dem Namen, den man liest.
+    private const string V4 = @"^((25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(25[0-5]|2[0-4]\d|1?\d?\d)$";
+    private static readonly List<string> ByLabel = AuditActions.ByLabel;
+
     private IOrderedQueryable<AuditEntity> Ordered(IQueryable<AuditEntity> q) => (Sort switch
     {
         "actor" => Descending ? q.OrderByDescending(a => a.UserName) : q.OrderBy(a => a.UserName),
         "target" => Descending ? q.OrderByDescending(a => a.Target) : q.OrderBy(a => a.Target),
-        "action" => Descending ? q.OrderByDescending(a => a.Action) : q.OrderBy(a => a.Action),
+        "action" => Descending ? q.OrderByDescending(a => ByLabel.IndexOf(a.Action)) : q.OrderBy(a => ByLabel.IndexOf(a.Action)),
         "result" => Descending ? q.OrderByDescending(a => a.Success == null ? 1 : a.Success == false ? 2 : 0) : q.OrderBy(a => a.Success == null ? 1 : a.Success == false ? 2 : 0),
         "context" => Descending ? q.OrderByDescending(a => a.AgentId != null).ThenByDescending(a => a.Target) : q.OrderBy(a => a.AgentId != null).ThenBy(a => a.Target),
-        "ip" => Descending ? q.OrderByDescending(a => a.Ip) : q.OrderBy(a => a.Ip),
+        "ip" => Descending ? q.OrderByDescending(a => Regex.IsMatch(a.Ip!, V4) ? 1 : 0).ThenByDescending(a => Regex.IsMatch(a.Ip!, V4) ? IPAddress.Parse(a.Ip!) : null).ThenByDescending(a => a.Ip)
+            : q.OrderBy(a => Regex.IsMatch(a.Ip!, V4) ? 0 : 1).ThenBy(a => Regex.IsMatch(a.Ip!, V4) ? IPAddress.Parse(a.Ip!) : null).ThenBy(a => a.Ip),
         "severity" => Descending ? q.OrderByDescending(a => AuditActions.CriticalActions.Contains(a.Action) ? 2 : a.Success == false || AuditActions.WarningActions.Contains(a.Action) ? 1 : 0)
             : q.OrderBy(a => AuditActions.CriticalActions.Contains(a.Action) ? 2 : a.Success == false || AuditActions.WarningActions.Contains(a.Action) ? 1 : 0),
         _ => Descending ? q.OrderByDescending(a => a.TimeUtc) : q.OrderBy(a => a.TimeUtc),

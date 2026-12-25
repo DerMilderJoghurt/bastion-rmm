@@ -68,6 +68,9 @@ public static class SystemInventory
     private static string? Rows<T>(IEnumerable<T>? rows, Func<IEnumerable<T>, IEnumerable<T>> order) where T : class => rows is null ? null : Write(order(rows).Take(MaxRows).ToList());
 
     // ---- Netzwerk ----
+    internal static IEnumerable<RouteDto> Routes()
+        => OperatingSystem.IsWindows() ? WindowsSystem.Routes() : OperatingSystem.IsLinux() ? LinuxSystem.Routes() : OperatingSystem.IsMacOS() ? MacSystem.Routes() : [];
+
     private static SystemNetworkDto Network()
     {
         var up = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up && n.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
@@ -77,8 +80,7 @@ public static class SystemInventory
             .Where(a => !a.StartsWith("fec0:0:0:ffff::", StringComparison.OrdinalIgnoreCase)).Distinct().Take(16).ToList();
         List<string> suffixes;
         try { suffixes = up.Select(p => p.DnsSuffix).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).Take(16).ToList(); } catch (PlatformNotSupportedException) { suffixes = []; }
-        var routes = (OperatingSystem.IsWindows() ? WindowsSystem.Routes() : OperatingSystem.IsLinux() ? LinuxSystem.Routes() : OperatingSystem.IsMacOS() ? MacSystem.Routes() : [])
-            .Distinct().OrderBy(r => r.Target is "0.0.0.0/0" or "::/0" ? 0 : 1).ThenBy(r => r.Target, StringComparer.Ordinal).ThenBy(r => r.Metric).Take(MaxRows).ToList();
+        var routes = Routes().Distinct().OrderBy(r => r.Target is "0.0.0.0/0" or "::/0" ? 0 : 1).ThenBy(r => r.Target, StringComparer.Ordinal).ThenBy(r => r.Metric).Take(MaxRows).ToList();
         var hosts = OperatingSystem.IsWindows() ? Path.Combine(Environment.SystemDirectory, "drivers", "etc", "hosts") : "/etc/hosts";
         return new(dns, suffixes, OperatingSystem.IsWindows() ? WindowsSystem.Proxy() : null, routes, File.Exists(hosts) ? ParseHosts(File.ReadAllText(hosts)) : []);
     }

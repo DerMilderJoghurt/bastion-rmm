@@ -1,0 +1,11 @@
+@model Bastion.Server.Pages.Devices.LiveSectionButton
+@inherits TextView<TModel>
+@{
+    var at = Model.At is { } t ? $"Stand {t.ToLocalTime():dd.MM.yyyy HH:mm}" : "Noch nie abgefragt";
+}
+@if (Model.Allowed)
+{
+    <span class="live-section" data-tip="@(Model.Blocked is { } why ? $"{Texts.Say(at)}. {Texts.Say(why)}" : $"{Texts.Say("Live abfragen")}. {Texts.Say(at)}")">
+        <button type="button" class="icon-button" data-live-section="@Model.Section" aria-label="Live abfragen" disabled="@(Model.Blocked is not null)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.300 5.700M20 4v7h-7" /></svg></button>
+    </span>
+}

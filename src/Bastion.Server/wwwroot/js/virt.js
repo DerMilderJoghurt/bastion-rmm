@@ -10,8 +10,7 @@
     const rows = $('[data-live-rows]'), stateEl = $('[data-live-state]'), filter = $('[data-live-filter]');
     if (!rows) return;
     const links = docker ? null : window.bastionVmLinks(root);
-    let items = [], sort = docker ? { key: 'name', dir: 1 } : { key: 'vmId', dir: 1 }, busy = false;
-    const NumKeys = ['cpuPercent', 'memoryBytes', 'vmId', 'cpu', 'mem', 'maxDisk', 'uptime'];
+    let items = [], busy = false;
 
     const fmtBytes = n => n == null || n < 0 ? '–' : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(0)} MB` : `${(n / 1073741824).toFixed(1).replace('.', bastionLang.comma)} GB`;
     const fmtTime = d => d ? new Date(d).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' }) : '—';
@@ -48,19 +47,9 @@
         restart: 'M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5', logs: 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5', snap: 'M4 8h3l2-3h6l2 3h3v11H4zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',
         restore: 'M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5', trash: 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
     };
-    function sortBy(list) {
-        const { key, dir } = sort;
-        return list.slice().sort((a, b) => {
-            const x = a[key] ?? (NumKeys.includes(key) ? -1 : ''), y = b[key] ?? (NumKeys.includes(key) ? -1 : '');
-            return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'de', { sensitivity: 'base', numeric: true })) * dir;
-        });
-    }
-    root.querySelectorAll('th[data-sort]').forEach(th => th.addEventListener('click', () => {
-        const key = th.dataset.sort;
-        sort = sort.key === key ? { key, dir: -sort.dir } : { key, dir: NumKeys.includes(key) && key !== 'vmId' ? -1 : 1 };
-        render();
-    }));
-    const markSort = () => root.querySelectorAll('th[data-sort]').forEach(th => th.dataset.dir = th.dataset.sort === sort.key ? (sort.dir > 0 ? 'asc' : 'desc') : '');
+    // Normal ist nach dem Namen oder der ID. Alles andere sortiert der Spaltenkopf, siehe sort.js.
+    const usual = list => list.slice().sort((a, b) => docker ? String(a.name).localeCompare(String(b.name), bastionLang.numbers, { sensitivity: 'base', numeric: true }) : a.vmId - b.vmId);
+    window.bastionSort.values(rows.closest('table'), (x, key) => key === 'uptime' ? x.uptime || null : x[key] ?? '', { uptime: 'dur' });
     const title = (text, shown) => $('[data-live-title]').textContent = `${text} (${shown}${shown !== items.length ? ` von ${items.length}` : ''})`;
     filter.addEventListener('input', () => render());
     $('[data-virt-status]').addEventListener('change', () => render());
@@ -68,7 +57,7 @@
     // ---------- Dialog mit Einzelheiten (Agent ab 0.68.0) ----------
     const facts = (target, pairs) => target.replaceChildren(...pairs.filter(p => p[1] !== undefined).flatMap(([k, v]) => [el('dt', '', k), el('dd', '', v ?? '—')]));
     const lines = (list, cls = 'mono fine lines') => { const c = el('td', cls); if (list.length) c.append(...list.map(t => el('span', '', t))); else c.textContent = '—'; return c; };
-    const fill = (target, list, cols, empty, row) => target.replaceChildren(...(list.length ? list.map(x => { const tr = el('tr'); tr.append(...row(x)); return tr; })
+    const fill = (target, list, cols, empty, row) => target.replaceChildren(...(list.length ? list.map(x => { const tr = el('tr'); tr.sortItem = x; tr.append(...row(x)); return tr; })
         : [Object.assign(el('tr'), {})].map(tr => { tr.append(Object.assign(td(empty, 'muted'), { colSpan: cols })); return tr; })));
     const percent = n => `${n.toFixed(1).replace('.', bastionLang.comma)} %`;
     // Die Knöpfe der Zeile noch einmal, mit Beschriftung.
@@ -163,8 +152,9 @@
         if (q) list = list.filter(c => [c.name, c.image, c.project, c.id].some(v => (v || '').toLowerCase().includes(q)));
         list = list.filter(c => window.bastionPick.has(st, c.state));
         title('Container', list.length);
-        rows.replaceChildren(...sortBy(list).map(c => {
+        rows.replaceChildren(...usual(list).map(c => {
             const tr = el('tr');
+            tr.sortItem = c;
             const name = el('td');
             name.append(el('span', 'sw-name', c.name));
             if (c.project) name.append(' ', el('span', 'badge info', c.project));
@@ -270,8 +260,9 @@
         if (q) list = list.filter(g => [g.name, String(g.vmId), g.tags, g.node].some(v => (v || '').toLowerCase().includes(q)));
         list = list.filter(g => window.bastionPick.has(st, [g.type, g.status]));
         title('VMs und Container', list.length);
-        rows.replaceChildren(...sortBy(list).map(g => {
+        rows.replaceChildren(...usual(list).map(g => {
             const tr = el('tr');
+            tr.sortItem = g;
             const name = el('td');
             name.append(el('span', 'sw-name', g.name));
             if (g.template) name.append(' ', el('span', 'badge', 'Vorlage'));
@@ -284,10 +275,10 @@
             const type = el('td'); type.append(el('span', 'badge ' + (g.type === 'qemu' ? 'brand' : 'dark'), g.type === 'qemu' ? 'VM' : 'LXC'));
             const run = g.status === 'running';
             const act = el('td', 'live-actions');
-            const snapButton = iconButton('Snapshots', Icons.snap, () => openGuest(g, 'snapshots'));
-            act.append(...guestButtons(g), snapButton);
+            act.append(...guestButtons(g), iconButton('Snapshots', Icons.snap, () => openGuest(g, 'snapshots')));
             rowOpens(tr, act, g, x => openGuest(x, 'overview'));
             tr.append(td(String(g.vmId), 'num mono'), name, type, td(g.node, 'muted'), st,
+                window.bastionSnaps.count(g.snapshots, () => openGuest(g, 'snapshots'), 'Die Anzahl meldet der Agent ab Version 0.84.0.'),
                 td(run ? `${g.cpu.toFixed(1).replace('.', bastionLang.comma)} % von ${g.cpus}` : `${g.cpus} vCPU`, 'num'),
                 td(run ? `${fmtBytes(g.mem)} / ${fmtBytes(g.maxMem)}` : fmtBytes(g.maxMem), 'num'),
                 td(g.maxDisk ? fmtBytes(g.maxDisk) : '—', 'num'), td(run ? fmtUptime(g.uptime) : '—', 'num muted'), act);
@@ -305,17 +296,21 @@
         if (snapOf !== of && snapOf?.id !== of.id) return;
         detail.querySelector('[data-detail-tab=snapshots]').textContent = r.ok ? `Snapshots (${(r.data || []).length})` : 'Snapshots';
         if (!r.ok) { body.replaceChildren(Object.assign(el('tr'), { innerHTML: '' })); body.firstChild.append(Object.assign(td(r.message, 'muted'), { colSpan: 5 })); return; }
-        const list = r.data || [];
+        const list = r.data || [], row = items.find(g => g.id === of.id);
+        if (row && row.snapshots !== list.length) { row.snapshots = list.length; render(); }
         if (!list.length) { const tr = el('tr'); tr.append(Object.assign(td('Keine Snapshots.', 'muted'), { colSpan: 5 })); body.replaceChildren(tr); return; }
-        body.replaceChildren(...list.map(s => {
+        body.replaceChildren(...window.bastionSnaps.rows(list, { id: s => s.name, parent: s => s.parent, time: s => s.time }).map(entry => {
+            const s = entry.item;
+            if (!s) return window.bastionSnaps.now(entry, 5);
             const tr = el('tr');
+            tr.sortItem = s;
             const act = el('td', 'live-actions');
             if (can.snapshots) {
                 act.append(iconButton('Zurücksetzen', Icons.restore, async () => { const res = await guestOp(snapOf, 'rollback', { name: s.name }); if (res) loadSnapshots(); }));
                 act.append(iconButton('Löschen', Icons.trash, async () => { const res = await guestOp(snapOf, 'delsnapshot', { name: s.name }); if (res) setTimeout(loadSnapshots, 1500); }, 'danger'));
                 act.querySelectorAll('button').forEach(b => { b.disabled = stand.offline; });
             }
-            tr.append(td(s.name, 'sw-name'), td(fmtTime(s.time), 'muted'), td(s.description, 'muted'), td(s.vmState ? 'ja' : '—'), act);
+            tr.append(window.bastionSnaps.cell(entry, s.name), td(fmtTime(s.time), 'muted'), td(s.description, 'muted'), td(s.vmState ? 'ja' : '—'), act);
             return tr;
         }));
     }
@@ -372,7 +367,7 @@
         } catch (e) { setState(e.message, ''); }
         finally { busy = false; }
     }
-    function render() { markSort(); if (docker) renderContainers(); else renderGuests(); }
+    function render() { if (docker) renderContainers(); else renderGuests(); }
     const stand = window.bastionStand({ root, setState, load, every: 10000 });
     load();
 })();

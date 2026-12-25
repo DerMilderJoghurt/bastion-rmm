@@ -157,6 +157,7 @@ public sealed partial class IndexModel(
         var now = DateTimeOffset.UtcNow;
         var cutoff = now - options.Value.OfflineAfter;
         var inherited = await Maintenance.SitesAsync(db, now, ct);
+        var setup = await Commissioning.SitesAsync(db, ct);
         var usable = await rustDesk.UsableAsync(db, ct);
         var locks = await remoteRules.ResolveAsync(db, agents, ct);
         var networkLocks = await remoteRules.NetworkLocksAsync(db, withoutAgent, ct);
@@ -177,7 +178,7 @@ public sealed partial class IndexModel(
                     a.LastSeenUtc, updates.Total, a.OsPlatform,
                     ActsFor(access, s?.CustomerId, a, locks[a.Id], usable.Contains(a.Id)),
                     extras.Values(a, s?.CustomerId, online, geo.ProviderOf(DeviceOverview.PublicIpOf(a) ?? a.LastRemoteIp)?.Name),
-                    DeviceState.For(a, online, maintenance, now, offline.Current), SystemUpdates: updates.System, Look: NetworkDevices.NetworkDeviceKinds.ForAgent(a).View, Computer: a.SystemHostname, TagFrom: tags.From, Session: DeviceSessions.View(a, online));
+                    DeviceState.For(a, online, maintenance || a.SiteId is { } at && setup.Contains(at), now, offline.Current), SystemUpdates: updates.System, Look: NetworkDevices.NetworkDeviceKinds.ForAgent(a).View, Computer: a.SystemHostname, TagFrom: tags.From, Session: DeviceSessions.View(a, online));
             })
             .Concat(withoutAgent.Select(d => NetworkRow(d, access, extras, networkLocks[d.Id])))
             .Select(d => checks.TryGetValue(d.Id, out var counts) && access.Has(Permissions.ChecksView, d.CustomerId) ? d with { Checks = counts } : d)
@@ -426,8 +427,9 @@ public sealed partial class IndexModel(
 
     private static IEnumerable<string> Devices_ParseTags(string? input) => Pages.Devices.DetailsModel.ParseTags(input);
 
+    /// <summary>Größe in GB, unter 1 GB in MB. Zahlen schreibt der Server deutsch, die Übersetzung setzt sie um.</summary>
     public static string FormatBytes(long bytes)
-        => bytes <= 0 ? "–" : $"{bytes / 1024d / 1024 / 1024:0.#} GB";
+        => bytes <= 0 ? "–" : (bytes >= 1L << 30 ? $"{bytes / (double)(1L << 30):0.#} GB" : bytes >= 1L << 20 ? $"{bytes / (double)(1L << 20):0} MB" : $"{Math.Max(1, bytes / 1024)} KB").Replace('.', ',');
 
     private JsonResult Result(bool ok, string message) => new(new { ok, message });
 }

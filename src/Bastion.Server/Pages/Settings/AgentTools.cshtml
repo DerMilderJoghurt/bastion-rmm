@@ -1,0 +1,23 @@
+@page "/settings/agent-tools"
+@model Bastion.Server.Pages.Settings.AgentToolsModel
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Zusatzprogramme";
+}
+<div class="page-head"><div><partial name="_AgentTabs" model='"tools"' />
+    <p class="summary">PowerShell 7 für die Shell und ffmpeg für die Videocodecs VP9 und AV1 der Fernwartung. Bastion hält beide auf den Windows-Geräten aktuell, ohne neues Image und ohne neuen Agent. Eine laufende Fernwartung wartet das Update ab.</p></div></div>
+
+@if (Model.Message is not null) { <div class="notice @(Model.MessageBad ? "error-box" : "info")" data-toast="@(Model.MessageBad ? "error" : "ok")">@Model.Message</div> }
+@if (!Model.AutoUpdate)
+{
+    <div class="notice warn-box"><strong>Agent-Updates sind abgeschaltet.</strong> In der Konfiguration steht <code>BASTION_AGENT_AUTO_UPDATE=false</code>. Freigaben wirken erst, wenn das wieder eingeschaltet ist.</div>
+}
+
+<partial name="_UpdateCards" model="Model.Cards" />
+
+<div data-av-state><partial name="_AgentToolsState" model="Model" /></div>
+
+<partial name="_TestDevices" model='new Bastion.Server.Pages.Settings.TestDevices("/Settings/AgentTools", "Testgeräte für", "Verbundene Geräte bekommen die Version sofort. Startet sie dort nicht, bleibt die alte aktiv.",
+    [.. Model.Devices.DistinctBy(d => d.Id).OrderBy(d => d.Name).Select(d => new Bastion.Server.Pages.Settings.TestDevices.Row(d.Id, d.Name, d.Customer, d.Platform, d.Online))])' />
+<script src="~/js/update-settings.js" asp-append-version="true"></script>
+<script src="~/js/agent-version.js" asp-append-version="true"></script>

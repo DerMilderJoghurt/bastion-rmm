@@ -30,6 +30,11 @@
         for (const v of [value].flat()) if (v) params.append(name, v);
         params.delete('p');
     }
+    // Normal steht das Neueste oben, dann nennt die Adresse keine Reihenfolge.
+    const sortNow = () => params.get('sort') ? { key: params.get('sort'), dir: params.get('dir') === 'desc' ? -1 : 1 } : null;
+    function sortBy(key, dir) { set('sort', key); set('dir', key && (dir < 0 ? 'desc' : 'asc')); load(); }
+    const SortKinds = { time: 'date', start: 'date', end: 'date', length: 'dur', severity: ['Unkritische zuerst', 'Kritische zuerst'], result: ['Erfolgreiche zuerst', 'Fehlgeschlagene zuerst'], context: ['Ohne Gerät zuerst', 'Mit Gerät zuerst'] };
+    const sorting = key => ({ kind: () => SortKinds[key], get: () => { const s = sortNow(); return !s ? 0 : s.key === key ? s.dir : null; }, set: dir => sortBy(dir ? key : '', dir) });
     // Eingabefelder aus der Adresse füllen (nach Vorlage oder Zurücksetzen).
     function fillForm() {
         for (const f of Fields) form.elements[f].value = params.getAll(f).join('\n');
@@ -52,10 +57,8 @@
         const t = e.target;
         const sort = t.closest('[data-sort]'), page = t.closest('[data-audit-list] [data-page]'), clear = t.closest('[data-audit-clear]');
         if (sort) {
-            const th = sort.closest('th');
-            // Zeit und neue Spalten beginnen dort, wo man es erwartet: Zeit absteigend, Text aufsteigend.
-            const dir = th.classList.contains('sorted') ? (th.dataset.dir === 'desc' ? 'asc' : 'desc') : ['time', 'start', 'end', 'length', 'severity'].includes(sort.dataset.sort) ? 'desc' : 'asc';
-            set('sort', sort.dataset.sort); set('dir', dir); load();
+            const n = window.bastionSort.next(sortNow(), sort.dataset.sort);
+            sortBy(n?.key, n?.dir);
         } else if (page) { params.set('p', page.dataset.page); load().then(() => list().scrollIntoView({ block: 'nearest' })); }
         else if (clear) { for (const name of Multi) set(name, []); fillForm(); load(); }
         else if (t.closest('[data-audit-row]') && !t.closest('a') && !String(getSelection())) {
@@ -70,11 +73,11 @@
     const buttons = new Map();
     function filters() {
         for (const th of list().querySelectorAll('th[data-col-filter]')) {
-            const name = th.dataset.colFilter, label = th.dataset.label;
+            const name = th.dataset.colFilter, label = th.dataset.label, key = th.querySelector('[data-sort]').dataset.sort;
             if (!buttons.has(name)) buttons.set(name, bastionFilter.button(label, b => {
                 const chosen = bastionFilter.parse(params.getAll(name));
                 bastionFilter.popup(b, {
-                    label, chosen, change: () => { set(name, bastionFilter.build(chosen)); if (Fields.includes(name)) fillForm(); load(); },
+                    label, chosen, sort: sorting(key), change: () => { set(name, bastionFilter.build(chosen)); if (Fields.includes(name)) fillForm(); load(); },
                     async load() {
                         const q = new URLSearchParams(params); q.delete('p'); q.set('handler', 'Values'); q.set('col', name);
                         const r = await fetch(location.pathname + '?' + q, { cache: 'no-store' });

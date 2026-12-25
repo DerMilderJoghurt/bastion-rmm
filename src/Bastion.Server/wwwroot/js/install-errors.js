@@ -44,7 +44,15 @@
         return [...map].map(([id, rows]) => ({ id: by + '\n' + id, rows, open: rows.filter(r => !r.fixed).length })).sort((a, b) => b.open - a.open || b.rows.length - a.rows.length || b.rows[0].at.localeCompare(a.rows[0].at));
     }
     /** Je Gerät und Programm reicht der letzte Fehlschlag, auch wenn es mehrere gab. */
-    const retryable = rows => { const seen = new Set(); return rows.filter(r => r.retry && !running.has(step(r)) && !seen.has(step(r)) && seen.add(step(r))); };
+    const retryable = rows => { const seen = new Set(); return rows.filter(r => r.retry && !r.queue && !running.has(step(r)) && !seen.has(step(r)) && seen.add(step(r))); };
+
+    const Again = window.bastionReinstall;
+    /** Fehler, die zu einem einzelnen Paket gehören, das sich neu installieren lässt. */
+    const again = rows => rows.filter(r => r.package && Again.can(r.package)).map(r => ({ agent: r.agent, device: r.device, package: r.package, name: r.title }));
+    function started(results) {
+        for (const x of (results || []).filter(x => x.ok && !x.queued)) running.set([x.agent, 'install', x.package.toLowerCase()].join('\n'), Date.now());
+        if (results) refresh();
+    }
 
     const tables = {};
     for (const t of root.querySelectorAll('[data-ie-table]')) {
@@ -67,7 +75,7 @@
         }
         t.host.scrollTop = top;
         clearTimeout(timer);
-        timer = setTimeout(refresh, running.size ? 5000 : 30000);
+        timer = setTimeout(refresh, running.size || view.rows.some(r => r.queue) ? 5000 : 30000);
     }
 
     function line(g) {
@@ -80,6 +88,8 @@
         errors.dataset.filter = String(g.rows.length);
         const info = el('td', null, kind.info(g.rows)), last = el('td', 'muted', when(g.rows[0].at)), act = el('td', 'take-actions'), can = retryable(g.rows);
         if (by === 'cause') info.dataset.filter = [...new Set(g.rows.map(x => x.title))].join('\n');
+        const fresh = again(can);
+        if (fresh.length) act.append(Again.button(fresh, { failed: true, from: 'errors', done: started }, 'secondary small', fresh.length === 1 ? 'Neu installieren' : `Alle ${fresh.length} neu installieren`));
         if (can.length) act.append(button(can.length === 1 ? 'Erneut versuchen' : `Alle ${can.length} erneut versuchen`, 'secondary small', () => retry(can)));
         return el('tr', null, name, errors, el('td', null, kind.other(g.rows)), info, last, act);
     }
@@ -93,10 +103,12 @@
             if (by === 'cause') head.append(el('span', null, r.title));
             const info = el('span', 'take-info', el('span', 'badge outline', Show.Action[r.action]), r.version && el('span', 'mono fine', r.version), (r.inner || r.code) && el('span', 'badge ie-code mono', `Code ${r.inner || r.code}`), el('span', 'muted fine', when(r.at)));
             if (r.fixed) { const b = el('span', 'badge ok', 'Behoben'); b.dataset.tip = `Später gelungen oder nicht mehr offen, ${when(r.fixed)}`; info.append(b); }
+            else if (r.queue) { const b = el('span', 'badge info', r.queue.startsWith('Wartet.') ? 'Wartet' : r.queue); if (r.queue.startsWith('Wartet.')) b.dataset.tip = r.queue; info.append(b); }
             else if (running.has(step(r))) info.append(el('span', 'badge info', 'Neuer Versuch läuft'));
             info.append(Show.button({ id: r.id }));
+            if (latest.has(r.id) && again([r]).length) info.append(Again.button(again([r]), { failed: true, from: 'errors', done: started }));
             if (latest.has(r.id)) info.append(button('Erneut versuchen', 'secondary small', () => retry([r])));
-            else if (!r.fixed && !r.retry) { const a = el('a', 'button ghost small', 'Zum Gerät'); a.href = `/devices/${r.agent}?tab=${r.action === 'upgrade' ? 'updates' : 'software'}`; info.append(a); }
+            else if (!r.fixed && !r.retry && !r.queue) { const a = el('a', 'button ghost small', 'Zum Gerät'); a.href = `/devices/${r.agent}?tab=${r.action === 'upgrade' ? 'updates' : 'software'}`; info.append(a); }
             ul.append(el('li', null, head, info, el('p', 'muted', by === 'cause' ? r.detail || r.message || r.cause : r.cause + (r.detail ? ' ' : ''), by !== 'cause' && r.detail ? el('span', 'mono fine', r.detail) : null)));
         }
         if (g.rows.length > shown.length) ul.append(el('li', null, button(`${g.rows.length - shown.length} weitere zeigen`, 'ghost small', () => { all.add(g.id); render(); })));

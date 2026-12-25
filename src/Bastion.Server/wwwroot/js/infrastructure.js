@@ -85,12 +85,8 @@
     // Ein Konto kann auch „Alle Benutzer“ heißen, das steht so in der Sprachdatei.
     const Accounts = { 'Dieses Gerät': 'Dieses Gerät', 'Ganzes Gerät': 'Ganzes Gerät', 'Alle Benutzer': 'Alle Benutzer' };
     const shown = (k, v) => k === 'account' ? Accounts[v] ?? v : Names0.has(k) || k.startsWith('cf:') || /^(mono|ip|copy|serial)$/.test(Cols.get(k)?.type) ? v : v.split('\n').map(bastionSay).join('\n');
-    function sortValue(r, k) {
-        const v = raw(r, k), type = Cols.get(k)?.type;
-        if (type === 'seen') return r.online ? Infinity : v ?? null;
-        if (v == null || v === '') return null;
-        return type === 'ip' ? String(v).split('.').map(n => n.padStart(3, '0')).join('.') : typeof v === 'string' ? v.toLowerCase() : v;
-    }
+    /** Verbundene Geräte zählen als zuletzt gesehen. */
+    const sortValue = (r, k) => Cols.get(k)?.type === 'seen' && r.online ? Infinity : raw(r, k) ?? null;
 
     // Kurze Namen, damit Zeilen niedrig bleiben. Hinweis, Suche, Filter und Export behalten den vollen Namen.
     const shortCpu = v => v.replace(/\((R|TM|C)\)/gi, '').replace(/\s@.*$/, '').replace(/\bwith Radeon.*$/i, '').replace(/\b(\d+|Dual|Quad|Six|Eight|Twelve|Sixteen)-Core\b/gi, '')
@@ -101,7 +97,10 @@
 
     // ---- Zustand ----
     const StateKey = 'bastion.infra.' + section;
-    const Default = () => ({ f: {}, sort: grouped ? (section === 'software' ? 'devices' : 'title') : 'name', desc: section === 'software', cols: {} });
+    const Default = () => ({ f: {}, sort: '', desc: false, cols: {} });
+    // Die normale Reihenfolge: nach dem Namen, Programme nach der Zahl der Geräte.
+    const Normal = grouped ? section === 'software' ? { sort: 'devices', desc: true } : { sort: 'title', desc: false } : { sort: 'name', desc: false };
+    const order = () => state.sort ? { sort: state.sort, desc: !!state.desc } : Normal;
     let state = Default(), page = 1, rows = [], open = new Set();
     /** Bis 0.70.0 gab es „OS-Release“ mit Funktionsupdate und Build in einem, und der Name des Systems enthielt die Version. */
     function upgrade(s) {
@@ -152,8 +151,14 @@
     const head = $('[data-inf-head]'), body = $('[data-inf-rows]');
     const colFilter = bastionFilter.columns({
         table: head.closest('table'), cols: () => state.cols, items: () => rows.filter(matches), label: k => grouped ? Group.find(g => g[0] === k)[1] : Cols.get(k).label,
-        value: text, name: shown, change: () => { page = 1; save(); grouped ? load() : render(); },
+        value: text, name: shown, sort: k => sorting.menu(k), change: () => { page = 1; save(); grouped ? load() : render(); },
         load: grouped ? async k => (await get('Values', groupQuery({ col: k }))).map(([v, n]) => [v === '' ? bastionFilter.Empty : v, n, k === 'kind' ? KindText[v] || v : k === 'extra' ? bastionSay(v) : undefined]) : null,
+    });
+    const SortKinds = { size: 'num', number: 'num', bytes: 'num', day: 'date', dayOnly: 'date', date: 'date', viewed: 'date', seen: 'date', num: 'num' };
+    const kindOf = k => grouped ? { devices: 'num', extra: 'num' }[k] ?? 'text' : k === 'name' ? 'text' : SortKinds[Cols.get(k)?.type] ?? window.bastionSort.keys(rows.slice(0, 500).map(r => raw(r, k)), Cols.get(k)?.label).kind;
+    const sorting = window.bastionSort.list({
+        get: () => ({ key: state.sort, dir: state.desc ? -1 : 1 }), kind: kindOf,
+        set: (key, dir) => { state.sort = key; state.desc = dir < 0; page = 1; save(); grouped ? load() : render(); },
     });
     const saveLayout = next => fetch('/api/me/hardware-columns', { method: 'POST', headers: { 'Content-Type': 'application/json', RequestVerificationToken: token }, body: JSON.stringify(next) }).then(r => { if (!r.ok) throw new Error(); });
     const chosenCols = () => columns.join() === DefaultCols.join() ? null : columns;
@@ -170,13 +175,7 @@
         if (canDrop()) head.append(el('th', 'sel'));
         for (const [k, label] of grouped ? Group : ['name', ...columns].map(k => [k, Cols.get(k).label])) {
             const th = el('th'); th.dataset.col = k;
-            const b = button('th-sort', null, () => {
-                if (state.sort === k) state.desc = !state.desc; else { state.sort = k; state.desc = grouped && (k === 'extra' || k === 'devices'); }
-                page = 1; save(); grouped ? load() : render();
-            });
-            b.append(el('span', null, label));
-            b.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10l4-4 4 4M8 14l4 4 4-4" /></svg>');
-            th.append(b);
+            th.append(sorting.button(k, label));
             th.append(colFilter.button(k));
             head.append(th);
         }
@@ -221,13 +220,7 @@
             w.content.append(window.bastionDom.field(picked ? 'Auf welchen Geräten?' : 'Auf welchem Gerät?', search), list); search.focus();
         }));
     }
-    function marks() {
-        head.querySelectorAll('th[data-col]').forEach(th => {
-            const on = th.dataset.col === state.sort;
-            th.classList.toggle('sorted', on); th.dataset.dir = state.desc ? 'desc' : 'asc';
-            if (on) th.setAttribute('aria-sort', state.desc ? 'descending' : 'ascending'); else th.removeAttribute('aria-sort');
-        });
-    }
+    const marks = () => sorting.mark(head);
     function message(t) { const tr = el('tr'), td = el('td', 'empty-row', t); td.colSpan = width(); tr.append(td); body.replaceChildren(tr); }
     const per = $('[data-inf-per]');
     window.bastionPaging.bindSelect(per, 'infra-' + section, () => { page = 1; grouped ? load() : render(); });
@@ -242,7 +235,7 @@
     }
 
     // ---- Programme, Dienste, Rollen ----
-    const groupQuery = extra => query({ q: f('q'), sub: f('sub'), sort: state.sort, desc: state.desc, cols: Object.keys(state.cols).length ? JSON.stringify(state.cols) : '', ...extra });
+    const groupQuery = extra => query({ q: f('q'), sub: f('sub'), ...order(), cols: Object.keys(state.cols).length ? JSON.stringify(state.cols) : '', ...extra });
     const idOf = g => (g.key + '\n' + (section === 'software' ? g.sub : '')).toLowerCase();
     let run = 0;
     async function load() {
@@ -399,7 +392,7 @@
         for (const c of list) Cols.set(c.key, { key: c.key, label: c.name, filter: true, group: 'Eigene Felder · ' + c.category, target: TargetLabel[c.target] || '' });
         columns = (saved?.columns || DefaultCols).filter(k => k !== 'name' && Cols.has(k));
         if (!columns.length) columns = [...DefaultCols];
-        if (!Cols.has(state.sort)) { state.sort = 'name'; state.desc = false; }
+        if (state.sort && !Cols.has(state.sort)) state.sort = '';
         buildHead();
     }
     const picked = window.bastionPick.has;
@@ -413,18 +406,15 @@
             if (!picked(f('ram'), fits)) return false;
         }
         if (f('gpu') && !has(v.gpu, f('gpu'))) return false;
-        for (const k of ['manufacturer', 'virtual', 'protection', 'key', 'access', 'password', 'state']) if (!picked(f(k), v[k] ?? '')) return false;
+        for (const k of ['manufacturer', 'machine', 'protection', 'key', 'access', 'password', 'state']) if (!picked(f(k), v[k] ?? '')) return false;
         if (!picked(f('class'), [v.class, r.laptop && 'Laptop'])) return false;
         return true;
     }
     function filtered() {
-        const k = state.sort, dir = state.desc ? -1 : 1;
-        return rows.filter(r => matches(r) && colFilter.pass(r)).sort((a, b) => {
-            const x = sortValue(a, k), y = sortValue(b, k);
-            // Fehlende Angaben stehen immer unten.
-            const c = x == null || y == null ? (x == null) - (y == null) : (typeof x === 'string' ? x.localeCompare(y, bastionLang.numbers, { numeric: true }) : x - y || 0) * dir;
-            return c || a.name.localeCompare(b.name, bastionLang.numbers, { sensitivity: 'base' }) || String(a.values.drive ?? '').localeCompare(b.values.drive ?? '');
-        });
+        const { sort, desc } = order(), type = SortKinds[Cols.get(sort)?.type];
+        const list = rows.filter(r => matches(r) && colFilter.pass(r)).sort((a, b) => a.name.localeCompare(b.name, bastionLang.numbers, { numeric: true, sensitivity: 'base' }) || String(a.values.drive ?? '').localeCompare(b.values.drive ?? ''));
+        // Fehlende Angaben stehen immer unten.
+        return window.bastionSort.order(list, r => sortValue(r, sort), desc ? -1 : 1, { label: Cols.get(sort)?.label, kind: sort === 'name' ? 'text' : type });
     }
     function render() {
         if (!known) return;
@@ -610,7 +600,7 @@
                     buildHead(); widths.use(sizes);
                     try { await saveLayout({ columns: chosenCols(), ...widths.state }); }
                     catch (e) { columns = before; buildHead(); widths.restore(was); render(); throw e; }
-                    if (!['name', ...columns].includes(state.sort)) { state.sort = 'name'; state.desc = false; }
+                    if (!['name', ...columns].includes(state.sort)) state.sort = '';
                     // Ein Filter auf einer ausgeblendeten Spalte wäre nicht mehr zu sehen.
                     for (const k of Object.keys(state.cols)) if (!columns.includes(k)) delete state.cols[k];
                     save(); render();

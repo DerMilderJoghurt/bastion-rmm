@@ -153,85 +153,109 @@ public static class SoftwareActions
 
     private static bool IsGuid(string s) => s.Length == 38 && s[0] == '{' && Guid.TryParse(s, out _);
 
-    public static async Task<AgentActionResult> UninstallAsync(IReadOnlyDictionary<string, string> args)
+    /// <summary>Ergebnis einer Deinstallation. Gemeldet wird es erst, wenn kein weiterer Versuch folgt.</summary>
+    /// <param name="Text">Was herauskam, wenn es geklappt hat.</param>
+    internal sealed record Uninstalled(string Key, string Name, string Source, string? Version, bool User, string? Error, int? Code, string Text, string? Log = null)
     {
-        if (OperatingSystem.IsMacOS()) return new AgentActionResult(false, "Deinstallieren geht hier nur unter Windows und Linux, auf dem Mac über „Software installieren“.");
-        if (!OperatingSystem.IsWindows()) return await LinuxUninstallAsync(args);
-        var id = args.TryGetValue("id", out var v) ? v : "";
-        var parts = id.Split('|', 2);
-        if (parts.Length != 2 || parts[1].Length is 0 or > 200 || parts[1].Contains('\\')) return new AgentActionResult(false, "Ungültige Anwendung.");
-        return await WindowsUninstallAsync(parts[0], parts[1]);
+        public static Uninstalled Refused(string key, string name, string error) => new(key, name, OperatingSystem.IsWindows() ? "exe" : "dpkg", null, false, error, null, "");
+    }
+
+    /// <summary>
+    /// Lässt sich das Programm deinstallieren? Gibt seinen Namen zurück oder, warum nicht. Nimmt apt weitere Pakete mit, nennt die Antwort sie,
+    /// und erst mit der bestätigten Liste in „with“ geht es weiter.
+    /// </summary>
+    public static async Task<(AgentActionResult? Refusal, string Name)> CheckUninstallAsync(IReadOnlyDictionary<string, string> args)
+    {
+        if (OperatingSystem.IsMacOS()) return (new AgentActionResult(false, "Deinstallieren geht hier nur unter Windows und Linux, auf dem Mac über „Software installieren“."), "");
+        if (!OperatingSystem.IsWindows()) return await LinuxCheckAsync(args);
+        using var target = WindowsTarget(args.GetValueOrDefault("id") ?? "");
+        return (target.Refusal is { } no ? new AgentActionResult(false, no) : null, target.Name);
+    }
+
+    /// <summary>Deinstalliert und wartet, bis das Programm fertig ist. Wirft nicht.</summary>
+    internal static Task<Uninstalled> UninstallAsync(IReadOnlyDictionary<string, string> args, OutputLog output)
+        => OperatingSystem.IsWindows() ? WindowsUninstallAsync(args.GetValueOrDefault("id") ?? "", output) : LinuxUninstallAsync(args, output);
+
+    /// <summary>Eintrag in „Programme und Features“, aufgelöst zu einem stillen Befehl.</summary>
+    private sealed record Target(string Prefix, string Sub, string Path, string Name, string? Version, string File, string Arguments, bool User, string? Refusal) : IDisposable
+    {
+        public IDisposable? Root { get; init; }
+        public void Dispose() => Root?.Dispose();
+        public static Target No(string why, string name = "") => new("", "", "", name, null, "", "", false, why);
     }
 
     [SupportedOSPlatform("windows")]
-    private static async Task<AgentActionResult> WindowsUninstallAsync(string prefix, string sub)
+    private static Target WindowsTarget(string id)
     {
-        RegistryKey? root = null;
+        const string Away = "Der Benutzer ist nicht angemeldet. Benutzer-Installationen lassen sich nur deinstallieren, solange er angemeldet ist.";
+        var parts = id.Split('|', 2);
+        if (parts.Length != 2 || parts[1].Length is 0 or > 200 || parts[1].Contains('\\')) return Target.No("Ungültige Anwendung.");
+        var (prefix, sub) = (parts[0], parts[1]);
+        RegistryKey? root;
         string path;
+        if (prefix is "HKLM64" or "HKLM32")
+        {
+            root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            path = prefix == "HKLM64" ? UninstallKey : UninstallKey32;
+        }
+        else if (prefix.StartsWith("HKU:S-1-5-21-", StringComparison.Ordinal) && prefix.Length < 120 && !prefix.Contains('\\'))
+        {
+            root = RegistryKey.OpenBaseKey(RegistryHive.Users, RegistryView.Registry64).OpenSubKey(prefix[4..]);
+            if (root is null) return Target.No(Away);
+            path = UninstallKey;
+        }
+        else return Target.No("Ungültige Anwendung.");
+        using var app = root.OpenSubKey(path + "\\" + sub);
+        var name = app is null ? null : Text(app, "DisplayName");
+        var user = prefix.StartsWith("HKU:", StringComparison.Ordinal);
+        var refusal = name is null ? "Die Anwendung ist nicht mehr installiert." : QuietCommand(app!, sub) is null ? $"„{name}“ bietet keine stille Deinstallation. Bitte über Fernwartung deinstallieren."
+            : user && Session(prefix) is null ? Away : null;
+        if (refusal is not null) { root.Dispose(); return Target.No(refusal, name ?? ""); }
+        var (file, arguments) = QuietCommand(app!, sub)!.Value;
+        return new Target(prefix, sub, path, name!, app!.Text("DisplayVersion"), file, arguments, user, null) { Root = root };
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static RemoteSessionEntry? Session(string prefix)
+    {
+        var account = UserName(prefix[4..]);
+        return WindowsSessions.List().Where(x => x.User.Length > 0 && string.Equals(x.User, account, StringComparison.OrdinalIgnoreCase)).OrderByDescending(x => x.State == "Aktiv").FirstOrDefault();
+    }
+
+    /// <summary>So lange darf ein Deinstallationsprogramm brauchen. Danach wartet es vermutlich unsichtbar auf eine Eingabe.</summary>
+    private static readonly TimeSpan UninstallLimit = TimeSpan.FromMinutes(60);
+
+    [SupportedOSPlatform("windows")]
+    private static async Task<Uninstalled> WindowsUninstallAsync(string id, OutputLog output)
+    {
+        using var target = WindowsTarget(id);
+        var name = target.Name;
+        if (target.Refusal is { } no) return Uninstalled.Refused(id, name.Length > 0 ? name : id, no);
+        var (with, logFile) = target.User ? (target.Arguments, null) : InstallerLog.For(target.File, target.Arguments);
+        var source = target.File.EndsWith("msiexec.exe", StringComparison.OrdinalIgnoreCase) ? "msi" : target.Arguments.StartsWith("/VERYSILENT", StringComparison.Ordinal) ? "inno" : target.Arguments.StartsWith("/S", StringComparison.Ordinal) ? "nsis" : "exe";
+        Uninstalled Result(string? error, int? code, string text = "") => new(id, name, source, target.Version, target.User, error, code, text, InstallerLog.Take(logFile));
+        output.Line($"[start] {target.File} {target.Arguments}{(target.User ? " runAs=Benutzer" : "")}");
+        int? exit;
         try
         {
-            if (prefix is "HKLM64" or "HKLM32")
-            {
-                root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
-                path = prefix == "HKLM64" ? UninstallKey : UninstallKey32;
-            }
-            else if (prefix.StartsWith("HKU:S-1-5-21-", StringComparison.Ordinal) && prefix.Length < 120 && !prefix.Contains('\\'))
-            {
-                root = RegistryKey.OpenBaseKey(RegistryHive.Users, RegistryView.Registry64).OpenSubKey(prefix[4..]);
-                if (root is null) return new AgentActionResult(false, "Der Benutzer ist nicht angemeldet. Benutzer-Installationen lassen sich nur deinstallieren, solange er angemeldet ist.");
-                path = UninstallKey;
-            }
-            else return new AgentActionResult(false, "Ungültige Anwendung.");
-            using var app = root?.OpenSubKey(path + "\\" + sub);
-            if (app?.GetValue("DisplayName") is not string name) return new AgentActionResult(false, "Die Anwendung ist nicht mehr installiert.");
-            if (QuietCommand(app, sub) is not var (file, arguments)) return new AgentActionResult(false, $"„{name}“ bietet keine stille Deinstallation. Bitte über Fernwartung deinstallieren.");
-            var user = prefix.StartsWith("HKU:", StringComparison.Ordinal);
-            var (with, logFile) = user ? (arguments, null) : InstallerLog.For(file, arguments);
-            Task<int?> run;
-            if (user)
-            {
-                // Seinen eigenen Eintrag kann der Benutzer ändern. Mit den Rechten des Dienstes dürfte er so alles, und die Deinstallation fände seine Einträge nicht.
-                var account = UserName(prefix[4..]);
-                var session = WindowsSessions.List().Where(x => x.User.Length > 0 && string.Equals(x.User, account, StringComparison.OrdinalIgnoreCase)).OrderByDescending(x => x.State == "Aktiv").FirstOrDefault();
-                if (session is null) return new AgentActionResult(false, "Der Benutzer ist nicht angemeldet. Benutzer-Installationen lassen sich nur deinstallieren, solange er angemeldet ist.");
-                run = new Channels.WindowsUserSession(session.Id) { Hidden = true }.RunAsync(file, [arguments], TimeSpan.FromMinutes(30));
-            }
-            else run = RunAsync(new ProcessStartInfo(file, with) { UseShellExecute = false, CreateNoWindow = true });
-            var source = file.EndsWith("msiexec.exe", StringComparison.OrdinalIgnoreCase) ? "msi" : arguments.StartsWith("/VERYSILENT", StringComparison.Ordinal) ? "inno" : arguments.StartsWith("/S", StringComparison.Ordinal) ? "nsis" : "exe";
-            var finish = FinishAsync(run, $"{prefix}|{sub}", name, app.Text("DisplayVersion"), source, user, logFile, prefix, path);
-            // Der Server wartet höchstens 45 Sekunden. Dauert es länger, läuft die Deinstallation im Hintergrund weiter und meldet ihr Ergebnis selbst.
-            return await Task.WhenAny(finish, Task.Delay(TimeSpan.FromSeconds(35))) == finish ? await finish
-                : new AgentActionResult(true, $"Deinstallation von „{name}“ läuft noch im Hintergrund. Bitte die Liste gleich neu laden.");
+            // Seinen eigenen Eintrag kann der Benutzer ändern. Mit den Rechten des Dienstes dürfte er so alles, und die Deinstallation fände seine Einträge nicht.
+            exit = target.User ? await new Channels.WindowsUserSession(Session(target.Prefix)!.Id) { Hidden = true }.RunAsync(target.File, [target.Arguments], UninstallLimit)
+                : await RunAsync(new ProcessStartInfo(target.File, with) { UseShellExecute = false, CreateNoWindow = true });
         }
-        finally { root?.Dispose(); }
-    }
-
-    /// <summary>Wartet auf das Ende, meldet es für „Installationsfehler“ und sagt, was herauskam. Wirft nie.</summary>
-    [SupportedOSPlatform("windows")]
-    private static async Task<AgentActionResult> FinishAsync(Task<int?> run, string id, string name, string? version, string source, bool user, string? logFile, string prefix, string path)
-    {
-        var job = Guid.NewGuid().ToString("N")[..12];
-        AgentActionResult Report(string? error, int? code, string done)
-        {
-            var log = InstallerLog.Take(logFile);
-            InstallReports.Add(InstallActions.Uninstall, id, name, source, error, code, null, log, version, job, user);
-            return error is null ? new AgentActionResult(true, done) : new AgentActionResult(false, error, AgentActions.ReportPrefix + job);
-        }
-        int? exit;
-        try { exit = await run; }
-        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 740) { return Report($"„{name}“ braucht zum Deinstallieren Administratorrechte, die der Benutzer nicht hat. Bitte über Fernwartung deinstallieren.", 740, ""); }
-        catch (System.ComponentModel.Win32Exception ex) { return Report($"Deinstallation von „{name}“ startet nicht: {ex.Message}", ex.NativeErrorCode, ""); }
-        catch (Exception ex) { return Report($"Deinstallation von „{name}“ startet nicht: {ex.Message}", null, ""); }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 740) { return Result($"„{name}“ braucht zum Deinstallieren Administratorrechte, die der Benutzer nicht hat. Bitte über Fernwartung deinstallieren.", 740); }
+        catch (System.ComponentModel.Win32Exception ex) { return Result($"Deinstallation von „{name}“ startet nicht: {ex.Message}", ex.NativeErrorCode); }
+        catch (Exception ex) { return Result($"Deinstallation von „{name}“ startet nicht: {ex.Message}", null); }
+        output.Line($"[ende] Exit-Code {exit?.ToString(CultureInfo.InvariantCulture) ?? "unbekannt"}");
         // Inno Setup und NSIS arbeiten in einer Kopie weiter, damit sie sich selbst löschen können. Fertig ist es erst, wenn der Eintrag weg ist.
-        for (var end = DateTime.UtcNow.AddMinutes(10); exit == 0 && Listed(prefix, path, id[(id.IndexOf('|') + 1)..]); await Task.Delay(500))
-            if (DateTime.UtcNow > end) return Report($"Das Deinstallationsprogramm von „{name}“ meldet Erfolg, das Programm ist aber noch eingetragen.", 0, "");
+        for (var end = DateTime.UtcNow.AddMinutes(10); exit == 0 && Listed(target.Prefix, target.Path, target.Sub); await Task.Delay(500))
+            if (DateTime.UtcNow > end) return Result($"Das Deinstallationsprogramm von „{name}“ meldet Erfolg, das Programm ist aber noch eingetragen.", 0);
         return exit switch
         {
-            0 => Report(null, 0, $"„{name}“ deinstalliert."),
-            3010 or 1641 => Report(null, exit, $"„{name}“ deinstalliert, ein Neustart ist nötig."),
-            1605 => Report(null, exit, $"„{name}“ war schon nicht mehr installiert."),
-            { } code => Report($"Deinstallation von „{name}“ fehlgeschlagen (Code {code}).", code, ""),
-            null => Report($"Die Deinstallation von „{name}“ ist nach 30 Minuten noch nicht fertig.", null, ""),
+            0 => Result(null, 0, $"„{name}“ deinstalliert."),
+            3010 or 1641 => Result(null, exit, $"„{name}“ deinstalliert, ein Neustart ist nötig."),
+            1605 => Result(null, exit, $"„{name}“ war schon nicht mehr installiert."),
+            { } code => Result($"Deinstallation von „{name}“ fehlgeschlagen (Code {code}).", code),
+            null => Result($"Die Deinstallation von „{name}“ ist nach {(int)UninstallLimit.TotalMinutes} Minuten noch nicht fertig.", null),
         };
     }
 
@@ -246,51 +270,75 @@ public static class SoftwareActions
     private static async Task<int?> RunAsync(ProcessStartInfo info)
     {
         using var p = VerboseLog.Start(info)!;
-        await p.WaitForExitAsync();
+        using var limit = new CancellationTokenSource(UninstallLimit);
+        try { await p.WaitForExitAsync(limit.Token); }
+        // Sonst käme die Warteschlange nie weiter.
+        catch (OperationCanceledException) { try { p.Kill(true); } catch (InvalidOperationException) { } return null; }
         return p.ExitCode;
     }
 
     // ---- Linux ----
 
-    /// <summary>
-    /// Id = „dpkg|curl“, „rpm|curl“, „flatpak|org.example.App@max“ oder „snap|firefox“. Nimmt apt dabei weitere Pakete mit, passiert zuerst nichts:
-    /// Die Antwort nennt sie, und erst mit der bestätigten Liste in „with“ wird entfernt.
-    /// </summary>
-    private static async Task<AgentActionResult> LinuxUninstallAsync(IReadOnlyDictionary<string, string> args)
+    private static (string Source, string Package, string Manager) LinuxTarget(IReadOnlyDictionary<string, string> args)
     {
         var (source, package) = (args.GetValueOrDefault("id") ?? "").Split('|', 2) is [var s, var p] ? (s, p) : ("", "");
-        if (source is not ("dpkg" or "rpm" or "flatpak" or "snap") || !UnixPackages.ValidName(package)) return new AgentActionResult(false, "Ungültige Anwendung.");
-        var manager = source switch { "dpkg" => "apt", "rpm" => UnixPackages.Managers().FirstOrDefault() ?? "", _ => source };
+        return source is not ("dpkg" or "rpm" or "flatpak" or "snap") || !UnixPackages.ValidName(package) ? ("", "", "")
+            : (source, package, source switch { "dpkg" => "apt", "rpm" => UnixPackages.Managers().FirstOrDefault() ?? "", _ => source });
+    }
+
+    private static string LinuxName(string source, string package) => Flatpak.Split(package) is var (app, user) && source == "flatpak" && user is not null ? $"{app} ({user})" : package;
+
+    /// <summary>Id = „dpkg|curl“, „rpm|curl“, „flatpak|org.example.App@max“ oder „snap|firefox“.</summary>
+    private static async Task<(AgentActionResult? Refusal, string Name)> LinuxCheckAsync(IReadOnlyDictionary<string, string> args)
+    {
+        var (source, package, manager) = LinuxTarget(args);
+        if (package.Length == 0) return (new AgentActionResult(false, "Ungültige Anwendung."), "");
+        AgentActionResult? No(string text, string? output = null) => new(false, text, output);
+        AgentActionResult? refusal = null;
         if (manager == "apt")
         {
             var (code, plan) = await UnixPackages.RunAsync("/usr/bin/apt-get", ["-s", "remove", "--", package], TimeSpan.FromSeconds(30));
-            if (code != 0) return new AgentActionResult(false, $"„{package}“ lässt sich nicht entfernen: " + plan.Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim());
             var others = AptRemovals(plan).Where(n => n != package).ToList();
             var agreed = (args.GetValueOrDefault("with") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
-            if (others.Count > MaxRemovals) return new AgentActionResult(false, $"Ohne „{package}“ müssten {others.Count} weitere Pakete weg. So viel entfernt Bastion nicht auf einmal, bitte am Gerät erledigen.");
-            if (others.Any(n => !agreed.Contains(n))) return new AgentActionResult(false, $"Dabei würden auch {others.Count} weitere Pakete entfernt: {string.Join(", ", others)}", string.Join(',', others));
+            if (code != 0) refusal = No($"„{package}“ lässt sich nicht entfernen: " + plan.Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim());
+            else if (others.Count > MaxRemovals) refusal = No($"Ohne „{package}“ müssten {others.Count} weitere Pakete weg. So viel entfernt Bastion nicht auf einmal, bitte am Gerät erledigen.");
+            else if (others.Any(n => !agreed.Contains(n))) refusal = No($"Dabei würden auch {others.Count} weitere Pakete entfernt: {string.Join(", ", others)}", string.Join(',', others));
         }
         else if (source == "rpm")
         {
             var (code, needed) = await UnixPackages.RunAsync("/usr/bin/rpm", ["-e", "--test", "--", package], TimeSpan.FromSeconds(30));
-            if (code != 0) return new AgentActionResult(false, $"„{package}“ lässt sich nicht entfernen, andere Pakete brauchen es: " + string.Join(", ", needed.Split('\n').Skip(1).Select(l => l.Trim()).Where(l => l.Length > 0).Take(5)));
+            if (code != 0) refusal = No($"„{package}“ lässt sich nicht entfernen, andere Pakete brauchen es: " + string.Join(", ", needed.Split('\n').Skip(1).Select(l => l.Trim()).Where(l => l.Length > 0).Take(5)));
         }
-        var (cmd, error) = await UnixPackages.CommandAsync(manager, package, "uninstall", null);
-        if (cmd is null) return new AgentActionResult(false, error ?? "Das geht hier nicht.");
-        var name = Flatpak.Split(package) is var (app, user) && source == "flatpak" && user is not null ? $"{app}“ für „{user}" : package;
-        // Der Server wartet höchstens 45 Sekunden. Dauert es länger, läuft die Deinstallation im Hintergrund weiter.
-        var run = FinishAsync();
-        return await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(25))) == run ? await run
-            : new AgentActionResult(true, $"Deinstallation von „{name}“ läuft noch im Hintergrund. Bitte die Liste gleich neu laden.");
+        if (refusal is null && await UnixPackages.CommandAsync(manager, package, "uninstall", null) is (null, var error)) refusal = No(error ?? "Das geht hier nicht.");
+        return (refusal, LinuxName(source, package));
+    }
 
-        async Task<AgentActionResult> FinishAsync()
-        {
-            var (exit, output) = await UnixPackages.RunAsync(cmd.File, cmd.Args, TimeSpan.FromMinutes(30), cmd.Env?.ToDictionary());
-            var problem = cmd.IsOk(exit) ? null : $"Deinstallation von „{name}“ fehlgeschlagen: " + ((cmd.Tool == "brew" ? AppSwap.Explain(output) : null) ?? output.Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim() ?? $"Code {exit}");
-            var job = Guid.NewGuid().ToString("N")[..12];
-            InstallReports.Add(InstallActions.Uninstall, $"{source}|{package}", package, cmd.Tool, problem, exit, output, jobId: job);
-            return problem is null ? new AgentActionResult(true, $"„{name}“ deinstalliert.") : new AgentActionResult(false, problem, AgentActions.ReportPrefix + job);
-        }
+    /// <summary>Würde das Entfernen andere Pakete mitnehmen oder scheitern? Dann kommt das Programm beim Neuinstallieren nicht vollständig zurück.</summary>
+    internal static async Task<string?> RemovalProblemAsync(string manager, string package)
+    {
+        if (manager is not ("apt" or "dnf" or "zypper")) return null; // pacman, Homebrew, Flatpak und Snap entfernen nichts, was noch gebraucht wird.
+        var (refusal, _) = await LinuxCheckAsync(new Dictionary<string, string> { ["id"] = (manager == "apt" ? "dpkg|" : "rpm|") + package });
+        return refusal is null ? null : $"{refusal.Message.TrimEnd('.')}. Deshalb deinstalliert Bastion es nicht. „Darüber installieren“ geht trotzdem.";
+    }
+
+    private static async Task<Uninstalled> LinuxUninstallAsync(IReadOnlyDictionary<string, string> args, OutputLog output)
+    {
+        var id = args.GetValueOrDefault("id") ?? "";
+        // Seit dem Einreihen kann sich etwas geändert haben, auch welche Pakete mit gehen.
+        var (refusal, name) = await LinuxCheckAsync(args);
+        if (refusal is not null) return Uninstalled.Refused(id, name.Length > 0 ? name : id, refusal.Message);
+        var (source, package, manager) = LinuxTarget(args);
+        var (cmd, error) = await UnixPackages.CommandAsync(manager, package, "uninstall", null);
+        if (cmd is null) return Uninstalled.Refused(id, name, error ?? "Das geht hier nicht.");
+        var psi = new ProcessStartInfo(cmd.File) { WorkingDirectory = "/tmp" };
+        foreach (var a in cmd.Args) psi.ArgumentList.Add(a);
+        psi.Environment["LC_ALL"] = "C";
+        foreach (var (k, v) in cmd.Env ?? new Dictionary<string, string>()) psi.Environment[k] = v;
+        output.Line($"[start] {cmd.Display}");
+        var (exit, text) = await output.RunAsync(psi, TimeSpan.FromMinutes(30));
+        output.Line($"[ende] Exit-Code {exit}");
+        var problem = cmd.IsOk(exit) ? null : $"Deinstallation von „{name}“ fehlgeschlagen: " + (text.Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim() ?? $"Code {exit}");
+        return new Uninstalled(id, name, cmd.Tool, null, false, problem, exit, $"„{name}“ deinstalliert.");
     }
 
     private const int MaxRemovals = 40;

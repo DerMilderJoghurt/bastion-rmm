@@ -48,9 +48,13 @@ internal static class InventoryGaps
     {
         // Agents vor 0.80.1 melden ohne Antwort „Workstation“ und kein Notebook.
         var guessed = now is { Domain: null, Manufacturer: null, DeviceType: "Workstation", IsLaptop: false };
+        var kind = now.Virtualization ?? was.Virtualization;
+        var inside = VirtualKinds.IsContainer(kind);
         return now with
         {
-            Manufacturer = Or(now.Manufacturer, was.Manufacturer), Model = Or(now.Model, was.Model), SerialNumber = Or(now.SerialNumber, was.SerialNumber),
+            // Ein Container hat keine eigene Hardware. Was ältere Agents dort meldeten, gehört dem Host.
+            Manufacturer = inside ? null : Or(now.Manufacturer, was.Manufacturer), Model = inside ? null : Or(now.Model, was.Model), SerialNumber = inside ? null : Or(now.SerialNumber, was.SerialNumber),
+            Virtualization = kind,
             // Aus der Domäne ausgetreten ist das Gerät nur, wenn es eine neue Angabe nennt.
             Domain = Or(now.Domain, was.Domain), AdOu = string.IsNullOrWhiteSpace(now.Domain) ? Or(now.AdOu, was.AdOu) : now.AdOu,
             DeviceType = guessed ? was.DeviceType ?? now.DeviceType : Or(now.DeviceType, was.DeviceType), IsLaptop = guessed ? was.IsLaptop ?? now.IsLaptop : now.IsLaptop ?? was.IsLaptop,

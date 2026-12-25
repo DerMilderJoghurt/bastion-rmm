@@ -121,6 +121,7 @@ public sealed partial class DetailsModel
         if (agent is null) return denied!;
         var wanted = Picked(ids);
         var chosen = all.Where(c => c.Runs && (wanted.Count == 0 || wanted.Contains(c.Check.Id))).ToList();
+        if (chosen.Count == 0 && all.Any(c => c is { Removed: false, Enabled: true, Setup: true })) return Answer(false, "Kunde oder Standort ist in Einrichtung, dort laufen keine Checks.");
         if (chosen.Count == 0)
             return Answer(false, all.FirstOrDefault(c => !c.Removed && c.Enabled && c.Problem is not null && (wanted.Count == 0 || wanted.Contains(c.Check.Id)))?.Problem
                 ?? (wanted.Count > 0 ? "Der Check ist ausgeschaltet." : "Auf diesem Gerät ist kein Check eingeschaltet."));

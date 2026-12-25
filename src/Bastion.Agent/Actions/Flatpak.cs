@@ -192,6 +192,18 @@ public static partial class Flatpak
         return (new PackageCommand(file, all, "flatpak", c => c == 0, Utf8), null);
     }
 
+    /// <summary>Neu installieren aus der Quelle, aus der das Programm kommt. Vorab laden kann Flatpak nichts, aber nachsehen, ob es das Programm dort noch gibt.</summary>
+    internal static async Task<(ReinstallPlan? Plan, string? Error)> ReinstallAsync(string package, PackageCommand? remove)
+    {
+        var (app, name) = Split(package);
+        var user = name is null ? null : (await UsersAsync()).FirstOrDefault(u => u.Name == name);
+        var apps = ParseApps((await RunAsync(user, TimeSpan.FromSeconds(30), true, "list", Scope(user), "--columns=application,version,name,origin,size")).Output);
+        if (apps.FirstOrDefault(a => a.Id == app)?.Origin is not { } origin || !RemoteName().IsMatch(origin)) return (null, "Flatpak findet dieses Programm auf dem Gerät nicht.");
+        PackageCommand Make(params string[] args) { var (file, all) = Call(user, args); return new PackageCommand(file, all, "flatpak", c => c == 0, Utf8); }
+        return (new ReinstallPlan(remove is null ? null : Make("remote-info", Scope(user), origin, app), remove,
+            Make(["install", Scope(user), "-y", "--noninteractive", .. remove is null ? (string[])["--reinstall"] : ["--or-update"], origin, app])), null);
+    }
+
     /// <summary>Flathub als Quelle einrichten, für alle oder für einen Benutzer. Gibt die Fehlermeldung zurück oder null.</summary>
     public static async Task<string?> AddFlathubAsync(User? user = null)
     {

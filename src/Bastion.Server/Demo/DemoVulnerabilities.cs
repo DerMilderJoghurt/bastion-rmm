@@ -14,6 +14,40 @@ internal static class DemoVulnerabilities
 {
     private static readonly string[] Feeds = ["kev", "nvd", "cve", "msrc", "ubuntu:noble", "epss", "euvd"];
 
+    /// <summary>„Jetzt aktualisieren“ zeigt, wie ein Lauf aussieht. Geladen wird dabei nichts.</summary>
+    public static void Play(VulnFeeds feeds, IServiceScopeFactory scopes, TimeProvider time)
+    {
+        if (feeds.Playing) return;
+        feeds.Playing = true;
+        string[] keys = ["kev", "euvd:kev", "epss", "ubuntu:noble", .. Enumerable.Range(0, 4).Select(i => "msrc:" + time.GetUtcNow().AddMonths(-i).ToString("yyyy-MMM", System.Globalization.CultureInfo.InvariantCulture)), "cve", "nvd", "euvd:ids", "euvd"];
+        feeds.Progress.Begin(keys);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                foreach (var key in keys)
+                {
+                    feeds.Progress.Start(key);
+                    await Task.Delay(300, CancellationToken.None);
+                    var size = key switch { "cve" => 24, "nvd" or "ubuntu:noble" => 14, _ => 6 };
+                    foreach (var read in new[] { false, true })
+                    {
+                        if (read) feeds.Progress.Read(size); else feeds.Progress.Load(size);
+                        for (var i = 0; i < size; i++, feeds.Progress.Add(1)) await Task.Delay(250, CancellationToken.None);
+                    }
+                    await using (var scope = scopes.CreateAsyncScope())
+                    {
+                        var now = time.GetUtcNow();
+                        var stored = key.StartsWith("euvd", StringComparison.Ordinal) ? "euvd" : key.Split(':')[0] == "msrc" ? "msrc" : key;
+                        await scope.ServiceProvider.GetRequiredService<BastionDbContext>().VulnFeeds.Where(f => f.Key == stored).ExecuteUpdateAsync(s => s.SetProperty(f => f.FetchedUtc, now).SetProperty(f => f.TriedUtc, now));
+                    }
+                    feeds.Progress.Finish(key, true);
+                }
+            }
+            finally { feeds.Progress.End(); feeds.Playing = false; }
+        });
+    }
+
     public static async Task CreateAsync(IServiceProvider services, BastionDbContext db, DemoData.World w)
     {
         await using var stream = typeof(DemoVulnerabilities).Assembly.GetManifestResourceStream("demo-cves") ?? throw new InvalidOperationException("cves.json fehlt im Programm.");

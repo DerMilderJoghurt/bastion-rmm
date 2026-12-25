@@ -41,6 +41,8 @@ public static class Permissions
     public const string RemoteTunnel = "remote.tunnel";
     public const string VpnDevice = "vpn.device";
     public const string VpnNetwork = "vpn.network";
+    /// <summary>Weitere Netze eintragen, die ein Gerät erreicht (ab 0.80.0). Beim Kunden und Standort braucht es zusätzlich <see cref="CustomersEdit"/>.</summary>
+    public const string NetworksEdit = "networks.edit";
     public const string RoutersControl = "routers.control";
     public const string EventsView = "events.view";
     public const string RegistryView = "registry.view";
@@ -97,6 +99,7 @@ public static class Permissions
     public const string CustomersEdit = "customers.edit";
     public const string CustomersCreate = "customers.create";
     public const string CustomersDelete = "customers.delete";
+    public const string CustomersSetup = "customers.setup";
     public const string TokensView = "tokens.view";
     public const string TokensRenew = "tokens.renew";
     public const string UsersView = "users.view";
@@ -141,6 +144,7 @@ public static class Permissions
         new(FilesSession, "Fernzugriff", "Dateien als angemeldeter Benutzer", "Den Dateibrowser unter Windows mit den Rechten eines angemeldeten Benutzers öffnen, samt seinen Netzlaufwerken. Nach dem Update nur im Vollzugriff enthalten.", true, [FilesView, DevicesView]),
         new(VpnDevice, "Fernzugriff", "SSH, RDP und VPN zum Gerät", "Vom eigenen PC aus alle Ports des Geräts erreichen, mit dem Programm Bastion Connect.", true, [DevicesView]),
         new(VpnNetwork, "Fernzugriff", "VPN ins Agent-Netzwerk und Netzwerkscan", "Vom eigenen PC aus alle Geräte im Netz des Agents erreichen, auch solche ohne Agent, und das Netz danach durchsuchen (Netzwerkscan).", true, [DevicesView, VpnDevice]),
+        new(NetworksEdit, "Fernzugriff", "Weitere Netze eintragen", "Netze festlegen, die über das VPN ins Agent-Netzwerk zusätzlich erreichbar sind. Bei Kunden und Standorten braucht es dazu das Recht „Kunden bearbeiten“. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(RemoteTunnel, "Fernzugriff", "URL im Agentennetz öffnen", "Webseiten von Geräten im Netz des Agents (Router, Drucker, NAS) über den Agent im Browser öffnen.", true, [DevicesView]),
         new(RoutersControl, "Fernzugriff", "Router steuern", "FRITZ!Box und andere Router über TR-064 steuern: neu starten, Internet neu verbinden, WLAN und Steckdosen schalten, Geräte wecken und sperren, Updates installieren, Portfreigaben ändern, Einstellungen sichern. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(EventsView, "Fernzugriff", "Ereignisanzeige", "Windows-Ereignisprotokolle des Geräts lesen.", true, [DevicesView]),
@@ -197,6 +201,7 @@ public static class Permissions
         new(CustomersView, "Kunden & Standorte", "Kunden ansehen", "Kunden und Standorte anzeigen.", true, []),
         new(CustomersEdit, "Kunden & Standorte", "Kunden bearbeiten", "Kunden umbenennen, Standorte anlegen und bearbeiten.", true, [CustomersView]),
         new(CustomersCreate, "Kunden & Standorte", "Kunden anlegen", "Neue Kunden anlegen.", false, [CustomersView]),
+        new(CustomersSetup, "Kunden & Standorte", "Inbetriebnahme ändern", "Kunden und Standorte scharfschalten und stilllegen. Ist etwas stillgelegt, laufen dort keine Checks und es gibt keine Alarme. Nach dem Update nur im Vollzugriff enthalten.", true, [CustomersView]),
         new(CustomersDelete, "Kunden & Standorte", "Kunden und Standorte löschen", "Leere Kunden und Standorte löschen.", true, [CustomersView]),
         new(TokensView, "Installation", "Agent installieren", "Installationsbefehle und Tokens der Standorte sehen, Agent-Pakete laden.", true, [CustomersView]),
         new(TokensRenew, "Installation", "Tokens erneuern", "Neues Installations-Token für einen Standort erzeugen.", true, [TokensView, CustomersView]),

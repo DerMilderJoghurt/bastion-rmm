@@ -74,32 +74,17 @@
     const Middle = new Set(['Score', 'CVEs', 'Geräte', 'Angriffswahrscheinlichkeit']);
     // ---- Tabelle mit Filter im Spaltenkopf und Blättern ----
     function table(key, heads, items, row, empty, sorts = {}) {
-        let sort = null;
         const t = el('table', 'devices live-table'), body = el('tbody'), wrap = el('div', 'table-scroll', t);
         t.dataset.cols = key;
-        t.append(el('thead', null, el('tr', null, ...heads.map(h => { const th = el('th', Middle.has(h) ? 'mid' : null, h); if (!h) th.dataset.filter = 'off'; if (sorts[h]) sortable(th, h); return th; }))), body);
+        t.append(el('thead', null, el('tr', null, ...heads.map(h => { const th = el('th', Middle.has(h) ? 'mid' : null, h); if (!h) th.dataset.filter = 'off'; if (sorts[h]) th.dataset.sort = h; if (h === 'Schweregrade') th.dataset.sortKind = 'weight'; return th; }))), body);
         const box = el('div', null, wrap);
         const foot = window.bastionPaging.footerAfter(wrap, key, () => render());
         let list = items;
-        /** Klick auf die Überschrift: das Größte zuerst, dann umgekehrt, dann wieder wie am Anfang. Unbekanntes steht immer am Ende. */
-        function sortable(th, head) {
-            th.dataset.sort = head; th.tabIndex = 0;
-            const turn = () => {
-                sort = sort?.head !== head ? { head, dir: -1 } : sort.dir < 0 ? { head, dir: 1 } : null;
-                t.tHead.querySelectorAll('th[data-sort]').forEach(x => { const on = sort?.head === x.dataset.sort; if (on) x.dataset.dir = sort.dir > 0 ? 'asc' : 'desc'; else delete x.dataset.dir; x.setAttribute('aria-sort', !on ? 'none' : sort.dir > 0 ? 'ascending' : 'descending'); });
-                foot.reset(); render();
-            };
-            th.addEventListener('click', e => { if (!e.target.closest('.th-filter, .col-grip, button')) turn(); });
-            th.addEventListener('keydown', e => { if (e.target === th && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); turn(); } });
-        }
-        function ordered(all) {
-            if (!sort) return all;
-            const of = sorts[sort.head], none = x => x == null || x === '';
-            return [...all].sort((a, b) => { const x = of(a), y = of(b); return none(x) || none(y) ? none(x) - none(y) : (typeof x === 'number' ? x - y : String(x).localeCompare(String(y), bastionLang.numbers, { numeric: true })) * sort.dir; });
-        }
+        // Unbekanntes steht beim Sortieren immer am Ende.
+        window.bastionSort.values(t, (item, head) => sorts[head](item) ?? '');
         const cf = window.bastionFilter.attach(t, { items: () => list, row, change: () => { foot.reset(); render(); } });
         function render() {
-            const rows = foot.slice(ordered(cf.apply(list))).map(row);
+            const rows = foot.slice(cf.apply(list)).map(row);
             if (!rows.length) { const td = el('td', 'muted', list.length ? 'Nichts passt zum Filter.' : empty); td.colSpan = heads.length; rows.push(el('tr', null, td)); }
             body.replaceChildren(...rows);
         }
@@ -399,8 +384,11 @@
         const versions = [...new Set(plan.map(p => p.to))], sources = [...new Set(plan.map(p => p.source))];
         const { d, content, actions, cancel, ok } = dialog(dev ? `${name} aktualisieren?` : `${name} überall beheben?`, 'wide vuln-fix');
         content.append(el('p', null, `Installiert ${versions.length === 1 ? versions[0] : 'das passende Update'} über ${sources.join(', ')} auf den gewählten Geräten. Danach prüft Bastion neu.`));
-        const picked = new Set(plan.filter(p => p.can && !p.waiting).map(p => p.id));
-        const sync = () => { const n = picked.size; ok.disabled = !n; ok.replaceChildren(icon(I.shield), n ? `Auf ${many(n, 'Gerät', 'Geräten')} installieren` : 'Geräte auswählen'); };
+        const picked = new Set(plan.filter(p => p.can && !p.waiting).map(p => p.id)), Again = window.bastionReinstall;
+        const again = () => plan.filter(p => picked.has(p.id) && p.package && Again.can(p.package)).map(p => ({ agent: p.id, device: p.name, package: p.package, name }));
+        const fresh = button('Neu installieren …', 'secondary', null, async () => { const r = await Again.open(again(), { from: 'vulnerabilities' }); if (r?.some(x => x.ok)) { d.close(); load(); } });
+        if (plan.some(p => p.package && Again.can(p.package))) ok.before(fresh);
+        const sync = () => { const n = picked.size; ok.disabled = !n; fresh.disabled = !again().length; ok.replaceChildren(icon(I.shield), n ? `Auf ${many(n, 'Gerät', 'Geräten')} installieren` : 'Geräte auswählen'); };
         const view = table('vuln-fix', ['', 'Gerät', ...(customer || dev ? [] : ['Kunde']), 'Version', 'Schließt', 'Ablauf'], plan, p => {
             const box = el('input'); box.type = 'checkbox'; box.checked = picked.has(p.id); box.disabled = !p.can; box.setAttribute('aria-label', p.name + ' auswählen');
             box.addEventListener('change', () => { box.checked ? picked.add(p.id) : picked.delete(p.id); sync(); });
@@ -415,7 +403,7 @@
                 if (!r.ok) { window.bastionToast(r.message, 'warn'); d.close(); return; }
                 const Text = { started: ['Gestartet', 'ok'], waiting: ['Vorgemerkt', 'info'], failed: ['Nicht gestartet', 'bad'] };
                 view.box.replaceWith(table('vuln-fix', ['Gerät', 'Ergebnis', 'Meldung'], r.results, x => el('tr', null, el('td', null, link('/devices/' + x.id + '?tab=updates', x.name)), el('td', null, el('span', 'badge ' + Text[x.state][1], Text[x.state][0])), el('td', 'muted', x.state === 'waiting' ? 'Startet beim nächsten Verbinden.' : x.message || '')), '').box);
-                ok.remove(); cancel.textContent = 'Schließen'; actions.append(cancel);
+                ok.remove(); fresh.remove(); cancel.textContent = 'Schließen'; actions.append(cancel);
                 load();
             } catch (e) { failed(e); sync(); }
         });
@@ -478,7 +466,7 @@
             const busy = notice(data.feeds);
             $('summary').replaceChildren(`${many(data.total.total, 'verschiedene CVE', 'verschiedene CVEs')}${data.total.findings > data.total.total ? ` (${N(data.total.findings)} Funde)` : ''} · ${N(data.rows.length)} von ${many(data.devices, 'Gerät', 'Geräten')} betroffen` + (data.feeds.updated ? ` · Datenstand ${stamp(data.feeds.updated)}` : '')
                 + (data.scanning - data.running > 0 ? ` · ${many(data.scanning - data.running, 'Gerät wartet', 'Geräte warten')} auf den Scan` : '') + (data.pending ? ` · ${many(data.pending, 'Gerät wartet', 'Geräte warten')} auf Verbindung` : ''),
-                ...rest(data.missing, 'noch nicht geprüft', 'Noch nicht geprüft'), ...rest(data.failed, 'mit fehlgeschlagenem Scan', 'Letzter Scan fehlgeschlagen'));
+                ...missing(), ...rest(data.missing, 'noch nicht geprüft', 'Noch nicht geprüft'), ...rest(data.failed, 'mit fehlgeschlagenem Scan', 'Letzter Scan fehlgeschlagen'));
             if ($('stop')) $('stop').hidden = !(data.scanning + data.pending);
             const sum = data.done + data.scanning;
             $('progress').hidden = !data.scanning;
@@ -487,6 +475,13 @@
             render();
             if (busy || data.scanning) again(data.scanning ? 3000 : 8000); else clearTimeout(timer);
         } catch (e) { if (mine === round && !quiet) { $('summary').textContent = e.message; } }
+    }
+    /** Wo „Schwachstellen anzeigen“ aus ist, zählt nichts mit. Dass dort Geräte fehlen, steht trotzdem da. */
+    function missing() {
+        if (!data.off) return [];
+        const b = el('span', 'vuln-skipped', `${many(data.off, 'Gerät', 'Geräte')} mit ausgeschalteter Anzeige`); b.tabIndex = 0;
+        b.dataset.tip = `Schwachstellen anzeigen ist aus bei:\n${data.offAt.join('\n')}\nGescannt wird dort weiter.`;
+        return [' · ', b];
     }
     /** Geräte ohne Schwachstellen stehen nicht in der Liste. Die ohne Ergebnis fallen hier auf. */
     function rest(list, text, title) {
@@ -508,6 +503,10 @@
     }
     function renderAll() {
         if (!data) return;
+        // Beim Kunden ist die Anzeige ganz aus: Nullen sähen aus, als gäbe es nichts.
+        const off = !!customer && !data.devices && data.off > 0;
+        for (const part of [$('tiles'), $('tabs'), root.querySelector('.dev-filters')]) part.hidden = off;
+        if (off) { $('body').replaceChildren(el('section', 'card', el('p', 'empty flat', `Schwachstellen anzeigen ist aus: ${data.offAt.join(', ')}. Gescannt wird weiter, nach dem Einschalten steht der aktuelle Stand sofort hier.`))); return; }
         tiles();
         const body = $('body');
         if (state.view === 'devices') body.replaceChildren(devicesView());
@@ -562,8 +561,8 @@
     const Sorts = { epss: (a, b) => (b.counts.epss ?? -1) - (a.counts.epss ?? -1) || heavier(a.counts, b.counts), severity: (a, b) => heavier(a.counts, b.counts), cves: (a, b) => b.counts.total - a.counts.total, devices: (a, b) => b.devices - a.devices || heavier(a.counts, b.counts), name: (a, b) => (a.name || a.group).localeCompare(b.name || b.group, bastionLang.numbers, { numeric: true }) };
     /** In Tabellen nur die Zahl in der Farbe des Schweregrads, sonst passt es nicht in die Zeile. */
     const small = (b, text, n) => { b.dataset.tip = text; b.setAttribute('aria-label', `${N(n)} ${text}`); return b; };
-    const marks = c => { const td = el('td', 'vuln-badges', ...[c.conditional > 0 && small(el('span', 'badge sv b', N(c.conditional)), 'Bedingt', c.conditional), c.exploited > 0 && small(el('span', 'badge sv x', icon(I.flame), N(c.exploited)), 'Ausgenutzt', c.exploited), ...Levels.filter(l => c[l[1]] > 0).map(l => small(el('span', 'badge sv ' + l[3], N(c[l[1]])), l[2], c[l[1]]))]); td.dataset.filter = [c.conditional > 0 && 'Bedingt', c.exploited > 0 && 'Ausgenutzt', ...Levels.filter(l => c[l[1]] > 0).map(l => l[2])].filter(Boolean).join('\n'); return td; };
-    const noDevices = () => !data.devices ? 'Hier gibt es noch keine Geräte.' : state.q.trim() || state.severity || state.epss || state.kind ? 'Nichts passt zum Filter.' : data.missing.length === data.devices ? 'Noch kein Gerät geprüft.' : 'Auf keinem Gerät sind Schwachstellen bekannt.';
+    const marks = c => { const td = el('td', 'vuln-badges', ...[c.conditional > 0 && small(el('span', 'badge sv b', N(c.conditional)), 'Bedingt', c.conditional), c.exploited > 0 && small(el('span', 'badge sv x', icon(I.flame), N(c.exploited)), 'Ausgenutzt', c.exploited), ...Levels.filter(l => c[l[1]] > 0).map(l => small(el('span', 'badge sv ' + l[3], N(c[l[1]])), l[2], c[l[1]]))]); td.dataset.sort = weight(c).reduce((n, x) => n * 1000 + Math.min(999, x || 0), 0); td.dataset.filter = [c.conditional > 0 && 'Bedingt', c.exploited > 0 && 'Ausgenutzt', ...Levels.filter(l => c[l[1]] > 0).map(l => l[2])].filter(Boolean).join('\n'); return td; };
+    const noDevices = () => !data.devices ? data.off ? 'Die Anzeige der Schwachstellen ist hier ausgeschaltet. Gescannt wird weiter.' : 'Hier gibt es noch keine Geräte.' : state.q.trim() || state.severity || state.epss || state.kind ? 'Nichts passt zum Filter.' : data.missing.length === data.devices ? 'Noch kein Gerät geprüft.' : 'Auf keinem Gerät sind Schwachstellen bekannt.';
     function devicesView() {
         if (customer) return deviceCards();
         const sorted = () => [...data.rows].sort(Sorts[state.sort] && state.sort !== 'devices' ? Sorts[state.sort] : Sorts.severity);
@@ -697,7 +696,8 @@
     async function renderDevice() {
         if (!data) return;
         const body = $('body');
-        $('line').hidden = $('filters').hidden = state.view !== 'now';
+        $('line').hidden = $('filters').hidden = state.view !== 'now' || !!data.off;
+        if (data.off) { body.replaceChildren(el('section', 'card', el('p', 'empty flat', `Schwachstellen anzeigen ist aus: ${data.off}. Gescannt wird weiter, nach dem Einschalten steht der aktuelle Stand sofort hier.`))); return; }
         if (state.view === 'hidden') { try { body.replaceChildren(el('section', 'card', hiddenTable(await get('Hidden', { agent: device }), () => load()))); } catch (e) { failed(e); } return; }
         if (state.view === 'history') { try { historyView(await get('History', { id: device })); } catch (e) { failed(e); } return; }
         const check = el('input'); check.type = 'checkbox'; check.checked = state.unfixed; check.addEventListener('change', () => { state.unfixed = check.checked; save(); load(); });

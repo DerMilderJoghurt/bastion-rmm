@@ -148,12 +148,18 @@
         list: [['severity', 'Schwere', 'status'], ['customer', 'Kunde', 'customer'], ['device', 'Gerät', 'device', true], ['sensor', 'Sensor', 'check'], ['message', 'Nachricht', 'message'], ['at', 'Letzter Lauf', 'day'], ['every', 'Intervall', 'every'], ['online', 'Gerätestatus', 'online'], ['state', 'Lage', 'state']],
         devices: [['device', 'Gerät', 'device'], ['customer', 'Kunde', 'customer'], ['site', 'Standort', 'site'], ['kind', 'Geräteart', 'kind'], ['checks', 'Checks', 'status']],
     };
+    const SortKinds = {
+        severity: ['Schlechteste zuerst', 'Beste zuerst'], checks: ['Beste zuerst', 'Schlechteste zuerst'], at: 'date', every: 'dur', online: ['Online zuerst', 'Offline zuerst'], state: ['Offene zuerst', 'Offene zuletzt'],
+        kind: 'rank',
+    };
+    const sorting = window.bastionSort.list({
+        get: () => ({ key: params.get('sort'), dir: params.get('dir') === 'desc' ? -1 : 1 }), set: (key, dir) => { set('sort', key); set('dir', key && dir < 0 ? 'desc' : null); load(); }, kind: k => SortKinds[k],
+    });
     let table = null, body = null, bulk = null, foot = null;
     function header([key, label, filter, lock]) {
-        const s = el('button', 'th-sort', label, icon('M8 10l4-4 4 4M8 14l4 4 4-4')), th = el('th', null, s);
-        s.type = 'button'; th.dataset.sort = key; th.dataset.label = label; if (lock) th.dataset.colLock = '';
-        s.addEventListener('click', () => { const on = th.classList.contains('sorted'); set('dir', on ? (th.dataset.dir === 'desc' ? null : 'desc') : ['at', 'checks'].includes(key) ? 'desc' : null); set('sort', key); load(); });
-        const f = window.bastionPick.head({ label, chosen: chosen[filter], names: v => title[filter]?.find(x => x[0] === v)?.[1], load: values(filter), change: picked(filter) });
+        const th = el('th', null, sorting.button(key, label));
+        th.dataset.sort = key; th.dataset.label = label; if (lock) th.dataset.colLock = '';
+        const f = window.bastionPick.head({ label, chosen: chosen[filter], names: v => title[filter]?.find(x => x[0] === v)?.[1], load: values(filter), change: picked(filter), sort: sorting.menu(key) });
         heads.push(f); th.append(f.knob);
         return th;
     }
@@ -284,7 +290,7 @@
     function draw() {
         chips();
         if (!answer) return;
-        for (const th of table.tHead.querySelectorAll('th[data-sort]')) { const on = th.dataset.sort === answer.sort; th.classList.toggle('sorted', on); if (on) th.dataset.dir = answer.desc ? 'desc' : 'asc'; else delete th.dataset.dir; }
+        sorting.mark(table.tHead.rows[0], th => th.dataset.sort);
         const some = view() === 'table' ? grid() : (body.replaceChildren(...answer.rows.map(Draw[view()])), answer.rows.length);
         if (!some) { const td = el('td', 'empty-row', answer.any ? 'Dazu gibt es keinen Check.' : 'Noch läuft auf keinem Gerät ein Check. Checks legst du am Gerät im Reiter „Checks“ an oder verteilst sie mit Check-Paketen über Zuweisungen.'); td.colSpan = Math.max(1, table.tHead.rows[0].cells.length); body.replaceChildren(el('tr', null, td)); }
         bulk?.sync(); foot.draw();

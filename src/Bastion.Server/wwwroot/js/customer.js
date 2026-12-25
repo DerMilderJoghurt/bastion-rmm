@@ -96,30 +96,17 @@
     document.querySelectorAll('[data-simple-table]').forEach(wrap => {
         const body = wrap.querySelector('[data-st-rows]');
         if (!body) return;
-        const rows = [...body.querySelectorAll('tr[data-href]')];
+        // Normal ist nach dem Namen.
+        const rows = [...body.querySelectorAll('tr[data-href]')].sort((a, b) => (a.dataset.name ?? '').localeCompare(b.dataset.name ?? '', bastionLang.numbers, { numeric: true, sensitivity: 'base' }));
+        body.append(...rows);
         const search = wrap.querySelector('[data-st-search]');
-        let key = 'name', dir = 1;
         const foot = window.bastionPaging.footerAfter(wrap.querySelector('.table-scroll'), 'customer-devices', () => apply());
         const matches = () => { const q = (search?.value ?? '').trim().toLowerCase(); return rows.filter(r => !q || (r.textContent + ' ' + (r.dataset.computer ?? '')).toLowerCase().includes(q)); };
         const cf = window.bastionFilter.attach(wrap.querySelector('table'), { items: matches, change: () => { foot.reset(); apply(); } });
         const apply = () => {
-            const hits = new Set(cf.apply(matches()));
-            const sorted = [...rows].sort((a, b) => {
-                const x = a.dataset[key] ?? '', y = b.dataset[key] ?? '';
-                if (!x !== !y) return x ? -1 : 1;
-                return x.localeCompare(y, bastionLang.numbers, { numeric: true, sensitivity: 'base' }) * dir;
-            });
-            const page = new Set(foot.slice(sorted.filter(r => hits.has(r))));
-            for (const r of sorted) {
-                r.hidden = !page.has(r);
-                body.append(r);
-            }
-            wrap.querySelectorAll('th[data-sort]').forEach(th => th.dataset.dir = th.dataset.sort === key ? (dir > 0 ? 'asc' : 'desc') : '');
+            const page = new Set(foot.slice(cf.apply(matches())));
+            for (const r of rows) r.hidden = !page.has(r);
         };
-        wrap.querySelectorAll('th[data-sort]').forEach(th => th.addEventListener('click', () => {
-            if (key === th.dataset.sort) dir = -dir; else { key = th.dataset.sort; dir = 1; }
-            foot.reset(); apply();
-        }));
         search?.addEventListener('input', () => { foot.reset(); apply(); });
         apply();
     });

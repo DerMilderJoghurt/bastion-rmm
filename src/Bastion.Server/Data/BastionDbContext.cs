@@ -37,6 +37,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<CustomerContactEntity> CustomerContacts => Set<CustomerContactEntity>();
     public DbSet<CustomerLinkEntity> CustomerLinks => Set<CustomerLinkEntity>();
     public DbSet<DeviceLinkEntity> DeviceLinks => Set<DeviceLinkEntity>();
+    public DbSet<ExtraNetworkEntity> ExtraNetworks => Set<ExtraNetworkEntity>();
     public DbSet<CustomerLogoEntity> CustomerLogos => Set<CustomerLogoEntity>();
     public DbSet<BrandingImageEntity> BrandingImages => Set<BrandingImageEntity>();
     public DbSet<ServerKeyEntity> ServerKeys => Set<ServerKeyEntity>();
@@ -58,6 +59,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<CheckResultEntity> CheckResults => Set<CheckResultEntity>();
     public DbSet<SensorPackageEntity> SensorPackages => Set<SensorPackageEntity>();
     public DbSet<DeviceSensorEntity> DeviceSensors => Set<DeviceSensorEntity>();
+    public DbSet<ToolReleaseEntity> ToolReleases => Set<ToolReleaseEntity>();
+    public DbSet<DeviceToolEntity> DeviceTools => Set<DeviceToolEntity>();
     public DbSet<SpeedTestEntity> SpeedTests => Set<SpeedTestEntity>();
     public DbSet<InstallFailureEntity> InstallFailures => Set<InstallFailureEntity>();
     public DbSet<FavoriteEntity> Favorites => Set<FavoriteEntity>();
@@ -178,6 +181,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Manufacturer).HasMaxLength(128);
             e.Property(x => x.Model).HasMaxLength(128);
             e.Property(x => x.SerialNumber).HasMaxLength(128);
+            e.Property(x => x.Virtualization).HasMaxLength(16);
             e.Property(x => x.Domain).HasMaxLength(128);
             e.Property(x => x.DeviceType).HasMaxLength(32);
             e.Property(x => x.LastUser).HasMaxLength(255);
@@ -198,6 +202,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.ServicesJson).HasColumnType("jsonb");
             e.Property(x => x.UsersJson).HasColumnType("jsonb");
             e.Property(x => x.HardwareJson).HasColumnType("jsonb");
+            e.Property(x => x.LiveSectionsJson).HasMaxLength(1000);
             e.Property(x => x.RolesJson).HasColumnType("jsonb");
             e.Property(x => x.AdOu).HasMaxLength(500);
             e.HasOne(x => x.ContactUser).WithMany().HasForeignKey(x => x.ContactUserId).OnDelete(DeleteBehavior.SetNull);
@@ -262,6 +267,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.InheritedTags).HasDefaultValueSql("'{}'::text[]");
             e.Property(x => x.MaintenanceNote).HasMaxLength(500);
             e.Property(x => x.MaintenanceBy).HasMaxLength(255);
+            e.Property(x => x.SetupBy).HasMaxLength(255);
             e.Property(x => x.Name).HasMaxLength(200).IsRequired();
             e.Property(x => x.Notes).HasMaxLength(4000);
             e.Property(x => x.Number).HasMaxLength(32);
@@ -289,6 +295,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.RemoteRuleJson).HasMaxLength(2000);
             e.Property(x => x.MaintenanceNote).HasMaxLength(500);
             e.Property(x => x.MaintenanceBy).HasMaxLength(255);
+            e.Property(x => x.SetupBy).HasMaxLength(255);
             e.Property(x => x.Name).HasMaxLength(200).IsRequired();
             e.Property(x => x.Address).HasMaxLength(800);
             e.Property(x => x.Street).HasMaxLength(500);
@@ -330,6 +337,20 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Description).HasMaxLength(500);
             e.HasIndex(x => x.CustomerId);
             e.HasOne<CustomerEntity>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<ExtraNetworkEntity>(e =>
+        {
+            e.ToTable("extra_networks");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Net).HasMaxLength(20).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(100);
+            e.Property(x => x.By).HasMaxLength(100);
+            e.HasIndex(x => new { x.CustomerId, x.Net }).IsUnique();
+            e.HasIndex(x => new { x.SiteId, x.Net }).IsUnique();
+            e.HasIndex(x => new { x.AgentId, x.Net }).IsUnique();
+            e.HasOne<CustomerEntity>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<SiteEntity>().WithMany().HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<DeviceLinkEntity>(e =>
         {
@@ -633,6 +654,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasIndex(x => new { x.CheckId, x.DeviceId }).IsUnique().AreNullsDistinct(false).HasFilter("ended_utc IS NULL").HasDatabaseName("ix_check_alarms_open");
             e.Property(x => x.HandledBy).HasMaxLength(100);
             e.Property(x => x.HandledNote).HasMaxLength(500);
+            e.Property(x => x.EndReason).HasMaxLength(32);
             e.HasOne<CheckEntity>().WithMany().HasForeignKey(x => x.CheckId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<CheckResultEntity>(e =>
@@ -665,6 +687,28 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Version).HasMaxLength(16);
             e.Property(x => x.FailedVersion).HasMaxLength(16);
             e.Property(x => x.Error).HasMaxLength(500);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<ToolReleaseEntity>(e =>
+        {
+            e.ToTable("tool_releases");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.Tool, x.Version }).IsUnique();
+            e.Property(x => x.Tool).HasMaxLength(16);
+            e.Property(x => x.Version).HasMaxLength(64);
+            e.Property(x => x.FilesJson).HasColumnType("jsonb");
+            e.Property(x => x.ReleasedBy).HasMaxLength(64);
+        });
+        modelBuilder.Entity<DeviceToolEntity>(e =>
+        {
+            e.ToTable("device_tools");
+            e.HasKey(x => new { x.AgentId, x.Tool });
+            e.Property(x => x.Tool).HasMaxLength(16);
+            e.Property(x => x.Version).HasMaxLength(64);
+            e.Property(x => x.LoadedFrom).HasMaxLength(16);
+            e.Property(x => x.FailedVersion).HasMaxLength(64);
+            e.Property(x => x.Error).HasMaxLength(500);
+            e.Property(x => x.Own).HasMaxLength(32);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<SpeedTestEntity>(e =>

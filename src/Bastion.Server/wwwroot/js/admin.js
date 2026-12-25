@@ -51,19 +51,10 @@
         b.addEventListener('click', fn);
         return b;
     }
-    let sort = { key: kind === 'users' ? 'name' : 'title', dir: 1 };
-    function sortBy(list) {
-        const { key, dir } = sort;
-        return list.slice().sort((a, b) => {
-            const x = a[key] ?? '', y = b[key] ?? '';
-            return (typeof x === 'boolean' ? (x === y ? 0 : x ? -1 : 1) : String(x).localeCompare(String(y), 'de', { sensitivity: 'base', numeric: true })) * dir;
-        });
-    }
-    root.querySelectorAll('th[data-sort]').forEach(th => th.addEventListener('click', () => {
-        sort = sort.key === th.dataset.sort ? { key: sort.key, dir: -sort.dir } : { key: th.dataset.sort, dir: 1 };
-        render();
-    }));
-    const markSort = () => root.querySelectorAll('th[data-sort]').forEach(th => th.dataset.dir = th.dataset.sort === sort.key ? (sort.dir > 0 ? 'asc' : 'desc') : '');
+    /** Normal ist nach dem Namen. Alles andere sortiert der Spaltenkopf, siehe sort.js. */
+    const byName = list => list.slice().sort((a, b) => String(a.name ?? a.title ?? '').localeCompare(String(b.name ?? b.title ?? ''), bastionLang.numbers, { sensitivity: 'base', numeric: true }));
+    const Grades = { Critical: 4, Important: 3, Moderate: 2, Low: 1 };
+    window.bastionSort.values(rows.closest('table'), (x, key) => key === 'severity' ? Grades[x.severity] ?? 0 : key in x ? x[key] : '', { passwordChanged: 'date', lastLogon: 'date', severity: 'rank' });
 
     // ---------- Benutzer ----------
     const Icons = {
@@ -81,8 +72,9 @@
         $('[data-live-title]').textContent = `${mode === 'ad' ? 'AD-Benutzer' : 'Lokale Benutzer'} (${list.length}${list.length !== users.length ? ` von ${users.length}` : ''})`;
         document.querySelectorAll('[data-ug-count="users"]').forEach(b => { b.textContent = `${mode === 'ad' ? 'AD-Benutzer' : 'Benutzer'} ${list.length === users.length ? users.length : `${list.length} von ${users.length}`}`; });
         rows.closest('table').classList.toggle('bulk-none', !users.some(deletable));
-        rows.replaceChildren(...sortBy(list).map(u => {
+        rows.replaceChildren(...byName(list).map(u => {
             const tr = el('tr');
+            tr.sortItem = u;
             const name = el('td');
             name.append(el('span', 'sw-name', u.name));
             if (u.source === 'pve') name.append(' ', el('span', 'badge brand', 'Proxmox'));
@@ -255,13 +247,16 @@
 
     // ---------- Updates ----------
     let state = null, selected = new Set(), timer = null;
+    /** Ältere Agents nehmen nur einen Auftrag auf einmal an. Ab 0.84.0 reihen sie ein, dann bleiben alle Knöpfe frei. */
+    const blocked = () => !!state?.job && !state.queue;
+    const Queue = window.bastionInstalls;
     const StatusText = { available: 'Verfügbar', downloaded: 'Heruntergeladen', installed: 'Installiert', failed: 'Fehlgeschlagen', pending: 'Ausstehend' };
     const StatusCls = { available: 'info', downloaded: 'info', installed: 'ok', failed: 'bad', pending: 'warn' };
     const SeverityText = { Critical: 'Kritisch', Important: 'Wichtig', Moderate: 'Mittel', Low: 'Niedrig' };
     const SeverityCls = { Critical: 'bad', Important: 'warn', Moderate: '', Low: '' };
     function renderUpdates() {
         if (!state) return;
-        const avail = sortBy(state.available);
+        const avail = byName(state.available);
         $('[data-live-title]').textContent = `Verfügbare Updates (${avail.length})`;
         const from = [...new Set([state.source, ...(state.managers || []), ...avail.map(u => u.source)].filter(Boolean).map(m => SourceName[m] || m))];
         $('[data-upd-meta]').textContent = [from.length ? `Quelle: ${from.join(', ')}` : '', state.scannedUtc ? `zuletzt gesucht ${fmtTime(state.scannedUtc)}` : 'noch nicht gesucht'].filter(Boolean).join(' · ');
@@ -270,6 +265,7 @@
         const cols = can.install ? 8 : 7;
         rows.replaceChildren(...(avail.length ? avail.map(u => {
             const tr = el('tr');
+            tr.sortItem = u;
             if (can.install) {
                 const c = el('td', 'sel'), box = el('input'); box.type = 'checkbox'; box.checked = selected.has(u.id);
                 box.addEventListener('change', () => { if (box.checked) selected.add(u.id); else selected.delete(u.id); updateButtons(); });
@@ -281,12 +277,13 @@
             const sev = el('td'); if (u.severity) sev.append(el('span', 'badge ' + (SeverityCls[u.severity] ?? ''), SeverityText[u.severity] || u.severity)); else sev.textContent = '—';
             const st = el('td'); st.append(el('span', 'badge ' + (StatusCls[u.status] || ''), StatusText[u.status] || u.status));
             const act = el('td', 'live-actions');
-            const run = runState(u.id);
+            const run = runState(u.id, true);
             if (run) act.append(run);
             else if (can.install) {
-                const b = el('button', 'button secondary small', 'Aktualisieren'); b.type = 'button'; b.disabled = !!state.job;
+                const b = el('button', 'button secondary small', 'Aktualisieren'); b.type = 'button'; b.disabled = blocked();
                 b.addEventListener('click', () => updateOp('install', [u.id], u.title));
                 act.append(b);
+                if (packageOf(u.id) && Again.can(packageOf(u.id))) act.append(againIcon(u.id, u.title));
             }
             tr.append(title, td(u.kb, 'mono fine'), td(u.category, 'muted'), sev, td(fmtBytes(u.sizeBytes), 'num'), st, act);
             return tr;
@@ -299,6 +296,7 @@
         root.querySelector('[data-upd-history-title]').textContent = `Verlauf (${hist.length})`;
         root.querySelector('[data-upd-history]').replaceChildren(...(hist.length ? hist.slice(0, 2000).map(h => {
             const tr = el('tr');
+            tr.sortItem = h;
             const st = el('td'); st.append(el('span', 'badge ' + (StatusCls[h.status] || ''), StatusText[h.status] || h.status));
             tr.append(td(h.title), td(h.kb, 'mono fine'), td(h.category, 'muted'), td(fmtTime(h.date), 'muted'), st);
             return tr;
@@ -368,6 +366,7 @@
         const r = await post('Updates', { op: 'extra', ids: list.map(x => x.id).join(','), name: list.map(x => x.name).join(', ').slice(0, 118), quit });
         toast(r.message, r.ok);
         if (r.ok) chosen.clear();
+        Queue?.refresh();
         setTimeout(() => loadUpdates(true), 300);
     }
     async function runExtra(x, preset = '') {
@@ -382,10 +381,30 @@
         toast(r.message, r.ok);
         // Nach dem Neustart eines Dienstes neu suchen, damit die Zeile verschwindet.
         if (r.ok && restart) await post('Updates', { op: 'scan' });
+        Queue?.refresh();
         setTimeout(() => loadUpdates(true), 300);
     }
+    // ---- Neu installieren (ab 0.80.0) ----
+    const Again = window.bastionReinstall;
+    /** „quelle:paket“ zu einem Eintrag der Updates, leer bei Windows-Updates, Firmware und Übernahmen. */
+    const packageOf = id => {
+        if (!id.includes(':')) return ['apt', 'dnf', 'zypper', 'pacman'].includes(state.source) ? `${state.source}:${id}` : '';
+        return [...(state.managers || []), 'snap', 'flatpak'].includes(id.slice(0, id.indexOf(':'))) ? id : '';
+    };
+    const againItem = (id, name) => ({ agent: base.split('/').pop(), package: packageOf(id), name });
+    function againIcon(id, name) {
+        const b = window.bastionDom.iconButton(Again.Icon, 'Neu installieren …', () => Again.open([againItem(id, name)]));
+        b.setAttribute('aria-label', 'Neu installieren');
+        return b;
+    }
+    const againPicked = () => (state?.available || []).filter(u => selected.has(u.id) && packageOf(u.id) && Again.can(packageOf(u.id)));
+    $('[data-upd-reinstall]')?.addEventListener('click', async () => {
+        const r = await Again.open(againPicked().map(u => againItem(u.id, u.title)));
+        if (r?.some(x => x.ok)) { selected.clear(); render(); }
+    });
+
     // Fehlgeschlagen und seither nicht nachgeholt (FailedUpdates auf dem Server). „Erneut versuchen“ nur, wenn das Update noch ansteht.
-    const FailedSource = { ...ExtraSource, winget: 'Winget', ...sourceNames, brew: 'Homebrew', cask: 'Homebrew (App)', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', adopt: 'Homebrew (Übernahme)', apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman' };
+    const FailedSource = { ...ExtraSource, winget: 'Winget', ...sourceNames, brew: 'Homebrew (Terminal)', cask: 'Homebrew (App)', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', adopt: 'Homebrew (Übernahme)', apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman' };
     function retry(f, preset = '') {
         const extra = (state.extras || []).find(x => x.id === f.id && x.action);
         if (extra) return runExtra(extra, preset);
@@ -410,14 +429,18 @@
         $('[data-upd-view="failed"]').textContent = $('[data-upd-failed-title]').textContent = text;
         $('[data-upd-failed]').replaceChildren(...(list.length ? list.map(f => {
             const tr = el('tr'), name = el('td', 'upd-title'), act = el('td', 'live-actions');
+            tr.sortItem = f;
             name.append(el('span', 'sw-name', f.title));
             if (f.version && !f.title.includes(f.version)) name.append(' ', el('span', 'badge info', f.version));
             const known = causes.get(f.id.toLowerCase());
             name.append(el('span', 'muted fine upd-note', known && known.causeKey !== 'unknown' ? known.cause : f.reason || 'Das System nennt keinen Grund.'));
             if (known) act.append(window.bastionInstallError.button({ id: known.id }));
-            if (!f.open) act.append(el('span', 'muted fine', 'Nicht mehr offen'));
+            const fresh = packageOf(f.id);
+            if (fresh && Again.can(fresh) && !Queue?.find(f.id, false, true) && !Queue?.find(fresh)) act.append(Again.button([againItem(f.id, f.title)], { failed: true }));
+            if (Queue?.find(f.id, false, true)) act.append(Queue.badge(Queue.find(f.id, false, true)));
+            else if (!f.open) act.append(el('span', 'muted fine', 'Nicht mehr offen'));
             else if (can.install) {
-                const b = el('button', 'button secondary small', 'Erneut versuchen'); b.type = 'button'; b.disabled = !!state.job;
+                const b = el('button', 'button secondary small', 'Erneut versuchen'); b.type = 'button'; b.disabled = blocked();
                 b.addEventListener('click', () => retry(f));
                 act.append(b);
                 const entry = (state.extras || []).find(x => x.id === f.id && x.action) || state.available.find(u => u.id === f.id);
@@ -436,15 +459,15 @@
         for (const c of root.querySelectorAll('[data-upd-card]')) c.hidden = c.dataset.updCard !== name;
     }
     function restartButton(fn) {
-        const b = el('button', 'button secondary small', 'Beenden, aktualisieren, starten'); b.type = 'button'; b.disabled = !!state.job;
+        const b = el('button', 'button secondary small', 'Beenden, aktualisieren, starten'); b.type = 'button'; b.disabled = blocked();
         b.dataset.tip = 'Ein geöffnetes Programm wird beim Benutzer beendet und nach dem Update wieder gestartet.';
         b.addEventListener('click', fn);
         return b;
     }
     /** Stand eines Programms im laufenden Auftrag, sonst null. */
-    function runState(id) {
-        const run = state.job ? (state.runs || []).find(r => r.id === id) : null;
-        if (!run) return null;
+    function runState(id, all = false) {
+        const waits = Queue?.find(id, false, all), run = state.job ? (state.runs || []).find(r => r.id === id) : null;
+        if (!run || waits?.wait) return waits ? Queue.badge(waits) : null;
         const text = { waiting: 'Wartet', running: run.text || 'Läuft', done: 'Fertig', failed: 'Fehlgeschlagen' }[run.state] || run.state;
         const badge = el('span', 'badge upd-run-state ' + ({ running: 'info', done: 'ok', failed: 'bad' }[run.state] || ''), text);
         if (run.state === 'failed' && run.text) badge.dataset.tip = run.text;
@@ -463,6 +486,7 @@
         $('[data-upd-extra-hint]').textContent = many || batch() || !list.some(x => x.action) ? '„Alle installieren“ bei „Verfügbar“ nimmt diese Einträge nicht mit' : 'Mehrere auf einmal gehen ab Agent 0.75.0';
         $('[data-upd-extra-rows]').replaceChildren(...(list.length ? list.map(x => {
             const tr = el('tr'), name = el('td', 'upd-title');
+            tr.sortItem = x;
             name.append(el('span', 'sw-name', x.name));
             if (x.rebootRequired) name.append(' ', el('span', 'badge warn', 'Neustart'));
             if (x.note) name.append(el('span', 'muted fine upd-note', x.note));
@@ -471,7 +495,7 @@
             const run = runState(x.id);
             if (run) act.append(run);
             else if (x.action && allowed(x)) {
-                const b = el('button', 'button secondary small', x.action === 'takeover' ? `In ${sourceNames[x.source.slice('without:'.length)] || 'Paketquelle'} übernehmen` : ExtraAction[x.action] || x.action); b.type = 'button'; b.disabled = !!state.job;
+                const b = el('button', 'button secondary small', x.action === 'takeover' ? `In ${sourceNames[x.source.slice('without:'.length)] || 'Paketquelle'} übernehmen` : ExtraAction[x.action] || x.action); b.type = 'button'; b.disabled = blocked();
                 b.addEventListener('click', () => runExtra(x));
                 act.append(b);
                 if (closable(x)) act.append(restartButton(() => runExtra(x, 'ask')));
@@ -507,14 +531,16 @@
         window.bastionOutput.show(box, text, { running, empty: 'Der Auftrag ist gestartet, gleich folgt die Ausgabe …' });
     }
     function updateButtons() {
-        const busy = !!state?.job;
-        $('[data-upd-scan]').disabled = busy || stand.offline || !state?.supported;
+        const busy = blocked();
+        $('[data-upd-scan]').disabled = busy || ['scan', 'appscan'].includes(state?.job) || stand.offline || !state?.supported;
         const inst = $('[data-upd-install]');
         if (inst) {
             const ids = [...selected].filter(id => state?.available.some(u => u.id === id));
             inst.disabled = busy || !state?.available.length;
             $('[data-upd-install-label]').textContent = ids.length ? `${ids.length} installieren` : 'Alle installieren';
         }
+        const fresh = $('[data-upd-reinstall]'), again = fresh ? againPicked().length : 0;
+        if (fresh) { fresh.hidden = !again; fresh.disabled = busy; fresh.querySelector('span').textContent = `${again} neu installieren`; }
         const some = $('[data-upd-extra-install]'), items = (state?.extras || []).filter(x => !unselectable(x)), picked = items.filter(x => chosen.has(x.id)).length;
         some.disabled = busy || !items.length;
         $('[data-upd-extra-label]').textContent = picked ? `Ausgewählte installieren (${picked})` : 'Alle installieren';
@@ -537,6 +563,8 @@
         // Läuft gerade eine Suche oder Installation, bleibt der Reiter bis zu ihrem Ende live.
         if (state?.job) timer = setTimeout(() => loadUpdates(true), logRunning ? 1500 : 3000);
     }
+    // Fertig oder neu eingereiht: Die Liste zeigt es sofort, auch wenn der Klick auf einer anderen Seite war.
+    if (kind === 'updates') document.addEventListener('bastion:installs', () => { if (stand.offline) return; render(); loadUpdates(true); });
     async function updateOp(op, only = null, name = '', preset = '') {
         const ids = only ?? [...selected].filter(id => state.available.some(u => u.id === id));
         let quit = '';
@@ -553,10 +581,11 @@
         const r = await post('Updates', { op, ids: send.join(','), count: send.length, quit });
         toast(r.message, r.ok);
         if (r.ok && !only) selected.clear();
+        Queue?.refresh();
         setTimeout(() => loadUpdates(true), 300);
     }
 
-    function render() { markSort(); if (kind === 'users') renderUsers(); else renderUpdates(); }
+    function render() { if (kind === 'users') renderUsers(); else renderUpdates(); }
     const stand = window.bastionStand({ root, setState, load: kind === 'users' ? loadUsers : loadUpdates });
     if (kind === 'users') {
         $('[data-live-filter]').addEventListener('input', render);

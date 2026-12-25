@@ -96,9 +96,11 @@
     <script src="~/js/hidden-files.js" asp-append-version="true"></script>
     <script src="~/js/side-grip.js" asp-append-version="true"></script>
     <script src="~/js/dom.js" asp-append-version="true"></script>
+    <script src="~/js/reinstall.js" asp-append-version="true" data-install="@(signedIn && Has(Bastion.Server.Users.Permissions.SoftwareInstall) ? "1" : "")" data-uninstall="@(signedIn && Has(Bastion.Server.Users.Permissions.SoftwareUninstall) ? "1" : "")"></script>
     <script src="~/js/install-error.js" asp-append-version="true"></script>
     <script src="~/js/menu.js" asp-append-version="true"></script>
     <script src="~/js/favorites.js" asp-append-version="true" data-favorites="@(signedIn && !bare ? await Stars.KeysAsync() : "")"></script>
+    <script src="~/js/sort.js" asp-append-version="true"></script>
     <script src="~/js/filter.js" asp-append-version="true"></script>
     <script src="~/js/pick.js" asp-append-version="true"></script>
     <script src="~/js/sortdrag.js" asp-append-version="true"></script>
@@ -108,6 +110,7 @@
     <script src="~/js/labels.js" asp-append-version="true"></script>
     <script src="~/js/fieldinput.js" asp-append-version="true"></script>
     <script src="~/js/device-dialogs.js" asp-append-version="true"></script>
+    <script src="~/js/live-section.js" asp-append-version="true"></script>
     <script src="~/js/overlay.js" asp-append-version="true"></script>
     <script src="~/js/popup.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Head", required: false)

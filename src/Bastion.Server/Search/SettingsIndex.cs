@@ -27,16 +27,16 @@ public sealed record SettingEntry(string Title, string Page, string Path, string
 
 /// <summary>Alle Einstellungen, die die Suche kennt. Ein Test prüft, dass es die Ziele auf den Seiten gibt.</summary>
 public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inventory, InventorySync sync, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, AgentLogs agentLogs, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
-    InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, Sensors.SensorUpdates sensorUpdates, SignOutSettings signOut, TwoFactorSettings twoFactor, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools)
+    InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates, SignOutSettings signOut, TwoFactorSettings twoFactor, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools)
 {
     private static string Minutes(TimeSpan time) => $"{(int)time.TotalMinutes} Minuten";
     private static string Access(string value) => value switch { RemoteRule.Unattended => "Ohne Abfrage", RemoteRule.Ask => "Mit Abfrage", _ => "Aus" };
     private static string Every(int days) => days == 0 ? "Nie" : days == 1 ? "Täglich" : string.Create(CultureInfo.InvariantCulture, $"Alle {days} Tage");
 
-    public IReadOnlyList<SettingEntry> All { get; } = Build(offline, inventory, sync, publicIp, reboots, retention, agentLogs, feeds, scans, plans, interfaces, passwords, chat, groups, remote, rustDesk, rustDeskVersions, rollout, sensorUpdates, signOut, twoFactor, brand, queue, geo, tools);
+    public IReadOnlyList<SettingEntry> All { get; } = Build(offline, inventory, sync, publicIp, reboots, retention, agentLogs, feeds, scans, plans, interfaces, passwords, chat, groups, remote, rustDesk, rustDeskVersions, rollout, sensorUpdates, toolUpdates, signOut, twoFactor, brand, queue, geo, tools);
 
     private static List<SettingEntry> Build(OfflineSettings offline, InventorySettings inventory, InventorySync sync, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, AgentLogs agentLogs, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
-        InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, Sensors.SensorUpdates sensorUpdates, SignOutSettings signOut, TwoFactorSettings twoFactor, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools)
+        InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates, SignOutSettings signOut, TwoFactorSettings twoFactor, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools)
     {
         var list = new List<SettingEntry>();
         void Page(string title, string path, string permission, params (string Title, string Control, string Words, Func<object?>? Value)[] entries)
@@ -167,6 +167,11 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Agent-Updates automatisch installieren", "automatic", "Freigabe verteilen", () => rollout.Settings.Automatic),
             ("Reihenfolge der Agent-Updates", "Reihenfolge", "Testgeräte Wartezeit Stufen", null),
             ("Paketquelle für Agent-Updates", "Paketquelle", "GitHub Repository", null));
+        Page("Zusatzprogramme", "/settings/agent-tools", Permissions.AgentsRelease,
+            ("PowerShell 7 und ffmpeg automatisch aktualisieren", "automatic", "Freigabe verteilen Update pwsh Zusatzprogramme", () => toolUpdates.Settings.Order.Automatic),
+            ("PowerShell 7 und ffmpeg aus dem Internet laden", "internet", "Webservice Download Microsoft Quelle Bandbreite", () => toolUpdates.Settings.Internet),
+            ("Reihenfolge für PowerShell 7 und ffmpeg", "Reihenfolge", "Testgeräte Wartezeit Stufen Zuweisung", null),
+            ("Nach neuen Versionen von PowerShell 7 und ffmpeg suchen", "Paketquelle", "GitHub Intervall Abstand", null));
         Page("Erweiterungen", "/settings/extensions", Permissions.AgentsRelease, ("Erweiterungen von GitHub holen", "Von GitHub holen", "Addon Repository hochladen", null));
         Page("Wartung", "/settings/maintenance", Permissions.SystemMaintain,
             ("Bastion sichern", "Sicherungen von Bastion", "Backup Datensicherung erstellen herunterladen einspielen wiederherstellen Umzug", null),

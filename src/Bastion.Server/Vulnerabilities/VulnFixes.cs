@@ -12,6 +12,9 @@ namespace Bastion.Server.Vulnerabilities;
 public sealed record VulnFix(string Version, string Source, IReadOnlyDictionary<string, string> Args, int Closes, string Permission)
 {
     public string Action => Args.GetValueOrDefault("op") == "appupgrade" ? "apps.appupgrade" : "updates.install";
+
+    /// <summary>„quelle:paket“ für „Neu installieren“, null bei Windows-Updates und mehreren Paketen auf einmal.</summary>
+    public string? Package => Args.GetValueOrDefault("op") == "appupgrade" ? Args.GetValueOrDefault("id") : Source is "apt" or "dnf" or "zypper" or "pacman" && Args.GetValueOrDefault("ids") is { } ids && !ids.Contains(',') ? $"{Source}:{ids.Split(':')[0]}" : null;
 }
 
 /// <summary>Gleiche Lücken eines Programms zusammengefasst: Für den Vergleich zählt nur, ab wann sie behoben sind.</summary>

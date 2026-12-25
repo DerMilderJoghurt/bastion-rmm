@@ -5,7 +5,7 @@
     ViewData["Title"] = "Agent-Version";
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
 }
-<div class="page-head"><div><h1>Agent-Version</h1>
+<div class="page-head"><div><partial name="_AgentTabs" model='"agent"' />
     <p class="summary">Neue Versionen gehen nach der Freigabe @(Model.Cards.Ordered ? "in der eingestellten Reihenfolge" : "") an alle Geräte. Gibt es mehrere, gilt die höchste.</p></div>
     <button type="button" class="button" data-av-upload>@Html.Raw(Ico("M12 19V7M7 12l5-5 5 5M4 21h16")) Paket hochladen</button></div>
 
@@ -35,30 +35,7 @@
     </form>
 </dialog>
 
-<dialog class="modal wide" data-av-test-dialog aria-labelledby="av-test-title">
-    <form method="post" asp-page-handler="Test" class="modal-body">
-        <div class="modal-head"><h2 id="av-test-title">Testgeräte für Agent <span data-av-version></span></h2>
-            <button type="button" class="icon-button" data-close aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
-        <p>Verbundene Geräte aktualisieren sich sofort. Agents gehen nie auf eine ältere Version zurück, nimm deshalb kein wichtiges Gerät.</p>
-        <input type="hidden" name="id" />
-        <input type="search" class="inf-text" placeholder="Gerät oder Kunde suchen" data-av-search aria-label="Geräte suchen" />
-        <div class="av-devices">
-            @foreach (var d in Model.Devices)
-            {
-                <label class="av-device" data-text="@($"{d.Name} {d.Customer} {d.Platform}".ToLowerInvariant())">
-                    <input type="checkbox" name="agents" value="@d.Id" />
-                    <span><strong>@Data(d.Name)</strong><small>@(d.Customer ?? "Nicht zugeordnet") · @d.Platform · Agent @d.Installed</small></span>
-                    <span class="badge @(d.Online ? "ok" : "")">@(d.Online ? "Online" : "Offline")</span>
-                </label>
-            }
-            <p class="muted fine" data-av-none hidden>Keine Geräte gefunden.</p>
-        </div>
-        <div class="modal-actions">
-            <span class="muted fine av-chosen" data-av-chosen></span>
-            <button type="button" class="button secondary" data-close>Abbrechen</button>
-            <button type="submit" class="button">Speichern und verteilen</button>
-        </div>
-    </form>
-</dialog>
+<partial name="_TestDevices" model='new Bastion.Server.Pages.Settings.TestDevices("/Settings/AgentVersion", "Testgeräte für Agent", "Verbundene Geräte aktualisieren sich sofort. Agents gehen nie auf eine ältere Version zurück, nimm deshalb kein wichtiges Gerät.",
+    [.. Model.Devices.Select(d => new Bastion.Server.Pages.Settings.TestDevices.Row(d.Id, d.Name, d.Customer, $"{d.Platform} · Agent {d.Installed}", d.Online))])' />
 <script src="~/js/update-settings.js" asp-append-version="true"></script>
 <script src="~/js/agent-version.js" asp-append-version="true"></script>

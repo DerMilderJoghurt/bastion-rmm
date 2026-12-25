@@ -143,7 +143,7 @@ public sealed partial class SoftwareUpdatesModel(BastionDbContext db, AgentConne
             var list = System.Text.Json.JsonSerializer.Deserialize<UpdateStateDto>(state, System.Text.Json.JsonSerializerOptions.Web)?.Installs ?? [];
             var hit = job.Length > 0 ? list.FirstOrDefault(j => j.Id == job)
                 : list.Where(j => j.Op == "appupgrade" && string.Equals(j.Package, package, StringComparison.OrdinalIgnoreCase)).MaxBy(j => j.StartedUtc);
-            return hit is null ? null : new JobProgress(id, hit.Status, hit.Message, hit.Output, hit.StartedUtc, hit.FinishedUtc);
+            return hit is null ? null : new JobProgress(id, hit.Status, hit.Message ?? (hit.Status == "queued" && (hit.Wait is not null || hit.Place > 0) ? Updates.InstallQueues.Text(hit) : hit.Wait), hit.Output, hit.StartedUtc, hit.FinishedUtc);
         }
         catch (System.Text.Json.JsonException) { return null; }
     }

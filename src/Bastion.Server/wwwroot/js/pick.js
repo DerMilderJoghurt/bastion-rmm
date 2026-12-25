@@ -1,6 +1,7 @@
 // Filter mit drei Zuständen (ab 0.76.0): Ein Klick schließt einen Eintrag ein (grün), der zweite schließt ihn aus (rot), der dritte hebt es auf. Ein Rechtsklick schließt gleich aus.
 //   <select data-pick>                                               wird von selbst zu so einem Feld, value ist dann „a“, „!b“ oder mehreres mit Zeilenumbruch
 //   bastionPick.has(value, wert)                                     passt ein Wert (oder einer von mehreren) dazu?
+// sort = Sortieren oben im Menü einer Spalte, siehe sort.js.
 //   bastionPick.field({ label, all, load, chosen, names, change })   Feld für eine Filterleiste, sync() zeichnet es neu
 //   bastionPick.head({ label, load, chosen, change })                derselbe Filter als Trichter im Spaltenkopf
 //   bastionPick.chips(knöpfe, { get, set })                          Schnellfilter als Knöpfe
@@ -27,7 +28,7 @@
         anchor = knob; knob.setAttribute('aria-expanded', 'true');
         const search = input('', { type: 'search', placeholder: 'Suchen' }), list = el('div', 'pk-list'), count = el('span', 'pk-count'), clear = button('Zurücksetzen', 'ghost small', () => { o.chosen.in.clear(); o.chosen.out.clear(); changed(); search.focus(); });
         const hits = button('Alle Treffer wählen', 'ghost small', () => { for (const [v] of found()) { o.chosen.out.delete(v); o.chosen.in.add(v); } changed(); search.focus(); });
-        const box = pop = el('div', 'pk-pop', el('p', 'pk-hint', 'Klick: einschließen, noch einmal: ausschließen, noch einmal: aus. Rechtsklick schließt gleich aus.'), el('label', 'tokens-search', icon(Path.search), search), list, o.range && between(), el('div', 'pk-foot', count, hits, clear));
+        const box = pop = el('div', 'pk-pop', o.sort && window.bastionSort.menu(o.sort), el('p', 'pk-hint', 'Klick: einschließen, noch einmal: ausschließen, noch einmal: aus. Rechtsklick schließt gleich aus.'), el('label', 'tokens-search', icon(Path.search), search), list, o.range && between(), el('div', 'pk-foot', count, hits, clear));
         box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', o.label);
         search.setAttribute('aria-label', 'Suchen');
         box.dataset.colFilter = ''; hits.hidden = true;

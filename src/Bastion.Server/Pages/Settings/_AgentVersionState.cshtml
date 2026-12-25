@@ -29,7 +29,7 @@
                     <td>@(r.Source switch { AgentReleaseEntity.FromUpload => "Hochgeladen", AgentReleaseEntity.FromGitHub => "Von GitHub", _ => "Aus dem Image" })
                         <span class="inf-below" title="@(r.Sha256 is null ? null : $"SHA-256 {r.Sha256}")">@Local(r.AddedUtc)@(r.AddedBy is null ? "" : $", {r.AddedBy}")</span></td>
                     <td>@Devices(v.Installed)@if (v.Waiting > 0) { <span class="inf-below">@Devices(v.Waiting) @(v.Waiting == 1 ? "wartet" : "warten")</span> }</td>
-                    <td class="nowrap">@(v.Size == 0 ? "–" : Bastion.Server.Pages.IndexModel.FormatBytes(v.Size))</td>
+                    <td class="nowrap">@(v.Size == 0 ? "–" : Bastion.Server.Data.StorageReport.Text(v.Size))</td>
                     <td class="av-actions">
                         @if (r.ReleasedUtc is null)
                         {

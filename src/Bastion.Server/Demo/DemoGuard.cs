@@ -16,7 +16,7 @@ public static partial class DemoGuard
 
     /// <summary>Hier darf man alles ansehen, aber nichts speichern.</summary>
     private static readonly string[] ReadOnly =
-        ["/users", "/settings/roles", "/settings/branding", "/settings/extensions", "/settings/package-sources", "/settings/agent-version", "/settings/sensors", "/settings/mibs", "/settings/language", "/settings/signin", "/settings/general", "/api/chat/file", "/api/maintenance", "/account"];
+        ["/users", "/settings/roles", "/settings/branding", "/settings/extensions", "/settings/package-sources", "/settings/agent-version", "/settings/agent-tools", "/settings/sensors", "/settings/mibs", "/settings/language", "/settings/signin", "/settings/general", "/api/chat/file", "/api/maintenance", "/account"];
 
     [GeneratedRegex(@"^/devices/[0-9a-f-]{36}/(remote|shell|console|files|background|tunnel)/?$", RegexOptions.IgnoreCase)]
     private static partial Regex LivePage();

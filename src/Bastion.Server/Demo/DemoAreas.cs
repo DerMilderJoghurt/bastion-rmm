@@ -158,17 +158,26 @@ internal static partial class DemoAreas
             d[AgentActions.HyperVList] = vms.Select((_, i) => Vm(i)).ToList();
             d[AgentActions.HyperVDetails] = vms.Select((v, i) => (v, Vm: Vm(i))).ToDictionary(x => x.Vm.Id, x => new VmDetailDto(x.Vm, x.v.On ? x.v.Os : null, x.v.On ? x.v.Name : null, 2, "10.0", x.v.On ? "Aktuell" : null, "StartIfRunning", 4, x.v.Ram * GB, true, 2 * GB, x.v.Ram * 2 * GB,
                 [new("Netzwerkkarte", "Extern", x.v.Ip is { } ip ? [ip] : [], x.v.Mac, null)], [new($@"D:\Hyper-V\{x.v.Name}\{x.v.Name}.vhdx", "SCSI 0:0", "Dynamic", "VHDX", 200 * GB, 84 * GB)],
-                [.. Enumerable.Range(1, x.v.Points).Select(n => new VmCheckpointDto(DemoData.Id($"cp:{x.v.Name}{n}").ToString(), n == 1 ? "Vor dem Update" : "Vor dem Datenbankumbau", now.AddDays(-20 * n), n == 1 ? null : "Vor dem Update"))]));
+                [.. Enumerable.Range(1, x.v.Points).Select(n => new VmCheckpointDto(DemoData.Id($"cp:{x.v.Name}{n}").ToString(), n == 1 ? "Vor dem Update" : "Vor dem Datenbankumbau", now.AddDays(-60 + 20 * n), n == 1 ? null : "Vor dem Update", n == 1 ? null : DemoData.Id($"cp:{x.v.Name}{n - 1}").ToString(), n == x.v.Points))]));
         }
         if (m.Has("proxmox"))
         {
-            var list = guests.Select((g, i) => (Id: $"qemu/{101 + i}", Vm: 101 + i, Type: "qemu", g.Name, On: true, Cpus: g.Cores, g.Ram, Disk: g.Disk, Ip: (string?)g.Ip, Mac: g.MacAddress, Os: g.Windows ? "Microsoft Windows Server" : "Ubuntu 24.04.5 LTS"))
+            var list = guests.Select((g, i) => (Id: $"{(g.Container ? "lxc" : "qemu")}/{101 + i}", Vm: 101 + i, Type: g.Container ? "lxc" : "qemu", g.Name, On: true, Cpus: g.Cores, g.Ram, Disk: g.Disk, Ip: (string?)g.Ip, Mac: g.MacAddress, Os: g.Windows ? "Microsoft Windows Server" : "Ubuntu 24.04.5 LTS"))
                 .Append((Id: "lxc/120", Vm: 120, Type: "lxc", Name: "monitoring", On: true, Cpus: 2, Ram: 4, Disk: 40, Ip: "10.25.10.30", Mac: "02:00:5E:05:01:20", Os: "debian")).Append((Id: "lxc/121", Vm: 121, Type: "lxc", Name: "paperless", On: true, Cpus: 4, Ram: 8, Disk: 200, Ip: "10.25.10.31", Mac: "02:00:5E:05:01:21", Os: "debian"))
                 .Append((Id: "qemu/190", Vm: 190, Type: "qemu", Name: "DO-ALT-FIBU", On: false, Cpus: 4, Ram: 16, Disk: 300, Ip: null, Mac: "02:00:5E:05:01:90", Os: "Microsoft Windows Server")).ToList();
-            d[AgentActions.ProxmoxList] = list.Select((g, i) => new PveGuestDto(g.Id, g.Vm, g.Type, g.Name, "do-pve-01", g.On ? "running" : "stopped", g.On ? 4.5 + i * 3 : 0, g.Cpus, g.On ? (long)(g.Ram * GB * .62) : 0, g.Ram * GB, g.Disk * GB, g.On ? 2_400_000 + i * 3000 : 0, false, null, i < 2 ? "produktiv" : null)).ToList();
+            d[AgentActions.ProxmoxList] = list.Select((g, i) => new PveGuestDto(g.Id, g.Vm, g.Type, g.Name, "do-pve-01", g.On ? "running" : "stopped", g.On ? 4.5 + i * 3 : 0, g.Cpus, g.On ? (long)(g.Ram * GB * .62) : 0, g.Ram * GB, g.Disk * GB, g.On ? 2_400_000 + i * 3000 : 0, false, null, i < 2 ? "produktiv" : null, Snapshots(g.Vm).Count)).ToList();
             d[AgentActions.ProxmoxDetails] = list.ToDictionary(g => g.Id, g => new PveDetailDto(g.On ? "running" : "stopped", g.Os, g.On ? g.Name : null, g.On ? 2_400_000 : 0, g.On, g.Type == "qemu" ? g.On ? "on" : "off" : null, g.Type == "qemu" ? "q35" : null, g.Type == "qemu" ? "OVMF (UEFI)" : null, g.Type == "lxc" ? true : null, g.Cpus, $"1 Sockel, {g.Cpus} Kerne", "host", g.On ? 6 : 0,
                 g.On ? (long)(g.Ram * GB * .62) : 0, g.Ram * GB, 0, 512 * MB, [new("net0", "vmbr0", g.Ip is { } ip ? [ip] : [], g.Mac, 10)], [new($"local-zfs:vm-{g.Vm}-disk-0", g.Type == "qemu" ? "scsi0" : "rootfs", "zfs", "raw", g.Disk * GB, (long)(g.Disk * GB * .55))]));
-            d[AgentActions.ProxmoxAllSnapshots] = list.ToDictionary(g => g.Id, g => g.Vm % 2 == 1 && g.On ? new List<PveSnapshotDto> { new("vor_update", "Vor dem letzten Update", now.AddDays(-11), null, false) } : []);
+            d[AgentActions.ProxmoxAllSnapshots] = list.ToDictionary(g => g.Id, g => Snapshots(g.Vm));
+
+            // Eine Maschine mit Zweig: Nach dem Test ging es auf „nach_einrichtung“ zurück.
+            List<PveSnapshotDto> Snapshots(int vm) => vm switch
+            {
+                101 => [new("grundsystem", "Frisch installiert", now.AddDays(-210), null, false, false), new("nach_einrichtung", "Dienste eingerichtet", now.AddDays(-180), "grundsystem", false, false), new("test_neue_version", "Versuch mit der neuen Version", now.AddDays(-60), "nach_einrichtung", true, false),
+                    new("test_mit_daten", "Mit übernommenen Daten", now.AddDays(-58), "test_neue_version", false, false), new("vor_update", "Vor dem letzten Update", now.AddDays(-11), "nach_einrichtung", false, true)],
+                120 or 121 => [new("vor_update", "Vor dem letzten Update", now.AddDays(-11), null, false, true)],
+                _ => [],
+            };
         }
         if (m.Has("docker"))
         {

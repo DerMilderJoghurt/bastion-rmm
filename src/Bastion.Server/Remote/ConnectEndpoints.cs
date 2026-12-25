@@ -173,6 +173,7 @@ public static class ConnectEndpoints
         var details = session.Mode switch
         {
             ConnectModes.Ssh or ConnectModes.Rdp => session.Host is { } host ? $"{host}, Port {session.Port}" : $"Port {session.Port}",
+            ConnectModes.Network when session.Scope is { } nets && ExtraNets.In(nets) is { Count: > 0 } more => "Weitere Netze: " + string.Join(", ", more),
             _ => "",
         };
         string? refused = !await MayAsync(scopes, session) ? "Dafür fehlt dir das Recht."
@@ -204,7 +205,7 @@ public static class ConnectEndpoints
             };
             relay.Viewer.TrySetResult(socket);
             await hub.Clients.Group(AgentHub.GroupFor(session.AgentId)).StartChannel(
-                new RemoteChannelRequest(relay.Id, RemoteChannelKinds.Net, session.UserName, ConnectModes.Scope(session.Mode, session.Port, session.Host)));
+                new RemoteChannelRequest(relay.Id, RemoteChannelKinds.Net, session.UserName, session.Scope ?? ConnectModes.Scope(session.Mode, session.Port, session.Host)));
             await RelayEndpoints.RunAsync(relay, socket, relay.Agent.Task, "Bastion Connect", relays, scopes, logger, message =>
             {
                 if (message[0] == RemoteNetProtocol.ClientState && message.Count > 5) session.Report(message.AsSpan(5));
@@ -223,7 +224,7 @@ public static class ConnectEndpoints
     private static async Task<ConnectNames?> NamesAsync(IServiceScopeFactory scopes, ConnectSession session, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
-        return await ConnectNames.LoadAsync(scope.ServiceProvider.GetRequiredService<BastionDbContext>(), session.AgentId, session.Mode == ConnectModes.Network, ct);
+        return await ConnectNames.LoadAsync(scope.ServiceProvider.GetRequiredService<BastionDbContext>(), session.AgentId, session.Mode == ConnectModes.Network, ct, ExtraNets.In(session.Scope).Select(n => ExtraNetworks.Read(n)).OfType<NetPrefix>().ToList());
     }
 
     private static async Task WatchAsync(IServiceScopeFactory scopes, ConnectSession session, CancellationToken ct)

@@ -1,6 +1,7 @@
 using Bastion.Server.Agents;
 using Bastion.Server.Customers;
 using Bastion.Server.Data;
+using Bastion.Server.Pages.Shared;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -21,6 +22,8 @@ public sealed class DetailsModel(
     Agents.InterfaceSettings interfaces, Bastion.Server.Remote.RemoteRules remoteRules, Bastion.Server.Assignments.ScheduleZones zones) : PageModel
 {
     public bool CanEdit { get; private set; }
+    /// <summary>Weitere Netze im VPN eintragen (ab 0.80.0).</summary>
+    public bool CanNetworks { get; private set; }
     public bool CanAssignments { get; private set; }
     /// <summary>Danach richtet sich das Ende einer Wartung (ab 0.70.2).</summary>
     public Bastion.Server.Assignments.ScheduleZone Zone { get; private set; } = new(TimeZoneInfo.Local, "");
@@ -144,6 +147,25 @@ public sealed class DetailsModel(
         return new JsonResult(new { tags = site.Tags, inherited = site.InheritedTags });
     }
 
+    /// <summary>Scharfschalten oder stilllegen (ab 0.80.0).</summary>
+    public async Task<IActionResult> OnPostArmAsync(Guid id, bool armed, CancellationToken ct)
+    {
+        var (site, denied) = await AuthorizeAsync(id, Permissions.CustomersSetup, true, ct);
+        if (site is null) return denied!;
+        Message = await PlaceCards.ArmAsync(HttpContext, db, audit, site.Customer!, site, armed, ct);
+        return RedirectToPage(new { id });
+    }
+
+    public async Task<IActionResult> OnPostShowVulnerabilitiesAsync(Guid id, string? show, CancellationToken ct)
+    {
+        var (site, denied) = await AuthorizeAsync(id, Permissions.VulnerabilitiesManage, false, ct);
+        if (site is null) return denied!;
+        Message = await PlaceCards.ShowAsync(HttpContext, db, audit, site.Customer!, site, show, ct);
+        return RedirectToPage(new { id });
+    }
+
+    public PlaceCards? Place { get; private set; }
+
     public async Task<IActionResult> OnPostRenewTokenAsync(Guid id, CancellationToken ct)
     {
         var (site, denied) = await AuthorizeAsync(id, Permissions.TokensRenew, true, ct);
@@ -185,6 +207,8 @@ public sealed class DetailsModel(
         CustomerName = site.Customer?.Name ?? "";
         var access = await userAccess.GetAsync(ct);
         CanEdit = access.Has(Permissions.CustomersEdit, site.CustomerId);
+        Place = await PlaceCards.LoadAsync(HttpContext, db, access, site.Customer!, site, ct);
+        CanNetworks = CanEdit && access.Has(Permissions.NetworksEdit, site.CustomerId);
         CanAssignments = access.HasGlobal(Permissions.AssignmentsView);
         Zone = zones.ForScope(site.Id, site.Name, site.CustomerId, site.Customer?.Name);
         CanDelete = access.Has(Permissions.CustomersDelete, site.CustomerId);
@@ -215,7 +239,7 @@ public sealed class DetailsModel(
         var locks = await remoteRules.ResolveAsync(db, agents, ct);
         var networkLocks = await remoteRules.NetworkLocksAsync(db, network, ct);
         Devices = agents
-            .Select(a => Customers.DetailsModel.ToRow(a, "", tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, DateTimeOffset.UtcNow, Bastion.Server.Pages.IndexModel.ActsFor(access, site.CustomerId, a, locks[a.Id], usable.Contains(a.Id)), Maintenances.Count > 0, offline.Current))
+            .Select(a => Customers.DetailsModel.ToRow(a, "", tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, DateTimeOffset.UtcNow, Bastion.Server.Pages.IndexModel.ActsFor(access, site.CustomerId, a, locks[a.Id], usable.Contains(a.Id)), Maintenances.Count > 0, offline.Current, site.InSetup || site.Customer?.InSetup == true))
             .Concat(network.Select(d => Customers.DetailsModel.ToRow(d, NetworkDevices.NetworkDeviceLink.For(d, access, tracker, networkLocks[d.Id]))))
             .OrderByDescending(d => d.Online).ThenBy(d => d.Hostname, StringComparer.OrdinalIgnoreCase)
             .ToList();

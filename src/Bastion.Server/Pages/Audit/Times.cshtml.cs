@@ -156,12 +156,15 @@ public sealed class TimesModel(BastionDbContext db, UserAccess access) : AuditPa
         return query;
     }
 
+    /// <summary>Arten nach dem Namen, den man liest.</summary>
+    private static readonly List<string> ByLabel = [.. WorkTypes.All.OrderBy(t => t.Label, StringComparer.CurrentCultureIgnoreCase).Select(t => t.Key)];
+
     private IQueryable<WorkTimeEntity> Ordered(IQueryable<WorkTimeEntity> q) => (Sort switch
     {
         "customer" => Descending ? q.OrderByDescending(w => w.CustomerName) : q.OrderBy(w => w.CustomerName),
         "device" => Descending ? q.OrderByDescending(w => w.DeviceName) : q.OrderBy(w => w.DeviceName),
         "user" => Descending ? q.OrderByDescending(w => w.UserName) : q.OrderBy(w => w.UserName),
-        "type" => Descending ? q.OrderByDescending(w => w.Type) : q.OrderBy(w => w.Type),
+        "type" => Descending ? q.OrderByDescending(w => ByLabel.IndexOf(w.Type)) : q.OrderBy(w => ByLabel.IndexOf(w.Type)),
         "end" => Descending ? q.OrderByDescending(w => w.Unknown ? w.StartUtc : w.EndUtc ?? Now) : q.OrderBy(w => w.Unknown ? w.StartUtc : w.EndUtc ?? Now),
         "length" => Descending ? q.OrderByDescending(w => w.Unknown ? TimeSpan.Zero : (w.EndUtc ?? Now) - w.StartUtc) : q.OrderBy(w => w.Unknown ? TimeSpan.Zero : (w.EndUtc ?? Now) - w.StartUtc),
         _ => Descending ? q.OrderByDescending(w => w.StartUtc) : q.OrderBy(w => w.StartUtc),

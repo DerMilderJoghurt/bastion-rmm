@@ -29,19 +29,46 @@
     const token = () => document.querySelector('input[name="__RequestVerificationToken"]').value;
     const button = document.querySelector('[data-feeds-refresh]');
     const box = () => document.querySelector('[data-feeds]');
-    let fast = 0;
+    let fast = 0, timer = null, running = box().dataset.running === '1';
+    async function whole() {
+        const r = await fetch('?handler=Feeds', { cache: 'no-store' });
+        if (r.ok) { const t = document.createElement('template'); t.innerHTML = await r.text(); box().replaceWith(t.content.querySelector('[data-feeds]')); }
+    }
+    const put = (node, badge, text, extra) => {
+        const [b, more] = [node.querySelector('.badge'), node.querySelector('.muted')];
+        if (b.textContent !== text) b.textContent = text;
+        b.className = 'badge ' + badge;
+        if (more.textContent !== (extra || '')) more.textContent = extra || '';
+    };
+    /** Nur die Zellen ändern, damit Filter, Spalten und Markierungen bleiben. */
     async function reload() {
-        try {
-            const r = await fetch('?handler=Feeds', { cache: 'no-store' });
-            if (r.ok) { const t = document.createElement('template'); t.innerHTML = await r.text(); box().replaceWith(t.content.querySelector('[data-feeds]')); }
+        clearTimeout(timer);
+        if (!document.hidden) try {
+            const r = await fetch('?handler=FeedStatus', { cache: 'no-store' });
+            if (r.ok) {
+                const state = await r.json(), rows = new Map([...box().querySelectorAll('[data-feed]')].map(tr => [tr.dataset.feed, tr]));
+                // Neue Quellen oder ein beendeter Lauf: Auch Anzahl und Größe haben sich geändert.
+                if (state.rows.some(x => !rows.has(x.name)) || running && !state.running) await whole();
+                else for (const x of state.rows) {
+                    const tr = rows.get(x.name), status = tr.querySelector('.feed-status'), bar = status.querySelector('.feed-bar'), result = tr.querySelector('[data-feed-result]');
+                    put(status, x.badge, x.text, x.detail); status.dataset.filter = x.word;
+                    bar.hidden = x.percent == null; bar.firstElementChild.style.width = (x.percent || 0) + '%';
+                    const at = tr.querySelector('[data-feed-at]'); if (at.textContent !== x.loaded) at.textContent = x.loaded;
+                    put(result, x.resultBadge, x.result, x.error); result.dataset.filter = x.result;
+                }
+                running = state.running;
+            }
         } catch { }
         plan();
     }
     function plan() {
-        const busy = box().dataset.running === '1' || fast-- > 0;
-        button.disabled = box().dataset.running === '1';
-        if (busy) setTimeout(reload, 2000);
+        const busy = running || fast-- > 0;
+        button.disabled = running;
+        clearTimeout(timer);
+        // Auch wenn gerade nichts läuft: Der nächste Lauf kann jederzeit von selbst beginnen.
+        timer = setTimeout(reload, busy ? 1500 : 6000);
     }
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reload(); });
     button.addEventListener('click', async () => {
         button.disabled = true;
         try {

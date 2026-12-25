@@ -152,6 +152,7 @@ public sealed record NetworkAdapterDto(string Name, string Mac, IReadOnlyList<st
 /// <summary>Weitere Angaben zum Gerät. Alles optional, je nach Plattform und Rechten.</summary>
 /// <param name="DeviceType">"Server" oder "Workstation".</param>
 /// <param name="LastUser">Aktuell angemeldeter Benutzer an der Konsole, leer wenn niemand.</param>
+/// <param name="Virtualization">VM, Container oder eigene Hardware, siehe <see cref="VirtualKinds"/> (ab 0.80.0, nur Linux). In einem Container fehlen Hersteller, Modell und Seriennummer, sie gehören dem Host.</param>
 public sealed record SystemDetailsDto(
     string? Manufacturer,
     string? Model,
@@ -164,7 +165,8 @@ public sealed record SystemDetailsDto(
     string? OsDisplayVersion,
     string? TimeZone,
     bool? IsLaptop = null,
-    string? AdOu = null);
+    string? AdOu = null,
+    string? Virtualization = null);
 
 /// <summary>Ein festes Laufwerk bzw. Dateisystem.</summary>
 /// <param name="Name">Laufwerk ("C:") bzw. Einhängepunkt; bei Partitionen ohne Buchstaben leer.</param>
@@ -234,7 +236,21 @@ public sealed record AgentUpdateReportDto(string Version, string Stage, string? 
 /// Zusatzprogramm, das der Server für den Agent bereithält (z. B. portable PowerShell 7, ffmpeg).
 /// Signiert wie Updates, siehe <see cref="UpdateSignature.ToolPayload"/>.
 /// </summary>
-public sealed record ToolOfferDto(string Name, string Version, string RuntimeIdentifier, string Sha256, long SizeBytes, string Signature);
+/// <param name="Source">Offizielle Adresse im Internet (ab 0.80.0). Der Agent versucht sie zuerst und nimmt sonst das Paket vom Server.</param>
+/// <param name="Now">Von Hand angestoßen: Auch nach einem gescheiterten Versuch sofort noch einmal.</param>
+public sealed record ToolOfferDto(string Name, string Version, string RuntimeIdentifier, string Sha256, long SizeBytes, string Signature, ToolSourceDto? Source = null, bool Now = false);
+
+/// <summary>Dasselbe Programm direkt beim Herausgeber. Die Datei kann anders gepackt sein und hat deshalb eine eigene Prüfsumme samt Signatur.</summary>
+public sealed record ToolSourceDto(string Url, string Sha256, long SizeBytes, string Signature);
+
+/// <summary>Was von einem Zusatzprogramm auf dem Gerät liegt (ab 0.80.0).</summary>
+/// <param name="Version">Von Bastion eingerichtete Version, null = keine.</param>
+/// <param name="From">Woher sie kam: <see cref="Internet"/> oder <see cref="Server"/>.</param>
+/// <param name="Own">Auf dem Gerät selbst installiert (PowerShell 7). Bastion lässt es in Ruhe und richtet kein eigenes ein.</param>
+public sealed record ToolStateDto(string Name, string? Version, string? From = null, string? FailedVersion = null, string? Error = null, string? Own = null)
+{
+    public const string Internet = "internet", Server = "server";
+}
 
 /// <summary>
 /// Auftrag an den Agent aus dem „…“-Menü der Geräteseite. Der Agent antwortet mit <see cref="AgentActionResult"/>.
@@ -275,6 +291,10 @@ public static class AgentActions
 
     /// <summary>Netz des Geräts durchsuchen (ab 0.61.2): Args op (start, state), bei start ports (kommagetrennt), ranges (ab 0.61.3, siehe <see cref="ScanRanges"/>, leer = Netz des Geräts) und local (1 = dessen Netz zusätzlich). Output: JSON <see cref="NetScanDto"/>.</summary>
     public const string NetScan = "net.scan";
+    /// <summary>Erreicht das Gerät diese Netze (nets, durch Komma getrennt)? Antwort: <see cref="NetCheckDto"/> (ab 0.84.0).</summary>
+    public const string NetCheck = "net.check";
+    /// <summary>Einen Teil des Inventars sofort neu melden (ab Agent 0.84.0): Args section, siehe <see cref="LiveSections"/>.</summary>
+    public const string InventorySection = "inventory.section";
     /// <summary>
     /// Geräte ohne Agent abfragen (ab 0.62.0): Args targets, JSON-Liste von <see cref="NetDeviceTarget"/>. Output: JSON-Liste von <see cref="NetDeviceResult"/>.
     /// Die Args enthalten Zugangsdaten und dürfen nie ins Log.
@@ -565,7 +585,9 @@ public sealed record VmDto(string Id, string Name, string State, int Cpu, long M
 
 public sealed record VmNetworkDto(string Name, string? Switch, IReadOnlyList<string> Addresses, string? Mac, int? Vlan);
 public sealed record VmDiskDto(string Path, string Controller, string? Type, string? Format, long Size, long Used);
-public sealed record VmCheckpointDto(string Id, string Name, DateTimeOffset? Created, string? Parent);
+/// <param name="ParentId">Kennung des Prüfpunkts darüber (ab Agent 0.84.0), der Name allein ist nicht eindeutig.</param>
+/// <param name="Current">Die VM läuft auf diesem Prüfpunkt weiter (ab Agent 0.84.0, davor null).</param>
+public sealed record VmCheckpointDto(string Id, string Name, DateTimeOffset? Created, string? Parent, string? ParentId = null, bool? Current = null);
 
 public sealed record VmDetailDto(VmDto Vm, string? GuestOs, string? GuestName, int Generation, string? Version, string? Integration,
     string? AutoStart, int Processors, long MemoryStartup, bool DynamicMemory, long MemoryMin, long MemoryMax,
@@ -619,13 +641,14 @@ public sealed record OfficeDto(string Products, string Version, string? Channel,
 /// <param name="Compared">Kennungen aus der Software-Liste, deren neueste Version bekannt ist: aktuell, wenn kein Update dazu genannt ist (Mac, ab Agent 0.67.1).</param>
 /// <param name="Matches">Programme mit passendem Paket in einer Erweiterung (ab Agent 0.69.0).</param>
 /// <param name="Runs">Programme des laufenden oder letzten Auftrags; null = älterer Agent, der weitere Quellen nur einzeln annimmt.</param>
+/// <param name="Queue">Der Agent reiht alles ein (ab 0.84.0), auch während er sucht oder installiert.</param>
 /// <param name="Failures">Fehlgeschlagene Updates, die der Agent selbst eingespielt hat; der Server ergänzt die aus dem Verlauf (<see cref="FailedUpdates"/>).</param>
 public sealed record UpdateStateDto(DateTimeOffset? ScannedUtc, string? Source, IReadOnlyList<UpdateDto> Available, IReadOnlyList<UpdateDto> History,
     string? Job, int Progress, string? JobMessage, string? LastError, bool RebootPending, bool Supported,
     IReadOnlyList<AppVersionDto>? Apps = null, IReadOnlyList<string>? Managers = null, IReadOnlyList<string>? Installable = null,
     IReadOnlyList<InstallJobDto>? Installs = null, string? Output = null,
     IReadOnlyList<ExtraUpdateDto>? Extras = null, IReadOnlyList<string>? ExtraNotes = null, OfficeDto? Office = null, IReadOnlyList<string>? Compared = null,
-    IReadOnlyList<FailedUpdateDto>? Failures = null, IReadOnlyList<PackageMatchDto>? Matches = null, IReadOnlyList<UpdateRunDto>? Runs = null, FlatpakDto? Flatpak = null);
+    IReadOnlyList<FailedUpdateDto>? Failures = null, IReadOnlyList<PackageMatchDto>? Matches = null, IReadOnlyList<UpdateRunDto>? Runs = null, FlatpakDto? Flatpak = null, bool Queue = false);
 
 /// <summary>Ein Programm im laufenden oder letzten Auftrag (ab Agent 0.75.0).</summary>
 /// <param name="State">waiting, running, done oder failed.</param>
@@ -635,9 +658,14 @@ public sealed record UpdateRunDto(string Id, string Name, string State, string? 
 /// <summary>
 /// Eine Installation, Aktualisierung oder Deinstallation aus dem Dialog „Software installieren“ (ab 0.23.0).
 /// Status: queued, running, ok, failed. Output = Konsolenausgabe (Ende, gekürzt).
+/// Ab Agent 0.84.0 stehen hier alle Wege: Op ist dann auch install, extra, uninstall und die Einrichtung einer Paketverwaltung.
 /// </summary>
+/// <param name="Place">Platz unter den wartenden, 0 = wartet nicht.</param>
+/// <param name="Wait">Worauf es wartet, wenn es nicht an der Reihenfolge liegt.</param>
+/// <param name="Missing">Das Neuinstallieren hat das Programm entfernt und konnte es nicht wieder installieren.</param>
+/// <param name="Items">Kennungen darin; null = alle verfügbaren Updates oder ein älterer Agent.</param>
 public sealed record InstallJobDto(string Id, string Op, string Name, string Package, string Manager, string? Version, string RunAs,
-    string Status, string Output, DateTimeOffset StartedUtc, DateTimeOffset? FinishedUtc, int? ExitCode, string? Message);
+    string Status, string Output, DateTimeOffset StartedUtc, DateTimeOffset? FinishedUtc, int? ExitCode, string? Message, int Place = 0, string? Wait = null, IReadOnlyList<string>? Items = null, bool Missing = false);
 
 /// <summary>Auslastung des Geräts. Raten in Bytes pro Sekunde, -1 = unbekannt.</summary>
 public sealed record SystemLoadDto(double Cpu, long MemoryUsed, long MemoryTotal, long DiskRead, long DiskWrite, long NetReceive, long NetSend);
@@ -658,9 +686,9 @@ public sealed record DeletedServiceDto(string Id, string Name, string Display, s
 public sealed record ContainerDto(string Id, string Name, string Image, string State, string Status, IReadOnlyList<string> Ports,
     DateTimeOffset? Created, double? CpuPercent, long? MemoryBytes, long? MemoryLimit, string? Project, string? Health);
 
-/// <summary>Proxmox-Gast (ab 0.22.0). Id = "qemu/100" bzw. "lxc/101"; Status: running, stopped, paused.</summary>
+/// <summary>Proxmox-Gast (ab 0.22.0). Id = "qemu/100" bzw. "lxc/101"; Status: running, stopped, paused. Snapshots: ihre Zahl, null = unbekannt (Agent vor 0.84.0).</summary>
 public sealed record PveGuestDto(string Id, int VmId, string Type, string Name, string Node, string Status, double Cpu, int Cpus,
-    long Mem, long MaxMem, long MaxDisk, long Uptime, bool Template, string? Lock, string? Tags);
+    long Mem, long MaxMem, long MaxDisk, long Uptime, bool Template, string? Lock, string? Tags, int? Snapshots = null);
 
 /// <summary>Einzelheiten zu einem Proxmox-Gast (ab Agent 0.68.0). Speicher in Bytes, null = gibt es bei dieser Art nicht.</summary>
 /// <param name="GuestAgent">QEMU-Gast-Agent: on, off oder silent (eingeschaltet, antwortet aber nicht).</param>
@@ -682,7 +710,15 @@ public sealed record ContainerNetworkDto(string Name, string? Ip, string? Ip6, s
 /// <param name="Type">volume, bind oder tmpfs.</param>
 public sealed record ContainerMountDto(string Type, string Source, string Target, bool Writable);
 
-public sealed record PveSnapshotDto(string Name, string? Description, DateTimeOffset? Time, string? Parent, bool VmState);
+/// <param name="Current">Der Gast läuft auf diesem Stand weiter (ab Agent 0.84.0, davor null).</param>
+public sealed record PveSnapshotDto(string Name, string? Description, DateTimeOffset? Time, string? Parent, bool VmState, bool? Current = null);
+
+/// <summary>Was sich an den VMs und Containern eines Hosts geändert hat (ab Agent 0.84.0).</summary>
+/// <param name="Kind"><see cref="AgentActions.HyperVList"/> oder <see cref="AgentActions.ProxmoxList"/>.</param>
+/// <param name="List">Die ganze Liste als JSON.</param>
+/// <param name="Details">Einzelheiten der neuen oder geänderten Gäste, je Kennung als JSON.</param>
+/// <param name="Snapshots">Deren Snapshots (Proxmox). Bei Hyper-V stehen sie in den Einzelheiten.</param>
+public sealed record GuestChangesDto(string Kind, string List, IReadOnlyDictionary<string, string>? Details = null, IReadOnlyDictionary<string, string>? Snapshots = null);
 
 /// <summary>Wer mit einem Link aus dem Menü „VPN“ was aufbauen will (ab Agent 0.50.0). Mode: ssh, rdp, device, network.</summary>
 /// <param name="Label">Anzeigename der Verbindungsart.</param>

@@ -25,6 +25,7 @@ public sealed class AgentUpdater(
     ServerCertificateValidator certificateValidator,
     IHostApplicationLifetime lifetime,
     UpdateGuard guard,
+    Actions.UpdateManager installs,
     ILogger<AgentUpdater> logger)
 {
     public const string VersionCommand = "version";
@@ -39,6 +40,8 @@ public sealed class AgentUpdater(
     internal static readonly TimeSpan RetryTransfer = TimeSpan.FromMinutes(10);
     /// <summary>So lange dürfen Laden und Testen zusammen dauern.</summary>
     private static readonly TimeSpan PrepareLimit = TimeSpan.FromMinutes(30);
+    /// <summary>So lange wartet der Tausch auf eine laufende Installation.</summary>
+    private static readonly TimeSpan InstallLimit = TimeSpan.FromMinutes(20);
 
     /// <summary>Ein laufendes Update. <paramref name="Since"/> ist Uhrzeit, der Ruhezustand zählt also mit.</summary>
     private sealed class Run(string version, DateTimeOffset since)
@@ -218,10 +221,22 @@ public sealed class AgentUpdater(
         }
 
         logger.LogInformation("Probeverbindung von {Version} bestanden, tausche die Programmdatei", offer.Version);
+        // Der Neustart des Dienstes risse eine laufende Installation mit. Was noch wartet, macht die neue Version weiter.
+        try
+        {
+            if (!await installs.HoldInstallsAsync(InstallLimit, ct)) throw new InvalidOperationException("Auf dem Gerät läuft noch eine Installation. Das Update folgt später.");
+        }
+        catch
+        {
+            installs.ReleaseInstalls();
+            File.Delete(staged);
+            throw;
+        }
         await ReportAsync(offer.Version, AgentUpdateStage.Installing);
         // Wer das Update ablösen will, muss sich vorher entscheiden: Der Tausch läuft zu Ende.
         lock (_gate)
         {
+            if (ct.IsCancellationRequested) installs.ReleaseInstalls();
             ct.ThrowIfCancellationRequested();
             run.Installing = true;
         }
@@ -248,6 +263,7 @@ public sealed class AgentUpdater(
         catch
         {
             guard.Confirm();
+            installs.ReleaseInstalls();
             throw;
         }
 

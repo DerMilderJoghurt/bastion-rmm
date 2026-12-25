@@ -141,10 +141,16 @@
             }
             <span class="status @Model.State.Key" data-state data-tip="@(Model.Online ? null : Model.State.Hint)">@Model.State.Label</span>
             <span class="status @(Model.State.Warning ? "warning" : "fault")" data-state-level hidden="@(Model.State.LevelLabel is null)">@Model.State.LevelLabel</span>
+            @if (Model.SeesInstalls)
+            {
+                <button type="button" class="badge info queue-badge" data-iq-open hidden></button>
+                <script src="~/js/install-queue.js" asp-append-version="true"></script>
+            }
             <button type="button" class="badge info queue-badge" data-queue-open data-base="/devices/@d.Id" data-name="@d.Hostname" data-offline="@(Model.Online ? "" : "1")" hidden></button>
             @if (typeLabel is not null) { <span class="badge">@typeLabel</span> }
             @if (d.RemovalRequestedUtc is not null) { <span class="status removing">Wird entfernt</span> }
             @if (Model.Maintenances.Count > 0) { <span class="status maint">Wartung</span> }
+            @if (Model.SetupFrom is not null) { <span class="status setup" tabindex="0" data-tip="@Model.SetupFrom">In Einrichtung</span> }
             @if (Model.RebootPending)
             {
                 <span class="badge reboot-badge" data-tip="@Model.RebootTip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0" /></svg> Neustart ausstehend</span>
@@ -167,10 +173,10 @@
                 <span class="vm-link">
                     @if (Model.VmGuest is { } vm)
                     {
-                        <a href="@Bastion.Server.Pages.Devices.DetailsModel.VmHref(vm)" data-tip="@(vm.Name.Equals(d.ComputerName, StringComparison.OrdinalIgnoreCase) ? "Diese VM auf dem Host öffnen" : $"VM „{vm.Name}“ auf dem Host öffnen")"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="7" rx="1.5" /><rect x="3" y="14" width="18" height="7" rx="1.5" /><path d="M7 6.5h.01M7 17.5h.01" /></svg>@(vm.Id.StartsWith("lxc/") ? "Container" : "VM") auf @Data(vm.Host)</a>
-                        @if (Model.CanEdit) { <button type="button" class="icon-button" data-open-dialog="vm-dialog" data-tip="Andere VM zuordnen" aria-label="Andere VM zuordnen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg></button> }
+                        <a href="@Bastion.Server.Pages.Devices.DetailsModel.VmHref(vm)" data-tip="@(vm.Name.Equals(d.ComputerName, StringComparison.OrdinalIgnoreCase) ? (vm.IsContainer ? "Diesen Container auf dem Host öffnen" : "Diese VM auf dem Host öffnen") : $"{(vm.IsContainer ? "Container" : "VM")} „{vm.Name}“ auf dem Host öffnen")"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="7" rx="1.5" /><rect x="3" y="14" width="18" height="7" rx="1.5" /><path d="M7 6.5h.01M7 17.5h.01" /></svg>@(vm.IsContainer ? "Container auf" : "VM auf") @Data(vm.Host)</a>
+                        @if (Model.CanEdit) { <button type="button" class="icon-button" data-open-dialog="vm-dialog" data-tip="Zuordnung ändern" aria-label="Zuordnung ändern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg></button> }
                     }
-                    else { <button type="button" class="link-button" data-open-dialog="vm-dialog" data-tip="@(Model.VmLost is { } lost ? $"Die VM „{lost}“ meldet kein Host mehr" : "Bastion konnte die VM auf dem Host nicht eindeutig erkennen")">VM auf dem Host zuordnen</button> }
+                    else { <button type="button" class="link-button" data-open-dialog="vm-dialog" data-tip="@(Model.VmLost is { } lost ? $"„{lost}“ meldet kein Host mehr" : "Bastion konnte das Gegenstück auf dem Host nicht eindeutig erkennen")">@(Bastion.Server.Virtual.MachineKind.Of(d).IsContainer ? "Container auf dem Host zuordnen" : "VM auf dem Host zuordnen")</button> }
                 </span>
             }
         </div>
@@ -307,6 +313,9 @@
                     {
                         <button type="button" class="menu-item" data-fn="vpnnet" data-connect="network" disabled="@(!Model.Online)">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4" /></svg>VPN ins Agent-Netzwerk
+                        </button>
+                        <button type="button" class="menu-item" data-extra-networks="device" data-target="@d.Id">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M4 12h9M4 17h6M18 11v8M14 15h8" /></svg>Weitere Netze …
                         </button>
                     }
                     <label class="menu-item menu-switch" data-tip="Dein PC fragt Namen aus dem Netz des Kunden dann beim DNS-Server ab, der am Gerät eingetragen ist. Gilt auch für offene VPNs.">
@@ -596,16 +605,22 @@ else if (Model.Tab == "hardware")
 {
     var hw = Model.Hardware;
     var fw = hw?.Firmware;
+    var machine = Bastion.Server.Virtual.MachineKind.Of(d);
+    var inside = machine.IsContainer || Model.VmGuest?.IsContainer == true;
     string Fb(long b) => Bastion.Server.Pages.IndexModel.FormatBytes(b);
-    string Speed(long bps) => bps <= 0 ? "–" : bps >= 1_000_000_000 ? $"{bps / 1_000_000_000.0:0.#} Gbit/s" : $"{bps / 1_000_000.0:0} Mbit/s";
+    string Speed(long bps) => bps <= 0 ? "–" : bps >= 1_000_000_000 ? $"{bps / 1_000_000_000.0:0.#} Gbit/s".Replace('.', ',') : $"{bps / 1_000_000.0:0} Mbit/s";
     var nicType = new Dictionary<string, string> { ["ethernet"] = "Ethernet", ["wireless"] = "WLAN", ["tunnel"] = "Tunnel", ["other"] = "Sonstige" };
     <div class="device-grid single hw-tab" data-hw>
-        <section class="card">
-            <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" /><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" /></svg> Firmware &amp; Mainboard</h2></div>
+        <section class="card" data-live-card="hardware">
+            <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" /><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" /></svg> Firmware &amp; Mainboard</h2> <partial name="_LiveSection" model="@Model.LiveButton("hardware")" /></div>
             <dl class="facts right hw-facts">
-                <dt>Hersteller</dt><dd>@(d.Manufacturer ?? "–")</dd>
-                <dt>Modell</dt><dd>@(d.Model ?? "–")</dd>
-                <dt>Seriennummer</dt><dd class="mono">@(d.SerialNumber ?? "–")</dd>
+                @if (machine.On(Model.VmGuest) is { } kind) { <dt>Art</dt><dd>@kind</dd> }
+                @if (!inside)
+                {
+                    <dt>Hersteller</dt><dd>@(d.Manufacturer ?? "–")</dd>
+                    <dt>Modell</dt><dd>@(d.Model ?? "–")</dd>
+                    <dt>Seriennummer</dt><dd class="mono">@(d.SerialNumber ?? "–")</dd>
+                }
                 <dt>CPU</dt><dd>@(fw?.Cpu ?? d.CpuModel)</dd>
                 <dt>CPU-Kerne (logisch)</dt><dd>@(fw?.LogicalCores > 0 ? fw.LogicalCores : d.CpuCores)</dd>
                 @if (fw is not null)
@@ -615,12 +630,12 @@ else if (Model.Tab == "hardware")
                 }
                 <dt>Arbeitsspeicher</dt><dd>@Fb(d.TotalMemoryBytes)</dd>
                 <dt>Architektur</dt><dd>@(fw?.Architecture ?? d.Architecture)</dd>
-                @if (fw is not null)
+                @if (fw is not null && !inside)
                 {
                     <dt>BIOS-Hersteller</dt><dd>@(fw.BiosVendor ?? "–")</dd>
                     <dt>BIOS-Version</dt><dd class="mono">@(fw.BiosVersion ?? "–")</dd>
                     <dt>BIOS-Datum</dt><dd>@(DateTime.TryParse(fw.BiosDate, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var bd) ? bd.ToString("dd.MM.yyyy") : fw.BiosDate ?? "–")</dd>
-                    @if (!Bastion.Server.Assignments.AssignmentEvaluator.LooksVirtual(d.Manufacturer, d.Model) && Bastion.Server.Infrastructure.DeviceAge.Of(fw.Cpu ?? d.CpuModel, fw.BiosDate, d.Model, DateOnly.FromDateTime(DateTime.UtcNow)) is { } age)
+                    @if (!machine.IsVirtual && Bastion.Server.Infrastructure.DeviceAge.Of(fw.Cpu ?? d.CpuModel, fw.BiosDate, d.Model, DateOnly.FromDateTime(DateTime.UtcNow)) is { } age)
                     {
                         <dt>Gerätealter</dt><dd data-tip="Geschätzt aus: @age.Source">@age.Text</dd>
                     }
@@ -633,6 +648,7 @@ else if (Model.Tab == "hardware")
                     <dt>Grafik</dt><dd>@Bastion.Server.Agents.DeviceOverview.GpuName(g.Name) @if (g.MemoryBytes is { } gm) { <span class="muted">(@Fb(gm))</span> } @if (g.Driver is { } gd) { <span class="muted fine">Treiber @gd</span> }</dd>
                 }
             </dl>
+            @if (inside) { <p class="muted fine hw-hint">Ein Container nutzt die Hardware seines Hosts. BIOS, Mainboard, Speicherriegel und Seriennummer findest du dort.</p> }
             @if (hw is null)
             {
                 <p class="muted fine hw-hint">Mehr Angaben (BIOS, Mainboard, Arbeitsspeicher, Monitore) meldet der Agent ab Version 0.21.0.</p>
@@ -640,10 +656,10 @@ else if (Model.Tab == "hardware")
         </section>
         @if (hw?.Adapters is { Count: > 0 } nics)
         {
-            <section class="card">
-                <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="14" width="18" height="7" rx="1" /><path d="M7 14v-4h10v4M12 10V3M7 17.5h.01M11 17.5h.01" /></svg> Netzwerkadapter <span class="count-badge">@nics.Count</span></h2></div>
+            <section class="card" data-live-card="network">
+                <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="14" width="18" height="7" rx="1" /><path d="M7 14v-4h10v4M12 10V3M7 17.5h.01M11 17.5h.01" /></svg> Netzwerkadapter <span class="count-badge">@nics.Count</span></h2> <partial name="_LiveSection" model="@Model.LiveButton("network")" /></div>
                 <div class="table-scroll">
-                    <table class="devices hw-table" data-cols="hw-network" data-sortable>
+                    <table class="devices hw-table" data-cols="hw-network">
                         <thead><tr><th data-sort>Adapter</th><th data-sort>Typ</th><th data-sort>Status</th><th data-sort>MAC-Adresse</th><th data-sort>IP-Adressen</th><th data-sort>Gateway</th><th data-sort>DNS-Server</th><th data-sort data-num>Geschwindigkeit</th><th data-sort>DHCP</th><th data-sort data-num>Metrik</th></tr></thead>
                         <tbody>
                             @foreach (var n in nics)
@@ -666,10 +682,10 @@ else if (Model.Tab == "hardware")
                 </div>
             </section>
         }
-        @if (hw?.Memory is { } mem)
+        @if (hw?.Memory is { } mem && !inside)
         {
-            <section class="card">
-                <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="20" height="10" rx="1" /><path d="M6 17v3M10 17v3M14 17v3M18 17v3M6 10v4M10 10v4M14 10v4M18 10v4" /></svg> Arbeitsspeicher <span class="count-badge">@mem.Count</span></h2></div>
+            <section class="card" data-live-card="memory">
+                <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="20" height="10" rx="1" /><path d="M6 17v3M10 17v3M14 17v3M18 17v3M6 10v4M10 10v4M14 10v4M18 10v4" /></svg> Arbeitsspeicher <span class="count-badge">@mem.Count</span></h2> <partial name="_LiveSection" model="@Model.LiveButton("memory")" /></div>
                 @if (mem.Count == 0)
                 {
                     <p class="empty flat">@(d.OsPlatform == "linux" ? "Keine Angaben zu den Speicherriegeln. Unter Linux braucht der Agent dafür das Programm dmidecode." : "Keine Angaben zu den Speicherriegeln (z. B. bei virtuellen Maschinen).")</p>
@@ -677,7 +693,7 @@ else if (Model.Tab == "hardware")
                 else
                 {
                     <div class="table-scroll">
-                        <table class="devices hw-table" data-cols="hw-memory" data-sortable>
+                        <table class="devices hw-table" data-cols="hw-memory">
                             <thead><tr><th data-sort>Slot</th><th data-sort data-num>Kapazität</th><th data-sort>Typ</th><th data-sort data-num>Takt</th><th data-sort>Hersteller</th><th data-sort>Teilenummer</th></tr></thead>
                             <tbody>
                                 @foreach (var m in mem)
@@ -699,10 +715,10 @@ else if (Model.Tab == "hardware")
         }
         @if (hw?.Monitors is { Count: > 0 } mons)
         {
-            <section class="card">
-                <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2" /><path d="M8 21h8M12 17v4" /></svg> Monitore <span class="count-badge">@mons.Count</span></h2></div>
+            <section class="card" data-live-card="monitors">
+                <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2" /><path d="M8 21h8M12 17v4" /></svg> Monitore <span class="count-badge">@mons.Count</span></h2> <partial name="_LiveSection" model="@Model.LiveButton("monitors")" /></div>
                 <div class="table-scroll">
-                    <table class="devices hw-table" data-cols="hw-monitors" data-sortable>
+                    <table class="devices hw-table" data-cols="hw-monitors">
                         <thead><tr><th data-sort>Monitor</th><th data-sort data-num>Auflösung</th><th data-sort data-num>Bildrate</th><th data-sort>Hersteller</th><th data-sort data-col="anschluss">Anschluss</th><th data-sort>Seriennummer</th><th data-sort data-num>Diagonale</th></tr></thead>
                         <tbody>
                             @foreach (var m in mons)
@@ -714,7 +730,7 @@ else if (Model.Tab == "hardware")
                                     <td>@(m.Manufacturer ?? "–")</td>
                                     <td>@(m.Connection ?? "–")</td>
                                     <td class="mono">@(m.Serial ?? "–")</td>
-                                    <td data-value="@(m.DiagonalInch ?? 0)">@(m.DiagonalInch is { } di ? di.ToString("0.#") + "\"" : "–")</td>
+                                    <td data-value="@(m.DiagonalInch ?? 0)">@(m.DiagonalInch is { } di ? di.ToString("0.#").Replace('.', ',') + "\"" : "–")</td>
                                 </tr>
                             }
                         </tbody>
@@ -722,8 +738,8 @@ else if (Model.Tab == "hardware")
                 </div>
             </section>
         }
-        <section class="card">
-            <div class="card-head"><h2>Laufwerke</h2></div>
+        <section class="card" data-live-card="drives">
+            <div class="card-head"><h2>Laufwerke</h2> <partial name="_LiveSection" model="@Model.LiveButton("drives")" /></div>
             @if (Model.Drives.Count == 0)
             {
                 <p class="empty flat">Noch keine Laufwerksdaten. Der Agent meldet sie ab Version 0.6.0.</p>
@@ -753,8 +769,8 @@ else if (Model.Tab == "hardware")
         </section>
         @if (hw?.Adapters is null)
         {
-        <section class="card">
-            <div class="card-head"><h2>Netzwerk</h2></div>
+        <section class="card" data-live-card="network">
+            <div class="card-head"><h2>Netzwerk</h2> <partial name="_LiveSection" model="@Model.LiveButton("network")" /></div>
             @if (Model.Network.Count == 0)
             {
                 <p class="empty flat">Noch keine Netzwerkdaten. Der Agent meldet sie ab Version 0.9.0.</p>
@@ -780,7 +796,6 @@ else if (Model.Tab == "hardware")
             }
         </section>
         }
-        <script src="~/js/hardware.js" asp-append-version="true"></script>
         @if (Model.Hardware is not null) { <p class="muted fine">Stand der Inventarisierung: @Local(d.HardwareUtc)</p> }
     </div>
 }
@@ -856,8 +871,8 @@ else
         </section>
         }
 
-        <section class="card">
-            <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 8h.01M11 12h1v4h1" /></svg> Allgemeine Informationen</h2></div>
+        <section class="card" data-live-card="general">
+            <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 8h.01M11 12h1v4h1" /></svg> Allgemeine Informationen</h2> <partial name="_LiveSection" model="@Model.LiveButton("general")" /></div>
             <dl class="facts right">
                 @Fact("Computername", d.ComputerName)
                 @Fact("Gerätetyp", ov.Type)
@@ -872,8 +887,8 @@ else
             </dl>
         </section>
 
-        <section class="card">
-            <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="5" rx="1" /><rect x="3" y="16" width="6" height="5" rx="1" /><rect x="15" y="16" width="6" height="5" rx="1" /><path d="M12 8v4M6 16v-4h12v4" /></svg> Netzwerk</h2></div>
+        <section class="card" data-live-card="network">
+            <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="5" rx="1" /><rect x="3" y="16" width="6" height="5" rx="1" /><rect x="15" y="16" width="6" height="5" rx="1" /><path d="M12 8v4M6 16v-4h12v4" /></svg> Netzwerk</h2> <partial name="_LiveSection" model="@Model.LiveButton("network")" /></div>
             <dl class="facts right">
                 @Fact("Domäne", ov.Domain)
                 @Fact("AD-Organisationseinheit", d.AdOu)
@@ -894,11 +909,11 @@ else
             </dl>
         </section>
 
-        <section class="card">
-            <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" /></svg> Hardware</h2></div>
+        <section class="card" data-live-card="hardware">
+            <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" /></svg> Hardware</h2> <partial name="_LiveSection" model="@Model.LiveButton("hardware")" /></div>
             <dl class="facts right">
                 @Fact("Bauform", ov.FormFactor)
-                @Fact("Virtualisierung", ov.Virtualization)
+                @Fact("Virtualisierung", Bastion.Server.Virtual.MachineKind.Of(d).On(Model.VmGuest))
                 @Fact("CPU", ov.Cpu)
                 @Fact("vCPUs", ov.LogicalCores?.ToString())
                 @Fact("CPU-Kerne (physisch)", ov.PhysicalCores?.ToString())
@@ -1137,8 +1152,8 @@ else
             </section>
         }
 
-        <section class="card tile">
-            <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3" /><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></svg> Speicher</h2>
+        <section class="card tile" data-live-card="drives">
+            <div class="tile-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3" /><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></svg> Speicher</h2> <partial name="_LiveSection" model="@Model.LiveButton("drives")" /></div>
             @if (Model.Drives.Count == 0)
             {
                 <p class="muted">Noch keine Laufwerksdaten.</p>
@@ -1212,6 +1227,7 @@ else
 }
 <script src="~/js/device-search.js" asp-append-version="true"></script>
 <script src="~/js/queue.js" asp-append-version="true"></script>
+<script src="~/js/extra-networks.js" asp-append-version="true"></script>
 <script src="~/js/scoped.js" asp-append-version="true"></script>
 <script src="~/js/timeline.js" asp-append-version="true"></script>
 @if (Model.ShowsAvailability) {
@@ -1314,10 +1330,10 @@ else
 <dialog class="modal" id="vm-dialog" aria-labelledby="vm-link-title">
     <form method="post" asp-page-handler="VmLink" asp-route-tab="@Model.Tab" class="modal-body">
         <div class="modal-head">
-            <h2 id="vm-link-title">VM auf dem Host zuordnen</h2>
+            <h2 id="vm-link-title">VM oder Container auf dem Host zuordnen</h2>
             <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
         </div>
-        <p class="muted">Bastion erkennt die VM an der MAC-Adresse oder der UUID. Passt das nicht oder sind es mehrere, wählst du sie hier selbst.</p>
+        <p class="muted">Bastion erkennt eine VM an der MAC-Adresse oder der UUID und einen Container an der MAC-Adresse. Passt das nicht oder sind es mehrere, wählst du sie hier selbst.</p>
         <label class="field">VM oder Container
             <select name="vm" class="select">
                 <option value="auto" selected="@(Model.VmChoice == "auto")">Automatisch erkennen</option>

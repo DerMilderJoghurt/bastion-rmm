@@ -4,11 +4,13 @@
 //   data-filter="off" am th          Spalte ohne Filter
 //   data-filter="own" an der table   die Liste hat ihre eigenen Knöpfe
 //   data-filter="…" an der Zelle     Wert zum Filtern statt des Textes (mehrere durch Zeilenumbruch getrennt)
+// Dieselben Tabellen lassen sich am Spaltennamen sortieren (ab 0.80.0), siehe sort.js.
 (() => {
     'use strict';
     const Empty = '(leer)';
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
     const Funnel = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8z" /></svg>';
+    const Sort = window.bastionSort;
     const slug = text => text.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x';
 
     // ---- Werte ----
@@ -23,6 +25,14 @@
             else if (n.nodeType === Node.ELEMENT_NODE && !n.matches('svg, script, style, template, select, input, textarea, .icon-button, .th-filter, dialog')) out += ' ' + textOf(n) + ' ';
         }
         return out;
+    }
+    /** Wert einer Zelle zum Sortieren, mit Uhrzeit und allem, was der Filter weglässt. */
+    function sortOf(td) {
+        if (!td) return '';
+        const own = td.dataset.sort ?? td.dataset.value ?? td.querySelector('time[datetime]')?.getAttribute('datetime') ?? td.querySelector(':scope [data-sort-value]')?.dataset.sortValue;
+        if (own != null) return own !== '' && !Number.isNaN(Number(own)) ? Number(own) : own;
+        const text = textOf(td.querySelector(Main) ?? td).trim();
+        return text || (valuesOf(td)[0] === Empty ? '' : valuesOf(td)[0]);
     }
     /** Werte einer Zelle. Stehen nur Abzeichen darin, zählt jedes für sich. */
     function valuesOf(td) {
@@ -148,9 +158,10 @@
      * Für Listen, die ihre Einträge und Filter selbst halten: { table, cols, items, value, label, change }.
      * Kommen die Einträge seitenweise vom Server, liefert load(key) statt items und value die Werte mit Anzahl.
      * range(key) = Zahlenspalte mit von/bis, name(key, wert) = Beschriftung eines Werts in der Auswahl.
+     * sort(key) = { kind(), get(), set(richtung) } für die drei Möglichkeiten oben im Menü, siehe sort.js.
      * cols() = gewählte Werte je Spalte { key: [werte] }, items() = Einträge nach allen übrigen Filtern, value(eintrag, key) = Text oder mehrere.
      */
-    function columns({ table, cols, items, value, label, change, load, range, name, prefix = 'f' }) {
+    function columns({ table, cols, items, value, label, change, load, range, name, sort, prefix = 'f' }) {
         const buttons = new Map(), show = bar(table);
         // Kommen die Werte vom Server, bleiben sie so, wie er sie kennt.
         const [keep, open] = load ? [guard, unguard] : [pack, unpack];
@@ -167,7 +178,7 @@
                 const b = button(label(k), btn => {
                     const chosen = parse(cols()[k], v => clean(open(v)));
                     popup(btn, {
-                        label: label(k), chosen, change: () => set(k, chosen), range: !!range?.(k),
+                        label: label(k), chosen, change: () => set(k, chosen), range: !!range?.(k), sort: sort?.(k),
                         load() {
                             if (load) return load(k);
                             const map = new Map();
@@ -204,12 +215,12 @@
         for (const th of table.tHead?.rows[table.tHead.rows.length - 1]?.cells ?? []) {
             const col = th.colAt ?? at, label = (th.dataset.filterLabel ?? textOf(th).replace(/\s+/g, ' ')).trim();
             at += th.colSpan;
-            if (!label || th.colSpan > 1 || th.dataset.filter === 'off' || th.matches('.sel, .rd-check, .live-actions, .inf-act')) continue;
+            if (!label || th.colSpan > 1 || th.matches('.sel, .rd-check, .live-actions, .inf-act, .ck-acts, .take-actions')) continue;
             const name = th.dataset.col || slug(bastionGerman(label));
             let key = name;
             for (let n = 2; seen.has(key); n++) key = `${name}-${n}`;
             seen.add(key);
-            out.push({ th, col, label, key });
+            out.push({ th, col, label, key, filter: th.dataset.filter !== 'off', sort: th.dataset.sort !== 'off' && bastionGerman(label) !== 'Aktionen' });
         }
         out.width = at;
         return out;
@@ -221,6 +232,10 @@
         const inside = source?.url === false || !!table.closest('dialog, tr'), prefix = inside ? null : table.dataset.filterKey || (numbered++ ? `f${numbered}` : 'f');
         const state = new Map(Object.entries(prefix ? url.read(prefix) : {}).map(([k, v]) => [k, parse(v, unpack)]));
         const show = bar(table);
+        const sortName = prefix && prefix + 'sort';
+        let sort = null, moved = false;
+        const wanted = sortName && new URLSearchParams(location.search).get(sortName);
+        if (wanted) sort = wanted.startsWith('-') ? { key: wanted.slice(1), dir: -1 } : { key: wanted, dir: 1 };
         let built = new WeakMap();
         const active = () => [...state.values()].some(size);
         /** Gefilterte Spalten, die gerade ausgeblendet sind. */
@@ -236,14 +251,89 @@
         // Die Liste kann schon selbst gefiltert haben, etwa über ihr Suchfeld. Diese Zeilen zählen nicht mit.
         const items = () => source ? source.items() : dataRows().filter(tr => !tr.hidden);
 
+        // ---- Sortieren ----
+        const seat = new WeakMap(); // Platz jeder Zeile in der normalen Reihenfolge
+        const sorted = () => sort && t.heads.find(h => h.key === sort.key && h.sort) || null;
+        /** Wert eines Eintrags: aus den Daten der Liste, aus dem data-Attribut der Zeile oder aus der Zelle. */
+        function valueOf(item, h) {
+            const key = h.th.dataset.sort, given = Sort.of(table), data = item instanceof HTMLTableRowElement ? item.sortItem : item;
+            if (key && data && given) { const v = given.of(data, key); if (v !== undefined) return v; }
+            if (key && item instanceof HTMLTableRowElement && item.dataset[key] !== undefined) return item.dataset[key];
+            return sortOf(cellAt(rowOf(item), h.col));
+        }
+        const kindOf = h => Sort.of(table)?.kinds[h.th.dataset.sort] ?? h.th.dataset.sortKind;
+        function inOrder(list) {
+            const h = sorted(), rows = list[0] instanceof HTMLTableRowElement && table.contains(list[0]);
+            // Stehen die Zeilen schon in der Tabelle, zählt ihr gemerkter Platz, denn sie sind vielleicht gerade umgehängt.
+            if (rows) list = [...list].sort((a, b) => seat.get(a) - seat.get(b));
+            const out = pick(h, list);
+            if (rows && (h || moved)) {
+                const body = list[0].parentElement, all = [...body.rows], shown = new Set(out), next = [...out, ...all.filter(r => !shown.has(r)).sort((a, b) => seat.get(a) - seat.get(b))];
+                if (next.some((r, i) => r !== all[i])) body.append(...next);
+                moved = !!h;
+            }
+            return out;
+        }
+        /** Merkt sich die normale Reihenfolge, solange nicht sortiert ist. Neue Zeilen kommen ans Ende. */
+        function seats() {
+            for (const body of table.tBodies) {
+                const rows = [...body.rows];
+                if (!moved || rows.every(tr => !seat.has(tr))) { rows.forEach((tr, i) => seat.set(tr, i)); continue; }
+                let last = Math.max(0, ...rows.map(tr => seat.get(tr) ?? 0));
+                for (const tr of rows) if (!seat.has(tr)) seat.set(tr, ++last);
+            }
+        }
+        function pick(h, list) {
+            return h ? Sort.order(list, i => valueOf(i, h), sort.dir, { label: h.label, kind: kindOf(h), before: source?.before }) : list;
+        }
+        /** Hängt die Zeilen um. Eine Zeile über die ganze Breite und eine mit data-part bleibt bei der darüber, Überschriften (cf-group) sind sortiert ausgeblendet. */
+        function moveRows() {
+            const h = sorted();
+            seats();
+            if (!h && !moved) return;
+            for (const body of table.tBodies) {
+                const rows = [...body.rows];
+                // Wer gerade in eine Zeile tippt, soll sie nicht verlieren.
+                if (body.contains(document.activeElement) && document.activeElement.matches('input:not([type="checkbox"], [type="radio"]), select, textarea')) continue;
+                const groups = [];
+                for (const tr of [...rows].sort((a, b) => seat.get(a) - seat.get(b))) if (groups.length && !tr.matches('.cf-group') && (wide(tr) || 'part' in tr.dataset)) groups.at(-1).push(tr); else groups.push([tr]);
+                const out = (h ? Sort.order(groups, g => wide(g[0]) ? null : valueOf(g[0], h), sort.dir, { label: h.label, kind: kindOf(h) }) : groups).flat();
+                if (out.some((tr, i) => tr !== rows[i])) body.append(...out);
+            }
+            moved = !!h;
+        }
+        function sortBy(next) {
+            sort = next;
+            if (sortName) {
+                const u = new URL(location.href);
+                if (sort) u.searchParams.set(sortName, (sort.dir < 0 ? '-' : '') + sort.key); else u.searchParams.delete(sortName);
+                if (u.href !== location.href) history.replaceState(history.state, '', u);
+            }
+            sync();
+            if (source) source.change(); else { moveRows(); filterRows(); }
+            table.dispatchEvent(new CustomEvent('bastion:sort', { bubbles: true }));
+        }
+        /** Was das Menü einer Spalte zum Sortieren braucht. */
+        const sorting = h => h.sort && {
+            kind: () => Sort.keys(items().slice(0, 500).map(i => valueOf(i, h)), h.label, kindOf(h)).kind,
+            get: () => !sorted() ? 0 : sort.key === h.key ? sort.dir : null,
+            set: dir => sortBy(dir ? { key: h.key, dir } : null),
+        };
+
         const t = {
             heads: [], source,
+            /** Klick auf den Namen einer Spalte. */
+            turn(th) { sync(); const h = t.heads.find(x => x.th === th && x.sort); if (h) sortBy(Sort.next(sort, h.key)); return !!h; },
+            /** Sortiert, falls gewählt, sonst bleibt die Liste, wie sie ist. */
+            order: list => inOrder(list),
+            get sorted() { return !!sorted(); },
+            moveRows,
             pass: item => !active() || passes(item),
             /** Für Listen mit eigener Seitenzahl: filtert alle Einträge und zeigt die Anzahl über der Tabelle. */
             apply(list) {
-                sync();
-                if (!active()) { show(0, 0, false); return list; }
-                const hits = list.filter(i => passes(i));
+                sync(); seats();
+                if (!active()) { show(0, 0, false); return inOrder(list); }
+                const hits = inOrder(list.filter(i => passes(i)));
                 show(hits.length, list.length, true, reset, undefined, unseen());
                 return hits;
             },
@@ -270,14 +360,21 @@
         }
         function sync() {
             t.heads = heads(table);
+            table.classList.toggle('is-sorted', !!sorted());
             for (const h of t.heads) {
+                if (h.sort) {
+                    h.th.classList.add('can-sort');
+                    if (!h.th.hasAttribute('tabindex')) h.th.tabIndex = 0;
+                    Sort.mark(h.th, sort?.key === h.key ? sort.dir : 0);
+                }
+                if (!h.filter) continue;
                 let b = [...h.th.children].find(c => c.matches('.th-filter'));
                 if (!b) {
                     b = button(h.label, btn => {
                         const now = t.heads.find(x => x.th === btn.closest('th'));
                         if (!now) return;
                         if (!state.has(now.key)) state.set(now.key, none());
-                        popup(btn, { label: now.label, load: () => counts(now), chosen: state.get(now.key), change: changed });
+                        popup(btn, { label: now.label, load: () => counts(now), chosen: state.get(now.key), change: changed, sort: sorting(now) });
                     });
                     h.th.append(b);
                 }
@@ -315,14 +412,27 @@
         for (const table of document.querySelectorAll('table.devices')) {
             if (!table.tHead || table.dataset.filter === 'off' || table.dataset.filter === 'own') continue;
             const t = tables.get(table) ?? create(table);
-            t.sync(); t.filterRows();
+            t.sync();
+            if (!t.source) t.moveRows();
+            t.filterRows();
         }
     }
+    // Ein Klick auf den Kopf sortiert, außer er gilt etwas darin: Trichter, Kästchen, Breite.
+    const headOf = target => {
+        const th = target.closest?.('thead th.can-sort');
+        return th && !target.closest('button, input, select, a, label, .cw-grip') && tables.get(th.closest('table')) ? th : null;
+    };
+    document.addEventListener('click', e => { const th = headOf(e.target); if (th) tables.get(th.closest('table')).turn(th); });
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Enter' && e.key !== ' ' || !e.target.matches?.('thead th.can-sort') || !headOf(e.target)) return;
+        e.preventDefault(); tables.get(e.target.closest('table')).turn(e.target);
+    });
     window.bastionFilter = {
         popup, button, url, bar, columns, shared, clean, Empty, none, size, fits,
         /** Auswahl aus Texten und zurück, in der Schreibweise des Servers. */
         parse: list => parse(list, unguard), build: chosen => build(chosen, guard),
         /** items() = alle Einträge nach den übrigen Filtern der Liste, row(eintrag) = Zeile dazu, change() = Liste neu zeichnen, ab Seite 1.
+            before(a, b) = Vorrang beim Sortieren, etwa Ordner vor Dateien.
             url: false = nicht in der Adresse. Sind die Einträge schon Zeilen, braucht es row nicht. */
         attach: (table, source) => create(table, source),
         of: table => tables.get(table) ?? create(table),

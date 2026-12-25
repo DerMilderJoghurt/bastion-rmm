@@ -121,6 +121,8 @@ builder.Services.AddHostedService<AgentConnectionService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHostedService<SleepWatch>();
 builder.Services.AddSingleton<SessionWatch>();
+builder.Services.AddSingleton<GuestWatch>();
+builder.Services.AddHostedService(s => s.GetRequiredService<GuestWatch>());
 builder.Services.AddHostedService(s => s.GetRequiredService<SessionWatch>());
 if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<WindowsShutdownEvents>();
 if (OperatingSystem.IsMacOS()) builder.Services.AddHostedService<MacShutdown>();

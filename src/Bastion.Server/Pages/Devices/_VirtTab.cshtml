@@ -34,7 +34,7 @@
                         }
                         else
                         {
-                            <th data-sort="vmId" class="num">ID</th><th data-sort="name">Name</th><th data-sort="type">Typ</th><th data-sort="node">Knoten</th><th data-sort="status">Status</th>
+                            <th data-sort="vmId" class="num">ID</th><th data-sort="name">Name</th><th data-sort="type">Typ</th><th data-sort="node">Knoten</th><th data-sort="status">Status</th><th data-sort="snapshots" class="num">Snapshots</th>
                             <th data-sort="cpu" class="num">CPU</th><th data-sort="mem" class="num">Arbeitsspeicher</th><th data-sort="maxDisk" class="num">Disk</th><th data-sort="uptime" class="num">Laufzeit</th><th></th>
                         }
                     </tr></thead>
@@ -131,4 +131,5 @@
 </div>
 <script src="~/js/stand.js" asp-append-version="true"></script>
 @if (!docker) { <script src="~/js/vm-links.js" asp-append-version="true"></script> }
+<script src="~/js/snap-tree.js" asp-append-version="true"></script>
 <script src="~/js/virt.js" asp-append-version="true"></script>

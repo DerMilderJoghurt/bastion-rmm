@@ -197,6 +197,13 @@ internal sealed class SensorUpdateAction(Bastion.Server.Sensors.SensorUpdates up
     protected override Task StoreAsync(BastionDbContext db, AgentRolloutSettings order, CancellationToken ct) => updates.SaveAsync(db, updates.Settings with { Rollout = order }, ct);
 }
 
+internal sealed class ToolUpdateAction(ToolUpdates updates) : StageAction("tools", "Zusatzprogramme", "Wann die Geräte eine freigegebene Version von PowerShell 7 und ffmpeg bekommen", "tools", "/settings/agent-tools")
+{
+    protected override AgentRolloutSettings Order => updates.Settings.Order;
+    protected override object View(AgentStage rule) => new Form(rule, "Neue Version von PowerShell 7 und ffmpeg installieren", "Gezählt ab der Freigabe der Version unter Einstellungen, „Agent-Version“, „Zusatzprogramme“.");
+    protected override Task StoreAsync(BastionDbContext db, AgentRolloutSettings order, CancellationToken ct) => updates.SaveAsync(db, updates.Settings with { Rollout = order }, ct);
+}
+
 /// <summary>Kennungen der Paketquellen, die für die Geräte gelten.</summary>
 public sealed record PackageChoice(IReadOnlyList<string> Sources);
 
@@ -254,11 +261,11 @@ public sealed class CheckAction(CheckService checks) : AssignmentAction<CheckCho
 
 /// <summary>Alles, was eine Zuweisung auslösen kann.</summary>
 public sealed class AssignmentActions(InterfaceSettings interfaces, RemoteRules remote, Bastion.Server.RustDesk.RustDeskService rustDesk, PasswordRules passwords, AdminPasswordService passwordService, AgentRollout rollout, PackageRepositories packages,
-    GroupRules groups, LocalGroupService groupService, ScanPlans plans, ScanFolders folders, CheckService checks, Bastion.Server.Sensors.SensorUpdates sensorUpdates)
+    GroupRules groups, LocalGroupService groupService, ScanPlans plans, ScanFolders folders, CheckService checks, Bastion.Server.Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates)
 {
     public IReadOnlyList<AssignmentAction> Kinds { get; } =
     [
-        new InterfaceAction(interfaces), new RemoteAction(remote, rustDesk), new PasswordAction(passwords, passwordService), new UpdateAction(rollout), new SensorUpdateAction(sensorUpdates), new PackageAction(packages), new CheckAction(checks),
+        new InterfaceAction(interfaces), new RemoteAction(remote, rustDesk), new PasswordAction(passwords, passwordService), new UpdateAction(rollout), new SensorUpdateAction(sensorUpdates), new ToolUpdateAction(toolUpdates), new PackageAction(packages), new CheckAction(checks),
         new ScopedAction<GroupRule>("groups", "Lokale Gruppen", "all", Permissions.LocalGroupsManage, "/infrastructure/groups", groups, r => r.ModeText, r => r.Enabled ? 1 : 0),
         new ScopedAction<ScanPlan>("scan", "Schwachstellen-Scan", "all", Permissions.VulnerabilitiesManage, "/security#vorgaben", plans, r => r.Text, r => r.Enabled ? 1 : 0),
         new ScopedAction<ScanFolderList>("folders", "Ignorierte Ordner beim Schwachstellen-Scan", "all", Permissions.VulnerabilitiesManage, "/security#vorgaben", folders, r => r.Folders.Count == 1 ? "1 Ordner" : $"{r.Folders.Count} Ordner", _ => 0, adds: true),
@@ -289,6 +296,7 @@ public sealed class AssignmentActions(InterfaceSettings interfaces, RemoteRules 
     {
         await rollout.RefreshAsync(db, ct);
         await sensorUpdates.RefreshAsync(db, ct);
+        await toolUpdates.RefreshAsync(db, ct);
         await interfaces.RefreshAssignedAsync(db, ct);
         await packages.RefreshAsync(db, ct);
         await checks.RefreshAsync(db, ct);

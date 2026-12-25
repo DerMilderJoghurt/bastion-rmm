@@ -12,7 +12,7 @@ namespace Bastion.Agent.Actions;
 /// </summary>
 public static partial class UnixPackages
 {
-    /// <summary>Paketquellen unter Linux und macOS (cask = Homebrew-Apps). Der Dialog „Software installieren“ kennt nur die aus <see cref="Managers"/>.</summary>
+    /// <summary>Paketquellen unter Linux und macOS (brew und cask = Homebrew, fürs Terminal und als App). Der Dialog „Software installieren“ kennt nur die aus <see cref="Managers"/>.</summary>
     public static readonly string[] Names = ["apt", "dnf", "zypper", "pacman", "brew", "cask", "snap", "flatpak", "mau"];
 
     /// <summary>Quellen neben der Paketverwaltung (ab 0.67.0). Snap und Flatpak können seit 0.78.0 auch installieren und entfernen, mau (Microsoft AutoUpdate) nur aktualisieren.</summary>

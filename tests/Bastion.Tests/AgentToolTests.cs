@@ -54,7 +54,7 @@ public class AgentToolTests
         File.WriteAllText(Path.Combine(dir, "pwsh-win-x64.version"), "7.6.11\n");
         try
         {
-            var catalog = new Bastion.Server.Updates.AgentToolCatalog(null!, null!);
+            var catalog = new Bastion.Server.Updates.AgentToolCatalog(null!);
             var tool = catalog.Find("PWSH", "win-x64");
             Assert.NotNull(tool);
             Assert.Equal("7.6.11", tool.Version);

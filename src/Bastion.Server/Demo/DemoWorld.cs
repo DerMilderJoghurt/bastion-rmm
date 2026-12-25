@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Demo;
 
 /// <summary>Hält die erfundenen Geräte am Leben: verbindet sie beim Start, meldet sie regelmäßig, startet sie nach und holt sie nach einem Neustart zurück.</summary>
-public sealed class DemoWorld(DemoMode demo, AgentConnectionTracker tracker, IServiceScopeFactory scopes, TimeProvider time, ILogger<DemoWorld> logger) : BackgroundService
+public sealed class DemoWorld(DemoMode demo, AgentConnectionTracker tracker, IServiceScopeFactory scopes, Updates.InstallQueues installs, TimeProvider time, ILogger<DemoWorld> logger) : BackgroundService
 {
     private static readonly TimeSpan Beat = TimeSpan.FromSeconds(30);
     private readonly ConcurrentDictionary<Guid, byte> _online = new();
@@ -126,6 +126,13 @@ public sealed class DemoWorld(DemoMode demo, AgentConnectionTracker tracker, ISe
     // ---- Gespeicherter Stand ----
     public Task<string?> ReadAsync(Guid agent, string kind) => WithAsync(async db => await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agent) is { } device ? (await SnapshotStore.LoadAsync(db, device, kind, default)).Json : null);
 
+    public Task DrivesAsync(Guid agent, Func<List<DriveDto>, List<DriveDto>> change) => WithAsync(async db =>
+    {
+        if (await db.Agents.AsNoTracking().Where(a => a.Id == agent).Select(a => a.DrivesJson).FirstOrDefaultAsync() is not { } before || JsonSerializer.Deserialize<List<DriveDto>>(before) is not { } list) return 0;
+        var json = JsonSerializer.Serialize(change(list));
+        return await db.Agents.Where(a => a.Id == agent).ExecuteUpdateAsync(s => s.SetProperty(a => a.DrivesJson, json));
+    });
+
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _edits = new();
 
     /// <summary>Ändert den gespeicherten Stand und speichert ihn auf dem normalen Weg.</summary>
@@ -165,10 +172,93 @@ public sealed class DemoWorld(DemoMode demo, AgentConnectionTracker tracker, ISe
     public void Kill(Guid agent, int pid) => _killed[(agent, pid)] = 0;
     public IReadOnlySet<int> Killed(Guid agent) => _killed.Keys.Where(k => k.Item1 == agent).Select(k => k.Item2).ToHashSet();
 
-    private readonly ConcurrentDictionary<(Guid Agent, string Id), InstallJobDto> _installs = new();
-    public void Install(Guid agent, InstallJobDto job) => _installs[(agent, job.Id)] = job;
-    public void Dismiss(Guid agent, string id) => _installs.TryRemove((agent, id), out _);
-    public List<InstallJobDto> Installs(Guid agent) => [.. _installs.Where(i => i.Key.Agent == agent).Select(i => i.Value).OrderBy(i => i.StartedUtc)];
+    // ---- Warteschlange der Installationen, wie am echten Gerät eine nach der anderen ----
+    private sealed class DemoQueue { public readonly List<(InstallJobDto Job, Func<Task> Finish)> Entries = []; public bool Running; }
+    private readonly ConcurrentDictionary<Guid, DemoQueue> _queues = new();
+
+    public List<InstallJobDto> Installs(Guid agent)
+    {
+        var queue = _queues.GetOrAdd(agent, _ => new());
+        lock (queue) return Places(queue);
+    }
+
+    private static List<InstallJobDto> Places(DemoQueue queue)
+    {
+        var place = 0;
+        return [.. queue.Entries.Select(e => e.Job.Status == "queued" ? e.Job with { Place = ++place } : e.Job).Reverse()];
+    }
+
+    private void Publish(Guid agent, DemoQueue queue)
+    {
+        List<InstallJobDto> list;
+        lock (queue) list = Places(queue);
+        installs.Set(agent, [.. list.Select(j => j with { Output = "" })]);
+    }
+
+    /// <returns>Nummer des Auftrags und die Antwort darauf.</returns>
+    public (string Job, string Text) Enqueue(Guid agent, InstallJobDto job, Func<Task> finish)
+    {
+        var queue = _queues.GetOrAdd(agent, _ => new());
+        int open, place;
+        lock (queue)
+        {
+            if (queue.Entries.FirstOrDefault(e => e.Job.Status is "queued" or "running" && (e.Job.Op is "uninstall" or "appuninstall") == (job.Op is "uninstall" or "appuninstall") && job.Items is { Count: > 0 } items && items.All(i => e.Job.Items?.Contains(i, StringComparer.OrdinalIgnoreCase) == true)).Job is { } same)
+                return (same.Id, "Das steht auf diesem Gerät schon in der Warteschlange.");
+            open = queue.Entries.Count(e => e.Job.Status is "queued" or "running");
+            queue.Entries.Add((job, finish));
+            place = queue.Entries.Count(e => e.Job.Status == "queued");
+            foreach (var old in queue.Entries.Where(e => e.Job.Status is "ok" or "failed").SkipLast(10).ToList()) queue.Entries.Remove(old);
+            if (!queue.Running) { queue.Running = true; Later(TimeSpan.Zero, () => RunQueueAsync(agent, queue)); }
+        }
+        Publish(agent, queue);
+        return (job.Id, open == 0 ? job.Op switch { "appupgrade" => "Aktualisierung gestartet.", Reinstall.Op => "Neuinstallation gestartet.", "appuninstall" or "uninstall" => "Deinstallation gestartet.", _ => "Installation gestartet." } : $"In die Warteschlange eingereiht, Platz {place}.");
+    }
+
+    public bool RemoveInstall(Guid agent, string id)
+    {
+        var queue = _queues.GetOrAdd(agent, _ => new());
+        lock (queue) if (queue.Entries.RemoveAll(e => e.Job.Id == id && e.Job.Status != "running") == 0) return false;
+        Publish(agent, queue);
+        return true;
+    }
+
+    private async Task RunQueueAsync(Guid agent, DemoQueue queue)
+    {
+        bool Change(string id, Func<InstallJobDto, InstallJobDto> change)
+        {
+            lock (queue)
+            {
+                var at = queue.Entries.FindIndex(e => e.Job.Id == id);
+                if (at < 0) return false;
+                queue.Entries[at] = (change(queue.Entries[at].Job), queue.Entries[at].Finish);
+            }
+            Publish(agent, queue);
+            return true;
+        }
+        for (var first = true; ; first = false)
+        {
+            (InstallJobDto Job, Func<Task> Finish) next;
+            lock (queue)
+            {
+                next = queue.Entries.FirstOrDefault(e => e.Job.Status == "queued");
+                if (next.Job is null) { queue.Running = false; return; }
+            }
+            var (id, name) = (next.Job.Id, next.Job.Name);
+            // Auf manchen Geräten installiert gerade jemand anderes, so ist auch das Warten zu sehen.
+            if (first && agent.ToByteArray()[0] % 2 == 0)
+            {
+                Change(id, j => j with { Wait = "Auf dem Gerät läuft eine andere Installation: " + (DemoMachine.All().First(m => m.Id == agent).Windows ? "LibreOffice 26.2" : "apt-get") });
+                await Task.Delay(TimeSpan.FromSeconds(12), time);
+            }
+            if (!Change(id, j => j with { Status = "running", Wait = null, StartedUtc = time.GetUtcNow(), Output = $"{name} wird heruntergeladen …\n" })) continue;
+            await Task.Delay(TimeSpan.FromSeconds(5), time);
+            Change(id, j => j with { Output = j.Output + "Prüfsumme stimmt\nInstallationsprogramm läuft …\n" });
+            await Task.Delay(TimeSpan.FromSeconds(4), time);
+            await next.Finish();
+            Change(id, j => j with { Status = "ok", FinishedUtc = time.GetUtcNow(), ExitCode = 0, Output = j.Output + "Erfolgreich beendet\n" });
+            await JobDoneAsync(agent, id, "Erfolgreich");
+        }
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {

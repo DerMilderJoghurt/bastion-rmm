@@ -18,6 +18,8 @@ public sealed class FilesModel(BastionDbContext db, RemoteSessionStore sessions,
     /// <summary>Kennt der Agent Suche und Aufräumen?</summary>
     public bool Storage => AgentFeatures.Supports(Device.AgentVersion, AgentFeatures.StorageMinVersion);
     public string? StorageHint => Storage ? null : $"Braucht mindestens Agent {AgentFeatures.StorageMinVersion}.";
+    public bool Folders => AgentFeatures.Supports(Device.AgentVersion, AgentFeatures.FolderUploadMinVersion);
+    public string? FoldersHint => Folders ? null : $"Ganze Ordner brauchen mindestens Agent {AgentFeatures.FolderUploadMinVersion}.";
     public bool Windows => Device.OsPlatform.Contains("Windows", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Als wer der Dateibrowser läuft, null = Dienst.</summary>

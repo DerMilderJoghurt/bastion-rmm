@@ -18,6 +18,8 @@ public sealed class NetworkModel(BastionDbContext db, UserAccess userAccess, Age
     public bool CanWeb { get; private set; }
     /// <summary>Gefundene Geräte als Netzwerkgerät anlegen. Dafür muss das Gerät einem Kunden gehören.</summary>
     public bool CanAdopt { get; private set; }
+    /// <summary>Weitere Netze, die für dieses Gerät eingetragen sind (ab 0.80.0).</summary>
+    public IReadOnlyList<Remote.ExtraNets.Net> Extra { get; private set; } = [];
     public NetworkScans.Choice Choice { get; private set; } = new();
 
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken ct)
@@ -26,6 +28,7 @@ public sealed class NetworkModel(BastionDbContext db, UserAccess userAccess, Age
         CanWeb = await HasAsync(Permissions.RemoteTunnel, ct);
         CanAdopt = Device.Site is not null && await HasAsync(Permissions.DevicesEdit, ct);
         Choice = await NetworkScans.LoadChoiceAsync(Db, id, ct);
+        if (await Remote.ExtraNets.FindAsync(Db, Remote.ExtraNets.Device, id, ct) is { } place) Extra = (await Remote.ExtraNets.ForAsync(Db, place, ct)).Where(n => n.On).ToList();
         Site = Device.Site?.Name;
         if (Device.Site is { } site) Customer = await Db.Customers.Where(c => c.Id == site.CustomerId).Select(c => c.Name).FirstOrDefaultAsync(ct);
         return Page();

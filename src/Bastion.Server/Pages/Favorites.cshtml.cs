@@ -53,6 +53,7 @@ public sealed class FavoritesModel(BastionDbContext db, UserAccess userAccess, F
         var now = DateTimeOffset.UtcNow;
         var cutoff = now - options.Value.OfflineAfter;
         var inherited = await Maintenance.SitesAsync(db, now, ct);
+        var setup = await Commissioning.SitesAsync(db, ct);
         bool Online(Guid id, DateTimeOffset? seen) => tracker.IsConnected(id) && seen >= cutoff;
 
         if (customerIds.Count > 0)
@@ -71,7 +72,7 @@ public sealed class FavoritesModel(BastionDbContext db, UserAccess userAccess, F
         var locks = await remoteRules.ResolveAsync(db, devices, ct);
         var networkLocks = await remoteRules.NetworkLocksAsync(db, networkDevices, ct);
         Devices = [.. devices.Select(a => new DeviceRow(Customers.DetailsModel.ToRow(a, a.Site?.Name ?? "", Online(a.Id, a.LastSeenUtc), now, IndexModel.ActsFor(access, a.Site?.CustomerId, a, locks[a.Id], usable.Contains(a.Id)),
-                a.SiteId is { } site && inherited.Contains(site), offline.Current), a.Site?.Customer?.Name, Count(r => r.Agent == a.Id)))
+                a.SiteId is { } site && inherited.Contains(site), offline.Current, a.SiteId is { } at && setup.Contains(at)), a.Site?.Customer?.Name, Count(r => r.Agent == a.Id)))
             .Concat(networkDevices.Select(d => new DeviceRow(Customers.DetailsModel.ToRow(d, NetworkDeviceLink.For(d, access, tracker, networkLocks[d.Id])), d.Customer?.Name, Count(r => r.Agent == d.Id))))
             .OrderBy(d => d.Device.Hostname, StringComparer.OrdinalIgnoreCase)];
 

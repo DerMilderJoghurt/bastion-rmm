@@ -19,23 +19,24 @@
         { key: 'role', label: 'Rolle', text: r => r.role || NoRole },
         { key: 'status', label: 'Status', text: r => Status[r.status] },
         { key: 'twoFactor', label: '2FA', text: r => TwoFactor[twoOf(r)] },
-        { key: 'lastLogin', label: 'Letzter Login', text: r => stamp(r.lastLogin) || 'nie', sort: r => r.lastLogin ? Date.parse(r.lastLogin) : 0, desc: true },
-        { key: 'created', label: 'Erstellt', text: r => new Date(r.created).toLocaleDateString(bastionLang.dates), sort: r => Date.parse(r.created), desc: true },
+        { key: 'lastLogin', label: 'Letzter Login', text: r => stamp(r.lastLogin) || 'nie', sort: r => r.lastLogin ? Date.parse(r.lastLogin) : null, kind: 'date' },
+        { key: 'created', label: 'Erstellt', text: r => new Date(r.created).toLocaleDateString(bastionLang.dates), sort: r => Date.parse(r.created), kind: 'date' },
     ];
     const column = key => Columns.find(c => c.key === key);
-    const Default = () => ({ q: '', cols: {}, sort: 'lastLogin', dir: -1 });
+    const Default = () => ({ q: '', cols: {}, sort: '', dir: 1 });
     let state = Object.assign(Default(), { cols: bastionFilter.shared({}) || {} }), page = 1;
     function stamp(v) { return v ? new Date(v).toLocaleString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''; }
 
     const matches = r => { const q = state.q.toLowerCase(); return !q || [r.name, r.username, r.email, r.role || NoRole].some(v => (v || '').toLowerCase().includes(q)); };
     const colFilter = bastionFilter.columns({
         table: $('[data-users-head]').closest('table'), cols: () => state.cols, items: () => rows.filter(matches), label: k => column(k).label,
-        value: (r, k) => column(k)?.text(r), change: () => { page = 1; render(); },
+        value: (r, k) => column(k)?.text(r), sort: k => sorting.menu(k), change: () => { page = 1; render(); },
     });
+    const sorting = window.bastionSort.list({ get: () => ({ key: state.sort, dir: state.dir }), set: (key, dir) => { state.sort = key; state.dir = dir; page = 1; render(); }, kind: k => column(k).kind });
     function filtered() {
-        const c = column(state.sort);
-        return rows.filter(r => matches(r) && colFilter.pass(r)).sort((a, b) => (c.sort ? c.sort(a) - c.sort(b) : c.text(a).localeCompare(c.text(b), 'de', { sensitivity: 'base', numeric: true })) * state.dir
-            || a.name.localeCompare(b.name, bastionLang.numbers));
+        // Normal steht oben, wer zuletzt angemeldet war.
+        const c = column(state.sort || 'lastLogin'), list = rows.filter(r => matches(r) && colFilter.pass(r)).sort((a, b) => a.name.localeCompare(b.name, bastionLang.numbers));
+        return window.bastionSort.order(list, c.sort ?? c.text, state.sort ? state.dir : -1, { kind: c.kind ?? 'text' });
     }
 
     // ---- Tabelle ----
@@ -47,11 +48,7 @@
     });
     for (const c of Columns) {
         const th = el('th'); th.dataset.col = c.key;
-        const b = el('button', 'th-sort'); b.type = 'button';
-        b.append(el('span', null, c.label));
-        b.insertAdjacentHTML('beforeend', ico('M8 10l4-4 4 4M8 14l4 4 4-4'));
-        b.addEventListener('click', () => { if (state.sort === c.key) state.dir = -state.dir; else { state.sort = c.key; state.dir = c.desc ? -1 : 1; } page = 1; render(); });
-        th.append(b);
+        th.append(sorting.button(c.key, c.label));
         th.append(colFilter.button(c.key));
         head.append(th);
     }
@@ -102,9 +99,7 @@
         const list = filtered(), size = Number(per.value), pages = Math.max(1, Math.ceil(list.length / size));
         page = Math.min(Math.max(1, page), pages);
         const from = (page - 1) * size, part = list.slice(from, from + size);
-        head.querySelectorAll('th[data-col]').forEach(th => {
-            th.classList.toggle('sorted', th.dataset.col === state.sort); th.dataset.dir = state.dir > 0 ? 'asc' : 'desc';
-        });
+        sorting.mark(head);
         colFilter.draw(list.length, rows.filter(matches).length);
         if (part.length) body.replaceChildren(...part.map(row));
         else { const tr = el('tr'), td = el('td', 'empty-row', 'Kein Benutzer passt zu Suche und Filtern.'); td.colSpan = Columns.length + (bulk ? 2 : 1); tr.append(td); body.replaceChildren(tr); }

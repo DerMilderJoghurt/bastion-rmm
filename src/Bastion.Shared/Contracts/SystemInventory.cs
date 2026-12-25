@@ -17,10 +17,20 @@ public static class InventorySections
     public const string Details = "details", Security = "security";
 }
 
+/// <summary>
+/// Teile der Karten am Gerät, die sich einzeln live abfragen lassen (Agent ab 0.84.0, <see cref="AgentActions.InventorySection"/>). Der Agent schickt nur diesen
+/// Teil als Inventar mit <see cref="InventoryReasons.Section"/>, bevor er den Auftrag beantwortet. Alles andere bleibt am Server, wie es ist.
+/// </summary>
+public static class LiveSections
+{
+    public const string General = "general", Network = "network", Hardware = "hardware", Memory = "memory", Monitors = "monitors", Drives = "drives";
+    public static readonly IReadOnlyList<string> All = [General, Network, Hardware, Memory, Monitors, Drives];
+}
+
 /// <summary>Anlass eines Inventars.</summary>
 public static class InventoryReasons
 {
-    public const string Start = "start", Connect = "connect", Schedule = "schedule", Request = "request", Updates = "updates", Shutdown = "shutdown";
+    public const string Start = "start", Connect = "connect", Schedule = "schedule", Request = "request", Updates = "updates", Shutdown = "shutdown", Section = "section";
 }
 
 /// <param name="Level">ok, warn, bad oder null = nur eine Angabe.</param>

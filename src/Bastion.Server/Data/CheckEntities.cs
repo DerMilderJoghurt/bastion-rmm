@@ -148,6 +148,8 @@ public sealed class CheckAlarmEntity
     public DateTimeOffset StartedUtc { get; set; }
     /// <summary>null = noch nicht vorbei.</summary>
     public DateTimeOffset? EndedUtc { get; set; }
+    /// <summary>Nicht von selbst vorbei, sondern zum Beispiel, weil jemand den Kunden stillgelegt hat (<see cref="Customers.Commissioning.EndReason"/>, ab 0.80.0). null = normal beendet.</summary>
+    public string? EndReason { get; set; }
 
     /// <summary>Jemand hat den Alarm bestätigt oder zurückgestellt. null = offen.</summary>
     public DateTimeOffset? HandledUtc { get; set; }

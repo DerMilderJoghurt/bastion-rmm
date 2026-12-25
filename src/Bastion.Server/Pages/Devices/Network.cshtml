@@ -39,6 +39,12 @@
             <input class="mono" id="scan-ports" name="extra" value="@Model.Choice.Ports" maxlength="250" spellcheck="false" autocomplete="off" inputmode="numeric" data-scan-extra placeholder="z. B. 8081, 9443" />
             <button type="submit" class="button" data-scan-start disabled>Neu scannen</button>
         </form>
+        @if (Model.Extra.Count > 0)
+        {
+            <div class="scan-nets"><span class="fine muted">Weitere Netze dazunehmen:</span>
+                @foreach (var n in Model.Extra) { <button type="button" class="chip mono" data-scan-net="@n.Cidr" data-tip="@(n.Description.Length > 0 ? n.Description : "Unter „Weitere Netze“ eingetragen")">@n.Cidr</button> }
+            </div>
+        }
         <div class="scan-progress" data-scan-progress hidden role="progressbar" aria-valuemin="0" aria-valuemax="100"><span></span></div>
         <div class="tool-list">
             <table class="devices scan-table" data-cols="network-scan" hidden>

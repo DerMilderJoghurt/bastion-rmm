@@ -17,13 +17,14 @@ namespace Bastion.Server.Checks;
 /// <param name="Package">null = von Hand an diesem Gerät angelegt.</param>
 /// <param name="Assignment">Zuweisung, über die das Paket kommt. null = das Paket gilt überall.</param>
 /// <param name="Problem">Warum er auf diesem Gerät nicht laufen kann.</param>
-public sealed record DeviceCheck(CheckEntity Check, CheckPackageEntity? Package, AssignmentTarget? Assignment, CheckOverrideEntity? Override, string? Problem)
+/// <param name="Setup">Kunde oder Standort ist in Einrichtung, dort läuft kein Check (ab 0.80.0).</param>
+public sealed record DeviceCheck(CheckEntity Check, CheckPackageEntity? Package, AssignmentTarget? Assignment, CheckOverrideEntity? Override, string? Problem, bool Setup = false)
 {
     /// <summary>Am Gerät gelöscht oder abgekoppelt.</summary>
     public bool Removed => Override?.Removed == true;
     public bool Enabled => Check.Enabled && Override?.Paused != true;
     public bool Silent => Check.Silent || Override?.Silent == true;
-    public bool Runs => !Removed && Enabled && Problem is null;
+    public bool Runs => !Removed && Enabled && !Setup && Problem is null;
 }
 
 /// <summary>
@@ -71,7 +72,7 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
     /// <summary>Checks je Gerät, auch ausgeschaltete und ausgelassene. Geräte ohne Checks haben eine leere Liste.</summary>
     public async Task<Dictionary<Guid, List<DeviceCheck>>> ForAsync(BastionDbContext db, IQueryable<AgentEntity> agents, CancellationToken ct)
     {
-        var devices = await agents.AsNoTracking().Where(a => a.RemovalRequestedUtc == null).Select(a => new { a.Id, a.OsPlatform, a.AgentVersion }).ToListAsync(ct);
+        var devices = await agents.AsNoTracking().Where(a => a.RemovalRequestedUtc == null).Select(a => new { a.Id, a.OsPlatform, a.AgentVersion, Setup = a.Site != null && (a.Site.InSetup || a.Site.Customer!.InSetup) }).ToListAsync(ct);
         var result = devices.ToDictionary(d => d.Id, _ => new List<DeviceCheck>());
         var ids = agents.Select(a => a.Id);
         var own = await db.Checks.AsNoTracking().Where(c => c.AgentId != null && ids.Contains(c.AgentId.Value)).ToListAsync(ct);
@@ -87,8 +88,8 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
             var list = result[device.Id];
             foreach (var place in given.GetValueOrDefault(device.Id) ?? [])
                 foreach (var c in inside![place.Package.Id].Where(c => c.BranchId is null || c.BranchId == place.Branch))
-                    list.Add(new(c, place.Package, place.Assignment, overrides.GetValueOrDefault((c.Id, device.Id)), Problem(c)));
-            list.AddRange(own.Where(c => c.AgentId == device.Id).Select(c => new DeviceCheck(c, null, null, null, Problem(c))));
+                    list.Add(new(c, place.Package, place.Assignment, overrides.GetValueOrDefault((c.Id, device.Id)), Problem(c), device.Setup));
+            list.AddRange(own.Where(c => c.AgentId == device.Id).Select(c => new DeviceCheck(c, null, null, null, Problem(c), device.Setup)));
             list.Sort((a, b) => string.Compare(a.Check.Name, b.Check.Name, StringComparison.CurrentCultureIgnoreCase));
         }
         return result;
@@ -118,12 +119,12 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
     {
         var list = await devices.AsNoTracking().Select(d => new
         {
-            d.Id, d.Host, Monitor = d.Monitor != null && d.Monitor.Site != null && d.Monitor.Site.CustomerId == d.CustomerId && d.Monitor.RemovalRequestedUtc == null ? new { d.Monitor.Id, d.Monitor.Hostname, d.Monitor.OsPlatform, d.Monitor.AgentVersion, d.Monitor.LastSeenUtc } : null,
+            d.Id, d.Host, Setup = d.Customer!.InSetup || d.Site != null && d.Site.InSetup, Monitor = d.Monitor != null && d.Monitor.Site != null && d.Monitor.Site.CustomerId == d.CustomerId && d.Monitor.RemovalRequestedUtc == null ? new { d.Monitor.Id, d.Monitor.Hostname, d.Monitor.OsPlatform, d.Monitor.AgentVersion, d.Monitor.LastSeenUtc } : null,
         }).ToListAsync(ct);
         var ids = devices.Select(d => d.Id);
         var checks = (await db.Checks.AsNoTracking().Where(c => c.NetworkDeviceId != null && ids.Contains(c.NetworkDeviceId.Value)).ToListAsync(ct)).ToLookup(c => c.NetworkDeviceId!.Value);
         return list.ToDictionary(d => d.Id, d => new NetworkChecks(d.Id, d.Host, d.Monitor?.Id, d.Monitor?.Hostname, d.Monitor?.LastSeenUtc, [.. checks[d.Id]
-            .Select(c => new DeviceCheck(c, null, null, null, d.Monitor is null ? "Es ist kein Gerät ausgewählt, das dieses hier überwacht." : ProblemOf(c, d.Monitor.OsPlatform, d.Monitor.AgentVersion, d.Monitor.Hostname)))
+            .Select(c => new DeviceCheck(c, null, null, null, d.Monitor is null ? "Es ist kein Gerät ausgewählt, das dieses hier überwacht." : ProblemOf(c, d.Monitor.OsPlatform, d.Monitor.AgentVersion, d.Monitor.Hostname), d.Setup))
             .OrderByDescending(c => c.Check.Auto).ThenBy(c => c.Check.Name, StringComparer.CurrentCultureIgnoreCase)]));
     }
 
@@ -183,8 +184,9 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
     }
 
     /// <summary>Netzwerkgeräte, deren Erreichbarkeit gerade der automatische Ping-Check misst. Bastion pingt sie dann nicht noch einmal selbst an.</summary>
+    /// <remarks>In Einrichtung läuft der Check nicht. Ob das Gerät da ist, zeigt Bastion trotzdem.</remarks>
     public async Task<HashSet<Guid>> PingedAsync(BastionDbContext db, CancellationToken ct)
-        => sensors.Find(PingSensor) is null ? [] : [.. (await db.Checks.AsNoTracking().Where(c => c.Auto && c.Enabled).Join(db.NetworkDevices, c => c.NetworkDeviceId, d => d.Id, (c, d) => new { d.Id, Version = d.Monitor == null ? null : d.Monitor.AgentVersion }).ToListAsync(ct)).Where(d => Supports(d.Version)).Select(d => d.Id)];
+        => sensors.Find(PingSensor) is null ? [] : [.. (await db.Checks.AsNoTracking().Where(c => c.Auto && c.Enabled).Join(db.NetworkDevices.Where(d => !d.Customer!.InSetup && (d.Site == null || !d.Site.InSetup)), c => c.NetworkDeviceId, d => d.Id, (c, d) => new { d.Id, Version = d.Monitor == null ? null : d.Monitor.AgentVersion }).ToListAsync(ct)).Where(d => Supports(d.Version)).Select(d => d.Id)];
 
     /// <summary>Paket auf einem Gerät.</summary>
     /// <param name="Branch">Zweig, der dort gilt, null = keiner.</param>
@@ -364,6 +366,8 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
             var pinged = fresh.Where(r => known[r.CheckId].Auto).Select(r => r.DeviceId).ToHashSet();
             var network = pinged.Count == 0 ? [] : await db.NetworkDevices.Where(d => pinged.Contains(d.Id)).ToDictionaryAsync(d => d.Id, ct);
             var maintained = await MaintainedAsync(db, devices, now, ct);
+            // Eine Messung kann noch unterwegs gewesen sein, als jemand stillgelegt hat.
+            maintained.UnionWith(await Customers.Commissioning.DevicesAsync(db, devices, ct));
             var open = (await db.CheckAlarms.Where(a => a.EndedUtc == null && a.CheckId != null && devices.Contains(a.DeviceId) && ids.Contains(a.CheckId.Value)).ToListAsync(ct)).ToDictionary(a => (a.CheckId!.Value, a.DeviceId));
             foreach (var result in fresh)
             {

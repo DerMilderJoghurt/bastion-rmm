@@ -35,7 +35,7 @@ public sealed class SensorsModel(BastionDbContext db, SensorCatalog catalog, Sen
         var order = updates.Settings.Order;
         var (stages, others, rules) = await UpdateCards.StagesAsync(db, order, "sensors", [.. (await db.Agents.AsNoTracking().Select(a => a.Id).ToListAsync(ct)).Select(updates.Schedule.RuleOf)], ct);
         var next = string.Join(", ", updates.Next().Select(v => v.Label));
-        Cards = new(true, CanRelease, order, updates.Schedule.IsActive, next.Length == 0 ? null : next, stages, others, rules, updates.Settings.Enabled, updates.Settings.IntervalHours, agents.Settings, source.LastError, source.LastCheckUtc);
+        Cards = new(UpdateCards.Sensors, CanRelease, order, updates.Schedule.IsActive, next.Length == 0 ? null : next, stages, others, rules, updates.Settings.Enabled, updates.Settings.IntervalHours, agents.Settings, source.LastError, source.LastCheckUtc);
     }
 
     /// <summary>Stand für die Anzeige, solange Updates laufen.</summary>

@@ -13,7 +13,7 @@ namespace Bastion.Server.Updates;
 /// Arbeitet Übernahmen in eine Paketverwaltung ab (ab 0.68.6): je Gerät eine nach der anderen und höchstens <see cref="Parallel"/> Geräte
 /// zugleich, damit die Paketquelle nicht alle auf einmal bedienen muss. Was offline ist, kommt an die Reihe, sobald es sich verbindet.
 /// </summary>
-public sealed partial class PackageTakeovers(IServiceScopeFactory scopes, AgentConnectionTracker tracker, ExtensionCatalog extensions, TimeProvider time, ILogger<PackageTakeovers> logger) : BackgroundService
+public sealed partial class PackageTakeovers(IServiceScopeFactory scopes, AgentConnectionTracker tracker, ExtensionCatalog extensions, InstallQueues installs, TimeProvider time, ILogger<PackageTakeovers> logger) : BackgroundService
 {
     public const int Parallel = 5;
     /// <summary>So lange darf eine Übernahme dauern, der Agent selbst bricht nach einer Stunde ab.</summary>
@@ -55,7 +55,7 @@ public sealed partial class PackageTakeovers(IServiceScopeFactory scopes, AgentC
     {
         var open = await db.PackageTakeovers.Where(t => t.Status == PackageTakeoverEntity.Waiting || t.Status == PackageTakeoverEntity.Running).OrderBy(t => t.CreatedUtc).ToListAsync(ct);
         if (open.Count == 0) return;
-        foreach (var lost in open.Where(t => t.Status == PackageTakeoverEntity.Running && now - t.StartedUtc > Limit))
+        foreach (var lost in open.Where(t => t.Status == PackageTakeoverEntity.Running && now - t.StartedUtc > Limit && !installs.Pending(t.AgentId, t.JobId)))
             (lost.Status, lost.Message, lost.FinishedUtc) = (PackageTakeoverEntity.Failed, "Keine Rückmeldung vom Gerät, vermutlich wurde es neu gestartet.", now);
         await db.SaveChangesAsync(ct);
 

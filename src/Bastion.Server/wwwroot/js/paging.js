@@ -64,12 +64,11 @@
 
     // Einfache Tabellen ohne eigenes Skript: <table data-paged="name">.
     document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('table[data-paged]').forEach(table => {
-        // Bei jedem Zeichnen neu gelesen, weil das Sortieren die Zeilen umhängt. Ein Hinweis über die ganze Breite ist kein Eintrag.
+        // Bei jedem Zeichnen neu gelesen, die Reihenfolge merkt sich der Filter. Ein Hinweis über die ganze Breite ist kein Eintrag.
         const rows = () => [...table.tBodies[0].rows].filter(r => r.cells.length > 1);
         const filter = window.bastionFilter.attach(table, { items: rows, change: () => { foot.reset(); render(); } });
         const render = () => { const part = new Set(foot.slice(filter.apply(rows()))); rows().forEach(r => r.hidden = !part.has(r)); };
         const foot = footerAfter(table.closest('.table-scroll') || table, table.dataset.paged, render);
-        table.addEventListener('bastion:sort', () => { foot.reset(); render(); });
         render();
     }));
 })();

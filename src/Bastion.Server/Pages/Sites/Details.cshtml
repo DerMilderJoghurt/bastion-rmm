@@ -7,12 +7,13 @@
 <nav class="breadcrumb"><a href="/customers">Kunden</a> / <a href="/customers/@Model.CurrentCustomerId">@Data(Model.CustomerName)</a> / <span>@Data(Model.CurrentName)</span></nav>
 <div class="page-head">
     <div>
-        <h1>@Data(Model.CurrentName)</h1>
+        <h1>@Data(Model.CurrentName) @if (Model.Place is { Armed: false }) { <span class="status setup">In Einrichtung</span> }</h1>
         <p class="summary">Standort von @Data(Model.CustomerName) · @Model.DeviceCount Geräte · <span class="mono">ID @Model.Id</span></p>
     </div>
     <div class="head-actions">
     @if (Model.CanMaintenance) { <button type="button" class="button secondary" data-open-dialog="site-maint">Wartungsmodus</button> }
     @if (Model.CanEdit) { <button type="button" class="button secondary" data-schedule-zone="site" data-target="@Model.Id">Zeitzone für Zeitpläne</button> }
+    @if (Model.CanNetworks) { <button type="button" class="button secondary" data-extra-networks="site" data-target="@Model.Id">Weitere Netze</button> }
     @if (Model.RemoteDialog is not null) { <button type="button" class="button secondary" data-open-dialog="remote-dialog">Fernwartung</button> }
     @if (Model.InterfaceDialog is not null) { <button type="button" class="button secondary" data-open-dialog="interface-dialog">Agent-Oberfläche</button> }
     @if (Model.CanSeeToken)
@@ -91,6 +92,7 @@
     </div>
 
     <div>
+    @if (Model.Place is { } place) { <partial name="_PlaceCards" model="place" /> }
     <section class="panel">
         <h2>Standort bearbeiten</h2>
         <form method="post" asp-page-handler="Save" class="form" data-draft="standort">
@@ -128,6 +130,8 @@
 <partial name="_CopyScript" />
 <script src="~/js/tagbox.js" asp-append-version="true"></script>
 <script src="~/js/customer.js" asp-append-version="true"></script>
+<script src="~/js/place.js" asp-append-version="true"></script>
+<script src="~/js/extra-networks.js" asp-append-version="true"></script>
 <script src="~/js/scoped.js" asp-append-version="true"></script>
 
 @if (Model.Fields is { } cf) { <div class="top-gap"><partial name="_CustomFields" model="cf" /></div> }

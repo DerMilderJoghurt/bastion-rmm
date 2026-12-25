@@ -1,7 +1,7 @@
 namespace Bastion.Server.Data;
 
 /// <summary>Standort eines Kunden. Geräte hängen über <see cref="AgentEntity.SiteId"/> an einem Standort.</summary>
-public sealed class SiteEntity : Customers.IMaintainable
+public sealed class SiteEntity : Customers.IMaintainable, Customers.ICommissioned
 {
     public Guid Id { get; set; }
     public Guid CustomerId { get; set; }
@@ -30,6 +30,11 @@ public sealed class SiteEntity : Customers.IMaintainable
     public string? MaintenanceNote { get; set; }
     public string? MaintenanceBy { get; set; }
     public DateTimeOffset? MaintenanceSetUtc { get; set; }
+
+    /// <summary>Inbetriebnahme (ab 0.80.0), siehe <see cref="Customers.Commissioning"/>.</summary>
+    public bool InSetup { get; set; }
+    public DateTimeOffset? SetupUtc { get; set; }
+    public string? SetupBy { get; set; }
 
     /// <summary>Eigene Regel für das Agent-Fenster als JSON (InterfaceRule; ab 0.64.0), null = erbt.</summary>
     public string? AgentInterfaceJson { get; set; }

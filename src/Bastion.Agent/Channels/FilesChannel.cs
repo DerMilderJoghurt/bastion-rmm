@@ -20,6 +20,8 @@ internal sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> l
     private volatile SpaceAnalysis? _analysis;
     private readonly ConcurrentDictionary<uint, CancellationTokenSource> _downloads = new();
     private readonly Dictionary<uint, Upload> _uploads = new();
+    /// <summary>Endet mit der Sitzung. Nur damit darf ein laufendes Senden abbrechen, sonst reißt das Abbrechen einer Übertragung die Verbindung mit.</summary>
+    private CancellationToken _session;
 
     private sealed class Upload(FileStream stream, string temp, string target, long size)
     {
@@ -33,7 +35,7 @@ internal sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> l
     public async Task RunAsync(CancellationToken stoppingToken)
     {
         using var session = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        var ct = session.Token;
+        var ct = _session = session.Token;
         try
         {
             while (!ct.IsCancellationRequested)
@@ -64,7 +66,7 @@ internal sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> l
     }
 
     private Task ReplyAsync(FileResponse response, CancellationToken ct)
-        => socket.SendAsync(RemoteFilesProtocol.Response, JsonSerializer.SerializeToUtf8Bytes(response, Json), ct);
+        => socket.SendAsync(RemoteFilesProtocol.Response, JsonSerializer.SerializeToUtf8Bytes(response, Json), ct, line: _session);
 
     private async Task HandleAsync(FileRequest r, CancellationToken ct)
     {
@@ -97,6 +99,23 @@ internal sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> l
                     await ReplyAsync(new FileResponse(r.Id, true, Done: false), ct);
                     if (r.Size == 0) await CompleteEmptyAsync(r.Id, ct);
                     break;
+                case RemoteFilesProtocol.OpUploadCheck:
+                {
+                    var into = Full(r.Path);
+                    Background(r.Id, ct, token => new FileResponse(r.Id, true, Path: into, Entries: FolderUpload.Existing(into, r.Folders ?? [], r.Paths ?? [], token)));
+                    break;
+                }
+                case RemoteFilesProtocol.OpMkdirs:
+                {
+                    var into = Full(r.Path);
+                    Background(r.Id, ct, token =>
+                    {
+                        var made = FolderUpload.Create(into, r.Folders ?? [], token);
+                        if (made > 0) logger.LogInformation("Dateibrowser: {Count} Ordner angelegt in {Path}", made, into);
+                        return new FileResponse(r.Id, true, Path: into, Size: made);
+                    });
+                    break;
+                }
                 case RemoteFilesProtocol.OpMkdir:
                     var created = Path.Combine(Full(r.Path), SafeName(r.Name));
                     Directory.CreateDirectory(created);
@@ -286,7 +305,7 @@ internal sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> l
             try
             {
                 await ReplyAsync(new FileResponse(id, true, Size: -1, Done: false), cts.Token);
-                await using var output = new ChunkStream(socket, id, cts.Token);
+                await using var output = new ChunkStream(socket, id, cts.Token, _session);
                 var skipped = await Task.Run(() => FileOperations.WriteZip(sources, output, cts.Token), cts.Token);
                 await output.FlushAsync(cts.Token);
                 await ReplyAsync(new FileResponse(id, true, skipped > 0 ? $"{skipped} Dateien ließen sich nicht lesen." : null, Size: output.Total), cts.Token);
@@ -306,7 +325,7 @@ internal sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> l
     }
 
     /// <summary>Schreibstrom, der in Stücken über den Kanal geht (für ZIP-Downloads).</summary>
-    private sealed class ChunkStream(ChannelSocket socket, uint id, CancellationToken ct) : Stream
+    private sealed class ChunkStream(ChannelSocket socket, uint id, CancellationToken ct, CancellationToken session) : Stream
     {
         private readonly byte[] _buffer = new byte[RemoteFilesProtocol.ChunkSize];
         private int _count;
@@ -332,7 +351,7 @@ internal sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> l
         public override void Flush()
         {
             if (_count == 0) return;
-            socket.SendAsync(RemoteFilesProtocol.DownloadChunk, _buffer.AsMemory(0, _count), ct, id).GetAwaiter().GetResult();
+            socket.SendAsync(RemoteFilesProtocol.DownloadChunk, _buffer.AsMemory(0, _count), ct, id, session).GetAwaiter().GetResult();
             _count = 0;
         }
         public override Task FlushAsync(CancellationToken cancellationToken) { Flush(); return Task.CompletedTask; }
@@ -438,7 +457,7 @@ internal sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> l
                 var buffer = new byte[RemoteFilesProtocol.ChunkSize];
                 int n;
                 while ((n = await file.ReadAsync(buffer, cts.Token)) > 0)
-                    await socket.SendAsync(RemoteFilesProtocol.DownloadChunk, buffer.AsMemory(0, n), cts.Token, id);
+                    await socket.SendAsync(RemoteFilesProtocol.DownloadChunk, buffer.AsMemory(0, n), cts.Token, id, ct);
                 await ReplyAsync(new FileResponse(id, true, Path: path, Size: file.Length), cts.Token);
                 logger.LogInformation("Dateibrowser: heruntergeladen {Path}", path);
             }
@@ -461,7 +480,10 @@ internal sealed class FilesChannel(ChannelSocket socket, ILogger<FilesChannel> l
         if (r.Size < 0 || r.Size > MaxUpload) throw new InvalidOperationException("Datei zu groß (höchstens 4 GB).");
         var dir = Full(r.Path);
         if (!Directory.Exists(dir)) throw new IOException("Zielordner nicht gefunden.");
+        if (r.Sub is { Length: > 0 }) dir = FolderUpload.Inside(dir, r.Sub);
+        if (!Directory.Exists(dir)) throw new IOException("Zielordner nicht gefunden.");
         var target = Path.Combine(dir, SafeName(r.Name));
+        if (Directory.Exists(target)) throw new IOException("Hier gibt es schon einen Ordner mit diesem Namen.");
         if (File.Exists(target) && !r.Overwrite) throw new IOException("Datei existiert bereits.");
         var temp = target + UploadSuffix;
         var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);

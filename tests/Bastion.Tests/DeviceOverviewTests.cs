@@ -62,7 +62,7 @@ public class DeviceOverviewTests
         Assert.Equal("192.0.2.1", o.Gateway);
         Assert.Equal("192.0.2.53, 192.0.2.54", o.DnsServers);
         Assert.Equal("02:00:00:00:00:01", o.Mac);
-        Assert.Equal("Virtuelle Maschine", o.Virtualization);
+        Assert.Equal("Virtuelle Maschine (QEMU/KVM)", o.Virtualization);
         Assert.Equal("Desktop / Server", o.FormFactor);
         Assert.Equal((4, 2, 1), (o.LogicalCores, o.PhysicalCores, o.Sockets));
         Assert.Equal("Beispiel-Grafik", o.Gpu);

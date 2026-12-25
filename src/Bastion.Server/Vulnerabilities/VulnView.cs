@@ -59,7 +59,7 @@ public sealed record VulnAffected(Guid Agent, string Program, string Version, st
 
 public static class VulnView
 {
-    // Ein Ausschnitt für diese Abfrage. Danach zählt jede Auswertung nur noch in dieser Tabelle.
+    // Ein Ausschnitt für diese Abfrage. Danach zählt jede Auswertung nur noch in dieser Tabelle. Wo „Schwachstellen anzeigen“ aus ist (VulnDisplays), fehlt alles.
     private const string Slice = """
         create temp table vuln_slice on commit drop as
         select p.agent_id, p.id program_id, p.group_name, p.version, p.publisher, case when p.kind in ('portable','setup') then p.kind else 'installed' end kind,
@@ -73,6 +73,8 @@ public static class VulnView
           left join vuln_exploited e on e.cve = f.cve
           left join vuln_epss ep on ep.cve = f.cve
          where p.agent_id = any(@ids) and p.ignored_by is null
+           and coalesce((select (r.json->>'show')::boolean from scope_rules r where r.kind = 'vuln.show' and r.scope = 'site' and r.target = a.site_id),
+                        (select (r.json->>'show')::boolean from scope_rules r where r.kind = 'vuln.show' and r.scope = 'customer' and r.target = s.customer_id), true)
            and (@unfixed or p.kind <> 'package' or f.fixed_version is not null)
            and (cardinality(@levels) = 0 or (9 = any(@levels) and e.cve is not null) or (8 = any(@levels) and f.condition is not null) or coalesce(c.severity >= (select min(x) from unnest(@levels) x where x < 8), false))
            and not (cardinality(@nolevels) > 0 and ((9 = any(@nolevels) and e.cve is not null) or (8 = any(@nolevels) and f.condition is not null) or coalesce(c.severity >= (select min(x) from unnest(@nolevels) x where x < 8), false)))

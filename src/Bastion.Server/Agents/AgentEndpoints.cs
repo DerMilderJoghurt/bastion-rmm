@@ -45,13 +45,18 @@ public static class AgentEndpoints
         return app;
     }
 
-    private static IResult ToolDownload(string name, string rid, HttpContext http, Bastion.Server.Updates.AgentToolCatalog tools, ILogger<AgentHub> logger)
+    private static IResult ToolDownload(string name, string rid, string? version, HttpContext http, Bastion.Server.Updates.AgentToolCatalog tools, Bastion.Server.Updates.ToolReleases releases, ILogger<AgentHub> logger)
     {
-        if (tools.Find(name, rid) is not { } tool) return Results.NotFound();
-        logger.LogInformation("Agent {AgentId} lädt Zusatzprogramm {Name} {Version} ({Rid})",
-            http.User.FindFirst(AgentAuthenticationHandler.AgentIdClaim)?.Value, tool.Name, tool.Version, tool.Rid);
+        // Name und Plattform nur aus den festen Listen, nie direkt aus der Anfrage. Die Version muss es hier geben.
+        var tool = Bastion.Server.Updates.AgentToolCatalog.Names.FirstOrDefault(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+        var platform = Bastion.Server.Updates.AgentToolCatalog.Rids.FirstOrDefault(r => string.Equals(r, rid, StringComparison.OrdinalIgnoreCase));
+        if (tool is null || platform is null) return Results.NotFound();
+        var id = http.User.FindFirst(AgentAuthenticationHandler.AgentIdClaim)?.Value;
+        var path = tool == Bastion.Server.Updates.AgentToolCatalog.Connect ? tools.Find(tool, platform)?.Path : Guid.TryParse(id, out var agent) ? releases.FileFor(agent, platform, tool, version) : null;
+        if (path is null) return Results.NotFound();
+        logger.LogInformation("Agent {AgentId} lädt Zusatzprogramm {File}", id, Path.GetFileName(path));
         http.Response.Headers.CacheControl = "no-store";
-        return Results.File(tool.Path, "application/zip", $"{tool.Name}-{tool.Rid}.zip", enableRangeProcessing: true);
+        return Results.File(path, "application/zip", $"{tool}-{platform}.zip", enableRangeProcessing: true);
     }
 
     private static IResult UpdateDownload(string rid, HttpContext http, Bastion.Server.Updates.AgentReleases releases, ILogger<AgentHub> logger)

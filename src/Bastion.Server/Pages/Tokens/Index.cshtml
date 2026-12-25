@@ -61,7 +61,7 @@
                 @foreach (var r in Model.Rows)
                 {
                     var st = statusText[r.Status];
-                    <tr data-prefix="@r.Prefix" data-customer="@r.Customer" data-site="@r.Site" data-os="@r.Os" data-expires="@(r.Unlimited ? "9999" : r.ExpiresUtc.ToString("o"))"
+                    <tr data-prefix="@r.Prefix" data-customer="@r.Customer" data-site="@r.Site" data-os="@r.Os" data-expires="@(r.Unlimited ? "9999-12-31T00:00:00Z" : r.ExpiresUtc.ToString("o"))"
                         data-uses="@r.Enrollments" data-status="@st.Text" data-by="@r.CreatedBy" data-created="@r.CreatedUtc.ToString("o")" data-note="@r.Note">
                         <td class="sel">@if (r.CanChange) { <input type="checkbox" data-tok-sel value="@r.Id" data-active="@(r.Status == "active" ? "1" : "0")" aria-label="@r.Prefix markieren" /> }</td>
                         <td class="mono fine">@r.Prefix</td>

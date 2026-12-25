@@ -4,38 +4,31 @@
     const root = document.querySelector('[data-token-table]');
     if (!root) return;
     const $ = s => root.querySelector(s);
-    const all = [...root.querySelectorAll('[data-tok-rows] tr')];
-    let sort = { key: 'expires', dir: -1 }, page = 1;
+    // Normal steht vorn, was am längsten läuft.
+    const all = [...root.querySelectorAll('[data-tok-rows] tr')].sort((a, b) => (b.dataset.expires || '').localeCompare(a.dataset.expires || ''));
+    $('[data-tok-rows]').append(...all);
+    let page = 1;
     const size = () => Number($('[data-tok-size]').value);
-    const val = (tr, key) => key === 'uses' ? Number(tr.dataset.uses) : tr.dataset[key] || '';
+    const val = (tr, key) => tr.dataset[key] || '';
     function visible() {
         const q = $('[data-tok-search]').value.trim().toLowerCase();
         return all.filter(tr => (!q || ['prefix', 'customer', 'site', 'os', 'status', 'by', 'note'].some(k => val(tr, k).toLowerCase().includes(q))));
     }
     const cf = window.bastionFilter.attach(root.querySelector('table'), { items: visible, change: () => { page = 1; render(); } });
     function render() {
-        const list = cf.apply(visible()).sort((a, b) => {
-            const x = val(a, sort.key), y = val(b, sort.key);
-            return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y), 'de', { sensitivity: 'base', numeric: true })) * sort.dir;
-        });
+        const list = cf.apply(visible());
         const pages = Math.max(1, Math.ceil(list.length / size()));
         page = Math.min(Math.max(1, page), pages);
         const from = (page - 1) * size();
-        const body = $('[data-tok-rows]');
         all.forEach(tr => tr.hidden = true);
-        list.slice(from, from + size()).forEach(tr => { tr.hidden = false; body.append(tr); });
+        list.slice(from, from + size()).forEach(tr => { tr.hidden = false; });
         $('[data-tok-range]').textContent = list.length ? `${from + 1}–${Math.min(from + size(), list.length)} von ${list.length}` : '0 von 0';
         $('[data-tok-page]').textContent = `${page} / ${pages}`;
         $('[data-tok-empty]').hidden = list.length > 0;
-        root.querySelectorAll('th[data-sort]').forEach(th => th.dataset.dir = th.dataset.sort === sort.key ? (sort.dir > 0 ? 'asc' : 'desc') : '');
         root.querySelector('[data-page="first"]').disabled = root.querySelector('[data-page="prev"]').disabled = page <= 1;
         root.querySelector('[data-page="last"]').disabled = root.querySelector('[data-page="next"]').disabled = page >= pages;
         return pages;
     }
-    root.querySelectorAll('th[data-sort]').forEach(th => th.addEventListener('click', () => {
-        sort = sort.key === th.dataset.sort ? { key: sort.key, dir: -sort.dir } : { key: th.dataset.sort, dir: ['created', 'expires', 'uses'].includes(th.dataset.sort) ? -1 : 1 };
-        render();
-    }));
     $('[data-tok-search]').addEventListener('input', () => { page = 1; render(); });
     window.bastionPaging.bindSelect($('[data-tok-size]'), 'tokens', () => { page = 1; render(); });
     root.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => {

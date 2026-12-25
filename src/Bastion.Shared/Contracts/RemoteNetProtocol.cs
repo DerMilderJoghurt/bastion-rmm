@@ -50,6 +50,14 @@ public static class RemoteNetProtocol
     /// <summary>„host:192.0.2.5:22“: ein TCP-Port eines anderen Geräts im Netz des Agents (Netzwerkscan, ab Agent 0.61.2).</summary>
     public const string ScopeHost = "host:";
 
+    /// <summary>
+    /// „network:=10.10.0.0/24,+10.20.0.0/24“ (ab Agent 0.84.0): nur diese Netze. Mit = eins, in dem das Gerät selbst hängt, das prüft der Agent.
+    /// Mit + eins, das jemand mit dem Recht dafür in Bastion eingetragen hat. Ein = allein steht für alle eigenen.
+    /// </summary>
+    public const string ScopeNetworks = "network:";
+    /// <summary>„host:…:22:10.20.0.0/24“ (ab Agent 0.84.0): Das Ziel liegt in diesem eingetragenen Netz.</summary>
+    public const char Own = '=', Extra = '+';
+
     public static bool IsFromClient(byte type) => type is >= Open and <= Ping;
 }
 
@@ -66,6 +74,9 @@ public readonly record struct NetPrefix(uint Network, int Bits)
 
     public static uint ToNumber(IPAddress ip) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(ip.MapToIPv4().GetAddressBytes());
     public static NetPrefix Of(IPAddress ip, int bits) => new NetPrefix(ToNumber(ip), bits) is var p ? new(p.Network & p.Mask, bits) : default;
+
+    /// <summary>Steckt <paramref name="other"/> ganz in diesem Netz?</summary>
+    public bool Contains(NetPrefix other) => other.Bits >= Bits && (other.Network & Mask) == Network;
 
     /// <summary>Rechneradressen des Netzes, ohne Netz- und Broadcast-Adresse.</summary>
     public bool ContainsHost(IPAddress ip)

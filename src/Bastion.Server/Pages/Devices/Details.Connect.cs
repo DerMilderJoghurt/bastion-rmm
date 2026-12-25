@@ -18,7 +18,7 @@ public sealed partial class DetailsModel
     public bool VpnNames { get; private set; } = true;
 
     /// <summary>Stellt ein Ticket aus. Der Link damit öffnet auf dem PC den Agent oder „Bastion Connect“, je nachdem, was dort ist. Kennt der Browser den Agent schon, bekommt der es mit <paramref name="via"/> direkt.</summary>
-    public async Task<IActionResult> OnPostConnectAsync(Guid id, string? mode, string? user, int? port, string? host, Guid? via, CancellationToken ct)
+    public async Task<IActionResult> OnPostConnectAsync(Guid id, string? mode, string? user, int? port, string? host, Guid? via, string? nets, CancellationToken ct)
     {
         if (!ConnectModes.IsValid(mode)) return BadRequest();
         // Ziel aus dem Netzwerkscan. Ob es wirklich im Netz des Geräts liegt, prüft der Agent.
@@ -35,6 +35,13 @@ public sealed partial class DetailsModel
             : !tracker.IsConnected(id) ? "Das Gerät ist offline."
             : !AgentFeatures.Supports(agent.AgentVersion, needed)
                 ? $"Dafür braucht das Gerät mindestens Agent {needed}, installiert ist {agent.AgentVersion}." : null;
+        string? scope = null;
+        if (error is null && (mode == ConnectModes.Network || host is not null) && ExtraNets.Supported(agent) && await ExtraNets.FindAsync(db, ExtraNets.Device, id, ct) is { } place)
+        {
+            var known = await ExtraNets.ForAsync(db, place, ct);
+            if (host is null) { if ((scope = ExtraNets.Scope(nets, known)) is null) error = "Eins der gewählten Netze gilt hier nicht mehr. Öffne das Fenster noch einmal."; }
+            else if (ExtraNets.Containing(host, known) is { } net) scope = $"{ConnectModes.Scope(mode!, target, host)}:{net}";
+        }
         if (error is not null || userAccess.UserId is not { } uid) return new JsonResult(new { ok = false, message = error ?? "Bitte neu anmelden." });
 
         if (via is { } computer)
@@ -46,7 +53,7 @@ public sealed partial class DetailsModel
         }
 
         var store = HttpContext.RequestServices.GetRequiredService<ConnectStore>();
-        var session = store.Create(mode!, target, mode == ConnectModes.Ssh ? user : null, id, agent.Site?.CustomerId, agent.Hostname, uid, CurrentUser, host);
+        var session = store.Create(mode!, target, mode == ConnectModes.Ssh ? user : null, id, agent.Site?.CustomerId, agent.Hostname, uid, CurrentUser, host, scope);
         await session.SwitchNamesAsync(await RemotePrefs.VpnNamesAsync(db, uid, ct));
         if (via is { } pc)
         {

@@ -19,7 +19,7 @@
         firewalld: { protocols: ['TCP', 'UDP'], scopes: 'Zonen', fields: ['action', 'scopes', 'protocol', 'port', 'remote'] },
         mac: { fields: ['action', 'program'] },
     };
-    let state = null, stand, kind = null, dir = 'in', sort = { key: 'name', dir: 1 }, working = false;
+    let state = null, stand, kind = null, dir = 'in', working = false;
     const setState = (text, cls) => { $('state').textContent = text; $('state').className = 'status' + (cls ? ' ' + cls : ''); };
 
     async function load(refresh = false) {
@@ -117,10 +117,8 @@
         $('dir').hidden = ['firewalld', 'mac'].includes(state.kind);
         const list = visible(), all = dir === 'in' ? inbound : outbound;
         $('title').textContent = `Regeln (${list.length === all ? all : `${list.length} von ${all}`})`;
-        root.querySelectorAll('th[data-sort]').forEach(th => { th.dataset.dir = th.dataset.sort === sort.key ? (sort.dir > 0 ? 'asc' : 'desc') : ''; });
-        const text = v => v === true ? '0' : v === false ? '1' : String(v ?? '');
-        const compare = new Intl.Collator(bastionLang.numbers, { numeric: true, sensitivity: 'base' }).compare;
-        list.sort((a, b) => compare(text(a[sort.key]), text(b[sort.key])) * sort.dir || compare(a.name, b.name));
+        // Normal ist nach dem Namen. Alles andere sortiert der Spaltenkopf, siehe sort.js.
+        list.sort((a, b) => a.name.localeCompare(b.name, bastionLang.numbers, { numeric: true, sensitivity: 'base' }));
         $('rows').replaceChildren(...list.map(ruleRow));
         if (!list.length) {
             const td = el('td', 'muted', state.rules.length ? 'Keine passende Regel.' : 'Keine Regeln.');
@@ -142,6 +140,7 @@
     }
     function ruleRow(r) {
         const tr = el('tr', r.enabled ? '' : 'fw-off');
+        tr.sortItem = r;
         const why = r.policy ? `Kommt aus: ${PolicyText[r.policy]}` : r.locked ? (state.kind === 'windows' || state.kind === 'mac' ? 'Regel des Bastion-Agents, sie ist geschützt' : 'Lässt sich hier nicht ändern') : '';
         const on = el('td');
         on.append(toggle(r.enabled, usable() && kind.toggle && !why, `Regel ${r.name} ein- oder ausschalten`, async v => toast(await change({ op: 'rule', rule: r.id, on: v ? '1' : '0' }))));
@@ -250,10 +249,7 @@
 
     // ---- Bedienung ----
     root.querySelectorAll('[data-fw-dir] button').forEach(b => b.addEventListener('click', () => { dir = b.dataset.dir; render(); }));
-    root.querySelectorAll('th[data-sort]').forEach(th => th.addEventListener('click', () => {
-        sort = sort.key === th.dataset.sort ? { key: sort.key, dir: -sort.dir } : { key: th.dataset.sort, dir: 1 };
-        render();
-    }));
+    window.bastionSort.values($('rows').closest('table'), (r, key) => r[key] ?? '');
     $('filter').addEventListener('input', render);
     $('scope').addEventListener('change', render);
     $('enabled').addEventListener('change', render);

@@ -3,8 +3,6 @@
     'use strict';
     const root = document.querySelector('[data-files]');
     if (!root) return;
-    const T = { Request: 0x40, UploadChunk: 0x41, Cancel: 0x42, Response: 0x50, DownloadChunk: 0x51 };
-    const Chunk = 256 * 1024;
     const readOnly = root.dataset.readOnly === '1';
     const windows = root.dataset.windows === '1';
     const sep = windows ? '\\' : '/';
@@ -13,8 +11,7 @@
     const $ = s => root.querySelector(s);
     const rows = $('[data-files-rows]'), pathInput = $('[data-files-path]'), filter = $('[data-files-filter]');
     const stateEl = $('[data-files-state]'), transfers = $('[data-files-transfers]');
-    const enc = new TextEncoder(), dec = new TextDecoder();
-    let ws = null, open = false, closedByUser = false, nextId = 1, current = null, entries = [];
+    let ws = null, closedByUser = false, current = null, entries = [];
     // Auswahl (Namen im aktuellen Ordner), zuletzt angeklickt für Umschalt+Klick, interne Zwischenablage.
     let selected = new Set(), anchor = null, visibleList = [];
     let clip = null; // { mode: 'copy' | 'cut', paths: [] }
@@ -22,7 +19,6 @@
     const hiddenFiles = window.bastionHidden, hiddenNote = $('[data-files-hidden-note]');
     hiddenNote.addEventListener('click', () => hiddenFiles.set(true));
     hiddenFiles.changed(() => { render(); if (usageShown) usageDraw(usageShown); showHits(); if (picker.open) pickerDraw(); });
-    const pending = new Map();
 
     const setState = (text, kind) => { stateEl.textContent = bastionSay(text); stateEl.className = 'status' + (kind ? ' ' + kind : ''); };
     const Units = [['TB', 2 ** 40, 2], ['GB', 2 ** 30, 2], ['MB', 2 ** 20, 1], ['KB', 1024, 1]];
@@ -46,44 +42,9 @@
         file: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/></svg>',
     };
 
-    function sendRaw(buf) { if (open) ws.send(buf); }
-    // handlers.signal bricht ab: Der Agent hört auf und antwortet dann nicht mehr.
-    const aborted = e => e.name === 'AbortError';
-    function request(op, fields = {}, handlers = {}) {
-        const id = nextId++;
-        const json = enc.encode(JSON.stringify({ id, op, ...fields }));
-        const buf = new Uint8Array(1 + json.length);
-        buf[0] = T.Request; buf.set(json, 1);
-        return new Promise((resolve, reject) => {
-            pending.set(id, { resolve, reject, ...handlers });
-            if (!open) { pending.delete(id); reject(new Error('Nicht verbunden.')); return; }
-            sendRaw(buf);
-            handlers.signal?.addEventListener('abort', () => {
-                if (!pending.delete(id)) return;
-                const stop = new Uint8Array(5);
-                stop[0] = T.Cancel;
-                new DataView(stop.buffer).setUint32(1, id, true);
-                sendRaw(stop);
-                reject(new DOMException('Abgebrochen.', 'AbortError'));
-            });
-        }).finally(() => pending.delete(id));
-    }
-
-    function onMessage(ev) {
-        const data = new Uint8Array(ev.data);
-        if (!data.length) return;
-        if (data[0] === T.Response) {
-            const r = JSON.parse(dec.decode(data.subarray(1)));
-            const p = pending.get(r.id);
-            if (!p) return;
-            if (!r.ok) { p.reject(new Error(bastionSay(r.error) || 'Fehler')); return; }
-            if (r.done === false) { p.onStart?.(r); return; }
-            p.resolve(r);
-        } else if (data[0] === T.DownloadChunk) {
-            const id = new DataView(data.buffer, data.byteOffset + 1, 4).getUint32(0, true);
-            pending.get(id)?.onChunk?.(data.subarray(5));
-        }
-    }
+    const link = window.bastionFiles.channel(() => ws), request = link.request, aborted = window.bastionFiles.aborted;
+    const moves = window.bastionFiles.transfers(transfers, link, { folders: root.dataset.folders === '1', foldersHint: root.dataset.foldersHint, size: fmtSize });
+    const transferRow = (label, busy) => moves.row(label, { busy });
 
     // ---- Anzeige ----
     let drives = [], walk = 0;
@@ -189,7 +150,9 @@
         return hiddenFiles.filter(entries).filter(e => (!q || e.name.toLowerCase().includes(q)));
     }
     // Der Filter gilt für den Ordner, den man gerade sieht, und steht deshalb nicht in der Adresse.
-    const cf = window.bastionFilter.attach(rows.closest('table'), { items: matches, row: fileRow, change: () => render(), url: false });
+    const cf = window.bastionFilter.attach(rows.closest('table'), { items: matches, row: fileRow, change: () => render(), url: false, before: (a, b) => !a.dir - !b.dir });
+    const Values = { name: e => e.name, path: e => parent(e.path) || '', size: e => e.dir ? null : e.size, modified: e => e.modified };
+    window.bastionSort.values(rows.closest('table'), (e, key) => Values[key](e), { name: 'text', modified: 'date' });
     function fileRow(e) {
         const tr = document.createElement('tr');
         tr.dataset.name = e.name;
@@ -368,22 +331,7 @@
         if (!list.length) return;
         if (list.length === 1 && !list[0].dir) { download(fullPath(list[0]), list[0].name, list[0].size); return; }
         const name = list.length === 1 ? `${list[0].name}.zip` : `${baseName(current) || 'Auswahl'}.zip`;
-        const t = transferRow(`↓ ${name}`);
-        const parts = []; let got = 0;
-        try {
-            const r = await request('downloadzip', { paths: pathsOf(list) }, {
-                onStart: () => t.progress(0, -1),
-                onChunk: c => { parts.push(c.slice()); got += c.length; t.progress(got, -1); },
-            });
-            save(parts, name);
-            t.finish(r.error ? `fertig (${bastionSay(r.error)})` : `fertig, ${fmtSize(got)}`);
-        } catch (e) { t.finish(e.message, false); }
-    }
-    function save(parts, name) {
-        const url = URL.createObjectURL(new Blob(parts));
-        const a = Object.assign(document.createElement('a'), { href: url, download: name });
-        document.body.append(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        await moves.download('downloadzip', { paths: pathsOf(list) }, name);
     }
     async function copyPaths(list) {
         const text = (list.length ? pathsOf(list) : [current]).join('\n');
@@ -391,74 +339,18 @@
         catch { await bastionPrompt('Pfad kopieren', text, { readOnly: true }); }
     }
 
-    // ---- Übertragungen ----
-    let running = 0;
-    function transferRow(label, busy) {
-        running++;
-        transfers.hidden = false;
-        const row = document.createElement('div');
-        row.className = 'transfer';
-        row.innerHTML = '<span class="t-name"></span><span class="meter small"><span></span></span><span class="t-state muted"></span>';
-        row.querySelector('.t-name').textContent = label;
-        transfers.prepend(row);
-        const bar = row.querySelector('.meter > span'), st = row.querySelector('.t-state');
-        if (busy) { bar.style.width = '35%'; bar.classList.add('busy'); st.textContent = 'läuft …'; }
-        return {
-            progress(done, total) {
-                if (total > 0) { bar.style.width = `${100 * done / total}%`; st.textContent = `${fmtSize(done)} / ${fmtSize(total)}`; }
-                else { bar.style.width = '35%'; bar.classList.add('busy'); st.textContent = `${fmtSize(done)} …`; }
-            },
-            finish(text, ok = true) {
-                running--;
-                bar.className = ok ? '' : 'bad'; bar.style.width = '100%'; st.textContent = text;
-                setTimeout(() => { row.remove(); transfers.hidden = !transfers.children.length; }, ok ? 8000 : 20000);
-            },
-        };
-    }
-
+    // ---- Übertragungen, siehe file-transfer.js ----
     async function download(path, name, size) {
         if (size > 2 * 1073741824) { alertBox('Dateien über 2 GB lassen sich im Browser nicht herunterladen.'); return; }
-        const t = transferRow(`↓ ${name}`);
-        const parts = []; let got = 0, total = size;
-        try {
-            await request('download', { path }, {
-                onStart: r => { total = r.size; t.progress(0, total); },
-                onChunk: c => { parts.push(c.slice()); got += c.length; t.progress(got, total); },
-            });
-            save(parts, name);
-            t.finish('fertig');
-        } catch (e) { t.finish(e.message, false); }
+        await moves.download('download', { path }, name, size);
     }
-
-    async function upload(files, dir = current) {
+    /** @param pick Fund aus bastionFiles.dropped, picked oder loose. */
+    async function upload(pick, dir = current) {
         if (readOnly || !dir) return;
-        for (const file of files) {
-            const exists = entries.some(e => e.name.toLowerCase() === file.name.toLowerCase()) && dir === current;
-            if (exists && !await bastionConfirm(`„${file.name}“ gibt es schon. Überschreiben?`)) continue;
-            const t = transferRow(`↑ ${file.name}`);
-            try {
-                const started = Promise.withResolvers();
-                const done = request('upload', { path: dir, name: file.name, size: file.size, overwrite: exists }, {
-                    onStart: () => started.resolve(),
-                });
-                const id = nextId - 1;
-                // Antwort auf den Start oder Fehler abwarten, bevor Daten fließen.
-                await Promise.race([started.promise, done]);
-                for (let off = 0; off < file.size; off += Chunk) {
-                    while (ws.bufferedAmount > 8 * Chunk) await new Promise(r => setTimeout(r, 20));
-                    const data = new Uint8Array(await file.slice(off, off + Chunk).arrayBuffer());
-                    const buf = new Uint8Array(5 + data.length);
-                    buf[0] = T.UploadChunk;
-                    new DataView(buf.buffer).setUint32(1, id, true);
-                    buf.set(data, 5);
-                    sendRaw(buf);
-                    t.progress(Math.min(file.size, off + data.length), file.size);
-                }
-                await done;
-                t.finish('fertig');
-            } catch (e) { t.finish(e.message, false); }
-        }
-        if (dir === current) refresh();
+        try {
+            const r = await moves.upload(pick, { dir, known: name => dir === current && entries.some(e => e.name.toLowerCase() === name.toLowerCase()) });
+            if (r && dir === current) refresh();
+        } catch (e) { alertBox(e.message); }
     }
 
     async function rename(path, name) {
@@ -654,7 +546,8 @@
     ];
     const find = name => search.querySelector(`[data-search-${name}]`);
     find('type').append(...Types.map(([label], i) => new Option(label, i)));
-    let hits = [], searchStop = null, sort = null;
+    let hits = [], searchStop = null;
+    window.bastionSort.values(find('rows').closest('table'), (e, key) => Values[key](e), { name: 'text', path: 'text', modified: 'date' });
     const ownType = () => Types[find('type').value][1] === null;
     find('type').addEventListener('change', () => {
         find('ext-wrap').hidden = !ownType();
@@ -708,16 +601,11 @@
     find('stop').addEventListener('click', () => searchStop?.abort());
     search.addEventListener('close', () => searchStop?.abort());
     function showHits() {
-        const compare = new Intl.Collator(bastionLang.numbers, { numeric: true, sensitivity: 'base' }).compare;
         const visible = hiddenFiles.filter(hits), note = hiddenFiles.note(hits.length - visible.length, 'versteckter Treffer', 'versteckte Treffer');
         find('hidden').replaceChildren(...[note].filter(Boolean));
-        const list = sort ? [...visible].sort((a, b) => sort.dir * (sort.key === 'size' ? a.size - b.size : compare(a[sort.key] || '', b[sort.key] || ''))) : visible;
-        search.querySelectorAll('[data-search-sort]').forEach(b => {
-            const on = sort?.key === b.dataset.searchSort;
-            b.closest('th').setAttribute('aria-sort', on ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none');
-        });
-        find('rows').replaceChildren(...list.map(e => {
+        find('rows').replaceChildren(...visible.map(e => {
             const tr = document.createElement('tr');
+            tr.sortItem = e;
             if (e.hidden) tr.classList.add('is-hidden');
             const cell = (cls, text) => Object.assign(document.createElement('td'), { className: cls, textContent: text });
             const name = cell('files-name', '');
@@ -733,12 +621,6 @@
             return tr;
         }));
     }
-    search.querySelectorAll('[data-search-sort]').forEach(b => b.addEventListener('click', () => {
-        const key = b.dataset.searchSort;
-        // Größe und Datum zuerst absteigend: Gesucht ist meist das Größte oder Neueste.
-        sort = sort?.key === key ? { key, dir: -sort.dir } : { key, dir: key === 'size' || key === 'modified' ? -1 : 1 };
-        showHits();
-    }));
     $('[data-files-find]').addEventListener('click', () => {
         const here = find('scope').options[1];
         here.disabled = current === null;
@@ -1000,23 +882,23 @@
         try { await request('mkdir', { path: current, name }); refresh([name]); } catch (e) { alertBox(e.message); }
     }
     $('[data-files-mkdir]')?.addEventListener('click', mkdir);
-    $('[data-files-upload]')?.addEventListener('change', ev => { upload([...ev.target.files]); ev.target.value = ''; });
+    $('[data-files-upload]')?.addEventListener('change', ev => { upload(window.bastionFiles.picked(ev.target.files)); ev.target.value = ''; });
+    $('[data-files-upload-folder]')?.addEventListener('change', ev => { upload(window.bastionFiles.picked(ev.target.files)); ev.target.value = ''; });
     // Ziehen und Ablegen aus dem Explorer bzw. Finder
     const drop = $('[data-files-drop]'), zone = $('[data-files-dropzone]');
     if (!readOnly) {
         drop.addEventListener('dragover', ev => { if ([...ev.dataTransfer.types].includes('Files')) { ev.preventDefault(); zone.hidden = false; } });
         drop.addEventListener('dragleave', ev => { if (!drop.contains(ev.relatedTarget)) zone.hidden = true; });
-        drop.addEventListener('drop', ev => {
+        drop.addEventListener('drop', async ev => {
             ev.preventDefault(); zone.hidden = true;
-            const files = [...ev.dataTransfer.files].filter(f => f.size > 0 || f.type);
-            if (files.length) upload(files);
+            const dir = current;
+            upload(await window.bastionFiles.dropped(ev.dataTransfer), dir);
         });
     }
     // Strg+V: Dateien aus dem Explorer hochladen, sonst das hier Kopierte/Ausgeschnittene einfügen.
-    document.addEventListener('paste', ev => {
+    document.addEventListener('paste', async ev => {
         if (readOnly || ev.target.closest?.('input:not([type="checkbox"]), textarea') || document.querySelector('dialog[open]')) return;
-        const files = [...(ev.clipboardData?.files || [])];
-        if (files.length) { ev.preventDefault(); upload(files); }
+        if (ev.clipboardData?.files.length) { ev.preventDefault(); const dir = current; upload(await window.bastionFiles.dropped(ev.clipboardData), dir); }
         else if (clip) { ev.preventDefault(); paste(); }
     });
     $('[data-files-close]').addEventListener('click', () => {
@@ -1025,7 +907,7 @@
     });
     // In einen Tab umziehen: Dort startet eine neue Sitzung im selben Ordner.
     bastionPopup.tabButton($('[data-files-tab]'), () => `${location.pathname}${root.dataset.account ? '?account=' + encodeURIComponent(root.dataset.account) : ''}#${encodeURIComponent(current ?? '')}`,
-        () => !running || bastionConfirm('Es läuft noch eine Übertragung. Sie bricht ab, wenn du in einen Tab wechselst.', { ok: 'Trotzdem wechseln' }));
+        () => !moves.running() || bastionConfirm('Es läuft noch eine Übertragung. Sie bricht ab, wenn du in einen Tab wechselst.', { ok: 'Trotzdem wechseln' }));
     // In der Sitzung eines angemeldeten Benutzers weitermachen (ab 0.71.0).
     $('[data-files-as]')?.addEventListener('click', async ev => {
         const b = ev.currentTarget, at = b.getBoundingClientRect(), { item } = window.bastionMenu, account = root.dataset.account || '';
@@ -1038,7 +920,7 @@
         const now = on => on ? 'disabled data-tip="Darin arbeitest du gerade"' : '';
         window.bastionMenu(at.left, at.bottom + 4, 'Mit den Rechten von', [item('', 'M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z', 'SYSTEM (Dienst)', now(!account)),
             people.length ? people.map((p, i) => item(String(i), who, `${p.account}${p.name ? ` (${p.name})` : ''}, ${States[p.state] || p.state}`, now(p.account.toLowerCase() === account.toLowerCase()))).join('') : '<p class="muted menu-note">Gerade ist niemand angemeldet.</p>'], async act => {
-            if (running && !await bastionConfirm('Es läuft noch eine Übertragung. Sie bricht ab, wenn du wechselst.', { ok: 'Trotzdem wechseln' })) return;
+            if (moves.running() && !await bastionConfirm('Es läuft noch eine Übertragung. Sie bricht ab, wenn du wechselst.', { ok: 'Trotzdem wechseln' })) return;
             const f = document.createElement('form');
             f.method = 'post'; f.action = `/devices/${root.dataset.device}?handler=Files`; f.hidden = true;
             for (const [k, v] of [['__RequestVerificationToken', root.querySelector('input[name="__RequestVerificationToken"]').value], ['account', act === '' ? '' : people[Number(act)].account]]) { const i = document.createElement('input'); i.type = 'hidden'; i.name = k; i.value = v; f.append(i); }
@@ -1052,9 +934,8 @@
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     ws = new WebSocket(`${proto}//${location.host}/relay/${root.dataset.session}/viewer`);
     ws.binaryType = 'arraybuffer';
-    ws.onmessage = onMessage;
+    ws.onmessage = link.receive;
     ws.onopen = async () => {
-        open = true;
         try {
             await showDrives();
             setState('Verbunden', 'online');
@@ -1063,9 +944,8 @@
         } catch (e) { setState('Fehler', ''); alertBox(e.message); }
     };
     ws.onclose = ev => {
-        open = false;
         setState('Getrennt', '');
-        for (const p of pending.values()) p.reject(new Error('Verbindung beendet.'));
+        link.drop('Verbindung beendet.');
         if (!closedByUser) alertBox(`Verbindung beendet${ev.reason ? ': ' + bastionSay(ev.reason) : ''}. Über die Geräteseite neu öffnen.`);
     };
 })();

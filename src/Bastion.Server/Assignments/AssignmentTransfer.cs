@@ -16,7 +16,7 @@ public sealed class AssignmentTransfer(BastionDbContext db, AssignmentStore stor
     private const string Format = "bastion-assignments";
     private static readonly JsonSerializerOptions Options = new(JsonSerializerOptions.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     /// <summary>Das sind fremde Kontonamen und Ordner, sie gehören zu den Geräten hier.</summary>
-    private static readonly HashSet<string> Portable = ["interface", "remote", "passwords", "agent", "sensors", "packages"];
+    private static readonly HashSet<string> Portable = ["interface", "remote", "passwords", "agent", "sensors", "tools", "packages"];
 
     public sealed record Place(string Customer, string Name);
     public sealed record Exception(string Kind, string Name, string? Note);

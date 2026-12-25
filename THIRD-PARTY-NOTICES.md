@@ -66,7 +66,7 @@ Auch diese Daten lädt der Server im Betrieb selbst, sie liegen weder im Reposit
 
 ## Beim Bau des Images geladen
 
-Diese Programme liegen nicht im Repository. Das Dockerfile lädt sie von den Herstellern, sie bleiben unverändert und laufen als eigene Programme oder Treiber.
+Diese Programme liegen nicht im Repository. Das Dockerfile lädt sie von den Herstellern, sie bleiben unverändert und laufen als eigene Programme oder Treiber. Neuere Versionen von PowerShell 7 und ffmpeg holen Server und Agents ab 0.80.0 selbst von dort. Von ffmpeg bleiben nur das Programm, seine Bibliotheken und die Lizenz.
 
 | Programm | Lizenz |
 |---|---|

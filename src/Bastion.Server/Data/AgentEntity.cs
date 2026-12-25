@@ -110,6 +110,8 @@ public sealed class AgentEntity : Customers.IMaintainable
 
     /// <summary>Notebook laut Gehäusetyp (ab 0.29.0), null = unbekannt.</summary>
     public bool? IsLaptop { get; set; }
+    /// <summary>Was der Agent über VM oder Container festgestellt hat (ab 0.80.0), siehe <see cref="VirtualKinds"/>. Ausgewertet in <see cref="Virtual.MachineKind"/>.</summary>
+    public string? Virtualization { get; set; }
     /// <summary>Organisationseinheit des Computerkontos im AD, z. B. „OU=Clients,DC=firma,DC=local“ (ab 0.29.0).</summary>
     public string? AdOu { get; set; }
 
@@ -120,6 +122,8 @@ public sealed class AgentEntity : Customers.IMaintainable
     /// <summary>Hardware-Reiter als JSON (HardwareDto; ab 0.21.0).</summary>
     public string? HardwareJson { get; set; }
     public DateTimeOffset? HardwareUtc { get; set; }
+    /// <summary>Wann einzelne Karten zuletzt live abgefragt wurden (ab 0.80.0), JSON Name aus <see cref="Bastion.Shared.Contracts.LiveSections"/> zu Zeitpunkt.</summary>
+    public string? LiveSectionsJson { get; set; }
 
     /// <summary>Prüfsummen der gespeicherten Bereiche des Inventars (JSON; ab 0.70.4), siehe <see cref="Bastion.Server.Agents.InventorySync"/>.</summary>
     public string? InventorySumsJson { get; set; }

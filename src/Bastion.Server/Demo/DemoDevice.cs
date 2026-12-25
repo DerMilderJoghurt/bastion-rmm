@@ -43,6 +43,14 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
         return Task.CompletedTask;
     }
 
+    /// <summary>Knopf an einer Karte: Auf den Laufwerken hat sich inzwischen etwas getan, sonst bleibt der Stand, wie er ist.</summary>
+    private async Task<AgentActionResult> SectionAsync(string section)
+    {
+        await Task.Delay(600);
+        if (section == LiveSections.Drives) await World.DrivesAsync(agent, list => [.. list.Select(d => d.TotalBytes < 4L << 30 ? d : d with { FreeBytes = Math.Clamp(d.FreeBytes + Random.Shared.NextInt64(-(900L << 20), 300L << 20), 1L << 30, d.TotalBytes) })]);
+        return new(true, "Neu abgefragt.");
+    }
+
     public Task Uninstall()
     {
         world?.Remove(agent);
@@ -156,6 +164,8 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
             AgentActions.BitLockerStatus => Ok(await BitLockerAsync()),
             AgentActions.BitLockerAction => Arg("op") == "prepare" ? Missing("BitLocker lässt sich in der Demo nur ansehen.") : Played("BitLocker geändert"),
             AgentActions.NetScan => NetScan(Arg("op")),
+            AgentActions.InventorySection => await SectionAsync(Arg("section")),
+            AgentActions.NetCheck => DemoLive.NetCheck(Machine, Arg("nets")),
             AgentActions.SpeedTest => SpeedTest(Arg("op"), args),
             AgentActions.NetDevice => new(true, "", JsonSerializer.Serialize((JsonSerializer.Deserialize<List<NetDeviceTarget>>(Arg("targets")) ?? []).Select(t => DemoNetworkDevices.Answer(t, Now)))),
             AgentActions.NetControl => new(true, "", JsonSerializer.Serialize(Control(JsonSerializer.Deserialize<Tr064Command>(Arg("command"))))),
@@ -234,11 +244,17 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
 
     private async Task<AgentActionResult> HyperVAsync(string id, string op, IReadOnlyDictionary<string, string> args)
     {
-        if (op is "checkpoint" or "deletecheckpoint")
+        if (op is "checkpoint" or "deletecheckpoint" or "restore")
             await World.EditAsync<Dictionary<string, VmDetailDto>>(agent, AgentActions.HyperVDetails, d =>
             {
                 if (!d.TryGetValue(id, out var vm)) return null;
-                d[id] = vm with { Checkpoints = op == "checkpoint" ? [.. vm.Checkpoints, new(Guid.NewGuid().ToString(), args.GetValueOrDefault("name") is { Length: > 0 } n ? n : $"{vm.Vm.Name} ({Now.ToLocalTime():dd.MM.yyyy HH:mm})", Now, null)] : [.. vm.Checkpoints.Where(c => c.Id != args.GetValueOrDefault("checkpoint"))] };
+                var (all, here, aim) = (vm.Checkpoints, vm.Checkpoints.FirstOrDefault(c => c.Current == true), vm.Checkpoints.FirstOrDefault(c => c.Id == args.GetValueOrDefault("checkpoint")));
+                d[id] = vm with { Checkpoints = op switch
+                {
+                    "checkpoint" => [.. all.Select(c => c with { Current = false }), new(Guid.NewGuid().ToString(), args.GetValueOrDefault("name") is { Length: > 0 } n ? n : $"{vm.Vm.Name} ({Now.ToLocalTime():dd.MM.yyyy HH:mm})", Now, here?.Name, here?.Id, true)],
+                    "restore" => [.. all.Select(c => c with { Current = c.Id == aim?.Id })],
+                    _ => [.. all.Where(c => c.Id != aim?.Id).Select(c => (c.ParentId == aim?.Id ? c with { Parent = aim?.Parent, ParentId = aim?.ParentId } : c) with { Current = c.Current == true || aim?.Current == true && c.Id == aim.ParentId })],
+                } };
                 return d;
             });
         return await EditAsync<List<VmDto>>(AgentActions.HyperVList, list =>
@@ -257,14 +273,26 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
 
     private async Task<AgentActionResult> ProxmoxAsync(string id, string op, IReadOnlyDictionary<string, string> args)
     {
-        if (op is "snapshot" or "delsnapshot")
-            return await EditAsync<Dictionary<string, List<PveSnapshotDto>>>(AgentActions.ProxmoxAllSnapshots, d =>
+        var count = 0;
+        if (op is "snapshot" or "delsnapshot" or "rollback")
+        {
+            var done = await EditAsync<Dictionary<string, List<PveSnapshotDto>>>(AgentActions.ProxmoxAllSnapshots, d =>
             {
                 var list = d.GetValueOrDefault(id) ?? [];
                 var name = args.GetValueOrDefault("name") is { Length: > 0 } n ? n : "bastion_" + Now.ToString("yyyyMMdd_HHmm", CultureInfo.InvariantCulture);
-                d[id] = op == "snapshot" ? [.. list, new(name, args.GetValueOrDefault("description"), Now, null, false)] : [.. list.Where(s => s.Name != name)];
+                var (here, aim) = (list.Find(s => s.Current == true), list.Find(s => s.Name == name));
+                d[id] = op switch
+                {
+                    "snapshot" => [.. list.Select(s => s with { Current = false }), new(name, args.GetValueOrDefault("description"), Now, here?.Name, false, true)],
+                    "rollback" => [.. list.Select(s => s with { Current = s.Name == name })],
+                    _ => [.. list.Where(s => s.Name != name).Select(s => (s.Parent == name ? s with { Parent = aim?.Parent } : s) with { Current = s.Current == true || aim?.Current == true && s.Name == aim.Parent })],
+                };
+                count = d[id].Count;
                 return d;
-            }, op == "snapshot" ? "Snapshot angelegt" : "Snapshot gelöscht");
+            }, op == "snapshot" ? "Snapshot angelegt" : op == "rollback" ? "Snapshot wiederhergestellt" : "Snapshot gelöscht");
+            await World.EditAsync<List<PveGuestDto>>(agent, AgentActions.ProxmoxList, list => { var i = list.FindIndex(g => g.Id == id); if (i < 0) return null; list[i] = list[i] with { Snapshots = count }; return list; });
+            return done;
+        }
         return await EditAsync<List<PveGuestDto>>(AgentActions.ProxmoxList, list =>
         {
             var i = list.FindIndex(g => g.Id == id);
@@ -356,18 +384,20 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
 
     // ---- Updates und Software ----
     private async Task<UpdateStateDto?> StateAsync() => await World.ReadAsync(agent, AgentActions.Updates) is { } json ? JsonSerializer.Deserialize<UpdateStateDto>(json, JsonSerializerOptions.Web) : null;
-    private async Task<AgentActionResult> UpdatesAsync() => await StateAsync() is { } state ? Ok(state with { Installs = World.Installs(agent) }) : Missing();
+    private async Task<AgentActionResult> UpdatesAsync() => await StateAsync() is { } state ? Ok(state with { Queue = true, Installs = World.Installs(agent) }) : Missing();
 
     private async Task<AgentActionResult> UpdateAsync(string op, IReadOnlyDictionary<string, string> args)
     {
         if (await StateAsync() is not { } state) return Missing();
         var id = args.GetValueOrDefault("id") ?? "";
-        if (op == "appdismiss") { World.Dismiss(agent, id); return new(true, ""); }
-        if (state.Job is not null) return Missing("Es läuft schon ein Auftrag für Updates.");
-        var job = Guid.NewGuid().ToString("N");
+        if (op is "appdismiss" or "appcancel") return World.RemoveInstall(agent, id) ? new(true, "Entfernt") : Missing("Der Eintrag läuft schon oder ist nicht mehr da.");
+        var job = InstallId();
         AgentActionResult Started(string message) => Played(message, AgentActions.JobPrefix + job);
+        InstallJobDto Entry(string title, string package, string manager, IReadOnlyList<string>? items) => new(job, op, title, package, manager, args.GetValueOrDefault("version"), args.GetValueOrDefault("runAs") ?? "system", "queued", "", Now, null, null, null, Items: items);
+        AgentActionResult Queued(InstallJobDto entry, Func<Task> finish) { var (number, text) = World.Enqueue(agent, entry, finish); return Played(text, AgentActions.JobPrefix + number); }
         switch (op)
         {
+            case "scan" or "appscan" when state.Job is not null: return Missing("Es wird gerade nach Updates gesucht.");
             case "scan" or "appscan":
                 await World.EditAsync<UpdateStateDto>(agent, AgentActions.Updates, s => s with { Job = "scan", Progress = 30, JobMessage = "Suche läuft" });
                 World.Later(TimeSpan.FromSeconds(4), async () =>
@@ -378,27 +408,21 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
                 return Started("Suche gestartet");
             case "install" or "extra":
                 var wanted = (args.GetValueOrDefault("ids") is { Length: > 0 } ids ? ids : id).Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
-                await World.EditAsync<UpdateStateDto>(agent, AgentActions.Updates, s => s with { Job = "install", Progress = 35, JobMessage = "Installiert Updates", Output = "Wird heruntergeladen …\n" });
-                World.Later(TimeSpan.FromSeconds(8), async () =>
+                var titles = state.Available.Where(u => wanted.Contains(u.Id)).Select(u => u.Title).Concat((state.Extras ?? []).Where(x => wanted.Contains(x.Id)).Select(x => x.Name)).ToList();
+                return Queued(Entry(titles is [var only] ? only : wanted.Count == 0 ? "Alle verfügbaren Updates" : $"{wanted.Count} Updates", "", "", wanted.Count == 0 ? null : [.. wanted]), async () =>
                 {
                     await InstalledAsync(u => wanted.Count == 0 || wanted.Contains(u), op == "extra" ? wanted : new HashSet<string>());
                     await World.InstalledAsync(agent, InstallActions.Upgrade, wanted);
-                    await World.JobDoneAsync(agent, job, "Updates installiert");
                 });
-                return Started("Installation gestartet");
-            case "appinstall" or "appupgrade" or "appuninstall":
+            case "appinstall" or "appupgrade" or "appuninstall" or Reinstall.Op:
                 var name = args.GetValueOrDefault("name") is { Length: > 0 } n ? n : id;
                 var package = id[(id.IndexOf(':') + 1)..];
-                World.Install(agent, new(job, op[3..], name, package, id.Split(':')[0], args.GetValueOrDefault("version"), args.GetValueOrDefault("runAs") ?? "system", "running", $"{name} wird vorbereitet …\n", Now, null, null, null));
-                World.Later(TimeSpan.FromSeconds(6), async () =>
+                return Queued(Entry(name, package, id.Split(':')[0], [id]), async () =>
                 {
-                    if (op == "appupgrade") await InstalledAsync(u => u == id || u == package, new HashSet<string>());
+                    if (op is "appupgrade" or Reinstall.Op) await InstalledAsync(u => u == id || u == package, new HashSet<string>());
                     else await SoftwareAsync(list => op == "appuninstall" ? [.. list.Where(s => !DemoInventory.IsApp(s, package))] : list.Any(s => DemoInventory.IsApp(s, package)) ? list : [.. list, DemoInventory.NewApp(package, name, Now)]);
-                    World.Install(agent, World.Installs(agent).First(i => i.Id == job) with { Status = "ok", FinishedUtc = Now, ExitCode = 0, Output = $"{name} wird vorbereitet …\nPaket geprüft\nErfolgreich beendet\n", Message = "Erfolgreich" });
-                    await World.InstalledAsync(agent, op[3..], [id]);
-                    await World.JobDoneAsync(agent, job, "Erfolgreich");
+                    await World.InstalledAsync(agent, op == Reinstall.Op ? InstallActions.Upgrade : op[3..], [id]);
                 });
-                return Started(op switch { "appuninstall" => "Deinstallation gestartet", "appupgrade" => "Aktualisierung gestartet", _ => "Installation gestartet" });
             default: return Missing();
         }
     }
@@ -436,11 +460,18 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
         });
     }
 
+    private static string InstallId() => Guid.NewGuid().ToString("N")[..12];
+
     private async Task<AgentActionResult> UninstallAsync(string id)
     {
-        await SoftwareAsync(list => [.. list.Where(s => s.Id != id)]);
-        await World.InstalledAsync(agent, InstallActions.Uninstall, [id]);
-        return Played("Deinstalliert");
+        var list = await World.ReadAsync(agent, AgentActions.Software) is { } json ? JsonSerializer.Deserialize<List<SoftwareDto>>(json, JsonSerializerOptions.Web) : null;
+        var name = list?.FirstOrDefault(s => s.Id == id)?.Name ?? id;
+        var (job, text) = World.Enqueue(agent, new(InstallId(), "uninstall", name, id, "", null, "system", "queued", "", Now, null, null, null, Items: [id]), async () =>
+        {
+            await SoftwareAsync(list => [.. list.Where(s => s.Id != id)]);
+            await World.InstalledAsync(agent, InstallActions.Uninstall, [id]);
+        });
+        return Played(text, AgentActions.JobPrefix + job);
     }
 
     // ---- Benutzer, Gruppen, Admin-Konto ----

@@ -52,9 +52,10 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
             {
                 a.Id, a.Hostname, a.SiteId, CustomerId = a.Site == null ? (Guid?)null : a.Site.CustomerId, a.OsPlatform, a.DeviceType, a.DeviceTypeOverride, a.LastSeenUtc, a.CreatedUtc,
                 a.MaintenanceUntilUtc, a.HealthJson, a.AgentVersion, a.AgentUpdateJson, a.ShutdownKind, a.ShutdownUtc, a.RemovalRequestedUtc, a.OfflineMonitoring, a.Domain, a.SerialNumber, a.Manufacturer,
-                a.Model, a.ScheduledRestartUtc, a.Architecture,
+                a.Model, a.Virtualization, a.ScheduledRestartUtc, a.Architecture,
             }).ToListAsync(ct);
         var inherited = await Customers.Maintenance.SitesAsync(db, _now, ct);
+        var setup = await Customers.Commissioning.SitesAsync(db, ct);
         return rows.Select(a =>
         {
             var online = tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff;
@@ -64,9 +65,9 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
                 OsPlatform = a.OsPlatform, DeviceType = a.DeviceType, DeviceTypeOverride = a.DeviceTypeOverride, LastSeenUtc = a.LastSeenUtc, ShutdownKind = a.ShutdownKind,
                 ShutdownUtc = a.ShutdownUtc, RemovalRequestedUtc = a.RemovalRequestedUtc, OfflineMonitoring = a.OfflineMonitoring,
             };
-            return new CockpitDevice(a.Id, a.Hostname, a.CustomerId, a.OsPlatform, entity.EffectiveDeviceType, online, DeviceState.For(entity, online, maintenance, _now, offline.Current), maintenance,
+            return new CockpitDevice(a.Id, a.Hostname, a.CustomerId, a.OsPlatform, entity.EffectiveDeviceType, online, DeviceState.For(entity, online, maintenance || a.SiteId is { } at && setup.Contains(at), _now, offline.Current), maintenance,
                 a.LastSeenUtc, a.CreatedUtc, HealthStore.Parse(a.HealthJson), IndexModel.ProblemCount(a.HealthJson) + (online && AgentUpdateStatus.BlockedFor(a.AgentUpdateJson, a.AgentVersion, _now) is not null ? 1 : 0), releases.PendingFor(a.Id, a.AgentVersion, AgentPackageCatalog.RidOf(a.OsPlatform, a.Architecture)) is not null, a.Domain, a.SerialNumber,
-                AssignmentEvaluator.LooksVirtual(a.Manufacturer, a.Model), a.ScheduledRestartUtc, availability.Shows(entity.EffectiveDeviceType, a.Id, a.SiteId, a.CustomerId), entity.Watched);
+                Virtual.MachineKind.Of(a.Virtualization, a.Manufacturer, a.Model).IsVirtual, a.ScheduledRestartUtc, availability.Shows(entity.EffectiveDeviceType, a.Id, a.SiteId, a.CustomerId), entity.Watched);
         }).ToList();
     }
 

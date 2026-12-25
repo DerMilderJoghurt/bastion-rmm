@@ -132,7 +132,7 @@ public sealed class AlarmsModel(BastionDbContext db, UserAccess userAccess, Alar
             var sorted = sort switch
             {
                 "customer" => By(r => r.Customer ?? "", text), "device" => By(r => r.Device, text), "sensor" => By(r => r.Name, text), "message" => By(r => r.Message, text), "at" => By(r => r.At ?? DateTimeOffset.MinValue),
-                "every" => By(r => r.Every is null ? int.MaxValue : r.Interval),
+                "every" => desc ? rows.OrderBy(r => r.Every is null).ThenByDescending(r => r.Interval) : rows.OrderBy(r => r.Every is null).ThenBy(r => r.Interval),
                 "online" => By(r => (r.Net, !r.Online)), "state" => By(r => r.Situation switch { "open" => 0, "ack" => 1, "snoozed" => 2, _ => 3 }), _ => By(r => Rank(r.Severity)),
             };
             var (page, part) = Part(sorted.ThenBy(r => Rank(r.Severity)).ThenBy(r => r.State is not null).ThenByDescending(r => r.Since).ThenBy(r => r.Device, text).ThenBy(r => r.Id), rows.Count, p, size);

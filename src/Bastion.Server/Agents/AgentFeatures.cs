@@ -16,6 +16,16 @@ public static class AgentFeatures
     public sealed record Feature(string Label, string MinVersion, string[] Kinds, string[]? Ops = null, Func<AgentEntity, bool>? Applies = null);
 
     public const string SensorStateMinVersion = "0.83.0", RenameComputerMinVersion = "0.83.0", MoreAreasMinVersion = "0.83.0";
+    /// <summary>Lädt PowerShell 7 und ffmpeg beim Hersteller und meldet, was auf dem Gerät liegt.</summary>
+    public const string ToolSourceMinVersion = "0.84.0";
+    /// <summary>Erkennt Container (LXC, Docker und andere) und die Plattform von VMs selbst.</summary>
+    public const string VirtualKindMinVersion = "0.84.0";
+    /// <summary>Reiht alle Installationen ein, wartet auf fremde und meldet die Warteschlange.</summary>
+    public const string InstallQueueMinVersion = "0.84.0";
+    /// <summary>„Neu installieren“, darüber oder nach einer Deinstallation.</summary>
+    public const string ReinstallMinVersion = "0.84.0";
+    /// <summary>Ganze Ordner im Dateibrowser hochladen.</summary>
+    public const string FolderUploadMinVersion = "0.84.0", ExtraNetsMinVersion = "0.84.0", LiveSectionMinVersion = "0.84.0";
     private static readonly HashSet<string> MoreAreas = [SystemAreas.RuntimeArea, SystemAreas.UsageArea, "sys.battery", "sys.secureboot", "sys.hardening", "sys.audit", "sys.privacy"];
     /// <summary>Ab diesem Agent gibt es den Bereich im Inventar.</summary>
     public static string AreaMinVersion(string kind) => MoreAreas.Contains(kind) ? MoreAreasMinVersion : kind == BackupAreas.Space ? VeeamSpaceMinVersion : ManageMinVersion;
@@ -127,6 +137,14 @@ public static class AgentFeatures
         new("Computername ändern", RenameComputerMinVersion, [AgentActions.ComputerName]),
         new("Laufzeitumgebungen, Härtung, Akku und selten benutzte Programme im Inventar", MoreAreasMinVersion, []),
         new("Version der Sensoren melden", SensorStateMinVersion, []),
+        new("Warteschlange für alle Installationen", InstallQueueMinVersion, [AgentActions.UpdateAction], ["appcancel"]),
+        new("Weitere Netze im VPN ins Agent-Netzwerk", ExtraNetsMinVersion, [AgentActions.NetCheck]),
+        new("Einzelne Karten am Gerät live abfragen", LiveSectionMinVersion, [AgentActions.InventorySection]),
+        new("VMs und Container jede Minute abgleichen", ExtraNetsMinVersion, [], Applies: a => Windows(a) || Linux(a)),
+        new("Ganze Ordner hochladen", FolderUploadMinVersion, []),
+        new("Software neu installieren", ReinstallMinVersion, [AgentActions.UpdateAction], [Reinstall.Op]),
+        new("PowerShell 7 und ffmpeg direkt vom Hersteller laden", ToolSourceMinVersion, [], Applies: Windows),
+        new("Container und Art der virtuellen Maschine selbst erkennen", VirtualKindMinVersion, [], Applies: Linux),
         new("Checks", ChecksMinVersion, [AgentActions.Check]),
         new("Reiter „System“ und Inventar nur mit Änderungen", SystemMinVersion, [AgentActions.SystemList]),
     ];

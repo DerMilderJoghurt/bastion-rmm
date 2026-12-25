@@ -55,7 +55,8 @@ public static class HyperVActions
                 size = $(if ($vhd) { [long]$vhd.Size } else { 0 }); used = $(if ($vhd) { [long]$vhd.FileSize } else { 0 }) }
         })
         $cps = @(Get-VMSnapshot -VM $vm | Sort-Object CreationTime | ForEach-Object {
-            [pscustomobject]@{ id = $_.Id.ToString(); name = $_.Name; created = $_.CreationTime.ToString('o'); parent = $_.ParentSnapshotName }
+            [pscustomobject]@{ id = $_.Id.ToString(); name = $_.Name; created = $_.CreationTime.ToString('o'); parent = $_.ParentSnapshotName
+                parentId = $(if ($_.ParentSnapshotId) { $_.ParentSnapshotId.ToString() } else { $null }); current = [bool]($vm.ParentSnapshotId -and $_.Id -eq $vm.ParentSnapshotId) }
         })
         [pscustomobject]@{
             vm = Get-BastionVm $vm; guestOs = $kvp['OSName']; guestName = $kvp['FullyQualifiedDomainName']
@@ -188,7 +189,7 @@ public static class HyperVActions
             AutoStart(raw.AutoStart), raw.Processors, raw.MemoryStartup, raw.DynamicMemory, raw.MemoryMin, raw.MemoryMax,
             (raw.Network ?? []).Select(n => new VmNetworkDto(n.Name ?? "Netzwerkkarte", Blank(n.Switch), n.Addresses ?? [], FormatMac(n.Mac), n.Vlan)).ToList(),
             (raw.Disks ?? []).Select(d => new VmDiskDto(d.Path ?? "", d.Controller ?? "", Blank(d.Type), Blank(d.Format), d.Size, d.Used)).ToList(),
-            (raw.Checkpoints ?? []).Select(c => new VmCheckpointDto(c.Id ?? "", c.Name ?? "", DateTimeOffset.TryParse(c.Created, out var t) ? t : null, Blank(c.Parent))).ToList());
+            (raw.Checkpoints ?? []).Select(c => new VmCheckpointDto(c.Id ?? "", c.Name ?? "", DateTimeOffset.TryParse(c.Created, out var t) ? t : null, Blank(c.Parent), Blank(c.ParentId), c.Current)).ToList());
     }
 
     internal static VmDto Map(RawVm v) => new(v.Id ?? "", v.Name ?? "", v.State switch
@@ -218,7 +219,7 @@ public static class HyperVActions
     internal sealed record RawVm(string? Id, string? Name, string? State, int Cpu, long MemoryAssigned, long MemoryDemand, long Uptime, int Checkpoints);
     private sealed record RawNet(string? Name, string? Switch, List<string>? Addresses, string? Mac, int? Vlan);
     private sealed record RawDisk(string? Path, string? Controller, string? Type, string? Format, long Size, long Used);
-    private sealed record RawCheckpoint(string? Id, string? Name, string? Created, string? Parent);
+    private sealed record RawCheckpoint(string? Id, string? Name, string? Created, string? Parent, string? ParentId, bool Current);
     private sealed record RawDetail(RawVm? Vm, string? GuestOs, string? GuestName, int Generation, string? Version, string? Integration, string? AutoStart,
         int Processors, long MemoryStartup, bool DynamicMemory, long MemoryMin, long MemoryMax, List<RawNet>? Network, List<RawDisk>? Disks, List<RawCheckpoint>? Checkpoints);
 }

@@ -13,9 +13,12 @@ public sealed record DeviceFacts(
     IReadOnlyList<(string Name, string? Version)> Software, IReadOnlyList<string> Services, IReadOnlyList<string>? Roles = null,
     bool? IsLaptop = null, string? AdOu = null, IReadOnlyDictionary<Guid, string>? Custom = null,
     string? CustomerNumber = null, IReadOnlyList<string>? CustomerTags = null, string? Category = null, string? ComputerName = null,
-    bool Inventoried = true, IReadOnlyList<string>? SiteTags = null)
+    bool Inventoried = true, IReadOnlyList<string>? SiteTags = null, string? Virtualization = null, bool Armed = true)
 {
-    public bool IsVirtual => AssignmentEvaluator.LooksVirtual(Manufacturer, Model);
+    private Virtual.MachineKind Machine => Virtual.MachineKind.Of(Virtualization, Manufacturer, Model);
+    /// <summary>VM oder Container.</summary>
+    public bool IsVirtual => Machine.IsVirtual;
+    public bool IsContainer => Machine.IsContainer;
 }
 
 /// <summary>Regel in ausgewerteter Form.</summary>
@@ -49,7 +52,7 @@ public sealed class AssignmentEvaluator(IReadOnlyDictionary<Guid, RuleDefinition
     private readonly DateTime _now = now ?? DateTime.Now;
     private readonly Dictionary<Guid, RuleDefinition> _pilots = rules.Values.Where(r => r.PilotOf is not null).ToDictionary(r => r.PilotOf!.Value);
     /// <summary>Felder, die erst die Inventarisierung liefert.</summary>
-    private static readonly HashSet<string> FromInventory = ["manufacturer", "model", "laptop", "vm", "software", "softwareVersion", "service", "role", "ou", "domain"];
+    private static readonly HashSet<string> FromInventory = ["manufacturer", "model", "laptop", "vm", "container", "software", "softwareVersion", "service", "role", "ou", "domain"];
     private readonly Dictionary<(Guid Rule, Guid Device), bool> _memo = [];
     /// <summary>Zuweisungen, die selbst als globale Ausnahme dienen. Für sie gelten die globalen nicht, sonst nähmen sie sich ihre eigenen Geräte weg.
     /// Welcher ihrer Schalter an ist, spielt keine Rolle: Sonst änderte der Schalter für Zuweisungen, welche Geräte bei Check-Paketen ausgenommen sind.</summary>
@@ -166,6 +169,8 @@ public sealed class AssignmentEvaluator(IReadOnlyDictionary<Guid, RuleDefinition
             "customerNumber" => Text(d.CustomerNumber, cmp, value),
             "customerTags" => Tags(d.CustomerTags ?? [], cmp, value),
             "vm" => d.IsVirtual == !string.Equals(value, "false", StringComparison.OrdinalIgnoreCase),
+            "armed" => d.Armed == !string.Equals(value, "false", StringComparison.OrdinalIgnoreCase),
+            "container" => d.IsContainer == !string.Equals(value, "false", StringComparison.OrdinalIgnoreCase),
             "software" => List(d.Software.Select(s => s.Name).ToList(), cmp, value),
             "service" => List(d.Services, cmp, value),
             "role" => List(d.Roles ?? [], cmp, value),
@@ -357,16 +362,6 @@ public sealed class AssignmentEvaluator(IReadOnlyDictionary<Guid, RuleDefinition
         }
         return 0;
     }
-
-    private static readonly string[] VirtualMarkers =
-        ["virtual machine", "vmware", "virtualbox", "innotek", "qemu", "kvm", "xen", "bochs", "parallels", "hvm domu", "bhyve", "openstack", "cloud hypervisor"];
-
-    /// <summary>Virtuelle Maschine am Hersteller oder Modell erkennen (z. B. Hyper-V meldet „Virtual Machine“).</summary>
-    public static bool LooksVirtual(string? manufacturer, string? model)
-    {
-        var s = $"{manufacturer} {model}".ToLowerInvariant();
-        return VirtualMarkers.Any(s.Contains);
-    }
 }
 
 /// <summary>Lädt Regeln und Gerätedaten aus der Datenbank für die Auswertung.</summary>
@@ -396,11 +391,11 @@ public static class AssignmentLoader
             .Where(a => a.RemovalRequestedUtc == null)
             .Select(a => new
             {
-                a.Id, a.IsLaptop, a.AdOu, a.Hostname, a.SystemHostname, a.LastInventoryUtc, a.OsPlatform, a.DeviceType, a.DeviceTypeOverride, a.OsDescription, a.Manufacturer, a.Model, a.Domain, a.Tags,
+                a.Id, a.IsLaptop, a.AdOu, a.Hostname, a.SystemHostname, a.LastInventoryUtc, a.OsPlatform, a.DeviceType, a.DeviceTypeOverride, a.OsDescription, a.Manufacturer, a.Model, a.Domain, a.Tags, a.Virtualization,
                 a.SiteId, Site = a.Site != null ? a.Site.Name : null, CustomerId = a.Site != null ? (Guid?)a.Site.CustomerId : null,
                 Customer = a.Site != null ? a.Site.Customer!.Name : null,
                 CustomerNumber = a.Site != null ? a.Site.Customer!.Number : null,
-                CustomerTags = a.Site != null ? a.Site.Customer!.Tags : null, SiteTags = a.Site != null ? a.Site.Tags : null,
+                CustomerTags = a.Site != null ? a.Site.Customer!.Tags : null, SiteTags = a.Site != null ? a.Site.Tags : null, Setup = a.Site != null && (a.Site.InSetup || a.Site.Customer!.InSetup),
                 FromSite = a.Site != null ? a.Site.InheritedTags : null, FromCustomer = a.Site != null ? a.Site.Customer!.InheritedTags : null,
                 SoftwareJson = software ? a.SoftwareJson : null,
                 ServicesJson = services ? a.ServicesJson : null,
@@ -414,7 +409,7 @@ public static class AssignmentLoader
             a.OsDescription, a.Manufacturer, a.Model, a.Domain, Customers.TagInheritance.Join(a.Tags, a.FromSite, a.FromCustomer), a.CustomerId, a.Customer, a.SiteId, a.Site,
             ParseSoftware(a.SoftwareJson), ParseServices(a.ServicesJson), ParseRoles(a.RolesJson),
             a.IsLaptop, a.AdOu, own?.Of(a.Id, a.CustomerId, a.SiteId, CustomFields.CustomFieldRules.KindOf(new AgentEntity { OsPlatform = a.OsPlatform, DeviceType = a.DeviceType, DeviceTypeOverride = a.DeviceTypeOverride })),
-            a.CustomerNumber, a.CustomerTags, ComputerName: a.SystemHostname, Inventoried: a.LastInventoryUtc is not null, SiteTags: Customers.TagInheritance.Join(a.SiteTags, a.FromCustomer))).ToList();
+            a.CustomerNumber, a.CustomerTags, ComputerName: a.SystemHostname, Inventoried: a.LastInventoryUtc is not null, SiteTags: Customers.TagInheritance.Join(a.SiteTags, a.FromCustomer), Virtualization: a.Virtualization, Armed: !a.Setup)).ToList();
     }
 
     /// <summary>Netzwerkgeräte als <see cref="DeviceFacts"/> (ab 0.66.0). Nur für die Vorschau der Regeln: Was einen Agent braucht, bekommt sie nie zu sehen.</summary>
@@ -426,7 +421,7 @@ public static class AssignmentLoader
         {
             var router = NetworkDeviceData.Parse(d.DataJson)?.Tr064;
             return new DeviceFacts(d.Id, d.Name, [NetworkDeviceKinds.Class], "", router?.Manufacturer, router?.Model, null, Customers.TagInheritance.Join(d.Tags, d.Site?.InheritedTags, d.Customer?.InheritedTags), d.CustomerId, d.Customer?.Name, d.SiteId, d.Site?.Name,
-                [], [], null, d.Kind == "notebook", null, own?.Of(d.Id, d.CustomerId, d.SiteId, "network"), d.Customer?.Number, d.Customer?.Tags, NetworkDeviceKinds.Find(d.Kind).Key, SiteTags: Customers.TagInheritance.Join(d.Site?.Tags, d.Customer?.InheritedTags));
+                [], [], null, d.Kind == "notebook", null, own?.Of(d.Id, d.CustomerId, d.SiteId, "network"), d.Customer?.Number, d.Customer?.Tags, NetworkDeviceKinds.Find(d.Kind).Key, SiteTags: Customers.TagInheritance.Join(d.Site?.Tags, d.Customer?.InheritedTags), Armed: d is { Customer.InSetup: false, Site: null or { InSetup: false } });
         }).ToList();
     }
 

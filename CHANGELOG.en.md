@@ -3,6 +3,52 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.80.0] - 2026-12-25
+
+Agent version: 0.84.0, Bastion Connect: 1.17.1 (unchanged). Bastion extends the database on the first start. Everything that happens on the device needs agent 0.84.0. This applies to the queue, “Reinstall”, whole folders, further networks, live queries of individual cards, matching every minute and container detection.
+
+**Before you update:**
+- **Windows devices now download PowerShell 7 and ffmpeg from the internet**, from `github.com` and `release-assets.githubusercontent.com`. If these addresses are blocked at a site, the web service delivers them as before.
+- **New versions of both are distributed automatically by default.** You can turn this off under Settings → “Agent version” → “Additional programs”.
+- **The assignment field “Virtual machine” is now called “Virtual (VM or container)”** and includes containers. If it is set to “No” in an assignment, that assignment no longer matches containers.
+- **Two new permissions: “Add further networks” and “Change commissioning”.** After the update only full access has them.
+
+### Added
+- **Queue for installations**: You can keep starting programs while one is already being installed, updated or uninstalled on the device. This applies everywhere, from “Updates” and “Software” on the device to “Pending software updates” and “Installation errors”. The tasks run one after the other on the device, even if you close the page or the agent restarts. An error does not stop the others, and nothing is queued twice.
+  - The header of the device page shows how many installations are running and waiting. A click shows order, progress and output. Anything still waiting can be removed.
+- **Check for other installations**: Before each start, the agent checks whether something else is being installed on the device, such as Windows Installer, Winget, Homebrew, apt or a setup. The task then waits, states the reason and starts by itself afterwards.
+- **PowerShell 7 and ffmpeg directly from the publisher**: Devices download both from the internet first, which takes load off the web service. The agent always verifies checksum and signature. If it does not work, the web service steps in.
+- **Updates for PowerShell 7 and ffmpeg** without a new image and without a new agent, under Settings → “Agent version” → “Additional programs”: check, distribute automatically or after release, test devices, order by assignment and withdraw, just like agents and sensors. A list shows which version each device has and where it came from. The update waits until a running remote session has ended.
+- **“Status” column for the vulnerability sources** (Settings → “Data & retention”): It continuously shows which source is waiting, downloading, being imported or done, with percentage and step. This also applies to downloads in the background.
+- **Detecting containers and virtual machines**: The agent recognizes by itself whether it runs in a container (LXC, Docker, Podman and others). Such devices now show “Container (LXC)” instead of “Physical device”, and VMs show the platform, such as “Virtual machine (QEMU/KVM)”. “Proxmox VE” is added once Bastion knows the matching host; the header then says “Container on …” or “VM on …”.
+  - New are the assignment field “Container” and the filter “Container” in the infrastructure view.
+- **Ctrl+A in all shells** selects the entire output, also available as “Select all” in the gear menu. In Linux and macOS shells it is Ctrl+Shift+A, because Ctrl+A jumps to the start of the line there.
+- **Reinstall**: Programs can be reinstalled, for example when an update fails. This works under “Software” and “Updates” on the device, in “Pending software updates”, “Installation errors” and the vulnerabilities.
+  - “Uninstall first” removes the old program and installs it from scratch. Where possible, the agent downloads the new package beforehand. If that fails, the old program stays unchanged.
+  - “Install over it” keeps the program and only renews its files.
+- **Cancel transfers** in the file browser, one by one or all at once, for uploads and downloads. The file on the device is only replaced once the new one has arrived completely.
+- **Upload whole folders**, with the button or by dragging. If files already exist, Bastion asks once: skip or overwrite. Empty subfolders are only included when dragging, because the browser does not name them when you select a folder.
+- **Sorting in all tables and in the file browser**: One click on the column name sorts ascending, another one descending, the third restores the normal order. The same choice is at the top of the column’s filter menu and matches the content, for example “Largest first” or “Newest first”. The order is part of the address and is kept when you reload or go back.
+- **Snapshots as a tree** for Proxmox and Hyper-V, with “Now” at the point the machine is currently on. The list of VMs and containers shows the number, a click opens the tree.
+- **Further networks** for “VPN to the agent network”: If a device can reach other networks as well, add them in the “VPN” menu under “Further networks”, several at once if you like. This works for customers, sites and devices. Lower levels use what is entered above and can switch off individual networks.
+  - When connecting, you choose which networks the VPN includes. “Test” checks whether the device reaches a network and states the reason if it does not.
+  - The networks also apply to SSH and RDP to other devices and can be selected in the network scan.
+- **Button for live queries on the cards** Storage, General information, Network and Hardware and on every section of the “Hardware” tab. It only fetches this part from the device again and saves it.
+- **“Show vulnerabilities” per customer and site**: Switched off, the vulnerabilities there are neither shown nor counted anywhere in Bastion. Scanning continues, once switched on the current state is there right away. A site follows the customer or has its own setting.
+- **“Commissioning” section** for customers and sites: While “In setup”, no checks run there and there are no alarms, not even for new devices. “Arm” starts all checks, those switched off by hand stay off. New customers can be created “In setup” right away.
+  - Assignments have the new field “Customer armed” for this.
+
+### Changed
+- **Containers no longer count as hardware of their own.** They no longer show their host’s hardware as their own and are left out of the total memory and the device age.
+- **EUVD**: Bastion leaves more time between requests. If the source refuses, it waits 2, 5 and 15 minutes and continues at the same point. With every request it now also sends which format it accepts, because some firewalls reject requests without it with “error 403”.
+- **Errors of a source** now show the time, the address and the beginning of the response, so you can see who refuses.
+- **Which VM runs on which host**: Bastion now knows this within about a minute. Previously it only came with the next inventory. The agent only reports what has changed.
+- **Homebrew in one tab**: “Install software” on the Mac now has a single tab instead of “Homebrew” and “Homebrew apps”. The search shows both, apps first. A label says whether it is an app or a program for the terminal, and you can filter by it.
+- **Small drives** below 1 GB show their size in MB instead of “0.1 GB”.
+
+### Fixed
+- Windows Update reported an installation running at the same time as an unknown error (0x80240016). Bastion now explains it.
+
 ## [0.79.0] - 2026-12-25
 
 Agent version: 0.83.0, Bastion Connect: 1.17.1 (both unchanged). Bastion extends the database on the first start.

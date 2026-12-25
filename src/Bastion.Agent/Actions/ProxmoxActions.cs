@@ -45,7 +45,7 @@ public static partial class ProxmoxActions
         if (!File.Exists(Pvesh)) return new AgentActionResult(false, "Dieses Gerät ist kein Proxmox-VE-Host.");
         var (code, output, error) = await RunAsync("get", "/cluster/resources", "--type", "vm", "--output-format", "json");
         if (code != 0) return new AgentActionResult(false, error.Length > 0 ? error : "pvesh meldet einen Fehler.");
-        var list = ParseResources(output);
+        var list = ParseResources(output).Select(g => g with { Snapshots = ProxmoxFiles.Config(g.Node, g.Id)?.Snapshots }).ToList();
         var json = JsonSerializer.Serialize(list, JsonSerializerOptions.Web);
         return json.Length > AgentActions.MaxOutputChars
             ? new AgentActionResult(false, $"Zu viele Gäste ({list.Count}) für eine Antwort.")
@@ -80,11 +80,15 @@ public static partial class ProxmoxActions
     }
 
     internal static List<PveSnapshotDto> ParseSnapshots(string json)
-        => (JsonSerializer.Deserialize<List<Snap>>(json, JsonSerializerOptions.Web) ?? [])
-            .Where(s => s.Name is not null and not "current")
+    {
+        var all = JsonSerializer.Deserialize<List<Snap>>(json, JsonSerializerOptions.Web) ?? [];
+        // „current“ ist kein Snapshot, sondern der laufende Stand. Sein Vorgänger sagt, wo man gerade ist.
+        var here = all.FirstOrDefault(s => s.Name == "current")?.Parent;
+        return all.Where(s => s.Name is not null and not "current")
             .Select(s => new PveSnapshotDto(s.Name!, string.IsNullOrWhiteSpace(s.Description) ? null : s.Description.Trim(),
-                s.Snaptime is > 0 ? DateTimeOffset.FromUnixTimeSeconds(s.Snaptime.Value) : null, s.Parent, s.Vmstate == 1))
+                s.Snaptime is > 0 ? DateTimeOffset.FromUnixTimeSeconds(s.Snaptime.Value) : null, s.Parent, s.Vmstate == 1, s.Name == here))
             .OrderByDescending(s => s.Time).ToList();
+    }
 
     /// <summary>Prüft die Werte und baut die pvesh-Argumente. Gibt eine Fehlermeldung zurück oder null.</summary>
     internal static string? Build(IReadOnlyDictionary<string, string> args, DateTimeOffset now, out string[] pvesh, out string done)

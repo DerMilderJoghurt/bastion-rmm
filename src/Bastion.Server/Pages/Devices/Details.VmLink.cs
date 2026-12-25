@@ -18,7 +18,7 @@ public sealed partial class DetailsModel
     public string VmChoice { get; private set; } = "auto";
     /// <summary>Von Hand gewählte VM, die kein Host mehr meldet.</summary>
     public string? VmLost { get; private set; }
-    public bool ShowsVm => VmGuest is not null || VmChoices.Count > 0 && CanEdit && (VmLost is not null || VmChoice == "none" || Bastion.Server.Assignments.AssignmentEvaluator.LooksVirtual(Device.Manufacturer, Device.Model));
+    public bool ShowsVm => VmGuest is not null || VmChoices.Count > 0 && CanEdit && (VmLost is not null || VmChoice == "none" || MachineKind.Of(Device).IsVirtual);
 
     public static string VmHref(HostGuest g) => $"/devices/{g.HostId}?tab={g.Kind}&guest={Uri.EscapeDataString(g.Id)}";
     public static string VmValue(HostGuest g) => $"{g.HostId}|{g.Kind}|{g.Id}";

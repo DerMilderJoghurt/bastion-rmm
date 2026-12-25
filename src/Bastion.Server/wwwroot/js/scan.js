@@ -99,8 +99,16 @@
     // Ohne eigene Bereiche wird immer das Netz des Geräts durchsucht.
     const form = $('[data-scan-form]'), ranges = $('[data-scan-ranges]'), local = $('[data-scan-local]');
     const showLocal = () => { local.closest('label').hidden = !ranges.value.trim(); };
-    ranges.addEventListener('input', showLocal);
-    showLocal();
+    // Weitere Netze des Geräts mit einem Klick dazunehmen oder wieder weglassen.
+    const nets = [...root.querySelectorAll('[data-scan-net]')], list = () => ranges.value.split(/[,;]/).map(x => x.trim()).filter(Boolean);
+    const showNets = () => nets.forEach(b => { const on = list().includes(b.dataset.scanNet); b.classList.toggle('active', on); b.setAttribute('aria-pressed', on); });
+    nets.forEach(b => b.addEventListener('click', () => {
+        const net = b.dataset.scanNet, now = list();
+        ranges.value = (now.includes(net) ? now.filter(x => x !== net) : [...now, net]).join(', ');
+        ranges.dispatchEvent(new Event('input', { bubbles: true }));
+    }));
+    ranges.addEventListener('input', () => { showLocal(); showNets(); });
+    showLocal(); showNets();
 
     form.addEventListener('submit', async e => {
         e.preventDefault();

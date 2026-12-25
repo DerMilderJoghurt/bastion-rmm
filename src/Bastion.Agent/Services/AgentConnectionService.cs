@@ -44,6 +44,7 @@ public sealed class AgentConnectionService(
     Bastion.Agent.Actions.AdminAccountKeeper adminAccount,
     Bastion.Agent.Actions.FieldScriptRunner fieldScripts,
     SessionWatch sessions,
+    GuestWatch guests,
     IHostApplicationLifetime lifetime,
     ILogger<AgentConnectionService> logger) : BackgroundService
 {
@@ -56,6 +57,7 @@ public sealed class AgentConnectionService(
     {
         logger.LogInformation("Bastion Agent {Version} startet ({Os}, Prozess {Pid}, Gerät läuft seit {Boot})", InventoryCollector.AgentVersion, Environment.OSVersion, Environment.ProcessId, PlatformInfoFactory.BootTime().ToLocalTime().ToString("dd.MM.yyyy HH:mm"));
         updater.AfterStart();
+        updates.Restore();
         uninstaller.ForgetLocal();
 
         var attempt = 0;
@@ -87,6 +89,7 @@ public sealed class AgentConnectionService(
             }
 
             adminAccount.Disconnected();
+            guests.Disconnected();
             checks.Disconnected();
             var delay = RetryDelays[Math.Min(attempt++, RetryDelays.Length - 1)];
             // Etwas Zufall, damit nach einem Server-Neustart nicht alle Agents gleichzeitig kommen.
@@ -96,6 +99,13 @@ public sealed class AgentConnectionService(
         }
         logger.LogInformation("Bastion Agent {Version} endet nach {Hours:0.0} Stunden", InventoryCollector.AgentVersion, _uptime.Elapsed.TotalHours);
         if (uninstaller.IsLocalUninstall) await uninstaller.FinishLocalAsync();
+    }
+
+    /// <summary>Hält den Server über die Warteschlange der Installationen auf dem Laufenden, solange die Verbindung steht.</summary>
+    private async Task ReportInstallsAsync(HubConnection connection, CancellationToken ct)
+    {
+        try { await updates.WatchInstallsAsync(list => connection.InvokeAsync(nameof(IAgentHubServer.ReportInstallQueue), list, ct), ct); }
+        catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException or IOException or Microsoft.AspNetCore.SignalR.HubException) { }
     }
 
     private async Task<AgentState> EnsureRegisteredAsync(CancellationToken ct)
@@ -176,7 +186,7 @@ public sealed class AgentConnectionService(
         connection.On<UpdateOfferDto>(nameof(IAgentHubClient.OfferUpdate), offer => { Received($"Agent {offer.Version} angeboten"); updater.Offer(offer); });
         connection.On<IReadOnlyList<ToolOfferDto>>(nameof(IAgentHubClient.OfferTools), offers => { Received($"Zusatzprogramme angeboten: {string.Join(", ", offers.Select(o => $"{o.Name} {o.Version}"))}"); tools.Offer(offers); });
         connection.On<RemoteChannelRequest>(nameof(IAgentHubClient.StartChannel), request => channels.Start(request, ct));
-        connection.On<AgentActionRequest, AgentActionResult>(nameof(IAgentHubClient.RunAction), request => request.Kind == AgentActions.Rejoin ? Task.FromResult(Rejoin(request, closed)) : request.Kind == AgentActions.AgentRestart ? Task.FromResult(RestartService(request)) : actions.RunAsync(request));
+        connection.On<AgentActionRequest, AgentActionResult>(nameof(IAgentHubClient.RunAction), request => request.Kind == AgentActions.InventorySection ? SectionAsync(connection, request, ct) : request.Kind == AgentActions.Rejoin ? Task.FromResult(Rejoin(request, closed)) : request.Kind == AgentActions.AgentRestart ? Task.FromResult(RestartService(request)) : actions.RunAsync(request));
         connection.On<AgentInterfaceDto>(nameof(IAgentHubClient.ConfigureInterface), config => { Received("Einstellungen für das Agent-Fenster"); ui.Configure(config); });
         connection.On<ChatConfigDto>(nameof(IAgentHubClient.ConfigureChat), config => { Received("Einstellungen für den Chat"); chat.Configure(config); });
         connection.On<ChatRoomDto>(nameof(IAgentHubClient.ChatChanged), room => { Received("Neuer Stand im Chat"); chat.Changed(room); });
@@ -230,12 +240,14 @@ public sealed class AgentConnectionService(
         adminAccount.Connected(access => connection.InvokeAsync(nameof(IAgentHubServer.ReportAdminAccess), access, ct));
         checks.Connected((results, token) => connection.InvokeAsync(nameof(IAgentHubServer.ReportChecks), results, token), result => connection.SendAsync(nameof(IAgentHubServer.ReportLive), result, ct),
             states => connection.SendAsync(nameof(IAgentHubServer.ReportSensors), states, ct));
+        await tools.ConnectedAsync(states => connection.SendAsync(nameof(IAgentHubServer.ReportTools), states, ct));
         ui.ReportInventory = () => ReportInventoryAsync(connection, InventoryReasons.Request, ct);
         log.Resolve(nameof(AgentConnectionService)); // steht die Verbindung, sind frühere Verbindungsfehler erledigt
         var revision = updates.Revision;
         updater.Server = connection;
         // Ohne auf Antwort zu warten: Ein Server vor 0.70.4 kennt die Meldung nicht und übergeht sie.
         await sessions.ConnectedAsync(now => connection.SendAsync(nameof(IAgentHubServer.ReportSessions), now, ct));
+        guests.Connected(found => connection.InvokeAsync(nameof(IAgentHubServer.ReportGuests), found, ct));
         var fullAt = await ReportConnectedAsync(connection, ct);
         await updater.ConnectedAsync(ct); // ab hier gilt eine frisch installierte Version als übernommen
 
@@ -243,6 +255,7 @@ public sealed class AgentConnectionService(
         using var uploading = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _ = upload.RunAsync(uploading.Token);
         _ = InstallReports.SendAsync(report => connection.InvokeAsync(nameof(IAgentHubServer.ReportInstall), report, uploading.Token), logger, uploading.Token);
+        _ = ReportInstallsAsync(connection, uploading.Token);
         try
         {
             var lastInventory = DateTime.UtcNow;
@@ -358,6 +371,22 @@ public sealed class AgentConnectionService(
         }
         catch (Microsoft.AspNetCore.SignalR.HubException ex) { logger.LogWarning("Server hat das Inventar nicht angenommen: {Message}", ex.Message); }
         finally { MemoryRelief.Soon(); }
+    }
+
+    /// <summary>Einen Teil des Inventars sofort neu melden (ab 0.84.0). Beantwortet ist der Auftrag, wenn der Server ihn gespeichert hat.</summary>
+    private async Task<AgentActionResult> SectionAsync(HubConnection connection, AgentActionRequest request, CancellationToken ct)
+    {
+        try
+        {
+            var name = request.Args.GetValueOrDefault("section") ?? "";
+            if (await Task.Run(() => inventory.Section(name), ct) is not { } data) return new(false, "Diesen Teil kennt der Agent nicht.");
+            // Hat genau das Gefragte nicht geantwortet, gibt es keinen neuen Stand.
+            if (name switch { LiveSections.General => data.Details is null, LiveSections.Drives => data.Drives is null || data.Incomplete!.Contains(InventorySections.Drives), LiveSections.Network => data.Network is null, LiveSections.Hardware => data.Hardware?.Firmware is null,
+                    LiveSections.Memory => data.Hardware?.Memory is null, _ => data.Hardware?.Monitors is null }) return new(false, "Das Gerät hat darauf nicht geantwortet.");
+            await connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), data, ct);
+            return new(true, "Neu abgefragt.");
+        }
+        catch (Exception ex) when (ex is Microsoft.AspNetCore.SignalR.HubException or InvalidOperationException or IOException) { return new(false, $"Der Stand ließ sich nicht melden: {ex.Message}"); }
     }
 
     private async Task SendAsync(HubConnection connection, InventoryDto data, string why, CancellationToken ct)

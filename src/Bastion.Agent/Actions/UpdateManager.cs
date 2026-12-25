@@ -19,8 +19,15 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
     private string? _source;
     private List<UpdateDto> _available = [];
     private List<UpdateDto> _history = [];
-    private string? _job, _jobMessage, _lastError;
-    private int _progress;
+    private string? _lastError;
+
+    /// <summary>Was gerade läuft, mit dem Stand für den Balken. Suchen und Installieren dürfen zugleich laufen (ab 0.84.0).</summary>
+    private sealed class Work(string op, string message) { public readonly string Op = op; public string Message = message; public int Percent; }
+    private Work? _scan, _install;
+    /// <summary>Wozu ein Fortschritt gehört, sagt der Ablauf, aus dem er kommt.</summary>
+    private readonly AsyncLocal<Work?> _current = new();
+    /// <summary>Suche, die nach der Warteschlange oder der laufenden Suche fällig ist.</summary>
+    private string? _next;
     private List<AppVersionDto> _apps = [];
     private List<string> _managers = [];
     /// <summary>Weitere Quellen (ab 0.67.0): Docker, Firmware, macOS, Store, BIOS … Null, solange noch nicht gesucht wurde.</summary>
@@ -55,8 +62,12 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             {
                 if (_installs is null)
                 {
-                    _installs = new InstallJobs(logger) { Completed = Complete, Upgraded = (id, name, error) => Track(id, name, error) };
-                    _installs.Finished = async () => { if (!_installs.Busy) { await AppScanAsync(); Interlocked.Increment(ref _revision); } };
+                    _installs = new InstallJobs(logger, Path.Combine(AgentPaths.DefaultDataDirectory(), "install-queue.json"))
+                    {
+                        Completed = Complete, Upgraded = (id, name, error) => Track(id, name, error), Execute = ExecuteAsync,
+                        // Erst wenn alles abgearbeitet ist, lohnt sich der Blick auf den neuen Stand.
+                        Finished = () => { string op; lock (_gate) (op, _next) = (_next ?? "appscan", null); Scan(op, again: true); return Task.CompletedTask; },
+                    };
                 }
                 return _installs;
             }
@@ -78,14 +89,14 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         lock (_gate)
         {
             var now = DateTimeOffset.UtcNow;
-            if (_job is null)
+            if (_scan is null)
                 start = _scanned is null || now - _scanned > ScanInterval ? "scan"
                     : _appsScanned is null || now - _appsScanned > ScanInterval ? "appscan" : null;
             result = (_scanned is null ? null : OperatingSystem.IsWindows() ? PendingUpdates.Windows(_available).Count : _available.Count,
                 // Unter Linux und macOS sind die Paket-Updates schon die System-Updates.
                 _appsScanned is null || !OperatingSystem.IsWindows() ? null : _apps.Count(a => !string.IsNullOrEmpty(a.Available) && a.Available != a.Version));
         }
-        if (start is not null) Start(start, []);
+        if (start is not null) Scan(start);
         return result;
     }
 
@@ -125,8 +136,8 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         // Beim ersten Öffnen gleich suchen; der Dialog „Software installieren“ braucht nur die Anwendungen.
         var appsOnly = args?.GetValueOrDefault("apps") == "1";
         bool first;
-        lock (_gate) first = (appsOnly ? _appsScanned is null && _scanned is null : _scanned is null) && _job is null && _lastError is null;
-        if (first && Supported) Start(appsOnly ? "appscan" : "scan", []);
+        lock (_gate) first = (appsOnly ? _appsScanned is null && _scanned is null : _scanned is null) && _scan is null && _lastError is null;
+        if (first && Supported) Scan(appsOnly ? "appscan" : "scan");
         return Current(withInstalls: true);
     }
 
@@ -149,18 +160,20 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
     {
         var office = OfficeUpdate.Read();
         lock (_gate)
-            return new UpdateStateDto(_scanned, _source, _available, [.. _history.Concat(_successes.List()).OrderByDescending(h => h.Date)], _job, _progress, _jobMessage, _lastError,
+            return new UpdateStateDto(_scanned, _source, _available, [.. _history.Concat(_successes.List()).OrderByDescending(h => h.Date)], (_install ?? _scan)?.Op, (_install ?? _scan)?.Percent ?? 0, (_install ?? _scan)?.Message, _lastError,
                 DeviceHealth.RebootReasons().Count > 0, Supported, _apps, _managers, AppManagers.Installable(), withInstalls ? Installs.Snapshot() : null, withInstalls ? _output.ToString() : null,
-                AllExtras(), _extraNotes.Count + _matchNotes.Count > 0 ? [.. _extraNotes, .. _matchNotes] : null, office, _compared, _failures.List(), _matches, _runs.List(), Flatpak.State);
+                AllExtras(), _extraNotes.Count + _matchNotes.Count > 0 ? [.. _extraNotes, .. _matchNotes] : null, office, _compared, _failures.List(), _matches, _runs.List(), Flatpak.State, Queue: true);
     }
 
     public AgentActionResult Action(IReadOnlyDictionary<string, string> args)
     {
         if (!Supported) return new AgentActionResult(false, "Auf diesem Gerät gibt es keine bekannte Paketverwaltung (apt, dnf, zypper, pacman).");
         var op = args.TryGetValue("op", out var o) ? o : "";
-        if (op is not ("scan" or "install" or "appscan" or "appinstall" or "appupgrade" or "appuninstall" or "sourceinstall" or "wingetinstall" or "brewinstall" or "flathubinstall" or "appdismiss" or "extra")) return new AgentActionResult(false, "Unbekannte Aktion.");
+        if (op is not ("scan" or "install" or "appscan" or "appinstall" or "appupgrade" or "appreinstall" or "appuninstall" or "sourceinstall" or "wingetinstall" or "brewinstall" or "flathubinstall" or "appdismiss" or "appcancel" or "extra")) return new AgentActionResult(false, "Unbekannte Aktion.");
         if (op == "appdismiss")
             return Installs.Dismiss(args.GetValueOrDefault("id") ?? "") ? new AgentActionResult(true, "Eintrag entfernt.") : new AgentActionResult(false, "Der Eintrag läuft noch oder ist schon weg.");
+        if (op == "appcancel")
+            return Installs.Remove(args.GetValueOrDefault("id") ?? "") ? new AgentActionResult(true, "Aus der Warteschlange entfernt.") : new AgentActionResult(false, "Der Eintrag läuft schon oder ist nicht mehr da.");
         if (op.StartsWith("app", StringComparison.Ordinal) || op is "sourceinstall" or "wingetinstall" or "brewinstall" or "flathubinstall")
         {
             if (op == "wingetinstall" && !OperatingSystem.IsWindows()) return new AgentActionResult(false, "winget gibt es nur unter Windows.");
@@ -168,13 +181,13 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
                 return new AgentActionResult(false, OperatingSystem.IsMacOS() ? "Homebrew ist schon installiert." : "Homebrew gibt es hier nur auf dem Mac.");
             if (op == "flathubinstall" && !UnixPackages.Installable().Contains(Flatpak.Flathub)) return new AgentActionResult(false, Flatpak.Installed ? "Flathub ist schon eingerichtet." : "Flatpak ist auf diesem Gerät nicht installiert.");
             var id = args.TryGetValue("id", out var x) ? x : "";
-            if (op is "appinstall" or "appupgrade" or "appuninstall" && !AppManagers.ValidId(id)) return new AgentActionResult(false, "Ungültige Paket-Kennung.");
+            if (op is "appinstall" or "appupgrade" or "appreinstall" or "appuninstall" && !AppManagers.ValidId(id)) return new AgentActionResult(false, "Ungültige Paket-Kennung.");
             var source = op == "sourceinstall" ? PackageSources.Find(id) : null;
             if (op == "sourceinstall" && source is not { IsInstalled: false })
                 return new AgentActionResult(false, source is null ? "Für diese Paketverwaltung gilt auf dem Gerät keine Paketquelle." : $"{source.Manifest.Name} ist schon installiert.");
             if (op == "wingetinstall" && !AppManagers.Installable().Contains("winget"))
                 return new AgentActionResult(false, AppManagers.WingetPath() is not null ? "winget ist schon installiert." : "winget braucht Windows 10 1809, Windows Server 2019 oder neuer.");
-            if (op is "appinstall" or "appupgrade" or "appuninstall")
+            if (op is "appinstall" or "appupgrade" or "appreinstall" or "appuninstall")
             {
                 // Mit Ausgabe in der Liste „Laufende und abgeschlossene Installationen“; mehrere Aufträge laufen nacheinander.
                 var version = args.GetValueOrDefault("version");
@@ -186,40 +199,65 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
                 if (name.Length > 120 || name.Any(char.IsControl)) name = "";
                 var extra = args.GetValueOrDefault("extra");
                 if (AppManagers.SplitArguments(extra) is null) return new AgentActionResult(false, "Die weiteren Parameter enthalten unerlaubte Zeichen (& | < > ^ % !) oder ein offenes Anführungszeichen.");
-                var jobId = Installs.Enqueue(op, id, name, version, asUser, extra);
-                return new AgentActionResult(true, op switch { "appinstall" => "Installation gestartet.", "appupgrade" => "Aktualisierung gestartet.", _ => "Deinstallation gestartet." }, AgentActions.JobPrefix + jobId);
+                var mode = op == Reinstall.Op ? args.GetValueOrDefault("mode") ?? Reinstall.Over : null;
+                if (mode is not null && !Reinstall.Allows(id, mode)) return new AgentActionResult(false, "So lässt sich dieses Programm nicht neu installieren.");
+                return Queued(Installs.Enqueue(op, id, name, op == Reinstall.Op ? null : version, asUser, op == Reinstall.Op ? null : extra, mode));
             }
-            lock (_gate) if (_job is not null) return new AgentActionResult(false, "Es läuft gerade ein anderer Auftrag. Bitte kurz warten.");
-            var job = Guid.NewGuid().ToString("N")[..12];
-            Start(op, op is "appscan" or "wingetinstall" or "brewinstall" or "flathubinstall" ? [] : [id], job);
-            return new AgentActionResult(true, op switch
-            {
-                "appscan" => "Anwendungen werden geprüft.", "appinstall" => "Installation gestartet.", "appupgrade" => "Aktualisierung gestartet.",
-                "appuninstall" => "Deinstallation gestartet.", "wingetinstall" => "winget wird installiert.", "brewinstall" => "Homebrew wird installiert.", "flathubinstall" => "Flathub wird eingerichtet.", _ => $"{source?.Manifest.Name} wird installiert.",
-            }, AgentActions.JobPrefix + job);
+            if (op != "appscan") return Queued(Installs.Enqueue(op, op switch { "wingetinstall" => "winget", "brewinstall" => "Homebrew", "flathubinstall" => "Flathub", _ => source!.Manifest.Name }, args));
+            lock (_gate) if (_scan is not null) return new AgentActionResult(false, "Es wird gerade nach Updates gesucht.");
+            var job = InstallJobs.NewId();
+            Scan(op, job);
+            return new AgentActionResult(true, "Anwendungen werden geprüft.", AgentActions.JobPrefix + job);
         }
-        var quit = args.GetValueOrDefault("quit") switch { "ask" => QuitMode.Ask, "force" => QuitMode.Force, _ => QuitMode.Leave };
         if (op == "extra")
         {
             // Mehrere Einträge ab Agent 0.75.0 in „ids“, einzeln wie bisher in „id“.
             var extras = (args.GetValueOrDefault("ids") is { Length: > 0 } list ? list : args.GetValueOrDefault("id") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct().ToArray();
             if (ExtraRefusal(extras) is { } no) return new AgentActionResult(false, no);
-            if (extras.Any(e => PackageSources.Takeover(e) is not null) && Installs.Busy) return new AgentActionResult(false, "Es läuft gerade eine andere Installation. Bitte kurz warten.");
-            lock (_gate) if (_job is not null) return new AgentActionResult(false, "Es läuft gerade ein anderer Auftrag. Bitte kurz warten.");
-            var number = Guid.NewGuid().ToString("N")[..12];
-            Start(op, extras, number, quit);
-            return new AgentActionResult(true, "Gestartet. Das kann eine Weile dauern.", AgentActions.JobPrefix + number);
+            return Queued(Batch(op, extras, args));
         }
         var ids = (args.TryGetValue("ids", out var i) ? i : "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (ids.Any(id => !SafeId().IsMatch(id))) return new AgentActionResult(false, "Ungültige Update-Kennung.");
         lock (_gate)
         {
-            if (Refusal(op, _job, ids.Length, _available.Count) is { } refusal) return new AgentActionResult(false, refusal);
+            if (Refusal(op, op == "scan" ? _scan?.Op : null, ids.Length, _available.Count) is { } refusal) return new AgentActionResult(false, refusal);
         }
-        var jobNo = Guid.NewGuid().ToString("N")[..12];
-        Start(op, ids, jobNo, quit);
-        return new AgentActionResult(true, op == "scan" ? "Suche nach Updates gestartet." : "Installation gestartet. Das kann eine Weile dauern.", AgentActions.JobPrefix + jobNo);
+        if (op == "install") return Queued(Batch(op, ids, args));
+        var number = InstallJobs.NewId();
+        Scan(op, number);
+        return new AgentActionResult(true, "Suche nach Updates gestartet.", AgentActions.JobPrefix + number);
     }
+
+    private static AgentActionResult Queued((string Id, string Text) entry) => entry.Id.Length == 0 ? new(false, entry.Text) : new(true, entry.Text, AgentActions.JobPrefix + entry.Id);
+
+    /// <summary>Mehrere Updates in einem Eintrag. Was schon wartet oder läuft, kommt nicht ein zweites Mal dazu.</summary>
+    private (string Id, string Text) Batch(string op, string[] ids, IReadOnlyDictionary<string, string> args)
+    {
+        var open = Installs.Open(op, ids);
+        var left = open.Length > 0 ? open : ids;
+        string name;
+        lock (_gate)
+            name = left is [var only] ? op == "extra" ? ExtraName(only) : _available.FirstOrDefault(u => u.Id == only)?.Title ?? (only == AppManagers.OfficeId ? "Microsoft 365 / Office" : only)
+                : left.Length == 0 ? "Alle verfügbaren Updates" : op == "extra" ? $"{left.Length} Programme" : $"{left.Length} Updates";
+        var clean = new Dictionary<string, string> { ["op"] = op, ["ids"] = string.Join(',', left), ["quit"] = args.GetValueOrDefault("quit") ?? "" };
+        return Installs.Enqueue(op, name, clean);
+    }
+
+    /// <summary>Deinstallation aus dem Reiter „Software“. Was dagegen spricht, steht sofort in der Antwort.</summary>
+    public async Task<AgentActionResult> UninstallAsync(IReadOnlyDictionary<string, string> args)
+    {
+        var (refusal, name) = await SoftwareActions.CheckUninstallAsync(args);
+        return refusal ?? Queued(Installs.Enqueue("uninstall", name, args.Where(a => a.Key is "id" or "with").ToDictionary()));
+    }
+
+    /// <summary>Nach dem Start: Was noch wartete, geht weiter.</summary>
+    public void Restore() { if (Supported) Installs.Restore(); }
+
+    /// <summary>Schickt den Stand der Warteschlange, sobald er sich ändert.</summary>
+    internal Task WatchInstallsAsync(Func<IReadOnlyList<InstallJobDto>, Task> send, CancellationToken ct) => Installs.WatchAsync(send, ct);
+    /// <inheritdoc cref="InstallJobs.HoldAsync"/>
+    internal Task<bool> HoldInstallsAsync(TimeSpan limit, CancellationToken ct) => Installs.HoldAsync(limit, ct);
+    internal void ReleaseInstalls() => Installs.Release();
 
     private const int MaxExtras = 100;
 
@@ -246,63 +284,43 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
     // Windows: GUID (UpdateID) mit optionaler Revision; Linux: Paketname.
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9.+:_@-]{0,127}$")] private static partial Regex SafeId();
 
-    private void Start(string op, string[] ids, string? jobId = null, QuitMode quit = QuitMode.Leave)
+    /// <summary>Sucht im Hintergrund. op = scan (alles) oder appscan (nur Anwendungen).</summary>
+    /// <param name="again">Läuft schon eine Suche, folgt danach eine zweite, weil die laufende den neuen Stand nicht kennt.</param>
+    private void Scan(string op, string? jobId = null, bool again = false)
     {
+        var work = new Work(op, op == "scan" ? "Suche nach Updates …" : "Anwendungen werden geprüft …");
         lock (_gate)
         {
-            if (_job is not null)
+            if (_scan is not null)
             {
-                if (jobId is not null) Complete(jobId, false, "Es lief gerade ein anderer Auftrag.");
+                if (again) _next = op == "scan" ? op : _next ?? op;
+                if (jobId is not null) Complete(jobId, false, "Es wurde gerade schon gesucht.");
                 return;
             }
-            _job = op; _progress = 0; _lastError = null;
-            if (op is not ("scan" or "appscan")) { _output.Clear(); _runs.Clear(); }
-            _jobMessage = op switch
-            {
-                "scan" => "Suche nach Updates …", "install" => "Updates werden heruntergeladen …", "extra" => ids.Length == 1 ? $"{ExtraName(ids[0])} wird vorbereitet …" : $"{ids.Length} Programme werden vorbereitet …", "appscan" => "Anwendungen werden geprüft …",
-                "appinstall" => $"{ids[0]} wird installiert …", "appupgrade" => $"{ids[0]} wird aktualisiert …", "appuninstall" => $"{ids[0]} wird deinstalliert …",
-                "sourceinstall" => $"{PackageSources.Find(ids[0])?.Manifest.Name} wird installiert …", "brewinstall" => "Homebrew wird installiert …", "flathubinstall" => "Flathub wird eingerichtet …", _ => "winget wird installiert …",
-            };
+            _scan = work;
+            // Woran das Installieren gescheitert ist, soll die Suche danach nicht verdecken.
+            if (!again) _lastError = null;
         }
         _ = Task.Run(async () =>
         {
+            _current.Value = work;
             try
             {
-                string? failed = op switch
-                {
-                    "appinstall" => await AppManagers.InstallAsync(ids[0]),
-                    "appupgrade" => await AppManagers.UpgradeAsync(ids[0], _output),
-                    "appuninstall" => await AppManagers.UninstallAsync(ids[0]),
-                    "sourceinstall" => await SetupSourceAsync(ids[0]),
-                    "wingetinstall" => await AppManagers.InstallWingetAsync(),
-                    "brewinstall" => await UnixPackages.InstallBrewAsync(),
-                    "flathubinstall" => await Flatpak.AddFlathubAsync(),
-                    "extra" => await ExtrasAsync(ids, quit),
-                    "install" => await InstallAsync(ids, quit),
-                    _ => null,
-                };
-                if (op is "extra" or "install")
-                {
-                    // Eingespielt ist jetzt alles. Was noch kommt, ist nur die Suche nach dem neuen Stand.
-                    _output.Line("[programm] Neue Suche nach Updates");
-                    lock (_gate) { _job = "scan"; _progress = 0; _jobMessage = "Neue Suche nach Updates …"; }
-                }
-                // Nach dem Einschalten anderer Microsoft-Produkte kommen neue Windows-Updates dazu, sonst reicht die eigene Liste.
-                if (op is "install" or "scan" || op == "extra" && ids.Any(i => i.StartsWith("msproducts:", StringComparison.Ordinal)))
+                string? failed = null;
+                if (op == "scan")
                 {
                     // Scheitert die Hauptsuche, sollen die weiteren Quellen trotzdem erscheinen.
                     try { await ScanAsync(); }
-                    catch (Exception ex) when (op == "scan" || failed is not null)
+                    catch (Exception ex)
                     {
                         logger.LogWarning(ex, "Suche nach Updates fehlgeschlagen");
-                        failed ??= ex.Message;
+                        failed = ex.Message;
                     }
                     await CheckSourcesAsync();
                 }
-                else if (op != "extra" || ids.Any(i => i.StartsWith("adopt:", StringComparison.Ordinal) || i.StartsWith(PackageSources.TakeoverPrefix, StringComparison.Ordinal))) await AppScanAsync();
+                else await AppScanAsync();
                 // Auf dem Mac braucht der Reiter „Software“ den Vergleich der Apps, dort gehört er auch zur Suche nach Anwendungen.
-                if (op is "install" or "scan" or "extra" || op == "appscan" && OperatingSystem.IsMacOS()) await ExtraScanAsync();
-                if (op is "extra" or "install") _output.Line("Die Listen sind auf dem neuen Stand.");
+                if (op == "scan" || OperatingSystem.IsMacOS()) await ExtraScanAsync();
                 Interlocked.Increment(ref _revision);
                 if (failed is not null) lock (_gate) _lastError = failed;
                 else log?.Resolve(nameof(UpdateManager), op);
@@ -311,15 +329,88 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "Updates: {Op} fehlgeschlagen", op);
-                if (op is "install" or "extra") _output.Line($"[fehler] {ex.Message}");
                 lock (_gate) _lastError = ex.Message;
                 if (jobId is not null) Complete(jobId, false, ex.Message);
             }
-            finally { lock (_gate) { _job = null; _jobMessage = null; _progress = 0; } }
+            finally
+            {
+                string? next;
+                lock (_gate)
+                {
+                    _scan = null;
+                    // Solange noch etwas in der Schlange steht, sucht sie am Ende selbst.
+                    next = _next is not null && _installs is not { Busy: true } ? _next : null;
+                    if (next is not null) _next = null;
+                }
+                if (next is not null) Scan(next);
+            }
         });
     }
 
-    private void Progress(int percent, string message) { lock (_gate) { _progress = percent; _jobMessage = message; } }
+    /// <summary>Erledigt einen Eintrag der Warteschlange, der kein einzelnes Paket ist. Gibt den Fehler zurück oder null.</summary>
+    private async Task<string?> ExecuteAsync(InstallJob job)
+    {
+        if (job.Op == "uninstall")
+        {
+            lock (_gate) _next ??= "appscan";
+            return await Installs.UninstallAsync(job);
+        }
+        var ids = job.Items ?? [];
+        var quit = job.Args.GetValueOrDefault("quit") switch { "ask" => QuitMode.Ask, "force" => QuitMode.Force, _ => QuitMode.Leave };
+        var work = new Work(job.Op, job.Op switch
+        {
+            "install" => "Updates werden heruntergeladen …", "extra" => ids.Length == 1 ? $"{job.Name} wird vorbereitet …" : $"{ids.Length} Programme werden vorbereitet …",
+            "flathubinstall" => "Flathub wird eingerichtet …", _ => $"{job.Name} wird installiert …",
+        });
+        lock (_gate)
+        {
+            _install = work;
+            _lastError = null;
+            // Nach dem Einschalten anderer Microsoft-Produkte kommen neue Windows-Updates dazu, und nach jedem Update stimmen die weiteren Quellen nicht mehr.
+            _next = job.Op is "install" or "extra" ? "scan" : _next ?? "appscan";
+        }
+        _output.Clear();
+        _runs.Clear();
+        _current.Value = work;
+        _job = job;
+        try
+        {
+            string? failed;
+            try
+            {
+                failed = job.Op switch
+                {
+                    "sourceinstall" => await SetupSourceAsync(ids[0]),
+                    "wingetinstall" => await AppManagers.InstallWingetAsync(),
+                    "brewinstall" => await UnixPackages.InstallBrewAsync(),
+                    "flathubinstall" => await Flatpak.AddFlathubAsync(),
+                    "extra" => await ExtrasAsync(ids, quit),
+                    "install" => await InstallAsync(ids, quit),
+                    _ => "Diesen Auftrag kennt der Agent nicht.",
+                };
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Updates: {Op} fehlgeschlagen", job.Op);
+                failed = ex.Message;
+                _output.Line($"[fehler] {failed}");
+            }
+            lock (_gate) if (failed is not null) _lastError = failed;
+            if (failed is null) log?.Resolve(nameof(UpdateManager), job.Op);
+            // Der nächste Eintrag beginnt mit leerer Ausgabe, das Ende bleibt deshalb am Eintrag stehen.
+            job.Output.Add(_output.ToString());
+            return failed;
+        }
+        finally { lock (_gate) _install = null; _job = null; }
+    }
+
+    /// <summary>Eintrag, den <see cref="ExecuteAsync"/> gerade abarbeitet.</summary>
+    private InstallJob? _job;
+
+    private void Progress(int percent, string message)
+    {
+        lock (_gate) if ((_current.Value ?? _install ?? _scan) is { } work) (work.Percent, work.Message) = (percent, message);
+    }
 
     // ---------- Windows ----------
     private const string WindowsScan = """
@@ -489,10 +580,10 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             _matches = PackageSources.Active.Count == 0 ? null : _matches?.Where(m => !Gone(m.Source)).ToList();
             _matchNotes = [];
             // Vor dem ersten Suchlauf ist nichts nachzuholen. Läuft gerade einer, folgt der nächste mit dem nächsten Inventar.
-            if (PackageSources.Active.Count > 0 && _scanned is not null) { scan = _job is null; if (!scan) _appsScanned = null; }
+            if (PackageSources.Active.Count > 0 && _scanned is not null) { scan = _scan is null; if (!scan) _appsScanned = null; }
         }
         Interlocked.Increment(ref _revision);
-        if (scan) Start("appscan", []);
+        if (scan) Scan("appscan");
     }
 
     /// <summary>Hält die Paketverwaltungen selbst aktuell und vergleicht die Programme, die sie nicht verwalten.</summary>
@@ -539,9 +630,13 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         if (outdated is null) return;
         var id = $"{source.Id}:{outdated.Id}";
         // Während einer Installation ist die Paketverwaltung womöglich in Benutzung. Ein Fehlschlag wird frühestens nach einem Tag wiederholt.
-        if (Installs.Busy || _failures.List().Any(f => f.Id.Equals(id, StringComparison.OrdinalIgnoreCase) && f.Date > DateTimeOffset.UtcNow.AddDays(-1))) return;
-        Progress(80, $"{source.Manifest.Name} wird aktualisiert …");
-        var error = await AppManagers.UpgradeAsync(id);
+        if (_failures.List().Any(f => f.Id.Equals(id, StringComparison.OrdinalIgnoreCase) && f.Date > DateTimeOffset.UtcNow.AddDays(-1))) return;
+        string? error = null;
+        if (!await Installs.TryAloneAsync(async () =>
+        {
+            Progress(80, $"{source.Manifest.Name} wird aktualisiert …");
+            error = await AppManagers.UpgradeAsync(id);
+        })) return;
         Track(id, source.Manifest.Name, error);
         if (error is not null) { logger.LogWarning("{Source} ließ sich nicht aktualisieren: {Message}", source.Manifest.Name, error); return; }
         source.SelfUpdated(outdated.Version);
@@ -606,7 +701,11 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
                 own.Clear();
                 _installer = default;
                 string? error;
-                try { error = await run(id, name); }
+                try
+                {
+                    error = _job is not { } job ? await run(id, name) : await Installs.RepeatAsync(job, () => { own.Clear(); _installer = default; return run(id, name); },
+                        e => e is not null && InstallJobs.IsBusy(SourceOf(id), _installer.Code, e, own.ToString()), _output.Line);
+                }
                 catch (Exception ex)
                 {
                     logger.LogWarning(ex, "Update {Id} fehlgeschlagen", id);
@@ -627,6 +726,8 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         => RunAllAsync([.. ids.Select(id => (id, known.FirstOrDefault(u => u.Id == id)?.Title ?? (id == AppManagers.OfficeId ? "Microsoft 365 / Office" : id)))], share, _ => "wird aktualisiert",
             // Office schließt und öffnet sich über sein eigenes Update-Programm.
             (id, name) => quit == QuitMode.Leave || id == AppManagers.OfficeId ? Upgrade(id) : QuitAsync(name, AppRestart.Find(id, name), quit, () => Upgrade(id)));
+
+    private string SourceOf(string id) => id.Contains(':') ? id.Split(':')[0] : id == AppManagers.OfficeId ? "office" : _source ?? "windows";
 
     private Task<string?> Upgrade(string id) => AppManagers.UpgradeAsync(id, _output, (code, log) => _installer = (code, log ?? _installer.Log));
 
@@ -664,11 +765,23 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             title = extra?.Name ?? title;
         }
         _failures.Record(id, title, source, version, error);
+        // Erledigtes verschwindet sofort aus den Listen. Gesucht wird erst, wenn die Warteschlange leer ist.
+        if (error is null) Drop(id);
         if (proof is not null) InstallReports.Add(InstallActions.Upgrade, id, title, source ?? "windows", error, proof.Code, proof.Output, proof.Log, version);
         // Pakete und Windows-Updates stehen schon im Verlauf des Systems.
         if (error is null && id.Contains(':') && id != FailedUpdates.AllPackages)
             _successes.Record(new UpdateDto(id, version is null ? title : $"{title} {version}", null, id.StartsWith("adopt:", StringComparison.Ordinal) ? "Übernahme in Homebrew"
                 : PackageSources.Takeover(id) is { } taken ? $"Übernahme in {taken.Source.Manifest.Name}" : SourceLabel(source ?? ""), null, null, "installed", DateTimeOffset.UtcNow, false, source));
+    }
+
+    private void Drop(string id)
+    {
+        lock (_gate)
+        {
+            _available = _available.Where(u => !u.Id.Equals(id, StringComparison.OrdinalIgnoreCase)).ToList();
+            _extras = _extras?.Where(x => x.Id != id).ToList();
+            _apps = _apps.Select(a => a.Available is { Length: > 0 } now && $"{a.Source}:{a.Id}".Equals(id, StringComparison.OrdinalIgnoreCase) ? a with { Version = now, Available = null } : a).ToList();
+        }
     }
 
     /// <summary>Snap und Flatpak stehen unter Linux neben den Paketen von apt oder dnf und gehen über eigene Befehle.</summary>
@@ -677,7 +790,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
     private static string SourceLabel(string source) => source switch
     {
         "snap" => "Snap", "flatpak" => "Flatpak", "mau" => "Microsoft AutoUpdate",
-        "winget" => "winget", "office" => "Microsoft 365 / Office", "macos" => "macOS", "store" => "Microsoft Store", "vendor" => "BIOS und Treiber", "msproducts" => "Windows Update", "brew" => "Homebrew", "cask" => "Homebrew (Apps)", _ => PackageSources.Find(source)?.Manifest.Name ?? source,
+        "winget" => "winget", "office" => "Microsoft 365 / Office", "macos" => "macOS", "store" => "Microsoft Store", "vendor" => "BIOS und Treiber", "msproducts" => "Windows Update", "brew" => "Homebrew (Terminal)", "cask" => "Homebrew (App)", _ => PackageSources.Find(source)?.Manifest.Name ?? source,
     };
 
     private async Task<string?> InstallAsync(string[] ids, QuitMode quit)
@@ -709,7 +822,8 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             var own = new OutputLog(ReportOutput);
             _output.Watch = own.Add;
             PowerShellRunner.Result r;
-            try { r = await PowerShellRunner.RunAsync(WindowsInstall, new Dictionary<string, string> { ["ids"] = string.Join(',', ids) }, TimeSpan.FromHours(3), WindowsLine); }
+            Task<PowerShellRunner.Result> Install() { own.Clear(); return PowerShellRunner.RunAsync(WindowsInstall, new Dictionary<string, string> { ["ids"] = string.Join(',', ids) }, TimeSpan.FromHours(3), WindowsLine); }
+            try { r = _job is { } job ? await Installs.RepeatAsync(job, Install, WindowsBusy, _output.Line) : await Install(); }
             finally { _output.Watch = null; }
             var problem = r.ExitCode == 0 ? null : r.Error.Length > 0 ? r.Error : "Die Installation ist fehlgeschlagen.";
             // Einzelne Fehlschläge stehen im Verlauf von Windows Update. Bricht der Auftrag selbst ab, weiß der davon nichts.
@@ -748,7 +862,8 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             _output.Watch = own.Add;
             try
             {
-                code = await InstallPackagesAsync(packages);
+                Task<int> Install() { own.Clear(); return InstallPackagesAsync(packages); }
+                code = _job is { } job ? await Installs.RepeatAsync(job, Install, c => c != 0 && InstallJobs.IsBusy(_source ?? "apt", c, null, own.ToString()), _output.Line) : await Install();
                 if (code != 0) error = $"Installation fehlgeschlagen (Code {code}): {own.ToString().Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim()}";
             }
             catch (Exception ex) when (ex is InvalidOperationException or TimeoutException) { error = ex.Message; }
@@ -793,6 +908,10 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             results[m.Groups[2].Value] = m.Groups[1].Success ? unchecked((int)Convert.ToUInt32(m.Groups[1].Value, 16)) : null;
         return results;
     }
+
+    /// <summary>Windows Update installiert gerade von selbst (WU_E_INSTALL_NOT_ALLOWED) und hat deshalb nichts eingespielt.</summary>
+    internal static bool WindowsBusy(PowerShellRunner.Result r)
+        => (r.Error + r.Output).Contains("80240016", StringComparison.OrdinalIgnoreCase) && !WindowsResults(r.Output).Values.Contains(null);
 
     /// <summary>Zeile aus <see cref="WindowsInstall"/>: „progress 50 Text“ setzt den Balken, „log Text“ steht nur in der Ausgabe.</summary>
     private void WindowsLine(string line)

@@ -18,7 +18,7 @@ namespace Bastion.Server.Queue;
 /// erteilt wurden, einen Neustart zuletzt. Vorher prüft es, ob das Recht dafür noch besteht und ob der Eintrag am Gerät noch der ist, den der
 /// Techniker gesehen hat. Der Eintrag im Activity Feed bekommt das Ergebnis nachgetragen.
 /// </summary>
-public sealed class ActionQueue(IServiceScopeFactory scopes, AgentConnectionTracker tracker, AgentActionService actions, LocalGroupService groups, Notices.NoticeService notices, QueueSettings settings,
+public sealed class ActionQueue(IServiceScopeFactory scopes, AgentConnectionTracker tracker, AgentActionService actions, Updates.InstallQueues installs, LocalGroupService groups, Notices.NoticeService notices, QueueSettings settings,
     IHubContext<AgentHub, IAgentHubClient> hub, IDataProtectionProvider dataProtection, IOptions<BastionOptions> options, TimeProvider time, ILogger<ActionQueue> logger) : BackgroundService
 {
     /// <summary>Kennung im Activity Feed, solange der Auftrag wartet.</summary>
@@ -122,6 +122,8 @@ public sealed class ActionQueue(IServiceScopeFactory scopes, AgentConnectionTrac
             await FinishAsync(db, audit, row, QueuedActionEntity.Expired, "Verfallen, das Gerät hat sich nicht rechtzeitig gemeldet.");
         var lost = now - JobLimit;
         foreach (var row in await db.QueuedActions.Where(q => q.State == QueuedActionEntity.Running && q.JobId != null && q.StartedUtc < lost).ToListAsync(ct))
+            // Am Gerät wartet er vielleicht noch hinter anderen Installationen.
+            if (!installs.Pending(row.AgentId, row.JobId))
             await FinishAsync(db, audit, row, QueuedActionEntity.Failed, "Keine Rückmeldung vom Gerät, vermutlich wurde es neu gestartet.");
         var old = now - Keep;
         await db.QueuedActions.Where(q => q.FinishedUtc != null && q.FinishedUtc < old).ExecuteDeleteAsync(ct);

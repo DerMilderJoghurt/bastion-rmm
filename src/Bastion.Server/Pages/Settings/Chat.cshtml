@@ -26,7 +26,7 @@
     @if (Model.Rows.Count > 0)
     {
         <div class="table-scroll">
-            <table class="devices dev-table" data-cols="set-chat" data-paged="chat-customers" data-sortable data-no-rowclick>
+            <table class="devices dev-table" data-cols="set-chat" data-paged="chat-customers" data-no-rowclick>
                 <thead><tr><th data-sort>Kunde</th><th data-sort>Chat</th><th data-sort>Benutzer schreiben selbst</th><th data-sort data-num>Aufbewahrung</th><th class="num" aria-label="Aktionen"></th></tr></thead>
                 <tbody>
                 @foreach (var c in Model.Rows)

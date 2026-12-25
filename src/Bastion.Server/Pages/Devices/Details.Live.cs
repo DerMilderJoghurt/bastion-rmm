@@ -10,6 +10,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Pages.Devices;
 
+/// <param name="At">Stand der Karte: ihre letzte Live-Abfrage oder das letzte Inventar.</param>
+/// <param name="Blocked">Warum es gerade nicht geht, null = geht.</param>
+public sealed record LiveSectionButton(string Section, bool Allowed, DateTimeOffset? At, string? Blocked);
+
 /// <summary>Reiter mit Daten vom Agent, gespeichert aus der Inventarisierung oder live abgefragt. Die Seite holt sie per JSON.</summary>
 public sealed partial class DetailsModel
 {
@@ -31,6 +35,8 @@ public sealed partial class DetailsModel
     public bool CanLogoff { get; private set; }
     public bool CanDocker { get; private set; }
     public bool CanInstallSoftware { get; private set; }
+    /// <summary>Sieht die Warteschlange der Installationen im Kopf des Geräts.</summary>
+    public bool SeesInstalls { get; private set; }
     public bool CanControlContainers { get; private set; }
     public bool CanProxmox { get; private set; }
     public bool CanControlGuests { get; private set; }
@@ -208,6 +214,37 @@ public sealed partial class DetailsModel
         return json is null
             ? Json(new AgentActionResult(false, "Noch nichts gespeichert, kommt mit der nächsten Inventarisierung"), null)
             : StoredJson(json, at, live: false, kind);
+    }
+
+    /// <summary>Knopf an einer Karte (ab 0.80.0): nur diesen Teil neu abfragen. Der Agent meldet ihn als Inventar, damit er denselben Weg nimmt wie sonst auch.</summary>
+    public async Task<IActionResult> OnPostLiveSectionAsync(Guid id, string? section, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesInventory, track: false, ct);
+        if (agent is null) return denied!;
+        if (section is null || !LiveSections.All.Contains(section)) return BadRequest();
+        var result = await actions.RunAsync(id, AgentActions.InventorySection, new Dictionary<string, string> { ["section"] = section }, CurrentUser, ct);
+        if (result.Ok)
+        {
+            var times = LiveTimes(agent.LiveSectionsJson);
+            times[section] = DateTimeOffset.UtcNow;
+            var json = JsonSerializer.Serialize(times);
+            await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.LiveSectionsJson, json), CancellationToken.None);
+        }
+        return Json(result, null);
+    }
+
+    private static Dictionary<string, DateTimeOffset> LiveTimes(string? json)
+    {
+        try { return json is null ? [] : JsonSerializer.Deserialize<Dictionary<string, DateTimeOffset>>(json) ?? []; }
+        catch (JsonException) { return []; }
+    }
+
+    /// <summary>Knopf zum Live-Abfragen für eine Karte, siehe _LiveSection.cshtml.</summary>
+    public LiveSectionButton LiveButton(string section)
+    {
+        var (at, whole) = (LiveTimes(Device.LiveSectionsJson).TryGetValue(section, out var t) ? t : (DateTimeOffset?)null, Device.LastInventoryUtc);
+        return new(section, CanInventory, at is null || whole > at ? whole : at, !Online ? "Das Gerät ist offline, eine Live-Abfrage geht erst wieder, wenn es online ist."
+            : !AgentFeatures.Supports(Device.AgentVersion, AgentFeatures.LiveSectionMinVersion) ? $"Dafür braucht das Gerät mindestens Agent {AgentFeatures.LiveSectionMinVersion}, installiert ist {Device.AgentVersion}." : null);
     }
 
     private async Task<string?> StoreAsync(AgentEntity agent, string kind, string? output, CancellationToken ct)

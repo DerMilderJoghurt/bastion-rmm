@@ -16,7 +16,7 @@
         start: [['enabled', 'Ein'], ['name', 'Name'], ['typeText', 'Art'], ['userText', 'Benutzer'], ['location', 'Ort']],
         task: [['enabled', 'Ein'], ['name', 'Name'], ['schedule', 'Zeitplan'], ['next', 'Nächster Lauf'], ['last', 'Letzter Lauf'], ['userText', 'Läuft als']],
     };
-    let state = null, stand, sort = { key: 'name', dir: 1 }, working = false;
+    let state = null, stand, working = false;
     root.querySelector('[data-tool-close]').addEventListener('click', () => bastionPopup.leave(() => history.back()));
     bastionPopup.tabButton(root.querySelector('[data-tool-tab]'), () => location.href);
     const setState = (text, cls) => { $('state').textContent = text; $('state').className = 'status' + (cls ? ' ' + cls : ''); };
@@ -78,6 +78,7 @@
     const time = v => v ? new Date(v).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' }) : '–';
     function row(i) {
         const tr = el('tr', i.enabled ? '' : 'as-off');
+        tr.sortItem = i;
         const first = el('td'), box = el('label', 'asg-switch'), input = Object.assign(el('input'), { type: 'checkbox', checked: !!i.enabled, disabled: !i.canToggle || !usable() });
         input.setAttribute('aria-label', `${i.name} ein- oder ausschalten`);
         if (!i.canToggle && i.note) first.dataset.tip = i.note;
@@ -213,19 +214,13 @@
         const list = mine.filter(i => (!i.system || $('system').checked)
             && (!q || [i.name, i.command, i.userText, i.location, i.description, i.schedule].some(v => v?.toLowerCase().includes(q))));
         const columns = Columns[view];
-        if (!columns.some(c => c[0] === sort.key)) sort = { key: 'name', dir: 1 };
         $('head').replaceChildren(...(selHead ? [selHead] : []), ...columns.map(([key, label]) => {
             const th = el('th', '', label);
             th.dataset.sort = key;
-            if (key === sort.key) th.dataset.dir = sort.dir > 0 ? 'asc' : 'desc';
-            th.addEventListener('click', () => { sort = { key, dir: sort.key === key ? -sort.dir : 1 }; render(); });
             return th;
         }), el('th'));
-        const value = i => sort.key === 'enabled' ? (i.enabled ? 0 : 1) : ['next', 'last'].includes(sort.key) ? (i[sort.key] ? Date.parse(i[sort.key]) : Infinity) : i[sort.key] || '';
-        list.sort((a, b) => {
-            const x = value(a), y = value(b);
-            return (typeof x === 'number' ? (x === y ? 0 : x < y ? -1 : 1) : x.localeCompare(y, bastionLang.numbers, { numeric: true, sensitivity: 'base' })) * sort.dir || a.name.localeCompare(b.name, bastionLang.numbers);
-        });
+        // Normal ist nach dem Namen. Alles andere sortiert der Spaltenkopf, siehe sort.js.
+        list.sort((a, b) => a.name.localeCompare(b.name, bastionLang.numbers, { numeric: true, sensitivity: 'base' }));
         if (add) add.disabled = !ready();
         const total = mine.length - ($('system').checked ? 0 : system);
         $('title').textContent = `${view === 'task' ? 'Geplante Aufgaben' : 'Autostart'} (${list.length === total ? total : `${list.length} von ${total}`})`;
@@ -234,6 +229,7 @@
         $('rows').replaceChildren(...(list.length ? list.map(row) : [empty]));
     }
 
+    window.bastionSort.values($('rows').closest('table'), (i, key) => i[key] ?? '', { next: 'date', last: 'date' });
     $('filter').addEventListener('input', render);
     $('system').addEventListener('change', render);
     stand = window.bastionStand({ root, setState, load });

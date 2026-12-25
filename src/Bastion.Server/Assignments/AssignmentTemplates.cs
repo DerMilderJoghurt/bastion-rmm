@@ -14,7 +14,7 @@ public sealed record AssignmentTemplate(string Key, string Name, string Hint, Fi
         new("workstations", "Alle Arbeitsplätze", "Geräteklasse Workstation", All(Is("class", "Workstation"))),
         new("laptops", "Alle Laptops", "Geräte, die sich als tragbar melden", All(Is("laptop", "true"))),
         new("macs", "Alle Macs", "Geräteklasse Mac", All(Is("class", "Mac"))),
-        new("vms", "Alle virtuellen Maschinen", "Hyper-V, Proxmox, VMware und andere", All(Is("vm", "true"))),
+        new("vms", "Alle VMs und Container", "Hyper-V, Proxmox, VMware und andere", All(Is("vm", "true"))),
         new("dcs", "Alle Domänencontroller", "Server mit der Rolle AD-Domain-Services", All(Is("role", "AD-Domain-Services"))),
         new("hyperv", "Alle Hyper-V-Hosts", "Server mit der Rolle Hyper-V", All(Is("role", "Hyper-V"))),
         new("unassigned", "Geräte ohne Kunden", "Neue Geräte, die noch niemand zugeordnet hat", All(new FilterNode { Field = "customer", Cmp = "empty" })),

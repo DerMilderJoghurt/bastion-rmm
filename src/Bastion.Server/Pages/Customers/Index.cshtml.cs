@@ -14,7 +14,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
     public bool CanCreate { get; private set; }
 
     public sealed record Row(Guid Id, string Name, string Number, string Matchcode, string Email, string Phone, string City,
-        string[] Tags, int Sites, int Servers, int Workstations, int Network, DateTimeOffset CreatedUtc);
+        string[] Tags, int Sites, int Servers, int Workstations, int Network, DateTimeOffset CreatedUtc, bool InSetup);
 
     public IReadOnlyList<Row> Customers { get; private set; } = [];
     public IReadOnlyList<string> AllTags { get; private set; } = [];
@@ -23,6 +23,8 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
     [BindProperty] public string Name { get; set; } = "";
     [BindProperty] public string Number { get; set; } = "";
     [BindProperty] public string Matchcode { get; set; } = "";
+    /// <summary>Neu angelegte Kunden sind scharfgeschaltet, wenn nichts anderes gewählt ist (ab 0.80.0).</summary>
+    [BindProperty] public bool InSetup { get; set; }
     public string? Error { get; private set; }
 
     public async Task OnGetAsync(CancellationToken ct) => await LoadAsync(ct);
@@ -46,6 +48,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
             Matchcode = Validation.Clean(Matchcode, 64),
             CreatedUtc = now,
             UpdatedUtc = now,
+            InSetup = InSetup,
         };
         db.Customers.Add(customer);
         await db.SaveChangesAsync(ct);
@@ -59,7 +62,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
         CanCreate = access.HasGlobal(Permissions.CustomersCreate);
         var customers = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersView)
             .OrderBy(c => c.Name)
-            .Select(c => new { c.Id, c.Name, c.Number, c.Matchcode, c.Email, c.Phone, c.City, c.Tags, Sites = c.Sites.Count, c.CreatedUtc })
+            .Select(c => new { c.Id, c.Name, c.Number, c.Matchcode, c.Email, c.Phone, c.City, c.Tags, Sites = c.Sites.Count, c.CreatedUtc, c.InSetup })
             .ToListAsync(ct);
         var ids = customers.Select(c => c.Id).ToList();
         // Geräteklassen wie in der Geräteliste (Linux zählt als Server).
@@ -75,7 +78,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
         Customers = customers.Select(c =>
         {
             var n = counts.GetValueOrDefault(c.Id);
-            return new Row(c.Id, c.Name, c.Number, c.Matchcode, c.Email, c.Phone, c.City, c.Tags, c.Sites, n.Servers, n.Workstations, network.GetValueOrDefault(c.Id), c.CreatedUtc);
+            return new Row(c.Id, c.Name, c.Number, c.Matchcode, c.Email, c.Phone, c.City, c.Tags, c.Sites, n.Servers, n.Workstations, network.GetValueOrDefault(c.Id), c.CreatedUtc, c.InSetup);
         }).ToList();
         AllTags = Customers.SelectMany(c => c.Tags).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
         UnassignedDevices = access.HasGlobal(Permissions.DevicesView) ? await db.Agents.CountAsync(a => a.SiteId == null, ct) : 0;

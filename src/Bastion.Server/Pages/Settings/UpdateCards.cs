@@ -6,18 +6,34 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>
-/// Automatik, Reihenfolge und Paketquelle auf „Agent-Version“ und „Sensoren“ (ab 0.78.0). Beide Seiten zeigen dieselben Karten, gespeichert wird getrennt.
+/// Automatik, Reihenfolge und Paketquelle auf „Agent-Version“, „Sensoren“ (ab 0.78.0) und „Zusatzprogramme“ (ab 0.80.0). Alle Seiten zeigen dieselben Karten, gespeichert wird getrennt.
 /// </summary>
-/// <param name="Sensors">Sonst geht es um den Agent.</param>
+/// <param name="Type">Worum es geht: <see cref="Agents"/>, <see cref="Sensors"/> oder <see cref="Tools"/>. So heißen auch die Zuweisungen, die nur hierfür gedacht sind.</param>
 /// <param name="May">Darf der Benutzer etwas ändern?</param>
 /// <param name="Waiting">Was das Einschalten der Automatik sofort verteilt, etwa „Agent 0.83.0“.</param>
 /// <param name="Rules">Zuweisungen, die zur Auswahl stehen.</param>
-public sealed record UpdateCards(bool Sensors, bool May, AgentRolloutSettings Order, bool Ordered, string? Waiting, IReadOnlyList<UpdateCards.StageRow> Stages, int OtherDevices, IReadOnlyList<AssignmentTarget> Rules,
-    bool Enabled, int IntervalHours, AgentSourceSettings Source, string? LastError, DateTimeOffset? LastCheckUtc)
+public sealed record UpdateCards(string Type, bool May, AgentRolloutSettings Order, bool Ordered, string? Waiting, IReadOnlyList<UpdateCards.StageRow> Stages, int OtherDevices, IReadOnlyList<AssignmentTarget> Rules,
+    bool Enabled, int IntervalHours, AgentSourceSettings Source, string? LastError, DateTimeOffset? LastCheckUtc, bool Internet = false)
 {
     public sealed record StageRow(AgentStage Stage, string Name, string Href, bool Active, int Devices);
-    /// <summary>Typ der Zuweisungen, die nur hierfür gedacht sind.</summary>
-    public string Type => Sensors ? "sensors" : "agent";
+    public const string Agents = "agent", Sensors = "sensors", Tools = "tools";
+
+    /// <summary>Texte, in denen sich die Seiten unterscheiden.</summary>
+    /// <param name="Goes">„Neue … gehen dann ohne deine Freigabe an die Geräte“.</param>
+    /// <param name="Held">Was trotz Automatik auf eine Freigabe wartet.</param>
+    public sealed record Words(string Page, string Auto, string Goes, string Held, string Order, string Pick, string Search, string? OrderHint = null);
+    public Words Text => Type switch
+    {
+        Sensors => new("/Settings/Sensors", "Sensor-Updates automatisch installieren", "Neue Sensoren und Versionen von GitHub gehen dann ohne deine Freigabe an die Geräte",
+            "Hochgeladene Dateien, zurückgezogene Versionen und solche, die auf einem Gerät gescheitert sind, warten weiter auf dich.", "Reihenfolge der Sensor-Updates",
+            "Auswählbar sind Zuweisungen vom Typ „Sensor-Updates“ oder „Alle“.", "Regelmäßig nach neuen Sensoren suchen", "Mitgelieferte Sensoren und solche, die ein Gerät noch gar nicht hat, warten nicht."),
+        Tools => new("/Settings/AgentTools", "PowerShell 7 und ffmpeg automatisch aktualisieren", "Neue Versionen gehen dann ohne deine Freigabe an die Windows-Geräte",
+            "Zurückgezogene Versionen und solche, die auf einem Gerät gescheitert sind, warten weiter auf dich.", "Reihenfolge für PowerShell 7 und ffmpeg",
+            "Auswählbar sind Zuweisungen vom Typ „Zusatzprogramme“ oder „Alle“.", "Regelmäßig nach neuen Versionen suchen", "Die Version aus dem Image wartet nie, damit kein Gerät ohne die Programme bleibt."),
+        _ => new("/Settings/AgentVersion", "Agent-Updates automatisch installieren", "Neue Versionen von GitHub und aus dem Image gehen dann ohne deine Freigabe an die Geräte",
+            "Hochgeladene Pakete, zurückgezogene Versionen und solche, die auf einem Gerät gescheitert sind, warten weiter auf dich.", "Reihenfolge der Agent-Updates",
+            "Auswählbar sind Zuweisungen vom Typ „Agent-Updates“ oder „Alle“.", "Regelmäßig nach neuen Agents suchen"),
+    };
     public string IntervalLabel => AgentSourceSettings.Label(IntervalHours);
 
     /// <param name="hits">Je Gerät die Zuweisung, die es trifft.</param>

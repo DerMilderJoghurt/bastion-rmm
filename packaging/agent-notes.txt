@@ -1,3 +1,6 @@
-Der Agent führt Checks aus: Er misst im eingestellten Takt, zu festen Uhrzeiten oder ständig, auch ohne Verbindung zu Bastion. Die Ergebnisse reicht er nach.
-Sensoren lädt er als eigene signierte Pakete, und nur die, für die es am Gerät einen Check gibt.
-Programme mit Inno Setup oder NSIS deinstalliert er still. Am Mac bleibt eine App beim Ersetzen erhalten, bis die neue da ist.
+Programme lassen sich weiter anstoßen, während eins läuft: Der Agent arbeitet Installationen, Updates und Deinstallationen der Reihe nach ab und wartet, wenn auf dem Gerät schon etwas anderes installiert wird.
+PowerShell 7 und ffmpeg lädt er direkt vom Herausgeber und prüft sie. Der Webservice springt nur ein, wenn das nicht geht.
+Auf Linux erkennt er selbst, ob er in einem Container (LXC, Docker und andere) oder in einer virtuellen Maschine läuft.
+Programme installiert er auf Wunsch neu: Er lädt das neue Paket zuerst und entfernt das alte erst danach. Hochladen lässt sich abbrechen und geht auch mit ganzen Ordnern.
+Einzelne Teile des Inventars fragt er auf Knopfdruck neu ab. Hosts mit Proxmox oder Hyper-V melden jede Minute, was sich an ihren VMs und Containern geändert hat.
+Das VPN ins Agent-Netzwerk erreicht auch weitere Netze, wenn sie in Bastion eingetragen sind.

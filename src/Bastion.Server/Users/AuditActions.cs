@@ -56,7 +56,9 @@ public static class AuditActions
         ["files.start"] = "Dateibrowser geöffnet",
         ["files.download"] = "Datei heruntergeladen",
         ["files.upload"] = "Datei hochgeladen",
+        ["files.cancel"] = "Übertragung abgebrochen",
         ["files.mkdir"] = "Ordner angelegt",
+        ["files.mkdirs"] = "Ordner angelegt",
         ["files.rename"] = "Datei umbenannt",
         ["files.attrs"] = "Dateiattribute geändert",
         ["files.copy"] = "Dateien kopiert",
@@ -86,6 +88,7 @@ public static class AuditActions
         ["vuln.ignore"] = "Schwachstelle ignoriert",
         ["vuln.falsepositive"] = "Schwachstelle als Fehlalarm markiert",
         ["vuln.show"] = "Schwachstelle zählt wieder",
+        ["vuln.display"] = "Anzeige der Schwachstellen geändert",
         ["vuln.fix"] = "Vorgemerktes Update gestartet",
         ["vuln.fix.wait"] = "Update vorgemerkt, Gerät offline",
         ["settings.data"] = "Daten und Aufbewahrung geändert",
@@ -107,6 +110,11 @@ public static class AuditActions
         ["connect.end"] = "SSH-, RDP- oder VPN-Verbindung beendet",
         ["tunnel.open"] = "URL im Agentennetz geöffnet",
         ["network.scan"] = "Netzwerkscan gestartet",
+        ["networks.add"] = "Weiteres Netz eingetragen",
+        ["networks.edit"] = "Weiteres Netz geändert",
+        ["networks.remove"] = "Weiteres Netz entfernt",
+        ["networks.on"] = "Geerbtes Netz eingeschaltet",
+        ["networks.off"] = "Geerbtes Netz ausgeschaltet",
         ["netdevice.add"] = "Netzwerkgerät hinzugefügt",
         ["netdevice.update"] = "Netzwerkgerät geändert",
         ["netdevice.remove"] = "Netzwerkgerät entfernt",
@@ -211,7 +219,9 @@ public static class AuditActions
         ["hyperv.deletecheckpoint"] = "Prüfpunkt gelöscht",
         ["apps.appinstall"] = "Software installiert",
         ["apps.appupgrade"] = "Software aktualisiert",
+        ["apps.appreinstall"] = "Software neu installiert",
         ["apps.appuninstall"] = "Software deinstalliert",
+        ["apps.appcancel"] = "Aus der Warteschlange der Installationen genommen",
         ["apps.sourceinstall"] = "Paketverwaltung installiert",
         ["apps.wingetinstall"] = "winget installiert",
         ["apps.brewinstall"] = "Homebrew installiert",
@@ -319,6 +329,10 @@ public static class AuditActions
         ["device.timezone"] = "Uhr des Geräts umgestellt",
         ["device.maintenance"] = "Wartungsmodus geändert",
         ["site.maintenance"] = "Wartungsmodus des Standorts geändert",
+        ["customer.arm"] = "Kunde scharfgeschaltet",
+        ["customer.disarm"] = "Kunde stillgelegt",
+        ["site.arm"] = "Standort scharfgeschaltet",
+        ["site.disarm"] = "Standort stillgelegt",
         ["customer.maintenance"] = "Wartungsmodus des Kunden geändert",
         ["agent.update"] = "Agent-Update angefordert",
         ["agent.restart"] = "Agent neu gestartet",
@@ -382,6 +396,16 @@ public static class AuditActions
         ["agentversion.release"] = "Agent-Version für alle freigegeben",
         ["agentversion.withdraw"] = "Agent-Version zurückgezogen",
         ["agentversion.delete"] = "Agent-Paket gelöscht",
+        ["tools.fetch"] = "Zusatzprogramm vom Hersteller geholt",
+        ["tools.source"] = "Suche nach Zusatzprogrammen geändert",
+        ["tools.internet"] = "Quelle der Zusatzprogramme geändert",
+        ["tools.auto"] = "Automatische Updates der Zusatzprogramme geändert",
+        ["tools.stages"] = "Reihenfolge der Zusatzprogramme geändert",
+        ["tools.now"] = "Zusatzprogramm sofort verteilt",
+        ["tools.test"] = "Zusatzprogramm an Testgeräte verteilt",
+        ["tools.release"] = "Zusatzprogramm für alle freigegeben",
+        ["tools.withdraw"] = "Zusatzprogramm zurückgezogen",
+        ["tools.delete"] = "Zusatzprogramm gelöscht",
         ["agent.log"] = "Agent-Log abgerufen",
         ["agent.logverbose"] = "Ausführliches Agent-Log umgeschaltet",
         ["customer.create"] = "Kunde angelegt",
@@ -425,6 +449,8 @@ public static class AuditActions
     };
 
     public static string Describe(string action) => Names.GetValueOrDefault(action, action);
+    /// <summary>Alle Aktionen nach ihrem Namen sortiert, für die Spalte „Aktion“.</summary>
+    public static List<string> ByLabel => [.. Names.OrderBy(n => n.Value, StringComparer.CurrentCultureIgnoreCase).Select(n => n.Key)];
 
     /// <summary>Aktionen, deren Anzeigename den Text enthält, für die Volltext-Suche.</summary>
     public static List<string> Matching(string text)
@@ -523,7 +549,7 @@ public static class AuditActions
             "create" or "add" or "mkdir" or "login" or "register" or "return" or "setup" or "upload" or "enable" or "adopt" or "accepted" or "confirmed" or "release" or "checkpoint" or "snapshot" or "token"
                 or "createkey" or "import" or "duplicate" or "link" => "g",
             "end" or "close" or "logout" or "auto" or "view" or "list" or "log" or "browse" or "search" or "done" or "cancel" or "appscan" or "closed" or "dismiss" or "reveal" => "s",
-            "start" or "restart" or "restarting" or "run" or "install" or "sourceinstall" or "wingetinstall" or "brewinstall" or "flathubinstall" or "appinstall" or "appupgrade" or "scan" or "speedtest" or "inventory" or "wol" or "message"
+            "start" or "restart" or "restarting" or "run" or "install" or "sourceinstall" or "wingetinstall" or "brewinstall" or "flathubinstall" or "appinstall" or "appupgrade" or "appreinstall" or "scan" or "speedtest" or "inventory" or "wol" or "message"
                 or "console" or "ssh" or "rdp" or "device" or "network" or "open" or "connect" or "test" or "reboot" or "resume" or "pause" or "unpause" or "suspend" or "save" or "restore" or "rollback" or "logoff"
                 or "fix" or "scheduled" or "schedule" or "download" or "downloadzip" or "zip" or "copy" or "move" or "refresh" or "control" or "encrypt" or "decrypt" or "extra" or "now" or "fetch" or "takeover" or "updated" or "check" => "o",
             _ => action.StartsWith("agent.update", StringComparison.Ordinal) ? "o" : "b",

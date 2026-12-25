@@ -125,13 +125,19 @@ public class AssignmentTests
     [Fact]
     public void Virtual_machines_are_detected_from_manufacturer_and_model()
     {
-        Assert.True(AssignmentEvaluator.LooksVirtual("Microsoft Corporation", "Virtual Machine"));
-        Assert.True(AssignmentEvaluator.LooksVirtual("QEMU", "Standard PC (Q35 + ICH9, 2009)"));
-        Assert.True(AssignmentEvaluator.LooksVirtual("VMware, Inc.", "VMware20,1"));
-        Assert.False(AssignmentEvaluator.LooksVirtual("Dell Inc.", "OptiPlex 7090"));
+        Assert.True(Bastion.Server.Virtual.MachineKind.Of(null, "Microsoft Corporation", "Virtual Machine").IsVirtual);
+        Assert.True(Bastion.Server.Virtual.MachineKind.Of(null, "QEMU", "Standard PC (Q35 + ICH9, 2009)").IsVirtual);
+        Assert.True(Bastion.Server.Virtual.MachineKind.Of(null, "VMware, Inc.", "VMware20,1").IsVirtual);
+        Assert.False(Bastion.Server.Virtual.MachineKind.Of(null, "Dell Inc.", "OptiPlex 7090").IsVirtual);
         var r = Rule(Group("and", Cond("vm", "eq", "false")));
         Assert.True(Match(r, Dev("pc", manufacturer: "Dell Inc.", model: "OptiPlex")));
         Assert.False(Match(r, Dev("vm", manufacturer: "QEMU", model: "pc")));
+        // Ein Container zählt als virtuell, auch wenn er die Hardware des Hosts meldet (ab 0.80.0).
+        var lxc = Dev("ct", manufacturer: "Dell Inc.", model: "PowerEdge") with { Virtualization = Bastion.Shared.Contracts.VirtualKinds.Lxc };
+        Assert.False(Match(r, lxc));
+        var container = Rule(Group("and", Cond("container", "eq", "true")));
+        Assert.True(Match(container, lxc));
+        Assert.False(Match(container, Dev("vm", manufacturer: "QEMU", model: "pc")));
     }
 
     [Fact]

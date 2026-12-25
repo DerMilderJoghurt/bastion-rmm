@@ -1,0 +1,27 @@
+@model Bastion.Server.Pages.Settings.TestDevices
+@inherits TextView<TModel>
+<dialog class="modal wide" data-av-test-dialog aria-labelledby="av-test-title">
+    <form method="post" asp-page="@Model.Page" asp-page-handler="Test" class="modal-body">
+        <div class="modal-head"><h2 id="av-test-title">@Model.Title <span data-av-version></span></h2>
+            <button type="button" class="icon-button" data-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div>
+        <p>@Model.Hint</p>
+        <input type="hidden" name="id" />
+        <input type="search" class="inf-text" placeholder="Gerät oder Kunde suchen" data-av-search aria-label="Geräte suchen" />
+        <div class="av-devices">
+            @foreach (var d in Model.Devices)
+            {
+                <label class="av-device" data-text="@($"{d.Name} {d.Customer} {d.Detail}".ToLowerInvariant())">
+                    <input type="checkbox" name="agents" value="@d.Id" />
+                    <span><strong>@Data(d.Name)</strong><small>@(d.Customer ?? "Nicht zugeordnet") · @d.Detail</small></span>
+                    <span class="badge @(d.Online ? "ok" : "")">@(d.Online ? "Online" : "Offline")</span>
+                </label>
+            }
+            <p class="muted fine" data-av-none hidden>Keine Geräte gefunden.</p>
+        </div>
+        <div class="modal-actions">
+            <span class="muted fine av-chosen" data-av-chosen></span>
+            <button type="button" class="button secondary" data-close>Abbrechen</button>
+            <button type="submit" class="button">Speichern und verteilen</button>
+        </div>
+    </form>
+</dialog>

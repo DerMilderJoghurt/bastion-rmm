@@ -5,7 +5,7 @@
 (() => {
     'use strict';
     const { el, icon, button, iconButton, copy } = window.bastionDom;
-    const Action = { install: 'Installation', upgrade: 'Update', uninstall: 'Deinstallation' };
+    const Action = { install: 'Installation', upgrade: 'Update', uninstall: 'Deinstallation', reinstall: 'Neuinstallation' };
     const Path = { bad: 'M12 8v5M12 16.5h.01M12 3l9.5 17h-19z', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', load: 'M12 3v12M7 11l5 5 5-5M5 20h14', close: 'M6 6l12 12M18 6L6 18' };
     const Bad = /\b(?:error|fehler|failed|fehlgeschlagen|fatal) ?(?:\d+)?\b|Return value 3\b|Rückgabewert 3\b|^E: |^\[fehler\]/i, Fine = /\b(?:0|no|keine) (?:errors?|fehler)\b|SetupLogging|ErrorDialog|Property\(/i;
     const when = at => new Date(at).toLocaleString(bastionLang.dates, { dateStyle: 'medium', timeStyle: 'short' });
@@ -58,6 +58,8 @@
         const body = el('div', 'modal-body', el('div', 'modal-head', el('div', null, el('h2', null, e.title), el('small', 'muted', link, place ? ' · ' + place : '')), iconButton(Path.close, 'Schließen', close)),
             cause, facts, bar, found.output ? logView(found.output) : el('p', 'muted fine', 'Der Agent hat dazu keine Ausgabe bekommen.'),
             found.output && el('p', 'muted fine', 'Kennwörter und Lizenzschlüssel, die Bastion erkennt, sind ausgeblendet.'));
+        const again = window.bastionReinstall;
+        if (e.package && !e.fixed && again.may && again.can(e.package)) body.append(el('div', 'modal-actions', again.button([{ agent: e.agent, device: e.device, package: e.package, name: e.title }], { failed: true, from: 'errors', done: r => { if (r?.some(x => x.ok)) box.close(); } }, '')));
         box.append(body); document.body.append(box);
         box.addEventListener('close', () => box.remove());
         box.showModal();

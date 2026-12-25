@@ -22,6 +22,7 @@ public sealed partial class DetailsModel(
     UserAccess userAccess,
     AuditLog audit,
     AgentActionService actions,
+    Updates.InstallQueues installs,
     InterfaceSettings interfaces,
     RustDesk.RustDeskService rustDesk,
     Chat.ChatService chats,
@@ -102,6 +103,8 @@ public sealed partial class DetailsModel(
     public SiteOption? CurrentSite { get; private set; }
     /// <summary>Wirksame Wartungen: eigene, vom Standort, vom Kunden.</summary>
     public IReadOnlyList<Maintenance.Entry> Maintenances { get; private set; } = [];
+    /// <summary>Kunde oder Standort ist in Einrichtung (ab 0.80.0), null = scharfgeschaltet.</summary>
+    public string? SetupFrom { get; private set; }
 
     /// <summary>Wake-on-LAN (ab 0.24.0): Geräte, die gerade online sind und das Weckpaket senden können (alle Standorte des Kunden).</summary>
     public IReadOnlyList<(Guid Id, string Hostname, string Site, bool SameSite)> WakeHelpers { get; private set; } = [];
@@ -462,6 +465,7 @@ public sealed partial class DetailsModel(
         CanSoftware = access.Has(Permissions.SoftwareView, customer);
         CanUninstallSoftware = access.Has(Permissions.SoftwareUninstall, customer);
         CanInstallSoftware = access.Has(Permissions.SoftwareInstall, customer);
+        SeesInstalls = CanInstallSoftware || access.Has(Permissions.SoftwareView, customer) || access.Has(Permissions.UpdatesView, customer);
         CanRoles = access.Has(Permissions.RolesView, customer);
         CanHyperV = access.Has(Permissions.HyperVView, customer);
         CanSessions = access.Has(Permissions.TerminalView, customer);
@@ -510,7 +514,8 @@ public sealed partial class DetailsModel(
         var allSites = await SiteOption.LoadAsync(db, ct);
         CurrentSite = allSites.FirstOrDefault(s => s.SiteId == agent.SiteId);
         Maintenances = Maintenance.For(agent, agent.Site, agent.Site?.Customer, DateTimeOffset.UtcNow);
-        State = DeviceState.For(agent, Online, Maintenances.Count > 0, DateTimeOffset.UtcNow, offline.Current);
+        SetupFrom = Commissioning.Origin(agent.Site, agent.Site?.Customer);
+        State = DeviceState.For(agent, Online, Maintenances.Count > 0 || SetupFrom is not null, DateTimeOffset.UtcNow, offline.Current);
         // Zugeordnete Geräte wechseln hier nur innerhalb ihres Kunden (ab 0.64.0), zu einem anderen führt „Zu anderem Kunden verschieben“.
         // Ohne Zuordnung stehen alle Standorte zur Wahl, bei deren Kunden der Benutzer Geräte bearbeiten darf.
         SiteOptions = allSites.Where(s => CurrentSite is { } site ? s.CustomerId == site.CustomerId : access.Has(Permissions.DevicesEdit, s.CustomerId)).ToList();

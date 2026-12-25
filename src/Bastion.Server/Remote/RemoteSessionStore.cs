@@ -51,6 +51,11 @@ public sealed class RemoteSession(Guid id, Guid agentId, string requestedBy, Dat
     /// <summary>Wird ausgelöst, sobald eine Seite die Verbindung beendet. Dann endet auch die andere.</summary>
     internal CancellationTokenSource Ended { get; } = new();
 
+    /// <summary>Beim Dateibrowser: Dateien ganzer Ordner, die noch nicht im Protokoll stehen.</summary>
+    internal UploadLog Uploads { get; } = new();
+    /// <summary>Beim Dateibrowser: Nummer und Datei der letzten Übertragungen, damit das Abbrechen mit Namen im Protokoll steht.</summary>
+    internal Dictionary<uint, string> Transfers { get; } = [];
+
     /// <summary>IP des Betrachters, fürs Protokoll beim Ende der Sitzung.</summary>
     internal string ViewerIp { get; set; } = "";
     private int _endLogged;

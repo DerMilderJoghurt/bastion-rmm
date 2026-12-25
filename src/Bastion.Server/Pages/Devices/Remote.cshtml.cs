@@ -36,6 +36,9 @@ public sealed class RemoteModel(
     public string PrefsJson { get; private set; } = "";
     public bool CanFiles { get; private set; }
     public bool CanEditFiles { get; private set; }
+    /// <summary>Kennt der Agent ganze Ordner beim Hochladen?</summary>
+    public bool Folders => AgentFeatures.Supports(Device.AgentVersion, AgentFeatures.FolderUploadMinVersion);
+    public string? FoldersHint => Folders ? null : $"Ganze Ordner brauchen mindestens Agent {AgentFeatures.FolderUploadMinVersion}.";
     public bool CanChat { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(Guid id, Guid session, int? monitor, bool vm, CancellationToken ct)

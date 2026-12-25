@@ -17,6 +17,8 @@ public sealed class AgentHub(
     AgentConnectionTracker tracker,
     AgentUpdateOffers updateOffers,
     AgentToolCatalog toolCatalog,
+    ToolReleases toolReleases,
+    InstallQueues installs,
     AuditLog audit,
     ConnectLauncher connect,
     PublicIpSettings publicIp,
@@ -129,6 +131,8 @@ public sealed class AgentHub(
         var facts = await FactsAsync(id);
         var version = Clip(inventory.AgentVersion, 64);
         var known = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => new { a.AgentVersion, a.InventorySumsJson }).FirstOrDefaultAsync();
+        // Nur ein Teil für eine Karte am Gerät (ab 0.80.0): speichern und fertig, Angebote und Einstellungen kommen mit dem nächsten Inventar.
+        var section = inventory.Sync?.Reason == InventoryReasons.Section;
         // Gleich nach dem Verbinden und beim Herunterfahren kommt nur ein Teil, was fehlt, bleibt dann stehen (Agent ab 0.78.0).
         var partial = inventory.Sync is { Sums.Count: 0 };
         // Nach einem Agent-Update meldet erst das vollständige Inventar, was der neue Agent anders ausliest.
@@ -169,7 +173,7 @@ public sealed class AgentHub(
         if (inventory.Details is { } d) await Part("Systemangaben", async () =>
         {
             if (gaps.Contains(InventorySections.Details) && await db.Agents.AsNoTracking().Where(a => a.Id == id)
-                .Select(a => new SystemDetailsDto(a.Manufacturer, a.Model, a.SerialNumber, a.Domain, a.DeviceType, null, a.BootTimeUtc, a.OsBuild, a.OsDisplayVersion, a.TimeZone, a.IsLaptop, a.AdOu)).FirstOrDefaultAsync() is { } was)
+                .Select(a => new SystemDetailsDto(a.Manufacturer, a.Model, a.SerialNumber, a.Domain, a.DeviceType, null, a.BootTimeUtc, a.OsBuild, a.OsDisplayVersion, a.TimeZone, a.IsLaptop, a.AdOu, a.Virtualization)).FirstOrDefaultAsync() is { } was)
                 d = InventoryGaps.Fill(d, was);
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s
                 .SetProperty(a => a.Manufacturer, ClipOrNull(d.Manufacturer, 128))
@@ -182,6 +186,7 @@ public sealed class AgentHub(
                 .SetProperty(a => a.OsDisplayVersion, ClipOrNull(d.OsDisplayVersion, 64))
                 .SetProperty(a => a.TimeZone, ClipOrNull(d.TimeZone, 128))
                 .SetProperty(a => a.IsLaptop, d.IsLaptop)
+                .SetProperty(a => a.Virtualization, VirtualKinds.IsKnown(d.Virtualization) ? d.Virtualization : null)
                 .SetProperty(a => a.AdOu, ClipOrNull(d.AdOu, 500)));
             // Letzter Benutzer bleibt stehen, wenn gerade niemand angemeldet ist.
             if (!string.IsNullOrWhiteSpace(d.LastUser))
@@ -280,9 +285,16 @@ public sealed class AgentHub(
             if (gaps.Contains(InventorySections.Hardware)) hardware = InventoryGaps.Fill(hardware, await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.HardwareJson).FirstOrDefaultAsync());
             var json = SoftwareStore.Serialize(hardware);
             var at = DateTimeOffset.UtcNow;
-            await DeviceChanges.ReplaceAsync(db, id, "hardware_json", () => db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.HardwareJson, json).SetProperty(a => a.HardwareUtc, at)),
+            await DeviceChanges.ReplaceAsync(db, id, "hardware_json", () => db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.HardwareJson, json).SetProperty(a => a.HardwareUtc, a => section ? a.HardwareUtc ?? at : at)),
                 System.Text.Json.JsonSerializer.Deserialize<HardwareDto>(json, System.Text.Json.JsonSerializerOptions.Web)!, DeviceChanges.CompareHardware, agentUpdated, at, default);
         }, InventorySections.Hardware);
+
+        if (section)
+        {
+            await Part("Prüfsummen", () => sync.ForgetAsync(db, id, stored, Context.ConnectionAborted));
+            if (failed.Count > 0) throw new HubException($"Bastion konnte nicht alles speichern: {string.Join(", ", failed)}");
+            return;
+        }
 
         // Zuletzt, damit der Agent-Status auch zeigt, was hier nicht zu speichern war.
         if (inventory.Health is { } health) await Part("Zustand", async () =>
@@ -332,7 +344,7 @@ public sealed class AgentHub(
             logger.LogInformation("Agent {AgentId}: Update von {Old} auf {New} angeboten", id, inventory.AgentVersion, offer.Version);
             await Clients.Caller.OfferUpdate(offer);
         }
-        else if (toolCatalog.OffersFor(inventory.RuntimeIdentifier) is { Count: > 0 } tools)
+        else if (toolReleases.Offers(id, inventory.AgentVersion, inventory.RuntimeIdentifier, await db.Agents.Where(a => a.Id == id).Select(a => a.CreatedUtc).FirstOrDefaultAsync()) is { Count: > 0 } tools)
         {
             // Erst nach einem Update: der neue Agent bekommt die Angebote beim nächsten Inventar.
             await Clients.Caller.OfferTools(tools);
@@ -399,7 +411,13 @@ public sealed class AgentHub(
 
     public Task ReportSensors(IReadOnlyList<SensorStateDto> sensors) => Bastion.Server.Sensors.SensorSchedule.StoreAsync(db, AgentId, sensors, DateTimeOffset.UtcNow, Context.ConnectionAborted);
 
+    public Task ReportTools(IReadOnlyList<ToolStateDto> tools) => ToolReleases.StoreAsync(db, AgentId, tools, DateTimeOffset.UtcNow, Context.ConnectionAborted);
+
+    public Task ReportInstallQueue(IReadOnlyList<InstallJobDto> jobs) { installs.Set(AgentId, jobs); return Task.CompletedTask; }
+
     public Task ReportSessions(DeviceSessionsDto sessions) => DeviceSessions.SaveAsync(db, AgentId, sessions, DateTimeOffset.UtcNow, Context.ConnectionAborted);
+
+    public Task ReportGuests(GuestChangesDto changes) => Virtual.GuestReports.SaveAsync(db, AgentId, changes, DateTimeOffset.UtcNow, Context.ConnectionAborted);
 
     public async Task ReportNotices(IReadOnlyList<NoticeStateDto> states)
     {

@@ -4,9 +4,9 @@
 // Formulare mit data-ask="Frage" fragen vor dem Absenden nach.
 (() => {
     // Die Wörter stehen auch in der Sprachdatei. Auf Deutsch steht das Verb am Ende der Frage, auf Englisch am Anfang.
-    const Harm = ['löschen', 'entfernen', 'widerrufen', 'deinstallieren', 'beenden', 'ausschalten', 'stoppen', 'zurücksetzen', 'überschreiben', 'deaktivieren', 'entziehen'];
+    const Harm = ['löschen', 'entfernen', 'widerrufen', 'deinstallieren', 'beenden', 'ausschalten', 'stoppen', 'zurücksetzen', 'überschreiben', 'deaktivieren', 'entziehen', 'stilllegen'];
     const Danger = new RegExp(`(?<!\\p{L})(?:${Harm.join('|')})(?!\\p{L})`, 'iu');
-    const Verbs = ['löschen', 'entfernen', 'widerrufen', 'deinstallieren', 'beenden', 'ausschalten', 'stoppen', 'zurücksetzen', 'überschreiben', 'deaktivieren', 'herunterfahren', 'neu starten', 'aktualisieren', 'installieren', 'erzeugen', 'einrichten', 'anhalten', 'speichern', 'wiederherstellen'];
+    const Verbs = ['löschen', 'entfernen', 'widerrufen', 'deinstallieren', 'beenden', 'ausschalten', 'stoppen', 'zurücksetzen', 'überschreiben', 'deaktivieren', 'herunterfahren', 'neu starten', 'aktualisieren', 'installieren', 'erzeugen', 'einrichten', 'anhalten', 'speichern', 'wiederherstellen', 'scharfschalten', 'stilllegen'];
     const queue = [];
     let busy = false;
 
@@ -86,7 +86,7 @@
             const yes = d.returnValue === 'ok';
             d.remove();
             busy = false;
-            job.resolve(job.kind === 'confirm' ? yes : job.kind === 'choose' ? (yes ? choice : null) : job.kind === 'prompt' ? (yes && !job.opts.readOnly ? input.value.trim() || null : null) : undefined);
+            job.resolve(job.kind === 'confirm' ? yes : job.kind === 'choose' ? (yes ? choice : null) : job.kind === 'prompt' ? (yes && !job.opts.readOnly ? input.value.trim() || (job.opts.empty ? '' : null) : null) : undefined);
             next();
         });
         // Fenster mit offenem Dialog (z. B. Installations-Dialog): neuen Dialog darüberlegen.

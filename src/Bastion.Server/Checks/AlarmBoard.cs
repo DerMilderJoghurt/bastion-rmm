@@ -109,6 +109,7 @@ public sealed class AlarmBoard(CheckService checks, AgentConnectionTracker track
             .Where(s => ids.Contains(s.DeviceId)).ToDictionary(s => (s.CheckId, s.DeviceId), s => new CheckStateEntity { CheckId = s.CheckId, DeviceId = s.DeviceId, Status = s.Status, Measured = s.Measured, Message = s.Message, AtUtc = s.AtUtc, SinceUtc = s.SinceUtc, Streak = s.Streak });
         var open = (await db.CheckAlarms.AsNoTracking().Where(a => a.EndedUtc == null).ToListAsync(ct)).ToDictionary(a => (a.CheckId ?? Contact, a.DeviceId));
         var maintained = await CheckService.MaintainedAsync(db, null, now, ct);
+        var setup = await Customers.Commissioning.DevicesAsync(db, null, ct);
         var since = now - Window;
         var times = (await db.CheckAlarms.AsNoTracking().Where(a => a.StartedUtc >= since).GroupBy(a => new { a.CheckId, a.DeviceId }).Select(g => new { g.Key, Count = g.Count(), Ended = g.Max(a => a.EndedUtc) }).ToListAsync(ct)).ToDictionary(g => (g.Key.CheckId ?? Contact, g.Key.DeviceId), g => (g.Count, g.Ended));
         var rows = new List<AlarmRow>();
@@ -127,9 +128,9 @@ public sealed class AlarmBoard(CheckService checks, AgentConnectionTracker track
 
             AlarmRow Missing(AgentEntity entity, DateTimeOffset seen)
             {
-                var (state, alarm) = (DeviceState.For(entity, false, maintained.Contains(d.Id), now, offline.Current), open.GetValueOrDefault((Contact, d.Id)));
+                var (state, alarm) = (DeviceState.For(entity, false, maintained.Contains(d.Id) || setup.Contains(d.Id), now, offline.Current), open.GetValueOrDefault((Contact, d.Id)));
                 var severity = alarm is null ? "silent" : alarm.Status == (short)SensorStatus.Error ? "bad" : "warn";
-                return new(Contact, d.Id, "Letzter Kontakt", ContactSensor, "Letzter Kontakt", null, severity, alarm is null ? CheckViews.Quiet : severity, alarm is null ? ContactAlarms.Reason(entity, state, maintained.Contains(d.Id)) : null, CheckViews.Quiet,
+                return new(Contact, d.Id, "Letzter Kontakt", ContactSensor, "Letzter Kontakt", null, severity, alarm is null ? CheckViews.Quiet : severity, alarm is null ? ContactAlarms.Reason(entity, state, maintained.Contains(d.Id), setup.Contains(d.Id)) : null, CheckViews.Quiet,
                     state.Level == OfflineLevel.None ? "Nicht verbunden" : "Meldet sich ohne Ankündigung nicht mehr", seen, alarm?.StartedUtc ?? state.Since ?? seen,
                     d.Hostname, d.Customer, d.CustomerId, d.Site, d.SiteId, kind, KindTitle(kind), false, false, true, true, false, false, may, null, times.GetValueOrDefault((Contact, d.Id)).Count, AlarmHandling.Of(alarm, now)) { CustomerTags = d.CustomerTags ?? [], DeviceTags = d.Tags };
             }
@@ -146,7 +147,7 @@ public sealed class AlarmBoard(CheckService checks, AgentConnectionTracker track
             {
                 var status = !online ? CheckViews.Unchecked : contact is null ? CheckViews.Quiet : "bad";
                 rows.Add(new(Contact, n.Id, "Letzter Kontakt", ContactSensor, "Letzter Kontakt", null, !online ? "never" : contact is null ? "silent" : "bad", status,
-                    status != CheckViews.Quiet ? null : n.LastSeenUtc is null ? "Noch nie erreicht" : !n.OfflineMonitoring ? "Überwachung ausgeschaltet" : maintained.Contains(n.Id) ? "In Wartung" : "Kein Alarm", status, away ?? "Antwortet nicht", n.LastSeenUtc, contact?.StartedUtc ?? n.LastSeenUtc,
+                    status != CheckViews.Quiet ? null : n.LastSeenUtc is null ? "Noch nie erreicht" : !n.OfflineMonitoring ? "Überwachung ausgeschaltet" : setup.Contains(n.Id) ? Customers.Commissioning.Label : maintained.Contains(n.Id) ? "In Wartung" : "Kein Alarm", status, away ?? "Antwortet nicht", n.LastSeenUtc, contact?.StartedUtc ?? n.LastSeenUtc,
                     n.Name, n.Customer, n.CustomerId, n.Site, n.SiteId, Network, KindTitle(Network), online, true, true, true, false, false, edit(n.CustomerId), null, times.GetValueOrDefault((Contact, n.Id)).Count, online ? AlarmHandling.Of(contact, now) : null) { CustomerTags = n.CustomerTags ?? [], DeviceTags = n.Tags });
             }
             foreach (var c in list.Checks) rows.Add(Row(c, n.Id, n.Name, n.Customer, n.CustomerId, n.Site, n.SiteId, Network, online, away, edit(n.CustomerId), n.CustomerTags, n.Tags));
@@ -158,7 +159,7 @@ public sealed class AlarmBoard(CheckService checks, AgentConnectionTracker track
             var s = states.GetValueOrDefault((c.Check.Id, device));
             var sensor = checks.Sensors.Find(c.Check.Sensor);
             var (alarm, (count, ended)) = (open.GetValueOrDefault((c.Check.Id, device)), times.GetValueOrDefault((c.Check.Id, device)));
-            var idle = away is not null && c.Enabled;
+            var idle = away is not null && c is { Enabled: true, Setup: false };
             var (severity, status, reason) = Judge(c, s, alarm is not null, maintained.Contains(device), ended, idle, kind == Network);
             var alarmed = severity is "bad" or "warn";
             return new(c.Check.Id, device, c.Check.Name, c.Check.Sensor, sensor?.Name ?? c.Check.Sensor, CheckViews.Subject(sensor, c.Check), severity, status, reason, idle ? CheckViews.Unchecked : CheckViews.Status(s?.Measured ?? CheckStateEntity.Pending),
@@ -174,8 +175,8 @@ public sealed class AlarmBoard(CheckService checks, AgentConnectionTracker track
     private static (string Severity, string Status, string? Reason) Judge(DeviceCheck c, CheckStateEntity? state, bool alarm, bool maintenance, DateTimeOffset? ended, bool idle, bool net)
     {
         var (status, reason) = idle ? (CheckViews.Unchecked, null) : CheckViews.Shown(c, state, alarm, maintenance, ended);
-        var severity = status switch { "off" or "ok" or "bad" => status, CheckViews.Unchecked or "pending" => "never", CheckViews.Quiet => "silent", _ => "warn" };
-        return (c.Problem is not null && net && c.Enabled ? "never" : severity, status, reason);
+        var severity = status switch { CheckViews.Setup => "off", "off" or "ok" or "bad" => status, CheckViews.Unchecked or "pending" => "never", CheckViews.Quiet => "silent", _ => "warn" };
+        return (c.Problem is not null && net && c is { Enabled: true, Setup: false } ? "never" : severity, status, reason);
     }
 
     /// <summary>Anzahl der Checks je Zustand für die Geräteliste (ab 0.79.0), gezählt wie auf der Seite „Alarme“. Geräte ohne Checks fehlen.</summary>
@@ -195,7 +196,7 @@ public sealed class AlarmBoard(CheckService checks, AgentConnectionTracker track
             var counts = CheckCounts.Of(list.Where(c => !c.Removed).Select(c =>
             {
                 var alarm = open.GetValueOrDefault((c.Check.Id, device));
-                var severity = Judge(c, states.GetValueOrDefault((c.Check.Id, device)), alarm is not null, false, null, idle && c.Enabled, net).Severity;
+                var severity = Judge(c, states.GetValueOrDefault((c.Check.Id, device)), alarm is not null, false, null, idle && c is { Enabled: true, Setup: false }, net).Severity;
                 return (severity is "bad" or "warn" && alarm?.Handled(now) == true ? CheckCounts.Handled : severity, c.Check.Name);
             }));
             if (counts is not null) result[device] = counts;

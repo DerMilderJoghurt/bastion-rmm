@@ -1,0 +1,88 @@
+@model Bastion.Server.Pages.Settings.AgentToolsModel
+@inherits TextView<TModel>
+@{
+    static string Local(DateTimeOffset? t) => t?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "–";
+    static string Devices(int n) => n == 1 ? "1 Gerät" : $"{n} Geräte";
+    var total = Model.Devices.Count;
+}
+<div data-av-busy="@(Model.Devices.Any(d => d.Style == "info") ? "1" : "0")">
+<section class="card tokens-card">
+    <h2 class="block-title ui-customers-title">Versionen</h2>
+    <div class="table-scroll">
+        <table class="devices live-table av-versions" data-cols="tool-versions">
+            <thead><tr><th>Programm</th><th>Version</th><th>Status</th><th>Herkunft</th><th>Installiert</th><th>Größe</th><th aria-label="Aktionen"></th></tr></thead>
+            <tbody>
+            @foreach (var v in Model.Versions)
+            {
+                var (r, label) = (v.Release, v.Release.Label);
+                <tr data-version="@label" data-id="@r.Id" data-tests="@string.Join(' ', r.TestAgents)">
+                    <td class="host"><strong>@Data(Bastion.Server.Updates.ToolReleases.NameOf(r.Tool))</strong></td>
+                    <td class="mono">@Data(r.Version)</td>
+                    <td><span class="badge @v.Style">@v.State</span>
+                        @if (r.ReleasedUtc is not null) { <span class="inf-below">@Local(r.ReleasedUtc)@(v.Row?.ReleasedBy is { } by ? $", {by}" : "")</span> }
+                        else if (r.TestAgents.Count > 0) { <span class="inf-below">@v.Tested von @r.TestAgents.Count erfolgreich@(v.TestFailed > 0 ? $", {v.TestFailed} fehlgeschlagen" : "")</span> }</td>
+                    <td>@(v.Row is null ? "Aus dem Image" : r.Tool == Bastion.Shared.Contracts.ToolSources.PowerShell ? "Von Microsoft" : "Von BtbN")
+                        @if (v.Row is not null) { <span class="inf-below">@Local(v.Row.AddedUtc)</span> }</td>
+                    <td>@Devices(v.Installed)@if (v.Waiting > 0) { <span class="inf-below">@Devices(v.Waiting) @(v.Waiting == 1 ? "wartet" : "warten")</span> }</td>
+                    <td class="nowrap">@(v.Size == 0 ? "–" : Bastion.Server.Data.StorageReport.Text(v.Size))</td>
+                    <td class="av-actions">
+                        @if (v.Row is null) { }
+                        else if (r.ReleasedUtc is null)
+                        {
+                            <button type="button" class="button secondary small" data-av-test>Testgeräte</button>
+                            <form method="post" asp-page="/Settings/AgentTools" asp-page-handler="Release" data-confirm-title="@label @(Model.Ordered ? "" : "für alle ")freigeben?" data-confirm-ok="Freigeben"
+                                  data-confirm="@(v.Tested > 0 ? $"Der Test war auf {Devices(v.Tested)} erfolgreich." : "Achtung: Diese Version lief noch auf keinem Testgerät.") @(Model.Ordered ? "Die Geräte aktualisieren sich in der eingestellten Reihenfolge." : "Alle Geräte mit einer älteren Version aktualisieren sich.")">
+                                <input type="hidden" name="id" value="@r.Id" /><button type="submit" class="button small @(v.Tested > 0 ? "" : "secondary")">@(Model.Ordered ? "Freigeben" : "Für alle freigeben")</button></form>
+                            <form method="post" asp-page="/Settings/AgentTools" asp-page-handler="Delete" data-bulk-name="@label" data-confirm-title="@label löschen?" data-confirm-ok="Löschen" data-confirm-danger data-confirm="Das Paket wird vom Server gelöscht. Geräte, die diese Version schon haben, bekommen die davor.">
+                                <input type="hidden" name="id" value="@r.Id" /><button type="submit" class="button danger-outline small">Löschen</button></form>
+                        }
+                        else
+                        {
+                            if (v.Waiting > 0)
+                            {
+                                <form method="post" asp-page="/Settings/AgentTools" asp-page-handler="Now" data-confirm-title="@label jetzt an alle?" data-confirm-ok="Jetzt an alle" data-confirm="Die wartenden Geräte bekommen die Version ohne Rücksicht auf Reihenfolge, Uhrzeit und Fehler auf anderen Geräten. Geräte mit „Nur von Hand“ bleiben außen vor.">
+                                    <input type="hidden" name="id" value="@r.Id" /><button type="submit" class="button secondary small">Jetzt an alle</button></form>
+                            }
+                            <form method="post" asp-page="/Settings/AgentTools" asp-page-handler="Withdraw" data-confirm-title="@label zurückziehen?" data-confirm-ok="Zurückziehen" data-confirm-danger data-confirm="Die Version wird nicht mehr verteilt. Geräte, die sie schon haben, bekommen die davor.">
+                                <input type="hidden" name="id" value="@r.Id" /><button type="submit" class="button secondary small">Zurückziehen</button></form>
+                        }
+                    </td>
+                </tr>
+            }
+            @if (Model.Versions.Count == 0) { <tr><td colspan="7" class="muted">Noch keine Version. Im Image fehlen die Programme, die nächste Suche holt sie.</td></tr> }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section class="card tokens-card">
+    <h2 class="block-title ui-customers-title">Geräte</h2>
+    <div class="av-total"><span class="upd-bar"><i style="width:@(total == 0 ? 0 : 100 * Model.Current / total)%"></i></span><span class="muted fine">@Model.Current von @total auf dem Stand, der für sie freigegeben ist</span></div>
+    <div class="table-scroll">
+        <table class="devices live-table" data-cols="tool-rollout">
+            <thead><tr><th>Gerät</th><th>Kunde</th><th>Programm</th><th>Installiert</th><th>Geladen</th><th>Ziel</th><th>Stand</th></tr></thead>
+            <tbody>
+            @foreach (var d in Model.Devices)
+            {
+                <tr data-href="/devices/@d.Id">
+                    <td class="host"><a href="/devices/@d.Id">@Data(d.Name)</a> @if (d.Test) { <span class="badge outline">Testgerät</span> }<span class="inf-below">@d.Platform</span></td>
+                    <td>@(d.Customer ?? "Nicht zugeordnet")</td>
+                    <td>@Data(Bastion.Server.Updates.ToolReleases.NameOf(d.Tool))</td>
+                    <td class="mono">@Data(d.Installed ?? "–")</td>
+                    <td>@d.From</td>
+                    <td class="mono">@Data(d.Target ?? d.Planned ?? "–")</td>
+                    <td><span class="badge @d.Style" title="@(d.Style == "bad" ? null : d.Hint)">@d.State</span>@if (d.Style is "bad" or "warn" && d.Hint is not null && d.Planned is null) { <span class="inf-below av-fail">@d.Hint</span> }
+                        @if (d.Planned is not null) { <span class="inf-below">@d.Hint</span> }
+                        @if (d.PlannedId is not null || d.Style == "bad")
+                        {
+                            <form method="post" asp-page="/Settings/AgentTools" asp-page-handler="Now" class="av-now"><input type="hidden" name="id" value="@d.PlannedId" /><input type="hidden" name="agent" value="@d.Id" /><button type="submit" class="button secondary small">@(d.PlannedId is null ? "Noch einmal versuchen" : "Jetzt aktualisieren")</button></form>
+                        }</td>
+                </tr>
+            }
+            @if (total == 0) { <tr><td colspan="7" class="muted">Noch keine Windows-Geräte.</td></tr> }
+            </tbody>
+        </table>
+    </div>
+    <p class="muted fine av-foot">Den Stand melden die Geräte ab Agent @Bastion.Server.Agents.AgentFeatures.ToolSourceMinVersion. Ein selbst installiertes PowerShell 7 fasst Bastion nicht an, es aktualisiert sich wie andere Programme über „Updates“ am Gerät.</p>
+</section>
+</div>

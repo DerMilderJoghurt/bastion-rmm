@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Net;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Bastion.Server.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -38,6 +40,10 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
     public static string HoursText(int hours) => hours switch { 0 => "Nur von Hand", 1 => "Jede Stunde", 24 => "Einmal am Tag", _ when hours % 24 == 0 => $"Alle {hours / 24} Tage", _ => $"Alle {hours} Stunden" };
     /// <summary>Was gerade geladen wird, null = nichts.</summary>
     public string? Running => _running;
+    /// <summary>Stand je Quelle, auch während eines Laufs im Hintergrund.</summary>
+    public FeedProgress Progress { get; } = new();
+    /// <summary>Die Demo spielt gerade einen Lauf vor.</summary>
+    internal bool Playing { get; set; }
     /// <summary>Neue Daten sind da, die Geräte müssen neu verglichen werden.</summary>
     public event Action? Changed;
 
@@ -45,6 +51,8 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
     {
         client.Timeout = TimeSpan.FromMinutes(60);
         client.DefaultRequestHeaders.UserAgent.ParseAdd("Bastion-Server");
+        // Ohne „Accept“ halten manche Firewalls eine Abfrage für einen Angriff und antworten mit 403.
+        client.DefaultRequestHeaders.Accept.ParseAdd("*/*");
     }
 
     public async Task LoadAsync(BastionDbContext db)
@@ -104,10 +112,28 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
     {
         var force = _force;
         _force = false;
-        var changed = false;
         List<Job> jobs;
         try { jobs = await JobsAsync(ct); }
         catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogWarning(ex, "Quellen für Schwachstellen nicht bestimmt"); return; }
+        // Nicht jede Quelle ist jedes Mal dran.
+        bool Due(Job job, VulnFeedEntity? feed, DateTimeOffset now)
+            => feed?.FetchedUtc is null || now - feed.FetchedUtc >= job.Every || force && job.Every <= TimeSpan.FromDays(1) && now - feed.FetchedUtc > TimeSpan.FromMinutes(1);
+        bool Later(VulnFeedEntity? feed, DateTimeOffset now) => !force && feed?.Error is not null && now - feed.TriedUtc < Retry;
+        await using (var scope = scopes.CreateAsyncScope())
+        {
+            var known = await scope.ServiceProvider.GetRequiredService<BastionDbContext>().VulnFeeds.AsNoTracking().ToDictionaryAsync(f => f.Key, ct);
+            var now = time.GetUtcNow();
+            var open = jobs.Where(j => known.GetValueOrDefault(j.Key) is var feed && Due(j, feed, now) && !Later(feed, now)).Select(j => j.Key).ToList();
+            if (open.Count > 0) Progress.Begin(open);
+        }
+        try { if (await JobsAsync(jobs, Due, Later, ct)) Changed?.Invoke(); }
+        finally { Progress.End(); }
+    }
+
+    /// <returns>Gibt es Neues, das die Geräte betrifft?</returns>
+    private async Task<bool> JobsAsync(List<Job> jobs, Func<Job, VulnFeedEntity?, DateTimeOffset, bool> isDue, Func<VulnFeedEntity?, DateTimeOffset, bool> later, CancellationToken ct)
+    {
+        var changed = false;
         foreach (var job in jobs)
         {
             if (!_enabled) break;
@@ -115,11 +141,12 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
             var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
             var feed = await FeedAsync(db, job.Key, ct);
             var now = time.GetUtcNow();
-            var due = feed.FetchedUtc is null || now - feed.FetchedUtc >= job.Every || force && job.Every <= TimeSpan.FromDays(1) && now - feed.FetchedUtc > TimeSpan.FromMinutes(1);
+            var due = isDue(job, feed, now);
             // Die großen Bestände brauchen beim ersten Mal lange. Was bis dahin da ist, zeigt Bastion schon.
             if (due && changed && job.Key == "cve") { changed = false; Changed?.Invoke(); }
-            if (!due || !force && feed.Error is not null && now - feed.TriedUtc < Retry) continue;
+            if (!due || later(feed, now)) { Progress.Skip(job.Key); continue; }
             _running = Label(job.Key);
+            Progress.Start(job.Key);
             var started = System.Diagnostics.Stopwatch.StartNew();
             string? error = null;
             var (updated, state) = (false, feed.State);
@@ -134,7 +161,7 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
             {
                 // Bei CVE.org und EUVD ist der Stand der letzte übernommene Tag und gilt auch, wenn ein späterer fehlt.
                 if (job.Key is "cve" or Euvd) state = feed.State;
-                error = ex is HttpRequestException { StatusCode: { } code } ? $"Der Server der Quelle antwortet mit Fehler {(int)code}." : ex is HttpRequestException or TaskCanceledException ? "Die Quelle ist nicht erreichbar." : ex is HttpIOException ? "Die Verbindung zur Quelle brach ab." : ex.Message;
+                error = ex is RefusedException refused ? refused.Message : ex is HttpRequestException { StatusCode: { } code } ? $"Der Server der Quelle antwortet mit Fehler {(int)code}." : ex is HttpRequestException or TaskCanceledException ? "Die Quelle ist nicht erreichbar." : ex is HttpIOException ? "Die Verbindung zur Quelle brach ab." : ex.Message;
                 logger.LogWarning("Schwachstellen: {Feed} nicht geladen: {Message}", Label(job.Key), ex.Message);
             }
             finally { _running = null; }
@@ -145,9 +172,10 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
                 .ExecuteUpdateAsync(s => s.SetProperty(f => f.TriedUtc, done).SetProperty(f => f.Error, error).SetProperty(f => f.FetchedUtc, f => error == null ? done : f.FetchedUtc).SetProperty(f => f.State, state), ct);
             // Angriffswahrscheinlichkeit und Kennungen ändern nichts daran, welches Gerät betroffen ist.
             changed |= updated && job.Key is not (Epss or EuvdIds or EuvdExploited);
+            Progress.Finish(job.Key, error is null);
             if (updated && job.Key == "cve") { changed = false; Changed?.Invoke(); }
         }
-        if (changed) Changed?.Invoke();
+        return changed;
     }
 
     private static async Task<VulnFeedEntity> FeedAsync(BastionDbContext db, string key, CancellationToken ct)
@@ -214,8 +242,8 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
             FileStream? file = null;
             try
             {
-                response.EnsureSuccessStatusCode();
-                file = await TempAsync(await response.Content.ReadAsStreamAsync(ct), ct);
+                if (!response.IsSuccessStatusCode) throw new RefusedException(response.StatusCode, url, await StartAsync(response, ct), response.Headers.RetryAfter is { } after ? after.Delta ?? after.Date - time.GetUtcNow() : null);
+                file = await TempAsync(await response.Content.ReadAsStreamAsync(ct), response.Content.Headers.ContentLength, ct);
                 feed.State = response.Headers.ETag?.ToString() is { Length: <= 300 } e ? e : null;
                 return (response, file);
             }
@@ -227,6 +255,33 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
             }
             await Task.Delay(TimeSpan.FromSeconds(5 * attempt), time, ct);
         }
+    }
+
+    /// <summary>Die Quelle hat abgelehnt. Adresse und Anfang der Antwort stehen dabei, denn oft sagt erst die, wer ablehnt: die Quelle, ihre Firewall oder ein Proxy dazwischen.</summary>
+    internal sealed class RefusedException(HttpStatusCode code, string url, string answer, TimeSpan? after)
+        : HttpRequestException($"Der Server der Quelle antwortet mit Fehler {(int)code}. Adresse: {url}" + (answer.Length > 0 ? $" Antwort: {answer}" : ""), null, code)
+    {
+        /// <summary>So lange soll Bastion laut Quelle warten.</summary>
+        public TimeSpan? After => after;
+    }
+
+    private static async Task<string> StartAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            var buffer = new byte[4096];
+            await using var body = await response.Content.ReadAsStreamAsync(ct);
+            return Plain(Encoding.UTF8.GetString(buffer, 0, await body.ReadAtLeastAsync(buffer, buffer.Length, false, ct)));
+        }
+        catch (Exception ex) when (ex is IOException or HttpRequestException) { return ""; }
+    }
+
+    /// <summary>Fehlerseite ohne HTML, höchstens 200 Zeichen.</summary>
+    internal static string Plain(string html)
+    {
+        var text = WebUtility.HtmlDecode(Regex.Replace(Regex.Replace(html, @"<(style|script)\b.*?(</\1>|$)", " ", RegexOptions.Singleline | RegexOptions.IgnoreCase), "<[^>]*>?", " "));
+        text = Regex.Replace(text, @"[\s\p{C}]+", " ").Trim();
+        return text.Length > 200 ? text[..200] + " …" : text;
     }
 
     private async Task<bool> ExploitedAsync(BastionDbContext db, VulnFeedEntity feed, CancellationToken ct)
@@ -274,6 +329,24 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
         return true;
     }
 
+    internal async Task<(HttpResponseMessage Response, Stream Body)?> EuvdPageAsync(string url, CancellationToken ct)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try { return await GetAsync(url, new VulnFeedEntity(), ct, "application/json"); }
+            // Zu viele Abfragen weist die EUVD mit 403 oder 429 ab. Eine Pause und weiter an derselben Stelle.
+            catch (RefusedException ex) when (ex.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
+            {
+                if (attempt >= EuvdWaits.Length) throw;
+                var wait = ex.After is { } asked && asked > EuvdWaits[attempt] ? asked : EuvdWaits[attempt];
+                if (wait > TimeSpan.FromHours(1)) throw;
+                logger.LogInformation("EUVD lehnt ab ({Code}), nächster Versuch in {Minutes} min", (int?)ex.StatusCode, Math.Ceiling(wait.TotalMinutes));
+                Progress.Pause(time.GetUtcNow() + wait);
+                await Task.Delay(wait, time, ct);
+            }
+        }
+    }
+
     /// <summary>
     /// Alle Änderungen je Tag, höchstens 100 Einträge je Abfrage und mit einer Pause dazwischen: Eine Datei mit allem gibt es bei der EUVD nicht.
     /// Stand ist der letzte übernommene Tag, z. B. 2026-12-24. Abgefragt wird nur nach dem Datum, nie nach Programmen oder Geräten.
@@ -284,12 +357,15 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
         var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
         if (!DateOnly.TryParseExact(feed.State, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) || day > today || today.DayNumber - day.DayNumber > EuvdDays) day = today.AddDays(-EuvdDays);
         var changed = false;
+        var (first, days) = (day, today.DayNumber - day.DayNumber + 1);
         for (; day <= today; day = day.AddDays(1))
         {
+            void Show(double part) => Progress.Step($"Änderungen vom {day:dd.MM.}", (int)((day.DayNumber - first.DayNumber + part) * 100 / days));
+            Show(0);
             var items = new Dictionary<long, VulnItem>();
             for (var page = 0; ; page++)
             {
-                if (await GetAsync($"{EuvdApi}search?fromUpdatedDate={Day(day)}&toUpdatedDate={Day(day.AddDays(1))}&size={EuvdPage}&page={page}", new VulnFeedEntity(), ct, "application/json") is not { } r) break;
+                if (await EuvdPageAsync($"{EuvdApi}search?fromUpdatedDate={Day(day)}&toUpdatedDate={Day(day.AddDays(1))}&size={EuvdPage}&page={page}", ct) is not { } r) break;
                 using var _ = r.Response;
                 await using var body = r.Body;
                 var (total, count, found) = VulnParsers.EuvdPage(r.Body);
@@ -302,6 +378,7 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
                 }
                 foreach (var item in found) items[item.Cve.Id] = item;
                 if (count == 0 || (page + 1) * EuvdPage >= total) break;
+                Show((page + 1d) * EuvdPage / total);
                 await Task.Delay(EuvdPause, time, ct);
             }
             changed |= await VulnStore.FillAsync(db, feed.Id, items.Values, ct);
@@ -312,7 +389,9 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
     }
 
     /// <summary>Abstand zwischen zwei Abfragen. Eine feste Grenze nennt die EUVD nicht.</summary>
-    internal static TimeSpan EuvdPause { get; set; } = TimeSpan.FromMilliseconds(500);
+    internal static TimeSpan EuvdPause { get; set; } = TimeSpan.FromSeconds(2);
+    /// <summary>Pausen, nachdem die EUVD eine Abfrage abgelehnt hat.</summary>
+    internal static TimeSpan[] EuvdWaits { get; set; } = [TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15)];
 
     private async Task<bool> NvdAsync(BastionDbContext db, VulnFeedEntity feed, string name, CancellationToken ct)
     {
@@ -431,7 +510,7 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
         using var response = await http.CreateClient(HttpClientName).GetAsync(Releases + path, HttpCompletionOption.ResponseHeadersRead, ct);
         if (response.StatusCode == HttpStatusCode.NotFound) return false;
         response.EnsureSuccessStatusCode();
-        await using var file = await TempAsync(await response.Content.ReadAsStreamAsync(ct), ct);
+        await using var file = await TempAsync(await response.Content.ReadAsStreamAsync(ct), response.Content.Headers.ContentLength, ct);
         await ZipAsync(db, feed, file, ct);
         return true;
     }
@@ -447,13 +526,13 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
         }
         using var found = response!;
         found.EnsureSuccessStatusCode();
-        await using var outer = await TempAsync(await found.Content.ReadAsStreamAsync(ct), ct);
+        await using var outer = await TempAsync(await found.Content.ReadAsStreamAsync(ct), found.Content.Headers.ContentLength, ct);
         FileStream inner;
         using (var wrapper = new ZipArchive(outer, ZipArchiveMode.Read))
         {
             var entry = wrapper.Entries.FirstOrDefault(e => e.Name.EndsWith(".zip", StringComparison.Ordinal)) ?? throw new InvalidDataException("Die Datei hat einen unbekannten Aufbau.");
             await using var stream = entry.Open();
-            inner = await TempAsync(stream, ct);
+            inner = await TempAsync(stream, entry.Length, ct, "Wird entpackt");
         }
         await using var _ = inner;
         await outer.DisposeAsync();
@@ -477,15 +556,28 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
     }
 
     /// <summary>Zwischendatei, die von selbst verschwindet, auch wenn der Server mittendrin beendet wird.</summary>
-    private static async Task<FileStream> TempAsync(Stream source, CancellationToken ct)
+    private async Task<FileStream> TempAsync(Stream source, long? size, CancellationToken ct, string? phase = null)
     {
-        var file = new FileStream(Path.Combine(Path.GetTempPath(), "bastion-vuln-" + Guid.NewGuid().ToString("N")), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.DeleteOnClose | FileOptions.Asynchronous);
+        var file = new CountedFile(Path.Combine(Path.GetTempPath(), "bastion-vuln-" + Guid.NewGuid().ToString("N")), Progress);
         try
         {
-            await source.CopyToAsync(file, 1 << 20, ct);
+            if (phase is null) Progress.Load(size); else Progress.Phase(phase, size);
+            var buffer = new byte[1 << 17];
+            for (int n; (n = await source.ReadAsync(buffer, ct)) > 0; Progress.Add(n)) await file.WriteAsync(buffer.AsMemory(0, n), ct);
             file.Position = 0;
+            Progress.Read(file.Length);
             return file;
         }
         catch { await file.DisposeAsync(); throw; }
+    }
+
+    /// <summary>Zählt beim Einlesen mit, wie weit es ist.</summary>
+    private sealed class CountedFile(string path, FeedProgress progress) : FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.DeleteOnClose | FileOptions.Asynchronous)
+    {
+        private int Count(int n) { progress.Add(n); return n; }
+        public override int Read(byte[] buffer, int offset, int count) => Count(base.Read(buffer, offset, count));
+        public override int Read(Span<byte> buffer) => Count(base.Read(buffer));
+        public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => Count(await base.ReadAsync(buffer.AsMemory(offset, count), cancellationToken));
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => Count(await base.ReadAsync(buffer, cancellationToken));
     }
 }

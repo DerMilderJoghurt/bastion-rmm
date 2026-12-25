@@ -10,13 +10,21 @@ namespace Bastion.Agent.Platform;
 /// <summary>Daten für den Hardware-Reiter (ab 0.21.0). Jeder Teil ist für sich abgesichert.</summary>
 public static class HardwareCollector
 {
-    public static HardwareDto? Collect()
+    /// <summary>Alles oder nur einzelne Teile (ab 0.84.0), was nicht gefragt ist, bleibt null.</summary>
+    /// <param name="machine">Firmware, Mainboard, Prozessor und Grafikkarten.</param>
+    public static HardwareDto? Collect(bool machine = true, bool network = true, bool memory = true, bool monitors = true)
     {
+        var adapters = network ? Safe(Adapters) : null;
         if (OperatingSystem.IsWindows())
-            return new HardwareDto(Safe(WindowsHardware.Firmware), Safe(Adapters), Safe(WindowsHardware.Memory), Safe(WindowsHardware.Monitors), Safe(WindowsHardware.Gpus));
+            return new HardwareDto(machine ? Safe(WindowsHardware.Firmware) : null, adapters, memory ? Safe(WindowsHardware.Memory) : null, monitors ? Safe(WindowsHardware.Monitors) : null, machine ? Safe(WindowsHardware.Gpus) : null);
+        // Speicherriegel, Bildschirme und Grafikkarten sieht ein Container auch, sie gehören aber dem Host.
+        if (OperatingSystem.IsLinux() && LinuxVirtualization.IsContainer)
+            return new HardwareDto(machine ? Safe(LinuxHardware.Firmware) : null, adapters, memory ? [] : null, monitors ? [] : null, machine ? [] : null);
         if (OperatingSystem.IsLinux())
-            return new HardwareDto(Safe(LinuxHardware.Firmware), Safe(Adapters), Safe(LinuxHardware.Memory), Safe(LinuxHardware.Monitors), Safe(LinuxHardware.Gpus));
-        if (OperatingSystem.IsMacOS()) return MacHardware.Collect(Safe(Adapters));
+            return new HardwareDto(machine ? Safe(LinuxHardware.Firmware) : null, adapters, memory ? Safe(LinuxHardware.Memory) : null, monitors ? Safe(LinuxHardware.Monitors) : null, machine ? Safe(LinuxHardware.Gpus) : null);
+        // Auf dem Mac kommt alles aus einer Abfrage.
+        if (OperatingSystem.IsMacOS() && MacHardware.Collect(adapters) is var all)
+            return new HardwareDto(machine ? all.Firmware : null, network ? all.Adapters : null, memory ? all.Memory : null, monitors ? all.Monitors : null, machine ? all.Gpus : null);
         return null;
     }
 
@@ -169,7 +177,7 @@ public static class HardwareCollector
 internal static class LinuxHardware
 {
     private static string? Read(string path) { try { return File.Exists(path) ? File.ReadAllText(path).Trim() : null; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; } }
-    private static string? Dmi(string name) => HardwareCollector.Clean(Read("/sys/class/dmi/id/" + name));
+    private static string? Dmi(string name) => LinuxVirtualization.IsContainer ? null : HardwareCollector.Clean(Read("/sys/class/dmi/id/" + name));
 
     public static FirmwareDto Firmware()
     {

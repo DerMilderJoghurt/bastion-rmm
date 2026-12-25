@@ -281,16 +281,31 @@ public sealed record NetScope(IPAddress? Address, IReadOnlyList<NetPrefix> Netwo
             return PortOf(option[RemoteNetProtocol.ScopePort.Length..]) is { } port ? new(read().Address, [], port) : null;
         if (option.StartsWith(RemoteNetProtocol.ScopeHost, StringComparison.Ordinal))
         {
-            if (option[RemoteNetProtocol.ScopeHost.Length..].Split(':') is not [var ip, var number] || PortOf(number) is not { } port
+            if (option[RemoteNetProtocol.ScopeHost.Length..].Split(':') is not [var ip, var number, .. var more] || more.Length > 1 || PortOf(number) is not { } port
                 || !IPAddress.TryParse(ip, out var host) || host.AddressFamily != AddressFamily.InterNetwork) return null;
-            return read().Networks.Any(n => n.ContainsHost(host)) ? new(host, [], port, host) : null;
+            var extra = more is [var text] ? ExtraNetworks.Read(text) : null;
+            if (more.Length > 0 && extra is null) return null;
+            return extra?.ContainsHost(host) == true || read().Networks.Any(n => n.ContainsHost(host)) ? new(host, [], port, host) : null;
         }
+        if (option.StartsWith(RemoteNetProtocol.ScopeNetworks, StringComparison.Ordinal))
+            return read() is var own && Chosen(option[RemoteNetProtocol.ScopeNetworks.Length..], own.Networks) is { Count: > 0 } networks
+                ? new(own.Address, networks, null, Dns: own.Dns, Domains: own.Domains) : null;
         return option switch
         {
             RemoteNetProtocol.ScopeDevice => new(read().Address, [], null),
             RemoteNetProtocol.ScopeNetwork => read() is var l ? new(l.Address, l.Networks, null, Dns: l.Dns, Domains: l.Domains) : null,
             _ => null,
         };
+    }
+
+    /// <summary>Eigene Netze nur, wenn das Gerät wirklich darin hängt, eingetragene nur, wenn sie privat und nicht zu groß sind.</summary>
+    internal static IReadOnlyList<NetPrefix> Chosen(string list, IReadOnlyList<NetPrefix> own)
+    {
+        var chosen = new List<NetPrefix>();
+        foreach (var part in list.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            if (part[0] == RemoteNetProtocol.Own) chosen.AddRange(own.Where(n => part.Length == 1 || n.ToString() == part[1..]));
+            else if (part[0] == RemoteNetProtocol.Extra && ExtraNetworks.Read(part[1..]) is { } extra) chosen.Add(extra);
+        return ExtraNetworks.Combine(chosen).Take(LocalNetwork.MaxNetworks + ExtraNetworks.Max).ToList();
     }
 
     /// <summary>Adressen, die für ein Ziel zu versuchen sind; leer = nicht erlaubt.</summary>

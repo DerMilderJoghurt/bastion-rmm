@@ -119,8 +119,8 @@
         box.addEventListener('click', e => { e.preventDefault(); toggle([r], !r.enabled); });
         const acts = el('td', 'ck-acts');
         if (edit) {
-            const go = iconButton(Icons.play, !r.enabled ? 'Der Check ist ausgeschaltet' : r.problem || (online ? 'Jetzt ausführen' : away), () => run([r.id]), 'ck-run'), change1 = r.package ? iconButton(Icons.unlink, 'Vom Paket abkoppeln und bearbeiten', () => change(r), 'ck-unlink') : iconButton(Icons.edit, 'Bearbeiten', () => change(r));
-            go.disabled = !r.enabled || !!r.problem || !online || busy;
+            const go = iconButton(Icons.play, !r.enabled ? 'Der Check ist ausgeschaltet' : r.status === 'setup' ? 'In Einrichtung laufen keine Checks' : r.problem || (online ? 'Jetzt ausführen' : away), () => run([r.id]), 'ck-run'), change1 = r.package ? iconButton(Icons.unlink, 'Vom Paket abkoppeln und bearbeiten', () => change(r), 'ck-unlink') : iconButton(Icons.edit, 'Bearbeiten', () => change(r));
+            go.disabled = !r.enabled || r.status === 'setup' || !!r.problem || !online || busy;
             const dots = iconButton(Icons.more, 'Weitere Aktionen', b => menu(r, b));
             acts.append(el('span', null, go, change1, dots));
         }
@@ -134,8 +134,8 @@
         if (!hits.length) { const td = el('td', 'empty-row', list.length ? 'Kein Check passt zur Suche.' : via === null ? 'Ohne Überwachungsgerät kann hier nichts messen.' : 'Für dieses Gerät gibt es noch keine Checks.'); td.colSpan = 9; body.append(el('tr', null, td)); }
         // Bestätigte und zurückgestellte stehen für sich, sie zählen nicht mehr als Alarm.
         const count = kind => list.filter(r => r.alarm ? r.alarm.kind === kind : r.status === kind || kind === 'warn' && r.status === 'unknown').length;
-        $('sum').replaceChildren(...[['bad', 'Kritisch'], ['warn', 'Warnung'], ['ack', 'Bestätigt'], ['snoozed', 'Zurückgestellt'], ['ok', 'OK'], ['quiet', 'Ohne Alarm'], ['unchecked', 'Nicht geprüft']].filter(([k]) => count(k)).map(([k, t]) => el('span', k, el('i'), el('b', null, count(k)), ` ${t}`)));
-        const all = $('all'); if (all) { all.disabled = !online || !list.some(r => r.enabled && !r.problem) || running.size > 0; all.title = online ? '' : away; }
+        $('sum').replaceChildren(...[['bad', 'Kritisch'], ['warn', 'Warnung'], ['ack', 'Bestätigt'], ['snoozed', 'Zurückgestellt'], ['ok', 'OK'], ['quiet', 'Ohne Alarm'], ['unchecked', 'Nicht geprüft'], ['setup', 'In Einrichtung']].filter(([k]) => count(k)).map(([k, t]) => el('span', k, el('i'), el('b', null, count(k)), ` ${t}`)));
+        const all = $('all'); if (all) { all.disabled = !online || !list.some(r => r.enabled && !r.problem && r.status !== 'setup') || running.size > 0; all.title = online ? '' : away; }
         $('note').hidden = data.supported || !list.length;
         $('note').textContent = via ? `Checks brauchen auf dem Überwachungsgerät „${via.name}“ mindestens Agent ${data.minAgent}. Bis zum Update prüft Bastion nur, ob das Netzwerkgerät antwortet.` : `Checks brauchen am Gerät mindestens Agent ${data.minAgent}. Bis zum Update misst es nichts.`;
     }

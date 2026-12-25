@@ -9,7 +9,7 @@
     const StateKey = 'bastion.devices.state', ViewsKey = 'bastion.devices.views';
     let rows = JSON.parse($('#devices-data').textContent || '[]');
     const selected = new Set();
-    const Default = () => ({ quick: [], q: '', place: '', tag: '', sort: 'status', dir: 1, page: 1, cols: {} });
+    const Default = () => ({ quick: [], q: '', place: '', tag: '', sort: '', dir: 1, page: 1, cols: {} });
     let state = Object.assign(Default(), load(StateKey) || {});
     const link = bastionFilter.shared(state.cols);
     if (link) state = Object.assign(Default(), { cols: link });
@@ -35,14 +35,17 @@
     text.checks = r => checkKeys(r).map(k => `${checkCount(r, k)} ${bastionSay(CheckStates[k])}`).join(', ') || '–';
     const sortKey = {
         status: r => (r.online ? 0 : 1) + (r.removing ? 3 : 0),
-        seen: r => -(r.seen ? Date.parse(r.seen) : 0),
-        ip: r => (r.ip || r.publicIp || '').split('.').map(n => n.padStart(3, '0')).join('.'),
+        seen: r => r.seen ? Date.parse(r.seen) : null,
+        customer: r => r.customer || null,
         updates: r => r.updates ?? null,
         // Am schlechtesten zuerst, Geräte ohne Checks am Ende.
         checks: r => r.checks ? -(checkCount(r, 'bad') * 1e8 + checkCount(r, 'warn') * 1e4 + checkCount(r, 'ok')) : null,
-        user: r => { const n = r.session?.users[0]?.user ?? r.session?.last; return n ? n.toLowerCase() : null; },
+        user: r => r.session?.users[0]?.user ?? r.session?.last ?? null,
         session: r => r.session?.kind ? S.Order.indexOf(r.session.kind) : null,
-        agent: r => (r.agent || '').split('.').map(n => n.padStart(5, '0')).join('.'),
+    };
+    const SortKinds = {
+        name: 'text', customer: 'text', user: 'text', seen: 'date', agent: 'ver', updates: 'num',
+        status: ['Online zuerst', 'Offline zuerst'], checks: ['Schlechteste zuerst', 'Beste zuerst'], session: ['Aktive zuerst', 'Aktive zuletzt'],
     };
     // Spalten (ab 0.43.0): Auswahl und Reihenfolge im Benutzerprofil, eigene Felder kommen dazu.
     const colData = JSON.parse($('#devices-columns')?.textContent || '{}');
@@ -75,9 +78,10 @@
             : c.type === 'bytes' ? (r => r.x?.[c.key] ? fmtBytes(+r.x[c.key]) : '–')
             : c.type === 'uptime' ? (r => { const u = uptimeOf(r); return u == null ? '–' : fmtUptime(u); })
             : (r => r.x?.[c.key] ?? '–');
-        if (c.type === 'date') sortKey[c.key] = r => r.x?.[c.key] ? Date.parse(r.x[c.key]) : Infinity;
-        if (c.type === 'bytes') sortKey[c.key] = r => r.x?.[c.key] ? +r.x[c.key] : Infinity;
-        if (c.type === 'uptime') sortKey[c.key] = r => uptimeOf(r) ?? Infinity;
+        if (c.type === 'date') sortKey[c.key] = r => r.x?.[c.key] ? Date.parse(r.x[c.key]) : null;
+        if (c.type === 'bytes') sortKey[c.key] = r => r.x?.[c.key] ? +r.x[c.key] : null;
+        if (c.type === 'uptime') sortKey[c.key] = r => uptimeOf(r) ?? null;
+        if (['date', 'bytes', 'uptime'].includes(c.type)) SortKinds[c.key] = { date: 'date', bytes: 'num', uptime: 'dur' }[c.type];
     }
     const problem = r => r.outdated || r.problems > 0 || r.removing;
     const Quick = {
@@ -108,7 +112,12 @@
         table: $('[data-dev-head]').closest('table'), cols: () => state.cols, items: () => rows.filter(matches), label: k => k === 'name' ? 'Name' : Cols.get(k).label,
         value: (r, k) => k === 'tags' ? r.tags.length ? r.tags : '' : k === 'checks' ? r.checks ? checkKeys(r).map(s => CheckStates[s]) : 'Keine Checks' : k === 'updates' && r.updates == null ? 'Unbekannt'
             : k === 'user' ? r.session?.users.length ? r.session.users.map(u => u.user) : r.session?.last || '–' : k === 'session' ? S.Labels[r.session?.kind] ?? '–' : text[k]?.(r),
-        range: k => k === 'updates', name: (k, v) => k === 'updates' && v === '0' ? 'Keine' : undefined, change: () => { state.page = 1; save(); render(); },
+        range: k => k === 'updates', name: (k, v) => k === 'updates' && v === '0' ? 'Keine' : undefined, sort: k => sorting.menu(k), change: () => { state.page = 1; save(); render(); },
+    });
+    const labelOf = k => k === 'name' ? 'Name' : Cols.get(k)?.label, sortValue = k => sortKey[k] ?? text[k];
+    const sorting = window.bastionSort.list({
+        get: () => ({ key: state.sort, dir: state.dir }), set: (key, dir) => { state.sort = key; state.dir = dir; save(); render(); },
+        kind: k => SortKinds[k] ?? window.bastionSort.keys(rows.slice(0, 500).map(sortValue(k)), labelOf(k)).kind,
     });
     /** Alles außer den Filtern in den Spaltenköpfen. */
     function matches(r) {
@@ -132,13 +141,10 @@
         return true;
     }
     function filtered() {
-        const key = sortKey[state.sort] || (r => (text[state.sort] || text.name)(r).toLowerCase());
-        return rows.filter(r => matches(r) && colFilter.pass(r)).sort((a, b) => {
-            const x = key(a), y = key(b);
-            // Unbekanntes steht immer am Ende.
-            if (x === null || y === null) return (x === null) - (y === null) || a.name.localeCompare(b.name, bastionLang.numbers, { sensitivity: 'base' });
-            return (x < y ? -1 : x > y ? 1 : a.name.localeCompare(b.name, bastionLang.numbers, { sensitivity: 'base' })) * state.dir;
-        });
+        // Normal stehen oben, wer gerade verbunden ist. Gleiches steht nach dem Namen, Unbekanntes immer am Ende.
+        const k = state.sort && text[state.sort] ? state.sort : 'status', kind = SortKinds[k];
+        const list = rows.filter(r => matches(r) && colFilter.pass(r)).sort((a, b) => a.name.localeCompare(b.name, bastionLang.numbers, { numeric: true, sensitivity: 'base' }));
+        return window.bastionSort.order(list, sortValue(k), state.sort ? state.dir : 1, { label: labelOf(k), kind: Array.isArray(kind) ? 'rank' : kind });
     }
 
     function el(tag, cls, txt) { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
@@ -167,10 +173,7 @@
         if (tile) { chip.querySelector('[data-tile-name]').textContent = tile.title; chip.querySelector('[data-tile-count]').textContent = `(${rows.filter(r => tile.ids.has(r.id)).length})`; }
         $('[data-dev-q]').value = state.q;
         $('[data-dev-tag]').value = state.tag; $('[data-dev-scope]').value = state.place;
-        document.querySelectorAll('th[data-col]').forEach(th => {
-            th.classList.toggle('sorted', th.dataset.col === state.sort);
-            th.dataset.dir = state.dir > 0 ? 'asc' : 'desc';
-        });
+        sorting.mark($('[data-dev-head]'));
         colFilter.draw(list.length, rows.filter(matches).length);
         const per = perPage();
         const pages = Math.max(1, Math.ceil(list.length / per));
@@ -316,11 +319,7 @@
         for (const k of ['name', ...columns]) {
             const c = k === 'name' ? { label: 'Name' } : Cols.get(k);
             const th = el('th'); th.dataset.col = k;
-            const label = el('button', 'th-sort'); label.type = 'button';
-            label.append(el('span', null, c.label));
-            label.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10l4-4 4 4M8 14l4 4 4-4" /></svg>');
-            label.addEventListener('click', () => { if (state.sort === k) state.dir = -state.dir; else { state.sort = k; state.dir = 1; } save(); render(); });
-            th.append(label);
+            th.append(sorting.button(k, c.label));
             th.append(colFilter.button(k));
             tr.append(th);
         }
@@ -390,7 +389,7 @@
             async apply(draft, sizes) {
                 const before = columns, was = widths.state;
                 columns = draft;
-                if (!['name', ...columns].includes(state.sort) && !(state.sort in sortKey) && !text[state.sort]) state.sort = 'name';
+                if (!['name', ...columns].includes(state.sort)) state.sort = '';
                 buildHead(); widths.use(sizes);
                 try { await saveLayout({ columns: isDefault(columns) ? null : columns, ...widths.state }); }
                 catch (e) { columns = before; buildHead(); widths.restore(was); throw e; }

@@ -61,7 +61,7 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
             {
                 Id = a.Id, SiteId = a.SiteId, Hostname = a.Hostname, SystemHostname = a.SystemHostname, OsPlatform = a.OsPlatform, OsDescription = a.OsDescription, OsVersion = a.OsVersion, OsBuild = a.OsBuild,
                 OsDisplayVersion = a.OsDisplayVersion, CpuModel = a.CpuModel, CpuCores = a.CpuCores, TotalMemoryBytes = a.TotalMemoryBytes, Manufacturer = a.Manufacturer, Model = a.Model,
-                SerialNumber = a.SerialNumber, Domain = a.Domain, DeviceType = a.DeviceType, DeviceTypeOverride = a.DeviceTypeOverride, IsLaptop = a.IsLaptop, LastSeenUtc = a.LastSeenUtc,
+                SerialNumber = a.SerialNumber, Domain = a.Domain, DeviceType = a.DeviceType, DeviceTypeOverride = a.DeviceTypeOverride, IsLaptop = a.IsLaptop, Virtualization = a.Virtualization, LastSeenUtc = a.LastSeenUtc,
                 RemoteRuleJson = a.RemoteRuleJson, LastRemoteIp = a.LastRemoteIp, PublicIp = a.PublicIp, NetworkJson = a.NetworkJson, HardwareJson = a.HardwareJson, DrivesJson = hardware ? a.DrivesJson : null,
                 HealthJson = bitLocker || section.Key == "support" ? a.HealthJson : null, BitLockerIssueJson = bitLocker ? a.BitLockerIssueJson : null,
             },
@@ -195,6 +195,7 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
         Put(v, "serial", a.SerialNumber);
         Put(v, "class", a.EffectiveDeviceType);
         Put(v, "virtual", o.Virtualization);
+        Put(v, "machine", Virtual.MachineKind.Of(a).Group);
         if (a.IsLaptop is { } laptop) v["laptop"] = laptop ? "Ja" : "Nein";
         if (a.LastSeenUtc is { } seen) v["seen"] = seen.ToUnixTimeMilliseconds();
         foreach (var (key, value) in extra) if (key.StartsWith("cf:", StringComparison.Ordinal)) v[key] = value;
@@ -227,7 +228,7 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
     internal static Dictionary<string, object> Age(AgentEntity a, DateOnly today)
     {
         var (o, v) = (Overview(a), new Dictionary<string, object>());
-        if (Assignments.AssignmentEvaluator.LooksVirtual(a.Manufacturer, a.Model)) return v;
+        if (Virtual.MachineKind.Of(a).IsVirtual) return v;
         var bios = Json<HardwareDto>(a.HardwareJson, JsonSerializerOptions.Web)?.Firmware?.BiosDate;
         Put(v, "cpu", o.Cpu);
         Put(v, "model", string.Join(' ', new[] { a.Manufacturer, a.Model }.Where(x => !string.IsNullOrWhiteSpace(x))));

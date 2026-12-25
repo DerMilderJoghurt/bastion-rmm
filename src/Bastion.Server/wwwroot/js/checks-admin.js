@@ -8,7 +8,7 @@
     const table = card.querySelector('table'), body = table.tBodies[0], search = card.querySelector('[data-ca-search]'), Open = 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6';
     const num = n => n.toLocaleString(bastionLang.numbers), page = r => (r.net ? '/network-devices/' : '/devices/') + r.device;
     const url = (handler, args = {}) => `/settings/checks?${new URLSearchParams({ handler, ...args })}`;
-    const Order = ['bad', 'warn', 'unknown', 'ack', 'snoozed', 'quiet', 'unchecked', 'pending', 'ok', 'off'];
+    const Order = ['bad', 'warn', 'unknown', 'ack', 'snoozed', 'quiet', 'unchecked', 'setup', 'pending', 'ok', 'off'];
     // Bestätigte und zurückgestellte Alarme stehen für sich, sie zählen nicht mehr als Alarm.
     const badge = k => k === 'ack' || k === 'snoozed' ? el('span', 'badge ck-status ' + (k === 'ack' ? 'info' : 'al-later'), k === 'ack' ? 'Bestätigt' : 'Zurückgestellt') : C.badge(k);
     let list = [], sensors = new Map();

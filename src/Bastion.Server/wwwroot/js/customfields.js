@@ -101,7 +101,7 @@
             const shown = list.apply(rows), out = [];
             let last;
             for (const r of shown) {
-                if (grouped && shown.length === rows.length && r.category !== last) { last = r.category; const td = el('td', null, r.category || 'Ohne Kategorie'); td.colSpan = 6; out.push(el('tr', 'cf-group', td)); }
+                if (grouped && !list.sorted && shown.length === rows.length && r.category !== last) { last = r.category; const td = el('td', null, r.category || 'Ohne Kategorie'); td.colSpan = 6; out.push(el('tr', 'cf-group', td)); }
                 out.push(row(r));
             }
             if (!shown.length) { const td = el('td', 'empty-row', 'Nichts passt zum Filter.'); td.colSpan = 6; out.push(el('tr', null, td)); }

@@ -119,7 +119,7 @@
     </div>
     @if (Model.CanFiles)
     {
-        <aside class="remote-files card" data-remote-files data-can-upload="@(Model.CanEditFiles ? "1" : "0")" hidden>
+        <aside class="remote-files card" data-remote-files data-can-upload="@(Model.CanEditFiles ? "1" : "0")" data-folders="@(Model.Folders ? "1" : "0")" data-folders-hint="@Model.FoldersHint" hidden>
             <div class="remote-files-head">
                 <strong>Dateien</strong>
                 <span class="muted" data-rf-user></span>
@@ -135,8 +135,11 @@
             <ul class="remote-files-list" data-rf-list></ul>
             @if (Model.CanEditFiles)
             {
-                <label class="button secondary remote-files-upload">Dateien hochladen<input type="file" multiple hidden data-rf-upload /></label>
-                <p class="muted remote-files-hint">Oder Dateien auf das Bild ziehen bzw. mit Strg+V einfügen. Sie landen im angezeigten Ordner. Doppelklick lädt eine Datei vom Gerät herunter.</p>
+                <div class="remote-files-buttons">
+                    <label class="button secondary remote-files-upload">Dateien hochladen<input type="file" multiple hidden data-rf-upload /></label>
+                    <label class="button secondary remote-files-upload @(Model.Folders ? "" : "off")" data-tip="@(Model.FoldersHint ?? "Mit allen Unterordnern. Leere Unterordner kommen nur mit, wenn du den Ordner auf das Bild ziehst.")">Ordner hochladen<input type="file" webkitdirectory multiple hidden data-rf-upload-folder disabled="@(!Model.Folders)" /></label>
+                </div>
+                <p class="muted remote-files-hint">Oder Dateien und Ordner auf das Bild ziehen bzw. Dateien mit Strg+V einfügen. Sie landen im angezeigten Ordner. Doppelklick lädt eine Datei vom Gerät herunter.</p>
             }
             else
             {
@@ -191,6 +194,7 @@
     }
 </div>
 
+<script src="~/js/file-transfer.js" asp-append-version="true"></script>
 <script src="~/js/remote-files.js" asp-append-version="true"></script>
 <script src="~/js/remote-keys.js" asp-append-version="true"></script>
 @if (Model.CanChat) { <script src="~/js/chat.js" asp-append-version="true"></script> }

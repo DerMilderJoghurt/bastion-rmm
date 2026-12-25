@@ -27,6 +27,7 @@
             <h1>@Data(c.Name)</h1>
             @await Stars.ButtonAsync("customer", c.Id)
             @if (Model.Maintenances.Count > 0) { <span class="status maint">Wartung</span> }
+            @if (c.InSetup) { <span class="status setup" tabindex="0" data-tip="Checks laufen nicht und es gibt keine Alarme.">In Einrichtung</span> }
             @if (c.Number.Length > 0) { <span class="badge brand mono" data-tip="Kundennummer">@c.Number</span> }
         </div>
         <div class="device-sub">
@@ -47,6 +48,7 @@
                     @if (Model.CanMaintenance) { <button type="button" class="menu-item" data-open-dialog="cust-maint">@Html.Raw(Ico(Wrench)) Wartungsmodus</button> }
                     @if (Model.CanEdit) { <button type="button" class="menu-item" data-schedule-zone="customer" data-target="@c.Id">@Html.Raw(Ico("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2")) Zeitzone für Zeitpläne</button> }
                     @if (Model.CanScan) { <button type="button" class="menu-item" data-vuln-scan="customer" data-target="@c.Id">@Html.Raw(Ico("M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v5M12 16.5h.01")) Nach Schwachstellen scannen</button> }
+                    @if (Model.CanNetworks) { <button type="button" class="menu-item" data-extra-networks="customer" data-target="@c.Id">@Html.Raw(Ico("M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4")) Weitere Netze im VPN</button> }
                     @if (Model.RemoteDialog is not null) { <button type="button" class="menu-item" data-open-dialog="remote-dialog">@Html.Raw(Ico("M3 4h18v12H3zM8 20h8M12 16v4M8.5 10l2.5 2.5 4.5-4.5")) Fernwartung</button> }
                     @if (Model.InterfaceDialog is not null) { <button type="button" class="menu-item" data-open-dialog="interface-dialog">@Html.Raw(Ico("M3 5h18v14H3zM3 9h18M7 7h.01")) Agent-Oberfläche</button> }
                     @if (Model.PasswordRuleDialog is not null) { <button type="button" class="menu-item" data-open-dialog="password-rule-dialog">@Html.Raw(Ico("M15 7a4 4 0 1 1-3.9 4.9L4 19v2h3v-2h2v-2h2l1.1-1.1A4 4 0 0 1 15 7zM16 9h.01")) Admin-Kennwörter</button> }
@@ -141,6 +143,7 @@
                         <dt>Ausstehende Updates</dt><dd>@if (Model.UpdateCount > 0 && Model.TabVisible("updates")) { <a href="/customers/@c.Id?tab=updates">@Model.UpdateCount</a> } else { @Model.UpdateCount }</dd>
                     </dl>
                 </section>
+                @if (Model.Place is { } place) { <partial name="_PlaceCards" model="place" /> }
                 <section class="card block">
                     <h2 class="block-title"><span class="block-icon">@Html.Raw(Ico("M4 20V10M10 20V4M16 20v-7M22 20H2"))</span>Auf einen Blick</h2>
                     <dl class="facts right">
@@ -321,6 +324,7 @@
                                 @if (Model.CanMaintenance) { <button type="button" class="menu-item" data-open-dialog="site-maint-@s.Id">@Html.Raw(Ico(Wrench)) Wartungsmodus</button> }
                                 @if (Model.CanEdit) { <button type="button" class="menu-item" data-schedule-zone="site" data-target="@s.Id">@Html.Raw(Ico("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2")) Zeitzone für Zeitpläne</button> }
                                 @if (Model.CanEdit) { <a class="menu-item" href="/map?pin=site:@s.Id">@Html.Raw(Ico("M12 21s7-6.2 7-11.5a7 7 0 1 0-14 0C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z")) Ort auf der Karte</a> }
+                                @if (Model.CanNetworks) { <button type="button" class="menu-item" data-extra-networks="site" data-target="@s.Id">@Html.Raw(Ico("M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4")) Weitere Netze im VPN</button> }
                                 @if (Model.CanScan) { <button type="button" class="menu-item" data-vuln-scan="site" data-target="@s.Id">@Html.Raw(Ico("M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v5M12 16.5h.01")) Nach Schwachstellen scannen</button> }
                                 @if (Model.CanDelete)
                                 {
@@ -341,7 +345,7 @@
                             <svg class="site-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
                             <span class="site-pin">@Html.Raw(Ico("M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12zM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"))</span>
                             <span class="site-text">
-                                <span class="site-name">@Data(s.Name) @if (s.Headquarters) { <span class="badge brand">Hauptsitz</span> } @if (s.Maintenance) { <span class="status maint" data-tip="@(s.MaintenanceNote ?? "Der ganze Standort ist in Wartung")">Wartung</span> }</span>
+                                <span class="site-name">@Data(s.Name) @if (s.Headquarters) { <span class="badge brand">Hauptsitz</span> } @if (s.InSetup) { <span class="status setup" tabindex="0" data-tip="Checks laufen nicht und es gibt keine Alarme.">In Einrichtung</span> } @if (s.Maintenance) { <span class="status maint" data-tip="@(s.MaintenanceNote ?? "Der ganze Standort ist in Wartung")">Wartung</span> }</span>
                                 <span class="muted">@if (s.Address.Length > 0) { @Data(s.Address) } else { <text>Keine Anschrift hinterlegt.</text> }@if (s.Phone.Length > 0) { <text> · </text>@Data(s.Phone) }</span>
                                 @if (s.Tags.Count > 0) { <span class="cust-tags">@foreach (var t in s.Tags) { <span class="tag@(t.From is null ? "" : " inherited")" data-tip="@t.From" data-tag-name="@t.Name">@Data(t.Name)</span> }</span> }
                                 <span class="muted fine">@n @(n == 1 ? "Gerät" : "Geräte")@(Model.CanSeeDevices && n > 0 ? $" · {srv} Server / {s.Devices.Count - srv - net} Workstations{(net > 0 ? $" / {net} Netzwerkgeräte" : "")}" : "")</span>
@@ -417,6 +421,8 @@
     var onlineCount = Model.AgentCount - Model.AgentsOffline;
     <partial name="_NoticeDialog" model="new Bastion.Server.Notices.NoticeDialog(c.Id, true, onlineCount, Model.AgentCount, Model.Sites.Select(s => (s.Id, s.Name)).ToList())" />
 }
+<script src="~/js/extra-networks.js" asp-append-version="true"></script>
 <script src="~/js/scoped.js" asp-append-version="true"></script>
 <script src="~/js/tagbox.js" asp-append-version="true"></script>
 <script src="~/js/customer.js" asp-append-version="true"></script>
+<script src="~/js/place.js" asp-append-version="true"></script>

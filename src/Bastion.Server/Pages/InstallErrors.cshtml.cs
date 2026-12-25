@@ -15,13 +15,13 @@ namespace Bastion.Server.Pages;
 /// Installationsfehler (ab 0.76.1): Was bei Installationen, Aktualisierungen und Deinstallationen über Bastion schiefging, über alle Geräte, nach Programm, Ursache oder Gerät.
 /// Dazu die Ursache in Worten und das Protokoll des Installationsprogramms.
 /// </summary>
-public sealed partial class InstallErrorsModel(BastionDbContext db, AgentConnectionTracker tracker, UserAccess userAccess, DeviceActions deviceActions, Updates.ExtensionCatalog extensions) : PageModel
+public sealed partial class InstallErrorsModel(BastionDbContext db, AgentConnectionTracker tracker, UserAccess userAccess, DeviceActions deviceActions, Updates.ExtensionCatalog extensions, Updates.InstallQueues installs) : PageModel
 {
     public const int MaxRows = 3000;
 
     public sealed record Row(Guid Id, Guid Agent, [property: AsIs] string Device, [property: AsIs] string? Customer, Guid? CustomerId, [property: AsIs] string? Site, bool Online, DateTimeOffset At, string Action, string Key,
         string Title, string Source, string SourceName, [property: AsIs] string? Version, string? Code, string? Inner, string CauseKey, string Cause, string? Advice, [property: AsIs] string? Detail, string? Message,
-        bool AsUser, bool Log, DateTimeOffset? Fixed, bool Retry);
+        bool AsUser, bool Log, DateTimeOffset? Fixed, bool Retry, string? Queue, [property: AsIs] string? Package);
     public sealed record View(IReadOnlyList<Row> Rows, IReadOnlyList<object> Customers, bool More);
 
     public View Data { get; private set; } = new([], [], false);
@@ -66,9 +66,11 @@ public sealed partial class InstallErrorsModel(BastionDbContext db, AgentConnect
         return found.OrderBy(f => f.FixedUtc is not null).ThenByDescending(f => f.AtUtc).Select(f =>
         {
             var cause = InstallCauses.All.GetValueOrDefault(f.Cause) ?? InstallCauses.All[InstallCauses.Unknown];
-            return new Row(f.Id, f.AgentId, f.Hostname, f.Customer, f.CustomerId, f.Site, tracker.IsConnected(f.AgentId), f.AtUtc, f.Action, f.Key, f.Title, f.Source, SourceName(f.Source), f.Version,
+            return new Row(f.Id, f.AgentId, f.Hostname, f.Customer, f.CustomerId, f.Site, tracker.IsConnected(f.AgentId), f.AtUtc, f.Action == InstallActions.CleanReinstall ? InstallActions.Reinstall : f.Action, f.Key, f.Title, f.Source, SourceName(f.Source), f.Version,
                 f.Code is { } c ? InstallCauses.Show(c) : null, f.Inner is { } i ? InstallCauses.Show(i) : null, cause.Key, cause.Text, cause.Advice, f.Detail, f.Message, f.AsUser, f.Log, f.FixedUtc,
-                f.FixedUtc is null && !f.Custom && Again(f.Action, f.Key) is { } step && access.Has(step.Permission, f.CustomerId));
+                f.FixedUtc is null && !f.Custom && Again(f.Action, f.Key) is { } step && access.Has(step.Permission, f.CustomerId),
+                f.FixedUtc is null && installs.For(f.AgentId, f.Action, f.Key) is { } job ? Updates.InstallQueues.Text(job) : null,
+                f.Custom ? null : PackageOf(f.Action, f.Key, f.Source));
         }).ToList();
     }
 
@@ -127,15 +129,68 @@ public sealed partial class InstallErrorsModel(BastionDbContext db, AgentConnect
         var source = key.Split(':', 2) is [var s, _] ? s : null;
         if (source is not null && (source is "winget" or "office" || UnixSources.Contains(source) || extensions.IsSource(source)))
         {
-            var op = action switch { InstallActions.Install => "appinstall", InstallActions.Uninstall => "appuninstall", _ => "appupgrade" };
+            var op = action switch { InstallActions.Install => "appinstall", InstallActions.Uninstall => "appuninstall", InstallActions.Reinstall or InstallActions.CleanReinstall => Reinstall.Op, _ => "appupgrade" };
             var args = new Dictionary<string, string> { ["op"] = op, ["id"] = key, ["name"] = title };
             if (op == "appinstall" && !string.IsNullOrEmpty(version)) args["version"] = version;
+            if (op == Reinstall.Op) args["mode"] = action == InstallActions.CleanReinstall ? Reinstall.Clean : Reinstall.Over;
             if (asUser) args["runAs"] = "user";
             return new(op == "appuninstall" ? Permissions.SoftwareUninstall : Permissions.SoftwareInstall, AgentActions.UpdateAction, args, "apps." + op);
         }
         return action == InstallActions.Upgrade && source is null && System().IsMatch(key) ? new(Permissions.UpdatesInstall, AgentActions.UpdateAction, new() { ["op"] = "install", ["ids"] = key }, "updates.install") : null;
     }
     private static readonly string[] UnixSources = ["apt", "dnf", "zypper", "pacman", "brew", "cask", "snap", "flatpak", "mau"];
+
+    /// <summary>Kennung für „Neu installieren“, wenn der Fehler zu einem einzelnen Paket gehört, sonst null.</summary>
+    internal string? PackageOf(string action, string key, string source)
+    {
+        if (action == InstallActions.Uninstall) return null;
+        // Systempakete stehen ohne Quelle in der Liste, der Rest als „quelle:paket“.
+        var package = key.Contains(':') ? key : source is "apt" or "dnf" or "zypper" or "pacman" ? $"{source}:{key}" : null;
+        return package is not null && IsPackage(package) && Reinstall.Modes(package.Split(':')[0]).Count > 0 ? package : null;
+    }
+
+    [GeneratedRegex(@"^([a-z][a-z0-9]{1,15}):[A-Za-z0-9][A-Za-z0-9._+\-@/]{0,127}$")] private static partial Regex Package();
+    private bool IsPackage(string text) => Package().Match(text) is { Success: true } m && (m.Groups[1].Value is "winget" || UnixSources.Contains(m.Groups[1].Value) || extensions.IsSource(m.Groups[1].Value));
+
+    // ---------- Neu installieren ----------
+
+    public sealed record Wanted(Guid Agent, string? Package, string? Name);
+
+    /// <summary>
+    /// Installiert vorhandene Programme neu (ab 0.80.0), von allen Seiten aus. mode = over (darüber) oder clean (erst deinstallieren). Geräte, die offline sind, holen es nach.
+    /// </summary>
+    public async Task<IActionResult> OnPostReinstallAsync(string? items, string? mode, string? from, CancellationToken ct)
+    {
+        List<Wanted>? list;
+        try { list = global::System.Text.Json.JsonSerializer.Deserialize<List<Wanted>>(items ?? "", global::System.Text.Json.JsonSerializerOptions.Web); }
+        catch (global::System.Text.Json.JsonException) { return BadRequest(); }
+        if (list is not { Count: > 0 and <= SoftwareUpdatesModel.MaxDevicesPerRun } || mode is not (Reinstall.Over or Reinstall.Clean) || list.Any(w => w?.Package is not { } p || !IsPackage(p) || !Reinstall.Allows(p, mode))) return BadRequest();
+        var access = await userAccess.GetAsync(ct);
+        if (!access.HasAny(Permissions.SoftwareInstall)) return Forbid();
+        var ids = list.Select(w => w.Agent).Distinct().ToList();
+        var agents = await UserAccess.FilterDevices(db.Agents.AsNoTracking().Include(a => a.Site), access, Permissions.SoftwareInstall).Where(a => ids.Contains(a.Id) && a.RemovalRequestedUtc == null).ToDictionaryAsync(a => a.Id, ct);
+        var where = from switch { "updates" => "„Ausstehende Software-Updates“", "errors" => "„Installationsfehler“", "vulnerabilities" => "„Schwachstellen“", _ => "das Gerät" };
+        var results = new List<object>();
+        var denied = 0;
+        foreach (var w in list.DistinctBy(w => (w.Agent, w.Package!.ToLowerInvariant())))
+        {
+            // Wer erst deinstalliert, braucht auch dafür das Recht.
+            if (!agents.TryGetValue(w.Agent, out var agent) || mode == Reinstall.Clean && !access.Has(Permissions.SoftwareUninstall, agent.Site?.CustomerId)) { denied++; continue; }
+            var name = (w.Name ?? "").Trim();
+            if (name.Length is 0 or > 120 || name.Any(char.IsControl)) name = w.Package!.Split(':', 2)[1];
+            AgentActionResult r;
+            if (!AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.ReinstallMinVersion))
+                r = new(false, $"„Neu installieren“ braucht am Gerät mindestens Agent {AgentFeatures.ReinstallMinVersion}, installiert ist {agent.AgentVersion}.");
+            else
+            {
+                var args = new Dictionary<string, string> { ["op"] = Reinstall.Op, ["id"] = w.Package!, ["name"] = name, ["mode"] = mode };
+                try { r = await deviceActions.RunAsync(agent, Permissions.SoftwareInstall, AgentActions.UpdateAction, args, "apps." + Reinstall.Op, $"{name} ({w.Package}), {(mode == Reinstall.Clean ? "erst deinstalliert" : "darüber installiert")}, über {where}", ct); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { r = new(false, "Agent hat nicht geantwortet."); }
+            }
+            results.Add(new { agent = w.Agent, device = agent.Hostname, package = w.Package, name, r.Ok, message = Texts.Say(r.Message), queued = r.Queued(), job = r.JobId() });
+        }
+        return new JsonResult(new { results, denied });
+    }
 
     public async Task<IActionResult> OnPostRetryAsync(string? ids, CancellationToken ct)
     {

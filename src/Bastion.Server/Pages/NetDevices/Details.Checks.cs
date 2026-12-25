@@ -122,6 +122,7 @@ public sealed partial class DetailsModel
         var (all, wanted) = ((await CurrentAsync(ct)).Checks, Picked(ids));
         var asked = all.Where(c => wanted.Count == 0 || wanted.Contains(c.Check.Id)).ToList();
         var chosen = asked.Where(c => c.Runs).ToList();
+        if (chosen.Count == 0 && asked.Any(c => c is { Enabled: true, Setup: true })) return Answer(false, "Kunde oder Standort ist in Einrichtung, dort laufen keine Checks.");
         if (chosen.Count == 0) return Answer(false, asked.FirstOrDefault(c => c.Enabled && c.Problem is not null)?.Problem ?? (wanted.Count > 0 ? "Der Check ist ausgeschaltet." : "Auf diesem Gerät ist kein Check eingeschaltet."));
         var (results, error) = await MeasureAsync(new() { ["op"] = "run", ["ids"] = string.Join(',', chosen.Select(c => c.Check.Id)) }, "check.run", wanted.Count == 0 ? $"Alle: {Names(chosen)}" : Names(chosen), ct);
         if (results is null) return Answer(false, error!);

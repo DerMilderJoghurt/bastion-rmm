@@ -9,7 +9,7 @@
     const rows = JSON.parse(document.getElementById('wu-data').textContent || '[]')
         .map(u => ({ ...u, key: u.deviceId + '|' + u.id, rank: Severity[u.severity]?.[1] ?? 0 }));
     const checked = new Set();
-    let sort = 'rank', dir = -1, shown = [], page = [];
+    let shown = [], page = [];
     const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
     const bytes = n => {
         if (!(n > 0)) return '–';
@@ -18,12 +18,9 @@
         while (n >= 1024 && i < 3) { n /= 1024; i++; }
         return n.toLocaleString(bastionLang.numbers, { maximumFractionDigits: n < 10 && i > 1 ? 1 : 0 }) + ' ' + units[i];
     };
-    const compare = (a, b) => {
-        const x = a[sort], y = b[sort];
-        const c = typeof x === 'string' || typeof y === 'string'
-            ? String(x ?? '').localeCompare(String(y ?? ''), 'de', { numeric: true, sensitivity: 'base' }) : Number(x ?? 0) - Number(y ?? 0);
-        return c * dir || a.device.localeCompare(b.device, bastionLang.numbers, { numeric: true }) || a.title.localeCompare(b.title, bastionLang.numbers);
-    };
+    // Normal steht das Wichtigste vorn. Alles andere sortiert der Spaltenkopf, siehe sort.js.
+    rows.sort((a, b) => b.rank - a.rank || a.device.localeCompare(b.device, bastionLang.numbers, { numeric: true }) || a.title.localeCompare(b.title, bastionLang.numbers));
+    window.bastionSort.values(root.querySelector('table'), (u, key) => u[key] ?? '', { rank: 'rank' });
 
     const foot = window.bastionPaging.footerAfter(root.querySelector('.table-scroll'), 'windows-updates', () => render());
     const restart = () => { foot.reset(); render(); };
@@ -44,6 +41,7 @@
     }
     function row(u) {
         const tr = el('tr'), sel = el('td', 'sel');
+        tr.sortItem = u;
         const href = '/devices/' + encodeURIComponent(u.deviceId) + '?tab=updates';
         tr.dataset.href = href;
         if (canInstall) {
@@ -65,7 +63,7 @@
         return tr;
     }
     function render() {
-        shown = cf.apply(matches()).sort(compare);
+        shown = cf.apply(matches());
         page = foot.slice(shown);
         // Weggefiltertes wird abgewählt. Auswahl auf anderen Seiten bleibt und zählt am Knopf mit.
         const keys = new Set(shown.map(u => u.key));
@@ -77,14 +75,9 @@
             td.colSpan = 9; tr.append(td); body.append(tr);
         }
         $('[data-wu-count]').textContent = `${shown.length} ${shown.length === 1 ? 'ausstehendes Update' : 'ausstehende Updates'}`;
-        root.querySelectorAll('th[data-sort]').forEach(th => th.dataset.dir = th.dataset.sort === sort ? (dir > 0 ? 'asc' : 'desc') : '');
         sync();
     }
 
-    root.querySelectorAll('th[data-sort]').forEach(th => th.addEventListener('click', () => {
-        if (sort === th.dataset.sort) dir = -dir; else { sort = th.dataset.sort; dir = ['rank', 'size', 'reboot'].includes(sort) ? -1 : 1; }
-        restart();
-    }));
     $('[data-wu-search]').addEventListener('input', restart);
     for (const s of ['class', 'device', 'category']) $(`[data-wu-${s}]`).addEventListener('change', restart);
     $('[data-wu-all]')?.addEventListener('change', e => {

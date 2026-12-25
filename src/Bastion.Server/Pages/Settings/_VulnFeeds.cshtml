@@ -1,27 +1,19 @@
 @model Bastion.Server.Pages.Settings.DataSettingsModel
 @inherits TextView<TModel>
-@using Bastion.Server.Data
-@using Bastion.Server.Vulnerabilities
-@{
-    string At(DateTimeOffset? d) => d is { } x ? x.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "–";
-    // Die Jahrgänge der NVD und die Monate von Microsoft sind je eine Quelle.
-    var groups = Model.Feeds.GroupBy(f => f.Key.StartsWith("nvd") ? "NVD" : f.Key.StartsWith("msrc") ? "Microsoft" : f.Key.StartsWith("euvd") ? VulnFeeds.Label("euvd") : VulnFeeds.Label(f.Key)).ToList();
-}
-<div data-feeds data-running="@(Model.Vulnerabilities.Running is null ? "" : "1")">
-    <p class="muted">@Model.CveCount.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("de-DE")) CVEs, @StorageReport.Text(Model.Storage.Of(Pages.Settings.DataSettingsModel.VulnTables)) in der Datenbank.
-        @if (Model.Vulnerabilities.Running is { } running) { <strong>Lädt gerade: @running …</strong> }</p>
-    @if (groups.Count > 0)
+@{ var rows = Model.FeedRows; }
+<div data-feeds data-running="@(Model.Vulnerabilities.Running is null && !Model.Vulnerabilities.Playing ? "" : "1")">
+    <p class="muted">@Model.CveCount.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("de-DE")) CVEs, @StorageReport.Text(Model.Storage.Of(Pages.Settings.DataSettingsModel.VulnTables)) in der Datenbank.</p>
+    @if (rows.Count > 0)
     {
         <div class="table-scroll" data-no-fit>
-            <table class="devices" data-cols="set-feeds"><thead><tr><th>Quelle</th><th>Zuletzt geladen</th><th>Zustand</th></tr></thead><tbody>
-                @foreach (var g in groups)
+            <table class="devices" data-cols="set-feeds"><thead><tr><th>Quelle</th><th>Status</th><th>Zuletzt geladen</th><th>Zustand</th></tr></thead><tbody>
+                @foreach (var r in rows)
                 {
-                    var loaded = g.Where(f => f.FetchedUtc is not null).ToList();
-                    var error = g.OrderByDescending(f => f.TriedUtc).FirstOrDefault(f => f.Error is not null)?.Error;
-                    // „nvd“ und „msrc“ sind nur Sammelnummern, geladen werden die einzelnen Dateien.
-                    var open = g.Count(f => f.FetchedUtc is null && f.Key is not ("nvd" or "msrc"));
-                    <tr><td>@g.Key</td><td>@At(loaded.Count > 0 ? loaded.Max(f => f.FetchedUtc) : null)</td>
-                        <td>@if (error is not null) { <span class="badge bad">Fehler</span> <span class="muted fine">@error</span> } else if (open > 0) { <span class="badge info">Wird geladen</span> } else { <span class="badge ok">Aktuell</span> }</td></tr>
+                    <tr data-feed="@r.Name"><td>@r.Name</td>
+                        <td class="feed-status" data-filter="@r.Status.Word"><span class="badge @r.Status.Badge">@r.Status.Text</span> <span class="muted fine">@r.Status.Detail</span>
+                            <span class="feed-bar" hidden="@(r.Status.Percent is null)"><span style="width:@(r.Status.Percent ?? 0)%"></span></span></td>
+                        <td data-feed-at>@r.Loaded</td>
+                        <td data-feed-result data-filter="@r.Result"><span class="badge @r.Badge">@r.Result</span> <span class="muted fine">@r.Error</span></td></tr>
                 }
             </tbody></table>
         </div>

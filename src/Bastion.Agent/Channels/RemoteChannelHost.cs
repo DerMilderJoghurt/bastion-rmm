@@ -107,7 +107,10 @@ public sealed class ChannelSocket(WebSocket ws)
 {
     private readonly SemaphoreSlim _send = new(1, 1);
 
-    public async Task SendAsync(byte type, ReadOnlyMemory<byte> payload, CancellationToken ct, uint? id = null)
+    /// <param name="ct">Bricht das Warten auf die Reihe ab, ohne <paramref name="line"/> auch das Senden selbst.</param>
+    /// <param name="line">Bricht nur das Senden ab. Ein halb gesendetes Paket beendet nämlich die ganze Verbindung, deshalb gehört
+    /// hierher das Ende der Sitzung und nicht das Abbrechen einer einzelnen Übertragung.</param>
+    public async Task SendAsync(byte type, ReadOnlyMemory<byte> payload, CancellationToken ct, uint? id = null, CancellationToken? line = null)
     {
         var header = id is null ? 1 : 5;
         var buffer = new byte[header + payload.Length];
@@ -115,7 +118,7 @@ public sealed class ChannelSocket(WebSocket ws)
         if (id is { } v) System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(buffer.AsSpan(1), v);
         payload.CopyTo(buffer.AsMemory(header));
         await _send.WaitAsync(ct);
-        try { await ws.SendAsync(buffer, WebSocketMessageType.Binary, true, ct); }
+        try { await ws.SendAsync(buffer, WebSocketMessageType.Binary, true, line ?? ct); }
         finally { _send.Release(); }
     }
 

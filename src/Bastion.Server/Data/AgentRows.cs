@@ -12,7 +12,7 @@ public static class AgentRows
     internal static readonly string[] Inventory =
     [
         nameof(AgentEntity.SoftwareJson), nameof(AgentEntity.ServicesJson), nameof(AgentEntity.RolesJson), nameof(AgentEntity.HardwareJson),
-        nameof(AgentEntity.UsersJson), nameof(AgentEntity.InventorySumsJson), nameof(AgentEntity.InventoryErrorsJson),
+        nameof(AgentEntity.UsersJson), nameof(AgentEntity.InventorySumsJson), nameof(AgentEntity.InventoryErrorsJson), nameof(AgentEntity.LiveSectionsJson),
     ];
 
     private static readonly Expression<Func<AgentEntity, AgentEntity>> Light = Build();

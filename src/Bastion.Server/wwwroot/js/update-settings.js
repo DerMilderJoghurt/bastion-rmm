@@ -34,6 +34,8 @@
         auto.submit();
     });
 
+    document.querySelector('[data-av-internet]')?.addEventListener('change', e => e.currentTarget.submit());
+
     // ---- Reihenfolge ----
     const stages = document.querySelector('[data-av-stages-dialog]');
     if (!stages) return; // nur ansehen

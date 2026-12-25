@@ -5,7 +5,7 @@
     ViewData["Bare"] = true;
 }
 
-<div class="files" data-files data-session="@Model.SessionId.ToString("N")" data-read-only="@(Model.ReadOnly ? "1" : "0")" data-windows="@(Model.Windows ? "1" : "0")" data-storage="@(Model.Storage ? "1" : "0")" data-device="@Model.Device.Id" data-account="@Model.Account">
+<div class="files" data-files data-session="@Model.SessionId.ToString("N")" data-read-only="@(Model.ReadOnly ? "1" : "0")" data-windows="@(Model.Windows ? "1" : "0")" data-storage="@(Model.Storage ? "1" : "0")" data-device="@Model.Device.Id" data-account="@Model.Account" data-folders="@(Model.Folders ? "1" : "0")" data-folders-hint="@Model.FoldersHint">
     <div class="remote-bar">
         @Html.AntiForgeryToken()
         <strong class="remote-host">@Data(Model.Device.Hostname)</strong>
@@ -26,7 +26,8 @@
         @if (!Model.ReadOnly)
         {
             <button type="button" class="button secondary" data-files-mkdir data-in-folder>Neuer Ordner</button>
-            <label class="button" data-in-folder data-tip="Oder Dateien einfach in die Liste ziehen">Hochladen<input type="file" multiple hidden data-files-upload /></label>
+            <label class="button secondary @(Model.Folders ? "" : "off")" data-in-folder data-tip="@(Model.FoldersHint ?? "Mit allen Unterordnern. Leere Unterordner kommen nur mit, wenn du den Ordner in die Liste ziehst.")">Ordner hochladen<input type="file" webkitdirectory multiple hidden data-files-upload-folder disabled="@(!Model.Folders)" /></label>
+            <label class="button" data-in-folder data-tip="Oder Dateien und Ordner einfach in die Liste ziehen">Hochladen<input type="file" multiple hidden data-files-upload /></label>
         }
         <button type="button" class="icon-button" data-files-tab data-tip="In eigenem Tab öffnen. Dort startet eine neue Verbindung im selben Ordner." aria-label="In eigenem Tab öffnen" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
@@ -91,11 +92,11 @@
             </div>
             <div class="files-list" data-files-drop>
                 <table class="devices files-table" data-cols="files">
-                    <thead><tr><th class="files-check"><input type="checkbox" data-files-all aria-label="Alle auswählen" /></th><th>Name</th><th class="num">Größe</th><th>Geändert</th><th></th></tr></thead>
+                    <thead><tr><th class="files-check"><input type="checkbox" data-files-all aria-label="Alle auswählen" /></th><th data-sort="name">Name</th><th class="num" data-sort="size">Größe</th><th data-sort="modified">Geändert</th><th></th></tr></thead>
                     <tbody data-files-rows></tbody>
                 </table>
                 <div class="files-empty muted" data-files-empty hidden>Ordner ist leer.</div>
-                <div class="files-dropzone" data-files-dropzone hidden>Dateien hier ablegen, um sie in diesen Ordner hochzuladen</div>
+                <div class="files-dropzone" data-files-dropzone hidden>@(Model.Folders ? "Dateien und Ordner hier ablegen, um sie in diesen Ordner hochzuladen" : "Dateien hier ablegen, um sie in diesen Ordner hochzuladen")</div>
             </div>
         </section>
     </div>
@@ -177,7 +178,7 @@
             <div data-search-hidden></div>
             <div class="files-results">
                 <table class="devices files-table" data-cols="files-results">
-                    <thead><tr><th><button type="button" data-search-sort="name">Name</button></th><th><button type="button" data-search-sort="path">Ordner</button></th><th class="num"><button type="button" data-search-sort="size">Größe</button></th><th><button type="button" data-search-sort="modified">Geändert</button></th><th></th></tr></thead>
+                    <thead><tr><th data-sort="name">Name</th><th data-sort="path">Ordner</th><th class="num" data-sort="size">Größe</th><th data-sort="modified">Geändert</th><th></th></tr></thead>
                     <tbody data-search-rows></tbody>
                 </table>
             </div>
@@ -230,4 +231,5 @@
     </dialog>
 </div>
 
+<script src="~/js/file-transfer.js" asp-append-version="true"></script>
 <script src="~/js/files.js" asp-append-version="true"></script>

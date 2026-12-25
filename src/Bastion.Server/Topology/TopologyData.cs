@@ -87,7 +87,7 @@ public static class TopologyData
 
     private static List<string[]> Facts(params (string Name, string? Value)[] all) => [.. all.Where(f => !string.IsNullOrWhiteSpace(f.Value)).Select(f => new[] { f.Name, f.Value! })];
     private static T? Read<T>(string? json, JsonSerializerOptions? options) where T : class { try { return string.IsNullOrEmpty(json) ? null : JsonSerializer.Deserialize<T>(json, options); } catch (JsonException) { return null; } }
-    internal static string Speed(long bps) => bps >= 1_000_000_000 ? $"{bps / 1e9:0.#} GBit/s" : $"{bps / 1e6:0.#} MBit/s";
+    internal static string Speed(long bps) => (bps >= 1_000_000_000 ? $"{bps / 1e9:0.#} GBit/s" : $"{bps / 1e6:0.#} MBit/s").Replace('.', ',');
 
     /// <summary>Ein Netzwerkgerät ohne Standort steht dort, wo das überwachende Gerät steht, sonst am Hauptsitz.</summary>
     private static Guid? Near(NetworkDeviceEntity d, Dictionary<Guid, Guid?> siteOf, List<SiteEntity> sites)

@@ -10,10 +10,9 @@
     const rows = $('[data-live-rows]'), stateEl = $('[data-live-state]'), filter = $('[data-live-filter]');
     if (!rows) return;
     const links = kind === 'hyperv' ? window.bastionVmLinks(root) : null;
-    let items = [], sort = kind === 'roles' ? { key: 'displayName', dir: 1 } : kind === 'sessions' ? { key: 'user', dir: 1 } : { key: 'name', dir: 1 }, busy = false;
-    const NumKeys = ['sizeBytes', 'cpu', 'memoryAssigned', 'uptime', 'checkpoints', 'idleSeconds'];
+    let items = [], busy = false;
 
-    const fmtBytes = n => n == null || n < 0 ? '–' : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(n < 104857600 ? 1 : 0)} MB` : `${(n / 1073741824).toFixed(1).replace('.', bastionLang.comma)} GB`;
+    const fmtBytes = n => n == null || n < 0 ? '–' : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(n < 104857600 ? 1 : 0).replace('.', bastionLang.comma)} MB` : `${(n / 1073741824).toFixed(1).replace('.', bastionLang.comma)} GB`;
     const fmtDate = d => d ? new Date(d + 'T00:00:00').toLocaleDateString(bastionLang.dates) : '—';
     const fmtTime = d => d ? new Date(d).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' }) : '—';
     const fmtUptime = s => {
@@ -58,30 +57,22 @@
         save: 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6', console: 'M3 4h18v12H3zM8 20h8M12 16v4', restore: 'M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5', trash: 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
         uninstall: 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', details: 'M12 8h.01M11 12h1v5h1M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
     };
-    function sortBy(list) {
-        const { key, dir } = sort;
-        return list.slice().sort((a, b) => {
-            const x = a[key] ?? '', y = b[key] ?? '';
-            return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'de', { sensitivity: 'base', numeric: true })) * dir;
-        });
-    }
-    root.querySelectorAll('th[data-sort]').forEach(th => th.addEventListener('click', () => {
-        const key = th.dataset.sort;
-        sort = sort.key === key ? { key, dir: -sort.dir } : { key, dir: NumKeys.includes(key) || key === 'installed' ? -1 : 1 };
-        render();
-    }));
-    const markSort = () => root.querySelectorAll('th[data-sort]').forEach(th => th.dataset.dir = th.dataset.sort === sort.key ? (sort.dir > 0 ? 'asc' : 'desc') : '');
+    // Normal ist nach dem Namen. Alles andere sortiert der Spaltenkopf, siehe sort.js.
+    const Usual = { roles: 'displayName', sessions: 'user' }[kind] ?? 'name';
+    const usual = list => list.slice().sort((a, b) => String(a[Usual] ?? '').localeCompare(String(b[Usual] ?? ''), bastionLang.numbers, { sensitivity: 'base', numeric: true }));
+    window.bastionSort.values(rows.closest('table'), (x, key) => x[key] ?? '', { installed: 'date', logon: 'date', uptime: 'dur', idleSeconds: 'dur', update: 'rank', version: 'ver' });
     const title = (text, shown) => $('[data-live-title]').textContent = `${text} (${shown}${shown !== items.length ? ` von ${items.length}` : ''})`;
     filter.addEventListener('input', () => { swFoot?.reset(); render(); });
 
     // ---- Software ----
     const Badges = { dpkg: 'outline', rpm: 'outline', flatpak: 'brand', snap: 'brand' };
-    const SourceText = { msi: 'MSI', msi32: 'MSI (32 Bit)', exe: 'Setup', exe32: 'Setup (32 Bit)', dpkg: 'APT', rpm: 'RPM', flatpak: 'Flatpak', snap: 'Snap', app: 'App', brew: 'Homebrew', cask: 'Homebrew (App)', agent: 'Bastion' };
+    const SourceText = { msi: 'MSI', msi32: 'MSI (32 Bit)', exe: 'Setup', exe32: 'Setup (32 Bit)', dpkg: 'APT', rpm: 'RPM', flatpak: 'Flatpak', snap: 'Snap', app: 'App', brew: 'Homebrew (Terminal)', cask: 'Homebrew (App)', agent: 'Bastion' };
     // Abgleich mit der Paketverwaltung (nur wenn das Gerät online ist; ab 0.22.0, Linux/macOS und „Aktualisieren“ ab 0.23.0).
     const appsWanted = root.dataset.apps === '1', windows = root.dataset.os === 'windows', canInstall = root.dataset.canInstall === '1';
     const MgrName = { winget: 'Winget', ...Object.fromEntries((window.bastionSources || []).map(s => [s.id, s.name])), apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', brew: 'Homebrew', cask: 'Homebrew', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', office: 'Office' };
-    let apps = null, extras = [], matches = new Map(), adopting = null, compared = new Set(), searching = false;
-    const takeApps = d => { apps = d.apps || []; extras = d.extras || []; compared = new Set(d.compared || []); searching = !!d.job; matches = new Map((d.matches || []).map(c => [c.app, c])); };
+    let apps = null, managers = [], extras = [], matches = new Map(), adopting = null, compared = new Set(), searching = false, queue = false;
+    const Queue = window.bastionInstalls;
+    const takeApps = d => { apps = d.apps || []; managers = d.managers || []; extras = d.extras || []; compared = new Set(d.compared || []); searching = !!d.job; queue = !!d.queue; matches = new Map((d.matches || []).map(c => [c.app, c])); };
     const swFoot = kind === 'software' ? window.bastionPaging.footerAfter(root.querySelector('.table-scroll'), 'software', () => render()) : null;
     const norm = v => (v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     function appMatch(s) {
@@ -120,7 +111,7 @@
     document.addEventListener('bastion:apps', e => { if (appsWanted && kind === 'software' && e.detail?.apps) { takeApps(e.detail); render(); } });
     function softwareMatches() {
         const q = filter.value.trim().toLowerCase(), scope = $('[data-inv-scope]').value;
-        return items.filter(s => (!q || [s.name, s.publisher, s.version, s.user, s.detail].some(v => (v || '').toLowerCase().includes(q))) && (!scope || s.scope === scope));
+        return usual(items).filter(s => (!q || [s.name, s.publisher, s.version, s.user, s.detail].some(v => (v || '').toLowerCase().includes(q))) && (!scope || s.scope === scope));
     }
     const swFilter = swFoot && window.bastionFilter.attach(rows.closest('table'), { items: softwareMatches, row: softwareRow, change: () => { swFoot.reset(); render(); } });
     function renderSoftware() {
@@ -129,7 +120,8 @@
         swFilter.refresh();
         const list = swFilter.apply(softwareMatches());
         title('Software', list.length);
-        rows.replaceChildren(...swFoot.slice(sortBy(list)).map(softwareRow));
+        rows.replaceChildren(...swFoot.slice(list).map(softwareRow));
+        markedButton();
     }
     function softwareRow(s) {
         const tr = el('tr');
@@ -139,13 +131,28 @@
         if (s.location) name.append(el('span', 'muted fine sw-path', s.location));
         const area = el('td');
         area.append(s.scope === 'user' ? el('span', 'badge warn', s.user ? `Nur ${s.user}` : 'Nur ein Benutzer') : 'Alle Benutzer');
-        const act = el('td', 'live-actions');
-        if (can.uninstall && s.canUninstall) act.append(iconButton('Deinstallieren', Icons.uninstall, () => uninstall(s), 'danger'));
+        const act = el('td', 'live-actions ck-acts');
+        const wanted = packageOf(s), coming = wanted && Queue?.find(wanted);
+        if (Again?.may && s.source !== 'agent' && !coming) {
+            const why = !appsWanted || !apps ? 'Die Paketquellen des Geräts sind noch nicht gelesen.' : Again.why(wanted);
+            const b = iconButton(why || 'Neu installieren …', Again.Icon, () => { if (!why) Again.open([reinstallItem(s)]); }, why ? 'off' : '');
+            b.setAttribute('aria-label', 'Neu installieren');
+            act.append(b);
+        } else if (coming && !coming.op.endsWith('upgrade')) act.append(Queue.mini(coming));
+        const leaving = Queue?.find(s.id, true);
+        if (leaving) act.append(Queue.mini(leaving));
+        else if (can.uninstall && s.canUninstall) act.append(iconButton('Deinstallieren', Icons.uninstall, () => uninstall(s), 'danger'));
         const m = appsWanted ? appMatch(s) : null;
         const src = td(SourceText[s.source] || s.source, 'muted fine');
         if (Badges[s.source] !== undefined) src.replaceChildren(el('span', 'badge ' + Badges[s.source], SourceText[s.source].toUpperCase()));
         // Über eine Paketverwaltung erkannt: Badge statt Installationsart.
         if (m && windows) { src.replaceChildren(el('span', 'badge brand', (MgrName[m.source] || m.source).toUpperCase())); src.title = `${MgrName[m.source] || m.source}: ${m.id} · ${SourceText[s.source] || s.source || ''}`; }
+        if (Again?.may) {
+            const c = el('td', 'sel'), box = el('input'); box.type = 'checkbox'; box.checked = marked.has(s.id); box.disabled = !wanted || !Again.can(wanted); box.setAttribute('aria-label', `${s.name} auswählen`);
+            if (box.disabled) c.dataset.tip = Again.why(wanted);
+            box.addEventListener('change', () => { box.checked ? marked.add(s.id) : marked.delete(s.id); markedButton(); });
+            c.append(box); tr.append(c);
+        }
         tr.append(name, td(s.version, 'muted'), td(s.publisher), area, td(fmtDate(s.installed), 'muted'), td(s.sizeBytes ? fmtBytes(s.sizeBytes) : '—', 'num'), src);
         if (appsWanted) {
             const u = el('td');
@@ -165,7 +172,9 @@
             else if (m?.available) {
                 const box = el('span', 'inv-upd');
                 box.append(el('span', 'badge upd', `↑ ${m.available}`));
-                if (canInstall && window.bastionApps) {
+                const waits = Queue?.find(`${m.source}:${m.id}`, false, true);
+                if (waits) box.append(Queue.badge(waits));
+                else if (canInstall && window.bastionApps) {
                     const b = el('button', 'button small secondary', 'Aktualisieren'); b.type = 'button';
                     b.addEventListener('click', () => { b.disabled = true; window.bastionApps.upgrade(m.source, m.id, s.name); });
                     box.append(b);
@@ -179,6 +188,32 @@
         tr.append(act);
         return tr;
     }
+    // ---- Neu installieren (ab 0.80.0) ----
+    const Again = kind === 'software' ? window.bastionReinstall : null, marked = new Set();
+    /** „quelle:paket“, wenn eine Paketverwaltung das Programm kennt, sonst leer. */
+    function packageOf(s) {
+        const [pre, id] = (s.id || '').split('|');
+        if (!windows && id) {
+            const own = pre === 'dpkg' ? 'apt' : pre === 'rpm' ? managers.find(m => m === 'dnf' || m === 'zypper') : ['flatpak', 'snap', 'cask', 'brew', 'pacman'].includes(pre) ? pre : '';
+            return own ? `${own}:${id}` : '';
+        }
+        const m = appsWanted ? appMatch(s) : null;
+        return m && !m.note ? `${m.source}:${m.id}` : '';
+    }
+    const reinstallItem = s => ({ agent: base.split('/').pop(), package: packageOf(s), name: s.name });
+    function markedButton() {
+        const b = $('[data-inv-reinstall]'); if (!b) return;
+        const list = items.filter(s => marked.has(s.id)), all = $('[data-inv-all]'), boxes = [...rows.querySelectorAll('tr:not(.cf-out) > td.sel input:not(:disabled)')];
+        b.hidden = !list.length;
+        b.querySelector('span').textContent = `${list.length} neu installieren`;
+        all.checked = boxes.length > 0 && boxes.every(x => x.checked); all.disabled = !boxes.length;
+    }
+    $('[data-inv-reinstall]')?.addEventListener('click', async () => {
+        const done = await Again.open(items.filter(s => marked.has(s.id)).map(reinstallItem));
+        if (done?.some(x => x.ok)) { marked.clear(); render(); }
+    });
+    $('[data-inv-all]')?.addEventListener('change', e => { for (const x of rows.querySelectorAll('tr:not(.cf-out) > td.sel input:not(:disabled)')) if (x.checked !== e.target.checked) x.click(); });
+
     // Nicht über Chocolatey oder eine Erweiterung installiert, aber dort zu finden (Agent ab 0.69.0).
     function matchCell(c) {
         const box = el('span', 'inv-upd'), source = MgrName[c.source] || c.source;
@@ -189,8 +224,10 @@
         }
         else if (c.newer) { box.append(el('span', 'badge upd', `↑ ${c.version}`)); box.title = `${source}: ${c.package}`; }
         else { box.append(el('span', 'muted fine', 'Aktuell')); box.title = `Verglichen mit ${c.package} ${c.version} aus ${source}`; }
-        if (canInstall) {
-            const b = el('button', 'button small secondary', `In ${source} übernehmen`); b.type = 'button'; b.disabled = searching || !!adopting;
+        const waits = Queue?.find(`takeover:${c.source}/${c.package}`);
+        if (waits) box.append(Queue.badge(waits));
+        else if (canInstall) {
+            const b = el('button', 'button small secondary', `In ${source} übernehmen`); b.type = 'button'; b.disabled = !queue && (searching || !!adopting);
             b.addEventListener('click', () => adopt(c, b));
             box.append(b);
         }
@@ -202,11 +239,12 @@
         const r = await post('Updates', { op: 'extra', extra: `takeover:${c.source}/${c.package}`, name: c.name });
         toast(r.message, r.ok);
         if (!r.ok) { b.disabled = false; return; }
+        if (Queue?.active) { Queue.refresh(); return; }
         adopting = c;
         setTimeout(loadApps, 1500);
     }
     async function uninstall(s) {
-        if (!await bastionConfirm(`„${s.name}“ still deinstallieren? Das Gerät meldet sich erst, wenn die Deinstallation fertig ist (bis zu 10 Minuten).`)) return;
+        if (!await bastionConfirm(`„${s.name}“ still deinstallieren?${Queue?.active ? '' : ' Das Gerät meldet sich erst, wenn die Deinstallation fertig ist (bis zu 10 Minuten).'}`)) return;
         setState(`${s.name}: wird deinstalliert …`, 'maint');
         let r = await post('Uninstall', { app: s.id, name: s.name });
         if (!r.ok && r.data) {
@@ -217,9 +255,16 @@
             setState(`${s.name}: wird deinstalliert …`, 'maint');
             r = await post('Uninstall', { app: s.id, name: s.name, with: r.data });
         }
+        if (r.ok && r.output && Queue) { setState('', ''); toast(r.message, true); Queue.refresh(); return; }
         if (r.ok || !r.report || !await window.bastionInstallError.open({ agent: base.split('/').pop(), job: r.report, wait: true, message: r.message })) toast(r.message, r.ok);
         await load(true);
     }
+
+    // Fertiges verschwindet aus der Liste, ohne dass jemand neu lädt.
+    if (kind === 'software') document.addEventListener('bastion:installs', e => {
+        if (e.detail.done.length) { load(true); if (appsWanted) loadApps(); }
+        else render();
+    });
 
     // ---- Rollen ----
     const TypeText = { role: 'Rolle', roleservice: 'Rollendienst', feature: 'Feature' };
@@ -248,7 +293,7 @@
         return { roots, children };
     }
     const typeRank = r => r.type === 'feature' ? 1 : 0;
-    const roleSort = list => sort.key === 'type' ? sortBy(list) : sortBy(list).sort((a, b) => typeRank(a) - typeRank(b));
+    const roleSort = list => roleFilter.order(usual(list).sort((a, b) => typeRank(a) - typeRank(b)));
     function renderRoles() {
         const found = roleMatches(), hits = new Set(roleFilter.apply(found)), all = hits.size === items.length, { roots, children } = roleTree(), out = [];
         // Mit Suche oder Filter ist alles aufgeklappt, und das Übergeordnete eines Treffers bleibt blass stehen.
@@ -276,7 +321,6 @@
         toggle.hidden = !parents.length; toggle.disabled = !all;
         toggle.textContent = parents.some(r => !closed.has(r.name)) ? 'Alle zuklappen' : 'Alle aufklappen';
         rows.replaceChildren(...out);
-        markSort();
     }
     if (kind === 'roles') $('[data-tree-all]').addEventListener('click', () => {
         const parents = items.filter(r => items.some(c => lower(c.parent) === lower(r.name)));
@@ -333,8 +377,9 @@
         const q = filter.value.trim().toLowerCase();
         const list = q ? items.filter(v => v.name.toLowerCase().includes(q)) : items;
         title('Virtuelle Maschinen', list.length);
-        rows.replaceChildren(...sortBy(list).map(v => {
+        rows.replaceChildren(...usual(list).map(v => {
             const tr = el('tr', 'clickable');
+            tr.sortItem = v;
             tr.addEventListener('click', () => openVm(v));
             const st = el('td'); st.append(el('span', 'badge ' + StateCls[v.state], StateText[v.state] || v.state));
             const act = el('td', 'live-actions');
@@ -346,7 +391,7 @@
             if (device) name.append(' ', device);
             tr.append(name, st, td(v.state === 'running' ? `${v.cpu} %` : '—', 'num'),
                 td(v.memoryAssigned ? fmtBytes(v.memoryAssigned) : '—', 'num'), td(v.state === 'running' ? fmtUptime(v.uptime) : '—', 'num muted'),
-                td(String(v.checkpoints), 'num'), act);
+                window.bastionSnaps.count(v.checkpoints, () => { openVm(v); showPane('checkpoints'); }), act);
             return tr;
         }));
     }
@@ -419,12 +464,14 @@
             const net = dialog.querySelector('[data-vm-net]');
             net.replaceChildren(...(x.network.length ? x.network.map(n => {
                 const tr = el('tr');
+                tr.sortItem = n;
                 tr.append(td(n.name), td(n.switch), td(n.addresses.length ? n.addresses.join(', ') : '—', 'mono fine'), td(n.mac, 'mono fine'), td(n.vlan != null ? String(n.vlan) : '—'));
                 return tr;
             }) : [emptyRow(5, 'Keine Netzwerkkarten')]));
             const disks = dialog.querySelector('[data-vm-disks]');
             disks.replaceChildren(...(x.disks.length ? x.disks.map(d => {
                 const tr = el('tr');
+                tr.sortItem = d;
                 const file = td(d.path.split('\\').pop(), 'mono fine'); file.title = d.path;
                 tr.append(file, td(d.controller), td([d.format, d.type].filter(Boolean).join(' · ') || '—'), td(d.size ? fmtBytes(d.size) : '—', 'num'), td(d.used ? fmtBytes(d.used) : '—', 'num'));
                 return tr;
@@ -439,15 +486,18 @@
     function renderCheckpoints(list) {
         const body = dialog.querySelector('[data-vm-checkpoints]');
         dialog.querySelector('[data-vm-tab=checkpoints]').textContent = `Prüfpunkte (${list.length})`;
-        body.replaceChildren(...(list.length ? list.slice().reverse().map(c => {
+        body.replaceChildren(...(list.length ? window.bastionSnaps.rows(list, { id: c => c.id, parent: c => c.parentId || list.find(p => p.name === c.parent)?.id, time: c => c.created }).map(entry => {
+            const c = entry.item;
+            if (!c) return window.bastionSnaps.now(entry, 4);
             const tr = el('tr');
+            tr.sortItem = c;
             const act = el('td', 'live-actions');
             if (can.checkpoints) {
                 act.append(iconButton('Auf diesen Prüfpunkt zurücksetzen', Icons.restore, () => checkpointOp(c, 'restore')),
                     iconButton('Prüfpunkt löschen', Icons.trash, () => checkpointOp(c, 'deletecheckpoint'), 'danger'));
                 act.querySelectorAll('button').forEach(b => { b.disabled = stand.offline; });
             }
-            tr.append(td(c.name), td(fmtTime(c.created), 'muted'), td(c.parent, 'muted'), act);
+            tr.append(window.bastionSnaps.cell(entry, c.name), td(fmtTime(c.created), 'muted'), td(c.parent, 'muted'), act);
             return tr;
         }) : [emptyRow(4, 'Keine Prüfpunkte')]));
     }
@@ -470,8 +520,9 @@
         const q = filter.value.trim().toLowerCase(), state = $('[data-inv-state]').value;
         const list = items.filter(s => (!q || [s.user, s.client].some(v => (v || '').toLowerCase().includes(q))) && window.bastionPick.has(state, s.state));
         title('Angemeldete Benutzer', list.length);
-        rows.replaceChildren(...(list.length ? sortBy(list).map(s => {
+        rows.replaceChildren(...(list.length ? usual(list).map(s => {
             const tr = el('tr'), user = el('td'), st = el('td'), act = el('td', 'live-actions');
+            tr.sortItem = s;
             user.append(el('strong', '', s.user));
             if (s.console) user.append(' ', el('span', 'badge', 'Konsole'));
             const [text, cls] = leaving.has(s.id) ? ['Wird abgemeldet …', 'maint'] : SessionState[s.state] || SessionState.other;
@@ -520,7 +571,6 @@
         finally { busy = false; }
     }
     function render() {
-        markSort();
         if (kind === 'software') renderSoftware(); else if (kind === 'roles') renderRoles(); else if (kind === 'sessions') renderSessions(); else renderVms();
     }
     $('[data-inv-scope]')?.addEventListener('change', render);

@@ -1,5 +1,6 @@
 using Bastion.Sensors;
 using Bastion.Server.Agents;
+using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -31,9 +32,15 @@ public sealed class ContactAlarms(IServiceScopeFactory scopes, AgentConnectionTr
         var open = (await db.CheckAlarms.Where(a => a.CheckId == null && a.EndedUtc == null).ToListAsync(ct)).ToDictionary(a => a.DeviceId);
         var maintained = await CheckService.MaintainedAsync(db, null, now, ct);
         var seen = new HashSet<Guid>();
+        // Kunden und Standorte in Einrichtung melden nichts. Was noch offen ist, endet damit.
+        foreach (var id in await Commissioning.DevicesAsync(db, null, ct))
+        {
+            seen.Add(id);
+            if (open.GetValueOrDefault(id) is { } alarm) (alarm.EndedUtc, alarm.EndReason) = (now, Commissioning.EndReason);
+        }
         foreach (var a in await Columns(db.Agents.AsNoTracking().Where(a => a.RemovalRequestedUtc == null && a.LastSeenUtc != null)).ToListAsync(ct))
         {
-            seen.Add(a.Id);
+            if (!seen.Add(a.Id)) continue;
             var alarm = open.GetValueOrDefault(a.Id);
             var online = tracker.IsConnected(a.Id);
             if (online && alarm is null) continue;
@@ -44,7 +51,7 @@ public sealed class ContactAlarms(IServiceScopeFactory scopes, AgentConnectionTr
         foreach (var d in await networks.AsNoTracking().Select(d => new NetworkContact(d.Id, d.Online, d.LastSeenUtc, (d.Ping || d.Snmp || d.Tr064) && d.OfflineMonitoring)).ToListAsync(ct))
         {
             if (!measured.TryGetValue(d.Id, out var own)) continue;
-            seen.Add(d.Id);
+            if (!seen.Add(d.Id)) continue;
             if (Judge(open.GetValueOrDefault(d.Id), d, own.HasPing || own.Monitor is null, own.Monitor is { } monitor && tracker.IsConnected(monitor), maintained.Contains(d.Id), now) is { } raised) db.CheckAlarms.Add(raised);
         }
         foreach (var (id, alarm) in open) if (!seen.Contains(id)) alarm.EndedUtc = now;
@@ -82,9 +89,9 @@ public sealed class ContactAlarms(IServiceScopeFactory scopes, AgentConnectionTr
     }
 
     /// <summary>Warum ein fehlendes Gerät keinen Alarm hat.</summary>
-    internal static string Reason(AgentEntity a, DeviceState state, bool maintenance) => state.Key switch
+    internal static string Reason(AgentEntity a, DeviceState state, bool maintenance, bool setup = false) => state.Key switch
     {
         "down" => "Heruntergefahren", "restarting" => "Startet neu", "removed" => "Agent deinstalliert",
-        _ => !a.Watched ? "Überwachung ausgeschaltet" : maintenance ? "In Wartung" : "Kein Alarm",
+        _ => !a.Watched ? "Überwachung ausgeschaltet" : setup ? Commissioning.Label : maintenance ? "In Wartung" : "Kein Alarm",
     };
 }

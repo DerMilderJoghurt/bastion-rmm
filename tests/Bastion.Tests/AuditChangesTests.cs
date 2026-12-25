@@ -86,7 +86,7 @@ public partial class AuditChangesTests
         var root = AppContext.BaseDirectory;
         while (!Directory.Exists(Path.Combine(root, "src", "Bastion.Server"))) root = Path.GetDirectoryName(root)!;
         string[] pages = ["Login.cshtml", "LoginTwoFactor.cshtml", "Setup.cshtml", "Tunnel.cshtml", "Log.cshtml", "Shell.cshtml", "_PermissionEditor.cshtml"];
-        string[] fine = ["data-draft=", "modal-body", "requestSubmit()", "this.form.submit()", "data-av-auto", "tag-add", "\"Totp", "\"Recovery\"", "\"Password\"", "data-popup", "target=\"bastion-", "data-bg-restart", "data-rd-bulk", "role=\"switch\" onchange"];
+        string[] fine = ["data-draft=", "modal-body", "requestSubmit()", "this.form.submit()", "data-av-auto", "data-av-internet", "tag-add", "\"Totp", "\"Recovery\"", "\"Password\"", "data-popup", "target=\"bastion-", "data-bg-restart", "data-rd-bulk", "role=\"switch\" onchange", "data-place-show"];
         List<string> missing = [];
         foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "src", "Bastion.Server", "Pages"), "*.cshtml", SearchOption.AllDirectories).Where(f => !pages.Contains(Path.GetFileName(f))))
             missing.AddRange(PostForm().Matches(File.ReadAllText(file)).Select(m => m.Value).Where(f => Editable().IsMatch(f) && !fine.Any(f.Contains)).Select(f => $"{Path.GetFileName(file)}: {f[..Math.Min(200, f.Length)]}"));

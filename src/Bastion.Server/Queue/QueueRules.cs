@@ -20,7 +20,7 @@ public static class QueueRules
             AgentActions.ServiceControl => op is "start" or "stop" or "restart" or "starttype" or "delete",
             AgentActions.AutostartAction => op is "toggle" or "run" or "delete" or "create" or "edit",
             AgentActions.FirewallAction => op is "rule" or "delete" or "add" or "edit",
-            AgentActions.UpdateAction => op is "scan" or "install" or "extra" or "appinstall" or "appupgrade" or "appuninstall" or "sourceinstall" or "wingetinstall" or "brewinstall",
+            AgentActions.UpdateAction => op is "scan" or "install" or "extra" or "appinstall" or "appupgrade" or Reinstall.Op or "appuninstall" or "sourceinstall" or "wingetinstall" or "brewinstall",
             AgentActions.SoftwareUninstall or AgentActions.TimeZone or AgentActions.Restart => true,
             AgentActions.SystemAction => SystemOps.Find(args)?.Queue == true,
             _ => false,

@@ -14,6 +14,8 @@ internal sealed record DemoMachine(int Index, string Name, int Site, string Os, 
     public string Platform => Windows ? "windows" : Mac ? "macos" : "linux";
     public bool IsServer => Os is not ("w11" or "w11old" or "w10" or "mac");
     public bool Virtual => Maker is "Microsoft Corporation" or "QEMU";
+    /// <summary>LXC-Container auf DO-PVE-01.</summary>
+    public bool Container => Name == "DO-DB-01";
     public bool Has(string role) => Role.Contains(role);
     /// <summary>Wer an diesem Gerät arbeitet, bei Servern niemand.</summary>
     public (string First, string Last) User => Person(Index);

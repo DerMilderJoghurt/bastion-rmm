@@ -68,7 +68,7 @@ public static partial class InstallCauses
     /// <summary>Exit-Codes von Windows Installer und Fehlernummern von Windows, auch als HRESULT.</summary>
     private static string? Windows(int code) => unchecked((uint)code) switch
     {
-        1618 or 0x80070652 => "busy",
+        1618 or 0x80070652 or 0x80240016 => "busy",
         1602 or 1223 or 0x800704C7 or 0x80070642 => "cancelled",
         5 or 740 or 1640 or 1645 or 0x80070005 or 0x800702E4 => "denied",
         32 or 0x80070020 => "inuse",
@@ -142,7 +142,7 @@ public static partial class InstallCauses
     private static readonly (string Pattern, string Key)[] Outputs =
     [
         ("dpkg was interrupted", "interrupted"),
-        ("Could not get lock", "busy"), ("Unable to acquire the dpkg frontend lock", "busy"), ("Waiting for process with pid", "busy"), ("another process is already running", "busy"), ("System management is locked", "busy"),
+        ("läuft seit über", "busy"), ("Could not get lock", "busy"), ("Unable to acquire the dpkg frontend lock", "busy"), ("Waiting for process with pid", "busy"), ("another process is already running", "busy"), ("System management is locked", "busy"),
         ("No space left on device", "space"), ("You don't have enough free space", "space"), ("not enough free disk space", "space"),
         ("Temporary failure resolving", "network"), ("Could not resolve", "network"), ("Could not connect to", "network"), ("Network is unreachable", "network"),
         ("NO_PUBKEY", "signature"), ("is not signed", "signature"), ("GPG check FAILED", "signature"), ("The following signatures", "signature"),

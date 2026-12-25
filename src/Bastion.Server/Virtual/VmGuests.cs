@@ -8,6 +8,8 @@ namespace Bastion.Server.Virtual;
 /// <param name="Node">Proxmox-Knoten, auf dem der Gast liegt. In einem Cluster nennt jeder Knoten alle Gäste.</param>
 public sealed record HostGuest(Guid HostId, string Host, DateTimeOffset At, string Kind, string Id, string Name, string? Node, bool Running, string? MachineId, IReadOnlyList<string> Macs)
 {
+    public bool IsContainer => Id.StartsWith("lxc/", StringComparison.Ordinal);
+
     /// <summary>Derselbe Gast, auch wenn ihn mehrere Hosts melden: nach einem Umzug, als Replikat oder im Cluster.</summary>
     public string Key => Kind == VmGuests.HyperV ? $"{Kind}|{Id}"
         : $"{Kind}|{Id}|{(MachineId is not null || Macs.Count > 0 ? $"{MachineId}|{string.Join(',', Macs.Order(StringComparer.Ordinal))}" : $"{Node}|{Name}")}";
@@ -54,6 +56,9 @@ public static class VmGuests
         return (Json<List<PveGuestDto>>(list) ?? []).Where(g => !g.Template)
             .Select(g => new HostGuest(host, hostName, at, kind, g.Id, g.Name, g.Node, g.Status == "running", Machine(more.GetValueOrDefault(g.Id)?.Uuid), Macs(more.GetValueOrDefault(g.Id)?.Network?.Select(n => n.Mac) ?? []))).ToList();
     }
+
+    internal static HashSet<string> Ids(string kind, string list)
+        => [.. kind == AgentActions.HyperVList ? (Json<List<VmDto>>(list) ?? []).Select(v => v.Id) : (Json<List<PveGuestDto>>(list) ?? []).Select(g => g.Id)];
 
     /// <summary>Fasst gleiche Gäste zusammen. Geöffnet wird der Host, auf dem der Gast liegt, sonst der mit dem neuesten Stand.</summary>
     internal static List<GuestGroup> Group(IEnumerable<HostGuest> guests)

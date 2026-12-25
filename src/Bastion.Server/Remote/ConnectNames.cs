@@ -21,7 +21,7 @@ public sealed record ConnectNames(string Zone, IReadOnlyDictionary<string, IRead
 
     internal sealed record Host(Guid Id, string Name, string? NetworkJson);
 
-    public static async Task<ConnectNames?> LoadAsync(BastionDbContext db, Guid agentId, bool network, CancellationToken ct)
+    public static async Task<ConnectNames?> LoadAsync(BastionDbContext db, Guid agentId, bool network, CancellationToken ct, IReadOnlyList<NetPrefix>? extra = null)
     {
         var device = await db.Agents.AsNoTracking().Where(a => a.Id == agentId)
             .Select(a => new { a.SiteId, a.LastRemoteIp, CustomerId = a.Site == null ? null : (Guid?)a.Site.CustomerId }).FirstOrDefaultAsync(ct);
@@ -33,6 +33,14 @@ public sealed record ConnectNames(string Zone, IReadOnlyDictionary<string, IRead
                 && (device.SiteId != null && a.SiteId == device.SiteId || device.LastRemoteIp != null && a.LastRemoteIp == device.LastRemoteIp));
         var found = await hosts.OrderByDescending(a => a.Id == agentId).ThenByDescending(a => a.LastSeenUtc).Take(MaxHosts)
             .Select(a => new Host(a.Id, a.SystemHostname ?? a.Hostname, a.NetworkJson)).ToListAsync(ct);
+        // Was in einem weiteren Netz steht, ist über dieses VPN genauso zu erreichen, auch an einem anderen Standort des Kunden.
+        if (network && extra is { Count: > 0 } && device.CustomerId is { } customer)
+        {
+            var known = found.Select(h => h.Id).ToHashSet();
+            var others = await db.Agents.AsNoTracking().Where(a => a.Site!.CustomerId == customer).OrderByDescending(a => a.LastSeenUtc).Take(MaxHosts)
+                .Select(a => new Host(a.Id, a.SystemHostname ?? a.Hostname, a.NetworkJson)).ToListAsync(ct);
+            found.AddRange(others.Where(h => !known.Contains(h.Id) && Addresses(h.NetworkJson).Any(ip => System.Net.IPAddress.TryParse(ip, out var a) && extra.Any(n => n.ContainsHost(a)))).Take(MaxHosts - found.Count));
+        }
         var customers = device.CustomerId is null ? [] : await db.Customers.AsNoTracking().OrderBy(c => c.CreatedUtc).ThenBy(c => c.Id).Select(c => new { c.Id, c.Name }).ToListAsync(ct);
         return Build(CustomerLabel(customers.Select(c => (c.Id, c.Name)), device.CustomerId), found, agentId);
     }

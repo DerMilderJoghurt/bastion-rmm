@@ -50,7 +50,7 @@ public sealed class AgentVersionModel(
         var (stages, others, rules) = await UpdateCards.StagesAsync(db, order, "agent", [.. Devices.Select(d => schedule.RuleOf(d.Id))], ct);
         // Beim Einschalten der Automatik geht diese Version sofort hinaus.
         var next = (await rollout.NextAsync(db, ct))?.Version;
-        Cards = new(false, true, order, Ordered, next is null ? null : $"Agent {next}", stages, others, rules, source.Settings.Enabled, source.Settings.IntervalHours, source.Settings, source.LastError, source.LastCheckUtc);
+        Cards = new(UpdateCards.Agents, true, order, Ordered, next is null ? null : $"Agent {next}", stages, others, rules, source.Settings.Enabled, source.Settings.IntervalHours, source.Settings, source.LastError, source.LastCheckUtc);
     }
 
     /// <summary>Stand für die Anzeige, solange Updates laufen.</summary>

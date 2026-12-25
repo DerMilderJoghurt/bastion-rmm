@@ -1,4 +1,4 @@
-// Bastion RMM – Einstellungen „Agent-Version“ (ab 0.59.0): Paket hochladen und Testgeräte wählen. Den Rest teilt sich die Seite mit „Sensoren“, siehe update-settings.js.
+// Bastion RMM – Einstellungen „Agent-Version“ (ab 0.59.0): Paket hochladen und Testgeräte wählen. Den Rest teilt sich die Seite mit „Sensoren“ und „Zusatzprogramme“, siehe update-settings.js. „Zusatzprogramme“ hat dieselben Testgeräte, aber kein Hochladen.
 (() => {
     'use strict';
     const state = document.querySelector('[data-av-state]');
@@ -30,7 +30,10 @@
         test.showModal();
     });
 
+    test.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => test.close()));
+
     // ---- Hochladen ----
+    if (!upload) return;
     const form = upload.querySelector('[data-av-upload-form]'), error = upload.querySelector('[data-av-error]');
     const progress = upload.querySelector('[data-av-progress]'), submit = form.querySelector('[type="submit"]');
     const fail = text => { error.textContent = text; error.hidden = !text; };
@@ -65,5 +68,5 @@
     });
     upload.addEventListener('close', () => { request?.abort(); request = null; });
 
-    [upload, test].forEach(d => d.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => d.close())));
+    upload.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => upload.close()));
 })();

@@ -64,12 +64,24 @@ public static class RelayEndpoints
                 catch (System.Text.Json.JsonException) { return false; }
                 if (request is null) return false;
                 if (session.ViewOnly && !RemoteFilesProtocol.IsReadOnly(request.Op)) return false;
-                if (session.Option == RemoteSession.UploadOnly && request.Op != RemoteFilesProtocol.OpUpload) return false;
+                if (session.Option == RemoteSession.UploadOnly && (request.Op != RemoteFilesProtocol.OpUpload || request.Sub is not null)) return false;
+                // Ganze Ordner: Die Pfade kommen aus dem Browser und dürfen nicht aus dem Zielordner herausführen. Der Agent prüft noch einmal.
+                if (request.Sub is { Length: > 0 } sub && !RemoteFilesProtocol.IsInside(sub) || request.Folders?.All(RemoteFilesProtocol.IsInside) == false
+                    || request.Op == RemoteFilesProtocol.OpUploadCheck && request.Paths?.All(RemoteFilesProtocol.IsInside) == false) return false;
+                // Viele Dateien eines Ordners stehen zusammen im Protokoll, die nächste andere Anfrage schließt den Eintrag ab.
+                if (request is { Op: RemoteFilesProtocol.OpUpload, Sub.Length: > 0 })
+                {
+                    if (session.Uploads.Add(request.Path ?? "", $"{request.Sub}/{request.Name}") is { } full) _ = AuditAsync(scopes, session, "files.upload", full, logger);
+                    return true;
+                }
+                if (session.Uploads.Take() is { } uploads) _ = AuditAsync(scopes, session, "files.upload", uploads, logger);
                 if (request.Op is RemoteFilesProtocol.OpRoots or RemoteFilesProtocol.OpList or RemoteFilesProtocol.OpHome
-                    or RemoteFilesProtocol.OpUsage or RemoteFilesProtocol.OpProperties or RemoteFilesProtocol.OpSize or RemoteFilesProtocol.OpCleanup) return true;
+                    or RemoteFilesProtocol.OpUsage or RemoteFilesProtocol.OpProperties or RemoteFilesProtocol.OpSize or RemoteFilesProtocol.OpCleanup
+                    or RemoteFilesProtocol.OpUploadCheck) return true;
                 var details = request.Op switch
                 {
                     RemoteFilesProtocol.OpUpload or RemoteFilesProtocol.OpMkdir => $"{request.Path} → {request.Name}",
+                    RemoteFilesProtocol.OpMkdirs => $"{request.Path} → {UploadLog.Text(request.Folders ?? [], (request.Folders ?? []).Count, "Ordner")}",
                     RemoteFilesProtocol.OpRename => $"{request.Path} → {request.Name}",
                     RemoteFilesProtocol.OpCopy or RemoteFilesProtocol.OpMove => $"{Join(request.Paths)} → {request.Target}",
                     RemoteFilesProtocol.OpZip => $"{Join(request.Paths)} → {request.Target} ({request.Name})",
@@ -79,11 +91,19 @@ public static class RelayEndpoints
                     RemoteFilesProtocol.OpCleanupRun => string.Join(", ", (request.Paths ?? []).Take(10).Select(CleanupName)),
                     _ => request.Path ?? "",
                 };
+                if (request.Op is RemoteFilesProtocol.OpUpload or RemoteFilesProtocol.OpDownload or RemoteFilesProtocol.OpDownloadZip)
+                {
+                    // Was fertig ist, erfährt der Server nicht. Alte Übertragungen fallen deshalb irgendwann heraus.
+                    if (session.Transfers.Count >= 500) session.Transfers.Clear();
+                    session.Transfers[request.Id] = details;
+                }
                 _ = AuditAsync(scopes, session, "files." + request.Op, details, logger);
                 return true;
             case RemoteFilesProtocol.UploadChunk:
                 return !session.ViewOnly;
             case RemoteFilesProtocol.Cancel:
+                if (message.Count >= 5 && session.Transfers.Remove(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(message.AsSpan(1)), out var stopped)) _ = AuditAsync(scopes, session, "files.cancel", stopped, logger);
+                else if (session.Uploads.Take() is { } half) _ = AuditAsync(scopes, session, "files.upload", half + " · abgebrochen", logger);
                 return true;
             default:
                 return false;
@@ -93,7 +113,7 @@ public static class RelayEndpoints
     internal static string SearchDetails(FileRequest request)
     {
         var search = request.Search ?? new FileSearch();
-        static string Megabytes(long bytes) => $"{bytes / 1048576d:0.##} MB";
+        static string Megabytes(long bytes) => $"{bytes / 1048576d:0.##} MB".Replace('.', ',');
         var filters = new[]
         {
             search.Text is { Length: > 0 } text ? $"„{(text.Length > 200 ? text[..200] + " …" : text)}“" : null,
@@ -147,6 +167,7 @@ public static class RelayEndpoints
     /// <summary>Ende einer Sitzung mit Dauer; hat sich das Gerät nie gemeldet, als Fehlschlag.</summary>
     private static Task LogEndAsync(RemoteSession session, IServiceScopeFactory scopes, ILogger logger)
     {
+        if (session.Uploads.Take() is { } uploads) _ = AuditAsync(scopes, session, "files.upload", uploads, logger);
         // Hat nie ein Browser verbunden (Fenster gleich wieder zu), gab es keine Sitzung.
         if (session.Option == RemoteSession.UploadOnly || !session.Viewer.Task.IsCompletedSuccessfully || !session.TryClaimEndLog()) return Task.CompletedTask;
         var connected = session.Agent.Task.IsCompletedSuccessfully;
@@ -233,7 +254,8 @@ public static class RelayEndpoints
         {
             var other = await otherTask.WaitAsync(RemoteSessionStore.PairingTimeout, ct);
             _ = WorkAsync(scopes, w => w.BeginAsync(session));
-            await PumpAsync(own, other, ct, allow, session.Kind == RemoteChannelKinds.Files ? () => Interlocked.Exchange(ref session.LastData, DateTimeOffset.UtcNow.ToUnixTimeSeconds()) : null);
+            await PumpAsync(own, other, ct, allow, session.Kind == RemoteChannelKinds.Files ? () => Interlocked.Exchange(ref session.LastData, DateTimeOffset.UtcNow.ToUnixTimeSeconds()) : null,
+                session.Kind == RemoteChannelKinds.Files ? type => type == RemoteFilesProtocol.Request : null);
         }
         catch (TimeoutException)
         {
@@ -257,7 +279,8 @@ public static class RelayEndpoints
         => PumpAsync(from, to, ct, m => allowType(m[0]));
 
     /// <param name="allow">Prüft den Anfang jeder Nachricht (erstes Teilstück, bis 64 KB); false verwirft die ganze Nachricht.</param>
-    internal static async Task PumpAsync(WebSocket from, WebSocket to, CancellationToken ct, Func<ArraySegment<byte>, bool>? allow = null, Action? data = null)
+    /// <param name="whole">Nachrichten dieser Art kommen erst vollständig zusammen, bevor <paramref name="allow"/> sie prüft, höchstens <see cref="MaxWhole"/>.</param>
+    internal static async Task PumpAsync(WebSocket from, WebSocket to, CancellationToken ct, Func<ArraySegment<byte>, bool>? allow = null, Action? data = null, Func<byte, bool>? whole = null)
     {
         var buffer = new byte[BufferSize];
         var startOfMessage = true;
@@ -268,12 +291,34 @@ public static class RelayEndpoints
             if (result.MessageType == WebSocketMessageType.Close)
                 return;
             data?.Invoke();
+            if (startOfMessage && allow is not null && !result.EndOfMessage && result is { Count: > 0, MessageType: WebSocketMessageType.Binary } && whole?.Invoke(buffer[0]) == true)
+            {
+                if (await CollectAsync(from, buffer, result.Count, ct) is not { } message) return;
+                if (message.Length > 0 && allow(message)) await to.SendAsync(message, WebSocketMessageType.Binary, true, ct);
+                continue;
+            }
             if (startOfMessage && allow is not null)
                 dropping = result.MessageType != WebSocketMessageType.Binary || result.Count == 0 || !allow(new ArraySegment<byte>(buffer, 0, result.Count));
             startOfMessage = result.EndOfMessage;
             if (dropping) continue;
             // Nachrichtengrenzen bleiben erhalten: Teilstücke gehen mit demselben EndOfMessage-Flag weiter.
             await to.SendAsync(buffer.AsMemory(0, result.Count), result.MessageType, result.EndOfMessage, ct);
+        }
+    }
+
+    internal const int MaxWhole = 256 * 1024;
+
+    /// <summary>Rest einer angefangenen Nachricht. Leer, wenn sie zu groß ist, null, wenn die Verbindung endet.</summary>
+    private static async Task<byte[]?> CollectAsync(WebSocket from, byte[] buffer, int count, CancellationToken ct)
+    {
+        using var message = new MemoryStream();
+        message.Write(buffer, 0, count);
+        while (true)
+        {
+            var next = await from.ReceiveAsync(buffer, ct);
+            if (next.MessageType == WebSocketMessageType.Close) return null;
+            if (message.Length + next.Count <= MaxWhole) message.Write(buffer, 0, next.Count); else message.SetLength(MaxWhole + 1);
+            if (next.EndOfMessage) return message.Length > MaxWhole ? [] : message.ToArray();
         }
     }
 

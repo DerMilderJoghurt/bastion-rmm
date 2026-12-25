@@ -49,27 +49,43 @@ RUN set -eu; mkdir -p /packages; \
     ls -l /packages
 
 # ---- Zusatzprogramme für Windows-Agents: portable PowerShell 7 (MIT) und ffmpeg (LGPL-Build ohne x264) ----
-# Die Agents holen sie im Hintergrund vom Server, wenn sie ihnen fehlen. Diese Stufe hängt nicht an VERSION,
-# Docker nimmt sie also aus dem Cache, bis sich die Versionen hier ändern.
+# Die Agents laden sie selbst bei Microsoft und BtbN (ab 0.80.0). Diese Kopien sind der Ersatzweg für Geräte ohne Internet,
+# neuere Versionen holt der Webservice später selbst. Die .source-Datei nennt dieselbe Version beim Herausgeber: Adresse, SHA-256 und Größe.
+# Diese Stufe hängt nicht an VERSION, Docker nimmt sie also aus dem Cache, bis sich die Versionen hier ändern.
+# ffmpeg kommt aus einem Monatsbuild von BtbN, die bleiben zwei Jahre abrufbar (die Tagesbuilds nur zwei Wochen).
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS tools
 ARG PWSH_VERSION=7.6.11
+ARG PWSH_SHA256_X64=6be9b24d7675e053209e4c7a388f01524d95c8eb083523b45ee40523d91a463a
+ARG PWSH_SHA256_ARM64=ae726960c8259f5423cae95a2043c45550320077f4f24df5d75affc5f4d1e268
+ARG FFMPEG_RELEASE=autobuild-2026-11-30-12-45
+ARG FFMPEG_BUILD=n8.1.3-1018-g945159fc5b
+ARG FFMPEG_VERSION=8.1.3-1018
 ARG FFMPEG_BRANCH=8.1
+ARG FFMPEG_SHA256_X64=ee25bbe9f737686b2184ff119cada3f3db3371e73d9a5839c63feaee84537d4e
+ARG FFMPEG_SHA256_ARM64=dde12c5d3b03a9c1d6aa1084fd792f3071da7009b4b518e51c34e5cddaaee503
 RUN apt-get update && apt-get install -y --no-install-recommends zip unzip && rm -rf /var/lib/apt/lists/*
 RUN set -eu; mkdir -p /tools /work; cd /work; \
+    fetch() { \
+      curl -fsSL --retry 3 -o "$1" "$2" || { echo "Nicht abrufbar: $2" >&2; exit 1; }; \
+      echo "$3  $1" | sha256sum -c - >/dev/null || { echo "Falsche Prüfsumme: $2" >&2; exit 1; }; \
+      echo "$2 $3 $(stat -c %s "$1")" > "$4"; \
+    }; \
     for arch in x64 arm64; do \
-      curl -fsSL -o pwsh.zip "https://github.com/PowerShell/PowerShell/releases/download/v$PWSH_VERSION/PowerShell-$PWSH_VERSION-win-$arch.zip"; \
+      case $arch in \
+        x64) ff=win64; pwsh_sha=$PWSH_SHA256_X64; ff_sha=$FFMPEG_SHA256_X64 ;; \
+        arm64) ff=winarm64; pwsh_sha=$PWSH_SHA256_ARM64; ff_sha=$FFMPEG_SHA256_ARM64 ;; \
+      esac; \
+      fetch pwsh.zip "https://github.com/PowerShell/PowerShell/releases/download/v$PWSH_VERSION/PowerShell-$PWSH_VERSION-win-$arch.zip" $pwsh_sha /tools/pwsh-win-$arch.source; \
       mv pwsh.zip /tools/pwsh-win-$arch.zip; \
       echo "$PWSH_VERSION" > /tools/pwsh-win-$arch.version; \
-      case $arch in x64) ff=win64 ;; arm64) ff=winarm64 ;; esac; \
-      curl -fsSL -o ff.zip "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n$FFMPEG_BRANCH-latest-$ff-lgpl-$FFMPEG_BRANCH.zip" \
-        || curl -fsSL -o ff.zip "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-$ff-lgpl.zip"; \
+      fetch ff.zip "https://github.com/BtbN/FFmpeg-Builds/releases/download/$FFMPEG_RELEASE/ffmpeg-$FFMPEG_BUILD-$ff-lgpl-shared-$FFMPEG_BRANCH.zip" $ff_sha /tools/ffmpeg-win-$arch.source; \
       rm -rf ff pkg; mkdir -p pkg; unzip -q ff.zip -d ff; \
-      cp ff/*/bin/ffmpeg.exe ff/*/LICENSE.txt pkg/; \
-      (cd pkg && zip -q9 /tools/ffmpeg-win-$arch.zip ffmpeg.exe LICENSE.txt); \
-      echo "$FFMPEG_BRANCH-$(sha256sum pkg/ffmpeg.exe | cut -c1-12)" > /tools/ffmpeg-win-$arch.version; \
+      cp ff/*/bin/ffmpeg.exe ff/*/bin/*.dll ff/*/LICENSE.txt pkg/; \
+      (cd pkg && zip -q9 /tools/ffmpeg-win-$arch.zip *); \
+      echo "$FFMPEG_VERSION" > /tools/ffmpeg-win-$arch.version; \
       rm -rf ff ff.zip pkg; \
     done; \
-    ls -l /tools; cat /tools/*.version
+    ls -l /tools; cat /tools/*.version /tools/*.source
 
 # ---- Bastion Connect: Programm für den PC des Technikers (SSH, RDP, VPN) für Windows x64, Linux und macOS ----
 # Eigene Version in src/Bastion.Connect/VERSION. Der Treiber Wintun kommt unverändert und signiert von WireGuard LLC.

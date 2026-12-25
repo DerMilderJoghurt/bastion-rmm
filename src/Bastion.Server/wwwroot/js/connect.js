@@ -132,7 +132,63 @@
     /** options.host: SSH oder RDP zu einem anderen Gerät im Netz des Agents. options.web: Seite, die nach dem Aufbau des VPN zum Öffnen angeboten wird. */
     async function start(id, name, mode, options = {}) {
         if (!await window.bastionPopup.ready(id, options.host ? null : name)) return;
-        if (mode === 'ssh') askSsh({ id, name, mode, ...options }); else choose({ id, name, mode, ...options });
+        if (mode === 'ssh') askSsh({ id, name, mode, ...options }); else if (mode === 'network' && window.bastionNetworks) askNetworks({ id, name, mode, ...options }); else choose({ id, name, mode, ...options });
+    }
+
+    // ---- Weitere Netze (ab 0.80.0): vor dem Verbinden auswählen ----
+    const NetsKey = 'bastion-connect-nets-';
+    /** Gibt es weitere Netze, zeigt das Fenster sie einzeln zum Abwählen. Das Gerät prüft sie dabei, warten muss darauf niemand. */
+    async function askNetworks(target) {
+        const heading = `VPN ins Agent-Netzwerk über ${target.name}`;
+        const mine = show(heading, [busy('Lade die Netze …')], [cancel()]);
+        let info;
+        try { info = await window.bastionNetworks.load(target.id); } catch { if (mine === job) choose(target); return; }
+        if (mine !== job) return;
+        target = { ...target, canNetworks: info.canEdit };
+        const extra = info.nets.filter(n => n.on);
+        if (!extra.length) { choose(target); return; }
+        const off = new Set(read(NetsKey + target.id) || []), touched = new Set(), rows = el('div', 'connect-nets'), boxes = new Map(), known = new Map();
+        const line = (key, net, note, kind) => {
+            const l = el('label', 'connect-net'), i = el('input'), st = el('span', 'connect-net-state');
+            Object.assign(i, { type: 'checkbox', checked: !off.has(key), disabled: kind === 'extra' && !info.supported });
+            if (i.disabled) i.checked = false;
+            i.addEventListener('change', () => { touched.add(key); update(); });
+            l.append(i, el('span', 'mono', net), el('span', 'muted', note), st); boxes.set(key, { i, st }); rows.append(l);
+            return l;
+        };
+        const ok = button('Verbinden', '', () => {
+            const picked = [...boxes].filter(([, b]) => b.i.checked).map(([k]) => k);
+            // Gemerkt wird nur, was jemand selbst abgewählt hat, nicht was gerade nicht erreichbar war.
+            const keep = [...boxes].filter(([k, b]) => !b.i.checked && (touched.has(k) || off.has(k) && !known.has(k))).map(([k]) => k);
+            store(NetsKey + target.id, keep.length ? keep : null);
+            choose({ ...target, nets: info.supported ? picked.join(',') : null });
+        });
+        const update = () => { ok.disabled = ![...boxes.values()].some(b => b.i.checked); };
+        const own = line('=', 'Netz des Geräts', 'in dem es selbst hängt');
+        extra.forEach(n => { line('+' + n.net, n.net, [n.description, window.bastionNetworks.origin(n, 'device')].filter(Boolean).join(' · '), 'extra').title = ''; });
+        const notes = info.supported ? [] : [text(`Weitere Netze brauchen Agent ${info.needs}, installiert ist ${info.version}. Das Netz des Geräts geht schon.`, 'connect-warn')];
+        const edit = button('Netze bearbeiten', 'secondary', () => { dialog.close(); window.bastionNetworks.open('device', target.id, () => askNetworks(target)); });
+        const view = show(heading, [text('Welche Netze soll das VPN einbinden?'), rows, ...notes], [...(info.canEdit ? [edit] : []), cancel(), ok]);
+        update();
+        if (!info.supported) return;
+        extra.forEach(n => boxes.get('+' + n.net).st.replaceChildren(window.bastionNetworks.state(null, true)));
+        let r;
+        try { r = await window.bastionNetworks.check(target.id); } catch { r = { ok: false }; }
+        if (view !== job) return;
+        extra.forEach(n => {
+            const key = '+' + n.net, b = boxes.get(key), found = r.ok ? r.results.find(x => x.net === n.net) : { state: 'unknown', reason: r.message || 'Die Prüfung ist fehlgeschlagen.' };
+            b.st.replaceChildren(window.bastionNetworks.state(found));
+            if (found?.state === 'unreachable') { known.set(key, found); if (!touched.has(key)) b.i.checked = false; }
+        });
+        if (r.ok && r.own.length) {
+            // Hängt das Gerät in mehreren Netzen, lässt sich jedes einzeln abwählen.
+            const all = boxes.get('=').i.checked;
+            boxes.delete('=');
+            const before = rows.children[1];
+            r.own.forEach(net => { const l = line('=' + net, net, 'Netz des Geräts'); if (!all) boxes.get('=' + net).i.checked = false; rows.insertBefore(l, before); });
+            own.remove();
+        }
+        update();
     }
 
     function askSsh(target) {
@@ -216,6 +272,7 @@
         if (target.user) fields.set('user', target.user);
         if (target.port) fields.set('port', target.port);
         if (target.host) fields.set('host', target.host);
+        if (target.nets) fields.set('nets', target.nets);
         if (way) fields.set('via', way.agent);
         let r;
         try {
@@ -315,7 +372,8 @@
             s.domains.forEach((name, i) => d.append(i ? ', ' : '', el('span', 'mono', '*.' + name)));
             out.push(d);
         }
-        if (s.skipped.length) out.push(text('Nicht eingebunden: ' + s.skipped.join(', '), 'muted'));
+        if (s.skipped.length) out.push(text(`Nicht eingebunden: ${s.skipped.join(', ')}. Diese Netze überschneiden sich mit anderen, in denen dein PC schon hängt, und so große Netze haben nicht genug Ersatzadressen. Trenne andere VPNs oder wähle weniger Netze aus.`, 'connect-warn'));
+        if (s.mode === 'network' && target.canNetworks) { const p = el('p', 'fine'), b = el('button', 'link-button', 'Netze bearbeiten'); b.type = 'button'; b.addEventListener('click', () => { dialog.close(); window.bastionNetworks.open('device', target.id); }); p.append(b); out.push(p); }
         out.push(text(`Du kannst dieses Fenster schließen, das VPN bleibt aktiv. Trennen kannst du es jederzeit oben in der Leiste oder am Symbol ${system === 'macos' ? 'in der Menüleiste' : 'neben der Uhr'}. Weitere VPNs kannst du dazu öffnen.`, 'muted'), ...updateHint(s));
         return out;
     }

@@ -22,6 +22,9 @@ public sealed class ActiveRemoteSessions
 
     public IReadOnlyList<Entry> All => _entries.Values.Where(e => e.Shown).OrderBy(e => e.Since).ToList();
 
+    /// <summary>Auch solche, die noch auf die Erlaubnis warten.</summary>
+    public bool Any => !_entries.IsEmpty;
+
     /// <summary>Auf Terminalservern sieht jeder nur, wer den eigenen Bildschirm betrachtet.</summary>
     /// <param name="session">Sitzung des Benutzers, null = keine Unterscheidung.</param>
     /// <param name="console">Sitzung am Bildschirm des Geräts.</param>

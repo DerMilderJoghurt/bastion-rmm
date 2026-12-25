@@ -47,7 +47,8 @@ internal sealed class LinuxPlatformInfo : IPlatformInfo
 
     public SystemDetailsDto GetDetails()
     {
-        string? Dmi(string name) => PlatformInfoFactory.Clean(SafeReadLines("/sys/class/dmi/id/" + name).FirstOrDefault());
+        // Im Container ist das die Hardware des Hosts.
+        string? Dmi(string name) => LinuxVirtualization.IsContainer ? null : PlatformInfoFactory.Clean(SafeReadLines("/sys/class/dmi/id/" + name).FirstOrDefault());
 
         // Linux-Geräte gelten in Bastion immer als Server.
         const string deviceType = "Server";
@@ -64,7 +65,8 @@ internal sealed class LinuxPlatformInfo : IPlatformInfo
             OsBuild: os.GetValueOrDefault("VERSION_ID"),
             OsDisplayVersion: os.GetValueOrDefault("VERSION_CODENAME"),
             TimeZone: PlatformInfoFactory.TimeZoneLabel(),
-            IsLaptop: PlatformInfoFactory.IsLaptopChassis(Dmi("chassis_type")));
+            IsLaptop: PlatformInfoFactory.IsLaptopChassis(Dmi("chassis_type")),
+            Virtualization: LinuxVirtualization.Kind);
     }
 
     private static string? FirstLoggedInUser()

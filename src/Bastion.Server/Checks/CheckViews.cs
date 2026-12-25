@@ -61,10 +61,13 @@ public static class CheckViews
 
     /// <summary>Kürzel für „Ohne Alarm“: Das letzte Ergebnis war schlecht, es gibt dazu aber keinen Alarm.</summary>
     public const string Quiet = "quiet";
+    /// <summary>Kunde oder Standort ist in Einrichtung (ab 0.80.0).</summary>
+    public const string Setup = "setup";
     /// <summary>„Warnung“ und „Kritisch“ heißt überall: Es gibt einen Alarm. Sonst steht dort „Ohne Alarm“ mit dem Grund, das Ergebnis selbst bleibt im Verlauf.</summary>
     public static (string Status, string? Reason) Shown(DeviceCheck c, CheckStateEntity? state, bool alarm, bool maintenance, DateTimeOffset? closed)
     {
         if (!c.Enabled) return ("off", null);
+        if (c.Setup) return (Setup, null);
         if (state is null || !CheckStateEntity.Problem(state.Status) || alarm && !c.Silent) return (Status(state?.Status ?? CheckStateEntity.Pending), null);
         return (Quiet, c.Silent ? "Alarm ausgeschaltet" : maintenance ? "In Wartung" : state is { Streak: 1, Measured: (short)SensorStatus.Unknown } ? "Einmaliger Aussetzer" : closed >= state.SinceUtc ? "Alarm geschlossen" : "Kein Alarm");
     }
@@ -83,7 +86,7 @@ public static class CheckViews
     /// <summary>Kürzel für die Oberfläche.</summary>
     public static string Status(short status) => status switch { (short)SensorStatus.Ok => "ok", (short)SensorStatus.Warning => "warn", (short)SensorStatus.Error => "bad", CheckStateEntity.Pending => "pending", _ => "unknown" };
 
-    public static string StatusText(string status) => status switch { "ok" => "OK", "warn" => "Warnung", "bad" => "Kritisch", "pending" => "Ausstehend", "off" => "Deaktiviert", Quiet => "Ohne Alarm", Unchecked => "Nicht geprüft", _ => "Unbekannt" };
+    public static string StatusText(string status) => status switch { "ok" => "OK", "warn" => "Warnung", "bad" => "Kritisch", "pending" => "Ausstehend", "off" => "Deaktiviert", Quiet => "Ohne Alarm", Unchecked => "Nicht geprüft", Setup => Customers.Commissioning.Label, _ => "Unbekannt" };
 
     /// <param name="Before">Schon in der Sprache des Benutzers.</param>
     public sealed record Difference(string What, [property: AsIs] string Before, [property: AsIs] string After);

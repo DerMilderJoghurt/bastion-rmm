@@ -7,7 +7,7 @@ namespace Bastion.Server.Demo;
 internal static class DemoInventory
 {
     /// <summary>Die Demo zeigt Geräte mit der Agent-Version, die zu diesem Server gehört. Nur dann ist alles freigeschaltet.</summary>
-    public const string AgentVersion = "0.83.0";
+    public const string AgentVersion = "0.84.0";
     internal const long MB = 1L << 20, GB = 1L << 30;
 
     private sealed record Release(string Version, string Build, string? Kb);
@@ -145,7 +145,7 @@ internal static class DemoInventory
         }
         else foreach (var p in Packages)
             if (software.FirstOrDefault(s => s.Name == p.Name) is { } s && m is { Behind: > 0, Os: "ubuntu" } && p.Old != p.Version) available.Add(new(p.Name, p.Name, null, "Sicherheit", null, null, "available", now.AddDays(-4), p.Name == "systemd", "apt", s.Version, p.Version));
-        return new(now.AddMinutes(-40 - m.Index), m.Windows ? "Windows Update" : m.Mac ? "macOS" : "apt", available, history, null, 0, null, null, m is { Behind: 2 } || m.Index % 9 == 5, true, apps, m.Windows ? ["winget"] : m.Mac ? ["brew"] : ["apt"], m.Windows ? ["winget"] : [], Extras: extras,
+        return new(now.AddMinutes(-40 - m.Index), m.Windows ? "Windows Update" : m.Mac ? "macOS" : "apt", available, history, null, 0, null, null, m is { Behind: 2 } || m.Index % 9 == 5, true, apps, m.Windows ? ["winget"] : m.Mac ? ["brew", "cask"] : ["apt"], [], Extras: extras,
             Compared: m.Mac ? software.Select(s => s.Id).ToList() : null, Failures: Busy.Contains(m.Name) ? [new("winget:7zip.7zip", Newest("7zip.7zip").Title, "winget", Newest("7zip.7zip").Version, now.AddHours(-26), "Es lief gerade eine andere Installation.", null, true)] : null);
     }
     /// <summary>Hier scheiterte das Update von 7-Zip, siehe <see cref="DemoInstallErrors"/>.</summary>
@@ -214,6 +214,7 @@ internal static class DemoInventory
         var sticks = m.Virtual ? 1 : m.IsServer ? 8 : 2;
         var nics = new List<NicDto> { new(m.Laptop ? "WLAN" : m.Windows ? "Ethernet" : m.Mac ? "en0" : "eth0", m.Laptop ? "Beispiel Wi-Fi 6E 160 MHz" : "Beispiel Gigabit Ethernet", m.Laptop ? "wireless" : "ethernet", true, m.MacAddress, [m.Ip], [m.Gateway], [m.Has("dc") ? "127.0.0.1" : m.Gateway], m.Laptop ? 1_201_000_000 : m.IsServer && !m.Virtual ? 10_000_000_000 : 1_000_000_000, !m.IsServer, 25, true, [24]) };
         if (m.Has("hyperv")) nics.Add(new("vEthernet (Intern)", "Hyper-V Virtual Ethernet Adapter", "ethernet", true, "02:00:5E:FF:00:01", ["172.30.0.1"], [], [], 10_000_000_000, false, 5000, false, [24]));
+        if (m.Container) return new(new(m.Cpu, m.Cores, Math.Max(1, m.Cores / 2), 1, "x64", null, null, null, null, null, null, null), nics, [], [], []);
         return new(new(m.Cpu, m.Cores, Math.Max(1, m.Cores / 2), m is { IsServer: true, Virtual: false } ? 2 : 1, m.Mac ? "arm64" : "x64", maker, m.Behind > 0 ? "1.18.0" : "1.21.1", m.Behind > 0 ? "2025-03-11" : "2026-08-19", maker, m.Model, "SN" + (70000 + m.Index * 37), m.Laptop ? 10 : m.IsServer ? 23 : 3),
             nics, [.. Enumerable.Range(1, sticks).Select(i => new MemoryModuleDto("DIMM " + i, m.Ram * GB / sticks, m.Virtual ? null : m.Cores == 4 ? "DDR4" : "DDR5", m.Virtual ? null : m.Cores == 4 ? 2400 : 5600, m.Virtual ? null : "Beispiel Memory", m.Virtual ? null : $"BX-{m.Ram / sticks}G"))],
             m.IsServer ? [] : m.Laptop ? [new("Interner Bildschirm", 1920, 1200, 60, "Beispiel Display", "intern", null, 14), .. m.Index % 2 == 0 ? [new MonitorDto("Office 27", 2560, 1440, 60, "Beispiel Display", "HDMI", "D27" + m.Index, 27)] : Array.Empty<MonitorDto>()] : [new("Office 24", 1920, 1080, 60, "Beispiel Display", "DisplayPort", "D24" + m.Index, 23.8), new("Office 24", 1920, 1080, 60, "Beispiel Display", "HDMI", "E24" + m.Index, 23.8)],
@@ -260,10 +261,12 @@ internal static class DemoInventory
     // ---- Software installieren ----
     private static readonly AppVersionDto[] Found = [.. Apps.Select(a => new AppVersionDto(string.Format(System.Globalization.CultureInfo.InvariantCulture, a.Name, a.Versions[0], a.Versions[0].Split('.')[^1]), a.Winget, a.Versions[0], null, "winget"))];
 
+    private static readonly (string Id, bool Cask)[] Brew = [("firefox", true), ("google-chrome", true), ("powershell", true), ("power-manager", true), ("git", false), ("wget", false), ("powershell", false), ("powerlevel10k", false)];
+
     /// <summary>Die Suche kennt in der Demo nur die Programme, die es auf den Geräten gibt.</summary>
     internal static List<AppVersionDto> Search(string manager, string q)
         => manager == "winget" ? [.. Found.Where(a => (a.Name + a.Id).Contains(q, StringComparison.OrdinalIgnoreCase))]
-            : manager is "brew" or "cask" ? [new("Google Chrome", "google-chrome", "159.0.8154.112", null, manager), new("Firefox", "firefox", "162.0", null, manager)]
+            : manager is "brew" or "cask" ? [.. Brew.Where(b => b.Cask == (manager == "cask") && b.Id.Contains(q, StringComparison.OrdinalIgnoreCase)).Select(b => new AppVersionDto(b.Id, b.Id, "", null, manager))]
             : [.. Packages.Where(p => p.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).Select(p => new AppVersionDto(p.Name, p.Name, p.Version, null, manager, Description: p.Text))];
 
     internal static string[] Versions(string id) => Apps.FirstOrDefault(a => a.Winget == id) is { } app ? [.. app.Versions.Distinct()] : Packages.FirstOrDefault(p => p.Name == id) is { Name: not null } package ? [package.Version, package.Old] : [];
@@ -286,8 +289,9 @@ internal static class DemoInventory
         snapshots[AgentActions.Autostart] = DemoAreas.Autostart(m, now).Pack();
         if (DemoAreas.Firewall(m) is { } firewall) snapshots[AgentActions.Firewall] = firewall.Pack();
         return new(m.Name, m.Platform, name, release.Version, m.Mac ? "arm64" : "x64", m.Cpu, m.Cores, m.Ram * GB, AgentVersion, m.Windows ? "win-x64" : m.Mac ? "osx-arm64" : "linux-x64",
-            new(m.Maker, m.Model, (m.Virtual ? "VM-" : "DEMO") + (40000 + m.Index * 73), m.Joined ? DemoData.DomainOf(m.Site) : "WORKGROUP", m.IsServer ? "Server" : "Workstation", user, now.AddDays(-(m.Behind == 2 ? 47 : m.IsServer ? 12 : 1 + m.Index % 4)).AddMinutes(-m.Index * 11),
-                release.Build, display, "Europe/Berlin", m.Laptop, m.Joined ? $"OU={(m.IsServer ? "Server" : "Arbeitsplätze")},DC={string.Join(",DC=", DemoData.DomainOf(m.Site).Split('.'))}" : null),
+            new(m.Container ? null : m.Maker, m.Container ? null : m.Model, m.Container ? null : (m.Virtual ? "VM-" : "DEMO") + (40000 + m.Index * 73), m.Joined ? DemoData.DomainOf(m.Site) : "WORKGROUP", m.IsServer ? "Server" : "Workstation", user, now.AddDays(-(m.Behind == 2 ? 47 : m.IsServer ? 12 : 1 + m.Index % 4)).AddMinutes(-m.Index * 11),
+                release.Build, display, "Europe/Berlin", m.Laptop, m.Joined ? $"OU={(m.IsServer ? "Server" : "Arbeitsplätze")},DC={string.Join(",DC=", DemoData.DomainOf(m.Site).Split('.'))}" : null,
+                m.Container ? VirtualKinds.Lxc : m.Platform != "linux" ? null : m.Virtual ? VirtualKinds.Kvm : VirtualKinds.None),
             Drives(m), [new(m.Laptop ? "WLAN" : "Ethernet", m.MacAddress, [m.Ip], true)], Health(m, updates, now), Software(m, now), Services(m), Hardware(m), Users(m, now), Roles(m), snapshots, BitLocker(m), BitLockerIssue: m is { Windows: true, IsServer: true } ? new(BitLockerIssueDto.Feature) : null);
     }
 }

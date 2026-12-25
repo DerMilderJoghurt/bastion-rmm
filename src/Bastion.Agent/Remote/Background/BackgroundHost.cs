@@ -17,6 +17,8 @@ public sealed class BackgroundHost(AgentStateStore stateStore, ServerCertificate
     private const int MaxWorkspaces = 4, MaxMessage = 1024 * 1024 + 16;
     private readonly ConcurrentDictionary<string, Workspace> _workspaces = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _gate = new(1, 1);
+    /// <summary>Ist gerade eine Arbeitsfläche offen?</summary>
+    public bool Any => !_workspaces.IsEmpty;
 
     private sealed class Workspace(string owner, HelperDoor door, IHelperProcess helper) : IAsyncDisposable
     {

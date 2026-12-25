@@ -40,24 +40,42 @@
     }
     function refit() { try { fit.fit(); } catch { /* unsichtbar */ } }
 
-    // Strg+C mit Markierung kopiert, sonst geht es als Abbruch an die Shell. Strg+V fügt ein (Browser-Paste-Ereignis).
+    // „Alles“ reicht bis zur letzten Bildschirmzeile, auch wenn dort noch nichts steht. Die leeren Zeilen am Ende kopiert niemand mit.
+    async function copy() {
+        await navigator.clipboard?.writeText(term.getSelection().replace(/\s+$/, '')).catch(() => { });
+    }
+    /** Alles markieren, auch was schon nach oben gescrollt ist (ab 0.80.0). */
+    const windows = root.dataset.windows === '1';
+    function isSelectAll(ev) {
+        if (ev.altKey || ev.key.toLowerCase() !== 'a') return false;
+        if (ev.metaKey) return !ev.ctrlKey; // Mac im Browser
+        if (!ev.ctrlKey) return false;
+        // Unter Linux und macOS springt Strg+A an den Zeilenanfang, und screen braucht es. Programme im ganzen Fenster, etwa ein Editor, behalten es auch unter Windows.
+        return ev.shiftKey || windows && term.buffer.active.type === 'normal';
+    }
+
+    // Strg+C mit Markierung kopiert, sonst geht es als Abbruch an die Shell. Strg+V fügt ein (Browser-Paste-Ereignis). Am Mac dasselbe mit ⌘.
     term.attachCustomKeyEventHandler(ev => {
         if (ev.type !== 'keydown') return true;
         const key = ev.key.toLowerCase();
-        if (ev.ctrlKey && !ev.altKey && key === 'c' && term.hasSelection()) {
-            navigator.clipboard?.writeText(term.getSelection()).catch(() => { });
+        // Sonst markiert der Browser die Seite oder öffnet eigene Fenster (Strg+Umschalt+A).
+        if (isSelectAll(ev)) { ev.preventDefault(); term.selectAll(); return false; }
+        if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && key === 'c' && term.hasSelection()) {
+            ev.preventDefault();
+            copy();
             term.clearSelection();
             return false;
         }
         if (ev.ctrlKey && !ev.altKey && key === 'v') return false;
-        if (ev.ctrlKey && ev.shiftKey && key === 'c') { navigator.clipboard?.writeText(term.getSelection()).catch(() => { }); return false; }
+        if (ev.ctrlKey && ev.shiftKey && key === 'c') return false;
         return true;
     });
+    $('[data-shell-all]').addEventListener('click', () => { menu.open = false; term.selectAll(); term.focus(); });
     // Rechtsklick wie in der Windows-Konsole: Markierung kopieren, sonst einfügen.
     screen.addEventListener('contextmenu', async ev => {
         ev.preventDefault();
         if (term.hasSelection()) {
-            await navigator.clipboard?.writeText(term.getSelection()).catch(() => { });
+            await copy();
             term.clearSelection();
         } else {
             const text = await navigator.clipboard?.readText().catch(() => '');

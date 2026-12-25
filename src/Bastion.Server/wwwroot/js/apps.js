@@ -10,14 +10,17 @@
     const toast = (text, ok) => window.bastionToast(text, ok ? 'ok' : 'error', ok ? 5000 : 8000);
     // Paketquellen aus Erweiterungen (ab 0.68.5).
     const Sources = window.bastionSources || [];
-    const Names = { winget: 'Winget', ...Object.fromEntries(Sources.map(s => [s.id, s.name])), apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', brew: 'Homebrew', cask: 'Homebrew-Apps', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', flathub: 'Flathub', office: 'Office' };
+    const Names = { winget: 'Winget', ...Object.fromEntries(Sources.map(s => [s.id, s.name])), apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', brew: 'Homebrew', cask: 'Homebrew', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', flathub: 'Flathub', office: 'Office' };
     let offline = false, state = null, tab = null, timer = null, searchTimer = null, searchSeq = 0, lastError = null, detail = null;
+    // Homebrew kennt zwei Arten von Paketen, beide stehen in einem Reiter (ab 0.80.0). Installiert wird immer mit der Art der Zeile.
+    const groupOf = m => m === 'cask' ? 'brew' : m, inTab = m => groupOf(m) === tab, sources = () => (state?.managers || []).filter(inTab), sourceOf = a => a.source && inTab(a.source) ? a.source : tab;
+    const Kind = { cask: ['App', 'brand', 'App mit Fenster, liegt danach im Ordner „Programme“'], brew: ['Terminal', 'dark', 'Programm oder Bibliothek fürs Terminal'] };
+    let brewKind = '';
+    const shown = a => tab !== 'brew' || !brewKind || sourceOf(a) === brewKind;
     const host = dialog.dataset.host || '';
     const seen = new Map();      // Installations-ID → zuletzt gesehener Status (für die Benachrichtigung am Ende)
-    const open = new Map();      // Installations-ID → Ausgabe aufgeklappt
+    const Queue = window.bastionInstalls;
     const download = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>';
-    const consoleIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></svg>';
-    const closeIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
     const Stores = { flathub: 'Flathub', 'flathub-beta': 'Flathub Beta' }, storeName = r => Stores[r] || r;
     const OpDone = { appinstall: 'installiert', appupgrade: 'aktualisiert', appuninstall: 'deinstalliert' };
     const OpTitle = { appinstall: 'Installation', appupgrade: 'Aktualisierung', appuninstall: 'Deinstallation' };
@@ -33,40 +36,45 @@
         return res.json();
     }
     const trash = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+    const again = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${window.bastionReinstall.Icon}"/></svg>`;
     const refresh = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg>';
 
     function render() {
         if (!state) return;
-        const managers = state.managers || [];
+        const managers = [...new Set((state.managers || []).map(groupOf))];
         if (!tab || !managers.includes(tab)) tab = managers[0] || null;
         const tabs = $('[data-apps-tabs]');
         tabs.replaceChildren(...managers.map(m => {
             const a = el('a', m === tab ? 'active' : ''); a.href = '#';
-            const n = (state.apps || []).filter(x => x.source === m && x.available).length;
+            const n = (state.apps || []).filter(x => groupOf(x.source) === m && x.available).length;
             a.append(Names[m] || m); if (n) a.append(' ', el('span', 'count-badge', String(n)));
-            a.addEventListener('click', e => { e.preventDefault(); tab = m; $('[data-apps-q]').value = ''; $('[data-apps-results]').hidden = true; render(); });
+            a.addEventListener('click', e => { e.preventDefault(); tab = m; found = []; $('[data-apps-q]').value = ''; $('[data-apps-results]').hidden = true; render(); });
             return a;
         }));
-        const busy = !!state.job;
+        const kinds = $('[data-apps-kind]');
+        kinds.hidden = tab !== 'brew' || sources().length < 2 || !!detail;
+        kinds.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.kind === brewKind)));
+        // Mit Warteschlange (Agent ab 0.84.0) sperrt weder eine Suche noch eine Installation die Knöpfe.
+        const busy = !!state.job && !state.queue;
         const q = $('[data-apps-q]');
         q.disabled = !tab;
         q.placeholder = tab && offline ? `Kennung des Pakets aus ${Names[tab]} genau eingeben` : tab ? `${Names[tab]} durchsuchen … (mindestens 2 Zeichen)` : 'Auf dem Gerät ist keine Paketverwaltung vorhanden.';
-        $('[data-apps-hint]').hidden = !tab;
+        $('[data-apps-hint]').hidden = !tab || !offline && q.value.trim().length >= 2;
         $('[data-apps-hint]').textContent = offline ? 'Das Gerät ist offline, eine Suche geht erst wieder online. Mit der genauen Kennung lässt sich ein Paket trotzdem vormerken, ebenso die Updates hier.' : 'Mindestens 2 Zeichen eingeben, um zu suchen.';
         $('[data-apps-refresh]').disabled = offline;
         renderInstallable(managers, busy);
         const job = $('[data-apps-job]');
-        job.hidden = !busy;
+        job.hidden = !state.job;
         $('[data-apps-job-text]').textContent = state.jobMessage || '';
         renderInstalls();
-        const list = (state.apps || []).filter(a => a.source === tab && a.available);
+        const list = (state.apps || []).filter(a => inTab(a.source) && shown(a) && a.available).sort((a, b) => (b.source === 'cask') - (a.source === 'cask'));
         $('[data-apps-upd-title]').textContent = `Updates verfügbar (${list.length})`;
         const box = $('[data-apps-updates]');
         if (!tab) { box.replaceChildren(el('p', 'muted', state.job ? 'Wird geprüft …' : 'Keine Paketverwaltung vorhanden.')); return; }
-        if (!(state.apps || []).length && busy) { box.replaceChildren(el('p', 'muted', 'Wird geprüft …')); return; }
+        if (!(state.apps || []).length && state.job) { box.replaceChildren(el('p', 'muted', 'Wird geprüft …')); return; }
         box.replaceChildren(...(list.length ? list.map(a => row(a, true)) : [el('p', 'muted', 'Alle Anwendungen sind aktuell.')]));
         // Updates, die winget zeigt, aber nicht einspielen kann (ab Agent 0.66.0).
-        const other = (state.apps || []).filter(a => a.source === tab && a.note);
+        const other = (state.apps || []).filter(a => inTab(a.source) && shown(a) && a.note);
         if (other.length) box.append(el('h4', 'apps-other', `Nicht über ${Names[tab]} (${other.length})`), ...other.map(a => row(a, false)));
         box.querySelectorAll('button').forEach(b => b.disabled = busy);
     }
@@ -76,53 +84,19 @@
         const jobs = state?.installs || [];
         const wrap = $('[data-apps-installs]'), list = $('[data-apps-install-list]');
         wrap.hidden = jobs.length === 0;
-        const keep = new Set(jobs.map(j => j.id));
-        list.querySelectorAll('[data-job]').forEach(n => { if (!keep.has(n.dataset.job)) n.remove(); });
-        jobs.forEach((j, i) => {
-            let card = list.querySelector(`[data-job="${j.id}"]`);
-            if (!card) {
-                card = el('div', 'apps-install'); card.dataset.job = j.id;
-                const head = el('div', 'apps-install-head');
-                const icon = el('span', 'apps-install-icon');
-                const info = el('div', 'apps-info');
-                info.append(el('strong'), el('div', 'apps-install-badges'));
-                const act = el('div', 'apps-actions');
-                const tog = el('button', 'icon-button'); tog.type = 'button'; tog.innerHTML = consoleIcon; tog.dataset.tip = 'Ausgabe ein- oder ausblenden'; tog.setAttribute('aria-label', 'Ausgabe');
-                tog.addEventListener('click', () => { open.set(j.id, !isOpen(card.dataset.job, card.dataset.status)); renderInstalls(); });
-                const del = el('button', 'icon-button'); del.type = 'button'; del.innerHTML = closeIcon; del.dataset.tip = 'Eintrag entfernen'; del.setAttribute('aria-label', 'Eintrag entfernen'); del.dataset.del = '';
-                del.addEventListener('click', async () => { if (!await window.bastionConfirm('Eintrag aus der Liste löschen? Am Programm ändert sich nichts.')) return; const r = await post({ op: 'appdismiss', job: j.id }); if (!r.ok) toast(r.message, false); load(); });
-                act.append(tog, del);
-                head.append(icon, info, act);
-                card.append(head, el('div', 'apps-output'));
-                list.append(card);
-            }
-            if (list.children[i] !== card) list.insertBefore(card, list.children[i]);
-            const running = j.status === 'running' || j.status === 'queued';
-            card.dataset.status = j.status;
-            card.className = 'apps-install ' + j.status;
-            card.querySelector('.apps-install-icon').innerHTML = running ? '<span class="spinner"></span>'
-                : j.status === 'ok' ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-            card.querySelector('strong').textContent = j.name + (j.version ? ` ${j.version}` : '');
-            const badges = card.querySelector('.apps-install-badges');
-            const statusText = { queued: 'Wartet …', running: `${OpTitle[j.op] || 'Installation'} läuft …`, ok: 'Erfolgreich', failed: 'Fehlgeschlagen' }[j.status];
-            badges.replaceChildren(el('span', 'badge brand', (Names[j.manager] || j.manager).toUpperCase()),
-                el('span', 'badge ' + (j.status === 'ok' ? 'ok' : j.status === 'failed' ? 'bad' : 'warn'), statusText),
-                ...(j.runAs === 'user' ? [el('span', 'badge info', 'Benutzer')] : []),
-                ...(j.finishedUtc ? [el('span', 'muted fine', duration(new Date(j.finishedUtc) - new Date(j.startedUtc)))] : []));
-            card.querySelector('[data-del]').hidden = running;
-            const box = card.querySelector('.apps-output');
-            box.hidden = !isOpen(j.id, j.status);
-            if (!box.hidden) window.bastionOutput.show(box, j.output, { running: j.status === 'running', empty: j.status === 'queued' ? 'Wartet, bis der vorige Auftrag fertig ist …' : 'Noch keine Ausgabe.' });
-            if (j.status === 'failed' && !card.querySelector('.ie-open')) card.append(el('div', 'ie-open'));
-            if (j.status === 'failed' && !card.querySelector('.ie-open').firstChild) card.querySelector('.ie-open').append(window.bastionInstallError.button({ agent: base.split('/').pop(), job: j.id, wait: true }));
-        });
+        Queue.cards(list, Queue.order(jobs), state.queue ? undefined : { drop: dismiss });
     }
-    const duration = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };
-    // Laufende Aufträge sind aufgeklappt, fertige behalten, was der Benutzer gewählt hat.
-    const isOpen = (id, status) => open.has(id) ? open.get(id) : status === 'running' || status === 'failed' || seen.has(id);
+    async function dismiss(j) {
+        if (!await window.bastionConfirm('Eintrag aus der Liste löschen? Am Programm ändert sich nichts.')) return;
+        const r = await post({ op: 'appdismiss', job: j.id });
+        if (!r.ok) toast(r.message, false);
+        load();
+    }
 
     /** Benachrichtigung, sobald ein Auftrag fertig ist, den diese Seite hat laufen sehen. */
     function notify() {
+        // Mit Warteschlange meldet es install-queue.js, auf jedem Reiter.
+        if (state?.queue) return;
         for (const j of state?.installs || []) {
             const before = seen.get(j.id);
             if ((before === 'running' || before === 'queued') && (j.status === 'ok' || j.status === 'failed')) {
@@ -150,8 +124,9 @@
     }
     const install = () => offline ? 'Vormerken' : 'Installieren';
     async function openDetail(a) {
-        detail = { ...a, manager: tab };
-        $('[data-apps-detail-name]').textContent = a.name;
+        const src = sourceOf(a);
+        detail = { ...a, manager: src };
+        $('[data-apps-detail-name]').replaceChildren(a.name, ...(Kind[src] ? [' ', kindBadge(src)] : []));
         $('[data-apps-detail-id]').textContent = a.id;
         $('[data-apps-detail-desc]').textContent = a.description || (a.version ? `Aktuelle Version ${a.version}` : '');
         const ver = $('[data-apps-version]');
@@ -173,8 +148,8 @@
         $('[data-apps-do-install]').lastChild.textContent = ` ${install()}`;
         showDetail(true);
         if (offline || flat) return;
-        const r = await get('AppVersions', { manager: tab, package: a.id });
-        if (detail?.id !== a.id) return;
+        const r = await get('AppVersions', { manager: src, package: a.id });
+        if (detail?.id !== a.id || detail.manager !== src) return;
         if (r.ok && Array.isArray(r.data)) for (const v of r.data) ver.append(new Option(v, v));
         ver.disabled = false;
     }
@@ -197,7 +172,7 @@
     }
     function showDetail(on) {
         $('[data-apps-detail]').hidden = !on;
-        for (const s of ['[data-apps-search]', '[data-apps-results]', '[data-apps-installs]', '[data-apps-head]', '[data-apps-updates]', '[data-apps-hint]', '[data-apps-extra]'])
+        for (const s of ['[data-apps-search]', '[data-apps-results]', '[data-apps-installs]', '[data-apps-head]', '[data-apps-updates]', '[data-apps-hint]', '[data-apps-extra]', '[data-apps-kind]'])
             if (on) $(s).dataset.wasHidden = $(s).hidden ? '1' : '', $(s).hidden = true; else if ($(s).dataset.wasHidden !== undefined) { $(s).hidden = $(s).dataset.wasHidden === '1'; delete $(s).dataset.wasHidden; }
         if (!on) { detail = null; render(); }
     }
@@ -205,7 +180,8 @@
         const r = await post({ op, package: `${manager}:${a.id}`, name: a.name || a.id, version, runAs, extra, ...more });
         if (!r.ok) { toast(r.message, false); return; }
         if (r.queued) { toast(r.message, true); return; }
-        if (r.output) { seen.set(r.output, 'queued'); open.set(r.output, true); }
+        if (r.output) seen.set(r.output, 'queued');
+        if (Queue.active) { toast(r.message, true); Queue.refresh(); }
         load();
     }
     // Fehlende Paket-Manager: großer Hinweis, wenn gar keiner da ist, sonst eine Zeile „Zusätzlich installierbar“.
@@ -250,10 +226,14 @@
         extra.hidden = managers.length === 0 || rest.length === 0;
         extra.replaceChildren(document.createTextNode(rest.length === 1 && rest[0] === 'flathub' ? 'Flathub, die übliche Quelle für Flatpaks, fehlt auf diesem Gerät. Einrichten:' : 'Zusätzlich installierbar:'), ...rest.map(m => installButton(m, busy, true)));
     }
+    function kindBadge(src) { const [text, cls, tip] = Kind[src], b = el('span', 'badge ' + cls, text); b.dataset.tip = tip; return b; }
     function row(a, update) {
         const r = el('div', 'apps-row');
         const info = el('div', 'apps-info');
-        info.append(el('strong', '', a.name));
+        const src = sourceOf(a), title = el('strong', '', a.name);
+        if (Kind[src]) title.append(' ', kindBadge(src));
+        info.append(title);
+        const known = (state.apps || []).some(x => x.source === src && x.id.toLowerCase() === a.id.toLowerCase());
         const sub = el('span', 'muted fine');
         if (update) { sub.append(`Installiert: ${a.version} → `, el('span', 'badge info', a.available)); }
         else if (a.note) sub.append(`Installiert: ${a.version}. ${a.note}`);
@@ -263,11 +243,15 @@
         if (!update && a.origin) r.append(el('span', 'muted fine apps-origin', [a.version, a.origin.split(',').map(x => storeName(x.trim())).join(', ')].filter(Boolean).join(' · ')));
         const act = el('div', 'apps-actions');
         if (update) {
-            const b = el('button', 'button small'); b.type = 'button'; b.innerHTML = refresh + ' Aktualisieren';
-            b.addEventListener('click', () => enqueue('appupgrade', tab, a));
-            act.append(b);
+            const waits = Queue.find(`${src}:${a.id}`, false, true);
+            if (waits) act.append(Queue.badge(waits));
+            else {
+                const b = el('button', 'button small'); b.type = 'button'; b.innerHTML = refresh + ' Aktualisieren';
+                b.addEventListener('click', () => { b.disabled = true; enqueue('appupgrade', src, a); });
+                act.append(b);
+            }
         } else if (!a.note) {
-            const installed = a.installed || (state.apps || []).find(x => x.source === tab && x.id.toLowerCase() === a.id.toLowerCase());
+            const installed = a.installed || known;
             if (installed) act.append(el('span', 'badge ok', 'Installiert'));
             else {
                 const b = el('button', 'icon-button'); b.type = 'button'; b.innerHTML = download; b.dataset.tip = 'Installieren …'; b.setAttribute('aria-label', 'Installieren');
@@ -275,9 +259,15 @@
                 act.append(b);
             }
         }
-        if (canUninstall && (update || a.installed || (state.apps || []).some(x => x.source === tab && x.id.toLowerCase() === a.id.toLowerCase()))) {
+        if (!a.note && (update || a.installed || known) && !Queue.find(`${src}:${a.id}`, false, true) && window.bastionReinstall.may) {
+            const item = { agent: location.pathname.split('/').pop(), package: `${src}:${a.id}`, name: a.name || a.id }, no = window.bastionReinstall.why(item.package);
+            const b = el('button', 'icon-button'); b.type = 'button'; b.innerHTML = again; b.dataset.tip = no || 'Neu installieren …'; b.setAttribute('aria-label', 'Neu installieren'); b.classList.toggle('off', !!no);
+            if (!no) b.addEventListener('click', () => window.bastionReinstall.open([item]).then(r => { if (r) load(); }));
+            act.append(b);
+        }
+        if (canUninstall && (update || a.installed || known)) {
             const d = el('button', 'icon-button danger'); d.type = 'button'; d.innerHTML = trash; d.dataset.tip = 'Deinstallieren'; d.setAttribute('aria-label', 'Deinstallieren');
-            d.addEventListener('click', async () => { if (await bastionConfirm(`„${a.name}“ deinstallieren?`)) enqueue('appuninstall', tab, a); });
+            d.addEventListener('click', async () => { if (await bastionConfirm(`„${a.name}“ deinstallieren?`)) enqueue('appuninstall', src, a); });
             act.append(d);
         }
         r.append(act);
@@ -294,14 +284,23 @@
         const q = $('[data-apps-q]').value.trim(), box = $('[data-apps-results]');
         if (q.length < 2 || !tab) { box.hidden = true; return; }
         const seq = ++searchSeq;
-        if (offline) { box.hidden = false; box.replaceChildren(/^[\w.+@/-]+$/.test(q) ? row({ id: q, name: q, description: 'Das Gerät prüft die Kennung erst beim Installieren.' }, false) : el('p', 'muted', 'Eine Kennung enthält keine Leerzeichen, zum Beispiel 7zip.7zip bei Winget oder 7zip bei APT.')); return; }
+        if (offline) { box.hidden = false; box.replaceChildren(...(/^[\w.+@/-]+$/.test(q) ? sources().filter(m => shown({ source: m })).sort((a, b) => (b === 'cask') - (a === 'cask')).map(m => row({ id: q, name: q, source: m, description: 'Das Gerät prüft die Kennung erst beim Installieren.' }, false)) : [el('p', 'muted', 'Eine Kennung enthält keine Leerzeichen, zum Beispiel 7zip.7zip bei Winget oder 7zip bei APT.')])); return; }
         box.hidden = false; box.replaceChildren(el('p', 'muted', 'Suche …'));
-        const r = await get('AppSearch', { manager: tab, q });
+        // Bei Homebrew beide Arten auf einmal, Apps zuerst. Was nicht antwortet, steht als Hinweis darunter.
+        const from = [...sources()].sort((a, b) => (b === 'cask') - (a === 'cask'));
+        const parts = await Promise.all(from.map(m => get('AppSearch', { manager: m, q }).then(r => ({ m, r }), () => ({ m, r: { ok: false, message: 'Der Server ist nicht erreichbar.' } }))));
         if (seq !== searchSeq) return;
-        if (!r.ok) { box.replaceChildren(el('p', 'muted', r.message)); return; }
-        const hits = r.data || [];
+        const failed = parts.filter(x => !x.r.ok);
+        if (failed.length === parts.length) { found = []; box.replaceChildren(el('p', 'muted', failed[0]?.r.message || 'Nichts gefunden.')); return; }
+        found = parts.flatMap(({ m, r }) => r.ok ? (r.data || []).map(h => ({ ...h, source: m })) : []);
+        missed = failed.map(x => `${Kind[x.m]?.[0] || Names[x.m]}: ${x.r.message}`);
+        showHits();
+    }
+    let found = [], missed = [];
+    function showHits() {
+        const box = $('[data-apps-results]'), hits = found.filter(shown);
         if (!hits.length && tab === 'flatpak') load();
-        box.replaceChildren(...(hits.length ? hits.map(h => row(h, false)) : [el('p', 'muted', 'Nichts gefunden.')]));
+        box.replaceChildren(...(hits.length ? hits.map(h => row(h, false)) : [el('p', 'muted', 'Nichts gefunden.')]), ...missed.map(t => el('p', 'muted fine', t)));
     }
     async function load() {
         clearTimeout(timer);
@@ -323,6 +322,7 @@
         else if (dialog.open) timer = setTimeout(load, state?.job ? 3000 : 30000);
     }
 
+    document.addEventListener('bastion:installs', () => { if (dialog.open) load(); });
     document.querySelectorAll('[data-apps-open]').forEach(b => b.addEventListener('click', () => {
         b.closest('details')?.removeAttribute('open');
         dialog.showModal();
@@ -354,11 +354,16 @@
     // Für den Reiter „Software“: Update direkt aus der Tabelle installieren, Ausgabe im Dialog.
     window.bastionApps = {
         upgrade: async (manager, id, name) => {
-            if (!dialog.open) { dialog.showModal(); }
-            if (manager) tab = manager;
+            // Ohne Warteschlange zeigt nur der Dialog, wie weit es ist.
+            if (!Queue.active && !dialog.open) dialog.showModal();
+            if (manager) tab = groupOf(manager);
             await enqueue('appupgrade', manager, { id, name });
         },
     };
+    dialog.querySelectorAll('[data-apps-kind] button').forEach(b => b.addEventListener('click', () => {
+        brewKind = b.dataset.kind; render();
+        if (offline) search(); else if (!$('[data-apps-results]').hidden && found.length) showHits();
+    }));
     $('[data-apps-refresh]').addEventListener('click', () => post({ op: 'appscan' }).then(r => { toast(r.message, r.ok); setTimeout(load, 800); }));
-    $('[data-apps-q]').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(search, 500); });
+    $('[data-apps-q]').addEventListener('input', e => { $('[data-apps-hint]').hidden = !offline && e.target.value.trim().length >= 2; clearTimeout(searchTimer); searchTimer = setTimeout(search, 500); });
 })();

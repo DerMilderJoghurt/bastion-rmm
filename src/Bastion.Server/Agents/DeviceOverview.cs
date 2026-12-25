@@ -35,8 +35,7 @@ public sealed record DeviceOverview(
             Gateway: nic?.Gateways.FirstOrDefault(IsV4) ?? nic?.Gateways.FirstOrDefault(),
             DnsServers: nic is { Dns.Count: > 0 } ? string.Join(", ", nic.Dns.Distinct()) : null,
             FormFactor: laptop switch { true => "Notebook", false => "Desktop / Server", null => null },
-            Virtualization: Text(a.Manufacturer) is null && Text(a.Model) is null ? null
-                : AssignmentEvaluator.LooksVirtual(a.Manufacturer, a.Model) ? "Virtuelle Maschine" : "Physisches Gerät",
+            Virtualization: Virtual.MachineKind.Of(a).Text,
             Cpu: Text(a.CpuModel) ?? Text(fw?.Cpu),
             LogicalCores: Positive(fw?.LogicalCores) ?? Positive(a.CpuCores),
             PhysicalCores: Positive(fw?.PhysicalCores),

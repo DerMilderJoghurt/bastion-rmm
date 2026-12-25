@@ -34,6 +34,8 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     public bool CanScan { get; private set; }
 
     public bool CanEdit { get; private set; }
+    /// <summary>Weitere Netze im VPN eintragen (ab 0.80.0).</summary>
+    public bool CanNetworks { get; private set; }
     public bool CanDelete { get; private set; }
     public bool CanInstall { get; private set; }
     public bool CanSeeDevices { get; private set; }
@@ -52,10 +54,10 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         string Os, string? Ip, string AgentVersion, DateTimeOffset? LastSeenUtc, string Platform, string Acts, DeviceState State, NetworkDevices.DeviceIcon Look, NetworkDevices.NetworkDeviceLink? Net = null, string? Computer = null, SessionView? Session = null);
 
     /// <summary>Zeile für die Gerätetabelle (_CustomerDevices), auch auf der Standortseite. IP ist die LAN-Adresse, sonst die öffentliche.</summary>
-    internal static DeviceRow ToRow(AgentEntity a, string site, bool online, DateTimeOffset now, IReadOnlyList<string> acts, bool inherited, OfflineRules rules)
+    internal static DeviceRow ToRow(AgentEntity a, string site, bool online, DateTimeOffset now, IReadOnlyList<string> acts, bool inherited, OfflineRules rules, bool setup = false)
         => new(a.Id, a.Hostname, a.SiteId, site, DeviceSessions.Last(a), a.EffectiveDeviceType ?? "–", online, inherited || Maintenance.Active(a, now),
             a.OsDescription, Bastion.Server.Pages.IndexModel.LanIp(a.NetworkJson) ?? a.LastRemoteIp, a.AgentVersion, a.LastSeenUtc, a.OsPlatform, string.Join(' ', acts),
-            DeviceState.For(a, online, inherited || Maintenance.Active(a, now), now, rules), NetworkDevices.NetworkDeviceKinds.ForAgent(a).View, Computer: a.SystemHostname, Session: DeviceSessions.View(a, online));
+            DeviceState.For(a, online, setup || inherited || Maintenance.Active(a, now), now, rules), NetworkDevices.NetworkDeviceKinds.ForAgent(a).View, Computer: a.SystemHostname, Session: DeviceSessions.View(a, online));
 
     internal static DeviceRow ToRow(NetworkDeviceEntity d, NetworkDevices.NetworkDeviceLink link)
     {
@@ -66,7 +68,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
 
     private bool IsOnline(AgentEntity a) => tracker.IsConnected(a.Id) && a.LastSeenUtc >= DateTimeOffset.UtcNow - options.Value.OfflineAfter;
 
-    public sealed record SiteRow(Guid Id, string Name, string Address, string Phone, bool Headquarters, IReadOnlyList<DeviceRow> Devices, bool Maintenance, string? MaintenanceNote, IReadOnlyList<(string Name, string? From)> Tags);
+    public sealed record SiteRow(Guid Id, string Name, string Address, string Phone, bool Headquarters, IReadOnlyList<DeviceRow> Devices, bool Maintenance, string? MaintenanceNote, IReadOnlyList<(string Name, string? From)> Tags, bool InSetup);
 
     public CustomerEntity Customer { get; private set; } = new();
     public CompanyData Company { get; private set; } = new();
@@ -109,6 +111,26 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         Message = error ?? (hours == 0 ? "Wartungsmodus beendet." : "Wartungsmodus für alle Geräte des Kunden eingeschaltet.");
         return RedirectToPage(new { id });
     }
+
+    /// <summary>Scharfschalten oder stilllegen (ab 0.80.0).</summary>
+    public async Task<IActionResult> OnPostArmAsync(Guid id, bool armed, CancellationToken ct)
+    {
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersSetup, true, ct);
+        if (customer is null) return denied!;
+        Message = await Shared.PlaceCards.ArmAsync(HttpContext, db, audit, customer, null, armed, ct);
+        return RedirectToPage(new { id, tab = "overview" });
+    }
+
+    /// <param name="show">Ein ausgeschalteter Schalter kommt gar nicht erst mit.</param>
+    public async Task<IActionResult> OnPostShowVulnerabilitiesAsync(Guid id, string? show, CancellationToken ct)
+    {
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.VulnerabilitiesManage, false, ct);
+        if (customer is null) return denied!;
+        Message = await Shared.PlaceCards.ShowAsync(HttpContext, db, audit, customer, null, show ?? "off", ct);
+        return RedirectToPage(new { id, tab = "overview" });
+    }
+
+    public Shared.PlaceCards? Place { get; private set; }
 
     public sealed class MasterInput
     {
@@ -261,6 +283,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         Company = CompanyData.Parse(customer.CompanyJson);
         var access = await userAccess.GetAsync(ct);
         CanEdit = access.Has(Permissions.CustomersEdit, customer.Id);
+        CanNetworks = CanEdit && access.Has(Permissions.NetworksEdit, customer.Id);
         CanDelete = access.Has(Permissions.CustomersDelete, customer.Id);
         CanInstall = access.Has(Permissions.TokensView, customer.Id);
         CanSeeDevices = access.Has(Permissions.DevicesView, customer.Id);
@@ -272,12 +295,13 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
 
         var sites = await db.Sites.AsNoTracking().Where(s => s.CustomerId == customer.Id)
             .OrderByDescending(s => s.IsHeadquarters).ThenBy(s => s.Name)
-            .Select(s => new { s.Id, s.Name, s.Address, s.Phone, s.IsHeadquarters, s.MaintenanceUntilUtc, s.MaintenanceNote, s.Tags }).ToListAsync(ct);
+            .Select(s => new { s.Id, s.Name, s.Address, s.Phone, s.IsHeadquarters, s.MaintenanceUntilUtc, s.MaintenanceNote, s.Tags, s.InSetup }).ToListAsync(ct);
         var siteIds = sites.Select(s => s.Id).ToList();
         var now = DateTimeOffset.UtcNow;
         var agents = await db.Agents.AsNoTracking().Where(a => a.SiteId != null && siteIds.Contains(a.SiteId.Value)).OrderBy(a => a.Hostname).WithoutInventory().ToListAsync(ct);
         var siteNames = sites.ToDictionary(s => s.Id, s => s.Name);
         var inherited = await Maintenance.SitesAsync(db, now, ct);
+        var setup = await Commissioning.SitesAsync(db, ct);
         Maintenances = Maintenance.For(null, null, customer, now);
         CanMaintenance = access.Has(Permissions.DevicesMaintenance, customer.Id);
         if (access.HasGlobal(Permissions.SettingsManage))
@@ -289,7 +313,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         var usable = await rustDesk.UsableAsync(db, ct);
         var locks = await remoteRules.ResolveAsync(db, agents, ct);
         Devices = CanSeeDevices
-            ? agents.Select(a => ToRow(a, siteNames.GetValueOrDefault(a.SiteId!.Value, ""), IsOnline(a), now, Bastion.Server.Pages.IndexModel.ActsFor(access, customer.Id, a, locks[a.Id], usable.Contains(a.Id)), inherited.Contains(a.SiteId!.Value), offline.Current)).ToList()
+            ? agents.Select(a => ToRow(a, siteNames.GetValueOrDefault(a.SiteId!.Value, ""), IsOnline(a), now, Bastion.Server.Pages.IndexModel.ActsFor(access, customer.Id, a, locks[a.Id], usable.Contains(a.Id)), inherited.Contains(a.SiteId!.Value), offline.Current, setup.Contains(a.SiteId.Value))).ToList()
             : [];
         var networkDevices = await NetworkDevices.NetworkDeviceLink.WithDetails(db.NetworkDevices.AsNoTracking()).Where(d => d.CustomerId == customer.Id).OrderBy(d => d.Name).ToListAsync(ct);
         var networkLocks = await remoteRules.NetworkLocksAsync(db, networkDevices, ct);
@@ -301,16 +325,17 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         ServerCount = agents.Count(a => a.EffectiveDeviceType == "Server");
         AgentsOffline = agents.Count(a => !IsOnline(a));
         OfflineCount = AgentsOffline + network.Count(d => d.State.Key == "offline");
-        var states = agents.Select(a => DeviceState.For(a, IsOnline(a), Maintenance.Active(a, now) || inherited.Contains(a.SiteId!.Value), now, offline.Current)).ToList();
+        var states = agents.Select(a => DeviceState.For(a, IsOnline(a), Maintenance.Active(a, now) || inherited.Contains(a.SiteId!.Value) || setup.Contains(a.SiteId.Value), now, offline.Current)).ToList();
         FaultCount = states.Count(x => x.Fault);
         WarningCount = states.Count(x => x.Warning);
         var siteTags = Tab == "sites" ? await TagInheritance.LoadAsync(db, "site", [.. sites.Select(s => s.Id)], ct) : null;
-        Sites = sites.Select(s => new SiteRow(s.Id, s.Name, s.Address, s.Phone, s.IsHeadquarters, Devices.Where(d => d.SiteId == s.Id).ToList(), s.MaintenanceUntilUtc > now, s.MaintenanceNote, [.. s.Tags.Select(t => (t, (string?)null)), .. siteTags?[s.Id].Select(t => (t.Name, (string?)t.Text)) ?? []])).ToList();
+        Sites = sites.Select(s => new SiteRow(s.Id, s.Name, s.Address, s.Phone, s.IsHeadquarters, Devices.Where(d => d.SiteId == s.Id).ToList(), s.MaintenanceUntilUtc > now, s.MaintenanceNote, [.. s.Tags.Select(t => (t, (string?)null)), .. siteTags?[s.Id].Select(t => (t.Name, (string?)t.Text)) ?? []], setup.Contains(s.Id))).ToList();
         SiteDeviceCounts = agents.Select(a => a.SiteId!.Value).Concat(network.Select(d => d.SiteId).OfType<Guid>()).GroupBy(id => id).ToDictionary(g => g.Key, g => g.Count());
         await LoadExtrasAsync(customer.Id, agents, siteNames, access, ct);
         if (Tab == "fields")
             Fields = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.CustomFields.CustomFieldService>()
                 .PanelAsync("customer", customer.Id, "customer", CanEdit, ct);
+        if (Tab == "overview") Place = await Shared.PlaceCards.LoadAsync(HttpContext, db, access, customer, null, ct);
         if (Tab == "overview")
             KnownTags = (await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersView).Select(c => new { c.Tags, c.InheritedTags }).ToListAsync(ct))
                 .SelectMany(c => c.Tags.Concat(c.InheritedTags)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();

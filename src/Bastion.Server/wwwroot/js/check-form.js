@@ -9,7 +9,7 @@
         unlink: 'M18.8 13.200l1.2-1.200a4 4 0 0 0-5.7-5.700l-1.2 1.200M5.2 10.800L4 12a4 4 0 0 0 5.7 5.700l1.2-1.200M8 3v3M3 8h3M16 21v-3M21 16h-3', more: 'M5 12h.01M12 12h.01M19 12h.01', box: 'M12 3l8 4.500v9L12 21l-8-4.500v-9zM12 12l8-4.500M12 12v9M12 12L4 7.5',
         copy: 'M9 9h11v11H9zM5 15H4V4h11v1', plus: 'M12 5v14M5 12h14',
     };
-    const Status = { ok: ['OK', 'ok'], warn: ['Warnung', 'warn'], bad: ['Kritisch', 'bad'], unknown: ['Unbekannt', ''], pending: ['Ausstehend', 'info'], off: ['Deaktiviert', 'outline'], unchecked: ['Nicht geprüft', 'outline'], quiet: ['Ohne Alarm', 'outline'] };
+    const Status = { ok: ['OK', 'ok'], warn: ['Warnung', 'warn'], bad: ['Kritisch', 'bad'], unknown: ['Unbekannt', ''], pending: ['Ausstehend', 'info'], off: ['Deaktiviert', 'outline'], unchecked: ['Nicht geprüft', 'outline'], quiet: ['Ohne Alarm', 'outline'], setup: ['In Einrichtung', 'warn'] };
     const badge = status => el('span', 'badge ck-status ' + (Status[status] || Status.unknown)[1], (Status[status] || Status.unknown)[0]);
     const Offline = { ok: false, message: 'Keine Verbindung zum Server.' };
     /** Schickt JSON oder Formularfelder an einen Handler dieser Seite. */

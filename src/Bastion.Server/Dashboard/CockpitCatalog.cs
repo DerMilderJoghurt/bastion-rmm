@@ -75,7 +75,7 @@ public static class CockpitCatalog
 
         new("disk-10", Resources, "Systemlaufwerk unter 10 %", "Geräte, deren Systemlaufwerk fast voll ist", Disk),
         new("disk-20", Resources, "Systemlaufwerk unter 20 %", "Geräte, bei denen der Platz bald knapp wird", Disk),
-        new("ram", Resources, "Arbeitsspeicher gesamt", "Summe aller physischen Geräte. Virtuelle Maschinen zählen nicht mit.", Chip),
+        new("ram", Resources, "Arbeitsspeicher gesamt", "Summe aller physischen Geräte. VMs und Container zählen nicht mit.", Chip),
         new("storage", Resources, "Speicherplatz gesamt", "Feste Laufwerke aller physischen Geräte, ohne Hilfspartitionen", Disk),
 
         new("bitlocker", Security, "BitLocker aktiv", "Windows-Geräte mit geschütztem Systemlaufwerk", Lock),

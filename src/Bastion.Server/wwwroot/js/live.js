@@ -8,8 +8,8 @@
     const $ = s => root.querySelector(s);
     const rows = $('[data-live-rows]'), stateEl = $('[data-live-state]'), filter = $('[data-live-filter]');
     if (!rows) return;
-    let items = [], sort = kind === 'processes' ? { key: 'cpu', dir: -1 } : { key: 'name', dir: 1 }, busy = false;
-    const fmtBytes = n => n < 0 ? '–' : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(n < 104857600 ? 1 : 0)} MB` : `${(n / 1073741824).toFixed(1)} GB`;
+    let items = [], busy = false;
+    const fmtBytes = n => n < 0 ? '–' : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(n < 104857600 ? 1 : 0).replace('.', bastionLang.comma)} MB` : `${(n / 1073741824).toFixed(1).replace('.', bastionLang.comma)} GB`;
     const fmtRate = n => n < 0 ? '–' : fmtBytes(n) + '/s';
     const setState = (text, cls) => { stateEl.textContent = bastionSay(text); stateEl.className = 'status' + (cls ? ' ' + cls : ''); };
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -27,21 +27,9 @@
         return res.json();
     }
     const toast = (text, ok) => window.bastionToast(text, ok ? 'ok' : 'error', ok ? 5000 : 8000);
-    function sortBy(list) {
-        const { key, dir } = sort;
-        return list.slice().sort((a, b) => {
-            const x = a[key] ?? '', y = b[key] ?? '';
-            return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y), 'de', { sensitivity: 'base' })) * dir;
-        });
-    }
-    root.querySelectorAll('th[data-sort]').forEach(th => th.addEventListener('click', () => {
-        const key = th.dataset.sort;
-        sort = sort.key === key ? { key, dir: -sort.dir } : { key, dir: ['cpu', 'memory', 'pid'].includes(key) ? -1 : 1 };
-        render();
-    }));
-    function markSort() {
-        root.querySelectorAll('th[data-sort]').forEach(th => th.dataset.dir = th.dataset.sort === sort.key ? (sort.dir > 0 ? 'asc' : 'desc') : '');
-    }
+    // Normal steht bei den Prozessen vorn, was am meisten rechnet, sonst nach dem Namen. Alles andere sortiert der Spaltenkopf, siehe sort.js.
+    const usual = list => list.slice().sort((a, b) => (kind === 'processes' ? (b.cpu ?? 0) - (a.cpu ?? 0) : 0) || String(a.name).localeCompare(String(b.name), bastionLang.numbers, { sensitivity: 'base', numeric: true }));
+    window.bastionSort.values(rows.closest('table'), (x, key) => key === 'pid' ? x.pid || null : x[key] ?? '');
     filter.addEventListener('input', () => render());
     function iconButton(label, path, fn, cls = '') {
         const b = el('button', 'icon-button ' + cls);
@@ -64,9 +52,10 @@
     }
     function renderProcesses() {
         const q = filter.value.trim().toLowerCase();
-        const list = sortBy(q ? items.filter(p => p.name.toLowerCase().includes(q) || (p.user || '').toLowerCase().includes(q) || String(p.pid) === q) : items);
+        const list = usual(q ? items.filter(p => p.name.toLowerCase().includes(q) || (p.user || '').toLowerCase().includes(q) || String(p.pid) === q) : items);
         rows.replaceChildren(...list.map(p => {
             const tr = el('tr');
+            tr.sortItem = p;
             const nm = el('td', 'mono-name', p.name); nm.title = p.name;
             tr.append(nm, el('td', 'num muted', String(p.pid)));
             const cpu = el('td', 'num'); cpu.append(el('span', 'cpu-pill' + (p.cpu >= 50 ? ' hot' : p.cpu >= 10 ? ' warm' : ''), `${p.cpu.toFixed(1).replace('.', bastionLang.comma)} %`));
@@ -116,8 +105,9 @@
         const has = window.bastionPick.has;
         list = list.filter(s => has(st, ['running', 'stopped'].includes(s.status) ? s.status : 'other') && has(start, s.startType));
         $('[data-live-title]').textContent = `Dienste (${list.length}${list.length !== items.length ? ` von ${items.length}` : ''})`;
-        rows.replaceChildren(...sortBy(list).map(s => {
+        rows.replaceChildren(...usual(list).map(s => {
             const tr = el('tr');
+            tr.sortItem = s;
             const name = el('td');
             name.append(el('span', 'mono svc-name', s.name));
             if (s.displayName && s.displayName !== s.name) name.append(el('span', 'muted fine svc-display', s.displayName));
@@ -245,7 +235,7 @@
         } catch (e) { setState(e.message, ''); }
     }
 
-    function render() { markSort(); if (kind === 'processes') renderProcesses(); else renderServices(); }
+    function render() { if (kind === 'processes') renderProcesses(); else renderServices(); }
     if (kind === 'processes') {
         loadProcesses();
         setInterval(loadProcesses, 2500);

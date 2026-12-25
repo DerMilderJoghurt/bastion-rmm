@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using Bastion.Server.Recent;
@@ -119,4 +120,119 @@ public class VulnSourcesTests
     [Fact]
     public void Hoechste_Angriffswahrscheinlichkeit_ohne_bedingte()
         => Assert.Equal(0.2f, VulnCounts.Of([new(1, 1, 3, false, false, Epss: 0.2f), new(1, 2, 3, false, false), new(1, 3, 3, false, false, Conditional: true, Epss: 0.9f)]).Epss);
+
+    // ---- Ablehnung und laufender Stand (ab 0.80.0) ----
+    [Fact]
+    public void Eine_Ablehnung_nennt_Adresse_und_Antwort()
+    {
+        Assert.Equal("403 Forbidden Request blocked & logged", VulnFeeds.Plain("<html><head><style>body{color:red}</style><script>var a='<b>';</script></head><body><h1>403 Forbidden</h1>\n<p>Request   blocked &amp; logged\0</p></body>"));
+        Assert.EndsWith(" …", VulnFeeds.Plain(new string('x', 500)));
+        var ex = new VulnFeeds.RefusedException(System.Net.HttpStatusCode.Forbidden, "https://example.org/api/search", "Request blocked", TimeSpan.FromSeconds(30));
+        Assert.Equal("Der Server der Quelle antwortet mit Fehler 403. Adresse: https://example.org/api/search Antwort: Request blocked", ex.Message);
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, ex.StatusCode);
+    }
+
+    [Fact]
+    public void Jede_Abfrage_nennt_was_sie_annimmt()
+    {
+        using var client = new HttpClient();
+        VulnFeeds.Configure(client);
+        Assert.Equal("*/*", client.DefaultRequestHeaders.Accept.ToString());
+    }
+
+    [Fact]
+    public void Stand_einer_Quelle_waehrend_des_Ladens()
+    {
+        var p = new FeedProgress();
+        string nvd = FeedProgress.Group("nvd:2025"), euvd = FeedProgress.Group("euvd:kev"), kev = FeedProgress.Group("kev");
+        Assert.Equal(euvd, FeedProgress.Group("euvd"));
+        Assert.Equal(("Noch nicht geladen", "Fertig", "Fehler"), (p.Of(nvd, false, false).Text, p.Of(nvd, false, true).Text, p.Of(nvd, true, true).Text));
+
+        p.Begin(["kev", "nvd:2026", "nvd:2025", "euvd"]);
+        Assert.Equal([kev, nvd, euvd], p.Groups);
+        Assert.Equal(("wait", "Wartet"), (p.Of(nvd, true, true).Kind, p.Of(nvd, true, true).Text));
+        p.Start("kev");
+        Assert.Equal(("Verbindet", null, "Lädt"), (p.Of(kev, false, true).Text, p.Of(kev, false, true).Detail, p.Of(kev, false, true).Word));
+        p.Load(200);
+        p.Add(50);
+        Assert.Equal(("Lädt herunter 25 %", 25), (p.Of(kev, false, true).Text, p.Of(kev, false, true).Percent));
+        // Ohne bekannte Größe die Menge, und nie „100 %“, solange noch etwas läuft.
+        p.Load(null);
+        p.Add(3 * 1024 * 1024 / 2);
+        Assert.Equal(("Lädt herunter, 1,5 MB", null), (p.Of(kev, false, true).Text, p.Of(kev, false, true).Percent));
+        p.Read(100);
+        p.Add(100);
+        Assert.Equal("Wird eingelesen", p.Of(kev, false, true).Text);
+        p.Finish("kev", true);
+        Assert.Equal("ok", p.Of(kev, true, true).Kind);
+
+        p.Start("nvd:2026");
+        Assert.EndsWith("(1 von 2)", p.Of(nvd, false, false).Detail);
+        p.Finish("nvd:2026", false);
+        Assert.Equal("wait", p.Of(nvd, false, true).Kind);
+        p.Skip("nvd:2025");
+        Assert.Equal("bad", p.Of(nvd, false, true).Kind);
+
+        p.Start("euvd");
+        p.Step("Änderungen vom 24.12.", 40);
+        Assert.Equal(("Verbindet 40 %", "Änderungen vom 24.12."), (p.Of(euvd, false, true).Text, p.Of(euvd, false, true).Detail));
+        p.Pause(DateTimeOffset.UtcNow.AddMinutes(2));
+        Assert.Equal(("pause", "Quelle lehnt ab"), (p.Of(euvd, false, true).Kind, p.Of(euvd, false, true).Word));
+        p.End();
+        Assert.Equal(("ok", "bad"), (p.Of(euvd, false, true).Kind, p.Of(nvd, false, true).Kind));
+    }
+
+    [Fact]
+    public void Zeilen_der_Quellen_fassen_die_Abrufe_zusammen()
+    {
+        var at = new DateTimeOffset(2026, 12, 25, 12, 0, 0, TimeSpan.Zero);
+        var p = new FeedProgress();
+        List<Bastion.Server.Data.VulnFeedEntity> feeds =
+        [
+            new() { Id = 1, Key = "euvd:kev", FetchedUtc = at, TriedUtc = at },
+            new() { Id = 2, Key = "euvd", TriedUtc = at.AddMinutes(5), Error = "Fehler 403" },
+            new() { Id = 3, Key = "nvd", FetchedUtc = null }, new() { Id = 4, Key = "nvd:2026", FetchedUtc = at },
+        ];
+        p.Begin(["epss"]);
+        var rows = Bastion.Server.Pages.Settings.DataSettingsModel.Rows(feeds, p);
+        Assert.Equal(3, rows.Count);
+        Assert.Equal(("Fehler", "bad"), (rows[0].Result, rows[0].Status.Kind));
+        Assert.EndsWith(": Fehler 403", rows[0].Error);
+        Assert.Equal(("Aktuell", null, "ok"), (rows[1].Result, rows[1].Error, rows[1].Status.Kind));
+        // Noch nie geladen, aber im laufenden Durchgang dabei.
+        Assert.Equal((FeedProgress.Group("epss"), "–", "Wartet"), (rows[2].Name, rows[2].Loaded, rows[2].Status.Text));
+    }
+
+    private sealed class Answers(params HttpStatusCode[] codes) : HttpMessageHandler, IHttpClientFactory
+    {
+        public int Count { get; private set; }
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+            => Task.FromResult(new HttpResponseMessage(codes[Math.Min(Count++, codes.Length - 1)]) { Content = new StringContent("<p>Access denied</p>") });
+    }
+
+    [Fact]
+    public async Task Lehnt_die_EUVD_ab_wartet_Bastion_und_fragt_an_derselben_Stelle_weiter()
+    {
+        var waits = VulnFeeds.EuvdWaits;
+        VulnFeeds.EuvdWaits = [TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero];
+        try
+        {
+            static VulnFeeds Feeds(Answers a) => new(null!, a, TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<VulnFeeds>.Instance);
+            var later = new Answers(HttpStatusCode.Forbidden, HttpStatusCode.TooManyRequests, HttpStatusCode.OK);
+            var page = await Feeds(later).EuvdPageAsync("https://example.org/api/search", default);
+            Assert.Equal(3, later.Count);
+            await page!.Value.Body.DisposeAsync();
+
+            // Irgendwann ist Schluss, und der Fehler sagt, was die Quelle geantwortet hat.
+            var never = new Answers(HttpStatusCode.Forbidden);
+            var ex = await Assert.ThrowsAsync<VulnFeeds.RefusedException>(() => Feeds(never).EuvdPageAsync("https://example.org/api/search", default));
+            Assert.Equal((4, true), (never.Count, ex.Message.EndsWith("Antwort: Access denied", StringComparison.Ordinal)));
+
+            var missing = new Answers(HttpStatusCode.NotFound);
+            await Assert.ThrowsAsync<VulnFeeds.RefusedException>(() => Feeds(missing).EuvdPageAsync("https://example.org/api/search", default));
+            Assert.Equal(1, missing.Count);
+        }
+        finally { VulnFeeds.EuvdWaits = waits; }
+    }
 }

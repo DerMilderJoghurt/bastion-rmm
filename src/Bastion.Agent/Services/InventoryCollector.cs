@@ -52,6 +52,32 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
         return result with { Incomplete = gaps.Count > 0 ? gaps : null };
     }
 
+    /// <summary>
+    /// Ein Teil für die Karten am Gerät (ab 0.84.0), siehe <see cref="LiveSections"/>. Null = unbekannter Teil. Die Hardware kommt dabei nie ganz, deshalb
+    /// steht sie unter den Lücken: Der Server füllt den Rest aus dem gespeicherten Stand auf.
+    /// </summary>
+    public InventoryDto? Section(string name)
+    {
+        if (!LiveSections.All.Contains(name)) return null;
+        var gaps = new HashSet<string>();
+        T Part<T>(string section, Func<T> query)
+        {
+            var (value, gap) = Gaps.Watch(query);
+            if (gap) gaps.Add(section);
+            return value;
+        }
+        var result = Part(InventorySections.Details, Basics);
+        if (name is LiveSections.Drives) result = result with { Details = null, Drives = Part(InventorySections.Drives, () => Safe<IReadOnlyList<DriveDto>?>(DriveCollector.Collect, null, "Laufwerke")) };
+        if (name is LiveSections.Memory or LiveSections.Monitors) result = result with { Details = null };
+        if (name is LiveSections.Network) result = result with { Network = Safe<IReadOnlyList<NetworkAdapterDto>?>(NetworkCollector.Collect, null, "Netzwerkkarten") };
+        if (name is LiveSections.Network or LiveSections.Hardware or LiveSections.Memory or LiveSections.Monitors)
+        {
+            result = result with { Hardware = Safe(() => HardwareCollector.Collect(name is LiveSections.Hardware, name is LiveSections.Network, name is LiveSections.Memory, name is LiveSections.Monitors), null, "Hardware") };
+            gaps.Add(InventorySections.Hardware);
+        }
+        return result with { Incomplete = [.. gaps], Sync = new(new Dictionary<string, string>(), InventoryReasons.Section) };
+    }
+
     /// <summary>So oft hintereinander gilt ein Bereich als vorübergehend unvollständig. Danach ist es auf diesem Gerät eben so, und der Server nimmt, was da ist.</summary>
     internal const int MaxGaps = 3;
     private readonly Dictionary<string, int> _gaps = [];
@@ -132,7 +158,7 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             Network = Safe<IReadOnlyList<NetworkAdapterDto>?>(NetworkCollector.Collect, null, "Netzwerkkarten"),
             Software = Part(AgentActions.Software, () => Safe(Bastion.Agent.Actions.SoftwareActions.Collect, null, "Software")),
             Services = Part(AgentActions.Services, () => Safe(Bastion.Agent.Actions.ServiceActions.Collect, null, "Dienste")),
-            Hardware = Part(InventorySections.Hardware, () => Safe(HardwareCollector.Collect, null, "Hardware")),
+            Hardware = Part(InventorySections.Hardware, () => Safe(() => HardwareCollector.Collect(), null, "Hardware")),
             Users = Part(AgentActions.LocalUsers, () => Safe(Bastion.Agent.Actions.LocalUserActions.Collect, null, "Benutzer")),
             Roles = Safe(Bastion.Agent.Actions.RolesActions.Collect, null, "Rollen"),
             Snapshots = snapshots.Found,
@@ -224,6 +250,15 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
         var result = query();
         if (hours > 0 && !_again.ContainsKey(kind) && !Gaps.Noted) _slow[kind] = (DateTime.UtcNow, result);
         return result;
+    }
+
+    /// <summary>
+    /// Neue oder geänderte Einzelheiten aus <see cref="GuestWatch"/> übernehmen. Sonst käme mit dem nächsten Inventar wieder der ältere Stand ohne sie.
+    /// </summary>
+    internal void Merge(string kind, IReadOnlyDictionary<string, string> changed, IReadOnlyCollection<string> present)
+    {
+        if (!_slow.TryGetValue(kind, out var known) || known.Result is not { Ok: true, Output: { Length: > 0 } output }) return;
+        _slow[kind] = known with { Result = known.Result with { Output = GuestDetails.Merge(output, changed, present) } };
     }
 
     private AgentHealthDto Health(IReadOnlyList<ServiceDto>? services)

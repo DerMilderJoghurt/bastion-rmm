@@ -56,8 +56,10 @@
         const sub = el('div', 'muted fine');
         sub.append(el('span', 'mono', p.id), document.createTextNode(` · ${p.source} · ${devs.length} ${devs.length === 1 ? 'Gerät' : 'Geräte'}`));
         title.append(sub);
-        const run = el('button', 'button'); run.type = 'button';
-        head.append(title, run);
+        const run = el('button', 'button'), again = el('button', 'button secondary', 'Neu installieren …'); run.type = again.type = 'button';
+        const Again = window.bastionReinstall, canAgain = Again.can(p.package);
+        const acts = el('div', 'swu-acts'); acts.append(...(canAgain ? [again] : []), run);
+        head.append(title, acts);
         main.append(head);
 
         const installable = devs.filter(d => d.canInstall);
@@ -94,7 +96,7 @@
         function sync() {
             const n = installable.filter(d => checked.has(d.id)).length;
             run.textContent = n ? `${n} ${n === 1 ? 'Gerät' : 'Geräte'} aktualisieren` : 'Geräte auswählen';
-            run.disabled = n === 0;
+            run.disabled = again.disabled = n === 0;
             const free = shown().length;
             all.checked = n > 0 && n === free; all.indeterminate = n > 0 && n < free;
             all.disabled = free === 0;
@@ -103,6 +105,23 @@
             for (const [cb, d] of shown()) { all.checked ? checked.add(d.id) : checked.delete(d.id); cb.checked = all.checked; }
             sync();
         });
+        again.addEventListener('click', async () => {
+            const list = installable.filter(d => checked.has(d.id));
+            const done = await Again.open(list.map(d => ({ agent: d.id, device: d.name, package: p.package, name: p.name })), { from: 'updates' });
+            if (!done) return;
+            checked.clear();
+            track(done.filter(x => !x.queued).map(x => ({ id: x.agent, name: x.device, ok: x.ok, message: x.message, job: x.job })));
+        });
+        /** Zeigt statt der Auswahl den Fortschritt auf den Geräten. */
+        function track(list) {
+            if (!list.length) { renderMain(); return; }
+            const versions = [...new Set(devs.filter(d => list.some(x => x.id === d.id)).map(d => d.available))];
+            runs[p.package] = {
+                version: versions.length === 1 ? versions[0] : '',
+                devices: list.map(x => ({ id: x.id, name: x.name, customer: devs.find(d => d.id === x.id)?.customer || '', job: x.job || '', status: x.ok ? 'queued' : 'failed', message: x.ok ? '' : x.message, since: Date.now() }))
+            };
+            save(); renderList(); renderMain(); poll();
+        }
         run.addEventListener('click', async () => {
             const ids = installable.filter(d => checked.has(d.id)).map(d => d.id);
             if (!ids.length) return;
@@ -118,15 +137,7 @@
                 if (res.denied) window.bastionToast(`${res.denied} ${res.denied === 1 ? 'Gerät' : 'Geräte'} übersprungen (keine Berechtigung).`, 'warn');
                 if (res.waiting) window.bastionToast(`${res.waiting} ${res.waiting === 1 ? 'Gerät ist' : 'Geräte sind'} offline, das Update ist dort vorgemerkt.`, 'info', 7000);
                 checked.clear();
-                if (res.runs.length) {
-                    const versions = [...new Set(devs.filter(d => res.runs.some(x => x.id === d.id)).map(d => d.available))];
-                    runs[p.package] = {
-                        version: versions.length === 1 ? versions[0] : '',
-                        devices: res.runs.map(x => ({ id: x.id, name: x.name, customer: devs.find(d => d.id === x.id)?.customer || '', job: x.job || '', status: x.ok ? 'queued' : 'failed', message: x.ok ? '' : x.message, since: Date.now() }))
-                    };
-                    save(); renderList(); renderMain(); poll();
-                    return;
-                }
+                if (res.runs.length) { track(res.runs); return; }
                 for (const [cb] of boxes) cb.checked = false;
             } catch (e) {
                 window.bastionToast(e.message || 'Aktualisierung fehlgeschlagen.', 'error');
@@ -203,7 +214,15 @@
             const empty = d.message || (d.status === 'queued' ? 'Wartet, bis das Gerät mit dem Auftrag beginnt …' : d.status === 'offline' ? 'Das Gerät ist gerade nicht erreichbar. Der Auftrag läuft dort weiter, das Ergebnis kommt nach dem Verbinden.' : d.status === 'unknown' ? 'Das Gerät kennt den Auftrag nicht mehr, vermutlich wurde der Agent neu gestartet.' : 'Noch keine Ausgabe.');
             window.bastionOutput.show(row.querySelector('.apps-output'), d.output, { running: d.status === 'running', empty });
             // Was gerade läuft oder fehlgeschlagen ist, zeigt die Ausgabe von selbst (ab 0.64.0). Danach gilt, was der Benutzer wählt.
-            if (d.status === 'failed' && d.job && !row.querySelector('.ie-open')) { const box = el('div', 'ie-open'); box.append(window.bastionInstallError.button({ agent: d.id, job: d.job, wait: true })); row.append(box); }
+            if (d.status === 'failed' && d.job && !row.querySelector('.ie-open')) { const box = el('div', 'ie-open'); box.append(window.bastionInstallError.button({ agent: d.id, job: d.job, wait: true }));
+                const pkg = state.selected;
+                if (window.bastionReinstall.can(pkg)) box.append(window.bastionReinstall.button([{ agent: d.id, device: d.name, package: pkg, name: programs.find(x => x.package === pkg)?.name || pkg }], { failed: true, from: 'updates', done: r => {
+                    const x = r?.[0];
+                    if (!x?.ok || x.queued) return;
+                    Object.assign(d, { job: x.job || '', status: 'queued', message: '', output: undefined, seconds: undefined, since: Date.now(), lost: false, toggled: false });
+                    box.remove(); save(); renderList(); updateRun(run); poll();
+                } }));
+                row.append(box); }
             if (!d.toggled) row.open = run.devices.length === 1 || d.status === 'running' || d.status === 'failed';
         }
     }

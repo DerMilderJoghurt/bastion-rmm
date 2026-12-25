@@ -4,16 +4,17 @@
 @using Bastion.Server.Updates
 @{
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
-    var sensors = Model.Sensors;
+    var sensors = Model.Type == UpdateCards.Sensors;
+    var tools = Model.Type == UpdateCards.Tools;
+    var words = Model.Text;
     var settings = Model.Source;
-    var (sourceStyle, sourceState) = !Model.Enabled ? ("", "Aus") : !settings.HasKey ? ("warn", "Schlüssel fehlt") : Model.LastError is not null ? ("bad", "Fehler") : ("ok", "An");
-    var auto = sensors ? "Sensor-Updates automatisch installieren" : "Agent-Updates automatisch installieren";
-    var self = sensors ? "/Settings/Sensors" : "/Settings/AgentVersion";
+    var (sourceStyle, sourceState) = !Model.Enabled ? ("", "Aus") : !tools && !settings.HasKey ? ("warn", "Schlüssel fehlt") : Model.LastError is not null ? ("bad", "Fehler") : ("ok", "An");
+    var (auto, self) = (words.Auto, words.Page);
 }
 <section class="card block av-source">
     <div>
         <h2 class="block-title">@auto</h2>
-        <p class="muted">@(sensors ? "Neue Sensoren und Versionen von GitHub gehen dann ohne deine Freigabe an die Geräte" : "Neue Versionen von GitHub und aus dem Image gehen dann ohne deine Freigabe an die Geräte")@(Model.Ordered ? ", in der Reihenfolge darunter" : ""). @(sensors ? "Hochgeladene Dateien" : "Hochgeladene Pakete"), zurückgezogene Versionen und solche, die auf einem Gerät gescheitert sind, warten weiter auf dich.</p>
+        <p class="muted">@words.Goes@(Model.Ordered ? ", in der Reihenfolge darunter" : ""). @words.Held</p>
     </div>
     <form method="post" asp-page="@self" asp-page-handler="Automatic" data-av-auto data-waiting="@Model.Waiting" data-ordered="@(Model.Ordered ? "1" : "0")">
         <label class="asg-switch"><input type="checkbox" name="automatic" value="true" checked="@Model.Order.Automatic" disabled="@(!Model.May)" aria-label="@auto" /><span class="asg-switch-track"></span></label>
@@ -41,8 +42,15 @@
 <section class="card block av-source">
     <div>
         <h2 class="block-title">Paketquelle <span class="badge @sourceStyle">@sourceState</span></h2>
+        @if (tools)
+        {
+            <p class="muted">Bastion sucht @(char.ToLower(Model.IntervalLabel[0]) + Model.IntervalLabel[1..]) nach neuen Versionen: PowerShell 7 bei <a href="https://github.com/PowerShell/PowerShell/releases" target="_blank" rel="noopener">Microsoft</a>, ffmpeg bei <a href="https://github.com/BtbN/FFmpeg-Builds/releases" target="_blank" rel="noopener">BtbN</a>, dessen Builds ffmpeg.org für Windows empfiehlt. Übernommen wird nur, was zur Prüfsumme des Herausgebers passt.</p>
+        }
+        else
+        {
         <p class="muted">Bastion sucht @(char.ToLower(Model.IntervalLabel[0]) + Model.IntervalLabel[1..]) in den Releases von <a href="https://github.com/@settings.Repository/releases" target="_blank" rel="noopener">github.com/@settings.Repository</a> nach @(sensors ? "neuen Sensoren" : "neuen Agents") und übernimmt nur, was der Herausgeber signiert hat.</p>
-        @if (Model.Enabled && !settings.HasKey) { <p class="muted">Ohne den öffentlichen Schlüssel des Herausgebers holt Bastion nichts. Trag ihn unter „Einstellen“ ein.</p> }
+        }
+        @if (!tools && Model.Enabled && !settings.HasKey) { <p class="muted">Ohne den öffentlichen Schlüssel des Herausgebers holt Bastion nichts. Trag ihn unter „Einstellen“ ein.</p> }
         @if (Model.LastError is not null) { <p class="av-error">@Model.LastError</p> }
         @if (Model.LastCheckUtc is { } last) { <p class="muted fine">Zuletzt gesucht @last.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</p> }
     </div>
@@ -50,10 +58,22 @@
     {
         <div class="av-source-actions">
             <button type="button" class="button secondary" data-av-source>Einstellen</button>
-            <form method="post" asp-page="@self" asp-page-handler="Check" data-av-check><button type="submit" class="button secondary" disabled="@(!settings.HasKey)">Jetzt suchen</button></form>
+            <form method="post" asp-page="@self" asp-page-handler="Check" data-av-check><button type="submit" class="button secondary" disabled="@(!tools && !settings.HasKey)">Jetzt suchen</button></form>
         </div>
     }
 </section>
+@if (tools)
+{
+    <section class="card block av-source">
+        <div>
+            <h2 class="block-title">Geräte laden aus dem Internet</h2>
+            <p class="muted">@(Model.Internet ? "Die Geräte holen beide Programme direkt beim Herausgeber. Kommt eines dort nicht hin, bekommt es sie vom Webservice." : "Alle Geräte holen beide Programme vom Webservice, auch wenn sie ins Internet kommen.") Prüfsumme und Signatur prüft der Agent immer.</p>
+        </div>
+        <form method="post" asp-page="@self" asp-page-handler="Internet" data-av-internet>
+            <label class="asg-switch"><input type="checkbox" name="internet" value="true" checked="@Model.Internet" disabled="@(!Model.May)" aria-label="Geräte laden aus dem Internet" /><span class="asg-switch-track"></span></label>
+        </form>
+    </section>
+}
 @if (!Model.May) { return; }
 
 @functions {
@@ -86,15 +106,15 @@
 }
 <dialog class="modal wide" data-av-stages-dialog aria-labelledby="av-stages-title">
     <form method="post" asp-page="@self" asp-page-handler="Stages" class="modal-body">
-        <div class="modal-head"><h2 id="av-stages-title">@(sensors ? "Reihenfolge der Sensor-Updates" : "Reihenfolge der Agent-Updates")</h2>
+        <div class="modal-head"><h2 id="av-stages-title">@words.Order</h2>
             <button type="button" class="icon-button" data-close aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
-        <p>Die Wartezeit zählt ab der Freigabe. Treffen mehrere Zuweisungen auf ein Gerät zu, gilt die mit der höheren Priorität. Ohne Uhrzeit geht es rund um die Uhr. Ein Gerät, das in seiner Zeit aus ist, kommt beim nächsten Mal dran.@(sensors ? " Mitgelieferte Sensoren und solche, die ein Gerät noch gar nicht hat, warten nicht." : "")</p>
+        <p>Die Wartezeit zählt ab der Freigabe. Treffen mehrere Zuweisungen auf ein Gerät zu, gilt die mit der höheren Priorität. Ohne Uhrzeit geht es rund um die Uhr. Ein Gerät, das in seiner Zeit aus ist, kommt beim nächsten Mal dran.@(words.OrderHint is null ? "" : " ") @words.OrderHint</p>
         <div data-av-stage-list>
             @foreach (var s in Model.Stages) { await StageLine(s.Stage, false); }
         </div>
         <div class="av-stage-add">
             <button type="button" class="button secondary small" data-av-stage-add disabled="@(Model.Rules.Count == 0)">@Html.Raw(Ico("M12 5v14M5 12h14")) Zuweisung hinzufügen</button>
-            <span class="muted fine">@(sensors ? "Auswählbar sind Zuweisungen vom Typ „Sensor-Updates“ oder „Alle“." : "Auswählbar sind Zuweisungen vom Typ „Agent-Updates“ oder „Alle“.") <a href="/assignments">Zu den Zuweisungen</a></span>
+            <span class="muted fine">@words.Pick <a href="/assignments">Zu den Zuweisungen</a></span>
         </div>
         @{ await StageLine(Model.Order.Others ?? new(), true); }
         <label class="check"><input type="checkbox" name="hold" value="true" checked="@Model.Order.HoldOnFailure" /> Geräte mit Wartezeit anhalten, wenn die Version auf einem anderen Gerät scheitert</label>
@@ -110,14 +130,17 @@
     <form method="post" asp-page="@self" asp-page-handler="Source" class="modal-body">
         <div class="modal-head"><h2 id="av-source-title">Paketquelle</h2>
             <button type="button" class="icon-button" data-close aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
-        <label class="check"><input type="checkbox" name="enabled" value="true" checked="@Model.Enabled" /> @(sensors ? "Regelmäßig nach neuen Sensoren suchen" : "Regelmäßig nach neuen Agents suchen")</label>
+        <label class="check"><input type="checkbox" name="enabled" value="true" checked="@Model.Enabled" /> @words.Search</label>
         <label class="field">Suchen<select name="interval" data-duration="hours" data-min="1" data-max="@AgentSourceSettings.MaxInterval" data-value="@Model.IntervalHours">
             @foreach (var (hours, label) in AgentSourceSettings.Intervals) { <option value="@hours" selected="@(hours == Model.IntervalHours)">@label</option> }
         </select></label>
+        @if (!tools)
+        {
         <h3 class="av-shared">Für Agents und Sensoren gemeinsam</h3>
         <label class="field">GitHub-Repository<input type="text" name="repository" value="@settings.Repository" autocomplete="off" spellcheck="false" required /></label>
         <label class="field">Öffentlicher Schlüssel des Herausgebers<input type="text" class="mono" name="publicKey" value="@settings.PublicKey" autocomplete="off" spellcheck="false" placeholder="44 Zeichen" /></label>
         <p>Wer den passenden privaten Schlüssel hat, kann Agents und Sensoren für alle deine Geräte anbieten. Ändere ihn nur, wenn du ihn vom Herausgeber selbst hast.</p>
+        }
         <div class="modal-actions">
             <button type="button" class="button secondary" data-close>Abbrechen</button>
             <button type="submit" class="button">Speichern</button>

@@ -172,6 +172,7 @@
                 <button type="button" class="button secondary small" data-upd-scan><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg> Jetzt suchen</button>
                 @if (Model.CanInstallUpdates)
                 {
+                    <button type="button" class="button secondary small" data-upd-reinstall hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8M20 3v5h-5M12 8v7M9 12.5l3 3 3-3M5 20h14" /></svg> <span></span></button>
                     <button type="button" class="button small" data-upd-install disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></svg> <span data-upd-install-label>Alle installieren</span></button>
                 }
             </div>

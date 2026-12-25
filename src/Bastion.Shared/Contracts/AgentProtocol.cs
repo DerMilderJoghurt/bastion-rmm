@@ -163,11 +163,20 @@ public interface IAgentHubServer
     /// <summary>Alle Sensoren, die das Gerät braucht, mit ihrer Fassung (ab Agent 0.83.0). Nach dem Verbinden und wenn sich etwas ändert.</summary>
     Task ReportSensors(IReadOnlyList<SensorStateDto> sensors);
 
+    /// <summary>Welche Zusatzprogramme auf dem Gerät liegen (ab Agent 0.84.0), beim Verbinden und nach jeder Änderung.</summary>
+    Task ReportTools(IReadOnlyList<ToolStateDto> tools);
+
+    /// <summary>Warteschlange der Installationen nach dem Verbinden und bei jeder Änderung, ohne Ausgaben (ab Agent 0.84.0).</summary>
+    Task ReportInstallQueue(IReadOnlyList<InstallJobDto> jobs);
+
     /// <summary>Ergebnisse der Skripte aus <see cref="IAgentHubClient.RunFieldScripts"/> (ab Agent 0.76.0).</summary>
     Task ReportFieldScripts(Guid run, IReadOnlyList<FieldScriptResultDto> results);
 
     /// <summary>Wer angemeldet ist, gesperrt oder getrennt (ab Agent 0.78.0). Nach dem Verbinden und bei jeder Änderung.</summary>
     Task ReportSessions(DeviceSessionsDto sessions);
+
+    /// <summary>VMs oder Container dieses Hosts sind neu, weg, umgezogen, gestartet oder beendet (ab Agent 0.84.0).</summary>
+    Task ReportGuests(GuestChangesDto changes);
 
     /// <summary>Was aus Nachrichten an Benutzer geworden ist (ab Agent 0.75.0).</summary>
     Task ReportNotices(IReadOnlyList<NoticeStateDto> states);

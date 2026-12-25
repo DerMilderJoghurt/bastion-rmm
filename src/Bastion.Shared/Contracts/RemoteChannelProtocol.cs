@@ -117,6 +117,20 @@ public static class RemoteFilesProtocol
     /// <summary>Räumt die in Paths genannten Bereiche auf (<see cref="CleanupKeys"/>), ab Agent 0.66.0. Pfade nimmt der Agent hier nicht an.</summary>
     public const string OpCleanupRun = "cleanuprun";
 
+    /// <summary>Vor dem Hochladen ganzer Ordner (ab Agent 0.84.0): Welche der Dateien in Paths gibt es unter Path schon? Ändert nichts.
+    /// Die Antwort nennt sie in Entries, Name ist dabei der Pfad ab Path. Folders sind die Unterordner, die entstehen sollen.</summary>
+    public const string OpUploadCheck = "uploadcheck";
+    /// <summary>Unterordner (Folders) unter Path anlegen, vorhandene bleiben (ab Agent 0.84.0).</summary>
+    public const string OpMkdirs = "mkdirs";
+
+    /// <summary>
+    /// Prüft einen Pfad innerhalb des Zielordners, wie ihn der Browser beim Hochladen von Ordnern schickt („Fotos/2026“): nur Namen mit
+    /// „/“ dazwischen, nichts davon führt nach oben oder an eine andere Stelle.
+    /// </summary>
+    public static bool IsInside(string? path)
+        => path is { Length: > 0 and <= 4096 } && path.Split('/') is { Length: <= 100 } parts
+            && parts.All(p => p.Trim() is { Length: > 0 and <= 255 } name && name is not ("." or "..") && !p.Contains('\\') && !p.Any(char.IsControl));
+
     /// <summary>Operationen, die nur lesen (Recht „Dateien ansehen“).</summary>
     public static bool IsReadOnly(string? op) => op is OpRoots or OpList or OpDownload or OpHome or OpDownloadZip or OpUsage or OpProperties or OpSize or OpSearch or OpCleanup;
 }
@@ -132,10 +146,12 @@ public static class CleanupKeys
 /// <param name="Size">Dateigröße beim Hochladen.</param>
 /// <param name="Paths">Mehrere Quellen (copy, move, zip, downloadzip).</param>
 /// <param name="Target">Zielordner (copy, move, zip).</param>
+/// <param name="Sub">Beim Hochladen ganzer Ordner der Unterordner von Path, mit „/“ getrennt (ab Agent 0.84.0).</param>
+/// <param name="Folders">Unterordner von Path, mit „/“ getrennt (uploadcheck, mkdirs).</param>
 /// <param name="Refresh">Speicheranalyse neu berechnen, statt das gemerkte Ergebnis zu nehmen (ab Agent 0.66.0).</param>
 public sealed record FileRequest(uint Id, string Op, string? Path = null, string? Name = null, long Size = 0, bool Overwrite = false,
     IReadOnlyList<string>? Paths = null, string? Target = null, bool? ReadOnly = null, bool? Hidden = null,
-    FileSearch? Search = null, bool Refresh = false);
+    FileSearch? Search = null, bool Refresh = false, string? Sub = null, IReadOnlyList<string>? Folders = null);
 
 /// <summary>Suche im Dateibrowser. Alle Angaben gelten zusammen, leere zählen nicht.</summary>
 /// <param name="Text">Wörter, die alle im Namen stehen müssen. Ein Wort mit * oder ? muss auf den ganzen Namen passen.</param>

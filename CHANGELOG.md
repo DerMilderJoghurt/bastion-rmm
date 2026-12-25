@@ -3,6 +3,52 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.80.0] - 2026-12-25
+
+Agent-Version: 0.84.0, Bastion Connect: 1.17.1 (unverändert). Beim ersten Start erweitert Bastion die Datenbank. Was am Gerät passiert, braucht Agent 0.84.0. Das gilt für die Warteschlange, „Neu installieren“, ganze Ordner, weitere Netze, das Live-Abfragen einzelner Karten, den Abgleich jede Minute und die Erkennung von Containern.
+
+**Vor dem Update beachten:**
+- **PowerShell 7 und ffmpeg laden die Windows-Geräte jetzt aus dem Internet**, von `github.com` und `release-assets.githubusercontent.com`. Sind diese Adressen an einem Standort gesperrt, liefert sie wie bisher der Webservice.
+- **Neue Versionen der beiden verteilen sich ab Werk von selbst.** Abschalten lässt sich das unter Einstellungen → „Agent-Version“ → „Zusatzprogramme“.
+- **Das Zuweisungsfeld „Virtuelle Maschine“ heißt jetzt „Virtuell (VM oder Container)“** und schließt Container ein. Steht es in einer Zuweisung auf „Nein“, trifft sie auf Container nicht mehr zu.
+- **Zwei neue Rechte: „Weitere Netze eintragen“ und „Inbetriebnahme ändern“.** Nach dem Update hat sie nur der Vollzugriff.
+
+### Neu
+- **Warteschlange für Installationen**: Programme lassen sich weiter anstoßen, während auf dem Gerät schon eines installiert, aktualisiert oder deinstalliert wird. Das gilt für alle Wege, von „Updates“ und „Software“ am Gerät bis zu „Ausstehende Software-Updates“ und „Installationsfehler“. Die Aufträge laufen einer nach dem anderen am Gerät weiter, auch wenn du die Seite schließt oder der Agent neu startet. Ein Fehler hält die übrigen nicht auf, und nichts steht doppelt an.
+  - Im Kopf der Geräteseite steht, wie viele Installationen laufen und warten. Ein Klick zeigt Reihenfolge, Stand und Ausgabe. Was noch wartet, lässt sich herausnehmen.
+- **Prüfung auf fremde Installationen**: Vor jedem Start sieht der Agent nach, ob auf dem Gerät gerade etwas anderes installiert wird, etwa Windows Installer, Winget, Homebrew, apt oder ein Setup. Dann wartet der Auftrag, nennt den Grund und startet danach von selbst.
+- **PowerShell 7 und ffmpeg direkt vom Herausgeber**: Die Geräte laden beide zuerst aus dem Internet, das entlastet den Webservice. Prüfsumme und Signatur prüft der Agent immer. Klappt es nicht, springt der Webservice ein.
+- **Updates für PowerShell 7 und ffmpeg** ohne neues Image und ohne neuen Agent, unter Einstellungen → „Agent-Version“ → „Zusatzprogramme“: suchen, automatisch oder nach Freigabe verteilen, Testgeräte, Reihenfolge nach Zuweisungen und zurückziehen, so wie bei Agents und Sensoren. Eine Liste zeigt je Gerät, welche Version da ist und woher sie kam. Eine laufende Fernwartung wartet das Update ab.
+- **Spalte „Status“ bei den Quellen der Schwachstellen** (Einstellungen → „Daten & Aufbewahrung“): Sie zeigt laufend, welche Quelle wartet, lädt, eingelesen wird oder fertig ist, mit Prozent und Teilschritt. Das gilt auch für Abrufe im Hintergrund.
+- **Container und virtuelle Maschinen erkennen**: Der Agent merkt selbst, ob er in einem Container (LXC, Docker, Podman und andere) läuft. Dort steht jetzt „Container (LXC)“ statt „Physisches Gerät“, bei VMs die Plattform, etwa „Virtuelle Maschine (QEMU/KVM)“. „Proxmox VE“ steht dabei, sobald Bastion den passenden Host kennt, im Kopf steht dann „Container auf …“ oder „VM auf …“.
+  - Neu sind das Zuweisungsfeld „Container“ und der Filter „Container“ in der Infrastruktur.
+- **Strg+A in allen Shells** markiert die ganze Ausgabe, auch über das Zahnrad als „Alles markieren“. In Shells von Linux und macOS ist es Strg+Umschalt+A, weil Strg+A dort an den Zeilenanfang springt.
+- **Neu installieren**: Programme lassen sich neu installieren, etwa wenn ein Update nicht klappt. Das geht unter „Software“ und „Updates“ am Gerät, bei „Ausstehende Software-Updates“, „Installationsfehler“ und den Schwachstellen.
+  - „Erst deinstallieren“ entfernt das alte Programm und installiert es frisch. Wo es geht, lädt der Agent vorher das neue Paket. Klappt das nicht, bleibt das alte Programm unverändert.
+  - „Darüber installieren“ lässt das Programm da und erneuert nur seine Dateien.
+- **Übertragungen abbrechen** im Dateibrowser, einzeln oder alle, beim Hochladen und beim Herunterladen. Die Datei auf dem Gerät wird erst ersetzt, wenn die neue vollständig da ist.
+- **Ganze Ordner hochladen**, über den Knopf oder durch Ziehen. Gibt es Dateien schon, fragt Bastion einmal: überspringen oder überschreiben. Leere Unterordner kommen nur beim Ziehen mit, weil der Browser sie beim Auswählen nicht nennt.
+- **Sortieren in allen Tabellen und im Dateibrowser**: Ein Klick auf den Spaltennamen sortiert auf, noch einer ab, der dritte stellt die normale Reihenfolge wieder her. Dieselbe Auswahl steht oben im Filtermenü der Spalte, passend zum Inhalt, zum Beispiel „Größte zuerst“ oder „Neueste zuerst“. Die Reihenfolge steht in der Adresse und bleibt beim Neuladen und beim Zurückgehen erhalten.
+- **Snapshots als Baum** bei Proxmox und Hyper-V, mit „Jetzt“ an der Stelle, auf der die Maschine gerade steht. In der Liste der VMs und Container steht die Anzahl, ein Klick öffnet den Baum.
+- **Weitere Netze** für „VPN ins Agent-Netzwerk“: Erreicht ein Gerät noch andere Netze, trägst du sie im Menü „VPN“ unter „Weitere Netze“ ein, auch mehrere auf einmal. Das geht am Kunden, am Standort und am Gerät. Unten gilt, was oben eingetragen ist, und lässt sich dort einzeln ausschalten.
+  - Beim Verbinden wählst du aus, welche Netze das VPN einbindet. „Testen“ prüft, ob das Gerät ein Netz erreicht, und nennt den Grund, wenn nicht.
+  - Die Netze gelten auch für SSH und RDP zu anderen Geräten und stehen im Netzwerkscan zur Auswahl.
+- **Knopf zum Live-Abfragen an den Karten** Speicher, Allgemeine Informationen, Netzwerk und Hardware und an jedem Abschnitt im Reiter „Hardware“. Er holt nur diesen Teil neu vom Gerät und speichert ihn.
+- **„Schwachstellen anzeigen“ je Kunde und Standort**: Ausgeschaltet stehen und zählen die Schwachstellen dort nirgends in Bastion. Gescannt wird weiter, nach dem Einschalten ist der aktuelle Stand sofort da. Ein Standort folgt dem Kunden oder hat seine eigene Einstellung.
+- **Bereich „Inbetriebnahme“** bei Kunde und Standort: „In Einrichtung“ laufen dort keine Checks und es gibt keine Alarme, auch nicht für neue Geräte. „Scharfschalten“ startet alle Checks, von Hand ausgeschaltete bleiben aus. Neue Kunden lassen sich gleich „In Einrichtung“ anlegen.
+  - In Zuweisungen gibt es dazu das Feld „Kunde scharfgeschaltet“.
+
+### Geändert
+- **Container zählen nicht mehr als eigene Hardware.** Sie zeigen die Hardware ihres Hosts nicht mehr als ihre eigene und fehlen in der Summe des Arbeitsspeichers und beim Gerätealter.
+- **EUVD**: Bastion lässt zwischen den Abfragen mehr Zeit. Lehnt die Quelle ab, wartet es 2, 5 und 15 Minuten und macht an derselben Stelle weiter. Außerdem schickt es bei jedem Abruf mit, welches Format es annimmt, denn manche Firewalls weisen Abrufe ohne diese Angabe mit „Fehler 403“ ab.
+- **Fehler einer Quelle** nennen jetzt die Uhrzeit, die Adresse und den Anfang der Antwort, damit zu sehen ist, wer ablehnt.
+- **Welche VM auf welchem Host läuft**, weiß Bastion jetzt innerhalb von etwa einer Minute. Bisher kam das erst mit der nächsten Inventarisierung. Der Agent meldet nur, was sich geändert hat.
+- **Homebrew in einem Reiter**: „Software installieren“ auf dem Mac hat statt „Homebrew“ und „Homebrew-Apps“ nur noch einen Reiter. Die Suche zeigt beides, Apps zuerst. Ein Schild sagt, ob es eine App oder ein Programm fürs Terminal ist, und danach lässt sich auch filtern.
+- **Kleine Laufwerke** unter 1 GB stehen mit ihrer Größe in MB da statt mit „0,1 GB“.
+
+### Behoben
+- Windows Update meldete eine gleichzeitig laufende Installation als unbekannten Fehler (0x80240016). Bastion erklärt ihn jetzt.
+
 ## [0.79.0] - 2026-12-25
 
 Agent-Version: 0.83.0, Bastion Connect: 1.17.1 (beide unverändert). Beim ersten Start erweitert Bastion die Datenbank.

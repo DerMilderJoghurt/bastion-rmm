@@ -1,0 +1,71 @@
+@model Bastion.Server.Pages.Shared.PlaceCards
+@inherits TextView<TModel>
+@{
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    var what = Model.Site ? "Standort" : "Kunde";
+    string Day(DateTimeOffset t) => t.ToLocalTime().ToString("dd.MM.yyyy");
+}
+<section class="card block place-card" id="inbetriebnahme">
+    <h2 class="block-title"><span class="block-icon">@Html.Raw(Ico("M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM8.5 12l2.500 2.500 4.500-5"))</span>Inbetriebnahme</h2>
+    <dl class="facts right">
+        <dt>Zustand</dt><dd>@if (Model.Armed) { <span class="badge ok">Scharfgeschaltet</span> } else { <span class="badge warn">In Einrichtung</span> }</dd>
+        <dt>Seit</dt><dd>@(Model.Since is { } at ? at.ToLocalTime().ToString("dd.MM.yyyy, HH:mm") : Day(Model.Created))</dd>
+        @if (Model.Since is not null && Model.By is { Length: > 0 } by) { <dt>Durch</dt><dd>@Data(by)</dd> }
+        @if (Model.Numbers is { } n)
+        {
+            <dt>Geräte</dt><dd>@n.Devices</dd>
+            <dt>Inaktive Checks</dt><dd>@n.Inactive</dd>
+            <dt>Davon aktivierbar <span class="hint" tabindex="0" data-tip="So viele Checks laufen mit dem Scharfschalten los. Von Hand ausgeschaltete bleiben aus.">?</span></dt><dd>@n.Ready</dd>
+        }
+    </dl>
+    @if (Model.Above)
+    {
+        <p class="muted fine">@(Model.InSetup ? "Der Kunde und dieser Standort sind in Einrichtung." : "Der Kunde ist in Einrichtung, deshalb gilt das auch für diesen Standort.")</p>
+    }
+    else if (Model.InSetup)
+    {
+        <p class="muted fine">Checks laufen nicht und es gibt keine Alarme, auch nicht für neue Geräte.</p>
+    }
+    else if (Model.Below > 0)
+    {
+        <p class="muted fine">@(Model.Below == 1 ? "1 Standort ist noch in Einrichtung." : $"{Model.Below} Standorte sind noch in Einrichtung.")</p>
+    }
+    @if (Model.CanSetup)
+    {
+        <div class="place-acts">
+            <form method="post" action="@Model.Action?handler=Arm" data-ask="@(Model.Site ? $"Standort „{Model.Name}“ scharfschalten?" : $"Kunde „{Model.Name}“ scharfschalten?") Checks laufen dann und lösen Alarme aus. Von Hand ausgeschaltete bleiben aus.">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="armed" value="true" />
+                <button type="submit" class="button small" disabled="@(!Model.InSetup)">Scharfschalten</button>
+            </form>
+            <form method="post" action="@Model.Action?handler=Arm" data-ask="@(Model.Site ? $"Standort „{Model.Name}“ stilllegen?" : $"Kunde „{Model.Name}“ stilllegen?") Checks laufen dann nicht mehr und offene Alarme werden geschlossen. Das gilt auch für neue Geräte, bis du wieder scharfschaltest.">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="armed" value="false" />
+                <button type="submit" class="button secondary small" disabled="@Model.InSetup">Stilllegen</button>
+            </form>
+        </div>
+    }
+</section>
+@if (Model.SeesVulnerabilities)
+{
+    <section class="card block place-card" id="schwachstellen-anzeigen">
+        <h2 class="block-title"><span class="block-icon">@Html.Raw(Ico("M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v5M12 16.5h.01"))</span>Schwachstellen</h2>
+        <form method="post" action="@Model.Action?handler=ShowVulnerabilities" data-place-show>
+            @Html.AntiForgeryToken()
+            @if (Model.Site)
+            {
+                <label class="field">Schwachstellen anzeigen
+                    <select name="show" class="select" disabled="@(!Model.CanVulnerabilities)">
+                        <option value="inherit" selected="@(Model.Own is null)">@(Model.CustomerShows ? "Wie beim Kunden (an)" : "Wie beim Kunden (aus)")</option>
+                        <option value="on" selected="@(Model.Own == true)">An</option>
+                        <option value="off" selected="@(Model.Own == false)">Aus</option>
+                    </select></label>
+            }
+            else
+            {
+                <label class="asg-switch"><input type="checkbox" role="switch" name="show" value="on" checked="@Model.Shows" disabled="@(!Model.CanVulnerabilities)" /><span class="asg-switch-track"></span> Schwachstellen anzeigen</label>
+            }
+        </form>
+        <p class="muted fine">@(Model.Shows ? "Ausgeschaltet stehen und zählen sie nirgends in Bastion. Gescannt wird trotzdem." : "Die Schwachstellen stehen und zählen gerade nirgends in Bastion. Gescannt wird weiter, nach dem Einschalten ist der aktuelle Stand sofort da.")</p>
+    </section>
+}

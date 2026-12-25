@@ -84,4 +84,20 @@ public static class SnapStore
         if (extra is not ([] or ["--classic"])) return (null, "Diese Parameter gibt es bei Snap nicht.");
         return (new PackageCommand(Exe, [verb switch { "uninstall" => "remove", "upgrade" => "refresh", _ => "install" }, .. extra, package], "snap", c => c == 0), null);
     }
+
+    /// <summary>Neu installieren aus demselben Kanal. „snap download“ prüft die Signatur, bevor das alte Programm geht.</summary>
+    internal static async Task<(ReinstallPlan? Plan, string? Error)> ReinstallAsync(string package, PackageCommand install, PackageCommand remove, string folder)
+    {
+        JsonElement? list;
+        try { list = await GetAsync("/v2/snaps", TimeSpan.FromSeconds(20)); }
+        catch (Exception ex) when (Failed(ex)) { return (null, "Snap antwortet nicht: " + ex.Message); }
+        return list?.EnumerateArray().Where(s => Text(s, "name") == package).ToList() is [.., var snap] ? (Reinstalled(snap, package, install, remove, folder), null) : (null, "Snap findet dieses Programm auf dem Gerät nicht.");
+    }
+
+    internal static ReinstallPlan Reinstalled(JsonElement snap, string package, PackageCommand install, PackageCommand remove, string folder)
+    {
+        string[] channel = Text(snap, "tracking-channel") is { } c && c.All(x => char.IsAsciiLetterOrDigit(x) || "./_-".Contains(x)) ? ["--channel=" + c] : [];
+        string[] classic = Text(snap, "confinement") == "classic" ? ["--classic"] : [];
+        return new ReinstallPlan(install with { Args = ["download", .. channel, "--target-directory=" + folder, package] }, remove, install with { Args = ["install", .. classic, .. channel, package] });
+    }
 }

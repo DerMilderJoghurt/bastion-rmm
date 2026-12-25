@@ -28,7 +28,7 @@
 
     const foot = window.bastionPaging.footerAfter(table.closest('.table-scroll'), 'infra-search', () => draw());
     const visible = () => chosen ? items.filter(i => i.group.key === chosen) : items;
-    const filter = window.bastionFilter.attach(table, { items: visible, row, change: () => { foot.reset(); draw(); } });
+    const filter = window.bastionFilter.attach(table, { items: visible, row, change: () => { foot.reset(); draw(); }, before: (a, b) => groups.indexOf(a.group) - groups.indexOf(b.group) });
 
     function row(h) {
         const tr = el('tr'), isDevice = h.group.key === 'devices', title = el('td', 'inv-title'), where = el('td', h.where ? 'area-text' : 'muted'), d = h.device;

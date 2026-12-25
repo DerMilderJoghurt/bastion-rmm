@@ -66,6 +66,8 @@ public sealed partial class ConnectSession
     public required DateTimeOffset CreatedUtc { get; init; }
     /// <summary>SSH und RDP zu einem anderen Gerät im Netz des Agents: dessen IPv4-Adresse (Netzwerkscan, ab 0.65.0).</summary>
     public string? Host { get; init; }
+    /// <summary>Was der Agent zulassen soll, wenn weitere Netze im Spiel sind (ab 0.80.0), siehe <see cref="ExtraNets.Scope"/>. null = wie bisher.</summary>
+    public string? Scope { get; init; }
     public string Permission => Host is null ? ConnectModes.Permission(Mode) : Permissions.VpnNetwork;
     /// <summary>Wohin die Verbindung geht, für Programm und Webseite.</summary>
     public string Target => Host ?? DeviceName;
@@ -144,7 +146,7 @@ public sealed partial class ConnectSession
         catch (JsonException) { return; }
         if (s is null || Finished || s.State is not ("connected" or "error" or "ended")) return;
         Message = s.Message is { Length: > 300 } m ? m[..300] : s.Message;
-        Client = s with { Message = null, Routes = s.Routes?.Take(32).ToList(), Skipped = s.Skipped?.Take(32).ToList(),
+        Client = s with { Message = null, Routes = s.Routes?.Take(64).ToList(), Skipped = s.Skipped?.Take(64).ToList(),
             Domains = s.Domains?.Where(d => d is { Length: > 0 and <= 253 }).Take(32).ToList() };
         if (s.State == "connected") State = "connected"; else Finish(s.State, Message);
     }
@@ -168,13 +170,13 @@ public sealed class ConnectStore(TimeProvider time)
     public static readonly TimeSpan TicketLifetime = TimeSpan.FromMinutes(2), MaxLifetime = TimeSpan.FromHours(12), KeepFinished = TimeSpan.FromMinutes(5);
     private readonly ConcurrentDictionary<Guid, ConnectSession> _sessions = new();
 
-    public ConnectSession Create(string mode, int port, string? sshUser, Guid agentId, Guid? customerId, string deviceName, Guid userId, string userName, string? host = null)
+    public ConnectSession Create(string mode, int port, string? sshUser, Guid agentId, Guid? customerId, string deviceName, Guid userId, string userName, string? host = null, string? scope = null)
     {
         Cleanup();
         var session = new ConnectSession
         {
             Id = Guid.NewGuid(), Ticket = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)), Mode = mode, Port = port, SshUser = sshUser,
-            AgentId = agentId, CustomerId = customerId, DeviceName = deviceName, UserId = userId, UserName = userName, CreatedUtc = time.GetUtcNow(), Host = host,
+            AgentId = agentId, CustomerId = customerId, DeviceName = deviceName, UserId = userId, UserName = userName, CreatedUtc = time.GetUtcNow(), Host = host, Scope = scope,
         };
         _sessions[session.Id] = session;
         return session;

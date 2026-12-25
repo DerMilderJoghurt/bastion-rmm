@@ -7,6 +7,20 @@ namespace Bastion.Server.Demo;
 /// <summary>Was ein Gerät nur live zeigt: Prozesse, Ereignisse, Ordner, Agent-Log. Entsteht bei jeder Abfrage aus dem erfundenen Gerät, ähnlich, aber nie ganz gleich.</summary>
 internal static class DemoLive
 {
+    /// <summary>Das erste weitere Netz antwortet, das zweite ist gesperrt, bei den übrigen schweigen alle.</summary>
+    public static AgentActionResult NetCheck(DemoMachine m, string nets)
+    {
+        var (own, router) = (m.Ip[..m.Ip.LastIndexOf('.')] + ".0/24", m.Ip[..m.Ip.LastIndexOf('.')] + ".1");
+        NetCheckResult Judge(string net, int i) => (i % 3) switch
+        {
+            0 => new(net, "ok", $"{net[..net.LastIndexOf('.')]}.1 hat geantwortet."),
+            1 => new(net, "unknown", $"Niemand hat geantwortet. Eine Route gibt es, über {router}. Das Netz kann also trotzdem erreichbar sein."),
+            _ => new(net, "unreachable", $"{router} meldet, dass es keinen Weg in dieses Netz gibt. Dort fehlt eine Route."),
+        };
+        return new(true, "", JsonSerializer.Serialize(new NetCheckDto([own], nets.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Judge).ToList(),
+            [new("10.99.10.0/24", router, "Ethernet"), new("10.99.20.0/24", router, "Ethernet")]), JsonSerializerOptions.Web));
+    }
+
     private const long MB = DemoInventory.MB;
 
     /// <summary>Wer gerade angemeldet ist, passend zu den Sitzungen aus <see cref="DemoHistory"/>.</summary>

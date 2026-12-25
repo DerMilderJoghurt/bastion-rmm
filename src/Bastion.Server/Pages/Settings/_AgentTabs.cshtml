@@ -1,0 +1,10 @@
+@model string
+@inherits TextView<TModel>
+@{
+    // „Agent-Version“ (ab 0.80.0): zwei Reiter wie bei „Sensoren & Checks“. Beide brauchen dasselbe Recht.
+}
+<h1>Agent-Version</h1>
+<nav class="tabs">
+    <a class="@(Model == "agent" ? "active" : "")" href="/settings/agent-version">Agent</a>
+    <a class="@(Model == "tools" ? "active" : "")" href="/settings/agent-tools">Zusatzprogramme</a>
+</nav>

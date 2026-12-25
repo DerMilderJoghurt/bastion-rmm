@@ -19,7 +19,9 @@ public sealed record InstallReportDto(string Action, string Key, string Title, s
 public static class InstallActions
 {
     public const string Install = "install", Upgrade = "upgrade", Uninstall = "uninstall";
-    public static readonly IReadOnlyList<string> All = [Install, Upgrade, Uninstall];
+    /// <summary>Neu installieren: darüber oder erst deinstallieren (ab 0.80.0).</summary>
+    public const string Reinstall = "reinstall", CleanReinstall = "cleanreinstall";
+    public static readonly IReadOnlyList<string> All = [Install, Upgrade, Uninstall, Reinstall, CleanReinstall];
 }
 
 /// <summary>Protokolle von Installationsprogrammen: lesen, kürzen, Geheimes ausblenden, packen.</summary>
