@@ -84,7 +84,7 @@ internal static class DemoVulnerabilities
             db.VulnEpss.Add(new() { Cve = id, Score = share, Percentile = Math.Min(0.999f, 0.12f + 0.88f * MathF.Pow(share, 0.16f)) });
         }
 
-        foreach (var m in w.Machines)
+        foreach (var m in w.Machines.Where(m => !m.Firewall))
         {
             List<FoundProgramDto> found = [];
             if (m.Windows && m.Index % 6 == 3) found.Add(new("portable", "PuTTY", "0.78", "Simon Tatham", $@"C:\Users\{m.UserAccount}\Desktop\putty.exe"));
@@ -96,7 +96,7 @@ internal static class DemoVulnerabilities
         db.ChangeTracker.Clear();
 
         var folders = services.GetRequiredService<ScanFolders>();
-        foreach (var m in w.Machines)
+        foreach (var m in w.Machines.Where(m => !m.Firewall))
         {
             await VulnMatcher.CheckAsync(db, folders, m.Id, w.Now, default);
             db.ChangeTracker.Clear();

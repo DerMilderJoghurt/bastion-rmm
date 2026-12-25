@@ -43,7 +43,15 @@ public sealed record InventoryDto(
     BitLockerIssueDto? BitLockerIssue = null,
     InventorySyncDto? Sync = null,
     IReadOnlyDictionary<string, string>? SnapshotErrors = null,
-    IReadOnlyList<string>? Incomplete = null);
+    IReadOnlyList<string>? Incomplete = null,
+    SmallAgentDto? Small = null);
+
+/// <summary>Meldet nur der kleine Agent in Go (ab 0.81.0): was er auf diesem System kann. Alles andere bietet der Server dort nicht an.</summary>
+/// <param name="System">opnsense, pfsense, openwrt, synology, qnap, unraid, truenas, alpine …, sonst freebsd oder linux.</param>
+/// <param name="Service">Dienstverwaltung, z. B. openrc, procd, freebsd oder systemd; leer = keine erkannt.</param>
+/// <param name="Actions">Aufträge aus <see cref="AgentActions"/>.</param>
+/// <param name="Channels">Kanäle aus <see cref="RemoteChannelKinds"/>.</param>
+public sealed record SmallAgentDto(string? System, string? Service, IReadOnlyList<string>? Actions, IReadOnlyList<string>? Channels);
 
 /// <summary>Hardware-Reiter (ab 0.21.0): Firmware, Mainboard, Netzwerkadapter, Arbeitsspeicher, Monitore, Grafik.</summary>
 public sealed record HardwareDto(
@@ -391,6 +399,9 @@ public static class AgentActions
     /// <summary>Größter Stand je Reiter in <see cref="InventoryDto.Snapshots"/> (ab 0.46.0); größere lässt der Agent weg.</summary>
     public const int MaxSnapshotChars = 300_000;
 
+    /// <summary>Ganze Konfiguration einer OPNsense oder pfSense (ab 0.81.0). Output: JSON mit title, account, changed, version, size, sha256 und data (gzip, Base64). Enthält Geheimnisse, nie ins Log.</summary>
+    public const string FirewallConfig = "opn.config";
+
     /// <summary>Installierte Anwendungen. Output: JSON-Liste von <see cref="SoftwareDto"/>.</summary>
     public const string Software = "sw.list";
     /// <summary>Anwendung still deinstallieren: Args id (aus <see cref="SoftwareDto.Id"/>).</summary>
@@ -424,7 +435,7 @@ public static class AgentActions
     /// <summary>Benutzer ändern: Args op (create, password, admin, enable, disable, unlock), name, fullname, password, admin (1/0), mustchange (1/0).
     /// Auf Domänencontrollern gelten die Aktionen für AD-Benutzer (nur password, unlock, enable, disable).</summary>
     public const string LocalUserAction = "users.action";
-    /// <summary>Updates: zuletzt gesuchter Stand und laufender Auftrag. Output: JSON <see cref="UpdateStateDto"/>.</summary>
+    /// <summary>Updates: zuletzt gesuchter Stand und laufender Auftrag. Beim kleinen Agent (ab 0.85.0) heißt Args scan = 1 „jetzt neu suchen“. Output: JSON <see cref="UpdateStateDto"/>.</summary>
     public const string Updates = "updates.list";
     /// <summary>Updates steuern: Args op (scan, install; unter Windows auch appscan, appinstall, appupgrade, appuninstall mit id "winget:…", wingetinstall, sourceinstall), ids (durch Komma getrennt, leer = alle verfügbaren).</summary>
     public const string UpdateAction = "updates.action";

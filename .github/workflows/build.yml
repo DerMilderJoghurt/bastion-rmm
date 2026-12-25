@@ -49,6 +49,9 @@ jobs:
         run: |
           touch assets/wintun.dll assets/wintun-LICENSE.txt
           go vet . && GOOS=windows go vet . && GOOS=darwin go vet ./... && go test .
+      - name: Kleinen Agent testen
+        working-directory: src/Bastion.Agent.Go
+        run: go vet ./... && GOOS=freebsd go vet $(GOOS=freebsd go list -deps . | grep ^bastion-agent) && go test ./... && sh -n install.sh && sh -n uninstall.sh
       - run: dotnet restore BastionRmm.slnx
       - run: dotnet build BastionRmm.slnx -c Release --no-restore
       - run: dotnet test BastionRmm.slnx -c Release --no-build
@@ -172,10 +175,33 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  small-agent:
+    name: Kleiner Agent
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: src/Bastion.Agent.Go/go.mod
+          cache-dependency-path: src/Bastion.Agent.Go/go.sum
+      - name: Pakete für alle Systeme bauen
+        run: |
+          version=$(sed -n 's:.*<AgentVersion>\(.*\)</AgentVersion>.*:\1:p' AgentVersion.props | head -n1)
+          ./src/Bastion.Agent.Go/build.sh "$version" "$PWD/dist"
+          cd dist
+          for file in bastion-agent-*; do mv "$file" "bastion-agent-$version-${file#bastion-agent-}"; done
+          ls -l
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bastion-agent-small
+          path: dist/*
+          if-no-files-found: error
+
   release:
     name: GitHub-Release
     if: needs.version.outputs.release == 'true'
-    needs: [version, server-image, agent]
+    needs: [version, server-image, agent, small-agent]
     runs-on: ubuntu-latest
     permissions:
       contents: write

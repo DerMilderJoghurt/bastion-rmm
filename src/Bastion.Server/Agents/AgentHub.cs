@@ -33,6 +33,7 @@ public sealed class AgentHub(
     Checks.CheckService checks,
     SpeedTests speedTests,
     LogRetention retention,
+    ConfigBackups configBackups,
     AgentLogs agentLogs,
     Vulnerabilities.VulnScans vulnScans,
     Chat.ChatService chats,
@@ -159,6 +160,8 @@ public sealed class AgentHub(
                 .SetProperty(a => a.CpuCores, Math.Max(0, inventory.CpuCores))
                 .SetProperty(a => a.TotalMemoryBytes, Math.Max(0, inventory.TotalMemoryBytes))
                 .SetProperty(a => a.AgentVersion, Clip(inventory.AgentVersion, 64))
+                .SetProperty(a => a.AgentRid, ClipOrNull(inventory.RuntimeIdentifier, 32))
+                .SetProperty(a => a.SmallJson, SmallAgents.Write(inventory.Small))
                 .SetProperty(a => a.LastSeenUtc, now));
             if (before is not null)
             {
@@ -225,10 +228,10 @@ public sealed class AgentHub(
         {
             var json = SoftwareStore.Serialize(software);
             await SnapshotStore.SaveAsync(db, id, AgentActions.Software, json, DateTimeOffset.UtcNow, agentUpdated: agentUpdated);
-            vulnScans.InventoryChanged(id, inventory.OsDescription + inventory.OsVersion, json);
+            if (inventory.Small is null) vulnScans.InventoryChanged(id, inventory.OsDescription + inventory.OsVersion, json);
         }, AgentActions.Software);
         // Neues Funktionsupdate bei unveränderter Software: Die Schwachstellen hängen trotzdem daran.
-        else if (facts is not null && (facts.Description != Clip(inventory.OsDescription) || facts.Version != Clip(inventory.OsVersion, 64)))
+        else if (inventory.Small is null && facts is not null && (facts.Description != Clip(inventory.OsDescription) || facts.Version != Clip(inventory.OsVersion, 64)))
             await Part("Schwachstellen", async () =>
             {
                 if (await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.SoftwareJson).FirstOrDefaultAsync() is { } json) vulnScans.InventoryChanged(id, inventory.OsDescription + inventory.OsVersion, json);
@@ -350,7 +353,7 @@ public sealed class AgentHub(
             await Clients.Caller.OfferTools(tools);
         }
         if (offer is null && PackageRepositories.Supports(inventory.OsPlatform, inventory.AgentVersion) && await packages.ForAsync(db, id, Context.ConnectionAborted) is { } setup) await packages.SendAsync(Clients.Caller, id, setup);
-        if (offer is null && Checks.CheckService.Supports(inventory.AgentVersion)) await Part("Checks", () => checks.SendAsync(db, Clients.Caller, id, Context.ConnectionAborted));
+        if (offer is null && inventory.Small is null && Checks.CheckService.Supports(inventory.AgentVersion)) await Part("Checks", () => checks.SendAsync(db, Clients.Caller, id, Context.ConnectionAborted));
         var ui = await interfaces.ForAsync(db, id, Context.ConnectionAborted);
         if (offer is null && ui is not null) await Clients.Caller.ConfigureInterface(ui);
         var chat = offer is null && AgentFeatures.Supports(inventory.AgentVersion, AgentFeatures.ChatMinVersion) ? await chats.ConfigAsync(db, id, Context.ConnectionAborted) : null;
@@ -365,7 +368,8 @@ public sealed class AgentHub(
         if (publicIp.Enabled && AgentFeatures.Supports(inventory.AgentVersion, AgentFeatures.PublicIpMinVersion)
             && DeviceOverview.PublicIpOf(Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString()) is null)
             await Clients.Caller.FindPublicIp();
-        if (offer is null && !partial) await Part("Skripte eigener Felder", () => fieldScripts.RunAsync(db, id, Context.ConnectionAborted));
+        if (!partial && inventory.Small?.Actions?.Contains(AgentActions.FirewallConfig) == true) configBackups.InventoryChanged(id);
+        if (offer is null && !partial && inventory.Small is null) await Part("Skripte eigener Felder", () => fieldScripts.RunAsync(db, id, Context.ConnectionAborted));
     }
 
     public Task ReportFieldScripts(Guid run, IReadOnlyList<FieldScriptResultDto> results) => fieldScripts.ReportAsync(AgentId, run, results, Context.ConnectionAborted);

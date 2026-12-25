@@ -332,7 +332,7 @@ public sealed partial class DetailsModel(
         var session = remoteSessions.Create(id, user, userAccess.UserId, viewOnly, deviceName: agent.Hostname, noDeclutter: rule.Rule.Declutter == false);
         var client = hub.Clients.Group(AgentHub.GroupFor(id));
         // Für Frage und Meldung braucht das Gerät „Bastion Connect“. Hat es das schon, ändert das Angebot nichts.
-        if ((rule.Ask || rule.Rule.Notice) && RemoteRules.Supports(agent) && AgentPackageCatalog.RidOf(agent.OsPlatform, agent.Architecture) is { } rid && toolCatalog.Offer(AgentToolCatalog.Connect, rid) is { } tool)
+        if ((rule.Ask || rule.Rule.Notice) && RemoteRules.Supports(agent) && AgentPackageCatalog.RidOf(agent) is { } rid && toolCatalog.Offer(AgentToolCatalog.Connect, rid) is { } tool)
             await client.OfferTools([tool]);
         await client.StartRemoteDesktop(new RemoteDesktopRequest(session.Id, user, viewOnly, await remoteRules.ForUserAsync(db, agent, rule, ct)));
         await audit.WriteAsync("remote.start", agent, (viewOnly ? "nur ansehen" : "mit Steuerung") + (rule.Ask ? ", mit Abfrage" : ""), ct);
@@ -499,6 +499,9 @@ public sealed partial class DetailsModel(
         CanFiles = access.Has(Permissions.FilesView, customer);
         CanChat = access.Has(Permissions.ChatView, customer);
         CanEditFiles = access.Has(Permissions.FilesEdit, customer);
+        CanConfigBackup = ConfigBackups.Supports(agent) && access.Has(Permissions.ConfigBackup, customer);
+        if (CanRemove && ConfigBackups.Supports(agent)) ConfigBackupCount = await db.ConfigBackups.CountAsync(b => b.AgentId == agent.Id, ct);
+        Restrict(agent);
         try
         {
             Network = string.IsNullOrEmpty(agent.NetworkJson) ? []
@@ -553,6 +556,33 @@ public sealed partial class DetailsModel(
             .Select(u => new { u.Id, u.Username, u.DisplayName }).ToListAsync(ct);
         ContactOptions = users.Select(u => (u.Id, u.DisplayName.Length > 0 ? u.DisplayName : u.Username)).ToList();
         ContactName = ContactOptions.FirstOrDefault(u => u.Id == agent.ContactUserId).Name;
+    }
+
+    /// <summary>
+    /// Beim kleinen Agent in Go (ab 0.81.0) bleibt nur übrig, was er auf diesem System auch kann. Der Rest erscheint gar nicht erst, statt nach dem
+    /// Klick zu scheitern.
+    /// </summary>
+    private void Restrict(AgentEntity agent)
+    {
+        if (agent.SmallJson is null) return;
+        bool Can(string kind) => SmallAgents.Can(agent, kind);
+        bool Channel(string kind) => SmallAgents.HasChannel(agent, kind);
+        var tunnel = Channel(RemoteChannelKinds.Tunnel);
+        (CanShell, CanFiles, CanEditFiles) = (CanShell && Channel(RemoteChannelKinds.Shell), CanFiles && Channel(RemoteChannelKinds.Files), CanEditFiles && Channel(RemoteChannelKinds.Files));
+        (CanTunnel, CanVpnDevice, CanVpnNetwork) = (CanTunnel && tunnel, CanVpnDevice && Channel(RemoteChannelKinds.Net), CanVpnNetwork && Channel(RemoteChannelKinds.Net));
+        (CanInventory, CanMessage, CanLog, CanPower) = (CanInventory, CanMessage && Can(AgentActions.Message), CanLog && Can(AgentActions.Log), CanPower && Can(AgentActions.Restart));
+        (CanProcesses, CanKill) = (CanProcesses && Can(AgentActions.Processes), CanKill && Can(AgentActions.ProcessKill));
+        (CanServices, CanControlServices, CanDeleteServices) = (CanServices && Can(AgentActions.Services), CanControlServices && Can(AgentActions.ServiceControl), false);
+        (CanSoftware, CanUninstallSoftware, CanInstallSoftware) = (CanSoftware && Can(AgentActions.Software), CanUninstallSoftware && Can(AgentActions.SoftwareUninstall), CanInstallSoftware && Can(AgentActions.UpdateAction));
+        (CanUpdates, CanInstallUpdates) = (CanUpdates && Can(AgentActions.Updates), CanInstallUpdates && Can(AgentActions.UpdateAction));
+        SeesInstalls = SeesInstalls && Can(AgentActions.UpdateAction);
+        (CanLocalUsers, CanManageUsers, CanUserPassword) = (CanLocalUsers && Can(AgentActions.LocalUsers), CanManageUsers && Can(AgentActions.LocalUserAction), CanUserPassword && Can(AgentActions.LocalUserAction));
+        (CanSpeedTest, CanAutostart, CanComputerName) = (CanSpeedTest && Can(AgentActions.SpeedTest), CanAutostart && Can(AgentActions.Autostart), CanComputerName && Can(AgentActions.ComputerName));
+        if (!Can(AgentActions.SystemAction)) SystemRights = "";
+        if (CanConfigBackup) SystemRights = $"{SystemRights} {SystemAreas.FirewallHistory}:config".Trim();
+        CanRoles = CanHyperV = CanSessions = CanDocker = CanProxmox = CanFirewall = false;
+        CanChecks = CanEditChecks = CanVulnerabilities = CanManageVulnerabilities = CanAdminAccount = CanLocalGroups = CanChat = CanBackground = CanEvents = CanRegistry = false;
+        (InterfaceDialog, PasswordRuleDialog) = (null, null);
     }
 
     /// <summary>„seit 6 Stunden“. Ist das Gerät nicht verbunden, läuft es womöglich nicht mehr: dann, wie lange es bis zum letzten Kontakt lief.</summary>

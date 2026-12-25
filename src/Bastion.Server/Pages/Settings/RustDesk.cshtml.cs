@@ -39,7 +39,7 @@ public sealed class RustDeskModel(BastionDbContext db, RustDeskService rustDesk,
 
     private DeviceRow? Row(AgentEntity agent, RustDeskDeviceEntity? row, string? remote)
     {
-        if (!RustDeskPackages.Exists(agent.OsPlatform, agent.Architecture)) return null;
+        if (agent.SmallJson is not null || !RustDeskPackages.Exists(agent.OsPlatform, agent.Architecture)) return null;
         var rule = rustDesk.RuleFor(agent);
         var access = RustDeskService.Effective(rule, agent, row?.Access, remote);
         if (access == RustDeskRule.Off && row?.Access is null) return null; // dort spielt RustDesk keine Rolle

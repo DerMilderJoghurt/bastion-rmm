@@ -109,7 +109,7 @@ public sealed class AgentRestarts(IServiceScopeFactory scopes, AgentConnectionTr
 
     private async Task<string?> ThroughShellAsync(AgentEntity agent, string user, CancellationToken ct)
     {
-        if (CommandFor(agent.OsPlatform) is not var (shell, command)) return "Für dieses Betriebssystem kennt Bastion keinen Weg.";
+        if ((agent.SmallJson is null ? CommandFor(agent.OsPlatform) : null) is not var (shell, command)) return "Für dieses Betriebssystem kennt Bastion keinen Weg.";
         var done = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var session = sessions.Create(agent.Id, user, kind: RemoteChannelKinds.Shell, deviceName: agent.Hostname, option: shell);
         session.TryClaimViewer(); // hier sieht kein Browser zu

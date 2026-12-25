@@ -20,7 +20,7 @@ public static class DeviceSessions
     public static SessionView View(AgentEntity a, bool online)
     {
         var last = Last(a);
-        if (!online) return new(null, null, [], last);
+        if (!online || a.SmallJson is not null) return new(null, null, [], last);
         if (!AgentFeatures.Supports(a.AgentVersion, AgentFeatures.SessionsMinVersion)) return new(null, null, [], last, $"Braucht am Gerät mindestens Agent {AgentFeatures.SessionsMinVersion}");
         if (Parse(a.SessionsJson) is not { } now) return new(null, null, [], last, "Noch nicht gemeldet");
         var users = now.Users.Select(u => new SessionUserView(Full(u.User, a.ComputerName), u.State, u.State == SessionStates.Active ? null : u.Since)).ToList();

@@ -51,12 +51,12 @@ public sealed class SensorsModel(BastionDbContext db, SensorCatalog catalog, Sen
         var used = await checks.SensorsAsync(db, ct);
         var states = (await db.DeviceSensors.AsNoTracking().ToListAsync(ct)).ToDictionary(s => (s.AgentId, s.Sensor));
         var devices = await db.Agents.AsNoTracking().Where(a => a.RemovalRequestedUtc == null).OrderBy(a => a.Hostname)
-            .Select(a => new { a.Id, a.Hostname, Customer = a.Site == null ? null : a.Site.Customer!.Name, a.OsPlatform, a.Architecture, a.AgentVersion }).ToListAsync(ct);
+            .Select(a => new { a.Id, a.Hostname, Customer = a.Site == null ? null : a.Site.Customer!.Name, a.OsPlatform, a.Architecture, a.AgentRid, a.AgentVersion }).ToListAsync(ct);
         Devices = [.. devices.SelectMany(d => (used.GetValueOrDefault(d.Id) ?? []).Select(sensor =>
         {
             if (catalog.ActiveOf(sensor, d.Id) is not { } wanted) return null;
             var (state, online) = (states.GetValueOrDefault((d.Id, sensor)), tracker.IsConnected(d.Id));
-            var platform = AgentPackageCatalog.FindPlatform(AgentPackageCatalog.RidOf(d.OsPlatform, d.Architecture));
+            var platform = AgentPackageCatalog.FindPlatform(AgentPackageCatalog.RidOf(d.OsPlatform, d.Architecture, d.AgentRid));
             var planned = catalog.PlannedFor(sensor, d.Id);
             var target = state?.Version == wanted.Version ? null : wanted.Version;
             var (style, text, hint) = Show(state, wanted, planned?.Wait, d.AgentVersion, online);
@@ -123,8 +123,8 @@ public sealed class SensorsModel(BastionDbContext db, SensorCatalog catalog, Sen
 
     /// <summary>Geräte zum Ausprobieren.</summary>
     public async Task<IActionResult> OnGetDevicesAsync(CancellationToken ct)
-        => !await MayAsync(ct) ? Forbid() : new JsonResult((await db.Agents.AsNoTracking().Where(a => a.RemovalRequestedUtc == null).OrderBy(a => a.Hostname).Select(a => new { a.Id, a.Hostname, a.AgentVersion, Customer = a.Site!.Customer!.Name }).ToListAsync(ct))
-            .Where(a => Checks.CheckService.Supports(a.AgentVersion)).Select(a => new { a.Id, name = a.Hostname, customer = a.Customer, online = tracker.IsConnected(a.Id) }));
+        => !await MayAsync(ct) ? Forbid() : new JsonResult((await db.Agents.AsNoTracking().Where(a => a.RemovalRequestedUtc == null).OrderBy(a => a.Hostname).Select(a => new { a.Id, a.Hostname, a.AgentVersion, a.SmallJson, Customer = a.Site!.Customer!.Name }).ToListAsync(ct))
+            .Where(a => Checks.CheckService.Supports(a.AgentVersion) && SmallAgents.Measures(a.SmallJson)).Select(a => new { a.Id, name = a.Hostname, customer = a.Customer, online = tracker.IsConnected(a.Id) }));
 
     // Automatik, Reihenfolge und Paketquelle: dieselben Karten wie bei „Agent-Version“ (ab 0.78.0), gespeichert wird getrennt.
 

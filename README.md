@@ -1,8 +1,8 @@
 # Bastion RMM
 
-Eigenes Remote Monitoring & Management: ein .NET-Agent für Windows, Linux und macOS und ein Server mit Weboberfläche, der als genau **zwei Docker-Container** läuft (PostgreSQL + Bastion-Server).
+Eigenes Remote Monitoring & Management: ein .NET-Agent für Windows, Linux und macOS, ein kleiner Agent für OPNsense, NAS und Router und ein Server mit Weboberfläche, der als genau **zwei Docker-Container** läuft (PostgreSQL + Bastion-Server).
 
-*Self-hosted remote monitoring and management: a .NET agent for Windows, Linux and macOS and a server that runs as two Docker containers. The user interface is available in German and English. Release notes are available in [English](CHANGELOG.en.md).*
+*Self-hosted remote monitoring and management: a .NET agent for Windows, Linux and macOS, a small agent for OPNsense, NAS and routers and a server that runs as two Docker containers. The user interface is available in German and English. Release notes are available in [English](CHANGELOG.en.md).*
 
 - Geräte, Kunden, Standorte und Inventar (Hardware, Software, Dienste, Netzwerk, Benutzerprofile, Serverrollen, Datensicherung und mehr) mit Suche über alles, Filtern in jeder Tabelle, Zuweisungen und eigenen Feldern
 - Weltkarte und Topologie aus den Angaben der Agents, Aufträge für Offline-Geräte vormerken
@@ -41,6 +41,7 @@ src/
   Bastion.Shared/   Gemeinsame Verträge (DTOs, Hub-Schnittstellen, Pfade, Protokollversion)
   Bastion.Server/   ASP.NET Core: REST-API, SignalR-Hub für Agents, Weboberfläche (Razor Pages), EF Core + PostgreSQL
   Bastion.Agent/    Worker Service: läuft als Windows-Dienst, systemd-Dienst oder launchd-Daemon
+  Bastion.Agent.Go/ Kleiner Agent in Go für OPNsense, pfSense, NAS, Router und Linux ohne systemd
   Bastion.Sensors.*/ Je Sensor ein eigenes Projekt, daraus entsteht ein signiertes Paket
 tests/
   Bastion.Tests/    Unit-Tests
@@ -221,6 +222,31 @@ Das Menü „VPN“ verbindet den PC des Technikers mit einem Gerät (SSH, RDP, 
 - **Weitere Netze** (ab Agent 0.84.0, `Remote/ExtraNets.cs`): Netze, die ein Gerät über einen Router erreicht, trägt man am Kunden, Standort oder Gerät ein. Je Gerät gelten bis zu 32, private Netze bis zur Größe /16. Der Server gibt dem Agent im Auftrag nur mit, was für dieses Gerät eingetragen und beim Verbinden ausgewählt ist, der Agent prüft jedes Ziel dagegen.
 - **Namen** (ab Agent 0.61.2 und Bastion Connect 1.6.1): Beim VPN ins Agent-Netzwerk richtet das Programm auf dem PC eine Namensauflösung nur für die Domänen des Kunden und für `<kunde>.bastion.internal` ein, alle anderen Namen fragt der PC wie gewohnt ab. Fragen zu den Domänen des Kunden gehen durch das VPN an den DNS-Server, der am Gerät eingetragen ist. `bastion.internal` beantwortet das Programm selbst mit den Geräten des Kunden (`Remote/ConnectNames.cs`). Abschalten lässt es sich im Menü „VPN“, auch während der Verbindung.
 - Das Protokoll steht in `src/Bastion.Shared/Contracts/RemoteNetProtocol.cs`. Beim Bau des Images lädt die Dockerfile-Stufe `connect` Wintun und prüft die Prüfsummen. Tests ohne Windows: `go test .` und `bastion-connect open <Link>` unter Linux (als root, braucht `ip`).
+
+### Kleiner Agent für OPNsense, NAS und Router
+
+Der .NET-Agent braucht unter Linux systemd und eine halbwegs neue glibc, FreeBSD kennt er gar nicht. Für alles andere gibt es ab 0.81.0 den kleinen Agent (`src/Bastion.Agent.Go`), eine einzelne, statisch gebaute Datei ohne weitere Voraussetzungen. Er trägt dieselbe Versionsnummer, seine Pakete stehen neben den anderen unter „Agent-Version“ und heißen `go-linux-…` und `go-freebsd-…`.
+
+| System | Programm | Stand |
+|---|---|---|
+| OPNsense, FreeBSD | `/usr/local/bastion-agent` | OPNsense 26.7 und FreeBSD 14.5 in virtuellen Maschinen geprüft (x64) |
+| pfSense | `/usr/local/bastion-agent` | noch nicht auf einem echten System geprüft |
+| Synology | `/usr/local/bastion-agent` | noch nicht auf einem echten Gerät geprüft |
+| QNAP | `.qpkg/BastionAgent` auf dem Standardvolume | noch nicht auf einem echten Gerät geprüft |
+| Unraid | `/usr/local/bastion-agent`, Kopie und Daten auf dem USB-Stick | noch nicht auf einem echten Gerät geprüft |
+| TrueNAS | `.bastion-agent` im ersten Pool | noch nicht auf einem echten Gerät geprüft |
+| OpenWrt | `/opt/bastion-agent` | 24.10 im Container geprüft, nicht auf einem Router |
+| Alpine, Gentoo, CentOS 6, anderes Linux ohne systemd | `/opt/bastion-agent` | die drei genannten im Container geprüft. CentOS 6 selbst hat mit 2.6.32 einen zu alten Kernel |
+
+Die Daten (`config.json`, `state.json`) liegen im Unterordner `data` neben dem Programm.
+
+Pakete gibt es für x64, x86, ARM64, ARM, RISC-V und MIPS (Linux) und für x64, x86, ARM64 und ARM (FreeBSD). Nötig ist Linux ab 3.2. Ausgenommen sind ESXi, Drucker und Switches, die fragt Bastion per SNMP ab.
+
+- **Was er kann**, meldet er mit jedem Inventar (`SmallAgentDto`). Der Server blendet danach alles andere aus und schickt es auch nicht hin (`Agents/SmallAgents.cs`). Checks, Installationen, das Einspielen von Updates und der Bildschirm fehlen noch.
+- **OPNsense und pfSense**: Der Agent liest `/conf/config.xml` und fragt über `configctl` und `pkg`, er schreibt dort nichts. Regeln ändert Bastion nicht. Nach Updates sucht er in einer Kopie der Paketdatenbank (`pkgcheck.go`), denn die eigene Suche der OPNsense erneuert dabei ihre Paketverwaltung.
+- **Sicherung der Einstellungen** (`Agents/ConfigBackups.cs`): Mit dem Inventar kommt die Prüfsumme der `config.xml`. Ist sie neu, holt der Server die Datei und legt sie verschlüsselt ab, je Gerät bis zu 50 Stände. Herunterladen braucht das Recht `configbackup`, jeder Abruf steht im Activity Feed. Am Gerät lässt sich die Automatik abschalten.
+- **VPN über Firewalls und Router** (OPNsense, pfSense und OpenWrt): Hinter ihnen liegen mehrere Netze. Das VPN verbindet nur, was beim Verbinden einzeln ausgewählt ist, der Agent weist alles andere ab. Netze mit eigenem Gateway oder einer Adresse vom Anbieter bietet er nicht an.
+- **Installieren**: „Agent installieren“ → „OPNsense, NAS und andere“, als root. Auf der OPNsense geht das in der Shell (Punkt 8 im Menü).
 
 ### VMs und Container
 
@@ -481,7 +507,7 @@ Plugin `os-caddy`, Anleitung: [docs.opnsense.org: Caddy](https://docs.opnsense.o
 
 ### Demo
 
-Mit `DEMO_MODE=true` in der `.env` zeigt Bastion sich selbst: sieben erfundene Firmen, 45 Geräte mit Inventar, Schwachstellen, Netzwerkgeräte und Verlauf. Das ist für einen öffentlichen Server gedacht, auf dem jeder Bastion ausprobieren darf.
+Mit `DEMO_MODE=true` in der `.env` zeigt Bastion sich selbst: sieben erfundene Firmen, 46 Geräte mit Inventar, Schwachstellen, Netzwerkgeräte und Verlauf. Das ist für einen öffentlichen Server gedacht, auf dem jeder Bastion ausprobieren darf.
 
 1. Einen eigenen Server mit leerer Datenbank nehmen. 2 GB Arbeitsspeicher reichen, wenn das Image nicht dort gebaut wird (`docker compose pull` statt `--build`).
 2. In der `.env` setzen: `DEMO_MODE=true`, `POSTGRES_PASSWORD` und HTTPS wie unter [HTTPS](#https). Steht ein Reverse Proxy davor, muss er in `BASTION_TRUSTED_PROXIES` stehen, sonst teilen sich alle Besucher dieselbe Begrenzung der Zugriffe.
@@ -512,6 +538,7 @@ Jedes Paket enthält eine einzelne, eigenständige Programmdatei (keine .NET-Ins
 | Windows (x64, ARM64) | PowerShell als Administrator: `.\install.ps1 -ServerUrl https://rmm.example.de -EnrollmentToken <TOKEN>` |
 | Linux (x64, ARM64) | `sudo ./install.sh https://rmm.example.de <TOKEN>` (systemd) |
 | macOS (Intel, Apple Silicon) | `sudo ./install.sh https://rmm.example.de <TOKEN>` (launchd) |
+| OPNsense, NAS, Router, Linux ohne systemd | als root `./bastion-agent install https://rmm.example.de <TOKEN>` |
 
 Bei selbstsigniertem Server-Zertifikat den Fingerabdruck anhängen: unter Windows `-ServerCertificateThumbprint <FINGERABDRUCK>`, unter Linux/macOS als drittes Argument.
 
@@ -538,6 +565,7 @@ Pfade:
 | Windows | `C:\Program Files\BastionRMM` | `C:\ProgramData\BastionRMM` (nur SYSTEM/Administratoren) |
 | Linux | `/opt/bastion-agent` | `/var/lib/bastion-agent` (nur root) |
 | macOS | `/usr/local/bastion-agent` | `/Library/Application Support/BastionRMM` (nur root) |
+| OPNsense, NAS und andere | je nach System, siehe [Kleiner Agent](#kleiner-agent-für-opnsense-nas-und-router) | |
 
 ### Agent deinstallieren
 
@@ -545,7 +573,7 @@ Der Agent verschwindet auf jedem Weg restlos, mit Dienst, Programm, Daten, Log, 
 
 - **In Bastion**: „Gerät entfernen“, siehe [Geräte entfernen](#geräte-entfernen).
 - **Unter Windows** über „Installierte Apps“.
-- **Mit dem Skript**, auch wenn der Agent nicht mehr startet oder der Server ihn nicht mehr kennt. Den Befehl zeigt **Agent installieren** → „Deinstallieren“. Der Server liefert die Skripte ohne Anmeldung unter `/uninstall/windows.ps1`, `/uninstall/linux.sh` und `/uninstall/macos.sh`, außerdem liegen sie in `packaging/`, in jedem Agent-Paket und an den Agent-Releases auf GitHub.
+- **Mit dem Skript**, auch wenn der Agent nicht mehr startet oder der Server ihn nicht mehr kennt. Den Befehl zeigt **Agent installieren** → „Deinstallieren“. Der Server liefert die Skripte ohne Anmeldung unter `/uninstall/windows.ps1`, `/uninstall/linux.sh`, `/uninstall/macos.sh` und `/uninstall/small.sh`, außerdem liegen sie in `packaging/`, in jedem Agent-Paket und an den Agent-Releases auf GitHub.
 
 Das Skript fragt einmal nach, mit `-Quiet` (Windows) oder `--yes` (Linux, Mac) nicht. Ist der Agent erreichbar, meldet er sich ab, und am Gerät steht „Agent deinstalliert“. Aus der Liste nimmst du es mit „Gerät entfernen“.
 
@@ -589,7 +617,7 @@ dotnet ef migrations add <Name> -p src/Bastion.Server -o Data/Migrations
 `.github/workflows/build.yml`:
 
 - **Build und Test** bei jedem Push und Pull Request.
-- **Server-Image** für `linux/amd64` und `linux/arm64` (enthält die sechs Agent-Pakete für den Download in der Weboberfläche), Push nach `ghcr.io/dermilderjoghurt/bastion-rmm` (nicht bei Pull Requests). Tags: `latest` und `main` für den Hauptzweig, `1.2.3` und `1.2` für Git-Tags `v1.2.3`, außerdem der kurze Commit-Hash.
+- **Server-Image** für `linux/amd64` und `linux/arm64` (enthält alle Agent-Pakete für den Download in der Weboberfläche), Push nach `ghcr.io/dermilderjoghurt/bastion-rmm` (nicht bei Pull Requests). Tags: `latest` und `main` für den Hauptzweig, `1.2.3` und `1.2` für Git-Tags `v1.2.3`, außerdem der kurze Commit-Hash.
 - **Agent-Pakete** für `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64` als Build-Artefakte.
 
 ### Releases

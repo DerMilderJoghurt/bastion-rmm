@@ -147,7 +147,7 @@ public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTra
     public static bool CanShow(AgentEntity a)
         => a.OsPlatform == "windows" ? a.Architecture == "x64" && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.InterfaceMinVersion)
             : a.OsPlatform == "macos" ? AgentFeatures.Supports(a.AgentVersion, AgentFeatures.InterfaceMacMinVersion)
-            : a.OsPlatform == "linux" && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.InterfaceLinuxMinVersion) && AgentFeatures.HasDesktop(a);
+            : a.OsPlatform == "linux" && a.SmallJson is null && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.InterfaceLinuxMinVersion) && AgentFeatures.HasDesktop(a);
 
     /// <summary>Was für dieses Gerät gilt; null, wenn sein Agent das Fenster nicht kann.</summary>
     public async Task<AgentInterfaceDto?> ForAsync(BastionDbContext db, Guid agentId, CancellationToken ct)
@@ -169,14 +169,14 @@ public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTra
     /// <summary>Gibt eine geänderte Regel gleich an die verbundenen Agents weiter, alle anderen bekommen sie beim nächsten Verbinden.</summary>
     public async Task PushAsync(BastionDbContext db, IQueryable<AgentEntity> agents, CancellationToken ct)
     {
-        var devices = await agents.Select(a => new { a.Id, a.OsPlatform, a.Architecture }).ToListAsync(ct);
+        var devices = await agents.Select(a => new { a.Id, a.OsPlatform, a.Architecture, a.AgentRid }).ToListAsync(ct);
         foreach (var device in devices.Where(d => tracker.IsConnected(d.Id)))
         {
             var id = device.Id;
             if (await ForAsync(db, id, ct) is not { } config) continue;
             var client = hub.Clients.Group(AgentHub.GroupFor(id));
             await client.ConfigureInterface(config);
-            if (config.Enabled && AgentPackageCatalog.RidOf(device.OsPlatform, device.Architecture) is { } rid && tools.Offer(AgentToolCatalog.Connect, rid) is { } offer) await client.OfferTools([offer]);
+            if (config.Enabled && AgentPackageCatalog.RidOf(device.OsPlatform, device.Architecture, device.AgentRid) is { } rid && tools.Offer(AgentToolCatalog.Connect, rid) is { } offer) await client.OfferTools([offer]);
         }
     }
 }

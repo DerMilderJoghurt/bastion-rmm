@@ -3,6 +3,30 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.81.0] - 2026-12-25
+
+Agent-Version: 0.85.0, Bastion Connect: 1.17.1 (unverändert). Beim ersten Start erweitert Bastion die Datenbank. Für Windows, Linux und Mac ändert sich am Agent nichts, er bekommt nur die neue Versionsnummer.
+
+**Vor dem Update beachten:**
+- **Der neue kleine Agent ist auf vielen Systemen noch nicht erprobt.** Geprüft ist er auf OPNsense 26.7 und FreeBSD 14.5 in virtuellen Maschinen und in Containern mit Alpine, OpenWrt, Gentoo und CentOS 6. Auf pfSense, Synology, QNAP, Unraid und TrueNAS lief er noch nicht, auf ARM- und MIPS-Geräten auch nicht. Fange dort mit einem Gerät an, auf das es nicht ankommt.
+- **Neues Recht „Firewall-Einstellungen sichern“.** Nach dem Update hat es nur der Vollzugriff.
+- **Von jeder OPNsense und pfSense mit Agent sichert Bastion die Einstellungen von selbst**, nach jeder Änderung. Sie enthalten Kennwörter und private Schlüssel und liegen verschlüsselt in der Datenbank. Am Gerät lässt sich das abschalten.
+- Der Bau des Images dauert beim ersten Mal ein paar Minuten länger, das Image wird etwa 50 MB größer.
+
+### Neu
+- **Kleiner Agent für Geräte, auf denen der bisherige nicht läuft**: OPNsense, pfSense und FreeBSD, NAS von Synology, QNAP, Unraid und TrueNAS, Router mit OpenWrt, Alpine und andere Linux-Systeme ohne systemd, alte Fassungen ab Kernel 3.2, 32-Bit-Systeme und ältere Raspberry Pi. Er besteht aus einer einzigen Datei von etwa 10 MB. Den Befehl zeigt „Agent installieren“ unter „OPNsense, NAS und andere“, auch zum Deinstallieren.
+  - Dabei sind: online und offline, Inventar, Taskmanager, Dienste, Software, offene Updates, Benutzer, Shell, Dateibrowser, Nachrichten an offene Konsolen, Neustart, Agent-Log und signierte Updates des Agents mit Rückfall auf die alte Version.
+  - Dazu alles rund um Verbindungen: VPN zum Gerät und in sein Netz samt weiteren Netzen und Namen, SSH, RDP, „URL im Agentennetz“, Netzwerkscan, SNMP, TR-064, Wake-on-LAN und Speedtest.
+  - Was ein System nicht kann, bietet Bastion dort nicht an oder nennt den Grund. Checks, die Suche nach Schwachstellen, Programme installieren und Updates einspielen fehlen noch, ebenso die Fernwartung des Bildschirms.
+- **OPNsense und pfSense**: Der Reiter „System“ zeigt Version und verfügbare Updates, Schnittstellen, Gateways mit Antwortzeit und Paketverlust, VPN-Tunnel (WireGuard, OpenVPN und IPsec), Plugins und wer wann etwas geändert hat. Bastion liest hier nur, Regeln ändert es nicht. Auch die Suche nach Updates lässt die Firewall unverändert, sie läuft in einer Kopie der Paketdatenbank.
+- **Sicherung der Firewall-Einstellungen**: Bei „Änderungen an der Konfiguration“ stehen die letzten 50 Stände zum Herunterladen, von selbst oder über „Jetzt sichern“ angelegt.
+- **VPN über Firewalls und Router**: Auf OPNsense, pfSense und OpenWrt wählst du beim Verbinden jedes Netz einzeln aus. Das Netz zum Internet steht nicht zur Wahl, und ohne Auswahl kommt keine Verbindung zustande.
+- **FreeBSD** steht in der Infrastruktur als eigenes Betriebssystem im Filter.
+- In der Demo gibt es eine OPNsense.
+
+### Behoben
+- **Demo**: Bei drei Geräten lag das Datum der Registrierung in der Zukunft, ihre Verfügbarkeit blieb deshalb leer.
+
 ## [0.80.1] - 2026-12-25
 
 Agent-Version: 0.84.0, Bastion Connect: 1.17.1 (beide unverändert).

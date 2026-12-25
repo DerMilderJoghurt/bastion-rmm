@@ -4,7 +4,7 @@
 
   <PropertyGroup>
     <!-- Version des Webdienstes und damit des Releases. Der Agent hat seine eigene in AgentVersion.props. -->
-    <Version>0.80.1</Version>
+    <Version>0.81.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -53,9 +53,11 @@
     <EmbeddedResource Include="Snmp/names.txt" LogicalName="snmp-names" />
     <EmbeddedResource Include="../../packaging/windows/install.ps1" LogicalName="install-windows" />
     <EmbeddedResource Include="../../packaging/unix/install.sh" LogicalName="install-unix" />
+    <EmbeddedResource Include="../Bastion.Agent.Go/install.sh" LogicalName="install-small" />
     <EmbeddedResource Include="../../packaging/windows/uninstall.ps1" LogicalName="uninstall-windows" />
     <EmbeddedResource Include="../../packaging/linux/uninstall.sh" LogicalName="uninstall-linux" />
     <EmbeddedResource Include="../../packaging/macos/uninstall.sh" LogicalName="uninstall-macos" />
+    <EmbeddedResource Include="../Bastion.Agent.Go/uninstall.sh" LogicalName="uninstall-small" />
   </ItemGroup>
 
 </Project>

@@ -170,6 +170,7 @@ internal static class DemoHistory
                 if (m.Laptop) Add(m, 40, DeviceChanges.BitLocker, DeviceChanges.Changed, "Laufwerk C:", "Aus", "An");
                 if (i % 6 == 4) Add(m, 1.3, DeviceChanges.Users, DeviceChanges.Added, "bastion-admin", null, "Administrator");
             }
+            else if (m.Firewall) Add(m, 34, DeviceChanges.Os, DeviceChanges.Changed, "Betriebssystem", "OPNsense 26.7.4", "OPNsense 26.7.5");
             else Add(m, 4 + i % 6, DeviceChanges.Os, DeviceChanges.Changed, m.Mac ? "Betriebssystem" : "Kernel", m.Mac ? "macOS 27.1" : "6.8.0-110-generic", m.Mac ? "macOS 27.3" : "6.8.0-117-generic");
             if (m.Laptop || i % 8 == 0) Add(m, 3.7, DeviceChanges.Ip, DeviceChanges.Changed, m.Laptop ? "WLAN" : "Ethernet", $"10.{20 + m.Site}.10.{180 + i % 40}", m.Ip);
         }
@@ -309,7 +310,7 @@ internal static class DemoHistory
         var vault = services.GetRequiredService<PasswordVault>();
         if (!vault.Ready) return;
         var rule = (await services.GetRequiredService<PasswordRules>().ForAsync(db, w.Machines[0].Id, default)).Rule;
-        foreach (var m in w.Machines)
+        foreach (var m in w.Machines.Where(m => !m.Firewall))
         {
             var dc = m.Has("dc");
             db.AdminAccounts.Add(new()
@@ -335,7 +336,7 @@ internal static class DemoHistory
     private static void Groups(IServiceProvider services, BastionDbContext db, DemoData.World w)
     {
         var rules = services.GetRequiredService<LocalGroups.GroupRules>();
-        foreach (var m in w.Machines)
+        foreach (var m in w.Machines.Where(m => !m.Firewall))
         {
             var reply = DemoDevice.Groups(m);
             db.LocalGroupStates.Add(new() { AgentId = m.Id, State = reply.State, Message = reply.Message, GroupsJson = JsonSerializer.Serialize(reply.Groups ?? [], JsonSerializerOptions.Web), StepsJson = JsonSerializer.Serialize(reply.Steps ?? [], JsonSerializerOptions.Web), CheckedUtc = w.Now.AddHours(-m.OfflineHours),

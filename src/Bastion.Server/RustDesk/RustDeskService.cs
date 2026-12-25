@@ -64,7 +64,7 @@ public sealed class RustDeskService(IDataProtectionProvider dataProtection, Agen
     public RustDeskRule RuleFor(AgentEntity agent) => RustDeskRule.Parse(agent.Site?.Customer?.RustDeskJson) ?? Global;
 
     public static bool Supports(AgentEntity agent)
-        => AgentFeatures.Supports(agent.AgentVersion, RustDeskPackages.AgentMinVersion) && RustDeskPackages.Exists(agent.OsPlatform, agent.Architecture);
+        => agent.SmallJson is null && AgentFeatures.Supports(agent.AgentVersion, RustDeskPackages.AgentMinVersion) && RustDeskPackages.Exists(agent.OsPlatform, agent.Architecture);
 
     /// <summary>Geräte, zu denen sich gleich eine Verbindung öffnen lässt, für das Rechtsklickmenü der Gerätelisten.</summary>
     public async Task<IReadOnlySet<Guid>> UsableAsync(BastionDbContext db, CancellationToken ct)
@@ -140,7 +140,7 @@ public sealed class RustDeskService(IDataProtectionProvider dataProtection, Agen
     public string? InstallProblem(AgentEntity agent, RustDeskDeviceEntity? row)
     {
         var rule = RuleFor(agent);
-        if (!RustDeskPackages.Exists(agent.OsPlatform, agent.Architecture)) return "Für dieses Gerät gibt es kein RustDesk.";
+        if (agent.SmallJson is not null || !RustDeskPackages.Exists(agent.OsPlatform, agent.Architecture)) return "Für dieses Gerät gibt es kein RustDesk.";
         if (!Supports(agent)) return $"Dafür braucht das Gerät mindestens Agent {RustDeskPackages.AgentMinVersion}.";
         if (!OwnOff(row) && rule.AccessFor(agent, row?.Access) == RustDeskRule.Off) return "RustDesk ist in den Einstellungen ausgeschaltet.";
         if (!rule.Complete) return "In den Einstellungen fehlen Adresse oder Schlüssel des RustDesk-Servers.";

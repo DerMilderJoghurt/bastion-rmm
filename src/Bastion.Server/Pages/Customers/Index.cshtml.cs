@@ -71,7 +71,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
             .ToListAsync(ct);
         var counts = agents.GroupBy(a => a.CustomerId).ToDictionary(g => g.Key, g =>
         {
-            var servers = g.Count(a => AgentEntity.Normalize(a.DeviceTypeOverride ?? (a.OsPlatform == "linux" ? "Server" : a.DeviceType)) == "Server");
+            var servers = g.Count(a => AgentEntity.Normalize(a.DeviceTypeOverride ?? (a.OsPlatform == "linux" || a.OsPlatform == "freebsd" ? "Server" : a.DeviceType)) == "Server");
             return (Servers: servers, Workstations: g.Count() - servers);
         });
         var network = await db.NetworkDevices.Where(d => ids.Contains(d.CustomerId)).GroupBy(d => d.CustomerId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);

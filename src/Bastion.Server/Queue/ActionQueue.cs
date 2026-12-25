@@ -43,6 +43,7 @@ public sealed class ActionQueue(IServiceScopeFactory scopes, AgentConnectionTrac
         UserAccess access, CancellationToken ct)
     {
         if (agent.RemovalRequestedUtc is not null) return new(false, "Das Gerät wird gerade entfernt.");
+        if (!SmallAgents.Can(agent, kind)) return new(false, SmallAgents.Refusal);
         if (AgentFeatures.MinVersionFor(kind, args) is { } min && !AgentFeatures.Supports(agent.AgentVersion, min) && !options.Value.AgentAutoUpdate)
             return new(false, $"Das Gerät ist offline, und dafür braucht es mindestens Agent {min}, installiert ist {agent.AgentVersion}.");
         var open = await db.QueuedActions.AsNoTracking().Where(q => q.AgentId == agent.Id && q.State == QueuedActionEntity.Waiting).ToListAsync(ct);

@@ -2,12 +2,12 @@ namespace Bastion.Server.Agents;
 
 /// <summary>
 /// Skripte, die den Agent restlos entfernen (ab 0.68.8). Es sind dieselben wie in packaging/. Sie enthalten keine Zugangsdaten
-/// und sind deshalb ohne Anmeldung abrufbar: /uninstall/windows.ps1, /uninstall/linux.sh und /uninstall/macos.sh.
+/// und sind deshalb ohne Anmeldung abrufbar: /uninstall/windows.ps1, /uninstall/linux.sh, /uninstall/macos.sh und /uninstall/small.sh.
 /// </summary>
 public static class UninstallScripts
 {
     public const string PathPrefix = "/uninstall/";
-    public static readonly string[] Systems = ["windows", "macos", "linux"];
+    public static readonly string[] Systems = ["windows", "macos", "linux", Customers.InstallTokens.Small];
 
     public static string Url(string serverUrl, string os) => $"{serverUrl}{PathPrefix}{os}.{InstallScripts.FileExtension(os)}";
     public static string FileName(string os) => "bastion-uninstall." + InstallScripts.FileExtension(os);
@@ -23,6 +23,7 @@ public static class UninstallScripts
     /// <param name="quiet">Ohne Rückfrage am Gerät.</param>
     public static string OneLiner(string os, string url, bool quiet)
     {
+        if (os == Customers.InstallTokens.Small) return InstallCommands.Piped(url, quiet ? " -s -- --yes" : "");
         if (os != "windows") return $"curl -fsSL {InstallCommands.Sh(url)} | sudo sh{(quiet ? " -s -- --yes" : "")}";
         const string tls = "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; ";
         return tls + (quiet ? $"& ([scriptblock]::Create((iwr -useb {InstallCommands.Ps(url)}).Content)) -Quiet" : $"iwr -useb {InstallCommands.Ps(url)} | iex");

@@ -22,6 +22,8 @@ public static partial class VulnMatcher
     // ---- Was ist auf dem Gerät? ----
     internal static List<Target> Targets(AgentEntity agent, IReadOnlyList<SoftwareDto> software, IReadOnlyList<FoundProgramDto> found, FolderFilter? folders = null)
     {
+        // Für FreeBSD und die Paketlisten von NAS und Routern gibt es noch keine Quelle. Allgemeine Treffer wären dort meist falsch.
+        if (agent.SmallJson is not null) return [];
         var targets = new List<Target>();
         var platform = agent.OsPlatform switch { "windows" => VulnNames.Windows, "macos" => VulnNames.Mac, _ => VulnNames.Linux };
         var system = DistroFeeds.Of(agent.OsPlatform, agent.OsDescription);

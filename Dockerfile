@@ -18,6 +18,7 @@ COPY src/Bastion.Shared/ src/Bastion.Shared/
 COPY src/Bastion.Sensors.Ping/ src/Bastion.Sensors.Ping/
 COPY src/Bastion.Server/ src/Bastion.Server/
 COPY packaging/ packaging/
+COPY src/Bastion.Agent.Go/install.sh src/Bastion.Agent.Go/uninstall.sh src/Bastion.Agent.Go/
 RUN dotnet publish src/Bastion.Server/Bastion.Server.csproj -c Release -a $TARGETARCH \
       --no-restore -o /app ${VERSION:+-p:Version=$VERSION} -p:UseAppHost=false
 
@@ -47,6 +48,15 @@ RUN set -eu; mkdir -p /packages; \
       esac; \
     done; \
     ls -l /packages
+
+# ---- Kleiner Agent in Go für OPNsense, NAS, Router und Linux ohne systemd (dieselbe Version aus AgentVersion.props) ----
+FROM --platform=$BUILDPLATFORM golang:1.27 AS small-agents
+WORKDIR /src/agent
+COPY src/Bastion.Agent.Go/go.mod src/Bastion.Agent.Go/go.sum ./
+RUN go mod download
+COPY AgentVersion.props /src/
+COPY src/Bastion.Agent.Go/ ./
+RUN ./build.sh "$(sed -n 's:.*<AgentVersion>\(.*\)</AgentVersion>.*:\1:p' /src/AgentVersion.props)" /packages && ls -l /packages
 
 # ---- Zusatzprogramme für Windows-Agents: portable PowerShell 7 (MIT) und ffmpeg (LGPL-Build ohne x264) ----
 # Die Agents laden sie selbst bei Microsoft und BtbN (ab 0.80.0). Diese Kopien sind der Ersatzweg für Geräte ohne Internet,
@@ -138,6 +148,7 @@ COPY --from=build /app ./
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 COPY LICENSE THIRD-PARTY-NOTICES.md ./
 COPY --from=agents /packages ./agents
+COPY --from=small-agents /packages ./agents
 COPY --from=tools /tools ./tools
 COPY --from=connect /tools ./tools
 COPY --from=connect /connect ./connect

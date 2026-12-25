@@ -1,6 +1,2 @@
-Programme lassen sich weiter anstoßen, während eins läuft: Der Agent arbeitet Installationen, Updates und Deinstallationen der Reihe nach ab und wartet, wenn auf dem Gerät schon etwas anderes installiert wird.
-PowerShell 7 und ffmpeg lädt er direkt vom Herausgeber und prüft sie. Der Webservice springt nur ein, wenn das nicht geht.
-Auf Linux erkennt er selbst, ob er in einem Container (LXC, Docker und andere) oder in einer virtuellen Maschine läuft.
-Programme installiert er auf Wunsch neu: Er lädt das neue Paket zuerst und entfernt das alte erst danach. Hochladen lässt sich abbrechen und geht auch mit ganzen Ordnern.
-Einzelne Teile des Inventars fragt er auf Knopfdruck neu ab. Hosts mit Proxmox oder Hyper-V melden jede Minute, was sich an ihren VMs und Containern geändert hat.
-Das VPN ins Agent-Netzwerk erreicht auch weitere Netze, wenn sie in Bastion eingetragen sind.
+Neu ist ein kleiner Agent für Geräte, auf denen der bisherige nicht läuft: OPNsense, pfSense, NAS, Router mit OpenWrt und Linux ohne systemd.
+Für Windows, Linux und Mac ändert sich in dieser Version nichts.

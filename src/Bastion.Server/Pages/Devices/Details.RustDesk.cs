@@ -33,7 +33,7 @@ public sealed partial class DetailsModel
 
     private async Task LoadRustDeskAsync(AgentEntity agent, EffectiveAccess access, Guid? customer, CancellationToken ct)
     {
-        if (!RustDeskPackages.Exists(agent.OsPlatform, agent.Architecture)) return;
+        if (agent.SmallJson is not null || !RustDeskPackages.Exists(agent.OsPlatform, agent.Architecture)) return;
         CanRustDeskManage = access.Has(Permissions.RustDeskManage, customer);
         CanRustDeskPasswords = access.Has(Permissions.RustDeskPasswords, customer);
         var row = await db.RustDeskDevices.AsNoTracking().FirstOrDefaultAsync(r => r.AgentId == agent.Id, ct);

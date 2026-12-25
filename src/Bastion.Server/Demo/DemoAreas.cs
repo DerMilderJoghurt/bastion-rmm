@@ -15,7 +15,7 @@ internal static partial class DemoAreas
     internal static string Sid(DemoMachine m, int n = 0) => $"S-1-5-21-{1000000000 + m.Site * 7919}-{2000000000 + m.Site * 104729L}-{300000000 + m.Site * 1299709}-{1100 + m.Index * 10 + n}";
 
     /// <summary>Zeilen aus Spaltennamen und Werten. Zeitpunkte werden Millisekunden, leere Werte fehlen.</summary>
-    private static JsonArray Rows(string columns, params object?[][] rows)
+    internal static JsonArray Rows(string columns, params object?[][] rows)
     {
         var keys = columns.Split(' ');
         var list = new JsonArray();

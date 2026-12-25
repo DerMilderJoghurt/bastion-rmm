@@ -72,7 +72,7 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
     /// <summary>Checks je Gerät, auch ausgeschaltete und ausgelassene. Geräte ohne Checks haben eine leere Liste.</summary>
     public async Task<Dictionary<Guid, List<DeviceCheck>>> ForAsync(BastionDbContext db, IQueryable<AgentEntity> agents, CancellationToken ct)
     {
-        var devices = await agents.AsNoTracking().Where(a => a.RemovalRequestedUtc == null).Select(a => new { a.Id, a.OsPlatform, a.AgentVersion, Setup = a.Site != null && (a.Site.InSetup || a.Site.Customer!.InSetup) }).ToListAsync(ct);
+        var devices = await agents.AsNoTracking().Where(a => a.RemovalRequestedUtc == null).Select(a => new { a.Id, a.OsPlatform, a.AgentVersion, a.SmallJson, Setup = a.Site != null && (a.Site.InSetup || a.Site.Customer!.InSetup) }).ToListAsync(ct);
         var result = devices.ToDictionary(d => d.Id, _ => new List<DeviceCheck>());
         var ids = agents.Select(a => a.Id);
         var own = await db.Checks.AsNoTracking().Where(c => c.AgentId != null && ids.Contains(c.AgentId.Value)).ToListAsync(ct);
@@ -84,7 +84,7 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
         var overrides = given.Count == 0 ? [] : (await db.CheckOverrides.AsNoTracking().Where(o => ids.Contains(o.AgentId)).ToListAsync(ct)).ToDictionary(o => (o.CheckId, o.AgentId));
         foreach (var device in devices)
         {
-            string? Problem(CheckEntity c) => ProblemOf(c, device.OsPlatform, device.AgentVersion, null);
+            string? Problem(CheckEntity c) => ProblemOf(c, device.OsPlatform, device.AgentVersion, device.SmallJson, null);
             var list = result[device.Id];
             foreach (var place in given.GetValueOrDefault(device.Id) ?? [])
                 foreach (var c in inside![place.Package.Id].Where(c => c.BranchId is null || c.BranchId == place.Branch))
@@ -96,8 +96,9 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
     }
 
     /// <param name="monitor">Name des überwachenden Geräts, wenn der Check zu einem Netzwerkgerät gehört.</param>
-    private string? ProblemOf(CheckEntity c, string? platform, string? version, string? monitor)
+    private string? ProblemOf(CheckEntity c, string? platform, string? version, string? small, string? monitor)
     {
+        if (!SmallAgents.Measures(small)) return monitor is null ? "Der kleine Agent auf diesem Gerät misst noch keine Checks." : $"Der kleine Agent auf „{monitor}“ misst noch keine Checks. Wähle ein anderes Gerät zum Überwachen.";
         if (sensors.Find(c.Sensor) is not { } sensor) return $"Der Sensor „{c.Sensor}“ fehlt.";
         if (!sensor.Runs(platform)) return monitor is null ? $"Der Sensor „{sensor.Name}“ läuft auf diesem Betriebssystem nicht." : $"Der Sensor „{sensor.Name}“ läuft auf dem Betriebssystem von „{monitor}“ nicht.";
         var min = UpdateSignature.CompareVersions(sensor.MinAgent, AgentFeatures.ChecksMinVersion) > 0 ? sensor.MinAgent : AgentFeatures.ChecksMinVersion;
@@ -119,12 +120,12 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
     {
         var list = await devices.AsNoTracking().Select(d => new
         {
-            d.Id, d.Host, Setup = d.Customer!.InSetup || d.Site != null && d.Site.InSetup, Monitor = d.Monitor != null && d.Monitor.Site != null && d.Monitor.Site.CustomerId == d.CustomerId && d.Monitor.RemovalRequestedUtc == null ? new { d.Monitor.Id, d.Monitor.Hostname, d.Monitor.OsPlatform, d.Monitor.AgentVersion, d.Monitor.LastSeenUtc } : null,
+            d.Id, d.Host, Setup = d.Customer!.InSetup || d.Site != null && d.Site.InSetup, Monitor = d.Monitor != null && d.Monitor.Site != null && d.Monitor.Site.CustomerId == d.CustomerId && d.Monitor.RemovalRequestedUtc == null ? new { d.Monitor.Id, d.Monitor.Hostname, d.Monitor.OsPlatform, d.Monitor.AgentVersion, d.Monitor.SmallJson, d.Monitor.LastSeenUtc } : null,
         }).ToListAsync(ct);
         var ids = devices.Select(d => d.Id);
         var checks = (await db.Checks.AsNoTracking().Where(c => c.NetworkDeviceId != null && ids.Contains(c.NetworkDeviceId.Value)).ToListAsync(ct)).ToLookup(c => c.NetworkDeviceId!.Value);
         return list.ToDictionary(d => d.Id, d => new NetworkChecks(d.Id, d.Host, d.Monitor?.Id, d.Monitor?.Hostname, d.Monitor?.LastSeenUtc, [.. checks[d.Id]
-            .Select(c => new DeviceCheck(c, null, null, null, d.Monitor is null ? "Es ist kein Gerät ausgewählt, das dieses hier überwacht." : ProblemOf(c, d.Monitor.OsPlatform, d.Monitor.AgentVersion, d.Monitor.Hostname), d.Setup))
+            .Select(c => new DeviceCheck(c, null, null, null, d.Monitor is null ? "Es ist kein Gerät ausgewählt, das dieses hier überwacht." : ProblemOf(c, d.Monitor.OsPlatform, d.Monitor.AgentVersion, d.Monitor.SmallJson, d.Monitor.Hostname), d.Setup))
             .OrderByDescending(c => c.Check.Auto).ThenBy(c => c.Check.Name, StringComparer.CurrentCultureIgnoreCase)]));
     }
 
@@ -308,8 +309,8 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
     {
         Touch();
         await SettleAsync(db, ct);
-        var versions = await agents.AsNoTracking().Select(a => new { a.Id, a.AgentVersion }).ToListAsync(ct);
-        var connected = versions.Where(a => tracker.IsConnected(a.Id) && Supports(a.AgentVersion)).Select(a => a.Id).ToList();
+        var versions = await agents.AsNoTracking().Select(a => new { a.Id, a.AgentVersion, a.SmallJson }).ToListAsync(ct);
+        var connected = versions.Where(a => tracker.IsConnected(a.Id) && Supports(a.AgentVersion) && SmallAgents.Measures(a.SmallJson)).Select(a => a.Id).ToList();
         if (connected.Count == 0) return;
         foreach (var (id, checks) in await MeasuredAsync(db, db.Agents.Where(a => connected.Contains(a.Id)), ct))
         {

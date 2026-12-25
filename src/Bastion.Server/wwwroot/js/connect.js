@@ -136,7 +136,7 @@
     }
 
     // ---- Weitere Netze (ab 0.80.0): vor dem Verbinden auswählen ----
-    const NetsKey = 'bastion-connect-nets-';
+    const NetsKey = 'bastion-connect-nets-', OwnKey = 'bastion-connect-own-';
     /** Gibt es weitere Netze, zeigt das Fenster sie einzeln zum Abwählen. Das Gerät prüft sie dabei, warten muss darauf niemand. */
     async function askNetworks(target) {
         const heading = `VPN ins Agent-Netzwerk über ${target.name}`;
@@ -146,7 +146,9 @@
         if (mine !== job) return;
         target = { ...target, canNetworks: info.canEdit };
         const extra = info.nets.filter(n => n.on);
-        if (!extra.length) { choose(target); return; }
+        if (!extra.length && !info.picks) { choose(target); return; }
+        // Firewalls und Router trennen Netze voneinander, dort ist keins von selbst dabei. Gemerkt wird, was zuletzt gewählt war.
+        const wanted = new Set(info.picks && read(OwnKey + target.id) || []);
         const off = new Set(read(NetsKey + target.id) || []), touched = new Set(), rows = el('div', 'connect-nets'), boxes = new Map(), known = new Map();
         const line = (key, net, note, kind) => {
             const l = el('label', 'connect-net'), i = el('input'), st = el('span', 'connect-net-state');
@@ -161,13 +163,16 @@
             // Gemerkt wird nur, was jemand selbst abgewählt hat, nicht was gerade nicht erreichbar war.
             const keep = [...boxes].filter(([k, b]) => !b.i.checked && (touched.has(k) || off.has(k) && !known.has(k))).map(([k]) => k);
             store(NetsKey + target.id, keep.length ? keep : null);
+            if (info.picks) { const own = picked.filter(k => k[0] === '='); store(OwnKey + target.id, own.length ? own : null); }
             choose({ ...target, nets: info.supported ? picked.join(',') : null });
         });
         const update = () => { ok.disabled = ![...boxes.values()].some(b => b.i.checked); };
-        const own = line('=', 'Netz des Geräts', 'in dem es selbst hängt');
+        const own = info.picks ? el('p', 'muted fine', 'Frage das Gerät nach seinen Netzen …') : line('=', 'Netz des Geräts', 'in dem es selbst hängt');
+        if (info.picks) rows.append(own);
         extra.forEach(n => { line('+' + n.net, n.net, [n.description, window.bastionNetworks.origin(n, 'device')].filter(Boolean).join(' · '), 'extra').title = ''; });
         const notes = info.supported ? [] : [text(`Weitere Netze brauchen Agent ${info.needs}, installiert ist ${info.version}. Das Netz des Geräts geht schon.`, 'connect-warn')];
         const edit = button('Netze bearbeiten', 'secondary', () => { dialog.close(); window.bastionNetworks.open('device', target.id, () => askNetworks(target)); });
+        if (info.picks) notes.push(text('Dieses Gerät trennt Netze voneinander. Das VPN verbindet deshalb nur, was du hier auswählst. Das Netz zum Internet steht nicht dabei.', 'muted'));
         const view = show(heading, [text('Welche Netze soll das VPN einbinden?'), rows, ...notes], [...(info.canEdit ? [edit] : []), cancel(), ok]);
         update();
         if (!info.supported) return;
@@ -180,7 +185,10 @@
             b.st.replaceChildren(window.bastionNetworks.state(found));
             if (found?.state === 'unreachable') { known.set(key, found); if (!touched.has(key)) b.i.checked = false; }
         });
-        if (r.ok && r.own.length) {
+        if (info.picks) {
+            for (const net of r.ok ? r.own : []) { const l = line('=' + net, net, 'Netz des Geräts'); boxes.get('=' + net).i.checked = wanted.has('=' + net); rows.insertBefore(l, own); }
+            if (r.ok && r.own.length) own.remove(); else own.textContent = r.ok ? 'Das Gerät nennt keine eigenen Netze.' : r.message || 'Das Gerät hat nicht geantwortet.';
+        } else if (r.ok && r.own.length) {
             // Hängt das Gerät in mehreren Netzen, lässt sich jedes einzeln abwählen.
             const all = boxes.get('=').i.checked;
             boxes.delete('=');

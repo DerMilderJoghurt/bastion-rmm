@@ -25,6 +25,12 @@ public sealed class AgentEntity : Customers.IMaintainable
     public int CpuCores { get; set; }
     public long TotalMemoryBytes { get; set; }
     public string AgentVersion { get; set; } = "";
+    /// <summary>Kennung des Pakets, aus dem der Agent stammt, z. B. „linux-x64“ oder „go-freebsd-x64“ (ab 0.81.0); null = noch nicht gemeldet.</summary>
+    public string? AgentRid { get; set; }
+    /// <summary>Was der kleine Agent auf diesem Gerät kann (JSON SmallAgentDto; ab 0.81.0), null = der große Agent. Ausgewertet in <see cref="Agents.SmallAgents"/>.</summary>
+    public string? SmallJson { get; set; }
+    /// <summary>Einstellungen der Firewall nicht von selbst sichern, siehe <see cref="ConfigBackupEntity"/>.</summary>
+    public bool ConfigBackupOff { get; set; }
 
     public DateTimeOffset CreatedUtc { get; set; }
     public DateTimeOffset? LastSeenUtc { get; set; }
@@ -85,10 +91,10 @@ public sealed class AgentEntity : Customers.IMaintainable
     public string? ScheduledRestartMessage { get; set; }
 
     /// <summary>Angezeigter Gerätetyp: vom Admin gesetzt oder erkannt.</summary>
-    // Linux zählt immer als Server, außer der Admin setzt es anders (ab 0.21.0).
+    // Linux und FreeBSD zählen immer als Server, außer der Admin setzt es anders (ab 0.21.0).
     /// <summary>Server überwacht Bastion von selbst. Arbeitsplätze dürfen aus sein, dort muss es jemand einschalten.</summary>
     public bool Watched => OfflineMonitoring ?? EffectiveDeviceType == "Server";
-    public string? EffectiveDeviceType => Normalize(DeviceTypeOverride ?? (OsPlatform == "linux" ? "Server" : DeviceType));
+    public string? EffectiveDeviceType => Normalize(DeviceTypeOverride ?? (OsPlatform == "linux" || OsPlatform == "freebsd" ? "Server" : DeviceType));
 
     /// <summary>Bastion unterscheidet nur Server und Workstation.</summary>
     public static string? Normalize(string? type) => type switch { null or "" => null, "Server" => "Server", _ => "Workstation" };

@@ -52,7 +52,7 @@ public sealed class AdminPasswordService(IServiceScopeFactory scopes, PasswordRu
             var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
             var accounts = await db.AdminAccounts.ToDictionaryAsync(a => a.AgentId, ct);
             if (!rules.Any && accounts.Values.All(a => a.State == AccountStates.Off && !IsRestricted(a.Access))) return;
-            var effective = await rules.ResolveAsync(db, db.Agents.Where(a => a.RemovalRequestedUtc == null), ct);
+            var effective = await rules.ResolveAsync(db, db.Agents.Where(a => a.RemovalRequestedUtc == null && a.SmallJson == null), ct);
             var passwords = (await db.AdminPasswords.AsNoTracking().Where(p => p.RemovedUtc == null && p.State != PasswordStates.Old).ToListAsync(ct)).ToLookup(p => p.AgentId);
             var platforms = await db.Agents.Select(a => new { a.Id, a.OsPlatform, a.AgentVersion }).ToDictionaryAsync(a => a.Id, a => (a.OsPlatform, a.AgentVersion), ct);
             foreach (var (id, rule) in effective)

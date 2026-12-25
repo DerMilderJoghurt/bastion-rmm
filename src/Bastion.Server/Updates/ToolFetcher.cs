@@ -67,8 +67,8 @@ public sealed partial class ToolFetcher(IServiceScopeFactory scopes, IHttpClient
             await using var scope = scopes.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
             var audit = scope.ServiceProvider.GetRequiredService<AuditLog>();
-            var rids = (await db.Agents.AsNoTracking().Where(a => a.OsPlatform == "windows").Select(a => new { a.OsPlatform, a.Architecture }).Distinct().ToListAsync(ct))
-                .Select(a => AgentPackageCatalog.RidOf(a.OsPlatform, a.Architecture)).OfType<string>().Where(ToolReleases.Rids.Contains).Distinct().ToList();
+            var rids = (await db.Agents.AsNoTracking().Where(a => a.OsPlatform == "windows").Select(a => new { a.OsPlatform, a.Architecture, a.AgentRid }).Distinct().ToListAsync(ct))
+                .Select(a => AgentPackageCatalog.RidOf(a.OsPlatform, a.Architecture, a.AgentRid)).OfType<string>().Where(ToolReleases.Rids.Contains).Distinct().ToList();
             if (rids.Count == 0) { LastError = null; return new([], [], false); }
 
             List<string> added = [], problems = [];

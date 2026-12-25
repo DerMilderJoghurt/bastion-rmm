@@ -77,7 +77,7 @@ public static class ConnectEndpoints
         var access = await users.GetAsync(ct);
         if (users.UserId is not { } uid || !access.HasAny(Permissions.VpnDevice)) return Results.Forbid();
         var linked = await db.UserComputers.AsNoTracking().Where(c => c.UserId == uid).OrderBy(c => c.Agent.Hostname)
-            .Select(c => new { c.AgentId, c.Agent.Hostname, Customer = c.Agent.Site == null ? null : c.Agent.Site.Customer!.Name, c.Account, c.Agent.AgentVersion, c.Agent.OsPlatform, c.Agent.Architecture }).ToListAsync(ct);
+            .Select(c => new { c.AgentId, c.Agent.Hostname, Customer = c.Agent.Site == null ? null : c.Agent.Site.Customer!.Name, c.Account, c.Agent.AgentVersion, c.Agent.OsPlatform, c.Agent.Architecture, c.Agent.AgentRid }).ToListAsync(ct);
         var setups = new Dictionary<string, bool>
         {
             ["windows"] = setup.Available, ["linux"] = setup.AvailableFor("linux", "amd64"), ["macos"] = setup.AvailableFor("macos", "arm64"),
@@ -89,7 +89,7 @@ public static class ConnectEndpoints
             setup = setup.Available, version = setup.Version, setups,
             commands = setups.Where(s => s.Value).ToDictionary(s => s.Key, s => Command(s.Key, url, token, certificates)),
             computers = linked.Select(c => new { id = c.AgentId, name = c.Hostname, customer = c.Customer, account = c.Account, online = tracker.IsConnected(c.AgentId),
-                version = c.AgentVersion, latest = releases.PendingFor(c.AgentId, c.AgentVersion, AgentPackageCatalog.RidOf(c.OsPlatform, c.Architecture)) }),
+                version = c.AgentVersion, latest = releases.PendingFor(c.AgentId, c.AgentVersion, AgentPackageCatalog.RidOf(c.OsPlatform, c.Architecture, c.AgentRid)) }),
         });
     }
 

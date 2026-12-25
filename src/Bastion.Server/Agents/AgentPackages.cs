@@ -4,12 +4,16 @@ using Microsoft.Extensions.Options;
 
 namespace Bastion.Server.Agents;
 
-public enum AgentOs { Windows, Linux, MacOs }
+/// <summary>Small: der kleine Agent in Go für Firewalls, NAS, Router und Linux, auf denen kein .NET läuft (ab 0.81.0).</summary>
+public enum AgentOs { Windows, Linux, MacOs, Small }
 
 /// <summary>Eine Zielplattform des Agents, z. B. linux-x64.</summary>
 public sealed record AgentPlatform(string Rid, AgentOs Os, string Name, string Architecture)
 {
     public bool IsWindows => Os == AgentOs.Windows;
+    public bool IsSmall => Os == AgentOs.Small;
+    /// <summary>Unter diesem Namen sucht das Installations-Skript sein Paket: x64 oder arm64, beim kleinen Agent die ganze Kennung.</summary>
+    public string ListName => IsSmall ? Rid : Rid.Split('-')[1];
     public string FileName => $"bastion-agent-{Rid}{(IsWindows ? ".zip" : ".tar.gz")}";
     public string ContentType => IsWindows ? "application/zip" : "application/gzip";
 }
@@ -31,6 +35,19 @@ public sealed class AgentPackageCatalog(IOptions<BastionOptions> options, IWebHo
         new("linux-arm64", AgentOs.Linux, "Linux", "ARM64"),
         new("osx-x64", AgentOs.MacOs, "macOS", "Intel"),
         new("osx-arm64", AgentOs.MacOs, "macOS", "Apple Silicon"),
+        new("go-freebsd-x64", AgentOs.Small, "FreeBSD, OPNsense, pfSense", "x64"),
+        new("go-freebsd-x86", AgentOs.Small, "FreeBSD, OPNsense, pfSense", "32 Bit"),
+        new("go-freebsd-arm64", AgentOs.Small, "FreeBSD, OPNsense, pfSense", "ARM64"),
+        new("go-freebsd-arm", AgentOs.Small, "FreeBSD, OPNsense, pfSense", "ARM 32 Bit"),
+        new("go-linux-x64", AgentOs.Small, "NAS, Router, kleines Linux", "x64"),
+        new("go-linux-x86", AgentOs.Small, "NAS, Router, kleines Linux", "32 Bit"),
+        new("go-linux-arm64", AgentOs.Small, "NAS, Router, kleines Linux", "ARM64"),
+        new("go-linux-arm", AgentOs.Small, "NAS, Router, kleines Linux", "ARM 32 Bit"),
+        new("go-linux-mips", AgentOs.Small, "NAS, Router, kleines Linux", "MIPS"),
+        new("go-linux-mipsle", AgentOs.Small, "NAS, Router, kleines Linux", "MIPS Little Endian"),
+        new("go-linux-mips64", AgentOs.Small, "NAS, Router, kleines Linux", "MIPS64"),
+        new("go-linux-mips64le", AgentOs.Small, "NAS, Router, kleines Linux", "MIPS64 Little Endian"),
+        new("go-linux-riscv64", AgentOs.Small, "NAS, Router, kleines Linux", "RISC-V"),
     ];
 
     private readonly ConcurrentDictionary<string, (DateTime Stamp, long Size, string Hash)> _hashes = new();
@@ -49,10 +66,13 @@ public sealed class AgentPackageCatalog(IOptions<BastionOptions> options, IWebHo
     public static AgentPlatform? FindPlatform(string? rid)
         => Platforms.FirstOrDefault(p => string.Equals(p.Rid, rid, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Runtime-ID eines Geräts laut Inventar.</summary>
-    public static string? RidOf(Data.AgentEntity agent) => RidOf(agent.OsPlatform, agent.Architecture);
-    public static string? RidOf(string osPlatform, string architecture)
-        => FindPlatform((osPlatform switch { "windows" => "win", "macos" => "osx", var os => os }) + "-" + architecture)?.Rid;
+    /// <summary>
+    /// Kennung des Pakets, das zu einem Gerät passt. Es gilt, was der Agent meldet (ab 0.81.0): Auf demselben Linux kann der große oder der
+    /// kleine Agent laufen. Ohne bekannte Meldung entscheiden Betriebssystem und Architektur.
+    /// </summary>
+    public static string? RidOf(Data.AgentEntity agent) => RidOf(agent.OsPlatform, agent.Architecture, agent.AgentRid);
+    public static string? RidOf(string osPlatform, string architecture, string? reported)
+        => (FindPlatform(reported) ?? FindPlatform((osPlatform switch { "windows" => "win", "macos" => "osx", var os => os }) + "-" + architecture))?.Rid;
 
     /// <summary>Alle Plattformen zusammen, ohne die Dateien zu lesen.</summary>
     public long SizeOf(string? directory = null) => Platforms.Select(p => new FileInfo(System.IO.Path.Combine(directory ?? Directory, p.FileName))).Where(f => f.Exists).Sum(f => f.Length);

@@ -1,0 +1,274 @@
+package main
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/crypto/x509roots/fallback/bundle"
+
+	"bastion-agent/tool"
+)
+
+// config liest dieselbe config.json wie der .NET-Agent, dazu ein paar Angaben für kleine Geräte.
+type config struct {
+	ServerURL                   string `json:"ServerUrl"`
+	EnrollmentToken             string
+	ServerCertificateThumbprint string `json:",omitempty"`
+	AllowInsecureHTTP           bool   `json:"AllowInsecureHttp,omitempty"`
+	AutoUpdate                  *bool  `json:",omitempty"`
+	LogDirectory                string `json:",omitempty"` // z. B. in den Arbeitsspeicher, damit der Flash eines Routers hält
+	LogMegabytes                int    `json:",omitempty"`
+	ProgramCopy                 string `json:",omitempty"` // von hier kopiert das System das Programm nach dem Einschalten in den Arbeitsspeicher
+
+	dir, file string
+	once      sync.Once
+	http      *http.Client
+}
+
+// loadConfig sucht die Daten im Ordner BASTION_DATA_DIR, sonst neben der Programmdatei oder dort, wo die Installation sie anlegt.
+// Umgebungsvariablen gehen den Angaben darin vor.
+func loadConfig() (*config, error) {
+	dir := os.Getenv("BASTION_DATA_DIR")
+	if dir == "" {
+		dir = filepath.Join(filepath.Dir(ownProgram), "data")
+		if !tool.IsDir(dir) {
+			if p, err := newPlace(""); err == nil && tool.Exists(filepath.Join(p.data, "config.json")) {
+				dir = p.data
+			}
+		}
+	}
+	c, err := loadConfigFrom(dir)
+	if err != nil {
+		return nil, err
+	}
+	_ = os.Setenv("BASTION_DATA_DIR", dir) // auch die Programme, die der Agent von sich selbst startet, sollen dieselben Daten finden
+	for name, field := range map[string]*string{"BASTION_SERVER_URL": &c.ServerURL, "BASTION_ENROLLMENT_TOKEN": &c.EnrollmentToken, "BASTION_SERVER_THUMBPRINT": &c.ServerCertificateThumbprint} {
+		if v := os.Getenv(name); v != "" {
+			*field = v
+		}
+	}
+	if v := os.Getenv("BASTION_ALLOW_INSECURE_HTTP"); v != "" {
+		c.AllowInsecureHTTP = v == "1" || strings.EqualFold(v, "true")
+	}
+	return c, nil
+}
+
+func loadConfigFrom(dir string) (*config, error) {
+	c := &config{dir: dir, file: filepath.Join(dir, "config.json")}
+	data, err := os.ReadFile(c.file)
+	if errors.Is(err, os.ErrNotExist) {
+		return c, nil
+	}
+	if err != nil {
+		return c, err
+	}
+	file := struct{ Bastion *config }{c}
+	if err := json.Unmarshal(data, &file); err != nil {
+		return c, fmt.Errorf("%s ist nicht lesbar: %w", c.file, err)
+	}
+	return c, nil
+}
+
+func (c *config) save() error {
+	data, _ := json.MarshalIndent(map[string]any{"Bastion": c}, "", "  ")
+	return writeFile(c.file, data, 0o600)
+}
+
+func (c *config) path(parts ...string) string {
+	return filepath.Join(append([]string{c.dir}, parts...)...)
+}
+
+// server prüft die Adresse. Ohne TLS nur, wenn es ausdrücklich erlaubt ist.
+func (c *config) server(address string) (*url.URL, error) {
+	u, err := url.Parse(strings.TrimSpace(address))
+	if err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
+		return nil, fmt.Errorf("ungültige Server-Adresse „%s“", address)
+	}
+	if u.Scheme == "http" && !c.AllowInsecureHTTP {
+		return nil, errors.New("die Server-Adresse muss mit https:// beginnen")
+	}
+	u.Path, u.RawQuery, u.Fragment = strings.TrimRight(u.Path, "/"), "", ""
+	return u, nil
+}
+
+// client baut Verbindungen zum Server auf. Ein hinterlegter Fingerabdruck ersetzt die übliche Prüfung des Zertifikats.
+func (c *config) client() *http.Client {
+	c.once.Do(func() { c.http = c.newClient() })
+	return c.http
+}
+
+func (c *config) newClient() *http.Client {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.TLSHandshakeTimeout = 20 * time.Second
+	t.ResponseHeaderTimeout = 60 * time.Second
+	t.ForceAttemptHTTP2 = false
+	t.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}, InsecureSkipVerify: true, VerifyConnection: c.verify}
+	return &http.Client{Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+func (c *config) verify(state tls.ConnectionState) error {
+	if len(state.PeerCertificates) == 0 {
+		return errors.New("der Server zeigt kein Zertifikat")
+	}
+	leaf := state.PeerCertificates[0]
+	if pinned := hexOnly(c.ServerCertificateThumbprint); pinned != "" {
+		sum := sha256.Sum256(leaf.Raw)
+		if subtle.ConstantTimeCompare([]byte(hex.EncodeToString(sum[:])), []byte(pinned)) != 1 {
+			return errors.New("das Zertifikat des Servers passt nicht zum hinterlegten Fingerabdruck")
+		}
+		return nil
+	}
+	options := x509.VerifyOptions{DNSName: state.ServerName, Intermediates: x509.NewCertPool()}
+	for _, cert := range state.PeerCertificates[1:] {
+		options.Intermediates.AddCert(cert)
+	}
+	_, err := leaf.Verify(options)
+	var unknown x509.UnknownAuthorityError
+	var noRoots x509.SystemRootsError
+	if err == nil || !errors.As(err, &unknown) && !errors.As(err, &noRoots) {
+		return err
+	}
+	// Älteren NAS und Routern fehlen heutige Aussteller. Dann gilt die mitgelieferte Liste von Mozilla.
+	options.Roots = x509.NewCertPool()
+	for root := range bundle.Roots() {
+		cert, parse := x509.ParseCertificate(root.Certificate)
+		if parse != nil {
+			continue
+		}
+		if root.Constraint != nil {
+			options.Roots.AddCertWithConstraint(cert, root.Constraint)
+		} else {
+			options.Roots.AddCert(cert)
+		}
+	}
+	_, err = leaf.Verify(options)
+	return err
+}
+
+func hexOnly(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' || r >= 'a' && r <= 'f' {
+			return r
+		}
+		return -1
+	}, strings.ToLower(s))
+}
+
+// ---- Zugangsdaten ----
+
+type agentState struct {
+	AgentID         string `json:"AgentId"`
+	AgentSecret     string
+	ServerURL       string  `json:"ServerUrl"`
+	UpdatePublicKey *string `json:",omitempty"`
+}
+
+func (c *config) loadState() *agentState {
+	data, err := os.ReadFile(c.path("state.json"))
+	if err != nil {
+		return nil
+	}
+	s := &agentState{}
+	if json.Unmarshal(data, s) != nil || s.AgentID == "" || s.AgentSecret == "" || s.ServerURL == "" {
+		return nil
+	}
+	return s
+}
+
+func (c *config) saveState(s *agentState) error {
+	data, _ := json.MarshalIndent(s, "", "  ")
+	return writeFile(c.path("state.json"), data, 0o600)
+}
+
+func (s *agentState) headers() http.Header {
+	return http.Header{"X-Bastion-Agent-Id": {s.AgentID}, "X-Bastion-Agent-Secret": {s.AgentSecret}}
+}
+
+// writeFile schreibt erst daneben und benennt dann um, damit nach einem Stromausfall keine halbe Datei übrig bleibt.
+func writeFile(path string, data []byte, mode os.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+	if err != nil {
+		return err
+	}
+	_ = f.Chmod(mode)
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if closing := f.Close(); err == nil {
+		err = closing
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		os.Remove(tmp)
+	}
+	return err
+}
+
+// ---- Prozessnummer, für den Wächter eines Updates und gegen zwei Agents zugleich ----
+
+func (c *config) pidFile() string { return c.path("agent.pid") }
+
+func writePid(c *config) { _ = writeFile(c.pidFile(), []byte(strconv.Itoa(os.Getpid())), 0o644) }
+
+func removePid(c *config) {
+	if readPid(c) == os.Getpid() {
+		os.Remove(c.pidFile())
+	}
+}
+
+func readPid(c *config) int {
+	data, err := os.ReadFile(c.pidFile())
+	if err != nil {
+		return 0
+	}
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(data)))
+	return pid
+}
+
+func otherInstance(c *config) int {
+	if pid := readPid(c); pid > 1 && pid != os.Getpid() && isAgentProcess(pid) {
+		return pid
+	}
+	return 0
+}
+
+// ownRid nennt das Paket, aus dem dieser Agent stammt. „go-“ trennt es vom .NET-Agent für dasselbe System.
+func ownRid() string {
+	if rid != "" {
+		return rid
+	}
+	return "go-" + runtime.GOOS + "-" + architecture()
+}
+
+// architecture nennt die Architektur so wie .NET.
+func architecture() string {
+	switch runtime.GOARCH {
+	case "amd64":
+		return "x64"
+	case "386":
+		return "x86"
+	}
+	return runtime.GOARCH
+}

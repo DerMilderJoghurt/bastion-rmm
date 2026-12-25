@@ -290,6 +290,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("agent_interface_json");
 
+                    b.Property<string>("AgentRid")
+                        .HasColumnType("text")
+                        .HasColumnName("agent_rid");
+
                     b.Property<string>("AgentUpdateJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("agent_update_json");
@@ -313,6 +317,10 @@ namespace Bastion.Server.Data.Migrations
                     b.Property<DateTimeOffset?>("BootTimeUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("boot_time_utc");
+
+                    b.Property<bool>("ConfigBackupOff")
+                        .HasColumnType("boolean")
+                        .HasColumnName("config_backup_off");
 
                     b.Property<Guid?>("ContactUserId")
                         .HasColumnType("uuid")
@@ -561,6 +569,10 @@ namespace Bastion.Server.Data.Migrations
                     b.Property<Guid?>("SiteId")
                         .HasColumnType("uuid")
                         .HasColumnName("site_id");
+
+                    b.Property<string>("SmallJson")
+                        .HasColumnType("text")
+                        .HasColumnName("small_json");
 
                     b.Property<string>("SoftwareJson")
                         .HasColumnType("jsonb")
@@ -1869,6 +1881,71 @@ namespace Bastion.Server.Data.Migrations
                         .HasDatabaseName("ix_check_states_device_id");
 
                     b.ToTable("check_states", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.ConfigBackupEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Account")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("account");
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<DateTimeOffset>("AtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at_utc");
+
+                    b.Property<DateTimeOffset?>("ChangedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("changed_utc");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("created_by");
+
+                    b.Property<byte[]>("Secret")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("secret");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("sha256");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("title");
+
+                    b.Property<string>("Version")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_config_backups");
+
+                    b.HasIndex("AgentId", "Sha256")
+                        .IsUnique()
+                        .HasDatabaseName("ix_config_backups_agent_id_sha256");
+
+                    b.ToTable("config_backups", (string)null);
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.CustomFieldCategoryEntity", b =>
@@ -5539,6 +5616,16 @@ namespace Bastion.Server.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_check_states_checks_check_id");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.ConfigBackupEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.AgentEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_config_backups_agents_agent_id");
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.CustomFieldChangeEntity", b =>

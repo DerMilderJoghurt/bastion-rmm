@@ -21,11 +21,11 @@ public sealed class NoticeService(IServiceScopeFactory scopes, ChatService chats
     /// <summary>Ein Agent meldet in seiner Antwort und danach von selbst. Beides nacheinander, sonst gäbe es einen Empfänger doppelt.</summary>
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _gates = new();
 
-    public static bool Supports(AgentEntity agent) => AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.NoticeMinVersion);
+    public static bool Supports(AgentEntity agent) => SmallAgents.Can(agent, AgentActions.Notice) && AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.NoticeMinVersion);
 
     /// <summary>Warum der Benutzer an diesem Gerät nicht antworten kann, null = er kann.</summary>
     public async Task<string?> ReplyProblemAsync(BastionDbContext db, AgentEntity agent, CancellationToken ct)
-        => !Supports(agent) ? $"Antworten braucht am Gerät Agent {AgentFeatures.NoticeMinVersion} oder neuer."
+        => agent.SmallJson is not null ? "Der kleine Agent zeigt Nachrichten nur in offenen Konsolen an, antworten geht dort nicht." : !Supports(agent) ? $"Antworten braucht am Gerät Agent {AgentFeatures.NoticeMinVersion} oder neuer."
             : !(await chats.RuleAsync(db, agent.Id, ct)).AppliesTo(agent) ? "Antworten geht nur, wenn der Chat für dieses Gerät eingeschaltet ist." : null;
 
     /// <param name="accounts">Nur diese Konten, leer = alle Angemeldeten.</param>
@@ -83,7 +83,7 @@ public sealed class NoticeService(IServiceScopeFactory scopes, ChatService chats
             var (company, color, logo) = await chats.LookAsync(db, agent.Site?.Customer, CancellationToken.None);
             var dto = new NoticeDto(notice.Id, notice.Title, notice.Text, notice.Timeout, notice.Reply && rule.AppliesTo(agent), accounts, rule.ShowName ? notice.Author : rule.Provider, company, color, logo, notice.SentUtc);
             // Das Fenster gehört zu Bastion Connect. Fehlt es, holt der Agent es gleich und zeigt die Nachricht so lange noch nicht.
-            if (AgentPackageCatalog.RidOf(agent.OsPlatform, agent.Architecture) is { } rid && tools.Offer(AgentToolCatalog.Connect, rid) is { } offer) await hub.Clients.Group(AgentHub.GroupFor(agentId)).OfferTools([offer]);
+            if (AgentPackageCatalog.RidOf(agent) is { } rid && tools.Offer(AgentToolCatalog.Connect, rid) is { } offer) await hub.Clients.Group(AgentHub.GroupFor(agentId)).OfferTools([offer]);
             result = await actions.RunAsync(agentId, AgentActions.Notice, new Dictionary<string, string> { ["notice"] = JsonSerializer.Serialize(dto, JsonSerializerOptions.Web) }, user, CancellationToken.None);
             if (result is { Ok: true, Output: { } json })
             {
@@ -91,7 +91,7 @@ public sealed class NoticeService(IServiceScopeFactory scopes, ChatService chats
                 return;
             }
         }
-        else if (accounts.Count > 0) result = new(false, $"Einzelne Benutzer auswählen geht erst mit Agent {AgentFeatures.NoticeMinVersion}.");
+        else if (accounts.Count > 0) result = new(false, agent.SmallJson is not null ? "Einzelne Benutzer auswählen geht mit dem kleinen Agent nicht." : $"Einzelne Benutzer auswählen geht erst mit Agent {AgentFeatures.NoticeMinVersion}.");
         else result = await actions.RunAsync(agentId, AgentActions.Message, new Dictionary<string, string> { ["title"] = notice.Title, ["message"] = notice.Text, ["timeout"] = notice.Timeout.ToString() }, user, CancellationToken.None);
         var (state, info, now) = (result.Ok ? NoticeStates.Sent : NoticeStates.Failed, Clip(result.Message, 300), time.GetUtcNow());
         await db.NoticeRecipients.Where(r => r.NoticeId == notice.Id && r.AgentId == agentId && r.AccountKey == "" && r.State == NoticeStates.Waiting)

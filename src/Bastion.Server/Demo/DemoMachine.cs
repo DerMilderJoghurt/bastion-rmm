@@ -1,7 +1,7 @@
 namespace Bastion.Server.Demo;
 
 /// <summary>Ein erfundenes Gerät. Alles Weitere leitet <see cref="DemoInventory"/> daraus ab, immer gleich.</summary>
-/// <param name="Os">w11, w11old (24H2), w10, s2025, s2022, s2019, ubuntu, debian, pve oder mac.</param>
+/// <param name="Os">w11, w11old (24H2), w10, s2025, s2022, s2019, ubuntu, debian, pve, opnsense oder mac.</param>
 /// <param name="Role">Was das Gerät besonders macht: dc, hyperv, files, sql, iis, exchange, terminal, veeam, docker, proxmox, database, pos.</param>
 /// <param name="Behind">0 = alles aktuell, 1 = ein paar Updates offen, 2 = lange nicht gepflegt.</param>
 internal sealed record DemoMachine(int Index, string Name, int Site, string Os, string Maker, string Model, string Cpu, int Cores, int Ram, int Disk, double Used, string[] Role, int Behind, bool Laptop, string[] Tags,
@@ -11,7 +11,9 @@ internal sealed record DemoMachine(int Index, string Name, int Site, string Os, 
     public bool Online => OfflineHours == 0;
     public bool Windows => Os[0] is 'w' or 's';
     public bool Mac => Os == "mac";
-    public string Platform => Windows ? "windows" : Mac ? "macos" : "linux";
+    /// <summary>Die OPNsense mit dem kleinen Agent, siehe <see cref="DemoFirewall"/>.</summary>
+    public bool Firewall => Os == "opnsense";
+    public string Platform => Windows ? "windows" : Mac ? "macos" : Firewall ? "freebsd" : "linux";
     public bool IsServer => Os is not ("w11" or "w11old" or "w10" or "mac");
     public bool Virtual => Maker is "Microsoft Corporation" or "QEMU";
     /// <summary>LXC-Container auf DO-PVE-01.</summary>
@@ -23,7 +25,7 @@ internal sealed record DemoMachine(int Index, string Name, int Site, string Os, 
     public bool Joined => DemoData.DomainOf(Site) is "metallbau.example" or "kanzlei.example" or "logistik.example" && Windows;
     /// <summary>Kurzname der Domäne, ohne Domäne der Gerätename.</summary>
     public string Authority => Joined ? DemoData.DomainOf(Site).Split('.')[0].ToUpperInvariant() : Name;
-    public string Ip => $"10.{20 + Site}.10.{(IsServer ? 10 : 100) + Index % 60}";
+    public string Ip => Firewall ? Gateway : $"10.{20 + Site}.10.{(IsServer ? 10 : 100) + Index % 60}";
     public string Gateway => $"10.{20 + Site}.10.1";
     public string MacAddress => $"02:00:5E:{Site:X2}:00:{Index + 16:X2}";
 
@@ -99,6 +101,7 @@ internal sealed record DemoMachine(int Index, string Name, int Site, string Os, 
         Server("DO-ARCHIV-01", 5, "s2019", "files", 16, 4000, .66, vm: true, offline: 30);
         Server("BS-SRV-01", 1, "s2022", "files", 32, 2000, .48, offline: 2);
         Server("KS-SRV-01", 6, "s2022", "files", 32, 2000, .59, offline: 3);
+        list.Add(new(list.Count, "DO-FW-01", 5, "opnsense", "Beispiel Systems", "Firewall Appliance N100", "Intel(R) N100", 4, 8, 128, .14, [], 1, false, ["Kritisch"], "Glasfaser an Anschluss 1, Mobilfunk als Ersatz an Anschluss 3."));
         return _all = list;
     }
 

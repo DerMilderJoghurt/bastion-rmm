@@ -92,7 +92,7 @@ public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService ac
     {
         var (now, ids, by) = (time.GetUtcNow(), agents.ToArray(), user.Length > 64 ? user[..64] : user);
         await db.Database.ExecuteSqlAsync($"""
-            insert into vuln_scans (agent_id, requested_utc, requested_by) select id, {now}, {by} from agents where id = any({ids})
+            insert into vuln_scans (agent_id, requested_utc, requested_by) select id, {now}, {by} from agents where id = any({ids}) and small_json is null
             on conflict (agent_id) do update set requested_utc = excluded.requested_utc, requested_by = excluded.requested_by, error = null, cancelled_utc = null
             """, ct);
     }
@@ -151,7 +151,7 @@ public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService ac
         {
             _all = false;
             await using var scope = scopes.CreateAsyncScope();
-            foreach (var id in await scope.ServiceProvider.GetRequiredService<BastionDbContext>().Agents.Where(a => a.RemovalRequestedUtc == null).Select(a => a.Id).ToListAsync(ct)) _check[id] = 0;
+            foreach (var id in await scope.ServiceProvider.GetRequiredService<BastionDbContext>().Agents.Where(a => a.RemovalRequestedUtc == null && a.SmallJson == null).Select(a => a.Id).ToListAsync(ct)) _check[id] = 0;
         }
         foreach (var id in _check.Keys)
         {
@@ -247,7 +247,7 @@ public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService ac
     private async Task<List<Guid>> DueAsync(BastionDbContext db, DateTimeOffset now, CancellationToken ct)
     {
         if (!plans.Any && plans.Global.Hours == 0) return [];
-        var agents = db.Agents.Where(a => a.RemovalRequestedUtc == null && !db.VulnScans.Any(s => s.AgentId == a.Id && s.RequestedUtc != null));
+        var agents = db.Agents.Where(a => a.RemovalRequestedUtc == null && a.SmallJson == null && !db.VulnScans.Any(s => s.AgentId == a.Id && s.RequestedUtc != null));
         var rows = (await agents.Select(a => new { a.Id, a.AgentVersion, Scan = db.VulnScans.Where(s => s.AgentId == a.Id).Select(s => new { s.ScannedUtc, s.CancelledUtc }).FirstOrDefault() }).ToListAsync(ct))
             .Where(a => tracker.IsConnected(a.Id) && !_progress.ContainsKey(a.Id) && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.VulnScanMinVersion)).ToList();
         if (rows.Count == 0) return [];

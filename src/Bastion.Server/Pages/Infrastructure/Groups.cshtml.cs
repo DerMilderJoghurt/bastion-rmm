@@ -23,7 +23,7 @@ public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, Grou
 
     private IQueryable<AgentEntity> Devices(EffectiveAccess access) => Readable(access).Where(a => a.OsPlatform == "windows");
     /// <summary>Lesen lassen sich die Gruppen auch unter Linux und Mac (ab 0.70.2), Regeln gibt es nur für Windows.</summary>
-    private IQueryable<AgentEntity> Readable(EffectiveAccess access) => UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Right).Where(a => (a.OsPlatform == "windows" || a.OsPlatform == "linux" || a.OsPlatform == "macos") && a.RemovalRequestedUtc == null);
+    private IQueryable<AgentEntity> Readable(EffectiveAccess access) => UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Right).Where(a => (a.OsPlatform == "windows" || a.OsPlatform == "linux" || a.OsPlatform == "macos") && a.SmallJson == null && a.RemovalRequestedUtc == null);
 
     private sealed record DeviceState(Guid Id, string Name, string? Platform, string? Site, string? Customer, bool Online, ScopedRule<GroupRule> Rule, string? Old, LocalGroupStateEntity? State, IReadOnlyList<LocalGroupDto> Groups, IReadOnlyList<GroupStep> Steps)
     {

@@ -27,7 +27,9 @@ public sealed class AgentActionService(
         var connection = tracker.ConnectionIdOf(agentId);
         if (connection is null)
             return new AgentActionResult(false, Offline);
-        if (AgentFeatures.MinVersionFor(kind, args) is { } min && await VersionAsync(agentId, ct) is { } installed && !AgentFeatures.Supports(installed, min))
+        var (installed, small) = await AgentAsync(agentId, ct);
+        if (!SmallAgents.Can(small, kind)) return new AgentActionResult(false, SmallAgents.Refusal);
+        if (AgentFeatures.MinVersionFor(kind, args) is { } min && installed is not null && !AgentFeatures.Supports(installed, min))
             return new AgentActionResult(false, $"Dafür braucht das Gerät mindestens Agent {min}, installiert ist {installed}. "
                                                 + (options.Value.AgentAutoUpdate ? "Das Update kommt von selbst." : "Bitte den Agent aktualisieren."));
         try
@@ -64,9 +66,10 @@ public sealed class AgentActionService(
             .ExecuteUpdateAsync(s => s.SetProperty(a => a.ShutdownKind, state).SetProperty(a => a.ShutdownUtc, DateTimeOffset.UtcNow));
     }
 
-    private async Task<string?> VersionAsync(Guid agentId, CancellationToken ct)
+    private async Task<(string? Version, string? Small)> AgentAsync(Guid agentId, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<BastionDbContext>().Agents.Where(a => a.Id == agentId).Select(a => a.AgentVersion).FirstOrDefaultAsync(ct);
+        var agent = await scope.ServiceProvider.GetRequiredService<BastionDbContext>().Agents.Where(a => a.Id == agentId).Select(a => new { a.AgentVersion, a.SmallJson }).FirstOrDefaultAsync(ct);
+        return (agent?.AgentVersion, agent?.SmallJson);
     }
 }

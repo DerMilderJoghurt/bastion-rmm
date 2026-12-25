@@ -50,7 +50,7 @@ public sealed class LocalGroupService(IServiceScopeFactory scopes, GroupRules ru
         await using (var scope = scopes.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
-            var devices = await db.Agents.AsNoTracking().Where(a => a.RemovalRequestedUtc == null).Select(a => new { a.Id, a.AgentVersion, a.OsPlatform }).ToListAsync(ct);
+            var devices = await db.Agents.AsNoTracking().Where(a => a.RemovalRequestedUtc == null && a.SmallJson == null).Select(a => new { a.Id, a.AgentVersion, a.OsPlatform }).ToListAsync(ct);
             var online = devices.Where(d => tracker.IsConnected(d.Id) && CanRead(d.OsPlatform, d.AgentVersion)).Select(d => d.Id).ToList();
             if (online.Count == 0) return;
             var byId = devices.ToDictionary(d => d.Id);

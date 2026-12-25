@@ -51,6 +51,17 @@ Auch diese Daten lädt der Server im Betrieb selbst, sie liegen weder im Reposit
 | [GeoNames](https://www.geonames.org/) (Postleitzahlen) | CC BY 4.0 |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright), nur wenn die Straßenkarte eingeschaltet ist, der Browser lädt sie dann direkt | ODbL |
 
+## Kleiner Agent (Go)
+
+| Modul | Lizenz |
+|---|---|
+| github.com/coder/websocket | ISC |
+| github.com/creack/pty | MIT |
+| github.com/andybalholm/brotli | MIT |
+| github.com/gosnmp/gosnmp | BSD-2-Clause |
+| golang.org/x/sys | BSD-3-Clause |
+| golang.org/x/crypto/x509roots/fallback (Liste der Zertifizierungsstellen von Mozilla) | BSD-3-Clause, Liste MPL-2.0 |
+
 ## Bastion Connect (Go)
 
 | Modul | Lizenz |

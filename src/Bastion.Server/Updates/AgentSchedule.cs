@@ -145,8 +145,8 @@ public sealed class AgentScheduleService(IServiceScopeFactory scopes, AgentSched
         if (rules) await schedule.ReloadAsync(db, rollout.Settings, ct);
         else await schedule.ReloadFailedAsync(db, ct);
 
-        var agents = await db.Agents.AsNoTracking().Select(a => new { a.Id, a.AgentVersion, a.OsPlatform, a.Architecture }).ToListAsync(ct);
-        var waiting = agents.Where(a => releases.PlannedFor(a.Id, a.AgentVersion, AgentPackageCatalog.RidOf(a.OsPlatform, a.Architecture)) is not null).Select(a => a.Id).ToHashSet();
+        var agents = await db.Agents.AsNoTracking().Select(a => new { a.Id, a.AgentVersion, a.OsPlatform, a.Architecture, a.AgentRid }).ToListAsync(ct);
+        var waiting = agents.Where(a => releases.PlannedFor(a.Id, a.AgentVersion, AgentPackageCatalog.RidOf(a.OsPlatform, a.Architecture, a.AgentRid)) is not null).Select(a => a.Id).ToHashSet();
         var due = _waiting.Except(waiting).ToList();
         _waiting = waiting;
         if (due.Count > 0) offers.PushInBackground(await db.Agents.AsNoTracking().Where(a => due.Contains(a.Id)).WithoutInventory().ToListAsync(ct), logger);

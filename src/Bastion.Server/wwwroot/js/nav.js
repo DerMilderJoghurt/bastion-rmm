@@ -162,6 +162,8 @@
     const token = q('input[name="__RequestVerificationToken"]')?.value ?? '';
     const customerSel = q('[data-install-customer]'), siteSel = q('[data-install-site]'), daysInput = q('[data-install-days]');
     const downloadBtn = q('[data-install-download]'), showBtn = q('[data-install-show]'), errorBox = q('[data-install-error]');
+    // Auf Firewalls und NAS gibt es meist kein sudo.
+    const AsRoot = 'Als root auf dem Gerät ausführen, zum Beispiel über SSH. Auf der OPNsense geht es in der Shell (Punkt 8 im Menü), auf einer Synology vorher mit „sudo -i“ anmelden.';
     let options = null, result = null, resultKey = '';
     const combos = [customerSel, siteSel].map(s => window.bastionCombo(s, { placeholder: true }));
     const os = () => q('input[name="os"]:checked').value;
@@ -182,7 +184,7 @@
         const u = options?.uninstall?.[os()];
         if (!u) return;
         q('[data-remove-command]').textContent = quiet.checked ? u.quiet : u.command;
-        q('[data-remove-hint]').textContent = os() === 'windows' ? 'In einer PowerShell auf dem Gerät ausführen, die als Administrator läuft.' : 'Im Terminal auf dem Gerät ausführen, sudo fragt nach dem Kennwort.';
+        q('[data-remove-hint]').textContent = os() === 'windows' ? 'In einer PowerShell auf dem Gerät ausführen, die als Administrator läuft.' : os() === 'small' ? AsRoot : 'Im Terminal auf dem Gerät ausführen, sudo fragt nach dem Kennwort.';
         const file = q('[data-remove-file]');
         file.href = u.url.replace(/^https?:\/\/[^/]+/, '') + '?download=true'; file.setAttribute('download', u.fileName);
     }
@@ -200,7 +202,9 @@
         const box = q('[data-install-arch]');
         box.className = 'install-note' + (pk.length ? '' : ' warn');
         box.textContent = pk.length
-            ? `Das Skript wählt die passende Variante selbst: ${pk.map(p => p.arch).join(', ')}.`
+            ? os() === 'small'
+            ? 'Für OPNsense, pfSense, FreeBSD, OpenWrt, NAS von Synology, QNAP, Unraid und TrueNAS, Alpine und Linux ohne systemd. Der kleine Agent kann weniger als der große, zeigt dafür auch den Zustand der OPNsense und gibt das VPN ins Netz dahinter. Auf Linux mit systemd nimm „Linux“.'
+            : `Das Skript wählt die passende Variante selbst: ${pk.map(p => p.arch).join(', ')}.`
             : 'Für dieses Betriebssystem liegt noch kein Agent-Paket auf dem Server.';
     }
     function updateButtons() {
@@ -284,6 +288,7 @@
         set('[data-install-expires]', r.expires ? `· gültig bis ${new Date(r.expires).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' })}` : '· unbegrenzt gültig');
         set('[data-install-hint]', quiet
             ? (os() === 'windows' ? 'Als Startskript des Computers oder als geplante Aufgabe mit dem Konto SYSTEM ausführen. ' : 'Als root ausführen. ') + 'Darf bei jedem Start laufen, ein fertiges Gerät bleibt unverändert. Dafür ein unbegrenzt gültiges Token wählen. Der Rückgabewert nennt das Ergebnis (0 = der Agent läuft).'
+            : os() === 'small' ? AsRoot
             : os() === 'windows'
             ? 'In einer PowerShell auf dem Gerät ausführen. Fehlen Administratorrechte, fragt das Skript per Benutzerkontensteuerung nach.'
             : 'Im Terminal auf dem Gerät ausführen, sudo fragt nach dem Kennwort.');

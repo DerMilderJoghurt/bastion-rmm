@@ -25,7 +25,7 @@ public sealed class FieldScripts(IHubContext<AgentHub, IAgentHubClient> hub, Age
     /// <summary>Schickt dem Gerät die Skripte der Felder, die für es gelten. Von Hand gesetzte Werte brauchen keins.</summary>
     public async Task RunAsync(BastionDbContext db, Guid agentId, CancellationToken ct)
     {
-        if (await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct) is not { } agent || !AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.FieldScriptsMinVersion)) return;
+        if (await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct) is not { SmallJson: null } agent || !AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.FieldScriptsMinVersion)) return;
         var kind = CustomFieldRules.KindOf(agent);
         var fields = (await db.CustomFields.AsNoTracking().Where(f => f.Targets.Contains(kind) && (f.ScriptWindows != "" || f.ScriptUnix != "")
                 && !db.CustomFieldValues.Any(v => v.FieldId == f.Id && v.TargetId == agentId && !v.Scripted)).ToListAsync(ct))

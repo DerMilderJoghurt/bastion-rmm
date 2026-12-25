@@ -47,10 +47,10 @@ public sealed class AgentToolsModel(BastionDbContext db, ToolReleases releases, 
     {
         var states = (await db.DeviceTools.AsNoTracking().ToListAsync(ct)).ToDictionary(t => (t.AgentId, t.Tool));
         var devices = await db.Agents.AsNoTracking().Where(a => a.OsPlatform == "windows" && a.RemovalRequestedUtc == null).OrderBy(a => a.Hostname)
-            .Select(a => new { a.Id, a.Hostname, Customer = a.Site == null ? null : a.Site.Customer!.Name, a.OsPlatform, a.Architecture, a.AgentVersion }).ToListAsync(ct);
+            .Select(a => new { a.Id, a.Hostname, Customer = a.Site == null ? null : a.Site.Customer!.Name, a.OsPlatform, a.Architecture, a.AgentRid, a.AgentVersion }).ToListAsync(ct);
         Devices = [.. devices.SelectMany(d => ToolReleases.Tools.Select(tool =>
         {
-            var platform = AgentPackageCatalog.FindPlatform(AgentPackageCatalog.RidOf(d.OsPlatform, d.Architecture));
+            var platform = AgentPackageCatalog.FindPlatform(AgentPackageCatalog.RidOf(d.OsPlatform, d.Architecture, d.AgentRid));
             var wanted = releases.For(d.Id, platform?.Rid, tool);
             var planned = releases.PlannedFor(d.Id, platform?.Rid, tool);
             var (state, online) = (states.GetValueOrDefault((d.Id, tool)), tracker.IsConnected(d.Id));
@@ -138,7 +138,7 @@ public sealed class AgentToolsModel(BastionDbContext db, ToolReleases releases, 
     /// <summary>„Jetzt“: ein wartendes Gerät oder alle, die auf diese Version warten. „Nur von Hand“ bleibt bei „alle“ außen vor. Ohne Version versucht ein Gerät es nach einem Fehler noch einmal.</summary>
     public async Task<IActionResult> OnPostNowAsync(Guid? id, Guid? agent, CancellationToken ct)
     {
-        var devices = await db.Agents.AsNoTracking().Where(a => a.OsPlatform == "windows" && (agent == null || a.Id == agent)).OrderBy(a => a.Hostname).Select(a => new { a.Id, a.Hostname, a.OsPlatform, a.Architecture }).ToListAsync(ct);
+        var devices = await db.Agents.AsNoTracking().Where(a => a.OsPlatform == "windows" && (agent == null || a.Id == agent)).OrderBy(a => a.Hostname).Select(a => new { a.Id, a.Hostname, a.OsPlatform, a.Architecture, a.AgentRid }).ToListAsync(ct);
         if (id is null)
         {
             if (agent is null || devices.Count == 0) return Back("Dieses Gerät gibt es nicht mehr.", bad: true);
@@ -147,7 +147,7 @@ public sealed class AgentToolsModel(BastionDbContext db, ToolReleases releases, 
             return Back($"„{devices[0].Hostname}“ versucht es noch einmal.");
         }
         if (await FindAsync(id.Value, ct) is not { ReleasedUtc: not null } release) return Back("Diese Version ist nicht mehr freigegeben.", bad: true);
-        var due = devices.Where(d => releases.PlannedFor(d.Id, AgentPackageCatalog.RidOf(d.OsPlatform, d.Architecture), release.Tool) is { } plan && plan.Release.Id == release.Id && (agent is not null || plan.Wait.Reason != AgentWaitReason.Manual)).ToList();
+        var due = devices.Where(d => releases.PlannedFor(d.Id, AgentPackageCatalog.RidOf(d.OsPlatform, d.Architecture, d.AgentRid), release.Tool) is { } plan && plan.Release.Id == release.Id && (agent is not null || plan.Wait.Reason != AgentWaitReason.Manual)).ToList();
         var label = ToolUpdates.LabelOf(release);
         if (due.Count == 0) return Back($"Auf {label} wartet kein passendes Gerät mehr.");
         // Dieselbe Liste wie bei Testgeräten: Wer darauf steht, bekommt die Version unabhängig von der Reihenfolge.

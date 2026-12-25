@@ -54,7 +54,7 @@ public sealed record DeviceOverview(
 
     internal static string? TypeLabel(string? platform, string? type)
     {
-        var os = platform switch { "windows" => "Windows", "linux" => "Linux", "macos" or "osx" => "macOS", _ => null };
+        var os = platform switch { "windows" => "Windows", "linux" => "Linux", "freebsd" => "FreeBSD", "macos" or "osx" => "macOS", _ => null };
         var parts = new[] { os, Text(type) }.Where(p => p is not null).ToList();
         return parts.Count == 0 ? null : string.Join(" · ", parts);
     }

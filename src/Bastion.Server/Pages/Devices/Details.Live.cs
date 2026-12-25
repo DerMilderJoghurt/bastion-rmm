@@ -64,7 +64,7 @@ public sealed partial class DetailsModel
     public bool CanAdminAccount { get; private set; }
     /// <summary>Kann der Reiter „Benutzer“ die Konten des Geräts auflisten?</summary>
     public bool ShowUserList => CanLocalUsers && UsersSupported;
-    private bool UsersSupported => Device.OsPlatform is "windows" or "linux";
+    private bool UsersSupported => Device.OsPlatform is "windows" or "linux" or "freebsd";
 
     /// <summary>Reiter, die es auf der Geräteseite gibt: Schlüssel, Titel, Recht.</summary>
     public IEnumerable<(string Key, string Title)> VisibleTabs()
@@ -82,7 +82,7 @@ public sealed partial class DetailsModel
         if (CanSessions && IsTerminalServer) yield return ("sessions", "Terminalserver");
         if (CanProxmox && HasProxmox) yield return ("proxmox", "Proxmox");
         if (CanDocker && HasDocker) yield return ("docker", "Docker");
-        if (CanUpdates && Device.OsPlatform is "windows" or "linux" or "macos") yield return ("updates", "Updates");
+        if (CanUpdates && Device.OsPlatform is "windows" or "linux" or "macos" or "freebsd") yield return ("updates", "Updates");
         if (CanVulnerabilities) yield return ("vulnerabilities", "Schwachstellen");
         if (CanLocalUsers && UsersSupported || CanAdminAccount || CanLocalGroups) yield return ("users", CanLocalGroups ? "Benutzer / Gruppen" : "Benutzer");
         if (CanAssignments) yield return ("assignments", $"Zuweisungen ({AssignmentCount})");
@@ -598,6 +598,9 @@ public sealed partial class DetailsModel
                 : new Dictionary<string, string> { ["op"] = op, ["ids"] = string.Join(',', extras), ["quit"] = quit ?? "" },
                 "updates.extra", (extras.Length == 1 ? $"{Short(name)} ({Short(extras[0])})" : $"{extras.Length} Programme: {Short(name)}") + QuitText(quit), ct), null);
         }
+        // Der kleine Agent installiert keine Updates, sucht aber mit demselben Auftrag, der sie auflistet.
+        if (op == "scan" && SmallAgents.Of(agent) is not null)
+            return Json(await deviceActions.RunAsync(agent, Permissions.UpdatesView, AgentActions.Updates, new Dictionary<string, string> { ["scan"] = "1" }, "updates.scan", "", ct), null);
         // Agent 0.67.0 lehnt Office ab, wenn sonst nichts offen ist, und sagt dann nur „keine Updates verfügbar“.
         if (op == "install" && ids == Updates.OfficeVersions.UpdateId && !AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.UpdateFailuresMinVersion))
             return new JsonResult(new { ok = false, message = $"Dafür braucht das Gerät mindestens Agent {AgentFeatures.UpdateFailuresMinVersion}, installiert ist {agent.AgentVersion}." });

@@ -51,12 +51,12 @@ public sealed class ChatService(ChatRules rules, LogRetention retention, AgentCo
     /// <summary>Gibt eine geänderte Regel gleich an die verbundenen Agents weiter.</summary>
     public async Task PushAsync(BastionDbContext db, IQueryable<AgentEntity> agents, CancellationToken ct)
     {
-        foreach (var device in (await agents.Select(a => new { a.Id, a.OsPlatform, a.Architecture }).ToListAsync(ct)).Where(d => tracker.IsConnected(d.Id)))
+        foreach (var device in (await agents.Select(a => new { a.Id, a.OsPlatform, a.Architecture, a.AgentRid }).ToListAsync(ct)).Where(d => tracker.IsConnected(d.Id)))
         {
             if (await ConfigAsync(db, device.Id, ct) is not { } config) continue;
             var client = hub.Clients.Group(AgentHub.GroupFor(device.Id));
             await client.ConfigureChat(config);
-            if (config.Enabled && AgentPackageCatalog.RidOf(device.OsPlatform, device.Architecture) is { } rid && tools.Offer(AgentToolCatalog.Connect, rid) is { } offer) await client.OfferTools([offer]);
+            if (config.Enabled && AgentPackageCatalog.RidOf(device.OsPlatform, device.Architecture, device.AgentRid) is { } rid && tools.Offer(AgentToolCatalog.Connect, rid) is { } offer) await client.OfferTools([offer]);
         }
     }
 

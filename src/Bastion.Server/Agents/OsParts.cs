@@ -18,7 +18,7 @@ public sealed record OsParts(string? Name, string? Feature, string? Build)
                 // Der Agent hängt das Funktionsupdate an den Namen an.
                 if (display is not null && text?.EndsWith(" " + display, StringComparison.OrdinalIgnoreCase) == true) text = text[..^(display.Length + 1)];
                 return new(Text(text), display, build ?? (Text(a.OsVersion) is { } v && v.StartsWith("10.0.", StringComparison.Ordinal) ? v[5..] : Text(a.OsVersion)));
-            case "linux":
+            case "linux" or "freebsd":
                 var (name, version) = Split(text);
                 version ??= build;
                 if (version is not null && display is not null && !version.Contains(display, StringComparison.OrdinalIgnoreCase)) version += $" ({display})";

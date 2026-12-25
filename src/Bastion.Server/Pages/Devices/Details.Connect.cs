@@ -4,6 +4,7 @@ using Bastion.Server.Agents;
 using Bastion.Server.Recent;
 using Bastion.Server.Remote;
 using Bastion.Server.Users;
+using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -39,7 +40,8 @@ public sealed partial class DetailsModel
         if (error is null && (mode == ConnectModes.Network || host is not null) && ExtraNets.Supported(agent) && await ExtraNets.FindAsync(db, ExtraNets.Device, id, ct) is { } place)
         {
             var known = await ExtraNets.ForAsync(db, place, ct);
-            if (host is null) { if ((scope = ExtraNets.Scope(nets, known)) is null) error = "Eins der gewählten Netze gilt hier nicht mehr. Öffne das Fenster noch einmal."; }
+            if (host is null && SmallAgents.PicksNetworks(agent) && (nets is null || nets.Split(',').Contains(RemoteNetProtocol.Own.ToString()))) error = "Dieses Gerät trennt Netze voneinander. Wähle aus, welche das VPN einbinden soll.";
+            else if (host is null) { if ((scope = ExtraNets.Scope(nets, known)) is null) error = "Eins der gewählten Netze gilt hier nicht mehr. Öffne das Fenster noch einmal."; }
             else if (ExtraNets.Containing(host, known) is { } net) scope = $"{ConnectModes.Scope(mode!, target, host)}:{net}";
         }
         if (error is not null || userAccess.UserId is not { } uid) return new JsonResult(new { ok = false, message = error ?? "Bitte neu anmelden." });

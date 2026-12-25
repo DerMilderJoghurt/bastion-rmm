@@ -102,8 +102,8 @@ public sealed class ToolUpdates(ToolReleases releases, AgentConnectionTracker tr
         else await Schedule.ReloadFailedAsync(db, ct);
         await ApplyAsync(db, audit, ct);
         if (!Schedule.IsActive && _waiting.Count == 0) return;
-        var agents = await db.Agents.AsNoTracking().Where(a => a.OsPlatform == "windows").Select(a => new { a.Id, a.OsPlatform, a.Architecture }).ToListAsync(ct);
-        var waiting = ToolReleases.Tools.SelectMany(t => agents.Where(a => releases.PlannedFor(a.Id, AgentPackageCatalog.RidOf(a.OsPlatform, a.Architecture), t) is not null).Select(a => (Agent: a.Id, Tool: t))).ToHashSet();
+        var agents = await db.Agents.AsNoTracking().Where(a => a.OsPlatform == "windows").Select(a => new { a.Id, a.OsPlatform, a.Architecture, a.AgentRid }).ToListAsync(ct);
+        var waiting = ToolReleases.Tools.SelectMany(t => agents.Where(a => releases.PlannedFor(a.Id, AgentPackageCatalog.RidOf(a.OsPlatform, a.Architecture, a.AgentRid), t) is not null).Select(a => (Agent: a.Id, Tool: t))).ToHashSet();
         var due = _waiting.Except(waiting).Select(w => w.Agent).ToHashSet();
         _waiting = waiting;
         if (due.Count > 0) PushInBackground(due);
@@ -118,12 +118,12 @@ public sealed class ToolUpdates(ToolReleases releases, AgentConnectionTracker tr
         {
             await using var scope = scopes.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
-            var agents = await db.Agents.AsNoTracking().Where(a => a.OsPlatform == "windows").Select(a => new { a.Id, a.AgentVersion, a.OsPlatform, a.Architecture, a.CreatedUtc }).ToListAsync();
+            var agents = await db.Agents.AsNoTracking().Where(a => a.OsPlatform == "windows").Select(a => new { a.Id, a.AgentVersion, a.OsPlatform, a.Architecture, a.AgentRid, a.CreatedUtc }).ToListAsync();
             var states = (await db.DeviceTools.AsNoTracking().ToListAsync()).ToDictionary(t => (t.AgentId, t.Tool));
             foreach (var a in agents)
             {
                 if (only?.Contains(a.Id) == false || !tracker.IsConnected(a.Id)) continue;
-                var offers = releases.Offers(a.Id, a.AgentVersion, AgentPackageCatalog.RidOf(a.OsPlatform, a.Architecture), a.CreatedUtc, now)
+                var offers = releases.Offers(a.Id, a.AgentVersion, AgentPackageCatalog.RidOf(a.OsPlatform, a.Architecture, a.AgentRid), a.CreatedUtc, now)
                     .Where(o => states.GetValueOrDefault((a.Id, o.Name)) is not { } s || s.Own is null && s.Version != o.Version).ToList();
                 if (offers.Count == 0) continue;
                 await hub.Clients.Group(AgentHub.GroupFor(a.Id)).OfferTools(offers);

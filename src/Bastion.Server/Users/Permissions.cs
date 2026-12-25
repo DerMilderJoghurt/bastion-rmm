@@ -28,6 +28,7 @@ public static class Permissions
     public const string DevicesSpeedTest = "devices.speedtest";
     public const string BitLockerView = "bitlocker.view";
     public const string BitLockerManage = "bitlocker.manage";
+    public const string ConfigBackup = "configbackup";
     public const string RustDeskConnect = "rustdesk.connect";
     public const string RustDeskManage = "rustdesk.manage";
     public const string RustDeskPasswords = "rustdesk.passwords";
@@ -131,6 +132,7 @@ public static class Permissions
         new(AgentsLog, "Geräte", "Agent-Log abrufen", "Die letzten Log-Zeilen des Agents ansehen und herunterladen.", true, [DevicesView]),
         new(DevicesSpeedTest, "Geräte", "Speedtest", "Geschwindigkeit der Internetverbindung vom Gerät aus messen und frühere Ergebnisse ansehen. Lastet die Leitung kurz aus und verbraucht Daten. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(BitLockerView, "Geräte", "BitLocker-Schlüssel ansehen", "Wiederherstellungsschlüssel der Laufwerke anzeigen und kopieren. Damit lässt sich ein verschlüsseltes Laufwerk öffnen, deshalb hat es nach dem Update nur der Vollzugriff.", true, [DevicesView]),
+        new(ConfigBackup, "Geräte", "Firewall-Einstellungen sichern", "Einstellungen von OPNsense und pfSense sichern, herunterladen und Sicherungen löschen. Sie enthalten Kennwörter und private Schlüssel, deshalb hat es nach dem Update nur der Vollzugriff.", true, [DevicesView]),
         new(BitLockerManage, "Geräte", "BitLocker steuern", "Laufwerke verschlüsseln und entschlüsseln, den Schutz anhalten und fortsetzen. Zeigt keine Schlüssel. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(RemoteView, "Fernzugriff", "Bildschirm ansehen", "Fernwartung starten, nur zusehen.", true, [DevicesView]),
         new(RemoteControl, "Fernzugriff", "Gerät steuern", "Fernwartung mit Maus, Tastatur und Strg+Alt+Entf.", true, [RemoteView, DevicesView]),

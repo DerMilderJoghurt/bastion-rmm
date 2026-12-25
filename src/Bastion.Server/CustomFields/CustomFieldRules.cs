@@ -19,7 +19,7 @@ public static partial class CustomFieldRules
         new("server", "Server", "Server", "Windows-Server", true),
         new("client", "Clients", "Client", "Windows-PCs und Notebooks", true),
         new("mac", "Mac", "Mac", "Alle Macs", true),
-        new("linux", "Linux", "Linux-Gerät", "PCs und Server mit Linux", true),
+        new("linux", "Linux", "Linux-Gerät", "PCs und Server mit Linux, dazu Firewalls und NAS mit eigenem Agent", true),
         new("network", "Netzwerkgeräte", "Netzwerkgerät", "Geräte ohne Agent", true),
         new("site", "Standort", "Standort", "Am Standort selbst", false),
         new("customer", "Kunde", "Kunde", "Beim Kunden selbst", false),
@@ -32,7 +32,7 @@ public static partial class CustomFieldRules
 
     public static string KindOf(string? platform, string? deviceType) => platform switch
     {
-        "macos" => "mac", "linux" => "linux", NetworkDevices.NetworkDeviceKinds.Platform => "network",
+        "macos" => "mac", "linux" or "freebsd" => "linux", NetworkDevices.NetworkDeviceKinds.Platform => "network",
         _ => deviceType == "Server" ? "server" : "client",
     };
 

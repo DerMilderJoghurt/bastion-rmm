@@ -21,14 +21,17 @@ public sealed record SystemArea(string Kind, string Key, string Title, string Gr
 
 public static class SystemAreas
 {
-    public const string Programs = "Programme", Device = "Gerät", Security = "Sicherheit", People = "Benutzer", Network = "Netzwerk", Server = "Server";
+    public const string Programs = "Programme", Device = "Gerät", Security = "Sicherheit", People = "Benutzer", Network = "Netzwerk", Firewall = "Firewall", Server = "Server";
     /// <summary>Reihenfolge der Gruppen in den Menüs.</summary>
-    public static readonly IReadOnlyList<string> Groups = [Programs, Device, Security, People, Network, Server];
+    public static readonly IReadOnlyList<string> Groups = [Programs, Device, Security, People, Network, Firewall, Server];
 
     /// <summary>Stand und Support-Ende rechnet der Server aus, damit neue Termine keinen neuen Agent brauchen (ab 0.78.0).</summary>
     public const string RuntimeArea = "sys.runtimes";
     /// <summary>Seit wann ein Programm nicht mehr benutzt wurde, rechnet der Server aus dem Datum.</summary>
     public const string UsageArea = "sys.usage";
+
+    /// <summary>OPNsense und pfSense (ab 0.81.0). Die Bereiche davor heißen „opn.“, weil sie zuerst für die OPNsense entstanden sind.</summary>
+    public const string FirewallHistory = "opn.backup", FirewallPrefix = "opn.";
 
     /// <summary>Farbe der Spalte „badge“ in der Zeile: ok, warn, bad oder info.</summary>
     public const string Tone = "tone";
@@ -174,6 +177,24 @@ public static class SystemAreas
         new("sys.licenses", "licenses", "Lizenzen", Server, "Ablaufende Testversionen von Windows Server und RDS-Lizenzen mit Anzahl.",
             "M4 5h16v11H4zM8 9h8M8 12h5M14 16v5l2-1.5 2 1.5v-5", "Keine ablaufenden Lizenzen und keine RDS-Lizenzen.",
             [new("title", "Lizenz"), new("state", "Stand", "badge"), new("until", "Gültig bis", "day"), new("total", "Anzahl", "num"), new("used", "Vergeben", "num"), new("kind", "Art")], 12),
+        new("opn.system", "opnsystem", "OPNsense & pfSense", Firewall, "Version, Lizenzart, verfügbare Updates und was die Firewall sonst über sich meldet.",
+            "M12 3l8 3v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6zM8 10h8M8 14h5", "Keine Angaben.",
+            [new("title", "Punkt"), new("value", "Wert"), new("state", "Stand", "badge")]),
+        new("opn.interfaces", "opninterfaces", "Schnittstellen", Firewall, "Zugewiesene Schnittstellen mit Adresse, Tempo und Zustand.",
+            "M4 7h16v10H4zM8 17v3M12 17v3M16 17v3M8 11h.01M12 11h.01M16 11h.01", "Keine Schnittstellen zugewiesen.",
+            [new("title", "Schnittstelle"), new("device", "Netzwerkkarte", "mono"), new("state", "Stand", "badge"), new("ipv4", "IPv4", "lines"), new("ipv6", "IPv6", "lines"), new("kind", "Vergabe"), new("speed", "Tempo"), new("mac", "MAC-Adresse", "mono", true), new("mtu", "MTU", "num", true), new("key", "Kennung", "mono", true)]),
+        new("opn.gateways", "opngateways", "Gateways", Firewall, "Wege ins Internet und ob sie gerade antworten.",
+            "M4 12h13M13 7l5 5-5 5M20 4v16", "Keine Gateways eingerichtet.",
+            [new("title", "Gateway"), new("address", "Adresse", "mono"), new("interface", "Schnittstelle"), new("state", "Stand", "badge"), new("delay", "Antwortzeit"), new("jitter", "Schwankung"), new("loss", "Paketverlust"), new("default", "Standard"), new("about", "Beschreibung", "", true)]),
+        new("opn.vpn", "opnvpn", "VPN-Tunnel", Firewall, "WireGuard, OpenVPN und IPsec auf der Firewall: wer verbunden ist und wie viel übertragen wurde.",
+            "M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6zM9 12l2 2 4-4", "Kein VPN eingerichtet.",
+            [new("title", "Name"), new("kind", "Art"), new("tunnel", "Tunnel"), new("state", "Stand", "badge"), new("remote", "Gegenstelle", "mono"), new("last", "Zuletzt verbunden", "date"), new("received", "Empfangen", "bytes"), new("sent", "Gesendet", "bytes")]),
+        new("opn.plugins", "opnplugins", "Plugins", Firewall, "Installierte Erweiterungen der Firewall und ob es neuere gibt.",
+            "M9 3v4M15 3v4M6 7h12v5a6 6 0 0 1-12 0zM12 18v3", "Keine Plugins installiert.",
+            [new("title", "Plugin"), new("version", "Version", "mono"), new("newer", "Neuere Version", "mono"), new("state", "Stand", "badge"), new("about", "Beschreibung"), new("source", "Quelle", "", true), new("ident", "Paket", "mono", true)]),
+        new(FirewallHistory, "opnhistory", "Änderungen an der Konfiguration", Firewall, "Wer wann etwas an der Firewall geändert hat, soweit sie es noch weiß.",
+            "M12 21a9 9 0 1 0-9-9M3 5v7h5M12 7v5l3 2", "Keine Änderungen bekannt.",
+            [new("title", "Änderung"), new("account", "Benutzer"), new("changed", "Zeitpunkt", "date"), new("state", "Stand", "badge"), new("size", "Größe", "bytes"), new("sha256", "Prüfsumme", "mono", true)]),
     ];
 
     private static readonly Dictionary<string, SystemArea> ByKind = All.ToDictionary(a => a.Kind);

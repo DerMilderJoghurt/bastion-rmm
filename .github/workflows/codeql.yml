@@ -41,7 +41,9 @@ jobs:
         if: matrix.language == 'go'
         with:
           go-version-file: src/Bastion.Connect/go.mod
-          cache-dependency-path: src/Bastion.Connect/go.sum
+          cache-dependency-path: |
+            src/Bastion.Connect/go.sum
+            src/Bastion.Agent.Go/go.sum
 
       - uses: github/codeql-action/init@v4
         with:
@@ -58,6 +60,14 @@ jobs:
             CGO_ENABLED=0 GOOS=$os go build -o /dev/null .
           done
           CGO_ENABLED=0 GOOS=darwin go build -o /dev/null ./macos/remote
+
+      - name: Kleinen Agent für Linux und FreeBSD bauen
+        if: matrix.language == 'go'
+        working-directory: src/Bastion.Agent.Go
+        run: |
+          for os in linux freebsd; do
+            CGO_ENABLED=0 GOOS=$os go build -o /dev/null .
+          done
 
       - uses: github/codeql-action/analyze@v4
         with:

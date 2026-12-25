@@ -65,7 +65,7 @@ public sealed partial class IndexModel(
 
     /// <summary>Aktionen, die der Benutzer im Rechtsklickmenü für Geräte dieses Kunden sieht.</summary>
     internal static IReadOnlyList<string> ActsFor(EffectiveAccess access, Guid? customerId, AgentEntity agent, Remote.RemoteSource rule, bool rustDesk = false)
-        => [.. RowActions.Where(x => access.Has(x.Permission, customerId) && (x.Key != "remote" || AgentFeatures.HasRemoteDesktop(agent)) && (x.Key != "bitlocker" || agent.OsPlatform == "windows") && (x.Key != "rustdesk" || rustDesk)).Select(x => x.Key).Distinct(), .. rule.Acts(Remote.RemoteFunctions.GroupOf(agent))];
+        => [.. RowActions.Where(x => access.Has(x.Permission, customerId) && (x.Key != "remote" || AgentFeatures.HasRemoteDesktop(agent)) && (x.Key != "bitlocker" || agent.OsPlatform == "windows") && (x.Key != "rustdesk" || rustDesk) && SmallAgents.Offers(agent, x.Key)).Select(x => x.Key).Distinct(), .. rule.Acts(Remote.RemoteFunctions.GroupOf(agent))];
 
     [TempData] public string? Message { get; set; }
 
@@ -174,7 +174,7 @@ public sealed partial class IndexModel(
                     a.Id, a.Hostname, tags.Tags, s?.CustomerName, s?.CustomerId, s?.SiteName, s?.SiteId,
                     DeviceSessions.Last(a), a.EffectiveDeviceType,
                     online, maintenance, a.RemovalRequestedUtc != null,
-                    a.OsDescription, LanIp(a.NetworkJson), DeviceOverview.PublicIpOf(a) ?? a.LastRemoteIp, a.AgentVersion, PendingVersion(a.Id, a.AgentVersion, a.OsPlatform, a.Architecture) is not null, ProblemCount(a.HealthJson) + (online && AgentUpdateStatus.BlockedFor(a.AgentUpdateJson, a.AgentVersion, now) is not null ? 1 : 0),
+                    a.OsDescription, LanIp(a.NetworkJson), DeviceOverview.PublicIpOf(a) ?? a.LastRemoteIp, a.AgentVersion, releases.PendingFor(a.Id, a.AgentVersion, AgentPackageCatalog.RidOf(a)) is not null, ProblemCount(a.HealthJson) + (online && AgentUpdateStatus.BlockedFor(a.AgentUpdateJson, a.AgentVersion, now) is not null ? 1 : 0),
                     a.LastSeenUtc, updates.Total, a.OsPlatform,
                     ActsFor(access, s?.CustomerId, a, locks[a.Id], usable.Contains(a.Id)),
                     extras.Values(a, s?.CustomerId, online, geo.ProviderOf(DeviceOverview.PublicIpOf(a) ?? a.LastRemoteIp)?.Name),
@@ -197,9 +197,6 @@ public sealed partial class IndexModel(
         }
         catch (System.Text.Json.JsonException) { return null; }
     }
-
-    /// <summary>Neuere Agent-Version, die dieses Gerät bekommen darf, sonst null.</summary>
-    private string? PendingVersion(Guid id, string version, string os, string architecture) => releases.PendingFor(id, version, AgentPackageCatalog.RidOf(os, architecture));
 
     /// <summary>Ausstehende System- plus Anwendungs-Updates aus dem Inventar (ab 0.27.0), null = unbekannt.</summary>
     internal static int? UpdateCount(string? healthJson) => UpdateCounts(healthJson).Total;
@@ -373,7 +370,7 @@ public sealed partial class IndexModel(
             {
                 foreach (var a in allowed)
                 {
-                    var pending = PendingVersion(a.Id, a.AgentVersion, a.OsPlatform, a.Architecture);
+                    var pending = releases.PendingFor(a.Id, a.AgentVersion, AgentPackageCatalog.RidOf(a));
                     if (pending is null) { failed++; continue; }
                     if (!tracker.IsConnected(a.Id))
                     {

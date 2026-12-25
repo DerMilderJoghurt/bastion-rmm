@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Bastion.Server.Agents;
 using Bastion.Server.Assignments;
 using Bastion.Server.Checks;
 using Bastion.Server.Data;
@@ -77,7 +78,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, CheckS
         var current = stored is { Enabled: true } ? before.Select(p => (p.Key, p.Value.Branch)) : [];
         var next = CheckService.Reach(input.Enabled ? places.Select(p => (p.Key, p.Value.Branch)) : [], wanted, overrides);
         var visible = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), await userAccess.GetAsync(ct), Permissions.DevicesView).Where(a => a.RemovalRequestedUtc == null)
-            .Select(a => new { a.Id, a.Hostname, Customer = a.Site == null ? null : a.Site.Customer!.Name, a.AgentVersion }).ToListAsync(ct);
+            .Select(a => new { a.Id, a.Hostname, Customer = a.Site == null ? null : a.Site.Customer!.Name, a.AgentVersion, a.SmallJson }).ToListAsync(ct);
         return Json(new
         {
             ok = true,
@@ -89,7 +90,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, CheckS
             blocks = places.Values.Where(p => p.Branch is not null).CountBy(p => p.Branch!.Value).Select(b => new { id = b.Key, count = b.Value }),
             devices = visible.Where(a => places.ContainsKey(a.Id) || before.ContainsKey(a.Id)).OrderBy(a => places.ContainsKey(a.Id) == before.ContainsKey(a.Id)).ThenBy(a => a.Hostname, StringComparer.CurrentCultureIgnoreCase).Take(PreviewLimit)
                 .Select(a => (a, Now: places.GetValueOrDefault(a.Id) ?? before[a.Id], Change: !places.ContainsKey(a.Id) ? "gone" : before.ContainsKey(a.Id) ? null : "new"))
-                .Select(d => new { id = d.a.Id, name = d.a.Hostname, customer = d.a.Customer, block = d.Now.Branch, by = d.Now.Assignment?.Name, change = d.Change, old = CheckService.Supports(d.a.AgentVersion) ? (bool?)null : true }),
+                .Select(d => new { id = d.a.Id, name = d.a.Hostname, customer = d.a.Customer, block = d.Now.Branch, by = d.Now.Assignment?.Name, change = d.Change, old = CheckService.Supports(d.a.AgentVersion) ? (bool?)null : true, none = SmallAgents.Measures(d.a.SmallJson) ? (bool?)null : true }),
         });
     }
 

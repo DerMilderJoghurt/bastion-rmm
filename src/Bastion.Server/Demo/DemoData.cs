@@ -143,7 +143,7 @@ internal static class DemoData
         Id = m.Id, SiteId = site, Hostname = m.Name, OsPlatform = m.Platform, AgentVersion = DemoInventory.AgentVersion,
         // Mit diesem Geheimnis meldet sich nie jemand an, und die Wege dafür sind in der Demo ohnehin zu.
         SecretHash = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32),
-        CreatedUtc = now.AddDays(-385 + m.Index * 8.5), LastRemoteIp = Places[m.Site].PublicIp, Tags = [.. m.Tags], Notes = m.Notes ?? "",
+        CreatedUtc = now.AddDays(-385 + m.Index * 7), LastRemoteIp = Places[m.Site].PublicIp, Tags = [.. m.Tags], Notes = m.Notes ?? "",
         LastSeenUtc = now,
     };
 

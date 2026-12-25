@@ -8,7 +8,7 @@ namespace Bastion.Server.Agents;
 /// </summary>
 public static class InstallScripts
 {
-    /// <summary>Ein Paket, das das Skript laden darf: Architektur (x64, arm64), Download-Adresse, SHA-256.</summary>
+    /// <summary>Ein Paket, das das Skript laden darf: Architektur (x64, arm64) oder beim kleinen Agent die Kennung, Download-Adresse, SHA-256.</summary>
     public sealed record Package(string Arch, string Url, string Sha256);
 
     /// <summary>Befehl für die Konsole und für Läufe ohne Benutzer, jeweils auch so, dass er einen vorhandenen Agent neu installiert.</summary>
@@ -19,6 +19,14 @@ public static class InstallScripts
 
     public static Commands For(string os, string scriptUrl)
     {
+        if (os == Customers.InstallTokens.Small)
+        {
+            // Eine saubere Ausgabe an sh geht nur, wenn das Laden klappt. Sonst liest sh nichts und tut nichts.
+            const string temp = "f=$(mktemp /tmp/bastion-install.XXXXXX)";
+            string Run(string option) => $"sh -c {InstallCommands.Sh($"{temp} && {InstallCommands.Load(scriptUrl)} > \"$f\" && sh \"$f\"{option}; r=$?; rm -f \"$f\"; exit $r")}";
+            var plain = InstallCommands.Piped(scriptUrl);
+            return new(plain, InstallCommands.Piped(scriptUrl, " -s -- --force"), Run(""), Run(" --force"), $"sh ./{FileName(os)}", $"sh ./{FileName(os)} --force");
+        }
         if (os != "windows")
         {
             var url = InstallCommands.Sh(scriptUrl);
@@ -39,7 +47,7 @@ public static class InstallScripts
     public static string Build(string os, string label, DateTimeOffset expiresUtc, string scriptUrl, string serverUrl, string token, string thumbprint)
     {
         var windows = os == "windows";
-        using var stream = typeof(InstallScripts).Assembly.GetManifestResourceStream(windows ? "install-windows" : "install-unix") ?? throw new InvalidOperationException($"Das Skript für {os} fehlt.");
+        using var stream = typeof(InstallScripts).Assembly.GetManifestResourceStream(os switch { "windows" => "install-windows", Customers.InstallTokens.Small => "install-small", _ => "install-unix" }) ?? throw new InvalidOperationException($"Das Skript für {os} fehlt.");
         using var reader = new StreamReader(stream);
         var script = new StringBuilder(reader.ReadToEnd());
         void Fill(string name, string value)

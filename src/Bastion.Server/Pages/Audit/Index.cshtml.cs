@@ -138,8 +138,8 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : AuditPa
         query = query.Where(DeviceClass, x =>
         {
             bool server = x.Contains("Server"), other = x.Contains("Workstation");
-            return a => Db.Agents.Any(d => d.Id == a.AgentId && ((d.DeviceTypeOverride ?? (d.OsPlatform == "linux" ? "Server" : d.DeviceType)) == "Server" ? server
-                : (d.DeviceTypeOverride ?? (d.OsPlatform == "linux" ? "Server" : d.DeviceType)) != null && other));
+            return a => Db.Agents.Any(d => d.Id == a.AgentId && ((d.DeviceTypeOverride ?? (d.OsPlatform == "linux" || d.OsPlatform == "freebsd" ? "Server" : d.DeviceType)) == "Server" ? server
+                : (d.DeviceTypeOverride ?? (d.OsPlatform == "linux" || d.OsPlatform == "freebsd" ? "Server" : d.DeviceType)) != null && other));
         });
         query = query.Where(UserFilter, x => a => x.Contains(a.UserName));
         query = query.Where(CustomerTag, x => a => Db.Customers.Any(c => c.Id == a.CustomerId && c.Tags.Any(t => x.Contains(t))));

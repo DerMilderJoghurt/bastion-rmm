@@ -143,6 +143,7 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
             AgentActions.Check => await ChecksAsync(Arg("op"), args),
             AgentActions.Restart or AgentActions.Shutdown => Power(kind == AgentActions.Restart, Arg("delay")),
             AgentActions.AgentRestart => Played("Der Agent startet neu"),
+            AgentActions.FirewallConfig => DemoFirewall.Backup(Machine, Now),
             AgentActions.Message => Played("Nachricht angezeigt"),
             AgentActions.Notice => Notice(Arg("notice")),
             AgentActions.TimeZone => await TimeZoneAsync(Arg("timezone")),

@@ -19,7 +19,7 @@ public sealed class ConnectLauncher(AgentActionService actions, AgentToolCatalog
     public static bool CanBeOwnComputer(AgentEntity a) => a.OsPlatform switch
     {
         "windows" => a.Architecture == "x64" && a.EffectiveDeviceType != "Server" && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.ConnectMinVersion),
-        "linux" or "macos" => AgentFeatures.Supports(a.AgentVersion, AgentFeatures.ConnectUnixMinVersion),
+        "linux" or "macos" => a.SmallJson is null && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.ConnectUnixMinVersion),
         _ => false,
     };
 

@@ -29,9 +29,9 @@ updates:
       - dependency-name: "EFCore.NamingConventions"
         update-types: ["version-update:semver-major"]
 
-  # Go: Bastion Connect
+  # Go: Bastion Connect und der kleine Agent
   - package-ecosystem: gomod
-    directory: /src/Bastion.Connect
+    directories: [/src/Bastion.Connect, /src/Bastion.Agent.Go]
     schedule:
       interval: daily
       time: "03:00"

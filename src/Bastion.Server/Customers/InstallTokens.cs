@@ -10,13 +10,15 @@ public sealed class InstallTokens(BastionDbContext db, TimeProvider time)
     /// <summary>Präfix, damit sich die Tokens von den dauerhaften Standort-Tokens (bst_) unterscheiden.</summary>
     public const string Prefix = "bit_";
     public const int MaxDays = 365;
-    public static readonly string[] OsKeys = ["windows", "linux", "macos"];
+    /// <summary>Der kleine Agent in Go für Firewalls, NAS, Router und Linux ohne systemd (ab 0.81.0).</summary>
+    public const string Small = "small";
+    public static readonly string[] OsKeys = ["windows", "linux", "macos", Small];
 
     /// <summary>Token ohne festes System (ab 0.70.1). Seine Skript-Adressen nennen das System: /install/{token}.linux.sh</summary>
     public const string AnyOs = "any";
     public const int MaxNote = 500;
 
-    public static string OsName(string os) => os switch { "windows" => "Windows", "macos" => "macOS", AnyOs => "Alle", _ => "Linux" };
+    public static string OsName(string os) => os switch { "windows" => "Windows", "macos" => "macOS", Small => "OPNsense, NAS und andere", AnyOs => "Alle", _ => "Linux" };
 
     /// <summary>Text für den Activity Feed.</summary>
     public static string Describe(string os, int days, int uses)

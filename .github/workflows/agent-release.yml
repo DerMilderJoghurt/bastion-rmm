@@ -44,6 +44,11 @@ jobs:
         if: steps.v.outputs.publish == 'true'
         with:
           dotnet-version: 10.0.x
+      - uses: actions/setup-go@v7
+        if: steps.v.outputs.publish == 'true'
+        with:
+          go-version-file: src/Bastion.Agent.Go/go.mod
+          cache-dependency-path: src/Bastion.Agent.Go/go.sum
       - name: Paket bauen
         if: steps.v.outputs.publish == 'true'
         run: ./scripts/build-agent-package.sh --notes "$(cat packaging/agent-notes.txt)" out
@@ -101,7 +106,8 @@ jobs:
           cp packaging/windows/uninstall.ps1 out/bastion-uninstall-windows.ps1
           cp packaging/linux/uninstall.sh out/bastion-uninstall-linux.sh
           cp packaging/macos/uninstall.sh out/bastion-uninstall-macos.sh
+          cp src/Bastion.Agent.Go/uninstall.sh out/bastion-uninstall-small.sh
           # Nicht „latest“: Das bleibt das Release des Servers.
           gh release create "agent-v$VERSION" "out/bastion-agent-$VERSION.zip" "out/bastion-agent-$VERSION.json" \
-            out/bastion-uninstall-windows.ps1 out/bastion-uninstall-linux.sh out/bastion-uninstall-macos.sh \
+            out/bastion-uninstall-windows.ps1 out/bastion-uninstall-linux.sh out/bastion-uninstall-macos.sh out/bastion-uninstall-small.sh \
             --target "$GITHUB_SHA" --title "Agent $VERSION" --notes-file notes.md --latest=false

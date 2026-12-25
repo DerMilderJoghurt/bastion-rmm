@@ -47,6 +47,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<RoleEntity> Roles => Set<RoleEntity>();
     public DbSet<BitLockerKeyEntity> BitLockerKeys => Set<BitLockerKeyEntity>();
     public DbSet<BitLockerArchiveEntity> BitLockerArchive => Set<BitLockerArchiveEntity>();
+    public DbSet<ConfigBackupEntity> ConfigBackups => Set<ConfigBackupEntity>();
     public DbSet<RustDeskDeviceEntity> RustDeskDevices => Set<RustDeskDeviceEntity>();
     public DbSet<UpdateEventEntity> UpdateEvents => Set<UpdateEventEntity>();
     public DbSet<DeviceChangeEntity> DeviceChanges => Set<DeviceChangeEntity>();
@@ -477,6 +478,17 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Label).HasMaxLength(64);
             e.Property(x => x.Method).HasMaxLength(32);
             e.Property(x => x.State).HasMaxLength(16);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<ConfigBackupEntity>(e =>
+        {
+            e.ToTable("config_backups");
+            e.HasIndex(x => new { x.AgentId, x.Sha256 }).IsUnique();
+            e.Property(x => x.Title).HasMaxLength(300);
+            e.Property(x => x.Account).HasMaxLength(200);
+            e.Property(x => x.Version).HasMaxLength(255);
+            e.Property(x => x.Sha256).HasMaxLength(64);
+            e.Property(x => x.CreatedBy).HasMaxLength(64);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<BitLockerArchiveEntity>(e =>

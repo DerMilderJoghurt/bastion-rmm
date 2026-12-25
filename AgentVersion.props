@@ -2,11 +2,11 @@
   <PropertyGroup>
     <!--
       Version des Agents, unabhängig vom Server (ab 0.48.0). Nur anheben, wenn sich am Agent etwas ändert
-      (src/Bastion.Agent, packaging oder von ihm genutzter Code in src/Bastion.Shared): Erst dann aktualisieren
+      (src/Bastion.Agent, src/Bastion.Agent.Go, packaging oder von ihm genutzter Code in src/Bastion.Shared): Erst dann aktualisieren
       sich die Agents. Nie senken und nie kleiner als 0.47.0, das ist die letzte gemeinsame Version.
       .github/scripts/agent-version.sh prüft, ob das Anheben vergessen wurde.
     -->
-    <AgentVersion>0.84.0</AgentVersion>
+    <AgentVersion>0.85.0</AgentVersion>
     <!-- Älteste Version des Webdienstes, mit der dieser Agent arbeitet. Prüft der Webdienst beim Hochladen eines Agent-Pakets. -->
     <AgentMinServer>0.59.0</AgentMinServer>
   </PropertyGroup>

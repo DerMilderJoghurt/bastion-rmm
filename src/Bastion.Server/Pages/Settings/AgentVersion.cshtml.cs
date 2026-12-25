@@ -64,11 +64,11 @@ public sealed class AgentVersionModel(
     {
         var now = DateTimeOffset.UtcNow;
         var agents = await db.Agents.AsNoTracking().OrderBy(a => a.Hostname)
-            .Select(a => new { a.Id, a.Hostname, Customer = a.Site == null ? null : a.Site.Customer!.Name, a.OsPlatform, a.Architecture, a.AgentVersion, a.AgentUpdateJson }).ToListAsync(ct);
+            .Select(a => new { a.Id, a.Hostname, Customer = a.Site == null ? null : a.Site.Customer!.Name, a.OsPlatform, a.Architecture, a.AgentRid, a.AgentVersion, a.AgentUpdateJson }).ToListAsync(ct);
         var testing = releases.All.Where(r => !r.Released).SelectMany(r => r.TestAgents).ToHashSet();
         Devices = agents.Select(a =>
         {
-            var rid = AgentPackageCatalog.RidOf(a.OsPlatform, a.Architecture);
+            var rid = AgentPackageCatalog.RidOf(a.OsPlatform, a.Architecture, a.AgentRid);
             var target = releases.PendingFor(a.Id, a.AgentVersion, rid);
             var online = tracker.IsConnected(a.Id);
             var (style, state, hint) = AgentUpdateStatus.Show(target, AgentUpdateStatus.Parse(a.AgentUpdateJson), online, now, AgentUpdateStatus.StuckFor(a.AgentUpdateJson, a.AgentVersion, now) is not null);

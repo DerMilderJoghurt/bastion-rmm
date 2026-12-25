@@ -164,6 +164,8 @@ builder.Services.AddSingleton<AgentLogs>();
 builder.Services.AddSingleton<PublicIpSettings>();
 builder.Services.AddSingleton<BitLockerKeys>();
 builder.Services.AddSingleton<BitLockerControl>();
+builder.Services.AddSingleton<ConfigBackups>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<ConfigBackups>());
 builder.Services.AddSingleton<InterfaceSettings>();
 builder.Services.AddSingleton<Bastion.Server.Chat.ChatRules>();
 builder.Services.AddSingleton<Bastion.Server.Chat.ChatStore>();

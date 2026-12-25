@@ -17,6 +17,8 @@ public sealed partial class DetailsModel
     public bool CanMessage { get; private set; }
     public bool CanConfigure { get; private set; }
     public bool CanComputerName { get; private set; }
+    /// <summary>Zeitzone des Geräts umstellen.</summary>
+    public bool CanSetClock => CanConfigure && SmallAgents.Can(Device, AgentActions.TimeZone);
     public bool CanMaintenance { get; private set; }
     public bool CanUpdateAgent { get; private set; }
     public bool CanLog { get; private set; }

@@ -3,6 +3,30 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.81.0] - 2026-12-25
+
+Agent version: 0.85.0, Bastion Connect: 1.17.1 (unchanged). Bastion extends the database on the first start. Nothing changes in the agent for Windows, Linux and Mac, it only gets the new version number.
+
+**Before you update:**
+- **The new small agent has not been tried on many systems yet.** It was checked on OPNsense 26.7 and FreeBSD 14.5 in virtual machines and in containers with Alpine, OpenWrt, Gentoo and CentOS 6. It has not run on pfSense, Synology, QNAP, Unraid or TrueNAS, nor on ARM and MIPS devices. Start there with a device that is not critical.
+- **New permission “Back up firewall settings”.** After the update only full access has it.
+- **Bastion backs up the settings of every OPNsense and pfSense with an agent by itself**, after every change. They contain passwords and private keys and are stored encrypted in the database. You can turn this off on the device.
+- Building the image takes a few minutes longer the first time and the image grows by about 50 MB.
+
+### Added
+- **Small agent for devices the existing one does not run on**: OPNsense, pfSense and FreeBSD, NAS from Synology, QNAP, Unraid and TrueNAS, routers with OpenWrt, Alpine and other Linux systems without systemd, old releases from kernel 3.2, 32-bit systems and older Raspberry Pi models. It is a single file of about 10 MB. “Install agent” shows the command under “OPNsense, NAS and others”, also for uninstalling.
+  - Included: online and offline status, inventory, task manager, services, software, pending updates, users, shell, file browser, messages to open consoles, restart, agent log and signed agent updates with a fallback to the old version.
+  - Plus everything around connections: VPN to the device and into its network including further networks and names, SSH, RDP, “URL in the agent's network”, network scan, SNMP, TR-064, Wake-on-LAN and speed test.
+  - Bastion does not offer what a system cannot do, or it states the reason. Checks, the search for vulnerabilities, installing programs and installing updates are still missing, as is remote control of the screen.
+- **OPNsense and pfSense**: The “System” tab shows the version and available updates, interfaces, gateways with response time and packet loss, VPN tunnels (WireGuard, OpenVPN and IPsec), plugins and who changed what and when. Bastion only reads here and does not change any rules. The search for updates leaves the firewall unchanged too, it runs in a copy of the package database.
+- **Backup of the firewall settings**: “Configuration changes” lists the last 50 versions for download, created automatically or with “Back up now”.
+- **VPN through firewalls and routers**: On OPNsense, pfSense and OpenWrt you select every network individually when connecting. The network towards the internet is not offered, and without a selection no connection is made.
+- **FreeBSD** is a separate operating system in the infrastructure filter.
+- The demo now contains an OPNsense.
+
+### Fixed
+- **Demo**: Three devices had a registration date in the future, so their availability stayed empty.
+
 ## [0.80.1] - 2026-12-25
 
 Agent version: 0.84.0, Bastion Connect: 1.17.1 (both unchanged).
@@ -738,7 +762,7 @@ Agent version: 0.66.0, Bastion Connect: 1.8.0
 Agent version: 0.65.0, Bastion Connect: 1.7.0
 
 ### Added
-- **Tab, window or overlay**: under "Mein Konto" (my account) you choose separately where remote control, shells, files, event viewer, registry editor, network scan and "URL im Agentennetz" (URL in the agent network) open. Without a choice they keep opening in their own window.
+- **Tab, window or overlay**: under "Mein Konto" (my account) you choose separately where remote control, shells, files, event viewer, registry editor, network scan and "URL im Agentennetz" (URL in the agent's network) open. Without a choice they keep opening in their own window.
 - **Overlay**: a window floating on the page. You can move, resize and maximise it or move it to its own tab, and several can be open at once. It stays open and connected while you click through Bastion. The browser remembers size and position. Bastion asks before the browser tab is closed.
 - **"In eigenem Tab öffnen"** (open in its own tab) is now also in the bar of shell, files, event viewer, registry editor and network scan. The folder, log or key you had open stays selected, for the shell a new one starts.
 - **Delete and duplicate an assignment**: both now also work on the page of the assignment. The copy opens right away and starts inactive. Before deleting, Bastion shows which rules and settings use the assignment. As long as there are any, it cannot be deleted.
@@ -751,7 +775,7 @@ Agent version: 0.65.0, Bastion Connect: 1.7.0
 - Uninstalling on the device leaves one file with the old credentials behind, readable only by administrators and the system. Only a device that has it gets its entry back automatically, an installation token alone is not enough. A device that is still connected is never taken over. "Gerät entfernen" (remove device) in Bastion leaves nothing behind.
 
 ### Fixed
-- **"URL im Agentennetz"** (URL in the agent network) now shows the content area of the FRITZ!Box with its styling. The box loads its styles from an address without a protocol, and with Bastion behind HTTPS this request went to the wrong target.
+- **"URL im Agentennetz"** (URL in the agent's network) now shows the content area of the FRITZ!Box with its styling. The box loads its styles from an address without a protocol, and with Bastion behind HTTPS this request went to the wrong target.
 - An assignment could be deleted although another one used it through "Name der Zuweisung" (name of the assignment). With negated conditions the other one then matched more devices.
 - "Verwendung" (usage) in the list of assignments did not count references from other rules.
 - "Wird verwendet in" (used in) and "Betroffene Geräte" (affected devices) show the new state right after saving.
@@ -776,14 +800,14 @@ Agent version: 0.64.0, Bastion Connect: 1.6.1
 - **"Übernehmen"** (adopt) in the network scan adds a found device with the dialog already filled in. The column "In Bastion" shows what is already there: "Mit Agent" (with agent), "Netzwerkgerät" (network device) or "Nein" (no).
 - **Class "Netzwerkgerät"** (network device) in the device list and in assignments, plus the network device category as a condition. There are 25 categories to choose from, among them router, modem, phone system, video recorder (NVR), virtualization host and smart home. Tags, custom fields and notes work here too. Customer and site pages count these devices.
 - **Remote control in a tab**: "In eigenem Tab öffnen" (open in its own tab) in the bar moves the remote control from its window to a browser tab.
-- **"URL im Agentennetz" (URL in the agent network) in a tab**: "In eigenem Tab öffnen" (open in its own tab) closes the window while the tunnel stays open. Open tunnels are listed the next time you use it on the device and can be ended there. Without use they close after 15 minutes.
+- **"URL im Agentennetz" (URL in the agent's network) in a tab**: "In eigenem Tab öffnen" (open in its own tab) closes the window while the tunnel stays open. Open tunnels are listed the next time you use it on the device and can be ended there. Without use they close after 15 minutes.
 - **Hint about a new Bastion Connect**: if an older version is installed on your PC, the top bar says so, with both versions and the download. Bastion knows the installed version once you have connected from there. PCs with an agent update themselves and show nothing.
 - **"Agent deinstalliert"** (agent uninstalled): if somebody removes the agent at the device itself, via the control panel or with the script, the device shows this with the time instead of "Offline". Servers then raise no warning and no fault.
 
 ### Fixed
 - Removing a device in Bastion aborted the uninstallation at the device if the agent there had never been updated.
 - The description of the switch "Namen beim Kunden nachschlagen (DNS)" (look up names at the customer) in the "VPN" menu stayed when the mouse moved up and covered the entries above. Hints now disappear everywhere as soon as the mouse leaves the element, also after a click or a closed dialog.
-- **"URL im Agentennetz öffnen"** (open URL in the agent network) often showed only a blank page for interfaces with many files, for example a Synology NAS. When the browser requests very many files at once, they now wait instead of failing. No new agent is needed for this.
+- **"URL im Agentennetz öffnen"** (open URL in the agent's network) often showed only a blank page for interfaces with many files, for example a Synology NAS. When the browser requests very many files at once, they now wait instead of failing. No new agent is needed for this.
 - **"URL im Agentennetz öffnen"** stayed at the loading symbol with some devices, for example DrayTek modems, because Bastion also treated plain data like a web page and changed it. The interfaces can now also read new cookies and custom headers of the device and start background scripts (workers).
 - **"URL im Agentennetz öffnen"** shows pages that are loaded later with their styling. Interfaces like that of the FRITZ!Box check which stylesheets are already loaded and saw other addresses than expected.
 
@@ -1617,7 +1641,7 @@ Agent version: 0.47.0 (unchanged)
 - Copy, move, compress and ZIP downloads are written to the audit log.
 
 ### Fixed
-- URL in the agent network: interfaces like Synology DSM, QNAP and Proxmox stayed blank or hung at "Loading…". In the tunnel's sandboxed view, JavaScript cookies and the browser's local storage are blocked, so the scripts aborted. Both are now replaced by a stand-in bound to the tunnel.
+- URL in the agent's network: interfaces like Synology DSM, QNAP and Proxmox stayed blank or hung at "Loading…". In the tunnel's sandboxed view, JavaScript cookies and the browser's local storage are blocked, so the scripts aborted. Both are now replaced by a stand-in bound to the tunnel.
 
 ### Notes
 - WebSockets still don't pass through the tunnel, e.g. for the VM console (noVNC) in Proxmox.
@@ -1635,7 +1659,7 @@ Agent version: 0.47.0 (unchanged)
 - Shell menu: "cmd" is now called "Command Prompt (cmd)" ("Eingabeaufforderung (cmd)").
 
 ### Fixed
-- URL in the agent network: redirects to another host (e.g. google.de → www.google.com or http → https) left the tunnel and the frame showed "refused to connect". Other hosts now continue within the same tunnel, as do absolute links, images, stylesheets and fetch calls to them.
+- URL in the agent's network: redirects to another host (e.g. google.de → www.google.com or http → https) left the tunnel and the frame showed "refused to connect". Other hosts now continue within the same tunnel, as do absolute links, images, stylesheets and fetch calls to them.
 
 ### Notes
 - PowerShell 7 and ffmpeg make the server image about 300 MB larger. The first build downloads both from GitHub, later builds use the cache.

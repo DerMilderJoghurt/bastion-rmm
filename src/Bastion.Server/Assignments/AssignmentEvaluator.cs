@@ -467,14 +467,14 @@ public static class AssignmentLoader
     }
 
     /// <summary>
-    /// Geräteklassen für Zuweisungen: Linux-Geräte sind zusätzlich Server oder Workstation, damit „Linux und Server“ nur Linux-Server
+    /// Geräteklassen für Zuweisungen: Linux-Geräte (dazu zählt FreeBSD, etwa die OPNsense) sind zusätzlich Server oder Workstation, damit „Linux und Server“ nur Linux-Server
     /// trifft (ab 0.59.0). Welches von beiden, bestimmt wie überall der Gerätetyp. Ein Mac ist nur Mac.
     /// </summary>
     internal static IReadOnlyList<string> ClassesOf(string? platform, string? type, string? typeOverride)
     {
         if (platform == "macos") return ["Mac"];
         var kind = new AgentEntity { OsPlatform = platform ?? "", DeviceType = type, DeviceTypeOverride = typeOverride }.EffectiveDeviceType;
-        return (platform, kind) switch { ("linux", { } k) => ["Linux", k], ("linux", null) => ["Linux"], (_, { } k) => [k], _ => [] };
+        return (platform, kind) switch { ("linux" or "freebsd", { } k) => ["Linux", k], ("linux" or "freebsd", null) => ["Linux"], (_, { } k) => [k], _ => [] };
     }
 
     /// <summary>Rollen mit internem Namen und Anzeigenamen, damit beides als Filterwert passt.</summary>

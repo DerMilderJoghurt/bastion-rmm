@@ -64,9 +64,9 @@ public static class InstallScriptEndpoint
 
     private static IEnumerable<InstallScripts.Package> Packages(string system, string serverUrl, Bastion.Server.Updates.AgentReleases releases, AgentDownloadLinks links)
     {
-        var os = system switch { "windows" => AgentOs.Windows, "macos" => AgentOs.MacOs, _ => AgentOs.Linux };
+        var os = system switch { "windows" => AgentOs.Windows, "macos" => AgentOs.MacOs, InstallTokens.Small => AgentOs.Small, _ => AgentOs.Linux };
         foreach (var platform in AgentPackageCatalog.Platforms.Where(p => p.Os == os))
             if (releases.InstallPackage(platform) is { } package)
-                yield return new(platform.Rid.Split('-')[1], $"{serverUrl}{AgentDownloadLinks.DownloadPath(platform.Rid)}?t={links.CreateToken(platform.Rid)}", package.Sha256);
+                yield return new(platform.ListName, $"{serverUrl}{AgentDownloadLinks.DownloadPath(platform.Rid)}?t={links.CreateToken(platform.Rid)}", package.Sha256);
     }
 }

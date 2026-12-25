@@ -231,7 +231,7 @@
                         <form method="post" asp-page="Shell" asp-route-id="@d.Id" data-fn="shell" target="bastion-shell-@d.Id.ToString("N")" data-popup="1100x700">
                             @foreach (var (value, label) in win
                                 ? new[] { ("cmd", "Eingabeaufforderung (cmd)"), ("powershell", "Windows PowerShell"), ("pwsh", "PowerShell 7+ (pwsh)") }
-                                : new[] { ("bash", "bash"), ("sh", "sh") })
+                                : d.SmallJson is not null ? new[] { ("bash", "Shell") } : new[] { ("bash", "bash"), ("sh", "sh") })
                             {
                                 <button type="submit" name="shell" value="@value" class="menu-item" disabled="@(!Model.Online)">
                                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8l4 4-4 4M11 16h8" /></svg>@label
@@ -406,7 +406,7 @@
                         <button type="button" class="menu-item" data-open-dialog="type-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v11H3zM8 20h8M12 16v4" /></svg> Gerätetyp ändern</button>
                         <button type="button" class="menu-item" data-schedule-zone="device" data-target="@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2" /></svg> Zeitzone für Zeitpläne</button>
                         <a class="menu-item" href="/map?pin=device:@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 1 0-14 0C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" /></svg> Ort auf der Karte</a>
-                        <button type="button" class="menu-item" data-open-dialog="tz-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z" /></svg> Uhr des Geräts umstellen</button>
+                        @if (Model.CanSetClock) { <button type="button" class="menu-item" data-open-dialog="tz-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z" /></svg> Uhr des Geräts umstellen</button> }
                     }
                     @if (Model.CanEdit)
                     {
@@ -649,7 +649,7 @@ else if (Model.Tab == "hardware")
                 }
             </dl>
             @if (inside) { <p class="muted fine hw-hint">Ein Container nutzt die Hardware seines Hosts. BIOS, Mainboard, Speicherriegel und Seriennummer findest du dort.</p> }
-            @if (hw is null)
+            @if (hw is null && Model.Device.SmallJson is null)
             {
                 <p class="muted fine hw-hint">Mehr Angaben (BIOS, Mainboard, Arbeitsspeicher, Monitore) meldet der Agent ab Version 0.21.0.</p>
             }
@@ -1428,7 +1428,7 @@ else
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
             </button>
         </div>
-        <p><strong>@Data(d.Hostname)</strong> verschwindet aus Bastion RMM. Das lässt sich nicht rückgängig machen.@(Model.StoredBitLockerKeys > 0 ? " Gespeicherte BitLocker-Schlüssel bleiben im Archiv unter Inventar, BitLocker, bis sie dort jemand löscht." : "")</p>
+        <p><strong>@Data(d.Hostname)</strong> verschwindet aus Bastion RMM. Das lässt sich nicht rückgängig machen.@(Model.StoredBitLockerKeys > 0 ? " Gespeicherte BitLocker-Schlüssel bleiben im Archiv unter Inventar, BitLocker, bis sie dort jemand löscht." : "")@(Model.ConfigBackupCount > 0 ? $" Damit verschwinden auch {(Model.ConfigBackupCount == 1 ? "die gesicherten Firewall-Einstellungen" : $"{Model.ConfigBackupCount} Sicherungen der Firewall-Einstellungen")}. Lade sie vorher herunter, wenn du sie noch brauchst." : "")</p>
         <div class="modal-explain">
             <strong>Mit Deinstallation</strong>
             <ul>

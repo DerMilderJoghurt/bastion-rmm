@@ -33,7 +33,7 @@ public static class AgentFeatures
 
     /// <summary>Kann die Fernwartung den Bildschirm zeigen? Mac und Linux ab 0.65.0, Linux nur mit grafischer Oberfläche.</summary>
     public static bool HasRemoteDesktop(AgentEntity a)
-        => Windows(a) || Supports(a.AgentVersion, RemoteUnixMinVersion) && (Mac(a) || Linux(a) && HasDesktop(a));
+        => Windows(a) || a.SmallJson is null && Supports(a.AgentVersion, RemoteUnixMinVersion) && (Mac(a) || Linux(a) && HasDesktop(a));
 
     /// <summary>Linux mit grafischer Oberfläche, so wie der Agent es ab 0.61.0 meldet.</summary>
     public static bool HasDesktop(AgentEntity a) => HealthStore.Parse(a.HealthJson)?.Desktop == true;
@@ -160,5 +160,5 @@ public static class AgentFeatures
 
     /// <summary>Funktionen, die es bei diesem Gerät gäbe, für die sein Agent aber zu alt ist.</summary>
     public static IReadOnlyList<Feature> MissingFor(AgentEntity agent)
-        => All.Where(f => !Supports(agent.AgentVersion, f.MinVersion) && (f.Applies?.Invoke(agent) ?? true)).ToList();
+        => All.Where(f => !Supports(agent.AgentVersion, f.MinVersion) && (f.Kinds.Length > 0 ? f.Kinds.Any(k => SmallAgents.Can(agent, k)) : agent.SmallJson is null) && (f.Applies?.Invoke(agent) ?? true)).ToList();
 }

@@ -37,7 +37,7 @@ public static class ExtraNetEndpoints
                 place.Name, scope, customer = place.CustomerName, customerId = place.CustomerId, site = place.SiteName, siteId = place.SiteId, max = ExtraNetworks.Max, canEdit = MayEdit(access, place),
                 editCustomer = place.CustomerId is { } c && await ExtraNets.FindAsync(db, ExtraNets.Customer, c, ct) is { } above && MayEdit(access, above),
                 nets = (await ExtraNets.ForAsync(db, place, ct)).Select(n => new { net = n.Cidr, n.Description, n.From, n.Source, n.On, n.OffAt }),
-                online = agent is not null && tracker.IsConnected(id), supported = agent is null || ExtraNets.Supported(agent), needs = AgentFeatures.ExtraNetsMinVersion, version = agent?.AgentVersion,
+                online = agent is not null && tracker.IsConnected(id), supported = agent is null || ExtraNets.Supported(agent), picks = agent is not null && Agents.SmallAgents.PicksNetworks(agent), needs = AgentFeatures.ExtraNetsMinVersion, version = agent?.AgentVersion,
             });
         });
 

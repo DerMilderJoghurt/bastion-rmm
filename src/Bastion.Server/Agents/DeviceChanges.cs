@@ -156,13 +156,13 @@ public static class DeviceChanges
         }
         if (Text(before.Description) is null) return [];
         Value(Os, "Betriebssystem", Name(before), Name(after));
-        if (after.Platform == "linux") Value(Os, "Kernel", before.Version, after.Version);
+        if (after.Platform is "linux" or "freebsd") Value(Os, "Kernel", before.Version, after.Version);
         Value(Os, "Gerätename", before.Hostname, after.Hostname);
         Value(Os, "Domäne", before.Domain, after.Domain);
         if (before.Cores > 0 && after.Cores > 0) Value(Hardware, "Prozessorkerne", before.Cores.ToString(CultureInfo.InvariantCulture), after.Cores.ToString(CultureInfo.InvariantCulture));
         return changes;
 
-        static string? Name(SystemFacts s) => s.Platform == "linux" ? s.Description
+        static string? Name(SystemFacts s) => s.Platform is "linux" or "freebsd" ? s.Description
             : Join(s.Description, s.Display is { Length: > 0 } d && !s.Description.Contains(d, StringComparison.OrdinalIgnoreCase) ? d : null, s.Build is { Length: > 0 } b ? $"(Build {b})" : null);
     }
 

@@ -38,6 +38,14 @@ public static class InstallCommands
         return $"d=$(mktemp -d) && curl -fsSL {Sh(downloadUrl)} | tar -xzf - -C \"$d\" && sudo \"$d/install.sh\" {args}";
     }
 
+    // Jedes dieser Systeme bringt etwas anderes zum Herunterladen mit: OPNsense curl oder fetch, OpenWrt wget, ein NAS meist curl.
+    /// <summary>Befehl für sh, der eine Adresse auf die Standardausgabe schreibt, mit dem Programm, das es dort gibt.</summary>
+    internal static string Load(string url)
+        => $"u={(url.All(c => char.IsAsciiLetterOrDigit(c) || c is ':' or '/' or '.' or '-' or '_') ? url : Sh(url))}; if command -v curl >/dev/null; then curl -fsSL \"$u\"; elif command -v fetch >/dev/null; then fetch -qo - \"$u\"; else wget -qO - \"$u\"; fi";
+
+    /// <summary>Lädt ein Skript und führt es aus. Der Rahmen „sh -c“ ist nötig, weil root auf OPNsense und FreeBSD mit csh arbeitet.</summary>
+    internal static string Piped(string url, string options = "") => $"sh -c {Sh($"{{ {Load(url)}; }} | sh{options}")}";
+
     /// <summary>
     /// PowerShell-String in einfachen Anführungszeichen: nichts wird ersetzt. PowerShell wertet auch
     /// typografische Apostrophe als Anführungszeichen, deshalb werden alle verdoppelt.

@@ -39,7 +39,7 @@ public sealed class InstallModel(
             sites = g.Select(s => new { id = s.SiteId, name = s.SiteName }).ToList(),
         });
         var packages = AgentPackageCatalog.Platforms.Where(p => releases.InstallPackage(p) is not null)
-            .Select(p => new { rid = p.Rid, os = OsKey(p.Os), arch = p.Architecture });
+            .Select(p => new { rid = p.Rid, os = OsKey(p.Os), arch = p.Architecture, system = p.IsSmall ? p.Name : null });
         var serverUrl = PublicServerUrl.Resolve(options, Request).Url;
         var uninstall = UninstallScripts.Systems.ToDictionary(o => o, o =>
         {
@@ -80,5 +80,5 @@ public sealed class InstallModel(
         });
     }
 
-    private static string OsKey(AgentOs os) => os switch { AgentOs.Windows => "windows", AgentOs.MacOs => "macos", _ => "linux" };
+    private static string OsKey(AgentOs os) => os switch { AgentOs.Windows => "windows", AgentOs.MacOs => "macos", AgentOs.Small => InstallTokens.Small, _ => "linux" };
 }
