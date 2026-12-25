@@ -12,7 +12,9 @@ base=$(git log -1 --format=%H -G'<AgentVersion>' -- AgentVersion.props)
 if [[ -n "$base" ]]; then
   old=$(git show "$base:AgentVersion.props" | sed -n 's:.*<AgentVersion>\(.*\)</AgentVersion>.*:\1:p' | head -n1)
   if [[ "$old" == "$version" ]]; then
-    changed=$( (git diff --name-only "$base" -- src/Bastion.Agent src/Bastion.Agent.Go packaging; git ls-files --others --exclude-standard -- src/Bastion.Agent src/Bastion.Agent.Go packaging) | sort -u)
+    # Die Go-Tests liegen neben dem Code, stecken aber nicht im Agent.
+    parts=(src/Bastion.Agent src/Bastion.Agent.Go packaging ':(exclude,glob)src/Bastion.Agent.Go/**/*_test.go')
+    changed=$( (git diff --name-only "$base" -- "${parts[@]}"; git ls-files --others --exclude-standard -- "${parts[@]}") | sort -u)
     if [[ -n "$changed" ]]; then
       echo "Am Agent hat sich seit Version $version etwas geändert, bitte <AgentVersion> in AgentVersion.props anheben:" >&2
       echo "$changed" >&2

@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -228,6 +229,15 @@ func TestFilesCopyMoveZip(t *testing.T) {
 	put(t, dir+"/a/unter/y", "zwei")
 	put(t, dir+"/ziel/.keep", "")
 	_ = os.Chmod(dir+"/a/unter", 0o500)
+	// Ohne Root lässt sich der Testordner sonst nicht aufräumen, die Kopien sind ebenfalls schreibgeschützt.
+	t.Cleanup(func() {
+		_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, _ error) error {
+			if entry != nil && entry.IsDir() {
+				_ = os.Chmod(path, 0o700)
+			}
+			return nil
+		})
+	})
 	copied := func(op string, sources ...string) fileResponse {
 		r, _ := b.ask(map[string]any{"op": op, "paths": sources, "target": dir + "/ziel"})
 		return r
