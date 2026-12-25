@@ -29,7 +29,7 @@
     <!-- JPEG-Kodierung für die Fernwartung (MIT-Lizenz). Native Teile je Plattform, beim Veröffentlichen nur die passende. -->
     <PackageReference Include="SkiaSharp" Version="4.159.0" />
     <!-- SNMP v1, v2c und v3 für Geräte ohne Agent (MIT-Lizenz). -->
-    <PackageReference Include="Lextm.SharpSnmpLib" Version="12.5.12" />
+    <PackageReference Include="Lextm.SharpSnmpLib" Version="13.0.0" />
     <!-- WMI-Abfragen unter Windows (Hersteller, Modell, Seriennummer, angemeldeter Benutzer). -->
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.2" />
     <PackageReference Include="System.Management" Version="10.0.16" />
