@@ -39,6 +39,10 @@ updates:
     groups:
       go:
         patterns: ["*"]
+    ignore:
+      # Diese Stammzertifikate haben keine Versionsnummern. Dependabot sucht nach denen von golang.org/x/crypto und scheitert
+      # jedes Mal. Neue Fassungen von Hand: go get golang.org/x/crypto/x509roots/fallback@latest
+      - dependency-name: "golang.org/x/crypto/x509roots/fallback"
 
   # Basis-Images im Dockerfile
   - package-ecosystem: docker

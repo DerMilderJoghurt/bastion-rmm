@@ -41,8 +41,11 @@ jobs:
           dotnet-version: 10.0.x
       - uses: actions/setup-go@v7
         with:
-          go-version-file: src/Bastion.Connect/go.mod
-          cache-dependency-path: src/Bastion.Connect/go.sum
+          # Der kleine Agent verlangt die neuere Go-Version, sie reicht auch für Bastion Connect.
+          go-version-file: src/Bastion.Agent.Go/go.mod
+          cache-dependency-path: |
+            src/Bastion.Connect/go.sum
+            src/Bastion.Agent.Go/go.sum
       - name: Bastion Connect testen
         working-directory: src/Bastion.Connect
         # Wintun lädt erst das Dockerfile. Für die Prüfung unter Windows reichen leere Dateien.

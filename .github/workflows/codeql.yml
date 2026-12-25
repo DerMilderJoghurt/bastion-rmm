@@ -40,7 +40,8 @@ jobs:
       - uses: actions/setup-go@v7
         if: matrix.language == 'go'
         with:
-          go-version-file: src/Bastion.Connect/go.mod
+          # Der kleine Agent verlangt die neuere Go-Version, sie reicht auch für Bastion Connect.
+          go-version-file: src/Bastion.Agent.Go/go.mod
           cache-dependency-path: |
             src/Bastion.Connect/go.sum
             src/Bastion.Agent.Go/go.sum
